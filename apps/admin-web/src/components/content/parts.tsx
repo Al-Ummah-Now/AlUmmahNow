@@ -83,7 +83,7 @@ export function PageHeader({ title, subtitle, total, t, locale, children, delete
               </span>
             ) : null,
             deletedKind ? (
-              <Link key="d" href={`/deleted?kind=${encodeURIComponent(deletedKind)}`} className={linkClass} data-testid="view-deleted">
+              <Link key="d" href={`/deleted?kind=${encodeURIComponent(deletedKind)}`} className={`${linkClass} underline underline-offset-2`} data-testid="view-deleted">
                 {t('deleted.viewDeleted')}
               </Link>
             ) : null,
