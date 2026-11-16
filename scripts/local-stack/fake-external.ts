@@ -23,7 +23,8 @@
  *   the latter): it lists permission groups, mints tokens (full permissions, value
  *   FAKE_CF_TOKEN_PREFIX + minted-<n>-…), reads and deletes them, and writes the Secrets Store, whose
  *   writes land in the stack's own Secrets Store (the Workers read them). GET /__fake/cloudflare/tokens
- *   lists the minted and deleted tokens (ids and names, never values). PUT /__fake/cloudflare { logVideo } names the video its log lines
+ *   lists the minted and deleted tokens (ids and names, never values); PUT /__fake/cloudflare/secret
+ *   { name, value } sets a stack Secrets Store secret back (specs restore what they rotated). PUT /__fake/cloudflare { logVideo } names the video its log lines
  *   mention, DELETE /__fake/cloudflare forgets it.
  *   Also the Analytics Engine SQL API of the Web vitals and
  *   Abuse panels (admin-api lib/analytics-engine.ts): empty datasets by default; PUT
@@ -771,6 +772,12 @@ async function control(req: IncomingMessage, url: URL): Promise<Response> {
       fakeCloudflare.analytics = mode as (typeof ANALYTICS_MODES)[number];
     }
     return json({ mode: fakeCloudflare.analytics });
+  }
+  if (kind === 'cloudflare' && url.pathname.endsWith('/secret') && req.method === 'PUT') {
+    const { name, value } = JSON.parse((await readBody(req)) || '{}') as { name?: unknown; value?: unknown };
+    if (typeof name !== 'string' || typeof value !== 'string' || !hooks.secret) return json({ error: 'name and value are strings' }, 400);
+    await hooks.secret(name, value);
+    return json({ name });
   }
   if (kind === 'cloudflare' && url.pathname.endsWith('/tokens')) {
     return json({ minted: [...cfTokens.entries()].map(([id, t]) => ({ id, name: t.name, deleted: cfDeleted.has(id) })) });
