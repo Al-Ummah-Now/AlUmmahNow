@@ -17,7 +17,9 @@ import { createVideoCategory, reorderVideoCategories, updateVideoCategory } from
 import type { VideoCategoryAdminList, VideoCategoryAdminView, VideoCategoryHistoryEntry } from '@/lib/api/category-types';
 import { reportError } from '@/lib/errors/reporter';
 import { UserName } from '@/components/audit/UserName';
-import { LocalizedFieldPair } from '@/components/localized/LocalizedFieldPair';
+import { LocalizedFieldPair, MissingLanguageBadge } from '@/components/localized/LocalizedFieldPair';
+import { TranslateMissing, type ReviewedItem } from '@/components/localized/TranslateMissing';
+import { missingItems } from '@/lib/localized';
 
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
@@ -37,6 +39,24 @@ export function CategoriesAdmin({ initial, history }: { initial: VideoCategoryAd
   const [editing, setEditing] = useState<string | null>(null);
   const canManage = initial.canManage;
   const nameOf = (c: VideoCategoryAdminView) => (locale === 'ar' ? c.label.ar : c.label.en);
+  // Legacy rows missing a language (saving needs both since the categories API began, so this is a safety net)
+  const missing = useMemo(() => missingItems(categories, (c) => c.value, (c) => ({ label: c.label })), [categories]);
+
+  async function saveTranslations(reviewed: ReviewedItem[]): Promise<{ saved: string[] }> {
+    const saved: string[] = [];
+    for (const item of reviewed) {
+      const c = categories.find((x) => x.value === item.rowId);
+      if (!c) continue;
+      const label = { ...c.label, [item.to]: item.text.trim() };
+      const r = await updateVideoCategory(c.value, { labelEn: label.en, labelAr: label.ar });
+      if (r.ok) {
+        saved.push(item.key);
+        setCategories((list) => list.map((x) => (x.value === c.value ? { ...x, label: r.data.category.label } : x)));
+      } else if (r.status >= 500) reportError(new Error(r.error), { shown: true, status: r.status, extra: { action: 'translate-missing' } });
+    }
+    if (saved.length) router.refresh();
+    return { saved };
+  }
 
   const failMessage = (r: Extract<Result, { ok: false }>): string => {
     const known: Record<string, MessageKey> = {
@@ -120,6 +140,17 @@ export function CategoriesAdmin({ initial, history }: { initial: VideoCategoryAd
       <section className={cardClass} aria-labelledby="categories-list-title">
         <h2 id="categories-list-title" className="text-xl font-semibold text-fg">{t('videoCategories.listTitle')}</h2>
         <p className="text-sm text-fg-muted mt-1">{t('videoCategories.listHint')}</p>
+        {canManage && missing.length > 0 && (
+          <div className="mt-3">
+            <TranslateMissing
+              items={missing}
+              feature="categories"
+              rowLabel={(value) => { const c = categories.find((x) => x.value === value); return c ? nameOf(c) || c.value : value; }}
+              fieldLabel={() => t('videoCategories.namePair')}
+              onSave={saveTranslations}
+            />
+          </div>
+        )}
         <ol className="mt-4 space-y-2" data-testid="categories-list">
           {categories.map((c, i) => (
             <li
@@ -146,6 +177,8 @@ export function CategoriesAdmin({ initial, history }: { initial: VideoCategoryAd
                       <span lang="en" dir="ltr">{c.label.en}</span>
                       <span className="text-fg-muted" aria-hidden="true"><Sep /></span>
                       <span lang="ar" dir="rtl">{c.label.ar}</span>
+                      {' '}
+                      <MissingLanguageBadge pairs={[c.label]} />
                     </p>
                     <p className="text-xs text-fg-muted mt-0.5">
                       <code dir="ltr" className="font-mono">{c.value}</code>

@@ -123,6 +123,16 @@ export function ThemeEditor({ initial, assets: initialAssets, latestVersion: ini
           : t('localized.required', { lang: t(lang === 'en' ? 'localized.langEnglish' : 'localized.langArabic') });
     return { en: one('en'), ar: one('ar') };
   };
+  // The description is in both languages or neither (L10N rule): said at the empty side before a save is refused
+  const descriptionErrors = () => {
+    const base = textErrors('description');
+    const d = theme.description;
+    const one = (l: 'en' | 'ar') => {
+      const other = l === 'en' ? 'ar' : 'en';
+      return base[l] ?? (!d?.[l]?.trim() && d?.[other]?.trim() ? t('localized.required', { lang: t(l === 'en' ? 'localized.langEnglish' : 'localized.langArabic') }) : undefined);
+    };
+    return { en: one('en'), ar: one('ar') };
+  };
   const unlinked = useMemo(() => unlinkedBrandColors(theme), [theme]);
   const usage = useMemo(() => brandUsage(theme), [theme]);
 
@@ -275,7 +285,7 @@ export function ThemeEditor({ initial, assets: initialAssets, latestVersion: ini
                 }}
                 multiline
                 rows={3}
-                errors={textErrors('description')}
+                errors={descriptionErrors()}
                 maxLength={THEME_TEXT_MAX}
                 required={false}
                 disabled={readOnly}
