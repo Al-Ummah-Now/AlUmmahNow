@@ -91,7 +91,8 @@ export function resourcesFor(env: ResourceEnv): Resources {
 			[`al-ummah-now-diagnostics${s}`]: DIAGNOSTICS_DAYS,
 		},
 		// Move from YouTube: the Google OAuth client secret (api-videos GOOGLE_OAUTH_CLIENT_SECRET, docs/features/youtube-import.md)
-		placeholderSecrets: { [SECRETS_STORE_ID]: [`google-oauth-client-secret${s}`] },
+		// Platform settings → Credentials: the Cloudflare token manager (admin-api CF_TOKEN_MANAGER), one for every env
+		placeholderSecrets: { [SECRETS_STORE_ID]: [`google-oauth-client-secret${s}`, 'cloudflare-token-manager'] },
 		// www newsletter sign-up renders the widget (AlUmmahNowUI apps/www NewsletterForm)
 		turnstileHostnames: { sitekey: TURNSTILE_SITEKEY, hostnames: WWW_HOSTNAMES[env] },
 	};
