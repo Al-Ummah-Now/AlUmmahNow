@@ -9,6 +9,9 @@ import {
   saveDownloadRateLimitSettings,
   saveYoutubeImportClientSecret,
   saveYoutubeImportSettings,
+  getPlatformCredentials,
+  replacePlatformCredential,
+  testPlatformCredential,
 } from '@/lib/api/admin';
 import { getAdminSession } from '@/lib/auth';
 import { canManageMedia, canManagePlatformSettings, isSuperAdmin } from '@/lib/roles';
@@ -20,6 +23,7 @@ import { DownloadRateLimitSetting } from './DownloadRateLimitSetting';
 import { QafSetting } from './QafSetting';
 import { YoutubeImportSetting } from './YoutubeImportSetting';
 import { featureStates, type FeatureStates } from '@/lib/features/states';
+import { PlatformCredentialsSetting } from './PlatformCredentialsSetting';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,7 +48,18 @@ export default async function PlatformSettingsPage() {
       showQaf ? getQafSettings() : Promise.resolve(null),
     ]),
     showYoutube ? featureStates() : Promise.resolve({} as FeatureStates),
+  // Credentials (Platform settings → Credentials): Super Admins only, here and in admin-api
+  const showCredentials = isSuperAdmin(session?.user.role);
+  const [settingsResult, historyResult, youtubeResult, credentialsResult] = await Promise.allSettled([
+    getNotificationPlatformSettings(),
+    getNotificationSettingsHistory(),
+    showYoutube ? getYoutubeImportSettings() : Promise.resolve(null),
+    showCredentials ? getPlatformCredentials() : Promise.resolve(null),
   ]);
+  if (credentialsResult.status === 'rejected') {
+    logger.error('[platform-settings] Could not load the credentials', { error: String(credentialsResult.reason) });
+  }
+  const credentials = credentialsResult.status === 'fulfilled' ? credentialsResult.value : null;
   if (youtubeResult.status === 'rejected') {
     logger.error('[platform-settings] Could not load the YouTube import settings', { error: String(youtubeResult.reason) });
   }
@@ -94,6 +109,12 @@ export default async function PlatformSettingsPage() {
           <YoutubeImportSetting view={youtube} canEdit={canManageMedia(session?.user.role)} save={saveYoutubeImportSettings} saveSecret={saveYoutubeImportClientSecret} feature={features.youtubeImport} />
         ) : (
           <ErrorAlert testId="youtube-import-load-error">{t('youtubeImport.loadFailed')}</ErrorAlert>
+        ))}
+      {showCredentials &&
+        (credentials ? (
+          <PlatformCredentialsSetting views={credentials} replace={replacePlatformCredential} test={testPlatformCredential} />
+        ) : (
+          <ErrorAlert testId="platform-credentials-load-error">{t('platformCredentials.loadFailed')}</ErrorAlert>
         ))}
     </div>
   );
