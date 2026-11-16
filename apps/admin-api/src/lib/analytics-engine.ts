@@ -8,7 +8,7 @@
  * checks the token again. A dataset nobody has written to yet does not exist: that is "no data", not
  * an error. A later successful read closes the item.
  */
-import { newErrorRef, scrubEvent } from '@al-ummah/shared-types';
+import { newErrorRef, resolvePlatformCredential, scrubEvent, type CredentialEnv } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { logger } from './logger';
 
@@ -123,7 +123,8 @@ export async function readSecret(binding: unknown): Promise<string> {
 /** The token and account, or null when this environment has neither */
 export async function analyticsCredentials(env: unknown): Promise<{ token: string; account: string } | null> {
 	const b = env as { CF_ANALYTICS_TOKEN?: unknown; CLOUDFLARE_ACCOUNT_ID?: string };
-	const token = await readSecret(b.CF_ANALYTICS_TOKEN);
+	// A Super Admin's replacement (Platform settings → Credentials) wins over the Secrets Store binding
+	const token = await resolvePlatformCredential(env as CredentialEnv, 'cloudflare-media', b.CF_ANALYTICS_TOKEN);
 	const account = b.CLOUDFLARE_ACCOUNT_ID ?? '';
 	return token && account ? { token, account } : null;
 }
