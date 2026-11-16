@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import Link from '@/components/AppLink';
+import { MissingLanguageBadge } from '@/components/localized/LocalizedFieldPair';
 import { getAdminSession } from '@/lib/auth';
 import { canManageNewsletter } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
@@ -88,7 +89,8 @@ export default async function NewsletterPage({ searchParams }: PageProps) {
                     {issues.items.map((i) => (
                       <tr role="row" key={i.id} className="border-t border-border max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:py-2" data-testid="newsletter-issue-row" data-status={i.status}>
                         <th role="rowheader" scope="row" className="p-2 text-start font-normal max-md:w-full max-md:min-w-0 max-md:px-0 max-md:pb-1">
-                          <Link className={linkClass} href={`/newsletter?issue=${encodeURIComponent(i.id)}`}>{subjectOf(i)}</Link>
+                          <Link className={linkClass} href={`/newsletter?issue=${encodeURIComponent(i.id)}`}>{subjectOf(i)}</Link>{' '}
+                          <MissingLanguageBadge pairs={[{ en: i.subject_en, ar: i.subject_ar }, { en: i.body_en, ar: i.body_ar }]} />
                         </th>
                         <td role="cell" className={`p-2 max-md:p-0 font-medium ${ISSUE_TONE[i.status]}`}>{t(`newsletter.issueStatuses.${i.status}` as MessageKey)}</td>
                         <td role="cell" className={`p-2 max-md:p-0 text-end tabular-nums text-fg-muted ${i.status === 'draft' ? 'max-md:hidden' : ''}`}>{i.status === 'draft' ? '—' : <><span className="md:hidden">{t('newsletter.cols.delivered')} </span>{number(i.counts.sent + i.counts.sunk)}</>}</td>
