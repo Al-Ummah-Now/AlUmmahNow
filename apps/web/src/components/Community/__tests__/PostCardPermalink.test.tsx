@@ -19,6 +19,7 @@ jest.mock('@/hooks/useLanguage', () => ({
     lang: mockLang,
   }),
 }));
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }), usePathname: () => '/en/post/p1' }));
 
 const post = { id: 'p 1', channelId: 'c1', userId: 'u1', type: 'text', content: 'Hello', createdAt: new Date(Date.now() - 3 * 3600_000).toISOString(), likes: 0, comments: 0, shares: 0, views: 0, pinned: false, status: 'published', visibility: 'public', commentsEnabled: true, channelName: 'Noor', channelVerified: false } as unknown as CommunityPost;
 

@@ -21,11 +21,8 @@ import { avatarInitial } from '@/lib/avatar-initial';
 import { useLanguage } from '@/hooks/useLanguage';
 import { MetaSep } from '@/components/ui/MetaSep';
 import { fromSourceShortText, fromSourceText, sourceOrigin } from '@/components/VideoDate';
-import { MenuButton } from '@/components/common/MenuButton';
-import ReportContentButton from '@/components/moderation/ReportContentButton';
-import { Flag, MoreVertical } from 'lucide-react';
 import { PostStatus } from '@al-ummah/shared-types';
-import PostManageMenu from './PostManageMenu';
+import PostActionsMenu from './PostActionsMenu';
 import { formatScheduledAt } from './management/PostSchedulePicker';
 
 interface PostCardProps {
@@ -71,8 +68,6 @@ export default function PostCard({
   // Only its channel sees a scheduled post before its time (the API hides it from everyone else)
   const upcoming = post.status === PostStatus.SCHEDULED && !!post.scheduledAt && Date.parse(post.scheduledAt) > Date.now();
   const [showComments, setShowComments] = useState(initialShowComments);
-  const [reportOpen, setReportOpen] = useState(false);
-  const canReportPost = Boolean(userId && userId !== post.userId);
   const timeAgo = getTimeAgo(new Date(post.createdAt), isRTL);
   const { t } = useLanguage();
   // Brought from the channel's own social account or site (TOOLS-ADMIN TA-9): where it first came out
@@ -189,37 +184,8 @@ export default function PostCard({
           {upcoming && <ScheduledLabel at={post.scheduledAt!} locale={locale} />}
         </div>
 
-        {/* Three-dot Menu (Report post for signed-in viewers) */}
-        {canReportPost && !canManage && (
-          <>
-            <MenuButton
-              label={isRTL ? 'المزيد من الخيارات' : 'More options'}
-              testId="post-actions"
-              buttonClassName="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors shrink-0"
-              items={[
-                {
-                  id: 'report',
-                  label: t.reportContent.report,
-                  icon: <Flag className="w-4 h-4" />,
-                  testId: 'post-report',
-                  onSelect: () => setReportOpen(true),
-                },
-              ]}
-            >
-              <MoreVertical className="w-5 h-5 text-gray-500 dark:text-gray-400" aria-hidden="true" />
-            </MenuButton>
-            <ReportContentButton
-              contentType="post"
-              contentId={post.id}
-              contentTitle={channelLabel(post, locale)}
-              open={reportOpen}
-              onOpenChange={setReportOpen}
-              hideTrigger
-            />
-          </>
-        )}
-        {/* The owner's menu (Edit, Delete); nobody else has actions here */}
-        {canManage && <PostManageMenu post={post} onDeleted={onDeleted} onRestored={onRestored} />}
+        {/* ⋮ for everyone: Copy link and Report; the post's channel also gets Edit and Delete (#1515) */}
+        <PostActionsMenu post={post} canManage={canManage} onDeleted={onDeleted} onRestored={onRestored} />
       </div>
 
       {/* Post Content */}
