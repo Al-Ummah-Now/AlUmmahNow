@@ -119,6 +119,7 @@ export * from './site-theme';
 export * from './site';
 export * from './admin-content';
 export * from './admin-import';
+export * from './discovery';
 export * from './user-warnings';
 
 // Error reporting: scrubbing, fingerprints, references, client and Worker reporters (admin Errors page)

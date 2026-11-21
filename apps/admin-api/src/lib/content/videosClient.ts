@@ -28,8 +28,8 @@ export interface VideosCall {
   /** A raw body passed through as it is (Admin Tools rendition files), with its type and length */
   raw?: { body: ReadableStream | ArrayBuffer | null; contentType?: string; contentLength?: string | null };
   actorId?: string;
-  /** Path prefix on api-videos (default /internal/admin; CSAM /internal/csam; Payments /internal/billing) */
-  base?: '/internal/admin' | '/internal/csam' | '/internal/billing' | '/internal/support';
+  /** Path prefix on api-videos (default /internal/admin; CSAM /internal/csam; Payments /internal/billing; Discovery /internal/discovery) */
+  base?: '/internal/admin' | '/internal/csam' | '/internal/billing' | '/internal/support' | '/internal/discovery';
 }
 
 async function internalKey(env: VideosClientEnv): Promise<string> {
