@@ -24,6 +24,9 @@ import { fromSourceShortText, fromSourceText, sourceOrigin } from '@/components/
 import { MenuButton } from '@/components/common/MenuButton';
 import ReportContentButton from '@/components/moderation/ReportContentButton';
 import { Flag, MoreVertical } from 'lucide-react';
+import { PostStatus } from '@al-ummah/shared-types';
+import PostManageMenu from './PostManageMenu';
+import { formatScheduledAt } from './management/PostSchedulePicker';
 
 interface PostCardProps {
   post: CommunityPost;
@@ -37,6 +40,12 @@ interface PostCardProps {
   initialShowComments?: boolean;
   /** The label of the time link that opens the post's own page */
   openPostLabel?: string;
+  /** The viewer owns the post's channel and acts as it: Edit and Delete (Story 29.4) */
+  canManage?: boolean;
+  /** After the owner deleted it */
+  onDeleted?: (postId: string) => void;
+  /** Undo brought a deleted post back */
+  onRestored?: (postId: string) => void | Promise<void>;
 }
 
 /** "3 minutes ago" / «قبل ٣ دقائق» (Intl plural and dual forms, ٠–٩ digits); under a minute "just now" / «الآن». */
@@ -55,7 +64,12 @@ export default function PostCard({
   userId,
   initialShowComments = false,
   openPostLabel,
+  canManage = false,
+  onDeleted,
+  onRestored,
 }: PostCardProps) {
+  // Only its channel sees a scheduled post before its time (the API hides it from everyone else)
+  const upcoming = post.status === PostStatus.SCHEDULED && !!post.scheduledAt && Date.parse(post.scheduledAt) > Date.now();
   const [showComments, setShowComments] = useState(initialShowComments);
   const [reportOpen, setReportOpen] = useState(false);
   const canReportPost = Boolean(userId && userId !== post.userId);
@@ -172,10 +186,11 @@ export default function PostCard({
               </>
             )}
           </p>
+          {upcoming && <ScheduledLabel at={post.scheduledAt!} locale={locale} />}
         </div>
 
         {/* Three-dot Menu (Report post for signed-in viewers) */}
-        {canReportPost && (
+        {canReportPost && !canManage && (
           <>
             <MenuButton
               label={isRTL ? 'المزيد من الخيارات' : 'More options'}
@@ -203,6 +218,8 @@ export default function PostCard({
             />
           </>
         )}
+        {/* The owner's menu (Edit, Delete); nobody else has actions here */}
+        {canManage && <PostManageMenu post={post} onDeleted={onDeleted} onRestored={onRestored} />}
       </div>
 
       {/* Post Content */}
@@ -247,5 +264,15 @@ export default function PostCard({
         )}
       </div>
     </article>
+  );
+}
+
+/** "Scheduled for …" on a post its channel sees before it goes live. */
+function ScheduledLabel({ at, locale }: { at: string; locale: string }) {
+  const { t } = useLanguage();
+  return (
+    <p className="mt-1 inline-flex items-center rounded-full bg-[var(--fanous-color-surface-raised)] px-2 py-0.5 text-xs font-medium text-[var(--fanous-color-text-secondary)]" data-testid="post-scheduled-label">
+      {t.community.scheduledFor.replace('{date}', formatScheduledAt(at, locale))}
+    </p>
   );
 }

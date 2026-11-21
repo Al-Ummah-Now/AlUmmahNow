@@ -16,6 +16,7 @@ export const NOTIFICATION_CENTER_KEYS: readonly RealtimeNotificationKey[] = [
   'liveStarted',
   'liveSoon',
   'premiereCancelled',
+  'newPost',
   'commentReply',
   'newComment',
   'newSubscriber',
