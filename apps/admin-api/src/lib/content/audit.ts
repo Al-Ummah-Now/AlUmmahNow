@@ -68,7 +68,9 @@ export type ContentKind =
   /** A social import source (id = source id; wiki TOOLS-ADMIN TA-9): added, changed, synced, removed. */
   | 'import-source'
   /** An agent app or domain on the block list (id = 'client:<id>' or 'domain:<host>'; wiki AUN-AGENTS AGT-D3). */
-  | 'agent-block';
+  | 'agent-block'
+  /** Discovery curation (wiki E07): a pin or exclusion (id = '<video|channel>:<id>'), the home rail order (id 'home'). */
+  | 'discovery';
 
 /** Every live streaming audit key starts with this ('content:live-'); the range ends before 'content:live.'. */
 export const LIVE_AUDIT_PREFIX = `content:live-`;

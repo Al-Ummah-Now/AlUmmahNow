@@ -47,6 +47,7 @@ import downloadRateLimitRouter from './routers/downloadRateLimit.router';
 import socialRouter from './routers/social.router';
 import videoCategoriesRouter from './routers/videoCategories.router';
 import qafRouter from './routers/qaf.router';
+import discoveryRouter from './routers/discovery.router';
 import translateRouter from './routers/translate.router';
 import emailTemplatesRouter from './routers/emailTemplates.router';
 import appConfigRouter from './routers/appConfig.router';
@@ -323,6 +324,8 @@ app.route('/api/social', socialRouter);
 // Video categories (admin-managed list in the search D1): videos:categories to change, audited
 app.route('/api/video-categories', videoCategoriesRouter);
 app.route('/api/features', featuresRouter);
+// Discovery curation (pins, exclusions, home rail order, run now, preview): discovery:manage to change, audited (wiki E07)
+app.route('/api/discovery', discoveryRouter);
 // Translate for staff-set en/ar fields (L10N rule; routers/translate.router.ts)
 app.route('/api/qaf', qafRouter);
 app.route('/api/translate', translateRouter);

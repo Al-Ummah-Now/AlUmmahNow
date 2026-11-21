@@ -17,7 +17,7 @@
  *       If D1 fails, a 60s D1 backoff marker (isolate + Cache API) and stale-if-error fallback
  *       prevent D1 failures from repeating per request.
  */
-import type { VideoObject } from '@al-ummah/shared-types';
+import { DISCOVERY_HOME_RAILS, type DiscoveryHomeRail, type VideoObject } from '@al-ummah/shared-types';
 import { channelNamesByIds } from '../channelNames';
 import { edgeCacheUrl, readEdgeCache, writeEdgeCache } from '../edge-cache';
 import { logger } from '../logger';
@@ -28,8 +28,8 @@ import type { ItemReason } from './rank';
 import { feedItem } from './sectionResponse';
 import { encodeRailCursor, railLabelFields, railScope, type RailMeta } from './serve';
 
-export const HOME_RAIL_KEYS = ['featured', 'trending', 'new', 'popular', 'categories'] as const;
-export type HomeRailKey = (typeof HOME_RAIL_KEYS)[number];
+export const HOME_RAIL_KEYS = DISCOVERY_HOME_RAILS;
+export type HomeRailKey = DiscoveryHomeRail;
 export const DEFAULT_HOME_RAILS: readonly HomeRailKey[] = HOME_RAIL_KEYS;
 
 export const HOME_RAIL_ID: Record<Exclude<HomeRailKey, 'categories'>, RailId> = {
