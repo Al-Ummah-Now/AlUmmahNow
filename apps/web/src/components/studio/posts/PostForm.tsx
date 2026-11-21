@@ -3,16 +3,16 @@ import { logger } from '@/lib/logger-client';
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { PostType, PostVisibility, CreateCommunityPostRequest } from '@al-ummah/shared-types';
-import Link from '@/components/common/AppLink';
+import { PostType, PostVisibility, CreateCommunityPostRequest, type CommunityPost, type UpdateCommunityPostRequest } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
-import ChannelSettingsBreadcrumb from '@/components/ChannelSettingsBreadcrumb';
+import { StudioBackLink } from '@/components/studio/StudioBackLink';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useHumanCheck } from '@/hooks/useHumanCheck';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
 import { Card } from '@/components/ui/card';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
+import { Switch } from '@/components/common/Switch';
 import { Label } from '@/components/ui/label';
 import { PostTypeSelector } from '@/components/Community/management/PostTypeSelector';
 import { TextPostForm } from '@/components/Community/management/forms/TextPostForm';
@@ -26,34 +26,45 @@ import { DesignedCardForm } from '@/components/Community/management/forms/Design
 import { LinkPostForm, LinkFormData, emptyLink } from '@/components/Community/management/forms/LinkPostForm';
 import { uploadPostImage } from '@/components/Community/management/forms/PostImageField';
 import { tooLargeMessage } from '@/lib/community/upload-limits';
-import { createCommunityPost } from '@/lib/api/community-posts';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { createCommunityPost, updateCommunityPost } from '@/lib/api/community-posts';
+import { Loader2 } from 'lucide-react';
 
-interface NewPostFormProps {
+interface PostFormProps {
   locale: string;
-  id: string;
-  /** Rendered on the server, so the breadcrumb starts at the channel from the first paint */
-  channelName: string;
-  channelHandle: string | null;
+  channelId: string;
+  /** Edit this post instead of writing a new one */
+  post?: CommunityPost;
 }
 
-export default function NewPostForm({ locale, id, channelName, channelHandle }: NewPostFormProps) {
+/**
+ * Types whose content can't change after publishing: the API's update takes
+ * text, articles, links, visibility and comments, not media, polls or quizzes.
+ */
+const CONTENT_LOCKED = new Set<PostType>([PostType.IMAGE, PostType.POLL, PostType.QUIZ, PostType.GIF, PostType.CARDS]);
+
+/**
+ * Content → Posts → New post, or a post's Edit page (spec §4.4.3). Moved from
+ * /settings/channel/{id}/community/new; editing uses the existing PUT route.
+ */
+export default function PostForm({ locale, channelId, post }: PostFormProps) {
+  const id = channelId;
+  const editing = !!post;
   const router = useRouter();
   const { t, lang } = useLanguage();
+  const postsHref = `/${locale}/studio/${encodeURIComponent(channelId)}/content/posts`;
   const { ensureHuman } = useHumanCheck();
   // The channel the post goes under: its logo (named for screen readers), no "Posting as" text
   const { user: account } = useMultiAccount();
   const postChannel = account?.channels?.find((c) => c.id === id);
-  const postChannelName = postChannel?.nameLocalized?.[lang]?.trim() || postChannel?.name?.trim() || channelName;
-  const isRTL = locale === 'ar';
+  const postChannelName = postChannel?.nameLocalized?.[lang]?.trim() || postChannel?.name?.trim() || '';
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>('');
 
-  const [selectedType, setSelectedType] = useState<PostType | null>(null);
-  const [visibility, setVisibility] = useState<PostVisibility>(PostVisibility.PUBLIC);
-  const [commentsEnabled, setCommentsEnabled] = useState(true);
+  const [selectedType, setSelectedType] = useState<PostType | null>(post?.type ?? null);
+  const [visibility, setVisibility] = useState<PostVisibility>(post?.visibility ?? PostVisibility.PUBLIC);
+  const [commentsEnabled, setCommentsEnabled] = useState(post?.commentsEnabled ?? true);
 
-  const [textContent, setTextContent] = useState('');
+  const [textContent, setTextContent] = useState(post?.type === PostType.TEXT ? post.content ?? '' : '');
   const [images, setImages] = useState<ImageWithCaption[]>([]);
   const [pollData, setPollData] = useState<PollFormData>({
     question: '',
@@ -68,51 +79,60 @@ export default function NewPostForm({ locale, id, channelName, channelHandle }: 
     ],
     correctOptionId: 'opt-1'
   });
-  const [videoId, setVideoId] = useState('');
-  const [videoContent, setVideoContent] = useState('');
+  const [videoId, setVideoId] = useState(post?.videoId ?? '');
+  const [videoContent, setVideoContent] = useState(post?.type === PostType.VIDEO ? post.content ?? '' : '');
   const [gif, setGif] = useState<GifData | null>(null);
   // PostV2 (post-schema.ts): every post has a language; articles, cards and links have their own fields
-  const [postLocale, setPostLocale] = useState<'en' | 'ar'>(locale === 'ar' ? 'ar' : 'en');
-  const [article, setArticle] = useState<ArticleFormData>(emptyArticle);
-  const [link, setLink] = useState<LinkFormData>(emptyLink);
+  const [postLocale, setPostLocale] = useState<'en' | 'ar'>(post?.locale === 'ar' || post?.locale === 'en' ? post.locale : locale === 'ar' ? 'ar' : 'en');
+  const [article, setArticle] = useState<ArticleFormData>(() =>
+    post?.article ? { title: post.article.title, excerpt: post.article.excerpt ?? '', body: post.article.body ?? '', cover: post.article.cover ?? null } : emptyArticle(),
+  );
+  // Media in an existing image, GIF or cards post is kept as it is (CONTENT_LOCKED)
+  const [imageCaption, setImageCaption] = useState(post && CONTENT_LOCKED.has(post.type) ? post.content ?? '' : '');
+  const [cards, setCards] = useState<CardsFormData>(emptyCards);
+  const [link, setLink] = useState<LinkFormData>(() =>
+    post?.link
+      ? { url: post.link.url, title: post.link.title ?? '', description: post.link.description ?? '', siteName: post.link.siteName ?? '', image: post.link.image ?? null, comment: post.content ?? '' }
+      : emptyLink(),
+  );
 
   const validatePost = (): string | null => {
-    if (!selectedType) return isRTL ? 'اختر نوع المنشور' : 'Select a post type';
+    if (!selectedType) return t.studio.postForm.selectType;
 
     switch (selectedType) {
       case PostType.TEXT:
-        if (!textContent.trim()) return isRTL ? 'المحتوى مطلوب' : 'Content is required';
-        if (textContent.length > 5000) return isRTL ? 'المحتوى طويل جدًا' : 'Content too long';
+        if (!textContent.trim()) return t.studio.postForm.contentRequired;
+        if (textContent.length > 5000) return t.studio.postForm.contentTooLong;
         break;
 
       case PostType.IMAGE:
-        if (images.length === 0) return isRTL ? 'يجب رفع صورة واحدة على الأقل' : 'At least one image required';
-        if (images.length > 10) return isRTL ? 'الحد الأقصى 10 صور' : 'Maximum 10 images';
+        if (images.length === 0) return t.studio.postForm.imageRequired;
+        if (images.length > 10) return t.studio.postForm.imagesMax;
         break;
 
       case PostType.POLL:
-        if (!pollData.question.trim()) return isRTL ? 'السؤال مطلوب' : 'Question is required';
-        if (pollData.options.length < 2) return isRTL ? 'الحد الأدنى خياران' : 'Minimum 2 options';
+        if (!pollData.question.trim()) return t.studio.postForm.questionRequired;
+        if (pollData.options.length < 2) return t.studio.postForm.optionsMin;
         if (pollData.options.some(opt => !opt.text.trim())) {
-          return isRTL ? 'جميع الخيارات مطلوبة' : 'All options must be filled';
+          return t.studio.postForm.optionsFilled;
         }
         break;
 
       case PostType.QUIZ:
-        if (!quizData.question.trim()) return isRTL ? 'السؤال مطلوب' : 'Question is required';
-        if (quizData.options.length < 2) return isRTL ? 'الحد الأدنى خياران' : 'Minimum 2 options';
+        if (!quizData.question.trim()) return t.studio.postForm.questionRequired;
+        if (quizData.options.length < 2) return t.studio.postForm.optionsMin;
         if (quizData.options.some(opt => !opt.text.trim())) {
-          return isRTL ? 'جميع الخيارات مطلوبة' : 'All options must be filled';
+          return t.studio.postForm.optionsFilled;
         }
-        if (!quizData.correctOptionId) return isRTL ? 'حدد الإجابة الصحيحة' : 'Select correct answer';
+        if (!quizData.correctOptionId) return t.studio.postForm.correctAnswer;
         break;
 
       case PostType.VIDEO:
-        if (!videoId.trim()) return isRTL ? 'معرف المرئي مطلوب' : 'Video ID is required';
+        if (!videoId.trim()) return t.studio.postForm.videoIdRequired;
         break;
 
       case PostType.GIF:
-        if (!gif) return isRTL ? 'GIF مطلوب' : 'GIF is required';
+        if (!gif) return t.studio.postForm.gifRequired;
         break;
 
       case PostType.ARTICLE:
@@ -126,6 +146,49 @@ export default function NewPostForm({ locale, id, channelName, channelHandle }: 
     }
 
     return null;
+  };
+
+  const handleSave = async () => {
+    if (!post || !selectedType) return;
+    const validationError = CONTENT_LOCKED.has(selectedType) ? null : validatePost();
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const update: UpdateCommunityPostRequest = { visibility, commentsEnabled, locale: postLocale };
+      switch (selectedType) {
+        case PostType.TEXT:
+          update.content = textContent;
+          break;
+        case PostType.VIDEO:
+          update.content = videoContent;
+          break;
+        case PostType.ARTICLE:
+          update.content = article.excerpt.trim() || undefined;
+          update.article = { title: article.title.trim(), excerpt: article.excerpt.trim() || null, body: article.body, cover: article.cover };
+          break;
+        case PostType.LINK:
+          update.content = link.comment.trim() || undefined;
+          update.link = { url: link.url.trim(), title: link.title.trim() || null, siteName: link.siteName.trim() || null, description: link.description.trim() || null, image: link.image };
+          break;
+        default:
+          update.content = imageCaption;
+      }
+      const result = await updateCommunityPost(id, post.id, update, { channelId: id });
+      if (result?.success) {
+        router.push(postsHref);
+      } else {
+        setError(t.studio.posts.saveFailed);
+      }
+    } catch (err) {
+      logger.error('[Studio] Post not saved', { channelId: id, postId: post.id, error: err });
+      setError(t.studio.posts.saveFailed);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handlePublish = async () => {
@@ -238,102 +301,77 @@ export default function NewPostForm({ locale, id, channelName, channelHandle }: 
       }, human.token);
 
       if (result?.success) {
-        router.push(`/${locale}/settings/channel/${id}/community`);
+        router.push(postsHref);
       } else {
-        setError(isRTL ? 'فشل النشر' : 'Failed to publish');
+        setError(t.studio.postForm.publishFailed);
       }
     } catch (err) {
-      setError(isRTL ? 'حدث خطأ' : 'An error occurred');
-      logger.error('Publish error:', err);
+      setError(t.studio.postForm.genericError);
+      logger.error('[Studio] Post publish failed', { channelId, error: err });
     } finally {
       setLoading(false);
     }
   };
 
+  const contentLocked = editing && !!selectedType && CONTENT_LOCKED.has(selectedType);
+
   return (
-    <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-4 md:px-6">
-        <ChannelSettingsBreadcrumb channelId={id} channelName={channelName} channelHandle={channelHandle} locale={locale} currentPage="communityNew" />
-      </div>
-      <div className="
-        border-b
-        bg-card
-        sticky top-0
-        z-10
-      ">
-        <div className="
-          container
-          mx-auto
-          px-4 py-3
-          md:px-6 md:py-4
-          flex
-          items-center
-          justify-between
-        ">
-          <div className="flex items-center gap-2 md:gap-3">
-            <Button
-              asChild
-              variant="ghost"
-              size="icon"
-              className="w-11 h-11"
-            >
-              <Link
-                href={`/${locale}/settings/channel/${id}/community`}
-                aria-label={t.common.backTo ? t.common.backTo.replace('{page}', t.channel.communitySettings || t.community.community) : t.common.back}
-                data-testid="new-post-back"
-              >
-                <ArrowLeft className="w-5 h-5 rtl:-scale-x-100" aria-hidden="true" />
-              </Link>
-            </Button>
-            <ComposerAvatar src={postChannel?.avatarUrl} name={postChannelName} as="channel" testId="post-identity" />
-            <h1 className="text-lg md:text-2xl font-bold">
-              {isRTL ? 'منشور جديد' : 'New Post'}
-            </h1>
-          </div>
-
-          {/* Drafts are not supported by the API (posts are published or scheduled), so only Publish is offered */}
-          {selectedType !== PostType.CARDS && <div className="flex gap-2">
-            <Button
-              onClick={handlePublish}
-              disabled={loading || !selectedType}
-            >
-              {loading && <Loader2 className="w-4 h-4 mr-2 rtl:ml-2 rtl:mr-0 animate-spin" />}
-              {isRTL ? 'نشر' : 'Publish'}
-            </Button>
-          </div>}
+    <div className="max-w-6xl" data-testid={editing ? 'studio-post-edit' : 'studio-post-new'}>
+      <StudioBackLink href={postsHref} label={t.studio.posts.back} />
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <ComposerAvatar src={postChannel?.avatarUrl} name={postChannelName} as="channel" testId="post-identity" />
+          <h2 className="text-lg font-semibold text-foreground md:text-xl">
+            {editing ? t.studio.posts.editHeading : t.community.newPost}
+          </h2>
         </div>
+        {/* Drafts are not supported by the API (posts are published or scheduled), so only Publish is offered */}
+        <Button onClick={editing ? handleSave : handlePublish} disabled={loading || !selectedType} className="min-h-11" data-testid={editing ? 'post-save' : 'post-publish'}>
+          {loading && <Loader2 aria-hidden="true" className="me-2 h-4 w-4 animate-spin motion-reduce:animate-none" />}
+          {editing ? t.studio.posts.save : t.studio.postForm.publish}
+        </Button>
       </div>
+      {editing && error && (
+        <p role="alert" className="mb-4 text-sm text-[var(--fanous-color-error-text)]" data-testid="post-save-error">{error}</p>
+      )}
 
-      <div className="
-        container
-        mx-auto
-        px-4 py-6
-        md:px-6 md:py-8
-        max-w-7xl
-      ">
-        <div className="
-          grid
-          grid-cols-1
-          lg:grid-cols-3
-          gap-6 md:gap-8
-        ">
+      <div>
+        <div className="grid grid-cols-1 gap-6 md:gap-8 lg:grid-cols-3">
           <div className={selectedType === PostType.CARDS ? "lg:col-span-3 space-y-6" : "lg:col-span-2 space-y-6"}>
-            <Card className="p-4 md:p-6">
-              <h2 className="text-base md:text-lg font-semibold mb-4">
-                {isRTL ? 'اختر نوع المنشور' : 'Select Post Type'}
-              </h2>
-              <PostTypeSelector
-                selected={selectedType}
-                onSelect={setSelectedType}
-                locale={locale}
-              />
-            </Card>
-
-            {selectedType && (
+            {!editing && (
               <Card className="p-4 md:p-6">
-                <h2 className="text-base md:text-lg font-semibold mb-4">
-                  {isRTL ? 'محتوى المنشور' : 'Post Content'}
-                </h2>
+                <h3 className="text-base md:text-lg font-semibold mb-4">
+                  {t.studio.postForm.typeHeading}
+                </h3>
+                <PostTypeSelector
+                  selected={selectedType}
+                  onSelect={setSelectedType}
+                  locale={locale}
+                />
+              </Card>
+            )}
+
+            {contentLocked && (
+              <Card className="p-4 md:p-6" data-testid="post-edit-locked">
+                <p className="text-sm text-muted-foreground">{t.studio.posts.lockedFields}</p>
+                <label htmlFor="post-edit-caption" className="mt-4 block text-sm font-medium text-foreground">{t.community.text}</label>
+                <textarea
+                  id="post-edit-caption"
+                  dir="auto"
+                  rows={4}
+                  maxLength={5000}
+                  value={imageCaption}
+                  onChange={(e) => setImageCaption(e.target.value)}
+                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </Card>
+            )}
+
+            {selectedType && !contentLocked && (
+              <Card className="p-4 md:p-6">
+                <h3 className="text-base md:text-lg font-semibold mb-4">
+                  {t.studio.postForm.contentHeading}
+                </h3>
 
                 {selectedType === PostType.TEXT && (
                   <TextPostForm
@@ -414,7 +452,7 @@ export default function NewPostForm({ locale, id, channelName, channelHandle }: 
                 )}
 
                 {error && [PostType.ARTICLE, PostType.CARDS, PostType.LINK].includes(selectedType) && (
-                  <p role="alert" className="mt-4 text-sm text-destructive" data-testid="new-post-error">{error}</p>
+                  <p role="alert" className="mt-4 text-sm text-[var(--fanous-color-error-text)]" data-testid="new-post-error">{error}</p>
                 )}
               </Card>
             )}
@@ -423,7 +461,7 @@ export default function NewPostForm({ locale, id, channelName, channelHandle }: 
           {selectedType !== PostType.CARDS && <div className="space-y-6">
             <Card className="p-4 md:p-6">
               <h3 className="text-base md:text-lg font-semibold mb-4">
-                {isRTL ? 'الإعدادات' : 'Settings'}
+                {t.studio.postForm.settings}
               </h3>
 
               <div className="space-y-4">
@@ -431,54 +469,47 @@ export default function NewPostForm({ locale, id, channelName, channelHandle }: 
                   <Label htmlFor="community-post-language" className="text-sm md:text-base">
                     {t.community.postLanguage}
                   </Label>
-                  <Select value={postLocale} onValueChange={(v) => setPostLocale(v === 'ar' ? 'ar' : 'en')}>
-                    <SelectTrigger id="community-post-language" className="mt-2" aria-describedby="community-post-language-hint">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="en">English</SelectItem>
-                      <SelectItem value="ar">العربية</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <ThemedSelectField
+                    id="community-post-language"
+                    className="mt-2 w-full"
+                    aria-describedby="community-post-language-hint"
+                    value={postLocale}
+                    onChange={(e) => setPostLocale(e.target.value === 'ar' ? 'ar' : 'en')}
+                  >
+                    <option value="en">English</option>
+                    <option value="ar">العربية</option>
+                  </ThemedSelectField>
                   <p id="community-post-language-hint" className="mt-1 text-xs text-muted-foreground">{t.community.postLanguageHint}</p>
                 </div>
 
                 <div>
                   <Label htmlFor="community-post-visibility" className="text-sm md:text-base">
-                    {isRTL ? 'الرؤية' : 'Visibility'}
+                    {t.studio.postForm.visibility}
                   </Label>
-                  <Select value={visibility} onValueChange={(v) => setVisibility(v as PostVisibility)}>
-                    <SelectTrigger id="community-post-visibility" className="mt-2">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={PostVisibility.PUBLIC}>
-                        {isRTL ? 'عام' : 'Public'}
-                      </SelectItem>
-                      <SelectItem value={PostVisibility.SUBSCRIBERS}>
-                        {isRTL ? 'المشتركون فقط' : 'Subscribers only'}
-                      </SelectItem>
-                      <SelectItem value={PostVisibility.MEMBERS}>
-                        {isRTL ? 'الأعضاء فقط' : 'Members only'}
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <ThemedSelectField
+                    id="community-post-visibility"
+                    className="mt-2 w-full"
+                    value={visibility}
+                    onChange={(e) => setVisibility(e.target.value as PostVisibility)}
+                  >
+                    <option value={PostVisibility.PUBLIC}>{t.studio.postForm.public}</option>
+                    <option value={PostVisibility.SUBSCRIBERS}>{t.studio.postForm.subscribers}</option>
+                    <option value={PostVisibility.MEMBERS}>{t.studio.postForm.members}</option>
+                  </ThemedSelectField>
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <Label className="text-sm md:text-base">
-                    {isRTL ? 'السماح بالتعليقات' : 'Allow Comments'}
+                {/* The site's on/off switch (a toggle, not an Enabled/Disabled button) */}
+                <div className="flex items-center justify-between gap-3">
+                  <Label id="community-post-allow-label" htmlFor="community-post-allow" className="text-sm md:text-base">
+                    {t.studio.postForm.allowComments}
                   </Label>
-                  <Button
-                    variant={commentsEnabled ? 'default' : 'outline'}
-                    size="sm"
-                    onClick={() => setCommentsEnabled(!commentsEnabled)}
-                  >
-                    {commentsEnabled
-                      ? (isRTL ? 'مفعّل' : 'Enabled')
-                      : (isRTL ? 'معطّل' : 'Disabled')
-                    }
-                  </Button>
+                  <Switch
+                    id="community-post-allow"
+                    aria-labelledby="community-post-allow-label"
+                    checked={commentsEnabled}
+                    onCheckedChange={setCommentsEnabled}
+                    data-testid="community-post-allow"
+                  />
                 </div>
               </div>
             </Card>
