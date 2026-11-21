@@ -11,7 +11,8 @@ import {
   Film,
   Newspaper,
   GalleryHorizontal,
-  Link2
+  Link2,
+  type LucideIcon
 } from 'lucide-react';
 
 interface PostTypeSelectorProps {
@@ -22,7 +23,7 @@ interface PostTypeSelectorProps {
 
 interface PostTypeCard {
   type: PostType;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: LucideIcon;
   label: {
     en: string;
     ar: string;
@@ -91,6 +92,12 @@ const POST_TYPES: PostTypeCard[] = [
   }
 ];
 
+/**
+ * The nine post kinds as tiles (owner review): one column of rows on a phone, three columns from
+ * 640px, so the rows are always full (3 × 3) and no slot is empty. Each tile is a row, icon at the
+ * start and the name with its description beside it; descriptions wrap to a second line and are
+ * never cut or ellipsised.
+ */
 export function PostTypeSelector({ selected, onSelect, locale }: PostTypeSelectorProps) {
   const ar = locale === 'ar';
 
@@ -98,37 +105,25 @@ export function PostTypeSelector({ selected, onSelect, locale }: PostTypeSelecto
     <div
       role="radiogroup"
       aria-label={ar ? 'نوع المنشور' : 'Post type'}
-      className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-4 xl:grid-cols-5"
+      className="grid grid-cols-1 gap-3 sm:grid-cols-3"
+      data-testid="post-type-grid"
     >
       {POST_TYPES.map((postType) => {
         const { icon: Icon, type } = postType;
         const isSelected = selected === type;
         const label = ar ? postType.label.ar : postType.label.en;
         const description = ar ? postType.description.ar : postType.description.en;
-        const content = (
-          <div className="flex min-w-0 flex-col items-center gap-2 text-center md:gap-3">
-            <div className={`rounded-full p-3 md:p-4 ${isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
-              <Icon aria-hidden="true" className="h-5 w-5 md:h-6 md:w-6" />
-            </div>
-            <div className="min-w-0 space-y-1">
-              <h3 className={`text-sm font-semibold md:text-base ${isSelected ? 'text-primary' : 'text-foreground'}`}>
-                {label}
-              </h3>
-              <p className="whitespace-normal break-words text-xs text-muted-foreground md:text-sm">{description}</p>
-            </div>
-          </div>
-        );
 
         return (
           <Card
             key={type}
-            className={`min-w-0 cursor-pointer p-4 transition-all hover:border-primary/50 hover:shadow-lg active:scale-[0.98] md:p-5 ${isSelected
-              ? 'border-2 border-primary bg-primary/5 shadow-md'
-              : 'border-border hover:bg-muted/50'}`}
+            className={`flex cursor-pointer items-start gap-3 p-3 text-start transition-colors md:p-4 active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--fanous-color-link)] ${
+              isSelected ? 'border-2 border-primary bg-primary/5' : 'border-border hover:border-primary/50 hover:bg-muted/50'
+            }`}
             onClick={() => onSelect(type)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
                 onSelect(type);
               }
             }}
@@ -137,7 +132,15 @@ export function PostTypeSelector({ selected, onSelect, locale }: PostTypeSelecto
             tabIndex={0}
             data-post-type={type}
           >
-            {content}
+            <span
+              className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}
+            >
+              <Icon className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1 space-y-0.5">
+              <span className={`block text-sm font-semibold md:text-base ${isSelected ? 'text-primary' : 'text-foreground'}`}>{label}</span>
+              <span className="block text-xs leading-snug text-muted-foreground md:text-sm" data-testid="post-type-description">{description}</span>
+            </span>
           </Card>
         );
       })}
