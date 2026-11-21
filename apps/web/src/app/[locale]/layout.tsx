@@ -21,6 +21,7 @@ import { HtmlLocaleAttributes } from '@/components/HtmlLocaleAttributes';
 import { NavigationRecorder } from '@/components/analytics/NavigationRecorder';
 import { ListenAudioProvider } from '@/components/listen/ListenAudioProvider';
 import { isLocaleSupported, getTextDirection } from '@/lib/i18n/utils';
+import UndoToastHost from '@/components/common/UndoToastHost';
 
 interface LocaleLayoutProps {
   children: React.ReactNode;
@@ -73,6 +74,7 @@ export default async function LocaleLayout({
       <ListenAudioProvider>
         <div dir={dir} lang={locale}>
           {children}
+          <UndoToastHost />
         </div>
       </ListenAudioProvider>
     </ProfileGuard>

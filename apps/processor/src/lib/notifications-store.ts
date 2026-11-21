@@ -38,11 +38,13 @@ export function isNotificationKey(value: unknown): value is NotificationKey {
 }
 
 export function fanoutKey(kind: NotificationFanoutPayload['kind']): NotificationKey {
+  if (kind === 'new_post') return 'newPost';
   return kind === 'live_started' ? 'liveStarted' : kind === 'live_soon' ? 'liveSoon' : 'newVideo';
 }
 
 function fanoutDedupe({ kind, entityId, startsAt }: Pick<NotificationFanoutPayload, 'kind' | 'entityId' | 'startsAt'>): string {
   if (kind === 'live_soon') return `live-soon:${entityId}:${startsAt ?? 0}`;
+  if (kind === 'new_post') return `post:${entityId}`;
   return `${kind === 'live_started' ? 'live' : 'video'}:${entityId}`;
 }
 

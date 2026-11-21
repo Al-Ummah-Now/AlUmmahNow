@@ -80,6 +80,7 @@ export type RealtimeNotificationKey =
   | 'liveStarted'
   | 'liveSoon'
   | 'premiereCancelled'
+  | 'newPost'
   | 'commentReply'
   | 'accountWarning'
   | 'reviewApproved'
