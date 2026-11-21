@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useParams } from 'next/navigation';
 import {
   DndContext,
   closestCenter,
@@ -17,7 +16,7 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
-import { CHANNEL_SECTION_CONSTRAINTS, type ChannelSectionCreateInput, formatNumber } from '@al-ummah/shared-types';
+import { CHANNEL_SECTION_CONSTRAINTS, type ChannelSectionCreateInput, formatNumber, formatCountNoun } from '@al-ummah/shared-types';
 import type { PopulatedChannelSection } from '@/components/ChannelSections/sectionData';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { SortableSectionItem } from '@/components/ChannelSections/management/SortableSectionItem';
@@ -48,26 +47,25 @@ import {
   reorderChannelSections,
 } from '@/lib/api/channel-sections';
 import { logger } from '@/lib/logger-client';
-import ChannelSettingsBreadcrumb from '@/components/ChannelSettingsBreadcrumb';
-import { getChannelById } from '@/lib/api/channels';
 import { useLanguage } from '@/hooks/useLanguage';
 
 const MAX_SECTIONS = CHANNEL_SECTION_CONSTRAINTS.MAX_SECTIONS_PER_CHANNEL;
 
 const isSpotlight = (section: { type: string }) => section.type === 'channel_spotlight';
 
-export default function ChannelSectionsManagement() {
-  const params = useParams();
-  const channelId = params.id as string;
-  const locale = (params.locale as string) || 'en';
-  const { t, isRTL } = useLanguage();
+/**
+ * Customisation → Layout → Sections (spec §4.9): create, edit, delete and
+ * reorder the channel page's sections. The page guard has checked
+ * channel.edit; `ownerId` decides who may grant featured-channel consent.
+ */
+export function SectionsView({ channelId, ownerId }: { channelId: string; ownerId: string | null }) {
+  const { t, isRTL, lang } = useLanguage();
   const s = t.channelManage.sections;
   const cs = t.channelSections;
   const { user } = useAuth();
 
   const [sections, setSections] = useState<PopulatedChannelSection[]>([]);
-  const [channelOwnerId, setChannelOwnerId] = useState<string | null>(null);
-  const [channelName, setChannelName] = useState<string>('');
+  const channelOwnerId = ownerId;
   const [hasChanges, setHasChanges] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -97,22 +95,13 @@ export default function ChannelSectionsManagement() {
       try {
         logger.debug('ChannelSectionsManagement: Fetching sections and channel', { channelId });
 
-        const [sectionList, channel] = await Promise.all([
-          listChannelSectionsPopulated(channelId),
-          getChannelById(channelId),
-        ]);
+        const sectionList = await listChannelSectionsPopulated(channelId);
 
         logger.debug('ChannelSectionsManagement: API response received', {
           channelId,
           hasSections: !!sectionList,
           sectionsCount: sectionList?.length || 0,
-          hasChannel: !!channel,
         });
-
-        if (channel) {
-          setChannelName(channel.nameLocalized?.[locale] || channel.name || '');
-          setChannelOwnerId(channel.userId ?? null);
-        }
 
         if (sectionList) {
           // The populated list is already in the published order, spotlight first
@@ -136,7 +125,7 @@ export default function ChannelSectionsManagement() {
     fetchData();
     // Strings are read at fetch time only; refetching on a locale switch is not needed
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channelId, locale]);
+  }, [channelId]);
 
   function flash(message: string) {
     setSuccess(message);
@@ -281,8 +270,8 @@ export default function ChannelSectionsManagement() {
 
   if (loading) {
     return (
-      <div className="max-w-4xl mx-auto p-4 md:p-6" dir={isRTL ? 'rtl' : 'ltr'}>
-        <div className="animate-pulse space-y-4">
+      <div className="max-w-4xl" dir={isRTL ? 'rtl' : 'ltr'} role="status" aria-label={t.common.loading}>
+        <div className="animate-pulse space-y-4 motion-reduce:animate-none">
           <div className="h-8 bg-muted rounded w-48"></div>
           <div className="h-4 bg-muted rounded w-64"></div>
           <div className="space-y-3">
@@ -296,21 +285,14 @@ export default function ChannelSectionsManagement() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto p-4 md:p-6 space-y-4 md:space-y-6" dir={isRTL ? 'rtl' : 'ltr'}>
-      <ChannelSettingsBreadcrumb
-        channelId={channelId}
-        channelName={channelName}
-        locale={locale}
-        currentPage="sections"
-      />
-
+    <section className="max-w-4xl space-y-4 md:space-y-6" dir={isRTL ? 'rtl' : 'ltr'} aria-labelledby="studio-sections-heading" data-testid="studio-layout-sections">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
         <div>
-          <h1 className="text-xl md:text-2xl font-bold text-foreground">
+          <h2 id="studio-sections-heading" className="text-lg font-semibold text-foreground">
             {s.title}
-          </h1>
+          </h2>
           <p className="text-sm md:text-base text-muted-foreground mt-1">
-            {s.description.replace('{max}', formatNumber(locale, MAX_SECTIONS))}
+            {s.description.replace('{max}', formatCountNoun(lang, MAX_SECTIONS, 'section'))}
           </p>
         </div>
 
@@ -332,13 +314,13 @@ export default function ChannelSectionsManagement() {
       )}
 
       {error && (
-        <div role="alert" className="p-3 border border-destructive rounded-lg text-sm text-destructive">
+        <div role="alert" className="p-3 border border-destructive rounded-lg text-sm text-[var(--fanous-color-error-text)]">
           {error}
         </div>
       )}
 
       <div className="text-sm text-muted-foreground" data-testid="sections-count">
-        {s.sectionsUsed.replace('{count}', formatNumber(locale, sections.length)).replace('{max}', formatNumber(locale, MAX_SECTIONS))}
+        {s.sectionsUsed.replace('{count}', formatNumber(lang, sections.length)).replace('{max}', formatCountNoun(lang, MAX_SECTIONS, 'section'))}
         {hasChanges && (
           <span className="ms-2 font-medium text-foreground" data-testid="sections-unpublished">
             {s.unpublishedChanges}
@@ -433,6 +415,6 @@ export default function ChannelSectionsManagement() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </section>
   );
 }

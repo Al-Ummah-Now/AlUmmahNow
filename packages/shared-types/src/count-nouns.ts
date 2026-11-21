@@ -12,7 +12,7 @@
  */
 import { formatCompact, formatInteger, formatNumber, pluralCategory, type FormatLocale } from './locale-format';
 
-export type CountNoun = 'view' | 'subscriber' | 'newSubscriber' | 'video' | 'like' | 'comment' | 'message' | 'audioTrack' | 'user' | 'viewer' | 'character' | 'image' | 'day' | 'hour' | 'minute' | 'reply';
+export type CountNoun = 'view' | 'subscriber' | 'newSubscriber' | 'video' | 'like' | 'comment' | 'message' | 'audioTrack' | 'user' | 'viewer' | 'character' | 'image' | 'day' | 'hour' | 'minute' | 'reply' | 'section';
 
 type ArabicForms = { zero: string; one: string; two: string; few: string; many: string; other: string };
 
@@ -33,6 +33,7 @@ const AR: Record<CountNoun, ArabicForms> = {
   hour: { zero: 'لا ساعات', one: 'ساعة واحدة', two: 'ساعتان', few: 'ساعات', many: 'ساعة', other: 'ساعة' },
   minute: { zero: 'لا دقائق', one: 'دقيقة واحدة', two: 'دقيقتان', few: 'دقائق', many: 'دقيقة', other: 'دقيقة' },
   reply: { zero: 'لا توجد ردود', one: 'رد واحد', two: 'ردّان', few: 'ردود', many: 'ردًا', other: 'رد' },
+  section: { zero: 'لا توجد أقسام', one: 'قسم واحد', two: 'قسمان', few: 'أقسام', many: 'قسمًا', other: 'قسم' },
 };
 
 const EN: Record<CountNoun, { zero: string; one: string; other: string }> = {
@@ -52,6 +53,7 @@ const EN: Record<CountNoun, { zero: string; one: string; other: string }> = {
   hour: { zero: 'No hours', one: 'hour', other: 'hours' },
   minute: { zero: 'No minutes', one: 'minute', other: 'minutes' },
   reply: { zero: 'No replies', one: 'reply', other: 'replies' },
+  section: { zero: 'No sections', one: 'section', other: 'sections' },
 };
 
 /** True when a compact number carries a scale word («٤٨٫٢ ألف», «١٫٢ م»): any character that is not a digit, a separator or a direction mark. */
