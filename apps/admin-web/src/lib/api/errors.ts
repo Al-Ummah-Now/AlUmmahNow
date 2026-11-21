@@ -15,6 +15,8 @@ export class AdminApiError extends Error {
     public readonly fields?: Record<string, string>,
     /** The whole error body, for callers that read more of it (the Features page's 409 carries the feature as it is now). */
     public readonly body?: Record<string, unknown>,
+    /** Why a read failed (e.g. Analytics Engine "auth") and the Errors page reference admin-api flagged it under, when given. */
+    public readonly detail?: { reason?: string; ref?: string },
   ) {
     super(message);
     this.name = 'AdminApiError';
