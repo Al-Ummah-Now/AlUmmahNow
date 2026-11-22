@@ -98,3 +98,8 @@ html[data-theme='fawanees']:not(.dark) article[data-post-id].aun-row-glass {
 html[data-theme='fawanees'].dark article[data-post-id].aun-row-glass {
   background: color-mix(in srgb, var(--aun-glass-base-dark) 85%, var(--fanous-color-background)) !important;
 }
+
+/* Studio's work area stays plain (docs/design/FAWANEES-STREET.md, "Where it does not draw"): a work
+   tool's fields and help lines never have a lantern or string behind them. The rail keeps its own
+   surface; the frame paints the page colour over the street */
+html.fanous-street .studio-frame { background: var(--fanous-color-background); }
