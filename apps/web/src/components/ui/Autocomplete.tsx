@@ -517,7 +517,7 @@ export function Autocomplete(props: AutocompleteProps) {
                 <Thumbnail option={option} />
                 {/* Names keep their own direction but line up with the page (Chromium and Safari know only the prefixed value) */}
                 <span className="min-w-0 flex-1">
-                  <span dir="auto" className="block truncate text-[var(--fanous-color-text-primary)] [text-align:-webkit-match-parent] [text-align:match-parent]">
+                  <span dir="auto" className="block line-clamp-2 text-[var(--fanous-color-text-primary)] [text-align:-webkit-match-parent] [text-align:match-parent]">
                     <Highlight text={option.label} query={query} />
                   </span>
                   {option.subtitle && (
