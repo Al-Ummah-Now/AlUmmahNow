@@ -20,6 +20,7 @@ import { skewRequest, type SkewHopEnv } from './src/lib/version-skew/skew-hop';
 import { logger } from './src/lib/logger-server';
 import { asServiceUnavailable } from './src/lib/seo/unavailable';
 import { asGoneIfPurged } from './src/lib/seo/gone';
+import { withOneRobotsMeta } from './src/lib/seo/error-robots';
 import { rootLocaleRedirect } from './src/lib/seo/root-locale';
 import { appAssociationResponse } from './src/lib/well-known/app-association';
 import { markStaticFile } from './src/lib/http/static-file';
@@ -54,7 +55,7 @@ const worker: Handler = {
         const durationMs = Date.now() - startedAt;
         if (summarise) logger.request({ ...base, status: response.status, durationMs, ...(durationMs >= SLOW_MS ? stepSummary() : {}) });
         // Share images with a Content-Length (lib/http/whole-body.ts)
-        return withWholeBody(request, await asGoneIfPurged(request, asServiceUnavailable(request, response), env));
+        return withWholeBody(request, withOneRobotsMeta(await asGoneIfPurged(request, asServiceUnavailable(request, response), env)));
       } catch (error) {
         const durationMs = Date.now() - startedAt;
         logger.request({ ...base, status: 500, durationMs, error, ...(durationMs >= SLOW_MS ? stepSummary() : {}) });
