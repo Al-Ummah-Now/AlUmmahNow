@@ -521,7 +521,7 @@ export function Autocomplete(props: AutocompleteProps) {
                     <Highlight text={option.label} query={query} />
                   </span>
                   {option.subtitle && (
-                    <span dir="auto" className="block truncate text-xs text-[var(--fanous-color-text-secondary)] [text-align:-webkit-match-parent] [text-align:match-parent]">{option.subtitle}</span>
+                    <span className="block truncate text-xs text-[var(--fanous-color-text-secondary)] [text-align:-webkit-match-parent] [text-align:match-parent]"><bdi>{option.subtitle}</bdi></span>
                   )}
                 </span>
                 {option.selected && <Check className="h-4 w-4 shrink-0 text-brand" aria-label={a.selected} />}
