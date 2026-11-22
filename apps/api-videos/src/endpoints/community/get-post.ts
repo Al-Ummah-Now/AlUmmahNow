@@ -79,7 +79,8 @@ export class GetCommunityPost extends OptionalAuthRoute {
       // deletes, edits and the like / comment / poll counters.
       // The view counter batches the D1 writes (AV-17); its unflushed views are
       // added so the viewer sees their own view at once.
-      const view = await writeFreezeActive(c.env.APP_CONFIG)
+      const unseen = isUpcoming(post) || isPostHeldByReview(post as never);
+      const view = unseen || await writeFreezeActive(c.env.APP_CONFIG)
         ? undefined
         : await recordPostView(c.env, post.id || postId);
       await withPostViews(c.env.NOTIFICATIONS_DB, [post]);
