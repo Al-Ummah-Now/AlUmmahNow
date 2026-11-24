@@ -132,6 +132,7 @@ const KIND_LABEL: Record<AutocompleteKind, MessageKey> = {
   invite: 'autocomplete.kinds.invite',
   report: 'autocomplete.kinds.report',
   feature: 'autocomplete.kinds.feature',
+  help: 'autocomplete.kinds.help',
 };
 
 /** An own source's answer. Only a feature box lists features, and its items go nowhere else: the rest of the box keeps the suggest API's kinds. */
