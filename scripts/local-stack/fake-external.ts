@@ -50,6 +50,7 @@ export const IMAGE_HOST = 'images.alummahnow.net';
 const PLAYER_FIXTURES = join(ROOT, 'apps/web/e2e/player/fixtures');
 const PORTRAIT_CLIP = join(ROOT, 'apps/web/e2e/test-fixtures/e2e-sample-vertical.mp4');
 const THUMBNAIL = join(ROOT, 'apps/web/e2e/test-fixtures/e2e-thumbnail.jpg');
+const SAMPLE_MP4 = join(ROOT, 'apps/web/e2e/test-fixtures/e2e-sample.mp4');
 const ENCODE_MODE = process.env.FAKE_BUNNY_ENCODE === 'manual' ? 'manual' : 'auto';
 const ENCODE_MS = Number(process.env.FAKE_BUNNY_ENCODE_MS ?? 2000);
 
@@ -361,6 +362,7 @@ async function writeRenditions(videoId: string, access: string, rev: string, cho
   }
   await put('thumb.jpg', 'jpeg');
   for (const file of choices?.keys() ?? []) await put(file, 'jpeg');
+  await put('video.mp4', 'mp4');
 }
 
 export async function fakeTranscode(videoId: string, outcome: string): Promise<Response> {
@@ -408,12 +410,13 @@ export async function fakeTranscode(videoId: string, outcome: string): Promise<R
       timings: { downloadMs: 1, transcodeMs: 1, uploadMs: 1, totalMs: 3 },
       thumbnail: 'thumb.jpg',
       ...(choices ? { thumbnailChoices: [...choices.keys()] } : {}),
+      mp4: { file: 'video.mp4', rung: '360p', width: 640, height: 360, bytes: readFileSync(SAMPLE_MP4).length },
     },
   });
   return json({ videoId, outcome: 'ready', rev: r2.rev, access: r2.access });
 }
 
-function mediaHost(method: string, pathname: string): Response {
+function mediaHost(method: string, pathname: string, range?: string | null): Response {
   if (fakeMedia.down) return new Response('media host down (fake)', { status: 503, headers: CORS });
   const head = method === 'HEAD';
   if (pathname === '/pub/_health/probe.txt') return new Response(head ? null : 'ok', { status: 200, headers: CORS });
@@ -425,10 +428,18 @@ function mediaHost(method: string, pathname: string): Response {
   const rendition = fakeMedia.renditions.get(videoId ?? '');
   if ((scope !== 'pub' && scope !== 'priv') || !rendition || rendition.rev !== rev || rendition.access !== scope) return new Response(null, { status: 404, headers: CORS });
   const file = rest.join('/');
-  const send = (body: Buffer, type: string) => new Response(head ? null : body, { status: 200, headers: { 'content-type': type, 'access-control-allow-origin': '*', 'cache-control': 'no-store' } });
+  const send = (body: Buffer, type: string) =>
+    new Response(head ? null : body, {
+      status: 200,
+      headers: { 'content-type': type, 'content-length': String(body.length), 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'cache-control': 'no-store' },
+    });
   const choice = rendition.choices?.get(file);
   if (choice) return send(choice, 'image/jpeg');
   if (file === 'thumb.jpg') return send(rendition.choices?.get('choice_1.jpg') ?? readFileSync(THUMBNAIL), 'image/jpeg');
+  if (file === 'video.mp4') {
+    const mp4 = readFileSync(SAMPLE_MP4);
+    return ranged(mp4, range, 'video/mp4', head) ?? send(mp4, 'video/mp4');
+  }
   const fixture = join(PLAYER_FIXTURES, rendition.choices ? 'short' : 'bright');
   const path = normalize(join(fixture, file));
   if (!path.startsWith(fixture) || !existsSync(path)) return new Response(null, { status: 404, headers: CORS });
@@ -581,7 +592,7 @@ export function registerFakes(): void {
   FAKES.set('api.resend.com', resend);
   FAKES.set('api.cloudflare.com', cloudflareApi);
   FAKES.set(FAKE_WEBHOOK_HOST, webhookReceiver);
-  FAKES.set(FAKE_MEDIA_HOST, (request, url) => mediaHost(request.method, url.pathname));
+  FAKES.set(FAKE_MEDIA_HOST, (request, url) => mediaHost(request.method, url.pathname, request.headers.get('range')));
   // Move from YouTube: Google's consent, tokens, the YouTube Data API and thumbnails (fake-google.ts)
   FAKES.set('accounts.google.com', googleAccounts);
   FAKES.set('oauth2.googleapis.com', googleOAuth);
