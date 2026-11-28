@@ -1,4 +1,4 @@
-import { communityPostAccess } from '../../lib/community/post-access';
+import { communityPostAccess, postAccessError } from '../../lib/community/post-access';
 import { postSanitizeOptions, sanitizePostContent } from '../../lib/post-content';
 import { z } from 'zod';
 import sanitizeHtml from 'sanitize-html';
@@ -183,7 +183,7 @@ export class CreateCommunityPost extends AuthenticatedRoute {
 
     try {
       const access = await communityPostAccess(c.env.channels, channelId, userId);
-      if ('status' in access) return c.json(access.body, access.status);
+      if ('status' in access) return postAccessError(c, access);
       const { channel } = access;
       const ownerId = channel.userId;
 
