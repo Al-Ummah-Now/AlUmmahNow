@@ -138,7 +138,7 @@ export async function runCardPublish(env: AppBindings, job: AdminJob, ctx: Pick<
     return { done: true, result: { postId: params.id } };
   }
   const access = await communityPostAccess(env.channels, channelId, job.actorId);
-  if ('status' in access) throw new Error(access.body.error);
+  if (access.ok === false) throw new Error(access.body.error);
   const { channel } = access;
   if (existing) {
     if (!(await existing.json<CommunityPost>()).designedCard) throw new Error('Card ID already belongs to a post');
