@@ -14873,7 +14873,7 @@
         "tags": [
           "Community"
         ],
-        "summary": "Check whether a creator can publish designed cards",
+        "summary": "Check whether the caller can publish designed cards",
         "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).",
         "operationId": "get_CardAvailability",
         "parameters": [
@@ -15101,7 +15101,10 @@
             }
           },
           "403": {
-            "description": "Creator or channel access required"
+            "description": "Channel posting permission required"
+          },
+          "404": {
+            "description": "Channel not found"
           },
           "503": {
             "description": "Rendering unavailable"
@@ -15356,7 +15359,10 @@
             }
           },
           "403": {
-            "description": "Creator or channel access required"
+            "description": "Channel posting permission required"
+          },
+          "404": {
+            "description": "Channel not found"
           },
           "422": {
             "description": "The passage exceeds the card slide limit",
@@ -18842,7 +18848,7 @@
             }
           },
           "403": {
-            "description": "Posting is unavailable for this creator or channel",
+            "description": "Posting is unavailable for this user or channel",
             "content": {
               "application/json": {
                 "schema": {
@@ -19130,7 +19136,7 @@
             }
           },
           "403": {
-            "description": "Posting is unavailable for this creator or channel",
+            "description": "Posting is unavailable for this user or channel",
             "content": {
               "application/json": {
                 "schema": {
@@ -19623,7 +19629,7 @@
             }
           },
           "403": {
-            "description": "Posting is unavailable for this creator or channel",
+            "description": "Posting is unavailable for this user or channel",
             "content": {
               "application/json": {
                 "schema": {
@@ -20029,7 +20035,7 @@
             }
           },
           "403": {
-            "description": "Posting is unavailable for this creator or channel",
+            "description": "Posting is unavailable for this user or channel",
             "content": {
               "application/json": {
                 "schema": {

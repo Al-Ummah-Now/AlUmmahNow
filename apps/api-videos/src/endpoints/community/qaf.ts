@@ -1,10 +1,9 @@
 import { z } from 'zod';
 import {
-  QAF_ERROR_MESSAGES, can, channelRoleOf, reportNeedsAction, resolveNeedsAction, tierAllowsChannels, tierAllowsUploads,
+  QAF_ERROR_MESSAGES, can, channelRoleOf, reportNeedsAction, resolveNeedsAction,
   type Channel, type ErrorReporterEnv,
 } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, type AppContext } from '../../base';
-import { resolveCreator } from '../../lib/creatorTiers';
 import { logger } from '../../lib/logger';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { qafContextResult, qafLookup, qafLookupResult, qafPassageQuery, qafSearch, qafSearchResult } from '../../lib/qaf/schemas';
@@ -17,7 +16,7 @@ const json = (schema: z.ZodType) => ({ 'application/json': { schema } });
 const responses = (schema: z.ZodType) => ({
   200: { description: 'Source helper response', content: json(schema) },
   400: { description: 'Invalid request or filters', content: json(error) },
-  403: { description: 'Posting is unavailable for this creator or channel', content: json(error) },
+  403: { description: 'Posting is unavailable for this user or channel', content: json(error) },
   404: { description: 'Channel or passage not found', content: json(error) },
   429: { description: 'Rate limited; Retry-After is supplied when known', content: json(error) },
   503: { description: 'Source helper unavailable', content: json(error) },
@@ -36,11 +35,6 @@ abstract class QafRoute extends AuthenticatedRoute {
       if (record.isDeleted || record.isSuspended || !can(channelRoleOf(record as never, auth.userId), 'post.manage')) {
         return c.json({ error: 'forbidden' }, 403);
       }
-      const { tier } = await resolveCreator(c.env.SEARCH_DB, {
-        userId: auth.userId, roles: auth.payload.roles, channelOwnerId: record.userId,
-      });
-      if (!tierAllowsChannels(tier) && !tierAllowsUploads(tier)) return c.json({ error: 'forbidden' }, 403);
-
       c.header('Cache-Control', 'private, no-store');
       if (!request) return c.json({ enabled: await qafAvailable(c.env) });
       const env = c.env as ErrorReporterEnv;

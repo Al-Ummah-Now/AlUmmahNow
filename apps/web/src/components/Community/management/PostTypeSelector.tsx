@@ -2,7 +2,6 @@
 
 import { PostType } from '@al-ummah/shared-types';
 import { Card } from '@/components/ui/card';
-import Link from '@/components/common/AppLink';
 import {
   FileText,
   Image,
@@ -19,7 +18,6 @@ interface PostTypeSelectorProps {
   selected: PostType | null;
   onSelect: (type: PostType) => void;
   locale: string;
-  allowCards?: boolean;
 }
 
 interface PostTypeCard {
@@ -93,7 +91,7 @@ const POST_TYPES: PostTypeCard[] = [
   }
 ];
 
-export function PostTypeSelector({ selected, onSelect, locale, allowCards = true }: PostTypeSelectorProps) {
+export function PostTypeSelector({ selected, onSelect, locale }: PostTypeSelectorProps) {
   const ar = locale === 'ar';
 
   return (
@@ -104,36 +102,22 @@ export function PostTypeSelector({ selected, onSelect, locale, allowCards = true
     >
       {POST_TYPES.map((postType) => {
         const { icon: Icon, type } = postType;
-        const disabled = type === PostType.CARDS && !allowCards;
-        const isSelected = !disabled && selected === type;
+        const isSelected = selected === type;
         const label = ar ? postType.label.ar : postType.label.en;
-        const description = disabled ? (ar ? 'متاحة لصنّاع المحتوى' : 'Available to creators') : ar ? postType.description.ar : postType.description.en;
+        const description = ar ? postType.description.ar : postType.description.en;
         const content = (
           <div className="flex min-w-0 flex-col items-center gap-2 text-center md:gap-3">
             <div className={`rounded-full p-3 md:p-4 ${isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
               <Icon aria-hidden="true" className="h-5 w-5 md:h-6 md:w-6" />
             </div>
             <div className="min-w-0 space-y-1">
-              <h3 className={`text-sm font-semibold md:text-base ${isSelected ? 'text-primary' : disabled ? 'text-muted-foreground' : 'text-foreground'}`}>
+              <h3 className={`text-sm font-semibold md:text-base ${isSelected ? 'text-primary' : 'text-foreground'}`}>
                 {label}
               </h3>
               <p className="whitespace-normal break-words text-xs text-muted-foreground md:text-sm">{description}</p>
             </div>
           </div>
         );
-
-        if (disabled) {
-          return (
-            <Card key={type} className="min-w-0 border-dashed bg-muted/40 p-4 text-center md:p-5">
-              <div role="radio" aria-disabled="true" aria-checked={false} aria-label={`${label} — ${description}`} data-post-type={type}>
-                {content}
-              </div>
-              <Link className="mt-2 text-xs underline underline-offset-2 md:text-sm" href={`/${locale}/upgrade`}>
-                {ar ? 'اطلب صلاحية صانع محتوى' : 'Request creator access'}
-              </Link>
-            </Card>
-          );
-        }
 
         return (
           <Card

@@ -147,7 +147,7 @@ test('rejects unsafe citation origins and preserves Qaf payloads as escaped text
   assert.equal(sanitizePostContent(`<img src=x onerror="alert(1)">\n\n${raw}\n\n<a href="javascript:alert(3)">click</a>`), `\n\n${raw}\n\n<a>click</a>`);
 });
 
-test('authenticated creator routes block callers without posting access and report upstream refusals to Errors', async (t) => {
+test('authenticated source routes block callers without posting access and report upstream refusals to Errors', async (t) => {
   const { env } = fixture();
   const events: Array<Record<string, unknown>> = [];
   const waiting: Promise<unknown>[] = [];
@@ -166,11 +166,9 @@ test('authenticated creator routes block callers without posting access and repo
     router.get(`${route}/catalog`, QafCatalogLookup);
   }
   const anonymous = buildApp(register);
-  const free = buildApp(register, { userId: 'owner' });
   const other = buildApp(register, { userId: 'other', roles: ['super_admin'] });
-  const owner = buildApp(register, { userId: 'owner', roles: ['super_admin'] });
+  const owner = buildApp(register, { userId: 'owner' });
   assert.equal((await anonymous.request(route, {}, bindings)).status, 401);
-  assert.equal((await free.request(route, {}, bindings)).status, 403);
   assert.equal((await other.request(route, {}, bindings)).status, 403);
   assert.deepEqual(await (await owner.request(route, {}, bindings)).json(), { enabled: false });
   await saveQafSettings(env, { key: 'qaf_sk_test_secret' });

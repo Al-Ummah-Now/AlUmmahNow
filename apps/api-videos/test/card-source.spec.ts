@@ -1,18 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { QURAN_CURRENT_KEY, QURAN_MAX_STALE_MS, quranTextKey } from '@al-ummah/shared-types';
-import { canCreateCard, cardSourceSchema, formatCardQafCitation, readQuranCard } from '../src/lib/cards/source';
+import { cardSourceSchema, formatCardQafCitation, readQuranCard } from '../src/lib/cards/source';
 import { clearQuranCopyCache } from '../src/lib/quran/copy';
-
-test('card creation requires a creator tier or super admin', async () => {
-  const db = {
-    prepare() {
-      return { bind() { return { async first() { return null; } }; } };
-    },
-  } as unknown as D1Database;
-  assert.equal(await canCreateCard(db, { userId: 'member', roles: ['admin'] }), false);
-  assert.equal(await canCreateCard(db, { userId: 'super', roles: ['Super Admin'] }), true);
-});
 
 test('Qaf citations keep repeated volume entries and localize page digits', () => {
   const passage = {

@@ -1,9 +1,8 @@
 import {
-  isSuperAdmin, localizeDigits, QURAN_CREDIT, QURAN_FOUNDATION_URL, tierAllowsChannels, tierAllowsUploads,
+  localizeDigits, QURAN_CREDIT, QURAN_FOUNDATION_URL,
 } from '@al-ummah/shared-types';
 import type { QafPassage } from '@al-ummah/shared-types';
 import { z } from 'zod';
-import { resolveCreator } from '../creatorTiers';
 import { qafContextResult } from '../qaf/schemas';
 import { queryQaf, type QafEnv } from '../qaf/service';
 import { readQuranSurah } from '../quran/copy';
@@ -25,15 +24,6 @@ export type CardCopy = {
   credit?: string;
   sourceUrl?: string;
 };
-
-export async function canCreateCard(
-  db: D1Database,
-  actor: { userId: string; roles?: readonly string[] },
-): Promise<boolean> {
-  if (isSuperAdmin(actor.roles)) return true;
-  const { tier } = await resolveCreator(db, actor);
-  return tierAllowsChannels(tier) || tierAllowsUploads(tier);
-}
 
 export async function readQuranCard(
   bucket: Parameters<typeof readQuranSurah>[0],

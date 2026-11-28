@@ -1,7 +1,7 @@
 'use client';
 import { logger } from '@/lib/logger-client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { PostType, PostVisibility, CreateCommunityPostRequest } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
@@ -22,7 +22,7 @@ import { QuizPostForm, QuizFormData } from '@/components/Community/management/fo
 import { VideoPostForm } from '@/components/Community/management/forms/VideoPostForm';
 import { GifPostForm, GifData } from '@/components/Community/management/forms/GifPostForm';
 import { ArticlePostForm, ArticleFormData, emptyArticle } from '@/components/Community/management/forms/ArticlePostForm';
-import { DesignedCardForm, cardAction } from '@/components/Community/management/forms/DesignedCardForm';
+import { DesignedCardForm } from '@/components/Community/management/forms/DesignedCardForm';
 import { LinkPostForm, LinkFormData, emptyLink } from '@/components/Community/management/forms/LinkPostForm';
 import { uploadPostImage } from '@/components/Community/management/forms/PostImageField';
 import { tooLargeMessage } from '@/lib/community/upload-limits';
@@ -74,14 +74,6 @@ export default function NewPostForm({ locale, id, channelName, channelHandle }: 
   // PostV2 (post-schema.ts): every post has a language; articles, cards and links have their own fields
   const [postLocale, setPostLocale] = useState<'en' | 'ar'>(locale === 'ar' ? 'ar' : 'en');
   const [article, setArticle] = useState<ArticleFormData>(emptyArticle);
-  const [cardChannel, setCardChannel] = useState<string | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    cardAction<{ enabled: boolean }>(id, '', undefined, controller.signal)
-      .then(({ enabled }) => { if (!controller.signal.aborted) setCardChannel(enabled ? id : null); })
-      .catch(() => { if (!controller.signal.aborted) setCardChannel(null); });
-    return () => controller.abort();
-  }, [id]);
   const [link, setLink] = useState<LinkFormData>(emptyLink);
 
   const validatePost = (): string | null => {
@@ -333,7 +325,6 @@ export default function NewPostForm({ locale, id, channelName, channelHandle }: 
               <PostTypeSelector
                 selected={selectedType}
                 onSelect={setSelectedType}
-                allowCards={cardChannel === id}
                 locale={locale}
               />
             </Card>

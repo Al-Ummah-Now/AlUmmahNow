@@ -1,9 +1,9 @@
 import {
-  can, channelRoleOf, PostStatus, PostType, PostVisibility, writeQafQuote,
+  PostStatus, PostType, PostVisibility, writeQafQuote,
   reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv, type AdminJob, type Channel, type CommunityPost,
 } from '@al-ummah/shared-types';
 import { z } from 'zod';
-import { getChannelObject } from '../../endpoints/community/post-comment-helpers';
+import { communityPostAccess } from '../community/post-access';
 import type { AppBindings } from '../../base/types';
 import { createJob, type JobOutcome } from '../admin/jobs';
 import { channelNameFields } from '../channelName';
@@ -14,7 +14,7 @@ import { sanitizePostContent } from '../post-content';
 import { cardPages } from './paginate';
 import { captureCard } from './capture';
 import { cardDesignSchema, cardDimensions, cardDocument } from './design';
-import { canCreateCard, cardSourceSchema, readQafCard, readQuranCard, type CardCopy } from './source';
+import { cardSourceSchema, readQafCard, readQuranCard, type CardCopy } from './source';
 
 const QURAN_RENDER_REVISION = 'amiri-quran-v1';
 
@@ -25,15 +25,7 @@ export const cardRequest = z.strictObject({
   design: cardDesignSchema,
   locale: z.enum(['en', 'ar']),
 });
-const cardJobParams = cardRequest.extend({ origin: z.url(), roles: z.array(z.string()).optional(), refreshVersion: z.string().optional() });
-
-export async function authorizeCard(env: AppBindings, channelId: string, actorId: string, roles?: string[]) {
-  if (!env.SEARCH_DB || !(await canCreateCard(env.SEARCH_DB, { userId: actorId, roles }))) return null;
-  const object = await getChannelObject(env.channels, channelId);
-  const channel = await object?.json<Channel & { isDeleted?: boolean }>();
-  if (!channel || channel.isDeleted || channel.isSuspended || !can(channelRoleOf(channel as never, actorId), 'post.manage')) return null;
-  return channel;
-}
+const cardJobParams = cardRequest.extend({ origin: z.url(), refreshVersion: z.string().optional() }).strip();
 
 export async function enqueueCard(env: AppBindings, channelId: string, actorId: string, params: z.infer<typeof cardJobParams>) {
   const identity = [channelId, actorId, params.id, params.refreshVersion ? `${QURAN_RENDER_REVISION}:${params.refreshVersion}` : 'publish'].join(':');
@@ -145,8 +137,9 @@ export async function runCardPublish(env: AppBindings, job: AdminJob, ctx: Pick<
     }
     return { done: true, result: { postId: params.id } };
   }
-  const channel = await authorizeCard(env, channelId, job.actorId, params.roles);
-  if (!channel) throw new Error('Creator or channel access is unavailable');
+  const access = await communityPostAccess(env.channels, channelId, job.actorId);
+  if ('status' in access) throw new Error(access.body.error);
+  const { channel } = access;
   if (existing) {
     if (!(await existing.json<CommunityPost>()).designedCard) throw new Error('Card ID already belongs to a post');
     await rememberPostLocation(env.community_posts, params.id, channelId);
