@@ -16,6 +16,8 @@ import { captureCard } from './capture';
 import { cardDesignSchema, cardDimensions, cardDocument } from './design';
 import { canCreateCard, cardSourceSchema, readQafCard, readQuranCard, type CardCopy } from './source';
 
+const QURAN_RENDER_REVISION = 'amiri-quran-v1';
+
 export const CARD_JOB = 'card.publish' as const;
 export const cardRequest = z.strictObject({
   id: z.uuid(),
@@ -34,7 +36,7 @@ export async function authorizeCard(env: AppBindings, channelId: string, actorId
 }
 
 export async function enqueueCard(env: AppBindings, channelId: string, actorId: string, params: z.infer<typeof cardJobParams>) {
-  const identity = [channelId, actorId, params.id, params.refreshVersion ?? 'publish'].join(':');
+  const identity = [channelId, actorId, params.id, params.refreshVersion ? `${QURAN_RENDER_REVISION}:${params.refreshVersion}` : 'publish'].join(':');
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity)));
   digest[6] = (digest[6] & 0x0f) | 0x80;
   digest[8] = (digest[8] & 0x3f) | 0x80;
@@ -52,21 +54,22 @@ async function fontBase64(bucket: R2Bucket, key: string): Promise<string> {
   return btoa(binary);
 }
 
-async function loadCardFonts(bucket: R2Bucket) {
-  const [amiri, sourceSerif] = await Promise.all([
+async function loadCardFonts(bucket: R2Bucket, quran: boolean) {
+  const [amiri, sourceSerif, quranFont] = await Promise.all([
     fontBase64(bucket, 'cards/fonts/amiri-arabic-400-normal.woff2'),
     fontBase64(bucket, 'cards/fonts/source-serif-4-latin-400-normal.woff2'),
+    quran ? fontBase64(bucket, 'cards/fonts/amiri-quran-regular.ttf') : undefined,
   ]);
-  return { amiri, sourceSerif };
+  return { amiri, sourceSerif, ...(quranFont ? { quran: quranFont } : {}) };
 }
 
 export function cardImageKey(channelId: string, id: string, version?: string, page?: number) {
   const file = page === undefined ? id : `${id}-p${page + 1}`;
-  return version ? `cards/quran/${version}/${channelId}/${file}.png` : `cards/posts/${channelId}/${file}.png`;
+  return version ? `cards/quran/${QURAN_RENDER_REVISION}/${version}/${channelId}/${file}.png` : `cards/posts/${channelId}/${file}.png`;
 }
 
 async function renderPages(env: AppBindings, bucket: R2Bucket, channelId: string, id: string, pages: CardCopy[], design: z.infer<typeof cardDesignSchema>, locale: 'en' | 'ar', version?: string) {
-  const fonts = await loadCardFonts(bucket);
+  const fonts = await loadCardFonts(bucket, pages.some((page) => !!page.ayat));
   for (const [page, copy] of pages.entries()) {
     const key = cardImageKey(channelId, id, version, page);
     if (await bucket.head(key)) continue;
@@ -116,7 +119,7 @@ export async function previewCard(env: AppBindings, channel: Channel, actorId: s
   const bucket = env.MEDIA_PRIVATE;
   if (!bucket) throw new Error('Card media storage is unavailable');
   const { copy } = await resolveCardCopy(env, channel, actorId, params);
-  const fonts = await loadCardFonts(bucket);
+  const fonts = await loadCardFonts(bucket, !!copy.ayat);
   return {
     pages: cardPages(copy, params.design, params.locale).map((page) => cardDocument(page, params.design, params.locale, fonts)),
     ...cardDimensions(params.design.format),

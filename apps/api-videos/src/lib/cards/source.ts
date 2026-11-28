@@ -1,5 +1,5 @@
 import {
-  isSuperAdmin, localizeDigits, QURAN_ATTRIBUTION, QURAN_FOUNDATION_URL, tierAllowsChannels, tierAllowsUploads,
+  isSuperAdmin, localizeDigits, QURAN_CREDIT, QURAN_FOUNDATION_URL, tierAllowsChannels, tierAllowsUploads,
 } from '@al-ummah/shared-types';
 import type { QafPassage } from '@al-ummah/shared-types';
 import { z } from 'zod';
@@ -53,7 +53,7 @@ export async function readQuranCard(
       text: verse.text,
       ayat: [verse.text],
       citation: locale === 'ar' ? `سورة ${name}، الآية ${number}` : `${name}, Verse ${number}`,
-      credit: QURAN_ATTRIBUTION[locale],
+      credit: QURAN_CREDIT[locale],
       sourceUrl: QURAN_FOUNDATION_URL,
     },
   };

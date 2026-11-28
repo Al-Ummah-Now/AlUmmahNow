@@ -1,3 +1,4 @@
+import { CardSlideLimitError } from '../../lib/cards/paginate';
 import { z } from 'zod';
 import { PostStatus, isPostHeldByReview, type CommunityPost } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, PublicRoute, type AppContext } from '../../base';
@@ -44,7 +45,8 @@ export class CardPreview extends AuthenticatedRoute {
     if (!cardsConfigured(c.env)) return c.json({ error: 'cards_unavailable' }, 503);
     try {
       return c.json(await previewCard(c.env, record, auth.userId, body));
-    } catch {
+    } catch (error) {
+      if (error instanceof CardSlideLimitError) return c.json({ error: 'card_slide_limit', limit: error.limit }, 422);
       return c.json({ error: 'card_preview_unavailable' }, 503);
     }
   }

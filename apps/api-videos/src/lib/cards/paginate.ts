@@ -1,6 +1,10 @@
-import { localizeDigits } from '@al-ummah/shared-types';
+import { localizeDigits, POST_LIMITS } from '@al-ummah/shared-types';
 import type { CardDesign } from './design';
 import type { CardCopy } from './source';
+
+export class CardSlideLimitError extends Error {
+  readonly limit = POST_LIMITS.slides;
+}
 
 export const cardTypeSize = { square: 64, portrait: 68 } as const;
 
@@ -14,9 +18,8 @@ export function paginateCardText(ayat: readonly string[], design: CardDesign, qu
     offset += ayah.length + 1;
     ayahEnds.push(offset);
   }
-  const arabic = /\p{Script=Arabic}/u.test(text);
-  const maxLines = design.format === 'square' ? (arabic ? 4 : 5) : (arabic ? 6 : 7);
-  const maxWidth = design.format === 'square' ? 11.6 : 10.9;
+  const maxLines = design.format === 'square' ? 5 : 7;
+  const maxWidth = design.format === 'square' ? 12.0 : 11.4;
   const pages: string[] = [];
   let start = 0;
   while (start < text.length) {
@@ -28,7 +31,7 @@ export function paginateCardText(ayat: readonly string[], design: CardDesign, qu
     for (const match of text.slice(start).matchAll(/\S+\s*|\s+/gu)) {
       const token = match[0];
       const length = Array.from(token.replace(/\p{Mark}/gu, '')).reduce((sum, character) =>
-        sum + (/\s/u.test(character) ? 0.34 : /\p{Script=Arabic}/u.test(character) ? 0.62 : 0.66), 0);
+        sum + (/\s/u.test(character) ? 0.34 : /\p{Script=Arabic}/u.test(character) ? (quran ? 0.46 : 0.58) : 0.66), 0);
       if (width && width + length > maxWidth) { line++; width = 0; }
       if (line > maxLines) break;
       if (length > maxWidth && !width) line += Math.ceil(length / maxWidth) - 1;
@@ -42,7 +45,7 @@ export function paginateCardText(ayat: readonly string[], design: CardDesign, qu
       else if (quran ? /[\u06d6-\u06dc]\s*$/u.test(token) : /[,،:;؛–—]\s*$/u.test(token)) natural = end;
     }
     if (end < text.length) {
-      const earliest = start + (end - start) * 0.4;
+      const earliest = start + (end - start) * 0.83;
       end = preferred > start && (quran || preferred >= earliest) ? preferred : natural >= earliest ? natural : end;
     }
     if (end <= start) throw new Error('Card text has no valid split point');
@@ -54,7 +57,8 @@ export function paginateCardText(ayat: readonly string[], design: CardDesign, qu
 
 export function cardPages(copy: CardCopy, design: CardDesign, locale: 'en' | 'ar'): CardCopy[] {
   const parts = paginateCardText(copy.ayat ?? [copy.text], design, !!copy.ayat);
-  if (!parts.length || parts.length > 40) throw new Error('Card text exceeds the post slide limit');
+  if (!parts.length) throw new Error('Card text is empty');
+  if (parts.length > POST_LIMITS.slides) throw new CardSlideLimitError('Card text exceeds the post slide limit');
   return parts.map((text, index) => ({
     ...copy, text,
     pageLabel: parts.length === 1 ? undefined : localizeDigits(locale, `${index + 1}/${parts.length}`),
