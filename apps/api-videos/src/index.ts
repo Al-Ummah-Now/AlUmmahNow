@@ -297,8 +297,10 @@ for (const path of ['/api/videos/:id/comments', '/api/community/channels/:channe
 	app.use(path, edgeRateLimit('COMMENT_LIMITER', 'videos.comment'));
 	app.use(path, requireHuman('videos.comment', 'first'));
 }
-app.use('/api/community/channels/:channelId/posts', edgeRateLimit('POST_LIMITER', 'videos.post'));
-app.use('/api/community/channels/:channelId/posts', requireHuman('videos.post', 'first'));
+for (const path of ['/api/community/channels/:channelId/posts', '/api/community/channels/:channelId/cards']) {
+	app.use(path, edgeRateLimit('POST_LIMITER', 'videos.post'));
+	app.use(path, requireHuman('videos.post', 'first'));
+}
 for (const path of [
 	'/api/videos/:id/likes',
 	'/api/videos/:id/dislikes',

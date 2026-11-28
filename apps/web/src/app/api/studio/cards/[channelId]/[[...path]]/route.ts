@@ -26,11 +26,12 @@ async function cards(request: NextRequest, context: Params) {
 
   const suffix = path.length ? '/' + path.map(encodeURIComponent).join('/') : '';
   const url = buildApiUrl(`/api/community/channels/${encodeURIComponent(channelId)}/cards${suffix}`);
+  const turnstile = !get && !path.length ? request.headers.get('X-Turnstile-Token') : null;
   try {
     const upstream = await fetch(url, {
       cache: 'no-store',
       method: request.method,
-      headers: { Authorization: `Bearer ${auth.accessToken}`, ...(get ? {} : { 'Content-Type': 'application/json' }) },
+      headers: { Authorization: `Bearer ${auth.accessToken}`, ...(get ? {} : { 'Content-Type': 'application/json' }), ...(turnstile ? { 'X-Turnstile-Token': turnstile } : {}) },
       body,
       // Allow one Qaf minute-window backoff, plus the API's bounded fetch attempts.
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(75000)]),

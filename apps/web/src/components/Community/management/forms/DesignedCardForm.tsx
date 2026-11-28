@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { localizeDigits, parseLocaleNumber, type QafPassage } from '@al-ummah/shared-types';
+import { useHumanCheck } from '@/hooks/useHumanCheck';
 import { Button } from '@/components/ui/button';
 import { QafSourcePicker } from './QafSourcePicker';
 
@@ -13,10 +14,10 @@ class CardSlideLimitError extends Error {
   constructor(readonly limit: number) { super('Card slide limit exceeded'); }
 }
 
-export async function cardAction<T>(channelId: string, path = '', body?: object, signal?: AbortSignal): Promise<T> {
+export async function cardAction<T>(channelId: string, path = '', body?: object, signal?: AbortSignal, turnstileToken?: string): Promise<T> {
   const response = await fetch(`/api/studio/cards/${encodeURIComponent(channelId)}${path}`, {
     method: body ? 'POST' : 'GET',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: body ? { 'Content-Type': 'application/json', ...(turnstileToken ? { 'X-Turnstile-Token': turnstileToken } : {}) } : undefined,
     body: body ? JSON.stringify(body) : undefined,
     signal,
     cache: 'no-store',
@@ -71,6 +72,7 @@ function CardPreview({ preview, title }: { preview: { html: string; width: numbe
 
 export function DesignedCardForm({ channelId, locale, onPublished }: { channelId: string; locale: Locale; onPublished: () => void }) {
   const ar = locale === 'ar';
+  const { ensureHuman } = useHumanCheck();
   const pick = (en: string, arabic: string) => ar ? arabic : en;
   const [kind, setKind] = useState<SourceKind>('quran');
   const [surah, setSurah] = useState('');
@@ -114,7 +116,9 @@ export function DesignedCardForm({ channelId, locale, onPublished }: { channelId
         setStatus('idle');
         return;
       }
-      let job = await cardAction<{ id: string; status: string }>(channelId, '', { ...selection, id }, request.signal);
+      const human = await ensureHuman('post');
+      if (!human.ok) throw new Error('Human check did not complete');
+      let job = await cardAction<{ id: string; status: string }>(channelId, '', { ...selection, id }, request.signal, human.token);
       const deadline = Date.now() + 90_000;
       while (!['failed', 'cancelled', 'succeeded'].includes(job.status) && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 1500));

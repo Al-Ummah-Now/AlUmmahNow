@@ -4,7 +4,8 @@ import { z } from 'zod';
 import type { AppBindings } from '../base/types';
 import { cardsConfigured } from '../endpoints/community/cards';
 import { getJob } from '../lib/admin/jobs';
-import { authorizeCard, CARD_JOB, cardRequest, enqueueCard, flagCardPublishFailed, previewCard } from '../lib/cards/publish';
+import { communityPostAccess } from '../lib/community/post-access';
+import { CARD_JOB, cardRequest, enqueueCard, flagCardPublishFailed, previewCard } from '../lib/cards/publish';
 
 const app = new Hono<{ Bindings: AppBindings }>();
 const id = /^[\w-]{1,128}$/u;
@@ -16,15 +17,17 @@ app.use('/:userId/:channelId/*', async (c, next) => {
 
 app.get('/:userId/:channelId/availability', async (c) => {
   const { userId, channelId } = c.req.param();
-  const channel = cardsConfigured(c.env) && await authorizeCard(c.env, channelId, userId);
-  return c.json({ enabled: !!channel && channel.userId === userId });
+  const access = await communityPostAccess(c.env.channels, channelId, userId);
+  return c.json({ enabled: cardsConfigured(c.env) && access.channel?.userId === userId });
 });
 
 app.post('/:userId/:channelId/:action', async (c) => {
   const { userId, channelId, action } = c.req.param();
   if (action !== 'preview' && action !== 'publish') return c.notFound();
-  const channel = await authorizeCard(c.env, channelId, userId);
-  if (!channel || channel.userId !== userId) return c.json({ error: 'creator_required' }, 403);
+  const access = await communityPostAccess(c.env.channels, channelId, userId);
+  if ('status' in access) return c.json(access.body, access.status);
+  const { channel } = access;
+  if (channel.userId !== userId) return c.json({ error: 'You cannot post on this channel' }, 403);
   const origin = c.env.CARD_PUBLIC_ORIGIN;
   if (!origin || !cardsConfigured(c.env)) return c.json({ error: 'cards_unavailable' }, 503);
   const input = cardRequest.safeParse(await c.req.json().catch(() => null));

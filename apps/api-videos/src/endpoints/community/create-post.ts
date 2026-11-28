@@ -1,9 +1,8 @@
-import { canCreateCard } from '../../lib/cards/source';
+import { communityPostAccess } from '../../lib/community/post-access';
 import { postSanitizeOptions, sanitizePostContent } from '../../lib/post-content';
 import { z } from 'zod';
 import sanitizeHtml from 'sanitize-html';
 import {
-  Channel,
   CommunityPost,
   PostType,
   PostStatus,
@@ -16,10 +15,8 @@ import { validateCreatePost } from '../../validation/community-posts';
 import { logger } from '../../lib/logger';
 import { rethrowBusy } from '../../lib/r2Repo';
 import { writeCommunityPost } from '../../lib/community/writePost';
-import { getChannelObject } from './post-comment-helpers';
-import { CHANNEL_SUSPENDED_CODE } from '../../middleware/auth';
 import { channelNameFields } from '../../lib/channelName';
-import { can, channelRoleOf, parsePostFields } from '@al-ummah/shared-types';
+import { parsePostFields } from '@al-ummah/shared-types';
 import { platformMediaHost, postFieldsMessage } from '../../lib/post-v2';
 
 // Every PostV2 kind (packages/shared-types/src/post-schema.ts). Article, cards and link content is
@@ -185,31 +182,10 @@ export class CreateCommunityPost extends AuthenticatedRoute {
     }
 
     try {
-      // Get channel info for denormalized fields
-      const channelData = await getChannelObject(c.env.channels, channelId);
-
-      if (!channelData) {
-        return c.json({ error: 'Channel not found' }, 404);
-      }
-
-      const channel = (await channelData.json()) as Channel;
-
-      // The owner, or a member whose channel role grants post.manage
-      // (docs/specs/CHANNEL-ROLES.md); channel roles are not site roles
-      if (!can(channelRoleOf(channel as never, userId), 'post.manage')) {
-        return c.json({ error: 'You cannot post on this channel' }, 403);
-      }
-      if (body.type === PostType.CARDS && (!c.env.SEARCH_DB || !(await canCreateCard(c.env.SEARCH_DB, { userId, roles: this.getAuth(c).payload.roles ?? [] })))) {
-        return c.json({ error: 'Creator access is required for cards', code: 'creator_required' }, 403);
-      }
-      // The post belongs to the channel's owner, like a member's upload;
-      // authorId records the member who wrote it (never in public views)
+      const access = await communityPostAccess(c.env.channels, channelId, userId);
+      if ('status' in access) return c.json(access.body, access.status);
+      const { channel } = access;
       const ownerId = channel.userId;
-
-      // A suspended channel publishes nothing new (admin content management)
-      if (channel.isSuspended || (channel as { isDeleted?: boolean }).isDeleted) {
-        return c.json({ success: false, code: CHANNEL_SUSPENDED_CODE, error: 'This channel is suspended on Al Ummah Now videos' }, 403);
-      }
 
       // Create post object with sanitized content
       const post: CommunityPost = {
