@@ -45,6 +45,7 @@ export interface CreatorTierControlProps {
   pendingRequest?: PendingRequest;
   /** How wide the approval notices may be (the Users table's phone column is narrow) */
   noticeClassName?: string;
+  floatingPicker?: boolean;
 }
 
 /** Fills a "{actor}, {date}" template with each value in its own <bdi>. */
@@ -74,7 +75,7 @@ type Status = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved' } | { kind
  * automatic Unlimited is locked, with the reason shown; "Change anyway"
  * unlocks it for a deliberate change (admin-api also refuses it otherwise).
  */
-export function CreatorTierControl({ userId, userName, current: serverCurrent, tiers, canManage, needsTier = false, testId = 'creator-tier', setTier, pendingRequest, noticeClassName }: CreatorTierControlProps) {
+export function CreatorTierControl({ userId, userName, current: serverCurrent, tiers, canManage, needsTier = false, testId = 'creator-tier', setTier, pendingRequest, noticeClassName, floatingPicker }: CreatorTierControlProps) {
   const router = useRouter();
   const { t, locale } = useLanguage();
   // undefined: no change pending; string: assign that tier (every account keeps a tier: no "remove")
@@ -165,6 +166,7 @@ export function CreatorTierControl({ userId, userName, current: serverCurrent, t
       {changeable && !locked && (
         <div className="flex flex-wrap items-center gap-2">
           <Select
+            floating={floatingPicker}
             aria-label={t('creators.changeTierFor', { name: userName })}
             data-testid={`${testId}-select`}
             value={pending === undefined ? current?.tierId ?? '' : pending ?? ''}

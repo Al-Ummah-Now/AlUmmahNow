@@ -46,6 +46,8 @@ export interface SelectProps extends ButtonAttrs {
   children?: React.ReactNode;
   /** Classes for the outer wrapper (width, margins); `className` styles the button. */
   wrapperClassName?: string;
+  /** Let the list escape an ancestor that clips overflow, such as a scrollable table. */
+  floating?: boolean;
   'data-testid'?: string;
 }
 
@@ -88,6 +90,7 @@ export function Select(props: SelectProps & { ref?: React.Ref<HTMLButtonElement>
     children,
     className,
     wrapperClassName = '',
+    floating = false,
     disabled,
     id: idProp,
     onKeyDown: onKeyDownProp,
@@ -153,8 +156,51 @@ export function Select(props: SelectProps & { ref?: React.Ref<HTMLButtonElement>
   }, [controlled]);
 
   useLayoutEffect(() => {
-    if (open) fitToViewport(listRef.current);
-  }, [open]);
+    if (!open) return;
+    const list = listRef.current;
+    const button = buttonRef.current;
+    if (!floating || !list || !button) {
+      fitToViewport(list);
+      return;
+    }
+
+    // A top-layer popover keeps its DOM ancestry (for focus and outside clicks)
+    // while escaping the scroll container's clipping and stacking context.
+    const viewport = window.visualViewport;
+    const place = () => {
+      const anchor = button.getBoundingClientRect();
+      const left = viewport?.offsetLeft ?? 0;
+      const top = viewport?.offsetTop ?? 0;
+      const right = left + (viewport?.width ?? document.documentElement.clientWidth);
+      const bottom = top + (viewport?.height ?? window.innerHeight);
+      const below = bottom - anchor.bottom - 12;
+      const above = anchor.top - top - 12;
+      const height = Math.min(list.scrollHeight + 2, 320);
+      const opensAbove = height > below && above > below;
+
+      list.style.maxWidth = `${Math.max(0, right - left - 16)}px`;
+      list.style.minWidth = `${Math.min(anchor.width, Math.max(0, right - left - 16))}px`;
+      list.style.maxHeight = `${Math.max(0, Math.min(320, opensAbove ? above : below))}px`;
+      const width = list.offsetWidth;
+      const start = getComputedStyle(button).direction === 'rtl' ? anchor.right - width : anchor.left;
+      list.style.left = `${Math.max(left + 8, Math.min(start, right - width - 8))}px`;
+      list.style.top = `${opensAbove ? anchor.top - list.offsetHeight - 4 : anchor.bottom + 4}px`;
+    };
+
+    list.showPopover();
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    viewport?.addEventListener('scroll', place);
+    viewport?.addEventListener('resize', place);
+    return () => {
+      list.hidePopover();
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+      viewport?.removeEventListener('scroll', place);
+      viewport?.removeEventListener('resize', place);
+    };
+  }, [open, floating]);
 
   // Keep the active option in view while moving through a long list
   useEffect(() => {
@@ -268,8 +314,9 @@ export function Select(props: SelectProps & { ref?: React.Ref<HTMLButtonElement>
         // Named only while open: closed, the label names the button alone (getByLabel stays unique)
         aria-labelledby={open ? id : undefined}
         hidden={!open}
+        popover={floating ? "manual" : undefined}
         tabIndex={-1}
-        className="absolute start-0 top-full z-40 mt-1 max-h-80 min-w-full overflow-y-auto rounded border border-border bg-surface py-1 shadow-lg"
+        className={`${floating ? "fixed inset-auto m-0 w-max text-fg" : "absolute start-0 top-full z-40 mt-1 min-w-full"} max-h-80 overflow-y-auto rounded border border-border bg-surface py-1 shadow-lg`}
         data-testid={rest['data-testid'] ? `${rest['data-testid']}-list` : undefined}
         // Inside a <label> (dialogs wrap their fields in one), a click in the list would also
         // activate the label, which clicks the button and opens the list again over the next field
