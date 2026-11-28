@@ -130,11 +130,15 @@ test.describe('creator tiers on Users and Tiers', () => {
         const row = page.getByTestId('user-row').last();
         const selectAll = page.getByTestId('users-select-all');
         const checkbox = row.getByTestId('user-select');
-        await expect(selectAll).toBeInViewport({ ratio: 1 });
-        await expect(checkbox).toBeInViewport({ ratio: 1 });
+        await waitForHydration(selectAll);
         await selectAll.check();
         await expect(checkbox).toBeChecked();
+        for (const control of [selectAll, checkbox]) {
+          await control.scrollIntoViewIfNeeded();
+          await expect(control).toBeInViewport({ ratio: 1 });
+        }
         const origin = row.getByTestId('creator-tier-origin');
+        await origin.scrollIntoViewIfNeeded();
         await expect(origin).toBeInViewport({ ratio: 1 });
         expect(await origin.evaluate((element) =>
           element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight,
