@@ -27,3 +27,9 @@ test('quotations keep punctuation and literal whitespace, with a full citation a
     }
   }
 });
+
+test('a passage exceeding the community slide cap fails instead of dropping text', () => {
+  const text = 'كلمة تليها كلمة ثم جملة. '.repeat(700);
+  assert.throws(() => cardPages({ text, citation: 'كتاب' }, design, 'ar'),
+    (error: unknown) => error instanceof Error && 'limit' in error && error.limit === 40);
+});

@@ -9,6 +9,10 @@ type Locale = 'en' | 'ar';
 type SourceKind = 'message' | 'quran' | 'qaf';
 type Preview = { pages: string[]; width: number; height: number };
 
+class CardSlideLimitError extends Error {
+  constructor(readonly limit: number) { super('Card slide limit exceeded'); }
+}
+
 export async function cardAction<T>(channelId: string, path = '', body?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`/api/studio/cards/${encodeURIComponent(channelId)}${path}`, {
     method: body ? 'POST' : 'GET',
@@ -17,7 +21,11 @@ export async function cardAction<T>(channelId: string, path = '', body?: object,
     signal,
     cache: 'no-store',
   });
-  if (!response.ok) throw new Error('Card request failed');
+  if (!response.ok) {
+    const result = await response.json().catch(() => null);
+    if (result?.error === 'card_slide_limit' && Number.isInteger(result.limit)) throw new CardSlideLimitError(result.limit);
+    throw new Error('Card request failed');
+  }
   return response.json();
 }
 
@@ -34,11 +42,13 @@ function CardPreview({ preview, title }: { preview: { html: string; width: numbe
     const picture = parsed.querySelector('main');
     if (!sourceStyle || !picture) return;
     const styles = sourceStyle.textContent ?? '';
-    if (!document.querySelector('[data-designed-card-fonts]')) {
-      const fonts = document.createElement('style');
-      fonts.dataset.designedCardFonts = '';
-      fonts.textContent = styles.match(/@font-face[^}]+}/g)?.join('\n') ?? '';
-      document.head.append(fonts);
+    for (const rule of styles.matchAll(/@font-face\s*{\s*font-family:(\w+);[^}]+}/g)) {
+      const family = rule[1];
+      if (document.querySelector(`[data-designed-card-font="${family}"]`)) continue;
+      const font = document.createElement('style');
+      font.dataset.designedCardFont = family;
+      font.textContent = rule[0];
+      document.head.append(font);
     }
     const style = document.createElement('style');
     style.textContent = styles.replace(/@font-face[^}]+}/g, '').replace('html {', ':host {');
@@ -72,6 +82,7 @@ export function DesignedCardForm({ channelId, locale, onPublished }: { channelId
   const [format, setFormat] = useState('square');
   const [preview, setPreview] = useState<{ image: Preview; fingerprint: string; id: string } | null>(null);
   const [status, setStatus] = useState<'idle' | 'previewing' | 'publishing' | 'failure'>('idle');
+  const [slideLimit, setSlideLimit] = useState<number | null>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
@@ -93,6 +104,7 @@ export function DesignedCardForm({ channelId, locale, onPublished }: { channelId
     const request = new AbortController();
     controller.current?.abort();
     controller.current = request;
+    setSlideLimit(null);
     setStatus(publish ? 'publishing' : 'previewing');
     const id = currentPreview?.id ?? crypto.randomUUID();
     try {
@@ -110,8 +122,11 @@ export function DesignedCardForm({ channelId, locale, onPublished }: { channelId
       }
       if (job.status !== 'succeeded') throw new Error('Card publication did not finish');
       onPublished();
-    } catch {
-      if (!request.signal.aborted) setStatus('failure');
+    } catch (error) {
+      if (!request.signal.aborted) {
+        setSlideLimit(error instanceof CardSlideLimitError ? error.limit : null);
+        setStatus('failure');
+      }
     }
   }
 
@@ -163,7 +178,9 @@ export function DesignedCardForm({ channelId, locale, onPublished }: { channelId
         </label>
       </div>
     </fieldset>
-    {status === 'failure' && <p role="alert" className="text-sm text-destructive">{pick('Could not finish the card. Check the source and try again.', 'تعذّر إكمال البطاقة. تحقّق من المصدر وحاول مجددًا.')}</p>}
+    {status === 'failure' && <p role="alert" className="text-sm text-destructive">{slideLimit !== null
+      ? pick(`This passage needs more than ${slideLimit} cards. Choose a shorter passage.`, `يحتاج هذا المقطع إلى أكثر من ${localizeDigits(locale, slideLimit)} بطاقة. اختر مقطعًا أقصر.`)
+      : pick('Could not finish the card. Check the source and try again.', 'تعذّر إكمال البطاقة. تحقّق من المصدر وحاول مجددًا.')}</p>}
     {busy && <p role="status" className="text-sm">{status === 'publishing' ? pick('Publishing card…', 'جارٍ نشر البطاقة…') : pick('Preparing preview…', 'جارٍ إعداد المعاينة…')}</p>}
     <div className="flex flex-wrap gap-2">
       <Button type="button" variant="outline" disabled={!valid || busy} onClick={() => void submit(false)}>{pick('Preview', 'معاينة')}</Button>

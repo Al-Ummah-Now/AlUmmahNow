@@ -1,3 +1,4 @@
+import { CardSlideLimitError } from '../lib/cards/paginate';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppBindings } from '../base/types';
@@ -31,7 +32,8 @@ app.post('/:userId/:channelId/:action', async (c) => {
   if (action === 'preview') {
     try {
       return c.json(await previewCard(c.env, channel, userId, input.data));
-    } catch {
+    } catch (error) {
+      if (error instanceof CardSlideLimitError) return c.json({ error: 'card_slide_limit', limit: error.limit }, 422);
       return c.json({ error: 'card_preview_unavailable' }, 503);
     }
   }

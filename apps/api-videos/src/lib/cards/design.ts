@@ -24,7 +24,7 @@ export const cardDesignSchema = z.strictObject({
 });
 
 export type CardDesign = z.infer<typeof cardDesignSchema>;
-export type CardFonts = { amiri: string; sourceSerif: string };
+export type CardFonts = { amiri: string; sourceSerif: string; quran?: string };
 
 const styles = {
   fawanees: `
@@ -63,6 +63,8 @@ export function cardDimensions(format: CardDesign['format']) {
 export function cardDocument(copy: CardCopy, design: CardDesign, locale: 'en' | 'ar', fonts: CardFonts): string {
   const { width, height } = cardDimensions(design.format);
   const [background, panel, foreground, accent] = palettes[design.template][design.palette];
+  const quran = !!copy.ayat;
+  if (quran && !fonts.quran) throw new Error('Quran card font is unavailable');
   // The only font inputs are trusted base64-encoded WOFF2 assets.
   for (const font of Object.values(fonts)) {
     if (!/^[A-Za-z0-9+/]+={0,2}$/.test(font)) throw new Error('Invalid card font asset');
@@ -72,6 +74,7 @@ export function cardDocument(copy: CardCopy, design: CardDesign, locale: 'en' | 
 <style>
 @font-face { font-family:Amiri; src:url(data:font/woff2;base64,${fonts.amiri}) format('woff2'); }
 @font-face { font-family:SourceSerif; src:url(data:font/woff2;base64,${fonts.sourceSerif}) format('woff2'); }
+${quran ? `@font-face { font-family:AmiriQuran; src:url(data:font/ttf;base64,${fonts.quran}) format('truetype'); }` : ''}
 * { box-sizing:border-box; }
 html { margin:0; color:${foreground}; background:${background}; }
 body { margin:0; width:${width}px; height:${height}px; font-family:SourceSerif,Amiri,serif; }
@@ -82,15 +85,16 @@ blockquote, footer { z-index:1; margin:0; min-width:0; overflow-wrap:anywhere; w
 blockquote { align-self:stretch; display:grid; align-content:center; font-size:${cardTypeSize[design.format]}px; line-height:1.42; }
 blockquote:has(> bdi:dir(rtl)) { line-height:1.86; }
 bdi:dir(rtl) { font-family:Amiri,SourceSerif,serif; }
+blockquote.quran > bdi { font-family:AmiriQuran; }
 footer { font-size:29px; line-height:1.38; }
 footer .page { float:inline-end; margin-inline-start:12px; color:var(--accent); }
 footer small { display:block; font-size:.82em; margin-top:7px; }
 ${styles[design.template]}
 </style>
-<main><blockquote><bdi dir="auto">${escape(copy.text)}</bdi></blockquote><footer>${copy.pageLabel ? `<bdi class="page" dir="ltr">${escape(copy.pageLabel)}</bdi>` : ''}<bdi dir="auto">${escape(copy.citation)}</bdi>${copy.credit ? `<small><bdi dir="auto">${escape(copy.credit)}</bdi></small>` : ''}</footer></main>
+<main><blockquote${quran ? ' class="quran"' : ''}><bdi dir="auto">${escape(copy.text)}</bdi></blockquote><footer>${copy.pageLabel ? `<bdi class="page" dir="ltr">${escape(copy.pageLabel)}</bdi>` : ''}<bdi dir="auto">${escape(copy.citation)}</bdi>${copy.credit ? `<small><bdi dir="auto">${escape(copy.credit)}</bdi></small>` : ''}</footer></main>
 <script>
 (async () => {
-  await Promise.all([document.fonts.load('32px Amiri', 'ع'), document.fonts.load('32px SourceSerif', 'A')]);
+  await Promise.all([document.fonts.load('32px Amiri', 'ع'), document.fonts.load('32px SourceSerif', 'A')${quran ? ", document.fonts.load('32px AmiriQuran', 'ع')" : ''}]);
   await document.fonts.ready;
   const body = document.querySelector('blockquote');
   const footer = document.querySelector('footer');

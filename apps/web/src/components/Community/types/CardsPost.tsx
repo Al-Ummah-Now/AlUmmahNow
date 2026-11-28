@@ -2,7 +2,7 @@
 
 import TextPost from './TextPost';
 import { useRef, useState } from 'react';
-import { CommunityPost, fillTemplate } from '@al-ummah/shared-types';
+import { CommunityPost, fillTemplate, QURAN_CREDIT, QURAN_FOUNDATION_URL } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { safeImageUrl } from '@/lib/security/safe-input';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -16,6 +16,8 @@ export default function CardsPost({ post }: { post: CommunityPost }) {
   const strip = useRef<HTMLOListElement>(null);
   const [current, setCurrent] = useState(0);
   const slides = post.slides ?? [];
+  const credit = QURAN_CREDIT[post.locale === 'ar' ? 'ar' : 'en'];
+  const quranBody = post.content?.endsWith(`\n\n${credit}`) ? post.content.slice(0, -(credit.length + 2)) : post.content;
   if (slides.length === 0 && !post.designedCard) return null;
   const lang = post.locale ?? undefined;
 
@@ -69,8 +71,8 @@ export default function CardsPost({ post }: { post: CommunityPost }) {
         ) : null}
       </div>
       {post.designedCard?.quran && <>
-        <p dir="auto" className="whitespace-pre-wrap break-words">{post.content}</p>
-        <a href="https://quran.foundation/" className="underline">{post.locale === 'ar' ? 'مؤسسة القرآن' : 'Quran Foundation'}</a>
+        <p dir="auto" className="whitespace-pre-wrap break-words">{quranBody}</p>
+        {quranBody && <a href={QURAN_FOUNDATION_URL} className="underline">{credit}</a>}
       </>}
       {post.designedCard && !post.designedCard.quran && <TextPost post={post} />}
     </section>
