@@ -112,6 +112,31 @@ test.describe('creator tiers on Users and Tiers', () => {
     }
   });
 
+  test('CRE-01 review frames show the open row picker in dark mode', async ({ page }) => {
+    test.skip(process.env.E2E_CAPTURE_CRE01 !== 'true', 'Only capture when requested on the local stack');
+    for (const [layout, viewport] of [
+      ['desktop', { width: 1440, height: 1000 }],
+      ['phone', { width: 390, height: 844 }],
+    ] as const) {
+      await page.setViewportSize(viewport);
+      for (const locale of ['en', 'ar'] as const) {
+        await setPreferences(page, { locale, theme: 'dark' });
+        await page.goto(`/users?q=${encodeURIComponent(searchTerm())}`);
+        await expectDirection(page, locale);
+        await expect(page.locator('html')).toHaveAttribute('data-color-mode', 'dark');
+        await expect(page.getByTestId('admin-sidebar')).toBeAttached();
+        await expect(page.getByRole('link', { name: /^(Sign in|تسجيل الدخول)$/i })).toHaveCount(0);
+        const toolbar = page.getByTestId('users-bulk');
+        const row = page.getByTestId('user-row').last();
+        await row.getByTestId('user-select').check();
+        await row.getByTestId('creator-tier-select').click();
+        await expect(page.getByTestId('creator-tier-select-list').and(page.locator(':popover-open'))).toBeInViewport();
+        await expect(toolbar).toBeInViewport();
+        await page.screenshot({ path: `test-results/cre01-review/${locale}-${layout}-dark.png`, animations: 'disabled' });
+      }
+    }
+  });
+
   test('CRE-02 moving the user back to Free asks first (Cancel changes nothing); the picker only lists tiers', async ({ page }) => {
     await page.goto(`/users?q=${encodeURIComponent(searchTerm())}`);
     const row = page.locator(`[data-testid="user-row"][data-user-id="${state.userId}"]`);

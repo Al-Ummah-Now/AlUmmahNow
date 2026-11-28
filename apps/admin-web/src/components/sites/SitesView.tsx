@@ -62,7 +62,7 @@ function useSlugCheck(slug: string, channelId: string): SlugState {
   return result;
 }
 
-function LimitsFields({ value, onChange, idPrefix }: { value: SiteLimits; onChange: (v: SiteLimits) => void; idPrefix: string }) {
+function LimitsFields({ value, onChange, idPrefix, floatingPicker }: { value: SiteLimits; onChange: (v: SiteLimits) => void; idPrefix: string; floatingPicker?: boolean }) {
   const { t } = useLanguage();
   const num = (key: 'customDomainsMax' | 'pagesMax' | 'navigationMax', label: MessageKey) => (
     <label className="flex flex-col gap-1 text-sm">
@@ -78,7 +78,7 @@ function LimitsFields({ value, onChange, idPrefix }: { value: SiteLimits; onChan
       {num('navigationMax', 'scholarSites.navigationMax')}
       <label className="flex flex-col gap-1 text-sm">
         <span>{t('scholarSites.platformMark')}</span>
-        <Select className={fieldClass} value={value.platformMark} data-testid={`${idPrefix}-platformMark`} onChange={(e) => onChange({ ...value, platformMark: e.target.value as SiteLimits['platformMark'] })}>
+        <Select floating={floatingPicker} className={fieldClass} value={value.platformMark} data-testid={`${idPrefix}-platformMark`} onChange={(e) => onChange({ ...value, platformMark: e.target.value as SiteLimits['platformMark'] })}>
           <option value="required">{t('scholarSites.platformMarkRequired')}</option>
           <option value="minimal">{t('scholarSites.platformMarkMinimal')}</option>
           <option value="none">{t('scholarSites.platformMarkNone')}</option>
@@ -280,7 +280,7 @@ function SitePanel({ channelId, canManage, onChanged }: { channelId: string; can
           </div>
           {site.status !== 'revoked' && limits && (
             <>
-              <LimitsFields value={limits} onChange={setLimits} idPrefix="site-edit" />
+              <LimitsFields value={limits} onChange={setLimits} idPrefix="site-edit" floatingPicker />
               <button type="button" className={smallButtonClass} data-testid="site-save-limits" disabled={pending} onClick={() => act(() => updateSite(channelId, { limits }))}>
                 {t('scholarSites.saveLimits')}
               </button>
