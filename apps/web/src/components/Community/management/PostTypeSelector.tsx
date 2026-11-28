@@ -2,6 +2,7 @@
 
 import { PostType } from '@al-ummah/shared-types';
 import { Card } from '@/components/ui/card';
+import Link from '@/components/common/AppLink';
 import {
   FileText,
   Image,
@@ -45,7 +46,7 @@ const POST_TYPES: PostTypeCard[] = [
     type: PostType.IMAGE,
     icon: Image,
     label: { en: 'Image', ar: 'صورة' },
-    description: { en: 'Upload up to 10 images', ar: 'ارفع حتى 10 صور' }
+    description: { en: 'Upload up to 10 images', ar: 'ارفع حتى ١٠ صور' }
   },
   {
     type: PostType.POLL,
@@ -93,96 +94,66 @@ const POST_TYPES: PostTypeCard[] = [
 ];
 
 export function PostTypeSelector({ selected, onSelect, locale, allowCards = true }: PostTypeSelectorProps) {
-  const isRTL = locale === 'ar';
+  const ar = locale === 'ar';
 
   return (
     <div
       role="radiogroup"
-      aria-label={isRTL ? 'نوع المنشور' : 'Post type'}
-      className="
-      grid
-      grid-cols-2          /* Mobile: 2 columns */
-      sm:grid-cols-3       /* Tablet: 3 columns */
-      lg:grid-cols-5       /* Desktop: 5 a row (9 kinds) */
-      gap-3                /* Mobile: compact gaps */
-      md:gap-4             /* Desktop: larger gaps */
-    ">
-      {POST_TYPES.filter(({ type }) => allowCards || type !== PostType.CARDS).map((postType) => {
-        const Icon = postType.icon;
-        const isSelected = selected === postType.type;
-        const label = isRTL ? postType.label.ar : postType.label.en;
-        const description = isRTL ? postType.description.ar : postType.description.en;
+      aria-label={ar ? 'نوع المنشور' : 'Post type'}
+      className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-4 xl:grid-cols-5"
+    >
+      {POST_TYPES.map((postType) => {
+        const { icon: Icon, type } = postType;
+        const disabled = type === PostType.CARDS && !allowCards;
+        const isSelected = !disabled && selected === type;
+        const label = ar ? postType.label.ar : postType.label.en;
+        const description = disabled ? (ar ? 'للمنشئين' : 'For creators') : ar ? postType.description.ar : postType.description.en;
+        const content = (
+          <div className="flex min-w-0 flex-col items-center gap-2 text-center md:gap-3">
+            <div className={`rounded-full p-3 md:p-4 ${isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
+              <Icon aria-hidden="true" className="h-5 w-5 md:h-6 md:w-6" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <h3 className={`text-sm font-semibold md:text-base ${isSelected ? 'text-primary' : disabled ? 'text-muted-foreground' : 'text-foreground'}`}>
+                {label}
+              </h3>
+              <p className="whitespace-normal break-words text-xs text-muted-foreground md:text-sm">{description}</p>
+            </div>
+          </div>
+        );
+
+        if (disabled) {
+          return (
+            <Card key={type} className="min-w-0 border-dashed bg-muted/40 p-4 text-center md:p-5">
+              <div role="radio" aria-disabled="true" aria-checked={false} aria-label={`${label} — ${description}`} data-post-type={type}>
+                {content}
+              </div>
+              <Link className="mt-2 text-xs underline underline-offset-2 md:text-sm" href={`/${locale}/upgrade`}>
+                {ar ? 'اطلب صلاحية المنشئ' : 'Request creator access'}
+              </Link>
+            </Card>
+          );
+        }
 
         return (
           <Card
-            key={postType.type}
-            className={`
-              cursor-pointer
-              transition-all
-              p-4                /* Mobile: standard padding */
-              md:p-6             /* Desktop: more padding */
-              hover:shadow-lg
-              hover:border-primary/50
-              active:scale-[0.98]  /* Mobile: tap feedback */
-              ${isSelected
-                ? 'border-primary border-2 bg-primary/5 shadow-md'
-                : 'border-border hover:bg-muted/50'
-              }
-            `}
-            onClick={() => onSelect(postType.type)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onSelect(postType.type);
+            key={type}
+            className={`min-w-0 cursor-pointer p-4 transition-all hover:border-primary/50 hover:shadow-lg active:scale-[0.98] md:p-5 ${isSelected
+              ? 'border-2 border-primary bg-primary/5 shadow-md'
+              : 'border-border hover:bg-muted/50'}`}
+            onClick={() => onSelect(type)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                onSelect(type);
               }
             }}
             role="radio"
             aria-checked={isSelected}
             tabIndex={0}
-            data-post-type={postType.type}
+            data-post-type={type}
           >
-            <div className="
-              flex
-              flex-col
-              items-center
-              gap-2              /* Mobile: compact spacing */
-              md:gap-3           /* Desktop: more spacing */
-              text-center
-            ">
-              <div className={`
-                p-3              /* Mobile: smaller icon container */
-                md:p-4           /* Desktop: larger icon container */
-                rounded-full
-                ${isSelected
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-muted text-muted-foreground'
-                }
-              `}>
-                <Icon className="
-                  w-5 h-5        /* Mobile: smaller icons */
-                  md:w-6 md:h-6  /* Desktop: larger icons */
-                " />
-              </div>
-
-              <div className="space-y-1">
-                <h3 className={`
-                  font-semibold
-                  text-sm        /* Mobile: smaller text */
-                  md:text-base   /* Desktop: normal text */
-                  ${isSelected ? 'text-primary' : 'text-foreground'}
-                `}>
-                  {label}
-                </h3>
-                <p className="
-                  text-xs        /* Mobile: extra small */
-                  md:text-sm     /* Desktop: small */
-                  text-muted-foreground
-                  line-clamp-2
-                ">
-                  {description}
-                </p>
-              </div>
-            </div>
+            {content}
           </Card>
         );
       })}
