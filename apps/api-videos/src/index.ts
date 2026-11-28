@@ -114,6 +114,7 @@ import { buildContractDocument } from './lib/api-contract';
 
 // TUS Proxy import (not in routers yet)
 import { sweepStalledUploads } from "./lib/uploads/lifecycle";
+export { TusUploadGate } from './endpoints/video/tus/tusProxy';
 import { createTusRouter } from "./endpoints/video/tus";
 import { createProcessingInternalRouter } from "./endpoints/video/processingInternal";
 import { handleInvalidateCategories, handleListCategories, videoCategoriesMiddleware } from "./lib/categories";

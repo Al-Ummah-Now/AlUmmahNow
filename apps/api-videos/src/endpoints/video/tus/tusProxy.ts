@@ -14,8 +14,9 @@
  * - Can inject metadata and modify requests as needed
  */
 
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
+import { configureLogging } from '@al-ummah/logger';
 import { can, requestIdOf } from '@al-ummah/shared-types';
 import { roleOnRecord } from '../../../lib/channelAccess';
 import { markExpectedRetry } from '../../../middleware/logging';
@@ -31,6 +32,7 @@ import R2Repository, { rethrowBusy } from '../../../lib/r2Repo';
 import { Video as BusinessVideo } from '../../../lib/types';
 import Queue, { MessageType } from '../../../lib/queue';
 import { logger } from '../../../lib/logger';
+import { apiError } from '../../../lib/api-error';
 
 // TUS Protocol Constants
 const TUS_VERSION = '1.0.0';
@@ -720,7 +722,11 @@ export class TusProxy {
       }
 
       // Get current offset from Bunny
-      const uploadOffset = bunnyResponse.headers.get('Upload-Offset') || '0';
+      const uploadOffset = bunnyResponse.headers.get('Upload-Offset');
+      if (uploadOffset === null || !/^\d+$/.test(uploadOffset) || Number(uploadOffset) > session.fileSize) {
+        logger.warn('[TUS Proxy] Bunny.net HEAD did not confirm the offset', { uploadId });
+        return this.headRetryLater();
+      }
       const uploadLength = bunnyResponse.headers.get('Upload-Length') || session.fileSize.toString();
 
       // The session is written once, by POST (SCALABILITY-AUDIT AV-24): the
@@ -832,6 +838,9 @@ export class TusProxy {
           error: error instanceof Error ? error.message : String(error),
         });
         return this.retryLater('Upload service unreachable, retry');
+      } finally {
+        // The R2 branch can still be writing after a failed upstream response.
+        await copy.stored;
       }
 
       if (!bunnyResponse.ok) {
@@ -852,25 +861,27 @@ export class TusProxy {
         return c.json({ error: 'Upload failed' }, bunnyResponse.status);
       }
 
-      // The R2 copy of this chunk is written (or given up on) before we answer
-      await copy.stored;
-
       // Get updated offset from Bunny
-      const newOffset = bunnyResponse.headers.get('Upload-Offset') || uploadOffset;
+      const newOffset = bunnyResponse.headers.get('Upload-Offset');
+      const offsetNow = Number(newOffset);
+      const offsetBefore = Number(uploadOffset || '0');
+      if (newOffset === null || !/^\d+$/.test(newOffset) || offsetNow < offsetBefore ||
+          (offsetNow === offsetBefore && lengthHeader !== '0') || offsetNow > session.fileSize) {
+        logger.warn('[TUS Proxy] Bunny.net PATCH did not confirm the offset', { uploadId });
+        return this.retryLater('Upload service did not confirm the offset, retry');
+      }
 
       // No session write per chunk (SCALABILITY-AUDIT AV-24): the stored offset
       // was never read, and a KV write per chunk ran into KV's one write per
       // second per key (a 500 mid-upload) and left other locations reading a
       // stale copy. The session stays as POST wrote it.
-      const offsetNow = parseInt(newOffset || '0', 10);
-
       // Upload complete: mark it (never fails the chunk Bunny already took)
       if (offsetNow >= session.fileSize && !(await this.markUploaded(session, uploadId))) return c.json({ error: 'Upload not found' }, 404);
 
       return new Response(null, {
         status: 204,
         headers: {
-          'Upload-Offset': newOffset || uploadOffset || '0',
+          'Upload-Offset': newOffset,
           'Tus-Resumable': TUS_VERSION,
           'Access-Control-Expose-Headers': 'Upload-Offset, Tus-Resumable',
         },
@@ -965,9 +976,63 @@ export class TusProxy {
   }
 }
 
+const TUS_GATE_USER = 'X-Tus-Gate-User';
+
 /**
- * Create Hono router for TUS endpoints
+ * One object per upload key across Worker isolates. Hold the gate through the storage write
+ * and finalization. HEAD must not answer with the previous offset while a PATCH is committing.
  */
+export class TusUploadGate {
+  private busy = false;
+  private readonly router = new Hono();
+
+  constructor(private readonly state: DurableObjectState, env: ConstructorParameters<typeof TusProxy>[0]) {
+    configureLogging(env);
+    this.router.all('*', async (c) => {
+      const userId = c.req.header(TUS_GATE_USER);
+      if (!userId) return apiError(c, 403, 'forbidden');
+      if (this.busy) return apiError(c, 423, 'busy', undefined, {
+        'Retry-After': String(RETRY_AFTER_SECONDS),
+        'Tus-Resumable': TUS_VERSION,
+        'Cache-Control': 'no-store',
+      });
+
+      this.busy = true;
+      try {
+        const uploadId = decodeURIComponent(c.req.path.split('/').pop()!);
+        const proxy = new TusProxy(env, { userId });
+        switch (c.req.method) {
+          case 'HEAD': return await proxy.handleHead(c, uploadId);
+          case 'PATCH': return await proxy.handlePatch(c, uploadId);
+          case 'DELETE': return await proxy.handleDelete(c, uploadId);
+          default: return apiError(c, 405, 'method_not_allowed');
+        }
+      } finally {
+        this.busy = false;
+      }
+    });
+  }
+
+  fetch(request: Request): Promise<Response> {
+    const response = Promise.resolve(this.router.fetch(request));
+    // If the client drops the connection after the body arrived, finish the storage operation.
+    this.state.waitUntil(response);
+    return response;
+  }
+}
+
+function gatedUpload(c: Context, uploadId: string, userId: string | undefined): Promise<Response> | undefined {
+  const gate = c.env.TUS_UPLOAD_GATE as DurableObjectNamespace | undefined;
+  const uploadKey = parseTusUploadId(uploadId)?.sessionId;
+  if (!gate || !uploadKey || !userId) return undefined;
+  // This binding is internal. Forward the authenticated identity, overwriting any client header.
+  const headers = new Headers(c.req.raw.headers);
+  headers.delete('Authorization');
+  headers.set(TUS_GATE_USER, userId);
+  return gate.get(gate.idFromName(uploadKey)).fetch(new Request(c.req.raw, { headers }));
+}
+
+/** Create the Hono router for TUS endpoints. */
 export function createTusRouter(): Hono {
   const router = new Hono();
 
@@ -1002,7 +1067,7 @@ export function createTusRouter(): Hono {
     const authContext = getAuthContext(c);
     const uploadId = c.req.param('uploadId');
     const proxy = new TusProxy(c.env, authContext);
-    return proxy.handleHead(c, uploadId);
+    return gatedUpload(c, uploadId, authContext?.userId) ?? proxy.handleHead(c, uploadId);
   });
 
   // PATCH - Upload chunk
@@ -1010,7 +1075,7 @@ export function createTusRouter(): Hono {
     const authContext = getAuthContext(c);
     const uploadId = c.req.param('uploadId');
     const proxy = new TusProxy(c.env, authContext);
-    return proxy.handlePatch(c, uploadId);
+    return gatedUpload(c, uploadId, authContext?.userId) ?? proxy.handlePatch(c, uploadId);
   });
 
   // DELETE - Terminate upload
@@ -1018,7 +1083,7 @@ export function createTusRouter(): Hono {
     const authContext = getAuthContext(c);
     const uploadId = c.req.param('uploadId');
     const proxy = new TusProxy(c.env, authContext);
-    return proxy.handleDelete(c, uploadId);
+    return gatedUpload(c, uploadId, authContext?.userId) ?? proxy.handleDelete(c, uploadId);
   });
 
   return router;

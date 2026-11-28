@@ -40,9 +40,11 @@
 	 * https://developers.cloudflare.com/workers/runtime-apis/bindings/
 	 */
 	// Per-video view counter (realtime worker, apps/websocket-server/src/view-counter.ts). Cross-script binding: the class lives in the comms worker of the same environment.
+	"migrations": [{ "tag": "tus-upload-gate-v1", "new_sqlite_classes": ["TusUploadGate"] }],
 	"durable_objects": {
 		"bindings": [
-			{ "name": "VIEW_COUNTER", "class_name": "WebSocketDurableObject", "script_name": "al-ummah-now-comms" }
+			{ "name": "VIEW_COUNTER", "class_name": "WebSocketDurableObject", "script_name": "al-ummah-now-comms" },
+			{ "name": "TUS_UPLOAD_GATE", "class_name": "TusUploadGate" }
 		]
 	},
 	"r2_buckets": [
@@ -509,7 +511,8 @@
 			],
 			"durable_objects": {
 				"bindings": [
-					{ "name": "VIEW_COUNTER", "class_name": "WebSocketDurableObject", "script_name": "al-ummah-now-comms-stage" }
+					{ "name": "VIEW_COUNTER", "class_name": "WebSocketDurableObject", "script_name": "al-ummah-now-comms-stage" },
+					{ "name": "TUS_UPLOAD_GATE", "class_name": "TusUploadGate" }
 				]
 			},
 			"r2_buckets": [
