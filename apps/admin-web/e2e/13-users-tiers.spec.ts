@@ -84,14 +84,21 @@ test.describe('creator tiers on Users and Tiers', () => {
     await page.goto(`/users?q=${encodeURIComponent(searchTerm())}`);
     const row = page.locator(`[data-testid="user-row"][data-user-id="${state.userId}"]`);
     await expect(row).toBeVisible();
-    await pickOption(row.getByTestId('creator-tier-select'), 'creator');
+    const picker = row.getByTestId('creator-tier-select');
+    await picker.click();
+    const list = page.getByTestId('creator-tier-select-list');
+    // The last row's menu must escape the table's scroll container for pointer users.
+    await expect(list.and(page.locator(':popover-open'))).toBeVisible();
+    await list.getByRole('option').and(list.locator('[data-value="creator"]')).click();
+    await expect(picker).toHaveAttribute('data-value', 'creator');
     const dialog = row.getByTestId('creator-tier-change-dialog');
     await expect(dialog).toBeVisible();
     await expect(dialog.getByTestId('creator-tier-change-effect')).toContainText(/They can upload up to [\d,]+ videos per hour/);
     await dialog.getByTestId('creator-tier-change-confirm').click();
     await expect(row.getByTestId('creator-tier-status')).toHaveAttribute('data-state', 'saved');
     await expect(row.getByTestId('creator-tier')).toHaveAttribute('data-tier', 'creator');
-    await expect(row.getByTestId('creator-tier-origin')).toContainText('Assigned by an admin');
+    await expect(row.getByTestId('creator-tier')).toHaveAttribute('data-origin', 'admin');
+    await expect(row.getByTestId('creator-tier-origin')).toContainText('Assigned by');
 
     const { body } = await adminApi<UserTier>(`/api/content/users/${encodeURIComponent(state.userId!)}/creator-tier`);
     expect(body.result?.assignment?.tierId).toBe('creator');

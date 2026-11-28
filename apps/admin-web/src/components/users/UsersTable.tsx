@@ -236,6 +236,7 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
                         needsTier={creator.needsTier}
                         setTier={setTier}
                         pendingRequest={pendingFor(pending, `user:${u.id}`)}
+                        floatingPicker
                         noticeClassName="max-w-36 sm:max-w-52"
                       />
                     ) : (
