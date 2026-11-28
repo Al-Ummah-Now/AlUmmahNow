@@ -95,7 +95,6 @@ apps/api-videos/src/endpoints/channel/SubscriptionDelete.ts 3
 apps/api-videos/src/endpoints/channel/SubscriptionFeed.ts 1
 apps/api-videos/src/endpoints/channel/SubscriptionsList.ts 2
 apps/api-videos/src/endpoints/channel/SubscriptionStatus.ts 1
-apps/api-videos/src/endpoints/community/create-post.ts 1
 apps/api-videos/src/endpoints/community/post-comment-create.ts 6
 apps/api-videos/src/endpoints/community/post-comment-delete.ts 4
 apps/api-videos/src/endpoints/community/post-comment-heart.ts 4

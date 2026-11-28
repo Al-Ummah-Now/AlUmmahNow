@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { AppBindings } from '../base/types';
 import { cardsConfigured } from '../endpoints/community/cards';
 import { getJob } from '../lib/admin/jobs';
-import { communityPostAccess } from '../lib/community/post-access';
+import { communityPostAccess, postAccessError } from '../lib/community/post-access';
 import { CARD_JOB, cardRequest, enqueueCard, flagCardPublishFailed, previewCard } from '../lib/cards/publish';
 
 const app = new Hono<{ Bindings: AppBindings }>();
@@ -25,7 +25,7 @@ app.post('/:userId/:channelId/:action', async (c) => {
   const { userId, channelId, action } = c.req.param();
   if (action !== 'preview' && action !== 'publish') return c.notFound();
   const access = await communityPostAccess(c.env.channels, channelId, userId);
-  if ('status' in access) return c.json(access.body, access.status);
+  if ('status' in access) return postAccessError(c, access);
   const { channel } = access;
   if (channel.userId !== userId) return c.json({ error: 'You cannot post on this channel' }, 403);
   const origin = c.env.CARD_PUBLIC_ORIGIN;

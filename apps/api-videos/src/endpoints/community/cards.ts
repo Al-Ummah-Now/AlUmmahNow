@@ -6,7 +6,7 @@ import { getJob, retryJob } from '../../lib/admin/jobs';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { isChannelDeleted } from '../../lib/community-posts';
 import { readQuranCurrent } from '../../lib/quran/copy';
-import { communityPostAccess } from '../../lib/community/post-access';
+import { communityPostAccess, postAccessError } from '../../lib/community/post-access';
 import { CARD_JOB, cardImageKey, cardRequest, enqueueCard, flagCardPublishFailed, previewCard, queueQuranCardRefresh } from '../../lib/cards/publish';
 
 const channel = z.object({ channelId: z.string().min(1).max(128).regex(/^[\w-]+$/u) });
@@ -41,7 +41,7 @@ export class CardPreview extends AuthenticatedRoute {
     const { body, params } = await this.getValidatedData<typeof this.schema>();
     const auth = this.getAuth(c);
     const access = await communityPostAccess(c.env.channels, params.channelId, auth.userId);
-    if ('status' in access) return c.json(access.body, access.status);
+    if ('status' in access) return postAccessError(c, access);
     c.header('Cache-Control', 'private, no-store');
     if (!cardsConfigured(c.env)) return c.json({ error: 'cards_unavailable' }, 503);
     try {
@@ -64,7 +64,7 @@ export class PublishCard extends AuthenticatedRoute {
     const { body, params } = await this.getValidatedData<typeof this.schema>();
     const auth = this.getAuth(c);
     const access = await communityPostAccess(c.env.channels, params.channelId, auth.userId);
-    if ('status' in access) return c.json(access.body, access.status);
+    if ('status' in access) return postAccessError(c, access);
     const origin = c.env.CARD_PUBLIC_ORIGIN;
     if (!origin || !cardsConfigured(c.env)) {
       return c.json({ error: 'cards_unavailable' }, 503);
