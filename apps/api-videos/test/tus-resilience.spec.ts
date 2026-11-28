@@ -344,6 +344,17 @@ describe('TUS proxy resilience', () => {
 		assert.equal((await h.head(id)).status, 200);
 	});
 
+	it('HEAD: an upstream success without an offset does not tell the client to rewind', async () => {
+		const h = harness();
+		const id = await created(h);
+		assert.equal((await h.patch(id, 0)).status, 204);
+		bunny.failNext.push({ method: 'HEAD', status: 200 });
+		const uncertain = await h.head(id);
+		assert.equal(uncertain.status, 423);
+		assert.equal(uncertain.headers.get('Upload-Offset'), null);
+		assert.equal((await h.head(id)).headers.get('Upload-Offset'), String(CHUNK));
+	});
+
 	it('HEAD: only Bunny saying the upload is gone answers 404', async () => {
 		const h = harness();
 		const id = await created(h);

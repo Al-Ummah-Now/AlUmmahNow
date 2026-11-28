@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { DEFAULT_MEDIA_SETTINGS, mediaFileToken, originalManifestKey, verifyMediaToken, type TranscodeJobMessage, type TranscodeResult } from '@al-ummah/shared-types';
-import { createTusRouter, clearTusSessionCache } from '../src/endpoints/video/tus/tusProxy';
+import { createTusRouter, clearTusSessionCache, TusUploadGate } from '../src/endpoints/video/tus/tusProxy';
 import { planIngest, uploadsToBunny } from '../src/lib/media/ingest';
 import { initialMedia, readRecordByBunnyGuid, recordProviderRef, videoIdForRef } from '../src/lib/media/refs';
 import { clearMediaSettingsCache, saveMediaSettings } from '../src/lib/media/settings';
@@ -207,6 +207,40 @@ async function r2Upload(e: ReturnType<typeof env>) {
 }
 
 describe('R2-only upload through our own TUS target', () => {
+	it('defers HEAD and a second PATCH while the first original part is being committed', async () => {
+		let entered!: () => void;
+		let commit!: () => void;
+		const writing = new Promise<void>(resolve => { entered = resolve; });
+		const finishWrite = new Promise<void>(resolve => { commit = resolve; });
+		const e = env();
+		const gate = new TusUploadGate({ waitUntil() {} } as DurableObjectState, e);
+		Object.assign(e, { TUS_UPLOAD_GATE: { idFromName: (id: string) => id, get: () => gate } });
+		const put = e.MEDIA_ORIGINALS.put.bind(e.MEDIA_ORIGINALS);
+		e.MEDIA_ORIGINALS.put = async (key, body, options) => {
+			const bytes = await new Response(body as BodyInit).arrayBuffer();
+			entered();
+			await finishWrite;
+			return put(key, bytes, options);
+		};
+		const t = await r2Upload(e);
+		const created = await t.post();
+		assert.equal(created.status, 201, await created.clone().text());
+		const id = created.headers.get('Location')!.split('/').pop()!;
+		const first = t.patch(id, 0);
+		await writing;
+		try {
+			const head = await t.head(id);
+			assert.equal(head.status, 423);
+			assert.equal(head.headers.get('Upload-Offset'), null);
+			assert.equal((await t.patch(id, 0)).status, 423);
+		} finally {
+			commit();
+			assert.equal((await first).status, 204);
+		}
+		assert.equal((await t.head(id)).headers.get('Upload-Offset'), String(CHUNK));
+		assert.equal((await t.patch(id, CHUNK)).status, 204);
+	});
+
 	it('upload → original kept → transcode queued, and Bunny never hears of it', async () => {
 		const e = env();
 		const t = await r2Upload(e);
