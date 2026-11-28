@@ -26,7 +26,7 @@ export class CardAvailability extends AuthenticatedRoute {
     const { params } = await this.getValidatedData<typeof this.schema>();
     const auth = this.getAuth(c);
     c.header('Cache-Control', 'private, no-store');
-    return c.json({ enabled: cardsConfigured(c.env) && 'channel' in await communityPostAccess(c.env.channels, params.channelId, auth.userId) });
+    return c.json({ enabled: cardsConfigured(c.env) && (await communityPostAccess(c.env.channels, params.channelId, auth.userId)).ok });
   }
 }
 
@@ -41,7 +41,7 @@ export class CardPreview extends AuthenticatedRoute {
     const { body, params } = await this.getValidatedData<typeof this.schema>();
     const auth = this.getAuth(c);
     const access = await communityPostAccess(c.env.channels, params.channelId, auth.userId);
-    if ('status' in access) return postAccessError(c, access);
+    if (access.ok === false) return postAccessError(c, access);
     c.header('Cache-Control', 'private, no-store');
     if (!cardsConfigured(c.env)) return c.json({ error: 'cards_unavailable' }, 503);
     try {
@@ -64,7 +64,7 @@ export class PublishCard extends AuthenticatedRoute {
     const { body, params } = await this.getValidatedData<typeof this.schema>();
     const auth = this.getAuth(c);
     const access = await communityPostAccess(c.env.channels, params.channelId, auth.userId);
-    if ('status' in access) return postAccessError(c, access);
+    if (access.ok === false) return postAccessError(c, access);
     const origin = c.env.CARD_PUBLIC_ORIGIN;
     if (!origin || !cardsConfigured(c.env)) {
       return c.json({ error: 'cards_unavailable' }, 503);

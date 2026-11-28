@@ -18,14 +18,14 @@ app.use('/:userId/:channelId/*', async (c, next) => {
 app.get('/:userId/:channelId/availability', async (c) => {
   const { userId, channelId } = c.req.param();
   const access = await communityPostAccess(c.env.channels, channelId, userId);
-  return c.json({ enabled: cardsConfigured(c.env) && access.channel?.userId === userId });
+  return c.json({ enabled: cardsConfigured(c.env) && access.ok && access.channel.userId === userId });
 });
 
 app.post('/:userId/:channelId/:action', async (c) => {
   const { userId, channelId, action } = c.req.param();
   if (action !== 'preview' && action !== 'publish') return c.notFound();
   const access = await communityPostAccess(c.env.channels, channelId, userId);
-  if ('status' in access) return postAccessError(c, access);
+  if (access.ok === false) return postAccessError(c, access);
   const { channel } = access;
   if (channel.userId !== userId) return c.json({ error: 'You cannot post on this channel' }, 403);
   const origin = c.env.CARD_PUBLIC_ORIGIN;
