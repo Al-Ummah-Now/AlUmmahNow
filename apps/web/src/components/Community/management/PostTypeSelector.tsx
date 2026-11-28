@@ -107,7 +107,7 @@ export function PostTypeSelector({ selected, onSelect, locale, allowCards = true
         const disabled = type === PostType.CARDS && !allowCards;
         const isSelected = !disabled && selected === type;
         const label = ar ? postType.label.ar : postType.label.en;
-        const description = disabled ? (ar ? 'للمنشئين' : 'For creators') : ar ? postType.description.ar : postType.description.en;
+        const description = disabled ? (ar ? 'متاحة لصنّاع المحتوى' : 'Available to creators') : ar ? postType.description.ar : postType.description.en;
         const content = (
           <div className="flex min-w-0 flex-col items-center gap-2 text-center md:gap-3">
             <div className={`rounded-full p-3 md:p-4 ${isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
@@ -129,7 +129,7 @@ export function PostTypeSelector({ selected, onSelect, locale, allowCards = true
                 {content}
               </div>
               <Link className="mt-2 text-xs underline underline-offset-2 md:text-sm" href={`/${locale}/upgrade`}>
-                {ar ? 'اطلب صلاحية المنشئ' : 'Request creator access'}
+                {ar ? 'اطلب صلاحية صانع محتوى' : 'Request creator access'}
               </Link>
             </Card>
           );
