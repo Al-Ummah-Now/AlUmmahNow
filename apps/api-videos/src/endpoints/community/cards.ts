@@ -33,7 +33,7 @@ export class CardPreview extends AuthenticatedRoute {
   schema = addAuthToSchema({
     tags: ['Community'], summary: 'Preview the selected source and card design',
     request: { params: channel, body: { content: { 'application/json': { schema: cardRequest } } } },
-    responses: { 200: response, 403: { description: 'Creator or channel access required' }, 503: { description: 'Card source unavailable' } },
+    responses: { 200: response, 403: { description: 'Creator or channel access required' }, 422: { description: 'The passage exceeds the card slide limit', content: { 'application/json': { schema: z.object({ error: z.literal('card_slide_limit'), limit: z.number() }) } } }, 503: { description: 'Card source unavailable' } },
   }, 'required');
 
   async handle(c: AppContext) {

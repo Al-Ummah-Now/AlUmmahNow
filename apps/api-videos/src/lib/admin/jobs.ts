@@ -271,7 +271,7 @@ export async function createJob(env: JobEnv, input: { id?: string; kind: AdminJo
 		.prepare(`INSERT INTO admin_jobs (${INSERT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
 		.bind(job.id, job.kind, job.targetKind, job.targetId, JSON.stringify(job.params), job.status, 0, null, null, job.actorId, at, at, null, runId)
 		.run();
-	if (Number((inserted as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0) === 0) {
+	if (input.id !== undefined && Number((inserted as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0) === 0) {
 		const existing = await getJob(env, job.id);
 		if (!existing || existing.kind !== job.kind || existing.actorId !== job.actorId || existing.targetId !== job.targetId) {
 			throw new Error('Job ID belongs to another operation');

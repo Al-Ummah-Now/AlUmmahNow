@@ -15358,6 +15358,31 @@
           "403": {
             "description": "Creator or channel access required"
           },
+          "422": {
+            "description": "The passage exceeds the card slide limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "card_slide_limit"
+                      ]
+                    },
+                    "limit": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "limit"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
             "description": "Card source unavailable"
           }
