@@ -128,7 +128,20 @@ test.describe('creator tiers on Users and Tiers', () => {
         await expect(page.getByRole('link', { name: /^(Sign in|تسجيل الدخول)$/i })).toHaveCount(0);
         const toolbar = page.getByTestId('users-bulk');
         const row = page.getByTestId('user-row').last();
-        await row.getByTestId('user-select').check();
+        const selectAll = page.getByTestId('users-select-all');
+        const checkbox = row.getByTestId('user-select');
+        await expect(selectAll).toBeInViewport({ ratio: 1 });
+        await expect(checkbox).toBeInViewport({ ratio: 1 });
+        await selectAll.check();
+        await expect(checkbox).toBeChecked();
+        const origin = row.getByTestId('creator-tier-origin');
+        await expect(origin).toBeInViewport({ ratio: 1 });
+        expect(await origin.evaluate((element) =>
+          element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight,
+        )).toBe(true);
+        expect(await page.getByTestId('users-table').evaluate((table) =>
+          table.parentElement!.scrollWidth <= table.parentElement!.clientWidth,
+        )).toBe(true);
         await row.getByTestId('creator-tier-select').click();
         await expect(page.getByTestId('creator-tier-select-list').and(page.locator(':popover-open'))).toBeInViewport();
         await expect(toolbar).toBeInViewport();

@@ -22,6 +22,7 @@ import { Select } from '@/components/select/Select';
 
 
 import { LocalTime } from '@/components/LocalTime';
+import { EmailText } from '@/components/EmailText';
 import { Sep } from '@/components/Sep';
 /** Banned / active, profile deleted, and the invite's status when not signed in yet. */
 function StatusChips({ user, t }: { user: AdminUserRow; t: Translator }) {
@@ -150,32 +151,35 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
       {sent && <SentForApproval requestId={sent} testId="users-bulk-sent" />}
       {notice && <p role="status" className="text-success-fg text-sm" data-testid="users-bulk-notice">{notice}</p>}
 
-      <div className={tableWrapClass}>
-        <table className="w-full" data-testid="users-table">
+      <div className={`${tableWrapClass} max-md:overflow-visible`}>
+        <table role="table" className="w-full max-md:block" data-testid="users-table">
           <caption className="sr-only">{t('users.tableCaption')}</caption>
-          <thead className="border-b border-border">
-            <tr>
+          <thead role="rowgroup" className={bulk ? "border-b border-border max-md:block" : "border-b border-border max-md:sr-only"}>
+            <tr role="row" className="max-md:block">
               {bulk && (
-                <th scope="col" className={`${thClass} w-10`}>
-                  <input
-                    type="checkbox"
-                    aria-label={t('creators.selectAll')}
-                    checked={allSelected}
-                    disabled={!selectable.length}
-                    onChange={() => setSelected(allSelected ? new Set() : new Set(selectable.map((u) => u.id)))}
-                    className="h-4 w-4 accent-accent"
-                    data-testid="users-select-all"
-                  />
+                <th role="columnheader" scope="col" className={`${thClass} w-10 max-md:block max-md:w-auto`}>
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      aria-label={t('creators.selectAll')}
+                      checked={allSelected}
+                      disabled={!selectable.length}
+                      onChange={() => setSelected(allSelected ? new Set() : new Set(selectable.map((u) => u.id)))}
+                      className="h-4 w-4 accent-accent"
+                      data-testid="users-select-all"
+                    />
+                    <span className="md:sr-only">{t('creators.selectAll')}</span>
+                  </label>
                 </th>
               )}
-              <th className={thClass} scope="col">{t('users.colUser')}</th>
-              <th className={`${thClass} ${wideOnly}`} scope="col">{t('users.colEmail')}</th>
-              <th className={`${thClass} ${wideOnly}`} scope="col">{t('users.colStatus')}</th>
-              <th className={thClass} scope="col">{t('creators.colTier')}</th>
-              <th className={`${thClass} ${wideOnly}`} scope="col">{t('users.colCreated')}</th>
+              <th role="columnheader" className={`${thClass} max-md:sr-only`} scope="col">{t('users.colUser')}</th>
+              <th role="columnheader" className={`${thClass} ${wideOnly}`} scope="col">{t('users.colEmail')}</th>
+              <th role="columnheader" className={`${thClass} ${wideOnly}`} scope="col">{t('users.colStatus')}</th>
+              <th role="columnheader" className={`${thClass} max-md:sr-only`} scope="col">{t('creators.colTier')}</th>
+              <th role="columnheader" className={`${thClass} ${wideOnly}`} scope="col">{t('users.colCreated')}</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup" className="max-md:block">
             {items.map((u) => {
               const name = adminUserName(u, t('auditLog.unknownUser'));
               const creator = u.creator;
@@ -184,13 +188,14 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
               return (
                 <tr
                   key={u.id}
-                  className="border-b border-border last:border-0 hover:bg-surface-hover align-top"
+                  role="row"
+                  className={`border-b border-border last:border-0 hover:bg-surface-hover align-top max-md:grid ${bulk ? 'max-md:grid-cols-[auto_minmax(0,1fr)]' : 'max-md:grid-cols-[minmax(0,1fr)]'}`}
                   data-testid="user-row"
                   data-user-id={u.id}
                   data-needs-tier={creator?.needsTier ? 'true' : 'false'}
                 >
                   {bulk && (
-                    <td className={tdClass}>
+                    <td role="cell" className={tdClass}>
                       <input
                         type="checkbox"
                         aria-label={t('creators.selectUser', { name })}
@@ -203,7 +208,7 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
                       />
                     </td>
                   )}
-                  <td className={tdClass}>
+                  <td role="cell" className={tdClass}>
                     <div className="flex items-center gap-3 min-w-0">
                       {u.avatarUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element -- remote avatars from the images CDN
@@ -212,20 +217,22 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
                         <span aria-hidden="true" className="hidden sm:block h-10 w-10 rounded-full bg-surface-2 shrink-0" />
                       )}
                       <div className="min-w-0">
-                        <Link href={`/users/${encodeURIComponent(u.id)}`} className={`${linkClass} font-medium break-words`} dir="auto" data-testid="user-link">
+                        <Link href={`/users/${encodeURIComponent(u.id)}`} className={`${linkClass} font-medium [overflow-wrap:anywhere]`} dir="auto" data-testid="user-link">
                           {name}
                         </Link>
-                        {u.email && <span className="block md:hidden text-xs text-fg-muted break-words" dir="ltr">{u.email}</span>}
+                        {u.email && <EmailText email={u.email} className="block md:hidden text-xs text-fg-muted ![overflow-wrap:anywhere]" />}
                         {/* Phones: the status column is hidden, so its chips sit under the name */}
                         <div className="md:hidden mt-1"><StatusChips user={u} t={t} /></div>
                       </div>
                     </div>
                   </td>
-                  <td className={`${tdClass} ${wideOnly} text-sm text-fg break-all`} dir="ltr">{u.email ?? t('content.none')}</td>
-                  <td className={`${tdClass} ${wideOnly}`}>
+                  <td role="cell" className={`${tdClass} ${wideOnly} w-1/4 max-w-0 text-sm text-fg`}>
+                    {u.email ? <EmailText email={u.email} className="block truncate" /> : t('content.none')}
+                  </td>
+                  <td role="cell" className={`${tdClass} ${wideOnly}`}>
                     <StatusChips user={u} t={t} />
                   </td>
-                  <td className={`${tdClass} text-sm sm:min-w-52`} data-testid="user-tier-cell">
+                  <td role="cell" className={`${tdClass} text-sm max-md:col-span-full min-w-0 md:min-w-52`} data-testid="user-tier-cell">
                     {creator && tiers ? (
                       <CreatorTierControl
                         userId={u.id}
@@ -256,7 +263,7 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
                       </div>
                     )}
                   </td>
-                  <td className={`${tdClass} ${wideOnly} text-sm text-fg-muted whitespace-nowrap`}>{u.createdAt ? <LocalTime value={u.createdAt} /> : t('content.none')}</td>
+                  <td role="cell" className={`${tdClass} ${wideOnly} text-sm text-fg-muted whitespace-nowrap`}>{u.createdAt ? <LocalTime value={u.createdAt} /> : t('content.none')}</td>
                 </tr>
               );
             })}
