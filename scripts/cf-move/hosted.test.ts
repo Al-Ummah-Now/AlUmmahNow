@@ -382,7 +382,8 @@ test('Super Slurper runs on the minted R2 Write token; a refused job falls back 
   }
   const slurp = calls.find(call => call.url.endsWith('/slurper/jobs'));
   assert.equal(slurp?.auth, 'Bearer minted-value', 'the job is created with the minted R2 Write token, not the owner token');
-  assert.ok(lines.some(line => /Super Slurper refused the job \(HTTP 403\); copying with rclone/.test(line)));
+  assert.ok(lines.includes('Super Slurper refused the job (HTTP 403). Related permission groups in the account: Workers R2 Storage Write.'));
+  assert.ok(lines.includes('Copying with rclone on the runner instead.'));
   assert.ok(calls.some(call => call.method === 'DELETE' && call.url.endsWith('/tokens/minted-id')), 'the minted token is revoked');
 });
 
