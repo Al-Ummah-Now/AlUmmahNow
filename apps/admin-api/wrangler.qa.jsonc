@@ -35,7 +35,7 @@
   ],
 
   // Token revocation list written by the auth worker (#437)
-	"kv_namespaces": [{ "binding": "TOKEN_REVOCATIONS", "id": "e6e662fc9cd9420797ddfa8060eb6956" }],
+	"kv_namespaces": [ { "binding": "APP_CONFIG", "id": "e6d4ea29c0414fc4aecaf67d6da215d5" },{ "binding": "TOKEN_REVOCATIONS", "id": "e6e662fc9cd9420797ddfa8060eb6956" }],
 	"r2_buckets": [
     {
       "binding": "videos",

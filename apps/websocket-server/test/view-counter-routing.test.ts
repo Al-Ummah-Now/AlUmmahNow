@@ -56,6 +56,7 @@ function bucket(objects: Map<string, string>) {
 function makeDO(env: Record<string, unknown>) {
 	const ctx = new FakeCtx() as FakeCtx & { storage: Storage };
 	ctx.storage = new Storage();
+	Object.assign(ctx, { blockConcurrencyWhile: (fn: () => Promise<unknown>) => fn() });
 	const durable = new WebSocketDurableObject(ctx as any, { ENVIRONMENT: 'production', ...env } as any) as any;
 	return { durable, storage: ctx.storage };
 }
@@ -90,4 +91,25 @@ test('a bad post view request is a 400', async () => {
 	const { durable } = makeDO({ NOTIFICATIONS_DB: d1() });
 	assert.equal((await durable.fetch(post({ postId: '', shard: 0 }, '/post-views/increment'))).status, 400);
 	assert.equal((await durable.fetch(post({ postId: 'p', shard: 'x' }, '/post-views/increment'))).status, 400);
+});
+
+
+test('a pending check and explicit flush reuse the post counter D1 writer', async () => {
+	const db = d1();
+	const { durable } = makeDO({ NOTIFICATIONS_DB: db });
+	const address = 'https://internal/counter-drain';
+	const pending = async () => (await (await durable.fetch(new Request(address))).json()).pending;
+	assert.equal(await pending(), 0);
+	await durable.fetch(post({ postId: 'post-drain', shard: 2 }, '/post-views/increment'));
+	assert.equal(await pending(), 1);
+	assert.equal((await (await durable.fetch(new Request(address, { method: 'POST' }))).json()).pending, 0);
+	assert.equal(await pending(), 0);
+	assert.equal(db.sql.prepare('SELECT SUM(value) AS n FROM analytics_daily').get()!.n, 1);
+});
+
+test('an unavailable D1 leaves the post counter pending after explicit flush', async () => {
+	const { durable } = makeDO({});
+	await durable.fetch(post({ postId: 'post-drain', shard: 2 }, '/post-views/increment'));
+	const res = await durable.fetch(new Request('https://internal/counter-drain', { method: 'POST' }));
+	assert.equal((await res.json()).pending, 1);
 });

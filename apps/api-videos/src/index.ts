@@ -1,3 +1,4 @@
+import { writeFreezeResponse } from './lib/write-freeze';
 import scholarCardsInternalRouter from './routers/scholar-cards-internal.router';
 import { retryCardPublish } from './endpoints/community/cards';
 import { CARD_JOB, flagCardPublishFailed, resolveCardPublishAlert, runCardPublish } from './lib/cards/publish';
@@ -162,6 +163,10 @@ const app = new Hono<{ Bindings: AppBindings }>();
 // Register global error handler (catches all unhandled errors)
 app.onError(errorHandler);
 // Error answers carry the shared envelope (outermost, so onError's answers are wrapped too)
+app.use('*', async (c, next) => {
+  const env = c.env as { APP_CONFIG?: import('./lib/write-freeze').FreezeConfig };
+  return await writeFreezeResponse(c.req.raw, env.APP_CONFIG) ?? await next();
+});
 app.use('*', errorEnvelope);
 
 // ==========================================

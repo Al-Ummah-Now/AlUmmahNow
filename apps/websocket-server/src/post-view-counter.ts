@@ -108,6 +108,11 @@ export class PostViewCounter {
 		return (await this.load()) !== null;
 	}
 
+	async pending(): Promise<number> {
+		const state = await this.load();
+		return state ? unflushed(state) : 0;
+	}
+
 	/** Counts one view. Resolves once it is durable in this object's storage. */
 	async increment(postId: string, shard: string): Promise<{ unflushed: number }> {
 		await this.load();

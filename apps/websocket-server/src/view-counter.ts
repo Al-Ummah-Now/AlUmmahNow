@@ -244,7 +244,22 @@ export class ViewCounter {
 		}
 	}
 
+	/** Includes outstanding reassertion, which also covers index-sync retries. */
+	async pending(): Promise<number> {
+		const state = await this.load();
+		if (!state) return 0;
+		const dataPending = state.total - state.flushed;
+		return dataPending + (await this.storage.getAlarm() !== null ? 1 : 0);
+	}
+
 	/** Alarm handler: flush, then schedule the next flush or re-assert. Never throws. */
+	async flush(): Promise<number> {
+		if (!await this.pending()) return 0;
+		await this.storage.deleteAlarm();
+		await this.alarm();
+		return this.pending();
+	}
+
 	async alarm(): Promise<void> {
 		const state = await this.load();
 		if (!state) return;
