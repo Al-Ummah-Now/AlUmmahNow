@@ -1,0 +1,16 @@
+{
+  "skipRecords": [],
+  "allowPlaceholderRecords": [],
+  "skipRulesets": ["cebac45dde594799b9875ad65dee6d7f"],
+  "skipPageRules": [],
+  "resolutions": {
+    "access": "Access not used: no application, policy or service token is referenced in code, config or the wiki; QA and stage are reached directly by the E2E robots.",
+    "alummahnow.org/pageRules": "Page Rules unreadable (9109); every proxied hostname is served by a Worker route, so none is in effect.",
+    "alummahnow.com/pageRules": "Page Rules unreadable (9109); the zone has no DNS records, so none is in effect.",
+    "alummahnow.dev/pageRules": "Page Rules unreadable (9109); every proxied hostname is a Worker custom domain, so none is in effect.",
+    "alummahnow.link/pageRules": "Page Rules unreadable (9109); every proxied hostname is a Worker custom domain, so none is in effect.",
+    "alummahnow.app/pageRules": "Page Rules unreadable (9109); the zone has no DNS records, so none is in effect.",
+    "alummahnow.net/pageRules": "Page Rules unreadable (9109); inferred none in effect except possibly on cdn, faisal-aljasem and images.alummahnow.net (proxied CNAMEs to external origins), listed for owner review, not blocking.",
+    "alummahnow.net/ruleset/cebac45dde594799b9875ad65dee6d7f": "Zone response-header Transform Rules entrypoint, unreadable (403: the source token has no Transform Rules Read). Skipped in dns-prepare; must be recreated in the pending zone before cutover."
+  }
+}
