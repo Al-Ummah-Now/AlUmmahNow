@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Cloudflare, segment, sleep } from './cloudflare.ts';
+import { ApiError, Cloudflare, segment, sleep } from './cloudflare.ts';
 import { readJson, writeJson } from './files.ts';
 import type { Inventory, Resource } from './inventory.ts';
 import type { IdMap } from './provision.ts';
@@ -22,7 +22,11 @@ export const actionsMask: Mask = value => {
   if (process.env.GITHUB_ACTIONS === 'true') process.stdout.write('::add-mask::' + value + '\n');
 };
 
-export type R2Access = {source: S3Credentials; target: S3Credentials; notes: string[]; release(): Promise<void>};
+export type R2Access = {
+  source: S3Credentials; target: S3Credentials; notes: string[]; release(): Promise<void>;
+  /** API client on the minted Workers R2 Storage Write token, for Super Slurper calls (absent with an override). */
+  targetApi?: Cloudflare;
+};
 
 async function probe(credentials: S3Credentials, account: string, bucket: string, jurisdiction?: string, delay = sleep) {
   const s3 = new S3(r2Endpoint(account, jurisdiction), credentials);
@@ -56,6 +60,7 @@ export async function r2Access(source: Cloudflare, sourceToken: string, target: 
   };
   try {
     let targetKeys: S3Credentials;
+    let targetApi: Cloudflare | undefined;
     if (process.env.CF_MOVE_TARGET_R2_KEY && process.env.CF_MOVE_TARGET_R2_SECRET) {
       targetKeys = {accessKeyId: process.env.CF_MOVE_TARGET_R2_KEY, secretAccessKey: process.env.CF_MOVE_TARGET_R2_SECRET};
       notes.push('target R2 keys: CF_MOVE_TARGET_R2_* override');
@@ -63,6 +68,7 @@ export async function r2Access(source: Cloudflare, sourceToken: string, target: 
       const token = await mintAccountToken(target, {name: 'cf-move-r2-target-' + run, groups: [r2Write], lifetimeMs},
         id => minted.push({cf: target, id}), mask);
       targetKeys = deriveS3(token);
+      targetApi = target.withToken(token.value, false);
       mask(targetKeys.secretAccessKey);
       notes.push('target R2 keys: derived from a minted Workers R2 Storage Write token (revoked at step end)');
     }
@@ -99,7 +105,7 @@ export async function r2Access(source: Cloudflare, sourceToken: string, target: 
     }
     await probe(sourceKeys, source.id, probes.source.name, probes.source.jurisdiction);
     await probe(targetKeys, target.id, probes.target.name, probes.target.jurisdiction);
-    return {source: sourceKeys, target: targetKeys, notes, release};
+    return {source: sourceKeys, target: targetKeys, notes, release, targetApi};
   } catch (error) {
     await release().catch(() => {});
     throw error;
@@ -419,15 +425,27 @@ export async function dataCopy(source: Cloudflare, target: Cloudflare, tokens: {
         if ((await src.list(r.name, '', 1)).length) nonEmpty.push(r);
       }
       log(`R2: ${nonEmpty.length} of ${buckets.length} buckets hold objects.`);
+      const copyWithRclone = () => {
+        const runs = new Map<string, Tracking>();
+        for (const r of nonEmpty) {
+          runs.set(r.name, {id: 'rclone', startedAt: new Date().toISOString()});
+          rclone(['copy', '--ignore-existing', '--transfers', '16', '--', 'move_source:' + r.name, 'move_target:' + r.name], rcloneEnv(access, accounts, r));
+          log(`rclone: ${r.name} copied.`);
+        }
+        return runs;
+      };
       let started: Map<string, Tracking>;
       if (options.fallback) {
-        started = new Map();
-        for (const r of nonEmpty) {
-          started.set(r.name, {id: 'rclone', startedAt: new Date().toISOString()});
-          rclone(['copy', '--ignore-existing', '--transfers', '16', '--', 'move_source:' + r.name, 'move_target:' + r.name], rcloneEnv(access, accounts, r));
-        }
+        started = copyWithRclone();
       } else {
-        started = await slurpAll(target, access, source.id, nonEmpty, directory, log, deadline);
+        try {
+          started = await slurpAll(access.targetApi ?? target, access, source.id, nonEmpty, directory, log, deadline);
+        } catch (error) {
+          // Super Slurper's API permission is undocumented. When the account refuses the job, copy on the runner.
+          if (!(error instanceof ApiError) || ![401, 403].includes(error.status)) throw error;
+          log(`Super Slurper refused the job (HTTP ${error.status}); copying with rclone on the runner instead.`);
+          started = copyWithRclone();
+        }
       }
       for (const r of buckets) {
         const copyStartedAt = started.get(r.name)?.startedAt ?? new Date().toISOString();
