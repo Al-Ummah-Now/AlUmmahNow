@@ -10,7 +10,7 @@ import { readJson, writeJson } from './files.ts';
 
 export const phases = [
   'preflight', 'freeze', 'final-data-copy', 'verify-copy', 'registrar',
-  'switch-ci-secrets', 'enable-target-writes', 'auth-release', 'merge-configs', 'qa-deploy-e2e', 'stage-deploy-e2e', 'production-release',
+  'switch-ci-secrets', 'rotate-plain-secrets', 'enable-target-writes', 'auth-release', 'merge-configs', 'qa-deploy-e2e', 'stage-deploy-e2e', 'production-release',
   'recreate-hostnames', 'rebuild-search-and-kv', 'resume-target', 'verify-live',
 ] as const;
 type Phase = typeof phases[number];
@@ -157,6 +157,19 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
   }
   await controls.flush();
   await controls.verify();
+  for (const {inventory, dashboard} of entries) {
+    for (const worker of inventory.workers) {
+      const saved = dashboard.results['schedules/' + worker.name] as {schedules?: Item[]} | null;
+      if (!worker.crons.length && !saved?.schedules?.length) continue;
+      const state = await source.get<{schedules?: Item[]}>(schedulePath(source, worker.name));
+      if (!Array.isArray(state.schedules) || state.schedules.length) throw new Error('Source cron shutdown did not verify for ' + worker.name);
+    }
+  }
+  for (const {id, resource} of queues) {
+    const state = await source.get<{settings?: {delivery_paused?: boolean}}>(source.account + '/queues/' + segment(id));
+    if (state.settings?.delivery_paused !== true) throw new Error('Source queue pause did not verify for ' + resource.name);
+    if (resource.policy !== 'dlq' && await backlog(id)) throw new Error('Source queue refilled after pause for ' + resource.name);
+  }
 }
 
 export async function restoreCrons(target: Cloudflare, entries: {inventory: Inventory; dashboard: Dashboard}[]) {

@@ -13,7 +13,8 @@ function envHost(prefix: string, env: Environment) {
 
 export function controlHosts(env: Environment) {
   const profile = env === 'prod' ? 'profile.auth.alummahnow.net' : 'profile.auth.' + env + '.alummahnow.net';
-  return ['videos.api', 'admin.api', 'auth', 'cms'].map(prefix => envHost(prefix, env)).concat(profile);
+  const sites = 'sites' + (env === 'prod' ? '' : '.' + env) + '.alummahnow.org';
+  return ['videos.api', 'admin.api', 'auth', 'cms', 'www'].map(prefix => envHost(prefix, env)).concat(profile, sites);
 }
 
 export async function setFreeze(account: Cloudflare, entries: Entry[], active: boolean, maps?: IdMap[]) {
@@ -37,11 +38,20 @@ export async function verifyFreeze(entries: Entry[], active: boolean, request = 
       const data = status?.ok ? await status.json().catch(() => null) as {active?: boolean} | null : null;
       if (data?.active !== active) healthy = false;
       if (active && data?.active) {
-        const probe = await request('https://' + host + '/public/maintenance-probe', {
-          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
-        }).catch(() => null);
-        const body = probe?.status === 503 ? await probe.json().catch(() => null) as {code?: string} | null : null;
-        if (body?.code !== 'maintenance' || !probe?.headers.has('Retry-After')) healthy = false;
+        const probes = [{path: '/public/maintenance-probe', method: 'POST'}];
+        if (host.startsWith('videos.api.')) {
+          probes.push({path: '/api/videos/tus/__cf_move_probe__', method: 'PATCH'});
+        }
+        if (host.startsWith('admin.api.')) {
+          probes.push({path: '/api/admin/import/__cf_move_probe__', method: 'POST'});
+        }
+        for (const {path, method} of probes) {
+          const probe = await request('https://' + host + path, {
+            method, redirect: 'error', signal: AbortSignal.timeout(10_000),
+          }).catch(() => null);
+          const body = probe?.status === 503 ? await probe.json().catch(() => null) as {code?: string} | null : null;
+          if (body?.code !== 'maintenance' || !probe?.headers.has('Retry-After')) healthy = false;
+        }
       }
     }
     if (healthy) return;

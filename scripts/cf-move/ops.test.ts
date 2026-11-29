@@ -132,6 +132,7 @@ test('freeze drains producers before pausing consumers and verifies durable flus
   const cf = new Cloudflare(src, 'source-fixture', async (url, request) => {
     const path = new URL(String(url)).pathname;
     if (path.endsWith('/schedules')) {
+      if (request?.method === 'GET') return respond({schedules: []});
       effects.push('disable-crons');
       assert.deepEqual(JSON.parse(String(request?.body)), []);
       return respond({});
@@ -139,6 +140,7 @@ test('freeze drains producers before pausing consumers and verifies durable flus
     if (path.endsWith('/metrics')) {
       return respond({backlog_count: path.includes('/dead/') ? 4 : samples++ === 0 ? 1 : 0});
     }
+    if (request?.method === 'GET') return respond({settings: {delivery_paused: true}});
     assert.equal(request?.method, 'PATCH');
     assert.deepEqual(JSON.parse(String(request?.body)), {settings: {delivery_paused: true}});
     effects.push(path.endsWith('/dead') ? 'pause-dlq' : 'pause-work');

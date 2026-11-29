@@ -174,15 +174,15 @@ test('secret writer fails before writes when a supplied value is missing and pre
   const i: Inventory = {
     ...emptyInventory, resources: [{kind: 'store', name: 'old', id: 'old', bindings: [], refs: []}],
     workers: [{name: 'worker', ref: 'test', account: source, routes: [], crons: [], durableObjects: [],
-      containers: 0, images: false, workersAI: false, rateLimiters: 0, storeSecrets: ['KEY']}],
+      containers: 0, images: false, workersAI: false, rateLimiters: 0, storeSecrets: ['KEY', 'OTHER']}],
   };
   const d: Dashboard = {sourceAccount: source, collectedAt: 'now', issues: [], results: {
-    'store/old': [{name: 'KEY', scopes: ['workers']}], 'workerSecrets/worker': [{name: 'OTHER'}],
+    'store/old': [{name: 'KEY', scopes: ['workers']}, {name: 'OTHER'}],
   }};
-  await assert.rejects(seedSecrets(cf, i, d, map, {store: {KEY: ' test\n'}, worker: {}}), /OTHER/);
+  await assert.rejects(seedSecrets(cf, i, d, map, {store: {KEY: ' test\n'}}), /OTHER/);
   assert.deepEqual(writes, []);
-  await seedSecrets(cf, i, d, map, {store: {KEY: ' test\n'}, worker: {worker: {OTHER: 'á\r\n'}}});
-  assert.deepEqual(writes, [[{name: 'KEY', value: ' test\n', scopes: ['workers']}], {name: 'OTHER', type: 'secret_text', text: 'á\r\n'}]);
+  await seedSecrets(cf, i, d, map, {store: {KEY: ' test\n', OTHER: 'á\r\n'}});
+  assert.deepEqual(writes, [[{name: 'KEY', value: ' test\n', scopes: ['workers']}], [{name: 'OTHER', value: 'á\r\n'}]]);
 });
 
 test('dry runs run without credentials and do not call fetch', async () => {
