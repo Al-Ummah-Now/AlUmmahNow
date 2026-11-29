@@ -1,7 +1,7 @@
 /** The Studio frame: resolver, navigation per owner, tabs, access errors, RTL (docs/specs/CREATOR-STUDIO.md §3-5). */
 import { expect, test } from '@playwright/test';
 import { settleSession, skipUntilStudioDeployed, studioOwner } from './studio';
-import { createProfile, signUpOnWeb } from './web-session';
+import { createProfile, signUpOnWeb, submitPasswordSignIn } from './web-session';
 import { grantCreatorTier } from './creator-tier';
 import { target } from './targets';
 
@@ -13,13 +13,19 @@ test.describe('Release: Studio frame', () => {
   test.beforeEach(skipUntilStudioDeployed);
 
   test('sends a signed-out visitor to sign in, and back to Studio after', async ({ page, context }) => {
-    await page.goto(`${target().web}/en/studio`).catch((e: unknown) => {
+    const user = await signUpOnWeb(page, 'rel-studio-sign-in');
+    await createProfile(user);
+    await grantCreatorTier(user);
+    await context.clearCookies();
+    const studio = `${target().web}/en/studio`;
+    await page.goto(studio).catch((e: unknown) => {
       // The page hands over to sign-in at once; that hop can interrupt this load
       if (!/interrupted by another navigation/.test(String(e))) throw e;
     });
     await expect(page).toHaveURL(new RegExp(`^${target().auth}`), { timeout: 30000 });
-    const back = (await context.cookies(target().web)).find((c) => c.name === 'auth_return');
-    expect(back?.value && decodeURIComponent(back.value), 'sign-in does not return to Studio').toBe('/en/studio');
+    await submitPasswordSignIn(page, user.email);
+    await expect(page, 'sign-in returns to Studio').toHaveURL(studio);
+    await expect(page.getByTestId('studio-create-channel')).toBeVisible();
   });
 
   test('offers to create a channel when there is none, only to an account that may create one', async ({ page }) => {
