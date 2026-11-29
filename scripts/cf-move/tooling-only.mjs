@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 const [before, head] = process.argv.slice(2);
 const toolingFiles = new Set(['.github/workflows/cf-move.yml', '.github/workflows/cf-move-tests.yml']);
-const toolingSpecial = new Set(['package.json', '.gitignore', '.github/workflows/deploy.yml']);
+const toolingSpecial = new Set(['package.json', '.gitignore', '.github/workflows/deploy.yml', 'scripts/ci/select/graph.ts']);
 const git = (...args) => execFileSync('git', args, {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']});
 
 function isToolingOnly() {
@@ -28,6 +28,11 @@ function isToolingOnly() {
     const diff = git('diff', '--unified=0', before, head, '--', '.github/workflows/deploy.yml');
     const removed = diff.split('\n').filter(line => /^-(?!--)/.test(line));
     if (removed.length !== 1 || removed[0].trimEnd() !== '-        run: bash scripts/release/check-qa-head.sh') return false;
+  }
+  if (changes.includes('scripts/ci/select/graph.ts')) {
+    const old = git('show', before + ':scripts/ci/select/graph.ts');
+    const next = git('show', head + ':scripts/ci/select/graph.ts');
+    if (next.replace("      'scripts/cf-move/**',\n", '') !== old) return false;
   }
   return true;
 }
