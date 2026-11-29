@@ -96,7 +96,8 @@ export async function getChannelById(
   return apiRequestServer<Channel>({
     method: 'GET',
     url: buildApiUrl(`/api/channels/${apiSegment(id)}`),
-    functionName: 'getChannelById'
+    functionName: 'getChannelById',
+    expectedStatuses: [404],
   }, getServerAuthContext, false);
 }
 
@@ -108,7 +109,8 @@ export async function getChannelForOwner(id: string): Promise<Channel | null> {
   return apiRequestServer<Channel>({
     method: 'GET',
     url: buildApiUrl(`/api/channels/${encodeURIComponent(id)}/owner`),
-    functionName: 'getChannelForOwner'
+    functionName: 'getChannelForOwner',
+    expectedStatuses: [404],
   }, getServerAuthContext, true);
 }
 
@@ -409,7 +411,8 @@ export async function getChannelVideos(
   return apiRequestServer<PaginationResponse<VideoObject>>({
     method: 'GET',
     url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/videos${queryString}`),
-    functionName: 'getChannelVideos'
+    functionName: 'getChannelVideos',
+    expectedStatuses: [404],
   }, getServerAuthContext, false);
 }
 
@@ -429,7 +432,8 @@ export async function getChannelShorts(
   return apiRequestServer<PaginationResponse<VideoObject>>({
     method: 'GET',
     url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/shorts${queryString}`),
-    functionName: 'getChannelShorts'
+    functionName: 'getChannelShorts',
+    expectedStatuses: [404],
   }, getServerAuthContext, false);
 }
 

@@ -1,3 +1,4 @@
+import { isValidContentId } from '@/lib/embed/params';
 import { loadChannelById } from '@/lib/channel-loaders';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { ChannelTabContent } from '@/components/ChannelTabs/ChannelTabContent';
@@ -24,6 +25,7 @@ interface ChannelPageProps {
 export default async function ChannelPage({ params, searchParams }: ChannelPageProps) {
   const [{ locale, id }, query] = await Promise.all([params, searchParams ?? Promise.resolve({} as Record<string, string | string[] | undefined>)]);
   const tab = typeof query.tab === 'string' ? query.tab : undefined;
+  if (!isValidContentId(id)) notFound();
   const [channel, first] = await Promise.all([
     loadChannelById(id),
     loadChannelFirstTab(id, tab),

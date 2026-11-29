@@ -60,6 +60,7 @@ export async function getPublicUserByHandle(handle: string, locale: string): Pro
     method: 'GET',
     url: buildApiUrl(`${handlePath(handle)}?lang=${lang(locale)}`),
     functionName: 'getPublicUserByHandle',
+    expectedStatuses: [404],
   }, getServerAuthContext, false);
   return response?.result?.profile ?? null;
 }

@@ -15,8 +15,9 @@ const NOINDEX: Metadata = { robots: PROFILE_ROBOTS };
 
 export async function generateMetadata({ params }: Pick<PublicProfileLayoutProps, 'params'>): Promise<Metadata> {
   const { locale, handle } = await params;
-  if (!isLocaleSupported(locale)) return NOINDEX;
-  const profile = await loadPublicProfile(decodeHandleSegment(handle), locale);
+  const requested = decodeHandleSegment(handle);
+  if (!isLocaleSupported(locale) || !requested) return NOINDEX;
+  const profile = await loadPublicProfile(requested, locale);
   if (!profile) return NOINDEX;
   return buildUserProfileMetadata(profile, locale);
 }
@@ -24,8 +25,9 @@ export async function generateMetadata({ params }: Pick<PublicProfileLayoutProps
 /** The 404 is decided here, so the page's metadata above applies to it (one robots tag) */
 export default async function PublicProfileLayout({ children, params }: PublicProfileLayoutProps) {
   const { locale, handle } = await params;
-  if (!isLocaleSupported(locale)) notFound();
-  const profile = await loadPublicProfile(decodeHandleSegment(handle), locale);
+  const requested = decodeHandleSegment(handle);
+  if (!isLocaleSupported(locale) || !requested) notFound();
+  const profile = await loadPublicProfile(requested, locale);
   if (!profile) notFound();
   return <>{children}</>;
 }

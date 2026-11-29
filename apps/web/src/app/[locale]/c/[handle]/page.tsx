@@ -16,6 +16,7 @@ interface ChannelHandlePageProps {
 export default async function ChannelHandlePage({ params, searchParams }: ChannelHandlePageProps) {
   const [{ locale, handle }, query] = await Promise.all([params, searchParams ?? Promise.resolve({} as Record<string, string | string[] | undefined>)]);
   const requested = decodeHandleSegment(handle);
+  if (!requested) notFound();
   const channel = await loadChannelByHandle(requested);
   if (!channel) {
     notFound();

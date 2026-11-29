@@ -81,6 +81,7 @@ export async function getChannelByHandle(handle: string): Promise<Channel | null
     method: 'GET',
     url: buildApiUrl(`/api/channels/by-handle/${encodeURIComponent(handle)}`),
     functionName: 'getChannelByHandle',
+    expectedStatuses: [404],
   }, getServerAuthContext, false);
 }
 

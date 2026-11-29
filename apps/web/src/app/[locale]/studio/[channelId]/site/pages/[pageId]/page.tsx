@@ -1,3 +1,4 @@
+import { isValidContentId } from '@/lib/embed/params';
 import { notFound } from 'next/navigation';
 import type { SitePage } from '@al-ummah/shared-types';
 import { StudioNoAccess } from '@/components/studio/StudioNoAccess';
@@ -10,6 +11,7 @@ import { getStudioSite } from '@/lib/studio/site';
 /** Studio → Site → a page's block editor (wiki AUN-SCHOLAR-SITES §7.1 Pages, SS16). */
 export default async function StudioSitePageEditorPage({ params }: { params: Promise<{ locale: string; channelId: string; pageId: string }> }) {
   const { locale, channelId, pageId } = await params;
+  if (!isValidContentId(pageId)) notFound();
   const access = await requireStudioPage(channelId, ['site']);
   if (!access) return <StudioNoAccess locale={locale} channelId={channelId} />;
   const site = await getStudioSite(channelId);

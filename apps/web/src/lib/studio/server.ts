@@ -1,3 +1,4 @@
+import { isValidContentId } from '@/lib/embed/params';
 import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import type { Channel } from '@al-ummah/shared-types';
@@ -16,6 +17,7 @@ export type StudioAccess =
 
 /** The caller's access to a channel, read once per request. Site roles play no part in it. */
 export const getStudioAccess = cache(async (channelId: string): Promise<StudioAccess> => {
+  if (!isValidContentId(channelId)) return { status: 'none' };
   const auth = await getServerAuthContext();
   if (!auth?.userId) return { status: 'signed-out' };
   const channel = await getChannelForOwner(channelId);

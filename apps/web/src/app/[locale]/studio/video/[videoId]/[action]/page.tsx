@@ -1,3 +1,4 @@
+import { isValidContentId } from '@/lib/embed/params';
 import { notFound, redirect } from 'next/navigation';
 import { StudioSignIn } from '@/components/studio/StudioSignIn';
 import { getVideoById } from '@/lib/api/videos';
@@ -13,10 +14,10 @@ const ACTIONS = new Set(['edit', 'analytics']);
 /** /studio/video/{id}/{edit|analytics}: a link with only a video id. */
 export default async function StudioVideoPage({ params }: { params: Promise<{ locale: string; videoId: string; action: string }> }) {
   const { locale: rawLocale, videoId, action } = await params;
+  if (!isValidContentId(videoId)) notFound();
   if (!ACTIONS.has(action)) notFound();
   const locale = isLocaleSupported(rawLocale) ? rawLocale : DEFAULT_LOCALE;
-  const id = encodePathSegment(videoId);
-  if (!id) notFound();
+  const id = videoId;
   const session = await getStudioChannels();
   if (!session) return <StudioSignIn locale={locale} returnTo={`/${locale}/studio/video/${id}/${action}`} />;
   const video = await getVideoById(videoId, undefined, 'edit');

@@ -1,3 +1,5 @@
+import { notFound } from 'next/navigation';
+import { isValidContentId } from '@/lib/embed/params';
 import type { Metadata } from 'next';
 import PlaylistView from '@/components/PlaylistView';
 import PlaylistViewRTL from '@/components/PlaylistView/rtl';
@@ -18,6 +20,7 @@ interface PlaylistPageProps {
  */
 export async function generateMetadata({ params }: PlaylistPageProps): Promise<Metadata> {
   const { id } = await params;
+  if (!isValidContentId(id)) return { robots: { index: false, follow: false } };
   const playlist = await getPlaylistById(id).catch(() => null);
   if (!playlist || playlist.isPublic === false) return { robots: { index: false, follow: false } };
   return {};
@@ -31,6 +34,7 @@ export async function generateMetadata({ params }: PlaylistPageProps): Promise<M
  */
 export default async function PlaylistPage({ params }: PlaylistPageProps) {
   const { locale, id } = await params;
+  if (!isValidContentId(id)) notFound();
   const View = locale === 'ar' ? PlaylistViewRTL : PlaylistView;
   const read = await withinBudget(() => getPlaylistById(id, undefined, { includeVideos: true }));
   // Stable /thumb images only in the HTML (lib/ssr/stable-images.ts)

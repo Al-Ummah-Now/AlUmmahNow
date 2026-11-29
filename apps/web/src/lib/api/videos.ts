@@ -71,7 +71,8 @@ export async function getVideoById(
     return await apiRequestServer<VideoObject>({
       method: 'GET',
       url: buildApiUrl(`/api/videos/${apiSegment(id)}${purpose === 'edit' ? '?for=edit' : ''}`),
-      functionName: 'getVideoById'
+      functionName: 'getVideoById',
+      expectedStatuses: [404],
     }, async () => ({
       channelId: headers?.channelId || '',
       accessToken: (await getServerAuthContext())?.accessToken || '',

@@ -1,3 +1,4 @@
+import { isValidContentId } from '@/lib/embed/params';
 import { notFound } from 'next/navigation';
 import { getChannelById } from '@/lib/api/channels';
 import { getTranslations } from '@/lib/i18n';
@@ -7,6 +8,7 @@ import NewPlaylistPage from '@/components/playlists/NewPlaylistPage';
 /** Manage Playlists › New playlist (the layout checks playlist.manage). */
 export default async function ChannelNewPlaylistPage({ params }: { params: Promise<{ locale: string; id: string }> }) {
   const { locale, id } = await params;
+  if (!isValidContentId(id)) notFound();
   const channel = await getChannelById(id);
   if (!channel) notFound();
   const t = getTranslations(locale as 'en' | 'ar');

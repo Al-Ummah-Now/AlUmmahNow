@@ -1,3 +1,4 @@
+import { isValidContentId } from '@/lib/embed/params';
 import { notFound } from 'next/navigation';
 import { StudioFrame } from '@/components/studio/StudioFrame';
 import { StudioSignIn } from '@/components/studio/StudioSignIn';
@@ -13,6 +14,7 @@ interface Props {
 /** Loads the channel and role once for every page of this channel's Studio. */
 export default async function StudioChannelLayout({ children, params }: Props) {
   const { locale, channelId } = await params;
+  if (!isValidContentId(channelId)) notFound();
   const access = await getStudioAccess(channelId);
   if (access.status === 'signed-out') {
     return <StudioSignIn locale={locale} returnTo={`/${locale}/studio/${encodeURIComponent(channelId)}/dashboard`} />;

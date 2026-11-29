@@ -1,3 +1,4 @@
+import { isValidContentId } from '@/lib/embed/params';
 import { notFound } from 'next/navigation';
 import { getChannelById } from '@/lib/api/channels';
 import ChannelSettingsBreadcrumb from '@/components/ChannelSettingsBreadcrumb';
@@ -16,6 +17,7 @@ interface ChannelPlaylistsPageProps {
  */
 export default async function ChannelPlaylistsPage({ params }: ChannelPlaylistsPageProps) {
   const { locale, id } = await params;
+  if (!isValidContentId(id)) notFound();
   const channel = await getChannelById(id);
   if (!channel) {
     notFound();

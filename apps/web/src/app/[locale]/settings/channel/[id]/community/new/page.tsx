@@ -1,3 +1,5 @@
+import { notFound } from 'next/navigation';
+import { isValidContentId } from '@/lib/embed/params';
 import { getChannelById } from '@/lib/api/channels';
 import { logger } from '@/lib/logger-server';
 import NewPostForm from './NewPostForm';
@@ -13,6 +15,7 @@ interface NewPostPageProps {
  */
 export default async function NewPostPage({ params }: NewPostPageProps) {
   const { locale, id } = await params;
+  if (!isValidContentId(id)) notFound();
   const channel = await getChannelById(id).catch((error: unknown) => {
     logger.error('Failed to load channel', { error, channelId: id });
     return null;
