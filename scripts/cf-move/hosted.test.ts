@@ -13,7 +13,7 @@ import { plannedChanges } from './rewrite.ts';
 import { S3, deriveS3 } from './s3.ts';
 import { assertDeployIsSource, pullState, pushState, resolveSource, stateBucket } from './state.ts';
 import { splitSensitive } from './snapshot.ts';
-import type { IdMap } from './provision.ts';
+import { pick, type IdMap } from './provision.ts';
 
 const source = 'a'.repeat(32);
 const target = 'b'.repeat(32);
@@ -310,4 +310,18 @@ test('the public DNS review shows no record contents, expressions, descriptions 
   assert.match(redacted, /old\.alummahnow\.net/);
   const full = dnsReviewReport([entry], undefined, {full: true});
   assert.ok(full.includes('protonmail') && full.includes('(http.host eq'));
+});
+
+test('create payloads leave out fields the source reports as null', () => {
+  assert.deepEqual(pick({name: 'db', jurisdiction: null, version: 'production'}, ['name', 'jurisdiction']), {name: 'db'});
+  assert.deepEqual(pick({jurisdiction: 'eu'}, ['jurisdiction']), {jurisdiction: 'eu'});
+});
+
+test('a failed infrastructure create carries Cloudflare\'s reason; reads and secret writes do not', async () => {
+  const request = (async () => new Response(JSON.stringify({success: false, errors: [{code: 7400, message: 'Invalid jurisdiction'}]}),
+    {status: 400})) as typeof fetch;
+  const cf = new Cloudflare(target, 'tok', request, async () => {});
+  await assert.rejects(cf.write('POST', cf.account + '/d1/database', {name: 'db'}), /7400\): Invalid jurisdiction$/);
+  await assert.rejects(cf.write('POST', cf.account + '/secrets_store/stores/x/secrets', []), (error: Error) => !/Invalid/.test(error.message));
+  await assert.rejects(cf.get(cf.account + '/d1/database/x'), (error: Error) => !/Invalid/.test(error.message));
 });

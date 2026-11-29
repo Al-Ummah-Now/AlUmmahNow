@@ -5,16 +5,26 @@ export const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(res
 type Envelope<T> = {
   success: boolean;
   result: T;
-  errors?: { code?: number }[];
+  errors?: { code?: number; message?: string }[];
   result_info?: { cursor?: string; cursors?: { after?: string }; total_pages?: number; total_count?: number; count?: number; per_page?: number };
 };
 type Query = Record<string, string | number>;
 
+/**
+ * Cloudflare's own message for a failed write that creates or configures infrastructure (for example why a create
+ * was malformed). Reads never show it, nor do writes that carry secrets, tokens or stored values.
+ */
+const describedWrites = /\/(d1\/database|queues(\/[^/]+)?|r2\/buckets(\/[^/]+(\/(cors|lifecycle|lock))?)?|storage\/kv\/namespaces|challenges\/widgets|dns_records|pagerules|rulesets\/phases\/[^/]+\/entrypoint|zones)$/;
+function errorDetail(method: string, path: string, payload: Envelope<unknown> | null) {
+  if (method === 'GET' || !describedWrites.test(path)) return '';
+  return (payload?.errors ?? []).map(error => String(error.message ?? '')).join('; ').replace(/[\r\n]+/g, ' ').slice(0, 200);
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
-  constructor(status: number, codes: (number | undefined)[], operation: string) {
-    super(`${operation} failed (HTTP ${status}${codes.length ? `, Cloudflare codes ${codes.join(',')}` : ''})`);
+  constructor(status: number, codes: (number | undefined)[], operation: string, detail = '') {
+    super(`${operation} failed (HTTP ${status}${codes.length ? `, Cloudflare codes ${codes.join(',')}` : ''})${detail ? ': ' + detail : ''}`);
     this.status = status;
   }
 }
@@ -79,7 +89,7 @@ export class Cloudflare {
         return { result: payload.data as T };
       }
       if (!response.ok || !payload?.success) {
-        throw new ApiError(response.status, payload?.errors?.map(error => error.code) ?? [], operation);
+        throw new ApiError(response.status, payload?.errors?.map(error => error.code) ?? [], operation, errorDetail(method, path, payload));
       }
       return payload;
     }
