@@ -119,8 +119,27 @@ export function workerConfig(name: string, account: string, store: string, secre
     name, main: 'relay-worker.mjs', compatibility_date: compatibilityDate, account_id: account,
     workers_dev: true, preview_urls: false, logpush: false, observability: {enabled: false},
     secrets_store_secrets: secrets.map(secret => ({binding: secret.binding, store_id: store, secret_name: secret.name})),
-    vars: {RELAY_SECRETS: JSON.stringify(secrets.map(({name, binding, scopes, comment}) => ({name, binding, scopes, comment})))},
+    vars: catalogVars(secrets),
   };
+}
+
+/** Workers text bindings are limited to about 5 kB each, so the name catalog is split over numbered vars. */
+export const catalogVarBytes = 4000;
+export function catalogVars(secrets: RelaySecret[]) {
+  const vars: Record<string, string> = {};
+  let rows: unknown[] = [];
+  const flush = () => {
+    if (rows.length) vars['RELAY_SECRETS_' + String(Object.keys(vars).length).padStart(3, '0')] = JSON.stringify(rows);
+    rows = [];
+  };
+  for (const {name, binding, scopes, comment} of secrets) {
+    const row = {name, binding, scopes, comment};
+    if (Buffer.byteLength(JSON.stringify([row])) > catalogVarBytes) throw new Error('Secrets Store entry metadata is too large to relay: ' + name);
+    if (Buffer.byteLength(JSON.stringify([...rows, row])) > catalogVarBytes) flush();
+    rows.push(row);
+  }
+  flush();
+  return vars;
 }
 
 function scriptName(kind: 'src' | 'dst', run: string) {
