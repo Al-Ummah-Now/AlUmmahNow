@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Cloudflare } from './cloudflare.ts';
@@ -6,7 +7,8 @@ import { inventory, environments, repositories, zones, type Environment, type In
 import { discover, dashboardSummary, checklist, type Dashboard } from './discovery.ts';
 import { activateR2, provision, type IdMap } from './provision.ts';
 import { activateSaas, prepareDns, type ZoneMap } from './dns.ts';
-import { seedSecrets, verifyStoreNames } from './secrets.ts';
+import { verifyStoreNames } from './secrets.ts';
+import { assertRelayVerified, cleanupRelay, relayDryRun, relayPlan, runRelay, wranglerRunner } from './relay.ts';
 import { dataCopy, required } from './copy.ts';
 import { rewrite } from './rewrite.ts';
 import { cutoverHooks, freeze, loadHooks, phases, registrarActive, restoreCrons, retire, runCutover } from './cutover.ts';
@@ -19,7 +21,7 @@ const descriptions = {
   inventory: 'Enumerate tracked Wrangler bindings. In GitHub Actions, read the source dashboard and export a redacted manifest and checklist.',
   provision: 'Create or reuse D1, R2, KV, queues and DLQs, one Secrets Store and Turnstile widgets. Write the target ID map.',
   'config-rewrite': 'Rewrite the QA, stage and production configs using the three ID maps and zone IDs. Create four branches and draft PRs.',
-  'secrets-relay': 'Seed supported Secrets Store entries from a protected bundle. Cutover generates the plain Worker secrets afresh.',
+  'secrets-relay': 'Copy every Secrets Store value byte for byte through temporary relay Workers and verify HMAC digests. Cutover generates the plain Worker secrets afresh.',
   'data-copy': 'Copy R2 with Super Slurper or rclone. In the final pass, verify object size and SHA-256, import D1 and copy expiring KV.',
   'dns-prepare': 'Create or reuse the six pending target zones. Copy eligible DNS records, page rules, rulesets and SaaS fallback origins.',
   'freeze/drain': 'Enable maintenance, stop source crons, drain work queues, record DLQs, pause queue delivery and flush durable counters.',
@@ -29,13 +31,13 @@ const descriptions = {
 type Step = keyof typeof descriptions;
 const allEnvironments = new Set<Step>(['config-rewrite', 'dns-prepare', 'cutover']);
 
-function configPlan(step: Step, entries: Inventory[], options: {final?: boolean; rclone?: boolean; 'store-only'?: boolean}) {
+function configPlan(step: Step, entries: Inventory[], options: {final?: boolean; rclone?: boolean}) {
   const r2 = options.rclone ? 'rclone copy --ignore-existing' : 'Super Slurper with overwrite=false';
   const actions = {
     inventory: ['Enumerate config bindings', 'GitHub Actions only: read source zones, DNS, rules, routing, SaaS, Access, Turnstile, worker secret names, queues, storage metrics and R2 settings'],
     provision: ['List or create D1, KV, queues, R2 and Secrets Store', 'Apply R2 CORS, lifecycle and locks and queue retention', 'Create or reuse Turnstile widgets', 'Save id-map.json'],
     'config-rewrite': ['Combine the three ID maps and the zone map', ...repositories.map(repo => `Create draft ops/dedicated-cloudflare-config PR in ${repo}`)],
-    'secrets-relay': ['Check every inventoried Secrets Store name has an authorized input', 'Create or update target Secrets Store entries'],
+    'secrets-relay': ['Relay and verify every Secrets Store entry through temporary source and target Workers'],
     'data-copy': [r2, 'Compare object sizes and downloaded byte SHA-256 hashes', ...(options.final ? ['Import non-search D1 snapshots and compare per-table counts', 'Copy designated KV including metadata and expiration'] : [])],
     'dns-prepare': zones.map(zone => `Prepare ${zone}: pending zone, reviewed DNS and rules, SaaS fallback`),
     'freeze/drain': ['Enable and verify maintenance', 'Clear source schedules', 'Drain work queues and record DLQ backlog', 'Pause deliveries', 'Flush durable counters'],
@@ -78,7 +80,7 @@ async function main() {
     options: {
       env: {type: 'string'}, 'dry-run': {type: 'boolean'}, confirm: {type: 'string'}, help: {type: 'boolean'},
       'repos-dir': {type: 'string'}, 'state-dir': {type: 'string'}, dashboard: {type: 'boolean'},
-      final: {type: 'boolean'}, rclone: {type: 'boolean'},
+      final: {type: 'boolean'}, rclone: {type: 'boolean'}, cleanup: {type: 'boolean'},
     },
   });
   if (values.help) {
@@ -106,6 +108,15 @@ async function main() {
     ? new Cloudflare(required('CF_MOVE_TARGET_ACCOUNT_ID'), required('CF_MOVE_TARGET_API_TOKEN'))
     : undefined;
   if (target && source?.id === target.id) throw new Error('Target account must differ from source account');
+  if (values['dry-run'] && step === 'secrets-relay') {
+    // Reads local files only. With the protected runner's private snapshot the plan lists every store entry.
+    const snapshot = join(directory, env, 'dashboard.private.json');
+    const mapPath = join(directory, env, 'id-map.json');
+    const entry = existsSync(snapshot) ? readJson<Entry>(snapshot) : {inventory: inventory(root, env), dashboard: undefined};
+    const plan = relayPlan([entry], existsSync(mapPath) ? readJson<IdMap>(mapPath) : undefined);
+    process.stdout.write(JSON.stringify({...relayDryRun(plan, Boolean(entry.dashboard)), description: descriptions[step]}, null, 2) + '\n');
+    return;
+  }
   if (values['dry-run']) {
     const inventories = envs.map(selected => inventory(root, selected));
     process.stdout.write(JSON.stringify(configPlan(step, inventories, values), null, 2) + '\n');
@@ -176,7 +187,24 @@ async function main() {
   }
   const maps = loadMaps(directory, entries, target!);
   if (step === 'secrets-relay') {
-    await seedSecrets(target!, entries[0].inventory, entries[0].dashboard, maps[0], readJson(required('CF_MOVE_SEED_SECRETS_FILE')));
+    const deployAccount = required('CF_MOVE_SOURCE_DEPLOY_ACCOUNT_ID');
+    const deployToken = required('CF_MOVE_SOURCE_DEPLOY_API_TOKEN');
+    if (deployAccount !== source!.id) throw new Error('CF_MOVE_SOURCE_DEPLOY_ACCOUNT_ID must be the source account. Run the relay before the CI credential switch.');
+    const targetToken = required('CF_MOVE_TARGET_API_TOKEN');
+    const relaySource = new Cloudflare(source!.id, deployToken, fetch, undefined, true);
+    const wrangler = wranglerRunner({source: {account: source!.id, token: deployToken}, target: {account: target!.id, token: targetToken}});
+    if (values.cleanup) {
+      await cleanupRelay(directory, {source: relaySource, target: target!}, {wrangler, log: line => void process.stdout.write(line + '\n')});
+      return;
+    }
+    // The relay Worker gets only a token minted for this run (Secrets Store writes on the target, 2 hours),
+    // never the migration token. Minting failure fails the step.
+    await runRelay({
+      directory, plan: relayPlan([entries[0]], maps[0]), source: relaySource, target: target!,
+      credentials: {digestKey: required('CF_MOVE_RELAY_DIGEST_KEY'), relayAuth: required('CF_MOVE_RELAY_AUTH')},
+      run: required('GITHUB_RUN_ID') + '-' + (process.env.GITHUB_RUN_ATTEMPT ?? '1'),
+      deps: {wrangler},
+    });
     return;
   }
   if (step === 'data-copy') {
@@ -202,6 +230,8 @@ async function main() {
       secretRotation(required('CF_MOVE_GH_ORG_ADMIN_TOKEN'));
       await verifyFreeze(entries, false);
       for (const [index, item] of entries.entries()) await verifyStoreNames(target!, item.inventory, item.dashboard, maps[index]);
+      // Names alone cannot prove the values. The relay report must show every store name byte-identical.
+      assertRelayVerified(directory, relayPlan(entries, maps[0]), target!.id);
       hook('preflight');
     },
     freeze: () => freeze(source!, entries, controls,

@@ -39,6 +39,11 @@ export class Cloudflare {
     this.readOnly = readOnly;
   }
 
+  /** Same account and transport, different token (used to verify a freshly minted token). */
+  withToken(token: string, readOnly = this.readOnly) {
+    return new Cloudflare(this.id, token, this.request, this.delay, readOnly);
+  }
+
   async call<T>(method: string, path: string, body?: unknown, query: Query = {}, headers: HeadersInit = {}) {
     const analyticsQuery = method === 'POST' && path === '/graphql' &&
       typeof body === 'object' && body !== null && 'query' in body &&

@@ -9,7 +9,7 @@ import { dashboardSummary, type Dashboard, type Item } from './discovery.ts';
 import { zones, selections, type Inventory } from './inventory.ts';
 import { provision, type IdMap } from './provision.ts';
 import { rewriteConfig } from './rewrite.ts';
-import { seedSecrets, verifyStoreNames } from './secrets.ts';
+import { verifyStoreNames } from './secrets.ts';
 
 const source = 'a'.repeat(32);
 const target = 'b'.repeat(32);
@@ -163,13 +163,7 @@ test('cutover pauses, resumes after registrar and retries only the failed step',
   }
 });
 
-test('the store seeder requires unbound names before writes and preserves supplied characters', async () => {
-  const writes: unknown[] = [];
-  const cf = mocked(({method, body}) => {
-    if (method === 'GET') return ok([]);
-    writes.push(body);
-    return ok([]);
-  });
+test('store name coverage requires every source name, including unbound ones, active in the target', async () => {
   const map: IdMap = {version: 1, env: 'qa', sourceAccount: source, targetAccount: target, ids: {old: 'new'}, queues: {}, widgets: {}};
   const i: Inventory = {
     ...emptyInventory, resources: [{kind: 'store', name: 'old', id: 'old', bindings: [], refs: []}],
@@ -179,13 +173,6 @@ test('the store seeder requires unbound names before writes and preserves suppli
   const d: Dashboard = {sourceAccount: source, collectedAt: 'now', issues: [], results: {
     'store/old': [{name: 'KEY', scopes: ['workers']}, {name: 'OTHER'}, {name: 'UNBOUND'}],
   }};
-  await assert.rejects(seedSecrets(cf, i, d, map, {store: {KEY: ' test\n'}}), /OTHER/);
-  assert.deepEqual(writes, []);
-  await assert.rejects(seedSecrets(cf, i, d, map, {store: {KEY: ' test\n', OTHER: 'á\r\n'}}), /UNBOUND/);
-  assert.deepEqual(writes, []);
-  await seedSecrets(cf, i, d, map, {store: {KEY: ' test\n', OTHER: 'á\r\n', UNBOUND: 'authoritative fixture'}});
-  assert.deepEqual(writes, [[{name: 'KEY', value: ' test\n', scopes: ['workers']}],
-    [{name: 'OTHER', value: 'á\r\n'}], [{name: 'UNBOUND', value: 'authoritative fixture'}]]);
   let status = 'pending';
   const read = mocked(({method}) => {
     assert.equal(method, 'GET');
