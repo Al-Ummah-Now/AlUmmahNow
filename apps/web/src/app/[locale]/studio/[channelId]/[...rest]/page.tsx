@@ -1,3 +1,4 @@
+import { isValidContentId } from '@/lib/embed/params';
 import { notFound, redirect } from 'next/navigation';
 import { StudioNoAccess } from '@/components/studio/StudioNoAccess';
 import { checkPath, legacyHref } from '@/lib/studio/nav';
@@ -13,6 +14,7 @@ interface Props {
  */
 export default async function StudioCatchAllPage({ params }: Props) {
   const { locale, channelId, rest } = await params;
+  if (!rest.every(isValidContentId)) notFound();
   const access = await getStudioAccess(channelId);
   if (access.status !== 'ok') notFound();
 

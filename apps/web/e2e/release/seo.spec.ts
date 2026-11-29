@@ -288,6 +288,8 @@ test.describe.serial('SEO: what crawlers see', () => {
         [`/video/does-not-exist-${Date.now().toString(36)}`, 'missing video'],
         [`/video/${priv.id}`, 'private video'],
         [`/video/${doomed.id}`, 'deleted (restorable) video'],
+        [`/channels/${channelId}%5C`, 'malformed channel ID'],
+        [`/channels/does-not-exist-${Date.now().toString(36)}`, 'missing channel'],
         [`/playlist/does-not-exist-${Date.now().toString(36)}`, 'missing playlist'],
         [`/post/does-not-exist-${Date.now().toString(36)}`, 'missing post'],
       ]) {

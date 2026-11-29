@@ -1,3 +1,4 @@
+import { isValidContentId } from '@/lib/embed/params';
 import type { Metadata } from 'next';
 import { logger } from '@/lib/logger-client';
 import { loadChannelById } from '@/lib/channel-loaders';
@@ -19,6 +20,7 @@ interface ChannelLayoutProps {
 /** Canonical link points at /{locale}/@{handle} when the channel has a handle. */
 export async function generateMetadata({ params }: Pick<ChannelLayoutProps, 'params'>): Promise<Metadata> {
   const { locale, id } = await params;
+  if (!isValidContentId(id)) notFound();
   return buildChannelMetadata(await loadChannelById(id), locale);
 }
 
@@ -31,6 +33,7 @@ export default async function ChannelLayout({
   params,
 }: ChannelLayoutProps) {
   const { locale, id } = await params;
+  if (!isValidContentId(id)) notFound();
 
   // Validate locale
   if (!isLocaleSupported(locale)) {

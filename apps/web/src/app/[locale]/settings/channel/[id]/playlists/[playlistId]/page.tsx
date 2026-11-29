@@ -1,3 +1,4 @@
+import { isValidContentId } from '@/lib/embed/params';
 import { notFound } from 'next/navigation';
 import { getChannelById } from '@/lib/api/channels';
 import { getPlaylistById } from '@/lib/api/playlists';
@@ -14,6 +15,7 @@ interface Props {
 /** Manage Playlists › one playlist: details, order and videos (the layout checks playlist.manage). */
 export default async function ChannelPlaylistEditorPage({ params, searchParams }: Props) {
   const { locale, id, playlistId } = await params;
+  if (!isValidContentId(id) || !isValidContentId(playlistId)) notFound();
   const { job } = await searchParams;
   const [channel, playlist] = await Promise.all([getChannelById(id), getPlaylistById(playlistId)]);
   if (!channel) notFound();

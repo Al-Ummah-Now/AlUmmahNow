@@ -75,7 +75,8 @@ export async function listChannelSectionsPopulated(
     }>({
       method: 'GET',
       url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/sections/populated`),
-      functionName: 'listChannelSectionsPopulated'
+      functionName: 'listChannelSectionsPopulated',
+      expectedStatuses: [404],
     }, getServerAuthContext, false);
 
     logger.debug('listChannelSectionsPopulated: Response received', {
@@ -88,7 +89,8 @@ export async function listChannelSectionsPopulated(
       sectionsCount: response?.result?.sections?.length || 0
     });
 
-    if (!response || !response.success || !response.result) {
+    if (!response) return null;
+    if (!response.success || !response.result) {
       logger.warn('listChannelSectionsPopulated: Invalid response', { channelId, response });
       return null;
     }

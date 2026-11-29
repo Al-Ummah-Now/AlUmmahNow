@@ -86,6 +86,7 @@ describe('getChannelTabConfig', () => {
         method: 'GET',
         url: 'https://api.example.com/api/channels/test-channel-id/tabs',
         functionName: 'getChannelTabConfig',
+        expectedStatuses: [404],
       },
       getServerAuthContext,
       false

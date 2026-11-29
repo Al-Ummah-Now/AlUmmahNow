@@ -11,10 +11,13 @@ export const loadChannelById = cache((id: string) => getChannelById(id));
 export const loadChannelByHandle = cache((handle: string) => getChannelByHandle(handle));
 
 /** Decode a [handle] route segment ("%40name" / "@name" / "name"). */
-export function decodeHandleSegment(raw: string): string {
+export function decodeHandleSegment(raw: string): string | null {
   try {
-    return decodeURIComponent(raw).replace(/^@+/, '');
+    const handle = decodeURIComponent(raw).replace(/^@+/, '');
+    return /^[A-Za-z0-9._-]{1,40}$/.test(handle) && handle !== '.' && handle !== '..'
+      ? handle
+      : null;
   } catch {
-    return raw;
+    return null;
   }
 }

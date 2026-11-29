@@ -1,3 +1,5 @@
+import { notFound } from 'next/navigation';
+import { isValidContentId } from '@/lib/embed/params';
 import type { Metadata } from 'next';
 import { AR_TRANSLATIONS, EN_TRANSLATIONS } from '@al-ummah/shared-types';
 import { LiveWatch } from '@/components/live/LiveWatch';
@@ -16,5 +18,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 /** The live watch page: either provider's stream, then its recording (components/live/LiveWatch.tsx). */
 export default async function LiveWatchPage({ params }: Props) {
   const { id } = await params;
+  if (!isValidContentId(id)) notFound();
   return <LiveWatch streamId={id} />;
 }

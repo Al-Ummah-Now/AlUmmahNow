@@ -18,7 +18,9 @@ interface HandleLayoutProps {
 
 export async function generateMetadata({ params }: Pick<HandleLayoutProps, 'params'>): Promise<Metadata> {
   const { locale, handle } = await params;
-  return buildChannelMetadata(await loadChannelByHandle(decodeHandleSegment(handle)), locale);
+  const requested = decodeHandleSegment(handle);
+  if (!requested) notFound();
+  return buildChannelMetadata(await loadChannelByHandle(requested), locale);
 }
 
 /**
@@ -28,11 +30,12 @@ export async function generateMetadata({ params }: Pick<HandleLayoutProps, 'para
 export default async function ChannelHandleLayout({ children, params }: HandleLayoutProps) {
   const { locale, handle } = await params;
 
-  if (!isLocaleSupported(locale)) {
+  const requested = decodeHandleSegment(handle);
+  if (!isLocaleSupported(locale) || !requested) {
     notFound();
   }
 
-  const [channel, userId] = await Promise.all([loadChannelByHandle(decodeHandleSegment(handle)), getCurrentUserId()]);
+  const [channel, userId] = await Promise.all([loadChannelByHandle(requested), getCurrentUserId()]);
   if (!channel) {
     logger.debug('[ChannelHandleLayout] Unknown handle', { handle });
     notFound();

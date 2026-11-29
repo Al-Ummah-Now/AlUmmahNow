@@ -1,5 +1,6 @@
+import { isValidContentId } from '@/lib/embed/params';
 import { cache } from 'react';
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import type { ChannelRole } from '@al-ummah/shared-types';
 import { getChannelRole } from '@/lib/channel-utils';
 import { logger } from '@/lib/logger-server';
@@ -16,6 +17,7 @@ import { canOpenSettingsPage, type ChannelSettingsPage } from './permissions';
 const roleFor = cache((channelId: string) => getChannelRole(channelId));
 
 export async function requireChannelPage(locale: string, channelId: string, page: ChannelSettingsPage): Promise<ChannelRole> {
+  if (!isValidContentId(channelId)) notFound();
   const role = await roleFor(channelId);
   if (!canOpenSettingsPage(role, page)) {
     logger.warn('[ChannelSettings] Redirected: role does not open this page', { channelId, role, page });

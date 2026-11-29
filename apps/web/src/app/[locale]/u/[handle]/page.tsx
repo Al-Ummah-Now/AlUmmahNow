@@ -19,6 +19,7 @@ export default async function PublicProfilePage({ params }: PublicProfilePagePro
   const { locale, handle } = await params;
   if (!isLocaleSupported(locale)) notFound();
   const requested = decodeHandleSegment(handle);
+  if (!requested) notFound();
   const profile = await loadPublicProfile(requested, locale);
   if (!profile) notFound();
 

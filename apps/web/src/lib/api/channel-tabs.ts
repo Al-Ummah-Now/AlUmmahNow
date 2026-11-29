@@ -19,6 +19,7 @@ export async function getChannelTabConfig(
       method: 'GET',
       url: buildApiUrl(`/api/channels/${apiSegment(channelId)}/tabs`),
       functionName: 'getChannelTabConfig',
+      expectedStatuses: [404],
     },
     getServerAuthContext,
     false // Public endpoint

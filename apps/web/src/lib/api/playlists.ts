@@ -104,6 +104,7 @@ export async function getPlaylistById(
     method: 'GET',
     url: buildApiUrl(`/api/playlists/${encodeURIComponent(id)}${query}`),
     functionName: 'getPlaylistById',
+    expectedStatuses: [404],
   }, optionalReadAuth, false);
 }
 
