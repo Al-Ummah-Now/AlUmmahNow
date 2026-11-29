@@ -1,7 +1,7 @@
 /** The Studio frame: resolver, navigation per owner, tabs, access errors, RTL (docs/specs/CREATOR-STUDIO.md §3-5). */
 import { expect, test } from '@playwright/test';
 import { settleSession, skipUntilStudioDeployed, studioOwner } from './studio';
-import { createProfile, signUpOnWeb, submitPasswordSignIn } from './web-session';
+import { createProfile, signUpOnWeb, submitPasswordSignIn, type WebUser } from './web-session';
 import { grantCreatorTier } from './creator-tier';
 import { target } from './targets';
 
@@ -12,11 +12,18 @@ test.use({ trace: 'off', video: 'off' });
 test.describe('Release: Studio frame', () => {
   test.beforeEach(skipUntilStudioDeployed);
 
-  test('sends a signed-out visitor to sign in, and back to Studio after', async ({ page, context }) => {
-    const user = await signUpOnWeb(page, 'rel-studio-sign-in');
-    await createProfile(user);
-    await grantCreatorTier(user);
-    await context.clearCookies();
+  test('sends a signed-out visitor to sign in, and back to Studio after', async ({ page, browser }) => {
+    // Profile creation can send the registration tab home after the profile is saved.
+    // Give the signed-out Studio visit a fresh browser context.
+    const registration = await browser.newContext();
+    let user: WebUser;
+    try {
+      user = await signUpOnWeb(await registration.newPage(), 'rel-studio-sign-in');
+      await createProfile(user);
+      await grantCreatorTier(user);
+    } finally {
+      await registration.close();
+    }
     const studio = `${target().web}/en/studio`;
     await page.goto(studio).catch((e: unknown) => {
       // The page hands over to sign-in at once; that hop can interrupt this load
