@@ -385,3 +385,23 @@ test('Super Slurper runs on the minted R2 Write token; a refused job falls back 
   assert.ok(lines.some(line => /Super Slurper refused the job \(HTTP 403\); copying with rclone/.test(line)));
   assert.ok(calls.some(call => call.method === 'DELETE' && call.url.endsWith('/tokens/minted-id')), 'the minted token is revoked');
 });
+
+test('Super Slurper progress is logged per job and a job with no progress fails the step', async () => {
+  const { slurpAll } = await import('./copy.ts');
+  let now = 0;
+  const request = (async (input: string | URL | Request, init: RequestInit = {}) => {
+    const path = new URL(String(input)).pathname;
+    const ok = (result: unknown) => new Response(JSON.stringify({success: true, result, errors: []}));
+    if ((init.method ?? 'GET') === 'POST') return ok({id: 'job-1'});
+    if (path.endsWith('/progress')) return ok({objects: 10, transferredObjects: 3, skippedObjects: 0, failedObjects: 0});
+    return ok({id: 'job-1', status: 'running', target: {bucket: 'media'}});
+  }) as typeof fetch;
+  const cf = new Cloudflare(target, 'minted', request, async () => {});
+  const keys = {accessKeyId: 'k', secretAccessKey: 's'};
+  const lines: string[] = [];
+  await assert.rejects(slurpAll(cf, {source: keys, target: keys, notes: [], release: async () => {}}, source,
+    [{kind: 'r2', name: 'media', policy: 'copy', bindings: [], refs: []} as never], temp('progress'), line => lines.push(line),
+    Number.MAX_SAFE_INTEGER, async ms => void (now += ms), () => now), /media made no progress for 20 minutes \(status running, 3 of 10 objects handled\)/);
+  assert.ok(lines.includes('Super Slurper: media running, 3 transferred, 0 skipped, 0 failed of 10 objects'));
+  assert.ok(lines.every(line => !line.includes('"s"') && !line.includes('secret')));
+});
