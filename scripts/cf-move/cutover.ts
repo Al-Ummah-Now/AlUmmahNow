@@ -112,16 +112,27 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
   controls: {activate(): Promise<void>; verify(): Promise<void>; flush(): Promise<void>},
   report: (inventory: Inventory, name: string, count: number) => Promise<void>, delay = sleep) {
   const queues = entries.flatMap(entry => queueRows(entry.inventory, entry.dashboard));
+  const work = entries.flatMap(({inventory, dashboard}) => inventory.workers.map(worker => {
+    const snapshot = dashboard.results['schedules/' + worker.name] as {schedules?: {cron: string}[]} | null;
+    return {script: worker.name, saved: (snapshot?.schedules ?? []).map(schedule => schedule.cron).sort()};
+  }));
+  const sourceCrons = async (script: string) => {
+    const state = await source.get<{schedules?: {cron: string}[]}>(schedulePath(source, script));
+    if (!Array.isArray(state.schedules)) throw new Error('Source schedules are unreadable for ' + script);
+    return state.schedules.map(schedule => schedule.cron).sort();
+  };
+  const scheduled = [];
+  for (const {script, saved} of work) {
+    const current = await sourceCrons(script);
+    if (!current.length) continue;
+    if (JSON.stringify(current) !== JSON.stringify(saved)) {
+      throw new Error('Source cron settings changed since inventory for ' + script);
+    }
+    scheduled.push(script);
+  }
   await controls.activate();
   await controls.verify();
-  for (const {inventory, dashboard} of entries) {
-    for (const worker of inventory.workers) {
-      const settings = dashboard.results['schedules/' + worker.name] as {schedules?: Item[]} | null;
-      if (settings?.schedules?.length || worker.crons.length) {
-        await source.write('PUT', schedulePath(source, worker.name), []);
-      }
-    }
-  }
+  for (const script of scheduled) await source.write('PUT', schedulePath(source, script), []);
   const backlog = async (id: string) => {
     const data = await source.get<{backlog_count: number}>(source.account + '/queues/' + segment(id) + '/metrics');
     if (!Number.isSafeInteger(data.backlog_count) || data.backlog_count < 0) throw new Error('Queue backlog is unknown');
@@ -157,13 +168,8 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
   }
   await controls.flush();
   await controls.verify();
-  for (const {inventory, dashboard} of entries) {
-    for (const worker of inventory.workers) {
-      const saved = dashboard.results['schedules/' + worker.name] as {schedules?: Item[]} | null;
-      if (!worker.crons.length && !saved?.schedules?.length) continue;
-      const state = await source.get<{schedules?: Item[]}>(schedulePath(source, worker.name));
-      if (!Array.isArray(state.schedules) || state.schedules.length) throw new Error('Source cron shutdown did not verify for ' + worker.name);
-    }
+  for (const {script} of work) {
+    if ((await sourceCrons(script)).length) throw new Error('Source cron shutdown did not verify for ' + script);
   }
   for (const {id, resource} of queues) {
     const state = await source.get<{settings?: {delivery_paused?: boolean}}>(source.account + '/queues/' + segment(id));

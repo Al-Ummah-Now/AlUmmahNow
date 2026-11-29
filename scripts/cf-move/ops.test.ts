@@ -129,10 +129,12 @@ test('freeze drains producers before pausing consumers and verifies durable flus
   const {freeze} = await import('./cutover.ts');
   const effects: string[] = [];
   let samples = 0;
+  let scheduled = true;
   const cf = new Cloudflare(src, 'source-fixture', async (url, request) => {
     const path = new URL(String(url)).pathname;
     if (path.endsWith('/schedules')) {
-      if (request?.method === 'GET') return respond({schedules: []});
+      if (request?.method === 'GET') return respond({schedules: scheduled ? [{cron: '*/5 * * * *'}] : []});
+      scheduled = false;
       effects.push('disable-crons');
       assert.deepEqual(JSON.parse(String(request?.body)), []);
       return respond({});
@@ -155,7 +157,10 @@ test('freeze drains producers before pausing consumers and verifies durable flus
   }]};
   await freeze(cf, [{inventory, dashboard: {
     sourceAccount: src, collectedAt: '', issues: [],
-    results: {queues: [{queue_name: 'jobs', queue_id: 'work'}, {queue_name: 'jobs-dlq', queue_id: 'dead'}]},
+    results: {
+      queues: [{queue_name: 'jobs', queue_id: 'work'}, {queue_name: 'jobs-dlq', queue_id: 'dead'}],
+      'schedules/worker-qa': {schedules: [{cron: '*/5 * * * *'}]},
+    },
   }}], {
     activate: async () => { effects.push('maintenance-on'); },
     verify: async () => { effects.push('verify-maintenance'); },
@@ -168,6 +173,23 @@ test('freeze drains producers before pausing consumers and verifies durable flus
   }, async () => {});
   assert.deepEqual(effects, ['maintenance-on', 'verify-maintenance', 'disable-crons', 'report-dlq', 'pause-work',
     'pause-dlq', 'flush-durable-counters', 'verify-maintenance']);
+});
+
+test('freeze rejects a new dashboard-only cron before activating maintenance', async () => {
+  const {freeze} = await import('./cutover.ts');
+  const cf = new Cloudflare(src, 'source-fixture', async (url, request) => {
+    assert.match(new URL(String(url)).pathname, /worker-qa\/schedules$/);
+    assert.equal(request?.method, 'GET');
+    return respond({schedules: [{cron: '*/5 * * * *'}]});
+  });
+  const inventory: Inventory = {...empty, workers: [{
+    name: 'worker-qa', ref: 'fixture', crons: [], routes: [],
+    containers: 0, workersAI: false, images: false, rateLimiters: 0, durableObjects: [], storeSecrets: [], account: undefined,
+  }]};
+  const unexpected = async () => { assert.fail('Source mutation before cron drift was checked'); };
+  await assert.rejects(freeze(cf, [{inventory, dashboard: {
+    sourceAccount: src, collectedAt: '', issues: [], results: {'schedules/worker-qa': {schedules: []}},
+  }}], {activate: unexpected, verify: unexpected, flush: unexpected}, unexpected), /cron settings changed/);
 });
 
 test('updates release manifest and CI ID literals without rewriting other text', async () => {
