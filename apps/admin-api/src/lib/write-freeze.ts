@@ -15,7 +15,9 @@ export async function writeFreezeResponse(request: Request, config?: FreezeConfi
   const path = new URL(request.url).pathname;
   const probe = request.method === 'GET' && path === '/public/maintenance';
   const safeMethod = ['GET', 'HEAD', 'OPTIONS'].includes(request.method);
-  const mutatingRead = /\/(callback|unsubscribe)(?:\/|$)/i.test(path);
+  // These case detail and download routes must record access before returning.
+  const auditedRead = /^\/api\/csam\/(?:email-check|report-evidence\/[^/]+\/[^/]+|[^/]+\/files\/[^/]+|(?!(?:settings|log)(?:\/|$))[^/]+)\/?$/i.test(path);
+  const mutatingRead = auditedRead || /\/(callback|unsubscribe)(?:\/|$)/i.test(path);
   if (!probe && safeMethod && !mutatingRead) return undefined;
   const headers = {'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*'};
   let active: boolean;

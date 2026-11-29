@@ -2,6 +2,7 @@ import { hydrateDesignedCard } from '../../lib/cards/publish';
 import { isPostHeldByReview } from '@al-ummah/shared-types';
 import { isChannelDeleted, managesChannelPosts, postForViewer } from '../../lib/community-posts';
 import { recordPostView, withPostViews } from '../../lib/post-views';
+import { writeFreezeActive } from '../../lib/write-freeze';
 import { z } from 'zod';
 import { isUpcoming } from '../../lib/scheduled-posts';
 import { CommunityPost, PostStatus } from '@al-ummah/shared-types';
@@ -78,9 +79,11 @@ export class GetCommunityPost extends OptionalAuthRoute {
       // deletes, edits and the like / comment / poll counters.
       // The view counter batches the D1 writes (AV-17); its unflushed views are
       // added so the viewer sees their own view at once.
-      const view = await recordPostView(c.env, post.id || postId);
+      const view = await writeFreezeActive(c.env.APP_CONFIG)
+        ? undefined
+        : await recordPostView(c.env, post.id || postId);
       await withPostViews(c.env.NOTIFICATIONS_DB, [post]);
-      post.views = (Number(post.views) || 0) + view.unflushed;
+      post.views = (Number(post.views) || 0) + (view?.unflushed ?? 0);
 
       // Like / vote totals live in D1 (the processor no longer writes them into the document)
       await withPostCounts(c.env.NOTIFICATIONS_DB, [post]);

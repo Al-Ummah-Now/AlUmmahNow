@@ -129,6 +129,16 @@ describe('community post views are batched by the view counter (AV-17)', () => {
 		}
 	});
 
+	it('serves the post during maintenance without recording views in the counter or in D1', async () => {
+		const counter = fakePostCounter();
+		const e = { ...env(), VIEW_COUNTER: counter.ns, APP_CONFIG: { get: async () => 'on' } };
+		const response = await anon.request(`/api/channels/${CH}/posts/p1`, {}, e);
+		assert.equal(response.status, 200);
+		assert.equal((await response.json() as { views: number }).views, 5);
+		assert.equal(counter.totals.size, 0);
+		assert.equal(await d1Views(e.NOTIFICATIONS_DB), 0);
+	});
+
 	it('an unreachable counter falls back to one atomic D1 upsert per view', async () => {
 		const e = { ...env(), VIEW_COUNTER: fakePostCounter({ fail: true }).ns };
 		await Promise.all(Array.from({ length: 25 }, () => anon.request(`/api/channels/${CH}/posts/p1`, {}, e)));
