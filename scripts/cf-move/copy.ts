@@ -127,7 +127,9 @@ function rcloneEnv(access: R2Access, accounts: {source: string; target: string},
 
 function rclone(args: string[], env: NodeJS.ProcessEnv) {
   try {
-    return execFileSync('rclone', args, {env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 128 * 1024 * 1024});
+    // Progress: one stats line every two minutes on stderr (counts and bytes only, no object names).
+    const progress = args[0] === 'copy' ? ['--stats', '2m', '--stats-one-line', '--stats-log-level', 'NOTICE', '--log-level', 'NOTICE'] : [];
+    return execFileSync('rclone', [args[0], ...progress, ...args.slice(1)], {env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 128 * 1024 * 1024});
   } catch {
     throw new Error(`rclone ${args[0]} failed. Check credentials, jurisdiction and runner capacity.`);
   }
@@ -224,10 +226,14 @@ async function r2Verify(resource: Resource, access: R2Access, accounts: {source:
 
 type SlurperJob = { id?: string; status?: string; source?: {bucket?: string}; target?: {bucket?: string} };
 type Tracking = { id: string; startedAt: string };
+type SlurperProgress = { objects?: number; transferredObjects?: number; skippedObjects?: number; failedObjects?: number; status?: string };
+/** Progress lines per job in the log, and how long a job may sit with no object handled before the step fails. */
+export const progressEveryMs = 5 * 60_000;
+export const stallMs = 20 * 60_000;
 
 /** Starts (or resumes) one Super Slurper job per non-empty bucket, all in parallel, and waits for all of them. */
-async function slurpAll(target: Cloudflare, access: R2Access, sourceAccount: string, buckets: Resource[], directory: string,
-  log: Log, deadline: number, delay = sleep) {
+export async function slurpAll(target: Cloudflare, access: R2Access, sourceAccount: string, buckets: Resource[], directory: string,
+  log: Log, deadline: number, delay = sleep, clock = Date.now) {
   const path = target.account + '/slurper/jobs';
   const jobs = new Map<string, Tracking>();
   for (const r of buckets) {
@@ -254,20 +260,40 @@ async function slurpAll(target: Cloudflare, access: R2Access, sourceAccount: str
   }
   log(`Super Slurper: ${jobs.size} jobs running.`);
   const open = new Set(jobs.keys());
+  const progress = new Map<string, {count: number; changedAt: number}>();
+  let lastReport = 0;
   while (open.size) {
+    const report = clock() - lastReport >= progressEveryMs;
+    if (report) lastReport = clock();
     for (const name of [...open]) {
-      const job = await target.get<SlurperJob>(path + '/' + segment(jobs.get(name)!.id));
+      const id = jobs.get(name)!.id;
+      const job = await target.get<SlurperJob>(path + '/' + segment(id));
       if (job.target?.bucket && job.target.bucket !== name) throw new Error('Super Slurper job identity mismatch');
       const status = job.status?.toLowerCase() ?? '';
       if (status === 'completed') {
         open.delete(name);
         log(`Super Slurper: ${name} completed.`);
+        continue;
       } else if (['aborted', 'failed', 'error', 'paused'].includes(status)) {
         throw new Error(`Super Slurper job ${status} for ${name}`);
       }
+      const counts = await target.get<SlurperProgress>(path + '/' + segment(id) + '/progress').catch(() => undefined);
+      const done = counts ? (counts.transferredObjects ?? 0) + (counts.skippedObjects ?? 0) + (counts.failedObjects ?? 0) : -1;
+      const seen = progress.get(name);
+      if (!seen || seen.count !== done) progress.set(name, {count: done, changedAt: clock()});
+      if (report) {
+        log(`Super Slurper: ${name} ${status || 'unknown'}, ` + (counts
+          ? `${counts.transferredObjects ?? 0} transferred, ${counts.skippedObjects ?? 0} skipped, ${counts.failedObjects ?? 0} failed of ${counts.objects ?? '?'} objects`
+          : 'progress unavailable'));
+      }
+      const since = progress.get(name)!.changedAt;
+      if (clock() - since > stallMs) {
+        throw new Error(`Super Slurper job for ${name} made no progress for ${Math.round(stallMs / 60_000)} minutes (status ${status || 'unknown'}, ` +
+          `${counts ? `${done} of ${counts.objects ?? '?'} objects handled` : 'progress unavailable'}). Check the source endpoint, keys and jurisdiction, then rerun data-copy.`);
+      }
     }
     if (!open.size) break;
-    if (Date.now() > deadline) {
+    if (clock() > deadline) {
       throw new Error('Super Slurper is still copying ' + [...open].join(', ') + '. Rerun data-copy to resume.');
     }
     await delay(30_000);
