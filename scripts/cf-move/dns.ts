@@ -6,6 +6,7 @@ import { zones } from './inventory.ts';
 export type ZoneMap = Record<string, {name: string; id: string}>;
 type DnsReview = {
   skipRecords: string[];
+  allowPlaceholderRecords?: string[];
   skipRulesets: string[];
   skipPageRules: string[];
 };
@@ -61,7 +62,8 @@ export async function prepareDns(target: Cloudflare, snapshots: Dashboard[], rev
       if (review.skipRecords.includes(String(record.id)) || generated.has(String(record.name))) continue;
       if (record.type === 'SOA' || (record.type === 'NS' && record.name === name)) continue;
       if (record.proxied && (record.type === 'A' || record.type === 'AAAA') &&
-          ['192.0.2.', '198.51.100.', '203.0.113.', '100::'].some(prefix => String(record.content).startsWith(prefix))) {
+          ['192.0.2.', '198.51.100.', '203.0.113.', '100::'].some(prefix => String(record.content).startsWith(prefix)) &&
+          !review.allowPlaceholderRecords?.includes(String(record.id))) {
         throw new Error('Proxied placeholder DNS record requires explicit review in ' + name);
       }
       const data = stripDns(record);

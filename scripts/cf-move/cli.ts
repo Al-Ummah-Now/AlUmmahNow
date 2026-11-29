@@ -26,17 +26,18 @@ const descriptions = {
 type Step = keyof typeof descriptions;
 const allEnvironments = new Set<Step>(['config-rewrite', 'dns-prepare', 'cutover']);
 
-function configPlan(step: Step, entries: Inventory[], options: {final?: boolean; rclone?: boolean}) {
+function configPlan(step: Step, entries: Inventory[], options: {final?: boolean; rclone?: boolean; 'store-only'?: boolean}) {
   const r2 = options.rclone ? 'rclone copy --ignore-existing' : 'Super Slurper with overwrite=false';
   const actions = {
     inventory: ['Enumerate config bindings', 'GitHub Actions only: read source zones, DNS, rules, routing, SaaS, Access, Turnstile, worker secret names, queues, storage metrics and R2 settings'],
     provision: ['List or create D1, KV, queues, R2 and Secrets Store', 'Apply R2 CORS, lifecycle and locks and queue retention', 'Create or reuse Turnstile widgets', 'Save id-map.json'],
     'config-rewrite': ['Combine the three ID maps and the zone map', ...repositories.map(repo => `Create draft ops/dedicated-cloudflare-config PR in ${repo}`)],
-    'secrets-relay': ['Check every selected secret has a supplied value', 'Create or update target Secrets Store entries and Worker secrets'],
+    'secrets-relay': ['Check every selected secret has a supplied value', 'Create or update target Secrets Store entries',
+      ...(options['store-only'] ? [] : ['Update target Worker secrets'])],
     'data-copy': [r2, 'Compare object sizes and downloaded byte SHA-256 hashes', ...(options.final ? ['Import non-search D1 snapshots and compare per-table counts', 'Copy designated KV including metadata and expiration'] : [])],
     'dns-prepare': zones.map(zone => `Prepare ${zone}: pending zone, reviewed DNS and rules, SaaS fallback`),
     'freeze/drain': ['Enable and verify maintenance', 'Clear source schedules', 'Drain work queues and record DLQ backlog', 'Pause deliveries', 'Flush durable counters'],
-    cutover: [...phases],
+    cutover: phases.map(phase => phase === 'final-data-copy' ? phase + ' using ' + r2 : phase),
     retire: ['Validate matching completed cutover and 30-day wait', 'Delete only approved workers, D1, KV, queues and non-evidence R2'],
   }[step];
   return {
