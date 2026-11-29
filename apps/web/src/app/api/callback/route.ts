@@ -8,27 +8,11 @@ import { isLocaleSupported } from '@/lib/i18n/utils';
 import { DEFAULT_LOCALE } from '@/lib/i18n/locales';
 import { cookies as getCookies } from "next/headers";
 import {
-  RETURN_COOKIE,
-  SILENT_COOKIE,
   callbackErrorDestination,
   sameOriginUrl,
   successDestination,
 } from '@/lib/auth/silent-sign-in';
-import { CLEAR_PKCE_COOKIE, CLEAR_STATE_COOKIE, PKCE_COOKIE, STATE_COOKIE, pkceVerifierFor, stateMatches } from '@/lib/auth/oauth-state';
-
-/** The login route's one-shot cookies are spent once the callback ran. */
-async function clearSignInCookies(): Promise<void> {
-  try {
-    const store = await getCookies();
-    store.delete(RETURN_COOKIE);
-    store.delete(SILENT_COOKIE);
-    store.delete(CLEAR_STATE_COOKIE);
-    store.delete(CLEAR_PKCE_COOKIE);
-  } catch {
-    // Outside a request context (tests): nothing to clear
-  }
-}
-
+import { readOAuthAttempt } from '@/lib/auth/oauth-state';
 
 // Discriminated union type for clearer type safety
 type ValidationResult =
@@ -42,7 +26,7 @@ async function validate(code: string | null, url: URL, verifier?: string): Promi
   const client = await getClient();
 
   // Must be the exact redirect_uri sent to authorize (#209). login() now sends
-  // the bare callback and keeps the locale in the auth_locale cookie, but an
+  // the bare callback and keeps the locale in the attempt cookie, but an
   // authorize started by an older build carries ?locale= in redirect_uri; the
   // issuer rejects the code when they differ.
   const locale = url.searchParams.get("locale");
@@ -117,36 +101,29 @@ export async function GET(req: NextRequest) {
   const url = new URL(req.url);
   const code = url.searchParams.get("code");
 
-  // Get locale from query param, validate it, fallback to default
-  const localeParam = url.searchParams.get("locale") ?? req.cookies.get("auth_locale")?.value ?? null;
+  const attempt = readOAuthAttempt(req.cookies, url.searchParams.get("state"), 'sign-in');
+  const localeParam = url.searchParams.get("locale") ?? attempt?.locale;
   const locale = localeParam && isLocaleSupported(localeParam) ? localeParam : DEFAULT_LOCALE;
 
-  // Set by /api/auth/login: where to go back to, and whether this was a
-  // silent attempt (prompt=none from the client probe or an account switch)
-  const returnPath = req.cookies.get(RETURN_COOKIE)?.value ?? null;
-  const silent = req.cookies.get(SILENT_COOKIE)?.value === "1";
-
-  // Only a sign-in this browser started (state = its state cookie) may
-  // continue: otherwise no code exchange and no session change (login CSRF)
-  if (!stateMatches(url.searchParams.get("state"), req.cookies.get(STATE_COOKIE)?.value)) {
+  const returnPath = attempt?.returnPath ?? null;
+  const silent = attempt?.silent ?? false;
+  if (!attempt) {
     // The same callback a second time (a page that opened it twice: 2026-11-19, the
     // after-sign-in passkey card's timer + Continue on a slow phone). The first one
     // already signed this browser in, so there is nothing wrong to show: go on as
     // signed in. Nothing is exchanged and no session changes, so login CSRF stays out.
     if (await alreadySignedIn()) {
       logger.info("[OAuth Callback] Repeated callback, browser already signed in", { hasState: url.searchParams.has("state") });
-      await clearSignInCookies();
       return NextResponse.redirect(sameOriginUrl(successDestination(returnPath, locale), url.origin));
     }
     logger.warn("[OAuth Callback] Refused: state does not match this browser", {
       hasState: url.searchParams.has("state"),
-      // No cookie: an old or copied link, or past the 10 minutes. Another cookie: a second sign-in started meanwhile
-      hasCookie: !!req.cookies.get(STATE_COOKIE)?.value,
-      silent,
     });
-    await clearSignInCookies();
     return NextResponse.redirect(sameOriginUrl(callbackErrorDestination({ error: "state_mismatch", silent, returnPath, locale }), url.origin));
   }
+
+  const store = await getCookies();
+  for (const cookie of attempt.clear) store.delete(cookie);
 
   // The auth server reports failures (cancelled sign-in, failed password
   // reset, ...) as ?error=...; with no code there is nothing to exchange.
@@ -159,13 +136,11 @@ export async function GET(req: NextRequest) {
       silent,
       description: url.searchParams.get("error_description"),
     });
-    await clearSignInCookies();
     return NextResponse.redirect(sameOriginUrl(callbackErrorDestination({ error: authError, silent, returnPath, locale }), url.origin));
   }
 
-  const result = await validate(code, url, pkceVerifierFor(url.searchParams.get("state"), req.cookies.get(PKCE_COOKIE)?.value));
+  const result = await validate(code, url, attempt.verifier);
   logger.debug("[result]", result)
-  await clearSignInCookies();
 
   if (result.success) {
     // Check if user needs to create profile

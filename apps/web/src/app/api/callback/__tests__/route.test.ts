@@ -6,6 +6,8 @@
 import type { NextRequest } from 'next/server';
 
 const exchange = jest.fn();
+const deleteCookie = jest.fn();
+jest.mock('next/headers', () => ({ cookies: async () => ({ delete: deleteCookie }) }));
 
 // jsdom has no fetch Response for NextResponse; record what the route returns
 jest.mock('next/server', () => ({
@@ -37,6 +39,7 @@ const BOUND = { auth_state: NONCE };
 describe('GET /api/callback', () => {
   beforeEach(() => {
     exchange.mockReset();
+    deleteCookie.mockReset();
     addAccount.mockReset();
   });
 
@@ -49,7 +52,7 @@ describe('GET /api/callback', () => {
   });
 
   it('uses the locale cookie when the callback has no locale (Arabic)', async () => {
-    const res = await GET(request('https://videos.example/api/callback?error=access_denied', { auth_locale: 'ar' }));
+    const res = await GET(request(`https://videos.example/api/callback?error=access_denied&state=${NONCE}`, { auth_locale: 'ar', ...BOUND }));
     expect(res).toEqual({ kind: 'redirect', url: 'https://videos.example/ar/auth/error' });
   });
 
@@ -81,7 +84,8 @@ describe('GET /api/callback', () => {
   describe('silent sign-in (prompt=none from the client probe or an account switch)', () => {
     it('login_required goes back to the page, anonymous, without an error page', async () => {
       const res = await GET(
-        request('https://videos.example/api/callback?error=login_required&state=s', {
+        request(`https://videos.example/api/callback?error=login_required&state=${NONCE}`, {
+          ...BOUND,
           auth_locale: 'en',
           auth_silent: '1',
           auth_return: '/en/video/abc?t=10',
@@ -92,7 +96,7 @@ describe('GET /api/callback', () => {
     });
 
     it('any other error of a silent attempt goes back too (locale home without a return path)', async () => {
-      const res = await GET(request('https://videos.example/api/callback?error=server_error', { auth_locale: 'ar', auth_silent: '1' }));
+      const res = await GET(request(`https://videos.example/api/callback?error=server_error&state=${NONCE}`, { auth_locale: 'ar', auth_silent: '1', ...BOUND }));
       expect(res).toEqual({ kind: 'redirect', url: 'https://videos.example/ar' });
     });
 
@@ -112,7 +116,7 @@ describe('GET /api/callback', () => {
 
     it('never follows an unsafe return path', async () => {
       const res = await GET(
-        request('https://videos.example/api/callback?error=login_required', { auth_silent: '1', auth_return: '//evil.example/x' }),
+        request(`https://videos.example/api/callback?error=login_required&state=${NONCE}`, { auth_silent: '1', auth_return: '//evil.example/x', ...BOUND }),
       );
       expect(res).toEqual({ kind: 'redirect', url: 'https://videos.example/en' });
     });
@@ -132,10 +136,11 @@ describe('GET /api/callback', () => {
         expect(res).toEqual({ kind: 'redirect', url: 'https://videos.example/en/auth/error' });
         expect(exchange).not.toHaveBeenCalled();
         expect(addAccount).not.toHaveBeenCalled();
+        expect(deleteCookie).not.toHaveBeenCalled();
       });
     }
 
-    it('a silent attempt with a mismatched state goes back to the page, anonymous', async () => {
+    it('a mismatched state leaves the active attempt cookies alone', async () => {
       const res = await GET(
         request('https://videos.example/api/callback?code=attacker&state=zzzzzzzzzzzzzzzzzzzz', {
           auth_silent: '1',
@@ -143,8 +148,9 @@ describe('GET /api/callback', () => {
           ...BOUND,
         }),
       );
-      expect(res).toEqual({ kind: 'redirect', url: 'https://videos.example/en/explore' });
+      expect(res).toEqual({ kind: 'redirect', url: 'https://videos.example/en/auth/error' });
       expect(exchange).not.toHaveBeenCalled();
+      expect(deleteCookie).not.toHaveBeenCalled();
     });
 
     it('sends the PKCE verifier stored for this state, never one bound to another state', async () => {

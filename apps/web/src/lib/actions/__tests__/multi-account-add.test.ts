@@ -42,12 +42,13 @@ describe('addUserAccount', () => {
     expect(url.searchParams.get('lang')).toBe('ar');
     // redirect_uri must stay exactly what /token is called with
     expect(url.searchParams.get('redirect_uri')).toBe('https://videos.qa.alummahnow.net/api/callback/multi-account');
-    // A fresh nonce bound to this browser (the callback checks it against the auth_state cookie)
+    // The attempt cookie for this state stays with the browser.
     expect(url.searchParams.get('state')).toMatch(/^[a-f0-9]{64}$/);
     // PKCE (S256): the verifier stays with this browser, bound to the state
     expect(authorize).toHaveBeenLastCalledWith('https://videos.qa.alummahnow.net/api/callback/multi-account', 'code', { pkce: true });
     expect(url.searchParams.get('code_challenge_method')).toBe('S256');
-    const pkce = cookieSet.mock.calls.find((c) => c[0] === 'auth_pkce');
-    expect(pkce?.[1]).toBe(`${url.searchParams.get('state')}.ver-1`);
+    const [name, value] = cookieSet.mock.lastCall!;
+    expect(name).toBe(`auth_attempt_${url.searchParams.get('state')}`);
+    expect(JSON.parse(value)).toEqual({ callback: 'add-account', locale: 'ar', verifier: 'ver-1' });
   });
 });
