@@ -30,6 +30,7 @@ const BINDING_KEYS = [
 const INHERITABLE_KEYS = [
 	'name',
 	'main',
+	'migrations',
 	'compatibility_date',
 	'compatibility_flags',
 	'routes',
