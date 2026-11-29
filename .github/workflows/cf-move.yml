@@ -137,18 +137,15 @@ jobs:
     steps:
       - name: Confirm required account credentials exist
         env:
-          MOVE_STEP: ${{ inputs.step }}
           CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
           CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
           CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
           CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
         run: |
           set -euo pipefail
-          if [[ "$MOVE_STEP" != "freeze/drain" ]]; then
-            : "${CF_MOVE_TARGET_API_TOKEN:?configure CF_MOVE_TARGET_API_TOKEN}"
-            : "${CF_MOVE_TARGET_ACCOUNT_ID:?configure CF_MOVE_TARGET_ACCOUNT_ID}"
-            [[ "$CF_MOVE_TARGET_ACCOUNT_ID" != "$CF_MOVE_SOURCE_ACCOUNT_ID" ]]
-          fi
+          : "${CF_MOVE_TARGET_API_TOKEN:?configure CF_MOVE_TARGET_API_TOKEN}"
+          : "${CF_MOVE_TARGET_ACCOUNT_ID:?configure CF_MOVE_TARGET_ACCOUNT_ID}"
+          [[ "$CF_MOVE_TARGET_ACCOUNT_ID" != "$CF_MOVE_SOURCE_ACCOUNT_ID" ]]
           : "${CF_MOVE_SOURCE_API_TOKEN:?configure CF_MOVE_SOURCE_API_TOKEN}"
           : "${CF_MOVE_SOURCE_ACCOUNT_ID:?configure CF_MOVE_SOURCE_ACCOUNT_ID}"
 
@@ -188,7 +185,6 @@ jobs:
     steps:
       - name: Validate credentials and protected state
         env:
-          MOVE_STEP: ${{ inputs.step }}
           CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
           CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
@@ -196,11 +192,9 @@ jobs:
           CF_MOVE_STATE_DIR: ${{ vars.CF_MOVE_STATE_DIR }}
         run: |
           set -euo pipefail
-          if [[ "$MOVE_STEP" != "freeze/drain" ]]; then
-            : "${CF_MOVE_TARGET_API_TOKEN:?configure CF_MOVE_TARGET_API_TOKEN}"
-            : "${CF_MOVE_TARGET_ACCOUNT_ID:?configure CF_MOVE_TARGET_ACCOUNT_ID}"
-            [[ "$CF_MOVE_TARGET_ACCOUNT_ID" != "$CF_MOVE_SOURCE_ACCOUNT_ID" ]]
-          fi
+          : "${CF_MOVE_TARGET_API_TOKEN:?configure CF_MOVE_TARGET_API_TOKEN}"
+          : "${CF_MOVE_TARGET_ACCOUNT_ID:?configure CF_MOVE_TARGET_ACCOUNT_ID}"
+          [[ "$CF_MOVE_TARGET_ACCOUNT_ID" != "$CF_MOVE_SOURCE_ACCOUNT_ID" ]]
           : "${CF_MOVE_SOURCE_API_TOKEN:?configure CF_MOVE_SOURCE_API_TOKEN}"
           : "${CF_MOVE_SOURCE_ACCOUNT_ID:?configure CF_MOVE_SOURCE_ACCOUNT_ID}"
           [[ "$CF_MOVE_STATE_DIR" = /* && -d "$CF_MOVE_STATE_DIR" && -O "$CF_MOVE_STATE_DIR" ]]
@@ -229,6 +223,10 @@ jobs:
           CF_MOVE_TARGET_R2_SECRET: ${{ secrets.CF_MOVE_TARGET_R2_SECRET }}
           CF_MOVE_SEED_SECRETS_FILE: ${{ vars.CF_MOVE_SEED_SECRETS_FILE }}
           GH_TOKEN: ${{ secrets.CF_MOVE_GH_TOKEN }}
+          CF_MOVE_GH_ORG_ADMIN_TOKEN: ${{ secrets.CF_MOVE_GH_ORG_ADMIN_TOKEN }}
+          CF_MOVE_INTERNAL_API_KEY_QA: ${{ secrets.CF_MOVE_INTERNAL_API_KEY_QA }}
+          CF_MOVE_INTERNAL_API_KEY_STAGE: ${{ secrets.CF_MOVE_INTERNAL_API_KEY_STAGE }}
+          CF_MOVE_INTERNAL_API_KEY_PROD: ${{ secrets.CF_MOVE_INTERNAL_API_KEY_PROD }}
         run: |
           set -euo pipefail
           flags=()

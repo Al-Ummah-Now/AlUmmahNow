@@ -19,9 +19,9 @@ type State = {
   completed: Partial<Record<Phase, string>>;
 };
 export const cutoverHooks = [
-  'preflight', 'maintenance-on', 'verify-maintenance', 'flush-durable-counters', 'record-dead-letters',
-  'switch-ci-secrets', 'merge-configs', 'qa-deploy-e2e', 'stage-deploy-e2e', 'production-release',
-  'reconcile-target-integrations', 'rebuild-search-and-kv', 'maintenance-off', 'verify-live', 'retire-r2-objects',
+  'preflight', 'maintenance-on', 'verify-maintenance', 'flush-durable-counters',
+  'merge-configs', 'qa-deploy-e2e', 'stage-deploy-e2e', 'production-release',
+  'reconcile-target-integrations', 'maintenance-off', 'verify-live', 'retire-r2-objects',
 ] as const;
 type Hook = typeof cutoverHooks[number];
 type HookConfig = Partial<Record<Hook, string[]>>;
@@ -101,7 +101,7 @@ function queueRows(i: Inventory, dashboard: Dashboard) {
   return i.resources.filter(r => r.kind === 'queue').map(r => {
     const queue = source.find(row => row.queue_name === r.name);
     if (!queue) throw new Error('Source queue is missing from snapshot: ' + r.name);
-    return {resource: r, id: requireId(queue, 'queue_id')};
+    return {resource: r, id: requireId(queue, 'queue_id'), inventory: i};
   });
 }
 
@@ -110,7 +110,7 @@ function schedulePath(cf: Cloudflare, script: string) {
 }
 
 export async function freeze(source: Cloudflare, entries: {inventory: Inventory; dashboard: Dashboard}[],
-  hook: ReturnType<typeof loadHooks>, delay = sleep) {
+  hook: ReturnType<typeof loadHooks>, report: (inventory: Inventory, name: string, count: number) => Promise<void>, delay = sleep) {
   const queues = entries.flatMap(entry => queueRows(entry.inventory, entry.dashboard));
   hook('maintenance-on');
   hook('verify-maintenance');
@@ -138,7 +138,15 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
   for (const q of queues.filter(q => q.resource.policy === 'dlq')) {
     const count = await backlog(q.id);
     if (count) {
-      hook('record-dead-letters', {CF_MOVE_QUEUE: q.resource.name, CF_MOVE_QUEUE_ID: q.id, CF_MOVE_DLQ_COUNT: String(count)});
+      await report(q.inventory, q.resource.name, count);
+    }
+  }
+  // Reports are written by the admin Errors consumer. Drain again before
+  // pausing it so an accepted report is durable in the copied reports DB.
+  for (const q of queues.filter(q => q.resource.policy !== 'dlq')) {
+    for (let attempt = 0; await backlog(q.id); attempt++) {
+      if (attempt === 20) throw new Error('Queue has work after DLQ reporting: ' + q.resource.name);
+      await delay(3000);
     }
   }
   for (const q of queues) {
