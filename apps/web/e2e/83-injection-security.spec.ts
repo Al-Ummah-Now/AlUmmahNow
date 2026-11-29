@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { target } from './release/targets';
 
 /**
  * Injection & security regression E2E tests (docs/security/injection-audit-web.md).
@@ -44,13 +45,23 @@ test.describe('Web injection & security regressions', () => {
     const traversal = await request.get('/en/video?vid=..', { maxRedirects: 0 });
     expect(traversal.headers()['location'] ?? '').not.toContain('/video/..');
 
-    // /api/auth/login must never accept external return URLs into the return cookie
-    const loginRes = await request.get('/api/auth/login?return=//evil.example/phish&locale=../../evil', {
+    // An anonymous silent attempt completes back at the default locale home
+    // when the requested return path and locale are invalid.
+    const loginRes = await request.get('/api/auth/login?prompt=none&return=//evil.example/phish&locale=../../evil', {
       maxRedirects: 0,
     });
-    const setCookie = loginRes.headers()['set-cookie'] ?? '';
-    expect(setCookie).not.toContain('evil.example');
-    expect(setCookie).not.toContain('auth_locale=..');
+    expect(loginRes.status()).toBe(302);
+    const home = new URL('/en', loginRes.url());
+    const authorize = new URL(loginRes.headers().location);
+    expect(authorize.origin).toBe(target().auth);
+    expect(authorize.searchParams.get('redirect_uri')).toBe(new URL('/api/callback', home).href);
+    expect(authorize.searchParams.get('lang')).toBe('en');
+    const authRes = await request.get(authorize.href, { maxRedirects: 0 });
+    const callback = new URL(authRes.headers().location, authorize);
+    expect(callback.origin + callback.pathname).toBe(new URL('/api/callback', home).href);
+    expect(callback.searchParams.get('error')).toBe('login_required');
+    const callbackRes = await request.get(callback.href, { maxRedirects: 0 });
+    expect(callbackRes.headers().location).toBe(home.href);
 
     // /api/studio/site-domains must block dot-dot traversal
     const domainTraversal = await request.delete('/api/studio/site-domains/ch1/..');

@@ -51,7 +51,7 @@ function directAuthorizeUrl(cfg: AuthConfig): string {
 
 /**
  * Opens the sign-in form. It starts on the web app (/api/auth/login), which
- * binds the OAuth state to this browser (auth_state cookie) before sending it
+ * binds the OAuth attempt to this browser before sending it
  * to {issuer}/authorize: the callback refuses a direct authorize URL. Builds
  * without that route (404) still take the direct URL.
  */
