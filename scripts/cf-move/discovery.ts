@@ -266,3 +266,63 @@ export function checklist(i: Inventory, dashboard?: ReturnType<typeof dashboardS
     '',
   ].join('\n');
 }
+
+// Discovery issue classification. Some reads are expected to fail and are resolved from readable evidence:
+// - Email Routing rules and catch-all: resolved when the zone's Email Routing settings say "not enabled" and no MX
+//   record points at Cloudflare's route*.mx.cloudflare.net.
+// - Cloudflare-managed rulesets: their contents are not readable and their IDs repeat across zones. Overrides live
+//   in the zone entrypoints, which are read. Resolved when the listing marks the ruleset non-zone or its ID repeats
+//   in more than one zone.
+// - Anything else (for example Access apps or Page Rules) is resolved only by a reviewed resolution in dns-review.json.
+// Only dns-prepare and the cutover preflight need zero open issues. Other steps refuse only on "blocking" issues,
+// which are failures outside these permission-gated reads.
+
+export type Issue = {label: string; error: string};
+export type Resolutions = Record<string, string>;
+const permissionGated = /(?:^access$|\/(?:emailRouting|emailRules|emailCatchAll|pageRules|rulesets)$|\/ruleset\/)/;
+
+export function managedRulesetIds(dashboard: Dashboard) {
+  const seen = new Map<string, Set<string>>();
+  const nonZone = new Set<string>();
+  for (const [label, value] of Object.entries(dashboard.results)) {
+    const match = label.match(/^([^/]+)\/rulesets$/);
+    if (!match || !Array.isArray(value)) continue;
+    for (const row of value as Item[]) {
+      const id = String(row.id);
+      if (!seen.has(id)) seen.set(id, new Set());
+      seen.get(id)!.add(match[1]);
+      if (row.kind !== 'zone') nonZone.add(id);
+    }
+  }
+  return new Set([...seen].filter(([id, zones]) => zones.size > 1 || nonZone.has(id)).map(([id]) => id));
+}
+
+export function automaticResolution(dashboard: Dashboard, issue: Issue): string | undefined {
+  const email = issue.label.match(/^([^/]+)\/(?:emailRules|emailCatchAll)$/);
+  if (email) {
+    const zone = email[1];
+    const settings = dashboard.results[zone + '/emailRouting'] as Item | null | undefined;
+    const dns = dashboard.results[zone + '/dns'];
+    const routed = Array.isArray(dns) && (dns as Item[]).some(row => row.type === 'MX' && /(?:^|\.)route\d*\.mx\.cloudflare\.net\.?$/i.test(String(row.content)));
+    if (settings && settings.enabled === false && Array.isArray(dns) && !routed) {
+      return 'Email Routing not enabled on the zone and no MX record points at Cloudflare Email Routing';
+    }
+    return undefined;
+  }
+  const ruleset = issue.label.match(/^[^/]+\/ruleset\/([a-f0-9]{32})$/);
+  if (ruleset && managedRulesetIds(dashboard).has(ruleset[1])) {
+    return 'Cloudflare-managed ruleset (contents not readable, ID repeats across zones); overrides are read from the zone entrypoints';
+  }
+  return undefined;
+}
+
+export function classifyIssues(dashboard: Dashboard, resolutions: Resolutions = {}) {
+  const resolved: (Issue & {reason: string})[] = [];
+  const open: Issue[] = [];
+  for (const issue of dashboard.issues) {
+    const reason = automaticResolution(dashboard, issue) ?? resolutions[issue.label];
+    if (reason) resolved.push({...issue, reason});
+    else open.push(issue);
+  }
+  return {resolved, open, blocking: open.filter(issue => !permissionGated.test(issue.label))};
+}

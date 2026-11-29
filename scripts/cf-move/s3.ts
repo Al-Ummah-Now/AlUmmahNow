@@ -1,0 +1,166 @@
+import { createHash, createHmac } from 'node:crypto';
+import { sleep } from './cloudflare.ts';
+
+// Minimal R2 S3 client (SigV4, path-style, unsigned payload). Credentials stay in this process: they are never
+// logged, never written to disk and never part of an error message.
+
+export type S3Credentials = { accessKeyId: string; secretAccessKey: string };
+export type S3Object = { key: string; size: number; lastModified: string; etag: string };
+
+export function r2Endpoint(account: string, jurisdiction?: string) {
+  if (!/^[a-f0-9]{32}$/i.test(account)) throw new Error('Expected a 32-character Cloudflare account ID');
+  const suffix = jurisdiction && jurisdiction !== 'default' ? '.' + jurisdiction : '';
+  return `https://${account}${suffix}.r2.cloudflarestorage.com`;
+}
+
+/** Cloudflare documents an R2-capable API token as S3 credentials: key = token id, secret = SHA-256 hex of the value. */
+export function deriveS3(token: {id: string; value: string}): S3Credentials {
+  if (!token.id || !token.value) throw new Error('Cannot derive S3 credentials without a token id and value');
+  return {accessKeyId: token.id, secretAccessKey: createHash('sha256').update(token.value).digest('hex')};
+}
+
+const encode = (value: string) => encodeURIComponent(value).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+const hmac = (key: Buffer | string, data: string) => createHmac('sha256', key).update(data).digest();
+const hex = (data: string) => createHash('sha256').update(data).digest('hex');
+
+function unescapeXml(value: string) {
+  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, entity: string) => {
+    const named: Record<string, string> = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'"};
+    if (named[entity.toLowerCase()]) return named[entity.toLowerCase()];
+    return String.fromCodePoint(entity[1].toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : parseInt(entity.slice(1), 10));
+  });
+}
+const tag = (xml: string, name: string) => {
+  const match = xml.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`));
+  return match ? unescapeXml(match[1]) : undefined;
+};
+
+export class S3Error extends Error {
+  readonly status: number;
+  readonly code?: string;
+  constructor(status: number, operation: string, code?: string) {
+    super(`R2 ${operation} failed (HTTP ${status}${code ? ', ' + code : ''})`);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export class S3 {
+  readonly endpoint: string;
+  private credentials: S3Credentials;
+  private request: typeof fetch;
+  private delay: typeof sleep;
+
+  constructor(endpoint: string, credentials: S3Credentials, request = fetch, delay = sleep) {
+    if (!credentials.accessKeyId || !credentials.secretAccessKey) throw new Error('Missing R2 S3 credentials');
+    this.endpoint = endpoint.replace(/\/$/, '');
+    this.credentials = credentials;
+    this.request = request;
+    this.delay = delay;
+  }
+
+  private sign(method: string, path: string, query: Record<string, string>, now: Date) {
+    const host = new URL(this.endpoint).host;
+    const amzDate = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const day = amzDate.slice(0, 8);
+    const canonicalQuery = Object.keys(query).sort().map(key => encode(key) + '=' + encode(query[key])).join('&');
+    const headers = {host, 'x-amz-content-sha256': 'UNSIGNED-PAYLOAD', 'x-amz-date': amzDate};
+    const signed = Object.keys(headers).sort();
+    const canonical = [method, path, canonicalQuery,
+      signed.map(name => name + ':' + headers[name as keyof typeof headers] + '\n').join(''), signed.join(';'), 'UNSIGNED-PAYLOAD'].join('\n');
+    const scope = `${day}/auto/s3/aws4_request`;
+    const toSign = ['AWS4-HMAC-SHA256', amzDate, scope, hex(canonical)].join('\n');
+    const key = hmac(hmac(hmac(hmac('AWS4' + this.credentials.secretAccessKey, day), 'auto'), 's3'), 'aws4_request');
+    const signature = createHmac('sha256', key).update(toSign).digest('hex');
+    return {
+      'x-amz-content-sha256': 'UNSIGNED-PAYLOAD', 'x-amz-date': amzDate,
+      authorization: `AWS4-HMAC-SHA256 Credential=${this.credentials.accessKeyId}/${scope}, SignedHeaders=${signed.join(';')}, Signature=${signature}`,
+    };
+  }
+
+  /** Sends one request. Idempotent reads retry on 429, 5xx and network errors. */
+  async send(method: 'GET' | 'PUT' | 'DELETE' | 'HEAD', bucket: string, key = '', options: {
+    query?: Record<string, string>; body?: Uint8Array | string; headers?: Record<string, string>; accept?: number[];
+  } = {}) {
+    const path = '/' + encode(bucket) + (key ? '/' + key.split('/').map(encode).join('/') : '');
+    const query = options.query ?? {};
+    const operation = method + ' ' + bucket + (key ? '/…' : '');
+    for (let attempt = 0; ; attempt++) {
+      // URLSearchParams encodes spaces as '+'; S3 signs %20.
+      const target = this.endpoint + path + (Object.keys(query).length
+        ? '?' + Object.keys(query).sort().map(name => encode(name) + '=' + encode(query[name])).join('&') : '');
+      let response: Response;
+      try {
+        response = await this.request(target, {
+          method, body: options.body, redirect: 'error', signal: AbortSignal.timeout(300_000),
+          headers: {...options.headers, ...this.sign(method, path, query, new Date())},
+        });
+      } catch {
+        if (attempt === 4) throw new Error(`R2 ${operation} failed while connecting`);
+        await this.delay(500 * 2 ** attempt);
+        continue;
+      }
+      if ((response.status === 429 || response.status >= 500) && attempt < 4) {
+        await response.body?.cancel();
+        await this.delay(500 * 2 ** attempt);
+        continue;
+      }
+      if (response.ok || options.accept?.includes(response.status)) return response;
+      const text = await response.text().catch(() => '');
+      throw new S3Error(response.status, operation, tag(text, 'Code'));
+    }
+  }
+
+  async list(bucket: string, prefix = '', limit = Infinity): Promise<S3Object[]> {
+    const objects: S3Object[] = [];
+    let token: string | undefined;
+    do {
+      const query: Record<string, string> = {'list-type': '2', 'max-keys': String(Math.min(1000, limit - objects.length))};
+      if (prefix) query.prefix = prefix;
+      if (token) query['continuation-token'] = token;
+      const xml = await (await this.send('GET', bucket, '', {query})).text();
+      for (const match of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+        objects.push({
+          key: tag(match[1], 'Key') ?? '', size: Number(tag(match[1], 'Size') ?? 0),
+          lastModified: tag(match[1], 'LastModified') ?? '', etag: (tag(match[1], 'ETag') ?? '').replaceAll('"', ''),
+        });
+      }
+      token = tag(xml, 'IsTruncated') === 'true' ? tag(xml, 'NextContinuationToken') : undefined;
+    } while (token && objects.length < limit);
+    return objects;
+  }
+
+  async get(bucket: string, key: string) {
+    const response = await this.send('GET', bucket, key, {accept: [404]});
+    if (response.status === 404) {
+      await response.body?.cancel();
+      return undefined;
+    }
+    return {body: Buffer.from(await response.arrayBuffer()), etag: (response.headers.get('etag') ?? '').replaceAll('"', '')};
+  }
+
+  /** Streams an object through SHA-256 without buffering it. */
+  async sha256(bucket: string, key: string) {
+    const response = await this.send('GET', bucket, key);
+    const hash = createHash('sha256');
+    let size = 0;
+    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+      hash.update(chunk);
+      size += chunk.length;
+    }
+    return {sha256: hash.digest('hex'), size};
+  }
+
+  /** Returns the new ETag, or undefined when a conditional header failed (HTTP 412). */
+  async put(bucket: string, key: string, body: Uint8Array | string, headers: Record<string, string> = {}) {
+    const response = await this.send('PUT', bucket, key, {body, headers, accept: [412]});
+    await response.body?.cancel();
+    if (response.status === 412) return undefined;
+    return (response.headers.get('etag') ?? '').replaceAll('"', '');
+  }
+
+  async delete(bucket: string, key: string) {
+    const response = await this.send('DELETE', bucket, key, {accept: [404]});
+    await response.body?.cancel();
+  }
+}

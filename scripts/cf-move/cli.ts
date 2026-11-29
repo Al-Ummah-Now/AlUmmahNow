@@ -4,43 +4,55 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Cloudflare } from './cloudflare.ts';
 import { inventory, environments, repositories, zones, type Environment, type Inventory } from './inventory.ts';
-import { discover, dashboardSummary, checklist, type Dashboard } from './discovery.ts';
+import { discover, dashboardSummary, checklist, classifyIssues, type Dashboard } from './discovery.ts';
 import { activateR2, provision, type IdMap } from './provision.ts';
-import { activateSaas, prepareDns, type ZoneMap } from './dns.ts';
+import { activateSaas, ensureZones, prepareDns, type DnsReview, type ZoneMap } from './dns.ts';
 import { verifyStoreNames } from './secrets.ts';
 import { assertRelayVerified, cleanupRelay, relayDryRun, relayPlan, runRelay, wranglerRunner } from './relay.ts';
-import { dataCopy, required } from './copy.ts';
+import { actionsMask, dataCopy, required, resetTargetCopies } from './copy.ts';
 import { rewrite } from './rewrite.ts';
-import { cutoverHooks, freeze, loadHooks, phases, registrarActive, restoreCrons, retire, runCutover } from './cutover.ts';
+import { cutoverHooks, freeze, loadHooks, phases, registrarActive, restoreCrons, retire, runCutover, thaw } from './cutover.ts';
 import { readJson, writeText, writeJson } from './files.ts';
 import { rotatePlainSecrets, rotationCommand, rotationPlan } from './plain-secrets.ts';
 import { flushCounters, reviewedAuthRelease, setFreeze, verifyFreeze } from './controls.ts';
 import { internalKey, rebuildDerived, reportDlq, secretRotation } from './ops.ts';
+import { cleanupProxy, internalAccess, type InternalAccess } from './proxy.ts';
+import { assertDeployIsSource, ensureStateBucket, metaFile, pullState, pushState, resolveSource, sourcePath, stateClient, type SourceRecord } from './state.ts';
+import { privateSnapshot } from './snapshot.ts';
+import { dnsReviewReport } from './review.ts';
+import { mintRetireToken } from './flip.ts';
 
 const descriptions = {
-  inventory: 'Enumerate tracked Wrangler bindings. In GitHub Actions, read the source dashboard and export a redacted manifest and checklist.',
+  inventory: 'Enumerate tracked Wrangler bindings, read the source dashboard, save the private snapshot to the state bucket and publish a redacted summary.',
   provision: 'Create or reuse D1, R2, KV, queues and DLQs, one Secrets Store and Turnstile widgets. Write the target ID map.',
-  'config-rewrite': 'Rewrite the QA, stage and production configs using the three ID maps and zone IDs. Create four branches and draft PRs.',
+  zones: 'Create or reuse the six target zones as pending (no records). Write the zone map the config rewrite needs.',
+  'config-rewrite': 'Replace every source ID in the four repos with its target ID from the committed maps and open four held draft PRs. Runs locally.',
   'secrets-relay': 'Copy every Secrets Store value byte for byte through temporary relay Workers and verify HMAC digests. Cutover generates the plain Worker secrets afresh.',
-  'data-copy': 'Copy R2 with Super Slurper or rclone. In the final pass, verify object size and SHA-256, import D1 and copy expiring KV.',
+  'data-copy': 'Copy R2 with Super Slurper or rclone and verify sizes and SHA-256. In the final pass, also import D1 and copy expiring KV.',
+  'dns-review': 'Print the DNS, ruleset, Page Rules inference and discovery-issue review from the private snapshot. Read-only.',
   'dns-prepare': 'Create or reuse the six pending target zones. Copy eligible DNS records, page rules, rulesets and SaaS fallback origins.',
   'freeze/drain': 'Enable maintenance, stop source crons, drain work queues, record DLQs, pause queue delivery and flush durable counters.',
+  rehearsal: 'QA only: freeze QA in the source, run the final QA copy into the target, verify, then thaw QA and empty the target D1 and KV copies.',
   cutover: 'Run one account-wide cutover with checkpoints, an owner registrar pause and staged deployment.',
   retire: 'After a verified cutover and 30 days, remove only inventory-matched workers, D1, KV, queues and non-evidence R2.',
 } as const;
 type Step = keyof typeof descriptions;
-const allEnvironments = new Set<Step>(['config-rewrite', 'dns-prepare', 'cutover']);
+const allEnvironments = new Set<Step>(['config-rewrite', 'dns-prepare', 'dns-review', 'zones', 'cutover']);
+const internal = new Set(['state-pull', 'state-push', 'cleanup']);
 
 function configPlan(step: Step, entries: Inventory[], options: {final?: boolean; rclone?: boolean}) {
   const r2 = options.rclone ? 'rclone copy --ignore-existing' : 'Super Slurper with overwrite=false';
   const actions = {
-    inventory: ['Enumerate config bindings', 'GitHub Actions only: read source zones, DNS, rules, routing, SaaS, Access, Turnstile, worker secret names, queues, storage metrics and R2 settings'],
+    inventory: ['Enumerate config bindings', 'Read source zones, DNS, rules, routing, SaaS, Access, Turnstile, worker secret names, queues, storage metrics and R2 settings', 'Save the private snapshot to the state bucket'],
     provision: ['List or create D1, KV, queues, R2 and Secrets Store', 'Apply R2 CORS, lifecycle and locks and queue retention', 'Create or reuse Turnstile widgets', 'Save id-map.json'],
+    zones: zones.map(zone => `Create or reuse pending zone ${zone} (no records)`),
     'config-rewrite': ['Combine the three ID maps and the zone map', ...repositories.map(repo => `Create draft ops/dedicated-cloudflare-config PR in ${repo}`)],
     'secrets-relay': ['Relay and verify every Secrets Store entry through temporary source and target Workers'],
-    'data-copy': [r2, 'Compare object sizes and downloaded byte SHA-256 hashes', ...(options.final ? ['Import non-search D1 snapshots and compare per-table counts', 'Copy designated KV including metadata and expiration'] : [])],
+    'data-copy': ['Mint short-lived R2 tokens and derive S3 keys', r2, 'Compare object sizes and streamed SHA-256', ...(options.final ? ['Import non-search D1 snapshots and compare per-table counts', 'Copy designated KV including metadata and expiration'] : [])],
+    'dns-review': ['Summarise records, proxied flags, coverage, rulesets and discovery issues'],
     'dns-prepare': zones.map(zone => `Prepare ${zone}: pending zone, reviewed DNS and rules, SaaS fallback`),
     'freeze/drain': ['Enable and verify maintenance', 'Clear source schedules', 'Drain work queues and record DLQ backlog', 'Pause deliveries', 'Flush durable counters'],
+    rehearsal: ['Freeze QA in the source', 'Final QA copy: R2, D1, KV', 'Verify counts and checksums', 'Thaw QA in the source', 'Empty target D1 and KV copies'],
     cutover: phases.map(phase => phase === 'final-data-copy' ? phase + ' using ' + r2 : phase),
     retire: ['Validate matching completed cutover and 30-day wait', 'Delete only approved workers, D1, KV, queues and non-evidence R2'],
   }[step];
@@ -74,13 +86,29 @@ function inActions() {
   return process.env.GITHUB_ACTIONS === 'true' && Boolean(process.env.GITHUB_RUN_ID);
 }
 
+const log = (line: string) => void process.stdout.write(line + '\n');
+const runId = () => (process.env.GITHUB_RUN_ID ?? 'local') + '-' + (process.env.GITHUB_RUN_ATTEMPT ?? '1');
+/** The committed review (non-sensitive: record and ruleset ids, reasons) unless the state holds one. */
+function loadReview(directory: string, root: string): DnsReview {
+  const state = join(directory, 'dns-review.json');
+  const committed = join(root, 'AlUmmahNow', 'scripts', 'cf-move', 'dns-review.json');
+  return readJson<DnsReview>(existsSync(state) ? state : committed);
+}
+function optionalReview(directory: string, root: string): DnsReview | undefined {
+  try {
+    return loadReview(directory, root);
+  } catch {
+    return undefined;
+  }
+}
+
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
       env: {type: 'string'}, 'dry-run': {type: 'boolean'}, confirm: {type: 'string'}, help: {type: 'boolean'},
-      'repos-dir': {type: 'string'}, 'state-dir': {type: 'string'}, dashboard: {type: 'boolean'},
-      final: {type: 'boolean'}, rclone: {type: 'boolean'}, cleanup: {type: 'boolean'},
+      'repos-dir': {type: 'string'}, 'state-dir': {type: 'string'}, 'out-dir': {type: 'string'}, maps: {type: 'string'},
+      final: {type: 'boolean'}, rclone: {type: 'boolean'}, step: {type: 'string'},
     },
   });
   if (values.help) {
@@ -88,28 +116,40 @@ async function main() {
       Object.entries(descriptions).map(([step, description]) => `  ${step}   ${description}`).join('\n') + '\n');
     return;
   }
-  const step = positionals[0] === 'freeze' ? 'freeze/drain' : positionals[0] as Step;
+  const command = positionals[0] === 'freeze' ? 'freeze/drain' : positionals[0];
   const env = values.env as Environment;
-  if (positionals.length !== 1 || !Object.hasOwn(descriptions, step) || !environments.includes(env)) {
+  if (positionals.length !== 1 || !(Object.hasOwn(descriptions, command) || internal.has(command)) || !environments.includes(env)) {
     throw new Error('Usage: pnpm cf-move <step> --env qa|stage|prod [--dry-run]. See --help.');
   }
   const root = resolve(values['repos-dir'] ?? process.env.CF_MOVE_REPOS_DIR ?? '..');
-  const directory = resolve(values['state-dir'] ?? process.env.CF_MOVE_STATE_DIR ?? '.cf-move');
-  const envs = allEnvironments.has(step) ? environments : [env];
+  const directory = resolve(values['state-dir'] ?? process.env.CF_MOVE_STATE_DIR ?? '.cf-move-state');
+  const out = resolve(values['out-dir'] ?? '.cf-move');
 
-  // Validate credential presence before loading local inputs for execution.
-  const liveInventory = step === 'inventory' && values.dashboard && !values['dry-run'];
-  const apply = step !== 'inventory' && !values['dry-run'];
-  if ((liveInventory || apply) && !inActions()) throw new Error('Live Cloudflare operations require the approved GitHub Actions workflow');
-  const source = liveInventory || apply
-    ? new Cloudflare(required('CF_MOVE_SOURCE_ACCOUNT_ID'), required('CF_MOVE_SOURCE_API_TOKEN'), fetch, undefined, Boolean(liveInventory))
-    : undefined;
-  const target = apply
-    ? new Cloudflare(required('CF_MOVE_TARGET_ACCOUNT_ID'), required('CF_MOVE_TARGET_API_TOKEN'))
-    : undefined;
-  if (target && source?.id === target.id) throw new Error('Target account must differ from source account');
+  // State sync around each job: pull under a lock, push (and unlock) afterwards, also after a failure.
+  if (command === 'state-pull' || command === 'state-push') {
+    if (!inActions()) throw new Error('State sync runs in the approved GitHub Actions workflow');
+    const target = new Cloudflare(required('CF_MOVE_TARGET_ACCOUNT_ID'), required('CF_MOVE_TARGET_API_TOKEN'));
+    const s3 = await stateClient(target, required('CF_MOVE_TARGET_API_TOKEN'));
+    const meta = metaFile(resolve(process.env.RUNNER_TEMP ?? '.'));
+    if (command === 'state-pull') {
+      await ensureStateBucket(target);
+      const count = await pullState(s3, directory, meta, {run: runId(), step: values.step ?? 'unknown', env});
+      log(`Pulled ${count} state files under lock ${runId()}.`);
+    } else {
+      if (!existsSync(meta)) {
+        log('No state was pulled; nothing to push.');
+        return;
+      }
+      const {changed, removed} = await pushState(s3, directory, meta);
+      log(`Pushed state: ${changed} changed, ${removed} removed. Lock released.`);
+    }
+    return;
+  }
+
+  const step = command as Step;
+  const envs = allEnvironments.has(step) ? environments : [env];
   if (values['dry-run'] && step === 'secrets-relay') {
-    // Reads local files only. With the protected runner's private snapshot the plan lists every store entry.
+    // Reads local files only. With the pulled private snapshot the plan lists every store entry.
     const snapshot = join(directory, env, 'dashboard.private.json');
     const mapPath = join(directory, env, 'id-map.json');
     const entry = existsSync(snapshot) ? readJson<Entry>(snapshot) : {inventory: inventory(root, env), dashboard: undefined};
@@ -117,177 +157,286 @@ async function main() {
     process.stdout.write(JSON.stringify({...relayDryRun(plan, Boolean(entry.dashboard)), description: descriptions[step]}, null, 2) + '\n');
     return;
   }
+  if (values['dry-run'] && step === 'dns-review') {
+    const entries = envs.map(selected => readJson<Entry>(join(directory, selected, 'dashboard.private.json')));
+    process.stdout.write(dnsReviewReport(entries, optionalReview(directory, root)) + '\n');
+    return;
+  }
   if (values['dry-run']) {
     const inventories = envs.map(selected => inventory(root, selected));
     process.stdout.write(JSON.stringify(configPlan(step, inventories, values), null, 2) + '\n');
     return;
   }
-  const current = join(directory, env);
-  if (step === 'inventory') {
-    const i = inventory(root, env);
-    const supplementary = liveInventory && process.env.CF_MOVE_SOURCE_READ_TOKEN
-      ? new Cloudflare(source!.id, process.env.CF_MOVE_SOURCE_READ_TOKEN, fetch, undefined, true)
-      : undefined;
-    const dashboard = liveInventory ? await discover(source!, i, supplementary) : undefined;
-    const summary = dashboard ? dashboardSummary(i, dashboard) : undefined;
-    writeJson(join(current, 'inventory.json'), {...i, dashboard: summary});
-    writeText(join(current, 'checklist.md'), checklist(i, summary));
-    if (dashboard && process.env.CF_MOVE_PERSIST_RAW_INVENTORY === 'yes') {
-      const bound = new Set(environments.flatMap(selected => inventory(root, selected).workers.flatMap(worker => worker.storeSecrets)));
-      const storeScope = i.resources.filter(resource => resource.kind === 'store').map(resource => ({
-        store: resource.name,
-        unreferencedNames: (dashboard.results['store/' + resource.name] as {name?: string}[] | undefined)
-          ?.flatMap(row => row.name && !bound.has(row.name) ? [row.name] : []) ?? null,
-      }));
-      writeJson(join(current, 'dashboard.private.json'), {inventory: i, dashboard, storeScope});
-    }
-    process.stdout.write(`Wrote ${env} inventory and checklist. Dashboard issues: ${dashboard?.issues.length ?? 'dashboard query not requested'}.\n`);
+  if (step === 'dns-review') throw new Error('dns-review is read-only: run it with --dry-run');
+
+  if (step !== 'config-rewrite' && !inActions()) throw new Error('Live Cloudflare operations require the approved GitHub Actions workflow');
+  const targetToken = step === 'config-rewrite' ? '' : required('CF_MOVE_TARGET_API_TOKEN');
+  const confirm = `${step === 'retire' ? 'RETIRE' : 'APPLY'} ${step} ${env}`;
+  if (step !== 'inventory' && !internal.has(command) && values.confirm !== confirm) throw new Error('Confirmation required: ' + confirm);
+  if (allEnvironments.has(step) && env !== 'prod') throw new Error(step + ' is account-wide. Select --env prod.');
+
+  if (step === 'config-rewrite') {
+    // Needs only the committed maps (IDs, not secrets) and local clones; the held PRs are opened with the local gh.
+    const mapsDir = resolve(values.maps ?? join(root, 'AlUmmahNow', 'scripts', 'cf-move', 'id-maps'));
+    const maps = environments.map(selected => readJson<IdMap>(join(mapsDir, selected + '.json')));
+    const zoneMap = readJson<ZoneMap>(join(mapsDir, 'zone-map.json'));
+    const zoneIds = Object.fromEntries(Object.entries(zoneMap).map(([old, row]) => [old, row.id]));
+    if (Object.keys(zoneIds).length !== zones.length) throw new Error('The zone map must cover all six zones');
+    for (const url of rewrite(root, maps, zoneIds, true)) log(url);
     return;
   }
 
-  const confirm = `${step === 'retire' ? 'RETIRE' : 'APPLY'} ${step} ${env}`;
-  if (values.confirm !== confirm) throw new Error('Confirmation required: ' + confirm);
-  if (allEnvironments.has(step) && env !== 'prod') throw new Error(step + ' is account-wide. Select --env prod.');
+  const target = new Cloudflare(required('CF_MOVE_TARGET_ACCOUNT_ID'), targetToken);
+  if (step === 'cleanup') {
+    // Backstop for the workflow's always() step: deletes relay and proxy Workers and revokes a relay token recorded in state.
+    const recorded = readJson<SourceRecord>(sourcePath(directory));
+    const sourceToken = process.env.CF_MOVE_SOURCE_API_TOKEN || required('CLOUDFLARE_API_TOKEN');
+    const source = new Cloudflare(recorded.account, sourceToken, fetch, undefined, true);
+    const wrangler = wranglerRunner({source: {account: recorded.account, token: sourceToken}, target: {account: target.id, token: targetToken}});
+    if (existsSync(join(directory, 'secrets-relay', 'pending.json'))) await cleanupRelay(directory, {source, target}, {wrangler, log});
+    await cleanupProxy(directory, source, wrangler);
+    return;
+  }
+  const resolved = await resolveSource(directory, target.id);
+  if (!resolved.recorded) log(`Recorded source account and token id ${resolved.tokenId} in state.`);
+  const source = resolved.client;
+  const current = join(directory, env);
+
+  if (step === 'inventory') {
+    const i = inventory(root, env);
+    const reader = new Cloudflare(source.id, resolved.token, fetch, undefined, true);
+    const dashboard = await discover(reader, i);
+    const summary = dashboardSummary(i, dashboard);
+    const review = optionalReview(directory, root);
+    const classified = classifyIssues(dashboard, review?.resolutions);
+    writeJson(join(out, env, 'inventory.json'), {...i, dashboard: summary,
+      issueClassification: {resolved: classified.resolved, open: classified.open, blocking: classified.blocking}});
+    writeText(join(out, env, 'checklist.md'), checklist(i, summary));
+    const bound = new Set(environments.flatMap(selected => inventory(root, selected).workers.flatMap(worker => worker.storeSecrets)));
+    privateSnapshot(current, i, dashboard, bound);
+    log(`Wrote ${env} inventory. Discovery issues: ${dashboard.issues.length} (${classified.resolved.length} resolved, ` +
+      `${classified.open.length} open, ${classified.blocking.length} blocking).`);
+    for (const issue of classified.open) log(`  open: ${issue.label}`);
+    return;
+  }
+
+  const review = optionalReview(directory, root);
   const loadEntry = (selected: Environment) => {
     const entry = readJson<Entry>(join(directory, selected, 'dashboard.private.json'));
-    if (entry.inventory.env !== selected || entry.dashboard.sourceAccount !== source?.id || entry.dashboard.issues.length) {
-      throw new Error('Source dashboard snapshot is incomplete or belongs to another account for ' + selected);
+    if (entry.inventory.env !== selected || entry.dashboard.sourceAccount !== source.id) {
+      throw new Error('Source dashboard snapshot belongs to another account or environment for ' + selected);
     }
+    const {blocking} = classifyIssues(entry.dashboard, review?.resolutions);
+    if (blocking.length) throw new Error('Source dashboard snapshot has blocking discovery issues for ' + selected + ': ' + blocking.map(i => i.label).join(', '));
     return entry;
   };
   const entries = envs.map(loadEntry);
   if (step === 'provision') {
-    writeJson(join(current, 'id-map.json'), await provision(target!, entries[0].inventory, entries[0].dashboard));
+    const map = await provision(target, entries[0].inventory, entries[0].dashboard);
+    writeJson(join(current, 'id-map.json'), map);
+    writeJson(join(out, 'id-maps', env + '.json'), map);
+    log(`Provisioned ${env}: ${Object.keys(map.ids).length} IDs, ${Object.keys(map.queues).length} queues, ${Object.keys(map.widgets).length} widgets.`);
+    return;
+  }
+  if (step === 'zones') {
+    const zoneMap = await ensureZones(target, entries[0].dashboard);
+    writeJson(join(directory, 'zone-map.json'), zoneMap);
+    writeJson(join(out, 'id-maps', 'zone-map.json'), zoneMap);
+    log('Pending target zones: ' + Object.values(zoneMap).map(zone => zone.name).join(', '));
     return;
   }
   if (step === 'dns-prepare') {
-    const review = readJson<Parameters<typeof prepareDns>[2]>(join(directory, 'dns-review.json'));
-    writeJson(join(directory, 'zone-map.json'), await prepareDns(target!, entries.map(entry => entry.dashboard), review));
+    const zoneMap = await prepareDns(target, entries.map(entry => entry.dashboard), loadReview(directory, root));
+    writeJson(join(directory, 'zone-map.json'), zoneMap);
+    writeJson(join(out, 'id-maps', 'zone-map.json'), zoneMap);
     return;
   }
-  const controls = {
-    activate: () => setFreeze(source!, entries, true),
+  const sourceWrangler = () => wranglerRunner({source: {account: source.id, token: resolved.token}, target: {account: target.id, token: targetToken}});
+  const storeOf = (i: Inventory) => {
+    const store = i.resources.find(r => r.kind === 'store')?.id;
+    if (!store) throw new Error('No Secrets Store in the ' + i.env + ' inventory');
+    return store;
+  };
+  const withInternal = async <T>(work: (access: Map<Environment, InternalAccess>) => Promise<T>) => {
+    const access = new Map<Environment, InternalAccess>();
+    try {
+      for (const {inventory: i} of entries) {
+        access.set(i.env, await internalAccess(directory, source, i, storeOf(i), runId() + '-' + i.env, sourceWrangler()));
+      }
+      return await work(access);
+    } finally {
+      for (const item of access.values()) await item.close();
+    }
+  };
+  const controlsFor = (access: Map<Environment, InternalAccess>) => ({
+    activate: () => setFreeze(source, entries, true),
+    deactivate: () => setFreeze(source, entries, false),
     verify: () => verifyFreeze(entries, true),
     flush: async () => {
-      for (const {inventory} of entries) await flushCounters(source!, inventory, internalKey(inventory.env));
+      for (const {inventory} of entries) {
+        const item = access.get(inventory.env)!;
+        await flushCounters(source, inventory, item.key, item.request);
+      }
     },
+  });
+  const dlq = (access: Map<Environment, InternalAccess>, migration: string) => (i: Inventory, queue: string, count: number) => {
+    const item = access.get(i.env)!;
+    return reportDlq(source, i, queue, count, migration, item.key, item.request);
   };
   if (step === 'freeze/drain') {
-    const run = required('GITHUB_RUN_ID');
-    await freeze(source!, entries, controls,
-      (i, queue, count) => reportDlq(source!, i, queue, count, run, internalKey(i.env)));
-    writeJson(join(current, 'frozen.json'), {sourceAccount: source!.id, env, at: new Date().toISOString()});
+    if (env !== 'qa' && process.env.CF_MOVE_ALLOW_FREEZE !== env) throw new Error('freeze/drain outside the cutover is QA only');
+    await withInternal(async access => {
+      await freeze(source, entries, controlsFor(access), dlq(access, runId()));
+    });
+    writeJson(join(current, 'frozen.json'), {sourceAccount: source.id, env, at: new Date().toISOString()});
     return;
   }
   if (step === 'retire') {
     const all = environments.map(loadEntry);
-    await retire(source!, target!, entries[0].inventory, entries[0].dashboard,
-      readJson(join(directory, 'cutover.json')), accountIdentity(all, source!, target!), loadHooks(directory, ['retire-r2-objects']));
+    await retire(source, target, entries[0].inventory, entries[0].dashboard,
+      readJson(join(directory, 'cutover.json')), accountIdentity(all, source, target), loadHooks(directory, ['retire-r2-objects']));
     return;
   }
-  const maps = loadMaps(directory, entries, target!);
+  const maps = loadMaps(directory, entries, target);
+  const tokens = {source: resolved.token, target: targetToken};
   if (step === 'secrets-relay') {
-    const deployAccount = required('CF_MOVE_SOURCE_DEPLOY_ACCOUNT_ID');
-    const deployToken = required('CF_MOVE_SOURCE_DEPLOY_API_TOKEN');
-    if (deployAccount !== source!.id) throw new Error('CF_MOVE_SOURCE_DEPLOY_ACCOUNT_ID must be the source account. Run the relay before the CI credential switch.');
-    const targetToken = required('CF_MOVE_TARGET_API_TOKEN');
-    const relaySource = new Cloudflare(source!.id, deployToken, fetch, undefined, true);
-    const wrangler = wranglerRunner({source: {account: source!.id, token: deployToken}, target: {account: target!.id, token: targetToken}});
-    if (values.cleanup) {
-      await cleanupRelay(directory, {source: relaySource, target: target!}, {wrangler, log: line => void process.stdout.write(line + '\n')});
-      return;
-    }
+    // The relay deploys into the source with the CI deploy credentials, which must still be the recorded source.
+    assertDeployIsSource(directory, process.env.CLOUDFLARE_ACCOUNT_ID);
+    const deployToken = required('CLOUDFLARE_API_TOKEN');
+    const relaySource = new Cloudflare(source.id, deployToken, fetch, undefined, true);
+    const wrangler = wranglerRunner({source: {account: source.id, token: deployToken}, target: {account: target.id, token: targetToken}});
     // The relay Worker gets only a token minted for this run (Secrets Store writes on the target, 2 hours),
     // never the migration token. Minting failure fails the step.
     await runRelay({
-      directory, plan: relayPlan([entries[0]], maps[0]), source: relaySource, target: target!,
+      directory, plan: relayPlan([entries[0]], maps[0]), source: relaySource, target,
       credentials: {digestKey: required('CF_MOVE_RELAY_DIGEST_KEY'), relayAuth: required('CF_MOVE_RELAY_AUTH')},
-      run: required('GITHUB_RUN_ID') + '-' + (process.env.GITHUB_RUN_ATTEMPT ?? '1'),
-      deps: {wrangler},
+      run: runId(), deps: {wrangler},
     });
     return;
   }
   if (step === 'data-copy') {
     if (values.final) {
       const state = readJson<{env: string; sourceAccount: string}>(join(current, 'frozen.json'));
-      if (state.sourceAccount !== source!.id || state.env !== env) throw new Error('Final copy requires a matching source freeze');
+      if (state.sourceAccount !== source.id || state.env !== env) throw new Error('Final copy requires a matching source freeze');
     }
-    await dataCopy(source!, target!, entries[0].inventory, maps[0], join(current, values.final ? 'final' : 'initial'),
-      {final: Boolean(values.final), fallback: Boolean(values.rclone)});
+    const report = await dataCopy(source, target, tokens, entries[0].inventory, maps[0], join(current, values.final ? 'final' : 'initial'),
+      {final: Boolean(values.final), fallback: Boolean(values.rclone), run: runId()});
+    writeJson(join(out, env, 'data-copy.json'), report);
     return;
   }
+  if (step === 'rehearsal') {
+    if (env !== 'qa') throw new Error('The rehearsal runs against QA only');
+    const timings: Record<string, string> = {start: new Date().toISOString()};
+    const directoryFor = join(current, 'rehearsal');
+    let failure: unknown;
+    let copied: unknown;
+    await withInternal(async access => {
+      const controls = controlsFor(access);
+      try {
+        await freeze(source, entries, controls, dlq(access, 'rehearsal-' + runId()));
+        timings.frozen = new Date().toISOString();
+        copied = await dataCopy(source, target, tokens, entries[0].inventory, maps[0], directoryFor,
+          {final: true, fallback: Boolean(values.rclone), run: runId()});
+        timings.copied = new Date().toISOString();
+        await controls.verify();
+        timings.verified = new Date().toISOString();
+      } catch (error) {
+        failure = error;
+      } finally {
+        try {
+          await thaw(source, entries, {deactivate: controls.deactivate, verify: () => verifyFreeze(entries, false)});
+          timings.thawed = new Date().toISOString();
+        } catch (error) {
+          failure ??= error;
+          log('QA thaw failed: ' + (error instanceof Error ? error.message : 'unknown'));
+        }
+      }
+    });
+    try {
+      await resetTargetCopies(target, entries[0].inventory, maps[0], log);
+      timings.targetReset = new Date().toISOString();
+    } catch (error) {
+      failure ??= error;
+    }
+    const report = {env, sourceAccount: source.id, targetAccount: target.id, ok: !failure,
+      error: failure instanceof Error ? failure.message : failure ? 'unknown' : undefined, timings, copied};
+    writeJson(join(current, 'rehearsal.json'), report);
+    writeJson(join(out, env, 'rehearsal.json'), report);
+    if (failure) throw failure;
+    return;
+  }
+  // Cutover.
   const zoneMap = readJson<ZoneMap>(join(directory, 'zone-map.json'));
-  if (step === 'config-rewrite') {
-    const zoneIds = Object.fromEntries(Object.entries(zoneMap).map(([old, row]) => [old, row.id]));
-    for (const url of rewrite(root, maps, zoneIds, true)) process.stdout.write(url + '\n');
-    return;
-  }
   const hook = loadHooks(directory, cutoverHooks.filter(name => name !== 'retire-r2-objects'));
-  const identity = accountIdentity(entries, source!, target!);
+  const identity = accountIdentity(entries, source, target);
   const result = await runCutover(directory, identity, {
     preflight: async () => {
-      for (const item of entries) internalKey(item.inventory.env);
+      for (const item of entries) {
+        const {open} = classifyIssues(item.dashboard, review?.resolutions);
+        if (open.length) throw new Error('Unresolved discovery issues for ' + item.inventory.env + ': ' + open.map(i => i.label).join(', '));
+      }
       secretRotation(required('CF_MOVE_GH_ORG_ADMIN_TOKEN'));
       await verifyFreeze(entries, false);
-      for (const [index, item] of entries.entries()) await verifyStoreNames(target!, item.inventory, item.dashboard, maps[index]);
+      for (const [index, item] of entries.entries()) await verifyStoreNames(target, item.inventory, item.dashboard, maps[index]);
       // Names alone cannot prove the values. The relay report must show every store name byte-identical.
-      assertRelayVerified(directory, relayPlan(entries, maps[0]), target!.id);
+      assertRelayVerified(directory, relayPlan(entries, maps[0]), target.id);
       hook('preflight');
     },
-    freeze: () => freeze(source!, entries, controls,
-      (i, queue, count) => reportDlq(source!, i, queue, count, identity, internalKey(i.env))),
+    freeze: () => withInternal(access => freeze(source, entries, controlsFor(access), dlq(access, identity))),
     'final-data-copy': async () => {
       for (const [index, entry] of entries.entries()) {
-        await dataCopy(source!, target!, entry.inventory, maps[index], join(directory, entry.inventory.env, 'final'),
-          {final: true, fallback: Boolean(values.rclone)});
+        await dataCopy(source, target, tokens, entry.inventory, maps[index], join(directory, entry.inventory.env, 'final'),
+          {final: true, fallback: Boolean(values.rclone), run: runId()});
       }
     },
     'verify-copy': async () => {
-      await controls.verify();
+      await verifyFreeze(entries, true);
       for (const entry of entries) {
         const report = readJson<{final: boolean; sourceAccount: string; targetAccount: string; env: Environment; verify: unknown[]}>(
           join(directory, entry.inventory.env, 'final', 'verified-data.json'));
         const expected = entry.inventory.resources.filter(r => r.kind === 'r2' || (r.kind === 'd1' || r.kind === 'kv') && r.policy === 'copy').length;
-        if (!report.final || report.sourceAccount !== source!.id || report.targetAccount !== target!.id || report.env !== entry.inventory.env ||
+        if (!report.final || report.sourceAccount !== source.id || report.targetAccount !== target.id || report.env !== entry.inventory.env ||
             report.verify.length !== expected) throw new Error('Final data verification is incomplete for ' + entry.inventory.env);
       }
     },
-    registrar: () => registrarActive(target!, undefined, undefined, zoneMap),
-    'switch-ci-secrets': async () => secretRotation(required('CF_MOVE_GH_ORG_ADMIN_TOKEN'))({
-      account: target!.id, token: required('CF_MOVE_TARGET_API_TOKEN'),
-    }),
+    registrar: () => registrarActive(target, undefined, undefined, zoneMap),
+    'switch-ci-secrets': async () => {
+      // Before the flip the CI token is the source token: mint the long-lived source token retire will need.
+      await mintRetireToken(directory, source, required('CF_MOVE_GH_ORG_ADMIN_TOKEN'), runId(), actionsMask, log);
+      secretRotation(required('CF_MOVE_GH_ORG_ADMIN_TOKEN'))({account: target.id, token: targetToken});
+    },
     'rotate-plain-secrets': async () => {
       const plans = entries.map(({inventory}, index) => rotationPlan(root, inventory, maps[index]));
-      const command = rotationCommand(root, target!, required('CF_MOVE_TARGET_API_TOKEN'), required('CF_MOVE_GH_TOKEN'));
-      for (const plan of plans) await rotatePlainSecrets(target!, plan, command);
+      const rotate = rotationCommand(root, target, targetToken, required('CF_MOVE_GH_TOKEN'));
+      for (const plan of plans) await rotatePlainSecrets(target, plan, rotate);
     },
     // Release smoke and E2E need to make writes. Source stays frozen after
     // registrar activation; only the verified target copy is unlocked.
-    'enable-target-writes': () => setFreeze(target!, entries, false, maps),
+    'enable-target-writes': () => setFreeze(target, entries, false, maps),
     'auth-release': reviewedAuthRelease,
     'merge-configs': async () => hook('merge-configs'),
     'qa-deploy-e2e': async () => hook('qa-deploy-e2e'),
     'stage-deploy-e2e': async () => hook('stage-deploy-e2e'),
     'production-release': async () => hook('production-release'),
     'recreate-hostnames': async () => {
-      await activateSaas(target!, entries[0].dashboard, zoneMap);
-      await activateR2(target!, entries, maps, zoneMap);
+      await activateSaas(target, entries[0].dashboard, zoneMap);
+      await activateR2(target, entries, maps, zoneMap);
       hook('reconcile-target-integrations');
     },
     'rebuild-search-and-kv': async () => {
       await verifyFreeze(entries, false);
       for (const [index, item] of entries.entries()) {
-        await rebuildDerived(root, item.inventory, target!, maps[index], required('CF_MOVE_TARGET_API_TOKEN'), internalKey(item.inventory.env));
+        await rebuildDerived(root, item.inventory, target, maps[index], targetToken, internalKey(item.inventory.env));
       }
     },
     'resume-target': async () => {
-      await restoreCrons(target!, entries);
+      await restoreCrons(target, entries);
       await verifyFreeze(entries, false);
     },
     'verify-live': async () => hook('verify-live'),
   });
   process.stdout.write(result === 'paused'
-    ? 'Cutover paused at a checkpoint. Check cutover.jsonl for the registrar or Auth release gate, then resume with the same state directory.\n'
+    ? 'Cutover paused at a checkpoint. Check cutover.jsonl for the registrar or Auth release gate, then resume with the same state.\n'
     : 'Verified cutover completed.\n');
 }
 

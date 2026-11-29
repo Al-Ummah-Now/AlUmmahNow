@@ -8,6 +8,7 @@ import type { Dashboard, Item } from './discovery.ts';
 import { readJson, writeJson } from './files.ts';
 import type { Inventory } from './inventory.ts';
 import type { IdMap } from './provision.ts';
+import { wranglerCommand, wranglerTail } from './copy.ts';
 
 // Secrets Store relay. Cloudflare's API never returns stored values, so a temporary Worker in the source account
 // reads each value through a binding and writes it to the target store. A second temporary Worker in the target
@@ -48,6 +49,8 @@ export type RelayRun = {
   deps?: Partial<RelayDeps>;
   rounds?: number;
   verifyAttempts?: number;
+  /** Attempts per Worker call while a fresh workers.dev script reaches the edge (5 s apart). */
+  callAttempts?: number;
 };
 
 const compatibilityDate = '2025-04-12';
@@ -264,10 +267,14 @@ export function wranglerRunner(credentials: Record<Side, {account: string; token
     for (const key of ['PATH', 'HOME', 'TMPDIR', 'LANG', 'PNPM_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME']) {
       if (process.env[key]) env[key] = process.env[key];
     }
+    const [bin, prefix] = wranglerCommand();
+    // Secret commands stay silent. Deploy and delete output carries no values, so their error tail is shown.
+    const quiet = args[0] === 'secret';
     try {
-      execFileSync('pnpm', ['exec', 'wrangler', ...args], {cwd, env, stdio: 'ignore'});
-    } catch {
-      throw new Error(`Wrangler ${args[0]}${args[0] === 'secret' ? ' ' + args[1] : ''} failed in the ${side} account`);
+      execFileSync(bin, [...prefix, ...args], {cwd, env, stdio: ['ignore', 'ignore', quiet ? 'ignore' : 'pipe'], maxBuffer: 16 * 1024 * 1024});
+    } catch (error) {
+      throw new Error(`Wrangler ${args[0]}${args[0] === 'secret' ? ' ' + args[1] : ''} failed in the ${side} account` +
+        (quiet ? '' : '\n' + wranglerTail(error)));
     }
   };
 }
@@ -329,7 +336,7 @@ export async function runRelay(options: RelayRun): Promise<RelayReport> {
     .filter(row => row.status !== 'deleted')
     .map(row => [String(row.name), String(row.id)]));
   const workersUrl = async (cf: Cloudflare, script: string) => {
-    const {subdomain} = await cf.get<{subdomain?: string}>(cf.account + '/workers/subdomain');
+    const {subdomain} = await ensureSubdomain(cf);
     if (!subdomain || !/^[a-z0-9-]+$/i.test(subdomain)) throw new Error('The account has no workers.dev subdomain');
     return `https://${script}.${subdomain}.workers.dev`;
   };
@@ -354,7 +361,7 @@ export async function runRelay(options: RelayRun): Promise<RelayReport> {
   };
   const call = async (url: string, path: '/relay' | '/digests', body: {names: string[]; existing?: Record<string, string>}) => {
     let reply: Reply = {status: 0, json: null};
-    for (let attempt = 0; attempt < 12; attempt++) {
+    for (let attempt = 0; attempt < (options.callAttempts ?? 60); attempt++) {
       try {
         reply = await deps.post(url + path, body, credentials.relayAuth);
       } catch {
@@ -452,6 +459,21 @@ export async function runRelay(options: RelayRun): Promise<RelayReport> {
       (mismatched ? ' Digest mismatch or unreadable: ' + mismatched + '.' : '') + ' Fix the cause and run secrets-relay again.');
   }
   return report!;
+}
+
+/**
+ * A new account has no workers.dev subdomain until one is registered. The relay's verifier needs one in the target,
+ * so register `alummahnow-<first 8 of the account id>` once. This only adds to the account.
+ */
+export async function ensureSubdomain(cf: Cloudflare) {
+  let current: {subdomain?: string} | undefined;
+  try {
+    current = await cf.get<{subdomain?: string}>(cf.account + '/workers/subdomain');
+  } catch (error) {
+    if (!(error instanceof ApiError) || ![400, 404].includes(error.status)) throw error;
+  }
+  if (current?.subdomain) return current;
+  return cf.write<{subdomain?: string}>('PUT', cf.account + '/workers/subdomain', {subdomain: 'alummahnow-' + cf.id.slice(0, 8)});
 }
 
 function writeJsonPrivate(path: string, value: unknown) {

@@ -1,5 +1,5 @@
 import { Cloudflare, segment } from './cloudflare.ts';
-import type { Dashboard, Item } from './discovery.ts';
+import { classifyIssues, type Dashboard, type Item } from './discovery.ts';
 import type { Environment, Inventory } from './inventory.ts';
 
 export type IdMap = {
@@ -35,7 +35,9 @@ export function requireId(row: Item, key: string) {
 
 export async function provision(target: Cloudflare, i: Inventory, dashboard: Dashboard): Promise<IdMap> {
   if (target.id === dashboard.sourceAccount) throw new Error('Target must be a separate account');
-  if (dashboard.issues.length) throw new Error('Resolve source discovery issues before provisioning');
+  // Permission-gated reads (rulesets, page rules, email routing, Access) do not affect provisioning; dns-prepare and the
+  // cutover preflight hold on those. Any other discovery failure blocks.
+  if (classifyIssues(dashboard).blocking.length) throw new Error('Resolve blocking source discovery issues before provisioning');
   const a = target.account;
   const map: IdMap = {version: 1, env: i.env, sourceAccount: dashboard.sourceAccount, targetAccount: target.id, ids: {}, queues: {}, widgets: {}};
   const d1 = await target.list<Item>(a + '/d1/database', {per_page: 50});

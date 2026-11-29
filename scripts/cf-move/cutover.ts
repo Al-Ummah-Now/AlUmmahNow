@@ -216,3 +216,27 @@ export async function retire(source: Cloudflare, target: Cloudflare, inventory: 
     }
   }
 }
+
+/**
+ * Rehearsal only: undoes freeze() on the source. Clears maintenance, restores the inventoried schedules, resumes
+ * queue delivery and verifies ingress is open again. The real cutover never thaws the source.
+ */
+export async function thaw(source: Cloudflare, entries: {inventory: Inventory; dashboard: Dashboard}[],
+  controls: {deactivate(): Promise<void>; verify(): Promise<void>}) {
+  const problems: string[] = [];
+  const attempt = async (label: string, work: () => Promise<unknown>) => {
+    try {
+      await work();
+    } catch (error) {
+      problems.push(label + ': ' + (error instanceof Error ? error.message : 'failed'));
+    }
+  };
+  for (const q of entries.flatMap(entry => queueRows(entry.inventory, entry.dashboard))) {
+    await attempt('queue ' + q.resource.name, () =>
+      source.write('PATCH', source.account + '/queues/' + segment(q.id), {settings: {delivery_paused: false}}));
+  }
+  await attempt('schedules', () => restoreCrons(source, entries));
+  await attempt('maintenance', () => controls.deactivate());
+  await attempt('verify', () => controls.verify());
+  if (problems.length) throw new Error('Source thaw incomplete: ' + problems.join('; '));
+}

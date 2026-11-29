@@ -1,0 +1,165 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { dirname, join, relative, sep } from 'node:path';
+import { Cloudflare, segment } from './cloudflare.ts';
+import { readJson, writeJson, writeText } from './files.ts';
+import { S3, deriveS3, r2Endpoint } from './s3.ts';
+import { verifyToken } from './tokens.ts';
+
+// Private migration state lives in an R2 bucket in the dedicated (target) account, so every step can run on a
+// GitHub-hosted runner. Each job pulls the state into a temp directory under a lock, runs, and pushes the
+// changes back (also on failure). The lock is an object with the run id and an expiry. GitHub's concurrency group
+// already serialises the workflow; the lock also covers local runs and cancelled jobs.
+
+export const stateBucket = 'al-ummah-now-cf-move-state';
+const lockKey = 'lock.json';
+const prefix = 'state/';
+export const lockTtlMs = 7 * 60 * 60 * 1000;
+
+export type LockOwner = { run: string; step: string; env: string; acquiredAt: string; expiresAt: string };
+type Meta = { files: Record<string, string>; owner: LockOwner };
+
+export async function ensureStateBucket(target: Cloudflare) {
+  const path = target.account + '/r2/buckets/' + segment(stateBucket);
+  if (!await target.optional(path)) await target.write('POST', target.account + '/r2/buckets', {name: stateBucket});
+  // The bucket must never be public.
+  const managed = await target.optional<{enabled?: boolean}>(path + '/domains/managed');
+  const custom = await target.optional<{domains?: unknown[]}>(path + '/domains/custom');
+  if (managed?.enabled || custom?.domains?.length) throw new Error('The migration state bucket must not have a public domain');
+}
+
+/** S3 client for the state bucket, with keys derived from the target token (it already holds R2 write). */
+export async function stateClient(target: Cloudflare, token: string, request = fetch) {
+  const info = await verifyToken(target);
+  return new S3(r2Endpoint(target.id), deriveS3({id: info.id, value: token}), request);
+}
+
+function walk(directory: string): string[] {
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory, {withFileTypes: true}).flatMap(entry => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return walk(path);
+    return entry.isFile() && !entry.name.endsWith('.tmp') ? [path] : [];
+  });
+}
+const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+const toKey = (directory: string, path: string) => relative(directory, path).split(sep).join('/');
+
+async function acquire(s3: S3, owner: LockOwner, now: () => number) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = await s3.get(stateBucket, lockKey);
+    if (current) {
+      const holder = JSON.parse(current.body.toString('utf8')) as LockOwner;
+      if (holder.run === owner.run) return;
+      if (Date.parse(holder.expiresAt) > now()) {
+        throw new Error(`Migration state is locked by run ${holder.run} (${holder.step} ${holder.env}) until ${holder.expiresAt}`);
+      }
+    }
+    const body = JSON.stringify(owner);
+    const written = await s3.put(stateBucket, lockKey, body, current ? {'If-Match': current.etag} : {'If-None-Match': '*'});
+    // Read back as well, in case a conditional header was not honoured.
+    const check = written === undefined ? undefined : await s3.get(stateBucket, lockKey);
+    if (check && (JSON.parse(check.body.toString('utf8')) as LockOwner).run === owner.run) return;
+  }
+  throw new Error('Could not acquire the migration state lock');
+}
+
+export async function release(s3: S3, run: string) {
+  const current = await s3.get(stateBucket, lockKey);
+  if (current && (JSON.parse(current.body.toString('utf8')) as LockOwner).run === run) await s3.delete(stateBucket, lockKey);
+}
+
+/** Locks the state, then downloads it into `directory`. Records what was pulled in `metaPath` for the push. */
+export async function pullState(s3: S3, directory: string, metaPath: string, who: {run: string; step: string; env: string},
+  now = Date.now) {
+  const owner: LockOwner = {...who, acquiredAt: new Date(now()).toISOString(), expiresAt: new Date(now() + lockTtlMs).toISOString()};
+  await acquire(s3, owner, now);
+  mkdirSync(directory, {recursive: true, mode: 0o700});
+  const files: Record<string, string> = {};
+  for (const object of await s3.list(stateBucket, prefix)) {
+    const key = object.key.slice(prefix.length);
+    if (!key || key.split('/').some(part => part === '..' || part === '' || part === '.')) throw new Error('Unexpected state object key');
+    const data = await s3.get(stateBucket, object.key);
+    if (!data) continue;
+    const path = join(directory, ...key.split('/'));
+    mkdirSync(dirname(path), {recursive: true, mode: 0o700});
+    writeText(path, data.body.toString('utf8'));
+    files[key] = sha(data.body);
+  }
+  writeJson(metaPath, {files, owner} satisfies Meta);
+  return Object.keys(files).length;
+}
+
+/** Uploads new and changed files, deletes files removed locally, then releases the lock. */
+export async function pushState(s3: S3, directory: string, metaPath: string) {
+  const meta = readJson<Meta>(metaPath);
+  const seen = new Set<string>();
+  let changed = 0;
+  for (const path of walk(directory)) {
+    const key = toKey(directory, path);
+    seen.add(key);
+    const data = readFileSync(path);
+    if (meta.files[key] === sha(data)) continue;
+    await s3.put(stateBucket, prefix + key, data);
+    changed++;
+  }
+  let removed = 0;
+  for (const key of Object.keys(meta.files)) {
+    if (seen.has(key)) continue;
+    await s3.delete(stateBucket, prefix + key);
+    removed++;
+  }
+  await release(s3, meta.owner.run);
+  rmSync(metaPath, {force: true});
+  return {changed, removed};
+}
+
+// Source account record. Before the CI credential flip, CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are the source.
+// The first state write records the source account id and the verified token id. Later runs read the account from
+// state; CF_MOVE_SOURCE_* are optional overrides only.
+
+export type SourceRecord = { version: 1; account: string; tokenId: string; recordedAt: string; flip?: {at: string; mintedTokenId?: string} };
+export const sourcePath = (directory: string) => join(directory, 'source.json');
+
+export type Env = Record<string, string | undefined>;
+export async function resolveSource(directory: string, targetAccount: string, env: Env = process.env,
+  make = (account: string, token: string) => new Cloudflare(account, token)) {
+  const recorded = existsSync(sourcePath(directory)) ? readJson<SourceRecord>(sourcePath(directory)) : undefined;
+  const ciAccount = env.CLOUDFLARE_ACCOUNT_ID;
+  const ciToken = env.CLOUDFLARE_API_TOKEN;
+  const overrideAccount = env.CF_MOVE_SOURCE_ACCOUNT_ID;
+  const overrideToken = env.CF_MOVE_SOURCE_API_TOKEN;
+  let account: string;
+  let token: string | undefined;
+  if (recorded) {
+    account = recorded.account;
+    if (overrideAccount && overrideAccount !== account) throw new Error('CF_MOVE_SOURCE_ACCOUNT_ID differs from the recorded source account');
+    token = overrideToken || (ciAccount === account ? ciToken : undefined);
+    if (!token) {
+      throw new Error('CLOUDFLARE_ACCOUNT_ID no longer points at the recorded source account (the CI credentials were switched). ' +
+        'Set CF_MOVE_SOURCE_API_TOKEN to a token for the source account.');
+    }
+  } else {
+    account = overrideAccount || ciAccount || '';
+    token = overrideToken || ciToken;
+    if (!account || !token) throw new Error('Configure CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN for the source account');
+  }
+  if (account === targetAccount) throw new Error('Source and target accounts are the same; the source cannot be resolved from CI credentials');
+  const client = make(account, token);
+  const info = await verifyToken(client);
+  if (!recorded) {
+    writeJson(sourcePath(directory), {version: 1, account, tokenId: info.id, recordedAt: new Date().toISOString()} satisfies SourceRecord);
+  }
+  return {account, token, tokenId: info.id, client, recorded: Boolean(recorded)};
+}
+
+/** The deploy credentials (CLOUDFLARE_*) must still be the recorded source account, e.g. for the relay. */
+export function assertDeployIsSource(directory: string, deployAccount: string | undefined) {
+  const recorded = readJson<SourceRecord>(sourcePath(directory));
+  if (!deployAccount || deployAccount !== recorded.account) {
+    throw new Error('CLOUDFLARE_ACCOUNT_ID must be the recorded source account. Run this step before the CI credential switch.');
+  }
+}
+
+export const metaFile = (base: string) => join(base, 'state-meta.json');
+export const exists = (path: string) => existsSync(path) && statSync(path).isFile();
