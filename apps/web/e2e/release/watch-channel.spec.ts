@@ -10,7 +10,7 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { target } from './targets';
 import { watchUrl } from './videos';
-import { apiFetch, createProfile, signUpOnWeb, type Locale } from './web-session';
+import { apiFetch, createProfile, signUpOnWeb, submitPasswordSignIn, type Locale } from './web-session';
 import { grantCreatorTier } from './creator-tier';
 import { submitNewChannelInMenu } from './account-menu';
 import { fetchRetry } from './net';
@@ -127,14 +127,12 @@ test.describe('Release: watch-page channel row', () => {
       const authorizeUrl = new URL((await authorize).url());
       expect(authorizeUrl.searchParams.get('redirect_uri'), 'sign-in does not come back to this site').toBe(`${target().web}/api/callback`);
       await expect(page).toHaveURL(new RegExp(`^${target().auth}`), { timeout: 30000 });
-      const back = (await context.cookies(target().web)).find((c) => c.name === 'auth_return');
-      expect(back?.value && decodeURIComponent(back.value), 'sign-in does not return to the video').toBe(`/${locale}/video/${video!.id}`);
       // The auth server only accepts the environment's own callback, not a local WEB_APP_URL
       if (!process.env.WEB_APP_URL) await expect(page.locator('input[name="email"], a[href*="register"]').first()).toBeVisible();
     });
   }
 
-  test('signed in: Subscribe toggles to Subscribed and back, and the count follows', async ({ page, context }) => {
+  test('Subscribe returns to the video after sign-in, then toggles and updates the count', async ({ page, context }) => {
     const video = await findChannelVideo();
     test.skip(!video, 'no public video with a channel in this environment');
     await answerConsent(context);
@@ -158,8 +156,16 @@ test.describe('Release: watch-page channel row', () => {
       .toBe(true);
 
     const before = await subscriberCount(video!.channelId);
-    await page.goto(watchUrl(video!.id, 'ar'));
+    const videoUrl = watchUrl(video!.id, 'ar');
+    await context.clearCookies();
+    await answerConsent(context);
+    await page.goto(videoUrl);
     const subscribe = subscribeIn(page, 'ar');
+    await subscribe.click();
+    await expect(page).toHaveURL(new RegExp(`^${target().auth}`), { timeout: 30000 });
+    await submitPasswordSignIn(page, user.email);
+    await expect(page, 'sign-in returns to the video').toHaveURL(videoUrl);
+
     await expect(subscribe).toHaveText(SUBSCRIBE.ar, { timeout: 30000 });
     await expect(subscribe).toHaveAttribute('aria-pressed', 'false');
     await expect(subscribe).toBeEnabled();
