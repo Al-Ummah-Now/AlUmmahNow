@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { configFiles, environments, repositories, selections, type Config } from './inventory.ts';
 import type { IdMap } from './provision.ts';
-import { writeJson } from './files.ts';
+import { writeJson, writeText } from './files.ts';
 
 const author = 'meywd <3499969+meywd@users.noreply.github.com>';
 const trailer = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
@@ -48,17 +48,45 @@ export function rewriteConfig(file: string, config: Config, maps: IdMap[], zoneI
   return result;
 }
 
+// These deploy and validation entry points mirror IDs from Wrangler configs.
+const releaseIdFiles: Record<string, string[]> = {
+  AlUmmahNow: [
+    '.github/workflows/release.yml', '.github/workflows/release-e2e.yml', '.github/workflows/seed-qa.yml',
+    'scripts/release/ensure-resources.ts', 'scripts/release/secrets-manifest.ts',
+  ],
+  AlUmmahNowAuth: ['scripts/release/secrets-manifest.ts'],
+  AlUmmahNowCMS: ['scripts/release/envs.ts'],
+  AlUmmahNowUI: ['apps/www/scripts/environments.ts', 'apps/sites/scripts/environments.ts'],
+};
+
+export function replaceReleaseIds(text: string, ids: Record<string, string>) {
+  return text.replace(/(?<![\w-])[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}(?![\w-])|(?<![\w-])[a-f0-9]{32}(?![\w-])/gi,
+    id => ids[id] ?? id);
+}
+
 export function rewrite(root: string, maps: IdMap[], zoneIds: Record<string, string>, publish: boolean) {
   if (environments.some(env => maps.filter(map => map.env === env).length !== 1) ||
       maps.some(map => map.version !== 1 || map.targetAccount !== maps[0].targetAccount ||
         map.sourceAccount !== maps[0].sourceAccount || map.targetAccount === map.sourceAccount)) {
     throw new Error('Config rewrite requires one map per environment for the same account pair');
   }
+  const ids = {...zoneIds, [maps[0].sourceAccount]: maps[0].targetAccount};
+  for (const map of maps) {
+    for (const [from, to] of Object.entries(map.ids)) {
+      if (ids[from] && ids[from] !== to) throw new Error('Conflicting target map for source ID ' + from);
+      ids[from] = to;
+    }
+  }
   const filesByRepo = repositories.map(repo => {
     const files = configFiles(root, repo).flatMap(({file, config}) => {
       const rewritten = rewriteConfig(file, config, maps, zoneIds);
-      return rewritten ? [{file, rewritten}] : [];
+      return rewritten ? [{file, text: JSON.stringify(rewritten, null, 2) + '\n'}] : [];
     });
+    for (const file of releaseIdFiles[repo]) {
+      const prior = readFileSync(join(root, repo, file), 'utf8');
+      const text = replaceReleaseIds(prior, ids);
+      if (text !== prior) files.push({file, text});
+    }
     return {repo, files};
   });
   const branch = 'ops/dedicated-cloudflare-config';
@@ -76,10 +104,10 @@ export function rewrite(root: string, maps: IdMap[], zoneIds: Record<string, str
     const cwd = join(root, repo);
     const git = (args: string[]) => execFileSync('git', args, {cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim();
     git(['switch', '-c', branch]);
-    for (const {file, rewritten} of files) {
+    for (const {file, text} of files) {
       const path = join(cwd, file);
       if (!existsSync(path)) throw new Error('Config disappeared from ' + repo + '/' + file);
-      writeJson(path, rewritten);
+      writeText(path, text);
     }
     if (repo === repositories[0]) {
       for (const map of maps) writeJson(join(cwd, 'scripts/cf-move/id-maps', map.env + '.json'), map);

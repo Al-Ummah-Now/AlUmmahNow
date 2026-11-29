@@ -163,3 +163,12 @@ test('freeze drains producers before pausing consumers and verifies durable flus
   assert.deepEqual(effects, ['maintenance-on', 'verify-maintenance', 'disable-crons', 'report-dlq', 'pause-work',
     'pause-dlq', 'flush-durable-counters', 'verify-maintenance']);
 });
+
+test('updates release manifest and CI ID literals without rewriting other text', async () => {
+  const {replaceReleaseIds} = await import('./rewrite.ts');
+  const oldDb = 'a0000000-0000-0000-0000-00000000000a';
+  const newDb = 'b0000000-0000-0000-0000-00000000000b';
+  const sample = `one="${oldDb}"\nother="${oldDb}-test"\naccount=${src}\n`;
+  assert.equal(replaceReleaseIds(sample, {[oldDb]: newDb, [src]: dst}),
+    `one="${newDb}"\nother="${oldDb}-test"\naccount=${dst}\n`);
+});
