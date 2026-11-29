@@ -84,16 +84,15 @@ export async function provision(target: Cloudflare, i: Inventory, dashboard: Das
       if (!await target.optional(bucket, headers)) await target.write('POST', path, {name: r.name}, headers);
       for (const key of ['cors', 'lifecycle', 'lock']) {
         const setting = dashboard.results[`r2/${r.name}/${key}`] as Item | undefined;
-        if (setting?.rules && (setting.rules as unknown[]).length) {
-          if (r.policy === 'preserve' && key === 'lifecycle') continue;
+        if (r.policy === 'preserve' && (key === 'lifecycle' || key === 'lock')) continue;
+        if (Array.isArray(setting?.rules) && setting.rules.length) {
           await target.write('PUT', bucket + '/' + key, {rules: setting.rules}, headers);
         }
       }
       if (r.policy === 'preserve') {
-        const lock = dashboard.results[`r2/${r.name}/lock`] as Item | undefined;
-        if (!Array.isArray(lock?.rules) || !lock.rules.length) {
-          throw new Error('Evidence retention lock must be configured and reviewed for ' + r.name);
-        }
+        const sourceLock = dashboard.results[`r2/${r.name}/lock`] as Item | null;
+        if (!sourceLock || !Array.isArray(sourceLock.rules)) throw new Error('Evidence retention settings are unreadable for ' + r.name);
+        await ensureEvidenceLock(target, bucket + '/lock', sourceLock.rules as Item[], headers);
       }
       const notifications = dashboard.results[`r2/${r.name}/notifications`] as {queues?: {queueName: string}[]} | undefined;
       if (notifications?.queues?.some(queue => !approvedQueues.has(queue.queueName))) {
@@ -147,4 +146,32 @@ export async function activateR2(target: Cloudflare, entries: {inventory: Invent
       if (managed?.enabled) throw new Error('Public r2.dev URL requires application configuration review for ' + r.name);
     }
   }
+}
+
+
+export async function ensureEvidenceLock(target: Cloudflare, path: string, sourceRules: Item[], headers?: HeadersInit) {
+  const oneYear = 365 * 24 * 60 * 60;
+  const floor = {id: 'cf-move-evidence-minimum-retention', enabled: true, prefix: '',
+    condition: {type: 'Age', maxAgeSeconds: oneYear}};
+  const current = (await target.optional<{rules: Item[]}>(path, headers))?.rules ?? [];
+  if (!Array.isArray(current)) throw new Error('Target evidence lock rules are unreadable');
+  const merged = new Map<string, Item>();
+  for (const rule of [...sourceRules, ...current]) {
+    const id = requireId(rule, 'id');
+    if (merged.has(id) && JSON.stringify(merged.get(id)) !== JSON.stringify(rule)) {
+      throw new Error('Conflicting evidence retention rule ' + id);
+    }
+    merged.set(id, rule);
+  }
+  const existingFloor = merged.get(floor.id);
+  if (existingFloor) {
+    const condition = existingFloor.condition as Item | undefined;
+    if (!existingFloor.enabled || existingFloor.prefix ||
+        (condition?.type !== 'Indefinite' && (condition?.type !== 'Age' || Number(condition?.maxAgeSeconds) < oneYear))) {
+      throw new Error('Target evidence retention floor needs review');
+    }
+  } else {
+    merged.set(floor.id, floor);
+  }
+  if (merged.size !== current.length) await target.write('PUT', path, {rules: [...merged.values()]}, headers);
 }

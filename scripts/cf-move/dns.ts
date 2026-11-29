@@ -84,7 +84,7 @@ export async function prepareDns(target: Cloudflare, snapshots: Dashboard[], rev
       pageRules.push(await target.write<Item>('POST', path + '/pagerules', payload));
     }
     for (const ruleset of results[name + '/rulesets'] as Item[]) {
-      if (review.skipRulesets.includes(String(ruleset.id))) continue;
+      if (ruleset.kind === 'managed' || review.skipRulesets.includes(String(ruleset.id))) continue;
       const details = results[name + '/ruleset/' + ruleset.id] as Item;
       const rules = details.rules as Item[];
       if (ruleset.kind !== 'zone' || !Array.isArray(rules) ||

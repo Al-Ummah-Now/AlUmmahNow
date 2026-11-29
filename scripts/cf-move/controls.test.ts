@@ -80,3 +80,33 @@ test('Auth merge is head-pinned and its ordinary push release is a resumable gat
   conclusion = 'failure';
   await assert.rejects(authRelease('9', head, gh), /stage-to-production release failed/);
 });
+
+test('dashboard inventory distinguishes inaccessible lists from confirmed empty lists', async () => {
+  const {dashboardSummary} = await import('./discovery.ts');
+  const summary = dashboardSummary(inventory, {
+    sourceAccount: account, collectedAt: '', issues: [],
+    results: {turnstile: [], 'alummahnow.app/dns': []},
+  });
+  assert.equal(summary.account.access, null);
+  assert.equal(summary.account.turnstile, 0);
+  assert.equal(summary.zones.find(zone => zone.name === 'alummahnow.app')!.dns, 0);
+  assert.equal(summary.zones.find(zone => zone.name === 'alummahnow.app')!.pageRules, null);
+});
+
+test('evidence retention applies a one-year target floor and resumes without changing stronger rules', async () => {
+  const {ensureEvidenceLock} = await import('./provision.ts');
+  let writes = 0;
+  const held = {id: 'legal-hold', enabled: true, prefix: '', condition: {type: 'Indefinite'}};
+  let rules: unknown[] = [held];
+  const cf = new Cloudflare(account, 'fixture', async (_url, options) => {
+    if (options?.method === 'PUT') {
+      writes++;
+      rules = JSON.parse(String(options.body)).rules;
+    }
+    return Response.json({success: true, result: {rules}});
+  });
+  for (let i = 0; i < 2; i++) await ensureEvidenceLock(cf, '/fixture/lock', []);
+  assert.equal(writes, 1);
+  assert.deepEqual(rules[0], held);
+  assert.deepEqual((rules[1] as {condition: object}).condition, {type: 'Age', maxAgeSeconds: 31_536_000});
+});

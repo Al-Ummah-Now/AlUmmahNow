@@ -74,6 +74,9 @@ export async function discover(source: Cloudflare, i: Inventory) {
       const result = await run(read, zoneName + '/');
       if (read.label === 'rulesets' && Array.isArray(result)) {
         for (const ruleset of result) {
+          // Managed rulesets have catalog IDs that repeat across zones. Zone
+          // deployments and overrides are in the zone's own entrypoint.
+          if (ruleset.kind === 'managed') continue;
           await capture(zoneName + '/ruleset/' + ruleset.id, () => source.get(read.path + '/' + segment(String(ruleset.id))));
         }
       }
@@ -146,6 +149,7 @@ export function dashboardSummary(i: Inventory, dashboard: Dashboard) {
   const {results, issues, collectedAt} = dashboard;
   const list = (label: string) => Array.isArray(results[label]) ? results[label] as Item[] : [];
   const read = (label: string) => (results[label] ?? {}) as Item;
+  const count = (label: string) => Array.isArray(results[label]) ? (results[label] as unknown[]).length : null;
   const app = 'alummahnow.app/';
   const metrics = list('r2Storage').map(row => ({
     bucket: String((row.dimensions as Item | undefined)?.bucketName ?? ''),
@@ -167,12 +171,12 @@ export function dashboardSummary(i: Inventory, dashboard: Dashboard) {
     collectedAt, issues,
     zones: i.zones.map(name => ({
       name,
-      dns: list(name + '/dns').length,
-      rulesets: list(name + '/rulesets').length,
-      pageRules: list(name + '/pageRules').length,
-      customHostnames: list(name + '/customHostnames').length,
-      workersRoutes: list(name + '/workersRoutes').length,
-      emailRules: list(name + '/emailRules').length,
+      dns: count(name + '/dns'),
+      rulesets: count(name + '/rulesets'),
+      pageRules: count(name + '/pageRules'),
+      customHostnames: count(name + '/customHostnames'),
+      workersRoutes: count(name + '/workersRoutes'),
+      emailRules: count(name + '/emailRules'),
       emailRoutingEnabled: read(name + '/emailRouting').enabled ?? null,
       fallbackOriginConfigured: Boolean(read(name + '/fallbackOrigin').origin),
     })),
@@ -186,7 +190,7 @@ export function dashboardSummary(i: Inventory, dashboard: Dashboard) {
       rulePhases: list(app + 'rulesets').map(row => row.phase),
     },
     unmatchedWorkers: results.unmatchedWorkers ?? [],
-    account: Object.fromEntries(['turnstile', 'access', 'workerDomains', 'queues'].map(key => [key, list(key).length])),
+    account: Object.fromEntries(['turnstile', 'access', 'workerDomains', 'queues'].map(key => [key, count(key)])),
     storage: i.resources.flatMap(r => r.kind === 'd1'
       ? [{name: r.name, bytes: read('d1/' + r.name).file_size ?? null}]
       : []),
@@ -216,9 +220,9 @@ export function dashboardSummary(i: Inventory, dashboard: Dashboard) {
         emailRules: list(name + '/emailRules').map(row => fields(row, ['enabled', 'priority'])),
       })),
     },
-    workerSecrets: Object.fromEntries(i.workers.map(w => [w.name, list('workerSecrets/' + w.name).map(row => row.name)])),
+    workerSecrets: Object.fromEntries(i.workers.map(w => [w.name, count('workerSecrets/' + w.name) === null ? null : list('workerSecrets/' + w.name).map(row => row.name)])),
     storeSecretCounts: Object.fromEntries(i.resources.filter(r => r.kind === 'store').map(r => [r.name, list('store/' + r.name).length])),
-    queueConsumers: Object.fromEntries(i.resources.filter(r => r.kind === 'queue').map(r => [r.name, list('queueConsumers/' + r.name).length])),
+    queueConsumers: Object.fromEntries(i.resources.filter(r => r.kind === 'queue').map(r => [r.name, count('queueConsumers/' + r.name)])),
     r2Settings: Object.fromEntries(i.resources.filter(r => r.kind === 'r2').map(r => [
       r.name, Object.fromEntries(['cors', 'lifecycle', 'lock', 'domains/custom', 'domains/managed', 'notifications'].map(key => {
         const setting = read('r2/' + r.name + '/' + key);
@@ -241,7 +245,7 @@ export function checklist(i: Inventory, dashboard?: ReturnType<typeof dashboardS
     '- [ ] Rebuild search and derived KV, then verify application behavior.',
     '- [ ] Review the six shared zones and plan their common registrar window.',
     ...(dashboard ? ['', '## Dashboard discovery', '',
-      ...dashboard.zones.map(z => `- ${z.name} — ${z.dns} DNS records, ${z.rulesets} rulesets, ${z.pageRules} page rules, ${z.customHostnames} SaaS hostnames`),
+      ...dashboard.zones.map(z => `- ${z.name} — ${z.dns ?? 'unknown'} DNS records, ${z.rulesets ?? 'unknown'} rulesets, ${z.pageRules ?? 'unknown'} page rules, ${z.customHostnames ?? 'unknown'} SaaS hostnames`),
       ...dashboard.issues.map(issue => `- [ ] ${issue.label} — ${issue.error}`)]
       : ['', 'Dashboard discovery requires the read-only GitHub Actions job.']),
     '',
