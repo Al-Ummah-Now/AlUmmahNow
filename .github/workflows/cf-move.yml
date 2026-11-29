@@ -229,8 +229,8 @@ jobs:
           node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts \
             "$MOVE_STEP" --env "$MOVE_ENV" --confirm "$MOVE_CONFIRM" "${flags[@]}"
       - name: Clean up temporary Workers and tokens
-        # Backstop when the step died before its own cleanup: deletes relay and proxy Workers and revokes a relay
-        # token recorded in state. A no-op when the step cleaned up after itself.
+        # Backstop when the step died before its own cleanup: deletes relay and proxy Workers, revokes a relay token
+        # recorded in state and thaws QA after an interrupted rehearsal. A no-op when the step cleaned up after itself.
         if: always() && steps.pull.outcome == 'success' && !inputs.dry_run
         working-directory: AlUmmahNow
         env:
@@ -242,7 +242,8 @@ jobs:
           CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
         run: |
           set -euo pipefail
-          if [[ ! -f "$CF_MOVE_STATE_DIR/secrets-relay/pending.json" ]] && ! ls "$CF_MOVE_STATE_DIR"/proxy/pending-*.json >/dev/null 2>&1; then exit 0; fi
+          if [[ ! -f "$CF_MOVE_STATE_DIR/secrets-relay/pending.json" && ! -f "$CF_MOVE_STATE_DIR/qa/rehearsal-active.json" ]] &&
+             ! ls "$CF_MOVE_STATE_DIR"/proxy/pending-*.json >/dev/null 2>&1; then exit 0; fi
           node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts cleanup --env "$MOVE_ENV"
       - name: Push state
         if: always() && steps.pull.outcome == 'success'

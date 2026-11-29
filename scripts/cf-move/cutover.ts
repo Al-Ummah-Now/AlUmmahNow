@@ -25,17 +25,24 @@ export const cutoverHooks = [
 type Hook = typeof cutoverHooks[number];
 type HookConfig = Partial<Record<Hook, string[]>>;
 
-export function loadHooks(directory: string, needed: readonly Hook[]) {
-  const hooks = readJson<HookConfig>(join(directory, 'hooks.json'));
+/** Hooks come only from the repository (scripts/cf-move/hooks.json, reviewed in a PR), never from the synced state. */
+export const hooksPath = (repo: string) => join(repo, 'scripts', 'cf-move', 'hooks.json');
+const hookEnvKeys = ['PATH', 'HOME', 'LANG', 'TMPDIR', 'RUNNER_TEMP', 'GITHUB_ACTIONS', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT'];
+
+export function loadHooks(repo: string, needed: readonly Hook[], base: NodeJS.ProcessEnv = process.env) {
+  const hooks = existsSync(hooksPath(repo)) ? readJson<HookConfig>(hooksPath(repo)) : {};
   for (const name of needed) {
     const command = hooks[name];
     if (!Array.isArray(command) || !command.length || command.some(part => typeof part !== 'string' || !part.length)) {
-      throw new Error('Required deployment hook is missing: ' + name);
+      throw new Error('Required deployment hook is missing from scripts/cf-move/hooks.json: ' + name);
     }
   }
   return (name: Hook, env: NodeJS.ProcessEnv = {}) => {
     const [program, ...args] = hooks[name]!;
-    const result = spawnSync(program, args, {cwd: directory, env: {...process.env, ...env}, stdio: 'ignore'});
+    // Minimal environment: no inherited credentials beyond what the caller passes explicitly.
+    const minimal: NodeJS.ProcessEnv = {};
+    for (const key of hookEnvKeys) if (base[key]) minimal[key] = base[key];
+    const result = spawnSync(program, args, {cwd: repo, env: {...minimal, ...env}, stdio: 'ignore'});
     if (result.status !== 0) throw new Error('Deployment hook failed: ' + name);
   };
 }

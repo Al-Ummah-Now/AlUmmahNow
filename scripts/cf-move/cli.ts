@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Cloudflare } from './cloudflare.ts';
@@ -20,7 +20,7 @@ import { cleanupProxy, internalAccess, type InternalAccess } from './proxy.ts';
 import { assertDeployIsSource, ensureStateBucket, metaFile, pullState, pushState, resolveSource, sourcePath, stateClient, type SourceRecord } from './state.ts';
 import { privateSnapshot } from './snapshot.ts';
 import { dnsReviewReport } from './review.ts';
-import { mintRetireToken } from './flip.ts';
+import { recordFlip, retireClient } from './flip.ts';
 
 const descriptions = {
   inventory: 'Enumerate tracked Wrangler bindings, read the source dashboard, save the private snapshot to the state bucket and publish a redacted summary.',
@@ -86,13 +86,12 @@ function inActions() {
   return process.env.GITHUB_ACTIONS === 'true' && Boolean(process.env.GITHUB_RUN_ID);
 }
 
+const rehearsalMarker = (directory: string) => join(directory, 'qa', 'rehearsal-active.json');
 const log = (line: string) => void process.stdout.write(line + '\n');
 const runId = () => (process.env.GITHUB_RUN_ID ?? 'local') + '-' + (process.env.GITHUB_RUN_ATTEMPT ?? '1');
-/** The committed review (non-sensitive: record and ruleset ids, reasons) unless the state holds one. */
-function loadReview(directory: string, root: string): DnsReview {
-  const state = join(directory, 'dns-review.json');
-  const committed = join(root, 'AlUmmahNow', 'scripts', 'cf-move', 'dns-review.json');
-  return readJson<DnsReview>(existsSync(state) ? state : committed);
+/** The committed, PR-reviewed review (record and ruleset ids, reasons). Never read from the synced state. */
+function loadReview(_directory: string, root: string): DnsReview {
+  return readJson<DnsReview>(join(root, 'AlUmmahNow', 'scripts', 'cf-move', 'dns-review.json'));
 }
 function optionalReview(directory: string, root: string): DnsReview | undefined {
   try {
@@ -159,7 +158,9 @@ async function main() {
   }
   if (values['dry-run'] && step === 'dns-review') {
     const entries = envs.map(selected => readJson<Entry>(join(directory, selected, 'dashboard.private.json')));
-    process.stdout.write(dnsReviewReport(entries, optionalReview(directory, root)) + '\n');
+    // The full review (record contents, rule expressions) stays in the private state bucket; the log gets the redacted one.
+    writeText(join(directory, 'dns-review-report.md'), dnsReviewReport(entries, optionalReview(directory, root), {full: true}) + '\n');
+    process.stdout.write(dnsReviewReport(entries, optionalReview(directory, root), {full: false}) + '\n');
     return;
   }
   if (values['dry-run']) {
@@ -195,6 +196,14 @@ async function main() {
     const wrangler = wranglerRunner({source: {account: recorded.account, token: sourceToken}, target: {account: target.id, token: targetToken}});
     if (existsSync(join(directory, 'secrets-relay', 'pending.json'))) await cleanupRelay(directory, {source, target}, {wrangler, log});
     await cleanupProxy(directory, source, wrangler);
+    if (existsSync(rehearsalMarker(directory))) {
+      // The rehearsal died while QA was frozen: thaw QA in the source.
+      const writer = new Cloudflare(recorded.account, sourceToken);
+      const qa = [readJson<Entry>(join(directory, 'qa', 'dashboard.private.json'))];
+      await thaw(writer, qa, {deactivate: () => setFreeze(writer, qa, false), verify: () => verifyFreeze(qa, false)});
+      rmSync(rehearsalMarker(directory), {force: true});
+      log('Thawed QA after an interrupted rehearsal.');
+    }
     return;
   }
   const resolved = await resolveSource(directory, target.id);
@@ -210,7 +219,10 @@ async function main() {
     const review = optionalReview(directory, root);
     const classified = classifyIssues(dashboard, review?.resolutions);
     writeJson(join(out, env, 'inventory.json'), {...i, dashboard: summary,
-      issueClassification: {resolved: classified.resolved, open: classified.open, blocking: classified.blocking}});
+      issueClassification: {
+        resolved: classified.resolved.map(({label, reason}) => ({label, reason})),
+        open: classified.open.map(({label}) => label), blocking: classified.blocking.map(({label}) => label),
+      }});
     writeText(join(out, env, 'checklist.md'), checklist(i, summary));
     const bound = new Set(environments.flatMap(selected => inventory(root, selected).workers.flatMap(worker => worker.storeSecrets)));
     privateSnapshot(current, i, dashboard, bound);
@@ -293,8 +305,14 @@ async function main() {
   }
   if (step === 'retire') {
     const all = environments.map(loadEntry);
-    await retire(source, target, entries[0].inventory, entries[0].dashboard,
-      readJson(join(directory, 'cutover.json')), accountIdentity(all, source, target), loadHooks(directory, ['retire-r2-objects']));
+    // A short-lived token minted from the source token for this run when it can mint, else the source token itself.
+    const retiring = await retireClient(source, runId(), actionsMask, log);
+    try {
+      await retire(retiring.client, target, entries[0].inventory, entries[0].dashboard,
+        readJson(join(directory, 'cutover.json')), accountIdentity(all, source, target), loadHooks(join(root, 'AlUmmahNow'), ['retire-r2-objects']));
+    } finally {
+      await retiring.close();
+    }
     return;
   }
   const maps = loadMaps(directory, entries, target);
@@ -333,6 +351,7 @@ async function main() {
     await withInternal(async access => {
       const controls = controlsFor(access);
       try {
+        writeJson(rehearsalMarker(directory), {run: runId(), at: new Date().toISOString()});
         await freeze(source, entries, controls, dlq(access, 'rehearsal-' + runId()));
         timings.frozen = new Date().toISOString();
         copied = await dataCopy(source, target, tokens, entries[0].inventory, maps[0], directoryFor,
@@ -345,6 +364,7 @@ async function main() {
       } finally {
         try {
           await thaw(source, entries, {deactivate: controls.deactivate, verify: () => verifyFreeze(entries, false)});
+          rmSync(rehearsalMarker(directory), {force: true});
           timings.thawed = new Date().toISOString();
         } catch (error) {
           failure ??= error;
@@ -367,7 +387,7 @@ async function main() {
   }
   // Cutover.
   const zoneMap = readJson<ZoneMap>(join(directory, 'zone-map.json'));
-  const hook = loadHooks(directory, cutoverHooks.filter(name => name !== 'retire-r2-objects'));
+  const hook = loadHooks(join(root, 'AlUmmahNow'), cutoverHooks.filter(name => name !== 'retire-r2-objects'));
   const identity = accountIdentity(entries, source, target);
   const result = await runCutover(directory, identity, {
     preflight: async () => {
@@ -401,8 +421,7 @@ async function main() {
     },
     registrar: () => registrarActive(target, undefined, undefined, zoneMap),
     'switch-ci-secrets': async () => {
-      // Before the flip the CI token is the source token: mint the long-lived source token retire will need.
-      await mintRetireToken(directory, source, required('CF_MOVE_GH_ORG_ADMIN_TOKEN'), runId(), actionsMask, log);
+      recordFlip(directory);
       secretRotation(required('CF_MOVE_GH_ORG_ADMIN_TOKEN'))({account: target.id, token: targetToken});
     },
     'rotate-plain-secrets': async () => {

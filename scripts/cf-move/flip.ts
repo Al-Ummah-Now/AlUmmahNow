@@ -1,13 +1,12 @@
-import { spawnSync } from 'node:child_process';
 import { Cloudflare } from './cloudflare.ts';
 import { readJson, writeJson } from './files.ts';
 import { sourcePath, type SourceRecord } from './state.ts';
-import { mintAccountToken, revokeToken } from './tokens.ts';
+import { hours, mintAccountToken, revokeToken } from './tokens.ts';
 
-// At the CI credential flip CLOUDFLARE_API_TOKEN stops being a source token. retire (30 days later) still needs one.
-// If the source token can mint (Account API Tokens Edit), mint a long-lived account token with only what retire
-// deletes and store it as the AlUmmahNow repo secret CF_MOVE_SOURCE_API_TOKEN. If it cannot, retire becomes the one
-// step that asks for CF_MOVE_SOURCE_API_TOKEN.
+// At the CI credential switch CLOUDFLARE_API_TOKEN stops being a source token. Nothing long-lived is minted or stored
+// then; the switch only records its time. retire (30 days later) resolves a source token (CF_MOVE_SOURCE_API_TOKEN, an
+// environment secret on cloudflare-account-move, or the CI token if it still points at the source) and, when that
+// token can mint, works through a short-lived token holding only what retire deletes, revoked when the step ends.
 
 export const retireGroups = [
   {pattern: /^Workers Scripts (Write|Edit)$/, label: 'Workers Scripts Write'},
@@ -16,30 +15,22 @@ export const retireGroups = [
   {pattern: /^Queues (Write|Edit)$/, label: 'Queues Write'},
   {pattern: /^Workers R2 Storage (Write|Edit)$/, label: 'Workers R2 Storage Write'},
 ];
-const retireLifetimeMs = 120 * 24 * 60 * 60 * 1000;
 
-export async function mintRetireToken(directory: string, source: Cloudflare, ghToken: string, run: string,
-  mask: (value: string) => void, log: (line: string) => void,
-  setSecret = (value: string) => {
-    const result = spawnSync('gh', ['secret', 'set', 'CF_MOVE_SOURCE_API_TOKEN', '--repo', 'Al-Ummah-Now/AlUmmahNow'], {
-      input: value, env: {...process.env, GH_TOKEN: ghToken, GH_PROMPT_DISABLED: '1'}, stdio: ['pipe', 'ignore', 'ignore'],
-    });
-    if (result.status !== 0) throw new Error('Could not store CF_MOVE_SOURCE_API_TOKEN');
-  }) {
+export function recordFlip(directory: string, now = new Date()) {
   const record = readJson<SourceRecord>(sourcePath(directory));
-  if (record.account !== source.id) throw new Error('Source client does not match the recorded source account');
-  if (record.flip) return;
-  let mintedTokenId: string | undefined;
+  if (!record.flip) writeJson(sourcePath(directory), {...record, flip: {at: now.toISOString()}} satisfies SourceRecord);
+}
+
+export async function retireClient(source: Cloudflare, run: string, mask: (value: string) => void, log: (line: string) => void) {
+  let minted: string | undefined;
   try {
-    const token = await mintAccountToken(source, {name: 'cf-move-retire-' + run, groups: retireGroups, lifetimeMs: retireLifetimeMs},
-      id => void (mintedTokenId = id), mask);
-    setSecret(token.value);
-    log(`Minted source token ${token.id} for retire and stored it as CF_MOVE_SOURCE_API_TOKEN.`);
+    const token = await mintAccountToken(source, {name: 'cf-move-retire-' + run, groups: retireGroups, lifetimeMs: hours(6)},
+      id => void (minted = id), mask);
+    log(`Retire runs with short-lived source token ${token.id} (revoked at step end).`);
+    return {client: source.withToken(token.value, false), close: () => revokeToken(source, token.id)};
   } catch (error) {
-    if (mintedTokenId) await revokeToken(source, mintedTokenId).catch(() => {});
-    mintedTokenId = undefined;
-    log('Could not mint a long-lived source token (' + (error instanceof Error ? error.message : 'unknown') +
-      '). retire will need CF_MOVE_SOURCE_API_TOKEN.');
+    if (minted) await revokeToken(source, minted).catch(() => {});
+    log('The source token cannot mint a short-lived token (' + (error instanceof Error ? error.message : 'unknown') + '); retire uses it directly.');
+    return {client: source, close: async () => {}};
   }
-  writeJson(sourcePath(directory), {...record, flip: {at: new Date().toISOString(), mintedTokenId}} satisfies SourceRecord);
 }
