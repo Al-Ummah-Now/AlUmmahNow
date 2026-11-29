@@ -11,7 +11,7 @@ import { Cloudflare } from './cloudflare.ts';
 import type { Dashboard } from './discovery.ts';
 import { zones, type Inventory } from './inventory.ts';
 import type { IdMap } from './provision.ts';
-import { assertRelayVerified, cleanupRelay, maxBatch, pendingPath, relayPlan, reportPath, runRelay, type RelayDeps, type RelayPlan, type Side } from './relay.ts';
+import { assertRelayVerified, catalogVarBytes, cleanupRelay, maxBatch, workerConfig, pendingPath, relayPlan, reportPath, runRelay, type RelayDeps, type RelayPlan, type Side } from './relay.ts';
 import worker from './relay-worker.mjs';
 
 const sourceAccount = 'a'.repeat(32);
@@ -375,6 +375,23 @@ test('relay Worker fails closed without the bearer and refuses relays in the tar
   const source = readFileSync(new URL('./relay-worker.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /^export (?!default)/m, 'a Workers module exports only its handler');
   assert.doesNotMatch(source, /console\./);
+});
+
+test('a 90-name catalog is split under the Workers text binding limit and read back whole by the Worker', async () => {
+  const secrets = Array.from({length: 90}, (_, index) => ({name: 'Secret-' + index + '-' + 'x'.repeat(40), binding: 'S' + String(index).padStart(3, '0'),
+    referenced: false, scopes: ['workers'], comment: 'c'.repeat(80)}));
+  const config = workerConfig('relay', sourceAccount, sourceStore, secrets);
+  const vars = config.vars as Record<string, string>;
+  assert.ok(Object.keys(vars).length > 1);
+  for (const value of Object.values(vars)) assert.ok(Buffer.byteLength(value) <= catalogVarBytes);
+  assert.equal(config.secrets_store_secrets.length, 90);
+  const env: Record<string, unknown> = {...vars, DIGEST_KEY: credentials.digestKey, RELAY_AUTH: credentials.relayAuth};
+  for (const secret of secrets) env[secret.binding] = {get: async () => 'value-' + secret.binding};
+  const last = secrets.at(-1)!.name;
+  const response = await worker.fetch(new Request('https://relay.example/digests', {method: 'POST',
+    headers: {authorization: 'Bearer ' + credentials.relayAuth}, body: JSON.stringify({names: [secrets[0].name, last]})}), env);
+  const results = (await response.json() as {results: {status: string}[]}).results;
+  assert.deepEqual(results.map(row => row.status), ['ok', 'ok']);
 });
 
 test('cutover preflight requires a matching report with every store name verified', async () => {

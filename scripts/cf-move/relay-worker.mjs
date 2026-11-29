@@ -32,7 +32,9 @@ function authorized(request, env) {
 }
 
 function catalog(env) {
-  const rows = JSON.parse(env.RELAY_SECRETS ?? '[]');
+  // The catalog is split over RELAY_SECRETS_000, RELAY_SECRETS_001, ... (one text binding is limited to about 5 kB).
+  const keys = Object.keys(env).filter(key => key === 'RELAY_SECRETS' || /^RELAY_SECRETS_\d{3}$/.test(key)).sort();
+  const rows = keys.flatMap(key => JSON.parse(env[key]));
   return new Map(rows.map(row => [row.name, row]));
 }
 
