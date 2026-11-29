@@ -154,7 +154,11 @@ test('freeze drains producers before pausing consumers and verifies durable flus
   await freeze(cf, [{inventory, dashboard: {
     sourceAccount: src, collectedAt: '', issues: [],
     results: {queues: [{queue_name: 'jobs', queue_id: 'work'}, {queue_name: 'jobs-dlq', queue_id: 'dead'}]},
-  }}], name => void effects.push(name), async (i, queue, count) => {
+  }}], {
+    activate: async () => { effects.push('maintenance-on'); },
+    verify: async () => { effects.push('verify-maintenance'); },
+    flush: async () => { effects.push('flush-durable-counters'); },
+  }, async (i, queue, count) => {
     assert.equal(i.env, 'qa');
     assert.equal(queue, 'jobs-dlq');
     assert.equal(count, 4);
