@@ -1,4 +1,4 @@
-import { Cloudflare, segment } from './cloudflare.ts';
+import { Cloudflare, segment, sleep } from './cloudflare.ts';
 import type { Dashboard, Item } from './discovery.ts';
 import { ensureNamed, pick, requireId } from './provision.ts';
 import { zones } from './inventory.ts';
@@ -116,7 +116,7 @@ export async function prepareDns(target: Cloudflare, snapshots: Dashboard[], rev
   return map;
 }
 
-export async function activateSaas(target: Cloudflare, snapshot: Dashboard, zoneMap: ZoneMap) {
+export async function activateSaas(target: Cloudflare, snapshot: Dashboard, zoneMap: ZoneMap, delay = sleep, maxAttempts = 20) {
   for (const {name, id} of Object.values(zoneMap)) {
     if (!zones.includes(name)) throw new Error('Unexpected SaaS zone');
     const zone = await target.get<Item>('/zones/' + segment(id));
@@ -125,7 +125,11 @@ export async function activateSaas(target: Cloudflare, snapshot: Dashboard, zone
     }
     const path = '/zones/' + segment(id) + '/custom_hostnames';
     const existing = await target.list<Item>(path, {per_page: 50});
-    for (const host of snapshot.results[name + '/customHostnames'] as Item[]) {
+    const wanted = snapshot.results[name + '/customHostnames'] as Item[];
+    if (wanted.length === 0) continue;
+    const origin = await target.get<Item>(path + '/fallback_origin');
+    if (origin.status !== 'active') throw new Error('SaaS fallback origin is still pending in ' + name);
+    for (const host of wanted) {
       const ssl = host.ssl as Item | undefined;
       if (ssl?.custom_certificate || ssl?.custom_key || ssl?.custom_cert_bundle) {
         throw new Error('Custom SaaS certificate must be reissued before migration proceeds');
@@ -136,5 +140,14 @@ export async function activateSaas(target: Cloudflare, snapshot: Dashboard, zone
           ssl: pick(ssl ?? {}, ['method', 'type', 'settings', 'wildcard', 'bundle_method']),
         }));
     }
+    let active = false;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const deployed = await target.list<Item>(path, {per_page: 50});
+      active = wanted.every(host => deployed.some(row => row.hostname === host.hostname &&
+        row.status === 'active' && (row.ssl as Item | undefined)?.status === 'active'));
+      if (active) break;
+      if (attempt + 1 < maxAttempts) await delay(15_000);
+    }
+    if (!active) throw new Error('SaaS hostnames or TLS are still pending in ' + name);
   }
 }

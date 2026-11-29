@@ -147,6 +147,22 @@ export function dashboardSummary(i: Inventory, dashboard: Dashboard) {
   const list = (label: string) => Array.isArray(results[label]) ? results[label] as Item[] : [];
   const read = (label: string) => (results[label] ?? {}) as Item;
   const app = 'alummahnow.app/';
+  const metrics = list('r2Storage').map(row => ({
+    bucket: String((row.dimensions as Item | undefined)?.bucketName ?? ''),
+    measured: String((row.dimensions as Item | undefined)?.date ?? ''),
+    objects: (row.max as Item | undefined)?.objectCount,
+    payloadBytes: (row.max as Item | undefined)?.payloadSize,
+    metadataBytes: (row.max as Item | undefined)?.metadataSize,
+  }));
+  const r2Storage = i.resources.filter(r => r.kind === 'r2').map(r => {
+    const sample = metrics.filter(row => row.bucket === r.name).sort((a, b) => b.measured.localeCompare(a.measured))[0];
+    return sample ?? {bucket: r.name, measured: null, objects: null, payloadBytes: null, metadataBytes: null};
+  });
+  const measuredStorageBytes = r2Storage.reduce((total, row) => total +
+    (typeof row.payloadBytes === 'number' ? row.payloadBytes : 0) +
+    (typeof row.metadataBytes === 'number' ? row.metadataBytes : 0), 0);
+  const knownBuckets = r2Storage.filter(row => row.measured !== null && typeof row.payloadBytes === 'number' &&
+    typeof row.metadataBytes === 'number' && typeof row.objects === 'number').length;
   return {
     collectedAt, issues,
     zones: i.zones.map(name => ({
@@ -174,7 +190,32 @@ export function dashboardSummary(i: Inventory, dashboard: Dashboard) {
     storage: i.resources.flatMap(r => r.kind === 'd1'
       ? [{name: r.name, bytes: read('d1/' + r.name).file_size ?? null}]
       : []),
-    r2Storage: list('r2Storage'),
+    r2Storage,
+    estimatedOverlap: {
+      measuredStorageBytes, knownBuckets, totalBuckets: r2Storage.length,
+      storagePerAccountUsd: measuredStorageBytes / 1_000_000_000 * 0.015,
+      bothAccountsStorageUsd: measuredStorageBytes / 1_000_000_000 * 0.015 * 2,
+      // Apply the second Workers subscription once after aggregating the three inventories.
+      secondWorkersPaidUsd: 5,
+      assumptions: 'One month, R2 Standard rates, excludes free allowance and request charges',
+    },
+    dashboardOnly: {
+      turnstile: list('turnstile').map(row => fields(row, ['name', 'mode', 'domains'])),
+      access: list('access').map(row => fields(row, ['name', 'type'])),
+      zones: i.zones.map(name => ({
+        name,
+        dnsTypes: list(name + '/dns').reduce<Record<string, number>>((counts, row) => {
+          const type = String(row.type);
+          counts[type] = (counts[type] ?? 0) + 1;
+          return counts;
+        }, {}),
+        rulesetPhases: list(name + '/rulesets').map(row => fields(row, ['kind', 'phase'])),
+        pageRuleActions: list(name + '/pageRules').flatMap(row =>
+          Array.isArray(row.actions) ? row.actions.map((action: Item) => action.id) : []),
+        customHostnameStatuses: list(name + '/customHostnames').map(row => fields(row, ['status'])),
+        emailRules: list(name + '/emailRules').map(row => fields(row, ['enabled', 'priority'])),
+      })),
+    },
     workerSecrets: Object.fromEntries(i.workers.map(w => [w.name, list('workerSecrets/' + w.name).map(row => row.name)])),
     storeSecretCounts: Object.fromEntries(i.resources.filter(r => r.kind === 'store').map(r => [r.name, list('store/' + r.name).length])),
     queueConsumers: Object.fromEntries(i.resources.filter(r => r.kind === 'queue').map(r => [r.name, list('queueConsumers/' + r.name).length])),

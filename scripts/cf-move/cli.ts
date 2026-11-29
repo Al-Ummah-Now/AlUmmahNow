@@ -11,6 +11,7 @@ import { dataCopy, required } from './copy.ts';
 import { rewrite } from './rewrite.ts';
 import { cutoverHooks, freeze, loadHooks, phases, registrarActive, restoreCrons, retire, runCutover } from './cutover.ts';
 import { readJson, writeText, writeJson } from './files.ts';
+import { internalKey, rebuildDerived, reportDlq, secretRotation } from './ops.ts';
 
 const descriptions = {
   inventory: 'Enumerate tracked Wrangler bindings. In GitHub Actions, read the source dashboard and export a redacted manifest and checklist.',
@@ -100,7 +101,7 @@ async function main() {
   const source = liveInventory || apply
     ? new Cloudflare(required('CF_MOVE_SOURCE_ACCOUNT_ID'), required('CF_MOVE_SOURCE_API_TOKEN'), fetch, undefined, Boolean(liveInventory))
     : undefined;
-  const target = apply && step !== 'freeze/drain'
+  const target = apply
     ? new Cloudflare(required('CF_MOVE_TARGET_ACCOUNT_ID'), required('CF_MOVE_TARGET_API_TOKEN'))
     : undefined;
   if (target && source?.id === target.id) throw new Error('Target account must differ from source account');
@@ -144,7 +145,9 @@ async function main() {
     return;
   }
   if (step === 'freeze/drain') {
-    await freeze(source!, entries, loadHooks(directory, ['maintenance-on', 'verify-maintenance', 'flush-durable-counters', 'record-dead-letters']));
+    const run = required('GITHUB_RUN_ID');
+    await freeze(source!, entries, loadHooks(directory, ['maintenance-on', 'verify-maintenance', 'flush-durable-counters']),
+      (i, queue, count) => reportDlq(source!, i, queue, count, run, internalKey(i.env)));
     writeJson(join(current, 'frozen.json'), {sourceAccount: source!.id, env, at: new Date().toISOString()});
     return;
   }
@@ -177,8 +180,13 @@ async function main() {
   const hook = loadHooks(directory, cutoverHooks.filter(name => name !== 'retire-r2-objects'));
   const identity = accountIdentity(entries, source!, target!);
   const result = await runCutover(directory, identity, {
-    preflight: async () => hook('preflight'),
-    freeze: () => freeze(source!, entries, hook),
+    preflight: async () => {
+      for (const item of entries) internalKey(item.inventory.env);
+      secretRotation(required('CF_MOVE_GH_ORG_ADMIN_TOKEN'));
+      hook('preflight');
+    },
+    freeze: () => freeze(source!, entries, hook,
+      (i, queue, count) => reportDlq(source!, i, queue, count, identity, internalKey(i.env))),
     'final-data-copy': async () => {
       for (const [index, entry] of entries.entries()) {
         await dataCopy(source!, target!, entry.inventory, maps[index], join(directory, entry.inventory.env, 'final'),
@@ -196,7 +204,9 @@ async function main() {
       }
     },
     registrar: () => registrarActive(target!, undefined, undefined, zoneMap),
-    'switch-ci-secrets': async () => hook('switch-ci-secrets'),
+    'switch-ci-secrets': async () => secretRotation(required('CF_MOVE_GH_ORG_ADMIN_TOKEN'))({
+      account: target!.id, token: required('CF_MOVE_TARGET_API_TOKEN'),
+    }),
     'merge-configs': async () => hook('merge-configs'),
     'qa-deploy-e2e': async () => hook('qa-deploy-e2e'),
     'stage-deploy-e2e': async () => hook('stage-deploy-e2e'),
@@ -206,7 +216,11 @@ async function main() {
       await activateR2(target!, entries, maps, zoneMap);
       hook('reconcile-target-integrations');
     },
-    'rebuild-search-and-kv': async () => hook('rebuild-search-and-kv'),
+    'rebuild-search-and-kv': async () => {
+      for (const [index, item] of entries.entries()) {
+        await rebuildDerived(root, item.inventory, target!, maps[index], required('CF_MOVE_TARGET_API_TOKEN'), internalKey(item.inventory.env));
+      }
+    },
     'resume-target': async () => {
       await restoreCrons(target!, entries);
       hook('maintenance-off');
