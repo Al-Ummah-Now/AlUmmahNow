@@ -8,8 +8,8 @@ import { AuthSubject } from "@/interfaces"
 import { startSingleSignOut } from "./auth/single-sign-out"
 import { sessionRoles } from "./auth/session-roles"
 import { verificationFailed } from "./auth/verify-result"
-import { newStateNonce, pkceCookieValue, stateCookieOptions, withState, PKCE_COOKIE, STATE_COOKIE } from "./auth/oauth-state"
-import { RETURN_COOKIE, returnPathFromReferer } from "./auth/silent-sign-in"
+import { newStateNonce, oauthAttemptCookie, withState } from "./auth/oauth-state"
+import { returnPathFromReferer } from "./auth/silent-sign-in"
 import { safeSignInReturn } from "@/lib/auth/sign-in-return"
 import { logger } from "@/lib/logger-server"
 import { readSessionValue } from "./auth/session-cookie"
@@ -177,12 +177,6 @@ export async function login(locale: string = 'en', returnTo?: unknown) {
   // Redirect to OAuth login. The redirect_uri must be byte-identical at
   // /authorize and /token, so the locale travels in a short-lived cookie
   // instead of the callback query string.
-  const cookieStore = await getCookies()
-  cookieStore.set("auth_locale", safeLocale, { httpOnly: true, sameSite: "lax", secure: protocol === "https", path: "/", maxAge: 600 })
-  // An interactive sign-in: not silent, back to the page it started from
-  cookieStore.delete("auth_silent")
-  if (returnPath) cookieStore.set(RETURN_COOKIE, returnPath, { httpOnly: true, sameSite: "lax", secure: protocol === "https", path: "/", maxAge: 600 })
-  else cookieStore.delete(RETURN_COOKIE)
   const { url, challenge } = await client.authorize(
     `${protocol}://${host}/api/callback`,
     "code",
@@ -190,8 +184,14 @@ export async function login(locale: string = 'en', returnTo?: unknown) {
   )
   // Bind the callback to this browser (login CSRF), with its PKCE verifier
   const nonce = newStateNonce()
-  cookieStore.set(STATE_COOKIE, nonce, stateCookieOptions(protocol === "https"))
-  if (challenge?.verifier) cookieStore.set(PKCE_COOKIE, pkceCookieValue(nonce, challenge.verifier), stateCookieOptions(protocol === "https"))
+  const attempt = oauthAttemptCookie(nonce, {
+    callback: 'sign-in',
+    locale: safeLocale,
+    returnPath,
+    verifier: challenge?.verifier,
+  }, protocol === "https")
+  const cookieStore = await getCookies()
+  cookieStore.set(attempt.name, attempt.value, attempt.options)
   redirect(withAuthorizeLocale(withState(url, nonce), safeLocale))
 }
 

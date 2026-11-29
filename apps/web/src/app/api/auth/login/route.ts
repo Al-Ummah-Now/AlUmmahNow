@@ -3,8 +3,8 @@ import { getOpenAuthClient } from '@/lib/auth/openauth-client';
 import { withAuthorizeLocale } from '@/lib/auth/authorize-locale';
 import { isLocaleSupported } from '@/lib/i18n/utils';
 import { DEFAULT_LOCALE } from '@/lib/i18n/locales';
-import { RETURN_COOKIE, SILENT_COOKIE, parsePrompt, safeReturnPath } from '@/lib/auth/silent-sign-in';
-import { PKCE_COOKIE, STATE_COOKIE, newStateNonce, pkceCookieValue, stateCookieOptions, withState } from '@/lib/auth/oauth-state';
+import { parsePrompt, safeReturnPath } from '@/lib/auth/silent-sign-in';
+import { newStateNonce, oauthAttemptCookie, withState } from '@/lib/auth/oauth-state';
 import { isLocalHostHeader } from '@/lib/security/safe-input';
 
 /**
@@ -33,14 +33,14 @@ export async function GET(req: NextRequest) {
   if (prompt) target.searchParams.set('prompt', prompt);
 
   const response = NextResponse.redirect(target.toString(), 302);
-  const cookie = { httpOnly: true, sameSite: 'lax' as const, secure: protocol === 'https', path: '/', maxAge: 600 };
-  response.cookies.set('auth_locale', locale, cookie);
-  response.cookies.set(STATE_COOKIE, nonce, stateCookieOptions(protocol === 'https'));
-  if (challenge?.verifier) response.cookies.set(PKCE_COOKIE, pkceCookieValue(nonce, challenge.verifier), stateCookieOptions(protocol === 'https'));
-  if (returnPath) response.cookies.set(RETURN_COOKIE, returnPath, cookie);
-  else response.cookies.delete(RETURN_COOKIE);
-  if (prompt === 'none') response.cookies.set(SILENT_COOKIE, '1', cookie);
-  else response.cookies.delete(SILENT_COOKIE);
+  const attempt = oauthAttemptCookie(nonce, {
+    callback: 'sign-in',
+    locale,
+    returnPath,
+    silent: prompt === 'none',
+    verifier: challenge?.verifier,
+  }, protocol === 'https');
+  response.cookies.set(attempt.name, attempt.value, attempt.options);
   response.headers.set('Cache-Control', 'no-store');
   return response;
 }

@@ -5,6 +5,8 @@
 import type { NextRequest } from 'next/server';
 
 const exchange = jest.fn();
+const deleteCookie = jest.fn();
+jest.mock('next/headers', () => ({ cookies: async () => ({ delete: deleteCookie }) }));
 
 // jsdom has no fetch Response for NextResponse; record what the route returns
 jest.mock('next/server', () => ({
@@ -35,6 +37,7 @@ const NONCE = 'f'.repeat(64);
 describe('GET /api/callback/multi-account', () => {
   beforeEach(() => {
     exchange.mockReset();
+    deleteCookie.mockReset();
     addAccount.mockReset();
   });
 
@@ -45,7 +48,7 @@ describe('GET /api/callback/multi-account', () => {
   });
 
   it('uses the locale cookie when the callback has no locale (Arabic)', async () => {
-    const res = await GET(request('https://videos.example/api/callback/multi-account?error=access_denied', { auth_locale: 'ar' }));
+    const res = await GET(request(`https://videos.example/api/callback/multi-account?error=access_denied&state=${NONCE}`, { auth_locale: 'ar', auth_state: NONCE }));
     expect(res).toEqual({ kind: 'redirect', url: 'https://videos.example/ar/auth/error' });
   });
 
@@ -73,5 +76,6 @@ describe('GET /api/callback/multi-account', () => {
     }
     expect(exchange).not.toHaveBeenCalled();
     expect(addAccount).not.toHaveBeenCalled();
+    expect(deleteCookie).not.toHaveBeenCalled();
   });
 });

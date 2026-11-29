@@ -7,19 +7,7 @@ import { logger } from '@/lib/logger-server';
 import { isLocaleSupported } from '@/lib/i18n/utils';
 import { DEFAULT_LOCALE } from '@/lib/i18n/locales';
 import { cookies as getCookies } from "next/headers";
-import { CLEAR_PKCE_COOKIE, CLEAR_STATE_COOKIE, PKCE_COOKIE, STATE_COOKIE, pkceVerifierFor, stateMatches } from '@/lib/auth/oauth-state';
-
-/** The state cookie is one-shot: spent once the callback ran. */
-async function clearStateCookie(): Promise<void> {
-  try {
-    const store = await getCookies();
-    store.delete(CLEAR_STATE_COOKIE);
-    store.delete(CLEAR_PKCE_COOKIE);
-  } catch {
-    // Outside a request context (tests): nothing to clear
-  }
-}
-
+import { readOAuthAttempt } from '@/lib/auth/oauth-state';
 
 // Discriminated union type for clearer type safety
 type ValidationResult =
@@ -105,18 +93,17 @@ export async function GET(req: NextRequest) {
   const url = new URL(req.url);
   const code = url.searchParams.get("code");
 
-  // Get locale from query param, validate it, fallback to default
-  const localeParam = url.searchParams.get("locale") ?? req.cookies.get("auth_locale")?.value ?? null;
+  const attempt = readOAuthAttempt(req.cookies, url.searchParams.get("state"), 'add-account');
+  const localeParam = url.searchParams.get("locale") ?? attempt?.locale;
   const locale = localeParam && isLocaleSupported(localeParam) ? localeParam : DEFAULT_LOCALE;
 
-  // Only an add-account this browser started (state = its state cookie) may
-  // continue: otherwise no code exchange and no session change (login CSRF)
-  const stateOk = stateMatches(url.searchParams.get("state"), req.cookies.get(STATE_COOKIE)?.value);
-  await clearStateCookie();
-  if (!stateOk) {
+  if (!attempt) {
     logger.warn("[Multi-Account Callback] Refused: state does not match this browser", { hasState: url.searchParams.has("state") });
     return NextResponse.redirect(`${url.origin}/${locale}/auth/error`);
   }
+
+  const store = await getCookies();
+  for (const cookie of attempt.clear) store.delete(cookie);
 
   // The auth server reports failures (cancelled sign-in, access denied, ...)
   // as ?error=...; with no code there is nothing to exchange.
@@ -129,7 +116,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(`${url.origin}/${locale}/auth/error`);
   }
 
-  const result = await validate(code, url, pkceVerifierFor(url.searchParams.get("state"), req.cookies.get(PKCE_COOKIE)?.value));
+  const result = await validate(code, url, attempt.verifier);
 
   logger.debug("[Multi-Account Callback] result:", result);
 

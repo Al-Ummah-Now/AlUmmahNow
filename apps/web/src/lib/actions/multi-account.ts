@@ -19,7 +19,7 @@ import { subjects } from '../auth';
 import { shouldRedirectToProfileCreation } from '../profile-helpers';
 import { logger } from '@/lib/logger-server';
 import { singleSignOutToHome } from '../auth/single-sign-out';
-import { newStateNonce, pkceCookieValue, stateCookieOptions, withState, PKCE_COOKIE, STATE_COOKIE } from '../auth/oauth-state';
+import { newStateNonce, oauthAttemptCookie, withState } from '../auth/oauth-state';
 import { isLocaleSupported } from '@/lib/i18n/utils';
 import { DEFAULT_LOCALE } from '@/lib/i18n/locales';
 import { isLocalHostHeader } from '@/lib/security/safe-input';
@@ -40,9 +40,6 @@ export async function addUserAccount(locale: string = 'en'): Promise<void> {
   const host = headers.get("host");
   const protocol = isLocalHostHeader(host) ? "http" : "https";
 
-  const cookieStore = await getCookies();
-  cookieStore.set("auth_locale", safeLocale, { httpOnly: true, sameSite: "lax", secure: protocol === "https", path: "/", maxAge: 600 });
-
   const client = await getAuthClient();
   const { url, challenge } = await client.authorize(
     `${protocol}://${host}/api/callback/multi-account`,
@@ -52,8 +49,13 @@ export async function addUserAccount(locale: string = 'en'): Promise<void> {
 
   // Bind the callback to this browser (login CSRF), with its PKCE verifier
   const nonce = newStateNonce();
-  cookieStore.set(STATE_COOKIE, nonce, stateCookieOptions(protocol === "https"));
-  if (challenge?.verifier) cookieStore.set(PKCE_COOKIE, pkceCookieValue(nonce, challenge.verifier), stateCookieOptions(protocol === "https"));
+  const attempt = oauthAttemptCookie(nonce, {
+    callback: 'add-account',
+    locale: safeLocale,
+    verifier: challenge?.verifier,
+  }, protocol === "https");
+  const cookieStore = await getCookies();
+  cookieStore.set(attempt.name, attempt.value, attempt.options);
 
   // prompt=login: without it the auth server's shared sign-in (__session)
   // answers with a code for the account that is already signed in, without a

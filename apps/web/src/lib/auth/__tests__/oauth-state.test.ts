@@ -1,4 +1,4 @@
-import { newStateNonce, pkceCookieValue, pkceVerifierFor, stateCookieOptions, stateMatches, withState } from '../oauth-state';
+import { newStateNonce, oauthAttemptCookie, pkceVerifierFor, readOAuthAttempt, stateMatches, withState } from '../oauth-state';
 
 describe('oauth state', () => {
   it('nonces are long, URL-safe and unique', () => {
@@ -21,18 +21,29 @@ describe('oauth state', () => {
     expect(url.searchParams.get('client_id')).toBe('c');
   });
   it('cookie: httpOnly, SameSite=Lax, 10 minutes, scoped to the callbacks', () => {
-    expect(stateCookieOptions(true)).toEqual({ httpOnly: true, secure: true, sameSite: 'lax', path: '/api/callback', maxAge: 600 });
+    expect(oauthAttemptCookie(newStateNonce(), { callback: 'sign-in', locale: 'en' }, true).options).toEqual({ httpOnly: true, secure: true, sameSite: 'lax', path: '/api/callback', maxAge: 600 });
   });
 });
 
 describe('PKCE verifier cookie', () => {
   const nonce = 'a'.repeat(64);
   it('returns the verifier only for the state it was bound to', () => {
-    const cookie = pkceCookieValue(nonce, 'verifier-1');
+    const cookie = `${nonce}.verifier-1`;
     expect(pkceVerifierFor(nonce, cookie)).toBe('verifier-1');
     expect(pkceVerifierFor('b'.repeat(64), cookie)).toBeUndefined();
     expect(pkceVerifierFor(nonce, undefined)).toBeUndefined();
     expect(pkceVerifierFor(null, cookie)).toBeUndefined();
     expect(pkceVerifierFor(nonce, 'no-dot')).toBeUndefined();
+  });
+});
+
+it('keeps an add-account attempt scoped to the add-account callback', () => {
+  const state = newStateNonce();
+  const cookie = oauthAttemptCookie(state, { callback: 'add-account', locale: 'ar', verifier: 'verifier-1' }, true);
+  const cookies = { get: (name: string) => name === cookie.name ? cookie : undefined };
+  expect(readOAuthAttempt(cookies, state, 'sign-in')).toBeNull();
+  expect(readOAuthAttempt(cookies, state, 'add-account')).toMatchObject({
+    verifier: 'verifier-1',
+    clear: [{ name: cookie.name, path: '/api/callback' }],
   });
 });
