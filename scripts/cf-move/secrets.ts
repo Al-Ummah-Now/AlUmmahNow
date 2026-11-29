@@ -3,14 +3,7 @@ import type { Dashboard, Item } from './discovery.ts';
 import type { Inventory } from './inventory.ts';
 import { requireId, type IdMap } from './provision.ts';
 
-type Bundle = { store: Record<string, string> };
-
-function valueAt(values: Record<string, string>, name: string) {
-  if (!Object.hasOwn(values, name) || typeof values[name] !== 'string') {
-    throw new Error('Missing authoritative secret input for ' + name);
-  }
-  return values[name];
-}
+// Values are copied by the relay Workers (relay.ts). This module only checks name coverage from metadata.
 
 function stores(target: Cloudflare, inventory: Inventory, dashboard: Dashboard, map: IdMap) {
   if (target.id !== map.targetAccount || target.id === dashboard.sourceAccount || map.sourceAccount !== dashboard.sourceAccount) {
@@ -41,20 +34,4 @@ export async function verifyStoreNames(target: Cloudflare, inventory: Inventory,
     const missing = rows.filter(row => !names.has(row.name)).map(row => row.name);
     if (missing.length) throw new Error('Target Secrets Store entries missing or inactive: ' + missing.join(', '));
   }
-}
-
-export async function seedSecrets(target: Cloudflare, inventory: Inventory, dashboard: Dashboard, map: IdMap, bundle: Bundle) {
-  if (!bundle?.store) throw new Error('Invalid protected Secrets Store bundle');
-  const writes: {path: string; method: 'POST' | 'PATCH'; body: unknown}[] = [];
-  for (const {path, rows} of stores(target, inventory, dashboard, map)) {
-    const existing = await target.list<Item>(path, {per_page: 50});
-    for (const {name, row} of rows) {
-      const value = valueAt(bundle.store, name);
-      const found = existing.find(other => other.name === name);
-      writes.push(found
-        ? {method: 'PATCH', path: path + '/' + segment(requireId(found, 'id')), body: {value, scopes: row.scopes}}
-        : {method: 'POST', path, body: [{name, value, scopes: row.scopes ?? undefined}]});
-    }
-  }
-  for (const write of writes) await target.write(write.method, write.path, write.body);
 }
