@@ -1,5 +1,5 @@
 import { classifyIssues, managedRulesetIds, type Dashboard, type Item } from './discovery.ts';
-import type { DnsReview } from './dns.ts';
+import { generatedHosts, isGenerated, type DnsReview } from './dns.ts';
 import type { Inventory } from './inventory.ts';
 import { zones } from './inventory.ts';
 
@@ -90,10 +90,7 @@ export function dnsReviewReport(entries: Entry[], review?: DnsReview, options: {
   for (const issue of classifyIssues(entries[0].dashboard, review?.resolutions).resolved) reasons.set(issue.reason, (reasons.get(issue.reason) ?? 0) + 1);
   for (const [reason, count] of reasons) lines.push(`- resolved ×${count}: ${reason}`);
   lines.push('', `Managed ruleset IDs (not imported; same catalog IDs in every account): ${[...managed].sort().join(', ') || 'none'}`);
-  const generated = new Set<string>();
-  for (const {dashboard} of entries) {
-    for (const row of (dashboard.results.workerDomains ?? []) as Item[]) generated.add(String(row.hostname));
-  }
+  const generated = generatedHosts(entries.map(entry => entry.dashboard));
   for (const zone of zones) {
     const covered = coverage(entries, zone, full);
     const email = results[zone + '/emailRouting'] as Item | null | undefined;
@@ -106,7 +103,7 @@ export function dnsReviewReport(entries: Entry[], review?: DnsReview, options: {
       const name = String(record.name);
       const content = String(record.content ?? '');
       const action = review?.skipRecords.includes(String(record.id)) ? 'skip (review)'
-        : generated.has(name) ? 'skip (Worker-generated)'
+        : isGenerated(record, generated) ? 'skip (custom domain record)'
         : record.type === 'SOA' || (record.type === 'NS' && name === zone) ? 'skip (zone)' : 'import';
       const coverageText = covered(name).join('; ') || 'NO COVERAGE';
       const shown = !full

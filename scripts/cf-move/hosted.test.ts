@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { Cloudflare } from './cloudflare.ts';
 import { classifyIssues, type Dashboard, type Item } from './discovery.ts';
-import { portableReferences } from './dns.ts';
+import { generatedHosts, isGenerated, portableReferences } from './dns.ts';
 import { pageRuleCandidates } from './review.ts';
 import { plannedChanges } from './rewrite.ts';
 import { S3, deriveS3 } from './s3.ts';
@@ -324,4 +324,17 @@ test('a failed infrastructure create carries Cloudflare\'s reason; reads and sec
   await assert.rejects(cf.write('POST', cf.account + '/d1/database', {name: 'db'}), /7400\): Invalid jurisdiction$/);
   await assert.rejects(cf.write('POST', cf.account + '/secrets_store/stores/x/secrets', []), (error: Error) => !/Invalid/.test(error.message));
   await assert.rejects(cf.get(cf.account + '/d1/database/x'), (error: Error) => !/Invalid/.test(error.message));
+});
+
+test('only the address record of a custom domain is generated; apex mail records are imported', () => {
+  const dashboard = {results: {
+    workerDomains: [{hostname: 'example.net', service: 'www'}],
+    'r2/media/domains/custom': {domains: [{domain: 'media.example.net'}]},
+  }} as unknown as Dashboard;
+  const hosts = generatedHosts([dashboard]);
+  assert.equal(isGenerated({type: 'AAAA', name: 'example.net'}, hosts), true);
+  assert.equal(isGenerated({type: 'CNAME', name: 'media.example.net'}, hosts), true);
+  assert.equal(isGenerated({type: 'MX', name: 'example.net'}, hosts), false);
+  assert.equal(isGenerated({type: 'TXT', name: 'example.net'}, hosts), false);
+  assert.equal(isGenerated({type: 'AAAA', name: 'other.example.net'}, hosts), false);
 });

@@ -50,6 +50,28 @@ export async function ensureZones(target: Cloudflare, snapshot: Dashboard): Prom
   return map;
 }
 
+/** Hostnames whose address record Cloudflare creates itself when a Worker or R2 custom domain is attached. */
+export function generatedHosts(snapshots: Dashboard[]) {
+  const hosts = new Set<string>();
+  for (const snapshot of snapshots) {
+    for (const domain of (snapshot.results.workerDomains ?? []) as Item[]) hosts.add(String(domain.hostname));
+    for (const [key, value] of Object.entries(snapshot.results)) {
+      if (/^r2\/.+\/domains\/custom$/.test(key)) {
+        for (const domain of ((value as Item | null)?.domains ?? []) as Item[]) hosts.add(String(domain.domain));
+      }
+    }
+  }
+  return hosts;
+}
+
+/**
+ * Only the address record of a custom domain is generated. Other records on the same name (the apex MX, SPF and
+ * verification TXT records) are ordinary records and must be imported.
+ */
+export function isGenerated(record: Item, hosts: Set<string>) {
+  return ['A', 'AAAA', 'CNAME'].includes(String(record.type)) && hosts.has(String(record.name));
+}
+
 export async function prepareDns(target: Cloudflare, snapshots: Dashboard[], review: DnsReview): Promise<ZoneMap> {
   if (snapshots.some(d => d.sourceAccount === target.id)) throw new Error('DNS preparation requires a distinct source account');
   const open = snapshots.flatMap(d => classifyIssues(d, review.resolutions).open.map(issue => issue.label));
@@ -63,18 +85,10 @@ export async function prepareDns(target: Cloudflare, snapshots: Dashboard[], rev
     if (!row) throw new Error('Target zone disappeared: ' + name);
     const id = requireId(row, 'id');
     const path = '/zones/' + segment(id);
-    const generated = new Set<string>();
-    for (const snapshot of snapshots) {
-      for (const domain of snapshot.results.workerDomains as Item[]) generated.add(String(domain.hostname));
-      for (const [key, value] of Object.entries(snapshot.results)) {
-        if (key.endsWith('/domains/custom')) {
-          for (const domain of ((value as Item | null)?.domains ?? []) as Item[]) generated.add(String(domain.domain));
-        }
-      }
-    }
+    const generated = generatedHosts(snapshots);
     const dns = await target.list<Item>(path + '/dns_records', {per_page: 50});
     for (const record of results[name + '/dns'] as Item[]) {
-      if (review.skipRecords.includes(String(record.id)) || generated.has(String(record.name))) continue;
+      if (review.skipRecords.includes(String(record.id)) || isGenerated(record, generated)) continue;
       if (record.type === 'SOA' || (record.type === 'NS' && record.name === name)) continue;
       if (record.proxied && (record.type === 'A' || record.type === 'AAAA') &&
           ['192.0.2.', '198.51.100.', '203.0.113.', '100::'].some(prefix => String(record.content).startsWith(prefix)) &&
