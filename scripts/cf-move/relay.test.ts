@@ -375,6 +375,9 @@ test('relay Worker fails closed without the bearer and refuses relays in the tar
   const source = readFileSync(new URL('./relay-worker.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /^export (?!default)/m, 'a Workers module exports only its handler');
   assert.doesNotMatch(source, /console\./);
+  for (const file of ['./relay-worker.mjs', './proxy-worker.mjs']) {
+    assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /redirect:\s*'error'/, file + ': the Workers runtime rejects redirect: error');
+  }
 });
 
 test('a 90-name catalog is split under the Workers text binding limit and read back whole by the Worker', async () => {

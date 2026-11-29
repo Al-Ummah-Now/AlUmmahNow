@@ -83,7 +83,8 @@ async function write(env, method, path, body) {
       method,
       headers: {authorization: 'Bearer ' + env.TARGET_API_TOKEN, 'content-type': 'application/json'},
       body: JSON.stringify(body),
-      redirect: 'error',
+      // The Workers runtime supports only follow and manual. With manual, a redirect is a non-2xx response: a failure.
+      redirect: 'manual',
     });
     const payload = await response.json().catch(() => null);
     if (response.ok && payload?.success) return {ok: true};
