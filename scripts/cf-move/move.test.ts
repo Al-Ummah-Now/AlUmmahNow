@@ -9,7 +9,7 @@ import { dashboardSummary, type Dashboard, type Item } from './discovery.ts';
 import { zones, selections, type Inventory } from './inventory.ts';
 import { provision, type IdMap } from './provision.ts';
 import { rewriteConfig } from './rewrite.ts';
-import { seedSecrets } from './secrets.ts';
+import { seedSecrets, verifyStoreNames } from './secrets.ts';
 
 const source = 'a'.repeat(32);
 const target = 'b'.repeat(32);
@@ -163,7 +163,7 @@ test('cutover pauses, resumes after registrar and retries only the failed step',
   }
 });
 
-test('secret writer fails before writes when a supplied value is missing and preserves characters', async () => {
+test('the store seeder requires unbound names before writes and preserves supplied characters', async () => {
   const writes: unknown[] = [];
   const cf = mocked(({method, body}) => {
     if (method === 'GET') return ok([]);
@@ -177,12 +177,23 @@ test('secret writer fails before writes when a supplied value is missing and pre
       containers: 0, images: false, workersAI: false, rateLimiters: 0, storeSecrets: ['KEY', 'OTHER']}],
   };
   const d: Dashboard = {sourceAccount: source, collectedAt: 'now', issues: [], results: {
-    'store/old': [{name: 'KEY', scopes: ['workers']}, {name: 'OTHER'}],
+    'store/old': [{name: 'KEY', scopes: ['workers']}, {name: 'OTHER'}, {name: 'UNBOUND'}],
   }};
   await assert.rejects(seedSecrets(cf, i, d, map, {store: {KEY: ' test\n'}}), /OTHER/);
   assert.deepEqual(writes, []);
-  await seedSecrets(cf, i, d, map, {store: {KEY: ' test\n', OTHER: 'á\r\n'}});
-  assert.deepEqual(writes, [[{name: 'KEY', value: ' test\n', scopes: ['workers']}], [{name: 'OTHER', value: 'á\r\n'}]]);
+  await assert.rejects(seedSecrets(cf, i, d, map, {store: {KEY: ' test\n', OTHER: 'á\r\n'}}), /UNBOUND/);
+  assert.deepEqual(writes, []);
+  await seedSecrets(cf, i, d, map, {store: {KEY: ' test\n', OTHER: 'á\r\n', UNBOUND: 'authoritative fixture'}});
+  assert.deepEqual(writes, [[{name: 'KEY', value: ' test\n', scopes: ['workers']}],
+    [{name: 'OTHER', value: 'á\r\n'}], [{name: 'UNBOUND', value: 'authoritative fixture'}]]);
+  let status = 'pending';
+  const read = mocked(({method}) => {
+    assert.equal(method, 'GET');
+    return ok([{name: 'KEY', status: 'active'}, {name: 'OTHER', status: 'active'}, {name: 'UNBOUND', status}]);
+  });
+  await assert.rejects(verifyStoreNames(read, i, d, map), /UNBOUND/);
+  status = 'active';
+  await verifyStoreNames(read, i, d, map);
 });
 
 test('dry runs run without credentials and do not call fetch', async () => {

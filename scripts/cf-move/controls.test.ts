@@ -10,7 +10,7 @@ const inventory: Inventory = {env: 'qa', zones, excluded: [], workers: [], resou
   {kind: 'kv', name: 'APP_CONFIG', id: namespace, bindings: ['APP_CONFIG'], refs: []},
 ]};
 
-test('uses the existing namespace and verifies harmless probes on all five ingress hosts', async () => {
+test('uses the existing namespace and verifies harmless probes on all seven ingress hosts', async () => {
   const cf = new Cloudflare(account, 'fixture', async (url, options) => {
     assert.match(String(url), new RegExp(namespace + '/bulk$'));
     assert.deepEqual(JSON.parse(String(options?.body)), [{key: 'maintenance:write-freeze', value: 'on'}]);
