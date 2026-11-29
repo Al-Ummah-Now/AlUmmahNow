@@ -11,6 +11,7 @@ import { dataCopy, required } from './copy.ts';
 import { rewrite } from './rewrite.ts';
 import { cutoverHooks, freeze, loadHooks, phases, registrarActive, restoreCrons, retire, runCutover } from './cutover.ts';
 import { readJson, writeText, writeJson } from './files.ts';
+import { flushCounters, reviewedAuthRelease, setFreeze, verifyFreeze } from './controls.ts';
 import { internalKey, rebuildDerived, reportDlq, secretRotation } from './ops.ts';
 
 const descriptions = {
@@ -144,9 +145,16 @@ async function main() {
     writeJson(join(directory, 'zone-map.json'), await prepareDns(target!, entries.map(entry => entry.dashboard), review));
     return;
   }
+  const controls = {
+    activate: () => setFreeze(source!, entries, true),
+    verify: () => verifyFreeze(entries, true),
+    flush: async () => {
+      for (const {inventory} of entries) await flushCounters(source!, inventory, internalKey(inventory.env));
+    },
+  };
   if (step === 'freeze/drain') {
     const run = required('GITHUB_RUN_ID');
-    await freeze(source!, entries, loadHooks(directory, ['maintenance-on', 'verify-maintenance', 'flush-durable-counters']),
+    await freeze(source!, entries, controls,
       (i, queue, count) => reportDlq(source!, i, queue, count, run, internalKey(i.env)));
     writeJson(join(current, 'frozen.json'), {sourceAccount: source!.id, env, at: new Date().toISOString()});
     return;
@@ -183,9 +191,10 @@ async function main() {
     preflight: async () => {
       for (const item of entries) internalKey(item.inventory.env);
       secretRotation(required('CF_MOVE_GH_ORG_ADMIN_TOKEN'));
+      await verifyFreeze(entries, false);
       hook('preflight');
     },
-    freeze: () => freeze(source!, entries, hook,
+    freeze: () => freeze(source!, entries, controls,
       (i, queue, count) => reportDlq(source!, i, queue, count, identity, internalKey(i.env))),
     'final-data-copy': async () => {
       for (const [index, entry] of entries.entries()) {
@@ -194,7 +203,7 @@ async function main() {
       }
     },
     'verify-copy': async () => {
-      hook('verify-maintenance');
+      await controls.verify();
       for (const entry of entries) {
         const report = readJson<{final: boolean; sourceAccount: string; targetAccount: string; env: Environment; verify: unknown[]}>(
           join(directory, entry.inventory.env, 'final', 'verified-data.json'));
@@ -207,6 +216,10 @@ async function main() {
     'switch-ci-secrets': async () => secretRotation(required('CF_MOVE_GH_ORG_ADMIN_TOKEN'))({
       account: target!.id, token: required('CF_MOVE_TARGET_API_TOKEN'),
     }),
+    // Release smoke and E2E need to make writes. Source stays frozen after
+    // registrar activation; only the verified target copy is unlocked.
+    'enable-target-writes': () => setFreeze(target!, entries, false, maps),
+    'auth-release': reviewedAuthRelease,
     'merge-configs': async () => hook('merge-configs'),
     'qa-deploy-e2e': async () => hook('qa-deploy-e2e'),
     'stage-deploy-e2e': async () => hook('stage-deploy-e2e'),
@@ -217,18 +230,19 @@ async function main() {
       hook('reconcile-target-integrations');
     },
     'rebuild-search-and-kv': async () => {
+      await verifyFreeze(entries, false);
       for (const [index, item] of entries.entries()) {
         await rebuildDerived(root, item.inventory, target!, maps[index], required('CF_MOVE_TARGET_API_TOKEN'), internalKey(item.inventory.env));
       }
     },
     'resume-target': async () => {
       await restoreCrons(target!, entries);
-      hook('maintenance-off');
+      await verifyFreeze(entries, false);
     },
     'verify-live': async () => hook('verify-live'),
   });
   process.stdout.write(result === 'paused'
-    ? 'Paused at Registrar. The owner must request and accept the six transfers. Resume from the same state directory once the zones are active.\n'
+    ? 'Cutover paused at a checkpoint. Check cutover.jsonl for the registrar or Auth release gate, then resume with the same state directory.\n'
     : 'Verified cutover completed.\n');
 }
 

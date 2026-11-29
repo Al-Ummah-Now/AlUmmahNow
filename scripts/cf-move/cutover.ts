@@ -10,7 +10,7 @@ import { readJson, writeJson } from './files.ts';
 
 export const phases = [
   'preflight', 'freeze', 'final-data-copy', 'verify-copy', 'registrar',
-  'switch-ci-secrets', 'merge-configs', 'qa-deploy-e2e', 'stage-deploy-e2e', 'production-release',
+  'switch-ci-secrets', 'enable-target-writes', 'auth-release', 'merge-configs', 'qa-deploy-e2e', 'stage-deploy-e2e', 'production-release',
   'recreate-hostnames', 'rebuild-search-and-kv', 'resume-target', 'verify-live',
 ] as const;
 type Phase = typeof phases[number];
@@ -19,9 +19,8 @@ type State = {
   completed: Partial<Record<Phase, string>>;
 };
 export const cutoverHooks = [
-  'preflight', 'maintenance-on', 'verify-maintenance', 'flush-durable-counters',
-  'merge-configs', 'qa-deploy-e2e', 'stage-deploy-e2e', 'production-release',
-  'reconcile-target-integrations', 'maintenance-off', 'verify-live', 'retire-r2-objects',
+  'preflight', 'merge-configs', 'qa-deploy-e2e', 'stage-deploy-e2e', 'production-release',
+  'reconcile-target-integrations', 'verify-live', 'retire-r2-objects',
 ] as const;
 type Hook = typeof cutoverHooks[number];
 type HookConfig = Partial<Record<Hook, string[]>>;
@@ -110,10 +109,11 @@ function schedulePath(cf: Cloudflare, script: string) {
 }
 
 export async function freeze(source: Cloudflare, entries: {inventory: Inventory; dashboard: Dashboard}[],
-  hook: ReturnType<typeof loadHooks>, report: (inventory: Inventory, name: string, count: number) => Promise<void>, delay = sleep) {
+  controls: {activate(): Promise<void>; verify(): Promise<void>; flush(): Promise<void>},
+  report: (inventory: Inventory, name: string, count: number) => Promise<void>, delay = sleep) {
   const queues = entries.flatMap(entry => queueRows(entry.inventory, entry.dashboard));
-  hook('maintenance-on');
-  hook('verify-maintenance');
+  await controls.activate();
+  await controls.verify();
   for (const {inventory, dashboard} of entries) {
     for (const worker of inventory.workers) {
       const settings = dashboard.results['schedules/' + worker.name] as {schedules?: Item[]} | null;
@@ -155,8 +155,8 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
   for (const q of queues.filter(q => q.resource.policy !== 'dlq')) {
     if (await backlog(q.id)) throw new Error('Queue received messages after drain: ' + q.resource.name);
   }
-  hook('flush-durable-counters');
-  hook('verify-maintenance');
+  await controls.flush();
+  await controls.verify();
 }
 
 export async function restoreCrons(target: Cloudflare, entries: {inventory: Inventory; dashboard: Dashboard}[]) {
