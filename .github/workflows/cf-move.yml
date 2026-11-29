@@ -1,0 +1,209 @@
+name: Cloudflare account move
+
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: Migration step
+        required: true
+        type: choice
+        options:
+          - inventory
+          - provision
+          - config-rewrite
+          - secrets-relay
+          - data-copy
+          - dns-prepare
+          - freeze/drain
+          - cutover
+          - retire
+      env:
+        description: Environment (account-wide steps use prod)
+        required: true
+        type: choice
+        options: [qa, stage, prod]
+      dry_run:
+        description: Print the plan without API calls
+        required: true
+        default: true
+        type: boolean
+      confirm:
+        description: APPLY <step> <env> or RETIRE retire <env> for mutations
+        required: false
+        type: string
+
+      persist_inventory:
+        description: Save a private source snapshot on the protected runner
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-account-move
+  cancel-in-progress: false
+
+jobs:
+  inventory:
+    name: Inventory or offline plan
+    if: github.ref == 'refs/heads/main' && (inputs.dry_run || (inputs.step == 'inventory' && !inputs.persist_inventory))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: AlUmmahNow
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Al-Ummah-Now/AlUmmahNowAuth
+          ref: main
+          token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
+          path: AlUmmahNowAuth
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Al-Ummah-Now/AlUmmahNowCMS
+          ref: main
+          token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
+          path: AlUmmahNowCMS
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Al-Ummah-Now/AlUmmahNowUI
+          ref: main
+          token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
+          path: AlUmmahNowUI
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Run requested step
+        working-directory: AlUmmahNow
+        env:
+          MOVE_STEP: ${{ inputs.step }}
+          MOVE_ENV: ${{ inputs.env }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          CF_MOVE_SOURCE_API_TOKEN: ${{ inputs.step == 'inventory' && !inputs.dry_run && (secrets.CF_MOVE_SOURCE_READ_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN) || '' }}
+          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ inputs.step == 'inventory' && !inputs.dry_run && (secrets.CF_MOVE_SOURCE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID) || '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$DRY_RUN" == "true" ]]; then
+            node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts "$MOVE_STEP" --env "$MOVE_ENV" --dry-run
+          else
+            node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts inventory --env "$MOVE_ENV" --dashboard
+          fi
+      - name: Publish redacted inventory
+        if: inputs.step == 'inventory' && !inputs.dry_run
+        uses: actions/upload-artifact@v4
+        with:
+          name: cf-move-inventory-${{ inputs.env }}
+          path: |
+            AlUmmahNow/.cf-move/*/inventory.json
+            AlUmmahNow/.cf-move/*/checklist.md
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  credentials:
+    name: Check configured migration account secrets
+    if: github.ref == 'refs/heads/main' && !inputs.dry_run && inputs.step != 'inventory'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm required account credentials exist
+        env:
+          MOVE_STEP: ${{ inputs.step }}
+          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
+          CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
+          CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+          CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "$MOVE_STEP" != "freeze/drain" ]]; then
+            : "${CF_MOVE_TARGET_API_TOKEN:?configure CF_MOVE_TARGET_API_TOKEN}"
+            : "${CF_MOVE_TARGET_ACCOUNT_ID:?configure CF_MOVE_TARGET_ACCOUNT_ID}"
+            [[ "$CF_MOVE_TARGET_ACCOUNT_ID" != "$CF_MOVE_SOURCE_ACCOUNT_ID" ]]
+          fi
+          : "${CF_MOVE_SOURCE_API_TOKEN:?configure CF_MOVE_SOURCE_API_TOKEN}"
+          : "${CF_MOVE_SOURCE_ACCOUNT_ID:?configure CF_MOVE_SOURCE_ACCOUNT_ID}"
+
+  capture-private:
+    name: Capture private source snapshot
+    if: github.ref == 'refs/heads/main' && !inputs.dry_run && inputs.step == 'inventory' && inputs.persist_inventory
+    environment: cloudflare-account-move
+    runs-on: [self-hosted, cf-move]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: AlUmmahNow
+          persist-credentials: false
+      - name: Read source and save protected snapshot
+        working-directory: AlUmmahNow
+        env:
+          MOVE_ENV: ${{ inputs.env }}
+          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
+          CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_READ_API_TOKEN }}
+          CF_MOVE_STATE_DIR: ${{ vars.CF_MOVE_STATE_DIR }}
+          CF_MOVE_REPOS_DIR: ${{ vars.CF_MOVE_REPOS_DIR }}
+          CF_MOVE_PERSIST_RAW_INVENTORY: 'yes'
+        run: |
+          set -euo pipefail
+          [[ "$CF_MOVE_STATE_DIR" = /* && -d "$CF_MOVE_STATE_DIR" && -O "$CF_MOVE_STATE_DIR" ]]
+          [[ "$CF_MOVE_REPOS_DIR" = /* && -d "$CF_MOVE_REPOS_DIR" ]]
+          node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts inventory --env "$MOVE_ENV" --dashboard
+
+  apply:
+    name: Apply on approved migration runner
+    needs: credentials
+    if: github.ref == 'refs/heads/main' && !inputs.dry_run && inputs.step != 'inventory' && ((inputs.step != 'retire' && inputs.confirm == format('APPLY {0} {1}', inputs.step, inputs.env)) || (inputs.step == 'retire' && inputs.confirm == format('RETIRE retire {0}', inputs.env)))
+    environment: cloudflare-account-move
+    runs-on: [self-hosted, cf-move]
+    timeout-minutes: 360
+    steps:
+      - name: Validate credentials and protected state
+        env:
+          MOVE_STEP: ${{ inputs.step }}
+          CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+          CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
+          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
+          CF_MOVE_STATE_DIR: ${{ vars.CF_MOVE_STATE_DIR }}
+        run: |
+          set -euo pipefail
+          if [[ "$MOVE_STEP" != "freeze/drain" ]]; then
+            : "${CF_MOVE_TARGET_API_TOKEN:?configure CF_MOVE_TARGET_API_TOKEN}"
+            : "${CF_MOVE_TARGET_ACCOUNT_ID:?configure CF_MOVE_TARGET_ACCOUNT_ID}"
+            [[ "$CF_MOVE_TARGET_ACCOUNT_ID" != "$CF_MOVE_SOURCE_ACCOUNT_ID" ]]
+          fi
+          : "${CF_MOVE_SOURCE_API_TOKEN:?configure CF_MOVE_SOURCE_API_TOKEN}"
+          : "${CF_MOVE_SOURCE_ACCOUNT_ID:?configure CF_MOVE_SOURCE_ACCOUNT_ID}"
+          [[ "$CF_MOVE_STATE_DIR" = /* && -d "$CF_MOVE_STATE_DIR" && -O "$CF_MOVE_STATE_DIR" ]]
+      - uses: actions/checkout@v4
+        with:
+          path: AlUmmahNow
+          persist-credentials: false
+      - name: Apply confirmed step
+        working-directory: AlUmmahNow
+        env:
+          MOVE_STEP: ${{ inputs.step }}
+          MOVE_ENV: ${{ inputs.env }}
+          MOVE_CONFIRM: ${{ inputs.confirm }}
+          CF_MOVE_STATE_DIR: ${{ vars.CF_MOVE_STATE_DIR }}
+          CF_MOVE_REPOS_DIR: ${{ vars.CF_MOVE_REPOS_DIR }}
+          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
+          CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
+          CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+          CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          CF_MOVE_SOURCE_R2_KEY: ${{ secrets.CF_MOVE_SOURCE_R2_KEY }}
+          CF_MOVE_SOURCE_R2_SECRET: ${{ secrets.CF_MOVE_SOURCE_R2_SECRET }}
+          CF_MOVE_TARGET_R2_KEY: ${{ secrets.CF_MOVE_TARGET_R2_KEY }}
+          CF_MOVE_TARGET_R2_SECRET: ${{ secrets.CF_MOVE_TARGET_R2_SECRET }}
+          CF_MOVE_SEED_SECRETS_FILE: ${{ vars.CF_MOVE_SEED_SECRETS_FILE }}
+          GH_TOKEN: ${{ secrets.CF_MOVE_GH_TOKEN }}
+        run: |
+          set -euo pipefail
+          node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts \
+            "$MOVE_STEP" --env "$MOVE_ENV" --confirm "$MOVE_CONFIRM"

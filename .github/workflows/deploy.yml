@@ -570,10 +570,22 @@ jobs:
       current: ${{ steps.head.outputs.current }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Still the head of main?
         id: head
-        run: bash scripts/release/check-qa-head.sh
+        env:
+          DEPLOY_EVENT: ${{ github.event_name }}
+          DEPLOY_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$DEPLOY_EVENT" == "push" ]] && node scripts/cf-move/tooling-only.mjs "$DEPLOY_BEFORE" "$GITHUB_SHA"; then
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Cloudflare migration tooling only. Skipping QA deployment."
+          else
+            bash scripts/release/check-qa-head.sh
+          fi
 
       - name: Setup pnpm
         if: steps.head.outputs.current == 'true'

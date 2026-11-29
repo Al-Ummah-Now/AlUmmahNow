@@ -1,0 +1,138 @@
+import { Cloudflare, segment } from './cloudflare.ts';
+import type { Dashboard, Item } from './discovery.ts';
+import { ensureNamed, pick, requireId } from './provision.ts';
+import { zones } from './inventory.ts';
+
+export type ZoneMap = Record<string, {name: string; id: string}>;
+type DnsReview = {
+  skipRecords: string[];
+  skipRulesets: string[];
+  skipPageRules: string[];
+};
+
+export async function selectedZones(target: Cloudflare) {
+  const rows = await target.list<Item>('/zones', {'account.id': target.id, per_page: 50});
+  return rows.filter(row => zones.includes(String(row.name)) && (row.account as Item | undefined)?.id === target.id);
+}
+
+function stripDns(row: Item) {
+  return pick(row, ['type', 'name', 'content', 'data', 'priority', 'proxied', 'ttl', 'comment', 'tags', 'settings']);
+}
+
+function stable(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']';
+  if (value && typeof value === 'object') {
+    return '{' + Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => JSON.stringify(key) + ':' + stable(item)).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+function identical(a: Item, b: Item) {
+  return Object.keys(a).every(key => stable(a[key]) === stable(b[key]));
+}
+
+export async function prepareDns(target: Cloudflare, snapshots: Dashboard[], review: DnsReview): Promise<ZoneMap> {
+  if (snapshots.some(d => d.issues.length || d.sourceAccount === target.id)) {
+    throw new Error('DNS preparation requires complete snapshots from a distinct source account');
+  }
+  const results = snapshots[0].results;
+  const records = await selectedZones(target);
+  const map: ZoneMap = {};
+  for (const name of zones) {
+    const row = await ensureNamed(records, 'name', name, () =>
+      target.write('POST', '/zones', {name, account: {id: target.id}, type: 'full'}));
+    if (row.status !== 'pending' && row.status !== 'initializing') throw new Error('Expected pending target zone: ' + name);
+    const id = requireId(row, 'id');
+    const source = (results.zones as Item[]).find(zone => zone.name === name);
+    if (!source) throw new Error('Missing source zone ' + name);
+    map[requireId(source, 'id')] = {name, id};
+    const path = '/zones/' + segment(id);
+    const generated = new Set<string>();
+    for (const snapshot of snapshots) {
+      for (const domain of snapshot.results.workerDomains as Item[]) generated.add(String(domain.hostname));
+      for (const [key, value] of Object.entries(snapshot.results)) {
+        if (key.endsWith('/domains/custom')) {
+          for (const domain of ((value as Item | null)?.domains ?? []) as Item[]) generated.add(String(domain.domain));
+        }
+      }
+    }
+    const dns = await target.list<Item>(path + '/dns_records', {per_page: 50});
+    for (const record of results[name + '/dns'] as Item[]) {
+      if (review.skipRecords.includes(String(record.id)) || generated.has(String(record.name))) continue;
+      if (record.type === 'SOA' || (record.type === 'NS' && record.name === name)) continue;
+      if (record.proxied && (record.type === 'A' || record.type === 'AAAA') &&
+          ['192.0.2.', '198.51.100.', '203.0.113.', '100::'].some(prefix => String(record.content).startsWith(prefix))) {
+        throw new Error('Proxied placeholder DNS record requires explicit review in ' + name);
+      }
+      const data = stripDns(record);
+      const candidates = dns.filter(row => row.type === data.type && row.name === data.name);
+      if (candidates.some(row => identical(data, row))) continue;
+      if (candidates.some(row => row.content === data.content) || (candidates.length && record.type === 'CNAME')) {
+        throw new Error('Conflicting target DNS record in ' + name + '. Reconcile the imported record first.');
+      }
+      const created = await target.write<Item>('POST', path + '/dns_records', data);
+      dns.push(created);
+    }
+    const pageRules = await target.list<Item>(path + '/pagerules', {per_page: 50});
+    for (const rule of results[name + '/pageRules'] as Item[]) {
+      if (review.skipPageRules.includes(String(rule.id))) continue;
+      const payload = pick(rule, ['targets', 'actions', 'priority', 'status']);
+      if (pageRules.some(row => identical(payload, row))) continue;
+      if (pageRules.some(row => row.priority === rule.priority)) throw new Error('Target page rules conflict in ' + name);
+      pageRules.push(await target.write<Item>('POST', path + '/pagerules', payload));
+    }
+    for (const ruleset of results[name + '/rulesets'] as Item[]) {
+      if (review.skipRulesets.includes(String(ruleset.id))) continue;
+      const details = results[name + '/ruleset/' + ruleset.id] as Item;
+      const rules = details.rules as Item[];
+      if (ruleset.kind !== 'zone' || !Array.isArray(rules) ||
+          rules.some(rule => ['execute', 'skip', 'redirect'].includes(String(rule.action)) &&
+            /"(id|ruleset|rulesets|list_id)"\s*:/.test(JSON.stringify(rule.action_parameters ?? {})))) {
+        throw new Error('Ruleset dependencies require a target-specific mapping in ' + name);
+      }
+      const entry = path + '/rulesets/phases/' + segment(String(ruleset.phase)) + '/entrypoint';
+      const payload = {rules: rules.map(rule => pick(rule, [
+        'action', 'action_parameters', 'description', 'enabled', 'expression', 'ratelimit', 'logging', 'ref',
+      ]))};
+      const existing = await target.optional<Item>(entry);
+      if (existing) {
+        const live = (existing.rules ?? []) as Item[];
+        if (live.length !== payload.rules.length || payload.rules.some((rule, index) => !identical(rule, live[index]))) {
+          throw new Error('Conflicting target ruleset entrypoint in ' + name);
+        }
+      } else {
+        await target.write('PUT', entry, payload);
+      }
+    }
+    const fallback = results[name + '/fallbackOrigin'] as Item | undefined;
+    if (fallback?.origin) {
+      const endpoint = path + '/custom_hostnames/fallback_origin';
+      const existing = await target.optional<Item>(endpoint);
+      if (existing?.origin !== fallback.origin) await target.write('PUT', endpoint, {origin: fallback.origin});
+    }
+  }
+  return map;
+}
+
+export async function activateSaas(target: Cloudflare, snapshot: Dashboard, zoneMap: ZoneMap) {
+  for (const {name, id} of Object.values(zoneMap)) {
+    if (!zones.includes(name)) throw new Error('Unexpected SaaS zone');
+    const zone = await target.get<Item>('/zones/' + segment(id));
+    if (zone.name !== name || zone.status !== 'active' || (zone.account as Item | undefined)?.id !== target.id) {
+      throw new Error('SaaS target zone is not active: ' + name);
+    }
+    const path = '/zones/' + segment(id) + '/custom_hostnames';
+    const existing = await target.list<Item>(path, {per_page: 50});
+    for (const host of snapshot.results[name + '/customHostnames'] as Item[]) {
+      const ssl = host.ssl as Item | undefined;
+      if (ssl?.custom_certificate || ssl?.custom_key || ssl?.custom_cert_bundle) {
+        throw new Error('Custom SaaS certificate must be reissued before migration proceeds');
+      }
+      await ensureNamed(existing, 'hostname', requireId(host, 'hostname'), () =>
+        target.write('POST', path, {
+          ...pick(host, ['hostname', 'custom_origin_server', 'custom_origin_sni', 'custom_metadata']),
+          ssl: pick(ssl ?? {}, ['method', 'type', 'settings', 'wildcard', 'bundle_method']),
+        }));
+    }
+  }
+}
