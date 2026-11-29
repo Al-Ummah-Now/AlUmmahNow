@@ -1,3 +1,5 @@
+import { apiErrorBody } from '@al-ummah/shared-types';
+
 // The migration runner sets this key in the existing APP_CONFIG namespace.
 export const WRITE_FREEZE_KEY = 'maintenance:write-freeze';
 export const writeFreezeMessage = {
@@ -28,9 +30,9 @@ export async function writeFreezeResponse(request: Request, config?: FreezeConfi
   if (active) {
     const locale = request.headers.get('X-App-Locale') ?? request.headers.get('Accept-Language') ?? '';
     const message = writeFreezeMessage[locale.toLowerCase().startsWith('ar') ? 'ar' : 'en'];
-    return Response.json({
-      success: false, error: message, code: 'maintenance', message, messages: writeFreezeMessage,
-    }, {status: 503, headers: {...headers, 'Retry-After': '120'}});
+    return Response.json(apiErrorBody('maintenance', {
+      error: message, message, messages: writeFreezeMessage,
+    }), {status: 503, headers: {...headers, 'Retry-After': '120'}});
   }
   return undefined;
 }
