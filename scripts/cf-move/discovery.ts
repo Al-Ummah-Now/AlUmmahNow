@@ -43,7 +43,13 @@ export function scopedReads(account: string, i: Inventory): Read[] {
   return reads;
 }
 
-export async function discover(source: Cloudflare, i: Inventory) {
+export function discoveryReader(base: Cloudflare, supplementary: Cloudflare | undefined, label: string) {
+  if (supplementary && base.id !== supplementary.id) throw new Error('Inventory tokens must address the same account');
+  return supplementary && /(?:^access$|\/(?:emailRouting|emailRules|emailCatchAll|pageRules|rulesets)$|\/ruleset\/)/.test(label)
+    ? supplementary : base;
+}
+
+export async function discover(source: Cloudflare, i: Inventory, supplementary?: Cloudflare) {
   const results: Record<string, unknown> = {};
   const issues: { label: string; error: string }[] = [];
   async function capture<T>(label: string, fn: () => Promise<T>) {
@@ -57,9 +63,11 @@ export async function discover(source: Cloudflare, i: Inventory) {
     }
   }
   function run(read: Read, prefix = '') {
-    return capture<Item[] | Item | undefined>(prefix + read.label, () => read.list
-      ? source.list<Item>(read.path, read.query ?? pages)
-      : read.optional ? source.optional<Item>(read.path) : source.get<Item>(read.path));
+    const label = prefix + read.label;
+    const client = discoveryReader(source, supplementary, label);
+    return capture<Item[] | Item | undefined>(label, () => read.list
+      ? client.list<Item>(read.path, read.query ?? pages)
+      : read.optional ? client.optional<Item>(read.path) : client.get<Item>(read.path));
   }
   const zoneRows = await capture('zones', async () => (
     await source.list<Item>('/zones', { ...pages, 'account.id': source.id })
@@ -77,7 +85,8 @@ export async function discover(source: Cloudflare, i: Inventory) {
           // Managed rulesets have catalog IDs that repeat across zones. Zone
           // deployments and overrides are in the zone's own entrypoint.
           if (ruleset.kind === 'managed') continue;
-          await capture(zoneName + '/ruleset/' + ruleset.id, () => source.get(read.path + '/' + segment(String(ruleset.id))));
+          const label = zoneName + '/ruleset/' + ruleset.id;
+          await capture(label, () => discoveryReader(source, supplementary, label).get(read.path + '/' + segment(String(ruleset.id))));
         }
       }
     }
@@ -85,7 +94,7 @@ export async function discover(source: Cloudflare, i: Inventory) {
   for (const read of scopedReads(source.account, i)) {
     if (read.label === 'access' || read.label === 'turnstile' || read.label === 'workerDomains') {
       await capture(read.label, async () => {
-        const rows = await source.list<Item>(read.path, pages);
+        const rows = await discoveryReader(source, supplementary, read.label).list<Item>(read.path, pages);
         if (read.label === 'workerDomains') return rows.filter(row =>
           i.workers.some(w => w.name === row.service) || belongs(String(row.hostname), i.zones));
         return rows.filter(row => {
@@ -190,6 +199,12 @@ export function dashboardSummary(i: Inventory, dashboard: Dashboard) {
       rulePhases: list(app + 'rulesets').map(row => row.phase),
     },
     unmatchedWorkers: results.unmatchedWorkers ?? [],
+    managedR2Domains: i.resources.flatMap(resource => {
+      if (resource.kind !== 'r2') return [];
+      const domain = read('r2/' + resource.name + '/domains/managed');
+      return domain.enabled && typeof domain.domain === 'string' && /^[a-z0-9.-]+\.r2\.dev$/i.test(domain.domain)
+        ? [{bucket: resource.name, hostname: domain.domain}] : [];
+    }),
     account: Object.fromEntries(['turnstile', 'access', 'workerDomains', 'queues'].map(key => [key, count(key)])),
     storage: i.resources.flatMap(r => r.kind === 'd1'
       ? [{name: r.name, bytes: read('d1/' + r.name).file_size ?? null}]

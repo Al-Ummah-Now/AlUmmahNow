@@ -11,6 +11,7 @@ import { dataCopy, required } from './copy.ts';
 import { rewrite } from './rewrite.ts';
 import { cutoverHooks, freeze, loadHooks, phases, registrarActive, restoreCrons, retire, runCutover } from './cutover.ts';
 import { readJson, writeText, writeJson } from './files.ts';
+import { rotatePlainSecrets, rotationCommand, rotationPlan } from './plain-secrets.ts';
 import { flushCounters, reviewedAuthRelease, setFreeze, verifyFreeze } from './controls.ts';
 import { internalKey, rebuildDerived, reportDlq, secretRotation } from './ops.ts';
 
@@ -18,7 +19,7 @@ const descriptions = {
   inventory: 'Enumerate tracked Wrangler bindings. In GitHub Actions, read the source dashboard and export a redacted manifest and checklist.',
   provision: 'Create or reuse D1, R2, KV, queues and DLQs, one Secrets Store and Turnstile widgets. Write the target ID map.',
   'config-rewrite': 'Rewrite the QA, stage and production configs using the three ID maps and zone IDs. Create four branches and draft PRs.',
-  'secrets-relay': 'Write scoped Secrets Store and Worker secrets to the target from the owner-supplied authoritative inputs.',
+  'secrets-relay': 'Seed supported Secrets Store entries from a protected bundle. Cutover generates the plain Worker secrets afresh.',
   'data-copy': 'Copy R2 with Super Slurper or rclone. In the final pass, verify object size and SHA-256, import D1 and copy expiring KV.',
   'dns-prepare': 'Create or reuse the six pending target zones. Copy eligible DNS records, page rules, rulesets and SaaS fallback origins.',
   'freeze/drain': 'Enable maintenance, stop source crons, drain work queues, record DLQs, pause queue delivery and flush durable counters.',
@@ -34,8 +35,7 @@ function configPlan(step: Step, entries: Inventory[], options: {final?: boolean;
     inventory: ['Enumerate config bindings', 'GitHub Actions only: read source zones, DNS, rules, routing, SaaS, Access, Turnstile, worker secret names, queues, storage metrics and R2 settings'],
     provision: ['List or create D1, KV, queues, R2 and Secrets Store', 'Apply R2 CORS, lifecycle and locks and queue retention', 'Create or reuse Turnstile widgets', 'Save id-map.json'],
     'config-rewrite': ['Combine the three ID maps and the zone map', ...repositories.map(repo => `Create draft ops/dedicated-cloudflare-config PR in ${repo}`)],
-    'secrets-relay': ['Check every selected secret has a supplied value', 'Create or update target Secrets Store entries',
-      ...(options['store-only'] ? [] : ['Update target Worker secrets'])],
+    'secrets-relay': ['Check every selected secret has a supplied value', 'Create or update target Secrets Store entries'],
     'data-copy': [r2, 'Compare object sizes and downloaded byte SHA-256 hashes', ...(options.final ? ['Import non-search D1 snapshots and compare per-table counts', 'Copy designated KV including metadata and expiration'] : [])],
     'dns-prepare': zones.map(zone => `Prepare ${zone}: pending zone, reviewed DNS and rules, SaaS fallback`),
     'freeze/drain': ['Enable and verify maintenance', 'Clear source schedules', 'Drain work queues and record DLQ backlog', 'Pause deliveries', 'Flush durable counters'],
@@ -78,7 +78,7 @@ async function main() {
     options: {
       env: {type: 'string'}, 'dry-run': {type: 'boolean'}, confirm: {type: 'string'}, help: {type: 'boolean'},
       'repos-dir': {type: 'string'}, 'state-dir': {type: 'string'}, dashboard: {type: 'boolean'},
-      final: {type: 'boolean'}, rclone: {type: 'boolean'}, 'store-only': {type: 'boolean'},
+      final: {type: 'boolean'}, rclone: {type: 'boolean'},
     },
   });
   if (values.help) {
@@ -114,12 +114,21 @@ async function main() {
   const current = join(directory, env);
   if (step === 'inventory') {
     const i = inventory(root, env);
-    const dashboard = liveInventory ? await discover(source!, i) : undefined;
+    const supplementary = liveInventory && process.env.CF_MOVE_SOURCE_READ_TOKEN
+      ? new Cloudflare(source!.id, process.env.CF_MOVE_SOURCE_READ_TOKEN, fetch, undefined, true)
+      : undefined;
+    const dashboard = liveInventory ? await discover(source!, i, supplementary) : undefined;
     const summary = dashboard ? dashboardSummary(i, dashboard) : undefined;
     writeJson(join(current, 'inventory.json'), {...i, dashboard: summary});
     writeText(join(current, 'checklist.md'), checklist(i, summary));
     if (dashboard && process.env.CF_MOVE_PERSIST_RAW_INVENTORY === 'yes') {
-      writeJson(join(current, 'dashboard.private.json'), {inventory: i, dashboard});
+      const bound = new Set(environments.flatMap(selected => inventory(root, selected).workers.flatMap(worker => worker.storeSecrets)));
+      const storeScope = i.resources.filter(resource => resource.kind === 'store').map(resource => ({
+        store: resource.name,
+        unreferencedNames: (dashboard.results['store/' + resource.name] as {name?: string}[] | undefined)
+          ?.flatMap(row => row.name && !bound.has(row.name) ? [row.name] : []) ?? null,
+      }));
+      writeJson(join(current, 'dashboard.private.json'), {inventory: i, dashboard, storeScope});
     }
     process.stdout.write(`Wrote ${env} inventory and checklist. Dashboard issues: ${dashboard?.issues.length ?? 'dashboard query not requested'}.\n`);
     return;
@@ -167,7 +176,7 @@ async function main() {
   }
   const maps = loadMaps(directory, entries, target!);
   if (step === 'secrets-relay') {
-    await seedSecrets(target!, entries[0].inventory, entries[0].dashboard, maps[0], readJson(required('CF_MOVE_SEED_SECRETS_FILE')), Boolean(values['store-only']));
+    await seedSecrets(target!, entries[0].inventory, entries[0].dashboard, maps[0], readJson(required('CF_MOVE_SEED_SECRETS_FILE')));
     return;
   }
   if (step === 'data-copy') {
@@ -216,6 +225,11 @@ async function main() {
     'switch-ci-secrets': async () => secretRotation(required('CF_MOVE_GH_ORG_ADMIN_TOKEN'))({
       account: target!.id, token: required('CF_MOVE_TARGET_API_TOKEN'),
     }),
+    'rotate-plain-secrets': async () => {
+      const plans = entries.map(({inventory}, index) => rotationPlan(root, inventory, maps[index]));
+      const command = rotationCommand(root, target!, required('CF_MOVE_TARGET_API_TOKEN'), required('CF_MOVE_GH_TOKEN'));
+      for (const plan of plans) await rotatePlainSecrets(target!, plan, command);
+    },
     // Release smoke and E2E need to make writes. Source stays frozen after
     // registrar activation; only the verified target copy is unlocked.
     'enable-target-writes': () => setFreeze(target!, entries, false, maps),

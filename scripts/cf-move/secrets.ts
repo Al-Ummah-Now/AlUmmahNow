@@ -3,7 +3,7 @@ import type { Dashboard, Item } from './discovery.ts';
 import type { Inventory } from './inventory.ts';
 import { requireId, type IdMap } from './provision.ts';
 
-type Bundle = { store: Record<string, string>; worker: Record<string, Record<string, string>> };
+type Bundle = { store: Record<string, string> };
 
 function valueAt(values: Record<string, string>, name: string) {
   if (!Object.hasOwn(values, name) || typeof values[name] !== 'string') {
@@ -12,9 +12,9 @@ function valueAt(values: Record<string, string>, name: string) {
   return values[name];
 }
 
-export async function seedSecrets(target: Cloudflare, inventory: Inventory, dashboard: Dashboard, map: IdMap, bundle: Bundle, storeOnly = false) {
-  if (!bundle?.store || !bundle?.worker) throw new Error('Invalid owner-supplied secrets bundle');
-  const writes: {path: string; method: 'PUT' | 'POST' | 'PATCH'; body: unknown}[] = [];
+export async function seedSecrets(target: Cloudflare, inventory: Inventory, dashboard: Dashboard, map: IdMap, bundle: Bundle) {
+  if (!bundle?.store) throw new Error('Invalid protected Secrets Store bundle');
+  const writes: {path: string; method: 'POST' | 'PATCH'; body: unknown}[] = [];
   for (const r of inventory.resources.filter(r => r.kind === 'store')) {
     const path = target.account + '/secrets_store/stores/' + segment(map.ids[r.id!] ?? '') + '/secrets';
     const source = dashboard.results['store/' + r.name] as Item[];
@@ -31,17 +31,6 @@ export async function seedSecrets(target: Cloudflare, inventory: Inventory, dash
       writes.push(found
         ? {method: 'PATCH', path: path + '/' + segment(requireId(found, 'id')), body: {value}}
         : {method: 'POST', path, body: [{name, value, scopes: row.scopes}]});
-    }
-  }
-  for (const worker of storeOnly ? [] : inventory.workers) {
-    const names = dashboard.results['workerSecrets/' + worker.name] as Item[];
-    for (const row of names) {
-      const name = requireId(row, 'name');
-      writes.push({
-        method: 'PUT',
-        path: target.account + '/workers/scripts/' + segment(worker.name) + '/secrets',
-        body: {name, text: valueAt(bundle.worker[worker.name] ?? {}, name), type: 'secret_text'},
-      });
     }
   }
   for (const write of writes) await target.write(write.method, write.path, write.body);

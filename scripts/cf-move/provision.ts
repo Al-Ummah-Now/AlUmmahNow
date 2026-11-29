@@ -143,7 +143,13 @@ export async function activateR2(target: Cloudflare, entries: {inventory: Invent
         await target.write('POST', path, {...pick(domain, ['domain', 'enabled', 'ciphers', 'minTLS']), zoneId: zone.id}, headers);
       }
       const managed = dashboard.results[`r2/${r.name}/domains/managed`] as {enabled?: boolean} | null;
-      if (managed?.enabled) throw new Error('Public r2.dev URL requires application configuration review for ' + r.name);
+      if (managed?.enabled && !(inventory.env === 'prod' && r.name === 'videos')) {
+        throw new Error('Public r2.dev URL requires application configuration review for ' + r.name);
+      }
+      if (managed?.enabled && inventory.env === 'prod' && r.name === 'videos') {
+        const current = await target.optional<{enabled?: boolean}>(bucket + '/domains/managed', headers);
+        if (current?.enabled) throw new Error('Target videos bucket exposes an unapproved public r2.dev domain');
+      }
     }
   }
 }

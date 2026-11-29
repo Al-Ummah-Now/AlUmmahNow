@@ -20,9 +20,9 @@ test('uses the existing namespace and verifies harmless probes on all five ingre
   const hosts: string[] = [];
   await verifyFreeze([{inventory}], true, async (input, options) => {
     const url = new URL(String(input));
-    if (options?.method !== 'POST') return Response.json({active: true});
-    hosts.push(url.hostname);
-    assert.equal(url.pathname, '/public/maintenance-probe');
+    if (!options?.method) return Response.json({active: true});
+    if (url.pathname === '/public/maintenance-probe') hosts.push(url.hostname);
+    else assert.match(url.pathname, /^\/api\/(admin\/import|videos\/tus)\/__cf_move_probe__$/);
     return Response.json({code: 'maintenance'}, {status: 503, headers: {'Retry-After': '120'}});
   }, async () => {}, 1);
   assert.deepEqual(hosts, controlHosts('qa'));
@@ -109,4 +109,65 @@ test('evidence retention applies a one-year target floor and resumes without cha
   assert.equal(writes, 1);
   assert.deepEqual(rules[0], held);
   assert.deepEqual((rules[1] as {condition: object}).condition, {type: 'Age', maxAgeSeconds: 31_536_000});
+});
+
+test('plain secrets use fresh in-memory values, sync QA CI consumers, and delegate OAuth rotations', async () => {
+  const {rotatePlainSecrets} = await import('./plain-secrets.ts');
+  const writes: Record<string, unknown>[] = [];
+  const requests: string[] = [];
+  const commands: {bin: string; args: string[]; input?: string}[] = [];
+  const cf = new Cloudflare(account, 'fixture', async (input, options) => {
+    const path = new URL(String(input)).pathname;
+    requests.push(path);
+    if (options?.method === 'PUT') writes.push(JSON.parse(String(options.body)));
+    return Response.json({success: true, result: {}});
+  });
+  const plan = {
+    env: 'qa' as const, targetDb: 'd'.repeat(36),
+    fresh: [
+      {worker: 'auth-qa', name: 'SESSION_SECRET'},
+      {worker: 'auth-qa', name: 'TEST_PROMOTE_SECRET', gh: [
+        {repo: 'Al-Ummah-Now/AlUmmahNow', name: 'TEST_PROMOTE_SECRET_QA'},
+        {repo: 'Al-Ummah-Now/AlUmmahNowAuth', name: 'TEST_PROMOTE_SECRET_QA'},
+      ]},
+    ],
+    oauth: [{worker: 'admin-qa', name: 'ADMIN_CLIENT_SECRET', clientId: 'oauth-id', gh: [
+      {repo: 'Al-Ummah-Now/AlUmmahNowAuth', name: 'E2E_ADMIN_CLIENT_SECRET'},
+    ]}],
+  };
+  let generated = 0;
+  const run = (bin: string, args: string[], input?: string) => {commands.push({bin, args, input});};
+  await rotatePlainSecrets(cf, plan, run, () => 'fixture-fresh-' + ++generated);
+  assert.ok(requests.slice(0, 2).every(path => path.endsWith('/settings')));
+  assert.deepEqual(writes, [
+    {name: 'SESSION_SECRET', text: 'fixture-fresh-1', type: 'secret_text'},
+    {name: 'TEST_PROMOTE_SECRET', text: 'fixture-fresh-2', type: 'secret_text'},
+  ]);
+  assert.deepEqual(commands.map(command => command.input), ['fixture-fresh-2', 'fixture-fresh-2', undefined]);
+  assert.deepEqual(commands.at(-1)?.args.slice(-8), [
+    '--client', 'oauth-id', '--grace', '0', '--worker', 'admin-qa:ADMIN_CLIENT_SECRET',
+    '--gh-secret', 'Al-Ummah-Now/AlUmmahNowAuth:E2E_ADMIN_CLIENT_SECRET',
+  ]);
+  assert.doesNotMatch(JSON.stringify(commands.map(command => command.args)), /fixture-fresh/);
+});
+
+test('plain rotations fail before generation if a target Worker is missing', async () => {
+  const {rotatePlainSecrets} = await import('./plain-secrets.ts');
+  const cf = new Cloudflare(account, 'fixture', async () => new Response(null, {status: 404}));
+  await assert.rejects(rotatePlainSecrets(cf, {env: 'prod', targetDb: 'fake', oauth: [],
+    fresh: [{worker: 'target', name: 'SESSION_SECRET'}]}, () => assert.fail('unexpected command'),
+    () => assert.fail('unexpected credential')), /404/);
+});
+
+test('supplementary read token stays scoped to restricted inventory reads', async () => {
+  const {discoveryReader} = await import('./discovery.ts');
+  const base = new Cloudflare(account, 'baseline', undefined, undefined, true);
+  const extra = new Cloudflare(account, 'supplement', undefined, undefined, true);
+  for (const label of ['access', 'alummahnow.net/emailCatchAll', 'alummahnow.net/pageRules', 'alummahnow.net/rulesets', 'alummahnow.net/ruleset/id']) {
+    assert.equal(discoveryReader(base, extra, label), extra);
+    assert.equal(discoveryReader(base, undefined, label), base);
+  }
+  assert.equal(discoveryReader(base, extra, 'r2Storage'), base);
+  assert.equal(discoveryReader(base, extra, 'alummahnow.net/dns'), base);
+  await assert.rejects(extra.write('POST', '/zones', {}), /only permits/);
 });
