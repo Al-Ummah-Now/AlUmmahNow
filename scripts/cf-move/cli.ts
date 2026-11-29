@@ -128,19 +128,23 @@ async function main() {
   if (command === 'state-pull' || command === 'state-push') {
     if (!inActions()) throw new Error('State sync runs in the approved GitHub Actions workflow');
     const target = new Cloudflare(required('CF_MOVE_TARGET_ACCOUNT_ID'), required('CF_MOVE_TARGET_API_TOKEN'));
-    const s3 = await stateClient(target, required('CF_MOVE_TARGET_API_TOKEN'));
     const meta = metaFile(resolve(process.env.RUNNER_TEMP ?? '.'));
-    if (command === 'state-pull') {
-      await ensureStateBucket(target);
-      const count = await pullState(s3, directory, meta, {run: runId(), step: values.step ?? 'unknown', env});
-      log(`Pulled ${count} state files under lock ${runId()}.`);
-    } else {
-      if (!existsSync(meta)) {
-        log('No state was pulled; nothing to push.');
-        return;
+    if (command === 'state-push' && !existsSync(meta)) {
+      log('No state was pulled; nothing to push.');
+      return;
+    }
+    if (command === 'state-pull') await ensureStateBucket(target);
+    const {s3, close} = await stateClient(target, required('CF_MOVE_TARGET_API_TOKEN'), runId(), actionsMask);
+    try {
+      if (command === 'state-pull') {
+        const count = await pullState(s3, directory, meta, {run: runId(), step: values.step ?? 'unknown', env});
+        log(`Pulled ${count} state files under lock ${runId()}.`);
+      } else {
+        const {changed, removed} = await pushState(s3, directory, meta);
+        log(`Pushed state: ${changed} changed, ${removed} removed. Lock released.`);
       }
-      const {changed, removed} = await pushState(s3, directory, meta);
-      log(`Pushed state: ${changed} changed, ${removed} removed. Lock released.`);
+    } finally {
+      await close();
     }
     return;
   }
