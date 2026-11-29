@@ -338,3 +338,50 @@ test('only the address record of a custom domain is generated; apex mail records
   assert.equal(isGenerated({type: 'TXT', name: 'example.net'}, hosts), false);
   assert.equal(isGenerated({type: 'AAAA', name: 'other.example.net'}, hosts), false);
 });
+
+test('Super Slurper runs on the minted R2 Write token; a refused job falls back to rclone', async () => {
+  const { dataCopy } = await import('./copy.ts');
+  const calls: {url: string; method: string; auth: string}[] = [];
+  const original = globalThis.fetch;
+  const json = (result: unknown, status = 200) => new Response(JSON.stringify({success: status < 400, result, errors: status < 400 ? [] : [{code: 10000}]}), {status});
+  globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
+    const full = new URL(String(input));
+    const url = full.origin + full.pathname;
+    const method = init.method ?? 'GET';
+    const auth = new Headers(init.headers).get('authorization') ?? '';
+    calls.push({url, method, auth});
+    if (full.hostname.endsWith('.r2.cloudflarestorage.com')) {
+      return new Response('<ListBucketResult><Contents><Key>a</Key><Size>1</Size><ETag>"x"</ETag></Contents><IsTruncated>false</IsTruncated></ListBucketResult>');
+    }
+    if (url.endsWith('/tokens/permission_groups')) return json([{id: 'g-write', name: 'Workers R2 Storage Write', scopes: ['com.cloudflare.api.account']}]);
+    if (method === 'POST' && url.endsWith(`/accounts/${target}/tokens`)) return json({id: 'minted-id', value: 'minted-value'});
+    if (url.endsWith('/tokens/verify')) return json({id: 'minted-id', status: 'active'});
+    if (url.endsWith('/tokens/minted-id') && method === 'GET') {
+      return json({policies: [{effect: 'allow', resources: {['com.cloudflare.api.account.' + target]: '*'}, permission_groups: [{id: 'g-write'}]}],
+        expires_on: new Date(Date.now() + 3600_000).toISOString()});
+    }
+    if (url.endsWith('/tokens/minted-id') && method === 'DELETE') return json({});
+    if (url.endsWith('/slurper/jobs')) return json(null, 403);
+    throw new Error('unexpected ' + method + ' ' + url);
+  }) as typeof fetch;
+  process.env.CF_MOVE_SOURCE_R2_KEY = 'src-key';
+  process.env.CF_MOVE_SOURCE_R2_SECRET = 'src-secret';
+  const previousPath = process.env.PATH;
+  process.env.PATH = '/nonexistent';
+  const lines: string[] = [];
+  try {
+    const bucket = {kind: 'r2', name: 'media', policy: 'copy', bindings: [], refs: []};
+    await assert.rejects(dataCopy(new Cloudflare(source, 'source-token'), new Cloudflare(target, 'owner-token'), {source: 'source-token', target: 'owner-token'},
+      {env: 'qa', resources: [bucket]} as never, {} as IdMap, temp('slurp'), {final: false, fallback: false, run: '1', log: line => lines.push(line)}),
+      /rclone copy failed/);
+  } finally {
+    globalThis.fetch = original;
+    process.env.PATH = previousPath;
+    delete process.env.CF_MOVE_SOURCE_R2_KEY;
+    delete process.env.CF_MOVE_SOURCE_R2_SECRET;
+  }
+  const slurp = calls.find(call => call.url.endsWith('/slurper/jobs'));
+  assert.equal(slurp?.auth, 'Bearer minted-value', 'the job is created with the minted R2 Write token, not the owner token');
+  assert.ok(lines.some(line => /Super Slurper refused the job \(HTTP 403\); copying with rclone/.test(line)));
+  assert.ok(calls.some(call => call.method === 'DELETE' && call.url.endsWith('/tokens/minted-id')), 'the minted token is revoked');
+});
