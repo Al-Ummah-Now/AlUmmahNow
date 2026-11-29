@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { configFiles, environments, repositories, selections, type Config } from './inventory.ts';
+import { environments, repositories, selections, type Config } from './inventory.ts';
 import type { IdMap } from './provision.ts';
 import { writeJson, writeText } from './files.ts';
 
@@ -48,47 +48,76 @@ export function rewriteConfig(file: string, config: Config, maps: IdMap[], zoneI
   return result;
 }
 
-// These deploy and validation entry points mirror IDs from Wrangler configs.
-const releaseIdFiles: Record<string, string[]> = {
-  AlUmmahNow: [
-    '.github/workflows/release.yml', '.github/workflows/release-e2e.yml', '.github/workflows/seed-qa.yml',
-    'scripts/release/ensure-resources.ts', 'scripts/release/secrets-manifest.ts',
-  ],
-  AlUmmahNowAuth: ['scripts/release/secrets-manifest.ts'],
-  AlUmmahNowCMS: ['scripts/release/envs.ts'],
-  AlUmmahNowUI: ['apps/www/scripts/environments.ts', 'apps/sites/scripts/environments.ts'],
-};
-
 export function replaceReleaseIds(text: string, ids: Record<string, string>) {
   return text.replace(/(?<![\w-])[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}(?![\w-])|(?<![\w-])[a-f0-9]{32}(?![\w-])/gi,
     id => ids[id] ?? id);
 }
 
-export function rewrite(root: string, maps: IdMap[], zoneIds: Record<string, string>, publish: boolean) {
+/** Paths never rewritten: the migration tooling and its maps must keep the source IDs. */
+const untouched = (repo: string, file: string) => repo === 'AlUmmahNow' && file.startsWith('scripts/cf-move/');
+
+export function rewriteText(text: string, ids: Record<string, string>, widgets: Record<string, string>) {
+  let result = replaceReleaseIds(text, ids);
+  for (const [from, to] of Object.entries(widgets)) result = result.replaceAll(from, to);
+  return result;
+}
+
+/**
+ * Builds the held config changes: every tracked text file in the four repos (Wrangler configs, release scripts,
+ * application code with hard-coded zone IDs, docs) has each known source ID replaced by its target ID — the account,
+ * zones, D1, KV, the store and Turnstile sitekeys. Text replacement keeps formatting and comments. Afterwards no
+ * source ID may remain outside scripts/cf-move/.
+ */
+export function plannedChanges(root: string, maps: IdMap[], zoneIds: Record<string, string>) {
   if (environments.some(env => maps.filter(map => map.env === env).length !== 1) ||
       maps.some(map => map.version !== 1 || map.targetAccount !== maps[0].targetAccount ||
         map.sourceAccount !== maps[0].sourceAccount || map.targetAccount === map.sourceAccount)) {
     throw new Error('Config rewrite requires one map per environment for the same account pair');
   }
-  const ids = {...zoneIds, [maps[0].sourceAccount]: maps[0].targetAccount};
+  const ids: Record<string, string> = {...zoneIds, [maps[0].sourceAccount]: maps[0].targetAccount};
+  const widgets: Record<string, string> = {};
   for (const map of maps) {
     for (const [from, to] of Object.entries(map.ids)) {
       if (ids[from] && ids[from] !== to) throw new Error('Conflicting target map for source ID ' + from);
       ids[from] = to;
     }
-  }
-  const filesByRepo = repositories.map(repo => {
-    const files = configFiles(root, repo).flatMap(({file, config}) => {
-      const rewritten = rewriteConfig(file, config, maps, zoneIds);
-      return rewritten ? [{file, text: JSON.stringify(rewritten, null, 2) + '\n'}] : [];
-    });
-    for (const file of releaseIdFiles[repo]) {
-      const prior = readFileSync(join(root, repo, file), 'utf8');
-      const text = replaceReleaseIds(prior, ids);
-      if (text !== prior) files.push({file, text});
+    for (const [from, to] of Object.entries(map.widgets)) {
+      if (widgets[from] && widgets[from] !== to) throw new Error('Conflicting target map for sitekey ' + from);
+      widgets[from] = to;
     }
-    return {repo, files};
+  }
+  const lower = Object.fromEntries(Object.entries(ids).map(([from, to]) => [from.toLowerCase(), to]));
+  const lookup = new Proxy(lower, {get: (rows, key) => typeof key === 'string' ? rows[key.toLowerCase()] : undefined});
+  return repositories.map(repo => {
+    const cwd = join(root, repo);
+    const tracked = execFileSync('git', ['ls-files', '-z'], {cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024}).split('\0').filter(Boolean);
+    const files: {file: string; text: string}[] = [];
+    const leftovers: string[] = [];
+    for (const file of tracked) {
+      if (untouched(repo, file)) continue;
+      const path = join(cwd, file);
+      let buffer: Buffer;
+      try {
+        if (statSync(path).size > 4 * 1024 * 1024) continue;
+        buffer = readFileSync(path);
+      } catch {
+        continue;
+      }
+      if (buffer.includes(0)) continue;
+      const prior = buffer.toString('utf8');
+      const text = rewriteText(prior, lookup, widgets);
+      if (text !== prior) files.push({file, text});
+      const remaining = Object.keys(lower).filter(id => text.toLowerCase().includes(id));
+      if (remaining.length) leftovers.push(file);
+    }
+    return {repo, files, leftovers};
   });
+}
+
+export function rewrite(root: string, maps: IdMap[], zoneIds: Record<string, string>, publish: boolean) {
+  const filesByRepo = plannedChanges(root, maps, zoneIds);
+  const leftovers = filesByRepo.flatMap(({repo, leftovers}) => leftovers.map(file => repo + '/' + file));
+  if (leftovers.length) throw new Error('Source IDs remain after the rewrite in: ' + leftovers.join(', '));
   const branch = 'ops/dedicated-cloudflare-config';
   for (const {repo} of filesByRepo) {
     const cwd = join(root, repo);
@@ -114,14 +143,15 @@ export function rewrite(root: string, maps: IdMap[], zoneIds: Record<string, str
       writeJson(join(cwd, 'scripts/cf-move/id-maps/zones.json'), zoneIds);
       git(['add', 'scripts/cf-move/id-maps']);
     }
-    git(['add', '--', ...files.map(file => file.file)]);
+    if (files.length) git(['add', '--', ...files.map(file => file.file)]);
     git(['-c', 'user.name=meywd', '-c', 'user.email=3499969+meywd@users.noreply.github.com',
       'commit', '--author', author, '-m', title, '-m', trailer]);
     if (publish) {
       git(['push', 'origin', 'HEAD:refs/heads/' + branch]);
       pulls.push(execFileSync('gh', ['pr', 'create', '--repo', 'Al-Ummah-Now/' + repo, '--base', 'main',
         '--head', branch, '--draft', '--title', title, '--body',
-        'Held for the owner-approved Cloudflare migration. Merge during the cutover after the target zones are active.\n\n' + footer],
+        'Held for the owner-approved Cloudflare migration. Do not merge: it merges during the cutover, after the target zones are active.\n\n' +
+        'Every source account, zone, D1, KV, Secrets Store and Turnstile ID in tracked files is replaced by its target ID from scripts/cf-move/id-maps.\n\n' + footer],
       {cwd, encoding: 'utf8'}).trim());
     }
   }

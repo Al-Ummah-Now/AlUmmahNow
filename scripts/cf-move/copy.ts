@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,10 +7,8 @@ import { Cloudflare, segment, sleep } from './cloudflare.ts';
 import { readJson, writeJson } from './files.ts';
 import type { Inventory, Resource } from './inventory.ts';
 import type { IdMap } from './provision.ts';
-
-type Credentials = { accessKeyId: string; secretAccessKey: string };
-type Side = { account: string; credentials: Credentials };
-type Sides = { source: Side; target: Side };
+import { S3, S3Error, deriveS3, r2Endpoint, type S3Credentials, type S3Object } from './s3.ts';
+import { hours, mintAccountToken, r2Read, r2Write, revokeToken, verifyToken } from './tokens.ts';
 
 export function required(name: string): string {
   const value = process.env[name];
@@ -18,25 +16,104 @@ export function required(name: string): string {
   return value;
 }
 
-function r2Sides(source: Cloudflare, target: Cloudflare): Sides {
-  return {
-    source: {account: source.id, credentials: {accessKeyId: required('CF_MOVE_SOURCE_R2_KEY'), secretAccessKey: required('CF_MOVE_SOURCE_R2_SECRET')}},
-    target: {account: target.id, credentials: {accessKeyId: required('CF_MOVE_TARGET_R2_KEY'), secretAccessKey: required('CF_MOVE_TARGET_R2_SECRET')}},
-  };
+type Log = (line: string) => void;
+type Mask = (value: string) => void;
+export const actionsMask: Mask = value => {
+  if (process.env.GITHUB_ACTIONS === 'true') process.stdout.write('::add-mask::' + value + '\n');
+};
+
+export type R2Access = {source: S3Credentials; target: S3Credentials; notes: string[]; release(): Promise<void>};
+
+async function probe(credentials: S3Credentials, account: string, bucket: string, jurisdiction?: string, delay = sleep) {
+  const s3 = new S3(r2Endpoint(account, jurisdiction), credentials);
+  // A freshly minted token can take a few seconds to reach R2.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await s3.list(bucket, '', 1);
+      return;
+    } catch (error) {
+      if (!(error instanceof S3Error) || ![401, 403].includes(error.status) || attempt === 11) throw error;
+      await delay(5_000);
+    }
+  }
 }
 
-function rcloneEnv(sides: Sides, r: Resource) {
+/**
+ * R2 S3 credentials without asking anyone for keys (Cloudflare documents token id + SHA-256 of the value as S3
+ * credentials). Target: a short-lived account token with Workers R2 Storage Write on the new account, minted with
+ * the target token. Source: a short-lived read-only token minted from the source token when it can mint, else
+ * keys derived from the source token itself when it holds R2 read. Explicit CF_MOVE_*_R2_* secrets override.
+ * Minted tokens are revoked by release(). Nothing here is logged.
+ */
+export async function r2Access(source: Cloudflare, sourceToken: string, target: Cloudflare, run: string,
+  probes: {source: Resource; target: Resource}, mask: Mask = actionsMask, lifetimeMs = hours(7)): Promise<R2Access> {
+  const minted: {cf: Cloudflare; id: string}[] = [];
+  const notes: string[] = [];
+  const release = async () => {
+    const failed: string[] = [];
+    for (const {cf, id} of minted.splice(0)) await revokeToken(cf, id).catch(() => failed.push(id));
+    if (failed.length) throw new Error('Could not revoke minted R2 tokens ' + failed.join(', ') + '. Delete them in the dashboard.');
+  };
+  try {
+    let targetKeys: S3Credentials;
+    if (process.env.CF_MOVE_TARGET_R2_KEY && process.env.CF_MOVE_TARGET_R2_SECRET) {
+      targetKeys = {accessKeyId: process.env.CF_MOVE_TARGET_R2_KEY, secretAccessKey: process.env.CF_MOVE_TARGET_R2_SECRET};
+      notes.push('target R2 keys: CF_MOVE_TARGET_R2_* override');
+    } else {
+      const token = await mintAccountToken(target, {name: 'cf-move-r2-target-' + run, groups: [r2Write], lifetimeMs},
+        id => minted.push({cf: target, id}), mask);
+      targetKeys = deriveS3(token);
+      mask(targetKeys.secretAccessKey);
+      notes.push('target R2 keys: derived from a minted Workers R2 Storage Write token (revoked at step end)');
+    }
+    let sourceKeys: S3Credentials | undefined;
+    if (process.env.CF_MOVE_SOURCE_R2_KEY && process.env.CF_MOVE_SOURCE_R2_SECRET) {
+      sourceKeys = {accessKeyId: process.env.CF_MOVE_SOURCE_R2_KEY, secretAccessKey: process.env.CF_MOVE_SOURCE_R2_SECRET};
+      notes.push('source R2 keys: CF_MOVE_SOURCE_R2_* override');
+    }
+    let mintError = '';
+    if (!sourceKeys) {
+      try {
+        const token = await mintAccountToken(source, {name: 'cf-move-r2-source-read-' + run, groups: [r2Read], lifetimeMs},
+          id => minted.push({cf: source, id}), mask);
+        sourceKeys = deriveS3(token);
+        mask(sourceKeys.secretAccessKey);
+        notes.push('source R2 keys: derived from a minted read-only Workers R2 Storage Read token (revoked at step end)');
+      } catch (error) {
+        mintError = error instanceof Error ? error.message : 'unknown';
+      }
+    }
+    if (!sourceKeys) {
+      const info = await verifyToken(source);
+      const derived = deriveS3({id: info.id, value: sourceToken});
+      mask(derived.secretAccessKey);
+      try {
+        await probe(derived, source.id, probes.source.name, probes.source.jurisdiction);
+      } catch (error) {
+        throw new Error('No source R2 access. CLOUDFLARE_API_TOKEN needs "Workers R2 Storage Read" on the source account, ' +
+          'or "Account API Tokens Edit" so the run can mint a read-only token. Mint attempt: ' + mintError +
+          ' Probe: ' + (error instanceof Error ? error.message : 'failed'));
+      }
+      sourceKeys = derived;
+      notes.push('source R2 keys: derived from CLOUDFLARE_API_TOKEN (it could not mint a read-only token)');
+    }
+    await probe(sourceKeys, source.id, probes.source.name, probes.source.jurisdiction);
+    await probe(targetKeys, target.id, probes.target.name, probes.target.jurisdiction);
+    return {source: sourceKeys, target: targetKeys, notes, release};
+  } catch (error) {
+    await release().catch(() => {});
+    throw error;
+  }
+}
+
+function rcloneEnv(access: R2Access, accounts: {source: string; target: string}, r: Resource) {
   const result: NodeJS.ProcessEnv = {...process.env, RCLONE_CONFIG: '/dev/null'};
-  for (const [role, side] of Object.entries(sides) as [string, Side][]) {
+  for (const role of ['source', 'target'] as const) {
     const prefix = 'RCLONE_CONFIG_MOVE_' + role.toUpperCase() + '_';
-    const jurisdiction = r.jurisdiction && r.jurisdiction !== 'default' ? '.' + r.jurisdiction : '';
     Object.assign(result, {
-      [prefix + 'TYPE']: 's3',
-      [prefix + 'PROVIDER']: 'Cloudflare',
-      [prefix + 'REGION']: 'auto',
-      [prefix + 'ENDPOINT']: `https://${side.account}${jurisdiction}.r2.cloudflarestorage.com`,
-      [prefix + 'ACCESS_KEY_ID']: side.credentials.accessKeyId,
-      [prefix + 'SECRET_ACCESS_KEY']: side.credentials.secretAccessKey,
+      [prefix + 'TYPE']: 's3', [prefix + 'PROVIDER']: 'Cloudflare', [prefix + 'REGION']: 'auto',
+      [prefix + 'ENDPOINT']: r2Endpoint(accounts[role], r.jurisdiction),
+      [prefix + 'ACCESS_KEY_ID']: access[role].accessKeyId, [prefix + 'SECRET_ACCESS_KEY']: access[role].secretAccessKey,
     });
   }
   return result;
@@ -50,83 +127,146 @@ function rclone(args: string[], env: NodeJS.ProcessEnv) {
   }
 }
 
-async function sha256Object(path: string, env: NodeJS.ProcessEnv) {
-  const child = spawn('rclone', ['cat', '--', path], {env, stdio: ['ignore', 'pipe', 'ignore']});
-  const completed = new Promise<void>((resolve, reject) => {
-    child.once('error', () => reject(new Error('Unable to start rclone')));
-    child.once('close', code => code === 0 ? resolve() : reject(new Error('rclone object read failed')));
+async function pool<T>(items: T[], size: number, work: (item: T) => Promise<void>) {
+  let next = 0;
+  await Promise.all(Array.from({length: Math.min(size, items.length)}, async () => {
+    while (next < items.length) await work(items[next++]);
+  }));
+}
+
+export type BucketReport = {
+  bucket: string; objects: number; bytes: number; verified: number; verifiedBytes: number;
+  newerThanCopy: number; changedSinceCopy: number; mismatched: number; missing: number; extraTargetObjects: number; verifiedAt: string;
+};
+
+/**
+ * Compares every source object with the target by size and streamed SHA-256. In the final pass (source frozen)
+ * every object must match, and mismatches are repaired once. In the initial pass the source is live: objects
+ * written after the copy started are counted, not failed; anything older that is missing or different fails.
+ */
+async function r2Verify(resource: Resource, access: R2Access, accounts: {source: string; target: string}, directory: string,
+  options: {final: boolean; copyStartedAt: string}, log: Log): Promise<BucketReport> {
+  const src = new S3(r2Endpoint(accounts.source, resource.jurisdiction), access.source);
+  const dst = new S3(r2Endpoint(accounts.target, resource.jurisdiction), access.target);
+  const sourceObjects = await src.list(resource.name);
+  const targetObjects = new Map((await dst.list(resource.name)).map(object => [object.key, object]));
+  const started = Date.parse(options.copyStartedAt);
+  const report: BucketReport = {
+    bucket: resource.name, objects: sourceObjects.length, bytes: 0, verified: 0, verifiedBytes: 0, newerThanCopy: 0,
+    changedSinceCopy: 0, mismatched: 0, missing: 0, extraTargetObjects: 0, verifiedAt: '',
+  };
+  const evidence: {objectKeySha256: string; size: number; contentSha256: string}[] = [];
+  const failures: string[] = [];
+  const recent = (object: S3Object) => Date.parse(object.lastModified) >= started - 60_000;
+  await pool(sourceObjects, 32, async object => {
+    report.bytes += object.size;
+    const existing = targetObjects.get(object.key);
+    targetObjects.delete(object.key);
+    if (!existing) {
+      if (!options.final && recent(object)) {
+        report.newerThanCopy++;
+        return;
+      }
+      if (options.final && resource.policy !== 'preserve') {
+        rclone(['copyto', '--', 'move_source:' + resource.name + '/' + object.key, 'move_target:' + resource.name + '/' + object.key],
+          rcloneEnv(access, accounts, resource));
+      } else {
+        report.missing++;
+        failures.push('missing');
+        return;
+      }
+    }
+    const [from, to] = await Promise.all([src.sha256(resource.name, object.key), dst.sha256(resource.name, object.key)]);
+    if (from.sha256 === to.sha256 && from.size === to.size) {
+      report.verified++;
+      report.verifiedBytes += from.size;
+      if (resource.policy === 'preserve') {
+        evidence.push({objectKeySha256: createHash('sha256').update(object.key).digest('hex'), size: from.size, contentSha256: from.sha256});
+      }
+      return;
+    }
+    if (!options.final && recent(object)) {
+      report.changedSinceCopy++;
+      return;
+    }
+    if (options.final && resource.policy !== 'preserve') {
+      rclone(['copyto', '--ignore-times', '--', 'move_source:' + resource.name + '/' + object.key, 'move_target:' + resource.name + '/' + object.key],
+        rcloneEnv(access, accounts, resource));
+      const again = await dst.sha256(resource.name, object.key);
+      if (again.sha256 === from.sha256 && again.size === from.size) {
+        report.verified++;
+        report.verifiedBytes += from.size;
+        return;
+      }
+    }
+    report.mismatched++;
+    failures.push('mismatch');
   });
-  const hash = createHash('sha256');
-  await Promise.all([completed, (async () => {
-    for await (const chunk of child.stdout) hash.update(chunk);
-  })()]);
-  return hash.digest('hex');
-}
-
-type ObjectInfo = { Path: string; Size: number };
-function listObjects(remote: string, env: NodeJS.ProcessEnv): ObjectInfo[] {
-  return JSON.parse(rclone(['lsjson', '--recursive', '--files-only', '--', remote], env));
-}
-
-async function r2Verify(resource: Resource, sides: Sides, directory: string, repair: boolean) {
-  const env = rcloneEnv(sides, resource);
-  const source = 'move_source:' + resource.name;
-  const target = 'move_target:' + resource.name;
-  const sourceObjects = listObjects(source, env);
-  const targetObjects = new Map(listObjects(target, env).map(object => [object.Path, object]));
-  const evidence = [];
-  let bytes = 0;
-  for (const object of sourceObjects) {
-    const from = source + '/' + object.Path;
-    const to = target + '/' + object.Path;
-    const sourceHash = await sha256Object(from, env);
-    const existing = targetObjects.get(object.Path);
-    let targetHash = existing?.Size === object.Size ? await sha256Object(to, env) : undefined;
-    if (sourceHash !== targetHash && repair && resource.policy !== 'preserve') {
-      rclone(['copyto', '--ignore-times', '--', from, to], env);
-      const result = JSON.parse(rclone(['lsjson', '--stat', '--', to], env)) as ObjectInfo;
-      if (result.Size !== object.Size) throw new Error('R2 target size mismatch in ' + resource.name);
-      targetHash = await sha256Object(to, env);
-    }
-    if (sourceHash !== targetHash) throw new Error('R2 checksum mismatch in ' + resource.name);
-    if (resource.policy === 'preserve') {
-      evidence.push({objectKeySha256: createHash('sha256').update(object.Path).digest('hex'), size: object.Size, contentSha256: sourceHash});
-    }
-    bytes += object.Size;
-    targetObjects.delete(object.Path);
+  report.extraTargetObjects = targetObjects.size;
+  report.verifiedAt = new Date().toISOString();
+  if (resource.policy === 'preserve') writeJson(join(directory, 'evidence-' + resource.name + '.json'), {...report, evidence});
+  log(`R2 ${resource.name}: ${report.verified}/${report.objects} objects verified (${report.verifiedBytes} bytes)` +
+    (report.newerThanCopy || report.changedSinceCopy ? `, ${report.newerThanCopy} new and ${report.changedSinceCopy} changed since the copy started` : '') +
+    (report.extraTargetObjects ? `, ${report.extraTargetObjects} extra in target` : '') +
+    (failures.length ? `, ${report.missing} missing and ${report.mismatched} mismatched` : '') + '.');
+  if (failures.length) throw new Error(`R2 verification failed for ${resource.name}: ${report.missing} missing, ${report.mismatched} mismatched`);
+  if (options.final && report.extraTargetObjects && resource.policy !== 'preserve') {
+    throw new Error('Extra R2 target objects require reconciliation in ' + resource.name);
   }
-  if (targetObjects.size && resource.policy !== 'preserve') throw new Error('Extra R2 target objects require reconciliation in ' + resource.name);
-  const summary = {bucket: resource.name, objects: sourceObjects.length, bytes, extraTargetObjects: targetObjects.size, verifiedAt: new Date().toISOString()};
-  if (resource.policy === 'preserve') writeJson(join(directory, 'evidence-' + resource.name + '.json'), {...summary, evidence});
-  return summary;
+  return report;
 }
 
 type SlurperJob = { id?: string; status?: string; source?: {bucket?: string}; target?: {bucket?: string} };
-async function slurp(target: Cloudflare, sides: Sides, r: Resource, directory: string) {
+type Tracking = { id: string; startedAt: string };
+
+/** Starts (or resumes) one Super Slurper job per non-empty bucket, all in parallel, and waits for all of them. */
+async function slurpAll(target: Cloudflare, access: R2Access, sourceAccount: string, buckets: Resource[], directory: string,
+  log: Log, deadline: number, delay = sleep) {
   const path = target.account + '/slurper/jobs';
-  const tracking = join(directory, 'slurper-' + r.name + '.json');
-  let id: string;
-  if (existsSync(tracking)) {
-    id = readJson<{id: string}>(tracking).id;
-  } else {
-    const job = await target.write<SlurperJob>('POST', path, {
-      overwrite: false,
-      source: {vendor: 'r2', bucket: r.name, jurisdiction: r.jurisdiction, secret: sides.source.credentials},
-      target: {vendor: 'r2', bucket: r.name, jurisdiction: r.jurisdiction, secret: sides.target.credentials},
-    });
-    if (!job?.id) throw new Error('Super Slurper response did not contain a job ID for ' + r.name);
-    id = job.id;
-    writeJson(tracking, {id});
+  const jobs = new Map<string, Tracking>();
+  for (const r of buckets) {
+    const tracking = join(directory, 'slurper-' + r.name + '.json');
+    let state = existsSync(tracking) ? readJson<Tracking>(tracking) : undefined;
+    if (state) {
+      const job = await target.get<SlurperJob>(path + '/' + segment(state.id)).catch(() => undefined);
+      // A job that stopped (for example when its run credentials were revoked) is replaced; overwrite=false skips copied objects.
+      if (!job || ['aborted', 'failed', 'error', 'paused'].includes(job.status?.toLowerCase() ?? '')) state = undefined;
+    }
+    if (!state) {
+      const startedAt = new Date().toISOString();
+      const job = await target.write<SlurperJob>('POST', path, {
+        overwrite: false,
+        source: {vendor: 's3', bucket: r.name, endpoint: r2Endpoint(sourceAccount, r.jurisdiction), region: 'auto',
+          secret: access.source},
+        target: {vendor: 'r2', bucket: r.name, ...(r.jurisdiction ? {jurisdiction: r.jurisdiction} : {}), secret: access.target},
+      });
+      if (!job?.id) throw new Error('Super Slurper response did not contain a job ID for ' + r.name);
+      state = {id: job.id, startedAt};
+      writeJson(tracking, state);
+    }
+    jobs.set(r.name, state);
   }
-  for (let attempt = 0; attempt < 180; attempt++) {
-    const job = await target.get<SlurperJob>(path + '/' + segment(id));
-    if (job.source?.bucket !== r.name || job.target?.bucket !== r.name) throw new Error('Super Slurper job identity mismatch');
-    if (job.status === 'completed') return;
-    if (job.status === 'paused') throw new Error('Super Slurper job is paused for ' + r.name);
-    if (['aborted', 'failed', 'error'].includes(job.status?.toLowerCase() ?? '')) throw new Error('Super Slurper job failed for ' + r.name);
-    await sleep(20_000);
+  log(`Super Slurper: ${jobs.size} jobs running.`);
+  const open = new Set(jobs.keys());
+  while (open.size) {
+    for (const name of [...open]) {
+      const job = await target.get<SlurperJob>(path + '/' + segment(jobs.get(name)!.id));
+      if (job.target?.bucket && job.target.bucket !== name) throw new Error('Super Slurper job identity mismatch');
+      const status = job.status?.toLowerCase() ?? '';
+      if (status === 'completed') {
+        open.delete(name);
+        log(`Super Slurper: ${name} completed.`);
+      } else if (['aborted', 'failed', 'error', 'paused'].includes(status)) {
+        throw new Error(`Super Slurper job ${status} for ${name}`);
+      }
+    }
+    if (!open.size) break;
+    if (Date.now() > deadline) {
+      throw new Error('Super Slurper is still copying ' + [...open].join(', ') + '. Rerun data-copy to resume.');
+    }
+    await delay(30_000);
   }
-  throw new Error('Super Slurper job is unfinished for ' + r.name + '. Resume with the same state directory.');
+  return jobs;
 }
 
 function bindingPath(cf: Cloudflare, id: string) {
@@ -138,68 +278,84 @@ type KvKey = { name: string; expiration?: number; metadata?: unknown };
 function kvKeys(cf: Cloudflare, path: string) {
   return cf.list<KvKey>(path + '/keys', {limit: 1000}, undefined, true);
 }
+/** Keys that expire within this margin are left to expire rather than copied with a TTL KV would reject. */
+const expiryMarginSeconds = 120;
+const live = (key: KvKey, now = Math.floor(Date.now() / 1000)) => !key.expiration || key.expiration > now + expiryMarginSeconds;
+
 async function copyKv(source: Cloudflare, target: Cloudflare, sourceId: string, targetId: string) {
   const src = bindingPath(source, sourceId);
   const dst = bindingPath(target, targetId);
-  const keys = await kvKeys(source, src);
-  const wanted = new Set(keys.map(key => key.name));
-  const deadline = Math.floor(Date.now() / 1000);
+  const keys = (await kvKeys(source, src)).filter(key => live(key));
   for (let offset = 0; offset < keys.length; offset += 25) {
     const batch = [];
     for (const key of keys.slice(offset, offset + 25)) {
-      if (key.expiration && key.expiration <= Math.max(deadline, Math.floor(Date.now() / 1000)) + 60) {
-        throw new Error('A KV key is about to expire. Retry after expiration to preserve absolute TTLs.');
-      }
       const value = await source.kvValue(src + '/values/' + segment(key.name));
       batch.push({key: key.name, value: Buffer.from(value).toString('base64'), base64: true,
         expiration: key.expiration, metadata: key.metadata});
     }
     await target.write('PUT', dst + '/bulk', batch);
   }
-  const current = await kvKeys(target, dst);
-  const actual = new Map(current.map(key => [key.name, key]));
-  if (current.some(key => !wanted.has(key.name))) throw new Error('Extra target KV keys require reconciliation');
-  for (const key of keys) {
-    const stored = actual.get(key.name);
+  // Verify against a fresh source listing: keys that expired meanwhile drop out on both sides.
+  const wanted = new Map((await kvKeys(source, src)).filter(key => live(key)).map(key => [key.name, key]));
+  const actual = new Map((await kvKeys(target, dst)).map(key => [key.name, key]));
+  let verified = 0;
+  for (const [name, key] of wanted) {
+    const stored = actual.get(name);
     if (!stored || stored.expiration !== key.expiration) throw new Error('Target KV key or expiration did not match');
-    const suffix = '/values/' + segment(key.name);
+    const suffix = '/values/' + segment(name);
     const [from, to] = await Promise.all([source.kvValue(src + suffix), target.kvValue(dst + suffix)]);
     if (!Buffer.from(from).equals(Buffer.from(to))) throw new Error('Target KV value failed verification');
+    verified++;
   }
-  return keys.length;
+  for (const [name, key] of actual) {
+    if (!wanted.has(name) && live(key)) throw new Error('Extra target KV keys require reconciliation');
+  }
+  return verified;
 }
 
 type QueryResult = { results: Record<string, unknown>[]; success: boolean };
+async function d1Query(cf: Cloudflare, id: string, sql: string) {
+  const out = await cf.write<QueryResult[]>('POST', cf.account + '/d1/database/' + segment(id) + '/query', {sql});
+  if (!out[0]?.success || !Array.isArray(out[0].results)) throw new Error('D1 query did not complete');
+  return out[0].results;
+}
 async function rowCounts(cf: Cloudflare, id: string) {
-  const path = cf.account + '/d1/database/' + segment(id) + '/query';
-  const query = async (sql: string) => {
-    const out = await cf.write<QueryResult[]>('POST', path, {sql});
-    if (!out[0]?.success || !Array.isArray(out[0].results)) throw new Error('D1 query did not complete');
-    return out[0].results;
-  };
-  const tables = await query("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> '_cf_KV' ORDER BY name");
+  const tables = await d1Query(cf, id, "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name");
   const result: Record<string, number> = {};
   for (const row of tables) {
     const table = String(row.name);
-    const [count] = await query('SELECT COUNT(*) AS n FROM "' + table.replaceAll('"', '""') + '"');
+    const [count] = await d1Query(cf, id, 'SELECT COUNT(*) AS n FROM "' + table.replaceAll('"', '""') + '"');
     if (!Number.isSafeInteger(count?.n)) throw new Error('Invalid D1 row count');
     result[table] = count.n as number;
   }
   return result;
 }
 
+/** Wrangler binary: CF_MOVE_WRANGLER (a path) on GitHub-hosted runners, else the workspace install. */
+export function wranglerCommand(): [string, string[]] {
+  return process.env.CF_MOVE_WRANGLER ? [process.env.CF_MOVE_WRANGLER, []] : ['pnpm', ['exec', 'wrangler']];
+}
+
+/** Last lines of Wrangler's stderr, with anything token-like removed. Arguments never hold secret values. */
+export function wranglerTail(error: unknown) {
+  const stderr = String((error as {stderr?: unknown})?.stderr ?? '');
+  return stderr.split('\n').filter(Boolean).slice(-12).join('\n')
+    .replace(/[A-Za-z0-9_-]{32,}/g, '[redacted]');
+}
+
 function wrangler(args: string[], config: string, account: string, token: string) {
+  const [bin, prefix] = wranglerCommand();
   try {
-    execFileSync('pnpm', ['exec', 'wrangler', ...args, '--config', config], {
-      env: {...process.env, CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, WRANGLER_SEND_METRICS: 'false'},
-      stdio: 'ignore',
+    execFileSync(bin, [...prefix, ...args, '--config', config], {
+      env: {...process.env, CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, WRANGLER_SEND_METRICS: 'false', CI: 'true'},
+      stdio: ['ignore', 'ignore', 'pipe'], maxBuffer: 16 * 1024 * 1024,
     });
-  } catch {
-    throw new Error(`Wrangler ${args.slice(0, 2).join(' ')} failed. Inspect runner configuration and database state.`);
+  } catch (error) {
+    throw new Error(`Wrangler ${args.slice(0, 2).join(' ')} failed.\n${wranglerTail(error)}`);
   }
 }
 
-async function copyD1(r: Resource, source: Cloudflare, target: Cloudflare, map: IdMap, directory: string) {
+async function copyD1(r: Resource, source: Cloudflare, target: Cloudflare, tokens: {source: string; target: string}, map: IdMap, directory: string) {
   const id = r.id!;
   const targetId = map.ids[id];
   if (!targetId) throw new Error('Unmapped D1 database ' + r.name);
@@ -225,9 +381,9 @@ async function copyD1(r: Resource, source: Cloudflare, target: Cloudflare, map: 
     const src = configure('source', source.id, id);
     const dst = configure('target', target.id, targetId);
     const dump = join(temp, 'snapshot.sql');
-    wrangler(['d1', 'export', r.name, '--remote', '--skip-confirmation', '--output', dump], src, source.id, required('CF_MOVE_SOURCE_API_TOKEN'));
+    wrangler(['d1', 'export', 'DB', '--remote', '--skip-confirmation', '--output', dump], src, source.id, tokens.source);
     writeJson(marker, {source: before, verified: false});
-    wrangler(['d1', 'execute', r.name, '--remote', '--yes', '--file', dump], dst, target.id, required('CF_MOVE_TARGET_API_TOKEN'));
+    wrangler(['d1', 'execute', 'DB', '--remote', '--yes', '--file', dump], dst, target.id, tokens.target);
     const after = await rowCounts(target, targetId);
     if (!same(after, before) || !same(await rowCounts(source, id), before)) {
       throw new Error('D1 row-count mismatch for ' + r.name);
@@ -239,25 +395,86 @@ async function copyD1(r: Resource, source: Cloudflare, target: Cloudflare, map: 
   }
 }
 
-export async function dataCopy(source: Cloudflare, target: Cloudflare, i: Inventory, map: IdMap,
-  directory: string, options: {final: boolean; fallback: boolean}) {
-  const sides = r2Sides(source, target);
-  const verify = [];
-  for (const r of i.resources) {
-    if (r.kind === 'r2') {
-      if (options.fallback) {
-        rclone(['copy', '--ignore-existing', '--', 'move_source:' + r.name, 'move_target:' + r.name], rcloneEnv(sides, r));
-      } else {
-        await slurp(target, sides, r, directory);
+export type CopyOptions = {final: boolean; fallback: boolean; run: string; log?: Log; deadlineMinutes?: number};
+
+export async function dataCopy(source: Cloudflare, target: Cloudflare, tokens: {source: string; target: string}, i: Inventory, map: IdMap,
+  directory: string, options: CopyOptions) {
+  const log = options.log ?? (line => void process.stdout.write(line + '\n'));
+  const deadline = Date.now() + (options.deadlineMinutes ?? 300) * 60_000;
+  const buckets = i.resources.filter(r => r.kind === 'r2');
+  const verify: unknown[] = [];
+  const accounts = {source: source.id, target: target.id};
+  if (buckets.length) {
+    const access = await r2Access(source, tokens.source, target, options.run, {source: buckets[0], target: buckets[0]});
+    for (const note of access.notes) log(note);
+    try {
+      const nonEmpty: Resource[] = [];
+      for (const r of buckets) {
+        const src = new S3(r2Endpoint(source.id, r.jurisdiction), access.source);
+        if ((await src.list(r.name, '', 1)).length) nonEmpty.push(r);
       }
-      verify.push(await r2Verify(r, sides, directory, options.final));
-    }
-    if (options.final && r.kind === 'd1' && r.policy === 'copy') {
-      verify.push({database: r.name, tables: await copyD1(r, source, target, map, directory)});
-    }
-    if (options.final && r.kind === 'kv' && r.policy === 'copy') {
-      verify.push({namespace: r.name, keys: await copyKv(source, target, r.id!, map.ids[r.id!])});
+      log(`R2: ${nonEmpty.length} of ${buckets.length} buckets hold objects.`);
+      let started: Map<string, Tracking>;
+      if (options.fallback) {
+        started = new Map();
+        for (const r of nonEmpty) {
+          started.set(r.name, {id: 'rclone', startedAt: new Date().toISOString()});
+          rclone(['copy', '--ignore-existing', '--transfers', '16', '--', 'move_source:' + r.name, 'move_target:' + r.name], rcloneEnv(access, accounts, r));
+        }
+      } else {
+        started = await slurpAll(target, access, source.id, nonEmpty, directory, log, deadline);
+      }
+      for (const r of buckets) {
+        const copyStartedAt = started.get(r.name)?.startedAt ?? new Date().toISOString();
+        verify.push(await r2Verify(r, access, accounts, directory, {final: options.final, copyStartedAt}, log));
+      }
+    } finally {
+      await access.release();
     }
   }
-  writeJson(join(directory, 'verified-data.json'), {sourceAccount: source.id, targetAccount: target.id, env: i.env, final: options.final, verify});
+  for (const r of i.resources) {
+    if (options.final && r.kind === 'd1' && r.policy === 'copy') {
+      verify.push({database: r.name, tables: await copyD1(r, source, target, tokens, map, directory)});
+      log(`D1 ${r.name}: row counts match.`);
+    }
+    if (options.final && r.kind === 'kv' && r.policy === 'copy') {
+      const keys = await copyKv(source, target, r.id!, map.ids[r.id!]);
+      verify.push({namespace: r.name, keys});
+      log(`KV ${r.name}: ${keys} keys verified.`);
+    }
+  }
+  const report = {sourceAccount: source.id, targetAccount: target.id, env: i.env, final: options.final, verify};
+  writeJson(join(directory, 'verified-data.json'), report);
+  return report;
+}
+
+/**
+ * After a rehearsal: empties the target D1 databases and KV namespaces the final pass filled, so the real cutover
+ * starts from empty destinations. R2 copies stay (the final pass is incremental). Target only.
+ */
+export async function resetTargetCopies(target: Cloudflare, i: Inventory, map: IdMap, log: Log) {
+  for (const r of i.resources) {
+    if (r.kind === 'd1' && r.policy === 'copy') {
+      const id = map.ids[r.id!];
+      if (!id) throw new Error('Unmapped D1 database ' + r.name);
+      const objects = await d1Query(target, id,
+        "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND type IN ('view','trigger','table')");
+      const quote = (name: unknown) => '"' + String(name).replaceAll('"', '""') + '"';
+      const order = ['trigger', 'view', 'table'];
+      const statements = objects.sort((a, b) => order.indexOf(String(a.type)) - order.indexOf(String(b.type)))
+        .map(row => `DROP ${String(row.type).toUpperCase()} IF EXISTS ${quote(row.name)};`);
+      if (statements.length) await d1Query(target, id, 'PRAGMA defer_foreign_keys = on; ' + statements.join(' '));
+      if (Object.keys(await rowCounts(target, id)).length) throw new Error('Target D1 reset did not complete for ' + r.name);
+      log(`Reset target D1 ${r.name} (${statements.length} objects dropped).`);
+    }
+    if (r.kind === 'kv' && r.policy === 'copy') {
+      const id = map.ids[r.id!];
+      const path = bindingPath(target, id);
+      const keys = await kvKeys(target, path);
+      for (let offset = 0; offset < keys.length; offset += 1000) {
+        await target.write('POST', path + '/bulk/delete', keys.slice(offset, offset + 1000).map(key => key.name));
+      }
+      log(`Reset target KV ${r.name} (${keys.length} keys deleted).`);
+    }
+  }
 }

@@ -10,11 +10,14 @@ on:
         options:
           - inventory
           - provision
-          - config-rewrite
+          - zones
           - secrets-relay
           - data-copy
+          - dns-review
           - dns-prepare
+          - config-rewrite
           - freeze/drain
+          - rehearsal
           - cutover
           - retire
       env:
@@ -23,20 +26,14 @@ on:
         type: choice
         options: [qa, stage, prod]
       dry_run:
-        description: Print the plan without API calls
+        description: Print the plan without changes
         required: true
         default: true
         type: boolean
       confirm:
-        description: APPLY <step> <env> or RETIRE retire <env> for mutations
+        description: APPLY <step> <env> or RETIRE retire <env> for mutations (inventory needs none)
         required: false
         type: string
-
-      persist_inventory:
-        description: Save a private source snapshot on the protected runner
-        required: false
-        default: false
-        type: boolean
       copy_mode:
         description: Data copy mode. Cutover always uses the final pass.
         required: true
@@ -57,11 +54,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  inventory:
-    name: Inventory or offline plan
-    if: github.ref == 'refs/heads/main' && ((inputs.dry_run && inputs.step != 'secrets-relay') || (!inputs.dry_run && inputs.step == 'inventory' && !inputs.persist_inventory))
+  plan:
+    name: Offline plan
+    # Config-only plans: no credentials, no API calls. Plans that need the private state run in the job below.
+    if: github.ref == 'refs/heads/main' && inputs.dry_run && inputs.step != 'secrets-relay' && inputs.step != 'dns-review'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,160 +89,113 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
-      - name: Run requested step
+      - name: Print plan
         working-directory: AlUmmahNow
         env:
           MOVE_STEP: ${{ inputs.step }}
           MOVE_ENV: ${{ inputs.env }}
-          DRY_RUN: ${{ inputs.dry_run }}
           COPY_MODE: ${{ inputs.copy_mode }}
           USE_RCLONE: ${{ inputs.rclone }}
-          CF_MOVE_SOURCE_API_TOKEN: ${{ inputs.step == 'inventory' && !inputs.dry_run && (secrets.CF_MOVE_SOURCE_READ_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN || secrets.CF_MOVE_SOURCE_READ_TOKEN) || '' }}
-          CF_MOVE_SOURCE_READ_TOKEN: ${{ inputs.step == 'inventory' && !inputs.dry_run && secrets.CF_MOVE_SOURCE_READ_TOKEN || '' }}
-          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ inputs.step == 'inventory' && !inputs.dry_run && (secrets.CF_MOVE_SOURCE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID) || '' }}
         run: |
           set -euo pipefail
-          if [[ "$DRY_RUN" == "true" ]]; then
-            flags=()
-            if [[ "$MOVE_STEP" == "data-copy" && "$COPY_MODE" == "final" ]]; then flags+=(--final); fi
-            if [[ "$USE_RCLONE" == "true" ]]; then flags+=(--rclone); fi
-            node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts "$MOVE_STEP" --env "$MOVE_ENV" --dry-run "${flags[@]}"
-          else
-            node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts inventory --env "$MOVE_ENV" --dashboard
-          fi
-      - name: Publish redacted inventory
-        if: inputs.step == 'inventory' && !inputs.dry_run
-        uses: actions/upload-artifact@v4
-        with:
-          name: cf-move-inventory-${{ inputs.env }}
-          path: |
-            AlUmmahNow/.cf-move/*/inventory.json
-            AlUmmahNow/.cf-move/*/checklist.md
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
+          flags=()
+          if [[ "$MOVE_STEP" == "data-copy" && "$COPY_MODE" == "final" ]]; then flags+=(--final); fi
+          if [[ "$USE_RCLONE" == "true" ]]; then flags+=(--rclone); fi
+          node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts "$MOVE_STEP" --env "$MOVE_ENV" --dry-run --repos-dir .. "${flags[@]}"
 
-  credentials:
-    name: Check configured migration account secrets
-    if: github.ref == 'refs/heads/main' && !inputs.dry_run && inputs.step != 'inventory'
+  run:
+    name: Run with private state
+    # GitHub-hosted. Private state (snapshots, ID maps, relay records, journal) lives in the R2 bucket
+    # al-ummah-now-cf-move-state in the target account; the job pulls it under a lock and pushes it back.
+    # Source credentials are CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID until the CI flip; CF_MOVE_SOURCE_* override.
+    if: >-
+      github.ref == 'refs/heads/main' && inputs.step != 'config-rewrite' && (
+        (inputs.dry_run && (inputs.step == 'secrets-relay' || inputs.step == 'dns-review')) ||
+        (!inputs.dry_run && inputs.step == 'inventory') ||
+        (!inputs.dry_run && inputs.step != 'retire' && inputs.confirm == format('APPLY {0} {1}', inputs.step, inputs.env)) ||
+        (!inputs.dry_run && inputs.step == 'retire' && inputs.confirm == format('RETIRE retire {0}', inputs.env)))
+    environment: cloudflare-account-move
     runs-on: ubuntu-latest
-    steps:
-      - name: Confirm required account credentials exist
-        env:
-          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
-          CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
-          CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
-          CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
-        run: |
-          set -euo pipefail
-          : "${CF_MOVE_TARGET_API_TOKEN:?configure CF_MOVE_TARGET_API_TOKEN}"
-          : "${CF_MOVE_TARGET_ACCOUNT_ID:?configure CF_MOVE_TARGET_ACCOUNT_ID}"
-          [[ "$CF_MOVE_TARGET_ACCOUNT_ID" != "$CF_MOVE_SOURCE_ACCOUNT_ID" ]]
-          : "${CF_MOVE_SOURCE_API_TOKEN:?configure CF_MOVE_SOURCE_API_TOKEN}"
-          : "${CF_MOVE_SOURCE_ACCOUNT_ID:?configure CF_MOVE_SOURCE_ACCOUNT_ID}"
-
-  capture-private:
-    name: Capture private source snapshot
-    if: github.ref == 'refs/heads/main' && !inputs.dry_run && inputs.step == 'inventory' && inputs.persist_inventory
-    environment: cloudflare-account-move
-    runs-on: [self-hosted, cf-move]
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: AlUmmahNow
-          persist-credentials: false
-      - name: Read source and save protected snapshot
-        working-directory: AlUmmahNow
-        env:
-          MOVE_ENV: ${{ inputs.env }}
-          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
-          CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_READ_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN || secrets.CF_MOVE_SOURCE_READ_TOKEN }}
-          CF_MOVE_SOURCE_READ_TOKEN: ${{ secrets.CF_MOVE_SOURCE_READ_TOKEN }}
-          CF_MOVE_STATE_DIR: ${{ vars.CF_MOVE_STATE_DIR }}
-          CF_MOVE_REPOS_DIR: ${{ vars.CF_MOVE_REPOS_DIR }}
-          CF_MOVE_PERSIST_RAW_INVENTORY: 'yes'
-        run: |
-          set -euo pipefail
-          [[ "$CF_MOVE_STATE_DIR" = /* && -d "$CF_MOVE_STATE_DIR" && -O "$CF_MOVE_STATE_DIR" ]]
-          [[ "$CF_MOVE_REPOS_DIR" = /* && -d "$CF_MOVE_REPOS_DIR" ]]
-          node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts inventory --env "$MOVE_ENV" --dashboard
-
-  relay-plan:
-    name: Secrets relay dry run on the protected runner
-    # The binding list comes from the private source snapshot, which only the protected runner holds.
-    # Reads local files only: no credentials, no API calls, no deploys.
-    if: github.ref == 'refs/heads/main' && inputs.dry_run && inputs.step == 'secrets-relay'
-    environment: cloudflare-account-move
-    runs-on: [self-hosted, cf-move]
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: AlUmmahNow
-          persist-credentials: false
-      - name: Print the relay binding list and plan
-        working-directory: AlUmmahNow
-        env:
-          MOVE_ENV: ${{ inputs.env }}
-          CF_MOVE_STATE_DIR: ${{ vars.CF_MOVE_STATE_DIR }}
-          CF_MOVE_REPOS_DIR: ${{ vars.CF_MOVE_REPOS_DIR }}
-        run: |
-          set -euo pipefail
-          node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts secrets-relay --env "$MOVE_ENV" --dry-run
-
-  apply:
-    name: Apply on approved migration runner
-    needs: credentials
-    if: github.ref == 'refs/heads/main' && !inputs.dry_run && inputs.step != 'inventory' && ((inputs.step != 'retire' && inputs.confirm == format('APPLY {0} {1}', inputs.step, inputs.env)) || (inputs.step == 'retire' && inputs.confirm == format('RETIRE retire {0}', inputs.env)))
-    environment: cloudflare-account-move
-    runs-on: [self-hosted, cf-move]
     timeout-minutes: 360
+    env:
+      CF_MOVE_REPOS_DIR: ${{ github.workspace }}
+      MOVE_STEP: ${{ inputs.step }}
+      MOVE_ENV: ${{ inputs.env }}
     steps:
-      - name: Validate credentials and protected state
+      - name: Check credentials
         env:
-          CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
-          CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
+          CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
-          CF_MOVE_STATE_DIR: ${{ vars.CF_MOVE_STATE_DIR }}
+          CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
         run: |
+          echo "CF_MOVE_STATE_DIR=$RUNNER_TEMP/cf-move-state" >> "$GITHUB_ENV"
           set -euo pipefail
           : "${CF_MOVE_TARGET_API_TOKEN:?configure CF_MOVE_TARGET_API_TOKEN}"
           : "${CF_MOVE_TARGET_ACCOUNT_ID:?configure CF_MOVE_TARGET_ACCOUNT_ID}"
-          [[ "$CF_MOVE_TARGET_ACCOUNT_ID" != "$CF_MOVE_SOURCE_ACCOUNT_ID" ]]
-          : "${CF_MOVE_SOURCE_API_TOKEN:?configure CF_MOVE_SOURCE_API_TOKEN}"
-          : "${CF_MOVE_SOURCE_ACCOUNT_ID:?configure CF_MOVE_SOURCE_ACCOUNT_ID}"
-          [[ "$CF_MOVE_STATE_DIR" = /* && -d "$CF_MOVE_STATE_DIR" && -O "$CF_MOVE_STATE_DIR" ]]
-      - name: Validate relay deploy credentials
-        if: inputs.step == 'secrets-relay'
-        env:
-          CF_MOVE_SOURCE_DEPLOY_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CF_MOVE_SOURCE_DEPLOY_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          : "${CF_MOVE_SOURCE_DEPLOY_API_TOKEN:?configure CLOUDFLARE_API_TOKEN}"
-          # The relay must deploy into the source. After the CI credential switch these point at the target.
-          [[ "$CF_MOVE_SOURCE_DEPLOY_ACCOUNT_ID" == "$CF_MOVE_SOURCE_ACCOUNT_ID" ]]
+          if [[ -z "$CF_MOVE_SOURCE_API_TOKEN" ]]; then : "${CLOUDFLARE_API_TOKEN:?configure CLOUDFLARE_API_TOKEN}"; fi
       - uses: actions/checkout@v4
         with:
           path: AlUmmahNow
           persist-credentials: false
-      - name: Apply confirmed step
+      - uses: actions/checkout@v4
+        with:
+          repository: Al-Ummah-Now/AlUmmahNowAuth
+          ref: main
+          token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
+          path: AlUmmahNowAuth
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Al-Ummah-Now/AlUmmahNowCMS
+          ref: main
+          token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
+          path: AlUmmahNowCMS
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Al-Ummah-Now/AlUmmahNowUI
+          ref: main
+          token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
+          path: AlUmmahNowUI
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Install Wrangler and rclone
+        if: contains(fromJSON('["secrets-relay","data-copy","freeze/drain","rehearsal","cutover","retire"]'), inputs.step) && !inputs.dry_run
+        run: |
+          set -euo pipefail
+          # The lockfile's Wrangler, outside the workspace (no private registry needed). No credentials in this step.
+          npm install --prefix "$RUNNER_TEMP/wrangler" --no-audit --no-fund wrangler@4.108.0 >/dev/null
+          echo "CF_MOVE_WRANGLER=$RUNNER_TEMP/wrangler/node_modules/.bin/wrangler" >> "$GITHUB_ENV"
+          sudo apt-get install -y -qq rclone >/dev/null
+      - name: Pull state
+        id: pull
         working-directory: AlUmmahNow
         env:
-          MOVE_STEP: ${{ inputs.step }}
-          MOVE_ENV: ${{ inputs.env }}
+          CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+          CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
+          CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
+        run: node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts state-pull --env "$MOVE_ENV" --step "$MOVE_STEP"
+      - name: Run step
+        working-directory: AlUmmahNow
+        env:
+          CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+          CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
+          CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
           MOVE_CONFIRM: ${{ inputs.confirm }}
           COPY_MODE: ${{ inputs.copy_mode }}
           USE_RCLONE: ${{ inputs.rclone }}
-          CF_MOVE_STATE_DIR: ${{ vars.CF_MOVE_STATE_DIR }}
-          CF_MOVE_REPOS_DIR: ${{ vars.CF_MOVE_REPOS_DIR }}
-          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
-          CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
-          CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
-          CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CF_MOVE_SOURCE_R2_KEY: ${{ secrets.CF_MOVE_SOURCE_R2_KEY }}
           CF_MOVE_SOURCE_R2_SECRET: ${{ secrets.CF_MOVE_SOURCE_R2_SECRET }}
           CF_MOVE_TARGET_R2_KEY: ${{ secrets.CF_MOVE_TARGET_R2_KEY }}
@@ -256,15 +207,15 @@ jobs:
           CF_MOVE_INTERNAL_API_KEY_QA: ${{ secrets.CF_MOVE_INTERNAL_API_KEY_QA }}
           CF_MOVE_INTERNAL_API_KEY_STAGE: ${{ secrets.CF_MOVE_INTERNAL_API_KEY_STAGE }}
           CF_MOVE_INTERNAL_API_KEY_PROD: ${{ secrets.CF_MOVE_INTERNAL_API_KEY_PROD }}
-          CF_MOVE_SOURCE_DEPLOY_API_TOKEN: ${{ inputs.step == 'secrets-relay' && secrets.CLOUDFLARE_API_TOKEN || '' }}
-          CF_MOVE_SOURCE_DEPLOY_ACCOUNT_ID: ${{ inputs.step == 'secrets-relay' && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
         run: |
           set -euo pipefail
+          if [[ "$DRY_RUN" == "true" ]]; then
+            node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts "$MOVE_STEP" --env "$MOVE_ENV" --dry-run
+            exit 0
+          fi
           if [[ "$MOVE_STEP" == "secrets-relay" ]]; then
             # Per-run relay keys: generated here, masked before first use, handed to the CLI through the
             # environment and to the Workers through a removed temp file. They never touch disk otherwise.
-            # The CLI also mints a 2-hour target token limited to Secrets Store writes for the relay Worker
-            # (masked, verified, revoked when the step ends). It never hands the relay the migration token.
             random_hex() { node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))'; }
             CF_MOVE_RELAY_DIGEST_KEY="$(random_hex)"
             echo "::add-mask::$CF_MOVE_RELAY_DIGEST_KEY"
@@ -277,33 +228,45 @@ jobs:
           if [[ "$USE_RCLONE" == "true" ]]; then flags+=(--rclone); fi
           node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts \
             "$MOVE_STEP" --env "$MOVE_ENV" --confirm "$MOVE_CONFIRM" "${flags[@]}"
-      - name: Clean up relay Workers and token
-        # Backstop when the apply step died before its own cleanup: deletes any relay Worker and revokes any
-        # relay token recorded in the state directory. A no-op when the step cleaned up after itself.
-        if: always() && inputs.step == 'secrets-relay'
+      - name: Clean up temporary Workers and tokens
+        # Backstop when the step died before its own cleanup: deletes relay and proxy Workers and revokes a relay
+        # token recorded in state. A no-op when the step cleaned up after itself.
+        if: always() && steps.pull.outcome == 'success' && !inputs.dry_run
         working-directory: AlUmmahNow
         env:
-          MOVE_ENV: ${{ inputs.env }}
-          MOVE_CONFIRM: ${{ inputs.confirm }}
-          CF_MOVE_STATE_DIR: ${{ vars.CF_MOVE_STATE_DIR }}
-          CF_MOVE_REPOS_DIR: ${{ vars.CF_MOVE_REPOS_DIR }}
-          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
-          CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
           CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
           CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
-          CF_MOVE_SOURCE_DEPLOY_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CF_MOVE_SOURCE_DEPLOY_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
+          CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
         run: |
           set -euo pipefail
-          if [[ ! -f "$CF_MOVE_STATE_DIR/secrets-relay/pending.json" ]]; then exit 0; fi
-          node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts \
-            secrets-relay --env "$MOVE_ENV" --confirm "$MOVE_CONFIRM" --cleanup
+          if [[ ! -f "$CF_MOVE_STATE_DIR/secrets-relay/pending.json" ]] && ! ls "$CF_MOVE_STATE_DIR"/proxy/pending-*.json >/dev/null 2>&1; then exit 0; fi
+          node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts cleanup --env "$MOVE_ENV"
+      - name: Push state
+        if: always() && steps.pull.outcome == 'success'
+        working-directory: AlUmmahNow
+        env:
+          CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+          CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+        run: node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts state-push --env "$MOVE_ENV"
+      - name: Publish redacted outputs
+        # IDs, counts and names only: the redacted inventory, ID and zone maps, copy and rehearsal reports.
+        if: always() && steps.pull.outcome == 'success' && !inputs.dry_run
+        uses: actions/upload-artifact@v4
+        with:
+          name: cf-move-${{ inputs.step == 'freeze/drain' && 'freeze' || inputs.step }}-${{ inputs.env }}
+          path: AlUmmahNow/.cf-move/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 30
       - name: Publish secrets relay report
-        if: always() && inputs.step == 'secrets-relay'
+        if: always() && inputs.step == 'secrets-relay' && !inputs.dry_run
         uses: actions/upload-artifact@v4
         with:
           # Names, relay status and match booleans only. No values and no digests.
           name: cf-move-secrets-relay-${{ inputs.env }}
-          path: ${{ vars.CF_MOVE_STATE_DIR }}/secrets-relay/report.json
+          path: ${{ runner.temp }}/cf-move-state/secrets-relay/report.json
           if-no-files-found: ignore
           retention-days: 30

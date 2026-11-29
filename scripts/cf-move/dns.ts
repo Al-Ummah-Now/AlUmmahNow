@@ -1,14 +1,16 @@
 import { Cloudflare, segment, sleep } from './cloudflare.ts';
-import type { Dashboard, Item } from './discovery.ts';
+import { classifyIssues, managedRulesetIds, type Dashboard, type Item, type Resolutions } from './discovery.ts';
 import { ensureNamed, pick, requireId } from './provision.ts';
 import { zones } from './inventory.ts';
 
 export type ZoneMap = Record<string, {name: string; id: string}>;
-type DnsReview = {
+export type DnsReview = {
   skipRecords: string[];
   allowPlaceholderRecords?: string[];
   skipRulesets: string[];
   skipPageRules: string[];
+  /** Reviewed resolutions for discovery issues that readable data cannot settle, keyed by issue label. */
+  resolutions?: Resolutions;
 };
 
 export async function selectedZones(target: Cloudflare) {
@@ -32,21 +34,34 @@ function identical(a: Item, b: Item) {
   return Object.keys(a).every(key => stable(a[key]) === stable(b[key]));
 }
 
-export async function prepareDns(target: Cloudflare, snapshots: Dashboard[], review: DnsReview): Promise<ZoneMap> {
-  if (snapshots.some(d => d.issues.length || d.sourceAccount === target.id)) {
-    throw new Error('DNS preparation requires complete snapshots from a distinct source account');
-  }
-  const results = snapshots[0].results;
+/** Creates or reuses the six target zones as pending (a pending zone does not affect the live source zone). */
+export async function ensureZones(target: Cloudflare, snapshot: Dashboard): Promise<ZoneMap> {
+  if (snapshot.sourceAccount === target.id) throw new Error('Zones must be prepared in a distinct target account');
   const records = await selectedZones(target);
   const map: ZoneMap = {};
   for (const name of zones) {
     const row = await ensureNamed(records, 'name', name, () =>
       target.write('POST', '/zones', {name, account: {id: target.id}, type: 'full'}));
     if (row.status !== 'pending' && row.status !== 'initializing') throw new Error('Expected pending target zone: ' + name);
-    const id = requireId(row, 'id');
-    const source = (results.zones as Item[]).find(zone => zone.name === name);
+    const source = (snapshot.results.zones as Item[]).find(zone => zone.name === name);
     if (!source) throw new Error('Missing source zone ' + name);
-    map[requireId(source, 'id')] = {name, id};
+    map[requireId(source, 'id')] = {name, id: requireId(row, 'id')};
+  }
+  return map;
+}
+
+export async function prepareDns(target: Cloudflare, snapshots: Dashboard[], review: DnsReview): Promise<ZoneMap> {
+  if (snapshots.some(d => d.sourceAccount === target.id)) throw new Error('DNS preparation requires a distinct source account');
+  const open = snapshots.flatMap(d => classifyIssues(d, review.resolutions).open.map(issue => issue.label));
+  if (open.length) throw new Error('DNS preparation requires every discovery issue resolved. Open: ' + [...new Set(open)].join(', '));
+  const results = snapshots[0].results;
+  const managed = managedRulesetIds(snapshots[0]);
+  const map = await ensureZones(target, snapshots[0]);
+  const records = await selectedZones(target);
+  for (const name of zones) {
+    const row = records.find(zone => zone.name === name);
+    if (!row) throw new Error('Target zone disappeared: ' + name);
+    const id = requireId(row, 'id');
     const path = '/zones/' + segment(id);
     const generated = new Set<string>();
     for (const snapshot of snapshots) {
@@ -75,8 +90,10 @@ export async function prepareDns(target: Cloudflare, snapshots: Dashboard[], rev
       const created = await target.write<Item>('POST', path + '/dns_records', data);
       dns.push(created);
     }
-    const pageRules = await target.list<Item>(path + '/pagerules', {per_page: 50});
-    for (const rule of results[name + '/pageRules'] as Item[]) {
+    const sourcePageRules = results[name + '/pageRules'];
+    // Unreadable page rules reach this point only with a reviewed resolution ("none in effect").
+    const pageRules = Array.isArray(sourcePageRules) && sourcePageRules.length ? await target.list<Item>(path + '/pagerules', {per_page: 50}) : [];
+    for (const rule of (Array.isArray(sourcePageRules) ? sourcePageRules : []) as Item[]) {
       if (review.skipPageRules.includes(String(rule.id))) continue;
       const payload = pick(rule, ['targets', 'actions', 'priority', 'status']);
       if (pageRules.some(row => identical(payload, row))) continue;
@@ -84,12 +101,10 @@ export async function prepareDns(target: Cloudflare, snapshots: Dashboard[], rev
       pageRules.push(await target.write<Item>('POST', path + '/pagerules', payload));
     }
     for (const ruleset of results[name + '/rulesets'] as Item[]) {
-      if (ruleset.kind === 'managed' || review.skipRulesets.includes(String(ruleset.id))) continue;
+      if (ruleset.kind === 'managed' || managed.has(String(ruleset.id)) || review.skipRulesets.includes(String(ruleset.id))) continue;
       const details = results[name + '/ruleset/' + ruleset.id] as Item;
-      const rules = details.rules as Item[];
-      if (ruleset.kind !== 'zone' || !Array.isArray(rules) ||
-          rules.some(rule => ['execute', 'skip', 'redirect'].includes(String(rule.action)) &&
-            /"(id|ruleset|rulesets|list_id)"\s*:/.test(JSON.stringify(rule.action_parameters ?? {})))) {
+      const rules = details?.rules as Item[];
+      if (ruleset.kind !== 'zone' || !Array.isArray(rules) || rules.some(rule => !portableReferences(rule, managed))) {
         throw new Error('Ruleset dependencies require a target-specific mapping in ' + name);
       }
       const entry = path + '/rulesets/phases/' + segment(String(ruleset.phase)) + '/entrypoint';
@@ -114,6 +129,20 @@ export async function prepareDns(target: Cloudflare, snapshots: Dashboard[], rev
     }
   }
   return map;
+}
+
+/** Execute/skip rules may reference Cloudflare-managed rulesets (catalog IDs are the same in every account), not lists or custom rulesets. */
+export function portableReferences(rule: Item, managed: Set<string>) {
+  if (!['execute', 'skip', 'redirect'].includes(String(rule.action))) return true;
+  const params = (rule.action_parameters ?? {}) as Item;
+  const text = JSON.stringify(params);
+  if (/"list_id"\s*:/.test(text) || (rule.action === 'redirect' && /"(id|ruleset|rulesets)"\s*:/.test(text))) return false;
+  const ids: string[] = [];
+  if (typeof params.id === 'string') ids.push(params.id);
+  if (typeof params.ruleset === 'string') ids.push(params.ruleset);
+  if (Array.isArray(params.rulesets)) ids.push(...params.rulesets.map(String));
+  if (params.rules && typeof params.rules === 'object') ids.push(...Object.keys(params.rules as Item));
+  return ids.every(id => id === 'current' || managed.has(id));
 }
 
 export async function activateSaas(target: Cloudflare, snapshot: Dashboard, zoneMap: ZoneMap, delay = sleep, maxAttempts = 20) {

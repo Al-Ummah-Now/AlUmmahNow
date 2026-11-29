@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { Cloudflare } from './cloudflare.ts';
+import { classifyIssues, type Dashboard } from './discovery.ts';
+import { portableReferences } from './dns.ts';
+import { pageRuleCandidates } from './review.ts';
+import { plannedChanges } from './rewrite.ts';
+import { S3, deriveS3 } from './s3.ts';
+import { assertDeployIsSource, pullState, pushState, resolveSource, stateBucket } from './state.ts';
+import { splitSensitive } from './snapshot.ts';
+import type { IdMap } from './provision.ts';
+
+const source = 'a'.repeat(32);
+const target = 'b'.repeat(32);
+const temp = (name: string) => mkdtempSync(join(tmpdir(), 'cf-move-' + name + '-'));
+
+/** In-memory R2 S3 endpoint honouring If-None-Match: * and If-Match. */
+function memoryR2() {
+  const objects = new Map<string, {body: Buffer; etag: string}>();
+  let version = 0;
+  const request = (async (input: string | URL | Request, init: RequestInit = {}) => {
+    const url = new URL(String(input));
+    const headers = new Headers(init.headers);
+    assert.match(headers.get('authorization') ?? '', /^AWS4-HMAC-SHA256 Credential=tok-id\//);
+    const [, bucket, ...rest] = url.pathname.split('/');
+    assert.equal(decodeURIComponent(bucket), stateBucket);
+    const key = rest.map(decodeURIComponent).join('/');
+    const method = init.method ?? 'GET';
+    if (method === 'GET' && !key) {
+      const prefix = url.searchParams.get('prefix') ?? '';
+      const rows = [...objects].filter(([name]) => name.startsWith(prefix))
+        .map(([name, row]) => `<Contents><Key>${name.replaceAll('&', '&amp;')}</Key><Size>${row.body.length}</Size><LastModified>2026-11-29T00:00:00Z</LastModified><ETag>"${row.etag}"</ETag></Contents>`);
+      return new Response(`<ListBucketResult><IsTruncated>false</IsTruncated>${rows.join('')}</ListBucketResult>`);
+    }
+    const existing = objects.get(key);
+    if (method === 'GET') return existing ? new Response(existing.body, {headers: {etag: `"${existing.etag}"`}}) : new Response('<Error><Code>NoSuchKey</Code></Error>', {status: 404});
+    if (method === 'DELETE') {
+      objects.delete(key);
+      return new Response(null, {status: 204});
+    }
+    if (method === 'PUT') {
+      if (headers.get('if-none-match') === '*' && existing) return new Response('', {status: 412});
+      const match = headers.get('if-match');
+      if (match && existing?.etag !== match) return new Response('', {status: 412});
+      const etag = 'e' + ++version;
+      objects.set(key, {body: Buffer.from(init.body as string | Uint8Array), etag});
+      return new Response('', {headers: {etag: `"${etag}"`}});
+    }
+    return new Response('', {status: 400});
+  }) as typeof fetch;
+  return {objects, client: new S3('https://' + target + '.r2.cloudflarestorage.com', {accessKeyId: 'tok-id', secretAccessKey: 's'}, request, async () => {})};
+}
+
+test('derived R2 keys are the token id and the SHA-256 of the value', () => {
+  const keys = deriveS3({id: 'abc', value: 'secret-value'});
+  assert.equal(keys.accessKeyId, 'abc');
+  assert.equal(keys.secretAccessKey, createHash('sha256').update('secret-value').digest('hex'));
+});
+
+test('state pulls under a lock, pushes changes and deletions, and refuses a second holder', async () => {
+  const r2 = memoryR2();
+  const base = temp('state');
+  try {
+    const first = join(base, 'one');
+    const meta = join(base, 'meta.json');
+    assert.equal(await pullState(r2.client, first, meta, {run: '1-1', step: 'inventory', env: 'qa'}), 0);
+    mkdirSync(join(first, 'qa'), {recursive: true});
+    writeFileSync(join(first, 'qa', 'id-map.json'), '{"a":1}');
+    writeFileSync(join(first, 'pending.json'), '{}');
+    await assert.rejects(pullState(r2.client, join(base, 'other'), join(base, 'm2.json'), {run: '2-1', step: 'provision', env: 'qa'}),
+      /locked by run 1-1/);
+    assert.deepEqual(await pushState(r2.client, first, meta), {changed: 2, removed: 0});
+    assert.equal(r2.objects.has('lock.json'), false, 'push releases the lock');
+
+    const second = join(base, 'two');
+    assert.equal(await pullState(r2.client, second, meta, {run: '3-1', step: 'provision', env: 'qa'}), 2);
+    assert.equal(readFileSync(join(second, 'qa', 'id-map.json'), 'utf8'), '{"a":1}');
+    rmSync(join(second, 'pending.json'));
+    assert.deepEqual(await pushState(r2.client, second, meta), {changed: 0, removed: 1});
+    assert.deepEqual([...r2.objects.keys()].sort(), ['state/qa/id-map.json']);
+  } finally {
+    rmSync(base, {recursive: true, force: true});
+  }
+});
+
+test('an expired lock is taken over; a live one is not', async () => {
+  const r2 = memoryR2();
+  const base = temp('lock');
+  try {
+    const meta = join(base, 'meta.json');
+    let now = Date.parse('2026-11-29T00:00:00Z');
+    await pullState(r2.client, join(base, 'a'), meta, {run: 'old', step: 'data-copy', env: 'qa'}, () => now);
+    now += 8 * 60 * 60 * 1000;
+    await pullState(r2.client, join(base, 'b'), join(base, 'meta2.json'), {run: 'new', step: 'data-copy', env: 'qa'}, () => now);
+    assert.equal(JSON.parse(r2.objects.get('lock.json')!.body.toString()).run, 'new');
+  } finally {
+    rmSync(base, {recursive: true, force: true});
+  }
+});
+
+function verifyingFetch(tokenId: string) {
+  return (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.endsWith('/user/tokens/verify')) return Response.json({success: true, result: {id: tokenId, status: 'active'}});
+    return Response.json({success: false, errors: [{code: 1000}]}, {status: 401});
+  }) as typeof fetch;
+}
+
+test('the first state write records the source from CI credentials; after the flip the recorded account needs an override', async () => {
+  const dir = temp('source');
+  try {
+    const make = (account: string, token: string) => new Cloudflare(account, token, verifyingFetch('tok-1'), async () => {});
+    const first = await resolveSource(dir, target, {CLOUDFLARE_ACCOUNT_ID: source, CLOUDFLARE_API_TOKEN: 'ci'}, make);
+    assert.equal(first.account, source);
+    assert.equal(JSON.parse(readFileSync(join(dir, 'source.json'), 'utf8')).tokenId, 'tok-1');
+    assertDeployIsSource(dir, source);
+    // After the CI switch CLOUDFLARE_* point at the target.
+    await assert.rejects(resolveSource(dir, target, {CLOUDFLARE_ACCOUNT_ID: target, CLOUDFLARE_API_TOKEN: 'new'}, make), /CF_MOVE_SOURCE_API_TOKEN/);
+    assert.throws(() => assertDeployIsSource(dir, target), /recorded source account/);
+    const later = await resolveSource(dir, target, {CLOUDFLARE_ACCOUNT_ID: target, CF_MOVE_SOURCE_API_TOKEN: 'minted'}, make);
+    assert.equal(later.token, 'minted');
+    await assert.rejects(resolveSource(temp('same'), target, {CLOUDFLARE_ACCOUNT_ID: target, CLOUDFLARE_API_TOKEN: 'x'}, make), /same/);
+  } finally {
+    rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+function dashboard(): Dashboard {
+  return {
+    sourceAccount: source, collectedAt: '', results: {
+      zones: [{id: '1'.repeat(32), name: 'alummahnow.net'}, {id: '2'.repeat(32), name: 'alummahnow.org'}],
+      'alummahnow.net/emailRouting': {enabled: false},
+      'alummahnow.net/dns': [
+        {id: 'r1', type: 'MX', name: 'alummahnow.net', content: 'mail.protonmail.ch', proxied: false, priority: 10},
+        {id: 'r2', type: 'AAAA', name: 'videos.api.alummahnow.net', content: '100::', proxied: true},
+        {id: 'r3', type: 'AAAA', name: 'old.alummahnow.net', content: '100::', proxied: true},
+        {id: 'r4', type: 'AAAA', name: 'go.alummahnow.net', content: '100::', proxied: true},
+      ],
+      'alummahnow.org/emailRouting': {enabled: true},
+      'alummahnow.org/dns': [],
+      'alummahnow.net/rulesets': [{id: 'c'.repeat(32), kind: 'zone', phase: 'http_request_dynamic_redirect'}, {id: 'd'.repeat(32), kind: 'root', phase: 'ddos_l7'}],
+      'alummahnow.org/rulesets': [{id: 'd'.repeat(32), kind: 'root', phase: 'ddos_l7'}],
+      ['alummahnow.net/ruleset/' + 'c'.repeat(32)]: {rules: [{action: 'redirect', expression: '(http.host eq "go.alummahnow.net")', description: 'go'}]},
+      'alummahnow.net/workersRoutes': [{pattern: 'videos.api.alummahnow.net/*', script: 'videos'}],
+      workerDomains: [],
+    },
+    issues: [
+      {label: 'alummahnow.net/emailRules', error: '403'},
+      {label: 'alummahnow.org/emailRules', error: '403'},
+      {label: 'alummahnow.net/ruleset/' + 'd'.repeat(32), error: '403'},
+      {label: 'access', error: '403'},
+      {label: 'alummahnow.net/pageRules', error: '403'},
+      {label: 'queue/jobs', error: 'Queue missing from source account listing'},
+    ],
+  };
+}
+
+test('discovery issues: email routing off and managed rulesets resolve; Access and page rules stay open but non-blocking', () => {
+  const result = classifyIssues(dashboard());
+  assert.deepEqual(result.resolved.map(issue => issue.label), ['alummahnow.net/emailRules', 'alummahnow.net/ruleset/' + 'd'.repeat(32)]);
+  assert.deepEqual(result.open.map(issue => issue.label), ['alummahnow.org/emailRules', 'access', 'alummahnow.net/pageRules', 'queue/jobs']);
+  assert.deepEqual(result.blocking.map(issue => issue.label), ['queue/jobs']);
+  const reviewed = classifyIssues(dashboard(), {access: 'Access not used', 'alummahnow.net/pageRules': 'none in effect'});
+  assert.deepEqual(reviewed.open.map(issue => issue.label), ['alummahnow.org/emailRules', 'queue/jobs']);
+});
+
+test('page rule inference flags proxied hostnames with no Worker or readable host rule', () => {
+  const entry = {inventory: {env: 'prod'} as never, dashboard: dashboard()};
+  assert.deepEqual(pageRuleCandidates([entry]).map(row => row.name), ['old.alummahnow.net']);
+});
+
+test('rules may reference managed rulesets but not lists or custom rulesets', () => {
+  const managed = new Set(['d'.repeat(32)]);
+  assert.equal(portableReferences({action: 'execute', action_parameters: {id: 'd'.repeat(32)}}, managed), true);
+  assert.equal(portableReferences({action: 'skip', action_parameters: {ruleset: 'current'}}, managed), true);
+  assert.equal(portableReferences({action: 'execute', action_parameters: {id: 'e'.repeat(32)}}, managed), false);
+  assert.equal(portableReferences({action: 'block', expression: 'ip.src in $list'}, managed), true);
+  assert.equal(portableReferences({action: 'skip', action_parameters: {list_id: 'x'}}, managed), false);
+});
+
+test('the private snapshot seals personal data the steps never read', () => {
+  const data = dashboard();
+  data.results.access = [{id: 'app', name: 'Admin', policies: [{include: [{email: {email: 'owner@example.com'}}]}]}];
+  const {dashboard: readable, sealed} = splitSensitive(data);
+  assert.equal(JSON.stringify(readable).includes('owner@example.com'), false);
+  assert.ok(JSON.stringify(sealed).includes('owner@example.com'));
+});
+
+test('config rewrite replaces every known source ID in tracked files and keeps formatting', () => {
+  const root = temp('rewrite');
+  try {
+    for (const repo of ['AlUmmahNow', 'AlUmmahNowAuth', 'AlUmmahNowCMS', 'AlUmmahNowUI']) {
+      const dir = join(root, repo);
+      mkdirSync(join(dir, 'scripts', 'cf-move'), {recursive: true});
+      execFileSync('git', ['init', '-q'], {cwd: dir});
+      writeFileSync(join(dir, 'wrangler.jsonc'), `{\n  // keep me\n  "account_id": "${source}",\n  "d1_databases": [{"database_id": "11111111-2222-3333-4444-555555555555"}]\n}\n`);
+      writeFileSync(join(dir, 'zone.ts'), `export const zone = '${'9'.repeat(32)}';\n`);
+      writeFileSync(join(dir, 'scripts', 'cf-move', 'map.json'), `"${source}"`);
+      execFileSync('git', ['add', '.'], {cwd: dir});
+    }
+    const map = (env: IdMap['env']): IdMap => ({version: 1, env, sourceAccount: source, targetAccount: target,
+      ids: env === 'qa' ? {'11111111-2222-3333-4444-555555555555': '66666666-7777-8888-9999-000000000000'} : {}, queues: {}, widgets: {}});
+    const plan = plannedChanges(root, [map('qa'), map('stage'), map('prod')], {['9'.repeat(32)]: '8'.repeat(32)});
+    const app = plan.find(row => row.repo === 'AlUmmahNow')!;
+    assert.deepEqual(app.files.map(file => file.file).sort(), ['wrangler.jsonc', 'zone.ts']);
+    assert.match(app.files.find(file => file.file === 'wrangler.jsonc')!.text, /\/\/ keep me\n {2}"account_id": "b{32}"/);
+    assert.ok(app.files.find(file => file.file === 'wrangler.jsonc')!.text.includes('66666666-7777-8888-9999-000000000000'));
+    assert.deepEqual(plan.flatMap(row => row.leftovers), []);
+    assert.equal(existsSync(join(root, 'AlUmmahNow', 'scripts', 'cf-move', 'map.json')), true);
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+  }
+});
+
+test('the proxy Worker forwards only allowlisted internal calls and adds the key itself', async () => {
+  const worker = (await import('./proxy-worker.mjs')).default as {fetch(request: Request, env: Record<string, unknown>): Promise<Response>};
+  const bearer = 'f'.repeat(64);
+  const seen: {url: string; key: string | null}[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
+    seen.push({url: String(input), key: new Headers(init.headers).get('x-api-key')});
+    return Response.json({pending: 0});
+  }) as typeof fetch;
+  try {
+    const env = {RELAY_AUTH: bearer, INTERNAL_KEY: {get: async () => 'internal-key'},
+      PROXY_ALLOW: JSON.stringify([{host: 'realtime.qa.alummahnow.net', path: '^/internal/counter-drain/[a-f0-9]{64}$', methods: ['GET', 'POST']}])};
+    const call = (body: unknown, auth = bearer) => worker.fetch(new Request('https://proxy.example/forward', {
+      method: 'POST', headers: {authorization: 'Bearer ' + auth}, body: JSON.stringify(body)}), env);
+    assert.equal((await call({url: 'https://realtime.qa.alummahnow.net/internal/counter-drain/' + 'a'.repeat(64)}, 'wrong')).status, 401);
+    assert.equal((await call({url: 'https://evil.example/internal/counter-drain/' + 'a'.repeat(64)})).status, 403);
+    assert.equal((await call({url: 'https://realtime.qa.alummahnow.net/internal/other'})).status, 403);
+    const ok = await call({url: 'https://realtime.qa.alummahnow.net/internal/counter-drain/' + 'a'.repeat(64), method: 'GET'});
+    assert.deepEqual(await ok.json(), {status: 200, body: {pending: 0}});
+    assert.deepEqual(seen, [{url: 'https://realtime.qa.alummahnow.net/internal/counter-drain/' + 'a'.repeat(64), key: 'internal-key'}]);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
