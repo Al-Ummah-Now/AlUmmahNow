@@ -158,7 +158,7 @@ async function r2Verify(resource: Resource, access: R2Access, accounts: {source:
   const evidence: {objectKeySha256: string; size: number; contentSha256: string}[] = [];
   const failures: string[] = [];
   const recent = (object: S3Object) => Date.parse(object.lastModified) >= started - 60_000;
-  await pool(sourceObjects, 32, async object => {
+  await pool(sourceObjects, 64, async object => {
     report.bytes += object.size;
     const existing = targetObjects.get(object.key);
     targetObjects.delete(object.key);
@@ -282,31 +282,34 @@ function kvKeys(cf: Cloudflare, path: string) {
 const expiryMarginSeconds = 120;
 const live = (key: KvKey, now = Math.floor(Date.now() / 1000)) => !key.expiration || key.expiration > now + expiryMarginSeconds;
 
-async function copyKv(source: Cloudflare, target: Cloudflare, sourceId: string, targetId: string) {
+async function copyKv(source: Cloudflare, target: Cloudflare, sourceId: string, targetId: string, deadline: number) {
   const src = bindingPath(source, sourceId);
   const dst = bindingPath(target, targetId);
   const keys = (await kvKeys(source, src)).filter(key => live(key));
-  for (let offset = 0; offset < keys.length; offset += 25) {
-    const batch = [];
-    for (const key of keys.slice(offset, offset + 25)) {
-      const value = await source.kvValue(src + '/values/' + segment(key.name));
-      batch.push({key: key.name, value: Buffer.from(value).toString('base64'), base64: true,
-        expiration: key.expiration, metadata: key.metadata});
-    }
-    await target.write('PUT', dst + '/bulk', batch);
+  const check = () => {
+    if (Date.now() > deadline) throw new Error('KV copy exceeded its time budget');
+  };
+  for (let offset = 0; offset < keys.length; offset += 100) {
+    check();
+    const slice = keys.slice(offset, offset + 100);
+    const values = new Map<string, ArrayBuffer>();
+    await pool(slice, 8, async key => void values.set(key.name, await source.kvValue(src + '/values/' + segment(key.name))));
+    await target.write('PUT', dst + '/bulk', slice.map(key => ({key: key.name, value: Buffer.from(values.get(key.name)!).toString('base64'),
+      base64: true, expiration: key.expiration, metadata: key.metadata})));
   }
   // Verify against a fresh source listing: keys that expired meanwhile drop out on both sides.
   const wanted = new Map((await kvKeys(source, src)).filter(key => live(key)).map(key => [key.name, key]));
   const actual = new Map((await kvKeys(target, dst)).map(key => [key.name, key]));
   let verified = 0;
-  for (const [name, key] of wanted) {
-    const stored = actual.get(name);
+  await pool([...wanted.values()], 8, async key => {
+    check();
+    const stored = actual.get(key.name);
     if (!stored || stored.expiration !== key.expiration) throw new Error('Target KV key or expiration did not match');
-    const suffix = '/values/' + segment(name);
+    const suffix = '/values/' + segment(key.name);
     const [from, to] = await Promise.all([source.kvValue(src + suffix), target.kvValue(dst + suffix)]);
     if (!Buffer.from(from).equals(Buffer.from(to))) throw new Error('Target KV value failed verification');
     verified++;
-  }
+  });
   for (const [name, key] of actual) {
     if (!wanted.has(name) && live(key)) throw new Error('Extra target KV keys require reconciliation');
   }
@@ -343,15 +346,17 @@ export function wranglerTail(error: unknown) {
     .replace(/[A-Za-z0-9_-]{32,}/g, '[redacted]');
 }
 
-function wrangler(args: string[], config: string, account: string, token: string) {
+/** D1 data commands stay silent: their output can include row data. Errors carry a fixed message and the exit code. */
+export function wrangler(args: string[], config: string, account: string, token: string, run = execFileSync) {
   const [bin, prefix] = wranglerCommand();
   try {
-    execFileSync(bin, [...prefix, ...args, '--config', config], {
+    run(bin, [...prefix, ...args, '--config', config], {
       env: {...process.env, CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, WRANGLER_SEND_METRICS: 'false', CI: 'true'},
-      stdio: ['ignore', 'ignore', 'pipe'], maxBuffer: 16 * 1024 * 1024,
+      stdio: 'ignore',
     });
   } catch (error) {
-    throw new Error(`Wrangler ${args.slice(0, 2).join(' ')} failed.\n${wranglerTail(error)}`);
+    const code = (error as {status?: unknown})?.status;
+    throw new Error(`Wrangler ${args.slice(0, 2).join(' ')} failed (exit ${typeof code === 'number' ? code : 'unknown'}).`);
   }
 }
 
@@ -433,12 +438,13 @@ export async function dataCopy(source: Cloudflare, target: Cloudflare, tokens: {
     }
   }
   for (const r of i.resources) {
+    if (options.final && Date.now() > deadline) throw new Error('Final copy exceeded its time budget');
     if (options.final && r.kind === 'd1' && r.policy === 'copy') {
       verify.push({database: r.name, tables: await copyD1(r, source, target, tokens, map, directory)});
       log(`D1 ${r.name}: row counts match.`);
     }
     if (options.final && r.kind === 'kv' && r.policy === 'copy') {
-      const keys = await copyKv(source, target, r.id!, map.ids[r.id!]);
+      const keys = await copyKv(source, target, r.id!, map.ids[r.id!], deadline);
       verify.push({namespace: r.name, keys});
       log(`KV ${r.name}: ${keys} keys verified.`);
     }

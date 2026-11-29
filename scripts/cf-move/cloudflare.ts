@@ -93,10 +93,11 @@ export class Cloudflare {
       });
       if (response.ok) return response.arrayBuffer();
       await response.body?.cancel();
-      if (attempt === 4 || (response.status !== 429 && response.status < 500)) {
+      if (attempt === 9 || (response.status !== 429 && response.status < 500)) {
         throw new Error(`KV value read failed (HTTP ${response.status})`);
       }
-      await this.delay(500 * 2 ** attempt);
+      const seconds = Number(response.headers.get('Retry-After'));
+      await this.delay(Math.min(60_000, Math.max((seconds || 0) * 1000, 500 * 2 ** attempt)));
     }
   }
 

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Cloudflare } from './cloudflare.ts';
-import { classifyIssues, type Dashboard } from './discovery.ts';
+import { classifyIssues, type Dashboard, type Item } from './discovery.ts';
 import { portableReferences } from './dns.ts';
 import { pageRuleCandidates } from './review.ts';
 import { plannedChanges } from './rewrite.ts';
@@ -240,4 +240,74 @@ test('the proxy Worker forwards only allowlisted internal calls and adds the key
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test('hooks come only from the repository and run with a minimal environment', async () => {
+  const {loadHooks} = await import('./cutover.ts');
+  const repo = temp('hooks-repo');
+  const state = temp('hooks-state');
+  try {
+    // A hooks.json in the synced state is never read.
+    writeFileSync(join(state, 'hooks.json'), JSON.stringify({preflight: ['sh', '-c', 'touch pwned']}));
+    assert.throws(() => loadHooks(repo, ['preflight']), /missing from scripts\/cf-move\/hooks.json/);
+    mkdirSync(join(repo, 'scripts', 'cf-move'), {recursive: true});
+    writeFileSync(join(repo, 'scripts', 'cf-move', 'hooks.json'), JSON.stringify({preflight: ['sh', '-c', 'env > env.txt']}));
+    const hook = loadHooks(repo, ['preflight'], {PATH: process.env.PATH, CLOUDFLARE_API_TOKEN: 'leak', CF_MOVE_TARGET_API_TOKEN: 'leak'});
+    hook('preflight', {CF_MOVE_BUCKET: 'b'});
+    const env = readFileSync(join(repo, 'env.txt'), 'utf8');
+    assert.equal(env.includes('leak'), false);
+    assert.match(env, /CF_MOVE_BUCKET=b/);
+    assert.equal(existsSync(join(state, 'pwned')), false);
+  } finally {
+    rmSync(repo, {recursive: true, force: true});
+    rmSync(state, {recursive: true, force: true});
+  }
+});
+
+test('the switch stores no token; retire mints a short-lived one when it can and revokes it', async () => {
+  const {recordFlip, retireClient} = await import('./flip.ts');
+  const dir = temp('flip');
+  try {
+    writeFileSync(join(dir, 'source.json'), JSON.stringify({version: 1, account: source, tokenId: 't', recordedAt: ''}));
+    recordFlip(dir);
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(dir, 'source.json'), 'utf8')).flip), ['at']);
+    const calls: string[] = [];
+    const cf = new Cloudflare(source, 'old', (async (input: string | URL | Request, init: RequestInit = {}) => {
+      calls.push((init.method ?? 'GET') + ' ' + new URL(String(input)).pathname);
+      return Response.json({success: false, errors: [{code: 9109}]}, {status: 403});
+    }) as typeof fetch, async () => {});
+    const logs: string[] = [];
+    const result = await retireClient(cf, 'r1', () => {}, line => logs.push(line));
+    assert.equal(result.client, cf, 'falls back to the source token when it cannot mint');
+    assert.ok(calls.every(call => !call.startsWith('PUT') && !call.includes('/secrets')), 'no secret is stored anywhere');
+  } finally {
+    rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test('D1 Wrangler failures never carry Wrangler output', async () => {
+  const {wrangler} = await import('./copy.ts');
+  const failing = (() => {
+    const error = Object.assign(new Error('Command failed'), {status: 2, stderr: Buffer.from('INSERT INTO users VALUES ("owner@example.com")')});
+    throw error;
+  }) as never;
+  assert.throws(() => wrangler(['d1', 'export'], '/tmp/x.json', source, 'token', failing), (error: Error) => {
+    assert.equal(error.message, 'Wrangler d1 export failed (exit 2).');
+    return true;
+  });
+});
+
+test('the public DNS review shows no record contents, expressions, descriptions or error strings', async () => {
+  const {dnsReviewReport} = await import('./review.ts');
+  const data = dashboard();
+  (data.results['alummahnow.net/dns'] as Item[]).push({id: 'r5', type: 'TXT', name: 'alummahnow.net', content: 'v=spf1 include:_spf.protonmail.ch ~all', proxied: false});
+  const entry = {inventory: {env: 'prod'} as never, dashboard: data};
+  const redacted = dnsReviewReport([entry], undefined, {full: false});
+  for (const secret of ['protonmail', '(http.host eq', 'Queue missing', '403', '"go"']) {
+    assert.equal(redacted.includes(secret), false, 'redacted review leaks ' + secret);
+  }
+  assert.match(redacted, /hosts: go\.alummahnow\.net/);
+  assert.match(redacted, /old\.alummahnow\.net/);
+  const full = dnsReviewReport([entry], undefined, {full: true});
+  assert.ok(full.includes('protonmail') && full.includes('(http.host eq'));
 });

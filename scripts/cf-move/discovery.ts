@@ -138,6 +138,11 @@ export async function discover(source: Cloudflare, i: Inventory, supplementary?:
     await capture('r2/' + r.name + '/notifications', () =>
       source.optional(source.account + '/event_notifications/r2/' + name + '/configuration', headers));
   }
+  // Key counts (never names) for the namespaces the final pass copies, to size the copy.
+  for (const r of i.resources.filter(r => r.kind === 'kv' && r.policy === 'copy' && r.id)) {
+    await capture('kvCount/' + r.name, async () => (await source.list<Item>(
+      source.account + '/storage/kv/namespaces/' + segment(r.id!) + '/keys', {limit: 1000}, undefined, true)).length);
+  }
   const date = new Date();
   date.setUTCDate(date.getUTCDate() - 2);
   const since = date.toISOString();
@@ -177,7 +182,7 @@ export function dashboardSummary(i: Inventory, dashboard: Dashboard) {
   const knownBuckets = r2Storage.filter(row => row.measured !== null && typeof row.payloadBytes === 'number' &&
     typeof row.metadataBytes === 'number' && typeof row.objects === 'number').length;
   return {
-    collectedAt, issues,
+    collectedAt, issues: issues.map(({label}) => ({label})),
     zones: i.zones.map(name => ({
       name,
       dns: count(name + '/dns'),
@@ -206,6 +211,7 @@ export function dashboardSummary(i: Inventory, dashboard: Dashboard) {
         ? [{bucket: resource.name, hostname: domain.domain}] : [];
     }),
     account: Object.fromEntries(['turnstile', 'access', 'workerDomains', 'queues'].map(key => [key, count(key)])),
+    kvKeyCounts: Object.fromEntries(i.resources.filter(r => r.kind === 'kv' && r.policy === 'copy').map(r => [r.name, results['kvCount/' + r.name] ?? null])),
     storage: i.resources.flatMap(r => r.kind === 'd1'
       ? [{name: r.name, bytes: read('d1/' + r.name).file_size ?? null}]
       : []),
@@ -261,7 +267,7 @@ export function checklist(i: Inventory, dashboard?: ReturnType<typeof dashboardS
     '- [ ] Review the six shared zones and plan their common registrar window.',
     ...(dashboard ? ['', '## Dashboard discovery', '',
       ...dashboard.zones.map(z => `- ${z.name} — ${z.dns ?? 'unknown'} DNS records, ${z.rulesets ?? 'unknown'} rulesets, ${z.pageRules ?? 'unknown'} page rules, ${z.customHostnames ?? 'unknown'} SaaS hostnames`),
-      ...dashboard.issues.map(issue => `- [ ] ${issue.label} — ${issue.error}`)]
+      ...dashboard.issues.map(issue => `- [ ] ${issue.label}`)]
       : ['', 'Dashboard discovery requires the read-only GitHub Actions job.']),
     '',
   ].join('\n');

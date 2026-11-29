@@ -118,7 +118,7 @@ export async function pushState(s3: S3, directory: string, metaPath: string) {
 // The first state write records the source account id and the verified token id. Later runs read the account from
 // state; CF_MOVE_SOURCE_* are optional overrides only.
 
-export type SourceRecord = { version: 1; account: string; tokenId: string; recordedAt: string; flip?: {at: string; mintedTokenId?: string} };
+export type SourceRecord = { version: 1; account: string; tokenId: string; recordedAt: string; flip?: {at: string} };
 export const sourcePath = (directory: string) => join(directory, 'source.json');
 
 export type Env = Record<string, string | undefined>;
