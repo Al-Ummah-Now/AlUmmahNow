@@ -132,6 +132,20 @@ export class WebSocketDurableObject extends DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
 
+    if (url.pathname === '/counter-drain' && (request.method === 'GET' || request.method === 'POST')) {
+      // The public Worker authenticates before forwarding across the DO binding.
+      const pending = await this.ctx.blockConcurrencyWhile(async () => {
+        const posts = this.getPostViewCounter();
+        if (await posts.active()) {
+          if (request.method === 'POST') await posts.alarm();
+          return posts.pending();
+        }
+        const video = this.getViewCounter();
+        return request.method === 'POST' ? video.flush() : video.pending();
+      });
+      return Response.json({ pending }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+
     // View counter role (objects named views:<videoId>:<shard>, see view-counter.ts).
     // It lives in this class only because a new Durable Object class needs a
     // migration, which the release's `wrangler versions upload` cannot apply.

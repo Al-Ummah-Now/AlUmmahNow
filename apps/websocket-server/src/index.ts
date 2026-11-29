@@ -140,6 +140,19 @@ async function hasInternalKey(c: { req: { header(name: string): string | undefin
   return constantTimeEqual(apiKey, expectedApiKey);
 }
 
+app.on(['GET', 'POST'], '/internal/counter-drain/:objectId', async (c) => {
+  if (!await hasInternalKey(c)) return c.json({ error: 'Unauthorized' }, 401);
+  const objectId = c.req.param('objectId');
+  if (!/^[a-f0-9]{64}$/.test(objectId)) return c.json({ error: 'Invalid object ID' }, 400);
+  let id: DurableObjectId;
+  try {
+    id = c.env.WEBSOCKET_DO.idFromString(objectId);
+  } catch {
+    return c.json({ error: 'Invalid object ID for this namespace' }, 400);
+  }
+  return c.env.WEBSOCKET_DO.get(id).fetch('https://internal/counter-drain', { method: c.req.method });
+});
+
 /**
  * Broadcast endpoint (for server-to-server communication)
  * Allows other services to send messages to connected clients

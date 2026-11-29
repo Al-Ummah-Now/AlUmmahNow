@@ -57,3 +57,31 @@ test('/broadcast rejects malformed authenticated input before it reaches the dir
     assert.equal(res.status, 400);
   }
 });
+
+
+test('counter drain authenticates, validates the object ID, and forwards only the requested operation', async () => {
+  const id = 'a'.repeat(64);
+  const seen: string[] = [];
+  const env = {
+    INTERNAL_API_KEY: KEY,
+    WEBSOCKET_DO: {
+      idFromString: (value: string) => value,
+      get: (value: string) => {
+        assert.equal(value, id);
+        return {fetch: async (url: string, init: RequestInit) => {
+          assert.equal(url, 'https://internal/counter-drain');
+          seen.push(String(init.method));
+          return Response.json({pending: 0});
+        }};
+      },
+    },
+  } as never;
+  const path = '/internal/counter-drain/';
+  assert.equal((await app.request(path + id, {method: 'POST'}, env)).status, 401);
+  const headers = {'X-API-Key': KEY};
+  assert.equal((await app.request(path + 'bad', {headers}, env)).status, 400);
+  for (const method of ['POST', 'GET']) {
+    assert.equal((await app.request(path + id, {method, headers}, env)).status, 200);
+  }
+  assert.deepEqual(seen, ['POST', 'GET']);
+});

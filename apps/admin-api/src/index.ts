@@ -1,3 +1,4 @@
+import { writeFreezeResponse } from './lib/write-freeze';
 import { fromHono } from "chanfana";
 import { batchJob, idsFromRoute } from '@al-ummah/shared-types';
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
@@ -99,6 +100,12 @@ app.onError((err, c) => {
 });
 
 // Error answers carry the shared envelope (outermost: sees X-Error-Ref and onError's answers)
+app.use('*', async (c, next) => {
+  const env = c.env as { APP_CONFIG?: import('./lib/write-freeze').FreezeConfig };
+  // Keep the authenticated Errors ingest open for the migration's backlog reports.
+  if (c.req.path === '/internal/errors' && c.req.method === 'POST') return next();
+  return await writeFreezeResponse(c.req.raw, env.APP_CONFIG) ?? await next();
+});
 app.use('*', errorEnvelope);
 
 // Feature switches (FEAT-2): mapped routes answer 404 feature_off while their switch is off.
