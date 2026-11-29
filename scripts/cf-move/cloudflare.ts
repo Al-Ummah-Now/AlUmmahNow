@@ -1,0 +1,139 @@
+const api = 'https://api.cloudflare.com/client/v4';
+export const segment = encodeURIComponent;
+export const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+type Envelope<T> = {
+  success: boolean;
+  result: T;
+  errors?: { code?: number }[];
+  result_info?: { cursor?: string; cursors?: { after?: string }; total_pages?: number; total_count?: number; count?: number; per_page?: number };
+};
+type Query = Record<string, string | number>;
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, codes: (number | undefined)[], operation: string) {
+    super(`${operation} failed (HTTP ${status}${codes.length ? `, Cloudflare codes ${codes.join(',')}` : ''})`);
+    this.status = status;
+  }
+}
+
+export class Cloudflare {
+  readonly account: string;
+
+  readonly id: string;
+  private token: string;
+  private request: typeof fetch;
+  private delay: typeof sleep;
+  private readOnly: boolean;
+
+  constructor(id: string, token: string, request = fetch, delay = sleep, readOnly = false) {
+    if (!/^[a-f0-9]{32}$/i.test(id)) throw new Error('Expected a 32-character Cloudflare account ID');
+    if (!token) throw new Error('Missing Cloudflare API token');
+    this.id = id;
+    this.account = '/accounts/' + id;
+    this.token = token;
+    this.request = request;
+    this.delay = delay;
+    this.readOnly = readOnly;
+  }
+
+  async call<T>(method: string, path: string, body?: unknown, query: Query = {}, headers: HeadersInit = {}) {
+    const analyticsQuery = method === 'POST' && path === '/graphql' &&
+      typeof body === 'object' && body !== null && 'query' in body &&
+      typeof body.query === 'string' && /^query\b/.test(body.query.trim());
+    if (this.readOnly && method !== 'GET' && !analyticsQuery) {
+      throw new Error('Source inventory client only permits GET and analytics queries');
+    }
+    if (!path.startsWith('/') || path.startsWith('//')) throw new Error('Invalid Cloudflare API path');
+    const url = new URL(api + path);
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, String(value));
+    const operation = method + ' ' + path;
+    for (let attempt = 0; ; attempt++) {
+      let response: Response;
+      try {
+        response = await this.request(url, {
+          method, headers: {...headers, Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json'},
+          body: body === undefined ? undefined : JSON.stringify(body),
+          redirect: 'error', signal: AbortSignal.timeout(45_000),
+        });
+      } catch {
+        if (attempt === 4 || method !== 'GET') throw new Error(`${operation} failed while connecting to Cloudflare`);
+        await this.delay(500 * 2 ** attempt);
+        continue;
+      }
+      if (method === 'GET' && (response.status === 429 || response.status >= 500) && attempt < 4) {
+        const seconds = Number(response.headers.get('Retry-After'));
+        await response.body?.cancel();
+        await this.delay(Math.min(60_000, Math.max((seconds || 0) * 1000, 500 * 2 ** attempt)));
+        continue;
+      }
+      const payload = await response.json().catch(() => null) as Envelope<T> | null;
+      if (path === '/graphql' && response.ok && payload && !payload.errors?.length && 'data' in payload) {
+        return { result: payload.data as T };
+      }
+      if (!response.ok || !payload?.success) {
+        throw new ApiError(response.status, payload?.errors?.map(error => error.code) ?? [], operation);
+      }
+      return payload;
+    }
+  }
+
+  async kvValue(path: string) {
+    if (!path.startsWith(this.account + '/storage/kv/namespaces/')) throw new Error('Invalid KV value path');
+    for (let attempt = 0; ; attempt++) {
+      const response = await this.request(api + path, {
+        headers: {Authorization: `Bearer ${this.token}`}, redirect: 'error', signal: AbortSignal.timeout(45_000),
+      });
+      if (response.ok) return response.arrayBuffer();
+      await response.body?.cancel();
+      if (attempt === 4 || (response.status !== 429 && response.status < 500)) {
+        throw new Error(`KV value read failed (HTTP ${response.status})`);
+      }
+      await this.delay(500 * 2 ** attempt);
+    }
+  }
+
+  async get<T>(path: string, query?: Query, headers?: HeadersInit): Promise<T> {
+    return (await this.call<T>('GET', path, undefined, query, headers)).result;
+  }
+
+  async optional<T>(path: string, headers?: HeadersInit): Promise<T | undefined> {
+    try {
+      return await this.get<T>(path, undefined, headers);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return undefined;
+      throw error;
+    }
+  }
+
+  async list<T>(path: string, query: Query = {}, resultKey?: string, cursorOnly = false): Promise<T[]> {
+    const items: T[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    for (let page = 1; page <= 10_000; page++) {
+      const response = await this.call<T[] | Record<string, T[]>>('GET', path, undefined, {
+        ...query, ...(cursor ? {cursor} : cursorOnly ? {} : {page}),
+      });
+      const result = response.result;
+      const rows = resultKey && !Array.isArray(result) ? result?.[resultKey] : result;
+      if (!Array.isArray(rows)) throw new Error(`Unexpected list response from ${path}`);
+      items.push(...rows);
+      const info = 'result_info' in response ? response.result_info : undefined;
+      const next: string | undefined = info?.cursor || info?.cursors?.after;
+      if (next) {
+        if (seen.has(next)) throw new Error(`Repeated cursor from ${path}`);
+        seen.add(next);
+        cursor = next;
+      } else if (cursor || cursorOnly || !(page < (info?.total_pages ?? 0) || items.length < (info?.total_count ?? 0))) {
+        return items;
+      }
+    }
+    throw new Error(`Pagination limit reached for ${path}`);
+  }
+
+  async write<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, headers?: HeadersInit): Promise<T> {
+    return (await this.call<T>(method, path, body, {}, headers)).result;
+  }
+}

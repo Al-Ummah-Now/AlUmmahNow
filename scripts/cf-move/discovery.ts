@@ -1,0 +1,208 @@
+import { ApiError, Cloudflare, segment } from './cloudflare.ts';
+import { type Inventory } from './inventory.ts';
+
+export type Item = Record<string, unknown>;
+type Read = { label: string; path: string; list?: true; query?: Record<string, string | number>; optional?: true };
+const pages = { per_page: 50 };
+export function belongs(host: string, names: string[]) {
+  return names.some(name => host === name || host.endsWith('.' + name));
+}
+
+export function zoneReads(id: string): Read[] {
+  const zone = '/zones/' + segment(id);
+  return [
+    {label: 'dns', path: zone + '/dns_records', list: true},
+    {label: 'rulesets', path: zone + '/rulesets', list: true},
+    {label: 'pageRules', path: zone + '/pagerules', list: true},
+    {label: 'customHostnames', path: zone + '/custom_hostnames', list: true},
+    {label: 'fallbackOrigin', path: zone + '/custom_hostnames/fallback_origin', optional: true},
+    {label: 'emailRouting', path: zone + '/email/routing', optional: true},
+    {label: 'emailRules', path: zone + '/email/routing/rules', list: true},
+    {label: 'emailCatchAll', path: zone + '/email/routing/rules/catch_all', optional: true},
+    {label: 'workersRoutes', path: zone + '/workers/routes', list: true},
+    {label: 'settings', path: zone + '/settings', list: true},
+  ];
+}
+
+export function scopedReads(account: string, i: Inventory): Read[] {
+  const reads: Read[] = [
+    {label: 'turnstile', path: account + '/challenges/widgets', list: true},
+    {label: 'access', path: account + '/access/apps', list: true},
+    {label: 'workerDomains', path: account + '/workers/domains', list: true},
+  ];
+  for (const r of i.resources) {
+    const name = segment(r.name);
+    const id = segment(r.id ?? '');
+    if (r.kind === 'worker') {
+      reads.push({label: 'workerSecrets/' + r.name, path: account + '/workers/scripts/' + name + '/secrets', list: true});
+      reads.push({label: 'schedules/' + r.name, path: account + '/workers/scripts/' + name + '/schedules', optional: true});
+    }
+    if (r.kind === 'd1') reads.push({label: 'd1/' + r.name, path: account + '/d1/database/' + id});
+    if (r.kind === 'store') reads.push({label: 'store/' + r.name, path: account + '/secrets_store/stores/' + id + '/secrets', list: true});
+  }
+  return reads;
+}
+
+export async function discover(source: Cloudflare, i: Inventory) {
+  const results: Record<string, unknown> = {};
+  const issues: { label: string; error: string }[] = [];
+  async function capture<T>(label: string, fn: () => Promise<T>) {
+    try {
+      const result = await fn();
+      results[label] = result ?? null;
+      return result;
+    } catch (error) {
+      issues.push({ label, error: error instanceof ApiError ? error.message : 'Cloudflare request or response failed' });
+      return undefined;
+    }
+  }
+  function run(read: Read, prefix = '') {
+    return capture<Item[] | Item | undefined>(prefix + read.label, () => read.list
+      ? source.list<Item>(read.path, read.query ?? pages)
+      : read.optional ? source.optional<Item>(read.path) : source.get<Item>(read.path));
+  }
+  const zoneRows = await capture('zones', async () => (
+    await source.list<Item>('/zones', { ...pages, 'account.id': source.id })
+  ).filter(row => i.zones.includes(String(row.name))));
+  for (const zoneName of i.zones) {
+    const zone = zoneRows?.find(z => z.name === zoneName);
+    if (!zone) {
+      issues.push({label: zoneName, error: 'Zone missing from source account listing'});
+      continue;
+    }
+    for (const read of zoneReads(String(zone.id))) {
+      const result = await run(read, zoneName + '/');
+      if (read.label === 'rulesets' && Array.isArray(result)) {
+        for (const ruleset of result) {
+          await capture(zoneName + '/ruleset/' + ruleset.id, () => source.get(read.path + '/' + segment(String(ruleset.id))));
+        }
+      }
+    }
+  }
+  for (const read of scopedReads(source.account, i)) {
+    if (read.label === 'access' || read.label === 'turnstile' || read.label === 'workerDomains') {
+      await capture(read.label, async () => {
+        const rows = await source.list<Item>(read.path, pages);
+        if (read.label === 'workerDomains') return rows.filter(row =>
+          i.workers.some(w => w.name === row.service) || belongs(String(row.hostname), i.zones));
+        return rows.filter(row => {
+          const domains = [row.domain, ...(Array.isArray(row.domains) ? row.domains : []),
+            ...(Array.isArray(row.destinations) ? row.destinations.map(d => d.uri) : [])];
+          return domains.some(domain => typeof domain === 'string' &&
+            belongs(domain.replace(/^https?:\/\//, '').split('/')[0], i.zones));
+        }).map(({secret: _secret, ...row}) => row);
+      });
+    } else {
+      await run(read);
+    }
+  }
+  await capture('unmatchedWorkers', async () => (
+    await source.list<Item>(source.account + '/workers/scripts', pages)
+  ).flatMap(row => {
+    const name = String(row.id);
+    if (!/^(?:al-ummah-|videos(?:-|$))/.test(name) || i.workers.some(w => w.name === name)) return [];
+    if (i.env === 'prod' ? /-(?:qa|stage|dev|staging|preview|local|pr-\d+)$/.test(name) : !name.endsWith('-' + i.env)) return [];
+    return [name];
+  }));
+  const queues = await capture('queues', async () => (
+    await source.list<Item>(source.account + '/queues', pages)
+  ).filter(row => i.resources.some(r => r.kind === 'queue' && r.name === row.queue_name)));
+  for (const r of i.resources.filter(r => r.kind === 'queue')) {
+    const queue = queues?.find(q => q.queue_name === r.name);
+    if (!queue) {
+      issues.push({label: 'queue/' + r.name, error: 'Queue missing from source account listing'});
+      continue;
+    }
+    await run({label: 'queueConsumers/' + r.name, path: source.account + '/queues/' + segment(String(queue.queue_id)) + '/consumers', list: true});
+  }
+  const r2 = i.resources.filter(r => r.kind === 'r2');
+  for (const r of r2) {
+    const name = segment(r.name);
+    const bucket = source.account + '/r2/buckets/' + name;
+    const headers = r.jurisdiction ? {'cf-r2-jurisdiction': r.jurisdiction} : undefined;
+    for (const setting of ['cors', 'lifecycle', 'lock', 'domains/custom', 'domains/managed']) {
+      await capture('r2/' + r.name + '/' + setting, () => source.optional(bucket + '/' + setting, headers));
+    }
+    await capture('r2/' + r.name + '/notifications', () =>
+      source.optional(source.account + '/event_notifications/r2/' + name + '/configuration', headers));
+  }
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() - 2);
+  const since = date.toISOString();
+  await capture('r2Storage', async () => {
+    const result = await source.call<{viewer: {accounts: {r2StorageAdaptiveGroups: unknown[]}[]}}>('POST', '/graphql', {
+      query: 'query R2($account: string, $buckets: [string!], $since: Time) { viewer { accounts(filter: {accountTag: $account}) { r2StorageAdaptiveGroups(limit: 1000, filter: {bucketName_in: $buckets, datetime_geq: $since}) { dimensions { bucketName date } max { objectCount payloadSize metadataSize } } } } }',
+      variables: { account: source.id, buckets: r2.map(r => r.name), since },
+    });
+    return result.result.viewer.accounts[0]?.r2StorageAdaptiveGroups ?? [];
+  });
+  return {sourceAccount: source.id, collectedAt: new Date().toISOString(), results, issues};
+}
+export type Dashboard = Awaited<ReturnType<typeof discover>>;
+
+const fields = (item: Item, keys: string[]) => Object.fromEntries(keys.filter(key => key in item).map(key => [key, item[key]]));
+
+export function dashboardSummary(i: Inventory, dashboard: Dashboard) {
+  const {results, issues, collectedAt} = dashboard;
+  const list = (label: string) => Array.isArray(results[label]) ? results[label] as Item[] : [];
+  const read = (label: string) => (results[label] ?? {}) as Item;
+  const app = 'alummahnow.app/';
+  return {
+    collectedAt, issues,
+    zones: i.zones.map(name => ({
+      name,
+      dns: list(name + '/dns').length,
+      rulesets: list(name + '/rulesets').length,
+      pageRules: list(name + '/pageRules').length,
+      customHostnames: list(name + '/customHostnames').length,
+      workersRoutes: list(name + '/workersRoutes').length,
+      emailRules: list(name + '/emailRules').length,
+      emailRoutingEnabled: read(name + '/emailRouting').enabled ?? null,
+      fallbackOriginConfigured: Boolean(read(name + '/fallbackOrigin').origin),
+    })),
+    appZoneSignals: {
+      dnsTypes: list(app + 'dns').map(row => row.type),
+      customDomains: list('workerDomains').filter(row => belongs(String(row.hostname), ['alummahnow.app']))
+        .map(row => fields(row, ['hostname', 'service'])),
+      redirectRuleCount: list(app + 'rulesets').filter(row => String(row.phase).includes('redirect')).length,
+      workerRoutes: list(app + 'workersRoutes').map(row => fields(row, ['pattern', 'script'])),
+      pageRuleActions: list(app + 'pageRules').map(row => Array.isArray(row.actions) ? row.actions.map((action: Item) => action.id) : []),
+      rulePhases: list(app + 'rulesets').map(row => row.phase),
+    },
+    unmatchedWorkers: results.unmatchedWorkers ?? [],
+    account: Object.fromEntries(['turnstile', 'access', 'workerDomains', 'queues'].map(key => [key, list(key).length])),
+    storage: i.resources.flatMap(r => r.kind === 'd1'
+      ? [{name: r.name, bytes: read('d1/' + r.name).file_size ?? null}]
+      : []),
+    r2Storage: list('r2Storage'),
+    workerSecrets: Object.fromEntries(i.workers.map(w => [w.name, list('workerSecrets/' + w.name).map(row => row.name)])),
+    storeSecretCounts: Object.fromEntries(i.resources.filter(r => r.kind === 'store').map(r => [r.name, list('store/' + r.name).length])),
+    queueConsumers: Object.fromEntries(i.resources.filter(r => r.kind === 'queue').map(r => [r.name, list('queueConsumers/' + r.name).length])),
+    r2Settings: Object.fromEntries(i.resources.filter(r => r.kind === 'r2').map(r => [
+      r.name, Object.fromEntries(['cors', 'lifecycle', 'lock', 'domains/custom', 'domains/managed', 'notifications'].map(key => {
+        const setting = read('r2/' + r.name + '/' + key);
+        return [key, Array.isArray(setting.rules) ? setting.rules.length :
+          Array.isArray(setting.domains) ? setting.domains.length :
+          Array.isArray(setting.queues) ? setting.queues.length : setting.enabled ?? null];
+      })),
+    ])),
+  };
+}
+
+export function checklist(i: Inventory, dashboard?: ReturnType<typeof dashboardSummary>) {
+  const totals = Object.entries(Object.groupBy(i.resources, r => r.kind)).map(([kind, resources]) => `- ${kind} — ${resources!.length}`);
+  return [
+    `# Cloudflare move inventory — ${i.env}`, '', ...totals, '',
+    '- [ ] Review dashboard discovery and resolve missing permissions or resources.',
+    '- [ ] Record the purpose and expected behavior of alummahnow.app from its DNS, routes and redirects.',
+    '- [ ] Flush the durable comms view and post counters to their backing stores.',
+    '- [ ] Preserve evidence bucket retention, audit trail and per-object verification.',
+    '- [ ] Rebuild search and derived KV, then verify application behavior.',
+    '- [ ] Review the six shared zones and plan their common registrar window.',
+    ...(dashboard ? ['', '## Dashboard discovery', '',
+      ...dashboard.zones.map(z => `- ${z.name} — ${z.dns} DNS records, ${z.rulesets} rulesets, ${z.pageRules} page rules, ${z.customHostnames} SaaS hostnames`),
+      ...dashboard.issues.map(issue => `- [ ] ${issue.label} — ${issue.error}`)]
+      : ['', 'Dashboard discovery requires the read-only GitHub Actions job.']),
+    '',
+  ].join('\n');
+}

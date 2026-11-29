@@ -1,0 +1,191 @@
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { ApiError, Cloudflare, segment, sleep } from './cloudflare.ts';
+import { type Dashboard, type Item } from './discovery.ts';
+import { type Inventory, zones } from './inventory.ts';
+import { selectedZones, type ZoneMap } from './dns.ts';
+import { requireId } from './provision.ts';
+import { readJson, writeJson } from './files.ts';
+
+export const phases = [
+  'preflight', 'freeze', 'final-data-copy', 'verify-copy', 'registrar',
+  'switch-ci-secrets', 'merge-configs', 'qa-deploy-e2e', 'stage-deploy-e2e', 'production-release',
+  'recreate-hostnames', 'rebuild-search-and-kv', 'resume-target', 'verify-live',
+] as const;
+type Phase = typeof phases[number];
+type State = {
+  identity: string;
+  completed: Partial<Record<Phase, string>>;
+};
+export const cutoverHooks = [
+  'preflight', 'maintenance-on', 'verify-maintenance', 'flush-durable-counters', 'record-dead-letters',
+  'switch-ci-secrets', 'merge-configs', 'qa-deploy-e2e', 'stage-deploy-e2e', 'production-release',
+  'reconcile-target-integrations', 'rebuild-search-and-kv', 'maintenance-off', 'verify-live', 'retire-r2-objects',
+] as const;
+type Hook = typeof cutoverHooks[number];
+type HookConfig = Partial<Record<Hook, string[]>>;
+
+export function loadHooks(directory: string, needed: readonly Hook[]) {
+  const hooks = readJson<HookConfig>(join(directory, 'hooks.json'));
+  for (const name of needed) {
+    const command = hooks[name];
+    if (!Array.isArray(command) || !command.length || command.some(part => typeof part !== 'string' || !part.length)) {
+      throw new Error('Required deployment hook is missing: ' + name);
+    }
+  }
+  return (name: Hook, env: NodeJS.ProcessEnv = {}) => {
+    const [program, ...args] = hooks[name]!;
+    const result = spawnSync(program, args, {cwd: directory, env: {...process.env, ...env}, stdio: 'ignore'});
+    if (result.status !== 0) throw new Error('Deployment hook failed: ' + name);
+  };
+}
+
+export async function runCutover(directory: string, identity: string, tasks: Record<Phase, () => Promise<void | 'paused'>>) {
+  const path = join(directory, 'cutover.json');
+  const lockPath = join(directory, 'cutover.lock');
+  mkdirSync(directory, {recursive: true, mode: 0o700});
+  let lock;
+  try {
+    lock = openSync(lockPath, 'wx', 0o600);
+  } catch {
+    throw new Error('Cutover state is locked. Check for an active runner before clearing a stale lock.');
+  }
+  const log = (phase: Phase, event: string) => appendFileSync(join(directory, 'cutover.jsonl'),
+    JSON.stringify({time: new Date().toISOString(), phase, event}) + '\n', {mode: 0o600});
+  try {
+    const state = existsSync(path) ? readJson<State>(path) : {identity, completed: {}};
+    if (state.identity !== identity) throw new Error('Cutover state belongs to another account pair or inventory');
+    let gap = false;
+    for (const phase of phases) {
+      if (!state.completed[phase]) gap = true;
+      else if (gap) throw new Error('Cutover state has out-of-order checkpoints');
+    }
+    for (const phase of phases) {
+      if (state.completed[phase]) continue;
+      log(phase, 'started');
+      try {
+        if (await tasks[phase]() === 'paused') {
+          log(phase, 'paused');
+          return 'paused';
+        }
+      } catch (error) {
+        log(phase, 'failed');
+        throw error;
+      }
+      state.completed[phase] = new Date().toISOString();
+      writeJson(path, state);
+      log(phase, 'completed');
+    }
+    return 'completed';
+  } finally {
+    closeSync(lock);
+    unlinkSync(lockPath);
+  }
+}
+
+export async function registrarActive(target: Cloudflare, attempts = 4, delay = sleep, zoneMap?: ZoneMap) {
+  const expected = zoneMap && new Map(Object.values(zoneMap).map(entry => [entry.name, entry.id]));
+  if (expected && zones.some(name => !expected.has(name))) throw new Error('Zone map does not cover all six zones');
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const rows = await selectedZones(target);
+    if (zones.every(name => rows.some(row => row.name === name && row.status === 'active' &&
+        (!expected || row.id === expected.get(name))))) return;
+    if (attempt < attempts - 1) await delay(15_000);
+  }
+  return 'paused' as const;
+}
+
+function queueRows(i: Inventory, dashboard: Dashboard) {
+  const source = dashboard.results.queues as Item[];
+  return i.resources.filter(r => r.kind === 'queue').map(r => {
+    const queue = source.find(row => row.queue_name === r.name);
+    if (!queue) throw new Error('Source queue is missing from snapshot: ' + r.name);
+    return {resource: r, id: requireId(queue, 'queue_id')};
+  });
+}
+
+function schedulePath(cf: Cloudflare, script: string) {
+  return cf.account + '/workers/scripts/' + segment(script) + '/schedules';
+}
+
+export async function freeze(source: Cloudflare, entries: {inventory: Inventory; dashboard: Dashboard}[],
+  hook: ReturnType<typeof loadHooks>, delay = sleep) {
+  const queues = entries.flatMap(entry => queueRows(entry.inventory, entry.dashboard));
+  hook('maintenance-on');
+  hook('verify-maintenance');
+  for (const {inventory, dashboard} of entries) {
+    for (const worker of inventory.workers) {
+      const settings = dashboard.results['schedules/' + worker.name] as {schedules?: Item[]} | null;
+      if (settings?.schedules?.length || worker.crons.length) {
+        await source.write('PUT', schedulePath(source, worker.name), []);
+      }
+    }
+  }
+  const backlog = async (id: string) => {
+    const data = await source.get<{backlog_count: number}>(source.account + '/queues/' + segment(id) + '/metrics');
+    if (!Number.isSafeInteger(data.backlog_count) || data.backlog_count < 0) throw new Error('Queue backlog is unknown');
+    return data.backlog_count;
+  };
+  let consecutive = 0;
+  for (let attempt = 0; attempt < 120 && consecutive < 3; attempt++) {
+    const counts = [];
+    for (const q of queues.filter(q => q.resource.policy !== 'dlq')) counts.push(await backlog(q.id));
+    consecutive = counts.every(count => count === 0) ? consecutive + 1 : 0;
+    if (consecutive < 3) await delay(15_000);
+  }
+  if (consecutive < 3) throw new Error('Source queue backlog did not drain. Maintenance stays on.');
+  for (const q of queues.filter(q => q.resource.policy === 'dlq')) {
+    const count = await backlog(q.id);
+    if (count) {
+      hook('record-dead-letters', {CF_MOVE_QUEUE: q.resource.name, CF_MOVE_QUEUE_ID: q.id, CF_MOVE_DLQ_COUNT: String(count)});
+    }
+  }
+  for (const q of queues) {
+    await source.write('PATCH', source.account + '/queues/' + segment(q.id), {settings: {delivery_paused: true}});
+  }
+  for (const q of queues.filter(q => q.resource.policy !== 'dlq')) {
+    if (await backlog(q.id)) throw new Error('Queue received messages after drain: ' + q.resource.name);
+  }
+  hook('flush-durable-counters');
+  hook('verify-maintenance');
+}
+
+export async function restoreCrons(target: Cloudflare, entries: {inventory: Inventory; dashboard: Dashboard}[]) {
+  for (const {inventory, dashboard} of entries) {
+    for (const worker of inventory.workers) {
+      const saved = dashboard.results['schedules/' + worker.name] as {schedules?: {cron: string}[]} | null;
+      const schedules = saved?.schedules?.map(({cron}) => ({cron})) ?? [];
+      if (schedules.length) await target.write('PUT', schedulePath(target, worker.name), schedules);
+    }
+  }
+}
+
+export async function retire(source: Cloudflare, target: Cloudflare, inventory: Inventory, dashboard: Dashboard,
+  state: State, identity: string, hook: ReturnType<typeof loadHooks>) {
+  const finished = Date.parse(state.completed['verify-live'] ?? '');
+  if (state.identity !== identity || !Number.isFinite(finished) || Date.now() - finished < 30 * 24 * 60 * 60 * 1000) {
+    throw new Error('Retirement requires a matching verified cutover at least 30 days ago');
+  }
+  if (await registrarActive(target, 1) === 'paused') throw new Error('All target zones must remain active before retirement');
+  const a = source.account;
+  const rows = queueRows(inventory, dashboard);
+  for (const r of inventory.resources) {
+    let path: string | undefined;
+    if (r.kind === 'worker') path = a + '/workers/scripts/' + segment(r.name);
+    if (r.kind === 'd1') path = a + '/d1/database/' + segment(r.id!);
+    if (r.kind === 'kv') path = a + '/storage/kv/namespaces/' + segment(r.id!);
+    if (r.kind === 'queue') path = a + '/queues/' + segment(rows.find(row => row.resource.name === r.name)!.id);
+    if (r.kind === 'r2' && r.policy !== 'preserve') {
+      path = a + '/r2/buckets/' + segment(r.name);
+      if (!await source.optional(path, r.jurisdiction ? {'cf-r2-jurisdiction': r.jurisdiction} : undefined)) continue;
+      hook('retire-r2-objects', {CF_MOVE_BUCKET: r.name, CF_MOVE_R2_JURISDICTION: r.jurisdiction ?? 'default'});
+    }
+    if (!path) continue;
+    try {
+      await source.write('DELETE', path, undefined, r.jurisdiction ? {'cf-r2-jurisdiction': r.jurisdiction} : undefined);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404)) throw error;
+    }
+  }
+}

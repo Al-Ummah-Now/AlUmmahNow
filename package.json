@@ -56,6 +56,8 @@
     }
   },
   "scripts": {
+    "cf-move": "node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts",
+    "test:cf-move": "node --experimental-strip-types --no-warnings --test scripts/cf-move/*.test.ts",
     "build": "turbo run build",
     "dev": "turbo run dev",
     "lint": "turbo run lint",

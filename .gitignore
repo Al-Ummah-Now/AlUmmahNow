@@ -81,3 +81,6 @@ wrangler.local-stack.json
 /.local-stack/
 # Generated on demand (scripts/e2e/placement-doc.ts), never committed
 docs/testing/E2E-PLACEMENT.md
+
+# Private Cloudflare migration snapshots and checkpoints
+.cf-move/

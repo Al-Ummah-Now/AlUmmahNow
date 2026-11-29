@@ -1,0 +1,22 @@
+name: Cloudflare move tests
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/cf-move/**'
+      - 'scripts/release/jsonc.ts'
+      - 'package.json'
+      - '.github/workflows/cf-move*.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: node --experimental-strip-types --no-warnings --test scripts/cf-move/*.test.ts
