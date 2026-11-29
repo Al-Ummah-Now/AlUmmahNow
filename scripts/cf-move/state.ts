@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
-import { Cloudflare, segment } from './cloudflare.ts';
+import { Cloudflare, segment, sleep } from './cloudflare.ts';
 import { readJson, writeJson, writeText } from './files.ts';
-import { S3, deriveS3, r2Endpoint } from './s3.ts';
-import { verifyToken } from './tokens.ts';
+import { S3, S3Error, deriveS3, r2Endpoint } from './s3.ts';
+import { hours, mintAccountToken, r2Write, revokeToken, verifyToken } from './tokens.ts';
 
 // Private migration state lives in an R2 bucket in the dedicated (target) account, so every step can run on a
 // GitHub-hosted runner. Each job pulls the state into a temp directory under a lock, runs, and pushes the
@@ -28,10 +28,40 @@ export async function ensureStateBucket(target: Cloudflare) {
   if (managed?.enabled || custom?.domains?.length) throw new Error('The migration state bucket must not have a public domain');
 }
 
-/** S3 client for the state bucket, with keys derived from the target token (it already holds R2 write). */
-export async function stateClient(target: Cloudflare, token: string, request = fetch) {
+/**
+ * S3 client for the state bucket. Keys are derived from the target token (it holds R2 write). If R2 does not accept
+ * them, a short-lived Workers R2 Storage Write token is minted for this process and revoked by close().
+ */
+export async function stateClient(target: Cloudflare, token: string, run: string, mask: (value: string) => void,
+  request = fetch, delay = sleep) {
   const info = await verifyToken(target);
-  return new S3(r2Endpoint(target.id), deriveS3({id: info.id, value: token}), request);
+  const derived = deriveS3({id: info.id, value: token});
+  mask(derived.secretAccessKey);
+  const direct = new S3(r2Endpoint(target.id), derived, request, delay);
+  try {
+    await direct.list(stateBucket, '', 1);
+    return {s3: direct, close: async () => {}};
+  } catch (error) {
+    if (!(error instanceof S3Error) || ![401, 403].includes(error.status)) throw error;
+  }
+  let id: string | undefined;
+  const minted = await mintAccountToken(target, {name: 'cf-move-state-' + run, groups: [r2Write], lifetimeMs: hours(1)}, created => void (id = created), mask);
+  const keys = deriveS3(minted);
+  mask(keys.secretAccessKey);
+  const s3 = new S3(r2Endpoint(target.id), keys, request, delay);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await s3.list(stateBucket, '', 1);
+      break;
+    } catch (error) {
+      if (!(error instanceof S3Error) || ![401, 403].includes(error.status) || attempt === 11) {
+        await revokeToken(target, minted.id).catch(() => {});
+        throw error;
+      }
+      await delay(5_000);
+    }
+  }
+  return {s3, close: () => revokeToken(target, id ?? minted.id)};
 }
 
 function walk(directory: string): string[] {
