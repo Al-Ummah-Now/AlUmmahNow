@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiError, Cloudflare, segment, sleep } from './cloudflare.ts';
 import { readJson, writeJson } from './files.ts';
+import type { Item } from './discovery.ts';
 import type { Inventory, Resource } from './inventory.ts';
 import type { IdMap } from './provision.ts';
 import { S3, S3Error, deriveS3, r2Endpoint, type S3Credentials, type S3Object } from './s3.ts';
@@ -432,6 +433,40 @@ async function copyD1(r: Resource, source: Cloudflare, target: Cloudflare, token
   }
 }
 
+/**
+ * Super Slurper refused the R2 Write token. If the account has a permission group for data migration, retry once
+ * with a short-lived token holding it plus Workers R2 Storage Write; otherwise return undefined (copy with rclone).
+ * Logs only permission group names.
+ */
+async function slurpWithMigrationGroup(target: Cloudflare, access: R2Access, sourceAccount: string, buckets: Resource[],
+  directory: string, log: Log, deadline: number, run: string, status: number) {
+  const groups = await target.list<Item>(target.account + '/tokens/permission_groups').catch(() => [] as Item[]);
+  const related = groups.map(group => String(group.name)).filter(name => /slurper|migrat|r2/i.test(name)).sort();
+  log(`Super Slurper refused the job (HTTP ${status}). Related permission groups in the account: ${related.join(', ') || 'none'}.`);
+  const migration = groups.filter(group => /slurper|data migration/i.test(String(group.name)) &&
+    (!Array.isArray(group.scopes) || group.scopes.includes('com.cloudflare.api.account')));
+  if (migration.length !== 1) {
+    log('Copying with rclone on the runner instead.');
+    return undefined;
+  }
+  const name = String(migration[0].name);
+  const exact = new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$');
+  let id: string | undefined;
+  const token = await mintAccountToken(target, {name: 'cf-move-slurper-' + run, groups: [r2Write, {pattern: exact, label: name}],
+    lifetimeMs: hours(7)}, created => void (id = created), actionsMask);
+  try {
+    log(`Retrying Super Slurper with a short-lived token holding "${name}" and Workers R2 Storage Write.`);
+    return await slurpAll(target.withToken(token.value, false), access, sourceAccount, buckets, directory, log, deadline);
+  } catch (error) {
+    if (!(error instanceof ApiError) || ![401, 403].includes(error.status)) throw error;
+    log(`Super Slurper still refused the job (HTTP ${error.status}); copying with rclone on the runner instead.`);
+    return undefined;
+  } finally {
+    // Running jobs keep the S3 keys they were given; this token only creates and reads jobs.
+    await revokeToken(target, id ?? token.id).catch(() => {});
+  }
+}
+
 export type CopyOptions = {final: boolean; fallback: boolean; run: string; log?: Log; deadlineMinutes?: number};
 
 export async function dataCopy(source: Cloudflare, target: Cloudflare, tokens: {source: string; target: string}, i: Inventory, map: IdMap,
@@ -469,8 +504,8 @@ export async function dataCopy(source: Cloudflare, target: Cloudflare, tokens: {
         } catch (error) {
           // Super Slurper's API permission is undocumented. When the account refuses the job, copy on the runner.
           if (!(error instanceof ApiError) || ![401, 403].includes(error.status)) throw error;
-          log(`Super Slurper refused the job (HTTP ${error.status}); copying with rclone on the runner instead.`);
-          started = copyWithRclone();
+          started = await slurpWithMigrationGroup(target, access, source.id, nonEmpty, directory, log, deadline, options.run, error.status)
+            ?? copyWithRclone();
         }
       }
       for (const r of buckets) {
