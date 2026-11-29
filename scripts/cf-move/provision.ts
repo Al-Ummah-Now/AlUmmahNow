@@ -12,8 +12,9 @@ export type IdMap = {
   widgets: Record<string, string>;
 };
 
+/** Copies the listed fields that have a value. Null means "not set" in a read and is rejected by most create calls. */
 export function pick(row: Item, keys: string[]): Item {
-  return Object.fromEntries(keys.filter(key => row[key] !== undefined).map(key => [key, row[key]]));
+  return Object.fromEntries(keys.filter(key => row[key] !== undefined && row[key] !== null).map(key => [key, row[key]]));
 }
 
 export async function ensureNamed<T extends Item>(
