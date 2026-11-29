@@ -1,6 +1,9 @@
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
-import { ANONYMOUS_STATE, AUTH_STATE } from './test-utils/auth-state';
+import { ANONYMOUS_STATE, AUTH_STATE, readAccount } from './test-utils/auth-state';
+import { menuTrigger, submitPasswordSignIn } from './release/web-session';
+import { target } from './release/targets';
+import { e2eUserPassword } from './test-utils/user-password';
 
 /**
  * The sign-in banner at the top of the videos home page (components/home/SignInBanner.tsx):
@@ -9,6 +12,9 @@ import { ANONYMOUS_STATE, AUTH_STATE } from './test-utils/auth-state';
  * and "Sign in" starts the normal sign-in flow back to the home page.
  * Reads no videos, so it needs no data of its own.
  */
+
+// BANNER-004 completes sign-in with a test account.
+test.use({ trace: 'off', video: 'off' });
 
 const STORAGE_KEY = 'aun:home-signin-banner:dismissed-at';
 
@@ -138,16 +144,15 @@ test.describe('Home sign-in banner - signed out', () => {
     await expect(banner(page)).toBeVisible();
   });
 
-  test('BANNER-004 Sign in starts the normal sign-in flow, back to the home page', async ({ page, context }) => {
+  test('BANNER-004 Sign in starts the normal sign-in flow, back to the home page', async ({ page }) => {
     await page.goto('/en');
+    const home = page.url();
     await banner(page).getByRole('button', { name: 'Sign in' }).click();
-    // The issuer's sign-in form (the same flow as the header's Sign In)
-    await page.waitForSelector('input[name="email"]', { timeout: 30000 });
-    // Back to this home page in this language, not the referer's origin ("/", which the middleware
-    // sends to the browser's preferred locale)
-    const ret = (await context.cookies()).find((c) => c.name === 'auth_return');
-    expect(ret, 'the sign-in names where to come back to').toBeTruthy();
-    expect(decodeURIComponent(ret!.value)).toBe('/en');
+    await page.waitForURL((url) => url.origin === target().auth);
+    await submitPasswordSignIn(page, readAccount('single').email, e2eUserPassword());
+    await expect(page).toHaveURL(home);
+    await expect(menuTrigger(page)).toBeVisible();
+    await expect(banner(page)).toHaveCount(0);
   });
 });
 

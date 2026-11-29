@@ -3,6 +3,7 @@
  * serializes to {} (same incident as the sign-in callback, #188).
  */
 import type { NextRequest } from 'next/server';
+import { oauthAttemptCookie } from '@/lib/auth/oauth-state';
 
 const exchange = jest.fn();
 const deleteCookie = jest.fn();
@@ -34,6 +35,11 @@ function request(url: string, cookies: Record<string, string> = {}): NextRequest
 
 const NONCE = 'f'.repeat(64);
 
+function attempt(locale = 'en') {
+  const cookie = oauthAttemptCookie(NONCE, { callback: 'add-account', locale }, true);
+  return { [cookie.name]: cookie.value };
+}
+
 describe('GET /api/callback/multi-account', () => {
   beforeEach(() => {
     exchange.mockReset();
@@ -47,8 +53,8 @@ describe('GET /api/callback/multi-account', () => {
     expect(exchange).not.toHaveBeenCalled();
   });
 
-  it('uses the locale cookie when the callback has no locale (Arabic)', async () => {
-    const res = await GET(request(`https://videos.example/api/callback/multi-account?error=access_denied&state=${NONCE}`, { auth_locale: 'ar', auth_state: NONCE }));
+  it('uses the attempt locale when the callback has no locale (Arabic)', async () => {
+    const res = await GET(request(`https://videos.example/api/callback/multi-account?error=access_denied&state=${NONCE}`, attempt('ar')));
     expect(res).toEqual({ kind: 'redirect', url: 'https://videos.example/ar/auth/error' });
   });
 
@@ -60,7 +66,7 @@ describe('GET /api/callback/multi-account', () => {
 
   it('redirects to the error page (not {} JSON) when the code exchange fails', async () => {
     exchange.mockResolvedValue({ err: new Error('invalid_grant') });
-    const res = await GET(request(`https://videos.example/api/callback/multi-account?code=abc&locale=ar&state=${NONCE}`, { auth_state: NONCE }));
+    const res = await GET(request(`https://videos.example/api/callback/multi-account?code=abc&locale=ar&state=${NONCE}`, attempt()));
     expect(res).toEqual({ kind: 'redirect', url: 'https://videos.example/ar/auth/error' });
     expect(exchange).toHaveBeenCalledWith('abc', 'https://videos.example/api/callback/multi-account', undefined);
   });
@@ -68,9 +74,9 @@ describe('GET /api/callback/multi-account', () => {
   it('refuses an add-account callback this browser did not start: no exchange, no account added', async () => {
     exchange.mockResolvedValue({ err: false, tokens: { access: 'a.b.c', refresh: 'r' } });
     for (const [url, cookies] of [
-      ['https://videos.example/api/callback/multi-account?code=attacker&locale=en', { auth_state: NONCE }],
+      ['https://videos.example/api/callback/multi-account?code=attacker&locale=en', attempt()],
       [`https://videos.example/api/callback/multi-account?code=attacker&locale=en&state=${NONCE}`, {}],
-      [`https://videos.example/api/callback/multi-account?code=attacker&locale=en&state=${'e'.repeat(64)}`, { auth_state: NONCE }],
+      [`https://videos.example/api/callback/multi-account?code=attacker&locale=en&state=${'e'.repeat(64)}`, attempt()],
     ] as Array<[string, Record<string, string>]>) {
       expect(await GET(request(url, cookies))).toEqual({ kind: 'redirect', url: 'https://videos.example/en/auth/error' });
     }
