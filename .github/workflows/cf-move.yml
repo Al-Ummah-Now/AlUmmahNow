@@ -61,25 +61,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: AlUmmahNow
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: Al-Ummah-Now/AlUmmahNowAuth
           ref: main
           token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
           path: AlUmmahNowAuth
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: Al-Ummah-Now/AlUmmahNowCMS
           ref: main
           token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
           path: AlUmmahNowCMS
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: Al-Ummah-Now/AlUmmahNowUI
           ref: main
@@ -136,25 +136,25 @@ jobs:
           : "${CF_MOVE_TARGET_API_TOKEN:?configure CF_MOVE_TARGET_API_TOKEN}"
           : "${CF_MOVE_TARGET_ACCOUNT_ID:?configure CF_MOVE_TARGET_ACCOUNT_ID}"
           if [[ -z "$CF_MOVE_SOURCE_API_TOKEN" ]]; then : "${CLOUDFLARE_API_TOKEN:?configure CLOUDFLARE_API_TOKEN}"; fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: AlUmmahNow
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: Al-Ummah-Now/AlUmmahNowAuth
           ref: main
           token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
           path: AlUmmahNowAuth
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: Al-Ummah-Now/AlUmmahNowCMS
           ref: main
           token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
           path: AlUmmahNowCMS
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: Al-Ummah-Now/AlUmmahNowUI
           ref: main
