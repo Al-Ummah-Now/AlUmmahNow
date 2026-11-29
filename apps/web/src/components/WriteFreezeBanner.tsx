@@ -29,5 +29,5 @@ export function WriteFreezeBanner({apiUrl, locale}: {apiUrl: string; locale: str
     };
   }, [apiUrl, locale]);
 
-  return message ? <div role="status" className="px-4 py-3 text-center bg-amber-100 text-amber-950">{message}</div> : null;
+  return message ? <div role="status" className="px-4 py-3 text-center border-b border-border bg-brand-soft text-brand-ink">{message}</div> : null;
 }
