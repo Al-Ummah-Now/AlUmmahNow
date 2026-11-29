@@ -224,7 +224,7 @@ export async function mintStoreToken(target: Cloudflare, run: string, onCreated:
     await revokeToken(target, token.id).catch(() => {});
     throw error;
   }
-  return token;
+  return {...token, group: String(matches[0].name)};
 }
 
 async function revokeToken(target: Cloudflare, id: string) {
@@ -398,7 +398,7 @@ export async function runRelay(options: RelayRun): Promise<RelayReport> {
     const srcScript = scriptName('src', options.run);
     const dstScript = scriptName('dst', options.run);
     const storeToken = await mintStoreToken(target, options.run, id => record(state => void (state.tokenId = id)), deps.mask);
-    deps.log(`Minted relay token ${storeToken.id}: Secrets Store writes on the target account only, expires in 2 hours.`);
+    deps.log(`Minted relay token ${storeToken.id}: permission group "${storeToken.group}" on the target account only, expires in 2 hours.`);
     deps.log(`Relaying ${names.length} Secrets Store names (${previous.size} already verified) through ${srcScript}.`);
     const srcUrl = await deploy('source', source, srcScript, plan.sourceStore, plan.secrets, {
       TARGET_API_TOKEN: storeToken.value, TARGET_ACCOUNT_ID: target.id, TARGET_STORE_ID: targetStore,
