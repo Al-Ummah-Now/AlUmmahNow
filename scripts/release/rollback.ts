@@ -20,6 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { releaseApps, RELEASE_ORDER, type ReleaseEnv } from './promote.ts';
 import { runSmoke } from './smoke.ts';
+import { createCfClient } from './cf-api.ts';
+import { readAppliedMigrationTag, readVersionMigrationTag } from './durable-object-migrations.ts';
 
 export interface RollbackArgs {
 	env: ReleaseEnv;
@@ -75,16 +77,23 @@ export function rollbackTarget(deploymentsJson: string, worker: string, to?: str
  * resolved target version. Workers are addressed by --name, not by config, so a
  * rollback needs no build output (no build output needed).
  */
-export function rollbackCommands(root: string, args: RollbackArgs): { worker: string; cwd: string; listArgv: string[]; argv: (target: string) => string[] }[] {
+export function rollbackCommands(root: string, args: RollbackArgs) {
 	return releaseApps(root, args.env)
 		.reverse()
 		.filter((a) => args.apps.includes(a.app))
 		.map((a) => ({
 			worker: a.worker,
+			hasMigrations: a.migrations.length > 0,
 			cwd: a.cwd,
 			listArgv: ['deployments', 'list', '--json', '--name', a.worker],
 			argv: (target: string) => ['rollback', target, '--name', a.worker, '-y', '--message', args.reason.slice(0, 100)],
 		}));
+}
+
+/** Cloudflare refuses to roll back across an applied class lifecycle change. */
+export function migrationRollbackBlock(applied: string | null, target: string | null): string | null {
+	if (applied === target) return null;
+	return `Durable Object migration boundary (${applied ?? 'no tag'} live, ${target ?? 'no tag'} on target); fix forward`;
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -97,6 +106,17 @@ if (isMain) {
 	for (const cmd of rollbackCommands(root, args)) {
 		try {
 			const { current, target } = rollbackTarget(wrangler(cmd.cwd, cmd.listArgv), cmd.worker, args.to);
+			if (cmd.hasMigrations) {
+				const cf = createCfClient();
+				const applied = await readAppliedMigrationTag(cf, cmd.worker);
+				const targetTag = await readVersionMigrationTag(cf, cmd.worker, target);
+				const blocked = migrationRollbackBlock(applied, targetTag);
+				if (blocked) {
+					if (args.to || args.apps.length === 1) throw new Error(blocked);
+					process.stdout.write(`::warning::${cmd.worker}: skipped rollback ${current} -> ${target}: ${blocked}\n`);
+					continue;
+				}
+			}
 			if (args.dryRun) {
 				process.stdout.write(`${cmd.worker}: DRY RUN, would roll back ${current} -> ${target} (wrangler ${cmd.argv(target).join(' ')})\n`);
 				continue;

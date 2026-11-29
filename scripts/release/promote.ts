@@ -13,6 +13,9 @@
  * A worker that does not exist yet (first stage release) is created with one
  * `wrangler deploy` instead: that also attaches its custom domain and applies its
  * Durable Object migrations. It has nothing to roll back to.
+ * For an existing worker with a pending additive Durable Object migration,
+ * smoke the other candidates at 0%, apply the migration with its release bundle
+ * via `wrangler deploy`, then smoke the combined release before moving the rest.
  * Writes release-result.json (previous and new version per worker).
  *
  * Skew protection (web, admin-web): each Next upload carries CF_DEPLOYMENT_MAPPING
@@ -21,10 +24,14 @@
  * re-deploys a version together with its own mapping.
  */
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCfClient } from './cf-api.ts';
+import { APPS } from './apps.ts';
+import { pendingMigrationTag, readAppliedMigrationTag, type DurableObjectMigration } from './durable-object-migrations.ts';
+import { parseJsonc } from './jsonc.ts';
+import { resolveEnv, type WranglerConfig } from './wrangler-config.ts';
 import { attachWhenMissing, ensureCustomDomains, expectedDomains } from './custom-domains.ts';
 import { REQUEST_TIMEOUT_MS, runSmoke, HOSTS, VERSIONED_HEALTH, WORKERS, type CheckResult, type SmokeEnv } from './smoke.ts';
 import { computeMapping, mappingVarArgs, readDeploymentId, SKEW_APPS } from './skew-mapping.ts';
@@ -40,6 +47,7 @@ export interface ReleaseApp {
 	cwd: string;
 	/** Config and env flags */
 	configArgs: string[];
+	migrations: DurableObjectMigration[];
 	/** Prebuilt bundle to upload with --no-bundle (null: the config's own main, already built) */
 	bundle: string | null;
 }
@@ -50,20 +58,24 @@ export interface ReleaseApp {
  */
 export const RELEASE_ORDER = ['processor', 'websocket-server', 'api-videos', 'admin-api', 'scheduler', 'web', 'admin-web'] as const;
 
-const CONFIG: Record<string, string> = {
-	web: 'wrangler.production.jsonc',
-	'admin-web': 'wrangler.production.jsonc',
-};
 const NEXT_APPS = new Set(['web', 'admin-web']);
 
 export function releaseApps(root: string, env: ReleaseEnv): ReleaseApp[] {
-	return RELEASE_ORDER.map((app) => ({
-		app,
-		worker: WORKERS[env][app],
-		cwd: join(root, 'apps', app),
-		configArgs: ['-c', CONFIG[app] ?? 'wrangler.jsonc', ...(env === 'stage' ? ['--env', 'stage'] : [])],
-		bundle: NEXT_APPS.has(app) ? null : join(root, 'dist', app, 'index.js'),
-	}));
+	return RELEASE_ORDER.map((app) => {
+		const rule = APPS.find((entry) => entry.app === app)!;
+		const target = env === 'stage' ? rule.stage! : rule.production;
+		const config = parseJsonc(readFileSync(join(root, rule.configPath), 'utf8')) as WranglerConfig;
+		const { migrations = [] } = resolveEnv(config, target.env).config;
+		if (!Array.isArray(migrations)) throw new Error(`${app}: Durable Object migrations must be an array`);
+		return {
+			app,
+			worker: target.name!,
+			cwd: join(root, rule.dir),
+			configArgs: ['-c', relative(rule.dir, rule.configPath), ...(target.env ? ['--env', target.env] : [])],
+			migrations: migrations as DurableObjectMigration[],
+			bundle: NEXT_APPS.has(app) ? null : join(root, 'dist', app, 'index.js'),
+		};
+	});
 }
 
 /** "Worker Version ID: <uuid>" (versions upload) or "Current Version ID: <uuid>" (deploy). */
@@ -134,10 +146,13 @@ export interface Released {
 	/** null: the worker was created by this release (bootstrap) */
 	previous: string | null;
 	candidate: string;
+	/** A direct deploy applied this tag. Cloudflare blocks rollback to previous. */
+	migrationTag?: string;
 }
 
 export interface PromoteDeps {
 	run: Runner;
+	appliedMigrationTag: (app: ReleaseApp) => Promise<string | null>;
 	smoke: (env: SmokeEnv, overrides?: Record<string, string>) => Promise<CheckResult[]>;
 	/** Resolves when every versioned /health reports its candidate (through the override, if set) */
 	waitForVersions: (env: ReleaseEnv, wanted: Record<string, string>, override: boolean) => Promise<void>;
@@ -171,11 +186,11 @@ const failures = (results: CheckResult[]) => results.filter((r) => !r.ok).map((r
 
 export async function promote(apps: ReleaseApp[], env: ReleaseEnv, message: string, deps: PromoteDeps): Promise<Released[]> {
 	const { run, log } = deps;
-	const released: Released[] = [];
-	const bundleArgs = (a: ReleaseApp) => (a.bundle ? ['--no-bundle', a.bundle] : []);
+	const released = new Map<string, Released>();
+	const results = () => apps.flatMap((a) => released.get(a.app) ?? []);
+	const plans: { a: ReleaseApp; previous: string | null; migrationTag: string | null; args: string[] }[] = [];
 
-	// 1. What serves now (the rollback target), then upload candidates (no traffic yet).
-	//    A worker that does not exist yet is created outright (stage bootstrap only).
+	// Preflight every Worker before any upload or deploy.
 	for (const a of apps) {
 		let previous: string | null;
 		try {
@@ -185,25 +200,37 @@ export async function promote(apps: ReleaseApp[], env: ReleaseEnv, message: stri
 			if (env === 'production') throw new Error(`${a.worker} does not exist in production; deploy it by hand once before releasing`);
 			previous = null;
 		}
+		const applied = previous !== null && a.migrations.length > 0 ? await deps.appliedMigrationTag(a) : null;
+		const migrationTag = pendingMigrationTag(a.worker, a.migrations, applied);
 		const skew = (await deps.skewArgs?.(a, previous)) ?? [];
-		if (previous === null) {
-			const candidate = parseVersionId(run(a.cwd, ['deploy', ...a.configArgs, ...bundleArgs(a), ...skew, '--message', `${message} (bootstrap)`]));
-			released.push({ app: a.app, worker: a.worker, previous, candidate });
-			log(`${a.worker}: created with ${candidate} (bootstrap)`);
-			continue;
-		}
-		const candidate = parseVersionId(run(a.cwd, ['versions', 'upload', ...a.configArgs, ...bundleArgs(a), ...skew, '--message', message]));
-		released.push({ app: a.app, worker: a.worker, previous, candidate });
-		log(`${a.worker}: uploaded ${candidate} (serving ${previous})`);
+		const bundleArgs = a.bundle ? ['--no-bundle', a.bundle] : [];
+		plans.push({ a, previous, migrationTag, args: [...a.configArgs, ...bundleArgs, ...skew] });
 	}
-	const promoted = released.map((r, i) => ({ r, a: apps[i] })).filter(({ r }) => r.previous !== null);
-	if (released.some((r) => r.previous === null)) {
+
+	// 1. Upload gradual candidates, and create missing stage Workers.
+	for (const { a, previous, migrationTag, args } of plans) {
+		if (previous === null) {
+			const candidate = parseVersionId(run(a.cwd, ['deploy', ...args, '--message', `${message} (bootstrap)`]));
+			released.set(a.app, { app: a.app, worker: a.worker, previous, candidate });
+			log(`${a.worker}: created with ${candidate} (bootstrap)`);
+		} else if (migrationTag) {
+			log(`${a.worker}: pending Durable Object migration ${migrationTag}; deploy after 0% smoke`);
+		} else {
+			const candidate = parseVersionId(run(a.cwd, ['versions', 'upload', ...args, '--message', message]));
+			released.set(a.app, { app: a.app, worker: a.worker, previous, candidate });
+			log(`${a.worker}: uploaded ${candidate} (serving ${previous})`);
+		}
+	}
+	const gradual = plans.filter(({ previous, migrationTag }) => previous !== null && migrationTag === null)
+		.map(({ a }) => ({ a, r: released.get(a.app)! }));
+	const migrating = plans.filter(({ previous, migrationTag }) => previous !== null && migrationTag !== null);
+	const migrationAttempts: string[] = [];
+	if (results().some((r) => r.previous === null)) {
 		log('Bootstrapped workers: waiting for their custom domains to answer');
 		await deps.waitForHosts(env);
 	}
 	// Every worker exists now. Before checking which version a host serves, make sure
 	// the host is attached to this env's worker (a PR preview once took a prod domain).
-	// Nothing serves the candidates yet, so a failure here needs no rollback.
 	await deps.ensureDomains(env, apps.map((a) => a.app));
 
 	// Every worker is attempted even if one rollback fails; the failures are reported together
@@ -211,7 +238,7 @@ export async function promote(apps: ReleaseApp[], env: ReleaseEnv, message: stri
 		log(`Rolling back: ${reason}`);
 		const failed: string[] = [];
 		// Reverse release order: front ends first, so a new front end never calls an old API
-		for (const { r, a } of [...promoted].reverse()) {
+		for (const { r, a } of [...gradual].reverse()) {
 			try {
 				run(a.cwd, ['rollback', r.previous!, '--name', a.worker, '-y', '--message', `auto-rollback: ${reason}`.slice(0, 100)]);
 				log(`${a.worker}: rolled back to ${r.previous}`);
@@ -219,7 +246,14 @@ export async function promote(apps: ReleaseApp[], env: ReleaseEnv, message: stri
 				failed.push(`${a.worker}: ${(error as Error).message}`);
 			}
 		}
-		if (failed.length) throw new ReleaseError(`ROLLBACK FAILED, fix by hand (pnpm release:rollback): ${failed.join('; ')}`, released, false);
+		if (failed.length) throw new ReleaseError(`${reason}; ROLLBACK FAILED: ${failed.join('; ')}`, results(), false);
+	};
+	const failRelease = (reason: string): never => {
+		const migrationDetail = migrationAttempts.length
+			? `; Durable Object migration deployment attempted for ${migrationAttempts.join(', ')}; check the applied tag and fix forward if applied`
+			: '';
+		rollback(reason + migrationDetail);
+		throw new ReleaseError(reason + migrationDetail, results(), migrationAttempts.length === 0);
 	};
 	const versioned = (list: Released[]) =>
 		Object.fromEntries(list.filter((r) => VERSIONED_HEALTH.some((v) => v.app === r.app)).map((r) => [r.app, r.candidate]));
@@ -227,50 +261,62 @@ export async function promote(apps: ReleaseApp[], env: ReleaseEnv, message: stri
 	// What an open page uses now (the version at 100%), for the skew checks below
 	let snapshots: BuildSnapshot[] = [];
 	try {
-		snapshots = (await deps.captureBuilds?.(env, promoted.map((p) => p.r.app))) ?? [];
+		snapshots = (await deps.captureBuilds?.(env, plans.filter(({ previous }) => previous !== null).map(({ a }) => a.app))) ?? [];
 	} catch (error) {
 		log(`::warning::could not snapshot the serving builds, skew protection is not checked: ${(error as Error).message}`);
 	}
 	// Every smoke result is printed, passes too, so a green run shows what each check saw
-	const smokeFailures = async (overrides?: Record<string, string>) => {
+	const smokeFailures = async (overrides?: Record<string, string>, label = overrides ? ' (candidate at 0%)' : '') => {
 		const results = await deps.smoke(env, overrides);
-		for (const r of results) log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}${overrides ? ' (candidate at 0%)' : ''}: ${r.detail}`);
+		for (const r of results) log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}${label}: ${r.detail}`);
 		return failures(results);
 	};
-	const skewFailures = async (overrides?: Record<string, string>) => {
-		const results = (await deps.checkSkew?.(env, snapshots, overrides)) ?? [];
+	const skewFailures = async (overrides?: Record<string, string>, builds = snapshots) => {
+		const results = (await deps.checkSkew?.(env, builds, overrides)) ?? [];
 		for (const r of results) log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}${overrides ? ' (candidate at 0%)' : ''}: ${r.detail}`);
 		return failures(results);
 	};
 
 	// 2. Candidates at 0%: reachable only through the override header
 	try {
-		for (const { r, a } of promoted) {
+		for (const { r, a } of gradual) {
 			run(a.cwd, ['versions', 'deploy', `${r.candidate}@0%`, `${r.previous}@100%`, ...a.configArgs, '-y', '--message', `${message} (0%)`]);
 		}
-		const overrides = Object.fromEntries(released.map((r) => [r.worker, r.candidate]));
-		await deps.waitForVersions(env, versioned(promoted.map((p) => p.r)), true);
+		const overrides = Object.fromEntries(results().map((r) => [r.worker, r.candidate]));
+		await deps.waitForVersions(env, versioned(gradual.map((p) => p.r)), true);
 		const pre = await smokeFailures(overrides);
 		if (pre.length) throw new Error(`pre-traffic smoke failed: ${pre.join('; ')}`);
 		log('Pre-traffic smoke passed on the candidates');
 		// The candidate must reach the version serving now before anyone moves to
 		// it, or every open page breaks at 100% (v2026.11.10.4: 522 on the hop)
-		const preSkew = await skewFailures(overrides);
+		const preSkew = await skewFailures(overrides, snapshots.filter((s) => !migrating.some(({ a }) => a.app === s.app)));
 		if (preSkew.length) throw new Error(`skew protection check failed before traffic moved: ${preSkew.join('; ')}`);
+		// Cloudflare must deploy the export and migration atomically. These workers
+		// serve immediately, while the other candidates are still at 0%.
+		for (const { a, previous, migrationTag, args } of migrating) {
+			migrationAttempts.push(a.worker);
+			const candidate = parseVersionId(run(a.cwd, ['deploy', ...args, '--message', `${message} (DO migration ${migrationTag})`]));
+			released.set(a.app, { app: a.app, worker: a.worker, previous, candidate, migrationTag: migrationTag! });
+			log(`${a.worker}: deployed ${candidate} with Durable Object migration ${migrationTag}; fix forward across this migration`);
+		}
+		if (migrating.length) {
+			await deps.waitForVersions(env, versioned(results().filter((r) => r.migrationTag)), false);
+			const postMigration = [...await smokeFailures(overrides, ' (after DO migration)'), ...await skewFailures(overrides)];
+			if (postMigration.length) throw new Error(`post-migration smoke failed: ${postMigration.join('; ')}`);
+		}
 	} catch (error) {
-		rollback((error as Error).message);
-		throw new ReleaseError((error as Error).message, released, true);
+		failRelease((error as Error).message);
 	}
 
 	// 3. 100% traffic, triggers (crons, custom domains), and the smoke a user would see
 	try {
-		for (const { r, a } of promoted) {
+		for (const { r, a } of gradual) {
 			run(a.cwd, ['versions', 'deploy', `${r.candidate}@100%`, ...a.configArgs, '-y', '--message', message]);
 			run(a.cwd, ['triggers', 'deploy', ...a.configArgs]);
 			// Information only: an unreadable setting never fails a release
 			log(addressLine(a.worker, (await deps.addressSetting?.(a.worker).catch(() => null)) ?? null));
 		}
-		await deps.waitForVersions(env, versioned(released), false);
+		await deps.waitForVersions(env, versioned(results()), false);
 		const post = await smokeFailures();
 		if (post.length) throw new Error(`post-promote smoke failed: ${post.join('; ')}`);
 		log('Promoted; smoke passed');
@@ -281,10 +327,9 @@ export async function promote(apps: ReleaseApp[], env: ReleaseEnv, message: stri
 		if (skew.length && env === 'stage') throw new Error(`skew protection check failed: ${skew.join('; ')}`);
 		if (skew.length) log(`::warning::skew protection check failed in production (no rollback): ${skew.join('; ')}`);
 	} catch (error) {
-		rollback((error as Error).message);
-		throw new ReleaseError((error as Error).message, released, true);
+		failRelease((error as Error).message);
 	}
-	return released;
+	return results();
 }
 
 /** Polls each versioned /health until it answers with the wanted version (deployments take a few seconds to propagate). */
@@ -357,6 +402,7 @@ if (isMain) {
 	try {
 		const released = await promote(apps, env, message, {
 			run: runWrangler,
+			appliedMigrationTag: (a) => readAppliedMigrationTag(createCfClient(), a.worker),
 			smoke: (e, overrides) => runSmoke({ env: e, overrides }),
 			waitForVersions,
 			waitForHosts,

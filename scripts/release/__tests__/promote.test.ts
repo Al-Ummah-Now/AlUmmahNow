@@ -2,13 +2,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { currentVersion, isMissingWorker, parseVersionId, promote, releaseApps, ReleaseError, addressLine, type PromoteDeps, type ReleaseApp } from '../promote.ts';
-import { parseRollbackArgs, rollbackCommands, rollbackTarget } from '../rollback.ts';
+import { migrationRollbackBlock, parseRollbackArgs, rollbackCommands, rollbackTarget } from '../rollback.ts';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { REQUEST_TIMEOUT_MS, runSmoke, VERSION_PAUSE_MS, VERSION_WAIT_MS, type CheckResult } from '../smoke.ts';
 import { seoHostResponse } from './seo-host-fixture.ts';
 import { attachWhenMissing, ensureCustomDomains, expectedDomains, type DomainRecord } from '../custom-domains.ts';
 import { CfApiError } from '../cf-api.ts';
+import { pendingMigrationTag, readAppliedMigrationTag, readVersionMigrationTag } from '../durable-object-migrations.ts';
 
 const ROOT = resolve(import.meta.dirname, '../../..');
 const V = (n: number) => `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
@@ -30,6 +31,10 @@ describe('releaseApps', () => {
 		assert.deepEqual(stage['api-videos'].configArgs, ['-c', 'wrangler.jsonc', '--env', 'stage']);
 		assert.equal(prod['api-videos'].worker, 'videos');
 		assert.equal(stage['api-videos'].worker, 'videos-stage');
+		assert.equal(stage['api-videos'].migrations.at(-1)?.tag, 'tus-upload-gate-v1');
+		assert.equal(prod['api-videos'].migrations.at(-1)?.tag, 'tus-upload-gate-v1');
+		assert.equal(stage['websocket-server'].migrations.at(-1)?.tag, 'v1');
+		assert.deepEqual(stage.web.migrations, []);
 	});
 	it('uploads the one prebuilt bundle for plain workers, the OpenNext output for Next apps', () => {
 		const apps = Object.fromEntries(releaseApps(ROOT, 'stage').map((a) => [a.app, a]));
@@ -79,13 +84,112 @@ const pass: CheckResult[] = [{ name: 'x', ok: true, detail: '' }];
 const deps = (run: PromoteDeps['run'], smoke: PromoteDeps['smoke'] = async () => pass): PromoteDeps => ({
 	run,
 	smoke,
+	appliedMigrationTag: async (a) => a.migrations.at(-1)?.tag ?? null,
 	waitForVersions: async () => {},
 	waitForHosts: async () => {},
 	ensureDomains: async () => {},
 	log: () => {},
 });
 
+describe('Durable Object migrations', () => {
+	const add = { tag: 'v2', new_sqlite_classes: ['Gate'] };
+	const remove = { tag: 'v1', deleted_classes: ['OldGate'] };
+
+	it('only checks the pending suffix of the migration history', () => {
+		assert.equal(pendingMigrationTag('videos', [remove, add], 'v1'), 'v2');
+		assert.equal(pendingMigrationTag('videos', [remove, add], 'v2'), null);
+		assert.equal(pendingMigrationTag('videos', [add], null), 'v2');
+		assert.throws(() => pendingMigrationTag('videos', [add], 'v3'), /v3.*not in/);
+		assert.throws(() => pendingMigrationTag('videos', [remove, add], null), /v1.*expand-only/);
+		assert.throws(() => pendingMigrationTag('videos', [add, add], null), /duplicate/);
+	});
+
+	it('blocks rollback across a migration, including the first one, but allows versions with the same tag', () => {
+		assert.match(migrationRollbackBlock('v2', 'v1')!, /v2.*v1.*fix forward/);
+		assert.match(migrationRollbackBlock('v1', null)!, /v1.*no tag.*fix forward/);
+		assert.equal(migrationRollbackBlock('v2', 'v2'), null);
+		assert.equal(migrationRollbackBlock(null, null), null);
+	});
+
+	it('reads the live tag for just the named Worker and the tag captured in a version', async () => {
+		const calls: string[] = [];
+		const cf = {
+			accountId: 'test',
+			async request<T>(method: string, path: string): Promise<T> {
+				calls.push(`${method} ${path}`);
+				const data = path.includes('/versions/')
+					? { resources: { script_runtime: { migration_tag: 'v1' } } }
+					: { default_environment: { script: { migration_tag: 'v2' } } };
+				return data as T;
+			},
+		};
+		assert.equal(await readAppliedMigrationTag(cf, 'videos-stage'), 'v2');
+		assert.equal(await readVersionMigrationTag(cf, 'videos-stage', V(1)), 'v1');
+		assert.deepEqual(calls, ['GET /workers/services/videos-stage', `GET /workers/scripts/videos-stage/versions/${V(1)}`]);
+	});
+});
+
 describe('promote', () => {
+	for (const env of ['stage', 'production'] as const) {
+		it(`${env}: deploys a pending migration after 0% smoke, then skips the direct deploy on a later release`, async () => {
+			const { run, calls } = fakeRun({ 'api-videos': V(1), web: V(2) });
+			const smokeCalls: [boolean, string[]][] = [];
+			const apps = twoApps(env);
+			const api = apps[0];
+			let applied: string | null = null;
+			const taggedRun: PromoteDeps['run'] = (cwd, args) => {
+				const output = run(cwd, args);
+				if (cwd === api.cwd && args[0] === 'deploy') applied = 'tus-upload-gate-v1';
+				return output;
+			};
+			const releaseDeps = {
+				...deps(taggedRun, async (_env, overrides) => (smokeCalls.push([applied !== null, Object.keys(overrides ?? {})]), pass)),
+				appliedMigrationTag: async () => applied,
+			};
+			const first = await promote(apps, env, 'r', releaseDeps);
+			assert.equal(first[0].migrationTag, 'tus-upload-gate-v1');
+			assert.deepEqual(smokeCalls, [[false, [apps[1].worker]], [true, [apps[1].worker]], [true, []]]);
+			assert.deepEqual(calls.filter((c) => c.worker === api.app).map((c) => c.args.slice(0, 2)), [
+				['deployments', 'status'], ['deploy', '-c'],
+			]);
+			assert.deepEqual(calls.find((c) => c.args[0] === 'deploy')!.args.slice(1, 1 + api.configArgs.length), api.configArgs);
+
+			await promote(apps, env, 'r2', releaseDeps);
+			assert.equal(calls.filter((c) => c.args[0] === 'deploy').length, 1);
+			assert.ok(calls.some((c) => c.worker === api.app && c.args[0] === 'versions' && c.args[1] === 'upload'));
+		});
+	}
+
+	it('halts before any upload when the live migration tag is absent from config history', async () => {
+		const { run, calls } = fakeRun({ 'api-videos': V(1), web: V(2) });
+		await assert.rejects(promote(twoApps('stage'), 'stage', 'r', { ...deps(run), appliedMigrationTag: async () => 'future' }), /future.*not in/);
+		assert.ok(calls.every((call) => call.args[0] === 'deployments'));
+	});
+
+	it('leaves the migration pending if the gradual candidates fail 0% smoke', async () => {
+		const { run, calls } = fakeRun({ 'api-videos': V(1), web: V(2) });
+		await assert.rejects(promote(twoApps('production'), 'production', 'r', {
+			...deps(run, async () => [{ name: 'x', ok: false, detail: 'down' }]),
+			appliedMigrationTag: async () => null,
+		}), /pre-traffic smoke failed/);
+		assert.ok(!calls.some((c) => c.args[0] === 'deploy'));
+	});
+
+	it('rolls back gradual workers only when smoke fails after a migration deploy', async () => {
+		const { run, calls } = fakeRun({ 'api-videos': V(1), web: V(2) });
+		let smokes = 0;
+		await assert.rejects(promote(twoApps('production'), 'production', 'r', {
+			...deps(run, async () => smokes++ === 0 ? pass : [{ name: 'x', ok: false, detail: 'down' }]),
+			appliedMigrationTag: async () => null,
+		}), (error: unknown) => {
+			assert.ok(error instanceof ReleaseError && !error.rolledBack);
+			assert.match(error.message, /post-migration smoke failed.*fix forward/);
+			assert.equal(error.released.find((r) => r.app === 'api-videos')?.migrationTag, 'tus-upload-gate-v1');
+			return true;
+		});
+		assert.deepEqual(calls.filter((c) => c.args[0] === 'rollback').map((c) => c.worker), ['web']);
+	});
+
 	it('uploads, splits 0%, smokes with overrides, then moves 100% and deploys triggers', async () => {
 		const { run, calls } = fakeRun({ 'api-videos': V(1), web: V(2) });
 		const overridesSeen: (Record<string, string> | undefined)[] = [];
