@@ -26,6 +26,7 @@ import VideoPreview from '@/components/videoPreview/index';
 import VideoPreviewRTL from '@/components/videoPreview/rtl/index';
 import ThumbnailSelector from './ThumbnailSelector';
 import AudioTracksPanel from './audio/AudioTracksPanel';
+import { CaptionTitleSuggestion } from './CaptionTitleSuggestion';
 import SubtitleUploadSection from './SubtitleUploadSection';
 import ChapterEditor from './ChapterEditor';
 import ChapterUpload from './ChapterUpload';
@@ -405,6 +406,8 @@ export default function VideoEdit({
               />
             )}
           </BilingualPair>
+          <CaptionTitleSuggestion videoId={video.id} title={formData.titleEn} localized={{ ar: formData.titleAr }}
+            onAccept={({ ar, en }) => setFormData((prev) => ({ ...prev, titleAr: ar, titleEn: en }))} />
           <BilingualPair
             legend={t.bulkEdit.fields.description}
             labels={{ en: t.video.descriptionEnglish ?? t.bulkEdit.fields.descriptionEn, ar: t.video.descriptionArabic ?? t.bulkEdit.fields.descriptionAr }}

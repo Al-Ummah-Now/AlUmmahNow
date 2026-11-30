@@ -8,6 +8,9 @@
  */
 import {
   translateTexts as translateTextsAction,
+  captionTitleStatus as captionTitleStatusAction,
+  suggestCaptionTitle as suggestCaptionTitleAction,
+  applyCaptionTitle as applyCaptionTitleAction,
   getTranslatedMetadata as getTranslatedMetadataAction,
   getChannelTranslationSettings as getChannelTranslationSettingsAction,
   setChannelTranslationSettings as setChannelTranslationSettingsAction,
@@ -28,3 +31,7 @@ export const listQuranEditions = settleAction('listQuranEditions', listQuranEdit
 export const getChannelQuranEditions = settleAction('getChannelQuranEditions', getChannelQuranEditionsAction);
 export const setChannelQuranEdition = settleAction('setChannelQuranEdition', setChannelQuranEditionAction);
 export const resetChannelQuranEdition = settleAction('resetChannelQuranEdition', resetChannelQuranEditionAction);
+
+export const captionTitleStatus = settleAction('captionTitleStatus', captionTitleStatusAction);
+export const suggestCaptionTitle = settleAction('suggestCaptionTitle', suggestCaptionTitleAction);
+export const applyCaptionTitle = settleAction('applyCaptionTitle', applyCaptionTitleAction);

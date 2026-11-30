@@ -1,5 +1,6 @@
 'use client';
 
+import { CaptionTitleSuggestion } from '@/components/videoEdit/CaptionTitleSuggestion';
 import { fillTemplate, formatNumber, isolateText } from '@al-ummah/shared-types';
 import { HelpLink } from '@/components/help/HelpLink';
 import { logger } from '@/lib/logger-client';
@@ -647,12 +648,19 @@ const UploadPage: React.FC = () => {
 
         {/* Upload complete: the video now processes on the server */}
         {uploadComplete && uploadedVideo && (
-          <UploadProcessingCard
-            videoId={uploadedVideo.id}
-            title={uploadedVideo.title}
-            phase={singleResult ?? processingPhases[uploadedVideo.id] ?? 'processing'}
-            onUploadAnother={handleUploadAnother}
-          />
+          <>
+            <UploadProcessingCard
+              videoId={uploadedVideo.id}
+              title={uploadedVideo.title}
+              phase={singleResult ?? processingPhases[uploadedVideo.id] ?? 'processing'}
+              onUploadAnother={handleUploadAnother}
+            />
+            <CaptionTitleSuggestion videoId={uploadedVideo.id} title={uploadedVideo.title}
+              localized={uploadedVideo.titleLocalized} saveOnAccept
+              onAccept={(titles) => setUploadedVideo((current) => current?.id === uploadedVideo.id
+                ? { ...current, title: titles.en, titleLocalized: { ...titles } }
+                : current)} />
+          </>
         )}
 
         {!uploadComplete && (

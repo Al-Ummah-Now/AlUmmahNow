@@ -1,5 +1,6 @@
 'use client';
 
+import { captionTitleText } from '@/lib/caption-title-text';
 import { refreshFeatures, useFeatures } from '@/hooks/useFeatures';
 import { useVideoCategories } from '@/hooks/useVideoCategories';
 import { pickerCategories } from '@/lib/api/categories';
@@ -12,7 +13,7 @@ import Link from '@/components/common/AppLink';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { MoreVertical, UploadCloud } from 'lucide-react';
 import type { View } from 'react-big-calendar';
-import { type CreatorReviewView, type StudioVideoStatus, dateTimeFormat, numberFormat, fillTemplate, SOFT_DELETE_RETENTION_DAYS, DURATION_FILTER_MINUTES, formatNumber } from '@al-ummah/shared-types';
+import { hasOnlyPlaceholderTitles, type CreatorReviewView, type StudioVideoStatus, dateTimeFormat, numberFormat, fillTemplate, SOFT_DELETE_RETENTION_DAYS, DURATION_FILTER_MINUTES, formatNumber } from '@al-ummah/shared-types';
 import { BulkEditPanel, type BulkPanelVideo } from '@/components/bulkEdit/BulkEditPanel';
 import { useChannelPlaylists } from '@/hooks/useChannelPlaylists';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
@@ -532,6 +533,9 @@ export function VideosTab({ locale, channelId, role }: Props) {
                             {video.isLive && <span className="rounded bg-muted px-1">{text.badges.live}</span>}
                             {isShortOrFlag(video as never) && <span className="rounded bg-muted px-1">{text.badges.short}</span>}
                           </span>
+                          {actions.includes('edit') && video.captionTitleReady && hasOnlyPlaceholderTitles(video.title, video.titleLocalized) && (
+                            <span className="mt-1 block text-xs text-muted-foreground" data-testid="studio-title-ready">{captionTitleText(locale).ready}</span>
+                          )}
                           {query.status === 'failed' && uploadIssueText(video, t.upload.issue) && <span className="mt-1 block max-w-md text-xs text-muted-foreground" data-testid="studio-video-issue">{uploadIssueText(video, t.upload.issue)}</span>}
                           <ReviewLine review={(video as StudioVideo & { review?: CreatorReviewView }).review} queueMinutes={reviewQueueMinutes} />
                         </div>

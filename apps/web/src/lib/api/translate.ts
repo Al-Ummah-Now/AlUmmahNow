@@ -110,3 +110,19 @@ export async function setChannelQuranEdition(channelId: string, language: string
 export async function resetChannelQuranEdition(channelId: string, language: string): Promise<TranslateResult<{ editions: ChannelQuranEdition[] }>> {
   return call<{ editions: ChannelQuranEdition[] }>(`/api/channels/${encodeURIComponent(channelId)}/quran-translations/${encodeURIComponent(language)}`, { method: 'DELETE' });
 }
+
+export async function captionTitleStatus(videoId: string): Promise<TranslateResult<{ ready: boolean }>> {
+  const id = encodePathSegment(videoId);
+  return id ? call(`/api/videos/${id}/captions/title-suggestion`) : { ok: false, status: 400, error: 'invalid_video_id' };
+}
+
+export async function suggestCaptionTitle(videoId: string): Promise<TranslateResult<import('@al-ummah/shared-types').TitleSuggestion>> {
+  const id = encodePathSegment(videoId);
+  return id ? call(`/api/videos/${id}/captions/title-suggestion`, { method: 'POST' }) : { ok: false, status: 400, error: 'invalid_video_id' };
+}
+
+export async function applyCaptionTitle(videoId: string, expected: string, titles: import('@al-ummah/shared-types').TitleSuggestion): Promise<TranslateResult<import('@al-ummah/shared-types').TitleSuggestion>> {
+  const id = encodePathSegment(videoId);
+  return id ? call(`/api/videos/${id}/captions/title-suggestion`, { method: 'PUT', body: { expected, ...titles } })
+    : { ok: false, status: 400, error: 'invalid_video_id' };
+}

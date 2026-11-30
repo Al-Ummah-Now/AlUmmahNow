@@ -9,6 +9,7 @@ import { ResilientUpload, grantedUploadUrl, reportUploadFailure, requestUploadRe
 import { findRememberedUpload, forgetUpload, rememberUpload } from "@/lib/upload/resume-store";
 import { tryFileFingerprint } from "@/lib/upload/fingerprint";
 import { checkPickedFile } from "@/lib/upload/picked-file";
+import { CaptionTitleSuggestion } from '@/components/videoEdit/CaptionTitleSuggestion';
 import { AlreadyUploadedPanel } from "./AlreadyUploadedPanel";
 import { fetchClientAuthToken, getClientAuthHeaders } from "@/lib/auth/client-token";
 import { VideoObject } from "@/interfaces";
@@ -624,7 +625,8 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
           // Create video object for callback
           const videoData: VideoObject = {
             id: videoId,
-            title: metadata.title,
+            title: primaryText({ en: metadata.titleEn, ar: metadata.titleAr }) || metadata.title,
+            titleLocalized: { en: metadata.titleEn, ar: metadata.titleAr },
             description: metadata.description || null,
             thumbnailUrl: thumbnailUrlRef.current,
             // Playback comes from our API (GET /api/videos/:id/playback), never a provider URL built here
@@ -958,6 +960,9 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
               />
             )}
           </div>
+
+          <CaptionTitleSuggestion videoId={resumeVideoId} title={metadata.titleEn} localized={{ ar: metadata.titleAr }}
+            saveOnAccept onAccept={({ ar, en }) => setMetadata((current) => ({ ...current, title: en, titleEn: en, titleAr: ar }))} />
 
           {/* Description with Language Tabs */}
           <div>

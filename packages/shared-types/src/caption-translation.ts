@@ -159,14 +159,18 @@ export const SITE_COPY_RULES = [
   `If an item is itself a Quran verse, or a translation or paraphrase of one, do not translate it: answer its "text" as exactly ${SITE_COPY_QURAN_MARKER}.`,
 ] as const;
 
+export const ISLAMIC_NAME_RULES = [
+    'Honorifics: keep them. ﷺ or «صلى الله عليه وسلم» ↔ "peace be upon him (ﷺ)"; (رضي الله عنه) ↔ "(may Allah be pleased with him)".',
+    'Names of prophets, companions, scholars and books in standard transliteration (Musa, not Moses). Keep digits as in the source.',
+ ] as const;
+
 /** The system rules shared by transcript and inline translation (§5.7, §8). */
 export function translationSystemPrompt(from: string, to: string, ctx: TranslationPromptContext = {}): string {
   const lines = [
     `You translate ${translationLanguageName(from)} into ${translationLanguageName(to)} for an Islamic video platform.`,
     'Write in the register of a careful Islamic publication. Translate faithfully; never add, explain, summarise or answer.',
     'Keep every token like ⟦Q1⟧ exactly as written, once, where it belongs in the sentence: it stands for a Quran quotation that is shown from the official text. Never translate, quote or invent Quran text.',
-    'Honorifics: keep them. ﷺ or «صلى الله عليه وسلم» ↔ "peace be upon him (ﷺ)"; (رضي الله عنه) ↔ "(may Allah be pleased with him)".',
-    'Names of prophets, companions, scholars and books in standard transliteration (Musa, not Moses). Keep digits as in the source.',
+    ...ISLAMIC_NAME_RULES,
   ];
   if (ctx.siteCopy) lines.push(...SITE_COPY_RULES);
   if (ctx.glossary?.length) lines.push(`Use these renderings: ${ctx.glossary.slice(0, 60).map((g) => `${g.source} → ${g.target}`).join('; ')}.`);
