@@ -1,4 +1,5 @@
 import { recordImageOwner } from '../../lib/csam/imageOwners';
+import { apiError } from '../../lib/api-error';
 import { uploadIdentity } from "../../lib/channelAccess";
 import { categoryRefusal } from "../../lib/categories";
 import { reportServerError, CATEGORY_SLUG_PATTERN } from "@al-ummah/shared-types";
@@ -404,7 +405,7 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 		// An import item's unfinished video takes its file again, whichever admin sends it
 		const continues = who.continueVideoId ? await checkReusable(c.env as never, who.continueVideoId, { ownerId, uploadedBy, channelId, adminImport: who.adminImport }) : null;
 		if (who.adminImport && continues?.kind === 'replace' && (continues.why === 'finished' || continues.why === 'finished at Bunny')) {
-			return c.json({ success: false, code: 'already_imported', error: 'This file is already in this channel' }, 409);
+			return apiError(c, 409, 'already_imported', { error: 'This file is already in this channel' });
 		}
 		if (who.continueVideoId && continues?.kind === 'reuse') {
 			videoId = who.continueVideoId;
