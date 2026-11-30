@@ -42,7 +42,8 @@ export function loadHooks(repo: string, needed: readonly Hook[], base: NodeJS.Pr
     // Minimal environment: no inherited credentials beyond what the caller passes explicitly.
     const minimal: NodeJS.ProcessEnv = {};
     for (const key of hookEnvKeys) if (base[key]) minimal[key] = base[key];
-    const result = spawnSync(program, args, {cwd: repo, env: {...minimal, ...env}, stdio: 'ignore'});
+    // Hooks are committed code that prints progress and errors, never secrets.
+    const result = spawnSync(program, args, {cwd: repo, env: {...minimal, ...env}, stdio: ['ignore', 'inherit', 'inherit']});
     if (result.status !== 0) throw new Error('Deployment hook failed: ' + name);
   };
 }

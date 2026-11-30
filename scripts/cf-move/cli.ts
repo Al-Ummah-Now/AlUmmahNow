@@ -310,10 +310,14 @@ async function main() {
   if (step === 'retire') {
     const all = environments.map(loadEntry);
     // A short-lived token minted from the source token for this run when it can mint, else the source token itself.
-    const retiring = await retireClient(source, runId(), actionsMask, log);
+    const retiring = await retireClient(source, runId(), actionsMask, log, resolved.token);
+    const retireHook = loadHooks(join(root, 'AlUmmahNow'), ['retire-r2-objects']);
+    // The hook empties a bucket with S3 keys derived from the retire token; it gets nothing else.
+    const hook: typeof retireHook = (name, env = {}) => retireHook(name, {...env, CF_MOVE_SOURCE_ACCOUNT_ID: source.id,
+      CF_MOVE_R2_KEY: retiring.s3?.accessKeyId, CF_MOVE_R2_SECRET: retiring.s3?.secretAccessKey});
     try {
       await retire(retiring.client, target, entries[0].inventory, entries[0].dashboard,
-        readJson(join(directory, 'cutover.json')), accountIdentity(all, source, target), loadHooks(join(root, 'AlUmmahNow'), ['retire-r2-objects']));
+        readJson(join(directory, 'cutover.json')), accountIdentity(all, source, target), hook);
     } finally {
       await retiring.close();
     }
@@ -391,7 +395,9 @@ async function main() {
   }
   // Cutover.
   const zoneMap = readJson<ZoneMap>(join(directory, 'zone-map.json'));
-  const hook = loadHooks(join(root, 'AlUmmahNow'), cutoverHooks.filter(name => name !== 'retire-r2-objects'));
+  const runHook = loadHooks(join(root, 'AlUmmahNow'), cutoverHooks.filter(name => name !== 'retire-r2-objects'));
+  // Hooks get only what they need: the GitHub token and the reviewed config PR heads.
+  const hook = (name: Parameters<typeof runHook>[0]) => runHook(name, {GH_TOKEN: required('GH_TOKEN'), CF_MOVE_CONFIG_HEADS: required('CF_MOVE_CONFIG_HEADS')});
   const identity = accountIdentity(entries, source, target);
   const result = await runCutover(directory, identity, {
     preflight: async () => {

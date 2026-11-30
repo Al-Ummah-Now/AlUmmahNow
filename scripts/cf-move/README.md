@@ -28,3 +28,17 @@ Credentials: `CF_MOVE_TARGET_API_TOKEN` and `CF_MOVE_TARGET_ACCOUNT_ID` for the 
 Only `dns-prepare` and the cutover preflight need zero open issues. Other steps refuse only on blocking issues (reads outside rulesets, page rules, Email Routing and Access). Email Routing rule reads resolve when the zone's Email Routing is off and no MX points at Cloudflare. Cloudflare-managed rulesets (catalog IDs that repeat across zones) resolve because their overrides are in the readable zone entrypoints. Anything else is resolved by a reviewed reason in `dns-review.json`.
 
 `pnpm test:cf-move` runs offline unit tests with mocked API responses.
+
+## Deployment hooks
+
+`hooks.json` runs `hooks.ts <hook>` for each cutover hook, from this checkout with a minimal environment. The runner passes `GH_TOKEN` (`CF_MOVE_GH_TOKEN`) and `CF_MOVE_CONFIG_HEADS`, the reviewed heads of the three config PRs: `AlUmmahNow=<sha>,AlUmmahNowCMS=<sha>,AlUmmahNowUI=<sha>` (repository variable). Auth's config PR goes through `CF_MOVE_AUTH_CONFIG_PR` / `CF_MOVE_AUTH_CONFIG_HEAD` as before.
+
+- `preflight`: each config PR is open at its reviewed head, mergeable, with green checks; no release is running.
+- `merge-configs`: merges each at that head (rebase, admin). The push to main deploys QA.
+- `qa-deploy-e2e`: waits for each repo's QA deploy of the merge commit, then runs Release regressions against QA.
+- `stage-deploy-e2e`: puts the normal release tag (`vYYYY.MM.DD`, US Eastern, `.2`… on repeats) on each merge commit and waits for the stage jobs.
+- `production-release`: waits for each release run to finish production.
+- `reconcile-target-integrations`, `verify-live`: every public hostname answers over TLS from Cloudflare; `verify-live` also waits for the post-release E2E run.
+- `retire-r2-objects`: empties one non-evidence source bucket with S3 keys derived from the retire token and checks it is empty.
+
+Every hook is idempotent and polls GitHub at most every five minutes.
