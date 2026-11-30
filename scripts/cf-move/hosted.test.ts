@@ -10,7 +10,7 @@ import { classifyIssues, type Dashboard, type Item } from './discovery.ts';
 import { generatedHosts, isGenerated, portableReferences } from './dns.ts';
 import { pageRuleCandidates } from './review.ts';
 import { plannedChanges } from './rewrite.ts';
-import { S3, deriveS3 } from './s3.ts';
+import { S3, S3Error, deriveS3 } from './s3.ts';
 import { assertDeployIsSource, pullState, pushState, resolveSource, stateBucket } from './state.ts';
 import { splitSensitive } from './snapshot.ts';
 import { pick, type IdMap } from './provision.ts';
@@ -339,7 +339,7 @@ test('only the address record of a custom domain is generated; apex mail records
   assert.equal(isGenerated({type: 'AAAA', name: 'other.example.net'}, hosts), false);
 });
 
-test('Super Slurper runs on the minted R2 Write token; a refused job falls back to rclone, and objects rclone cannot copy are copied directly', async () => {
+test('Super Slurper runs on the minted R2 Write token; a refused job falls back to a byte-for-byte copy on the runner', async () => {
   const { dataCopy } = await import('./copy.ts');
   const calls: {url: string; method: string; auth: string}[] = [];
   const copied = new Set<string>();
@@ -396,9 +396,9 @@ test('Super Slurper runs on the minted R2 Write token; a refused job falls back 
   const slurp = calls.find(call => call.url.endsWith('/slurper/jobs'));
   assert.equal(slurp?.auth, 'Bearer minted-value', 'the job is created with the minted R2 Write token, not the owner token');
   assert.ok(lines.includes('Super Slurper refused the job (HTTP 403). Related permission groups in the account: Workers R2 Storage Write.'));
-  assert.ok(lines.includes('Copying with rclone on the runner instead.'));
-  assert.ok(lines.includes('rclone: media had objects it could not copy; copying those object by object.'));
-  assert.ok(lines.includes('rclone: media copied (1 objects, 1 bytes copied directly).'));
+  assert.ok(lines.includes('Copying on the runner instead.'));
+  assert.ok(lines.some(line => /^R2 media: 1 objects \(1 B\); copied 1 \(1 B\), 0 already there; [\d.]+ s, ([\d.]+ GB\/h|n\/a)\.$/.test(line)), lines.join('\n'));
+  assert.ok(lines.some(line => /^R2 total: 1 B copied in \d+ s/.test(line)));
   assert.deepEqual([...copied], ['a']);
   assert.ok(calls.some(call => call.method === 'DELETE' && call.url.endsWith('/tokens/minted-id')), 'the minted token is revoked');
 });
@@ -459,6 +459,105 @@ test('direct copies and checksums use the stored bytes of gzip-encoded objects, 
     assert.equal(received[0].headers['transfer-encoding'], undefined);
     const digest = await from.sha256('messages-qa', 'x');
     assert.deepEqual(digest, {sha256: createHash('sha256').update(stored).digest('hex'), size: stored.length});
+  } finally {
+    server.close();
+  }
+});
+
+function fakeBucket(keys: string[], copyTo: (key: string, onBytes: (n: number) => void) => Promise<number>, present: string[] = []) {
+  class Fake extends S3 {
+    override async list(_bucket: string, _prefix = '', _limit = Infinity, onPage: () => void = () => {}) {
+      onPage();
+      const names = this.endpoint.includes(source) ? keys : present;
+      return names.map(key => ({key, size: 1, lastModified: '', etag: ''}));
+    }
+    override async copyTo(_target: S3, _bucket: string, key: string, onBytes: (n: number) => void = () => {}) {
+      return copyTo(key, onBytes);
+    }
+  }
+  return (endpoint: string, credentials: {accessKeyId: string; secretAccessKey: string}) => new Fake(endpoint, credentials);
+}
+const bucketKeys = {source: {accessKeyId: 'k', secretAccessKey: 's'}, target: {accessKeyId: 'k', secretAccessKey: 's'}};
+const media = {kind: 'r2', name: 'media', policy: 'copy', bindings: [], refs: []} as never;
+
+test('a runner copy with no progress fails the bucket within the stall window, naming a key', async () => {
+  const { copyBucket } = await import('./copy.ts');
+  const begun = Date.now();
+  await assert.rejects(copyBucket(media, bucketKeys, {source, target}, fakeBucket(['a/1.js.map'], () => new Promise(() => {})),
+    {stallMs: 100, tickMs: 10}), /^Error: R2 copy stalled: media made no progress for 0.1 s \(sample key: a\/1.js.map\)\.$/);
+  assert.ok(Date.now() - begun < 2000);
+});
+
+test('streamed bytes count as progress, so a long object is not a stall', async () => {
+  const { copyBucket } = await import('./copy.ts');
+  const result = await copyBucket(media, bucketKeys, {source, target}, fakeBucket(['big'], async (_key, onBytes) => {
+    for (let i = 0; i < 10; i++) {
+      await new Promise(resolve => setTimeout(resolve, 40));
+      onBytes(1);
+    }
+    return 10;
+  }), {stallMs: 100, tickMs: 10});
+  assert.deepEqual({copied: result.copied, bytes: result.bytes, present: result.present}, {copied: 1, bytes: 10, present: 0});
+});
+
+test('a 501 fails the bucket at once with the key and R2\'s answer; present objects are skipped', async () => {
+  const { copyBucket } = await import('./copy.ts');
+  const tried: string[] = [];
+  await assert.rejects(copyBucket(media, bucketKeys, {source, target}, fakeBucket(['done', 'x'], async key => {
+    tried.push(key);
+    throw new S3Error(501, 'PUT media/…', 'NotImplemented', 'Header x-amz-foo is not implemented');
+  }, ['done']), {stallMs: 60_000}), /^Error: R2 copy failed: media key x: R2 PUT media\/… failed \(HTTP 501, NotImplemented: Header x-amz-foo is not implemented\)$/);
+  assert.deepEqual(tried, ['x']);
+});
+
+test('the rclone probe runs once on the first object to copy, with the watchdog paused', async () => {
+  const { copyBucket } = await import('./copy.ts');
+  const probed: string[] = [];
+  const result = await copyBucket(media, bucketKeys, {source, target}, fakeBucket(['p', 'q'], async () => 1), {stallMs: 50, tickMs: 5,
+    probe: key => {
+      probed.push(key);
+      const until = Date.now() + 150;
+      while (Date.now() < until) { /* a slow probe must not trip the watchdog */ }
+    }});
+  assert.deepEqual(probed, ['p']);
+  assert.equal(result.copied, 2);
+});
+
+test('copyTo retries a dropped connection but not a 501', async () => {
+  const { createServer } = await import('node:http');
+  let puts = 0;
+  let mode: 'drop-once' | '501' = 'drop-once';
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (req.method === 'GET') {
+        res.writeHead(200, {'content-length': '2', 'content-type': 'text/plain'});
+        return res.end('ok');
+      }
+      puts++;
+      if (mode === 'drop-once' && puts === 1) return req.socket.destroy();
+      if (mode === '501') {
+        res.writeHead(501);
+        return res.end('<Error><Code>NotImplemented</Code><Message>Not Implemented</Message></Error>');
+      }
+      res.writeHead(200);
+      res.end();
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const endpoint = `http://127.0.0.1:${(server.address() as {port: number}).port}`;
+    const keys = {accessKeyId: 'k', secretAccessKey: 's'};
+    const from = new S3(endpoint, keys, fetch, async () => {});
+    const to = new S3(endpoint, keys, fetch, async () => {});
+    let streamed = 0;
+    assert.equal(await from.copyTo(to, 'b', 'k', n => void (streamed += n)), 2);
+    assert.equal(puts, 2);
+    assert.equal(streamed >= 2, true);
+    mode = '501';
+    puts = 0;
+    await assert.rejects(from.copyTo(to, 'b', 'k'), /HTTP 501, NotImplemented: Not Implemented/);
+    assert.equal(puts, 1, 'a 501 is not retried');
   } finally {
     server.close();
   }

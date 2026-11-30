@@ -9,7 +9,7 @@ import { activateR2, provision, type IdMap } from './provision.ts';
 import { activateSaas, ensureZones, prepareDns, type DnsReview, type ZoneMap } from './dns.ts';
 import { verifyStoreNames } from './secrets.ts';
 import { assertRelayVerified, cleanupRelay, relayDryRun, relayPlan, runRelay, wranglerRunner } from './relay.ts';
-import { actionsMask, dataCopy, required, resetTargetCopies } from './copy.ts';
+import { actionsMask, dataCopy, rcloneProbe, required, resetTargetCopies } from './copy.ts';
 import { rewrite } from './rewrite.ts';
 import { cutoverHooks, freeze, loadHooks, phases, registrarActive, restoreCrons, retire, runCutover, thaw } from './cutover.ts';
 import { readJson, writeText, writeJson } from './files.ts';
@@ -28,7 +28,7 @@ const descriptions = {
   zones: 'Create or reuse the six target zones as pending (no records). Write the zone map the config rewrite needs.',
   'config-rewrite': 'Replace every source ID in the four repos with its target ID from the committed maps and open four held draft PRs. Runs locally.',
   'secrets-relay': 'Copy every Secrets Store value byte for byte through temporary relay Workers and verify HMAC digests. Cutover generates the plain Worker secrets afresh.',
-  'data-copy': 'Copy R2 with Super Slurper or rclone and verify sizes and SHA-256. In the final pass, also import D1 and copy expiring KV.',
+  'data-copy': 'Copy R2 with Super Slurper or on the runner and verify sizes and SHA-256. In the final pass, also import D1 and copy expiring KV.',
   'dns-review': 'Print the DNS, ruleset, Page Rules inference and discovery-issue review from the private snapshot. Read-only.',
   'dns-prepare': 'Create or reuse the six pending target zones. Copy eligible DNS records, page rules, rulesets and SaaS fallback origins.',
   'freeze/drain': 'Enable maintenance, stop source crons, drain work queues, record DLQs, pause queue delivery and flush durable counters.',
@@ -41,14 +41,18 @@ const allEnvironments = new Set<Step>(['config-rewrite', 'dns-prepare', 'dns-rev
 const internal = new Set(['state-pull', 'state-push', 'cleanup']);
 
 function configPlan(step: Step, entries: Inventory[], options: {final?: boolean; rclone?: boolean}) {
-  const r2 = options.rclone ? 'rclone copy --ignore-existing' : 'Super Slurper with overwrite=false';
+  const r2 = options.rclone ? 'a byte-for-byte copy on the runner (missing or resized objects only, 10 s stall watchdog)' : 'Super Slurper with overwrite=false';
+  // Bucket decision (2026-11-30): every non-empty bucket is copied. None is a cache a redeploy rebuilds (OpenNext
+  // assets ship with the Worker, not R2); sourcemaps feed error symbolication for clients still on older builds;
+  // the CSAM evidence buckets are copied and SHA-256 verified object by object, and nothing at the source is deleted.
+  const r2Scope = 'Copy every non-empty bucket (no regenerable build cache on R2; evidence buckets verified per object, source never deleted)';
   const actions = {
     inventory: ['Enumerate config bindings', 'Read source zones, DNS, rules, routing, SaaS, Access, Turnstile, worker secret names, queues, storage metrics and R2 settings', 'Save the private snapshot to the state bucket'],
     provision: ['List or create D1, KV, queues, R2 and Secrets Store', 'Apply R2 CORS, lifecycle and locks and queue retention', 'Create or reuse Turnstile widgets', 'Save id-map.json'],
     zones: zones.map(zone => `Create or reuse pending zone ${zone} (no records)`),
     'config-rewrite': ['Combine the three ID maps and the zone map', ...repositories.map(repo => `Create draft ops/dedicated-cloudflare-config PR in ${repo}`)],
     'secrets-relay': ['Relay and verify every Secrets Store entry through temporary source and target Workers'],
-    'data-copy': ['Mint short-lived R2 tokens and derive S3 keys', r2, 'Compare object sizes and streamed SHA-256', ...(options.final ? ['Import non-search D1 snapshots and compare per-table counts', 'Copy designated KV including metadata and expiration'] : [])],
+    'data-copy': ['Mint short-lived R2 tokens and derive S3 keys', r2, r2Scope, 'Compare object sizes and streamed SHA-256', ...(options.final ? ['Import non-search D1 snapshots and compare per-table counts', 'Copy designated KV including metadata and expiration'] : [])],
     'dns-review': ['Summarise records, proxied flags, coverage, rulesets and discovery issues'],
     'dns-prepare': zones.map(zone => `Prepare ${zone}: pending zone, reviewed DNS and rules, SaaS fallback`),
     'freeze/drain': ['Enable and verify maintenance', 'Clear source schedules', 'Drain work queues and record DLQ backlog', 'Pause deliveries', 'Flush durable counters'],
@@ -346,7 +350,7 @@ async function main() {
       if (state.sourceAccount !== source.id || state.env !== env) throw new Error('Final copy requires a matching source freeze');
     }
     const report = await dataCopy(source, target, tokens, entries[0].inventory, maps[0], join(current, values.final ? 'final' : 'initial'),
-      {final: Boolean(values.final), fallback: Boolean(values.rclone), run: runId()});
+      {final: Boolean(values.final), fallback: Boolean(values.rclone), run: runId(), probe: values.final ? undefined : rcloneProbe});
     writeJson(join(out, env, 'data-copy.json'), report);
     return;
   }
