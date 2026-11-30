@@ -59,7 +59,7 @@ export async function openOriginalInput(original, options) {
 			res.end();
 			return;
 		}
-		const abort = new AbortController();
+		const abort = new globalThis.AbortController();
 		res.once('close', () => abort.abort());
 		try {
 			await pipeline(Readable.from(originalBytes(original, start, end, { ...options, signal: abort.signal })), res);

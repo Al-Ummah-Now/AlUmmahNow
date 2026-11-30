@@ -38,7 +38,7 @@ with older parts.
 
 | Path | How the original is kept |
 |---|---|
-| `POST /api/videos/upload/initiate` and `/upload/batch/initiate` → TUS proxy `PATCH /api/videos/tus/<id>` (web, Studio, native apps) | The PATCH body is `tee()`d: one branch goes to Bunny exactly as before, the other is `put` to `src/<videoId>/<uploadId>/<Upload-Offset>`. Both are awaited; **Bunny's answer is the response**, and an R2 failure is logged, never returned. |
+| `POST /api/videos/upload/initiate` and `/upload/batch/initiate` → TUS proxy `PATCH /api/videos/tus/<id>` (web, Studio, native apps) | The PATCH body streams with backpressure from both destinations: one branch goes to Bunny exactly as before, the other is `put` to `src/<videoId>/<uploadId>/<Upload-Offset>`. Both are awaited; **Bunny's answer is the response**, and an R2 failure is logged, never returned. |
 | TUS for an R2-only video, including staff bulk imports | Each PATCH streams into a new object at its offset. HEAD reconstructs the offset from contiguous stored parts so a restarted client can resume. |
 | `POST /api/videos/upload` (multipart, the whole file in the Worker) | One part at offset 0. |
 | `POST /api/videos` (VideoCreate) | Creates a record without bytes; the bytes then arrive through one of the paths above. |
