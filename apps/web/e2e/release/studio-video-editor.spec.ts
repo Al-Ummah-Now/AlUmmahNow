@@ -105,6 +105,12 @@ test.describe('Release: Studio video editor', () => {
         await expect(page.getByTestId('leave-guard')).toBeVisible();
         await page.getByTestId('leave-guard-cancel').click();
         await expect(title).toHaveValue('A title written by the creator');
+        if (await page.evaluate(() => 'navigation' in window)) {
+          await page.evaluate(() => window.history.back());
+          await expect(page.getByTestId('leave-guard')).toBeVisible();
+          await page.getByTestId('leave-guard-cancel').click();
+          await expect(title).toHaveValue('A title written by the creator');
+        }
         await back.click();
         await expect(page.getByTestId('video-edit-discard')).toBeVisible();
         await page.getByTestId('video-edit-discard-cancel').click();
