@@ -41,10 +41,12 @@ const tag = (xml: string, name: string) => {
 export class S3Error extends Error {
   readonly status: number;
   readonly code?: string;
+  readonly operation: string;
   constructor(status: number, operation: string, code?: string, detail?: string) {
     super(`R2 ${operation} failed (HTTP ${status}${code ? ', ' + code : ''}${detail ? ': ' + detail.slice(0, 200) : ''})`);
     this.status = status;
     this.code = code;
+    this.operation = operation;
   }
 }
 
