@@ -142,6 +142,19 @@ export function rcloneProbe(r: Resource, key: string, access: R2Access, accounts
   for (const line of lines.slice(-80)) log('  ' + line.replace(/^\S+ \S+ /, ''));
 }
 
+const plainMd5 = /^[a-f0-9]{32}$/i;
+
+/**
+ * A target copy is stale when it is missing, a different size, older than the source object (rewritten since it was
+ * copied, possibly at the same size), or has a different plain MD5 ETag. Multipart ETags ("…-N") are not compared:
+ * they depend on part sizes, not only bytes.
+ */
+export function stale(object: S3Object, copy: S3Object | undefined) {
+  if (!copy || copy.size !== object.size) return true;
+  if (Date.parse(object.lastModified) > Date.parse(copy.lastModified)) return true;
+  return plainMd5.test(object.etag) && plainMd5.test(copy.etag) && object.etag.toLowerCase() !== copy.etag.toLowerCase();
+}
+
 export type BucketCopy = {bucket: string; objects: number; sourceBytes: number; present: number; copied: number; bytes: number; vanished: number;
   seconds: number};
 export type CopyWatch = {stallMs?: number; tickMs?: number; now?: () => number; concurrency?: number; probe?: (key: string) => void};
@@ -173,9 +186,9 @@ export async function copyBucket(r: Resource, access: Pick<R2Access, 'source' | 
     }, watch.tickMs ?? 1000);
   });
   const work = (async () => {
-    const present = new Map((await dst.list(r.name, '', Infinity, tick)).map(object => [object.key, object.size]));
+    const present = new Map((await dst.list(r.name, '', Infinity, tick)).map(object => [object.key, object]));
     const objects = await src.list(r.name, '', Infinity, tick);
-    const wanted = objects.filter(object => present.get(object.key) !== object.size);
+    const wanted = objects.filter(object => stale(object, present.get(object.key)));
     if (wanted.length && watch.probe) {
       last = Infinity;
       try {
@@ -242,7 +255,6 @@ export type BucketReport = {
  * every object must match, and mismatches are repaired once. In the initial pass the source is live: objects
  * written after the copy started are counted, not failed; anything older that is missing or different fails.
  */
-const plainMd5 = /^[a-f0-9]{32}$/i;
 export const verifyProgressMs = 60_000;
 
 export async function r2Verify(resource: Resource, access: R2Access, accounts: {source: string; target: string}, directory: string,

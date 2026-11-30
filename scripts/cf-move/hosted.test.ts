@@ -614,3 +614,17 @@ test('a source object deleted after the listing is counted, not a failure; a tar
     throw new S3Error(404, 'PUT media/…', 'NoSuchBucket');
   }), {stallMs: 60_000}), /R2 copy failed: media key x: R2 PUT media\/… failed \(HTTP 404, NoSuchBucket\)/);
 });
+
+test('a target copy is stale when missing, resized, older than the source or a different plain MD5', async () => {
+  const { stale } = await import('./copy.ts');
+  const object = (etag: string, lastModified: string, size = 3) => ({key: 'k', size, lastModified, etag});
+  const md5 = 'a'.repeat(32);
+  const source = object(md5, '2026-11-30T01:00:00.000Z');
+  assert.equal(stale(source, undefined), true);
+  assert.equal(stale(source, object(md5, '2026-11-30T02:00:00.000Z', 4)), true);
+  assert.equal(stale(source, object(md5, '2026-11-30T00:59:00.000Z')), true, 'rewritten at the source after the copy');
+  assert.equal(stale(source, object('b'.repeat(32), '2026-11-30T02:00:00.000Z')), true);
+  assert.equal(stale(source, object(md5, '2026-11-30T02:00:00.000Z')), false);
+  assert.equal(stale(object('abc-2', '2026-11-30T01:00:00.000Z'), object('c'.repeat(32), '2026-11-30T02:00:00.000Z')), false,
+    'a multipart source ETag is not compared');
+});
