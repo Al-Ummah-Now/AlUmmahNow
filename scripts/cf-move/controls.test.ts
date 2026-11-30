@@ -33,7 +33,8 @@ test('uses the existing namespace and verifies harmless probes on every ingress 
 });
 
 test('control hosts: the sites Worker is probed in production only, where it has an HTTPS host', () => {
-  assert.ok(controlHosts('prod').includes('sites.alummahnow.org'));
+  assert.deepEqual(controlHosts('prod'), ['videos.api.alummahnow.net', 'admin.api.alummahnow.net', 'auth.alummahnow.net', 'cms.alummahnow.net',
+    'www.alummahnow.net', 'profile.auth.alummahnow.net', 'sites.alummahnow.org']);
   for (const env of ['qa', 'stage'] as const) {
     assert.ok(controlHosts(env).every(host => !host.startsWith('sites.')), env);
     assert.equal(controlHosts(env).length, 6);
