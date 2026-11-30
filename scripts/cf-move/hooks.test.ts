@@ -1,17 +1,21 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { cutoverHooks, hooksPath, loadHooks } from './cutover.ts';
-import { approvedHeads, configBranch, configRepos, releaseTag, runHook, type Deps } from './hooks.ts';
+import { configBranch, configPrsPath, configRepos, pinnedPrs, releaseTag, runHook, type Deps } from './hooks.ts';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const sha = (seed: string) => seed.repeat(40).slice(0, 40);
 const heads = {AlUmmahNow: sha('a'), AlUmmahNowCMS: sha('b'), AlUmmahNowUI: sha('c')};
-const headsEnv = Object.entries(heads).map(([repo, head]) => `${repo}=${head}`).join(',');
+const numbers = {AlUmmahNow: 2149, AlUmmahNowCMS: 169, AlUmmahNowUI: 167};
+const pinsPath = join(mkdtempSync(join(tmpdir(), 'cf-move-pins-')), 'config-prs.json');
+writeFileSync(pinsPath, JSON.stringify(Object.fromEntries(configRepos.map(repo => [repo, {pr: numbers[repo], head: heads[repo]}]))));
 
-type PrState = {state: string; isDraft: boolean; head: string; mergeable: string; checks: string[]; merged?: string};
+type PrState = {state: string; isDraft: boolean; head: string; mergeable: string; checks: string[]; merged?: string;
+  branch?: string; fork?: boolean; owner?: string; number?: number};
 
 function fakeGitHub(prs: Record<string, PrState>, extra: (args: string[]) => string | undefined = () => undefined) {
   const calls: string[][] = [];
@@ -20,12 +24,14 @@ function fakeGitHub(prs: Record<string, PrState>, extra: (args: string[]) => str
     const answer = extra(args);
     if (answer !== undefined) return answer;
     const repo = args[args.indexOf('--repo') + 1]?.split('/')[1] ?? '';
-    if (args[0] === 'pr' && args[1] === 'list') {
-      assert.equal(args[args.indexOf('--head') + 1], configBranch);
+    if (args[0] === 'pr' && args[1] === 'view') {
+      assert.equal(args[2], String(numbers[repo as keyof typeof numbers]), 'the PR is looked up by its pinned number');
       const pr = prs[repo];
-      return JSON.stringify(pr ? [{number: 10, state: pr.state, isDraft: pr.isDraft, headRefOid: pr.head, baseRefName: 'main',
+      if (!pr) throw new Error('not found');
+      return JSON.stringify({number: pr.number ?? Number(args[2]), state: pr.state, isDraft: pr.isDraft, headRefName: pr.branch ?? configBranch,
+        headRefOid: pr.head, baseRefName: 'main', isCrossRepository: pr.fork ?? false, headRepositoryOwner: {login: pr.owner ?? 'Al-Ummah-Now'},
         mergeable: pr.mergeable, mergeCommit: pr.merged ? {oid: pr.merged} : null,
-        statusCheckRollup: pr.checks.map(conclusion => ({name: 'ci', status: 'COMPLETED', conclusion}))}] : []);
+        statusCheckRollup: pr.checks.map(conclusion => ({name: 'ci', status: 'COMPLETED', conclusion}))});
     }
     if (args[0] === 'pr' && args[1] === 'ready') return '';
     if (args[0] === 'pr' && args[1] === 'merge') {
@@ -39,9 +45,9 @@ function fakeGitHub(prs: Record<string, PrState>, extra: (args: string[]) => str
   return {gh, calls};
 }
 
-function deps(gh: Deps['gh'], env: Record<string, string> = {CF_MOVE_CONFIG_HEADS: headsEnv}): Deps & {lines: string[]} {
+function deps(gh: Deps['gh'], env: Record<string, string> = {}, pins = pinsPath): Deps & {lines: string[]} {
   const lines: string[] = [];
-  return {gh, env, lines, log: line => void lines.push(line), delay: async () => {}, now: () => new Date('2026-11-30T03:00:00Z'),
+  return {gh, env, pinsPath: pins, lines, log: line => void lines.push(line), delay: async () => {}, now: () => new Date('2026-11-30T03:00:00Z'),
     probe: async () => ({status: 200, cloudflare: true}), rclone: () => ''};
 }
 
@@ -62,10 +68,13 @@ test('a committed hook runs from the repo and fails closed without its inputs', 
   assert.throws(() => hook('preflight', {}), /Deployment hook failed: preflight/);
 });
 
-test('approved heads must name all three config repos with full SHAs', () => {
-  assert.deepEqual(approvedHeads(headsEnv), heads);
-  assert.throws(() => approvedHeads(undefined), /CF_MOVE_CONFIG_HEADS/);
-  assert.throws(() => approvedHeads(`AlUmmahNow=${sha('a')},AlUmmahNowCMS=abc,AlUmmahNowUI=${sha('c')}`), /CF_MOVE_CONFIG_HEADS/);
+test('the committed pins name the held config PRs by number and pushed head', () => {
+  const pins = pinnedPrs(configPrsPath(repoRoot));
+  assert.deepEqual(Object.fromEntries(configRepos.map(repo => [repo, pins[repo].pr])), numbers);
+  for (const repo of configRepos) assert.match(pins[repo].head, /^[a-f0-9]{40}$/);
+  const bad = join(mkdtempSync(join(tmpdir(), 'cf-move-pins-')), 'config-prs.json');
+  writeFileSync(bad, JSON.stringify({AlUmmahNow: {pr: 2149, head: 'abc'}}));
+  assert.throws(() => pinnedPrs(bad), /must pin the AlUmmahNow config PR number and head/);
 });
 
 test('preflight passes on reviewed, mergeable, green config PRs and refuses anything else', async () => {
@@ -75,16 +84,25 @@ test('preflight passes on reviewed, mergeable, green config PRs and refuses anyt
   await assert.rejects(runHook('preflight', deps(fakeGitHub(failing).gh)), /AlUmmahNowCMS config PR has failing or pending checks/);
   const moved = openPrs();
   moved.AlUmmahNowUI.head = sha('d');
-  await assert.rejects(runHook('preflight', deps(fakeGitHub(moved).gh)), /AlUmmahNowUI config PR head changed since review/);
+  await assert.rejects(runHook('preflight', deps(fakeGitHub(moved).gh)), /AlUmmahNowUI config PR #167 head is not the one config-rewrite pushed/);
+  const fork = openPrs();
+  fork.AlUmmahNowCMS = {...fork.AlUmmahNowCMS, fork: true, owner: 'someone'};
+  await assert.rejects(runHook('preflight', deps(fakeGitHub(fork).gh)), /AlUmmahNowCMS config PR #169 does not come from Al-Ummah-Now\/AlUmmahNowCMS/);
+  const sameOwnerFork = openPrs();
+  sameOwnerFork.AlUmmahNowCMS = {...sameOwnerFork.AlUmmahNowCMS, fork: true};
+  await assert.rejects(runHook('preflight', deps(fakeGitHub(sameOwnerFork).gh)), /does not come from/);
+  const otherBranch = openPrs();
+  otherBranch.AlUmmahNow = {...otherBranch.AlUmmahNow, branch: 'feature/x'};
+  await assert.rejects(runHook('preflight', deps(fakeGitHub(otherBranch).gh)), /AlUmmahNow config PR #2149 is not ops\/dedicated-cloudflare-config into main/);
+  const closed = openPrs();
+  closed.AlUmmahNowUI.state = 'CLOSED';
+  await assert.rejects(runHook('preflight', deps(fakeGitHub(closed).gh)), /#167 is closed/);
   const conflicted = openPrs();
   conflicted.AlUmmahNow.mergeable = 'CONFLICTING';
   await assert.rejects(runHook('preflight', deps(fakeGitHub(conflicted).gh)), /not mergeable \(CONFLICTING\)/);
-  const missing = openPrs();
-  delete missing.AlUmmahNowUI;
-  await assert.rejects(runHook('preflight', deps(fakeGitHub(missing).gh)), /found 0/);
   const releasing = fakeGitHub(openPrs(), args => args.includes('in_progress') ? '[{"databaseId":1}]' : undefined);
   await assert.rejects(runHook('preflight', deps(releasing.gh)), /release is in progress/);
-  await assert.rejects(runHook('preflight', deps(fakeGitHub(openPrs()).gh, {})), /CF_MOVE_CONFIG_HEADS/);
+  await assert.rejects(runHook('preflight', deps(fakeGitHub(openPrs()).gh, {}, join(tmpdir(), 'missing-config-prs.json'))), /must pin/);
 });
 
 test('merge-configs merges each PR at its reviewed head once and skips merged ones on a rerun', async () => {

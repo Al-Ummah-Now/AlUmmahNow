@@ -396,8 +396,8 @@ async function main() {
   // Cutover.
   const zoneMap = readJson<ZoneMap>(join(directory, 'zone-map.json'));
   const runHook = loadHooks(join(root, 'AlUmmahNow'), cutoverHooks.filter(name => name !== 'retire-r2-objects'));
-  // Hooks get only what they need: the GitHub token and the reviewed config PR heads.
-  const hook = (name: Parameters<typeof runHook>[0]) => runHook(name, {GH_TOKEN: required('GH_TOKEN'), CF_MOVE_CONFIG_HEADS: required('CF_MOVE_CONFIG_HEADS')});
+  // Hooks get only the GitHub token. The held PRs are pinned in the committed id-maps/config-prs.json.
+  const hook = (name: Parameters<typeof runHook>[0]) => runHook(name, {GH_TOKEN: required('GH_TOKEN')});
   const identity = accountIdentity(entries, source, target);
   const result = await runCutover(directory, identity, {
     preflight: async () => {

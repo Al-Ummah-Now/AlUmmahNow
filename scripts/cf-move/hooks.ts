@@ -1,11 +1,12 @@
 // Cutover deployment hooks. scripts/cf-move/hooks.json runs this file once per hook:
 //   node --experimental-strip-types --no-warnings scripts/cf-move/hooks.ts <hook>
-// The runner gives each hook a minimal environment plus GH_TOKEN, CF_MOVE_CONFIG_HEADS and, for retire, the bucket and
+// The runner gives each hook a minimal environment plus GH_TOKEN and, for retire, the bucket and
 // its S3 keys. Every hook is idempotent: rerunning after a failure skips what is already done. GitHub is polled at most
 // every five minutes, one call per repo per check. Nothing here prints a secret.
 
 import { execFileSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const org = 'Al-Ummah-Now';
@@ -32,6 +33,8 @@ export type Gh = (args: string[]) => string;
 export type Deps = {
   gh: Gh;
   env: Record<string, string | undefined>;
+  /** scripts/cf-move/id-maps/config-prs.json in this checkout. */
+  pinsPath: string;
   log: (line: string) => void;
   delay: (ms: number) => Promise<void>;
   probe: (host: string) => Promise<{status: number; cloudflare: boolean}>;
@@ -42,30 +45,36 @@ const pollMs = 5 * 60_000;
 const waitLimit = 36; // 3 hours of five-minute checks.
 const green = (conclusion?: string | null) => ['SUCCESS', 'SKIPPED', 'NEUTRAL', 'success', 'skipped', 'neutral'].includes(conclusion ?? '');
 
-/** CF_MOVE_CONFIG_HEADS: "AlUmmahNow=<sha>,AlUmmahNowCMS=<sha>,AlUmmahNowUI=<sha>", the reviewed config PR heads. */
-export function approvedHeads(value: string | undefined): Record<Repo, string> {
-  const pairs = new Map((value ?? '').split(',').map(part => part.trim().split('=') as [string, string]));
-  const heads = {} as Record<Repo, string>;
+/** The held config PRs, pinned by number and the head config-rewrite pushed. Committed and reviewed; never read from state. */
+export const configPrsPath = (repo: string) => join(repo, 'scripts', 'cf-move', 'id-maps', 'config-prs.json');
+export type Pin = {pr: number; head: string};
+export function pinnedPrs(path: string): Record<Repo, Pin> {
+  const raw = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as Record<string, Partial<Pin>> : {};
+  const pins = {} as Record<Repo, Pin>;
   for (const repo of configRepos) {
-    const head = pairs.get(repo);
-    if (!head || !/^[a-f0-9]{40}$/.test(head)) {
-      throw new Error('Set CF_MOVE_CONFIG_HEADS to the reviewed config PR heads (' + configRepos.map(r => r + '=<sha>').join(',') + ')');
+    const pin = raw[repo];
+    if (!pin || !Number.isInteger(pin.pr) || (pin.pr ?? 0) < 1 || !/^[a-f0-9]{40}$/.test(pin.head ?? '')) {
+      throw new Error(`scripts/cf-move/id-maps/config-prs.json must pin the ${repo} config PR number and head`);
     }
-    heads[repo] = head;
+    pins[repo] = {pr: pin.pr!, head: pin.head!};
   }
-  return heads;
+  return pins;
 }
 
-type Pr = {number: number; state: string; isDraft: boolean; headRefOid: string; baseRefName: string; mergeable: string;
+type Pr = {number: number; state: string; isDraft: boolean; headRefName: string; headRefOid: string; baseRefName: string; mergeable: string;
+  isCrossRepository: boolean; headRepositoryOwner?: {login?: string} | null;
   mergeCommit?: {oid?: string} | null; statusCheckRollup?: {name?: string; context?: string; status?: string; conclusion?: string | null; state?: string}[]};
 
-function configPr(deps: Deps, repo: Repo): Pr {
-  const rows = JSON.parse(deps.gh(['pr', 'list', '--repo', `${org}/${repo}`, '--head', configBranch, '--state', 'all', '--limit', '5',
-    '--json', 'number,state,isDraft,headRefOid,baseRefName,mergeable,mergeCommit,statusCheckRollup'])) as Pr[];
-  const live = rows.filter(row => row.state !== 'CLOSED');
-  if (live.length !== 1) throw new Error(`Expected one open or merged ${configBranch} PR in ${repo}, found ${live.length}`);
-  if (live[0].baseRefName !== 'main') throw new Error(`The ${repo} config PR does not target main`);
-  return live[0];
+/** Looks the held PR up by its pinned number and rejects anything that is not that branch, in this org, at that head. */
+function configPr(deps: Deps, repo: Repo, pin: Pin): Pr {
+  const pr = JSON.parse(deps.gh(['pr', 'view', String(pin.pr), '--repo', `${org}/${repo}`, '--json',
+    'number,state,isDraft,headRefName,headRefOid,baseRefName,isCrossRepository,headRepositoryOwner,mergeable,mergeCommit,statusCheckRollup'])) as Pr;
+  if (pr.number !== pin.pr) throw new Error(`GitHub returned a different PR for ${repo}#${pin.pr}`);
+  if (pr.state === 'CLOSED') throw new Error(`The ${repo} config PR #${pin.pr} is closed`);
+  if (pr.headRefName !== configBranch || pr.baseRefName !== 'main') throw new Error(`The ${repo} config PR #${pin.pr} is not ${configBranch} into main`);
+  if (pr.isCrossRepository !== false || pr.headRepositoryOwner?.login !== org) throw new Error(`The ${repo} config PR #${pin.pr} does not come from ${org}/${repo}`);
+  if (pr.headRefOid !== pin.head) throw new Error(`The ${repo} config PR #${pin.pr} head is not the one config-rewrite pushed`);
+  return pr;
 }
 
 function checksGreen(pr: Pr) {
@@ -73,17 +82,15 @@ function checksGreen(pr: Pr) {
   return checks.length > 0 && checks.every(check => green(check.conclusion ?? check.state));
 }
 
-function assertMergeable(repo: Repo, pr: Pr, head: string) {
-  if (pr.headRefOid !== head) throw new Error(`The ${repo} config PR head changed since review`);
+function assertMergeable(repo: Repo, pr: Pr) {
   if (pr.mergeable !== 'MERGEABLE') throw new Error(`The ${repo} config PR is not mergeable (${pr.mergeable})`);
   if (!checksGreen(pr)) throw new Error(`The ${repo} config PR has failing or pending checks`);
 }
 
-function mergedCommit(deps: Deps, repo: Repo, heads: Record<Repo, string>) {
-  const pr = configPr(deps, repo);
+function mergedCommit(deps: Deps, repo: Repo, pins: Record<Repo, Pin>) {
+  const pr = configPr(deps, repo, pins[repo]);
   const oid = pr.mergeCommit?.oid;
   if (pr.state !== 'MERGED' || !oid || !/^[a-f0-9]{40}$/.test(oid)) throw new Error(`The ${repo} config PR is not merged`);
-  if (pr.headRefOid !== heads[repo]) throw new Error(`The ${repo} config PR was merged at an unreviewed head`);
   return oid;
 }
 
@@ -153,41 +160,37 @@ async function releaseRun(deps: Deps, repo: Repo, sha: string) {
 }
 
 export const hooks = {
-  /** The three config PRs exist at their reviewed heads, are mergeable with green checks, and no release is running. */
+  /** The three pinned config PRs are at the heads config-rewrite pushed, are mergeable with green checks, and no release is running. */
   async preflight(deps: Deps) {
-    const heads = approvedHeads(deps.env.CF_MOVE_CONFIG_HEADS);
+    const pins = pinnedPrs(deps.pinsPath);
     for (const repo of configRepos) {
-      const pr = configPr(deps, repo);
-      if (pr.state === 'MERGED') {
-        mergedCommit(deps, repo, heads);
-      } else {
-        assertMergeable(repo, pr, heads[repo]);
-      }
+      const pr = configPr(deps, repo, pins[repo]);
+      if (pr.state !== 'MERGED') assertMergeable(repo, pr);
       const running = JSON.parse(deps.gh(['run', 'list', '--repo', `${org}/${repo}`, '--workflow', 'release.yml', '--status', 'in_progress',
         '--limit', '5', '--json', 'databaseId'])) as unknown[];
       if (running.length) throw new Error(`A ${repo} release is in progress; let it finish before the cutover`);
-      deps.log(`${repo}: config PR #${pr.number} ${pr.state === 'MERGED' ? 'merged' : 'ready'} at ${heads[repo].slice(0, 12)}.`);
+      deps.log(`${repo}: config PR #${pr.number} ${pr.state === 'MERGED' ? 'merged' : 'ready'} at ${pins[repo].head.slice(0, 12)}.`);
     }
   },
 
   /** Merges each config PR at its reviewed head (skips one already merged there). The merge deploys QA. */
   async 'merge-configs'(deps: Deps) {
-    const heads = approvedHeads(deps.env.CF_MOVE_CONFIG_HEADS);
+    const pins = pinnedPrs(deps.pinsPath);
     for (const repo of configRepos) {
-      const pr = configPr(deps, repo);
+      const pr = configPr(deps, repo, pins[repo]);
       if (pr.state !== 'MERGED') {
-        assertMergeable(repo, pr, heads[repo]);
+        assertMergeable(repo, pr);
         if (pr.isDraft) deps.gh(['pr', 'ready', String(pr.number), '--repo', `${org}/${repo}`]);
-        deps.gh(['pr', 'merge', String(pr.number), '--repo', `${org}/${repo}`, '--rebase', '--admin', '--match-head-commit', heads[repo]]);
+        deps.gh(['pr', 'merge', String(pr.number), '--repo', `${org}/${repo}`, '--rebase', '--admin', '--match-head-commit', pins[repo].head]);
       }
-      deps.log(`${repo}: config PR #${pr.number} merged as ${mergedCommit(deps, repo, heads).slice(0, 12)}.`);
+      deps.log(`${repo}: config PR #${pr.number} merged as ${mergedCommit(deps, repo, pins).slice(0, 12)}.`);
     }
   },
 
   /** Waits for each repo's QA deploy of the merged config, then runs the release regressions against QA. */
   async 'qa-deploy-e2e'(deps: Deps) {
-    const heads = approvedHeads(deps.env.CF_MOVE_CONFIG_HEADS);
-    const merged = Object.fromEntries(configRepos.map(repo => [repo, mergedCommit(deps, repo, heads)])) as Record<Repo, string>;
+    const pins = pinnedPrs(deps.pinsPath);
+    const merged = Object.fromEntries(configRepos.map(repo => [repo, mergedCommit(deps, repo, pins)])) as Record<Repo, string>;
     for (const repo of configRepos) await waitForRun(deps, repo, qaDeploy[repo], merged[repo], ['--event', 'push']);
     const sha = merged.AlUmmahNow;
     const existing = JSON.parse(deps.gh(['run', 'list', '--repo', `${org}/AlUmmahNow`, '--workflow', 'release-e2e.yml',
@@ -202,9 +205,9 @@ export const hooks = {
 
   /** Tags each merged config commit with the normal release tag and waits for the stage half of each release. */
   async 'stage-deploy-e2e'(deps: Deps) {
-    const heads = approvedHeads(deps.env.CF_MOVE_CONFIG_HEADS);
+    const pins = pinnedPrs(deps.pinsPath);
     for (const repo of configRepos) {
-      const sha = mergedCommit(deps, repo, heads);
+      const sha = mergedCommit(deps, repo, pins);
       const tag = releaseTag(tagsFor(deps, repo, deps.now()), sha, deps.now());
       if (tag.create) deps.gh(['api', '--method', 'POST', `repos/${org}/${repo}/git/refs`, '-f', `ref=refs/tags/${tag.name}`, '-f', `sha=${sha}`]);
       deps.log(`${repo}: release tag ${tag.name} on ${sha.slice(0, 12)}.`);
@@ -215,9 +218,9 @@ export const hooks = {
 
   /** Waits for each tag release to finish production (its own smoke, promotion and rollback gates). */
   async 'production-release'(deps: Deps) {
-    const heads = approvedHeads(deps.env.CF_MOVE_CONFIG_HEADS);
+    const pins = pinnedPrs(deps.pinsPath);
     for (const repo of configRepos) {
-      const sha = mergedCommit(deps, repo, heads);
+      const sha = mergedCommit(deps, repo, pins);
       await waitForJobs(deps, repo, await releaseRun(deps, repo, sha), 'all');
       deps.log(`${repo}: production release succeeded for ${sha.slice(0, 12)}.`);
     }
@@ -231,7 +234,7 @@ export const hooks = {
   /** Live checks after resume: hostnames answer, and the post-release E2E run for the production commit passed. */
   async 'verify-live'(deps: Deps) {
     await probeAll(deps);
-    const sha = mergedCommit(deps, 'AlUmmahNow', approvedHeads(deps.env.CF_MOVE_CONFIG_HEADS));
+    const sha = mergedCommit(deps, 'AlUmmahNow', pinnedPrs(deps.pinsPath));
     await waitForRun(deps, 'AlUmmahNow', 'e2e-tests.yml', sha);
   },
 
@@ -275,6 +278,7 @@ const defaultDeps = (): Deps => ({
     }
   },
   env: process.env,
+  pinsPath: configPrsPath(process.cwd()),
   log: line => void process.stdout.write(line + '\n'),
   delay: ms => new Promise(resolve => setTimeout(resolve, ms)),
   probe: async host => {

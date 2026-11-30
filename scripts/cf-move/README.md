@@ -31,10 +31,10 @@ Only `dns-prepare` and the cutover preflight need zero open issues. Other steps 
 
 ## Deployment hooks
 
-`hooks.json` runs `hooks.ts <hook>` for each cutover hook, from this checkout with a minimal environment. The runner passes `GH_TOKEN` (`CF_MOVE_GH_TOKEN`) and `CF_MOVE_CONFIG_HEADS`, the reviewed heads of the three config PRs: `AlUmmahNow=<sha>,AlUmmahNowCMS=<sha>,AlUmmahNowUI=<sha>` (repository variable). Auth's config PR goes through `CF_MOVE_AUTH_CONFIG_PR` / `CF_MOVE_AUTH_CONFIG_HEAD` as before.
+`hooks.json` runs `hooks.ts <hook>` for each cutover hook, from this checkout with a minimal environment. The runner passes only `GH_TOKEN` (`CF_MOVE_GH_TOKEN`). The held config PRs are pinned by number and by the head config-rewrite pushed in the committed `id-maps/config-prs.json`; each is looked up with `gh pr view <n>` and must be `ops/dedicated-cloudflare-config` from Al-Ummah-Now itself (not a fork) at exactly that head. If a held PR is rebased, update the pin in a reviewed PR. Auth's config PR goes through `CF_MOVE_AUTH_CONFIG_PR` / `CF_MOVE_AUTH_CONFIG_HEAD` as before.
 
-- `preflight`: each config PR is open at its reviewed head, mergeable, with green checks; no release is running.
-- `merge-configs`: merges each at that head (rebase, admin). The push to main deploys QA.
+- `preflight`: each pinned config PR is open at its pinned head, mergeable, with green checks; no release is running.
+- `merge-configs`: merges each at its pinned head (rebase, admin). The push to main deploys QA.
 - `qa-deploy-e2e`: waits for each repo's QA deploy of the merge commit, then runs Release regressions against QA.
 - `stage-deploy-e2e`: puts the normal release tag (`vYYYY.MM.DD`, US Eastern, `.2`… on repeats) on each merge commit and waits for the stage jobs.
 - `production-release`: waits for each release run to finish production.

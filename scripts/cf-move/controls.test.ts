@@ -57,7 +57,7 @@ test('Auth merge is head-pinned and its ordinary push release is a resumable gat
   const head = 'a'.repeat(40);
   const merged = 'b'.repeat(40);
   const pull = {state: 'OPEN', isDraft: true, mergeable: 'MERGEABLE', baseRefName: 'main',
-    headRefName: 'ops/dedicated-cloudflare-config', headRefOid: head,
+    headRefName: 'ops/dedicated-cloudflare-config', headRefOid: head, isCrossRepository: false, headRepositoryOwner: {login: 'Al-Ummah-Now'},
     statusCheckRollup: [{conclusion: 'SUCCESS'}], mergeCommit: {oid: merged}};
   let conclusion = '';
   let merges = 0;
@@ -79,6 +79,8 @@ test('Auth merge is head-pinned and its ordinary push release is a resumable gat
   assert.equal(merges, 1);
   conclusion = 'failure';
   await assert.rejects(authRelease('9', head, gh), /stage-to-production release failed/);
+  const fork = {...pull, state: 'OPEN', isCrossRepository: true, headRepositoryOwner: {login: 'someone'}};
+  await assert.rejects(authRelease('9', head, args => args[1] === 'view' ? JSON.stringify(fork) : ''), /does not match approved head and refs/);
 });
 
 test('dashboard inventory distinguishes inaccessible lists from confirmed empty lists', async () => {
