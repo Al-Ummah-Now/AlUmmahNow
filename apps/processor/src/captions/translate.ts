@@ -14,7 +14,7 @@
  * 2. One delivery translates ONE batch of cues (≤ 6,000 characters, previous 3 cues as context),
  *    keeps it in the partial output (`captions-work/<jobId>/translation.json`, written only over the
  *    copy it read) and sends the message on. The answer is checked; a failed check retries the
- *    model once, then the fallback model, then the batch fails (and the queue retries it).
+ *    unresolved cues on the primary model, then on the fallback, before the queue retries the batch.
  * 3. Each batch reserves its cost from the day's caption budget (shared with transcription); when
  *    it is spent the job waits (`waiting_budget`) and the admin is told once a day.
  * 4. The last delivery writes the translated draft (kind `translation`, the source version, Quran
@@ -37,7 +37,7 @@ import {
   captionDraftVersionKey,
   captionTranslateWorkKey,
   captionWorkPrefix,
-  checkTranslatedBatch,
+  inspectTranslatedBatch,
   maskCues,
   reportNeedsAction,
   unmaskCue,
@@ -228,8 +228,8 @@ type Outcome = { status: 'next' } | { status: 'waiting_budget' } | { status: 'st
 const estimateTokens = (chars: number) => ({ input: Math.ceil(chars / 2) + 700, output: Math.ceil(chars / 1.5) + 200 });
 
 /**
- * Translates one batch with the model, retrying the model once and then the fallback on a failed
- * check (§5.7). Returns the translated texts or throws (the queue retries).
+ * Translates one batch, keeping validated cues through the primary retry and fallback (§5.7).
+ * Returns the complete batch or throws so the queue retries.
  */
 async function translateBatch(
   env: CaptionTranslateEnv,
@@ -240,20 +240,19 @@ async function translateBatch(
   logger: Logger,
 ): Promise<{ texts: Map<string, string>; model: string; provider: string }> {
   const ctx = { ...(p.context?.title ? { title: p.context.title } : {}), ...(p.context?.channel ? { channel: p.context.channel } : {}) };
-  const attempts: Array<{ t: Translator; model: string }> = [
-    { t: translator, model: p.model },
-    { t: translator, model: p.model },
-  ];
-  // DeepL falls back to Workers AI; Workers AI to its fallback model
-  const fallback = translator.provider === 'deepl' ? await translatorFor(withoutDeepl(env), 'workers-ai') : translator;
-  attempts.push({ t: fallback, model: p.fallbackModel });
+  const texts = new Map<string, string>();
+  let pending = batch.items;
   let last = 'no_attempt';
-  for (const a of attempts) {
-    const answer = await a.t.translate(batch, p.sourceLanguage, p.language, ctx, a.model, usage);
-    const checked = checkTranslatedBatch(batch.items, answer, p.language);
-    if (checked.ok) return { texts: checked.texts, model: a.model, provider: a.t.provider };
-    last = (checked as Extract<typeof checked, { ok: false }>).reason;
-    logger.warn('[Captions] Translated batch failed its check', { jobId: p.jobId, model: a.model, reason: last });
+  for (const [i, model] of [p.model, p.model, p.fallbackModel].entries()) {
+    // DeepL falls back to Workers AI only if cues still need translation.
+    const provider = i === 2 && translator.provider === 'deepl' ? await translatorFor(withoutDeepl(env), 'workers-ai') : translator;
+    const answer = await provider.translate({ items: pending, context: batch.context, retry: i > 0 }, p.sourceLanguage, p.language, ctx, model, usage);
+    const checked = inspectTranslatedBatch(pending, answer, p.language, p.sourceLanguage);
+    for (const [id, text] of checked.texts) texts.set(id, text);
+    pending = checked.pending;
+    if (!checked.reason) return { texts, model, provider: provider.provider };
+    last = checked.reason;
+    logger.warn('[Captions] Translated batch failed its check', { jobId: p.jobId, model, reason: last, pendingCues: pending.length });
   }
   throw new ProviderError(`translation failed its checks: ${last}`, true);
 }

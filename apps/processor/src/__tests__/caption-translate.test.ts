@@ -7,6 +7,7 @@ jest.mock('../moderation/budget', () => ({ reserveBudget: jest.fn(async () => tr
 jest.mock('../moderation/usage', () => ({ recordUsage: jest.fn(async () => 10) }));
 
 import {
+  DEEPSEEK_TRANSLATE_MODEL,
   MessageType,
   QuranIndex,
   captionDraftKey,
@@ -14,6 +15,8 @@ import {
   captionPublishedSourceKey,
   captionSourceWorkKey,
   captionTranslateWorkKey,
+  checkTranslatedBatch,
+  parseJsonArray,
   renderCaptionVtt,
   type CaptionDraft,
   type CaptionTranslatePayload,
@@ -22,6 +25,7 @@ import { miniQuranRows } from './fixtures/quran-mini';
 import { reserveBudget } from '../moderation/budget';
 import { BUDGET_WAIT_SECONDS, CAPTION_JOB_LAST_ATTEMPT } from '../captions/job';
 import { isCaptionTranslatePayload, processCaptionTranslateMessages, readPublishedSource, readSource } from '../captions/translate';
+import * as reviewProvider from '../review/provider';
 import { DeepLTranslator, FixtureTranslator, WorkersAiTranslator, translatorFor, type Translator } from '../captions/translator';
 
 const logger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), job: jest.fn() } as never;
@@ -169,6 +173,30 @@ describe('caption translate consumer', () => {
     await drain(env, sent, t);
     expect(t.models).toEqual(['@cf/deepseek-ai/deepseek-v4.1-flash-1017', '@cf/deepseek-ai/deepseek-v4.1-flash-1017', '@cf/google/gemma-4-26b-a4b-it']);
     expect(subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!.machine).toEqual({ provider: 'workers-ai', model: '@cf/google/gemma-4-26b-a4b-it' });
+  });
+
+  it('keeps a valid cue and retries just the one that lost its Quran token', async () => {
+    const { env, sent, subtitles } = setup();
+    const asked: string[][] = [];
+    const firstText = 'The sheikh said kind words today';
+    const t = scripted([
+      (items) => {
+        asked.push(items.map((i) => i.id));
+        return [{ id: 'c1', text: firstText }, { id: 'c2', text: 'Allah the Exalted said' }];
+      },
+      (items) => {
+        asked.push(items.map((i) => i.id));
+        return [{ id: 'c2', text: 'Allah the Exalted said ⟦Q1⟧' }];
+      },
+    ]);
+    await drain(env, sent, t);
+    expect(asked).toEqual([['c1', 'c2'], ['c2']]);
+    const draft = subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!;
+    expect(draft.cues[0]!.segments).toEqual([{ type: 'speech', text: firstText }]);
+    expect(draft.cues[1]!.segments).toEqual([
+      { type: 'speech', text: 'Allah the Exalted said' },
+      { type: 'quran', range: '112:1:1-112:4:5', status: 'confirmed' },
+    ]);
   });
 
   it('a lost Quran token fails the check (never a translated ayah)', async () => {
@@ -346,10 +374,92 @@ describe('translating a published track (TA-20)', () => {
   });
 });
 
+describe('caption answer validation', () => {
+  it.each([
+    ['قال النبي محمد ﷺ', 'The Prophet Muhammad, peace be upon him (ﷺ), said'],
+    ['عن ابن عمر رضي الله عنه', 'It was narrated from Ibn Umar (may Allah be pleased with him)'],
+  ])('accepts the required honorific expansion for %s', (text, translated) => {
+    expect(text.length).toBeGreaterThanOrEqual(12);
+    expect(translated.length / text.length).toBeGreaterThan(2.5);
+    expect(checkTranslatedBatch([{ id: 'c1', text, quran: [] }], [{ id: 'c1', text: translated }], 'en-GB', 'ar-SA')).toMatchObject({ ok: true });
+  });
+
+  it('accounts for compact Arabic speech while keeping the original bounds for other pairs', () => {
+    const items = [{ id: 'c1', text: 'فسنخبرهم بذلك', quran: [] }];
+    const answer = [{ id: 'c1', text: 'So we will tell them about it then.' }];
+    expect(checkTranslatedBatch(items, answer, 'en', 'ar').ok).toBe(true);
+    expect(checkTranslatedBatch(items, answer, 'en', 'ur')).toEqual({ ok: false, reason: 'length_ratio' });
+  });
+
+  it.each([
+    ['قال النبي محمد ﷺ', 'The Prophet Muhammad, peace be upon him (ﷺ), said. This is an explanation of a hadith about kindness and why it matters.'],
+    ['قال النبي محمد ﷺ', 'peace be upon him (ﷺ), peace be upon him (ﷺ), peace be upon him (ﷺ)'],
+    ['قال النبي محمد ﷺ', 'peace be upon him (ﷺ)'],
+    ['قال النبي محمد ﷺ', 'He, peace be upon him (ﷺ)'],
+    ['قال النبي محمد', 'The Prophet Muhammad, peace be upon him (ﷺ), explained how to answer this question in detail.'],
+    ['نعم', 'Yes. The answer to the question is that the speaker agrees with the previous statement.'],
+  ])('rejects runaway or truncated speech for %s', (text, translated) => {
+    expect(checkTranslatedBatch([{ id: 'c1', text, quran: [] }], [{ id: 'c1', text: translated }], 'en', 'ar')).toEqual({ ok: false, reason: 'length_ratio' });
+  });
+
+  it('reads the complete answer after bracketed reasoning and before bracketed prose', () => {
+    const expected = [{ id: 'c1', text: 'He said "[listen]"' }];
+    const reply = '<think>I should preserve [notes].</think>\n' + JSON.stringify(expected) + '\n[end]';
+    expect(parseJsonArray(reply)).toEqual(expected);
+  });
+
+  it('prefers an array with the expected cue IDs and preserves literal brackets and fences', () => {
+    const expected = [{ id: 'c1', text: 'He wrote [notes] in ```json' }];
+    const reply = '[1, 2]\n["sample"]\n' + JSON.stringify(expected) + '\n[3]';
+    expect(parseJsonArray(reply, ['c1'])).toEqual(expected);
+  });
+
+  it('rejects truncation even when one complete cue and closing brackets appear in the text', () => {
+    expect(parseJsonArray('[{"id":"c1","text":"Good"},{"id":"c2","text":"Unfinished [notes]', ['c1', 'c2'])).toBeNull();
+    expect(parseJsonArray('<think>[{"id":"c1","text":"An example"}]', ['c1'])).toBeNull();
+  });
+});
+
 describe('translators', () => {
   it('real providers refuse to run under test (no AI spend in tests)', () => {
     expect(() => new WorkersAiTranslator({ run: jest.fn() }, {})).toThrow(/Refusing/);
     expect(() => new DeepLTranslator('key', {})).toThrow(/Refusing/);
+  });
+
+  it('disables DeepSeek reasoning, budgets JSON overhead, and retries a truncated completion', async () => {
+    const { env, sent, subtitles } = setup();
+    const complete = JSON.stringify([
+      { id: 'c1', text: 'The sheikh said kind words today' },
+      { id: 'c2', text: 'Allah the Exalted said ⟦Q1⟧' },
+    ]);
+    const ai = {
+      run: jest.fn()
+        .mockResolvedValueOnce({ choices: [{ message: { content: complete }, finish_reason: 'length' }] })
+        .mockResolvedValueOnce({
+          choices: [{
+            message: { reasoning_content: 'Ignore [scratch work]', content: '<think>Check [notes]</think>\n' + complete + '\n[end]' },
+            finish_reason: 'stop',
+          }],
+        }),
+    };
+    // The runner is entirely mocked. Exercise the provider without relaxing the real AI guard.
+    const guard = jest.spyOn(reviewProvider, 'assertRealAiAllowed').mockImplementation(() => undefined);
+    let t: WorkersAiTranslator;
+    try {
+      t = new WorkersAiTranslator(ai, {});
+    } finally {
+      guard.mockRestore();
+    }
+    await drain(env, sent, t);
+    expect(ai.run).toHaveBeenCalledTimes(2);
+    const [model, request] = ai.run.mock.calls[0]!;
+    expect(model).toBe(DEEPSEEK_TRANSLATE_MODEL);
+    expect(request).toMatchObject({ reasoning_effort: 'none', max_completion_tokens: expect.any(Number) });
+    expect(request).not.toHaveProperty('max_tokens');
+    const cueChars = 'قال الشيخ في درس اليوم كلامًا طيبًا'.length + 'قال الله تعالى ⟦Q1⟧'.length;
+    expect(request.max_completion_tokens).toBeGreaterThan(Math.ceil(cueChars * 1.6) + 400);
+    expect(ai.run.mock.calls[1]![1].messages[1].content).toContain('Output the complete JSON array');
+    expect(subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!.cues[1]!.segments[0]).toEqual({ type: 'speech', text: 'Allah the Exalted said' });
   });
 
   it('fixture mode never reaches a model; DeepL without a key is Workers AI', async () => {
