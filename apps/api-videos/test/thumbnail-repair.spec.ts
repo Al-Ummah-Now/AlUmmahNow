@@ -261,7 +261,9 @@ describe('processing admin endpoints for the thumbnail job', () => {
 						db.rows.set(id, { id, kind, target_kind, target_id, params, status, attempts, last_error, result, actor_id, created_at, updated_at, finished_at });
 					} else if (sql.startsWith('UPDATE admin_jobs SET')) {
 						const cols = sql.slice('UPDATE admin_jobs SET '.length, sql.indexOf(' WHERE')).split(', ').map((c) => c.split(' = ')[0]);
-						const row = db.rows.get(args[args.length - 1]);
+						const [id, expectedStatus] = args.slice(cols.length);
+						const row = db.rows.get(id);
+						if (!row || (expectedStatus !== undefined && row.status !== expectedStatus)) return { meta: { changes: 0 } };
 						cols.forEach((col, i) => { row[col] = args[i]; });
 					}
 					return {};
