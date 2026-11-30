@@ -511,7 +511,7 @@ app.post('/batches/:id/items', async (c) => {
     await dropAudit(db, auditId).catch((e) => logger.error('[AdminImport] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
     if (error instanceof VideosError && error.code === 'already_imported' && item.video_id) {
       await db.prepare("UPDATE import_items SET state = 'uploaded', error = NULL, updated_at = ? WHERE id = ?").bind(t, item.id).run();
-      return c.json({ success: false, code: 'already_imported', error: 'This file is already in this channel', item: itemView({ ...item, state: 'uploaded', updated_at: t }) }, 409);
+      return apiError(c, 409, 'already_imported', { error: 'This file is already in this channel', item: itemView({ ...item, state: 'uploaded', updated_at: t }) });
     }
     const reason = error instanceof Error ? error.message.slice(0, 1000) : 'The upload could not be started';
     await db.prepare("UPDATE import_items SET state = 'failed', error = ?, updated_at = ? WHERE id = ?").bind(reason, now(), item.id).run();
@@ -580,7 +580,7 @@ async function forItemVideo<T>(c: C, action: string, call: (videoId: string, bod
   const item = await readItem(c, c.req.param('id') ?? '');
   if (!item) return { response: fail(c, 404, 'item_not_found', 'No such import item') };
   if (!item.video_id) return { response: c.json({ success: false, code: 'no_video', error: 'This file has no video yet: open its upload first' }, 409) };
-  if (uploadedOnly && item.state !== 'uploaded') return { response: c.json({ success: false, code: 'not_uploaded', error: 'This file has not finished uploading' }, 409) };
+  if (uploadedOnly && item.state !== 'uploaded') return { response: apiError(c, 409, 'not_uploaded', { error: 'This file has not finished uploading' }) };
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { response: fail(c, 400, 'invalid_request', 'A JSON object is required') };
   const db = c.env.REPORTS_DB;
