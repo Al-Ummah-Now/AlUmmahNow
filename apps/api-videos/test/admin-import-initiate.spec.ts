@@ -145,13 +145,22 @@ describe('/internal/admin/import/initiate', () => {
 			assert.equal((await h.initiate({ fingerprint: FP, sha256, videoId: id }, OTHER)).body.result.tusUploadId, undefined);
 		});
 
-		it('a video of another channel, a finished or a deleted one is not continued', async () => {
-			for (const over of [{ channelId: 'ch2' }, { userId: OTHER }, { uploadStatus: 'ready' }, { isDeleted: true }]) {
+		it('a video of another channel, owner or a deleted one is not continued', async () => {
+			for (const over of [{ channelId: 'ch2' }, { userId: OTHER }, { isDeleted: true }]) {
 				const { h, id, patch } = await started();
 				await patch(over);
 				const again = await h.initiate({ fingerprint: FP, sha256, videoId: id });
 				assert.notEqual(again.body.result.videoId, id, JSON.stringify(over));
 			}
+		});
+
+		it('an existing finished video answers already imported instead of opening a second upload', async () => {
+			const { h, id, patch } = await started();
+			await patch({ uploadStatus: 'ready' });
+			const again = await h.initiate({ fingerprint: FP, sha256, videoId: id });
+			assert.equal(again.status, 409);
+			assert.equal(again.body.code, 'already_imported');
+			assert.equal(h.env.videos.store.size, 1);
 		});
 
 		it('nothing but the import reopens it or changes its hash', async () => {

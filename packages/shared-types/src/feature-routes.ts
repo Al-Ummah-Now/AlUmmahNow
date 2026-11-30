@@ -273,6 +273,7 @@ export const FEATURE_ROUTE_EXEMPTIONS: readonly FeatureRouteExemption[] = Object
   x('admin-api', 'PUT', '/api/admin/import/items/:id/renditions/:stagingId/files/:rung/:file', FINISH),
   x('admin-api', 'DELETE', '/api/admin/import/items/:id/renditions/:stagingId', REMOVE),
   x('admin-api', 'POST', '/api/admin/import/items/:id/sidecars', FINISH),
+  x('admin-api', 'POST', '/api/admin/import/items/:id/existing-sidecar', FINISH),
   x('admin-api', 'POST', '/api/admin/import/items/:id/transcript', FINISH),
   x('admin-api', 'POST', '/api/admin/import/items/:id/translations', FINISH),
   x('admin-api', 'POST', '/api/admin/import/items/:id/uploaded', FINISH),
