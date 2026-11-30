@@ -53,6 +53,10 @@ export interface VideoObject extends Timestamps, SoftDelete, Moderation {
   /** Upload processing state; absent on older videos (treated as ready) */
   uploadStatus?: 'initiated' | 'uploading' | 'processing' | 'ready' | 'failed' | 'deleted';
   thumbnailType?: 'auto' | 'custom'; // Type of thumbnail (auto-generated or custom)
+  /** How the stored image was chosen. Older records may not carry this information. */
+  thumbnailSource?: 'generated' | 'selected';
+  /** Receipt for a duplicate import's thumbnail attachment. */
+  importThumbnail?: { operationId: string; url: string };
   thumbnailSizes?: {
     hd?: string;    // 1280x720
     sd?: string;    // 640x360

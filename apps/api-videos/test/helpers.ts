@@ -29,6 +29,7 @@ export class MemoryBucket {
 
 	/** Version per key, exposed as the R2 etag (for conditional puts). */
 	versions = new Map<string, number>();
+	private customMetadata = new Map<string, Record<string, string>>();
 
 	etag(key: string): string {
 		return `v${this.versions.get(key) ?? 0}`;
@@ -38,7 +39,8 @@ export class MemoryBucket {
 		this.calls++;
 		const raw = this.store.get(key);
 		if (raw === undefined) return null;
-		return { key, etag: this.etag(key), uploaded: this.uploaded.get(key), json: async () => JSON.parse(raw), text: async () => raw };
+		const customMetadata = this.customMetadata.get(key);
+		return { key, etag: this.etag(key), uploaded: this.uploaded.get(key), json: async () => JSON.parse(raw), text: async () => raw, ...(customMetadata ? { customMetadata } : {}) };
 	}
 
 	/** Like R2 head(): metadata without the body, null when missing. */
@@ -51,7 +53,7 @@ export class MemoryBucket {
 	 * Like R2: resolves to null when an `onlyIf` precondition fails
 	 * (`etagMatches`, or `etagDoesNotMatch: '*'` = create only).
 	 */
-	async put(key: string, value: string, options?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string } }) {
+	async put(key: string, value: string, options?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string }; customMetadata?: Record<string, string> }) {
 		this.calls++;
 		const expected = options?.onlyIf?.etagMatches;
 		if (expected !== undefined && (!this.store.has(key) || expected !== this.etag(key))) return null;
@@ -59,6 +61,8 @@ export class MemoryBucket {
 		if (notExpected === '*' && this.store.has(key)) return null;
 		if (notExpected !== undefined && notExpected !== '*' && this.store.has(key) && notExpected === this.etag(key)) return null;
 		this.store.set(key, value);
+		if (options?.customMetadata) this.customMetadata.set(key, options.customMetadata);
+		else this.customMetadata.delete(key);
 		const uploaded = this.tick();
 		this.uploaded.set(key, uploaded);
 		this.versions.set(key, (this.versions.get(key) ?? 0) + 1);
@@ -69,6 +73,7 @@ export class MemoryBucket {
 		this.calls++;
 		for (const key of Array.isArray(keys) ? keys : [keys]) {
 			this.store.delete(key);
+			this.customMetadata.delete(key);
 			this.uploaded.delete(key);
 			// Keep the version counter so a re-created key gets a new etag (as R2 does)
 		}

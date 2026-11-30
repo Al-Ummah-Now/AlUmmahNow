@@ -403,6 +403,9 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 		}
 		// An import item's unfinished video takes its file again, whichever admin sends it
 		const continues = who.continueVideoId ? await checkReusable(c.env as never, who.continueVideoId, { ownerId, uploadedBy, channelId, adminImport: who.adminImport }) : null;
+		if (who.adminImport && continues?.kind === 'replace' && (continues.why === 'finished' || continues.why === 'finished at Bunny')) {
+			return c.json({ success: false, code: 'already_imported', error: 'This file is already in this channel' }, 409);
+		}
 		if (who.continueVideoId && continues?.kind === 'reuse') {
 			videoId = who.continueVideoId;
 			reused = true;
@@ -442,7 +445,7 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 				if (!fields) return false;
 				// The import's new session: its hash, and who sends the file now (the session restored from the record is theirs, tusProxy.ts)
 				if (who.adminImport) Object.assign(fields, { sourceSha256: who.sourceSha256, uploadedBy });
-				if (thumb?.custom) Object.assign(fields, { thumbnailUrl: thumb.thumbnailUrl, thumbnailType: thumb.thumbnailType, thumbnailSizes: thumb.thumbnailSizes });
+				if (thumb?.custom) Object.assign(fields, { thumbnailUrl: thumb.thumbnailUrl, thumbnailType: thumb.thumbnailType, thumbnailSizes: thumb.thumbnailSizes, thumbnailSource: 'selected' });
 				return fields as Partial<VideoType>;
 			}, { ownerId });
 			if (result.status !== 'ok') {

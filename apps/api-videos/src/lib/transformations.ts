@@ -25,7 +25,7 @@ import { countSubscribers } from './subscriptions';
  */
 /** Stored fields no video view returns (server-only state). */
 type PrivateVideoField =
-    | 'processingCheck' | 'processingIssue' | 'thumbnailPending' | 'reviewShadow'
+    | 'processingCheck' | 'processingIssue' | 'thumbnailPending' | 'thumbnailSource' | 'importThumbnail' | 'reviewShadow'
     | 'r2' | 'media' | 'mediaOverride' | 'bunnyLibraryId' | 'tusUpload' | 'uploadFingerprint' | 'lastInitiateAt' | 'abandoned' | 'processingAnnounced' | 'thumbnailCheck' | 'audioPackage' | 'audioDetected' | 'sourceSha256' | 'uploadRound';
 
 export function publicVideoFields<T extends Record<string, any>>(video: T): Omit<T, PrivateVideoField> & { processingIssueKind?: 'encode_failed' | 'needs_reupload' | 'stalled' } {
@@ -38,7 +38,7 @@ export function publicVideoFields<T extends Record<string, any>>(video: T): Omit
     const {
         processingCheck: _check, processingIssue, thumbnailPending, review: storedReview, reviewShadow: _shadow,
         r2: _r2, media: _media, mediaOverride: _override, bunnyLibraryId: _library, tusUpload: _tus, uploadFingerprint: _fingerprint, sourceSha256: _sha, uploadRound: _round, lastInitiateAt: _initiate,
-        abandoned: _abandoned, processingAnnounced: _announced, thumbnailCheck: _thumbCheck,
+        abandoned: _abandoned, processingAnnounced: _announced, thumbnailCheck: _thumbCheck, thumbnailSource: _thumbSource, importThumbnail: _importThumbnail,
         // Extra audio tracks (wiki AUN-MULTI-AUDIO): viewers get only the tracks the package plays
         // (id, language, label, kind, default); uploads, jobs and review stay in the Studio view
         audioTracks: _audioTracks, audioPackage: _audioPackage, audioDetected: _audioDetected,

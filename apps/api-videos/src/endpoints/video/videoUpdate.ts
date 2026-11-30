@@ -216,6 +216,8 @@ export class VideoUpdate extends AuthenticatedRoute {
 			if (thumbnailType) {
 				// A new thumbnail ends any shape flag on the old one
 				next.thumbnailType = thumbnailType;
+				next.thumbnailSource = 'selected';
+				delete next.importThumbnail;
 				delete (next as { thumbnailCheck?: unknown }).thumbnailCheck;
 				delete (next as { thumbnailSizes?: unknown }).thumbnailSizes;
 			}
