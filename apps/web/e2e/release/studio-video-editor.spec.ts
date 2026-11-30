@@ -131,6 +131,12 @@ test.describe('Release: Studio video editor', () => {
         await openEditor();
         await expect(review).toHaveCount(0);
         await expect(title).toHaveValue(PLACEHOLDER);
+        const savedTitle = locale === 'ar' ? 'عنوان كتبه صاحب القناة' : 'A title from the channel owner';
+        await page.getByTestId(`video-edit-title-${locale}`).fill(savedTitle);
+        await expect(save).toBeEnabled();
+        await save.click();
+        await expect(page).toHaveURL(list);
+        await expect(page.getByTestId('studio-video-title').filter({ hasText: savedTitle })).toBeVisible();
 
         // Upload remains a separate flow with its own dropzone and Studio return.
         await page.goto(`${target().web}/${locale}/upload?channel=${channelId}`);

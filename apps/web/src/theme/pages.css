@@ -3,7 +3,7 @@ main[class*="md:pl-"],main[class*="md:pr-"]{padding-inline:clamp(16px,2.4vw,36px
 #page-content>main,#page-content main{max-width:1800px;margin-inline:auto;width:100%}
 /* The focused editor uses the header alone, so it needs neither navigation gutter. */
 .demo-layer:has([data-focused-video-edit]) #page-content{padding-inline-start:0;padding-block-end:0}
-#page-content>main[data-studio-video-edit]{max-width:64rem}
+#page-content main[data-studio-video-edit]{max-width:64rem}
 [data-testid=video-grid],[data-testid=video-grid-loading]{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))!important;gap:30px 18px!important}
 .home-h{font-size:20px!important;margin-block-start:var(--fanous-spacing-xl)}
 /* Home hero */
