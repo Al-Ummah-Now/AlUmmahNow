@@ -1,4 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
+import { request as httpRequest, type IncomingMessage } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import type { Readable } from 'node:stream';
 import { sleep } from './cloudflare.ts';
 
 // Minimal R2 S3 client (SigV4, path-style, unsigned payload). Credentials stay in this process: they are never
@@ -139,16 +142,79 @@ export class S3 {
     return {body: Buffer.from(await response.arrayBuffer()), etag: (response.headers.get('etag') ?? '').replaceAll('"', '')};
   }
 
-  /** Streams an object through SHA-256 without buffering it. */
+  /**
+   * One request over node:http(s), which never decodes the body: a stored `Content-Encoding: gzip` object comes back as
+   * the stored bytes (fetch would decompress it). Reads retry on 429, 5xx and network errors.
+   */
+  async raw(method: 'GET' | 'PUT', bucket: string, key: string, options: {headers?: Record<string, string>; body?: Readable} = {}) {
+    const path = '/' + encode(bucket) + '/' + key.split('/').map(encode).join('/');
+    const operation = method + ' ' + bucket + '/…';
+    const url = new URL(this.endpoint + path);
+    for (let attempt = 0; ; attempt++) {
+      let response: IncomingMessage;
+      try {
+        response = await new Promise<IncomingMessage>((resolve, reject) => {
+          const send = url.protocol === 'http:' ? httpRequest : httpsRequest;
+          const req = send(url, {method, timeout: 300_000,
+            headers: {...options.headers, ...this.sign(method, path, {}, new Date())}}, resolve);
+          req.on('error', reject);
+          req.on('timeout', () => req.destroy(new Error('timeout')));
+          if (options.body) options.body.on('error', error => req.destroy(error)).pipe(req);
+          else req.end();
+        });
+      } catch {
+        if (method !== 'GET' || attempt === 4) throw new Error(`R2 ${operation} failed while connecting`);
+        await this.delay(500 * 2 ** attempt);
+        continue;
+      }
+      const status = response.statusCode ?? 0;
+      if (status >= 200 && status < 300) return response;
+      const chunks: Buffer[] = [];
+      for await (const chunk of response) chunks.push(chunk as Buffer);
+      if (method === 'GET' && (status === 429 || status >= 500) && attempt < 4) {
+        await this.delay(500 * 2 ** attempt);
+        continue;
+      }
+      throw new S3Error(status, operation, tag(Buffer.concat(chunks).toString('utf8'), 'Code'));
+    }
+  }
+
+  /** Streams an object's stored bytes through SHA-256 without buffering or decoding it. */
   async sha256(bucket: string, key: string) {
-    const response = await this.send('GET', bucket, key);
+    const response = await this.raw('GET', bucket, key);
     const hash = createHash('sha256');
     let size = 0;
-    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-      hash.update(chunk);
-      size += chunk.length;
+    for await (const chunk of response) {
+      hash.update(chunk as Buffer);
+      size += (chunk as Buffer).length;
     }
     return {sha256: hash.digest('hex'), size};
+  }
+
+  /**
+   * Copies one object byte for byte to another client's bucket of the same name, streaming, with its stored
+   * Content-Type, Content-Encoding, Content-Disposition, Content-Language, Cache-Control, Expires and x-amz-meta-*
+   * headers. Used where rclone cannot copy (R2 answers 501 to its uploads of gzip-encoded objects). Retries twice.
+   */
+  async copyTo(target: S3, bucket: string, key: string) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const response = await this.raw('GET', bucket, key);
+        const headers: Record<string, string> = {};
+        for (const [name, value] of Object.entries(response.headers)) {
+          if (typeof value !== 'string') continue;
+          if (['content-type', 'content-encoding', 'content-disposition', 'content-language', 'cache-control', 'expires', 'content-length']
+            .includes(name) || name.startsWith('x-amz-meta-')) headers[name] = value;
+        }
+        if (!headers['content-length']) throw new Error('R2 GET returned no Content-Length');
+        const written = await target.raw('PUT', bucket, key, {headers, body: response});
+        written.resume();
+        return Number(headers['content-length']);
+      } catch (error) {
+        if (attempt === 2) throw error;
+        await this.delay(1000 * 2 ** attempt);
+      }
+    }
   }
 
   /** Returns the new ETag, or undefined when a conditional header failed (HTTP 412). */
