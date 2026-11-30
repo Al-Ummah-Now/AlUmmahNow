@@ -60898,6 +60898,10 @@
                                 "type": "number",
                                 "description": "Quran suggestions not yet accepted"
                               },
+                              "linesNeedingReview": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
                               "updatedAt": {
                                 "type": "string"
                               },
@@ -60940,6 +60944,7 @@
                               "edited",
                               "cues",
                               "pendingQuran",
+                              "linesNeedingReview",
                               "updatedAt",
                               "track"
                             ]
@@ -61216,6 +61221,12 @@
                                     }
                                   ]
                                 }
+                              },
+                              "translationNeedsReview": {
+                                "type": "boolean",
+                                "enum": [
+                                  true
+                                ]
                               }
                             },
                             "required": [
@@ -61229,6 +61240,10 @@
                         "pendingQuran": {
                           "type": "number",
                           "description": "Quran suggestions not yet accepted"
+                        },
+                        "linesNeedingReview": {
+                          "type": "integer",
+                          "minimum": 0
                         },
                         "updatedAt": {
                           "type": "string"
@@ -61289,6 +61304,7 @@
                         "edited",
                         "cues",
                         "pendingQuran",
+                        "linesNeedingReview",
                         "updatedAt",
                         "track",
                         "cueCount"
@@ -61476,6 +61492,10 @@
                           "type": "number",
                           "description": "Quran suggestions not yet accepted"
                         },
+                        "linesNeedingReview": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "updatedAt": {
                           "type": "string"
                         },
@@ -61518,6 +61538,7 @@
                         "edited",
                         "cues",
                         "pendingQuran",
+                        "linesNeedingReview",
                         "updatedAt",
                         "track"
                       ]
@@ -62039,6 +62060,10 @@
                               "type": "number",
                               "description": "Quran suggestions not yet accepted"
                             },
+                            "linesNeedingReview": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
                             "updatedAt": {
                               "type": "string"
                             },
@@ -62081,6 +62106,7 @@
                             "edited",
                             "cues",
                             "pendingQuran",
+                            "linesNeedingReview",
                             "updatedAt",
                             "track"
                           ]
@@ -62658,6 +62684,10 @@
                                   "null"
                                 ]
                               },
+                              "linesNeedingReview": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0
+                              },
                               "waived": {
                                 "type": "boolean",
                                 "description": "Run again by an admin free of charge"
@@ -62950,6 +62980,10 @@
                                 "null"
                               ]
                             },
+                            "linesNeedingReview": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0
+                            },
                             "waived": {
                               "type": "boolean",
                               "description": "Run again by an admin free of charge"
@@ -63134,6 +63168,10 @@
                                 "number",
                                 "null"
                               ]
+                            },
+                            "linesNeedingReview": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0
                             },
                             "waived": {
                               "type": "boolean",
@@ -63619,6 +63657,10 @@
                                 "number",
                                 "null"
                               ]
+                            },
+                            "linesNeedingReview": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0
                             },
                             "waived": {
                               "type": "boolean",
@@ -64160,6 +64202,10 @@
                                   "number",
                                   "null"
                                 ]
+                              },
+                              "linesNeedingReview": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0
                               },
                               "waived": {
                                 "type": "boolean",
