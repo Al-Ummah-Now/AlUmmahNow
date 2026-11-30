@@ -10,8 +10,8 @@
  *
  * Cues go to the model as a JSON array of at most 6,000 characters per call with the previous 3
  * cues as read-only context. Output is checked (same ids, every token exactly once, the target
- * script, a sane length ratio); a failure retries once, then the fallback model, then the batch
- * fails. Pure functions only: the processor runs them (captions/translate.ts).
+ * script, a sane length ratio). The processor retries the cues that failed, then uses the fallback
+ * model for any still pending. Pure functions only: the processor runs them (captions/translate.ts).
  */
 import type { CaptionCue, CaptionQuranSegment, CaptionSegment } from './captions';
 import { CAPTION_LIMITS } from './captions';
@@ -175,27 +175,59 @@ export function translationSystemPrompt(from: string, to: string, ctx: Translati
 }
 
 /** The user message of one cue batch: a JSON array, plus the previous cues for context. */
-export function cueBatchPrompt(batch: { items: MaskedCue[]; context: MaskedCue[] }, to: string): string {
+export function cueBatchPrompt(batch: { items: MaskedCue[]; context: MaskedCue[]; retry?: boolean }, to: string): string {
   const context = batch.context.length ? `Previous lines, for context only (do not return them):\n${JSON.stringify(batch.context.map((c) => c.text))}\n\n` : '';
+  const retry = batch.retry ? 'Translate every item completely and concisely. Keep each ID and Quran token verbatim. Output the complete JSON array without fences, notes, or explanations.\n' : '';
   return (
-    `${context}Translate the "text" of each item into ${translationLanguageName(to)}. ` +
+    `${context}${retry}Translate the "text" of each item into ${translationLanguageName(to)}. ` +
     'Return ONLY a JSON array with the same items in the same order, as [{"id": "...", "text": "..."}], nothing else.\n' +
     JSON.stringify(batch.items.map((c) => ({ id: c.id, text: c.text })))
   );
 }
 
-/** The first JSON array in a model's answer (it may wrap it in prose or a code fence). */
-export function parseJsonArray(answer: string): unknown[] | null {
-  const text = answer.replace(/```(?:json)?/gi, '');
-  const start = text.indexOf('[');
-  const end = text.lastIndexOf(']');
-  if (start < 0 || end <= start) return null;
-  try {
-    const value = JSON.parse(text.slice(start, end + 1));
-    return Array.isArray(value) ? value : null;
-  } catch {
-    return null;
+/** Finds an array in a chat answer with optional reasoning, code fences, or surrounding prose. */
+export function parseJsonArray(answer: string, expectedIds: readonly string[] = []): unknown[] | null {
+  const text = answer.replace(/^\s*<think\b[^>]*>[\s\S]*?(?:<\/think\s*>|$)/i, '');
+  // Skip brackets in prose that cannot start a JSON array.
+  const starts = /\[\s*(?=[\]"\[{\d-]|true\b|false\b|null\b)/g;
+  let candidate: unknown[] | null = null;
+  let bestScore = -1;
+  for (let start = starts.exec(text); start; start = starts.exec(text)) {
+    const end = jsonArrayEnd(text, start.index);
+    // A cut-off array cannot supply positional cues or nested answer fragments.
+    if (end < 0) return null;
+    starts.lastIndex = end + 1;
+    try {
+      const items = JSON.parse(text.slice(start.index, end + 1)) as unknown[];
+      if (!expectedIds.length) return items;
+      const matchingIds = items.filter((item, i) => {
+        const id = (item as { id?: unknown } | null)?.id;
+        return typeof id === 'string' && id === expectedIds[i];
+      }).length;
+      // Explicit cue IDs are stronger evidence than a positional string array.
+      const score = matchingIds * 2 + Number(items.length === expectedIds.length);
+      if (score >= bestScore) {
+        candidate = items;
+        bestScore = score;
+      }
+    } catch {
+      // Bracketed prose may resemble JSON without being valid.
+    }
   }
+  return candidate;
+}
+
+function jsonArrayEnd(text: string, start: number): number {
+  let depth = 0;
+  let quoted = false;
+  for (let i = start; i < text.length; i++) {
+    const char = text[i];
+    if (quoted && char === '\\') i++;
+    else if (char === '"') quoted = !quoted;
+    else if (!quoted && char === '[') depth++;
+    else if (!quoted && char === ']' && --depth === 0) return i;
+  }
+  return -1;
 }
 
 // ---------------------------------------------------------------------------
@@ -221,28 +253,81 @@ export function inTargetScript(text: string, to: string): boolean {
 
 export type BatchCheck = { ok: true; texts: Map<string, string> } | { ok: false; reason: string };
 
-/** Checks a model's answer for a batch: same ids in order, tokens kept, target script, sane length. */
-export function checkTranslatedBatch(items: MaskedCue[], answer: unknown[] | null, to: string): BatchCheck {
-  if (!answer) return { ok: false, reason: 'not_json' };
-  if (answer.length !== items.length) return { ok: false, reason: 'length_mismatch' };
-  const texts = new Map<string, string>();
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i]!;
-    const raw = answer[i] as { id?: unknown; text?: unknown } | string | null;
-    const text = typeof raw === 'string' ? raw : raw && typeof raw.text === 'string' ? raw.text : null;
-    const id = typeof raw === 'string' ? item.id : raw && typeof raw.id === 'string' ? raw.id : null;
-    if (id !== item.id || text === null) return { ok: false, reason: 'id_mismatch' };
-    const clean = text.replace(/[]/g, '').replace(/\r\n?/g, '\n').trim();
-    for (const { token } of item.quran) if (clean.split(token).length !== 2) return { ok: false, reason: 'token_lost' };
-    if ((clean.match(TOKEN) ?? []).length !== item.quran.length) return { ok: false, reason: 'token_extra' };
-    if (!inTargetScript(clean, to)) return { ok: false, reason: 'wrong_script' };
-    const srcLen = item.text.replace(TOKEN, '').trim().length;
-    const outLen = clean.replace(TOKEN, '').trim().length;
-    if (srcLen >= 12 && (outLen / srcLen < 0.4 || outLen / srcLen > 2.5)) return { ok: false, reason: 'length_ratio' };
-    if (srcLen > 0 && outLen === 0) return { ok: false, reason: 'empty' };
-    texts.set(item.id, clean);
+const AR_EN_HONORIFICS = [
+  {
+    source: /ﷺ|(?<!\p{L})صلى\s+الله\s+عليه\s+وسلم(?!\p{L})/gu,
+    target: /\bpeace be upon him\b(?:\s*\(ﷺ\))?/gi,
+  },
+  {
+    source: /(?<!\p{L})رضي\s+الله\s+عنه(?!\p{L})/gu,
+    target: /\(may Allah be pleased with him\)|\bmay Allah be pleased with him\b/gi,
+  },
+];
+
+function hasSaneLength(source: string, target: string, arabicToEnglish: boolean): boolean {
+  if (!arabicToEnglish) return source.length < 12 || (target.length >= source.length * 0.4 && target.length <= source.length * 2.5);
+
+  source = source.replace(/[\p{M}\u061c\u0640\u200e\u200f]/gu, '');
+  // Compare the speech around matching honorifics. Each source mention covers one prescribed
+  // rendering, so repeated expansions add to the length and an honorific cannot hide missing speech.
+  for (const { source: original, target: rendering } of AR_EN_HONORIFICS) {
+    const paired = Math.min([...source.matchAll(original)].length, [...target.matchAll(rendering)].length);
+    let sourceCount = 0;
+    let targetCount = 0;
+    source = source.replace(original, (match) => (sourceCount++ < paired ? '' : match));
+    target = target.replace(rendering, (match) => (targetCount++ < paired ? '' : match));
   }
-  return { ok: true, texts };
+  const srcLen = source.replace(/\s+/g, ' ').trim().length;
+  const outLen = target.replace(/\s+/g, ' ').trim().length;
+  return (!/[\p{L}\p{N}]/u.test(source) || /[\p{L}\p{N}]/u.test(target))
+    && (srcLen < 12 || outLen >= srcLen * 0.4)
+    && target.trim().length <= Math.max(24, srcLen * 3);
+}
+
+/** Keeps individually validated cues when the answer has the expected number of positions. */
+export function inspectTranslatedBatch(items: MaskedCue[], answer: unknown[] | null, to: string, from?: string): {
+  texts: Map<string, string>;
+  pending: MaskedCue[];
+  reason?: string;
+} {
+  const texts = new Map<string, string>();
+  if (!answer || answer.length !== items.length) {
+    return { texts, pending: items, reason: answer ? 'length_mismatch' : 'not_json' };
+  }
+  const arabicToEnglish = from?.split('-')[0]?.toLowerCase() === 'ar' && to.split('-')[0]?.toLowerCase() === 'en';
+  const pending: MaskedCue[] = [];
+  let reason: string | undefined;
+  for (const [i, item] of items.entries()) {
+    const checked = checkTranslatedCue(item, answer[i], to, arabicToEnglish);
+    if ('text' in checked) texts.set(item.id, checked.text);
+    else {
+      pending.push(item);
+      reason ??= checked.reason;
+    }
+  }
+  return { texts, pending, reason };
+}
+
+function checkTranslatedCue(item: MaskedCue, answer: unknown, to: string, arabicToEnglish: boolean): { text: string } | { reason: string } {
+  const raw = answer as { id?: unknown; text?: unknown } | string | null | undefined;
+  const text = typeof raw === 'string' ? raw : raw?.text;
+  const id = typeof raw === 'string' ? item.id : raw?.id;
+  if (id !== item.id || typeof text !== 'string') return { reason: 'id_mismatch' };
+  const clean = text.replace(/[]/g, '').replace(/\r\n?/g, '\n').trim();
+  for (const { token } of item.quran) if (clean.split(token).length !== 2) return { reason: 'token_lost' };
+  if ((clean.match(TOKEN) ?? []).length !== item.quran.length) return { reason: 'token_extra' };
+  if (!inTargetScript(clean, to)) return { reason: 'wrong_script' };
+  const source = item.text.replace(TOKEN, '').trim();
+  const target = clean.replace(TOKEN, '').trim();
+  if (!hasSaneLength(source, target, arabicToEnglish)) return { reason: 'length_ratio' };
+  if (source && !target) return { reason: 'empty' };
+  return { text: clean };
+}
+
+/** Checks the whole batch for callers that need an atomic result. */
+export function checkTranslatedBatch(items: MaskedCue[], answer: unknown[] | null, to: string, from?: string): BatchCheck {
+  const { texts, reason } = inspectTranslatedBatch(items, answer, to, from);
+  return reason ? { ok: false, reason } : { ok: true, texts };
 }
 
 // ---------------------------------------------------------------------------

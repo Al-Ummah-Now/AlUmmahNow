@@ -11,7 +11,7 @@
  * A loud guard refuses the real providers under test, CI or E2E. Quran is never sent as text: the
  * callers mask it as ⟦Qn⟧ tokens first.
  */
-import { ARABIC_SCRIPT_LANGUAGES, cueBatchPrompt, parseJsonArray, translationSystemPrompt, type MaskedCue, type TranslationPromptContext } from '@al-ummah/shared-types';
+import { ARABIC_SCRIPT_LANGUAGES, DEEPSEEK_TRANSLATE_MODEL, cueBatchPrompt, parseJsonArray, translationSystemPrompt, type MaskedCue, type TranslationPromptContext } from '@al-ummah/shared-types';
 import { ProviderError, assertRealAiAllowed, chatText, tokenUsage, type AiRunner, type Usage } from '../review/provider';
 
 export interface TranslateItem {
@@ -22,7 +22,7 @@ export interface TranslateItem {
 export interface Translator {
   readonly provider: 'workers-ai' | 'deepl' | 'fixture';
   /** The model's raw answer for a batch: a JSON-array-like value the caller checks. */
-  translate(batch: { items: MaskedCue[]; context: MaskedCue[] }, from: string, to: string, ctx: TranslationPromptContext, model: string, usage: Usage[]): Promise<unknown[] | null>;
+  translate(batch: { items: MaskedCue[]; context: MaskedCue[]; retry?: boolean }, from: string, to: string, ctx: TranslationPromptContext, model: string, usage: Usage[]): Promise<unknown[] | null>;
 }
 
 interface GuardEnv {
@@ -43,8 +43,11 @@ export class WorkersAiTranslator implements Translator {
     this.gatewayId = env.AI_GATEWAY_ID || undefined;
   }
 
-  async translate(batch: { items: MaskedCue[]; context: MaskedCue[] }, from: string, to: string, ctx: TranslationPromptContext, model: string, usage: Usage[]): Promise<unknown[] | null> {
+  async translate(batch: { items: MaskedCue[]; context: MaskedCue[]; retry?: boolean }, from: string, to: string, ctx: TranslationPromptContext, model: string, usage: Usage[]): Promise<unknown[] | null> {
     const chars = batch.items.reduce((n, i) => n + i.text.length, 0);
+    // Even very short cues need a JSON wrapper and an ID in the completion.
+    const jsonChars = batch.items.reduce((n, i) => n + i.id.length + 20, 0);
+    const outputTokens = Math.ceil(chars * 1.6) + jsonChars + 400;
     let result: unknown;
     try {
       result = await this.ai.run(
@@ -54,10 +57,10 @@ export class WorkersAiTranslator implements Translator {
             { role: 'system', content: translationSystemPrompt(from, to, ctx) },
             { role: 'user', content: cueBatchPrompt(batch, to) },
           ],
-          // Arabic takes more tokens per character; room for the JSON around it
-          max_tokens: Math.min(8192, Math.ceil(chars * 1.6) + 400),
+          ...(model === DEEPSEEK_TRANSLATE_MODEL
+            ? { reasoning_effort: 'none', max_completion_tokens: Math.min(12_288, outputTokens) }
+            : { chat_template_kwargs: { enable_thinking: false }, max_tokens: Math.min(8192, outputTokens) }),
           temperature: 0.1,
-          chat_template_kwargs: { enable_thinking: false },
         },
         this.gatewayId ? { gateway: { id: this.gatewayId } } : undefined,
       );
@@ -68,8 +71,10 @@ export class WorkersAiTranslator implements Translator {
     const t = tokenUsage(result);
     // A model that reports no usage is counted from the characters (never under-counted)
     usage.push({ model, inputUnits: t.in || Math.ceil(chars / 2) + 500, outputUnits: t.out || Math.ceil(chars / 2) });
+    const completion = result as { choices?: Array<{ finish_reason?: string }> } | null;
+    if (completion?.choices?.[0]?.finish_reason === 'length') return null;
     const text = chatText(result);
-    return typeof text === 'string' ? parseJsonArray(text) : Array.isArray(text) ? text : null;
+    return typeof text === 'string' ? parseJsonArray(text, batch.items.map((i) => i.id)) : Array.isArray(text) ? text : null;
   }
 }
 
