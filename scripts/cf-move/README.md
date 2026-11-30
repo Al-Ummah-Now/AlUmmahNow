@@ -15,7 +15,7 @@ Credentials: `CF_MOVE_TARGET_API_TOKEN` and `CF_MOVE_TARGET_ACCOUNT_ID` for the 
 | `zones` | Creates the six target zones as pending, with no records, and writes the zone map. |
 | `config-rewrite` | Runs locally: replaces every source ID in the four repos with its target ID from `id-maps/` and opens four held draft PRs with the local `gh`. |
 | `secrets-relay` | Copies every Secrets Store value through temporary relay Workers and verifies HMAC digests name by name. |
-| `data-copy` | Starts or resumes Super Slurper jobs (or rclone) and verifies size and streamed SHA-256. `--final` adds non-FTS D1 and selected KV after a freeze. |
+| `data-copy` | Starts or resumes Super Slurper jobs (or copies byte for byte on the runner, failing a bucket after 10 s without progress) and verifies size and streamed SHA-256. `--final` adds non-FTS D1 and selected KV after a freeze. |
 | `dns-review` | Read-only (`--dry-run`): prints records, proxied flags, coverage, rulesets, the Page Rules inference and the open discovery issues. |
 | `dns-prepare` | Applies reviewed DNS, rules and fallback origins to the pending zones. Needs every discovery issue resolved. |
 | `freeze/drain` | QA only outside the cutover: maintenance, crons, queue drain, DLQ report, delivery pause and counter flush. |

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +8,7 @@ import { readJson, writeJson } from './files.ts';
 import type { Item } from './discovery.ts';
 import type { Inventory, Resource } from './inventory.ts';
 import type { IdMap } from './provision.ts';
-import { S3, S3Error, deriveS3, r2Endpoint, type S3Credentials, type S3Object } from './s3.ts';
+import { S3, S3Error, deriveS3, r2Endpoint, transient, type S3Credentials, type S3Object } from './s3.ts';
 import { hours, mintAccountToken, r2Read, r2Write, revokeToken, verifyToken } from './tokens.ts';
 
 export function required(name: string): string {
@@ -126,29 +126,93 @@ function rcloneEnv(access: R2Access, accounts: {source: string; target: string},
   return result;
 }
 
-function rclone(args: string[], env: NodeJS.ProcessEnv) {
+/**
+ * Diagnostic only: copies one object with rclone at -vv and prints the request and response headers (rclone redacts
+ * Authorization), so a refused upload shows exactly what R2 did not accept. It never decides the copy: copyBucket
+ * copies (or re-copies) the object byte for byte right after.
+ */
+export function rcloneProbe(r: Resource, key: string, access: R2Access, accounts: {source: string; target: string}, log: Log) {
+  const result = spawnSync('rclone', ['copyto', '-vv', '--dump', 'headers', '--retries', '1', '--low-level-retries', '1',
+    '--contimeout', '5s', '--timeout', '15s', '--', `move_source:${r.name}/${key}`, `move_target:${r.name}/${key}`],
+  {env: rcloneEnv(access, accounts, r), encoding: 'utf8', timeout: 30_000, maxBuffer: 16 * 1024 * 1024});
+  if (result.error && (result.error as NodeJS.ErrnoException).code === 'ENOENT') return;
+  const lines = `${result.stdout ?? ''}${result.stderr ?? ''}`.split('\n')
+    .filter(line => line.trim() && !/authorization|x-amz-security-token|secret|access_key/i.test(line));
+  log(`rclone probe: ${r.name}/${key} (exit ${result.status ?? 'timeout'}), ${lines.length} log lines:`);
+  for (const line of lines.slice(-80)) log('  ' + line.replace(/^\S+ \S+ /, ''));
+}
+
+export type BucketCopy = {bucket: string; objects: number; sourceBytes: number; present: number; copied: number; bytes: number; seconds: number};
+export type CopyWatch = {stallMs?: number; tickMs?: number; now?: () => number; concurrency?: number; probe?: (key: string) => void};
+
+/**
+ * Copies, byte for byte, every source object the target lacks or holds at a different size. Never deletes anything.
+ * A watchdog fails the bucket when nothing moves (no listing page, no streamed bytes, no finished object) for
+ * `stallMs` (10 s), and any non-transient error (501 or another 4xx, or a transient one still failing after its two
+ * quick retries) fails it at once, with the bucket, the key and R2's answer.
+ */
+export async function copyBucket(r: Resource, access: Pick<R2Access, 'source' | 'target'>, accounts: {source: string; target: string},
+  make: MakeS3 = defaultS3, watch: CopyWatch = {}): Promise<BucketCopy> {
+  const now = watch.now ?? Date.now;
+  const stallMs = watch.stallMs ?? 10_000;
+  const src = make(r2Endpoint(accounts.source, r.jurisdiction), access.source);
+  const dst = make(r2Endpoint(accounts.target, r.jurisdiction), access.target);
+  const started = now();
+  let last = started;
+  let sample = '';
+  let stopped: Error | undefined;
+  const tick = () => void (last = now());
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const watchdog = new Promise<never>((_, reject) => {
+    timer = setInterval(() => {
+      if (stopped || now() - last <= stallMs) return;
+      stopped = new Error(`R2 copy stalled: ${r.name} made no progress for ${stallMs / 1000} s` +
+        ` (sample key: ${sample || 'none, still listing'}).`);
+      reject(stopped);
+    }, watch.tickMs ?? 1000);
+  });
+  const work = (async () => {
+    const present = new Map((await dst.list(r.name, '', Infinity, tick)).map(object => [object.key, object.size]));
+    const objects = await src.list(r.name, '', Infinity, tick);
+    const wanted = objects.filter(object => present.get(object.key) !== object.size);
+    if (wanted.length && watch.probe) {
+      last = Infinity;
+      try {
+        watch.probe(wanted[0].key);
+      } finally {
+        last = now();
+      }
+    }
+    let bytes = 0;
+    let copied = 0;
+    await pool(wanted, watch.concurrency ?? 16, async object => {
+      if (stopped) return;
+      sample = object.key;
+      try {
+        bytes += await src.copyTo(dst, r.name, object.key, tick);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        stopped ??= new Error(`R2 copy failed: ${r.name} key ${object.key}: ${reason}` + (transient(error) ? ' (after retries)' : ''));
+        throw stopped;
+      }
+      copied++;
+      tick();
+    });
+    return {bucket: r.name, objects: objects.length, sourceBytes: objects.reduce((sum, object) => sum + object.size, 0),
+      present: objects.length - wanted.length, copied, bytes, seconds: (now() - started) / 1000};
+  })();
+  work.catch(() => {});
   try {
-    // Progress: one stats line every two minutes on stderr (counts and bytes only, no object names).
-    const progress = args[0] === 'copy' ? ['--stats', '2m', '--stats-one-line', '--stats-log-level', 'NOTICE', '--log-level', 'NOTICE'] : [];
-    return execFileSync('rclone', [args[0], ...progress, ...args.slice(1)], {env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 128 * 1024 * 1024});
-  } catch {
-    throw new Error(`rclone ${args[0]} failed. Check credentials, jurisdiction and runner capacity.`);
+    return await Promise.race([work, watchdog]);
+  } finally {
+    clearInterval(timer);
+    stopped ??= new Error('stopped');
   }
 }
 
-/** Copies, byte for byte, every source object the target lacks or holds at a different size. Never deletes anything. */
-export async function fillMissing(r: Resource, access: Pick<R2Access, 'source' | 'target'>, accounts: {source: string; target: string},
-  make: MakeS3 = defaultS3) {
-  const src = make(r2Endpoint(accounts.source, r.jurisdiction), access.source);
-  const dst = make(r2Endpoint(accounts.target, r.jurisdiction), access.target);
-  const present = new Map((await dst.list(r.name)).map(object => [object.key, object.size]));
-  const wanted = (await src.list(r.name)).filter(object => present.get(object.key) !== object.size);
-  let bytes = 0;
-  await pool(wanted, 16, async object => {
-    bytes += await src.copyTo(dst, r.name, object.key);
-  });
-  return {copied: wanted.length, bytes};
-}
+export const formatBytes = (bytes: number) => bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + ' GB' : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB'
+  : bytes >= 1e3 ? (bytes / 1e3).toFixed(1) + ' kB' : bytes + ' B';
+export const perHour = (bytes: number, seconds: number) => seconds > 0 ? (bytes / 1e9 / (seconds / 3600)).toFixed(2) + ' GB/h' : 'n/a';
 
 async function pool<T>(items: T[], size: number, work: (item: T) => Promise<void>) {
   let next = 0;
@@ -447,7 +511,7 @@ async function copyD1(r: Resource, source: Cloudflare, target: Cloudflare, token
 
 /**
  * Super Slurper refused the R2 Write token. If the account has a permission group for data migration, retry once
- * with a short-lived token holding it plus Workers R2 Storage Write; otherwise return undefined (copy with rclone).
+ * with a short-lived token holding it plus Workers R2 Storage Write; otherwise return undefined (copy on the runner).
  * Logs only permission group names.
  */
 async function slurpWithMigrationGroup(target: Cloudflare, access: R2Access, sourceAccount: string, buckets: Resource[],
@@ -458,7 +522,7 @@ async function slurpWithMigrationGroup(target: Cloudflare, access: R2Access, sou
   const migration = groups.filter(group => /slurper|data migration/i.test(String(group.name)) &&
     (!Array.isArray(group.scopes) || group.scopes.includes('com.cloudflare.api.account')));
   if (migration.length !== 1) {
-    log('Copying with rclone on the runner instead.');
+    log('Copying on the runner instead.');
     return undefined;
   }
   const name = String(migration[0].name);
@@ -471,7 +535,7 @@ async function slurpWithMigrationGroup(target: Cloudflare, access: R2Access, sou
     return await slurpAll(target.withToken(token.value, false), access, sourceAccount, buckets, directory, log, deadline);
   } catch (error) {
     if (!(error instanceof ApiError) || ![401, 403].includes(error.status)) throw error;
-    log(`Super Slurper still refused the job (HTTP ${error.status}); copying with rclone on the runner instead.`);
+    log(`Super Slurper still refused the job (HTTP ${error.status}); copying on the runner instead.`);
     return undefined;
   } finally {
     // Running jobs keep the S3 keys they were given; this token only creates and reads jobs.
@@ -481,7 +545,9 @@ async function slurpWithMigrationGroup(target: Cloudflare, access: R2Access, sou
 
 export type MakeS3 = (endpoint: string, credentials: S3Credentials) => S3;
 const defaultS3: MakeS3 = (endpoint, credentials) => new S3(endpoint, credentials);
-export type CopyOptions = {final: boolean; fallback: boolean; run: string; log?: Log; deadlineMinutes?: number; makeS3?: MakeS3};
+export type CopyOptions = {final: boolean; fallback: boolean; run: string; log?: Log; deadlineMinutes?: number; makeS3?: MakeS3;
+  /** Runs one diagnostic rclone copy (rcloneProbe) before the runner copies. */
+  probe?: typeof rcloneProbe};
 
 export async function dataCopy(source: Cloudflare, target: Cloudflare, tokens: {source: string; target: string}, i: Inventory, map: IdMap,
   directory: string, options: CopyOptions) {
@@ -501,25 +567,36 @@ export async function dataCopy(source: Cloudflare, target: Cloudflare, tokens: {
         if ((await src.list(r.name, '', 1)).length) nonEmpty.push(r);
       }
       log(`R2: ${nonEmpty.length} of ${buckets.length} buckets hold objects.`);
-      const copyWithRclone = async () => {
+      const copyOnRunner = async () => {
         const runs = new Map<string, Tracking>();
+        const failures: string[] = [];
+        let totalBytes = 0;
+        const began = Date.now();
+        let probed = false;
         for (const r of nonEmpty) {
-          runs.set(r.name, {id: 'rclone', startedAt: new Date().toISOString()});
+          runs.set(r.name, {id: 'runner', startedAt: new Date().toISOString()});
           try {
-            // Fail fast: objects rclone cannot upload are copied byte for byte below instead of retried for hours.
-            rclone(['copy', '--ignore-existing', '--transfers', '16', '--retries', '1', '--low-level-retries', '3', '--',
-              'move_source:' + r.name, 'move_target:' + r.name], rcloneEnv(access, accounts, r));
-          } catch {
-            log(`rclone: ${r.name} had objects it could not copy; copying those object by object.`);
+            const result = await copyBucket(r, access, accounts, make, {
+              // One rclone -vv probe per run, on the first object that still needs copying: evidence for why rclone fails.
+              probe: options.probe && !probed ? key => { probed = true; options.probe!(r, key, access, accounts, log); } : undefined,
+            });
+            totalBytes += result.bytes;
+            log(`R2 ${r.name}: ${result.objects} objects (${formatBytes(result.sourceBytes)}); copied ${result.copied}` +
+              ` (${formatBytes(result.bytes)}), ${result.present} already there; ${result.seconds.toFixed(1)} s, ${perHour(result.bytes, result.seconds)}.`);
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            failures.push(reason);
+            log(reason);
           }
-          const filled = await fillMissing(r, access, accounts, make);
-          log(`rclone: ${r.name} copied` + (filled.copied ? ` (${filled.copied} objects, ${filled.bytes} bytes copied directly)` : '') + '.');
         }
+        const seconds = (Date.now() - began) / 1000;
+        log(`R2 total: ${formatBytes(totalBytes)} copied in ${seconds.toFixed(0)} s (${perHour(totalBytes, seconds)}).`);
+        if (failures.length) throw new Error(`R2 copy failed for ${failures.length} bucket(s):\n` + failures.join('\n'));
         return runs;
       };
       let started: Map<string, Tracking>;
       if (options.fallback) {
-        started = await copyWithRclone();
+        started = await copyOnRunner();
       } else {
         try {
           started = await slurpAll(access.targetApi ?? target, access, source.id, nonEmpty, directory, log, deadline);
@@ -527,7 +604,7 @@ export async function dataCopy(source: Cloudflare, target: Cloudflare, tokens: {
           // Super Slurper's API permission is undocumented. When the account refuses the job, copy on the runner.
           if (!(error instanceof ApiError) || ![401, 403].includes(error.status)) throw error;
           started = await slurpWithMigrationGroup(target, access, source.id, nonEmpty, directory, log, deadline, options.run, error.status)
-            ?? await copyWithRclone();
+            ?? await copyOnRunner();
         }
       }
       for (const r of buckets) {

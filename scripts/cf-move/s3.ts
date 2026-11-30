@@ -1,7 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import type { Readable } from 'node:stream';
+import { Transform, type Readable } from 'node:stream';
 import { sleep } from './cloudflare.ts';
 
 // Minimal R2 S3 client (SigV4, path-style, unsigned payload). Credentials stay in this process: they are never
@@ -41,12 +41,19 @@ const tag = (xml: string, name: string) => {
 export class S3Error extends Error {
   readonly status: number;
   readonly code?: string;
-  constructor(status: number, operation: string, code?: string) {
-    super(`R2 ${operation} failed (HTTP ${status}${code ? ', ' + code : ''})`);
+  constructor(status: number, operation: string, code?: string, detail?: string) {
+    super(`R2 ${operation} failed (HTTP ${status}${code ? ', ' + code : ''}${detail ? ': ' + detail.slice(0, 200) : ''})`);
     this.status = status;
     this.code = code;
   }
 }
+
+/** Network errors, 429 and 5xx are worth a quick retry. 501 (not implemented) and other 4xx answer the same way every time. */
+export function transient(error: unknown) {
+  if (!(error instanceof S3Error)) return true;
+  return error.status === 429 || (error.status >= 500 && error.status !== 501);
+}
+const retryable = (status: number) => status === 429 || (status >= 500 && status !== 501);
 
 export class S3 {
   readonly endpoint: string;
@@ -103,18 +110,19 @@ export class S3 {
         await this.delay(500 * 2 ** attempt);
         continue;
       }
-      if ((response.status === 429 || response.status >= 500) && attempt < 4) {
+      if (retryable(response.status) && attempt < 4) {
         await response.body?.cancel();
         await this.delay(500 * 2 ** attempt);
         continue;
       }
       if (response.ok || options.accept?.includes(response.status)) return response;
       const text = await response.text().catch(() => '');
-      throw new S3Error(response.status, operation, tag(text, 'Code'));
+      throw new S3Error(response.status, operation, tag(text, 'Code'), tag(text, 'Message'));
     }
   }
 
-  async list(bucket: string, prefix = '', limit = Infinity): Promise<S3Object[]> {
+  /** Lists keys a page (1000) at a time; `onPage` is called after each page, for progress watchdogs. */
+  async list(bucket: string, prefix = '', limit = Infinity, onPage: () => void = () => {}): Promise<S3Object[]> {
     const objects: S3Object[] = [];
     let token: string | undefined;
     do {
@@ -128,6 +136,7 @@ export class S3 {
           lastModified: tag(match[1], 'LastModified') ?? '', etag: (tag(match[1], 'ETag') ?? '').replaceAll('"', ''),
         });
       }
+      onPage();
       token = tag(xml, 'IsTruncated') === 'true' ? tag(xml, 'NextContinuationToken') : undefined;
     } while (token && objects.length < limit);
     return objects;
@@ -163,7 +172,7 @@ export class S3 {
           else req.end();
         });
       } catch {
-        if (method !== 'GET' || attempt === 4) throw new Error(`R2 ${operation} failed while connecting`);
+        if (method !== 'GET' || attempt === 2) throw new Error(`R2 ${operation} failed while connecting`);
         await this.delay(500 * 2 ** attempt);
         continue;
       }
@@ -171,11 +180,12 @@ export class S3 {
       if (status >= 200 && status < 300) return response;
       const chunks: Buffer[] = [];
       for await (const chunk of response) chunks.push(chunk as Buffer);
-      if (method === 'GET' && (status === 429 || status >= 500) && attempt < 4) {
+      if (method === 'GET' && retryable(status) && attempt < 2) {
         await this.delay(500 * 2 ** attempt);
         continue;
       }
-      throw new S3Error(status, operation, tag(Buffer.concat(chunks).toString('utf8'), 'Code'));
+      const text = Buffer.concat(chunks).toString('utf8');
+      throw new S3Error(status, operation, tag(text, 'Code'), tag(text, 'Message'));
     }
   }
 
@@ -194,9 +204,10 @@ export class S3 {
   /**
    * Copies one object byte for byte to another client's bucket of the same name, streaming, with its stored
    * Content-Type, Content-Encoding, Content-Disposition, Content-Language, Cache-Control, Expires and x-amz-meta-*
-   * headers. Used where rclone cannot copy (R2 answers 501 to its uploads of gzip-encoded objects). Retries twice.
+   * headers. `onBytes` reports each streamed chunk (progress for the stall watchdog). Network errors, 429 and 5xx
+   * are retried twice within a few seconds; 501 and other 4xx fail at once, because they answer the same every time.
    */
-  async copyTo(target: S3, bucket: string, key: string) {
+  async copyTo(target: S3, bucket: string, key: string, onBytes: (bytes: number) => void = () => {}) {
     for (let attempt = 0; ; attempt++) {
       try {
         const response = await this.raw('GET', bucket, key);
@@ -206,13 +217,21 @@ export class S3 {
           if (['content-type', 'content-encoding', 'content-disposition', 'content-language', 'cache-control', 'expires', 'content-length']
             .includes(name) || name.startsWith('x-amz-meta-')) headers[name] = value;
         }
-        if (!headers['content-length']) throw new Error('R2 GET returned no Content-Length');
-        const written = await target.raw('PUT', bucket, key, {headers, body: response});
+        if (!headers['content-length']) {
+          response.resume();
+          throw new S3Error(502, 'GET ' + bucket + '/…', 'NoContentLength');
+        }
+        const counted = new Transform({transform(chunk: Buffer, _encoding, done) {
+          onBytes(chunk.length);
+          done(null, chunk);
+        }});
+        response.on('error', error => counted.destroy(error));
+        const written = await target.raw('PUT', bucket, key, {headers, body: response.pipe(counted)});
         written.resume();
         return Number(headers['content-length']);
       } catch (error) {
-        if (attempt === 2) throw error;
-        await this.delay(1000 * 2 ** attempt);
+        if (attempt === 2 || !transient(error)) throw error;
+        await this.delay(500 * 2 ** attempt);
       }
     }
   }
