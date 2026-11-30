@@ -185,11 +185,13 @@ export async function copyBucket(r: Resource, access: Pick<R2Access, 'source' | 
     }
     let bytes = 0;
     let copied = 0;
-    await pool(wanted, watch.concurrency ?? 16, async object => {
+    await pool(wanted, watch.concurrency ?? 64, async object => {
       if (stopped) return;
       sample = object.key;
       try {
-        bytes += await src.copyTo(dst, r.name, object.key, tick);
+        // Read the result before adding: `bytes += await …` would add to a stale total under concurrency.
+        const written = await src.copyTo(dst, r.name, object.key, tick);
+        bytes += written;
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         stopped ??= new Error(`R2 copy failed: ${r.name} key ${object.key}: ${reason}` + (transient(error) ? ' (after retries)' : ''));
@@ -222,7 +224,7 @@ async function pool<T>(items: T[], size: number, work: (item: T) => Promise<void
 }
 
 export type BucketReport = {
-  bucket: string; objects: number; bytes: number; verified: number; verifiedBytes: number;
+  bucket: string; objects: number; bytes: number; verified: number; verifiedBytes: number; verifiedByEtag: number;
   newerThanCopy: number; changedSinceCopy: number; mismatched: number; missing: number; extraTargetObjects: number; verifiedAt: string;
 };
 
@@ -231,7 +233,10 @@ export type BucketReport = {
  * every object must match, and mismatches are repaired once. In the initial pass the source is live: objects
  * written after the copy started are counted, not failed; anything older that is missing or different fails.
  */
-async function r2Verify(resource: Resource, access: R2Access, accounts: {source: string; target: string}, directory: string,
+const plainMd5 = /^[a-f0-9]{32}$/i;
+export const verifyProgressMs = 60_000;
+
+export async function r2Verify(resource: Resource, access: R2Access, accounts: {source: string; target: string}, directory: string,
   options: {final: boolean; copyStartedAt: string}, log: Log, make: MakeS3 = defaultS3): Promise<BucketReport> {
   const src = make(r2Endpoint(accounts.source, resource.jurisdiction), access.source);
   const dst = make(r2Endpoint(accounts.target, resource.jurisdiction), access.target);
@@ -239,58 +244,76 @@ async function r2Verify(resource: Resource, access: R2Access, accounts: {source:
   const targetObjects = new Map((await dst.list(resource.name)).map(object => [object.key, object]));
   const started = Date.parse(options.copyStartedAt);
   const report: BucketReport = {
-    bucket: resource.name, objects: sourceObjects.length, bytes: 0, verified: 0, verifiedBytes: 0, newerThanCopy: 0,
+    bucket: resource.name, objects: sourceObjects.length, bytes: 0, verified: 0, verifiedBytes: 0, verifiedByEtag: 0, newerThanCopy: 0,
     changedSinceCopy: 0, mismatched: 0, missing: 0, extraTargetObjects: 0, verifiedAt: '',
   };
   const evidence: {objectKeySha256: string; size: number; contentSha256: string}[] = [];
   const failures: string[] = [];
   const recent = (object: S3Object) => Date.parse(object.lastModified) >= started - 60_000;
-  await pool(sourceObjects, 64, async object => {
-    report.bytes += object.size;
-    const existing = targetObjects.get(object.key);
-    targetObjects.delete(object.key);
-    if (!existing) {
+  let checked = 0;
+  const progress = setInterval(() => log(`R2 ${resource.name}: verifying, ${checked} of ${sourceObjects.length} objects checked.`), verifyProgressMs);
+  try {
+    await pool(sourceObjects, 64, async object => {
+      report.bytes += object.size;
+      const existing = targetObjects.get(object.key);
+      targetObjects.delete(object.key);
+      checked++;
+      // R2's ETag for a single-part object is the MD5 of its stored bytes, and the runner copy writes single parts.
+      // Equal plain MD5 ETags and sizes verify the bytes from the listings alone. Evidence buckets always stream
+      // SHA-256 (their evidence record needs it), as do multipart sources ("…-N" ETags) and any ETag difference.
+      if (existing && resource.policy !== 'preserve' && plainMd5.test(object.etag) && existing.etag.toLowerCase() === object.etag.toLowerCase() &&
+        existing.size === object.size) {
+        report.verified++;
+        report.verifiedByEtag++;
+        report.verifiedBytes += object.size;
+        return;
+      }
+      if (!existing) {
+        if (!options.final && recent(object)) {
+          report.newerThanCopy++;
+          return;
+        }
+        if (options.final && resource.policy !== 'preserve') {
+          await src.copyTo(dst, resource.name, object.key);
+        } else {
+          report.missing++;
+          failures.push('missing');
+          return;
+        }
+      }
+      const [from, to] = await Promise.all([src.sha256(resource.name, object.key), dst.sha256(resource.name, object.key)]);
+      if (from.sha256 === to.sha256 && from.size === to.size) {
+        report.verified++;
+        report.verifiedBytes += from.size;
+        if (resource.policy === 'preserve') {
+          evidence.push({objectKeySha256: createHash('sha256').update(object.key).digest('hex'), size: from.size, contentSha256: from.sha256});
+        }
+        return;
+      }
       if (!options.final && recent(object)) {
-        report.newerThanCopy++;
+        report.changedSinceCopy++;
         return;
       }
       if (options.final && resource.policy !== 'preserve') {
         await src.copyTo(dst, resource.name, object.key);
-      } else {
-        report.missing++;
-        failures.push('missing');
-        return;
+        const again = await dst.sha256(resource.name, object.key);
+        if (again.sha256 === from.sha256 && again.size === from.size) {
+          report.verified++;
+          report.verifiedBytes += from.size;
+          return;
+        }
       }
-    }
-    const [from, to] = await Promise.all([src.sha256(resource.name, object.key), dst.sha256(resource.name, object.key)]);
-    if (from.sha256 === to.sha256 && from.size === to.size) {
-      report.verified++;
-      report.verifiedBytes += from.size;
-      if (resource.policy === 'preserve') {
-        evidence.push({objectKeySha256: createHash('sha256').update(object.key).digest('hex'), size: from.size, contentSha256: from.sha256});
-      }
-      return;
-    }
-    if (!options.final && recent(object)) {
-      report.changedSinceCopy++;
-      return;
-    }
-    if (options.final && resource.policy !== 'preserve') {
-      await src.copyTo(dst, resource.name, object.key);
-      const again = await dst.sha256(resource.name, object.key);
-      if (again.sha256 === from.sha256 && again.size === from.size) {
-        report.verified++;
-        report.verifiedBytes += from.size;
-        return;
-      }
-    }
-    report.mismatched++;
-    failures.push('mismatch');
-  });
+      report.mismatched++;
+      failures.push('mismatch');
+    });
+  } finally {
+    clearInterval(progress);
+  }
   report.extraTargetObjects = targetObjects.size;
   report.verifiedAt = new Date().toISOString();
   if (resource.policy === 'preserve') writeJson(join(directory, 'evidence-' + resource.name + '.json'), {...report, evidence});
-  log(`R2 ${resource.name}: ${report.verified}/${report.objects} objects verified (${report.verifiedBytes} bytes)` +
+  log(`R2 ${resource.name}: ${report.verified}/${report.objects} objects verified (${report.verifiedBytes} bytes;` +
+    ` ${report.verifiedByEtag} by MD5 ETag, ${report.verified - report.verifiedByEtag} by SHA-256)` +
     (report.newerThanCopy || report.changedSinceCopy ? `, ${report.newerThanCopy} new and ${report.changedSinceCopy} changed since the copy started` : '') +
     (report.extraTargetObjects ? `, ${report.extraTargetObjects} extra in target` : '') +
     (failures.length ? `, ${report.missing} missing and ${report.mismatched} mismatched` : '') + '.');
