@@ -628,3 +628,39 @@ test('a target copy is stale when missing, resized, older than the source or a d
   assert.equal(stale(object('abc-2', '2026-11-30T01:00:00.000Z'), object('c'.repeat(32), '2026-11-30T02:00:00.000Z')), false,
     'a multipart source ETag is not compared');
 });
+
+test('the final pass removes target-only objects from the new account, except in evidence buckets', async () => {
+  const { r2Verify } = await import('./copy.ts');
+  const md5 = 'a'.repeat(32);
+  const deleted: {endpoint: string; key: string}[] = [];
+  class Fake extends S3 {
+    override async list() {
+      const keys = this.endpoint.includes(source) ? ['kept'] : ['kept', 'gone-1', 'gone-2'];
+      return keys.map(key => ({key, size: 1, lastModified: '2026-01-01T00:00:00Z', etag: md5}));
+    }
+    override async sha256() {
+      return {sha256: 'same', size: 1};
+    }
+    override async delete(_bucket: string, key: string) {
+      deleted.push({endpoint: this.endpoint, key});
+    }
+  }
+  const make = (endpoint: string, credentials: {accessKeyId: string; secretAccessKey: string}) => new Fake(endpoint, credentials);
+  const access = {...bucketKeys, notes: [], release: async () => {}};
+  const lines: string[] = [];
+  const report = await r2Verify({kind: 'r2', name: 'sourcemaps', policy: 'copy', bindings: [], refs: []} as never, access, {source, target},
+    temp('final-extras'), {final: true, copyStartedAt: '2026-11-30T00:00:00Z'}, line => lines.push(line), make);
+  assert.equal(report.removedTargetObjects, 2);
+  assert.deepEqual(deleted.map(d => d.key).sort(), ['gone-1', 'gone-2']);
+  assert.ok(deleted.every(d => d.endpoint.includes(target) && !d.endpoint.includes(source)), 'only the new account is written');
+  assert.ok(lines.includes('R2 sourcemaps: removed 2 target-only objects from the new account (deleted at the source).'));
+  deleted.length = 0;
+  const evidence = await r2Verify({kind: 'r2', name: 'al-ummah-now-csam-evidence-qa', policy: 'preserve', bindings: [], refs: []} as never, access,
+    {source, target}, temp('final-evidence'), {final: true, copyStartedAt: '2026-11-30T00:00:00Z'}, () => {}, make);
+  assert.equal(evidence.removedTargetObjects, 0);
+  assert.equal(deleted.length, 0, 'evidence buckets are never pruned');
+  const initial = await r2Verify({kind: 'r2', name: 'sourcemaps', policy: 'copy', bindings: [], refs: []} as never, access, {source, target},
+    temp('initial-extras'), {final: false, copyStartedAt: '2026-11-30T00:00:00Z'}, () => {}, make);
+  assert.equal(initial.removedTargetObjects, 0);
+  assert.equal(deleted.length, 0, 'the initial pass only reports extras');
+});
