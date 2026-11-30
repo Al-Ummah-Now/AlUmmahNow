@@ -28,7 +28,7 @@ public access.
 
 **Keys:**
 ```
-src/<videoId>/<uploadId>/<offset, 15 digits>   one object per TUS PATCH (or the whole file)
+src/<videoId>/<uploadId>/<offset, at least 15 digits>   one object per TUS PATCH (or the whole file)
 src/<videoId>/manifest.json                      { uploadId, size, parts, completedAt }, written at completion
 ```
 `uploadId` is the TUS proxy upload id, so a re-upload of the same video (a new session) never mixes
@@ -39,6 +39,7 @@ with older parts.
 | Path | How the original is kept |
 |---|---|
 | `POST /api/videos/upload/initiate` and `/upload/batch/initiate` → TUS proxy `PATCH /api/videos/tus/<id>` (web, Studio, native apps) | The PATCH body is `tee()`d: one branch goes to Bunny exactly as before, the other is `put` to `src/<videoId>/<uploadId>/<Upload-Offset>`. Both are awaited; **Bunny's answer is the response**, and an R2 failure is logged, never returned. |
+| TUS for an R2-only video, including staff bulk imports | Each PATCH streams into a new object at its offset. HEAD reconstructs the offset from contiguous stored parts so a restarted client can resume. |
 | `POST /api/videos/upload` (multipart, the whole file in the Worker) | One part at offset 0. |
 | `POST /api/videos` (VideoCreate) | Creates a record without bytes; the bytes then arrive through one of the paths above. |
 | Live streams | Out of scope: live has its own R2 path. |
@@ -50,7 +51,7 @@ with older parts.
   offset, so parts may overlap. Assembly reads parts in offset order and skips bytes it already has.
 - **Interrupted PATCHes.** A part whose R2 put failed is missing. Assembly then sees a gap and the job
   falls back to Bunny's MP4. Nothing breaks; we lose only the independence for that one upload.
-- **Memory.** A PATCH is copied only when its `Content-Length` is known and ≤ 64 MiB. Clients send
+- **Memory.** On the Bunny path, a PATCH is copied only when its `Content-Length` is known and ≤ 64 MiB. Clients send
   5 MiB chunks, the size initiate recommends. Larger or unknown-length chunks skip the copy, with a
   log line, rather than buffer too much in the Worker.
 
@@ -72,8 +73,27 @@ into one object.
 - R2 multipart is not used: it needs equal-sized parts, which overlapping TUS chunks can't
   guarantee.
 - The response carries `x-media-source: original`, recorded as `result.source.file`.
+- For kept originals of 5 GiB or more, the container streams the original through its SHA-256
+  check and lets FFmpeg seek through a loopback HTTP source. Each Worker read covers at most
+  64 MiB and identifies the same upload manifest. The source takes no container scratch disk.
 - **No manifest** (videos uploaded before this ships, or a gap): Bunny candidates as today. Bunny's
   `/original` stays first in case Bunny ever serves it, then its MP4s highest first.
+
+### Large bulk imports
+
+The proxy has no bulk file-size cap. The app generally sends 5 MiB PATCH requests. R2-only
+PATCHes accept up to 100 MB per request, within Cloudflare's Free and Pro domain request limit.
+Workers have 128 MB of memory per isolate. The R2 single-object and native multipart limits apply
+to objects, while a TUS original is represented as many objects plus a manifest.
+
+Bunny receives the original when the channel targets it. Its published Stream instructions
+describe resumable TUS for large files without specifying a maximum video size. R2 transcodes in
+the configured `standard-4` container have 20 GB of disk and four hours per attempt. Renditions
+and review intermediates still use disk. Desktop encoding for R2 stages the rendition ladder
+before the original finishes and checks the actual rendition size after packaging. The server
+verifies those renditions against the original before publishing them. If a job exceeds its
+working space, shorten the clips or use a smaller source. Delivery troubleshooting records the
+failure and offers Retry.
 
 ### Retention and cost
 

@@ -47,17 +47,23 @@ export const sourceChanged = (expected, sourceFile, actual) => !!expected && sou
 export class SourceFacts {
 	#hash = createHash('sha256');
 	#head = Buffer.alloc(0);
-	#tail = Buffer.alloc(0);
+	#tail = Buffer.alloc(EDGE);
+	#bytes = 0;
 
 	update(chunk) {
 		this.#hash.update(chunk);
 		if (this.#head.length < EDGE) this.#head = Buffer.concat([this.#head, chunk.subarray(0, EDGE - this.#head.length)]);
-		// Copies: a view would keep the whole 64 MB chunk in memory
-		this.#tail = chunk.length >= EDGE ? Buffer.from(chunk.subarray(chunk.length - EDGE)) : Buffer.concat([this.#tail, chunk]).subarray(-EDGE);
+		// A ring keeps the last MiB without reallocating it for every streamed packet.
+		const kept = chunk.subarray(Math.max(0, chunk.length - EDGE));
+		const start = (this.#bytes + chunk.length - kept.length) % EDGE;
+		const first = Math.min(kept.length, EDGE - start);
+		this.#tail.set(kept.subarray(0, first), start);
+		this.#tail.set(kept.subarray(first), 0);
+		this.#bytes += chunk.length;
 	}
 
 	/** Once, after the last chunk. */
 	finish(bytes) {
-		return { bytes, container: containerKind(this.#head), zeroStartPercent: zeroPercent(this.#head), zeroEndPercent: zeroPercent(this.#tail), sha256: this.#hash.digest('hex') };
+		return { bytes, container: containerKind(this.#head), zeroStartPercent: zeroPercent(this.#head), zeroEndPercent: zeroPercent(this.#tail.subarray(0, Math.min(this.#bytes, EDGE))), sha256: this.#hash.digest('hex') };
 	}
 }

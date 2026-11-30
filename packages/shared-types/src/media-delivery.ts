@@ -931,8 +931,9 @@ export interface OriginalManifest {
 export function partsFromKeys(objects: { key: string; size: number }[], videoId: string, uploadId: string): OriginalPart[] {
 	const prefix = `${originalPrefix(videoId)}${uploadId}/`;
 	return objects
-		.filter((o) => o.key.startsWith(prefix) && /^\d{15}$/.test(o.key.slice(prefix.length)))
+		.filter((o) => o.key.startsWith(prefix) && /^\d{15,16}$/.test(o.key.slice(prefix.length)))
 		.map((o) => ({ key: o.key, offset: Number(o.key.slice(prefix.length)), size: o.size }))
+		.filter((part) => Number.isSafeInteger(part.offset))
 		.sort((a, b) => a.offset - b.offset);
 }
 

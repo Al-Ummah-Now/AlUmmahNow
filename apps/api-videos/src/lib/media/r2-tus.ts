@@ -13,7 +13,7 @@ import { logger } from '../logger';
 import type { OriginalsEnv } from './originals';
 
 /** Largest PATCH accepted (Workers take at most 100 MB per request; the client sends 5 MB chunks). */
-export const MAX_R2_PATCH_BYTES = 100 * 1024 * 1024;
+export const MAX_R2_PATCH_BYTES = 100_000_000;
 
 async function listParts(bucket: R2Bucket, videoId: string, uploadKey: string): Promise<{ key: string; size: number }[]> {
 	const out: { key: string; size: number }[] = [];

@@ -23,6 +23,8 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { openOriginalInput, originalBytes } from './original-input.mjs';
 import { colourOf, colourPlan, cubeText, hasHdrData, toSdrFilters } from './colour.mjs';
 import { bandwidthOf, displaySize, ffmpegArgs, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, stillsArgs, stillWithFallbacks } from './ladder.mjs';
 import { SourceFacts, sourceChanged, streamFacts } from './source-facts.mjs';
@@ -80,40 +82,63 @@ async function event(body) {
 	}
 }
 
-/** Download the source in 64 MiB ranges (each retried), so one dropped connection costs one chunk. */
+/** Download in bounded ranges, streaming to disk and retrying only the range that failed. */
 async function download(dest, url = 'http://source.internal/src', reader = null) {
-	const out = createWriteStream(dest);
 	let offset = 0;
 	let total = Infinity;
-	try {
+	const chunks = async function* () {
 		while (offset < total) {
 			const end = offset + CHUNK - 1;
-			const buf = await retrying('source range', async () => {
-				const res = await fetch(url, { headers: { range: `bytes=${offset}-${end}` } });
-				if (res.status === 404) {
-					const why = (await res.text().catch(() => '')).trim();
-					throw Object.assign(new Error(why || 'source_missing'), { fatal: why !== 'source_unavailable' });
+			let failures = 0;
+			while (offset <= end && offset < total) {
+				try {
+					const res = await fetch(url, { headers: { range: `bytes=${offset}-${end}` } });
+					if (res.status === 404) {
+						const why = (await res.text().catch(() => '')).trim();
+						throw Object.assign(new Error(why || 'source_missing'), { fatal: why !== 'source_unavailable' });
+					}
+					const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get('content-range') || '');
+					const bounded = res.status === 206 && range && Number(range[1]) === offset;
+					const whole = res.status === 200 && offset === 0;
+					if (!res.body || (!bounded && !whole)) {
+						await res.body?.cancel();
+						throw new Error(`source HTTP ${res.status}`);
+					}
+					sourceFile = res.headers.get('x-media-source') || sourceFile;
+					if (bounded) total = Number(range[3]);
+					for await (const bytes of res.body) {
+						reader?.update(bytes);
+						offset += bytes.byteLength;
+						sourceBytesSoFar = offset;
+						yield bytes;
+					}
+					if (whole) total = offset;
+					if (bounded && offset !== Number(range[2]) + 1) throw new Error('source range ended early');
+					break;
+				} catch (error) {
+					if (error?.fatal || ++failures >= 5) throw error;
+					log('source range failed, retrying', { offset, error: errorReason(error) });
+					await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** (failures - 1)));
 				}
-				if (res.status !== 206 && res.status !== 200) throw new Error(`source HTTP ${res.status}`);
-				sourceFile = res.headers.get('x-media-source') || sourceFile;
-				const range = res.headers.get('content-range');
-				if (res.status === 206 && range) total = Number(range.split('/')[1]) || total;
-				const ab = Buffer.from(await res.arrayBuffer());
-				if (res.status === 200) total = ab.length; // server ignored Range: whole file
-				return ab;
-			});
-			if (buf.length === 0) break;
-			reader?.update(buf);
-			if (!out.write(buf)) await new Promise((r) => out.once('drain', r));
-			offset += buf.length;
-			sourceBytesSoFar = offset;
+			}
 		}
-	} finally {
-		await new Promise((r) => out.end(r));
-	}
+	};
+	await pipeline(Readable.from(chunks()), createWriteStream(dest));
 	if (offset === 0) throw Object.assign(new Error('source_empty'), { fatal: true });
+	if (offset !== total) throw new Error('source ended early');
 	return offset;
 }
+
+/** Originals large enough to compete with the outputs for the container's 20 GB of disk. */
+async function largeOriginal() {
+	const res = await retrying('source probe', () => fetch('http://source.internal/src', { headers: { range: 'bytes=0-0' } }));
+	await res.body?.cancel();
+	const size = Number(/^bytes 0-0\/(\d+)$/.exec(res.headers.get('content-range') || '')?.[1]);
+	const uploadId = res.headers.get('x-original-upload');
+	return res.status === 206 && res.headers.get('x-media-source') === 'original'
+		&& uploadId && Number.isSafeInteger(size) && size >= 5 * 1024 ** 3 ? { size, uploadId } : null;
+}
+
 
 /** One poster attempt may run this long */
 const STILL_TIMEOUT_MS = 60_000;
@@ -496,8 +521,22 @@ async function runRemux(job) {
 }
 
 async function runJob(job) {
+	let remote;
+	try {
+		await runTranscode(job, async () => {
+			const original = await largeOriginal();
+			if (!original) return null;
+			remote = await openOriginalInput(original);
+			return { ...original, url: remote.url };
+		});
+	} finally {
+		remote?.close();
+	}
+}
+
+async function runTranscode(job, openRemote) {
 	const t0 = Date.now();
-	const src = join(WORK, 'source');
+	const localSource = join(WORK, 'source');
 	const out = join(WORK, 'out');
 	await rm(WORK, { recursive: true, force: true });
 	await mkdir(out, { recursive: true });
@@ -510,7 +549,19 @@ async function runJob(job) {
 	tracker = null;
 	setStage('start');
 	const reader = new SourceFacts();
-	const sourceBytes = await download(src, undefined, reader);
+	const remote = await openRemote();
+	const src = remote?.url ?? localSource;
+	let sourceBytes;
+	if (remote) {
+		sourceFile = 'original';
+		for await (const bytes of originalBytes(remote)) {
+			reader.update(bytes);
+			sourceBytesSoFar += bytes.byteLength;
+		}
+		sourceBytes = remote.size;
+	} else {
+		sourceBytes = await download(src, undefined, reader);
+	}
 	sourceFacts = reader.finish(sourceBytes);
 	if (sourceChanged(job.sha256, sourceFile, sourceFacts.sha256)) throw Object.assign(new Error('source_changed'), { fatal: true });
 	const tDownload = Date.now();
@@ -585,7 +636,7 @@ async function runJob(job) {
 	// Review media from the published content (the source, or the creator's top rung), before the
 	// source is deleted (only when the job asks for it)
 	const review = job.review && job.reviewPrefix ? await extractReview(job, published, shown) : undefined;
-	await rm(src, { force: true });
+	await rm(localSource, { force: true });
 	const tTranscode = Date.now();
 
 	current.status = 'uploading';
@@ -795,7 +846,10 @@ const server = createServer(async (req, res) => {
 			},
 			async (error) => {
 				current.status = 'failed';
-				current.error = String(error?.message || error);
+				const diskFull = error?.code === 'ENOSPC' || error?.stderrTail?.some((line) => /No space left on device/i.test(line));
+				current.error = diskFull
+					? 'The transcoder ran out of disk space. Use a smaller source or shorter clips and import again.'
+					: String(error?.message || error);
 				tracker?.fail();
 				log('failed', { error: current.error });
 				await event({
