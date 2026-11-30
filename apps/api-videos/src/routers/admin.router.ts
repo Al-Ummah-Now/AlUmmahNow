@@ -235,7 +235,7 @@ const body = async (c: Context<Env>) => c.req.json().catch(() => ({}));
 const ok = (c: Context<Env>, result: unknown) => c.json({ success: true, result });
 
 app.onError((error, c) => {
-	if (error instanceof TranslateHttpError) return c.json({ success: false, code: error.code, error: error.code }, error.status as 400);
+	if (error instanceof TranslateHttpError) return apiError(c, error.status as 400, error.code);
 	if (error instanceof CaptionMinutesError) {
 		return c.json({ success: false, code: error.code, error: error.message }, error.status as 400);
 	}

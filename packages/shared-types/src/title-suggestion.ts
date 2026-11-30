@@ -5,6 +5,7 @@ const generic = new RegExp(
   'iu',
 );
 const bareId = /^[A-Za-z0-9_-]{11}$/;
+const wordlikeId = /^[A-Z]?[a-z]{2,}(?:(?:[-_][A-Z]?[a-z]{2,})+|[0-9]{1,4})$/;
 const labelledId = /^(?:(?:youtube|video)[ _#:-]+){1,2}#?[A-Za-z0-9_-]{11}$/i;
 
 export function isPlaceholderTitle(value: string | null | undefined): boolean {
@@ -12,7 +13,7 @@ export function isPlaceholderTitle(value: string | null | undefined): boolean {
   const id = title.replace(/^#/, '');
   // A single ordinary 11-letter word is ambiguous. Require some ID-like structure without a label.
   return generic.test(title) || labelledId.test(title) ||
-    (bareId.test(id) && (title !== id || /[0-9_-]/.test(id) || /[a-z].*[A-Z]/.test(id) || /[A-Z].*[A-Z].*[a-z]/.test(id)));
+    (bareId.test(id) && (title !== id || (!wordlikeId.test(id) && (/[0-9_-]/.test(id) || /[a-z].*[A-Z]/.test(id) || /[A-Z].*[A-Z].*[a-z]/.test(id)))));
 }
 
 export function hasOnlyPlaceholderTitles(title: string, localized?: Record<string, string | undefined> | null): boolean {
