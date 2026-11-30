@@ -277,10 +277,10 @@ describe('the consumer gate', () => {
 		assert.equal(h.seen.includes('ack'), false);
 	});
 
-	it('when the slots are unreachable, starts anyway under the container ceiling', async () => {
+	it('when the slots are unreachable, postpones instead of bypassing the admin limit', async () => {
 		const h = harness({ acquireThrows: true });
-		assert.equal(await gateTranscode(h.msg, h.env), true);
-		assert.equal(h.seen.includes('ack'), false);
+		assert.equal(await gateTranscode(h.msg, h.env), false);
+		assert.deepEqual(h.seen.slice(-2), [`send:true:${SLOT_WAIT_SECONDS}`, 'ack']);
 	});
 });
 

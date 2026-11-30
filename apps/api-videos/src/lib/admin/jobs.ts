@@ -44,7 +44,9 @@ export function jobQueueFor(env: JobEnv, kind: string): JobQueue | undefined {
  *  that step runs (e.g. until a video finished processing); `note` is why it waits (shown as the job's reason; null clears it).
  *  `later`: not this delivery's to do (another one may be at work): the same delivery again after so many seconds, unless the
  *  job has moved on by then. Nothing of the job's row is written. */
-export type JobOutcome = { later: number } | { done: true; result?: Record<string, unknown> } | { done: false; params: Record<string, unknown>; result?: Record<string, unknown>; delaySeconds?: number; note?: string | null };
+export type JobOutcome =
+	| { dependencyFailed: string; params: Record<string, unknown>; result: Record<string, unknown> }
+	| { later: number } | { done: true; result?: Record<string, unknown> } | { done: false; params: Record<string, unknown>; result?: Record<string, unknown>; delaySeconds?: number; note?: string | null };
 export type JobHandler = (env: unknown, job: AdminJob) => Promise<JobOutcome>;
 
 interface JobRow {
@@ -215,13 +217,14 @@ type StatusFields = Partial<{ status: AdminJobStatus; attempts: number; last_err
  * Writes the job's fields. The consumer's writes pass `unlessCancelled`: an admin's Cancel wins over a
  * delivery already in flight. Returns whether the row changed.
  */
-async function setStatus(env: JobEnv, job: JobRef, fields: StatusFields, opts: { unlessCancelled?: boolean } = {}): Promise<boolean> {
+async function setStatus(env: JobEnv, job: JobRef, fields: StatusFields, opts: { unlessCancelled?: boolean; ifStatus?: AdminJobStatus } = {}): Promise<boolean> {
 	const entries = Object.entries(fields);
+	const condition = opts.ifStatus ? ' AND status = ?' : opts.unlessCancelled ? " AND status != 'cancelled'" : '';
 	const out = await db(env)
-		.prepare(`UPDATE admin_jobs SET ${entries.map(([k]) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?${opts.unlessCancelled ? " AND status != 'cancelled'" : ''}`)
-		.bind(...entries.map(([, v]) => v), now(), job.id)
+		.prepare(`UPDATE admin_jobs SET ${entries.map(([k]) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?${condition}`)
+		.bind(...entries.map(([, v]) => v), now(), job.id, ...(opts.ifStatus ? [opts.ifStatus] : []))
 		.run();
-	const changed = opts.unlessCancelled ? Number((out as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 1) > 0 : true;
+	const changed = condition ? Number((out as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 1) > 0 : true;
 	// Never throws, gives up after a few seconds: a live update never fails or stalls the job
 	if (changed && fields.status) await publishAdminLiveFor(env, 'jobs', isSuperAdminOnlyJob(job.kind), jobLiveEvent(job, fields.status, fields.attempts));
 	return changed;
@@ -314,7 +317,8 @@ export async function retryJob(env: JobEnv, id: string, opts: { allowCancelled?:
 	if (!job || !(job.status === 'failed' || (opts.allowCancelled && job.status === 'cancelled'))) return job;
 	// A new run: deliveries still queued from the old one are dropped when they arrive
 	const runId = crypto.randomUUID();
-	await setStatus(env, job, { status: 'queued', attempts: 0, last_error: null, finished_at: null, next_run_at: null, run_id: runId });
+	const changed = await setStatus(env, job, { status: 'queued', attempts: 0, last_error: null, finished_at: null, next_run_at: null, run_id: runId }, { ifStatus: job.status });
+	if (!changed) return getJob(env, id);
 	await log(env, job.id, { event: 'queued', retried: true });
 	return enqueue(env, { ...job, status: 'queued', attempts: 0, lastError: null, finishedAt: null, nextRunAt: null }, runId);
 }
@@ -435,7 +439,19 @@ export async function handleAdminJobBatch(
 		await log(env, job.id, { event: 'started', attempt: msg.attempts });
 		try {
 			const outcome = await handler(env, { ...job, attempts: msg.attempts });
-			if ('later' in outcome) {
+			if ('dependencyFailed' in outcome) {
+				// The upstream video owns the alert and Retry. Keep sidecar progress for
+				// recovery, and acknowledge the delivery without a duplicate DLQ entry.
+				const failed = await setStatus(env, job, {
+					status: 'failed',
+					params: JSON.stringify(outcome.params),
+					result: JSON.stringify(outcome.result),
+					last_error: outcome.dependencyFailed,
+					finished_at: now(),
+					next_run_at: null,
+				}, { ifStatus: 'running' });
+				if (failed) await log(env, job.id, { event: 'failed', attempt: msg.attempts, error: outcome.dependencyFailed });
+			} else if ('later' in outcome) {
 				const moved = (await getJob(env, job.id))?.updatedAt;
 				await jobQueueFor(env, job.kind)!.send(message(job.id, runId, moved), { delaySeconds: outcome.later });
 			} else if (!('params' in outcome)) {

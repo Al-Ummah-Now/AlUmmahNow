@@ -38,10 +38,9 @@ import { Hono, type Context } from 'hono';
 import { baseName, normaliseMediaSettings, settingsProblems, TRANSCODE_LIMIT_AUDIT_KEY, transcodeRangeProblem, VIDEO_FAILURES_MAX, type VideoFailure } from '@al-ummah/shared-types';
 import { hasPermission, normalizeRoles } from '../lib/roles';
 import { callVideosInternal, ProcessingApiError, type ProcessingClientEnv } from '../lib/processing/videosProcessing';
-import { withoutHiddenVideos } from '../lib/moderation/takedown';
 import { logger } from '../lib/logger';
 import troubleshootRouter from './mediaTroubleshoot.router';
-import { withoutHidden } from '../lib/moderation/takedown';
+import { withoutHidden, withoutHiddenVideos } from '../lib/moderation/takedown';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
 
@@ -183,16 +182,20 @@ async function importedFiles(c: C, ids: string[]): Promise<Map<string, { file_na
 
 /** Transcode again (failed jobs, or any video an admin wants re-encoded). */
 app.post('/retry', async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { ids?: unknown };
+  const body = (await c.req.json().catch(() => ({}))) as { ids?: unknown; onlyFailed?: boolean };
   const ids = body.ids;
   if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_IDS || !ids.every((id) => typeof id === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(id))) {
     return bad(c, `ids must be 1-${MAX_IDS} video ids`);
   }
   const unique = [...new Set(ids as string[])];
-  const drop = await writeAudit(c, unique.map((id) => ({ key: `${MEDIA_VIDEO_AUDIT_PREFIX}${id}`, oldValue: undefined, newValue: { action: 'transcode_again' } })));
+  const visible = body.onlyFailed === true
+    ? await withoutHiddenVideos(c.env.REPORTS_DB, c.get('auth')?.roles, unique, (id) => id)
+    : unique;
+  if (!visible.length) return c.json({ success: true, result: { results: [] } });
+  const drop = await writeAudit(c, visible.map((id) => ({ key: `${MEDIA_VIDEO_AUDIT_PREFIX}${id}`, oldValue: undefined, newValue: { action: 'transcode_again' } })));
   let result: unknown;
   try {
-    result = await callVideosInternal(c.env, '/internal/media/retry', { method: 'POST', json: { ids: unique } });
+    result = await callVideosInternal(c.env, '/internal/media/retry', { method: 'POST', json: { ids: visible, ...(body.onlyFailed === true ? { onlyFailed: true } : {}) } });
   } catch (error) {
     await drop();
     throw error;

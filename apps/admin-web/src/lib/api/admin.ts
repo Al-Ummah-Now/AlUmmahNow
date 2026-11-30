@@ -308,11 +308,12 @@ export async function deleteContactMessage(id: string, reason = ''): Promise<Act
 
 // Upload processing health (admin-api /api/processing; videos:processing)
 
-export async function listProcessingVideos(params: { status?: string; channelId?: string; offset?: number } = {}): Promise<ProcessingVideosResponse> {
+export async function listProcessingVideos(params: { status?: string; channelId?: string; offset?: number; limit?: number } = {}): Promise<ProcessingVideosResponse> {
   const query = new URLSearchParams();
   if (params.status) query.set('status', params.status);
   if (params.channelId) query.set('channelId', params.channelId);
   if (params.offset) query.set('offset', String(params.offset));
+  if (params.limit) query.set('limit', String(params.limit));
   const suffix = query.size ? `?${query}` : '';
   return fetchAdmin<ProcessingVideosResponse>(`/api/processing/videos${suffix}`);
 }
@@ -379,8 +380,8 @@ export async function listMediaJobs(params: { status?: string; limit?: number } 
 }
 
 /** Transcode again (audited per video in admin-api): what happened to each. */
-export async function retryMediaJobs(ids: string[]): Promise<ActionResult<{ results?: { videoId: string; queued: boolean; why?: string }[] }>> {
-  return mutate('/api/media/retry', 'POST', { ids });
+export async function retryMediaJobs(ids: string[], onlyFailed = false): Promise<ActionResult<{ results?: { videoId: string; queued: boolean; why?: string }[] }>> {
+  return mutate('/api/media/retry', 'POST', { ids, ...(onlyFailed ? { onlyFailed } : {}) });
 }
 
 /** The latest HDR check (which published renditions still carry HDR colors), or null. A result, not a throw. */

@@ -92,6 +92,21 @@ const ev = (job: TranscodeJobMessage, over: Partial<TranscodeJobEvent>): Transco
 });
 
 describe('R2 dual write', () => {
+	it('bulk retry enqueues a failed transcode only once and leaves it failed if the send fails', async () => {
+		const { env, videos } = setup();
+		await enqueueTranscode(env, ID, 'upload');
+		const job = videos.read(ID).r2;
+		await applyJobEvent(env, undefined, ev(job, { type: 'failed', error: 'container_stopped', final: true }));
+		const refusing = { ...env, TRANSCODE_QUEUE: { send: async () => { throw new Error('queue down'); } } } as typeof env;
+		const opts = { force: true, onlyFailed: true };
+		assert.equal((await enqueueTranscode(refusing, ID, 'retry', opts)).queued, false);
+		assert.equal(videos.read(ID).r2.status, 'failed');
+		assert.equal(videos.read(ID).r2.jobId, job.jobId);
+		const results = await Promise.all([enqueueTranscode(env, ID, 'retry', opts), enqueueTranscode(env, ID, 'retry', opts)]);
+		assert.equal(results.filter((result) => result.queued).length, 1);
+		assert.equal(videos.read(ID).r2.status, 'queued');
+	});
+
 	beforeEach(() => clearDeliverySettingsCache());
 
 	it('queues one transcode per upload with the access the video needs, and never twice', async () => {

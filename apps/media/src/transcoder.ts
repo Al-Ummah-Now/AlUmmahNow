@@ -9,7 +9,7 @@ import { Container, type OutboundHandlerContext } from '@cloudflare/containers';
 import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioTrackJobMessage, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts } from '@al-ummah/shared-types';
 import type { TranscodeStartFailure, TranscoderJobView } from '@al-ummah/shared-types';
 import { bucketFor, errorText, log, type Env } from './env';
-import { startupTimes, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, stagedKey, watchdogVerdict, WATCHDOG_SECONDS, type JobState } from './jobs';
+import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, stagedKey, watchdogVerdict, WATCHDOG_SECONDS, type JobState } from './jobs';
 import { reportAudioPackage, reportAudioProbe, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event, sourceCandidates } from './videos-api';
 import { serveOriginal } from './originals';
 import { storeUpload } from './uploads';
@@ -385,6 +385,7 @@ export class Transcoder extends Container<Env> {
 		delete job.rungs;
 		delete job.launchedAt;
 		delete job.startup;
+		delete job.diagnostics;
 		await this.ctx.storage.delete('progressReported');
 		await this.save(job);
 		await this.armWatchdog();
@@ -398,17 +399,31 @@ export class Transcoder extends Container<Env> {
 	/** schedule() callback every minute while a job runs; also flushes unsent reports. */
 	async watchdog(): Promise<void> {
 		await this.flushReports();
-		const job = await this.job();
-		if (!job || job.status !== 'running') return;
-		let status: { status: string; jobId?: string; error?: string; result?: TranscodeResult } | null = null;
+		const active = await this.job();
+		if (!active || active.status !== 'running') return;
+		let status: {
+			status: string;
+			jobId?: string;
+			error?: string;
+			result?: TranscodeResult;
+			diagnostics?: JobState['diagnostics'];
+			failedEvent?: Extract<ContainerEvent, { type: 'failed' }>;
+		} | null = null;
 		try {
 			const res = await this.containerFetch('http://container/status');
 			if (res.ok) status = await res.json();
 		} catch {
 			status = null;
 		}
+		const job = await this.job();
+		if (!job || job.status !== 'running' || job.jobId !== active.jobId || job.attemptStartedAt !== active.attemptStartedAt) return;
 		const now = Date.now();
 		if (status?.jobId === job.jobId) {
+			if (status.status === 'failed' && status.failedEvent?.jobId === job.jobId) return this.onContainerEvent(status.failedEvent);
+			if (status.diagnostics) {
+				const { stage, stageDetail, source, stderrTail } = sanitizeFailure(status.diagnostics as TranscodeFailure);
+				job.diagnostics = { stage, stageDetail, source, stderrTail };
+			}
 			job.lastSeenAt = now;
 			job.launchedAt ??= now;
 			await this.save(job);
@@ -416,7 +431,11 @@ export class Transcoder extends Container<Env> {
 		const verdict = watchdogVerdict(job, status, now);
 		if (verdict.kind === 'ok') await this.holdSlot(job, now + LEASE_MS);
 		if (verdict.kind === 'ready') return this.finishReady(job, verdict.result);
-		if (verdict.kind === 'failed') return this.finishFailed(job, verdict.error, verdict.fatal, { stage: verdict.error === 'launch_lost' ? 'start' : 'container', stopReason: `watchdog: ${verdict.error}` });
+		if (verdict.kind === 'failed') return this.finishFailed(job, verdict.error, verdict.fatal, {
+			stage: verdict.error === 'launch_lost' ? 'start' : 'container',
+			...job.diagnostics,
+			stopReason: `watchdog: ${verdict.error}`,
+		});
 		await this.schedule(WATCHDOG_SECONDS, 'watchdog');
 	}
 
@@ -436,8 +455,9 @@ export class Transcoder extends Container<Env> {
 			// A real crash (our own teardown marks the job 'stopping' first): exit code and reason are all the container leaves
 			await this.finishFailed(job, 'container_stopped', false, {
 				stage: 'container',
+				...job.diagnostics,
 				...(params?.exitCode !== undefined ? { exitCode: params.exitCode } : {}),
-				...(params?.reason ? { stopReason: params.reason } : {}),
+				...(params ? { stopReason: describeContainerStop(params.exitCode, params.reason) } : {}),
 			});
 		}
 	}

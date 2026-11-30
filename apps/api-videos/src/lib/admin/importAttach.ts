@@ -8,8 +8,8 @@
  *                         backoff, DLQ, Jobs page with Retry)
  *   runImportAttach       the job. Captions and the playlist go on at once; chapters, the thumbnail
  *                         and the schedule wait until the video is processed (they need its length,
- *                         its size, a finished video), checking again every few minutes for up to
- *                         12 hours. Each part is done once (the job's params remember what is done).
+ *                         its size, a finished video), checking again every few minutes while it
+ *                         processes. Each part is done once (the job's params remember what is done).
  *                         A sidecar that cannot be used (wrong shape, bad chapter lines, a date in the
  *                         past) is skipped with a warning in the job's result; a failure that may
  *                         pass (a store down) throws, so the job retries and, at the end, flags the
@@ -18,7 +18,7 @@
  * Same rules as the owner's own edits: a thumbnail must have the video's shape and never replaces a
  * custom one already set; captions go through the subtitle store (converted to WebVTT).
  */
-import type { AdminJob, VideoObject } from '@al-ummah/shared-types';
+import type { AdminJob, VideoObject, VideoR2State } from '@al-ummah/shared-types';
 import { reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { patchVideo } from '../videoWrites';
@@ -30,7 +30,7 @@ import { fetchBunnyVideo } from '../processing/loop';
 import { bunnyRef } from '../media/providers';
 import { addVideosNow, type PlaylistEnv } from '../playlistBulk';
 import { applySchedule, announceSchedule, scheduleDateProblem } from '../videoSchedule';
-import { createJob, type JobEnv, type JobOutcome } from './jobs';
+import { createJob, retryJob, type JobEnv, type JobOutcome } from './jobs';
 import { logger } from '../logger';
 
 export const IMPORT_ATTACH_JOB_KIND = 'import.attach' as const;
@@ -38,6 +38,8 @@ export const SIDECAR_PREFIX = 'admin-import/sidecars/';
 /** Wait between checks while the video is processed, and how long to wait at most. */
 export const ATTACH_WAIT_SECONDS = 300;
 export const ATTACH_MAX_WAITS = 144;
+const PROCESSING_FAILED = 'The video failed to process, so its chapters, thumbnail and schedule cannot be added';
+const PROCESSING_WAIT_EXPIRED = 'The video is still not processed after 12 hours';
 
 export const MAX_CAPTION_TRACKS = 20;
 export const MAX_CAPTION_CHARS = 2 * 1024 * 1024;
@@ -199,13 +201,18 @@ export async function runImportAttach(env: AttachEnv, job: AdminJob): Promise<Jo
 	if (sidecars.thumbnail && !done.has('thumbnail')) later.push('thumbnail');
 	if (sidecars.publishAt && !done.has('schedule')) later.push('schedule');
 	if (later.length) {
-		const status = (video as { uploadStatus?: string }).uploadStatus;
-		if (status === 'failed') throw new Error('The video failed to process, so its chapters, thumbnail and schedule cannot be added');
+		const status = video.uploadStatus;
+		const r2Status = (video as VideoObject & { r2?: VideoR2State }).r2?.status;
+		const transcodeActive = r2Status === 'queued' || r2Status === 'transcoding';
+		const saved = { ...params, done: [...done], warnings };
+		if (status === 'failed' && !transcodeActive) {
+			return { dependencyFailed: PROCESSING_FAILED, params: saved, result: result() };
+		}
 		if (status !== 'ready') {
-			if ((params.waits ?? 0) >= ATTACH_MAX_WAITS) throw new Error('The video is still not processed after 12 hours');
-			logger.debug('[ImportAttach] Waiting for processing', { jobId: job.id, videoId: video.id, waits: params.waits });
-			const waiting: AttachParams = { ...params, done: [...done], warnings, waits: (params.waits ?? 0) + 1 };
-			return { done: false, params: waiting as unknown as Record<string, unknown>, result: result(), delaySeconds: ATTACH_WAIT_SECONDS };
+			const waits = params.waits ?? 0;
+			if (!transcodeActive && status !== 'processing' && waits >= ATTACH_MAX_WAITS) throw new Error(PROCESSING_WAIT_EXPIRED);
+			logger.debug('[ImportAttach] Waiting for processing', { jobId: job.id, videoId: video.id, waits });
+			return { done: false, params: { ...saved, waits: Math.min(waits + 1, ATTACH_MAX_WAITS) }, result: result(), delaySeconds: ATTACH_WAIT_SECONDS };
 		}
 	}
 
@@ -294,4 +301,14 @@ export async function onImportAttachFailed(env: AttachEnv, job: AdminJob, error:
 		retryLabel: 'Try again',
 		extra: { jobId: job.id, videoId: job.targetId },
 	});
+}
+
+/** A successful video retry unblocks only sidecars that had been waiting for processing. */
+export async function resumeImportAttachments(env: JobEnv, videoId: string): Promise<void> {
+	if (!env.SEARCH_DB || !env.ADMIN_JOBS_QUEUE) return;
+	const { results } = await env.SEARCH_DB
+		.prepare("SELECT id FROM admin_jobs WHERE target_kind = 'video' AND target_id = ? AND kind = 'import.attach' AND status = 'failed' AND last_error IN (?, ?)")
+		.bind(videoId, PROCESSING_FAILED, PROCESSING_WAIT_EXPIRED)
+		.all<{ id: string }>();
+	for (const { id } of results ?? []) await retryJob(env, id);
 }

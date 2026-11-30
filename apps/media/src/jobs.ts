@@ -39,6 +39,13 @@ export function isInfraFailure(error: string, exitCode?: number): boolean {
 	return error === 'container_stopped' && exitCode === 143;
 }
 /** No word from the container for this long while it runs → treat as dead. */
+export function describeContainerStop(exitCode?: number, reason?: string): string {
+	if (exitCode === 137) return `${reason ?? 'Container stopped'} (SIGKILL; possible memory limit)`;
+	if (exitCode === 143) return `${reason ?? 'Container stopped'} (SIGTERM)`;
+	if (exitCode !== undefined) return `${reason ?? 'Container process exited'} (code ${exitCode})`;
+	return reason ?? 'Container stopped without an exit code';
+}
+
 export const SILENCE_LIMIT_MS = 20 * 60 * 1000;
 /** Hard ceiling for one attempt (a 3 h lecture at 1x is well inside). */
 export const ATTEMPT_LIMIT_MS = 4 * 60 * 60 * 1000;
@@ -88,6 +95,8 @@ export interface JobState {
 	result?: TranscodeResult;
 	/** The latest failed attempt, as reported */
 	failure?: TranscodeFailure;
+	/** Bounded snapshot of the active attempt, kept in case the process disappears. */
+	diagnostics?: Pick<TranscodeFailure, 'stage' | 'stageDetail' | 'source' | 'stderrTail'>;
 	finishedAt?: number;
 	/** Pre-publication review: also extract frames and audio under `reviewPrefix` (MEDIA_PRIVATE) */
 	review?: ReviewExtractionOptions;
