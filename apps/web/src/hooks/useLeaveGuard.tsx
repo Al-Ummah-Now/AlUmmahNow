@@ -4,8 +4,8 @@
  * Leave guard without browser prompts.
  *
  * While `active`, a click on a link that would leave this page opens the in-app
- * confirm dialog instead of navigating; "Leave" then follows the link. Closing
- * the tab or reloading is guarded only for callers that opt into browser navigation protection.
+ * confirm dialog instead of navigating. Callers can also guard same-document
+ * history traversal through the Navigation API.
  */
 
 import { useCallback, useEffect, useRef, type RefObject, type ReactNode } from 'react';
@@ -118,19 +118,9 @@ export function useLeaveGuard(active: boolean, message: string, allowLeaving?: R
     };
     navigation?.addEventListener('navigate', onTraverse);
     window.addEventListener('popstate', onPopState, true);
-    const warnOnUnload = (event: BeforeUnloadEvent) => {
-      if (allowLeaving.current) return;
-      event.preventDefault();
-      event.returnValue = true;
-    };
-    // The Studio editor must also protect browser reload and tab close.
-    // eslint-disable-next-line no-restricted-syntax
-    window.addEventListener('beforeunload', warnOnUnload);
     return () => {
       navigation?.removeEventListener('navigate', onTraverse);
       window.removeEventListener('popstate', onPopState, true);
-      // eslint-disable-next-line no-restricted-syntax
-      window.removeEventListener('beforeunload', warnOnUnload);
     };
   }, [active, allowLeaving, confirmLeave]);
 
