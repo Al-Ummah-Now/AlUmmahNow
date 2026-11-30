@@ -107,9 +107,10 @@ export async function authRelease(number: string, head: string, command = gh) {
     throw new Error('Set the reviewed Auth config PR and exact head');
   }
   const view = () => JSON.parse(command(['pr', 'view', number, '--repo', authRepo,
-    '--json', 'state,isDraft,baseRefName,headRefName,headRefOid,mergeCommit,mergeable,statusCheckRollup']));
+    '--json', 'state,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository,headRepositoryOwner,mergeCommit,mergeable,statusCheckRollup']));
   let pr = view();
-  if (pr.headRefOid !== head || pr.baseRefName !== 'main' || pr.headRefName !== 'ops/dedicated-cloudflare-config') {
+  if (pr.headRefOid !== head || pr.baseRefName !== 'main' || pr.headRefName !== 'ops/dedicated-cloudflare-config' ||
+      pr.isCrossRepository !== false || pr.headRepositoryOwner?.login !== 'Al-Ummah-Now') {
     throw new Error('Auth config PR does not match approved head and refs');
   }
   if (pr.state === 'OPEN') {
