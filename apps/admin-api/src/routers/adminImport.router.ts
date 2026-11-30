@@ -1,3 +1,4 @@
+import { bodyLimit } from 'hono/body-limit';
 /**
  * /api/admin/import/* — Admin Tools, the desktop admin import app (wiki TOOLS-ADMIN, TA-3/TA-4/TA-12).
  *
@@ -146,6 +147,28 @@ app.get('/me', (c) => {
       contentPermissions: contentPermissionsFor(a?.roles),
     },
   });
+});
+
+app.post('/title-suggestion', bodyLimit({ maxSize: 20_000 }), async (c) => {
+  const input = await c.req.json().catch(() => null);
+  const result = await videos(c, '/import/title-suggestion', { method: 'POST', json: input ?? {} });
+  return c.json({ success: true, result });
+});
+
+app.get('/placeholder-title', async (c) => {
+  const channelId = c.req.query('channelId') ?? '';
+  const sha256 = c.req.query('sha256') ?? '';
+  if (!channelId || channelId.length > 200 || !/^[0-9a-f]{64}$/.test(sha256)) return fail(c, 400, 'invalid_request', 'A channel and SHA-256 are required');
+  const item = await c.env.REPORTS_DB.prepare("SELECT * FROM import_items WHERE channel_id = ? AND sha256 = ? AND state = 'uploaded'")
+    .bind(channelId, sha256).first<ImportItemRow>();
+  if (!item?.video_id || await needsReupload(c, item.video_id)) return c.json({ success: true, result: null });
+  try {
+    const { title, snapshot } = await videos<{ title: string | null; snapshot: string | null }>(c, `/import/videos/${encodeURIComponent(item.video_id)}/placeholder-title`, { query: { channelId } });
+    return c.json({ success: true, result: { itemId: item.id, videoId: item.video_id, title, snapshot } });
+  } catch (error) {
+    if (error instanceof VideosError && error.status === 404) return c.json({ success: true, result: null });
+    throw error;
+  }
 });
 
 app.get('/encoding', async (c) => {
@@ -602,6 +625,14 @@ const summarise = (b: Record<string, unknown>) => ({
   ...(Array.isArray(b.rungs) ? { rungs: b.rungs.filter((r) => typeof r === 'string').slice(0, 8) } : {}),
   ...(Array.isArray(b.files) ? { files: b.files.length } : {}),
   ...(typeof b.encoder === 'string' ? { encoder: b.encoder.slice(0, 120) } : {}),
+});
+
+app.post('/items/:id/placeholder-title', bodyLimit({ maxSize: 10_000 }), async (c) => {
+  const out = await forItemVideo(c, 'title:accept-suggestion', (videoId, body, item) =>
+    videos(c, `/import/videos/${encodeURIComponent(videoId)}/placeholder-title`, {
+      method: 'POST', json: { ...body, channelId: item.channel_id },
+    }), true);
+  return 'response' in out ? out.response : c.json({ success: true, result: out.result });
 });
 
 app.post('/items/:id/existing-sidecar', async (c) => {

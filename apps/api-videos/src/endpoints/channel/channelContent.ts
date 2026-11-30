@@ -1,6 +1,9 @@
+import { hasTitleCaptions } from '../../lib/translate/title-suggestion';
+import { readCaptionSettings } from '../../lib/captions/jobs';
+import { inlineTranslateConfigured } from '../../lib/features';
 import { Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
-import { can, channelRoleOf, isUploadIssueCode, readReviewQueueMinutes, STUDIO_VIDEO_STATUSES, studioFailureKind, studioVideoStatus, type StudioVideoStatus } from "@al-ummah/shared-types";
+import { can, channelRoleOf, hasOnlyPlaceholderTitles, isUploadIssueCode, readReviewQueueMinutes, STUDIO_VIDEO_STATUSES, studioFailureKind, studioVideoStatus, type StudioVideoStatus } from "@al-ummah/shared-types";
 import { AuthenticatedRoute, AppContext } from "../../base";
 import { Channel as BusinessChannel, ResponseError, Video as BusinessVideo } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
@@ -132,6 +135,17 @@ export class ChannelContentList extends AuthenticatedRoute {
 		const items = loaded
 			.filter((video): video is VideoType => !!video && !video.isDeleted)
 			.map((video) => ({ ...transformVideoToView(video), isDraft: video.isDraft === true, uploadStatus: video.uploadStatus, studioStatus: studioVideoStatus(video), failureKind: studioFailureKind(video), ...(video.processingIssue ? { processingIssue: { kind: video.processingIssue.kind, ...(isUploadIssueCode(video.processingIssue.code) ? { code: video.processingIssue.code } : {}) } } : {}), ...(premieres.get(video.id) ? { premiere: premieres.get(video.id) } : {}) }));
+
+		const candidates = items.filter((item) => hasOnlyPlaceholderTitles(item.title, item.titleLocalized));
+		const subtitles = c.env.subtitles;
+		if (subtitles && candidates.length > 0 && inlineTranslateConfigured(c.env as never, await readCaptionSettings(c.env as never))) {
+			// Bound the extra storage reads to the current Studio page and keep failures local to the badge.
+			for (let at = 0; at < candidates.length; at += 5) {
+				await Promise.all(candidates.slice(at, at + 5).map(async (item) => {
+					if (await hasTitleCaptions(subtitles, item.id).catch(() => false)) Object.assign(item, { captionTitleReady: true });
+				}));
+			}
+		}
 
 		// Held videos show the live queue time (VR6); read once per list, only when one is held
 		const held = items.some((item) => item.studioStatus === "in_review" && (item as { review?: { status?: string } }).review?.status !== "checking");

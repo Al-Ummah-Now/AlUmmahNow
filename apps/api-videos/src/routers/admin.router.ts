@@ -1,3 +1,7 @@
+import { bodyLimit } from 'hono/body-limit';
+import { hasOnlyPlaceholderTitles, parseTitleSuggestion, placeholderTitleSnapshot, TITLE_SUGGESTION_MAX } from '@al-ummah/shared-types';
+import { suggestCaptionTitle, titleCaptionSource, TITLE_REQUEST_BYTES } from '../lib/translate/title-suggestion';
+import { TranslateHttpError, type InlineTranslateEnv } from '../lib/translate/inline';
 /**
  * /internal/admin/* — platform content management for admin-api.
  *
@@ -231,6 +235,7 @@ const body = async (c: Context<Env>) => c.req.json().catch(() => ({}));
 const ok = (c: Context<Env>, result: unknown) => c.json({ success: true, result });
 
 app.onError((error, c) => {
+	if (error instanceof TranslateHttpError) return c.json({ success: false, code: error.code, error: error.code }, error.status as 400);
 	if (error instanceof CaptionMinutesError) {
 		return c.json({ success: false, code: error.code, error: error.message }, error.status as 400);
 	}
@@ -501,6 +506,39 @@ const captionLanguage = (language: string) => {
 	if (!new SubtitleService().validateLanguage(language)) throw new admin.AdminError(400, 'unsupported_language', `Unsupported language ${language}`);
 	return language;
 };
+app.post('/import/title-suggestion', bodyLimit({ maxSize: TITLE_REQUEST_BYTES }), async (c) => {
+	const adminId = importingAdmin(c);
+	const input = await body(c) as { excerpt?: unknown; videoId?: unknown; channelId?: unknown };
+	const env = c.env as unknown as InlineTranslateEnv;
+	let excerpt = input?.excerpt;
+	if (typeof input?.videoId === 'string' && typeof input.channelId === 'string') {
+		const video = await new R2Repository<VideoObject>(c.env.videos as R2Bucket).getObject(input.videoId);
+		if (!video || video.isDeleted || video.channelId !== input.channelId) throw new admin.AdminError(404, 'video_not_found');
+		if (!hasOnlyPlaceholderTitles(video.title, video.titleLocalized)) throw new admin.AdminError(409, 'title_changed');
+		if (!excerpt && c.env.subtitles) excerpt = await titleCaptionSource(c.env.subtitles as R2Bucket, video.id);
+	}
+	return ok(c, await suggestCaptionTitle(env, `staff:${adminId}`, excerpt ?? ''));
+});
+
+app.get('/import/videos/:videoId/placeholder-title', async (c) => {
+	const video = await importVideo(c);
+	if (video.channelId !== c.req.query('channelId')) throw new admin.AdminError(404, 'video_not_found');
+	const eligible = hasOnlyPlaceholderTitles(video.title, video.titleLocalized);
+	return ok(c, { title: eligible ? video.title : null, snapshot: eligible ? placeholderTitleSnapshot(video) : null });
+});
+
+app.post('/import/videos/:videoId/placeholder-title', async (c) => {
+	importingAdmin(c);
+	const { expected, snapshot, channelId, ar, en } = parse(z.object({
+		expected: z.string().min(1).max(500), snapshot: z.string().min(1).max(5000), channelId: z.string().min(1).max(200),
+		ar: z.string().max(TITLE_SUGGESTION_MAX), en: z.string().max(TITLE_SUGGESTION_MAX),
+	}).strict(), await body(c));
+	const pair = parseTitleSuggestion({ ar, en });
+	if (!pair) throw new admin.AdminError(400, 'invalid_title');
+	await admin.updateVideo(c.env, c.req.param('videoId'), { title: pair.en, titleLocalized: { ...pair } }, { channelId, expected, snapshot });
+	return ok(c, { updated: true });
+});
+
 app.post('/import/initiate', async (c) => {
 	const adminId = importingAdmin(c);
 	const { channelId, sha256, videoId, ...input } = parse(AdminImportInitiate, await body(c));

@@ -57,7 +57,7 @@ export interface InternalTranslateRequest {
    * 'admin_field': a staff-set site field (L10N rule): Workers AI only, the site's wording rules
    * («مرئي/مرئيات»), the CMS glossary, and Quran text refused instead of masked.
    */
-  mode?: 'admin_field';
+  mode?: 'admin_field' | 'title_suggestion';
 }
 
 export interface InternalTranslateResponse {

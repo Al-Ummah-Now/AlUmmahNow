@@ -1,3 +1,4 @@
+import { hasOnlyPlaceholderTitles, placeholderTitleSnapshot } from '@al-ummah/shared-types';
 /**
  * Admin actions on platform content, called by admin-api through
  * /internal/admin/* (admin-api checks the admin's permissions and writes the
@@ -1854,10 +1855,19 @@ export interface VideoEdit {
 	thumbnailUrl?: string;
 }
 
-export async function updateVideo(env: AdminServiceEnv, id: string, edit: VideoEdit): Promise<Row> {
+export async function updateVideo(env: AdminServiceEnv, id: string, edit: VideoEdit, placeholder?: { channelId: string | null; expected: string; snapshot?: string }): Promise<Row> {
 	checkUserText(VIDEO_TITLE, { plain: edit.title, map: edit.titleLocalized });
 	checkUserText(VIDEO_DESCRIPTION, { plain: edit.description, map: edit.descriptionLocalized });
 	const saved = await repo(env.videos).updateObject(id, (fresh) => {
+		if (placeholder) {
+			if (fresh.isDeleted || (fresh.channelId ?? null) !== placeholder.channelId) throw new AdminError(404, 'video_not_found');
+			const changed = placeholder.snapshot === undefined
+				? fresh.title !== placeholder.expected
+				: placeholderTitleSnapshot(fresh) !== placeholder.snapshot;
+			if (changed || !hasOnlyPlaceholderTitles(String(fresh.title ?? ''), fresh.titleLocalized)) {
+				throw new AdminError(409, 'title_changed');
+			}
+		}
 		applyUserText(fresh, VIDEO_TITLE, { plain: edit.title, map: edit.titleLocalized });
 		applyUserText(fresh, VIDEO_DESCRIPTION, { plain: edit.description, map: edit.descriptionLocalized });
 		if (edit.isPublic !== undefined) {

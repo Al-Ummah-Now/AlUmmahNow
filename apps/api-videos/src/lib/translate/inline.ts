@@ -188,7 +188,7 @@ const TranslateAnswer = z.object({
 
 export async function callProcessor(
 	env: InlineTranslateEnv,
-	body: { items: InlineTranslateItem[]; from: string; to: string; field: InlineTranslateField; provider: 'workers-ai' | 'deepl'; dailyBudgetUsd: number; context?: { title?: string; channel?: string }; mode?: 'admin_field' },
+	body: { items: InlineTranslateItem[]; from: string; to: string; field: InlineTranslateField; provider: 'workers-ai' | 'deepl'; dailyBudgetUsd: number; context?: { title?: string; channel?: string }; mode?: 'admin_field' | 'title_suggestion' },
 ): Promise<InternalTranslateResponse> {
 	if (!env.PROCESSOR) throw new TranslateHttpError(503, 'unavailable');
 	const res = await env.PROCESSOR.fetch('https://processor.internal/internal/translate', {

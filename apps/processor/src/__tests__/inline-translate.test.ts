@@ -70,6 +70,24 @@ describe('inline translation', () => {
     expect(body.items[0]!.text).toMatch(/[؀-ۿ]/);
   });
 
+  it('returns a bilingual title suggestion from the no-spend fixture', async () => {
+    const run = jest.fn();
+    const body = {
+      items: [{ id: 'ar', text: 'نتناول اليوم شرح كتاب الزكاة' }, { id: 'en', text: '' }],
+      from: 'und', to: 'en', provider: 'workers-ai', dailyBudgetUsd: 1, mode: 'title_suggestion',
+    };
+    const request = () => new Request('https://p/internal/translate', { method: 'POST', body: JSON.stringify(body) });
+    const res = await handleInternalTranslate(request(), { ...env, AI: { run } }, logger);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      provider: 'fixture',
+      items: [{ id: 'ar', text: 'شرح كتاب الزكاة' }, { id: 'en', text: 'Explanation of the Book of Zakah' }],
+    });
+    (reserveBudget as jest.Mock).mockResolvedValue(false);
+    expect((await handleInternalTranslate(request(), { ...env, AI: { run } }, logger)).status).toBe(503);
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('validates requests', () => {
     const ok = { items: [{ id: 't', text: 'x' }], from: 'en', to: 'ar', provider: 'workers-ai', dailyBudgetUsd: 1 };
     expect(parseInternalTranslate(ok)).not.toBeNull();
