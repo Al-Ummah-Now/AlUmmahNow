@@ -31,7 +31,15 @@ test.describe('Release: Studio video editor', () => {
       const seed = await fetch(stored, { method: 'PUT', body: JSON.stringify({ suggestion: SUGGESTION }) });
       expect(seed.ok, await seed.text()).toBe(true);
 
-      const context = await browser.newContext({ storageState: creator.state, colorScheme: 'dark' });
+      const phone = locale === 'ar';
+      const context = await browser.newContext({
+        storageState: creator.state,
+        colorScheme: 'dark',
+        viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 900 },
+        // Firefox does not support mobile emulation, but still renders the phone layout at its viewport.
+        isMobile: phone && browser.browserType().name() !== 'firefox',
+        hasTouch: phone,
+      });
       const page = await context.newPage();
       const list = `${target().web}/${locale}/studio/${channelId}/content/videos`;
       const row = page.getByTestId('studio-video-row').filter({ has: page.getByTestId('studio-video-title').filter({ hasText: PLACEHOLDER }) });
@@ -41,7 +49,6 @@ test.describe('Release: Studio video editor', () => {
       const review = page.getByTestId('caption-title-review');
       const playlistLabel = locale === 'ar' ? 'إضافة إلى قائمة تشغيل' : 'Add to playlist';
       try {
-        await page.setViewportSize(locale === 'ar' ? { width: 390, height: 844 } : { width: 1280, height: 900 });
         await page.goto(list);
         const consent = page.getByTestId('consent-banner');
         if (await consent.isVisible()) {
@@ -57,9 +64,15 @@ test.describe('Release: Studio video editor', () => {
         };
         await openEditor();
         await expect(page.locator('header.aun-header')).toBeVisible();
-        for (const id of ['studio-rail', 'studio-open-menu', 'studio-tabs', 'studio-upload', 'header-upload', 'tab-upload']) {
+        for (const id of ['studio-rail', 'studio-open-menu', 'studio-tabs', 'studio-upload', 'header-upload', 'tab-upload', 'side-nav', 'nav-more-tab']) {
           await expect(page.getByTestId(id)).toHaveCount(0);
         }
+        await expect(page.getByTestId('share-kit-en')).toBeAttached();
+        const pageWidth = await page.evaluate(() => ({
+          viewport: document.documentElement.clientWidth,
+          content: document.documentElement.scrollWidth,
+        }));
+        expect(pageWidth.content).toBeLessThanOrEqual(pageWidth.viewport);
         await expect(save).toBeDisabled();
         await expect(title).toHaveValue(PLACEHOLDER);
         await expect(page.getByTestId('video-edit-title-ar')).toHaveValue('');
@@ -73,6 +86,12 @@ test.describe('Release: Studio video editor', () => {
         await expect(page.getByTestId('studio-edit-actions').getByRole('button', { name: playlistLabel })).toHaveCount(0);
         await playlist.scrollIntoViewIfNeeded();
         await expect(save).toBeInViewport();
+        const saveOnScreen = await save.evaluate((button) => {
+          const rect = button.getBoundingClientRect();
+          const viewport = window.visualViewport;
+          return !viewport || (rect.top >= viewport.offsetTop && rect.bottom <= viewport.offsetTop + viewport.height);
+        });
+        expect(saveOnScreen).toBe(true);
         await playlist.click();
         await expect(page.getByRole('dialog', { name: playlistLabel })).toBeVisible();
         await page.keyboard.press('Escape');

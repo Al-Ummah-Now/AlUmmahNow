@@ -125,8 +125,8 @@ export function AppShell() {
       {/* The shared header (docs/design/NAV.md "Header"; pieces in Header/HeaderParts.tsx, checked against
           packages/fanous-tokens/nav/header.js): drawer toggle, brand, env badge, search, then Upload, the
           bell, language, light/dark and the account (or Sign in); mirrored in RTL */}
-      <header className="ah aun-header">
-        <HeaderMenuButton lang={lang} label={open ? c.close : undefined} className="ah-menu" aria-expanded={open} data-testid="nav-drawer-toggle" onClick={() => setOpen(!open)} />
+      <header className="ah aun-header" data-focused-video-edit={focusedVideoEdit || undefined}>
+        {!focusedVideoEdit && <HeaderMenuButton lang={lang} label={open ? c.close : undefined} className="ah-menu" aria-expanded={open} data-testid="nav-drawer-toggle" onClick={() => setOpen(!open)} />}
         <HeaderBrand lang={lang} href={`${base}/`} app={t.navigation.appVideos} link={Link} img={{ srcSet: BRAND_LOGO.srcSet, loading: 'eager', fetchPriority: 'high', decoding: 'async', 'data-testid': 'brand-logo' }} />
         <HeaderEnvBadge environment={environment} lang={lang} />
         <div className="aun-header-primary ah-primary"><HeaderSearch /></div>
@@ -139,8 +139,8 @@ export function AppShell() {
         </div>
       </header>
 
-      {open && <button type="button" className="nv-scrim" aria-label={c.close} tabIndex={-1} onClick={() => setOpen(false)} />}
-      <nav className="nv-panel" data-open={open} data-testid="side-nav" aria-label={c.browse}>
+      {!focusedVideoEdit && open && <button type="button" className="nv-scrim" aria-label={c.close} tabIndex={-1} onClick={() => setOpen(false)} />}
+      {!focusedVideoEdit && <nav className="nv-panel" data-open={open} data-testid="side-nav" aria-label={c.browse}>
         <div className="nv-scroll" ref={railList} data-testid="side-nav-list">
           {groups.map((g, i) => (
             <div className="nv-group" key={g.title ?? i}>
@@ -165,7 +165,7 @@ export function AppShell() {
         <div className="nv-foot">
           <button type="button" className="ic ic-sm nv-close" aria-label={c.close} onClick={() => setOpen(false)}><X aria-hidden="true" /></button>
         </div>
-      </nav>
+      </nav>}
 
       {/* The identity tour: offered once per account, re-opened from Help */}
       <IdentityTour />
