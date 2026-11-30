@@ -339,9 +339,20 @@ test('only the address record of a custom domain is generated; apex mail records
   assert.equal(isGenerated({type: 'AAAA', name: 'other.example.net'}, hosts), false);
 });
 
-test('Super Slurper runs on the minted R2 Write token; a refused job falls back to rclone', async () => {
+test('Super Slurper runs on the minted R2 Write token; a refused job falls back to rclone, and objects rclone cannot copy are copied directly', async () => {
   const { dataCopy } = await import('./copy.ts');
   const calls: {url: string; method: string; auth: string}[] = [];
+  const copied = new Set<string>();
+  // Raw (byte-exact) transfers are faked here; listing goes through the fetch stub below.
+  class FakeS3 extends S3 {
+    override async copyTo(_target: S3, _bucket: string, key: string) {
+      copied.add(key);
+      return 1;
+    }
+    override async sha256() {
+      return {sha256: 'same', size: 1};
+    }
+  }
   const original = globalThis.fetch;
   const json = (result: unknown, status = 200) => new Response(JSON.stringify({success: status < 400, result, errors: status < 400 ? [] : [{code: 10000}]}), {status});
   globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
@@ -351,7 +362,8 @@ test('Super Slurper runs on the minted R2 Write token; a refused job falls back 
     const auth = new Headers(init.headers).get('authorization') ?? '';
     calls.push({url, method, auth});
     if (full.hostname.endsWith('.r2.cloudflarestorage.com')) {
-      return new Response('<ListBucketResult><Contents><Key>a</Key><Size>1</Size><ETag>"x"</ETag></Contents><IsTruncated>false</IsTruncated></ListBucketResult>');
+      const listed = full.hostname.startsWith(source) || copied.has('a') ? '<Contents><Key>a</Key><Size>1</Size><ETag>"x"</ETag></Contents>' : '';
+      return new Response(`<ListBucketResult>${listed}<IsTruncated>false</IsTruncated></ListBucketResult>`);
     }
     if (url.endsWith('/tokens/permission_groups')) return json([{id: 'g-write', name: 'Workers R2 Storage Write', scopes: ['com.cloudflare.api.account']}]);
     if (method === 'POST' && url.endsWith(`/accounts/${target}/tokens`)) return json({id: 'minted-id', value: 'minted-value'});
@@ -371,9 +383,10 @@ test('Super Slurper runs on the minted R2 Write token; a refused job falls back 
   const lines: string[] = [];
   try {
     const bucket = {kind: 'r2', name: 'media', policy: 'copy', bindings: [], refs: []};
-    await assert.rejects(dataCopy(new Cloudflare(source, 'source-token'), new Cloudflare(target, 'owner-token'), {source: 'source-token', target: 'owner-token'},
-      {env: 'qa', resources: [bucket]} as never, {} as IdMap, temp('slurp'), {final: false, fallback: false, run: '1', log: line => lines.push(line)}),
-      /rclone copy failed/);
+    const report = await dataCopy(new Cloudflare(source, 'source-token'), new Cloudflare(target, 'owner-token'), {source: 'source-token', target: 'owner-token'},
+      {env: 'qa', resources: [bucket]} as never, {} as IdMap, temp('slurp'), {final: false, fallback: false, run: '1', log: line => lines.push(line),
+        makeS3: (endpoint, credentials) => new FakeS3(endpoint, credentials)});
+    assert.equal((report.verify[0] as {verified: number}).verified, 1);
   } finally {
     globalThis.fetch = original;
     process.env.PATH = previousPath;
@@ -384,6 +397,9 @@ test('Super Slurper runs on the minted R2 Write token; a refused job falls back 
   assert.equal(slurp?.auth, 'Bearer minted-value', 'the job is created with the minted R2 Write token, not the owner token');
   assert.ok(lines.includes('Super Slurper refused the job (HTTP 403). Related permission groups in the account: Workers R2 Storage Write.'));
   assert.ok(lines.includes('Copying with rclone on the runner instead.'));
+  assert.ok(lines.includes('rclone: media had objects it could not copy; copying those object by object.'));
+  assert.ok(lines.includes('rclone: media copied (1 objects, 1 bytes copied directly).'));
+  assert.deepEqual([...copied], ['a']);
   assert.ok(calls.some(call => call.method === 'DELETE' && call.url.endsWith('/tokens/minted-id')), 'the minted token is revoked');
 });
 
@@ -405,4 +421,45 @@ test('Super Slurper progress is logged per job and a job with no progress fails 
     Number.MAX_SAFE_INTEGER, async ms => void (now += ms), () => now), /media made no progress for 20 minutes \(status running, 3 of 10 objects handled\)/);
   assert.ok(lines.includes('Super Slurper: media running, 3 transferred, 0 skipped, 0 failed of 10 objects'));
   assert.ok(lines.every(line => !line.includes('"s"') && !line.includes('secret')));
+});
+
+test('direct copies and checksums use the stored bytes of gzip-encoded objects, with their headers', async () => {
+  const { createServer } = await import('node:http');
+  const { gzipSync } = await import('node:zlib');
+  const stored = gzipSync(Buffer.from('{"message":"hello"}'));
+  const received: {headers: Record<string, string | string[] | undefined>; body: Buffer}[] = [];
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', chunk => chunks.push(chunk));
+    req.on('end', () => {
+      assert.match(String(req.headers.authorization), /^AWS4-HMAC-SHA256 /);
+      if (req.method === 'GET') {
+        res.writeHead(200, {'content-type': 'application/json', 'content-encoding': 'gzip', 'content-length': String(stored.length),
+          'x-amz-meta-origin': 'messages', 'cache-control': 'no-store'});
+        res.end(stored);
+      } else {
+        received.push({headers: req.headers, body: Buffer.concat(chunks)});
+        res.writeHead(200, {etag: '"e"'});
+        res.end();
+      }
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const endpoint = `http://127.0.0.1:${(server.address() as {port: number}).port}`;
+    const from = new S3(endpoint, {accessKeyId: 'k', secretAccessKey: 's'});
+    const to = new S3(endpoint, {accessKeyId: 'k2', secretAccessKey: 's2'});
+    assert.equal(await from.copyTo(to, 'messages-qa', '2026-11-07T18-55-02.57d9a535'), stored.length);
+    assert.deepEqual(received[0].body, stored, 'the stored gzip bytes are copied, not decompressed');
+    assert.equal(received[0].headers['content-encoding'], 'gzip');
+    assert.equal(received[0].headers['content-type'], 'application/json');
+    assert.equal(received[0].headers['x-amz-meta-origin'], 'messages');
+    assert.equal(received[0].headers['cache-control'], 'no-store');
+    assert.equal(received[0].headers['content-length'], String(stored.length));
+    assert.equal(received[0].headers['transfer-encoding'], undefined);
+    const digest = await from.sha256('messages-qa', 'x');
+    assert.deepEqual(digest, {sha256: createHash('sha256').update(stored).digest('hex'), size: stored.length});
+  } finally {
+    server.close();
+  }
 });
