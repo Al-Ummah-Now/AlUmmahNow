@@ -1,7 +1,18 @@
 {
   "skipRecords": [],
-  "allowPlaceholderRecords": [],
-  "skipRulesets": ["cebac45dde594799b9875ad65dee6d7f"],
+  "allowPlaceholderRecords": [
+    "98cf3c27f4e148bcbd381057cb003d56",
+    "672265d092e22bc3d43868948fa314e0",
+    "a899948b041cf0fd0c4610aa26d3339b",
+    "ad67d868b76c9624a5c7360a535504e8",
+    "a8cc7d01242e6d1332bf0bccdd798b5f",
+    "220fe8be5e28026158aa37320f9fd4ef",
+    "d1f85375d64d023cf6a191939f3c3a5e",
+    "43dca36162cb641de9af36f7cbad79c1"
+  ],
+  "skipRulesets": [
+    "cebac45dde594799b9875ad65dee6d7f"
+  ],
   "skipPageRules": [],
   "resolutions": {
     "access": "Access not used: no application, policy or service token is referenced in code, config or the wiki; QA and stage are reached directly by the E2E robots.",
@@ -11,6 +22,7 @@
     "alummahnow.link/pageRules": "Page Rules unreadable (9109); every proxied hostname is a Worker custom domain, so none is in effect.",
     "alummahnow.app/pageRules": "Page Rules unreadable (9109); the zone has no DNS records, so none is in effect.",
     "alummahnow.net/pageRules": "Page Rules unreadable (9109); inferred none in effect except possibly on cdn, faisal-aljasem and images.alummahnow.net (proxied CNAMEs to external origins), listed for owner review, not blocking.",
-    "alummahnow.net/ruleset/cebac45dde594799b9875ad65dee6d7f": "Zone response-header Transform Rules entrypoint, unreadable (403: the source token has no Transform Rules Read). Skipped in dns-prepare; must be recreated in the pending zone before cutover."
+    "alummahnow.net/ruleset/cebac45dde594799b9875ad65dee6d7f": "Zone response-header Transform Rules entrypoint, unreadable (403: the source token has no Transform Rules Read). Skipped in dns-prepare; must be recreated in the pending zone before cutover.",
+    "alummahnow.org/placeholderRecords": "Eight proxied originless AAAA records (*, apex, www, sites, and the qa/stage wildcards and sites hosts) back the scholar-sites Worker routes on alummahnow.org; reviewed 2026-11-30 and imported exactly as they are, proxied."
   }
 }
