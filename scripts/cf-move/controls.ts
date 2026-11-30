@@ -13,8 +13,11 @@ function envHost(prefix: string, env: Environment) {
 
 export function controlHosts(env: Environment) {
   const profile = env === 'prod' ? 'profile.auth.alummahnow.net' : 'profile.auth.' + env + '.alummahnow.net';
-  const sites = 'sites' + (env === 'prod' ? '' : '.' + env) + '.alummahnow.org';
-  return ['videos.api', 'admin.api', 'auth', 'cms', 'www'].map(prefix => envHost(prefix, env)).concat(profile, sites);
+  const hosts = ['videos.api', 'admin.api', 'auth', 'cms', 'www'].map(prefix => envHost(prefix, env)).concat(profile);
+  // The sites Worker answers on sites.alummahnow.org in production only. In QA and stage its hosts are
+  // <slug>.<env>.alummahnow.org, which no edge certificate covers (Universal SSL stops at one level), so there is no
+  // HTTPS host to probe; it reads the same APP_CONFIG write-freeze flag through the shared render package.
+  return env === 'prod' ? hosts.concat('sites.alummahnow.org') : hosts;
 }
 
 export async function setFreeze(account: Cloudflare, entries: Entry[], active: boolean, maps?: IdMap[]) {
@@ -29,9 +32,11 @@ export async function setFreeze(account: Cloudflare, entries: Entry[], active: b
 
 export async function verifyFreeze(entries: Entry[], active: boolean, request = fetch, delay = sleep, attempts = 12) {
   const hosts = entries.flatMap(({inventory}) => controlHosts(inventory.env));
+  let failing: string[] = [];
   for (let attempt = 0; attempt < attempts; attempt++) {
-    let healthy = true;
+    failing = [];
     for (const host of hosts) {
+      let healthy = true;
       const status = await request('https://' + host + '/public/maintenance', {
         redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10_000),
       }).catch(() => null);
@@ -53,11 +58,12 @@ export async function verifyFreeze(entries: Entry[], active: boolean, request = 
           if (body?.code !== 'maintenance' || !probe?.headers.has('Retry-After')) healthy = false;
         }
       }
+      if (!healthy) failing.push(host);
     }
-    if (healthy) return;
+    if (!failing.length) return;
     if (attempt + 1 < attempts) await delay(15_000);
   }
-  throw new Error('Application ingress did not converge to the requested maintenance state');
+  throw new Error('Application ingress did not converge to the requested maintenance state: ' + failing.join(', '));
 }
 
 export async function flushCounters(source: Cloudflare, inventory: Inventory, key: string, request = fetch) {
