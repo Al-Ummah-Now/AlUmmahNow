@@ -38,7 +38,7 @@ export function parseTitleSuggestion(value: unknown): TitleSuggestion | null {
 
 export function captionTitleExcerpt(cues: readonly { startMs: number; text: string }[]): string {
   const ordered = cues
-    .map(({ startMs, text }) => ({ startMs, text: text.replace(/\{[^{}]*\}|⟦[^⟧]*⟧/g, ' ').replace(/\s+/g, ' ').trim() }))
+    .map(({ startMs, text }) => ({ startMs, text: text.replace(/\{[^{}]*\}|⟦[^⟦⟧]*⟧/g, ' ').replace(/\s+/g, ' ').trim() }))
     .filter(({ text }) => text.length > 0).sort((a, b) => a.startMs - b.startMs);
   if (!ordered.length) return '';
   const end = ordered[ordered.length - 1]!.startMs;
