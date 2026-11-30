@@ -10,11 +10,12 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({ push, back, prefetch: 
 jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: { studio: mockStudio } }) }));
 jest.mock('@/components/videoEdit/index', () => ({
   __esModule: true,
-  default: ({ channelId, userId, onSave, onCancel }: { channelId: string; userId: string; onSave: (v: unknown) => void; onCancel: () => void }) => (
+  default: ({ channelId, userId, onSave, onCancel, children }: { children: React.ReactNode; channelId: string; userId: string; onSave: (v: unknown) => void; onCancel: () => void }) => (
     <div>
       <span data-testid="edit-context">{`${channelId}/${userId}`}</span>
       <button onClick={() => onSave({ id: 'v1' })}>save</button>
-      <button onClick={onCancel}>cancel</button>
+      <button onClick={onCancel}>back</button>
+      {children}
     </div>
   ),
 }));
@@ -23,7 +24,7 @@ jest.mock('@/components/studio/social/ShareKit', () => ({
 }));
 jest.mock('@/components/SaveToPlaylist', () => ({
   __esModule: true,
-  default: ({ videoId, channelId }: { videoId: string; channelId?: string }) => <span data-testid="playlist">{`${videoId}/${channelId}`}</span>,
+  default: () => null,
 }));
 
 const mockStudio = STUDIO_EN;
@@ -32,7 +33,7 @@ const LIST = '/en/studio/c1/content/videos';
 
 function editor(canViewAnalytics = true) {
   const client = new QueryClient();
-  return render(<QueryClientProvider client={client}><StudioVideoEditor locale="en" channelId="c1" userId="u1" video={video} canViewAnalytics={canViewAnalytics} /></QueryClientProvider>);
+  return render(<QueryClientProvider client={client}><StudioVideoEditor locale="en" channelId="c1" userId="u1" video={video} titleStatus={undefined} canViewAnalytics={canViewAnalytics} /></QueryClientProvider>);
 }
 
 describe('StudioVideoEditor', () => {
@@ -41,12 +42,6 @@ describe('StudioVideoEditor', () => {
   it('edits as this channel', () => {
     editor();
     expect(screen.getByTestId('edit-context')).toHaveTextContent('c1/u1');
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('My video');
-  });
-
-  it('links back to the Videos tab', () => {
-    editor();
-    expect(screen.getByRole('link', { name: STUDIO_EN.editor.back })).toHaveAttribute('href', LIST);
   });
 
   it('goes back to the list after saving and on cancel', () => {
@@ -54,7 +49,7 @@ describe('StudioVideoEditor', () => {
     fireEvent.click(screen.getByText('save'));
     expect(push).toHaveBeenCalledWith(LIST);
     push.mockClear();
-    fireEvent.click(screen.getByText('cancel'));
+    fireEvent.click(screen.getByText('back'));
     expect(push).toHaveBeenCalledWith(LIST);
   });
 
@@ -70,9 +65,7 @@ describe('StudioVideoEditor', () => {
     window.history.replaceState(null, '', '/en/studio/c1/content/videos/v1/edit');
     sessionStorage.setItem('studio:list-return', JSON.stringify({ channelId: 'c1', target: '/en/studio/c1/content/videos/v1/edit', url: `${LIST}?status=drafts&sort=views` }));
     editor();
-    const link = screen.getByRole('link', { name: STUDIO_EN.editor.back });
-    expect(link).toHaveAttribute('href', `${LIST}?status=drafts&sort=views`);
-    fireEvent.click(link);
+    fireEvent.click(screen.getByText('back'));
     expect(back).toHaveBeenCalled();
     fireEvent.click(screen.getByText('save'));
     expect(back).toHaveBeenCalledTimes(2);
@@ -80,8 +73,4 @@ describe('StudioVideoEditor', () => {
     sessionStorage.clear();
   });
 
-  it('assigns playlists on this channel', () => {
-    editor();
-    expect(screen.getByTestId('playlist')).toHaveTextContent('v1/c1');
-  });
 });

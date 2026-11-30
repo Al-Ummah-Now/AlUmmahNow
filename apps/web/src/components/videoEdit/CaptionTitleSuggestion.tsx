@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { hasOnlyPlaceholderTitles, parseTitleSuggestion, TITLE_SUGGESTION_MAX, type TitleSuggestion } from '@al-ummah/shared-types';
-import { applyCaptionTitle, captionTitleStatus, suggestCaptionTitle } from '@/lib/api/translate-client';
+import { useEffect, useState, type ReactNode } from 'react';
+import { hasOnlyPlaceholderTitles, parseTitleSuggestion, TITLE_SUGGESTION_MAX, type CaptionTitleStatus, type TitleSuggestion } from '@al-ummah/shared-types';
+import { applyCaptionTitle, captionTitleStatus, dismissCaptionTitle, suggestCaptionTitle } from '@/lib/api/translate-client';
 import { captionTitleText } from '@/lib/caption-title-text';
 import { useLanguage } from '@/hooks/useLanguage';
 import { inputClass, labelClass } from '@/components/bulkEdit/RenameFields';
@@ -15,24 +15,27 @@ interface Props {
   localized?: { en?: string; ar?: string } | undefined;
   onAccept?: (titles: TitleSuggestion) => void;
   saveOnAccept?: boolean;
+  initialStatus?: CaptionTitleStatus;
+  onReviewChange?: (ready: boolean) => void;
+  renderFields?: (suggestion: TitleSuggestion | null) => ReactNode;
 }
 
 export function CaptionTitleSuggestion(props: Props) {
-  if (!hasOnlyPlaceholderTitles(props.title, props.localized)) return null;
   return <CaptionTitleReview key={props.videoId ?? 'local'} {...props} />;
 }
 
-function CaptionTitleReview({ videoId, title, onAccept, saveOnAccept }: Props) {
+function CaptionTitleReview({ videoId, title, localized, onAccept, saveOnAccept, initialStatus, onReviewChange, renderFields }: Props) {
+  const eligible = hasOnlyPlaceholderTitles(title, localized);
   const { lang } = useLanguage();
   const text = captionTitleText(lang);
-  const [ready, setReady] = useState<boolean | null>(null);
-  const [pair, setPair] = useState<TitleSuggestion | null>(null);
+  const [ready, setReady] = useState<boolean | null>(initialStatus?.ready ?? null);
+  const [pair, setPair] = useState<TitleSuggestion | null>(initialStatus?.suggestion ?? null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<keyof typeof text | null>(null);
-  const [hidden, setHidden] = useState(false);
+  const [hidden, setHidden] = useState(initialStatus?.dismissed === true);
 
   useEffect(() => {
-    if (!videoId) return;
+    if (!eligible || !videoId || initialStatus?.ready || initialStatus?.dismissed) return;
     const id = videoId;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -41,7 +44,9 @@ function CaptionTitleReview({ videoId, title, onAccept, saveOnAccept }: Props) {
       if (stopped) return;
       if (result.ok) {
         setReady(result.data.ready);
-        if (result.data.ready) return;
+        setPair(result.data.suggestion ?? null);
+        if (result.data.dismissed) setHidden(true);
+        if (result.data.ready || result.data.dismissed) return;
       } else if (result.status >= 400 && result.status < 500) {
         setHidden(true);
         return;
@@ -50,30 +55,41 @@ function CaptionTitleReview({ videoId, title, onAccept, saveOnAccept }: Props) {
     }
     void check();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [videoId]);
-
-  if (hidden) return null;
-  if (!videoId || ready !== true) {
-    return (
-      <Card glass="lite" className="rounded-lg border border-border p-4 text-sm text-muted-foreground" data-testid="caption-title-waiting">
-        <p>{text.waiting}</p>
-      </Card>
-    );
-  }
+  }, [videoId, eligible, initialStatus]);
 
   async function suggest() {
     if (!videoId || busy) return;
     setBusy(true);
     setMessage(null);
     const answer = await suggestCaptionTitle(videoId);
-    if (answer.ok) setPair(answer.data);
-    else setMessage(answer.error === 'captions_unavailable' ? 'noSpeech' : answer.status === 429 ? 'limit' : answer.error === 'title_changed' ? 'changed' : 'failed');
+    if (answer.ok) {
+      setPair(answer.data);
+      onReviewChange?.(true);
+    } else if (answer.error === 'title_suggestion_dismissed') {
+      setHidden(true);
+      onReviewChange?.(false);
+    } else setMessage(answer.error === 'captions_unavailable' ? 'noSpeech' : answer.status === 429 ? 'limit' : answer.error === 'title_changed' ? 'changed' : 'failed');
     setBusy(false);
+  }
+
+  async function dismiss() {
+    if (!videoId || busy) return;
+    setBusy(true);
+    setMessage(null);
+    const answer = await dismissCaptionTitle(videoId);
+    setBusy(false);
+    if (answer.ok) {
+      setHidden(true);
+      setPair(null);
+      onReviewChange?.(false);
+    } else {
+      setMessage(answer.error === 'title_changed' ? 'changed' : 'dismissFailed');
+    }
   }
 
   async function accept() {
     const titles = parseTitleSuggestion(pair);
-    if (!titles || busy) return;
+    if (!eligible || !titles || busy) return;
     if (saveOnAccept && videoId) {
       setBusy(true);
       const answer = await applyCaptionTitle(videoId, title, titles);
@@ -86,29 +102,44 @@ function CaptionTitleReview({ videoId, title, onAccept, saveOnAccept }: Props) {
     onAccept?.(titles);
   }
 
+  const showReview = eligible && !hidden;
   return (
-    <Card glass="lite" role="region" data-testid="caption-title-review" className="space-y-3 rounded-lg border border-border p-4 text-sm" aria-label={text.suggest}>
-      <p className="font-semibold">{text.ready}</p>
-      {!pair ? (
-        <Button type="button" variant="outline" onClick={() => void suggest()} disabled={busy} className="h-auto min-h-11 max-w-full whitespace-normal">
-          {busy ? text.loading : text.suggest}
-        </Button>
-      ) : (
-        <>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {(['ar', 'en'] as const).map((language) => (
-              <label key={language} className={`min-w-0 ${labelClass}`}>
-                {text[language]}
-                <input className={inputClass}
-                  lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'} value={pair[language]} maxLength={TITLE_SUGGESTION_MAX}
-                  onChange={(event) => setPair({ ...pair, [language]: event.target.value })} />
-              </label>
-            ))}
-          </div>
-          <Button type="button" onClick={() => void accept()} disabled={busy || !parseTitleSuggestion(pair)} className="min-h-11">{text.accept}</Button>
-        </>
+    <>
+      {renderFields?.(showReview ? pair : null)}
+      {showReview && (!videoId || ready === false) && (
+        <Card glass="lite" className="rounded-lg border border-border p-4 text-sm text-muted-foreground" data-testid="caption-title-waiting">
+          <p>{text.waiting}</p>
+        </Card>
       )}
-      {message && <p role="status" className="text-muted-foreground">{text[message]}</p>}
-    </Card>
+      {showReview && videoId && ready === true && (
+        <div role="region" data-testid="caption-title-review" className="space-y-3 text-sm" aria-label={text.suggested}>
+          {!pair ? (
+            <Button type="button" variant="outline" onClick={() => void suggest()} disabled={busy} className="h-auto min-h-11 max-w-full whitespace-normal">
+              {busy ? text.loading : text.suggest}
+            </Button>
+          ) : (
+            <>
+              {!renderFields && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {(['en', 'ar'] as const).map((language) => (
+                    <label key={language} className={`min-w-0 ${labelClass}`}>
+                      {text[language]}
+                      <input className={inputClass}
+                        lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'} value={pair[language]} maxLength={TITLE_SUGGESTION_MAX}
+                        onChange={(event) => setPair({ ...pair, [language]: event.target.value })} />
+                    </label>
+                  ))}
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" onClick={() => void accept()} disabled={busy || !parseTitleSuggestion(pair)} className="min-h-11">{text.accept}</Button>
+                <Button type="button" variant="ghost" onClick={() => void dismiss()} disabled={busy} className="min-h-11">{text.dismiss}</Button>
+              </div>
+            </>
+          )}
+          {message && <p role="status" className="text-muted-foreground">{text[message]}</p>}
+        </div>
+      )}
+    </>
   );
 }

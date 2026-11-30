@@ -6,13 +6,16 @@ import { TagAutocomplete } from '@/components/ui/TagAutocomplete';
 import { useChannelTags } from '@/hooks/useChannelTags';
 import { logger } from '@/lib/logger-client';
 
-import React, { useState, useEffect, useMemo } from 'react';
-import { X, Plus, FileText, Edit3 } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { X, Plus, FileText, Edit3, ArrowLeft } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useCreatorTermsPrompt } from '@/components/legal/useCreatorTermsPrompt';
+import { Button } from '@/components/ui/button';
+import { useLeaveGuard } from '@/hooks/useLeaveGuard';
+import { captionTitleText } from '@/lib/caption-title-text';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { VideoObject } from '@/interfaces';
-import { fillTemplate, type VideoCommentSettings as CommentSettings, type VideoCategory } from '@al-ummah/shared-types';
+import { fillTemplate, hasOnlyPlaceholderTitles, placeholderTitleSnapshot, type CaptionTitleStatus, type VideoCommentSettings as CommentSettings, type VideoCategory } from '@al-ummah/shared-types';
 import { updateVideo } from '@/lib/api/videos';
 import { getChannelForOwner } from '@/lib/api/channels';
 import { getChapters, updateChapters, type Chapter } from '@/lib/api/chapters';
@@ -43,6 +46,12 @@ interface VideoEditProps {
   onSave?: (updatedVideo: VideoObject) => void;
   onCancel?: () => void;
   className?: string;
+  children?: React.ReactNode;
+  studio?: {
+    titleStatus: CaptionTitleStatus | undefined;
+    playlistAction: React.ReactNode;
+    onReviewChange: (ready: boolean) => void;
+  };
 }
 
 type EditFormData = {
@@ -76,13 +85,20 @@ export default function VideoEdit({
   onSave,
   onCancel,
   className = '',
+  children,
+  studio,
 }: VideoEditProps) {
-  const { t, isRTL } = useLanguage();
+  const { t, lang, isRTL } = useLanguage();
   const { confirm: confirmDiscard, dialog: discardDialog } = useConfirm();
   // The channel's own tags, suggested as you type a new one
   const knownTags = useChannelTags([video.channelId || channelId]);
   const [isSaving, setIsSaving] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const acceptedSuggestion = useRef(false);
+  const suggestionText = captionTitleText(lang);
+  const allowLeaving = useRef(false);
+  const discardMessage = t.video.unsavedChangesMessage ?? t.confirmDialog?.unsavedLeaveBody ?? '';
+  const leaveDialog = useLeaveGuard(!!studio && hasUnsavedChanges, discardMessage, allowLeaving);
   const [error, setError] = useState<string | null>(null);
   const terms = useCreatorTermsPrompt(() => handleSave());
   const [success, setSuccess] = useState<string | null>(null);
@@ -288,6 +304,7 @@ export default function VideoEdit({
 
     try {
       const updateData = {
+        ...(acceptedSuggestion.current ? { expectedPlaceholderTitle: placeholderTitleSnapshot(video) } : {}),
         titleLocalized: {
           en: formData.titleEn,
           ar: formData.titleAr,
@@ -315,6 +332,8 @@ export default function VideoEdit({
       const result = await updateVideo(video.id, updateData, { channelId: video.channelId || channelId });
 
       if (result?.success && result.result?.video) {
+        allowLeaving.current = true;
+        acceptedSuggestion.current = false;
         setSuccess(t.video.updateSuccess ?? null);
         setAllowDownloadsDirty(false);
         setHasUnsavedChanges(false);
@@ -325,7 +344,8 @@ export default function VideoEdit({
       } else {
         logger.error('[VideoEdit] Update failed', { videoId: video.id, error: result?.error });
         setError(
-          (result?.code === 'thumbnail_shape' ? t.video.thumbnailWrongShape
+          (result?.code === 'title_changed' ? suggestionText.changed
+            : result?.code === 'thumbnail_shape' ? t.video.thumbnailWrongShape
             : result?.code === 'thumbnail_unreadable' || result?.code === 'thumbnail_host' ? t.video.thumbnailUnreadable
             : t.video.updateFailed) ?? null
         );
@@ -342,72 +362,120 @@ export default function VideoEdit({
     if (hasUnsavedChanges) {
       const discard = await confirmDiscard({
         title: t.video.discardChanges ?? t.confirmDialog.leaveTitle,
-        description: t.video.unsavedChangesMessage ?? t.confirmDialog.unsavedLeaveBody,
+        description: discardMessage,
         confirmLabel: t.video.discardChanges ?? t.confirmDialog.leave,
         cancelLabel: t.confirmDialog.stay,
         testId: 'video-edit-discard',
       });
       if (!discard) return;
     }
+    allowLeaving.current = true;
     onCancel?.();
   };
 
   const VideoPreviewComponent = isRTL ? VideoPreviewRTL : VideoPreview;
+  const preview = (
+    <div>
+      <h3 className="mb-3 text-lg font-semibold">{t.video.videoPreview}</h3>
+      <VideoPreviewComponent
+        videoUrl={video.videoUrl}
+        posterUrl={video.thumbnailUrl}
+        className="max-w-2xl aspect-video"
+      />
+    </div>
+  );
+  const feedback = (
+    <>
+      {error && (
+        <div role="alert" data-testid="video-edit-error" data-code={terms.needed ? 'terms_required' : undefined} className="flex flex-wrap items-center gap-2 text-sm text-[var(--fanous-color-error-text)]">
+          <span>{error}</span>
+          {terms.reviewLink('video-edit-review-terms')}
+        </div>
+      )}
+      {success && <div role="status" data-testid="video-edit-success" className="text-sm text-[var(--fanous-color-text-primary)]">{success}</div>}
+    </>
+  );
+  const unsaved = hasUnsavedChanges && (
+    <span role="status" data-testid="video-edit-unsaved" className="text-sm font-medium text-[var(--fanous-color-text-secondary)]">
+      {t.video.unsavedChanges}
+    </span>
+  );
 
   return (
-    <div data-testid="video-edit-form" className={`video-edit-form bg-white dark:bg-gray-900 rounded-lg shadow-lg ${className}`}>
+    <div data-testid="video-edit-form" className={`video-edit-form ${studio ? 'text-foreground' : 'rounded-lg bg-white shadow-lg dark:bg-gray-900'} ${className}`}>
       {discardDialog}
-      {/* Header */}
-      <div className="border-b dark:border-gray-700 p-6">
-        <div className="flex items-center justify-between">
+      {leaveDialog}
+      {terms.dialog}
+      {studio ? (
+        <div className="sticky top-14 z-30 -mx-4 space-y-2 border-b border-border bg-background px-4 py-2 sm:top-16 md:-mx-6 md:px-6" data-testid="studio-edit-actions">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <Button type="button" onClick={handleCancel} disabled={isSaving} variant="ghost" className="min-h-11" data-testid="video-edit-cancel">
+              <ArrowLeft aria-hidden="true" className="rtl:rotate-180" />
+              {t.studio.editor.back}
+            </Button>
+            <Button type="button" onClick={handleSave} disabled={isSaving || !hasUnsavedChanges} className="order-1 min-h-11" data-testid="video-edit-save">
+              {isSaving ? t.video.saving : t.common.save}
+            </Button>
+            {hasUnsavedChanges && <div className="order-2 basis-full sm:order-none sm:ms-auto sm:basis-auto">{unsaved}</div>}
+          </div>
+          {feedback}
+        </div>
+      ) : (
+        <div className="flex items-center justify-between border-b p-6 dark:border-gray-700">
           <h2 className="text-2xl font-bold dark:text-white">{t.video.editVideoDetails}</h2>
-          {hasUnsavedChanges && (
-            <span data-testid="video-edit-unsaved" className="text-sm text-orange-600 dark:text-orange-400 font-medium">
-              {t.video.unsavedChanges}
-            </span>
-          )}
+          {unsaved}
         </div>
-      </div>
-
-      <div className="p-6 space-y-6">
-        {/* Video Preview */}
-        <div>
-          <h3 className="text-lg font-semibold mb-3 dark:text-white">{t.video.videoPreview}</h3>
-          <VideoPreviewComponent
-            videoUrl={video.videoUrl}
-            posterUrl={video.thumbnailUrl}
-            className="max-w-2xl aspect-video"
-          />
-        </div>
+      )}
+      <div className={studio ? 'space-y-6 py-5' : 'space-y-6 p-6'}>
+        {studio ? <h1 className="text-xl font-bold">{t.video.editVideoDetails}</h1> : preview}
 
         {/* Titles and descriptions: English and Arabic side by side */}
         <div className="space-y-4" data-testid="video-edit-bilingual">
-          <BilingualPair
-            legend={t.bulkEdit.rename.section}
-            labels={{ en: t.video.titleEnglish ?? t.bulkEdit.rename.langEn, ar: t.video.titleArabic ?? t.bulkEdit.rename.langAr }}
-            textOf={(lang) => (lang === 'en' ? formData.titleEn : formData.titleAr)}
-            onTranslated={(lang, text) => handleInputChange(lang === 'en' ? 'titleEn' : 'titleAr', text)}
-            field="title"
-            videoId={video.id}
-            idPrefix="video-edit-title"
-            testId="video-edit-title-pair"
-          >
-            {(lang, { heading }) => (
-              <input
-                type="text"
-                value={lang === 'en' ? formData.titleEn : formData.titleAr}
-                data-testid={`video-edit-title-${lang}`}
-                aria-labelledby={heading}
-                dir={lang === 'ar' ? 'rtl' : 'ltr'}
-                lang={lang}
-                onChange={(e) => handleInputChange(lang === 'en' ? 'titleEn' : 'titleAr', e.target.value)}
-                className={inputClass}
-                placeholder={lang === 'en' ? t.video.enterTitleEnglish : t.video.enterTitleArabic}
-              />
-            )}
-          </BilingualPair>
           <CaptionTitleSuggestion videoId={video.id} title={formData.titleEn} localized={{ ar: formData.titleAr }}
-            onAccept={({ ar, en }) => setFormData((prev) => ({ ...prev, titleAr: ar, titleEn: en }))} />
+            {...(studio?.titleStatus ? { initialStatus: studio.titleStatus } : {})}
+            {...(studio ? { onReviewChange: studio.onReviewChange } : {})}
+            onAccept={({ ar, en }) => {
+              if (!hasOnlyPlaceholderTitles(formData.titleEn, { ar: formData.titleAr })) return;
+              acceptedSuggestion.current = true;
+              setFormData((prev) => ({ ...prev, titleAr: ar, titleEn: en }));
+              setError(null);
+              setSuccess(null);
+            }}
+            renderFields={(suggestion) => (
+              <BilingualPair
+                legend={t.bulkEdit.rename.section}
+                labels={{ en: t.video.titleEnglish ?? t.bulkEdit.rename.langEn, ar: t.video.titleArabic ?? t.bulkEdit.rename.langAr }}
+                textOf={(lang) => (lang === 'en' ? formData.titleEn : formData.titleAr)}
+                onTranslated={(lang, text) => handleInputChange(lang === 'en' ? 'titleEn' : 'titleAr', text)}
+                field="title"
+                videoId={video.id}
+                idPrefix="video-edit-title"
+                testId="video-edit-title-pair"
+              >
+                {(lang, { heading }) => (
+                  <>
+                    <input
+                      type="text"
+                      value={lang === 'en' ? formData.titleEn : formData.titleAr}
+                      data-testid={`video-edit-title-${lang}`}
+                      aria-labelledby={heading}
+                      dir={lang === 'ar' ? 'rtl' : 'ltr'}
+                      lang={lang}
+                      onChange={(e) => handleInputChange(lang === 'en' ? 'titleEn' : 'titleAr', e.target.value)}
+                      className={inputClass}
+                      placeholder={lang === 'en' ? t.video.enterTitleEnglish : t.video.enterTitleArabic}
+                    />
+                    {suggestion?.[lang] && (
+                      <div className="rounded-md bg-muted px-3 py-2 text-sm">
+                        <span className="block text-xs text-muted-foreground">{suggestionText.suggested}</span>
+                        <p data-testid={`caption-title-suggestion-${lang}`} lang={lang} dir={lang === 'ar' ? 'rtl' : 'ltr'} className="break-words font-medium">{suggestion[lang]}</p>
+                      </div>
+                    )}
+                  </>
+                )}
+              </BilingualPair>
+            )}
+          />
           <BilingualPair
             legend={t.bulkEdit.fields.description}
             labels={{ en: t.video.descriptionEnglish ?? t.bulkEdit.fields.descriptionEn, ar: t.video.descriptionArabic ?? t.bulkEdit.fields.descriptionAr }}
@@ -508,6 +576,14 @@ export default function VideoEdit({
           suggesting={categorySuggesting}
           onConfirm={() => setCategoryState((prev) => pickCategory(prev.category))}
         />
+
+        {studio && (
+          <section aria-labelledby="video-edit-playlists" className="space-y-2">
+            <h2 id="video-edit-playlists" className="text-sm font-semibold">{t.studio.nav.playlists}</h2>
+            {studio.playlistAction}
+          </section>
+        )}
+        {studio && preview}
 
         {/* Privacy: a video waiting for its premiere is opened by it (wiki E17 §5.4) */}
         {held ? <HeldForPremiere channelId={channelId} streamId={held} /> : <div>
@@ -746,22 +822,9 @@ export default function VideoEdit({
           )}
         </div>
 
-        {/* Error/Success Messages */}
-        {error && (
-          <div role="alert" data-testid="video-edit-error" data-code={terms.needed ? 'terms_required' : undefined} className="flex flex-wrap items-center gap-2 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg text-[var(--fanous-color-error-text)]">
-            <span>{error}</span>
-            {terms.reviewLink('video-edit-review-terms')}
-          </div>
-        )}
-        {terms.dialog}
-        {success && (
-          <div role="status" data-testid="video-edit-success" className="p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg text-green-700 dark:text-green-400">
-            {success}
-          </div>
-        )}
-
-        {/* Action Buttons */}
-        <div className="flex gap-3 pt-4 border-t dark:border-gray-700">
+        {children}
+        {!studio && feedback}
+        {!studio && <div className="flex gap-3 pt-4 border-t dark:border-gray-700">
           <button
             type="button"
             data-testid="video-edit-save"
@@ -780,7 +843,7 @@ export default function VideoEdit({
           >
             {t.common.cancel}
           </button>
-        </div>
+        </div>}
       </div>
     </div>
   );

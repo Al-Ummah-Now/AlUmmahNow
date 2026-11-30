@@ -33,12 +33,13 @@ interface SaveToPlaylistProps {
   /** The channel whose playlists to use. Defaults to the active channel; without one, the user's personal playlists */
   channelId?: string;
   className?: string;
+  actionLabel?: string;
   /** Controlled: the dialog is opened from elsewhere (the card menu) and there is no button of its own */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
 
-export default function SaveToPlaylist({ videoId, channelId: channelIdProp, className = '', open: openProp, onOpenChange }: SaveToPlaylistProps) {
+export default function SaveToPlaylist({ videoId, channelId: channelIdProp, className = '', actionLabel, open: openProp, onOpenChange }: SaveToPlaylistProps) {
   const { t, isRTL } = useLanguage();
   const { user } = useAuth();
   const channel = useCurrentChannel();
@@ -210,11 +211,11 @@ export default function SaveToPlaylist({ videoId, channelId: channelIdProp, clas
         aria-haspopup="dialog"
         aria-expanded={open}
         data-testid="save-to-playlist-button"
-        title={t.playlist.saveToPlaylist}
+        title={actionLabel ?? t.playlist.saveToPlaylist}
         className="inline-flex items-center gap-2 px-4 py-2 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors dark:text-white"
       >
         <ListPlus size={20} />
-        <span className="wa-label">{t.playlist.saveToPlaylist}</span>
+        <span className="wa-label">{actionLabel ?? t.playlist.saveToPlaylist}</span>
       </button>}
 
       {open && (
@@ -222,12 +223,12 @@ export default function SaveToPlaylist({ videoId, channelId: channelIdProp, clas
           ref={menuRef}
           role="dialog"
           data-testid="save-to-playlist-menu"
-          aria-label={t.playlist.saveToPlaylistTitle}
+          aria-label={actionLabel ?? t.playlist.saveToPlaylistTitle}
           data-popover=""
           className={`absolute z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] ${isRTL ? 'right-0' : 'left-0'} bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl`}
         >
           <div className="flex items-center justify-between px-4 py-3 border-b dark:border-gray-700">
-            <h2 className="font-semibold text-gray-900 dark:text-white">{t.playlist.saveToPlaylistTitle}</h2>
+            <h2 className="font-semibold text-gray-900 dark:text-white">{actionLabel ?? t.playlist.saveToPlaylistTitle}</h2>
             <button
               type="button"
               onClick={() => setOpen(false)}

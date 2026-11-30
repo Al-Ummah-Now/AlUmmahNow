@@ -19,7 +19,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { channelPath, formatHandle } from '@/lib/channel-url';
 import { itemPath, legacyHref, STUDIO_NAV, switchedPath, visibleNav, visibleTabs, type StudioFeatures } from '@/lib/studio/nav';
-import { studioLiveHref, studioUploadHref } from '@/lib/studio/links';
+import { isStudioVideoEditPath, studioLiveHref, studioUploadHref } from '@/lib/studio/links';
 import { can, roleForChannel, type StudioRole } from '@/lib/studio/permissions';
 import { cn } from '@/lib/utils';
 import { avatarInitial } from '@/lib/avatar-initial';
@@ -175,6 +175,17 @@ export function StudioFrame({ locale, role, channel, features, children }: Props
     const parts = (pathname ?? '').split('/').filter(Boolean);
     return parts.slice(3).map(decodeURIComponent);
   }, [pathname]);
+
+  if (isStudioVideoEditPath(pathname)) {
+    return (
+      <main id="main-content" className="mx-auto min-h-[calc(100dvh-4rem)] w-full max-w-5xl px-4 py-4 text-foreground md:px-6">
+        {channel.isHidden && (
+          <p role="status" className="mb-4 rounded-md border border-border bg-muted p-3 text-sm">{t.studio.channelHidden}</p>
+        )}
+        {children}
+      </main>
+    );
+  }
 
   const item = STUDIO_NAV.find((candidate) => candidate.id === segments[0]);
   const tabs = item ? visibleTabs(role, item, features) : [];

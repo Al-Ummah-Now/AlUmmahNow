@@ -77,6 +77,7 @@ export const ChannelInput = z.object({
 
 // Update operations (for PATCH endpoints) - defined explicitly to preserve OpenAPI metadata
 export const VideoUpdateInput = z.object({
+    expectedPlaceholderTitle: z.string().max(5000).optional().describe("Save a reviewed caption suggestion only while the original placeholder titles still match"),
     title: Str({ required: false, description: "Video title" }),
     titleLocalized: z.record(z.string(), z.string()).optional().describe("Multi-language titles (e.g., {'en': 'Title', 'ar': 'العنوان'})"),
     description: Str({ required: false, description: "Video description" }),

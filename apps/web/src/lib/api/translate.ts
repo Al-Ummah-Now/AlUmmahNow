@@ -111,9 +111,14 @@ export async function resetChannelQuranEdition(channelId: string, language: stri
   return call<{ editions: ChannelQuranEdition[] }>(`/api/channels/${encodeURIComponent(channelId)}/quran-translations/${encodeURIComponent(language)}`, { method: 'DELETE' });
 }
 
-export async function captionTitleStatus(videoId: string): Promise<TranslateResult<{ ready: boolean }>> {
+export async function captionTitleStatus(videoId: string): Promise<TranslateResult<import('@al-ummah/shared-types').CaptionTitleStatus>> {
   const id = encodePathSegment(videoId);
   return id ? call(`/api/videos/${id}/captions/title-suggestion`) : { ok: false, status: 400, error: 'invalid_video_id' };
+}
+
+export async function dismissCaptionTitle(videoId: string): Promise<TranslateResult<{ dismissed: true }>> {
+  const id = encodePathSegment(videoId);
+  return id ? call(`/api/videos/${id}/captions/title-suggestion`, { method: 'DELETE' }) : { ok: false, status: 400, error: 'invalid_video_id' };
 }
 
 export async function suggestCaptionTitle(videoId: string): Promise<TranslateResult<import('@al-ummah/shared-types').TitleSuggestion>> {

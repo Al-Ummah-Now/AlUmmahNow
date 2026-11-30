@@ -25,6 +25,11 @@ export const TITLE_EXCERPT_MAX = 3000;
 export const TITLE_SUGGESTION_MAX = 160;
 export const TITLE_OUTPUT_TOKENS = 256;
 export interface TitleSuggestion { ar: string; en: string }
+export interface CaptionTitleStatus {
+  ready: boolean;
+  suggestion?: TitleSuggestion;
+  dismissed?: true;
+}
 
 export function parseTitleSuggestion(value: unknown): TitleSuggestion | null {
   const v = value as Partial<TitleSuggestion> | null;

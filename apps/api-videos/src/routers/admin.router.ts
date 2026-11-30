@@ -1,6 +1,6 @@
 import { bodyLimit } from 'hono/body-limit';
 import { hasOnlyPlaceholderTitles, parseTitleSuggestion, placeholderTitleSnapshot, TITLE_SUGGESTION_MAX } from '@al-ummah/shared-types';
-import { suggestCaptionTitle, titleCaptionSource, TITLE_REQUEST_BYTES } from '../lib/translate/title-suggestion';
+import { readVideoTitleSuggestion, saveVideoTitleSuggestion, suggestCaptionTitle, titleCaptionSource, TITLE_REQUEST_BYTES } from '../lib/translate/title-suggestion';
 import { TranslateHttpError, type InlineTranslateEnv } from '../lib/translate/inline';
 /**
  * /internal/admin/* — platform content management for admin-api.
@@ -515,7 +515,17 @@ app.post('/import/title-suggestion', bodyLimit({ maxSize: TITLE_REQUEST_BYTES })
 		const video = await new R2Repository<VideoObject>(c.env.videos as R2Bucket).getObject(input.videoId);
 		if (!video || video.isDeleted || video.channelId !== input.channelId) throw new admin.AdminError(404, 'video_not_found');
 		if (!hasOnlyPlaceholderTitles(video.title, video.titleLocalized)) throw new admin.AdminError(409, 'title_changed');
-		if (!excerpt && c.env.subtitles) excerpt = await titleCaptionSource(c.env.subtitles as R2Bucket, video.id);
+		const subtitles = c.env.subtitles as R2Bucket | undefined;
+		if (subtitles) {
+			const scope = `staff:${adminId}`;
+			const saved = await readVideoTitleSuggestion(subtitles, video.id, async () => null);
+			if (saved && 'suggestion' in saved) return ok(c, saved.suggestion);
+			if (!excerpt) excerpt = await titleCaptionSource(subtitles, video.id);
+			const answer = await suggestCaptionTitle(env, scope, excerpt ?? '');
+			const stored = await saveVideoTitleSuggestion(subtitles, video.id, answer);
+			// Tools can review an answer for itself without restoring a dismissed Studio badge.
+			return ok(c, 'suggestion' in stored ? stored.suggestion : answer);
+		}
 	}
 	return ok(c, await suggestCaptionTitle(env, `staff:${adminId}`, excerpt ?? ''));
 });

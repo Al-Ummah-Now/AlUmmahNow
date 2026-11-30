@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { VideoObject } from '@/interfaces';
 
 let mockLang: 'en' | 'ar' = 'en';
@@ -11,6 +11,13 @@ jest.mock('@/hooks/useLanguage', () => ({
     const ar = jest.requireActual('@/lib/i18n/translations/ar').AR_TRANSLATIONS;
     return { t: mockLang === 'ar' ? ar : en, lang: mockLang, isRTL: mockLang === 'ar' };
   },
+}));
+
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock('@/lib/api/translate-client', () => ({
+  captionTitleStatus: jest.fn(),
+  dismissCaptionTitle: jest.fn(async () => ({ ok: true, data: { dismissed: true } })),
+  suggestCaptionTitle: jest.fn(),
 }));
 
 jest.mock('@/hooks/useFeatures', () => ({
@@ -133,5 +140,61 @@ describe('VideoEdit offline downloads toggle (E14-S5)', () => {
     expect(fieldset.textContent).toContain('المرئي');
     expect(fieldset.textContent).not.toContain('فيديو');
     expect((screen.getByTestId('video-edit-allow-downloads') as HTMLInputElement).checked).toBe(false);
+  });
+});
+
+
+describe('VideoEdit in Studio', () => {
+  const suggestion = { en: 'Explanation of the Book of Zakah', ar: 'شرح كتاب الزكاة' };
+  const video = { ...baseVideo, title: 'Untitled', titleLocalized: {} };
+  const props = {
+    video,
+    userId: 'u-1',
+    channelId: 'ch-1',
+    studio: { titleStatus: { ready: true, suggestion }, playlistAction: <button>Add to playlist</button>, onReviewChange: jest.fn() },
+  };
+
+  beforeEach(() => {
+    mockFeatures = { offlineDownloads: false, aiCategorySuggest: false };
+    mockUpdateVideo.mockReset();
+    mockUpdateVideo.mockResolvedValue({ success: true, result: { video: baseVideo } });
+    props.studio.onReviewChange.mockClear();
+  });
+
+  it.each(['en', 'ar'] as const)('shows suggestions beside the matching inputs and keeps Save separate (%s)', async (locale) => {
+    mockLang = locale;
+    render(<VideoEdit {...props} />);
+    const bar = within(screen.getByTestId('studio-edit-actions'));
+    const save = bar.getByTestId('video-edit-save');
+    expect(save).toBeDisabled();
+    expect(bar.queryByText('Add to playlist')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add to playlist' })).toBeInTheDocument();
+    for (const language of ['en', 'ar'] as const) {
+      const column = within(screen.getByTestId(`video-edit-title-pair-${language}`));
+      expect(column.getByTestId(`video-edit-title-${language}`)).toHaveAttribute('lang', language);
+      expect(column.getByText(suggestion[language])).toHaveAttribute('lang', language);
+    }
+    expect(screen.getByTestId('video-edit-title-en')).toHaveValue('Untitled');
+    expect(mockUpdateVideo).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: locale === 'en' ? 'Accept title' : 'قبول العنوان' }));
+    expect(screen.getByTestId('video-edit-title-en')).toHaveValue(suggestion.en);
+    expect(bar.getByTestId('video-edit-unsaved')).toBeVisible();
+    expect(mockUpdateVideo).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    await waitFor(() => expect(mockUpdateVideo).toHaveBeenCalledWith(video.id, expect.objectContaining({
+      expectedPlaceholderTitle: expect.any(String),
+      titleLocalized: suggestion,
+    }), { channelId: 'ch-1' }));
+  });
+
+  it('dismisses a saved suggestion without editing either title', async () => {
+    mockLang = 'en';
+    render(<VideoEdit {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss suggestion' }));
+    await waitFor(() => expect(props.studio.onReviewChange).toHaveBeenCalledWith(false));
+    expect(screen.queryByText(suggestion.en)).toBeNull();
+    expect(screen.getByTestId('video-edit-title-en')).toHaveValue('Untitled');
+    expect(screen.getByTestId('video-edit-save')).toBeDisabled();
   });
 });

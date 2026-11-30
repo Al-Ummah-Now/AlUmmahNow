@@ -20,6 +20,7 @@ import { statusPageUrl } from '@/lib/navigation/destinations';
 import { getEnvironment } from '@/lib/runtime-config';
 import { IdentityTour } from '@/components/help/IdentityTour';
 import { useFeatures } from '@/hooks/useFeatures';
+import { isStudioVideoEditPath } from '@/lib/studio/links';
 import { CREDITS_COPY } from '@/lib/credits/copy';
 
 const L = {
@@ -34,6 +35,7 @@ interface Item { label: string; href: string; icon: LucideIcon; tab?: boolean; h
 export function AppShell() {
   const { t, lang, oppositeLanguage } = useLanguage();
   const pathname = usePathname() ?? '';
+  const focusedVideoEdit = isStudioVideoEditPath(pathname);
   const router = useRouter();
   const params = useSearchParams();
   const { resolvedTheme, setTheme } = useTheme();
@@ -129,7 +131,7 @@ export function AppShell() {
         <HeaderEnvBadge environment={environment} lang={lang} />
         <div className="aun-header-primary ah-primary"><HeaderSearch /></div>
         <div className="aun-header-tools ah-end">
-          <UploadAction />
+          {!focusedVideoEdit && <UploadAction />}
           <NotificationBell dir={rtl ? 'rtl' : 'ltr'} />
           <HeaderLangButton lang={lang} href={langHref} onClick={switchLanguage} />
           <HeaderModeButton lang={lang} dark={dark} onClick={() => setTheme(dark ? 'light' : 'dark')} />
@@ -170,12 +172,12 @@ export function AppShell() {
 
       {/* Phone tab bar. Below 640px it also carries Upload (centre) and More (the drawer), which leave the header
           there so that language, light/dark and the account fit beside the logo (docs/design/NAV.md "Phone") */}
-      <nav className="tabbar" aria-label={c.browse}>
+      {!focusedVideoEdit && <nav className="tabbar" aria-label={c.browse}>
         {tabs.slice(0, 2).map(tab)}
         <UploadAction variant="tab" />
         {tabs.slice(2).map(tab)}
         <button type="button" className="tb tb-phone" aria-expanded={open} data-testid="nav-more-tab" onClick={() => setOpen(!open)}><Menu aria-hidden="true" /><span>{c.more}</span></button>
-      </nav>
+      </nav>}
     </div>
   );
 }

@@ -50756,6 +50756,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "expectedPlaceholderTitle": {
+                    "type": "string",
+                    "maxLength": 5000,
+                    "description": "Save a reviewed caption suggestion only while the original placeholder titles still match"
+                  },
                   "title": {
                     "type": "string",
                     "description": "Video title"
@@ -64046,7 +64051,7 @@
         "tags": [
           "Captions"
         ],
-        "summary": "Check for captions for a placeholder title",
+        "summary": "Read the saved title suggestion or check for captions",
         "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).",
         "operationId": "get_CaptionTitleStatus",
         "parameters": [
@@ -64062,7 +64067,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Caption readiness",
+            "description": "Title review and caption readiness",
             "content": {
               "application/json": {
                 "schema": {
@@ -64079,6 +64084,29 @@
                       "properties": {
                         "ready": {
                           "type": "boolean"
+                        },
+                        "suggestion": {
+                          "type": "object",
+                          "properties": {
+                            "ar": {
+                              "type": "string",
+                              "maxLength": 160
+                            },
+                            "en": {
+                              "type": "string",
+                              "maxLength": 160
+                            }
+                          },
+                          "required": [
+                            "ar",
+                            "en"
+                          ]
+                        },
+                        "dismissed": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
                         }
                       },
                       "required": [
@@ -64232,6 +64260,63 @@
                       "required": [
                         "ar",
                         "en"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Captions"
+        ],
+        "summary": "Dismiss a saved title suggestion",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).",
+        "operationId": "delete_CaptionTitleDismiss",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "required": true,
+            "name": "videoId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Suggestion dismissed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "dismissed": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        }
+                      },
+                      "required": [
+                        "dismissed"
                       ]
                     }
                   },
