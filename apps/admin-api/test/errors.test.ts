@@ -418,6 +418,18 @@ describe('retry runner', () => {
     const ok = await runRetry(env({ VIDEOS }), { kind: 'service', service: 'api-videos', path: '/internal/playlist-adds/retry', body: { videoId: 'v1', playlistId: 'p1' } }, '1');
     assert.equal(ok.status, 'resolved');
     assert.deepEqual(calls, [{ url: 'https://api-videos.internal/internal/playlist-adds/retry', body: '{"videoId":"v1","playlistId":"p1"}' }]);
+    const transcode = { kind: 'service', service: 'api-videos', path: '/internal/media/retry', body: { ids: ['video-id'] } } as const;
+    assert.deepEqual(retrySitePermissions(transcode), ['media:manage']);
+    for (const queued of [true, false]) {
+      const retry = { fetch: async (url: string, init: RequestInit) => {
+        assert.equal(new URL(url).pathname, transcode.path);
+        assert.deepEqual(JSON.parse(String(init.body)), { ids: ['video-id'], onlyFailed: true });
+        return Response.json({ result: { results: [{ videoId: 'video-id', queued, why: queued ? undefined : 'error' }] } });
+      } } as unknown as Fetcher;
+      const result = await runRetry(env({ VIDEOS: retry }), transcode, '1');
+      assert.equal(result.status, queued ? 'resolved' : 'open');
+    }
+
     const refused = await runRetry(env({ VIDEOS }), { kind: 'service', service: 'api-videos', path: '/internal/admin/videos/delete' }, '1');
     assert.equal(refused.ok, false);
     assert.equal(calls.length, 1);

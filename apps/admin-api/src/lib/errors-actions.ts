@@ -63,7 +63,7 @@ export const SERVICE_RETRIES: Record<string, { binding: keyof AdminBindings; pat
   // A social import sync that gave up runs again (api-videos lib/importSources/job.ts, wiki TOOLS-ADMIN
   // TA-9); its Retry also needs import_sources:manage (retrySitePermissions).
   // Never a CSAM path: those retry from the case page, super admins only (docs/specs/CSAM-RESPONSE.md)
-  'api-videos': { binding: 'VIDEOS', paths: ['/internal/playlist-adds/retry', '/internal/captions/jobs/retry', '/internal/media/health/check', '/internal/channel-comments/retry', '/internal/youtube-import/retry', '/internal/account-events/retry', '/internal/media/backfill/items/retry', '/internal/media/backfill/removals/retry', '/internal/social/deliveries/retry', '/internal/media/troubleshoot/retry-now', '/internal/media/troubleshoot/jobs/retry', '/internal/audio-tracks/retry', '/internal/billing/jobs/retry', '/internal/support/jobs/retry', '/internal/discovery/rank', '/internal/community/cards/retry', '/internal/admin/import/attach/retry', '/internal/admin/import/sources/retry'] },
+  'api-videos': { binding: 'VIDEOS', paths: ['/internal/playlist-adds/retry', '/internal/captions/jobs/retry', '/internal/media/health/check', '/internal/media/retry', '/internal/channel-comments/retry', '/internal/youtube-import/retry', '/internal/account-events/retry', '/internal/media/backfill/items/retry', '/internal/media/backfill/removals/retry', '/internal/social/deliveries/retry', '/internal/media/troubleshoot/retry-now', '/internal/media/troubleshoot/jobs/retry', '/internal/audio-tracks/retry', '/internal/billing/jobs/retry', '/internal/support/jobs/retry', '/internal/discovery/rank', '/internal/community/cards/retry', '/internal/admin/import/attach/retry', '/internal/admin/import/sources/retry'] },
 };
 
 /**
@@ -74,7 +74,9 @@ export const SERVICE_RETRIES: Record<string, { binding: keyof AdminBindings; pat
  */
 /** Site permissions a Retry needs on top of errors:manage: a social import sync only for whoever manages sources (super admins). */
 export function retrySitePermissions(spec: NeedsActionRetry | null): Permission[] {
-  return spec?.kind === 'service' && spec.service === 'api-videos' && spec.path === '/internal/admin/import/sources/retry' ? ['import_sources:manage'] : [];
+  if (spec?.kind !== 'service' || spec.service !== 'api-videos') return [];
+  if (spec.path === '/internal/media/retry') return ['media:manage'];
+  return spec.path === '/internal/admin/import/sources/retry' ? ['import_sources:manage'] : [];
 }
 
 const ALL_BILLING: AdminContentPermission[] = ['billing:read', 'billing:manage', 'billing:refund', 'billing:providers'];
@@ -298,11 +300,19 @@ export async function runRetry(env: AdminBindings, spec: NeedsActionRetry | null
     const service = env[target.binding] as Fetcher | undefined;
     if (!service?.fetch) return { ok: false, status: 'open', result: `Service ${spec.service} is not bound to admin-api` };
     const key = await resolveKey(env.INTERNAL_API_KEY);
+    const transcode = spec.service === 'api-videos' && spec.path === '/internal/media/retry';
     const res = await service.fetch(`https://${spec.service}.internal${spec.path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-API-Key': key },
-      body: JSON.stringify(spec.body ?? {}),
+      body: JSON.stringify(transcode ? { ...spec.body, onlyFailed: true } : spec.body ?? {}),
     });
+    if (res.ok && transcode) {
+      const decoded = await res.json<{ result?: { results?: { queued: boolean; why?: string }[] } }>();
+      const item = decoded.result?.results?.[0];
+      if (item?.queued) return { ok: true, status: 'resolved', result: 'Transcode queued' };
+      if (item?.why === 'no longer failed') return { ok: true, status: 'resolved', result: 'The transcode is no longer failed' };
+      return { ok: false, status: 'open', result: item?.why ?? 'Could not queue the transcode' };
+    }
     const text = (await res.text().catch(() => '')).slice(0, 200);
     if (res.ok) return { ok: true, status: 'resolved', result: `${spec.service} ${spec.path}: ${res.status}` };
     // 404 from a replay: the stored item is gone, nothing more to retry

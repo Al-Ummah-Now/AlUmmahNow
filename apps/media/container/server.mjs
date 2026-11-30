@@ -33,8 +33,8 @@ import { ENVELOPE_RATE, MATCH_FRAME_SIZE, avcCodec, contentMatches, envelope, fr
 import { audioFailure, audioStreams, folderUploadOrder, masterVariants, normaliseArgs, packageMaster, splitRungArgs, TRACK_FILE, trackHlsArgs } from './audio.mjs';
 import { audioArgs, captionAudioManifestFor, frameInterval, frameTimes, framesArgs, manifestFor, reviewVariant, thinFrames } from './review.mjs';
 
-const PORT = 8080;
-const WORK = '/tmp/work';
+const PORT = Number(process.env.TRANSCODER_PORT ?? 8080);
+const WORK = process.env.TRANSCODER_WORK_DIR ?? '/tmp/work';
 const CHUNK = 64 * 1024 * 1024;
 const UPLOAD_CONCURRENCY = 6;
 /** Bunny file the current job's source came from (x-media-source from the Worker) */
@@ -51,6 +51,16 @@ let sourceBytesSoFar = 0;
 let sourceFacts = null;
 /** Per-rung state of the current job (null before the probe) */
 let tracker = null;
+let stderr = '';
+const stderrLines = () => stderr.split('\n').filter((line) => line.trim()).slice(-20);
+function diagnostics() {
+	return {
+		stage: stage.name,
+		...(stage.detail ? { stageDetail: stage.detail } : {}),
+		source: { ...(sourceFile ? { file: sourceFile } : {}), bytes: sourceBytesSoFar },
+		stderrTail: stderrLines(),
+	};
+}
 function setStage(name, detail) {
 	stage = { name, detail };
 }
@@ -158,16 +168,17 @@ function run(cmd, args, onLine, timeoutMs) {
 		});
 		p.stderr.on('data', (d) => {
 			tail = (tail + d.toString()).slice(-4000);
+			stderr = tail;
 		});
 		p.on('error', (e) => {
 			if (timer) clearTimeout(timer);
 			reject(e);
 		});
-		p.on('close', (code) => {
+		p.on('close', (code, signal) => {
 			if (timer) clearTimeout(timer);
 			if (code === 0) resolve(stdout);
-			else if (timedOut) reject(Object.assign(new Error(`${cmd} timed out after ${timeoutMs} ms`), { timedOut: true }));
-			else reject(Object.assign(new Error(`${cmd} exited ${code}`), { stderrTail: tail.split('\n').filter((l) => l.trim()).slice(-20), exitCode: code }));
+			else if (timedOut) reject(Object.assign(new Error(`${cmd} timed out after ${timeoutMs} ms`), { timedOut: true, stderrTail: stderrLines() }));
+			else reject(Object.assign(new Error(signal ? `${cmd} killed by ${signal}` : `${cmd} exited ${code}`), { stderrTail: stderrLines(), exitCode: code, stopReason: signal ?? undefined }));
 		});
 	});
 }
@@ -523,7 +534,7 @@ async function runRemux(job) {
 async function runJob(job) {
 	let remote;
 	try {
-		await runTranscode(job, async () => {
+		return await runTranscode(job, async () => {
 			const original = await largeOriginal();
 			if (!original) return null;
 			remote = await openOriginalInput(original);
@@ -543,11 +554,6 @@ async function runTranscode(job, openRemote) {
 
 	current.status = 'downloading';
 	setStage('fetch_source');
-	sourceFile = undefined;
-	sourceBytesSoFar = 0;
-	sourceFacts = null;
-	tracker = null;
-	setStage('start');
 	const reader = new SourceFacts();
 	const remote = await openRemote();
 	const src = remote?.url ?? localSource;
@@ -815,7 +821,7 @@ async function runAudioPackage(job) {
 	return { master, trackIds: tracks.map((t) => t.id) };
 }
 
-/** What /status and /jobs may answer: no error text. */
+/** The Worker can recover the terminal event or the last diagnostic snapshot from /status. */
 function publicState(c) {
 	return { jobId: c.jobId, status: c.status, progress: c.progress, startedAt: c.startedAt, ...(c.result ? { result: c.result } : {}) };
 }
@@ -826,8 +832,9 @@ const server = createServer(async (req, res) => {
 		res.end(JSON.stringify(body));
 	};
 	if (req.url === '/health') return send(200, { ok: true });
-	// Status without the error text: the failure reason goes to the Worker in the 'failed' event only
-	if (req.url === '/status') return send(200, current ? publicState(current) : { status: 'idle' });
+	if (req.url === '/status') return send(200, current
+		? { ...publicState(current), ...(current.failedEvent ? { failedEvent: current.failedEvent } : { diagnostics: diagnostics() }) }
+		: { status: 'idle' });
 	if (req.url === '/jobs' && req.method === 'POST') {
 		const job = await readJobJson(req);
 		if (!job) return send(400, { error: 'bad job' });
@@ -835,41 +842,46 @@ const server = createServer(async (req, res) => {
 		if (current && current.jobId === job.jobId) return send(200, publicState(current));
 		if (current && ['downloading', 'transcoding', 'uploading'].includes(current.status)) return send(409, { error: 'busy', current: publicState(current) });
 		current = { jobId: job.jobId, status: 'starting', progress: 0, startedAt: Date.now() };
+		setStage('start');
+		stderr = '';
+		sourceFile = undefined;
+		sourceBytesSoFar = 0;
+		sourceFacts = null;
+		tracker = null;
 		send(202, publicState(current));
-		runJob(job).then(
-			async (result) => {
-				current.status = 'ready';
-				current.progress = 1;
-				current.result = result; // the watchdog completes the job from /status if the event was lost
-				log('ready', { totalMs: result.timings.totalMs, bytes: result.bytes });
-				await event({ type: 'ready', jobId: job.jobId, result });
-			},
-			async (error) => {
-				current.status = 'failed';
-				const diskFull = error?.code === 'ENOSPC' || error?.stderrTail?.some((line) => /No space left on device/i.test(line));
-				current.error = diskFull
-					? 'The transcoder ran out of disk space. Use a smaller source or shorter clips and import again.'
-					: String(error?.message || error);
-				tracker?.fail();
-				log('failed', { error: current.error });
-				await event({
-					type: 'failed',
-					jobId: job.jobId,
-					error: current.error,
-					fatal: !!error?.fatal,
-					...(tracker ? { rungs: tracker.snapshot() } : {}),
-					...(sourceFacts ? { sourceFacts } : {}),
-					failure: {
-						stage: stage.name,
-						...(stage.detail ? { stageDetail: stage.detail } : {}),
-						elapsedMs: Date.now() - current.startedAt,
-						source: { ...(sourceFile ? { file: sourceFile } : {}), bytes: sourceBytesSoFar },
-						...(error?.exitCode !== undefined ? { exitCode: error.exitCode } : {}),
-						...(Array.isArray(error?.stderrTail) ? { stderrTail: error.stderrTail } : {}),
-					},
-				});
-			},
-		);
+		void runJob(job).then(async (result) => {
+			// Read the result before committing the ready state. Exceptions in completion are
+			// handled by the same rejection handler as an encode failure.
+			log('ready', { totalMs: result.timings.totalMs, bytes: result.bytes });
+			current.status = 'ready';
+			current.progress = 1;
+			current.result = result;
+			await event({ type: 'ready', jobId: job.jobId, result });
+		}).catch(async (error) => {
+			const diskFull = error?.code === 'ENOSPC' || error?.stderrTail?.some((line) => /No space left on device/i.test(line));
+			const message = diskFull
+				? 'The transcoder ran out of disk space. Use a smaller source or shorter clips and import again.'
+				: errorReason(error);
+			tracker?.fail();
+			current.status = 'failed';
+			current.failedEvent = {
+				type: 'failed',
+				jobId: job.jobId,
+				error: message,
+				fatal: !!error?.fatal,
+				...(tracker ? { rungs: tracker.snapshot() } : {}),
+				...(sourceFacts ? { sourceFacts } : {}),
+				failure: {
+					...diagnostics(),
+					elapsedMs: Date.now() - current.startedAt,
+					...(Number.isInteger(error?.exitCode) ? { exitCode: error.exitCode } : {}),
+					...(error?.stopReason ? { stopReason: error.stopReason } : {}),
+					...(Array.isArray(error?.stderrTail) ? { stderrTail: error.stderrTail } : {}),
+				},
+			};
+			log('failed', { error: message, stage: stage.name });
+			await event(current.failedEvent);
+		});
 		return;
 	}
 	if (req.url === '/remux' && req.method === 'POST') {
@@ -1005,4 +1017,4 @@ const server = createServer(async (req, res) => {
 	send(404, { error: 'not found' });
 });
 
-server.listen(PORT, () => log('listening', { port: PORT }));
+server.listen(PORT, () => log('listening', { port: server.address().port }));

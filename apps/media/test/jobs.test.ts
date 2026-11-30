@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TranscodeJobMessage } from '@al-ummah/shared-types';
-import { ATTEMPT_LIMIT_MS, containerSeconds, hasWatchdogDue, INFRA_RETRY_LIMIT, isInfraFailure, keyAllowed, SELFTEST_MAX_DAY_RUNS, SELFTEST_MAX_RUNS, SELFTEST_MIN_GAP_MS, selfTestDue, selfTestRuns, START_MAX_DELIVERIES, startFailureReason, startRetry, LAUNCH_LIMIT_MS, launchLost, MAX_ATTEMPTS, newJob, onFailure, onMessage, onProgressEvent, PROGRESS_REPORT_MS, SILENCE_LIMIT_MS, stagedKey, watchdogVerdict } from '../src/jobs';
+import { ATTEMPT_LIMIT_MS, containerSeconds, hasWatchdogDue, INFRA_RETRY_LIMIT, isInfraFailure, describeContainerStop, keyAllowed, SELFTEST_MAX_DAY_RUNS, SELFTEST_MAX_RUNS, SELFTEST_MIN_GAP_MS, selfTestDue, selfTestRuns, START_MAX_DELIVERIES, startFailureReason, startRetry, LAUNCH_LIMIT_MS, launchLost, MAX_ATTEMPTS, newJob, onFailure, onMessage, onProgressEvent, PROGRESS_REPORT_MS, SILENCE_LIMIT_MS, stagedKey, watchdogVerdict } from '../src/jobs';
 
 const msg = (over: Partial<TranscodeJobMessage> = {}): TranscodeJobMessage => ({
 	kind: 'transcode',
@@ -190,6 +190,12 @@ describe('start retries (a job that could not start)', () => {
 });
 
 describe('platform failures do not use up attempts', () => {
+	it('records termination signals and treats SIGKILL as possible, unconfirmed memory exhaustion', () => {
+		assert.equal(describeContainerStop(137, 'runtime_signal'), 'runtime_signal (SIGKILL; possible memory limit)');
+		assert.equal(describeContainerStop(143, 'runtime_signal'), 'runtime_signal (SIGTERM)');
+		assert.equal(describeContainerStop(1, 'exit'), 'exit (code 1)');
+	});
+
 	const job = newJob(msg(), 0);
 	it('a deploy SIGTERM, a lost launch or a restarted container retries in 15 s and keeps the attempt', () => {
 		assert.equal(isInfraFailure('container_stopped', 143), true);

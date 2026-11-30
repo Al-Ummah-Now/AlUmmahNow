@@ -96,6 +96,7 @@ export interface MediaEnv {
 	MEDIA_PRIVATE?: R2Bucket;
 	/** al-ummah-now-transcode[-env]: jobs for apps/media. Unbound = no dual write. */
 	TRANSCODE_QUEUE?: Queue;
+	ADMIN_JOBS_QUEUE?: Queue;
 	/** Carries media-move messages (same consumer as the processing loop) */
 	PROCESSING_CHECK_QUEUE?: Queue;
 	MEDIA_SIGN_KEY?: SecretLike;
@@ -292,7 +293,7 @@ export async function enqueueTranscode(
 	env: MediaEnv,
 	videoId: string,
 	reason: TranscodeJobMessage['reason'],
-	opts: { force?: boolean; now?: Date; uploaderId?: string } = {},
+	opts: { force?: boolean; onlyFailed?: boolean; now?: Date; uploaderId?: string } = {},
 ): Promise<{ queued: boolean; why?: string; jobId?: string }> {
 	try {
 		if (!env.TRANSCODE_QUEUE) return { queued: false, why: 'transcode queue not bound' };
@@ -311,13 +312,26 @@ export async function enqueueTranscode(
 		const review = reason === 'upload' ? await reviewExtractionFor(env as never) : undefined;
 		let message: TranscodeJobMessage | null = null;
 		let replacing = false;
+		let failedState: VideoR2State | undefined;
 		let why: string | undefined;
 		await repo(env).updateObject(videoId, (video) => {
 			message = null;
 			replacing = false;
+			failedState = undefined;
 			why = undefined;
-			const r2 = video.r2;
-			if (r2 && !opts.force && (r2.status === 'queued' || r2.status === 'transcoding' || r2.status === 'ready')) {
+		const r2 = video.r2;
+		if (opts.onlyFailed && r2?.status !== 'failed') {
+			why = 'no longer failed';
+			return false;
+		}
+		if (opts.onlyFailed) {
+				if (!r2?.previous && (isSourceChangedError(r2?.error) || (video as SoleCopyVideo).processingIssue?.code)) {
+					why = 'a replacement source is needed';
+					return false;
+				}
+				failedState = r2;
+			}
+		if (r2 && !opts.force && (r2.status === 'queued' || r2.status === 'transcoding' || r2.status === 'ready')) {
 				why = `already ${r2.status}`;
 				return false;
 			}
@@ -369,7 +383,15 @@ export async function enqueueTranscode(
 		try {
 			await env.TRANSCODE_QUEUE.send(sent);
 		} catch (error) {
-			if (replacing) await applyJobEvent(env, undefined, {
+			if (failedState) {
+				const failed = failedState;
+				await repo(env).updateObject(videoId, (video) => {
+					if (video.r2?.jobId !== sent.jobId || video.r2.status !== 'queued') return false;
+					video.r2 = failed;
+					refreshR2Provider(video);
+					return true;
+				});
+			} else if (replacing) await applyJobEvent(env, undefined, {
 				type: 'failed', videoId, jobId: sent.jobId, at: new Date().toISOString(), attempt: 0, final: true, error: 'Could not queue the R2 transcode',
 			});
 			throw error;
@@ -441,7 +463,8 @@ export function failureDetails(ev: Pick<TranscodeJobEvent, 'videoId' | 'jobId' |
 	const err = scrubMediaText(ev.error ?? 'failed', 200);
 	const stage = f ? STAGE_LABELS[f.stage] ?? f.stage : 'unknown stage';
 	const secs = f ? Math.round(f.elapsedMs / 1000) : null;
-	const summary = `Failed while ${stage}${f?.stageDetail ? ` (${f.stageDetail})` : ''}: ${err} (attempt ${f?.attempt ?? ev.attempt}${secs !== null ? `, after ${secs} s` : ''})`;
+	const cause = err === 'container_stopped' && f?.stopReason ? `${err} (${f.stopReason})` : err;
+	const summary = `Failed while ${stage}${f?.stageDetail ? ` (${f.stageDetail})` : ''}: ${cause} (attempt ${f?.attempt ?? ev.attempt}${secs !== null ? `, after ${secs} s` : ''})`;
 	const mb = f?.source?.bytes !== undefined ? `${(f.source.bytes / 1048576).toFixed(1)} MB` : 'unknown size';
 	const facts = sanitizeSourceFacts(ev.sourceFacts);
 	const lines = [
@@ -697,6 +720,12 @@ export async function applyJobEvent(
 		return true;
 	});
 	if (!saved) return { applied: false, why: 'video not found' };
+	if (ev.type === 'ready' && (!why || why === 'already ready') && (saved as SoleCopyVideo).uploadStatus === 'ready') {
+		const { resumeImportAttachments } = await import('../admin/importAttach');
+		await resumeImportAttachments(env, ev.videoId).catch((error) =>
+			logger.warn('[Media] Could not resume import sidecars', { videoId: ev.videoId, error: String(error) }),
+		);
+	}
 	if (why) {
 		if (why === 'already ready' && ev.type === 'ready') {
 			await Promise.all((saved.r2?.retired ?? []).map((r) => queueRetiredRendition(env, saved, r)));
@@ -760,7 +789,7 @@ export async function applyJobEvent(
 			// The same bytes fail the same way
 			...(!saved.r2?.previous && (changed || issueCodeOf(ev).code)
 				? {}
-				: { retry: { kind: 'service' as const, service: 'api-videos', path: '/internal/media/retry', body: { ids: [ev.videoId] } }, retryLabel: 'Transcode again' }),
+				: { retry: { kind: 'service' as const, service: 'api-videos', path: '/internal/media/retry', body: { ids: [ev.videoId], onlyFailed: true } }, retryLabel: 'Transcode again' }),
 			extra: details.extra,
 		});
 	}

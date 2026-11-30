@@ -4,9 +4,10 @@ import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { VideoFailure } from '@al-ummah/shared-types';
 import { markProcessingFailed, syncProcessing } from '@/lib/api/admin';
-import { retryFailed } from '@/lib/retry-failed';
+import { retryAllFailedTranscodes, retryFailed } from '@/lib/retry-failed';
 import { resolutionsLabel } from '@/lib/resolution-label';
 import { FailureWhy } from '@/components/content/failure';
+import { useConfirm } from '@/components/content/actions';
 import { useRetryConfirm } from '@/components/content/failure-retry';
 import { R2Badge } from '@/components/content/r2';
 import type { ActionResult } from '@/lib/api/errors';
@@ -40,6 +41,7 @@ export function ProcessingTable({ rows, failures }: { rows: ProcessingVideoRow[]
   const [reason, setReason] = useState('');
 
   const { mayRetry, dialog } = useRetryConfirm(failures);
+  const { confirm, dialog: retryAllDialog } = useConfirm();
   const chosen = [...selected];
   const allSelected = rows.length > 0 && selected.size === rows.length;
   const titleOf = (id: string) => rows.find((r) => r.id === id)?.title || id;
@@ -84,13 +86,27 @@ export function ProcessingTable({ rows, failures }: { rows: ProcessingVideoRow[]
       router.refresh();
     });
 
-  const retry = async () =>
-    (await mayRetry(chosen)) &&
-    run('retry', () => retryFailed(chosen, failures, new Set(rows.filter((r) => r.r2Status === 'failed').map((r) => r.id))), () => {
-      setNotice(t('processing.retried', { count: chosen.length }));
+  const retry = async (ids: string[]) =>
+    (await mayRetry(ids)) &&
+    run('retry', () => retryFailed(ids, failures, new Set(rows.filter((r) => r.r2Status === 'failed').map((r) => r.id))), () => {
+      setNotice(t('processing.retried', { count: ids.length }));
       setSelected(new Set());
       router.refresh();
     });
+
+  const retryAll = async () => {
+    if (!(await confirm({
+      title: t('processing.retryAllR2'),
+      body: t('processing.retryAllR2Confirm'),
+      confirmLabel: t('processing.retryAllR2'),
+      testId: 'processing-retry-all-confirm',
+    }))) return;
+    await run('retryAll', retryAllFailedTranscodes, ({ queued, skipped }) => {
+      setNotice(t('processing.retryAllR2Result', { queued, skipped }));
+      setSelected(new Set());
+    });
+    router.refresh();
+  };
 
   const markFailed = () =>
     run('markFailed', () => markProcessingFailed(chosen, reason.trim() || undefined), () => {
@@ -112,6 +128,7 @@ export function ProcessingTable({ rows, failures }: { rows: ProcessingVideoRow[]
   return (
     <div className="space-y-4">
       {dialog}
+      {retryAllDialog}
       {error && <ErrorAlert testId="processing-action-error">{error}</ErrorAlert>}
       {notice && (
         <p role="status" className="rounded border border-border bg-surface-2 px-4 py-3 text-fg" data-testid="processing-notice">
@@ -124,8 +141,11 @@ export function ProcessingTable({ rows, failures }: { rows: ProcessingVideoRow[]
         <button type="button" className={primaryButtonClass} disabled={!chosen.length || !!busy} onClick={startPreview} data-testid="processing-sync">
           {t('processing.sync')}
         </button>
-        <button type="button" className={secondaryButtonClass} disabled={!chosen.length || !!busy} onClick={retry} data-testid="processing-retry">
+        <button type="button" className={secondaryButtonClass} disabled={!chosen.length || !!busy} onClick={() => retry(chosen)} data-testid="processing-retry">
           {t('processing.retry')}
+        </button>
+        <button type="button" className={secondaryButtonClass} disabled={!!busy} onClick={retryAll} data-testid="processing-retry-all">
+          {t('processing.retryAllR2')}
         </button>
         <label className="flex flex-col gap-1 text-sm text-fg-muted">
           {t('processing.markFailedReason')}
@@ -201,6 +221,11 @@ export function ProcessingTable({ rows, failures }: { rows: ProcessingVideoRow[]
                     <FailureWhy failure={failures[row.id]} t={t} className="mt-2" />
                   ) : (
                     row.processingIssue && <div className="mt-1 text-fg font-medium">{t(ISSUE_LABEL[row.processingIssue.kind])}</div>
+                  )}
+                  {(row.r2Status === 'failed' || row.uploadStatus === 'failed') && (
+                    <button type="button" className={`${secondaryButtonClass} mt-2`} disabled={!!busy} onClick={() => retry([row.id])} data-testid="processing-retry-video">
+                      {t('processing.retryOne')}
+                    </button>
                   )}
                 </td>
                 <td className={tdClass}>

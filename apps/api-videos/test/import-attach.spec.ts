@@ -7,7 +7,9 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AdminJob } from '@al-ummah/shared-types';
-import { ATTACH_MAX_WAITS, ATTACH_WAIT_SECONDS, runImportAttach, validateSidecars } from '../src/lib/admin/importAttach';
+import { ATTACH_MAX_WAITS, ATTACH_WAIT_SECONDS, resumeImportAttachments, runImportAttach, stageImportSidecars, validateSidecars } from '../src/lib/admin/importAttach';
+import { getJob, handleAdminJobBatch } from '../src/lib/admin/jobs';
+import { SqliteD1 } from './search-sqlite-d1';
 import { clearMediaSettingsCache } from '../src/lib/media/settings';
 import { MemoryBucket, MemoryQueue } from './helpers';
 import { attachExistingSidecar } from '../src/lib/admin/importExistingSidecar';
@@ -215,11 +217,18 @@ describe('runImportAttach', () => {
 		assert.match((res as any).result.warnings[0], /^schedule_/);
 	});
 
-	it('a failed video or a 12-hour wait throws (retry, then the Errors page); a deleted video ends quietly', async () => {
+	it('settles a terminal dependency once, waits for an active retry, and bounds the wait for an incomplete upload', async () => {
 		const failed = harness({ uploadStatus: 'failed' });
 		await failed.init({ chapters: '0:00 Intro' });
-		await assert.rejects(runImportAttach(failed.env as never, failed.job()), /failed to process/);
-		const slow = harness({});
+		const blocked = await runImportAttach(failed.env as never, failed.job());
+		assert.ok('dependencyFailed' in blocked);
+		assert.match(blocked.dependencyFailed, /failed to process/);
+		assert.ok(await failed.env.global_settings.get('admin-import/sidecars/vid-1/k.json'));
+		await failed.env.videos.put('vid-1', JSON.stringify({ ...failed.video(), r2: { status: 'queued' } }));
+		const retry = await runImportAttach(failed.env as never, failed.job({ waits: ATTACH_MAX_WAITS }));
+		assert.ok('params' in retry && !('dependencyFailed' in retry));
+		assert.equal(retry.delaySeconds, ATTACH_WAIT_SECONDS);
+		const slow = harness({ uploadStatus: 'uploading' });
 		await slow.init({ chapters: '0:00 Intro' });
 		await assert.rejects(runImportAttach(slow.env as never, slow.job({ waits: ATTACH_MAX_WAITS })), /12 hours/);
 		const gone = harness({ isDeleted: true });
@@ -228,4 +237,29 @@ describe('runImportAttach', () => {
 		assert.equal((res as any).result.skipped, 'video_deleted');
 		assert.equal(gone.env.global_settings.store.has('admin-import/sidecars/vid-1/k.json'), false);
 	});
+});
+
+it('acks an import blocked by video failure, then resumes it once without a second alert', async () => {
+	const h = harness({ uploadStatus: 'failed', duration: 50 });
+	const queue = new MemoryQueue();
+	const env = { ...h.env, SEARCH_DB: new SqliteD1(), ADMIN_JOBS_QUEUE: queue };
+	await h.init({ chapters: '0:00 Intro' });
+	const { jobId } = await stageImportSidecars(env as never, 'vid-1', { chapters: '0:00 Intro' }, ADMIN);
+	let acks = 0;
+	let alerts = 0;
+	const deliver = async (body: unknown) => handleAdminJobBatch({ messages: [{
+		body, attempts: 1, ack: () => { acks++; }, retry: () => assert.fail('dependency failure must not retry or dead-letter'),
+	}] }, env as never, { 'import.attach': (e, job) => runImportAttach(e as never, job) }, async () => { alerts++; });
+	await deliver(queue.messages[0]);
+	await deliver(queue.messages[0]);
+	assert.equal(acks, 2);
+	assert.equal(alerts, 0);
+	assert.equal((await getJob(env as never, jobId))?.status, 'failed');
+	assert.equal(queue.messages.length, 1);
+	await env.videos.put('vid-1', JSON.stringify({ ...h.video(), uploadStatus: 'ready' }));
+	await Promise.all([resumeImportAttachments(env as never, 'vid-1'), resumeImportAttachments(env as never, 'vid-1')]);
+	assert.equal(queue.messages.length, 2);
+	await deliver(queue.messages[1]);
+	assert.equal((await getJob(env as never, jobId))?.status, 'succeeded');
+	assert.equal(h.video().hasChapters, true);
 });
