@@ -75,7 +75,7 @@ interface EdgeCache {
 	match(key: string): Promise<Response | undefined>;
 	put(key: string, response: Response): Promise<void>;
 }
-const edgeCache = (): EdgeCache | null => {
+export const edgeCache = (): EdgeCache | null => {
 	const c = (globalThis as { caches?: { default?: EdgeCache } }).caches;
 	return c?.default ?? null;
 };

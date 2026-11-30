@@ -9,6 +9,7 @@
 import {
   translateTexts as translateTextsAction,
   captionTitleStatus as captionTitleStatusAction,
+  dismissCaptionTitle as dismissCaptionTitleAction,
   suggestCaptionTitle as suggestCaptionTitleAction,
   applyCaptionTitle as applyCaptionTitleAction,
   getTranslatedMetadata as getTranslatedMetadataAction,
@@ -33,5 +34,6 @@ export const setChannelQuranEdition = settleAction('setChannelQuranEdition', set
 export const resetChannelQuranEdition = settleAction('resetChannelQuranEdition', resetChannelQuranEditionAction);
 
 export const captionTitleStatus = settleAction('captionTitleStatus', captionTitleStatusAction);
+export const dismissCaptionTitle = settleAction('dismissCaptionTitle', dismissCaptionTitleAction);
 export const suggestCaptionTitle = settleAction('suggestCaptionTitle', suggestCaptionTitleAction);
 export const applyCaptionTitle = settleAction('applyCaptionTitle', applyCaptionTitleAction);

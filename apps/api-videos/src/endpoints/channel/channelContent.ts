@@ -1,6 +1,5 @@
-import { hasTitleCaptions } from '../../lib/translate/title-suggestion';
-import { readCaptionSettings } from '../../lib/captions/jobs';
-import { inlineTranslateConfigured } from '../../lib/features';
+import { readVideoTitleSuggestion } from '../../lib/translate/title-suggestion';
+import { loadChannelRecord } from '../../lib/channelAccess';
 import { Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { can, channelRoleOf, hasOnlyPlaceholderTitles, isUploadIssueCode, readReviewQueueMinutes, STUDIO_VIDEO_STATUSES, studioFailureKind, studioVideoStatus, type StudioVideoStatus } from "@al-ummah/shared-types";
@@ -138,11 +137,14 @@ export class ChannelContentList extends AuthenticatedRoute {
 
 		const candidates = items.filter((item) => hasOnlyPlaceholderTitles(item.title, item.titleLocalized));
 		const subtitles = c.env.subtitles;
-		if (subtitles && candidates.length > 0 && inlineTranslateConfigured(c.env as never, await readCaptionSettings(c.env as never))) {
+		if (subtitles && candidates.length > 0) {
+			let channel: ReturnType<typeof loadChannelRecord> | undefined;
+			const owner = async () => (await (channel ??= loadChannelRecord(c.env as never, params.id)))?.userId ?? null;
 			// Bound the extra storage reads to the current Studio page and keep failures local to the badge.
 			for (let at = 0; at < candidates.length; at += 5) {
 				await Promise.all(candidates.slice(at, at + 5).map(async (item) => {
-					if (await hasTitleCaptions(subtitles, item.id).catch(() => false)) Object.assign(item, { captionTitleReady: true });
+					const suggestion = await readVideoTitleSuggestion(subtitles, item.id, owner).catch(() => null);
+					if (suggestion && 'suggestion' in suggestion) Object.assign(item, { captionTitleReady: true });
 				}));
 			}
 		}

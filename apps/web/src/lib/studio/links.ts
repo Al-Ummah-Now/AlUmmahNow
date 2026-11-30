@@ -17,3 +17,8 @@ export function studioReuploadHref(locale: string, channelId: string, video: { i
 export function studioLiveHref(locale: string, channelId: string): string {
   return `/${locale}/studio/${encodeURIComponent(channelId)}/content/live`;
 }
+
+/** The focused editing task within a channel's Studio. */
+export function isStudioVideoEditPath(pathname: string | null): boolean {
+  return /^\/[^/]+\/studio\/[^/]+\/content\/videos\/[^/]+\/edit\/?$/.test(pathname ?? '');
+}

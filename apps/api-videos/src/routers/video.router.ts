@@ -1,4 +1,4 @@
-import { CaptionTitleApply, CaptionTitleStatus, CaptionTitleSuggest } from '../endpoints/translate/titleSuggestion';
+import { CaptionTitleApply, CaptionTitleDismiss, CaptionTitleStatus, CaptionTitleSuggest } from '../endpoints/translate/titleSuggestion';
 import { AudioTrackComplete, AudioTrackCreate, AudioTrackDelete, AudioTrackRetry, AudioTrackUpdate, AudioTracksDetect, AudioTracksList } from '../endpoints/audio/audioTracks';
 import { VideoQoe } from "../endpoints/video/videoQoe";
 import { VideoPlayback } from "../endpoints/video/videoPlayback";
@@ -108,6 +108,7 @@ videoRouter.post('/', VideoCreate);
 videoRouter.get('/:videoId/captions/title-suggestion', CaptionTitleStatus);
 videoRouter.post('/:videoId/captions/title-suggestion', CaptionTitleSuggest);
 videoRouter.put('/:videoId/captions/title-suggestion', CaptionTitleApply);
+videoRouter.delete('/:videoId/captions/title-suggestion', CaptionTitleDismiss);
 
 // AI category suggestions for the upload/edit forms (before /:id, which would match it)
 videoRouter.post('/category-suggestions', CategorySuggestionRequest);

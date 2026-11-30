@@ -1,18 +1,126 @@
 /** The video editor inside Studio (docs/specs/CREATOR-STUDIO.md §4.5). */
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './builders';
+import { CONTROL } from './media-providers';
 import { skipUntilStudioDeployed, studioOwner } from './studio';
 import { target } from './targets';
+import { expectHydrated } from './web-session';
 
-
-// Sign-in pages carry the test password: never record them
+// Sign-in pages carry the test password: never record them.
 test.use({ trace: 'off', video: 'off' });
+
+const SUGGESTION = { en: 'Explanation of the Book of Zakah', ar: 'شرح كتاب الزكاة' };
+const PLACEHOLDER = 'Untitled';
 
 test.describe('Release: Studio video editor', () => {
   test.beforeEach(skipUntilStudioDeployed);
 
-  test('gives 404 for a video that isn\'t in this channel', async ({ page }) => {
+  test('gives 404 for a video that is not in this channel', async ({ page }) => {
     const { channelId } = await studioOwner(page, 'rel-studio-editor');
     const res = await page.goto(`${target().web}/en/studio/${channelId}/content/videos/no-such-video/edit`);
     expect(res?.status()).toBe(404);
   });
+
+  for (const locale of ['en', 'ar'] as const) {
+    test(`shows a saved title in its own language field and keeps edit actions in view (${locale})`, async ({ browser, ownData }) => {
+      test.setTimeout(150_000);
+      const creator = await ownData.createCreator(browser, `studio-edit-${locale}`);
+      const channelId = creator.channelIds[0]!;
+      const video = await ownData.createVideo(creator.user, channelId, { title: PLACEHOLDER });
+      const stored = `${CONTROL}/__stack/r2/subtitles/${video.id}/title-suggestion.json`;
+      const seed = await fetch(stored, { method: 'PUT', body: JSON.stringify({ suggestion: SUGGESTION }) });
+      expect(seed.ok, await seed.text()).toBe(true);
+
+      const context = await browser.newContext({ storageState: creator.state, colorScheme: 'dark' });
+      const page = await context.newPage();
+      const list = `${target().web}/${locale}/studio/${channelId}/content/videos`;
+      const row = page.getByTestId('studio-video-row').filter({ has: page.getByTestId('studio-video-title').filter({ hasText: PLACEHOLDER }) });
+      const save = page.getByTestId('video-edit-save');
+      const back = page.getByTestId('video-edit-cancel');
+      const title = page.getByTestId('video-edit-title-en');
+      const review = page.getByTestId('caption-title-review');
+      const playlistLabel = locale === 'ar' ? 'إضافة إلى قائمة تشغيل' : 'Add to playlist';
+      try {
+        await page.setViewportSize(locale === 'ar' ? { width: 390, height: 844 } : { width: 1280, height: 900 });
+        await page.goto(list);
+        const consent = page.getByTestId('consent-banner');
+        if (await consent.isVisible()) {
+          await consent.getByRole('button', { name: locale === 'ar' ? 'رفض الكل' : 'Reject all' }).click();
+        }
+        await expect(consent).toBeHidden();
+        await expect(row.getByTestId('studio-title-ready')).toBeVisible();
+        const openEditor = async () => {
+          const edit = row.getByTestId('studio-video-title');
+          await expectHydrated(edit);
+          await edit.click();
+          await expect(save).toBeInViewport();
+        };
+        await openEditor();
+        await expect(page.locator('header.aun-header')).toBeVisible();
+        for (const id of ['studio-rail', 'studio-open-menu', 'studio-tabs', 'studio-upload', 'header-upload', 'tab-upload']) {
+          await expect(page.getByTestId(id)).toHaveCount(0);
+        }
+        await expect(save).toBeDisabled();
+        await expect(title).toHaveValue(PLACEHOLDER);
+        await expect(page.getByTestId('video-edit-title-ar')).toHaveValue('');
+        for (const language of ['en', 'ar'] as const) {
+          const field = page.getByTestId(`video-edit-title-pair-${language}`);
+          await expect(field.getByTestId(`video-edit-title-${language}`)).toHaveAttribute('lang', language);
+          await expect(field.getByTestId(`caption-title-suggestion-${language}`)).toHaveText(SUGGESTION[language]);
+        }
+        await expect(review.getByRole('button')).toHaveCount(2);
+        const playlist = page.getByRole('button', { name: playlistLabel });
+        await expect(page.getByTestId('studio-edit-actions').getByRole('button', { name: playlistLabel })).toHaveCount(0);
+        await playlist.scrollIntoViewIfNeeded();
+        await expect(save).toBeInViewport();
+        await playlist.click();
+        await expect(page.getByRole('dialog', { name: playlistLabel })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog', { name: playlistLabel })).toBeHidden();
+
+        await title.fill('A title written by the creator');
+        await expect(review).toBeHidden();
+        await expect(page.getByTestId('studio-edit-actions').getByTestId('video-edit-unsaved')).toBeVisible();
+        await expect(save).toBeEnabled();
+        await page.getByTestId('studio-video-editor').getByRole('link', { name: locale === 'ar' ? 'التحليلات' : 'Analytics' }).click();
+        await expect(page.getByTestId('leave-guard')).toBeVisible();
+        await page.getByTestId('leave-guard-cancel').click();
+        await expect(title).toHaveValue('A title written by the creator');
+        await back.click();
+        await expect(page.getByTestId('video-edit-discard')).toBeVisible();
+        await page.getByTestId('video-edit-discard-cancel').click();
+        await expect(title).toHaveValue('A title written by the creator');
+        await title.fill(PLACEHOLDER);
+
+        await review.getByRole('button', { name: locale === 'ar' ? 'قبول العنوان' : 'Accept title' }).click();
+        await expect(title).toHaveValue(SUGGESTION.en);
+        await expect(page.getByTestId('video-edit-title-ar')).toHaveValue(SUGGESTION.ar);
+        await back.click();
+        await page.getByTestId('video-edit-discard-confirm').click();
+        await expect(page).toHaveURL(list);
+
+        await openEditor();
+        await expect(title).toHaveValue(PLACEHOLDER);
+        await review.getByRole('button', { name: locale === 'ar' ? 'تجاهل الاقتراح' : 'Dismiss suggestion' }).click();
+        await expect(review).toBeHidden();
+        await back.click();
+        await expect(page).toHaveURL(list);
+        await expect(row.getByTestId('studio-title-ready')).toHaveCount(0);
+        await page.reload();
+        await expect(row).toBeVisible();
+        await expect(row.getByTestId('studio-title-ready')).toHaveCount(0);
+        await openEditor();
+        await expect(review).toHaveCount(0);
+        await expect(title).toHaveValue(PLACEHOLDER);
+
+        // Upload remains a separate flow with its own dropzone and Studio return.
+        await page.goto(`${target().web}/${locale}/upload?channel=${channelId}`);
+        await expect(page.getByTestId('upload-dropzone')).toBeVisible();
+        await expect(page.getByTestId('studio-edit-actions')).toHaveCount(0);
+      } finally {
+        await context.close();
+        await fetch(stored, { method: 'DELETE' });
+      }
+    });
+  }
 });

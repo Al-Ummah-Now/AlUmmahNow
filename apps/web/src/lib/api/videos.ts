@@ -118,7 +118,7 @@ export async function createVideo(
  */
 export async function updateVideo(
   videoId: string,
-  data: Omit<Partial<VideoCreateRequest>, 'category'> & { category?: VideoCreateRequest['category'] | null },
+  data: Omit<Partial<VideoCreateRequest>, 'category'> & { category?: VideoCreateRequest['category'] | null; expectedPlaceholderTitle?: string },
   headers: Required<Pick<ApiHeaders, 'channelId'>>
 ): Promise<{ success: boolean; result?: { video: VideoObject }; error?: string; code?: string } | null> {
   try {

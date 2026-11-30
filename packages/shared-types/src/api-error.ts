@@ -107,6 +107,7 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   payload_too_large: { action: 'none', en: 'This is too large to send.', ar: 'هذا أكبر من أن يُرسل.' },
   invalid_excerpt: { action: 'none', en: 'The caption excerpt is too long or could not be read.', ar: 'مقتطف الترجمات النصية طويل جدًا أو تعذّرت قراءته.' },
   invalid_title: { action: 'none', en: 'Check the Arabic and English titles before accepting.', ar: 'راجع العنوانين بالعربية والإنجليزية قبل القبول.' },
+  title_suggestion_dismissed: { action: 'none', en: 'This title suggestion was dismissed.', ar: 'تم تجاهل اقتراح العنوان.' },
   captions_unavailable: { action: 'none', en: 'There are no captions available for a title suggestion yet.', ar: 'لا تتوفر ترجمات نصية لاقتراح عنوان بعد.' },
   title_changed: { action: 'retry', en: 'The title changed while you were reviewing it. Reload to see the current title.', ar: 'تغيّر العنوان أثناء مراجعته. أعد التحميل لرؤية العنوان الحالي.' },
   suggestion_failed: { action: 'retry', en: 'Could not suggest a title. Try again.', ar: 'تعذّر اقتراح عنوان. أعد المحاولة.' },

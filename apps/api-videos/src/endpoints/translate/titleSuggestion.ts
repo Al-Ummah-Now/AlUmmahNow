@@ -10,7 +10,7 @@ import { readCaptionSettings } from '../../lib/captions/jobs';
 import { inlineTranslateConfigured } from '../../lib/features';
 import { ownerOfRecord } from '../../lib/channelAccess';
 import { db, TranslateHttpError, type InlineTranslateEnv } from '../../lib/translate/inline';
-import { hasTitleCaptions, suggestCaptionTitle, titleCaptionSource } from '../../lib/translate/title-suggestion';
+import { dismissVideoTitleSuggestion, hasTitleCaptions, readVideoTitleSuggestion, saveVideoTitleSuggestion, suggestCaptionTitle, titleCaptionSource } from '../../lib/translate/title-suggestion';
 
 const params = z.object({ videoId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) });
 const pair = z.object({ ar: z.string().max(TITLE_SUGGESTION_MAX), en: z.string().max(TITLE_SUGGESTION_MAX) });
@@ -19,15 +19,15 @@ const data = (schema: z.ZodType) => ({ 'application/json': { schema: z.object({ 
 export class CaptionTitleStatus extends AuthenticatedRoute {
 	schema = {
 		tags: ['Captions'],
-		summary: 'Check for captions for a placeholder title',
+		summary: 'Read the saved title suggestion or check for captions',
 		description: AUTH_DESCRIPTIONS.REQUIRED,
 		request: { params },
-		responses: { 200: { description: 'Caption readiness', content: data(z.object({ ready: z.boolean() })) } },
+		responses: { 200: { description: 'Title review and caption readiness', content: data(z.object({ ready: z.boolean(), suggestion: pair.optional(), dismissed: z.literal(true).optional() })) } },
 	};
 
 	async handle(c: AppContext) {
 		const validated = await this.getValidatedData<typeof this.schema>();
-		return handleCaptionTitle(c, validated.params.videoId, this.getUserId(c), false);
+		return handleCaptionTitle(c, validated.params.videoId, this.getUserId(c), 'read');
 	}
 }
 
@@ -42,7 +42,22 @@ export class CaptionTitleSuggest extends AuthenticatedRoute {
 
 	async handle(c: AppContext) {
 		const validated = await this.getValidatedData<typeof this.schema>();
-		return handleCaptionTitle(c, validated.params.videoId, this.getUserId(c), true);
+		return handleCaptionTitle(c, validated.params.videoId, this.getUserId(c), 'generate');
+	}
+}
+
+export class CaptionTitleDismiss extends AuthenticatedRoute {
+	schema = {
+		tags: ['Captions'],
+		summary: 'Dismiss a saved title suggestion',
+		description: AUTH_DESCRIPTIONS.REQUIRED,
+		request: { params },
+		responses: { 200: { description: 'Suggestion dismissed', content: data(z.object({ dismissed: z.literal(true) })) } },
+	};
+
+	async handle(c: AppContext) {
+		const { params } = await this.getValidatedData<typeof this.schema>();
+		return handleCaptionTitle(c, params.videoId, this.getUserId(c), 'dismiss');
 	}
 }
 
@@ -73,7 +88,7 @@ export class CaptionTitleApply extends AuthenticatedRoute {
 	}
 }
 
-async function handleCaptionTitle(c: AppContext, videoId: string, userId: string, generate: boolean) {
+async function handleCaptionTitle(c: AppContext, videoId: string, userId: string, action: 'read' | 'generate' | 'dismiss') {
 	const access = await editableVideo(c, videoId, userId);
 	if ('response' in access) return access.response;
 	const video = access.video;
@@ -81,17 +96,34 @@ async function handleCaptionTitle(c: AppContext, videoId: string, userId: string
 	if (!hasOnlyPlaceholderTitles(video.title, video.titleLocalized)) return apiError(c, 409, 'title_changed');
 	const env = c.env as unknown as InlineTranslateEnv;
 	try {
-		const ownerId = await ownerOfRecord(c.env as never, video);
+		const subtitles = c.env.subtitles;
+		if (!subtitles) return apiError(c, 404, 'feature_off', { feature: 'inlineTranslate' });
+		const owner = () => ownerOfRecord(c.env as never, video);
+		const saved = await readVideoTitleSuggestion(subtitles, videoId, owner);
+		if (action === 'dismiss') {
+			if (!saved) return apiError(c, 409, 'captions_unavailable');
+			await dismissVideoTitleSuggestion(subtitles, videoId);
+			return c.json({ success: true, data: { dismissed: true } });
+		}
+		if (saved && 'dismissed' in saved) {
+			if (action === 'generate') return apiError(c, 409, 'title_suggestion_dismissed');
+			return c.json({ success: true, data: { ready: false, dismissed: true } });
+		}
+		if (saved && 'suggestion' in saved) return c.json({ success: true, data: action === 'read' ? { ready: true, ...saved } : saved.suggestion });
+
+		const ownerId = await owner();
 		if (!ownerId) return apiError(c, 403, 'forbidden');
 		const tier = await channelOwnerTier(db(env), ownerId);
 		if (!tier?.unlimited && !(tier && tier.captionMinutesMonth > 0)) return apiError(c, 402, 'upgrade_required');
-		const subtitles = c.env.subtitles;
-		if (!subtitles || !inlineTranslateConfigured(c.env as never, await readCaptionSettings(env))) {
+		if (!inlineTranslateConfigured(c.env as never, await readCaptionSettings(env))) {
 			return apiError(c, 404, 'feature_off', { feature: 'inlineTranslate' });
 		}
-		if (!generate) return c.json({ success: true, data: { ready: await hasTitleCaptions(subtitles, videoId) } });
+		if (action === 'read') return c.json({ success: true, data: { ready: await hasTitleCaptions(subtitles, videoId) } });
 		const source = await titleCaptionSource(subtitles, videoId);
-		return c.json({ success: true, data: await suggestCaptionTitle(env, ownerId, source) });
+		const suggestion = await suggestCaptionTitle(env, ownerId, source);
+		const savedAnswer = await saveVideoTitleSuggestion(subtitles, videoId, suggestion);
+		if ('dismissed' in savedAnswer) return apiError(c, 409, 'title_suggestion_dismissed');
+		return c.json({ success: true, data: savedAnswer.suggestion });
 	} catch (error) {
 		if (error instanceof TranslateHttpError) return apiError(c, error.status as 400, error.code);
 		throw error;

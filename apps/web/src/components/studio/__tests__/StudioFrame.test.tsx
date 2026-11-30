@@ -54,6 +54,21 @@ describe('StudioFrame', () => {
     expect(screen.getAllByTestId('studio-upload')[0]).toHaveAttribute('href', '/en/upload?channel=c1');
   });
 
+  it('hides the rail, phone menu, tabs and Upload only on the video edit route', () => {
+    pathname = '/en/studio/c1/content/videos/v1/edit';
+    const editor = frame('owner');
+    for (const id of ['studio-rail', 'studio-open-menu', 'studio-tabs', 'studio-upload']) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
+    expect(screen.getByRole('main')).toHaveTextContent('page body');
+    editor.unmount();
+
+    pathname = '/en/studio/c1/content/videos/v1/analytics';
+    frame('owner');
+    expect(screen.getByTestId('studio-open-menu')).toBeInTheDocument();
+    expect(screen.getByTestId('studio-upload')).toBeInTheDocument();
+  });
+
   it('removes what a role can\'t reach', () => {
     frame('editor');
     expect(rail().getAllByRole('link').map((a) => a.textContent)).toEqual(['Dashboard', 'Content', 'Playlists']);

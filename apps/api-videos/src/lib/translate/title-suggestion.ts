@@ -1,11 +1,52 @@
 import { captionDraftsPrefix, captionCuesFromVtt, captionTitleExcerpt, parseTitleSuggestion, TITLE_EXCERPT_MAX, type CaptionCue, type TitleSuggestion } from '@al-ummah/shared-types';
 import { listDrafts, readTracks } from '../captions/drafts';
+import R2Repository from '../r2Repo';
 import { readCaptionSettings } from '../captions/jobs';
-import { cacheKey, cached, callProcessor, dailyInlineBudgetUsd, remember, takeFairUse, TranslateHttpError, type InlineTranslateEnv } from './inline';
+import { cacheKey, cached, callProcessor, dailyInlineBudgetUsd, edgeCache, remember, takeFairUse, TranslateHttpError, type InlineTranslateEnv } from './inline';
 
 export const TITLE_REQUEST_BYTES = 20_000;
 
 const cleanExcerpt = (text: string) => text.replace(/\{[^{}]*\}|⟦[^⟧]*⟧/g, ' ').replace(/[\p{Cc}\p{Cs}]/gu, ' ').replace(/\s+/g, ' ').trim();
+
+const titleCacheKey = (scope: string, text: string) => cacheKey('auto', 'ar-en', 'workers-ai', 'caption-title-v1', scope, text);
+
+async function readCachedTitle(key: string): Promise<TitleSuggestion | null> {
+	const [hit] = await cached([key]);
+	try {
+		return hit ? parseTitleSuggestion(JSON.parse(hit.text)) : null;
+	} catch {
+		return null;
+	}
+}
+
+type SavedSuggestion = { suggestion: TitleSuggestion } | { dismissed: true };
+const reviewKey = (videoId: string) => `${videoId}/title-suggestion.json`;
+
+/** Both the Studio list and editor read this record. Older Studio suggestions may still be in the edge cache. */
+export async function readVideoTitleSuggestion(bucket: R2Bucket, videoId: string, legacyScope: () => Promise<string | null>): Promise<SavedSuggestion | null> {
+	const repository = new R2Repository<SavedSuggestion>(bucket);
+	const stored = await repository.getObject(reviewKey(videoId));
+	if (stored || !edgeCache()) return stored;
+	const scope = await legacyScope();
+	if (!scope) return null;
+	const text = cleanExcerpt(await titleCaptionSource(bucket, videoId));
+	if (!text) return null;
+	const suggestion = await readCachedTitle(await titleCacheKey(scope, text));
+	return suggestion ? saveVideoTitleSuggestion(bucket, videoId, suggestion) : null;
+}
+
+/** A late generation or cache hit cannot overwrite a dismissal or another answer. */
+export async function saveVideoTitleSuggestion(bucket: R2Bucket, videoId: string, suggestion: TitleSuggestion): Promise<SavedSuggestion> {
+	const repository = new R2Repository<SavedSuggestion>(bucket);
+	const key = reviewKey(videoId);
+	const record = { suggestion };
+	if (await repository.createObject(key, record)) return record;
+	return (await repository.getObject(key)) ?? record;
+}
+
+export async function dismissVideoTitleSuggestion(bucket: R2Bucket, videoId: string): Promise<void> {
+	await bucket.put(reviewKey(videoId), JSON.stringify({ dismissed: true }), { httpMetadata: { contentType: 'application/json' } });
+}
 
 export async function suggestCaptionTitle(env: InlineTranslateEnv, scope: string, excerpt: unknown, now = new Date()): Promise<TitleSuggestion> {
 	if (typeof excerpt !== 'string' || excerpt.length > TITLE_EXCERPT_MAX) throw new TranslateHttpError(400, 'invalid_excerpt');
@@ -13,12 +54,9 @@ export async function suggestCaptionTitle(env: InlineTranslateEnv, scope: string
 	if (!text) throw new TranslateHttpError(409, 'captions_unavailable');
 	const settings = await readCaptionSettings(env);
 	if (!settings.inline.enabled) throw new TranslateHttpError(503, 'translation_paused');
-	const key = await cacheKey('auto', 'ar-en', 'workers-ai', 'caption-title-v1', scope, text);
-	const [hit] = await cached([key]);
-	if (hit) {
-		const pair = parseTitleSuggestion(JSON.parse(hit.text));
-		if (pair) return pair;
-	}
+	const key = await titleCacheKey(scope, text);
+	const hit = await readCachedTitle(key);
+	if (hit) return hit;
 	// Count each uncached attempt, including failed model calls, against fair use.
 	if (!(await takeFairUse(env, scope, 1, settings.inline.dailyItems, now))) throw new TranslateHttpError(429, 'daily_limit');
 	const result = await callProcessor(env, {
