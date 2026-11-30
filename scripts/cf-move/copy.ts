@@ -247,7 +247,7 @@ async function pool<T>(items: T[], size: number, work: (item: T) => Promise<void
 
 export type BucketReport = {
   bucket: string; objects: number; bytes: number; verified: number; verifiedBytes: number; verifiedByEtag: number;
-  newerThanCopy: number; changedSinceCopy: number; mismatched: number; missing: number; extraTargetObjects: number; verifiedAt: string;
+  newerThanCopy: number; changedSinceCopy: number; mismatched: number; missing: number; extraTargetObjects: number; removedTargetObjects: number; verifiedAt: string;
 };
 
 /**
@@ -266,7 +266,7 @@ export async function r2Verify(resource: Resource, access: R2Access, accounts: {
   const started = Date.parse(options.copyStartedAt);
   const report: BucketReport = {
     bucket: resource.name, objects: sourceObjects.length, bytes: 0, verified: 0, verifiedBytes: 0, verifiedByEtag: 0, newerThanCopy: 0,
-    changedSinceCopy: 0, mismatched: 0, missing: 0, extraTargetObjects: 0, verifiedAt: '',
+    changedSinceCopy: 0, mismatched: 0, missing: 0, extraTargetObjects: 0, removedTargetObjects: 0, verifiedAt: '',
   };
   const evidence: {objectKeySha256: string; size: number; contentSha256: string}[] = [];
   const failures: string[] = [];
@@ -351,7 +351,15 @@ export async function r2Verify(resource: Resource, access: R2Access, accounts: {
     (failures.length ? `, ${report.missing} missing and ${report.mismatched} mismatched` : '') + '.');
   if (failures.length) throw new Error(`R2 verification failed for ${resource.name}: ${report.missing} missing, ${report.mismatched} mismatched`);
   if (options.final && report.extraTargetObjects && resource.policy !== 'preserve') {
-    throw new Error('Extra R2 target objects require reconciliation in ' + resource.name);
+    // Final pass, source frozen: target-only objects were deleted at the source after their copy (lifecycle expiry,
+    // app deletes). Remove them from the NEW account's bucket so it mirrors the source. Evidence buckets never get
+    // here, and the source is never written: `dst` holds only the target account's keys and endpoint.
+    if (accounts.target === accounts.source) throw new Error('Refusing to remove objects: target and source accounts are the same');
+    await pool([...targetObjects.keys()], 32, async key => {
+      await dst.delete(resource.name, key);
+      report.removedTargetObjects++;
+    });
+    log(`R2 ${resource.name}: removed ${report.removedTargetObjects} target-only objects from the new account (deleted at the source).`);
   }
   return report;
 }
