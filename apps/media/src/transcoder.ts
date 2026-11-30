@@ -61,6 +61,13 @@ export class Transcoder extends Container<Env> {
 		 */
 		async source(req: Request, env: Env, ctx: OutboundHandlerContext<{ videoId: string }>): Promise<Response> {
 			if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('method', { status: 405 });
+			if (new URL(req.url).pathname === '/original') {
+				// The container has pinned a kept original. Never substitute Bunny during a seek.
+				const range = req.headers.get('range');
+				const uploadId = req.headers.get('x-original-upload');
+				if (!uploadId || !range || !/^bytes=\d+-\d+$/.test(range)) return new Response('range_required', { status: 400 });
+				return (await serveOriginal(env, ctx.params.videoId, range, uploadId)) ?? new Response('original_unavailable', { status: 503 });
+			}
 			// Our own kept original first (docs/media-delivery/ORIGINALS.md): no wait for Bunny, full quality
 			const own = await serveOriginal(env, ctx.params.videoId, req.headers.get('range')).catch((error) => {
 				log.warn('[Transcoder] Kept original unreadable; using Bunny', { videoId: ctx.params.videoId, error: errorText(error) });

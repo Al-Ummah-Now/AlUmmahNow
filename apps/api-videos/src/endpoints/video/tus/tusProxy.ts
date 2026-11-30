@@ -36,8 +36,6 @@ import { apiError } from '../../../lib/api-error';
 
 // TUS Protocol Constants
 const TUS_VERSION = '1.0.0';
-/** Tus-Max-Size: 5 GB */
-const TUS_MAX_SIZE = 5368709120;
 const TUS_EXTENSIONS = ['creation', 'creation-with-upload', 'termination', 'concatenation'];
 const BUNNY_TUS_ENDPOINT = 'https://video.bunnycdn.com/tusupload';
 
@@ -391,7 +389,7 @@ export class TusProxy {
     const offset = parseInt(offsetHeader, 10);
     const length = parseInt(lengthHeader, 10);
     if (length > MAX_R2_PATCH_BYTES) return c.json({ error: 'Chunk too large' }, 413);
-    if (offset + length > session.fileSize) return c.json({ error: 'Chunk goes past Upload-Length' }, 400);
+    if (!Number.isSafeInteger(offset) || length > session.fileSize - offset) return c.json({ error: 'Chunk goes past Upload-Length' }, 400);
     const body = c.req.raw.body as ReadableStream<Uint8Array> | null;
     if (!body && length > 0) return c.json({ error: 'No request body' }, 400);
     if (this.ownTargetFinished(record)) return c.json({ error: 'Upload already completed' }, 409);
@@ -455,7 +453,6 @@ export class TusProxy {
       headers: {
         'Tus-Resumable': TUS_VERSION,
         'Tus-Version': TUS_VERSION,
-        'Tus-Max-Size': String(TUS_MAX_SIZE),
         'Tus-Extension': TUS_EXTENSIONS.join(','),
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'POST, HEAD, PATCH, DELETE, OPTIONS',
@@ -536,16 +533,18 @@ export class TusProxy {
         return c.json({ error: 'Upload already completed' }, 409);
       }
 
+      const fileSize = uploadLength === undefined ? 0 : Number(uploadLength);
+      if (uploadLength !== undefined && (!/^\d+$/.test(uploadLength) || !Number.isSafeInteger(fileSize) || fileSize <= 0)) {
+        return c.json({ error: 'Invalid Upload-Length' }, 400);
+      }
       let bunnyUploadUrl = '';
       if (!toBunny) {
         // Our own target stores parts by offset and needs the total size up front
-        if (!uploadLength || !/^\d+$/.test(uploadLength) || parseInt(uploadLength, 10) <= 0) {
+        if (fileSize === 0) {
           return c.json({ error: 'Upload-Length is required' }, 400);
         }
-        const length = parseInt(uploadLength, 10);
-        if (length > TUS_MAX_SIZE) return c.json({ error: 'File too large' }, 413);
         // The file announced at initiate (the claim, the plan checks): the same size or nothing
-        if (declaredSize && length !== declaredSize) return c.json({ error: 'Upload-Length does not match the file started at initiate' }, 400);
+        if (declaredSize && fileSize !== declaredSize) return c.json({ error: 'Upload-Length does not match the file started at initiate' }, 400);
       } else {
         // Fresh Bunny signature: the one stored at initiate expires after an
         // hour, and a queued file in a bulk batch can start later than that.
@@ -599,7 +598,6 @@ export class TusProxy {
         bunnyUploadUrl = location;
       }
 
-      const fileSize = parseInt(uploadLength || '0', 10);
       // A new key per created upload: a session is never overwritten, so no
       // location (or isolate cache) can read an old Bunny URL for it.
       const uploadKey = crypto.randomUUID();

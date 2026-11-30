@@ -6,16 +6,18 @@ import { originalManifestKey, originalPrefix, partsCover, partsFromKeys, planOri
 import type { Env } from './env';
 
 /** Parts by upload (a finished upload's parts never change; a re-upload is another upload id). */
-const index = new Map<string, { size: number; parts: OriginalPart[] }>();
+type OriginalIndex = { uploadId: string; size: number; parts: OriginalPart[] };
+const index = new Map<string, OriginalIndex>();
 
 /** The original's parts, or null when there is no complete original (then Bunny is the source). */
-export async function originalIndex(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: string): Promise<{ size: number; parts: OriginalPart[] } | null> {
+export async function originalIndex(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: string, uploadId?: string): Promise<OriginalIndex | null> {
 	const bucket = env.MEDIA_ORIGINALS;
 	if (!bucket) return null;
 	// Read every time: it names the upload that counts now
 	const m = await bucket.get(originalManifestKey(videoId));
 	if (!m) return null;
 	const manifest = (await m.json()) as OriginalManifest;
+	if (uploadId && manifest.uploadId !== uploadId) return null;
 	const key = `${videoId}/${manifest.uploadId}/${manifest.size}`;
 	const hit = index.get(key);
 	if (hit) return hit;
@@ -28,7 +30,7 @@ export async function originalIndex(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: 
 	} while (cursor);
 	const parts = partsFromKeys(objects, videoId, manifest.uploadId);
 	if (!partsCover(parts, manifest.size).complete) return null;
-	const entry = { size: manifest.size, parts };
+	const entry = { uploadId: manifest.uploadId, size: manifest.size, parts };
 	index.set(key, entry);
 	if (index.size > 100) index.delete(index.keys().next().value!);
 	return entry;
@@ -45,8 +47,8 @@ export function parseRange(header: string | null, size: number): { start: number
 }
 
 /** 206 (or 200 for no Range) streaming the requested bytes from the parts in order. */
-export async function serveOriginal(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: string, rangeHeader: string | null): Promise<Response | null> {
-	const idx = await originalIndex(env, videoId);
+export async function serveOriginal(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: string, rangeHeader: string | null, uploadId?: string): Promise<Response | null> {
+	const idx = await originalIndex(env, videoId, uploadId);
 	if (!idx) return null;
 	const range = parseRange(rangeHeader, idx.size);
 	if (!range) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${idx.size}` } });
@@ -67,7 +69,7 @@ export async function serveOriginal(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: 
 			await writable.abort(error).catch(() => undefined);
 		}
 	})();
-	const headers = new Headers({ 'content-type': 'application/octet-stream', 'content-length': String(planned), 'x-media-source': 'original' });
+	const headers = new Headers({ 'content-type': 'application/octet-stream', 'content-length': String(planned), 'x-media-source': 'original', 'x-original-upload': idx.uploadId });
 	if (rangeHeader) headers.set('content-range', `bytes ${range.start}-${range.end}/${idx.size}`);
 	return new Response(readable, { status: rangeHeader ? 206 : 200, headers });
 }

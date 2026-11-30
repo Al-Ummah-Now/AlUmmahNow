@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { execFile, spawnSync } from 'node:child_process';
+import { createReadStream } from 'node:fs';
+import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { it } from 'node:test';
+import { promisify } from 'node:util';
+import { openOriginalInput, originalBytes } from '../container/original-input.mjs';
+
+const run = promisify(execFile);
+const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0 && spawnSync('ffprobe', ['-version']).status === 0;
+
+it('retries from the first unconsumed byte of a broken source range', async () => {
+	const size = 4;
+	const ranges: (string | undefined)[] = [];
+	const fetchRange: typeof fetch = async (_url, init) => {
+		const headers = new Headers(init?.headers);
+		assert.equal(headers.get('x-original-upload'), 'the-upload');
+		const range = headers.get('range') ?? undefined;
+		ranges.push(range);
+		const start = ranges.length === 1 ? 0 : 2;
+		return new Response(Uint8Array.of(start, start + 1), {
+			status: 206, headers: { 'content-range': `bytes ${start}-3/4` },
+		});
+	};
+	const bytes: number[] = [];
+	for await (const part of originalBytes({ size, uploadId: 'the-upload' }, undefined, undefined, { fetchRange })) bytes.push(...part);
+	assert.deepEqual(bytes, [0, 1, 2, 3]);
+	assert.deepEqual(ranges, ['bytes=0-3', 'bytes=2-3']);
+});
+
+it('FFmpeg decodes an MP4 with its index beyond 16 GiB over bounded ranges', { skip: !hasFfmpeg }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), 'original-input-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const video = join(dir, 'original.mp4');
+	await run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=blue:size=32x32:rate=24', '-t', '1', '-c:v', 'mpeg4', video]);
+	const mp4 = await readFile(video);
+	let moov = 0;
+	while (moov + 8 <= mp4.length && mp4.toString('ascii', moov + 4, moov + 8) !== 'moov') moov += mp4.readUInt32BE(moov);
+	assert.ok(moov < mp4.length);
+	const padding = 16 * 1024 ** 3;
+	const free = Buffer.alloc(16);
+	free.writeUInt32BE(1); // extended atom length
+	free.write('free', 4);
+	free.writeBigUInt64BE(BigInt(padding), 8);
+	const file = await open(video, 'r+');
+	try {
+		await file.write(free, 0, free.length, moov);
+		await file.truncate(moov + padding);
+		await file.write(mp4.subarray(moov), 0, mp4.length - moov, moov + padding);
+	} finally {
+		await file.close();
+	}
+
+	const size = mp4.length + padding;
+	let sought = false;
+	const fetchRange: typeof fetch = async (url, init) => {
+		assert.equal(url, 'http://source.internal/original');
+		const headers = new Headers(init?.headers);
+		assert.equal(headers.get('x-original-upload'), 'fixture');
+		const m = /^bytes=(\d+)-(\d+)$/.exec(headers.get('range') ?? '')!;
+		const [start, end] = [Number(m[1]), Number(m[2])];
+		assert.ok(end - start < 64 * 1024 ** 2);
+		sought ||= start >= padding;
+		return new Response(Readable.toWeb(createReadStream(video, { start, end, signal: init?.signal ?? undefined })) as ReadableStream, {
+			status: 206, headers: { 'content-range': `bytes ${start}-${end}/${size}` },
+		});
+	};
+	const input = await openOriginalInput({ size, uploadId: 'fixture' }, { fetchRange });
+	t.after(() => input.close());
+	const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', input.url]);
+	assert.equal(Number(stdout), 1);
+	await run('ffmpeg', ['-v', 'error', '-xerror', '-i', input.url, '-f', 'null', '-']);
+	assert.equal(sought, true);
+});

@@ -19,7 +19,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { withErrorReporting } from '@al-ummah/shared-types';
+import { originalManifestKey, originalPartKey, withErrorReporting } from '@al-ummah/shared-types';
 import { loggingMiddleware } from '../src/middleware/logging';
 import { logger } from '../src/lib/logger';
 import { createTusRouter, clearTusSessionCache } from '../src/endpoints/video/tus/tusProxy';
@@ -169,6 +169,76 @@ describe('TUS proxy resilience', () => {
 	});
 	afterEach(() => {
 		globalThis.fetch = realFetch;
+	});
+
+	it('creates and resumes an R2 original above 5 GiB and completes through the upload queue', async (t) => {
+		const h = harness();
+		const partSize = 5 * 1024 ** 2;
+		const offset = 3276 * partSize; // Over 15 GiB, and more than one list page.
+		const size = offset + CHUNK;
+		const originals = new Map<string, { key: string; size: number; uploaded: Date }>();
+		let manifest: { size: number } | undefined;
+		class TestFixedLengthStream extends TransformStream<Uint8Array, Uint8Array> {
+			constructor(length: number) { super(); assert.equal(length, CHUNK); }
+		}
+		t.mock.method(globalThis, 'fetch', async () => { throw new Error('Bunny should not handle this upload'); });
+		Object.defineProperty(globalThis, 'FixedLengthStream', { configurable: true, value: TestFixedLengthStream });
+		t.after(() => Reflect.deleteProperty(globalThis, 'FixedLengthStream'));
+		await h.videos.put('vid', JSON.stringify({
+			...h.videos.read('vid'), fileSize: size, media: { providers: { r2: { status: 'pending' } } },
+		}));
+		const env = {
+			...h.env,
+			MEDIA_ORIGINALS: {
+				list: async ({ prefix, limit, cursor }: R2ListOptions) => {
+					const matches = [...originals.values()].filter(({ key }) => key.startsWith(prefix!));
+					const next = Number(cursor ?? 0) + (limit ?? 1000);
+					return { objects: matches.slice(Number(cursor ?? 0), next), truncated: next < matches.length, cursor: String(next) };
+				},
+				put: async (key: string, body: string | ReadableStream, options: R2PutOptions) => {
+					if (key === originalManifestKey('vid')) {
+						manifest = JSON.parse(body as string);
+						return {};
+					}
+					assert.deepEqual(options.onlyIf, { etagDoesNotMatch: '*' });
+					const bytes = (await new Response(body).arrayBuffer()).byteLength;
+					assert.equal(bytes, CHUNK);
+					originals.set(key, { key, size: bytes, uploaded: new Date() });
+					return {};
+				},
+			},
+		};
+		const post = (length: string) => h.app.request('/api/videos/tus', {
+			method: 'POST', headers: { 'Tus-Resumable': '1.0.0', 'Upload-Length': length, 'Upload-Metadata': `tusSessionId ${btoa('s1')}` },
+		}, env);
+		assert.equal((await post('9007199254740992')).status, 400);
+		assert.equal((await post(String(size - 1))).status, 400);
+		const created = await post(String(size));
+		assert.equal(created.status, 201, await created.clone().text());
+		const id = created.headers.get('Location')!.split('/').pop()!;
+		const uploadKey = id.split('.')[0]!;
+		for (let at = 0; at < offset; at += partSize) {
+			const key = originalPartKey('vid', uploadKey, at);
+			originals.set(key, { key, size: partSize, uploaded: new Date() });
+		}
+
+		clearTusSessionCache();
+		const path = `/api/videos/tus/${id}`;
+		const head = await h.app.request(path, {
+			method: 'HEAD', headers: { 'Tus-Resumable': '1.0.0' },
+		}, env);
+		assert.equal(head.status, 200);
+		assert.equal(head.headers.get('Upload-Length'), String(size));
+		assert.equal(head.headers.get('Upload-Offset'), String(offset));
+		const patch = await h.app.request(path, {
+			method: 'PATCH', body: new Uint8Array(CHUNK),
+			headers: { 'Tus-Resumable': '1.0.0', 'Upload-Offset': String(offset), 'Content-Length': String(CHUNK), 'Content-Type': 'application/offset+octet-stream' },
+		}, env);
+		assert.equal(patch.status, 204, await patch.clone().text());
+		assert.equal(patch.headers.get('Upload-Offset'), String(size));
+		assert.equal(manifest?.size, size);
+		assert.equal(h.videos.read('vid').uploadStatus, 'processing');
+		assert.equal(completions(h), 1);
 	});
 
 	for (const { name, failure, expected } of [
