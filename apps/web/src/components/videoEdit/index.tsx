@@ -409,11 +409,11 @@ export default function VideoEdit({
       {studio ? (
         <div className="sticky top-14 z-30 -mx-4 space-y-2 border-b border-border bg-background px-4 py-2 sm:top-16 md:-mx-6 md:px-6" data-testid="studio-edit-actions">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <Button type="button" onClick={handleCancel} disabled={isSaving} variant="ghost" className="min-h-11" data-testid="video-edit-cancel">
+            <Button type="button" onClick={handleCancel} disabled={isSaving} variant="ghost" className="min-h-11!" data-testid="video-edit-cancel">
               <ArrowLeft aria-hidden="true" className="rtl:rotate-180" />
               {t.studio.editor.back}
             </Button>
-            <Button type="button" onClick={handleSave} disabled={isSaving || !hasUnsavedChanges} className="order-1 min-h-11" data-testid="video-edit-save">
+            <Button type="button" onClick={handleSave} disabled={isSaving || !hasUnsavedChanges} className="order-1 min-h-11!" data-testid="video-edit-save">
               {isSaving ? t.video.saving : t.common.save}
             </Button>
             {hasUnsavedChanges && <div className="order-2 basis-full sm:order-none sm:ms-auto sm:basis-auto">{unsaved}</div>}

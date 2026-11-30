@@ -178,7 +178,7 @@ export function StudioFrame({ locale, role, channel, features, children }: Props
 
   if (isStudioVideoEditPath(pathname)) {
     return (
-      <main id="main-content" className="mx-auto min-h-[calc(100dvh-4rem)] w-full max-w-5xl px-4 py-4 text-foreground md:px-6">
+      <main id="main-content" className="mx-auto min-h-[calc(100dvh-4rem)] w-full px-4 py-4 text-foreground md:px-6" data-studio-video-edit>
         {channel.isHidden && (
           <p role="status" className="mb-4 rounded-md border border-border bg-muted p-3 text-sm">{t.studio.channelHidden}</p>
         )}

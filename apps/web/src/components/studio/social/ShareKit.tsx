@@ -76,9 +76,9 @@ export function ShareKit({ channelId, videoId }: { channelId: string; videoId: s
 
   return (
     <Section id="share-kit" title={k.heading} intro={k.intro} testId="share-kit">
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {SOCIAL_LANGUAGES.map((lang) => (
-          <div key={lang} className="space-y-3 rounded-lg border border-border p-3" data-testid={`share-kit-${lang}`}>
+          <div key={lang} className="min-w-0 space-y-3 rounded-lg border border-border p-3" data-testid={`share-kit-${lang}`}>
             <p className="text-xs font-medium uppercase tracking-wide text-[var(--fanous-color-text-secondary)]">{s.languages[lang]}</p>
             <div className="space-y-1">
               <p className="text-sm font-medium">{k.caption}</p>
