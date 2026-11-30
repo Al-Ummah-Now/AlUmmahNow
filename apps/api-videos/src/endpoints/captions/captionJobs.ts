@@ -43,6 +43,7 @@ const Job = z.object({
 	progress: z.object({ done: z.number(), total: z.number() }).nullable().describe('Audio chunks transcribed'),
 	minutesReserved: z.number(),
 	minutesCharged: z.number().nullable(),
+	linesNeedingReview: z.number().int().positive().optional(),
 	waived: z.boolean().describe('Run again by an admin free of charge'),
 	error: z.enum(CAPTION_JOB_ERRORS).nullable(),
 	createdAt: z.string(),

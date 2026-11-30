@@ -144,6 +144,25 @@ describe('caption drafts', () => {
 		assert.equal(plain.data.quranEdition, null);
 	});
 
+	it('round-trips flagged translation lines and reports how many still need review', async () => {
+		const e = env();
+		const translated = draft({ language: 'en', kind: 'translation' });
+		translated.cues[0].translationNeedsReview = true;
+		e.subtitles.store.set(captionDraftKey('v1', 'en'), JSON.stringify(translated));
+		const router = app();
+		const url = '/api/videos/v1/captions/drafts/en';
+		const loaded = (await (await router.request(url, {}, e as never)).json()) as any;
+		assert.equal(loaded.data.linesNeedingReview, 1);
+		assert.equal(loaded.data.cues[0].translationNeedsReview, true);
+
+		const cues = translated.cues.map((cue) => ({ ...cue, startMs: cue.startMs + 100, endMs: cue.endMs + 100 }));
+		const saved = (await (await router.request(url, json('PUT', { baseVersion: 1, cues }), e as never)).json()) as any;
+		assert.equal(saved.data.linesNeedingReview, 1);
+		delete cues[0].translationNeedsReview;
+		const reviewed = (await (await router.request(url, json('PUT', { baseVersion: 2, cues }), e as never)).json()) as any;
+		assert.equal(reviewed.data.linesNeedingReview, 0);
+	});
+
 	it('saves over the loaded version; a stale editor gets 409 with the current version', async () => {
 		const e = env();
 		const cues = draft().cues.map((c) => (c.id === 'c1' ? { ...c, segments: [{ type: 'speech', text: 'قال الشيخ حفظه الله' }] } : c));

@@ -35,6 +35,7 @@ export interface CaptionDraftSummary {
 	edited: boolean;
 	cues: number;
 	pendingQuran: number;
+	linesNeedingReview: number;
 	updatedAt: string;
 	/** A machine translation: the draft and version it was made from */
 	sourceLanguage?: string;
@@ -56,6 +57,7 @@ export function summariseDraft(draft: CaptionDraft, track: SubtitleTrack | undef
 		edited: draft.edited,
 		cues: draft.cues.length,
 		pendingQuran: pendingQuranSuggestions(draft.cues),
+		linesNeedingReview: draft.cues.filter((cue) => cue.translationNeedsReview).length,
 		updatedAt: draft.updatedAt,
 		...(draft.kind === 'translation' && draft.sourceLanguage
 			? { sourceLanguage: draft.sourceLanguage, ...(draft.sourceVersion ? { sourceVersion: draft.sourceVersion } : {}), ...(draft.sourceTrack === 'published' ? { sourceTrack: 'published' as const } : {}) }

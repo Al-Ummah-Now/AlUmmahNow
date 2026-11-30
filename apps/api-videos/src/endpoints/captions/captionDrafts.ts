@@ -38,7 +38,7 @@ const Segment = z.union([
 		heard: z.string().optional().describe('What speech-to-text heard; never shown, kept for "Not Quran"'),
 	}),
 ]);
-const Cue = z.object({ id: z.string(), startMs: z.number().int(), endMs: z.number().int(), segments: z.array(Segment) });
+const Cue = z.object({ id: z.string(), startMs: z.number().int(), endMs: z.number().int(), segments: z.array(Segment), translationNeedsReview: z.literal(true).optional() });
 const Summary = z.object({
 	language: z.string(),
 	version: z.number(),
@@ -47,6 +47,7 @@ const Summary = z.object({
 	edited: z.boolean(),
 	cues: z.number(),
 	pendingQuran: z.number().describe('Quran suggestions not yet accepted'),
+	linesNeedingReview: z.number().int().nonnegative(),
 	updatedAt: z.string(),
 	sourceLanguage: z.string().optional().describe('A machine translation: the draft it was translated from'),
 	sourceVersion: z.number().optional().describe('A machine translation: the source draft version translated'),

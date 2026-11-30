@@ -14,7 +14,7 @@
  * 2. One delivery translates ONE batch of cues (≤ 6,000 characters, previous 3 cues as context),
  *    keeps it in the partial output (`captions-work/<jobId>/translation.json`, written only over the
  *    copy it read) and sends the message on. The answer is checked; a failed check retries the
- *    unresolved cues on the primary model, then on the fallback, before the queue retries the batch.
+ *    unresolved cues on the primary model, then on the fallback. Isolated failures are kept for review.
  * 3. Each batch reserves its cost from the day's caption budget (shared with transcription); when
  *    it is spent the job waits (`waiting_budget`) and the admin is told once a day.
  * 4. The last delivery writes the translated draft (kind `translation`, the source version, Quran
@@ -151,6 +151,7 @@ interface PartialOutput {
   jobId: string;
   batchesDone: number;
   texts: Record<string, string>;
+  reviewCueIds?: string[];
   provider?: string;
   model?: string;
 }
@@ -222,14 +223,14 @@ export interface TranslateDeps {
   quranIndex?: () => Promise<QuranIndex | null>;
 }
 
-type Outcome = { status: 'next' } | { status: 'waiting_budget' } | { status: 'stale' } | { status: 'ready'; cues: number } | { status: 'failed'; error: CaptionJobError };
+type Outcome = { status: 'next'; nextBatch: number } | { status: 'waiting_budget' } | { status: 'stale' } | { status: 'ready'; cues: number; linesNeedingReview: number } | { status: 'failed'; error: CaptionJobError };
 
 /** Rough tokens of a batch (input: prompt + text + context; output: the text again). */
 const estimateTokens = (chars: number) => ({ input: Math.ceil(chars / 2) + 700, output: Math.ceil(chars / 1.5) + 200 });
 
 /**
  * Translates one batch, keeping validated cues through the primary retry and fallback (§5.7).
- * Returns the complete batch or throws so the queue retries.
+ * Keeps the closest length-only answer for review if no attempt passes.
  */
 async function translateBatch(
   env: CaptionTranslateEnv,
@@ -238,11 +239,13 @@ async function translateBatch(
   translator: Translator,
   usage: Usage[],
   logger: Logger,
-): Promise<{ texts: Map<string, string>; model: string; provider: string }> {
+  cueIndexes: Map<string, number>,
+): Promise<{ texts: Map<string, string>; model: string; provider: string; reviewCueIds: string[] }> {
   const ctx = { ...(p.context?.title ? { title: p.context.title } : {}), ...(p.context?.channel ? { channel: p.context.channel } : {}) };
   const texts = new Map<string, string>();
   let pending = batch.items;
-  let last = 'no_attempt';
+  const best = new Map<string, { text: string; distance: number }>();
+  let usedProvider = translator.provider;
   for (const [i, model] of [p.model, p.model, p.fallbackModel].entries()) {
     // DeepL falls back to Workers AI only if cues still need translation.
     const provider = i === 2 && translator.provider === 'deepl' ? await translatorFor(withoutDeepl(env), 'workers-ai') : translator;
@@ -250,11 +253,20 @@ async function translateBatch(
     const checked = inspectTranslatedBatch(pending, answer, p.language, p.sourceLanguage);
     for (const [id, text] of checked.texts) texts.set(id, text);
     pending = checked.pending;
-    if (!checked.reason) return { texts, model, provider: provider.provider };
-    last = checked.reason;
-    logger.warn('[Captions] Translated batch failed its check', { jobId: p.jobId, model, reason: last, pendingCues: pending.length });
+    usedProvider = provider.provider;
+    for (const [id, { reason, srcLen, outLen, ratio, lengthOnly }] of checked.failures) {
+      logger.warn('[Captions] Translated batch failed its check', {
+        jobId: p.jobId, model, reason, pendingCues: pending.length, cueIndex: cueIndexes.get(id), srcLen, outLen, ratio,
+      });
+      if (lengthOnly && lengthOnly.distance < (best.get(id)?.distance ?? Infinity)) best.set(id, lengthOnly);
+    }
+    if (!pending.length) return { texts, model, provider: usedProvider, reviewCueIds: [] };
   }
-  throw new ProviderError(`translation failed its checks: ${last}`, true);
+  for (const { id } of pending) {
+    const candidate = best.get(id);
+    if (candidate) texts.set(id, candidate.text);
+  }
+  return { texts, model: p.fallbackModel, provider: usedProvider, reviewCueIds: pending.map(({ id }) => id) };
 }
 
 /** One delivery's step. Throws to retry (Stopped: stop). */
@@ -264,20 +276,23 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
   if (!media || !subtitles) throw new Retryable('buckets not bound');
   const now = deps.now?.() ?? Date.now();
 
+  const workKey = captionTranslateWorkKey(p.jobId);
+  const stored = await media.get(workKey);
+  const partial: PartialOutput | null = stored ? (JSON.parse(await stored.text()) as PartialOutput) : null;
+  const done = partial?.jobId === p.jobId ? partial.batchesDone : 0;
+  // The write may have succeeded just before sending the continuation failed.
+  if (p.nextBatch < done) return { status: 'next', nextBatch: done };
+  if (p.nextBatch > done) return { status: 'stale' };
+  const texts = partial?.jobId === p.jobId ? partial.texts : {};
+  const reviewCueIds = new Set(partial?.jobId === p.jobId ? partial.reviewCueIds : undefined);
+
   const published = p.source === 'published';
   const source = published
     ? await readPublishedSource(media, p, deps.quranIndex ?? (() => loadQuranIndex(env.REVIEW_MEDIA, now)), now)
     : await readSource(subtitles, p);
   if (!source) return { status: 'failed', error: published ? 'source_missing' : 'source_changed' };
-  const { masked, passthrough } = maskCues(source.cues);
+  const { masked } = maskCues(source.cues);
   const batches = batchMaskedCues(masked);
-
-  const workKey = captionTranslateWorkKey(p.jobId);
-  const stored = await media.get(workKey);
-  const partial: PartialOutput | null = stored ? (JSON.parse(await stored.text()) as PartialOutput) : null;
-  const done = partial?.jobId === p.jobId ? partial.batchesDone : 0;
-  if (p.nextBatch < done) return { status: 'stale' };
-  const texts = partial?.jobId === p.jobId ? partial.texts : {};
 
   if (done < batches.length) {
     const batch = batches[done]!;
@@ -302,7 +317,8 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
     const usage: Usage[] = [];
     let result: Awaited<ReturnType<typeof translateBatch>>;
     try {
-      result = await translateBatch(env, p, batch, deps.translator ?? (await translatorFor(env, p.provider)), usage, logger);
+      const cueIndexes = new Map(source.cues.map((cue, index) => [cue.id, index]));
+      result = await translateBatch(env, p, batch, deps.translator ?? (await translatorFor(env, p.provider)), usage, logger, cueIndexes);
     } finally {
       let spent = 0;
       for (const u of usage) {
@@ -311,19 +327,37 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
       }
       await settleBudget(env.REPORTS_DB, estimate, spent, now, CAPTIONS_FEATURE);
     }
-    const next: PartialOutput = { jobId: p.jobId, batchesDone: done + 1, texts: { ...texts, ...Object.fromEntries(result.texts) }, provider: result.provider, model: result.model };
+    for (const id of result.reviewCueIds) reviewCueIds.add(id);
+    // Allow isolated failures even on short tracks. For longer tracks, a fifth of the speech
+    // cues is the limit. Quran-only cues bypass translation and do not dilute that share.
+    const reviewLimit = Math.max(1, Math.min(3, Math.floor(masked.length / 2)), Math.floor(masked.length / 5));
+    if (reviewCueIds.size > reviewLimit) {
+      throw new ProviderError(`translation failed its checks for ${reviewCueIds.size} of ${masked.length} speech cues (limit ${reviewLimit})`, true);
+    }
+    const next: PartialOutput = {
+      jobId: p.jobId,
+      batchesDone: done + 1,
+      texts: { ...texts, ...Object.fromEntries(result.texts) },
+      reviewCueIds: [...reviewCueIds],
+      provider: result.provider,
+      model: result.model,
+    };
     const written = await media.put(workKey, JSON.stringify(next), {
       httpMetadata: { contentType: 'application/json' },
       onlyIf: stored?.etag ? { etagMatches: stored.etag } : { etagDoesNotMatch: '*' },
     });
     if (!written) return { status: 'stale' };
-    return { status: 'next' };
+    return { status: 'next', nextBatch: next.batchesDone };
   }
 
-  // Every batch is translated: the draft
+  // Every batch is processed: build the draft, keeping untranslated speech where necessary.
   await progress(env, p.jobId, 'postprocessing', batches.length, batches.length);
   const byId = new Map(masked.map((m) => [m.id, m]));
-  const cues = source.cues.map((c) => (passthrough.has(c.id) ? unmaskCue(c, undefined, undefined) : unmaskCue(c, byId.get(c.id), texts[c.id])));
+  const translatedById = new Map(Object.entries(texts));
+  const cues = source.cues.map((cue) => {
+    const translated = unmaskCue(cue, byId.get(cue.id), translatedById.get(cue.id));
+    return reviewCueIds.has(cue.id) ? { ...translated, translationNeedsReview: true } : translated;
+  });
   const checked = validateCaptionCues(cues);
   if (!checked.ok) throw new ProviderError(`translated draft failed validation: ${(checked as Extract<typeof checked, { ok: false }>).error}`, false);
   const at = new Date(now).toISOString();
@@ -338,22 +372,25 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
     ...(published ? { sourceTrack: 'published' as const } : { sourceVersion: p.sourceVersion }),
     origin: 'translation',
     edited: false,
-    machine: { provider: partial?.provider ?? p.provider, model: partial?.model ?? p.model },
+    machine: { provider: partial?.provider ?? p.provider, model: partial?.model ?? p.model, jobId: p.jobId },
     cues: (checked as Extract<typeof checked, { ok: true }>).cues,
     createdAt: at,
     updatedAt: at,
     updatedBy: p.requestedBy,
   };
   const key = captionDraftKey(p.videoId, p.language);
-  if (p.replace) {
-    const existing = await subtitles.get(key);
-    if (existing) draft.version = ((JSON.parse(await existing.text()) as CaptionDraft).version ?? 0) + 1;
-    await subtitles.put(key, JSON.stringify(draft), { httpMetadata: { contentType: 'application/json' } });
-  } else {
-    const written = await subtitles.put(key, JSON.stringify(draft), { httpMetadata: { contentType: 'application/json' }, onlyIf: { etagDoesNotMatch: '*' } });
-    if (!written) return { status: 'failed', error: 'draft_exists' };
+  const existing = await subtitles.get(key);
+  const previous = existing ? (JSON.parse(await existing.text()) as CaptionDraft) : null;
+  if (previous?.machine?.jobId !== p.jobId) {
+    if (previous && !p.replace) return { status: 'failed', error: 'draft_exists' };
+    if (previous) draft.version = (previous.version ?? 0) + 1;
+    const written = await subtitles.put(key, JSON.stringify(draft), {
+      httpMetadata: { contentType: 'application/json' },
+      onlyIf: existing?.etag ? { etagMatches: existing.etag } : { etagDoesNotMatch: '*' },
+    });
+    if (!written) throw new Retryable('target draft changed while writing translation');
   }
-  return { status: 'ready', cues: draft.cues.length };
+  return { status: 'ready', cues: draft.cues.length, linesNeedingReview: reviewCueIds.size };
 }
 
 async function clearWork(env: CaptionTranslateEnv, jobId: string): Promise<void> {
@@ -381,12 +418,24 @@ export async function processCaptionTranslateMessages(messages: CaptionTranslate
       const outcome = await runTranslateStep(env, p, deps, logger, ctx);
       if (outcome.status === 'next' || outcome.status === 'waiting_budget') {
         if (!env.MESSAGE_QUEUE) throw new Retryable('MESSAGE_QUEUE binding missing');
-        if (outcome.status === 'next') await env.MESSAGE_QUEUE.send(captionTranslateMessage({ ...p, nextBatch: p.nextBatch + 1 }));
+        if (outcome.status === 'next') await env.MESSAGE_QUEUE.send(captionTranslateMessage({ ...p, nextBatch: outcome.nextBatch }));
         else await env.MESSAGE_QUEUE.send(captionTranslateMessage(p), { delaySeconds: BUDGET_WAIT_SECONDS });
       } else if (outcome.status === 'ready') {
-        await report(env, p.jobId, 'finish', { outcome: 'ready', minutesUsed: 0 });
+        const { linesNeedingReview } = outcome;
+        await report(env, p.jobId, 'finish', { outcome: 'ready', minutesUsed: 0, ...(linesNeedingReview ? { linesNeedingReview } : {}) });
+        if (linesNeedingReview) {
+          reportNeedsAction('processor', env, ctx, {
+            key: `caption-translation-review:${p.jobId}`,
+            source: 'queue',
+            title: linesNeedingReview === 1 ? '1 line needs review' : `${linesNeedingReview} lines need review`,
+            message: 'The caption translation draft is ready. Review the flagged lines in Studio.',
+            itemType: 'video',
+            itemId: p.videoId,
+            extra: { jobId: p.jobId, to: p.language, linesNeedingReview },
+          });
+        }
         await clearWork(env, p.jobId).catch(() => undefined);
-        logger.job({ job: 'caption-translate', outcome: 'ok', jobId: p.jobId, videoId: p.videoId, from: p.sourceLanguage, to: p.language, source: p.source ?? 'draft', cues: outcome.cues, durationMs: Date.now() - startedAt });
+        logger.job({ job: 'caption-translate', outcome: 'ok', jobId: p.jobId, videoId: p.videoId, from: p.sourceLanguage, to: p.language, source: p.source ?? 'draft', cues: outcome.cues, linesNeedingReview, durationMs: Date.now() - startedAt });
       } else if (outcome.status === 'failed') {
         await report(env, p.jobId, 'finish', { outcome: 'failed', error: outcome.error });
         logger.job({ job: 'caption-translate', outcome: 'refused', jobId: p.jobId, videoId: p.videoId, reason: outcome.error, durationMs: Date.now() - startedAt });

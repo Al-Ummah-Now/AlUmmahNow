@@ -135,7 +135,11 @@ describe('transcript translation jobs', () => {
 		const { asEnv, remaining } = await setup(10);
 		const a = await translate(asEnv);
 		assert.ok('job' in a);
-		await finishJob(asEnv, a.job.id, { outcome: 'ready', minutesUsed: 0 }, undefined, NOV);
+		const finished = await finishJob(asEnv, a.job.id, { outcome: 'ready', minutesUsed: 0, linesNeedingReview: 2 }, undefined, NOV);
+		assert.equal(finished.status, 'ready');
+		assert.equal(finished.linesNeedingReview, 2);
+		const repeated = await finishJob(asEnv, a.job.id, { outcome: 'ready', minutesUsed: 0 }, undefined, NOV);
+		assert.equal(repeated.linesNeedingReview, 2);
 		assert.equal(await remaining(), 7);
 		const b = await translate(asEnv, { language: 'fr' });
 		assert.ok('job' in b);

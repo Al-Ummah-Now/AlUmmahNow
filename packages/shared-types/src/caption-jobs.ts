@@ -65,6 +65,8 @@ export interface CaptionJob {
   progress: { done: number; total: number } | null;
   minutesReserved: number;
   minutesCharged: number | null;
+  /** Ready translations: how many lines were flagged in the new draft. */
+  linesNeedingReview?: number;
   /** An admin's retry of a platform failure: nothing is charged */
   waived: boolean;
   error: CaptionJobError | null;

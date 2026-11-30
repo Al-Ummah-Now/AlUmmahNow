@@ -227,6 +227,11 @@ export interface CaptionsTranslations {
     /** {language}: on a translation draft */
     from: string;
     review: string;
+    cueNeedsReview: string;
+    markReviewed: string;
+    oneLineNeedsReview: string;
+    /** {count}: flagged lines in the draft */
+    linesNeedReview: string;
     /** {language}: the source changed after the translation was made */
     sourceChanged: string;
     cancelTitle: string;
@@ -462,6 +467,10 @@ export const CAPTIONS_EN: CaptionsTranslations = {
     noMinutes: "You don’t have enough caption minutes to translate.",
     from: 'Machine translation from {language}',
     review: 'Machine translation: check it before publishing.',
+    cueNeedsReview: 'Translation needs review',
+    markReviewed: 'Mark reviewed',
+    oneLineNeedsReview: '1 line needs review',
+    linesNeedReview: '{count} lines need review',
     sourceChanged: 'The {language} draft changed after this translation was made.',
     cancelTitle: 'Cancel the translation?',
     cancelBody: 'The caption minutes it holds come back to you.',
@@ -690,6 +699,10 @@ export const CAPTIONS_AR: CaptionsTranslations = {
     noMinutes: 'ليست لديك دقائق ترجمة كافية للترجمة.',
     from: 'ترجمة آلية من {language}',
     review: 'ترجمة آلية: راجعها قبل النشر.',
+    cueNeedsReview: 'الترجمة بحاجة إلى مراجعة',
+    markReviewed: 'تمت المراجعة',
+    oneLineNeedsReview: 'سطر واحد بحاجة إلى مراجعة',
+    linesNeedReview: '{count} من السطور بحاجة إلى مراجعة',
     sourceChanged: 'تغيّرت مسودة {language} بعد إعداد هذه الترجمة.',
     cancelTitle: 'إلغاء الترجمة؟',
     cancelBody: 'تعود إليك دقائق التفريغ المحجوزة لها.',

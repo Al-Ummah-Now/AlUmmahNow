@@ -37,6 +37,8 @@ export interface CaptionCue {
   startMs: number;
   endMs: number;
   segments: CaptionSegment[];
+  /** The machine translation needs a review of this line in Studio. */
+  translationNeedsReview?: true;
 }
 
 /** Where a draft came from. */
@@ -55,7 +57,7 @@ export interface CaptionDraft {
   origin: CaptionDraftOrigin;
   /** The creator changed the machine output (the published track is then `machine_edited`) */
   edited: boolean;
-  machine?: { provider: string; model?: string };
+  machine?: { provider: string; model?: string; jobId?: string };
   cues: CaptionCue[];
   createdAt: string;
   updatedAt: string;
@@ -336,7 +338,7 @@ export function validateCaptionCues(input: unknown): CaptionCuesResult {
     }
     if (!segments.length) return { ok: false, error: 'cue_empty', cue: i };
     if (total > CAPTION_LIMITS.totalChars) return { ok: false, error: 'draft_too_large', cue: i };
-    cues.push({ id, startMs: start, endMs: end, segments });
+    cues.push({ id, startMs: start, endMs: end, segments, ...(raw.translationNeedsReview === true ? { translationNeedsReview: true as const } : {}) });
   }
   cues.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
   return { ok: true, cues };

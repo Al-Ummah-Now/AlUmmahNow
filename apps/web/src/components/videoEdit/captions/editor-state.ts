@@ -44,6 +44,10 @@ const mapCue = (cues: CaptionCue[], id: string, f: (c: CaptionCue, i: number) =>
   return out;
 };
 
+export function markTranslationReviewed(cues: CaptionCue[], id: string): CaptionCue[] {
+  return mapCue(cues, id, ({ translationNeedsReview: _flag, ...cue }) => cue);
+}
+
 export function setSpeechText(cues: CaptionCue[], id: string, seg: number, text: string): CaptionCue[] {
   return mapCue(cues, id, (c) => {
     const s = c.segments[seg];
@@ -82,7 +86,12 @@ export function mergeNext(cues: CaptionCue[], id: string): CaptionCue[] {
   const a = cues[i];
   const b = cues[i + 1];
   if (!a || !b) return cues;
-  const merged: CaptionCue = { ...a, endMs: Math.max(a.endMs, b.endMs), segments: joinSpeech([...a.segments, ...b.segments]) };
+  const merged: CaptionCue = {
+    ...a,
+    endMs: Math.max(a.endMs, b.endMs),
+    segments: joinSpeech([...a.segments, ...b.segments]),
+    ...(b.translationNeedsReview ? { translationNeedsReview: true } : {}),
+  };
   return [...cues.slice(0, i), merged, ...cues.slice(i + 2)];
 }
 
@@ -108,7 +117,7 @@ export function splitCue(cues: CaptionCue[], id: string, seg: number, caret: num
   const at = Math.round(c.startMs + (c.endMs - c.startMs) * share);
   const mid = Math.min(Math.max(at, c.startMs + MIN_CUE_MS), c.endMs - MIN_CUE_MS);
   if (mid <= c.startMs || mid >= c.endMs) return cues;
-  return [...cues.slice(0, i), { ...c, endMs: mid, segments: headSegs }, { id: newCueId(), startMs: mid, endMs: c.endMs, segments: tailSegs }, ...cues.slice(i + 1)];
+  return [...cues.slice(0, i), { ...c, endMs: mid, segments: headSegs }, { ...c, id: newCueId(), startMs: mid, segments: tailSegs }, ...cues.slice(i + 1)];
 }
 
 export const deleteCue = (cues: CaptionCue[], id: string) => cues.filter((c) => c.id !== id);

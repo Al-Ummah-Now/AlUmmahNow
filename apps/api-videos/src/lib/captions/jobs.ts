@@ -224,6 +224,7 @@ interface JobRow {
 	progress_total: number | null;
 	minutes_reserved: number;
 	minutes_charged: number | null;
+	lines_needing_review: number;
 	waived: number;
 	error: string | null;
 	audio_manifest_key: string | null;
@@ -251,6 +252,7 @@ const toJob = (r: JobRow): CaptionJob => ({
 	progress: r.progress_total ? { done: Number(r.progress_done ?? 0), total: Number(r.progress_total) } : null,
 	minutesReserved: Number(r.minutes_reserved),
 	minutesCharged: r.minutes_charged === null ? null : Number(r.minutes_charged),
+	...(r.lines_needing_review > 0 ? { linesNeedingReview: Number(r.lines_needing_review) } : {}),
 	waived: Number(r.waived) === 1,
 	error: r.error && (CAPTION_JOB_ERRORS as readonly string[]).includes(r.error) ? (r.error as CaptionJobError) : r.error ? 'failed' : null,
 	createdAt: r.created_at,
@@ -695,7 +697,7 @@ export async function onProgress(env: CaptionJobsEnv, jobId: string, p: { status
 export async function finishJob(
 	env: CaptionJobsEnv,
 	jobId: string,
-	end: { outcome: 'ready'; minutesUsed: number } | { outcome: 'failed'; error: CaptionJobError },
+	end: { outcome: 'ready'; minutesUsed: number; linesNeedingReview?: number } | { outcome: 'failed'; error: CaptionJobError },
 	ctx: Ctx,
 	now = new Date(),
 ): Promise<CaptionJob> {
@@ -711,8 +713,8 @@ export async function finishJob(
 		const used = row.kind === 'translate' ? Number(row.minutes_reserved) : end.minutesUsed;
 		const hold = Number(row.waived) === 1 ? null : await commitMinutes(db(env), jobId, used, now);
 		await db(env)
-			.prepare("UPDATE caption_jobs SET status = 'ready', minutes_charged = ?, error = NULL, finished_at = ?, updated_at = ? WHERE id = ?")
-			.bind(hold?.charged ?? 0, at, at, jobId)
+			.prepare("UPDATE caption_jobs SET status = 'ready', minutes_charged = ?, lines_needing_review = ?, error = NULL, finished_at = ?, updated_at = ? WHERE id = ?")
+			.bind(hold?.charged ?? 0, row.kind === 'translate' ? (end.linesNeedingReview ?? 0) : 0, at, at, jobId)
 			.run();
 		resolveNeedsAction(env as ErrorReporterEnv, ctx, [jobNeedsActionKey(jobId)]);
 	} else {
