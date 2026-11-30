@@ -100,3 +100,20 @@ export async function revokeToken(cf: Cloudflare, id: string) {
 export const hours = (count: number) => count * 60 * 60 * 1000;
 export const r2Read = {pattern: /^Workers R2 Storage Read$/, label: 'Workers R2 Storage Read'};
 export const r2Write = {pattern: /^Workers R2 Storage Write$/, label: 'Workers R2 Storage Write'};
+
+/**
+ * Names of the permission groups the client's own token holds (names only: no ids, resources or values), for
+ * diagnosing a 401/403. Account tokens read themselves under /accounts/{id}/tokens/{id}; user tokens under /user/tokens.
+ */
+export async function tokenGroupNames(cf: Cloudflare): Promise<string[]> {
+  const info = await verifyToken(cf);
+  const path = info.kind === 'account' ? cf.account + '/tokens/' + segment(info.id) : '/user/tokens/' + segment(info.id);
+  const details = await cf.get<{policies?: {permission_groups?: {id?: string; name?: string}[]}[]}>(path);
+  const held = (details?.policies ?? []).flatMap(policy => policy.permission_groups ?? []);
+  let names = new Map<string, string>();
+  if (held.some(group => !group.name)) {
+    const all = await cf.list<{id?: string; name?: string}>(cf.account + '/tokens/permission_groups').catch(() => []);
+    names = new Map(all.map(group => [String(group.id), String(group.name)]));
+  }
+  return [...new Set(held.map(group => group.name ?? names.get(String(group.id)) ?? 'unknown group'))].sort();
+}
