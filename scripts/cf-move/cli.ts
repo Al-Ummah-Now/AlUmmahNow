@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { Cloudflare } from './cloudflare.ts';
+import { ApiError, Cloudflare } from './cloudflare.ts';
+import { tokenGroupNames } from './tokens.ts';
 import { inventory, environments, repositories, zones, type Environment, type Inventory } from './inventory.ts';
 import { discover, dashboardSummary, checklist, classifyIssues, type Dashboard } from './discovery.ts';
 import { activateR2, provision, type IdMap } from './provision.ts';
@@ -196,6 +197,7 @@ async function main() {
   }
 
   const target = new Cloudflare(required('CF_MOVE_TARGET_ACCOUNT_ID'), targetToken);
+  refusedBy = target;
   if (step === 'cleanup') {
     // Backstop for the workflow's always() step: deletes relay and proxy Workers and revokes a relay token recorded in state.
     const recorded = readJson<SourceRecord>(sourcePath(directory));
@@ -473,8 +475,16 @@ async function main() {
     : 'Verified cutover completed.\n');
 }
 
-main().catch(error => {
+/** The target account client, once built: a 401/403 from Cloudflare then logs the permission groups its token holds. */
+let refusedBy: Cloudflare | undefined;
+
+main().catch(async error => {
   const message = error instanceof Error ? error.message : 'Unknown operation failure';
   process.stderr.write('cf-move: ' + message + '\n');
   process.exitCode = 1;
+  if (error instanceof ApiError && (error.status === 401 || error.status === 403) && refusedBy) {
+    // Cloudflare's refusal text stays hidden (it can echo request data); the held group names show what is missing.
+    const held = await tokenGroupNames(refusedBy).catch(() => undefined);
+    process.stderr.write('cf-move: the target token holds: ' + (held ? held.join(', ') || 'no permission groups' : 'unreadable (cannot read its own policies)') + '\n');
+  }
 });

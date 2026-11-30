@@ -664,3 +664,16 @@ test('the final pass removes target-only objects from the new account, except in
   assert.equal(initial.removedTargetObjects, 0);
   assert.equal(deleted.length, 0, 'the initial pass only reports extras');
 });
+
+test('a refusal can be diagnosed from the names of the groups the token holds', async () => {
+  const { tokenGroupNames } = await import('./tokens.ts');
+  const request = (async (input: string | URL | Request) => {
+    const path = new URL(String(input)).pathname;
+    const ok = (result: unknown) => new Response(JSON.stringify({success: true, result, errors: []}));
+    if (path.endsWith('/tokens/verify')) return ok({id: 'own', status: 'active'});
+    if (path.endsWith('/tokens/own')) return ok({policies: [{permission_groups: [{id: 'g1', name: 'Zone Read'}, {id: 'g2'}]}]});
+    if (path.endsWith('/tokens/permission_groups')) return ok([{id: 'g2', name: 'DNS Write'}]);
+    throw new Error('unexpected ' + path);
+  }) as typeof fetch;
+  assert.deepEqual(await tokenGroupNames(new Cloudflare(target, 'tok', request, async () => {})), ['DNS Write', 'Zone Read']);
+});
