@@ -1,7 +1,8 @@
 import { Cloudflare } from './cloudflare.ts';
 import { readJson, writeJson } from './files.ts';
 import { sourcePath, type SourceRecord } from './state.ts';
-import { hours, mintAccountToken, revokeToken } from './tokens.ts';
+import { deriveS3 } from './s3.ts';
+import { hours, mintAccountToken, revokeToken, verifyToken } from './tokens.ts';
 
 // At the CI credential switch CLOUDFLARE_API_TOKEN stops being a source token. Nothing long-lived is minted or stored
 // then; the switch only records its time. retire (30 days later) resolves a source token (CF_MOVE_SOURCE_API_TOKEN, an
@@ -21,16 +22,24 @@ export function recordFlip(directory: string, now = new Date()) {
   if (!record.flip) writeJson(sourcePath(directory), {...record, flip: {at: now.toISOString()}} satisfies SourceRecord);
 }
 
-export async function retireClient(source: Cloudflare, run: string, mask: (value: string) => void, log: (line: string) => void) {
+export async function retireClient(source: Cloudflare, run: string, mask: (value: string) => void, log: (line: string) => void,
+  sourceToken?: string) {
   let minted: string | undefined;
   try {
     const token = await mintAccountToken(source, {name: 'cf-move-retire-' + run, groups: retireGroups, lifetimeMs: hours(6)},
       id => void (minted = id), mask);
     log(`Retire runs with short-lived source token ${token.id} (revoked at step end).`);
-    return {client: source.withToken(token.value, false), close: () => revokeToken(source, token.id)};
+    const s3 = deriveS3(token);
+    mask(s3.secretAccessKey);
+    return {client: source.withToken(token.value, false), s3, close: () => revokeToken(source, token.id)};
   } catch (error) {
     if (minted) await revokeToken(source, minted).catch(() => {});
     log('The source token cannot mint a short-lived token (' + (error instanceof Error ? error.message : 'unknown') + '); retire uses it directly.');
-    return {client: source, close: async () => {}};
+    let s3: ReturnType<typeof deriveS3> | undefined;
+    if (sourceToken) {
+      s3 = deriveS3({id: (await verifyToken(source)).id, value: sourceToken});
+      mask(s3.secretAccessKey);
+    }
+    return {client: source, s3, close: async () => {}};
   }
 }
