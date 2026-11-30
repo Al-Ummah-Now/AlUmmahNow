@@ -5,6 +5,9 @@ import { hasOnlyPlaceholderTitles, parseTitleSuggestion, TITLE_SUGGESTION_MAX, t
 import { applyCaptionTitle, captionTitleStatus, suggestCaptionTitle } from '@/lib/api/translate-client';
 import { captionTitleText } from '@/lib/caption-title-text';
 import { useLanguage } from '@/hooks/useLanguage';
+import { inputClass, labelClass } from '@/components/bulkEdit/RenameFields';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 
 interface Props {
   videoId?: string | undefined;
@@ -50,7 +53,13 @@ function CaptionTitleReview({ videoId, title, onAccept, saveOnAccept }: Props) {
   }, [videoId]);
 
   if (hidden) return null;
-  if (!videoId || ready !== true) return <p className="text-sm text-muted-foreground" data-testid="caption-title-waiting">{text.waiting}</p>;
+  if (!videoId || ready !== true) {
+    return (
+      <Card glass="lite" className="rounded-lg border border-border p-4 text-sm text-muted-foreground" data-testid="caption-title-waiting">
+        <p>{text.waiting}</p>
+      </Card>
+    );
+  }
 
   async function suggest() {
     if (!videoId || busy) return;
@@ -78,29 +87,28 @@ function CaptionTitleReview({ videoId, title, onAccept, saveOnAccept }: Props) {
   }
 
   return (
-    <section data-testid="caption-title-review" className="space-y-3 rounded-lg border border-border bg-card p-4 text-sm text-foreground" aria-label={text.suggest}>
+    <Card glass="lite" role="region" data-testid="caption-title-review" className="space-y-3 rounded-lg border border-border p-4 text-sm" aria-label={text.suggest}>
       <p className="font-semibold">{text.ready}</p>
       {!pair ? (
-        <button type="button" onClick={() => void suggest()} disabled={busy} className="min-h-9 rounded-md border border-border px-3 hover:bg-muted disabled:opacity-60">
+        <Button type="button" variant="outline" onClick={() => void suggest()} disabled={busy} className="h-auto min-h-11 max-w-full whitespace-normal">
           {busy ? text.loading : text.suggest}
-        </button>
+        </Button>
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
             {(['ar', 'en'] as const).map((language) => (
-              <label key={language} className="grid gap-1 font-medium">
+              <label key={language} className={`min-w-0 ${labelClass}`}>
                 {text[language]}
-                <input className="w-full rounded-md border border-border bg-background px-3 py-2 font-normal"
+                <input className={inputClass}
                   lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'} value={pair[language]} maxLength={TITLE_SUGGESTION_MAX}
                   onChange={(event) => setPair({ ...pair, [language]: event.target.value })} />
               </label>
             ))}
           </div>
-          <button type="button" onClick={() => void accept()} disabled={busy || !parseTitleSuggestion(pair)}
-            className="min-h-9 rounded-md bg-primary px-3 font-semibold text-primary-foreground disabled:opacity-60">{text.accept}</button>
+          <Button type="button" onClick={() => void accept()} disabled={busy || !parseTitleSuggestion(pair)} className="min-h-11">{text.accept}</Button>
         </>
       )}
       {message && <p role="status" className="text-muted-foreground">{text[message]}</p>}
-    </section>
+    </Card>
   );
 }
