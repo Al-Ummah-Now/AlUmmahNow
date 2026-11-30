@@ -10,6 +10,7 @@ import type { AdminJob } from '@al-ummah/shared-types';
 import { ATTACH_MAX_WAITS, ATTACH_WAIT_SECONDS, runImportAttach, validateSidecars } from '../src/lib/admin/importAttach';
 import { clearMediaSettingsCache } from '../src/lib/media/settings';
 import { MemoryBucket, MemoryQueue } from './helpers';
+import { attachExistingSidecar } from '../src/lib/admin/importExistingSidecar';
 
 const OWNER = 'usr_' + 'b'.repeat(32);
 const ADMIN = 'usr_' + 'a'.repeat(32);
@@ -65,6 +66,57 @@ describe('validateSidecars', () => {
 		assert.equal(validateSidecars({ playlistId: '../x' }).ok, false);
 		const ok = validateSidecars({ captions: [{ language: 'en', content: SRT, label: ' English ' }], chapters: '0:00 Intro', publishAt: '2030-01-01T10:00:00+02:00', extra: 1 });
 		assert.deepEqual(ok, { ok: true, value: { captions: [{ language: 'en', content: SRT, label: 'English' }], chapters: '0:00 Intro', publishAt: '2030-01-01T08:00:00.000Z' } });
+	});
+});
+
+describe('attachExistingSidecar', () => {
+	beforeEach(() => clearMediaSettingsCache());
+	afterEach(() => clearMediaSettingsCache());
+	const thumbnail = { thumbnail: { data: b64(png(1280, 720)), mimeType: 'image/png' } };
+	const ready = { uploadStatus: 'ready', width: 1280, height: 720 };
+	const operation = 'a'.repeat(32);
+
+	it('adds a thumbnail and a missing caption, reports additions on replay, and leaves them alone on another run', async () => {
+		const h = harness({ ...ready, thumbnailUrl: 'https://media.test/generated.jpg', thumbnailType: 'auto', thumbnailSource: 'generated' });
+		await h.init(thumbnail);
+		const en = { caption: { language: 'en', content: SRT } };
+		assert.equal(await attachExistingSidecar(h.env as never, h.video(), thumbnail, operation, ADMIN), 'added');
+		assert.equal(await attachExistingSidecar(h.env as never, h.video(), en, operation, ADMIN), 'added');
+		assert.equal(await attachExistingSidecar(h.env as never, h.video(), thumbnail, operation, ADMIN), 'added');
+		assert.equal(await attachExistingSidecar(h.env as never, h.video(), en, operation, ADMIN), 'added');
+		assert.equal(await attachExistingSidecar(h.env as never, h.video(), en, 'b'.repeat(32), ADMIN), 'unchanged');
+		assert.equal(await attachExistingSidecar(h.env as never, h.video(), thumbnail, 'b'.repeat(32), ADMIN), 'kept');
+		assert.deepEqual(h.video().subtitleLanguages, ['en']);
+		assert.equal(h.video().thumbnailType, 'custom');
+		assert.equal(h.env.MEDIA.store.size, 1);
+	});
+
+	it('keeps custom, manually selected and legacy images and reports a different caption without replacing it', async () => {
+		for (const flags of [{ thumbnailType: 'custom' }, { thumbnailType: 'auto', thumbnailSource: 'selected' }, { thumbnailType: 'auto' }, {}]) {
+			const h = harness({ ...ready, ...flags, thumbnailUrl: 'https://img/own.jpg' });
+			await h.init(thumbnail);
+			assert.equal(await attachExistingSidecar(h.env as never, h.video(), thumbnail, operation, ADMIN), 'kept');
+			assert.equal(h.video().thumbnailUrl, 'https://img/own.jpg');
+			assert.equal(h.env.MEDIA.store.size, 0);
+			await h.env.subtitles.put('vid-1/ar.vtt', VTT);
+			assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { language: 'ar', content: SRT } }, operation, ADMIN), 'differs');
+			assert.equal(h.env.subtitles.store.get('vid-1/ar.vtt'), VTT);
+		}
+	});
+
+	it('retries a caption after interruption between writing its bytes and registering its metadata', async () => {
+		const h = harness(ready);
+		await h.init(thumbnail);
+		const put = h.env.subtitles.put.bind(h.env.subtitles);
+		h.env.subtitles.put = async (key, value, options) => {
+			if (key.endsWith('metadata.json')) throw new Error('temporary storage failure');
+			return put(key, value, options);
+		};
+		const fr = { caption: { language: 'fr', content: SRT } };
+		await assert.rejects(attachExistingSidecar(h.env as never, h.video(), fr, operation, ADMIN), /temporary storage failure/);
+		h.env.subtitles.put = put;
+		assert.equal(await attachExistingSidecar(h.env as never, h.video(), fr, operation, ADMIN), 'added');
+		assert.deepEqual(h.video().subtitleLanguages, ['fr']);
 	});
 });
 

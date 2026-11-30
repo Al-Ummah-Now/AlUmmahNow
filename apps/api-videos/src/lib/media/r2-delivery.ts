@@ -495,6 +495,7 @@ export function storedR2Frame(host: string | undefined, video: MediaVideo): stri
 type SoleCopyVideo = MediaVideo & {
 	thumbnailUrl?: string;
 	thumbnailType?: string;
+	thumbnailSource?: 'generated' | 'selected';
 	thumbnailSizes?: Record<string, string>;
 	thumbnailPending?: boolean;
 	processingIssue?: { kind: string; reason?: string; at: string; code?: string };
@@ -531,7 +532,7 @@ export function refreshR2Provider(video: MediaVideo): void {
 
 /** Point a non-custom thumbnail that is (or should be) the R2 frame at the current rendition. */
 function refreshR2Frame(video: SoleCopyVideo, host: string | undefined): void {
-	if (video.thumbnailType === 'custom') return;
+	if (video.thumbnailType === 'custom' || video.thumbnailSource === 'selected') return;
 	const frame = storedR2Frame(host, video);
 	if (!frame || video.thumbnailUrl === frame) return;
 	const current = video.thumbnailUrl;
@@ -539,6 +540,7 @@ function refreshR2Frame(video: SoleCopyVideo, host: string | undefined): void {
 	if (!current || isR2Frame || r2DecidesState(video)) {
 		video.thumbnailUrl = frame;
 		video.thumbnailType = 'auto';
+		video.thumbnailSource = 'generated';
 		delete video.thumbnailSizes;
 		delete video.thumbnailPending;
 	}

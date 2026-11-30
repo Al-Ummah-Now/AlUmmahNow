@@ -208,7 +208,7 @@ describe('/api/admin/import batches and items (TA-5)', () => {
   const SHA = 'f'.repeat(64);
   const FILE = { sha256: SHA, fileName: 'lesson-01.mp4', fileSize: 4096, mimeType: 'video/mp4', title: 'Lesson 1', fingerprint: { name: 'lesson-01.mp4', size: 4096, lastModified: 1, hash: 'c'.repeat(64) } };
 
-  function importSetup(opts: { refuseInitiate?: boolean; noChannel?: boolean; statusDown?: boolean; reupload?: boolean; otherVideo?: boolean } = {}) {
+  function importSetup(opts: { refuseInitiate?: boolean; noChannel?: boolean; statusDown?: boolean; reupload?: boolean; otherVideo?: boolean; alreadyFinished?: boolean } = {}) {
     const calls: { path: string; method: string; body: any; actor: string | null }[] = [];
     let n = 0;
     const videos = new Map<string, string>();
@@ -230,7 +230,9 @@ describe('/api/admin/import batches and items (TA-5)', () => {
             return json(200, { success: true, result: { items: body.items.map((i: any) => ({ videoId: i.videoId, video: { title: `T ${i.videoId}`, processingStatus: 'completed', isDeleted: false, ...(opts.reupload ? { needsReupload: true } : {}) }, attach: null, captions: [] })) } });
           }
           if (url.pathname.endsWith('/sidecars')) return json(202, { success: true, result: { jobId: 'job-1', status: 'queued' } });
+          if (url.pathname.endsWith('/existing-sidecar')) return json(200, { success: true, result: { outcome: 'added' } });
           if (url.pathname === '/internal/admin/import/initiate') {
+            if (opts.alreadyFinished && body.videoId) return json(409, { success: false, code: 'already_imported', error: 'Already uploaded' });
             if (opts.refuseInitiate) return json(409, { success: false, code: 'channel_suspended', error: 'The channel is suspended' });
             const key = body.fingerprint?.hash ?? String(++n);
             const reused = videos.has(key) && !opts.otherVideo;
@@ -351,6 +353,26 @@ describe('/api/admin/import batches and items (TA-5)', () => {
     const sent = h.calls.filter((x) => x.path === '/internal/admin/import/initiate');
     assert.deepEqual(sent.map((x) => x.body.sha256), [SHA, SHA]);
     assert.deepEqual(sent.map((x) => x.body.videoId), [undefined, first.body.result.item.videoId]);
+  });
+
+  it('can attach one part only after the existing upload is confirmed, including after a lost uploaded response', async () => {
+    const h = importSetup({ alreadyFinished: true });
+    const batch = (await h.req('/api/admin/import/batches', post({ channelId: 'ch1' }))).body.result.batch.id;
+    const items = `/api/admin/import/batches/${batch}/items`;
+    const first = await h.req(items, post(FILE));
+    const url = `/api/admin/import/items/${first.body.result.item.id}/existing-sidecar`;
+    const sidecar = { operationId: 'a'.repeat(32), captions: [{ language: 'en', content: 'Private example caption' }] };
+    assert.equal((await h.req(url, post(sidecar))).status, 409);
+    const duplicate = await h.req(items, post(FILE));
+    assert.equal(duplicate.body.code, 'already_imported');
+    assert.deepEqual([duplicate.body.item.id, duplicate.body.item.state], [first.body.result.item.id, 'uploaded']);
+    const result = await h.req(url, post(sidecar));
+    assert.deepEqual(result.body.result, { outcome: 'added' });
+    assert.deepEqual(h.calls.at(-1), {
+      path: '/internal/admin/import/videos/vid-1/existing-sidecar', method: 'POST', actor: ADMIN,
+      body: { ...sidecar, channelId: 'ch1' },
+    });
+    assert.doesNotMatch(JSON.stringify(await h.audit()), /Private example caption/);
   });
 
   it('the attach job stays with its video and goes when the file gets another one', async () => {

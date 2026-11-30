@@ -67,6 +67,7 @@ import { enqueueNotification, type NotificationsEnv } from '../lib/notifications
 import { InitiateBodySchema, initiateUpload, type InitiateBody } from '../endpoints/video/uploadInitiate';
 import { loadChannelRecord } from '../lib/channelAccess';
 import { IMPORT_ATTACH_JOB_KIND, stageImportSidecars, validateSidecars, type AttachEnv } from '../lib/admin/importAttach';
+import { attachExistingSidecar } from '../lib/admin/importExistingSidecar';
 import importSourcesRouter from './importSources.router';
 import { getJob as getAdminJob, retryJob as retryAdminJob } from '../lib/admin/jobs';
 import { importStatus, type ImportStatusEnv } from '../lib/admin/importStatus';
@@ -522,6 +523,31 @@ app.post('/import/videos/:videoId/sidecars', async (c) => {
 	const checked = validateSidecars(await body(c));
 	if (checked.ok === false) throw new admin.AdminError(400, 'invalid_request', checked.error);
 	return ok(c, await stageImportSidecars(c.env as unknown as AttachEnv, videoId, checked.value, actor(c)));
+});
+
+app.post('/import/videos/:videoId/existing-sidecar', async (c) => {
+	const adminId = importingAdmin(c);
+	const video = await importVideo(c);
+	const input = parse(z.object({
+		operationId: z.string().regex(/^[a-f0-9]{32}$/),
+		channelId: z.string().min(1),
+		captions: z.array(z.unknown()).length(1).optional(),
+		thumbnail: z.unknown().optional(),
+	}).strict(), await body(c));
+	if (video.channelId !== input.channelId) throw new admin.AdminError(404, 'video_not_found', 'The video is no longer in the channel');
+	if (!!input.captions === (input.thumbnail !== undefined)) throw new admin.AdminError(400, 'invalid_request', 'Send one caption or one thumbnail');
+	const checked = validateSidecars(input);
+	if (checked.ok === false) throw new admin.AdminError(400, 'invalid_request', checked.error);
+	const part = checked.value.captions?.[0];
+	const outcome = await attachExistingSidecar(c.env as unknown as AttachEnv, video, part ? { caption: part } : { thumbnail: checked.value.thumbnail! }, input.operationId, adminId);
+	switch (outcome) {
+		case 'video_gone': throw new admin.AdminError(404, 'video_not_found', 'The video is no longer in the channel');
+		case 'processing': throw new admin.AdminError(503, 'video_processing', 'The video needs to finish processing before its thumbnail can be added');
+		case 'invalid_caption': throw new admin.AdminError(422, outcome, 'The caption file could not be read as SRT, VTT, or SBV');
+		case 'thumbnail_unreadable': throw new admin.AdminError(422, outcome, 'The thumbnail image could not be read');
+		case 'thumbnail_shape': throw new admin.AdminError(422, outcome, 'The thumbnail must match the shape of the video');
+		default: return ok(c, { outcome });
+	}
 });
 // Admin Tools transcript (TA-7): made on the admin's computer, Quran spans already references (QF
 // terms: never the words). The same claim job as desktop Studio drafts it; requestedBy is the admin.

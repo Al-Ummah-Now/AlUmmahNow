@@ -75,6 +75,7 @@ export function createUploadRecord(input: UploadRecordInput): VideoRecord {
 		...(bunnyGuid ? { playUrl: `https://${input.bunnyHostname}/${bunnyGuid}/playlist.m3u8` } : {}),
 		...(input.media ? { media: input.media } : {}),
 		thumbnailType: thumbnail?.type ?? 'auto',
+		thumbnailSource: thumbnail ? 'selected' : 'generated',
 		...(thumbnail ? { thumbnailUrl: thumbnail.url } : {}),
 		...(thumbnail?.sizes ? { thumbnailSizes: thumbnail.sizes } : {}),
 		dateCreated: at,

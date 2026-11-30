@@ -76,6 +76,8 @@ export const Video = z.object({
     descriptionLocalized: z.record(z.string(), z.string()).optional(),
     thumbnailUrl: Str().optional(),
     thumbnailType: z.enum(['auto', 'custom']).optional(),
+    thumbnailSource: z.enum(['generated', 'selected']).optional(),
+    importThumbnail: z.object({ operationId: z.string(), url: z.string() }).optional(),
     thumbnailSizes: z.record(z.string(), z.string()).optional(),
     // Bunny's auto thumbnail does not exist yet (lib/processing): views omit thumbnailUrl
     thumbnailPending: z.boolean().optional(),

@@ -509,6 +509,10 @@ app.post('/batches/:id/items', async (c) => {
     initiated = await videos<Initiated>(c, '/import/initiate', { method: 'POST', json: { ...upload, channelId: batch.channel_id, sha256, ...(item.video_id ? { videoId: item.video_id } : {}) } });
   } catch (error) {
     await dropAudit(db, auditId).catch((e) => logger.error('[AdminImport] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
+    if (error instanceof VideosError && error.code === 'already_imported' && item.video_id) {
+      await db.prepare("UPDATE import_items SET state = 'uploaded', error = NULL, updated_at = ? WHERE id = ?").bind(t, item.id).run();
+      return c.json({ success: false, code: 'already_imported', error: 'This file is already in this channel', item: itemView({ ...item, state: 'uploaded', updated_at: t }) }, 409);
+    }
     const reason = error instanceof Error ? error.message.slice(0, 1000) : 'The upload could not be started';
     await db.prepare("UPDATE import_items SET state = 'failed', error = ?, updated_at = ? WHERE id = ?").bind(reason, now(), item.id).run();
     throw error;
@@ -572,16 +576,17 @@ app.post('/items/:id/sidecars', async (c) => {
   return c.json({ success: true, result: { item: itemView({ ...item, attach_job_id: queued.jobId }), jobId: queued.jobId } }, 202);
 });
 /** An audited call to api-videos for an item's video; the audit row goes again if the call fails. */
-async function forItemVideo<T>(c: C, action: string, call: (videoId: string, body: Record<string, unknown>) => Promise<T>) {
+async function forItemVideo<T>(c: C, action: string, call: (videoId: string, body: Record<string, unknown>, item: ImportItemRow) => Promise<T>, uploadedOnly = false) {
   const item = await readItem(c, c.req.param('id') ?? '');
   if (!item) return { response: fail(c, 404, 'item_not_found', 'No such import item') };
   if (!item.video_id) return { response: c.json({ success: false, code: 'no_video', error: 'This file has no video yet: open its upload first' }, 409) };
+  if (uploadedOnly && item.state !== 'uploaded') return { response: c.json({ success: false, code: 'not_uploaded', error: 'This file has not finished uploading' }, 409) };
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { response: fail(c, 400, 'invalid_request', 'A JSON object is required') };
   const db = c.env.REPORTS_DB;
   const auditId = await writeAudit(db, { kind: 'import', id: item.video_id, action, actorId: actorOf(c), details: { itemId: item.id, ...summarise(body) } });
   try {
-    return { result: await call(item.video_id, body) };
+    return { result: await call(item.video_id, body, item) };
   } catch (error) {
     await dropAudit(db, auditId).catch((e) => logger.error('[AdminImport] Could not drop the audit row of a failed action', { auditId, error: String(e) }));
     throw error;
@@ -597,6 +602,15 @@ const summarise = (b: Record<string, unknown>) => ({
   ...(Array.isArray(b.rungs) ? { rungs: b.rungs.filter((r) => typeof r === 'string').slice(0, 8) } : {}),
   ...(Array.isArray(b.files) ? { files: b.files.length } : {}),
   ...(typeof b.encoder === 'string' ? { encoder: b.encoder.slice(0, 120) } : {}),
+});
+
+app.post('/items/:id/existing-sidecar', async (c) => {
+  const out = await forItemVideo(c, 'sidecars:add-missing', (videoId, body, item) =>
+    videos<{ outcome: string }>(c, `/import/videos/${encodeURIComponent(videoId)}/existing-sidecar`, {
+      method: 'POST', json: { ...body, channelId: item.channel_id },
+    }), true);
+  if ('response' in out) return out.response;
+  return c.json({ success: true, result: out.result });
 });
 
 app.post('/items/:id/transcript', async (c) => {
