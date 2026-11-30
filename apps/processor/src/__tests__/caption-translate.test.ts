@@ -6,6 +6,7 @@
 jest.mock('../moderation/budget', () => ({ reserveBudget: jest.fn(async () => true), settleBudget: jest.fn(async () => undefined) }));
 jest.mock('../moderation/usage', () => ({ recordUsage: jest.fn(async () => 10) }));
 
+import type { Logger } from '@al-ummah/logger';
 import {
   DEEPSEEK_TRANSLATE_MODEL,
   MessageType,
@@ -16,6 +17,7 @@ import {
   captionSourceWorkKey,
   captionTranslateWorkKey,
   checkTranslatedBatch,
+  inspectTranslatedBatch,
   parseJsonArray,
   renderCaptionVtt,
   type CaptionDraft,
@@ -28,7 +30,8 @@ import { isCaptionTranslatePayload, processCaptionTranslateMessages, readPublish
 import * as reviewProvider from '../review/provider';
 import { DeepLTranslator, FixtureTranslator, WorkersAiTranslator, translatorFor, type Translator } from '../captions/translator';
 
-const logger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), job: jest.fn() } as never;
+const log = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), job: jest.fn() };
+const logger = log as unknown as Logger;
 const JOB = 'job-tr-0000-1111';
 
 class Bucket {
@@ -172,7 +175,7 @@ describe('caption translate consumer', () => {
     const t = scripted([() => null, (items) => items.map((i) => ({ id: i.id, text: 'نص عربي خاطئ تمامًا هنا' })), good]);
     await drain(env, sent, t);
     expect(t.models).toEqual(['@cf/deepseek-ai/deepseek-v4.1-flash-1017', '@cf/deepseek-ai/deepseek-v4.1-flash-1017', '@cf/google/gemma-4-26b-a4b-it']);
-    expect(subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!.machine).toEqual({ provider: 'workers-ai', model: '@cf/google/gemma-4-26b-a4b-it' });
+    expect(subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!.machine).toMatchObject({ provider: 'workers-ai', model: '@cf/google/gemma-4-26b-a4b-it' });
   });
 
   it('keeps a valid cue and retries just the one that lost its Quran token', async () => {
@@ -199,14 +202,118 @@ describe('caption translate consumer', () => {
     ]);
   });
 
-  it('a lost Quran token fails the check (never a translated ayah)', async () => {
-    const { env, sent } = setup();
-    const t = scripted([(items) => items.map((i) => ({ id: i.id, text: 'Say: He is Allah, the One and Only, said the sheikh' }))]);
+  it('retries a batch with too many unresolved cues without saving a draft', async () => {
+    const { env, sent, subtitles } = setup();
+    const t = scripted([() => null]);
     const m = message();
     await processCaptionTranslateMessages([m], env, undefined, logger, { translator: t });
     expect(t.models).toHaveLength(3);
     expect(m.retry).toHaveBeenCalled();
     expect(sent).toHaveLength(0);
+    expect(subtitles.read(captionDraftKey('v1', 'en'))).toBeNull();
+  });
+
+  const longReply = 'Allah said ⟦Q1⟧ ' + 'an invented explanation '.repeat(6);
+  const bestLengthReply = 'Allah said ⟦Q1⟧ ' + 'more detail '.repeat(5).trim();
+  const extraToken = 'Allah said ⟦Q1⟧ ⟦Q42⟧';
+  const sourceSpeech = 'قال الله تعالى';
+  const firstCue = { id: 'c1', text: 'The sheikh said kind words today' };
+  const secondCue = (text: string | undefined) => text === undefined ? [] : [{ id: 'c2', text }];
+
+  it.each([
+    { reason: 'length_ratio', first: longReply, retry: bestLengthReply, fallback: extraToken },
+    { reason: 'token_extra', first: extraToken, retry: extraToken, fallback: extraToken },
+    { reason: 'token_lost', first: 'Say: He is Allah, the One and Only', retry: 'Allah said', fallback: 'Allah said' },
+    { reason: 'wrong_script', first: sourceSpeech + ' ⟦Q1⟧', retry: sourceSpeech + ' ⟦Q1⟧', fallback: sourceSpeech + ' ⟦Q1⟧' },
+    { reason: 'length_mismatch' },
+    { reason: 'not_json', first: sourceSpeech + ' ⟦Q1⟧', retry: null, fallback: null },
+  ])('finishes with one review cue after persistent $reason', async ({ reason, first, retry, fallback }) => {
+    const { env, sent, subtitles, calls } = setup();
+    const t = scripted([
+      () => [firstCue, ...secondCue(first)],
+      () => retry === null ? null : secondCue(retry),
+      () => fallback === null ? null : secondCue(fallback),
+    ]);
+    log.warn.mockClear();
+    await drain(env, sent, t);
+    expect(t.models).toEqual([payload().model, payload().model, payload().fallbackModel]);
+    const draft = subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!;
+    expect(draft.cues[0]!.segments).toEqual([{ type: 'speech', text: firstCue.text }]);
+    const lengthOnly = reason === 'length_ratio';
+    expect(draft.cues[1]).toMatchObject({
+      translationNeedsReview: true,
+      segments: [
+        { type: 'speech', text: lengthOnly ? 'Allah said' : sourceSpeech },
+        { type: 'quran', range: '112:1:1-112:4:5', status: 'confirmed' },
+        ...(lengthOnly ? [{ type: 'speech', text: 'more detail '.repeat(5).trim() }] : []),
+      ],
+    });
+    expect(draft.cues[2]!.translationNeedsReview).toBeUndefined();
+    expect(calls.at(-1)!.body).toEqual({ outcome: 'ready', minutesUsed: 0, linesNeedingReview: 1 });
+    expect(log.warn).toHaveBeenCalledWith('[Captions] Translated batch failed its check', expect.objectContaining({
+      reason, cueIndex: 1, model: expect.any(String), srcLen: expect.any(Number),
+      outLen: reason === 'length_mismatch' || reason === 'not_json' ? null : expect.any(Number),
+      ratio: reason === 'length_mismatch' || reason === 'not_json' ? null : expect.any(Number),
+    }));
+    expect(JSON.stringify(log.warn.mock.calls)).not.toMatch(/invented explanation|قال الله|The sheikh/);
+    const report = JSON.parse(String((globalThis.fetch as jest.Mock).mock.calls.at(-1)[1].body));
+    expect(report.events[0].action).toMatchObject({ title: '1 line needs review' });
+    expect(report.events[0].action.retry).toBeUndefined();
+  });
+
+  it.each([
+    ['finishes', ['c2', 'c9'], true],
+    ['retries', ['c2', 'c3', 'c8', 'c9'], false],
+  ] as const)('%s based on the combined review count across batches', async (_case, unresolved, ready) => {
+    const { env, sent, subtitles, calls } = setup();
+    const original = 'قال الشيخ في درس اليوم كلامًا طيبًا '.repeat(24).trim();
+    const english = 'The sheikh said kind words in the lesson today. '.repeat(10).trim();
+    const cues = Array.from({ length: 10 }, (_, index) => ({
+      id: `c${index + 1}`, startMs: index * 1000, endMs: (index + 1) * 1000,
+      segments: [{ type: 'speech', text: original }],
+    }));
+    subtitles.set(captionDraftKey('v1', 'ar'), JSON.stringify({ ...source(), cues }));
+    const t = scripted([(items) => items.map(({ id }) => ({ id, text: unresolved.some((candidate) => candidate === id) ? original : english }))]);
+    await processCaptionTranslateMessages([message()], env, undefined, logger, { translator: t });
+    const next = message(sent[0]!.message.payload);
+    await processCaptionTranslateMessages([next], env, undefined, logger, { translator: t });
+    if (ready) {
+      await processCaptionTranslateMessages([message(sent[1]!.message.payload)], env, undefined, logger, { translator: t });
+      const draft = subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!;
+      expect(draft.cues.filter((cue) => cue.translationNeedsReview).map((cue) => cue.id)).toEqual(unresolved);
+      expect(calls.at(-1)!.body).toEqual({ outcome: 'ready', minutesUsed: 0, linesNeedingReview: 2 });
+    } else {
+      expect(next.retry).toHaveBeenCalled();
+      expect(subtitles.read(captionDraftKey('v1', 'en'))).toBeNull();
+    }
+  });
+
+  it('resumes a stored batch after a failed enqueue and finishes the same draft after a failed report', async () => {
+    let failFinish = true;
+    const { env, sent, subtitles, calls } = setup((path) => path.endsWith('/finish') && failFinish ? 502 : 200);
+    const send = env.MESSAGE_QUEUE.send;
+    env.MESSAGE_QUEUE.send = jest.fn(send).mockRejectedValueOnce(new Error('queue unavailable'));
+    const t = scripted([() => [firstCue, ...secondCue(extraToken)], () => secondCue(extraToken)]);
+
+    const initial = message();
+    await processCaptionTranslateMessages([initial], env, undefined, logger, { translator: t });
+    expect(initial.retry).toHaveBeenCalled();
+    const redelivered = message();
+    await processCaptionTranslateMessages([redelivered], env, undefined, logger, { translator: t });
+    expect(redelivered.ack).toHaveBeenCalled();
+    const followup = sent[0]!.message.payload;
+
+    const finish = message(followup);
+    await processCaptionTranslateMessages([finish], env, undefined, logger, { translator: t });
+    expect(finish.retry).toHaveBeenCalled();
+    const stored = subtitles.store.get(captionDraftKey('v1', 'en'));
+    failFinish = false;
+    await processCaptionTranslateMessages([message(followup)], env, undefined, logger, { translator: t });
+    expect(subtitles.store.get(captionDraftKey('v1', 'en'))).toEqual(stored);
+    expect(calls.at(-1)!.body).toEqual({ outcome: 'ready', minutesUsed: 0, linesNeedingReview: 1 });
+
+    await processCaptionTranslateMessages([message(followup)], env, undefined, logger, { translator: t });
+    expect(t.models).toHaveLength(3);
   });
 
   it('waits for tomorrow when the caption budget is spent', async () => {
@@ -340,6 +447,22 @@ describe('translating a published track (TA-20)', () => {
     expect(seen.join(' ')).not.toMatch(QURAN_WORDS);
   });
 
+  it('finishes a published track with original speech and a review flag when one cue fails', async () => {
+    const s = published(renderCaptionVtt(source(2)));
+    const t = scripted([(items) => good(items).map((entry) => entry.id === 'c2' ? { ...entry, text: 'Allah said ⟦Q1⟧ ⟦Q42⟧' } : entry)]);
+    await run(s, t);
+    const draft = s.subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!;
+    expect(draft.sourceTrack).toBe('published');
+    expect(draft.cues[1]).toMatchObject({
+      translationNeedsReview: true,
+      segments: [
+        { type: 'speech', text: 'قال الله تعالى' },
+        { type: 'quran', range: '112:1:1-112:4:5', status: 'review' },
+      ],
+    });
+    expect(s.calls.at(-1)!.body).toEqual({ outcome: 'ready', minutesUsed: 0, linesNeedingReview: 1 });
+  });
+
   it('every batch reads the same cues: the processor writes them once', async () => {
     const s = published(SIDECAR);
     const first = await readPublishedSource(s.media, payload({ source: 'published', sourceVersion: 1 }), async () => index, Date.now());
@@ -402,6 +525,53 @@ describe('caption answer validation', () => {
     expect(checkTranslatedBatch([{ id: 'c1', text, quran: [] }], [{ id: 'c1', text: translated }], 'en', 'ar')).toEqual({ ok: false, reason: 'length_ratio' });
   });
 
+  it.each([
+    ['في بادئ الأمر في البداية', 'At first.'],
+    ['فسنكفيكهم بها', 'Then we will spare you from them by means of it.'],
+    ['ذكره رحمه الله', 'He mentioned it, may Allah have mercy on him.'],
+    ['عز وجل', 'Mighty and Majestic is He'],
+    ['جل وعلا', 'Exalted and Majestic is He'],
+    ['رضي الله عنها', 'May Allah be pleased with her'],
+    ['رضي الله عنهم', 'May Allah be pleased with them'],
+    ['عليه السلام', 'Peace be upon him'],
+    ['قال ربنا سبحانه وتعالى', 'Our Lord, glorified and exalted is He, said:'],
+    ['ﷺ', 'May Allah bless him and grant him peace'],
+    ['علي رضي الله عنه', 'Ali (may Allah be pleased with him)'],
+    ['عبد الرحمن بن عوف', 'ʿAbd al-Raḥmān ibn ʿAwf'],
+  ])('accepts a faithful short or honorific-heavy Arabic cue (%s)', (text, translated) => {
+    expect(checkTranslatedBatch([{ id: 'c1', text, quran: [] }], [translated], 'en', 'ar').ok).toBe(true);
+  });
+
+  it('measures speech separately from Quran tokens and checks short foreign-script answers', () => {
+    const quran = [
+      { token: '⟦Q1⟧', segment: { type: 'quran', range: '112:1:1-112:1:4', status: 'confirmed' } },
+      { token: '⟦Q2⟧', segment: { type: 'quran', range: '112:2:1-112:2:2', status: 'confirmed' } },
+    ] as const;
+    const items = [{ id: 'c1', text: 'ثم ⟦Q1⟧ ⟦Q2⟧', quran: [...quran] }];
+    expect(checkTranslatedBatch(items, ['Then ⟦Q1⟧ ⟦Q2⟧'], 'en', 'ar').ok).toBe(true);
+    expect(checkTranslatedBatch(items, ['ثم ⟦Q1⟧ ⟦Q2⟧'], 'en', 'ar')).toEqual({ ok: false, reason: 'wrong_script' });
+    expect(checkTranslatedBatch(items, ['Then ⟦Q1⟧ ⟦Q1⟧ ⟦Q2⟧'], 'en', 'ar')).toEqual({ ok: false, reason: 'token_lost' });
+    expect(checkTranslatedBatch(items, ['Then ⟦Q2⟧ ⟦Q1⟧'], 'en', 'ar')).toEqual({ ok: false, reason: 'token_order' });
+    expect(checkTranslatedBatch(items, ['⟦Q1⟧ ⟦Q2⟧'], 'en', 'ar')).toEqual({ ok: false, reason: 'empty' });
+  });
+
+  it('applies the caption cue size limit without rejecting a long inline description', () => {
+    const text = 'A line of a long description. '.repeat(40).trim();
+    const items = [{ id: 'long', text, quran: [] }];
+    expect(checkTranslatedBatch(items, [text], 'en').ok).toBe(true);
+    expect(checkTranslatedBatch(items, [text], 'en', 'ar')).toEqual({ ok: false, reason: 'cue_limits' });
+  });
+
+  it('keeps unique explicit IDs from a wrong-sized array but never guesses their positions', () => {
+    const items = ['c1', 'c2', 'c3'].map((id) => ({ id, text: 'نعم', quran: [] }));
+    const answer = [{ id: 'c2', text: 'Yes' }, { id: 'c3', text: 'Yes' }, { id: 'c3', text: 'Sure' }, 'Yes'];
+    expect(inspectTranslatedBatch(items, answer, 'en', 'ar')).toMatchObject({
+      reason: 'length_mismatch',
+      texts: new Map([['c2', 'Yes']]),
+      pending: [items[0], items[2]],
+    });
+  });
+
   it('reads the complete answer after bracketed reasoning and before bracketed prose', () => {
     const expected = [{ id: 'c1', text: 'He said "[listen]"' }];
     const reply = '<think>I should preserve [notes].</think>\n' + JSON.stringify(expected) + '\n[end]';
@@ -412,6 +582,11 @@ describe('caption answer validation', () => {
     const expected = [{ id: 'c1', text: 'He wrote [notes] in ```json' }];
     const reply = '[1, 2]\n["sample"]\n' + JSON.stringify(expected) + '\n[3]';
     expect(parseJsonArray(reply, ['c1'])).toEqual(expected);
+  });
+
+  it('prefers a partial answer with an expected ID over an unrelated array of the expected size', () => {
+    const expected = [{ id: 'c2', text: 'He said so' }];
+    expect(parseJsonArray('[1, 2]\n' + JSON.stringify(expected), ['c1', 'c2'])).toEqual(expected);
   });
 
   it('rejects truncation even when one complete cue and closing brackets appear in the text', () => {

@@ -312,6 +312,7 @@ export default function CaptionDraftsPanel({ videoId, videoUrl, posterUrl, onPub
       )}
       <ul className="grid grid-cols-1 gap-3">
         {(drafts ?? []).map((d) => {
+          const needsReview = d.linesNeedingReview ?? 0;
           const isPublished = d.track === 'machine' && d.publishedVersion !== undefined;
           const outdated = isPublished && d.publishedVersion !== d.version;
           const statusLabel = !isPublished ? tc.status.draft : outdated ? tc.status.outdated : tc.status.published;
@@ -350,6 +351,12 @@ export default function CaptionDraftsPanel({ videoId, videoUrl, posterUrl, onPub
                   {d.kind === 'translation' && d.sourceLanguage && d.sourceVersion !== undefined && sourceVersion(d.sourceLanguage) !== undefined && sourceVersion(d.sourceLanguage)! > d.sourceVersion && (
                     <p data-testid="caption-draft-source-changed" className="text-xs text-muted-foreground">
                       {tc.translate.sourceChanged.replace('{language}', label(d.sourceLanguage))}
+                    </p>
+                  )}
+                  {needsReview > 0 && (
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+                      {needsReview === 1 ? tc.translate.oneLineNeedsReview : tc.translate.linesNeedReview.replace('{count}', formatNumber(lang, needsReview))}
                     </p>
                   )}
                   {d.pendingQuran > 0 && (

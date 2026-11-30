@@ -18,6 +18,7 @@ export interface CaptionDraftSummary {
   edited: boolean;
   cues: number;
   pendingQuran: number;
+  linesNeedingReview?: number;
   updatedAt: string;
   /** A machine translation: the draft and version it was made from */
   sourceLanguage?: string;
@@ -112,7 +113,7 @@ export async function publishCaptionDraft(videoId: string, language: string, bas
 }
 
 /** What Studio shows of a transcription job */
-export type CaptionJobView = Pick<CaptionJob, 'id' | 'videoId' | 'kind' | 'sourceLanguage' | 'language' | 'replace' | 'status' | 'progress' | 'minutesReserved' | 'minutesCharged' | 'waived' | 'error' | 'createdAt' | 'updatedAt' | 'finishedAt'>;
+export type CaptionJobView = Pick<CaptionJob, 'id' | 'videoId' | 'kind' | 'sourceLanguage' | 'language' | 'replace' | 'status' | 'progress' | 'minutesReserved' | 'minutesCharged' | 'linesNeedingReview' | 'waived' | 'error' | 'createdAt' | 'updatedAt' | 'finishedAt'>;
 
 const jobsBase = (videoId: string) => `/api/videos/${encodeURIComponent(videoId)}/captions/jobs`;
 

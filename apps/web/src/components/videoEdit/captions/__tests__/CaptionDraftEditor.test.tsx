@@ -82,6 +82,17 @@ describe('CaptionDraftEditor', () => {
     expect(screen.getByText('Saheeh International').closest('p')!.textContent).toBe('Translation shown to viewers: Saheeh International');
   });
 
+  it('keeps a translation review flag until the editor marks the line reviewed', async () => {
+    const cue = { ...draft.cues[0]!, translationNeedsReview: true };
+    getCaptionDraft.mockResolvedValue({ ok: true, data: { ...draft, kind: 'translation', cues: [cue] } });
+    renderEditor();
+    expect(await screen.findByText('Translation needs review')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark reviewed' }));
+    expect(screen.queryByText('Translation needs review')).toBeNull();
+    fireEvent.click(screen.getByTestId('caption-publish'));
+    await waitFor(() => expect(saveCaptionDraft).toHaveBeenCalledWith('v1', 'ar', 3, [draft.cues[0]]));
+  });
+
   it('the preview has its own controls (the page’s digits), not the browser’s', async () => {
     render(<CaptionDraftEditor videoId="v1" language="ar" languageLabel="Arabic" videoUrl="/clip.mp4" open onClose={jest.fn()} onChanged={jest.fn()} />);
     await loaded();

@@ -4,7 +4,7 @@
  *
  *   POST /internal/captions/jobs/:jobId/audio     the media worker extracted the audio (CaptionAudioReport)
  *   POST /internal/captions/jobs/:jobId/progress  the processor's progress { status, done?, total? }; 409 when no longer active
- *   POST /internal/captions/jobs/:jobId/finish    { outcome: 'ready', minutesUsed } | { outcome: 'failed', error }
+ *   POST /internal/captions/jobs/:jobId/finish    { outcome: 'ready', minutesUsed, linesNeedingReview? } | { outcome: 'failed', error }
  *   POST /internal/captions/jobs/retry            { jobId } the admin Errors page's Retry (free of charge);
  *                                                 404 when the video is gone or a newer job of it runs
  *   POST /internal/captions/metadata-translations { videoId, lang, sourceHash, title, description, provider, model }
@@ -48,7 +48,7 @@ const Progress = z.object({
 	done: z.number().int().nonnegative().optional(), total: z.number().int().nonnegative().optional(),
 });
 const Finish = z.discriminatedUnion('outcome', [
-	z.object({ outcome: z.literal('ready'), minutesUsed: z.number().int().nonnegative() }),
+	z.object({ outcome: z.literal('ready'), minutesUsed: z.number().int().nonnegative(), linesNeedingReview: z.number().int().nonnegative().optional() }),
 	z.object({ outcome: z.literal('failed'), error: z.enum(CAPTION_JOB_ERRORS).default('failed') }),
 ]);
 

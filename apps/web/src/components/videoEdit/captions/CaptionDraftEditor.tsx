@@ -6,7 +6,7 @@
  * version, and Publish. Drafts are never shown to viewers until published.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCheck, ChevronsLeft, ChevronsRight, Loader2, Merge, Play, Redo2, Replace, Scissors, Search, Trash2, Undo2 } from 'lucide-react';
+import { AlertTriangle, CheckCheck, ChevronsLeft, ChevronsRight, Loader2, Merge, Play, Redo2, Replace, Scissors, Search, Trash2, Undo2 } from 'lucide-react';
 import { RTL_CAPTION_LANGUAGES, type CaptionCue, fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useFeatures } from '@/hooks/useFeatures';
@@ -26,6 +26,7 @@ import {
   deleteCue,
   formatCueTime,
   initHistory,
+  markTranslationReviewed,
   mergeNext,
   nudge,
   redo,
@@ -416,6 +417,14 @@ export default function CaptionDraftEditor({ videoId, language, languageLabel, v
                       </button>
                     </span>
                   </div>
+                  {cue.translationNeedsReview && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border-s-2 border-brand-ink bg-brand-soft px-2 py-1.5 text-xs font-semibold text-brand-ink">
+                      <span className="inline-flex items-center gap-1.5"><AlertTriangle className="h-3.5 w-3.5" aria-hidden />{tc.translate.cueNeedsReview}</span>
+                      <button type="button" className={iconBtn} onClick={() => edit((c) => markTranslationReviewed(c, cue.id))}>
+                        {tc.translate.markReviewed}
+                      </button>
+                    </div>
+                  )}
                   {cue.segments.map((seg, s) =>
                     seg.type === 'speech' ? (
                       <textarea

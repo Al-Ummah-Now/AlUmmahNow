@@ -190,6 +190,7 @@ export function parseJsonArray(answer: string, expectedIds: readonly string[] = 
   const text = answer.replace(/^\s*<think\b[^>]*>[\s\S]*?(?:<\/think\s*>|$)/i, '');
   // Skip brackets in prose that cannot start a JSON array.
   const starts = /\[\s*(?=[\]"\[{\d-]|true\b|false\b|null\b)/g;
+  const ids = new Set(expectedIds);
   let candidate: unknown[] | null = null;
   let bestScore = -1;
   for (let start = starts.exec(text); start; start = starts.exec(text)) {
@@ -200,12 +201,16 @@ export function parseJsonArray(answer: string, expectedIds: readonly string[] = 
     try {
       const items = JSON.parse(text.slice(start.index, end + 1)) as unknown[];
       if (!expectedIds.length) return items;
-      const matchingIds = items.filter((item, i) => {
+      let matchingPositions = 0;
+      const matchingIds = new Set<string>();
+      for (const [i, item] of items.entries()) {
         const id = (item as { id?: unknown } | null)?.id;
-        return typeof id === 'string' && id === expectedIds[i];
-      }).length;
+        if (typeof id !== 'string' || !ids.has(id)) continue;
+        matchingIds.add(id);
+        if (id === expectedIds[i]) matchingPositions++;
+      }
       // Explicit cue IDs are stronger evidence than a positional string array.
-      const score = matchingIds * 2 + Number(items.length === expectedIds.length);
+      const score = matchingIds.size * 2 + matchingPositions + Number(items.length === expectedIds.length);
       if (score >= bestScore) {
         candidate = items;
         bestScore = score;
@@ -236,91 +241,164 @@ function jsonArrayEnd(text: string, start: number): number {
 
 export const ARABIC_SCRIPT_LANGUAGES = new Set(['ar', 'ur', 'fa', 'ps', 'sd', 'ug', 'ckb', 'ku']);
 const LATIN_SCRIPT_LANGUAGES = new Set(['en', 'fr', 'es', 'de', 'tr', 'id', 'ms', 'it', 'pt', 'nl', 'sw', 'so', 'ha', 'bs', 'sq']);
-const ARABIC_LETTER = /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/gu;
 const LETTER = /\p{L}/gu;
-const LATIN_LETTER = /[A-Za-zÀ-ɏ]/gu;
+const ARABIC_LETTER = /\p{Script=Arabic}/u;
+const LATIN_LETTER = /\p{Script=Latin}/u;
 
 /** The text is written in the target language's script (half its letters or more). */
-export function inTargetScript(text: string, to: string): boolean {
-  const letters = (text.replace(TOKEN, '').match(LETTER) ?? []).length;
-  if (letters < 3) return true;
+export function inTargetScript(text: string, to: string, minimumLetters = 3): boolean {
+  const letters = text.replace(TOKEN, '').replace(/ﷺ/g, '').match(LETTER) ?? [];
+  if (letters.length < minimumLetters) return true;
   const base = to.split('-')[0]!.toLowerCase();
-  const arabic = (text.match(ARABIC_LETTER) ?? []).length;
-  if (ARABIC_SCRIPT_LANGUAGES.has(base)) return arabic / letters >= 0.5;
-  if (LATIN_SCRIPT_LANGUAGES.has(base)) return (text.match(LATIN_LETTER) ?? []).length / letters >= 0.5;
-  return arabic / letters < 0.5;
+  const arabic = letters.filter((letter) => ARABIC_LETTER.test(letter)).length;
+  if (ARABIC_SCRIPT_LANGUAGES.has(base)) return arabic / letters.length >= 0.5;
+  if (LATIN_SCRIPT_LANGUAGES.has(base)) return letters.filter((letter) => LATIN_LETTER.test(letter)).length / letters.length >= 0.5;
+  return arabic / letters.length < 0.5;
 }
 
 export type BatchCheck = { ok: true; texts: Map<string, string> } | { ok: false; reason: string };
 
 const AR_EN_HONORIFICS = [
   {
-    source: /ﷺ|(?<!\p{L})صلى\s+الله\s+عليه\s+وسلم(?!\p{L})/gu,
-    target: /\bpeace be upon him\b(?:\s*\(ﷺ\))?/gi,
+    source: /ﷺ|(?<!\p{L})(?:صلى\s+الله\s+عليه\s+وسلم|عليه\s+الصلاة\s+والسلام)(?!\p{L})/gu,
+    target: /\b(?:peace be upon him|may Allah bless him and grant him peace)\b(?:\s*\(ﷺ\))?/gi,
   },
   {
-    source: /(?<!\p{L})رضي\s+الله\s+عنه(?!\p{L})/gu,
-    target: /\(may Allah be pleased with him\)|\bmay Allah be pleased with him\b/gi,
+    source: /(?<!\p{L})عليه\s+السلام(?!\p{L})/gu,
+    target: /\bpeace be upon him\b/gi,
+  },
+  ...[
+    ['عنه', 'him'],
+    ['عنها', 'her'],
+    ['عنهم(?:ا)?', 'them'],
+  ].map(([original, pronoun]) => ({
+    source: new RegExp(`(?<!\\p{L})رضي\\s+الله\\s+${original}(?!\\p{L})`, 'gu'),
+    target: new RegExp(`\\(may Allah be pleased with ${pronoun}\\)|\\bmay Allah be pleased with ${pronoun}\\b`, 'gi'),
+  })),
+  {
+    source: /(?<!\p{L})رحمه\s+الله(?!\p{L})/gu,
+    target: /\bmay Allah have mercy on him\b/gi,
+  },
+  {
+    source: /(?<!\p{L})سبحانه\s+وتعالى(?!\p{L})/gu,
+    target: /\b(?:glorified and exalted|glory be to Him, the Exalted)(?: is He)?\b/gi,
+  },
+  {
+    source: /(?<!\p{L})(?:عز\s+وجل|جل\s+وعلا)(?!\p{L})/gu,
+    target: /\b(?:(?:mighty and majestic|exalted and majestic)(?: is He)?|the Almighty and Majestic)\b/gi,
+  },
+  {
+    source: /(?<!\p{L})تعالى(?!\p{L})/gu,
+    target: /\b(?:the Exalted|Exalted is He|Most High)\b/gi,
   },
 ];
 
-function hasSaneLength(source: string, target: string, arabicToEnglish: boolean): boolean {
-  if (!arabicToEnglish) return source.length < 12 || (target.length >= source.length * 0.4 && target.length <= source.length * 2.5);
+const ARABIC_LENGTH_MARKS = /[\p{M}\p{Cf}\u0640]/gu;
+const speechLength = (text: string) => text.replace(/\s+/g, ' ').trim().length;
 
-  source = source.replace(/[\p{M}\u061c\u0640\u200e\u200f]/gu, '');
-  // Compare the speech around matching honorifics. Each source mention covers one prescribed
-  // rendering, so repeated expansions add to the length and an honorific cannot hide missing speech.
+/** Use one length per side for both the ratio and its bounds. */
+function measureLength(source: string, target: string, arabicToEnglish: boolean) {
+  if (!arabicToEnglish) {
+    const srcLen = source.length;
+    return { srcLen, outLen: target.length, min: srcLen < 12 ? 0 : srcLen * 0.4, max: srcLen < 12 ? Infinity : srcLen * 2.5 };
+  }
+
+  source = source.replace(ARABIC_LENGTH_MARKS, '');
+  // Only a matched rendering is discounted. Extra or invented honorifics still count.
+  let hasPairedHonorific = false;
   for (const { source: original, target: rendering } of AR_EN_HONORIFICS) {
     const paired = Math.min([...source.matchAll(original)].length, [...target.matchAll(rendering)].length);
+    if (paired) hasPairedHonorific = true;
     let sourceCount = 0;
     let targetCount = 0;
     source = source.replace(original, (match) => (sourceCount++ < paired ? '' : match));
     target = target.replace(rendering, (match) => (targetCount++ < paired ? '' : match));
   }
-  const srcLen = source.replace(/\s+/g, ' ').trim().length;
-  const outLen = target.replace(/\s+/g, ' ').trim().length;
-  return (!/[\p{L}\p{N}]/u.test(source) || /[\p{L}\p{N}]/u.test(target))
-    && (srcLen < 12 || outLen >= srcLen * 0.4)
-    && target.trim().length <= Math.max(24, srcLen * 3);
+  const srcLen = speechLength(source);
+  const outLen = speechLength(target);
+  return {
+    srcLen,
+    outLen,
+    // A few characters of slack allow concise idioms and words that expand into an English phrase.
+    min: srcLen < 12 ? 0 : srcLen * 0.4 - 2,
+    max: Math.max(24, srcLen * 3 + (hasPairedHonorific ? 0 : Math.min(srcLen, 10))),
+  };
 }
 
-/** Keeps individually validated cues when the answer has the expected number of positions. */
+type CueFailureReason = 'not_json' | 'length_mismatch' | 'id_mismatch' | 'token_lost' | 'token_extra' | 'token_order' | 'wrong_script' | 'empty' | 'cue_limits' | 'length_ratio';
+
+interface CueFailure {
+  reason: CueFailureReason;
+  srcLen: number;
+  outLen: number | null;
+  ratio: number | null;
+  lengthOnly?: { text: string; distance: number };
+}
+
+/** Keeps validated cues and separates length-only candidates from other failed answers. */
 export function inspectTranslatedBatch(items: MaskedCue[], answer: unknown[] | null, to: string, from?: string): {
   texts: Map<string, string>;
   pending: MaskedCue[];
-  reason?: string;
+  failures: Map<string, CueFailure>;
+  reason?: CueFailureReason;
 } {
   const texts = new Map<string, string>();
-  if (!answer || answer.length !== items.length) {
-    return { texts, pending: items, reason: answer ? 'length_mismatch' : 'not_json' };
-  }
-  const arabicToEnglish = from?.split('-')[0]?.toLowerCase() === 'ar' && to.split('-')[0]?.toLowerCase() === 'en';
+  const failures = new Map<string, CueFailure>();
   const pending: MaskedCue[] = [];
-  let reason: string | undefined;
+  // Caption jobs supply the source language. Inline translation uses the same response shape
+  // for titles and descriptions, which have their own text limits.
+  const caption = from !== undefined;
+  const arabicToEnglish = from?.split('-')[0]?.toLowerCase() === 'ar' && to.split('-')[0]?.toLowerCase() === 'en';
+  const batchFailure = !answer ? 'not_json' : answer.length !== items.length ? 'length_mismatch' : undefined;
+  let reason: CueFailureReason | undefined = batchFailure;
+  const byId = new Map<string, unknown>();
+  if (batchFailure === 'length_mismatch') {
+    // A missing/extra position makes positional strings ambiguous. Only unique explicit IDs are safe.
+    for (const entry of answer ?? []) {
+      const id = (entry as { id?: unknown } | null)?.id;
+      if (typeof id === 'string') byId.set(id, byId.has(id) ? undefined : entry);
+    }
+  }
   for (const [i, item] of items.entries()) {
-    const checked = checkTranslatedCue(item, answer[i], to, arabicToEnglish);
+    const raw = batchFailure ? byId.get(item.id) : answer?.[i];
+    const checked: { text: string } | CueFailure = raw === undefined && batchFailure
+      ? { reason: batchFailure, srcLen: speechLength(item.text.replace(TOKEN, ' ')), outLen: null, ratio: null }
+      : checkTranslatedCue(item, raw, to, arabicToEnglish, caption);
     if ('text' in checked) texts.set(item.id, checked.text);
     else {
       pending.push(item);
+      failures.set(item.id, checked);
       reason ??= checked.reason;
     }
   }
-  return { texts, pending, reason };
+  return { texts, pending, failures, reason };
 }
 
-function checkTranslatedCue(item: MaskedCue, answer: unknown, to: string, arabicToEnglish: boolean): { text: string } | { reason: string } {
+function checkTranslatedCue(item: MaskedCue, answer: unknown, to: string, arabicToEnglish: boolean, caption: boolean): { text: string } | CueFailure {
   const raw = answer as { id?: unknown; text?: unknown } | string | null | undefined;
   const text = typeof raw === 'string' ? raw : raw?.text;
   const id = typeof raw === 'string' ? item.id : raw?.id;
-  if (id !== item.id || typeof text !== 'string') return { reason: 'id_mismatch' };
-  const clean = text.replace(/[]/g, '').replace(/\r\n?/g, '\n').trim();
-  for (const { token } of item.quran) if (clean.split(token).length !== 2) return { reason: 'token_lost' };
-  if ((clean.match(TOKEN) ?? []).length !== item.quran.length) return { reason: 'token_extra' };
-  if (!inTargetScript(clean, to)) return { reason: 'wrong_script' };
-  const source = item.text.replace(TOKEN, '').trim();
-  const target = clean.replace(TOKEN, '').trim();
-  if (!hasSaneLength(source, target, arabicToEnglish)) return { reason: 'length_ratio' };
-  if (source && !target) return { reason: 'empty' };
+  const clean = typeof text === 'string' ? text.replace(/[\uE000\uE001]/g, '').replace(/\r\n?/g, '\n').trim() : undefined;
+  const source = item.text.replace(TOKEN, ' ').trim();
+  const target = clean?.replace(TOKEN, ' ').trim() ?? '';
+  const { srcLen, outLen, min, max } = measureLength(source, target, arabicToEnglish);
+  const fail = (reason: CueFailureReason): CueFailure => ({
+    reason, srcLen, outLen: clean === undefined ? null : outLen, ratio: clean !== undefined && srcLen > 0 ? outLen / srcLen : null,
+  });
+  if (id !== item.id || clean === undefined) return fail('id_mismatch');
+  for (const { token } of item.quran) if (clean.split(token).length !== 2) return fail('token_lost');
+  const tokens = clean.match(TOKEN) ?? [];
+  if (tokens.length !== item.quran.length) return fail('token_extra');
+  if (item.quran.some(({ token }, i) => tokens[i] !== token)) return fail('token_order');
+  if (!inTargetScript(target, to, caption ? 1 : 3)) return fail('wrong_script');
+  if (source && !target) return fail('empty');
+  if (caption) {
+    if (/[\p{L}\p{N}]/u.test(source) && !/[\p{L}\p{N}]/u.test(target)) return fail('empty');
+    const speech = clean.split(TOKEN).map((part) => part.trim().replace(/\n\s*\n+/g, '\n')).filter(Boolean);
+    if (speech.length + tokens.length > CAPTION_LIMITS.segmentsPerCue || speech.some((part) => part.length > CAPTION_LIMITS.textChars)) return fail('cue_limits');
+  }
+  const distance = Math.max(min - outLen, outLen - max);
+  if (distance > 0) return { ...fail('length_ratio'), lengthOnly: { text: clean, distance: distance / Math.max(1, srcLen) } };
   return { text: clean };
 }
 
