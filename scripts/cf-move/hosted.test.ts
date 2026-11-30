@@ -602,3 +602,15 @@ test('the copied byte total adds every object under concurrency', async () => {
   }));
   assert.deepEqual({copied: result.copied, bytes: result.bytes}, {copied: 50, bytes: 350});
 });
+
+test('a source object deleted after the listing is counted, not a failure; a target 404 still fails', async () => {
+  const { copyBucket } = await import('./copy.ts');
+  const result = await copyBucket(media, bucketKeys, {source, target}, fakeBucket(['gone', 'kept'], async key => {
+    if (key === 'gone') throw new S3Error(404, 'GET media/…', 'NoSuchKey');
+    return 1;
+  }), {stallMs: 60_000});
+  assert.deepEqual({copied: result.copied, vanished: result.vanished}, {copied: 1, vanished: 1});
+  await assert.rejects(copyBucket(media, bucketKeys, {source, target}, fakeBucket(['x'], async () => {
+    throw new S3Error(404, 'PUT media/…', 'NoSuchBucket');
+  }), {stallMs: 60_000}), /R2 copy failed: media key x: R2 PUT media\/… failed \(HTTP 404, NoSuchBucket\)/);
+});

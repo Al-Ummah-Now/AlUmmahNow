@@ -142,7 +142,8 @@ export function rcloneProbe(r: Resource, key: string, access: R2Access, accounts
   for (const line of lines.slice(-80)) log('  ' + line.replace(/^\S+ \S+ /, ''));
 }
 
-export type BucketCopy = {bucket: string; objects: number; sourceBytes: number; present: number; copied: number; bytes: number; seconds: number};
+export type BucketCopy = {bucket: string; objects: number; sourceBytes: number; present: number; copied: number; bytes: number; vanished: number;
+  seconds: number};
 export type CopyWatch = {stallMs?: number; tickMs?: number; now?: () => number; concurrency?: number; probe?: (key: string) => void};
 
 /**
@@ -185,6 +186,7 @@ export async function copyBucket(r: Resource, access: Pick<R2Access, 'source' | 
     }
     let bytes = 0;
     let copied = 0;
+    let vanished = 0;
     await pool(wanted, watch.concurrency ?? 64, async object => {
       if (stopped) return;
       sample = object.key;
@@ -193,6 +195,13 @@ export async function copyBucket(r: Resource, access: Pick<R2Access, 'source' | 
         const written = await src.copyTo(dst, r.name, object.key, tick);
         bytes += written;
       } catch (error) {
+        // The source is live in the initial pass: an object deleted after the listing is gone, not a copy failure.
+        // Verification relists both sides, so nothing is lost by skipping it here.
+        if (error instanceof S3Error && error.status === 404 && error.operation.startsWith('GET ')) {
+          vanished++;
+          tick();
+          return;
+        }
         const reason = error instanceof Error ? error.message : String(error);
         stopped ??= new Error(`R2 copy failed: ${r.name} key ${object.key}: ${reason}` + (transient(error) ? ' (after retries)' : ''));
         throw stopped;
@@ -201,7 +210,7 @@ export async function copyBucket(r: Resource, access: Pick<R2Access, 'source' | 
       tick();
     });
     return {bucket: r.name, objects: objects.length, sourceBytes: objects.reduce((sum, object) => sum + object.size, 0),
-      present: objects.length - wanted.length, copied, bytes, seconds: (now() - started) / 1000};
+      present: objects.length - wanted.length, copied, bytes, vanished, seconds: (now() - started) / 1000};
   })();
   work.catch(() => {});
   try {
@@ -281,7 +290,18 @@ export async function r2Verify(resource: Resource, access: R2Access, accounts: {
           return;
         }
       }
-      const [from, to] = await Promise.all([src.sha256(resource.name, object.key), dst.sha256(resource.name, object.key)]);
+      let from: {sha256: string; size: number};
+      let to: {sha256: string; size: number};
+      try {
+        [from, to] = await Promise.all([src.sha256(resource.name, object.key), dst.sha256(resource.name, object.key)]);
+      } catch (error) {
+        // Live source (initial pass): an object deleted since the listing counts as changed since the copy started.
+        if (!options.final && error instanceof S3Error && error.status === 404) {
+          report.changedSinceCopy++;
+          return;
+        }
+        throw error;
+      }
       if (from.sha256 === to.sha256 && from.size === to.size) {
         report.verified++;
         report.verifiedBytes += from.size;
@@ -605,7 +625,8 @@ export async function dataCopy(source: Cloudflare, target: Cloudflare, tokens: {
             });
             totalBytes += result.bytes;
             log(`R2 ${r.name}: ${result.objects} objects (${formatBytes(result.sourceBytes)}); copied ${result.copied}` +
-              ` (${formatBytes(result.bytes)}), ${result.present} already there; ${result.seconds.toFixed(1)} s, ${perHour(result.bytes, result.seconds)}.`);
+              ` (${formatBytes(result.bytes)}), ${result.present} already there` +
+              (result.vanished ? `, ${result.vanished} deleted at the source since the listing` : '') + `; ${result.seconds.toFixed(1)} s, ${perHour(result.bytes, result.seconds)}.`);
           } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
             failures.push(reason);
