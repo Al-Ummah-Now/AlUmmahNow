@@ -804,7 +804,7 @@ export class TusProxy {
         return c.json({ error: 'No request body' }, 400);
       }
 
-      // Our own copy of the upload (docs/media-delivery/ORIGINALS.md): the body is teed, one branch to
+      // Our own copy of the upload (docs/media-delivery/ORIGINALS.md): stream one branch to
       // Bunny exactly as before, one to R2 keyed by this PATCH's offset. Bunny's answer is the response.
       const lengthHeader = c.req.header('Content-Length');
       const copy = teePatch(this.env, requestBody, {
@@ -814,7 +814,7 @@ export class TusProxy {
         length: lengthHeader !== undefined && /^\d+$/.test(lengthHeader) ? parseInt(lengthHeader, 10) : null,
       });
 
-      let bunnyResponse: Response;
+      let bunnyResponse: Response | undefined;
       try {
         const bunnyHeaders = await this.createBunnyHeaders(session.videoId);
         // Forward PATCH to Bunny.net with streaming
@@ -831,12 +831,14 @@ export class TusProxy {
           duplex: 'half', // Required for streaming in Workers
         });
       } catch (error) {
+        copy.stop?.(error);
         logger.warn('[TUS Proxy] Bunny.net PATCH network error; client retries', {
           uploadId,
           error: error instanceof Error ? error.message : String(error),
         });
         return this.retryLater('Upload service unreachable, retry');
       } finally {
+        if (bunnyResponse && !bunnyResponse.ok) copy.stop?.();
         // The R2 branch can still be writing after a failed upstream response.
         await copy.stored;
       }

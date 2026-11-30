@@ -61,6 +61,25 @@ describe('original kept from TUS PATCHes', () => {
 		assert.equal(await new Response(unbound.body).text(), 'abc');
 	});
 
+	it('does not read ahead of Bunny and stops both streams when Bunny refuses the PATCH', async () => {
+		let produced = 0;
+		let cancelled = false;
+		const source = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				produced++;
+				controller.enqueue(Uint8Array.of(65));
+			},
+			cancel() { cancelled = true; },
+		}, { highWaterMark: 0 });
+		const copy = teePatch({ MEDIA_ORIGINALS: new Bucket() as never }, source, { videoId: VID, uploadId: 'up1', offset: 0, length: 3 });
+		const bunny = copy.body.getReader();
+		assert.deepEqual(await bunny.read(), { done: false, value: Uint8Array.of(65) });
+		assert.equal(produced, 1);
+		copy.stop?.();
+		assert.equal(await copy.stored, false);
+		assert.equal(cancelled, true);
+	});
+
 	it('completes only when the newest upload covers the file, overlaps allowed', async () => {
 		const bucket = new Bucket();
 		const env = { MEDIA_ORIGINALS: bucket as never };

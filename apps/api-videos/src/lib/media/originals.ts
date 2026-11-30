@@ -2,7 +2,7 @@
  * Our own copy of each upload, so the R2 transcode never waits for Bunny
  * (docs/media-delivery/ORIGINALS.md). Bucket: al-ummah-now-media-originals[-env] (MEDIA_ORIGINALS).
  *
- *   TUS PATCH ─► teePatch: one branch to Bunny (unchanged), one to src/<id>/<upload>/<offset>
+ *   TUS PATCH ─► teePatch: stream to Bunny and to src/<id>/<upload>/<offset>.
  *   POST /upload (multipart) ─► putWholeOriginal
  *   markUploadComplete ─► completeOriginal: parts cover [0, size)? manifest + media_originals row
  *   daily cron ─► sweepOriginals (retention), purge ─► deleteOriginal
@@ -24,40 +24,64 @@ export interface OriginalsEnv {
 	videos?: R2Bucket;
 }
 
-/** Copy a PATCH only when its length is known and small enough to buffer safely in a tee. */
+/** Copy only known-length PATCHes within the supported per-request copy size. */
 export const MAX_TEE_BYTES = 64 * 1024 * 1024;
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
- * Split a TUS PATCH body: the returned body goes to Bunny exactly as before; `stored` settles when
- * the copy is in R2 (true) or was skipped/failed (false). Await `stored` before answering, so a
- * completed upload's last part is in R2 when markUploadComplete looks.
+ * Split a TUS PATCH body with backpressure from both destinations. Stream.tee can queue the
+ * whole body behind a slow reader. R2 failure detaches that copy and lets Bunny keep reading.
+ * If Bunny refuses the request, stop the copy before waiting for it.
  */
 export function teePatch(
 	env: OriginalsEnv,
 	body: ReadableStream<Uint8Array>,
 	p: { videoId: string; uploadId: string; offset: number; length: number | null },
-): { body: ReadableStream<Uint8Array>; stored: Promise<boolean> } {
+): { body: ReadableStream<Uint8Array>; stored: Promise<boolean>; stop?: (error?: unknown) => void } {
 	const bucket = env.MEDIA_ORIGINALS;
 	if (!bucket || p.length === null || !(p.length > 0) || p.length > MAX_TEE_BYTES || !Number.isFinite(p.offset)) {
 		if (bucket && p.length !== 0) logger.warn('[Originals] PATCH not copied', { videoId: p.videoId, offset: p.offset, length: p.length });
 		return { body, stored: Promise.resolve(false) };
 	}
-	const [toBunny, toR2] = body.tee();
+	const reader = body.getReader();
 	const fixed = new FixedLengthStream(p.length);
-	const piped = toR2.pipeTo(fixed.writable).catch(() => undefined);
+	const writer = fixed.writable.getWriter();
+	const stopCopy = (error: unknown) => {
+		if (!fixed.readable.locked) void fixed.readable.cancel(error).catch(() => undefined);
+		void writer.abort(error).catch(() => undefined);
+	};
+	const stop = (error: unknown = new Error('Upload service did not accept PATCH')) => {
+		void reader.cancel(error).catch(() => undefined);
+		stopCopy(error);
+	};
 	const stored = bucket
 		.put(originalPartKey(p.videoId, p.uploadId, p.offset), fixed.readable, { httpMetadata: { contentType: 'application/octet-stream' } })
-		.then(async () => {
-			await piped;
-			return true;
-		})
+		.then(() => true)
 		.catch((error) => {
+			stopCopy(error);
 			logger.warn('[Originals] PATCH copy failed; this upload will use Bunny for R2', { videoId: p.videoId, offset: p.offset, error: msg(error) });
 			return false;
 		});
-	return { body: toBunny, stored };
+	const toBunny = new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			try {
+				const { done, value } = await reader.read();
+				if (done) {
+					await writer.close().catch(() => undefined);
+					controller.close();
+					return;
+				}
+				await writer.write(value).catch(() => undefined);
+				controller.enqueue(value);
+			} catch (error) {
+				stop(error);
+				throw error;
+			}
+		},
+		cancel: stop,
+	}, { highWaterMark: 0 });
+	return { body: toBunny, stored, stop };
 }
 
 /** The whole file at once (POST /upload). */
