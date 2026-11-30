@@ -104,6 +104,34 @@ describe('attachExistingSidecar', () => {
 		}
 	});
 
+	it('fills an empty thumbnail and preserves one saved by hand during a concurrent import', async () => {
+		const empty = harness(ready);
+		await empty.init(thumbnail);
+		assert.equal(await attachExistingSidecar(empty.env as never, empty.video(), thumbnail, operation, ADMIN), 'added');
+
+		const race = harness(ready);
+		await race.init(thumbnail);
+		const put = race.env.MEDIA.put.bind(race.env.MEDIA);
+		race.env.MEDIA.put = async (...args) => {
+			await race.env.videos.put('vid-1', JSON.stringify({ ...race.video(), thumbnailType: 'custom', thumbnailUrl: 'https://img/own.jpg' }));
+			return put(...args);
+		};
+		assert.equal(await attachExistingSidecar(race.env as never, race.video(), thumbnail, operation, ADMIN), 'kept');
+		assert.equal(race.video().thumbnailUrl, 'https://img/own.jpg');
+	});
+
+	it('does not overwrite a caption a creator publishes while a duplicate import is checking it', async () => {
+		const h = harness(ready);
+		await h.init(thumbnail);
+		const put = h.env.subtitles.put.bind(h.env.subtitles);
+		h.env.subtitles.put = async (key, value, options) => {
+			if (key === 'vid-1/ar.vtt') await put(key, VTT);
+			return put(key, value, options);
+		};
+		assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { language: 'ar', content: SRT } }, operation, ADMIN), 'differs');
+		assert.equal(h.env.subtitles.store.get('vid-1/ar.vtt'), VTT);
+	});
+
 	it('retries a caption after interruption between writing its bytes and registering its metadata', async () => {
 		const h = harness(ready);
 		await h.init(thumbnail);
