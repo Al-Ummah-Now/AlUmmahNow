@@ -10,7 +10,7 @@ const inventory: Inventory = {env: 'qa', zones, excluded: [], workers: [], resou
   {kind: 'kv', name: 'APP_CONFIG', id: namespace, bindings: ['APP_CONFIG'], refs: []},
 ]};
 
-test('uses the existing namespace and verifies harmless probes on all seven ingress hosts', async () => {
+test('uses the existing namespace and verifies harmless probes on every ingress host', async () => {
   const cf = new Cloudflare(account, 'fixture', async (url, options) => {
     assert.match(String(url), new RegExp(namespace + '/bulk$'));
     assert.deepEqual(JSON.parse(String(options?.body)), [{key: 'maintenance:write-freeze', value: 'on'}]);
@@ -27,7 +27,17 @@ test('uses the existing namespace and verifies harmless probes on all seven ingr
   }, async () => {}, 1);
   assert.deepEqual(hosts, controlHosts('qa'));
   await assert.rejects(verifyFreeze([{inventory}], true, async () => Response.json({active: false}), async () => {}, 1),
-    /did not converge/);
+    /did not converge to the requested maintenance state: videos\.api\.qa\.alummahnow\.net, .*profile\.auth\.qa\.alummahnow\.net$/);
+  await assert.rejects(verifyFreeze([{inventory}], false, async input => new URL(String(input)).hostname.startsWith('cms.')
+    ? Promise.reject(new Error('tls')) : Response.json({active: false}), async () => {}, 1), /state: cms\.qa\.alummahnow\.net$/);
+});
+
+test('control hosts: the sites Worker is probed in production only, where it has an HTTPS host', () => {
+  assert.ok(controlHosts('prod').includes('sites.alummahnow.org'));
+  for (const env of ['qa', 'stage'] as const) {
+    assert.ok(controlHosts(env).every(host => !host.startsWith('sites.')), env);
+    assert.equal(controlHosts(env).length, 6);
+  }
 });
 
 test('finds the scoped comms namespace, flushes a pending counter and checks it again', async () => {
