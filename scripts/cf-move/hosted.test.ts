@@ -562,3 +562,43 @@ test('copyTo retries a dropped connection but not a 501', async () => {
     server.close();
   }
 });
+
+test('verification trusts equal MD5 ETags except in evidence buckets, and streams SHA-256 otherwise', async () => {
+  const { r2Verify } = await import('./copy.ts');
+  const md5 = (seed: string) => seed.repeat(32).slice(0, 32);
+  let hashed = 0;
+  const targetEtags: Record<string, string> = {a: md5('a'), b: md5('c'), m: 'abc-2'};
+  class Fake extends S3 {
+    override async list() {
+      const onSource = this.endpoint.includes(source);
+      return ['a', 'b', 'm'].map(key => ({key, size: 3, lastModified: '2026-01-01T00:00:00Z', etag: onSource ? (key === 'm' ? 'abc-2' : md5(key)) : targetEtags[key]}));
+    }
+    override async sha256() {
+      hashed++;
+      return {sha256: 'same', size: 3};
+    }
+  }
+  const make = (endpoint: string, credentials: {accessKeyId: string; secretAccessKey: string}) => new Fake(endpoint, credentials);
+  const access = {...bucketKeys, notes: [], release: async () => {}};
+  const lines: string[] = [];
+  const plain = await r2Verify({kind: 'r2', name: 'media', policy: 'copy', bindings: [], refs: []} as never, access, {source, target}, temp('verify'),
+    {final: false, copyStartedAt: '2026-11-30T00:00:00Z'}, line => lines.push(line), make);
+  assert.deepEqual({verified: plain.verified, byEtag: plain.verifiedByEtag, hashed}, {verified: 3, byEtag: 1, hashed: 4},
+    'a by ETag; b (ETag differs) and m (multipart) by SHA-256 on both sides');
+  assert.ok(lines.includes('R2 media: 3/3 objects verified (9 bytes; 1 by MD5 ETag, 2 by SHA-256).'), lines.join('\n'));
+  hashed = 0;
+  const evidence = await r2Verify({kind: 'r2', name: 'al-ummah-now-csam-evidence-qa', policy: 'preserve', bindings: [], refs: []} as never, access,
+    {source, target}, temp('verify-evidence'), {final: false, copyStartedAt: '2026-11-30T00:00:00Z'}, () => {}, make);
+  assert.deepEqual({verified: evidence.verified, byEtag: evidence.verifiedByEtag, hashed}, {verified: 3, byEtag: 0, hashed: 6},
+    'evidence objects are always hashed');
+});
+
+test('the copied byte total adds every object under concurrency', async () => {
+  const { copyBucket } = await import('./copy.ts');
+  const keys = Array.from({length: 50}, (_, i) => 'k' + i);
+  const result = await copyBucket(media, bucketKeys, {source, target}, fakeBucket(keys, async () => {
+    await new Promise(resolve => setTimeout(resolve, Math.random() * 5));
+    return 7;
+  }));
+  assert.deepEqual({copied: result.copied, bytes: result.bytes}, {copied: 50, bytes: 350});
+});
