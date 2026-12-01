@@ -66,7 +66,7 @@ test.describe('max concurrent transcodes', () => {
       expect(before, 'starts at the default 4–4 under Cloudflare\'s limit (production config on the local stack)').toMatchObject({ min: 4, max: 4, isDefault: true, ceiling: 3371 });
 
       await setPreferences(page, { locale: 'en', theme: 'dark' });
-      await page.goto('/delivery');
+      await page.goto('/delivery/live');
       await expect(page.getByTestId('delivery-live-summary')).toHaveText(/^\d+ running • \d+ waiting • range 4–4$/, { timeout: 30_000 });
       await expect(page.getByTestId('delivery-live-ceiling')).toHaveText('Range 4–4 • Cloudflare limit: 3,371');
       // Delivery has no field of its own: only the figures and the link to the R2 settings
@@ -109,7 +109,7 @@ test.describe('max concurrent transcodes', () => {
       expect(undo.map((r) => JSON.parse(r.new_value))).toEqual([{ min: 2, max: 6 }, { min: 2, max: 8 }, { min: 2, max: 6, undo: true }]);
 
       // Delivery reads the same setting (api-videos caches it 30 s)
-      await page.goto('/delivery');
+      await page.goto('/delivery/live');
       await expect(page.getByTestId('delivery-live-summary')).toHaveText(/range 2–6$/, { timeout: 45_000 });
     });
 
@@ -147,13 +147,20 @@ test.describe('max concurrent transcodes', () => {
 
     test('sees Delivery\'s live figures only, and cannot open the R2 settings', async ({ page }) => {
       await setPreferences(page, { locale: 'en', theme: 'dark' });
+      // Delivery opens on the one tab a moderator may read, Live now; the other tabs (old links too) send them there
       await page.goto('/delivery');
+      await page.waitForURL(/\/delivery\/live$/);
       await expect(page.getByTestId('delivery-read-only')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId('delivery-tabs')).toHaveCount(0);
       await expect(page.getByTestId('delivery-live-summary')).toHaveText(/running • \d+ waiting • range \d+–\d+$/);
       await expect(page.getByTestId('delivery-live-limit-link')).toHaveCount(0);
       await expect(page.getByTestId('delivery-limit')).toHaveCount(0);
       await expect(page.getByTestId('delivery-jobs-section')).toHaveCount(0);
       await expect(page.getByTestId('transcode-troubleshooting')).toHaveCount(0);
+      for (const path of ['/delivery/jobs', '/delivery/troubleshooting?video=abcdefgh', '/delivery/hdr']) {
+        await page.goto(path);
+        await page.waitForURL(/\/delivery\/live$/);
+      }
       await page.goto('/media-providers');
       await expect(page.getByTestId('providers-no-access')).toBeVisible();
       await expect(page.getByTestId('r2-settings')).toHaveCount(0);

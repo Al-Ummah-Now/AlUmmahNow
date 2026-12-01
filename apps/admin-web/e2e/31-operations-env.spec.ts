@@ -61,23 +61,32 @@ test.describe('operations environment switch', () => {
     expect(left[0]?.n ?? 0, 'seeded rows removed').toBe(0);
   });
 
-  test('OPS-ENV-01 each pill switches every figure on the page, and marks itself current', async ({ page }) => {
-    await page.goto('/operations?env=production');
-    const nav = page.getByTestId('ops-env');
-    for (const s of SEED) await expect(nav.getByRole('link', { name: s.label })).toBeVisible();
+  test('OPS-ENV-01 each pill switches every figure on the tab, and marks itself current', async ({ page }) => {
+    // Overview: the tiles; then the Workers tab: the resources table (each kind is its own tab since 2026-11-30)
+    for (const tab of ['overview', 'worker'] as const) {
+      await page.goto(tab === 'overview' ? '/operations?env=production' : '/operations/worker?env=production');
+      const nav = page.getByTestId('ops-env');
+      for (const s of SEED) await expect(nav.getByRole('link', { name: s.label })).toBeVisible();
 
-    // Production (the page as opened), then each pill in turn and back to Production
-    const steps = [SEED[0], SEED[1], SEED[2], SEED[0]];
-    for (const [i, s] of steps.entries()) {
-      if (i > 0) await nav.getByRole('link', { name: s.label }).click();
-      await expect(page).toHaveURL(new RegExp(`env=${s.env}`));
-      await expect(nav.getByRole('link', { name: s.label })).toHaveAttribute('aria-current', 'page');
-      for (const other of SEED.filter((o) => o !== s)) await expect(nav.getByRole('link', { name: other.label })).not.toHaveAttribute('aria-current', /.*/);
-      await expect(page.getByTestId('ops-tile-requests')).toHaveText(s.tile);
-      const rows = page.getByTestId('ops-resource-row');
-      await expect(rows.filter({ hasText: `${PREFIX}-${s.env}` })).toHaveCount(1);
-      for (const other of SEED.filter((o) => o !== s)) await expect(rows.filter({ hasText: `${PREFIX}-${other.env}` })).toHaveCount(0);
+      // Production (the page as opened), then each pill in turn and back to Production
+      const steps = [SEED[0], SEED[1], SEED[2], SEED[0]];
+      for (const [i, s] of steps.entries()) {
+        if (i > 0) await nav.getByRole('link', { name: s.label }).click();
+        await expect(page).toHaveURL(new RegExp(`env=${s.env}`));
+        await expect(nav.getByRole('link', { name: s.label })).toHaveAttribute('aria-current', 'page');
+        for (const other of SEED.filter((o) => o !== s)) await expect(nav.getByRole('link', { name: other.label })).not.toHaveAttribute('aria-current', /.*/);
+        if (tab === 'overview') {
+          await expect(page.getByTestId('ops-tile-requests')).toHaveText(s.tile);
+        } else {
+          const rows = page.getByTestId('ops-resource-row');
+          await expect(rows.filter({ hasText: `${PREFIX}-${s.env}` })).toHaveCount(1);
+          for (const other of SEED.filter((o) => o !== s)) await expect(rows.filter({ hasText: `${PREFIX}-${other.env}` })).toHaveCount(0);
+        }
+      }
     }
+    // The environment follows from tab to tab
+    await page.getByTestId('ops-tab-overview').click();
+    await page.waitForURL(/\/operations\?env=production/);
   });
 
   test('OPS-ENV-02 spend is on Costs: Operations keeps only the one-line pointer', async ({ page }) => {
@@ -88,7 +97,10 @@ test.describe('operations environment switch', () => {
     await expect(line).toContainText('All environments this month: $');
     await line.getByRole('link', { name: 'See Costs' }).click();
     await expect(page).toHaveURL(/\/costs$/);
-    await expect(page.getByTestId('costs-drivers')).toBeVisible();
     await expect(page.getByTestId('costs-idle')).toBeVisible();
+    // The drivers are on Costs › Trend and drivers
+    await page.getByTestId('costs-tab-trend').click();
+    await page.waitForURL(/\/costs\/trend$/);
+    await expect(page.getByTestId('costs-drivers')).toBeVisible();
   });
 });

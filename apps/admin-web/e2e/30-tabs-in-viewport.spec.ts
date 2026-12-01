@@ -18,7 +18,11 @@ const VIEWPORTS = [
 
 const STRIPS = [
   { path: '/payments', nav: 'payments-tabs', prefix: 'payments-tab-', ids: ['providers', 'prices', 'tax', 'subscriptions'] },
-  { path: '/operations', nav: 'ops-tabs', prefix: 'ops-tab-', ids: ['worker', 'd1', 'r2', 'queue', 'kv', 'do'] },
+  { path: '/operations', nav: 'ops-tabs', prefix: 'ops-tab-', ids: ['overview', 'worker', 'd1', 'r2', 'queue', 'kv', 'do'] },
+  // The areas split into sub-pages (2026-11-30): one shared tab bar (components/PageTabs.tsx), real routes
+  { path: '/delivery', nav: 'delivery-tabs', prefix: 'delivery-tab-', ids: ['overview', 'live', 'jobs', 'troubleshooting', 'hdr'] },
+  { path: '/costs', nav: 'costs-tabs', prefix: 'costs-tab-', ids: ['overview', 'cloudflare', 'trend', 'fixed', 'databases', 'settings'] },
+  { path: '/newsletter', nav: 'newsletter-tabs', prefix: 'newsletter-tab-', ids: ['issues', 'subscribers'] },
   { path: '/tier-requests', nav: 'tier-requests-tabs', prefix: 'tier-requests-tab-', ids: ['pending', 'approved', 'declined', 'all'] },
   // Buttons, not links: the current document's tab is pressed
   { path: '/app-config', nav: 'app-config-tabs', prefix: 'app-config-tab-', ids: ['releases', 'flags', 'config', 'versions'] },
@@ -63,7 +67,7 @@ test.describe('tab rows on phones', () => {
 
   for (const vp of VIEWPORTS) {
     for (const locale of ['en', 'ar'] as const) {
-      test(`TABS-VP ${vp.width}px ${locale}: Payments, Operations, Tier requests, App config`, async ({ page }) => {
+      test(`TABS-VP ${vp.width}px ${locale}: Payments, Operations, Delivery, Costs, Newsletter, Tier requests, App config`, async ({ page }) => {
         await page.setViewportSize(vp);
         await setPreferences(page, { locale });
         for (const { path, nav, prefix, ids } of STRIPS) {

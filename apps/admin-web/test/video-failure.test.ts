@@ -45,7 +45,7 @@ describe('video failure words', () => {
   });
 
   it('one link for all pages, and every failed id once', () => {
-    assert.equal(failureHref('a b'), '/delivery?video=a%20b#transcode-troubleshooting');
+    assert.equal(failureHref('a b'), '/delivery/troubleshooting?video=a%20b');
     assert.deepEqual(failureIds([{ id: 'a', failed: true }, { id: 'b', failed: false }, { id: 'a', failed: true }]), ['a']);
     assert.equal(failureIds(Array.from({ length: 300 }, (_, i) => ({ id: `v${i}`, failed: true }))).length, 300);
   });

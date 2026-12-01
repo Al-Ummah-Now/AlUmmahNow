@@ -140,7 +140,7 @@ export function TokenNotice({ d, t, check }: { d: CostsDashboard; t: Translator;
         </div>
         {d.canManage && (
           <a
-            href="#connections"
+            href="/costs/settings#connections"
             className="cost-primary inline-flex min-h-11 items-center rounded px-5 py-2.5 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2"
             data-testid="costs-token-action"
           >
@@ -169,7 +169,7 @@ export function BudgetNotice({ d, t }: { d: CostsDashboard; t: Translator }) {
         </div>
         {d.canManage && (
           <a
-            href="#thresholds"
+            href="/costs/settings#thresholds"
             className="cost-primary inline-flex min-h-11 items-center rounded px-5 py-2.5 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2"
             data-testid="costs-budget-action"
           >
@@ -216,7 +216,7 @@ function RefusedNotice({ d, t, check }: { d: CostsDashboard; t: Translator; chec
         {d.canManage ? (
           <>
             {check}
-            <a href="#connections" className={`${linkClass} inline-flex min-h-11 items-center`} data-testid="costs-token-action">
+            <a href="/costs/settings#connections" className={`${linkClass} inline-flex min-h-11 items-center`} data-testid="costs-token-action">
               {t('costs.token.refusedAction')}
             </a>
           </>
@@ -354,7 +354,7 @@ export function BudgetSection({ d, t, f }: Common & { d: CostsDashboard }) {
         ) : (
           <p className="cost-note px-4 py-3 text-sm text-fg" data-testid="costs-budget-unset">
             {d.canManage ? t('costs.budget.unsetNoteManage') : t('costs.budget.unsetNoteAdmin')}{' '}
-            {d.canManage && <a href="#thresholds" className={`${linkClass} underline`}>{t('costs.budget.setPrompt')}</a>}
+            {d.canManage && <a href="/costs/settings#thresholds" className={`${linkClass} underline`}>{t('costs.budget.setPrompt')}</a>}
           </p>
         )}
       </div>
@@ -395,7 +395,7 @@ export function BudgetSection({ d, t, f }: Common & { d: CostsDashboard }) {
           <Stat
             label={t('costs.budget.monthlyBudget')}
             value={t('costs.budget.notSet')}
-            sub={d.canManage ? <a href="#thresholds" className={linkClass}>{t('costs.budget.setPrompt')}</a> : t('costs.budget.superAdminPrompt')}
+            sub={d.canManage ? <a href="/costs/settings#thresholds" className={linkClass}>{t('costs.budget.setPrompt')}</a> : t('costs.budget.superAdminPrompt')}
             tone="warn"
             testId="costs-left"
           />

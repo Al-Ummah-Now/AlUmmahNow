@@ -171,6 +171,81 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/deleted', label: 'nav.deleted', icon: 'trash', group: 'site' },
 ];
 
+/**
+ * One tab of an area split into sub-pages (owner, 2026-11-30: "pages like delivery should be split to tabs if not
+ * more pages"). Each tab is its own route, so links, back/forward and refresh keep it and each loads only its own
+ * data. The sidebar keeps one entry per area; the tab bar (components/PageTabs.tsx), the breadcrumb and ⌘K read
+ * the tabs from here.
+ */
+export interface SubPage {
+  /** Stable id: the tab's test id is `<area>-tab-<id>` */
+  id: string;
+  href: string;
+  label: MessageKey;
+  /** Absent: whoever sees the area */
+  requires?: (access: NavAccess) => boolean;
+}
+
+/** The areas split into sub-pages; the first tab of each is the area's own page (its sidebar link). */
+export const SUB_PAGES: Record<string, SubPage[]> = {
+  // Delivery: moderators (media:read) see the live figures only; the rest is media:manage
+  '/delivery': [
+    { id: 'overview', href: '/delivery', label: 'subPages.delivery.overview', requires: (a) => a.media },
+    { id: 'live', href: '/delivery/live', label: 'subPages.delivery.live' },
+    { id: 'jobs', href: '/delivery/jobs', label: 'subPages.delivery.jobs', requires: (a) => a.media },
+    { id: 'troubleshooting', href: '/delivery/troubleshooting', label: 'subPages.delivery.troubleshooting', requires: (a) => a.media },
+    { id: 'hdr', href: '/delivery/hdr', label: 'subPages.delivery.hdr', requires: (a) => a.media },
+  ],
+  '/operations': [
+    { id: 'overview', href: '/operations', label: 'subPages.operations.overview' },
+    { id: 'worker', href: '/operations/worker', label: 'operations.tabs.worker' },
+    { id: 'd1', href: '/operations/d1', label: 'operations.tabs.d1' },
+    { id: 'r2', href: '/operations/r2', label: 'operations.tabs.r2' },
+    { id: 'queue', href: '/operations/queue', label: 'operations.tabs.queue' },
+    { id: 'kv', href: '/operations/kv', label: 'operations.tabs.kv' },
+    { id: 'do', href: '/operations/do', label: 'operations.tabs.do' },
+  ],
+  '/costs': [
+    { id: 'overview', href: '/costs', label: 'subPages.costs.overview' },
+    { id: 'cloudflare', href: '/costs/cloudflare', label: 'subPages.costs.cloudflare' },
+    { id: 'trend', href: '/costs/trend', label: 'subPages.costs.trend' },
+    { id: 'fixed', href: '/costs/fixed', label: 'subPages.costs.fixed' },
+    { id: 'databases', href: '/costs/databases', label: 'subPages.costs.databases' },
+    { id: 'settings', href: '/costs/settings', label: 'subPages.costs.settings' },
+  ],
+  '/newsletter': [
+    { id: 'issues', href: '/newsletter', label: 'newsletter.tabs.issues' },
+    { id: 'subscribers', href: '/newsletter/subscribers', label: 'newsletter.tabs.subscribers' },
+  ],
+};
+
+/** The tabs of an area this admin may open, in order. */
+export function visibleSubPages(area: string, access: NavAccess): SubPage[] {
+  return (SUB_PAGES[area] ?? []).filter((p) => !p.requires || p.requires(access));
+}
+
+/** The tab a path is on: the most specific match; the area's own page only on its exact path. */
+export function currentSubPage(area: string, pathname: string): SubPage | undefined {
+  const pages = SUB_PAGES[area] ?? [];
+  const below = pages
+    .filter((p) => p.href !== area && (pathname === p.href || pathname.startsWith(`${p.href}/`)))
+    .sort((a, b) => b.href.length - a.href.length)[0];
+  return below ?? (pathname === area ? pages.find((p) => p.href === area) : undefined);
+}
+
+/**
+ * The palette's pages: the sidebar's items, then the tabs of the split areas (all but each area's own page, which
+ * is the item itself), each carrying its area's label so the palette shows "Delivery › Jobs".
+ */
+export function pageEntries(items: NavItem[], access: NavAccess): (NavItem & { parent?: MessageKey })[] {
+  const tabs = items.flatMap((item) =>
+    visibleSubPages(item.href, access)
+      .filter((p) => p.href !== item.href)
+      .map((p) => ({ ...item, href: p.href, label: p.label, parent: item.label, badge: undefined })),
+  );
+  return [...items, ...tabs];
+}
+
 export function visibleItems(access: NavAccess): NavItem[] {
   if (access.reviewOnly) return NAV_ITEMS.filter((item) => item.reviewers);
   return NAV_ITEMS.filter((item) => !item.requires || item.requires(access));
@@ -196,8 +271,8 @@ export interface Crumb {
 }
 
 /**
- * Group, then section. On a page below a section (a detail page, a sub-page),
- * the section links back to its list.
+ * Group, then section, then the tab of a split area (SUB_PAGES). On a page below a
+ * section (a detail page, a sub-page), the section links back to its list.
  */
 export function breadcrumbs(pathname: string, items: NavItem[]): Crumb[] {
   const item = activeItem(pathname, items);
@@ -206,6 +281,9 @@ export function breadcrumbs(pathname: string, items: NavItem[]): Crumb[] {
   const crumbs: Crumb[] = [];
   if (group.id !== 'overview') crumbs.push({ label: group.label });
   crumbs.push(pathname === item.href ? { label: item.label } : { label: item.label, href: item.href });
+  // A split area: its tab comes last (on the area's own page too, so the crumb always names the tab)
+  const tab = currentSubPage(item.href, pathname);
+  if (tab) crumbs.push({ label: tab.label });
   return crumbs;
 }
 

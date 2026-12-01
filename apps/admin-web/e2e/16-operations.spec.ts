@@ -50,11 +50,13 @@ test.describe('operations', () => {
     await expect(page.getByTestId('ops-budget-meter')).toHaveCount(0);
     expect((await adminApi('/api/ops/costs?env=all')).status).toBe(404);
     if (overview.body.result!.cost.spendMtd !== null) await expect(page.getByTestId('ops-spend-link').getByRole('link', { name: 'See Costs' })).toHaveAttribute('href', '/costs');
+    // The charts are the Workers tab's own (each kind of resource is its own tab, 2026-11-30)
+    await page.goto(`/operations/worker?env=${env}`);
     await expect(page.getByTestId('ops-chart-requests')).toBeVisible();
   });
 
   test('OPS-03 tabs and periods are links that keep the other choices', async ({ page }) => {
-    await page.goto('/operations?env=qa&range=7d');
+    await page.goto('/operations/worker?env=qa&range=7d');
     // One row of tabs (#1669): on a phone Queues may be under "More". While the row measures its
     // tabs it is hidden, so wait for it before looking
     await expect(page.getByTestId('ops-tabs')).toBeVisible();
@@ -68,23 +70,40 @@ test.describe('operations', () => {
     // page it goes to (/operations reads admin-api several times), which took over 15 s on a loaded
     // stack (#1941). waitForURL takes the navigation budget (45 s, playwright.config.ts), not the
     // 15 s of an assertion; a click that did nothing still fails here.
-    await page.waitForURL(/tab=queue/);
+    await page.waitForURL(/\/operations\/queue\?/);
     await expect(page).toHaveURL(/range=7d/);
     await expect(page).toHaveURL(/env=qa/);
     await expect(page.getByTestId('ops-tab-queue')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('ops-chart-backlog_max').or(page.getByTestId('ops-chart-backlog_max-error'))).toBeVisible();
+    // Back returns to the Workers tab, with its choices; a reload stays on the tab
+    await page.goBack();
+    await page.waitForURL(/\/operations\/worker\?/);
+    await expect(page.getByTestId('ops-tab-worker')).toHaveAttribute('aria-current', 'page');
+    await page.goForward();
+    await page.waitForURL(/\/operations\/queue\?/);
+    await page.reload();
+    await expect(page.getByTestId('ops-tab-queue')).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveURL(/range=7d/);
+  });
+
+  test('OPS-06 an old ?tab= link opens that kind\'s own tab, keeping the environment and range', async ({ page }) => {
+    await page.goto('/operations?env=qa&tab=d1&range=24h');
+    await page.waitForURL(/\/operations\/d1\?/);
+    await expect(page).toHaveURL(/env=qa/);
+    await expect(page).toHaveURL(/range=24h/);
+    await expect(page.getByTestId('ops-tab-d1')).toHaveAttribute('aria-current', 'page');
   });
 
   // The same click when the server is slow: the page's data request (Next's `_rsc` fetch) is held
   // back for 17 s, longer than an assertion waits. The link must still end on the tab it names,
   // keeping the period and the environment.
   test('OPS-05 a tab link click ends on its tab when the server takes longer than an assertion timeout', async ({ page }) => {
-    await page.goto('/operations?env=qa&range=7d');
+    await page.goto('/operations/worker?env=qa&range=7d');
     await expect(page.getByTestId('ops-tabs')).toBeVisible();
     await expect(page.getByTestId('ops-tabs')).not.toHaveAttribute('data-measuring', /.*/);
     let held = false;
     await page.route(
-      (url) => url.searchParams.has('_rsc') && url.searchParams.get('tab') === 'queue',
+      (url) => url.searchParams.has('_rsc') && url.pathname === '/operations/queue',
       async (route) => {
         held = true;
         await new Promise((resolve) => setTimeout(resolve, 17_000));
@@ -97,7 +116,7 @@ test.describe('operations', () => {
       await page.getByTestId('ops-tabs-more').click();
       await page.getByTestId('ops-tabs-menu-queue').click();
     }
-    await page.waitForURL(/tab=queue/);
+    await page.waitForURL(/\/operations\/queue\?/);
     // The hydrated link took the page's data over the held request (it was not a plain page load)
     expect(held).toBe(true);
     await expect(page).toHaveURL(/range=7d/);

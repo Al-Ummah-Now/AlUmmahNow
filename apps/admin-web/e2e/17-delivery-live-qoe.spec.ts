@@ -29,10 +29,10 @@ async function report(body: Record<string, unknown>) {
 
 test.use({ storageState: storageStatePath('superadmin') });
 
-test('a play heartbeat shows on the Delivery page live, and its final report ends it', async ({ page }) => {
+test('a play heartbeat shows on Delivery › Live now, and its final report ends it', async ({ page }) => {
   test.skip(!LOCAL_STACK, 'local stack only: sends test beacons to its own api-videos and realtime worker; not against a deployed target');
   const sessionId = `e2e-live-${Date.now().toString(36)}`;
-  await page.goto('/delivery');
+  await page.goto('/delivery/live');
   const panel = page.getByTestId('delivery-qoe-live');
   await expect(panel).toBeVisible();
   const nowR2 = page.getByTestId('delivery-qoe-now-r2');

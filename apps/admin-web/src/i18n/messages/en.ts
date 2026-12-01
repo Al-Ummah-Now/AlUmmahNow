@@ -103,7 +103,15 @@ const en = {
     search: 'Search',
     menu: 'Menu',
   },
+  /** The tabs of the areas split into sub-pages (nav-model SUB_PAGES, components/PageTabs.tsx) */
+  subPages: {
+    delivery: { label: 'Delivery sections', overview: 'Overview', live: 'Live now', jobs: 'Transcodes', troubleshooting: 'Troubleshooting', hdr: 'HDR check' },
+    operations: { label: 'Operations sections', overview: 'Overview' },
+    costs: { label: 'Costs sections', overview: 'Overview', cloudflare: 'Cloudflare', trend: 'Trend and drivers', fixed: 'Fixed costs', databases: 'Databases', settings: 'Alerts and connections' },
+    newsletter: { label: 'Newsletter sections' },
+  },
   palette: {
+    subPage: '{area} › {page}',
     label: 'Search the admin',
     placeholder: 'Search or jump to…',
     results: 'Results',
@@ -4664,6 +4672,7 @@ const en = {
     },
     databases: {
       title: 'Databases',
+      loadFailed: 'Could not load the databases. Try again in a\u00a0minute.',
       note: 'Every database against Cloudflare’s limits: {perDb} per database and {account} for the account. Alerts open on the Errors page at {pct}, and when a\u00a0database is forecast to reach {pct} within {days} days.',
       empty: 'No database data yet. The collector fills this in after its first runs.',
       account: 'All D1 databases on the account',
@@ -5028,7 +5037,7 @@ const en = {
     limitErrorSave: 'Could not save. Try again.',
     limitUnchanged: 'That is already the setting.',
     limitUnavailable: 'The setting is unavailable.',
-    readOnlyNote: 'You can see the live transcodes and their limit. The rest of this page is for admins.',
+    readOnlyNote: 'You can see the live transcodes and their limit. The other tabs are for admins.',
     qoeLiveTitle: 'Playback now and in the last hour',
     qoeLiveIntro: 'Live from the players, within seconds: plays going on now per source, and the last {#60} minutes in {#5}-minute steps.',
     qoeNowBunny: 'Playing now on Bunny',

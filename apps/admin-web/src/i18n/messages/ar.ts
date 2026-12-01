@@ -101,7 +101,15 @@ const ar: Messages = {
     search: 'بحث',
     menu: 'القائمة',
   },
+  /** The tabs of the areas split into sub-pages (nav-model SUB_PAGES, components/PageTabs.tsx) */
+  subPages: {
+    delivery: { label: 'أقسام التوصيل', overview: 'نظرة عامة', live: 'الآن', jobs: 'عمليات التحويل', troubleshooting: 'التشخيص', hdr: 'فحص HDR' },
+    operations: { label: 'أقسام العمليات', overview: 'نظرة عامة' },
+    costs: { label: 'أقسام التكاليف', overview: 'نظرة عامة', cloudflare: 'Cloudflare', trend: 'الاتجاه ومصادر التكلفة', fixed: 'التكاليف الثابتة', databases: 'قواعد البيانات', settings: 'التنبيهات والاتصالات' },
+    newsletter: { label: 'أقسام النشرة البريدية' },
+  },
   palette: {
+    subPage: '{area} › {page}',
     label: 'البحث في الإدارة',
     placeholder: 'ابحث أو انتقل إلى…',
     results: 'النتائج',
@@ -4662,6 +4670,7 @@ const ar: Messages = {
     },
     databases: {
       title: 'قواعد البيانات',
+      loadFailed: 'تعذّر تحميل قواعد البيانات. حاول مرة أخرى بعد\u00a0دقيقة.',
       note: 'كل قاعدة بيانات مقارنةً بحدود Cloudflare: {perDb} لكل قاعدة بيانات و{account} للحساب. تُفتح التنبيهات في صفحة الأخطاء عند {pct}، وعندما يُتوقّع أن تبلغ قاعدة بيانات {pct} خلال {days} يومًا.',
       empty: 'لا بيانات عن قواعد البيانات بعد. يملؤها المُجمِّع بعد أولى دوراته.',
       account: 'كل قواعد بيانات D1 في الحساب',
@@ -5026,7 +5035,7 @@ const ar: Messages = {
     limitErrorSave: 'تعذّر الحفظ. حاول مرة أخرى.',
     limitUnchanged: 'هذه هي القيمة الحالية.',
     limitUnavailable: 'الإعداد غير متاح.',
-    readOnlyNote: 'يمكنك رؤية عمليات التحويل الجارية وحدّها. باقي هذه الصفحة للمسؤولين.',
+    readOnlyNote: 'يمكنك رؤية عمليات التحويل الجارية وحدّها. باقي الأقسام للمسؤولين.',
     qoeLiveTitle: 'التشغيل الآن وخلال الساعة الأخيرة',
     qoeLiveIntro: 'مباشرةً من المشغّلات خلال ثوانٍ: التشغيلات الجارية الآن لكل مصدر، وآخر {#60} دقيقة على خطوات من {#5} دقائق.',
     qoeNowBunny: 'يُشغَّل الآن من Bunny',
