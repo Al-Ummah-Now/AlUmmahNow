@@ -41,6 +41,7 @@ test('enforce mode: another client\'s token is a verify error', async () => {
 
 test('getAuthClient wraps the openauth client with the admin-web audience check', () => {
   const src = readFileSync(new URL('../src/lib/auth-client.ts', import.meta.url), 'utf8');
-  assert.match(src, /withAudienceCheck\(\s*createClient\(/);
+  // Inside it, the retry of a key fetch another request left (prod 2026-12-01)
+  assert.match(src, /withAudienceCheck\(\s*(?:\/\/[^\n]*\n\s*)?withCrossRequestRetry\(createClient\([^\n]*\), clearClientCache\)/);
   assert.match(src, /service: 'admin-web'/);
 });
