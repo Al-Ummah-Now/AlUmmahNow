@@ -6,6 +6,7 @@
  * trend; the drivers and the Cloudflare invoice lines are in details.tsx.
  */
 import Link from '@/components/AppLink';
+import { TruncatedName } from '@/components/TruncatedName';
 
 import type { Translator } from '@/i18n/translate';
 import { linkClass } from '@/components/ui';
@@ -664,10 +665,11 @@ function MoversTable({ title, rows, empty, testId, t, locale }: { t: Translator;
                 const label = (['containers', 'workers_ai', 'bunny', 'resend'] as string[]).includes(m.label) ? t(`costs.products.${m.product}`) : m.label;
                 return (
                   <tr key={m.id} className="border-t border-border" data-testid="costs-mover-row" data-direction={dir}>
-                    <th scope="row" className="px-3 py-2 text-start font-normal">
-                      {/* A resource name is one token: it never breaks at its hyphens. On a phone the
-                          change goes under it, so the Arabic amounts («دولار أمريكي») don't squeeze it */}
-                      <span className="block whitespace-nowrap text-start font-medium text-fg"><bdi>{label}</bdi></span>
+                    <th scope="row" className="w-full max-w-0 px-3 py-2 text-start font-normal">
+                      {/* A resource name is one token: it never breaks at its hyphens, and one longer than the
+                          tile ends in an ellipsis, full on hover or tap (a 390px phone cut the table off).
+                          On a phone the change goes under it, so the Arabic amounts («دولار أمريكي») don't squeeze it */}
+                      <span className="block min-w-0 text-start font-medium text-fg"><TruncatedName name={label} /></span>
                       <span className="block text-xs text-fg-muted"><bdi>{t(`costs.products.${m.product}`)}</bdi><Sep locale={locale} />{envLabel(t, m.env)}</span>
                       <span className={`mt-1 flex flex-wrap items-baseline gap-x-3 tabular-nums sm:hidden ${DIRECTION_TEXT[dir]}`} data-testid="costs-mover-change-phone">
                         <span className="whitespace-nowrap"><span aria-hidden="true">{DIRECTION_MARK[dir]} </span>{signed(m.change)}</span>

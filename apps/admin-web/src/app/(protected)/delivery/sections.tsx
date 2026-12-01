@@ -9,6 +9,7 @@ import { cardClass, linkClass } from '@/components/ui';
 import { DailyChart, SeriesSwatch } from './DailyChart';
 import { formatDate } from '@al-ummah/shared-types';
 import { deliveryFormats } from './format';
+import { stackTable } from '@/components/stack-table';
 
 import {
   PROVIDERS,
@@ -209,25 +210,25 @@ export function CostSection({ summary, t, locale, budgetUsd }: SectionProps & { 
         )}
       </p>
       <div className="relative overflow-x-auto mb-4 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus" tabIndex={0} role="region" aria-labelledby="delivery-cost-title">
-        <table className="w-full text-sm" data-testid="delivery-projection">
+        <table {...stackTable.table} className={`w-full text-sm ${stackTable.className}`} data-testid="delivery-projection">
           <caption className="sr-only">{t('mediaDelivery.projectionCaption')}</caption>
-          <thead className="border-b border-border">
-            <tr>
-              <th scope="col" className="px-3 py-2 text-start font-medium text-fg-muted">{t('mediaDelivery.colItem')}</th>
+          <thead {...stackTable.rowgroup} className="border-b border-border">
+            <tr {...stackTable.row}>
+              <th {...stackTable.columnheader} scope="col" className="px-3 py-2 text-start font-medium text-fg-muted">{t('mediaDelivery.colItem')}</th>
               {projections.map((p) => (
-                <th key={p.scale.id} scope="col" className="px-3 py-2 text-end font-medium text-fg-muted align-bottom">
+                <th {...stackTable.columnheader} key={p.scale.id} scope="col" className="px-3 py-2 text-end font-medium text-fg-muted align-bottom">
                   <span className="block text-fg">{scaleName[p.scale.id]}</span>
                   <span className="block text-xs font-normal">{t('mediaDelivery.scaleVolume', { upload: f.integer(p.scale.uploadHours), watched: f.integer(p.scale.viewerHours) })}</span>
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody {...stackTable.rowgroup}>
             {rows.map((row) => (
-              <tr key={row.key} className="border-b border-border last:border-0" data-row={row.key}>
-                <th scope="row" className={`px-3 py-2 text-start text-fg ${row.strong ? 'font-semibold' : 'font-normal'}`}>{row.label}</th>
+              <tr {...stackTable.row} key={row.key} className="border-b border-border last:border-0" data-row={row.key}>
+                <th {...stackTable.rowheader} scope="row" className={`px-3 py-2 text-start text-fg ${row.strong ? 'font-semibold' : 'font-normal'}`}>{row.label}</th>
                 {projections.map((p) => (
-                  <td key={p.scale.id} className={`px-3 py-2 text-end tabular-nums text-fg ${row.strong ? 'font-semibold' : ''}`} data-scale={p.scale.id}>
+                  <td {...stackTable.cell(scaleName[p.scale.id])} key={p.scale.id} className={`px-3 py-2 text-end tabular-nums text-fg ${row.strong ? 'font-semibold' : ''}`} data-scale={p.scale.id}>
                     {row.cell(p)}
                   </td>
                 ))}

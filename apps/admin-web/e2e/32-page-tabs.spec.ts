@@ -8,7 +8,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './support/fixtures';
 import { storageStatePath } from './support/env';
-import { expectDirection, horizontalOverflow, setPreferences } from './support/ui';
+import { clippedTables, expectDirection, horizontalOverflow, setPreferences } from './support/ui';
 
 test.use({ storageState: storageStatePath('superadmin'), contextOptions: { reducedMotion: 'reduce' } });
 
@@ -106,7 +106,7 @@ test.describe('page tabs', () => {
   });
 
   for (const locale of ['en', 'ar'] as const) {
-    test(`TABS-05 every tab of every split area opens at 390px in ${locale}: one row, mirrored in Arabic, no sideways page scroll`, async ({ page }) => {
+    test(`TABS-05 every tab of every split area opens at 390px in ${locale}: one row, mirrored in Arabic, no sideways page scroll, no table cut off`, async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await setPreferences(page, { locale, theme: 'dark' });
       for (const { nav, tabs } of AREAS) {
@@ -115,6 +115,8 @@ test.describe('page tabs', () => {
           const strip = await ready(page, nav);
           await expectDirection(page, locale);
           expect(await horizontalOverflow(page), `${path} ${locale}: the page scrolls sideways`).toBeLessThanOrEqual(0);
+          // Nor is a table cut off inside its own box: tables stack on a phone (Transcodes' Retry was off screen)
+          expect(await clippedTables(page), `${path} ${locale}: tables cut off at 390px`).toEqual([]);
           const links = strip.locator('a');
           const boxes = await links.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), left: r.left, right: r.right }; }));
           expect(new Set(boxes.map((b) => b.top)).size, `${path}: one row`).toBe(1);
