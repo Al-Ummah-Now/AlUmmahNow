@@ -50,7 +50,7 @@ describe('GET /api/auth/login', () => {
     expect(state).toMatch(/^[a-f0-9]{64}$/);
     expect(Object.keys(res.set)).toEqual([`auth_attempt_${state}`]);
     expect(JSON.parse(res.set[`auth_attempt_${state}`])).toEqual({
-      callback: 'sign-in', locale: 'ar', returnPath: '/ar/video/x', silent: true, verifier: 'ver-1',
+      callback: 'sign-in', locale: 'ar', returnPath: '/ar/video/x', silent: true, verifier: 'ver-1', at: expect.any(Number),
     });
     expect(authorize).toHaveBeenLastCalledWith('https://videos.qa.alummahnow.net/api/callback', 'code', { pkce: true });
     expect(url.searchParams.get('code_challenge_method')).toBe('S256');

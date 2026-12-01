@@ -7,7 +7,7 @@ import { logger } from '@/lib/logger-server';
 import { isLocaleSupported } from '@/lib/i18n/utils';
 import { DEFAULT_LOCALE } from '@/lib/i18n/locales';
 import { cookies as getCookies } from "next/headers";
-import { readOAuthAttempt } from '@/lib/auth/oauth-state';
+import { diagnoseMissingAttempt, readOAuthAttempt } from '@/lib/auth/oauth-state';
 
 // Discriminated union type for clearer type safety
 type ValidationResult =
@@ -98,7 +98,16 @@ export async function GET(req: NextRequest) {
   const locale = localeParam && isLocaleSupported(localeParam) ? localeParam : DEFAULT_LOCALE;
 
   if (!attempt) {
-    logger.warn("[Multi-Account Callback] Refused: state does not match this browser", { hasState: url.searchParams.has("state") });
+    // Why, with no personal data (#2200). The person is still signed in to their current account.
+    const diagnosis = diagnoseMissingAttempt(req.cookies, url.searchParams.get("state"));
+    logger.warn("[Multi-Account Callback] Refused: state does not match this browser", {
+      hasState: url.searchParams.has("state"),
+      reason: diagnosis.reason,
+      attemptCookies: diagnosis.attemptCookies,
+      hasCode: !!code,
+      authError: url.searchParams.get("error"),
+      fetchMode: req.headers?.get("sec-fetch-mode") ?? null,
+    });
     return NextResponse.redirect(`${url.origin}/${locale}/auth/error`);
   }
 

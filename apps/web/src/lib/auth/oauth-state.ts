@@ -4,14 +4,30 @@ import { RETURN_COOKIE, SILENT_COOKIE } from './silent-sign-in';
 const STATE_COOKIE = 'auth_state';
 const STATE_COOKIE_PATH = '/api/callback';
 const STATE_MAX_AGE = 600; // 10 minutes
+/**
+ * An interactive sign-in can take a while (a sign-up waiting for its e-mail code, a new passkey,
+ * a password reset), and the auth server keeps its side for 24 hours. Ten minutes refused
+ * people who took longer (#2200). A silent attempt answers in seconds.
+ */
+export const ATTEMPT_MAX_AGE = 60 * 60; // 1 hour
+export const SILENT_ATTEMPT_MAX_AGE = STATE_MAX_AGE;
 
-export function stateCookieOptions(secure: boolean) {
-  return { httpOnly: true, secure, sameSite: 'lax' as const, path: STATE_COOKIE_PATH, maxAge: STATE_MAX_AGE };
+export function stateCookieOptions(secure: boolean, maxAge: number = STATE_MAX_AGE) {
+  return { httpOnly: true, secure, sameSite: 'lax' as const, path: STATE_COOKIE_PATH, maxAge };
 }
 
-/** A fresh unguessable nonce (hex, 256 bits). */
-export function newStateNonce(): string {
-  return crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
+/**
+ * A fresh unguessable nonce (hex, 256 bits). A restarted sign-in's nonce starts with `r` (never
+ * hex) instead, so its callback knows a restart already happened and never restarts again.
+ */
+export function newStateNonce(restart = false): string {
+  const hex = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
+  return restart ? `r${hex.slice(1)}` : hex;
+}
+
+/** The state of a sign-in the callback already restarted once. */
+export function isRestartState(state: string | null | undefined): boolean {
+  return isOAuthState(state) && state.startsWith('r');
 }
 
 /** The authorize URL with its state replaced by `nonce`. */
@@ -57,24 +73,69 @@ interface Attempt {
   verifier?: string;
   returnPath?: string | null;
   silent?: boolean;
+  /** When the attempt started (epoch seconds), for the logs. */
+  at?: number;
 }
 
 type CookieScope = { name: string; path: string };
 type CookieReader = { get(name: string): { value: string } | undefined };
 
+const ATTEMPT_PREFIX = 'auth_attempt_';
+
 function attemptName(state: string): string {
-  return `auth_attempt_${state}`;
+  return `${ATTEMPT_PREFIX}${state}`;
 }
 
-/** Each tab keeps its own verifier and navigation until its callback or the ten-minute expiry. */
-export function oauthAttemptCookie(state: string, attempt: Attempt, secure: boolean) {
+/** Each tab keeps its own verifier and navigation until its callback or the cookie's expiry. */
+export function oauthAttemptCookie(state: string, attempt: Attempt, secure: boolean, now: number = Date.now()) {
   const name = attemptName(state);
-  const value = JSON.stringify(attempt);
+  const stamped: Attempt = { ...attempt, at: attempt.at ?? Math.floor(now / 1000) };
+  const value = JSON.stringify(stamped);
   // Leave room for the cookie attributes within the browser's 4 KiB limit.
   const boundedValue = encodeURIComponent(value).length <= 3800
     ? value
-    : JSON.stringify({ ...attempt, returnPath: null });
-  return { name, value: boundedValue, options: stateCookieOptions(secure) };
+    : JSON.stringify({ ...stamped, returnPath: null });
+  return { name, value: boundedValue, options: stateCookieOptions(secure, attempt.silent ? SILENT_ATTEMPT_MAX_AGE : ATTEMPT_MAX_AGE) };
+}
+
+/**
+ * Why a callback found no attempt of this browser for its state (#2200). No personal data.
+ * - `no_state` / `malformed_state`: the callback URL carries no usable state.
+ * - `attempt_unreadable`: this state's cookie exists but belongs to the other callback or is damaged.
+ * - `restart_cookie_lost`: the sign-in was already restarted once and its fresh cookie is gone
+ *   too: this browser does not keep the cookie (blocked cookies, a private mode).
+ * - `other_attempts_only`: this browser has other attempts but not this one: an older callback
+ *   (the back button, a reused or bookmarked callback URL), or this one expired.
+ * - `no_attempt`: no attempt at all: it expired, the sign-in started in another browser or
+ *   app, cookies were cleared, or a link preview or bot followed the URL.
+ */
+export type AttemptRefusal =
+  | 'no_state'
+  | 'malformed_state'
+  | 'attempt_unreadable'
+  | 'restart_cookie_lost'
+  | 'other_attempts_only'
+  | 'no_attempt';
+
+export function diagnoseMissingAttempt(
+  cookies: CookieReader & { getAll?: () => Array<{ name: string }> },
+  state: string | null,
+): { reason: AttemptRefusal; attemptCookies: number; legacyStateCookie: boolean } {
+  const names = cookies.getAll?.().map((c) => c.name) ?? [];
+  const attemptCookies = names.filter((n) => n.startsWith(ATTEMPT_PREFIX)).length;
+  const legacyStateCookie = !!cookies.get(STATE_COOKIE);
+  const reason: AttemptRefusal = !state
+    ? 'no_state'
+    : !isOAuthState(state)
+      ? 'malformed_state'
+      : cookies.get(attemptName(state))
+        ? 'attempt_unreadable'
+        : isRestartState(state)
+          ? 'restart_cookie_lost'
+          : attemptCookies > 0 || legacyStateCookie
+            ? 'other_attempts_only'
+            : 'no_attempt';
+  return { reason, attemptCookies, legacyStateCookie };
 }
 
 export function readOAuthAttempt(cookies: CookieReader, state: string | null, callback: Callback):

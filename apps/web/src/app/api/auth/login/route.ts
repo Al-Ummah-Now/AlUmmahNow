@@ -27,8 +27,9 @@ export async function GET(req: NextRequest) {
   const host = req.headers.get('host') ?? url.host;
   const protocol = isLocalHostHeader(host) ? 'http' : 'https';
   const { url: authorizeUrl, challenge } = await getOpenAuthClient().authorize(`${protocol}://${host}/api/callback`, 'code', { pkce: true });
-  // Bind the callback to this browser (login CSRF)
-  const nonce = newStateNonce();
+  // Bind the callback to this browser (login CSRF). restart=1: the callback found no attempt and
+  // started over (#2200); the marked nonce stops it from restarting a second time
+  const nonce = newStateNonce(url.searchParams.get('restart') === '1');
   const target = new URL(withAuthorizeLocale(withState(authorizeUrl, nonce), locale));
   if (prompt) target.searchParams.set('prompt', prompt);
 
