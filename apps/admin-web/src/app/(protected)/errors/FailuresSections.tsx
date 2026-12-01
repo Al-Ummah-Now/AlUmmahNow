@@ -125,7 +125,7 @@ export function hasFailures(f: Failures): boolean {
 /**
  * Failures that need an admin outside the error groups: uploads that failed or
  * were flagged (needs re-upload, stalled) and processing checks that
- * dead-lettered after their retries (each links to Processing, where
+ * dead-lettered after their retries (each links to Media pipeline › Processing, where
  * it can be synced, retried or marked failed), and Contact us emails that
  * failed after the mail queue's retries (each links to the message, where it
  * can be retried), account erasure steps that dead-lettered, thumbnail repair

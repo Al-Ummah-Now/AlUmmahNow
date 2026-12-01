@@ -20,7 +20,7 @@ describe('resolutions', () => {
 });
 
 describe('the Arabic of the media pages', () => {
-  it('Bunny takes a masculine verb, and the Processing page has one name', () => {
+  it('Bunny takes a masculine verb, and the Processing tab has one name', () => {
     const text = JSON.stringify(ar);
     assert.doesNotMatch(text, /(تُبلغ عنه|رفضت|لم تنتهِ) Bunny/);
     assert.doesNotMatch(text, /صحة المعالجة/);
