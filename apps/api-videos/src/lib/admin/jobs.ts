@@ -18,7 +18,7 @@
 import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
 import { ADMIN_JOB_LOG_LIMIT, ADMIN_JOB_MAX_RETRIES, ADMIN_JOB_UNCANCELLABLE_KINDS, collectPersonIds, type AdminJobLogEntry, type AdminJobLogEvent, ERASED_USER_ID, isSuperAdminOnlyJob, MessageType, publishAdminLiveFor, SUPER_ADMIN_ONLY_JOB_KINDS, type AdminLiveEnv, type AdminJob, type AdminJobKind, type AdminJobStatus, type AdminJobTarget } from '@al-ummah/shared-types';
-import { reportNeedsAction, type ErrorReporterEnv, type SearchDb } from '@al-ummah/shared-types';
+import { reportNeedsAction, withStorageRetry, type ErrorReporterEnv, type SearchDb } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 
 export interface JobQueue {
@@ -450,7 +450,7 @@ export async function handleAdminJobBatch(
 		let job: AdminJob | null;
 		let runId: string | null = null;
 		try {
-			const row = await readRow(env, jobId);
+			const row = await withStorageRetry('read', () => readRow(env, jobId));
 			job = row ? toJob(row) : null;
 			runId = row?.run_id ?? null;
 		} catch (error) {
@@ -476,7 +476,13 @@ export async function handleAdminJobBatch(
 		const handler = handlers[job.kind];
 		if (!handler) {
 			const reason = `No handler for ${job.kind}`;
-			await setStatus(env, job, { status: 'failed', last_error: reason, finished_at: now(), next_run_at: null });
+			try {
+				await withStorageRetry('fail', () => setStatus(env, job, { status: 'failed', last_error: reason, finished_at: now(), next_run_at: null }));
+			} catch (error) {
+				logger.warn('[AdminJobs] Could not record a job with no handler; retrying', { jobId, kind: job.kind, error: errorMessage(error) });
+				msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
+				continue;
+			}
 			await log(env, job.id, { event: 'failed', error: reason });
 			msg.ack();
 			continue;
@@ -484,7 +490,20 @@ export async function handleAdminJobBatch(
 		// Cancelled between the read and now: drop the delivery. A delivery that is only for the job as it was
 		// (`ifUnmovedSince`: a put-off one, or the re-queue after a Cloudflare account move) claims it only while the
 		// row is unchanged, so of two such deliveries one runs and the other is dropped.
-		if (!(await setStatus(env, job, { status: 'running', attempts: msg.attempts, next_run_at: null }, { unlessCancelled: true, ...(payload?.ifUnmovedSince !== undefined ? { ifUpdatedAt: job.updatedAt } : {}) }))) {
+		const onlyIfUnmoved = payload?.ifUnmovedSince !== undefined;
+		const claim = () => setStatus(env, job, { status: 'running', attempts: msg.attempts, next_run_at: null }, { unlessCancelled: true, ...(onlyIfUnmoved ? { ifUpdatedAt: job.updatedAt } : {}) });
+		let claimed: boolean;
+		try {
+			// A transient D1 failure (production 2026-12-01: "D1_ERROR: internal error") is retried here when writing the
+			// claim twice is the same as once. Not a claim made only while the row is unchanged: a first try that did commit
+			// would make the second see its own write and drop the job. That one is retried by the queue instead.
+			claimed = onlyIfUnmoved ? await claim() : await withStorageRetry('claim', claim);
+		} catch (error) {
+			// Never out of the batch: that retried every message in it and reported each blip as unhandled
+			await failAttempt(env, msg, job, `Could not start the job: ${errorMessage(error)}`, { claimed: false, onFailed });
+			continue;
+		}
+		if (!claimed) {
 			msg.ack();
 			continue;
 		}
@@ -550,47 +569,70 @@ export async function handleAdminJobBatch(
 			}
 			msg.ack();
 		} catch (error) {
-			const reason = error instanceof Error ? error.message : String(error);
-			const last = msg.attempts > ADMIN_JOB_MAX_RETRIES;
-			const delay = backoffSeconds(msg.attempts);
-			let unrecorded = false;
-			const recorded = await setStatus(
-				env,
-				job,
-				last ? { status: 'failed', last_error: reason, finished_at: now(), next_run_at: null } : { status: 'retrying', last_error: reason, next_run_at: later(delay) },
-				{ unlessCancelled: true },
-			).catch(() => {
-				unrecorded = true;
-				return true;
-			});
-			// Cancelled while this attempt ran: nothing more runs, no alert
-			if (!recorded) {
-				msg.ack();
-				continue;
-			}
-			await log(env, job.id, last ? { event: 'failed', attempt: msg.attempts, error: reason } : { event: 'failed_attempt', attempt: msg.attempts, error: reason, delaySeconds: delay });
-			if (last) {
-				// Flags the admin: the job shows "failed — Retry", and this alert reaches the logs
-				logger.error('[AdminJobs] Job failed after retries', { alert: 'admin_job_failed', jobId: job.id, kind: job.kind, target: job.targetId, attempts: msg.attempts, error: reason });
-				// R2 transcode actions also raise an Errors page item with Retry (videos admin → Delivery)
-				if (job.kind.startsWith('media.transcode-')) {
-					const { reportActionFailed } = await import('../media/troubleshoot');
-					await reportActionFailed(env as never, job, reason).catch(() => undefined);
-				}
-				if (onFailed) await onFailed(job, reason).catch(() => undefined);
-				// Failed for good and recorded: the job shows "failed — Retry" and its Errors page item has the Retry.
-				// Not to the DLQ as well: that only added a second item whose Replay cannot run an admin job
-				// (production 2026-11-30: 171 "Queue message dead-lettered (AdminJob)", each one an import.attach
-				// that had already failed and been flagged). Only a failure that could not be recorded goes on to the DLQ.
-				if (!unrecorded) {
-					msg.ack();
-					continue;
-				}
-			} else {
-				logger.warn('[AdminJobs] Job attempt failed; retrying', { jobId: job.id, kind: job.kind, attempts: msg.attempts, error: reason });
-			}
-			// With backoff; after max_retries the queue moves the message to the DLQ
-			msg.retry({ delaySeconds: delay });
+			await failAttempt(env, msg, job, errorMessage(error), { claimed: true, onFailed });
 		}
 	}
+}
+
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * One delivery of the job failed: `reason` is why. Before the last attempt it is retried with backoff; on the last the
+ * job is recorded failed and the admin flagged with Retry, and the message is acked (unless that record could not be
+ * written: then the DLQ has it). `claimed: false`: the delivery never got to run the job (its claim failed), so before
+ * the last attempt the row is left as it was, for the redelivery to claim.
+ */
+async function failAttempt(
+	env: JobEnv,
+	msg: JobMessage,
+	job: AdminJob,
+	reason: string,
+	opts: { claimed: boolean; onFailed?: (job: AdminJob, error: string) => Promise<void> },
+): Promise<void> {
+	const last = msg.attempts > ADMIN_JOB_MAX_RETRIES;
+	const delay = backoffSeconds(msg.attempts);
+	let unrecorded = false;
+	// The record is the same written once or twice (a transient D1 error is retried in place)
+	const recorded =
+		!last && !opts.claimed
+			? true
+			: await withStorageRetry('record', () =>
+					setStatus(
+						env,
+						job,
+						last ? { status: 'failed', last_error: reason, finished_at: now(), next_run_at: null } : { status: 'retrying', last_error: reason, next_run_at: later(delay) },
+						{ unlessCancelled: true },
+					),
+				).catch(() => {
+					unrecorded = true;
+					return true;
+				});
+	// Cancelled while this attempt ran: nothing more runs, no alert
+	if (!recorded) {
+		msg.ack();
+		return;
+	}
+	await log(env, job.id, last ? { event: 'failed', attempt: msg.attempts, error: reason } : { event: 'failed_attempt', attempt: msg.attempts, error: reason, delaySeconds: delay });
+	if (last) {
+		// Flags the admin: the job shows "failed — Retry", and this alert reaches the logs
+		logger.error('[AdminJobs] Job failed after retries', { alert: 'admin_job_failed', jobId: job.id, kind: job.kind, target: job.targetId, attempts: msg.attempts, error: reason });
+		// R2 transcode actions also raise an Errors page item with Retry (videos admin → Delivery)
+		if (job.kind.startsWith('media.transcode-')) {
+			const { reportActionFailed } = await import('../media/troubleshoot');
+			await reportActionFailed(env as never, job, reason).catch(() => undefined);
+		}
+		if (opts.onFailed) await opts.onFailed(job, reason).catch(() => undefined);
+		// Failed for good and recorded: the job shows "failed — Retry" and its Errors page item has the Retry.
+		// Not to the DLQ as well: that only added a second item whose Replay cannot run an admin job
+		// (production 2026-11-30: 171 "Queue message dead-lettered (AdminJob)", each one an import.attach
+		// that had already failed and been flagged). Only a failure that could not be recorded goes on to the DLQ.
+		if (!unrecorded) {
+			msg.ack();
+			return;
+		}
+	} else {
+		logger.warn('[AdminJobs] Job attempt failed; retrying', { jobId: job.id, kind: job.kind, attempts: msg.attempts, error: reason });
+	}
+	// With backoff; after max_retries the queue moves the message to the DLQ
+	msg.retry({ delaySeconds: delay });
 }
