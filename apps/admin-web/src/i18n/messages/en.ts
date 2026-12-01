@@ -949,6 +949,8 @@ const en = {
   },
   processing: {
     title: 'Videos not ready or failed',
+    titleAll: 'Videos and their R2 transcodes',
+    subtitleAll: 'Every video with its upload state and its R2 transcode, with why and what to do where one failed.',
     subtitle: 'Videos that are not ready, were flagged, or failed on Bunny or on R2, with why and what to do. A video whose R2 copy failed can still play from Bunny.',
     noAccess: 'You need the videos processing permission to open this page.',
     loadFailed: 'Could not load processing status. Try again.',

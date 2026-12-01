@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import { createTranslator } from '../src/i18n/translate';
-import { bunnyLabel, checkLabel, ourStatusLabel, parseFilter, thumbCounts } from '../src/app/(protected)/media/processing/labels';
+import { bunnyLabel, checkLabel, listsReadyVideos, ourStatusLabel, parseFilter, parseView, thumbCounts } from '../src/app/(protected)/media/processing/labels';
 import { canUseProcessing } from '../src/lib/roles';
 
 const ARABIC = /[؀-ۿ]/;
@@ -57,5 +57,21 @@ describe('processing health', () => {
     assert.match(thumbCounts(createTranslator('ar'), { replaced: 1 }), ARABIC);
     assert.equal(thumbCounts(t, { ok: 1270 }), 'Matches 1,270');
     assert.match(thumbCounts(createTranslator('ar'), { ok: 1270 }, 'ar'), /١٢٧٠$/, 'Arabic digits, never grouped');
+  });
+});
+
+describe('Processing tab heading', () => {
+  it('names what the view lists, never a second page', () => {
+    assert.equal(listsReadyVideos(parseView({})), false);
+    assert.equal(listsReadyVideos(parseView({ show: 'failed' })), false);
+    assert.equal(listsReadyVideos(parseView({ show: 'job:failed' })), false);
+    assert.equal(listsReadyVideos(parseView({ show: 'all' })), true);
+    assert.equal(listsReadyVideos(parseView({ job: 'all' })), true);
+    assert.equal(listsReadyVideos(parseView({ show: 'job:ready' })), true);
+    for (const m of [en, ar]) {
+      for (const k of ['title', 'titleAll'] as const) assert.doesNotMatch(m.processing[k], /health|صحة|حالة المعالجة/i);
+    }
+    assert.equal(en.processing.title, 'Videos not ready or failed');
+    assert.equal(ar.processing.title, 'مرئيات غير جاهزة أو فاشلة');
   });
 });
