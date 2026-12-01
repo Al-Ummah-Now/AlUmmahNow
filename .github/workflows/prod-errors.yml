@@ -25,6 +25,10 @@ on:
         description: "Also list requests whose path contains one of these (comma-separated, each starting with /), e.g. /passkeys/. Public: never an id or a name"
         type: string
         default: ''
+      ref:
+        description: "Optional error reference (ERR-XXXX-XXXX). Lookup details go only in the sealed report."
+        type: string
+        default: ''
   pull_request:
     paths:
       - scripts/ops/prod-errors.ts
@@ -34,10 +38,6 @@ on:
       - scripts/ops/restricted.ts
       - scripts/ops/__tests__/**
       - .github/workflows/prod-errors.yml
-      ref:
-        description: "Optional error reference (ERR-XXXX-XXXX). Lookup details go only in the sealed report."
-        type: string
-        default: ''
 
 permissions:
   contents: read
