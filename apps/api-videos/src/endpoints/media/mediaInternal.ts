@@ -174,12 +174,12 @@ export function createMediaInternalRouter() {
 
 	app.get('/thumbnail-choices/videos/:id', async (c) => {
 		const id = c.req.param('id');
-		if (!isMediaVideoId(id) || isInternalVideoKey(id)) return c.json({ success: false, error: 'bad id' }, 400);
+		if (!isMediaVideoId(id) || isInternalVideoKey(id)) return apiError(c, 400, 'bad_request', { error: 'bad id' });
 		return c.json({ success: true, result: await readThumbnailChoicesStatus(c.env, id) });
 	});
 	app.post('/thumbnail-choices/videos/:id', async (c) => {
 		const id = c.req.param('id');
-		if (!isMediaVideoId(id) || isInternalVideoKey(id)) return c.json({ success: false, error: 'bad id' }, 400);
+		if (!isMediaVideoId(id) || isInternalVideoKey(id)) return apiError(c, 400, 'bad_request', { error: 'bad id' });
 		const status = await queueThumbnailChoices(c.env, id);
 		return c.json({ success: true, result: { status } }, 202);
 	});
@@ -189,7 +189,7 @@ export function createMediaInternalRouter() {
 	});
 	app.post('/thumbnail-choices/active', async (c) => {
 		const job: unknown = await c.req.json().catch(() => null);
-		if (!isThumbnailChoicesJob(job)) return c.json({ success: false, error: 'bad job' }, 400);
+		if (!isThumbnailChoicesJob(job)) return apiError(c, 400, 'bad_request', { error: 'bad job' });
 		return c.json({ job: await activeThumbnailChoicesJob(c.env, job) });
 	});
 	app.post('/thumbnail-choices/report', async (c) => {
@@ -199,7 +199,7 @@ export function createMediaInternalRouter() {
 			error: z.string().min(1).max(300).optional(),
 		}).refine(({ files, error }) => error ? !files : files && new Set(files).size === THUMBNAIL_CHOICE_COUNT);
 		const parsed = schema.safeParse(await c.req.json().catch(() => null));
-		if (!parsed.success) return c.json({ success: false, error: 'bad report' }, 400);
+		if (!parsed.success) return apiError(c, 400, 'bad_request', { error: 'bad report' });
 		if (await applyThumbnailChoicesReport(c.env, parsed.data)) {
 			const { job, error } = parsed.data;
 			const key = `thumbnail-choices:${job.videoId}`;
