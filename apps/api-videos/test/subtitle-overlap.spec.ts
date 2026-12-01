@@ -60,7 +60,7 @@ for (const [format, build] of [['srt', srt], ['sbv', sbv]] as const) {
       assert.ok(vtt.startsWith('WEBVTT'));
       assert.ok(vtt.includes(`${CUE_94}\nLine 94`), 'cue 94 is not trimmed');
       assert.ok(vtt.includes(`${CUE_95}\nLine 95`), 'cue 95 is not moved');
-      assert.equal(vtt.match(/-->/g)?.length, 120, 'no cue dropped');
+      assert.equal(vtt.split(' --> ').length - 1, 120, 'no cue dropped');
     });
   });
 }
