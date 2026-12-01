@@ -28,6 +28,7 @@ import {
   MessageType,
   braceSpans,
   checkTranslatedBatch,
+  hasTranslatableWords,
   matchQuran,
   formatQuranRange,
   quranAyahLabel,
@@ -107,7 +108,8 @@ export async function translateItems(
     text += item.text.slice(at);
     return { id: item.id, text, quran, originals };
   });
-  const toTranslate = masked.filter((m) => m.text.replace(/⟦Q\d+⟧/g, '').trim());
+  // Nothing but Quran tokens and codes (IDs, run tags, URLs): kept as written, no model call (#2205)
+  const toTranslate = masked.filter((m) => hasTranslatableWords(m.text));
   const ctx = { ...(req.context?.title ? { title: req.context.title } : {}), ...(req.context?.channel ? { channel: req.context.channel } : {}) };
   let texts = new Map<string, string>();
   let provider = 'none';
