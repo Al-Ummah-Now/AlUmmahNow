@@ -102,7 +102,8 @@ export function explainVideoFailure(v: FailedVideoState): VideoFailureExplained 
   if (v.r2?.status === 'failed') return explainTranscodeFailure({ reason: transcodeErrorReason(v.job?.error ?? v.r2.error), source: v.job?.source ?? null }, code);
   // The only copy is being transcoded again: what it failed of last time is being found out anew
   if (v.r2Decides && v.issue?.kind !== 'needs_reupload' && (v.r2?.status === 'queued' || v.r2?.status === 'transcoding')) return null;
-  if (v.issue?.kind === 'stalled') return explained('bunny', 'stalled');
+  // Stalled: Bunny never finished it, or (R2 deciding) no transcode ever started or finished
+  if (v.issue?.kind === 'stalled') return explained(v.r2Decides ? 'r2' : 'bunny', 'stalled');
   if (v.issue?.kind === 'encode_failed') {
     if (v.r2Decides) return explained('r2', code ?? 'encode_failed');
     return explained('bunny', code ?? 'bunny_failed');

@@ -297,6 +297,10 @@ export function planSync(video: SyncableVideo, bunny: BunnyVideoState | null, op
 	const stallAfter = opts.stallAfterMs ?? DEFAULT_STALL_AFTER_MS;
 	if (now - loopStarted >= stallAfter) {
 		const reason = `Still encoding at Bunny (status ${bunny?.status}, ${bunny?.encodeProgress ?? 0}%)`;
+		// Another provider's copy is still coming: only Bunny's copy stalled, the video follows the other (r2-delivery.ts)
+		if (opts.otherCopy) return finish('failed', reason);
+		// Nothing else is coming and the checks stop here: the video failed (stalled), not "processing" forever
+		setStatus('failed');
 		setIssue('stalled', reason);
 		return finish('stalled', reason);
 	}

@@ -399,6 +399,44 @@ export function decideNext(outcome: string, attempt: number): CheckDecision {
 	return { kind: 'again', delaySeconds: nextCheckDelaySeconds(next), attempt: next };
 }
 
+/**
+ * Bunny's checks stopped without a result (out of attempts, or the loop died too often). Another provider's copy
+ * still coming: only Bunny's copy failed and that copy decides (r2-delivery.ts), made ready now when it already is.
+ * Otherwise nothing more is coming: the video failed (stalled), its uploader is told, and it shows Failed, with
+ * why, in Studio and the admin, never "Processing" for good. Pure decision in stallVideo (tested).
+ */
+export function stallVideo(fresh: LoopVideo, reason: string, at: string): 'stalled' | 'bunny_failed' | null {
+	if (fresh.uploadStatus === 'ready' || fresh.processingIssue) return null;
+	const bunny = (fresh as { media?: VideoMediaProviders }).media?.providers.bunny;
+	const otherCopy = videoProviderRecords(fresh as never).some((r) => r.provider !== 'bunny' && r.status !== 'failed');
+	if (otherCopy && bunny) {
+		Object.assign(bunny, { status: 'failed', error: reason.slice(0, 300) });
+		return 'bunny_failed';
+	}
+	fresh.processingIssue = { kind: 'stalled', reason, at };
+	if (fresh.uploadStatus === 'processing' || fresh.uploadStatus === 'uploading' || fresh.uploadStatus === 'initiated') fresh.uploadStatus = 'failed';
+	return 'stalled';
+}
+
+async function flagStalled(env: ProcessingEnv, videoId: string, reason: string, now: Date): Promise<void> {
+	let outcome: ReturnType<typeof stallVideo> = null;
+	let failed = false;
+	const saved = await new R2Repository<LoopVideo>(env.videos).updateObject(videoId, (fresh) => {
+		const before = fresh.uploadStatus;
+		outcome = stallVideo(fresh, reason, now.toISOString());
+		failed = outcome === 'stalled' && before !== 'failed' && fresh.uploadStatus === 'failed';
+		if (!outcome) return false;
+		fresh.dateModified = now.toISOString();
+		return true;
+	});
+	if (!saved) return;
+	if (outcome === 'bunny_failed') {
+		const { promoteR2Copy } = await import('../media/r2-delivery');
+		await promoteR2Copy(env as never, videoId);
+	}
+	if (failed) await announceAndRecordProcessingResult(env as never, { ...saved, id: videoId }, 'failed');
+}
+
 /** One check of one loop message. Throws on transient errors (the queue retries). */
 export async function runProcessingCheck(env: ProcessingEnv, message: ProcessingCheckMessage, now = new Date()): Promise<CheckDecision> {
 	const repo = new R2Repository<LoopVideo>(env.videos);
@@ -425,11 +463,7 @@ export async function runProcessingCheck(env: ProcessingEnv, message: Processing
 	let decision = decideNext(outcome, message.attempt);
 	if (decision.kind === 'done' && decision.outcome === 'attempts_exhausted') {
 		// Out of attempts while Bunny still is not done: flag it for admins.
-		await repo.updateObject(message.videoId, (fresh) => {
-			if (fresh.uploadStatus === 'ready' || fresh.processingIssue) return false;
-			fresh.processingIssue = { kind: 'stalled', reason: `No result from Bunny after ${message.attempt + 1} checks`, at: now.toISOString() };
-			return true;
-		});
+		await flagStalled(env, message.videoId, `No result from Bunny after ${message.attempt + 1} checks`, now);
 		decision = { kind: 'done', outcome: 'stalled' };
 	}
 
@@ -544,6 +578,8 @@ export interface SweepStats {
 	resume?: { after?: string; scanCursor?: string };
 	/** True when this run reached the end of the not-ready videos (the next starts over). */
 	wrapped?: boolean;
+	/** Uploads only R2 holds whose transcode was never queued: queued now, or failed after LOST_JOB_GIVE_UP_MS (r2-delivery.ts) */
+	lostTranscodes?: { queued: number; failed: number };
 }
 
 /** Objects one sweep run reads at most, however many videos are not ready (SCALABILITY item 5). */
@@ -641,7 +677,7 @@ async function sweepCandidates(env: ProcessingEnv, previous: SweepStats | null):
 	};
 }
 
-export async function sweepProcessingVideos(env: ProcessingEnv, opts: { now?: Date; maxStarts?: number; minAgeMs?: number } = {}): Promise<SweepStats> {
+export async function sweepProcessingVideos(env: ProcessingEnv, opts: { now?: Date; maxStarts?: number; minAgeMs?: number; ctx?: ExecutionContext } = {}): Promise<SweepStats> {
 	const started = Date.now();
 	const now = opts.now ?? new Date();
 	const maxStarts = opts.maxStarts ?? 50;
@@ -657,6 +693,7 @@ export async function sweepProcessingVideos(env: ProcessingEnv, opts: { now?: Da
 		flagged: { needsReupload: 0, stalled: 0, failed: 0 },
 		errors: 0,
 		durationMs: 0,
+		lostTranscodes: { queued: 0, failed: 0 },
 	};
 	const candidates = await sweepCandidates(env, await readSweepStats(env));
 	stats.scanned = candidates.scanned;
@@ -677,17 +714,24 @@ export async function sweepProcessingVideos(env: ProcessingEnv, opts: { now?: Da
 			if (video.processingIssue) continue; // flagged: an admin decides
 			if (now.getTime() - (Date.parse(video.dateCreated || '') || 0) < minAge) continue;
 			if (stats.loopsStarted >= maxStarts) continue;
+			// Bunny holds no copy: R2's transcode makes it ready. One never queued (a lost job) is queued now, or failed
+			if (!usableBunnyRef(video)) {
+				const { recoverLostTranscode } = await import('../media/r2-delivery');
+				const lost = await recoverLostTranscode(env as never, video as never, now.getTime(), opts.ctx as never);
+				if (lost === 'queued') stats.lostTranscodes!.queued++;
+				if (lost === 'failed') {
+					stats.lostTranscodes!.failed++;
+					stats.flagged.stalled++;
+				}
+				continue;
+			}
 			try {
 				// A loop that died (its messages dead-lettered) is restarted a few
 				// times; then the video is flagged for an admin instead.
 				const check = video.processingCheck;
 				const died = check && !check.finishedAt && now.getTime() - (Date.parse(check.nextCheckAt || '') || 0) > STALE_LOOP_MS;
 				if (died && (check.restarts ?? 0) >= MAX_SWEEP_RESTARTS) {
-					await new R2Repository<LoopVideo>(env.videos).updateObject(video.id, (fresh) => {
-						if (fresh.processingIssue || fresh.uploadStatus === 'ready') return false;
-						fresh.processingIssue = { kind: 'stalled', reason: `The processing check failed ${MAX_SWEEP_RESTARTS + 1} times (see dead letters)`, at: now.toISOString() };
-						return true;
-					});
+					await flagStalled(env, video.id, `The processing check failed ${MAX_SWEEP_RESTARTS + 1} times (see dead letters)`, now);
 					stats.flagged.stalled++;
 					continue;
 				}

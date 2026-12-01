@@ -326,6 +326,11 @@ export interface VideoR2State extends R2Rendition {
 	error?: string;
 	/** Who cancelled it (status cancelled) */
 	cancelledBy?: string;
+	/**
+	 * Times the media sweep found this video's job stuck and queued it again (api-videos r2-delivery.ts sweepMedia).
+	 * Carried over only by the sweep's own re-queue; past MAX_SWEEP_REQUEUES the job is marked failed (stalled).
+	 */
+	sweeps?: number;
 	/** Seconds the container ran (all attempts), for cost per video-minute */
 	containerSeconds?: number;
 	instanceType?: string;

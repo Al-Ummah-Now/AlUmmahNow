@@ -4317,6 +4317,7 @@ const ar: Messages = {
       upload_failed: 'تعذّر حفظ النسخ في R2.',
       cancelled: 'ألغاه مشرف.',
       start_failed: 'تعذّر بدء المهمة.',
+      stalled: 'لم تتقدّم المعالجة لساعات، فأُوقِفت.',
       unknown: 'خطأ غير معروف. انظر نص الخطأ وسطور السجل.',
     },
     source: {

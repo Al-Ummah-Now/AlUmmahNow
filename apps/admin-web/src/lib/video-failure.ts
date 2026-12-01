@@ -9,7 +9,6 @@ export const FAILURE_REASON_LABEL: Record<VideoFailureReason, MessageKey> = {
   half_written: SOURCE_VERDICT_LABEL.half_written,
   unreadable: SOURCE_VERDICT_LABEL.unreadable,
   upload_missing: 'videoFailure.reasons.upload_missing',
-  stalled: 'videoFailure.reasons.stalled',
   bunny_failed: 'videoFailure.reasons.bunny_failed',
   unknown: 'videoFailure.reasons.unknown',
 };
@@ -25,7 +24,11 @@ const STEP_LABEL: Record<VideoFailureStep, { own: MessageKey; imported: MessageK
   retry_then_send: { own: 'videoFailure.steps.retry_then_send', imported: 'videoFailure.steps.retry_then_send_imported' },
 };
 
-export const failureReasonLabel = (reason: string): MessageKey => (Object.hasOwn(FAILURE_REASON_LABEL, reason) ? FAILURE_REASON_LABEL[reason as VideoFailureReason] : FAILURE_REASON_LABEL.unknown);
+/** `where`: a stall at Bunny reads as Bunny's (it never finished), one of R2's as ours (no progress, stopped). */
+export const failureReasonLabel = (reason: string, where?: string): MessageKey => {
+  if (reason === 'stalled' && where === 'bunny') return 'videoFailure.reasons.stalled';
+  return Object.hasOwn(FAILURE_REASON_LABEL, reason) ? FAILURE_REASON_LABEL[reason as VideoFailureReason] : FAILURE_REASON_LABEL.unknown;
+};
 
 export function failureStepLabel(f: Pick<VideoFailure, 'step' | 'importBatchId'>): MessageKey {
   const step = Object.hasOwn(STEP_LABEL, f.step) ? STEP_LABEL[f.step] : STEP_LABEL.retry_then_send;
