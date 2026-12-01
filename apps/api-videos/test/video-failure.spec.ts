@@ -229,8 +229,11 @@ describe('the lists of failed videos include R2-only failures, from the index', 
 		assert.deepEqual([none!.items, none!.next], [[], 300]);
 		const rest = await pageOfVideos<any>(env, stuck as never, { from: 300, limit: 10, wanted: () => false });
 		assert.deepEqual([rest!.items, rest!.next], [[], null]);
+		// Errors shows a bounded page of failures (25 at most, however many are
+		// asked for) and points to Processing for the rest; newer uploads never
+		// push a failure off it
 		const errors = ((await (await app.request('/errors?limit=50', {}, env)).json()) as any).result;
-		assert.deepEqual([errors.videos.length, errors.moreVideos, errors.videos.every((v: any) => v.uploadStatus === 'failed')], [50, true, true]);
+		assert.deepEqual([errors.videos.length, errors.moreVideos, errors.videos.every((v: any) => v.uploadStatus === 'failed')], [25, true, true]);
 	});
 
 	it('file names are names, not paths', async () => {
