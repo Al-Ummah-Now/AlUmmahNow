@@ -72,7 +72,7 @@ export async function verifyFreeze(entries: Entry[], active: boolean, request = 
 
 export async function flushCounters(source: Cloudflare, inventory: Inventory, key: string, request = fetch,
   log: (line: string) => void = line => void process.stdout.write(line + '\n'), concurrency = 8,
-  retries = 3, retryDelayMs = 1000) {
+  retries = 8, retryDelayMs = 1000) {
   const worker = inventory.workers.find(item => /^al-ummah-now-comms(?:-qa|-stage)?$/.test(item.name));
   if (!worker || !key) throw new Error('Missing authenticated comms configuration for ' + inventory.env);
   const base = source.account + '/workers/durable_objects/namespaces';
@@ -94,7 +94,9 @@ export async function flushCounters(source: Cloudflare, inventory: Inventory, ke
     }
     return value.pending;
   };
-  // Tens of thousands of calls go out per freeze, so one network blip or 5xx must not end the run.
+  // Tens of thousands of calls go out per freeze, so a network blip or a short run of 5xx (a Durable Object reset, a
+  // Cloudflare API incident: rehearsal 46692290676 failed on three 500s in 3 s) must not end the run. Backoff doubles
+  // up to 15 s, about 75 s over 8 tries.
   const call = async (id: string, method: string) => {
     for (let tries = 1; ; tries++) {
       try {
@@ -103,17 +105,25 @@ export async function flushCounters(source: Cloudflare, inventory: Inventory, ke
         const transient = (error as {retry?: boolean}).retry !== false &&
           !(error instanceof Error && error.message.startsWith('Invalid'));
         if (!transient || tries >= retries) throw error;
-        await new Promise(resolve => setTimeout(resolve, retryDelayMs * tries));
+        await new Promise(resolve => setTimeout(resolve, Math.min(15 * retryDelayMs, retryDelayMs * 2 ** (tries - 1))));
       }
     }
   };
   const inParallel = async (ids: string[], label: string, work: (id: string) => Promise<void>) => {
     let next = 0;
     let done = 0;
+    let failed = false;
     let lastLog = Date.now();
-    await Promise.all(Array.from({length: Math.min(concurrency, ids.length)}, async () => {
-      while (next < ids.length) {
-        await work(ids[next++]);
+    // The first failure stops every lane: the caller thaws QA next, and no call may go out after that.
+    // It returns only once every lane has stopped, so nothing is still calling when the caller thaws QA.
+    const lanes = await Promise.allSettled(Array.from({length: Math.min(concurrency, ids.length)}, async () => {
+      while (next < ids.length && !failed) {
+        try {
+          await work(ids[next++]);
+        } catch (error) {
+          failed = true;
+          throw error;
+        }
         done++;
         if (Date.now() - lastLog >= 30_000) {
           lastLog = Date.now();
@@ -121,6 +131,8 @@ export async function flushCounters(source: Cloudflare, inventory: Inventory, ke
         }
       }
     }));
+    const rejected = lanes.find((lane): lane is PromiseRejectedResult => lane.status === 'rejected');
+    if (rejected) throw rejected.reason;
   };
   const before = new Set((await getObjects()).filter(row => row.hasStoredData).map(row => row.id));
   log(`freeze: flushing counters in ${before.size} comms Durable Objects (${inventory.env}), ${concurrency} at a time.`);
