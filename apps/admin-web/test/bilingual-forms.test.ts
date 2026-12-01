@@ -65,6 +65,7 @@ stubAbs('../src/lib/api/localized.ts', {
 });
 
 stubAbs('../src/lib/api/admin.ts', {
+  getThumbnailChoicesStatus: async () => ({ status: 'ineligible' }),
   markProcessingFailed: okAction,
   retryProcessing: okAction,
   syncProcessing: okAction,
