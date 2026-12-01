@@ -175,7 +175,8 @@ test.describe('Release: multiple audio tracks', () => {
         const options = menu.getByRole('menuitemradio');
         await expect(options).toHaveCount(2);
         await expect(options.nth(1), 'the dub is the current track').toHaveAttribute('aria-checked', 'true');
-        await expect(options.nth(1)).toHaveAttribute('lang', 'en');
+        // The track's name carries its language (SettingsMenu: <bdi lang>); the kind suffix stays in the site's
+        await expect(options.nth(1).locator('bdi'), 'the dub\'s name is marked English').toHaveAttribute('lang', 'en');
         await options.nth(0).click();
         await expect.poll(() => requested.includes('orig'), { message: 'switching loads the original audio rendition', timeout: 30000 }).toBe(true);
         const t0 = await page.evaluate(() => document.querySelector<HTMLVideoElement>('.video-js video')!.currentTime);
