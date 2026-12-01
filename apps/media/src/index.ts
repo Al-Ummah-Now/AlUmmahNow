@@ -9,6 +9,8 @@
  * - fetch  /internal/jobs/:videoId[/cancel|/retry-now] (X-API-Key): the job as the container sees it,
  *          and the admin's Cancel / Retry now (handleInternalJob)
  */
+import { isThumbnailChoicesJob, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
+import { activeThumbnailChoicesJob, reportThumbnailChoices } from './videos-api';
 import type { AudioPackageJobMessage, AudioProbeJobMessage, AudioTrackJobMessage, CaptionAudioJobMessage, LiveReviewJobMessage, Mp4JobMessage, TranscodeJobMessage } from '@al-ummah/shared-types';
 import { isAudioPackageJobMessage, isAudioProbeJobMessage, isAudioTrackJobMessage, isCaptionAudioJobMessage, isLiveReviewJobMessage, isMediaRev, isMediaVideoId, SOURCE_SHA256, isMp4JobMessage, isPrebuiltRef } from '@al-ummah/shared-types';
 import { liveReviewQueueAction, mp4QueueAction, startFailureReason, startRetry } from './jobs';
@@ -66,6 +68,30 @@ async function handleFetch(request: Request, env: Env, ctx: ExecutionContext): P
 	const m = /^\/internal\/jobs\/([^/]+)(?:\/(cancel|retry-now))?$/.exec(url.pathname);
 	if (m) return handleInternalJob(request, env, decodeURIComponent(m[1]!), m[2] as 'cancel' | 'retry-now' | undefined);
 	return new Response('Not found', { status: 404 });
+}
+
+async function handleThumbnailChoices(msg: Message<ThumbnailChoicesJob>, env: Env): Promise<void> {
+	try {
+		const job = await activeThumbnailChoicesJob(env, msg.body);
+		if (job) {
+			const stub = env.TRANSCODER.get(env.TRANSCODER.idFromName(`choices:${job.jobId}`));
+			const files = await stub.extractThumbnailChoices(job);
+			if (!files) throw new Error('Thumbnail choices container is busy');
+			await reportThumbnailChoices(env, { job, files });
+		}
+		msg.ack();
+	} catch (error) {
+		const reason = errorText(error).slice(0, 300);
+		log.warn('[MediaQueue] Thumbnail choices job failed', { videoId: msg.body.videoId, jobId: msg.body.jobId, attempts: msg.attempts, error: reason });
+		// The ninth delivery is the last one (max_retries: 8). Flag it for the
+		// admin, then let the queue retain the original message in its DLQ.
+		if (msg.attempts >= 9) {
+			await reportThumbnailChoices(env, { job: msg.body, error: reason }).catch((error) => {
+				log.error('[MediaQueue] Could not report thumbnail choices failure', { videoId: msg.body.videoId, error: errorText(error) });
+			});
+		}
+		msg.retry({ delaySeconds: Math.min(300, 15 * 2 ** Math.min(msg.attempts, 5)) });
+	}
 }
 
 /** A remux-only job: the progressive MP4 of a ready rendition (Transcoder.remuxMp4). */
@@ -277,6 +303,10 @@ export default {
 			}
 			if (isLiveReviewJobMessage(msg.body)) {
 				await handleLiveReviewJob(msg as Message<LiveReviewJobMessage>, env);
+				continue;
+			}
+			if (isThumbnailChoicesJob(msg.body)) {
+				await handleThumbnailChoices(msg as Message<ThumbnailChoicesJob>, env);
 				continue;
 			}
 			if (isMp4JobMessage(msg.body)) {

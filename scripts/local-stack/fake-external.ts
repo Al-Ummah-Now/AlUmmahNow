@@ -25,6 +25,7 @@
  * State is in memory and dies with the stack, like every other piece of local state.
  */
 import { registerSocialFakes, socialControl } from './fake-social.ts';
+import { execFileSync } from 'node:child_process';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
@@ -37,6 +38,7 @@ export const FAKE_CDN_HOST = 'vz-local-stack.b-cdn.net';
 export const IMAGE_HOST = 'images.alummahnow.net';
 
 const PLAYER_FIXTURES = join(ROOT, 'apps/web/e2e/player/fixtures');
+const PORTRAIT_CLIP = join(ROOT, 'apps/web/e2e/test-fixtures/e2e-sample-vertical.mp4');
 const THUMBNAIL = join(ROOT, 'apps/web/e2e/test-fixtures/e2e-thumbnail.jpg');
 const ENCODE_MODE = process.env.FAKE_BUNNY_ENCODE === 'manual' ? 'manual' : 'auto';
 const ENCODE_MS = Number(process.env.FAKE_BUNNY_ENCODE_MS ?? 2000);
@@ -325,7 +327,7 @@ async function resend(request: Request): Promise<Response> {
 export const FAKE_MEDIA_HOST = 'media.local-stack.test';
 const VIDEOS_BUCKET = 'videos';
 const ORIGINALS_BUCKET = 'al-ummah-now-media-originals';
-export const fakeMedia = { renditions: new Map<string, { rev: string; access: string }>(), down: false, downVideos: new Set<string>() };
+export const fakeMedia = { renditions: new Map<string, { rev: string; access: string; choices?: Map<string, Buffer> }>(), down: false, downVideos: new Set<string>() };
 
 const MEDIA_BUCKETS: Record<string, string> = { pub: 'al-ummah-now-media', priv: 'al-ummah-now-media-private' };
 
@@ -334,7 +336,7 @@ const MEDIA_BUCKETS: Record<string, string> = { pub: 'al-ummah-now-media', priv:
  * per rung, init + segments, thumb.jpg. Small placeholder bodies (the player is served the HLS fixture by
  * mediaHost); what matters is that the R2 backfill's verify step finds every key the playlists name.
  */
-async function writeRenditions(videoId: string, access: string, rev: string): Promise<void> {
+async function writeRenditions(videoId: string, access: string, rev: string, choices?: Map<string, Buffer>): Promise<void> {
   const bucket = MEDIA_BUCKETS[access];
   if (!bucket || !stackR2) return;
   const prefix = `${access}/${videoId}/${rev}/`;
@@ -348,6 +350,7 @@ async function writeRenditions(videoId: string, access: string, rev: string): Pr
     for (const seg of segments) await put(`${r}/${seg}`, 'segment');
   }
   await put('thumb.jpg', 'jpeg');
+  for (const file of choices?.keys() ?? []) await put(file, 'jpeg');
 }
 
 export async function fakeTranscode(videoId: string, outcome: string): Promise<Response> {
@@ -371,7 +374,15 @@ export async function fakeTranscode(videoId: string, outcome: string): Promise<R
     await send({ type: 'failed', final: true, error: 'fake transcode failed' });
     return json({ videoId, outcome: 'failed' });
   }
-  // The landscape fixture (apps/web/e2e/player/fixtures/bright): 360p + 720p, 90 s
+  const portrait = outcome === 'portrait-choices';
+  const choices = portrait ? new Map(Array.from({ length: 5 }, (_, i) => {
+    const jpeg = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(i * 0.7 + 0.3), '-i', PORTRAIT_CLIP,
+      '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1'], { timeout: 3000 });
+    return [`choice_${i + 1}.jpg`, jpeg] as const;
+  })) : undefined;
+  await writeRenditions(videoId, r2.access, r2.rev, choices);
+  fakeMedia.renditions.set(videoId, { rev: r2.rev, access: r2.access, choices });
+  // The ordinary fake serves the landscape fixture. The picker fixture serves portrait HLS and stills.
   await send({
     type: 'ready',
     containerSeconds: 1,
@@ -382,14 +393,13 @@ export async function fakeTranscode(videoId: string, outcome: string): Promise<R
       ],
       objects: 20,
       bytes: 2,
-      durationSeconds: 90,
-      source: { width: 1280, height: 720, durationSeconds: 90, bytes: 1, hasAudio: true },
+      durationSeconds: portrait ? 4 : 90,
+      source: { width: portrait ? 240 : 1280, height: portrait ? 426 : 720, durationSeconds: portrait ? 4 : 90, bytes: 1, hasAudio: true },
       timings: { downloadMs: 1, transcodeMs: 1, uploadMs: 1, totalMs: 3 },
       thumbnail: 'thumb.jpg',
+      ...(choices ? { thumbnailChoices: [...choices.keys()] } : {}),
     },
   });
-  await writeRenditions(videoId, r2.access, r2.rev);
-  fakeMedia.renditions.set(videoId, { rev: r2.rev, access: r2.access });
   return json({ videoId, outcome: 'ready', rev: r2.rev, access: r2.access });
 }
 
@@ -406,9 +416,12 @@ function mediaHost(method: string, pathname: string): Response {
   if ((scope !== 'pub' && scope !== 'priv') || !rendition || rendition.rev !== rev || rendition.access !== scope) return new Response(null, { status: 404, headers: CORS });
   const file = rest.join('/');
   const send = (body: Buffer, type: string) => new Response(head ? null : body, { status: 200, headers: { 'content-type': type, 'access-control-allow-origin': '*', 'cache-control': 'no-store' } });
-  if (file === 'thumb.jpg') return send(readFileSync(THUMBNAIL), 'image/jpeg');
-  const path = normalize(join(PLAYER_FIXTURES, 'bright', file));
-  if (!path.startsWith(join(PLAYER_FIXTURES, 'bright')) || !existsSync(path)) return new Response(null, { status: 404, headers: CORS });
+  const choice = rendition.choices?.get(file);
+  if (choice) return send(choice, 'image/jpeg');
+  if (file === 'thumb.jpg') return send(rendition.choices?.get('choice_1.jpg') ?? readFileSync(THUMBNAIL), 'image/jpeg');
+  const fixture = join(PLAYER_FIXTURES, rendition.choices ? 'short' : 'bright');
+  const path = normalize(join(fixture, file));
+  if (!path.startsWith(fixture) || !existsSync(path)) return new Response(null, { status: 404, headers: CORS });
   return send(readFileSync(path), TYPES[extname(path)] ?? 'application/octet-stream');
 }
 

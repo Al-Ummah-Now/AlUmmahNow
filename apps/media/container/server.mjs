@@ -31,6 +31,7 @@ import { SourceFacts, sourceChanged, streamFacts } from './source-facts.mjs';
 import { RungTracker, uploadByPlan, uploadPlan } from './rungs.mjs';
 import { ENVELOPE_RATE, MATCH_FRAME_SIZE, avcCodec, contentMatches, envelope, frameDistance, masterPlaylist, matchFilters, matchTimes, mediaPlaylist, parseMediaPlaylist, stagedPathAllowed, verifyRenditions } from './prebuilt.mjs';
 import { audioFailure, audioStreams, folderUploadOrder, masterVariants, normaliseArgs, packageMaster, splitRungArgs, TRACK_FILE, trackHlsArgs } from './audio.mjs';
+import { writeThumbnailChoices } from './thumbnail-choices.mjs';
 import { audioArgs, captionAudioManifestFor, frameInterval, frameTimes, framesArgs, manifestFor, reviewVariant, thinFrames } from './review.mjs';
 
 const PORT = Number(process.env.TRANSCODER_PORT ?? 8080);
@@ -619,6 +620,14 @@ async function runTranscode(job, openRemote) {
 	const still = { run, log, timeoutMs: STILL_TIMEOUT_MS };
 	await stillWithFallbacks(still, stills.thumb, stills.thumbFallbacks);
 	await stillWithFallbacks(still, stills.thumbSmall, stills.thumbSmallFallbacks);
+	let thumbnailChoices;
+	try {
+		thumbnailChoices = await writeThumbnailChoices({
+			input: join(out, rungs[0].name, 'index.m3u8'), out, durationSeconds: info.durationSeconds, run,
+		});
+	} catch (error) {
+		log('thumbnail choices skipped', { error: String(error.message) });
+	}
 	let preview;
 	try {
 		await run('ffmpeg', stills.preview);
@@ -677,6 +686,7 @@ async function runTranscode(job, openRemote) {
 		source: { width: info.width, height: info.height, durationSeconds: info.durationSeconds, bytes: sourceBytes, codec: info.codec, hasAudio: info.hasAudio, colour: { kind: info.plan.kind, ...(info.colour.transfer ? { transfer: info.colour.transfer } : {}), ...(info.colour.primaries ? { primaries: info.colour.primaries } : {}), ...(info.colour.matrix ? { matrix: info.colour.matrix } : {}) }, ...(sourceFile ? { file: sourceFile } : {}) },
 		timings: { downloadMs: tDownload - t0, transcodeMs: tTranscode - tDownload, uploadMs: tUpload - tTranscode, totalMs: tUpload - t0 },
 		thumbnail: 'thumb.jpg',
+		...(thumbnailChoices ? { thumbnailChoices } : {}),
 		...(preview ? { preview } : {}),
 		...(mp4 ? { mp4 } : {}),
 		...(review ? { review } : {}),
@@ -883,6 +893,28 @@ const server = createServer(async (req, res) => {
 			await event(current.failedEvent);
 		});
 		return;
+	}
+	if (req.url === '/thumbnail-choices' && req.method === 'POST') {
+		const job = await readJobJson(req);
+		if (!job || !/^priv\/[A-Za-z0-9-]{8,64}\/cb[0-9a-f]{30}$/.test(job.prefix || '')
+			|| !/^(360|480|720|1080)p$/.test(job.rung || '') || !(Number.isFinite(job.durationSeconds) && job.durationSeconds > 0)) {
+			return send(400, { error: 'bad job' });
+		}
+		if (busy()) return send(409, { error: 'busy' });
+		reviewing = true;
+		const out = join(WORK, 'thumbnail-choices');
+		try {
+			await mkdir(out, { recursive: true });
+			const files = await writeThumbnailChoices({ input: `http://rendition.internal/${job.rung}/index.m3u8`, out, durationSeconds: job.durationSeconds, run });
+			await Promise.all(files.map((file) => put(`${job.prefix}/${file}`, join(out, file), 'choices.internal')));
+			return send(200, { files });
+		} catch (error) {
+			log('thumbnail choices failed', { jobId: job.jobId, error: String(error?.message || error) });
+			return send(500, { error: errorReason(error) });
+		} finally {
+			await rm(out, { recursive: true, force: true }).catch(() => undefined);
+			reviewing = false;
+		}
 	}
 	if (req.url === '/remux' && req.method === 'POST') {
 		const job = await readJobJson(req);

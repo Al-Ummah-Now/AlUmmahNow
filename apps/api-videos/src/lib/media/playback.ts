@@ -177,7 +177,7 @@ interface PlayableView {
  * never replaced (owner, 2026-11-10).
  */
 function replaceableThumbnail(video: ProviderVideo, url: string | undefined): boolean {
-	if (video.thumbnailType === 'custom' || !url) return false;
+	if (video.thumbnailType === 'custom' || video.thumbnailSource === 'selected' || !url) return false;
 	return allProviders().some((p) => p.isOwnAutoThumbnail(video, url));
 }
 

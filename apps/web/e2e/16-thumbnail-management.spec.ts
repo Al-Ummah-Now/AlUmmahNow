@@ -71,7 +71,7 @@ test.describe('Thumbnail Selection - Auto-generated', () => {
     expect(await options.count()).toBeGreaterThanOrEqual(1);
     expect(await options.count()).toBeLessThanOrEqual(5);
     // Bunny's frame, under the video's Bunny GUID: our own video id on older videos, its own GUID on new ones (media providers)
-    await expect(options.first().locator('img')).toHaveAttribute('src', /\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/thumbnail_1\.jpg$/);
+    await expect(options.first().locator('img')).toHaveAttribute('src', /\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/thumbnail_1\.jpg(?:\?.*)?$/);
   });
 
   test('should select a frame', async ({ page }) => {

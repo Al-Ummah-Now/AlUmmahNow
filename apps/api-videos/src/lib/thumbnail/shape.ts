@@ -149,7 +149,7 @@ export function isR2FrameOf(url: string, videoId: string, mediaHost?: string): b
 	if (!mediaHost) return false;
 	try {
 		const u = new URL(url);
-		return u.hostname === mediaHost && new RegExp(`^/(?:pub|priv/[^/]+)/${videoId}/[A-Za-z0-9_-]{1,64}/thumb\\.jpg$`).test(u.pathname);
+		return u.hostname === mediaHost && new RegExp(`^/(?:pub|priv/[^/]+)/${videoId}/[A-Za-z0-9_-]{1,64}/(?:thumb|choice_[1-5])\\.jpg$`).test(u.pathname);
 	} catch {
 		return false;
 	}

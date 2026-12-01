@@ -36,7 +36,7 @@ import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
 import { IntegerQuery, ObjectKey } from '../../validation/legacy-request';
 import { Hono } from 'hono';
-import { isMediaRev, isMediaVideoId, settingsProblems, PREBUILT_REJECTIONS, R2_RUNG_STATES, SOURCE_COLOUR_KINDS, sanitizeSourceFacts, sanitizeStartup, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
+import { isMediaRev, isMediaVideoId, isThumbnailChoicesJob, reportNeedsAction, resolveNeedsAction, scrubMediaText, THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, settingsProblems, PREBUILT_REJECTIONS, R2_RUNG_STATES, SOURCE_COLOUR_KINDS, sanitizeSourceFacts, sanitizeStartup, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
 import R2Repository from '../../lib/r2Repo';
 import { pushMediaLive, type MediaVideo } from '../../lib/media/r2-delivery';
 import { readQoeLive } from '../../lib/media/qoe-live';
@@ -49,6 +49,7 @@ import { apiError } from '../../lib/api-error';
 import { readVideoFailures } from '../../lib/media/failures';
 import { readTroubleshootJobs, type TroubleshootEnv } from '../../lib/media/troubleshoot';
 import { createJob, getJob, retryJob, type JobEnv } from '../../lib/admin/jobs';
+import { activeThumbnailChoicesJob, applyThumbnailChoicesReport, queueThumbnailChoices, readThumbnailChoicesStatus, startThumbnailChoicesScan } from '../../lib/media/thumbnail-choices-backfill';
 import { readHdrCheck, startHdrCheck } from '../../lib/media/hdr-check';
 import { readStartTimes, type StartTimeStats } from '../../lib/media/start-times';
 import { transcodeCeilingOf } from '@al-ummah/shared-types';
@@ -132,7 +133,7 @@ const Result = z.object({
 		colour: z.object({ kind: z.enum(SOURCE_COLOUR_KINDS), transfer: Label.optional(), primaries: Label.optional(), matrix: Label.optional() }).optional(),
 	}),
 	timings: z.object({ downloadMs: Amount, transcodeMs: Amount, uploadMs: Amount, totalMs: Amount }),
-	thumbnail: FileName, preview: FileName.optional(), mp4: Mp4.optional(),
+	thumbnail: FileName, thumbnailChoices: z.array(z.string().regex(THUMBNAIL_CHOICE_FILE)).length(THUMBNAIL_CHOICE_COUNT).optional(), preview: FileName.optional(), mp4: Mp4.optional(),
 	review: z.object({ manifestKey: ObjectKey.optional(), failed: z.boolean().optional() }).optional(),
 	prebuilt: z.object({ used: z.boolean(), reason: z.enum(PREBUILT_REJECTIONS).optional(), rung: RungName.optional() }).optional(),
 });
@@ -170,6 +171,48 @@ export function createMediaInternalRouter() {
 
 	// R2 backfill of existing videos and Bunny retirement (backfillInternal.ts)
 	app.route('/backfill', createBackfillInternalRouter() as never);
+
+	app.get('/thumbnail-choices/videos/:id', async (c) => {
+		const id = c.req.param('id');
+		if (!isMediaVideoId(id) || isInternalVideoKey(id)) return c.json({ success: false, error: 'bad id' }, 400);
+		return c.json({ success: true, result: await readThumbnailChoicesStatus(c.env, id) });
+	});
+	app.post('/thumbnail-choices/videos/:id', async (c) => {
+		const id = c.req.param('id');
+		if (!isMediaVideoId(id) || isInternalVideoKey(id)) return c.json({ success: false, error: 'bad id' }, 400);
+		const status = await queueThumbnailChoices(c.env, id);
+		return c.json({ success: true, result: { status } }, 202);
+	});
+	app.post('/thumbnail-choices/bulk', async (c) => {
+		await startThumbnailChoicesScan(c.env);
+		return c.json({ success: true, result: { status: 'queued' } }, 202);
+	});
+	app.post('/thumbnail-choices/active', async (c) => {
+		const job: unknown = await c.req.json().catch(() => null);
+		if (!isThumbnailChoicesJob(job)) return c.json({ success: false, error: 'bad job' }, 400);
+		return c.json({ job: await activeThumbnailChoicesJob(c.env, job) });
+	});
+	app.post('/thumbnail-choices/report', async (c) => {
+		const schema = z.object({
+			job: z.custom<import('@al-ummah/shared-types').ThumbnailChoicesJob>(isThumbnailChoicesJob),
+			files: z.array(z.string().regex(THUMBNAIL_CHOICE_FILE)).length(THUMBNAIL_CHOICE_COUNT).optional(),
+			error: z.string().min(1).max(300).optional(),
+		}).refine(({ files, error }) => error ? !files : files && new Set(files).size === THUMBNAIL_CHOICE_COUNT);
+		const parsed = schema.safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return c.json({ success: false, error: 'bad report' }, 400);
+		if (await applyThumbnailChoicesReport(c.env, parsed.data)) {
+			const { job, error } = parsed.data;
+			const key = `thumbnail-choices:${job.videoId}`;
+			if (error) {
+				reportNeedsAction('api-videos', c.env, c.executionCtx, {
+					key, source: 'processing', title: 'Thumbnail choice generation failed',
+					message: scrubMediaText(error), itemType: 'video', itemId: job.videoId,
+					itemUrl: `/videos/${encodeURIComponent(job.videoId)}`,
+				});
+			} else resolveNeedsAction(c.env, c.executionCtx, key);
+		}
+		return c.json({ success: true });
+	});
 
 	app.get('/source/:videoId', async (c) => {
 		const id = c.req.param('videoId');

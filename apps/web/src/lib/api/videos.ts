@@ -64,7 +64,7 @@ export async function listVideos(
 export async function getVideoById(
   id: string,
   headers?: ApiHeaders,
-  /** edit: editors get Bunny's playUrl (its encoding frames feed the thumbnail picker), never for playback */
+  /** edit: return the stored settings and the current thumbnail for the editor */
   purpose?: 'edit'
 ): Promise<VideoObject | null> {
   try {

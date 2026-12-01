@@ -9395,6 +9395,17 @@
                               "thumbnailUrl": {
                                 "type": "string"
                               },
+                              "thumbnailChoices": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Frame URLs for the thumbnail picker, signed when necessary. An empty list means that no choices are available yet."
+                              },
+                              "selectedThumbnailChoice": {
+                                "type": "integer",
+                                "description": "Selected R2 frame number (one-based), when it belongs to the current rendition."
+                              },
                               "videoUrl": {
                                 "type": "string"
                               },
@@ -10519,6 +10530,17 @@
                           },
                           "thumbnailUrl": {
                             "type": "string"
+                          },
+                          "thumbnailChoices": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Frame URLs for the thumbnail picker, signed when necessary. An empty list means that no choices are available yet."
+                          },
+                          "selectedThumbnailChoice": {
+                            "type": "integer",
+                            "description": "Selected R2 frame number (one-based), when it belongs to the current rendition."
                           },
                           "videoUrl": {
                             "type": "string"
@@ -12797,6 +12819,17 @@
                           "thumbnailUrl": {
                             "type": "string"
                           },
+                          "thumbnailChoices": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Frame URLs for the thumbnail picker, signed when necessary. An empty list means that no choices are available yet."
+                          },
+                          "selectedThumbnailChoice": {
+                            "type": "integer",
+                            "description": "Selected R2 frame number (one-based), when it belongs to the current rendition."
+                          },
                           "videoUrl": {
                             "type": "string"
                           },
@@ -14374,6 +14407,17 @@
                           },
                           "thumbnailUrl": {
                             "type": "string"
+                          },
+                          "thumbnailChoices": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Frame URLs for the thumbnail picker, signed when necessary. An empty list means that no choices are available yet."
+                          },
+                          "selectedThumbnailChoice": {
+                            "type": "integer",
+                            "description": "Selected R2 frame number (one-based), when it belongs to the current rendition."
                           },
                           "videoUrl": {
                             "type": "string"
@@ -42666,6 +42710,17 @@
                           "thumbnailUrl": {
                             "type": "string"
                           },
+                          "thumbnailChoices": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Frame URLs for the thumbnail picker, signed when necessary. An empty list means that no choices are available yet."
+                          },
+                          "selectedThumbnailChoice": {
+                            "type": "integer",
+                            "description": "Selected R2 frame number (one-based), when it belongs to the current rendition."
+                          },
                           "videoUrl": {
                             "type": "string"
                           },
@@ -43354,6 +43409,17 @@
                             },
                             "thumbnailUrl": {
                               "type": "string"
+                            },
+                            "thumbnailChoices": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Frame URLs for the thumbnail picker, signed when necessary. An empty list means that no choices are available yet."
+                            },
+                            "selectedThumbnailChoice": {
+                              "type": "integer",
+                              "description": "Selected R2 frame number (one-based), when it belongs to the current rendition."
                             },
                             "videoUrl": {
                               "type": "string"
@@ -46630,6 +46696,17 @@
                           },
                           "thumbnailUrl": {
                             "type": "string"
+                          },
+                          "thumbnailChoices": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Frame URLs for the thumbnail picker, signed when necessary. An empty list means that no choices are available yet."
+                          },
+                          "selectedThumbnailChoice": {
+                            "type": "integer",
+                            "description": "Selected R2 frame number (one-based), when it belongs to the current rendition."
                           },
                           "videoUrl": {
                             "type": "string"
@@ -50525,10 +50602,10 @@
               "enum": [
                 "edit"
               ],
-              "description": "edit: the editor's view. playUrl stays Bunny's, whose files (encoding frames, thumbnails) the editor offers; not for playback"
+              "description": "edit: the editor's view with the stored settings and thumbnails. Use the playback endpoint to play"
             },
             "required": false,
-            "description": "edit: the editor's view. playUrl stays Bunny's, whose files (encoding frames, thumbnails) the editor offers; not for playback",
+            "description": "edit: the editor's view with the stored settings and thumbnails. Use the playback endpoint to play",
             "name": "for",
             "in": "query"
           },
@@ -50565,6 +50642,17 @@
                     },
                     "thumbnailUrl": {
                       "type": "string"
+                    },
+                    "thumbnailChoices": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Frame URLs for the thumbnail picker, signed when necessary. An empty list means that no choices are available yet."
+                    },
+                    "selectedThumbnailChoice": {
+                      "type": "integer",
+                      "description": "Selected R2 frame number (one-based), when it belongs to the current rendition."
                     },
                     "videoUrl": {
                       "type": "string"
@@ -51281,6 +51369,17 @@
                             },
                             "thumbnailUrl": {
                               "type": "string"
+                            },
+                            "thumbnailChoices": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Frame URLs for the thumbnail picker, signed when necessary. An empty list means that no choices are available yet."
+                            },
+                            "selectedThumbnailChoice": {
+                              "type": "integer",
+                              "description": "Selected R2 frame number (one-based), when it belongs to the current rendition."
                             },
                             "videoUrl": {
                               "type": "string"

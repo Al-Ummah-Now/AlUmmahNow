@@ -18,7 +18,7 @@
  */
 import { Hono, type Context } from 'hono';
 import { hasPermission, normalizeRoles } from '../lib/roles';
-import { callProcessing, ProcessingApiError, type ProcessingClientEnv } from '../lib/processing/videosProcessing';
+import { callProcessing, callVideosInternal, ProcessingApiError, type ProcessingClientEnv } from '../lib/processing/videosProcessing';
 import { withoutHiddenVideos } from '../lib/moderation/takedown';
 import { logger } from '../lib/logger';
 import type { AdminBindings, AuthContext } from '../base/types';
@@ -164,6 +164,34 @@ app.post('/mark-failed', async (c) => {
     callProcessing(c.env, '/mark-failed', { method: 'POST', json: { ids, ...(reason ? { reason } : {}) } }),
   );
   return c.json({ success: true, result });
+});
+
+/** Candidate frame backfill from the Videos pages. */
+app.get('/thumbnail-choices/videos/:id', async (c) => {
+  const ids = parseIds({ ids: [c.req.param('id')] });
+  if (!ids) return badIds(c);
+  const visible = await withoutHiddenVideos(c.env.REPORTS_DB, c.get('auth')?.roles, ids, (id) => id);
+  if (!visible.length) return c.json({ success: false, error: 'Video not found' }, 404);
+  const result = await callVideosInternal(c.env, `/internal/media/thumbnail-choices/videos/${ids[0]}`);
+  return c.json({ success: true, result });
+});
+
+app.post('/thumbnail-choices/videos/:id', async (c) => {
+  const ids = parseIds({ ids: [c.req.param('id')] });
+  if (!ids) return badIds(c);
+  const visible = await withoutHiddenVideos(c.env.REPORTS_DB, c.get('auth')?.roles, ids, (id) => id);
+  if (!visible.length) return c.json({ success: false, error: 'Video not found' }, 404);
+  const result = await audited(c, ids, 'generate_thumbnail_choices', {}, () =>
+    callVideosInternal(c.env, `/internal/media/thumbnail-choices/videos/${ids[0]}`, { method: 'POST', json: {} }),
+  );
+  return c.json({ success: true, result }, 202);
+});
+
+app.post('/thumbnail-choices/bulk', async (c) => {
+  const result = await audited(c, ['all-r2'], 'generate_thumbnail_choices_bulk', {}, () =>
+    callVideosInternal(c.env, '/internal/media/thumbnail-choices/bulk', { method: 'POST', json: {} }),
+  );
+  return c.json({ success: true, result }, 202);
 });
 
 /** Thumbnail aspect repair runs (admin jobs in api-videos), newest first. */

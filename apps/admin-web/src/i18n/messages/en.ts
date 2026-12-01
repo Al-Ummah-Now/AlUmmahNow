@@ -892,6 +892,15 @@ const en = {
     historyDefault: 'default',
     historyUnavailable: 'Could not load the recent changes',
   },
+  thumbnailChoices: {
+    generate: 'Generate thumbnail choices',
+    generateAll: 'Generate thumbnail choices for all R2 videos',
+    confirmAll: 'Queue every ready R2 video that has no thumbnail choices. Existing thumbnails will be kept.',
+    queued: 'Thumbnail choice generation is queued.',
+    ready: 'Thumbnail choices are ready.',
+    failed: 'Thumbnail choice generation failed.',
+    retry: 'Retry thumbnail choices',
+  },
   processing: {
     title: 'Processing health',
     subtitle: 'Videos that are not ready, were flagged, or failed on Bunny or on R2, with why and what to do. A video whose R2 copy failed can still play from Bunny.',

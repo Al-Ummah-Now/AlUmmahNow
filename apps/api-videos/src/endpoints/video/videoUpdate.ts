@@ -11,6 +11,7 @@ import { z } from "zod";
 import { Video as BusinessVideo, ResponseError } from "../../lib/types";
 import { VideoUpdateInput } from "../../lib/model/input";
 import { VideoView } from "../../lib/model/view";
+import { pinThumbnailChoice } from '../../lib/media/thumbnail-choices';
 import { transformVideoToView } from "../../lib/transformations";
 import R2Repository from "../../lib/r2Repo";
 import { heldForPremiere, markPremiereMadeForKids } from '../../lib/live/premieres';
@@ -178,7 +179,14 @@ export class VideoUpdate extends AuthenticatedRoute {
 		// A new thumbnail must have the video's shape (lib/thumbnail/shape.ts)
 		let thumbnailType: 'auto' | 'custom' | undefined;
 		if (videoUpdateInput.thumbnailUrl !== undefined && videoUpdateInput.thumbnailUrl !== existingVideo.thumbnailUrl) {
-			const verdict = await verifyThumbnailUrl(c.env as never, { ...existingVideo, id } as never, videoUpdateInput.thumbnailUrl);
+			const subject = { ...existingVideo, id };
+			const pinned = await pinThumbnailChoice(c.env as never, subject as never, videoUpdateInput.thumbnailUrl);
+			if (pinned === null) {
+				return c.json({ success: false, code: 'thumbnail_unreadable', error: 'This thumbnail choice is no longer available. Refresh to see the latest choices.' }, 422);
+			}
+			if (pinned) videoUpdateInput.thumbnailUrl = pinned;
+			const verdict = pinned ? { ok: true, type: 'auto' as const } :
+				await verifyThumbnailUrl(c.env as never, subject as never, videoUpdateInput.thumbnailUrl);
 			if (!verdict.ok) {
 				logger.info('[VideoUpdate] Thumbnail refused', { videoId: id, code: verdict.code });
 				return c.json({ success: false, code: verdict.code, error: verdict.error, ...(verdict.expected ? { expected: verdict.expected, actual: verdict.actual } : {}) }, 422);

@@ -12,15 +12,15 @@ import { target } from './targets';
 import { apiFetch, type WebUser } from './web-session';
 import { submitNewChannelInMenu } from './account-menu';
 
-const CLIP = path.join(__dirname, '..', 'test-fixtures', 'e2e-sample.mp4');
+const FIXTURES = path.join(__dirname, '..', 'test-fixtures');
 export const CONTROL = process.env.LOCAL_STACK_CONTROL_URL || 'http://127.0.0.1:3190';
 /** The local stack's internal key (scripts/local-stack/stack.ts LOCAL_SECRETS): never a deployed value */
 const LOCAL_INTERNAL_KEY = 'local-stack-internal-key';
 export const MEDIA_HOST = 'media.local-stack.test';
 
-export function freshClip(): string {
+export function freshClip(clip = 'e2e-sample.mp4'): string {
   const file = path.join(os.tmpdir(), `e2e-media-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}.mp4`);
-  fs.copyFileSync(CLIP, file);
+  fs.copyFileSync(path.join(FIXTURES, clip), file);
   return file;
 }
 

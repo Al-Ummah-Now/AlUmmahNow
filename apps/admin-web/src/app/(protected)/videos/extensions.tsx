@@ -17,6 +17,7 @@ import type { AdminContentPermission } from '@/lib/api/content-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { fieldClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
+import { ThumbnailChoicesAction } from './ThumbnailChoicesAction';
 import { smallButtonClass } from '@/components/content/parts';
 
 function useRepair(onDone: () => void) {
@@ -111,5 +112,10 @@ export interface VideoActionsSlotProps {
 /** On /videos/[id] (`data-slot="video-actions-extensions"`). */
 export function VideoActionsSlot({ videoId, failure, permissions, onDone }: VideoActionsSlotProps): React.ReactNode {
   if (!permissions.includes('videos:manage')) return null;
-  return <RepairControls ids={[videoId]} failures={failure ? { [videoId]: failure } : {}} onDone={onDone} testId="video-repair" />;
+  return (
+    <>
+      <ThumbnailChoicesAction videoId={videoId} />
+      <RepairControls ids={[videoId]} failures={failure ? { [videoId]: failure } : {}} onDone={onDone} testId="video-repair" />
+    </>
+  );
 }

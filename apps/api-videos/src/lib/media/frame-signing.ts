@@ -10,7 +10,7 @@
  * cannot be turned into playback of a private video. Folder tokens come only from the playback
  * endpoint, after its visibility check.
  */
-import { mediaFrameUrl, mediaTokenExpiry, MEDIA_THUMBNAIL } from '@al-ummah/shared-types';
+import { mediaFrameUrl, mediaTokenExpiry, MEDIA_THUMBNAIL, THUMBNAIL_CHOICE_FILE } from '@al-ummah/shared-types';
 
 const VIDEO_ID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 const IMAGE_FIELDS = new Set(['thumbnailUrl', 'thumbnail', 'previewUrl', 'poster', 'videoThumbnail']);
@@ -31,16 +31,16 @@ export async function signMediaFramesInText(text: string, host: string, key: str
 	} catch {
 		return text;
 	}
-	// Any token segment (the stored "-" or an expired one), then exactly <id>/<rev>/thumb.jpg
-	const framePattern = new RegExp(`^https://${escapeRegExp(host)}/priv/[^/?#]+/(${VIDEO_ID})/([A-Za-z0-9_-]{1,64})/${escapeRegExp(MEDIA_THUMBNAIL)}$`);
+	// Any token segment (the stored "-" or an expired one), then exactly <id>/<rev>/<still file>
+	const framePattern = new RegExp(`^https://${escapeRegExp(host)}/priv/[^/?#]+/(${VIDEO_ID})/([A-Za-z0-9_-]{1,64})/([A-Za-z0-9_.-]+)$`);
 	const expires = mediaTokenExpiry(nowSeconds);
 	let changed = false;
 
 	const sign = async (stored: string, owners: Set<string>): Promise<string> => {
 		const match = framePattern.exec(stored);
-		if (!match || !owners.has(match[1])) return stored;
+		if (!match || !owners.has(match[1]) || (match[3] !== MEDIA_THUMBNAIL && !THUMBNAIL_CHOICE_FILE.test(match[3]))) return stored;
 		changed = true;
-		return mediaFrameUrl(host, match[1], match[2], key, expires);
+		return mediaFrameUrl(host, match[1], match[2], key, expires, match[3]);
 	};
 
 	const walk = async (node: Json): Promise<void> => {

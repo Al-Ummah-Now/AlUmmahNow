@@ -196,6 +196,9 @@ const READ = 'reads what already exists';
 const SOURCES = 'manages a social import source (super admins); only its sync makes new posts';
 
 export const FEATURE_ROUTE_EXEMPTIONS: readonly FeatureRouteExemption[] = Object.freeze([
+  x('admin-api', 'GET', '/api/processing/thumbnail-choices/videos/:id', 'reads an operational repair status'),
+  x('admin-api', 'POST', '/api/processing/thumbnail-choices/videos/:id', 'repairs an existing R2 rendition'),
+  x('admin-api', 'POST', '/api/processing/thumbnail-choices/bulk', 'repairs existing R2 renditions'),
   x('api-videos', 'POST', '/api/videos/upload/complete', FINISH),
   x('api-videos', 'POST', '/api/videos/upload/failed/:videoId', `${FINISH} (marks a started upload failed)`),
   x('api-videos', 'GET', '/api/videos/upload/resume/:videoId', FINISH),

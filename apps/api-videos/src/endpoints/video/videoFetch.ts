@@ -1,5 +1,6 @@
 import { featureGate, type SubtitleTrack } from '@al-ummah/shared-types';
 import { publishedCaptionSources } from '../../lib/captions/sources';
+import { selectedThumbnailChoice, thumbnailChoicesFor } from '../../lib/media/thumbnail-choices';
 import { privateAnswer } from '../../lib/private-answer';
 import { kidsRulesApply } from '../../lib/contentFlags';
 import { readPlaybackInputs, withPlayback } from '../../lib/media/playback';
@@ -24,7 +25,7 @@ export class VideoFetch extends OptionalAuthRoute {
 				id: Str({ description: "Video id" }),
 			}),
 			query: z.object({
-				for: z.enum(["edit"]).optional().describe("edit: the editor's view. playUrl stays Bunny's, whose files (encoding frames, thumbnails) the editor offers; not for playback"),
+				for: z.enum(["edit"]).optional().describe("edit: the editor's view with the stored settings and thumbnails. Use the playback endpoint to play"),
 			}),
 			headers: z.object({
 				channelId: Str({ description: "Channel ID" }).optional().nullable(),
@@ -182,6 +183,13 @@ export class VideoFetch extends OptionalAuthRoute {
 			? Object.assign(transformVideoToView(video, channel), { delivery: { source: 'bunny' as const } })
 			: await withPlayback(c.env as never, video as never, transformVideoToView(video, channel), 'video');
 
+		videoView.thumbnailChoices = await thumbnailChoicesFor(c.env as never, video as never).catch((error) => {
+			logger.warn('[VideoFetch] Could not load thumbnail choices', { videoId: id, error });
+			return [];
+		});
+		if (forEdit && videoView.thumbnailChoices[0]?.startsWith(`https://${c.env.MEDIA_PUBLIC_HOST}/`)) {
+			videoView.selectedThumbnailChoice = await selectedThumbnailChoice(video as never);
+		}
 		if (!forEdit && video.subtitles?.length) {
 			const sources = await publishedCaptionSources(c.env.subtitles, id, video.subtitles);
 			if (sources && (await featureGate(c.env, 'quranText').catch(() => ({ on: false }))).on) {
