@@ -1,3 +1,4 @@
+import { CAPTION_TITLE_JOB, runBulkCaptionTitles, type BulkCaptionTitleEnv } from '../translate/bulk-caption-titles';
 import { hasOnlyPlaceholderTitles, placeholderTitleSnapshot } from '@al-ummah/shared-types';
 /**
  * Admin actions on platform content, called by admin-api through
@@ -2791,6 +2792,7 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'channel.purge': (env, job) => purgeChannel(env as AdminServiceEnv, job),
 	'channel.transfer': (env, job) => runTransfer(env as AdminServiceEnv, job),
 	'video.move': (env, job) => runMove(env as AdminServiceEnv, job),
+	[CAPTION_TITLE_JOB]: (env, job) => runBulkCaptionTitles(env as BulkCaptionTitleEnv, job),
 	'user.erase-media': (env, job) => runEraseMedia(env, job),
 	'video.purge': (env, job) => runVideoPurge(env as AdminServiceEnv, job),
 	'user.sync-holds': (env, job) => syncUserHolds(env as AdminServiceEnv, job),

@@ -1,3 +1,4 @@
+import { hasClosedCaptionTitleReview, markCaptionTitleDismissed, type BulkCaptionTitleEnv, type CaptionTitleReviewState } from '../../lib/translate/bulk-caption-titles';
 import { AdminError, updateVideo } from '../../lib/admin/service';
 import { apiError } from '../../lib/api-error';
 import { AUTH_DESCRIPTIONS } from '../../lib/openapi-auth';
@@ -98,10 +99,15 @@ async function handleCaptionTitle(c: AppContext, videoId: string, userId: string
 	try {
 		const subtitles = c.env.subtitles;
 		if (!subtitles) return apiError(c, 404, 'feature_off', { feature: 'inlineTranslate' });
+		if (hasClosedCaptionTitleReview(video as CaptionTitleReviewState)) {
+			if (action === 'generate') return apiError(c, 409, 'title_suggestion_dismissed');
+			return c.json({ success: true, data: action === 'dismiss' ? { dismissed: true } : { ready: false, dismissed: true } });
+		}
 		const owner = () => ownerOfRecord(c.env as never, video);
 		const saved = await readVideoTitleSuggestion(subtitles, videoId, owner);
 		if (action === 'dismiss') {
 			if (!saved) return apiError(c, 409, 'captions_unavailable');
+			if (!(await markCaptionTitleDismissed(c.env as unknown as BulkCaptionTitleEnv, videoId, video))) return apiError(c, 409, 'title_changed');
 			await dismissVideoTitleSuggestion(subtitles, videoId);
 			return c.json({ success: true, data: { dismissed: true } });
 		}

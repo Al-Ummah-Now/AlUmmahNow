@@ -1018,6 +1018,7 @@ const en = {
       channelSyncHolds: 'Channel suspension cascade',
       channelPurge: 'Channel delete',
       channelTransfer: 'Channel transfer',
+      replaceCaptionTitles: 'Replace titles with suggestions',
       videoMove: 'Video move',
       videoPurge: 'Video delete',
       userSyncHolds: 'User ban cascade',

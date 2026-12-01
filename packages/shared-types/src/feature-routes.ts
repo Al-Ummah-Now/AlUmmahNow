@@ -253,6 +253,7 @@ export const FEATURE_ROUTE_EXEMPTIONS: readonly FeatureRouteExemption[] = Object
   x('admin-api', 'GET', '/api/admin/import/me', READ),
   x('admin-api', 'GET', '/api/admin/import/quran-index', READ),
   x('admin-api', 'GET', '/api/admin/import/placeholder-title', READ),
+  x('api-videos', 'POST', '/api/videos/bulk/caption-titles', 'reviews and applies already saved suggestions without running caption AI'),
   x('admin-api', 'POST', '/api/admin/import/title-suggestion', 'suggests a title from caption text; uploads stay gated'),
   x('admin-api', 'POST', '/api/admin/import/items/:id/placeholder-title', 'updates the title of an already imported video; uploads stay gated'),
   x('admin-api', 'POST', '/api/admin/import/channels', 'the import’s channel; its uploads are gated'),

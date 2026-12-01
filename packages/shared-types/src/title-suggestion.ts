@@ -31,14 +31,22 @@ export interface CaptionTitleStatus {
   dismissed?: true;
 }
 
+export function parseSuggestedTitle(value: unknown, language: 'ar' | 'en'): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const title = value.trim();
+  if (!title || title.length > TITLE_SUGGESTION_MAX ||
+      /[\p{C}\p{Zl}\p{Zp}{}⟦⟧﴿﴾<>]/u.test(title) || isPlaceholderTitle(title)) return undefined;
+  const valid = language === 'ar'
+    ? /(?=\p{L})\p{Script=Arabic}/u.test(title) && !/\p{Script=Latin}|فيديو/u.test(title)
+    : /[A-Za-z]/.test(title);
+  return valid ? title : undefined;
+}
+
 export function parseTitleSuggestion(value: unknown): TitleSuggestion | null {
   const v = value as Partial<TitleSuggestion> | null;
-  if (typeof v?.ar !== 'string' || typeof v.en !== 'string') return null;
-  const ar = v.ar.trim(), en = v.en.trim();
-  if (![ar, en].every((s) => s.length > 0 && s.length <= TITLE_SUGGESTION_MAX &&
-      !/[\p{C}\p{Zl}\p{Zp}{}⟦⟧﴿﴾<>]/u.test(s) && !isPlaceholderTitle(s))) return null;
-  if (!/(?=\p{L})\p{Script=Arabic}/u.test(ar) || /\p{Script=Latin}|فيديو/u.test(ar) || !/[A-Za-z]/.test(en)) return null;
-  return { ar, en };
+  const ar = parseSuggestedTitle(v?.ar, 'ar');
+  const en = parseSuggestedTitle(v?.en, 'en');
+  return ar && en ? { ar, en } : null;
 }
 
 export function captionTitleExcerpt(cues: readonly { startMs: number; text: string }[]): string {

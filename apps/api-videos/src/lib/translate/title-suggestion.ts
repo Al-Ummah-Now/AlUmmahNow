@@ -1,4 +1,4 @@
-import { captionDraftsPrefix, captionCuesFromVtt, captionTitleExcerpt, parseTitleSuggestion, TITLE_EXCERPT_MAX, type CaptionCue, type TitleSuggestion } from '@al-ummah/shared-types';
+import { captionDraftsPrefix, captionCuesFromVtt, captionTitleExcerpt, parseSuggestedTitle, parseTitleSuggestion, TITLE_EXCERPT_MAX, type CaptionCue, type TitleSuggestion } from '@al-ummah/shared-types';
 import { listDrafts, readTracks } from '../captions/drafts';
 import R2Repository from '../r2Repo';
 import { readCaptionSettings } from '../captions/jobs';
@@ -33,6 +33,14 @@ export async function readVideoTitleSuggestion(bucket: R2Bucket, videoId: string
 	if (!text) return null;
 	const suggestion = await readCachedTitle(await titleCacheKey(scope, text));
 	return suggestion ? saveVideoTitleSuggestion(bucket, videoId, suggestion) : null;
+}
+
+export async function readCaptionTitleReviewPair(bucket: R2Bucket, videoId: string, legacyScope: () => Promise<string | null>): Promise<Partial<TitleSuggestion> | null> {
+	const saved = await readVideoTitleSuggestion(bucket, videoId, legacyScope);
+	if (!saved || !('suggestion' in saved)) return null;
+	const ar = parseSuggestedTitle(saved.suggestion?.ar, 'ar');
+	const en = parseSuggestedTitle(saved.suggestion?.en, 'en');
+	return ar || en ? { ...(ar ? { ar } : {}), ...(en ? { en } : {}) } : null;
 }
 
 /** A late generation or cache hit cannot overwrite a dismissal or another answer. */
