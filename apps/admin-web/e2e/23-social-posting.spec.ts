@@ -19,6 +19,9 @@ interface SocialView {
 let before: SocialView | null = null;
 
 test.describe('social posting', () => {
+  // One worker for both: under fullyParallel a second worker's beforeAll snapshots SOCIAL-01's
+  // half-changed settings and its afterAll "restores" them.
+  test.describe.configure({ mode: 'serial' });
   test.use({ storageState: storageStatePath('superadmin'), contextOptions: { reducedMotion: 'reduce' } });
 
   test.beforeAll(async () => {
