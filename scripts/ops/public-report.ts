@@ -123,11 +123,23 @@ export interface MediaData {
 	containers: number | null;
 	starts: { n: number; p50: number; p95: number } | null;
 	logs: LogCount[];
+	/** --mode status: rows per list (media-diagnostics STATUS_SQL) */
+	status?: Partial<Record<string, number | null>>;
 }
+
+/** The status mode's lists, by name: nothing else is printed */
+const STATUS_LISTS = ['counts', 'errors', 'r2FailedShownOtherwise', 'jobsStuck', 'noJob', 'uploadFailedShownOtherwise', 'processingDayOld'];
 
 /** The public lines of media-diagnostics. */
 export function publicMedia(d: MediaData): string[] {
 	const n = (v: number | null) => (v === null ? 'not readable' : publicCount(Math.round(v)));
+	if (d.status) {
+		return [
+			`# Media diagnostics (status): ${publicEnv(d.env)}, ${publicTime(d.until)}`,
+			'',
+			...STATUS_LISTS.map((name) => `- ${name} ${name in d.status! ? n(d.status![name] ?? null) : 'not read'}`),
+		];
+	}
 	return [
 		`# Media diagnostics: ${publicEnv(d.env)}, ${publicTime(d.since)} to ${publicTime(d.until)}`,
 		'',
