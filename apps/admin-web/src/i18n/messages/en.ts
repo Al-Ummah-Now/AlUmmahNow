@@ -3388,6 +3388,7 @@ const en = {
     causesCaption: 'Each row is one cause: the same failure, however many things it hit.',
     causesHeading: 'Causes',
     causeAffected: '{count, plural, one {# affected} other {# affected}}',
+    causeAffectedLabel: '{count, plural, one {item affected} other {items affected}}',
     causeReason: 'Reason',
     causeNoReason: 'No reason recorded',
     causeRetrying: '{count, plural, one {# retrying now} other {# retrying now}}',

@@ -3386,6 +3386,7 @@ const ar: Messages = {
     causesCaption: 'كل صف سبب واحد: الإخفاق نفسه، مهما كان عدد ما أصابه.',
     causesHeading: 'الأسباب',
     causeAffected: '{count, plural, one {عنصر واحد متأثر} two {عنصران متأثران} few {# عناصر متأثرة} many {# عنصرًا متأثرًا} other {# عنصر متأثر}}',
+    causeAffectedLabel: '{count, plural, one {عنصر متأثر} two {عنصران متأثران} few {عناصر متأثرة} many {عنصرًا متأثرًا} other {عنصر متأثر}}',
     causeReason: 'السبب',
     causeNoReason: 'لم يُسجَّل سبب',
     causeRetrying: '{count, plural, one {عنصر واحد قيد إعادة المحاولة} two {عنصران قيد إعادة المحاولة} few {# عناصر قيد إعادة المحاولة} many {# عنصرًا قيد إعادة المحاولة} other {# عنصر قيد إعادة المحاولة}}',

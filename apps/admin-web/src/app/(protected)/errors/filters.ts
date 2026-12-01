@@ -182,3 +182,8 @@ export function jobProgress(job: { result: Record<string, unknown> | null; param
   const source = job.result ?? job.params ?? {};
   return { pages: Number(source.pages) || 0, scanned: Number(source.scanned) || 0 };
 }
+
+/** A reporter's own Retry label is English only: other languages get the translated generic Retry (null). */
+export function reporterLabel(label: string | null, locale: string): string | null {
+  return locale === 'en' ? label : null;
+}

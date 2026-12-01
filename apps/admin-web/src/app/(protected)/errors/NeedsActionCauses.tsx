@@ -8,7 +8,7 @@ import { pageStart, type Locale } from '@/i18n/config';
 import { canManageErrors } from '@/lib/roles';
 import { CauseActions } from './CauseActions';
 import { NeedsActionItemButtons } from './[id]/NeedsActionItemButtons';
-import { CAUSES_PAGE_SIZE, errorsHref, groupItemsHref, type ErrorListFilters } from './filters';
+import { CAUSES_PAGE_SIZE, errorsHref, groupItemsHref, reporterLabel, type ErrorListFilters } from './filters';
 import { itemActionsFor, itemHref } from './permissions';
 import { ErrorStatusChip, TestChip, appName, environmentName, localizedQafError } from './ui';
 
@@ -69,7 +69,7 @@ export function NeedsActionCauses({ data, filters, role, t, locale, webOrigin }:
                 </div>
                 <div className="text-end shrink-0">
                   <p className="text-2xl font-bold text-fg tabular-nums" data-testid="cause-count">{formatNumber(cause.items, locale)}</p>
-                  <p className="text-xs text-fg-muted">{t('errorsPage.causeAffected', { count: cause.items })}</p>
+                  <p className="text-xs text-fg-muted">{t('errorsPage.causeAffectedLabel', { count: cause.items })}</p>
                 </div>
               </div>
 
@@ -139,8 +139,9 @@ export function NeedsActionCauses({ data, filters, role, t, locale, webOrigin }:
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <ErrorStatusChip status={item.status} label={translateDynamic(t, 'itemStatus', item.status)} testId="cause-item-status" />
-                          {buttons.length > 0 && <NeedsActionItemButtons id={item.id} actions={buttons} retryLabel={item.retry_label} />}
+                          {/* Every listed item is open; only "retrying" says something (an "Open" chip read as a button) */}
+                          {item.status !== 'open' && <ErrorStatusChip status={item.status} label={translateDynamic(t, 'itemStatus', item.status)} testId="cause-item-status" />}
+                          {buttons.length > 0 && <NeedsActionItemButtons id={item.id} actions={buttons} retryLabel={reporterLabel(item.retry_label, locale)} />}
                         </div>
                       </li>
                     );
