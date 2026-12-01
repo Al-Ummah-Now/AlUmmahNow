@@ -124,6 +124,25 @@ describe('the source of a translation (TA-20)', () => {
 		assert.equal(env.subtitles.store.has(captionDraftKey('v1', 'ar')), false, 'no draft is made of the source');
 	});
 
+	// prod 2026-11-30 21:24Z: "get: We encountered an internal error. Please try again. (10001)" on a
+	// caption read made the Admin Tools translation request a 500
+	it('a caption read R2 fails for a moment is tried again: the translation is still requested', async () => {
+		const { env, asEnv } = await setup({ published: { vtt: SIDECAR_VTT } });
+		const get = env.subtitles.get.bind(env.subtitles);
+		const failed = new Set<string>();
+		(env.subtitles as { get: unknown }).get = async (key: string) => {
+			if (!failed.has(key)) {
+				failed.add(key);
+				throw new Error('get: We encountered an internal error. Please try again. (10001)');
+			}
+			return get(key);
+		};
+		const out = await translate(asEnv);
+		assert.ok('job' in out);
+		assert.equal(out.job.source, 'published');
+		assert.ok(failed.has('v1/metadata.json') && failed.has('v1/ar.vtt'), 'each read failed once first');
+	});
+
 	it('a draft with no cues counts as none: the published track is used', async () => {
 		const { asEnv } = await setup({ draft: sourceDraft({ cues: [] }), published: { vtt: SIDECAR_VTT, track: { version: 4, origin: 'machine' } } });
 		assert.deepEqual({ ...(await resolveTranslationSource(asEnv, 'v1', 'ar')), vtt: undefined }, { source: 'published', version: 4, vtt: undefined });

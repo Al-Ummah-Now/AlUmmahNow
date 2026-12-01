@@ -470,6 +470,41 @@ describe('/api/admin/import/items/:id/sidecars (TA-6)', () => {
   });
 });
 
+// prod 2026-11-30 21:24Z (translations) and 2026-12-01 01:10Z (sidecars): R2 failed for a moment in
+// api-videos ("(10001) Please try again") and the importer got a 500. A busy store is a 503 to retry.
+describe('/api/admin/import: a busy store is a 503 with Retry-After, never a 500', () => {
+  async function itemApp(videos: (path: string) => Response, failSql?: RegExp) {
+    const db = sqliteD1();
+    const t = new Date().toISOString();
+    await db.prepare("INSERT INTO import_items (id, batch_id, channel_id, sha256, file_name, file_size, video_id, state, created_by, created_at, updated_at) VALUES ('it1','b1','ch1',?, 'a.mp4', 1, 'vid-1', 'uploaded', ?, ?, ?)").bind('e'.repeat(64), ADMIN, t, t).run();
+    // D1 failing for a moment on the audit write
+    const flaky = failSql ? { prepare: (sql: string) => { if (failSql.test(sql)) throw new Error('D1_ERROR: Network connection lost.'); return db.prepare(sql); }, batch: (db as any).batch?.bind(db) } : db;
+    const env = { REPORTS_DB: flaky, INTERNAL_API_KEY: 'k', VIDEOS: { fetch: async (input: string) => videos(new URL(input).pathname) } };
+    const app = new Hono();
+    app.use('*', async (c, next) => { c.set('auth' as never, { userId: ADMIN, roles: ['Admin'] } as never); await next(); });
+    app.route('/api/admin/import', adminImportRouter);
+    return (path: string, body: unknown) => app.request(`/api/admin/import/items/it1/${path}`, post(body), env as never);
+  }
+  const busy = () => new Response(JSON.stringify({ success: false, code: 'storage_busy', error: 'Storage is busy for a moment; try again shortly' }), { status: 503, headers: { 'Retry-After': '7' } });
+
+  for (const [path, body] of [['sidecars', { chapters: '0:00 Intro' }], ['translations', { sourceLanguage: 'ar', languages: ['en'] }]] as const) {
+    it(`${path}: api-videos' storage_busy reaches the importer as a 503 with its Retry-After`, async () => {
+      const res = await (await itemApp(busy))(path, body);
+      assert.equal(res.status, 503);
+      assert.equal(res.headers.get('Retry-After'), '7');
+      assert.equal(res.headers.get('X-Error-Expected'), 'busy');
+      assert.equal((await res.json()).code, 'storage_busy');
+    });
+  }
+
+  it('its own store failing for a moment (D1) is a 503 storage_busy too', async () => {
+    const res = await (await itemApp(() => new Response('{}'), /INSERT INTO site_settings_log/))('sidecars', { chapters: '0:00 Intro' });
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get('Retry-After'), '5');
+    assert.equal((await res.json()).code, 'storage_busy');
+  });
+});
+
 describe('/api/admin/import/items/:id/transcript and /translations (TA-7)', () => {
   it('forwards a keys-only transcript and translation requests, auditing counts and languages only', async () => {
     const db = sqliteD1();

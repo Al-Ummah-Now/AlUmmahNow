@@ -43,6 +43,9 @@ export class TransientStorageError extends Error {
   }
 }
 
+/** Retry-After (seconds) of the 503 a request answers when storage still fails after the retries. */
+export const STORAGE_BUSY_RETRY_AFTER_S = 5;
+
 /** Retry settings: 2 retries, ~100 ms then ~200 ms (±50% jitter), well inside a one-minute cron run. */
 export const STORAGE_RETRY = { retries: 2, baseDelayMs: 100 };
 

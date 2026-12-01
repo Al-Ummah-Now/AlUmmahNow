@@ -15,6 +15,7 @@ import {
 	CAPTION_TRANSLATE_MODELS,
 	INLINE_TRANSLATE_DEFAULT_DAILY_ITEMS,
 	MessageType,
+	withStorageRetry,
 	type CaptionDraft,
 	type CaptionTranslatePayload,
 	type TranslationProvider,
@@ -411,7 +412,7 @@ export async function requestCaptionJob(
 	if (video.uploadStatus && video.uploadStatus !== 'ready') throw new CaptionJobHttpError(409, 'video_not_ready');
 	const duration = videoDurationSeconds(video);
 	if (!duration) throw new CaptionJobHttpError(409, 'video_not_ready');
-	if (!input.replace && (await env.subtitles?.get(captionDraftKey(video.id, input.language)))) throw new CaptionJobHttpError(409, 'draft_exists');
+	if (!input.replace && (await subtitleObject(env, captionDraftKey(video.id, input.language)))) throw new CaptionJobHttpError(409, 'draft_exists');
 
 	const subject = await captionSubject(db(env), { userId: input.userId, roles: input.roles, channelOwnerId: video.userId });
 	const minutes = captionMinutesFor(duration, 1);
@@ -484,7 +485,7 @@ export async function requestTranslationJob(
 	if (video.uploadStatus && video.uploadStatus !== 'ready') throw new CaptionJobHttpError(409, 'video_not_ready');
 	const duration = videoDurationSeconds(video);
 	if (!duration) throw new CaptionJobHttpError(409, 'video_not_ready');
-	if (!input.replace && (await env.subtitles?.get(captionDraftKey(video.id, input.language)))) throw new CaptionJobHttpError(409, 'draft_exists');
+	if (!input.replace && (await subtitleObject(env, captionDraftKey(video.id, input.language)))) throw new CaptionJobHttpError(409, 'draft_exists');
 
 	// A waived job charges nobody, so it never resolves a tier: the requester (an admin) has no known roles
 	// here, and the job is recorded against the channel owner
@@ -564,7 +565,7 @@ export async function resolveTranslationSource(env: CaptionJobsEnv, videoId: str
 
 /** The language's published track as stored (WebVTT, Quran as markers); 404 `source_missing`, 409 when it is a machine translation. */
 async function readPublishedSource(env: CaptionJobsEnv, videoId: string, language: string): Promise<{ vtt: string; version: number }> {
-	const meta = await env.subtitles?.get(`${videoId}/metadata.json`);
+	const meta = await subtitleObject(env, `${videoId}/metadata.json`);
 	let tracks: SubtitleMetadata['tracks'] = [];
 	try {
 		tracks = meta ? ((JSON.parse(await meta.text()) as SubtitleMetadata).tracks ?? []) : [];
@@ -574,15 +575,25 @@ async function readPublishedSource(env: CaptionJobsEnv, videoId: string, languag
 	const track = tracks.find((t) => t.language === language);
 	if (!track || (track.status && track.status !== 'ready')) throw new CaptionJobHttpError(404, 'source_missing');
 	if (track.machineTranslation) throw new CaptionJobHttpError(409, 'source_is_translation');
-	const file = await env.subtitles?.get(`${videoId}/${language}.vtt`);
+	const file = await subtitleObject(env, `${videoId}/${language}.vtt`);
 	const vtt = file ? await file.text() : '';
 	if (!captionCuesFromVtt(vtt).length) throw new CaptionJobHttpError(404, 'source_missing');
 	const version = Number.isInteger(track.version) && track.version! >= 1 ? track.version! : 1;
 	return { vtt, version };
 }
 
+/**
+ * A caption object, a transient R2 failure ("get: We encountered an internal error. Please try
+ * again. (10001)") tried again twice: one turned an Admin Tools translation request into a 500
+ * (prod 2026-11-30 21:24Z). Still failing, it is thrown as TransientStorageError (a 503).
+ */
+function subtitleObject(env: CaptionJobsEnv, key: string) {
+	const bucket = env.subtitles;
+	return bucket ? withStorageRetry('get', () => bucket.get(key)) : Promise.resolve(null);
+}
+
 async function readJsonDraft(env: CaptionJobsEnv, videoId: string, language: string): Promise<CaptionDraft | null> {
-	const obj = await env.subtitles?.get(captionDraftKey(videoId, language));
+	const obj = await subtitleObject(env, captionDraftKey(videoId, language));
 	if (!obj) return null;
 	try {
 		return JSON.parse(await obj.text()) as CaptionDraft;
