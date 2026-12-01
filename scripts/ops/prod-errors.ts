@@ -308,6 +308,30 @@ async function pathTrace(app: string, script: string, needles: string[], since: 
 	p();
 }
 
+/** A failure: an error line, or a request that answered 5xx. */
+const isFailure = (e: any) => (e.$metadata?.level ?? e.source?.level) === 'error' || Number(e.$workers?.event?.response?.status ?? 0) >= 500;
+
+/**
+ * The newest `max` lines, oldest first, but every failure among them first: on a busy path the
+ * 5xx of six hours ago is what the trace is for, not the latest 200 successes. Pure.
+ */
+export function newestKeepingFailures<T extends { e: any }>(kept: T[], max: number): T[] {
+	const time = (x: T) => Number(x.e.timestamp ?? x.e.$metadata?.timestamp ?? 0);
+	const byTime = [...kept].sort((a, b) => time(a) - time(b));
+	if (byTime.length <= max) return byTime;
+	const failures = byTime.filter((x) => isFailure(x.e)).slice(-max);
+	const room = max - failures.length;
+	const rest = room > 0 ? byTime.filter((x) => !isFailure(x.e)).slice(-room) : [];
+	return [...failures, ...rest].sort((a, b) => time(a) - time(b));
+}
+
+/** The `error` field of a structured log line ("[AdminInternal] Request failed" names no reason). */
+function errorDetail(e: any): string {
+	const detail = e.source?.error;
+	if (detail === undefined || detail === null || detail === '') return '';
+	return ` · ${clip(typeof detail === 'string' ? detail : JSON.stringify(detail), 300)}`;
+}
+
 /** The --paths listing. Pure. */
 export function pathLines(all: any[], needles: string[]): { lines: string[]; leftOut: number } {
 	const hit = (e: any) => {
@@ -318,13 +342,13 @@ export function pathLines(all: any[], needles: string[]): { lines: string[]; lef
 	const wanted = all.filter((e) => hit(e) || (e.$workers?.requestId && ids.has(e.$workers.requestId)));
 	const kept = placed(wanted);
 	const lines = [`${kept.filter((x) => hit(x.e)).length} matching events (of ${all.length} read)`];
-	for (const { e, template } of kept.sort((a, b) => Number(a.e.timestamp ?? 0) - Number(b.e.timestamp ?? 0)).slice(-200)) {
+	for (const { e, template } of newestKeepingFailures(kept, 200)) {
 		const t = new Date(e.timestamp ?? e.$metadata?.timestamp ?? 0).toISOString();
 		const req = e.$workers?.event?.request;
 		const status = e.$workers?.event?.response?.status ?? '';
 		const level = e.$metadata?.level ?? e.source?.level ?? '';
 		const text = e.$metadata?.message ?? e.source?.message;
-		const msg = template ? messageTemplate(text) : clip(text, 300);
+		const msg = template ? messageTemplate(text) : `${clip(text, 300)}${errorDetail(e)}`;
 		const ua = uaFamily(req?.headers?.['user-agent'] ?? req?.headers?.['User-Agent']);
 		lines.push(`- ${t} ${req?.method ?? ''} ${requestPath(e)} ${status ? `→ ${status}` : ''} ${e.$workers?.outcome ?? ''} ${ua} ${level ? `[${level}] ` : ''}${msg}`.replace(/\s+/g, ' ').trim());
 	}
