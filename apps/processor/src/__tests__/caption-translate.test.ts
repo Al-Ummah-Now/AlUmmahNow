@@ -35,7 +35,6 @@ import {
   readPublishedSource,
   readSource,
 } from '../captions/translate';
-import { takeModelSlot } from '../captions/model-pace';
 import * as reviewProvider from '../review/provider';
 import { DeepLTranslator, FixtureTranslator, WorkersAiTranslator, translatorFor, type Translator } from '../captions/translator';
 
