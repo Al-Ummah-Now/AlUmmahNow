@@ -111,6 +111,11 @@ export function parseView(params: Record<string, string | string[] | undefined>)
   return { kind: 'upload', filter: parseFilter(params.status) };
 }
 
+/** Whether a view lists ready videos too (All, or the ready transcodes): its heading then names every video, not only those not ready or failed. */
+export function listsReadyVideos(view: ProcessingView): boolean {
+  return view.kind === 'job' ? view.status === 'all' || view.status === 'ready' : view.filter === 'all';
+}
+
 /** The select's value for a view, and the query that opens it (kept in links and paging). */
 export function viewValue(view: ProcessingView): string {
   return view.kind === 'job' ? `${JOB_OPTION_PREFIX}${view.status}` : view.filter;

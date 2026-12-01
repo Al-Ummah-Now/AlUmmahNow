@@ -12,7 +12,7 @@ import { LiveRefresh } from '@/components/LiveRefresh';
 import { Select } from '@/components/select/Select';
 import { JobsTable } from '../JobsTable';
 import { JOB_FILTERS, JOB_STATUS_LABEL } from '../metrics';
-import { FILTER_LABEL, JOB_OPTION_PREFIX, PROCESSING_FILTERS, parseView, viewQuery, viewValue, type ProcessingView } from './labels';
+import { FILTER_LABEL, JOB_OPTION_PREFIX, PROCESSING_FILTERS, listsReadyVideos, parseView, viewQuery, viewValue, type ProcessingView } from './labels';
 import { ProcessingTable } from './ProcessingTable';
 
 export const dynamic = 'force-dynamic';
@@ -91,8 +91,8 @@ export default async function MediaProcessingPage({ searchParams }: PageProps) {
       <LiveRefresh topics={['media']} kinds={['job']} />
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div className="max-w-3xl">
-          <h2 id="media-processing-title" className="text-lg font-semibold text-fg">{t('processing.title')}</h2>
-          <p className="text-fg-muted text-sm mt-1">{t('processing.subtitle')}</p>
+          <h2 id="media-processing-title" className="text-lg font-semibold text-fg">{t(listsReadyVideos(view) ? 'processing.titleAll' : 'processing.title')}</h2>
+          <p className="text-fg-muted text-sm mt-1">{t(listsReadyVideos(view) ? 'processing.subtitleAll' : 'processing.subtitle')}</p>
         </div>
         <Link href="/errors" className={`${linkClass} text-sm`}>{t('processing.errorsLink')}</Link>
       </div>
