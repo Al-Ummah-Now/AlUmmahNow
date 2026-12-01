@@ -90,6 +90,14 @@ test.describe('Studio bulk caption titles', () => {
         await expect(confirm).toBeInViewport({ ratio: 1 });
         if (phone) {
           await page.setViewportSize({ width: 320, height: 568 });
+          // setViewportSize can return before the page is laid out at the new size. At 390x844 every
+          // preview cell is already on screen, so a scroll made then does nothing, and the dialog
+          // shrinks afterwards with the list still at the top (CI: ratio 0.29, then 0). Wait until the
+          // dialog fits the small screen, and is no longer taller than it, before scrolling.
+          await expect.poll(() => dialog.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            return { width: innerWidth, height: innerHeight, fits: box.top >= 0 && box.bottom <= innerHeight };
+          })).toEqual({ width: 320, height: 568, fits: true });
           const lastTitle = previews.last().locator('[data-language="ar"]').getByRole('cell', { name: pair.ar, exact: true });
           await lastTitle.scrollIntoViewIfNeeded();
           await expect(lastTitle).toBeInViewport({ ratio: 1 });
