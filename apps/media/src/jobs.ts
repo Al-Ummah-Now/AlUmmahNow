@@ -239,6 +239,33 @@ export function watchdogVerdict(
 }
 
 /**
+ * The one line a running job's first watchdog run in a fresh object writes (#2204). A deploy resets
+ * every Durable Object; the job lives on in storage and the watchdog alarm picks it up. This says
+ * what happened to it, so a job that did not carry on after a deploy shows in the logs:
+ * - resumed: the container still runs this job and reports to the new object
+ * - finished: the container finished while the object was down; it is completed now
+ * - restarting: the container lost the job (or its launch); a new attempt starts, not counted
+ *   against the job's attempts when the platform caused it (isInfraFailure)
+ * - failed: a real failure found on the way (the failure path retries or gives up as usual)
+ */
+export function resumeNote(
+	job: Pick<JobState, 'videoId' | 'jobId' | 'attempt' | 'attemptStartedAt' | 'lastSeenAt'>,
+	verdict: ReturnType<typeof watchdogVerdict>,
+	now: number,
+): { videoId: string; jobId: string; attempt: number; outcome: 'resumed' | 'finished' | 'restarting' | 'failed'; reason?: string; runningForS: number; silentForS: number } {
+	const outcome = verdict.kind === 'ok' ? 'resumed' : verdict.kind === 'ready' ? 'finished' : isInfraFailure(verdict.error) ? 'restarting' : 'failed';
+	return {
+		videoId: job.videoId,
+		jobId: job.jobId,
+		attempt: job.attempt,
+		outcome,
+		...(verdict.kind === 'failed' ? { reason: verdict.error } : {}),
+		runningForS: Math.round((now - job.attemptStartedAt) / 1000),
+		silentForS: Math.round((now - job.lastSeenAt) / 1000),
+	};
+}
+
+/**
  * A later watchdog run already scheduled? Reads @cloudflare/containers' own schedule table
  * (`container_schedules`, time in seconds); any read problem counts as "none", so the caller
  * schedules one (a spare run is harmless, a missing one leaves a job unwatched).

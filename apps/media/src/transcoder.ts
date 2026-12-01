@@ -10,10 +10,10 @@ import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedS
 import { THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, thumbnailChoicesBackfillRev, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
 import type { TranscodeStartFailure, TranscoderJobView } from '@al-ummah/shared-types';
 import { bucketFor, errorText, log, type Env } from './env';
-import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, stagedKey, watchdogVerdict, WATCHDOG_SECONDS, type JobState } from './jobs';
+import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState } from './jobs';
 import { reportAudioPackage, reportAudioProbe, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event, sourceCandidates } from './videos-api';
 import { serveOriginal } from './originals';
-import { storeUpload } from './uploads';
+import { answerUpload } from './uploads';
 import { packageKeyAllowed, serveAudioUpload } from './audio';
 import { LEASE_MS, slotsOf } from './slot-state';
 
@@ -108,16 +108,14 @@ export class Transcoder extends Container<Env> {
 			const key = decodeURIComponent(new URL(req.url).pathname.slice(1));
 			if (req.method !== 'PUT') return new Response('method', { status: 405 });
 			if (!keyAllowed(ctx.params.prefix, key)) return new Response('key outside the job', { status: 403 });
-			await storeUpload(bucketFor(env, key), key, req);
-			return new Response(null, { status: 201 });
+			return answerUpload(bucketFor(env, key), key, req);
 		},
 		/** PUT http://review.internal/<key> → MEDIA_PRIVATE, only under this job's review/<videoId>/<rev>/ prefix */
 		async review(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {
 			const key = decodeURIComponent(new URL(req.url).pathname.slice(1));
 			if (req.method !== 'PUT') return new Response('method', { status: 405 });
 			if (!ctx.params.prefix || !key.startsWith(ctx.params.prefix) || key.includes('..')) return new Response('key outside the job', { status: 403 });
-			await storeUpload(env.MEDIA_PRIVATE, key, req);
-			return new Response(null, { status: 201 });
+			return answerUpload(env.MEDIA_PRIVATE, key, req);
 		},
 		/** GET http://rendition.internal/<rel> → an object of this job's ready rendition (remux-only jobs; read only) */
 		async rendition(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {
@@ -144,16 +142,14 @@ export class Transcoder extends Container<Env> {
 			if (!keyAllowed(ctx.params.prefix, key) || !THUMBNAIL_CHOICE_FILE.test(key.slice(ctx.params.prefix.length + 1))) {
 				return new Response('key outside the job', { status: 403 });
 			}
-			await storeUpload(env.MEDIA_PRIVATE, key, req);
-			return new Response(null, { status: 201 });
+			return answerUpload(env.MEDIA_PRIVATE, key, req);
 		},
 		/** PUT http://mp4.internal/<prefix>/video.mp4 → R2: the one object a remux-only job may write */
 		async mp4(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {
 			const key = decodeURIComponent(new URL(req.url).pathname.slice(1));
 			if (req.method !== 'PUT') return new Response('method', { status: 405 });
 			if (key !== `${ctx.params.prefix}/${MEDIA_MP4}`) return new Response('key outside the job', { status: 403 });
-			await storeUpload(bucketFor(env, key), key, req);
-			return new Response(null, { status: 201 });
+			return answerUpload(bucketFor(env, key), key, req);
 		},
 		/**
 		 * GET http://vod.internal/<rel> → a live recording's playlist or segment, read only and only
@@ -173,8 +169,7 @@ export class Transcoder extends Container<Env> {
 			const key = decodeURIComponent(new URL(req.url).pathname.slice(1));
 			if (req.method !== 'PUT') return new Response('method', { status: 405 });
 			if (key !== ctx.params.key || !env.MEDIA_ORIGINALS) return new Response('key outside the job', { status: 403 });
-			await storeUpload(env.MEDIA_ORIGINALS, key, req);
-			return new Response(null, { status: 201 });
+			return answerUpload(env.MEDIA_ORIGINALS, key, req);
 		},
 		/** GET http://trackin.internal/<trackId> → that track's normalised file, only the package's tracks (read only) */
 		async trackin(req: Request, env: Env, ctx: OutboundHandlerContext<{ videoId: string; trackIds: string[] }>): Promise<Response> {
@@ -194,8 +189,7 @@ export class Transcoder extends Container<Env> {
 				return head ? new Response('1', { status: 200 }) : new Response('missing', { status: 404 });
 			}
 			if (req.method !== 'PUT') return new Response('method', { status: 405 });
-			await storeUpload(bucketFor(env, key), key, req);
-			return new Response(null, { status: 201 });
+			return answerUpload(bucketFor(env, key), key, req);
 		},
 		/** POST http://control.internal/event → this job's Durable Object */
 		async control(req: Request, env: Env, ctx: OutboundHandlerContext<{ videoId: string; jobId: string }>): Promise<Response> {
@@ -407,6 +401,12 @@ export class Transcoder extends Container<Env> {
 		}
 	}
 
+	/**
+	 * This object instance has watched or started the running job. False after a reset (a deploy
+	 * resets every Durable Object): the first watchdog run then logs what became of the job.
+	 */
+	private watching = false;
+
 	/** schedule() callback every minute while a job runs; also flushes unsent reports. */
 	async watchdog(): Promise<void> {
 		await this.flushReports();
@@ -440,6 +440,10 @@ export class Transcoder extends Container<Env> {
 			await this.save(job);
 		}
 		const verdict = watchdogVerdict(job, status, now);
+		if (!this.watching) {
+			this.watching = true;
+			log.warn('[Transcoder] Running job picked up after an object reset', resumeNote(job, verdict, now));
+		}
 		if (verdict.kind === 'ok') await this.holdSlot(job, now + LEASE_MS);
 		if (verdict.kind === 'ready') return this.finishReady(job, verdict.result);
 		if (verdict.kind === 'failed') return this.finishFailed(job, verdict.error, verdict.fatal, {
@@ -455,6 +459,8 @@ export class Transcoder extends Container<Env> {
 	 * run deletes its own row after it returns and schedules the next itself).
 	 */
 	private async armWatchdog(): Promise<void> {
+		// Only a job this instance starts or launches arms it: not one inherited across a reset
+		this.watching = true;
 		if (hasWatchdogDue(this.ctx.storage.sql, Date.now())) return;
 		await this.schedule(WATCHDOG_SECONDS, 'watchdog');
 	}

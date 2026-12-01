@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { isMp4JobMessage, sanitizeMp4 } from '@al-ummah/shared-types';
 import { playlistFiles } from '../container/ladder.mjs';
 import { MP4_MAX_ATTEMPTS, mp4QueueAction } from '../src/jobs';
-import { storeUpload } from '../src/uploads';
+import { answerUpload, storeUpload, UPLOAD_RETRY_AFTER_SECONDS } from '../src/uploads';
 
 const job = (over: Record<string, unknown> = {}) => ({
 	kind: 'mp4',
@@ -112,5 +112,100 @@ describe('storeUpload', () => {
 		req.headers.delete('content-length');
 		await storeUpload(b as never, 'pub/v/r/thumb.jpg', req);
 		assert.deepEqual(b.puts[0].body, new Uint8Array([9]));
+	});
+
+	// #2204: a transient R2 failure the container retries is a warning and a 503, not an error 500
+	const captureLogs = () => {
+		const lines = { warn: [] as string[], error: [] as string[] };
+		const warn = console.warn;
+		const error = console.error;
+		console.warn = (line: string) => void lines.warn.push(line);
+		console.error = (line: string) => void lines.error.push(line);
+		return { lines, restore: () => ((console.warn = warn), (console.error = error)) };
+	};
+	const put = (key: string, bytes = 3) => new Request(`http://media.internal/${key}`, { method: 'PUT', body: new Uint8Array(bytes), headers: { 'content-length': String(bytes) } });
+
+	for (const message of [
+		'put: We encountered an internal error. Please try again. (10001)',
+		'put: Reduce your concurrent request rate for the same object. (10058)',
+		'put: Please look at cloudflarestatus.com (10043)',
+		'Network connection lost.',
+	]) {
+		it(`answers 503 + Retry-After and logs a warning for "${message}"`, async () => {
+			const failing = { async put(_k: string, body: ReadableStream) { await new Response(body).arrayBuffer(); throw new Error(message); } };
+			const logs = captureLogs();
+			try {
+				const res = await answerUpload(failing as never, 'pub/v/r/720p/seg_1.m4s', put('pub/v/r/720p/seg_1.m4s'));
+				assert.equal(res.status, 503);
+				assert.equal(res.headers.get('Retry-After'), String(UPLOAD_RETRY_AFTER_SECONDS));
+			} finally {
+				logs.restore();
+			}
+			assert.equal(logs.lines.error.length, 0);
+			assert.equal(logs.lines.warn.length, 1);
+			assert.match(logs.lines.warn[0], /R2 write failed; the container retries/);
+		});
+	}
+
+	it('a real fault is still thrown (an error), and a stored PUT answers 201', async () => {
+		const broken = { async put() { throw new TypeError('bucket.put is not a function'); } };
+		await assert.rejects(answerUpload(broken as never, 'pub/v/r/a.m4s', put('pub/v/r/a.m4s')), TypeError);
+		assert.equal((await answerUpload(bucket() as never, 'pub/v/r/a.m4s', put('pub/v/r/a.m4s'))).status, 201);
+	});
+
+	it('a retried PUT of the same key waits until the first write has settled (no 10058 overlap)', async () => {
+		let active = 0;
+		let overlapped = false;
+		let release!: () => void;
+		const held = new Promise<void>((resolve) => { release = resolve; });
+		let calls = 0;
+		const slow = {
+			async put(_k: string, body: ReadableStream) {
+				active++;
+				if (active > 1) overlapped = true;
+				calls++;
+				await new Response(body).arrayBuffer();
+				if (calls === 1) await held;
+				active--;
+				return { key: _k };
+			},
+		};
+		const key = 'pub/v/r/720p/seg_2.m4s';
+		const first = answerUpload(slow as never, key, put(key));
+		await new Promise((r) => setTimeout(r, 10));
+		const retry = answerUpload(slow as never, key, put(key));
+		await new Promise((r) => setTimeout(r, 10));
+		assert.equal(calls, 1, 'the retry has not started while the first write runs');
+		release();
+		assert.equal((await first).status, 201);
+		assert.equal((await retry).status, 201);
+		assert.equal(calls, 2);
+		assert.equal(overlapped, false);
+		// Another key is not held up by it
+	});
+
+	it('a body that fails mid-stream answers only after the R2 write has settled', async () => {
+		let putSettled = false;
+		const b = {
+			async put(_k: string, body: ReadableStream) {
+				try {
+					await new Response(body).arrayBuffer();
+				} catch {
+					/* the body broke */
+				}
+				await new Promise((r) => setTimeout(r, 20));
+				putSettled = true;
+				throw new Error('put: We encountered an internal error. Please try again. (10001)');
+			},
+		};
+		const broken = new ReadableStream({ start(c) { c.enqueue(new Uint8Array(1)); c.error(new Error('Network connection lost.')); } });
+		const req = new Request('http://media.internal/pub/v/r/b.m4s', { method: 'PUT', body: broken, headers: { 'content-length': '3' }, duplex: 'half' } as RequestInit);
+		const logs = captureLogs();
+		try {
+			assert.equal((await answerUpload(b as never, 'pub/v/r/b.m4s', req)).status, 503);
+		} finally {
+			logs.restore();
+		}
+		assert.equal(putSettled, true);
 	});
 });
