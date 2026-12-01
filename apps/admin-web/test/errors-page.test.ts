@@ -5,7 +5,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { canManageErrors, canReadErrors } from '../src/lib/roles';
-import { allErrorsBadgeCount, errorCausesQuery, groupItemsHref, groupItemsQuery, isQuiet, needsActionBadgeCount, parseGroupItemsView } from '../src/app/(protected)/errors/filters';
+import { allErrorsBadgeCount, errorCausesQuery, groupItemsHref, groupItemsQuery, isQuiet, needsActionBadgeCount, parseGroupItemsView, reporterLabel } from '../src/app/(protected)/errors/filters';
 import { errorGroupsQuery, errorsBadgeCount, errorsHref, hasErrorFilters, indexItemHref, jobProgress, parseErrorFilters, repairHref, searchedRef, thumbnailFixHref } from '../src/app/(protected)/errors/filters';
 import { shapesMatch } from '@al-ummah/shared-types';
 import { groupActionsFor, itemActionsFor, itemHref } from '../src/app/(protected)/errors/permissions';
@@ -170,6 +170,12 @@ describe('errors list filters → admin-api query string', () => {
     assert.equal(isQuiet({ status: 'new', last_seen: '2026-11-24T11:00:00Z' }, now), true);
     assert.equal(isQuiet({ status: 'new', last_seen: '2026-11-25T13:00:00Z' }, now), false);
     assert.equal(isQuiet({ status: 'resolved', last_seen: '2026-11-01T00:00:00Z' }, now), false);
+  });
+
+  it("a reporter's English Retry label shows in English only; Arabic gets the translated Retry", () => {
+    assert.equal(reporterLabel('Replay message', 'en'), 'Replay message');
+    assert.equal(reporterLabel('Replay message', 'ar'), null);
+    assert.equal(reporterLabel(null, 'en'), null);
   });
 });
 

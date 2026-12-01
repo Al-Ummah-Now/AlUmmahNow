@@ -19,7 +19,7 @@ import { ErrorStatusChip, HourlyChart, TestChip, appName, environmentName, error
 import { countryName, sourceLabel } from '../origin';
 import { groupActionsFor, itemActionsFor, itemHref } from '../permissions';
 import { CauseActions } from '../CauseActions';
-import { GROUP_ITEMS_PAGE_SIZE, groupItemsHref, groupItemsQuery, parseGroupItemsView } from '../filters';
+import { GROUP_ITEMS_PAGE_SIZE, groupItemsHref, groupItemsQuery, parseGroupItemsView, reporterLabel } from '../filters';
 import { ErrorGroupActions } from './ErrorGroupActions';
 import { NeedsActionItemButtons } from './NeedsActionItemButtons';
 import { UserName } from '@/components/audit/UserName';
@@ -227,7 +227,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
                         {t('errorsPage.openItem')}
                       </a>
                     )}
-                    {buttons.length > 0 && <NeedsActionItemButtons id={item.id} actions={buttons} retryLabel={failure ? t('mediaDelivery.retry') : item.retry_label} />}
+                    {buttons.length > 0 && <NeedsActionItemButtons id={item.id} actions={buttons} retryLabel={failure ? t('mediaDelivery.retry') : reporterLabel(item.retry_label, locale)} />}
                   </div>
                 </li>
               );
