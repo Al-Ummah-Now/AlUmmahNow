@@ -10,7 +10,7 @@ jest.mock('../moderation/usage', () => ({ recordUsage: jest.fn(async () => 10) }
 // Exercise the real parsing and translation paths with an injected mock AI binding.
 jest.mock('../review/provider', () => ({ ...jest.requireActual('../review/provider'), assertRealAiAllowed: jest.fn() }));
 
-import { MessageType, QuranIndex } from '@al-ummah/shared-types';
+import { MessageType, QuranIndex, checkTranslatedBatch, translationSystemPrompt } from '@al-ummah/shared-types';
 import { reserveBudget } from '../moderation/budget';
 import { handleInternalTranslate, parseInternalTranslate, processMetadataTranslateMessages, quotationReference, translateWithBudget } from '../captions/inline';
 import { FixtureTranslator } from '../captions/translator';
@@ -245,3 +245,57 @@ describe('viewer-side titles queue', () => {
     expect(bad.ack).toHaveBeenCalled();
   });
 });
+
+describe('stage E2E titles: codes stay Latin in a correct Arabic answer (#2205)', () => {
+  // The shape of the stage titles and descriptions the release E2E creates (apps/web/e2e/release/builders.ts)
+  const title = 'E2E filler 46660168601-1-watch-page-w3 lq9z3w';
+  const description = 'Created by 46660168601-1-watch-page-w3';
+  const items = [{ id: 'title', text: title, quran: [] }, { id: 'description', text: description, quran: [] }];
+  const aiAnswer = (answer: unknown) => ({ choices: [{ message: { content: JSON.stringify(answer) } }] });
+
+  it('a correct Arabic translation that keeps the run tag and codes passes the script check', () => {
+    const answer = [
+      { id: 'title', text: 'حشو E2E 46660168601-1-watch-page-w3 lq9z3w' },
+      { id: 'description', text: 'أنشأه 46660168601-1-watch-page-w3' },
+    ];
+    expect(checkTranslatedBatch(items, answer, 'ar')).toMatchObject({ ok: true });
+  });
+
+  it('an untranslated (English) answer still fails wrong_script', () => {
+    expect(checkTranslatedBatch(items, [{ id: 'title', text: title }, { id: 'description', text: description }], 'ar')).toEqual({ ok: false, reason: 'wrong_script' });
+    const sentence = [{ id: 't', text: 'A talk about the night prayer', quran: [] }];
+    expect(checkTranslatedBatch(sentence, [{ id: 't', text: 'A talk about the night prayer' }], 'ar')).toEqual({ ok: false, reason: 'wrong_script' });
+  });
+
+  it('a code that the model invented (not in the source) still counts as Latin', () => {
+    const one = [{ id: 't', text: 'Night prayer', quran: [] }];
+    expect(checkTranslatedBatch(one, [{ id: 't', text: 'صلاة ABCDEFGH-1 IJKLMNOP-2' }], 'ar')).toEqual({ ok: false, reason: 'wrong_script' });
+  });
+
+  it('the viewer-title job translates such a title on its first try and flags nothing', async () => {
+    const run = jest.fn(async () => aiAnswer([
+      { id: 'title', text: 'حشو E2E 46660168601-1-watch-page-w3 lq9z3w' },
+      { id: 'description', text: 'أنشأه 46660168601-1-watch-page-w3' },
+    ]));
+    const posted: Array<Record<string, unknown>> = [];
+    const VIDEOS = { fetch: jest.fn(async (_u: RequestInfo, init?: RequestInit) => (posted.push(JSON.parse(String(init?.body))), new Response('{}'))) };
+    const m = { body: { id: 'm', type: MessageType.MetadataTranslate, payload: { videoId: 'v2', lang: 'ar', from: 'en', sourceHash: 'b'.repeat(64), title, description, dailyBudgetUsd: 0.6, requestedAt: '2026-12-01T00:00:00.000Z' } }, attempts: 1, ack: jest.fn(), retry: jest.fn() };
+    await processMetadataTranslateMessages([m], { ...env, VIDEOS, TRANSLATION_PROVIDER: 'workers-ai', AI: { run } } as never, undefined, logger, { index: null });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(m.retry).not.toHaveBeenCalled();
+    expect(m.ack).toHaveBeenCalled();
+    expect(posted[0]).toMatchObject({ title: 'حشو E2E 46660168601-1-watch-page-w3 lq9z3w', provider: 'workers-ai' });
+  });
+
+  it('a title of codes only is kept as written, with no model call', async () => {
+    const translator = { provider: 'workers-ai' as const, translate: jest.fn() };
+    const out = await translateWithBudget(env, { items: [{ id: 't', text: 'E2E lq9z3w-46660168601' }], from: 'en', to: 'ar', provider: 'workers-ai', dailyBudgetUsd: 1 }, logger, undefined, { translator, index: null });
+    expect(translator.translate).not.toHaveBeenCalled();
+    expect(out.items[0]!.text).toBe('E2E lq9z3w-46660168601');
+  });
+
+  it('the prompt asks the model to keep codes as written', () => {
+    expect(translationSystemPrompt('en', 'ar')).toMatch(/IDs, codes, file names, URLs/);
+  });
+});
+

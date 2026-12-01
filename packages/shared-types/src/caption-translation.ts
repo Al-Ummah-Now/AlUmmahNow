@@ -170,6 +170,7 @@ export function translationSystemPrompt(from: string, to: string, ctx: Translati
     `You translate ${translationLanguageName(from)} into ${translationLanguageName(to)} for an Islamic video platform.`,
     'Write in the register of a careful Islamic publication. Translate faithfully; never add, explain, summarise or answer.',
     'Keep every token like ⟦Q1⟧ exactly as written, once, where it belongs in the sentence: it stands for a Quran quotation that is shown from the official text. Never translate, quote or invent Quran text.',
+    'Keep IDs, codes, file names, URLs and e-mail addresses exactly as written (do not transliterate them); translate every other word.',
     ...ISLAMIC_NAME_RULES,
   ];
   if (ctx.siteCopy) lines.push(...SITE_COPY_RULES);
@@ -248,6 +249,33 @@ const LATIN_SCRIPT_LANGUAGES = new Set(['en', 'fr', 'es', 'de', 'tr', 'id', 'ms'
 const LETTER = /\p{L}/gu;
 const ARABIC_LETTER = /\p{Script=Arabic}/u;
 const LATIN_LETTER = /\p{Script=Latin}/u;
+
+/**
+ * A word no translation changes: an ID, code, run tag, file name or URL (it has a digit or one of
+ * _ - . / : @ #), or an acronym of capitals. "E2E", "46660168601-1-upload-w0", "lq9z3w", "SEO".
+ */
+const CODE_WORD = /^(?:(?=[^\s]*[\p{N}_\-./:@#])[^\s]+|\p{Lu}{2,})$/u;
+const EDGE_PUNCTUATION = /^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu;
+const bareWord = (word: string) => word.replace(EDGE_PUNCTUATION, '');
+const isCodeWord = (word: string) => CODE_WORD.test(bareWord(word)) && /\p{L}/u.test(word);
+
+/**
+ * The target without the code words it copied from the source (#2205). A correct Arabic title for
+ * "E2E filler 46660168601-1-upload-w0 lq9z3w" keeps those codes in Latin letters, so counting them
+ * made most of its letters Latin and the script check refused every answer. Only words that are
+ * codes AND appear in the source are left out: an untranslated English answer still keeps its
+ * ordinary words, and still fails.
+ */
+export function withoutCopiedCodes(target: string, source: string): string {
+  const sourceCodes = new Set(source.split(/\s+/).filter(isCodeWord).map(bareWord));
+  if (!sourceCodes.size) return target;
+  return target.split(/(\s+)/).filter((part) => !(isCodeWord(part) && sourceCodes.has(bareWord(part)))).join('');
+}
+
+/** The text has something to translate besides Quran tokens and code words (IDs, run tags, URLs). */
+export function hasTranslatableWords(text: string): boolean {
+  return text.replace(TOKEN, ' ').split(/\s+/).some((word) => /\p{L}/u.test(word) && !isCodeWord(word));
+}
 
 /** The text is written in the target language's script (half its letters or more). */
 export function inTargetScript(text: string, to: string, minimumLetters = 3): boolean {
@@ -394,7 +422,7 @@ function checkTranslatedCue(item: MaskedCue, answer: unknown, to: string, arabic
   const tokens = clean.match(TOKEN) ?? [];
   if (tokens.length !== item.quran.length) return fail('token_extra');
   if (item.quran.some(({ token }, i) => tokens[i] !== token)) return fail('token_order');
-  if (!inTargetScript(target, to, caption ? 1 : 3)) return fail('wrong_script');
+  if (!inTargetScript(withoutCopiedCodes(target, source), to, caption ? 1 : 3)) return fail('wrong_script');
   if (source && !target) return fail('empty');
   if (caption) {
     if (/[\p{L}\p{N}]/u.test(source) && !/[\p{L}\p{N}]/u.test(target)) return fail('empty');
