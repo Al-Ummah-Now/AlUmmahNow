@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COST_INPUT_SQL, namesFor, percentile, SEARCH_D1, SLOWEST_STARTS_SQL, START_TIMES_SQL, startTimeSummary, STATUS_SQL } from '../media-diagnostics.ts';
+import { COST_INPUT_SQL, namesFor, percentile, SEARCH_D1, SLOWEST_STARTS_SQL, START_TIMES_SQL, startTimeSummary, STATUS_SQL, recordFacts } from '../media-diagnostics.ts';
 import { readFileSync } from 'node:fs';
 
 test('production names are the al-ummah media resources only', () => {
@@ -51,4 +51,12 @@ test('status mode is read-only, bounded and names no person', () => {
 		assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|DROP|ALTER|REPLACE|title|owner_id|channel_id|user)\b/i, name);
 		if (name !== 'counts') assert.match(sql, /LIMIT \d+$/, name);
 	}
+});
+
+test('a record is read for its processing state only', () => {
+	const facts = recordFacts({ title: 'Secret title', userId: 'u1', channelId: 'c1', originalFilename: '/Users/x/a.mp4', uploadStatus: 'processing', r2: { status: 'queued', jobId: 'j', queuedAt: 't' }, media: { providers: { r2: { status: 'pending', ref: 'x' } } }, processingCheck: { outcome: 'pending', loopId: 'l' } });
+	const text = JSON.stringify(facts);
+	for (const hidden of ['Secret title', 'u1', 'c1', 'a.mp4', '"ref"', 'loopId']) assert.ok(!text.includes(hidden), hidden);
+	assert.equal((facts.r2 as { status: string }).status, 'queued');
+	assert.deepEqual(recordFacts(null), { record: 'missing' });
 });

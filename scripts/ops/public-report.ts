@@ -128,7 +128,7 @@ export interface MediaData {
 }
 
 /** The status mode's lists, by name: nothing else is printed */
-const STATUS_LISTS = ['counts', 'errors', 'r2FailedShownOtherwise', 'jobsStuck', 'noJob', 'uploadFailedShownOtherwise', 'processingDayOld'];
+const STATUS_LISTS = ['counts', 'errors', 'r2FailedShownOtherwise', 'jobsStuck', 'noJob', 'uploadFailedShownOtherwise', 'active', 'failed', 'processingDayOld'];
 
 /** The public lines of media-diagnostics. */
 export function publicMedia(d: MediaData): string[] {
