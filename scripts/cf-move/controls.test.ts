@@ -96,6 +96,32 @@ test('counter flush retries a transient failure but stops at once on a 4xx', asy
     return new Response('no', {status: 401});
   }, quiet, 1, 3, 0), /HTTP 401/);
   assert.equal(denied, 1);
+
+  // A run of 500s longer than the old three tries is ridden out.
+  let flaky = 0;
+  await flushCounters(cf, comms, 'fixture-key', async () => ++flaky <= 6 ? new Response('err', {status: 500}) : Response.json({pending: 0}),
+    quiet, 1, 8, 0);
+  assert.equal(flaky, 6 + ids.length * 2);
+
+  // The first failure stops every lane, and the call returns only after all of them stopped (rehearsal 46692290676
+  // kept flushing for 16 minutes after QA was thawed).
+  ids.push(...['1', '2', '3', '4', '5', '6'].map(c => c.repeat(64)));
+  let started = 0;
+  let inFlight = 0;
+  let after = 0;
+  let finished = false;
+  await assert.rejects(flushCounters(cf, comms, 'fixture-key', async () => {
+    const number = ++started;
+    if (finished) after++;
+    inFlight++;
+    await new Promise(resolve => setTimeout(resolve, 5));
+    inFlight--;
+    return number === 1 ? new Response('no', {status: 403}) : Response.json({pending: 0});
+  }, quiet, 2, 8, 0).finally(() => { finished = true; }), /HTTP 403/);
+  assert.equal(inFlight, 0, 'no call still running');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(after, 0, 'no call after the failure was reported');
+  assert.equal(started, 2, 'only the call already running in the other lane finished; the rest were never called');
 });
 
 test('Auth merge is head-pinned and its ordinary push release is a resumable gate', async () => {
