@@ -40,16 +40,21 @@ export function captionTitleText(locale: string) {
 
 export function captionTitleErrorText(locale: string, error: string, status: number): string {
   const copy = captionTitleText(locale);
+  const language = locale === 'ar' ? 'ar' : 'en';
   switch (error) {
     case 'captions_unavailable':
     case 'captions_no_speech':
     case 'title_suggestion_unusable':
     case 'invalid_excerpt':
-      return apiErrorMessage(error, status, locale === 'ar' ? 'ar' : 'en');
+      return apiErrorMessage(error, status, language);
     case 'title_changed': return copy.changed;
     case 'budget_spent': return copy.budget;
     case 'translation_paused':
     case 'feature_off': return copy.paused;
-    default: return status === 429 ? copy.limit : copy.failed;
+    case 'daily_limit': return copy.limit;
+    default:
+      return status >= 400 && status < 500 && status !== 408
+        ? apiErrorMessage(error, status, language)
+        : copy.failed;
   }
 }
