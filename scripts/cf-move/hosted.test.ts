@@ -497,6 +497,43 @@ test('a runner copy with no progress fails the bucket within the stall window, n
   assert.ok(Date.now() - begun < 2000);
 });
 
+test('listing gets a longer stall window than transfers: a slow page passes, a hung listing fails still listing', async () => {
+  const { copyBucket } = await import('./copy.ts');
+  const listing = (pageMs: number) => {
+    class Slow extends S3 {
+      override async list(_bucket: string, _prefix = '', _limit = Infinity, onPage: () => void = () => {}) {
+        for (let page = 0; page < 3; page++) {
+          await new Promise(resolve => setTimeout(resolve, pageMs));
+          onPage();
+        }
+        return this.endpoint.includes(source) ? [{key: 'k', size: 1, lastModified: '', etag: ''}] : [];
+      }
+      override async copyTo() {
+        return 1;
+      }
+    }
+    return (endpoint: string, credentials: {accessKeyId: string; secretAccessKey: string}) => new Slow(endpoint, credentials);
+  };
+  // Pages slower than the transfer window but within the listing one (rehearsal 46711240554).
+  const result = await copyBucket(media, bucketKeys, {source, target}, listing(60), {stallMs: 30, listStallMs: 200, tickMs: 5});
+  assert.equal(result.copied, 1);
+  await assert.rejects(copyBucket(media, bucketKeys, {source, target}, listing(10_000), {stallMs: 30, listStallMs: 100, tickMs: 5}),
+    /^Error: R2 copy stalled: media made no progress for 0.1 s \(sample key: none, still listing\)\.$/);
+});
+
+test('a list page that R2 answers with a retryable error counts as alive while it is retried', async () => {
+  let calls = 0;
+  let pages = 0;
+  const s3 = new S3('https://r2.example', {accessKeyId: 'k', secretAccessKey: 's'}, (async () => {
+    calls++;
+    return calls < 3 ? new Response('busy', {status: 503}) :
+      new Response('<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>a</Key><Size>1</Size></Contents></ListBucketResult>');
+  }) as typeof fetch, async () => {});
+  const objects = await s3.list('media', '', Infinity, () => void pages++);
+  assert.deepEqual(objects.map(object => object.key), ['a']);
+  assert.equal(pages, 3, 'two retries and the page itself');
+});
+
 test('streamed bytes count as progress, so a long object is not a stall', async () => {
   const { copyBucket } = await import('./copy.ts');
   const result = await copyBucket(media, bucketKeys, {source, target}, fakeBucket(['big'], async (_key, onBytes) => {
