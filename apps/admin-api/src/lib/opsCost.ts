@@ -12,7 +12,7 @@
  *   Plan        the Workers Paid subscription, PLAN_BASE_USD a month whatever the usage
  * The pure functions below are what the tests cover; loaders and the alert job follow them.
  */
-import { accruedMonthCents, centsByDay, COST_ALERT_DEFAULTS, dayElapsed, newErrorRef, parseCostAlertSettings, scrubEvent, type CostAlertSettings, type ErrorEventInput } from '@al-ummah/shared-types';
+import { accruedMonthCents, centsByDay, CF_METERS, COST_ALERT_DEFAULTS, type CfMeterKey, dayElapsed, newErrorRef, parseCostAlertSettings, scrubEvent, type CostAlertSettings, type ErrorEventInput } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import type { D1Database } from './types';
 
@@ -101,14 +101,17 @@ export function budgetStatus(
    * COST-GAPS: Cloudflare as billed (after the account's included usage, lib/cfBilling.ts) in place
    * of the list-price days, and the fixed and other costs from the Costs page.
    */
-  overrides: { cloudflare?: { mtd: number; projected: number }; fixed?: { mtd: number; projected: number } } = {},
+  overrides: { cloudflare?: { mtd: number; projected: number }; fixed?: { mtd: number; projected: number }; containers?: { mtd: number; projected: number }; ai?: { mtd: number; projected: number } } = {},
 ): BudgetStatus {
   const parts = {} as BudgetStatus['parts'];
   for (const key of ['cloudflare', 'bunny', 'containers', 'ai', 'resend'] as const) {
     const p = projectMonth(sources[key] ?? [], now);
     parts[key] = { mtd: p.mtd, projected: p.trailing };
   }
-  if (overrides.cloudflare) parts.cloudflare = { mtd: round2(overrides.cloudflare.mtd), projected: round2(overrides.cloudflare.projected) };
+  for (const key of ['cloudflare', 'containers', 'ai'] as const) {
+    const o = overrides[key];
+    if (o) parts[key] = { mtd: round2(o.mtd), projected: round2(o.projected) };
+  }
   parts.fixed = { mtd: round2(overrides.fixed?.mtd ?? 0), projected: round2(overrides.fixed?.projected ?? 0) };
   parts.plan = { mtd: planMtd(now), projected: PLAN_BASE_USD };
   const mtd = round2(Object.values(parts).reduce((s, x) => s + x.mtd, 0));
@@ -447,6 +450,14 @@ export async function loadResourceDays(env: CostDbs, since: string): Promise<Res
   );
 }
 
+/**
+ * Our container applications per day at list price (container_usage_daily), shaped as resource
+ * days so the spend-jump alerts watch each transcoder like any other driver (kind 'container').
+ */
+export async function loadContainerResourceDays(env: CostDbs, since: string): Promise<ResourceDay[]> {
+  return rows<ResourceDay>(env.COSTS_DB, "SELECT day, env, 'container:' || app AS resource_id, app AS name, 'container' AS kind, cost_usd AS cost FROM container_usage_daily WHERE day >= ? AND cost_usd > 0", since);
+}
+
 export interface ExtraDays {
   bunny: DayCost[];
   containers: DayCost[];
@@ -519,6 +530,7 @@ export function costWindowStart(now: Date): string {
 /** What an alert email says, in data (rendered per subscriber language by lib/cost-alert-mail.ts). */
 export type CostAlertData =
   | { type: 'budget'; month: string; level: number; mtd: number; cap: number; projected: number }
+  | { type: 'allowance'; month: string; meter: CfMeterKey; used: number; included: number; share: number; projectedCost: number; account: boolean }
   | { type: 'projected'; month: string; mtd: number; cap: number; projected: number }
   | { type: 'spike'; env: string; name: string; resource: boolean; day: string; cost: number; baseline: number };
 
@@ -529,6 +541,47 @@ export interface CostAlert {
   value: number;
   kind: 'budget' | 'spike';
   data: CostAlertData;
+}
+
+/** Whether Cloudflare bills a meter at all (Analytics Engine does not yet). */
+const CF_METERS_BILLED = (key: CfMeterKey) => (CF_METERS[key] as { billed?: boolean }).billed !== false;
+
+/** A free allowance this far used (of the month's included amount) opens an alert before it bills. */
+export const ALLOWANCE_ALERT_SHARE = 0.8;
+
+export interface AllowanceUse {
+  key: CfMeterKey;
+  /** The month so far: the whole account's usage when Cloudflare gives it, else ours. */
+  used: number;
+  included: number;
+  /** What the line is projected to bill by the end of the month. */
+  projectedCost: number;
+  account: boolean;
+  billed: boolean;
+}
+
+/**
+ * Free allowances running out: a billed meter that is still free this month but has used
+ * ALLOWANCE_ALERT_SHARE of its included amount, or is projected to bill. One alert per meter and
+ * month (key ops-cost:allowance:<month>:<meter>); it resolves when the month turns.
+ */
+export function allowanceAlerts(lines: AllowanceUse[], month: string): CostAlert[] {
+  const out: CostAlert[] = [];
+  for (const l of lines) {
+    if (!l.billed || l.included <= 0) continue;
+    const share = l.used / l.included;
+    if (share >= 1 || (share < ALLOWANCE_ALERT_SHARE && l.projectedCost <= 0)) continue;
+    const pct = Math.floor(share * 100);
+    out.push({
+      key: `ops-cost:allowance:${month}:${l.key}`,
+      title: `Free allowance ${pct}% used: ${l.key}`,
+      message: `${l.key}: ${l.used} of ${l.included} included used in ${month}${l.account ? ' (whole account)' : ' (Al Ummah Now only)'}; projected to bill ${usd(l.projectedCost)} by the end of the month`,
+      value: round2(share),
+      kind: 'budget',
+      data: { type: 'allowance', month, meter: l.key, used: l.used, included: l.included, share: Math.round(share * 1e4) / 1e4, projectedCost: l.projectedCost, account: l.account },
+    });
+  }
+  return out;
 }
 
 const usd = (v: number) => `$${v.toFixed(2)}`;
@@ -598,20 +651,33 @@ export async function dataReachesUntil(db: D1Database | undefined, now: Date): P
  * The Costs page, the alert tick and the Operations page's spend line all use it.
  */
 export async function loadBudget(env: CostDbs, now: Date, settings: CostAlertSettings, since = costWindowStart(now), pre?: { resourceDays?: ResourceDay[]; productDays?: ProductDay[] }) {
-  const { loadMeterDays, billedCloudflare } = await import('./cfBilling');
+  const { loadMeterDays, billedCloudflare, productBilled, hasContainerUsage } = await import('./cfBilling');
+  const { CF_PRODUCT_METERS } = await import('@al-ummah/shared-types');
   const { fixedCostsBudget } = await import('./fixedCosts');
   const [resourceDays, productDays, meterDays, fixed] = await Promise.all([
     pre?.resourceDays ?? loadResourceDays(env, since),
     pre?.productDays ?? loadProductDays(env, since),
-    loadMeterDays(env.COSTS_DB, since),
+    loadMeterDays(env.COSTS_DB, since, env.REPORTS_DB),
     fixedCostsBudget(env.COSTS_DB, now),
   ]);
   const extras = await loadExtraDays(env, since, productDays);
   const coveredUntil = await dataReachesUntil(env.COSTS_DB, now);
   const billed = billedCloudflare(meterDays, now, coveredUntil);
+  // Containers and Workers AI are lines of the same Cloudflare invoice: billed after the account's
+  // included usage like the rest, but kept as their own budget parts. Without per-app container rows
+  // yet (days collected before container_usage_daily) the containers part stays the list estimate.
+  const split = (keys: readonly CfMeterKey[]) => ({ mtd: productBilled(billed.mtd, keys), projected: productBilled(billed.projected, keys) });
+  const containersBilled = hasContainerUsage(billed.usage.mtd) ? split(CF_PRODUCT_METERS.containers) : undefined;
+  const aiBilled = (billed.usage.mtd.workers_ai_neurons ?? 0) > 0 ? split(CF_PRODUCT_METERS.workers_ai) : undefined;
+  const cloudflare = {
+    mtd: billed.mtd.total - productBilled(billed.mtd, CF_PRODUCT_METERS.containers) - productBilled(billed.mtd, CF_PRODUCT_METERS.workers_ai),
+    projected: billed.projected.total - productBilled(billed.projected, CF_PRODUCT_METERS.containers) - productBilled(billed.projected, CF_PRODUCT_METERS.workers_ai),
+  };
   const budget = budgetStatus({ cloudflare: sumByDay(resourceDays), ...extras }, now, settings.budgetUsd, settings.budgetLevels, {
-    cloudflare: { mtd: billed.mtd.total, projected: billed.projected.total },
+    cloudflare,
     fixed: { mtd: fixed.mtd, projected: fixed.projected },
+    ...(containersBilled ? { containers: containersBilled } : {}),
+    ...(aiBilled ? { ai: aiBilled } : {}),
   });
   return { budget, billed, fixed, resourceDays, productDays, extras, meterDays, coveredUntil };
 }
@@ -656,7 +722,7 @@ export function alertEvent(a: CostAlert, environment: string | undefined, now: D
     environment,
     occurredAt: now.toISOString(),
     // Spend lives on Costs (owner 2026-11-21): a jump opens the drivers table, the budget alerts the page
-    action: { key: a.key, source: 'ops', title: a.title, itemType: 'ops-cost', itemId: a.key, itemUrl: a.key.startsWith('ops-cost:spike:') ? '/costs#drivers' : '/costs' },
+    action: { key: a.key, source: 'ops', title: a.title, itemType: 'ops-cost', itemId: a.key, itemUrl: a.key.startsWith('ops-cost:spike:') ? '/costs#drivers' : a.key.startsWith('ops-cost:allowance:') ? '/costs/cloudflare' : '/costs' },
   });
 }
 
@@ -675,9 +741,27 @@ export async function syncCostAlerts(
   if (!db) return { opened: 0, resolved: 0 };
   const settings = await loadCostSettings(db);
   const since = costWindowStart(now);
-  const resourceDays = await loadResourceDays(env, since);
-  const budget = env.ENVIRONMENT === 'production' ? (await loadBudget(env, now, settings, since, { resourceDays })).budget : null;
-  const wanted = wantedAlerts(budget, findSpikes(resourceDays, now, spikeRuleOf(settings)), settings);
+  const [resourceDays, containerDays] = await Promise.all([loadResourceDays(env, since), loadContainerResourceDays(env, since)]);
+  // Budget and allowances are the account's: only the production admin (its collector covers every env) raises them
+  const loaded = env.ENVIRONMENT === 'production' ? await loadBudget(env, now, settings, since, { resourceDays }) : null;
+  const wanted = wantedAlerts(loaded?.budget ?? null, findSpikes([...resourceDays, ...containerDays], now, spikeRuleOf(settings)), settings);
+  if (loaded) {
+    const { loadAccountUsage } = await import('./cfBilling');
+    const month = now.toISOString().slice(0, 7);
+    const account = await loadAccountUsage(db, month);
+    const lines = loaded.billed.mtd.lines.map((l) => {
+      const accountUsed = account.access === 'ok' ? account.byMeter[l.key] : undefined;
+      return {
+        key: l.key,
+        used: accountUsed !== undefined ? Math.max(accountUsed, l.used) : l.used,
+        included: l.included,
+        projectedCost: loaded.billed.projected.lines.find((p) => p.key === l.key)?.cost ?? 0,
+        account: accountUsed !== undefined,
+        billed: l.cost === 0 && (CF_METERS_BILLED(l.key)),
+      };
+    });
+    wanted.push(...allowanceAlerts(lines, month));
+  }
   const openKeys = new Set(((await db.prepare('SELECT key FROM ops_cost_alerts').all<{ key: string }>()).results ?? []).map((o) => o.key));
   const fresh = wanted.filter((a) => !openKeys.has(a.key));
   const events = fresh.map((a) => alertEvent(a, env.ENVIRONMENT, now)).filter((e): e is ErrorEventInput => e !== null);

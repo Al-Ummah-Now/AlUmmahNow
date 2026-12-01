@@ -47,6 +47,11 @@ interface DailyAgg {
   kv_deletes: number | null;
   log_events: number | null;
   logpush_requests: number | null;
+  rows_read: number | null;
+  rows_written: number | null;
+  deletes: number | null;
+  sql_stored_bytes: number | null;
+  image_transforms: number | null;
 }
 
 /** Recomputes one UTC day of ops_daily from ops_hourly (idempotent). Returns the rows written. */
@@ -60,7 +65,8 @@ export async function rollupDay(db: D1Database, day: string, now: Date): Promise
         SUM(reads) AS reads, SUM(writes) AS writes, SUM(bytes) AS bytes,
         MAX(stored_bytes) AS stored_bytes, MAX(objects) AS objects,
         AVG(backlog_avg) AS backlog_avg, MAX(backlog_max) AS backlog_max, SUM(gb_seconds) AS gb_seconds,
-        SUM(cpu_ms) AS cpu_ms, SUM(kv_lists) AS kv_lists, SUM(kv_deletes) AS kv_deletes, SUM(log_events) AS log_events, SUM(logpush_requests) AS logpush_requests
+        SUM(cpu_ms) AS cpu_ms, SUM(kv_lists) AS kv_lists, SUM(kv_deletes) AS kv_deletes, SUM(log_events) AS log_events, SUM(logpush_requests) AS logpush_requests,
+        SUM(rows_read) AS rows_read, SUM(rows_written) AS rows_written, SUM(deletes) AS deletes, MAX(sql_stored_bytes) AS sql_stored_bytes, SUM(image_transforms) AS image_transforms
        FROM ops_hourly WHERE hour >= ? AND hour < ? GROUP BY resource_id, kind, env, name`,
     )
     .bind(`${day}T00:00:00Z`, new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().replace('.000Z', 'Z'))
@@ -68,22 +74,23 @@ export async function rollupDay(db: D1Database, day: string, now: Date): Promise
   const stamp = now.toISOString();
   const statements = (results ?? []).map((a) => {
     const cpuP50 = a.cpu_weighted === null ? null : Math.round(a.cpu_weighted);
-    const cost = dayCost(a.kind, { requests: a.requests, cpu_p50: cpuP50, reads: a.reads, writes: a.writes, stored_bytes: a.stored_bytes, gb_seconds: a.gb_seconds, cpu_ms: a.cpu_ms, log_events: a.log_events, logpush_requests: a.logpush_requests });
+    const cost = dayCost(a.kind, { requests: a.requests, cpu_p50: cpuP50, reads: a.reads, writes: a.writes, stored_bytes: a.stored_bytes, gb_seconds: a.gb_seconds, cpu_ms: a.cpu_ms, log_events: a.log_events, logpush_requests: a.logpush_requests, rows_read: a.rows_read, rows_written: a.rows_written, deletes: a.deletes, sql_stored_bytes: a.sql_stored_bytes, image_transforms: a.image_transforms });
     return db
       .prepare(
         `INSERT INTO ops_daily (day, resource_id, kind, env, name, requests, errors, cpu_p50, cpu_p99, latency_p50, latency_p99,
            reads, writes, bytes, stored_bytes, objects, backlog_avg, backlog_max, gb_seconds, cost_usd, updated_at,
-           cpu_ms, kv_lists, kv_deletes, log_events, logpush_requests)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           cpu_ms, kv_lists, kv_deletes, log_events, logpush_requests, rows_read, rows_written, deletes, sql_stored_bytes, image_transforms)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (day, resource_id) DO UPDATE SET requests = excluded.requests, errors = excluded.errors, cpu_p50 = excluded.cpu_p50,
            cpu_p99 = excluded.cpu_p99, latency_p50 = excluded.latency_p50, latency_p99 = excluded.latency_p99, reads = excluded.reads,
            writes = excluded.writes, bytes = excluded.bytes, stored_bytes = excluded.stored_bytes, objects = excluded.objects,
            backlog_avg = excluded.backlog_avg, backlog_max = excluded.backlog_max, gb_seconds = excluded.gb_seconds, cost_usd = excluded.cost_usd, updated_at = excluded.updated_at,
-           cpu_ms = excluded.cpu_ms, kv_lists = excluded.kv_lists, kv_deletes = excluded.kv_deletes, log_events = excluded.log_events, logpush_requests = excluded.logpush_requests`,
+           cpu_ms = excluded.cpu_ms, kv_lists = excluded.kv_lists, kv_deletes = excluded.kv_deletes, log_events = excluded.log_events, logpush_requests = excluded.logpush_requests,
+           rows_read = excluded.rows_read, rows_written = excluded.rows_written, deletes = excluded.deletes, sql_stored_bytes = excluded.sql_stored_bytes, image_transforms = excluded.image_transforms`,
       )
       .bind(day, a.resource_id, a.kind, a.env, a.name, a.requests, a.errors, cpuP50, a.cpu_p99, a.latency_p50, a.latency_p99,
         a.reads, a.writes, a.bytes, a.stored_bytes, a.objects, a.backlog_avg, a.backlog_max, a.gb_seconds, cost, stamp,
-        a.cpu_ms, a.kv_lists, a.kv_deletes, a.log_events, a.logpush_requests);
+        a.cpu_ms, a.kv_lists, a.kv_deletes, a.log_events, a.logpush_requests, a.rows_read, a.rows_written, a.deletes, a.sql_stored_bytes, a.image_transforms);
   });
   for (let i = 0; i < statements.length; i += BATCH) await db.batch(statements.slice(i, i + BATCH));
   return statements.length;
@@ -101,6 +108,8 @@ export async function prune(db: D1Database, now: Date, days = RETENTION_DAYS): P
     ['DELETE FROM ops_daily WHERE rowid IN (SELECT rowid FROM ops_daily WHERE day < ? LIMIT ?)', cutoffDay],
     ['DELETE FROM collector_runs WHERE rowid IN (SELECT rowid FROM collector_runs WHERE started_at < ? LIMIT ?)', runsCutoff],
     ['DELETE FROM d1_account_storage WHERE hour IN (SELECT hour FROM d1_account_storage WHERE hour < ? LIMIT ?)', cutoffHour],
+    ['DELETE FROM container_usage_daily WHERE rowid IN (SELECT rowid FROM container_usage_daily WHERE day < ? LIMIT ?)', cutoffDay],
+    ['DELETE FROM cf_account_usage_daily WHERE rowid IN (SELECT rowid FROM cf_account_usage_daily WHERE day < ? LIMIT ?)', cutoffDay],
   ] as const) {
     for (let round = 0; round < 20; round++) {
       const r = await db.prepare(sql).bind(arg, PRUNE_BATCH).run();

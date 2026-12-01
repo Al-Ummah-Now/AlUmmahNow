@@ -13,7 +13,7 @@ import { openCostCredential, type CostCredentialRow } from '@al-ummah/shared-typ
 import costsRouter from '../src/routers/costs.router';
 import { apportionCents, envLines, envsFromRows, lineDayCents, productLines, resourceDayCents, splitDayCents, withCloudflareLines, runWeeklyDigest, testBunny, testCloudflare, testResend, topMovers, CF_API } from '../src/lib/costs';
 import { localTime, processCostAlertMailJob, queueCostEmails, renderCostEmail } from '../src/lib/cost-alert-mail';
-import { syncCostAlerts, type AlertSink, type ResourceDay } from '../src/lib/opsCost';
+import { allowanceAlerts, findSpikes, loadContainerResourceDays, syncCostAlerts, type AlertSink, type ResourceDay } from '../src/lib/opsCost';
 import { billedCloudflare, meterUsageOf, type MeterUsage } from '../src/lib/cfBilling';
 import { billLine, CF_METERS, type CfMeterKey } from '@al-ummah/shared-types';
 import { analyticsFromRun, costsDashboard } from '../src/lib/costs';
@@ -58,7 +58,7 @@ function cloudflareFetch(opts: { analytics?: boolean; deny?: string[]; invalid?:
         ? json({ data: null, errors: [{ message: 'not authorized for that account', path: ['viewer', 'accounts'] }] })
         : json({ data: { viewer: { accounts: [{ w: [{ sum: { requests: 1234 } }] }] } }, errors: null });
     }
-    for (const name of opts.deny ?? []) if (url.includes(`/${name === 'kv' ? 'storage/kv' : name === 'd1' ? 'd1' : name === 'workers' ? 'workers/scripts' : name === 'r2' ? 'r2' : name === 'queues' ? 'queues' : 'containers'}`)) return json({ success: false }, 403);
+    for (const name of opts.deny ?? []) if (url.includes(`/${name === 'kv' ? 'storage/kv' : name === 'd1' ? 'd1' : name === 'workers' ? 'workers/scripts' : name === 'r2' ? 'r2' : name === 'queues' ? 'queues' : name === 'billing' ? 'billable/usage' : 'containers'}`)) return json({ success: false }, 403);
     return json({ success: true, result: [] });
   }) as typeof fetch & { calls: string[] };
   f.calls = calls;
@@ -716,5 +716,155 @@ describe('rounding: lines are the source, totals are built from the parts shown'
     const d = await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1() } as never, new Date('2026-11-21T11:00:00Z'));
     assert.equal(d.dataAsOf, '2026-11-21T06:05:00Z');
     assert.equal(d.collector.analytics?.state, 'refused');
+  });
+});
+
+/**
+ * AUN cost-containers: every line of the 2026-12-01 bill on Costs. Containers (CPU, memory, disk,
+ * egress per region) and Workers AI Neurons are lines of the Cloudflare bill, billed after the
+ * account's included usage; the whole account's billable usage (Billing Read) shows beside ours.
+ */
+describe('containers, Workers AI and the whole account on Costs', () => {
+  const NOW = new Date('2026-12-01T21:40:00Z');
+  const LAST = new Date('2026-11-30T21:40:00Z');
+
+  async function seedContainers(db: D1Database, month = '2026-11', days = 30) {
+    // The bill's month: 1.6775M vCPU-s, 6.586M GiB-s, 10.98M GB-s, 441.34 GB + 42.74 GB egress, spread over production and QA
+    for (let d = 1; d <= days; d++) {
+      const day = `${month}-${String(d).padStart(2, '0')}`;
+      const put = (app: string, env: string, share: number) =>
+        db.prepare(
+          `INSERT INTO container_usage_daily (day, app, env, vcpu_s, memory_gib_s, disk_gb_s, egress_na_eu_gb, egress_oc_kr_tw_gb, egress_other_gb, cost_usd, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'x')`,
+        ).bind(day, app, env, (1_677_500 / days) * share, (6_586_000 / days) * share, (10.98e6 / days) * share, (441.34 / days) * share, (42.74 / days) * share, 1.8 * share).run();
+      await put('al-ummah-media-transcoder', 'production', 0.75);
+      await put('al-ummah-media-transcoder-qa', 'qa', 0.25);
+    }
+  }
+
+  it('containers are billed lines after the account’s included seconds, and their own budget part (not counted twice)', async () => {
+    const db = costsD1();
+    await seedContainers(db);
+    const d = await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1() } as never, LAST);
+    const line = (k: string) => d.cloudflare.lines.find((l) => l.key === k)!;
+    // The bill's three Containers charges: $33.10, $16.24, $0.72 (25 GiB-h, 375 vCPU-min, 200 GB-h included)
+    assert.ok(Math.abs(line('containers_vcpu_s').used - 1_677_500) < 1e-3);
+    assert.equal(line('containers_vcpu_s').cost, 33.1);
+    assert.equal(line('containers_memory_gib_s').cost, 16.24);
+    assert.equal(line('containers_disk_gb_s').cost, 0.72);
+    assert.equal(line('containers_vcpu_s').included, 22_500);
+    // Egress within its free 1 TB / 500 GB: listed at $0.00 with how far through the allowance it is
+    assert.equal(line('containers_egress_na_eu_gb').cost, 0);
+    assert.ok(Math.abs(line('containers_egress_na_eu_gb').used - 441.34) < 1e-6);
+    assert.equal(line('containers_egress_na_eu_gb').included, 1000);
+    assert.equal(line('containers_egress_other_gb').included, 500);
+    // The budget's containers part is the billed figure; the Cloudflare part leaves containers out
+    assert.equal(d.budget.parts.containers.mtd, 50.06);
+    assert.equal(d.budget.parts.cloudflare.mtd, 0);
+    // Per application and env, at list price
+    assert.deepEqual(d.containers.apps.map((a) => `${a.app}:${a.env}`), ['al-ummah-media-transcoder:production', 'al-ummah-media-transcoder-qa:qa']);
+    assert.ok(Math.abs(d.containers.apps[0]!.egressGb.na_eu - 441.34 * 0.75) < 1e-6);
+    assert.equal(d.containers.apps[0]!.listUsd, 40.5);
+  });
+
+  it('every meter of the bill is listed, the $0.00 ones too, and the new Durable Objects lines are fed', async () => {
+    const db = costsD1();
+    await db.prepare("INSERT INTO ops_daily (day, resource_id, kind, env, name, requests, reads, writes, deletes, rows_read, rows_written, gb_seconds, cost_usd, updated_at) VALUES ('2026-11-30', 'do:videos:RealtimeHub', 'do', 'production', 'RealtimeHub', 741870, 1062390, 357690, 25970, 192020, 149350, 92450, 0.2, 'x')").run();
+    await db.prepare("INSERT INTO ops_daily (day, resource_id, kind, env, name, requests, image_transforms, cost_usd, updated_at) VALUES ('2026-11-30', 'worker:al-ummah-now-production', 'worker', 'production', 'al-ummah-now-production', 10, 19, 0.01, 'x')").run();
+    const d = await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1() } as never, LAST);
+    const keys = d.cloudflare.lines.map((l) => l.key);
+    for (const k of Object.keys(CF_METERS)) assert.ok(keys.includes(k as never), k);
+    const line = (k: string) => d.cloudflare.lines.find((l) => l.key === k)!;
+    assert.equal(line('do_storage_deletes').used, 25_970);
+    assert.equal(line('do_rows_read').used, 192_020);
+    assert.equal(line('do_rows_written').used, 149_350);
+    assert.equal(line('do_storage_reads').cost, 0.2);
+    assert.equal(line('images_transformations').used, 19);
+    assert.equal(line('images_transformations').source, 'measured');
+    assert.equal(line('artifacts_operations').source, 'none');
+  });
+
+  it('Workers AI Neurons come from what our code ran, billed per day past 10,000 a day, as the ai budget part', async () => {
+    const db = costsD1();
+    const reports = sqliteD1();
+    await reports.prepare("INSERT INTO ai_usage_daily (day, model, feature, calls, neurons, usd) VALUES ('2026-11-29', '@cf/openai/whisper', 'captions', 3, 60000, 0.66), ('2026-11-30', '@cf/meta/llama', 'categorize', 2, 5000, 0.055)").run();
+    const d = await costsDashboard({ COSTS_DB: db, REPORTS_DB: reports } as never, LAST);
+    const ai = d.cloudflare.lines.find((l) => l.key === 'workers_ai_neurons')!;
+    assert.equal(ai.used, 65_000);
+    assert.equal(ai.perDay, true);
+    assert.equal(ai.included, 300_000);
+    // 65K in the month is far under 300K, but the 29th used 60K: 50K past that day's 10K bills $0.55
+    assert.equal(ai.cost, 0.55);
+    assert.equal(d.budget.parts.ai.mtd, 0.55);
+  });
+
+  it('the whole account beside ours, when the token reads billing; plainly says so when it does not', async () => {
+    const db = costsD1();
+    await seedContainers(db);
+    const none = await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1() } as never, LAST);
+    assert.equal(none.cloudflare.account.access, 'unknown');
+    assert.ok(none.cloudflare.lines.every((l) => l.account === null));
+    await db.prepare("INSERT INTO cost_settings (key, value, updated_at) VALUES ('account_usage', ?, 'x')").bind(JSON.stringify({ access: 'no_billing_read', at: '2026-11-30T21:10:00Z' })).run();
+    assert.equal((await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1() } as never, LAST)).cloudflare.account.access, 'no_billing_read');
+    await db.prepare("UPDATE cost_settings SET value = ? WHERE key = 'account_usage'").bind(JSON.stringify({ access: 'ok', at: '2026-11-30T21:10:00Z' })).run();
+    const put = (day: string, id: string, name: string, meter: string | null, q: number, unit: string | null = null) =>
+      db.prepare("INSERT INTO cf_account_usage_daily (day, metric_id, metric_name, meter, quantity, unit, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'x')").bind(day, id, name, meter, q, unit).run();
+    await put('2026-11-10', 'm1', 'Container Egress, North America + Europe', 'containers_egress_na_eu_gb', 300);
+    await put('2026-11-20', 'm1', 'Container Egress, North America + Europe', 'containers_egress_na_eu_gb', 145);
+    await put('2026-11-20', 'm2', 'Browser Run', 'browser_hours', 1.4);
+    await put('2026-11-20', 'm3', 'Stream Minutes Delivered', null, 30, 'Minutes');
+    await put('2026-10-31', 'm1', 'Container Egress, North America + Europe', 'containers_egress_na_eu_gb', 999);
+    const d = await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1() } as never, LAST);
+    const egress = d.cloudflare.lines.find((l) => l.key === 'containers_egress_na_eu_gb')!;
+    // The month's account total, last month left out; ours 441.34, other projects 3.66 GB
+    assert.equal(egress.account, 445);
+    assert.equal(d.cloudflare.lines.find((l) => l.key === 'browser_hours')!.account, 1.4);
+    // A meter Cloudflare reported nothing for reads as 0 for the account, not unknown
+    assert.equal(d.cloudflare.lines.find((l) => l.key === 'kv_reads')!.account, 0);
+    assert.deepEqual(d.cloudflare.account.other, [{ name: 'Stream Minutes Delivered', quantity: 30, unit: 'Minutes' }]);
+  });
+
+  it('a free allowance 80% used, or projected to bill, opens one alert per meter and month', () => {
+    const lines = [
+      { key: 'containers_egress_na_eu_gb' as const, used: 850, included: 1000, projectedCost: 0, account: true, billed: true },
+      { key: 'kv_reads' as const, used: 1.09e6, included: 10e6, projectedCost: 0, account: true, billed: true },
+      { key: 'do_requests' as const, used: 741_870, included: 1e6, projectedCost: 0.15, account: false, billed: true },
+      { key: 'workers_cpu_ms' as const, used: 100e6, included: 30e6, projectedCost: 1.42, account: true, billed: true },
+      { key: 'analytics_engine_writes' as const, used: 9e6, included: 10e6, projectedCost: 0, account: true, billed: false },
+    ];
+    const alerts = allowanceAlerts(lines, '2026-11');
+    assert.deepEqual(alerts.map((a) => a.key), ['ops-cost:allowance:2026-11:containers_egress_na_eu_gb', 'ops-cost:allowance:2026-11:do_requests']);
+    assert.equal(alerts[0]!.kind, 'budget');
+    assert.equal(alerts[0]!.data.type, 'allowance');
+  });
+
+  it('the allowance email names the line in each language, Arabic numbers never grouped', () => {
+    const payload = { type: 'allowance' as const, month: '2026-11', meter: 'containers_egress_na_eu_gb' as const, used: 1234.5, included: 1000 * 2, share: 0.6172, projectedCost: 0, account: true };
+    const en = renderCostEmail({ to: 'a@example.com', locale: 'en', payload });
+    assert.match(en.subject, /61% of the free Containers egress, North America and Europe used/);
+    assert.match(en.text, /whole Cloudflare account/);
+    const ar = renderCostEmail({ to: 'a@example.com', locale: 'ar', payload });
+    assert.match(ar.subject, /بيانات الحاويات الصادرة، أمريكا الشمالية وأوروبا/);
+    assert.ok(ar.text.includes('١٢٣٤٫٥'), ar.text);
+    assert.ok(!/[٬,]\d|٬/.test(ar.text.replace(/[A-Za-z@.:/]+/g, '')), 'no grouping in Arabic');
+  });
+
+  it('the token test treats Billing Read as optional: without it the token still passes, and says what the account totals need', async () => {
+    const r = await testCloudflare(CF_TOKEN, 'acc', cloudflareFetch({ deny: ['billing'] }));
+    assert.equal(r.ok, true);
+    assert.equal(r.code, 'cf_ok_no_billing');
+    assert.match(r.message, /Billing > Read/);
+    assert.equal((await testCloudflare(CF_TOKEN, 'acc', cloudflareFetch({ deny: ['billing', 'containers'] }))).code, 'cf_partial');
+  });
+
+  it('a transcoder’s spend jump is caught like any other driver', async () => {
+    const db = costsD1();
+    for (let d = 20; d <= 30; d++) {
+      const cost = d === 30 ? 25 : 1;
+      await db.prepare("INSERT INTO container_usage_daily (day, app, env, cost_usd, updated_at) VALUES (?, 'al-ummah-media-transcoder', 'production', ?, 'x')").bind(`2026-11-${d}`, cost).run();
+    }
+    const days = await loadContainerResourceDays({ COSTS_DB: db }, '2026-11-01');
+    const spikes = findSpikes(days, NOW);
+    assert.ok(spikes.some((s) => s.key === 'ops-cost:spike:production:container:al-ummah-media-transcoder' && s.cost === 25), JSON.stringify(spikes));
   });
 });

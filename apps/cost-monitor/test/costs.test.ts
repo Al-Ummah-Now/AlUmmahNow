@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { sealCostCredential, openCostCredential, type CostProvider } from '@al-ummah/shared-types';
 import { sqliteD1 } from './d1-sqlite';
 import { cloudflareToken, storedCredential } from '../src/credentials';
-import { bunnyDayRow, countResendEmails, fetchContainers, priceContainers, resendDayRow, BUNNY_BILLING_URL, RESEND_EMAILS_URL } from '../src/products';
+import { accountUsageRows, bunnyDayRow, containerAppDays, countResendEmails, fetchAccountUsage, fetchContainers, priceContainers, resendDayRow, BUNNY_BILLING_URL, RESEND_EMAILS_URL } from '../src/products';
 import { GRAPHQL_URL } from '../src/graphql';
 import { CF_API } from '../src/discover';
 import { backoffSeconds, consumeJobs, handleJob, isCostJob, isCredentialRefusal, jobKey, MAX_ATTEMPTS, refusedKey, plannedJobs, planJobs, runProductJob, type CostJob, type JobsEnv } from '../src/jobs';
@@ -42,8 +42,9 @@ function jobsEnv(extra: Partial<JobsEnv> = {}): JobsEnv & { posted: Record<strin
 }
 
 /** Routes requests to the fixtures; records error-ingest posts. */
-function apiFetch(env: { posted: Record<string, unknown>[] }, opts: { bunnyStatus?: number; containersStatus?: number } = {}): typeof fetch & { calls: string[] } {
+function apiFetch(env: { posted: Record<string, unknown>[] }, opts: { bunnyStatus?: number; containersStatus?: number; billingStatus?: number } = {}): typeof fetch & { calls: string[]; bodies: string[] } {
   const calls: string[] = [];
+  const bodies: string[] = [];
   const f = (async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     calls.push(url);
@@ -52,7 +53,13 @@ function apiFetch(env: { posted: Record<string, unknown>[] }, opts: { bunnyStatu
       assert.equal(h.get('Authorization'), 'Bearer cf-admin-token-abcdefghijklmnop');
       return new Response(fixture('containers-apps.json'), { status: opts.containersStatus ?? 200 });
     }
-    if (url === GRAPHQL_URL) return new Response(fixture('containers-usage.json'), { status: 200 });
+    if (url === GRAPHQL_URL) {
+      bodies.push(String(init?.body));
+      return new Response(fixture('containers-usage.json'), { status: 200 });
+    }
+    if (url.startsWith(`${CF_API}/accounts/${ACCOUNT}/billable/usage?`)) {
+      return new Response(opts.billingStatus && opts.billingStatus !== 200 ? '{"success":false}' : fixture('billable-usage.json'), { status: opts.billingStatus ?? 200 });
+    }
     if (url === BUNNY_BILLING_URL) {
       assert.equal(h.get('AccessKey'), 'bunny-account-key-0123456789abcdef');
       return new Response(opts.bunnyStatus && opts.bunnyStatus !== 200 ? '{}' : fixture('bunny-billing.json'), { status: opts.bunnyStatus ?? 200 });
@@ -65,8 +72,9 @@ function apiFetch(env: { posted: Record<string, unknown>[] }, opts: { bunnyStatu
       return new Response('{}', { status: 202 });
     }
     return new Response('not found', { status: 404 });
-  }) as typeof fetch & { calls: string[] };
+  }) as typeof fetch & { calls: string[]; bodies: string[] };
   f.calls = calls;
+  f.bodies = bodies;
   return f;
 }
 
@@ -98,21 +106,75 @@ describe('credentials', () => {
 });
 
 describe('products', () => {
-  it('prices our containers per env from the billing dataset and drops other projects', async () => {
+  it('prices our containers per application and env from the billing dataset, egress included, and drops other projects', async () => {
     const env = jobsEnv();
-    const rows = await fetchContainers('cf-admin-token-abcdefghijklmnop', ACCOUNT, '2026-11-13', ['production', 'qa'], apiFetch(env));
+    const f = apiFetch(env);
+    const { apps, rows } = await fetchContainers('cf-admin-token-abcdefghijklmnop', ACCOUNT, '2026-11-13', ['production', 'qa'], f);
+    // The usage query asks only for our applications (the account is shared)
+    const vars = JSON.parse(f.bodies[0]!).variables as { apps: string[] };
+    assert.deepEqual(vars.apps.sort(), ['a1b2c3d4-0000-4000-8000-000000000001', 'a1b2c3d4-0000-4000-8000-000000000002']);
+    const byApp = Object.fromEntries(apps.map((a) => [a.app, a]));
+    assert.deepEqual(Object.keys(byApp).sort(), ['al-ummah-media-transcoder', 'al-ummah-media-transcoder-qa']);
+    const prod = byApp['al-ummah-media-transcoder']!;
+    assert.equal(prod.env, 'production');
+    assert.equal(prod.vcpuS, 1200);
+    assert.equal(prod.memoryGibS, 1440);
+    assert.equal(prod.diskGbS, 2000);
+    // 4 GB sent from Ashburn (North America and Europe), 1 GB from Singapore (everywhere else)
+    assert.deepEqual(prod.egressGb, { na_eu: 4, oc_kr_tw: 0, other: 1 });
+    // 1200 vCPU-s × 0.00002 + 1440 GiB-s × 0.0000025 + 2000 GB-s × 0.00000007 + 4 GB × 0.025 + 1 GB × 0.04
+    assert.equal(prod.cost, 0.16774);
     const byEnv = Object.fromEntries(rows.map((r) => [r.env, r]));
     assert.deepEqual(Object.keys(byEnv).sort(), ['production', 'qa']);
-    // 1440 GiB-s × 0.0000025 + 1200 vCPU-s × 0.00002 + 2000 GB-s × 0.00000007
-    assert.equal(byEnv.production.cost, 0.02774);
-    assert.equal(byEnv.qa.cost, 0.006935);
-    assert.equal(byEnv.production.quantity, 1200);
-    assert.equal(priceContainers('2026-11-14', [], new Map()).length, 0);
+    assert.equal(byEnv.production!.cost, 0.16774);
+    assert.equal(byEnv.qa!.cost, 0.019435);
+    assert.equal(byEnv.production!.quantity, 1200);
+    assert.equal(priceContainers('2026-11-14', []).length, 0);
+    assert.equal(containerAppDays('2026-11-14', [], new Map()).length, 0);
   });
 
-  it('a token without Containers access gives no rows instead of failing', async () => {
+  it('a token without Containers Read is a refusal naming the permission, not $0 for the biggest bill line', async () => {
     const env = jobsEnv();
-    assert.deepEqual(await fetchContainers('cf-admin-token-abcdefghijklmnop', ACCOUNT, '2026-11-13', ['qa'], apiFetch(env, { containersStatus: 403 })), []);
+    await store(env.COSTS_DB, 'cloudflare', 'cf-admin-token-abcdefghijklmnop');
+    const now = new Date('2026-11-14T10:10:00Z');
+    const out = await runProductJob({ v: 1, job: 'containers', at: now.toISOString(), day: '2026-11-13' }, env, apiFetch(env, { containersStatus: 403 }), now);
+    assert.equal(out.status, 'failed');
+    assert.equal(out.permanent, true);
+    assert.match(out.detail!, /Containers Read/);
+    assert.equal(isCredentialRefusal(out.detail), true);
+  });
+
+  it("reads the whole account's billable usage per day and metric, in the meters' units", async () => {
+    const rows = await fetchAccountUsage('cf-admin-token-abcdefghijklmnop', ACCOUNT, '2026-11-01', '2026-11-13', apiFetch(jobsEnv()));
+    const by = Object.fromEntries(rows!.map((r) => [r.metricName, r]));
+    assert.equal(by['Container vCPU']!.meter, 'containers_vcpu_s');
+    assert.equal(by['Container vCPU']!.quantity, 56000);
+    // 61 GiB-hours = 219,600 GiB-seconds
+    assert.equal(by['Container Memory']!.quantity, 219_600);
+    assert.equal(by['Container Egress, North America + Europe']!.meter, 'containers_egress_na_eu_gb');
+    assert.equal(by['Regular Twitch Neurons']!.meter, 'workers_ai_neurons');
+    // Two records of one metric on one day add up
+    assert.equal(by['Workers Standard Requests']!.quantity, 150_000);
+    // A line the model does not know is kept, as Cloudflare states it
+    assert.equal(by['Stream Minutes Delivered']!.meter, null);
+    assert.equal(by['Stream Minutes Delivered']!.unit, 'Minutes');
+    assert.equal(accountUsageRows([{ ChargePeriodStart: 'yesterday', ConsumedQuantity: 1, x_BillableMetricName: 'KV Reads' }]).length, 0);
+  });
+
+  it('a token without Billing Read skips the account totals and records why; with it the rows are stored', async () => {
+    const env = jobsEnv();
+    await store(env.COSTS_DB, 'cloudflare', 'cf-admin-token-abcdefghijklmnop');
+    const now = new Date('2026-11-13T10:10:00Z');
+    const job: CostJob = { v: 1, job: 'account', at: now.toISOString(), day: '2026-11-13' };
+    const refused = await runProductJob(job, env, apiFetch(env, { billingStatus: 403 }), now);
+    assert.equal(refused.status, 'skipped');
+    assert.match(refused.detail!, /Billing > Read/);
+    const access = await env.COSTS_DB.prepare("SELECT value FROM cost_settings WHERE key = 'account_usage'").first<{ value: string }>();
+    assert.equal(JSON.parse(access!.value).access, 'no_billing_read');
+    for (let i = 0; i < 2; i++) assert.equal((await runProductJob(job, env, apiFetch(env), now)).status, 'ok');
+    const stored = (await env.COSTS_DB.prepare('SELECT meter, quantity FROM cf_account_usage_daily ORDER BY metric_id').all<{ meter: string | null; quantity: number }>()).results;
+    assert.equal(stored.length, 6);
+    assert.equal(JSON.parse((await env.COSTS_DB.prepare("SELECT value FROM cost_settings WHERE key = 'account_usage'").first<{ value: string }>())!.value).access, 'ok');
   });
 
   it("splits Bunny's month-to-date charges into days that add up to Bunny's figure", () => {
@@ -133,10 +195,10 @@ describe('products', () => {
 });
 
 describe('jobs', () => {
-  it('the hourly cron plans collection, containers and Bunny; the daily one the final pass and Resend', () => {
+  it('the hourly cron plans collection, containers, Bunny and the account usage; the daily one the final pass and Resend', () => {
     const at = new Date('2026-11-14T03:30:00Z');
-    assert.deepEqual(plannedJobs('hourly', at).map((j) => `${j.job}:${j.day ?? ''}`), ['hourly:', 'containers:2026-11-14', 'bunny:2026-11-14']);
-    assert.deepEqual(plannedJobs('daily', at).map((j) => `${j.job}:${j.day ?? ''}`), ['daily:', 'containers:2026-11-13', 'bunny:2026-11-13', 'resend:2026-11-13', 'resend:2026-11-14']);
+    assert.deepEqual(plannedJobs('hourly', at).map((j) => `${j.job}:${j.day ?? ''}`), ['hourly:', 'containers:2026-11-14', 'bunny:2026-11-14', 'account:2026-11-14']);
+    assert.deepEqual(plannedJobs('daily', at).map((j) => `${j.job}:${j.day ?? ''}`), ['daily:', 'containers:2026-11-13', 'bunny:2026-11-13', 'resend:2026-11-13', 'resend:2026-11-14', 'account:2026-11-13']);
     for (const j of plannedJobs('daily', at)) assert.ok(isCostJob(j));
     assert.equal(isCostJob({ v: 1, job: 'rm -rf', at: 'x' }), false);
     assert.equal(isCostJob({ v: 1, job: ['hourly'], at: at.toISOString() }), false);
@@ -148,7 +210,7 @@ describe('jobs', () => {
     const sent: unknown[] = [];
     const env = jobsEnv({ COST_JOBS_QUEUE: { sendBatch: async (m) => void sent.push(...m) } });
     await planJobs('hourly', new Date('2026-11-14T05:10:00Z'), env, undefined, async () => assert.fail('must not run inline'));
-    assert.equal(sent.length, 3);
+    assert.equal(sent.length, 4);
   });
 
   it('with no keys at all every job is skipped, nothing is flagged', async () => {
@@ -178,7 +240,12 @@ describe('jobs', () => {
       assert.equal((await runProductJob(job('bunny', '2026-11-14'), env, f, now)).status, 'ok');
     }
     const rows = (await env.COSTS_DB.prepare('SELECT day, env, product, cost_usd FROM cost_product_daily ORDER BY product, env').all<{ product: string; env: string; cost_usd: number }>()).results;
-    assert.deepEqual(rows.map((r) => `${r.product}:${r.env}:${r.cost_usd}`), ['bunny:account:18.4321', 'containers:production:0.02774', 'containers:qa:0.006935']);
+    assert.deepEqual(rows.map((r) => `${r.product}:${r.env}:${r.cost_usd}`), ['bunny:account:18.4321', 'containers:production:0.16774', 'containers:qa:0.019435']);
+    const apps = (await env.COSTS_DB.prepare('SELECT app, env, vcpu_s, memory_gib_s, disk_gb_s, egress_na_eu_gb, egress_other_gb, cost_usd FROM container_usage_daily ORDER BY app').all<Record<string, number | string>>()).results;
+    assert.deepEqual(apps.map((a) => `${a.app}:${a.env}:${a.vcpu_s}:${a.memory_gib_s}:${a.disk_gb_s}:${a.egress_na_eu_gb}:${a.egress_other_gb}:${a.cost_usd}`), [
+      'al-ummah-media-transcoder:production:1200:1440:2000:4:1:0.16774',
+      'al-ummah-media-transcoder-qa:qa:300:360:500:0.5:0:0.019435',
+    ]);
   });
 
   it('a retryable failure retries with backoff, the last attempt flags the Errors page with Retry', async () => {
@@ -283,5 +350,29 @@ describe('jobs', () => {
     assert.deepEqual(seen, ['ack']);
     await flush(env);
     assert.match(String((env.posted[0] as { events: { message: string }[] }).events[0]!.message), /dead-lettered/);
+  });
+});
+
+describe('containers backfill', () => {
+  it('fetches the month’s earlier days that have a containers cost but no per-app rows, once', async () => {
+    const env = jobsEnv();
+    await store(env.COSTS_DB, 'cloudflare', 'cf-admin-token-abcdefghijklmnop');
+    // Collected before container_usage_daily: env totals only
+    for (const day of ['2026-11-11', '2026-11-12']) {
+      await env.COSTS_DB.prepare("INSERT INTO cost_product_daily (day, env, product, quantity, unit, cost_usd, source, updated_at) VALUES (?, 'production', 'containers', 1, 'vCPU-s', 0.5, 'cloudflare-graphql', 'x')").bind(day).run();
+    }
+    // The hourly pass for today leaves it to the daily pass
+    const hourly = apiFetch(env);
+    const today = new Date('2026-11-13T10:10:00Z');
+    assert.doesNotMatch((await runProductJob({ v: 1, job: 'containers', at: today.toISOString(), day: '2026-11-13' }, env, hourly, today)).detail!, /backfilled/);
+    assert.equal(hourly.bodies.length, 1);
+    const now = new Date('2026-11-14T03:30:00Z');
+    const f = apiFetch(env);
+    const out = await runProductJob({ v: 1, job: 'containers', at: now.toISOString(), day: '2026-11-13' }, env, f, now);
+    assert.equal(out.status, 'ok');
+    assert.match(out.detail!, /backfilled 2 day/);
+    // The fixture answers for the 13th only, so the earlier days stay as they were; the next run does not ask again for days now filled
+    const days = f.bodies.map((b) => (JSON.parse(b).variables as { s: string }).s.slice(0, 10));
+    assert.deepEqual(days, ['2026-11-13', '2026-11-11', '2026-11-12']);
   });
 });

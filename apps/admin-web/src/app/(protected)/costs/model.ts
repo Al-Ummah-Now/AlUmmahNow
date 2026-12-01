@@ -79,6 +79,7 @@ export const connectionActions = (state: CredentialState): boolean => state !== 
 /** Connection test codes admin-api stores (lib/costs.ts); each has a translated line. */
 export const TEST_CODES = [
   'cf_ok',
+  'cf_ok_no_billing',
   'cf_partial',
   'cf_no_analytics',
   'cf_invalid',
@@ -103,7 +104,7 @@ export function testCodeOf(message: string | null | undefined): TestCode | null 
 }
 
 /** Cloudflare listings the collector reads besides Account Analytics. */
-export const CF_LISTINGS = ['workers', 'd1', 'kv', 'r2', 'queues', 'containers'] as const;
+export const CF_LISTINGS = ['workers', 'd1', 'kv', 'r2', 'queues', 'containers', 'billing'] as const;
 export type CfListing = (typeof CF_LISTINGS)[number];
 
 /** The listings a partial Cloudflare token cannot read, from the test's checks (just run or stored). */

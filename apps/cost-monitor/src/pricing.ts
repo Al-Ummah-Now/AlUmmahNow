@@ -1,5 +1,6 @@
 /**
- * List prices (Workers Paid, 2026-11), USD. Estimates only: the account-level
+ * List prices (Workers Paid, 2026-12), USD; packages/shared-types cost-billing.ts holds the same
+ * prices with the account's allowances for the billed estimate. Estimates only: the account-level
  * included allowances are not subtracted per resource (the account is shared
  * with other projects; cost spec §3.4 covers "our share"), so these numbers
  * are an upper bound and are labelled "estimated" in the admin.
@@ -25,6 +26,13 @@ export const PRICES = {
   doGbSecondsPerMillion: 12.5,
   doStorageReadUnitsPerMillion: 0.2,
   doStorageWriteUnitsPerMillion: 1,
+  doStorageDeletesPerMillion: 1,
+  doRowsReadPerMillion: 0.001,
+  doRowsWrittenPerMillion: 1,
+  doStorageGbMonth: 0.2,
+  doSqlStorageGbMonth: 0.2,
+  /** Images binding transformations (unique, billable). */
+  imageTransformsPerThousand: 0.5,
   /** Workers Logs events (an invocation log plus each console line). */
   logEventsPerMillion: 0.6,
   /** Requests of Workers with Logpush on (Workers Trace Events Logpush). */
@@ -50,6 +58,11 @@ export interface DayUsage {
   cpu_ms?: number | null;
   log_events?: number | null;
   logpush_requests?: number | null;
+  rows_read?: number | null;
+  rows_written?: number | null;
+  deletes?: number | null;
+  sql_stored_bytes?: number | null;
+  image_transforms?: number | null;
 }
 
 /** Estimated cost of one resource for one day. */
@@ -62,6 +75,7 @@ export function dayCost(kind: ResourceKind, u: DayUsage): number {
       const cpuMs = typeof u.cpu_ms === 'number' && Number.isFinite(u.cpu_ms) ? u.cpu_ms : (n(u.requests) * n(u.cpu_p50)) / 1000;
       usd += (cpuMs / 1e6) * PRICES.workerCpuMsPerMillion;
       usd += (n(u.log_events) / 1e6) * PRICES.logEventsPerMillion + (n(u.logpush_requests) / 1e6) * PRICES.logpushRequestsPerMillion;
+      usd += (n(u.image_transforms) / 1000) * PRICES.imageTransformsPerThousand;
       break;
     }
     case 'd1':
@@ -82,6 +96,9 @@ export function dayCost(kind: ResourceKind, u: DayUsage): number {
     case 'do':
       usd += (n(u.requests) / 1e6) * PRICES.doRequestsPerMillion + (n(u.gb_seconds) / 1e6) * PRICES.doGbSecondsPerMillion;
       usd += (n(u.reads) / 1e6) * PRICES.doStorageReadUnitsPerMillion + (n(u.writes) / 1e6) * PRICES.doStorageWriteUnitsPerMillion;
+      usd += (n(u.deletes) / 1e6) * PRICES.doStorageDeletesPerMillion;
+      usd += (n(u.rows_read) / 1e6) * PRICES.doRowsReadPerMillion + (n(u.rows_written) / 1e6) * PRICES.doRowsWrittenPerMillion;
+      usd += ((n(u.stored_bytes) / GB) * PRICES.doStorageGbMonth + (n(u.sql_stored_bytes) / GB) * PRICES.doSqlStorageGbMonth) / DAYS_PER_MONTH;
       break;
   }
   return Math.round(usd * 1e6) / 1e6;

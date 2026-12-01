@@ -16,11 +16,11 @@
 import { parseCostAlertSettings, reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
 import { cloudflareToken, recordCollectorState, storedCredential, type CredentialEnv } from './credentials';
 import { parseEnvs } from './manifest';
-import { bunnyDayRow, countResendEmails, fetchBunnyMonthCharges, fetchContainers, monthBefore, ProductFetchError, resendDayRow, upsertProductRows } from './products';
+import { bunnyDayRow, countResendEmails, fetchAccountUsage, fetchBunnyMonthCharges, fetchContainers, monthBefore, ProductFetchError, resendDayRow, upsertAccountUsage, upsertContainerDays, upsertProductRows } from './products';
 import { logger } from './logger';
 
 export const COST_JOB_VERSION = 1;
-export const COST_JOB_KINDS = ['hourly', 'daily', 'containers', 'bunny', 'resend'] as const;
+export const COST_JOB_KINDS = ['hourly', 'daily', 'containers', 'bunny', 'resend', 'account'] as const;
 export type CostJobKind = (typeof COST_JOB_KINDS)[number];
 
 export interface CostJob {
@@ -79,8 +79,8 @@ const daysBefore = (d: Date, n: number) => dayOf(new Date(d.getTime() - n * 86_4
 export function plannedJobs(cron: 'hourly' | 'daily', at: Date): CostJob[] {
   const iso = at.toISOString();
   const job = (kind: CostJobKind, day?: string): CostJob => ({ v: COST_JOB_VERSION, job: kind, at: iso, ...(day ? { day } : {}) });
-  if (cron === 'hourly') return [job('hourly'), job('containers', dayOf(at)), job('bunny', dayOf(at))];
-  return [job('daily'), job('containers', daysBefore(at, 1)), job('bunny', daysBefore(at, 1)), job('resend', daysBefore(at, 1)), job('resend', dayOf(at))];
+  if (cron === 'hourly') return [job('hourly'), job('containers', dayOf(at)), job('bunny', dayOf(at)), job('account', dayOf(at))];
+  return [job('daily'), job('containers', daysBefore(at, 1)), job('bunny', daysBefore(at, 1)), job('resend', daysBefore(at, 1)), job('resend', dayOf(at)), job('account', daysBefore(at, 1))];
 }
 
 export interface JobsEnv extends CredentialEnv, ErrorReporterEnv {
@@ -116,8 +116,33 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
         if (error instanceof ProductFetchError && error.status === 429 && day === dayOf(now)) return { status: 'skipped', detail: 'Containers API rate-limited; next hour' };
         throw error;
       }
-      await upsertProductRows(env.COSTS_DB, rows, now);
-      return { status: 'ok', rows: rows.length, detail: `token ${source}` };
+      await upsertContainerDays(env.COSTS_DB, rows.apps, now);
+      await upsertProductRows(env.COSTS_DB, rows.rows, now);
+      // Days of the month collected before per-app rows existed: fetched once, so the month's
+      // Containers lines (and their allowances) count the whole month, not just the days since
+      let backfilled = 0;
+      // (the daily pass only: a day Cloudflare no longer has is asked for at most once a day)
+      for (const earlier of day === dayOf(now) ? [] : await containerDaysToBackfill(env.COSTS_DB, day)) {
+        const more = await fetchContainers(token, env.CLOUDFLARE_ACCOUNT_ID, earlier, parseEnvs(env.COLLECT_ENVS), fetchImpl);
+        await upsertContainerDays(env.COSTS_DB, more.apps, now);
+        await upsertProductRows(env.COSTS_DB, more.rows, now);
+        backfilled++;
+      }
+      return { status: 'ok', rows: rows.apps.length + rows.rows.length, detail: `token ${source}${backfilled ? `; backfilled ${backfilled} day(s)` : ''}` };
+    }
+    if (job.job === 'account') {
+      // The whole account's billable usage, month to date (other projects on the account included)
+      const { token } = await cloudflareToken(env);
+      if (!token || !env.CLOUDFLARE_ACCOUNT_ID) return { status: 'skipped', detail: 'no Cloudflare token' };
+      const rows = await fetchAccountUsage(token, env.CLOUDFLARE_ACCOUNT_ID, `${day.slice(0, 7)}-01`, day, fetchImpl);
+      // Optional: a token without Billing Read keeps the page on our own usage, never a failure
+      if (rows === null) {
+        await recordAccountUsageAccess(env.COSTS_DB, false, now);
+        return { status: 'skipped', detail: ACCOUNT_USAGE_NO_ACCESS };
+      }
+      await recordAccountUsageAccess(env.COSTS_DB, true, now);
+      await upsertAccountUsage(env.COSTS_DB, rows, now);
+      return { status: 'ok', rows: rows.length };
     }
     if (job.job === 'bunny') {
       const key = await storedCredential(env, 'bunny');
@@ -156,12 +181,38 @@ async function recordRun(db: D1Database, job: CostJob, outcome: JobOutcome, atte
   }
 }
 
+/** The month's days before `day` with a containers cost but no per-app rows (collected before container_usage_daily). */
+export async function containerDaysToBackfill(db: D1Database, day: string): Promise<string[]> {
+  const rows = (await db
+    .prepare(
+      `SELECT DISTINCT p.day AS day FROM cost_product_daily p
+       WHERE p.product = 'containers' AND p.day >= ? AND p.day < ? AND p.cost_usd > 0
+         AND NOT EXISTS (SELECT 1 FROM container_usage_daily c WHERE c.day = p.day)
+       ORDER BY p.day LIMIT 31`,
+    )
+    .bind(`${day.slice(0, 7)}-01`, day)
+    .all<{ day: string }>()).results ?? [];
+  return rows.map((r) => r.day);
+}
+
+/** Why the account totals are missing, as the job run and the Costs page say it. */
+export const ACCOUNT_USAGE_NO_ACCESS = 'the token cannot read billing (needs Account > Billing > Read)';
+
+/** cost_settings 'account_usage': whether the token may read the account's billable usage, and when that was seen. */
+async function recordAccountUsageAccess(db: D1Database, ok: boolean, now: Date): Promise<void> {
+  await db
+    .prepare("INSERT INTO cost_settings (key, value, updated_by, updated_at) VALUES ('account_usage', ?, 'cost-monitor', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at")
+    .bind(JSON.stringify({ access: ok ? 'ok' : 'no_billing_read', at: now.toISOString() }), now.toISOString())
+    .run();
+}
+
 const TITLES: Record<CostJobKind, string> = {
   hourly: 'Cost collection failed',
   daily: 'Daily cost rollup failed',
   containers: 'Containers usage could not be collected',
   bunny: 'Bunny costs could not be collected',
   resend: 'Resend usage could not be collected',
+  account: 'Cloudflare account usage could not be collected',
 };
 
 /** Flags a job that gave up on the Errors page, with Retry (admin-api builtin "cost-job"). */

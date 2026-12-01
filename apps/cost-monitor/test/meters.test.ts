@@ -91,3 +91,47 @@ describe('rollup and list price with the new meters', () => {
     assert.equal(dayCost('worker', { requests: 1e6, cpu_p50: 2000 }), Math.round((0.3 + 2 * 0.02) * 1e6) / 1e6);
   });
 });
+
+describe('the rest of the bill: Durable Objects SQLite rows, deletes, stored data; Images', () => {
+  it('collects DO rows read/written, delete requests, both stored sizes, and our Workers’ image transformations', async () => {
+    const dobj: Resource = { id: 'do:videos:RealtimeHub', kind: 'do', env: 'production', name: 'RealtimeHub', cfId: 'ns-ours' };
+    const web = manifestFor(['production']).find((r) => r.name === 'al-ummah-now-production')!;
+    const index = new ManifestIndex([dobj, web]);
+    const { rows, dropped } = normalize(
+      {
+        doPeriodic: [{ dimensions: { namespaceId: 'ns-ours', datetimeHour: HOUR }, sum: { activeTime: 0, storageReadUnits: 10, storageWriteUnits: 4, storageDeletes: 3, rowsRead: 900, rowsWritten: 70, inboundWebsocketMsgCount: 0 } }],
+        doStorage: [{ dimensions: { namespaceIds: ['ns-other', 'ns-ours'], datetimeHour: HOUR }, max: { storedBytes: 2048 } }],
+        doSqlStorage: [
+          { dimensions: { namespaceId: 'ns-ours', datetimeHour: HOUR }, max: { storedBytes: 4096 } },
+          { dimensions: { namespaceId: 'ns-other', datetimeHour: HOUR }, max: { storedBytes: 1e12 } },
+        ],
+        images: [{ dimensions: { scriptName: 'al-ummah-now-production', datetimeHour: HOUR }, sum: { billableEventCount: 19 } }],
+      },
+      index,
+    );
+    const d = rows.find((r) => r.resource.id === dobj.id)!.values;
+    assert.equal(d.rows_read, 900);
+    assert.equal(d.rows_written, 70);
+    assert.equal(d.deletes, 3);
+    assert.equal(d.stored_bytes, 2048);
+    assert.equal(d.sql_stored_bytes, 4096);
+    assert.equal(rows.find((r) => r.resource.id === web.id)!.values.image_transforms, 19);
+    assert.equal(dropped, 1, 'the other project’s SQL storage is dropped');
+
+    const db = sqliteD1();
+    await upsertHourly(db, rows, new Date(HOUR));
+    await rollupDay(db, '2026-11-21', new Date(HOUR));
+    const day = (await db.prepare('SELECT * FROM ops_daily WHERE resource_id = ?').bind(dobj.id).first<Record<string, number>>())!;
+    assert.equal(day.rows_read, 900);
+    assert.equal(day.deletes, 3);
+    assert.equal(day.sql_stored_bytes, 4096);
+  });
+
+  it('prices the new DO meters and image transformations at list', () => {
+    const GB = 1024 ** 3;
+    assert.equal(dayCost('do', { deletes: 1e6 }), 1);
+    assert.equal(dayCost('do', { rows_read: 1e9, rows_written: 1e6 }), 2);
+    assert.equal(dayCost('do', { sql_stored_bytes: 30 * GB }), 0.2);
+    assert.equal(dayCost('worker', { image_transforms: 1000 }), 0.5);
+  });
+});

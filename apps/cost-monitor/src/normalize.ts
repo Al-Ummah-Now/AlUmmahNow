@@ -31,6 +31,15 @@ export const METRICS = [
   'log_events',
   /** Requests of Workers with Logpush on. */
   'logpush_requests',
+  /** Durable Objects, SQLite backend: rows read and written. */
+  'rows_read',
+  'rows_written',
+  /** Durable Objects, key-value backend: delete requests. */
+  'deletes',
+  /** Durable Objects SQL stored data (stored_bytes is the key-value backend's). */
+  'sql_stored_bytes',
+  /** Images binding transformations of a Worker (billable events). */
+  'image_transforms',
 ] as const;
 export type Metric = (typeof METRICS)[number];
 
@@ -196,6 +205,23 @@ export function normalize(data: OpsResponse, index: ManifestIndex): NormalizeRes
     add(r, 'gb_seconds', (g.sum.activeTime / 1e6) * DO_GB_PER_OBJECT);
     add(r, 'reads', g.sum.storageReadUnits);
     add(r, 'writes', g.sum.storageWriteUnits);
+    add(r, 'deletes', g.sum.storageDeletes);
+    add(r, 'rows_read', g.sum.rowsRead);
+    add(r, 'rows_written', g.sum.rowsWritten);
+  }
+  for (const g of data.doStorage ?? []) {
+    // A group may list several namespaces: its size goes to the first of ours (sizes are maxima, not sums)
+    const ns = (g.dimensions.namespaceIds ?? []).find((id) => index.find('do', id));
+    const r = row(ns ? index.find('do', ns) : undefined, g.dimensions.datetimeHour);
+    if (r) max(r, 'stored_bytes', g.max.storedBytes);
+  }
+  for (const g of data.doSqlStorage ?? []) {
+    const r = row(index.find('do', g.dimensions.namespaceId), g.dimensions.datetimeHour);
+    if (r) max(r, 'sql_stored_bytes', g.max.storedBytes);
+  }
+  for (const g of data.images ?? []) {
+    const r = row(index.find('worker', g.dimensions.scriptName), g.dimensions.datetimeHour);
+    if (r) add(r, 'image_transforms', g.sum.billableEventCount);
   }
   for (const g of data.doRequests ?? []) {
     const r = row(index.find('do', g.dimensions.namespaceId), g.dimensions.datetimeHour);
