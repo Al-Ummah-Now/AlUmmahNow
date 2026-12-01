@@ -43,9 +43,10 @@ export async function fetchChannelAccess(expectedUserId: string, signal?: AbortS
     throw report(new ChannelAccessError('network'));
   }
   if (response.status === 401) {
-    // The token expired between the token call and this one: one retry with a fresh token
+    // One retry with a fresh token: it may have expired between the token call and this one, or
+    // the API may have failed to check a valid one (#2199), so the same token is retried too
     const fresh = await fetchClientAuthInfo(true);
-    if (fresh.accessToken && fresh.accessToken !== auth.accessToken && (!fresh.userId || fresh.userId === expectedUserId)) {
+    if (fresh.accessToken && (!fresh.userId || fresh.userId === expectedUserId)) {
       response = await fetch(`${getApiUrl().replace(/\/$/, '')}/api/channels/access`, {
         headers: { Authorization: `Bearer ${fresh.accessToken}` },
         cache: 'no-store',
