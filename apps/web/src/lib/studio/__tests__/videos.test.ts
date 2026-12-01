@@ -61,8 +61,14 @@ describe('rowActions', () => {
   });
 
   it('offers a new upload for a failed upload', () => {
-    expect(rowActions('failed', 'owner', false, 'upload')).toEqual(['retryUpload', 'edit', 'delete']);
-    expect(rowActions('failed', 'owner', false, 'upload', false, false)).toEqual(['edit', 'delete']);
+    expect(rowActions('failed', 'owner', false, 'upload', false, true, false, 'upload_again')).toEqual(['retryUpload', 'edit', 'delete']);
+    expect(rowActions('failed', 'owner', false, 'upload', false, false, false, 'upload_again')).toEqual(['edit', 'delete']);
+  });
+
+  it('offers reprocessing from a stored original while new uploads are switched off', () => {
+    expect(rowActions('failed', 'editor', false, 'upload', false, false, false, 'process_again')).toEqual(['processAgain', 'edit', 'delete']);
+    expect(rowActions('failed', 'owner', false, 'upload', false, true, false, 'contact_team')).toEqual(['edit', 'delete']);
+    expect(rowActions('failed', 'moderator', false, 'upload', false, true, false, 'process_again')).toEqual([]);
   });
 
   it('offers to publish again for a failed scheduled publish', () => {

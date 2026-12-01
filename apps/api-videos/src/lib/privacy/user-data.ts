@@ -41,6 +41,7 @@
  *   reports/report:{entityId}:{reportId}:{reporterId}  reports filed by the user
  */
 
+import { anonymizeStudioRetries } from '../media/studio-reprocess';
 import { eraseTierHistory } from '../tierChanges';
 import { eraseCreatorTermsAcceptance, readCreatorTermsAcceptance } from '../creatorTerms';
 import { eraseUserSubscriptions, exportUserSubscriptions, subscriberChannelOf } from '../subscription-store';
@@ -1543,6 +1544,8 @@ export async function eraseUserData(
 			if (!db) return;
 			ctx.budget.spend();
 			await eraseCreatorTermsAcceptance(db as unknown as D1Database, userId);
+			ctx.budget.spend();
+			await anonymizeStudioRetries(db as unknown as D1Database, userId);
 		},
 
 		// Subscriptions in D1 (SCALABILITY-AUDIT AV-4), the footprints, then the profile

@@ -15,7 +15,7 @@ import Link from '@/components/common/AppLink';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { MoreVertical, UploadCloud } from 'lucide-react';
 import type { View } from 'react-big-calendar';
-import { BULK_CAPTION_TITLE_LIMIT, hasOnlyPlaceholderTitles, type CreatorReviewView, type StudioVideoStatus, dateTimeFormat, numberFormat, fillTemplate, SOFT_DELETE_RETENTION_DAYS, DURATION_FILTER_MINUTES, formatNumber } from '@al-ummah/shared-types';
+import { BULK_CAPTION_TITLE_LIMIT, hasOnlyPlaceholderTitles, type CreatorReviewView, type StudioReprocessOutcome, type StudioVideoStatus, dateTimeFormat, numberFormat, fillTemplate, SOFT_DELETE_RETENTION_DAYS, DURATION_FILTER_MINUTES, formatNumber } from '@al-ummah/shared-types';
 import { BulkEditPanel, type BulkPanelVideo } from '@/components/bulkEdit/BulkEditPanel';
 import { useChannelPlaylists } from '@/hooks/useChannelPlaylists';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
@@ -35,7 +35,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { useCreatorTermsPrompt } from '@/components/legal/useCreatorTermsPrompt';
 import type { BulkSummary, StudioVideo } from '@/lib/api/studio-content';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { appealVideoReview, fetchContentCounts, fetchContentPage, resubmitVideoReview, STUDIO_LIST_STALE_MS, studioContentKey, studioCountsKey, studioListKey } from '@/lib/studio/content-client';
+import { appealVideoReview, fetchContentCounts, fetchContentPage, reprocessVideoPage, resubmitVideoReview, STUDIO_LIST_STALE_MS, STUDIO_PROCESSING_REFRESH_MS, studioContentKey, studioCountsKey, studioListKey } from '@/lib/studio/content-client';
 import { studioLiveHref } from '@/components/studio/live/href';
 import { rememberListUrl } from '@/lib/studio/list-return';
 import { BulkScheduleDialog } from './BulkDialogs';
@@ -47,8 +47,9 @@ import { logger } from '@/lib/logger-client';
 import { isLimitRefusal, limitRefusalMessage, type LimitRefusal } from '@/lib/studio/limits';
 import { can, type StudioRole } from '@/lib/studio/permissions';
 import { studioReuploadHref, studioUploadHref } from '@/lib/studio/links';
-import { canReupload, uploadIssueText } from '@/lib/dashboard/reupload';
+import { uploadIssueText } from '@/lib/dashboard/reupload';
 import { MAX_BULK_EDIT_SELECTION, MAX_BULK_SELECTION, parseVideosQuery, rowActions, studioVideoTitle, videosQueryString, type VideoRowAction, type VideosQuery } from '@/lib/studio/videos';
+import { reprocessErrorText, reprocessNotice } from '@/lib/studio/reprocess';
 import { isShortOrFlag } from '@al-ummah/shared-types';
 
 const ScheduledVideoCalendar = dynamic(
@@ -59,7 +60,6 @@ const ScheduledVideoCalendar = dynamic(
 const STATUSES: StudioVideoStatus[] = ['published', 'scheduled', 'drafts', 'processing', 'in_review', 'not_approved', 'failed'];
 const PAGE = 30;
 const CALENDAR_PAGE = 100;
-const PROCESSING_REFRESH_MS = 15000;
 const selectClass = 'min-h-11 rounded-md border border-input bg-background px-2 text-sm text-foreground';
 
 interface Props {
@@ -83,6 +83,9 @@ export function VideosTab({ locale, channelId, role }: Props) {
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState('');
+  const [reprocessBusy, setReprocessBusy] = useState(false);
+  const [confirmReprocess, setConfirmReprocess] = useState(false);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
   const terms = useCreatorTermsPrompt<{ work: () => Promise<unknown>; success: string }>(({ work, success }) => run(work, success));
   const [pendingDelete, setPendingDelete] = useState<Pending>(null);
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
@@ -103,11 +106,12 @@ export function VideosTab({ locale, channelId, role }: Props) {
 
   const showingCalendar = query.status === 'scheduled' && query.view === 'calendar';
   const showingDeleted = query.status === 'deleted';
+  const recoveryTab = query.status === 'failed' || query.status === 'processing';
 
   // Rows and counts from the API, cached (lib/studio/content-client.ts): a return to the
   // list shows the cached rows at once and revalidates in the background
   const queryClient = useQueryClient();
-  const refreshEvery = query.status === 'processing' ? PROCESSING_REFRESH_MS : false;
+  const refreshEvery = recoveryTab ? STUDIO_PROCESSING_REFRESH_MS : false;
   const listQuery = useInfiniteQuery({
     queryKey: studioListKey(channelId, `${queryKey}|${showingCalendar ? 'calendar' : 'list'}`),
     queryFn: ({ pageParam, signal }) => fetchContentPage(channelId, { ...query, view: undefined, calendarView: undefined, status: query.status, cursor: pageParam ?? undefined, limit: showingCalendar ? CALENDAR_PAGE : PAGE }, signal),
@@ -290,6 +294,27 @@ export function VideosTab({ locale, channelId, role }: Props) {
   const base = `/${locale}/studio/${encodeURIComponent(channelId)}/content/videos`;
   const watchHref = (id: string) => `/${locale}/video/${encodeURIComponent(id)}`;
 
+  const reprocess = async (videoId?: string) => {
+    if (reprocessBusy) return;
+    setReprocessBusy(true);
+    setNotice(text.reprocess.queueing);
+    const outcomes: StudioReprocessOutcome[] = [];
+    try {
+      let cursor: string | null = null;
+      do {
+        const page = await reprocessVideoPage(channelId, videoId ? { videoId } : { all: true, cursor: cursor ?? undefined });
+        outcomes.push(...page.results.map(({ outcome }) => outcome));
+        cursor = page.cursor;
+      } while (!videoId && cursor);
+      setNotice(reprocessNotice(text.reprocess, locale, outcomes, !videoId));
+    } catch (error) {
+      setNotice([outcomes.length && reprocessNotice(text.reprocess, locale, outcomes, !videoId), reprocessErrorText(text.reprocess, error)].filter(Boolean).join(' '));
+    } finally {
+      setReprocessBusy(false);
+      void load();
+    }
+  };
+
   const onAction = (action: VideoRowAction, video: StudioVideo) => {
     if (action === 'copyLink') {
       // The short link (alummahnow.link/v/<id>) where this environment has one
@@ -324,8 +349,6 @@ export function VideosTab({ locale, channelId, role }: Props) {
     if (action === 'edit' || action === 'schedule' || action === 'reschedule') return `${base}/${id}/edit`;
     if (action === 'analytics') return `${base}/${id}/analytics`;
     if (action === 'view') return watchHref(video.id);
-    // Re-upload into the same video, details kept (lib/dashboard/reupload.ts)
-    if (action === 'retryUpload') return studioReuploadHref(locale, channelId, video);
     return null;
   };
 
@@ -392,49 +415,57 @@ export function VideosTab({ locale, channelId, role }: Props) {
           data-testid="studio-videos-search"
           className="min-h-11 w-full md:w-64"
         />
-        <select aria-label={text.filters.visibility} className={selectClass} value={query.visibility} onChange={(e) => update({ visibility: e.target.value as VideosQuery['visibility'] })}>
-          <option value="all">{text.filters.visibility}: {text.filters.any}</option>
-          <option value="public">{text.filters.public}</option>
-          <option value="private">{text.filters.private}</option>
-        </select>
-        <select aria-label={text.filters.type} className={selectClass} value={query.type} onChange={(e) => update({ type: e.target.value as VideosQuery['type'] })}>
-          <option value="all">{text.filters.type}: {text.filters.any}</option>
-          <option value="videos">{text.filters.videos}</option>
-          <option value="shorts">{text.filters.shorts}</option>
-        </select>
-        <select aria-label={text.filters.duration} className={selectClass} value={query.duration} onChange={(e) => update({ duration: e.target.value as VideosQuery['duration'] })}>
-          <option value="all">{text.filters.duration}: {text.filters.any}</option>
-          <option value="short">{fillTemplate(locale, text.filters.short, { max: DURATION_FILTER_MINUTES.medium })}</option>
-          <option value="medium">{fillTemplate(locale, text.filters.medium, { min: DURATION_FILTER_MINUTES.medium, max: DURATION_FILTER_MINUTES.long })}</option>
-          <option value="long">{fillTemplate(locale, text.filters.long, { min: DURATION_FILTER_MINUTES.long })}</option>
-        </select>
-        <select aria-label={text.filters.category} className={selectClass} value={query.category} onChange={(e) => update({ category: e.target.value })}>
-          <option value="">{text.filters.category}: {text.filters.any}</option>
-          {pickerCategories(allCategories, query.category).map((category) => (
-            <option key={category.value} value={category.value}>{category.label[locale === 'ar' ? 'ar' : 'en']}</option>
-          ))}
-        </select>
-        <select aria-label={text.filters.language} className={selectClass} value={query.language} onChange={(e) => update({ language: e.target.value })}>
-          <option value="">{text.filters.language}: {text.filters.any}</option>
-          <option value="ar">العربية</option>
-          <option value="en">English</option>
-          <option value="ur">اردو</option>
-          <option value="fr">Français</option>
-        </select>
-        <select aria-label={text.filters.sort} className={selectClass} value={query.sort} onChange={(e) => update({ sort: e.target.value as VideosQuery['sort'] })}>
-          {(['newest', 'oldest', 'views', 'title'] as const).map((sort) => (
-            <option key={sort} value={sort}>{text.filters[sort]}</option>
-          ))}
-        </select>
-        {canBulkEdit && !showingCalendar && (
-          <Button variant="outline" aria-pressed={!!query.hasTitleSuggestion} className="min-h-11" data-testid="studio-has-caption-title"
-            onClick={() => update({ hasTitleSuggestion: query.hasTitleSuggestion ? undefined : 'true' })}>{captionText.filter}</Button>
+        {recoveryTab && (
+          <Button variant="outline" className="min-h-11 md:hidden" aria-expanded={showMobileFilters} aria-controls="studio-video-filters"
+            onClick={() => setShowMobileFilters((shown) => !shown)}>
+            {text.filters.expand}
+          </Button>
         )}
-        {canBulkEdit && !showingCalendar && (
-          <Button variant="outline" className="min-h-11" disabled={selectingAll} data-testid="studio-select-caption-titles"
-            onClick={() => void selectAllMatching(true)}>{selectingAll ? captionText.loading : captionText.select}</Button>
-        )}
-        {filtered && <Button variant="ghost" onClick={clearFilters} className="min-h-11">{text.filters.clear}</Button>}
+        <div id="studio-video-filters" className={recoveryTab && !showMobileFilters ? 'hidden md:contents' : 'contents'}>
+          <select aria-label={text.filters.visibility} className={selectClass} value={query.visibility} onChange={(e) => update({ visibility: e.target.value as VideosQuery['visibility'] })}>
+            <option value="all">{text.filters.visibility}: {text.filters.any}</option>
+            <option value="public">{text.filters.public}</option>
+            <option value="private">{text.filters.private}</option>
+          </select>
+          <select aria-label={text.filters.type} className={selectClass} value={query.type} onChange={(e) => update({ type: e.target.value as VideosQuery['type'] })}>
+            <option value="all">{text.filters.type}: {text.filters.any}</option>
+            <option value="videos">{text.filters.videos}</option>
+            <option value="shorts">{text.filters.shorts}</option>
+          </select>
+          <select aria-label={text.filters.duration} className={selectClass} value={query.duration} onChange={(e) => update({ duration: e.target.value as VideosQuery['duration'] })}>
+            <option value="all">{text.filters.duration}: {text.filters.any}</option>
+            <option value="short">{fillTemplate(locale, text.filters.short, { max: DURATION_FILTER_MINUTES.medium })}</option>
+            <option value="medium">{fillTemplate(locale, text.filters.medium, { min: DURATION_FILTER_MINUTES.medium, max: DURATION_FILTER_MINUTES.long })}</option>
+            <option value="long">{fillTemplate(locale, text.filters.long, { min: DURATION_FILTER_MINUTES.long })}</option>
+          </select>
+          <select aria-label={text.filters.category} className={selectClass} value={query.category} onChange={(e) => update({ category: e.target.value })}>
+            <option value="">{text.filters.category}: {text.filters.any}</option>
+            {pickerCategories(allCategories, query.category).map((category) => (
+              <option key={category.value} value={category.value}>{category.label[locale === 'ar' ? 'ar' : 'en']}</option>
+            ))}
+          </select>
+          <select aria-label={text.filters.language} className={selectClass} value={query.language} onChange={(e) => update({ language: e.target.value })}>
+            <option value="">{text.filters.language}: {text.filters.any}</option>
+            <option value="ar">العربية</option>
+            <option value="en">English</option>
+            <option value="ur">اردو</option>
+            <option value="fr">Français</option>
+          </select>
+          <select aria-label={text.filters.sort} className={selectClass} value={query.sort} onChange={(e) => update({ sort: e.target.value as VideosQuery['sort'] })}>
+            {(['newest', 'oldest', 'views', 'title'] as const).map((sort) => (
+              <option key={sort} value={sort}>{text.filters[sort]}</option>
+            ))}
+          </select>
+          {canBulkEdit && !showingCalendar && (
+            <Button variant="outline" aria-pressed={!!query.hasTitleSuggestion} className="min-h-11" data-testid="studio-has-caption-title"
+              onClick={() => update({ hasTitleSuggestion: query.hasTitleSuggestion ? undefined : 'true' })}>{captionText.filter}</Button>
+          )}
+          {canBulkEdit && !showingCalendar && (
+            <Button variant="outline" className="min-h-11" disabled={selectingAll} data-testid="studio-select-caption-titles"
+              onClick={() => void selectAllMatching(true)}>{selectingAll ? captionText.loading : captionText.select}</Button>
+          )}
+          {filtered && <Button variant="ghost" onClick={clearFilters} className="min-h-11">{text.filters.clear}</Button>}
+        </div>
       </div>
 
       {query.status === 'scheduled' && (
@@ -456,6 +487,14 @@ export function VideosTab({ locale, channelId, role }: Props) {
       {canBulkEdit && (
         <BulkCaptionTitleDialog key={channelId} locale={locale} channelId={channelId} ids={captionTitleIds} labels={captionLabels}
           onClose={() => setCaptionTitleIds(null)} onChanged={() => { setSelected(new Set()); void load(); }} />
+      )}
+
+      {query.status === 'failed' && can(role, 'video.upload') && (
+        items.some((video) => video.processingFailure?.recovery === 'process_again') || cursor || (filtered && !!counts?.failed)
+      ) && (
+        <Button variant="outline" className="mb-4 min-h-11 whitespace-normal text-start" onClick={() => setConfirmReprocess(true)} disabled={reprocessBusy} data-testid="studio-reprocess-all">
+          {text.reprocess.processAll}
+        </Button>
       )}
 
       {selected.size > 0 && (
@@ -531,7 +570,11 @@ export function VideosTab({ locale, channelId, role }: Props) {
             </thead>
             <tbody className="block md:table-row-group">
               {items.map((video) => {
-                const actions = rowActions(query.status, role, video.isPublic !== false, video.failureKind ?? null, (video as StudioVideo & { review?: CreatorReviewView }).review?.appealUsed === true, uploadOn && canReupload(video), !!video.premiere);
+                const actions = rowActions(query.status, role, video.isPublic !== false, video.failureKind ?? null, (video as StudioVideo & { review?: CreatorReviewView }).review?.appealUsed === true, uploadOn, !!video.premiere, video.processingFailure?.recovery);
+                const issue = query.status === 'failed'
+                  ? (video.processingFailure ? text.reprocess.reasons[video.processingFailure.reason] : uploadIssueText(video, t.upload.issue))
+                  : null;
+                const menuActions = actions.filter((action) => action !== 'processAgain' && action !== 'retryUpload');
                 const edit = actionHref('edit', video);
                 const shown = video.scheduledPublishDate && query.status === 'scheduled' ? video.scheduledPublishDate : video.dateCreated;
                 return (
@@ -567,7 +610,12 @@ export function VideosTab({ locale, channelId, role }: Props) {
                           {actions.includes('edit') && video.captionTitleReady && (
                             <span className="mt-1 block text-xs text-muted-foreground" data-testid="studio-title-ready">{hasOnlyPlaceholderTitles(video.title, video.titleLocalized) ? captionTitleText(locale).ready : captionText.bulkReady}</span>
                           )}
-                          {query.status === 'failed' && uploadIssueText(video, t.upload.issue) && <span className="mt-1 block max-w-md text-xs text-muted-foreground" data-testid="studio-video-issue">{uploadIssueText(video, t.upload.issue)}</span>}
+                          {issue && <span className="mt-1 block max-w-md text-xs text-muted-foreground" data-testid="studio-video-issue">{issue}</span>}
+                          {query.status === 'processing' && video.studioTranscode && (
+                            <span className="mt-1 block text-xs text-muted-foreground" data-testid="studio-video-transcode">
+                              {text.reprocess[video.studioTranscode]}
+                            </span>
+                          )}
                           <ReviewLine review={(video as StudioVideo & { review?: CreatorReviewView }).review} queueMinutes={reviewQueueMinutes} />
                         </div>
                       </div>
@@ -577,7 +625,17 @@ export function VideosTab({ locale, channelId, role }: Props) {
                     <td className="inline-block pe-3 text-sm md:table-cell md:p-2 md:text-end"><span className="md:sr-only">{text.columns.comments}: </span>{numberFmt.format(video.commentsCount ?? 0)}</td>
                     <td className="inline-block pe-3 text-sm md:table-cell md:p-2 md:text-end"><span className="md:sr-only">{text.columns.likes}: </span>{numberFmt.format(video.likesCount ?? 0)}</td>
                     <td className="inline-block align-middle md:table-cell md:p-2 md:text-end">
-                      {actions.length > 0 && (
+                      {actions.includes('processAgain') && (
+                        <Button variant="outline" className="min-h-11 whitespace-normal" disabled={reprocessBusy} onClick={() => void reprocess(video.id)} data-testid="studio-video-reprocess">
+                          {text.reprocess.processAgain}
+                        </Button>
+                      )}
+                      {actions.includes('retryUpload') && (
+                        <Button asChild variant="outline" className="min-h-11 whitespace-normal">
+                          <Link href={studioReuploadHref(locale, channelId, video)} data-testid="studio-video-action-retryUpload">{text.actions.retryUpload}</Link>
+                        </Button>
+                      )}
+                      {menuActions.length > 0 && (
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={text.rowActions.replace('{title}', studioVideoTitle(video, locale))} data-testid="studio-video-actions">
@@ -585,7 +643,7 @@ export function VideosTab({ locale, channelId, role }: Props) {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            {actions.map((action) => {
+                            {menuActions.map((action) => {
                               const href = actionHref(action, video);
                               return href ? (
                                 <DropdownMenuItem key={action} asChild><Link data-testid={`studio-video-action-${action}`} href={href} onClick={() => { if (href.startsWith(base)) rememberListUrl(channelId, href); }}>{text.actions[action]}</Link></DropdownMenuItem>
@@ -642,6 +700,15 @@ export function VideosTab({ locale, channelId, role }: Props) {
         confirmLabel={text.confirmDelete.confirm}
         cancelLabel={text.confirmDelete.cancel}
         testId="studio-confirm-delete"
+      />
+      <ConfirmDialog
+        open={confirmReprocess}
+        onResult={(confirmed) => { setConfirmReprocess(false); if (confirmed) void reprocess(); }}
+        title={text.reprocess.processAll}
+        description={text.reprocess.confirmBody}
+        confirmLabel={text.reprocess.processAll}
+        danger={false}
+        testId="studio-confirm-reprocess"
       />
       {terms.dialog}
     </div>

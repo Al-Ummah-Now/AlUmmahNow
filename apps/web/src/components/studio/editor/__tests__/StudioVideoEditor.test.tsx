@@ -8,6 +8,7 @@ const back = jest.fn();
 const replace = jest.fn();
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push, back, replace, prefetch: jest.fn() }) }));
+jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ features: { upload: true } }) }));
 jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: { studio: mockStudio } }) }));
 jest.mock('@/components/videoEdit/index', () => ({
   __esModule: true,

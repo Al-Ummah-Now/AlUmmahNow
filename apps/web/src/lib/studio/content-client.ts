@@ -9,9 +9,10 @@
  * and revalidates in the background.
  */
 import type { QueryClient } from '@tanstack/react-query';
-import type { StudioVideoStatus } from '@al-ummah/shared-types';
+import type { StudioReprocessResult, StudioVideoStatus } from '@al-ummah/shared-types';
 import { fetchClientAuthInfo } from '@/lib/auth/client-token';
 import { getApiUrl } from '@/lib/runtime-config';
+import type { VideoObject } from '@/interfaces';
 import type { StudioVideo } from '@/lib/api/studio-content';
 
 export class StudioFetchError extends Error {
@@ -42,7 +43,7 @@ export interface ContentPage {
 }
 
 /** POST with the viewer's token (the same retry on an expired token as getJson). */
-async function postJson(path: string, body?: unknown): Promise<boolean> {
+async function post(path: string, body?: unknown): Promise<Response> {
   const call = async (force: boolean) => {
     const { accessToken } = await fetchClientAuthInfo(force);
     if (!accessToken) throw new StudioFetchError(401);
@@ -55,7 +56,27 @@ async function postJson(path: string, body?: unknown): Promise<boolean> {
   };
   let res = await call(false);
   if (res.status === 401) res = await call(true);
-  return res.ok;
+  return res;
+}
+
+async function postJson(path: string, body?: unknown): Promise<boolean> {
+  return (await post(path, body)).ok;
+}
+
+export async function reprocessVideoPage(
+  channelId: string,
+  input: { videoId: string } | { all: true; cursor?: string },
+): Promise<StudioReprocessResult> {
+  const response = await post(`/api/channels/${encodeURIComponent(channelId)}/content/reprocess`, input);
+  if (!response.ok) throw new StudioFetchError(response.status);
+  return ((await response.json()) as { result: StudioReprocessResult }).result;
+}
+
+export type StudioVideoProcessing = Pick<VideoObject, 'studioStatus' | 'studioTranscode' | 'processingFailure'>;
+
+export async function fetchStudioVideoProcessing(videoId: string, signal?: AbortSignal): Promise<StudioVideoProcessing> {
+  const { studioStatus, studioTranscode, processingFailure } = await getJson<StudioVideoProcessing>(`/api/videos/${encodeURIComponent(videoId)}?for=edit`, signal);
+  return { studioStatus, studioTranscode, processingFailure };
 }
 
 /** Pre-publication review: appeal a rejection once (VR10), or ask for a new check after editing. */
@@ -86,6 +107,7 @@ export const studioCountsKey = (channelId: string) => ['studio-content', channel
 
 /** Lists are shown from cache at once on return, and revalidated when older than this. */
 export const STUDIO_LIST_STALE_MS = 15_000;
+export const STUDIO_PROCESSING_REFRESH_MS = 15_000;
 
 /**
  * After a video was saved: patch that row wherever it is cached (title,

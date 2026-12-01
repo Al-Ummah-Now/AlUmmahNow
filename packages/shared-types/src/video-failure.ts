@@ -133,3 +133,16 @@ export interface VideoFailure extends VideoFailureExplained {
 
 /** Most videos one read explains */
 export const VIDEO_FAILURES_MAX = 100;
+
+/** Recovery information for the channel's Studio, without operations details. */
+export interface StudioProcessingFailure {
+  reason: VideoFailureReason;
+  recovery: 'process_again' | 'upload_again' | 'contact_team';
+}
+
+export const STUDIO_REPROCESS_OUTCOMES = ['queued', 'cooldown', 'team_review', 'upload_again', 'skipped', 'unavailable'] as const;
+export type StudioReprocessOutcome = (typeof STUDIO_REPROCESS_OUTCOMES)[number];
+export interface StudioReprocessResult {
+  results: Array<{ videoId: string; outcome: StudioReprocessOutcome }>;
+  cursor: string | null;
+}

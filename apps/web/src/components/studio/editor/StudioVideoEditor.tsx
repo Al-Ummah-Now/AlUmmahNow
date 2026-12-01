@@ -8,6 +8,7 @@ import { listNavigation, listReturn, type ListReturn } from '@/lib/studio/list-r
 import { useRouter } from 'next/navigation';
 import SaveToPlaylist from '@/components/SaveToPlaylist';
 import VideoEdit from '@/components/videoEdit/index';
+import { StudioProcessingNotice } from './StudioProcessingNotice';
 import { ShareKit } from '@/components/studio/social/ShareKit';
 import { useLanguage } from '@/hooks/useLanguage';
 import type { CaptionTitleStatus } from '@al-ummah/shared-types';
@@ -19,11 +20,12 @@ interface Props {
   userId: string;
   video: VideoObject;
   canViewAnalytics: boolean;
+  canReprocess?: boolean;
   titleStatus: CaptionTitleStatus | undefined;
 }
 
 /** The video editor inside Studio (spec §4.5). */
-export function StudioVideoEditor({ locale, channelId, userId, video, canViewAnalytics, titleStatus }: Props) {
+export function StudioVideoEditor({ locale, channelId, userId, video, canViewAnalytics, canReprocess = false, titleStatus }: Props) {
   const { t } = useLanguage();
   const text = t.studio.editor;
   const router = useRouter();
@@ -71,6 +73,9 @@ export function StudioVideoEditor({ locale, channelId, userId, video, canViewAna
         onCancel={backToList}
         studio={{
           titleStatus,
+          processingNotice: (video.studioStatus === 'failed' || video.studioStatus === 'processing') && (
+            <StudioProcessingNotice channelId={channelId} locale={locale} video={video} canReprocess={canReprocess} />
+          ),
           playlistAction: <SaveToPlaylist videoId={video.id} channelId={channelId} actionLabel={t.studio.videos.bulk.addToPlaylist} />,
           onReviewChange: (ready) => applySavedVideo(queryClient, channelId, { id: video.id, captionTitleReady: ready }),
         }}

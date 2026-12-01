@@ -148,17 +148,20 @@ export function toVideoFailure(id: string, video: FailedRecord, row: JobRow | nu
 }
 
 /** The failures among `ids` (one D1 read by primary key, one R2 get each), in their order. */
+export async function readFailedJobs(env: Pick<FailuresEnv, 'SEARCH_DB'>, ids: string[]): Promise<Map<string, JobRow>> {
+	if (!ids.length || !env.SEARCH_DB) return new Map();
+	const { results } = await env.SEARCH_DB.prepare(
+		"SELECT video_id, job_id, error, failed_at, source_facts FROM media_jobs WHERE status = 'failed' AND video_id IN (SELECT value FROM json_each(?))",
+	).bind(JSON.stringify(ids)).all<JobRow>();
+	return new Map((results ?? []).map((row) => [row.video_id, row]));
+}
+
 export async function readVideoFailures(env: FailuresEnv, ids: string[]): Promise<VideoFailure[]> {
 	const wanted = [...new Set(ids)].slice(0, VIDEO_FAILURES_MAX);
 	if (!wanted.length) return [];
 	const [records, jobs] = await Promise.all([
 		readMany<FailedRecord>(env.videos, wanted),
-		env.SEARCH_DB
-			? env.SEARCH_DB.prepare(`SELECT video_id, job_id, error, failed_at, source_facts FROM media_jobs WHERE status = 'failed' AND video_id IN (SELECT value FROM json_each(?))`)
-					.bind(JSON.stringify(wanted))
-					.all<JobRow>()
-					.then((r) => new Map((r.results ?? []).map((row) => [row.video_id, row])))
-			: new Map<string, JobRow>(),
+		readFailedJobs(env, wanted),
 	]);
 	return wanted.flatMap((id) => {
 		const video = records.get(id);

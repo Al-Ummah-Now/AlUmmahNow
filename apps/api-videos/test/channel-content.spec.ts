@@ -98,6 +98,25 @@ describe('GET /api/channels/:id/content', () => {
 		}
 	});
 
+	it('puts an active admin retry in Processing and removes it from the Failed count without changing upload status', async () => {
+		const env = await setup([
+			{ id: 'queued', uploadStatus: 'failed', r2: { status: 'queued' } },
+			{ id: 'transcoding', uploadStatus: 'failed', r2: { status: 'transcoding' } },
+			{ id: 'failed', uploadStatus: 'failed', r2: { status: 'failed' } },
+			{ id: 'playable', uploadStatus: 'ready', r2: { status: 'queued' } },
+		]);
+		const processing = await (await list(env, '?status=processing')).json() as { result: { items: Array<Record<string, unknown>> } };
+		assert.deepEqual(processing.result.items.map((v) => [v.id, v.studioTranscode, v.processingFailure]), [
+			['queued', 'queued', undefined], ['transcoding', 'transcoding', undefined],
+		]);
+		assert.deepEqual(await ids(await list(env, '?status=failed')), ['failed']);
+		assert.deepEqual(await ids(await list(env, '?status=published')), ['playable']);
+		const res = await buildApp(routes, OWNER).request('/api/channels/c1/content/summary', {}, env as never);
+		const { result: { counts } } = await res.json() as { result: { counts: Record<string, number> } };
+		assert.equal(counts.failed, 1);
+		assert.equal(counts.processing, 2);
+	});
+
 	it('filters by search, visibility, type and duration', async () => {
 		const env = await setup(SAMPLE);
 		assert.deepEqual(await ids(await list(env, '?q=ALPHA')), ['pub1']);

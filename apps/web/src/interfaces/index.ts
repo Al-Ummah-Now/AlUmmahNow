@@ -1,4 +1,4 @@
-import type { SystemCreditId, UploadIssueCode, VideoCategory } from '@al-ummah/shared-types';
+import type { StudioProcessingFailure, StudioVideoStatus, SystemCreditId, UploadIssueCode, VideoCategory } from '@al-ummah/shared-types';
 export type PaginationResponse<T> = {
     cursor: string;
     limit: number;
@@ -63,6 +63,9 @@ export interface VideoObject {
     isFeatured?: boolean;
     /** Saved but not published */
     isDraft?: boolean;
+    studioStatus?: StudioVideoStatus;
+    studioTranscode?: 'queued' | 'transcoding';
+    processingFailure?: StudioProcessingFailure;
     uploadStatus?: 'initiated' | 'uploading' | 'processing' | 'ready' | 'failed' | 'deleted';
     /** Set when the video needs the owner's action (e.g. the upload must be redone). */
     processingIssue?: { kind: 'encode_failed' | 'needs_reupload' | 'stalled'; reason?: string; at?: string; code?: UploadIssueCode };

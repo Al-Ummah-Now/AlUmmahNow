@@ -221,6 +221,7 @@ export const FEATURE_ROUTE_EXEMPTIONS: readonly FeatureRouteExemption[] = Object
   x('api-videos', 'PUT', '/api/videos/:videoId/audio-tracks/:trackId/upload', FINISH),
   x('api-videos', 'POST', '/api/videos/:videoId/audio-tracks/:trackId/complete', FINISH),
   x('api-videos', 'POST', '/api/videos/:videoId/audio-tracks/:trackId/retry', FINISH),
+  x('api-videos', 'POST', '/api/channels/:id/content/reprocess', FINISH),
   x('api-videos', 'GET', '/api/live-streams', READ),
   x('api-videos', 'GET', '/api/live-streams/:id', READ),
   x('api-videos', 'GET', '/api/live-streams/:id/ingest', 'streams on air continue'),

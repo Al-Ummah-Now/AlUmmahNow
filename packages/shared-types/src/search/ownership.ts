@@ -126,7 +126,7 @@ export function ownershipInvalidatedKey(kind: OwnershipKind): string {
 }
 
 import { studioVideoStatus, type StudioVideoStatus } from '../studio-status';
-export { STUDIO_VIDEO_STATUSES, studioFailureKind, studioVideoStatus, type StudioVideoStatus } from '../studio-status';
+export { STUDIO_VIDEO_STATUSES, studioFailureKind, studioTranscodeState, studioVideoStatus, type StudioVideoStatus } from '../studio-status';
 
 export interface OwnershipRow {
   kind: OwnershipKind;

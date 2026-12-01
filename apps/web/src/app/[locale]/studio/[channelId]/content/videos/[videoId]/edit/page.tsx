@@ -34,6 +34,7 @@ export default async function StudioVideoEditPage({ params }: Props) {
       userId={auth.userId}
       video={video}
       titleStatus={titleStatus?.ok ? titleStatus.data : undefined}
+      canReprocess={can(access.role, 'video.upload')}
       canViewAnalytics={can(access.role, 'analytics.view')}
     />
   );
