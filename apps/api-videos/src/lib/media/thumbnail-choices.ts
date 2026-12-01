@@ -64,9 +64,10 @@ export async function pinThumbnailChoice(
 ): Promise<string | null | undefined> {
 	let url: URL;
 	try { url = new URL(value); } catch { return undefined; }
-	if (url.protocol !== 'https:' || url.host !== env.MEDIA_PUBLIC_HOST) return undefined;
+	if (url.host !== env.MEDIA_PUBLIC_HOST) return undefined;
 	const match = R2_CHOICE_PATH.exec(url.pathname);
 	if (!match) return undefined;
+	if (url.protocol !== 'https:') return null;
 	const [, accessPath, owner, rev, file] = match;
 	const unsigned = `https://${url.host}/priv/-/${owner}/${rev}/${file}`;
 	if (accessPath?.startsWith('priv/') && video.thumbnailUrl === unsigned) return unsigned;

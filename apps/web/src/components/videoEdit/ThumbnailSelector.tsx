@@ -231,7 +231,7 @@ export default function ThumbnailSelector({
           </div>
         </div>
       ) : (
-        <p role="status" className="text-sm text-gray-600 dark:text-gray-400" data-testid="thumbnail-choices-empty">
+        <p role="status" className="text-sm text-[var(--fanous-color-text-secondary)]" data-testid="thumbnail-choices-empty">
           {choicesPending ? t.video.thumbnailChoicesProcessing : t.video.thumbnailChoicesUnavailable}
         </p>
       )}

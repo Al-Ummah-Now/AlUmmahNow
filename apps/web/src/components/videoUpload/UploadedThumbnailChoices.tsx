@@ -64,7 +64,7 @@ export function UploadedThumbnailChoices({ videoId, channelId, phase }: {
         {saving ? t.common.loading : t.common.save}
       </button>
       {saved && <p role="status" className="text-sm">{t.video.thumbnailChoiceSaved}</p>}
-      {failed && <p role="alert" className="text-sm text-red-500">{t.errors.genericError}</p>}
+      {failed && <p role="alert" className="text-sm text-[var(--fanous-color-error-text)]">{t.errors.genericError}</p>}
     </section>
   );
 }
