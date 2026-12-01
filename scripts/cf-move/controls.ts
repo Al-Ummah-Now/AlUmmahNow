@@ -66,7 +66,8 @@ export async function verifyFreeze(entries: Entry[], active: boolean, request = 
   throw new Error('Application ingress did not converge to the requested maintenance state: ' + failing.join(', '));
 }
 
-export async function flushCounters(source: Cloudflare, inventory: Inventory, key: string, request = fetch) {
+export async function flushCounters(source: Cloudflare, inventory: Inventory, key: string, request = fetch,
+  log: (line: string) => void = line => void process.stdout.write(line + '\n'), concurrency = 8) {
   const worker = inventory.workers.find(item => /^al-ummah-now-comms(?:-qa|-stage)?$/.test(item.name));
   if (!worker || !key) throw new Error('Missing authenticated comms configuration for ' + inventory.env);
   const base = source.account + '/workers/durable_objects/namespaces';
@@ -86,11 +87,24 @@ export async function flushCounters(source: Cloudflare, inventory: Inventory, ke
     return value.pending;
   };
   const before = new Set((await getObjects()).filter(row => row.hasStoredData).map(row => row.id));
-  for (const id of before) {
-    let pending = await call(id, 'GET');
-    for (let attempt = 0; pending && attempt < 5; attempt++) pending = await call(id, 'POST');
-    if (pending) throw new Error('Comms counters remain pending for ' + inventory.env);
-  }
+  log(`freeze: flushing counters in ${before.size} comms Durable Objects (${inventory.env}), ${concurrency} at a time.`);
+  const ids = [...before];
+  let next = 0;
+  let done = 0;
+  let lastLog = Date.now();
+  await Promise.all(Array.from({length: Math.min(concurrency, ids.length)}, async () => {
+    while (next < ids.length) {
+      const id = ids[next++];
+      let pending = await call(id, 'GET');
+      for (let attempt = 0; pending && attempt < 5; attempt++) pending = await call(id, 'POST');
+      if (pending) throw new Error('Comms counters remain pending for ' + inventory.env);
+      done++;
+      if (Date.now() - lastLog >= 30_000) {
+        lastLog = Date.now();
+        log(`freeze: counters flushed in ${done} of ${ids.length} comms Durable Objects (${inventory.env}).`);
+      }
+    }
+  }));
   const after = (await getObjects()).filter(row => row.hasStoredData).map(row => row.id);
   for (const id of after) {
     if (!before.has(id) || await call(id, 'GET')) throw new Error('Comms counter writes continued after freeze for ' + inventory.env);

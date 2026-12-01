@@ -118,7 +118,10 @@ function schedulePath(cf: Cloudflare, script: string) {
 
 export async function freeze(source: Cloudflare, entries: {inventory: Inventory; dashboard: Dashboard}[],
   controls: {activate(): Promise<void>; verify(): Promise<void>; flush(): Promise<void>},
-  report: (inventory: Inventory, name: string, count: number) => Promise<void>, delay = sleep) {
+  report: (inventory: Inventory, name: string, count: number) => Promise<void>, delay = sleep,
+  log: (line: string) => void = line => void process.stdout.write(line + '\n')) {
+  const started = Date.now();
+  const phase = (text: string) => log(`freeze: ${text} (${Math.round((Date.now() - started) / 1000)} s)`);
   const queues = entries.flatMap(entry => queueRows(entry.inventory, entry.dashboard));
   const work = entries.flatMap(({inventory, dashboard}) => inventory.workers.map(worker => {
     const snapshot = dashboard.results['schedules/' + worker.name] as {schedules?: {cron: string}[]} | null;
@@ -140,7 +143,9 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
   }
   await controls.activate();
   await controls.verify();
+  phase('maintenance on and verified');
   for (const script of scheduled) await source.write('PUT', schedulePath(source, script), []);
+  phase(`cron triggers cleared on ${scheduled.length} Workers; draining ${queues.filter(q => q.resource.policy !== 'dlq').length} queues`);
   const backlog = async (id: string) => {
     const data = await source.get<{backlog_count: number}>(source.account + '/queues/' + segment(id) + '/metrics');
     if (!Number.isSafeInteger(data.backlog_count) || data.backlog_count < 0) throw new Error('Queue backlog is unknown');
@@ -151,12 +156,15 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
     const counts = [];
     for (const q of queues.filter(q => q.resource.policy !== 'dlq')) counts.push(await backlog(q.id));
     consecutive = counts.every(count => count === 0) ? consecutive + 1 : 0;
+    if (attempt % 4 === 3) phase(`queue backlog ${counts.reduce((sum, count) => sum + count, 0)} message(s)`);
     if (consecutive < 3) await delay(15_000);
   }
   if (consecutive < 3) throw new Error('Source queue backlog did not drain. Maintenance stays on.');
+  phase('queues drained');
   for (const q of queues.filter(q => q.resource.policy === 'dlq')) {
     const count = await backlog(q.id);
     if (count) {
+      phase(`reporting ${count} dead-letter message(s) in ${q.resource.name}`);
       await report(q.inventory, q.resource.name, count);
     }
   }
@@ -171,10 +179,12 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
   for (const q of queues) {
     await source.write('PATCH', source.account + '/queues/' + segment(q.id), {settings: {delivery_paused: true}});
   }
+  phase(`paused delivery on ${queues.length} queues; flushing durable counters`);
   for (const q of queues.filter(q => q.resource.policy !== 'dlq')) {
     if (await backlog(q.id)) throw new Error('Queue received messages after drain: ' + q.resource.name);
   }
   await controls.flush();
+  phase('durable counters flushed');
   await controls.verify();
   for (const {script} of work) {
     if ((await sourceCrons(script)).length) throw new Error('Source cron shutdown did not verify for ' + script);
