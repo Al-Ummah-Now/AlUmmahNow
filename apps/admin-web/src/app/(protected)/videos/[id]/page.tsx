@@ -151,6 +151,7 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
               processing={v.processing}
               // The words above say why; the stored reason is English, for the logs
               processingIssue={v.processingIssue && failure ? { kind: v.processingIssue.kind, at: v.processingIssue.at } : (v.processingIssue ?? null)}
+              bunnyCopy={v.bunnyCopy}
               fallbackResolutions={v.availableResolutions}
               r2={v.r2}
               failure={failure}

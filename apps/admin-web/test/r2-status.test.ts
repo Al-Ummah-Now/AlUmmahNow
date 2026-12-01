@@ -74,13 +74,47 @@ describe('R2 status on the video page', () => {
     assert.doesNotMatch(html, /r2-failure-details/);
   });
 
-  it('a failed job shows its error and the failure details', () => {
+  it('a failed job shows its error in words, and the raw text and failure details behind Details', () => {
     const html = render({ ...base, status: 'failed', failedAt: '2026-11-11T10:00:00Z', error: 'ffmpeg exited 1', failure });
     assert.match(html, /data-testid="r2-error"/);
+    const line = text(html.match(/<p[^>]*data-testid="r2-error"[^>]*>(.*?)<\/p>/)![1]!);
+    assert.equal(line, 'Error: The file could not be encoded.');
     assert.match(html, /<details[^>]*data-testid="r2-failure-details"/);
     const t = text(html);
     for (const want of ['Details', 'Encoding (360p,480p,720p,1080p)', 'ffmpeg exited 1', 'Attempt', '1:35', 'play_1080p.mp4, 50 MB', '137', 'oom', 'inst-1']) assert.ok(t.includes(want), `missing ${want}: ${t}`);
     assert.match(html, /<pre dir="ltr"[^>]*>frame=100\nError while encoding &lt;stream&gt;<\/pre>/);
+  });
+
+  it('stored reason codes read in the page\'s language; the raw English sits only inside Details', () => {
+    const raw = 'stalled: no word from the transcoder for 192 min while queued, after 2 automatic re-queues';
+    const cases: [string, string, string][] = [
+      [raw, 'Processing made no progress for hours and was stopped.', 'لم تتقدّم المعالجة لساعات، فأُوقِفت.'],
+      ['container_stopped: exit 137', 'The container stopped before the job finished.', ''],
+      ['no_video_stream: audio only', 'The file has no video in it.', ''],
+      ['ffmpeg exited 1', 'The file could not be encoded.', ''],
+      ['something nobody planned for', 'Unknown error. See the raw error and the log lines.', ''],
+    ];
+    for (const [error, enLine, arLine] of cases) {
+      for (const [t, locale, want] of [[en, 'en', enLine], [ar, 'ar', arLine]] as const) {
+        const html = render({ ...base, status: 'failed', error, failure: null as never }, t, locale);
+        const line = text(html.match(/<p[^>]*data-testid="r2-error"[^>]*>(.*?)<\/p>/)![1]!);
+        if (want) assert.ok(line.endsWith(want), `${locale} ${error}: ${line}`);
+        if (locale === 'ar') assert.match(line, ARABIC);
+        assert.ok(!line.includes(error), `${locale}: raw text above Details: ${line}`);
+        const details = html.match(/<details[^>]*data-testid="r2-failure-details"[^>]*>([\s\S]*?)<\/details>/);
+        assert.ok(details && text(details[1]!).includes(error), `${locale}: raw text missing from Details`);
+      }
+    }
+  });
+
+  it('a provider copy\'s error reads in words, raw text behind Details, en and ar', () => {
+    const raw = 'stalled: no word from the transcoder for 192 min while queued, after 2 automatic re-queues';
+    for (const [t, want] of [[en, 'Processing made no progress for hours and was stopped.'], [ar, 'لم تتقدّم المعالجة لساعات، فأُوقِفت.']] as const) {
+      const html = renderToStaticMarkup(h(r2m.ProviderCopyError, { provider: 'r2', error: raw, t }));
+      const line = text(html.match(/<p[^>]*data-testid="video-providers-error-r2"[^>]*>(.*?)<\/p>/)![1]!);
+      assert.equal(line, want);
+      assert.ok(text(html.match(/<details[^>]*>([\s\S]*?)<\/details>/)![1]!).includes(raw));
+    }
   });
 
   it('a retry under way still shows the earlier attempt\'s failure, as the last failure', () => {

@@ -3287,6 +3287,22 @@ describe('video actions', () => {
 	});
 });
 
+describe('video detail: does Bunny hold a copy', () => {
+	// An R2-only upload's own failure must never read as "Bunny Stream: Failed" on the video page
+	it('a legacy row has one; an R2-only upload and a video removed from Bunny do not', async () => {
+		const { call } = await setup({
+			videos: {
+				legacy: videoFixture({ id: 'legacy', userId: OWNER, channelId: 'ch1' }),
+				bunny: videoFixture({ id: 'bunny', userId: OWNER, channelId: 'ch1', media: { providers: { bunny: { ref: 'guid-1', status: 'ready' } } } }),
+				r2only: videoFixture({ id: 'r2only', userId: OWNER, channelId: 'ch1', uploadStatus: 'failed', processingIssue: { kind: 'stalled', at: '2026-12-01T00:00:00.000Z' }, media: { providers: { r2: { ref: 'r2only', status: 'failed' } } } }),
+				removed: videoFixture({ id: 'removed', userId: OWNER, channelId: 'ch1', bunnyRemoved: true, media: { providers: { bunny: { ref: 'guid-2', status: 'ready' } } } }),
+			},
+		});
+		const copy = async (id: string) => (await call('GET', `/videos/${id}`)).body.result.bunnyCopy;
+		assert.deepEqual([await copy('legacy'), await copy('bunny'), await copy('r2only'), await copy('removed')], [true, true, false, false]);
+	});
+});
+
 describe('comments index', () => {
 	it('mirrors video comments for the global list, and admin deletes them', async () => {
 		const { env, call } = await setup();

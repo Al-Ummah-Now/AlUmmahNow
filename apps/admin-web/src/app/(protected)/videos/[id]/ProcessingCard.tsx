@@ -25,6 +25,7 @@ export function ProcessingCard({
   videoId,
   processing,
   processingIssue,
+  bunnyCopy,
   fallbackResolutions,
   r2: serverR2,
   failure = null,
@@ -33,6 +34,8 @@ export function ProcessingCard({
   videoId: string;
   processing: VideoDetailView['processing'];
   processingIssue?: VideoDetailView['processingIssue'];
+  /** false: Bunny holds no copy; undefined: an older api-videos */
+  bunnyCopy?: boolean;
   fallbackResolutions: string[];
   /** undefined: an older api-videos without the R2 state */
   r2: AdminVideoR2 | null | undefined;
@@ -68,7 +71,7 @@ export function ProcessingCard({
   );
   useAdminLive(['media'], onUpdate, { poll: refetch, pollMs: R2_POLL_MS, enabled: r2InProgress(r2) });
 
-  const bunnyBusy = bunnyInProgress(processing, processingIssue);
+  const bunnyBusy = bunnyCopy !== false && bunnyInProgress(processing, processingIssue);
   useEffect(() => {
     if (!bunnyBusy) return;
     const timer = window.setInterval(refetch, BUNNY_POLL_MS);
@@ -79,7 +82,7 @@ export function ProcessingCard({
     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
       <section aria-labelledby="processing-bunny-title" data-testid="processing-bunny">
         <h3 id="processing-bunny-title" className="text-base font-semibold text-fg mb-2">{t('videos.processingBunnyTitle')}</h3>
-        <BunnySource processing={processing} issue={processingIssue} fallbackResolutions={fallbackResolutions} t={t} locale={locale} />
+        <BunnySource processing={processing} issue={processingIssue} fallbackResolutions={fallbackResolutions} copy={bunnyCopy} t={t} locale={locale} />
       </section>
       <section aria-labelledby="processing-r2-title" data-testid="video-r2-section">
         <h3 id="processing-r2-title" className="text-base font-semibold text-fg mb-2">{t('mediaDelivery.r2Title')}</h3>

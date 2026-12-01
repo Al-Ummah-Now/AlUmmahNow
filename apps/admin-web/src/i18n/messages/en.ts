@@ -2728,6 +2728,7 @@ const en = {
     bunnyFailedReason: 'Failed: {reason}',
     bunnyResolutions: 'Bunny resolutions',
     bunnyOverall: 'Overall {progress}%',
+    bunnyNoCopy: 'No Bunny copy. This video is only on Cloudflare R2.',
     bunnyUnavailable: 'Live status from Bunny is unavailable.',
     detailsTitle: 'Details',
     duration: 'Duration',

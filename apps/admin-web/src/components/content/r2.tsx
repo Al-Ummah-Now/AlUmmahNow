@@ -9,6 +9,7 @@ import { deliveryFormats } from '@/app/(protected)/delivery/format';
 import { Chip, type ChipTone } from './parts';
 import { R2Extras } from './processing';
 import { numberFormat } from '@al-ummah/shared-types';
+import { transcodeErrorText } from '@/lib/media/transcode-reason';
 
 import { formatDate } from '@/i18n/translate';
 import type { Locale } from '@/i18n/config';
@@ -78,14 +79,18 @@ export function stageText(stage: string, t: Translator): string {
  * source, container exit, and the FFmpeg stderr tail. A native disclosure, so
  * it opens with the keyboard and screen readers announce its state.
  */
-export function R2FailureDetails({ failure, t, locale, last = false }: { failure: TranscodeFailure; t: Translator; locale: string; last?: boolean }) {
+export function R2FailureDetails({ failure, error, t, locale, last = false }: { failure: TranscodeFailure | null; error?: string | null; t: Translator; locale: string; last?: boolean }) {
   const f = deliveryFormats(locale);
-  const rows: { key: string; label: string; value: string; ltr?: boolean }[] = [
+  // The job's own error (the line above shows it in words) sits here as written, when the failure record differs or is missing
+  const jobError = error && error !== failure?.error ? error : null;
+  const rows: { key: string; label: string; value: string; ltr?: boolean }[] = jobError ? [{ key: 'jobError', label: t('mediaDelivery.failureError'), value: jobError, ltr: true }] : [];
+  if (!failure) return <FailureDetailsBox rows={rows} tail={[]} t={t} last={last} />;
+  rows.push(
     { key: 'stage', label: t('mediaDelivery.failureStage'), value: failure.stageDetail ? `${stageText(failure.stage, t)} (${failure.stageDetail})` : stageText(failure.stage, t) },
     { key: 'error', label: t('mediaDelivery.failureError'), value: failure.error, ltr: true },
     { key: 'attempt', label: t('mediaDelivery.failureAttempt'), value: f.integer(failure.attempt) },
     { key: 'elapsed', label: t('mediaDelivery.failureElapsed'), value: f.duration(failure.elapsedMs / 1000) },
-  ];
+  );
   const at = new Date(failure.at);
   if (!Number.isNaN(at.getTime())) {
     rows.push({ key: 'at', label: t('mediaDelivery.failureAt'), value: formatDate(at, locale as Locale, true) });
@@ -99,6 +104,10 @@ export function R2FailureDetails({ failure, t, locale, last = false }: { failure
   if (failure.stopReason) rows.push({ key: 'stopReason', label: t('mediaDelivery.failureStopReason'), value: failure.stopReason, ltr: true });
   if (failure.instanceId) rows.push({ key: 'instance', label: t('mediaDelivery.failureInstance'), value: failure.instanceId, ltr: true });
   const tail = failure.stderrTail?.filter((line) => typeof line === 'string') ?? [];
+  return <FailureDetailsBox rows={rows} tail={tail} t={t} last={last} />;
+}
+
+function FailureDetailsBox({ rows, tail, t, last }: { rows: { key: string; label: string; value: string; ltr?: boolean }[]; tail: string[]; t: Translator; last: boolean }) {
   return (
     <details className="mt-3 rounded border border-border bg-surface-2 p-3 text-sm" data-testid="r2-failure-details">
       <summary className="cursor-pointer font-medium text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded">
@@ -152,7 +161,7 @@ export function R2Status({ r2, t, locale }: { r2: AdminVideoR2 | null | undefine
     { key: 'ready', label: t('mediaDelivery.r2ReadyAt'), value: r2.status === 'ready' ? date(r2.readyAt) : null },
     { key: 'failed', label: t('mediaDelivery.r2FailedAt'), value: r2.status === 'failed' ? date(r2.failedAt) : null },
   ];
-  const showFailure = r2.failure && (r2.status === 'failed' || r2.status === 'queued' || r2.status === 'transcoding');
+  const showFailure = (r2.failure && (r2.status === 'failed' || r2.status === 'queued' || r2.status === 'transcoding')) || (r2.status === 'failed' && !!r2.error);
   return (
     <div data-testid="r2-status" data-r2-status={r2.status}>
       <R2Badge r2={r2} t={t} large />
@@ -171,7 +180,7 @@ export function R2Status({ r2, t, locale }: { r2: AdminVideoR2 | null | undefine
       )}
       {r2.status === 'failed' && r2.error && (
         <p className="mt-2 text-sm text-danger-fg break-words" data-testid="r2-error">
-          {t('mediaDelivery.failureError')}: <span dir="ltr">{r2.error}</span>
+          {t('mediaDelivery.failureError')}: {transcodeErrorText(r2.error, t)}
         </p>
       )}
       <dl className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
@@ -193,7 +202,20 @@ export function R2Status({ r2, t, locale }: { r2: AdminVideoR2 | null | undefine
           ))}
       </dl>
       <R2Extras r2={r2} t={t} locale={locale} />
-      {showFailure && r2.failure && <R2FailureDetails failure={r2.failure} t={t} locale={locale} last={r2.status !== 'failed'} />}
+      {showFailure && <R2FailureDetails failure={r2.failure ?? null} error={r2.status === 'failed' ? r2.error : null} t={t} locale={locale} last={r2.status !== 'failed'} />}
     </div>
+  );
+}
+
+/** A provider copy's stored error on the video page's providers list: in words, the raw text behind Details. */
+export function ProviderCopyError({ provider, error, t }: { provider: string; error: string; t: Translator }) {
+  return (
+    <>
+      <p className="text-danger-fg break-words" data-testid={`video-providers-error-${provider}`}>{transcodeErrorText(error, t)}</p>
+      <details className="mt-1" data-testid={`video-providers-raw-${provider}`}>
+        <summary className="cursor-pointer text-fg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded">{t('mediaDelivery.failureDetails')}</summary>
+        <p dir="ltr" className="mt-1 text-start text-fg break-words">{error}</p>
+      </details>
+    </>
   );
 }
