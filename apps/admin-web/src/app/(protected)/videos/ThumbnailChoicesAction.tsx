@@ -23,8 +23,8 @@ export function ThumbnailChoicesAction({ videoId }: { videoId?: string }) {
       if (live && result) setState(result);
     };
     void refresh();
-    const timer = setInterval(() => void refresh(), 10_000);
-    return () => { live = false; clearInterval(timer); };
+    const timer = window.setInterval(() => void refresh(), 10_000);
+    return () => { live = false; window.clearInterval(timer); };
   }, [status, videoId]);
 
   if (videoId && (!state || status === 'ineligible')) return null;
