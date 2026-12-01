@@ -6,14 +6,18 @@
 import type { AdminSuggestion, AdminSuggestKind } from '@al-ummah/shared-types';
 import { MIN_QUERY } from '@/components/search/autocomplete-model';
 import type { NavAccess, NavItem } from './nav-model';
+import type { MessageKey } from '@/i18n/translate';
 
 /** Suggestions asked for per kind: enough to recognise the item, few enough to scan. */
 export const PER_KIND = 4;
 /** Pages shown when nothing is typed. */
 export const START_PAGES = 6;
 
+/** A sidebar page, or a tab of a split area with its area's label (nav-model pageEntries) */
+export type PageEntry = NavItem & { parent?: MessageKey };
+
 export type PaletteOption =
-  | { type: 'page'; id: string; item: NavItem; label: string }
+  | { type: 'page'; id: string; item: PageEntry; label: string }
   | { type: 'entity'; id: string; suggestion: AdminSuggestion };
 
 /** Kinds this admin may search, in the order they are shown. */
@@ -35,7 +39,7 @@ export function fold(text: string): string {
  * Pages whose label (in the admin's language, or in English) contains every typed word.
  * Nothing typed: the first pages, so the palette is useful as soon as it opens.
  */
-export function matchPages(query: string, items: NavItem[], label: (item: NavItem) => string, englishLabel: (item: NavItem) => string): PaletteOption[] {
+export function matchPages(query: string, items: PageEntry[], label: (item: PageEntry) => string, englishLabel: (item: PageEntry) => string): PaletteOption[] {
   const words = fold(query).split(/\s+/).filter(Boolean);
   const pages = items
     .filter((item) => {

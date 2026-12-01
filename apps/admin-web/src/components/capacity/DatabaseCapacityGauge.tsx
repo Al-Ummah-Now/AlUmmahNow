@@ -21,7 +21,7 @@ export function DatabaseCapacityGauge({ data, t, f, testId }: { data: CostDataba
     <section className="cost-panel mb-6 p-4 sm:p-5" aria-labelledby={`${testId}-title`} data-testid={testId}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id={`${testId}-title`} className="text-lg font-semibold text-fg">{t('costs.databases.gauge.title')}</h2>
-        <Link href="/costs#databases" className={`${linkClass} text-sm`}>{t('costs.databases.gauge.open')}</Link>
+        <Link href="/costs/databases" className={`${linkClass} text-sm`}>{t('costs.databases.gauge.open')}</Link>
       </div>
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
         {fullest && (

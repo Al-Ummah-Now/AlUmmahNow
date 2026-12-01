@@ -22,6 +22,7 @@ import {
 } from './nav-model';
 import { REVIEW_ONLY_HOME } from '@/lib/roles';
 import { HeaderBrand, HeaderEnvBadge, HeaderMenuButton } from './HeaderParts';
+import { NavAccessContext } from './nav-access';
 
 interface AdminShellProps {
   userEmail?: string;
@@ -281,7 +282,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
       <div className="flex min-w-0 flex-col">
 
         <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-7xl px-4 pb-24 pt-6 focus:outline-none sm:px-6 md:pb-10 lg:px-8">
-          {children}
+          <NavAccessContext.Provider value={access}>{children}</NavAccessContext.Provider>
         </main>
       </div>
       </div>

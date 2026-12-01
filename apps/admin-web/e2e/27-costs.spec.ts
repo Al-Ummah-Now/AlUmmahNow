@@ -118,7 +118,10 @@ test.describe('costs (super admin)', () => {
       await expect(banner).toHaveAttribute('data-kind', 'missing');
       await expect(banner).toContainText('Set a Cloudflare token to start collecting costs');
       await page.getByTestId('costs-token-action').click();
-      await expect(page).toHaveURL(/#connections$/);
+      // The connections are on the Alerts and connections tab (Costs is split into tabs since 2026-11-30)
+      await expect(page).toHaveURL(/\/costs\/settings#connections$/);
+    } else {
+      await page.goto('/costs/settings');
     }
     await expect(page.getByTestId('costs-connections')).toBeVisible();
     for (const c of d.connections) {
@@ -142,7 +145,9 @@ test.describe('costs (super admin)', () => {
 
   test('COSTS-03 a malformed key is refused before anything is sent', async ({ page }) => {
     await skipUnlessReady();
+    // The old one-page anchor opens the tab that now holds the connections
     await page.goto('/costs#connections');
+    await page.waitForURL(/\/costs\/settings#connections$/);
     // Watch for the typed keys themselves, in any request's URL or body. Not for "a POST to /costs":
     // every server action on the page posts there, and the layout's live Contact badge re-reads its
     // count that way whenever a contact message changes (28-contact-inbox runs beside this spec)
@@ -166,7 +171,7 @@ test.describe('costs (super admin)', () => {
 
   test('COSTS-04 opt into the weekly digest and back out, kept after a reload', async ({ page }) => {
     await skipUnlessReady();
-    await page.goto('/costs');
+    await page.goto('/costs/settings');
     const digest = page.getByTestId('costs-kind-digest');
     if (await digest.isChecked()) {
       await digest.uncheck();
@@ -194,7 +199,7 @@ test.describe('costs (super admin)', () => {
     const before = d.settings.budgetUsd;
     const beforeInput = before === null ? '' : String(before);
     const changed = before === 637 ? 638 : 637;
-    await page.goto('/costs');
+    await page.goto('/costs/settings');
     const budget = page.getByTestId('costs-threshold-budgetUsd');
     await expect(budget).toHaveValue(beforeInput);
 
@@ -208,7 +213,12 @@ test.describe('costs (super admin)', () => {
     await expect(page.getByTestId('costs-thresholds-feedback-ok')).toHaveText('Alert settings saved.');
     await page.reload();
     await expect(page.getByTestId('costs-threshold-budgetUsd')).toHaveValue(String(changed));
+    // The budget meter is on the Overview tab
+    await page.getByTestId('costs-tab-overview').click();
+    await page.waitForURL(/\/costs$/);
     await expect(page.getByTestId('costs-budget-cap')).toContainText(usd(changed));
+    await page.goBack();
+    await page.waitForURL(/\/costs\/settings$/);
     expect((await dashboard()).result!.settings.budgetUsd).toBe(changed);
 
     await page.getByTestId('costs-threshold-budgetUsd').fill(beforeInput);
@@ -223,6 +233,8 @@ test.describe('costs (super admin)', () => {
     const d = await skipUnlessReady();
     const baseProjected = d.fixed.projected;
     await page.goto('/costs#fixed-costs');
+    await page.waitForURL(/\/costs\/fixed$/);
+    await expect(page.getByTestId('costs-tab-fixed')).toHaveAttribute('aria-current', 'page');
     const section = page.getByTestId('costs-fixed');
     await expect(section.getByRole('heading', { level: 2, name: 'Fixed and other costs' })).toBeVisible();
     const form = page.getByTestId('costs-fixed-form');
@@ -335,9 +347,14 @@ test.describe('costs (super admin)', () => {
     await page.goto('/costs');
     await expectDirection(page, 'ar');
     await expect(page.getByRole('heading', { level: 1, name: 'التكاليف' })).toBeVisible();
+    // Every tab fits the phone and reads right to left
+    for (const tab of ['', '/cloudflare', '/trend', '/fixed', '/databases', '/settings']) {
+      if (tab) await page.goto(`/costs${tab}`);
+      await expectDirection(page, 'ar');
+      expect(await horizontalOverflow(page), `/costs${tab} (ar)`).toBeLessThanOrEqual(0);
+    }
     await expect(page.getByTestId('costs-connections').getByRole('heading', { level: 2 })).toHaveText('الاتصالات');
-    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-    await expectNoAxeViolations(page, '/costs (ar)');
+    await expectNoAxeViolations(page, '/costs/settings (ar)');
     await setPreferences(page, { locale: 'en' });
     await page.goto('/costs');
     await expectDirection(page, 'en');
@@ -415,15 +432,19 @@ test.describe('costs (admin without ops:manage)', () => {
     await page.goto('/costs');
     await expect(page.getByRole('heading', { level: 1, name: 'Costs' })).toBeVisible();
     await expect(page.getByTestId('costs-budget')).toBeVisible();
+    await page.goto('/costs/settings');
     await expect(page.getByTestId('costs-my-alerts')).toBeVisible();
     await expect(page.getByTestId('costs-connections')).toHaveCount(0);
     await expect(page.getByTestId('costs-thresholds')).toHaveCount(0);
+    await expectNoAxeViolations(page, '/costs/settings (admin)');
     // Fixed costs: read only, and the API refuses a change
+    await page.goto('/costs/fixed');
     await expect(page.getByTestId('costs-fixed')).toBeVisible();
     await expect(page.getByTestId('costs-fixed-form')).toHaveCount(0);
     await expect(page.getByTestId('costs-fixed-edit')).toHaveCount(0);
     expect((await adminApi('/api/costs/fixed', { method: 'POST', token: readTokens().admin, body: JSON.stringify({ name: 'Not allowed', amountUsd: 1, period: 'monthly', startDate: '2026-11-01' }) })).status).toBe(403);
     // Cloudflare at list price against billed, with the shared-account note
+    await page.goto('/costs/cloudflare');
     await expect(page.getByTestId('costs-cloudflare')).toBeVisible();
     await expect(page.getByTestId('costs-cf-shared')).toContainText('shared with other projects');
     const d = probe.result!;

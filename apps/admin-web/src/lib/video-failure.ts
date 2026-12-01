@@ -33,7 +33,7 @@ export function failureStepLabel(f: Pick<VideoFailure, 'step' | 'importBatchId'>
 }
 
 /** The one place that says everything about a video's failure. */
-export const failureHref = (videoId: string) => `/delivery?video=${encodeURIComponent(videoId)}#transcode-troubleshooting`;
+export const failureHref = (videoId: string) => `/delivery/troubleshooting?video=${encodeURIComponent(videoId)}`;
 
 /** The same file fails again: Retry says so first. */
 export const causedByFile = (f: Pick<VideoFailure, 'cause'> | null | undefined) => f?.cause === 'file';

@@ -83,7 +83,9 @@ test.describe('newsletter', () => {
 
     await page.goto('/newsletter');
     await setPreferences(page, { locale: 'ar' });
+    // The old ?tab=subscribers link opens the Subscribers tab's own route, keeping the search
     await page.goto(`/newsletter?tab=subscribers&q=${encodeURIComponent(EMAIL)}`);
+    await page.waitForURL(/\/newsletter\/subscribers\?q=/);
     await expectDirection(page, 'ar');
     await expect(page.getByRole('heading', { level: 1, name: 'النشرة البريدية' })).toBeVisible();
     await expect(page.getByTestId('newsletter-tab-subscribers')).toHaveAttribute('aria-current', 'page');
@@ -96,5 +98,12 @@ test.describe('newsletter', () => {
     await row.getByRole('button', { name: 'محو' }).click();
     await page.locator('[data-testid$="-confirm"]').filter({ hasText: 'محو' }).click();
     await expect(page.getByTestId('newsletter-subscriber-row').filter({ hasText: EMAIL })).toHaveCount(0);
+    // The Issues tab is a link back; Back returns to the Subscribers tab
+    await page.getByTestId('newsletter-tab-issues').click();
+    await page.waitForURL(/\/newsletter$/);
+    await expect(page.getByTestId('newsletter-tab-issues')).toHaveAttribute('aria-current', 'page');
+    await page.goBack();
+    await page.waitForURL(/\/newsletter\/subscribers/);
+    await expect(page.getByTestId('newsletter-tab-subscribers')).toHaveAttribute('aria-current', 'page');
   });
 });

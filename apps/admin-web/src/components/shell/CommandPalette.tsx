@@ -8,7 +8,7 @@ import { createTranslator, type MessageKey } from '@/i18n/translate';
 import { DEBOUNCE_MS, hrefFor, suggestUrl } from '@/components/search/autocomplete-model';
 import { logger } from '@/lib/logger-client';
 import { Icon, type IconName } from './icons';
-import type { NavAccess, NavItem } from './nav-model';
+import { pageEntries, type NavAccess, type NavItem } from './nav-model';
 import { asksForEntities, matchPages, move, paletteKinds, paletteOptions, type PaletteOption } from './palette-model';
 
 const english = createTranslator('en');
@@ -91,7 +91,18 @@ export function CommandPalette({ open, onClose, items, access }: { open: boolean
     };
   }, [open, query, kinds]);
 
-  const pages = useMemo(() => matchPages(query, items, (i) => t(i.label), (i) => english(i.label)), [query, items, t]);
+  // The sidebar's pages, then the tabs of the split areas ("Delivery › Jobs")
+  const entries = useMemo(() => pageEntries(items, access), [items, access]);
+  const pages = useMemo(
+    () =>
+      matchPages(
+        query,
+        entries,
+        (i) => (i.parent ? t('palette.subPage', { area: t(i.parent), page: t(i.label) }) : t(i.label)),
+        (i) => (i.parent ? english('palette.subPage', { area: english(i.parent), page: english(i.label) }) : english(i.label)),
+      ),
+    [query, entries, t],
+  );
   const options = useMemo(() => paletteOptions(pages, results, kinds), [pages, results, kinds]);
 
   useEffect(() => setActive((a) => (options.length ? Math.min(Math.max(a, 0), options.length - 1) : -1)), [options.length]);

@@ -42,8 +42,8 @@ describe('the link from Delivery', () => {
     const client = readFileSync(new URL('../src/app/(protected)/media-providers/R2Settings.tsx', import.meta.url), 'utf8');
     assert.ok(client.startsWith("'use client'"));
     assert.equal(/^export const /m.test(client), false, 'no plain values exported from the client component');
-    const delivery = readFileSync(new URL('../src/app/(protected)/delivery/page.tsx', import.meta.url), 'utf8');
-    assert.match(delivery, /from '\.\.\/media-providers\/limit-form'/);
+    const delivery = readFileSync(new URL('../src/app/(protected)/delivery/live/page.tsx', import.meta.url), 'utf8');
+    assert.match(delivery, /from '\.\.\/\.\.\/media-providers\/limit-form'/);
   });
 });
 

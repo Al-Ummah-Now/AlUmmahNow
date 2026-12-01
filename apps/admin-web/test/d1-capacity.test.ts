@@ -73,7 +73,7 @@ describe('capacity gauge', () => {
     const html = render(React.createElement(DatabaseCapacityGauge, { data: DATA, t, f: opsFormats('en'), testId: 'ops-capacity' }));
     assert.match(html, /Fullest: al-ummah-now-notifications-qa at 63%/);
     assert.match(html, /Soonest to 70%: al-ummah-now-notifications-qa in 7 days/);
-    assert.match(html, /href="\/costs#databases"/);
+    assert.match(html, /href="\/costs\/databases"/);
   });
 
   it('renders nothing without data', () => {

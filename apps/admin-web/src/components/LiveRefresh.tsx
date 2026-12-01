@@ -14,17 +14,22 @@ export function LiveRefresh({
   topics,
   pollMs,
   queues,
+  kinds,
 }: {
   topics: AdminLiveTopic[];
   pollMs?: number;
   /** admin:moderation: refresh only for these queues (default: any event). A resync always refreshes. */
   queues?: string[];
+  /** Refresh only for events of these kinds (e.g. admin:media `job`, not the frequent `live` figures). A resync always refreshes. */
+  kinds?: string[];
 }) {
   const router = useRouter();
   useAdminLive(
     topics,
     (update) => {
-      if (update.resync || !queues || update.events.some((e) => queues.includes(String(e.queue)))) router.refresh();
+      if (update.resync) return router.refresh();
+      const wanted = update.events.filter((e) => !kinds || kinds.includes(String(e.kind)));
+      if (wanted.length && (!queues || wanted.some((e) => queues.includes(String(e.queue))))) router.refresh();
     },
     { poll: () => router.refresh(), pollMs },
   );

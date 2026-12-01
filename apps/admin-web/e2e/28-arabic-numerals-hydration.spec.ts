@@ -20,7 +20,9 @@ const HYDRATION = /Minified React error #(418|423|425)\b|Hydration failed|did no
 const PAGES = [
   { path: '/dashboard', what: 'counts and the Errors badge' },
   { path: '/costs', what: 'money, percentages and dates' },
-  { path: '/delivery', what: 'durations, money and the transcode troubleshooting times' },
+  { path: '/costs/trend', what: 'the trend, the drivers and the movers' },
+  { path: '/delivery', what: 'durations and money' },
+  { path: '/delivery/troubleshooting', what: 'the transcode troubleshooting times' },
   { path: '/backfill', what: 'estimates in money and time' },
   { path: '/status', what: 'uptime percentages and dates' },
   { path: '/errors', what: 'counts and relative times' },
