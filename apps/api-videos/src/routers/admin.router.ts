@@ -257,9 +257,7 @@ app.onError((error, c) => {
 	// a 503 to try again shortly, never a 500 (prod 2026-11-30/12-01, Admin Tools imports)
 	if (isTransientStorageError(error)) {
 		logger.warn('[AdminInternal] Storage busy', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
-		c.header('Retry-After', String(STORAGE_BUSY_RETRY_AFTER_S));
-		c.header('X-Error-Expected', 'busy');
-		return c.json({ success: false, code: 'storage_busy', error: 'Storage is busy for a moment; try again shortly' }, 503);
+		return apiError(c, 503, 'busy', undefined, { 'Retry-After': String(STORAGE_BUSY_RETRY_AFTER_S), 'X-Error-Expected': 'busy' });
 	}
 	logger.error('[AdminInternal] Request failed', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
 	return c.json({ success: false, code: 'internal_error', error: 'Internal error' }, 500);

@@ -294,7 +294,7 @@ describe('stageImportSidecars on a busy store', () => {
 });
 
 describe('POST /internal/admin/import/videos/:id/sidecars on a busy store', () => {
-	it('answers 503 storage_busy with Retry-After (an expected answer), never a 500', async () => {
+	it('answers 503 busy with Retry-After (an expected answer), never a 500', async () => {
 		const h = harness({ uploadStatus: 'ready' });
 		(h.env.videos as { get: unknown }).get = async () => { throw new Error('get: We encountered an internal error. Please try again. (10001)'); };
 		const app = new Hono();
@@ -303,6 +303,6 @@ describe('POST /internal/admin/import/videos/:id/sidecars on a busy store', () =
 		assert.equal(res.status, 503);
 		assert.equal(res.headers.get('Retry-After'), '5');
 		assert.equal(res.headers.get('X-Error-Expected'), 'busy');
-		assert.equal(((await res.json()) as { code: string }).code, 'storage_busy');
+		assert.equal(((await res.json()) as { code: string }).code, 'busy');
 	});
 });

@@ -485,23 +485,23 @@ describe('/api/admin/import: a busy store is a 503 with Retry-After, never a 500
     app.route('/api/admin/import', adminImportRouter);
     return (path: string, body: unknown) => app.request(`/api/admin/import/items/it1/${path}`, post(body), env as never);
   }
-  const busy = () => new Response(JSON.stringify({ success: false, code: 'storage_busy', error: 'Storage is busy for a moment; try again shortly' }), { status: 503, headers: { 'Retry-After': '7' } });
+  const busy = () => new Response(JSON.stringify({ success: false, code: 'busy', error: 'Storage is busy for a moment; try again shortly' }), { status: 503, headers: { 'Retry-After': '7' } });
 
   for (const [path, body] of [['sidecars', { chapters: '0:00 Intro' }], ['translations', { sourceLanguage: 'ar', languages: ['en'] }]] as const) {
-    it(`${path}: api-videos' storage_busy reaches the importer as a 503 with its Retry-After`, async () => {
+    it(`${path}: api-videos' busy reaches the importer as a 503 with its Retry-After`, async () => {
       const res = await (await itemApp(busy))(path, body);
       assert.equal(res.status, 503);
       assert.equal(res.headers.get('Retry-After'), '7');
       assert.equal(res.headers.get('X-Error-Expected'), 'busy');
-      assert.equal((await res.json()).code, 'storage_busy');
+      assert.equal((await res.json()).code, 'busy');
     });
   }
 
-  it('its own store failing for a moment (D1) is a 503 storage_busy too', async () => {
+  it('its own store failing for a moment (D1) is a 503 busy too', async () => {
     const res = await (await itemApp(() => new Response('{}'), /INSERT INTO site_settings_log/))('sidecars', { chapters: '0:00 Intro' });
     assert.equal(res.status, 503);
     assert.equal(res.headers.get('Retry-After'), '5');
-    assert.equal((await res.json()).code, 'storage_busy');
+    assert.equal((await res.json()).code, 'busy');
   });
 });
 
