@@ -573,7 +573,12 @@ function ActivityEntry({ entry: a, t }: { entry: ErrorActivity; t: Translator })
         </span>
       </p>
       <LocalTime value={a.created_at} withTime className="text-xs text-fg-subtle" />
-      {a.body && <p className="mt-1 text-sm text-fg whitespace-pre-wrap break-words" dir="auto">{a.body}</p>}
+      {/* A Retry's or an item's line is the reporter's stored English: it stays under Details; notes are people's words */}
+      {a.body && (a.kind === 'retry' || a.kind === 'item' ? (
+        <RawDetails label={t('needsActionCopy.details')} text={a.body} testId="error-activity-details" />
+      ) : (
+        <p className="mt-1 text-sm text-fg whitespace-pre-wrap break-words" dir="auto">{a.body}</p>
+      ))}
     </li>
   );
 }
