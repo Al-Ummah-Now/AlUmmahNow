@@ -223,15 +223,18 @@ export function ProcessingTable({ rows, jobs, failures, filter, filterCount, ret
             <h3 id={`${ids}-outcomes`} className="text-base font-semibold text-fg">{t('processing.retryResultsTitle')}</h3>
             <button type="button" className={`${linkClass} text-sm`} onClick={() => setOutcomes([])} data-testid="processing-outcomes-dismiss">{t('processing.dismiss')}</button>
           </div>
-          <ul className="space-y-2" role="status">
-            {outcomes.map((o) => (
-              <li key={o.videoId} className={`rounded bg-surface-2 px-3 py-2 text-sm ${OUTCOME_CLASS[retryOutcomeTone(o.outcome)]}`} data-video-id={o.videoId} data-outcome={o.outcome} data-testid="processing-outcome-line">
-                <span className="font-medium"><bdi>{titleOf(o.videoId)}</bdi></span>
-                <Sep />
-                {retryOutcomeText(t, o)}
-              </li>
-            ))}
-          </ul>
+          {/* The live region wraps the list, so the list keeps its own role */}
+          <div role="status">
+            <ul className="space-y-2">
+              {outcomes.map((o) => (
+                <li key={o.videoId} className={`rounded bg-surface-2 px-3 py-2 text-sm ${OUTCOME_CLASS[retryOutcomeTone(o.outcome)]}`} data-video-id={o.videoId} data-outcome={o.outcome} data-testid="processing-outcome-line">
+                  <span className="font-medium"><bdi>{titleOf(o.videoId)}</bdi></span>
+                  <Sep />
+                  {retryOutcomeText(t, o)}
+                </li>
+              ))}
+            </ul>
+          </div>
         </section>
       )}
 
@@ -291,13 +294,14 @@ export function ProcessingTable({ rows, jobs, failures, filter, filterCount, ret
               const outcome = outcomeOf.get(row.id);
               const r2 = row.r2 ?? null;
               return (
-                <tr key={row.id} className={cardTable.row} data-video-id={row.id} data-status={row.uploadStatus ?? 'ready'} data-state={state.kind} data-step={step} data-testid="processing-row">
-                  <td className={`${cardTable.cell} md:w-12`}>
-                    <label className="inline-flex items-center gap-2 min-h-11 md:min-h-0 cursor-pointer">
+                <tr key={row.id} className={`${cardTable.row} relative`} data-video-id={row.id} data-status={row.uploadStatus ?? 'ready'} data-state={state.kind} data-step={step} data-testid="processing-row">
+                  {/* On a phone the box sits in the card's top corner, beside the title, not on a line of its own */}
+                  <td className={`${cardTable.cell} absolute top-0 end-0 !p-1 md:static md:!px-4 md:!py-3 md:w-12`}>
+                    <label className="inline-flex items-center justify-center min-h-11 min-w-11 md:min-h-0 md:min-w-0 cursor-pointer">
                       <input type="checkbox" className="h-5 w-5 accent-accent" aria-label={t('processing.selectVideo', { title: row.title || row.id })} checked={selected.has(row.id)} onChange={() => toggle(row.id)} data-testid="processing-select" />
                     </label>
                   </td>
-                  <td className={`${cardTable.cell} md:min-w-[16rem] md:max-w-[28rem]`}>
+                  <td className={`${cardTable.cell} pe-14 pb-1 md:pe-4 md:pb-3 md:min-w-[16rem] md:max-w-[28rem]`}>
                     <div className="font-medium text-fg [overflow-wrap:anywhere]"><bdi>{row.title || row.id}</bdi></div>
                     {row.dateCreated && <div className="text-fg-muted text-xs mt-0.5">{fillNodes(t('processing.created'), { date: <LocalTime value={row.dateCreated} withTime /> })}</div>}
                     <details className="mt-2 group" data-testid="processing-details">
@@ -339,7 +343,7 @@ export function ProcessingTable({ rows, jobs, failures, filter, filterCount, ret
                       </p>
                     </details>
                   </td>
-                  <td className={`${cardTable.cell} md:min-w-[14rem]`} data-testid="processing-state">
+                  <td className={`${cardTable.cell} pt-1 md:pt-3 md:min-w-[14rem]`} data-testid="processing-state">
                     <Chip tone={CHIP_TONE[state.tone]} large>
                       <span className="whitespace-normal">{stateLabel(state)}</span>
                     </Chip>
