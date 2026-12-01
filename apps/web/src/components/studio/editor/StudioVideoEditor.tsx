@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from '@/components/common/AppLink';
 import { useQueryClient } from '@tanstack/react-query';
 import { applySavedVideo } from '@/lib/studio/content-client';
-import { listReturn, type ListReturn } from '@/lib/studio/list-return';
+import { listNavigation, listReturn, type ListReturn } from '@/lib/studio/list-return';
 import { useRouter } from 'next/navigation';
 import SaveToPlaylist from '@/components/SaveToPlaylist';
 import VideoEdit from '@/components/videoEdit/index';
@@ -39,8 +39,21 @@ export function StudioVideoEditor({ locale, channelId, userId, video, canViewAna
     router.prefetch(list);
   }, [router, list]);
   const backToList = () => {
-    if (back?.cameFromList) router.back();
-    else router.push(list);
+    if (!back?.cameFromList) {
+      router.push(list);
+      return;
+    }
+    const navigation = listNavigation();
+    if (!navigation) {
+      router.back();
+      return;
+    }
+    if (!back.navigationKey) {
+      router.replace(list);
+      return;
+    }
+    // WebKit can skip a history entry after a cancelled Back. Name the exact list entry.
+    void navigation.traverseTo(back.navigationKey).finished.catch(() => router.replace(list));
   };
   const onSaved = (updated: VideoObject) => {
     applySavedVideo(queryClient, channelId, updated as never);
