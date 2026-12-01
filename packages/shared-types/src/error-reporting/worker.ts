@@ -51,7 +51,12 @@ export interface ServerErrorDetails {
  * imports `@al-ummah/shared-types/error-trail`; without it events carry only
  * the context the caller passes.
  */
-let trailHooks: { current(): ErrorContext | undefined; run<T>(init: { videoId?: string; channelId?: string; origin?: RequestOrigin }, fn: () => T): T } | null = null;
+let trailHooks: {
+  current(): ErrorContext | undefined;
+  run<T>(init: { videoId?: string; channelId?: string; origin?: RequestOrigin; ctx?: ExecutionContextLike }, fn: () => T): T;
+  /** Hands background work to the open trail's execution context; false outside a trail or without one */
+  keepAlive?(work: Promise<unknown>): boolean;
+} | null = null;
 
 export function setErrorTrailHooks(hooks: typeof trailHooks): void {
   trailHooks = hooks;
@@ -175,7 +180,10 @@ export function postReport(env: ErrorReporterEnv, ctx: ExecutionContextLike | un
     }).catch(() => undefined);
   })().catch(() => undefined);
   try {
+    // No ctx from the caller (a queue job's failure flag): the open trail's context keeps the post alive.
+    // Without one the invocation can end first and the post is cancelled, so the item never reaches the Errors page.
     if (ctx) ctx.waitUntil(work);
+    else trailHooks?.keepAlive?.(work);
   } catch {
     // waitUntil unavailable (tests, outside a request): the promise still runs
   }
@@ -318,6 +326,6 @@ export function withErrorReporting<E extends ErrorReporterEnv, C extends Executi
     } catch {
       ids = {};
     }
-    return trailHooks.run({ ...ids, origin: requestOriginFor(app, req, env) }, () => inner(req, env, ctx));
+    return trailHooks.run({ ...ids, origin: requestOriginFor(app, req, env), ctx }, () => inner(req, env, ctx));
   };
 }

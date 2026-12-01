@@ -406,7 +406,7 @@ export default {
     // The request that queued the (first) message: a failed job's Errors entry says where it started
     const origin = scrubOrigin((batch.messages[0]?.body as { origin?: unknown } | undefined)?.origin);
     try {
-      await runWithErrorTrail({ job, ...(origin ? { origin } : {}) }, () => handleQueue(batch, env, ctx));
+      await runWithErrorTrail({ job, ...(origin ? { origin } : {}), ...(ctx ? { ctx } : {}) }, () => handleQueue(batch, env, ctx));
     } catch (error) {
       // The whole batch failed (it is retried by the queue): flag it on the Errors page
       reportServerError('processor', env, ctx, error, { kind: 'unhandled', route: `queue:${batch.queue ?? 'unknown'}`, extra: { messages: batch.messages.length }, context: { job } });

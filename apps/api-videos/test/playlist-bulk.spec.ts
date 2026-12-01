@@ -248,14 +248,14 @@ describe('POST /api/playlists/:id/videos/bulk', () => {
 		assert.deepEqual(stored(env), ['v0002', 'v0001']);
 	});
 
-	it('a job that keeps failing ends failed (admin flag + DLQ); the manager can retry it', async () => {
+	it('a job that keeps failing ends failed (admin flag, no DLQ copy); the manager can retry it', async () => {
 		const bucket = new FlakyBucket();
 		const env = setup({ playlistsBucket: bucket });
 		bucket.failPuts = 100_000;
 		const res = await call(env, OWNER, 'POST', '/api/playlists/pl/videos/bulk', { videoIds: ['v0001'] });
 		const jobId = res.body.result.jobId;
 		await env.ADMIN_JOBS_QUEUE.drain(env);
-		assert.equal(env.ADMIN_JOBS_QUEUE.dlq.length, 1, 'dead-lettered after the retries');
+		assert.equal(env.ADMIN_JOBS_QUEUE.dlq.length, 0, 'recorded failed after the retries, not dead-lettered as well');
 		const row = await env.SEARCH_DB.prepare('SELECT status, kind, target_id, last_error FROM admin_jobs WHERE id = ?').bind(jobId).first<{ status: string; kind: string; target_id: string; last_error: string }>();
 		assert.equal(row?.status, 'failed');
 		assert.equal(row?.kind, 'playlist.add-videos');

@@ -241,6 +241,32 @@ describe('dead letters flag the admin Errors page', () => {
     expect(posts[1].body.resolved).toEqual([{ key: 'dlq:q-9' }]);
   });
 
+  it('flags an admin job dead letter with a link to the job, never a Replay that cannot run it', async () => {
+    const posts: Array<{ events?: Array<{ message?: string; action?: Record<string, unknown> }> }> = [];
+    global.fetch = jest.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      posts.push(JSON.parse(String(init?.body)));
+      return new Response(null, { status: 202 });
+    }) as typeof fetch;
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p) };
+    const e = {
+      NOTIFICATIONS_DB: createSqliteD1(),
+      ENVIRONMENT: 'qa',
+      LOG_LEVEL: 'error',
+      INTERNAL_API_KEY: 'secret',
+      ERRORS_INGEST_URL: 'https://admin.api.qa.example/internal/errors',
+    } as unknown as QueueEnvironment;
+    const body = { id: 'm-job', type: MessageType.AdminJob, timestamp: 1, payload: { jobId: 'job-123' } };
+    await worker.queue({ queue: 'al-ummah-now-dlq-qa', messages: [queueMessage('q-j1', body as never, 1)] } as never, e, ctx);
+    await Promise.all(pending);
+    expect(posts).toHaveLength(1);
+    const event = posts[0].events![0];
+    expect(event.action).toEqual(expect.objectContaining({ key: 'dlq:q-j1', itemType: 'admin-job', itemId: 'job-123', itemUrl: '/jobs/job-123' }));
+    expect(event.action).not.toHaveProperty('retry');
+    // The DLQ delivery's own count (1) is not how often the job ran
+    expect(event.message).not.toMatch(/Gave up after 1 attempts/);
+  });
+
   it('stores a Contact us mail failure without a second item (admin-api flags it with its own Retry)', async () => {
     const fetchMock = jest.fn(async () => new Response(null, { status: 202 }));
     global.fetch = fetchMock as unknown as typeof fetch;

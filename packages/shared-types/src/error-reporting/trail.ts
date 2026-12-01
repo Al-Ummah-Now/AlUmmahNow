@@ -17,7 +17,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { normalizeRoute } from './fingerprint';
 import { CONTEXT_LIMITS, type ErrorBreadcrumb, type ErrorContext, type ErrorJob, type ErrorUpstream } from './context';
 import type { RequestOrigin } from '../request-origin';
-import { setErrorTrailHooks } from './worker';
+import { setErrorTrailHooks, type ExecutionContextLike } from './worker';
 
 interface Trail {
   videoId?: string;
@@ -27,6 +27,8 @@ interface Trail {
   breadcrumbs: ErrorBreadcrumb[];
   /** Where the request (or the job's starting request) came from */
   origin?: RequestOrigin;
+  /** The invocation's context: reports made without one are kept alive by it (postReport) */
+  ctx?: ExecutionContextLike;
 }
 
 const als = new AsyncLocalStorage<Trail>();
@@ -36,8 +38,12 @@ function push(t: Trail, kind: string, message: string): void {
   if (t.breadcrumbs.length > CONTEXT_LIMITS.breadcrumbs) t.breadcrumbs.shift();
 }
 
-/** Runs fn with a fresh trail (one per request or queue message). */
-export function runWithErrorTrail<T>(init: { job?: ErrorJob; videoId?: string; channelId?: string; origin?: RequestOrigin }, fn: () => T): T {
+/**
+ * Runs fn with a fresh trail (one per request or queue message). Pass the invocation's `ctx`: a report made
+ * inside without one (a job's failure flag) is then kept alive by `ctx.waitUntil` instead of being cancelled
+ * when the invocation ends.
+ */
+export function runWithErrorTrail<T>(init: { job?: ErrorJob; videoId?: string; channelId?: string; origin?: RequestOrigin; ctx?: ExecutionContextLike }, fn: () => T): T {
   installFetchTrail();
   return als.run({ ...init, breadcrumbs: [] }, fn);
 }
@@ -140,4 +146,12 @@ export function resetFetchTrail(): void {
   installed = false;
 }
 
-setErrorTrailHooks({ current: currentErrorContext, run: runWithErrorTrail });
+/** Hands background work to the open trail's execution context (false outside a trail or without a ctx). */
+export function keepAliveInTrail(work: Promise<unknown>): boolean {
+  const ctx = als.getStore()?.ctx;
+  if (!ctx) return false;
+  ctx.waitUntil(work);
+  return true;
+}
+
+setErrorTrailHooks({ current: currentErrorContext, run: runWithErrorTrail, keepAlive: keepAliveInTrail });

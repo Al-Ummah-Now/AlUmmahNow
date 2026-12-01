@@ -3553,7 +3553,7 @@ describe('users list', () => {
 });
 
 describe('admin jobs (queue, retry, DLQ)', () => {
-	it('a failing job retries with backoff, then fails, dead-letters and flags the admin; Retry finishes it', async () => {
+	it('a failing job retries with backoff, then fails and flags the admin (no DLQ copy); Retry finishes it', async () => {
 		const { raw, call, jobs, cleanup, db } = await setup();
 		bunny.status = 500;
 		try {
@@ -3567,9 +3567,8 @@ describe('admin jobs (queue, retry, DLQ)', () => {
 			assert.equal(failed.status, 'failed');
 			assert.equal(failed.attempts, MAX_RETRIES + 1);
 			assert.match(failed.lastError, /Bunny Stream delete failed/);
-			assert.deepEqual(jobs.delays, [10, 20, 40, 80, 160, 300], 'exponential backoff, capped');
-			assert.equal(jobs.dlq.length, 1, 'the last delivery goes to the DLQ');
-			assert.equal((jobs.dlq[0] as any).type, MessageType.AdminJob);
+			assert.deepEqual(jobs.delays, [10, 20, 40, 80, 160], 'exponential backoff');
+			assert.equal(jobs.dlq.length, 0, 'recorded failed and flagged: the last delivery is acked, not dead-lettered as well');
 			assert.deepEqual((await call('GET', '/jobs/counts')).body.result, { failed: 1, retrying: 0 });
 			assert.deepEqual((await call('GET', '/jobs?status=failed')).body.result.items.map((j: any) => j.id), [failed.id]);
 			assert.deepEqual((await call('GET', '/jobs?targetKind=video&targetId=v1')).body.result.items.map((j: any) => j.status), ['failed']);
@@ -3577,7 +3576,10 @@ describe('admin jobs (queue, retry, DLQ)', () => {
 			bunny.status = 200;
 		}
 		const failedId = (await call('GET', '/jobs?status=failed')).body.result.items[0].id;
-		const retried = await call('POST', `/jobs/${failedId}/retry`);
+		// The Errors page's Retry (flagAdminJobFailed): the kind must be the job's own; super-admin kinds are never retried here
+		assert.equal((await call('POST', '/jobs/retry', { jobId: failedId, kind: 'channel.purge' })).status, 409);
+		assert.equal((await call('POST', '/jobs/retry', { jobId: 'nope', kind: 'video.purge' })).status, 404);
+		const retried = await call('POST', '/jobs/retry', { jobId: failedId, kind: 'video.purge' });
 		assert.equal(retried.status, 200);
 		const done = (await call('GET', `/jobs/${failedId}`)).body.result;
 		assert.equal(done.status, 'succeeded');

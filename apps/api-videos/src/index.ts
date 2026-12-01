@@ -105,7 +105,7 @@ import { sweepProfileEmailPointers, sweepProfileEmailReports } from './lib/admin
 import { enforceRetention } from './lib/privacy/retention';
 import { DEFAULT_OPERATION_BUDGET, OperationBudget } from './lib/privacy/scan';
 import { withSearchSync } from './lib/search/sync';
-import { handleAdminJobBatch, type JobMessage } from './lib/admin/jobs';
+import { flagAdminJobFailed, handleAdminJobBatch, type JobMessage } from './lib/admin/jobs';
 import { ADMIN_JOB_HANDLERS, purgeDeletion, reverifyRecentTransfers } from './lib/admin/service';
 import { runDeletionCleanup } from './lib/admin/deletions';
 import { startIndexReconcile } from './lib/search/reconcileJobs';
@@ -1147,7 +1147,7 @@ async function handleFetch(request: Request, env: AppBindings, ctx: ExecutionCon
  */
 /** Each batch runs in its own error trail (queue, message id, attempt; calls made while handling it). */
 function queue(batch: MessageBatch<unknown>, env: AppBindings, ctx: ExecutionContext): Promise<void> {
-	return runWithErrorTrail({ job: batchJob(batch) }, () => handleQueueBatch(batch, env, ctx));
+	return runWithErrorTrail({ job: batchJob(batch), ctx }, () => handleQueueBatch(batch, env, ctx));
 }
 
 async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, ctx: ExecutionContext): Promise<void> {
@@ -1176,7 +1176,8 @@ async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, 
 								? onSourceSyncFailed(jobEnv, job, error)
 								: job.kind === TAKEOUT_JOB_KIND
 									? onTakeoutFailed(jobEnv, job, error)
-									: Promise.resolve(),
+									// Every other kind: the generic Errors page item with Retry (or none when the kind flags itself)
+									: Promise.resolve(void flagAdminJobFailed(jobEnv, job, error)),
 			);
 			return;
 		}
