@@ -306,3 +306,38 @@ describe('POST /internal/admin/import/videos/:id/sidecars on a busy store', () =
 		assert.equal(((await res.json()) as { code: string }).code, 'busy');
 	});
 });
+
+// "Invalid subtitle file: Timing overlap between cues 94 and 95" (prod 2026-12-01): overlapping SRT cues
+// are accepted as written (a warning), on the queued job and on the existing-video endpoint alike.
+describe('overlapping caption cues', () => {
+	beforeEach(() => clearMediaSettingsCache());
+	afterEach(() => clearMediaSettingsCache());
+	const cue = (n: number, start: string, end: string) => `${n}\n00:04:${start} --> 00:04:${end}\nLine ${n}\n`;
+	const OVERLAP = [cue(93, '38,000', '40,500'), cue(94, '42,000', '46,200'), cue(95, '45,000', '47,900')].join('\n');
+	const BACKWARDS = cue(1, '05,000', '04,000');
+
+	it('the queued job attaches them; on a file that really is broken it fails and keeps the payload for Try again', async () => {
+		const broken = harness({ uploadStatus: 'ready' });
+		await broken.init({ captions: [{ language: 'en', content: BACKWARDS }] });
+		await assert.rejects(runImportAttach(broken.env as never, broken.job()), /Invalid subtitle file: Invalid timing for cue 1/);
+		assert.ok(broken.env.global_settings.store.has('admin-import/sidecars/vid-1/k.json'), 'payload kept, so Try again runs the captions again');
+
+		const h = harness({ uploadStatus: 'ready' });
+		await h.init({ captions: [{ language: 'en', content: OVERLAP }] });
+		const out = await runImportAttach(h.env as never, h.job());
+		assert.equal(out.done, true);
+		assert.deepEqual((out as any).result.done, ['captions']);
+		assert.deepEqual(h.video().subtitleLanguages, ['en']);
+		const vtt = h.env.subtitles.store.get('vid-1/en.vtt')!;
+		assert.ok(vtt.includes('00:04:42.000 --> 00:04:46.200\nLine 94'));
+		assert.ok(vtt.includes('00:04:45.000 --> 00:04:47.900\nLine 95'));
+	});
+
+	it('the admin sidecars endpoint adds them to an existing video', async () => {
+		const h = harness({ uploadStatus: 'ready', width: 1280, height: 720 });
+		await h.init({ chapters: '0:00 Intro' });
+		assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { language: 'en', content: OVERLAP } }, 'c'.repeat(32), ADMIN), 'added');
+		assert.equal(await attachExistingSidecar(h.env as never, h.video(), { caption: { language: 'ar', content: BACKWARDS } }, 'c'.repeat(32), ADMIN), 'invalid_caption');
+		assert.deepEqual(h.video().subtitleLanguages, ['en']);
+	});
+});

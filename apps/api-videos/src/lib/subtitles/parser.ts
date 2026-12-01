@@ -2,7 +2,7 @@
  * Subtitle parser interface and base types
  */
 
-import { SubtitleData, SubtitleCue, ValidationResult } from '@al-ummah/shared-types';
+import { SubtitleData, SubtitleCue, ValidationError, ValidationResult } from '@al-ummah/shared-types';
 
 /**
  * Base interface for subtitle parsers
@@ -142,4 +142,17 @@ export function findTimingOverlaps(
   }
 
   return overlaps;
+}
+
+/**
+ * Overlapping cues as warnings. Every format plays them as written (a WebVTT
+ * player shows both cues at once), so an overlap never rejects a file; only
+ * impossible timing does (see isValidTiming).
+ */
+export function overlapWarnings(cues: SubtitleCue[]): ValidationError[] {
+  return findTimingOverlaps(cues).map((overlap) => ({
+    type: 'timing' as const,
+    message: `Timing overlap between cues ${overlap.cue1 + 1} and ${overlap.cue2 + 1}`,
+    cueIndex: overlap.cue1,
+  }));
 }
