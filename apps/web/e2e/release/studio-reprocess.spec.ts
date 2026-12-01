@@ -119,12 +119,18 @@ async function capture(
   }
 }
 
-test('recover a failed video from Studio, honor retry limits, and queue the rest of a channel', async ({ page, browser, ownData }, info) => {
+test('recover a failed video from Studio, honor retry limits, and queue the rest of a channel', async ({ page: signUpPage, browser, ownData }, info) => {
   test.skip(!onLocalStack(), 'uses the isolated local stack and simulated transcode events');
   test.setTimeout(360_000);
-  const owner = await ownData.createUser(page, 'studio-reprocess');
+  const owner = await ownData.createUser(signUpPage, 'studio-reprocess');
   await ownData.grantCreator(owner);
   const channelId = await ownData.createChannel(owner, { name: 'Studio processing', isMain: true });
+  // Sign in again on a fresh page, as DataScope.createCreator does: the sign-up document's session
+  // refresh can reload its URL in WebKit while the sign-in opens that same URL ("interrupted by
+  // another navigation").
+  const context = signUpPage.context();
+  await signUpPage.close();
+  const page = await context.newPage();
   const user = await signInAgain(page, owner.email);
 
   const before = await readSettings();
