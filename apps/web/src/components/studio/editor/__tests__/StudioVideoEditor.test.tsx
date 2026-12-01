@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { STUDIO_EN } from '@al-ummah/shared-types';
 import { StudioVideoEditor } from '../StudioVideoEditor';
 
 const push = jest.fn();
 const back = jest.fn();
+const replace = jest.fn();
 
-jest.mock('next/navigation', () => ({ useRouter: () => ({ push, back, prefetch: jest.fn() }) }));
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push, back, replace, prefetch: jest.fn() }) }));
 jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: { studio: mockStudio } }) }));
 jest.mock('@/components/videoEdit/index', () => ({
   __esModule: true,
@@ -73,4 +74,22 @@ describe('StudioVideoEditor', () => {
     sessionStorage.clear();
   });
 
+  it('returns to the recorded history entry and falls back to the exact list URL', async () => {
+    const traversal = jest.fn(() => ({ finished: Promise.reject(new Error('entry no longer exists')) }));
+    Object.defineProperty(window, 'navigation', { configurable: true, value: { traverseTo: traversal } });
+    try {
+      window.history.replaceState(null, '', '/en/studio/c1/content/videos/v1/edit');
+      const url = `${LIST}?status=drafts&sort=views`;
+      sessionStorage.setItem('studio:list-return', JSON.stringify({
+        channelId: 'c1', target: window.location.pathname, url, navigationKey: 'list-key',
+      }));
+      editor();
+      fireEvent.click(screen.getByText('back'));
+      expect(traversal).toHaveBeenCalledWith('list-key');
+      await waitFor(() => expect(replace).toHaveBeenCalledWith(url));
+    } finally {
+      Reflect.deleteProperty(window, 'navigation');
+      sessionStorage.clear();
+    }
+  });
 });
