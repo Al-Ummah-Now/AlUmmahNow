@@ -68,7 +68,8 @@ describe('/api/processing', () => {
       const list = ((await (await req('/api/processing/videos?status=failed&offset=100')).json()) as any).result;
       assert.deepEqual([list.items.map((v: any) => v.id), list.nextOffset], [shown, 200]);
       assert.ok(calls[0].path.includes('offset=100'), calls[0].path);
-      const errors = ((await (await req('/api/processing/errors')).json()) as any).result;
+      const errors = ((await (await req('/api/processing/errors?limit=25&deadLetterOffset=50')).json()) as any).result;
+      assert.equal(calls[1].path, '/internal/processing/errors?limit=25&deadLetterOffset=50');
       assert.deepEqual([errors.videos.map((v: any) => v.id), errors.thumbnailFlagged.items.map((v: any) => v.videoId), errors.thumbnailFlagged.total], [shown, shown, shown.length]);
     }
   });

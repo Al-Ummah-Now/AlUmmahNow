@@ -6,6 +6,8 @@
  * without the binding can point VIDEOS_API_URL at a running api-videos.
  */
 
+import { logger } from '../logger';
+
 export interface ProcessingClientEnv {
   VIDEOS?: { fetch(input: Request | string, init?: RequestInit): Promise<Response> };
   VIDEOS_API_URL?: string;
@@ -49,7 +51,15 @@ export async function callVideosInternal<T>(env: ProcessingClientEnv, path: stri
   if (env.VIDEOS) response = await env.VIDEOS.fetch(`https://videos.internal${suffix}`, request);
   else if (env.VIDEOS_API_URL) response = await fetch(`${env.VIDEOS_API_URL.replace(/\/$/, '')}${suffix}`, request);
   else throw new ProcessingApiError(500, 'The VIDEOS service binding is not configured');
-  const payload = (await response.json().catch(() => null)) as { success?: boolean; result?: T; error?: string; problems?: unknown } | null;
+  const payload = (await response.json().catch((error) => {
+    logger.error('[Processing] Could not read api-videos response', {
+      path,
+      status: response.status,
+      ray: response.headers.get('cf-ray'),
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  })) as { success?: boolean; result?: T; error?: string; problems?: unknown } | null;
   if (!response.ok || !payload?.success) {
     throw new ProcessingApiError(response.ok ? 502 : response.status, payload?.error ?? `api-videos answered ${response.status}`, payload?.problems);
   }

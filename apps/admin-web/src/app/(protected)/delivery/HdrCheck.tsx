@@ -5,7 +5,8 @@ import type { HdrCheckItem, HdrCheckRun } from '@al-ummah/shared-types';
 import Link from '@/components/AppLink';
 import { getHdrCheck, retryMediaJobs, startHdrCheck } from '@/lib/api/admin';
 import { useLanguage } from '@/i18n/I18nProvider';
-import { ErrorAlert, cardClass, linkClass } from '@/components/ui';
+import { SectionLoadError } from '@/components/SectionLoadError';
+import { cardClass, linkClass } from '@/components/ui';
 import { ConfirmButton } from '@/components/content/actions';
 import { smallButtonClass } from '@/components/content/parts';
 import { LocalTime } from '@/components/LocalTime';
@@ -104,9 +105,9 @@ export function HdrCheck({ initial, failed }: { initial: HdrCheckRun | null; fai
           {running ? t('hdrCheck.running') : t('hdrCheck.start')}
         </button>
       </div>
-      {error && <ErrorAlert testId="hdr-check-error">{error}</ErrorAlert>}
+      {error && <SectionLoadError testId="hdr-check-error" message={error} retry={t('common.retry')} retryAction={refresh} />}
       <p role="status" className="text-sm text-fg empty:hidden" data-testid="hdr-check-notice">{notice}</p>
-      {!run && !failed && <p className="text-sm text-fg-muted" data-testid="hdr-check-never">{t('hdrCheck.never')}</p>}
+      {!run && !error && <p className="text-sm text-fg-muted" data-testid="hdr-check-never">{t('hdrCheck.never')}</p>}
       {run && (
         <>
           <p className="text-sm text-fg" data-testid="hdr-check-counts">

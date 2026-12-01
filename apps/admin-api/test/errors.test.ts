@@ -57,7 +57,7 @@ import { retrySitePermissions, runRetry, SERVICE_RETRIES } from '../src/lib/erro
 import { contactMailItemKey, reportContactMailFailure } from '../src/lib/contact-mail-queue';
 import { deliveryStatus, insertContactMessage, recordDelivery } from '../src/lib/contact-store';
 import { ParsedSourceMap, decodeVlq, sourceMapKey, symbolicateFrames, clearSourceMapCache } from '../src/lib/sourcemaps';
-import { pruneSourceMaps } from '../src/lib/errors-retention';
+import { pruneSourceMaps, runErrorRetention } from '../src/lib/errors-retention';
 import { sqliteD1 } from './d1-sqlite';
 
 const NOW = new Date('2026-11-09T12:30:00.000Z');
@@ -220,6 +220,21 @@ describe('ingest and grouping', () => {
     assert.equal(byQuery.total, 1);
   });
 
+  it('stores the reference shown by the admin Delivery boundary', async () => {
+    const delivered: { events: ErrorEventInput[] }[] = [];
+    const reporter = createErrorReporter({
+      app: 'admin-web',
+      getContext: () => ({ route: '/delivery' }),
+      transport: (body) => void delivered.push(JSON.parse(body)),
+    });
+    const ref = reporter.report(new TypeError('Error in input stream'), { kind: 'boundary', shown: true });
+    reporter.flush();
+    const written = await ingestErrorEvents(db, delivered[0].events, ctx({ trustedRetry: false }));
+    const hit = await findByRef(db, ref);
+    assert.equal(hit?.group_id, written.created[0].id);
+    assert.equal((await getErrorGroup(db, hit!.group_id))?.route, '/delivery');
+  });
+
   it('keeps samples bounded per group but always keeps what users saw', async () => {
     const batch = Array.from({ length: 70 }, () => ev());
     for (let i = 0; i < batch.length; i += 10) await ingestErrorEvents(db, batch.slice(i, i + 10), ctx({ random: () => 0 }));
@@ -336,6 +351,32 @@ describe('needs-action items', () => {
     const items = await listGroupActions(db, groups[0].id);
     assert.equal(items.find((i) => i.item_key === 'dlq:m1')?.occurrences, 2);
     assert.equal(await openActionCount(db), 2);
+  });
+
+  it('retires creator-only caption review actions and drops late queue deliveries', async () => {
+    const legacy = action('caption-translation-review:job-1', { source: 'queue', title: '1 line needs review' });
+    const mixed = action('caption-translation-review:job-2', { source: 'queue', title: '2 lines need review' });
+    const real = action('caption-job:job-3', { source: 'queue', title: '2 lines need review' });
+    const delayed = await ingestErrorEvents(db, [legacy], ctx());
+    assert.equal(delayed.accepted, 0);
+    assert.deepEqual(delayed.created, []);
+
+    // Seed actions as stored by an older consumer, before the prefix was retired.
+    const stored = await ingestErrorEvents(db, [
+      action('old:1', { source: 'queue', title: legacy.action!.title }),
+      action('old:2', { source: 'queue', title: mixed.action!.title }),
+      real,
+    ], ctx());
+    await db.prepare("UPDATE error_actions SET item_key = ? WHERE item_key = 'old:1'").bind(legacy.action!.key).run();
+    await db.prepare("UPDATE error_actions SET item_key = ? WHERE item_key = 'old:2'").bind(mixed.action!.key).run();
+    await db.prepare("UPDATE error_actions SET status = 'retrying' WHERE item_key = ?").bind(mixed.action!.key).run();
+
+    await runErrorRetention({ REPORTS_DB: db }, NOW);
+    await runErrorRetention({ REPORTS_DB: db }, NOW);
+    assert.equal(await openActionCount(db), 1);
+    assert.equal((await getErrorGroup(db, stored.created[0].id))?.status, 'resolved');
+    assert.equal((await getErrorGroup(db, stored.created[1].id))?.status, 'new');
+    assert.deepEqual((await listGroupActions(db, stored.created[1].id)).map((item) => item.status), ['open', 'resolved']);
   });
 
   it('openActionCount excludes child-safety groups when childSafety=false and uses idx_error_actions_child_safety', async () => {

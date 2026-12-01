@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ALL_SQL, REPORTS_D1, originLine, scriptsFor, topFrames, uaFamily } from '../prod-errors.ts';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { ALL_SQL, ERROR_REF_SQL, RECENT_REFS_SQL, REPORTS_D1, adminWebRefsLine, errorRefLookupLine, originLine, scriptsFor, topFrames, uaFamily } from '../prod-errors.ts';
 import { pathOf } from '../restricted.ts';
 
 test('every statement is a bounded SELECT on indexed columns, no LIKE', () => {
@@ -43,4 +45,30 @@ test('--paths prints the browser family only, never the User-Agent', () => {
 	assert.equal(uaFamily('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36'), 'Chrome/Android');
 	assert.equal(uaFamily('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0'), 'Edge/Windows');
 	assert.equal(uaFamily(undefined), '');
+});
+
+test('the sealed report lists validated admin-web references, including those with no saved sample', () => {
+	assert.equal(adminWebRefsLine([{ ref: 'ERR-P5J8-RT66' }, { ref: 'ERR-X1W2-P3Q4' }, { ref: 'not a reference' }]),
+	  '- recent references: ERR-P5J8-RT66, ERR-X1W2-P3Q4');
+	assert.equal(adminWebRefsLine([]), null);
+});
+
+test('a stored Delivery boundary reference is searchable in the sealed report without an event sample', () => {
+	const db = new DatabaseSync(':memory:');
+	try {
+		db.exec(readFileSync(new URL('../../../apps/admin-api/migrations/0012_error_groups.sql', import.meta.url), 'utf8'));
+		db.exec('ALTER TABLE error_events ADD COLUMN context_json TEXT');
+		const seen = '2026-12-01T01:53:05.841Z';
+		db.prepare(`INSERT INTO error_groups (id, fingerprint, environment, app, kind, message, route, first_seen, last_seen, updated_at)
+		 VALUES ('eg_0000000000000001', 'fingerprint', 'production', 'admin-web', 'boundary', 'Error in input stream', '/delivery', ?, ?, ?)`).run(seen, seen, seen);
+		db.prepare("INSERT INTO error_refs (ref, group_id, created_at) VALUES (?, 'eg_0000000000000001', ?)").run('ERR-P5J8-RT66', seen);
+		assert.equal(adminWebRefsLine(db.prepare(RECENT_REFS_SQL).all('eg_0000000000000001', seen)), '- recent references: ERR-P5J8-RT66');
+		const match = db.prepare(ERROR_REF_SQL);
+		assert.match(errorRefLookupLine(match.get('ERR-P5J8-RT66', 'production')) ?? '', /ERR-P5J8-RT66.*admin-web.*boundary on \/delivery/);
+		assert.equal(errorRefLookupLine(match.get('ERR-P5J8-RT66', 'stage')), null);
+		db.exec("UPDATE error_groups SET route = '/api/csam/private'");
+		assert.equal(errorRefLookupLine(match.get('ERR-P5J8-RT66', 'production')), null);
+	} finally {
+		db.close();
+	}
 });

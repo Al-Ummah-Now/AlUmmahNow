@@ -2,13 +2,13 @@ import Link from '@/components/AppLink';
 import { LocalTime } from '@/components/LocalTime';
 import { redirect } from 'next/navigation';
 import { findErrorRef, getErrorCounts, getErrorFacets, listErrorGroups } from '@/lib/api/admin';
-import type { ErrorCounts, ErrorFacets, ErrorGroupList } from '@/lib/api/error-groups-types';
 import { getAdminSession } from '@/lib/auth';
 import { canReadErrors, canReadOps, canUseProcessing } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
 import { formatNumber, translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, linkClass } from '@/components/ui';
-import { logger } from '@/lib/logger';
+import { loadErrorsSection } from './load-section';
+import { SectionLoadError } from '@/components/SectionLoadError';
 import { ErrorFilterBar } from './ErrorFilterBar';
 import { FailuresSections, hasFailures, loadFailures } from './FailuresSections';
 import { ERRORS_PAGE_SIZE, errorGroupsQuery, errorsHref, hasErrorFilters, parseErrorFilters, searchedRef } from './filters';
@@ -27,8 +27,6 @@ const pagerClass =
   'px-4 py-2 bg-surface border border-border text-fg rounded hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 const tabClass = 'inline-flex items-center gap-2 px-4 py-2 -mb-px border-b-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded-t';
 
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
 export default async function ErrorsPage({ searchParams }: PageProps) {
   const filters = parseErrorFilters(await searchParams);
   const { t, locale } = await getI18n();
@@ -42,7 +40,7 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
 
   // Without errors:read (videos:processing only) the page is just the failed uploads and processing checks
   if (!readErrors) {
-    const failures = await loadFailures(role);
+    const failures = await loadFailures(role, filters.deadLetterPage);
     return (
       <div className="space-y-8">
         <LiveRefresh topics={['uploads']} />
@@ -50,34 +48,21 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
           <h1 className="text-3xl font-bold text-fg">{t('errorsPage.title')}</h1>
           <p className="text-fg-muted mt-1">{t('errorsPage.subtitle')}</p>
         </div>
-        <FailuresSections failures={failures} t={t} locale={locale} />
+        <FailuresSections failures={failures} filters={filters} t={t} locale={locale} />
       </div>
     );
   }
 
   // A pasted reference (ERR-XXXX-XXXX) jumps straight to its group
   const ref = searchedRef(filters);
-  let refMissing = false;
-  if (ref) {
-    let groupId: string | null = null;
-    try {
-      groupId = await findErrorRef(ref);
-    } catch (e) {
-      logger.warn('[errors] Reference lookup failed', { ref, error: errText(e) });
-    }
-    if (groupId) redirect(`/errors/${encodeURIComponent(groupId)}?ref=${encodeURIComponent(ref)}`);
-    refMissing = true;
-  }
+  const groupId = ref ? await loadErrorsSection('reference lookup', async () => (await findErrorRef(ref)) ?? false) : null;
+  if (groupId && ref) redirect(`/errors/${encodeURIComponent(groupId)}?ref=${encodeURIComponent(ref)}`);
 
   const [data, counts, facets, failures] = await Promise.all([
-    listErrorGroups(errorGroupsQuery(filters)).catch((e): ErrorGroupList | null => {
-      logger.error('[errors] Failed to load groups', { error: errText(e) });
-      return null;
-    }),
-    getErrorCounts().catch((): ErrorCounts | null => null),
-    getErrorFacets().catch((): ErrorFacets | null => null),
-    // Needs action also lists failed uploads, processing checks and Contact us emails
-    filters.needsAction ? loadFailures(role) : Promise.resolve(null),
+    loadErrorsSection('error groups', () => listErrorGroups(errorGroupsQuery(filters))),
+    loadErrorsSection('error counts', getErrorCounts),
+    loadErrorsSection('error filters', getErrorFacets),
+    filters.needsAction ? loadFailures(role, filters.deadLetterPage) : Promise.resolve(null),
   ]);
   const otherFailures = !!failures && hasFailures(failures);
   const totalPages = data ? Math.max(1, Math.ceil(data.total / ERRORS_PAGE_SIZE)) : 0;
@@ -126,17 +111,20 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
         </Link>
       </nav>
 
+      {!counts && <SectionLoadError testId="errors-counts-error" message={t('errorsPage.countsLoadFailed')} retry={t('common.retry')} />}
+      {!facets && <SectionLoadError testId="errors-facets-error" message={t('errorsPage.facetsLoadFailed')} retry={t('common.retry')} />}
       <div className="mb-6">
         <ErrorFilterBar filters={filters} facets={facets} active={hasErrorFilters(filters)} />
       </div>
 
-      {refMissing && ref && (
+      {ref && groupId === null && <SectionLoadError testId="errors-ref-error" message={t('errorsPage.refLoadFailed')} retry={t('common.retry')} />}
+      {ref && groupId === false && (
         <div role="status" className="bg-surface-2 border border-border text-fg px-4 py-3 rounded mb-6" data-testid="errors-ref-missing">
           {t('errorsPage.refNotFound', { ref })}
         </div>
       )}
 
-      {!data && <ErrorAlert testId="errors-error">{t('errorsPage.loadFailed')}</ErrorAlert>}
+      {!data && <SectionLoadError testId="errors-error" message={t('errorsPage.loadFailed')} retry={t('common.retry')} />}
 
       {data && data.groups.length === 0 && !(filters.needsAction && otherFailures && !hasErrorFilters(filters)) && (
         <div className="bg-surface border border-border rounded-lg p-8 text-center text-fg-muted" data-testid="errors-empty">
@@ -232,7 +220,7 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
       )}
       {failures && (
         <div className="space-y-8 mt-8">
-          <FailuresSections failures={failures} t={t} locale={locale} />
+          <FailuresSections failures={failures} filters={filters} t={t} locale={locale} />
         </div>
       )}
     </div>

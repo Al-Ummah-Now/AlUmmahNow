@@ -250,6 +250,8 @@ function anonymisedEvent(e: ErrorEventInput): ErrorEventInput {
   return { ...e, userId: ERASED_USER_ID, extra };
 }
 
+const RETIRED_CAPTION_REVIEW_PREFIX = 'caption-translation-review:';
+
 export async function ingestErrorEvents(db: D1Database, events: ErrorEventInput[], ctx: IngestContext): Promise<IngestOutcome> {
   const out: IngestOutcome = { accepted: 0, rateLimited: 0, created: [], spiking: [], reopened: [], safety: [] };
   const now = ctx.now;
@@ -260,6 +262,8 @@ export async function ingestErrorEvents(db: D1Database, events: ErrorEventInput[
   const erased = await erasedUserIds(db, events);
 
   for (const reported of events) {
+    // During rollout or queue replay, older processors may still report creator-only review.
+    if (reported.app === 'processor' && reported.action?.key.startsWith(RETIRED_CAPTION_REVIEW_PREFIX)) continue;
     const original = reported.userId && erased.has(reported.userId) ? anonymisedEvent(reported) : reported;
     // Browser batches are untrusted: admin-api's own environment, and their item keys live in a
     // separate "browser:" namespace so they can never update an item a Worker reported
@@ -475,6 +479,29 @@ async function upsertActionItem(db: D1Database, gid: string, environment: string
     )
     .run();
   return !before || before.status === 'resolved' || before.status === 'dismissed';
+}
+
+/** Retire old creator-only caption actions and close groups composed entirely of those actions. */
+export async function retireCaptionReviewActions(db: D1Database, now: Date): Promise<number> {
+  const nowIso = now.toISOString();
+  const keyPattern = `${RETIRED_CAPTION_REVIEW_PREFIX}*`;
+  const [groups, items] = await db.batch([
+    db.prepare(
+      `UPDATE error_groups AS g
+       SET status = 'resolved', resolved_at = ?, resolved_release = last_release, updated_at = ?,
+           handled_at = ?, handled_by_id = NULL, handled_by_email = NULL
+       WHERE g.app = 'processor' AND g.kind = 'action' AND g.status IN ('new', 'acknowledged')
+         AND g.id IN (SELECT group_id FROM error_actions WHERE app = 'processor' AND item_key GLOB ?)
+         AND NOT EXISTS (
+           SELECT 1 FROM error_actions a WHERE a.group_id = g.id AND (a.app <> 'processor' OR a.item_key NOT GLOB ?)
+         )`,
+    ).bind(nowIso, nowIso, nowIso, keyPattern, keyPattern),
+    db.prepare(
+      `UPDATE error_actions SET status = 'resolved', resolved_at = ?, updated_at = ?
+       WHERE app = 'processor' AND item_key GLOB ? AND status IN ('open', 'retrying')`,
+    ).bind(nowIso, nowIso, keyPattern),
+  ]);
+  return ((groups?.meta as { changes?: number })?.changes ?? 0) + ((items?.meta as { changes?: number })?.changes ?? 0);
 }
 
 /** Items a feature fixed itself (reported by key): resolved, with a timeline entry. */

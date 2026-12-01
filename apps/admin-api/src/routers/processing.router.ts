@@ -106,7 +106,9 @@ app.get('/videos', async (c) => {
 
 /** Failures that need an admin: failed / flagged videos and dead-lettered checks. */
 app.get('/errors', async (c) => {
-  const result = await callProcessing<{ videos?: { id: string }[]; thumbnailFlagged?: { items: { videoId: string }[]; total?: number } | null }>(c.env, '/errors', { query: { limit: c.req.query('limit') } });
+  const result = await callProcessing<{ videos?: { id: string }[]; thumbnailFlagged?: { items: { videoId: string }[]; total?: number } | null }>(c.env, '/errors', {
+    query: { limit: c.req.query('limit'), deadLetterOffset: c.req.query('deadLetterOffset') },
+  });
   const shown = <T>(rows: T[], id: (row: T) => string) => withoutHiddenVideos(c.env.REPORTS_DB, c.get('auth')?.roles, rows, id);
   const [videos, flagged] = await Promise.all([shown(result.videos ?? [], (v) => v.id), shown(result.thumbnailFlagged?.items ?? [], (v) => v.videoId)]);
   return c.json({ success: true, result: { ...result, videos, ...(result.thumbnailFlagged ? { thumbnailFlagged: { ...result.thumbnailFlagged, items: flagged, total: flagged.length } } : {}) } });

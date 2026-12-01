@@ -2,7 +2,7 @@
  * Read-only report of the errors one environment recorded (production or stage).
  *
  *   CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… node --experimental-strip-types scripts/ops/prod-errors.ts \
- *     --env production [--hours 72] [--paths /passkeys/,/account/passkeys] [--sealed report.sealed.json] [--summary summary.json]
+ *     --env production [--hours 72] [--paths /passkeys/,/account/passkeys] [--ref ERR-XXXX-XXXX] [--sealed report.sealed.json] [--summary summary.json]
  *
  * --paths: also list every request whose path contains one of the
  * comma-separated substrings (time, method, path without query, status,
@@ -83,6 +83,21 @@ export const LATEST_EVENT_SQL = `SELECT occurred_at, release, worker_version, ro
  json_extract(context_json, '$.origin') AS origin FROM error_events
  WHERE group_id = ?1 ORDER BY occurred_at DESC LIMIT 1`;
 
+const ERROR_REF_PATTERN = /^ERR-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
+
+/** References are retained even when the event was not sampled (idx_error_refs_group). */
+export const RECENT_REFS_SQL = `SELECT r.ref, e.route, e.message, e.stack, e.symbolicated_stack, e.extra_json, e.context_json
+ FROM error_refs r LEFT JOIN error_events e ON e.id = r.event_id
+ WHERE r.group_id = ?1 AND r.created_at >= ?2 ORDER BY r.created_at DESC, r.ref LIMIT 25`;
+
+/** Exact lookup by the error_refs primary key, including older references that are still retained. */
+export const ERROR_REF_SQL = `SELECT r.ref, r.created_at, g.id AS group_id, g.app, g.kind, g.route, g.message, g.culprit,
+ e.route AS event_route, e.message AS event_message, e.stack, e.symbolicated_stack, e.extra_json, e.context_json, e.request_id
+ FROM error_refs r JOIN error_groups g ON g.id = r.group_id LEFT JOIN error_events e ON e.id = r.event_id
+ WHERE r.ref = ?1 AND g.environment = ?2
+ AND NOT EXISTS (SELECT 1 FROM error_actions cs WHERE cs.group_id = g.id AND (${SUPER_ADMINS_ONLY}))
+ LIMIT 1`;
+
 /** Open needs-action items (idx_error_actions_status). */
 export const ACTIONS_SQL = `SELECT app, source, title, detail, item_type, item_id, status, occurrences, attempts, updated_at
  FROM error_actions cs WHERE status = 'open' AND updated_at >= ?1 AND environment = ?2 AND NOT (${SUPER_ADMINS_ONLY}) ORDER BY updated_at DESC LIMIT 100`;
@@ -93,7 +108,7 @@ export const GROUPS_LEFT_OUT_SQL = `SELECT COUNT(*) AS n FROM error_groups g WHE
 export const ACTIONS_LEFT_OUT_SQL = `SELECT COUNT(*) AS n FROM error_actions cs WHERE status = 'open' AND updated_at >= ?1 AND environment = ?2 AND (${SUPER_ADMINS_ONLY}) LIMIT 1`;
 
 /** Every statement this script sends: SELECT only. */
-export const ALL_SQL = [GROUPS_SQL, GROUPS_LEFT_OUT_SQL, ACTIONS_LEFT_OUT_SQL, LATEST_EVENT_SQL, ACTIONS_SQL, COLLECTOR_RUNS_SQL, COST_JOB_RUNS_SQL];
+export const ALL_SQL = [GROUPS_SQL, GROUPS_LEFT_OUT_SQL, ACTIONS_LEFT_OUT_SQL, LATEST_EVENT_SQL, RECENT_REFS_SQL, ERROR_REF_SQL, ACTIONS_SQL, COLLECTOR_RUNS_SQL, COST_JOB_RUNS_SQL];
 
 function arg(name: string, fallback: string): string {
 	const i = process.argv.indexOf(`--${name}`);
@@ -155,6 +170,26 @@ async function d1(env: EnvName, sql: string, params: unknown[], db = REPORTS_D1[
 	return { ok: true, rows: r.body?.result?.[0]?.results ?? [] };
 }
 
+/** References live in the sealed report only. Apply the same restrictions as for event samples. */
+export function adminWebRefsLine(rows: { ref?: unknown }[]): string | null {
+	const refs = unrestricted(rows).rows.map((row) => row.ref).filter((ref) => typeof ref === 'string' && ERROR_REF_PATTERN.test(ref));
+	return refs.length ? `- recent references: ${refs.join(', ')}` : null;
+}
+
+export function errorRefLookupLine(row: Record<string, unknown> | undefined): string | null {
+	if (!row || typeof row.ref !== 'string' || !ERROR_REF_PATTERN.test(row.ref) || !unrestricted([row]).rows.length) return null;
+	return `- ${row.ref}: [${row.app}] ${row.kind} on ${row.event_route ?? row.route ?? '–'}, group ${row.group_id}, recorded ${row.created_at}, request ${row.request_id ?? '–'}`;
+}
+
+async function lookupRef(env: EnvName, ref: string): Promise<void> {
+	p('## Reference lookup');
+	if (!ERROR_REF_PATTERN.test(ref)) return p('- Expected an error reference in ERR-XXXX-XXXX format.'), p();
+	const result = await d1(env, ERROR_REF_SQL, [ref, env]);
+	if (!result.ok) return p('- Reference lookup unavailable.'), p();
+	p(errorRefLookupLine(result.rows[0]) ?? '- No matching reference available in this environment.');
+	p();
+}
+
 async function groups(env: EnvName, since: Date): Promise<void> {
 	p('## Error groups seen in the window');
 	const g = await d1(env, GROUPS_SQL, [since.toISOString(), env]);
@@ -190,6 +225,11 @@ async function groups(env: EnvName, since: Date): Promise<void> {
 			if (ev.origin) p(`- origin: ${originLine(ev.origin)}`);
 			for (const f of topFrames(ev.stack)) p(`  - ${clip(f, 240)}`);
 			if (ev.extra) p(`- extra: ${ev.extra}`);
+		}
+		if (row.app === 'admin-web' && (row.kind === 'boundary' || row.kind === 'caught')) {
+			const refs = await d1(env, RECENT_REFS_SQL, [row.id, since.toISOString()]);
+			const line = refs.ok ? adminWebRefsLine(refs.rows) : '- recent references not readable';
+			if (line) p(line);
 		}
 		p();
 	}
@@ -353,6 +393,8 @@ async function main(): Promise<void> {
 	const since = new Date(until.getTime() - hours * 3600_000);
 	p(`# Errors: ${env}, ${since.toISOString()} → ${until.toISOString()}`);
 	p();
+	const ref = arg('ref', '').trim().toUpperCase();
+	if (ref) await lookupRef(env, ref);
 	await groups(env, since);
 	await actions(env, since);
 	await costRuns(env, since);

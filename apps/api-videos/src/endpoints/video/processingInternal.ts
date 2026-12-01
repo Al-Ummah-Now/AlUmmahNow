@@ -111,6 +111,7 @@ interface HealthVideo {
 
 const Ids = z.array(z.string().regex(/^[A-Za-z0-9-]{8,64}$/)).min(1).max(MAX_IDS).transform((ids) => [...new Set(ids)]);
 const Limit = z.object({ limit: IntegerQuery.optional() });
+const ErrorsQuery = Limit.extend({ deadLetterOffset: IntegerQuery.optional() });
 const VideoQuery = Limit.extend({
 	status: z.enum(['all', 'stuck', 'processing', 'failed', 'r2_failed', 'stalled', 'needs_reupload', 'flagged', 'errors']).optional(),
 	channelId: RecordId.optional(), bunny: z.enum(['0', '1']).optional(), offset: IntegerQuery.optional(),
@@ -416,7 +417,9 @@ async function indexDrift(env: OwnershipRebuildEnv): Promise<Array<OwnershipDrif
 async function failedThumbnailRuns(env: JobEnv) {
 	try {
 		const runs = await listJobs(env, { targetKind: 'video', targetId: THUMBNAIL_REPAIR_TARGET, limit: 20 });
-		return runs.filter((run) => run.status === 'failed');
+		return runs.filter((run) => run.status === 'failed').map(({ id, params, attempts, lastError, updatedAt, finishedAt }) => ({
+			id, params: { dryRun: params?.dryRun }, attempts, lastError, updatedAt, finishedAt,
+		}));
 	} catch (error) {
 		logger.warn('[ProcessingAdmin] Thumbnail runs unavailable', { error: error instanceof Error ? error.message : String(error) });
 		return [];
@@ -535,22 +538,25 @@ export function createProcessingInternalRouter() {
 	// Failures that need an admin: flagged / failed videos and dead-lettered
 	// processing checks (stored by the processor's DLQ consumer in NOTIFICATIONS_DB).
 	app.get('/errors', async (c) => {
-		const parsed = Limit.safeParse(c.req.query());
+		const parsed = ErrorsQuery.safeParse(c.req.query());
 		if (!parsed.success) return apiError(c, 400, 'invalid_request', { error: 'Invalid limit' });
-		const limit = Math.min(Math.max(parsed.data.limit || 100, 1), 500);
+		const limit = Math.min(Math.max(parsed.data.limit || 25, 1), 25);
+		const deadLetterOffset = Math.min(parsed.data.deadLetterOffset ?? 0, 100_000);
 		const { items: videos, next, truncated } = await loadProcessingCandidates(c.env, 'errors', limit);
 		const moreVideos = next !== null || truncated || videos.length === limit;
 		videos.sort((a, b) => (b.processingIssue?.at || b.dateModified || '').localeCompare(a.processingIssue?.at || a.dateModified || ''));
 		let deadLetters: unknown[] = [];
+		let deadLettersUnavailable = false;
+		let erasureDeadLettersUnavailable = false;
 		const db = (c.env as { NOTIFICATIONS_DB?: D1Database }).NOTIFICATIONS_DB;
 		if (db) {
 			try {
 				const { results } = await db
 					.prepare(
 						`SELECT id, type_name, dlq, attempts, failure_reason, body_json, received_at FROM dead_letters
-						 WHERE replayed_at IS NULL AND body_json LIKE '%"kind":"processing-check"%' ORDER BY received_at DESC LIMIT ?`,
+						 WHERE replayed_at IS NULL AND body_json LIKE '%"kind":"processing-check"%' ORDER BY received_at DESC, id DESC LIMIT ? OFFSET ?`,
 					)
-					.bind(limit)
+					.bind(limit + 1, deadLetterOffset)
 					.all<{ id: string; dlq: string; attempts: number; failure_reason: string | null; body_json: string; received_at: string | number }>();
 				deadLetters = (results ?? []).map((row) => {
 					let videoId: string | undefined;
@@ -562,6 +568,7 @@ export function createProcessingInternalRouter() {
 					return { id: row.id, dlq: row.dlq, attempts: row.attempts, failureReason: row.failure_reason, receivedAt: row.received_at, videoId };
 				});
 			} catch (error) {
+				deadLettersUnavailable = true;
 				logger.warn('[ProcessingAdmin] Dead letters unavailable', { error: error instanceof Error ? error.message : String(error) });
 			}
 		}
@@ -569,8 +576,9 @@ export function createProcessingInternalRouter() {
 		let erasureDeadLetters: ErasureDeadLetter[] = [];
 		if (db) {
 			try {
-				erasureDeadLetters = await readErasureDeadLetters(db, limit);
+				erasureDeadLetters = await readErasureDeadLetters(db, limit + 1, deadLetterOffset);
 			} catch (error) {
+				erasureDeadLettersUnavailable = true;
 				logger.warn('[ProcessingAdmin] Erasure dead letters unavailable', { error: error instanceof Error ? error.message : String(error) });
 			}
 		}
@@ -589,8 +597,11 @@ export function createProcessingInternalRouter() {
 				})),
 				moreVideos,
 				...(truncated ? { truncated: true } : {}),
-				deadLetters,
-				erasureDeadLetters,
+				deadLetters: deadLetters.slice(0, limit),
+				erasureDeadLetters: erasureDeadLetters.slice(0, limit),
+				moreDeadLetters: deadLetterOffset < 100_000 && (deadLetters.length > limit || erasureDeadLetters.length > limit),
+				...(deadLettersUnavailable ? { deadLettersUnavailable } : {}),
+				...(erasureDeadLettersUnavailable ? { erasureDeadLettersUnavailable } : {}),
 				thumbnailRuns: await failedThumbnailRuns(c.env as unknown as JobEnv),
 				thumbnailFlagged: await flaggedThumbnails(c.env as never),
 				indexDrift: await indexDrift(c.env as unknown as OwnershipRebuildEnv),

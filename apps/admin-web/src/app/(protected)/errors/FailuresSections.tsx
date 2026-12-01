@@ -6,17 +6,18 @@ import type { ContactListResponse, FlaggedVideoList, ProcessingErrorsResponse } 
 import { canUseContactInbox, canUseProcessing } from '@/lib/roles';
 import type { getI18n } from '@/i18n/server';
 import { formatNumber, translateDynamic } from '@/i18n/translate';
-import { ErrorAlert, cardClass, linkClass } from '@/components/ui';
+import { cardClass, linkClass } from '@/components/ui';
 import { getContentPermissions, listJobs } from '@/lib/api/content';
 import type { AdminContentPermission, AdminJob } from '@/lib/api/content-types';
 import { JobsTable } from '@/components/content/jobs';
-import { logger } from '@/lib/logger';
 import type { VideoFailure } from '@al-ummah/shared-types';
-import { videoFailuresById } from '@/lib/api/failures';
+import { tryVideoFailures } from '@/lib/api/failures';
 import { failureIds } from '@/lib/video-failure';
 import { FailureWhy } from '@/components/content/failure';
 import { ISSUE_LABEL, ourStatusLabel } from '../processing/labels';
-import { jobProgress, repairHref, thumbnailFixHref } from './filters';
+import { DEAD_LETTERS_PAGE_SIZE, errorsHref, jobProgress, repairHref, thumbnailFixHref, type ErrorListFilters } from './filters';
+import { SectionLoadError } from '@/components/SectionLoadError';
+import { loadErrorsSection } from './load-section';
 import { IndexRebuildButton } from './IndexRebuildButton';
 import { IndexRepairRetryButton } from './IndexRepairRetryButton';
 import { JOB_STATUS_LABEL, isJobActive } from '@/lib/admin-jobs';
@@ -74,10 +75,11 @@ const tdClass = 'px-4 py-3 align-top text-sm';
 
 export interface Failures {
   canProcess: boolean;
+  canReadContact: boolean;
   /** Failed or flagged uploads and dead-lettered processing checks (videos:processing); null when it could not load */
   data: ProcessingErrorsResponse | null;
   /** Why those videos failed and what to do, by id */
-  videoFailures: Readonly<Record<string, VideoFailure>>;
+  videoFailures: Readonly<Record<string, VideoFailure>> | null;
   /** Contact us emails that failed after the mail queue's retries (contact inbox roles) */
   contactFailed: ContactListResponse | null;
   /** Videos Bunny cannot describe (no length or size): a Short/video decision is needed (videos:format, admins) */
@@ -88,43 +90,19 @@ export interface Failures {
 }
 
 /** Loads what the role may see. Never throws: a failed load shows its own notice. */
-export async function loadFailures(role: string | undefined): Promise<Failures> {
+export async function loadFailures(role: string | undefined, deadLetterPage: number): Promise<Failures> {
   const canProcess = canUseProcessing(role);
-  let data: ProcessingErrorsResponse | null = null;
-  if (canProcess) {
-    try {
-      data = await getProcessingErrors();
-    } catch (e) {
-      logger.error('[errors] Failed to load processing failures', { error: e instanceof Error ? e.message : String(e) });
-    }
-  }
-  const videoFailures = data ? await videoFailuresById(failureIds(data.videos.map((v) => ({ id: v.id, failed: true })))) : {};
-  let contactFailed: ContactListResponse | null = null;
-  if (canUseContactInbox(role)) {
-    try {
-      contactFailed = await listContactMessages({ status: 'send_failed', limit: 20 });
-    } catch (e) {
-      logger.error('[errors] Failed to load contact mail failures', { error: e instanceof Error ? e.message : String(e) });
-    }
-  }
-  let formatFlagged: FlaggedVideoList | null = null;
-  if (canProcess) {
-    try {
-      formatFlagged = await listFlaggedVideoFormats(20, 0);
-    } catch (e) {
-      logger.error('[errors] Failed to load unclassified videos', { error: e instanceof Error ? e.message : String(e) });
-    }
-  }
-  let failedJobs: AdminJob[] | null = null;
-  let jobPermissions: AdminContentPermission[] = [];
-  if (canProcess) {
-    try {
-      [failedJobs, jobPermissions] = await Promise.all([listJobs({ status: 'failed', limit: 20 }), getContentPermissions()]);
-    } catch (e) {
-      logger.error('[errors] Failed to load failed admin jobs', { error: e instanceof Error ? e.message : String(e) });
-    }
-  }
-  return { canProcess, data, videoFailures, contactFailed, formatFlagged, failedJobs, jobPermissions };
+  const canReadContact = canUseContactInbox(role);
+  const offset = (deadLetterPage - 1) * DEAD_LETTERS_PAGE_SIZE;
+  const [data, contactFailed, formatFlagged, jobs] = await Promise.all([
+    canProcess ? loadErrorsSection('processing failures', () => getProcessingErrors(DEAD_LETTERS_PAGE_SIZE, offset)) : null,
+    canReadContact ? loadErrorsSection('contact mail failures', () => listContactMessages({ status: 'send_failed', limit: 20 })) : null,
+    canProcess ? loadErrorsSection('unclassified videos', () => listFlaggedVideoFormats(20, 0)) : null,
+    canProcess ? loadErrorsSection('failed admin jobs', () => Promise.all([listJobs({ status: 'failed', limit: 20 }), getContentPermissions()])) : null,
+  ]);
+  const ids = failureIds((data?.videos ?? []).map((v) => ({ id: v.id, failed: true })));
+  const videoFailures = ids.length ? await tryVideoFailures(ids) : {};
+  return { canProcess, canReadContact, data, videoFailures, contactFailed, formatFlagged, failedJobs: jobs?.[0] ?? null, jobPermissions: jobs?.[1] ?? [] };
 }
 
 /** True when any section has something for an admin to do. */
@@ -159,11 +137,11 @@ export function hasFailures(f: Failures): boolean {
  * progress of index maintenance jobs, and admin jobs
  * (heavy content actions) that failed after their retries, with Retry.
  */
-export function FailuresSections({ failures, t, locale }: { failures: Failures; t: Awaited<ReturnType<typeof getI18n>>['t']; locale: Awaited<ReturnType<typeof getI18n>>['locale'] }) {
-  const { canProcess, data, videoFailures, contactFailed, formatFlagged, failedJobs, jobPermissions } = failures;
+export function FailuresSections({ failures, filters, t, locale }: { failures: Failures; filters: ErrorListFilters; t: Awaited<ReturnType<typeof getI18n>>['t']; locale: Awaited<ReturnType<typeof getI18n>>['locale'] }) {
+  const { canProcess, canReadContact, data, videoFailures, contactFailed, formatFlagged, failedJobs, jobPermissions } = failures;
   return (
     <>
-      {canProcess && !data && <ErrorAlert testId="errors-processing-error">{t('errorsPage.processingLoadFailed')}</ErrorAlert>}
+      {canProcess && !data && <SectionLoadError testId="errors-processing-error" message={t('errorsPage.processingLoadFailed')} retry={t('common.retry')} />}
 
       {!!data?.indexDrift?.length && (
         <section aria-labelledby="errors-index" data-testid="errors-index-section">
@@ -387,6 +365,7 @@ export function FailuresSections({ failures, t, locale }: { failures: Failures; 
             <h2 id="errors-videos" className="text-xl font-semibold text-fg">{t('errorsPage.videosTitle')}</h2>
             <Link href="/processing?status=failed" className={linkClass}>{t('errorsPage.openProcessing')}</Link>
           </div>
+          {videoFailures === null && <SectionLoadError testId="errors-video-reasons-error" message={t('errorsPage.videoReasonsLoadFailed')} retry={t('common.retry')} />}
           {data.truncated && (
             <p role="status" data-testid="errors-videos-partial" className="mb-3 rounded-lg border border-border border-s-4 border-s-warning-fg bg-surface-2 px-4 py-3 text-sm text-fg">
               {t('errorsPage.videosPartial')}
@@ -413,7 +392,7 @@ export function FailuresSections({ failures, t, locale }: { failures: Failures; 
                         <td className={`${tdClass} min-w-[17rem]`}>
                           <div className="font-medium text-fg"><bdi>{v.title || v.id}</bdi></div>
                           <div className="text-fg-muted text-xs"><bdi dir="ltr">{v.id}</bdi></div>
-                          {videoFailures[v.id] ? <FailureWhy failure={videoFailures[v.id]} t={t} className="mt-2" /> : <div className="mt-1 text-fg-muted">{t('errorsPage.noReason')}</div>}
+                          {videoFailures?.[v.id] ? <FailureWhy failure={videoFailures[v.id]} t={t} className="mt-2" /> : <div className="mt-1 text-fg-muted">{t('errorsPage.noReason')}</div>}
                         </td>
                         <td className={tdClass}>{when ? <LocalTime value={when} withTime /> : '—'}</td>
                         <td className={tdClass}>
@@ -435,7 +414,9 @@ export function FailuresSections({ failures, t, locale }: { failures: Failures; 
       {data && (
         <section aria-labelledby="errors-dead">
           <h2 id="errors-dead" className="text-xl font-semibold text-fg mb-3">{t('errorsPage.deadTitle')}</h2>
-          {data.deadLetters.length === 0 ? (
+          {data.deadLettersUnavailable ? (
+            <SectionLoadError testId="errors-dead-error" message={t('errorsPage.deadLoadFailed')} retry={t('common.retry')} />
+          ) : data.deadLetters.length === 0 ? (
             <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-dead-empty">{t('errorsPage.deadEmpty')}</div>
           ) : (
             <div className="bg-surface border border-border rounded-lg overflow-x-auto">
@@ -469,7 +450,9 @@ export function FailuresSections({ failures, t, locale }: { failures: Failures; 
         <section aria-labelledby="errors-erasure">
           <h2 id="errors-erasure" className="text-xl font-semibold text-fg mb-1">{t('errorsPage.erasureTitle')}</h2>
           <p className="text-fg-muted text-sm mb-3">{t('errorsPage.erasureHint')}</p>
-          {(data.erasureDeadLetters ?? []).length === 0 ? (
+          {data.erasureDeadLettersUnavailable ? (
+            <SectionLoadError testId="errors-erasure-error" message={t('errorsPage.erasureLoadFailed')} retry={t('common.retry')} />
+          ) : (data.erasureDeadLetters ?? []).length === 0 ? (
             <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-erasure-empty">{t('errorsPage.erasureEmpty')}</div>
           ) : (
             <div className="bg-surface border border-border rounded-lg overflow-x-auto">
@@ -505,6 +488,22 @@ export function FailuresSections({ failures, t, locale }: { failures: Failures; 
             </div>
           )}
         </section>
+      )}
+
+      {data && (filters.deadLetterPage > 1 || data.moreDeadLetters) && (
+        <nav id="dead-letter-pages" aria-label={t('errorsPage.deadPaginationLabel')} className="flex flex-wrap items-center gap-4 text-sm">
+          {filters.deadLetterPage > 1 && (
+            <Link rel="prev" href={`${errorsHref({ ...filters, deadLetterPage: filters.deadLetterPage - 1 })}#dead-letter-pages`} className={linkClass}>
+              {t('errorsPage.previous')}
+            </Link>
+          )}
+          <span aria-current="page" className="text-fg-muted">{t('errorsPage.deadPage', { page: filters.deadLetterPage })}</span>
+          {data.moreDeadLetters && (
+            <Link rel="next" href={`${errorsHref({ ...filters, deadLetterPage: filters.deadLetterPage + 1 })}#dead-letter-pages`} className={linkClass}>
+              {t('errorsPage.next')}
+            </Link>
+          )}
+        </nav>
       )}
 
       {data && (
@@ -583,6 +582,7 @@ export function FailuresSections({ failures, t, locale }: { failures: Failures; 
         </section>
       )}
 
+      {canProcess && !formatFlagged && <SectionLoadError testId="errors-format-error" message={t('errorsPage.formatLoadFailed')} retry={t('common.retry')} />}
       {formatFlagged && (
         <section aria-labelledby="errors-format">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -620,6 +620,7 @@ export function FailuresSections({ failures, t, locale }: { failures: Failures; 
         </section>
       )}
 
+      {canReadContact && !contactFailed && <SectionLoadError testId="errors-contact-error" message={t('errorsPage.contactLoadFailed')} retry={t('common.retry')} />}
       {contactFailed && (
         <section aria-labelledby="errors-contact">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -667,7 +668,7 @@ export function FailuresSections({ failures, t, locale }: { failures: Failures; 
             <Link href="/jobs" className={linkClass}>{t('jobs.openAll')}</Link>
           </div>
           {!failedJobs ? (
-            <ErrorAlert testId="errors-jobs-error">{t('jobs.panelUnknown')}</ErrorAlert>
+            <SectionLoadError testId="errors-jobs-error" message={t('jobs.panelUnknown')} retry={t('common.retry')} />
           ) : failedJobs.length === 0 ? (
             <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-jobs-empty">{t('jobs.emptyFailed')}</div>
           ) : (

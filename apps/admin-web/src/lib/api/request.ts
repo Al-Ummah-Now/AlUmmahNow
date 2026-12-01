@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger';
 import { pathOfPageUrl, passkeyRedirectFor } from '@/lib/passkeys';
 import { AdminApiError, type ActionResult } from './errors';
 import { envelopeError, problemsOf } from './envelope';
+import { fetchAdminResponse } from './response';
 
 export { envelopeError, problemsOf };
 
@@ -71,30 +72,24 @@ export async function requestAdmin(endpoint: string, options: RequestInit = {}):
     throw new AdminApiError('Not authenticated', 401);
   }
 
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      ...options,
-      cache: 'no-store',
-      headers: {
-        // FormData bodies (image uploads) get their multipart type from fetch
-        ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
-        Authorization: `Bearer ${session.accessToken}`,
-        ...(await originHints()),
-        ...(await localeHeader()),
-        ...options.headers,
-      },
-    });
-  } catch (error) {
-    logger.error('[API Error] Network/fetch error', {
-      requestId,
-      endpoint,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    throw new AdminApiError('Admin API unreachable', 503);
-  }
-
-  const text = await response.text();
+  const init: RequestInit = {
+    ...options,
+    cache: 'no-store',
+    headers: {
+      // FormData bodies (image uploads) get their multipart type from fetch
+      ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+      Authorization: `Bearer ${session.accessToken}`,
+      ...(await originHints()),
+      ...(await localeHeader()),
+      ...options.headers,
+    },
+  };
+  // A new signal opts the retry out of Next.js request memoization. A caller's
+  // explicit signal already opts out and must remain in effect.
+  const { response, text } = await fetchAdminResponse(
+    (retry) => fetch(url, retry && !init.signal ? { ...init, signal: new AbortController().signal } : init),
+    endpoint, method, requestId, init.signal,
+  );
   let body: ApiEnvelope = {};
   try {
     body = text ? (JSON.parse(text) as ApiEnvelope) : {};

@@ -256,14 +256,12 @@ describe('caption translate consumer', () => {
       ratio: reason === 'length_mismatch' || reason === 'not_json' ? null : expect.any(Number),
     }));
     expect(JSON.stringify(log.warn.mock.calls)).not.toMatch(/invented explanation|قال الله|The sheikh/);
-    const report = JSON.parse(String((globalThis.fetch as jest.Mock).mock.calls.at(-1)[1].body));
-    expect(report.events[0].action).toMatchObject({ title: '1 line needs review' });
-    expect(report.events[0].action.retry).toBeUndefined();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it.each([
     ['finishes', ['c2', 'c9'], true],
-    ['retries', ['c2', 'c3', 'c8', 'c9'], false],
+    ['retries', ['c2', 'c8', 'c9'], false],
   ] as const)('%s based on the combined review count across batches', async (_case, unresolved, ready) => {
     const { env, sent, subtitles, calls } = setup();
     const original = 'قال الشيخ في درس اليوم كلامًا طيبًا '.repeat(24).trim();
@@ -285,6 +283,17 @@ describe('caption translate consumer', () => {
     } else {
       expect(next.retry).toHaveBeenCalled();
       expect(subtitles.read(captionDraftKey('v1', 'en'))).toBeNull();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+
+      await processCaptionTranslateMessages([message(next.body.payload, CAPTION_JOB_LAST_ATTEMPT)], env, undefined, logger, { translator: t });
+      expect(calls.at(-1)!.body).toEqual({ outcome: 'failed', error: 'translation_failed' });
+      const report = JSON.parse(String((globalThis.fetch as jest.Mock).mock.calls.at(-1)[1].body));
+      expect(report.events[0].message).toContain('3 of 10 speech cues');
+      expect(report.events[0].action).toMatchObject({
+        key: `caption-job:${JOB}`,
+        title: 'Caption translation failed quality checks',
+        retry: { path: '/internal/captions/jobs/retry', body: { jobId: JOB } },
+      });
     }
   });
 
