@@ -114,22 +114,31 @@ test.describe('Media providers: an R2-only upload', () => {
         };
 
         const capture = process.env.R2_THUMBNAIL_CAPTURE_DIR;
-        if (capture) {
-          for (const locale of ['en', 'ar'] as const) {
-            for (const device of ['desktop', 'phone'] as const) {
-              const editor = await page.context().newPage();
-              try {
-                await editor.emulateMedia({ colorScheme: 'dark' });
-                await editor.setViewportSize(device === 'phone' ? { width: 390, height: 844 } : { width: 1440, height: 960 });
-                const picker = await openPicker(locale, editor);
-                await expect(editor.locator('html')).toHaveClass(/dark/);
-                await picker.getByRole('radio').nth(2).click();
-                await editor.evaluate(() => document.fonts.ready);
-                await picker.screenshot({ path: join(capture, `${locale}-${device}.png`), animations: 'disabled' });
-              } finally {
-                await editor.close();
-              }
-            }
+        const layouts = capture ? [['en', 'desktop'], ['en', 'phone'], ['ar', 'desktop'], ['ar', 'phone']] as const
+          : [['ar', 'phone']] as const;
+        for (const [locale, device] of layouts) {
+          const editor = await page.context().newPage();
+          try {
+            await editor.emulateMedia({ colorScheme: 'dark' });
+            await editor.setViewportSize(device === 'phone' ? { width: 390, height: 844 } : { width: 1440, height: 960 });
+            const picker = await openPicker(locale, editor);
+            await expect(editor.locator('html')).toHaveClass(/dark/);
+            const selected = picker.getByRole('radio').nth(2);
+            await selected.click();
+            await expect(selected).toHaveAttribute('aria-checked', 'true');
+            await expect(selected.getByTestId('thumbnail-selected-badge')).toBeVisible();
+            await editor.evaluate(() => document.fonts.ready);
+            await picker.scrollIntoViewIfNeeded();
+            const geometry = await picker.evaluate((element) => {
+              const { left, right } = element.getBoundingClientRect();
+              return { left, right, viewport: window.innerWidth, content: document.documentElement.scrollWidth };
+            });
+            expect(geometry.content).toBe(geometry.viewport);
+            expect(geometry.left).toBeGreaterThanOrEqual(0);
+            expect(geometry.right).toBeLessThanOrEqual(geometry.viewport);
+            if (capture) await editor.screenshot({ path: join(capture, `${locale}-${device}.png`), animations: 'disabled' });
+          } finally {
+            await editor.close();
           }
         }
 
