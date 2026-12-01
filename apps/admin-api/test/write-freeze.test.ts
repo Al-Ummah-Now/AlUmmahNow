@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {writeFreezeResponse, WRITE_FREEZE_KEY} from '../src/lib/write-freeze';
+import {errorIngestSealed, writeFreezeResponse, WRITE_FREEZE_KEY} from '../src/lib/write-freeze';
 
 test('write freeze blocks writes, preserves reads and exposes the bilingual message', async () => {
   const active = {get: async (key: string) => {
@@ -32,4 +32,20 @@ test('write freeze blocks audited reads that would write to Reports D1', async (
   for (const path of ['/', '/settings', '/log', '/case-id-123/log']) {
     assert.equal(await writeFreezeResponse(new Request(url + path), active), undefined);
   }
+});
+
+test('the maintenance answer is an expected 503, not an error group', async () => {
+  const response = await writeFreezeResponse(new Request('https://example.test/api/save', {method: 'POST'}), {get: async () => 'on'});
+  assert.equal(response?.headers.get('X-Error-Expected'), 'maintenance');
+});
+
+test('error ingest stays open while frozen and closes once the freeze seals it', async () => {
+  assert.equal(await errorIngestSealed({get: async () => 'on'}), false);
+  assert.equal(await errorIngestSealed({get: async () => 'off'}), false);
+  assert.equal(await errorIngestSealed({get: async () => null}), false);
+  assert.equal(await errorIngestSealed({get: async () => { throw new Error('kv down'); }}), false);
+  assert.equal(await errorIngestSealed(undefined), false);
+  assert.equal(await errorIngestSealed({get: async () => 'sealed'}), true);
+  // Sealed is still a freeze for every write
+  assert.equal((await writeFreezeResponse(new Request('https://example.test/api/save', {method: 'POST'}), {get: async () => 'sealed'}))?.status, 503);
 });

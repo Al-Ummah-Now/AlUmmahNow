@@ -11,6 +11,20 @@ export interface FreezeConfig {
   get(key: string): Promise<string | null>;
 }
 
+/**
+ * The freeze keeps POST /internal/errors open so it can report dead-letter backlogs. Once those are in, it writes
+ * 'sealed' (still "on" for every write check). Error ingest then closes too, so nothing new reaches the errors queue
+ * after its last drain: a report accepted then would stay in the source account's paused queue.
+ * A failed read keeps ingest open. Error reports are not user writes.
+ */
+export async function errorIngestSealed(config?: FreezeConfig): Promise<boolean> {
+  try {
+    return (await config?.get(WRITE_FREEZE_KEY)) === 'sealed';
+  } catch {
+    return false;
+  }
+}
+
 export async function writeFreezeResponse(request: Request, config?: FreezeConfig): Promise<Response | undefined> {
   const path = new URL(request.url).pathname;
   const probe = request.method === 'GET' && path === '/public/maintenance';
@@ -34,7 +48,7 @@ export async function writeFreezeResponse(request: Request, config?: FreezeConfi
     const message = writeFreezeMessage[locale.toLowerCase().startsWith('ar') ? 'ar' : 'en'];
     return Response.json(apiErrorBody('maintenance', {
       error: message, message, messages: writeFreezeMessage,
-    }), {status: 503, headers: {...headers, 'Retry-After': '120'}});
+    }), {status: 503, headers: {...headers, 'Retry-After': '120', 'X-Error-Expected': 'maintenance'}});
   }
   return undefined;
 }

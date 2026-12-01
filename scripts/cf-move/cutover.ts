@@ -118,7 +118,7 @@ function schedulePath(cf: Cloudflare, script: string) {
 }
 
 export async function freeze(source: Cloudflare, entries: {inventory: Inventory; dashboard: Dashboard}[],
-  controls: {activate(): Promise<void>; verify(): Promise<void>; flush(): Promise<void>},
+  controls: {activate(): Promise<void>; verify(): Promise<void>; seal(): Promise<void>; flush(): Promise<void>},
   report: (inventory: Inventory, name: string, count: number) => Promise<void>, delay = sleep,
   log: (line: string) => void = line => void process.stdout.write(line + '\n')) {
   const started = Date.now();
@@ -169,6 +169,10 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
       await report(q.inventory, q.resource.name, count);
     }
   }
+  // Error ingest stayed open for the reports above. Close it now: every Worker reports errors through it, and a report
+  // accepted after the drain below would stay in the paused source queue.
+  await controls.seal();
+  phase('error ingest sealed');
   // Reports are written by the admin Errors consumer. Drain again before
   // pausing it so an accepted report is durable in the copied reports DB.
   for (const q of queues.filter(q => q.resource.policy !== 'dlq')) {

@@ -267,7 +267,7 @@ test('freeze logs delayed admin-job messages that come due after the pause and c
     const inventory: Inventory = {env: 'qa', zones, excluded: [], workers: [], resources: [{kind: 'queue', name: queueName, refs: [], bindings: []}]};
     const result = await freeze(cf, [{inventory, dashboard: {sourceAccount: src, collectedAt: '', issues: [],
       results: {queues: [{queue_name: queueName, queue_id: 'work'}]}}}],
-    {activate: async () => {}, verify: async () => {}, flush: async () => {}}, async () => {}, async () => {}, line => lines.push(line));
+    {activate: async () => {}, verify: async () => {}, seal: async () => {}, flush: async () => {}}, async () => {}, async () => {}, line => lines.push(line));
     return {result, lines};
   };
   const {result, lines} = await run('al-ummah-now-admin-jobs-qa');

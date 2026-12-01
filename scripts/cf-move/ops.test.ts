@@ -164,6 +164,7 @@ test('freeze drains producers before pausing consumers and verifies durable flus
   }}], {
     activate: async () => { effects.push('maintenance-on'); },
     verify: async () => { effects.push('verify-maintenance'); },
+    seal: async () => { effects.push('seal-error-ingest'); },
     flush: async () => { effects.push('flush-durable-counters'); },
   }, async (i, queue, count) => {
     assert.equal(i.env, 'qa');
@@ -171,7 +172,7 @@ test('freeze drains producers before pausing consumers and verifies durable flus
     assert.equal(count, 4);
     effects.push('report-dlq');
   }, async () => {});
-  assert.deepEqual(effects, ['maintenance-on', 'verify-maintenance', 'disable-crons', 'report-dlq', 'pause-work',
+  assert.deepEqual(effects, ['maintenance-on', 'verify-maintenance', 'disable-crons', 'report-dlq', 'seal-error-ingest', 'pause-work',
     'pause-dlq', 'flush-durable-counters', 'verify-maintenance']);
 });
 
@@ -189,7 +190,7 @@ test('freeze rejects a new dashboard-only cron before activating maintenance', a
   const unexpected = async () => { assert.fail('Source mutation before cron drift was checked'); };
   await assert.rejects(freeze(cf, [{inventory, dashboard: {
     sourceAccount: src, collectedAt: '', issues: [], results: {'schedules/worker-qa': {schedules: []}},
-  }}], {activate: unexpected, verify: unexpected, flush: unexpected}, unexpected), /cron settings changed/);
+  }}], {activate: unexpected, verify: unexpected, seal: unexpected, flush: unexpected}, unexpected), /cron settings changed/);
 });
 
 test('updates release manifest and CI ID literals without rewriting other text', async () => {
