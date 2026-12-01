@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ProcessingVideoRow } from '../src/lib/api/types';
 import { createTranslator } from '../src/i18n/translate';
-import { nextStep, processingState, retryOutcomeText, retryOutcomeTone, retrySummary } from '../src/lib/processing-status';
+import { nextStep, processingState, retryOutcomeText, retryOutcomeTone, retrySummary, waitWords } from '../src/lib/processing-status';
 
 const NOW = Date.parse('2026-12-01T15:00:00Z');
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -41,6 +41,16 @@ describe('processing status in words', () => {
     assert.equal(state('en', row({ uploadStatus: 'ready', r2: r2('failed') })).label, 'R2 failed, plays from Bunny');
     assert.equal(state('en', row({ uploadStatus: 'ready', r2: null, bunny: { status: 4 } })).label, 'Ready on Bunny only');
     assert.equal(state('en', row({ uploadStatus: 'processing', processingIssue: { kind: 'needs_reupload', at: ago(5) } as ProcessingVideoRow['processingIssue'] })).kind, 'needs_reupload');
+  });
+
+  it('says a wait in words to the minute, never as a clock', () => {
+    // A no-break space keeps each number with its unit
+    const plain = (s: string) => s.replace(/\u00a0/g, ' ');
+    assert.equal(plain(waitWords(12 * 60 + 40, 'en')), '12 minutes');
+    assert.equal(plain(waitWords(2 * 3600 + 5 * 60 + 9, 'en')), '2 hours 5 minutes');
+    assert.equal(plain(waitWords(20, 'en')), '20 seconds');
+    assert.doesNotMatch(waitWords(52 * 60, 'ar'), /[0-9:]/);
+    assert.match(waitWords(52 * 60, 'ar'), /٥٢\s+دقيقة/u);
   });
 
   it('reads in Arabic with no English words left', () => {

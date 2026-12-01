@@ -8,7 +8,7 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { formatStat } from '@/i18n/translate';
 import { linkClass } from '@/components/ui';
 import { useMediaLive, LIVE_REFRESH_MS } from '../LiveTranscodes';
-import { deliveryFormats } from '../format';
+import { waitWords } from '@/lib/processing-status';
 
 /**
  * The top of Media pipeline › Processing: transcoding now, queued, the oldest wait (the transcoder's live figures,
@@ -19,7 +19,6 @@ export function ProcessingSummary({ initial, failedLast24h, active }: { initial:
   const { t, locale } = useLanguage();
   const router = useRouter();
   const { live, stale } = useMediaLive(initial);
-  const f = deliveryFormats(locale);
 
   useEffect(() => {
     if (!active) return;
@@ -35,7 +34,7 @@ export function ProcessingSummary({ initial, failedLast24h, active }: { initial:
     {
       key: 'oldest',
       label: t('processing.summaryOldest'),
-      value: !live ? '—' : live.queued > 0 && live.oldestQueuedSeconds !== null ? f.duration(live.oldestQueuedSeconds) : t('processing.summaryNoWait'),
+      value: !live ? '—' : live.queued > 0 && live.oldestQueuedSeconds !== null ? waitWords(live.oldestQueuedSeconds, locale) : t('processing.summaryNoWait'),
     },
     { key: 'failed', label: t('processing.summaryFailed', { hours: 24 }), value: failedLast24h === null ? '—' : formatStat(failedLast24h, locale), href: '/media/processing?status=failed' },
   ];

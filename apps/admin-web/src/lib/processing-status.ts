@@ -8,7 +8,8 @@
  */
 import { STALL_QUEUED_MS, transcodeErrorReason, type ProcessingRetryOutcome, type ProcessingRetryPlan, type ProcessingRetryResult, type VideoFailure } from '@al-ummah/shared-types';
 import type { MediaJob, ProcessingVideoRow } from '@/lib/api/types';
-import type { MessageKey, Translator } from '@/i18n/translate';
+import { formatDuration, type MessageKey, type Translator } from '@/i18n/translate';
+import type { Locale } from '@/i18n/config';
 import { failureReasonLabel } from '@/lib/video-failure';
 import { REASON_LABEL } from '@/lib/media/transcode-reason';
 
@@ -122,6 +123,12 @@ export function processingState(t: Translator, { row, job, failure, now, duratio
     return make('bunny_processing', typeof progress === 'number' && progress > 0 ? t('processing.stateBunnyProcessing', { percent: percent(progress / 100) }) : t('processing.stateBunnyProcessingStarted'));
   }
   return make('processing', t('processing.stateProcessing'));
+}
+
+/** A wait in words to the minute ("12 minutes", "2 hours 5 minutes"; seconds only under a minute), in the reader's forms. */
+export function waitWords(seconds: number, locale: Locale): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return formatDuration(s >= 60 ? s - (s % 60) : s, locale);
 }
 
 /** Uploads still not in after this long can be marked failed (the uploader is told) */
