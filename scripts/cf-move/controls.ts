@@ -67,7 +67,8 @@ export async function verifyFreeze(entries: Entry[], active: boolean, request = 
 }
 
 export async function flushCounters(source: Cloudflare, inventory: Inventory, key: string, request = fetch,
-  log: (line: string) => void = line => void process.stdout.write(line + '\n'), concurrency = 8) {
+  log: (line: string) => void = line => void process.stdout.write(line + '\n'), concurrency = 8,
+  retries = 3, retryDelayMs = 1000) {
   const worker = inventory.workers.find(item => /^al-ummah-now-comms(?:-qa|-stage)?$/.test(item.name));
   if (!worker || !key) throw new Error('Missing authenticated comms configuration for ' + inventory.env);
   const base = source.account + '/workers/durable_objects/namespaces';
@@ -77,38 +78,59 @@ export async function flushCounters(source: Cloudflare, inventory: Inventory, ke
   const getObjects = () => source.list<{id: string; hasStoredData: boolean}>(
     base + '/' + segment(matches[0].id) + '/objects', {limit: 1000}, undefined, true,
   );
-  const call = async (id: string, method: string) => {
+  const attempt = async (id: string, method: string) => {
     if (!/^[a-f0-9]{64}$/.test(id)) throw new Error('Invalid comms Durable Object ID');
     const result = await request('https://' + envHost('realtime', inventory.env) + '/internal/counter-drain/' + id, {
       method, headers: {'X-API-Key': key}, redirect: 'error', signal: AbortSignal.timeout(30_000),
     });
     const value = result.ok ? await result.json() as {pending: number} : undefined;
-    if (!value || !Number.isSafeInteger(value.pending) || value.pending < 0) throw new Error('Comms counter call failed for ' + inventory.env);
+    if (!value || !Number.isSafeInteger(value.pending) || value.pending < 0) {
+      throw Object.assign(new Error(`Comms counter call failed for ${inventory.env} (HTTP ${result.status})`),
+        {retry: result.status === 429 || result.status >= 500});
+    }
     return value.pending;
+  };
+  // Tens of thousands of calls go out per freeze, so one network blip or 5xx must not end the run.
+  const call = async (id: string, method: string) => {
+    for (let tries = 1; ; tries++) {
+      try {
+        return await attempt(id, method);
+      } catch (error) {
+        const transient = (error as {retry?: boolean}).retry !== false &&
+          !(error instanceof Error && error.message.startsWith('Invalid'));
+        if (!transient || tries >= retries) throw error;
+        await new Promise(resolve => setTimeout(resolve, retryDelayMs * tries));
+      }
+    }
+  };
+  const inParallel = async (ids: string[], label: string, work: (id: string) => Promise<void>) => {
+    let next = 0;
+    let done = 0;
+    let lastLog = Date.now();
+    await Promise.all(Array.from({length: Math.min(concurrency, ids.length)}, async () => {
+      while (next < ids.length) {
+        await work(ids[next++]);
+        done++;
+        if (Date.now() - lastLog >= 30_000) {
+          lastLog = Date.now();
+          log(`freeze: ${label} ${done} of ${ids.length} comms Durable Objects (${inventory.env}).`);
+        }
+      }
+    }));
   };
   const before = new Set((await getObjects()).filter(row => row.hasStoredData).map(row => row.id));
   log(`freeze: flushing counters in ${before.size} comms Durable Objects (${inventory.env}), ${concurrency} at a time.`);
-  const ids = [...before];
-  let next = 0;
-  let done = 0;
-  let lastLog = Date.now();
-  await Promise.all(Array.from({length: Math.min(concurrency, ids.length)}, async () => {
-    while (next < ids.length) {
-      const id = ids[next++];
-      let pending = await call(id, 'GET');
-      for (let attempt = 0; pending && attempt < 5; attempt++) pending = await call(id, 'POST');
-      if (pending) throw new Error('Comms counters remain pending for ' + inventory.env);
-      done++;
-      if (Date.now() - lastLog >= 30_000) {
-        lastLog = Date.now();
-        log(`freeze: counters flushed in ${done} of ${ids.length} comms Durable Objects (${inventory.env}).`);
-      }
-    }
-  }));
+  await inParallel([...before], 'counters flushed in', async id => {
+    let pending = await call(id, 'GET');
+    for (let tries = 0; pending && tries < 5; tries++) pending = await call(id, 'POST');
+    if (pending) throw new Error('Comms counters remain pending for ' + inventory.env);
+  });
   const after = (await getObjects()).filter(row => row.hasStoredData).map(row => row.id);
-  for (const id of after) {
-    if (!before.has(id) || await call(id, 'GET')) throw new Error('Comms counter writes continued after freeze for ' + inventory.env);
-  }
+  if (after.some(id => !before.has(id))) throw new Error('Comms counter writes continued after freeze for ' + inventory.env);
+  log(`freeze: checking ${after.length} comms Durable Objects stayed drained (${inventory.env}).`);
+  await inParallel(after, 'checked', async id => {
+    if (await call(id, 'GET')) throw new Error('Comms counter writes continued after freeze for ' + inventory.env);
+  });
 }
 
 const authRepo = 'Al-Ummah-Now/AlUmmahNowAuth';

@@ -64,6 +64,35 @@ test('finds the scoped comms namespace, flushes a pending counter and checks it 
   assert.deepEqual(operations, ['GET', 'POST', 'GET']);
 });
 
+test('counter flush retries a transient failure but stops at once on a 4xx', async () => {
+  const ids = ['d'.repeat(64), 'e'.repeat(64)];
+  const cf = new Cloudflare(account, 'fixture', async input => {
+    const path = new URL(String(input)).pathname;
+    const result = path.endsWith('/objects') ? ids.map(id => ({id, hasStoredData: true})) :
+      [{id: namespace, class: 'WebSocketDurableObject', script: 'al-ummah-now-comms-qa'}];
+    return Response.json({success: true, result});
+  });
+  const comms = {...inventory, workers: [{
+    name: 'al-ummah-now-comms-qa', ref: '', account, routes: [], crons: [], durableObjects: [], containers: 0,
+    workersAI: false, images: false, rateLimiters: 0, storeSecrets: [],
+  }]};
+  const quiet = () => {};
+  let calls = 0;
+  await flushCounters(cf, comms, 'fixture-key', async () => {
+    calls++;
+    if (calls === 1) throw new TypeError('fetch failed');
+    if (calls === 2) return new Response('busy', {status: 503});
+    return Response.json({pending: 0});
+  }, quiet, 8, 3, 0);
+  assert.equal(calls, 2 + ids.length * 2);
+  let denied = 0;
+  await assert.rejects(flushCounters(cf, comms, 'fixture-key', async () => {
+    denied++;
+    return new Response('no', {status: 401});
+  }, quiet, 1, 3, 0), /HTTP 401/);
+  assert.equal(denied, 1);
+});
+
 test('Auth merge is head-pinned and its ordinary push release is a resumable gate', async () => {
   const head = 'a'.repeat(40);
   const merged = 'b'.repeat(40);
