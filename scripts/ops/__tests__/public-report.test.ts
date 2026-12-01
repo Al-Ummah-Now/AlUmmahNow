@@ -100,3 +100,12 @@ test('the scripts print the public part only, and a pull request reads stage onl
 		assert.ok(upload.includes("github.event_name == 'workflow_dispatch'") && upload.includes('path: report.sealed.json'), f);
 	}
 });
+
+test('the status mode prints its known list names and counts only', () => {
+	const lines = publicMedia({ env: 'production', since: new Date(0), until: new Date(0), deployments: null, backlog: { queue: null, dlq: null }, containers: null, starts: null, logs: [], status: { jobsStuck: 4, noJob: null, 'video_0123456789abcdef': 9 } as never });
+	const text = lines.join('\n');
+	assert.match(text, /- jobsStuck 4/);
+	assert.match(text, /- noJob not readable/);
+	assert.match(text, /- counts not read/);
+	assert.doesNotMatch(text, /video_0123456789abcdef/);
+});

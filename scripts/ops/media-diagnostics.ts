@@ -365,20 +365,21 @@ export const STATUS_SQL = {
 } as const;
 
 /** The public part of the status mode: how many rows each list has. */
-export const statusCounts: Record<string, number | null> = {};
+const statusCounts: Partial<Record<keyof typeof STATUS_SQL, number | null>> = {};
 
 async function statusReport(env: EnvName): Promise<void> {
 	p('# Video status next to the R2 job (read-only)');
 	for (const [name, sql] of Object.entries(STATUS_SQL)) {
+		const key = name as keyof typeof STATUS_SQL;
 		const r = await post(`/accounts/${account}/d1/database/${SEARCH_D1[env]}/query`, { sql });
 		p(`## ${name}`);
 		if (!r.ok) {
-			statusCounts[name] = null;
+			statusCounts[key] = null;
 			p(`- not readable: ${errs(r)}`);
 			continue;
 		}
 		const rows: Record<string, unknown>[] = r.body?.result?.[0]?.results ?? [];
-		statusCounts[name] = rows.length;
+		statusCounts[key] = rows.length;
 		p(`- ${rows.length} rows`);
 		for (const row of rows) p(`- ${JSON.stringify(row)}`);
 		p();
@@ -394,13 +395,15 @@ async function main(): Promise<void> {
 	const until = new Date();
 	const since = new Date(until.getTime() - hours * 3600_000);
 	const names = namesFor(env);
-	if (arg('mode', 'full') === 'status') {
-		await statusReport(env);
-		const sealedPath = arg('sealed', '');
-		if (sealedPath) writeFileSync(sealedPath, JSON.stringify(seal(out.join('\n') + '\n')));
-		process.stdout.write([`# Media diagnostics (status): ${env === 'production' ? 'production' : env === 'stage' ? 'stage' : 'qa'}`, '', ...Object.entries(statusCounts).map(([k, v]) => `- ${k} ${v === null ? 'not readable' : String(Math.round(v))}`)].join('\n') + '\n');
-		return;
-	}
+	const statusMode = arg('mode', 'full') === 'status';
+	if (statusMode) await statusReport(env);
+	else await fullReport(env, names, since, until, search);
+	const sealedPath = arg('sealed', '');
+	if (sealedPath) writeFileSync(sealedPath, JSON.stringify(seal(out.join('\n') + '\n')));
+	process.stdout.write(publicMedia({ env, since, until, ...data, ...(statusMode ? { status: statusCounts } : {}) }).join('\n') + '\n');
+}
+
+async function fullReport(env: EnvName, names: Names, since: Date, until: Date, search: string): Promise<void> {
 	p(`# Media diagnostics: ${env}, ${since.toISOString()} → ${until.toISOString()}`);
 	p();
 	await deployments(names);
@@ -412,9 +415,6 @@ async function main(): Promise<void> {
 	// Where the transcoder container's own output (stdout/stderr, exits) is: services and keys that mention it
 	await discover(names, since, until);
 	p(`${leftOut} restricted lines left out`);
-	const sealedPath = arg('sealed', '');
-	if (sealedPath) writeFileSync(sealedPath, JSON.stringify(seal(out.join('\n') + '\n')));
-	process.stdout.write(publicMedia({ env, since, until, ...data }).join('\n') + '\n');
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
