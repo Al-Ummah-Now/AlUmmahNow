@@ -79,7 +79,8 @@ async function teamRequest<T>(action: TeamAction, path: string, init: { method: 
     response = await send(auth.accessToken);
     if (response.status === 401) {
       const fresh = await fetchClientAuthInfo(true);
-      if (fresh.accessToken && fresh.accessToken !== auth.accessToken) response = await send(fresh.accessToken);
+      // Once, even with the same token: the API may have failed to check a valid one (#2199)
+      if (fresh.accessToken) response = await send(fresh.accessToken);
     }
   } catch {
     reportChannelListFailure({ reason: 'network', action });

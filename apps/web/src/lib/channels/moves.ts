@@ -82,7 +82,8 @@ async function moveRequest<T>(action: string, path: string, init: { method: stri
     response = await send(auth.accessToken);
     if (response.status === 401) {
       const fresh = await fetchClientAuthInfo(true);
-      if (fresh.accessToken && fresh.accessToken !== auth.accessToken) response = await send(fresh.accessToken);
+      // Once, even with the same token: the API may have failed to check a valid one (#2199)
+      if (fresh.accessToken) response = await send(fresh.accessToken);
     }
   } catch (error) {
     if (init.signal?.aborted) throw error;
