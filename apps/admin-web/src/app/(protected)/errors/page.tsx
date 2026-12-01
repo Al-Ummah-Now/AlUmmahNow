@@ -183,32 +183,36 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
                   const total14 = g.daily.reduce((a, b) => a + b, 0);
                   return (
                     <tr key={g.id} className="hover:bg-surface-hover" data-testid="errors-row" data-group-id={g.id} data-status={g.status}>
-                      <td className="px-4 py-4 align-top max-w-md">
-                        <Link href={`/errors/${encodeURIComponent(g.id)}`} className={`${linkClass} font-medium`} aria-label={t('errorsPage.openGroup', { message: localizedTitle })} data-testid="error-group-row">
-                          <span className="block truncate" dir={localizedTitle === title ? 'ltr' : 'auto'}>
-                            {localizedTitle}
+                      <td className="px-4 py-4 align-top">
+                        {/* No wider than a phone: the table scrolls sideways, and in Arabic it opens at its right
+                            edge, so a wider cell put the start of an English title out of view */}
+                        <div className="max-w-[calc(100vw-6rem)] md:max-w-md">
+                          <Link href={`/errors/${encodeURIComponent(g.id)}`} className={`${linkClass} font-medium`} aria-label={t('errorsPage.openGroup', { message: localizedTitle })} data-testid="error-group-row">
+                            <span className="block truncate" dir={localizedTitle === title ? 'ltr' : 'auto'}>
+                              {localizedTitle}
+                            </span>
+                          </Link>
+                          <span className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-fg-subtle mt-1">
+                            <span>{appName(t, g.app)}</span>
+                            <span>{environmentName(t, g.environment)}</span>
+                            {g.culprit && (
+                              <span className="font-mono truncate max-w-full md:max-w-xs" dir="ltr">
+                                {g.culprit}
+                              </span>
+                            )}
+                            {g.open_actions > 0 && (
+                              <span className="text-danger-fg font-medium" data-testid="errors-row-open-actions">
+                                {t('errorsPage.openItems', { count: g.open_actions })}
+                              </span>
+                            )}
+                            {!!g.test && <TestChip label={t('errorsPage.test')} />}
+                            {isQuiet(g, now) && (
+                              <span className="px-2 py-0.5 rounded bg-surface-2 border border-border text-fg-muted" title={t('errorsPage.quietHint')} data-testid="errors-row-quiet">
+                                {t('errorsPage.quiet')}
+                              </span>
+                            )}
                           </span>
-                        </Link>
-                        <span className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-fg-subtle mt-1">
-                          <span>{appName(t, g.app)}</span>
-                          <span>{environmentName(t, g.environment)}</span>
-                          {g.culprit && (
-                            <span className="font-mono truncate max-w-xs" dir="ltr">
-                              {g.culprit}
-                            </span>
-                          )}
-                          {g.open_actions > 0 && (
-                            <span className="text-danger-fg font-medium" data-testid="errors-row-open-actions">
-                              {t('errorsPage.openItems', { count: g.open_actions })}
-                            </span>
-                          )}
-                          {!!g.test && <TestChip label={t('errorsPage.test')} />}
-                          {isQuiet(g, now) && (
-                            <span className="px-2 py-0.5 rounded bg-surface-2 border border-border text-fg-muted" title={t('errorsPage.quietHint')} data-testid="errors-row-quiet">
-                              {t('errorsPage.quiet')}
-                            </span>
-                          )}
-                        </span>
+                        </div>
                       </td>
                       <td className="px-4 py-4 align-top">
                         <Sparkline values={g.daily} label={t('errorsPage.sparkline', { count: total14 })} rtl={locale === 'ar'} />
