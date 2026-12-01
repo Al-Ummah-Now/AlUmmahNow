@@ -21,6 +21,11 @@ on:
         description: Hours back (1-72)
         type: string
         default: '6'
+      mode:
+        description: "full: the pipeline report. status: every video's stored status next to its R2 job (read-only D1 SELECTs)"
+        type: choice
+        options: [full, status]
+        default: full
       search:
         description: "Only log lines containing this text (empty = all warn/error lines). Public: never an id or a name"
         type: string
@@ -71,9 +76,10 @@ jobs:
           ENV_NAME: ${{ inputs.env }}
           HOURS: ${{ inputs.hours }}
           SEARCH: ${{ inputs.search }}
+          MODE: ${{ inputs.mode }}
         run: |
           set -o pipefail
-          node --experimental-strip-types --no-warnings scripts/ops/media-diagnostics.ts --env "$ENV_NAME" --hours "$HOURS" --search "$SEARCH" --sealed report.sealed.json | tee "$GITHUB_STEP_SUMMARY"
+          node --experimental-strip-types --no-warnings scripts/ops/media-diagnostics.ts --env "$ENV_NAME" --hours "$HOURS" --search "$SEARCH" --mode "$MODE" --sealed report.sealed.json | tee "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
         with:

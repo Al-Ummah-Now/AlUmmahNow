@@ -340,6 +340,51 @@ async function costInputs(env: EnvName): Promise<void> {
 	p();
 }
 
+/**
+ * --mode status: every video's stored status next to its R2 job (read-only SELECTs of api-videos' search D1,
+ * content_ownership and media_jobs). Finds the videos whose failure the lists hide: a failed or dead job
+ * under a row that says ready or processing, a job stuck queued or transcoding, an upload with no job.
+ * Ids, statuses and times only (no titles, owners or channels); the sealed report holds the lists.
+ */
+const VIDEO_JOB_COLS = `v.id, v.upload_status, v.studio_status, j.status AS job, j.attempts, j.queued_at, j.started_at, j.updated_at AS job_updated,
+ j.failed_at, substr(j.error, 1, 160) AS error, datetime(v.created_at / 1000, 'unixepoch') AS created, datetime(v.updated_at / 1000, 'unixepoch') AS updated`;
+const VIDEOS = `content_ownership v LEFT JOIN media_jobs j ON j.video_id = v.id WHERE v.kind = 'video' AND v.is_deleted = 0`;
+export const STATUS_SQL = {
+	counts: `SELECT v.upload_status, v.studio_status, j.status AS job, COUNT(*) AS n FROM ${VIDEOS} GROUP BY 1, 2, 3 ORDER BY n DESC`,
+	errors: `SELECT substr(error, 1, 60) AS error, COUNT(*) AS n FROM media_jobs WHERE status = 'failed' GROUP BY 1 ORDER BY n DESC LIMIT 40`,
+	/** The R2 job failed; the row says otherwise (Bunny's copy may play) */
+	r2FailedShownOtherwise: `SELECT ${VIDEO_JOB_COLS} FROM ${VIDEOS} AND j.status = 'failed' AND COALESCE(v.studio_status, '') <> 'failed' ORDER BY j.updated_at DESC LIMIT 300`,
+	/** Queued or transcoding with no word for 2 hours */
+	jobsStuck: `SELECT ${VIDEO_JOB_COLS} FROM ${VIDEOS} AND j.status IN ('queued', 'transcoding') AND j.updated_at < datetime('now', '-2 hours') ORDER BY j.updated_at LIMIT 300`,
+	/** Not ready, no R2 job ever recorded, older than 6 hours */
+	noJob: `SELECT ${VIDEO_JOB_COLS} FROM ${VIDEOS} AND v.upload_status IN ('initiated', 'uploading', 'processing') AND j.video_id IS NULL AND v.created_at < (strftime('%s', 'now') - 21600) * 1000 ORDER BY v.created_at DESC LIMIT 300`,
+	/** The upload failed; Studio's tab says otherwise */
+	uploadFailedShownOtherwise: `SELECT ${VIDEO_JOB_COLS} FROM ${VIDEOS} AND v.upload_status = 'failed' AND COALESCE(v.studio_status, '') <> 'failed' ORDER BY v.updated_at DESC LIMIT 300`,
+	/** Studio says processing for more than a day */
+	processingDayOld: `SELECT ${VIDEO_JOB_COLS} FROM ${VIDEOS} AND v.studio_status = 'processing' AND v.updated_at < (strftime('%s', 'now') - 86400) * 1000 ORDER BY v.updated_at LIMIT 300`,
+} as const;
+
+/** The public part of the status mode: how many rows each list has. */
+export const statusCounts: Record<string, number | null> = {};
+
+async function statusReport(env: EnvName): Promise<void> {
+	p('# Video status next to the R2 job (read-only)');
+	for (const [name, sql] of Object.entries(STATUS_SQL)) {
+		const r = await post(`/accounts/${account}/d1/database/${SEARCH_D1[env]}/query`, { sql });
+		p(`## ${name}`);
+		if (!r.ok) {
+			statusCounts[name] = null;
+			p(`- not readable: ${errs(r)}`);
+			continue;
+		}
+		const rows: Record<string, unknown>[] = r.body?.result?.[0]?.results ?? [];
+		statusCounts[name] = rows.length;
+		p(`- ${rows.length} rows`);
+		for (const row of rows) p(`- ${JSON.stringify(row)}`);
+		p();
+	}
+}
+
 async function main(): Promise<void> {
 	if (!token || !account) throw new Error('CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required');
 	const env = arg('env', 'production') as EnvName;
@@ -349,6 +394,13 @@ async function main(): Promise<void> {
 	const until = new Date();
 	const since = new Date(until.getTime() - hours * 3600_000);
 	const names = namesFor(env);
+	if (arg('mode', 'full') === 'status') {
+		await statusReport(env);
+		const sealedPath = arg('sealed', '');
+		if (sealedPath) writeFileSync(sealedPath, JSON.stringify(seal(out.join('\n') + '\n')));
+		process.stdout.write([`# Media diagnostics (status): ${env === 'production' ? 'production' : env === 'stage' ? 'stage' : 'qa'}`, '', ...Object.entries(statusCounts).map(([k, v]) => `- ${k} ${v === null ? 'not readable' : String(Math.round(v))}`)].join('\n') + '\n');
+		return;
+	}
 	p(`# Media diagnostics: ${env}, ${since.toISOString()} → ${until.toISOString()}`);
 	p();
 	await deployments(names);
