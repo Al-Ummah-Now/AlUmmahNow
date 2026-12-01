@@ -4,11 +4,14 @@
  */
 import {
   QuranIndex,
+  captionCuesFromTranscript,
   formatQuranRange,
   matchQuran,
   normaliseQuranWord,
   parseQuranRange,
   quranAyahLabel,
+  transcriptWords,
+  validateCaptionCues,
   quranComUrl,
   wordSimilarity,
 } from '@al-ummah/shared-types';
@@ -88,6 +91,25 @@ describe('matching recitation', () => {
     expect(m!.class).toBe('review');
     expect(m!.occurrences).toBe(3);
     expect(m!.alternatives.map(formatQuranRange)).toEqual(['55:13:1-55:13:4', '55:16:1-55:16:4', '55:18:1-55:18:4']);
+  });
+
+  it('an ambiguous span never lists a place that runs across two surahs (segment_alternatives_invalid, prod 2026-12-01)', () => {
+    // Synthetic surahs: the recited words sit inside surah 3, and the same words also run from the
+    // end of surah 1 into surah 2. That second place is no reference (a range stays in one surah),
+    // so a cue that listed it failed validation and its translation job failed.
+    const rows = (Object.entries({ 1: ['الف باء تاء ثاء', 'جيم حاء خاء'], 2: ['دال ذال راء', 'زاي سين'], 3: ['شين صاد حاء خاء دال ذال راء ضاد طاء'] }) as Array<[string, string[]]>).flatMap(
+      ([surah, ayat]) => ayat.flatMap((text, a) => text.split(' ').map((imlaei, w) => ({ loc: { surah: Number(surah), ayah: a + 1, word: w + 1 }, imlaei }))),
+    );
+    const synthetic = new QuranIndex(QuranIndex.build(rows, 'synthetic', '2026-12-01T00:00:00.000Z'));
+    const segments = [{ startMs: 0, endMs: 4000, text: 'حاء خاء دال ذال راء' }];
+    const [m] = matchQuran(synthetic, transcriptWords(segments));
+    expect(formatQuranRange(m!.range)).toBe('3:1:3-3:1:7');
+    expect(m!.class).toBe('review');
+    for (const alt of m!.alternatives) expect(parseQuranRange(formatQuranRange(alt))).not.toBeNull();
+    expect(m!.alternatives.map(formatQuranRange)).toEqual(['3:1:3-3:1:7']);
+    // What readPublishedSource does with an imported file track: matcher, cues, validation
+    const checked = validateCaptionCues(captionCuesFromTranscript(segments, matchQuran(synthetic, transcriptWords(segments))));
+    expect(checked).toMatchObject({ ok: true });
   });
 
   it('a repeated ayah right after a confirmed span is placed by verse order', () => {

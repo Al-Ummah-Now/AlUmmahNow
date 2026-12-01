@@ -9,8 +9,10 @@
  *    A batch of ten messages thus stays well inside the consumer's time limit, and a retry resumes
  *    at the chunk that failed. The partial transcript is written only over the copy this delivery
  *    read (etag), so a duplicate delivery never forks the job into two chains.
- * 2. When the day's caption budget is spent the job waits (`waiting_budget`) and asks again in an
- *    hour; the admin is told once a day.
+ * 2. When the day's caption budget is spent the job waits (`waiting_budget`) quietly until the budget
+ *    resets (00:00 UTC, spread over the hour after it; one wait is at most the queue's 12 h, so a job
+ *    asks at most twice a day). The admin sees one notice a day with how many jobs wait
+ *    (budget-notice.ts, hourly cron), never one per waiting attempt.
  * 3. The last delivery (nextChunk = chunks) drops Whisper's phantom phrases and loops, runs the
  *    Quran matcher (recitation becomes references to the official text, never ASR text) and writes
  *    the draft (origin `transcription`). Without a fresh copy of the Quran text it waits and retries.
@@ -44,8 +46,20 @@ import { writeTranscriptDraft, type DraftBucket } from './draft';
 export const CAPTIONS_FEATURE = 'captions';
 /** The videos queue retries 3 times: the 4th attempt is the last. */
 export const CAPTION_JOB_LAST_ATTEMPT = 4;
-/** How long a job waits for tomorrow's budget before it asks again. */
-export const BUDGET_WAIT_SECONDS = 3600;
+/** Cloudflare Queues' longest delivery delay (12 h). */
+export const MAX_QUEUE_DELAY_SECONDS = 43_200;
+/** Waiting jobs wake over this long after the budget resets, so they don't all call the model at once. */
+export const BUDGET_RESET_SPREAD_SECONDS = 3600;
+const DAY_MS = 86_400_000;
+
+/**
+ * How long a job waits for the caption budget (a UTC day, moderation/usage.ts utcDay): until the next
+ * reset plus a random part of the spread, capped at the queue's longest delay.
+ */
+export function budgetWaitSeconds(now: number, random: () => number = Math.random): number {
+  const untilReset = Math.ceil(((Math.floor(now / DAY_MS) + 1) * DAY_MS - now) / 1000);
+  return Math.min(MAX_QUEUE_DELAY_SECONDS, untilReset + 60 + Math.floor(random() * BUDGET_RESET_SPREAD_SECONDS));
+}
 export const jobRetryDelaySeconds = (attempts: number) => Math.min(1800, 60 * 2 ** Math.max(0, attempts - 1));
 export const captionJobNeedsActionKey = (jobId: string) => `caption-job:${jobId}`;
 
@@ -301,7 +315,7 @@ export interface CaptionJobDeps {
 
 type StepOutcome =
   | { status: 'next' }
-  | { status: 'waiting_budget' }
+  | { status: 'waiting_budget'; delaySeconds: number }
   | { status: 'stale' }
   | { status: 'ready'; cues: number; quran: number; minutes: number }
   | { status: 'failed'; error: CaptionJobError };
@@ -313,7 +327,7 @@ async function readJson<T>(bucket: MediaBucket, key: string): Promise<{ value: T
 }
 
 /** One delivery's step of the job. Throws to retry (JobStopped: stop). */
-export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload, deps: CaptionJobDeps, logger: Logger, ctx?: ExecutionContextLike): Promise<StepOutcome> {
+export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload, deps: CaptionJobDeps, logger: Logger): Promise<StepOutcome> {
   const media = env.REVIEW_MEDIA;
   const subtitles = env.subtitles as DraftBucket | undefined;
   if (!media || !subtitles) throw new JobRetryableError('buckets not bound');
@@ -337,18 +351,9 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
     const estimate = neuronsFor(p.model, seconds, 0);
     const reserved = await reserveBudget(env.REPORTS_DB, p.dailyBudgetUsd / USD_PER_NEURON, estimate, now, CAPTIONS_FEATURE);
     if (!reserved) {
+      // Expected: the job waits for the reset. The admin's one notice a day comes from budget-notice.ts.
       await progress(env, p.jobId, 'waiting_budget', done, chunks.length);
-      const day = new Date(now).toISOString().slice(0, 10);
-      reportNeedsAction('processor', env, ctx, {
-        key: `caption-budget:${day}`,
-        source: 'queue',
-        title: "Today's caption budget is spent",
-        message: `Transcription jobs wait for tomorrow's budget ($${p.dailyBudgetUsd}/day). Raise the monthly caption budget to run them sooner.`,
-        itemType: 'video',
-        itemId: p.videoId,
-        extra: { jobId: p.jobId, dailyBudgetUsd: p.dailyBudgetUsd },
-      });
-      return { status: 'waiting_budget' };
+      return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now) };
     }
     await progress(env, p.jobId, 'transcribing', done, chunks.length);
     const usage: Usage[] = [];
@@ -439,14 +444,14 @@ export async function processCaptionJobMessages(messages: CaptionJobQueueMessage
     const attempts = message.attempts ?? 1;
     const startedAt = Date.now();
     try {
-      const outcome = await runCaptionJobStep(env, p, deps, logger, ctx);
+      const outcome = await runCaptionJobStep(env, p, deps, logger);
       if (outcome.status === 'next') {
         if (!env.MESSAGE_QUEUE) throw new JobRetryableError('MESSAGE_QUEUE binding missing');
         await env.MESSAGE_QUEUE.send(captionJobMessage({ ...p, nextChunk: p.nextChunk + 1 }));
       } else if (outcome.status === 'waiting_budget') {
         if (!env.MESSAGE_QUEUE) throw new JobRetryableError('MESSAGE_QUEUE binding missing');
-        await env.MESSAGE_QUEUE.send(captionJobMessage(p), { delaySeconds: BUDGET_WAIT_SECONDS });
-        logger.warn('[Captions] Caption budget spent; the job waits', { jobId: p.jobId, videoId: p.videoId });
+        await env.MESSAGE_QUEUE.send(captionJobMessage(p), { delaySeconds: outcome.delaySeconds });
+        logger.info('[Captions] Caption budget spent; the job waits for the reset', { jobId: p.jobId, videoId: p.videoId, delaySeconds: outcome.delaySeconds });
       } else if (outcome.status === 'ready') {
         await videos(env, p.jobId, 'finish', { outcome: 'ready', minutesUsed: outcome.minutes });
         logger.job({ job: 'caption-transcribe', outcome: 'ok', jobId: p.jobId, videoId: p.videoId, language: p.language, cues: outcome.cues, quran: outcome.quran, minutes: outcome.minutes, durationMs: Date.now() - startedAt });

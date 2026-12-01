@@ -58,6 +58,11 @@ export interface CaptionTranslatePayload {
   /** Read-only context for names: the video title and the channel name */
   context?: { title?: string; channel?: string };
   requestedAt: string;
+  /**
+   * How many times this batch already waited because Workers AI answered "rate limit reached"
+   * (processor only; absent on the first try and reset on every new batch).
+   */
+  rateLimitWaits?: number;
 }
 
 /** The private-media key of a translate job's partial output, so a retry resumes at the failed batch. */

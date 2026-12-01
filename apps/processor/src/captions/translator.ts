@@ -12,7 +12,7 @@
  * callers mask it as ⟦Qn⟧ tokens first.
  */
 import { ARABIC_SCRIPT_LANGUAGES, DEEPSEEK_TRANSLATE_MODEL, cueBatchPrompt, parseJsonArray, translationSystemPrompt, type MaskedCue, type TranslationPromptContext } from '@al-ummah/shared-types';
-import { ProviderError, assertRealAiAllowed, chatText, tokenUsage, type AiRunner, type Usage } from '../review/provider';
+import { ProviderError, assertRealAiAllowed, chatText, isRateLimitMessage, tokenUsage, type AiRunner, type Usage } from '../review/provider';
 
 export interface TranslateItem {
   id: string;
@@ -66,6 +66,7 @@ export class WorkersAiTranslator implements Translator {
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (isRateLimitMessage(message)) throw new ProviderError(`${model}: ${message}`, true, true);
       throw new ProviderError(`${model}: ${message}`, !/invalid|too large|unsupported|400/i.test(message));
     }
     const t = tokenUsage(result);
@@ -110,7 +111,7 @@ export class DeepLTranslator implements Translator {
         ...(ctx.title || ctx.channel ? { context: [ctx.channel, ctx.title].filter(Boolean).join(' — ').slice(0, 500) } : {}),
       }),
     });
-    if (!res.ok) throw new ProviderError(`deepl: ${res.status}`, res.status === 429 || res.status >= 500);
+    if (!res.ok) throw new ProviderError(`deepl: ${res.status}`, res.status === 429 || res.status >= 500, res.status === 429);
     const body = (await res.json().catch(() => null)) as { translations?: Array<{ text?: string }> } | null;
     usage.push({ model: 'deepl-pro', inputUnits: texts.reduce((n, t) => n + t.length, 0), outputUnits: 0 });
     if (!body?.translations || body.translations.length !== batch.items.length) return null;

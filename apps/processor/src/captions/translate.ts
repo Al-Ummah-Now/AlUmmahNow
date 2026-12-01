@@ -16,7 +16,12 @@
  *    copy it read) and sends the message on. The answer is checked; a failed check retries the
  *    unresolved cues on the primary model, then on the fallback. Isolated failures are kept for review.
  * 3. Each batch reserves its cost from the day's caption budget (shared with transcription); when
- *    it is spent the job waits (`waiting_budget`) and the admin is told once a day.
+ *    it is spent the job waits (`waiting_budget`) quietly until the budget resets (job.ts
+ *    budgetWaitSeconds); the admin sees one notice a day with the count (budget-notice.ts).
+ *    Before that it takes a slot in the minute's share of model calls (model-pace.ts), so a bulk
+ *    import never trips Workers AI's per-minute limit; a slot in a later minute re-queues the step
+ *    for that minute. A rate-limit answer anyway (3021) waits with backoff and jitter
+ *    (RATE_LIMIT_MAX_WAITS times) before the job fails and the admin is flagged.
  * 4. The last delivery writes the translated draft (kind `translation`, the source version, Quran
  *    spans as references). The creator reviews and publishes it in Studio.
  *
@@ -56,8 +61,20 @@ import { reserveBudget, settleBudget } from '../moderation/budget';
 import { USD_PER_NEURON, neuronsFor } from '../moderation/pricing';
 import { recordUsage } from '../moderation/usage';
 import { ProviderError, type Usage } from '../review/provider';
-import { CAPTIONS_FEATURE, CAPTION_JOB_LAST_ATTEMPT, BUDGET_WAIT_SECONDS, jobRetryDelaySeconds, captionJobNeedsActionKey } from './job';
+import { CAPTIONS_FEATURE, CAPTION_JOB_LAST_ATTEMPT, budgetWaitSeconds, jobRetryDelaySeconds, captionJobNeedsActionKey } from './job';
+import { takeModelSlot } from './model-pace';
 import { translatorFor, type Translator, type TranslatorEnv } from './translator';
+
+/** Model steps caption translation starts per minute across all consumers (each step is 1 to 3 calls). */
+export const CAPTION_TRANSLATE_STEPS_PER_MINUTE = 20;
+export const CAPTION_TRANSLATE_PACE_SCOPE = 'caption-translate';
+/** Rate-limit waits per batch before the job fails (about one to two hours in all). */
+export const RATE_LIMIT_MAX_WAITS = 8;
+/** Exponential backoff (1 min doubling, capped at 30 min) with jitter over its upper half. */
+export function rateLimitBackoffSeconds(waits: number, random: () => number = Math.random): number {
+  const ceiling = Math.min(1800, 60 * 2 ** Math.max(0, waits));
+  return Math.ceil(ceiling / 2 + random() * (ceiling / 2));
+}
 
 interface StoredObject {
   text(): Promise<string>;
@@ -118,9 +135,17 @@ export function isCaptionTranslatePayload(p: unknown): p is CaptionTranslatePayl
     typeof x.fallbackModel === 'string' &&
     MODEL.test(x.fallbackModel) &&
     typeof x.dailyBudgetUsd === 'number' &&
-    x.dailyBudgetUsd >= 0
+    x.dailyBudgetUsd >= 0 &&
+    (x.rateLimitWaits === undefined || (Number.isInteger(x.rateLimitWaits) && x.rateLimitWaits >= 0 && x.rateLimitWaits <= RATE_LIMIT_MAX_WAITS))
   );
 }
+
+/** The payload with its rate-limit allowance reset (a new batch, or a wait for the budget). */
+const withoutWaits = (p: CaptionTranslatePayload): CaptionTranslatePayload => {
+  const rest = { ...p };
+  delete rest.rateLimitWaits;
+  return rest;
+};
 
 export const captionTranslateMessage = (payload: CaptionTranslatePayload, now = Date.now()) => ({ id: crypto.randomUUID(), type: MessageType.CaptionTranslate, payload, timestamp: now });
 
@@ -223,9 +248,17 @@ export interface TranslateDeps {
   now?: () => number;
   /** The Quran matcher's index (tests); default: the fresh copy in the private media bucket */
   quranIndex?: () => Promise<QuranIndex | null>;
+  /** Model steps per minute (tests); default CAPTION_TRANSLATE_STEPS_PER_MINUTE */
+  stepsPerMinute?: number;
 }
 
-type Outcome = { status: 'next'; nextBatch: number } | { status: 'waiting_budget' } | { status: 'stale' } | { status: 'ready'; cues: number; linesNeedingReview: number } | { status: 'failed'; error: CaptionJobError };
+type Outcome =
+  | { status: 'next'; nextBatch: number }
+  | { status: 'waiting_budget'; delaySeconds: number }
+  | { status: 'paced'; delaySeconds: number }
+  | { status: 'stale' }
+  | { status: 'ready'; cues: number; linesNeedingReview: number }
+  | { status: 'failed'; error: CaptionJobError };
 
 /** Rough tokens of a batch (input: prompt + text + context; output: the text again). */
 const estimateTokens = (chars: number) => ({ input: Math.ceil(chars / 2) + 700, output: Math.ceil(chars / 1.5) + 200 });
@@ -272,7 +305,7 @@ async function translateBatch(
 }
 
 /** One delivery's step. Throws to retry (Stopped: stop). */
-export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTranslatePayload, deps: TranslateDeps, logger: Logger, ctx?: ExecutionContextLike): Promise<Outcome> {
+export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTranslatePayload, deps: TranslateDeps, logger: Logger): Promise<Outcome> {
   const media = env.REVIEW_MEDIA;
   const subtitles = env.subtitles as Bucket | undefined;
   if (!media || !subtitles) throw new Retryable('buckets not bound');
@@ -301,19 +334,12 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
     const chars = batch.items.reduce((n, i) => n + i.text.length, 0) + batch.context.reduce((n, i) => n + i.text.length, 0);
     const tok = estimateTokens(chars);
     const estimate = p.provider === 'deepl' ? neuronsFor('deepl-pro', chars, 0) : neuronsFor(p.model, tok.input, tok.output) * 2;
+    const slot = await takeModelSlot(env.REPORTS_DB, CAPTION_TRANSLATE_PACE_SCOPE, deps.stepsPerMinute ?? CAPTION_TRANSLATE_STEPS_PER_MINUTE, now, logger);
+    if (!slot.ok) return { status: 'paced', delaySeconds: slot.delaySeconds };
     if (!(await reserveBudget(env.REPORTS_DB, p.dailyBudgetUsd / USD_PER_NEURON, estimate, now, CAPTIONS_FEATURE))) {
+      // Expected: the job waits for the reset. The admin's one notice a day comes from budget-notice.ts.
       await progress(env, p.jobId, 'waiting_budget', done, batches.length);
-      const day = new Date(now).toISOString().slice(0, 10);
-      reportNeedsAction('processor', env, ctx, {
-        key: `caption-budget:${day}`,
-        source: 'queue',
-        title: "Today's caption budget is spent",
-        message: `Caption jobs wait for tomorrow's budget ($${p.dailyBudgetUsd}/day). Raise the monthly caption budget to run them sooner.`,
-        itemType: 'video',
-        itemId: p.videoId,
-        extra: { jobId: p.jobId, dailyBudgetUsd: p.dailyBudgetUsd },
-      });
-      return { status: 'waiting_budget' };
+      return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now) };
     }
     await progress(env, p.jobId, 'translating', done, batches.length);
     const usage: Usage[] = [];
@@ -417,11 +443,16 @@ export async function processCaptionTranslateMessages(messages: CaptionTranslate
     const attempts = message.attempts ?? 1;
     const startedAt = Date.now();
     try {
-      const outcome = await runTranslateStep(env, p, deps, logger, ctx);
-      if (outcome.status === 'next' || outcome.status === 'waiting_budget') {
+      const outcome = await runTranslateStep(env, p, deps, logger);
+      if (outcome.status === 'next' || outcome.status === 'waiting_budget' || outcome.status === 'paced') {
         if (!env.MESSAGE_QUEUE) throw new Retryable('MESSAGE_QUEUE binding missing');
-        if (outcome.status === 'next') await env.MESSAGE_QUEUE.send(captionTranslateMessage({ ...p, nextBatch: outcome.nextBatch }));
-        else await env.MESSAGE_QUEUE.send(captionTranslateMessage(p), { delaySeconds: BUDGET_WAIT_SECONDS });
+        // A new batch starts with its own rate-limit allowance
+        if (outcome.status === 'next') await env.MESSAGE_QUEUE.send(captionTranslateMessage({ ...withoutWaits(p), nextBatch: outcome.nextBatch }));
+        else if (outcome.status === 'paced') await env.MESSAGE_QUEUE.send(captionTranslateMessage(p), { delaySeconds: outcome.delaySeconds });
+        else {
+          await env.MESSAGE_QUEUE.send(captionTranslateMessage(withoutWaits(p)), { delaySeconds: outcome.delaySeconds });
+          logger.info('[Captions] Caption budget spent; the translation waits for the reset', { jobId: p.jobId, videoId: p.videoId, delaySeconds: outcome.delaySeconds });
+        }
       } else if (outcome.status === 'ready') {
         const { linesNeedingReview } = outcome;
         await report(env, p.jobId, 'finish', { outcome: 'ready', minutesUsed: 0, ...(linesNeedingReview ? { linesNeedingReview } : {}) });
@@ -440,7 +471,25 @@ export async function processCaptionTranslateMessages(messages: CaptionTranslate
         continue;
       }
       const reason = error instanceof Error ? error.message : String(error);
-      const retryable = !(error instanceof ProviderError) || error.retryable;
+      const rateLimited = error instanceof ProviderError && error.rateLimited;
+      if (rateLimited) {
+        // Expected under load: wait with backoff and jitter (its own allowance, not the queue's
+        // retries), and fail the job only once the waits are used up
+        const waits = p.rateLimitWaits ?? 0;
+        if (waits < RATE_LIMIT_MAX_WAITS && env.MESSAGE_QUEUE) {
+          const delaySeconds = rateLimitBackoffSeconds(waits);
+          try {
+            await env.MESSAGE_QUEUE.send(captionTranslateMessage({ ...p, rateLimitWaits: waits + 1 }), { delaySeconds });
+            logger.info('[Captions] Model rate limit reached; the batch waits', { jobId: p.jobId, waits: waits + 1, delaySeconds });
+            message.ack();
+          } catch (sendError) {
+            logger.warn('[Captions] Could not re-queue a rate-limited batch; retrying', { jobId: p.jobId, error: sendError instanceof Error ? sendError.message : String(sendError) });
+            message.retry({ delaySeconds });
+          }
+          continue;
+        }
+      }
+      const retryable = !rateLimited && (!(error instanceof ProviderError) || error.retryable);
       if (retryable && attempts < CAPTION_JOB_LAST_ATTEMPT) {
         logger.warn('[Captions] Caption translate step failed; retrying', { jobId: p.jobId, attempts, reason });
         message.retry({ delaySeconds: jobRetryDelaySeconds(attempts) });
@@ -465,7 +514,7 @@ export async function processCaptionTranslateMessages(messages: CaptionTranslate
         itemId: p.videoId,
         retry: { kind: 'service', service: 'api-videos', path: '/internal/captions/jobs/retry', body: { jobId: p.jobId } },
         retryLabel: 'Try again',
-        extra: { jobId: p.jobId, from: p.sourceLanguage, to: p.language, source: p.source ?? 'draft', attempts },
+        extra: { jobId: p.jobId, from: p.sourceLanguage, to: p.language, source: p.source ?? 'draft', attempts, ...(rateLimited ? { rateLimitWaits: p.rateLimitWaits ?? 0 } : {}) },
       });
       message.ack();
     }

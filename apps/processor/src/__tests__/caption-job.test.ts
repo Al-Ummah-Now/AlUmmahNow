@@ -11,8 +11,10 @@ import { MessageType, QuranIndex, captionDraftKey, type CaptionDraft, type Capti
 import { reserveBudget } from '../moderation/budget';
 import { recordUsage } from '../moderation/usage';
 import {
-  BUDGET_WAIT_SECONDS,
+  BUDGET_RESET_SPREAD_SECONDS,
   CAPTION_JOB_LAST_ATTEMPT,
+  MAX_QUEUE_DELAY_SECONDS,
+  budgetWaitSeconds,
   WhisperCaptionAsr,
   collapseLoops,
   filterTranscript,
@@ -162,16 +164,31 @@ describe('caption job consumer', () => {
     expect(sent).toHaveLength(1);
   });
 
-  it('waits for tomorrow when the budget is spent, telling the admin', async () => {
+  it('waits quietly for the budget reset when the budget is spent: no admin report per attempt (prod 2026-12-01: 6,039 in 11 h)', async () => {
     const { env, sent, calls } = setup(1);
     (reserveBudget as jest.Mock).mockResolvedValue(false);
     const m = message();
-    await processCaptionJobMessages([m], env, undefined, logger, deps(speech(() => [])));
+    const now = Date.UTC(2026, 11, 1, 20, 0, 0);
+    await processCaptionJobMessages([m], env, undefined, logger, { ...deps(speech(() => [])), now: () => now });
     expect(m.ack).toHaveBeenCalled();
-    expect(sent[0]!.options).toEqual({ delaySeconds: BUDGET_WAIT_SECONDS });
+    // 4 h to 00:00 UTC, then a minute and part of the spread: never the old hourly re-ask
+    const delay = sent[0]!.options!.delaySeconds!;
+    expect(delay).toBeGreaterThanOrEqual(4 * 3600 + 60);
+    expect(delay).toBeLessThan(4 * 3600 + 60 + BUDGET_RESET_SPREAD_SECONDS);
     expect(sent[0]!.message.payload.nextChunk).toBe(0);
     expect(calls[0]!.body).toEqual({ status: 'waiting_budget', done: 0, total: 1 });
-    expect(globalThis.fetch).toHaveBeenCalled();
+    // The admin's notice is the hourly budget-notice cron's, never one per waiting job
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('a budget wait lasts until the UTC reset, spread over the hour after it, and at most the queue\'s 12 h', () => {
+    const at = (h: number, m = 0) => Date.UTC(2026, 11, 1, h, m, 0);
+    expect(budgetWaitSeconds(at(20), () => 0)).toBe(4 * 3600 + 60);
+    expect(budgetWaitSeconds(at(20), () => 0.999)).toBe(4 * 3600 + 60 + Math.floor(0.999 * BUDGET_RESET_SPREAD_SECONDS));
+    expect(budgetWaitSeconds(at(23, 59), () => 0)).toBe(120);
+    // 02:45, when production ran out: 12 h, then one more wait reaches the reset (two asks a day, not 21)
+    expect(budgetWaitSeconds(at(2, 45), () => 0.5)).toBe(MAX_QUEUE_DELAY_SECONDS);
+    expect(budgetWaitSeconds(at(14, 45), () => 0)).toBe(9 * 3600 + 15 * 60 + 60);
   });
 
   it('stops quietly once api-videos says the job was cancelled or erased, deleting its work', async () => {

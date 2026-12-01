@@ -25,12 +25,40 @@ import {
 } from '@al-ummah/shared-types';
 import { miniQuranRows } from './fixtures/quran-mini';
 import { reserveBudget } from '../moderation/budget';
-import { BUDGET_WAIT_SECONDS, CAPTION_JOB_LAST_ATTEMPT } from '../captions/job';
-import { isCaptionTranslatePayload, processCaptionTranslateMessages, readPublishedSource, readSource } from '../captions/translate';
+import { BUDGET_RESET_SPREAD_SECONDS, CAPTION_JOB_LAST_ATTEMPT } from '../captions/job';
+import {
+  CAPTION_TRANSLATE_STEPS_PER_MINUTE,
+  RATE_LIMIT_MAX_WAITS,
+  isCaptionTranslatePayload,
+  processCaptionTranslateMessages,
+  rateLimitBackoffSeconds,
+  readPublishedSource,
+  readSource,
+} from '../captions/translate';
+import { takeModelSlot } from '../captions/model-pace';
 import * as reviewProvider from '../review/provider';
 import { DeepLTranslator, FixtureTranslator, WorkersAiTranslator, translatorFor, type Translator } from '../captions/translator';
 
 const log = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), job: jest.fn() };
+
+/** ai_rate_minute in memory: the upsert takeModelSlot runs, counting per (scope, minute). */
+class MinuteSlots {
+  rows = new Map<string, number>();
+  prepare(sql: string) {
+    const rows = this.rows;
+    return {
+      bind: (...args: unknown[]) => ({
+        first: async () => {
+          if (!sql.startsWith('INSERT INTO ai_rate_minute')) throw new Error(`unexpected ${sql}`);
+          const key = `${args[0]}:${args[1]}`;
+          rows.set(key, (rows.get(key) ?? 0) + 1);
+          return { n: rows.get(key) };
+        },
+        run: async () => ({}),
+      }),
+    };
+  }
+}
 const logger = log as unknown as Logger;
 const JOB = 'job-tr-0000-1111';
 
@@ -325,14 +353,87 @@ describe('caption translate consumer', () => {
     expect(t.models).toHaveLength(3);
   });
 
-  it('waits for tomorrow when the caption budget is spent', async () => {
+  it('waits quietly for the budget reset when the caption budget is spent: no admin report per attempt', async () => {
     const { env, sent, calls } = setup();
     (reserveBudget as jest.Mock).mockResolvedValue(false);
-    const m = message();
-    await processCaptionTranslateMessages([m], env, undefined, logger, { translator: new FixtureTranslator() });
-    expect(sent[0]!.options).toEqual({ delaySeconds: BUDGET_WAIT_SECONDS });
+    const m = message(payload({ rateLimitWaits: 2 }));
+    const now = Date.UTC(2026, 11, 1, 13, 30, 0);
+    await processCaptionTranslateMessages([m], env, undefined, logger, { translator: new FixtureTranslator(), now: () => now });
+    expect(m.ack).toHaveBeenCalled();
+    // 10.5 h to 00:00 UTC plus part of the spread, capped at the queue's 12 h; the old wait was 1 h
+    const delay = sent[0]!.options!.delaySeconds!;
+    expect(delay).toBeGreaterThanOrEqual(10.5 * 3600 + 60);
+    expect(delay).toBeLessThanOrEqual(Math.min(43_200, 10.5 * 3600 + 60 + BUDGET_RESET_SPREAD_SECONDS));
     expect(sent[0]!.message.payload.nextBatch).toBe(0);
+    expect(sent[0]!.message.payload).not.toHaveProperty('rateLimitWaits');
     expect(calls[0]!.body).toEqual({ status: 'waiting_budget', done: 0, total: 1 });
+    // No needs-action report: budget-notice.ts keeps one item a day with the count
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('a rate-limited model call waits with backoff and jitter instead of failing the job (prod 2026-12-01: 147 jobs failed on 3021)', async () => {
+    const { env, sent, calls } = setup();
+    const limited: Translator = {
+      provider: 'workers-ai',
+      translate: async () => {
+        throw new reviewProvider.ProviderError('@cf/deepseek-ai/deepseek-v4.1-flash-1017: 3021: rate limiting: inference request per min rate reached', true, true);
+      },
+    };
+    // Even on the queue's last attempt a rate limit is not a failure while waits remain
+    const m = message(payload(), CAPTION_JOB_LAST_ATTEMPT);
+    await processCaptionTranslateMessages([m], env, undefined, logger, { translator: limited });
+    expect(m.ack).toHaveBeenCalled();
+    expect(m.retry).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.message.payload).toMatchObject({ nextBatch: 0, rateLimitWaits: 1 });
+    expect(sent[0]!.options!.delaySeconds).toBeGreaterThanOrEqual(30);
+    expect(sent[0]!.options!.delaySeconds).toBeLessThanOrEqual(60);
+    expect(calls.some((c) => c.path.endsWith('/finish'))).toBe(false);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+
+    // Waits used up: the job fails and the admin is flagged with a Retry
+    const last = message(payload({ rateLimitWaits: RATE_LIMIT_MAX_WAITS }), 1);
+    await processCaptionTranslateMessages([last], env, undefined, logger, { translator: limited });
+    expect(last.ack).toHaveBeenCalled();
+    expect(last.retry).not.toHaveBeenCalled();
+    expect(calls.at(-1)).toEqual({ path: `/internal/captions/jobs/${JOB}/finish`, body: { outcome: 'failed', error: 'translation_failed' } });
+    const report = JSON.parse(String((globalThis.fetch as jest.Mock).mock.calls.at(-1)[1].body));
+    expect(report.events[0].action).toMatchObject({ key: `caption-job:${JOB}`, title: 'Caption translation failed' });
+    expect(report.events[0].extra).toMatchObject({ rateLimitWaits: RATE_LIMIT_MAX_WAITS });
+  });
+
+  it('rate-limit backoff doubles from a minute to 30 min, jittered over its upper half', () => {
+    expect(rateLimitBackoffSeconds(0, () => 0)).toBe(30);
+    expect(rateLimitBackoffSeconds(0, () => 1)).toBe(60);
+    expect(rateLimitBackoffSeconds(3, () => 0)).toBe(240);
+    expect(rateLimitBackoffSeconds(10, () => 1)).toBe(1800);
+    const spread = new Set(Array.from({ length: 50 }, () => rateLimitBackoffSeconds(2)));
+    expect(spread.size).toBeGreaterThan(5);
+  });
+
+  it('a step past the minute\'s share of model calls waits for its minute without calling the model', async () => {
+    const { env, sent, calls } = setup();
+    const db = new MinuteSlots();
+    const translator = scripted([good]);
+    const now = Date.UTC(2026, 11, 1, 2, 28, 10);
+    for (let i = 0; i < 3; i++) {
+      // Three different jobs arriving in the same minute
+      await processCaptionTranslateMessages([message(payload({ jobId: `job-tr-0000-222${i}` }))], { ...env, REPORTS_DB: db as never }, undefined, logger, { translator, now: () => now, stepsPerMinute: 2 });
+    }
+    // Two steps ran this minute; the third waits for the next one (50 s left, plus up to a minute)
+    expect(translator.models).toHaveLength(2);
+    const paced = sent.at(-1)!;
+    expect(paced.message.payload.nextBatch).toBe(0);
+    expect(paced.options!.delaySeconds).toBeGreaterThanOrEqual(50);
+    expect(paced.options!.delaySeconds).toBeLessThan(110);
+    expect(calls.filter((c) => c.body.status === 'translating')).toHaveLength(2);
+    expect(CAPTION_TRANSLATE_STEPS_PER_MINUTE).toBeLessThanOrEqual(30);
+  });
+
+  it('validates the rate-limit count in the payload', () => {
+    expect(isCaptionTranslatePayload(payload({ rateLimitWaits: 3 }))).toBe(true);
+    expect(isCaptionTranslatePayload(payload({ rateLimitWaits: -1 }))).toBe(false);
+    expect(isCaptionTranslatePayload(payload({ rateLimitWaits: RATE_LIMIT_MAX_WAITS + 1 }))).toBe(false);
   });
 
   it('source edited and its version not kept → source_changed; the kept copy of a published version is used', async () => {

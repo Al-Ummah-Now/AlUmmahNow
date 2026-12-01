@@ -63,10 +63,18 @@ export interface ModerationProvider {
 }
 
 export class ProviderError extends Error {
-  constructor(message: string, readonly retryable: boolean) {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+    /** The provider refused because a per-minute limit was reached (Workers AI 3021, HTTP 429): wait, then try again */
+    readonly rateLimited = false,
+  ) {
     super(message);
   }
 }
+
+/** Workers AI "3021: rate limiting: inference request per min rate reached", or an HTTP 429. */
+export const isRateLimitMessage = (message: string) => /\b3021\b|rate limit|too many requests|\b429\b/i.test(message);
 
 // ---------------------------------------------------------------------------
 // Loud guard
