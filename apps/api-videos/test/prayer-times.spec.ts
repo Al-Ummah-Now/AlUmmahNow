@@ -219,7 +219,7 @@ describe('GET /api/prayer-times', () => {
 		const [y, m] = month.split('-').map(Number);
 		const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
 		const { fn, calls } = mockFetch(() =>
-			Response.json({ code: 200, data: Array.from({ length: days }, (_, i) => ({ gregorian: { date: `${String(i + 1).padStart(2, '0')}-${String(m).padStart(2, '0')}-${y}` }, hijri: { day: String(i + 1), month: { number: 6 }, year: '1448' } })) }),
+			Response.json({ code: 200, data: Array.from({ length: days }, (_, i) => ({ gregorian: { date: `${String(i + 1).padStart(2, '0')}-${String(m).padStart(2, '0')}-${y}` }, hijri: { day: String((i % 30) + 1), month: { number: 6 }, year: '1448' } })) }),
 		);
 		setPrayerSettingsForTests(() => settings(fn));
 		const res = await app().request(`/api/hijri?month=${month}`, {}, e as never);
@@ -324,7 +324,7 @@ describe('anonymous contract through the real Worker entry', () => {
 						code: 200,
 						data: Array.from({ length: days }, (_, i) => ({
 							gregorian: { date: `${String(i + 1).padStart(2, '0')}-${String(m).padStart(2, '0')}-${y}` },
-							hijri: { day: String(i + 1), month: { number: 6 }, year: '1448' },
+							hijri: { day: String((i % 30) + 1), month: { number: 6 }, year: '1448' },
 						})),
 					});
 				}
