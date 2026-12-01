@@ -326,7 +326,7 @@ export default function ThumbnailSelector({
       <div className="pt-2 border-t dark:border-gray-700">
         <p className="text-sm text-gray-600 dark:text-gray-400" aria-live="polite" data-testid="thumbnail-current-selection">
           {t.video.currentThumbnail}:{' '}
-          <span className="text-gray-900 dark:text-white font-medium">
+          <span className="inline-block max-w-full text-gray-900 dark:text-white font-medium">
             {selectionLabel}
           </span>
         </p>
