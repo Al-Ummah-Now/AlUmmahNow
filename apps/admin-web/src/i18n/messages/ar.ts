@@ -3620,7 +3620,7 @@ const ar: Messages = {
       r2BackfillBudgetStop: 'توقف النسخ إلى R2: بلغ سقف الميزانية',
       processingNoTranscode: 'فشلت معالجة المرئي (تعذّر بدء أي تحويل)',
       processingR2Only: 'فشلت معالجة المرئي (نسخته الوحيدة على R2)',
-      r2TranscodeFailed: 'فشل التحويل على R2 (Bunny لم يتأثر)',
+      r2TranscodeFailed: 'فشل التحويل على R2، ولم يتأثر Bunny',
       r2ReencodeFailed: 'فشلت إعادة الترميز على R2 (النسخة السابقة باقية)',
       sourceChangedImportAgain: 'الملف المرفوع ليس الملف الذي أُرسل: استورده مرة أخرى',
       sourceChangedKept: 'الملف المرفوع ليس الملف الذي أُرسل: النسخة التي تعمل باقية',

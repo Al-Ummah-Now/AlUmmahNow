@@ -151,27 +151,27 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
                 const causeReason = needsActionReason(t, { source: cause.source, title: storedTitle, reason: cause.reason });
                 return (
                   <li key={causeId} className={`rounded border p-3 ${selected ? 'border-accent bg-surface-2' : 'border-border'}`} data-testid="group-cause" data-cause={causeId} data-items={cause.items}>
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm text-fg break-words" style={{ textAlign: start }}>
-                          {causeReason.text}
-                        </p>
-                        {causeReason.raw && <RawDetails label={t('needsActionCopy.details')} text={causeReason.raw} />}
-                        <p className="text-xs text-fg-muted mt-1">
-                          <LocalTime value={cause.first_seen} withTime />
-                          {' – '}
-                          <LocalTime value={cause.last_seen} withTime />
-                          {cause.retrying > 0 && (
-                            <>
-                              <Sep locale={locale} />
-                              {t('errorsPage.causeRetrying', { count: cause.retrying })}
-                            </>
-                          )}
-                        </p>
-                      </div>
-                      <Link href={groupItemsHref(group.id, causeId)} className={`${linkClass} text-sm font-medium whitespace-nowrap`} aria-current={selected ? 'true' : undefined} data-testid="group-cause-link">
-                        {t('errorsPage.causeAffected', { count: cause.items })}
-                      </Link>
+                    {/* The reason and its count read together, on the reader's side */}
+                    <div className="min-w-0">
+                      <p className="text-sm text-fg break-words" style={{ textAlign: start }}>
+                        {causeReason.text}
+                        <Sep locale={locale} />
+                        <Link href={groupItemsHref(group.id, causeId)} className={`${linkClass} font-medium whitespace-nowrap`} aria-current={selected ? 'true' : undefined} data-testid="group-cause-link">
+                          {t('errorsPage.causeAffected', { count: cause.items })}
+                        </Link>
+                      </p>
+                      {causeReason.raw && <RawDetails label={t('needsActionCopy.details')} text={causeReason.raw} />}
+                      <p className="text-xs text-fg-muted mt-1">
+                        <LocalTime value={cause.first_seen} withTime />
+                        {' – '}
+                        <LocalTime value={cause.last_seen} withTime />
+                        {cause.retrying > 0 && (
+                          <>
+                            <Sep locale={locale} />
+                            {t('errorsPage.causeRetrying', { count: cause.retrying })}
+                          </>
+                        )}
+                      </p>
                     </div>
                     {canManageErrors(role) && (
                       <div className="mt-2">
