@@ -10,6 +10,7 @@ import { Select } from '@/components/select/Select';
 import { LocalTime } from '@/components/LocalTime';
 import { EraseSubscriberButton } from '../NewsletterAdmin';
 import { NewsletterCounts, PAGE_SIZE, Pager, STATUSES, one, pageOf } from '../shared';
+import { TruncatedName } from '@/components/TruncatedName';
 
 export const dynamic = 'force-dynamic';
 
@@ -80,7 +81,11 @@ export default async function NewsletterSubscribersPage({ searchParams }: PagePr
                 <tbody>
                   {subscribers.items.map((s) => (
                     <tr key={s.id} className="border-t border-border max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:py-2" data-testid="newsletter-subscriber-row" data-status={s.status}>
-                      <th scope="row" className="p-2 text-start font-normal text-fg break-all max-md:w-full max-md:px-0 max-md:pb-1" dir="ltr">{s.email}</th>
+                      <th scope="row" className="p-2 text-start font-normal text-fg max-md:w-full max-md:max-w-full max-md:px-0 max-md:pb-1 md:break-all" dir="ltr">
+                        {/* One token on a phone: an address longer than the row ends in an ellipsis, full on hover or tap */}
+                        <span className="md:hidden"><TruncatedName name={s.email} /></span>
+                        <span className="max-md:hidden">{s.email}</span>
+                      </th>
                       <td className="p-2 text-fg-muted max-md:p-0">{t(`newsletter.languages.${s.locale}`)}</td>
                       <td className="p-2 text-fg max-md:p-0">{t(`newsletter.statuses.${s.status}`)}</td>
                       <td className={`p-2 max-md:p-0 ${s.confirm_status ? '' : 'max-md:hidden'} ${s.confirm_status === 'failed' ? 'text-danger-fg' : 'text-fg-muted'}`} title={s.confirm_error ?? undefined}>

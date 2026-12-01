@@ -56,9 +56,15 @@ export function TimeSeriesChart({ title, points, locale, format, timeLabel, inte
   const empty = present.length === 0;
   const valueText = (v: number | null) => (v === null ? labels.noValue : format(v));
 
+  // The value axis is as wide as its longest label (11px text, about 6.5 units a character, plus the 6-unit gap):
+  // a fixed width cut «1,000 ms» and «10K GB-s» at the phone's edge (2026-11-30, Operations at 390px)
+  const longestTick = Math.max(0, ...scale.ticks.map((v) => format(v).length));
+  const axisFor = (g: Geometry) => Math.max(g.axis, Math.ceil(longestTick * 6.5) + 10);
+
   const plot = (g: Geometry, main: boolean) => {
-    const plotStart = rtl ? PAD : g.axis;
-    const plotEnd = rtl ? g.w - g.axis : g.w - PAD;
+    const axis = axisFor(g);
+    const plotStart = rtl ? PAD : axis;
+    const plotEnd = rtl ? g.w - axis : g.w - PAD;
     const n = points.length;
     const step = n > 1 ? (plotEnd - plotStart) / (n - 1) : 0;
     const x = (i: number) => (n > 1 ? (rtl ? plotEnd - i * step : plotStart + i * step) : (plotStart + plotEnd) / 2);
