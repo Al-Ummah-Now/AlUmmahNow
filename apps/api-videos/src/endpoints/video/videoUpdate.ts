@@ -182,7 +182,7 @@ export class VideoUpdate extends AuthenticatedRoute {
 			const subject = { ...existingVideo, id };
 			const pinned = await pinThumbnailChoice(c.env as never, subject as never, videoUpdateInput.thumbnailUrl);
 			if (pinned === null) {
-				return c.json({ success: false, code: 'thumbnail_unreadable', error: 'This thumbnail choice is no longer available. Refresh to see the latest choices.' }, 422);
+				return apiError(c, 422, 'thumbnail_unreadable', { error: 'This thumbnail choice is no longer available. Refresh to see the latest choices.' });
 			}
 			if (pinned) videoUpdateInput.thumbnailUrl = pinned;
 			const verdict = pinned ? { ok: true, type: 'auto' as const } :
