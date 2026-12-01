@@ -154,10 +154,12 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
   };
   let consecutive = 0;
   for (let attempt = 0; attempt < 120 && consecutive < 3; attempt++) {
-    const counts = [];
-    for (const q of queues.filter(q => q.resource.policy !== 'dlq')) counts.push(await backlog(q.id));
-    consecutive = counts.every(count => count === 0) ? consecutive + 1 : 0;
-    if (attempt % 4 === 3) phase(`queue backlog ${counts.reduce((sum, count) => sum + count, 0)} message(s)`);
+    const counts: [string, number][] = [];
+    for (const q of queues.filter(q => q.resource.policy !== 'dlq')) counts.push([q.resource.name, await backlog(q.id)]);
+    consecutive = counts.every(([, count]) => count === 0) ? consecutive + 1 : 0;
+    // Queue names only: which queue holds the drain up.
+    const busy = counts.filter(([, count]) => count > 0).map(([name, count]) => name + ' ' + count);
+    if (attempt % 4 === 3) phase(`queue backlog ${counts.reduce((sum, [, count]) => sum + count, 0)} message(s)` + (busy.length ? ': ' + busy.join(', ') : ''));
     if (consecutive < 3) await delay(15_000);
   }
   if (consecutive < 3) throw new Error('Source queue backlog did not drain. Maintenance stays on.');
