@@ -1,4 +1,5 @@
 import { clearClientCache, createClient } from "@al-ummah-now/openauth/client"
+import { withCrossRequestRetry } from "@al-ummah/shared-types"
 
 type OpenAuthClient = ReturnType<typeof createClient>
 
@@ -19,7 +20,8 @@ export async function getClient(
   if (!cached || cached.key !== key || t - cached.createdAt >= CLIENT_TTL_MS || t < cached.createdAt) {
     cached = {
       key,
-      client: createClient({ clientID: env.ClientId as string, issuer: env.Issuer }),
+      // A key fetch another (finished) request started cannot settle here: drop it and fetch again
+      client: withCrossRequestRetry(createClient({ clientID: env.ClientId as string, issuer: env.Issuer }), clearClientCache),
       createdAt: t,
     }
   }

@@ -50,3 +50,38 @@ export function withKeyRefetch<C extends AnyClient>(make: () => C, now: () => nu
   };
   return wrapper as C;
 }
+
+/**
+ * Workers refuse to settle a promise in a request other than the one that created it
+ * (handle_cross_request_promise_resolution), and to share I/O between requests. OpenAuth keeps
+ * its discovery and JWKS fetch in a module-level cache, in-flight promise included: when the
+ * request that started the fetch ends first, every other request awaiting it throws this, and
+ * the token was answered 401 as if it were invalid (prod 2026-12-01, GET /api/channels/access).
+ */
+const CROSS_REQUEST = /request that has since ended|can never settle|on behalf of a different request/i;
+
+export function isCrossRequestError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  return CROSS_REQUEST.test(message);
+}
+
+/**
+ * A client whose `verify` drops OpenAuth's shared key cache and verifies once more when the
+ * key fetch it waited on belonged to another, finished request. Other errors are thrown as they
+ * were; `verify` results are returned unchanged.
+ */
+export function withCrossRequestRetry<C extends AnyClient>(client: C, clearCache: () => void): C {
+  const verify = client.verify.bind(client);
+  return {
+    ...client,
+    verify: async (subjects: unknown, token: string, ...rest: unknown[]) => {
+      try {
+        return await verify(subjects, token, ...rest);
+      } catch (error) {
+        if (!isCrossRequestError(error)) throw error;
+        clearCache();
+        return verify(subjects, token, ...rest);
+      }
+    },
+  };
+}

@@ -2,8 +2,8 @@
  * The OpenAuth client of the admin site and the verification of an access token. No next/headers, React
  * or logger here: the middleware (edge) uses it too.
  */
-import { createClient } from '@al-ummah-now/openauth/client';
-import { audienceMode, withAudienceCheck } from '@al-ummah/shared-types';
+import { clearClientCache, createClient } from '@al-ummah-now/openauth/client';
+import { audienceMode, withAudienceCheck, withCrossRequestRetry } from '@al-ummah/shared-types';
 import { subjects } from '@/interfaces/subjects';
 import type { VerifyOutcome } from './session-state';
 
@@ -20,7 +20,8 @@ export function adminAuth(warn: (message: string, fields: Record<string, unknown
     if (!authClient) {
       // verify() also checks aud: only admin-web's own client's tokens (AUD_MODE log|enforce|off)
       authClient = withAudienceCheck(
-        createClient({ clientID: process.env.ClientId!, issuer: process.env.Issuer! }),
+        // A key fetch another (finished) request started cannot settle here: drop it and fetch again
+        withCrossRequestRetry(createClient({ clientID: process.env.ClientId!, issuer: process.env.Issuer! }), clearClientCache),
         { service: 'admin-web', issuer: process.env.Issuer, mode: () => audienceMode(process.env.AUD_MODE), route: 'admin-web session' },
         warn,
       );
