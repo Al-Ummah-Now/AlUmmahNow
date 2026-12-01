@@ -59,6 +59,19 @@ export function isCostJob(body: unknown): body is CostJob {
  */
 export const jobKey = (j: Pick<CostJob, 'job' | 'day' | 'at'>) => (j.job === 'hourly' ? 'cost-job:hourly' : `cost-job:${j.job}:${j.day ?? j.at.slice(0, 13)}`);
 
+/**
+ * A provider refused the credential (HTTP 401/403): a configuration problem, not a passing one.
+ * Retrying it only repeats the refusal (stage 2026-11: 378 hourly failures, one Containers item per
+ * day, all for one dead token), so it is flagged at once on one standing item per job kind, which
+ * the next good run of that kind resolves (#2203).
+ */
+export function isCredentialRefusal(detail: string | undefined): boolean {
+  return !!detail && /\b(?:answered HTTP|refused the key \(HTTP) ?(?:401|403)\b/.test(detail);
+}
+
+/** The standing item of a job kind whose credential was refused, whatever the day. */
+export const refusedKey = (j: Pick<CostJob, 'job'>) => `cost-job:${j.job}:refused`;
+
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 const daysBefore = (d: Date, n: number) => dayOf(new Date(d.getTime() - n * 86_400_000));
 
@@ -153,17 +166,18 @@ const TITLES: Record<CostJobKind, string> = {
 
 /** Flags a job that gave up on the Errors page, with Retry (admin-api builtin "cost-job"). */
 export function flagJobFailure(env: JobsEnv, ctx: ExecutionContextLike | undefined, job: CostJob, reason: string, fetchImpl: typeof fetch): void {
+  const key = isCredentialRefusal(reason) ? refusedKey(job) : jobKey(job);
   reportNeedsAction(
     'cost-monitor',
     env,
     ctx,
     {
-      key: jobKey(job),
+      key,
       source: 'ops',
       title: TITLES[job.job],
       message: `${job.job}${job.day ? ` for ${job.day}` : ''}: ${reason}`.slice(0, 500),
       itemType: 'ops-cost',
-      itemId: jobKey(job),
+      itemId: key,
       itemUrl: '/costs',
       retry: { kind: 'builtin', handler: 'cost-job', args: { job: job.job, at: job.at, ...(job.day ? { day: job.day } : {}) } },
       retryLabel: 'Run again',
@@ -199,9 +213,11 @@ export async function handleJob(
     }
     // The standing hourly item is closed by the next good hour, whatever attempt it took
     if (attempts > 1 || job.job === 'hourly') resolveNeedsAction(env, ctx, jobKey(job), fetchImpl);
+    // A refused credential's standing item is closed by the next good run of that kind (a fixed key)
+    if (outcome.status === 'ok' && job.job !== 'daily') resolveNeedsAction(env, ctx, refusedKey(job), fetchImpl);
     return 'ack';
   }
-  if (!outcome.permanent && attempts < MAX_ATTEMPTS) {
+  if (!outcome.permanent && !isCredentialRefusal(outcome.detail) && attempts < MAX_ATTEMPTS) {
     logger.warn('[ops] Cost job failed; will retry', { job: job.job, day: job.day, attempts, error: outcome.detail });
     return 'retry';
   }

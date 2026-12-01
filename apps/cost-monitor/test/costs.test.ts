@@ -13,7 +13,7 @@ import { cloudflareToken, storedCredential } from '../src/credentials';
 import { bunnyDayRow, countResendEmails, fetchContainers, priceContainers, resendDayRow, BUNNY_BILLING_URL, RESEND_EMAILS_URL } from '../src/products';
 import { GRAPHQL_URL } from '../src/graphql';
 import { CF_API } from '../src/discover';
-import { backoffSeconds, consumeJobs, handleJob, isCostJob, jobKey, MAX_ATTEMPTS, plannedJobs, planJobs, runProductJob, type CostJob, type JobsEnv } from '../src/jobs';
+import { backoffSeconds, consumeJobs, handleJob, isCostJob, isCredentialRefusal, jobKey, MAX_ATTEMPTS, refusedKey, plannedJobs, planJobs, runProductJob, type CostJob, type JobsEnv } from '../src/jobs';
 import { runJob } from '../src/index';
 
 const fixture = (name: string) => readFileSync(join(process.cwd(), 'test', 'fixtures', name), 'utf8');
@@ -225,6 +225,49 @@ describe('jobs', () => {
     assert.equal(await handleJob(job, 1, env, undefined, runJob, apiFetch(env, { bunnyStatus: 401 })), 'ack');
     await flush(env);
     assert.equal(env.posted.length, 1);
+  });
+
+  // #2203: stage's dead token gave 378 hourly failures (6 tries an hour) and one Containers item per day
+  it('a Containers token Cloudflare refuses on two days gives one standing item, no retries', async () => {
+    const env = jobsEnv();
+    await store(env.COSTS_DB, 'cloudflare', 'cf-admin-token-abcdefghijklmnop');
+    const f = apiFetch(env, { containersStatus: 401 });
+    for (const day of ['2026-11-29', '2026-11-30']) {
+      const job: CostJob = { v: 1, job: 'containers', at: `${day}T03:30:00Z`, day };
+      assert.equal(await handleJob(job, 1, env, undefined, runJob, f), 'ack');
+    }
+    await flush(env, 2);
+    const keys = env.posted.map((p) => (p as { events: { action: { key: string } }[] }).events[0]!.action.key);
+    assert.deepEqual(keys, ['cost-job:containers:refused', 'cost-job:containers:refused']);
+    assert.equal(new Set(keys).size, 1, 'one item, updated, not one per day');
+  });
+
+  it('the hourly collection refused with 401 is flagged at once, not retried six times; a good hour resolves it', async () => {
+    const env = jobsEnv();
+    const f = apiFetch(env);
+    const job: CostJob = { v: 1, job: 'hourly', at: '2026-12-01T11:10:00Z' };
+    const refused = async () => ({ status: 'failed' as const, detail: 'hourly collection failed: Cloudflare GraphQL answered HTTP 401' });
+    assert.equal(await handleJob(job, 1, env, undefined, refused, f), 'ack');
+    await flush(env);
+    assert.equal((env.posted[0] as { events: { action: { key: string } }[] }).events[0]!.action.key, refusedKey(job));
+    // A 5xx or 429 is still retried
+    const busy = async () => ({ status: 'failed' as const, detail: 'hourly collection failed: Cloudflare GraphQL answered HTTP 429' });
+    assert.equal(await handleJob(job, 1, env, undefined, busy, f), 'retry');
+    // The next good hour closes the refused item too
+    env.posted.length = 0;
+    assert.equal(await handleJob({ ...job, at: '2026-12-01T12:10:00Z' }, 1, env, undefined, async () => ({ status: 'ok' as const, rows: 1 }), f), 'ack');
+    await flush(env, 2);
+    const resolved = env.posted.map((p) => JSON.stringify(p));
+    assert.ok(resolved.some((e) => e.includes('cost-job:hourly:refused')), resolved.join('\n'));
+  });
+
+  it('tells a refusal from a passing failure', () => {
+    assert.equal(isCredentialRefusal('hourly collection failed: Cloudflare GraphQL answered HTTP 401'), true);
+    assert.equal(isCredentialRefusal('containers for 2026-11-26: Containers list answered HTTP 403'), true);
+    assert.equal(isCredentialRefusal('Bunny refused the key (HTTP 401)'), true);
+    assert.equal(isCredentialRefusal('Cloudflare GraphQL answered HTTP 429'), false);
+    assert.equal(isCredentialRefusal('Cloudflare GraphQL answered HTTP 500'), false);
+    assert.equal(isCredentialRefusal('GET /d1/database answered HTTP 4013 on page 1'), false);
   });
 
   it('the consumer retries or acks per message; the DLQ flags and drops malformed bodies', async () => {
