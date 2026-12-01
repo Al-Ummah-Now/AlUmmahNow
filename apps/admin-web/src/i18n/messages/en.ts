@@ -3918,7 +3918,7 @@ const en = {
     devices: { phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' },
   },
   abusePage: {
-    title: 'Abuse',
+    title: 'Bot protection',
     subtitle: 'Bot protection in the last {hours, plural, one {# hour} other {# hours}}: Cloudflare Turnstile checks and rate-limit refusals, per endpoint. Counts only: no addresses, accounts or IPs are kept.',
     noAccess: 'You need an admin role to see the abuse counters.',
     notConfigured: 'The abuse counters are not set up in this environment yet.',

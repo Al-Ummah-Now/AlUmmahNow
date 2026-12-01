@@ -55,5 +55,7 @@ describe('processing health', () => {
     assert.equal(thumbCounts(t, {}), '');
     assert.equal(thumbCounts(t, undefined), '');
     assert.match(thumbCounts(createTranslator('ar'), { replaced: 1 }), ARABIC);
+    assert.equal(thumbCounts(t, { ok: 1270 }), 'Matches 1,270');
+    assert.match(thumbCounts(createTranslator('ar'), { ok: 1270 }, 'ar'), /١٢٧٠$/, 'Arabic digits, never grouped');
   });
 });
