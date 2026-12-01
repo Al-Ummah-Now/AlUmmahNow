@@ -12,7 +12,21 @@ import {
   sameOriginUrl,
   successDestination,
 } from '@/lib/auth/silent-sign-in';
-import { readOAuthAttempt } from '@/lib/auth/oauth-state';
+import { diagnoseMissingAttempt, readOAuthAttempt } from '@/lib/auth/oauth-state';
+import { refusedCallback } from '@/lib/auth/callback-refusal';
+import { rootLocale } from '@/lib/seo/root-locale';
+
+/** The attempt cookie lived ten minutes before #2200; longer attempts were refused then. */
+const SLOW_ATTEMPT_SECONDS = 600;
+
+function refererHost(referer: string | null): string | null {
+  if (!referer) return null;
+  try {
+    return new URL(referer).host;
+  } catch {
+    return null;
+  }
+}
 
 // Discriminated union type for clearer type safety
 type ValidationResult =
@@ -116,10 +130,39 @@ export async function GET(req: NextRequest) {
       logger.info("[OAuth Callback] Repeated callback, browser already signed in", { hasState: url.searchParams.has("state") });
       return NextResponse.redirect(sameOriginUrl(successDestination(returnPath, locale), url.origin));
     }
+    // Why, with no personal data (#2200), and a fresh sign-in instead of a dead end
+    const state = url.searchParams.get("state");
+    const diagnosis = diagnoseMissingAttempt(req.cookies, state);
+    const authError = url.searchParams.get("error");
+    const refusal = refusedCallback({
+      reason: diagnosis.reason,
+      code,
+      authError,
+      // No attempt, so no locale from it: the visitor's saved language, else their browser's
+      locale: url.searchParams.get("locale") || !req.headers ? locale : rootLocale(req),
+      fetchMode: req.headers?.get("sec-fetch-mode") ?? null,
+      userAgent: req.headers?.get("user-agent") ?? null,
+    });
     logger.warn("[OAuth Callback] Refused: state does not match this browser", {
       hasState: url.searchParams.has("state"),
+      reason: diagnosis.reason,
+      outcome: refusal.outcome,
+      attemptCookies: diagnosis.attemptCookies,
+      legacyStateCookie: diagnosis.legacyStateCookie,
+      hasCode: !!code,
+      authError,
+      fetchMode: req.headers?.get("sec-fetch-mode") ?? null,
+      fetchSite: req.headers?.get("sec-fetch-site") ?? null,
+      refererHost: refererHost(req.headers?.get("referer") ?? null),
     });
-    return NextResponse.redirect(sameOriginUrl(callbackErrorDestination({ error: "state_mismatch", silent, returnPath, locale }), url.origin));
+    const response = NextResponse.redirect(sameOriginUrl(refusal.path, url.origin));
+    response.headers?.set("Cache-Control", "no-store");
+    return response;
+  }
+
+  if (typeof attempt.at === "number") {
+    const ageSeconds = Math.floor(Date.now() / 1000) - attempt.at;
+    if (ageSeconds > SLOW_ATTEMPT_SECONDS) logger.info("[OAuth Callback] Slow sign-in attempt", { ageSeconds, silent });
   }
 
   const store = await getCookies();

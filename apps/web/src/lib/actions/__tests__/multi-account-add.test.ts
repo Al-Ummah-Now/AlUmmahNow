@@ -49,6 +49,6 @@ describe('addUserAccount', () => {
     expect(url.searchParams.get('code_challenge_method')).toBe('S256');
     const [name, value] = cookieSet.mock.lastCall!;
     expect(name).toBe(`auth_attempt_${url.searchParams.get('state')}`);
-    expect(JSON.parse(value)).toEqual({ callback: 'add-account', locale: 'ar', verifier: 'ver-1' });
+    expect(JSON.parse(value)).toEqual({ callback: 'add-account', locale: 'ar', verifier: 'ver-1', at: expect.any(Number) });
   });
 });

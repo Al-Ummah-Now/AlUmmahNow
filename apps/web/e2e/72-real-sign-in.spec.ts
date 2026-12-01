@@ -87,7 +87,8 @@ test.describe('Real sign-in', () => {
 // 2026-11-19 prod (iOS Safari): the auth server's after-sign-in passkey card opened the
 // app's callback twice; the first signed the browser in, the second failed its state check
 // and showed the sign-in error page. A repeated callback in a signed-in browser goes on as
-// signed in; in a signed-out browser it is still refused (login CSRF).
+// signed in. In a signed-out browser its code is still refused (login CSRF), and since
+// #2200 the person is sent through a fresh sign-in instead of the error page.
 test.describe('Repeated sign-in callback', () => {
   test.describe('signed in', () => {
     test.use({ storageState: AUTH_STATE.single });
@@ -99,9 +100,13 @@ test.describe('Repeated sign-in callback', () => {
   });
   test.describe('signed out', () => {
     test.use({ storageState: ANONYMOUS_STATE });
-    test('is refused with the error page', async ({ page }) => {
+    test('is refused and starts a fresh sign-in, not the error page', async ({ page }) => {
       await page.goto('/api/callback?code=repeated&state=not-this-browser&locale=en');
-      await expect(page).toHaveURL(/\/en\/auth\/error/);
+      await expect(page).not.toHaveURL(/\/auth\/error/);
+      // The auth server's sign-in form: nothing was exchanged
+      await expect(page.locator('input[name="email"]')).toBeVisible({ timeout: 30000 });
+      await page.goto('/en');
+      await expectToken(page, false);
     });
   });
 });
