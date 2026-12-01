@@ -12,7 +12,7 @@ import { recoveredOnTarget } from './requeue.ts';
 export const phases = [
   'preflight', 'freeze', 'final-data-copy', 'verify-copy', 'registrar',
   'switch-ci-secrets', 'rotate-plain-secrets', 'enable-target-writes', 'auth-release', 'merge-configs', 'qa-deploy-e2e', 'stage-deploy-e2e', 'production-release',
-  'recreate-hostnames', 'rebuild-search-and-kv', 'resume-target', 'verify-live',
+  'recreate-hostnames', 'rebuild-search-and-kv', 'resume-target', 'bridge-source-queues', 'verify-live',
 ] as const;
 type Phase = typeof phases[number];
 type State = {
@@ -104,7 +104,7 @@ export async function registrarActive(target: Cloudflare, attempts = 4, delay = 
   return 'paused' as const;
 }
 
-function queueRows(i: Inventory, dashboard: Dashboard) {
+export function queueRows(i: Inventory, dashboard: Dashboard) {
   const source = dashboard.results.queues as Item[];
   return i.resources.filter(r => r.kind === 'queue').map(r => {
     const queue = source.find(row => row.queue_name === r.name);
@@ -187,21 +187,21 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
     await source.write('PATCH', source.account + '/queues/' + segment(q.id), {settings: {delivery_paused: true}});
   }
   phase(`paused delivery on ${queues.length} queues; flushing durable counters`);
-  // Some jobs delay their own next delivery (admin jobs up to 12 h, CMS image variants up to 30 min): such a message is
-  // invisible until due, so it can show up after the drain. Only queues whose jobs the target recovers from a copied
-  // record may refill (requeue.ts RECOVERED).
+  // Some messages delay their own delivery (admin jobs up to 12 h, push and caption retries, CMS variants): such a
+  // message is invisible to the backlog count until due, so it can show up after the drain. None is lost: the queues
+  // stay paused, and after resume-target the cutover bridge sends every one of them to the target (bridge.ts). Queues
+  // whose work the target also rebuilds from a copied record say so (requeue.ts RECOVERED).
   const refilled = new Map<string, number>();
-  const refill = async (q: typeof queues[number], when: string) => {
+  const refill = async (q: typeof queues[number]) => {
     const count = await backlog(q.id);
     if (!count) return;
-    const recovery = recoveredOnTarget(q.resource.name);
-    if (!recovery) throw new Error(when + q.resource.name);
+    const recovery = recoveredOnTarget(q.resource.name) ?? 'the cutover bridge sends them to the target after resume-target';
     if ((refilled.get(q.resource.name) ?? 0) < count) {
       refilled.set(q.resource.name, count);
       phase(`${q.resource.name} holds ${count} delayed message(s) that came due after the drain; ${recovery}`);
     }
   };
-  for (const q of queues.filter(q => q.resource.policy !== 'dlq')) await refill(q, 'Queue received messages after drain: ');
+  for (const q of queues.filter(q => q.resource.policy !== 'dlq')) await refill(q);
   await controls.flush();
   phase('durable counters flushed');
   await controls.verify();
@@ -212,7 +212,7 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
     const state = await source.get<{settings?: {delivery_paused?: boolean}}>(source.account + '/queues/' + segment(id));
     if (state.settings?.delivery_paused !== true) throw new Error('Source queue pause did not verify for ' + resource.name);
   }
-  for (const q of queues.filter(q => q.resource.policy !== 'dlq')) await refill(q, 'Source queue refilled after pause for ');
+  for (const q of queues.filter(q => q.resource.policy !== 'dlq')) await refill(q);
   return {refilled: Object.fromEntries(refilled)};
 }
 
