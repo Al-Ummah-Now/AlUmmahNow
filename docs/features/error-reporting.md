@@ -224,6 +224,51 @@ binding to `apps/admin-api/wrangler*.jsonc` (production, stage and QA) and to
 retry resolves the item; a failed one keeps it open with the reason; a 404
 dismisses it. Every attempt is in the group's timeline.
 
+### Needs action: one notice per cause (#2198)
+
+Owner rule: one notice per cause, with one Retry; items close by themselves
+when the cause is fixed or the work later succeeds.
+
+- **Cause** = the item's group (reporter app + `source` + title) + its
+  normalised reason (`error_actions.cause_key`, `ec_` + hash, migration 0059;
+  older rows get theirs from the hourly sweep or when their group is opened).
+  The Needs action tab (`GET /api/errors/causes`) lists causes: count, first
+  and last seen, the latest Retry result (the history is the group's
+  activity), **Retry all**, **Dismiss all** and the newest items with their own
+  Retry. The group page pages through every item of a cause
+  (`GET /api/errors/groups/:id?cause=&itemsOffset=`).
+- **Retry all** (`POST /api/errors/causes/retry`): the cause's open items the
+  admin may retry go to `retrying` and one `cause-retry` message goes on the
+  errors queue (`lib/errors-causes.ts`). The consumer runs each item's own
+  Retry, 20 per delivery, and queues the next step; a redelivery skips items
+  attempted since the run started. A step that throws is retried with the
+  queue's backoff, then the errors DLQ; a run that gives up puts its items
+  back to open with the reason and raises the item "Retry all did not finish"
+  whose Retry (`errors-retry-cause`) queues the run again. Items left in
+  `retrying` for 6 hours go back to open.
+- **Badges count causes, not items.** Needs action = open causes; All errors =
+  new groups seen in the last 7 days; the nav badge = open causes + new
+  groups (last 7 days) without open items. `GET /api/errors/counts` returns
+  them (`openCauses`, `newRecent`, `newRecentWithoutItems`, `quiet`) next to
+  the old item count (`openActions`).
+- **Auto-close.** Resolving a group resolves its open items; ignoring it
+  dismisses them. A caption job that finishes resolves the items of older
+  failed jobs of the same video and language. The **hourly sweep**
+  (`lib/errors-sweep.ts`, admin-api cron) closes only what it can verify:
+  caption job items whose job is ready, cancelled or superseded by a newer
+  ready job; dead letters of admin jobs that later succeeded (or were
+  cancelled; the job id is the item's, or the processor reads it from the
+  stored dead letter, `POST /dlq/describe`); dead letters already replayed;
+  transcode items whose video was ready after the failure. Anything still
+  failing stays open inside its cause. The sweep is also the one-time
+  cleanup of older items: no hand-run script.
+- **Quiet groups.** A new or acknowledged group with no event for 7 days,
+  no open items, and a newer release of the same app in that environment
+  since its last event is resolved automatically (activity actor `auto`). It
+  is safe: an occurrence from a newer release reopens it. A quiet group
+  without a release (it could not reopen) is not resolved: it shows a
+  **Quiet** chip and leaves the All errors badge.
+
 ## Users see
 
 - Error boundaries (`app/global-error.tsx`, `app/error.tsx`, per-segment

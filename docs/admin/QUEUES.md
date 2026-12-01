@@ -61,6 +61,8 @@ Filters that only exist on History (`actor`, `outcome`) do not change the Action
 | Contact | `new` and `open` messages (still waiting for a reply), plus any message whose delivery finally failed (`send_failed`), whatever its status. | `replied`, `closed` and `spam` messages with no failed delivery. | `replied`, `closed`, `spam` |
 | Errors | `new` and `acknowledged` groups, plus any group with an open needs-action item, whatever its status. | `resolved` and `ignored` groups with nothing open. | `resolved`, `ignored` |
 
+The Errors page's own badges count causes, not items (#2198): its Needs action tab lists one notice per cause (`GET /api/errors/causes`), and quiet groups leave the badge. See `docs/features/error-reporting.md`, "Needs action: one notice per cause".
+
 Migration `0019_admin_queues.sql` records who handled an item, and when, on the item's own row (`handled_*` columns). History is filtered and sorted by these columns, using an index, instead of reading the audit logs. The columns are written by:
 
 - AI: `reviewSignal` (agree, disagree) and `setCommentHidden` (hide, restore).
