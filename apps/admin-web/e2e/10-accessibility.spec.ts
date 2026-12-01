@@ -189,7 +189,7 @@ test.describe('keyboard', () => {
   test('KBD-02 nav links are reachable and show a focus indicator', async ({ page, browserName }) => {
     await page.goto('/dashboard');
     const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
-    const labels = ['Dashboard', 'Moderation', 'Translations', 'Indices'];
+    const labels = ['Dashboard', 'Moderation', 'Translations', 'Operations'];
     const reached: string[] = [];
     // Tabs until every label is reached (the nav grows; a fixed count broke when items were added)
     for (let i = 0; i < 40 && !labels.every((l) => reached.includes(l)); i++) {
