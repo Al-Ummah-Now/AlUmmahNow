@@ -6,7 +6,7 @@ import type { ProcessingRetryResult, VideoFailure } from '@al-ummah/shared-types
 import { markProcessingFailed, retryAllProcessing, syncProcessing } from '@/lib/api/admin';
 import { retryFailed } from '@/lib/retry-failed';
 import { resolutionsLabel } from '@/lib/resolution-label';
-import { NEXT_STEP_LABEL, nextStep, processingState, retryOutcomeText, retryOutcomeTone, type ProcessingNextStep, type ProcessingState, type ProcessingTone } from '@/lib/processing-status';
+import { NEXT_STEP_LABEL, nextStep, processingState, retryOutcomeText, retryOutcomeTone, type ProcessingNextStep, type ProcessingState, type ProcessingTone, waitWords } from '@/lib/processing-status';
 import { ConfirmButton, useConfirm } from '@/components/content/actions';
 import { useRetryConfirm } from '@/components/content/failure-retry';
 import { Chip, cardTable, primarySmallButtonClass, smallButtonClass, type ChipTone } from '@/components/content/parts';
@@ -20,7 +20,6 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { ErrorAlert, cardClass, linkClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { failureHref } from '@/lib/video-failure';
-import { deliveryFormats } from '../format';
 import { OUTCOME_LABEL, bunnyLabel, checkLabel, ourStatusLabel } from './labels';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
@@ -58,7 +57,6 @@ export function ProcessingTable({ rows, jobs, failures, filter, filterCount, ret
   const router = useRouter();
   const { t, locale } = useLanguage();
   const ids = useId();
-  const f = deliveryFormats(locale);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -288,7 +286,7 @@ export function ProcessingTable({ rows, jobs, failures, filter, filterCount, ret
             {rows.map((row) => {
               const job = jobs?.[row.id] ?? null;
               const failure = failures[row.id] ?? null;
-              const state = processingState(t, { row, job, failure, now, duration: f.duration, percent });
+              const state = processingState(t, { row, job, failure, now, duration: (seconds) => waitWords(seconds, locale), percent });
               const step = nextStep(state, row, now);
               const outcome = outcomeOf.get(row.id);
               const r2 = row.r2 ?? null;

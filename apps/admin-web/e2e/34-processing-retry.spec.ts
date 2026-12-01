@@ -160,11 +160,11 @@ test.describe('processing retry', () => {
     const retryAll = page.getByTestId('processing-retry-all');
     await waitForHydration(retryAll);
     await retryAll.click();
-    const dialog = page.getByTestId('processing-retry-all-confirm');
+    const dialog = page.getByTestId('processing-retry-all-confirm-dialog');
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText(/Retry \d+ videos?\?/);
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await expect(dialog).toHaveCount(0);
+    await page.getByTestId('processing-retry-all-confirm-cancel').click();
+    await expect(dialog).not.toBeVisible();
     await expect(page.getByTestId('processing-notice')).toHaveCount(0);
 
     // A chip applies at once, no Show button, and is the page's state in the URL
