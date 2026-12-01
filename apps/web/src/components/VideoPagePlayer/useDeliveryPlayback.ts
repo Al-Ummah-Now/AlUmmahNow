@@ -20,6 +20,7 @@ import type { PlayerOptions } from "./interface";
 import { deviceClass, fallbackReasonFor, playbackList, playbackSourcesOf } from "@/lib/video/delivery";
 import { QoeTracker, sendQoeBeacon } from "@/lib/video/qoe";
 import { fetchFallbackPlayback } from "@/lib/api/videos";
+import { hasPlaybackTech } from "@/lib/video/playback-support";
 
 export const HLS = 'application/x-mpegURL';
 /** A stall this long counts as a failure and moves to the next source */
@@ -57,6 +58,15 @@ export function playerErrorReason(player: Player): PlaybackFallbackReason {
   const error = ((player as unknown as { error?: () => unknown }).error?.() ?? null) as { code?: number; status?: number; metadata?: { status?: number } } | null;
   const status = vhsOf(player)?.playlists?.error?.status ?? error?.metadata?.status ?? error?.status;
   return fallbackReasonFor({ code: error?.code, status: typeof status === 'number' ? status : undefined });
+}
+
+/**
+ * True when the browser itself cannot play the source: Video.js loaded no tech for it ("No
+ * compatible source", code 4). Every provider serves the same H.264 HLS, so another provider
+ * fails the same way and is not at fault; the error screen shows at once.
+ */
+export function browserCannotPlay(player: Player, reason: PlaybackFallbackReason): boolean {
+  return reason === 'unsupported' && !hasPlaybackTech(player);
 }
 
 /** The poster: the API's thumbnail (the chosen source's), else Bunny's next to its playlist. Always absolute. */
@@ -154,6 +164,7 @@ export function useDeliveryPlayback(
     const fallBack = (reason: PlaybackFallbackReason): boolean => {
       if (disposed) return false;
       if (waitingForApi) return true;
+      if (browserCannotPlay(player, reason)) return false;
       const current = sources[index];
       if (!current || failed.includes(current.provider)) return false;
       failed.push(current.provider);
@@ -243,7 +254,9 @@ export function useDeliveryPlayback(
     const walker = walkerRef.current;
     if (walker && walker.player === errored) return walker.onError();
     if (listRef.current.length < 2) return false;
-    pendingErrorRef.current ??= { player: errored, reason: playerErrorReason(errored) };
+    const reason = playerErrorReason(errored);
+    if (browserCannotPlay(errored, reason)) return false;
+    pendingErrorRef.current ??= { player: errored, reason };
     return true;
   }, []);
 

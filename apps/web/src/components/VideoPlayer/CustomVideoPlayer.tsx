@@ -70,6 +70,7 @@ import {
   lockOrientationLandscape
 } from '@/lib/video/fullscreen-pip';
 import { applySavedVolume, initializeVolumeControls, markAutoMuted } from '@/lib/video/volume-control';
+import { hasPlaybackTech, hlsSupport, whenPlaybackTech } from '@/lib/video/playback-support';
 import { setupKeyboardShortcuts } from '@/lib/video/keyboard-shortcuts';
 import { setupMobileTouchControls, isMobileDevice } from '@/lib/video/mobile-touch';
 import { showGestureHintOnce } from '@/lib/video/gesture-hint';
@@ -463,8 +464,12 @@ export default function CustomVideoPlayer({
     );
 
     setCurrentError(categorizedError);
-    logger.error('[CustomVideoPlayer] Error:', categorizedError);
-    logger.error('[CustomVideoPlayer] Error Details (JSON):', JSON.stringify(categorizedError, null, 2));
+    // No tech: Video.js found no source this browser can play. Every source is H.264 HLS, so the
+    // report says what the browser offers for it (Media Source with H.264, native HLS)
+    const techless = !!playerRef.current && !hasPlaybackTech(playerRef.current);
+    const reported = techless ? { ...categorizedError, tech: false, browser: hlsSupport() } : categorizedError;
+    logger.error('[CustomVideoPlayer] Error:', reported);
+    logger.error('[CustomVideoPlayer] Error Details (JSON):', JSON.stringify(reported, null, 2));
 
     // Track error in analytics
     analyticsRef.current?.trackError({
@@ -677,10 +682,11 @@ export default function CustomVideoPlayer({
           },
           onRetry: (target, attempt) => logger.warn('[CustomVideoPlayer] Seek did not finish; seeking again', { videoId, target, attempt }),
         });
-        // Muted start wins over the remembered volume (browsers only autoplay muted)
+        // Muted start wins over the remembered volume (browsers only autoplay muted). Once the
+        // player has a tech: without one (no source it could play) muted() throws
         if (muted) {
           markAutoMuted(player, true);
-          (player as ExtendedPlayer).muted(true);
+          whenPlaybackTech(player as unknown as Parameters<typeof whenPlaybackTech>[0], () => (player as ExtendedPlayer).muted(true));
         }
         // After the remembered volume, so a start the page makes here is not re-muted by it
         onPlayerReadyRef.current?.(player);

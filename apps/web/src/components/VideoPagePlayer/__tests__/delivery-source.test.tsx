@@ -13,6 +13,9 @@ class FakePlayer {
   handlers = new Map<string, Set<Handler>>();
   srcs: { src: string; type: string }[] = [];
   err: { code?: number; status?: number } | null = null;
+  /** Video.js loaded a playback tech (false: the browser can play none of the sources) */
+  hasTech = true;
+  tech() { return this.hasTech ? {} : undefined; }
   on(e: string, fn: Handler) { if (!this.handlers.has(e)) this.handlers.set(e, new Set()); this.handlers.get(e)!.add(fn); }
   off(e: string, fn: Handler) { this.handlers.get(e)?.delete(fn); }
   one(e: string, fn: Handler) { const w: Handler = (...a) => { this.off(e, w); fn(...a); }; this.on(e, w); }
@@ -158,6 +161,28 @@ describe.each([
     expect(player.srcs).toHaveLength(1);
     act(() => player.emit('error'));
     expect(fetchFallbackPlayback).toHaveBeenCalledTimes(2);
+  });
+
+  // prod 2026-12-01: a browser without H.264 Media Source or native HLS got "No compatible source"
+  // and the walk tried every provider, reporting each as failed. They all serve H.264 HLS.
+  it('a browser that cannot play HLS at all shows the error at once and blames no provider', async () => {
+    render(<Player options={options(R2, R2_THUMB, 'r2', [{ provider: 'r2', src: R2 }, { provider: 'bunny', src: BUNNY }])} />);
+    player.hasTech = false;
+    player.err = { code: 4 };
+    // The player asks before its error screen: nothing is under way, so the screen shows
+    expect(askPlayer?.(player)).toBe(false);
+    await act(async () => { player.emit('error'); });
+    expect(player.srcs).toEqual([]);
+    expect(fetchFallbackPlayback).not.toHaveBeenCalled();
+  });
+
+  it('a browser that cannot play HLS is not held at ready either', () => {
+    player.hasTech = false;
+    errorAtReady = { code: 4 };
+    render(<Player options={options(R2, R2_THUMB, 'r2', [{ provider: 'r2', src: R2 }, { provider: 'bunny', src: BUNNY }])} />);
+    expect(heldAtReady).toBe(false);
+    expect(player.srcs).toEqual([]);
+    expect(fetchFallbackPlayback).not.toHaveBeenCalled();
   });
 
   it('follows the API order whatever it is: Bunny first, R2 next', async () => {

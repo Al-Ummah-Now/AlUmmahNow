@@ -14,6 +14,7 @@ import { formatNumber, formatPercent } from '@al-ummah/shared-types';
 import type { Player } from 'video.js';
 import type { ExtendedPlayer } from './videojs';
 import { logger } from '@/lib/logger-client';
+import { hasPlaybackTech, whenPlaybackTech } from './playback-support';
 import { getTranslations } from '@/lib/video/i18n/utils/getTranslations';
 import type { SupportedLanguage, VideoPlayerTranslations } from '@/lib/video/i18n/types';
 
@@ -106,10 +107,18 @@ export function loadVolumeState(): VolumeState | null {
 }
 
 /**
- * Apply saved volume state to player with fallback
+ * Apply saved volume state to player with fallback.
+ *
+ * Only on a player with a playback tech: Video.js fires `ready` without one when it found no
+ * source it could play (code 4), and volume() then throws "reading 'setVolume'". Such a player
+ * has no sound to set; initializeVolumeControls applies the volume once a tech loads.
  */
 export function applySavedVolume(player: Player | ExtendedPlayer): void {
   const extPlayer = player as ExtendedPlayer;
+  if (!hasPlaybackTech(player)) {
+    logger.debug('[VolumeControl] No playback tech yet; volume not applied');
+    return;
+  }
 
   try {
     const savedState = loadVolumeState();
@@ -465,12 +474,15 @@ export function initializeVolumeControls(
 ): () => void {
   const cleanupFunctions: Array<() => void> = [];
 
-  // Apply saved volume state (synchronous now)
-  try {
-    applySavedVolume(player);
-  } catch (error) {
-    logger.error('[VolumeControl] Failed to apply saved volume:', error);
-  }
+  // Apply saved volume state: now, or once a tech loads (a player that found no source it
+  // could play is ready without one)
+  cleanupFunctions.push(whenPlaybackTech(player as unknown as Parameters<typeof whenPlaybackTech>[0], () => {
+    try {
+      applySavedVolume(player);
+    } catch (error) {
+      logger.error('[VolumeControl] Failed to apply saved volume:', error);
+    }
+  }));
 
   // No scroll-wheel volume: scrolling the page over the player must scroll
   // the page, never change the volume (owner, 2026-11-11).
