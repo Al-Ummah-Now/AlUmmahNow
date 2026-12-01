@@ -31,6 +31,8 @@ export const TRANSCODE_REASONS = [
   'upload_failed',
   'cancelled',
   'start_failed',
+  /** No word from the transcoder for hours, after being queued again: the sweep stopped it */
+  'stalled',
   'unknown',
 ] as const;
 export type TranscodeReason = (typeof TRANSCODE_REASONS)[number];
@@ -71,6 +73,7 @@ export function transcodeErrorReason(raw: string | null | undefined): TranscodeR
     dolby_vision_5: 'colour_unsupported',
     colour_unsupported: 'colour_unsupported',
     cancelled: 'cancelled',
+    stalled: 'stalled',
   };
   if (exact[head]) return exact[head]!;
   // "capacity full: …" / "container start failed: …" (apps/media writes the category first)

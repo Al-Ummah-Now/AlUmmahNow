@@ -317,6 +317,7 @@ export async function enqueueTranscode(
 		let replacing = false;
 		let failedState: VideoR2State | undefined;
 		let studioState: RetryState | undefined;
+		let hadJob = false;
 		let why: string | undefined;
 		await repo(env).updateObject(videoId, (video) => {
 			message = null;
@@ -325,6 +326,7 @@ export async function enqueueTranscode(
 			studioState = undefined;
 			why = undefined;
 			const r2 = video.r2;
+			hadJob = !!r2;
 			const studio = video as RetryState;
 			const expected = opts.studioRetry;
 			if (expected && (studio.channelId !== expected.channelId || studio.abandoned
@@ -398,6 +400,8 @@ export async function enqueueTranscode(
 				queuedAt: job.queuedAt,
 				...(previous ? { previous } : {}),
 				...(r2?.retired?.length ? { retired: r2.retired } : {}),
+				// The sweep's own re-queue counts: a job that keeps dying is failed (sweepMedia), not re-queued forever
+				...(reason === 'sweep' ? { sweeps: (r2?.sweeps ?? 0) + 1 } : {}),
 			};
 			if (previous || expected) refreshR2Provider(video);
 			message = job;
@@ -432,6 +436,20 @@ export async function enqueueTranscode(
 			} else if (replacing) await applyJobEvent(env, undefined, {
 				type: 'failed', videoId, jobId: sent.jobId, at: new Date().toISOString(), attempt: 0, final: true, error: 'Could not queue the R2 transcode',
 			});
+			else if (!hadJob) {
+				// Never queued: no job, so the processing sweep finds the upload's transcode lost and queues it again
+				// (recoverLostTranscode), instead of a "queued" job nothing will ever run or sweep
+				await repo(env).updateObject(videoId, (video) => {
+					if (video.r2?.jobId !== sent.jobId || video.r2.status !== 'queued') return false;
+					delete video.r2;
+					const ref = video.media?.providers.r2;
+					if (ref) ref.status = 'pending';
+					return true;
+				});
+			} else {
+				// A job the sweep re-queues: mirrored, so the next sweep sees it still stuck and counts it
+				await repo(env).getObject(videoId).then((video) => recordJob(env, video)).catch(() => undefined);
+			}
 			throw error;
 		}
 		await repo(env).getObject(videoId).then((video) => recordJob(env, video)).catch((error) =>
@@ -760,7 +778,7 @@ export async function applyJobEvent(
 						const bunny = v.media?.providers.bunny;
 						if (bunny) Object.assign(bunny, { status: 'failed', error: SOURCE_CHANGED });
 					}
-				} else if (r2DecidesState(v) && !r2.previous && v.uploadStatus !== 'ready' && (v.uploadStatus !== 'failed' || v.processingIssue?.kind === 'encode_failed')) {
+				} else if (r2DecidesState(v) && !r2.previous && v.uploadStatus !== 'ready' && (v.uploadStatus !== 'failed' || v.processingIssue?.kind === 'encode_failed' || v.processingIssue?.kind === 'stalled')) {
 					// A retry that failed again: why it failed now (the uploader was told already)
 					if (v.uploadStatus !== 'failed') transition = 'failed';
 					v.uploadStatus = 'failed';
@@ -1384,16 +1402,23 @@ export async function handleMediaRenditionBatch(
 
 const STUCK_QUEUED_MS = 60 * 60 * 1000;
 const STUCK_TRANSCODING_MS = 6 * 60 * 60 * 1000;
+/**
+ * Re-queues of one stuck job before it is failed instead (stalled). Each needs the job to sit an hour queued or six
+ * hours transcoding without word, so a job that keeps dying (a container that crashes, a lost message) fails after
+ * about 3 hours queued or 18 transcoding, shows Failed everywhere with Retry, instead of Queued forever.
+ */
+export const MAX_SWEEP_REQUEUES = 2;
 
 /**
  * `slotsFull`: the dispatcher is busy at the admin's range (transcodeSlotsFull), so a queued job is
  * waiting its turn (apps/media sends it again every minute), not stuck.
  */
-export function sweepVerdict(video: MediaVideo, now: number, slotsFull = false): 'requeue' | 'move' | null {
+export function sweepVerdict(video: MediaVideo, now: number, slotsFull = false): 'requeue' | 'fail' | 'move' | null {
 	const r2 = video.r2;
 	if (!r2 || video.isDeleted) return null;
-	if (r2.status === 'queued' && !slotsFull && now - Date.parse(r2.queuedAt) > STUCK_QUEUED_MS) return 'requeue';
-	if (r2.status === 'transcoding' && now - Date.parse(r2.startedAt ?? r2.queuedAt) > STUCK_TRANSCODING_MS) return 'requeue';
+	const stuck = (r2.status === 'queued' && !slotsFull && now - Date.parse(r2.queuedAt) > STUCK_QUEUED_MS)
+		|| (r2.status === 'transcoding' && now - Date.parse(r2.startedAt ?? r2.queuedAt) > STUCK_TRANSCODING_MS);
+	if (stuck) return (r2.sweeps ?? 0) >= MAX_SWEEP_REQUEUES ? 'fail' : 'requeue';
 	if (accessDrift(video)) return 'move';
 	return null;
 }
@@ -1424,9 +1449,10 @@ export function stuckJobNotice(video: Pick<MediaVideo, 'id' | 'r2'>, now: number
 type SweepCandidate = { video_id: string; job_id: string };
 
 /** Bounded: looks at the supplied media_jobs candidates only. */
-export async function sweepMedia(env: MediaEnv, jobs: SweepCandidate[], now = Date.now(), ctx?: ExecutionContextLike, slotsFull = false): Promise<{ requeued: number; moved: number }> {
+export async function sweepMedia(env: MediaEnv, jobs: SweepCandidate[], now = Date.now(), ctx?: ExecutionContextLike, slotsFull = false): Promise<{ requeued: number; moved: number; failed: number }> {
 	let requeued = 0;
 	let moved = 0;
+	let failed = 0;
 	for (const { video_id: id, job_id: jobId } of jobs.slice(0, 200)) {
 		const video = await repo(env).getObject(id);
 		if (!video || video.isDeleted) {
@@ -1445,12 +1471,28 @@ export async function sweepMedia(env: MediaEnv, jobs: SweepCandidate[], now = Da
 			logger.warn('[MediaSweep] Stuck transcode queued again', { videoId: id, status: video.r2?.status, jobId: video.r2?.jobId });
 			reportNeedsAction('api-videos', env as never, ctx, stuckJobNotice(video, now));
 		}
+		if (verdict === 'fail') {
+			// Queued again MAX_SWEEP_REQUEUES times and stuck again: failed, the way a job that gave up fails (the
+			// video too when this was its only copy; the Errors page item has Transcode again)
+			const r2 = video.r2!;
+			const minutes = Math.max(0, Math.round((now - Date.parse(r2.status === 'transcoding' ? (r2.startedAt ?? r2.queuedAt) : r2.queuedAt)) / 60_000));
+			const error = `stalled: no word from the transcoder for ${minutes} min while ${r2.status}, after ${r2.sweeps ?? 0} automatic re-queues`;
+			const at = new Date(now).toISOString();
+			const applied = await applyJobEvent(env as MediaEnv & ErrorReporterEnv, ctx, {
+				type: 'failed', videoId: id, jobId: r2.jobId, at, attempt: r2.attempts ?? 0, final: true, error,
+				failure: { stage: r2.status === 'transcoding' ? 'container' : 'start', error, attempt: r2.attempts ?? 0, elapsedMs: minutes * 60_000, at, stopReason: 'stalled' },
+			});
+			if (applied.applied) {
+				failed++;
+				logger.warn('[MediaSweep] Stuck transcode failed after re-queues', { videoId: id, status: r2.status, jobId: r2.jobId, sweeps: r2.sweeps });
+			}
+		}
 		if (verdict === 'move') {
 			const to = accessDrift(video);
 			if (to && (await queueMediaMove(env, id, to))) moved++;
 		}
 	}
-	return { requeued, moved };
+	return { requeued, moved, failed };
 }
 
 async function reconcileRenditions(env: MediaEnv, video: MediaVideo): Promise<void> {
@@ -1475,14 +1517,14 @@ export async function onVideoWritten(env: MediaEnv, decoded: unknown): Promise<v
 }
 
 /** Cron: jobs stuck in queued/transcoding (from media_jobs), re-queued; bounded per run. */
-export async function sweepMediaJobs(env: MediaEnv, now = Date.now(), ctx?: ExecutionContextLike): Promise<{ requeued: number; moved: number }> {
-	if (!env.SEARCH_DB || !env.TRANSCODE_QUEUE) return { requeued: 0, moved: 0 };
+export async function sweepMediaJobs(env: MediaEnv, now = Date.now(), ctx?: ExecutionContextLike): Promise<{ requeued: number; moved: number; failed: number }> {
+	if (!env.SEARCH_DB || !env.TRANSCODE_QUEUE) return { requeued: 0, moved: 0, failed: 0 };
 	const { results } = await env.SEARCH_DB.prepare(
 		`SELECT video_id, job_id FROM media_jobs WHERE (status = 'queued' AND queued_at < ?1) OR (status = 'transcoding' AND updated_at < ?2) ORDER BY updated_at LIMIT 50`,
 	)
 		.bind(new Date(now - STUCK_QUEUED_MS).toISOString(), new Date(now - STUCK_TRANSCODING_MS).toISOString())
 		.all<SweepCandidate>();
-	if (!results?.length) return { requeued: 0, moved: 0 };
+	if (!results?.length) return { requeued: 0, moved: 0, failed: 0 };
 	return sweepMedia(env, results, now, ctx, await transcodeSlotsFull(env, now));
 }
 
@@ -1494,6 +1536,74 @@ export async function transcodeSlotsFull(env: MediaEnv & { MEDIA_TRANSCODE_CEILI
 	if (!env.SEARCH_DB) return false;
 	const row = await env.SEARCH_DB.prepare(`SELECT COUNT(*) AS n FROM media_jobs WHERE status = 'transcoding'`).first<{ n: number }>();
 	return (Number(row?.n) || 0) >= (await effectiveTranscodes(env, now)).min;
+}
+
+/** An upload R2 must transcode with no job after this long: its job was lost (the queue write failed) */
+export const LOST_JOB_MS = 15 * 60 * 1000;
+/** Still no job this long after the upload, though asked again on every sweep: the video failed (stalled) */
+export const LOST_JOB_GIVE_UP_MS = 2 * 60 * 60 * 1000;
+export const LOST_JOB_REASON = 'No transcode could be started for the upload';
+
+type LostJobVideo = SoleCopyVideo & { channelId?: string; uploadCompletedAt?: string; dateCreated?: string; isDeleted?: boolean; abandoned?: unknown };
+
+/** The upload finished, R2 is its copy, and no transcode was ever recorded for it (pure; tested). */
+export function lostTranscode(video: LostJobVideo, now: number): 'lost' | 'waiting' | null {
+	if (video.isDeleted || video.abandoned || video.uploadStatus !== 'processing' || video.r2 || video.processingIssue) return null;
+	if (!r2DecidesState(video)) return null;
+	const since = Date.parse(video.uploadCompletedAt ?? video.dateModified ?? video.dateCreated ?? '');
+	return Number.isFinite(since) && now - since < LOST_JOB_MS ? 'waiting' : 'lost';
+}
+
+/**
+ * A finished upload whose R2 transcode was never queued (markUploadComplete's enqueue failed, 2026-12-01: an R2
+ * write error, so the video sat in Processing with nothing coming): queued now; still impossible after
+ * LOST_JOB_GIVE_UP_MS, the video fails (stalled), the uploader is told and the Errors page item has Retry. Called
+ * by the processing sweep for videos Bunny holds no copy of. Never throws.
+ */
+export async function recoverLostTranscode(env: MediaEnv & ErrorReporterEnv, video: LostJobVideo, now = Date.now(), ctx?: ExecutionContextLike): Promise<'queued' | 'failed' | 'waiting' | null> {
+	try {
+		const state = lostTranscode(video, now);
+		if (state !== 'lost') return state;
+		const queued = await enqueueTranscode(env, video.id, 'upload', { now: new Date(now) });
+		if (queued.queued) {
+			logger.warn('[Media] Lost transcode queued again', { videoId: video.id, jobId: queued.jobId });
+			return 'queued';
+		}
+		const since = Date.parse(video.uploadCompletedAt ?? video.dateModified ?? video.dateCreated ?? '');
+		if (Number.isFinite(since) && now - since < LOST_JOB_GIVE_UP_MS) return 'waiting';
+		const at = new Date(now).toISOString();
+		let turned = false;
+		const saved = await repo(env).updateObject(video.id, (fresh) => {
+			turned = false;
+			if (lostTranscode(fresh as LostJobVideo, now) !== 'lost') return false;
+			const v = fresh as SoleCopyVideo;
+			v.uploadStatus = 'failed';
+			v.processingIssue = { kind: 'stalled', reason: LOST_JOB_REASON, at };
+			fresh.dateModified = at;
+			turned = true;
+			return true;
+		});
+		if (!saved || !turned) return null;
+		const { announceAndRecordProcessingResult } = await import('../notification-events');
+		await announceAndRecordProcessingResult(env as never, { ...(saved as object), id: video.id } as never, 'failed');
+		const channelId = (saved as LostJobVideo).channelId;
+		reportNeedsAction('api-videos', env, ctx, {
+			key: needsActionKey(video.id),
+			source: 'processing',
+			title: 'Video processing failed (no transcode could be started)',
+			message: `The upload finished, but its R2 transcode could not be queued (${queued.why ?? 'unknown'}). The video is marked failed; Transcode again queues it from the stored original.`,
+			itemType: 'video',
+			itemId: video.id,
+			itemUrl: `/delivery?video=${encodeURIComponent(video.id)}#transcode-troubleshooting`,
+			...(channelId ? { retry: { kind: 'service' as const, service: 'api-videos', path: '/internal/media/retry', body: { videoId: video.id, onlyFailed: true, studioChannelId: channelId } }, retryLabel: 'Transcode again' } : {}),
+			extra: { why: queued.why ?? null },
+		});
+		logger.error('[Media] Upload never got a transcode; marked failed', { videoId: video.id, why: queued.why });
+		return 'failed';
+	} catch (error) {
+		logger.warn('[Media] Could not recover a lost transcode', { videoId: video.id, error: error instanceof Error ? error.message : String(error) });
+		return null;
+	}
 }
 
 /**

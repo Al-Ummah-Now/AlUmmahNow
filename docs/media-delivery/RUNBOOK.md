@@ -213,8 +213,21 @@ from R2 on every request, at Class B cost and with no edge cache.
 - **One video:** its admin page has an R2 card with the status, the failure details when a
   transcode failed, and "Transcode again" (`media:manage`).
 - **Dead letters** (`al-ummah-now-transcode-dlq-*`): only when api-videos could not be told that a
-  job never started. The api-videos sweep re-queues videos stuck in `queued` for over an hour and
-  raises an Errors page item ("R2 transcode was stuck … re-queued automatically").
+  job never started. The api-videos sweep re-queues videos stuck in `queued` for over an hour (or
+  `transcoding` for six) and raises an Errors page item ("R2 transcode was stuck … re-queued
+  automatically"). It counts its re-queues (`r2.sweeps`): stuck again after `MAX_SWEEP_REQUEUES` (2), the
+  job is failed with reason `stalled` instead, like a job that gave up (the video fails too when R2 is its
+  only copy; Errors page item with Transcode again). A dead job never shows "Queued" forever.
+- **Lost jobs:** an upload only R2 holds whose transcode was never queued (2026-12-01: the queue write hit
+  an R2 error, and the video sat in Processing with no job). The processing sweep (`recoverLostTranscode`)
+  queues it 15 min after the upload; still impossible after 2 hours, the video fails (`stalled`, "No
+  transcode could be started"), its uploader is told, and the Errors item's Transcode again queues it from
+  the stored original. A first job whose queue send fails is taken back, so this sweep sees it.
+- **Bunny stalls:** when Bunny's checks stop without a result (stall limit, out of checks, or the loop died
+  too often) and no other copy is coming, the video is `failed` with `processingIssue.kind = stalled`, not left
+  `processing`. With an R2 copy still coming, only Bunny's copy is marked failed and R2 decides. Studio, the
+  admin lists and the watch page all count a not-ready video with a processing flag as failed
+  (`studioVideoStatus`), so Creators get Process again.
 - **Container image:** `apps/media/container/Dockerfile` (node:22-alpine + ffmpeg). Wrangler builds
   and pushes it on deploy. Old images count toward the 50 GB image storage. Prune with
   `wrangler containers images list` / `delete`.

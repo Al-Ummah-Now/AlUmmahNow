@@ -60,6 +60,10 @@ describe('why a video failed', () => {
 		assert.equal(why({ uploadStatus: 'ready', r2: { status: 'cancelled' } }), null);
 		assert.deepEqual(why({ uploadStatus: 'ready', r2: { status: 'failed', error: 'container_silent' } }), ['r2', 'container_silent', 'retry']);
 		assert.deepEqual(why({ uploadStatus: 'processing', issue: { kind: 'stalled' } }), ['bunny', 'stalled', 'retry']);
+		// R2 decides (Bunny holds none): a stall is R2's, no transcode ever started or finished
+		assert.deepEqual(why({ uploadStatus: 'failed', issue: { kind: 'stalled' }, r2Decides: true }), ['r2', 'stalled', 'retry']);
+		// The sweep failed a job that kept dying: ours, retry
+		assert.deepEqual(why({ uploadStatus: 'failed', r2: { status: 'failed', error: 'stalled: no word from the transcoder for 190 min while queued, after 2 automatic re-queues' }, r2Decides: true }), ['r2', 'stalled', 'retry']);
 		assert.deepEqual(why({ uploadStatus: 'failed', issue: { kind: 'encode_failed' } }), ['bunny', 'bunny_failed', 'retry_then_send']);
 		assert.deepEqual(why({ uploadStatus: 'failed', issue: { kind: 'needs_reupload' } }), ['upload', 'upload_missing', 'send_again']);
 		assert.deepEqual(why({ uploadStatus: 'failed', issue: { kind: 'needs_reupload', code: 'source_changed' } }), ['upload', 'source_changed', 'send_original']);

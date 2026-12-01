@@ -19,6 +19,11 @@ import {
 	purgeVideoMedia,
 	r2Urls,
 	sourceUrl,
+	LOST_JOB_GIVE_UP_MS,
+	LOST_JOB_MS,
+	lostTranscode,
+	MAX_SWEEP_REQUEUES,
+	recoverLostTranscode,
 	stuckJobNotice,
 	sweepMediaJobs,
 	sweepPublicRenditionRevocations,
@@ -30,6 +35,8 @@ import { choosePlayback, withPlayback } from '../src/lib/media/playback';
 import { videoProviderRecords } from '../src/lib/media/providers';
 import { createMediaInternalRouter, readMediaLive } from '../src/endpoints/media/mediaInternal';
 import { adminR2Badge, adminR2Detail } from '../src/lib/admin/directory';
+import { toVideoFailure } from '../src/lib/media/failures';
+import { studioVideoStatus } from '@al-ummah/shared-types';
 import { SqliteD1 } from './search-sqlite-d1';
 import { MemoryBucket, MemoryQueue, videoFixture } from './helpers';
 
@@ -568,7 +575,7 @@ describe('media job sweep', () => {
 		insert.run(ID, 'deleted-job', 'queued', 'pub', stale, stale);
 		insert.run(missing, 'missing-job', 'transcoding', 'pub', stale, stale);
 
-		assert.deepEqual(await sweepMediaJobs(full, now), { requeued: 0, moved: 0 });
+		assert.deepEqual(await sweepMediaJobs(full, now), { requeued: 0, moved: 0, failed: 0 });
 		const rows = db.db.prepare('SELECT status, failed_at, updated_at FROM media_jobs ORDER BY video_id').all();
 		const at = new Date(now).toISOString();
 		assert.equal(rows.length, 2);
@@ -583,6 +590,61 @@ describe('media job sweep', () => {
 		const { result } = await summary.json() as { result: { jobs: { jobs: number; running: number } } };
 		assert.equal(result.jobs.jobs, 2);
 		assert.equal(result.jobs.running, 0);
+	});
+
+	// 2026-12-01 owner report: a job that keeps dying sat Queued or Transcoding forever (re-queued every hour)
+	it('re-queues a stuck job a few times, counting, then fails it so it shows Failed with Retry', async (t) => {
+		const reports: unknown[] = [];
+		t.mock.method(globalThis, 'fetch', async (_u: string, init?: RequestInit) => {
+			if (init?.body) reports.push(JSON.parse(String(init.body)));
+			return new Response('{}');
+		});
+		const { env, raw, videos } = setup({ uploadStatus: 'processing', channelId: 'c1', media: { providers: { r2: { ref: ID, status: 'pending' } } } });
+		Object.assign(env, { ERRORS_INGEST_URL: 'https://errors.example.com/ingest', INTERNAL_API_KEY: 'k' });
+		const db = new SqliteD1();
+		const full = { ...env, SEARCH_DB: db } as never;
+		const waits: Promise<unknown>[] = [];
+		const ctx = { waitUntil: (p: Promise<unknown>) => void waits.push(p) } as never;
+		await enqueueTranscode(full, ID, 'upload', { now: new Date(now - 8 * 60 * 60 * 1000) });
+		let at = now;
+		for (let sweep = 1; sweep <= MAX_SWEEP_REQUEUES; sweep++) {
+			// The job never answers: its row ages past the stuck limit
+			db.db.prepare('UPDATE media_jobs SET queued_at = ?1, updated_at = ?1').run(stale);
+			await videos.put(ID, JSON.stringify({ ...videos.read(ID), r2: { ...videos.read(ID).r2, queuedAt: new Date(at - 2 * 60 * 60 * 1000).toISOString() } }));
+			assert.deepEqual(await sweepMediaJobs(full, at, ctx), { requeued: 1, moved: 0, failed: 0 });
+			assert.equal(videos.read(ID).r2.status, 'queued');
+			assert.equal(videos.read(ID).r2.sweeps, sweep);
+			at += 60 * 60 * 1000;
+		}
+		db.db.prepare('UPDATE media_jobs SET queued_at = ?1, updated_at = ?1').run(stale);
+		await videos.put(ID, JSON.stringify({ ...videos.read(ID), r2: { ...videos.read(ID).r2, queuedAt: new Date(at - 2 * 60 * 60 * 1000).toISOString() } }));
+		const sent = raw.TRANSCODE_QUEUE.messages.length;
+		assert.deepEqual(await sweepMediaJobs(full, at, ctx), { requeued: 0, moved: 0, failed: 1 });
+		await Promise.all(waits);
+		assert.equal(raw.TRANSCODE_QUEUE.messages.length, sent, 'not queued again');
+		const video = videos.read(ID);
+		assert.equal(video.r2.status, 'failed');
+		assert.match(video.r2.error, /^stalled: /);
+		// R2 was its only copy: the video failed, in Studio too, with why (stalled, our side) and Retry on the Errors page
+		assert.equal(video.uploadStatus, 'failed');
+		assert.equal(studioVideoStatus(video), 'failed');
+		const why = toVideoFailure(ID, video, null);
+		assert.deepEqual([why?.where, why?.reason, why?.cause, why?.step], ['r2', 'stalled', 'ours', 'retry']);
+		assert.equal(db.db.prepare('SELECT status FROM media_jobs WHERE video_id = ?').get(ID)?.status, 'failed');
+		assert.match(JSON.stringify(reports), /"retry":.*"path":"\/internal\/media\/retry"/);
+	});
+
+	it('a sweep re-queue counts; any other queue starts the count again', async () => {
+		const { env, videos } = setup();
+		await enqueueTranscode(env, ID, 'upload');
+		await enqueueTranscode(env, ID, 'sweep', { force: true });
+		await enqueueTranscode(env, ID, 'sweep', { force: true });
+		assert.equal(videos.read(ID).r2.sweeps, 2);
+		await enqueueTranscode(env, ID, 'retry', { force: true });
+		assert.equal(videos.read(ID).r2.sweeps, undefined);
+		const base = { jobId: 'j', rev: 'r', access: 'pub' as const, attempts: 0, status: 'queued' as const, queuedAt: new Date(now - 2 * 60 * 60 * 1000).toISOString() };
+		assert.equal(sweepVerdict({ id: ID, r2: { ...base, sweeps: MAX_SWEEP_REQUEUES - 1 } }, now), 'requeue');
+		assert.equal(sweepVerdict({ id: ID, r2: { ...base, sweeps: MAX_SWEEP_REQUEUES } }, now), 'fail');
 	});
 
 	it('leaves a replacement job queued if it arrived during the video lookup', async (t) => {
@@ -1211,5 +1273,54 @@ describe('pre-publication review media (docs/specs/VIDEO-REVIEW.md §5)', () => 
 		const scans = raw.MODERATION_QUEUE.messages.filter((m: any) => m.type === MessageType.VideoReviewScan);
 		assert.equal(scans.length, 1);
 		assert.equal(scans[0].payload.manifestKey, undefined);
+	});
+});
+
+// 2026-12-01 production: an upload whose transcode could not be queued (R2 write error 10043) sat in Processing for
+// hours with no job, no failure and no Errors item
+describe('lost transcode', () => {
+	const now = Date.parse('2026-12-01T14:00:00.000Z');
+	const lost = (over: Record<string, unknown> = {}) => ({ uploadStatus: 'processing', channelId: 'c1', uploadCompletedAt: '2026-12-01T05:55:40.000Z', media: { providers: { r2: { ref: ID, status: 'pending' } } }, ...over });
+
+	it('is an upload R2 must transcode with no job, after a grace period', () => {
+		assert.equal(lostTranscode({ id: ID, ...lost() } as never, now), 'lost');
+		assert.equal(lostTranscode({ id: ID, ...lost({ uploadCompletedAt: new Date(now - LOST_JOB_MS + 1000).toISOString() }) } as never, now), 'waiting');
+		assert.equal(lostTranscode({ id: ID, ...lost({ r2: { status: 'queued' } }) } as never, now), null);
+		assert.equal(lostTranscode({ id: ID, ...lost({ uploadStatus: 'ready' }) } as never, now), null);
+		// Bunny holds a copy that still counts: its loop decides
+		assert.equal(lostTranscode({ id: ID, ...lost({ media: { providers: { r2: { status: 'pending' }, bunny: { status: 'processing' } } } }) } as never, now), null);
+		assert.equal(lostTranscode({ id: ID, ...lost({ media: { providers: { r2: { status: 'pending' }, bunny: { status: 'failed' } } } }) } as never, now), 'lost');
+	});
+
+	it('queues the lost transcode', async () => {
+		const { env, raw, videos } = setup(lost());
+		assert.equal(await recoverLostTranscode(env as never, videos.read(ID), now), 'queued');
+		assert.equal(raw.TRANSCODE_QUEUE.messages.length, 1);
+		assert.equal(videos.read(ID).r2.status, 'queued');
+	});
+
+	it('still impossible after the give-up time: the video failed (stalled), Failed in Studio, Errors item with Retry', async (t) => {
+		const reports: unknown[] = [];
+		t.mock.method(globalThis, 'fetch', async (_u: string, init?: RequestInit) => {
+			if (init?.body) reports.push(JSON.parse(String(init.body)));
+			return new Response('{}');
+		});
+		const { env, videos } = setup(lost());
+		Object.assign(env, { ERRORS_INGEST_URL: 'https://errors.example.com/ingest', INTERNAL_API_KEY: 'k', TRANSCODE_QUEUE: { send: async () => { throw new Error('queue down'); } } });
+		const early = Date.parse('2026-12-01T05:55:40.000Z') + LOST_JOB_GIVE_UP_MS - 60_000;
+		assert.equal(await recoverLostTranscode(env as never, videos.read(ID), early), 'waiting');
+		assert.equal(videos.read(ID).uploadStatus, 'processing');
+		const waits: Promise<unknown>[] = [];
+		assert.equal(await recoverLostTranscode(env as never, videos.read(ID), now, { waitUntil: (p: Promise<unknown>) => void waits.push(p) } as never), 'failed');
+		await Promise.all(waits);
+		const video = videos.read(ID);
+		assert.deepEqual([video.uploadStatus, video.processingIssue.kind], ['failed', 'stalled']);
+		assert.equal(studioVideoStatus(video), 'failed');
+		const why = toVideoFailure(ID, video, null);
+		assert.deepEqual([why?.where, why?.reason, why?.cause], ['r2', 'stalled', 'ours']);
+		const text = JSON.stringify(reports);
+		assert.match(text, /"retry":\{"kind":"service","service":"api-videos","path":"\/internal\/media\/retry","body":\{"videoId":"[^"]+",("onlyFailed":true,)?"studioChannelId":"c1"\}/);
+		// Idempotent: a later sweep leaves it alone
+		assert.equal(await recoverLostTranscode(env as never, videos.read(ID), now + 1000), null);
 	});
 });

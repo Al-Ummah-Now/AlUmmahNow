@@ -11,7 +11,7 @@ import { failureHref, failureReasonLabel, failureStepLabel } from '@/lib/video-f
 export function FailureWhy({ failure: f, t, link = true, className = '' }: { failure: VideoFailure; t: Translator; /** Off on the page it leads to */ link?: boolean; className?: string }) {
   return (
     <div className={`max-w-prose space-y-1 text-sm ${className}`} data-testid="failure-why" data-reason={f.reason} data-cause={f.cause} data-step={f.step}>
-      <p className="text-fg">{t(failureReasonLabel(f.reason))}</p>
+      <p className="text-fg">{t(failureReasonLabel(f.reason, f.where))}</p>
       <p className="text-fg">
         <span className="font-medium">{t('videoFailure.todo')}</span> {t(failureStepLabel(f))}
       </p>

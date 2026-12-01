@@ -31,6 +31,10 @@ describe('video failure words', () => {
       assert.doesNotMatch(t.ar(`videoFailure.${key}`, { count: 3 }), /فيديو|[a-z0-9]/i, key);
     }
     assert.equal(failureReasonLabel('new'), failureReasonLabel('unknown'));
+    // A stall reads as where it happened: Bunny never finished it; R2 made no progress and was stopped
+    assert.match(t.en(failureReasonLabel('stalled', 'bunny')), /^Bunny /);
+    assert.match(t.en(failureReasonLabel('stalled', 'r2')), /no progress for hours/);
+    assert.doesNotMatch(t.ar(failureReasonLabel('stalled', 'r2')), /فيديو|[a-z]/);
     assert.ok(failureStepLabel({ step: 'new' as never, importBatchId: null }));
     assert.deepEqual(Object.keys(en.videoFailure.steps), Object.keys(ar.videoFailure.steps));
   });

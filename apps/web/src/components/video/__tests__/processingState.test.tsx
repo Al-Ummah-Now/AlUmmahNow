@@ -105,6 +105,12 @@ describe('VideoProcessingState', () => {
     expect(screen.getByRole('status')).toHaveTextContent(EN_TRANSLATIONS.video.processingFailedTitle);
     expect(screen.getByTestId('video-processing-reupload')).toHaveAttribute('href', '/en/upload');
   });
+
+  it('a video processing flagged as stalled shows failed, not "ready soon" (2026-12-01)', () => {
+    render(<VideoProcessingState video={{ ...base, uploadStatus: 'processing', processingIssueKind: 'stalled' }} isOwner onReady={jest.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent(EN_TRANSLATIONS.video.processingFailedTitle);
+    expect(fetchVideoById).not.toHaveBeenCalled();
+  });
 });
 
 describe('ProcessingBadge', () => {

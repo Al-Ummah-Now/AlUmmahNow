@@ -32,7 +32,8 @@ export function VideoProcessingState({ video, isOwner, onReady }: Props) {
   const { t, lang, isRTL } = useLanguage();
   const [progress, setProgress] = useState<number | null>(null);
   const [posterOk, setPosterOk] = useState(!!video.poster);
-  const failed = video.uploadStatus === 'failed';
+  // Flagged by processing while not ready (stalled, needs re-upload): it failed, nothing more is coming
+  const failed = video.uploadStatus === 'failed' || (video.uploadStatus !== 'ready' && !!video.processingIssueKind);
 
   useEffect(() => {
     if (failed) return;

@@ -780,7 +780,7 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		);
 		// Safety net for the per-video processing-check loop (lib/processing/loop.ts)
 		ctx.waitUntil(
-			sweepProcessingVideos(withSearchSync(rawEnv, ctx) as never).catch((error) =>
+			sweepProcessingVideos(withSearchSync(rawEnv, ctx) as never, { ctx }).catch((error) =>
 				logger.error('[ProcessingSweep] Run failed', { error: error instanceof Error ? error.message : String(error) }),
 			),
 		);

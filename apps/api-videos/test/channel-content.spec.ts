@@ -1,7 +1,7 @@
 /** The Studio Videos tab: one status per video, and the list and counts from the index (docs/specs/CREATOR-STUDIO.md §4.4.1). */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { projectOwnership, studioVideoStatus, syncOwnership, ownershipCompleteKey } from '@al-ummah/shared-types';
+import { projectOwnership, studioFailureKind, studioVideoStatus, syncOwnership, ownershipCompleteKey } from '@al-ummah/shared-types';
 import { ChannelContentList, ChannelContentSummary } from '../src/endpoints/channel/channelContent';
 import { MemoryBucket, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -25,10 +25,29 @@ describe('studioVideoStatus: exactly one status, first match wins', () => {
 		[{ scheduledPublishStatus: 'failed' }, 'failed'],
 		[{ uploadStatus: 'failed', scheduledPublishStatus: 'scheduled', isDraft: true }, 'failed'],
 		[{ uploadStatus: 'ready', processingStatus: 'failed' }, 'failed'],
+		// Flagged by processing while not ready: never "Processing" for good (2026-12-01 owner report)
+		[{ uploadStatus: 'processing', processingIssue: { kind: 'stalled' } }, 'failed'],
+		[{ uploadStatus: 'uploading', processingIssue: { kind: 'needs_reupload' } }, 'failed'],
+		[{ uploadStatus: 'processing', processingIssue: { kind: 'encode_failed' } }, 'failed'],
+		// Ready wins over an old flag; a transcode under way again is processing
+		[{ uploadStatus: 'ready', processingIssue: { kind: 'stalled' } }, 'published'],
+		[{ uploadStatus: 'processing', processingIssue: { kind: 'stalled' }, r2: { status: 'queued' } }, 'processing'],
 	];
 	for (const [video, expected] of cases) {
 		it(`${JSON.stringify(video)} is ${expected}`, () => assert.equal(studioVideoStatus(video), expected));
 	}
+});
+
+describe('studioFailureKind: a stalled upload is retried like a failed one', () => {
+	it('stalled while processing is an upload failure; ready is not', () => {
+		assert.equal(studioFailureKind({ uploadStatus: 'processing', processingIssue: { kind: 'stalled' } }), 'upload');
+		assert.equal(studioFailureKind({ uploadStatus: 'ready', processingIssue: { kind: 'stalled' } }), null);
+		assert.equal(studioFailureKind({ uploadStatus: 'processing' }), null);
+	});
+	it('the Studio index puts a stalled video in the Failed tab', () => {
+		const row = projectOwnership('video', 'v1', { id: 'v1', uploadStatus: 'processing', processingIssue: { kind: 'stalled', reason: 'x', at: 't' } });
+		assert.equal(row?.studioStatus, 'failed');
+	});
 });
 
 describe('projectOwnership', () => {

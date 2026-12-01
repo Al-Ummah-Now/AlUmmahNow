@@ -45,6 +45,7 @@ export const REASON_LABEL: Record<TranscodeReason, MessageKey> = {
   upload_failed: 'transcodeTroubleshoot.reasons.upload_failed',
   cancelled: 'transcodeTroubleshoot.reasons.cancelled',
   start_failed: 'transcodeTroubleshoot.reasons.start_failed',
+  stalled: 'transcodeTroubleshoot.reasons.stalled',
   unknown: 'transcodeTroubleshoot.reasons.unknown',
 };
 

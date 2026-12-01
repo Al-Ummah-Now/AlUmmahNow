@@ -11,6 +11,7 @@ import {
 	runProcessingCheck,
 	startProcessingLoop,
 	MAX_SWEEP_RESTARTS,
+	stallVideo,
 	sweepProcessingVideos,
 	syncVideoFromBunny,
 	SWEEP_MAX_OBJECTS,
@@ -158,7 +159,27 @@ describe('planSync', () => {
 		const stalled = planSync(stuck(), { status: 3, encodeProgress: 40 }, { host: HOST, now: NOW, loopStartedAt: '2026-11-09T20:00:00.000Z' });
 		assert.equal(stalled.outcome, 'stalled');
 		assert.equal(stalled.patch.processingIssue?.kind, 'stalled');
-		assert.equal(stalled.patch.uploadStatus, undefined, 'stalled keeps processing');
+		// The checks stop here and nothing else is coming: failed, never "Processing" for good (2026-12-01 owner report)
+		assert.equal(stalled.patch.uploadStatus, 'failed');
+		assert.equal(stalled.terminalTransition, 'failed');
+	});
+
+	it('stalled at Bunny while R2 still transcodes it: only Bunny\'s copy failed, R2 decides', () => {
+		const stalled = planSync(stuck(), { status: 3, encodeProgress: 40 }, { host: HOST, now: NOW, loopStartedAt: '2026-11-09T20:00:00.000Z', otherCopy: true });
+		assert.equal(stalled.outcome, 'failed');
+		assert.equal(stalled.patch.uploadStatus, undefined);
+		assert.equal(stalled.patch.processingIssue, undefined);
+	});
+
+	it('a stall flag fails the video unless another copy is coming', () => {
+		const at = NOW.toISOString();
+		const alone = stuck();
+		assert.equal(stallVideo(alone, 'No result', at), 'stalled');
+		assert.deepEqual([alone.uploadStatus, alone.processingIssue.kind], ['failed', 'stalled']);
+		const withR2 = stuck({ media: { providers: { bunny: { ref: ID, status: 'processing' }, r2: { ref: ID, status: 'processing' } } } });
+		assert.equal(stallVideo(withR2, 'No result', at), 'bunny_failed');
+		assert.deepEqual([withR2.uploadStatus, withR2.processingIssue, withR2.media.providers.bunny.status], ['processing', undefined, 'failed']);
+		assert.equal(stallVideo(stuck({ uploadStatus: 'ready' }), 'x', at), null);
 	});
 
 	it('already ready while Bunny is still encoding: never flagged stalled and clears any prior issue', () => {
@@ -366,6 +387,18 @@ describe('processing-check loop', () => {
 		assert.equal(capped.flagged.stalled, 1);
 		const video = JSON.parse(await (await env.videos.get(ID)).text());
 		assert.equal(video.processingIssue.kind, 'stalled');
+		assert.equal(video.uploadStatus, 'failed', 'shows Failed, not Processing');
+	});
+
+	it('an upload only R2 holds, with no transcode ever queued, gets one from the sweep (no Bunny loop)', async () => {
+		const env = makeEnv();
+		env.TRANSCODE_QUEUE = { messages: [] as unknown[], async send(m: unknown) { this.messages.push(m); } };
+		await env.videos.put(ID, JSON.stringify(stuck({ uploadCompletedAt: '2026-11-10T03:43:00.000Z', media: { providers: { r2: { ref: ID, status: 'pending' } } } })));
+		const run = await sweepProcessingVideos(env, { now: NOW });
+		assert.equal(run.loopsStarted, 0);
+		assert.deepEqual(run.lostTranscodes, { queued: 1, failed: 0 });
+		assert.equal(env.TRANSCODE_QUEUE.messages.length, 1);
+		assert.equal(JSON.parse(await (await env.videos.get(ID)).text()).r2.status, 'queued');
 	});
 });
 

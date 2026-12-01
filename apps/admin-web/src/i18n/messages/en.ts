@@ -4319,6 +4319,7 @@ const en = {
       upload_failed: 'The renditions could not be saved to R2.',
       cancelled: 'Canceled by an admin.',
       start_failed: 'The job could not be started.',
+      stalled: 'Processing made no progress for hours and was stopped.',
       unknown: 'Unknown error. See the raw error and the log lines.',
     },
     source: {
