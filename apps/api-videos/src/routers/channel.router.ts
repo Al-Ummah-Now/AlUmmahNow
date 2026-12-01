@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { ChannelTranslationSettingsGet, ChannelTranslationSettingsSet } from '../endpoints/translate/translate';
 import { ChannelQuranTranslationReset, ChannelQuranTranslationSet, ChannelQuranTranslationsGet } from '../endpoints/quran/quranTranslations';
 import { fromHono } from 'chanfana';
+import { ChannelReprocess } from '../endpoints/channel/channelReprocess';
 import { ChannelContentList, ChannelContentSummary } from '../endpoints/channel/channelContent';
 import { ChannelDeletedVideos } from '../endpoints/video/videoTrash';
 import { ChannelTopContent } from '../endpoints/channel/channelTopContent';
@@ -109,6 +110,7 @@ channelRouter.get('/:id/deleted-videos', ChannelDeletedVideosList);
 channelRouter.get('/:id/content/summary', ChannelContentSummary);
 channelRouter.get('/:id/content/deleted', ChannelDeletedVideos);
 channelRouter.get('/:id/content', ChannelContentList);
+channelRouter.post('/:id/content/reprocess', ChannelReprocess);
 channelRouter.get('/:id/analytics/top-content', ChannelTopContent);
 // Studio: Comments (comment.moderate; #771)
 channelRouter.get('/:id/comments/summary', ChannelCommentsSummary);

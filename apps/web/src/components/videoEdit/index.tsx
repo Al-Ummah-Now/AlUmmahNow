@@ -50,6 +50,7 @@ interface VideoEditProps {
   studio?: {
     titleStatus: CaptionTitleStatus | undefined;
     playlistAction: React.ReactNode;
+    processingNotice?: React.ReactNode;
     onReviewChange: (ready: boolean) => void;
   };
 }
@@ -428,6 +429,7 @@ export default function VideoEdit({
       )}
       <div className={studio ? 'space-y-6 py-5' : 'space-y-6 p-6'}>
         {studio ? <h1 className="text-xl font-bold">{t.video.editVideoDetails}</h1> : preview}
+        {studio?.processingNotice}
 
         {/* Titles and descriptions: English and Arabic side by side */}
         <div className="space-y-4" data-testid="video-edit-bilingual">

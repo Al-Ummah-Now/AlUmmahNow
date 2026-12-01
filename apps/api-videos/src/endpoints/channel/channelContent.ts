@@ -1,9 +1,11 @@
 import { hasClosedCaptionTitleReview, type CaptionTitleReviewState } from '../../lib/translate/bulk-caption-titles';
 import { readCaptionTitleReviewPair } from '../../lib/translate/title-suggestion';
+import type { MediaVideo } from '../../lib/media/r2-delivery';
+import { studioProcessingFailures } from '../../lib/media/studio-reprocess';
 import { loadChannelRecord } from '../../lib/channelAccess';
 import { Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
-import { can, channelRoleOf, hasOnlyPlaceholderTitles, isUploadIssueCode, readReviewQueueMinutes, STUDIO_VIDEO_STATUSES, studioFailureKind, studioVideoStatus, type StudioVideoStatus } from "@al-ummah/shared-types";
+import { can, channelRoleOf, hasOnlyPlaceholderTitles, isUploadIssueCode, readReviewQueueMinutes, STUDIO_VIDEO_STATUSES, studioFailureKind, studioTranscodeState, studioVideoStatus, type StudioVideoStatus } from "@al-ummah/shared-types";
 import { AuthenticatedRoute, AppContext } from "../../base";
 import { Channel as BusinessChannel, ResponseError, Video as BusinessVideo } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
@@ -127,15 +129,37 @@ export class ChannelContentList extends AuthenticatedRoute {
 		const indexComplete = rowsReady && read.complete;
 		if (!indexComplete) healLater(c);
 
-		type VideoType = z.infer<typeof BusinessVideo>;
+		type VideoType = z.infer<typeof BusinessVideo> & Pick<MediaVideo, 'r2'>;
 		const repository = new R2Repository<VideoType>(c.env.videos);
 		const page = ids.slice(0, limit);
 		const loaded = await Promise.all(page.map((id) => repository.getObject(id)));
 		timer.mark("r2", `${page.length} video records, in parallel`);
-		const premieres = await premiereTimes(c.env as never, loaded);
-		const items = loaded
-			.filter((video): video is VideoType => !!video && !video.isDeleted)
-			.map((video) => ({ ...transformVideoToView(video), isDraft: video.isDraft === true, uploadStatus: video.uploadStatus, studioStatus: studioVideoStatus(video), failureKind: studioFailureKind(video), ...(video.processingIssue ? { processingIssue: { kind: video.processingIssue.kind, ...(isUploadIssueCode(video.processingIssue.code) ? { code: video.processingIssue.code } : {}) } } : {}), ...(premieres.get(video.id) ? { premiere: premieres.get(video.id) } : {}) }));
+		const videos = loaded.filter((video): video is VideoType => !!video && !video.isDeleted && video.channelId === params.id);
+		const [premieres, failures] = await Promise.all([
+			premiereTimes(c.env as never, loaded),
+			studioProcessingFailures(c.env, videos).catch((error) => {
+				logger.warn("[ChannelContent] Could not read processing failures", { channelId: params.id, error: String(error) });
+				return new Map();
+			}),
+		]);
+		const items = videos.map((video) => {
+			const status = studioVideoStatus(video);
+			const premiere = premieres.get(video.id);
+			return {
+				...transformVideoToView(video),
+				isDraft: video.isDraft === true,
+				uploadStatus: video.uploadStatus,
+				studioStatus: status,
+				studioTranscode: status === 'processing' ? studioTranscodeState(video) : undefined,
+				failureKind: status === 'failed' ? studioFailureKind(video) : null,
+				processingFailure: failures.get(video.id),
+				...(video.processingIssue && status !== 'processing' ? { processingIssue: {
+					kind: video.processingIssue.kind,
+					...(isUploadIssueCode(video.processingIssue.code) ? { code: video.processingIssue.code } : {}),
+				} } : {}),
+				...(premiere ? { premiere } : {}),
+			};
+		});
 
 		const closedReviews = new Set(loaded.filter((video) => video && hasClosedCaptionTitleReview(video as CaptionTitleReviewState)).map((video) => video!.id));
 		const candidates = items.filter((item) => item.studioStatus !== 'processing' && !closedReviews.has(item.id));

@@ -67,6 +67,7 @@ import {
 	type VideoVisibilityFields,
 	ingestTargets,
 	type VideoMediaProviders,
+	studioFailureKind,
 } from '@al-ummah/shared-types';
 import { queueReviewScan, reviewExtractionFor } from '../review/scan';
 import { getSecret } from '../env-helpers';
@@ -81,6 +82,8 @@ import { logger } from '../logger';
 import { transcodeCeilingOf } from '@al-ummah/shared-types';
 import { effectiveTranscodes } from './transcode-limit';
 import R2Repository from '../r2Repo';
+import { initialMedia } from './refs';
+import { bunnyRef } from './providers';
 import { bunnyDirectoryToken, signedBunnyUrl, tokenExpiry } from '../bunny-signing';
 
 type SecretLike = { get(): Promise<string> } | { text(): Promise<string> } | string;
@@ -293,7 +296,7 @@ export async function enqueueTranscode(
 	env: MediaEnv,
 	videoId: string,
 	reason: TranscodeJobMessage['reason'],
-	opts: { force?: boolean; onlyFailed?: boolean; now?: Date; uploaderId?: string } = {},
+	opts: { force?: boolean; onlyFailed?: boolean; now?: Date; uploaderId?: string; studioRetry?: { channelId: string; jobId?: string; dateModified?: string } } = {},
 ): Promise<{ queued: boolean; why?: string; jobId?: string }> {
 	try {
 		if (!env.TRANSCODE_QUEUE) return { queued: false, why: 'transcode queue not bound' };
@@ -313,25 +316,35 @@ export async function enqueueTranscode(
 		let message: TranscodeJobMessage | null = null;
 		let replacing = false;
 		let failedState: VideoR2State | undefined;
+		let studioState: RetryState | undefined;
 		let why: string | undefined;
 		await repo(env).updateObject(videoId, (video) => {
 			message = null;
 			replacing = false;
 			failedState = undefined;
+			studioState = undefined;
 			why = undefined;
-		const r2 = video.r2;
-		if (opts.onlyFailed && r2?.status !== 'failed') {
-			why = 'no longer failed';
-			return false;
-		}
-		if (opts.onlyFailed) {
+			const r2 = video.r2;
+			const studio = video as RetryState;
+			const expected = opts.studioRetry;
+			if (expected && (studio.channelId !== expected.channelId || studio.abandoned
+				|| studioFailureKind(studio) !== 'upload' || studio.dateModified !== expected.dateModified
+				|| r2?.jobId !== expected.jobId || r2?.status === 'queued' || r2?.status === 'transcoding' || r2?.status === 'ready')) {
+				why = 'no longer failed';
+				return false;
+			}
+			if (opts.onlyFailed && r2?.status !== 'failed') {
+				why = 'no longer failed';
+				return false;
+			}
+			if (opts.onlyFailed) {
 				if (!r2?.previous && (isSourceChangedError(r2?.error) || (video as SoleCopyVideo).processingIssue?.code)) {
 					why = 'a replacement source is needed';
 					return false;
 				}
 				failedState = r2;
 			}
-		if (r2 && !opts.force && (r2.status === 'queued' || r2.status === 'transcoding' || r2.status === 'ready')) {
+			if (r2 && !opts.force && (r2.status === 'queued' || r2.status === 'transcoding' || r2.status === 'ready')) {
 				why = `already ${r2.status}`;
 				return false;
 			}
@@ -342,6 +355,19 @@ export async function enqueueTranscode(
 			if (video.isDeleted) {
 				why = 'video is deleted';
 				return false;
+			}
+			if (expected) {
+				studioState = { ...studio };
+				const bunnyGuid = bunnyRef(studio);
+				const initial = initialMedia(['r2', 'bunny'], { videoId, bunnyGuid, now });
+				const providers = { ...initial.providers, ...studio.media?.providers };
+				if (providers.r2) providers.r2 = { ...providers.r2 };
+				if (providers.bunny) providers.bunny = { ...providers.bunny, status: 'failed' };
+				studio.media = { ...studio.media, providers };
+				studio.uploadStatus = 'processing';
+				if (studio.processingStatus === 'failed') delete studio.processingStatus;
+				delete studio.processingIssue;
+				studio.dateModified = now.toISOString();
 			}
 			const previous = r2?.status === 'ready'
 				? { rev: r2.rev, access: r2.access, result: r2.result, readyAt: r2.readyAt, moving: r2.moving }
@@ -373,7 +399,7 @@ export async function enqueueTranscode(
 				...(previous ? { previous } : {}),
 				...(r2?.retired?.length ? { retired: r2.retired } : {}),
 			};
-			if (previous) refreshR2Provider(video);
+			if (previous || expected) refreshR2Provider(video);
 			message = job;
 			replacing = !!previous;
 			return true;
@@ -383,7 +409,19 @@ export async function enqueueTranscode(
 		try {
 			await env.TRANSCODE_QUEUE.send(sent);
 		} catch (error) {
-			if (failedState) {
+			if (studioState) {
+				const prior: RetryState = studioState;
+				await repo(env).updateObject(videoId, (video) => {
+					if (video.r2?.jobId !== sent.jobId || video.r2.status !== 'queued') return false;
+					const studio = video as RetryState;
+					studio.r2 = prior.r2;
+					studio.media = prior.media;
+					studio.uploadStatus = prior.uploadStatus;
+					studio.processingStatus = prior.processingStatus;
+					studio.processingIssue = prior.processingIssue;
+					return true;
+				});
+			} else if (failedState) {
 				const failed = failedState;
 				await repo(env).updateObject(videoId, (video) => {
 					if (video.r2?.jobId !== sent.jobId || video.r2.status !== 'queued') return false;
@@ -396,7 +434,9 @@ export async function enqueueTranscode(
 			});
 			throw error;
 		}
-		await recordJob(env, await repo(env).getObject(videoId));
+		await repo(env).getObject(videoId).then((video) => recordJob(env, video)).catch((error) =>
+			logger.warn('[Media] Could not mirror the queued transcode', { videoId, error: String(error) }),
+		);
 		return { queued: true, jobId: sent.jobId };
 	} catch (error) {
 		logger.error('[Media] Could not queue the R2 transcode', { videoId, error: error instanceof Error ? error.message : String(error) });
@@ -501,7 +541,7 @@ export function failureDetails(ev: Pick<TranscodeJobEvent, 'videoId' | 'jobId' |
 	};
 }
 
-const needsActionKey = (videoId: string) => `media-transcode:${videoId}`;
+export const needsActionKey = (videoId: string) => `media-transcode:${videoId}`;
 
 /** An event from apps/media. Events of an older job are ignored. */
 /**
@@ -527,6 +567,12 @@ type SoleCopyVideo = MediaVideo & {
 	height?: number;
 	duration?: number;
 	publishedAt?: string;
+};
+
+type RetryState = SoleCopyVideo & {
+	channelId?: string;
+	abandoned?: unknown;
+	processingStatus?: string;
 };
 
 /** R2 is the copy that decides the video's state: Bunny holds none, or Bunny's failed. */
@@ -789,7 +835,7 @@ export async function applyJobEvent(
 			// The same bytes fail the same way
 			...(!saved.r2?.previous && (changed || issueCodeOf(ev).code)
 				? {}
-				: { retry: { kind: 'service' as const, service: 'api-videos', path: '/internal/media/retry', body: { ids: [ev.videoId], onlyFailed: true } }, retryLabel: 'Transcode again' }),
+				: { retry: { kind: 'service' as const, service: 'api-videos', path: '/internal/media/retry', body: { videoId: ev.videoId, onlyFailed: true } }, retryLabel: 'Transcode again' }),
 			extra: details.extra,
 		});
 	}
@@ -1093,7 +1139,7 @@ export async function forgetVideoMedia(env: MediaEnv, videoId: string): Promise<
 	await closeOriginal(env as never, videoId);
 	const db = (env as { SEARCH_DB?: D1Database }).SEARCH_DB;
 	if (!db) return;
-	await db.batch(['media_r2_verified', 'media_bunny_removals', 'media_backfill_items'].map((table) => db.prepare(`DELETE FROM ${table} WHERE video_id = ?1`).bind(videoId)));
+	await db.batch(['media_r2_verified', 'media_bunny_removals', 'media_backfill_items', 'studio_reprocess_attempts'].map((table) => db.prepare(`DELETE FROM ${table} WHERE video_id = ?1`).bind(videoId)));
 }
 
 /** Every rendition of a video, both buckets, purged from the CDN; the original stays. Idempotent. */
@@ -1349,7 +1395,7 @@ export function stuckJobNotice(video: Pick<MediaVideo, 'id' | 'r2'>, now: number
 		itemType: 'video' as const,
 		itemId: video.id,
 		itemUrl: `/videos/${video.id}`,
-		retry: { kind: 'service' as const, service: 'api-videos', path: '/internal/media/retry', body: { ids: [video.id] } },
+		retry: { kind: 'service' as const, service: 'api-videos', path: '/internal/media/retry', body: { videoId: video.id } },
 		retryLabel: 'Transcode again',
 		extra: { status: r2.status, jobId: r2.jobId, minutes },
 	};

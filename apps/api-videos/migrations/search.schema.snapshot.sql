@@ -91,6 +91,7 @@
 --   apps/api-videos/migrations/search/0137_telemetry_dedupe.sql
 --   apps/api-videos/migrations/search/0138_qaf_sources.sql
 --   apps/api-videos/migrations/search/0139_caption_translation_review_count.sql
+--   apps/api-videos/migrations/search/0140_studio_reprocess.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -230,6 +231,7 @@ CREATE TABLE social_spend (month TEXT NOT NULL, network TEXT NOT NULL, cost_micr
 CREATE TABLE social_templates (channel_id TEXT NOT NULL, event TEXT NOT NULL, lang TEXT NOT NULL, body TEXT NOT NULL, updated_by TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (channel_id, event, lang));
 CREATE TABLE social_webhook_deliveries (id TEXT PRIMARY KEY, webhook_id TEXT NOT NULL, channel_id TEXT NOT NULL, event TEXT NOT NULL, entity_id TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, response_status INTEGER, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (webhook_id, event, entity_id));
 CREATE TABLE social_webhooks (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, url TEXT NOT NULL, secret_ciphertext TEXT NOT NULL, events TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, failure_count INTEGER NOT NULL DEFAULT 0, last_status TEXT, last_delivery_at INTEGER, created_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE studio_reprocess_attempts (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, video_id TEXT, actor_id TEXT, attempted_at INTEGER NOT NULL, outcome TEXT NOT NULL);
 CREATE TABLE support_adjustments (id TEXT PRIMARY KEY, lines TEXT NOT NULL, reason TEXT NOT NULL, proposed_by TEXT NOT NULL, approvals TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'posted', 'rejected')), entry_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE support_bank_statements (id TEXT PRIMARY KEY, date TEXT NOT NULL, account TEXT NOT NULL CHECK (account IN ('creator_funds')), currency TEXT NOT NULL, balance INTEGER NOT NULL, entered_by TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE support_checkouts (id TEXT PRIMARY KEY, supporter_user_id TEXT NOT NULL, channel_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('one_time', 'monthly')), collector TEXT NOT NULL, mode TEXT NOT NULL, checkout_ref TEXT, gift INTEGER NOT NULL CHECK (gift > 0), charged INTEGER NOT NULL CHECK (charged > 0), currency TEXT NOT NULL, supporter_covers_fees INTEGER NOT NULL DEFAULT 0 CHECK (supporter_covers_fees IN (0, 1)), anonymous INTEGER NOT NULL DEFAULT 0 CHECK (anonymous IN (0, 1)), message TEXT, consent_text TEXT, consent_at TEXT, status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'completed', 'expired')), created_at TEXT NOT NULL, completed_at TEXT) WITHOUT ROWID;
@@ -367,6 +369,7 @@ CREATE INDEX idx_content_ownership_public_views ON content_ownership (kind, view
 CREATE INDEX idx_content_ownership_unfinished ON content_ownership (upload_status, created_at DESC, id) WHERE kind = 'video' AND is_deleted = 0 AND upload_status <> 'ready';
 CREATE INDEX idx_content_ownership_upload ON content_ownership (kind, upload_status, id);
 CREATE INDEX idx_content_ownership_upload_created ON content_ownership (kind, upload_status, is_deleted, COALESCE(created_at, 0), id);
+CREATE INDEX idx_studio_failed_channel_video ON content_ownership (channel_id, id) WHERE kind = 'video' AND is_deleted = 0 AND studio_status = 'failed';
 CREATE INDEX idx_creator_tier_assignments_tier ON creator_tier_assignments (tier_id);
 CREATE INDEX idx_creator_tier_changes_user ON creator_tier_changes (user_id, created_at);
 CREATE INDEX idx_creator_tiers_deleted ON creator_tiers (deleted_at) WHERE deleted_at IS NOT NULL;
@@ -452,6 +455,10 @@ CREATE INDEX idx_social_deliveries_status ON social_deliveries (status, updated_
 CREATE INDEX idx_social_pending_expires ON social_pending (expires_at);
 CREATE INDEX idx_social_webhook_deliveries_hook ON social_webhook_deliveries (webhook_id, created_at DESC);
 CREATE INDEX idx_social_webhooks_channel ON social_webhooks (channel_id);
+CREATE INDEX idx_studio_reprocess_actor ON studio_reprocess_attempts (actor_id);
+CREATE INDEX idx_studio_reprocess_channel ON studio_reprocess_attempts (channel_id, attempted_at) WHERE outcome IN ('reserved', 'queued');
+CREATE INDEX idx_studio_reprocess_video ON studio_reprocess_attempts (video_id, attempted_at) WHERE outcome IN ('reserved', 'queued');
+CREATE INDEX idx_studio_reprocess_video_history ON studio_reprocess_attempts (video_id);
 CREATE INDEX idx_support_adjustments_status ON support_adjustments (status, created_at);
 CREATE UNIQUE INDEX idx_support_bank_day ON support_bank_statements (account, date, currency);
 CREATE INDEX idx_support_checkouts_ref ON support_checkouts (collector, mode, checkout_ref);

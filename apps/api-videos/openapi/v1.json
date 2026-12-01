@@ -9168,6 +9168,265 @@
         }
       }
     },
+    "/api/v1/channels/{id}/content/reprocess": {
+      "post": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Process this channel's failed videos again from their stored originals",
+        "description": "Requires the channel video.upload permission. Pass one videoId, or all: true to visit every failed video in bounded pages. Follow the returned cursor until it is null. Each result reports whether it queued, is cooling down, needs a new upload, or reached a retry limit and was flagged for staff. The transcode queue controls concurrency.",
+        "operationId": "post_ChannelReprocess",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "videoId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9_-]+$"
+                      }
+                    },
+                    "required": [
+                      "videoId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "all": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      },
+                      "cursor": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9_-]+$"
+                      }
+                    },
+                    "required": [
+                      "all"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Recovery outcome for each attempted video",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "results": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "videoId": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "pattern": "^[A-Za-z0-9_-]+$"
+                              },
+                              "outcome": {
+                                "type": "string",
+                                "enum": [
+                                  "queued",
+                                  "cooldown",
+                                  "team_review",
+                                  "upload_again",
+                                  "skipped",
+                                  "unavailable"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "videoId",
+                              "outcome"
+                            ]
+                          }
+                        },
+                        "cursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "results",
+                        "cursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No permission to upload or manage the channel’s videos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Channel not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Processing is temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/channels/{id}/content/summary": {
       "get": {
         "tags": [
@@ -51050,6 +51309,73 @@
                           "isPinned"
                         ]
                       }
+                    },
+                    "studioStatus": {
+                      "type": "string",
+                      "enum": [
+                        "published",
+                        "scheduled",
+                        "drafts",
+                        "processing",
+                        "in_review",
+                        "not_approved",
+                        "failed"
+                      ],
+                      "description": "Channel members' editor view status"
+                    },
+                    "studioTranscode": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "transcoding"
+                      ],
+                      "description": "Active transcode state in the channel member’s editor view"
+                    },
+                    "processingFailure": {
+                      "type": "object",
+                      "properties": {
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "audio_only",
+                            "half_written",
+                            "unreadable",
+                            "colour_unsupported",
+                            "source_changed",
+                            "source_missing",
+                            "upload_missing",
+                            "container_start_failed",
+                            "capacity_full",
+                            "container_refused",
+                            "source_not_ready",
+                            "launch_lost",
+                            "container_stopped",
+                            "container_restarted",
+                            "attempt_timeout",
+                            "container_silent",
+                            "upload_failed",
+                            "start_failed",
+                            "stalled",
+                            "no_video_stream",
+                            "encode_failed",
+                            "bunny_failed",
+                            "unknown"
+                          ]
+                        },
+                        "recovery": {
+                          "type": "string",
+                          "enum": [
+                            "process_again",
+                            "upload_again",
+                            "contact_team"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "reason",
+                        "recovery"
+                      ],
+                      "description": "Channel members' editor view recovery options after a processing failure"
                     }
                   },
                   "required": [

@@ -1,6 +1,6 @@
 /** The Videos tab's filters in the URL, and what each row can do (spec §4.4.1). */
 
-import type { StudioVideoStatus } from '@al-ummah/shared-types';
+import type { StudioProcessingFailure, StudioVideoStatus } from '@al-ummah/shared-types';
 import { can, type StudioRole } from './permissions';
 
 /** POST /api/videos/bulk-* takes at most this many. */
@@ -65,13 +65,13 @@ export function videosQueryString(query: VideosQuery): string {
   return params.toString();
 }
 
-export type VideoRowAction = 'edit' | 'view' | 'analytics' | 'copyLink' | 'schedule' | 'reschedule' | 'publishNow' | 'cancelSchedule' | 'retryUpload' | 'retryPublish' | 'appeal' | 'resubmit' | 'delete';
+export type VideoRowAction = 'edit' | 'view' | 'analytics' | 'copyLink' | 'schedule' | 'reschedule' | 'publishNow' | 'cancelSchedule' | 'retryUpload' | 'processAgain' | 'retryPublish' | 'appeal' | 'resubmit' | 'delete';
 
 /**
  * Row actions in display order. The server still decides, per video. `uploadOn` is features.upload
  * for the channel: without it a failed upload offers no Upload again (hidden when off).
  */
-export function rowActions(status: VideosStatus, role: StudioRole, isPublic = false, failure: 'upload' | 'publish' | null = null, appealUsed = false, uploadOn = true, held = false): VideoRowAction[] {
+export function rowActions(status: VideosStatus, role: StudioRole, isPublic = false, failure: 'upload' | 'publish' | null = null, appealUsed = false, uploadOn = true, held = false, recovery?: StudioProcessingFailure['recovery']): VideoRowAction[] {
   const edit: VideoRowAction[] = can(role, 'video.edit') ? ['edit'] : [];
   const schedule = can(role, 'video.schedule');
   const remove: VideoRowAction[] = can(role, 'video.delete') ? ['delete'] : [];
@@ -84,7 +84,12 @@ export function rowActions(status: VideosStatus, role: StudioRole, isPublic = fa
     case 'drafts':
       return [...edit, ...(schedule ? ['publishNow' as const, 'schedule' as const] : []), ...remove];
     case 'failed': {
-      const retry: VideoRowAction[] = failure === 'publish' ? (schedule ? ['retryPublish'] : []) : can(role, 'video.upload') && uploadOn ? ['retryUpload'] : [];
+      const retry: VideoRowAction[] = [];
+      if (failure === 'publish' && schedule) retry.push('retryPublish');
+      if (failure === 'upload' && can(role, 'video.upload')) {
+        if (recovery === 'process_again') retry.push('processAgain');
+        if (recovery === 'upload_again' && uploadOn) retry.push('retryUpload');
+      }
       return [...retry, ...edit, ...remove];
     }
     case 'processing':

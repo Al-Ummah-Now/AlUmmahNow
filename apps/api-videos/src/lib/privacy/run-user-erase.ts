@@ -25,6 +25,7 @@
  * when the operation budget runs out. When the index is incomplete the step
  * throws, so the job is retried with backoff rather than falling back to a scan.
  */
+import { anonymizeStudioRetries } from '../media/studio-reprocess';
 import { eraseTierHistory } from '../tierChanges';
 import { eraseCreatorTermsAcceptance } from '../creatorTerms';
 import { postLocationKey } from '../community-posts';
@@ -291,6 +292,8 @@ export async function eraseRunUserData(
 			// Tier requests (name, about), tier changes, and creator Terms acceptance
 			await eraseTierHistory(db as unknown as D1Database, userId);
 			await eraseCreatorTermsAcceptance(db as unknown as D1Database, userId);
+			budget.spend();
+			await anonymizeStudioRetries(db as unknown as D1Database, userId);
 			// Move from YouTube: imports, snapshots, consents, staged captions (Google token revoked)
 			budget.spend(2);
 			await eraseYoutubeImports(db, env as never, userId);

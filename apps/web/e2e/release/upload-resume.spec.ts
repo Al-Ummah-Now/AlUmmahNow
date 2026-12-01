@@ -389,8 +389,7 @@ test.describe('Release: uploads resume', () => {
       await page.goto(`${target().web}/en/studio/${u.channelId}/content/videos?status=failed`);
       const row = page.getByTestId('studio-video-row').filter({ hasText: title });
       await expect(row).toBeVisible({ timeout: 60000 });
-      await row.getByTestId('studio-video-actions').click();
-      const reupload = page.getByTestId('studio-video-action-retryUpload');
+      const reupload = row.getByTestId('studio-video-action-retryUpload');
       await expect(reupload).toHaveAttribute('href', new RegExp(`resume=${videoId}.*channel=${u.channelId}`));
       await reupload.click();
       await expect(page.getByTestId('upload-reupload-banner')).toHaveAttribute('data-video-id', videoId, { timeout: 30000 });

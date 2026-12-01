@@ -512,7 +512,7 @@ describe('access follows visibility', () => {
 		assert.equal(n.key, `media-transcode:${ID}`);
 		assert.match(n.title, /stuck queued/);
 		assert.equal(n.extra.minutes, 75);
-		assert.deepEqual(n.retry, { kind: 'service', service: 'api-videos', path: '/internal/media/retry', body: { ids: [ID] } });
+		assert.deepEqual(n.retry, { kind: 'service', service: 'api-videos', path: '/internal/media/retry', body: { videoId: ID } });
 		const t = stuckJobNotice({ id: ID, r2: { status: 'transcoding', jobId: 'job-9', rev: 'r', access: 'pub', attempts: 1, queuedAt: '2026-11-14T18:00:00Z', startedAt: '2026-11-14T20:00:00Z' } as never }, now);
 		assert.equal(t.extra.minutes, 420);
 	});

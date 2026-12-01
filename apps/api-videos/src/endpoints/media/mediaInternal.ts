@@ -46,6 +46,7 @@ import { setVideoOverride } from '../../lib/media/video-override';
 import { createBackfillInternalRouter } from './backfillInternal';
 import type { LibraryHints } from '../../lib/bunny/libraries';
 import { apiError } from '../../lib/api-error';
+import { retryStudioVideoAsAdmin } from '../../lib/media/studio-reprocess';
 import { readVideoFailures } from '../../lib/media/failures';
 import { readTroubleshootJobs, type TroubleshootEnv } from '../../lib/media/troubleshoot';
 import { createJob, getJob, retryJob, type JobEnv } from '../../lib/admin/jobs';
@@ -160,7 +161,10 @@ const Mp4Event = z.object({
 }).refine((event) => event.type !== 'ready' || !!event.mp4);
 const Actor = z.object({ actorId: RecordId });
 const IdInput = z.object({ videoId: VideoId });
-const Retry = z.object({ ids: z.array(VideoId).min(1).max(MAX_IDS), onlyFailed: z.boolean().optional() });
+const Retry = z.union([
+	z.object({ ids: z.array(VideoId).min(1).max(MAX_IDS), onlyFailed: z.boolean().optional() }),
+	IdInput.extend({ onlyFailed: z.boolean().optional(), studioChannelId: RecordId.optional() }),
+]);
 const LegacyDelivery = Actor.extend({
 	mode: z.enum(['bunny', 'r2', 'split']).optional(), r2Percent: z.number().min(0).max(100).optional(),
 	assign: z.enum(['video', 'view']).optional(), transcode: z.boolean().optional(),
@@ -246,10 +250,14 @@ export function createMediaInternalRouter() {
 	app.post('/retry', async (c) => {
 		const parsed = Retry.safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success) return c.json({ success: false, error: 'Invalid video ids' }, 400);
-		const { ids, onlyFailed } = parsed.data;
+		const { onlyFailed } = parsed.data;
+		const ids = 'ids' in parsed.data ? parsed.data.ids : [parsed.data.videoId];
+		const studioChannelId = 'studioChannelId' in parsed.data ? parsed.data.studioChannelId : undefined;
 		const results = [];
 		for (const id of ids) {
-			const r = await enqueueTranscode(c.env, id, 'retry', { force: true, onlyFailed });
+			const r = studioChannelId
+				? await retryStudioVideoAsAdmin(c.env, studioChannelId, id)
+				: await enqueueTranscode(c.env, id, 'retry', { force: true, onlyFailed });
 			results.push({ videoId: id, ...r });
 			// Live admin view: the job is queued again
 			if (r.queued) pushMediaLive(c.env as never, c.executionCtx as never, await new R2Repository<MediaVideo>(c.env.videos).getObject(id));

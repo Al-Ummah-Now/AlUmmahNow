@@ -254,6 +254,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/release/studio-home.spec.ts': { placement: 'local', reason: 'redirects into Studio, soft delete/restore' },
   'apps/web/e2e/release/studio-list-speed.spec.ts': { placement: 'local', reason: 'client-cache back navigation timing', load: true },
   'apps/web/e2e/release/studio-bulk-caption-titles.spec.ts': { placement: 'local', reason: 'seeded caption title review, jobs, and per-video undo' },
+  'apps/web/e2e/release/studio-reprocess.spec.ts': { placement: 'local', reason: 'stored originals, fake transcode events and retry admission clock' },
   'apps/web/e2e/release/studio-video-editor.spec.ts': { placement: 'local', reason: 'editor 404 for foreign video' },
   'apps/web/e2e/release/studio-videos.spec.ts': { placement: 'local', reason: 'Studio Videos statuses, filters, phone layout' },
   'apps/web/e2e/release/subscribe-no-channel.spec.ts': { placement: 'local', reason: 'a viewer without a channel subscribes on the watch and channel pages (en/ar), sees it in Subscriptions, unsubscribes; own creator/video/viewer' },
