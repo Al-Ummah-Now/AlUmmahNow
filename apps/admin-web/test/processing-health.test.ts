@@ -1,5 +1,5 @@
 /**
- * Processing / Errors pages (incident 2026-11-10): labels for every
+ * Media pipeline › Processing / Errors pages (incident 2026-11-10): labels for every
  * state in both languages, filter parsing and the role gate.
  */
 import { describe, it } from 'node:test';

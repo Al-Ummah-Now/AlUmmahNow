@@ -3,7 +3,7 @@
 /**
  * Media repair on the Videos pages: Sync from Bunny, Retry processing (an R2 failure transcodes again) and Mark
  * failed, for the selected videos (bulk bar on /videos) or one video
- * (/videos/[id]). They use the Processing actions (admin-api
+ * (/videos/[id]). They use the Media pipeline › Processing actions (admin-api
  * /api/processing, audited there), so the same repair is available wherever
  * an admin finds the video. Admins and super admins only (videos:manage).
  */

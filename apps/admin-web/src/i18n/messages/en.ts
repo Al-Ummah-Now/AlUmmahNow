@@ -948,7 +948,7 @@ const en = {
     retry: 'Retry thumbnail choices',
   },
   processing: {
-    title: 'Processing',
+    title: 'Videos not ready or failed',
     subtitle: 'Videos that are not ready, were flagged, or failed on Bunny or on R2, with why and what to do. A video whose R2 copy failed can still play from Bunny.',
     noAccess: 'You need the videos processing permission to open this page.',
     loadFailed: 'Could not load processing status. Try again.',
