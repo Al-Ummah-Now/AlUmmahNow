@@ -25,6 +25,8 @@ const originalManifestKey = (id: string) => `src/${id}/manifest.json`;
 const superToken = () => readTokens().superadmin;
 let channelId = '';
 const ids = { queued: '', waiting: '', noFile: '' };
+/** The records as initiate made them: put back before the delete, so it removes their Bunny copies too */
+const originals: Record<string, Record<string, unknown>> = {};
 
 async function videosApi(path: string, init: RequestInit = {}): Promise<{ status: number; body: Record<string, unknown> }> {
   const res = await fetch(`${VIDEOS_API_URL}${path}`, {
@@ -49,6 +51,7 @@ async function record(id: string): Promise<Record<string, unknown>> {
 async function failTranscode(id: string) {
   const at = new Date(Date.now() - 60 * 60_000).toISOString();
   const video = await record(id);
+  originals[id] = video;
   const res = await stackR2('PUT', 'videos', id, {
     ...video,
     uploadStatus: 'failed',
@@ -100,12 +103,17 @@ test.describe('processing retry', () => {
     }
     await failTranscode(ids.queued);
     await failTranscode(ids.noFile);
+    // The stack's initiate already marks the upload as started: this one never got a byte
+    const waiting = await record(ids.waiting);
+    originals[ids.waiting] = waiting;
+    expect((await stackR2('PUT', 'videos', ids.waiting, { ...waiting, uploadStatus: 'initiated' })).ok).toBe(true);
     // The kept original the transcoder reads (docs/media-delivery/ORIGINALS.md): only its manifest is looked at
     expect((await stackR2('PUT', ORIGINALS, originalManifestKey(ids.queued), { videoId: ids.queued, parts: [] })).ok).toBe(true);
   });
 
   test.afterAll(async () => {
     if (ids.queued) await stackR2('DELETE', ORIGINALS, originalManifestKey(ids.queued)).catch(() => undefined);
+    for (const [id, video] of Object.entries(originals)) await stackR2('PUT', 'videos', id, video).catch(() => undefined);
     for (const id of Object.values(ids)) if (id) await videosApi(`/api/videos/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { channelId } }).catch(() => undefined);
     if (channelId) await adminApi(`/api/content/channels/${encodeURIComponent(channelId)}`, { method: 'DELETE', token: superToken() }).catch(() => undefined);
   });
