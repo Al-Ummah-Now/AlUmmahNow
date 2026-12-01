@@ -360,7 +360,8 @@ async function incidentQueue(): Promise<void> {
 			LEFT JOIN content_ownership v ON v.kind = 'video' AND v.id = w.value`, params: [JSON.stringify(ids)] },
 		{ sql: `SELECT status, COUNT(*) AS n, MIN(queued_at) AS oldest_queued_at, MAX(queued_at) AS newest_queued_at,
 			MIN(updated_at) AS oldest_update FROM media_jobs WHERE status IN ('queued', 'transcoding') GROUP BY status` },
-		{ sql: `SELECT substr(ready_at, 1, 15) AS ten_minute_utc, COUNT(*) AS ready
+		{ sql: `SELECT substr(ready_at, 1, 15) AS ten_minute_utc, COUNT(*) AS ready,
+			ROUND(AVG((julianday(ready_at) - julianday(started_at))*1440), 1) AS mean_minutes
 			FROM media_jobs WHERE ready_at >= '2026-11-30T23:00:00' AND status = 'ready' GROUP BY 1 ORDER BY 1` },
 		{ sql: `SELECT video_id, status, queued_at, started_at, updated_at FROM media_jobs
 			WHERE status IN ('queued', 'transcoding') ORDER BY queued_at LIMIT 10` },
@@ -370,8 +371,11 @@ async function incidentQueue(): Promise<void> {
 		const result = await post(path, q);
 		p(result.ok ? JSON.stringify(result.body?.result?.[0]?.results ?? []) : errs(result));
 	}
+	const limit = await get(`/accounts/${account}/r2/buckets/global-settings/objects/ops%2Fmedia-transcode-limit.json`);
+	const range = limit.body?.result ?? limit.body;
+	p(JSON.stringify({ capacitySettingRead: limit.status, min: range?.min, max: range?.max }));
 	const samples = [
-		...ids.slice(0, 3),
+		...ids.filter((id: string) => /^(c27937ba|39663d7f|c92982dd)-/.test(id)),
 	];
 	for (const id of samples) {
 		const res = await get(`/accounts/${account}/r2/buckets/videos/objects/${id}`);
