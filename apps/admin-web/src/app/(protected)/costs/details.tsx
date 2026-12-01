@@ -2,9 +2,10 @@
  * Costs page details (server components):
  *
  * - Cloudflare, list price against billed (COST-GAPS, owner 2026-11-21): this month's usage per
- *   invoice line, the account's included usage and what Cloudflare bills past it, so the budget's
- *   Cloudflare figure reads like the invoice. The account is shared with other projects, so these
- *   are Al Ummah Now's lines only.
+ *   invoice line, every line of the bill (containers and Workers AI included, the $0.00 ones too),
+ *   grouped by product: ours, the whole account's (Billing Read) and the gap between them, how far
+ *   through the account-wide allowance the month is, and what Cloudflare bills past it.
+ * - Containers: the media transcoder per environment and application (CPU, memory, disk, egress).
  * - The biggest drivers (moved from Operations): each Cloudflare resource's month so far at list
  *   price, its idle floor, an open jump and its last 14 days.
  */
@@ -12,8 +13,8 @@ import Link from '@/components/AppLink';
 import { TruncatedName } from '@/components/TruncatedName';
 import type { Translator } from '@/i18n/translate';
 import { linkClass } from '@/components/ui';
-import { CF_METERS } from '@al-ummah/shared-types';
-import type { CostCloudflareLine, CostsDashboard } from '@/lib/api/costs-types';
+import { billLine, CF_METERS, CF_PRODUCT_METERS, type CfMeterKey } from '@al-ummah/shared-types';
+import type { CostCloudflareLine, CostContainerApp, CostsDashboard } from '@/lib/api/costs-types';
 import type { OpsFormats } from '../operations/model';
 import { sectionNote, sectionTitle, TREND_COLOR } from './sections';
 
@@ -24,22 +25,34 @@ interface Common {
 
 const th = 'px-3 py-2 font-medium whitespace-nowrap';
 
-/** A meter's usage in its own unit: GB-months for storage, hours for Browser Run, else a count. */
-function usage(line: CostCloudflareLine, value: number, t: Translator, f: OpsFormats): string {
-  if (line.key.endsWith('_storage_gb')) return t('costs.cloudflare.gbMonths', { value: Math.abs(value) >= 1000 ? f.countNoun(value) : f.gb(value) });
+/** A meter's usage in its own unit: GB-months for storage, seconds for containers, hours for Browser Run, else a count. */
+export function usage(line: Pick<CostCloudflareLine, 'key'>, value: number, t: Translator, f: OpsFormats): string {
+  const k = line.key;
+  if (k.endsWith('_storage_gb')) return t('costs.cloudflare.gbMonths', { value: Math.abs(value) >= 1000 ? f.countNoun(value) : f.gb(value) });
+  // Egress in GB, a terabyte from 1,000 GB (the allowance reads "1 TB", as Cloudflare prices it)
+  if (k.startsWith('containers_egress_')) return Math.abs(value) >= 1000 ? t('costs.cloudflare.tb', { value: f.gb(value / 1000) }) : t('costs.cloudflare.gbAmount', { value: f.gb(value) });
+  if (k === 'containers_vcpu_s') return t('costs.cloudflare.vcpuSeconds', { value: f.countNoun(value) });
+  if (k === 'containers_memory_gib_s') return t('costs.cloudflare.gibSeconds', { value: f.countNoun(value) });
+  if (k === 'containers_disk_gb_s' || k === 'do_gb_seconds') return t('costs.cloudflare.gbSeconds', { value: f.countNoun(value) });
+  if (k === 'workers_ai_neurons') return t('costs.cloudflare.neurons', { value: f.countNoun(value) });
   // Hours agree with their number in Arabic («١٠ ساعات»)
-  if (line.key === 'browser_hours') return t('costs.cloudflare.hours', { count: Math.floor(value * 10) / 10 });
-  if (line.key === 'workers_cpu_ms') return t('costs.cloudflare.cpuMs', { value: f.countNoun(value) });
-  if (line.key === 'do_gb_seconds') return t('costs.cloudflare.gbSeconds', { value: f.countNoun(value) });
+  if (k === 'browser_hours') return t('costs.cloudflare.hours', { count: Math.floor(value * 10) / 10 });
+  if (k === 'workers_cpu_ms') return t('costs.cloudflare.cpuMs', { value: f.countNoun(value) });
   return f.count(value);
 }
 
-/** Why a line is $0 or carries a caveat: no source of ours, not billed, or estimated. */
+/** The allowance as the Included column shows it: per day for Workers AI, else the month's. */
+function allowance(line: CostCloudflareLine, t: Translator, f: OpsFormats): string {
+  if (line.perDay) return t('costs.cloudflare.perDay', { value: usage(line, CF_METERS[line.key]?.included ?? 0, t, f) });
+  return usage(line, line.included, t, f);
+}
+
+/** Why a line is $0 or carries a caveat: no source of ours, not billed, estimated, a daily allowance. */
 function lineNote(line: CostCloudflareLine, t: Translator, f: OpsFormats): string | null {
   if (!line.billed) return t('costs.cloudflare.notBilled');
   // The allowance as the Included column shows it, so the note and the row use one form
   if (line.source === 'none') return t(`costs.cloudflare.none.${line.key}` as never, { allowance: usage(line, line.included, t, f) } as never);
-  const notes = [line.source === 'estimated' ? t('costs.cloudflare.estimated') : null, wholeUnits(line, t, f)].filter(Boolean);
+  const notes = [line.source === 'estimated' ? t('costs.cloudflare.estimated') : null, line.perDay ? t('costs.cloudflare.perDayNote') : null, wholeUnits(line, t, f)].filter(Boolean);
   return notes.length ? notes.join(' ') : null;
 }
 
@@ -49,7 +62,7 @@ function lineNote(line: CostCloudflareLine, t: Translator, f: OpsFormats): strin
  */
 export function wholeUnits(line: CostCloudflareLine, t: Translator, f: OpsFormats): string | null {
   const meter = CF_METERS[line.key];
-  if (!meter || line.billable <= 0) return null;
+  if (!meter || line.billable <= 0 || meter.unit === 1) return null;
   const units = Math.ceil(line.billable / meter.unit - 1e-9);
   // Worth saying when it shows: billed above list, or charged for half again what was used past the
   // allowance (1.1K past 1M reads as "Used 1M, Included 1M" yet bills a whole million)
@@ -57,15 +70,97 @@ export function wholeUnits(line: CostCloudflareLine, t: Translator, f: OpsFormat
   return t('costs.cloudflare.wholeUnits', { billable: usage(line, line.billable, t, f), charged: usage(line, units * meter.unit, t, f) });
 }
 
+/** The products the invoice lines are grouped under, in the bill's order of weight; the rest under "Other". */
+const GROUPS = ['containers', 'workers', 'r2', 'queues', 'durable_objects', 'kv', 'd1', 'workers_ai'] as const;
+type Group = (typeof GROUPS)[number] | 'other';
+const groupOf = (key: CfMeterKey): Group => GROUPS.find((g) => (CF_PRODUCT_METERS[g] as readonly string[]).includes(key)) ?? 'other';
+
+export interface AllowanceUse {
+  /** How far through the month's included amount: the whole account's when known, else ours. */
+  share: number;
+  basis: 'account' | 'ours';
+}
+
+/** How far through its allowance a line is this month (the account's usage when Cloudflare gave it: the allowance is the account's). */
+export function allowanceUse(line: CostCloudflareLine): AllowanceUse | null {
+  if (line.included <= 0) return null;
+  const account = typeof line.account === 'number' ? line.account : null;
+  return { share: Math.max(0, (account ?? line.used) / line.included), basis: account !== null ? 'account' : 'ours' };
+}
+
+/** The whole account's figure and, beside it, the other projects' part (account − ours). */
+function AccountCell({ line, t, f }: Common & { line: CostCloudflareLine }) {
+  if (typeof line.account !== 'number') return <span className="text-fg-muted">—</span>;
+  const gap = line.account - line.used;
+  const tiny = Math.abs(gap) <= Math.max(1e-6, line.account * 0.0005);
+  return (
+    <>
+      <span className="block tabular-nums text-fg">{usage(line, line.account, t, f)}</span>
+      <span className="block text-xs text-fg-muted" data-testid="costs-cf-gap">
+        {tiny ? t('costs.cloudflare.gapNone') : gap > 0 ? t('costs.cloudflare.gapOthers', { value: usage(line, gap, t, f) }) : t('costs.cloudflare.gapAbove', { value: usage(line, -gap, t, f) })}
+      </span>
+    </>
+  );
+}
+
+/** The allowance, a bar of how much of it the month used, and that share in words. */
+function IncludedCell({ line, t, f, align = 'end' }: Common & { line: CostCloudflareLine; align?: 'end' | 'start' }) {
+  const use = allowanceUse(line);
+  const past = use ? Math.min(1, use.share) : 1;
+  const over = use ? use.share > 1 : false;
+  return (
+    <>
+      <span className="block tabular-nums text-fg-muted">{allowance(line, t, f)}</span>
+      {/* How much of the allowance is used: past it, the meter bills */}
+      <span className={`cost-bar-track mt-1 block h-1 w-20 overflow-hidden ${align === 'end' ? 'ms-auto' : ''}`} aria-hidden="true">
+        <span className="block h-full" style={{ width: `${past * 100}%`, background: over ? 'var(--danger-fg)' : past >= 0.8 ? 'var(--warning-fg)' : 'var(--success-fg)' }} />
+      </span>
+      {use && (
+        <span className={`mt-0.5 block text-xs tabular-nums ${over ? 'text-danger-fg' : use.share >= 0.8 ? 'text-warning-fg' : 'text-fg-muted'}`} data-testid="costs-cf-allowance" data-basis={use.basis}>
+          {t(use.basis === 'account' ? 'costs.cloudflare.usedShareAccount' : 'costs.cloudflare.usedShareOurs', { value: f.percent(Math.floor(use.share * 1000) / 1000) })}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Whether the whole account's figures are in, and if not why: said plainly, never hidden. */
+function AccountNotice({ d, t, f }: Common & { d: CostsDashboard }) {
+  const a = d.cloudflare.account;
+  const access = a?.access ?? 'unknown';
+  if (access === 'ok') {
+    return (
+      <p className="mt-2 text-sm text-fg-muted" data-testid="costs-cf-account" data-access="ok">
+        {a?.at ? t('costs.cloudflare.accountAsOf', { time: f.time(a.at) }) : t('costs.cloudflare.accountOk')}
+      </p>
+    );
+  }
+  return (
+    <p className="cost-note mt-2 px-4 py-3 text-sm text-fg" data-tone="warning" data-testid="costs-cf-account" data-access={access}>
+      {t(access === 'no_billing_read' ? 'costs.cloudflare.accountNoAccess' : 'costs.cloudflare.accountUnknown')}
+    </p>
+  );
+}
+
 export function CloudflarePanel({ d, t, f }: Common & { d: CostsDashboard }) {
   const cf = d.cloudflare;
-  const lines = [...cf.lines].sort((a, b) => b.cost - a.cost || b.listCost - a.listCost || Number(a.source === 'none') - Number(b.source === 'none'));
+  const order = (a: CostCloudflareLine, b: CostCloudflareLine) =>
+    b.cost - a.cost || b.listCost - a.listCost || Number(a.source === 'none') - Number(b.source === 'none') || (b.account ?? b.used) / (b.included || 1) - (a.account ?? a.used) / (a.included || 1);
+  const groups = [...GROUPS, 'other' as const]
+    .map((g) => ({ group: g, lines: cf.lines.filter((l) => groupOf(l.key) === g).sort(order) }))
+    .filter((g) => g.lines.length > 0)
+    .map((g) => ({ ...g, cost: g.lines.reduce((sum, l) => sum + l.cost, 0) }));
+  const groupName = (g: Group) => (g === 'other' ? t('costs.cloudflare.groupOther') : t(`costs.products.${g}`));
+  // The whole account at the same billed rates, when Cloudflare gave its usage
+  const hasAccount = cf.account?.access === 'ok' && cf.lines.some((l) => typeof l.account === 'number');
+  const accountBilled = hasAccount ? Math.round(cf.lines.reduce((sum, l) => sum + (typeof l.account === 'number' ? billLine(l.key, l.account).cost : 0), 0) * 100) / 100 : null;
   return (
+    <>
     <section id="cloudflare" className="cost-panel min-w-0 scroll-mt-6 p-5 sm:p-6" aria-labelledby="costs-cf-title" data-testid="costs-cloudflare">
       <h2 id="costs-cf-title" className={sectionTitle}>{t('costs.cloudflare.title')}</h2>
       <p className={sectionNote}>{t('costs.cloudflare.note')}</p>
 
-      <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <dl className={`mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 ${accountBilled !== null ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}>
         <div className="cost-tile p-4">
           <dt className="text-sm text-fg-muted">{t('costs.cloudflare.billedMtd')}</dt>
           <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid="costs-cf-billed">{f.usd(cf.billedMtd)}</dd>
@@ -81,72 +176,200 @@ export function CloudflarePanel({ d, t, f }: Common & { d: CostsDashboard }) {
           <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid="costs-cf-projected">{f.usd(cf.billedProjected)}</dd>
           <dd className="mt-1 text-xs text-fg-muted">{t('costs.cloudflare.projectedSub')}</dd>
         </div>
+        {accountBilled !== null && (
+          <div className="cost-tile p-4">
+            <dt className="text-sm text-fg-muted">{t('costs.cloudflare.accountBilled')}</dt>
+            <dd className="mt-1 text-2xl font-semibold text-fg tabular-nums" data-testid="costs-cf-account-billed">{f.usd(accountBilled)}</dd>
+            <dd className="mt-1 text-xs text-fg-muted">{t('costs.cloudflare.accountBilledSub', { value: f.usd(Math.max(0, accountBilled - cf.billedMtd)) })}</dd>
+          </div>
+        )}
       </dl>
 
       <p className="cost-note mt-4 px-4 py-3 text-sm text-fg" data-testid="costs-cf-shared">{t('costs.cloudflare.shared')}</p>
+      <AccountNotice d={d} t={t} f={f} />
 
-      {/* Phones: one card per line */}
-      <ul className="mt-4 space-y-2 sm:hidden" data-testid="costs-cf-cards">
-        {lines.map((l) => {
-          const note = lineNote(l, t, f);
-          return (
-            <li key={l.key} className="cost-tile p-3" data-meter={l.key}>
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="font-medium text-fg"><bdi>{t(`costs.cloudflare.meters.${l.key}`)}</bdi></span>
-                <span className="font-semibold text-fg tabular-nums">{f.usd(l.cost)}</span>
-              </div>
-              <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                <div><dt className="text-fg-muted">{t('costs.cloudflare.used')}</dt><dd className="text-fg tabular-nums">{usage(l, l.used, t, f)}</dd></div>
-                <div><dt className="text-fg-muted">{t('costs.cloudflare.included')}</dt><dd className="text-fg tabular-nums">{usage(l, l.included, t, f)}</dd></div>
-                <div><dt className="text-fg-muted">{t('costs.cloudflare.list')}</dt><dd className="text-fg tabular-nums">{f.usd(l.listCost)}</dd></div>
-                <div><dt className="text-fg-muted">{t('costs.cloudflare.projected')}</dt><dd className="text-fg tabular-nums">{f.usd(l.projectedCost)}</dd></div>
-              </dl>
-              {note && <p className="mt-2 text-xs text-balance text-fg-muted">{note}</p>}
-            </li>
-          );
-        })}
-      </ul>
+      {/* Phones: one card per line, under its product */}
+      <div className="mt-4 space-y-4 sm:hidden" data-testid="costs-cf-cards">
+        {groups.map((g) => (
+          <section key={g.group} aria-label={groupName(g.group)}>
+            <h3 className="flex items-baseline justify-between gap-3 text-sm font-semibold text-fg">
+              <bdi>{groupName(g.group)}</bdi>
+              <span className="tabular-nums">{f.usd(g.cost)}</span>
+            </h3>
+            <ul className="mt-2 space-y-2">
+              {g.lines.map((l) => {
+                const note = lineNote(l, t, f);
+                return (
+                  <li key={l.key} className="cost-tile p-3" data-meter={l.key}>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="font-medium text-fg"><bdi>{t(`costs.cloudflare.meters.${l.key}`)}</bdi></span>
+                      <span className="font-semibold text-fg tabular-nums">{f.usd(l.cost)}</span>
+                    </div>
+                    <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                      <div><dt className="text-fg-muted">{t('costs.cloudflare.used')}</dt><dd className="text-fg tabular-nums">{usage(l, l.used, t, f)}</dd></div>
+                      <div><dt className="text-fg-muted">{t('costs.cloudflare.account')}</dt><dd><AccountCell line={l} t={t} f={f} /></dd></div>
+                      <div><dt className="text-fg-muted">{t('costs.cloudflare.included')}</dt><dd><IncludedCell line={l} t={t} f={f} align="start" /></dd></div>
+                      <div><dt className="text-fg-muted">{t('costs.cloudflare.list')}</dt><dd className="text-fg tabular-nums">{f.usd(l.listCost)}</dd><dt className="mt-1 text-fg-muted">{t('costs.cloudflare.projected')}</dt><dd className="text-fg tabular-nums">{f.usd(l.projectedCost)}</dd></div>
+                    </dl>
+                    {note && <p className="mt-2 text-xs text-balance text-fg-muted">{note}</p>}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+      </div>
 
       <div className="relative -mx-3 mt-4 hidden overflow-x-auto sm:block focus:outline-none focus-visible:ring-2 focus-visible:ring-focus" tabIndex={0} role="region" aria-label={t('costs.cloudflare.title')}>
-        <table className="w-full min-w-[44rem] text-sm" data-testid="costs-cf-lines">
+        <table className="w-full min-w-[52rem] text-sm" data-testid="costs-cf-lines">
           <caption className="sr-only">{t('costs.cloudflare.title')}</caption>
           <thead>
             <tr className="text-fg-muted">
               <th scope="col" className={`${th} text-start`}>{t('costs.cloudflare.meter')}</th>
               <th scope="col" className={`${th} text-end`}>{t('costs.cloudflare.used')}</th>
+              <th scope="col" className={`${th} text-end`}>{t('costs.cloudflare.account')}</th>
               <th scope="col" className={`${th} text-end`}>{t('costs.cloudflare.included')}</th>
               <th scope="col" className={`${th} text-end`}>{t('costs.cloudflare.list')}</th>
               <th scope="col" className={`${th} text-end`}>{t('costs.cloudflare.billed')}</th>
               <th scope="col" className={`${th} text-end`}>{t('costs.cloudflare.projected')}</th>
             </tr>
           </thead>
-          <tbody>
-            {lines.map((l) => {
-              const note = lineNote(l, t, f);
-              const past = l.included > 0 ? Math.min(1, l.used / l.included) : 1;
-              return (
-                <tr key={l.key} className="border-t border-border" data-testid="costs-cf-line" data-meter={l.key} data-source={l.source}>
-                  <th scope="row" className="px-3 py-2.5 text-start font-normal">
-                    <span className="block font-medium text-fg"><bdi>{t(`costs.cloudflare.meters.${l.key}`)}</bdi></span>
-                    {note && <span className="block max-w-sm text-xs text-balance text-fg-muted">{note}</span>}
-                  </th>
-                  <td className="px-3 py-2.5 text-end tabular-nums text-fg">{usage(l, l.used, t, f)}</td>
-                  <td className="px-3 py-2.5 text-end">
-                    <span className="block tabular-nums text-fg-muted">{usage(l, l.included, t, f)}</span>
-                    {/* How much of the allowance is used: past it, the meter bills */}
-                    <span className="cost-bar-track ms-auto mt-1 block h-1 w-16 overflow-hidden" aria-hidden="true">
-                      <span className="block h-full" style={{ width: `${past * 100}%`, background: l.used > l.included ? 'var(--warning-fg)' : 'var(--success-fg)' }} />
-                    </span>
-                  </td>
-                  <td className="px-3 py-2.5 text-end tabular-nums text-fg-muted">{f.usd(l.listCost)}</td>
-                  <td className="px-3 py-2.5 text-end font-medium tabular-nums text-fg">{f.usd(l.cost)}</td>
-                  <td className="px-3 py-2.5 text-end tabular-nums text-fg-muted">{f.usd(l.projectedCost)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
+          {groups.map((g) => (
+            <tbody key={g.group} data-testid="costs-cf-group" data-group={g.group}>
+              <tr className="border-t border-border">
+                <th scope="colgroup" colSpan={5} className="px-3 pt-4 pb-1 text-start text-xs font-semibold tracking-wide text-fg-muted uppercase"><bdi>{groupName(g.group)}</bdi></th>
+                <td className="px-3 pt-4 pb-1 text-end text-xs font-semibold tabular-nums text-fg-muted">{f.usd(g.cost)}</td>
+                <td />
+              </tr>
+              {g.lines.map((l) => {
+                const note = lineNote(l, t, f);
+                return (
+                  <tr key={l.key} className="border-t border-border/60" data-testid="costs-cf-line" data-meter={l.key} data-source={l.source}>
+                    <th scope="row" className="px-3 py-2.5 text-start font-normal">
+                      <span className="block font-medium text-fg"><bdi>{t(`costs.cloudflare.meters.${l.key}`)}</bdi></span>
+                      {note && <span className="block max-w-sm text-xs text-balance text-fg-muted">{note}</span>}
+                    </th>
+                    <td className="px-3 py-2.5 text-end tabular-nums text-fg">{usage(l, l.used, t, f)}</td>
+                    <td className="px-3 py-2.5 text-end"><AccountCell line={l} t={t} f={f} /></td>
+                    <td className="px-3 py-2.5 text-end"><IncludedCell line={l} t={t} f={f} /></td>
+                    <td className="px-3 py-2.5 text-end tabular-nums text-fg-muted">{f.usd(l.listCost)}</td>
+                    <td className="px-3 py-2.5 text-end font-medium tabular-nums text-fg">{f.usd(l.cost)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums text-fg-muted">{f.usd(l.projectedCost)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          ))}
         </table>
       </div>
+
+      {(cf.account?.other.length ?? 0) > 0 && (
+        <div className="mt-4" data-testid="costs-cf-other">
+          <h3 className="text-sm font-semibold text-fg">{t('costs.cloudflare.otherTitle')}</h3>
+          <p className="mt-1 text-xs text-fg-muted">{t('costs.cloudflare.otherNote')}</p>
+          <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+            {cf.account!.other.map((o) => (
+              <li key={o.name} className="cost-tile flex items-baseline justify-between gap-3 px-3 py-2 text-sm">
+                <bdi className="min-w-0 text-fg">{o.name}</bdi>
+                <span className="shrink-0 tabular-nums text-fg-muted">{f.count(o.quantity)}{o.unit ? <> <bdi>{o.unit}</bdi></> : null}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+    <ContainersPanel d={d} t={t} f={f} />
+    </>
+  );
+}
+
+const ENVS = ['production', 'stage', 'qa'] as const;
+
+/** The media transcoder per environment and application: CPU, memory, disk and egress this month, at list price. */
+export function ContainersPanel({ d, t, f }: Common & { d: CostsDashboard }) {
+  const apps = d.containers?.apps ?? [];
+  const byEnv = ENVS.map((env) => ({ env, usd: apps.filter((a) => a.env === env).reduce((sum, a) => sum + a.listUsd, 0) }));
+  const gb = (v: number) => t('costs.cloudflare.gbAmount', { value: f.gb(v) });
+  const egressElsewhere = (a: CostContainerApp) => a.egressGb.oc_kr_tw + a.egressGb.other;
+  return (
+    <section id="containers" className="cost-panel min-w-0 scroll-mt-6 p-5 sm:p-6" aria-labelledby="costs-containers-title" data-testid="costs-containers">
+      <h2 id="costs-containers-title" className={sectionTitle}>{t('costs.containers.title')}</h2>
+      <p className={sectionNote}>{t('costs.containers.note')}</p>
+      {apps.length === 0 ? (
+        <p className="cost-tile mt-4 px-3 py-4 text-sm text-fg-muted" data-testid="costs-containers-empty">{t('costs.containers.empty')}</p>
+      ) : (
+        <>
+          <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {byEnv.map((e) => (
+              <div key={e.env} className="cost-tile p-4" data-testid="costs-containers-env" data-env={e.env}>
+                <dt className="inline-flex items-center gap-1.5 text-sm text-fg-muted">
+                  <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: TREND_COLOR[e.env] }} />
+                  {t(`costs.envs.${e.env}`)}
+                </dt>
+                <dd className="mt-1 text-xl font-semibold text-fg tabular-nums">{f.usd(e.usd)}</dd>
+              </div>
+            ))}
+          </dl>
+          <ul className="mt-4 space-y-3 sm:hidden" data-testid="costs-containers-cards">
+            {apps.map((a) => (
+              <li key={a.app} className="cost-tile p-3 text-sm" data-testid="costs-container-card" data-env={a.env}>
+                <p className="flex min-w-0 items-baseline justify-between gap-2 font-medium text-fg">
+                  <span className="min-w-0"><TruncatedName name={a.app} /></span>
+                  <span className="shrink-0 tabular-nums">{f.usd(a.listUsd)}</span>
+                </p>
+                <p className="mt-1 inline-flex items-center gap-1.5 text-fg-muted">
+                  <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: TREND_COLOR[a.env] }} />
+                  {t(`costs.envs.${a.env}`)}
+                </p>
+                <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                  <div><dt className="text-fg-muted">{t('costs.containers.cpu')}</dt><dd className="tabular-nums text-fg">{usage({ key: 'containers_vcpu_s' }, a.vcpuS, t, f)}</dd></div>
+                  <div><dt className="text-fg-muted">{t('costs.containers.memory')}</dt><dd className="tabular-nums text-fg">{usage({ key: 'containers_memory_gib_s' }, a.memoryGibS, t, f)}</dd></div>
+                  <div><dt className="text-fg-muted">{t('costs.containers.disk')}</dt><dd className="tabular-nums text-fg">{usage({ key: 'containers_disk_gb_s' }, a.diskGbS, t, f)}</dd></div>
+                  <div><dt className="text-fg-muted">{t('costs.containers.egressNaEu')}</dt><dd className="tabular-nums text-fg">{gb(a.egressGb.na_eu)}</dd></div>
+                  <div><dt className="text-fg-muted">{t('costs.containers.egressElsewhere')}</dt><dd className="tabular-nums text-fg">{gb(egressElsewhere(a))}</dd></div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+          <div className="relative -mx-3 mt-4 hidden overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:block" tabIndex={0} role="region" aria-label={t('costs.containers.title')}>
+            <table className="w-full min-w-[52rem] text-sm" data-testid="costs-containers-table">
+              <caption className="sr-only">{t('costs.containers.title')}</caption>
+              <thead>
+                <tr className="text-fg-muted">
+                  <th scope="col" className={`${th} text-start`}>{t('costs.containers.app')}</th>
+                  <th scope="col" className={`${th} text-start`}>{t('costs.drivers.env')}</th>
+                  <th scope="col" className={`${th} text-end`}>{t('costs.containers.cpu')}</th>
+                  <th scope="col" className={`${th} text-end`}>{t('costs.containers.memory')}</th>
+                  <th scope="col" className={`${th} text-end`}>{t('costs.containers.disk')}</th>
+                  <th scope="col" className={`${th} text-end`}>{t('costs.containers.egressNaEu')}</th>
+                  <th scope="col" className={`${th} text-end`}>{t('costs.containers.egressElsewhere')}</th>
+                  <th scope="col" className={`${th} text-end`}>{t('costs.cloudflare.list')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {apps.map((a) => (
+                  <tr key={a.app} className="border-t border-border" data-testid="costs-container-row" data-env={a.env}>
+                    <th scope="row" className="w-full max-w-0 px-3 py-2.5 text-start font-normal text-fg"><TruncatedName name={a.app} /></th>
+                    <td className="px-3 py-2.5">
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-fg-muted">
+                        <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: TREND_COLOR[a.env] }} />
+                        {t(`costs.envs.${a.env}`)}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{usage({ key: 'containers_vcpu_s' }, a.vcpuS, t, f)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{usage({ key: 'containers_memory_gib_s' }, a.memoryGibS, t, f)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{usage({ key: 'containers_disk_gb_s' }, a.diskGbS, t, f)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{gb(a.egressGb.na_eu)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{gb(egressElsewhere(a))}</td>
+                    <td className="px-3 py-2.5 text-end font-medium tabular-nums whitespace-nowrap text-fg">{f.usd(a.listUsd)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-xs text-balance text-fg-muted">{t('costs.containers.egressNote')}</p>
+        </>
+      )}
     </section>
   );
 }

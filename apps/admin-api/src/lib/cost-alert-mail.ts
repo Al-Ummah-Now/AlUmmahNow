@@ -10,7 +10,7 @@
  * - Failures worth retrying back off like contact mail; a final failure marks the row failed and
  *   is flagged on the Errors page with Retry ("cost-alert-email" in lib/errors-actions.ts).
  */
-import { COST_DIGEST_TIME_ZONE, formatDate, formatInteger, formatMoney, formatNumber, formatPercent, newErrorRef, scrubEvent, type CostAlertKind } from '@al-ummah/shared-types';
+import { COST_DIGEST_TIME_ZONE, type CfMeterKey, formatDate, formatInteger, formatMoney, formatNumber, formatPercent, newErrorRef, scrubEvent, type CostAlertKind } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { envTag, sendContactEmail, type RenderedEmail } from './contact-email';
 import { renderEmail, type EmailDoc } from './email/layout';
@@ -58,6 +58,36 @@ const PRODUCT_NAMES: Record<'en' | 'ar', Record<string, string>> = {
   en: { workers: 'Workers', d1: 'D1', kv: 'KV', r2: 'R2', queues: 'Queues', durable_objects: 'Durable Objects', containers: 'Containers', workers_ai: 'Workers AI', bunny: 'Bunny', resend: 'Resend', plan: 'Workers Paid plan' },
   ar: { workers: 'Workers', d1: 'D1', kv: 'KV', r2: 'R2', queues: 'الطوابير (Queues)', durable_objects: 'Durable Objects', containers: 'الحاويات (Containers)', workers_ai: 'Workers AI', bunny: 'Bunny', resend: 'Resend', plan: 'خطة Workers المدفوعة' },
 };
+/** Cloudflare invoice lines (packages/shared-types CF_METERS), as the Costs page names them. */
+export const METER_NAMES: Record<'en' | 'ar', Record<CfMeterKey, string>> = {
+  en: {
+    workers_requests: 'Workers requests', workers_cpu_ms: 'Workers CPU time', logs_events: 'Workers Logs events', logpush_requests: 'Logpush-enabled requests',
+    d1_rows_read: 'D1 rows read', d1_rows_written: 'D1 rows written', d1_storage_gb: 'D1 storage',
+    r2_class_a: 'R2 Class A operations', r2_class_b: 'R2 Class B operations', r2_storage_gb: 'R2 storage',
+    kv_reads: 'KV reads', kv_writes: 'KV writes', kv_deletes: 'KV deletes', kv_lists: 'KV lists', kv_storage_gb: 'KV storage',
+    queues_operations: 'Queues operations',
+    do_requests: 'Durable Objects requests', do_gb_seconds: 'Durable Objects duration', do_storage_reads: 'Durable Objects storage reads', do_storage_writes: 'Durable Objects storage writes',
+    do_storage_deletes: 'Durable Objects storage deletes', do_rows_read: 'Durable Objects rows read', do_rows_written: 'Durable Objects rows written', do_storage_gb: 'Durable Objects storage', do_sql_storage_gb: 'Durable Objects SQL storage',
+    containers_vcpu_s: 'Containers CPU', containers_memory_gib_s: 'Containers memory', containers_disk_gb_s: 'Containers disk',
+    containers_egress_na_eu_gb: 'Containers egress, North America and Europe', containers_egress_oc_kr_tw_gb: 'Containers egress, Oceania, Korea and Taiwan', containers_egress_other_gb: 'Containers egress, everywhere else',
+    workers_ai_neurons: 'Workers AI Neurons',
+    browser_hours: 'Browser Run', analytics_engine_writes: 'Analytics Engine writes', images_transformations: 'Images transformations', artifacts_operations: 'Artifacts operations',
+  },
+  ar: {
+    workers_requests: 'طلبات Workers', workers_cpu_ms: 'وقت معالج Workers', logs_events: 'أحداث Workers Logs', logpush_requests: 'الطلبات المفعَّل لها Logpush',
+    d1_rows_read: 'صفوف D1 المقروءة', d1_rows_written: 'صفوف D1 المكتوبة', d1_storage_gb: 'تخزين D1',
+    r2_class_a: 'عمليات R2 من الفئة A', r2_class_b: 'عمليات R2 من الفئة B', r2_storage_gb: 'تخزين R2',
+    kv_reads: 'قراءات KV', kv_writes: 'كتابات KV', kv_deletes: 'حذف KV', kv_lists: 'سرد KV', kv_storage_gb: 'تخزين KV',
+    queues_operations: 'عمليات الطوابير',
+    do_requests: 'طلبات Durable Objects', do_gb_seconds: 'مدة Durable Objects', do_storage_reads: 'قراءات تخزين Durable Objects', do_storage_writes: 'كتابات تخزين Durable Objects',
+    do_storage_deletes: 'حذف تخزين Durable Objects', do_rows_read: 'صفوف Durable Objects المقروءة', do_rows_written: 'صفوف Durable Objects المكتوبة', do_storage_gb: 'تخزين Durable Objects', do_sql_storage_gb: 'تخزين SQL في Durable Objects',
+    containers_vcpu_s: 'معالج الحاويات', containers_memory_gib_s: 'ذاكرة الحاويات', containers_disk_gb_s: 'قرص الحاويات',
+    containers_egress_na_eu_gb: 'بيانات الحاويات الصادرة، أمريكا الشمالية وأوروبا', containers_egress_oc_kr_tw_gb: 'بيانات الحاويات الصادرة، أوقيانوسيا وكوريا وتايوان', containers_egress_other_gb: 'بيانات الحاويات الصادرة، بقية المناطق',
+    workers_ai_neurons: 'وحدات Neurons في Workers AI',
+    browser_hours: 'Browser Run', analytics_engine_writes: 'كتابات Analytics Engine', images_transformations: 'تحويلات Images', artifacts_operations: 'عمليات Artifacts',
+  },
+};
+
 const ENV_NAMES: Record<'en' | 'ar', Record<string, string>> = {
   en: { production: 'Production', stage: 'Stage', qa: 'QA', account: 'Account-wide' },
   ar: { production: 'الإنتاج', stage: 'المرحلة التجريبية', qa: 'بيئة الاختبار', account: 'على مستوى الحساب' },
@@ -71,6 +101,13 @@ const COPY = {
     projectedHeading: 'This month is projected to go over budget',
     spikeSubject: (name: string) => `Costs: spending jumped on ${name}`,
     spikeHeading: 'Daily spending jumped',
+    allowanceSubject: (pct: string, what: string) => `Costs: ${pct} of the free ${what} used`,
+    allowanceHeading: 'A free allowance is running out',
+    allowanceUsed: 'Used this month',
+    allowanceIncluded: 'Included each month',
+    allowanceProjected: 'Projected to bill this month',
+    allowanceWhole: 'Usage of the whole Cloudflare account (other projects included): the allowance is account-wide.',
+    allowanceOurs: 'Al Ummah Now usage only: other projects on the account use the same allowance.',
     digestSubject: (week: string) => `Costs: weekly digest (week of ${week})`,
     digestHeading: 'Your weekly cost digest',
     capacitySubject: (what: string) => `Capacity: ${what} needs attention`,
@@ -118,6 +155,13 @@ const COPY = {
     projectedHeading: 'يُتوقع أن يتجاوز هذا الشهر الميزانية',
     spikeSubject: (name: string) => `التكاليف: قفزة في الإنفاق على ${name}`,
     spikeHeading: 'قفز الإنفاق اليومي',
+    allowanceSubject: (pct: string, what: string) => `التكاليف: استُخدم ${pct} من المجاني في ${what}`,
+    allowanceHeading: 'حصة مجانية توشك أن تنفد',
+    allowanceUsed: 'المستخدم هذا الشهر',
+    allowanceIncluded: 'المجاني كل شهر',
+    allowanceProjected: 'المتوقع دفعه هذا الشهر',
+    allowanceWhole: 'استخدام حساب Cloudflare كله (ومنه مشاريع أخرى): الحصة المجانية للحساب كله.',
+    allowanceOurs: 'استخدام الأمة الآن وحدها: تستهلك المشاريع الأخرى في الحساب الحصة نفسها.',
     digestSubject: (week: string) => `التكاليف: الملخص الأسبوعي (أسبوع ${week})`,
     digestHeading: 'ملخص التكاليف الأسبوعي',
     capacitySubject: (what: string) => `السعة: ${what} يحتاج إلى متابعة`,
@@ -214,6 +258,14 @@ export function renderCostEmail(input: CostEmailInput): RenderedEmail {
     subject = s.spikeSubject(what);
     heading = s.spikeHeading;
     blocks.push({ kind: 'facts', rows: [[s.what, what], [s.environment, env(p.env)], [s.day, isoLabel(p.day, l)], [s.cost, money(p.cost, l)], [s.baseline, money(p.baseline, l)]] });
+  } else if (p.type === 'allowance') {
+    const what = METER_NAMES[l][p.meter] ?? p.meter;
+    // Exact amounts, never grouped in Arabic (the Arabic number rule)
+    const amount = (v: number) => formatNumber(l, Math.round(v * 100) / 100);
+    subject = s.allowanceSubject(formatPercent(l, Math.floor(p.share * 100) / 100), what);
+    heading = s.allowanceHeading;
+    blocks.push({ kind: 'facts', rows: [[s.what, what], [s.month, isoLabel(p.month, l)], [s.allowanceUsed, amount(p.used)], [s.allowanceIncluded, amount(p.included)], [s.allowanceProjected, money(p.projectedCost, l)]] });
+    blocks.push({ kind: 'p', text: p.account ? s.allowanceWhole : s.allowanceOurs });
   } else if (p.type === 'capacity') {
     const what = p.name || s.capacityAccount;
     const show = (v: number | null) =>

@@ -44,8 +44,8 @@ import {
 } from './opsCost';
 import { apportionCents } from './opsCost';
 export { apportionCents };
-import { idleBilledCloudflare, STORAGE_METERS, type MeterUsage } from './cfBilling';
-import { billLine, centsByDay, CF_METERS, fixedCostsDay, type CfMeterKey } from '@al-ummah/shared-types';
+import { idleBilledCloudflare, loadAccountUsage, loadContainerApps, STORAGE_METERS, type MeterUsage } from './cfBilling';
+import { billLine, centsByDay, CF_METERS, CF_PRODUCT_METERS, fixedCostsDay, type CfMeterKey } from '@al-ummah/shared-types';
 import type { D1Database } from './types';
 import { loadD1Limits, parseD1LimitsInput } from './d1Capacity';
 import type { D1Limits } from '@al-ummah/shared-types';
@@ -160,6 +160,8 @@ export const CF_LISTINGS: { name: string; path: (a: string) => string }[] = [
   { name: 'r2', path: (a) => `/accounts/${a}/r2/buckets?per_page=1` },
   { name: 'queues', path: (a) => `/accounts/${a}/queues?per_page=1` },
   { name: 'containers', path: (a) => `/accounts/${a}/containers/applications` },
+  // The whole account's billable usage (Account > Billing > Read): optional, gives the account totals beside ours
+  { name: 'billing', path: (a) => { const today = new Date().toISOString().slice(0, 10); return `/accounts/${a}/billable/usage?from=${today}&to=${today}`; } },
 ];
 
 export async function testCloudflare(token: string, accountId: string, fetchImpl: typeof fetch = fetch): Promise<TestResult> {
@@ -187,10 +189,13 @@ export async function testCloudflare(token: string, accountId: string, fetchImpl
     checks.push({ name: l.name, ok: !!r && r.ok });
   }
   if (!analytics) return { ok: false, code: 'cf_no_analytics', message: 'The token works but cannot read Account Analytics', checks };
-  const missing = checks.filter((c) => !c.ok).map((c) => c.name);
-  return missing.length
-    ? { ok: true, code: 'cf_partial', message: `Analytics readable; cannot list ${missing.join(', ')}`, checks }
-    : { ok: true, code: 'cf_ok', message: 'Analytics and every listing readable', checks };
+  // Billing is optional (the whole account's totals beside ours): without it the token still does its job
+  const missing = checks.filter((c) => !c.ok && c.name !== 'billing').map((c) => c.name);
+  const billing = checks.find((c) => c.name === 'billing')?.ok !== false;
+  if (missing.length) return { ok: true, code: 'cf_partial', message: `Analytics readable; cannot list ${missing.join(', ')}`, checks };
+  return billing
+    ? { ok: true, code: 'cf_ok', message: 'Analytics, every listing and billing readable', checks }
+    : { ok: true, code: 'cf_ok_no_billing', message: 'Analytics and every listing readable; account totals need Account > Billing > Read', checks };
 }
 
 export async function testBunny(key: string, fetchImpl: typeof fetch = fetch): Promise<TestResult> {
@@ -397,27 +402,22 @@ export function productLines(resourceDays: ResourceDay[], extras: { bunny: DayCo
   return out.filter((l) => l.mtd > 0 || l.projected > 0 || l.last7 > 0 || l.prev7 > 0 || l.product === 'plan').sort((a, b) => b.mtd - a.mtd);
 }
 
-/** The Cloudflare invoice lines each Cloudflare product is made of. */
-const PRODUCT_METERS: Partial<Record<CostProduct, readonly string[]>> = {
-  workers: ['workers_requests', 'workers_cpu_ms', 'logs_events', 'logpush_requests'],
-  d1: ['d1_rows_read', 'd1_rows_written', 'd1_storage_gb'],
-  r2: ['r2_class_a', 'r2_class_b', 'r2_storage_gb'],
-  kv: ['kv_reads', 'kv_writes', 'kv_lists', 'kv_deletes', 'kv_storage_gb'],
-  durable_objects: ['do_requests', 'do_gb_seconds', 'do_storage_reads', 'do_storage_writes'],
-  queues: ['queues_operations'],
-};
+/** The Cloudflare invoice lines each product is made of (containers and Workers AI are on the same invoice). */
+const PRODUCT_METERS: Partial<Record<CostProduct, readonly string[]>> = CF_PRODUCT_METERS;
 
 /**
  * Each Cloudflare product's month to date as the sum of its lines at cents, the figures the
  * Cloudflare panel shows (the per-resource rows give the same total before rounding). Others keep
  * their own figure.
  */
-export function withCloudflareLines(products: ProductLine[], lines: { key: string; listCost: number }[]): ProductLine[] {
+export function withCloudflareLines(products: ProductLine[], lines: { key: string; listCost: number; used?: number }[]): ProductLine[] {
   return products
     .map((p) => {
       const keys = PRODUCT_METERS[p.product];
       if (!keys) return p;
-      const fromLines = lines.filter((l) => keys.includes(l.key));
+      // Only lines with usage: a product whose usage comes from elsewhere (containers collected before
+      // container_usage_daily existed) keeps its own figure
+      const fromLines = lines.filter((l) => keys.includes(l.key) && (l.used ?? 1) > 0);
       return fromLines.length ? { ...p, mtd: round2(fromLines.reduce((sum, l) => sum + l.listCost, 0)) } : p;
     })
     .sort((a, b) => b.mtd - a.mtd);
@@ -706,19 +706,25 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
   const lineCents = (key: CfMeterKey) => [...(dayCents.get(key)?.values() ?? [])].reduce((a, b) => a + b, 0);
   // Cloudflare as the page shows it: each invoice line at cents. The list tile and each Cloudflare
   // product are sums of these same rounded lines, so every displayed total adds up to the cent
-  const cfLines = billed.mtd.lines
-    .map((l) => ({
-      key: l.key,
-      used: l.used,
-      included: l.included,
-      billable: l.billable,
-      cost: l.cost,
-      listCost: lineCents(l.key) / 100,
-      projectedCost: billed.projected.lines.find((p) => p.key === l.key)?.cost ?? 0,
-      source: CF_METERS[l.key].source,
-      billed: (CF_METERS[l.key] as { billed?: boolean }).billed !== false,
-    }))
-    .filter((l) => l.used > 0 || l.source === 'none');
+  // Every meter of the bill, the $0.00 ones too, with the whole account's usage where Cloudflare
+  // gives it (Billing Read): the account is shared, so ours, the account's and the gap between them
+  const month = now.toISOString().slice(0, 7);
+  const [account, containerApps] = await Promise.all([loadAccountUsage(env.COSTS_DB, month), loadContainerApps(env.COSTS_DB, month)]);
+  const accountHas = account.access === 'ok' && Object.keys(account.byMeter).length > 0;
+  const cfLines = billed.mtd.lines.map((l) => ({
+    key: l.key,
+    used: l.used,
+    included: l.included,
+    billable: l.billable,
+    cost: l.cost,
+    listCost: lineCents(l.key) / 100,
+    projectedCost: billed.projected.lines.find((p) => p.key === l.key)?.cost ?? 0,
+    // The month so far of the whole account (other projects included); null when Cloudflare did not say
+    account: accountHas ? Math.round((account.byMeter[l.key] ?? 0) * 1e6) / 1e6 : null,
+    perDay: (CF_METERS[l.key] as { perDay?: boolean }).perDay === true,
+    source: CF_METERS[l.key].source,
+    billed: (CF_METERS[l.key] as { billed?: boolean }).billed !== false,
+  }));
   const products = withCloudflareLines(productLines(resourceDays, extras, now, fixed), cfLines);
   // Each resource's month to date as shown: its product's total split over the product's resources
   const { rows, envDays } = resourceDayCents(resourceDays, dayCents, now);
@@ -759,7 +765,11 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
       billedProjected: round2(cfLines.reduce((sum, l) => sum + l.projectedCost, 0)),
       listMtd: round2(cfLines.reduce((sum, l) => sum + l.listCost, 0)),
       lines: cfLines,
+      // The whole account's figures: whether the token may read them, and lines of other products
+      account: { access: account.access, at: account.at, other: account.other.slice(0, 20) },
     },
+    // Our container applications this month, per env (list price; the billed lines are above)
+    containers: { apps: containerApps },
     fixed: { items: fixed.items, mtd: fixed.mtd, projected: fixed.projected },
     idle,
     drivers: costDrivers(resourceDays, idle, spikes, now, rows),

@@ -10,7 +10,7 @@
  * invoice also carries the other projects' usage (Browser Run hours, for one, are not ours) and
  * runs on Cloudflare's billing cycle, not the calendar month used here.
  */
-import { billMonth, LOG_EVENTS_PER_REQUEST, type CfBill, type CfMeterKey } from '@al-ummah/shared-types';
+import { billMonth, CF_METERS, CONTAINER_METERS, LOG_EVENTS_PER_REQUEST, type BillOptions, type CfBill, type CfMeterKey } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import type { D1Database } from './types';
 
@@ -29,18 +29,25 @@ interface KindDay {
   logpush_requests: number | null;
   gb_seconds: number | null;
   stored_bytes: number | null;
+  rows_read?: number | null;
+  rows_written?: number | null;
+  deletes?: number | null;
+  sql_stored_bytes?: number | null;
+  image_transforms?: number | null;
 }
 
 const GB = 1024 ** 3;
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 /** Storage meters hold GB on that day; a month's GB-months are their sum over the days of the month. */
-export const STORAGE_METERS: CfMeterKey[] = ['d1_storage_gb', 'r2_storage_gb', 'kv_storage_gb'];
+export const STORAGE_METERS: CfMeterKey[] = ['d1_storage_gb', 'r2_storage_gb', 'kv_storage_gb', 'do_storage_gb', 'do_sql_storage_gb'];
+/** Meters whose allowance is per UTC day (Workers AI): billed from each day's usage, not the month's sum. */
+export const PER_DAY_METERS = (Object.keys(CF_METERS) as CfMeterKey[]).filter((k) => (CF_METERS[k] as { perDay?: boolean }).perDay);
 
 /** One day of one kind's totals → that day's usage per meter. */
 export function meterUsageOf(k: Omit<KindDay, 'day'>): MeterUsage {
   switch (k.kind) {
     case 'worker':
-      return { workers_requests: num(k.requests), workers_cpu_ms: num(k.cpu_ms), logs_events: num(k.log_events), logpush_requests: num(k.logpush_requests) };
+      return { workers_requests: num(k.requests), workers_cpu_ms: num(k.cpu_ms), logs_events: num(k.log_events), logpush_requests: num(k.logpush_requests), images_transformations: num(k.image_transforms) };
     case 'd1':
       return { d1_rows_read: num(k.reads), d1_rows_written: num(k.writes), d1_storage_gb: num(k.stored_bytes) / GB };
     case 'r2':
@@ -57,7 +64,17 @@ export function meterUsageOf(k: Omit<KindDay, 'day'>): MeterUsage {
       // A delivered message is a write, a read and a delete
       return { queues_operations: num(k.writes) * 3 };
     case 'do':
-      return { do_requests: num(k.requests), do_gb_seconds: num(k.gb_seconds), do_storage_reads: num(k.reads), do_storage_writes: num(k.writes) };
+      return {
+        do_requests: num(k.requests),
+        do_gb_seconds: num(k.gb_seconds),
+        do_storage_reads: num(k.reads),
+        do_storage_writes: num(k.writes),
+        do_storage_deletes: num(k.deletes),
+        do_rows_read: num(k.rows_read),
+        do_rows_written: num(k.rows_written),
+        do_storage_gb: num(k.stored_bytes) / GB,
+        do_sql_storage_gb: num(k.sql_stored_bytes) / GB,
+      };
     default:
       return {};
   }
@@ -67,10 +84,63 @@ const addInto = (into: MeterUsage, from: MeterUsage, factor = 1) => {
   for (const [k, v] of Object.entries(from) as [CfMeterKey, number][]) into[k] = (into[k] ?? 0) + v * factor;
 };
 
-/** Per-day meter usage from ops_daily since `since` (every env: the allowances are the account's). */
-export async function loadMeterDays(db: D1Database | undefined, since: string): Promise<Map<string, MeterUsage>> {
+/** One day of our containers (container_usage_daily, every app) → that day's usage per container meter. */
+export interface ContainerDayTotals {
+  day: string;
+  vcpu_s: number | null;
+  memory_gib_s: number | null;
+  disk_gb_s: number | null;
+  egress_na_eu_gb: number | null;
+  egress_oc_kr_tw_gb: number | null;
+  egress_other_gb: number | null;
+}
+
+export function containerMeterUsage(c: Omit<ContainerDayTotals, 'day'>): MeterUsage {
+  return {
+    containers_vcpu_s: num(c.vcpu_s),
+    containers_memory_gib_s: num(c.memory_gib_s),
+    containers_disk_gb_s: num(c.disk_gb_s),
+    containers_egress_na_eu_gb: num(c.egress_na_eu_gb),
+    containers_egress_oc_kr_tw_gb: num(c.egress_oc_kr_tw_gb),
+    containers_egress_other_gb: num(c.egress_other_gb),
+  };
+}
+
+/**
+ * Per-day meter usage since `since` (every env: the allowances are the account's): Workers, D1,
+ * R2, KV, Queues and Durable Objects from ops_daily, Containers from container_usage_daily and
+ * Workers AI Neurons from REPORTS_DB ai_usage_daily (what our code ran: captions, titles,
+ * moderation, review). A missing table or database is no usage, never an error.
+ */
+export async function loadMeterDays(db: D1Database | undefined, since: string, reportsDb?: D1Database): Promise<Map<string, MeterUsage>> {
   const out = new Map<string, MeterUsage>();
   if (!db) return out;
+  const into = (day: string, u: MeterUsage) => {
+    const d = out.get(day) ?? {};
+    addInto(d, u);
+    out.set(day, d);
+  };
+  try {
+    const containers = (await db
+      .prepare(
+        `SELECT day, SUM(vcpu_s) AS vcpu_s, SUM(memory_gib_s) AS memory_gib_s, SUM(disk_gb_s) AS disk_gb_s,
+           SUM(egress_na_eu_gb) AS egress_na_eu_gb, SUM(egress_oc_kr_tw_gb) AS egress_oc_kr_tw_gb, SUM(egress_other_gb) AS egress_other_gb
+         FROM container_usage_daily WHERE day >= ? GROUP BY day`,
+      )
+      .bind(since)
+      .all<ContainerDayTotals>()).results ?? [];
+    for (const c of containers) into(c.day, containerMeterUsage(c));
+  } catch (error) {
+    logger.warn('[CfBilling] Container usage unavailable', { error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
+  }
+  if (reportsDb) {
+    try {
+      const ai = (await reportsDb.prepare('SELECT day, SUM(neurons) AS neurons FROM ai_usage_daily WHERE day >= ? GROUP BY day').bind(since).all<{ day: string; neurons: number | null }>()).results ?? [];
+      for (const a of ai) into(a.day, { workers_ai_neurons: num(a.neurons) });
+    } catch (error) {
+      logger.warn('[CfBilling] Workers AI usage unavailable', { error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
+    }
+  }
   let rows: KindDay[] = [];
   try {
     rows =
@@ -82,7 +152,9 @@ export async function loadMeterDays(db: D1Database | undefined, since: string): 
                SUM(COALESCE(cpu_ms, requests * cpu_p50 / 1000.0)) AS cpu_ms,
                SUM(reads) AS reads, SUM(writes) AS writes, SUM(kv_lists) AS kv_lists, SUM(kv_deletes) AS kv_deletes,
                SUM(CASE WHEN kind = 'worker' THEN COALESCE(log_events, requests * ?) END) AS log_events,
-               SUM(logpush_requests) AS logpush_requests, SUM(gb_seconds) AS gb_seconds, SUM(stored_bytes) AS stored_bytes
+               SUM(logpush_requests) AS logpush_requests, SUM(gb_seconds) AS gb_seconds, SUM(stored_bytes) AS stored_bytes,
+               SUM(rows_read) AS rows_read, SUM(rows_written) AS rows_written, SUM(deletes) AS deletes,
+               SUM(sql_stored_bytes) AS sql_stored_bytes, SUM(image_transforms) AS image_transforms
              FROM ops_daily WHERE day >= ? GROUP BY day, kind`,
           )
           .bind(LOG_EVENTS_PER_REQUEST, since)
@@ -92,13 +164,26 @@ export async function loadMeterDays(db: D1Database | undefined, since: string): 
     logger.warn('[CfBilling] Meter usage unavailable', { error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
     return out;
   }
-  for (const r of rows) {
-    const day = out.get(r.day) ?? {};
-    addInto(day, meterUsageOf(r));
-    out.set(r.day, day);
-  }
+  for (const r of rows) into(r.day, meterUsageOf(r));
   return out;
 }
+
+/** The per-UTC-day usage of the per-day meters on the month's days, for billMonth. */
+function dailyOf(days: Map<string, MeterUsage>, month: string, extraDays: MeterUsage[] = []): BillOptions['daily'] {
+  const daily: NonNullable<BillOptions['daily']> = {};
+  for (const k of PER_DAY_METERS) {
+    daily[k] = [...[...days].filter(([d]) => d.startsWith(month)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, u]) => u[k] ?? 0), ...extraDays.map((u) => u[k] ?? 0)];
+  }
+  return daily;
+}
+
+/** The invoice lines of one product (containers, Workers AI) out of a month's bill. */
+export function productBilled(bill: CfBill, keys: readonly CfMeterKey[]): number {
+  return Math.round(bill.lines.filter((l) => keys.includes(l.key)).reduce((sum, l) => sum + l.cost, 0) * 100) / 100;
+}
+
+/** True when the month's usage has container meters (container_usage_daily filled): the billed lines then replace the estimate. */
+export const hasContainerUsage = (u: MeterUsage) => CONTAINER_METERS.some((k) => (u[k] ?? 0) > 0);
 
 export interface CloudflareBilled {
   month: string;
@@ -125,7 +210,8 @@ export function idleBilledCloudflare(days: Map<string, MeterUsage>, now: Date): 
   for (const k of keys) {
     usage[k] = STORAGE_METERS.includes(k) ? (days.get(full[full.length - 1]!)![k] ?? 0) : Math.min(...full.map((d) => days.get(d)![k] ?? 0)) * 30;
   }
-  return billMonth(usage).total;
+  // Per-day meters: the quietest day, every day of the month
+  return billMonth(usage, { daysInMonth: 30, daily: Object.fromEntries(PER_DAY_METERS.map((k) => [k, Array.from({ length: 30 }, () => Math.min(...full.map((d) => days.get(d)![k] ?? 0)))])) }).total;
 }
 
 /**
@@ -165,5 +251,100 @@ export function billedCloudflare(days: Map<string, MeterUsage>, now: Date, cover
     projected[k] = (sofar + (latest[k] ?? 0) * Math.max(0, daysInMonth - (now.getUTCDate() - 1) - todayShare)) / daysInMonth;
     linear[k] = projected[k];
   }
-  return { month, mtd: billMonth(mtd), projected: billMonth(projected), linear: billMonth(linear), usage: { mtd, projected } };
+  // Per-day allowances (Workers AI): the month's days so far, then the 7-day average for each day left
+  const left = Math.max(0, Math.round(daysLeft));
+  const opts = (extra: MeterUsage[]): BillOptions => ({ daysInMonth, daily: dailyOf(days, month, extra) });
+  const avgDays = Array.from({ length: left }, () => avg);
+  const linearDay: MeterUsage = {};
+  addInto(linearDay, mtd, daysElapsed > 0 ? 1 / daysElapsed : 0);
+  return {
+    month,
+    mtd: billMonth(mtd, opts([])),
+    projected: billMonth(projected, opts(avgDays)),
+    linear: billMonth(linear, opts(Array.from({ length: left }, () => linearDay))),
+    usage: { mtd, projected },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The whole account (shared with other projects) and our containers per application
+// ---------------------------------------------------------------------------------------------
+
+export interface AccountUsage {
+  /** ok: the token reads billing; no_billing_read: it may not (Account > Billing > Read); unknown: never tried. */
+  access: 'ok' | 'no_billing_read' | 'unknown';
+  /** When the collector last tried. */
+  at: string | null;
+  /** The month's usage of the whole account per meter, every project included. */
+  byMeter: MeterUsage;
+  /** Billed lines the model does not know (another product on the account), as Cloudflare states them. */
+  other: { name: string; quantity: number; unit: string | null }[];
+}
+
+/** The account's billable usage this month (cost-monitor cf_account_usage_daily, Billing Read). */
+export async function loadAccountUsage(db: D1Database | undefined, month: string): Promise<AccountUsage> {
+  const out: AccountUsage = { access: 'unknown', at: null, byMeter: {}, other: [] };
+  if (!db) return out;
+  try {
+    const state = await db.prepare("SELECT value FROM cost_settings WHERE key = 'account_usage'").first<{ value: string }>();
+    const parsed = state ? (JSON.parse(state.value) as { access?: string; at?: string }) : null;
+    if (parsed?.access === 'ok' || parsed?.access === 'no_billing_read') out.access = parsed.access;
+    out.at = typeof parsed?.at === 'string' ? parsed.at : null;
+    const rows = (await db
+      .prepare('SELECT metric_name, meter, unit, SUM(quantity) AS quantity FROM cf_account_usage_daily WHERE day >= ? AND day < ? GROUP BY metric_id, metric_name, meter, unit')
+      .bind(`${month}-01`, nextMonth(month))
+      .all<{ metric_name: string; meter: string | null; unit: string | null; quantity: number | null }>()).results ?? [];
+    for (const r of rows) {
+      if (r.meter && r.meter in CF_METERS) out.byMeter[r.meter as CfMeterKey] = (out.byMeter[r.meter as CfMeterKey] ?? 0) + num(r.quantity);
+      else if (num(r.quantity) > 0) out.other.push({ name: String(r.metric_name).slice(0, 120), quantity: num(r.quantity), unit: r.unit });
+    }
+  } catch (error) {
+    logger.warn('[CfBilling] Account usage unavailable', { error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
+  }
+  return out;
+}
+
+const nextMonth = (month: string) => {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+};
+
+export interface ContainerApp {
+  app: string;
+  env: 'production' | 'stage' | 'qa';
+  vcpuS: number;
+  memoryGibS: number;
+  diskGbS: number;
+  egressGb: { na_eu: number; oc_kr_tw: number; other: number };
+  /** Month to date at list price, before the account's included usage. */
+  listUsd: number;
+}
+
+/** Our container applications' month so far (container_usage_daily), biggest first. */
+export async function loadContainerApps(db: D1Database | undefined, month: string): Promise<ContainerApp[]> {
+  if (!db) return [];
+  try {
+    const rows = (await db
+      .prepare(
+        `SELECT app, env, SUM(vcpu_s) AS vcpu_s, SUM(memory_gib_s) AS memory_gib_s, SUM(disk_gb_s) AS disk_gb_s, SUM(egress_na_eu_gb) AS egress_na_eu_gb,
+           SUM(egress_oc_kr_tw_gb) AS egress_oc_kr_tw_gb, SUM(egress_other_gb) AS egress_other_gb, SUM(cost_usd) AS cost_usd
+         FROM container_usage_daily WHERE day >= ? AND day < ? GROUP BY app, env`,
+      )
+      .bind(`${month}-01`, nextMonth(month))
+      .all<Record<string, number | string | null>>()).results ?? [];
+    return rows
+      .map((r) => ({
+        app: String(r.app),
+        env: (['production', 'stage', 'qa'].includes(String(r.env)) ? r.env : 'production') as ContainerApp['env'],
+        vcpuS: num(r.vcpu_s),
+        memoryGibS: num(r.memory_gib_s),
+        diskGbS: num(r.disk_gb_s),
+        egressGb: { na_eu: num(r.egress_na_eu_gb), oc_kr_tw: num(r.egress_oc_kr_tw_gb), other: num(r.egress_other_gb) },
+        listUsd: Math.round(num(r.cost_usd) * 100) / 100,
+      }))
+      .sort((a, b) => b.listUsd - a.listUsd || a.app.localeCompare(b.app));
+  } catch (error) {
+    logger.warn('[CfBilling] Container apps unavailable', { error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
+    return [];
+  }
 }

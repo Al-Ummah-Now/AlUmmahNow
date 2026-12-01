@@ -820,3 +820,82 @@ describe('AUDIT-2 round 18: no street plates inside the Costs header card', () =
     assert.ok(createTranslator('ar')('operations.subtitle' as never).includes('والـ Durable Objects'));
   });
 });
+
+describe('every bill line, the whole account and the transcoder (AUN cost-containers)', () => {
+  const render = (el: React.ReactElement) => renderToStaticMarkup(el as never);
+  const h = (c: unknown, props: object) => React.createElement(c as React.FC, props as never);
+  const line = (key: string, used: number, included: number, extra: object = {}) => ({ key, used, included, billable: Math.max(0, used - included), cost: 0, listCost: 0, projectedCost: 0, source: 'measured', billed: true, account: null, ...extra });
+  const lines = [
+    line('containers_vcpu_s', 1_677_500, 22_500, { billable: 1_655_000, cost: 33.1, listCost: 33.55, projectedCost: 34.2, account: 1_677_500 }),
+    line('containers_memory_gib_s', 6_586_000, 90_000, { billable: 6_496_000, cost: 16.24, listCost: 16.47, account: 6_586_000 }),
+    line('containers_egress_na_eu_gb', 441.34, 1000, { billable: 0, account: 445 }),
+    line('containers_egress_other_gb', 42.74, 500, { billable: 0, account: 42.74 }),
+    line('workers_ai_neurons', 232_520, 300_000, { billable: 0, perDay: true, account: 232_520 }),
+    line('kv_reads', 1_090_000, 10_000_000, { billable: 0, account: 1_090_000 }),
+    line('artifacts_operations', 0, 10_000, { billable: 0, source: 'none', account: 1 }),
+  ];
+  const apps = [
+    { app: 'al-ummah-media-transcoder', env: 'production', vcpuS: 1_258_125, memoryGibS: 4_939_500, diskGbS: 8_235_000, egressGb: { na_eu: 331, oc_kr_tw: 0, other: 32.06 }, listUsd: 40.5 },
+    { app: 'al-ummah-media-transcoder-qa', env: 'qa', vcpuS: 419_375, memoryGibS: 1_646_500, diskGbS: 2_745_000, egressGb: { na_eu: 110.34, oc_kr_tw: 0, other: 10.68 }, listUsd: 13.5 },
+  ];
+  const withAccount = (access: 'ok' | 'no_billing_read' | 'unknown') =>
+    freshDashboard({
+      cloudflare: { billedMtd: 49.34, billedProjected: 50.06, listMtd: 50.02, lines: access === 'ok' ? lines : lines.map((l) => ({ ...l, account: null })), account: { access, at: '2026-11-30T21:10:00Z', other: access === 'ok' ? [{ name: 'Stream Minutes Delivered', quantity: 30, unit: 'Minutes' }] : [] } },
+      containers: { apps },
+    } as never);
+
+  for (const locale of ['en', 'ar'] as const) {
+    it(`groups the lines by product, shows ours, the whole account and how far through each allowance (${locale})`, () => {
+      const t = createTranslator(locale);
+      const f = opsFormats(locale);
+      const html = render(h(details.CloudflarePanel, { d: withAccount('ok'), t, f }));
+      assert.match(html, /data-group="containers"/);
+      assert.match(html, /data-group="workers_ai"/);
+      assert.match(html, /data-testid="costs-cf-account-billed"/);
+      assert.match(html, /data-basis="account"/);
+      // Egress: 445 GB of the account’s free 1 TB is 44.5% used; 3.66 GB are other projects’
+      assert.ok(html.includes(t('costs.cloudflare.usedShareAccount', { value: f.percent(0.445) })), 'allowance share');
+      assert.ok(html.includes(t('costs.cloudflare.tb', { value: f.gb(1) })), 'the allowance reads 1 TB');
+      assert.ok(html.includes(t('costs.cloudflare.gapOthers', { value: t('costs.cloudflare.gbAmount', { value: f.gb(445 - 441.34) }) })), 'the other projects’ part');
+      assert.ok(html.includes(t('costs.cloudflare.perDay', { value: t('costs.cloudflare.neurons', { value: f.countNoun(10_000) }) })), 'Workers AI allowance per day');
+      assert.match(html, /data-testid="costs-cf-other"/);
+      assert.match(html, /data-testid="costs-containers"/);
+      assert.equal(html.split('data-testid="costs-container-row"').length - 1, 2);
+      assert.equal(html.split('data-testid="costs-container-card"').length - 1, 2);
+      if (locale === 'ar') {
+        assert.ok(!html.includes('فيديو'), 'Arabic says «مرئي/مرئيات», never «فيديو»');
+        assert.ok(html.includes('المرئيات'));
+        assert.ok(!html.includes('٬'), 'Arabic numbers are never grouped');
+        assert.ok(!/[٠-٩],[٠-٩]/.test(html));
+      }
+    });
+
+    it(`says plainly when the whole account’s figures need Billing Read (${locale})`, () => {
+      const t = createTranslator(locale);
+      const html = render(h(details.CloudflarePanel, { d: withAccount('no_billing_read'), t, f: opsFormats(locale) }));
+      assert.match(html, /data-access="no_billing_read"/);
+      assert.ok(html.replace(/&gt;/g, '>').includes(t('costs.cloudflare.accountNoAccess')));
+      assert.match(html, /data-basis="ours"/);
+      assert.ok(!html.includes('costs-cf-account-billed'));
+    });
+  }
+
+  it('without container rows the panel says what it needs', () => {
+    const t = createTranslator('en');
+    const html = render(h(details.ContainersPanel, { d: freshDashboard(), t, f: opsFormats('en') }));
+    assert.match(html, /data-testid="costs-containers-empty"/);
+    assert.ok(html.includes('Containers Read'));
+  });
+
+  it('allowance use counts the whole account when Cloudflare gave it, ours otherwise', () => {
+    assert.deepEqual(details.allowanceUse(line('containers_egress_na_eu_gb', 441.34, 1000, { account: 445 }) as never), { share: 0.445, basis: 'account' });
+    assert.deepEqual(details.allowanceUse(line('kv_reads', 1e6, 10e6) as never), { share: 0.1, basis: 'ours' });
+    assert.equal(details.allowanceUse(line('kv_reads', 1e6, 0) as never), null);
+  });
+
+  it('keeps the new Arabic compound units on one line', () => {
+    const v = createTranslator('ar')('costs.cloudflare.gibSeconds', { value: '١' });
+    assert.ok(!v.includes('-') && v.includes('‑'), v);
+    for (const key of ['tb', 'gbAmount', 'vcpuSeconds', 'neurons'] as const) assert.ok(createTranslator('ar')(`costs.cloudflare.${key}`, { value: '١' }).includes(' '), key);
+  });
+});

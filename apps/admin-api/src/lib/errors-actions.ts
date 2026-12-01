@@ -294,7 +294,7 @@ export const BUILTIN_RETRIES: Record<string, (env: AdminBindings, args: Record<s
   },
   /** Runs a cost-monitor job that gave up again (COST-1, apps/cost-monitor src/jobs.ts): queued on its own queue. */
   'cost-job': async (env, args) => {
-    const kinds = ['hourly', 'daily', 'containers', 'bunny', 'resend'];
+    const kinds = ['hourly', 'daily', 'containers', 'bunny', 'resend', 'account'];
     if (!kinds.includes(args.job ?? '') || !args.at || Number.isNaN(Date.parse(args.at)) || (args.day !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(args.day))) {
       return { ok: false, status: 'dismissed', result: 'Not a cost job' };
     }

@@ -60,7 +60,19 @@ export const OPS_QUERY = `query Ops($a: String!, $s: Time!, $e: Time!, $w: [Stri
     }
     doPeriodic: durableObjectsPeriodicGroups(limit: 2000, filter: { datetime_geq: $s, datetime_lt: $e, namespaceId_in: $o }) {
       dimensions { namespaceId datetimeHour }
-      sum { activeTime storageReadUnits storageWriteUnits inboundWebsocketMsgCount }
+      sum { activeTime storageReadUnits storageWriteUnits storageDeletes rowsRead rowsWritten inboundWebsocketMsgCount }
+    }
+    doStorage: durableObjectsStorageGroups(limit: 2000, filter: { datetime_geq: $s, datetime_lt: $e, namespaceIds_hasany: $o }) {
+      dimensions { namespaceIds datetimeHour }
+      max { storedBytes }
+    }
+    doSqlStorage: durableObjectsSqlStorageGroups(limit: 2000, filter: { datetime_geq: $s, datetime_lt: $e, namespaceId_in: $o }) {
+      dimensions { namespaceId datetimeHour }
+      max { storedBytes }
+    }
+    images: imagesTransformationsAdaptiveGroups(limit: 2000, filter: { datetime_geq: $s, datetime_lt: $e, scriptName_in: $w }) {
+      dimensions { scriptName datetimeHour }
+      sum { billableEventCount }
     }
     doRequests: durableObjectsInvocationsAdaptiveGroups(limit: 2000, filter: { datetime_geq: $s, datetime_lt: $e, namespaceId_in: $o }) {
       dimensions { namespaceId datetimeHour }
@@ -81,7 +93,12 @@ export interface OpsResponse {
   queueOps?: { count: number; dimensions: { queueId: string; datetimeHour: string; actionType: string } }[];
   kv?: { dimensions: { namespaceId: string; datetimeHour: string; actionType: string }; sum: { requests: number } }[];
   kvStorage?: { dimensions: { namespaceId: string; datetimeHour: string }; max: { byteCount: number; keyCount: number } }[];
-  doPeriodic?: { dimensions: { namespaceId: string; datetimeHour: string }; sum: { activeTime: number; storageReadUnits: number; storageWriteUnits: number; inboundWebsocketMsgCount: number } }[];
+  doPeriodic?: { dimensions: { namespaceId: string; datetimeHour: string }; sum: { activeTime: number; storageReadUnits: number; storageWriteUnits: number; storageDeletes?: number; rowsRead?: number; rowsWritten?: number; inboundWebsocketMsgCount: number } }[];
+  /** Key-value backend stored data; a group can span several namespaces (namespaceIds). */
+  doStorage?: { dimensions: { namespaceIds: string[]; datetimeHour: string }; max: { storedBytes: number } }[];
+  doSqlStorage?: { dimensions: { namespaceId: string; datetimeHour: string }; max: { storedBytes: number } }[];
+  /** Images binding transformations of our Workers (billable events). */
+  images?: { dimensions: { scriptName: string; datetimeHour: string }; sum: { billableEventCount: number } }[];
   doRequests?: { dimensions: { namespaceId: string; datetimeHour: string }; sum: { requests: number } }[];
 }
 

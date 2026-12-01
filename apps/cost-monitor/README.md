@@ -12,9 +12,13 @@ Scheduled collector of platform analytics for the videos admin's Operations and 
   - `10 * * * *` → `hourly` (the last 3 hours with **one** Cloudflare GraphQL request: Workers, D1,
     R2, queues, KV, Durable Objects; rollup of today; thresholds), `containers` and `bunny` for today.
   - `30 3 * * *` → `daily` (discovery, yesterday's final rollup, 13-month retention), and
-    `containers`/`bunny` for yesterday, `resend` for yesterday and today.
+    `containers`/`bunny` for yesterday, `resend` for yesterday and today. `account` runs hourly for
+    today and daily for yesterday.
 - **Products beyond ops_daily** (`src/products.ts` → `cost_product_daily`): Containers from the
-  billing dataset `containersUsageAdaptiveGroups` (our applications only, per env); Bunny from
+  billing dataset `containersUsageAdaptiveGroups` (our applications only, per env; the token needs
+  **Containers Read** to list them). Each application's day goes into `container_usage_daily`
+  (migration 0007): vCPU-s, memory GiB-s, disk GB-s and egress (`txBytes`) in the three billing
+  regions. The daily pass backfills the month's earlier days. Bunny from
   `GET api.bunny.net/billing` (`ThisMonthCharges`: the day's row is the month so far minus the
   month's earlier rows); Resend emails per day from `GET api.resend.com/emails` (full-access key),
   priced from the plan chosen on the Costs page.
@@ -47,6 +51,13 @@ Scheduled collector of platform analytics for the videos admin's Operations and 
   No extra API call. admin-api turns the month's totals into the **billed estimate** (allowances
   once per account and month, whole units: `packages/shared-types/src/cost-billing.ts`, reconciled
   to the cent against the invoice) for the budget, projection and alerts; `cost_usd` stays list price.
+- **Every bill line (COST-CONTAINERS, migration 0007):** the same GraphQL query adds DO rows
+  read/written and storage deletes, DO storage and SQL storage, and Images transformations
+  (`rows_read`, `rows_written`, `deletes`, `sql_stored_bytes`, `image_transforms`). The `account`
+  job reads `GET /accounts/{id}/billable/usage` into `cf_account_usage_daily` (the whole shared
+  account, per bill metric and day), which needs **Account > Billing > Read**. Without it the job is
+  skipped, not failed (`cost_settings` key `account_usage`). See `docs/cost-monitoring/README.md`
+  §2.2.3.
 - **Fixed and other costs:** `cost_fixed_items` (migration 0006) is written only by admin-api
   (super admins on the Costs page, audited); the collector never reads it.
 - **Deployments:** production collects production, stage and QA (`COLLECT_ENVS`), so the

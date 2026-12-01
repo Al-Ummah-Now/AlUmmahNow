@@ -52,10 +52,15 @@ describe('query', () => {
   it('filters every dataset to the manifest with _in', () => {
     for (const field of ['scriptName_in: $w', 'databaseId_in: $d', 'bucketName_in: $b', 'queueId_in: $q']) assert.ok(OPS_QUERY.includes(field), field);
     const datasets = OPS_QUERY.match(/\w+: \w+AdaptiveGroups?\(|\w+: workersInvocationsAdaptive\(/g) ?? [];
-    assert.equal(datasets.length, 11);
-    // durableObjectsPeriodicGroups is not "Adaptive": every dataset has a datetime filter
-    assert.equal((OPS_QUERY.match(/filter: \{ datetime_geq/g) ?? []).length, 12);
-    for (const field of ['namespaceId_in: $k', 'namespaceId_in: $o']) assert.equal(OPS_QUERY.split(field).length - 1, 2, field);
+    assert.equal(datasets.length, 12);
+    // durableObjectsPeriodicGroups and the two DO storage datasets are not "Adaptive": every dataset has a datetime filter
+    assert.equal((OPS_QUERY.match(/filter: \{ datetime_geq/g) ?? []).length, 15);
+    assert.equal(OPS_QUERY.split('namespaceId_in: $k').length - 1, 2);
+    // Durable Objects: invocations, periodic and SQL storage by id; key-value storage groups list several namespaces
+    assert.equal(OPS_QUERY.split('namespaceId_in: $o').length - 1, 3);
+    assert.ok(OPS_QUERY.includes('namespaceIds_hasany: $o'));
+    // Images transformations of our Workers only
+    assert.equal(OPS_QUERY.split('scriptName_in: $w').length - 1, 2);
     const v = queryVariables('acct', qaIndex(), new Date('2026-11-12T10:00:00Z'), new Date('2026-11-12T13:00:00Z'));
     assert.ok(v.w.includes('videos-qa') && !v.w.includes('videos'));
     assert.ok(v.q.includes('0c2bd068d6a7447aadcce2f4622ed706'));

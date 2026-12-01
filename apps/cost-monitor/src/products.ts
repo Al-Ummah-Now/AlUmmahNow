@@ -2,7 +2,10 @@
  * Per-product daily usage beyond ops_daily (COST-1), written to cost_product_daily:
  *
  *   containers  Cloudflare GraphQL containersUsageAdaptiveGroups for our applications (the dataset
- *               Cloudflare bills: memory and disk while an instance runs, CPU as used), per env
+ *               Cloudflare bills: memory and disk while an instance runs, CPU as used, egress per
+ *               region group), per application (container_usage_daily) and per env
+ *   account     the whole account's billable usage (GET /billable/usage, Billing Read) per metric
+ *               and day (cf_account_usage_daily): what the invoice counts, other projects included
  *   bunny       Bunny account billing (GET /billing ThisMonthCharges): the day's row is the month so
  *               far minus the month's earlier rows, so a month's rows always add up to Bunny's figure
  *   resend      emails sent per day (GET /emails, full-access key), priced from the plan in settings
@@ -10,13 +13,18 @@
  * Every function takes fetchImpl so the tests run on recorded fixtures. Keys stay in memory; only
  * counts and HTTP statuses are logged or stored.
  */
-import { RESEND_PLANS, type CostEnv, type ResendPlan } from '@al-ummah/shared-types';
+import { CF_METERS, cfMeterOfBillingName, containerEgressGroup, RESEND_PLANS, toMeterUnit, type CfMeterKey, type ContainerEgressGroup, type CostEnv, type ResendPlan } from '@al-ummah/shared-types';
 import { CF_API } from './discover';
 import { GRAPHQL_URL } from './graphql';
 import { envOfName, isAlUmmahName } from './manifest';
 
-/** Containers list prices (Workers Paid, 2026-11), USD per unit-second; same as scripts/ops/usage-report.ts. */
-export const CONTAINER_PRICES = { gibSecond: 0.0000025, vcpuSecond: 0.00002, gbSecond: 0.00000007 } as const;
+/** Containers list prices (Workers Paid, 2026-12), USD per unit; the same as packages/shared-types CF_METERS. */
+export const CONTAINER_PRICES = {
+  gibSecond: CF_METERS.containers_memory_gib_s.price,
+  vcpuSecond: CF_METERS.containers_vcpu_s.price,
+  gbSecond: CF_METERS.containers_disk_gb_s.price,
+  egressGb: { na_eu: CF_METERS.containers_egress_na_eu_gb.price, oc_kr_tw: CF_METERS.containers_egress_oc_kr_tw_gb.price, other: CF_METERS.containers_egress_other_gb.price },
+} as const;
 
 export interface ProductRow {
   day: string;
@@ -51,43 +59,103 @@ function httpError(what: string, status: number): ProductFetchError {
 // Containers
 // ---------------------------------------------------------------------------------------------
 
-export const CONTAINERS_QUERY = `query Containers($a: String!, $s: Time!, $e: Time!) {
+/**
+ * containersUsageAdaptiveGroups is what Cloudflare bills (the container plus its micro VM): CPU as
+ * used, memory and disk while an instance runs (byte-seconds), and txBytes, the bytes the container
+ * sends (egress, priced by where it ran). Filtered to our applications: the account is shared.
+ */
+export const CONTAINERS_QUERY = `query Containers($a: String!, $s: Time!, $e: Time!, $apps: [String!]) {
   viewer { accounts(filter: { accountTag: $a }) {
-    c: containersUsageAdaptiveGroups(limit: 2000, filter: { datetime_geq: $s, datetime_lt: $e }) {
-      dimensions { applicationId date }
-      sum { cpuTimeSec allocatedMemory allocatedDisk }
+    c: containersUsageAdaptiveGroups(limit: 5000, filter: { datetime_geq: $s, datetime_lt: $e, applicationId_in: $apps }) {
+      dimensions { applicationId date region location }
+      sum { cpuTimeSec allocatedMemory allocatedDisk txBytes }
     }
   } }
 }`;
 
 interface ContainerUsage {
-  dimensions: { applicationId: string; date: string };
-  sum: { cpuTimeSec: number; allocatedMemory: number; allocatedDisk: number };
+  dimensions: { applicationId: string; date: string; region?: string | null; location?: string | null };
+  sum: { cpuTimeSec: number; allocatedMemory: number; allocatedDisk: number; txBytes?: number | null };
 }
 
-/** Prices one day of container usage per env; rows of applications that are not ours are dropped. */
-export function priceContainers(day: string, rows: ContainerUsage[], apps: Map<string, string>): ProductRow[] {
-  const byEnv = new Map<CostEnv, { vcpu: number; cost: number }>();
+/** One application's day of container usage in billed units, at list price. */
+export interface ContainerAppDay {
+  day: string;
+  app: string;
+  env: Exclude<CostEnv, 'account'>;
+  vcpuS: number;
+  memoryGibS: number;
+  diskGbS: number;
+  egressGb: Record<ContainerEgressGroup, number>;
+  cost: number;
+}
+
+const GIB = 1024 ** 3;
+
+/** The list price of a container usage (no allowance: admin-api applies those to the month). */
+export function containerCost(u: Pick<ContainerAppDay, 'vcpuS' | 'memoryGibS' | 'diskGbS' | 'egressGb'>): number {
+  return round6(
+    u.vcpuS * CONTAINER_PRICES.vcpuSecond +
+      u.memoryGibS * CONTAINER_PRICES.gibSecond +
+      u.diskGbS * CONTAINER_PRICES.gbSecond +
+      u.egressGb.na_eu * CONTAINER_PRICES.egressGb.na_eu +
+      u.egressGb.oc_kr_tw * CONTAINER_PRICES.egressGb.oc_kr_tw +
+      u.egressGb.other * CONTAINER_PRICES.egressGb.other,
+  );
+}
+
+/** One day of container usage per application; rows of applications that are not ours are dropped. */
+export function containerAppDays(day: string, rows: ContainerUsage[], apps: Map<string, string>): ContainerAppDay[] {
+  const byApp = new Map<string, ContainerAppDay>();
   for (const r of rows) {
     const name = apps.get(String(r.dimensions.applicationId));
-    const env = name ? (envOfName(name) as CostEnv | null) : null;
+    const env = name ? (envOfName(name) as ContainerAppDay['env'] | null) : null;
     if (!name || !env || r.dimensions.date !== day) continue;
-    const gibSec = num(r.sum.allocatedMemory) / 1024 ** 3;
-    const gbSec = num(r.sum.allocatedDisk) / 1e9;
-    const vcpu = num(r.sum.cpuTimeSec);
-    const cost = gibSec * CONTAINER_PRICES.gibSecond + vcpu * CONTAINER_PRICES.vcpuSecond + gbSec * CONTAINER_PRICES.gbSecond;
-    const e = byEnv.get(env) ?? { vcpu: 0, cost: 0 };
-    e.vcpu += vcpu;
-    e.cost += cost;
-    byEnv.set(env, e);
+    const a = byApp.get(name) ?? { day, app: name, env, vcpuS: 0, memoryGibS: 0, diskGbS: 0, egressGb: { na_eu: 0, oc_kr_tw: 0, other: 0 }, cost: 0 };
+    a.vcpuS += num(r.sum.cpuTimeSec);
+    a.memoryGibS += num(r.sum.allocatedMemory) / GIB;
+    a.diskGbS += num(r.sum.allocatedDisk) / 1e9;
+    a.egressGb[containerEgressGroup(r.dimensions.region, r.dimensions.location)] += num(r.sum.txBytes) / 1e9;
+    byApp.set(name, a);
+  }
+  return [...byApp.values()].map((a) => ({
+    ...a,
+    vcpuS: round6(a.vcpuS),
+    memoryGibS: round6(a.memoryGibS),
+    diskGbS: round6(a.diskGbS),
+    egressGb: { na_eu: round6(a.egressGb.na_eu), oc_kr_tw: round6(a.egressGb.oc_kr_tw), other: round6(a.egressGb.other) },
+    cost: containerCost(a),
+  }));
+}
+
+/** The env totals (cost_product_daily, list price; quantity is vCPU-seconds) from the per-app days. */
+export function priceContainers(day: string, appDays: ContainerAppDay[]): ProductRow[] {
+  const byEnv = new Map<CostEnv, { vcpu: number; cost: number }>();
+  for (const a of appDays) {
+    if (a.day !== day) continue;
+    const e = byEnv.get(a.env) ?? { vcpu: 0, cost: 0 };
+    e.vcpu += a.vcpuS;
+    e.cost += a.cost;
+    byEnv.set(a.env, e);
   }
   return [...byEnv].map(([env, e]) => ({ day, env, product: 'containers', quantity: round6(e.vcpu), unit: 'vCPU-s', cost: round6(e.cost), source: 'cloudflare-graphql' }));
 }
 
-export async function fetchContainers(token: string, accountId: string, day: string, envs: readonly string[], fetchImpl: typeof fetch): Promise<ProductRow[]> {
+export interface ContainersResult {
+  apps: ContainerAppDay[];
+  rows: ProductRow[];
+}
+
+/**
+ * One day of our containers. The applications listing needs Containers Read and the usage needs
+ * Account Analytics Read: a refused listing is a ProductFetchError with its status (403), so the
+ * job flags the missing permission instead of showing $0 for the biggest line of the bill.
+ */
+export async function fetchContainers(token: string, accountId: string, day: string, envs: readonly string[], fetchImpl: typeof fetch): Promise<ContainersResult> {
   const auth = { Authorization: `Bearer ${token}` };
   const list = await fetchImpl(`${CF_API}/accounts/${accountId}/containers/applications`, { headers: auth });
-  if (list.status === 403 || list.status === 404) return []; // no Containers access on this token, or none on the account
+  if (list.status === 404) return { apps: [], rows: [] }; // no Containers on the account
+  if (list.status === 401 || list.status === 403) throw new ProductFetchError(`Containers list answered HTTP ${list.status}: the token needs Containers Read`, false, list.status);
   if (!list.ok) throw httpError('Containers list', list.status);
   const listed = ((await list.json().catch(() => ({}))) as { result?: { id?: string; name?: string }[] }).result ?? [];
   const apps = new Map<string, string>();
@@ -96,16 +164,91 @@ export async function fetchContainers(token: string, accountId: string, day: str
     const env = envOfName(name);
     if (a.id && env && isAlUmmahName(name) && envs.includes(env)) apps.set(String(a.id), name);
   }
-  if (!apps.size) return [];
+  if (!apps.size) return { apps: [], rows: [] };
   const res = await fetchImpl(GRAPHQL_URL, {
     method: 'POST',
     headers: { ...auth, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query: CONTAINERS_QUERY, variables: { a: accountId, s: `${day}T00:00:00Z`, e: dayEnd(day) } }),
+    body: JSON.stringify({ query: CONTAINERS_QUERY, variables: { a: accountId, s: `${day}T00:00:00Z`, e: dayEnd(day), apps: [...apps.keys()] } }),
   });
   if (!res.ok) throw httpError('Cloudflare GraphQL', res.status);
   const body = (await res.json().catch(() => ({}))) as { data?: { viewer?: { accounts?: { c?: ContainerUsage[] }[] } } | null; errors?: { message?: string }[] | null };
   if (!body.data && body.errors?.length) throw new ProductFetchError(`Cloudflare GraphQL: ${String(body.errors[0]?.message ?? 'error').slice(0, 160)}`, false);
-  return priceContainers(day, body.data?.viewer?.accounts?.[0]?.c ?? [], apps);
+  const appDays = containerAppDays(day, body.data?.viewer?.accounts?.[0]?.c ?? [], apps);
+  return { apps: appDays, rows: priceContainers(day, appDays) };
+}
+
+export async function upsertContainerDays(db: D1Database, days: ContainerAppDay[], now: Date): Promise<number> {
+  if (!days.length) return 0;
+  const sql = `INSERT INTO container_usage_daily (day, app, env, vcpu_s, memory_gib_s, disk_gb_s, egress_na_eu_gb, egress_oc_kr_tw_gb, egress_other_gb, cost_usd, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (day, app) DO UPDATE SET env = excluded.env, vcpu_s = excluded.vcpu_s, memory_gib_s = excluded.memory_gib_s, disk_gb_s = excluded.disk_gb_s,
+      egress_na_eu_gb = excluded.egress_na_eu_gb, egress_oc_kr_tw_gb = excluded.egress_oc_kr_tw_gb, egress_other_gb = excluded.egress_other_gb, cost_usd = excluded.cost_usd, updated_at = excluded.updated_at`;
+  await db.batch(days.map((a) => db.prepare(sql).bind(a.day, a.app, a.env, a.vcpuS, a.memoryGibS, a.diskGbS, a.egressGb.na_eu, a.egressGb.oc_kr_tw, a.egressGb.other, a.cost, now.toISOString())));
+  return days.length;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Account billable usage (every project on the shared account)
+// ---------------------------------------------------------------------------------------------
+
+/** One record of GET /accounts/{id}/billable/usage (FinOps FOCUS fields; only the ones we read). */
+interface BillableUsageRecord {
+  ChargePeriodStart?: string;
+  ConsumedQuantity?: number;
+  ConsumedUnit?: string;
+  x_BillableMetricId?: string;
+  x_BillableMetricName?: string;
+}
+
+export interface AccountUsageRow {
+  day: string;
+  metricId: string;
+  metricName: string;
+  meter: CfMeterKey | null;
+  quantity: number;
+  unit: string | null;
+}
+
+/** Billable usage records → one row per UTC day and metric (quantities summed, in the meter's unit when known). */
+export function accountUsageRows(records: BillableUsageRecord[]): AccountUsageRow[] {
+  const out = new Map<string, AccountUsageRow>();
+  for (const r of records) {
+    const day = String(r.ChargePeriodStart ?? '').slice(0, 10);
+    const name = String(r.x_BillableMetricName ?? '').slice(0, 120);
+    const id = String(r.x_BillableMetricId ?? name).slice(0, 120);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !id) continue;
+    const meter = cfMeterOfBillingName(name);
+    const q = num(r.ConsumedQuantity);
+    const quantity = meter ? toMeterUnit(meter, q, r.ConsumedUnit) : q;
+    const key = `${day}|${id}`;
+    const row = out.get(key) ?? { day, metricId: id, metricName: name, meter, quantity: 0, unit: meter ? null : (r.ConsumedUnit ?? null) };
+    row.quantity = round6(row.quantity + quantity);
+    out.set(key, row);
+  }
+  return [...out.values()];
+}
+
+/**
+ * The month so far of the whole account's billable usage (needs Billing Read). Returns null when the
+ * token may not read billing: account totals are optional, and the Costs page says which permission
+ * is missing.
+ */
+export async function fetchAccountUsage(token: string, accountId: string, from: string, to: string, fetchImpl: typeof fetch): Promise<AccountUsageRow[] | null> {
+  const res = await fetchImpl(`${CF_API}/accounts/${accountId}/billable/usage?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+  if (res.status === 401 || res.status === 403) return null;
+  if (!res.ok) throw httpError('Cloudflare billable usage', res.status);
+  const body = (await res.json().catch(() => ({}))) as { result?: BillableUsageRecord[] | null; success?: boolean };
+  if (!Array.isArray(body.result)) throw new ProductFetchError('Cloudflare billable usage had no result list', false);
+  return accountUsageRows(body.result);
+}
+
+export async function upsertAccountUsage(db: D1Database, rows: AccountUsageRow[], now: Date): Promise<number> {
+  if (!rows.length) return 0;
+  const sql = `INSERT INTO cf_account_usage_daily (day, metric_id, metric_name, meter, quantity, unit, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (day, metric_id) DO UPDATE SET metric_name = excluded.metric_name, meter = excluded.meter, quantity = excluded.quantity, unit = excluded.unit, updated_at = excluded.updated_at`;
+  const statements = rows.map((r) => db.prepare(sql).bind(r.day, r.metricId, r.metricName, r.meter, r.quantity, r.unit, now.toISOString()));
+  for (let i = 0; i < statements.length; i += 50) await db.batch(statements.slice(i, i + 50));
+  return rows.length;
 }
 
 // ---------------------------------------------------------------------------------------------

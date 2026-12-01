@@ -126,6 +126,18 @@ export interface CostCloudflareLine {
   source: 'measured' | 'estimated' | 'none';
   /** false: Cloudflare does not bill this meter yet. */
   billed: boolean;
+  /** The whole account's usage this month (other projects included); null when Cloudflare did not say. Missing from an older admin-api. */
+  account?: number | null;
+  /** The allowance is per UTC day (Workers AI); `included` is then the month's total. */
+  perDay?: boolean;
+}
+
+export interface CostCloudflareAccount {
+  /** ok: the token reads billing; no_billing_read: it needs Account > Billing > Read; unknown: not tried yet. */
+  access: 'ok' | 'no_billing_read' | 'unknown';
+  at: string | null;
+  /** Billed lines of other products on the account, as Cloudflare states them. */
+  other: { name: string; quantity: number; unit: string | null }[];
 }
 
 export interface CostCloudflare {
@@ -133,6 +145,18 @@ export interface CostCloudflare {
   billedProjected: number;
   listMtd: number;
   lines: CostCloudflareLine[];
+  account?: CostCloudflareAccount;
+}
+
+/** One container application's month so far (the media transcoder per env), at list price. */
+export interface CostContainerApp {
+  app: string;
+  env: 'production' | 'stage' | 'qa';
+  vcpuS: number;
+  memoryGibS: number;
+  diskGbS: number;
+  egressGb: { na_eu: number; oc_kr_tw: number; other: number };
+  listUsd: number;
 }
 
 export interface CostsDashboard {
@@ -144,6 +168,8 @@ export interface CostsDashboard {
   spikes: CostSpike[];
   trend: { days: string[]; values: number[]; series: { key: CostTrendKey; values: number[] }[] };
   cloudflare: CostCloudflare;
+  /** Missing from an admin-api older than the containers lines. */
+  containers?: { apps: CostContainerApp[] };
   fixed: { items: FixedCost[]; mtd: number; projected: number };
   idle: CostIdle;
   drivers: CostDriver[];
