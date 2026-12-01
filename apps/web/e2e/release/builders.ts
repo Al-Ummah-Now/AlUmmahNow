@@ -598,7 +598,11 @@ export class DataScope {
       for (let i = 0; i < (opts.channels ?? 1); i++) {
         channelIds.push(await this.createChannel(first, { name: `E2E ${prefix} ${i + 1} ${ns()} ${Date.now().toString(36)}`, isMain: i === 0 }));
       }
-      const user = await signInAgain(page, first.email, opts.locale);
+      // Close the signed-in document before clearing cookies. Its session refresh can reload
+      // the current URL in WebKit while the next sign-in is trying to open that same URL.
+      await page.close();
+      const signInPage = await context.newPage();
+      const user = await signInAgain(signInPage, first.email, opts.locale);
       // Cleanup refreshes this session too: what the creator makes later (videos) is deleted with
       // `user`, whose access token has long expired by then (v2026.11.19.2: the run videos' deletes
       // answered 401 and were left to the run teardown)
