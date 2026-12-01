@@ -44,7 +44,7 @@ const allEnvironments = new Set<Step>(['config-rewrite', 'dns-prepare', 'dns-rev
 const internal = new Set(['state-pull', 'state-push', 'cleanup']);
 
 function configPlan(step: Step, entries: Inventory[], options: {final?: boolean; rclone?: boolean}) {
-  const r2 = options.rclone ? 'a byte-for-byte copy on the runner (missing or resized objects only, 10 s stall watchdog)' : 'Super Slurper with overwrite=false';
+  const r2 = options.rclone ? 'a byte-for-byte copy on the runner (missing or resized objects only, 10 s stall watchdog, 60 s while listing)' : 'Super Slurper with overwrite=false';
   // Bucket decision (2026-11-30): every non-empty bucket is copied. None is a cache a redeploy rebuilds (OpenNext
   // assets ship with the Worker, not R2); sourcemaps feed error symbolication for clients still on older builds;
   // the CSAM evidence buckets are copied and SHA-256 verified object by object, and nothing at the source is deleted.

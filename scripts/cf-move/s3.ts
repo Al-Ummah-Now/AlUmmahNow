@@ -93,6 +93,8 @@ export class S3 {
   /** Sends one request. Idempotent reads retry on 429, 5xx and network errors. */
   async send(method: 'GET' | 'PUT' | 'DELETE' | 'HEAD', bucket: string, key = '', options: {
     query?: Record<string, string>; body?: Uint8Array | string; headers?: Record<string, string>; accept?: number[];
+    /** Called before each retry: the request is still alive, so a progress watchdog should not count it as stalled. */
+    onRetry?: () => void;
   } = {}) {
     const path = '/' + encode(bucket) + (key ? '/' + key.split('/').map(encode).join('/') : '');
     const query = options.query ?? {};
@@ -109,11 +111,13 @@ export class S3 {
         });
       } catch {
         if (attempt === 4) throw new Error(`R2 ${operation} failed while connecting`);
+        options.onRetry?.();
         await this.delay(500 * 2 ** attempt);
         continue;
       }
       if (retryable(response.status) && attempt < 4) {
         await response.body?.cancel();
+        options.onRetry?.();
         await this.delay(500 * 2 ** attempt);
         continue;
       }
@@ -131,7 +135,7 @@ export class S3 {
       const query: Record<string, string> = {'list-type': '2', 'max-keys': String(Math.min(1000, limit - objects.length))};
       if (prefix) query.prefix = prefix;
       if (token) query['continuation-token'] = token;
-      const xml = await (await this.send('GET', bucket, '', {query})).text();
+      const xml = await (await this.send('GET', bucket, '', {query, onRetry: onPage})).text();
       for (const match of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
         objects.push({
           key: tag(match[1], 'Key') ?? '', size: Number(tag(match[1], 'Size') ?? 0),

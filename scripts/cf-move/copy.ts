@@ -157,18 +157,22 @@ export function stale(object: S3Object, copy: S3Object | undefined) {
 
 export type BucketCopy = {bucket: string; objects: number; sourceBytes: number; present: number; copied: number; bytes: number; vanished: number;
   seconds: number};
-export type CopyWatch = {stallMs?: number; tickMs?: number; now?: () => number; concurrency?: number; probe?: (key: string) => void};
+export type CopyWatch = {stallMs?: number; listStallMs?: number; tickMs?: number; now?: () => number; concurrency?: number;
+  probe?: (key: string) => void};
 
 /**
  * Copies, byte for byte, every source object the target lacks or holds at a different size. Never deletes anything.
  * A watchdog fails the bucket when nothing moves (no listing page, no streamed bytes, no finished object) for
- * `stallMs` (10 s), and any non-transient error (501 or another 4xx, or a transient one still failing after its two
+ * `stallMs` (10 s; 60 s while listing, one page at a time: rehearsal 46711240554 failed on one slow page of the
+ * 1.56 million-key messages bucket after 10 minutes of listing), and any non-transient error (501 or another 4xx, or a transient one still failing after its two
  * quick retries) fails it at once, with the bucket, the key and R2's answer.
  */
 export async function copyBucket(r: Resource, access: Pick<R2Access, 'source' | 'target'>, accounts: {source: string; target: string},
   make: MakeS3 = defaultS3, watch: CopyWatch = {}): Promise<BucketCopy> {
   const now = watch.now ?? Date.now;
   const stallMs = watch.stallMs ?? 10_000;
+  const listStallMs = Math.max(stallMs, watch.listStallMs ?? 60_000);
+  let listing = true;
   const src = make(r2Endpoint(accounts.source, r.jurisdiction), access.source);
   const dst = make(r2Endpoint(accounts.target, r.jurisdiction), access.target);
   const started = now();
@@ -179,8 +183,9 @@ export async function copyBucket(r: Resource, access: Pick<R2Access, 'source' | 
   let timer: ReturnType<typeof setInterval> | undefined;
   const watchdog = new Promise<never>((_, reject) => {
     timer = setInterval(() => {
-      if (stopped || now() - last <= stallMs) return;
-      stopped = new Error(`R2 copy stalled: ${r.name} made no progress for ${stallMs / 1000} s` +
+      const limit = listing ? listStallMs : stallMs;
+      if (stopped || now() - last <= limit) return;
+      stopped = new Error(`R2 copy stalled: ${r.name} made no progress for ${limit / 1000} s` +
         ` (sample key: ${sample || 'none, still listing'}).`);
       reject(stopped);
     }, watch.tickMs ?? 1000);
@@ -188,6 +193,8 @@ export async function copyBucket(r: Resource, access: Pick<R2Access, 'source' | 
   const work = (async () => {
     const present = new Map((await dst.list(r.name, '', Infinity, tick)).map(object => [object.key, object]));
     const objects = await src.list(r.name, '', Infinity, tick);
+    listing = false;
+    tick();
     const wanted = objects.filter(object => stale(object, present.get(object.key)));
     if (wanted.length && watch.probe) {
       last = Infinity;
