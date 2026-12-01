@@ -136,7 +136,7 @@ app.onError((error, c) => {
     // A 503 from api-videos (storage busy) keeps its Retry-After: the importer tries again then
     if (error.status === 503) {
       c.header('Retry-After', error.retryAfter ?? String(STORAGE_BUSY_RETRY_AFTER_S));
-      if (error.code === 'storage_busy') c.header('X-Error-Expected', 'busy');
+      if (error.code === 'busy') c.header('X-Error-Expected', 'busy');
     }
     return c.json({ success: false, code: error.code, error: error.message, ...(error.details ?? {}) }, error.status as 400);
   }
@@ -144,9 +144,7 @@ app.onError((error, c) => {
   // a 503 to try again shortly, not a 500
   if (isTransientStorageError(error)) {
     logger.warn('[AdminImport] Storage busy', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
-    c.header('Retry-After', String(STORAGE_BUSY_RETRY_AFTER_S));
-    c.header('X-Error-Expected', 'busy');
-    return c.json({ success: false, code: 'storage_busy', error: 'Storage is busy for a moment; try again shortly' }, 503);
+    return apiError(c, 503, 'busy', undefined, { 'Retry-After': String(STORAGE_BUSY_RETRY_AFTER_S), 'X-Error-Expected': 'busy' });
   }
   logger.error('[AdminImport] Request failed', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
   return c.json({ success: false, code: 'internal_error', error: 'Internal error' }, 500);
