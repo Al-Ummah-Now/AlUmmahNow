@@ -95,11 +95,12 @@ export function TranscodeTroubleshooting({ initial, canSetToken, focusVideo, fai
   return (
     <section className={`${cardClass} mb-6 space-y-6`} aria-labelledby="transcode-troubleshooting-title" id="transcode-troubleshooting" data-testid="transcode-troubleshooting">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="max-w-3xl">
+        <div className="min-w-0 max-w-3xl flex-1 basis-80">
           <h2 id="transcode-troubleshooting-title" className="text-lg font-semibold text-fg">{t('transcodeTroubleshoot.title')}</h2>
           <p className="text-fg-muted text-sm mt-1">{t('transcodeTroubleshoot.intro')}</p>
         </div>
-        <div className="flex flex-col items-end gap-1">
+        {/* Beside the intro on a wide screen (its end edge); under it, from the start, once it wraps */}
+        <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
           <button type="button" className={smallButtonClass} onClick={() => void refresh()} disabled={refreshing} data-testid="troubleshoot-refresh">
             {refreshing ? t('transcodeTroubleshoot.refreshing') : t('transcodeTroubleshoot.refresh')}
           </button>

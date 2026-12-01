@@ -151,7 +151,8 @@ export function StaleUploadsTable({ items, locale, now }: { items: StaleUploadIt
                     />
                   </td>
                   <td {...stackTable.cell(t('staleUploads.colVideo'))} className={tdClass}>
-                    <div className="font-medium text-fg" dir="auto">{title}</div>
+                    {/* The title in its own direction, on the page's start side like the id under it */}
+                    <div className="font-medium text-fg"><bdi>{title}</bdi></div>
                     <div className="text-fg-subtle text-xs truncate" dir="ltr" title={item.videoId}>{item.videoId}</div>
                   </td>
                   <td {...stackTable.cell(t('staleUploads.colType'))} className={tdClass}>{t(TYPE_LABEL[item.target])}</td>
@@ -167,7 +168,7 @@ export function StaleUploadsTable({ items, locale, now }: { items: StaleUploadIt
                     <span className={`px-2 py-1 text-sm rounded font-medium whitespace-nowrap ${STATE_TONE[item.status]}`} data-testid="stale-state">
                       {t(STATE_LABEL[item.status])}
                     </span>
-                    {item.reason && <div className="text-fg-muted text-xs mt-1 max-w-xs" dir="auto">{item.reason}</div>}
+                    {item.reason && <div className="text-fg-muted text-xs mt-1 max-w-xs"><bdi>{item.reason}</bdi></div>}
                     {item.status === 'checking' && item.nextCheckAt && (
                       <div className="text-fg-subtle text-xs mt-1">{fillNodes(t('staleUploads.nextCheck'), { date: <LocalTime value={item.nextCheckAt} withTime /> })}</div>
                     )}
