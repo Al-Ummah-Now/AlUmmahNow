@@ -91,7 +91,8 @@ test.describe('admin areas', () => {
     await waitForHydration(select);
     await pickOption(select, 'job:all');
     await page.getByTestId('processing-filter').getByRole('button', { name: 'Show', exact: true }).click();
-    await page.waitForURL(/\/media\/processing\?job=all$/);
+    // The one select submits as ?show= (job: prefix for the transcode filters)
+    await page.waitForURL(/\/media\/processing\?show=job%3Aall$/);
     await expect(page.getByTestId('delivery-jobs').or(page.getByTestId('delivery-jobs-empty'))).toBeVisible({ timeout: 30_000 });
   });
 
