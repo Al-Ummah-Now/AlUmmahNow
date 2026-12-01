@@ -126,9 +126,12 @@ test.describe('Media providers: an R2-only upload', () => {
             const selected = picker.getByRole('radio').nth(2);
             await selected.click();
             await expect(selected).toHaveAttribute('aria-checked', 'true');
+            await expect(picker.getByTestId('thumbnail-current-selection')).toContainText(
+              locale === 'ar' ? 'صورة مصغرة تلقائية ٣' : 'Auto-generated thumbnail 3',
+            );
             await expect(selected.getByTestId('thumbnail-selected-badge')).toBeVisible();
             await editor.evaluate(() => document.fonts.ready);
-            await picker.scrollIntoViewIfNeeded();
+            await picker.evaluate((element) => element.scrollIntoView({ block: 'center' }));
             const geometry = await picker.evaluate((element) => {
               const { left, right } = element.getBoundingClientRect();
               return { left, right, viewport: window.innerWidth, content: document.documentElement.scrollWidth };
@@ -146,6 +149,7 @@ test.describe('Media providers: an R2-only upload', () => {
         const choice = picker.getByRole('radio').nth(1);
         await choice.click();
         await expect(choice).toHaveAttribute('aria-checked', 'true');
+        await expect(picker.getByTestId('thumbnail-current-selection')).toContainText('Auto-generated thumbnail 2');
         await page.getByTestId('video-edit-save').click();
         const recordUrl = `${CONTROL}/__stack/r2/videos/${videoId}`;
         await expect.poll(async () => {
