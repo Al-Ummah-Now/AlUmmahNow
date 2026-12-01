@@ -110,7 +110,7 @@ describe('R2 status on the video page', () => {
 describe('live transcoder figures', () => {
   const live: MediaLive = { transcoding: 1, queued: 3, rangeMin: 2, rangeMax: 4, ceiling: 10, oldestQueuedAt: '2026-11-11T11:45:00Z', oldestQueuedSeconds: 900, at: '2026-11-11T12:00:00Z' };
   const render = (l: MediaLive | null, extra: { stale?: boolean; t?: typeof en; locale?: string } = {}) =>
-    renderToStaticMarkup(h(livem.LiveFigures, { live: l, t: extra.t ?? en, locale: extra.locale ?? 'en', stale: extra.stale }));
+    renderToStaticMarkup(h(livem.LiveFigures, { live: l, t: extra.t ?? en, locale: extra.locale ?? 'en', stale: extra.stale, retryAction: async () => {} }));
   const figure = (html: string, id: string) => text(new RegExp(`data-testid="${id}">([^<]*)<`).exec(html)?.[1] ?? '');
 
   it('shows "N running • M waiting • range min–max", the range and ceiling, the queue and the oldest wait', () => {
@@ -141,7 +141,11 @@ describe('live transcoder figures', () => {
 
   it('says when a refresh failed, and when there are no figures', () => {
     assert.match(render(live, { stale: true }), /delivery-live-stale/);
-    assert.match(render(null), /delivery-live-unavailable/);
+    // No figures: a section-level error with Retry (the section's own refetch), not a dead end
+    const none = render(null);
+    assert.match(none, /data-testid="delivery-live-unavailable"/);
+    assert.match(none, /<button type="button"[^>]*>Retry<\/button>/);
+    assert.match(render(null, { t: ar, locale: 'ar' }), /<button type="button"[^>]*>إعادة المحاولة<\/button>/);
   });
 
   it('renders in Arabic with Eastern Arabic (Hindi) numerals', () => {
