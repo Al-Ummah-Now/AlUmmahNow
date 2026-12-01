@@ -224,6 +224,28 @@ export async function sidewaysCulprits(page: Page): Promise<string> {
 }
 
 /**
+ * The tables on the page that are cut off inside their own box: the table, or the scrolling box
+ * around it, is wider inside than it shows (scrollWidth > clientWidth). The page does not scroll
+ * sideways then, but a reader sees cut-off columns with no sign that there is more (owner: admin
+ * tables stack on a phone). Hidden tables (a closed "Show as table") are left out.
+ */
+export async function clippedTables(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    for (const table of Array.from(document.querySelectorAll('main table'))) {
+      if (table.getClientRects().length === 0) continue;
+      let box: Element = table;
+      for (let el = table.parentElement; el && el !== document.body; el = el.parentElement) {
+        if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(el).overflowX)) { box = el; break; }
+      }
+      const cut = Math.max(table.scrollWidth - table.clientWidth, box.scrollWidth - box.clientWidth);
+      if (cut > 1) out.push(`${table.getAttribute('data-testid') ?? table.querySelector('caption')?.textContent?.trim() ?? 'table'} (${cut}px cut off)`);
+    }
+    return out;
+  });
+}
+
+/**
  * Waits until React has hydrated `locator` (it carries React's props). Text typed into a
  * server-rendered controlled field before that is reset by hydration (NEWSLETTER-02 on WebKit,
  * #1459: the first field filled came back empty).

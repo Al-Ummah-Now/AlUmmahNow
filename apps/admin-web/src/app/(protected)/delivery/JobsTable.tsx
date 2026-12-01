@@ -15,6 +15,7 @@ import { ErrorAlert, linkClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { deliveryFormats } from './format';
 import { JOB_STATUS_LABEL, jobSeconds } from './metrics';
+import { stackTable } from '@/components/stack-table';
 
 const thClass = 'text-start px-3 py-3 text-fg-muted font-medium whitespace-nowrap';
 const tdClass = 'px-3 py-3 align-top text-sm';
@@ -66,42 +67,42 @@ export function JobsTable({ jobs, failures }: { jobs: MediaJob[]; /** Why the fa
       {error && <ErrorAlert testId="delivery-retry-error">{error}</ErrorAlert>}
       <p role="status" className="text-sm text-fg empty:hidden" data-testid="delivery-retry-notice">{notice}</p>
       <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
-        <table className="w-full" data-testid="delivery-jobs">
+        <table {...stackTable.table} className={`w-full ${stackTable.className}`} data-testid="delivery-jobs">
           <caption className="sr-only">{t('mediaDelivery.jobsCaption')}</caption>
-          <thead className="border-b border-border">
-            <tr>
-              <th className={thClass} scope="col">{t('mediaDelivery.colStatus')}</th>
-              <th className={thClass} scope="col">{t('mediaDelivery.colVideo')}</th>
-              <th className={thClass} scope="col">{t('mediaDelivery.colTime')}</th>
-              <th className={thClass} scope="col">{t('mediaDelivery.colRungs')}</th>
-              <th className={thClass} scope="col">{t('mediaDelivery.colContainer')}</th>
-              <th className={thClass} scope="col">{t('mediaDelivery.colError')}</th>
-              <th className={thClass} scope="col">{t('mediaDelivery.colActions')}</th>
+          <thead {...stackTable.rowgroup} className="border-b border-border">
+            <tr {...stackTable.row}>
+              <th {...stackTable.columnheader} className={thClass} scope="col">{t('mediaDelivery.colStatus')}</th>
+              <th {...stackTable.columnheader} className={thClass} scope="col">{t('mediaDelivery.colVideo')}</th>
+              <th {...stackTable.columnheader} className={thClass} scope="col">{t('mediaDelivery.colTime')}</th>
+              <th {...stackTable.columnheader} className={thClass} scope="col">{t('mediaDelivery.colRungs')}</th>
+              <th {...stackTable.columnheader} className={thClass} scope="col">{t('mediaDelivery.colContainer')}</th>
+              <th {...stackTable.columnheader} className={thClass} scope="col">{t('mediaDelivery.colError')}</th>
+              <th {...stackTable.columnheader} className={thClass} scope="col">{t('mediaDelivery.colActions')}</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody {...stackTable.rowgroup}>
             {jobs.map((job) => {
               const seconds = jobSeconds(job);
               const why = job.status === 'failed' ? failures[job.video_id] : undefined;
               return (
-                <tr key={job.video_id} className="border-b border-border last:border-0" data-video-id={job.video_id} data-status={job.status}>
-                  <td className={tdClass}>
+                <tr {...stackTable.row} key={job.video_id} className="border-b border-border last:border-0" data-video-id={job.video_id} data-status={job.status}>
+                  <td {...stackTable.cell(t('mediaDelivery.colStatus'))} className={tdClass}>
                     <span className={`px-2 py-1 text-sm rounded font-medium whitespace-nowrap ${statusChip[job.status] ?? 'bg-chip-dismissed-bg text-chip-dismissed-fg'}`}>
                       {JOB_STATUS_LABEL[job.status] ? t(JOB_STATUS_LABEL[job.status]) : job.status}
                     </span>
                   </td>
-                  <td className={`${tdClass} ${why ? 'min-w-[17rem]' : ''}`}>
+                  <td {...stackTable.cell(t('mediaDelivery.colVideo'))} className={`${tdClass} ${why ? 'md:min-w-[17rem]' : ''}`}>
                     {why?.title ? (
                       <Link href={`/videos/${encodeURIComponent(job.video_id)}`} className={linkClass}><bdi>{why.title}</bdi></Link>
                     ) : (
-                      <Link href={`/videos/${encodeURIComponent(job.video_id)}`} className={`${linkClass} font-mono text-xs break-all`}>{job.video_id}</Link>
+                      <Link href={`/videos/${encodeURIComponent(job.video_id)}`} className={`${linkClass} inline-block max-w-full truncate align-bottom font-mono text-xs`} title={job.video_id}>{job.video_id}</Link>
                     )}
                     {why && <FailureWhy failure={why} t={t} className="mt-1" />}
                   </td>
-                  <td className={`${tdClass} tabular-nums whitespace-nowrap`}>{seconds === null ? '—' : f.duration(seconds)}</td>
-                  <td className={tdClass}>{job.rungs ? resolutionsLabel(job.rungs, t, locale) : '—'}</td>
-                  <td className={`${tdClass} tabular-nums`}>{job.container_seconds == null ? '—' : f.integer(job.container_seconds)}</td>
-                  <td className={`${tdClass} max-w-xs break-words`} data-testid="delivery-job-error">
+                  <td {...stackTable.cell(t('mediaDelivery.colTime'))} className={`${tdClass} tabular-nums whitespace-nowrap`}>{seconds === null ? '—' : f.duration(seconds)}</td>
+                  <td {...stackTable.cell(t('mediaDelivery.colRungs'))} className={tdClass}>{job.rungs ? resolutionsLabel(job.rungs, t, locale) : '—'}</td>
+                  <td {...stackTable.cell(t('mediaDelivery.colContainer'))} className={`${tdClass} tabular-nums`}>{job.container_seconds == null ? '—' : f.integer(job.container_seconds)}</td>
+                  <td {...(job.error ? stackTable.cell(t('mediaDelivery.colError')) : { role: 'cell' })} className={`${tdClass} max-w-xs break-words`} data-testid="delivery-job-error">
                     {/* Why, in the reader's words, with the transcoder's own code beside it (small, Latin) for searching the logs */}
                     {job.error && (() => {
                       const reason = transcodeErrorReason(job.error);
@@ -116,7 +117,7 @@ export function JobsTable({ jobs, failures }: { jobs: MediaJob[]; /** Why the fa
                       );
                     })()}
                   </td>
-                  <td className={tdClass}>
+                  <td role="cell" className={tdClass}>
                     {(job.status === 'failed' || job.status === 'cancelled') && (
                       <button
                         type="button"

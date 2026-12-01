@@ -196,3 +196,25 @@ describe('the tab bar', () => {
     assert.doesNotMatch(read('/newsletter/page.tsx'), /newsletter-tab-/);
   });
 });
+
+describe('data tables on a phone (2026-11-30: no box of cut-off columns)', () => {
+  const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
+
+  it('a stack-table becomes one block per row below md, each cell led by its column name', () => {
+    assert.match(css, /@media \(max-width: 767px\) \{\s*\.stack-table \{/);
+    assert.match(css, /\[data-label\]::before \{\s*content: attr\(data-label\);/);
+    // Hidden and empty cells stay hidden (an unlayered display:block would beat Tailwind's hidden)
+    assert.match(css, /:is\(:empty, \.hidden, \[class~='max-md:hidden'\], \[class~='max-sm:hidden'\]\) \{\s*display: none;/);
+  });
+
+  it('Transcodes and the monthly projection stack, every body cell named; the video id is one token', () => {
+    const jobs = read('/delivery/JobsTable.tsx');
+    assert.match(jobs, /stackTable\.className/);
+    for (const col of ['colStatus', 'colVideo', 'colTime', 'colRungs', 'colContainer', 'colError']) assert.match(jobs, new RegExp(`stackTable\\.cell\\(t\\('mediaDelivery\\.${col}'\\)\\)`), col);
+    assert.doesNotMatch(jobs, /break-all`\}>\{job\.video_id\}/, 'the id is never broken every few characters');
+    assert.match(jobs, /truncate align-bottom font-mono text-xs`\} title=\{job\.video_id\}/);
+    const projection = read('/delivery/sections.tsx');
+    assert.match(projection, /data-testid="delivery-projection"/);
+    assert.match(projection, /stackTable\.cell\(scaleName\[p\.scale\.id\]\)/);
+  });
+});
