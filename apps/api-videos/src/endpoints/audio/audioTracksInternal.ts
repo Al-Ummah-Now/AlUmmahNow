@@ -28,10 +28,12 @@ const TrackId = z.string().refine(isAudioTrackId);
 const Retry = z.object({ videoId: VideoId, trackId: TrackId.optional() });
 const Callback = { jobId: RecordId };
 const Failure = { ok: z.literal(false), error: z.string().max(300).default('failed') };
+const Retrying = { ...Failure, ok: z.literal('retrying'), attempt: z.number().int().min(1) };
 const PackageTarget = { ...Callback, rev: z.string().refine(isMediaRev), access: z.enum(['pub', 'priv']) };
 const Package = z.discriminatedUnion('ok', [
 	z.object({ ...PackageTarget, ok: z.literal(true), master: z.string().regex(/^master_a[0-9]{1,12}\.m3u8$/), trackIds: z.array(TrackId.or(z.literal('orig'))).max(32) }),
 	z.object({ ...PackageTarget, ...Failure, retryable: z.boolean().default(false) }),
+	z.object({ ...PackageTarget, ...Retrying }),
 ]);
 const Probe = z.discriminatedUnion('ok', [
 	z.object({ ...Callback, ok: z.literal(true), streams: z.array(z.object({
@@ -43,6 +45,7 @@ const Probe = z.discriminatedUnion('ok', [
 const Track = z.discriminatedUnion('ok', [
 	z.object({ ...Callback, ok: z.literal(true), durationSeconds: z.number().nonnegative(), reviewManifestKey: ObjectKey.optional() }),
 	z.object({ ...Callback, ...Failure, retryable: z.boolean().default(false) }),
+	z.object({ ...Callback, ...Retrying }),
 ]);
 
 export function createAudioTracksInternalRouter() {

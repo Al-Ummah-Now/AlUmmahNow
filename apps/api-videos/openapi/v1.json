@@ -58374,6 +58374,12 @@
                             "error": {
                               "type": "string"
                             },
+                            "failedRungs": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "renditions": {
                               "type": "array",
                               "items": {

@@ -28,6 +28,12 @@ signing keys were created once, with `wrangler secrets-store secret create`.
 - **Manual rollback:** `cd apps/media && pnpm wrangler rollback -c wrangler.jsonc [--env stage]`.
 - **Viewers:** the production delivery switch defaults to Bunny. Uploads are dual-written to R2 from the first release. Viewers move only when an admin changes the switch on the Delivery page.
 
+### 2026-11-30 transcode incident
+
+In v2026.11.30.3 (#2159), `runJob` dropped the FFmpeg result. The container finished the encode and crashed while reading its timings, so the Worker retried and ultimately marked imports failed. Stage was green because both R2 specs skipped under the #929 timeout exception while the job still showed `transcoding`. The local stack runs a fake encoder, so it missed the crash too.
+
+QA and stage now fail on R2 timeouts, failed attempts and retries as soon as the job reports them. The release reporter lists skipped tests and fails on any `encode-timeout` or skip of the R2 delivery or audio-track spec. The full encode job requires a passing result from both specs. PR CI runs the real container server with FFmpeg and checks for a `ready` event with timings and bytes for both downloaded and remotely read originals.
+
 ## Backfilling existing videos
 
 Videos uploaded before R2 (only on Bunny) are moved by the admin on the videos admin's **R2 backfill** page, never by a

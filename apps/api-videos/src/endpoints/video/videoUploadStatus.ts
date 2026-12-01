@@ -46,6 +46,7 @@ const UploadStatus = z.object({
 		readyAt: z.string().optional(),
 		failedAt: z.string().optional(),
 		error: z.string().optional(),
+		failedRungs: z.array(z.string()).optional(),
 		renditions: z.array(z.string()).describe("Rungs the transcode wrote (720p, 480p, ...)"),
 		playUrl: z.string().optional().describe("R2 master playlist (signed when private); ready only"),
 	}).optional().describe("R2 delivery beside Bunny (epic #687): the transcode's state; absent where there is no dual write"),

@@ -1025,6 +1025,10 @@ describe('per-rung progress', () => {
 		assert.deepEqual(videos.read(ID).r2.rungs, [{ name: '360p', state: 'done' }, { name: '480p', state: 'uploading', progress: 0.457 }, { name: '720p', state: 'pending' }]);
 		await applyJobEvent(env, undefined, ev(job, { type: 'failed', error: 'put HTTP 500', final: false, rungs: [{ name: '360p', state: 'done' }, { name: '480p', state: 'failed' }, { name: '720p', state: 'failed' }] }));
 		assert.deepEqual(videos.read(ID).r2.rungs.map((r: { state: string }) => r.state), ['done', 'failed', 'failed']);
+		const failedAttempt = await ownerR2View(env, videos.read(ID));
+		assert.equal(failedAttempt?.status, 'transcoding');
+		assert.equal(failedAttempt?.error, 'put HTTP 500');
+		assert.deepEqual(failedAttempt?.failedRungs, ['480p', '720p']);
 		await applyJobEvent(env, undefined, ev(job, { type: 'started', attempt: 2 }));
 		assert.equal(videos.read(ID).r2.rungs, undefined);
 	});

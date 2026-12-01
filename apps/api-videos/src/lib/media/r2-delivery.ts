@@ -928,6 +928,8 @@ export interface OwnerR2View {
 	readyAt?: string;
 	failedAt?: string;
 	error?: string;
+	/** Names of any rungs that failed on the current attempt. */
+	failedRungs?: string[];
 	/** Rungs the transcode wrote (720p, 480p, ...) */
 	renditions: string[];
 	/** Master playlist of the served rendition, signed when private */
@@ -938,6 +940,7 @@ export async function ownerR2View(env: MediaEnv, video: MediaVideo | null | unde
 	const r2 = video?.r2;
 	if (!video || !r2) return undefined;
 	const shown = shownR2(video);
+	const failedRungs = r2.rungs?.filter((rung) => rung.state === 'failed').map((rung) => rung.name);
 	let playUrl: string | undefined;
 	try {
 		playUrl = (await r2Urls(env, video))?.playUrl;
@@ -954,6 +957,7 @@ export async function ownerR2View(env: MediaEnv, video: MediaVideo | null | unde
 		...(shown?.readyAt ? { readyAt: shown.readyAt } : {}),
 		...(r2.failedAt ? { failedAt: r2.failedAt } : {}),
 		...(r2.error ? { error: r2.error } : {}),
+		...(failedRungs?.length ? { failedRungs } : {}),
 		renditions: shown?.result?.rungs.map((rung) => rung.name) ?? [],
 		...(playUrl ? { playUrl } : {}),
 	};

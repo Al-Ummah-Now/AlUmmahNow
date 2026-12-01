@@ -32,6 +32,7 @@ import {
 	resolveNeedsAction,
 	sanitizeDetectedStreams,
 	scansInMode,
+	scrubMediaText,
 	validateAudioTrackInput,
 	type AudioPackageJobMessage,
 	type AudioPackageReport,
@@ -151,6 +152,7 @@ export interface StudioAudioTrack {
 	durationSeconds?: number;
 	/** Rejected: the reviewer's reason code */
 	reasonCode?: string;
+	attempts?: number;
 	error?: string;
 	createdAt: string;
 }
@@ -170,18 +172,24 @@ export function studioTrack(t: AudioTrack, uploadedBytes?: number): StudioAudioT
 		...(uploadedBytes !== undefined ? { uploadedBytes } : {}),
 		...(t.durationSeconds ? { durationSeconds: t.durationSeconds } : {}),
 		...(t.review?.status === 'rejected' && t.review.reasonCode ? { reasonCode: t.review.reasonCode } : {}),
-		...(t.status === 'failed' && t.error ? { error: t.error } : {}),
+		...(t.attempts ? { attempts: t.attempts } : {}),
+		...(t.error ? { error: t.error } : {}),
 		createdAt: t.createdAt,
 	};
 }
 
 /** Whether viewers hear the package now, and whether a newer one is being written. */
-export function packageView(video: Video): { status: 'none' | 'building' | 'ready' | 'failed'; playing: boolean } {
+export function packageView(video: Video): { status: 'none' | 'building' | 'ready' | 'failed'; playing: boolean; attempts?: number; error?: string } {
 	const pkg = video.audioPackage;
 	if (!pkg) return { status: 'none', playing: false };
 	const shown = shownR2(video);
 	const playing = !!pkg.master && shown?.rev === pkg.rev && shown.access === pkg.access;
-	return { status: pkg.status === 'queued' || pkg.status === 'building' ? 'building' : pkg.status, playing };
+	return {
+		status: pkg.status === 'queued' || pkg.status === 'building' ? 'building' : pkg.status,
+		playing,
+		...(pkg.attempts ? { attempts: pkg.attempts } : {}),
+		...(pkg.error ? { error: scrubMediaText(pkg.error) } : {}),
+	};
 }
 
 export async function studioView(env: AudioTracksEnv, video: Video, userId: string, roles?: readonly string[] | null) {
@@ -604,9 +612,18 @@ export async function purgeVideoAudio(env: Pick<AudioTracksEnv, 'MEDIA_ORIGINALS
 
 const audibleExtras = (tracks: AudioTrack[]) => tracks.filter((t) => t.id !== ORIGINAL_AUDIO_TRACK_ID && isAudibleTrack(t));
 
-/** The track job ended (apps/media). */
+/** Record a scheduled retry while leaving the job active. Ignore duplicate or older reports. */
+function recordAudioRetry(job: { attempts?: number; error?: string }, report: { attempt: number; error: string }): boolean {
+	const nextAttempt = report.attempt + 1;
+	if ((job.attempts ?? 0) >= nextAttempt) return false;
+	job.attempts = nextAttempt;
+	job.error = scrubMediaText(report.error);
+	return true;
+}
+
+/** A track attempt ended (apps/media). */
 export async function onTrackPrepared(env: AudioTracksEnv, ctx: ExecutionContextLike | undefined, videoId: string, trackId: string, report: AudioTrackReport, now = new Date()): Promise<{ applied: boolean; why?: string }> {
-	const gate = report.ok ? await reviewGateFor(env, (await repo(env).getObject(videoId)) ?? {}, now) : null;
+	const gate = report.ok === true ? await reviewGateFor(env, (await repo(env).getObject(videoId)) ?? {}, now) : null;
 	let why: string | undefined;
 	let scan: { reviewId: string; mode: 'shadow' | 'enforce' | 'enforce_nsfw' } | null = null;
 	let audible = false;
@@ -624,6 +641,11 @@ export async function onTrackPrepared(env: AudioTracksEnv, ctx: ExecutionContext
 			why = `already ${track.status}`;
 			return false;
 		}
+		if (report.ok === 'retrying') {
+			if (recordAudioRetry(track, report)) return true;
+			why = 'retry already recorded';
+			return false;
+		}
 		const at = now.toISOString();
 		track.updatedAt = at;
 		fresh.dateModified = at;
@@ -634,6 +656,7 @@ export async function onTrackPrepared(env: AudioTracksEnv, ctx: ExecutionContext
 		}
 		track.status = 'ready';
 		track.durationSeconds = report.durationSeconds;
+		delete track.error;
 		delete track.review;
 		delete track.reviewShadow;
 		if (gate && scansInMode(gate.mode)) {
@@ -656,6 +679,7 @@ export async function onTrackPrepared(env: AudioTracksEnv, ctx: ExecutionContext
 	video = saved;
 	if (!saved) return { applied: false, why: 'video not found' };
 	if (why) return { applied: false, why };
+	if (report.ok === 'retrying') return { applied: true };
 	const track = tracksOf(saved).find((t) => t.id === trackId)!;
 	if (!report.ok) {
 		logger.error('[AudioTracks] Track job gave up', { videoId, trackId, jobId: report.jobId, error: (report as { error: string }).error });
@@ -820,6 +844,15 @@ export async function onPackageReport(env: AudioTracksEnv, ctx: ExecutionContext
 			requeue = true;
 			return false;
 		}
+		if (report.ok === 'retrying') {
+			if (pkg.status !== 'queued' && pkg.status !== 'building') {
+				why = `already ${pkg.status}`;
+				return false;
+			}
+			if (recordAudioRetry(pkg, report)) return true;
+			why = 'retry already recorded';
+			return false;
+		}
 		const at = now.toISOString();
 		if (!report.ok) {
 			pkg.status = 'failed';
@@ -848,6 +881,7 @@ export async function onPackageReport(env: AudioTracksEnv, ctx: ExecutionContext
 	}
 	if (!saved) return { applied: false, why: 'video not found' };
 	if (why) return { applied: false, why };
+	if (report.ok === 'retrying') return { applied: true };
 	if (!report.ok) {
 		logger.error('[AudioTracks] Package job gave up', { videoId, jobId: report.jobId, error: (report as { error: string }).error });
 		reportNeedsAction('api-videos', env, ctx, {

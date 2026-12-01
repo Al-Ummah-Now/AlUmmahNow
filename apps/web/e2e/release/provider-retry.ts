@@ -146,16 +146,17 @@ async function deleteUploads(uploads: UploadSeen[]): Promise<void> {
 
 /**
  * Runs `body` as up to two attempts (see the file comment). `perAttemptMs` is what one attempt
- * may take (the test's own timeout before this); the test gets room for two plus cleanup.
+ * may take (the test's own timeout before this). First-party gates use one attempt and
+ * propagate the original failure. Other tests get room for two attempts plus cleanup.
  */
 export async function providerAttempts(
   browser: Browser,
   testInfo: TestInfo,
-  opts: { perAttemptMs?: number; what?: string },
+  opts: { perAttemptMs?: number; what?: string; gate?: boolean },
   body: (attempt: Attempt) => Promise<void>,
 ): Promise<void> {
   const perAttemptMs = opts.perAttemptMs ?? testInfo.timeout;
-  testInfo.setTimeout(perAttemptMs * 2 + 3 * 60_000);
+  testInfo.setTimeout(perAttemptMs * (opts.gate ? 1 : 2) + 3 * 60_000);
   const what = opts.what ?? testInfo.title;
   let firstError: unknown;
 
@@ -198,7 +199,7 @@ export async function providerAttempts(
       failed = false;
       return;
     } catch (error) {
-      if (isSkip(error, testInfo)) throw error;
+      if (opts.gate || isSkip(error, testInfo)) throw error;
       for (const context of contexts) noteStalledRequests(context);
       const trouble = providerTroubleSince(started);
       const evidence = trouble.slice(0, 5).map((e) => e.detail).join('; ');
