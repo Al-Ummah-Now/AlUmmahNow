@@ -1,9 +1,8 @@
 import type { AdminJobStatus } from './admin-content';
-import type { TitleSuggestion } from './title-suggestion';
+import type { CaptionTitleReviewPair } from './title-suggestion';
 
 export const BULK_CAPTION_TITLE_LIMIT = 2000;
 export const CAPTION_TITLE_PREVIEW_BATCH = 24;
-export type CaptionTitleReviewPair = Partial<TitleSuggestion>;
 
 export type BulkCaptionTitlePreview =
   | { videoId: string; status: 'ready'; current: CaptionTitleReviewPair; suggestion: CaptionTitleReviewPair; handSet: boolean; review: string }

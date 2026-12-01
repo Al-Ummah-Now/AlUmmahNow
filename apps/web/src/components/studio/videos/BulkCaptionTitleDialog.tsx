@@ -34,6 +34,7 @@ export function BulkCaptionTitleDialog({ locale, channelId, ids, labels, onClose
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const operation = useRef('');
   const retryOperation = useRef<{ jobId: string; operationId: string } | null>(null);
+  const reviewedLabels = useRef<ReadonlyMap<string, string>>(new Map());
   const onChangedRef = useRef(onChanged);
   onChangedRef.current = onChanged;
   const storageKey = `studio-caption-titles:${channelId}`;
@@ -64,6 +65,7 @@ export function BulkCaptionTitleDialog({ locale, channelId, ids, labels, onClose
     setPreview(null);
     setPage(0);
     setError('');
+    reviewedLabels.current = labels;
     if (!previewAttempt) operation.current = crypto.randomUUID();
     async function load() {
       const rows: BulkCaptionTitlePreview[] = [];
@@ -214,7 +216,7 @@ export function BulkCaptionTitleDialog({ locale, channelId, ids, labels, onClose
                     <ul className="max-h-[36dvh] space-y-2 overflow-y-auto text-sm">
                       {visibleJob.items.slice(page * ROWS, (page + 1) * ROWS).map((item) => (
                         <li key={item.videoId} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-2">
-                          <span dir="auto" className="min-w-0 break-words">{labels.get(item.videoId) ?? item.videoId}</span>
+                          <span dir="auto" className="min-w-0 break-words">{labels.get(item.videoId) ?? reviewedLabels.current.get(item.videoId) ?? item.videoId}</span>
                           {item.status === 'replaced' && !undone.has(item.videoId) ? (
                             <Button variant="outline" onClick={() => void undo(item)} disabled={busy}>{text.undo}</Button>
                           ) : <span>{item.status === 'replaced' ? text.undone : text[item.status]}</span>}

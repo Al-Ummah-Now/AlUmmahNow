@@ -25,13 +25,14 @@ export const TITLE_EXCERPT_MAX = 3000;
 export const TITLE_SUGGESTION_MAX = 160;
 export const TITLE_OUTPUT_TOKENS = 256;
 export interface TitleSuggestion { ar: string; en: string }
+export type CaptionTitleReviewPair = Partial<TitleSuggestion>;
 export interface CaptionTitleStatus {
   ready: boolean;
-  suggestion?: TitleSuggestion;
+  suggestion?: CaptionTitleReviewPair;
   dismissed?: true;
 }
 
-export function parseSuggestedTitle(value: unknown, language: 'ar' | 'en'): string | undefined {
+function parseSuggestedTitle(value: unknown, language: 'ar' | 'en'): string | undefined {
   if (typeof value !== 'string') return undefined;
   const title = value.trim();
   if (!title || title.length > TITLE_SUGGESTION_MAX ||
@@ -42,11 +43,16 @@ export function parseSuggestedTitle(value: unknown, language: 'ar' | 'en'): stri
   return valid ? title : undefined;
 }
 
-export function parseTitleSuggestion(value: unknown): TitleSuggestion | null {
-  const v = value as Partial<TitleSuggestion> | null;
+export function parseCaptionTitleReviewPair(value: unknown): CaptionTitleReviewPair | null {
+  const v = value as CaptionTitleReviewPair | null;
   const ar = parseSuggestedTitle(v?.ar, 'ar');
   const en = parseSuggestedTitle(v?.en, 'en');
-  return ar && en ? { ar, en } : null;
+  return ar || en ? { ...(ar ? { ar } : {}), ...(en ? { en } : {}) } : null;
+}
+
+export function parseTitleSuggestion(value: unknown): TitleSuggestion | null {
+  const pair = parseCaptionTitleReviewPair(value);
+  return pair?.ar && pair.en ? { ar: pair.ar, en: pair.en } : null;
 }
 
 export function captionTitleExcerpt(cues: readonly { startMs: number; text: string }[]): string {

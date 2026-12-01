@@ -437,7 +437,7 @@ export default function VideoEdit({
             onAccept={({ ar, en }) => {
               if (!hasOnlyPlaceholderTitles(formData.titleEn, { ar: formData.titleAr })) return;
               acceptedSuggestion.current = true;
-              setFormData((prev) => ({ ...prev, titleAr: ar, titleEn: en }));
+              setFormData((prev) => ({ ...prev, titleAr: ar ?? prev.titleAr, titleEn: en ?? prev.titleEn }));
               setError(null);
               setSuccess(null);
             }}

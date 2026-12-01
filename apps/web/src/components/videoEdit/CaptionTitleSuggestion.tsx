@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { hasOnlyPlaceholderTitles, parseTitleSuggestion, TITLE_SUGGESTION_MAX, type CaptionTitleStatus, type TitleSuggestion } from '@al-ummah/shared-types';
+import { hasOnlyPlaceholderTitles, parseCaptionTitleReviewPair, parseTitleSuggestion, TITLE_SUGGESTION_MAX, type CaptionTitleReviewPair, type CaptionTitleStatus, type TitleSuggestion } from '@al-ummah/shared-types';
 import { applyCaptionTitle, captionTitleStatus, dismissCaptionTitle, suggestCaptionTitle } from '@/lib/api/translate-client';
 import { captionTitleText } from '@/lib/caption-title-text';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -9,27 +9,29 @@ import { inputClass, labelClass } from '@/components/bulkEdit/RenameFields';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 
-interface Props {
+type Props = {
   videoId?: string | undefined;
   title: string;
   localized?: { en?: string; ar?: string } | undefined;
-  onAccept?: (titles: TitleSuggestion) => void;
-  saveOnAccept?: boolean;
   initialStatus?: CaptionTitleStatus;
   onReviewChange?: (ready: boolean) => void;
-  renderFields?: (suggestion: TitleSuggestion | null) => ReactNode;
-}
+  renderFields?: (suggestion: CaptionTitleReviewPair | null) => ReactNode;
+} & (
+  | { saveOnAccept: true; onAccept?: (titles: TitleSuggestion) => void }
+  | { saveOnAccept?: false; onAccept?: (titles: CaptionTitleReviewPair) => void }
+);
 
 export function CaptionTitleSuggestion(props: Props) {
   return <CaptionTitleReview key={props.videoId ?? 'local'} {...props} />;
 }
 
-function CaptionTitleReview({ videoId, title, localized, onAccept, saveOnAccept, initialStatus, onReviewChange, renderFields }: Props) {
+function CaptionTitleReview(props: Props) {
+  const { videoId, title, localized, saveOnAccept, initialStatus, onReviewChange, renderFields } = props;
   const eligible = hasOnlyPlaceholderTitles(title, localized);
   const { lang } = useLanguage();
   const text = captionTitleText(lang);
   const [ready, setReady] = useState<boolean | null>(initialStatus?.ready ?? null);
-  const [pair, setPair] = useState<TitleSuggestion | null>(initialStatus?.suggestion ?? null);
+  const [pair, setPair] = useState<CaptionTitleReviewPair | null>(initialStatus?.suggestion ?? null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<keyof typeof text | null>(null);
   const [hidden, setHidden] = useState(initialStatus?.dismissed === true);
@@ -88,18 +90,24 @@ function CaptionTitleReview({ videoId, title, localized, onAccept, saveOnAccept,
   }
 
   async function accept() {
-    const titles = parseTitleSuggestion(pair);
+    const titles = parseCaptionTitleReviewPair(pair);
     if (!eligible || !titles || busy) return;
-    if (saveOnAccept && videoId) {
-      setBusy(true);
-      const answer = await applyCaptionTitle(videoId, title, titles);
-      setBusy(false);
-      if (!answer.ok) {
-        setMessage(answer.error === 'title_changed' ? 'changed' : 'failure');
-        return;
+    if (props.saveOnAccept) {
+      const complete = parseTitleSuggestion(titles);
+      if (!complete) return;
+      if (videoId) {
+        setBusy(true);
+        const answer = await applyCaptionTitle(videoId, title, complete);
+        setBusy(false);
+        if (!answer.ok) {
+          setMessage(answer.error === 'title_changed' ? 'changed' : 'failure');
+          return;
+        }
       }
+      props.onAccept?.(complete);
+    } else {
+      props.onAccept?.(titles);
     }
-    onAccept?.(titles);
   }
 
   const showReview = eligible && !hidden;
@@ -125,14 +133,14 @@ function CaptionTitleReview({ videoId, title, localized, onAccept, saveOnAccept,
                     <label key={language} className={`min-w-0 ${labelClass}`}>
                       {text[language]}
                       <input className={inputClass}
-                        lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'} value={pair[language]} maxLength={TITLE_SUGGESTION_MAX}
+                        lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'} value={pair[language] ?? ''} maxLength={TITLE_SUGGESTION_MAX}
                         onChange={(event) => setPair({ ...pair, [language]: event.target.value })} />
                     </label>
                   ))}
                 </div>
               )}
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" onClick={() => void accept()} disabled={busy || !parseTitleSuggestion(pair)} className="min-h-11">{text.accept}</Button>
+                <Button type="button" variant="outline" onClick={() => void accept()} disabled={busy || !(saveOnAccept ? parseTitleSuggestion(pair) : parseCaptionTitleReviewPair(pair))} className="min-h-11">{text.accept}</Button>
                 <Button type="button" variant="ghost" onClick={() => void dismiss()} disabled={busy} className="min-h-11">{text.dismiss}</Button>
               </div>
             </>

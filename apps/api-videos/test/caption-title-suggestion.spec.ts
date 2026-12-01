@@ -136,6 +136,17 @@ test('Studio restores a legacy cached suggestion without a generation call', asy
 	assert.equal(calls.length, 0);
 });
 
+test('the single-video editor opens a stored one-language suggestion without generating it', async () => {
+	const { env, studio, calls } = await harness();
+	const suggestion = { ar: ANSWER.ar };
+	await env.subtitles.put('v1/title-suggestion.json', JSON.stringify({ suggestion }));
+	assert.deepEqual(await (await studio(OWNER, 'GET')).json(), { success: true, data: { ready: true, suggestion } });
+	assert.deepEqual(await (await studio(OWNER)).json(), { success: true, data: suggestion });
+	assert.equal((await studio(OWNER, 'DELETE')).status, 200);
+	assert.deepEqual(await (await studio(OWNER, 'GET')).json(), { success: true, data: { ready: false, dismissed: true } });
+	assert.equal(calls.length, 0);
+});
+
 test('saving an accepted suggestion refuses a newer hand-set title', async () => {
 	const { env, edit } = await harness();
 	const expectedPlaceholderTitle = placeholderTitleSnapshot({ title: PLACEHOLDER });
