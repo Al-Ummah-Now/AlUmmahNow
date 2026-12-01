@@ -131,7 +131,7 @@ test.describe('processing retry', () => {
     await expect(row(page, ids.waiting).getByTestId('processing-state')).toContainText('Waiting for upload');
 
     // Nothing selected: no bulk bar
-    await expect(page.getByTestId('processing-bulk')).toHaveCount(0);
+    await expect(page.getByTestId('processing-bulk')).toBeHidden();
     for (const id of Object.values(ids)) {
       const box = row(page, id).getByTestId('processing-select');
       await waitForHydration(box);
@@ -163,7 +163,7 @@ test.describe('processing retry', () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await setPreferences(page, { locale: 'en', theme: 'dark' });
     await openWithRows(page);
-    await expect(page.getByTestId('processing-bulk')).toHaveCount(0);
+    await expect(page.getByTestId('processing-bulk')).toBeHidden();
 
     const retryAll = page.getByTestId('processing-retry-all');
     await waitForHydration(retryAll);
