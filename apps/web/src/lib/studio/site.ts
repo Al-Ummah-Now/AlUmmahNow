@@ -18,7 +18,13 @@ export interface StudioSite {
 /** null: no site (or not allowed). One R2 read per request, shared by the layout and the page. */
 export const getStudioSite = cache(async (channelId: string): Promise<StudioSite | null> => {
   const result = await apiRequestServerResult<StudioSite>(
-    { method: 'GET', url: buildApiUrl(`/api/sites/channel/${encodeURIComponent(channelId)}`), functionName: 'getStudioSite' },
+    {
+      method: 'GET',
+      url: buildApiUrl(`/api/sites/channel/${encodeURIComponent(channelId)}`),
+      functionName: 'getStudioSite',
+      // site_not_found is the normal answer for a channel without a scholar site (every Studio page asks)
+      expectedStatuses: [404],
+    },
     getServerAuthContext,
     true,
   );
