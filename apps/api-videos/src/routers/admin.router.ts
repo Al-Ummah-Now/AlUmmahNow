@@ -510,7 +510,7 @@ app.post('/import/title-suggestion', bodyLimit({ maxSize: TITLE_REQUEST_BYTES })
 	const adminId = importingAdmin(c);
 	const input = await body(c) as { excerpt?: unknown; videoId?: unknown; channelId?: unknown };
 	const env = c.env as unknown as InlineTranslateEnv;
-	let excerpt = input?.excerpt;
+	const excerpt = input?.excerpt;
 	if (typeof input?.videoId === 'string' && typeof input.channelId === 'string') {
 		const video = await new R2Repository<VideoObject>(c.env.videos as R2Bucket).getObject(input.videoId);
 		if (!video || video.isDeleted || video.channelId !== input.channelId) throw new admin.AdminError(404, 'video_not_found');
@@ -519,12 +519,13 @@ app.post('/import/title-suggestion', bodyLimit({ maxSize: TITLE_REQUEST_BYTES })
 		if (subtitles) {
 			const scope = `staff:${adminId}`;
 			const saved = await readVideoTitleSuggestion(subtitles, video.id, async () => null);
-			if (saved && 'suggestion' in saved) return ok(c, saved.suggestion);
+			const pair = saved && 'suggestion' in saved ? parseTitleSuggestion(saved.suggestion) : null;
+			if (pair) return ok(c, pair);
 			const source = excerpt ? { excerpt, hasCaptions: false } : await titleCaptionSource(subtitles, video.id);
 			const answer = await suggestCaptionTitle(env, scope, source.excerpt, { hasCaptions: source.hasCaptions });
 			const stored = await saveVideoTitleSuggestion(subtitles, video.id, answer);
-			// Tools can review an answer for itself without restoring a dismissed Studio badge.
-			return ok(c, 'suggestion' in stored ? stored.suggestion : answer);
+			// Tools needs both titles. Its answer can be reviewed separately from a dismissed or partial Studio review.
+			return ok(c, ('suggestion' in stored && parseTitleSuggestion(stored.suggestion)) || answer);
 		}
 	}
 	return ok(c, await suggestCaptionTitle(env, `staff:${adminId}`, excerpt ?? ''));

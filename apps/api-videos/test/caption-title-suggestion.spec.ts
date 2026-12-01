@@ -145,6 +145,16 @@ test('a Tools suggestion tied to a video is immediately available in Studio', as
 	assert.equal((await studio(EDITOR, 'DELETE')).status, 409);
 });
 
+test('Tools generates a complete answer when Studio has a partial saved review', async () => {
+	const { admin, calls, env, studio } = await harness();
+	await env.subtitles.put('v1/title-suggestion.json', JSON.stringify({ suggestion: { ar: ANSWER.ar } }));
+	const answer = await admin('title-suggestion', { videoId: 'v1', channelId: 'ch1', excerpt: 'شرح كتاب الزكاة' });
+	assert.equal(answer.status, 200);
+	assert.deepEqual((await answer.json() as { result: unknown }).result, ANSWER);
+	assert.deepEqual(await (await studio(EDITOR, 'GET')).json(), { success: true, data: { ready: true, suggestion: { ar: ANSWER.ar } } });
+	assert.equal(calls.length, 1);
+});
+
 test('Studio restores a legacy cached suggestion without a generation call', async (t) => {
 	const { env, studio, calls } = await harness();
 	const speech = 'شرح كتاب الزكاة';
