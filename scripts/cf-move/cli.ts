@@ -10,7 +10,7 @@ import { activateR2, provision, type IdMap } from './provision.ts';
 import { activateSaas, ensureZones, prepareDns, type DnsReview, type ZoneMap } from './dns.ts';
 import { verifyStoreNames } from './secrets.ts';
 import { assertRelayVerified, cleanupRelay, relayDryRun, relayPlan, runRelay, wranglerRunner } from './relay.ts';
-import { actionsMask, dataCopy, rcloneProbe, required, resetTargetCopies } from './copy.ts';
+import { actionsMask, clearD1Checkpoints, dataCopy, rcloneProbe, required, resetTargetCopies } from './copy.ts';
 import { rewrite } from './rewrite.ts';
 import { cutoverHooks, freeze, loadHooks, phases, registrarActive, restoreCrons, retire, runCutover, thaw } from './cutover.ts';
 import { readJson, writeText, writeJson } from './files.ts';
@@ -370,6 +370,8 @@ async function main() {
       const controls = controlsFor(access);
       try {
         writeJson(rehearsalMarker(directory), {run: runId(), at: new Date().toISOString()});
+        const stale = clearD1Checkpoints(directoryFor);
+        if (stale) log(`Cleared ${stale} D1 checkpoint(s) of an earlier rehearsal.`);
         refilled = (await freeze(source, entries, controls, dlq(access, 'rehearsal-' + runId()))).refilled;
         timings.frozen = new Date().toISOString();
         copied = await dataCopy(source, target, tokens, entries[0].inventory, maps[0], directoryFor,
