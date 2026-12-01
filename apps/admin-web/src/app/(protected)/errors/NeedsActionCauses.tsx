@@ -7,10 +7,12 @@ import { formatNumber, translateDynamic, type Translator } from '@/i18n/translat
 import { pageStart, type Locale } from '@/i18n/config';
 import { canManageErrors } from '@/lib/roles';
 import { CauseActions } from './CauseActions';
+import { RawDetails } from './RawDetails';
 import { NeedsActionItemButtons } from './[id]/NeedsActionItemButtons';
 import { CAUSES_PAGE_SIZE, errorsHref, groupItemsHref, reporterLabel, type ErrorListFilters } from './filters';
 import { itemActionsFor, itemHref } from './permissions';
-import { ErrorStatusChip, TestChip, appName, environmentName, localizedQafError } from './ui';
+import { ErrorStatusChip, TestChip, appName, environmentName } from './ui';
+import { needsActionReason, needsActionTitle, retryResultText } from './needs-action-copy';
 
 const pagerClass =
   'px-4 py-2 bg-surface border border-border text-fg rounded hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
@@ -40,7 +42,8 @@ export function NeedsActionCauses({ data, filters, role, t, locale, webOrigin }:
       </div>
       <ul className="space-y-4">
         {data.causes.map((cause) => {
-          const title = localizedQafError(t, cause.title);
+          const title = needsActionTitle(t, locale, cause.title);
+          const reason = needsActionReason(t, { source: cause.source, title: cause.title, reason: cause.reason });
           const causeId = cause.cause_key ?? 'none';
           return (
             <li
@@ -51,25 +54,25 @@ export function NeedsActionCauses({ data, filters, role, t, locale, webOrigin }:
               data-cause={causeId}
               data-items={cause.items}
             >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <Link href={groupItemsHref(cause.group_id, causeId)} className={`${linkClass} font-semibold text-base break-words`} data-testid="cause-title">
-                    <span dir={title === cause.title ? 'auto' : undefined} style={{ textAlign: start }}>{title}</span>
-                  </Link>
-                  <p className="mt-1 text-sm text-fg break-words" style={{ textAlign: start }} data-testid="cause-reason">
-                    <span className="text-fg-muted">{t('errorsPage.causeReason')}: </span>
-                    {cause.reason ? <bdi dir="auto">{localizedQafError(t, cause.reason)}</bdi> : t('errorsPage.causeNoReason')}
-                  </p>
-                  <div className="flex flex-wrap gap-2 mt-2">
-                    <span className={chipClass}>{appName(t, cause.app)}</span>
-                    <span className={chipClass}>{environmentName(t, cause.environment)}</span>
-                    <span className={chipClass}>{translateDynamic(t, 'itemSource', cause.source)}</span>
-                    {!!cause.test && <TestChip label={t('errorsPage.test')} />}
-                  </div>
-                </div>
-                <div className="text-end shrink-0">
-                  <p className="text-2xl font-bold text-fg tabular-nums" data-testid="cause-count">{formatNumber(cause.items, locale)}</p>
-                  <p className="text-xs text-fg-muted">{t('errorsPage.causeAffectedLabel', { count: cause.items })}</p>
+              <div className="min-w-0">
+                <Link href={groupItemsHref(cause.group_id, causeId)} className={`${linkClass} font-semibold text-base break-words`} data-testid="cause-title">
+                  <span dir="auto" style={{ textAlign: start }}>{title}</span>
+                </Link>
+                {/* The count reads with its title, on the reader's side, not across the card */}
+                <p className="mt-1 text-sm text-fg-muted" style={{ textAlign: start }}>
+                  <span className="text-lg font-bold text-fg tabular-nums" data-testid="cause-count">{formatNumber(cause.items, locale)}</span>{' '}
+                  {t('errorsPage.causeAffectedLabel', { count: cause.items })}
+                </p>
+                <p className="mt-1 text-sm text-fg break-words" style={{ textAlign: start }} data-testid="cause-reason">
+                  <span className="text-fg-muted">{t('errorsPage.causeReason')}: </span>
+                  {reason.text}
+                </p>
+                {reason.raw && <RawDetails label={t('needsActionCopy.details')} text={reason.raw} testId="cause-reason-details" />}
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <span className={chipClass}>{appName(t, cause.app)}</span>
+                  <span className={chipClass}>{environmentName(t, cause.environment)}</span>
+                  <span className={chipClass}>{translateDynamic(t, 'itemSource', cause.source)}</span>
+                  {!!cause.test && <TestChip label={t('errorsPage.test')} />}
                 </div>
               </div>
 
@@ -86,7 +89,7 @@ export function NeedsActionCauses({ data, filters, role, t, locale, webOrigin }:
                   <div className="col-span-2" data-testid="cause-latest-retry">
                     <dt className="text-fg-muted">{t('errorsPage.causeLatestRetry')}</dt>
                     <dd className="text-fg break-words">
-                      <bdi dir="auto">{cause.last_attempt_result}</bdi>
+                      <span title={cause.last_attempt_result}>{retryResultText(t, cause.last_attempt_result)}</span>
                       {cause.last_attempt_at && (
                         <span className="text-fg-muted">
                           <Sep locale={locale} />
@@ -133,7 +136,7 @@ export function NeedsActionCauses({ data, filters, role, t, locale, webOrigin }:
                             {item.last_attempt_result && (
                               <>
                                 <Sep locale={locale} />
-                                <bdi dir="auto">{item.last_attempt_result}</bdi>
+                                <span title={item.last_attempt_result}>{retryResultText(t, item.last_attempt_result)}</span>
                               </>
                             )}
                           </p>

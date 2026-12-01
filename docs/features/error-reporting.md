@@ -252,6 +252,16 @@ when the cause is fixed or the work later succeeds.
   presses it (only on a group they may see; on a child safety group the flag
   is a child safety item, so only super admins see it). Items left in
   `retrying` for 6 hours go back to open.
+- **In the reader's language.** Reporters store English; the page shows every
+  known title in en and ar (`errors/needs-action-copy.ts`, messages
+  `needsActionCopy`: the English message is the stored title, templated titles
+  such as "Queue message dead-lettered (AdminJob)" go through a pattern and
+  drop code names), the reason as one localized line (transcode codes through
+  `lib/media/transcode-reason.ts`, caption, timeout, not-found, rate-limit and
+  status-code shapes, else one line per source) with the stored words under
+  **Details**, and the latest Retry result as a localized kind (the stored
+  words stay in the group's activity). Only an unknown title is shown as
+  stored. A new reporter title adds its message in en and ar.
 - **Badges count causes, not items.** Needs action = open causes; All errors =
   new groups seen in the last 7 days; the nav badge = open causes + new
   groups (last 7 days) without open items. `GET /api/errors/counts` returns

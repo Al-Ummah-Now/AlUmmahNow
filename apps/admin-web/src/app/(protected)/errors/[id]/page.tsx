@@ -15,12 +15,14 @@ import { logger } from '@/lib/logger';
 import { videoFailuresById } from '@/lib/api/failures';
 import { causedByFile, failureIds } from '@/lib/video-failure';
 import { FailureWhy } from '@/components/content/failure';
-import { ErrorStatusChip, HourlyChart, TestChip, appName, environmentName, errorTitle, errorType, localizedQafError, languageName, platformName } from '../ui';
+import { ErrorStatusChip, HourlyChart, TestChip, appName, environmentName, errorTitle, errorType, languageName, platformName } from '../ui';
 import { countryName, sourceLabel } from '../origin';
 import { groupActionsFor, itemActionsFor, itemHref } from '../permissions';
 import { CauseActions } from '../CauseActions';
 import { GROUP_ITEMS_PAGE_SIZE, groupItemsHref, groupItemsQuery, parseGroupItemsView, reporterLabel } from '../filters';
 import { ErrorGroupActions } from './ErrorGroupActions';
+import { needsActionReason, needsActionTitle, retryResultText } from '../needs-action-copy';
+import { RawDetails } from '../RawDetails';
 import { NeedsActionItemButtons } from './NeedsActionItemButtons';
 import { UserName } from '@/components/audit/UserName';
 import { Sep } from '@/components/Sep';
@@ -82,6 +84,8 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
   const latest = events[0];
   const stack = latest?.symbolicated_stack || latest?.stack || null;
   const start = pageStart(locale);
+  const storedTitle = errorTitle(group);
+  const title = needsActionTitle(t, locale, storedTitle);
 
   return (
     <div className="space-y-6" data-testid="error-group" data-group-id={group.id} data-status={group.status}>
@@ -89,7 +93,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
         {back}
         <div className="flex flex-wrap items-start gap-3">
           <h1 className="text-2xl font-bold text-fg break-words min-w-0 flex-1 [text-wrap:balance]" dir="auto" style={{ textAlign: start }} data-testid="error-group-message">
-            {localizedQafError(t, errorTitle(group))}
+            {title}
           </h1>
           <ErrorStatusChip status={group.status} label={translateDynamic(t, 'errorStatus', group.status)} testId="error-status" />
           {!!group.test && <TestChip label={t('errorsPage.test')} />}
@@ -99,6 +103,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
             {t('errorsPage.culprit')}: <code className="font-mono text-fg" dir="ltr">{group.culprit}</code>
           </p>
         )}
+        {title !== storedTitle && <RawDetails label={t('needsActionCopy.details')} text={storedTitle} testId="error-group-stored-title" />}
         {errorType(group) && (
           <p className="mt-1 text-sm text-fg-muted" data-testid="error-group-type">
             {t('errorsPage.errorType')}: <code className="font-mono text-fg" dir="ltr">{errorType(group)}</code>
@@ -143,13 +148,15 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
               {causes.map((cause) => {
                 const causeId = cause.cause_key ?? 'none';
                 const selected = view.cause === causeId;
+                const causeReason = needsActionReason(t, { source: cause.source, title: storedTitle, reason: cause.reason });
                 return (
                   <li key={causeId} className={`rounded border p-3 ${selected ? 'border-accent bg-surface-2' : 'border-border'}`} data-testid="group-cause" data-cause={causeId} data-items={cause.items}>
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <p className="text-sm text-fg break-words" style={{ textAlign: start }}>
-                          {cause.reason ? <bdi dir="auto">{localizedQafError(t, cause.reason)}</bdi> : t('errorsPage.causeNoReason')}
+                          {causeReason.text}
                         </p>
+                        {causeReason.raw && <RawDetails label={t('needsActionCopy.details')} text={causeReason.raw} />}
                         <p className="text-xs text-fg-muted mt-1">
                           <LocalTime value={cause.first_seen} withTime />
                           {' – '}
@@ -198,11 +205,12 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
               const failure = item.item_id ? failures[item.item_id] : undefined;
               // The same file fails again: Retry is not offered
               const buttons = itemActionsFor(role, item).filter((b) => b !== 'retry' || !causedByFile(failure));
+              const itemReason = needsActionReason(t, { source: item.source, title: item.title, reason: item.detail });
               return (
                 <li key={item.id} className="py-4 first:pt-0 last:pb-0" data-testid="error-item" data-item-id={item.id} data-status={item.status}>
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-medium text-fg" dir="auto" style={failure ? { textAlign: start } : undefined}>{failure?.title ?? localizedQafError(t, item.title)}</p>
+                      <p className="font-medium text-fg" dir="auto" style={failure ? { textAlign: start } : undefined}>{failure?.title ?? needsActionTitle(t, locale, item.title)}</p>
                       {failure ? (
                         <>
                           <FailureWhy failure={failure} t={t} className="mt-1" />
@@ -210,7 +218,12 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
                           {item.detail && <p className="mt-1 text-xs text-fg-muted break-words" style={{ textAlign: start }}><bdi dir="ltr">{item.detail}</bdi></p>}
                         </>
                       ) : (
-                        item.detail && <p className="text-sm text-fg-muted mt-1 break-words" dir="auto">{localizedQafError(t, item.detail)}</p>
+                        item.detail && (
+                          <>
+                            <p className="text-sm text-fg-muted mt-1 break-words" style={{ textAlign: start }}>{itemReason.text}</p>
+                            {itemReason.raw && <RawDetails label={t('needsActionCopy.details')} text={itemReason.raw} />}
+                          </>
+                        )
                       )}
                     </div>
                     <ErrorStatusChip status={item.status} label={translateDynamic(t, 'itemStatus', item.status)} testId="error-item-status" />
@@ -218,7 +231,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
                   <dl className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
                     <Fact align={start} label={t('errorsPage.itemSource')} value={translateDynamic(t, 'itemSource', item.source)} />
                     <Fact align={start} label={t('errorsPage.itemAttempts')} value={formatNumber(item.attempts, locale)} />
-                    <Fact align={start} label={t('errorsPage.itemLastResult')} value={item.last_attempt_result ?? '—'} />
+                    <Fact align={start} label={t('errorsPage.itemLastResult')} value={item.last_attempt_result ? <span title={item.last_attempt_result}>{retryResultText(t, item.last_attempt_result)}</span> : '—'} />
                     <Fact align={start} label={t('errorsPage.lastSeen')} value={<LocalTime value={item.updated_at} withTime />} />
                   </dl>
                   <div className="mt-3 flex flex-wrap items-center gap-3">
