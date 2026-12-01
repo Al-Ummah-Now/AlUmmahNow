@@ -366,12 +366,15 @@ async function main() {
     let copied: unknown;
     let refilled: Record<string, number> = {};
     let requeue: number | undefined;
+    // A rehearsal copies into empty target D1 and KV. An earlier rehearsal that failed may have left them partly
+    // filled, so they are emptied (and their checkpoints forgotten) before QA is touched; a failure here leaves QA alone.
+    await resetTargetCopies(target, entries[0].inventory, maps[0], log);
+    const stale = clearD1Checkpoints(directoryFor);
+    if (stale) log(`Cleared ${stale} D1 checkpoint(s) of an earlier rehearsal.`);
     await withInternal(async access => {
       const controls = controlsFor(access);
       try {
         writeJson(rehearsalMarker(directory), {run: runId(), at: new Date().toISOString()});
-        const stale = clearD1Checkpoints(directoryFor);
-        if (stale) log(`Cleared ${stale} D1 checkpoint(s) of an earlier rehearsal.`);
         refilled = (await freeze(source, entries, controls, dlq(access, 'rehearsal-' + runId()))).refilled;
         timings.frozen = new Date().toISOString();
         copied = await dataCopy(source, target, tokens, entries[0].inventory, maps[0], directoryFor,
@@ -399,6 +402,8 @@ async function main() {
       await resetTargetCopies(target, entries[0].inventory, maps[0], log);
       timings.targetReset = new Date().toISOString();
     } catch (error) {
+      // Logged even after another failure, which it would otherwise hide; the next rehearsal resets again first.
+      log('Target reset failed: ' + (error instanceof Error ? error.message : 'unknown'));
       failure ??= error;
     }
     const report = {env, sourceAccount: source.id, targetAccount: target.id, ok: !failure,

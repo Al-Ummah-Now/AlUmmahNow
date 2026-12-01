@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { Cloudflare } from './cloudflare.ts';
-import { clearD1Checkpoints, copyD1, dumpByQuery, resetTargetCopies } from './copy.ts';
+import { clearD1Checkpoints, copyD1, dumpByQuery, kvRead, resetTargetCopies } from './copy.ts';
 import { freeze } from './cutover.ts';
 import { inventory as scanInventory, type Inventory, zones } from './inventory.ts';
 import type { IdMap } from './provision.ts';
@@ -324,4 +324,39 @@ test('a rehearsal forgets the D1 checkpoints of the last one, and nothing else',
   } finally {
     rmSync(directory, {recursive: true, force: true});
   }
+});
+
+test('the target reset drops a referencing table before the table it references', async () => {
+  const targetDb = new DatabaseSync(':memory:');
+  targetDb.exec(`PRAGMA foreign_keys = ON;
+    CREATE TABLE plans (id TEXT PRIMARY KEY);
+    CREATE TABLE subscriptions (id TEXT PRIMARY KEY, plan_id TEXT NOT NULL REFERENCES plans(id));
+    CREATE VIEW plan_use AS SELECT plan_id, COUNT(*) AS n FROM subscriptions GROUP BY plan_id;
+    INSERT INTO plans VALUES ('free'); INSERT INTO subscriptions VALUES ('s1', 'free');`);
+  const target = fake(dst, {'dst-main': targetDb});
+  const main = {kind: 'd1', name: 'al-ummah-now-d1-qa', id: 'src-main', policy: 'copy', refs: [], bindings: []} as Inventory['resources'][number];
+  const lines: string[] = [];
+  await resetTargetCopies(target, {...qaInventory, resources: [main]}, {...map, ids: {'src-main': 'dst-main'}}, line => lines.push(line));
+  assert.deepEqual(targetDb.prepare("SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all(), []);
+  assert.match(lines[0], /Reset target D1 al-ummah-now-d1-qa \(3 objects dropped\)/);
+});
+
+test('a KV read returns nothing for a key that expired during the copy and waits out a fresh write', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const missing = () => Promise.reject(new Error('KV value read failed (HTTP 404)'));
+  const waits: number[] = [];
+  const delay = async (ms: number) => { waits.push(ms); };
+  const path = 'accounts/a/storage/kv/namespaces/n';
+  // Expired on the way: gone, not an error
+  assert.equal(await kvRead({kvValue: missing} as never, path, {name: 'code:1', expiration: now - 1}, delay), undefined);
+  assert.deepEqual(waits, []);
+  // Written moments ago: read again until it shows
+  let reads = 0;
+  const lagging = {kvValue: () => ++reads < 3 ? missing() : Promise.resolve(new TextEncoder().encode('v').buffer)};
+  assert.equal(Buffer.from((await kvRead(lagging as never, path, {name: 'k'}, delay))!).toString(), 'v');
+  assert.equal(waits.length, 2);
+  // Still missing, never expiring: the copy fails
+  await assert.rejects(kvRead({kvValue: missing} as never, path, {name: 'k'}, delay), /HTTP 404/);
+  // Other errors are not retried here
+  await assert.rejects(kvRead({kvValue: () => Promise.reject(new Error('KV value read failed (HTTP 403)'))} as never, path, {name: 'k'}, delay), /HTTP 403/);
 });
