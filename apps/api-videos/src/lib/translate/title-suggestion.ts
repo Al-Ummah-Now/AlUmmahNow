@@ -1,4 +1,4 @@
-import { captionDraftsPrefix, captionCuesFromVtt, captionTitleExcerpt, parseSuggestedTitle, parseTitleSuggestion, TITLE_EXCERPT_MAX, type CaptionCue, type TitleSuggestion } from '@al-ummah/shared-types';
+import { captionDraftsPrefix, captionCuesFromVtt, captionTitleExcerpt, parseCaptionTitleReviewPair, parseTitleSuggestion, TITLE_EXCERPT_MAX, type CaptionCue, type CaptionTitleReviewPair, type TitleSuggestion } from '@al-ummah/shared-types';
 import { listDrafts, readTracks } from '../captions/drafts';
 import R2Repository from '../r2Repo';
 import { readCaptionSettings } from '../captions/jobs';
@@ -19,7 +19,7 @@ async function readCachedTitle(key: string): Promise<TitleSuggestion | null> {
 	}
 }
 
-type SavedSuggestion = { suggestion: TitleSuggestion } | { dismissed: true };
+type SavedSuggestion = { suggestion: CaptionTitleReviewPair } | { dismissed: true };
 const reviewKey = (videoId: string) => `${videoId}/title-suggestion.json`;
 
 /** Both the Studio list and editor read this record. Older Studio suggestions may still be in the edge cache. */
@@ -35,12 +35,9 @@ export async function readVideoTitleSuggestion(bucket: R2Bucket, videoId: string
 	return suggestion ? saveVideoTitleSuggestion(bucket, videoId, suggestion) : null;
 }
 
-export async function readCaptionTitleReviewPair(bucket: R2Bucket, videoId: string, legacyScope: () => Promise<string | null>): Promise<Partial<TitleSuggestion> | null> {
+export async function readCaptionTitleReviewPair(bucket: R2Bucket, videoId: string, legacyScope: () => Promise<string | null>): Promise<CaptionTitleReviewPair | null> {
 	const saved = await readVideoTitleSuggestion(bucket, videoId, legacyScope);
-	if (!saved || !('suggestion' in saved)) return null;
-	const ar = parseSuggestedTitle(saved.suggestion?.ar, 'ar');
-	const en = parseSuggestedTitle(saved.suggestion?.en, 'en');
-	return ar || en ? { ...(ar ? { ar } : {}), ...(en ? { en } : {}) } : null;
+	return saved && 'suggestion' in saved ? parseCaptionTitleReviewPair(saved.suggestion) : null;
 }
 
 /** A late generation or cache hit cannot overwrite a dismissal or another answer. */

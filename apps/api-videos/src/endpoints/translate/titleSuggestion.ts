@@ -3,7 +3,7 @@ import { AdminError, updateVideo } from '../../lib/admin/service';
 import { apiError } from '../../lib/api-error';
 import { AUTH_DESCRIPTIONS } from '../../lib/openapi-auth';
 import { z } from 'zod';
-import { hasOnlyPlaceholderTitles, parseTitleSuggestion, TITLE_SUGGESTION_MAX } from '@al-ummah/shared-types';
+import { hasOnlyPlaceholderTitles, parseCaptionTitleReviewPair, parseTitleSuggestion, TITLE_SUGGESTION_MAX } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { editableVideo } from '../captions/captionDrafts';
 import { channelOwnerTier } from '../../lib/creatorTiers';
@@ -15,6 +15,7 @@ import { dismissVideoTitleSuggestion, hasTitleCaptions, readVideoTitleSuggestion
 
 const params = z.object({ videoId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) });
 const pair = z.object({ ar: z.string().max(TITLE_SUGGESTION_MAX), en: z.string().max(TITLE_SUGGESTION_MAX) });
+const reviewPair = pair.partial();
 const data = (schema: z.ZodType) => ({ 'application/json': { schema: z.object({ success: z.literal(true), data: schema }) } });
 
 export class CaptionTitleStatus extends AuthenticatedRoute {
@@ -23,7 +24,7 @@ export class CaptionTitleStatus extends AuthenticatedRoute {
 		summary: 'Read the saved title suggestion or check for captions',
 		description: AUTH_DESCRIPTIONS.REQUIRED,
 		request: { params },
-		responses: { 200: { description: 'Title review and caption readiness', content: data(z.object({ ready: z.boolean(), suggestion: pair.optional(), dismissed: z.literal(true).optional() })) } },
+		responses: { 200: { description: 'Title review and caption readiness', content: data(z.object({ ready: z.boolean(), suggestion: reviewPair.optional(), dismissed: z.literal(true).optional() })) } },
 	};
 
 	async handle(c: AppContext) {
@@ -38,7 +39,7 @@ export class CaptionTitleSuggest extends AuthenticatedRoute {
 		summary: 'Suggest Arabic and English titles from the video’s captions',
 		description: AUTH_DESCRIPTIONS.REQUIRED,
 		request: { params },
-		responses: { 200: { description: 'Suggested titles for review', content: data(pair) } },
+		responses: { 200: { description: 'Suggested titles for review', content: data(reviewPair) } },
 	};
 
 	async handle(c: AppContext) {
@@ -115,7 +116,8 @@ async function handleCaptionTitle(c: AppContext, videoId: string, userId: string
 			if (action === 'generate') return apiError(c, 409, 'title_suggestion_dismissed');
 			return c.json({ success: true, data: { ready: false, dismissed: true } });
 		}
-		if (saved && 'suggestion' in saved) return c.json({ success: true, data: action === 'read' ? { ready: true, ...saved } : saved.suggestion });
+		const review = saved && 'suggestion' in saved ? parseCaptionTitleReviewPair(saved.suggestion) : null;
+		if (review) return c.json({ success: true, data: action === 'read' ? { ready: true, suggestion: review } : review });
 
 		const ownerId = await owner();
 		if (!ownerId) return apiError(c, 403, 'forbidden');

@@ -64470,11 +64470,7 @@
                               "type": "string",
                               "maxLength": 160
                             }
-                          },
-                          "required": [
-                            "ar",
-                            "en"
-                          ]
+                          }
                         },
                         "dismissed": {
                           "type": "boolean",
@@ -64630,11 +64626,7 @@
                           "type": "string",
                           "maxLength": 160
                         }
-                      },
-                      "required": [
-                        "ar",
-                        "en"
-                      ]
+                      }
                     }
                   },
                   "required": [

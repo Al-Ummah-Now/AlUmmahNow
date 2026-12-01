@@ -121,7 +121,7 @@ export async function dismissCaptionTitle(videoId: string): Promise<TranslateRes
   return id ? call(`/api/videos/${id}/captions/title-suggestion`, { method: 'DELETE' }) : { ok: false, status: 400, error: 'invalid_video_id' };
 }
 
-export async function suggestCaptionTitle(videoId: string): Promise<TranslateResult<import('@al-ummah/shared-types').TitleSuggestion>> {
+export async function suggestCaptionTitle(videoId: string): Promise<TranslateResult<import('@al-ummah/shared-types').CaptionTitleReviewPair>> {
   const id = encodePathSegment(videoId);
   return id ? call(`/api/videos/${id}/captions/title-suggestion`, { method: 'POST' }) : { ok: false, status: 400, error: 'invalid_video_id' };
 }
