@@ -26,7 +26,7 @@ const tdClass = 'px-3 py-2 align-top text-sm';
  * The job runs in the admin-jobs queue with retries; a failed run shows
  * Retry here and is listed on the Errors page.
  */
-export function ThumbnailRepairPanel({ runs }: { runs: ThumbnailRun[] | null; locale: Locale }) {
+export function ThumbnailRepairPanel({ runs, locale }: { runs: ThumbnailRun[] | null; locale: Locale }) {
   const router = useRouter();
   const { t } = useLanguage();
   const { confirm, dialog: confirmDialog } = useConfirm();
@@ -106,7 +106,7 @@ export function ThumbnailRepairPanel({ runs }: { runs: ThumbnailRun[] | null; lo
             {fillNodes(t('processing.thumbsRun', { mode: t(latest.params.dryRun === false ? 'processing.thumbsModeFix' : 'processing.thumbsModeCheck'), status: t(RUN_STATUS_LABEL[latest.status]) }), { date: <LocalTime value={latest.createdAt} withTime /> })}
             {result?.checked !== undefined && <><Sep />{t('processing.thumbsChecked', { count: result.checked })}</>}
           </p>
-          {thumbCounts(t, result?.counts) && <p className="text-sm text-fg-muted">{thumbCounts(t, result?.counts)}</p>}
+          {thumbCounts(t, result?.counts, locale) && <p className="text-sm text-fg-muted">{thumbCounts(t, result?.counts, locale)}</p>}
           {latest.status === 'failed' && (
             <div className="flex flex-wrap items-center gap-3">
               {latest.lastError && <p className="text-sm text-fg-muted">{t('processing.thumbsError', { error: latest.lastError })}</p>}

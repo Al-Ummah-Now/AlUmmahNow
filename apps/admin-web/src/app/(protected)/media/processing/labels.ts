@@ -1,4 +1,5 @@
-import type { MessageKey } from '@/i18n/translate';
+import { formatNumber, type MessageKey } from '@/i18n/translate';
+import type { Locale } from '@/i18n/config';
 import { parseJobFilter, type JobFilter } from '../metrics';
 import type { BunnyState, ProcessingCheckState, ProcessingIssueKind, ThumbnailOutcome, ThumbnailRun } from '@/lib/api/types';
 
@@ -82,11 +83,12 @@ export const THUMB_OUTCOME_LABEL: Record<ThumbnailOutcome, MessageKey> = {
 };
 
 /** Outcome counts in a fixed order, skipping zeros: "Would replace 3 · Needs a new thumbnail 1". */
-export function thumbCounts(t: T, counts: Partial<Record<ThumbnailOutcome, number>> | undefined): string {
+/** "Would replace 22 • Matches 1,270", the counts in the reader's digits («مطابقة ١٢٧٠») */
+export function thumbCounts(t: T, counts: Partial<Record<ThumbnailOutcome, number>> | undefined, locale: Locale = 'en'): string {
   const order: ThumbnailOutcome[] = ['replaced', 'would_replace', 'flagged', 'error', 'skipped', 'ok'];
   return order
     .filter((o) => (counts?.[o] ?? 0) > 0)
-    .map((o) => `${t(THUMB_OUTCOME_LABEL[o])} ${counts?.[o]}`)
+    .map((o) => `${t(THUMB_OUTCOME_LABEL[o])} ${formatNumber(counts?.[o] ?? 0, locale)}`)
     .join(t('common.sep'));
 }
 
