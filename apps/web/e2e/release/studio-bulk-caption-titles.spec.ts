@@ -87,6 +87,7 @@ test.describe('Studio bulk caption titles', () => {
         await expect(result).toContainText(locale === 'ar' ? 'استُبدل ١' : '1 replaced', { timeout: 45000 });
         await expect(result).toContainText(locale === 'ar' ? '١ بلا عنوان مقترح' : '1 had no suggestion');
         await dialog.getByRole('button', { name: locale === 'ar' ? 'تم' : 'Done', exact: true }).click();
+        await expect(dialog).toHaveCount(0);
         await expect(row(pair[locale]).getByTestId('studio-title-ready')).toHaveCount(0);
         await expect(row(pair[locale])).toBeVisible();
         await expect(row(hand[locale]).getByTestId('studio-title-ready')).toBeVisible();
