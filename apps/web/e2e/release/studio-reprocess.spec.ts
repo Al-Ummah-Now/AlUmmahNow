@@ -1,5 +1,4 @@
 import { expect, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
-import { originalManifestKey, STUDIO_AR, STUDIO_EN } from '@al-ummah/shared-types';
 import { onLocalStack, test } from './builders';
 import { CONTROL, internal, readSettings, removeChannelOverride, writeSettings } from './media-providers';
 import { target } from './targets';
@@ -7,7 +6,34 @@ import { apiFetch, expectHydrated, signInAgain, type WebUser } from './web-sessi
 
 test.use({ trace: 'off', video: 'off' });
 
-const failedText = STUDIO_EN.videos.reprocess;
+/*
+ * Self-contained, as every release spec (the WebKit suite runs from a standalone copy of e2e/release
+ * with only @playwright/test installed, so @al-ummah/shared-types does not resolve there). The few
+ * strings this spec checks, copied from shared-types: STUDIO_EN / STUDIO_AR .videos.reprocess
+ * (i18n-studio.ts) and originalManifestKey (media-delivery.ts). The chrome/firefox runs compare them
+ * with the rendered page, so a wording change there fails here until this copy follows it.
+ */
+const REPROCESS_TEXT = {
+  en: {
+    queued: 'Queued for processing.',
+    cooldown: 'Please wait a few minutes before trying again.',
+    team_review: 'The retry limit was reached. We’ve flagged this for our team to review.',
+    reasons: {
+      attempt_timeout: 'Processing took too long and stopped.',
+      container_stopped: 'Our processing service stopped before the video was ready.',
+      container_restarted: 'Our processing service restarted before the video was ready.',
+    },
+  },
+  ar: {
+    queued: 'أُضيف إلى قائمة انتظار المعالجة.',
+    reasons: {
+      attempt_timeout: 'استغرقت المعالجة وقتًا طويلًا فتوقفت.',
+    },
+  },
+} as const;
+const originalManifestKey = (videoId: string) => `src/${videoId}/manifest.json`;
+
+const failedText = REPROCESS_TEXT.en;
 
 async function failTranscode(id: string, error: string) {
   const record = await fetch(`${CONTROL}/__stack/r2/videos/${id}`);
@@ -51,7 +77,7 @@ async function capture(
   const dir = process.env.STUDIO_REPROCESS_SCREENSHOTS;
   if (!dir) return;
   for (const locale of ['en', 'ar'] as const) {
-    const text = (locale === 'en' ? STUDIO_EN : STUDIO_AR).videos.reprocess;
+    const text = REPROCESS_TEXT[locale];
     for (const device of ['desktop', 'phone'] as const) {
       const phone = device === 'phone';
       const width = phone ? 390 : 1440;
