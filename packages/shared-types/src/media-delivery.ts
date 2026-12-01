@@ -98,6 +98,10 @@ export interface TranscodeResult {
 	source: { width: number; height: number; durationSeconds: number; bytes: number; codec?: string; hasAudio: boolean; /** What the source's colours were and what was done (container/colour.mjs) */ colour?: SourceColour; /** Bunny file it was read from: original, play_1080p.mp4 … */ file?: string };
 	timings: { downloadMs: number; transcodeMs: number; uploadMs: number; totalMs: number };
 	thumbnail: string;
+	/** Candidate JPEGs committed alongside the completed rendition */
+	thumbnailChoices?: string[];
+	/** A legacy backfill writes immutable stills into their own private prefix. */
+	thumbnailChoicesRev?: string;
 	preview?: string;
 	/** One progressive MP4 remuxed from a rung (D-SEO-11: public videos' contentUrl) */
 	mp4?: { file: string; rung: string; width: number; height: number; bytes: number };
@@ -335,6 +339,7 @@ export interface VideoR2State extends R2Rendition {
 	startup?: TranscodeStartup;
 	/** The published copy kept until the replacement can be served, including after failure. */
 	previous?: R2Rendition;
+	thumbnailChoicesJob?: ThumbnailChoicesJobState;
 	/** Superseded revisions kept for previously issued playback URLs. */
 	retired?: RetiredR2Rendition[];
 }
@@ -353,6 +358,50 @@ export function shownR2(video: VideoVisibilityFields & { r2?: R2PlaybackState })
 	if (previous?.access === 'priv') return previous;
 	if (current?.access === 'priv') return current;
 	return undefined;
+}
+
+export interface ThumbnailChoicesStatus {
+	status: 'missing' | 'queued' | 'ready' | 'failed' | 'ineligible';
+	error?: string;
+}
+
+export interface ThumbnailChoicesJobState {
+	jobId: string;
+	status: 'queued' | 'failed';
+	at: string;
+	error?: string;
+}
+
+export interface ThumbnailChoicesJob {
+	kind: 'thumbnail-choices';
+	videoId: string;
+	jobId: string;
+	rev: string;
+	access: MediaAccess;
+	rung: string;
+	durationSeconds: number;
+}
+
+export function isThumbnailChoicesJob(value: unknown): value is ThumbnailChoicesJob {
+	const job = value as Partial<ThumbnailChoicesJob> | null;
+	return job?.kind === 'thumbnail-choices'
+		&& typeof job.videoId === 'string' && isMediaVideoId(job.videoId)
+		&& typeof job.jobId === 'string' && /^[0-9a-f]{32}$/.test(job.jobId)
+		&& typeof job.rev === 'string' && isMediaRev(job.rev)
+		&& (job.access === 'pub' || job.access === 'priv')
+		&& typeof job.rung === 'string' && /^(?:360|480|720|1080)p$/.test(job.rung)
+		&& typeof job.durationSeconds === 'number' && Number.isFinite(job.durationSeconds) && job.durationSeconds > 0;
+}
+
+/** Backfill images stay private and survive a rendition's visibility move. */
+export function thumbnailChoicesBackfillRev(jobId: string): string {
+	return `cb${jobId.slice(0, 30)}`;
+}
+
+export interface ThumbnailChoicesReport {
+	job: ThumbnailChoicesJob;
+	files?: string[];
+	error?: string;
 }
 
 /** Message on the transcode queue (api-videos → apps/media). */
@@ -565,6 +614,8 @@ export function mediaVideoPrefixes(videoId: string): string[] {
 
 export const MEDIA_MASTER = 'master.m3u8';
 export const MEDIA_THUMBNAIL = 'thumb.jpg';
+export const THUMBNAIL_CHOICE_COUNT = 5;
+export const THUMBNAIL_CHOICE_FILE = /^choice_[1-5]\.jpg$/;
 export const MEDIA_PREVIEW = 'preview.webp';
 export const MEDIA_MP4 = 'video.mp4';
 export const MEDIA_MANIFEST = 'manifest.json';

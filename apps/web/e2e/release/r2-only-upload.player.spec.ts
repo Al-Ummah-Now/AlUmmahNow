@@ -11,6 +11,8 @@
  * The R2-only rule is this spec's channel override only (the rest of the stack keeps the defaults),
  * set through the same internal route admin-api's Delivery settings call, and removed afterwards.
  */
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { test, expect } from '@playwright/test';
 import { target } from './targets';
 import { apiFetch, createProfile, signUpOnWeb } from './web-session';
@@ -24,70 +26,132 @@ test.use({ trace: 'off', video: 'off' });
 test.describe('Media providers: an R2-only upload', () => {
   test.skip(!onLocalStack(), 'local stack only (its fake media pipeline); stage runs the real transcode in media-delivery.spec.ts');
 
-  test('uploads through our own target, turns ready and published from the R2 transcode, and plays from R2', async ({ page }) => {
-    test.setTimeout(6 * 60_000);
-    const user = await signUpOnWeb(page, 'rel-r2-only');
-    await createProfile(user);
-    await grantCreatorTier(user);
-    const channelId = await createChannelInMenu(page, user, `Release E2E R2 only ${Date.now().toString(36)}`);
-    const title = `Release E2E R2 only ${Date.now().toString(36)}`;
+  for (const portrait of [false, true]) {
+    const name = portrait
+      ? 'shows portrait thumbnail choices on upload and in Studio, and saves the selected frame'
+      : 'uploads through our own target, turns ready and published from the R2 transcode, and plays from R2';
+    test(name, async ({ page }) => {
+      test.setTimeout(6 * 60_000);
+      const user = await signUpOnWeb(page, 'rel-r2-only');
+      await createProfile(user);
+      await grantCreatorTier(user);
+      const channelId = await createChannelInMenu(page, user, `Release E2E R2 only ${Date.now().toString(36)}`);
+      const title = `Release E2E R2 only ${Date.now().toString(36)}`;
 
-    const before = await readSettings();
-    let videoId = '';
-    try {
-      // This channel only: uploads to R2 alone, played from R2 first
-      await writeSettings({ ...before, channels: { ...(before.channels ?? {}), [channelId]: { ingest: ['r2'], strategy: 'priority', order: ['r2', 'bunny'], note: 'e2e r2-only' } } });
+      const before = await readSettings();
+      let videoId = '';
+      const clip = freshClip(portrait ? 'e2e-sample-vertical.mp4' : undefined);
+      try {
+        // This channel only: uploads to R2 alone, played from R2 first
+        await writeSettings({ ...before, channels: { ...(before.channels ?? {}), [channelId]: { ingest: ['r2'], strategy: 'priority', order: ['r2', 'bunny'], note: 'e2e r2-only' } } });
 
-      await page.goto(`${target().web}/en/upload?channel=${encodeURIComponent(channelId)}`);
-      await expect(page.getByTestId('upload-dropzone')).toBeVisible({ timeout: 30000 });
-      await page.getByTestId('upload-file-input').setInputFiles(freshClip());
-      await expect(page.getByTestId('upload-details')).toBeVisible();
-      await page.getByTestId('upload-title-en').fill(title);
-      await page.getByTestId('upload-submit').click();
-      await expect(page.getByTestId('upload-success')).toBeVisible({ timeout: 150000 });
+        await page.goto(`${target().web}/en/upload?channel=${encodeURIComponent(channelId)}`);
+        await expect(page.getByTestId('upload-dropzone')).toBeVisible({ timeout: 30000 });
+        await page.getByTestId('upload-file-input').setInputFiles(clip);
+        await expect(page.getByTestId('upload-details')).toBeVisible();
+        await page.getByTestId('upload-title-en').fill(title);
+        await page.getByTestId('upload-submit').click();
+        await expect(page.getByTestId('upload-success')).toBeVisible({ timeout: 150000 });
+        if (portrait) await expect(page.getByText('Thumbnail choices will appear when this video finishes processing.')).toBeVisible();
 
-      await expect
-        .poll(async () => {
-          const body = (await (await apiFetch(user, `/api/channels/${channelId}/videos?limit=100`)).json().catch(() => ({}))) as { data?: Array<{ id: string; title: string }> };
-          videoId = body.data?.find((v) => v.title === title)?.id ?? '';
-          return videoId;
-        }, { message: 'the owner\'s channel list has the upload', timeout: 60000 })
-        .not.toBe('');
+        await expect
+          .poll(async () => {
+            const body = (await (await apiFetch(user, `/api/channels/${channelId}/videos?limit=100`)).json().catch(() => ({}))) as { data?: Array<{ id: string; title: string }> };
+            videoId = body.data?.find((v) => v.title === title)?.id ?? '';
+            return videoId;
+          }, { message: 'the owner\'s channel list has the upload', timeout: 60000 })
+          .not.toBe('');
 
-      // Bunny never got a video for it
-      const fakeBunny = (await (await fetch(`${CONTROL}/__fake/bunny/videos`)).json()) as Array<{ title: string }>;
-      expect(fakeBunny.filter((v) => v.title.includes(title)), 'no Bunny video for an R2-only upload').toEqual([]);
+        // Bunny never got a video for it
+        const fakeBunny = (await (await fetch(`${CONTROL}/__fake/bunny/videos`)).json()) as Array<{ title: string }>;
+        expect(fakeBunny.filter((v) => v.title.includes(title)), 'no Bunny video for an R2-only upload').toEqual([]);
 
-      // Not visible to a visitor before it is ready
-      expect((await fetch(`${target().api}/api/videos/${videoId}`)).status, 'a visitor cannot open it before it is ready').not.toBe(200);
+        // Not visible to a visitor before it is ready
+        expect((await fetch(`${target().api}/api/videos/${videoId}`)).status, 'a visitor cannot open it before it is ready').not.toBe(200);
 
-      // The R2 transcode (the stack's fake pipeline sends the job events)
-      const transcoded = await fetch(`${CONTROL}/__fake/media/transcode/${videoId}`, { method: 'POST' });
-      expect(transcoded.ok, `fake transcode: ${await transcoded.text()}`).toBe(true);
+        // The R2 transcode (the stack's fake pipeline sends the job events)
+        const transcoded = await fetch(`${CONTROL}/__fake/media/transcode/${videoId}${portrait ? '?outcome=portrait-choices' : ''}`, { method: 'POST' });
+        expect(transcoded.ok, `fake transcode: ${await transcoded.text()}`).toBe(true);
 
-      // Ready and published, playable from R2, with R2's own frame
-      let view: { uploadStatus?: string; playUrl?: string; thumbnailUrl?: string; delivery?: { source?: string }; sources?: Array<{ provider: string; src: string }> } = {};
-      await expect
-        .poll(async () => {
-          const res = await fetch(`${target().api}/api/videos/${videoId}`);
-          const body = res.ok ? ((await res.json()) as { result?: typeof view } & typeof view) : null;
-          view = body ? body.result ?? body : {};
-          return view.uploadStatus ?? `HTTP ${res.status}`;
-        }, { message: 'the video turns ready for a visitor', timeout: 60000 })
-        .toBe('ready');
-      expect(view.delivery?.source).toBe('r2');
-      expect(view.sources?.map((s) => s.provider)).toEqual(['r2']);
-      expect(new URL(view.playUrl!).host).toBe(MEDIA_HOST);
-      expect(new URL(view.thumbnailUrl!).host).toBe(MEDIA_HOST);
-      // Our API only: no provider internals in the view
-      for (const field of ['r2', 'media', 'bunnyLibraryId', 'tusUpload']) expect(view, field).not.toHaveProperty(field);
+        // Ready and published, playable from R2, with R2's own frame
+        let view: { uploadStatus?: string; playUrl?: string; thumbnailUrl?: string; thumbnailChoices?: string[]; delivery?: { source?: string }; sources?: Array<{ provider: string; src: string }> } = {};
+        await expect
+          .poll(async () => {
+            const res = await fetch(`${target().api}/api/videos/${videoId}`);
+            const body = res.ok ? ((await res.json()) as { result?: typeof view } & typeof view) : null;
+            view = body ? body.result ?? body : {};
+            return view.uploadStatus ?? `HTTP ${res.status}`;
+          }, { message: 'the video turns ready for a visitor', timeout: 60000 })
+          .toBe('ready');
+        expect(view.delivery?.source).toBe('r2');
+        expect(view.sources?.map((s) => s.provider)).toEqual(['r2']);
+        expect(new URL(view.playUrl!).host).toBe(MEDIA_HOST);
+        expect(new URL(view.thumbnailUrl!).host).toBe(MEDIA_HOST);
+        // Our API only: no provider internals in the view
+        for (const field of ['r2', 'media', 'bunnyLibraryId', 'tusUpload']) expect(view, field).not.toHaveProperty(field);
+        if (!portrait) {
+          await page.goto(watchUrl(videoId));
+          await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30000 });
+          expect(await playFor(page, 2)).toBeGreaterThan(2);
+          return;
+        }
+        expect(view.thumbnailChoices).toHaveLength(5);
+        expect(view.thumbnailChoices?.every((url) => new URL(url).host === MEDIA_HOST)).toBe(true);
+        const uploadChoices = page.getByTestId('uploaded-thumbnail-choices');
+        await expect(uploadChoices.getByTestId('thumbnail-auto-option')).toHaveCount(5, { timeout: 60_000 });
+        await expect(uploadChoices.getByTestId('thumbnail-auto-option').first()).toBeVisible();
+        const openPicker = async (locale: 'en' | 'ar', editor = page) => {
+          await editor.goto(`${target().web}/${locale}/studio/${channelId}/content/videos/${videoId}/edit`);
+          const picker = editor.getByTestId('thumbnail-selector');
+          await picker.scrollIntoViewIfNeeded();
+          await expect(picker.getByRole('radio')).toHaveCount(5);
+          const frames = picker.getByTestId('thumbnail-image');
+          await expect.poll(() => frames.evaluateAll((images) => images.every((element) => {
+            const img = element as HTMLImageElement;
+            return img.complete && img.naturalHeight > img.naturalWidth && img.naturalWidth > 0;
+          }))).toBe(true);
+          return picker;
+        };
 
-      await page.goto(watchUrl(videoId));
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30000 });
-      expect(await playFor(page, 2)).toBeGreaterThan(2);
-    } finally {
-      if (videoId) await apiFetch(user, `/api/videos/${videoId}/permanent`, { method: 'DELETE', headers: { channelId } });
-      await removeChannelOverride(channelId);
-    }
-  });
+        const capture = process.env.R2_THUMBNAIL_CAPTURE_DIR;
+        if (capture) {
+          for (const locale of ['en', 'ar'] as const) {
+            for (const device of ['desktop', 'phone'] as const) {
+              const editor = await page.context().newPage();
+              try {
+                await editor.emulateMedia({ colorScheme: 'dark' });
+                await editor.setViewportSize(device === 'phone' ? { width: 390, height: 844 } : { width: 1440, height: 960 });
+                const picker = await openPicker(locale, editor);
+                await expect(editor.locator('html')).toHaveClass(/dark/);
+                await picker.getByRole('radio').nth(2).click();
+                await editor.evaluate(() => document.fonts.ready);
+                await picker.screenshot({ path: join(capture, `${locale}-${device}.png`), animations: 'disabled' });
+              } finally {
+                await editor.close();
+              }
+            }
+          }
+        }
+
+        const picker = await openPicker('en');
+        const choice = picker.getByRole('radio').nth(1);
+        await choice.click();
+        await expect(choice).toHaveAttribute('aria-checked', 'true');
+        await page.getByTestId('video-edit-save').click();
+        const recordUrl = `${CONTROL}/__stack/r2/videos/${videoId}`;
+        await expect.poll(async () => {
+          const stored = await (await fetch(recordUrl)).json() as { thumbnailUrl: string };
+          return stored.thumbnailUrl;
+        }).toMatch(/\/priv\/-\/[^/]+\/cs[a-f0-9]{30}\/choice_2\.jpg$/);
+        const edited = await apiFetch(user, `/api/videos/${videoId}?for=edit`, { headers: { channelId } });
+        const refreshed = await edited.json() as typeof view & { selectedThumbnailChoice?: number };
+        expect(refreshed.selectedThumbnailChoice).toBe(2);
+        expect(refreshed.thumbnailUrl).toMatch(/\/priv\/f\d{10}\.[^/]+\/[^/]+\/cs[a-f0-9]{30}\/choice_2\.jpg$/);
+      } finally {
+        rmSync(clip, { force: true });
+        if (videoId) await apiFetch(user, `/api/videos/${videoId}/permanent`, { method: 'DELETE', headers: { channelId } });
+        await removeChannelOverride(channelId);
+      }
+    });
+  }
 });

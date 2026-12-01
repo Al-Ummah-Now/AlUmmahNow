@@ -22,6 +22,7 @@ import { CategorySelector } from "@/components/videoUpload/CategorySelector";
 import { waitsForSuggestion } from "@/lib/category-suggestion/batch";
 import type { UploadQueueItem, VideoCategory } from "@al-ummah/shared-types";
 import { MAX_BATCH_FILES, isFinishedRow } from "@/lib/upload/batch-selection";
+import { UploadedThumbnailChoices } from '@/components/videoUpload/UploadedThumbnailChoices';
 import { UploadProcessingCard } from "@/components/videoUpload/UploadProcessingCard";
 import { useProcessingStatus } from "@/hooks/useProcessingStatus";
 import { batchNotice } from "@/lib/upload/processing-status";
@@ -655,6 +656,12 @@ const UploadPage: React.FC = () => {
               phase={singleResult ?? processingPhases[uploadedVideo.id] ?? 'processing'}
               onUploadAnother={handleUploadAnother}
             />
+            {uploadedVideo.channelId && <UploadedThumbnailChoices
+              key={uploadedVideo.id}
+              videoId={uploadedVideo.id}
+              channelId={uploadedVideo.channelId}
+              phase={singleResult ?? processingPhases[uploadedVideo.id] ?? 'processing'}
+            />}
             <CaptionTitleSuggestion videoId={uploadedVideo.id} title={uploadedVideo.title}
               localized={uploadedVideo.titleLocalized} saveOnAccept
               onAccept={(titles) => setUploadedVideo((current) => current?.id === uploadedVideo.id

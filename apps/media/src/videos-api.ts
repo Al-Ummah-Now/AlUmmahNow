@@ -10,7 +10,7 @@
  *   POST /internal/audio-tracks/:videoId/package             the demuxed multi-audio package
  *   POST /internal/audio-tracks/:videoId/detected            the source file's audio streams
  */
-import type { AudioPackageReport, AudioProbeReport, AudioTrackReport, CaptionAudioReport, LiveVodReviewMediaRequest, Mp4JobEvent, TranscodeJobEvent } from '@al-ummah/shared-types';
+import type { AudioPackageReport, AudioProbeReport, AudioTrackReport, CaptionAudioReport, LiveVodReviewMediaRequest, Mp4JobEvent, ThumbnailChoicesJob, ThumbnailChoicesReport, TranscodeJobEvent } from '@al-ummah/shared-types';
 import { secret, type Env } from './env';
 
 const ORIGIN = 'https://videos.internal';
@@ -58,6 +58,18 @@ export async function reportMp4Event(env: Env, event: Mp4JobEvent): Promise<void
 	});
 	if (!res.ok) throw new Error(`api-videos mp4 event ${event.type} for ${event.videoId}: HTTP ${res.status}`);
 }
+
+export async function activeThumbnailChoicesJob(env: Env, job: ThumbnailChoicesJob): Promise<ThumbnailChoicesJob | null> {
+	const res = await call(env, '/internal/media/thumbnail-choices/active', {
+		method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(job),
+	});
+	if (!res.ok) throw new Error(`Thumbnail choices status: HTTP ${res.status}`);
+	const result = await res.json<{ job: ThumbnailChoicesJob | null }>();
+	return result.job;
+}
+
+export const reportThumbnailChoices = (env: Env, body: ThumbnailChoicesReport) =>
+	post(env, '/internal/media/thumbnail-choices/report', body, `thumbnail choices ${body.job.videoId}`);
 
 /** A live recording's review media are ready (or extraction failed): api-videos queues the scan. */
 export async function reportLiveReviewMedia(env: Env, streamId: string, body: LiveVodReviewMediaRequest): Promise<void> {

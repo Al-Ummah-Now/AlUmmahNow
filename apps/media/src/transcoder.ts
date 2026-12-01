@@ -7,6 +7,7 @@
  */
 import { Container, type OutboundHandlerContext } from '@cloudflare/containers';
 import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioTrackJobMessage, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts } from '@al-ummah/shared-types';
+import { THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, thumbnailChoicesBackfillRev, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
 import type { TranscodeStartFailure, TranscoderJobView } from '@al-ummah/shared-types';
 import { bucketFor, errorText, log, type Env } from './env';
 import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, stagedKey, watchdogVerdict, WATCHDOG_SECONDS, type JobState } from './jobs';
@@ -135,6 +136,16 @@ export class Transcoder extends Container<Env> {
 			const obj = await env.MEDIA_PRIVATE.get(key);
 			if (!obj) return new Response('missing', { status: 404 });
 			return new Response(obj.body, { headers: { 'content-length': String(obj.size) } });
+		},
+		/** The legacy job only writes its own private candidate JPEGs. */
+		async choices(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {
+			const key = decodeURIComponent(new URL(req.url).pathname.slice(1));
+			if (req.method !== 'PUT') return new Response('method', { status: 405 });
+			if (!keyAllowed(ctx.params.prefix, key) || !THUMBNAIL_CHOICE_FILE.test(key.slice(ctx.params.prefix.length + 1))) {
+				return new Response('key outside the job', { status: 403 });
+			}
+			await storeUpload(env.MEDIA_PRIVATE, key, req);
+			return new Response(null, { status: 201 });
 		},
 		/** PUT http://mp4.internal/<prefix>/video.mp4 → R2: the one object a remux-only job may write */
 		async mp4(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {
@@ -503,6 +514,34 @@ export class Transcoder extends Container<Env> {
 			await this.stop().catch(() => undefined);
 		}
 		return result;
+	}
+
+	private extractingChoices = false;
+
+	async extractThumbnailChoices(job: ThumbnailChoicesJob): Promise<string[] | null> {
+		if (this.extractingChoices) return null;
+		this.extractingChoices = true;
+		const source = mediaPrefix(job.access, job.videoId, job.rev);
+		const prefix = mediaPrefix('priv', job.videoId, thumbnailChoicesBackfillRev(job.jobId));
+		try {
+			await this.setOutboundByHosts({
+				'rendition.internal': { method: 'rendition', params: { prefix: source } },
+				'choices.internal': { method: 'choices', params: { prefix } },
+			});
+			await this.startAndWaitForPorts();
+			const res = await this.containerFetch('http://container/thumbnail-choices', {
+				method: 'POST', headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ ...job, prefix }),
+			});
+			if (res.status === 409) return null;
+			const body = await res.json<{ files?: string[]; error?: string }>().catch((): { files?: string[]; error?: string } => ({}));
+			const files = body.files?.filter((file) => THUMBNAIL_CHOICE_FILE.test(file)) ?? [];
+			if (!res.ok || new Set(files).size !== THUMBNAIL_CHOICE_COUNT) throw new Error(body.error || `Thumbnail choices HTTP ${res.status}`);
+			return files;
+		} finally {
+			await this.stop().catch(() => undefined);
+			this.extractingChoices = false;
+		}
 	}
 
 	/**

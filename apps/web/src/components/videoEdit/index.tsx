@@ -313,7 +313,7 @@ export default function VideoEdit({
           en: formData.descriptionEn,
           ar: formData.descriptionAr,
         },
-        thumbnailUrl: formData.thumbnailUrl,
+        ...(formData.thumbnailUrl !== video.thumbnailUrl ? { thumbnailUrl: formData.thumbnailUrl } : {}),
         // Waiting for its premiere: the server refuses any visibility with it
         ...(held ? {} : {
           isPublic: formData.isPublic,
@@ -506,7 +506,9 @@ export default function VideoEdit({
         <ThumbnailSelector
           videoId={video.id}
           currentThumbnailUrl={video.thumbnailUrl}
-          playUrl={video.playUrl}
+          thumbnailChoices={video.thumbnailChoices}
+          selectedThumbnailChoice={video.selectedThumbnailChoice}
+          choicesPending={video.uploadStatus === 'processing' || video.uploadStatus === 'uploading'}
           channelId={video.channelId || channelId}
           onThumbnailChange={(url) => handleInputChange('thumbnailUrl', url)}
           videoWidth={video.width}

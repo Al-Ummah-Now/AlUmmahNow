@@ -13,6 +13,8 @@ export interface VideoObject {
     captionSources?: SystemCreditId[];
     descriptionLocalized?: Record<string, string>; // Multi-language descriptions
     thumbnailUrl: string;
+    thumbnailChoices?: string[];
+    selectedThumbnailChoice?: number;
     videoUrl: string;
     playUrl?: string; // HLS streaming URL (e.g., https://vz-xxx.b-cdn.net/{videoGuid}/playlist.m3u8)
     /** Public progressive R2 video.mp4 URL when ready (used for SEO & Web Download eligibility) */

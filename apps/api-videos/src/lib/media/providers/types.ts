@@ -14,6 +14,7 @@ export interface ProviderVideo extends VideoVisibilityFields {
 	playUrl?: string;
 	thumbnailUrl?: string;
 	thumbnailType?: string;
+	thumbnailSource?: 'generated' | 'selected';
 	availableResolutions?: string[];
 	bunnyLibraryId?: number;
 	r2?: VideoR2State;

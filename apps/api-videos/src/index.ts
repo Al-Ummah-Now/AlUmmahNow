@@ -134,6 +134,7 @@ import { createFootprintsInternalRouter } from "./endpoints/privacy/footprintsIn
 import { handleFootprintBackfillMessage, isFootprintBackfillMessage, maintainFootprintPasses } from "./lib/privacy/footprints";
 import { handleVideoFormatMessage, startDailyVideoFormatRun } from "./lib/video-format/job";
 import { handlePublishedAtBackfillMessage, isPublishedAtBackfillMessage } from "./lib/publishedAtBackfill";
+import { handleThumbnailChoicesScan, isThumbnailChoicesScan } from "./lib/media/thumbnail-choices-backfill";
 import { handleMp4BackfillMessage, isMp4BackfillMessage } from "./lib/media/mp4-backfill";
 import { handleHdrCheckMessage, isHdrCheckMessage } from "./lib/media/hdr-check";
 import { handleBackfillMessage, restartQuietRuns } from "./lib/media/backfill/run";
@@ -1202,6 +1203,7 @@ async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, 
 		for (const msg of batch.messages.filter((m) => isArchivePrivacyMessage(m.body))) await handleArchivePrivacyMessage(env as never, msg);
 		// Public MP4 backfill (lib/media/mp4-backfill.ts, #1182), one media_jobs page per message, dry run by default
 		for (const msg of batch.messages.filter((m) => isMp4BackfillMessage(m.body))) await handleMp4BackfillMessage(env as never, msg);
+		for (const msg of batch.messages.filter((m) => isThumbnailChoicesScan(m.body))) await handleThumbnailChoicesScan(env as never, msg);
 		// HDR check (lib/media/hdr-check.ts), one media_jobs page per message, read only
 		for (const msg of batch.messages.filter((m) => isHdrCheckMessage(m.body))) await handleHdrCheckMessage(env as never, msg);
 		// R2 backfill of existing videos and Bunny removals (lib/media/backfill/, docs/media-delivery/BACKFILL.md)
@@ -1213,7 +1215,7 @@ async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, 
 		// Studio comments: per-channel index rebuilds and the daily removed-comment purge (lib/channelComments/jobs.ts)
 		const channelComments = batch.messages.filter((m) => isChannelCommentsMessage(m.body));
 		if (channelComments.length) await handleChannelCommentsBatch({ messages: channelComments as never }, synced, ctx);
-		const rest = batch.messages.filter((m) => !isFormat(m) && !isCollectionBackfill(m) && !isFootprintBackfillMessage(m.body) && !isPublishedAtBackfillMessage(m.body) && !isArchivePrivacyMessage(m.body) && !isMp4BackfillMessage(m.body) && !isHdrCheckMessage(m.body) && !isChannelCommentsMessage(m.body) && !isBackfillMessage(m.body));
+		const rest = batch.messages.filter((m) => !isFormat(m) && !isCollectionBackfill(m) && !isFootprintBackfillMessage(m.body) && !isPublishedAtBackfillMessage(m.body) && !isArchivePrivacyMessage(m.body) && !isMp4BackfillMessage(m.body) && !isThumbnailChoicesScan(m.body) && !isHdrCheckMessage(m.body) && !isChannelCommentsMessage(m.body) && !isBackfillMessage(m.body));
 		// New uploads → playlists (lib/playlistUploadAdds.ts)
 		const playlistAdds = rest.filter((m) => isPlaylistAddMessage(m.body));
 		const reaper = rest.filter((m) => isReaperMessage(m.body));

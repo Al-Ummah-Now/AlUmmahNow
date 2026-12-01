@@ -1,6 +1,6 @@
 'use server';
 
-import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, MediaHealthSnapshot, MediaOverride, MediaSettings, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, VideoFailure } from '@al-ummah/shared-types';
+import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, MediaHealthSnapshot, MediaOverride, MediaSettings, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure } from '@al-ummah/shared-types';
 import { VIDEO_FAILURES_MAX } from '@al-ummah/shared-types';
 import { AdminApiError, type ActionResult } from './errors';
 import { fetchAdmin, requestAdmin, navigateForPasskey } from './request';
@@ -144,6 +144,15 @@ export async function reviewAiSignal(id: string, verdict: 'agree' | 'disagree', 
 
 export async function setAiSignalVisibility(id: string, hidden: boolean, reason?: string): Promise<ActionResult<unknown>> {
   return mutate(`/api/moderation/ai/signals/${encodeURIComponent(id)}/visibility`, 'POST', { hidden, ...(reason ? { reason } : {}) });
+}
+
+export async function getThumbnailChoicesStatus(id: string): Promise<ThumbnailChoicesStatus> {
+  return fetchAdmin(`/api/processing/thumbnail-choices/videos/${encodeURIComponent(id)}`);
+}
+
+export async function generateThumbnailChoices(id?: string): Promise<ActionResult<ThumbnailChoicesStatus>> {
+  const target = id ? `videos/${encodeURIComponent(id)}` : 'bulk';
+  return mutate(`/api/processing/thumbnail-choices/${target}`, 'POST', {});
 }
 
 export async function getAiConfig(): Promise<AiConfigView> {

@@ -59,6 +59,7 @@ function playbackFields(video: VideoType): ExpandedEntry['items'][number]['video
         playUrl: v.playUrl,
         thumbnailUrl: v.thumbnailUrl,
         thumbnailType: v.thumbnailType,
+        thumbnailSource: v.thumbnailSource,
         availableResolutions: v.availableResolutions,
         bunnyLibraryId: v.bunnyLibraryId,
         isPublic: v.isPublic,

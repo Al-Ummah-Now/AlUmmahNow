@@ -71,6 +71,8 @@ export const VideoView = z.object({
     title: Str(),
     description: Str().optional(),
     thumbnailUrl: Str().optional(),
+    thumbnailChoices: z.array(z.string()).optional().describe("Frame URLs for the thumbnail picker, signed when necessary. An empty list means that no choices are available yet."),
+    selectedThumbnailChoice: z.number().int().optional().describe("Selected R2 frame number (one-based), when it belongs to the current rendition."),
     videoUrl: Str().optional(),
     playUrl: Str().optional().describe("Signed HLS master playlist to play first (sources[0]); clients that try one URL use this"),
     sources: z.array(z.object({

@@ -40,6 +40,7 @@ import { listRootKey } from '@/lib/list/keys';
 import { hasFilters } from '@/lib/list/params';
 import { logger } from '@/lib/logger-client';
 import { LIST_RETURN_PARAM, VIDEO_LIST_SPEC, VIDEO_RESOURCE, VIDEO_VIEWS } from './list-spec';
+import { ThumbnailChoicesAction } from './ThumbnailChoicesAction';
 import { VideoBulkActionsSlot } from './extensions';
 
 const enc = encodeURIComponent;
@@ -367,6 +368,8 @@ export function VideosList() {
   return (
     <div data-testid="videos-list" data-list-ready={list.isLoading ? undefined : 'true'}>
       <PageHeader locale={locale} deletedKind="video" title={t('videos.title')} subtitle={t('videos.subtitle')} total={list.total} t={t} />
+
+      {canManage && <ThumbnailChoicesAction />}
 
       <SavedViews
         views={views}
