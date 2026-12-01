@@ -17,6 +17,11 @@ test('uses the existing namespace and verifies harmless probes on every ingress 
     return Response.json({success: true, result: {}});
   });
   await setFreeze(cf, [{inventory}], true);
+  const sealed = new Cloudflare(account, 'fixture', async (_url, options) => {
+    assert.deepEqual(JSON.parse(String(options?.body)), [{key: 'maintenance:write-freeze', value: 'sealed'}]);
+    return Response.json({success: true, result: {}});
+  });
+  await setFreeze(sealed, [{inventory}], 'sealed');
   const hosts: string[] = [];
   await verifyFreeze([{inventory}], true, async (input, options) => {
     const url = new URL(String(input));

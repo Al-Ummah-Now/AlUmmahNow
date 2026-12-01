@@ -35,7 +35,7 @@ export async function writeFreezeResponse(request: Request, config?: FreezeConfi
     const message = writeFreezeMessage[locale.toLowerCase().startsWith('ar') ? 'ar' : 'en'];
     return Response.json(apiErrorBody('maintenance', {
       error: message, message, messages: writeFreezeMessage,
-    }), {status: 503, headers: {...headers, 'Retry-After': '120'}});
+    }), {status: 503, headers: {...headers, 'Retry-After': '120', 'X-Error-Expected': 'maintenance'}});
   }
   return undefined;
 }

@@ -20,13 +20,17 @@ export function controlHosts(env: Environment) {
   return env === 'prod' ? hosts.concat('sites.alummahnow.org') : hosts;
 }
 
-export async function setFreeze(account: Cloudflare, entries: Entry[], active: boolean, maps?: IdMap[]) {
+/**
+ * Writes the write-freeze flag. 'sealed' is still "on" for every write check, and also closes admin-api's error
+ * ingest, which stays open while the flag is plainly "on" so the freeze can report dead-letter backlogs.
+ */
+export async function setFreeze(account: Cloudflare, entries: Entry[], active: boolean | 'sealed', maps?: IdMap[]) {
   for (const [index, {inventory}] of entries.entries()) {
     const source = inventory.resources.find(resource => resource.kind === 'kv' && resource.name === 'APP_CONFIG')?.id;
     const id = maps && source ? maps[index].ids[source] : source;
     if (!id || !/^[a-f0-9]{32}$/i.test(id)) throw new Error('Missing APP_CONFIG namespace for ' + inventory.env);
     await account.write('PUT', account.account + '/storage/kv/namespaces/' + segment(id) + '/bulk',
-      [{key: flagKey, value: active ? 'on' : 'off'}]);
+      [{key: flagKey, value: active === 'sealed' ? 'sealed' : active ? 'on' : 'off'}]);
   }
 }
 

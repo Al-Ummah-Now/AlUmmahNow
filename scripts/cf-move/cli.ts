@@ -57,7 +57,7 @@ function configPlan(step: Step, entries: Inventory[], options: {final?: boolean;
     'data-copy': ['Mint short-lived R2 tokens and derive S3 keys', r2, r2Scope, 'Compare object sizes and streamed SHA-256', ...(options.final ? ['Import every D1 snapshot (databases with FTS tables read row by row) and compare per-table counts', 'Record unfinished admin jobs for the re-queue', 'Copy designated KV including metadata and expiration'] : [])],
     'dns-review': ['Summarise records, proxied flags, coverage, rulesets and discovery issues'],
     'dns-prepare': zones.map(zone => `Prepare ${zone}: pending zone, reviewed DNS and rules, SaaS fallback`),
-    'freeze/drain': ['Enable and verify maintenance', 'Clear source schedules', 'Drain work queues and record DLQ backlog', 'Pause deliveries', 'Flush durable counters'],
+    'freeze/drain': ['Enable and verify maintenance', 'Clear source schedules', 'Drain work queues and record DLQ backlog', 'Seal error ingest', 'Pause deliveries', 'Flush durable counters'],
     rehearsal: ['Freeze QA in the source', 'Final QA copy: R2, D1, KV', 'Verify counts and checksums', 'Thaw QA in the source', 'Empty target D1 and KV copies'],
     cutover: phases.map(phase => phase === 'final-data-copy' ? phase + ' using ' + r2 : phase),
     retire: ['Validate matching completed cutover and 30-day wait', 'Delete only approved workers, D1, KV, queues and non-evidence R2'],
@@ -293,6 +293,7 @@ async function main() {
   };
   const controlsFor = (access: Map<Environment, InternalAccess>) => ({
     activate: () => setFreeze(source, entries, true),
+    seal: () => setFreeze(source, entries, 'sealed'),
     deactivate: () => setFreeze(source, entries, false),
     verify: () => verifyFreeze(entries, true),
     flush: async () => {
