@@ -66,33 +66,33 @@ export default async function NewsletterSubscribersPage({ searchParams }: PagePr
             <p className="text-fg-muted" data-testid="newsletter-subscribers-empty">{q || status ? t('newsletter.subscribersNoMatch') : t('newsletter.subscribersEmpty')}</p>
           ) : (
             <div className="relative overflow-x-auto">
-              <table className="w-full text-sm">
+              <table role="table" className="w-full text-sm max-md:block">
                 <caption className="sr-only">{t('newsletter.tabs.subscribers')}</caption>
-                <thead className="max-md:hidden">
-                  <tr className="text-fg-muted">
-                    <th scope="col" className="p-2 text-start font-medium">{t('newsletter.cols.email')}</th>
-                    <th scope="col" className="p-2 text-start font-medium">{t('newsletter.cols.language')}</th>
-                    <th scope="col" className="p-2 text-start font-medium">{t('newsletter.cols.status')}</th>
-                    <th scope="col" className="p-2 text-start font-medium">{t('newsletter.cols.confirmEmail')}</th>
-                    <th scope="col" className="p-2 text-start font-medium">{t('newsletter.cols.signedUp')}</th>
-                    <th scope="col" className="p-2 text-start font-medium"><span className="sr-only">{t('newsletter.cols.actions')}</span></th>
+                <thead role="rowgroup" className="max-md:hidden">
+                  <tr role="row" className="text-fg-muted">
+                    <th role="columnheader" scope="col" className="p-2 text-start font-medium">{t('newsletter.cols.email')}</th>
+                    <th role="columnheader" scope="col" className="p-2 text-start font-medium">{t('newsletter.cols.language')}</th>
+                    <th role="columnheader" scope="col" className="p-2 text-start font-medium">{t('newsletter.cols.status')}</th>
+                    <th role="columnheader" scope="col" className="p-2 text-start font-medium">{t('newsletter.cols.confirmEmail')}</th>
+                    <th role="columnheader" scope="col" className="p-2 text-start font-medium">{t('newsletter.cols.signedUp')}</th>
+                    <th role="columnheader" scope="col" className="p-2 text-start font-medium"><span className="sr-only">{t('newsletter.cols.actions')}</span></th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup" className="max-md:block">
                   {subscribers.items.map((s) => (
-                    <tr key={s.id} className="border-t border-border max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:py-2" data-testid="newsletter-subscriber-row" data-status={s.status}>
-                      <th scope="row" className="p-2 text-start font-normal text-fg max-md:w-full max-md:max-w-full max-md:px-0 max-md:pb-1 md:break-all" dir="ltr">
+                    <tr role="row" key={s.id} className="border-t border-border max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:py-2" data-testid="newsletter-subscriber-row" data-status={s.status}>
+                      <th role="rowheader" scope="row" className="p-2 text-start font-normal text-fg max-md:w-full max-md:min-w-0 max-md:max-w-full max-md:px-0 max-md:pb-1 md:break-all" dir="ltr">
                         {/* One token on a phone: an address longer than the row ends in an ellipsis, full on hover or tap */}
                         <span className="md:hidden"><TruncatedName name={s.email} /></span>
                         <span className="max-md:hidden">{s.email}</span>
                       </th>
-                      <td className="p-2 text-fg-muted max-md:p-0">{t(`newsletter.languages.${s.locale}`)}</td>
-                      <td className="p-2 text-fg max-md:p-0">{t(`newsletter.statuses.${s.status}`)}</td>
-                      <td className={`p-2 max-md:p-0 ${s.confirm_status ? '' : 'max-md:hidden'} ${s.confirm_status === 'failed' ? 'text-danger-fg' : 'text-fg-muted'}`} title={s.confirm_error ?? undefined}>
+                      <td role="cell" className="p-2 text-fg-muted max-md:p-0">{t(`newsletter.languages.${s.locale}`)}</td>
+                      <td role="cell" className="p-2 text-fg max-md:p-0">{t(`newsletter.statuses.${s.status}`)}</td>
+                      <td role="cell" className={`p-2 max-md:p-0 ${s.confirm_status ? '' : 'max-md:hidden'} ${s.confirm_status === 'failed' ? 'text-danger-fg' : 'text-fg-muted'}`} title={s.confirm_error ?? undefined}>
                         {s.confirm_status ? t(`newsletter.confirmStatuses.${s.confirm_status}` as MessageKey) : '—'}
                       </td>
-                      <td className="p-2 whitespace-nowrap text-fg-muted max-md:p-0"><LocalTime value={s.created_at} /></td>
-                      <td className="p-2 text-end max-md:ms-auto max-md:p-0"><EraseSubscriberButton id={s.id} email={s.email} /></td>
+                      <td role="cell" className="p-2 whitespace-nowrap text-fg-muted max-md:p-0"><LocalTime value={s.created_at} /></td>
+                      <td role="cell" className="p-2 text-end max-md:ms-auto max-md:p-0"><EraseSubscriberButton id={s.id} email={s.email} /></td>
                     </tr>
                   ))}
                 </tbody>
