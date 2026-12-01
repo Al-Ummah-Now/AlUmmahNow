@@ -144,7 +144,8 @@ describe('each tab loads only its own data', () => {
   const only = (uses: string[], also: string[] = []) => ({ uses, never: MEDIA.filter((n) => !uses.includes(n) && !also.includes(n)) });
   const TABS: Record<string, { uses: string[]; never: string[] }> = {
     '/media/page.tsx': only(['getMediaLive', 'listProcessingVideos']),
-    '/media/processing/page.tsx': only(['listProcessingVideos', 'listMediaJobs']),
+    // Its summary (2026-12-01 overhaul): transcoding now, queued and the oldest wait (getMediaLive), failed in 24 h (getProcessingCounts)
+    '/media/processing/page.tsx': only(['listProcessingVideos', 'listMediaJobs', 'getMediaLive', 'getProcessingCounts']),
     '/media/troubleshooting/page.tsx': only(['getTranscodeTroubleshoot']),
     '/media/delivery/page.tsx': only(['getMediaSummary', 'getMonthlyBudget']),
     '/media/providers/page.tsx': only(['getMediaProviders', 'getTranscodeLimit']),

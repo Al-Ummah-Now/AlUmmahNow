@@ -19,8 +19,11 @@ export const LIVE_REFRESH_MS = 30_000;
  * while the page is visible, and at once when it becomes visible again after
  * a longer gap. A failed refresh keeps the last figures and says so.
  */
-export function LiveTranscodes({ initial, settingsHref }: { initial: MediaLive | null; settingsHref?: string }) {
-  const { t, locale } = useLanguage();
+/**
+ * The live transcoder figures, kept fresh (Overview's card and Processing's summary): see LiveTranscodes. Also
+ * re-renders the page on every transcode event, so listed rows follow their jobs.
+ */
+export function useMediaLive(initial: MediaLive | null): { live: MediaLive | null; stale: boolean; refresh: () => Promise<void> } {
   const router = useRouter();
   const [live, setLive] = useState<MediaLive | null>(initial);
   const [stale, setStale] = useState(false);
@@ -79,5 +82,11 @@ export function LiveTranscodes({ initial, settingsHref }: { initial: MediaLive |
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [refresh, socketLive]);
 
+  return { live, stale, refresh };
+}
+
+export function LiveTranscodes({ initial, settingsHref }: { initial: MediaLive | null; settingsHref?: string }) {
+  const { t, locale } = useLanguage();
+  const { live, stale, refresh } = useMediaLive(initial);
   return <LiveFigures live={live} t={t} locale={locale} stale={stale} settingsHref={settingsHref} retryAction={refresh} />;
 }

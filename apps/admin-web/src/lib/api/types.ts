@@ -6,6 +6,8 @@
  * files can only export async functions.
  */
 
+import type { ProcessingRetryPlan, ProcessingRetryResult } from '@al-ummah/shared-types';
+export type { ProcessingRetryResult };
 import type { AdminJob, AiModerationConfig, AiUsageDay, IndexRepair, ModerationCategoryPolicy, ModerationSignal, OwnershipDrift, SearchDrift, TroubleshootJobs, TroubleshootStatus, TroubleshootTokenCheck, TroubleshootTokenView } from '@al-ummah/shared-types';
 
 import type {
@@ -230,6 +232,17 @@ export interface ProcessingVideoRow {
   r2Status?: string | null;
   /** null: Bunny has no such video; undefined: not fetched */
   bunny?: BunnyState | null;
+  /** The R2 transcode's own state, times and progress (0..1); null without one, absent from an older api-videos */
+  r2?: { status: string; progress: number | null; queuedAt: string | null; startedAt: string | null; failedAt: string | null } | null;
+  /** What Retry processing does for it now (shared-types planProcessingRetry); absent from an older api-videos */
+  retryPlan?: ProcessingRetryPlan;
+}
+/** GET /api/processing/counts: videos per filter of the Processing page and the failures of the last day */
+export interface ProcessingCounts {
+  counts: Record<'stuck' | 'transcoding' | 'queued' | 'stalled' | 'failed' | 'needs_reupload' | 'flagged', number>;
+  failedLast24h: number;
+  /** More videos than one count reads: the numbers are lower bounds */
+  partial: boolean;
 }
 export interface ReconcilerStats {
   lastRunAt: string;

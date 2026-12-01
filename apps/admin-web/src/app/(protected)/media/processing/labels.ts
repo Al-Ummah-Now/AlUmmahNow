@@ -5,11 +5,14 @@ import type { BunnyState, ProcessingCheckState, ProcessingIssueKind, ThumbnailOu
 
 type T = (key: MessageKey, params?: Record<string, string | number>) => string;
 
-export const PROCESSING_FILTERS = ['stuck', 'processing', 'failed', 'r2_failed', 'stalled', 'needs_reupload', 'all'] as const;
+export const PROCESSING_FILTERS = ['stuck', 'transcoding', 'queued', 'processing', 'failed', 'r2_failed', 'stalled', 'needs_reupload', 'flagged', 'all'] as const;
 export type ProcessingFilter = (typeof PROCESSING_FILTERS)[number];
 
 export const FILTER_LABEL: Record<ProcessingFilter, MessageKey> = {
   stuck: 'processing.filterStuck',
+  transcoding: 'processing.chipTranscoding',
+  queued: 'processing.chipQueued',
+  flagged: 'processing.chipFlagged',
   processing: 'processing.filterProcessing',
   failed: 'processing.filterFailed',
   r2_failed: 'processing.filterR2Failed',
@@ -94,8 +97,8 @@ export function thumbCounts(t: T, counts: Partial<Record<ThumbnailOutcome, numbe
 
 /**
  * What Media › Processing lists: videos by their upload state (`?status=`, the old Processing page's filters) or by
- * their R2 transcode (`?job=`, the old Delivery › Transcodes filter). One select picks either (`?show=`, `job:` for
- * the transcodes); both are lists of videos, as media_jobs holds one transcode per video.
+ * their R2 transcode (`?job=`, the old Delivery › Transcodes filter, "Transcode history"). State chips pick the first; an older `?show=` link
+ * (`job:` for the transcodes) still opens its view. Both are lists of videos, as media_jobs holds one transcode per video.
  */
 export type ProcessingView = { kind: 'upload'; filter: ProcessingFilter } | { kind: 'job'; status: JobFilter };
 
@@ -111,16 +114,15 @@ export function parseView(params: Record<string, string | string[] | undefined>)
   return { kind: 'upload', filter: parseFilter(params.status) };
 }
 
+/** Filters "Retry all in this view" takes (api-videos /internal/processing/retry-all) */
+export const RETRY_ALL_FILTERS: ReadonlySet<ProcessingFilter> = new Set<ProcessingFilter>(['stuck', 'transcoding', 'queued', 'processing', 'failed', 'r2_failed', 'stalled', 'needs_reupload', 'flagged']);
+
 /** Whether a view lists ready videos too (All, or the ready transcodes): its heading then names every video, not only those not ready or failed. */
 export function listsReadyVideos(view: ProcessingView): boolean {
   return view.kind === 'job' ? view.status === 'all' || view.status === 'ready' : view.filter === 'all';
 }
 
-/** The select's value for a view, and the query that opens it (kept in links and paging). */
-export function viewValue(view: ProcessingView): string {
-  return view.kind === 'job' ? `${JOB_OPTION_PREFIX}${view.status}` : view.filter;
-}
-
+/** The query that opens a view (kept in links and paging). */
 export function viewQuery(view: ProcessingView): Record<string, string> {
   return view.kind === 'job' ? { job: view.status } : { status: view.filter };
 }

@@ -14,7 +14,7 @@
 import type { APIRequestContext } from '@playwright/test';
 import { test, expect } from './support/fixtures';
 import { storageStatePath } from './support/env';
-import { openMainNav, pickOption, setPreferences, waitForHydration } from './support/ui';
+import { openMainNav, setPreferences, waitForHydration } from './support/ui';
 
 /** Old URL → where it must land, query included */
 const MOVED: [from: string, to: string][] = [
@@ -66,8 +66,9 @@ test.describe('admin areas', () => {
     await page.goto('/delivery/jobs?status=failed');
     await page.waitForURL(/\/media\/processing\?job=failed$/);
     await expect(page.getByTestId('media-tab-processing')).toHaveAttribute('aria-current', 'page');
-    // The admin Select keeps its value in a hidden input (no native <select> in admin)
-    await expect(page.getByTestId('processing-filter').locator('input[type="hidden"][name="show"]')).toHaveValue('job:failed');
+    // Transcode history, its Failed chip on
+    await expect(page.getByTestId('processing-chip-history')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('processing-history-failed')).toHaveAttribute('aria-current', 'page');
     await page.goto('/costs/databases');
     await page.waitForURL(/\/operations\/d1$/);
     await expect(page.getByTestId('ops-tab-d1')).toHaveAttribute('aria-current', 'page');
@@ -84,15 +85,16 @@ test.describe('admin areas', () => {
     await expect(page.getByTestId('processing-error')).toHaveCount(0);
     const table = page.getByTestId('processing-table');
     if (await table.count()) {
-      // The transcode column replaces Delivery › Transcodes' separate list of the same videos
-      await expect(table.getByRole('columnheader', { name: 'R2 transcode' })).toBeVisible();
+      // One status in words and one next step per video; Bunny, the R2 job and the check loop sit in Details
+      await expect(table.getByRole('columnheader', { name: 'Status' })).toBeVisible();
+      await expect(table.getByRole('columnheader', { name: 'Next step' })).toBeVisible();
     }
-    const select = page.getByTestId('processing-filter').getByRole('combobox');
-    await waitForHydration(select);
-    await pickOption(select, 'job:all');
-    await page.getByTestId('processing-filter').getByRole('button', { name: 'Show', exact: true }).click();
-    // The one select submits as ?show= (job: prefix for the transcode filters)
-    await page.waitForURL(/\/media\/processing\?show=job%3Aall$/);
+    // The chips apply at once (no Show button) and the history chip lists the transcodes
+    await expect(page.getByTestId('processing-filter').getByRole('button', { name: 'Show', exact: true })).toHaveCount(0);
+    const history = page.getByTestId('processing-chip-history');
+    await waitForHydration(history);
+    await history.click();
+    await page.waitForURL(/\/media\/processing\?job=all$/);
     await expect(page.getByTestId('delivery-jobs').or(page.getByTestId('delivery-jobs-empty'))).toBeVisible({ timeout: 30_000 });
   });
 
