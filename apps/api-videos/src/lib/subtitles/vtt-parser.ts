@@ -14,7 +14,7 @@ import {
   formatTimestamp,
   sanitizeText,
   isValidTiming,
-  findTimingOverlaps,
+  overlapWarnings,
 } from './parser';
 import { logger } from '../logger';
 
@@ -158,16 +158,8 @@ export class VTTParser implements SubtitleParser {
       }
     });
 
-    // Check for timing overlaps (warnings only for VTT)
-    const overlaps = findTimingOverlaps(data.cues);
-    const warnings: ValidationError[] = [];
-    overlaps.forEach((overlap) => {
-      warnings.push({
-        type: 'timing',
-        message: `Timing overlap between cues ${overlap.cue1 + 1} and ${overlap.cue2 + 1}`,
-        cueIndex: overlap.cue1,
-      });
-    });
+    // Overlapping cues are kept as written and only warned about
+    const warnings = overlapWarnings(data.cues);
 
     return {
       valid: errors.length === 0,

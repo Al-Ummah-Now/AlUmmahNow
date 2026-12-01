@@ -9,7 +9,7 @@ import {
   ValidationResult,
   MAX_SUBTITLE_FILE_SIZE,
 } from '@al-ummah/shared-types';
-import { isValidTiming, findTimingOverlaps, sanitizeText } from './parser';
+import { isValidTiming, overlapWarnings, sanitizeText } from './parser';
 
 export class SubtitleValidator {
   /**
@@ -31,27 +31,8 @@ export class SubtitleValidator {
       }
     });
 
-    // Check for overlaps
-    const overlaps = findTimingOverlaps(cues);
-    overlaps.forEach((overlap) => {
-      errors.push({
-        type: 'timing',
-        message: `Timing overlap between cues ${overlap.cue1 + 1} and ${overlap.cue2 + 1}`,
-        cueIndex: overlap.cue1,
-      });
-    });
-
-    // Check for chronological order
-    for (let i = 0; i < cues.length - 1; i++) {
-      if (cues[i].endTime > cues[i + 1].startTime) {
-        errors.push({
-          type: 'timing',
-          message: `Cue ${i + 1} ends after cue ${i + 2} starts`,
-          cueIndex: i,
-        });
-      }
-    }
-
+    // Overlaps (including a cue that ends after the next starts) are allowed:
+    // they come back from validateSubtitleData as warnings, never errors
     return errors;
   }
 
@@ -156,10 +137,12 @@ export class SubtitleValidator {
     const contentErrors = this.validateContent(data.cues);
 
     const allErrors = [...timingErrors, ...contentErrors];
+    const warnings = overlapWarnings(data.cues);
 
     return {
       valid: allErrors.length === 0,
       errors: allErrors,
+      warnings: warnings.length > 0 ? warnings : undefined,
     };
   }
 }

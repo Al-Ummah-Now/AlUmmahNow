@@ -14,7 +14,7 @@ import {
   formatTimestamp,
   sanitizeText,
   isValidTiming,
-  findTimingOverlaps,
+  overlapWarnings,
 } from './parser';
 import { logger } from '../logger';
 
@@ -63,7 +63,12 @@ export class SRTParser implements SubtitleParser {
             currentCue.endTime = parseTimestamp(endTimestamp);
           } catch (error) {
             logger.error(`Failed to parse timestamp at line ${i + 1}:`, error);
-            // Skip malformed timestamp
+            // A cue's own timing line that cannot be read fails the file (validate()
+            // reports invalid timing) rather than silently losing the cue
+            if (currentText.length === 0) {
+              currentCue.startTime = Number.NaN;
+              currentCue.endTime = Number.NaN;
+            }
           }
         }
         continue;
@@ -126,19 +131,13 @@ export class SRTParser implements SubtitleParser {
       }
     });
 
-    // Check for timing overlaps
-    const overlaps = findTimingOverlaps(data.cues);
-    overlaps.forEach((overlap) => {
-      errors.push({
-        type: 'timing',
-        message: `Timing overlap between cues ${overlap.cue1 + 1} and ${overlap.cue2 + 1}`,
-        cueIndex: overlap.cue1,
-      });
-    });
+    // Overlapping cues are kept as written and only warned about, as in WebVTT
+    const warnings = overlapWarnings(data.cues);
 
     return {
       valid: errors.length === 0,
       errors,
+      warnings: warnings.length > 0 ? warnings : undefined,
     };
   }
 
