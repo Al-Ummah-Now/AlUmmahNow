@@ -299,7 +299,10 @@ export function BudgetSection({ d, t, f }: Common & { d: CostsDashboard }) {
       <div className="mt-5">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <p className="text-sm text-fg-muted">
-            <span className={`text-4xl font-bold tabular-nums ${TONE_TEXT[m.tone]}`} data-testid="costs-budget-spent">{f.usd(b.mtd)}</span>{' '}
+            {/* The month's spend in large type. f.usd keeps an amount on one line (no-break spaces), but «٠٫٠٤ دولار أمريكي»
+                at 36px is wider than a 360px phone's panel in some fonts (TABS-VP, WebKit on Linux): smaller type on a phone,
+                and here it may wrap between the words rather than push the page sideways. */}
+            <span className={`text-3xl font-bold tabular-nums sm:text-4xl ${TONE_TEXT[m.tone]}`} data-testid="costs-budget-spent">{f.usd(b.mtd).replace(/\u00a0/g, ' ')}</span>{' '}
             <span data-testid="costs-budget-cap">
               {cap !== null ? t('costs.budget.ofBudget', { cap: f.usd(cap), month: f.month(b.month) }) : t('costs.budget.unsetInMonth', { month: f.month(b.month) })}
             </span>
