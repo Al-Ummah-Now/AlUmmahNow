@@ -294,7 +294,7 @@ describe('ingest and grouping', () => {
     assert.equal(activity[1].actor_email, 'admin@alummahnow.net');
     const mine = await listErrorGroups(db, { assignee: 'me', viewerId: actor.id, limit: 10, offset: 0 });
     assert.equal(mine.total, 1);
-    assert.deepEqual(await errorCounts(db), { new: 0, acknowledged: 1, resolved: 0, ignored: 0 });
+    assert.deepEqual(await errorCounts(db, true, NOW), { new: 0, acknowledged: 1, resolved: 0, ignored: 0, newRecent: 0, newRecentWithoutItems: 0, quiet: 0 });
   });
 
   it('filters and sorts', async () => {
@@ -415,8 +415,8 @@ describe('needs-action items', () => {
   it('resolved by the feature, then reopened (with the group) when it fails again', async () => {
     await ingestErrorEvents(db, [action('dlq:m1')], ctx());
     const gid = (await listErrorGroups(db, { limit: 1, offset: 0 })).groups[0].id;
-    await setErrorStatus(db, gid, 'resolved', { id: 'usr_admin001', email: null }, NOW);
     assert.equal(await resolveActionItems(db, 'production', ['dlq:m1', 'dlq:unknown'], NOW), 1);
+    await setErrorStatus(db, gid, 'resolved', { id: 'usr_admin001', email: null }, NOW);
     assert.equal(await openActionCount(db), 0);
     const out = await ingestErrorEvents(db, [action('dlq:m1')], ctx());
     assert.deepEqual(out.reopened, [gid]);

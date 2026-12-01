@@ -1,0 +1,419 @@
+/**
+ * Needs action by cause (#2198): grouping, the badge counts, Retry all as a queued idempotent run,
+ * items that close themselves, the sweep and quiet groups.
+ */
+import { describe, it, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { newErrorRef, scrubEvent, type ErrorEventInput } from '@al-ummah/shared-types';
+import {
+  autoResolveQuietGroups,
+  backfillCauseKeys,
+  causeKeyFor,
+  errorCounts,
+  getErrorGroup,
+  ingestErrorEvents,
+  listGroupCauses,
+  listGroupItemsPage,
+  listNeedsActionCauses,
+  openCauseCount,
+  releaseStuckRetries,
+  setCauseStatus,
+  setErrorStatus,
+} from '../src/lib/errors-store';
+import { CAUSE_RETRY_BATCH, causeRetryItemKey, consumeCauseRetry, queueCauseRetry, runCauseRetryStep, type CauseRetryMessage } from '../src/lib/errors-causes';
+import { consumeErrorQueue } from '../src/endpoints/errors/ErrorsIngest';
+import { sweepNeedsAction } from '../src/lib/errors-sweep';
+import { sqliteD1 } from './d1-sqlite';
+
+const NOW = new Date('2026-12-01T15:40:00.000Z');
+const ctx = (now = NOW) => ({ now, environment: 'production', random: () => 0.99 });
+const admin = { id: 'usr_admin', email: 'admin@example.com' };
+
+/** An AdminJob dead letter as the processor reports it (a reason with the job's own ids in it). */
+const deadLetter = (n: number, reason = `Job job_${n.toString(16).padStart(8, '0')} failed: D1_ERROR: no such column: next_run_at`) =>
+  scrubEvent({
+    app: 'processor',
+    kind: 'action',
+    ref: newErrorRef(),
+    message: reason,
+    occurredAt: NOW.toISOString(),
+    action: {
+      key: `dlq:q-${n}`,
+      source: 'dlq',
+      title: 'Queue message dead-lettered (AdminJob)',
+      itemType: 'dead-letter',
+      itemId: `m-${n}`,
+      retry: { kind: 'service', service: 'processor', path: '/dlq/replay', body: { id: `q-${n}` } },
+      retryLabel: 'Replay message',
+    },
+  })!;
+
+const captionFailure = (jobId: string, reason: string, videoId = 'v1') =>
+  scrubEvent({
+    app: 'processor',
+    kind: 'action',
+    ref: newErrorRef(),
+    message: reason,
+    occurredAt: NOW.toISOString(),
+    action: {
+      key: `caption-job:${jobId}`,
+      source: 'queue',
+      title: 'Caption translation failed',
+      itemType: 'video',
+      itemId: videoId,
+      retry: { kind: 'service', service: 'api-videos', path: '/internal/captions/jobs/retry', body: { jobId } },
+      retryLabel: 'Try again',
+    },
+  })!;
+
+async function groupOf(db: D1Database, key: string): Promise<string> {
+  const row = await db.prepare('SELECT group_id FROM error_actions WHERE item_key = ?').bind(key).first<{ group_id: string }>();
+  return row!.group_id;
+}
+
+describe('grouping by cause', () => {
+  let db: D1Database;
+  beforeEach(() => {
+    db = sqliteD1();
+  });
+
+  it('150 dead letters failing the same way are one cause; a different reason is another', async () => {
+    const events: ErrorEventInput[] = [];
+    for (let i = 1; i <= 150; i++) events.push(deadLetter(i));
+    events.push(deadLetter(151, 'Job job_ffff0001 failed: R2 put timed out after 30000 ms'));
+    for (let i = 0; i < events.length; i += 20) await ingestErrorEvents(db, events.slice(i, i + 20), ctx());
+    assert.deepEqual(await openCauseCount(db), { causes: 2, items: 151 });
+    const list = await listNeedsActionCauses(db, { limit: 25, offset: 0 });
+    assert.equal(list.total, 2);
+    assert.equal(list.items, 151);
+    const big = list.causes.find((c) => c.items === 150)!;
+    assert.ok(big, 'the 150 are one row');
+    assert.equal(big.title, 'Queue message dead-lettered (AdminJob)');
+    assert.equal(big.retryable, 150);
+    assert.equal(big.preview.length, 5, 'the newest five are listed under it');
+    assert.ok(big.preview.every((p) => p.cause_key === big.cause_key));
+    assert.equal(big.first_seen, NOW.toISOString());
+    assert.equal(big.last_seen, NOW.toISOString());
+    const groupId = await groupOf(db, 'dlq:q-1');
+    assert.equal(big.cause_key, causeKeyFor(groupId, 'Job job_00000001 failed: D1_ERROR: no such column: next_run_at'));
+    // Paged through on the group page
+    const page = await listGroupItemsPage(db, groupId, { cause: big.cause_key, limit: 25, offset: 125 });
+    assert.equal(page.total, 150);
+    assert.equal(page.items.length, 25);
+    assert.equal((await listGroupCauses(db, groupId)).length, 2);
+  });
+
+  it('the cause ignores ids, numbers and URLs but not the reason itself', () => {
+    const a = causeKeyFor('eg_0000000000000001', 'Workers AI 3021: rate limited (job 4f2a9c1b-2c3d-4e5f-8a9b-0c1d2e3f4a5b)');
+    const b = causeKeyFor('eg_0000000000000001', 'Workers AI 3021: rate limited (job 9e8d7c6b-5a4f-4e3d-9c2b-1a0f9e8d7c6b)');
+    const c = causeKeyFor('eg_0000000000000001', 'segment_alternatives_invalid');
+    const d = causeKeyFor('eg_0000000000000002', 'segment_alternatives_invalid');
+    assert.equal(a, b);
+    assert.notEqual(a, c);
+    assert.notEqual(c, d, 'another group is another cause');
+    assert.match(a, /^ec_[0-9a-f]{16}$/);
+  });
+
+  it('badges: causes, not items; new groups count only while they have events', async () => {
+    for (let i = 1; i <= 40; i++) await ingestErrorEvents(db, [deadLetter(i)], ctx());
+    const old = new Date(NOW.getTime() - 10 * 86400_000);
+    const quiet = scrubEvent({ app: 'web', kind: 'unhandled', ref: newErrorRef(), message: 'Old failure', release: 'r1', occurredAt: old.toISOString() })!;
+    await ingestErrorEvents(db, [quiet], ctx(old));
+    const fresh = scrubEvent({ app: 'web', kind: 'unhandled', ref: newErrorRef(), message: 'Fresh failure', release: 'r2', occurredAt: NOW.toISOString() })!;
+    await ingestErrorEvents(db, [fresh], ctx());
+    const counts = await errorCounts(db, true, NOW);
+    assert.equal(counts.new, 3, 'all new groups');
+    assert.equal(counts.newRecent, 2, 'the quiet one is not in the All errors badge');
+    assert.equal(counts.quiet, 1);
+    assert.equal(counts.newRecentWithoutItems, 1, 'the dead letter group is counted as its cause instead');
+    assert.deepEqual(await openCauseCount(db), { causes: 1, items: 40 });
+  });
+
+  it('rows from before the migration get their cause from the backfill', async () => {
+    await ingestErrorEvents(db, [deadLetter(1), deadLetter(2)], ctx());
+    await db.prepare('UPDATE error_actions SET cause_key = NULL').run();
+    assert.deepEqual(await openCauseCount(db), { causes: 1, items: 2 }, 'without a cause they count once per group');
+    assert.equal(await backfillCauseKeys(db), 2);
+    assert.equal(await backfillCauseKeys(db), 0, 'idempotent');
+    const rows = (await db.prepare('SELECT DISTINCT cause_key FROM error_actions').all<{ cause_key: string }>()).results;
+    assert.equal(rows.length, 1);
+    assert.match(rows[0].cause_key, /^ec_/);
+  });
+});
+
+describe('closing items with their group or cause', () => {
+  let db: D1Database;
+  beforeEach(() => {
+    db = sqliteD1();
+  });
+
+  it('resolving a group closes its items; one that fails again reopens it', async () => {
+    await ingestErrorEvents(db, [deadLetter(1), deadLetter(2)], ctx());
+    const groupId = await groupOf(db, 'dlq:q-1');
+    await setErrorStatus(db, groupId, 'resolved', admin, NOW);
+    assert.deepEqual(await openCauseCount(db), { causes: 0, items: 0 });
+    const statuses = (await db.prepare('SELECT status FROM error_actions').all<{ status: string }>()).results.map((r) => r.status);
+    assert.deepEqual(statuses, ['resolved', 'resolved']);
+    await ingestErrorEvents(db, [deadLetter(1)], ctx(new Date(NOW.getTime() + 60_000)));
+    assert.deepEqual(await openCauseCount(db), { causes: 1, items: 1 });
+    assert.equal((await getErrorGroup(db, groupId))!.status, 'new');
+  });
+
+  it('ignoring a group dismisses its items', async () => {
+    await ingestErrorEvents(db, [deadLetter(1)], ctx());
+    const groupId = await groupOf(db, 'dlq:q-1');
+    await setErrorStatus(db, groupId, 'ignored', admin, NOW);
+    const row = await db.prepare('SELECT status FROM error_actions').first<{ status: string }>();
+    assert.equal(row!.status, 'dismissed');
+  });
+
+  it('Dismiss all closes one cause and leaves the other', async () => {
+    await ingestErrorEvents(db, [deadLetter(1), deadLetter(2), deadLetter(3, 'Job job_00000003 failed: quota exceeded')], ctx());
+    const groupId = await groupOf(db, 'dlq:q-1');
+    const cause = causeKeyFor(groupId, 'x');
+    assert.equal(await setCauseStatus(db, groupId, cause, 'dismissed', admin, NOW), 0, 'an unknown cause closes nothing');
+    const rateLimited = (await listGroupCauses(db, groupId)).find((c) => c.items === 2)!;
+    assert.equal(await setCauseStatus(db, groupId, rateLimited.cause_key, 'dismissed', admin, NOW), 2);
+    assert.deepEqual(await openCauseCount(db), { causes: 1, items: 1 });
+  });
+});
+
+describe('Retry all', () => {
+  let db: D1Database;
+  let sent: unknown[];
+  let replays: string[];
+  const env = (over: Record<string, unknown> = {}) =>
+    ({
+      REPORTS_DB: db,
+      ENVIRONMENT: 'production',
+      INTERNAL_API_KEY: 'k',
+      ERRORS_QUEUE: { send: async (m: unknown) => void sent.push(m) },
+      PROCESSOR: {
+        fetch: async (_url: string, init?: RequestInit) => {
+          const id = (JSON.parse(String(init?.body)) as { id: string }).id;
+          replays.push(id);
+          return new Response(JSON.stringify({ status: 'replayed' }), { status: id === 'q-3' ? 409 : 200 });
+        },
+      },
+      ...over,
+    }) as never;
+  beforeEach(async () => {
+    db = sqliteD1();
+    sent = [];
+    replays = [];
+  });
+
+  it('queues one run for the cause; the consumer retries in batches until done, idempotently', async () => {
+    const events: ErrorEventInput[] = [];
+    for (let i = 1; i <= 45; i++) events.push(deadLetter(i));
+    for (let i = 0; i < events.length; i += 20) await ingestErrorEvents(db, events.slice(i, i + 20), ctx());
+    const groupId = await groupOf(db, 'dlq:q-1');
+    const [cause] = await listGroupCauses(db, groupId);
+    const out = await queueCauseRetry(env(), groupId, cause.cause_key, admin, () => true, NOW);
+    assert.deepEqual(out, { queued: 45, skipped: 0 });
+    assert.equal(sent.length, 1, 'one message for the whole cause');
+    const msg = sent[0] as CauseRetryMessage;
+    assert.equal(msg.kind, 'cause-retry');
+    assert.equal((await listGroupCauses(db, groupId))[0].retrying, 45);
+
+    const acks: string[] = [];
+    const deliver = async (body: unknown) =>
+      consumeErrorQueue({ queue: 'al-ummah-now-errors', messages: [{ body, attempts: 1, ack: () => acks.push('ack'), retry: () => acks.push('retry') }] }, env());
+    await deliver(msg);
+    assert.equal(replays.length, CAUSE_RETRY_BATCH);
+    assert.equal(sent.length, 2, 'the next step is queued');
+    // A redelivery of the first step skips what it already attempted
+    await deliver(msg);
+    await deliver(msg);
+    assert.equal(replays.length, 45, 'every item retried exactly once');
+    assert.equal(new Set(replays).size, 45);
+    assert.deepEqual(acks, ['ack', 'ack', 'ack']);
+    const left = await listGroupCauses(db, groupId);
+    assert.equal(left.length, 1);
+    assert.equal(left[0].items, 1, 'the one whose replay failed stays open, with its reason');
+    assert.equal(left[0].retrying, 0);
+    assert.match(left[0].last_attempt_result ?? '', /409/);
+  });
+
+  it('only queues the items whose Retry the admin may use', async () => {
+    await ingestErrorEvents(db, [deadLetter(1), deadLetter(2)], ctx());
+    const groupId = await groupOf(db, 'dlq:q-1');
+    const [cause] = await listGroupCauses(db, groupId);
+    assert.deepEqual(await queueCauseRetry(env(), groupId, cause.cause_key, admin, () => false, NOW), { queued: 0, skipped: 2 });
+    assert.equal(sent.length, 0);
+  });
+
+  it('a step that fails is retried with backoff; one that fails in the DLQ reopens the items and flags the admin', async () => {
+    await ingestErrorEvents(db, [deadLetter(1), deadLetter(2)], ctx());
+    const groupId = await groupOf(db, 'dlq:q-1');
+    const [cause] = await listGroupCauses(db, groupId);
+    await queueCauseRetry(env(), groupId, cause.cause_key, admin, () => true, NOW);
+    const msg = sent[0] as CauseRetryMessage;
+    const failing = { ...env(), REPORTS_DB: new Proxy(db, { get: (t, p) => (p === 'prepare' ? (sql: string) => (/FROM error_actions WHERE group_id = \? AND cause_key IS \? AND status = 'retrying'/.test(sql) ? (() => { throw new Error('D1 overloaded'); })() : t.prepare(sql)) : (t as never)[p]) }) } as never;
+    const retries: number[] = [];
+    await consumeErrorQueue({ queue: 'al-ummah-now-errors', messages: [{ body: msg, attempts: 2, ack: () => undefined, retry: (o?: { delaySeconds?: number }) => retries.push(o?.delaySeconds ?? -1) }] }, failing);
+    assert.deepEqual(retries, [20]);
+    assert.equal(await consumeCauseRetry(failing, msg, true), 'done');
+    const items = (await db.prepare("SELECT status, last_attempt_result FROM error_actions WHERE item_key GLOB 'dlq:*'").all<{ status: string; last_attempt_result: string }>()).results;
+    assert.ok(items.every((i) => i.status === 'open' && /did not finish: D1 overloaded/.test(i.last_attempt_result)));
+    const flag = await db.prepare('SELECT title, retry_json FROM error_actions WHERE item_key = ?').bind(causeRetryItemKey(groupId, cause.cause_key)).first<{ title: string; retry_json: string }>();
+    assert.equal(flag!.title, 'Retry all did not finish');
+    assert.deepEqual(JSON.parse(flag!.retry_json), { kind: 'builtin', handler: 'errors-retry-cause', args: { groupId, cause: cause.cause_key } });
+  });
+
+  it('without a queue the run is done inline', async () => {
+    await ingestErrorEvents(db, [deadLetter(1), deadLetter(2)], ctx());
+    const groupId = await groupOf(db, 'dlq:q-1');
+    const [cause] = await listGroupCauses(db, groupId);
+    await queueCauseRetry(env({ ERRORS_QUEUE: undefined }), groupId, cause.cause_key, admin, () => true, NOW);
+    assert.equal(replays.length, 2);
+    assert.deepEqual(await openCauseCount(db), { causes: 0, items: 0 });
+  });
+
+  it('runCauseRetryStep reports whether more items are left', async () => {
+    assert.deepEqual(await runCauseRetryStep(env(), { v: 1, kind: 'cause-retry', groupId: 'eg_0000000000000000', cause: null, startedAt: NOW.toISOString(), actor: admin }), { attempted: 0, more: false });
+  });
+
+  it('a Retry all left in retrying for hours goes back to open', async () => {
+    await ingestErrorEvents(db, [deadLetter(1)], ctx());
+    await db.prepare("UPDATE error_actions SET status = 'retrying', updated_at = ?").bind(new Date(NOW.getTime() - 7 * 3600_000).toISOString()).run();
+    assert.equal(await releaseStuckRetries(db, NOW), 1);
+    assert.equal((await db.prepare('SELECT status FROM error_actions').first<{ status: string }>())!.status, 'open');
+  });
+});
+
+describe('needs-action sweep', () => {
+  let db: D1Database;
+  let search: D1Database;
+  beforeEach(async () => {
+    db = sqliteD1();
+    search = sqliteD1([]);
+    for (const sql of [
+      'CREATE TABLE caption_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, language TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL)',
+      'CREATE TABLE admin_jobs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL)',
+      'CREATE TABLE media_jobs (video_id TEXT PRIMARY KEY, status TEXT NOT NULL, ready_at TEXT)',
+    ]) await search.prepare(sql).run();
+  });
+  const job = (id: string, video: string, language: string, status: string, minutes: number) =>
+    search.prepare('INSERT INTO caption_jobs VALUES (?, ?, ?, ?, ?)').bind(id, video, language, status, new Date(NOW.getTime() + minutes * 60_000).toISOString()).run();
+  const statusOf = async (key: string) => (await db.prepare('SELECT status, last_attempt_result FROM error_actions WHERE item_key = ?').bind(key).first<{ status: string; last_attempt_result: string | null }>())!;
+
+  it('closes caption items whose job is ready, cancelled or superseded; a still-failing one stays open', async () => {
+    await ingestErrorEvents(db, [captionFailure('A', 'rate limited', 'v1'), captionFailure('B', 'rate limited', 'v2'), captionFailure('C', 'rate limited', 'v3'), captionFailure('D', 'rate limited', 'v4')], ctx());
+    await job('A', 'v1', 'ar', 'failed', -10);
+    await job('A2', 'v1', 'ar', 'ready', 5); // a newer job for the same video and language finished
+    await job('B', 'v2', 'ar', 'ready', -10); // finished, but its resolve was lost
+    await job('C', 'v3', 'ar', 'cancelled', -10);
+    await job('D', 'v4', 'ar', 'failed', -10);
+    await job('D2', 'v4', 'en', 'ready', 5); // another language does not supersede it
+    const out = await sweepNeedsAction({ REPORTS_DB: db, SEARCH_DB: search }, NOW);
+    assert.equal(out.captions, 3);
+    assert.equal((await statusOf('caption-job:A')).status, 'resolved');
+    assert.match((await statusOf('caption-job:A')).last_attempt_result!, /Superseded.*A2/);
+    assert.equal((await statusOf('caption-job:B')).status, 'resolved');
+    assert.equal((await statusOf('caption-job:C')).status, 'dismissed');
+    assert.equal((await statusOf('caption-job:D')).status, 'open');
+    const groupId = await groupOf(db, 'caption-job:A');
+    const activity = (await db.prepare("SELECT body FROM error_group_activity WHERE group_id = ? AND kind = 'item'").bind(groupId).all<{ body: string }>()).results;
+    assert.ok(activity.some((a) => /3 items closed/.test(a.body)));
+  });
+
+  it('closes admin job dead letters once the job succeeded; older items are named by the processor', async () => {
+    const named = scrubEvent({ ...deadLetter(1), action: { ...deadLetter(1).action!, itemType: 'admin-job', itemId: 'job-1' } })!;
+    await ingestErrorEvents(db, [named, deadLetter(2), deadLetter(3), deadLetter(4), deadLetter(5)], ctx());
+    for (const [id, status] of [['job-1', 'succeeded'], ['job-2', 'cancelled'], ['job-3', 'failed']]) {
+      await search.prepare('INSERT INTO admin_jobs VALUES (?, ?, ?)').bind(id, 'media.backfill', status).run();
+    }
+    const asked: string[][] = [];
+    const PROCESSOR = {
+      fetch: async (url: string, init?: RequestInit) => {
+        assert.equal(url, 'https://processor.internal/dlq/describe');
+        assert.equal(new Headers(init?.headers).get('X-API-Key'), 'k');
+        const ids = (JSON.parse(String(init?.body)) as { ids: string[] }).ids;
+        asked.push(ids);
+        const facts: Record<string, unknown> = {
+          'q-2': { id: 'q-2', source: 'admin-jobs', jobId: 'job-2', replayed: false },
+          'q-3': { id: 'q-3', source: 'admin-jobs', jobId: 'job-3', replayed: false },
+          'q-4': { id: 'q-4', source: 'videos', jobId: null, replayed: true },
+          // q-5 expired from the processor: left open
+        };
+        return new Response(JSON.stringify({ deadLetters: ids.map((i) => facts[i]).filter(Boolean) }));
+      },
+    };
+    const out = await sweepNeedsAction({ REPORTS_DB: db, SEARCH_DB: search, PROCESSOR, INTERNAL_API_KEY: 'k' }, NOW);
+    assert.equal(out.deadLetters, 3);
+    assert.deepEqual(asked.flat().sort(), ['q-2', 'q-3', 'q-4', 'q-5'], 'only items without a job id are looked up');
+    assert.equal((await statusOf('dlq:q-1')).status, 'resolved');
+    assert.equal((await statusOf('dlq:q-2')).status, 'dismissed');
+    assert.equal((await statusOf('dlq:q-3')).status, 'open', 'the job is still failed');
+    assert.equal((await statusOf('dlq:q-4')).status, 'resolved');
+    assert.equal((await statusOf('dlq:q-5')).status, 'open');
+  });
+
+  it('closes a transcode item once the video transcoded after the failure', async () => {
+    const transcode = (videoId: string) =>
+      scrubEvent({ app: 'api-videos', kind: 'action', ref: newErrorRef(), message: 'no_video_stream', occurredAt: NOW.toISOString(), action: { key: `media-transcode:${videoId}`, source: 'processing', title: 'Video processing failed (R2 is its only copy)', itemType: 'video', itemId: videoId } })!;
+    await ingestErrorEvents(db, [transcode('v1'), transcode('v2')], ctx());
+    await search.prepare('INSERT INTO media_jobs VALUES (?, ?, ?)').bind('v1', 'ready', new Date(NOW.getTime() + 3600_000).toISOString()).run();
+    await search.prepare('INSERT INTO media_jobs VALUES (?, ?, ?)').bind('v2', 'ready', new Date(NOW.getTime() - 3600_000).toISOString()).run();
+    const out = await sweepNeedsAction({ REPORTS_DB: db, SEARCH_DB: search }, new Date(NOW.getTime() + 2 * 3600_000));
+    assert.equal(out.transcodes, 1);
+    assert.equal((await statusOf('media-transcode:v1')).status, 'resolved');
+    assert.equal((await statusOf('media-transcode:v2')).status, 'open', 'ready before it failed again: still failing');
+  });
+
+  it('a step that fails does not stop the others', async () => {
+    await ingestErrorEvents(db, [captionFailure('B', 'rate limited', 'v2'), deadLetter(1)], ctx());
+    await job('B', 'v2', 'ar', 'ready', -10);
+    const PROCESSOR = { fetch: async () => new Response('down', { status: 503 }) };
+    const out = await sweepNeedsAction({ REPORTS_DB: db, SEARCH_DB: search, PROCESSOR, INTERNAL_API_KEY: 'k' }, NOW);
+    assert.equal(out.captions, 1);
+    assert.equal(out.deadLetters, 0);
+    assert.equal((await statusOf('dlq:q-1')).status, 'open');
+  });
+});
+
+describe('quiet groups', () => {
+  it('resolve once a newer release ran a week without them, and reopen if they recur in a newer release', async () => {
+    const db = sqliteD1();
+    const day = 86400_000;
+    const t0 = new Date(NOW.getTime() - 12 * day);
+    const err = (message: string, release: string | undefined, at: Date) =>
+      scrubEvent({ app: 'api-videos', kind: 'http', ref: newErrorRef(), message, release, occurredAt: at.toISOString(), route: '/api/watch-history/:id/progress', status: 500 })!;
+    await ingestErrorEvents(db, [err('Fixed by the next release', 'r1', t0)], ctx(t0));
+    await ingestErrorEvents(db, [err('Quiet, no release info', undefined, t0)], ctx(t0));
+    await ingestErrorEvents(db, [err('Also quiet since r2', 'r1', t0)], { ...ctx(t0), environment: 'production' });
+    // r2 of api-videos goes live 2 days later and runs without the first error
+    const t1 = new Date(t0.getTime() + 2 * day);
+    await ingestErrorEvents(db, [err('Something else in r2', 'r2', t1)], ctx(t1));
+    // A web group, last seen in r1 of web: web never released again
+    await ingestErrorEvents(db, [scrubEvent({ app: 'web', kind: 'unhandled', ref: newErrorRef(), message: 'Web quiet', release: 'w1', occurredAt: t0.toISOString() })!], ctx(t0));
+
+    const resolved = await autoResolveQuietGroups(db, NOW);
+    const statusOf = async (message: string) => (await db.prepare('SELECT status FROM error_groups WHERE message = ?').bind(message).first<{ status: string }>())!.status;
+    assert.equal(await statusOf('Fixed by the next release'), 'resolved');
+    assert.equal(await statusOf('Also quiet since r2'), 'resolved', 'same app: r2 ran after it too');
+    assert.equal(await statusOf('Quiet, no release info'), 'new', 'no release: never auto-resolved (it could not reopen)');
+    assert.equal(await statusOf('Web quiet'), 'new', 'web has had no newer release');
+    assert.equal(await statusOf('Something else in r2'), 'new', 'quiet, but nothing newer than r2 has run');
+    assert.equal(resolved, 2);
+    const counts = await errorCounts(db, true, NOW);
+    assert.equal(counts.newRecent, 0, 'quiet groups leave the badge');
+    assert.equal(counts.quiet, 3);
+
+    // Recurs in a newer release: back to new
+    const t2 = new Date(NOW.getTime() + 3600_000);
+    await ingestErrorEvents(db, [err('Fixed by the next release', 'r3', t2)], ctx(t2));
+    assert.equal(await statusOf('Fixed by the next release'), 'new');
+    const activity = (await db.prepare("SELECT body FROM error_group_activity WHERE kind = 'status' AND actor_id = 'auto'").all<{ body: string }>()).results;
+    assert.ok(activity.some((a) => /no events for 7 days, and release r2 ran since/.test(a.body)));
+  });
+
+  it('never resolves a group with open items', async () => {
+    const db = sqliteD1();
+    const old = new Date(NOW.getTime() - 10 * 86400_000);
+    await ingestErrorEvents(db, [scrubEvent({ ...deadLetter(1), release: 'p1', occurredAt: old.toISOString() })!], ctx(old));
+    await ingestErrorEvents(db, [scrubEvent({ app: 'processor', kind: 'http', ref: newErrorRef(), message: 'later', release: 'p2', occurredAt: new Date(old.getTime() + 86400_000).toISOString() })!], ctx(new Date(old.getTime() + 86400_000)));
+    assert.equal(await autoResolveQuietGroups(db, NOW), 0);
+  });
+});

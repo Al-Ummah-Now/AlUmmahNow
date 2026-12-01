@@ -179,6 +179,29 @@ describe('processor worker DLQ wiring', () => {
     expect((await call('/dlq/replay', { method: 'POST', headers: { 'X-API-Key': 'secret' }, body: '{}' })).status).toBe(400);
   });
 
+  it('describes dead letters for the admin-api sweep: the admin job and whether it was replayed (#2198)', async () => {
+    const db = createSqliteD1();
+    const e = env(db);
+    const job = queueMessage('q-j', { id: 'd-1', type: MessageType.AdminJob, timestamp: 1, payload: { jobId: 'job_abc' } });
+    await worker.queue({ queue: 'al-ummah-now-dlq-qa', messages: [queueMessage('q-1', videoMessage()), job] } as never, e);
+    const call = (body: unknown, key = 'secret') =>
+      handleDeadLetterRequest(new Request('https://p/dlq/describe', { method: 'POST', headers: { 'X-API-Key': key }, body: JSON.stringify(body) }), new URL('https://p/dlq/describe'), e, logger);
+    expect((await call({ ids: ['q-1'] }, 'wrong!')).status).toBe(401);
+    expect((await call({})).status).toBe(400);
+    expect((await call({ ids: Array.from({ length: 101 }, (_, i) => `q-${i}`) })).status).toBe(400);
+    await replayDeadLetter(db, e.MESSAGE_QUEUE, 'q-1');
+    const res = await call({ ids: ['q-1', 'q-j', 'q-gone'] });
+    expect(res.status).toBe(200);
+    const { deadLetters } = (await res.json()) as { deadLetters: unknown[] };
+    expect(deadLetters).toEqual(
+      expect.arrayContaining([
+        { id: 'q-1', source: 'videos', jobId: null, replayed: true },
+        { id: 'q-j', source: 'admin-jobs', jobId: 'job_abc', replayed: false },
+      ])
+    );
+    expect(deadLetters).toHaveLength(2);
+  });
+
   it('purges dead letters past retention on the daily cron', async () => {
     const db = createSqliteD1();
     const now = 100 * DEAD_LETTER_RETENTION_MS;

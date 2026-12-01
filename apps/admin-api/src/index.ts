@@ -77,6 +77,7 @@ import { handleAuthRequestBatch, scheduleSyncs, type AuthRequestMessage } from '
 import { consumeErrorQueue, errorsIngest, reportAdminApiError } from './endpoints/errors/ErrorsIngest';
 import { statusNotifyConsumer } from './lib/status-notify';
 import { runErrorRetention } from './lib/errors-retention';
+import { sweepNeedsAction } from './lib/errors-sweep';
 import { purgeWorkflowHistory } from './lib/workflows/retention';
 import { purgeE2eReports } from './lib/report-stats';
 import { errorEnvelope } from './middleware/error-envelope';
@@ -380,7 +381,7 @@ app.get('/health', (c) => {
  *   - every 5 minutes: queue status reads of open requests to auth (lib/authModerationQueue.ts)
  *     and of open invites (lib/invites.ts); fill the name copies of new reports (lib/moderation/reportMeta.ts)
  *   - 03:17 UTC daily: retention of error data, old source maps and workflow history
- *   - hourly (the 5-minute tick at the top of each UTC hour): soft-delete cleanup, the only hard
+ *   - hourly (the 5-minute tick at the top of each UTC hour): the needs-action sweep (lib/errors-sweep.ts), soft-delete cleanup, the only hard
  *     delete of contact messages, themes and creator tiers (lib/trash.ts); on QA/stage also the
  *     admin E2E suite's old reports (lib/report-stats.ts purgeE2eReports); spend alerts: the configured monthly budget
  *     at 50/80/100% and a projected overrun (production), daily spend jumps per env and driver (lib/opsCost.ts)
@@ -415,6 +416,8 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
   }
   if (isHourlyTick(controller.scheduledTime)) {
     ctx.waitUntil(runTrashCleanup(env as never).then(() => undefined));
+    // Needs-action items whose work is done or superseded close themselves; quiet groups resolve (#2198)
+    ctx.waitUntil(sweepNeedsAction(env as never, new Date(controller.scheduledTime)).then(() => undefined).catch((error) => logger.error('[Errors] Needs-action sweep failed', { error: String(error) })));
     ctx.waitUntil(
       purgeE2eReports(env.REPORTS_DB as never, env.ENVIRONMENT)
         .then((purged) => { if (purged > 0) logger.info('[Reports] Purged E2E reports', { purged }); })

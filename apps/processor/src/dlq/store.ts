@@ -185,3 +185,37 @@ export async function purgeExpiredDeadLetters(db: D1Database, now = Date.now()):
   const result = await db.prepare('DELETE FROM dead_letters WHERE received_at < ?').bind(now - DEAD_LETTER_RETENTION_MS).run();
   return (result.meta as { changes?: number } | undefined)?.changes ?? 0;
 }
+
+export interface DeadLetterFacts {
+  id: string;
+  source: DeadLetterRecord['source'];
+  /** The admin job a dead-lettered AdminJob delivery belonged to (payload.jobId) */
+  jobId: string | null;
+  replayed: boolean;
+}
+
+/**
+ * What the admin-api needs-action sweep needs to close an item by itself (#2198): the admin job of an
+ * AdminJob dead letter (it closes once that job succeeds) and whether a message was replayed. Ids no
+ * longer stored (expired) are left out.
+ */
+export async function describeDeadLetters(db: D1Database, ids: string[]): Promise<DeadLetterFacts[]> {
+  if (!ids.length) return [];
+  const rows = await db
+    .prepare(`SELECT id, source, body_json, replayed_at FROM dead_letters WHERE id IN (${ids.map(() => '?').join(', ')})`)
+    .bind(...ids)
+    .all<Pick<DeadLetterRecord, 'id' | 'source' | 'body_json' | 'replayed_at'>>();
+  return (rows.results ?? []).map((row) => {
+    let jobId: string | null = null;
+    if (row.source === 'admin-jobs') {
+      try {
+        const payload = (JSON.parse(row.body_json) as { payload?: { jobId?: unknown } } | null)?.payload;
+        jobId = typeof payload?.jobId === 'string' ? payload.jobId : null;
+      } catch {
+        // A truncated body: the job cannot be named, the item stays open
+        jobId = row.body_json.match(/"jobId":"([^"]{1,100})"/)?.[1] ?? null;
+      }
+    }
+    return { id: row.id, source: row.source, jobId, replayed: row.replayed_at !== null && row.replayed_at !== undefined };
+  });
+}

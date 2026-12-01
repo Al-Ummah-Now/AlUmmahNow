@@ -214,6 +214,22 @@ describe('caption jobs', () => {
 		assert.ok(reports.some((r) => r.resolved?.some((x) => x.key === `caption-job:${id}`)));
 	});
 
+	it('a newer job for the same video and language that ends ready closes the older failed job\'s item too (#2198)', async () => {
+		const { asEnv } = await setup(10);
+		const first = await ask(asEnv);
+		assert.ok('job' in first);
+		await onAudioReport(asEnv, first.job.id, { ok: false, error: 'ffmpeg exited 1', retryable: false }, 'A talk', undefined, NOV);
+		const later = new Date(NOV.getTime() + 60_000);
+		const second = await requestCaptionJob(asEnv, { video: video(), userId: 'alice', language: 'ar', replace: true }, later);
+		assert.ok('job' in second && second.job.id !== first.job.id);
+		await onAudioReport(asEnv, second.job.id, { ok: true, manifestKey: `captions-work/${second.job.id}/manifest.json` }, 'A talk', undefined, later);
+		reports = [];
+		await finishJob(asEnv, second.job.id, { outcome: 'ready', minutesUsed: 2 }, undefined, later);
+		const resolved = reports.flatMap((r) => r.resolved ?? []).map((x) => x.key);
+		assert.ok(resolved.includes(`caption-job:${second.job.id}`));
+		assert.ok(resolved.includes(`caption-job:${first.job.id}`), 'the older failed job is superseded');
+	});
+
 	it('deletes the job work when it ends, never the review media; the message carries the daily budget', async () => {
 		const { env, asEnv } = await setup(10);
 		env.global_settings.objects['captions/settings.json'] = JSON.stringify({ monthlyBudgetUsd: 30 });

@@ -12,6 +12,7 @@ import {
   hash64,
   idsFromRoute,
   isChildSafetyErrorKey,
+  normalizeMessage,
   normalizeRoute,
   workerNameFor,
   type ErrorContext,
@@ -450,6 +451,22 @@ export interface ErrorActionRow {
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
+  /** The item's cause (migration 0059, causeKeyFor); null on rows the sweep has not backfilled yet */
+  cause_key?: string | null;
+}
+
+/** A cause id: `ec_` + 16 hex (causeKeyFor). */
+export const CAUSE_KEY = /^ec_[0-9a-f]{16}$/;
+
+/**
+ * The cause of a needs-action item (#2198): its group (the reporter, source and title: one kind of
+ * failure) plus the failure reason without the ids, numbers, quoted values and URLs that differ per
+ * item. 170 dead letters of one job kind failing the same way are one cause; a rate limit and a
+ * quality check failing caption translations are two.
+ */
+export function causeKeyFor(groupId: string, reason: string | null | undefined): string {
+  const normalised = normalizeMessage((reason ?? '').trim()).toLowerCase().replace(/\s+/g, ' ').slice(0, 300);
+  return `ec_${hash64(`${groupId}\n${normalised}`)}`;
 }
 
 /**
@@ -460,13 +477,14 @@ async function upsertActionItem(db: D1Database, gid: string, environment: string
   const a = e.action!;
   const retry = trustedRetry && a.retry ? JSON.stringify(a.retry) : null;
   const before = await db.prepare('SELECT status FROM error_actions WHERE environment = ? AND item_key = ?').bind(environment, a.key).first<{ status: NeedsActionStatus }>();
+  const detail = e.message === a.title ? null : e.message;
   await db
     .prepare(
       `INSERT INTO error_actions (id, group_id, environment, item_key, app, source, title, detail, item_type, item_id, item_url, retry_json, retry_label,
-                                  status, occurrences, attempts, last_ref, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, 0, ?, ?, ?)
+                                  status, occurrences, attempts, last_ref, created_at, updated_at, cause_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, 0, ?, ?, ?, ?)
        ON CONFLICT(environment, item_key) DO UPDATE SET
-         group_id = excluded.group_id, title = excluded.title, detail = excluded.detail,
+         group_id = excluded.group_id, title = excluded.title, detail = excluded.detail, cause_key = excluded.cause_key,
          item_type = COALESCE(excluded.item_type, item_type), item_id = COALESCE(excluded.item_id, item_id),
          item_url = COALESCE(excluded.item_url, item_url), retry_json = COALESCE(excluded.retry_json, retry_json),
          retry_label = COALESCE(excluded.retry_label, retry_label),
@@ -474,8 +492,8 @@ async function upsertActionItem(db: D1Database, gid: string, environment: string
          last_ref = excluded.last_ref, updated_at = excluded.updated_at`,
     )
     .bind(
-      id('act'), gid, environment, a.key, e.app, a.source, a.title, e.message === a.title ? null : e.message, a.itemType ?? null, a.itemId ?? null, a.itemUrl ?? null,
-      retry, a.retryLabel ?? null, e.count ?? 1, e.ref, nowIso, nowIso,
+      id('act'), gid, environment, a.key, e.app, a.source, a.title, detail, a.itemType ?? null, a.itemId ?? null, a.itemUrl ?? null,
+      retry, a.retryLabel ?? null, e.count ?? 1, e.ref, nowIso, nowIso, causeKeyFor(gid, detail),
     )
     .run();
   return !before || before.status === 'resolved' || before.status === 'dismissed';
@@ -575,6 +593,367 @@ export function openActionCountSql(childSafety = true): string {
 export async function openActionCount(db: D1Database, childSafety = true): Promise<number> {
   const row = await db.prepare(openActionCountSql(childSafety)).first<{ n: number }>();
   return row?.n ?? 0;
+}
+
+// ---------------------------------------------------------------------------
+// Needs action by cause (#2198)
+// ---------------------------------------------------------------------------
+
+const OPEN_ITEM = "status IN ('open', 'retrying')";
+
+/** SQL for openCauseCount: causes (group + cause key) with open items, and those items. */
+export function openCauseCountSql(childSafety = true): string {
+  return `SELECT COUNT(*) AS causes, COALESCE(SUM(a.cnt), 0) AS items
+       FROM (SELECT group_id, cause_key, COUNT(*) AS cnt FROM error_actions WHERE ${OPEN_ITEM} GROUP BY group_id, cause_key) a
+       JOIN error_groups g ON g.id = a.group_id
+       WHERE g.test = 0${childSafety ? '' : ` AND ${NOT_CHILD_SAFETY}`}`;
+}
+
+/** Causes that need an admin (the Needs action badge) and the open items under them. */
+export async function openCauseCount(db: D1Database, childSafety = true): Promise<{ causes: number; items: number }> {
+  const row = await db.prepare(openCauseCountSql(childSafety)).first<{ causes: number; items: number }>();
+  return { causes: Number(row?.causes ?? 0), items: Number(row?.items ?? 0) };
+}
+
+export interface NeedsActionCause {
+  group_id: string;
+  /** null: items the sweep has not given a cause yet (one bucket per group) */
+  cause_key: string | null;
+  app: string;
+  environment: string;
+  /** The group's title (the reporter's title of the items) */
+  title: string;
+  culprit: string | null;
+  group_status: ErrorStatus;
+  test: number;
+  /** The newest failure reason of the cause */
+  reason: string | null;
+  source: string;
+  items: number;
+  retrying: number;
+  retryable: number;
+  occurrences: number;
+  first_seen: string;
+  last_seen: string;
+  /** The current attempt: the newest Retry result in the cause (history is the group's activity) */
+  last_attempt_at: string | null;
+  last_attempt_result: string | null;
+  /** The newest open items (the expandable list; the group page pages through all of them) */
+  preview: ErrorActionRow[];
+}
+
+export interface NeedsActionCauseFilters {
+  app?: string;
+  environment?: string;
+  /** UTC days (YYYY-MM-DD): causes with items seen in the range */
+  from?: string;
+  to?: string;
+  q?: string;
+  includeTest?: boolean;
+  childSafety?: boolean;
+  limit: number;
+  offset: number;
+}
+
+/** Items of a cause, newest first, shown under it on the Needs action tab. */
+export const CAUSE_PREVIEW_ITEMS = 5;
+
+function causeWhere(f: Pick<NeedsActionCauseFilters, 'app' | 'environment' | 'from' | 'to' | 'q' | 'includeTest' | 'childSafety'>): { sql: string; args: unknown[] } {
+  const where: string[] = [];
+  const args: unknown[] = [];
+  if (f.from) {
+    where.push('c.last_seen >= ?');
+    args.push(`${f.from}T00:00:00.000Z`);
+  }
+  if (f.to) {
+    where.push('c.first_seen <= ?');
+    args.push(`${f.to}T23:59:59.999Z`);
+  }
+  if (f.app) {
+    where.push('g.app = ?');
+    args.push(f.app);
+  }
+  if (f.environment) {
+    where.push('g.environment = ?');
+    args.push(f.environment);
+  }
+  if (!f.includeTest) where.push('g.test = 0');
+  if (!f.childSafety) where.push(NOT_CHILD_SAFETY);
+  if (f.q) {
+    const search = errorSearchCondition(f.q, true);
+    where.push(search.sql);
+    args.push(...search.args);
+  }
+  return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', args };
+}
+
+const CAUSES_CTE = `WITH c AS (
+    SELECT group_id, cause_key, COUNT(*) AS items, SUM(status = 'retrying') AS retrying, SUM(retry_json IS NOT NULL) AS retryable,
+           SUM(occurrences) AS occurrences, MIN(created_at) AS first_seen, MAX(updated_at) AS last_seen, MAX(last_attempt_at) AS last_attempt_at
+    FROM error_actions WHERE ${OPEN_ITEM} GROUP BY group_id, cause_key
+  )`;
+
+/**
+ * The Needs action tab: one row per cause with open items, newest first, with its count, first and
+ * last seen, the current Retry result and its newest items.
+ */
+export async function listNeedsActionCauses(db: D1Database, f: NeedsActionCauseFilters): Promise<{ causes: NeedsActionCause[]; total: number; items: number }> {
+  const w = causeWhere(f);
+  const totals = await db
+    .prepare(`${CAUSES_CTE} SELECT COUNT(*) AS n, COALESCE(SUM(c.items), 0) AS items FROM c JOIN error_groups g ON g.id = c.group_id ${w.sql}`)
+    .bind(...w.args)
+    .first<{ n: number; items: number }>();
+  const rows = await db
+    .prepare(
+      `${CAUSES_CTE}
+       SELECT c.*, g.app, g.environment, g.message AS title, g.culprit, g.status AS group_status, g.test,
+         (SELECT d.detail FROM error_actions d WHERE d.group_id = c.group_id AND d.cause_key IS c.cause_key AND d.${OPEN_ITEM} ORDER BY d.updated_at DESC LIMIT 1) AS reason,
+         (SELECT d.source FROM error_actions d WHERE d.group_id = c.group_id AND d.cause_key IS c.cause_key AND d.${OPEN_ITEM} ORDER BY d.updated_at DESC LIMIT 1) AS source,
+         (SELECT d.last_attempt_result FROM error_actions d WHERE d.group_id = c.group_id AND d.cause_key IS c.cause_key AND d.${OPEN_ITEM} AND d.last_attempt_at IS NOT NULL ORDER BY d.last_attempt_at DESC LIMIT 1) AS last_attempt_result
+       FROM c JOIN error_groups g ON g.id = c.group_id ${w.sql}
+       ORDER BY c.last_seen DESC, c.group_id, c.cause_key LIMIT ? OFFSET ?`,
+    )
+    .bind(...w.args, f.limit, f.offset)
+    .all<Omit<NeedsActionCause, 'preview'>>();
+  const causes = (rows.results ?? []).map((r) => ({ ...r, items: Number(r.items), retrying: Number(r.retrying), retryable: Number(r.retryable), occurrences: Number(r.occurrences), preview: [] as ErrorActionRow[] }));
+  if (causes.length) {
+    const groups = [...new Set(causes.map((c) => c.group_id))];
+    const items = await db
+      .prepare(
+        `SELECT * FROM (
+           SELECT a.*, ROW_NUMBER() OVER (PARTITION BY a.group_id, a.cause_key ORDER BY a.updated_at DESC, a.id) AS rn
+           FROM error_actions a WHERE a.${OPEN_ITEM} AND a.group_id IN (${groups.map(() => '?').join(', ')})
+         ) WHERE rn <= ? ORDER BY updated_at DESC`,
+      )
+      .bind(...groups, CAUSE_PREVIEW_ITEMS)
+      .all<ErrorActionRow & { rn: number }>();
+    for (const { rn: _rn, ...item } of items.results ?? []) {
+      causes.find((c) => c.group_id === item.group_id && (c.cause_key ?? null) === (item.cause_key ?? null))?.preview.push(item);
+    }
+  }
+  return { causes, total: Number(totals?.n ?? 0), items: Number(totals?.items ?? 0) };
+}
+
+/** The causes of one group with open items (the group page's "Needs action" summary). */
+export async function listGroupCauses(db: D1Database, groupId: string): Promise<Omit<NeedsActionCause, 'preview' | 'app' | 'environment' | 'title' | 'culprit' | 'group_status' | 'test'>[]> {
+  const rows = await db
+    .prepare(
+      `${CAUSES_CTE}
+       SELECT c.*,
+         (SELECT d.detail FROM error_actions d WHERE d.group_id = c.group_id AND d.cause_key IS c.cause_key AND d.${OPEN_ITEM} ORDER BY d.updated_at DESC LIMIT 1) AS reason,
+         (SELECT d.source FROM error_actions d WHERE d.group_id = c.group_id AND d.cause_key IS c.cause_key AND d.${OPEN_ITEM} ORDER BY d.updated_at DESC LIMIT 1) AS source,
+         (SELECT d.last_attempt_result FROM error_actions d WHERE d.group_id = c.group_id AND d.cause_key IS c.cause_key AND d.${OPEN_ITEM} AND d.last_attempt_at IS NOT NULL ORDER BY d.last_attempt_at DESC LIMIT 1) AS last_attempt_result
+       FROM c WHERE c.group_id = ? ORDER BY c.items DESC, c.last_seen DESC LIMIT 50`,
+    )
+    .bind(groupId)
+    .all<Omit<NeedsActionCause, 'preview' | 'app' | 'environment' | 'title' | 'culprit' | 'group_status' | 'test'>>();
+  return (rows.results ?? []).map((r) => ({ ...r, items: Number(r.items), retrying: Number(r.retrying), retryable: Number(r.retryable), occurrences: Number(r.occurrences) }));
+}
+
+/**
+ * A page of a group's items: open first, newest first; only one cause's when `cause` is given
+ * (null: the items without a cause yet). Closed items stay listed after the open ones.
+ */
+export async function listGroupItemsPage(
+  db: D1Database,
+  groupId: string,
+  opts: { cause?: string | null; limit: number; offset: number },
+): Promise<{ items: ErrorActionRow[]; total: number }> {
+  const byCause = opts.cause !== undefined;
+  const filter = `group_id = ?${byCause ? ' AND cause_key IS ?' : ''}`;
+  const args: unknown[] = byCause ? [groupId, opts.cause] : [groupId];
+  const [total, rows] = await db.batch([
+    db.prepare(`SELECT COUNT(*) AS n FROM error_actions WHERE ${filter}`).bind(...args),
+    db
+      .prepare(`SELECT * FROM error_actions WHERE ${filter} ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'retrying' THEN 1 ELSE 2 END, updated_at DESC, id LIMIT ? OFFSET ?`)
+      .bind(...args, opts.limit, opts.offset),
+  ]);
+  return {
+    items: ((rows as { results?: ErrorActionRow[] }).results ?? []),
+    total: Number(((total as { results?: { n: number }[] }).results ?? [])[0]?.n ?? 0),
+  };
+}
+
+/**
+ * Gives rows written before migration 0059 their cause (open ones first, at most `limit` per call).
+ * Idempotent: the cause is a pure function of the group and the reason.
+ */
+export async function backfillCauseKeys(db: D1Database, limit = 500, groupId?: string): Promise<number> {
+  const rows = await db
+    .prepare(`SELECT id, group_id, detail FROM error_actions WHERE cause_key IS NULL${groupId ? ' AND group_id = ?' : ''} ORDER BY CASE WHEN ${OPEN_ITEM} THEN 0 ELSE 1 END LIMIT ?`)
+    .bind(...(groupId ? [groupId] : []), limit)
+    .all<{ id: string; group_id: string; detail: string | null }>();
+  const list = rows.results ?? [];
+  for (let i = 0; i < list.length; i += 50) {
+    await db.batch(list.slice(i, i + 50).map((r) => db.prepare('UPDATE error_actions SET cause_key = ? WHERE id = ? AND cause_key IS NULL').bind(causeKeyFor(r.group_id, r.detail), r.id)));
+  }
+  return list.length;
+}
+
+/**
+ * Closes every open item of a cause (Dismiss all, or resolved by the admin), with one timeline entry.
+ * Returns how many items it closed.
+ */
+export async function setCauseStatus(db: D1Database, groupId: string, cause: string | null, status: 'resolved' | 'dismissed', actor: Actor, now: Date): Promise<number> {
+  const nowIso = now.toISOString();
+  const r = await db
+    .prepare(
+      `UPDATE error_actions SET status = ?, resolved_at = ?, updated_at = ?, last_attempt_result = ?, last_attempt_by = ?
+       WHERE group_id = ? AND cause_key IS ? AND ${OPEN_ITEM}`,
+    )
+    .bind(status, nowIso, nowIso, `Marked ${status} with its cause`, actor.email || actor.id, groupId, cause)
+    .run();
+  const n = (r.meta as { changes?: number } | undefined)?.changes ?? 0;
+  if (n > 0) {
+    await db
+      .prepare('INSERT INTO error_group_activity (id, group_id, kind, to_status, body, actor_id, actor_email, created_at) VALUES (?, ?, \'item\', ?, ?, ?, ?, ?)')
+      .bind(id('ega'), groupId, status, `${n} item${n === 1 ? '' : 's'} of one cause marked ${status}`, actor.id, actor.email, nowIso)
+      .run();
+  }
+  return n;
+}
+
+/** Open items of a cause that have a Retry (Retry all reads their specs to check the admin's permissions). */
+export async function retryableCauseItems(db: D1Database, groupId: string, cause: string | null, limit = 2000): Promise<Pick<ErrorActionRow, 'id' | 'retry_json'>[]> {
+  const rows = await db
+    .prepare("SELECT id, retry_json FROM error_actions WHERE group_id = ? AND cause_key IS ? AND status = 'open' AND retry_json IS NOT NULL LIMIT ?")
+    .bind(groupId, cause, limit)
+    .all<Pick<ErrorActionRow, 'id' | 'retry_json'>>();
+  return rows.results ?? [];
+}
+
+/** Marks items as queued for a Retry all run (status retrying); the run picks them up. */
+export async function markItemsRetrying(db: D1Database, ids: string[], actor: Actor, now: Date): Promise<number> {
+  const nowIso = now.toISOString();
+  let n = 0;
+  for (let i = 0; i < ids.length; i += 50) {
+    const part = ids.slice(i, i + 50);
+    const r = await db
+      .prepare(
+        `UPDATE error_actions SET status = 'retrying', last_attempt_result = 'Queued by Retry all', last_attempt_by = ?, updated_at = ?
+         WHERE status = 'open' AND id IN (${part.map(() => '?').join(', ')})`,
+      )
+      .bind(actor.email || actor.id, nowIso, ...part)
+      .run();
+    n += (r.meta as { changes?: number } | undefined)?.changes ?? 0;
+  }
+  return n;
+}
+
+/** The next items of a Retry all run: queued for it and not attempted since the run started. */
+export async function nextRetryingItems(db: D1Database, groupId: string, cause: string | null, startedAt: string, limit: number): Promise<ErrorActionRow[]> {
+  const rows = await db
+    .prepare(
+      `SELECT * FROM error_actions WHERE group_id = ? AND cause_key IS ? AND status = 'retrying'
+         AND (last_attempt_at IS NULL OR last_attempt_at < ?) ORDER BY created_at, id LIMIT ?`,
+    )
+    .bind(groupId, cause, startedAt, limit)
+    .all<ErrorActionRow>();
+  return rows.results ?? [];
+}
+
+/** Items a run left queued (it gave up): open again with why, so the cause shows them and its Retry. */
+export async function releaseRetryingItems(db: D1Database, groupId: string, cause: string | null, result: string, now: Date): Promise<number> {
+  const nowIso = now.toISOString();
+  const r = await db
+    .prepare(`UPDATE error_actions SET status = 'open', last_attempt_result = ?, updated_at = ? WHERE group_id = ? AND cause_key IS ? AND status = 'retrying'`)
+    .bind(result.slice(0, 500), nowIso, groupId, cause)
+    .run();
+  return (r.meta as { changes?: number } | undefined)?.changes ?? 0;
+}
+
+/**
+ * Closes items whose underlying work the sweep proved done or superseded (errors-sweep.ts), each
+ * with its reason, and one timeline line per group. Only items still open are touched.
+ */
+export async function closeItemsBySweep(db: D1Database, closures: { id: string; status: 'resolved' | 'dismissed'; reason: string }[], now: Date): Promise<number> {
+  const nowIso = now.toISOString();
+  const perGroup = new Map<string, number>();
+  for (let i = 0; i < closures.length; i += 50) {
+    const part = closures.slice(i, i + 50);
+    const results = await db.batch(
+      part.map((c) =>
+        db
+          .prepare(
+            `UPDATE error_actions SET status = ?, resolved_at = ?, updated_at = ?, last_attempt_result = ?, last_attempt_by = 'auto'
+             WHERE id = ? AND ${OPEN_ITEM} RETURNING group_id`,
+          )
+          .bind(c.status, nowIso, nowIso, c.reason.slice(0, 500), c.id),
+      ),
+    );
+    for (const r of results) {
+      const gid = ((r as { results?: { group_id: string }[] }).results ?? [])[0]?.group_id;
+      if (gid) perGroup.set(gid, (perGroup.get(gid) ?? 0) + 1);
+    }
+  }
+  const groups = [...perGroup];
+  for (let i = 0; i < groups.length; i += 50) {
+    await db.batch(
+      groups.slice(i, i + 50).map(([gid, n]) =>
+        db
+          .prepare("INSERT INTO error_group_activity (id, group_id, kind, to_status, body, actor_id, created_at) VALUES (?, ?, 'item', 'resolved', ?, 'auto', ?)")
+          .bind(id('ega'), gid, `${n} item${n === 1 ? '' : 's'} closed: the work is done or was superseded`, nowIso),
+      ),
+    );
+  }
+  return groups.reduce((a, [, n]) => a + n, 0);
+}
+
+/** Queue items Retry all left in retrying for longer than this go back to open (the run died). */
+export const STUCK_RETRY_HOURS = 6;
+
+export async function releaseStuckRetries(db: D1Database, now: Date): Promise<number> {
+  const nowIso = now.toISOString();
+  const r = await db
+    .prepare(`UPDATE error_actions SET status = 'open', last_attempt_result = 'Retry did not finish; try again', updated_at = ? WHERE status = 'retrying' AND updated_at < ?`)
+    .bind(nowIso, new Date(now.getTime() - STUCK_RETRY_HOURS * 3600_000).toISOString())
+    .run();
+  return (r.meta as { changes?: number } | undefined)?.changes ?? 0;
+}
+
+/** Days without an event after which a group counts as quiet (the badges leave it out). */
+export const QUIET_DAYS = 7;
+
+/**
+ * Resolves groups that went quiet after a release (#2198): still new or acknowledged, no open item,
+ * no event for QUIET_DAYS, last seen in a known release, and a newer release of the same app has
+ * been live in that environment since its last event without it recurring. Resolution remembers
+ * the release it was last seen in, so an event in any newer release reopens it (ingest), as when
+ * an admin resolves it. Groups without a release stay "quiet" instead (never auto-resolved: ingest
+ * could not reopen them).
+ */
+export async function autoResolveQuietGroups(db: D1Database, now: Date, days = QUIET_DAYS, limit = 500): Promise<number> {
+  const nowIso = now.toISOString();
+  const cutoff = new Date(now.getTime() - days * 86400_000).toISOString();
+  const rows = await db
+    .prepare(
+      `SELECT g.id, g.status, g.last_release,
+         (SELECT r.release FROM error_releases r WHERE r.environment = g.environment AND r.app = g.app AND r.first_seen > g.last_seen ORDER BY r.first_seen LIMIT 1) AS newer
+       FROM error_groups g
+       WHERE g.status IN ('new', 'acknowledged') AND g.test = 0 AND g.last_seen < ? AND g.last_release IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM error_actions a WHERE a.group_id = g.id AND a.${OPEN_ITEM})
+         AND EXISTS (SELECT 1 FROM error_releases r WHERE r.environment = g.environment AND r.app = g.app AND r.first_seen > g.last_seen)
+       LIMIT ?`,
+    )
+    .bind(cutoff, limit)
+    .all<{ id: string; status: ErrorStatus; last_release: string; newer: string }>();
+  const list = rows.results ?? [];
+  for (let i = 0; i < list.length; i += 25) {
+    await db.batch(
+      list.slice(i, i + 25).flatMap((g) => [
+        db
+          .prepare(
+            `UPDATE error_groups SET status = 'resolved', resolved_at = ?, resolved_release = last_release, handled_at = ?, handled_by_id = NULL, handled_by_email = NULL, updated_at = ?
+             WHERE id = ? AND status IN ('new', 'acknowledged')`,
+          )
+          .bind(nowIso, nowIso, nowIso, g.id),
+        db
+          .prepare("INSERT INTO error_group_activity (id, group_id, kind, from_status, to_status, body, actor_id, created_at) VALUES (?, ?, 'status', ?, 'resolved', ?, 'auto', ?)")
+          .bind(id('ega'), g.id, g.status, `Resolved automatically: no events for ${days} days, and release ${g.newer} ran since without it. Reopens if it recurs in a newer release than ${g.last_release}.`, nowIso),
+      ]),
+    );
+  }
+  return list.length;
 }
 
 /** This hour has at least 50 occurrences and 10× the hourly average of the previous 24 hours. */
@@ -810,10 +1189,40 @@ export async function findByRef(db: D1Database, ref: string, childSafety = true)
   return hit && !childSafety && !(await getErrorGroup(db, hit.group_id, false)) ? null : hit;
 }
 
-export async function errorCounts(db: D1Database, childSafety = true): Promise<Record<ErrorStatus, number>> {
-  const rows = await db.prepare(`SELECT g.status, COUNT(*) AS n FROM error_groups g WHERE g.test = 0${childSafety ? '' : ` AND ${NOT_CHILD_SAFETY}`} GROUP BY g.status`).all<{ status: ErrorStatus; n: number }>();
-  const counts: Record<ErrorStatus, number> = { new: 0, acknowledged: 0, resolved: 0, ignored: 0 };
-  for (const r of rows.results ?? []) counts[r.status] = r.n;
+export interface ErrorCountsResult extends Record<ErrorStatus, number> {
+  /** New groups with an event in the last QUIET_DAYS days (the "All errors" badge) */
+  newRecent: number;
+  /** Of those, the ones without open needs-action items (their causes are counted instead) */
+  newRecentWithoutItems: number;
+  /** New groups quiet for QUIET_DAYS or more (shown, never counted in a badge) */
+  quiet: number;
+}
+
+/**
+ * Group counts per status, plus the badge numbers (#2198): new groups count only while they have
+ * events (QUIET_DAYS); a quiet group stays listed as "quiet" until it is resolved, automatically
+ * (autoResolveQuietGroups) or by an admin.
+ */
+export async function errorCounts(db: D1Database, childSafety = true, now = new Date()): Promise<ErrorCountsResult> {
+  const cutoff = new Date(now.getTime() - QUIET_DAYS * 86400_000).toISOString();
+  const rows = await db
+    .prepare(
+      `SELECT g.status, COUNT(*) AS n,
+         SUM(g.status = 'new' AND g.last_seen >= ?) AS recent,
+         SUM(g.status = 'new' AND g.last_seen >= ? AND NOT EXISTS (SELECT 1 FROM error_actions a WHERE a.group_id = g.id AND a.${OPEN_ITEM})) AS recent_plain
+       FROM error_groups g WHERE g.test = 0${childSafety ? '' : ` AND ${NOT_CHILD_SAFETY}`} GROUP BY g.status`,
+    )
+    .bind(cutoff, cutoff)
+    .all<{ status: ErrorStatus; n: number; recent: number | null; recent_plain: number | null }>();
+  const counts: ErrorCountsResult = { new: 0, acknowledged: 0, resolved: 0, ignored: 0, newRecent: 0, newRecentWithoutItems: 0, quiet: 0 };
+  for (const r of rows.results ?? []) {
+    counts[r.status] = Number(r.n);
+    if (r.status === 'new') {
+      counts.newRecent = Number(r.recent ?? 0);
+      counts.newRecentWithoutItems = Number(r.recent_plain ?? 0);
+      counts.quiet = counts.new - counts.newRecent;
+    }
+  }
   return counts;
 }
 
@@ -849,7 +1258,14 @@ export async function setErrorStatus(db: D1Database, groupId: string, status: Er
       : db.prepare('UPDATE error_groups SET status = ?, resolved_at = NULL, resolved_release = NULL, updated_at = ? WHERE id = ?').bind(status, nowIso, groupId),
     // Resolved and ignored groups are on the History tab with who did it (docs/admin/QUEUES.md)
     ...(status === 'resolved' || status === 'ignored'
-      ? [db.prepare('UPDATE error_groups SET handled_by_id = ?, handled_by_email = ?, handled_at = ? WHERE id = ?').bind(actor.id, actor.email, nowIso, groupId)]
+      ? [
+          db.prepare('UPDATE error_groups SET handled_by_id = ?, handled_by_email = ?, handled_at = ? WHERE id = ?').bind(actor.id, actor.email, nowIso, groupId),
+          // Its open items close with it (#2198): resolved with a resolved group, dismissed with an ignored one.
+          // An item that fails again reopens itself and the group (ingest)
+          db
+            .prepare(`UPDATE error_actions SET status = ?, resolved_at = ?, updated_at = ?, last_attempt_result = ?, last_attempt_by = ? WHERE group_id = ? AND ${OPEN_ITEM}`)
+            .bind(status === 'resolved' ? 'resolved' : 'dismissed', nowIso, nowIso, `Group ${status}`, actor.email || actor.id, groupId),
+        ]
       : []),
     db
       .prepare("INSERT INTO error_group_activity (id, group_id, kind, from_status, to_status, actor_id, actor_email, created_at) VALUES (?, ?, 'status', ?, ?, ?, ?, ?)")

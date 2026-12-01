@@ -13,6 +13,9 @@ import {
   ErrorActionRetry,
   ErrorActionUpdate,
   ErrorDiagnosticGet,
+  ErrorCauseList,
+  ErrorCauseRetry,
+  ErrorCauseUpdate,
 } from '../endpoints/errors/ErrorsAdmin';
 
 const app = new Hono();
@@ -31,6 +34,10 @@ errorsRouter.patch('/groups/:id', ErrorGroupUpdate);
 errorsRouter.post('/groups/:id/notes', ErrorGroupAddNote);
 errorsRouter.delete('/test-groups/:ref', ErrorTestGroupDelete);
 errorsRouter.post('/actions/:id/retry', ErrorActionRetry);
+// Needs action by cause (#2198): the tab's list, Retry all and Dismiss all
+errorsRouter.get('/causes', ErrorCauseList);
+errorsRouter.post('/causes/retry', ErrorCauseRetry);
+errorsRouter.patch('/causes', ErrorCauseUpdate);
 errorsRouter.patch('/actions/:id', ErrorActionUpdate);
 
 export default errorsRouter;
