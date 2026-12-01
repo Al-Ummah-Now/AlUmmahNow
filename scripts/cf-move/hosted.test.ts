@@ -295,6 +295,15 @@ test('D1 Wrangler failures never carry Wrangler output', async () => {
     assert.equal(error.message, 'Wrangler d1 export failed (exit 2).');
     return true;
   });
+  const coded = (() => {
+    throw Object.assign(new Error('Command failed'), {status: 1, stderr: Buffer.from(
+      '✘ [ERROR] near "owner@example.com": syntax error at offset 9: SQLITE_ERROR [code: 7500]\nstatement too long: SQLITE_TOOBIG')});
+  }) as never;
+  assert.throws(() => wrangler(['d1', 'execute'], '/tmp/x.json', source, 'token', coded), (error: Error) => {
+    assert.equal(error.message, 'Wrangler d1 execute failed (exit 1; SQLITE_ERROR, SQLITE_TOOBIG, statement too long, syntax error).');
+    assert.ok(!error.message.includes('owner@example.com'));
+    return true;
+  });
 });
 
 test('the public DNS review shows no record contents, expressions, descriptions or error strings', async () => {

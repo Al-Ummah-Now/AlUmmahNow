@@ -547,18 +547,32 @@ export function wranglerTail(error: unknown) {
     .replace(/[A-Za-z0-9_-]{32,}/g, '[redacted]');
 }
 
-/** D1 data commands stay silent: their output can include row data. Errors carry a fixed message and the exit code. */
+/** D1 data commands stay silent: their output can include row data. Errors carry a fixed message, the exit code and known error codes. */
 export function wrangler(args: string[], config: string, account: string, token: string, run = execFileSync) {
   const [bin, prefix] = wranglerCommand();
   try {
     run(bin, [...prefix, ...args, '--config', config], {
       env: {...process.env, CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, WRANGLER_SEND_METRICS: 'false', CI: 'true'},
-      stdio: 'ignore',
+      // stderr is kept only to pick out known error codes (errorCodes); nothing of it is printed.
+      stdio: ['ignore', 'ignore', 'pipe'], maxBuffer: 64 * 1024 * 1024,
     });
   } catch (error) {
     const code = (error as {status?: unknown})?.status;
-    throw new Error(`Wrangler ${args.slice(0, 2).join(' ')} failed (exit ${typeof code === 'number' ? code : 'unknown'}).`);
+    const known = errorCodes(String((error as {stderr?: unknown})?.stderr ?? ''));
+    throw new Error(`Wrangler ${args.slice(0, 2).join(' ')} failed (exit ${typeof code === 'number' ? code : 'unknown'}` +
+      (known.length ? '; ' + known.join(', ') : '') + ').');
   }
+}
+
+/** Fixed error codes and phrases only, never Wrangler's text: its SQL errors quote the statement, which holds row data. */
+const KNOWN_ERRORS = [/\bSQLITE_[A-Z_]+\b/g, /\bD1_[A-Z_]+\b/g, /statement too long/gi, /too many SQL variables/gi,
+  /no such (?:table|column)/gi, /(?:UNIQUE|FOREIGN KEY|NOT NULL|CHECK) constraint failed/gi, /syntax error/gi,
+  /object name reserved for internal use/gi, /already exists/gi, /Network connection lost/gi, /timed? ?out/gi,
+  /\b(?:401|403|429|5\d\d)\b/g, /Authentication error/gi, /exceeded/gi];
+export function errorCodes(stderr: string) {
+  const found = new Set<string>();
+  for (const pattern of KNOWN_ERRORS) for (const match of stderr.matchAll(pattern)) found.add(match[0].toLowerCase().startsWith('sqlite_') || match[0].startsWith('D1_') ? match[0] : match[0].toLowerCase());
+  return [...found].slice(0, 6);
 }
 
 /**
@@ -607,6 +621,18 @@ export async function dumpByQuery(cf: Cloudflare, id: string, path: string, page
         if (page.length < pageSize) break;
         after = Number(page[page.length - 1].k);
         if (!Number.isSafeInteger(after)) throw new Error('D1 rowid out of range in ' + table.name);
+      }
+    }
+    // AUTOINCREMENT counters: inserting the rows only raises a counter to the highest id still present, so ids of
+    // deleted rows would be handed out again. sqlite_sequence exists once such a table has been created.
+    const sequence = await d1Read(cf, id, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'sqlite_sequence'", undefined, delay);
+    if (sequence.length) {
+      for (const row of await d1Read(cf, id, 'SELECT name, seq FROM sqlite_sequence ORDER BY name', undefined, delay)) {
+        const seq = Number(row.seq);
+        if (!Number.isSafeInteger(seq)) throw new Error('D1 AUTOINCREMENT counter out of range in ' + String(row.name));
+        const name = "'" + String(row.name).replaceAll("'", "''") + "'";
+        write(`INSERT INTO sqlite_sequence (name, seq) SELECT ${name}, ${seq} WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ${name});`);
+        write(`UPDATE sqlite_sequence SET seq = ${seq} WHERE name = ${name};`);
       }
     }
     for (const row of rows) {
@@ -670,17 +696,12 @@ export async function copyD1(r: Resource, source: Cloudflare, target: Cloudflare
   if (Object.keys(existing).length) throw new Error('Need an empty target D1 database for ' + r.name);
   const temp = mkdtempSync(join(tmpdir(), 'cf-move-d1-'));
   try {
-    const configure = (side: string, account: string, databaseId: string) => {
-      const path = join(temp, side + '.json');
-      writeJson(path, {name: 'cf-move', account_id: account, d1_databases: [{binding: 'DB', database_name: r.name, database_id: databaseId}]});
-      return path;
-    };
-    const src = configure('source', source.id, id);
-    const dst = configure('target', target.id, targetId);
+    const dst = join(temp, 'target.json');
+    writeJson(dst, {name: 'cf-move', account_id: target.id, d1_databases: [{binding: 'DB', database_name: r.name, database_id: targetId}]});
     const dump = join(temp, 'snapshot.sql');
-    // D1's export refuses a database with virtual tables (the search DB's FTS5 index): that one is read row by row.
-    if ((await d1Schema(source, id)).virtual.size) await dumpByQuery(source, id, dump);
-    else wrangler(['d1', 'export', 'DB', '--remote', '--skip-confirmation', '--output', dump], src, source.id, tokens.source, run);
+    // Every database is read through the query API. D1's export refuses virtual tables (the search DB's FTS5 index),
+    // and it writes a long row as one statement, which the import refuses over 100 KB; this dump splits such rows.
+    await dumpByQuery(source, id, dump);
     writeJson(marker, {source: before, verified: false});
     wrangler(['d1', 'execute', 'DB', '--remote', '--yes', '--file', dump], dst, target.id, tokens.target, run);
     const after = await rowCounts(target, targetId);

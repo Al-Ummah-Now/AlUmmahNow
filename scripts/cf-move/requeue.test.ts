@@ -275,3 +275,39 @@ test('freeze logs delayed admin-job messages that come due after the pause and c
   assert.equal(lines.filter(line => /holds 2 delayed message/.test(line)).length, 1, 'logged once');
   await assert.rejects(run('al-ummah-now-videos-qa'), /Queue received messages after drain: al-ummah-now-videos-qa/);
 });
+
+test('copyD1 copies a plain database through the query API: long rows split, AUTOINCREMENT counters kept', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'cf-move-d1-'));
+  try {
+    const sourceDb = new DatabaseSync(':memory:');
+    sourceDb.exec(`CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);
+      CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TEXT);
+      CREATE INDEX notes_body ON notes (body);`);
+    const long = 'نص ' + 'x'.repeat(150_000);
+    sourceDb.prepare('INSERT INTO notes (body) VALUES (?)').run('short');
+    sourceDb.prepare('INSERT INTO notes (body) VALUES (?)').run(long);
+    sourceDb.prepare('INSERT INTO notes (body) VALUES (?)').run('deleted later');
+    sourceDb.exec("DELETE FROM notes WHERE body = 'deleted later'");
+    sourceDb.prepare('INSERT INTO d1_migrations (name, applied_at) VALUES (?, ?)').run('0001_init.sql', '2026-11-30');
+    const targetDb = new DatabaseSync(':memory:');
+    const source = fake(src, {'src-main': sourceDb});
+    const target = fake(dst, {'dst-main': targetDb});
+    const run = ((_bin: string, args: string[]) => {
+      assert.ok(!args.includes('export'), 'D1 export is never used');
+      const sql = readFileSync(args[args.indexOf('--file') + 1], 'utf8');
+      for (const statement of sql.split(';\n')) assert.ok(Buffer.byteLength(statement) < 100_000, 'every statement is under the D1 limit');
+      targetDb.exec(sql);
+      return Buffer.alloc(0);
+    }) as never;
+    const main = {kind: 'd1', name: 'al-ummah-now-d1-qa', id: 'src-main', policy: 'copy', refs: [], bindings: []} as Inventory['resources'][number];
+    const tables = await copyD1(main, source, target, {source: 's', target: 't'}, {...map, ids: {'src-main': 'dst-main'}}, directory, run);
+    assert.deepEqual(tables, {d1_migrations: 1, notes: 2});
+    assert.equal((targetDb.prepare('SELECT body FROM notes WHERE id = 2').get() as {body: string}).body, long);
+    // The deleted row's id is not handed out again
+    targetDb.prepare('INSERT INTO notes (body) VALUES (?)').run('new');
+    assert.equal((targetDb.prepare("SELECT id FROM notes WHERE body = 'new'").get() as {id: number}).id, 4);
+    assert.ok(targetDb.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'notes_body'").get());
+  } finally {
+    rmSync(directory, {recursive: true, force: true});
+  }
+});
