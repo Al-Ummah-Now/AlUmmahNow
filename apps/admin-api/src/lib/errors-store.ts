@@ -453,6 +453,8 @@ export interface ErrorActionRow {
   resolved_at: string | null;
   /** The item's cause (migration 0059, causeKeyFor); null on rows the sweep has not backfilled yet */
   cause_key?: string | null;
+  /** The Retry all run that queued it (migration 0059) */
+  retry_run?: string | null;
 }
 
 /** A cause id: `ec_` + 16 hex (causeKeyFor). */
@@ -727,7 +729,9 @@ export async function listNeedsActionCauses(db: D1Database, f: NeedsActionCauseF
       )
       .bind(...groups, CAUSE_PREVIEW_ITEMS)
       .all<ErrorActionRow & { rn: number }>();
-    for (const { rn: _rn, ...item } of items.results ?? []) {
+    for (const row of items.results ?? []) {
+      const item: ErrorActionRow & { rn?: number } = { ...row };
+      delete item.rn;
       causes.find((c) => c.group_id === item.group_id && (c.cause_key ?? null) === (item.cause_key ?? null))?.preview.push(item);
     }
   }
@@ -822,42 +826,45 @@ export async function retryableCauseItems(db: D1Database, groupId: string, cause
   return rows.results ?? [];
 }
 
-/** Marks items as queued for a Retry all run (status retrying); the run picks them up. */
-export async function markItemsRetrying(db: D1Database, ids: string[], actor: Actor, now: Date): Promise<number> {
+/** Marks items as queued for Retry all run `runId` (status retrying); only that run picks them up. */
+export async function markItemsRetrying(db: D1Database, ids: string[], actor: Actor, now: Date, runId: string): Promise<number> {
   const nowIso = now.toISOString();
   let n = 0;
   for (let i = 0; i < ids.length; i += 50) {
     const part = ids.slice(i, i + 50);
     const r = await db
       .prepare(
-        `UPDATE error_actions SET status = 'retrying', last_attempt_result = 'Queued by Retry all', last_attempt_by = ?, updated_at = ?
+        `UPDATE error_actions SET status = 'retrying', retry_run = ?, last_attempt_result = 'Queued by Retry all', last_attempt_by = ?, updated_at = ?
          WHERE status = 'open' AND id IN (${part.map(() => '?').join(', ')})`,
       )
-      .bind(actor.email || actor.id, nowIso, ...part)
+      .bind(runId, actor.email || actor.id, nowIso, ...part)
       .run();
     n += (r.meta as { changes?: number } | undefined)?.changes ?? 0;
   }
   return n;
 }
 
-/** The next items of a Retry all run: queued for it and not attempted since the run started. */
-export async function nextRetryingItems(db: D1Database, groupId: string, cause: string | null, startedAt: string, limit: number): Promise<ErrorActionRow[]> {
+/**
+ * The next items of a Retry all run: the ones it queued when it started (never items that joined
+ * the cause later) that were not attempted since.
+ */
+export async function nextRetryingItems(db: D1Database, runId: string, startedAt: string, limit: number): Promise<ErrorActionRow[]> {
   const rows = await db
     .prepare(
-      `SELECT * FROM error_actions WHERE group_id = ? AND cause_key IS ? AND status = 'retrying'
+      `SELECT * FROM error_actions WHERE retry_run = ? AND status = 'retrying'
          AND (last_attempt_at IS NULL OR last_attempt_at < ?) ORDER BY created_at, id LIMIT ?`,
     )
-    .bind(groupId, cause, startedAt, limit)
+    .bind(runId, startedAt, limit)
     .all<ErrorActionRow>();
   return rows.results ?? [];
 }
 
 /** Items a run left queued (it gave up): open again with why, so the cause shows them and its Retry. */
-export async function releaseRetryingItems(db: D1Database, groupId: string, cause: string | null, result: string, now: Date): Promise<number> {
+export async function releaseRetryingItems(db: D1Database, runId: string, result: string, now: Date): Promise<number> {
   const nowIso = now.toISOString();
   const r = await db
-    .prepare(`UPDATE error_actions SET status = 'open', last_attempt_result = ?, updated_at = ? WHERE group_id = ? AND cause_key IS ? AND status = 'retrying'`)
-    .bind(result.slice(0, 500), nowIso, groupId, cause)
+    .prepare(`UPDATE error_actions SET status = 'open', last_attempt_result = ?, updated_at = ? WHERE retry_run = ? AND status = 'retrying'`)
+    .bind(result.slice(0, 500), nowIso, runId)
     .run();
   return (r.meta as { changes?: number } | undefined)?.changes ?? 0;
 }
@@ -1138,6 +1145,15 @@ export async function hourlyCounts(db: D1Database, groupId: string, hours: numbe
 }
 
 /** `childSafety` false: null for the child safety groups too. */
+/** True when the group holds child safety or CSAM case items (super admins only). */
+export async function isChildSafetyGroup(db: D1Database, groupId: string): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT 1 AS hit FROM error_actions cs WHERE cs.group_id = ? AND (cs.item_key GLOB 'child-safety-*' OR cs.item_key GLOB 'csam[-:]*') LIMIT 1")
+    .bind(groupId)
+    .first<{ hit: number }>();
+  return !!row;
+}
+
 export async function getErrorGroup(db: D1Database, groupId: string, childSafety = true): Promise<ErrorGroupRow | null> {
   return db.prepare(`SELECT g.* FROM error_groups g WHERE g.id = ?${childSafety ? '' : ` AND ${NOT_CHILD_SAFETY}`}`).bind(groupId).first<ErrorGroupRow>();
 }

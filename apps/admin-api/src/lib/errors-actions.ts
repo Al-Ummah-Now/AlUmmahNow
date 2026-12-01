@@ -11,9 +11,9 @@
  * service in wrangler (all environments), and report items with that retry
  * spec (docs/features/error-reporting.md).
  */
-import { ADMIN_JOB_PERMISSIONS, CHANNEL_MOVE_MAIL_EVENTS, type AdminContentPermission, type NeedsActionRetry, type NeedsActionStatus } from '@al-ummah/shared-types';
+import { ADMIN_JOB_PERMISSIONS, CHANNEL_MOVE_MAIL_EVENTS, hasContentPermission, type AdminContentPermission, type NeedsActionRetry, type NeedsActionStatus } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
-import type { Permission } from './roles';
+import { hasPermission, type Permission } from './roles';
 import { deliveryStatus, recordDelivery, type MailKind } from './contact-store';
 import { CONTACT_MAIL_VERSION, enqueueContactMail, type ContactMailJob } from './contact-mail-queue';
 import { getWarning, recordWarningEmail } from './content/warnings';
@@ -30,6 +30,16 @@ import { getIssue, getSubscriber, renewConfirmToken, requeueFailed, setDelivery 
 import { confirmJob, enqueueNewsletterMail, fanoutJob, sendJob } from './newsletter-mail';
 import { COST_MAIL_VERSION } from './cost-alert-mail';
 import { ThemeStore } from './themePackages';
+
+/**
+ * Who runs a retry: the admin behind it, their roles and whether they see child safety items. A
+ * handler that acts on other items (errors-retry-cause) checks them against this.
+ */
+export interface RetryCaller {
+  actor: { id: string; email: string | null };
+  roles: string[];
+  childSafety: boolean;
+}
 
 export interface RetryOutcome {
   ok: boolean;
@@ -98,7 +108,12 @@ export function retryPermissions(spec: NeedsActionRetry | null): AdminContentPer
   return known ? [...known] : ALL_BILLING;
 }
 
-export const BUILTIN_RETRIES: Record<string, (env: AdminBindings, args: Record<string, string>, attempt: string) => Promise<RetryOutcome>> = {
+/** True when `roles` hold every permission the spec's Retry needs (the same rule as an item's Retry button). */
+export function mayRetry(roles: readonly string[], spec: NeedsActionRetry | null): boolean {
+  return retrySitePermissions(spec).every((p) => hasPermission(roles, p)) && retryPermissions(spec).every((p) => hasContentPermission(roles, p));
+}
+
+export const BUILTIN_RETRIES: Record<string, (env: AdminBindings, args: Record<string, string>, attempt: string, caller?: RetryCaller) => Promise<RetryOutcome>> = {
   /** Builds the art of a custom theme version published before the art existed (lib/theme-art.ts). */
   'theme-art': async (env, args) => {
     const { id, version } = args;
@@ -252,14 +267,19 @@ export const BUILTIN_RETRIES: Record<string, (env: AdminBindings, args: Record<s
     }
     return { ok: true, status: 'resolved', result: 'Queued again' };
   },
-  /** Queues a Retry all that gave up again (lib/errors-causes.ts): only items whose Retry needs nothing beyond errors:manage. */
-  'errors-retry-cause': async (env, args) => {
+  /**
+   * Queues a Retry all that gave up again (lib/errors-causes.ts), as the admin pressing Retry: only on
+   * a group they may see, and only the items whose Retry they may use.
+   */
+  'errors-retry-cause': async (env, args, _attempt, caller) => {
     const { groupId } = args;
     const cause = args.cause || null;
     if (!groupId || !/^eg_[0-9a-f]{16}$/.test(groupId) || (cause !== null && !/^ec_[0-9a-f]{16}$/.test(cause))) return { ok: false, status: 'dismissed', result: 'Not a cause' };
+    if (!caller) return { ok: false, status: 'open', result: 'Retry all runs only for an admin' };
     const { queueCauseRetry } = await import('./errors-causes');
-    const out = await queueCauseRetry(env, groupId, cause, { id: 'errors-retry', email: null }, (spec) => retryPermissions(spec).length === 0 && retrySitePermissions(spec).length === 0);
-    if (!out.queued) return { ok: true, status: 'resolved', result: out.skipped ? `Nothing this Retry may run (${out.skipped} need their own permission)` : 'Nothing left to retry' };
+    const out = await queueCauseRetry(env, groupId, cause, caller);
+    if (out.missing) return { ok: false, status: out.missing === 'gone' ? 'dismissed' : 'open', result: 'Error group not found' };
+    if (!out.queued) return { ok: true, status: 'resolved', result: out.skipped ? `Nothing you may retry (${out.skipped} need their own permission)` : 'Nothing left to retry' };
     return { ok: true, status: 'resolved', result: `Queued ${out.queued} again` };
   },
   /** Runs a cost-monitor job that gave up again (COST-1, apps/cost-monitor src/jobs.ts): queued on its own queue. */
@@ -305,13 +325,13 @@ async function resolveKey(binding: AdminBindings['INTERNAL_API_KEY']): Promise<s
 }
 
 /** Runs a retry spec. Never throws. */
-export async function runRetry(env: AdminBindings, spec: NeedsActionRetry | null, attempt: string): Promise<RetryOutcome> {
+export async function runRetry(env: AdminBindings, spec: NeedsActionRetry | null, attempt: string, caller?: RetryCaller): Promise<RetryOutcome> {
   if (!spec) return { ok: false, status: 'open', result: 'This item has no retry action' };
   try {
     if (spec.kind === 'builtin') {
       const handler = BUILTIN_RETRIES[spec.handler];
       if (!handler) return { ok: false, status: 'open', result: `Unknown retry handler "${spec.handler}"` };
-      return await handler(env, spec.args ?? {}, attempt);
+      return await handler(env, spec.args ?? {}, attempt, caller);
     }
     const target = SERVICE_RETRIES[spec.service];
     if (!target || !target.paths.includes(spec.path)) return { ok: false, status: 'open', result: `Retry to ${spec.service}${spec.path} is not allowed` };
