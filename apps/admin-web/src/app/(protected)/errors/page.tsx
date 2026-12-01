@@ -13,7 +13,8 @@ import { ErrorFilterBar } from './ErrorFilterBar';
 import { FailuresSections, hasFailures, loadFailures } from './FailuresSections';
 import { ERRORS_PAGE_SIZE, allErrorsBadgeCount, errorCausesQuery, errorGroupsQuery, errorsHref, hasErrorFilters, isQuiet, needsActionBadgeCount, parseErrorFilters, searchedRef } from './filters';
 import { NeedsActionCauses } from './NeedsActionCauses';
-import { ErrorStatusChip, Sparkline, TestChip, appName, environmentName, errorTitle, localizedQafError } from './ui';
+import { ErrorStatusChip, Sparkline, TestChip, appName, environmentName, errorTitle } from './ui';
+import { needsActionTitle } from './needs-action-copy';
 import { LiveRefresh } from '@/components/LiveRefresh';
 
 import { Sep } from '@/components/Sep';
@@ -179,7 +180,7 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
               <tbody className="divide-y divide-border">
                 {data.groups.map((g) => {
                   const title = errorTitle(g);
-                  const localizedTitle = localizedQafError(t, title);
+                  const localizedTitle = needsActionTitle(t, locale, title);
                   const total14 = g.daily.reduce((a, b) => a + b, 0);
                   return (
                     <tr key={g.id} className="hover:bg-surface-hover" data-testid="errors-row" data-group-id={g.id} data-status={g.status}>

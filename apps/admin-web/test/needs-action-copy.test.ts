@@ -1,0 +1,90 @@
+/** Needs action words in the reader's language (#2198): titles, reasons and Retry results. */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { createTranslator } from '../src/i18n/translate';
+import en from '../src/i18n/messages/en';
+import ar from '../src/i18n/messages/ar';
+import { needsActionReason, needsActionTitle, retryResultClass, retryResultText } from '../src/app/(protected)/errors/needs-action-copy';
+
+const t = { en: createTranslator('en'), ar: createTranslator('ar') };
+const hasLatin = (s: string) => /[A-Za-z]{3,}/.test(s.replace(/\b(CSAM|NCMEC|CyberTipline|Cloudflare|Bunny|Stream|Quran|Foundation|YouTube|Takeout|Resend|D1|R2|X)\b/g, ''));
+
+describe('Needs action titles', () => {
+  it('every known title reads in Arabic, with «مرئي» and never «فيديو», and in English as stored', () => {
+    for (const [slug, text] of Object.entries(en.needsActionCopy.titles)) {
+      const stored = text.replace(/’/g, "'");
+      assert.equal(needsActionTitle(t.en, 'en', stored), text, slug);
+      const arabic = needsActionTitle(t.ar, 'ar', stored);
+      assert.equal(arabic, ar.needsActionCopy.titles[slug as keyof typeof ar.needsActionCopy.titles], slug);
+      assert.ok(!hasLatin(arabic), `${slug}: ${arabic}`);
+      assert.ok(!/فيديو/.test(arabic), slug);
+    }
+    assert.equal(needsActionTitle(t.ar, 'ar', 'R2 transcode failed (Bunny unaffected)'), 'فشل التحويل على R2 (Bunny لم يتأثر)');
+  });
+
+  it('templated titles read through their pattern; code names are left for Details', () => {
+    assert.equal(needsActionTitle(t.ar, 'ar', 'Queue message dead-lettered (CaptionJob)'), 'لم تُسلَّم رسالة طابور بعد كل المحاولات');
+    assert.equal(needsActionTitle(t.ar, 'ar', 'Queue message dead-lettered (AdminJob)'), 'لم تُسلَّم رسالة مهمة إدارية بعد كل المحاولات');
+    assert.equal(needsActionTitle(t.ar, 'ar', 'Status: Website is down'), 'الحالة: الموقع متوقف');
+    assert.equal(needsActionTitle(t.en, 'en', 'Status: Playback has a partial outage'), 'Status: Playback has a partial outage');
+    assert.equal(needsActionTitle(t.ar, 'ar', 'Social post to Facebook failed'), 'فشل النشر على Facebook');
+    assert.equal(needsActionTitle(t.ar, 'ar', 'Admin job failed: card.publish'), 'فشلت مهمة إدارية');
+    assert.equal(needsActionTitle(t.ar, 'ar', 'Capacity: D1 database size over threshold'), 'السعة: حجم قاعدة بيانات D1 فوق الحد');
+    assert.equal(needsActionTitle(t.ar, 'ar', 'Quran text not synced with Quran Foundation for 3 days'), 'لم يُزامَن النص القرآني مع Quran Foundation منذ ٣ أيام');
+    assert.equal(needsActionTitle(t.ar, 'ar', 'Quran text deleted: not synced with Quran Foundation for 7 days'), 'حُذف النص القرآني: لم يُزامَن مع Quran Foundation منذ ٧ أيام');
+    assert.equal(needsActionTitle(t.ar, 'ar', 'Capacity: D1 database reaches 70% of its size limit soon'), 'السعة: ستبلغ قاعدة بيانات D1 قريبًا ٧٠٪ من حدّ حجمها');
+    assert.equal(needsActionTitle(t.en, 'en', 'Ops: CPU p99 over threshold'), 'Ops: CPU p99 over threshold');
+    assert.equal(needsActionTitle(t.ar, 'ar', 'Ops: CPU p99 over threshold'), 'التشغيل: زمن المعالج عند المئين ٩٩ فوق الحد');
+    assert.equal(needsActionTitle(t.ar, 'ar', "Today's caption budget is spent"), 'نفدت ميزانية الترجمات النصية لهذا اليوم');
+    assert.equal(needsActionTitle(t.ar, 'ar', 'R2 transcode was stuck transcoding (re-queued automatically)'), 'علِق التحويل على R2 (أُعيد إلى الطابور تلقائيًا)');
+  });
+
+  it('an unknown title (a crash message) stays as stored', () => {
+    assert.equal(needsActionTitle(t.ar, 'ar', "TypeError: Cannot read properties of undefined (reading 'id')"), "TypeError: Cannot read properties of undefined (reading 'id')");
+    assert.equal(needsActionTitle(t.ar, 'ar', 'Status: Moon base is down'), 'Status: Moon base is down');
+  });
+});
+
+describe('Needs action reasons', () => {
+  it('transcode codes read as on the Delivery page, the stored words kept for Details', () => {
+    const r = needsActionReason(t.ar, { source: 'processing', title: 'R2 transcode failed (Bunny unaffected)', reason: 'container_stopped: exit 137 after 12 min' });
+    assert.equal(r.text, ar.transcodeTroubleshoot.reasons.container_stopped);
+    assert.equal(r.raw, 'container_stopped: exit 137 after 12 min');
+  });
+
+  it('caption, status-code and unknown reasons read as one localized line', () => {
+    assert.equal(needsActionReason(t.ar, { source: 'ai', title: 'Caption job failed', reason: 'Audio extraction failed: no stream' }).text, 'تعذّرت قراءة الصوت.');
+    assert.equal(needsActionReason(t.ar, { source: 'dlq', title: 'x', reason: 'processor /dlq/replay: 503 upstream' }).text, 'ردّت الخدمة بخطأ (٥٠٣).');
+    const other = needsActionReason(t.ar, { source: 'email', title: 'Contact email not sent', reason: 'Resend said no' });
+    assert.equal(other.text, ar.needsActionCopy.reasons.source.email);
+    assert.equal(other.raw, 'Resend said no');
+    assert.deepEqual(needsActionReason(t.ar, { source: 'email', title: 'x', reason: null }), { text: ar.errorsPage.causeNoReason, raw: null });
+  });
+});
+
+describe('Retry results', () => {
+  it('stored results fall into localized kinds', () => {
+    const cases: [string, string][] = [
+      ['Queued again', 'queued'],
+      ['Queued again (3 emails)', 'queued'],
+      ['Queued by Retry all', 'queuedRetryAll'],
+      ['Transcode queued', 'queued'],
+      ['Could not queue the email', 'couldNotQueue'],
+      ['Retry all did not finish: queue down', 'retryAllDidNotFinish'],
+      ['Retry did not finish; try again', 'retryDidNotFinish'],
+      ['Skipped by Retry all: child safety items are retried by a super admin', 'skippedChildSafety'],
+      ['Skipped by Retry all: its Retry needs a permission the admin who started the run does not have', 'skippedPermission'],
+      ['processor /dlq/replay: 409 already replayed', 'stillFailing'],
+      ['api-videos /internal/admin/jobs/retry: 202', 'done'],
+      ['api-videos /internal/x: not found', 'notFound'],
+      ['Nothing to resend (sent)', 'nothingToSend'],
+      ['Message no longer exists', 'gone'],
+      ['Not a contact email', 'cannotRetry'],
+      ['Still failing: boom', 'stillFailing'],
+      ['Something new', 'other'],
+    ];
+    for (const [result, kind] of cases) assert.equal(retryResultClass(result), kind, result);
+    assert.equal(retryResultText(t.ar, 'Queued again'), 'أُعيدت إلى الطابور');
+    for (const text of Object.values(ar.needsActionCopy.results)) assert.ok(!/[A-Za-z]/.test(text), text);
+  });
+});
