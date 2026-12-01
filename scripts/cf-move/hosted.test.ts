@@ -723,3 +723,29 @@ test('a refusal can be diagnosed from the names of the groups the token holds', 
   }) as typeof fetch;
   assert.deepEqual(await tokenGroupNames(new Cloudflare(target, 'tok', request, async () => {})), ['DNS Write', 'Zone Read']);
 });
+
+test('a dropped connection is retried for KV reads and PUTs, never for a POST', async () => {
+  const account = 'b'.repeat(32);
+  const flaky = (fails: number, ok: () => Response) => {
+    let calls = 0;
+    const request = (async () => {
+      if (++calls <= fails) throw new TypeError('fetch failed');
+      return ok();
+    }) as typeof fetch;
+    return {cf: new Cloudflare(account, 'tok', request, async () => {}), calls: () => calls};
+  };
+  // Rehearsal 46736482810: one bare "fetch failed" ended a 70,950-key KV copy after 55 minutes.
+  const read = flaky(2, () => new Response('value'));
+  const value = await read.cf.kvValue(`/accounts/${account}/storage/kv/namespaces/ns/values/k`);
+  assert.equal(new TextDecoder().decode(value), 'value');
+  assert.equal(read.calls(), 3);
+  const put = flaky(1, () => Response.json({success: true, result: {}}));
+  await put.cf.write('PUT', `/accounts/${account}/storage/kv/namespaces/ns/bulk`, []);
+  assert.equal(put.calls(), 2);
+  const post = flaky(1, () => Response.json({success: true, result: {}}));
+  await assert.rejects(post.cf.write('POST', `/accounts/${account}/queues`, {}), /failed while connecting to Cloudflare/);
+  assert.equal(post.calls(), 1);
+  const dead = flaky(99, () => new Response('never'));
+  await assert.rejects(dead.cf.kvValue(`/accounts/${account}/storage/kv/namespaces/ns/values/k`), /KV value read failed while connecting/);
+  assert.equal(dead.calls(), 10);
+});

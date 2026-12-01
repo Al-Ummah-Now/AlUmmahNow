@@ -74,7 +74,8 @@ export class Cloudflare {
           redirect: 'error', signal: AbortSignal.timeout(45_000),
         });
       } catch {
-        if (attempt === 4 || method !== 'GET') throw new Error(`${operation} failed while connecting to Cloudflare`);
+        // PUT replaces a whole value (KV bulk, schedules), so sending it again after a lost connection is safe.
+        if (attempt === 4 || (method !== 'GET' && method !== 'PUT')) throw new Error(`${operation} failed while connecting to Cloudflare`);
         await this.delay(500 * 2 ** attempt);
         continue;
       }
@@ -98,9 +99,18 @@ export class Cloudflare {
   async kvValue(path: string) {
     if (!path.startsWith(this.account + '/storage/kv/namespaces/')) throw new Error('Invalid KV value path');
     for (let attempt = 0; ; attempt++) {
-      const response = await this.request(api + path, {
-        headers: {Authorization: `Bearer ${this.token}`}, redirect: 'error', signal: AbortSignal.timeout(45_000),
-      });
+      let response: Response;
+      try {
+        response = await this.request(api + path, {
+          headers: {Authorization: `Bearer ${this.token}`}, redirect: 'error', signal: AbortSignal.timeout(45_000),
+        });
+      } catch {
+        // A dropped connection or timeout over tens of thousands of reads (rehearsal 46736482810 failed with a bare
+        // "fetch failed" 55 minutes into a 70,950-key copy) is retried like a 5xx.
+        if (attempt === 9) throw new Error('KV value read failed while connecting to Cloudflare');
+        await this.delay(Math.min(60_000, 500 * 2 ** attempt));
+        continue;
+      }
       if (response.ok) return response.arrayBuffer();
       await response.body?.cancel();
       if (attempt === 9 || (response.status !== 429 && response.status < 500)) {
