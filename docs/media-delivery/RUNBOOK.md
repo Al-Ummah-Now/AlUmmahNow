@@ -132,6 +132,11 @@ from R2 on every request, at Class B cost and with no edge cache.
 - **A job fails 3 times, or fatally** (`source_missing`, `no_video_stream`): the record gets
   `r2.status = failed`, and the Errors page shows a needs-action item with Retry. Viewers keep
   playing Bunny, which is untouched.
+- **Audio-only upload** (`no_video_stream`, and the container saw an audio stream and no video
+  stream): the file is refused, not flagged. The video fails with `processingIssue.code = audio_only`,
+  the uploader's Studio says "This file contains audio only. Upload a file with a picture." and offers
+  Upload again, and no Errors page item is raised (an older one for that video is closed). "Retry all
+  failed R2 videos" skips it: the same bytes fail the same way. Audio is not packaged with a still image.
 - **`source_missing`:** Bunny didn't keep the original. "Keep original files" must be on in the
   library's Encoding settings.
 - **"Could not start job" (`reason` in the log line):** `capacity full` means all `max_instances`

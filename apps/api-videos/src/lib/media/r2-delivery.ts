@@ -492,6 +492,15 @@ function issueCodeOf(ev: TranscodeJobEvent): { code?: UploadIssueCode } {
 	return isUploadIssueCode(verdict) ? { code: verdict } : {};
 }
 
+/**
+ * A final failure the uploader is told about and only a new file fixes: the source has audio and no video stream
+ * (ffprobe's streams, sourceVerdict audio_only), the video failed with that code, and no earlier copy plays.
+ */
+function creatorsFileFailure(saved: SoleCopyVideo, ev: TranscodeJobEvent): boolean {
+	if (saved.r2?.previous || isSourceChangedError(saved.r2?.error)) return false;
+	return issueCodeOf(ev).code === 'audio_only' && saved.uploadStatus === 'failed' && saved.processingIssue?.code === 'audio_only';
+}
+
 /** "audio_only; mov,mp4: audio aac, cover mjpeg; 812 s; zeros 0% at the start, 0% at the end" */
 export function sourceFactsLine(f: Omit<TranscodeSourceFacts, 'sha256'>): string {
 	const streams = f.streams ? f.streams.map((s) => `${s.kind} ${s.codec}`).join(', ') || 'no streams' : 'not readable by ffprobe';
@@ -813,6 +822,15 @@ export async function applyJobEvent(
 	if (ev.type === 'failed' && ev.final) {
 		const gated = (saved as { review?: { status?: string; scanQueuedAt?: string } }).review;
 		if (gated?.status === 'checking' && !gated.scanQueuedAt) await queueReviewScan(env as never, ev.videoId, { trigger: 'upload' });
+	}
+	if (ev.type === 'failed' && ev.final && creatorsFileFailure(saved as SoleCopyVideo, ev)) {
+		// The file has sound and no picture (video-failure.ts: audio_only, a file cause, step send_with_picture). The uploader's Studio says so
+		// ("This file contains audio only. Upload a file with a picture.", processingIssue.code audio_only) and offers
+		// Upload again; the same bytes fail the same way, so there is nothing for an admin to retry. No Errors item,
+		// and one left from an earlier attempt of this video is closed (production 2026-11-25 → 12-01: 136 items).
+		logger.info('[Media] Audio-only upload refused', { videoId: ev.videoId, jobId: ev.jobId });
+		resolveNeedsAction(env, ctx, needsActionKey(ev.videoId));
+		return { applied: true };
 	}
 	if (ev.type === 'failed' && ev.final) {
 		const failure = ev.failure ? sanitizeFailure(ev.failure) : undefined;
