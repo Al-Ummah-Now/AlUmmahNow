@@ -1,3 +1,5 @@
+import { apiErrorMessage } from '@al-ummah/shared-types';
+
 export function captionTitleText(locale: string) {
   return locale === 'ar' ? {
     ready: 'عنوان مقترح جاهز',
@@ -10,8 +12,9 @@ export function captionTitleText(locale: string) {
     suggested: 'العنوان المقترح',
     failure: 'تعذّر حفظ العنوان. أعد المحاولة.',
     failed: 'تعذّر اقتراح عنوان. أعد المحاولة.',
-    noSpeech: 'لا تتضمن الترجمات النصية كلامًا كافيًا لاقتراح عنوان.',
     limit: 'بلغت الحد اليومي لاقتراح العناوين.',
+    budget: 'نفدت ميزانية اقتراح العناوين اليوم. يمكنك إدخال عنوان يدويًا.',
+    paused: 'اقتراح العناوين متوقف حاليًا. يمكنك إدخال عنوان يدويًا.',
     changed: 'تغيّر عنوان المرئي. حدّث الصفحة لرؤية العنوان الحالي.',
     ar: 'العنوان بالعربية',
     en: 'العنوان بالإنجليزية',
@@ -26,10 +29,27 @@ export function captionTitleText(locale: string) {
     suggested: 'Suggested title',
     failure: 'Could not save the title. Try again.',
     failed: 'Could not suggest a title. Try again.',
-    noSpeech: 'The captions do not contain enough speech to suggest a title.',
     limit: 'You’ve reached the daily limit for title suggestions.',
+    budget: 'Today’s title suggestion budget has been used. You can enter a title manually.',
+    paused: 'Title suggestions are currently paused. You can enter a title manually.',
     changed: 'The video title changed. Refresh to see the current title.',
     ar: 'Arabic title',
     en: 'English title',
   };
+}
+
+export function captionTitleErrorText(locale: string, error: string, status: number): string {
+  const copy = captionTitleText(locale);
+  switch (error) {
+    case 'captions_unavailable':
+    case 'captions_no_speech':
+    case 'title_suggestion_unusable':
+    case 'invalid_excerpt':
+      return apiErrorMessage(error, status, locale === 'ar' ? 'ar' : 'en');
+    case 'title_changed': return copy.changed;
+    case 'budget_spent': return copy.budget;
+    case 'translation_paused':
+    case 'feature_off': return copy.paused;
+    default: return status === 429 ? copy.limit : copy.failed;
+  }
 }

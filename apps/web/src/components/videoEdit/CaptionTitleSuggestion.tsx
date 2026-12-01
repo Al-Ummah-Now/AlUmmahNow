@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { hasOnlyPlaceholderTitles, parseCaptionTitleReviewPair, parseTitleSuggestion, TITLE_SUGGESTION_MAX, type CaptionTitleReviewPair, type CaptionTitleStatus, type TitleSuggestion } from '@al-ummah/shared-types';
 import { applyCaptionTitle, captionTitleStatus, dismissCaptionTitle, suggestCaptionTitle } from '@/lib/api/translate-client';
-import { captionTitleText } from '@/lib/caption-title-text';
+import { captionTitleErrorText, captionTitleText } from '@/lib/caption-title-text';
 import { useLanguage } from '@/hooks/useLanguage';
 import { inputClass, labelClass } from '@/components/bulkEdit/RenameFields';
 import { Button } from '@/components/ui/button';
@@ -33,7 +33,7 @@ function CaptionTitleReview(props: Props) {
   const [ready, setReady] = useState<boolean | null>(initialStatus?.ready ?? null);
   const [pair, setPair] = useState<CaptionTitleReviewPair | null>(initialStatus?.suggestion ?? null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<keyof typeof text | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [hidden, setHidden] = useState(initialStatus?.dismissed === true);
 
   useEffect(() => {
@@ -70,7 +70,7 @@ function CaptionTitleReview(props: Props) {
     } else if (answer.error === 'title_suggestion_dismissed') {
       setHidden(true);
       onReviewChange?.(false);
-    } else setMessage(answer.error === 'captions_unavailable' ? 'noSpeech' : answer.status === 429 ? 'limit' : answer.error === 'title_changed' ? 'changed' : 'failed');
+    } else setMessage(captionTitleErrorText(lang, answer.error, answer.status));
     setBusy(false);
   }
 
@@ -85,7 +85,7 @@ function CaptionTitleReview(props: Props) {
       setPair(null);
       onReviewChange?.(false);
     } else {
-      setMessage(answer.error === 'title_changed' ? 'changed' : 'dismissFailed');
+      setMessage(answer.error === 'title_changed' ? text.changed : text.dismissFailed);
     }
   }
 
@@ -100,7 +100,7 @@ function CaptionTitleReview(props: Props) {
         const answer = await applyCaptionTitle(videoId, title, complete);
         setBusy(false);
         if (!answer.ok) {
-          setMessage(answer.error === 'title_changed' ? 'changed' : 'failure');
+          setMessage(answer.error === 'title_changed' ? text.changed : text.failure);
           return;
         }
       }
@@ -145,7 +145,7 @@ function CaptionTitleReview(props: Props) {
               </div>
             </>
           )}
-          {message && <p role="status" className="text-muted-foreground">{text[message]}</p>}
+          {message && <p role="status" className="text-muted-foreground">{message}</p>}
         </div>
       )}
     </>

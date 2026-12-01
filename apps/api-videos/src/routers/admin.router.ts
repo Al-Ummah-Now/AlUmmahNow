@@ -520,8 +520,8 @@ app.post('/import/title-suggestion', bodyLimit({ maxSize: TITLE_REQUEST_BYTES })
 			const scope = `staff:${adminId}`;
 			const saved = await readVideoTitleSuggestion(subtitles, video.id, async () => null);
 			if (saved && 'suggestion' in saved) return ok(c, saved.suggestion);
-			if (!excerpt) excerpt = await titleCaptionSource(subtitles, video.id);
-			const answer = await suggestCaptionTitle(env, scope, excerpt ?? '');
+			const source = excerpt ? { excerpt, hasCaptions: false } : await titleCaptionSource(subtitles, video.id);
+			const answer = await suggestCaptionTitle(env, scope, source.excerpt, { hasCaptions: source.hasCaptions });
 			const stored = await saveVideoTitleSuggestion(subtitles, video.id, answer);
 			// Tools can review an answer for itself without restoring a dismissed Studio badge.
 			return ok(c, 'suggestion' in stored ? stored.suggestion : answer);

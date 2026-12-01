@@ -200,6 +200,15 @@ export async function callProcessor(
 		const answer = (await res.json().catch(() => null)) as { error?: string } | null;
 		throw new TranslateHttpError(503, answer?.error === 'budget_spent' ? 'budget_spent' : 'unavailable');
 	}
+	if (body.mode === 'title_suggestion' && !res.ok) {
+		const answer = (await res.json().catch(() => null)) as { error?: string } | null;
+		const code = answer?.error;
+		if ((res.status === 422 && code === 'title_suggestion_unusable') ||
+			(res.status === 409 && (code === 'captions_unavailable' || code === 'captions_no_speech')) ||
+			(res.status === 400 && code === 'invalid_excerpt')) {
+			throw new TranslateHttpError(res.status, code);
+		}
+	}
 	if (!res.ok) throw new TranslateHttpError(502, 'translation_failed');
 	const parsed = TranslateAnswer.safeParse(await res.json().catch(() => null));
 	if (!parsed.success) throw new TranslateHttpError(502, 'translation_failed');

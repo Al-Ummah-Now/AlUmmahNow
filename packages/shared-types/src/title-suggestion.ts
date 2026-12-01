@@ -32,21 +32,24 @@ export interface CaptionTitleStatus {
   dismissed?: true;
 }
 
-function parseSuggestedTitle(value: unknown, language: 'ar' | 'en'): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const title = value.trim();
-  if (!title || title.length > TITLE_SUGGESTION_MAX ||
-      /[\p{C}\p{Zl}\p{Zp}{}⟦⟧﴿﴾<>]/u.test(title) || isPlaceholderTitle(title)) return undefined;
-  const valid = language === 'ar'
-    ? /(?=\p{L})\p{Script=Arabic}/u.test(title) && !/\p{Script=Latin}|فيديو/u.test(title)
-    : /[A-Za-z]/.test(title);
-  return valid ? title : undefined;
+export function validateTitleText(value: unknown, language: keyof TitleSuggestion) {
+  if (typeof value !== 'string') return { reason: 'missing' } as const;
+  const text = value.trim();
+  if (!text) return { reason: 'empty' } as const;
+  if (text.length > TITLE_SUGGESTION_MAX) return { reason: 'too_long' } as const;
+  if (/[\p{C}\p{Zl}\p{Zp}{}⟦⟧﴿﴾<>]/u.test(text)) return { reason: 'characters' } as const;
+  if (isPlaceholderTitle(text)) return { reason: 'placeholder' } as const;
+  if (language === 'ar' ? !/(?=\p{L})\p{Script=Arabic}/u.test(text) || /\p{Script=Latin}/u.test(text) : !/[A-Za-z]/.test(text)) {
+    return { reason: 'wrong_language' } as const;
+  }
+  if (language === 'ar' && text.includes('فيديو')) return { reason: 'register' } as const;
+  return { text };
 }
 
 export function parseCaptionTitleReviewPair(value: unknown): CaptionTitleReviewPair | null {
   const v = value as CaptionTitleReviewPair | null;
-  const ar = parseSuggestedTitle(v?.ar, 'ar');
-  const en = parseSuggestedTitle(v?.en, 'en');
+  const ar = validateTitleText(v?.ar, 'ar').text;
+  const en = validateTitleText(v?.en, 'en').text;
   return ar || en ? { ...(ar ? { ar } : {}), ...(en ? { en } : {}) } : null;
 }
 
@@ -55,17 +58,28 @@ export function parseTitleSuggestion(value: unknown): TitleSuggestion | null {
   return pair?.ar && pair.en ? { ar: pair.ar, en: pair.en } : null;
 }
 
+export function cleanTitleExcerpt(text: string): string {
+  return text.replace(/\{[^{}]*\}|⟦[^⟦⟧]*⟧/g, ' ').replace(/[\p{Cc}\p{Cs}]/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export function titleExcerptIssue(text: string): 'empty_captions' | 'short_captions' | undefined {
+  if (!text) return 'empty_captions';
+  return /\p{L}(?:[^\p{L}]*\p{L}){3}/u.test(text) ? undefined : 'short_captions';
+}
+
 export function captionTitleExcerpt(cues: readonly { startMs: number; text: string }[]): string {
   const ordered = cues
-    .map(({ startMs, text }) => ({ startMs, text: text.replace(/\{[^{}]*\}|⟦[^⟦⟧]*⟧/g, ' ').replace(/\s+/g, ' ').trim() }))
+    .map(({ startMs, text }) => ({ startMs, text: cleanTitleExcerpt(text) }))
     .filter(({ text }) => text.length > 0).sort((a, b) => a.startMs - b.startMs);
   if (!ordered.length) return '';
+  const first = ordered[0]!.startMs;
+  const openingEnd = first + 120_000;
   const end = ordered[ordered.length - 1]!.startMs;
-  const starts = end <= 120_000 ? [0] : [0, ...[1, 2, 3, 4].map((i) => 120_000 + (end - 120_000) * i / 4)];
+  const starts = end <= openingEnd ? [first] : [first, ...[1, 2, 3, 4].map((i) => openingEnd + (end - openingEnd) * i / 4)];
   const windows = starts.map((start, i) => {
     const at = ordered.findIndex((cue) => cue.startMs >= start);
     if (at < 0) return '';
-    const stop = i === 0 ? 120_000 : Math.min(Math.max(start, ordered[at]!.startMs) + 45_000, starts[i + 1] ?? Infinity);
+    const stop = i === 0 ? openingEnd : Math.min(Math.max(start, ordered[at]!.startMs) + 45_000, starts[i + 1] ?? Infinity);
     if (ordered[at]!.startMs > stop) return '';
     let excerpt = '';
     for (let n = at; n < ordered.length && (i === 0 || i === starts.length - 1 ? ordered[n]!.startMs <= stop : ordered[n]!.startMs < stop); n++) {
@@ -73,7 +87,11 @@ export function captionTitleExcerpt(cues: readonly { startMs: number; text: stri
       if (n > at && text === ordered[n - 1]!.text) continue;
       excerpt += (excerpt ? ' ' : '') + text;
       const limit = starts.length === 1 ? TITLE_EXCERPT_MAX : i === 0 ? 1396 : 400;
-      if (excerpt.length >= limit) return excerpt.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+      if (excerpt.length >= limit) {
+        const clipped = excerpt.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+        const wordEnd = clipped.lastIndexOf(' ');
+        return excerpt[limit] && /\S/u.test(excerpt[limit]!) && wordEnd >= limit * 0.8 ? clipped.slice(0, wordEnd) : clipped;
+      }
     }
     return excerpt;
   });

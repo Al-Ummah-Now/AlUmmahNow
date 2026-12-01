@@ -127,8 +127,8 @@ async function handleCaptionTitle(c: AppContext, videoId: string, userId: string
 			return apiError(c, 404, 'feature_off', { feature: 'inlineTranslate' });
 		}
 		if (action === 'read') return c.json({ success: true, data: { ready: await hasTitleCaptions(subtitles, videoId) } });
-		const source = await titleCaptionSource(subtitles, videoId);
-		const suggestion = await suggestCaptionTitle(env, ownerId, source);
+		const { excerpt, hasCaptions } = await titleCaptionSource(subtitles, videoId);
+		const suggestion = await suggestCaptionTitle(env, ownerId, excerpt, { hasCaptions });
 		const savedAnswer = await saveVideoTitleSuggestion(subtitles, videoId, suggestion);
 		if ('dismissed' in savedAnswer) return apiError(c, 409, 'title_suggestion_dismissed');
 		return c.json({ success: true, data: savedAnswer.suggestion });

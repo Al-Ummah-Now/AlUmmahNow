@@ -21,8 +21,9 @@ import {
   SITE_COPY_RULES,
   TITLE_EXCERPT_MAX,
   TITLE_OUTPUT_TOKENS,
-  parseTitleSuggestion,
-  looksLikeMushafText,
+  cleanTitleExcerpt,
+  titleExcerptIssue,
+  type TitleSuggestion,
   INLINE_TRANSLATE_MODELS,
   MessageType,
   braceSpans,
@@ -47,6 +48,7 @@ import { loadQuranIndex } from '../quran/review-matcher';
 import { assertRealAiAllowed, chatText, tokenUsage, ProviderError, type Usage } from '../review/provider';
 import { translatorFor, type Translator, type TranslatorEnv } from './translator';
 import { translateAdminFieldsWithBudget } from './admin-fields';
+import { checkGeneratedTitle, readTitleAnswer } from './title-answer';
 
 export const INLINE_FEATURE = 'inline_translate';
 const LANGUAGE = /^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/;
@@ -60,6 +62,10 @@ export interface InlineTranslateEnv extends ErrorReporterEnv, TranslatorEnv {
 }
 
 export class BudgetSpent extends Error {}
+
+class TranslationChecksFailed extends ProviderError {
+  constructor(readonly reason: string) { super(`translation failed its checks: ${reason}`, true); }
+}
 
 const toArabicDigits = (s: string) => s.replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]!);
 
@@ -126,7 +132,7 @@ export async function translateItems(
       last = (checked as Extract<typeof checked, { ok: false }>).reason;
       logger.warn('[Translate] Inline translation failed its check', { model: m, reason: last });
     }
-    if (provider === 'none') throw new ProviderError(`translation failed its checks: ${last}`, true);
+    if (provider === 'none') throw new TranslationChecksFailed(last);
   }
   const arabic = req.to.startsWith('ar');
   return {
@@ -195,7 +201,7 @@ export function parseInternalTranslate(body: unknown): InternalTranslateRequest 
   if (typeof b.dailyBudgetUsd !== 'number' || b.dailyBudgetUsd < 0) return null;
   if (b.mode !== undefined && b.mode !== 'admin_field' && b.mode !== 'title_suggestion') return null;
   if (b.mode === 'title_suggestion' && (b.items.length !== 2 || b.items[0]?.id !== 'ar' ||
-    !b.items[0].text.trim() || b.items[0].text.length > TITLE_EXCERPT_MAX || b.items[1]?.id !== 'en' || b.items[1].text !== '')) return null;
+    b.items[1]?.id !== 'en' || b.items[1].text !== '')) return null;
   // Staff-set fields: English ↔ Arabic on Workers AI only
   if (b.mode === 'admin_field' && (!['en', 'ar'].includes(b.from) || !['en', 'ar'].includes(b.to))) return null;
   return {
@@ -221,48 +227,122 @@ const TITLE_PROMPT = [
   'Return only a JSON object with two strings, ar and en, each at most 160 characters. Use Arabic script for Arabic.',
 ].join('\n');
 
-async function suggestTitleWithBudget(env: InlineTranslateEnv, req: InternalTranslateRequest, logger: Logger): Promise<InternalTranslateResponse> {
-  const text = req.items[0]!.text;
+const TITLE_RETRY_PROMPT = `${TITLE_PROMPT}
+Start with { and end with }. Use exactly the keys "ar" and "en". Do not use Markdown, explanations, quotations, or placeholders. Keep each title under 90 characters.`;
+
+class CaptionTitleError extends Error {
+  constructor(readonly status: number, readonly code: string) { super(code); }
+}
+
+async function suggestTitleWithBudget(
+  env: InlineTranslateEnv, req: InternalTranslateRequest, logger: Logger, ctx?: ExecutionContextLike,
+): Promise<InternalTranslateResponse> {
+  const source = req.items[0]!.text;
   const model = INLINE_TRANSLATE_MODELS.primary;
   const fixture = env.TRANSLATION_PROVIDER === 'fixture';
-  if (!fixture) assertRealAiAllowed(env);
-  if (!fixture && !env.AI) throw new Error('Workers AI unavailable');
-  const content = JSON.stringify({ transcript: text });
-  const bytes = new TextEncoder().encode(TITLE_PROMPT + content).length;
-  const inputLimit = bytes + 128;
-  const reserve = neuronsFor(model, inputLimit, TITLE_OUTPUT_TOKENS);
-  const now = Date.now();
-  if (!(await reserveBudget(env.REPORTS_DB, req.dailyBudgetUsd / USD_PER_NEURON, reserve, now, INLINE_FEATURE))) throw new BudgetSpent();
-  let spent = 0;
-  try {
-    let result: unknown;
-    if (fixture) {
-      result = { response: '{"ar":"شرح كتاب الزكاة","en":"Explanation of the Book of Zakah"}' };
-    } else {
-      spent = reserve;
-      const gateway = env.AI_GATEWAY_ID;
-      result = await env.AI!.run(model, {
-        messages: [{ role: 'system', content: TITLE_PROMPT }, { role: 'user', content }],
-        max_tokens: TITLE_OUTPUT_TOKENS,
-        chat_template_kwargs: { enable_thinking: false },
-        temperature: 0.1,
-      }, gateway ? { gateway: { id: gateway } } : undefined);
-      const usage = tokenUsage(result);
-      spent = await recordUsage(env.REPORTS_DB, logger, {
-        model, inputTokens: usage.in || inputLimit, outputTokens: usage.out || TITLE_OUTPUT_TOKENS,
-        surface: 'caption-title-suggest', feature: INLINE_FEATURE,
-      }, now);
-    }
-    const answer = chatText(result);
-    const value = typeof answer === 'string' ? JSON.parse(answer.trim().replace(/^```(?:json)?\s*|\s*```$/g, '')) : answer;
-    const pair = parseTitleSuggestion(value);
-    if (!pair || looksLikeMushafText(pair.ar)) throw new Error('Invalid caption title response');
-    return { items: [{ id: 'ar', text: pair.ar }, { id: 'en', text: pair.en }], provider: fixture ? 'fixture' : 'workers-ai', model: fixture ? 'fixture/title' : model, usd: spent * USD_PER_NEURON };
-  } catch {
-    throw new Error('Title suggestion failed');
-  } finally {
-    await settleBudget(env.REPORTS_DB, reserve, spent, now, INLINE_FEATURE);
+  const fail = (reason: string, attempt: number, outLen = 0) =>
+    logger.warn('[Translate] Caption title attempt failed', { reason, srcLen: source.length, outLen, model, attempt });
+  const text = source.length > TITLE_EXCERPT_MAX ? '' : cleanTitleExcerpt(source);
+  const issue = source.length > TITLE_EXCERPT_MAX ? 'too_long' : titleExcerptIssue(text);
+  if (issue) {
+    fail(issue, 0);
+    if (issue === 'too_long') throw new CaptionTitleError(400, 'invalid_excerpt');
+    throw new CaptionTitleError(409, source.trim() ? 'captions_no_speech' : 'captions_unavailable');
   }
+  const ai = env.AI;
+  if (!fixture) {
+    assertRealAiAllowed(env);
+    if (!ai) {
+      fail('provider_unavailable', 0);
+      throw new CaptionTitleError(502, 'translation_failed');
+    }
+  }
+  const content = JSON.stringify({ transcript: text });
+  let usd = 0;
+  let translationUnavailable = false;
+  const response = ({ ar, en }: TitleSuggestion): InternalTranslateResponse => ({
+    items: [{ id: 'ar', text: ar }, { id: 'en', text: en }],
+    provider: fixture ? 'fixture' : 'workers-ai', model: fixture ? 'fixture/title' : model, usd,
+  });
+
+  for (const [index, prompt] of [TITLE_PROMPT, TITLE_RETRY_PROMPT].entries()) {
+    const attempt = index + 1;
+    const outputTokens = attempt === 1 ? TITLE_OUTPUT_TOKENS : TITLE_OUTPUT_TOKENS * 2;
+    const inputLimit = new TextEncoder().encode(prompt + content).length + 128;
+    const reserve = neuronsFor(model, inputLimit, outputTokens);
+    const now = Date.now();
+    if (!(await reserveBudget(env.REPORTS_DB, req.dailyBudgetUsd / USD_PER_NEURON, reserve, now, INLINE_FEATURE))) {
+      fail('budget_spent', attempt);
+      throw new BudgetSpent();
+    }
+    let spent = 0;
+    let result: unknown;
+    try {
+      if (fixture) {
+        result = { response: { ar: 'شرح كتاب الزكاة', en: 'Explanation of the Book of Zakah' } };
+      } else {
+        spent = reserve;
+        const gateway = env.AI_GATEWAY_ID;
+        try {
+          result = await ai!.run(model, {
+            messages: [{ role: 'system', content: prompt }, { role: 'user', content }],
+            max_tokens: outputTokens,
+            chat_template_kwargs: { enable_thinking: false },
+            temperature: attempt === 1 ? 0.1 : 0,
+          }, gateway ? { gateway: { id: gateway } } : undefined);
+        } catch {
+          fail('provider_error', attempt);
+          throw new CaptionTitleError(502, 'translation_failed');
+        }
+        const usage = tokenUsage(result);
+        spent = await recordUsage(env.REPORTS_DB, logger, {
+          model, inputTokens: usage.in || inputLimit, outputTokens: usage.out || outputTokens,
+          surface: 'caption-title-suggest', feature: INLINE_FEATURE,
+        }, now);
+        usd += spent * USD_PER_NEURON;
+      }
+    } finally {
+      await settleBudget(env.REPORTS_DB, reserve, spent, now, INLINE_FEATURE);
+    }
+
+    const answer = chatText(result);
+    const outLen = typeof answer === 'string' ? answer.length : JSON.stringify(answer)?.length ?? 0;
+    if ((result as { choices?: Array<{ finish_reason?: string }> } | null)?.choices?.[0]?.finish_reason === 'length') {
+      fail('output_truncated', attempt, outLen);
+      continue;
+    }
+    const checked = readTitleAnswer(answer);
+    const { ar, en } = checked;
+    if (checked.reason === undefined) return response({ ar: checked.ar, en: checked.en });
+    fail(checked.reason, attempt, outLen);
+
+    const title = ar ?? en;
+    if (!title) continue;
+    const from = ar ? 'ar' : 'en';
+    const to = ar ? 'en' : 'ar';
+    try {
+      const translated = await translateWithBudget(env, {
+        from, to, provider: req.provider, dailyBudgetUsd: req.dailyBudgetUsd, items: [{ id: to, text: title }],
+      }, logger, ctx);
+      const translatedTitle = checkGeneratedTitle(translated.items[0]?.text, to);
+      if (translatedTitle.text) return response(ar ? { ar, en: translatedTitle.text } : { ar: translatedTitle.text, en: en! });
+      fail(`fallback_validation:${translatedTitle.reason}`, attempt, translated.items[0]?.text.length ?? 0);
+    } catch (error) {
+      if (error instanceof BudgetSpent) {
+        fail('budget_spent', attempt);
+        throw error;
+      }
+      if (error instanceof TranslationChecksFailed) {
+        fail(`fallback_validation:${error.reason}`, attempt);
+      } else {
+        fail('fallback_translation_failed', attempt);
+        translationUnavailable = true;
+      }
+    }
+  }
+  throw translationUnavailable
+    ? new CaptionTitleError(502, 'translation_failed')
+    : new CaptionTitleError(422, 'title_suggestion_unusable');
 }
 
 /** POST /internal/translate (the caller is checked by index.ts). */
@@ -273,13 +353,20 @@ export async function handleInternalTranslate(request: Request, env: InlineTrans
   if (!req) return json({ error: 'invalid_request' }, 400);
   const startedAt = Date.now();
   try {
-    const result = req.mode === 'title_suggestion' ? await suggestTitleWithBudget(env, req, logger)
+    const result = req.mode === 'title_suggestion' ? await suggestTitleWithBudget(env, req, logger, ctx)
       : req.mode === 'admin_field' ? await translateAdminFieldsWithBudget(env, req, logger, ctx)
       : await translateWithBudget(env, req, logger, ctx);
     logger.request({ method: 'POST', route: '/internal/translate', status: 200, durationMs: Date.now() - startedAt, items: req.items.length, provider: result.provider, model: result.model, mode: req.mode ?? 'inline' });
     return json(result);
   } catch (error) {
     if (error instanceof BudgetSpent) return json({ error: 'budget_spent' }, 503);
+    if (error instanceof CaptionTitleError) return json({ error: error.code }, error.status);
+    if (req.mode === 'title_suggestion') {
+      logger.error('[Translate] Caption title request failed', {
+        reason: 'internal_error', srcLen: req.items[0]!.text.length, outLen: 0, model: INLINE_TRANSLATE_MODELS.primary, attempt: 0,
+      });
+      return json({ error: 'translation_failed' }, 502);
+    }
     logger.error('[Translate] Inline translation failed', { error: error instanceof Error ? error.message : String(error) });
     return json({ error: 'translation_failed' }, 502);
   }
