@@ -1,5 +1,5 @@
 import { IndexUnavailableError } from './search/index-unavailable';
-import { isInternalVideoKey, withStorageRetry } from '@al-ummah/shared-types';
+import { isInternalVideoKey, isTransientStorageError, TransientStorageError, withStorageRetry } from '@al-ummah/shared-types';
 import { logger } from './logger';
 
 
@@ -13,6 +13,13 @@ export const DEFAULT_CAS_ATTEMPTS = 10;
 
 /** Two more tries of a read, about 100 and 200 ms apart. Writes are not retried here: their outcome may be unknown. */
 const READ_RETRY = { retries: 2, baseDelayMs: 100 };
+
+/**
+ * `updateObject({ retryTransientWrites: true })`: a conditional put that fails transiently (R2 10001 internal
+ * error, 10043 unavailable, 10058 rate) is tried again after about 200, 400 and 800 ms (jittered). It re-reads
+ * first, so a put that did land is seen; only for `mutate`s that are idempotent on their own result.
+ */
+export const WRITE_RETRY = { retries: 3, baseDelayMs: 200 };
 
 /** R2 precondition that only lets a put through when the key does not exist. */
 export const CREATE_ONLY: R2Conditional = { etagDoesNotMatch: '*' };
@@ -152,19 +159,32 @@ class R2Repository<T> {
   async updateObject(
     id: string,
     mutate: (data: T) => boolean | void,
-    opts: { maxAttempts?: number; initial?: () => T } = {},
+    opts: { maxAttempts?: number; initial?: () => T; retryTransientWrites?: boolean } = {},
   ): Promise<T | null> {
     if (this.foreign(id)) return null;
     const maxAttempts = opts.maxAttempts ?? DEFAULT_CAS_ATTEMPTS;
+    let transientWrites = 0;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const object = await withStorageRetry('get', () => this.bucket.get(id), READ_RETRY);
       if (!object && !opts.initial) return null;
       const data = object ? await object.json<T>() : opts.initial!();
       if (mutate(data) === false) return data;
-      const written = await this.bucket.put(id, JSON.stringify(data), {
-        httpMetadata: { contentType: 'application/json' },
-        onlyIf: object ? { etagMatches: object.etag } : CREATE_ONLY,
-      });
+      let written: R2Object | null;
+      try {
+        written = await this.bucket.put(id, JSON.stringify(data), {
+          httpMetadata: { contentType: 'application/json' },
+          onlyIf: object ? { etagMatches: object.etag } : CREATE_ONLY,
+        });
+      } catch (error) {
+        if (!opts.retryTransientWrites || !isTransientStorageError(error) || error instanceof TransientStorageError) throw error;
+        if (transientWrites >= WRITE_RETRY.retries) throw new TransientStorageError('put', error, transientWrites + 1);
+        logger.warn('[R2Repository] Write failed transiently, retrying', { id, attempt: transientWrites + 1, error: error instanceof Error ? error.message : String(error) });
+        await new Promise((resolve) => setTimeout(resolve, WRITE_RETRY.baseDelayMs * 2 ** transientWrites * (0.5 + Math.random())));
+        transientWrites++;
+        // Not a lost race: the round does not count against maxAttempts
+        attempt--;
+        continue;
+      }
       if (written) return data;
       logger.warn('[R2Repository] Concurrent update, retrying', { id, attempt });
       if (attempt < maxAttempts) await casBackoff(attempt);
