@@ -2822,6 +2822,21 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'images.index-owners': (env, job) => backfillImageOwnersStep(env as never, job.params as never),
 	// R2 transcode troubleshooting (lib/media/troubleshoot.ts), videos admin → Delivery
 	'media.transcode-retry': (env, job) => runTranscodeAction(env as never, job),
+	// Retry processing of every video in one filter (lib/processing/retry.ts), Media pipeline › Processing
+	'processing.retry-all': async (env, job) => {
+		const [{ runProcessingRetryAllStep }, { loadProcessingCandidates }] = await Promise.all([import('../processing/retry'), import('../../endpoints/video/processingInternal')]);
+		return runProcessingRetryAllStep(env as never, job, async (e, filter, max) => {
+			const ids: string[] = [];
+			let offset = 0;
+			while (ids.length < max) {
+				const page = await loadProcessingCandidates(e, filter, Math.min(200, max - ids.length), undefined, offset);
+				ids.push(...page.items.map((v) => v.id));
+				if (page.next === null || page.next <= offset) break;
+				offset = page.next;
+			}
+			return [...new Set(ids)].slice(0, max);
+		});
+	},
 	'media.transcode-cancel': (env, job) => runTranscodeAction(env as never, job),
 	// Payments (lib/billing/service.ts): webhooks, price sync, cancels, refunds, reconciles
 	'billing.webhook': (env, job) => runWebhookJob(env as never, job),

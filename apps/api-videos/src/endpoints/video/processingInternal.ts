@@ -14,7 +14,10 @@
  *                                          kind video|channel|profile (ownership) or search:<entity> (search table)
  *   POST /internal/processing/index-repairs/retry  { entity?, id? } → failed per-object repairs back to pending (all when omitted)
  *   POST /internal/processing/sync         { ids: string[], dryRun?: boolean } (apply = queue the check now)
- *   POST /internal/processing/retry        { ids: string[] }
+ *   POST /internal/processing/retry        { ids: string[] } → one outcome per video (lib/processing/retry.ts): the R2
+ *                                          transcode queued again, Bunny checked again, or why nothing can be retried
+ *   POST /internal/processing/retry-all    { filter, actorId } → queued admin job 'processing.retry-all' (202)
+ *   GET  /internal/processing/counts       videos per filter (the Processing page's chips) and failures in the last 24 h
  *   POST /internal/processing/mark-failed  { ids: string[], reason?: string }
  */
 
@@ -38,7 +41,7 @@ import {
 import { announceAndRecordProcessingResult, pendingProcessingResult } from '../../lib/notification-events';
 import { createJob, getJob, listJobs, retryJob, type JobEnv } from '../../lib/admin/jobs';
 import { THUMBNAIL_REPAIR_JOB, THUMBNAIL_REPAIR_TARGET, isStillFlagged, latestFlagged, type FlaggedThumbnails } from '../../lib/thumbnail/repair';
-import { isSourceChanged, SOURCE_CHANGED_REASON } from '../../lib/media/source-changed';
+import { PROCESSING_RETRY_TARGET, planFor, retryVideo, type RetryEnv, type RetryVideo as RetryVideoRecord } from '../../lib/processing/retry';
 import { isOwnershipComplete, keysetArms, readOwnershipDrift } from '../../lib/search/ownership';
 import { isOwnershipKind, ownershipRebuildJobs, startOwnershipRebuild, type OwnershipRebuildEnv } from '../../lib/search/ownershipRebuild';
 import { isSearchEntity, readSearchDrift, searchReconcileJobs, startSearchReconcile, type SearchReconcileEnv } from '../../lib/search/backfill';
@@ -81,6 +84,8 @@ const LISTED = {
 	processing: { states: [...PROCESSING_STATUSES] },
 	failed: { states: ['failed'], r2Failed: true },
 	r2_failed: { states: [], r2Failed: true },
+	transcoding: { states: [] },
+	queued: { states: [] },
 	stalled: { states: [...PROCESSING_STATUSES], oldest: true },
 	needs_reupload: { states: [...NON_READY_STATUSES] },
 	all: { states: [], all: true },
@@ -106,14 +111,22 @@ interface HealthVideo {
 	processingAnnounced?: 'ready' | 'failed';
 	/** Removed by the upload reaper (Stale uploads view) */
 	abandoned?: unknown;
-	r2?: { status: string };
+	r2?: { status: string; progress?: number; queuedAt?: string; startedAt?: string; failedAt?: string; jobId?: string };
 }
+
+/** Filters chosen by the video's R2 transcode (media_jobs status), not by its upload state */
+const JOB_LISTED: Partial<Record<keyof typeof LISTED, 'failed' | 'queued' | 'transcoding'>> = { r2_failed: 'failed', transcoding: 'transcoding', queued: 'queued' };
+
+/** The filters the Processing page counts (its chips) */
+export const COUNTED_FILTERS = ['stuck', 'transcoding', 'queued', 'stalled', 'failed', 'needs_reupload', 'flagged'] as const;
+/** Most records one count reads (stays under Workers' subrequest limit); past it the counts say partial */
+export const PROCESSING_COUNT_SCAN_CAP = 600;
 
 const Ids = z.array(z.string().regex(/^[A-Za-z0-9-]{8,64}$/)).min(1).max(MAX_IDS).transform((ids) => [...new Set(ids)]);
 const Limit = z.object({ limit: IntegerQuery.optional() });
 const ErrorsQuery = Limit.extend({ deadLetterOffset: IntegerQuery.optional() });
 const VideoQuery = Limit.extend({
-	status: z.enum(['all', 'stuck', 'processing', 'failed', 'r2_failed', 'stalled', 'needs_reupload', 'flagged', 'errors']).optional(),
+	status: z.enum(['all', 'stuck', 'processing', 'failed', 'r2_failed', 'transcoding', 'queued', 'stalled', 'needs_reupload', 'flagged', 'errors']).optional(),
 	channelId: RecordId.optional(), bunny: z.enum(['0', '1']).optional(), offset: IntegerQuery.optional(),
 });
 const Sync = z.object({ ids: Ids, dryRun: z.boolean().optional() });
@@ -125,6 +138,7 @@ const RepairTarget = z.union([
 ]);
 const MarkFailed = z.object({ ids: Ids, reason: z.string().max(300).optional() });
 const Retry = z.object({ ids: Ids });
+const RetryAll = z.object({ filter: z.enum(['stuck', 'processing', 'failed', 'r2_failed', 'transcoding', 'queued', 'stalled', 'needs_reupload', 'flagged']), actorId: RecordId.optional() });
 
 function matches(video: HealthVideo, status: string): boolean {
 	if (video.isDeleted) return false;
@@ -141,6 +155,9 @@ function matches(video: HealthVideo, status: string): boolean {
 			return video.uploadStatus === 'failed' || r2Failed;
 		case 'r2_failed':
 			return r2Failed;
+		case 'transcoding':
+		case 'queued':
+			return video.r2?.status === status;
 		case 'stalled':
 			return notReady && video.processingIssue?.kind === 'stalled';
 		case 'needs_reupload':
@@ -251,14 +268,14 @@ function compareRows(a: CandidateRow, b: CandidateRow): number {
  * Read only failed jobs and look up each video by primary key, including playable videos.
  * The job index orders by job time, so only this subset is sorted by video creation time.
  */
-async function r2FailedRows(db: D1Database, limit: number, channelId?: string): Promise<CandidateRow[]> {
+async function r2JobRows(db: D1Database, jobStatus: 'failed' | 'queued' | 'transcoding', limit: number, channelId?: string): Promise<CandidateRow[]> {
 	const { results } = await db.prepare(
 		`SELECT v.id, COALESCE(v.created_at, 0) AS created_at
 		FROM media_jobs j INDEXED BY idx_media_jobs_status
 		CROSS JOIN ${OWNERSHIP_TABLE} v ON v.kind = 'video' AND v.id = j.video_id
-		WHERE j.status = 'failed' AND v.is_deleted = 0${channelId ? ' AND v.channel_id = ?' : ''}
+		WHERE j.status = ? AND v.is_deleted = 0${channelId ? ' AND v.channel_id = ?' : ''}
 		ORDER BY COALESCE(v.created_at, 0) DESC, v.id DESC LIMIT ?`,
-	).bind(...(channelId ? [channelId, limit] : [limit])).all<CandidateRow>();
+	).bind(jobStatus, ...(channelId ? [channelId, limit] : [limit])).all<CandidateRow>();
 	return results ?? [];
 }
 
@@ -281,7 +298,8 @@ async function loadIndexedCandidates(
 ): Promise<CandidatePage> {
 	const of: VideoStates = LISTED[status];
 	const compare = of.oldest ? compareRows : (a: CandidateRow, b: CandidateRow) => compareRows(b, a);
-	const r2Rows = of.r2Failed ? await r2FailedRows(db, from + budget + 1, channelId) : [];
+	const jobStatus = JOB_LISTED[status] ?? (of.r2Failed ? 'failed' : undefined);
+	const r2Rows = jobStatus ? await r2JobRows(db, jobStatus, from + budget + 1, channelId) : [];
 	const filterByIssue = status === 'stalled' || status === 'needs_reupload' || status === 'flagged';
 	const batchSize = filterByIssue ? Math.min(Math.max(limit, 100), 200) : limit;
 	const items: HealthVideo[] = [];
@@ -318,7 +336,7 @@ async function loadIndexedCandidates(
 	return { items, scanned, truncated: true, next: at };
 }
 
-async function loadProcessingCandidates(
+export async function loadProcessingCandidates(
 	env: ProcessingEnv,
 	status: string,
 	limit: number,
@@ -330,7 +348,7 @@ async function loadProcessingCandidates(
 	if (db) {
 		try {
 			// R2-only failures are selected by media_jobs, independently of the upload-status index.
-			if (status === 'r2_failed' || await isOwnershipComplete(db, 'video')) {
+			if (JOB_LISTED[filter] || await isOwnershipComplete(db, 'video')) {
 				const read = (of: keyof typeof LISTED, count: number, offset: number, budget: number) =>
 					loadIndexedCandidates(db, env.videos, of, count, channelId, offset, budget);
 				if (status !== 'errors') return await read(filter, limit, from, PROCESSING_INDEX_SCAN_CAP);
@@ -372,6 +390,56 @@ async function loadProcessingCandidates(
 		return of.oldest ? compareRows(row(a), row(b)) : compareRows(row(b), row(a));
 	});
 	return { items: items.slice(from, from + limit), scanned, truncated: !!cursor, next: items.length > from + limit ? from + limit : null };
+}
+
+export interface ProcessingCounts {
+	counts: Record<(typeof COUNTED_FILTERS)[number], number>;
+	/** Videos whose upload or R2 transcode failed in the last 24 hours */
+	failedLast24h: number;
+	/** More videos than one count reads: the numbers are lower bounds */
+	partial: boolean;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The ids a count looks at: every unfinished video, and every one whose transcode is queued, running or failed. */
+async function countCandidateIds(env: ProcessingEnv, cap: number): Promise<{ ids: string[]; partial: boolean } | null> {
+	const db = env.SEARCH_DB;
+	if (!db) return null;
+	const { results } = await db.prepare(
+		`SELECT id FROM ${OWNERSHIP_TABLE} INDEXED BY idx_content_ownership_unfinished WHERE kind = 'video' AND is_deleted = 0 AND upload_status <> 'ready' AND upload_status IN ('initiated', 'uploading', 'processing', 'failed')
+		UNION SELECT v.id FROM media_jobs j INDEXED BY idx_media_jobs_status CROSS JOIN ${OWNERSHIP_TABLE} v ON v.kind = 'video' AND v.id = j.video_id
+		WHERE j.status IN ('failed', 'queued', 'transcoding') AND v.is_deleted = 0 LIMIT ?`,
+	).bind(cap + 1).all<{ id: string }>();
+	const ids = (results ?? []).map((r) => r.id);
+	return { ids: ids.slice(0, cap), partial: ids.length > cap };
+}
+
+/** Videos per filter of the Processing page, and the failures of the last day. */
+export async function countProcessing(env: ProcessingEnv, now: number): Promise<ProcessingCounts> {
+	let videos: HealthVideo[];
+	let partial = false;
+	const candidates: { ids: string[]; partial: boolean } | null = await countCandidateIds(env, PROCESSING_COUNT_SCAN_CAP).catch((error: unknown) => {
+		logger.warn('[ProcessingAdmin] Count index read failed; counting from a bounded scan', { error: error instanceof Error ? error.message : String(error) });
+		return null;
+	});
+	if (candidates) {
+		partial = candidates.partial;
+		videos = (await mapLimited(candidates.ids, PROCESSING_R2_CONCURRENCY, (id: string) => readHealthVideo(env.videos, id))).filter((v): v is HealthVideo => !!v?.id);
+	} else {
+		const page = await loadProcessingCandidates(env, 'stuck', 500);
+		videos = page.items;
+		partial = page.truncated || page.next !== null;
+	}
+	const counts = Object.fromEntries(COUNTED_FILTERS.map((f) => [f, 0])) as ProcessingCounts['counts'];
+	let failedLast24h = 0;
+	for (const video of videos) {
+		for (const filter of COUNTED_FILTERS) if (matches(video, filter)) counts[filter]++;
+		const r2At = video.r2?.status === 'failed' ? Date.parse(video.r2.failedAt ?? '') : NaN;
+		const uploadAt = video.uploadStatus === 'failed' ? Date.parse(video.processingIssue?.at ?? video.dateModified ?? '') : NaN;
+		if ([r2At, uploadAt].some((t) => Number.isFinite(t) && now - t <= DAY_MS)) failedLast24h++;
+	}
+	return { counts, failedLast24h, partial };
 }
 
 /** Failed thumbnail repair runs, for the Errors page (an unreadable jobs table is logged, not fatal). */
@@ -494,6 +562,7 @@ export function createProcessingInternalRouter() {
 					}
 				})
 			: null;
+		const now = Date.now();
 		const rows = page.map((video, index) => {
 			const bunny = liveBunny && index < liveBunny.length ? liveBunny[index] : storedBunnyView(video);
 			return {
@@ -508,6 +577,12 @@ export function createProcessingInternalRouter() {
 				availableResolutions: video.availableResolutions ?? [],
 				thumbnailUrl: video.thumbnailUrl,
 				r2Status: video.r2?.status ?? null,
+				// The transcode's own times and progress: the page says "Transcoding 62%", "Queued for 12 min"
+				r2: video.r2
+					? { status: video.r2.status, progress: video.r2.progress ?? null, queuedAt: video.r2.queuedAt ?? null, startedAt: video.r2.startedAt ?? null, failedAt: video.r2.failedAt ?? null }
+					: null,
+				// What Retry processing would do for it now (shared-types planProcessingRetry)
+				retryPlan: planFor(video as RetryVideoRecord, now),
 				processingIssue: video.processingIssue ?? null,
 				processingCheck: video.processingCheck ?? null,
 				...(bunny !== undefined ? { bunny } : {}),
@@ -677,38 +752,29 @@ export function createProcessingInternalRouter() {
 		return c.json({ success: true, result });
 	});
 
+	// Each video redoes what is stuck on its own path, or says why it cannot (lib/processing/retry.ts)
 	app.post('/retry', async (c) => {
 		const parsed = Retry.safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success) return c.json({ success: false, error: 'Invalid video ids' }, 400);
-		const { ids } = parsed.data;
+		const env = c.env as unknown as RetryEnv;
 		const results = [];
-		for (const id of ids) {
-			try {
-				// Clear a stalled/failed flag so the loop decides again from Bunny's state
-				let changed = false;
-				await new R2Repository<HealthVideo>(c.env.videos).updateObject(id, (fresh) => {
-					changed = isSourceChanged(fresh);
-					if (changed) return false;
-					if (!fresh.processingIssue && fresh.uploadStatus !== 'failed') return false;
-					delete fresh.processingIssue;
-					if (fresh.uploadStatus === 'failed') {
-						fresh.uploadStatus = 'processing';
-						// The retried attempt gets its own "ready" / "failed" announcement
-						delete fresh.processingAnnounced;
-					}
-					return true;
-				});
-				if (changed) {
-					results.push({ videoId: id, started: false, why: SOURCE_CHANGED_REASON });
-					continue;
-				}
-				results.push({ videoId: id, ...(await startProcessingLoop(c.env, id, { reason: 'admin-retry', force: true, initialDelaySeconds: 0 })) });
-			} catch (error) {
-				results.push({ videoId: id, started: false, why: error instanceof Error ? error.message : String(error) });
-			}
-		}
+		for (const id of parsed.data.ids) results.push(await retryVideo(env, id));
+		logger.info('[ProcessingAdmin] Retry processing', { count: results.length, outcomes: results.map((r) => r.outcome).join(',') });
 		return c.json({ success: true, result: { results } });
 	});
+
+	// Retry all in a filter: a queued admin job (collects the ids, then retries 20 per step)
+	app.post('/retry-all', async (c) => {
+		const parsed = RetryAll.safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'invalid_request', { error: 'Invalid retry options' });
+		const { filter, actorId = 'admin' } = parsed.data;
+		const job = await createJob(c.env as unknown as JobEnv, { kind: 'processing.retry-all', targetKind: 'video', targetId: PROCESSING_RETRY_TARGET, params: { filter }, actorId });
+		logger.info('[ProcessingAdmin] Retry all queued', { jobId: job.id, filter });
+		return c.json({ success: true, result: { job } }, 202);
+	});
+
+	// The chips' counts: every unfinished or transcoding video's record, once, against each filter
+	app.get('/counts', async (c) => c.json({ success: true, result: await countProcessing(c.env, Date.now()) }));
 
 	app.post('/mark-failed', async (c) => {
 		const parsed = MarkFailed.safeParse(await c.req.json().catch(() => null));
