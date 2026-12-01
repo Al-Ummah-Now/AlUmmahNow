@@ -155,8 +155,9 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
                     <div className="min-w-0">
                       <p className="text-sm text-fg break-words" style={{ textAlign: start }}>
                         {causeReason.text}
-                        <Sep locale={locale} />
-                        <Link href={groupItemsHref(group.id, causeId)} className={`${linkClass} font-medium whitespace-nowrap`} aria-current={selected ? 'true' : undefined} data-testid="group-cause-link">
+                      </p>
+                      <p className="text-sm mt-1" style={{ textAlign: start }}>
+                        <Link href={groupItemsHref(group.id, causeId)} className={`${linkClass} font-medium`} aria-current={selected ? 'true' : undefined} data-testid="group-cause-link">
                           {t('errorsPage.causeAffected', { count: cause.items })}
                         </Link>
                       </p>
