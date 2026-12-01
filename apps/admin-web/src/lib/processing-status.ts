@@ -104,7 +104,8 @@ export function processingState(t: Translator, { row, job, failure, now, duratio
     if (r2.status === 'transcoding') {
       return make('transcoding', typeof r2.progress === 'number' ? t('processing.stateTranscoding', { percent: percent(r2.progress) }) : t('processing.stateTranscodingStarted'));
     }
-    return make('queued', waited === null ? t('processing.stateQueuedNow') : t('processing.stateQueued', { duration: duration(Math.round(waited / 1000)) }));
+    // Under a minute it is just "Queued", never "Queued for 0 seconds"
+    return make('queued', waited === null || waited < 60_000 ? t('processing.stateQueuedNow') : t('processing.stateQueued', { duration: duration(Math.round(waited / 1000)) }));
   }
   if (issue?.kind === 'stalled') return make('stalled', t('processing.stateStalled'), null, issue.at);
 

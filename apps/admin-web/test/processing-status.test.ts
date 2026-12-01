@@ -34,6 +34,7 @@ describe('processing status in words', () => {
     assert.equal(state('en', row({ uploadStatus: 'uploading' })).label, 'Uploading');
     assert.equal(state('en', row({ uploadStatus: 'processing', r2: r2('transcoding', { progress: 0.62 }) })).label, 'Transcoding 62%');
     assert.equal(state('en', row({ uploadStatus: 'processing', r2: r2('queued', { queuedAt: ago(12) }) })).label, 'Queued for 12 min');
+    assert.equal(state('en', row({ uploadStatus: 'processing', r2: r2('queued', { queuedAt: new Date(NOW - 5_000).toISOString() }) })).label, 'Queued');
     const stalled = state('en', row({ uploadStatus: 'processing', r2: r2('queued', { queuedAt: ago(45) }) }));
     assert.equal(stalled.kind, 'stalled');
     assert.equal(stalled.since, ago(45));
