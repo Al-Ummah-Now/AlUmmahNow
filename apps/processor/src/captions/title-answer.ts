@@ -33,7 +33,7 @@ function titleFields(answer: unknown): Partial<Record<keyof TitleSuggestion, unk
   const language = text.match(label)?.[1]?.toLowerCase();
   const bare = (typeof parsed === 'string' ? parsed : text)
     .replace(label, '').replace(/^["“«]|["”»]$/g, '').replace(/^\*\*|\*\*$/g, '').trim();
-  if (!bare || /^(?:null|true|false|undefined)$/i.test(bare) || /[\r\n{}\[\]`]|[.!؟。]$/u.test(bare) ||
+  if (!bare || /^(?:null|true|false|undefined)$/i.test(bare) || /[\r\n{}[\]`]|[.!؟。]$/u.test(bare) ||
       /^(?:sorry\b|i\s+(?:can(?:not|'t|’t)|am unable)\b|no (?:title|transcript|captions)\b|عذرًا|لا (?:أستطيع|يمكنني|يوجد))/iu.test(bare)) return null;
   return language === 'arabic' || (language !== 'english' && /\p{Script=Arabic}/u.test(bare)) ? { ar: bare } : { en: bare };
 }
