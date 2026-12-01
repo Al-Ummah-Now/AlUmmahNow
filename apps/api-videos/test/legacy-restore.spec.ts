@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import adminRouter from '../src/routers/admin.router';
-import { handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
+import { getJob, handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
 import { ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
 import {
 	ADMIN_BACKUPS_UNBOUND_ERROR,
@@ -187,6 +187,20 @@ describe('restore legacy profile fields: run', () => {
 		const again = await call('POST', '/legacy-profiles/restore', { approved: [{ id: USR, legacyId: LEGACY, fields: ['firstNameLocalized.ar'] }] });
 		assert.equal(again.status, 409);
 		assert.equal(again.body.code, 'nothing_to_restore');
+	});
+
+	it('a step run again after its result was lost reports what it wrote, not a skip', async () => {
+		const { env, call, drain } = setup();
+		const plan = (await call('GET', '/legacy-profiles/plan')).body.result;
+		const { job } = (await call('POST', '/legacy-profiles/restore', { approved: [{ id: USR, legacyId: LEGACY, fields: plan.items[0].changes.map((c: any) => c.field) }] })).body.result;
+		const before = await getJob(env as never, job.id);
+		await drain();
+		const once = (await getJob(env as never, job.id))!.result;
+		const profile = stored(env, USR);
+		// The same step on the row as it was before it ran (a redelivery whose first run's result was never saved)
+		const again = await runLegacyRestore(env as never, before!);
+		assert.deepEqual(again, { done: true, result: once });
+		assert.deepEqual(stored(env, USR), profile, 'the profile is not written again');
 	});
 
 	it('an admin cannot approve a field the rules would not fill', () => {

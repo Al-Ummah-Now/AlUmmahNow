@@ -275,6 +275,11 @@ export async function repairVideoThumbnail(
 			delete fresh.thumbnailSizes;
 			fresh.dateModified = now.toISOString();
 			replaced = true;
+		} else if (fresh.thumbnailCheck?.runId === opts.runId && fresh.thumbnailCheck.outcome === 'replaced' && !opts.dryRun) {
+			// This run already replaced it (the step runs again after its result was lost): keep that record and its
+			// undo pointer (previousThumbnailUrl) instead of overwriting them with a check of the new frame
+			Object.assign(check, fresh.thumbnailCheck);
+			return false;
 		} else if (outcome === 'replaced') {
 			check.outcome = 'skipped';
 			check.reason = 'thumbnail changed while the job ran';

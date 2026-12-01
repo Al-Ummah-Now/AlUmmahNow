@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { formatBillingAmount, parseBillingAmount, SUPER_ADMIN_TIER_ASSIGNER } from '@al-ummah/shared-types';
 import { assignTier, readAssignment, saveTier } from '../src/lib/creatorTiers';
-import { handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
+import { getJob, handleAdminJobBatch, type JobMessage } from '../src/lib/admin/jobs';
 import { ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
 import { markCredential, readPrices, readProvider, savePrice, updateProvider } from '../src/lib/billing/config';
 import { Hono } from 'hono';
@@ -33,6 +33,8 @@ import {
 	soldTierIds,
 	queueCancel,
 	queueRefund,
+	runCancelJob,
+	runRefundJob,
 	receiveWebhook,
 	safeReturnPath,
 	startCheckout,
@@ -417,6 +419,44 @@ describe('cancel and refund', () => {
 		[p] = await userPayments(ctx.env, USER);
 		assert.deepEqual([p.status, p.refundedAmount], ['refunded', 500]);
 		await assert.rejects(queueRefund(ctx.env, payment.id, null, 'again', 'admin-1'), { code: 'billing_wrong_state' });
+	});
+
+	it('a cancel step that runs again does not cancel at the provider a second time', async () => {
+		const ctx = setup();
+		const sub = await subscribed(ctx);
+		const job = await cancelOwnSubscription(ctx.env, USER, sub.id);
+		const row = (await getJob(ctx.env as never, job.id))!;
+		let cancels = 0;
+		const real = fakeAdapter.cancelSubscription;
+		fakeAdapter.cancelSubscription = async (...args: Parameters<typeof real>) => (cancels++, real.apply(fakeAdapter, args));
+		try {
+			const once = await runCancelJob(ctx.env as never, row);
+			const after = (await userSubscriptions(ctx.env, USER))[0];
+			const again = await runCancelJob(ctx.env as never, row);
+			assert.deepEqual(again, once);
+			assert.equal(cancels, 1);
+			assert.deepEqual((await userSubscriptions(ctx.env, USER))[0], after);
+		} finally {
+			fakeAdapter.cancelSubscription = real;
+		}
+	});
+
+	it('a refund step that runs again (its acknowledgement lost, or re-queued after an account move) adds the refund once', async () => {
+		const ctx = setup();
+		await subscribed(ctx);
+		const [payment] = await userPayments(ctx.env, USER);
+		const job = await queueRefund(ctx.env, payment.id, 200, 'partial', 'admin-1');
+		const full = await getJob(ctx.env as never, job.id);
+		// The same step twice, as a redelivery of the same row would run it
+		await runRefundJob(ctx.env as never, full!);
+		await runRefundJob(ctx.env as never, full!);
+		let [p] = await userPayments(ctx.env, USER);
+		assert.deepEqual([p.status, p.refundedAmount], ['partially_refunded', 200]);
+		// Another refund job of the same amount is its own refund
+		const second = await queueRefund(ctx.env, payment.id, 200, 'another', 'admin-1');
+		await runRefundJob(ctx.env as never, (await getJob(ctx.env as never, second.id))!);
+		[p] = await userPayments(ctx.env, USER);
+		assert.deepEqual([p.status, p.refundedAmount], ['partially_refunded', 400]);
 	});
 });
 

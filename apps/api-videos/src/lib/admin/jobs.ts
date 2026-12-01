@@ -217,12 +217,15 @@ type StatusFields = Partial<{ status: AdminJobStatus; attempts: number; last_err
  * Writes the job's fields. The consumer's writes pass `unlessCancelled`: an admin's Cancel wins over a
  * delivery already in flight. Returns whether the row changed.
  */
-async function setStatus(env: JobEnv, job: JobRef, fields: StatusFields, opts: { unlessCancelled?: boolean; ifStatus?: AdminJobStatus } = {}): Promise<boolean> {
+async function setStatus(env: JobEnv, job: JobRef, fields: StatusFields, opts: { unlessCancelled?: boolean; ifStatus?: AdminJobStatus; ifUpdatedAt?: string } = {}): Promise<boolean> {
 	const entries = Object.entries(fields);
-	const condition = opts.ifStatus ? ' AND status = ?' : opts.unlessCancelled ? " AND status != 'cancelled'" : '';
+	const condition = (opts.ifStatus ? ' AND status = ?' : opts.unlessCancelled ? " AND status != 'cancelled'" : '') + (opts.ifUpdatedAt !== undefined ? ' AND updated_at = ?' : '');
+	// Every write moves updated_at forward, even within the same millisecond: deliveries with `ifUnmovedSince` and the
+	// claim below tell "moved on" by it, so it must never come back to a value a delivery carries
+	const at = now();
 	const out = await db(env)
-		.prepare(`UPDATE admin_jobs SET ${entries.map(([k]) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?${condition}`)
-		.bind(...entries.map(([, v]) => v), now(), job.id, ...(opts.ifStatus ? [opts.ifStatus] : []))
+		.prepare(`UPDATE admin_jobs SET ${entries.map(([k]) => `${k} = ?`).join(', ')}, updated_at = CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds') END WHERE id = ?${condition}`)
+		.bind(...entries.map(([, v]) => v), at, at, job.id, ...(opts.ifStatus ? [opts.ifStatus] : []), ...(opts.ifUpdatedAt !== undefined ? [opts.ifUpdatedAt] : []))
 		.run();
 	const changed = condition ? Number((out as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 1) > 0 : true;
 	// Never throws, gives up after a few seconds: a live update never fails or stalls the job
@@ -431,8 +434,10 @@ export async function handleAdminJobBatch(
 			msg.ack();
 			continue;
 		}
-		// Cancelled between the read and now: drop the delivery
-		if (!(await setStatus(env, job, { status: 'running', attempts: msg.attempts, next_run_at: null }, { unlessCancelled: true }))) {
+		// Cancelled between the read and now: drop the delivery. A delivery that is only for the job as it was
+		// (`ifUnmovedSince`: a put-off one, or the re-queue after a Cloudflare account move) claims it only while the
+		// row is unchanged, so of two such deliveries one runs and the other is dropped.
+		if (!(await setStatus(env, job, { status: 'running', attempts: msg.attempts, next_run_at: null }, { unlessCancelled: true, ...(payload?.ifUnmovedSince !== undefined ? { ifUpdatedAt: job.updatedAt } : {}) }))) {
 			msg.ack();
 			continue;
 		}

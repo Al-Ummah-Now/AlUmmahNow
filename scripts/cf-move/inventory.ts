@@ -106,7 +106,9 @@ export function inventory(root: string, env: Environment) {
         resources.set(key, item);
       }
       add('worker', entry.name);
-      for (const b of c.d1_databases ?? []) add('d1', b.database_name, b, b.database_name?.match(/-search(?:-|$)/) ? 'rebuild' : 'copy');
+      // Every D1 database is copied. The search DB is not only an index: it holds admin jobs, billing, creator
+      // tiers, channel access and the caption ledger next to the FTS tables (copied row by row, see copy.ts).
+      for (const b of c.d1_databases ?? []) add('d1', b.database_name, b, 'copy');
       for (const b of c.r2_buckets ?? []) add('r2', b.bucket_name, b, b.bucket_name?.startsWith('al-ummah-now-csam-evidence') ? 'preserve' : 'copy');
       for (const b of c.kv_namespaces ?? []) add('kv', b.binding, b, kvPolicies[b.binding ?? ''] ?? 'review');
       for (const b of c.secrets_store_secrets ?? []) add('store', b.store_id, b);

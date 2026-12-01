@@ -22,6 +22,7 @@ import { assertDeployIsSource, ensureStateBucket, metaFile, pullState, pushState
 import { privateSnapshot } from './snapshot.ts';
 import { dnsReviewReport } from './review.ts';
 import { recordFlip, retireClient } from './flip.ts';
+import { captureUnfinishedJobs, requeueJobs } from './requeue.ts';
 
 const descriptions = {
   inventory: 'Enumerate tracked Wrangler bindings, read the source dashboard, save the private snapshot to the state bucket and publish a redacted summary.',
@@ -53,7 +54,7 @@ function configPlan(step: Step, entries: Inventory[], options: {final?: boolean;
     zones: zones.map(zone => `Create or reuse pending zone ${zone} (no records)`),
     'config-rewrite': ['Combine the three ID maps and the zone map', ...repositories.map(repo => `Create draft ops/dedicated-cloudflare-config PR in ${repo}`)],
     'secrets-relay': ['Relay and verify every Secrets Store entry through temporary source and target Workers'],
-    'data-copy': ['Mint short-lived R2 tokens and derive S3 keys', r2, r2Scope, 'Compare object sizes and streamed SHA-256', ...(options.final ? ['Import non-search D1 snapshots and compare per-table counts', 'Copy designated KV including metadata and expiration'] : [])],
+    'data-copy': ['Mint short-lived R2 tokens and derive S3 keys', r2, r2Scope, 'Compare object sizes and streamed SHA-256', ...(options.final ? ['Import every D1 snapshot (databases with FTS tables read row by row) and compare per-table counts', 'Record unfinished admin jobs for the re-queue', 'Copy designated KV including metadata and expiration'] : [])],
     'dns-review': ['Summarise records, proxied flags, coverage, rulesets and discovery issues'],
     'dns-prepare': zones.map(zone => `Prepare ${zone}: pending zone, reviewed DNS and rules, SaaS fallback`),
     'freeze/drain': ['Enable and verify maintenance', 'Clear source schedules', 'Drain work queues and record DLQ backlog', 'Pause deliveries', 'Flush durable counters'],
@@ -362,15 +363,20 @@ async function main() {
     const directoryFor = join(current, 'rehearsal');
     let failure: unknown;
     let copied: unknown;
+    let refilled: Record<string, number> = {};
+    let requeue: number | undefined;
     await withInternal(async access => {
       const controls = controlsFor(access);
       try {
         writeJson(rehearsalMarker(directory), {run: runId(), at: new Date().toISOString()});
-        await freeze(source, entries, controls, dlq(access, 'rehearsal-' + runId()));
+        refilled = (await freeze(source, entries, controls, dlq(access, 'rehearsal-' + runId()))).refilled;
         timings.frozen = new Date().toISOString();
         copied = await dataCopy(source, target, tokens, entries[0].inventory, maps[0], directoryFor,
           {final: true, fallback: Boolean(values.rclone), run: runId()});
         timings.copied = new Date().toISOString();
+        // The cutover's re-queue list, read from the copy. The rehearsal sends nothing: no target consumer runs yet,
+        // and a message left on a target queue would reach the real cutover's copy.
+        requeue = (await captureUnfinishedJobs(target, entries[0].inventory, maps[0], directoryFor, log)).length;
         await controls.verify();
         timings.verified = new Date().toISOString();
       } catch (error) {
@@ -393,7 +399,7 @@ async function main() {
       failure ??= error;
     }
     const report = {env, sourceAccount: source.id, targetAccount: target.id, ok: !failure,
-      error: failure instanceof Error ? failure.message : failure ? 'unknown' : undefined, timings, copied};
+      error: failure instanceof Error ? failure.message : failure ? 'unknown' : undefined, timings, refilled, requeue, copied};
     writeJson(join(current, 'rehearsal.json'), report);
     writeJson(join(out, env, 'rehearsal.json'), report);
     if (failure) throw failure;
@@ -423,6 +429,8 @@ async function main() {
       for (const [index, entry] of entries.entries()) {
         await dataCopy(source, target, tokens, entry.inventory, maps[index], join(directory, entry.inventory.env, 'final'),
           {final: true, fallback: Boolean(values.rclone), run: runId()});
+        // Before any target Worker runs: the unfinished admin jobs that resume-target gives a delivery.
+        await captureUnfinishedJobs(target, entry.inventory, maps[index], join(directory, entry.inventory.env, 'final'), log);
       }
     },
     'verify-copy': async () => {
@@ -467,6 +475,10 @@ async function main() {
     'resume-target': async () => {
       await restoreCrons(target, entries);
       await verifyFreeze(entries, false);
+      // Delayed admin-job messages stayed in the paused source queues: each unfinished job gets one delivery here.
+      for (const [index, entry] of entries.entries()) {
+        await requeueJobs(target, entry.inventory, maps[index], join(directory, entry.inventory.env, 'final'), log);
+      }
     },
     'verify-live': async () => hook('verify-live'),
   });
