@@ -990,6 +990,48 @@ describe('failure details', () => {
 		}
 	});
 
+	it('an audio-only upload is refused with its reason for the uploader, not flagged for an admin to retry (prod 11-25 → 12-01: 136 items)', async () => {
+		const bodies: any[] = [];
+		const real = globalThis.fetch;
+		globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+			if (init?.body) bodies.push(JSON.parse(String(init.body)));
+			return new Response('{}');
+		}) as typeof fetch;
+		try {
+			// The production case: matroska/webm, one opus stream, about 13 minutes, R2 the only copy
+			const WEBM = { ...AUDIO, container: 'webm', format: 'matroska,webm', streams: [{ kind: 'audio', codec: 'opus' }], durationSeconds: 785 };
+			const { env, raw, videos } = setup({ uploadStatus: 'processing', media: { providers: { r2: { ref: ID, status: 'pending' } } } });
+			Object.assign(env, { ERRORS_INGEST_URL: 'https://errors.example.com/ingest', INTERNAL_API_KEY: 'k' });
+			await enqueueTranscode(env, ID, 'upload');
+			const waits: Promise<unknown>[] = [];
+			const ctx = { waitUntil: (p: Promise<unknown>) => void waits.push(p) } as never;
+			const failed = { type: 'failed', error: 'no_video_stream', final: true, failure: { stage: 'probe', error: 'no_video_stream', attempt: 1, elapsedMs: 4000, at: '2026-12-01T02:37:47.762Z' } } as const;
+			assert.equal((await applyJobEvent(env, ctx, ev(raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage, { ...failed, sourceFacts: WEBM } as never))).applied, true);
+			await Promise.all(waits);
+			// The uploader's Studio: failed, "This file contains audio only. Upload a file with a picture." (code audio_only)
+			const v = videos.read(ID);
+			assert.equal(v.uploadStatus, 'failed');
+			assert.equal(v.r2.status, 'failed');
+			assert.deepEqual([v.processingIssue.kind, v.processingIssue.code], ['encode_failed', 'audio_only']);
+			// No Errors page item; one left from an earlier attempt of this video is closed
+			assert.equal(bodies.flatMap((b) => b.events ?? []).length, 0, JSON.stringify(bodies));
+			assert.deepEqual(bodies.flatMap((b) => b.resolved ?? []), [{ key: `media-transcode:${ID}` }]);
+			// Retry all failed R2 videos (onlyFailed) leaves it: the same bytes fail the same way
+			assert.equal((await enqueueTranscode(env, ID, 'retry', { onlyFailed: true })).why, 'a replacement source is needed');
+
+			// A file that has a picture but still failed this way is ours to look at: flagged
+			bodies.length = 0;
+			const other = setup({ uploadStatus: 'processing', media: { providers: { r2: { ref: ID, status: 'pending' } } } });
+			Object.assign(other.env, { ERRORS_INGEST_URL: 'https://errors.example.com/ingest', INTERNAL_API_KEY: 'k' });
+			await enqueueTranscode(other.env, ID, 'upload');
+			await applyJobEvent(other.env, ctx, ev(other.raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage, { ...failed, sourceFacts: { ...WEBM, streams: [{ kind: 'video', codec: 'vp9' }, { kind: 'audio', codec: 'opus' }] } } as never));
+			await Promise.all(waits);
+			assert.equal(bodies.flatMap((b) => b.events ?? []).filter((e: any) => e.kind === 'action').length, 1);
+		} finally {
+			globalThis.fetch = real;
+		}
+	});
+
 	it('a retry of the only copy that fails again says why it failed now', async () => {
 		const { env, raw, videos } = setup({ uploadStatus: 'processing', media: { providers: { r2: { ref: ID, status: 'pending' } } } });
 		const fail = (sourceFacts: unknown, at: string) => applyJobEvent(env, undefined, ev(raw.TRANSCODE_QUEUE.messages.at(-1) as TranscodeJobMessage, { type: 'failed', error: 'no_video_stream', final: true, sourceFacts, at } as never));
