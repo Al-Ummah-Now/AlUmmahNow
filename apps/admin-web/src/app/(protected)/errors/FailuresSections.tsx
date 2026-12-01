@@ -14,7 +14,7 @@ import type { VideoFailure } from '@al-ummah/shared-types';
 import { tryVideoFailures } from '@/lib/api/failures';
 import { failureIds } from '@/lib/video-failure';
 import { FailureWhy } from '@/components/content/failure';
-import { ISSUE_LABEL, ourStatusLabel } from '../processing/labels';
+import { ISSUE_LABEL, ourStatusLabel } from '../media/processing/labels';
 import { DEAD_LETTERS_PAGE_SIZE, errorsHref, jobProgress, repairHref, thumbnailFixHref, type ErrorListFilters } from './filters';
 import { SectionLoadError } from '@/components/SectionLoadError';
 import { loadErrorsSection } from './load-section';
@@ -363,7 +363,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
         <section aria-labelledby="errors-videos">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="errors-videos" className="text-xl font-semibold text-fg">{t('errorsPage.videosTitle')}</h2>
-            <Link href="/processing?status=failed" className={linkClass}>{t('errorsPage.openProcessing')}</Link>
+            <Link href="/media/processing?status=failed" className={linkClass}>{t('errorsPage.openProcessing')}</Link>
           </div>
           {videoFailures === null && <SectionLoadError testId="errors-video-reasons-error" message={t('errorsPage.videoReasonsLoadFailed')} retry={t('common.retry')} />}
           {data.truncated && (
@@ -406,7 +406,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
             </div>
           )}
           {data.moreVideos && (
-            <p className="mt-2 text-sm text-fg-muted" data-testid="errors-videos-more">{t('errorsPage.videosMore')} <Link href="/processing?status=stuck" className={linkClass}>{t('errorsPage.openProcessing')}</Link></p>
+            <p className="mt-2 text-sm text-fg-muted" data-testid="errors-videos-more">{t('errorsPage.videosMore')} <Link href="/media/processing?status=stuck" className={linkClass}>{t('errorsPage.openProcessing')}</Link></p>
           )}
         </section>
       )}
@@ -510,7 +510,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
         <section aria-labelledby="errors-thumbs">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="errors-thumbs" className="text-xl font-semibold text-fg">{t('errorsPage.thumbRunsTitle')}</h2>
-            <Link href="/processing" className={linkClass}>{t('errorsPage.openThumbnails')}</Link>
+            <Link href="/media/thumbnails" className={linkClass}>{t('errorsPage.openThumbnails')}</Link>
           </div>
           {(data.thumbnailRuns ?? []).length === 0 ? (
             <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-thumbs-empty">{t('errorsPage.thumbRunsEmpty')}</div>
@@ -587,7 +587,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
         <section aria-labelledby="errors-format">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="errors-format" className="text-xl font-semibold text-fg">{t('errorsPage.formatTitle')}</h2>
-            <Link href="/video-formats" className={linkClass}>{t('errorsPage.openFormats')}</Link>
+            <Link href="/media/formats" className={linkClass}>{t('errorsPage.openFormats')}</Link>
           </div>
           {formatFlagged.items.length === 0 ? (
             <div className={`${cardClass} text-center text-fg-muted`} data-testid="errors-format-empty">{t('errorsPage.formatEmpty')}</div>
@@ -665,7 +665,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
         <section aria-labelledby="errors-jobs" data-testid="errors-jobs-section">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="errors-jobs" className="text-xl font-semibold text-fg">{t('jobs.errorsTitle')}</h2>
-            <Link href="/jobs" className={linkClass}>{t('jobs.openAll')}</Link>
+            <Link href="/operations/jobs" className={linkClass}>{t('jobs.openAll')}</Link>
           </div>
           {!failedJobs ? (
             <SectionLoadError testId="errors-jobs-error" message={t('jobs.panelUnknown')} retry={t('common.retry')} />

@@ -1,5 +1,5 @@
 /**
- * Delivery page, live playback (docs/admin/LIVE_OPS.md), on the local stack:
+ * Analytics › Playback quality, live playback (docs/admin/LIVE_OPS.md), on the local stack:
  * a player heartbeat sent to api-videos (as the web player's beacon route
  * does) shows on the open page within seconds and without a reload: "Playing
  * now on R2" goes up and the hour's plays count it; the session's final
@@ -29,10 +29,10 @@ async function report(body: Record<string, unknown>) {
 
 test.use({ storageState: storageStatePath('superadmin') });
 
-test('a play heartbeat shows on Delivery › Live now, and its final report ends it', async ({ page }) => {
+test('a play heartbeat shows on Analytics › Playback quality, and its final report ends it', async ({ page }) => {
   test.skip(!LOCAL_STACK, 'local stack only: sends test beacons to its own api-videos and realtime worker; not against a deployed target');
   const sessionId = `e2e-live-${Date.now().toString(36)}`;
-  await page.goto('/delivery/live');
+  await page.goto('/analytics/playback');
   const panel = page.getByTestId('delivery-qoe-live');
   await expect(panel).toBeVisible();
   const nowR2 = page.getByTestId('delivery-qoe-now-r2');

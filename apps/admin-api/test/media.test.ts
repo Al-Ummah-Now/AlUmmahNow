@@ -126,6 +126,16 @@ describe('/api/media', () => {
     assert.equal(calls.length, 1);
   });
 
+  it('jobs forwards the video ids (Media › Processing rows) and refuses bad ones', async () => {
+    const { req, calls } = setup(['admin']);
+    assert.equal((await req('/api/media/jobs?ids=video-0001,video-0002')).status, 200);
+    assert.equal(calls[0].path, '/internal/media/jobs?ids=video-0001%2Cvideo-0002');
+    assert.equal((await req('/api/media/jobs?ids=')).status, 400);
+    assert.equal((await req('/api/media/jobs?ids=a/b')).status, 400);
+    assert.equal((await req(`/api/media/jobs?ids=${Array.from({ length: 101 }, (_, i) => `video-${String(i).padStart(4, '0')}`).join(',')}`)).status, 400);
+    assert.equal(calls.length, 1);
+  });
+
   it('retry is audited per video before the call', async () => {
     const { req, calls, audit } = setup(['super_admin']);
     const other = 'abcdef12-3456';

@@ -1,8 +1,8 @@
 /**
  * Admin tab rows are one row (owner, #1669; components/PriorityTabs): as many tabs as fit, the rest
  * under "More ▾" / «المزيد ▾» at the row's end, the current tab always in the row, nothing cut at
- * an edge and nothing wrapped. At 360 and 390 px, English and Arabic: Payments, Operations, Tier
- * requests and App config. Choosing a tab under More opens it, and it is in the row. Read-only: it opens the pages as a super admin and changes nothing.
+ * an edge and nothing wrapped. At 360 and 390 px, English and Arabic: Payments, Operations, Media
+ * pipeline, Analytics, Costs, Newsletter, Tier requests and App config. Choosing a tab under More opens it, and it is in the row. Read-only: it opens the pages as a super admin and changes nothing.
  */
 import type { Page } from '@playwright/test';
 import { test, expect } from './support/fixtures';
@@ -18,10 +18,11 @@ const VIEWPORTS = [
 
 const STRIPS = [
   { path: '/payments', nav: 'payments-tabs', prefix: 'payments-tab-', ids: ['providers', 'prices', 'tax', 'subscriptions'] },
-  { path: '/operations', nav: 'ops-tabs', prefix: 'ops-tab-', ids: ['overview', 'worker', 'd1', 'r2', 'queue', 'kv', 'do'] },
+  { path: '/operations', nav: 'ops-tabs', prefix: 'ops-tab-', ids: ['overview', 'worker', 'd1', 'r2', 'queue', 'kv', 'do', 'abuse', 'jobs', 'indices'] },
   // The areas split into sub-pages (2026-11-30): one shared tab bar (components/PageTabs.tsx), real routes
-  { path: '/delivery', nav: 'delivery-tabs', prefix: 'delivery-tab-', ids: ['overview', 'live', 'jobs', 'troubleshooting', 'hdr'] },
-  { path: '/costs', nav: 'costs-tabs', prefix: 'costs-tab-', ids: ['overview', 'cloudflare', 'trend', 'fixed', 'databases', 'settings'] },
+  { path: '/media', nav: 'media-tabs', prefix: 'media-tab-', ids: ['overview', 'processing', 'troubleshooting', 'delivery', 'providers', 'thumbnails', 'hdr', 'formats', 'stale-uploads', 'backfill'] },
+  { path: '/analytics', nav: 'analytics-tabs', prefix: 'analytics-tab-', ids: ['visits', 'web-vitals', 'playback'] },
+  { path: '/costs', nav: 'costs-tabs', prefix: 'costs-tab-', ids: ['overview', 'cloudflare', 'trend', 'fixed', 'settings'] },
   { path: '/newsletter', nav: 'newsletter-tabs', prefix: 'newsletter-tab-', ids: ['issues', 'subscribers'] },
   { path: '/tier-requests', nav: 'tier-requests-tabs', prefix: 'tier-requests-tab-', ids: ['pending', 'approved', 'declined', 'all'] },
   // Buttons, not links: the current document's tab is pressed
@@ -67,7 +68,7 @@ test.describe('tab rows on phones', () => {
 
   for (const vp of VIEWPORTS) {
     for (const locale of ['en', 'ar'] as const) {
-      test(`TABS-VP ${vp.width}px ${locale}: Payments, Operations, Delivery, Costs, Newsletter, Tier requests, App config`, async ({ page }) => {
+      test(`TABS-VP ${vp.width}px ${locale}: Payments, Operations, Media pipeline, Analytics, Costs, Newsletter, Tier requests, App config`, async ({ page }) => {
         await page.setViewportSize(vp);
         await setPreferences(page, { locale });
         for (const { path, nav, prefix, ids } of STRIPS) {

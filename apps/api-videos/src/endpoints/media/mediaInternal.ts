@@ -9,7 +9,7 @@
  *   POST /internal/media/retry             { ids: string[] } → transcode again
  *   GET  /internal/media/hdr-check?live=1  the latest HDR check (lib/media/hdr-check.ts), or null; live: figures only
  *   POST /internal/media/hdr-check         { actorId } → starts one (read only); started: false while one runs
- *   GET  /internal/media/jobs?status=&limit=  recent jobs (media_jobs)
+ *   GET  /internal/media/jobs?status=&ids=&limit=  recent jobs (media_jobs), or the jobs of these videos
  *   GET  /internal/media/summary?days=     time to playable and cost inputs per source, plus `live`
  *                                          (transcoding now, waiting, max concurrent, oldest wait);
  *                                          ?only=live returns just `live` (the Delivery page polls it)
@@ -115,6 +115,8 @@ export async function readMediaLive(env: Env, now: number = Date.now()): Promise
 	};
 }
 
+/** Most video ids one jobs read takes (one admin list page) */
+export const MEDIA_JOB_IDS_MAX = 100;
 const VideoId = z.string().refine((id) => isMediaVideoId(id) && !isInternalVideoKey(id));
 const JobId = z.string().regex(/^[A-Za-z0-9-]{8,64}$/);
 const FileName = z.string().regex(/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/);
@@ -278,15 +280,27 @@ export function createMediaInternalRouter() {
 	});
 
 	app.get('/jobs', async (c) => {
-		const parsed = z.object({ status: z.enum(['queued', 'transcoding', 'ready', 'failed', 'cancelled']).optional(), limit: IntegerQuery.optional() }).safeParse(c.req.query());
+		const parsed = z
+			.object({
+				status: z.enum(['queued', 'transcoding', 'ready', 'failed', 'cancelled']).optional(),
+				limit: IntegerQuery.optional(),
+				// The jobs of these videos (media_jobs is one row per video): admin Media › Processing joins each row's transcode
+				ids: z
+					.string()
+					.transform((v) => [...new Set(v.split(',').filter(Boolean))])
+					.pipe(z.array(VideoId).min(1).max(MEDIA_JOB_IDS_MAX))
+					.optional(),
+			})
+			.safeParse(c.req.query());
 		if (!parsed.success) return apiError(c, 400, 'bad_request');
 		const db = c.env.SEARCH_DB;
 		if (!db) return c.json({ success: true, result: { items: [] } });
-		const { status } = parsed.data;
+		const { status, ids } = parsed.data;
 		const limit = Math.min(Math.max(parsed.data.limit || 50, 1), 200);
-		const stmt = status
-			? db.prepare('SELECT * FROM media_jobs WHERE status = ? ORDER BY updated_at DESC LIMIT ?').bind(status, limit)
-			: db.prepare('SELECT * FROM media_jobs ORDER BY updated_at DESC LIMIT ?').bind(limit);
+		const where = [...(status ? ['status = ?'] : []), ...(ids ? [`video_id IN (${ids.map(() => '?').join(', ')})`] : [])];
+		const stmt = db
+			.prepare(`SELECT * FROM media_jobs${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY updated_at DESC LIMIT ?`)
+			.bind(...(status ? [status] : []), ...(ids ?? []), limit);
 		const { results } = await stmt.all();
 		return c.json({ success: true, result: { items: results ?? [] } });
 	});

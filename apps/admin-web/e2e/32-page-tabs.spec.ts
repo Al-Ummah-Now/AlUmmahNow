@@ -1,6 +1,7 @@
 /**
  * Long admin pages split into tabs (owner, 2026-11-30: "pages like delivery should be split to tabs if not more
- * pages"). Delivery, Operations, Costs and Newsletter each have one tab bar (components/PageTabs.tsx): a nav of
+ * pages"; regrouped 2026-12-01 into Media pipeline and Analytics). Media pipeline, Analytics, Operations, Costs and
+ * Newsletter each have one tab bar (components/PageTabs.tsx): a nav of
  * links, the current one aria-current="page". Every tab is its own route, so a link, Back/Forward and a reload keep
  * it; the sidebar keeps one entry per area, the breadcrumb names the tab and ⌘K jumps to it. Keyboard, Arabic (right
  * to left) and a phone width (the page never scrolls sideways). Read-only: it opens pages and changes nothing.
@@ -13,9 +14,10 @@ import { clippedTables, expectDirection, horizontalOverflow, setPreferences } fr
 test.use({ storageState: storageStatePath('superadmin'), contextOptions: { reducedMotion: 'reduce' } });
 
 const AREAS = [
-  { area: '/delivery', nav: 'delivery-tabs', tab: 'delivery-tab-', tabs: ['/delivery', '/delivery/live', '/delivery/jobs', '/delivery/troubleshooting', '/delivery/hdr'] },
-  { area: '/operations', nav: 'ops-tabs', tab: 'ops-tab-', tabs: ['/operations', '/operations/worker', '/operations/d1', '/operations/r2', '/operations/queue', '/operations/kv', '/operations/do'] },
-  { area: '/costs', nav: 'costs-tabs', tab: 'costs-tab-', tabs: ['/costs', '/costs/cloudflare', '/costs/trend', '/costs/fixed', '/costs/databases', '/costs/settings'] },
+  { area: '/media', nav: 'media-tabs', tab: 'media-tab-', tabs: ['/media', '/media/processing', '/media/processing?job=all', '/media/troubleshooting', '/media/delivery', '/media/providers', '/media/thumbnails', '/media/hdr', '/media/formats', '/media/stale-uploads', '/media/backfill'] },
+  { area: '/analytics', nav: 'analytics-tabs', tab: 'analytics-tab-', tabs: ['/analytics', '/analytics/web-vitals', '/analytics/playback'] },
+  { area: '/operations', nav: 'ops-tabs', tab: 'ops-tab-', tabs: ['/operations', '/operations/worker', '/operations/d1', '/operations/r2', '/operations/queue', '/operations/kv', '/operations/do', '/operations/abuse', '/operations/jobs', '/operations/indices'] },
+  { area: '/costs', nav: 'costs-tabs', tab: 'costs-tab-', tabs: ['/costs', '/costs/cloudflare', '/costs/trend', '/costs/fixed', '/costs/settings'] },
   { area: '/newsletter', nav: 'newsletter-tabs', tab: 'newsletter-tab-', tabs: ['/newsletter', '/newsletter/subscribers'] },
 ] as const;
 
@@ -29,50 +31,58 @@ async function ready(page: Page, nav: string) {
 test.describe('page tabs', () => {
   test.skip(({ isMobile }) => isMobile, 'viewports are set per test');
 
-  test('TABS-01 Delivery: each tab is a link to its own route; Back, Forward and a reload keep the tab', async ({ page }) => {
+  test('TABS-01 Media pipeline: each tab is a link to its own route; Back, Forward and a reload keep the tab', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
     await setPreferences(page, { locale: 'en', theme: 'dark' });
-    await page.goto('/delivery');
-    const strip = await ready(page, 'delivery-tabs');
+    await page.goto('/media');
+    const strip = await ready(page, 'media-tabs');
     await expect(strip).toHaveRole('navigation');
-    await expect(strip).toHaveAccessibleName('Delivery sections');
-    await expect(page.getByTestId('delivery-tab-overview')).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByTestId('delivery-tab-jobs')).toHaveAttribute('href', '/delivery/jobs');
+    await expect(strip).toHaveAccessibleName('Media pipeline sections');
+    await expect(page.getByTestId('media-tab-overview')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('media-tab-processing')).toHaveAttribute('href', '/media/processing');
+    await expect(page.getByTestId('delivery-live')).toBeVisible();
 
-    await page.getByTestId('delivery-tab-jobs').click();
-    await page.waitForURL(/\/delivery\/jobs$/);
-    await expect(page.getByTestId('delivery-tab-jobs')).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByTestId('delivery-tab-overview')).not.toHaveAttribute('aria-current', /.*/);
-    // Only this tab's section is on the page
-    await expect(page.getByTestId('delivery-jobs-section')).toBeVisible();
-    await expect(page.getByTestId('delivery-speed')).toHaveCount(0);
+    await page.getByTestId('media-tab-processing').click();
+    await page.waitForURL(/\/media\/processing$/);
+    await expect(page.getByTestId('media-tab-processing')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('media-tab-overview')).not.toHaveAttribute('aria-current', /.*/);
+    // Only this tab's section is on the page: the one list of videos, each with its R2 transcode
+    await expect(page.getByTestId('media-processing')).toBeVisible();
+    await expect(page.getByTestId('delivery-live')).toHaveCount(0);
     await expect(page.getByTestId('transcode-troubleshooting')).toHaveCount(0);
 
-    await page.getByTestId('delivery-tab-hdr').click();
-    await page.waitForURL(/\/delivery\/hdr$/);
+    await page.getByTestId('media-tab-hdr').click();
+    await page.waitForURL(/\/media\/hdr$/);
     await expect(page.getByTestId('hdr-check')).toBeVisible();
-    await expect(page.getByTestId('delivery-jobs-section')).toHaveCount(0);
+    await expect(page.getByTestId('media-processing')).toHaveCount(0);
 
     await page.goBack();
-    await page.waitForURL(/\/delivery\/jobs$/);
-    await expect(page.getByTestId('delivery-tab-jobs')).toHaveAttribute('aria-current', 'page');
+    await page.waitForURL(/\/media\/processing$/);
+    await expect(page.getByTestId('media-tab-processing')).toHaveAttribute('aria-current', 'page');
     await page.goForward();
-    await page.waitForURL(/\/delivery\/hdr$/);
+    await page.waitForURL(/\/media\/hdr$/);
     await page.reload();
-    await expect(page.getByTestId('delivery-tab-hdr')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('media-tab-hdr')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('hdr-check')).toBeVisible();
   });
 
   test('TABS-02 the sidebar keeps one entry per area (current on every tab) and the breadcrumb names the tab', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await setPreferences(page, { locale: 'en', theme: 'dark' });
-    await page.goto('/delivery/troubleshooting');
-    await ready(page, 'delivery-tabs');
+    await page.goto('/media/troubleshooting');
+    await ready(page, 'media-tabs');
     const sidebar = page.getByRole('navigation', { name: 'Main navigation' });
-    await expect(sidebar.locator('a[href^="/delivery"]')).toHaveCount(1);
-    await expect(sidebar.locator('a[href="/delivery"]')).toHaveAttribute('aria-current', 'page');
+    await expect(sidebar.locator('a[href^="/media"]')).toHaveCount(1);
+    await expect(sidebar.locator('a[href="/media"]')).toHaveAttribute('aria-current', 'page');
+    // Never two entries called "Videos": the catalogue is Content › Videos, the pipeline's list is Processing
+    await expect(sidebar.getByRole('link', { name: 'Videos', exact: true })).toHaveCount(1);
+    await expect(page.getByTestId('media-tab-processing')).toHaveText('Processing');
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
-    await expect(crumbs.getByRole('link', { name: 'Delivery' })).toHaveAttribute('href', '/delivery');
+    await expect(crumbs.getByRole('link', { name: 'Media pipeline' })).toHaveAttribute('href', '/media');
     await expect(crumbs.locator('[aria-current="page"]')).toHaveText('Troubleshooting');
+    await page.goto('/analytics/web-vitals');
+    await expect(sidebar.locator('a[href="/analytics"]')).toHaveAttribute('aria-current', 'page');
+    await expect(crumbs.locator('[aria-current="page"]')).toHaveText('Web vitals');
     await page.goto('/costs/fixed');
     await expect(crumbs.locator('[aria-current="page"]')).toHaveText('Fixed costs');
   });
@@ -83,13 +93,13 @@ test.describe('page tabs', () => {
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
     const input = page.getByTestId('command-input');
     await expect(input).toBeFocused();
-    await input.fill('delivery transcodes');
-    const option = page.getByTestId('command-option').filter({ hasText: 'Transcodes' });
+    await input.fill('media pipeline processing');
+    const option = page.getByTestId('command-option').filter({ hasText: /Media pipeline.*Processing/ });
     await expect(option).toHaveCount(1);
     await expect(option).toContainText('›');
     await page.keyboard.press('Enter');
-    await page.waitForURL(/\/delivery\/jobs$/);
-    await expect(page.getByTestId('delivery-tab-jobs')).toHaveAttribute('aria-current', 'page');
+    await page.waitForURL(/\/media\/processing$/);
+    await expect(page.getByTestId('media-tab-processing')).toHaveAttribute('aria-current', 'page');
   });
 
   test('TABS-04 keyboard: Tab reaches the tabs in order and Enter opens one', async ({ page }) => {

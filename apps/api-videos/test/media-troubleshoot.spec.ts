@@ -276,3 +276,21 @@ describe('internal routes', () => {
 		assert.equal(sent.length, 1);
 	});
 });
+
+describe('GET /jobs', () => {
+	it('?ids= reads the jobs of those videos only (admin Media › Processing rows) and refuses bad ids', async () => {
+		const { env } = setup({ status: 'failed', error: 'source_missing' });
+		const other = 'a1b2c3d4-0000-4000-8000-0000000000ff';
+		const db = (env as { SEARCH_DB: SqliteD1 }).SEARCH_DB;
+		db.db.prepare('INSERT INTO media_jobs (video_id, job_id, status, access, attempts, queued_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)').run(other, 'job-other', 'ready', 'pub', iso(T), iso(T));
+		const app = createMediaInternalRouter();
+		const read = async (q: string) => app.request(`/jobs${q}`, {}, env);
+		const ids = async (q: string) => (((await (await read(q)).json()) as { result: { items: { video_id: string }[] } }).result.items.map((j) => j.video_id));
+		assert.deepEqual(await ids(`?ids=${ID}`), [ID]);
+		assert.deepEqual((await ids(`?ids=${ID},${other}`)).sort(), [ID, other].sort());
+		assert.deepEqual(await ids(`?ids=${ID},${other}&status=ready`), [other]);
+		assert.equal((await ids('')).length, 2);
+		assert.equal((await read('?ids=')).status, 400);
+		assert.equal((await read('?ids=not/an/id')).status, 400);
+	});
+});

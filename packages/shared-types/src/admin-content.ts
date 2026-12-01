@@ -747,6 +747,13 @@ export const ADMIN_JOB_KINDS = [
   'support.payout-fund',
   'support.payout-send',
   'support.payout-status',
+  /**
+   * "Retry all failed" on the admin Jobs page (api-videos lib/admin/retryFailed.ts): retries, in queued steps, every
+   * job that had failed when it was asked for and matches the page's filters, through each job's own retry. Only the
+   * kinds the admin may retry (admin-api decides, from ADMIN_JOB_PERMISSIONS and the super-admin-only kinds) are in
+   * its params. Target 'video' / RETRY_FAILED_TARGET_ID.
+   */
+  'jobs.retry-failed',
 ] as const;
 
 export type AdminJobKind = (typeof ADMIN_JOB_KINDS)[number];
@@ -865,7 +872,36 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'support.payout-fund': ['support:manage'],
   'support.payout-send': ['support:manage'],
   'support.payout-status': ['support:manage'],
+  // Its params name the kinds its starter may retry: admin-api lets only that admin or a super admin run it again
+  'jobs.retry-failed': [],
 };
+
+// ---------------------------------------------------------------------------
+// Retry all failed jobs (admin job 'jobs.retry-failed')
+// ---------------------------------------------------------------------------
+
+/** The bulk retry's target id (target kind 'video', like the other jobs that span many items). */
+export const RETRY_FAILED_TARGET_ID = 'failed-jobs';
+/** Jobs one bulk retry retries at most; the rest wait for the next one. */
+export const RETRY_FAILED_MAX = 1000;
+
+/** The Jobs page's filters a bulk retry keeps to. */
+export interface RetryFailedFilter {
+  kind?: AdminJobKind;
+  targetKind?: AdminJobTarget;
+  targetId?: string;
+}
+
+/** What a bulk retry did so far, with the status now of the jobs it retried. */
+export interface RetryFailedProgress {
+  job: AdminJob;
+  /** Jobs it queued again */
+  queued: number;
+  /** Of those: finished, failed again, still on their way */
+  succeeded: number;
+  failed: number;
+  pending: number;
+}
 
 // ---------------------------------------------------------------------------
 // Restore legacy profile fields (admin job 'profiles.restore-legacy')

@@ -26,7 +26,7 @@ signing keys were created once, with `wrangler secrets-store secret create`.
 - **On a failed smoke:** the release runs `wrangler rollback` on the media Worker.
 - **Cache Rule and Smart Tiered Cache:** applied by the release when the `MEDIA_CDN_API_TOKEN` secret is set; otherwise it skips with a notice.
 - **Manual rollback:** `cd apps/media && pnpm wrangler rollback -c wrangler.jsonc [--env stage]`.
-- **Viewers:** the production delivery switch defaults to Bunny. Uploads are dual-written to R2 from the first release. Viewers move only when an admin changes the switch on the Delivery page.
+- **Viewers:** the production delivery switch defaults to Bunny. Uploads are dual-written to R2 from the first release. Viewers move only when an admin changes the switch on Media pipeline › Providers.
 
 ### 2026-11-30 transcode incident
 
@@ -159,7 +159,7 @@ from R2 on every request, at Class B cost and with no edge cache.
   replaces their instance. One cut off after that (SIGTERM, exit 143), a lost launch or a
   restarted container retries after 15 s without using up one of its 3 attempts (up to 6 in a row).
 - **Capacity: concurrent transcodes** is an autoscaling **min–max range**, a setting of the R2
-  provider: videos admin → **Video providers → Cloudflare R2 settings** (`/media-providers#r2-settings`;
+  provider: videos admin → **Media pipeline › Providers → Cloudflare R2 settings** (`/media/providers#r2-settings`;
   admins change it, audited as `media:transcode-limit` in `site_settings_log` with old and new range,
   Undo in the toast). Default 4–4 (a fixed 4, as before ranges). Rules: 1 ≤ min ≤ max ≤ the
   **Cloudflare limit** (shown as "Cloudflare limit: N" in the admin). We set no ceiling of our own:
@@ -200,7 +200,7 @@ from R2 on every request, at Class B cost and with no edge cache.
     counted; they share the `max_instances` ceiling.
   - While at least `min` transcode, a job waiting in `queued` is its turn coming, not stuck: the
     10-min sweep doesn't re-queue it and the troubleshooting panel doesn't flag `queued_too_long`.
-  - The Delivery page's "Transcoder now" card shows "N running · M waiting · range min–max", the range
+  - Media pipeline › Overview's "Transcoder now" card shows "N running · M waiting · range min–max", the range
     and the ceiling, the jobs waiting and the oldest wait (from `media_jobs`, refreshed every 30 s), and
     links admins to the R2 settings. The R2 settings show the estimated cost of one more slot next to
     the fields: about $0.40 an hour while it transcodes (standard-4 list price, the same as
@@ -246,7 +246,7 @@ admin to troubleshoot?"). Needs `media:manage`; the token needs a super admin.
 - **One reason everywhere.** `explainVideoFailure` (`packages/shared-types/src/video-failure.ts`) turns a
   failure into its reason, its cause (the file, our side, not known) and what to do. The Videos list, the
   video page, Processing, Delivery and Errors all show it (`FailureWhy`), with the file's name, and link to
-  this panel (`/delivery?video=<id>`; that video's failed job is listed however old). They read it from
+  this panel (Media pipeline › Troubleshooting, `/media/troubleshooting?video=<id>`; that video's failed job is listed however old). They read it from
   `GET /api/media/failures?ids=` (admin-api adds the imported file's name). A video counts as failed when its
   upload or Bunny did, or when its R2 transcode did while Bunny's copy plays. When the file is the cause,
   Errors offers no Retry and the other pages ask first.
@@ -270,7 +270,7 @@ admin to troubleshoot?"). Needs `media:manage`; the token needs a super admin.
   never re-queues it. A job that gives up flags the Errors page with Retry.
 - **Stalls** (api-videos 10-minute sweep, `flagStalledTranscodes`): a running job with no word from its
   container for 10 min, a retry 5 min past its time, or a job queued over 30 min raises one Errors page
-  item `media-transcode:<videoId>` with "Retry now" and a link to the panel (`/delivery?video=<id>`).
+  item `media-transcode:<videoId>` with "Retry now" and a link to the panel (`/media/troubleshooting?video=<id>`).
   Reported once per stall, so a dismissed item stays dismissed; resolved when the job finishes or is
   cancelled.
 

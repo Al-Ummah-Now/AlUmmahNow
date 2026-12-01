@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 import { ADMIN_JOB_KINDS, TRANSCODE_REASONS, TROUBLESHOOT_STATES, TROUBLESHOOT_TOKEN_CHECKS, type TroubleshootJob, type TroubleshootStatus } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
-import { API_ERROR_LABEL, REASON_LABEL, SOURCE_VERDICT_LABEL, STATE_LABEL, filterProblem, jobActions, orderJobs, sourceLines, statusNote } from '../src/app/(protected)/delivery/troubleshoot-view';
+import { API_ERROR_LABEL, REASON_LABEL, SOURCE_VERDICT_LABEL, STATE_LABEL, filterProblem, jobActions, orderJobs, sourceLines, statusNote } from '../src/app/(protected)/media/troubleshoot-view';
 import { JOB_KIND_LABEL } from '../src/lib/admin-jobs';
-import { JOB_STATUS_LABEL } from '../src/app/(protected)/delivery/metrics';
+import { JOB_STATUS_LABEL } from '../src/app/(protected)/media/metrics';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- walks the message tree by key
 const lookup = (messages: unknown, key: string) => key.split('.').reduce<any>((node, part) => node?.[part], messages);

@@ -87,7 +87,7 @@ test.describe('Release: one h1 per page', () => {
     const host = new URL(adminWeb).hostname;
     for (const locale of LOCALES) {
       await context.addCookies([{ name: 'admin_locale', value: locale, domain: host, path: '/' }]);
-      for (const path of ['/dashboard', '/moderation', '/moderation/ai', '/translations', '/indices', '/site-theme', `/no-such-page-${Date.now()}`]) {
+      for (const path of ['/dashboard', '/moderation', '/moderation/ai', '/translations', '/operations/indices', '/media', '/analytics', '/site-theme', `/no-such-page-${Date.now()}`]) {
         await page.goto(`${adminWeb}${path}`, { waitUntil: 'load' });
         await expect(page.locator('html')).toHaveAttribute('lang', locale);
         await expectSingleH1(page, `admin ${path} (${locale})`);

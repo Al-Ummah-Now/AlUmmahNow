@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AdminNames, BackfillRun } from '@al-ummah/shared-types';
 import { createTranslator } from '../src/i18n/translate';
-import { scopeChannelRefs, scopeText } from '../src/app/(protected)/backfill/labels';
+import { scopeChannelRefs, scopeText } from '../src/app/(protected)/media/backfill/labels';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 

@@ -17,8 +17,11 @@ test.describe('video indices', () => {
     expect(status).toBe(200);
     const stats = body.stats as IndexStats;
 
-    await page.goto('/indices');
-    await expect(page.getByRole('heading', { level: 1, name: 'Video Indices' })).toBeVisible();
+    // A tab of Operations: the area's title is the h1, the section's the h2
+    await page.goto('/operations/indices');
+    await expect(page.getByRole('heading', { level: 1, name: 'Operations' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Video Indices' })).toBeVisible();
+    await expect(page.getByTestId('ops-tab-indices')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('indices-error')).toHaveCount(0);
     // Live QA data: other suites upload videos concurrently
     const shown = Number(await page.getByTestId('indices-total-videos').locator('dd').getAttribute('data-value'));

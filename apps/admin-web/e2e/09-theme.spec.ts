@@ -67,7 +67,7 @@ test.describe('theme', () => {
       await chooseTheme(page, 'dark');
       await expectColorMode(page, 'dark');
       await expect.poll(async () => isDark(await bodyBackground(page))).toBe(true);
-      for (const path of ['/dashboard', '/translations', '/indices']) {
+      for (const path of ['/dashboard', '/translations', '/operations/indices']) {
         await page.goto(path);
         expect(isDark(await bodyBackground(page)), path).toBe(true);
       }

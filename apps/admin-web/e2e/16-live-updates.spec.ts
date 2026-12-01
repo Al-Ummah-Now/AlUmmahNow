@@ -67,13 +67,13 @@ test.describe('live admin pages (admin)', () => {
     test.skip(!CAN_PUBLISH, 'publishes through the local stack\'s realtime worker (REALTIME_URL + INTERNAL_API_KEY); not available against a deployed target');
     let tickets = 0;
     page.on('request', (r) => { if (new URL(r.url()).pathname === '/api/realtime/token') tickets++; });
-    const { frames } = await openLive(page, '/jobs');
+    const { frames } = await openLive(page, '/operations/jobs');
     await expect.poll(() => received(frames, (m) => m.type === 'subscribed' && m.channel === 'admin:jobs'), { timeout: 15_000 }).toBe(true);
 
     // A mark on this document: a full reload loses it. Not a count of 'framenavigated', which also
     // fires for the router's own history.replaceState after router.refresh()
     await page.evaluate(() => { (window as { liveSpecDocument?: boolean }).liveSpecDocument = true; });
-    const refresh = page.waitForRequest((r) => new URL(r.url()).pathname === '/jobs' && !!r.headers()['rsc'], { timeout: 10_000 });
+    const refresh = page.waitForRequest((r) => new URL(r.url()).pathname === '/operations/jobs' && !!r.headers()['rsc'], { timeout: 10_000 });
     await publish('jobs', [{ kind: 'job', key: 'job:e2e-live', id: 'e2e-live', status: 'running' }]);
     await refresh;
     // The refresh and the frame event arrive in either order (the poll fallback may refresh first)

@@ -3,6 +3,7 @@ import Link from '@/components/AppLink';
 import { getOpsOverview } from '@/lib/api/ops';
 import { OPS_KINDS, type OpsEnv, type OpsOverview } from '@/lib/api/ops-types';
 import { getI18n } from '@/i18n/server';
+import { requireTab } from '@/lib/area-access';
 import { ErrorAlert, cardClass, linkClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
 import { Sep } from '@/components/Sep';
@@ -23,8 +24,8 @@ interface PageProps {
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 /**
- * Operations › Overview: the data's age, database capacity, the month's spend pointer (to Costs), the figures
- * against the period before and the open alerts. Everything follows the environment switch.
+ * Operations › Overview: the data's age, the database capacity row (details on the D1 tab), the month's spend pointer
+ * (to Costs), the figures against the period before and the open alerts. Everything follows the environment switch.
  */
 export default async function OperationsOverviewPage({ searchParams }: PageProps) {
   const params = await searchParams;
@@ -34,6 +35,7 @@ export default async function OperationsOverviewPage({ searchParams }: PageProps
   if (tab && (OPS_KINDS as readonly string[]).includes(tab)) {
     redirect(`/operations/${tab}?${new URLSearchParams({ env, range: parseRange(params.range) })}`);
   }
+  if (!(await requireTab('/operations', 'overview'))) return null;
   const { t, locale } = await getI18n();
   const f = opsFormats(locale);
   const [databasesResult, overviewResult] = await Promise.allSettled([getCostDatabases(), getOpsOverview(env)]);
@@ -100,11 +102,6 @@ export default async function OperationsOverviewPage({ searchParams }: PageProps
         </>
       )}
 
-      <section className={cardClass} aria-labelledby="ops-product-title" data-testid="ops-product">
-        <h2 id="ops-product-title" className="text-lg font-semibold text-fg mb-1">{t('operations.product.title')}</h2>
-        <p className="text-fg-muted mb-2">{t('operations.product.body')}</p>
-        <Link href="/delivery" className={linkClass}>{t('operations.product.delivery')}</Link>
-      </section>
     </div>
   );
 }

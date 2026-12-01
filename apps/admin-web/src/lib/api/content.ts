@@ -8,7 +8,7 @@
  */
 import type { ActionResult } from './errors';
 import { fetchAdmin, toResult } from './request';
-import type { AdminChannelMoveOffer, AdminUsersPage } from '@al-ummah/shared-types';
+import type { AdminChannelMoveOffer, AdminUsersPage, RetryFailedProgress } from '@al-ummah/shared-types';
 import type {
   AdminChannelRow,
   AdminCommentRow,
@@ -289,6 +289,31 @@ export async function getJobCounts(): Promise<JobCounts> {
 
 export async function retryJob(id: string): Promise<ActionResult<AdminJob>> {
   return toResult(() => fetchAdmin<AdminJob>(`${BASE}/jobs/${enc(id)}/retry`, json('POST')));
+}
+
+/** The Failed view's filters a "Retry all failed" keeps to: a job kind and one target. */
+export interface RetryFailedFilterInput {
+  kind?: string;
+  targetKind?: string;
+  targetId?: string;
+}
+
+/** How many failed jobs "Retry all failed" would queue again for this filter (only kinds this admin may retry). */
+export async function countRetryableFailed(filter: RetryFailedFilterInput): Promise<ActionResult<{ count: number }>> {
+  return toResult(() => fetchAdmin<{ count: number }>(withQuery('/jobs/retry-failed/count', { ...filter })));
+}
+
+/**
+ * Queues one "Retry all failed" admin job. `requestId` is made when the dialog opens: sending it again (a double
+ * click, a resent request) returns the run it already started.
+ */
+export async function startRetryFailed(requestId: string, filter: RetryFailedFilterInput): Promise<ActionResult<AdminJob>> {
+  return toResult(() => fetchAdmin<AdminJob>(`${BASE}/jobs/retry-failed`, json('POST', { requestId, ...filter })));
+}
+
+/** Where a "Retry all failed" run is: the jobs it queued, and how many of them are done or failed again. */
+export async function getRetryFailedProgress(id: string): Promise<ActionResult<RetryFailedProgress>> {
+  return toResult(() => fetchAdmin<RetryFailedProgress>(`${BASE}/jobs/retry-failed/${enc(id)}`));
 }
 
 /** Stops a job that has not finished (a running step finishes first); Retry starts it again. */

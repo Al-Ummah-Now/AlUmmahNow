@@ -75,7 +75,7 @@ ops_thresholds(id TEXT PK, kind TEXT, metric TEXT, scope TEXT, op TEXT, value RE
 
 - One run asks **about 8 GraphQL queries**: Workers, D1, D1 storage, R2 operations, R2 storage, queues (backlog + operations in one request using aliases), the zone (by host and cache status), and containers. Each is batched across every resource with an `_in` filter and grouped by hour, over the last three hours (idempotent upsert covers analytics lag).
 - The hourly cron makes about 200 queries a day, far below the 300 per 5 minutes limit. Bunny adds 1 statistics call per library per day plus a paged video list (only for encode counts) once an hour.
-- **Live backlog** for the Delivery page doesn't come from GraphQL. It comes from our own `media_jobs` and `admin_jobs` rows (Part B), so no extra queries run per minute.
+- **Live backlog** for Media pipeline › Overview doesn't come from GraphQL. It comes from our own `media_jobs` and `admin_jobs` rows (Part B), so no extra queries run per minute.
 - The collector logs one summary line per run and samples at 0.1. Target: under $0.25 a month, reported as app `ops`.
 - `Promise.allSettled` per dataset with 3 tries; a failed dataset marks the hour `partial` and the next run retries it.
 
@@ -101,7 +101,7 @@ All reads are guarded by a new permission `ops:read` (admins and super admins; m
   - Charts use the shared value-axis rules (`niceScale`, `compactNumber`, `chartLocale` from `packages/shared-types/src/chart-scale.ts`). The existing server-rendered SVG style of the Errors and Delivery charts is lifted into one shared admin chart component (`components/charts/TimeSeriesChart.tsx`), with the value axis on the reading side, time running from it, and a `<details>` table alternative.
   - **Costs** (`/costs`, `GET /api/costs`) holds every spend figure that used to be here: the budget meter with the forecast, the projected idle cost (vs $50, per env), where it goes per source (Cloudflare as billed, Bunny, transcoding, Workers AI, Resend, the plan, fixed and other costs), the stacked daily chart per env and source, the drivers table with jumps (`#drivers`), Cloudflare list price against billed per invoice line, and the fixed and other costs list. Cost alerts on the Errors page link to `/costs` (a jump to `/costs#drivers`). `GET /api/ops/costs` was removed.
   - **Product analytics:** a "Product" tab links to the existing views, watch time, uploads and sign-ups numbers (Studio analytics and the Delivery QoE), and shows cost per 1K views. They aren't duplicated.
-- **Delivery page** (the R2 agent's): reads the live `admin:media` and `admin:queues` topics (Part B) for the per-video R2 status badge, "N running · M waiting · range min–max" (the admin's autoscaling range, with the `max_instances` ceiling beside it) and the transcode backlog. This doc supplies the data and the live layer. The page and its badges stay that agent's work.
+- **Media pipeline** (Overview and Processing; the R2 agent's): reads the live `admin:media` and `admin:queues` topics (Part B) for the per-video R2 status badge, "N running · M waiting · range min–max" (the admin's autoscaling range, with the `max_instances` ceiling beside it) and the transcode backlog. This doc supplies the data and the live layer. The page and its badges stay that agent's work.
 - **Alerts** when a metric crosses a threshold. Defaults:
   - Worker error rate > 2% for 1 hour;
   - D1 p99 > 500 ms for 1 hour;
@@ -227,11 +227,11 @@ Producers already hold both bindings (api-videos, processor, admin-api, media).
   - It goes quiet while the tab is hidden for more than 5 minutes, and resumes on focus.
 - `useAdminLive(topics, onEvents, { poll, pollMs })`. When the socket isn't live for a topic (connecting, down, forbidden), it calls `poll` every `pollMs`; that's today's behaviour, kept as the fallback. On reconnect it calls `poll` once to catch up.
 - Pages switch from timers to `useAdminLive`:
-  - job panels and the Jobs page (`jobs.tsx`, `AdminJobActions.tsx`);
+  - job panels and Operations › Jobs (`jobs.tsx`, `AdminJobActions.tsx`);
   - the Errors list counts;
   - Processing and Stale uploads;
   - the auth-requests panel;
-  - the Delivery page hooks (the R2 agent consumes `admin:media` / `admin:queues`).
+  - the Media pipeline hooks (the R2 agent consumes `admin:media` / `admin:queues`).
 
   The redesign files held in #820, #821, #822, #823 and #824 aren't rewritten. Where a held PR replaces a page, it calls the same hook.
 
@@ -257,7 +257,7 @@ Producers already hold both bindings (api-videos, processor, admin-api, media).
 5. Collector ops slice + admin-api `/api/ops/*` (backend).
 6. Operations page (**admin pages: held for owner OK**).
 
-### B.8 Live playback quality (Delivery page)
+### B.8 Live playback quality (Analytics › Playback quality)
 
 - **Heartbeats.** The web player sends `kind: 'heartbeat'` beacons with `live` (deltas since its last report):
   - every 30 s while the page is visible;
@@ -269,5 +269,5 @@ Producers already hold both bindings (api-videos, processor, admin-api, media).
   - writes the touched minutes to its own storage at most every 5 s, keeping 48 h;
   - counts the plays going on now per serving source: sessions whose last heartbeat, at most 75 s old, said they were playing.
 - **Push.** Each flush sends one `qoe` event per touched minute on `admin:media`, oldest first, keyed `qoe:<minute>` (a beat in a minute's last seconds is flushed after it turns and still reaches its own minute, #1125); when only "now" changed, one event for the current minute.
-- **Read.** The Delivery page reads `GET /api/media/qoe-live?minutes=60` (admin-api → `/internal/media/qoe-live`) when it loads, and every 30 s while the socket is down.
+- **Read.** Analytics › Playback quality reads `GET /api/media/qoe-live?minutes=60` (admin-api → `/internal/media/qoe-live`) when it loads, and every 30 s while the socket is down.
 

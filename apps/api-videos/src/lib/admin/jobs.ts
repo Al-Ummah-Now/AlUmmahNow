@@ -221,7 +221,7 @@ async function log(env: JobEnv, jobId: string, entry: Omit<AdminJobLogEntry, 'at
 
 const later = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
 
-export async function listJobs(env: JobEnv, query: { status?: string; targetKind?: string; targetId?: string; limit?: number; shown?: 'all' | 'admins' }): Promise<AdminJob[]> {
+export async function listJobs(env: JobEnv, query: { status?: string; kind?: string; targetKind?: string; targetId?: string; limit?: number; shown?: 'all' | 'admins' }): Promise<AdminJob[]> {
 	const where: string[] = [];
 	const args: unknown[] = [];
 	// An admin's list: not the jobs only super admins see
@@ -229,6 +229,10 @@ export async function listJobs(env: JobEnv, query: { status?: string; targetKind
 	if (query.status) {
 		where.push('status = ?');
 		args.push(query.status);
+	}
+	if (query.kind) {
+		where.push('kind = ?');
+		args.push(query.kind);
 	}
 	if (query.targetKind && query.targetId) {
 		where.push('target_kind = ? AND target_id = ?');

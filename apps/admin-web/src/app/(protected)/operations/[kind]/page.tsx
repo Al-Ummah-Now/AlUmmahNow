@@ -3,6 +3,14 @@ import Link from '@/components/AppLink';
 import { getOpsSeries, listOpsResources } from '@/lib/api/ops';
 import { OPS_KINDS, OPS_RANGES, type OpsEnv, type OpsKind, type OpsRange, type OpsResource } from '@/lib/api/ops-types';
 import { getI18n } from '@/i18n/server';
+import { requireTab } from '@/lib/area-access';
+import { getCostDatabases } from '@/lib/api/costs';
+import type { CostDatabases } from '@/lib/api/costs-types';
+import { AdminApiError } from '@/lib/api/errors';
+import { SectionLoadError } from '@/components/SectionLoadError';
+import { logger } from '@/lib/logger';
+import { DatabasesSection } from '../DatabasesSection';
+import { DatabaseSettings } from '../DatabaseSettings';
 import { ErrorAlert, cardClass } from '@/components/ui';
 import { TimeSeriesChart } from '@/components/charts/TimeSeriesChart';
 import { TAB_CHARTS, fillSeries, opsFormats, parseEnv, parseRange } from '../model';
@@ -17,19 +25,31 @@ interface PageProps {
 
 /**
  * Operations › one kind of resource (Workers, Databases, Storage, Queues, KV, Durable Objects): its charts over the
- * range and its resources with today's figure and the week. A chart that fails says so in its own card.
+ * range and its resources with today's figure and the week. A chart that fails says so in its own card. Databases
+ * also holds each D1 database's size against Cloudflare's limits and (super admins) the warning levels, once on the
+ * Costs page; that read is its own, so its failure leaves the charts in place.
  */
 export default async function OperationsKindPage({ params, searchParams }: PageProps) {
   const { kind: raw } = await params;
   if (!(OPS_KINDS as readonly string[]).includes(raw)) notFound();
   const kind = raw as OpsKind;
+  if (!(await requireTab('/operations', kind))) return null;
   const query = await searchParams;
   const env = parseEnv(query.env);
   const range = parseRange(query.range);
   const { t, locale } = await getI18n();
   const f = opsFormats(locale);
   const specs = TAB_CHARTS[kind];
-  const [resourcesResult, ...seriesResults] = await Promise.allSettled([listOpsResources(env, kind), ...specs.map((s) => getOpsSeries(env, kind, s.metric, range))]);
+  const databasesRead: Promise<CostDatabases | null | undefined> = kind === 'd1'
+    ? getCostDatabases().catch((e): null => {
+        logger.error('[operations] Failed to load the databases', { error: e instanceof Error ? e.message : String(e), status: e instanceof AdminApiError ? e.status : undefined });
+        return null;
+      })
+    : Promise.resolve(undefined);
+  const [[resourcesResult, ...seriesResults], databases] = await Promise.all([
+    Promise.allSettled([listOpsResources(env, kind), ...specs.map((s) => getOpsSeries(env, kind, s.metric, range))]),
+    databasesRead,
+  ]);
   const resources = resourcesResult.status === 'fulfilled' ? (resourcesResult.value as OpsResource[]) : null;
   const now = new Date();
   const href = (next: Partial<{ env: OpsEnv; range: OpsRange }>) => `?${new URLSearchParams({ env, range, ...next })}`;
@@ -48,6 +68,17 @@ export default async function OperationsKindPage({ params, searchParams }: PageP
           </ul>
         </nav>
       </div>
+
+      {/* Databases: capacity first, it is what needs a decision */}
+      {databases !== undefined && (
+        <div className="mb-6">
+          {databases ? (
+            <DatabasesSection data={databases} t={t} f={f} settings={databases.canManage ? <DatabaseSettings data={databases} /> : null} />
+          ) : (
+            <SectionLoadError testId="ops-databases-error" message={t('costs.databases.loadFailed')} retry={t('common.retry')} />
+          )}
+        </div>
+      )}
 
       <section className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2" aria-label={t(`operations.tabs.${kind}`)} data-testid="ops-charts">
         {specs.map((spec, i) => {

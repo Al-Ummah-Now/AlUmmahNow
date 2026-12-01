@@ -5,7 +5,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { canUseStaleUploads } from '../src/lib/roles';
-import { actionsFor, bunnyLabel, formatAge, parseStaleFilter, statusQuery } from '../src/app/(protected)/stale-uploads/labels';
+import { actionsFor, bunnyLabel, formatAge, parseStaleFilter, statusQuery } from '../src/app/(protected)/media/stale-uploads/labels';
 import { createTranslator } from '../src/i18n/translate';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';

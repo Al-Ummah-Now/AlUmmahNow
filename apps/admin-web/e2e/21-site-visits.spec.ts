@@ -75,8 +75,10 @@ test.describe('site visits', () => {
   });
 
   test('VISITS-02 the panel shows the period total, sources, landing pages and our referring site', async ({ page }) => {
-    await page.goto('/site-visits?days=7');
-    await expect(page.getByRole('heading', { level: 1, name: 'Site visits' })).toBeVisible();
+    await page.goto('/analytics?days=7');
+    // Analytics › Site visits: the area's title is the h1, the panel's the h2
+    await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Site visits' })).toBeVisible();
     await expect(page.getByTestId('site-visits-period-7')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('site-visits-panel')).toHaveAttribute('data-days', '7');
     const total = parseShownNumber(await page.getByTestId('site-visits-total').textContent());
@@ -90,7 +92,7 @@ test.describe('site visits', () => {
   });
 
   test('VISITS-03 the period is a link that loads that period', async ({ page }) => {
-    await page.goto('/site-visits');
+    await page.goto('/analytics');
     await expect(page.getByTestId('site-visits-period-30')).toHaveAttribute('aria-current', 'page');
     await page.getByTestId('site-visits-period-90').click();
     await expect(page).toHaveURL(/days=90/);

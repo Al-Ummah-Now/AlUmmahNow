@@ -27,6 +27,10 @@ interface Props {
   fields: FilterField[];
   values: Record<string, string>;
   testId: string;
+  /** Values the form keeps as they are (e.g. the status tab it sits under) */
+  hidden?: Record<string, string>;
+  /** Replaces the form's bottom margin, for a form that shares its row */
+  className?: string;
 }
 
 /**
@@ -35,16 +39,18 @@ interface Props {
  * filter submits when a value is chosen. Fields stack on a
  * phone and flow in a row from the small breakpoint up.
  */
-export function FilterForm({ action, label, fields, values, testId }: Props) {
+export function FilterForm({ action, label, fields, values, testId, hidden, className = 'mb-6' }: Props) {
   const { t } = useLanguage();
   const id = useId();
   const submit = (e: React.ChangeEvent<HTMLInputElement> | SelectChangeEvent) => e.currentTarget.form?.requestSubmit();
-  const active = Object.keys(values).some((k) => k !== 'page' && values[k]);
+  const active = Object.keys(values).some((k) => k !== 'page' && !(hidden && k in hidden) && values[k]);
+  const clearHref = hidden && Object.keys(hidden).length ? `${action}?${new URLSearchParams(hidden).toString()}` : action;
   // Re-mount the fields when the URL changes so defaultValue follows it
   const key = JSON.stringify(values);
 
   return (
-    <Form action={action} role="search" aria-label={label} className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3 mb-6" data-testid={testId} key={key}>
+    <Form action={action} role="search" aria-label={label} className={`flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3 ${className}`} data-testid={testId} key={key}>
+      {hidden && Object.entries(hidden).map(([name, value]) => <input key={`hidden-${name}`} type="hidden" name={name} value={value} />)}
       {fields.map((field) => {
         const fieldId = `${id}-${field.name}`;
         if (field.kind === 'flag') {
@@ -98,7 +104,7 @@ export function FilterForm({ action, label, fields, values, testId }: Props) {
           {t('content.apply')}
         </button>
         {active && (
-          <Link href={action} className={`${linkClass} py-2`}>
+          <Link href={clearHref} className={`${linkClass} py-2`}>
             {t('content.clear')}
           </Link>
         )}

@@ -382,7 +382,7 @@ describe('realtime ticket', () => {
 
 describe('Delivery page live figures from admin:media', () => {
   it('a live event becomes the figures; the queue age comes from the server clock', async () => {
-    const { mediaLiveFromEvent } = await import('../src/app/(protected)/delivery/live-event');
+    const { mediaLiveFromEvent } = await import('../src/app/(protected)/media/live-event');
     assert.deepEqual(
       mediaLiveFromEvent({ kind: 'live', key: 'live', transcoding: 2, queued: 5, rangeMin: 2, rangeMax: 4, ceiling: 10, oldestQueuedAt: '2026-11-12T10:00:00.000Z', at: '2026-11-12T10:01:30.000Z' }),
       { transcoding: 2, queued: 5, rangeMin: 2, rangeMax: 4, ceiling: 10, oldestQueuedAt: '2026-11-12T10:00:00.000Z', oldestQueuedSeconds: 90, at: '2026-11-12T10:01:30.000Z' },

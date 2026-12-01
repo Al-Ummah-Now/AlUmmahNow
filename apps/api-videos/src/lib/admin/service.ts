@@ -1,3 +1,4 @@
+import { runRetryFailedStep } from './retryFailed';
 import { CAPTION_TITLE_JOB, runBulkCaptionTitles, type BulkCaptionTitleEnv } from '../translate/bulk-caption-titles';
 import { hasOnlyPlaceholderTitles, placeholderTitleSnapshot } from '@al-ummah/shared-types';
 /**
@@ -2802,6 +2803,8 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'profiles.restore-legacy': (env, job) => runLegacyRestore(env as AdminServiceEnv, job),
 	// Profile emails compared with the accounts (lib/admin/profile-emails.ts)
 	'profiles.repair-emails': (env, job) => runProfileEmails(env as ProfileEmailsEnv, job),
+	// "Retry all failed" on the Jobs page (lib/admin/retryFailed.ts): each job through its own retry
+	'jobs.retry-failed': (env, job) => runRetryFailedStep(env as never, job),
 	// Thumbnail aspect repair (lib/thumbnail/repair.ts), started from the admin Processing page
 	'videos.repair-thumbnails': (env, job) => runThumbnailRepairStep(env as ThumbnailRepairEnv, job) as unknown as Promise<JobOutcome>,
 	// Ownership index rebuild (lib/search/ownershipRebuild.ts), started from the Errors page's drift flag

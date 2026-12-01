@@ -11,18 +11,23 @@ const VARIANTS: { locale: Locale; theme: Theme }[] = [
   { locale: 'ar', theme: 'dark' },
 ];
 
+/** One axe target per tab of an area, ready when its tab is the current one */
+function tabPages(area: string, testId: string, tabs: [suffix: string, id: string][]): { name: string; path: string; ready: (page: Page) => Promise<void> }[] {
+  return tabs.map(([suffix, id]) => ({
+    name: `${area}-${id}`,
+    path: `/${area}${suffix}`,
+    ready: async (p: Page) => expect(p.getByTestId(`${testId}-tab-${id}`)).toHaveAttribute('aria-current', 'page', { timeout: 30_000 }),
+  }));
+}
+
 const AUTH_PAGES: { name: string; path: string; ready: (page: Page) => Promise<void> }[] = [
   { name: 'dashboard', path: '/dashboard', ready: async (p) => expect(p.getByTestId('stat-total')).toBeVisible() },
   { name: 'moderation', path: '/moderation', ready: async (p) => expect(p.getByTestId('reports-total')).toBeVisible() },
   { name: 'translations', path: '/translations', ready: async (p) => expect(p.getByTestId('translation-row').first()).toBeVisible({ timeout: 30_000 }) },
-  { name: 'site-visits', path: '/site-visits', ready: async (p) => expect(p.getByTestId('site-visits-panel')).toBeVisible({ timeout: 30_000 }) },
-  // Delivery's tabs (2026-11-30): each its own route
-  { name: 'delivery', path: '/delivery', ready: async (p) => expect(p.getByTestId('delivery-speed').or(p.getByTestId('delivery-summary-error'))).toBeVisible({ timeout: 30_000 }) },
-  { name: 'delivery-live', path: '/delivery/live', ready: async (p) => expect(p.getByTestId('delivery-qoe-live')).toBeVisible({ timeout: 30_000 }) },
-  { name: 'delivery-jobs', path: '/delivery/jobs', ready: async (p) => expect(p.getByTestId('delivery-jobs-section')).toBeVisible({ timeout: 30_000 }) },
-  { name: 'delivery-troubleshooting', path: '/delivery/troubleshooting', ready: async (p) => expect(p.getByTestId('transcode-troubleshooting')).toBeVisible({ timeout: 30_000 }) },
-  { name: 'media-providers', path: '/media-providers', ready: async (p) => expect(p.getByTestId('providers-settings')).toBeVisible({ timeout: 30_000 }) },
-  { name: 'indices', path: '/indices', ready: async (p) => expect(p.getByRole('heading', { level: 1 })).toBeVisible() },
+  // The areas (2026-12-01): every tab its own route; ready once the tab bar marks it current
+  ...tabPages('analytics', 'analytics', [['', 'visits'], ['/web-vitals', 'web-vitals'], ['/playback', 'playback']]),
+  ...tabPages('media', 'media', [['', 'overview'], ['/processing', 'processing'], ['/troubleshooting', 'troubleshooting'], ['/delivery', 'delivery'], ['/providers', 'providers'], ['/thumbnails', 'thumbnails'], ['/hdr', 'hdr'], ['/formats', 'formats'], ['/stale-uploads', 'stale-uploads'], ['/backfill', 'backfill']]),
+  ...tabPages('operations', 'ops', [['/abuse', 'abuse'], ['/jobs', 'jobs'], ['/indices', 'indices']]),
   { name: 'not-found', path: '/no-such-page', ready: async (p) => expect(p.getByTestId('not-found')).toBeVisible() },
 ];
 

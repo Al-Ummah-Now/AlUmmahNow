@@ -6,7 +6,10 @@ const PAGES = [
   { path: '/dashboard', nav: 'Dashboard', heading: 'Admin Dashboard' },
   { path: '/moderation', nav: 'Moderation', heading: 'Moderation Queue' },
   { path: '/translations', nav: 'Translations', heading: 'Translation Management' },
-  { path: '/indices', nav: 'Indices', heading: 'Video Indices' },
+  // Each subject is one sidebar entry that opens its area's first tab (Indices is a tab of Operations now)
+  { path: '/analytics', nav: 'Analytics', heading: 'Analytics' },
+  { path: '/media', nav: 'Media pipeline', heading: 'Media pipeline' },
+  { path: '/operations', nav: 'Operations', heading: 'Operations' },
 ];
 
 test.describe('navigation', () => {

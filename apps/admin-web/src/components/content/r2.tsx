@@ -5,7 +5,7 @@
  */
 import type { AdminVideoR2, AdminVideoR2Badge, TranscodeFailure, TranscodeStage } from '@/lib/api/content-types';
 import type { MessageKey, Translator } from '@/i18n/translate';
-import { deliveryFormats } from '@/app/(protected)/delivery/format';
+import { deliveryFormats } from '@/app/(protected)/media/format';
 import { Chip, type ChipTone } from './parts';
 import { R2Extras } from './processing';
 import { numberFormat } from '@al-ummah/shared-types';

@@ -22,6 +22,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { JOB_KIND_LABEL } from '@/lib/admin-jobs';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
+import { stackTable } from '@/components/stack-table';
 
 /** How often a page with a running job re-reads it while the live socket is down. */
 const REFRESH_MS = 3000;
@@ -79,6 +80,12 @@ export function JobsPanel({ jobs, permissions }: { jobs: AdminJob[] | null; perm
         </ul>
       )}
       {active && <p className="mt-3 text-xs text-fg-subtle">{t('jobs.autoRefresh')}</p>}
+      {jobs && jobs.length > 0 && (
+        // Every job of this item on the Jobs page (the panel shows the latest few); its Failed view's Retry all keeps to the item
+        <Link href={`/operations/jobs?${new URLSearchParams({ status: 'all', targetKind: jobs[0].targetKind, targetId: jobs[0].targetId }).toString()}`} className={`${linkClass} mt-3 inline-block text-sm`} data-testid="jobs-panel-all">
+          {t('jobs.itemAll')}
+        </Link>
+      )}
       {cancel.dialog}
     </SectionCard>
   );
@@ -91,7 +98,7 @@ export function FailedJobsBanner({ count }: { count: number }) {
   return (
     <div role="status" data-testid="failed-jobs-banner" className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded border border-danger-border bg-danger-bg px-4 py-3 text-danger-fg">
       <span>{t('jobs.failedBanner', { count })}</span>
-      <Link href="/jobs?status=failed" className={`${linkClass} font-medium`}>
+      <Link href="/operations/jobs?status=failed" className={`${linkClass} font-medium`}>
         {t('jobs.viewFailed')}
       </Link>
     </div>
@@ -108,8 +115,8 @@ function JobRow({ job, permissions, action, onCancelAsk }: { job: AdminJob; perm
   const log = useJobLog(job);
   return (
     <>
-      <tr className={`max-md:flex max-md:flex-col ${log.open ? '' : 'border-b border-border last:border-0'}`} data-testid="job-row" data-job-id={job.id} data-job-kind={job.kind} data-job-status={job.status}>
-        <td className={TD}>
+      <tr {...stackTable.row} className={log.open ? '' : 'border-b border-border last:border-0'} data-testid="job-row" data-job-id={job.id} data-job-kind={job.kind} data-job-status={job.status}>
+        <td {...stackTable.cell(t('jobs.colJob'))} className={TD}>
           <span className="block font-medium text-fg [text-wrap:balance]">{t(JOB_KIND_LABEL[job.kind])}</span>
           <Link href={jobTargetHref(job)} className={`${linkClass} text-xs`}>
             {t(`jobs.targets.${job.targetKind}` as MessageKey)} <span className="font-mono" dir="ltr">{job.targetId.length > 24 ? `${job.targetId.slice(0, 24)}…` : job.targetId}</span>
@@ -127,21 +134,21 @@ function JobRow({ job, permissions, action, onCancelAsk }: { job: AdminJob; perm
             {log.toggle}
           </div>
         </td>
-        <td className={`${TD} max-md:pt-0`}>
+        <td {...stackTable.cell(t('jobs.colStatus'))} className={`${TD} max-md:pt-0`}>
           <JobStatusChip job={job} />
           <JobTiming job={job} />
         </td>
-        <td className={`${TD} ${WIDE} max-w-md`}>{job.lastError && job.status !== 'succeeded' ? <JobErrorText error={job.lastError} /> : null}</td>
-        <td className={`${TD} ${WIDE} text-fg-muted whitespace-nowrap`}>
+        <td {...stackTable.cell(t('jobs.colError'))} className={`${TD} ${WIDE} max-w-md`}>{job.lastError && job.status !== 'succeeded' ? <JobErrorText error={job.lastError} /> : null}</td>
+        <td {...stackTable.cell(t('jobs.colUpdated'))} className={`${TD} ${WIDE} text-fg-muted whitespace-nowrap`}>
           <LocalTime value={job.updatedAt} withTime />
         </td>
-        <td className={`${TD} max-md:pt-0 empty:hidden`}>
+        <td {...stackTable.cell(t('content.actions'))} className={`${TD} max-md:pt-0 empty:hidden`}>
           <JobActionButtons job={job} permissions={permissions} action={action} onCancelAsk={onCancelAsk} />
         </td>
       </tr>
       {log.panel && (
-        <tr className="border-b border-border last:border-0" data-testid="job-log-row">
-          <td colSpan={5} className="px-3 sm:px-4 pb-3">
+        <tr {...stackTable.row} className="border-b border-border last:border-0" data-testid="job-log-row">
+          <td {...stackTable.cell(t('jobs.logTitle'))} colSpan={5} className="px-3 sm:px-4 pb-3">
             {log.panel}
           </td>
         </tr>
@@ -166,19 +173,19 @@ export function JobsTable({ jobs, permissions, testId = 'jobs-table' }: { jobs: 
     <div>
       <ActionFeedback error={error} message={message} />
       <div className="bg-surface border border-border rounded-lg overflow-x-auto">
-        <table className="w-full" data-testid={testId}>
+        <table {...stackTable.table} className={`w-full ${stackTable.className}`} data-testid={testId}>
           <caption className="sr-only">{t('jobs.tableCaption')}</caption>
-          {/* A phone stacks each job's cells (job, status, actions): the column heads would not line up */}
-          <thead className="border-b border-border max-md:hidden">
-            <tr>
-              <th className={th} scope="col">{t('jobs.colJob')}</th>
-              <th className={th} scope="col">{t('jobs.colStatus')}</th>
-              <th className={`${th} ${wide}`} scope="col">{t('jobs.colError')}</th>
-              <th className={`${th} ${wide}`} scope="col">{t('jobs.colUpdated')}</th>
-              <th className={th} scope="col"><span className="sr-only">{t('content.actions')}</span></th>
+          {/* A phone stacks each job's cells, each led by its column's name (components/stack-table.ts) */}
+          <thead {...stackTable.rowgroup} className="border-b border-border">
+            <tr {...stackTable.row}>
+              <th {...stackTable.columnheader} className={th} scope="col">{t('jobs.colJob')}</th>
+              <th {...stackTable.columnheader} className={th} scope="col">{t('jobs.colStatus')}</th>
+              <th {...stackTable.columnheader} className={`${th} ${wide}`} scope="col">{t('jobs.colError')}</th>
+              <th {...stackTable.columnheader} className={`${th} ${wide}`} scope="col">{t('jobs.colUpdated')}</th>
+              <th {...stackTable.columnheader} className={th} scope="col"><span className="sr-only">{t('content.actions')}</span></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody {...stackTable.rowgroup}>
             {jobs.map((job) => (
               <JobRow key={job.id} job={job} permissions={permissions} action={action} onCancelAsk={cancel.ask} />
             ))}

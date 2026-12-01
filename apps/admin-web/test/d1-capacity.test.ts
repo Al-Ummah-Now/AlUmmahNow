@@ -10,7 +10,7 @@ import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createTranslator } from '../src/i18n/translate';
 import { opsFormats } from '../src/app/(protected)/operations/model';
-import { DatabasesSection, shareTone } from '../src/app/(protected)/costs/DatabasesSection';
+import { DatabasesSection, shareTone } from '../src/app/(protected)/operations/DatabasesSection';
 import { ruleInputOf, ruleValueFromInput } from '../src/app/(protected)/costs/model';
 import { DatabaseCapacityGauge } from '../src/components/capacity/DatabaseCapacityGauge';
 import type { CostDatabases } from '../src/lib/api/costs-types';
@@ -68,12 +68,12 @@ describe('Databases section', () => {
 });
 
 describe('capacity gauge', () => {
-  it('shows the fullest database, the account and the soonest forecast, linking to Databases', () => {
+  it('shows the fullest database, the account and the soonest forecast, linking to Operations › D1', () => {
     const t = createTranslator('en');
     const html = render(React.createElement(DatabaseCapacityGauge, { data: DATA, t, f: opsFormats('en'), testId: 'ops-capacity' }));
     assert.match(html, /Fullest: al-ummah-now-notifications-qa at 63%/);
     assert.match(html, /Soonest to 70%: al-ummah-now-notifications-qa in 7 days/);
-    assert.match(html, /href="\/costs\/databases"/);
+    assert.match(html, /href="\/operations\/d1"/);
   });
 
   it('renders nothing without data', () => {

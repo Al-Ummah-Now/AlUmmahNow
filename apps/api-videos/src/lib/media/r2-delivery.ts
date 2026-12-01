@@ -869,7 +869,7 @@ export async function applyJobEvent(
 			itemType: 'video',
 			itemId: ev.videoId,
 			// The one place that says why and what to do
-			itemUrl: `/delivery?video=${encodeURIComponent(ev.videoId)}#transcode-troubleshooting`,
+			itemUrl: `/media/troubleshooting?video=${encodeURIComponent(ev.videoId)}`,
 			// The same bytes fail the same way
 			...(!saved.r2?.previous && (changed || issueCodeOf(ev).code)
 				? {}

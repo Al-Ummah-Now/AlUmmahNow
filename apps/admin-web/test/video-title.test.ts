@@ -112,7 +112,7 @@ describe('saved views tab strip', () => {
   });
 
   it('every list\'s strip of views is the same one', () => {
-    for (const page of ['category-suggestions', 'deleted', 'imports/[id]', 'jobs', 'moderation/review', 'stale-uploads', 'approvals', 'tier-requests']) {
+    for (const page of ['category-suggestions', 'deleted', 'imports/[id]', 'operations/jobs', 'moderation/review', 'media/stale-uploads', 'approvals', 'tier-requests']) {
       assert.match(readFileSync(new URL(`../src/app/(protected)/${page}/page.tsx`, import.meta.url), 'utf8'), /<PriorityTabs/, page);
     }
   });

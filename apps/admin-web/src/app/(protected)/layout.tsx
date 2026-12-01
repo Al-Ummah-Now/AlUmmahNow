@@ -6,7 +6,8 @@ import { getContactCounts, getErrorCounts } from '@/lib/api/admin';
 import { getUser } from '@/lib/api/content';
 import { pendingTierRequestCount } from '@/lib/api/tier-requests';
 import { workflowsWaitingCount } from '@/lib/api/workflows';
-import { canReadErrors, canUseContactInbox, canUseProcessing, canManageVideosUsers, canUseStaleUploads, canReadAudit, canManageMedia, canReadOps, canReadBilling, isReviewOnly, isSuperAdmin, canManagePlatformSettings, canManageEmails, canManageImports } from '@/lib/roles';
+import { canReadErrors, canUseContactInbox, isReviewOnly } from '@/lib/roles';
+import { navAccessFor } from '@/lib/nav-access-for';
 import { ErrorReportingIdentity } from '@/lib/errors/ErrorReportingProvider';
 import { errorsBadgeCount } from './errors/filters';
 import { logger } from '@/lib/logger';
@@ -98,22 +99,8 @@ export default async function ProtectedLayout({
         authIssuer={process.env.Issuer}
         environment={process.env.NEXTJS_ENV}
         initialRail={navCookie === 'rail'}
-        access={{
-          contact: contactNew !== null,
-          processing: canUseProcessing(role),
-          errors: errorsBadge !== null,
-          manageUsers: canManageVideosUsers(role),
-          staleUploads: canUseStaleUploads(role),
-          audit: canReadAudit(role),
-          media: canManageMedia(role),
-          ops: canReadOps(role),
-          billing: canReadBilling(role),
-          reviewOnly: isReviewOnly(role),
-          superAdmin: isSuperAdmin(role),
-          settings: canManagePlatformSettings(role),
-          emails: canManageEmails(role),
-          imports: canManageImports(role),
-        }}
+        // The role's access, with Contact and Errors only when their counts could be asked for (as before)
+        access={{ ...navAccessFor(role), contact: contactNew !== null, errors: errorsBadge !== null }}
         badges={{ contact: contactNew, errors: errorsBadge, tierRequests: await tierRequestsPending, approvals: await approvalsWaiting }}
       >
         {graceBanner}

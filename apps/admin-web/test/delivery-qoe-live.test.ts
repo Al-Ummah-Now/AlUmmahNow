@@ -4,8 +4,8 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyQoeEvent, emptyQoeBucket, fiveMinuteBuckets, qoeMetric, windowTotals } from '../src/app/(protected)/delivery/qoe-view';
-import { deliveryFormats } from '../src/app/(protected)/delivery/format';
+import { applyQoeEvent, emptyQoeBucket, fiveMinuteBuckets, qoeMetric, windowTotals } from '../src/app/(protected)/media/qoe-view';
+import { deliveryFormats } from '../src/app/(protected)/media/format';
 import { formatMinute } from '../src/i18n/translate';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';

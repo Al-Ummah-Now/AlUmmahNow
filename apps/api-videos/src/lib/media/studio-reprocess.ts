@@ -104,7 +104,7 @@ export async function retryStudioVideo(
 			message: 'Studio asked for another attempt from the stored original. Review the last failure before retrying.',
 			itemType: 'video',
 			itemId: videoId,
-			itemUrl: `/delivery?video=${encodeURIComponent(videoId)}#transcode-troubleshooting`,
+			itemUrl: `/media/troubleshooting?video=${encodeURIComponent(videoId)}`,
 			retry: { kind: 'service', service: 'api-videos', path: '/internal/media/retry', body: { videoId, onlyFailed: true, studioChannelId: channelId } },
 			retryLabel: 'Transcode again',
 			extra: { channelId, failureReason: failure.reason },

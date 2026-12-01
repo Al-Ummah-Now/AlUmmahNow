@@ -22,7 +22,7 @@ export const PAGE_TAB_CLASSES = {
 } as const;
 
 interface PageTabsProps {
-  /** The area's sidebar link (a key of SUB_PAGES), e.g. "/delivery" */
+  /** The area's sidebar link (a key of SUB_PAGES), e.g. "/media" */
   area: string;
   /** The nav's accessible name */
   label: MessageKey;

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import { createTranslator } from '../src/i18n/translate';
-import { HDR_KIND_LABEL, HDR_NOW_LABEL, HDR_REENCODE_MAX, hdrSelectable, notQueued } from '../src/app/(protected)/delivery/hdr-check-view';
+import { HDR_KIND_LABEL, HDR_NOW_LABEL, HDR_REENCODE_MAX, hdrSelectable, notQueued } from '../src/app/(protected)/media/hdr-check-view';
 
 const item = (id: string, now?: 'same' | 'encoding' | 'replaced' | 'gone') => ({ id, title: null, kind: 'hlg' as const, rev: 'r', ...(now ? { now } : {}) });
 

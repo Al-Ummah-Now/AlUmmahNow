@@ -20,6 +20,9 @@ import {
   type AdminCommentRow,
   type AdminPostRow,
   ADMIN_JOB_PERMISSIONS,
+  ADMIN_JOB_KINDS,
+  RETRY_FAILED_TARGET_ID,
+  type RetryFailedProgress,
   isSuperAdmin,
   isSuperAdminOnlyJob,
   FEATURE_REGISTRY,
@@ -1144,16 +1147,77 @@ function redactJob(c: C, job: AdminJob): AdminJob {
 /** The job, for an action on it: refuses CSAM jobs and social import syncs to anyone but a super admin, then needs the kind's own permissions. */
 async function jobForAction(c: C, jobId: string): Promise<AdminJob | Response> {
   const job = await videos<AdminJob>(c, `/jobs/${encodeURIComponent(jobId)}`);
-  if (SUPER_ADMIN_JOB_KINDS.has(job.kind) && !isSuperAdmin(c.get('auth')?.roles)) return c.json({ success: false, code: 'forbidden', error: 'Super admins only' }, 403);
+  const superAdmin = isSuperAdmin(c.get('auth')?.roles);
+  if (SUPER_ADMIN_JOB_KINDS.has(job.kind) && !superAdmin) return c.json({ success: false, code: 'forbidden', error: 'Super admins only' }, 403);
+  // A "Retry all failed" run: only the admin who started it, or a super admin, acts on it
+  if (job.kind === RETRY_FAILED_KIND && !superAdmin && job.actorId !== actorOf(c)) return apiError(c, 403, 'forbidden', { error: 'Only the admin who started it' });
   for (const permission of ADMIN_JOB_PERMISSIONS[job.kind] ?? ['content:delete']) need(c, permission);
   return job;
 }
+
+const RETRY_FAILED_KIND = 'jobs.retry-failed';
+
+/**
+ * The job kinds this admin may retry: the same rule as one job's Retry (jobForAction), kind by kind. "Retry all
+ * failed" retries only these, so it never reruns a job the admin's own Retry would refuse.
+ */
+function retryableKinds(c: C): string[] {
+  const roles = auth(c)?.roles;
+  const superAdmin = isSuperAdmin(roles);
+  return ADMIN_JOB_KINDS.filter((kind) =>
+    kind !== RETRY_FAILED_KIND &&
+    (superAdmin || !(SUPER_ADMIN_JOB_KINDS.has(kind) || isSuperAdminOnlyJob(kind))) &&
+    (ADMIN_JOB_PERMISSIONS[kind] ?? ['content:delete']).every((permission) => hasContentPermission(roles, permission)));
+}
+
+type RetryFailedFilter = { kind?: string; targetKind?: string; targetId?: string };
+/** The Jobs page's filters a bulk retry keeps to: a job kind, and one target. Null for a kind that is not one. */
+function retryFailedFilter(input: Record<string, unknown>): RetryFailedFilter | null {
+  const out: RetryFailedFilter = {};
+  if (typeof input.kind === 'string' && input.kind) {
+    if (!(ADMIN_JOB_KINDS as readonly string[]).includes(input.kind) || input.kind === RETRY_FAILED_KIND) return null;
+    out.kind = input.kind;
+  }
+  if (typeof input.targetKind === 'string' && input.targetKind && typeof input.targetId === 'string' && input.targetId) {
+    out.targetKind = input.targetKind;
+    out.targetId = input.targetId.slice(0, 200);
+  }
+  return out;
+}
+const badFilter = (c: C) => apiError(c, 400, 'invalid_request', { error: 'Unknown job kind' });
 
 app.get('/jobs', async (c) => {
   const out = await videos<{ items: AdminJob[] }>(c, '/jobs', { query: { ...c.req.query(), shown: jobsShown(c) } });
   return ok(c, Array.isArray(out?.items) ? { ...out, items: out.items.map((j) => redactJob(c, j)) } : out);
 });
 app.get('/jobs/counts', async (c) => ok(c, await videos(c, '/jobs/counts', { query: { shown: jobsShown(c) } })));
+
+// "Retry all failed" (owner, 2026-12-01): the Jobs page's Failed view retries every failed job its filters show, in
+// one queued admin job in api-videos (no loop in this request). Only the kinds this admin's own Retry may rerun.
+app.get('/jobs/retry-failed/count', async (c) => {
+  const filter = retryFailedFilter(c.req.query());
+  if (!filter) return badFilter(c);
+  const kinds = retryableKinds(c);
+  if (!kinds.length) return ok(c, { count: 0 });
+  return ok(c, await videos<{ count: number }>(c, '/jobs/retry-failed/count', { query: { ...filter, kinds: kinds.join(',') } as Record<string, string> }));
+});
+app.post('/jobs/retry-failed', async (c) => {
+  const input = await body(c);
+  const requestId = typeof input.requestId === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(input.requestId) ? input.requestId : null;
+  if (!requestId) return apiError(c, 400, 'invalid_request', { error: 'requestId is required' });
+  const filter = retryFailedFilter(input);
+  if (!filter) return badFilter(c);
+  const kinds = retryableKinds(c);
+  if (!kinds.length) return apiError(c, 403, 'forbidden', { error: 'No job kinds this admin may retry' });
+  return ok(c, await audited(c, { kind: 'video', id: RETRY_FAILED_TARGET_ID, action: 'job-retry-all', details: { requestId, ...filter } }, () =>
+    videos<AdminJob>(c, '/jobs/retry-failed', { method: 'POST', json: { requestId, kinds, ...filter } })));
+});
+app.get('/jobs/retry-failed/:id', async (c) => {
+  const job = await jobForAction(c, c.req.param('id'));
+  if (job instanceof Response) return job;
+  if (job.kind !== RETRY_FAILED_KIND) return apiError(c, 404, 'job_not_found', { error: 'Job not found' });
+  return ok(c, await videos<RetryFailedProgress>(c, `/jobs/retry-failed/${encodeURIComponent(job.id)}`));
+});
 app.get('/jobs/:id', async (c) => {
   const job = await videos<AdminJob>(c, `/jobs/${encodeURIComponent(c.req.param('id'))}`);
   // One only super admins see: as if there were none

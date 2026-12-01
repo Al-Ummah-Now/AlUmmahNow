@@ -1045,7 +1045,7 @@ describe('failure details', () => {
 				const text = JSON.stringify(bodies.splice(0));
 				// Nor for a file that is the cause itself
 				assert.equal(text.includes('Transcode again'), error !== 'source_changed' && !sourceFacts, text);
-				assert.ok(text.includes(`/delivery?video=${ID}#transcode-troubleshooting`), 'the one place that says why');
+				assert.ok(text.includes(`/media/troubleshooting?video=${ID}`), 'the one place that says why');
 			}
 		} finally {
 			globalThis.fetch = real;

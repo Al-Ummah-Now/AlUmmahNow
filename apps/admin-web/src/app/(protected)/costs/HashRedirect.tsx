@@ -12,7 +12,7 @@ export const COSTS_HASH_TABS: Record<string, string> = {
   thresholds: '/costs/settings#thresholds',
   'my-alerts': '/costs/settings',
   'fixed-costs': '/costs/fixed',
-  databases: '/costs/databases',
+  databases: '/operations/d1',
   cloudflare: '/costs/cloudflare',
   drivers: '/costs/trend',
   trend: '/costs/trend',
