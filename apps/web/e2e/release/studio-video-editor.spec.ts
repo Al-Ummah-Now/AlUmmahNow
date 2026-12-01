@@ -1,6 +1,8 @@
 /** The video editor inside Studio (docs/specs/CREATOR-STUDIO.md §4.5). */
 import { expect } from '@playwright/test';
+import type { SubtitleMetadata } from '@al-ummah/shared-types';
 import { test } from './builders';
+import { switchCreatorTier } from './creator-tier';
 import { CONTROL } from './media-providers';
 import { skipUntilStudioDeployed, studioOwner } from './studio';
 import { target } from './targets';
@@ -25,16 +27,23 @@ test.describe('Release: Studio video editor', () => {
     test(`explains why an existing caption track cannot suggest a title (${locale})`, async ({ browser, ownData }) => {
       test.setTimeout(150_000);
       const creator = await ownData.createCreator(browser, `studio-caption-error-${locale}`);
+      await switchCreatorTier(creator.user, 'unlimited');
       const channelId = creator.channelIds[0]!;
       const video = await ownData.createVideo(creator.user, channelId, { title: PLACEHOLDER });
       const stored = `${CONTROL}/__stack/r2/subtitles/${video.id}`;
-      const meta = await fetch(`${stored}/metadata.json`, {
-        method: 'PUT', body: JSON.stringify({ tracks: [{ language: 'ar', status: 'ready', origin: 'upload' }] }),
-      });
+      const vtt = 'WEBVTT\n\n00:00:00.000 --> 00:00:03.000\n<c></c>\n';
+      const uploadedAt = new Date().toISOString();
+      const metadata: SubtitleMetadata = {
+        videoId: video.id, dateCreated: uploadedAt, dateModified: uploadedAt,
+        tracks: [{
+          id: crypto.randomUUID(), language: 'ar', label: 'العربية', kind: 'subtitles', status: 'ready', origin: 'upload',
+          uploadedBy: creator.user.userId, uploadedAt, format: 'vtt', fileSize: Buffer.byteLength(vtt),
+          url: `${target().api}/api/videos/${video.id}/subtitles/ar.vtt`,
+        }],
+      };
+      const meta = await fetch(`${stored}/metadata.json`, { method: 'PUT', body: JSON.stringify(metadata) });
       expect(meta.ok, await meta.text()).toBe(true);
-      const track = await fetch(`${stored}/ar.vtt`, {
-        method: 'PUT', body: 'WEBVTT\n\n00:00:00.000 --> 00:00:03.000\n<c></c>\n',
-      });
+      const track = await fetch(`${stored}/ar.vtt`, { method: 'PUT', body: vtt });
       expect(track.ok, await track.text()).toBe(true);
 
       const context = await browser.newContext({ storageState: creator.state, colorScheme: 'dark', viewport: { width: 1280, height: 900 } });

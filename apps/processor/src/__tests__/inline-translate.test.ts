@@ -154,6 +154,7 @@ describe('title suggestions from captions', () => {
     ['validation:too_short', '{"ar":"ز","en":"Z"}'],
     ['validation:too_long', JSON.stringify({ ar: 'ز'.repeat(161), en: 'Z'.repeat(161) })],
     ['validation:placeholder', '{"ar":"بدون عنوان","en":"Untitled"}'],
+    ['validation:register', '{"ar":"فيديو عن أحكام الزكاة","en":"Untitled"}'],
     ['validation:quran', '{"ar":"قل هو الله أحد ۞","en":"Untitled"}'],
     ['validation:characters', '{"ar":"{شرح الزكاة}","en":"<Zakah>"}'],
   ])('logs %s and returns an actionable error after two unusable answers', async (reason, response) => {

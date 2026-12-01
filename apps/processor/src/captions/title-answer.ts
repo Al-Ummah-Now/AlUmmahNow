@@ -8,7 +8,7 @@ export function checkGeneratedTitle(value: unknown, language: keyof TitleSuggest
   if (!checked.text) return checked;
   if (!/\p{L}[^\p{L}]*\p{L}/u.test(checked.text)) return { reason: 'too_short' };
   if (titleLabel.test(checked.text)) return { reason: 'placeholder' };
-  if (language === 'en' && /\p{Script=Arabic}/u.test(checked.text)) return { reason: 'wrong_language' };
+  if (language === 'en' && /(?=\p{L})\p{Script=Arabic}/u.test(checked.text)) return { reason: 'wrong_language' };
   if (language === 'ar' && looksLikeMushafText(checked.text)) return { reason: 'quran' };
   return checked;
 }
