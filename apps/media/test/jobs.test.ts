@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TranscodeJobMessage } from '@al-ummah/shared-types';
-import { ATTEMPT_LIMIT_MS, containerSeconds, hasWatchdogDue, INFRA_RETRY_LIMIT, isInfraFailure, describeContainerStop, keyAllowed, SELFTEST_MAX_DAY_RUNS, SELFTEST_MAX_RUNS, SELFTEST_MIN_GAP_MS, selfTestDue, selfTestRuns, START_MAX_DELIVERIES, startFailureReason, startRetry, LAUNCH_LIMIT_MS, launchLost, MAX_ATTEMPTS, newJob, onFailure, onMessage, onProgressEvent, PROGRESS_REPORT_MS, SILENCE_LIMIT_MS, stagedKey, watchdogVerdict } from '../src/jobs';
+import { ATTEMPT_LIMIT_MS, containerSeconds, hasWatchdogDue, INFRA_RETRY_LIMIT, isInfraFailure, describeContainerStop, keyAllowed, SELFTEST_MAX_DAY_RUNS, SELFTEST_MAX_RUNS, SELFTEST_MIN_GAP_MS, selfTestDue, selfTestRuns, START_MAX_DELIVERIES, startFailureReason, startRetry, LAUNCH_LIMIT_MS, launchLost, MAX_ATTEMPTS, newJob, onFailure, onMessage, onProgressEvent, PROGRESS_REPORT_MS, SILENCE_LIMIT_MS, stagedKey, watchdogVerdict, resumeNote } from '../src/jobs';
 
 const msg = (over: Partial<TranscodeJobMessage> = {}): TranscodeJobMessage => ({
 	kind: 'transcode',
@@ -249,5 +249,38 @@ describe('pre-encoded renditions (D11)', () => {
 		assert.equal(stagedKey(p, '720p/seg_00001.m4s'), 'staging/v/0123456789abcdef/720p/seg_00001.m4s');
 		assert.equal(stagedKey(p, '720p/index.m3u8'), 'staging/v/0123456789abcdef/720p/index.m3u8');
 		for (const bad of ['1080p/init.mp4', '720p/../x', '720p/a/b', 'master.m3u8', '../720p/init.mp4', '720p/..']) assert.equal(stagedKey(p, bad), null, bad);
+	});
+});
+
+describe('a running job across a deploy reset (#2204)', () => {
+	// The object's storage keeps the job; the reset object's watchdog alarm reads /status from the container
+	const started = 0;
+	const job = { ...newJob(msg(), started), launchedAt: started + 5_000, lastSeenAt: started + 9 * 60_000 };
+	const afterReset = started + 10 * 60_000;
+
+	it('resumes when the container still runs the job', () => {
+		const verdict = watchdogVerdict(job, { status: 'transcoding', jobId: job.jobId }, afterReset);
+		assert.equal(verdict.kind, 'ok');
+		assert.deepEqual(resumeNote(job, verdict, afterReset), { videoId: job.videoId, jobId: job.jobId, attempt: job.attempt, outcome: 'resumed', runningForS: 600, silentForS: 60 });
+	});
+
+	it('completes a job the container finished while the object was down', () => {
+		const result = { rungs: [], objects: 1, bytes: 1 } as never;
+		const verdict = watchdogVerdict(job, { status: 'ready', jobId: job.jobId, result }, afterReset);
+		assert.equal(resumeNote(job, verdict, afterReset).outcome, 'finished');
+	});
+
+	it('restarts the attempt, without counting it, when the container came back empty', () => {
+		const verdict = watchdogVerdict(job, { status: 'idle' }, afterReset);
+		assert.deepEqual(verdict, { kind: 'failed', error: 'container_restarted', fatal: false });
+		assert.equal(isInfraFailure('container_restarted'), true);
+		assert.deepEqual(resumeNote(job, verdict, afterReset), { videoId: job.videoId, jobId: job.jobId, attempt: job.attempt, outcome: 'restarting', reason: 'container_restarted', runningForS: 600, silentForS: 60 });
+		assert.deepEqual(onFailure(job, 'container_restarted', false).retry, true);
+	});
+
+	it('a reset during the launch is retried at once (launch_lost), not after the silence limit', () => {
+		const launching = newJob(msg(), started);
+		const verdict = watchdogVerdict(launching, null, started + LAUNCH_LIMIT_MS + 1);
+		assert.equal(resumeNote(launching, verdict, started + LAUNCH_LIMIT_MS + 1).outcome, 'restarting');
 	});
 });
