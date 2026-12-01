@@ -1016,6 +1016,7 @@ const ar: Messages = {
       channelSyncHolds: 'تطبيق إيقاف القناة',
       channelPurge: 'حذف قناة',
       channelTransfer: 'نقل ملكية قناة',
+      replaceCaptionTitles: 'استبدال العناوين بالعناوين المقترحة',
       videoMove: 'نقل مرئي',
       videoPurge: 'حذف مرئي',
       userSyncHolds: 'تطبيق حظر المستخدم',

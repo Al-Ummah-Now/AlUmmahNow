@@ -1,3 +1,4 @@
+import { BulkCaptionTitles } from '../endpoints/video/bulkCaptionTitles';
 import { CaptionTitleApply, CaptionTitleDismiss, CaptionTitleStatus, CaptionTitleSuggest } from '../endpoints/translate/titleSuggestion';
 import { AudioTrackComplete, AudioTrackCreate, AudioTrackDelete, AudioTrackRetry, AudioTrackUpdate, AudioTracksDetect, AudioTracksList } from '../endpoints/audio/audioTracks';
 import { VideoQoe } from "../endpoints/video/videoQoe";
@@ -117,6 +118,7 @@ videoRouter.get('/category-suggestions', CategorySuggestionGet);
 // Bulk edit and its undo (before the /:id routes)
 videoRouter.patch('/bulk', VideoBulkUpdate);
 videoRouter.post('/bulk/undo', VideoBulkUndo);
+videoRouter.post('/bulk/caption-titles', BulkCaptionTitles);
 
 // Get single video (public)
 videoRouter.get('/:id', VideoFetch);

@@ -208,3 +208,4 @@ export * from './cost-fixed';
 export * from './qaf';
 
 export * from './title-suggestion';
+export * from './bulk-caption-titles';

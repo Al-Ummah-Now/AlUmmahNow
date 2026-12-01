@@ -651,6 +651,7 @@ export const ADMIN_JOB_KINDS = [
    * the playlist's channel; params name the playlist and the ordered ids.
    * Idempotent: a video already in the playlist is skipped.
    */
+  'video.replace-caption-titles',
   'playlist.add-videos',
   // Admin Tools import (wiki TOOLS-ADMIN TA-6): a file's sidecars (captions, chapters, thumbnail, playlist, publish date) onto its video
   'import.attach',
@@ -826,6 +827,7 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'videos.repair-thumbnails': ['videos:manage'],
   'search.rebuild-ownership': ['videos:manage'],
   'playlist.add-videos': ['videos:manage'],
+  'video.replace-caption-titles': ['videos:manage'],
   'import.attach': ['videos:manage'],
   // admin-api also requires a super admin (import_sources:manage is super admin only)
   'import.source-sync': ['videos:manage'],

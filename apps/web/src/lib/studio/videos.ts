@@ -28,6 +28,7 @@ export interface VideosQuery {
   duration: (typeof DURATIONS)[number];
   category: string;
   language: string;
+  hasTitleSuggestion?: 'true' | undefined;
   view: (typeof VIEWS)[number];
   calendarView: (typeof CALENDAR_VIEWS)[number];
 }
@@ -46,6 +47,7 @@ export function parseVideosQuery(params: URLSearchParams): VideosQuery {
     duration: oneOf(params.get('duration'), DURATIONS),
     category: params.get('category') ?? '',
     language: params.get('language') ?? '',
+    ...(params.get('hasTitleSuggestion') === 'true' ? { hasTitleSuggestion: 'true' as const } : {}),
     view: oneOf(params.get('view'), VIEWS),
     calendarView: oneOf(params.get('calendarView'), CALENDAR_VIEWS),
   };
@@ -56,8 +58,10 @@ const DEFAULTS = parseVideosQuery(new URLSearchParams());
 export function videosQueryString(query: VideosQuery): string {
   const params = new URLSearchParams();
   for (const key of Object.keys(DEFAULTS) as Array<keyof VideosQuery>) {
-    if (query[key] !== DEFAULTS[key]) params.set(key, query[key]);
+    const value = query[key];
+    if (value !== undefined && value !== DEFAULTS[key]) params.set(key, value);
   }
+  if (query.hasTitleSuggestion) params.set('hasTitleSuggestion', query.hasTitleSuggestion);
   return params.toString();
 }
 

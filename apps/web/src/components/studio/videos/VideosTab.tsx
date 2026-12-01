@@ -1,5 +1,7 @@
 'use client';
 
+import { bulkCaptionTitleText } from '@/lib/bulk-caption-title-text';
+import { BulkCaptionTitleDialog } from './BulkCaptionTitleDialog';
 import { captionTitleText } from '@/lib/caption-title-text';
 import { refreshFeatures, useFeatures } from '@/hooks/useFeatures';
 import { useVideoCategories } from '@/hooks/useVideoCategories';
@@ -13,7 +15,7 @@ import Link from '@/components/common/AppLink';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { MoreVertical, UploadCloud } from 'lucide-react';
 import type { View } from 'react-big-calendar';
-import { hasOnlyPlaceholderTitles, type CreatorReviewView, type StudioVideoStatus, dateTimeFormat, numberFormat, fillTemplate, SOFT_DELETE_RETENTION_DAYS, DURATION_FILTER_MINUTES, formatNumber } from '@al-ummah/shared-types';
+import { BULK_CAPTION_TITLE_LIMIT, hasOnlyPlaceholderTitles, type CreatorReviewView, type StudioVideoStatus, dateTimeFormat, numberFormat, fillTemplate, SOFT_DELETE_RETENTION_DAYS, DURATION_FILTER_MINUTES, formatNumber } from '@al-ummah/shared-types';
 import { BulkEditPanel, type BulkPanelVideo } from '@/components/bulkEdit/BulkEditPanel';
 import { useChannelPlaylists } from '@/hooks/useChannelPlaylists';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
@@ -72,6 +74,7 @@ export function VideosTab({ locale, channelId, role }: Props) {
   const { t } = useLanguage();
   const { all: allCategories } = useVideoCategories();
   const text = t.studio.videos;
+  const captionText = bulkCaptionTitleText(locale);
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -83,6 +86,7 @@ export function VideosTab({ locale, channelId, role }: Props) {
   const terms = useCreatorTermsPrompt<{ work: () => Promise<unknown>; success: string }>(({ work, success }) => run(work, success));
   const [pendingDelete, setPendingDelete] = useState<Pending>(null);
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [captionTitleIds, setCaptionTitleIds] = useState<string[] | null>(null);
   const [bulkDialog, setBulkDialog] = useState<'playlist' | 'schedule' | null>(null);
   // Hidden when off: bulk scheduling only while features.bulkSchedule is on for this channel
   const { features } = useFeatures(channelId);
@@ -167,27 +171,37 @@ export function VideosTab({ locale, channelId, role }: Props) {
   // "Select all matching": every page of the current filter (up to the Edit limit)
   const [matching, setMatching] = useState<Map<string, StudioVideo>>(new Map());
   const [selectingAll, setSelectingAll] = useState(false);
-  const selectAllMatching = async () => {
+  const selectAllMatching = async (suggestions = false) => {
     setSelectingAll(true);
-    const found = new Map(items.map((v) => [v.id, v]));
-    let next = listQuery.data?.pages.at(-1)?.cursor ?? null;
+    const maximum = suggestions ? BULK_CAPTION_TITLE_LIMIT : MAX_BULK_EDIT_SELECTION;
+    const found = new Map(suggestions ? [] : items.map((v) => [v.id, v] as const));
+    let next = suggestions ? '0' : listQuery.data?.pages.at(-1)?.cursor ?? null;
     try {
-      while (next && found.size < MAX_BULK_EDIT_SELECTION) {
-        const page = await fetchContentPage(channelId, { ...query, view: undefined, calendarView: undefined, cursor: next, limit: 100 });
+      while (next && found.size < maximum) {
+        const page = await fetchContentPage(channelId, { ...query, view: undefined, calendarView: undefined, cursor: next, limit: 100, ...(suggestions ? { hasTitleSuggestion: 'true' } : {}) });
         if (!page) break;
         page.items.forEach((v) => found.set(v.id, v));
         next = page.cursor;
       }
     } catch (error) {
       logger.error('[Studio] Could not select all matching videos', { channelId, error });
+      if (suggestions) {
+        setNotice(captionText.failed);
+        setSelectingAll(false);
+        return;
+      }
     }
-    const ids = Array.from(found.keys()).slice(0, MAX_BULK_EDIT_SELECTION);
+    const ids = Array.from(found.keys()).slice(0, maximum);
+    if (suggestions && !ids.length) setNotice(captionText.noMatches);
+    if (suggestions && (found.size > maximum || next)) setNotice(fillTemplate(locale, captionText.selectionLimit, { count: maximum }));
     logger.info('[Studio] Selected all matching videos', { channelId, count: ids.length, more: !!next });
     setMatching(found);
     setSelected(new Set(ids));
     setSelectingAll(false);
   };
   const overOtherLimit = selected.size > MAX_BULK_SELECTION;
+  const overEditLimit = selected.size > MAX_BULK_EDIT_SELECTION;
+  const captionLabels = useMemo(() => new Map([...matching.values(), ...items].map((video) => [video.id, studioVideoTitle(video, locale)])), [items, locale, matching]);
 
   // The bulk edit panel: the selected videos with what it needs to preview titles
   const { user: sessionUser } = useMultiAccount();
@@ -315,10 +329,10 @@ export function VideosTab({ locale, channelId, role }: Props) {
     return null;
   };
 
-  const filtered = Boolean(query.q || query.category || query.language || query.visibility !== 'all' || query.type !== 'all' || query.duration !== 'all');
+  const filtered = Boolean(query.hasTitleSuggestion || query.q || query.category || query.language || query.visibility !== 'all' || query.type !== 'all' || query.duration !== 'all');
   const clearFilters = () => {
     setSearch('');
-    update({ q: '', category: '', language: '', visibility: 'all', type: 'all', duration: 'all' });
+    update({ q: '', category: '', hasTitleSuggestion: undefined, language: '', visibility: 'all', type: 'all', duration: 'all' });
   };
   const dateFormat = dateTimeFormat(locale, { dateStyle: 'medium' });
   const numberFmt = numberFormat(locale);
@@ -412,6 +426,14 @@ export function VideosTab({ locale, channelId, role }: Props) {
             <option key={sort} value={sort}>{text.filters[sort]}</option>
           ))}
         </select>
+        {canBulkEdit && !showingCalendar && (
+          <Button variant="outline" aria-pressed={!!query.hasTitleSuggestion} className="min-h-11" data-testid="studio-has-caption-title"
+            onClick={() => update({ hasTitleSuggestion: query.hasTitleSuggestion ? undefined : 'true' })}>{captionText.filter}</Button>
+        )}
+        {canBulkEdit && !showingCalendar && (
+          <Button variant="outline" className="min-h-11" disabled={selectingAll} data-testid="studio-select-caption-titles"
+            onClick={() => void selectAllMatching(true)}>{selectingAll ? captionText.loading : captionText.select}</Button>
+        )}
         {filtered && <Button variant="ghost" onClick={clearFilters} className="min-h-11">{text.filters.clear}</Button>}
       </div>
 
@@ -431,10 +453,16 @@ export function VideosTab({ locale, channelId, role }: Props) {
         </div>
       )}
 
+      {canBulkEdit && (
+        <BulkCaptionTitleDialog key={channelId} locale={locale} channelId={channelId} ids={captionTitleIds} labels={captionLabels}
+          onClose={() => setCaptionTitleIds(null)} onChanged={() => { setSelected(new Set()); void load(); }} />
+      )}
+
       {selected.size > 0 && (
         <div className="sticky bottom-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-md border border-border bg-card p-2 md:static" data-testid="studio-bulk-bar">
           <span className="text-sm font-medium">{text.bulk.selected.replace('{count}', numberFmt.format(selected.size))}</span>
-          {canBulkEdit && <Button variant="outline" onClick={() => setBulkEditOpen(true)} className="min-h-11" data-testid="studio-bulk-edit">{text.bulk.edit}</Button>}
+          {canBulkEdit && <Button variant="outline" onClick={() => setBulkEditOpen(true)} disabled={overEditLimit} className="min-h-11" data-testid="studio-bulk-edit">{text.bulk.edit}</Button>}
+          {canBulkEdit && !showingCalendar && <Button variant="outline" onClick={() => setCaptionTitleIds([...selected])} className="min-h-11" data-testid="studio-bulk-caption-titles">{captionText.action}</Button>}
           {can(role, 'playlist.manage') && <Button variant="outline" onClick={() => setBulkDialog('playlist')} disabled={overOtherLimit} className="min-h-11" data-testid="studio-bulk-playlist">{text.bulk.addToPlaylist}</Button>}
           {can(role, 'video.schedule') && bulkScheduleOn && <Button variant="outline" onClick={() => setBulkDialog('schedule')} data-testid="studio-bulk-schedule" disabled={overOtherLimit} className="min-h-11">{text.bulk.schedule}</Button>}
           {canBulkDelete && <Button variant="outline" onClick={() => setPendingDelete({ ids: [...selected] })} disabled={overOtherLimit} className="min-h-11" data-testid="studio-bulk-delete">{text.bulk.delete}</Button>}
@@ -445,7 +473,7 @@ export function VideosTab({ locale, channelId, role }: Props) {
           )}
           <Button variant="ghost" onClick={() => setSelected(new Set())} className="min-h-11">{text.bulk.clear}</Button>
           {overOtherLimit && <span className="text-sm text-muted-foreground" data-testid="studio-bulk-other-limit">{t.bulkEdit.otherActionsLimit.replace('{max}', formatNumber(locale, MAX_BULK_SELECTION))}</span>}
-          {selected.size >= MAX_BULK_EDIT_SELECTION && <span className="text-sm text-muted-foreground">{text.bulk.limit.replace('{max}', formatNumber(locale, MAX_BULK_EDIT_SELECTION))}</span>}
+          {overEditLimit && <span className="text-sm text-muted-foreground">{text.bulk.limit.replace('{max}', formatNumber(locale, MAX_BULK_EDIT_SELECTION))}</span>}
         </div>
       )}
 
@@ -464,7 +492,10 @@ export function VideosTab({ locale, channelId, role }: Props) {
             {filtered ? text.empty.filtered : query.status === 'scheduled' && !uploadOn ? text.empty.scheduledNoUpload : text.empty[query.status as StudioVideoStatus]}
           </p>
           {filtered ? (
-            <Button variant="outline" onClick={clearFilters}>{text.filters.clear}</Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              {cursor && <Button variant="outline" onClick={() => void load(cursor)}>{text.loadMore}</Button>}
+              <Button variant="outline" onClick={clearFilters}>{text.filters.clear}</Button>
+            </div>
           ) : query.status === 'published' && uploadOn && can(role, 'video.upload') ? (
             <Button asChild>
               <Link href={studioUploadHref(locale, channelId)}>
@@ -533,8 +564,8 @@ export function VideosTab({ locale, channelId, role }: Props) {
                             {video.isLive && <span className="rounded bg-muted px-1">{text.badges.live}</span>}
                             {isShortOrFlag(video as never) && <span className="rounded bg-muted px-1">{text.badges.short}</span>}
                           </span>
-                          {actions.includes('edit') && video.captionTitleReady && hasOnlyPlaceholderTitles(video.title, video.titleLocalized) && (
-                            <span className="mt-1 block text-xs text-muted-foreground" data-testid="studio-title-ready">{captionTitleText(locale).ready}</span>
+                          {actions.includes('edit') && video.captionTitleReady && (
+                            <span className="mt-1 block text-xs text-muted-foreground" data-testid="studio-title-ready">{hasOnlyPlaceholderTitles(video.title, video.titleLocalized) ? captionTitleText(locale).ready : captionText.bulkReady}</span>
                           )}
                           {query.status === 'failed' && uploadIssueText(video, t.upload.issue) && <span className="mt-1 block max-w-md text-xs text-muted-foreground" data-testid="studio-video-issue">{uploadIssueText(video, t.upload.issue)}</span>}
                           <ReviewLine review={(video as StudioVideo & { review?: CreatorReviewView }).review} queueMinutes={reviewQueueMinutes} />

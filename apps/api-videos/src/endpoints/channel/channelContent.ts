@@ -1,4 +1,5 @@
-import { readVideoTitleSuggestion } from '../../lib/translate/title-suggestion';
+import { hasClosedCaptionTitleReview, type CaptionTitleReviewState } from '../../lib/translate/bulk-caption-titles';
+import { readCaptionTitleReviewPair } from '../../lib/translate/title-suggestion';
 import { loadChannelRecord } from '../../lib/channelAccess';
 import { Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
@@ -94,6 +95,7 @@ export class ChannelContentList extends AuthenticatedRoute {
 				sort: z.enum(["newest", "oldest", "views", "title"]).optional().default("newest"),
 				limit: Num({ required: false, default: 30 }),
 				cursor: z.string().regex(/^\d+$/).optional(),
+				hasTitleSuggestion: z.literal('true').optional(),
 			}),
 		},
 		responses: {
@@ -135,16 +137,22 @@ export class ChannelContentList extends AuthenticatedRoute {
 			.filter((video): video is VideoType => !!video && !video.isDeleted)
 			.map((video) => ({ ...transformVideoToView(video), isDraft: video.isDraft === true, uploadStatus: video.uploadStatus, studioStatus: studioVideoStatus(video), failureKind: studioFailureKind(video), ...(video.processingIssue ? { processingIssue: { kind: video.processingIssue.kind, ...(isUploadIssueCode(video.processingIssue.code) ? { code: video.processingIssue.code } : {}) } } : {}), ...(premieres.get(video.id) ? { premiere: premieres.get(video.id) } : {}) }));
 
-		const candidates = items.filter((item) => hasOnlyPlaceholderTitles(item.title, item.titleLocalized));
+		const closedReviews = new Set(loaded.filter((video) => video && hasClosedCaptionTitleReview(video as CaptionTitleReviewState)).map((video) => video!.id));
+		const candidates = items.filter((item) => item.studioStatus !== 'processing' && !closedReviews.has(item.id));
+		const ready = new Set<string>();
 		const subtitles = c.env.subtitles;
 		if (subtitles && candidates.length > 0) {
-			let channel: ReturnType<typeof loadChannelRecord> | undefined;
-			const owner = async () => (await (channel ??= loadChannelRecord(c.env as never, params.id)))?.userId ?? null;
+			const channelRecord = await loadChannelRecord(c.env as never, params.id);
+			const owner = async () => channelRecord?.userId ?? null;
+			const mayEdit = can(channelRoleOf(channelRecord, this.getUserId(c)), 'video.edit');
 			// Bound the extra storage reads to the current Studio page and keep failures local to the badge.
-			for (let at = 0; at < candidates.length; at += 5) {
+			for (let at = 0; mayEdit && at < candidates.length; at += 5) {
 				await Promise.all(candidates.slice(at, at + 5).map(async (item) => {
-					const suggestion = await readVideoTitleSuggestion(subtitles, item.id, owner).catch(() => null);
-					if (suggestion && 'suggestion' in suggestion) Object.assign(item, { captionTitleReady: true });
+					const suggestion = await readCaptionTitleReviewPair(subtitles, item.id, hasOnlyPlaceholderTitles(item.title, item.titleLocalized) ? owner : async () => null).catch(() => null);
+					if (suggestion) {
+						Object.assign(item, { captionTitleReady: true });
+						ready.add(item.id);
+					}
 				}));
 			}
 		}
@@ -155,7 +163,7 @@ export class ChannelContentList extends AuthenticatedRoute {
 
 		logger.info("[ChannelContent] Listed", { channelId: params.id, status: query.status, count: items.length });
 		timer.apply(c);
-		return c.json({ success: true, result: { items, cursor: ids.length > limit ? String(offset + limit) : null, indexComplete, reviewQueueMinutes } });
+		return c.json({ success: true, result: { items: query.hasTitleSuggestion ? items.filter((item) => ready.has(item.id)) : items, cursor: ids.length > limit ? String(offset + limit) : null, indexComplete, reviewQueueMinutes } });
 	}
 }
 
