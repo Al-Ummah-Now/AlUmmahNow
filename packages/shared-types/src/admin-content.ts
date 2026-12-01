@@ -364,6 +364,8 @@ export interface AdminVideoDetail extends AdminVideoRow {
   updatedAt: string | null;
   /** Live status from Bunny Stream when it could be read. */
   processing: { status: string; encodeProgress: number | null; resolutions: string[] } | null;
+  /** False: Bunny holds no copy (an R2-only upload, or removed after an R2 backfill). Absent from older api-videos. */
+  bunnyCopy?: boolean;
   /** Why Bunny processing stopped (stalled, needs_reupload …); null or absent when nothing is wrong. */
   processingIssue?: { kind: string; reason?: string; at: string } | null;
   /** R2 transcode state (epic #687); null when the video was never queued for R2. */

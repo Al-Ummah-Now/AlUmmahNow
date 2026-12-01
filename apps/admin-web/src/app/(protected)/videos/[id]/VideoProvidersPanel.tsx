@@ -13,6 +13,7 @@ import { OverrideEditor } from '@/components/media/ProviderOrderEditor';
 import { OVERRIDE_PROBLEM_LABEL, PROVIDER_LABEL, draftOf, overrideOf, type OverrideDraft } from '@/lib/media/providers-form';
 import { logger } from '@/lib/logger-client';
 import { formatPercent } from '@al-ummah/shared-types';
+import { ProviderCopyError } from '@/components/content/r2';
 
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
@@ -100,7 +101,7 @@ export function VideoProvidersPanel({ videoId, media, canManage }: { videoId: st
                 {c.renditions.length > 0 && <p dir="ltr" className="text-start">{c.renditions.join(' • ')}</p>}
                 {c.readyAt && <p><LocalTime value={c.readyAt} withTime /></p>}
                 {c.legacy && <p>{t('mediaProviders.video.legacy')}</p>}
-                {c.error && <p className="text-danger-fg break-words">{c.error}</p>}
+                {c.error && <ProviderCopyError provider={c.provider} error={c.error} t={t} />}
               </div>
             </li>
           ))}

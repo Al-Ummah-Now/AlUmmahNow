@@ -78,6 +78,26 @@ describe('Bunny status line', () => {
   });
 });
 
+describe('no Bunny copy (R2-only)', () => {
+  it('says so instead of showing the video\'s own failure as Bunny\'s, en and ar', () => {
+    const issue = { kind: 'encode_failed', at: '2026-12-01T00:00:00Z' };
+    const html = renderToStaticMarkup(h(pm.BunnySource, { processing: null, issue, copy: false, t: en, locale: 'en' }));
+    assert.match(html, /data-bunny-state="none"/);
+    assert.equal(text(html), 'No Bunny copy. This video is only on Cloudflare R2.');
+    assert.doesNotMatch(html, /Failed|bunny-resolutions/);
+    const arHtml = text(renderToStaticMarkup(h(pm.BunnySource, { processing: null, issue, copy: false, t: ar, locale: 'ar' })));
+    assert.match(arHtml, /مرئي/);
+    assert.doesNotMatch(arHtml, /فيديو/);
+  });
+
+  it('a Bunny copy, or an older api-videos that does not say, keeps the Bunny status', () => {
+    const issue = { kind: 'encode_failed', at: '2026-12-01T00:00:00Z' };
+    for (const copy of [true, undefined]) {
+      assert.match(renderToStaticMarkup(h(pm.BunnySource, { processing: null, issue, copy, t: en, locale: 'en' })), /data-bunny-state="failed"/);
+    }
+  });
+});
+
 describe('R2 chips', () => {
   it('a ready rendition: every rung filled, lowest first, with bitrate and size', () => {
     const html = renderToStaticMarkup(h(pm.R2Extras, { r2: ready, t: en, locale: 'en' }));

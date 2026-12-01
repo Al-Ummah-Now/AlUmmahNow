@@ -278,7 +278,15 @@ export function ResolutionChips({ chips, t, locale, label, idPrefix, testId }: {
 }
 
 /** Bunny's column: status line, overall % while encoding, and the resolutions it has made. */
-export function BunnySource({ processing, issue, fallbackResolutions, t, locale }: { processing: Processing; issue?: Issue; fallbackResolutions?: readonly string[]; t: Translator; locale: string }) {
+export function BunnySource({ processing, issue, fallbackResolutions, copy, t, locale }: { processing: Processing; issue?: Issue; fallbackResolutions?: readonly string[]; copy?: boolean; t: Translator; locale: string }) {
+  // R2-only (or removed from Bunny after a backfill): the video's own failure is R2's, never Bunny's
+  if (copy === false) {
+    return (
+      <div data-testid="video-bunny-status" data-bunny-state="none">
+        <p className="text-sm text-fg-muted" data-testid="bunny-no-copy">{t('videos.bunnyNoCopy')}</p>
+      </div>
+    );
+  }
   const state = bunnyStateOf(processing, issue);
   const progress = state === 'encoding' && typeof processing?.encodeProgress === 'number' ? Math.min(100, Math.max(0, processing.encodeProgress)) : null;
   return (

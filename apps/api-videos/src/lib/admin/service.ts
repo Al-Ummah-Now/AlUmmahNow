@@ -1838,6 +1838,7 @@ export async function videoDetail(env: AdminServiceEnv, id: string): Promise<Adm
 		suspensionHolds: Array.isArray(video.suspensionHolds) ? video.suspensionHolds : [],
 		moderationAction: video.moderationAction ?? null,
 		processing,
+		bunnyCopy: !!bunnyId,
 		processingIssue:
 			video.processingIssue && typeof video.processingIssue === 'object' && typeof video.processingIssue.kind === 'string'
 				? { kind: video.processingIssue.kind, ...(typeof video.processingIssue.reason === 'string' ? { reason: video.processingIssue.reason.slice(0, 300) } : {}), at: String(video.processingIssue.at ?? '') }
