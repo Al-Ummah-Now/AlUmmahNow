@@ -19,7 +19,7 @@ describe('Needs action titles', () => {
       assert.ok(!hasLatin(arabic), `${slug}: ${arabic}`);
       assert.ok(!/فيديو/.test(arabic), slug);
     }
-    assert.equal(needsActionTitle(t.ar, 'ar', 'R2 transcode failed (Bunny unaffected)'), 'فشل التحويل على R2 (Bunny لم يتأثر)');
+    assert.equal(needsActionTitle(t.ar, 'ar', 'R2 transcode failed (Bunny unaffected)'), 'فشل التحويل على R2، ولم يتأثر Bunny');
   });
 
   it('templated titles read through their pattern; code names are left for Details', () => {
