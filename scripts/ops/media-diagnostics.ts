@@ -340,6 +340,47 @@ async function costInputs(env: EnvName): Promise<void> {
 	p();
 }
 
+/** The incident cohort is taken from the existing video transcode flags. This is sealed only. */
+async function incidentQueue(): Promise<void> {
+	const base = `/accounts/${account}/d1/database/`;
+	const flags = await post(`${base}7bee932d-c6b1-47c2-ab70-7dba349104af/query`, {
+		sql: `SELECT DISTINCT item_id FROM error_actions WHERE environment = 'production' AND app = 'api-videos'
+			AND source = 'processing' AND item_type = 'video' AND (title LIKE 'Video processing failed (R2%' OR title LIKE 'R2 transcode failed%')
+			AND created_at >= '2026-11-30T20:30:00' AND created_at < '2026-12-01T00:00:00' LIMIT 200`,
+	});
+	p('## Incident cohort and queue snapshot');
+	if (!flags.ok) p(errs(flags));
+	const ids = (flags.body?.result?.[0]?.results ?? []).map((row: { item_id: string }) => row.item_id)
+		.filter((id: string) => /^[0-9a-f-]{36}$/i.test(id));
+	const path = `${base}${SEARCH_D1.production}/query`;
+	const queries = [
+		{ sql: `SELECT w.value AS id, j.status, j.job_id, j.attempts, j.queued_at, j.started_at, j.ready_at, j.failed_at,
+			j.error, j.updated_at, j.duration_seconds, v.upload_status, v.studio_status, v.is_deleted
+			FROM json_each(?) w LEFT JOIN media_jobs j ON j.video_id = w.value
+			LEFT JOIN content_ownership v ON v.kind = 'video' AND v.id = w.value`, params: [JSON.stringify(ids)] },
+		{ sql: `SELECT status, COUNT(*) AS n, MIN(queued_at) AS oldest_queued_at, MAX(queued_at) AS newest_queued_at,
+			MIN(updated_at) AS oldest_update FROM media_jobs WHERE status IN ('queued', 'transcoding') GROUP BY status` },
+		{ sql: `SELECT substr(ready_at, 1, 15) AS ten_minute_utc, COUNT(*) AS ready
+			FROM media_jobs WHERE ready_at >= '2026-11-30T23:00:00' AND status = 'ready' GROUP BY 1 ORDER BY 1` },
+		{ sql: `SELECT video_id, status, queued_at, started_at, updated_at FROM media_jobs
+			WHERE status IN ('queued', 'transcoding') ORDER BY queued_at LIMIT 10` },
+		{ sql: `SELECT status, COUNT(*) AS n FROM media_jobs WHERE failed_at >= '2026-12-01T01:00:00' AND error = 'container_stopped' GROUP BY status` },
+	];
+	for (const q of queries) {
+		const result = await post(path, q);
+		p(result.ok ? JSON.stringify(result.body?.result?.[0]?.results ?? []) : errs(result));
+	}
+	const samples = [
+		...ids.slice(0, 3),
+	];
+	for (const id of samples) {
+		const res = await get(`/accounts/${account}/r2/buckets/videos/objects/${id}`);
+		const v = res.body?.result ?? res.body;
+		p(JSON.stringify({ id, read: res.status, uploadStatus: v?.uploadStatus, r2Status: v?.r2?.status, abandoned: !!v?.abandoned }));
+	}
+	p();
+}
+
 async function main(): Promise<void> {
 	if (!token || !account) throw new Error('CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required');
 	const env = arg('env', 'production') as EnvName;
@@ -356,6 +397,7 @@ async function main(): Promise<void> {
 	await containers(names);
 	await startTimes(env);
 	await costInputs(env);
+	if (env === 'production' && search === 'incident-processing-state' && arg('sealed', '')) await incidentQueue();
 	for (const [app, s] of [['media', names.media], ['api-videos', names.videos], ['admin-api', names.admin]] as const) data.logs.push({ app, ...(await logs(s, since, until, search, undefined, false, app === 'media')) });
 	// Where the transcoder container's own output (stdout/stderr, exits) is: services and keys that mention it
 	await discover(names, since, until);
