@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CAPTION_TITLE_PREVIEW_BATCH, fillTemplate, type BulkCaptionTitleChoice, type BulkCaptionTitleItem, type BulkCaptionTitleJob, type BulkCaptionTitlePreview } from '@al-ummah/shared-types';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,44 @@ import { bulkCaptionTitleText } from '@/lib/bulk-caption-title-text';
 const ROWS = 16;
 const running = (job: BulkCaptionTitleJob) => ['queued', 'running', 'retrying'].includes(job.status);
 const reviewable = (row: BulkCaptionTitlePreview) => row.status === 'ready';
+
+function CaptionTitlePreviewRow({ row, title, text, checked, onChange }: {
+  row: Extract<BulkCaptionTitlePreview, { status: 'ready' }>;
+  title: string;
+  text: ReturnType<typeof bulkCaptionTitleText>;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const headingId = useId();
+  const actionId = useId();
+  return (
+    <li className="min-w-0 rounded-md border border-border p-3" data-testid="studio-caption-titles-preview-row">
+      <h3 id={headingId} className="text-start text-sm font-semibold [overflow-wrap:anywhere]"><bdi>{title}</bdi></h3>
+      <label className="flex min-h-8 items-center gap-2 text-sm">
+        <input type="checkbox" aria-labelledby={`${actionId} ${headingId}`} checked={checked} onChange={(event) => onChange(event.target.checked)} />
+        <span id={actionId}>{row.handSet ? text.overwrite : text.use}</span>
+      </label>
+      {row.handSet && <p className="mb-1 text-sm" data-testid="studio-caption-titles-hand-set">{text.handSet}</p>}
+      <table aria-labelledby={headingId} className="w-full table-fixed rounded-md bg-muted text-start text-sm [&_td]:px-1.5 [&_td]:py-1 [&_td]:align-top [&_td]:[overflow-wrap:anywhere] [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-start [&_th]:align-top">
+        <colgroup><col className="w-[4.5rem]" /><col /><col /></colgroup>
+        <thead><tr>
+          <th scope="col"><span className="sr-only">{text.language}</span></th>
+          <th scope="col">{text.current}</th>
+          <th scope="col">{text.suggested}</th>
+        </tr></thead>
+        <tbody>
+          {(['en', 'ar'] as const).filter((language) => row.current[language] || row.suggestion[language]).map((language) => (
+            <tr key={language} data-language={language} className="border-t border-border">
+              <th scope="row" className="text-xs font-medium">{text[language]}</th>
+              <td><bdi lang={language}>{row.current[language] ?? '—'}</bdi></td>
+              <td className="font-medium"><bdi lang={language}>{row.suggestion[language] ?? '—'}</bdi></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </li>
+  );
+}
 
 interface Props {
   locale: string;
@@ -175,6 +213,7 @@ export function BulkCaptionTitleDialog({ locale, channelId, ids, labels, onClose
   const skipped = preview?.filter((row) => row.status === 'no_suggestion').length ?? 0;
   const previewFailed = (preview?.length ?? 0) - shown.length - skipped;
   const visibleJob = showJob ? job : null;
+  const reviewing = !visibleJob && preview !== null;
   const replacements = visibleJob?.items.filter((item) => item.status === 'replaced').length ?? 0;
   const absent = visibleJob?.items.filter((item) => item.status === 'no_suggestion').length ?? 0;
   const failures = (visibleJob?.items.length ?? 0) - replacements - absent;
@@ -194,9 +233,11 @@ export function BulkCaptionTitleDialog({ locale, channelId, ids, labels, onClose
         <Button variant="outline" className="mb-3" onClick={() => { setPage(0); setShowJob(true); }} data-testid="studio-caption-titles-history">{text.history}</Button>
       )}
     <Dialog open={!!ids || showJob} onOpenChange={(open) => { if (!open) close(); }}>
-      <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-3xl overflow-y-auto p-4 sm:p-6" dir={locale === 'ar' ? 'rtl' : 'ltr'} data-testid="studio-caption-titles-dialog">
-        <DialogTitle className="pe-12">{visibleJob && !activeJob ? text.resultTitle : text.action}</DialogTitle>
-        <DialogDescription>{visibleJob ? activeJob ? text.runningDescription : text.resultDescription : text.description}</DialogDescription>
+      <DialogContent className={`max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-3xl p-4 sm:p-6 ${reviewing ? 'flex flex-col gap-3 overflow-hidden' : 'overflow-y-auto'}`} dir={locale === 'ar' ? 'rtl' : 'ltr'} data-testid="studio-caption-titles-dialog">
+        <div className="shrink-0 space-y-2">
+          <DialogTitle className="pe-12">{visibleJob && !activeJob ? text.resultTitle : text.action}</DialogTitle>
+          <DialogDescription>{visibleJob ? activeJob ? text.runningDescription : text.resultDescription : text.description}</DialogDescription>
+        </div>
         {error && <p role="alert" className="text-sm">{error === 'title_changed' ? text.undoChanged : text.failed}</p>}
         {visibleJob ? (
           <>
@@ -236,43 +277,32 @@ export function BulkCaptionTitleDialog({ locale, channelId, ids, labels, onClose
           </>
         ) : preview ? (
           <>
-            <p className="flex flex-wrap gap-x-3 text-sm font-semibold">
+            <p className="flex shrink-0 flex-wrap gap-x-3 text-sm font-semibold">
               <span>{count(text.selected, checked.size)}</span>
               {skipped > 0 && <span>{count(text.skipped, skipped)}</span>}
               {previewFailed > 0 && <span>{count(text.failedCount, previewFailed)}</span>}
             </p>
             {shown.length > 0 && (
-              <ul className="max-h-[42dvh] space-y-3 overflow-y-auto pe-1">
-                {shown.slice(page * ROWS, (page + 1) * ROWS).map((row) => (
-                  <li key={row.videoId} className="rounded-md border border-border p-3" data-testid="studio-caption-titles-preview-row">
-                    <label className="flex min-h-9 items-center gap-2 text-sm font-semibold">
-                      <input type="checkbox" checked={checked.has(row.videoId)} onChange={(event) => {
-                        const next = new Set(checked);
-                        if (event.target.checked) next.add(row.videoId); else next.delete(row.videoId);
-                        setChecked(next);
-                      }} />
-                      {row.handSet ? text.overwrite : text.use}
-                    </label>
-                    {row.handSet && <p className="mb-2 text-sm" data-testid="studio-caption-titles-hand-set">{text.handSet}</p>}
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {(['en', 'ar'] as const).filter((language) => !!row.suggestion[language]).map((language) => (
-                        <section key={language} data-language={language} className="min-w-0 space-y-1 rounded-md bg-muted p-2 text-sm">
-                          <h3 className="font-semibold">{text[language]}</h3>
-                          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1">
-                            <dt>{text.current}</dt><dd lang={language} dir="auto" className="break-words">{row.current[language] ?? '—'}</dd>
-                            <dt>{text.suggested}</dt><dd lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'} className="break-words font-medium">{row.suggestion[language]}</dd>
-                          </dl>
-                        </section>
-                      ))}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <div key={page} className="min-h-0 overflow-y-auto pe-1">
+                <ul className="space-y-3">
+                  {shown.slice(page * ROWS, (page + 1) * ROWS).map((row) => (
+                    <CaptionTitlePreviewRow key={row.videoId} row={row} text={text}
+                      title={row.current[locale === 'ar' ? 'ar' : 'en'] ?? reviewedLabels.current.get(row.videoId) ?? row.current.en ?? row.current.ar ?? row.videoId}
+                      checked={checked.has(row.videoId)} onChange={(checked) => setChecked((previous) => {
+                        const next = new Set(previous);
+                        if (checked) next.add(row.videoId); else next.delete(row.videoId);
+                        return next;
+                      })} />
+                  ))}
+                </ul>
+              </div>
             )}
-            {pagination}
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="outline" onClick={close} disabled={busy}>{text.cancel}</Button>
-              <Button onClick={() => void apply()} disabled={busy || (!checked.size && !skipped && !previewFailed)} data-testid="studio-caption-titles-confirm">{text.confirm}</Button>
+            <div className="shrink-0 space-y-3">
+              {pagination}
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button variant="outline" onClick={close} disabled={busy}>{text.cancel}</Button>
+                <Button onClick={() => void apply()} disabled={busy || (!checked.size && !skipped && !previewFailed)} data-testid="studio-caption-titles-confirm">{text.confirm}</Button>
+              </div>
             </div>
           </>
         ) : error ? (

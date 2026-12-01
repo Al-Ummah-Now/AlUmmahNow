@@ -15,8 +15,8 @@ const placeholder = { en: 'Untitled', ar: 'بدون عنوان' };
 test.describe('Studio bulk caption titles', () => {
   test.beforeEach(skipUntilStudioDeployed);
 
-  for (const locale of ['en', 'ar'] as const) {
-    test(`previews and replaces only approved suggestions, then undoes one title (${locale})`, async ({ browser, ownData }) => {
+  for (const [locale, device] of [['en', 'desktop'], ['en', 'phone'], ['ar', 'desktop'], ['ar', 'phone']] as const) {
+    test(`previews and replaces only approved suggestions, then undoes one title (${locale}, ${device})`, async ({ browser, ownData }) => {
       test.setTimeout(180_000);
       const creator = await ownData.createCreator(browser, 'study-circle');
       const channelId = creator.channelIds[0]!;
@@ -38,7 +38,7 @@ test.describe('Studio bulk caption titles', () => {
         expect(response.ok, await response.clone().text()).toBe(true);
         ownData.onCleanup('saved title suggestion', () => fetch(url, { method: 'DELETE' }));
       }
-      const phone = locale === 'ar';
+      const phone = device === 'phone';
       const context = await browser.newContext({
         storageState: creator.state,
         colorScheme: 'dark',
@@ -75,14 +75,28 @@ test.describe('Studio bulk caption titles', () => {
         await expect(previews).toHaveCount(2);
         const handSet = previews.filter({ has: page.getByTestId('studio-caption-titles-hand-set') });
         await expect(handSet.getByRole('checkbox')).not.toBeChecked();
-        const approved = previews.filter({ hasText: placeholder[locale] });
+        const approved = previews.filter({ has: page.getByRole('heading', { name: placeholder[locale], exact: true }) });
         await expect(approved.getByRole('checkbox')).toBeChecked();
-        for (const lang of ['en', 'ar'] as const) {
-          const field = approved.locator(`[data-language="${lang}"]`);
-          await expect(field).toContainText(placeholder[lang]);
-          await expect(field).toContainText(pair[lang]);
+        for (const [preview, titles] of [[approved, placeholder], [handSet, hand]] as const) {
+          await expect(preview.getByRole('heading', { name: titles[locale], exact: true })).toBeInViewport({ ratio: 1 });
+          for (const lang of ['en', 'ar'] as const) {
+            const language = preview.locator(`[data-language="${lang}"]`);
+            for (const title of [titles[lang], pair[lang]]) {
+              await expect(language.getByRole('cell', { name: title, exact: true })).toBeInViewport({ ratio: 1 });
+            }
+          }
         }
-        await dialog.getByTestId('studio-caption-titles-confirm').click();
+        const confirm = dialog.getByTestId('studio-caption-titles-confirm');
+        await expect(confirm).toBeInViewport({ ratio: 1 });
+        if (phone) {
+          await page.setViewportSize({ width: 320, height: 568 });
+          const lastTitle = previews.last().locator('[data-language="ar"]').getByRole('cell', { name: pair.ar, exact: true });
+          await lastTitle.scrollIntoViewIfNeeded();
+          await expect(lastTitle).toBeInViewport({ ratio: 1 });
+          await expect(confirm).toBeInViewport({ ratio: 1 });
+          await page.setViewportSize({ width: 390, height: 844 });
+        }
+        await confirm.click();
         const result = dialog.getByTestId('studio-caption-titles-result');
         await expect(result).toContainText(locale === 'ar' ? 'استُبدل ١' : '1 replaced', { timeout: 45000 });
         await expect(result).toContainText(locale === 'ar' ? '١ بلا عنوان مقترح' : '1 had no suggestion');
