@@ -261,7 +261,7 @@ describe('caption translate consumer', () => {
 
   it.each([
     ['finishes', ['c2', 'c9'], true],
-    ['retries', ['c2', 'c8', 'c9'], false],
+    ['retries', ['c2', 'c3', 'c8', 'c9'], false],
   ] as const)('%s based on the combined review count across batches', async (_case, unresolved, ready) => {
     const { env, sent, subtitles, calls } = setup();
     const original = 'قال الشيخ في درس اليوم كلامًا طيبًا '.repeat(24).trim();
@@ -288,7 +288,7 @@ describe('caption translate consumer', () => {
       await processCaptionTranslateMessages([message(next.body.payload, CAPTION_JOB_LAST_ATTEMPT)], env, undefined, logger, { translator: t });
       expect(calls.at(-1)!.body).toEqual({ outcome: 'failed', error: 'translation_failed' });
       const report = JSON.parse(String((globalThis.fetch as jest.Mock).mock.calls.at(-1)[1].body));
-      expect(report.events[0].message).toContain('3 of 10 speech cues');
+      expect(report.events[0].message).toContain('4 of 10 speech cues');
       expect(report.events[0].action).toMatchObject({
         key: `caption-job:${JOB}`,
         title: 'Caption translation failed quality checks',
