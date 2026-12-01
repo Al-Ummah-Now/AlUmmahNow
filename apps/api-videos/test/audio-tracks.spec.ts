@@ -279,6 +279,29 @@ describe('jobs and the package', () => {
 		assert.equal(t.sent<AudioPackageJobMessage>('audio_package').at(-1)!.rev, 'r9');
 	});
 
+	it('shows failed audio attempts to Studio while the jobs can still finish', async () => {
+		const t = await setup();
+		const track = await uploadedTrack(t);
+		const job = t.sent<AudioTrackJobMessage>('audio_track')[0]!;
+		await onTrackPrepared(t.asEnv, undefined, 'v1', track.id, { jobId: job.jobId, ok: 'retrying', attempt: 1, error: 'container_stopped' }, NOW);
+		const processing = (await studioView(t.asEnv, t.read(), 'u1')).tracks.find((x) => x.id === track.id)!;
+		assert.equal(processing.state, 'processing');
+		assert.equal(processing.attempts, 2);
+		assert.equal(processing.error, 'container_stopped');
+		await prepared(t, track.id);
+
+		const pkg = t.sent<AudioPackageJobMessage>('audio_package')[0]!;
+		const retry = { jobId: pkg.jobId, rev: pkg.rev, access: pkg.access, ok: 'retrying' as const, attempt: 1, error: 'container_stopped' };
+		await onPackageReport(t.asEnv, undefined, 'v1', retry, NOW);
+		const building = await studioView(t.asEnv, t.read(), 'u1');
+		assert.deepEqual(building.package, { status: 'building', playing: false, attempts: 2, error: 'container_stopped' });
+		assert.equal(building.tracks.find((x) => x.id === track.id)?.error, undefined);
+		await packaged(t);
+		await onPackageReport(t.asEnv, undefined, 'v1', { ...retry, attempt: 2 }, NOW);
+		assert.deepEqual((await studioView(t.asEnv, t.read(), 'u1')).package, { status: 'ready', playing: true, attempts: 2 });
+		assert.deepEqual(reports.flatMap((report) => report.events ?? []), []);
+	});
+
 	it('a failed track flags the admin with a Retry; Retry queues the job again', async () => {
 		const t = await setup();
 		const track = await uploadedTrack(t);

@@ -288,15 +288,20 @@ export function isAudioProbeJobMessage(value: unknown): value is AudioProbeJobMe
   return !!m && m.kind === 'audio_probe' && typeof m.videoId === 'string' && SAFE_VIDEO.test(m.videoId) && typeof m.jobId === 'string' && SAFE_JOB.test(m.jobId) && typeof m.queuedAt === 'string';
 }
 
+/** A retry was scheduled after this attempt failed. Older API versions reject this report. */
+type AudioJobRetry = { jobId: string; ok: 'retrying'; attempt: number; error: string };
+
 /** apps/media → api-videos POST /internal/audio-tracks/:videoId/:trackId/prepared */
 export type AudioTrackReport =
   | { jobId: string; ok: true; durationSeconds: number; reviewManifestKey?: string }
-  | { jobId: string; ok: false; error: string; retryable: boolean };
+  | { jobId: string; ok: false; error: string; retryable: boolean }
+  | AudioJobRetry;
 
 /** apps/media → api-videos POST /internal/audio-tracks/:videoId/package */
 export type AudioPackageReport =
   | { jobId: string; rev: string; access: 'pub' | 'priv'; ok: true; master: string; trackIds: string[] }
-  | { jobId: string; rev: string; access: 'pub' | 'priv'; ok: false; error: string; retryable: boolean };
+  | { jobId: string; rev: string; access: 'pub' | 'priv'; ok: false; error: string; retryable: boolean }
+  | (AudioJobRetry & { rev: string; access: 'pub' | 'priv' });
 
 /** apps/media → api-videos POST /internal/audio-tracks/:videoId/detected */
 export type AudioProbeReport = { jobId: string; ok: true; streams: DetectedAudioStream[] } | { jobId: string; ok: false; error: string };

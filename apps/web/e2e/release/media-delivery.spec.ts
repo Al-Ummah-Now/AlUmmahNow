@@ -17,13 +17,11 @@
  *
  * E2E run accounts are never transcoded (container time), except one named
  * …-media-gate (api-videos lib/media/r2-delivery.ts): this spec's.
- * A slow transcode skips with #929; a failed one, or wrong output, fails.
- * Production has no R2 delivery yet: skipped there, and wherever upload-status
- * has no `r2` (no dual write). The video is deleted at the end (its R2 objects
- * with it).
+ * QA and stage require the transcode and signed delivery to succeed. The video
+ * and its R2 objects are deleted at the end.
  */
 import * as path from 'path';
-import { untilEncoded } from './encode';
+import { uploadTranscodeStatus, type R2View } from './encode';
 import { test, expect, type Page } from '@playwright/test';
 import { trackRunUploads } from './run-videos';
 import { providerAttempts } from './provider-retry';
@@ -57,19 +55,6 @@ const MEDIA_HOST: Partial<Record<ReturnType<typeof releaseEnv>, string>> = {
 const HLS_TYPE = /^application\/(vnd\.apple\.mpegurl|x-mpegurl)/i;
 const SEGMENT_TYPE = /^(video\/(iso\.segment|mp4|mp2t)|audio\/mp4)/i;
 
-interface R2View {
-  status: 'queued' | 'transcoding' | 'ready' | 'failed';
-  access: 'pub' | 'priv';
-  rev: string;
-  attempts: number;
-  queuedAt: string;
-  startedAt?: string;
-  readyAt?: string;
-  error?: string;
-  renditions: string[];
-  playUrl?: string;
-}
-
 async function createChannelInMenu(page: Page, user: WebUser, name: string): Promise<string> {
   await page.context().addCookies([{ name: 'aun_consent', value: `v1.a0.e0.p0.${Date.now()}`, url: target().web, sameSite: 'Lax' }]);
   await page.goto(`${target().web}/en`);
@@ -84,13 +69,6 @@ async function createChannelInMenu(page: Page, user: WebUser, name: string): Pro
     }, { message: 'the new channel is not in GET /api/channels', timeout: 30000 })
     .not.toBe('');
   return channelId;
-}
-
-/** The owner's upload status: Bunny's state and, where there is a dual write, the R2 side. */
-async function uploadStatus(user: WebUser, id: string, channelId: string): Promise<{ status?: string; r2?: R2View }> {
-  const res = await apiFetch(user, `/api/videos/${id}/upload-status`, { headers: { channelId } });
-  const body = (await res.json().catch(() => ({}))) as { result?: { status?: string; r2?: R2View } };
-  return body.result ?? {};
 }
 
 /** Every URI line of a playlist (tags and blanks skipped), plus URI="…" attributes (init segments). */
@@ -121,7 +99,7 @@ async function fetchMedia(url: string, what: string, type: RegExp): Promise<Resp
 
 test.describe('Release: R2 delivery', () => {
   test('an upload is transcoded through the queue and its signed HLS is served by the media Worker', async ({ browser }, testInfo) =>
-    providerAttempts(browser, testInfo, { perAttemptMs: 16 * 60_000 }, async ({ page }) => {
+    providerAttempts(browser, testInfo, { perAttemptMs: 16 * 60_000, gate: true }, async ({ page }) => {
       const env = releaseEnv();
       const mediaHost = MEDIA_HOST[env] ?? '';
       test.skip(!mediaHost, `${env} has no media host (R2 delivery is not wired for this target)`);
@@ -156,36 +134,26 @@ test.describe('Release: R2 delivery', () => {
           }, { message: 'the upload is not in the owner\'s video search', timeout: 60000 })
           .not.toBe('');
 
-        // The dual write queued a job when the upload completed
+        // The dual write queued a job when the upload completed.
         let first: R2View | undefined;
         await expect
-          .poll(async () => (first = (await uploadStatus(user, videoId, channelId)).r2)?.status ?? 'none', { timeout: R2_PRESENT_TIMEOUT_MS, intervals: [3_000] })
-          .not.toBe('none')
-          .catch(() => undefined);
-        // QA, stage and production all deliver from R2 (#948, v2026.11.12.3). Only a PR run may skip here (its
-        // target can predate a change); a release or main run fails, so a transcode switched off in the admin
-        // Delivery settings (global_settings/ops/media-delivery.json) can never pass a release silently.
-        const noR2 = `${env}: upload-status has no r2 for a new upload: no R2 transcode queued (Delivery settings "transcode" off, or api-videos predates #960)`;
-        if (process.env.GITHUB_EVENT_NAME === 'pull_request') test.skip(!first, noR2);
-        expect(first, noR2).toBeTruthy();
+          .poll(async () => (first = await uploadTranscodeStatus(user, videoId, channelId))?.status, {
+            message: 'upload-status has no R2 job for the upload (check the Delivery settings)',
+            timeout: R2_PRESENT_TIMEOUT_MS,
+            intervals: [3_000],
+          })
+          .toBeDefined();
         expect(first!.access, 'a private upload is transcoded to the private prefix').toBe('priv');
         test.info().annotations.push({ type: 'r2-first-status', description: first!.status });
 
-        // Queue → container → events → record. Still transcoding at the deadline = slow (#929). Still
-        // queued is not slow: our own transcoder never started it (2026-11-15: jobs left 'queued' after
-        // a media deploy restarted the Durable Object mid-launch), so that fails
         let r2: R2View | undefined;
-        await untilEncoded('the R2 transcode of the media clip',
-          () => expect
-            .poll(async () => (r2 = (await uploadStatus(user, videoId, channelId)).r2)?.status, {
-              message: 'the R2 transcode did not finish (r2.status)',
-              timeout: R2_READY_TIMEOUT_MS,
-              intervals: [10_000],
-            })
-            .toMatch(/^(ready|failed)$/),
-          async () => (await uploadStatus(user, videoId, channelId)).r2?.status === 'transcoding',
-          'the R2 transcode (Containers)');
-        expect(r2!.status, `the R2 transcode failed: ${r2!.error ?? 'no error recorded'}`).toBe('ready');
+        await expect
+          .poll(async () => (r2 = await uploadTranscodeStatus(user, videoId, channelId))?.status, {
+            message: 'the R2 transcode did not finish (r2.status)',
+            timeout: R2_READY_TIMEOUT_MS,
+            intervals: [10_000],
+          })
+          .toBe('ready');
 
         // The queue path ran: the container reported started and ready, with what it wrote
         expect(r2!.startedAt, 'started event (the consumer picked the job up)').toBeTruthy();

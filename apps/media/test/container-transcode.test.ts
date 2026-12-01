@@ -1,109 +1,127 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, fork } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFileSync, mkdtempSync, rmSync, statSync, truncateSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdtempSync, rmSync, statSync, truncateSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
-it('completes a real FFmpeg transcode from a ranged original and keeps its result', { timeout: 120_000 }, async (t) => {
-	const dir = mkdtempSync(join(tmpdir(), 'media-transcode-'));
+interface Completion {
+	event: {
+		type: 'ready' | 'failed';
+		jobId: string;
+		result?: { bytes: number; source: { bytes: number }; timings: Record<string, number> };
+		error?: string;
+		fatal?: boolean;
+		failure?: { stage: string };
+	};
+	uploadedBytes: number;
+	remoteReads: number;
+	localDownloads: number;
+}
+
+it('reports completion of real FFmpeg jobs through the container server', { timeout: 90_000 }, async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), 'media-container-job-'));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
-	const source = join(dir, 'source.mp4');
+	const clip = join(dir, 'clip.mp4');
 	try {
-		execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=24', '-t', '3', '-c:v', 'libx264', '-movflags', '+faststart', source]);
+		execFileSync('ffmpeg', [
+			'-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=24',
+			'-t', '2', '-c:v', 'libx264', '-movflags', '+faststart', clip,
+		]);
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === 'ENOENT' && !process.env.CI) return t.skip('ffmpeg is unavailable');
 		throw error;
 	}
-	// Optional local coverage of the >=5 GiB seek path, with a sparse free box after the media.
-	if (process.env.TEST_LARGE_ORIGINAL === '1') {
-		const header = Buffer.alloc(16);
-		header.writeUInt32BE(1);
-		header.write('free', 4);
-		header.writeBigUInt64BE(5n * 1024n ** 3n, 8);
-		const originalSize = statSync(source).size;
-		appendFileSync(source, header);
-		truncateSync(source, originalSize + Number(header.readBigUInt64BE(8)));
-	}
-	const child = spawn(process.execPath, ['--input-type=module', '-e', `
-		import assert from 'node:assert/strict';
-		import { createReadStream, statSync } from 'node:fs';
-		import { Readable } from 'node:stream';
-		const source = process.env.TEST_SOURCE;
-		const size = statSync(source).size;
-		const local = globalThis.fetch;
-		let ready;
-		let uploaded = 0;
-		let missing = false;
-		globalThis.fetch = async (input, init) => {
-			const url = new URL(input);
-			if (url.hostname === 'source.internal') {
-				const [, from, to] = /^bytes=(\\d+)-(\\d+)$/.exec(init.headers.range);
-				if (missing) return new Response('source_missing', { status: 404 });
-				const end = Math.min(Number(to), size - 1);
-				const body = Readable.toWeb(createReadStream(source, { start: Number(from), end, signal: init.signal }));
-				return new Response(body, {
-					status: 206, headers: {
-						'content-range': 'bytes ' + from + '-' + end + '/' + size,
-						'x-media-source': 'original',
-						'x-original-upload': 'kept-source',
-					},
-				});
-			}
-			if (url.hostname === 'media.internal') {
-				uploaded += (await new Response(init.body).arrayBuffer()).byteLength;
-				return new Response(null, { status: 201 });
-			}
-			if (url.hostname === 'control.internal') {
-				const event = JSON.parse(init.body);
-				if (event.type === 'ready' || event.type === 'failed') ready = event;
-				return new Response(null, { status: 204 });
-			}
-			return local(input, init);
-		};
-		const write = process.stdout.write.bind(process.stdout);
-		const listening = new Promise((resolve) => {
-			process.stdout.write = (line) => {
-				const parsed = JSON.parse(line);
-				if (parsed.msg === 'listening') resolve(parsed.port);
-				return write(line);
-			};
-		});
-		await import('./container/server.mjs');
-		const base = 'http://127.0.0.1:' + await listening;
-		const res = await fetch(base + '/jobs', { method: 'POST', body: JSON.stringify({ jobId: 'regression', prefix: 'priv/test/abcd' }) });
-		assert.equal(res.status, 202);
-		const terminalEvent = async () => {
-			for (let i = 0; !ready && i < 2500; i++) await new Promise((resolve) => setTimeout(resolve, 40));
-			return ready;
-		};
-		await terminalEvent();
-		assert.equal(ready?.type, 'ready', JSON.stringify(ready));
-		assert.equal(ready.result.bytes, uploaded);
-		assert.ok(uploaded > 0);
-		assert.equal(ready.result.source.bytes, size);
-		const status = await (await fetch(base + '/status')).json();
-		assert.deepEqual(status.result, ready.result);
 
-		missing = true;
-		ready = undefined;
-		const second = await fetch(base + '/jobs', { method: 'POST', body: JSON.stringify({ jobId: 'missing-file', prefix: 'priv/test/efgh' }) });
-		assert.equal(second.status, 202);
-		const failed = await terminalEvent();
-		assert.equal(failed.error, 'source_missing');
-		assert.equal(failed.fatal, true);
-		assert.equal(failed.failure.stage, 'fetch_source');
-		assert.deepEqual((await (await fetch(base + '/status')).json()).failedEvent, failed);
-		process.exit(0);
-	`], {
-		cwd: new URL('..', import.meta.url),
-		env: { ...process.env, TEST_SOURCE: source, TRANSCODER_PORT: '0', TRANSCODER_WORK_DIR: join(dir, 'work') },
-	});
-	t.after(() => child.kill());
-	let output = '';
-	child.stdout.on('data', (chunk) => { output += String(chunk); });
-	child.stderr.on('data', (chunk) => { output += String(chunk); });
-	const [code] = await once(child, 'close');
-	assert.equal(code, 0, output);
+	for (const mode of ['downloaded', 'remote', 'missing'] as const) {
+		await t.test(mode, { timeout: 40_000 }, async (subtest) => {
+			const source = join(dir, `${mode}.mp4`);
+			copyFileSync(clip, source);
+			const remote = mode === 'remote';
+			if (remote) {
+				// A sparse MP4 free box crosses the real 5 GiB threshold without storing a large clip.
+				const size = 5n * 1024n ** 3n;
+				const header = Buffer.alloc(16);
+				header.writeUInt32BE(1);
+				header.write('free', 4);
+				header.writeBigUInt64BE(size, 8);
+				const clipBytes = statSync(source).size;
+				appendFileSync(source, header);
+				truncateSync(source, clipBytes + Number(size));
+			}
+
+			const server = fork(fileURLToPath(new URL('../container/server.mjs', import.meta.url)), [], {
+				execArgv: ['--import', fileURLToPath(new URL('./fixtures/container-worker.mjs', import.meta.url))],
+				env: {
+					...process.env,
+					TEST_SOURCE: source,
+					TEST_MISSING_ORIGINAL: mode === 'missing' ? '1' : '0',
+					TRANSCODER_PORT: '0',
+					TRANSCODER_WORK_DIR: join(dir, mode),
+				},
+				silent: true,
+			});
+			const closed = once(server, 'close');
+			subtest.after(async () => {
+				server.kill();
+				await closed;
+			});
+			let stdout = '';
+			let stderr = '';
+			const listening = new Promise<number>((resolve) => {
+				server.stdout!.on('data', (data) => {
+					stdout += String(data);
+					const port = /"msg":"listening".*?"port":(\d+)/.exec(stdout)?.[1];
+					if (port) resolve(Number(port));
+				});
+				server.stderr!.on('data', (data) => { stderr += String(data); });
+			});
+			const exited = closed.then(([code]) => {
+				throw new Error(`container exited ${code} before emitting a job result\n${stderr}\n${stdout}`);
+			});
+			const completed = once(server, 'message').then(([message]) => message as Completion);
+			const { signal } = subtest;
+			const base = `http://127.0.0.1:${await Promise.race([listening, exited])}`;
+			const res = await fetch(`${base}/jobs`, {
+				method: 'POST', signal,
+				body: JSON.stringify({ jobId: 'test-job', prefix: 'priv/test/abcd' }),
+			});
+			assert.equal(res.status, 202);
+			await res.body?.cancel();
+
+			const { event, uploadedBytes, remoteReads, localDownloads } = await Promise.race([completed, exited]);
+			assert.equal(event.jobId, 'test-job');
+			const status = await (await fetch(`${base}/status`, { signal })).json() as {
+				status: string;
+				result?: Completion['event']['result'];
+				failedEvent?: Completion['event'];
+			};
+			if (mode === 'missing') {
+				assert.equal(event.type, 'failed', JSON.stringify(event));
+				assert.equal(event.error, 'source_missing');
+				assert.equal(event.fatal, true);
+				assert.equal(event.failure?.stage, 'fetch_source');
+				assert.equal(status.status, 'failed');
+				assert.deepEqual(status.failedEvent, event);
+				return;
+			}
+
+			assert.equal(event.type, 'ready', event.error);
+			assert.ok(event.result);
+			assert.ok(uploadedBytes > 0);
+			assert.equal(event.result.bytes, uploadedBytes);
+			assert.equal(event.result.source.bytes, statSync(source).size);
+			for (const key of ['downloadMs', 'transcodeMs', 'uploadMs', 'totalMs']) {
+				const timing = event.result.timings[key];
+				assert.ok(typeof timing === 'number' && Number.isFinite(timing) && timing >= 0, `${key}: ${timing}`);
+			}
+			assert.ok(event.result.timings.totalMs! > 0);
+			assert.equal(remoteReads > 0, remote, 'large originals use the ranged source route');
+			assert.equal(localDownloads, remote ? 0 : 1);
+			assert.equal(status.status, 'ready');
+			assert.deepEqual(status.result, event.result);
+		});
+	}
 });

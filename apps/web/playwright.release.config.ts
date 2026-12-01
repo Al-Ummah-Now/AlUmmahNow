@@ -113,7 +113,7 @@ export default defineConfig({
   expect: { timeout: 20000 },
   // A second invocation in the same job (the shared-state specs) writes next to the first one's output
   outputDir: `test-results${OUTPUT_SUFFIX}`,
-  // outcome-reporter: failed and flaky tests in the job summary, release-outcomes*.json for the nightly job
+  // outcome-reporter: skipped, failed and flaky tests in the job summary, plus the deployed media gate
   reporter: process.env.CI
     ? [
         ['github'],

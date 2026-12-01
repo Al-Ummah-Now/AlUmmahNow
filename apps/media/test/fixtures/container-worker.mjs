@@ -1,0 +1,59 @@
+// Stand in for the Worker's outbound handlers. The job server, its loopback
+// original reader, FFmpeg and FFprobe all run as they do in the container.
+import assert from 'node:assert/strict';
+import { createReadStream, statSync } from 'node:fs';
+import process from 'node:process';
+import { Readable } from 'node:stream';
+import { URL } from 'node:url';
+
+const { Response } = globalThis;
+
+const source = process.env.TEST_SOURCE;
+const size = statSync(source).size;
+const fetchLoopback = globalThis.fetch;
+let uploadedBytes = 0;
+let remoteReads = 0;
+let localDownloads = 0;
+
+globalThis.fetch = async (input, init) => {
+	const url = new URL(input);
+	switch (url.hostname) {
+		case 'source.internal': {
+			if (process.env.TEST_MISSING_ORIGINAL === '1') return new Response('source_missing', { status: 404 });
+			const range = /^bytes=(\d+)-(\d+)$/.exec(init.headers.range);
+			assert.ok(range);
+			const start = Number(range[1]);
+			const end = Math.min(Number(range[2]), size - 1);
+			if (url.pathname === '/original') {
+				assert.equal(init.headers['x-original-upload'], 'kept-source');
+				remoteReads++;
+			} else {
+				assert.equal(url.pathname, '/src');
+				if (end !== 0) localDownloads++;
+			}
+			const stream = createReadStream(source, { start, end, signal: init.signal, highWaterMark: 1024 ** 2 });
+			return new Response(Readable.toWeb(stream), {
+				status: 206,
+				headers: {
+					'content-range': `bytes ${start}-${end}/${size}`,
+					'x-media-source': 'original',
+					'x-original-upload': 'kept-source',
+				},
+			});
+		}
+		case 'media.internal':
+			assert.equal(init.method, 'PUT');
+			uploadedBytes += (await new Response(init.body).arrayBuffer()).byteLength;
+			return new Response(null, { status: 201 });
+		case 'control.internal': {
+			const event = JSON.parse(init.body);
+			if (event.type === 'ready' || event.type === 'failed') {
+				process.send({ event, uploadedBytes, remoteReads, localDownloads });
+			}
+			return new Response(null, { status: 204 });
+		}
+		default:
+			assert.equal(url.hostname, '127.0.0.1');
+			return fetchLoopback(input, init);
+	}
+};

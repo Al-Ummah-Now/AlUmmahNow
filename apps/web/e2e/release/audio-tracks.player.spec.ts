@@ -11,18 +11,16 @@
  * - deleting the track gives viewers the original alone again. The video is deleted at the end.
  *
  * Review is off on QA and stage (VIDEO_REVIEW_ALLOWED=false), so a track is audible once ready.
- * A slow encode or transcode skips with #929. Skipped where there is no media host (production,
- * local stack: no container) and while the target's API predates the audio tracks routes.
+ * QA and stage require the rendition, audio track and package to finish.
  */
 import * as path from 'path';
 import * as fs from 'fs';
 import { test, expect, type Page } from '@playwright/test';
-import { encoding, untilEncoded } from './encode';
+import { assertEncodeHealthy, uploadTranscodeStatus } from './encode';
 import { trackRunUploads } from './run-videos';
 import { providerAttempts } from './provider-retry';
 import { releaseEnv, target } from './targets';
-import { apiFetch, contextAccessToken, createProfile, signUpOnWeb, type WebUser } from './web-session';
-import { ownerUploadStatus } from './builders';
+import { apiFetch, createProfile, signUpOnWeb, type WebUser } from './web-session';
 import { setCreatorTier } from './creator-tier';
 import { submitNewChannelInMenu } from './account-menu';
 import { watchUrl } from './videos';
@@ -37,9 +35,9 @@ const MEDIA_HOSTS = ['media.qa.alummahnow.net', 'media.stage.alummahnow.net'];
 const R2_READY_TIMEOUT_MS = 10 * 60_000;
 const TRACK_READY_TIMEOUT_MS = 6 * 60_000;
 
-interface StudioTrack { id: string; state: string; source: string; language: string; isDefault: boolean }
-interface StudioView { tracks: StudioTrack[]; package: { status: string; playing: boolean }; ready: boolean }
-interface PublicView { uploadStatus?: string; playUrl?: string; audioTracks?: Array<{ id: string; language: string; kind: string; label: string }> }
+interface StudioTrack { id: string; state: string; attempts?: number; error?: string }
+interface StudioView { tracks: StudioTrack[]; package: { status: string; playing: boolean; attempts?: number; error?: string }; ready: boolean }
+interface PublicView { playUrl?: string; audioTracks?: Array<{ id: string; language: string; kind: string; label: string }> }
 
 async function createChannel(page: Page, user: WebUser, name: string): Promise<string> {
   await page.context().addCookies([{ name: 'aun_consent', value: `v1.a0.e0.p0.${Date.now()}`, url: target().web, sameSite: 'Lax' }]);
@@ -80,7 +78,7 @@ function audioRequests(page: Page): string[] {
 
 test.describe('Release: multiple audio tracks', () => {
   test('a dub added in Studio is packaged, plays first in its language and switches in the Audio menu', async ({ browser }, testInfo) =>
-    providerAttempts(browser, testInfo, { perAttemptMs: 22 * 60_000 }, async ({ page }) => {
+    providerAttempts(browser, testInfo, { perAttemptMs: 22 * 60_000, gate: true }, async ({ page }) => {
       const env = releaseEnv();
       test.skip(env !== 'qa' && env !== 'stage', `${env} has no media container (R2 delivery and packaging run on QA and stage)`);
 
@@ -112,15 +110,13 @@ test.describe('Release: multiple audio tracks', () => {
           .not.toBe('');
 
         const first = await studio(user, videoId, channelId);
-        test.skip(first.status === 404 && !first.view, `${env}: the API predates the audio tracks routes`);
         expect(first.status, 'GET audio-tracks').toBe(200);
 
-        // The rendition first (Bunny encode, then the R2 transcode): tracks can be added once it is ready
-        await untilEncoded('the video and its R2 rendition',
-          () => expect.poll(async () => (await studio(user, videoId, channelId)).view?.ready ?? false, { message: 'the video never became ready for tracks', timeout: R2_READY_TIMEOUT_MS, intervals: [10_000] }).toBe(true),
-          // Not ready yet is 404 to anyone but the owner (#1241): ask as the owner, with a fresh token
-          async () => encoding((await publicView(videoId)).uploadStatus ?? (await ownerUploadStatus(videoId, { accessToken: (await contextAccessToken(page.context())) ?? user.accessToken }))),
-          'the encode and R2 transcode');
+        // Studio readiness can come from Bunny. Wait for the R2 rendition itself as well.
+        await expect.poll(async () => {
+          const r2 = await uploadTranscodeStatus(user, videoId, channelId);
+          return r2?.status === 'ready' && (await studio(user, videoId, channelId)).view?.ready === true;
+        }, { message: 'the R2 rendition never became ready for tracks', timeout: R2_READY_TIMEOUT_MS, intervals: [10_000] }).toBe(true);
 
         // Add the English dub and send its file (one chunk) the way Studio does
         const bytes = fs.readFileSync(TONE);
@@ -137,20 +133,15 @@ test.describe('Release: multiple audio tracks', () => {
         const done = await apiFetch(user, `/api/videos/${videoId}/audio-tracks/${trackId}/complete`, { method: 'POST', headers: { channelId } });
         expect(done.status, 'processing starts').toBe(202);
 
-        // Normalised, then packaged with the original: viewers hear both
-        let view: StudioView | undefined;
-        await untilEncoded('the dub and the audio package',
-          () => expect
-            .poll(async () => {
-              view = (await studio(user, videoId, channelId)).view;
-              const t = view?.tracks.find((x) => x.id === trackId);
-              return t?.state === 'failed' || view?.package.status === 'failed' ? 'failed' : t?.state === 'ready' && view?.package.playing ? 'playing' : `${t?.state}/${view?.package.status}`;
-            }, { message: 'the dub never played (track state / package status)', timeout: TRACK_READY_TIMEOUT_MS, intervals: [10_000] })
-            .toMatch(/^(playing|failed)$/),
-          async () => true,
-          'the audio track and package jobs (Containers)');
-        expect(view!.tracks.find((x) => x.id === trackId)!.state, 'the dub was prepared').toBe('ready');
-        expect(view!.package.status, 'the package was written').toBe('ready');
+        // Normalised, then packaged with the original: viewers hear both.
+        await expect.poll(async () => {
+          const { view } = await studio(user, videoId, channelId);
+          const track = view?.tracks.find((t) => t.id === trackId);
+          assertEncodeHealthy('audio track', track && { ...track, status: track.state });
+          assertEncodeHealthy('audio package', view?.package);
+          return `${track?.state}/${view?.package.status}/${view?.package.playing}`;
+        }, { message: 'the dub never played (track state / package status / playing)', timeout: TRACK_READY_TIMEOUT_MS, intervals: [10_000] })
+          .toBe('ready/ready/true');
 
         const pub = await publicView(videoId);
         expect(pub.audioTracks?.map((t) => [t.id, t.language, t.kind]), 'viewers get both tracks, the original first').toEqual([

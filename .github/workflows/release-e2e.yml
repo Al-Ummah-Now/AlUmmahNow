@@ -217,6 +217,7 @@ jobs:
           E2E_SHARED_STATE: skip
           E2E_ENCODE: only
           E2E_OUTPUT_SUFFIX: encode
+          E2E_REQUIRE_MEDIA: ${{ env.E2E_SPEC == '' && '1' || '0' }}
           # One set of clips for the whole part, uploaded once in the global setup and deleted at
           # the end (e2e/release/run-videos.ts): retries, workers and projects never re-upload
           E2E_SHARED_RUN_VIDEOS: '1'

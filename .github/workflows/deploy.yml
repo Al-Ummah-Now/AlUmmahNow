@@ -42,7 +42,7 @@ jobs:
         run: pnpm lint
         timeout-minutes: 3
 
-      # apps/media measures the colours of what the ladder really makes (test/colour-ffmpeg.test.ts)
+      # apps/media tests real FFmpeg colour output and the server’s downloaded/ranged job completion.
       - name: Install ffmpeg for the media tests
         uses: ./.github/actions/apt-install
         with:

@@ -228,7 +228,16 @@ async function handleAudioJob(
 	}
 	const action = audioQueueAction(result, msg.attempts);
 	if (!action.ack) {
-		if (result.outcome === 'failed') log.warn('[MediaQueue] Audio job failed; retrying', { kind: job.kind, videoId: job.videoId, jobId: job.jobId, attempts: msg.attempts, error: result.error });
+		if (result.outcome === 'failed') {
+			log.warn('[MediaQueue] Audio job failed; retrying', { kind: job.kind, videoId: job.videoId, jobId: job.jobId, attempts: msg.attempts, error: result.error });
+			const report = { jobId: job.jobId, ok: 'retrying' as const, attempt: msg.attempts, error: result.error.slice(0, 300) };
+			try {
+				if (job.kind === 'audio_track') await reportAudioTrack(env, job.videoId, job.trackId, report);
+				else if (job.kind === 'audio_package') await reportAudioPackage(env, job.videoId, { ...report, rev: job.rev, access: job.access });
+			} catch (error) {
+				log.warn('[MediaQueue] Could not report the audio retry', { jobId: job.jobId, error: errorText(error) });
+			}
+		}
 		msg.retry({ delaySeconds: action.delaySeconds });
 		return;
 	}
