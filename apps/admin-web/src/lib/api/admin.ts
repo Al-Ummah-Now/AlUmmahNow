@@ -47,7 +47,7 @@ import type {
   QoeLiveData,
   MediaSummary,
 } from './types';
-import type { ErrorCounts, ErrorFacets, ErrorGroup, ErrorGroupDetail, ErrorGroupList, NeedsActionItem } from './error-groups-types';
+import type { ErrorCounts, ErrorFacets, ErrorGroup, ErrorGroupDetail, ErrorGroupList, NeedsActionCauseList, NeedsActionItem } from './error-groups-types';
 
 export async function listReports(params?: ListReportsParams): Promise<ListReportsResponse> {
   const searchParams = new URLSearchParams();
@@ -692,8 +692,23 @@ export async function findErrorRef(ref: string): Promise<string | null> {
   }
 }
 
-export async function getErrorGroup(id: string): Promise<ErrorGroupDetail> {
-  return fetchAdmin<ErrorGroupDetail>(`/api/errors/groups/${encodeURIComponent(id)}`);
+/** `query`: the item page (cause, itemsOffset). */
+export async function getErrorGroup(id: string, query = ''): Promise<ErrorGroupDetail> {
+  return fetchAdmin<ErrorGroupDetail>(`/api/errors/groups/${encodeURIComponent(id)}${query ? `?${query}` : ''}`);
+}
+
+/** The Needs action tab: one row per cause (#2198). */
+export async function listNeedsActionCauses(query: string): Promise<NeedsActionCauseList> {
+  return fetchAdmin<NeedsActionCauseList>(`/api/errors/causes${query ? `?${query}` : ''}`);
+}
+
+/** Queues one Retry all run over a cause's items (null cause: the group's items without one yet). */
+export async function retryNeedsActionCause(groupId: string, cause: string | null): Promise<ActionResult<{ queued: number; skipped: number }>> {
+  return mutate('/api/errors/causes/retry', 'POST', { groupId, cause });
+}
+
+export async function dismissNeedsActionCause(groupId: string, cause: string | null): Promise<ActionResult<{ closed: number }>> {
+  return mutate('/api/errors/causes', 'PATCH', { groupId, cause, status: 'dismissed' });
 }
 
 /** Status and/or assignee ("me" assigns to the caller, null unassigns). */

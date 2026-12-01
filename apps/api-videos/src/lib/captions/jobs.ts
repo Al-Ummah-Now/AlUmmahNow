@@ -727,7 +727,12 @@ export async function finishJob(
 			.prepare("UPDATE caption_jobs SET status = 'ready', minutes_charged = ?, lines_needing_review = ?, error = NULL, finished_at = ?, updated_at = ? WHERE id = ?")
 			.bind(hold?.charged ?? 0, row.kind === 'translate' ? (end.linesNeedingReview ?? 0) : 0, at, at, jobId)
 			.run();
-		resolveNeedsAction(env as ErrorReporterEnv, ctx, [jobNeedsActionKey(jobId)]);
+		// Its own item, and those of older failed jobs for the same video and language: this one supersedes them (#2198)
+		const older = await db(env)
+			.prepare("SELECT id FROM caption_jobs WHERE video_id = ? AND language = ? AND status = 'failed' AND created_at <= ? AND id <> ? ORDER BY created_at DESC LIMIT 49")
+			.bind(row.video_id, row.language, row.created_at, jobId)
+			.all<{ id: string }>();
+		resolveNeedsAction(env as ErrorReporterEnv, ctx, [jobNeedsActionKey(jobId), ...(older.results ?? []).map((r) => jobNeedsActionKey(r.id))]);
 	} else {
 		await releaseMinutes(db(env), jobId, now);
 		await db(env)

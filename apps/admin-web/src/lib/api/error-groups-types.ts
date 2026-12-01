@@ -44,7 +44,55 @@ export interface ErrorGroupList {
   offset: number;
 }
 
-export type ErrorCounts = Record<ErrorStatus, number> & { openActions: number };
+/**
+ * Group counts and the badge numbers (#2198). Badges count causes, not items: the All errors tab
+ * shows newRecent, Needs action shows openCauses (with openActions items under them), and the nav
+ * badge is openCauses + newRecentWithoutItems. Older admin-apis send only the status counts and
+ * openActions.
+ */
+export type ErrorCounts = Record<ErrorStatus, number> & {
+  openActions: number;
+  openCauses?: number;
+  newRecent?: number;
+  newRecentWithoutItems?: number;
+  quiet?: number;
+};
+
+/** A cause on the Needs action tab: one notice, one Retry all, its items listed under it. */
+export interface NeedsActionCause {
+  group_id: string;
+  cause_key: string | null;
+  app: string;
+  environment: string;
+  title: string;
+  culprit: string | null;
+  group_status: ErrorStatus;
+  test: number;
+  reason: string | null;
+  source: string;
+  items: number;
+  retrying: number;
+  retryable: number;
+  occurrences: number;
+  first_seen: string;
+  last_seen: string;
+  last_attempt_at: string | null;
+  last_attempt_result: string | null;
+  preview: NeedsActionItem[];
+}
+
+export interface NeedsActionCauseList {
+  causes: NeedsActionCause[];
+  /** Causes */
+  total: number;
+  /** Open items under them */
+  items: number;
+  limit: number;
+  offset: number;
+}
+
+/** A cause of one group (the group page's summary). */
+export type GroupCause = Omit<NeedsActionCause, 'preview' | 'app' | 'environment' | 'title' | 'culprit' | 'group_status' | 'test'>;
 
 export interface ErrorFacets {
   apps: string[];
@@ -116,11 +164,19 @@ export interface NeedsActionItem {
   created_at: string;
   updated_at: string;
   can_retry: boolean;
+  cause_key?: string | null;
 }
 
 export interface ErrorGroupDetail {
   group: ErrorGroup;
+  /** A page of the items (one cause's when `cause` is set), open first */
   actions: NeedsActionItem[];
+  actionsTotal?: number;
+  itemsOffset?: number;
+  itemsLimit?: number;
+  cause?: string | null;
+  /** The group's causes with open items */
+  causes?: GroupCause[];
   events: ErrorEvent[];
   releases: { release: string; occurrences: number; first_seen: string; last_seen: string }[];
   activity: ErrorActivity[];

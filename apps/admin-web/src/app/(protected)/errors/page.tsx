@@ -1,7 +1,7 @@
 import Link from '@/components/AppLink';
 import { LocalTime } from '@/components/LocalTime';
 import { redirect } from 'next/navigation';
-import { findErrorRef, getErrorCounts, getErrorFacets, listErrorGroups } from '@/lib/api/admin';
+import { findErrorRef, getErrorCounts, getErrorFacets, listErrorGroups, listNeedsActionCauses } from '@/lib/api/admin';
 import { getAdminSession } from '@/lib/auth';
 import { canReadErrors, canReadOps, canUseProcessing } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
@@ -11,12 +11,16 @@ import { loadErrorsSection } from './load-section';
 import { SectionLoadError } from '@/components/SectionLoadError';
 import { ErrorFilterBar } from './ErrorFilterBar';
 import { FailuresSections, hasFailures, loadFailures } from './FailuresSections';
-import { ERRORS_PAGE_SIZE, errorGroupsQuery, errorsHref, hasErrorFilters, parseErrorFilters, searchedRef } from './filters';
+import { ERRORS_PAGE_SIZE, allErrorsBadgeCount, errorCausesQuery, errorGroupsQuery, errorsHref, hasErrorFilters, isQuiet, needsActionBadgeCount, parseErrorFilters, searchedRef } from './filters';
+import { NeedsActionCauses } from './NeedsActionCauses';
 import { ErrorStatusChip, Sparkline, TestChip, appName, environmentName, errorTitle, localizedQafError } from './ui';
 import { LiveRefresh } from '@/components/LiveRefresh';
 
 import { Sep } from '@/components/Sep';
 export const dynamic = 'force-dynamic';
+
+/** Public videos site, for items that point at a video (same config as the group page). */
+const WEB_ORIGIN = process.env.NEXT_PUBLIC_MAIN_SITE_URL || 'https://alummahnow.net';
 
 interface PageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -58,15 +62,20 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
   const groupId = ref ? await loadErrorsSection('reference lookup', async () => (await findErrorRef(ref)) ?? false) : null;
   if (groupId && ref) redirect(`/errors/${encodeURIComponent(groupId)}?ref=${encodeURIComponent(ref)}`);
 
-  const [data, counts, facets, failures] = await Promise.all([
-    loadErrorsSection('error groups', () => listErrorGroups(errorGroupsQuery(filters))),
+  // Needs action lists causes (#2198); All errors lists groups
+  const [data, causes, counts, facets, failures] = await Promise.all([
+    filters.needsAction ? Promise.resolve(null) : loadErrorsSection('error groups', () => listErrorGroups(errorGroupsQuery(filters))),
+    filters.needsAction ? loadErrorsSection('needs-action causes', () => listNeedsActionCauses(errorCausesQuery(filters))) : Promise.resolve(null),
     loadErrorsSection('error counts', getErrorCounts),
     loadErrorsSection('error filters', getErrorFacets),
     filters.needsAction ? loadFailures(role, filters.deadLetterPage) : Promise.resolve(null),
   ]);
   const otherFailures = !!failures && hasFailures(failures);
   const totalPages = data ? Math.max(1, Math.ceil(data.total / ERRORS_PAGE_SIZE)) : 0;
-  const openActions = counts?.openActions ?? 0;
+  // Badges count causes, not items; the All errors badge leaves quiet groups out (#2198)
+  const openCauses = needsActionBadgeCount(counts);
+  const newRecent = allErrorsBadgeCount(counts);
+  const now = Date.now();
 
   return (
     <div>
@@ -79,6 +88,12 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
             <span data-testid="errors-total" data-total={data.total}>
               <Sep />
               {t('errorsPage.totalCount', { count: data.total })}
+            </span>
+          )}
+          {causes && (
+            <span data-testid="errors-total" data-total={causes.total}>
+              <Sep />
+              {t('errorsPage.causeCount', { count: causes.total })}
             </span>
           )}
         </p>
@@ -97,17 +112,23 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
           data-testid="errors-tab-all"
         >
           {t('errorsPage.tabAll')}
-          {counts && counts.new > 0 && <span className="text-xs rounded-full bg-surface-2 border border-border px-2">{formatNumber(counts.new, locale)}</span>}
+          {counts && newRecent > 0 && <span className="text-xs rounded-full bg-surface-2 border border-border px-2" data-testid="errors-tab-all-count">{formatNumber(newRecent, locale)}</span>}
         </Link>
         <Link
           href={errorsHref({ ...filters, needsAction: true, page: 1 })}
           aria-current={filters.needsAction ? 'page' : undefined}
           className={`${tabClass} ${filters.needsAction ? 'border-accent text-fg font-medium' : 'border-transparent text-fg-muted hover:text-fg'}`}
           data-testid="errors-tab-needs-action"
-          data-count={openActions}
+          data-count={openCauses}
+          data-items={counts?.openActions ?? 0}
         >
           {t('errorsPage.tabNeedsAction')}
-          {openActions > 0 && <span className="text-xs rounded-full bg-accent text-on-accent px-2">{formatNumber(openActions, locale)}</span>}
+          {openCauses > 0 && (
+            <span className="text-xs rounded-full bg-accent text-on-accent px-2" title={t('errorsPage.needsActionBadge', { causes: openCauses })}>
+              <span aria-hidden="true">{formatNumber(openCauses, locale)}</span>
+              <span className="sr-only">{t('errorsPage.needsActionBadge', { causes: openCauses })}</span>
+            </span>
+          )}
         </Link>
       </nav>
 
@@ -124,11 +145,18 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
         </div>
       )}
 
-      {!data && <SectionLoadError testId="errors-error" message={t('errorsPage.loadFailed')} retry={t('common.retry')} />}
+      {((filters.needsAction && !causes) || (!filters.needsAction && !data)) && <SectionLoadError testId="errors-error" message={t('errorsPage.loadFailed')} retry={t('common.retry')} />}
 
-      {data && data.groups.length === 0 && !(filters.needsAction && otherFailures && !hasErrorFilters(filters)) && (
+      {causes && causes.causes.length === 0 && !(otherFailures && !hasErrorFilters(filters)) && (
         <div className="bg-surface border border-border rounded-lg p-8 text-center text-fg-muted" data-testid="errors-empty">
-          {filters.needsAction && !hasErrorFilters(filters) ? t('errorsPage.emptyNeedsAction') : t('errorsPage.empty')}
+          {hasErrorFilters(filters) ? t('errorsPage.empty') : t('errorsPage.emptyNeedsAction')}
+        </div>
+      )}
+      {causes && causes.causes.length > 0 && <NeedsActionCauses data={causes} filters={filters} role={role} t={t} locale={locale} webOrigin={WEB_ORIGIN} />}
+
+      {data && data.groups.length === 0 && (
+        <div className="bg-surface border border-border rounded-lg p-8 text-center text-fg-muted" data-testid="errors-empty">
+          {t('errorsPage.empty')}
         </div>
       )}
 
@@ -175,6 +203,11 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
                             </span>
                           )}
                           {!!g.test && <TestChip label={t('errorsPage.test')} />}
+                          {isQuiet(g, now) && (
+                            <span className="px-2 py-0.5 rounded bg-surface-2 border border-border text-fg-muted" title={t('errorsPage.quietHint')} data-testid="errors-row-quiet">
+                              {t('errorsPage.quiet')}
+                            </span>
+                          )}
                         </span>
                       </td>
                       <td className="px-4 py-4 align-top">

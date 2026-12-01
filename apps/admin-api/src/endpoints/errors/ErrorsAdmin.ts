@@ -30,10 +30,17 @@ import {
   setErrorAssignee,
   setErrorStatus,
   getActionItem,
-  listGroupActions,
-  openActionCount,
+  CAUSE_KEY,
+  backfillCauseKeys,
+  listGroupCauses,
+  listGroupItemsPage,
+  listNeedsActionCauses,
+  openCauseCount,
   recordActionAttempt,
+  setCauseStatus,
+  type ErrorActionRow,
 } from '../../lib/errors-store';
+import { queueCauseRetry } from '../../lib/errors-causes';
 import { apiError } from '../../lib/api-error';
 import { readErrorDiagnostic } from '../../lib/error-diagnostics';
 import { parseRetry, retryPermissions, retrySitePermissions, runRetry } from '../../lib/errors-actions';
@@ -151,16 +158,18 @@ export class ErrorQueue extends ErrorsRoute {
 export class ErrorCounts extends ErrorsRoute {
   schema = addAuthToSchema({
     tags: TAGS,
-    summary: 'Error group counts by status',
-    description: 'For the admin nav badge (new). Needs errors:read.',
+    summary: 'Error group counts by status, and the badge numbers',
+    description:
+      'Groups per status; newRecent: new groups with an event in the last 7 days (the All errors badge), newRecentWithoutItems: those without open needs-action items, quiet: new groups silent for 7 days; openCauses: causes with open needs-action items (the Needs action badge), openActions: the open items under them. The nav badge is openCauses + newRecentWithoutItems. Needs errors:read.',
     responses: { '200': { description: 'Counts per status' } },
   });
 
   async handle(c: AppContext) {
     const denied = this.deny(c, 'errors:read');
     if (denied) return denied;
-    const [counts, openActions] = await Promise.all([errorCounts(c.env.REPORTS_DB, this.childSafety(c)), openActionCount(c.env.REPORTS_DB, this.childSafety(c))]);
-    return { success: true, result: { ...counts, openActions } };
+    const [counts, open] = await Promise.all([errorCounts(c.env.REPORTS_DB, this.childSafety(c)), openCauseCount(c.env.REPORTS_DB, this.childSafety(c))]);
+    // Badges count causes, not items (#2198): openCauses on Needs action, newRecent on All errors
+    return { success: true, result: { ...counts, openActions: open.items, openCauses: open.causes } };
   }
 }
 
@@ -263,19 +272,31 @@ export class ErrorGroupGet extends ErrorsRoute {
     tags: TAGS,
     summary: 'Get an error group',
     description: 'The group, its latest samples (symbolicated stack when the source maps were available), releases, 48 hourly and 30 daily counts and the activity timeline. Needs errors:read.',
-    request: { params: IdParams },
+    request: {
+      params: IdParams,
+      query: z.object({
+        /** Only this cause's items (ec_…; "none": items without a cause yet) */
+        cause: z.union([z.string().regex(CAUSE_KEY), z.literal('none')]).optional(),
+        itemsOffset: z.coerce.number().int().min(0).max(100_000).default(0),
+        itemsLimit: z.coerce.number().int().min(1).max(100).default(GROUP_ITEMS_PAGE),
+      }),
+    },
     responses: { '200': { description: 'Group detail' }, '404': { description: 'Not found' } },
   });
 
   async handle(c: AppContext) {
     const denied = this.deny(c, 'errors:read');
     if (denied) return denied;
-    const { params } = await this.getValidatedData<typeof this.schema>();
+    const { params, query } = await this.getValidatedData<typeof this.schema>();
     const db = c.env.REPORTS_DB;
     const group = await getErrorGroup(db, params.id, this.childSafety(c));
     if (!group) return c.json({ success: false, error: 'Error group not found' }, 404);
-    const [actions, events, releases, activity, hourly, daily, origins] = await Promise.all([
-      listGroupActions(db, params.id),
+    // Rows from before the causes migration get theirs now, so the page shows them under their cause
+    await backfillCauseKeys(db, 500, params.id);
+    const cause = query.cause === undefined ? undefined : query.cause === 'none' ? null : query.cause;
+    const [page, causes, events, releases, activity, hourly, daily, origins] = await Promise.all([
+      listGroupItemsPage(db, params.id, { cause, limit: query.itemsLimit, offset: query.itemsOffset }),
+      listGroupCauses(db, params.id),
       listGroupEvents(db, params.id, 20),
       listGroupReleases(db, params.id),
       listGroupActivity(db, params.id),
@@ -284,8 +305,25 @@ export class ErrorGroupGet extends ErrorsRoute {
       groupOrigins(db, params.id),
     ]);
     // The retry spec stays server side: the page only needs to know a Retry exists
-    const items = actions.map(({ retry_json, ...a }) => ({ ...a, can_retry: !!parseRetry(retry_json) }));
-    return { success: true, result: { group, actions: items, events, releases, activity, hourly, daily: daily.get(params.id) ?? [], origins } };
+    const items = page.items.map(withoutSpec);
+    return {
+      success: true,
+      result: {
+        group,
+        actions: items,
+        actionsTotal: page.total,
+        itemsOffset: query.itemsOffset,
+        itemsLimit: query.itemsLimit,
+        cause: query.cause ?? null,
+        causes,
+        events,
+        releases,
+        activity,
+        hourly,
+        daily: daily.get(params.id) ?? [],
+        origins,
+      },
+    };
   }
 }
 
@@ -371,6 +409,108 @@ export class ErrorTestGroupDelete extends ErrorsRoute {
 }
 
 const ActionParams = z.object({ id: z.string().regex(/^act_[0-9a-f]{20}$/) });
+
+/** Items per page of a group (its cause's affected things). */
+export const GROUP_ITEMS_PAGE = 25;
+
+/** An item as the page gets it: whether a Retry exists, never the spec. */
+function withoutSpec({ retry_json, ...a }: ErrorActionRow) {
+  return { ...a, can_retry: !!parseRetry(retry_json) };
+}
+
+/** A cause in a request body: its group and its key (null: the group's items without a cause yet). */
+const CauseBody = z.object({ groupId: z.string().regex(/^eg_[0-9a-f]{16}$/), cause: z.string().regex(CAUSE_KEY).nullable() });
+
+export class ErrorCauseList extends ErrorsRoute {
+  schema = addAuthToSchema({
+    tags: TAGS,
+    summary: 'Needs action, one row per cause (#2198)',
+    description:
+      'Causes with open needs-action items (group = reporter + title, plus the normalised failure reason), newest first: the count, first and last seen, the current Retry result and the newest 5 items. total = causes, items = open items under them. Filters: app, environment, items seen in a UTC day range, search. Needs errors:read.',
+    request: {
+      query: z.object({
+        app: z.enum(ERROR_APPS).optional(),
+        environment: z.string().regex(/^[a-z0-9-]{1,30}$/).optional(),
+        from: z.string().regex(DAY).optional(),
+        to: z.string().regex(DAY).optional(),
+        q: z.string().trim().max(200).optional(),
+        includeTest: z.enum(['0', '1']).optional(),
+        limit: z.coerce.number().int().min(1).max(100).default(25),
+        offset: z.coerce.number().int().min(0).default(0),
+      }),
+    },
+    responses: { '200': { description: 'Causes, their count and the open items' }, '403': { description: 'errors:read required' } },
+  });
+
+  async handle(c: AppContext) {
+    const denied = this.deny(c, 'errors:read');
+    if (denied) return denied;
+    const { query } = await this.getValidatedData<typeof this.schema>();
+    const db = c.env.REPORTS_DB;
+    await backfillCauseKeys(db, 500);
+    const result = await listNeedsActionCauses(db, {
+      app: query.app,
+      environment: query.environment,
+      from: query.from,
+      to: query.to,
+      q: query.q || undefined,
+      includeTest: query.includeTest === '1',
+      childSafety: this.childSafety(c),
+      limit: query.limit,
+      offset: query.offset,
+    });
+    const causes = result.causes.map((cause) => ({ ...cause, preview: cause.preview.map(withoutSpec) }));
+    return { success: true, result: { causes, total: result.total, items: result.items, limit: query.limit, offset: query.offset } };
+  }
+}
+
+export class ErrorCauseRetry extends ErrorsRoute {
+  schema = addAuthToSchema({
+    tags: TAGS,
+    summary: 'Retry all items of a cause',
+    description:
+      "Queues one idempotent run (lib/errors-causes.ts) over the cause's open items that have a Retry the caller may use: each runs its registered retry, with the ingest queue's backoff; a run that gives up reopens its items and flags \"Retry all did not finish\" with its own Retry. Needs errors:manage.",
+    request: { body: { content: { 'application/json': { schema: CauseBody } } } },
+    responses: { '202': { description: 'How many items were queued' }, '404': { description: 'Not found' }, '409': { description: 'Nothing to retry' } },
+  });
+
+  async handle(c: AppContext) {
+    const denied = this.deny(c, 'errors:manage');
+    if (denied) return denied;
+    const { body } = await this.getValidatedData<typeof this.schema>();
+    if (!(await this.mayTouch(c, body.groupId))) return apiError(c, 404, 'not_found', { error: 'Error group not found' });
+    // Each item's Retry needs what its own Retry button needs (child safety groups: super admins only, mayTouch)
+    const roles = this.getRoles(c);
+    const allowed = (spec: Parameters<typeof retryPermissions>[0]) =>
+      retrySitePermissions(spec).every((p) => hasPermission(roles, p)) && retryPermissions(spec).every((p) => hasContentPermission(roles, p));
+    const actor = this.actor(c);
+    const out = await queueCauseRetry(c.env, body.groupId, body.cause, actor, allowed);
+    logger.info('[Errors] Retry all queued', { groupId: body.groupId, cause: body.cause, queued: out.queued, skipped: out.skipped, by: actor.id });
+    if (!out.queued) return apiError(c, 409, 'conflict', { error: out.skipped ? 'No item of this cause has a Retry you may use' : 'Nothing to retry', result: out });
+    return c.json({ success: true, result: out }, 202);
+  }
+}
+
+export class ErrorCauseUpdate extends ErrorsRoute {
+  schema = addAuthToSchema({
+    tags: TAGS,
+    summary: 'Dismiss (or resolve) every open item of a cause',
+    description: 'One timeline entry on the group. An item that fails again reopens itself. Needs errors:manage.',
+    request: { body: { content: { 'application/json': { schema: CauseBody.extend({ status: z.enum(['resolved', 'dismissed']) }) } } } },
+    responses: { '200': { description: 'How many items were closed' }, '404': { description: 'Not found' } },
+  });
+
+  async handle(c: AppContext) {
+    const denied = this.deny(c, 'errors:manage');
+    if (denied) return denied;
+    const { body } = await this.getValidatedData<typeof this.schema>();
+    if (!(await this.mayTouch(c, body.groupId))) return apiError(c, 404, 'not_found', { error: 'Error group not found' });
+    const actor = this.actor(c);
+    const closed = await setCauseStatus(c.env.REPORTS_DB, body.groupId, body.cause, body.status, actor, new Date());
+    logger.info('[Errors] Cause closed', { groupId: body.groupId, cause: body.cause, status: body.status, closed, by: actor.id });
+    return { success: true, result: { closed } };
+  }
+}
 
 export class ErrorActionRetry extends ErrorsRoute {
   schema = addAuthToSchema({

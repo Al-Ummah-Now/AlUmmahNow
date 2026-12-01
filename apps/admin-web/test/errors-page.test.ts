@@ -5,6 +5,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { canManageErrors, canReadErrors } from '../src/lib/roles';
+import { allErrorsBadgeCount, errorCausesQuery, groupItemsHref, groupItemsQuery, isQuiet, needsActionBadgeCount, parseGroupItemsView } from '../src/app/(protected)/errors/filters';
 import { errorGroupsQuery, errorsBadgeCount, errorsHref, hasErrorFilters, indexItemHref, jobProgress, parseErrorFilters, repairHref, searchedRef, thumbnailFixHref } from '../src/app/(protected)/errors/filters';
 import { shapesMatch } from '@al-ummah/shared-types';
 import { groupActionsFor, itemActionsFor, itemHref } from '../src/app/(protected)/errors/permissions';
@@ -138,9 +139,37 @@ describe('errors list filters → admin-api query string', () => {
     assert.equal(searchedRef(parseErrorFilters({ q: 'TypeError: x is undefined' })), null);
   });
 
-  it('nav badge = new groups + open needs-action items', () => {
-    assert.equal(errorsBadgeCount({ new: 3, openActions: 2 }), 5);
+  it('nav badge counts causes, not items, plus new errors without items (#2198)', () => {
+    const counts = { new: 111, openActions: 435, openCauses: 9, newRecent: 49, newRecentWithoutItems: 41 };
+    assert.equal(errorsBadgeCount(counts), 50, 'one cause with 170 items counts once');
+    assert.equal(needsActionBadgeCount(counts), 9);
+    assert.equal(allErrorsBadgeCount(counts), 49, 'quiet groups are not counted');
+    assert.equal(errorsBadgeCount({ new: 3, openActions: 2 }), 5, 'an older admin-api: as before');
+    assert.equal(needsActionBadgeCount({ openActions: 2 }), 2);
     assert.equal(errorsBadgeCount(null), 0);
+  });
+
+  it('the Needs action tab asks for causes with its own filters', () => {
+    const f = parseErrorFilters({ tab: 'needs-action', app: 'processor', release: 'r1', status: 'new', from: '2026-11-30', page: '2' });
+    assert.equal(errorCausesQuery(f), 'app=processor&from=2026-11-30&limit=25&offset=25');
+    assert.equal(hasErrorFilters(parseErrorFilters({ tab: 'needs-action', release: 'r1' })), false, 'group-only filters do not apply to causes');
+  });
+
+  it('a group page shows one cause\'s items a page at a time', () => {
+    const view = parseGroupItemsView({ cause: 'ec_0123456789abcdef', itemsPage: '3' });
+    assert.deepEqual(view, { cause: 'ec_0123456789abcdef', itemsPage: 3 });
+    assert.equal(groupItemsQuery(view), 'cause=ec_0123456789abcdef&itemsOffset=50&itemsLimit=25');
+    assert.deepEqual(parseGroupItemsView({ cause: "x' OR 1", itemsPage: '-1' }), { cause: null, itemsPage: 1 });
+    assert.equal(parseGroupItemsView({ cause: 'none' }).cause, 'none');
+    assert.equal(groupItemsHref('eg_0123456789abcdef', 'ec_0123456789abcdef', 2), '/errors/eg_0123456789abcdef?cause=ec_0123456789abcdef&itemsPage=2#items');
+    assert.equal(groupItemsHref('eg_0123456789abcdef', null), '/errors/eg_0123456789abcdef#items');
+  });
+
+  it('a new group without events for 7 days is quiet', () => {
+    const now = Date.parse('2026-12-01T12:00:00Z');
+    assert.equal(isQuiet({ status: 'new', last_seen: '2026-11-24T11:00:00Z' }, now), true);
+    assert.equal(isQuiet({ status: 'new', last_seen: '2026-11-25T13:00:00Z' }, now), false);
+    assert.equal(isQuiet({ status: 'resolved', last_seen: '2026-11-01T00:00:00Z' }, now), false);
   });
 });
 

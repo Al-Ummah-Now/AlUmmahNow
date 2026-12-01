@@ -175,6 +175,24 @@ export interface QueueMessageLike {
 export async function consumeErrorQueue(batch: { queue: string; messages: readonly QueueMessageLike[] }, env: AdminBindings): Promise<void> {
   const deadLetter = /errors-dlq/.test(batch.queue);
   for (const message of batch.messages) {
+    // Retry all of a needs-action cause (lib/errors-causes.ts) shares this queue and its backoff
+    if ((message.body as { kind?: unknown } | null)?.kind === 'cause-retry') {
+      try {
+        // Loaded here: errors-causes pulls in every retry handler, which the ingest path never needs
+        const { consumeCauseRetry, isCauseRetryMessage } = await import('../../lib/errors-causes');
+        if (!isCauseRetryMessage(message.body)) {
+          logger.warn('[Errors] Dropped a malformed Retry all message', { queue: batch.queue });
+          message.ack();
+          continue;
+        }
+        await consumeCauseRetry(env, message.body, deadLetter);
+        message.ack();
+      } catch (error) {
+        logger.warn('[Errors] Retry all step failed; retrying', { attempts: message.attempts, error: error instanceof Error ? error.message : String(error) });
+        message.retry({ delaySeconds: retryDelaySeconds(message.attempts, deadLetter) });
+      }
+      continue;
+    }
     const msg = message.body as ErrorIngestMessage;
     if (!msg || msg.v !== 1 || !Array.isArray(msg.events)) {
       logger.warn('[Errors] Dropped a malformed ingest message', { queue: batch.queue });

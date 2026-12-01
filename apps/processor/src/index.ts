@@ -14,7 +14,7 @@ import { purgeExpiredAdminHistory } from './erasure/admin-history';
 import { purgeExpiredTitleRefs } from './erasure/archive-titles';
 import { purgeExpiredTombstones } from './erasure/tombstones';
 import { isDeadLetterQueue, processDeadLetterBatch } from './dlq/consumer';
-import { listDeadLetters, purgeExpiredDeadLetters, replayDeadLetter } from './dlq/store';
+import { describeDeadLetters, listDeadLetters, purgeExpiredDeadLetters, replayDeadLetter } from './dlq/store';
 import { getApiKey } from './lib/websocket-notify';
 import { batchJob, constantTimeEqual, scrubOrigin, reportServerError, resolveNeedsAction, withErrorReporting, type ExecutionContextLike } from '@al-ummah/shared-types';
 // Request/job trail for error context (ids, failed upstream calls, breadcrumbs); registers itself with the reporter
@@ -154,6 +154,7 @@ async function isInternalCaller(request: Request, env: QueueEnvironment): Promis
  * Internal dead-letter API (X-API-Key = INTERNAL_API_KEY):
  *   GET  /dlq?limit=50&all=1   newest dead letters (all=1 includes replayed ones)
  *   POST /dlq/replay {"id"}    re-send one stored message to the videos queue
+ *   POST /dlq/describe {"ids"} admin job and replay state of stored dead letters (admin-api needs-action sweep)
  */
 export async function handleDeadLetterRequest(
   request: Request,
@@ -179,6 +180,13 @@ export async function handleDeadLetterRequest(
     if (outcome.status === 'replayed') resolveNeedsAction(env, ctx, `dlq:${body.id}`.slice(0, 160));
     const status = outcome.status === 'replayed' ? 200 : outcome.status === 'not_found' ? 404 : 409;
     return json(outcome, status);
+  }
+  // The admin-api needs-action sweep (#2198): which admin job a dead letter was, and whether it was replayed
+  if (url.pathname === '/dlq/describe' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as { ids?: unknown } | null;
+    const ids = Array.isArray(body?.ids) ? body.ids.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 200) : null;
+    if (!ids || ids.length > 100) return json({ error: 'ids: 1-100 dead letter ids' }, 400);
+    return json({ deadLetters: await describeDeadLetters(env.NOTIFICATIONS_DB, ids) });
   }
   return json({ error: 'Method not allowed' }, 405);
 }
@@ -609,7 +617,7 @@ async function handleFetch(request: Request, env: QueueEnvironment, ctx?: Execut
   logger.debug(`Received ${request.method} request to ${url.pathname}`);
   
   // Dead letters (see src/dlq): GET /dlq lists, POST /dlq/replay {"id"} re-sends one.
-  if (url.pathname === '/dlq' || url.pathname === '/dlq/replay') {
+  if (url.pathname === '/dlq' || url.pathname === '/dlq/replay' || url.pathname === '/dlq/describe') {
     return handleDeadLetterRequest(request, url, env, logger, ctx);
   }
 

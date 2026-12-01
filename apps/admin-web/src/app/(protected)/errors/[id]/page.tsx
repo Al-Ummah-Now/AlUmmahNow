@@ -18,9 +18,12 @@ import { FailureWhy } from '@/components/content/failure';
 import { ErrorStatusChip, HourlyChart, TestChip, appName, environmentName, errorTitle, errorType, localizedQafError, languageName, platformName } from '../ui';
 import { countryName, sourceLabel } from '../origin';
 import { groupActionsFor, itemActionsFor, itemHref } from '../permissions';
+import { CauseActions } from '../CauseActions';
+import { GROUP_ITEMS_PAGE_SIZE, groupItemsHref, groupItemsQuery, parseGroupItemsView } from '../filters';
 import { ErrorGroupActions } from './ErrorGroupActions';
 import { NeedsActionItemButtons } from './NeedsActionItemButtons';
 import { UserName } from '@/components/audit/UserName';
+import { Sep } from '@/components/Sep';
 import { fillNodes } from '@/components/audit/fill';
 import { normalizeRoute, pluralCategory, scrubContext, type ErrorContext, type RequestOrigin } from '@al-ummah/shared-types';
 
@@ -32,13 +35,18 @@ interface PageProps {
 }
 
 const GROUP_ID = /^eg_[0-9a-f]{16}$/;
+const pagerClass =
+  'px-4 py-2 bg-surface border border-border text-fg rounded hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 const USER_ID = /^usr_[A-Za-z0-9_-]{1,64}$/;
 /** Public videos site, for items that point at a video (same config as the access-denied page). */
 const WEB_ORIGIN = process.env.NEXT_PUBLIC_MAIN_SITE_URL || 'https://alummahnow.net';
 
 export default async function ErrorGroupPage({ params, searchParams }: PageProps) {
   const { id } = await params;
-  const highlight = (await searchParams).ref;
+  const query = await searchParams;
+  const highlight = query.ref;
+  // The items: one cause's (?cause=) or all, a page at a time (#2198)
+  const view = parseGroupItemsView(query);
   const { t, locale } = await getI18n();
   const session = await getAdminSession();
 
@@ -50,7 +58,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
   let data: ErrorGroupDetail | null = null;
   let missing = false;
   try {
-    data = await getErrorGroup(id);
+    data = await getErrorGroup(id, groupItemsQuery(view));
   } catch (e) {
     if (e instanceof AdminApiError && e.status === 404) missing = true;
     else logger.error('[errors] Failed to load group', { id, error: e instanceof Error ? e.message : String(e) });
@@ -61,6 +69,11 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
   if (!data) return <div>{back}<ErrorAlert testId="error-group-error">{t('errorsPage.loadFailed')}</ErrorAlert></div>;
 
   const { group, events, releases, activity, hourly, actions, origins } = data;
+  const causes = data.causes ?? [];
+  const itemsTotal = data.actionsTotal ?? actions.length;
+  const itemsFrom = itemsTotal ? (view.itemsPage - 1) * GROUP_ITEMS_PAGE_SIZE + 1 : 0;
+  const itemsTo = Math.min(itemsTotal, (view.itemsPage - 1) * GROUP_ITEMS_PAGE_SIZE + actions.length);
+  const itemsPages = Math.max(1, Math.ceil(itemsTotal / GROUP_ITEMS_PAGE_SIZE));
   const viewerId = session?.user.id;
   const role = session?.user.role;
   const groupActions = groupActionsFor(role, group, viewerId);
@@ -119,10 +132,63 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
         </p>
       )}
 
-      <section className={cardClass} aria-labelledby="needs-action-heading" data-testid="error-items">
+      <section className={cardClass} aria-labelledby="needs-action-heading" data-testid="error-items" id="items">
         <h2 id="needs-action-heading" className="text-lg font-semibold text-fg mb-4">
           {t('errorsPage.needsAction')}
         </h2>
+        {causes.length > 0 && (
+          <div className="mb-6" data-testid="group-causes">
+            <h3 className="text-sm font-semibold text-fg-muted mb-2">{t('errorsPage.groupCausesHeading')}</h3>
+            <ul className="space-y-3">
+              {causes.map((cause) => {
+                const causeId = cause.cause_key ?? 'none';
+                const selected = view.cause === causeId;
+                return (
+                  <li key={causeId} className={`rounded border p-3 ${selected ? 'border-accent bg-surface-2' : 'border-border'}`} data-testid="group-cause" data-cause={causeId} data-items={cause.items}>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm text-fg break-words" style={{ textAlign: start }}>
+                          {cause.reason ? <bdi dir="auto">{localizedQafError(t, cause.reason)}</bdi> : t('errorsPage.causeNoReason')}
+                        </p>
+                        <p className="text-xs text-fg-muted mt-1">
+                          <LocalTime value={cause.first_seen} withTime />
+                          {' – '}
+                          <LocalTime value={cause.last_seen} withTime />
+                          {cause.retrying > 0 && (
+                            <>
+                              <Sep locale={locale} />
+                              {t('errorsPage.causeRetrying', { count: cause.retrying })}
+                            </>
+                          )}
+                        </p>
+                      </div>
+                      <Link href={groupItemsHref(group.id, causeId)} className={`${linkClass} text-sm font-medium whitespace-nowrap`} aria-current={selected ? 'true' : undefined} data-testid="group-cause-link">
+                        {t('errorsPage.causeAffected', { count: cause.items })}
+                      </Link>
+                    </div>
+                    {canManageErrors(role) && (
+                      <div className="mt-2">
+                        <CauseActions groupId={group.id} cause={cause.cause_key} canRetry={cause.retryable > 0} />
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+          <h3 className="text-sm font-semibold text-fg-muted">{view.cause ? t('errorsPage.itemsOfCause') : t('errorsPage.allItems')}</h3>
+          <p className="text-sm text-fg-muted" data-testid="error-items-range">
+            {itemsTotal > 0 && t('errorsPage.showingItems', { from: formatNumber(itemsFrom, locale), to: formatNumber(itemsTo, locale), total: formatNumber(itemsTotal, locale) })}
+            {view.cause && (
+              <>
+                <Sep locale={locale} />
+                <Link href={groupItemsHref(group.id, null)} className={linkClass} data-testid="error-items-all">{t('errorsPage.allItems')}</Link>
+              </>
+            )}
+          </p>
+        </div>
         {actions.length === 0 ? (
           <p className="text-fg-muted">{t('errorsPage.noItems')}</p>
         ) : (
@@ -167,6 +233,23 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
               );
             })}
           </ul>
+        )}
+        {itemsPages > 1 && (
+          <nav aria-label={t('errorsPage.itemsPaginationLabel')} className="flex justify-center items-center gap-2 mt-4" data-testid="error-items-pager">
+            {view.itemsPage > 1 && (
+              <Link href={groupItemsHref(group.id, view.cause, view.itemsPage - 1)} className={pagerClass} rel="prev">
+                {t('errorsPage.previous')}
+              </Link>
+            )}
+            <span className="px-4 py-2 text-fg-muted" aria-current="page">
+              {t('errorsPage.pageOf', { page: view.itemsPage, total: itemsPages })}
+            </span>
+            {view.itemsPage < itemsPages && (
+              <Link href={groupItemsHref(group.id, view.cause, view.itemsPage + 1)} className={pagerClass} rel="next">
+                {t('errorsPage.next')}
+              </Link>
+            )}
+          </nav>
         )}
       </section>
 

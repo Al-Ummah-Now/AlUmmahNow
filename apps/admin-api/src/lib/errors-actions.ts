@@ -252,6 +252,16 @@ export const BUILTIN_RETRIES: Record<string, (env: AdminBindings, args: Record<s
     }
     return { ok: true, status: 'resolved', result: 'Queued again' };
   },
+  /** Queues a Retry all that gave up again (lib/errors-causes.ts): only items whose Retry needs nothing beyond errors:manage. */
+  'errors-retry-cause': async (env, args) => {
+    const { groupId } = args;
+    const cause = args.cause || null;
+    if (!groupId || !/^eg_[0-9a-f]{16}$/.test(groupId) || (cause !== null && !/^ec_[0-9a-f]{16}$/.test(cause))) return { ok: false, status: 'dismissed', result: 'Not a cause' };
+    const { queueCauseRetry } = await import('./errors-causes');
+    const out = await queueCauseRetry(env, groupId, cause, { id: 'errors-retry', email: null }, (spec) => retryPermissions(spec).length === 0 && retrySitePermissions(spec).length === 0);
+    if (!out.queued) return { ok: true, status: 'resolved', result: out.skipped ? `Nothing this Retry may run (${out.skipped} need their own permission)` : 'Nothing left to retry' };
+    return { ok: true, status: 'resolved', result: `Queued ${out.queued} again` };
+  },
   /** Runs a cost-monitor job that gave up again (COST-1, apps/cost-monitor src/jobs.ts): queued on its own queue. */
   'cost-job': async (env, args) => {
     const kinds = ['hourly', 'daily', 'containers', 'bunny', 'resend'];

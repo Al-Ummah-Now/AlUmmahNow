@@ -61,6 +61,9 @@ export function ErrorFilterBar({ filters, facets, active }: { filters: ErrorList
           ))}
         </Select>
       </div>
+      {/* Needs action lists causes (#2198): release, status, origin and sort are the groups' */}
+      {!filters.needsAction && (
+        <>
       <div className="flex flex-col gap-1">
         <label htmlFor="errors-release" className="text-sm text-fg-muted">
           {t('errorsPage.releaseFilter')}
@@ -100,6 +103,8 @@ export function ErrorFilterBar({ filters, facets, active }: { filters: ErrorList
           ))}
         </Select>
       </div>
+        </>
+      )}
       <div className="flex flex-col gap-1">
         <label htmlFor="errors-from" className="text-sm text-fg-muted">
           {t('errorsPage.fromFilter')}
@@ -112,6 +117,7 @@ export function ErrorFilterBar({ filters, facets, active }: { filters: ErrorList
         </label>
         <DateField id="errors-to" name="to" defaultValue={filters.to ?? ''} />
       </div>
+      {!filters.needsAction && (
       <div className="flex flex-col gap-1">
         <label htmlFor="errors-sort" className="text-sm text-fg-muted">
           {t('errorsPage.sortBy')}
@@ -122,6 +128,7 @@ export function ErrorFilterBar({ filters, facets, active }: { filters: ErrorList
           <option value="users">{t('errorsPage.sortUsers')}</option>
         </Select>
       </div>
+      )}
       <button
         type="submit"
         className="bg-accent hover:bg-accent-hover text-on-accent rounded px-4 py-2 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-focus"

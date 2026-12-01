@@ -84,17 +84,81 @@ export function errorsHref(f: Partial<ErrorListFilters>): string {
   return query ? `/errors?${query}` : '/errors';
 }
 
-export const hasErrorFilters = (f: ErrorListFilters) => !!(f.app || f.environment || f.release || f.status || f.origin || f.from || f.to || f.q);
+export const hasErrorFilters = (f: ErrorListFilters) =>
+  !!(f.app || f.environment || f.from || f.to || f.q || (!f.needsAction && (f.release || f.status || f.origin)));
 
 /** A search that is a reference (also typed loosely: "err 3k9f 2b7q") jumps to its group. */
 export function searchedRef(f: ErrorListFilters): string | null {
   return f.q ? parseErrorRef(f.q) : null;
 }
 
-/** Nav badge: new groups plus open needs-action items. */
-export function errorsBadgeCount(counts: { new?: number; openActions?: number } | null | undefined): number {
-  return Math.max(0, (counts?.new ?? 0) + (counts?.openActions ?? 0));
+type BadgeCounts = { new?: number; openActions?: number; openCauses?: number; newRecent?: number; newRecentWithoutItems?: number };
+
+/**
+ * Nav badge (#2198): causes that need an admin plus new errors with events this week that have no
+ * needs-action item (those are counted as their causes). One cause with 170 items counts once.
+ * An older admin-api without cause counts: new groups plus open items, as before.
+ */
+export function errorsBadgeCount(counts: BadgeCounts | null | undefined): number {
+  if (!counts) return 0;
+  if (counts.openCauses !== undefined && counts.newRecentWithoutItems !== undefined) return Math.max(0, counts.openCauses + counts.newRecentWithoutItems);
+  return Math.max(0, (counts.new ?? 0) + (counts.openActions ?? 0));
 }
+
+/** The All errors tab badge: new groups with events in the last week (quiet ones are listed, not counted). */
+export const allErrorsBadgeCount = (counts: BadgeCounts | null | undefined): number => counts?.newRecent ?? counts?.new ?? 0;
+
+/** The Needs action tab badge: causes, not items. */
+export const needsActionBadgeCount = (counts: BadgeCounts | null | undefined): number => counts?.openCauses ?? counts?.openActions ?? 0;
+
+/** Causes per page on the Needs action tab. */
+export const CAUSES_PAGE_SIZE = 25;
+
+/** The admin-api GET /api/errors/causes query string for these filters. */
+export function errorCausesQuery(f: ErrorListFilters, pageSize = CAUSES_PAGE_SIZE): string {
+  const search = new URLSearchParams();
+  for (const key of ['app', 'environment', 'from', 'to', 'q'] as const) {
+    const value = f[key];
+    if (value) search.set(key, value);
+  }
+  search.set('limit', String(pageSize));
+  search.set('offset', String((f.page - 1) * pageSize));
+  return search.toString();
+}
+
+/** Items per page on a group page. */
+export const GROUP_ITEMS_PAGE_SIZE = 25;
+const CAUSE = /^ec_[0-9a-f]{16}$/;
+
+/** A group page's item view: one cause (or "none": items without a cause yet) and the page. */
+export function parseGroupItemsView(params: Record<string, string | string[] | undefined>): { cause: string | null; itemsPage: number } {
+  const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const cause = first(params.cause);
+  const page = Number.parseInt(first(params.itemsPage) ?? '1', 10);
+  return { cause: cause && (CAUSE.test(cause) || cause === 'none') ? cause : null, itemsPage: Number.isFinite(page) && page >= 1 && page <= 4000 ? page : 1 };
+}
+
+/** The admin-api query of a group page's items. */
+export function groupItemsQuery(view: { cause: string | null; itemsPage: number }, pageSize = GROUP_ITEMS_PAGE_SIZE): string {
+  const search = new URLSearchParams();
+  if (view.cause) search.set('cause', view.cause);
+  search.set('itemsOffset', String((view.itemsPage - 1) * pageSize));
+  search.set('itemsLimit', String(pageSize));
+  return search.toString();
+}
+
+/** A group page link showing one cause's items (null: all of the group's), at a page. */
+export function groupItemsHref(groupId: string, cause: string | null, itemsPage = 1): string {
+  const search = new URLSearchParams();
+  if (cause) search.set('cause', cause);
+  if (itemsPage > 1) search.set('itemsPage', String(itemsPage));
+  const query = search.toString();
+  return `/errors/${encodeURIComponent(groupId)}${query ? `?${query}` : ''}#items`;
+}
+
+/** Days without events after which a new group is "quiet" (admin-api QUIET_DAYS). */
+export const QUIET_DAYS = 7;
+export const isQuiet = (g: { status: string; last_seen: string }, now = Date.now()): boolean => g.status === 'new' && now - Date.parse(g.last_seen) >= QUIET_DAYS * 86400_000;
 
 /** Where an admin replaces a flagged thumbnail: the video's page (its Edit card has the thumbnail upload with crop). */
 export function thumbnailFixHref(videoId: string): string {
