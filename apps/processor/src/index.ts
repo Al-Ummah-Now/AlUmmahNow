@@ -37,6 +37,8 @@ import { processReviewAlertBatch } from './review-alerts/consumer';
 import { handleReviewAlertsInternal } from './review-alerts/internal';
 import { purgeExpiredReviewAlerts } from './review-alerts/store';
 import { resolvePushProviders } from './push/provider';
+import { runCaptionBudgetNotice, type CaptionBudgetNoticeEnv } from './captions/budget-notice';
+import { purgeModelSlots } from './captions/model-pace';
 
 interface QueueMessage<T> {
   /** Queue message id (Cloudflare Queues). */
@@ -310,6 +312,17 @@ export async function runAnalyticsDedupePurge(env: QueueEnvironment, now = Date.
   }
 }
 
+/** Hourly: one notice a day while caption jobs wait for the budget, and old model-pacing slots deleted. */
+export async function runCaptionHourly(env: QueueEnvironment, ctx: ExecutionContextLike | undefined, now = Date.now()) {
+  const logger = loggerFor(env);
+  try {
+    await purgeModelSlots(env.REPORTS_DB, now);
+  } catch (error) {
+    logger.warn('[Captions] Model pacing purge failed', { error: error instanceof Error ? error.message : String(error) });
+  }
+  return runCaptionBudgetNotice(env as unknown as CaptionBudgetNoticeEnv, ctx, logger, now);
+}
+
 /** AI category suggestions: hourly re-send of stale pending rows; daily re-send of budget-skipped rows + draft purge. */
 export async function runCategorizeSweep(env: QueueEnvironment, budget: boolean, now = Date.now()) {
   const logger = loggerFor(env);
@@ -393,6 +406,7 @@ export default {
       ctx.waitUntil(runRollupImport(env));
       ctx.waitUntil(runCategorizeSweep(env, false));
       ctx.waitUntil(runAnalyticsDedupePurge(env));
+      ctx.waitUntil(runCaptionHourly(env, ctx as ExecutionContextLike));
       return;
     }
     ctx.waitUntil(runScheduled(env));

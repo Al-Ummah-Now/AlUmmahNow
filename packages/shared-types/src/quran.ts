@@ -311,7 +311,7 @@ export interface QuranMatch {
   confidence: number;
   /** How many places in the Quran hold the matched word sequence */
   occurrences: number;
-  /** Other places for an ambiguous span (at most 10) */
+  /** Other places for an ambiguous span (at most 10), each inside one surah */
   alternatives: QuranRange[];
   /** The surah this basmala opens (class `basmala`) */
   basmalaFor?: number;
@@ -569,7 +569,15 @@ export function matchQuran(index: QuranIndex, input: AsrWord[]): QuranMatch[] {
       class: klass,
       confidence: Math.round((s.m / s.L) * 100) / 100,
       occurrences: s.occ,
-      alternatives: c === 'ambiguous' ? s.cands.slice(0, 10).map((q) => ({ from: ayahOf(q), to: ayahOf(q + (s.qe - s.qs) - 1) })) : [],
+      // A place where the words run on from the end of one surah into the next is no reference (a
+      // range stays in one surah): it still makes the span ambiguous, but it is never offered
+      alternatives:
+        c === 'ambiguous'
+          ? s.cands
+              .map((q) => ({ from: ayahOf(q), to: ayahOf(q + (s.qe - s.qs) - 1) }))
+              .filter((r) => r.from.surah === r.to.surah)
+              .slice(0, 10)
+          : [],
       ...(basmalaFor[j] ? { basmalaFor: basmalaFor[j] } : {}),
       matchedWords: s.hits.flatMap(inputIndexes),
       exactWords: s.hits.filter((_, n) => s.exact[n]).flatMap(inputIndexes),
