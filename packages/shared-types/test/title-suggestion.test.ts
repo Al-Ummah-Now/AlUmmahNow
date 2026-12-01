@@ -29,3 +29,14 @@ test('requires descriptive bilingual text in the platform register', () => {
   assert.equal(parseTitleSuggestion({ en: 'Untitled', ar: 'شرح كتاب الزكاة' }), null);
   assert.equal(parseTitleSuggestion({ en: 'Zakah', ar: 'فيديو الزكاة' }), null);
 });
+
+test('uses early and late speech when the published track starts after the first two minutes', () => {
+  const excerpt = captionTitleExcerpt([
+    { startMs: 135_000, text: 'Opening of the Book of Zakah' },
+    { startMs: 360_000, text: 'Rulings on zakah for trade goods' },
+    { startMs: 600_000, text: 'Summary of the obligations' },
+  ]);
+  assert.match(excerpt, /^Opening of the Book of Zakah/);
+  assert.match(excerpt, /Rulings on zakah for trade goods/);
+  assert.match(excerpt, /Summary of the obligations/);
+});

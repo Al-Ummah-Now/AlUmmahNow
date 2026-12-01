@@ -22,6 +22,41 @@ test.describe('Release: Studio video editor', () => {
   });
 
   for (const locale of ['en', 'ar'] as const) {
+    test(`explains why an existing caption track cannot suggest a title (${locale})`, async ({ browser, ownData }) => {
+      test.setTimeout(150_000);
+      const creator = await ownData.createCreator(browser, `studio-caption-error-${locale}`);
+      const channelId = creator.channelIds[0]!;
+      const video = await ownData.createVideo(creator.user, channelId, { title: PLACEHOLDER });
+      const stored = `${CONTROL}/__stack/r2/subtitles/${video.id}`;
+      const meta = await fetch(`${stored}/metadata.json`, {
+        method: 'PUT', body: JSON.stringify({ tracks: [{ language: 'ar', status: 'ready', origin: 'upload' }] }),
+      });
+      expect(meta.ok, await meta.text()).toBe(true);
+      const track = await fetch(`${stored}/ar.vtt`, {
+        method: 'PUT', body: 'WEBVTT\n\n00:00:00.000 --> 00:00:03.000\n<c></c>\n',
+      });
+      expect(track.ok, await track.text()).toBe(true);
+
+      const context = await browser.newContext({ storageState: creator.state, colorScheme: 'dark', viewport: { width: 1280, height: 900 } });
+      try {
+        const page = await context.newPage();
+        await page.goto(`${target().web}/${locale}/studio/${channelId}/content/videos/${video.id}/edit`);
+        const consent = page.getByTestId('consent-banner');
+        if (await consent.isVisible()) {
+          await consent.getByRole('button', { name: locale === 'ar' ? 'رفض الكل' : 'Reject all' }).click();
+        }
+        const review = page.getByTestId('caption-title-review');
+        const suggest = review.getByRole('button', { name: locale === 'ar' ? 'اقتراح عنوان من الترجمات النصية' : 'Suggest a title from the captions' });
+        await expectHydrated(suggest);
+        await suggest.click();
+        await expect(review.getByRole('status')).toHaveText(locale === 'ar'
+          ? 'لا تتضمن الترجمات النصية كلامًا كافيًا لاقتراح عنوان. عدّل الترجمات النصية أو أدخل عنوانًا.'
+          : 'The captions don’t contain enough speech to suggest a title. Edit the captions or enter a title.');
+      } finally {
+        await context.close();
+      }
+    });
+
     test(`shows a saved title in its own language field and keeps edit actions in view (${locale})`, async ({ browser, ownData }) => {
       test.setTimeout(150_000);
       const creator = await ownData.createCreator(browser, `studio-edit-${locale}`);

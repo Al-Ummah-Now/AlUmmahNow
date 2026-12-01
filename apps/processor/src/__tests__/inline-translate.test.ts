@@ -7,6 +7,9 @@
 jest.mock('../moderation/budget', () => ({ reserveBudget: jest.fn(async () => true), settleBudget: jest.fn(async () => undefined) }));
 jest.mock('../moderation/usage', () => ({ recordUsage: jest.fn(async () => 10) }));
 
+// Exercise the real parsing and translation paths with an injected mock AI binding.
+jest.mock('../review/provider', () => ({ ...jest.requireActual('../review/provider'), assertRealAiAllowed: jest.fn() }));
+
 import { MessageType, QuranIndex } from '@al-ummah/shared-types';
 import { reserveBudget } from '../moderation/budget';
 import { handleInternalTranslate, parseInternalTranslate, processMetadataTranslateMessages, quotationReference, translateWithBudget } from '../captions/inline';
@@ -95,6 +98,109 @@ describe('inline translation', () => {
     expect(parseInternalTranslate({ ...ok, items: Array.from({ length: 51 }, (_, i) => ({ id: `i${i}`, text: 'x' })) })).toBeNull();
     expect(parseInternalTranslate({ ...ok, items: [{ id: 't', text: 'x'.repeat(5001) }] })).toBeNull();
     expect(parseInternalTranslate({ ...ok, provider: 'openai' })).toBeNull();
+  });
+});
+
+describe('title suggestions from captions', () => {
+  const ar = 'شرح كتاب الزكاة';
+  const en = 'Explanation of the Book of Zakah';
+  const transcript = 'نتناول اليوم شرح كتاب الزكاة وأحكام زكاة الأموال';
+  const pair = { ar, en };
+  const runTitle = (run: jest.Mock, text = transcript) => handleInternalTranslate(new Request('https://p/internal/translate', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: [{ id: 'ar', text }, { id: 'en', text: '' }],
+      from: 'und', to: 'en', provider: 'workers-ai', dailyBudgetUsd: 1, mode: 'title_suggestion',
+    }),
+  }), { ...env, TRANSLATION_PROVIDER: 'workers-ai', AI: { run } }, logger);
+
+  async function expectPair(response: Response) {
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ items: [{ id: 'ar', text: ar }, { id: 'en', text: en }] });
+  }
+
+  it('reads fenced JSON with introductory text and unrelated braces', async () => {
+    const run = jest.fn().mockResolvedValue({ response: 'Suggested titles {Arabic and English}:\n```JSON\n' + JSON.stringify(pair) + '\n```' });
+    await expectPair(await runTitle(run));
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [ar, 'en', en],
+    [JSON.stringify({ en }), 'ar', ar],
+  ])('translates a single usable title (%s)', async (response, missing, translation) => {
+    const run = jest.fn()
+      .mockResolvedValueOnce({ response })
+      .mockResolvedValueOnce({ response: JSON.stringify([{ id: missing, text: translation }]) });
+    await expectPair(await runTitle(run));
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries once with stricter instructions after a truncated completion', async () => {
+    const run = jest.fn()
+      .mockResolvedValueOnce({ choices: [{ finish_reason: 'length', message: { content: '{"ar":"شرح كتاب' } }] })
+      .mockResolvedValueOnce({ response: JSON.stringify(pair) });
+    await expectPair(await runTitle(run));
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[1]![1].messages[0].content).toContain('Start with {');
+    expect(logger.warn).toHaveBeenCalledWith('[Translate] Caption title attempt failed', expect.objectContaining({ reason: 'output_truncated', attempt: 1 }));
+  });
+
+  it.each([
+    ['unparseable', 'I cannot provide a title for this transcript.'],
+    ['validation:missing', '{}'],
+    ['validation:empty', '{"ar":"   ","en":""}'],
+    ['validation:wrong_language', '{"ar":"A lecture on zakah","en":"شرح كتاب الزكاة"}'],
+    ['validation:too_short', '{"ar":"ز","en":"Z"}'],
+    ['validation:too_long', JSON.stringify({ ar: 'ز'.repeat(161), en: 'Z'.repeat(161) })],
+    ['validation:placeholder', '{"ar":"بدون عنوان","en":"Untitled"}'],
+    ['validation:quran', '{"ar":"قل هو الله أحد ۞","en":"Untitled"}'],
+    ['validation:characters', '{"ar":"{شرح الزكاة}","en":"<Zakah>"}'],
+  ])('logs %s and returns an actionable error after two unusable answers', async (reason, response) => {
+    const run = jest.fn().mockResolvedValue({ response });
+    const result = await runTitle(run);
+    expect(result.status).toBe(422);
+    expect(await result.json()).toEqual({ error: 'title_suggestion_unusable' });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(logger.warn).toHaveBeenCalledWith('[Translate] Caption title attempt failed', {
+      reason, srcLen: transcript.length, outLen: response.length, model: expect.any(String), attempt: 2,
+    });
+  });
+
+  it.each([
+    ['{Quran quotation} ⟦Q1⟧', 'empty_captions', 409, 'captions_no_speech'],
+    ['', 'empty_captions', 409, 'captions_unavailable'],
+    ['نعم', 'short_captions', 409, 'captions_no_speech'],
+    ['أ'.repeat(3001), 'too_long', 400, 'invalid_excerpt'],
+  ])('rejects unsuitable captions before AI (%#)', async (text, reason, status, error) => {
+    const run = jest.fn();
+    const result = await runTitle(run, text);
+    expect(result.status).toBe(status);
+    expect(await result.json()).toEqual({ error });
+    expect(run).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith('[Translate] Caption title attempt failed', expect.objectContaining({ reason, outLen: 0, model: expect.any(String), attempt: 0 }));
+  });
+
+  it('tries stricter generation after an invalid fallback translation', async () => {
+    const run = jest.fn()
+      .mockResolvedValueOnce({ response: { ar } })
+      .mockResolvedValueOnce({ response: '[{"id":"en","text":"Untitled"}]' })
+      .mockResolvedValueOnce({ response: { ar, en } });
+    await expectPair(await runTitle(run));
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(logger.warn).toHaveBeenCalledWith('[Translate] Caption title attempt failed', expect.objectContaining({
+      reason: 'fallback_validation:placeholder', attempt: 1,
+    }));
+  });
+
+  it('treats an AI binding error as transient and excludes its message from logs', async () => {
+    const run = jest.fn().mockRejectedValue(new Error(transcript));
+    const result = await runTitle(run);
+    expect(result.status).toBe(502);
+    expect(await result.json()).toEqual({ error: 'translation_failed' });
+    expect(logger.warn).toHaveBeenCalledWith('[Translate] Caption title attempt failed', {
+      reason: 'provider_error', srcLen: transcript.length, outLen: 0, model: expect.any(String), attempt: 1,
+    });
   });
 });
 

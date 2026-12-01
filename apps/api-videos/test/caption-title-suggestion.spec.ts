@@ -14,7 +14,7 @@ const EDITOR = 'usr_' + 'b'.repeat(32);
 const PLACEHOLDER = 'youtube video #7nK_LTKM_xM';
 const ANSWER = { en: 'Explanation of the Book of Zakah', ar: 'شرح كتاب الزكاة' };
 
-async function harness() {
+async function harness(firstProcessorResponse?: Response) {
 	const calls: Array<{ mode: string; items: Array<{ id: string; text: string }> }> = [];
 	const env = {
 		videos: new MemoryBucket(), channels: new MemoryBucket(), subtitles: new MemoryBucket(),
@@ -23,6 +23,7 @@ async function harness() {
 		PROCESSOR: {
 			async fetch(_url: string, init: RequestInit) {
 				calls.push(JSON.parse(String(init.body)));
+				if (calls.length === 1 && firstProcessorResponse) return firstProcessorResponse;
 				return Response.json({
 					items: [{ id: 'ar', text: ANSWER.ar }, { id: 'en', text: ANSWER.en }],
 					provider: 'workers-ai', model: 'fixture', usd: 0,
@@ -90,6 +91,35 @@ test('Studio checks the channel role and owner tier, then prefers an Arabic draf
 	assert.equal((await studio(OWNER)).status, 409);
 	assert.equal(calls.length, 1);
 	assert.equal(JSON.parse(env.videos.store.get('v1')!).title, PLACEHOLDER);
+});
+
+test('an existing styled Arabic sidecar reaches the processor and a rejected answer is never saved', async () => {
+	const { admin, env, studio, calls } = await harness(Response.json({ error: 'title_suggestion_unusable' }, { status: 422 }));
+	await saveTier(env.SEARCH_DB, 'captions', { name: 'Captions', perHour: 5, perDay: 10, maxConcurrent: 2, maxChannels: 1, captionMinutesMonth: 10 }, OWNER, { create: true });
+	await assignTier(env.SEARCH_DB, OWNER, 'captions', OWNER);
+	await env.subtitles.put('v1/metadata.json', JSON.stringify({ tracks: [{ status: 'ready', language: 'ar', origin: 'upload' }] }));
+	await env.subtitles.put('v1/ar.vtt', 'WEBVTT\n\nSTYLE\n::cue { color: white }\n\n00:02:15.000 --> 00:02:20.000 align:start\n<c.green>شرح كتاب الزكاة</c>\n\n00:10:00.000 --> 00:10:03.000\nخلاصة أحكام الزكاة\n');
+	const response = await studio(OWNER);
+	assert.equal(response.status, 422);
+	assert.equal((await response.json() as { code: string }).code, 'title_suggestion_unusable');
+	assert.equal(calls[0]?.items[0]?.text, 'شرح كتاب الزكاة خلاصة أحكام الزكاة');
+	assert.equal(env.subtitles.store.has('v1/title-suggestion.json'), false);
+	assert.equal((await admin('title-suggestion', { videoId: 'v1', channelId: 'ch1' })).status, 200);
+	assert.equal(calls.length, 2);
+});
+
+test('Tools distinguishes missing captions from a track with no usable speech', async () => {
+	const { admin, env, calls } = await harness();
+	const input = { videoId: 'v1', channelId: 'ch1' };
+	const missing = await admin('title-suggestion', input);
+	assert.equal(missing.status, 409);
+	assert.equal((await missing.json() as { code: string }).code, 'captions_unavailable');
+	await env.subtitles.put('v1/metadata.json', JSON.stringify({ tracks: [{ status: 'ready', language: 'ar' }] }));
+	await env.subtitles.put('v1/ar.vtt', 'WEBVTT\n\n00:00:00.000 --> 00:00:03.000\n<c></c>\n');
+	const empty = await admin('title-suggestion', input);
+	assert.equal(empty.status, 409);
+	assert.equal((await empty.json() as { code: string }).code, 'captions_no_speech');
+	assert.equal(calls.length, 0);
 });
 
 test('a Tools rerun rejects a title edited after its review lookup', async () => {
