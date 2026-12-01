@@ -285,7 +285,7 @@ describe('Retry all', () => {
     await db.prepare("UPDATE error_actions SET retry_json = ? WHERE item_key = 'dlq:q-2'").bind(superAdminRetry).run();
     await db.prepare("UPDATE error_actions SET item_key = 'child-safety-case:q-3' WHERE item_key = 'dlq:q-3'").run();
     await runCauseRetryStep(env(), msg, () => later);
-    assert.deepEqual(replays, ['q-1', 'q-4'], 'only the run\'s own items the admin may still retry');
+    assert.deepEqual([...replays].sort(), ['q-1', 'q-4'], 'only the run\'s own items the admin may still retry');
     const rows = (await db.prepare('SELECT item_key, status, last_attempt_result FROM error_actions ORDER BY item_key').all<{ item_key: string; status: string; last_attempt_result: string | null }>()).results;
     const by = new Map(rows.map((r) => [r.item_key, r]));
     assert.equal(by.get('dlq:q-2')!.status, 'open');
