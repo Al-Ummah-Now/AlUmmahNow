@@ -305,9 +305,11 @@ export function ProcessingTable({ rows, jobs, failures, filter, filterCount, ret
                     <div className="font-medium text-fg [overflow-wrap:anywhere]"><bdi>{row.title || row.id}</bdi></div>
                     {row.dateCreated && <div className="text-fg-muted text-xs mt-0.5">{fillNodes(t('processing.created'), { date: <LocalTime value={row.dateCreated} withTime /> })}</div>}
                     <details className="mt-2 group" data-testid="processing-details">
-                      <summary className={`${linkClass} text-sm cursor-pointer inline-flex items-center min-h-11 md:min-h-0 list-none [&::-webkit-details-marker]:hidden`}>
-                        <span aria-hidden="true" className="me-1 inline-block transition-transform group-open:rotate-90 rtl:-scale-x-100">›</span>
-                        {t('processing.details')}
+                      {/* Chevron is a square SVG so rotating it open keeps the same gap; only the
+                          label underlines on hover, never the chevron. */}
+                      <summary className="group/summary text-link hover:text-link-hover text-sm cursor-pointer inline-flex items-center gap-1.5 min-h-11 md:min-h-0 list-none [&::-webkit-details-marker]:hidden rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+                        <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0 transition-transform rtl:-scale-x-100 group-open:rotate-90" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 3.5l4.5 4.5L6 12.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                        <span className="underline-offset-2 group-hover/summary:underline">{t('processing.details')}</span>
                       </summary>
                       <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm rounded border border-border bg-surface-2 p-3">
                         <dt className="text-fg-muted">{t('processing.detailsUploadState')}</dt>
