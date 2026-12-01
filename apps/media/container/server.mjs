@@ -740,9 +740,12 @@ async function runAudioTrack(job) {
 	return { durationSeconds: job.durationSeconds, ...(reviewManifestKey ? { reviewManifestKey } : {}) };
 }
 
-/** Whether a package folder is complete (its playlist goes up last). */
-async function pkgHas(rel) {
-	const res = await fetch(`http://pkg.internal/${rel}`, { method: 'GET', headers: { range: 'bytes=0-0' } });
+/**
+ * Whether a package folder is complete (its playlist goes up last). pkg.internal takes the full
+ * object key (<prefix>/a/…), the same key its PUTs use; a bare `a/…` is outside the job (403).
+ */
+async function pkgHas(prefix, rel) {
+	const res = await fetch(`http://pkg.internal/${prefix}/${rel}`, { method: 'GET', headers: { range: 'bytes=0-0' } });
 	await res.arrayBuffer().catch(() => undefined);
 	if (res.status === 404) return false;
 	if (!res.ok) throw new Error(`pkg ${rel} HTTP ${res.status}`);
@@ -777,12 +780,12 @@ async function runAudioPackage(job) {
 	const variants = masterVariants(await readFile(join(dir, 'master.m3u8'), 'utf8'));
 	if (!variants.length) throw Object.assign(new Error('bad_master'), { fatal: true });
 	const top = variants.reduce((a, b) => ((Number(b.attrs.BANDWIDTH) || 0) > (Number(a.attrs.BANDWIDTH) || 0) ? b : a));
-	let origReady = await pkgHas('a/orig/index.m3u8');
+	let origReady = await pkgHas(job.prefix, 'a/orig/index.m3u8');
 	let origSilent = false;
 	// The top rung first: it also gives the original audio
 	for (const v of [top, ...variants.filter((x) => x !== top)]) {
 		const wantAudio = v === top && !origReady;
-		if (!wantAudio && (await pkgHas(`a/v/${v.rung}/index.m3u8`))) continue;
+		if (!wantAudio && (await pkgHas(job.prefix, `a/v/${v.rung}/index.m3u8`))) continue;
 		const rungDir = join(dir, 'in', v.rung);
 		await mkdir(rungDir, { recursive: true });
 		await fetchRendition(`${v.rung}/index.m3u8`, join(rungDir, 'index.m3u8'));
@@ -808,7 +811,7 @@ async function runAudioPackage(job) {
 		await rm(join(dir, 'out'), { recursive: true, force: true });
 	}
 	for (const t of job.tracks) {
-		if (t.id === 'orig' || (await pkgHas(`a/${t.id}/index.m3u8`))) continue;
+		if (t.id === 'orig' || (await pkgHas(job.prefix, `a/${t.id}/index.m3u8`))) continue;
 		const src = join(dir, `${t.id}.m4a`);
 		await retrying(`track ${t.id}`, async () => {
 			const res = await fetch(`http://trackin.internal/${t.id}`);
