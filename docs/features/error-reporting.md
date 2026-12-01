@@ -238,13 +238,19 @@ when the cause is fixed or the work later succeeds.
   Retry. The group page pages through every item of a cause
   (`GET /api/errors/groups/:id?cause=&itemsOffset=`).
 - **Retry all** (`POST /api/errors/causes/retry`): the cause's open items the
-  admin may retry go to `retrying` and one `cause-retry` message goes on the
-  errors queue (`lib/errors-causes.ts`). The consumer runs each item's own
-  Retry, 20 per delivery, and queues the next step; a redelivery skips items
-  attempted since the run started. A step that throws is retried with the
+  admin may retry go to `retrying`, marked with the run's id
+  (`error_actions.retry_run`), and one `cause-retry` message (run id, the
+  admin, their roles) goes on the errors queue (`lib/errors-causes.ts`). The
+  consumer runs each item's own Retry, 20 per delivery, and queues the next
+  step; a redelivery skips items attempted since the run started. A run
+  retries only the items it started with, and checks each one again against
+  the admin's permissions (and child safety visibility) before it runs; a
+  refused item goes back to open with why. A step that throws is retried with the
   queue's backoff, then the errors DLQ; a run that gives up puts its items
   back to open with the reason and raises the item "Retry all did not finish"
-  whose Retry (`errors-retry-cause`) queues the run again. Items left in
+  whose Retry (`errors-retry-cause`) queues the run again as the admin who
+  presses it (only on a group they may see; on a child safety group the flag
+  is a child safety item, so only super admins see it). Items left in
   `retrying` for 6 hours go back to open.
 - **Badges count causes, not items.** Needs action = open causes; All errors =
   new groups seen in the last 7 days; the nav badge = open causes + new
