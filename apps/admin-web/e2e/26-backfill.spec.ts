@@ -81,7 +81,8 @@ test.describe('R2 backfill page', () => {
     await page.goto('/media/backfill');
     // A tab the role may not open sends it to the area's first tab it may open (Media pipeline › Overview)
     await page.waitForURL(/\/media$/);
-    await expect(page.getByTestId('media-tab-overview')).toHaveAttribute('aria-current', 'page');
+    // Overview is the only tab a moderator may open, so there is no tab bar, and the page is read-only
+    await expect(page.getByTestId('media-read-only')).toBeVisible();
     await expect(page.getByTestId('media-tab-backfill')).toHaveCount(0);
     await expect(page.getByTestId('backfill-new')).toHaveCount(0);
     await context.close();
