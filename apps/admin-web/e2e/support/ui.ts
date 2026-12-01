@@ -202,6 +202,28 @@ export async function horizontalOverflow(page: Page): Promise<number> {
 }
 
 /**
+ * The elements sticking out of the window sideways (the innermost few, with their boxes), for a
+ * failure message that says what makes the page scroll instead of only by how much. The closed
+ * navigation drawer sits off screen on purpose and is left out.
+ */
+export async function sidewaysCulprits(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const out: string[] = [];
+    for (const el of Array.from(document.querySelectorAll('body *'))) {
+      if (el.closest('.shell-rail, .sr-only')) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || (r.right <= width + 0.5 && r.left >= -0.5)) continue;
+      if (Array.from(el.children).some((c) => { const cr = c.getBoundingClientRect(); return cr.width && (cr.right > width + 0.5 || cr.left < -0.5); })) continue;
+      const cls = (el.getAttribute('class') ?? '').slice(0, 80);
+      out.push(`${el.tagName.toLowerCase()}${el.getAttribute('data-testid') ? `[${el.getAttribute('data-testid')}]` : ''}.${cls} ${Math.round(r.left)}..${Math.round(r.right)} "${(el.textContent ?? '').trim().slice(0, 40)}"`);
+      if (out.length >= 6) break;
+    }
+    return out.join(' | ') || 'nothing found';
+  });
+}
+
+/**
  * Waits until React has hydrated `locator` (it carries React's props). Text typed into a
  * server-rendered controlled field before that is reset by hydration (NEWSLETTER-02 on WebKit,
  * #1459: the first field filled came back empty).

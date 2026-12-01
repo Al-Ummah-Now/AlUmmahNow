@@ -7,7 +7,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './support/fixtures';
 import { storageStatePath } from './support/env';
-import { setPreferences } from './support/ui';
+import { setPreferences, sidewaysCulprits } from './support/ui';
 
 test.use({ storageState: storageStatePath('superadmin') });
 
@@ -76,7 +76,8 @@ test.describe('tab rows on phones', () => {
           const what = `${path} ${vp.width}px ${locale}`;
           const first = await readStrip(page, nav, prefix);
           expectStrip(what, vp.width, first, ids);
-          expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${what}: the page scrolls sideways`).toBeLessThanOrEqual(0);
+          const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+          expect(sideways, `${what}: the page scrolls sideways (${sideways > 0 ? await sidewaysCulprits(page) : ''})`).toBeLessThanOrEqual(0);
           // A tab under More opens and then sits in the row as the current one
           if (first.menu.length) {
             const id = first.menu[first.menu.length - 1];
