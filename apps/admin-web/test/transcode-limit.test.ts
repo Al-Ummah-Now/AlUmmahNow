@@ -6,7 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkRangeInput, R2_SETTINGS_ID } from '../src/app/(protected)/media-providers/limit-form';
+import { checkRangeInput, R2_SETTINGS_ID } from '../src/app/(protected)/media/providers/limit-form';
 import { canManageMedia, canReadMedia } from '../src/lib/roles';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
@@ -39,11 +39,11 @@ describe('the concurrent transcodes range fields', () => {
 describe('the link from Delivery', () => {
   it('the anchor lives in a plain module: a value exported from a client component reaches server pages as a function', () => {
     assert.equal(R2_SETTINGS_ID, 'r2-settings');
-    const client = readFileSync(new URL('../src/app/(protected)/media-providers/R2Settings.tsx', import.meta.url), 'utf8');
+    const client = readFileSync(new URL('../src/app/(protected)/media/providers/R2Settings.tsx', import.meta.url), 'utf8');
     assert.ok(client.startsWith("'use client'"));
     assert.equal(/^export const /m.test(client), false, 'no plain values exported from the client component');
-    const delivery = readFileSync(new URL('../src/app/(protected)/delivery/live/page.tsx', import.meta.url), 'utf8');
-    assert.match(delivery, /from '\.\.\/\.\.\/media-providers\/limit-form'/);
+    const overview = readFileSync(new URL('../src/app/(protected)/media/page.tsx', import.meta.url), 'utf8');
+    assert.match(overview, /from '\.\/providers\/limit-form'/);
   });
 });
 

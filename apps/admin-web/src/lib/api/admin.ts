@@ -380,9 +380,11 @@ export async function getMediaLive(): Promise<ActionResult<MediaLive | null>> {
   }
 }
 
-export async function listMediaJobs(params: { status?: string; limit?: number } = {}): Promise<MediaJob[]> {
+/** Recent R2 transcodes; `ids`: the jobs of these videos (one per video), as Media › Processing joins them to its rows. */
+export async function listMediaJobs(params: { status?: string; ids?: string[]; limit?: number } = {}): Promise<MediaJob[]> {
   const query = new URLSearchParams();
   if (params.status) query.set('status', params.status);
+  if (params.ids?.length) query.set('ids', params.ids.join(','));
   if (params.limit) query.set('limit', String(params.limit));
   const suffix = query.size ? `?${query}` : '';
   return (await fetchAdmin<{ items: MediaJob[] }>(`/api/media/jobs${suffix}`)).items;

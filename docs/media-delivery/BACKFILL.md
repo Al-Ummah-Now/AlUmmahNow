@@ -1,7 +1,7 @@
 # R2 backfill of existing videos
 
 Owner, 2026-11-14: "build backfill infra, admin does it, dont do scripts". The videos admin's **R2 backfill** page
-(`/backfill`, admins and super admins: `media:manage`) copies videos that exist only on Bunny into R2, transcodes
+(Media pipeline › R2 backfill, `/media/backfill`, admins and super admins: `media:manage`) copies videos that exist only on Bunny into R2, transcodes
 them with our pipeline, verifies every copy and marks it R2-ready. Afterwards the admin can play R2 first (per video,
 per channel, or everywhere) and, as a separate action, retire a legacy Bunny library. Wiki: AUN-R2-MIGRATION (D2,
 O31/O32); epic AlUmmahNow#687.

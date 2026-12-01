@@ -152,7 +152,7 @@ Every outcome is one Analytics Engine point (`ABUSE_EVENTS`; datasets `al_ummah_
 `turnstile_missing`, `turnstile_error`, `rate_limited`, `bad_user_agent`, `bypass`. No IP, email,
 token or user id. Writers: Auth, api-videos, admin-api (Contact us) and the CMS (refused searches, CMS#120).
 
-The videos admin **Abuse** page (`/abuse`, Operations group, `ops:read`) shows totals and per-endpoint
+The videos admin **Operations › Bot protection** tab (`/operations/abuse`, `ops:read`) shows totals and per-endpoint
 counts for 24 h or 7 days per environment. admin-api `GET /api/abuse/summary` reads the counters
 with the Analytics Engine SQL API (`CF_ANALYTICS_TOKEN`, the cost monitor's Account Analytics token)
 and caches each answer 5 minutes. No D1 reads or writes.

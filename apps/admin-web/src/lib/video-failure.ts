@@ -1,7 +1,7 @@
 /** The words for why a video failed and what to do (shared-types video-failure.ts). Server and client safe; tested. */
 import type { VideoFailure, VideoFailureReason, VideoFailureStep } from '@al-ummah/shared-types';
 import type { MessageKey } from '@/i18n/translate';
-import { REASON_LABEL, SOURCE_VERDICT_LABEL } from '@/app/(protected)/delivery/troubleshoot-view';
+import { REASON_LABEL, SOURCE_VERDICT_LABEL } from '@/app/(protected)/media/troubleshoot-view';
 
 export const FAILURE_REASON_LABEL: Record<VideoFailureReason, MessageKey> = {
   ...REASON_LABEL,
@@ -36,7 +36,7 @@ export function failureStepLabel(f: Pick<VideoFailure, 'step' | 'importBatchId'>
 }
 
 /** The one place that says everything about a video's failure. */
-export const failureHref = (videoId: string) => `/delivery/troubleshooting?video=${encodeURIComponent(videoId)}`;
+export const failureHref = (videoId: string) => `/media/troubleshooting?video=${encodeURIComponent(videoId)}`;
 
 /** The same file fails again: Retry says so first. */
 export const causedByFile = (f: Pick<VideoFailure, 'cause'> | null | undefined) => f?.cause === 'file';

@@ -225,7 +225,7 @@ describe('capacity thresholds end to end', () => {
     while (!posted.length && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
     const item = posted.flatMap((p) => p.events ?? [])[0];
     assert.equal(item.action.key, 'ops:d1-account-storage-70:d1_account:all');
-    assert.equal(item.action.itemUrl, '/costs#databases');
+    assert.equal(item.action.itemUrl, '/operations/d1');
     assert.match(item.action.title, /^Capacity: /);
     assert.equal(JSON.stringify(await env.COSTS_DB.prepare('SELECT * FROM d1_account_storage').all()).includes('someone-else'), false);
   });

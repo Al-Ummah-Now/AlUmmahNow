@@ -70,7 +70,7 @@ test.describe('dashboard', () => {
     await expect(page).toHaveURL(/\/translations$/);
     await page.goBack();
     await main.getByRole('link', { name: /Video Indices/ }).click();
-    await expect(page).toHaveURL(/\/indices$/);
+    await expect(page).toHaveURL(/\/operations\/indices$/);
   });
 
   test.describe('as moderator', () => {

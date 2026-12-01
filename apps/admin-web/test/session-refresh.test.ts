@@ -192,11 +192,11 @@ describe('session refresh middleware', () => {
 
   it('tells the render which path it is rendering (for a sign-in redirect back to it)', async () => {
     const { impl } = mockFetch(() => json(500, {}));
-    const req = request('/indices?tab=2', { admin_session: sessionCookie(jwt(NOW + 900)) });
+    const req = request('/operations/indices?tab=2', { admin_session: sessionCookie(jwt(NOW + 900)) });
     const response = await refreshSessionMiddleware(req, deps(impl));
     assert.equal(response.headers.get('x-middleware-next'), '1');
     assert.match(response.headers.get('x-middleware-override-headers') ?? '', /x-admin-path/);
-    assert.equal(response.headers.get('x-middleware-request-x-admin-path'), '/indices?tab=2');
+    assert.equal(response.headers.get('x-middleware-request-x-admin-path'), '/operations/indices?tab=2');
   });
 
   it('does not touch a legacy cookie holding a 30-day token', async () => {
@@ -309,7 +309,7 @@ describe('session refresh middleware', () => {
       assert.equal(matches(path), false, path);
     }
     // Every protected page, including ones added later (AW-1: /site-theme was missing)
-    for (const path of ['/', '/dashboard', '/moderation/reports', '/translations', '/indices', '/site-theme', '/dashboard/users/u1']) {
+    for (const path of ['/', '/dashboard', '/moderation/reports', '/translations', '/operations/indices', '/media/processing', '/site-theme', '/dashboard/users/u1']) {
       assert.equal(matches(path), true, path);
     }
   });

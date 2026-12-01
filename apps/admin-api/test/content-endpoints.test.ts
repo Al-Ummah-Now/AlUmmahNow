@@ -503,6 +503,80 @@ describe('content endpoints: admin jobs', () => {
     assert.equal(log.length, 0);
   });
 
+  describe('retry all failed (Jobs page, Failed view)', () => {
+    const bulkJob = (actorId: string) => ({ id: 'retry-failed_req-0000001', kind: 'jobs.retry-failed', targetKind: 'video', targetId: 'failed-jobs', status: 'queued', actorId });
+    function setup() {
+      const { db, log } = fakeDb();
+      let refuse = false;
+      let current: Record<string, unknown> = bulkJob('admin-1');
+      const { fetcher, calls } = fakeVideos({
+        'GET /jobs/retry-failed/count': () => ({ body: { success: true, result: { count: 7 } } }),
+        'POST /jobs/retry-failed': () => (refuse ? { status: 503, body: { success: false, code: 'internal_error', error: 'down' } } : { body: { success: true, result: bulkJob('admin-1') } }),
+        'GET /jobs/retry-failed_req-0000001': () => ({ body: { success: true, result: current } }),
+        'GET /jobs/retry-failed/retry-failed_req-0000001': () => ({ body: { success: true, result: { job: current, queued: 7, succeeded: 2, failed: 1, pending: 4 } } }),
+      });
+      return { log, calls, call: appFor({ REPORTS_DB: db, VIDEOS: fetcher }), refuse: () => (refuse = true), setCurrent: (j: Record<string, unknown>) => (current = j) };
+    }
+    const kindsOf = (call: VideosCallRecord) => (call.method === 'GET' ? (new URLSearchParams(call.search).get('kinds') ?? '').split(',') : (call.body as { kinds: string[] }).kinds);
+
+    it('passes on only the kinds the admin\'s own Retry may rerun', async () => {
+      const { calls, call } = setup();
+      await call('/api/content/jobs/retry-failed/count', { roles: 'admin' });
+      await call('/api/content/jobs/retry-failed/count', { roles: 'super_admin' });
+      const [admin, sup] = calls.map(kindsOf);
+      assert.ok(admin.includes('video.purge'), 'an admin may retry purges');
+      for (const kind of ['csam.contain', 'import.source-sync', 'import.takeout-match', 'profiles.repair-emails', 'channel.transfer', 'jobs.retry-failed']) {
+        assert.ok(!admin.includes(kind), `not ${kind} for an admin`);
+      }
+      assert.ok(sup.includes('csam.contain') && sup.includes('channel.transfer'), 'a super admin may retry every kind');
+      assert.ok(!sup.includes('jobs.retry-failed'), 'never itself');
+    });
+
+    it('keeps to the page\'s filters and refuses an unknown kind', async () => {
+      const { calls, call } = setup();
+      const res = await call('/api/content/jobs/retry-failed/count?kind=video.purge&targetKind=video&targetId=v_1&page=3', { roles: 'admin' });
+      assert.equal(((await res.json()) as { result: { count: number } }).result.count, 7);
+      const q = new URLSearchParams(calls[0].search);
+      assert.deepEqual([q.get('kind'), q.get('targetKind'), q.get('targetId'), q.get('page')], ['video.purge', 'video', 'v_1', null]);
+      assert.equal((await call('/api/content/jobs/retry-failed/count?kind=nope', { roles: 'admin' })).status, 400);
+      assert.equal((await call('/api/content/jobs/retry-failed/count?kind=jobs.retry-failed', { roles: 'admin' })).status, 400);
+    });
+
+    it('a start is audited once with its filter and passes the request id on; a refusal leaves no row', async () => {
+      const { log, calls, call, refuse } = setup();
+      const res = await call('/api/content/jobs/retry-failed', { method: 'POST', roles: 'admin', json: { requestId: 'req-0000001', kind: 'video.purge' } });
+      assert.equal(res.status, 200);
+      assert.equal(((await res.json()) as { result: { id: string } }).result.id, 'retry-failed_req-0000001');
+      const post = calls.find((c) => c.method === 'POST')!;
+      assert.equal((post.body as { requestId: string }).requestId, 'req-0000001', 'the same request id makes the same job (double click)');
+      assert.equal((post.body as { kind: string }).kind, 'video.purge');
+      assert.deepEqual(log.map((r) => [r.key, JSON.parse(r.new_value).action, JSON.parse(r.new_value).details.kind]), [['content:video:failed-jobs', 'job-retry-all', 'video.purge']]);
+      assert.equal((await call('/api/content/jobs/retry-failed', { method: 'POST', roles: 'admin', json: {} })).status, 400, 'needs a request id');
+      refuse();
+      assert.equal((await call('/api/content/jobs/retry-failed', { method: 'POST', roles: 'admin', json: { requestId: 'req-0000002' } })).status, 503);
+      assert.equal(log.length, 1);
+    });
+
+    it('an admin with no retryable kinds is refused', async () => {
+      const { calls, call } = setup();
+      const count = (await (await call('/api/content/jobs/retry-failed/count', { roles: '' })).json()) as { result: { count: number } };
+      assert.equal(count.result.count, 0);
+      assert.equal((await call('/api/content/jobs/retry-failed', { method: 'POST', roles: '', json: { requestId: 'req-0000003' } })).status, 403);
+      assert.equal(calls.length, 0);
+    });
+
+    it('progress is for the admin who started it, or a super admin', async () => {
+      const { call, setCurrent } = setup();
+      const mine = await call('/api/content/jobs/retry-failed/retry-failed_req-0000001', { roles: 'admin', user: 'admin-1' });
+      assert.equal(mine.status, 200);
+      assert.deepEqual(((await mine.json()) as { result: { queued: number; failed: number } }).result.queued, 7);
+      assert.equal((await call('/api/content/jobs/retry-failed/retry-failed_req-0000001', { roles: 'admin', user: 'admin-2' })).status, 403);
+      assert.equal((await call('/api/content/jobs/retry-failed/retry-failed_req-0000001', { roles: 'super_admin', user: 'admin-2' })).status, 200);
+      setCurrent({ ...bulkJob('admin-1'), kind: 'video.purge' });
+      assert.equal((await call('/api/content/jobs/retry-failed/retry-failed_req-0000001', { roles: 'admin', user: 'admin-1' })).status, 404, 'only bulk retries');
+    });
+  });
+
   it('job lists and the failed count are readable by every admin role', async () => {
     const { fetcher, calls } = fakeVideos({ 'GET /jobs/counts': () => ({ body: { success: true, result: { failed: 2, retrying: 1 } } }) });
     const call = appFor({ REPORTS_DB: fakeDb().db, VIDEOS: fetcher });

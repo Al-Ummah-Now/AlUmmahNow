@@ -66,11 +66,11 @@ export const dangerButtonClass =
 export const primarySmallButtonClass =
   'inline-flex items-center justify-center px-3 py-2 rounded border border-transparent bg-accent hover:bg-accent-hover text-on-accent text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-focus disabled:opacity-60 disabled:cursor-not-allowed';
 
-export function PageHeader({ title, subtitle, total, t, locale, children, deletedKind }: { title: string; subtitle: string; total?: number; t: Translator; locale: Locale; children?: React.ReactNode; deletedKind?: string }) {
+export function PageHeader({ title, subtitle, total, t, locale, children, deletedKind, inArea = false }: { title: string; subtitle: string; total?: number; t: Translator; locale: Locale; children?: React.ReactNode; deletedKind?: string; /** A tab of a split area: the area's title is the page's h1, so this is an h2 */ inArea?: boolean }) {
   return (
     <div className="flex flex-wrap justify-between items-end gap-4 mb-6">
       <div>
-        <h1 className="text-3xl font-bold text-fg">{title}</h1>
+        {inArea ? <h2 className="text-xl font-semibold text-fg">{title}</h2> : <h1 className="text-3xl font-bold text-fg">{title}</h1>}
         {/* One line of facts: the separators are clipped at a line edge, so a wrap never leaves one dangling */}
         <MetaLine
           locale={locale}

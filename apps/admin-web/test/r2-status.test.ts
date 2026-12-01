@@ -16,12 +16,12 @@ import type { MediaLive } from '../src/lib/api/types';
 // CI resolves two copies of @types/react: render through a plain FC cast (as the other admin-web tests do)
 const h = (component: unknown, props: object) => React.createElement(component as React.FC<object>, props) as never;
 type R2 = typeof import('../src/components/content/r2');
-type Live = typeof import('../src/app/(protected)/delivery/live');
+type Live = typeof import('../src/app/(protected)/media/live');
 let r2m: R2;
 let livem: Live;
 before(async () => {
   r2m = await import('../src/components/content/r2');
-  livem = await import('../src/app/(protected)/delivery/live');
+  livem = await import('../src/app/(protected)/media/live');
 });
 
 const en = createTranslator('en');

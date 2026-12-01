@@ -1029,7 +1029,7 @@ export async function runEraseMedia(rawEnv: unknown, job: AdminJob): Promise<Job
 			message: `${unsure.length} image(s) stay: whose they are cannot be proven. ${unsure.join('; ')}`.slice(0, 1000),
 			itemType: 'admin-job',
 			itemId: job.id,
-			itemUrl: '/jobs',
+			itemUrl: '/operations/jobs',
 		});
 	}
 	return { done: true, result: { ...counts } };
@@ -1049,6 +1049,6 @@ export async function onEraseMediaFailed(env: unknown, job: AdminJob, error: str
 		message: (fix ? `${fix} ${error.split(fix).join('the cache purge')}` : error).slice(0, 700),
 		itemType: 'admin-job',
 		itemId: job.id,
-		itemUrl: '/jobs',
+		itemUrl: '/operations/jobs',
 	});
 }

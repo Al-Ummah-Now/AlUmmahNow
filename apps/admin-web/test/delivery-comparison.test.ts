@@ -23,16 +23,16 @@ import {
   unitCosts,
   MIN_SAMPLE,
   MAX_CLASS_B_PER_VIEWER_HOUR,
-} from '../src/app/(protected)/delivery/metrics';
+} from '../src/app/(protected)/media/metrics';
 import type { MediaJobsSummary, MediaQoeRow } from '../src/lib/api/types';
 import { canManageMedia } from '../src/lib/roles';
 
 // tsx compiles the component's JSX to React.createElement (Next uses the automatic runtime)
 (globalThis as { React?: unknown }).React = React;
-type Chart = typeof import('../src/app/(protected)/delivery/DailyChart').DailyChart;
+type Chart = typeof import('../src/app/(protected)/media/DailyChart').DailyChart;
 let DailyChart: Chart;
 before(async () => {
-  ({ DailyChart } = await import('../src/app/(protected)/delivery/DailyChart'));
+  ({ DailyChart } = await import('../src/app/(protected)/media/DailyChart'));
 });
 
 const ARABIC = /[؀-ۿ]/;

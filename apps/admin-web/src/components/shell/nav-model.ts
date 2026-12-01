@@ -10,7 +10,7 @@ import { formatNumber } from '@al-ummah/shared-types';
 /** Sidebar width preference: the full sidebar or the icon rail (tablet and wider). */
 export const NAV_COOKIE = 'admin_nav';
 
-export type NavGroupId = 'overview' | 'moderation' | 'content' | 'people' | 'operations' | 'site';
+export type NavGroupId = 'overview' | 'moderation' | 'content' | 'people' | 'media' | 'operations' | 'site';
 
 /** What the signed-in admin may open; computed on the server from the role (src/lib/roles.ts). */
 export interface NavAccess {
@@ -26,8 +26,10 @@ export interface NavAccess {
   staleUploads: boolean;
   /** audit:read (Audit log: admins and super admins) */
   audit?: boolean;
-  /** media:manage (Delivery: Bunny vs R2 comparison, and the Video providers settings) */
+  /** media:manage (Media pipeline: delivery comparison, transcodes, providers, backfill, playback quality) */
   media: boolean;
+  /** media:read (Media pipeline › Overview: the live transcoder); moderators too. Absent: no */
+  mediaRead?: boolean;
   /** ops:read (Operations: platform analytics per environment) */
   ops: boolean;
   /** billing:read (Payments: providers, prices, tax, subscriptions); admins and super admins */
@@ -56,6 +58,8 @@ export interface NavBadges {
 
 export interface NavItem {
   href: string;
+  /** Where the link goes when it is not `href`: a split area's first tab this admin may open (visibleItems) */
+  to?: string;
   label: MessageKey;
   icon: IconName;
   group: NavGroupId;
@@ -74,14 +78,16 @@ export const NAV_GROUPS: { id: NavGroupId; label: MessageKey }[] = [
   { id: 'moderation', label: 'nav.groupModeration' },
   { id: 'content', label: 'nav.groupContent' },
   { id: 'people', label: 'nav.groupPeople' },
+  { id: 'media', label: 'nav.groupMedia' },
   { id: 'operations', label: 'nav.groupOperations' },
   { id: 'site', label: 'nav.groupSite' },
 ];
 
 export const NAV_ITEMS: NavItem[] = [
   { href: '/dashboard', label: 'nav.dashboard', icon: 'home', group: 'overview' },
-  // Site visits (D-SEO-9): cookieless daily totals of the videos site; every admin reads them
-  { href: '/site-visits', label: 'nav.siteVisits', icon: 'activity', group: 'overview' },
+  // Analytics (owner 2026-12-01: one place for the analytics): site visits, web vitals, playback quality. Shown when
+  // the admin may open any of its tabs (SUB_PAGES), like every split area
+  { href: '/analytics', label: 'nav.analytics', icon: 'activity', group: 'overview' },
 
   { href: '/moderation', label: 'nav.moderation', icon: 'flag', group: 'moderation' },
   { href: '/moderation/review', label: 'nav.videoReview', icon: 'flag', group: 'moderation', reviewers: true },
@@ -120,34 +126,24 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/profile-emails', label: 'nav.profileEmails', icon: 'key', group: 'people', requires: (a) => a.superAdmin === true },
   { href: '/legacy-profiles', label: 'nav.legacyProfiles', icon: 'archive', group: 'people', requires: (a) => a.manageUsers },
 
-  { href: '/operations', label: 'nav.operations', icon: 'activity', group: 'operations', requires: (a) => a.ops },
+  // Media pipeline (owner 2026-12-01: "why processing is not made into 2 tab or even better why its video list not
+  // with delivery"): processing, transcodes, delivery, providers and the repairs of video files, one area
+  { href: '/media', label: 'nav.media', icon: 'cpu', group: 'media' },
+  // Live providers (D3): routing, providers, overrides, sessions, comparison; every admin reads, live:manage changes
+  { href: '/live-streaming', label: 'nav.liveStreaming', icon: 'activity', group: 'media' },
+
+  // Operations: the platform's resources, bot protection, background jobs and indices; shown when any tab is open to the admin
+  { href: '/operations', label: 'nav.operations', icon: 'activity', group: 'operations' },
   // Costs (COST-1): budget, forecast, alert emails; super admins also set the collector's keys and alert settings; ops:read
   { href: '/costs', label: 'nav.costs', icon: 'tag', group: 'operations', requires: (a) => a.ops },
-  { href: '/processing', label: 'nav.processing', icon: 'cpu', group: 'operations', requires: (a) => a.processing },
-  { href: '/stale-uploads', label: 'nav.staleUploads', icon: 'clock', group: 'operations', requires: (a) => a.staleUploads },
-  { href: '/jobs', label: 'nav.jobs', icon: 'layers', group: 'operations' },
   // Audit log (issue #711): every admin action, filtered by person, item, area, action and date; audit:read
   { href: '/audit', label: 'nav.audit', icon: 'list', group: 'operations', requires: (a) => a.audit === true },
   {
     href: '/errors', label: 'nav.errors', icon: 'alert', group: 'operations',
     requires: (a) => a.errors || a.processing, badge: 'errors', badgeTestId: 'errors-nav-badge', badgeLabel: 'errorsPage.navBadge',
   },
-  { href: '/indices', label: 'nav.indices', icon: 'database', group: 'operations' },
-  { href: '/video-formats', label: 'nav.videoFormats', icon: 'file', group: 'operations', requires: (a) => a.contact },
-  // Delivery: every admin role sees the live transcodes and the max concurrent transcodes (media:read); the rest is media:manage
-  { href: '/delivery', label: 'nav.delivery', icon: 'film', group: 'operations' },
-  // Video providers (docs/media-delivery/PROVIDERS.md): uploads, playback order, overrides; same media:manage gate as Delivery
-  { href: '/media-providers', label: 'nav.mediaProviders', icon: 'sliders', group: 'operations', requires: (a) => a.media },
-  // R2 backfill of existing videos, R2-first flips and Bunny library retirement (docs/media-delivery/BACKFILL.md); media:manage
-  { href: '/backfill', label: 'nav.backfill', icon: 'database', group: 'operations', requires: (a) => a.media },
-  // Live providers (D3): routing, providers, overrides, sessions, comparison; every admin reads, live:manage changes
-  { href: '/live-streaming', label: 'nav.liveStreaming', icon: 'activity', group: 'operations' },
   // Public status page: incidents and maintenance (docs/status-page/README.md); admins (status:manage)
   { href: '/status', label: 'nav.status', icon: 'alert', group: 'operations', requires: (a) => a.ops },
-  // Bot protection: Turnstile outcomes and rate-limit hits per endpoint (docs/features/bot-protection.md); ops:read
-  { href: '/abuse', label: 'nav.abuse', icon: 'alert', group: 'operations', requires: (a) => a.ops },
-  // Field Core Web Vitals of the videos site (docs/operations/rum.md, AUN-SEO phase 4); ops:read
-  { href: '/web-vitals', label: 'nav.vitals', icon: 'activity', group: 'operations', requires: (a) => a.ops },
 
   // Approval workflows (wiki AUN-WORKFLOWS §10): every admin role sees requests; admin-api decides who may act
   { href: '/approvals', label: 'nav.approvals', icon: 'check', group: 'site', badge: 'approvals', badgeTestId: 'approvals-nav-badge', badgeLabel: 'workflows.navBadge' },
@@ -188,29 +184,41 @@ export interface SubPage {
 
 /** The areas split into sub-pages; the first tab of each is the area's own page (its sidebar link). */
 export const SUB_PAGES: Record<string, SubPage[]> = {
-  // Delivery: moderators (media:read) see the live figures only; the rest is media:manage
-  '/delivery': [
-    { id: 'overview', href: '/delivery', label: 'subPages.delivery.overview', requires: (a) => a.media },
-    { id: 'live', href: '/delivery/live', label: 'subPages.delivery.live' },
-    { id: 'jobs', href: '/delivery/jobs', label: 'subPages.delivery.jobs', requires: (a) => a.media },
-    { id: 'troubleshooting', href: '/delivery/troubleshooting', label: 'subPages.delivery.troubleshooting', requires: (a) => a.media },
-    { id: 'hdr', href: '/delivery/hdr', label: 'subPages.delivery.hdr', requires: (a) => a.media },
+  // Media pipeline: moderators (media:read) see the Overview (the live transcoder) only; the rest by its own permission
+  '/media': [
+    { id: 'overview', href: '/media', label: 'subPages.media.overview', requires: (a) => a.mediaRead === true },
+    { id: 'processing', href: '/media/processing', label: 'subPages.media.processing', requires: (a) => a.processing },
+    { id: 'troubleshooting', href: '/media/troubleshooting', label: 'subPages.media.troubleshooting', requires: (a) => a.media },
+    { id: 'delivery', href: '/media/delivery', label: 'subPages.media.delivery', requires: (a) => a.media },
+    { id: 'providers', href: '/media/providers', label: 'subPages.media.providers', requires: (a) => a.media },
+    { id: 'thumbnails', href: '/media/thumbnails', label: 'subPages.media.thumbnails', requires: (a) => a.processing },
+    { id: 'hdr', href: '/media/hdr', label: 'subPages.media.hdr', requires: (a) => a.media },
+    { id: 'formats', href: '/media/formats', label: 'subPages.media.formats', requires: (a) => a.contact },
+    { id: 'stale-uploads', href: '/media/stale-uploads', label: 'subPages.media.staleUploads', requires: (a) => a.staleUploads },
+    { id: 'backfill', href: '/media/backfill', label: 'subPages.media.backfill', requires: (a) => a.media },
+  ],
+  '/analytics': [
+    { id: 'visits', href: '/analytics', label: 'subPages.analytics.visits' },
+    { id: 'web-vitals', href: '/analytics/web-vitals', label: 'subPages.analytics.vitals', requires: (a) => a.ops },
+    { id: 'playback', href: '/analytics/playback', label: 'subPages.analytics.playback', requires: (a) => a.media },
   ],
   '/operations': [
-    { id: 'overview', href: '/operations', label: 'subPages.operations.overview' },
-    { id: 'worker', href: '/operations/worker', label: 'operations.tabs.worker' },
-    { id: 'd1', href: '/operations/d1', label: 'operations.tabs.d1' },
-    { id: 'r2', href: '/operations/r2', label: 'operations.tabs.r2' },
-    { id: 'queue', href: '/operations/queue', label: 'operations.tabs.queue' },
-    { id: 'kv', href: '/operations/kv', label: 'operations.tabs.kv' },
-    { id: 'do', href: '/operations/do', label: 'operations.tabs.do' },
+    { id: 'overview', href: '/operations', label: 'subPages.operations.overview', requires: (a) => a.ops },
+    { id: 'worker', href: '/operations/worker', label: 'operations.tabs.worker', requires: (a) => a.ops },
+    { id: 'd1', href: '/operations/d1', label: 'operations.tabs.d1', requires: (a) => a.ops },
+    { id: 'r2', href: '/operations/r2', label: 'operations.tabs.r2', requires: (a) => a.ops },
+    { id: 'queue', href: '/operations/queue', label: 'operations.tabs.queue', requires: (a) => a.ops },
+    { id: 'kv', href: '/operations/kv', label: 'operations.tabs.kv', requires: (a) => a.ops },
+    { id: 'do', href: '/operations/do', label: 'operations.tabs.do', requires: (a) => a.ops },
+    { id: 'abuse', href: '/operations/abuse', label: 'subPages.operations.abuse', requires: (a) => a.ops },
+    { id: 'jobs', href: '/operations/jobs', label: 'subPages.operations.jobs' },
+    { id: 'indices', href: '/operations/indices', label: 'subPages.operations.indices' },
   ],
   '/costs': [
     { id: 'overview', href: '/costs', label: 'subPages.costs.overview' },
     { id: 'cloudflare', href: '/costs/cloudflare', label: 'subPages.costs.cloudflare' },
     { id: 'trend', href: '/costs/trend', label: 'subPages.costs.trend' },
     { id: 'fixed', href: '/costs/fixed', label: 'subPages.costs.fixed' },
-    { id: 'databases', href: '/costs/databases', label: 'subPages.costs.databases' },
     { id: 'settings', href: '/costs/settings', label: 'subPages.costs.settings' },
   ],
   '/newsletter': [
@@ -240,15 +248,32 @@ export function currentSubPage(area: string, pathname: string): SubPage | undefi
 export function pageEntries(items: NavItem[], access: NavAccess): (NavItem & { parent?: MessageKey })[] {
   const tabs = items.flatMap((item) =>
     visibleSubPages(item.href, access)
-      .filter((p) => p.href !== item.href)
-      .map((p) => ({ ...item, href: p.href, label: p.label, parent: item.label, badge: undefined })),
+      // The item itself already goes to the area's own page, or to its first open tab (`to`)
+      .filter((p) => p.href !== (item.to ?? item.href))
+      .map((p) => ({ ...item, href: p.href, to: undefined, label: p.label, parent: item.label, badge: undefined })),
   );
   return [...items, ...tabs];
 }
 
+/**
+ * The sidebar items this admin may open. A split area (SUB_PAGES) is shown when any of its tabs is open to the
+ * admin, and its link goes to the first such tab (`to`), so nobody lands on a tab they may not open.
+ */
 export function visibleItems(access: NavAccess): NavItem[] {
   if (access.reviewOnly) return NAV_ITEMS.filter((item) => item.reviewers);
-  return NAV_ITEMS.filter((item) => !item.requires || item.requires(access));
+  return NAV_ITEMS.flatMap((item) => {
+    if (item.requires && !item.requires(access)) return [];
+    if (!SUB_PAGES[item.href]) return [item];
+    const first = visibleSubPages(item.href, access)[0];
+    if (!first) return [];
+    return [first.href === item.href ? item : { ...item, to: first.href }];
+  });
+}
+
+/** Where an area's own path sends this admin: null when they may open it, else their first open tab (or none). */
+export function areaLanding(area: string, access: NavAccess): { allowed: boolean; first: SubPage | undefined } {
+  const pages = visibleSubPages(area, access);
+  return { allowed: pages.some((p) => p.href === area), first: pages[0] };
 }
 
 /** The groups that have at least one visible item, each with its items, in order. */
@@ -279,7 +304,8 @@ export function breadcrumbs(pathname: string, items: NavItem[]): Crumb[] {
   if (!item) return [];
   const group = NAV_GROUPS.find((g) => g.id === item.group)!;
   const crumbs: Crumb[] = [];
-  if (group.id !== 'overview') crumbs.push({ label: group.label });
+  // Not over an area named like its group ("Operations › Operations › Jobs")
+  if (group.id !== 'overview' && !(group.id === 'operations' && item.href === '/operations')) crumbs.push({ label: group.label });
   crumbs.push(pathname === item.href ? { label: item.label } : { label: item.label, href: item.href });
   // A split area: its tab comes last (on the area's own page too, so the crumb always names the tab)
   const tab = currentSubPage(item.href, pathname);

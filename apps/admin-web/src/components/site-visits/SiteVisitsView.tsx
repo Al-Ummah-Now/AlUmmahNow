@@ -14,6 +14,7 @@ import type { MessageKey, Translator } from '@/i18n/translate';
 import { TimeSeriesChart } from '@/components/charts/TimeSeriesChart';
 import { ListError } from '@/components/list/ListStates';
 import { cardClass } from '@/components/ui';
+import { stackTable } from '@/components/stack-table';
 import { contentApi } from '@/lib/list/api-client';
 import {
   OTHER_ORIGIN,
@@ -60,25 +61,25 @@ function Breakdown({ id, title, rows, total, empty, t, f, testId }: { id: string
       {rows.length === 0 ? (
         <p className="text-fg-muted" data-testid={`${testId}-empty`}>{empty}</p>
       ) : (
-        <table className="w-full text-sm">
+        <table {...stackTable.table} className={`w-full text-sm ${stackTable.className}`}>
           <caption className="sr-only">{title}</caption>
-          <thead>
-            <tr className="text-fg-muted">
-              <th scope="col" className="p-1 text-start font-medium">{t('siteVisits.table.name')}</th>
-              <th scope="col" className="w-1/3 p-1"><span className="sr-only">{t('siteVisits.table.share')}</span></th>
-              <th scope="col" className="p-1 text-end font-medium">{t('siteVisits.table.visits')}</th>
-              <th scope="col" className="p-1 text-end font-medium">{t('siteVisits.table.share')}</th>
+          <thead {...stackTable.rowgroup}>
+            <tr {...stackTable.row} className="text-fg-muted">
+              <th {...stackTable.columnheader} scope="col" className="p-1 text-start font-medium">{t('siteVisits.table.name')}</th>
+              <th {...stackTable.columnheader} scope="col" className="w-1/3 p-1"><span className="sr-only">{t('siteVisits.table.share')}</span></th>
+              <th {...stackTable.columnheader} scope="col" className="p-1 text-end font-medium">{t('siteVisits.table.visits')}</th>
+              <th {...stackTable.columnheader} scope="col" className="p-1 text-end font-medium">{t('siteVisits.table.share')}</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody {...stackTable.rowgroup}>
             {rows.map((r) => {
               const share = shareOf(r.visits, total);
               return (
-                <tr key={r.key} className={r.nested ? '' : 'border-t border-border'} data-testid={r.testId} data-visits={r.visits}>
-                  <th scope="row" className={`p-1 text-start break-words ${r.nested ? 'ps-5 font-normal text-fg-muted' : 'font-medium text-fg'}`}>{r.ltr ? <bdi dir="ltr">{r.label}</bdi> : r.label}</th>
-                  <td className="p-1 align-middle"><Bar share={share} /></td>
-                  <td className="p-1 text-end tabular-nums text-fg">{f.count(r.visits)}</td>
-                  <td className="p-1 text-end tabular-nums text-fg-muted">{f.percent(share)}</td>
+                <tr {...stackTable.row} key={r.key} className={r.nested ? '' : 'border-t border-border'} data-testid={r.testId} data-visits={r.visits}>
+                  <th {...stackTable.rowheader} scope="row" className={`p-1 text-start break-words ${r.nested ? 'ps-5 font-normal text-fg-muted' : 'font-medium text-fg'}`}>{r.ltr ? <bdi dir="ltr">{r.label}</bdi> : r.label}</th>
+                  <td {...stackTable.cell(t('siteVisits.table.share'))} className="p-1 align-middle"><Bar share={share} /></td>
+                  <td {...stackTable.cell(t('siteVisits.table.visits'))} className="p-1 text-end tabular-nums text-fg">{f.count(r.visits)}</td>
+                  <td {...stackTable.cell(t('siteVisits.table.share'))} className="p-1 text-end tabular-nums text-fg-muted">{f.percent(share)}</td>
                 </tr>
               );
             })}

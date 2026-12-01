@@ -17,7 +17,7 @@ import { createTranslator, formatDate, formatHour, formatNumber } from '../src/i
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
-import { deliveryFormats } from '../src/app/(protected)/delivery/format';
+import { deliveryFormats } from '../src/app/(protected)/media/format';
 import { opsFormats } from '../src/app/(protected)/operations/model';
 import { visitFormats } from '../src/lib/site-visits';
 import { metricFormatter } from '../src/lib/live-streaming';

@@ -72,7 +72,7 @@ export default async function AdminDashboard() {
             EN / AR
           </span>
         </Link>
-        <Link href="/indices" className={cardLinkClass}>
+        <Link href="/operations/indices" className={cardLinkClass}>
           <h2 className="text-xl font-semibold text-fg mb-2">{t('dashboard.indicesTitle')}</h2>
           <p className="text-fg-muted">{t('dashboard.indicesDescription')}</p>
         </Link>

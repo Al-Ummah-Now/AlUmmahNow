@@ -67,9 +67,9 @@ test.describe('transcode troubleshooting', () => {
   test('without a token the panel says so and still shows the job', async ({ page }) => {
     await setPreferences(page, { locale: 'en', theme: 'dark' });
     await page.goto(`/delivery?video=${VIDEO}`);
-    // The old one-page link (the Errors page and older needs-action items) opens the Troubleshooting tab
-    await page.waitForURL(new RegExp(`/delivery/troubleshooting\\?video=${VIDEO}`));
-    await expect(page.getByTestId('delivery-tab-troubleshooting')).toHaveAttribute('aria-current', 'page');
+    // The old one-page link (older needs-action items and e-mails) opens Media pipeline › Troubleshooting, in one hop
+    await page.waitForURL(new RegExp(`/media/troubleshooting\\?video=${VIDEO}`));
+    await expect(page.getByTestId('media-tab-troubleshooting')).toHaveAttribute('aria-current', 'page');
     const panel = page.getByTestId('transcode-troubleshooting');
     await expect(panel).toBeVisible({ timeout: 30_000 });
     await expect(panel.getByTestId('troubleshoot-status-note')).toHaveAttribute('data-note', 'transcodeTroubleshoot.noToken');
@@ -92,7 +92,7 @@ test.describe('transcode troubleshooting', () => {
 
   test('a super admin sets a token; containers, queues and the job logs show', async ({ page }) => {
     await setPreferences(page, { locale: 'en', theme: 'dark' });
-    await page.goto(`/delivery/troubleshooting?video=${VIDEO}`);
+    await page.goto(`/media/troubleshooting?video=${VIDEO}`);
     const panel = page.getByTestId('transcode-troubleshooting');
     await expect(panel).toBeVisible({ timeout: 30_000 });
 
@@ -125,7 +125,7 @@ test.describe('transcode troubleshooting', () => {
     expect(refused.status, 'a raw filter is refused server-side').toBe(400);
 
     await setPreferences(page, { locale: 'ar', theme: 'dark' });
-    await page.goto(`/delivery/troubleshooting?video=${VIDEO}`);
+    await page.goto(`/media/troubleshooting?video=${VIDEO}`);
     await expect(page.getByTestId('troubleshoot-token-state')).toHaveText('مضبوط، وينتهي بـ abcd.');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expectAxeClean(page, 'token set, ar/dark');
@@ -133,7 +133,7 @@ test.describe('transcode troubleshooting', () => {
 
   test('removing the token asks first and the panel goes back to not set', async ({ page }) => {
     await setPreferences(page, { locale: 'en', theme: 'dark' });
-    await page.goto('/delivery/troubleshooting');
+    await page.goto('/media/troubleshooting');
     const panel = page.getByTestId('transcode-troubleshooting');
     await expect(panel.getByTestId('troubleshoot-token-state')).toHaveText('Set, ending in abcd.', { timeout: 30_000 });
     await panel.getByTestId('troubleshoot-token-remove').click();

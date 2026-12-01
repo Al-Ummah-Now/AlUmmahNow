@@ -423,7 +423,7 @@ export function flagSupportJob(env: SupportJobEnv, ctx: ExecutionContextLike | u
 		message: error.slice(0, 500),
 		itemType: 'support-job',
 		itemId: job.id,
-		itemUrl: '/jobs',
+		itemUrl: '/operations/jobs',
 		retry: { kind: 'service', service: 'api-videos', path: '/internal/support/jobs/retry', body: { jobId: job.id, kind: job.kind } },
 		retryLabel: 'Retry',
 		extra: { kind: job.kind, target: job.targetId },

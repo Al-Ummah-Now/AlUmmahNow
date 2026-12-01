@@ -247,7 +247,7 @@ export function renderCostEmail(input: CostEmailInput): RenderedEmail {
     }
   }
   if (p.type !== 'capacity') blocks.push({ kind: 'small', text: s.estimate });
-  const url = input.adminUrl ? `${input.adminUrl.replace(/\/$/, '')}/costs${p.type === 'capacity' ? '#databases' : ''}` : null;
+  const url = input.adminUrl ? `${input.adminUrl.replace(/\/$/, '')}${p.type === 'capacity' ? '/operations/d1' : '/costs'}` : null;
   const doc: EmailDoc = {
     locale: l,
     subject: `${envTag(input.environment)}${subject}`,

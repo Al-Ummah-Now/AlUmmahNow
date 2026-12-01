@@ -179,7 +179,7 @@ function failRemoval(env: BackfillEnv, ctx: Ctx, videoId: string, error: string)
 		message: error.slice(0, 500),
 		itemType: 'media-bunny-removal',
 		itemId: videoId,
-		itemUrl: '/backfill?tab=retire',
+		itemUrl: '/media/backfill?tab=retire',
 		retry: { kind: 'service', service: 'api-videos', path: '/internal/media/backfill/removals/retry', body: { videoId } },
 		retryLabel: 'Remove again',
 		extra: { videoId },

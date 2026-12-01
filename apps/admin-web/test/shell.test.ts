@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { activeItem, badgeText, breadcrumbs, groupedItems, NAV_ITEMS, visibleItems, type NavAccess } from '../src/components/shell/nav-model';
+import { activeItem, badgeText, breadcrumbs, groupedItems, NAV_ITEMS, SUB_PAGES, visibleItems, type NavAccess } from '../src/components/shell/nav-model';
+import { legacyRoute } from '../src/lib/legacy-routes';
 import { fold, matchPages, move, paletteKinds, paletteOptions, START_PAGES } from '../src/components/shell/palette-model';
 import { isDark, MODE_SCRIPT } from '../src/lib/color-mode';
 import { acceptPackageCss, getSiteTheme, resetSiteThemeCache } from '../src/lib/site-theme';
@@ -8,21 +9,57 @@ import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import { createTranslator } from '../src/i18n/translate';
 
-const moderator: NavAccess = { contact: false, processing: false, errors: false, manageUsers: false, staleUploads: false, media: false, ops: false };
-const admin: NavAccess = { contact: true, processing: true, errors: true, manageUsers: true, staleUploads: true, media: true, ops: true, audit: true, settings: true };
+const moderator: NavAccess = { contact: false, processing: false, errors: false, manageUsers: false, staleUploads: false, media: false, mediaRead: true, ops: false };
+const admin: NavAccess = { contact: true, processing: true, errors: true, manageUsers: true, staleUploads: true, media: true, mediaRead: true, ops: true, audit: true, settings: true };
 const hrefs = (access: NavAccess) => visibleItems(access).map((i) => i.href);
 
 describe('nav model', () => {
-  it('keeps every section of the old top nav', () => {
-    for (const href of ['/dashboard', '/moderation', '/moderation/ai', '/channels', '/videos', '/comments', '/playlists', '/community', '/deleted', '/users', '/category-suggestions', '/translations', '/indices', '/site-theme', '/contact', '/processing', '/stale-uploads', '/errors', '/jobs', '/tiers', '/auth-requests', '/legacy-profiles', '/video-formats', '/delivery', '/media-providers', '/operations']) {
-      assert.ok(NAV_ITEMS.some((i) => i.href === href), href);
+  it('keeps every section of the old nav: a sidebar item, or a tab of an area its old link moves to', () => {
+    const tabs = Object.values(SUB_PAGES).flat().map((p) => p.href);
+    for (const href of ['/dashboard', '/moderation', '/moderation/ai', '/channels', '/videos', '/comments', '/playlists', '/community', '/deleted', '/users', '/category-suggestions', '/translations', '/indices', '/site-theme', '/contact', '/processing', '/stale-uploads', '/errors', '/jobs', '/tiers', '/auth-requests', '/legacy-profiles', '/video-formats', '/delivery', '/media-providers', '/operations', '/backfill', '/abuse', '/web-vitals', '/site-visits']) {
+      const now = (legacyRoute(href, new URLSearchParams()) ?? href).split('?')[0];
+      assert.ok(NAV_ITEMS.some((i) => i.href === now) || tabs.includes(now), `${href} → ${now}`);
     }
   });
 
-  it('hides from moderators what the old nav hid, apart from Delivery (read only)', () => {
+  it('has one sidebar entry per subject: the media pages are Media pipeline, the analytics Analytics, the rest tabs of Operations', () => {
+    for (const gone of ['/processing', '/delivery', '/media-providers', '/backfill', '/stale-uploads', '/video-formats', '/site-visits', '/web-vitals', '/abuse', '/jobs', '/indices']) {
+      assert.ok(!NAV_ITEMS.some((i) => i.href === gone), `${gone} is a tab now`);
+    }
+    assert.deepEqual(groupedItems(admin).find((g) => g.id === 'media')!.items.map((i) => i.href), ['/media', '/live-streaming']);
+    assert.deepEqual(groupedItems(admin).find((g) => g.id === 'overview')!.items.map((i) => i.href), ['/dashboard', '/analytics']);
+  });
+
+  it('never has two sidebar entries or two tabs of one area with the same name', () => {
+    const tEn = createTranslator('en');
+    const tAr = createTranslator('ar');
+    for (const t of [tEn, tAr]) {
+      const labels = NAV_ITEMS.map((i) => t(i.label));
+      assert.equal(new Set(labels).size, labels.length, labels.join(', '));
+      for (const [area, pages] of Object.entries(SUB_PAGES)) {
+        const names = pages.map((p) => t(p.label));
+        assert.equal(new Set(names).size, names.length, area);
+        // The catalogue is Content › Videos; nothing else is called that
+        if (area !== '/videos') assert.ok(!names.includes(t('nav.videos')), `${area} has a tab called ${t('nav.videos')}`);
+      }
+    }
+  });
+
+  it('hides from moderators what they may not open; Media pipeline stays (its Overview is read only)', () => {
     const hidden = hrefs(admin).filter((h) => !hrefs(moderator).includes(h)).sort();
-    // Delivery opens for moderators too, read only (the live transcodes)
-    assert.deepEqual(hidden, ['/audit', '/backfill', '/contact', '/costs', '/media-providers', '/errors', '/legacy-profiles', '/operations', '/processing', '/stale-uploads', '/status', '/abuse', '/web-vitals', '/video-formats', '/newsletter', '/app-config', '/age-rules'].sort());
+    assert.deepEqual(hidden, ['/audit', '/contact', '/costs', '/errors', '/legacy-profiles', '/status', '/newsletter', '/app-config', '/age-rules'].sort());
+  });
+
+  it('shows an area when any of its tabs may be opened, linking to the first such tab', () => {
+    const area = (access: NavAccess, href: string) => visibleItems(access).find((i) => i.href === href);
+    assert.equal(area(moderator, '/media')?.to ?? area(moderator, '/media')?.href, '/media');
+    // A moderator may open only Jobs and Indices of Operations: the entry opens Jobs
+    assert.equal(area(moderator, '/operations')?.to, '/operations/jobs');
+    assert.equal(area(admin, '/operations')?.to ?? '/operations', '/operations');
+    // Without the live transcodes a media role still reaches Processing, its first open tab
+    assert.equal(area({ ...moderator, mediaRead: false, processing: true }, '/media')?.to, '/media/processing');
+    // No tab open: no entry
+    assert.equal(area({ ...moderator, mediaRead: false }, '/media'), undefined);
   });
 
   it('shows Remote config only with settings:manage (#413)', () => {
@@ -38,8 +75,8 @@ describe('nav model', () => {
 
   it('drops groups with nothing visible and keeps their order', () => {
     const ids = groupedItems(moderator).map((g) => g.id);
-    assert.deepEqual(ids, ['overview', 'moderation', 'content', 'people', 'operations', 'site']);
-    assert.deepEqual(groupedItems(moderator).find((g) => g.id === 'operations')!.items.map((i) => i.href), ['/jobs', '/indices', '/delivery', '/live-streaming']);
+    assert.deepEqual(ids, ['overview', 'moderation', 'content', 'people', 'media', 'operations', 'site']);
+    assert.deepEqual(groupedItems(moderator).find((g) => g.id === 'operations')!.items.map((i) => i.href), ['/operations']);
     assert.equal(groupedItems(admin).find((g) => g.id === 'operations')!.items[0].href, '/operations');
   });
 
@@ -56,6 +93,7 @@ describe('nav model', () => {
     assert.deepEqual(breadcrumbs('/videos', items), [{ label: 'nav.groupContent' }, { label: 'nav.videos' }]);
     assert.deepEqual(breadcrumbs('/channels/ch_1', items), [{ label: 'nav.groupContent' }, { label: 'nav.channels', href: '/channels' }]);
     assert.deepEqual(breadcrumbs('/dashboard', items), [{ label: 'nav.dashboard' }]);
+    assert.deepEqual(breadcrumbs('/operations/jobs', items).map((c) => c.label), ['nav.operations', 'subPages.operations.jobs'], 'never Operations › Operations');
   });
 
   it('lists Tiers as its own People item for every admin, after Users, and no Creators page', () => {
@@ -97,8 +135,8 @@ describe('command palette model', () => {
   });
 
   it('finds pages by every typed word, in either language', () => {
-    const found = matchPages('stale up', items, (i) => t(i.label), (i) => tEn(i.label));
-    assert.deepEqual(found.map((o) => (o.type === 'page' ? o.item.href : '')), ['/stale-uploads']);
+    const found = matchPages('live stream', items, (i) => t(i.label), (i) => tEn(i.label));
+    assert.deepEqual(found.map((o) => (o.type === 'page' ? o.item.href : '')), ['/live-streaming']);
     const arabic = matchPages('تعليقات', items, (i) => t(i.label), (i) => tEn(i.label));
     assert.ok(arabic.some((o) => o.type === 'page' && o.item.href === '/comments'));
   });

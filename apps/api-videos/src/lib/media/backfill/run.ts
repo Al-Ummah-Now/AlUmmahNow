@@ -200,7 +200,7 @@ export async function failItem(env: BackfillEnv, ctx: Ctx, item: Pick<ItemRow, '
 		message: `${step}: ${text}`,
 		itemType: 'media-backfill',
 		itemId: item.video_id,
-		itemUrl: `/backfill?run=${encodeURIComponent(item.run_id)}`,
+		itemUrl: `/media/backfill?run=${encodeURIComponent(item.run_id)}`,
 		retry: { kind: 'service', service: 'api-videos', path: '/internal/media/backfill/items/retry', body: { runId: item.run_id, videoId: item.video_id } },
 		retryLabel: 'Retry backfill',
 		extra: { runId: item.run_id, videoId: item.video_id, step },
@@ -420,7 +420,7 @@ async function stopForBudget(env: BackfillEnv, ctx: Ctx, runId: string, wouldSpe
 		message: `The run would pass its cap of $${budget.toFixed(2)}. Raise the cap on the Backfill page and resume, or cancel the run.`,
 		itemType: 'media-backfill-run',
 		itemId: runId,
-		itemUrl: `/backfill?run=${encodeURIComponent(runId)}`,
+		itemUrl: `/media/backfill?run=${encodeURIComponent(runId)}`,
 	});
 }
 
@@ -479,7 +479,7 @@ export async function handleBackfillMessage(env: BackfillEnv, ctx: Ctx, m: Queue
 		}
 		if ((fatal || last) && body.op === 'estimate' && body.runId) {
 			await setRunStatus(db(env), body.runId, ['estimating'], 'failed', { stop_reason: `Estimate failed: ${text.slice(0, 300)}` }).catch(() => undefined);
-			reportNeedsAction('api-videos', env, ctx, { key: runKey(body.runId), source: 'queue', title: 'R2 backfill estimate failed', message: text.slice(0, 500), itemType: 'media-backfill-run', itemId: body.runId, itemUrl: `/backfill?run=${encodeURIComponent(body.runId)}` });
+			reportNeedsAction('api-videos', env, ctx, { key: runKey(body.runId), source: 'queue', title: 'R2 backfill estimate failed', message: text.slice(0, 500), itemType: 'media-backfill-run', itemId: body.runId, itemUrl: `/media/backfill?run=${encodeURIComponent(body.runId)}` });
 		}
 		if (fatal) {
 			m.ack();

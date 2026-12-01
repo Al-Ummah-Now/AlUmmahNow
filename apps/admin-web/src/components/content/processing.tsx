@@ -13,8 +13,8 @@ import { numberFormat, sanitizeRungs, sortByResolution, type AdminLiveEvent, typ
 import { fitToViewport } from '../../../../../packages/fanous-tokens/nav/menu-fit.js';
 import type { AdminVideoR2 } from '@/lib/api/content-types';
 import type { Translator } from '@/i18n/translate';
-import { deliveryFormats } from '@/app/(protected)/delivery/format';
-import { ISSUE_LABEL } from '@/app/(protected)/processing/labels';
+import { deliveryFormats } from '@/app/(protected)/media/format';
+import { ISSUE_LABEL } from '@/app/(protected)/media/processing/labels';
 import { Sep } from '@/components/Sep';
 
 export { sortByResolution };

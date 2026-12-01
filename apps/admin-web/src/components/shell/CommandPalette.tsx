@@ -110,7 +110,7 @@ export function CommandPalette({ open, onClose, items, access }: { open: boolean
   const choose = useCallback(
     (option: PaletteOption | undefined) => {
       if (!option) return;
-      const href = option.type === 'page' ? option.item.href : hrefFor(option.suggestion);
+      const href = option.type === 'page' ? (option.item.to ?? option.item.href) : hrefFor(option.suggestion);
       onClose();
       router.push(href);
     },

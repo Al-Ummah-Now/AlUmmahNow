@@ -183,7 +183,7 @@ export async function SubscriptionDetail({ detail, back, can }: { detail: AdminB
                     <td className="px-3 py-2 whitespace-nowrap">{date(ev.processedAt)}</td>
                     <td className="px-3 py-2">
                       {ev.jobId ? (
-                        <Link href={ev.status === 'failed' ? '/jobs?status=failed' : '/jobs?status=all'} className={linkClass} aria-label={`${t('payments.detail.viewJob')} ${ev.jobId}`}>
+                        <Link href={ev.status === 'failed' ? '/operations/jobs?status=failed' : '/operations/jobs?status=all'} className={linkClass} aria-label={`${t('payments.detail.viewJob')} ${ev.jobId}`}>
                           {t('payments.detail.viewJob')}
                         </Link>
                       ) : (

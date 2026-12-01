@@ -187,7 +187,7 @@ describe('capacity emails', () => {
     assert.equal(db.subject, '[qa] Capacity: al-ummah-now-notifications-qa needs attention');
     assert.match(db.text, /Days until 70% of the database limit/);
     assert.match(db.text, /7 days/);
-    assert.match(db.html, /\/costs#databases/);
+    assert.match(db.html, /\/operations\/d1/);
     assert.doesNotMatch(db.text, /list prices/, 'no cost estimate note on a capacity email');
     const acct = renderCostEmail({ ...base, locale: 'ar', payload: { type: 'capacity', metric: 'account_storage_pct', env: 'account', name: '', value: 0.72, threshold: 0.7 } });
     assert.match(acct.subject, /السعة: كل قواعد بيانات D1 في الحساب/);

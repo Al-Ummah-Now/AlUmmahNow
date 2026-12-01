@@ -11,7 +11,7 @@ import { skipUntilSignInDeployed } from './support/deployed';
 // sessions; the moderator is always the QA seed.
 test.use({ trace: 'off' });
 
-const PROTECTED = ['/dashboard', '/moderation', '/translations', '/indices', '/moderation/reports/does-not-exist'];
+const PROTECTED = ['/dashboard', '/moderation', '/translations', '/operations/indices', '/moderation/reports/does-not-exist'];
 
 test.describe('authentication - signed out', () => {
   test.use({ storageState: { cookies: [], origins: [] } });

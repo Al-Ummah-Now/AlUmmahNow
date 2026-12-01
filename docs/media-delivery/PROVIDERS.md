@@ -76,7 +76,7 @@ Routes: api-videos `GET|PUT /internal/media/providers`, admin-api `GET|PUT /api/
 override: api-videos `PUT /internal/media/videos/:id/override`, admin-api
 `PUT /api/media/videos/:id/override` (`{ override | null }`, audited as `media:video:<id>`).
 
-**Admin.** The videos admin **Video providers** page (`/media-providers`, next to Delivery in the nav) edits all of it (`ProviderSettings.tsx`): providers
+**Admin.** The videos admin **Media pipeline › Providers** tab (`/media/providers`, beside Delivery in the Media pipeline tabs) edits all of it (`ProviderSettings.tsx`): providers
 on/off with their health and "Check now", upload targets, strategy, order (also the fallback order)
 and weights with each provider's share, the draw, the health fallback numbers, the custom thumbnail
 store and channel overrides. The same `settingsProblems` run as the admin edits, so an unsafe

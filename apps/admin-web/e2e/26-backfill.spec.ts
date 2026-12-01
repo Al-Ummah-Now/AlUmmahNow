@@ -24,7 +24,7 @@ test.describe('R2 backfill page', () => {
   for (const variant of VARIANTS) {
     test(`renders and passes axe [${variant.locale}/${variant.theme}]`, async ({ page }) => {
       await setPreferences(page, variant);
-      await page.goto('/backfill');
+      await page.goto('/media/backfill');
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       await expect(page.getByTestId('backfill-overview')).toBeVisible();
       await expect(page.getByTestId('backfill-overview-likely-total')).toHaveText(/[0-9\u0660-\u0669]/);
@@ -39,7 +39,7 @@ test.describe('R2 backfill page', () => {
 
   test('the video list is a search picker (no pasted ids); an empty list is refused before anything is sent', async ({ page }) => {
     await setPreferences(page, { locale: 'en', theme: 'dark' });
-    await page.goto('/backfill');
+    await page.goto('/media/backfill');
     const posts: string[] = [];
     page.on('request', (req) => {
       if (req.method() === 'POST' && req.url().includes('/backfill')) posts.push(req.url());
@@ -55,7 +55,7 @@ test.describe('R2 backfill page', () => {
 
   test('batches: the channel scope is a channel picker, and nothing starts without Start', async ({ page }) => {
     await setPreferences(page, { locale: 'en', theme: 'dark' });
-    await page.goto('/backfill');
+    await page.goto('/media/backfill');
     await expect(page.getByTestId('backfill-overview')).toContainText('This environment');
     // "Worst case", never "Ceiling": not to be confused with the Cloudflare transcode limit
     await expect(page.getByTestId('backfill-overview-ceiling').getByRole('rowheader')).toHaveText('Worst case');
@@ -67,7 +67,7 @@ test.describe('R2 backfill page', () => {
 
   test('lists the Bunny libraries; the one new uploads go to cannot be retired', async ({ page }) => {
     await setPreferences(page, { locale: 'en', theme: 'dark' });
-    await page.goto('/backfill');
+    await page.goto('/media/backfill');
     const libraries = page.getByTestId('backfill-library');
     await expect(libraries.first()).toBeVisible();
     const primary = libraries.filter({ hasText: 'Current uploads' });
@@ -78,7 +78,7 @@ test.describe('R2 backfill page', () => {
   test('moderators do not get the page', async ({ browser }) => {
     const context = await browser.newContext({ storageState: storageStatePath('moderator') });
     const page = await context.newPage();
-    await page.goto('/backfill');
+    await page.goto('/media/backfill');
     await expect(page.getByTestId('backfill-no-access')).toBeVisible();
     await expect(page.getByTestId('backfill-new')).toHaveCount(0);
     await context.close();

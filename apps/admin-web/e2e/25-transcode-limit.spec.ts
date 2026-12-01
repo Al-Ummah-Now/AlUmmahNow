@@ -1,12 +1,14 @@
 /**
  * Concurrent R2 transcodes as an autoscaling min–max range, on the local stack. The setting is in Video
- * providers → Cloudflare R2 settings; Delivery shows "N running • M waiting • range min–max" and links there.
- * - an admin follows Delivery's link and sets 2–6: saved (api-videos stores it where apps/media's
- *   dispatcher reads it), the cost line shows one slot and the worst case at max, Delivery shows the new
+ * providers → Cloudflare R2 settings (Media pipeline › Providers); Media pipeline › Overview shows "N running •
+ * M waiting • range min–max" and links there.
+ * - an admin follows the Overview's link and sets 2–6: saved (api-videos stores it where apps/media's
+ *   dispatcher reads it), the cost line shows one slot and the worst case at max, the Overview shows the new
  *   range, the change is audited, and Undo in the toast puts the old range back (audited too);
  * - an out-of-range max, a 0 min and min > max each show their error on the right field (Arabic) and
  *   save nothing;
- * - a moderator sees Delivery's live figures only (no link, no field) and cannot open Video providers;
+ * - a moderator sees the Overview's live figures only (no link, no field, no tabs) and every other tab, old links
+ *   too, sends them back there;
  * - axe (WCAG 2.2 AA) on the R2 settings in en and ar.
  * The scaling decision itself is unit tested in apps/media (the media Worker is not in the local stack).
  * The setting is global, so the spec deletes what it wrote (the settings object and its audit rows)
@@ -61,18 +63,18 @@ test.describe('max concurrent transcodes', () => {
   test.describe('as an admin', () => {
     test.use({ storageState: storageStatePath('superadmin'), contextOptions: { reducedMotion: 'reduce' } });
 
-    test('follows Delivery to the R2 settings, sets a min–max range, sees it on Delivery, and Undo puts it back', async ({ page }) => {
+    test('follows the Overview to the R2 settings, sets a min–max range, sees it there, and Undo puts it back', async ({ page }) => {
       const before = await readLimit();
       expect(before, 'starts at the default 4–4 under Cloudflare\'s limit (production config on the local stack)').toMatchObject({ min: 4, max: 4, isDefault: true, ceiling: 3371 });
 
       await setPreferences(page, { locale: 'en', theme: 'dark' });
-      await page.goto('/delivery/live');
+      await page.goto('/media');
       await expect(page.getByTestId('delivery-live-summary')).toHaveText(/^\d+ running • \d+ waiting • range 4–4$/, { timeout: 30_000 });
       await expect(page.getByTestId('delivery-live-ceiling')).toHaveText('Range 4–4 • Cloudflare limit: 3,371');
-      // Delivery has no field of its own: only the figures and the link to the R2 settings
+      // The Overview has no field of its own: only the figures and the link to the R2 settings
       await expect(page.getByTestId('delivery-limit')).toHaveCount(0);
       await page.getByTestId('delivery-live-limit-link').click();
-      await expect(page).toHaveURL(/\/media-providers#r2-settings$/);
+      await expect(page).toHaveURL(/\/media\/providers#r2-settings$/);
 
       const section = page.getByTestId('r2-settings');
       await expect(section).toBeVisible({ timeout: 30_000 });
@@ -108,15 +110,15 @@ test.describe('max concurrent transcodes', () => {
       const undo = await stackSql<{ new_value: string }>(REPORTS_D1, `SELECT new_value FROM site_settings_log WHERE key = '${TRANSCODE_LIMIT_AUDIT_KEY}' ORDER BY created_at`);
       expect(undo.map((r) => JSON.parse(r.new_value))).toEqual([{ min: 2, max: 6 }, { min: 2, max: 8 }, { min: 2, max: 6, undo: true }]);
 
-      // Delivery reads the same setting (api-videos caches it 30 s)
-      await page.goto('/delivery/live');
+      // The Overview reads the same setting (api-videos caches it 30 s)
+      await page.goto('/media');
       await expect(page.getByTestId('delivery-live-summary')).toHaveText(/range 2–6$/, { timeout: 45_000 });
     });
 
     test('refuses an out-of-range or inverted range on the right field and saves nothing (Arabic)', async ({ page }) => {
       const before = await readLimit();
       await setPreferences(page, { locale: 'ar', theme: 'dark' });
-      await page.goto('/media-providers#r2-settings');
+      await page.goto('/media/providers#r2-settings');
       const section = page.getByTestId('r2-settings');
       await expect(section).toBeVisible({ timeout: 30_000 });
       await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
@@ -145,24 +147,20 @@ test.describe('max concurrent transcodes', () => {
   test.describe('as a moderator', () => {
     test.use({ storageState: storageStatePath('moderator'), contextOptions: { reducedMotion: 'reduce' } });
 
-    test('sees Delivery\'s live figures only, and cannot open the R2 settings', async ({ page }) => {
+    test('sees the Overview\'s live figures only, and cannot open the R2 settings', async ({ page }) => {
       await setPreferences(page, { locale: 'en', theme: 'dark' });
-      // Delivery opens on the one tab a moderator may read, Live now; the other tabs (old links too) send them there
-      await page.goto('/delivery');
-      await page.waitForURL(/\/delivery\/live$/);
-      await expect(page.getByTestId('delivery-read-only')).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId('delivery-tabs')).toHaveCount(0);
+      // Media pipeline opens on the one tab a moderator may read, Overview; the other tabs (old links too) send them there
+      await page.goto('/media');
+      await expect(page.getByTestId('media-read-only')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId('media-tabs')).toHaveCount(0);
       await expect(page.getByTestId('delivery-live-summary')).toHaveText(/running • \d+ waiting • range \d+–\d+$/);
       await expect(page.getByTestId('delivery-live-limit-link')).toHaveCount(0);
       await expect(page.getByTestId('delivery-limit')).toHaveCount(0);
-      await expect(page.getByTestId('delivery-jobs-section')).toHaveCount(0);
-      await expect(page.getByTestId('transcode-troubleshooting')).toHaveCount(0);
-      for (const path of ['/delivery/jobs', '/delivery/troubleshooting?video=abcdefgh', '/delivery/hdr']) {
+      await expect(page.getByTestId('media-attention')).toHaveCount(0);
+      for (const path of ['/media/processing', '/media/troubleshooting?video=abcdefgh', '/media/hdr', '/media/providers', '/delivery/jobs', '/media-providers']) {
         await page.goto(path);
-        await page.waitForURL(/\/delivery\/live$/);
+        await page.waitForURL(/\/media$/);
       }
-      await page.goto('/media-providers');
-      await expect(page.getByTestId('providers-no-access')).toBeVisible();
       await expect(page.getByTestId('r2-settings')).toHaveCount(0);
       // The API refuses a moderator's change too
       const { status } = await adminApi('/api/media/transcode-limit', { method: 'PUT', token: readTokens().moderator, body: JSON.stringify({ limit: 2 }) });

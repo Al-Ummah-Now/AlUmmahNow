@@ -26,6 +26,7 @@ import {
 	ADMIN_VIDEO_SORTS,
 	ADMIN_VIDEO_STATUSES,
 	ADMIN_IMPORT_PAGE_SIZE,
+	ADMIN_JOB_KINDS,
 	ADMIN_JOB_STATUSES,
 	ADMIN_CREATOR_FILTERS,
 	MAX_BULK_CREATOR_TIER,
@@ -41,6 +42,7 @@ import { videoThumbnailFolder } from '../lib/admin/purgeCopies';
 import * as admin from '../lib/admin/service';
 import { checkImage, checkThumbnailShapeFor, storeImage } from '../lib/admin/images';
 import { canCancel, canRetry, cancelJob, cancellableKind, countJobs, getJob, getJobWithLog, listJobs, retryJob } from '../lib/admin/jobs';
+import { countRetryableFailed, retryFailedProgress, startRetryFailed } from '../lib/admin/retryFailed';
 import { listProfileEmailJobs, profileEmailsReport, startProfileEmails } from '../lib/admin/profile-emails';
 import { LegacyRestoreError } from '../lib/admin/legacy-restore';
 import { isDeletionKind, listDeletions } from '../lib/admin/deletions';
@@ -1050,6 +1052,7 @@ app.delete('/captions/quran-translations/:lang', async (c) => {
 // Admin jobs (heavy actions run from the admin-jobs queue; see lib/admin/jobs.ts)
 const JobQuery = z.object({
 	status: z.enum(ADMIN_JOB_STATUSES).optional(),
+	kind: z.enum(ADMIN_JOB_KINDS).optional(),
 	targetKind: z.enum(['channel', 'video', 'user']).optional(),
 	targetId: z.string().max(200).optional(),
 	limit: z.coerce.number().int().min(1).max(100).optional(),
@@ -1060,6 +1063,31 @@ app.get('/jobs', async (c) => ok(c, { items: await listJobs(c.env, parse(JobQuer
 app.get('/jobs/counts', async (c) => {
 	const shown = c.req.query('shown') === 'admins' ? 'admins' : 'all';
 	return ok(c, { failed: await countJobs(c.env, 'failed', shown), retrying: await countJobs(c.env, 'retrying', shown) });
+});
+// "Retry all failed" (lib/admin/retryFailed.ts). admin-api names the kinds this admin may retry; the filters are the Jobs page's
+const RetryFailedQuery = z.object({
+	kinds: z.string().max(4000).transform((v) => v.split(',').filter(Boolean)).pipe(z.array(z.enum(ADMIN_JOB_KINDS)).max(ADMIN_JOB_KINDS.length)),
+	kind: z.enum(ADMIN_JOB_KINDS).optional(),
+	targetKind: z.enum(['channel', 'video', 'user', 'billing', 'support']).optional(),
+	targetId: z.string().max(200).optional(),
+});
+const RetryFailedBody = RetryFailedQuery.extend({
+	kinds: z.array(z.enum(ADMIN_JOB_KINDS)).max(ADMIN_JOB_KINDS.length),
+	/** The dialog's id for this request: the same one again finds the run it already started */
+	requestId: z.string().regex(/^[A-Za-z0-9-]{8,64}$/),
+});
+app.get('/jobs/retry-failed/count', async (c) => {
+	const q = parse(RetryFailedQuery, c.req.query());
+	return ok(c, { count: await countRetryableFailed(c.env, { ...q, kinds: q.kinds ?? [] }) });
+});
+app.post('/jobs/retry-failed', async (c) => {
+	const input = parse(RetryFailedBody, await c.req.json().catch(() => ({})));
+	return ok(c, await startRetryFailed(c.env, { ...input, kinds: input.kinds ?? [], requestId: input.requestId, actorId: actor(c) }));
+});
+app.get('/jobs/retry-failed/:id', async (c) => {
+	const progress = await retryFailedProgress(c.env, c.req.param('id'));
+	if (!progress) throw new admin.AdminError(404, 'job_not_found');
+	return ok(c, progress);
 });
 // The job with its log (what happened, oldest first)
 app.get('/jobs/:id', async (c) => {

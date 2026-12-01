@@ -201,7 +201,7 @@ export function flagCardPublishFailed(env: AppBindings, job: AdminJob, error: st
     message: error.slice(0, 400),
     itemType: 'admin-job',
     itemId: job.id,
-    itemUrl: `/jobs/${job.id}`,
+    itemUrl: '/operations/jobs',
     retry: { kind: 'service', service: 'api-videos', path: '/internal/community/cards/retry', body: { jobId: job.id } },
     extra: { jobId: job.id, channelId: job.targetId },
   });

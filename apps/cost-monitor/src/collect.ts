@@ -54,7 +54,7 @@ function reportChange(change: ThresholdChange, env: CollectorEnv, ctx: Execution
     message: `${change.name} (${change.env}): ${formatValue(change.rule, change.value)} ${change.rule.op} ${formatValue(change.rule, change.rule.value)} over ${change.rule.window_hours}h`,
     itemType: 'ops-resource',
     itemId: change.resourceId,
-    itemUrl: capacity ? '/costs#databases' : `/operations?env=${change.env}`,
+    itemUrl: capacity ? '/operations/d1' : `/operations?env=${change.env}`,
   }, fetchImpl);
 }
 
