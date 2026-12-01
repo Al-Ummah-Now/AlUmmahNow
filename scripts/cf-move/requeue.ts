@@ -19,8 +19,8 @@ import type { IdMap } from './provision.ts';
 export const requeuedFromDatabase = (name: string) => /^al-ummah-now-(admin-jobs|run-erase)(-qa|-stage)?$/.test(name);
 
 /**
- * Queues whose late messages the target recovers from a copied record, and how. Only these may refill after the
- * pause; a message that is the only record of its work must never be left behind, so any other refill fails the freeze.
+ * Queues whose late messages the target also recovers from a copied record, and how (logged by the freeze). Every
+ * other late message, including those that are the only record of their work, is carried by the cutover bridge.
  */
 const RECOVERED: [RegExp, string][] = [
   [/^al-ummah-now-(admin-jobs|run-erase)(-qa|-stage)?$/, 'their admin jobs are re-queued on the target after the copy'],

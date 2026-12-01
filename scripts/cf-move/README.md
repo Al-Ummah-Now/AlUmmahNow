@@ -18,16 +18,46 @@ Credentials: `CF_MOVE_TARGET_API_TOKEN` and `CF_MOVE_TARGET_ACCOUNT_ID` for the 
 | `data-copy` | Starts or resumes Super Slurper jobs (or copies byte for byte on the runner, failing a bucket after 10 s without progress) and verifies size and streamed SHA-256. `--final` adds every D1 database and selected KV after a freeze. Every D1 database is read row by row through the query API into a SQL file and imported with `wrangler d1 execute --file`. `wrangler d1 export` is not used: it refuses databases with virtual tables (the search DB's FTS5 index next to admin jobs, billing, tiers, channel access and the caption ledger), and it writes a long row as one statement, which the import refuses over 100 KB. The dump splits such rows and carries `sqlite_sequence`, so AUTOINCREMENT ids are never reused. Per-table row counts are compared, with FTS shadow tables left out. A failed import names only known error codes (`SQLITE_*`, `D1_*`), never Wrangler's text, which can quote row data. The drain log names each queue that still holds messages. KV keys that expire during the copy are left to expire. A value that reads as missing right after it was written is read again for about a minute before it fails the copy. |
 | `dns-review` | Read-only (`--dry-run`): prints records, proxied flags, coverage, rulesets, the Page Rules inference and the open discovery issues. |
 | `dns-prepare` | Applies reviewed DNS, rules and fallback origins to the pending zones. Needs every discovery issue resolved. |
-| `freeze/drain` | QA only outside the cutover: maintenance, crons, queue drain, DLQ report, error ingest sealed, delivery pause and counter flush. A refill after the pause is logged, not fatal, only for queues whose jobs the target recovers from a copied record (`RECOVERED` in `requeue.ts`): admin-jobs and run-erase (re-queued by the cutover, see below), CMS image variants (the CMS variant sweep), CMS feed (rebuilt by the cutover), and account events in api-videos and Auth (their hourly sweeps). Any other queue that refills fails the freeze, because its message is the only record of the work or nothing re-sends it. Error ingest (admin-api `POST /internal/errors`) stays open under maintenance only for the DLQ report; the freeze then sets the flag to `sealed` (still a freeze for every write) and ingest answers 503 too, so no report lands in the errors queue after its last drain. A write refused by maintenance answers 503 with `X-Error-Expected: maintenance`, so it is never reported as an error. |
-| `rehearsal` | QA only: empty the target D1 and KV copies (a failed rehearsal can leave them partly filled), freeze QA, final QA copy and verification, the admin-job re-queue list read from the copy (logged, nothing sent), then thaw QA and empty the target D1 and KV copies. |
+| `freeze/drain` | QA only outside the cutover: maintenance, crons, queue drain, DLQ report, error ingest sealed, delivery pause and counter flush. A refill after the pause (a delayed message that came due) is logged, not fatal: the queues stay paused and the cutover bridge sends every such message to the target (see below). The log line says when the target also rebuilds the work from a copied record (`RECOVERED` in `requeue.ts`: admin jobs, CMS variants, CMS feed, account events). Error ingest (admin-api `POST /internal/errors`) stays open under maintenance only for the DLQ report; the freeze then sets the flag to `sealed` (still a freeze for every write) and ingest answers 503 too, so no report lands in the errors queue after its last drain. A write refused by maintenance answers 503 with `X-Error-Expected: maintenance`, so it is never reported as an error. |
+| `rehearsal` | QA only: empty the target D1 and KV copies (a failed rehearsal can leave them partly filled), check the cutover bridge on a pair of throwaway probe queues (three messages, one delayed 30 s, must reach the target probe queue unchanged; everything is removed after), freeze QA, final QA copy and verification, the admin-job re-queue list read from the copy (logged, nothing sent), then thaw QA and empty the target D1 and KV copies. |
 | `cutover` | Checkpoints account-wide stages and pauses until the owner moves the six zones. |
-| `retire` | Requires an exact confirmation and a verified cutover 30 days earlier. |
+| `retire` | Requires an exact confirmation, a verified cutover 30 days earlier and a drained cutover bridge (13 h old, every bridged source queue empty). Removes the bridge Worker and revokes its target token last. |
+
+## Cutover bridge: no queued work is lost
+
+Many consumers delay their own next delivery (admin jobs up to 12 h, push and analytics-flush retries, caption budget
+waits, yt-import steps, Auth audit events and moderation actions, CMS AI and variants, contact mail, status deliveries).
+Cloudflare's queue backlog count leaves delayed messages out, so the freeze cannot wait until a queue is truly empty,
+and for some of them (Auth audit events, erasure and notification messages, push retries, processing-check bunny
+deletes, backfill page chains, rendition retire) the message is the only record of the work.
+
+So the old account's queues keep being consumed until they have drained to the new account (`bridge.ts`):
+
+1. The freeze leaves them paused; nothing is consumed on the source after the copy.
+2. Phase `bridge-source-queues` (after `resume-target`) deploys the Worker `al-ummah-now-cf-move-bridge-<env>` in the
+   source account (no public URL, no logs) with a target token minted for Queues Write only, makes it the consumer of
+   every source work queue (keeping each queue's dead-letter queue) and resumes delivery. Each message, delayed ones as
+   they come due, goes unchanged to the same queue in the target through the Queues REST API, and is acknowledged only
+   once the target accepted it; a failure retries every 5 minutes for about 8 hours, then lands in the source
+   dead-letter queue. The record `bridge/<env>.json` in the state lets a resumed cutover run the phase again.
+3. `retire` refuses to delete anything until the bridge is 13 h old (longer than the longest delay) and every bridged
+   queue is empty, then deletes the bridge Worker and revokes its token.
+
+This also covers work whose row exists but which nothing re-sends (contact mail, status deliveries, Auth moderation
+requests and actions, yt-import steps, CMS AI, caption jobs, social deliveries, playlist adds): their pending message
+is forwarded, so no extra row re-sender is needed. Duplicates are harmless because every consumer is idempotent.
+
+GET requests that write during the freeze (Auth moderation request sync, yt-import `readImport` → yt-close, the
+channel comments index) write two kinds of things. Their messages land in the paused source queues and are forwarded
+by the bridge. Their D1 writes are throttle or claim markers (`sync_requested_at`, `channel_comments_index_state`):
+one made after the copy is simply missing on the target, which then syncs or re-claims on the next request (the
+5-minute moderation sync cron, the hourly yt-close sweep, the 30-minute index re-claim).
 
 ## Admin jobs re-queued after the copy
 
 Admin jobs (`apps/api-videos/src/lib/admin/jobs.ts`) queue their own next delivery with a delay: a resumable step waits up to 12 hours, a failed attempt backs off. A delayed message is not in the queue backlog until it is due, so a drained queue can still hold some, and one that comes due while delivery is paused stays in the source account. Every such message belongs to an `admin_jobs` row that is not finished, so the row is the record (`requeue.ts`):
 
-1. The freeze accepts a refill of `al-ummah-now-admin-jobs*` and `al-ummah-now-run-erase*` after the pause and logs the count.
+1. The freeze logs a refill of `al-ummah-now-admin-jobs*` and `al-ummah-now-run-erase*` after the pause (the bridge forwards those messages too; the re-queue below does not depend on it).
 2. `final-data-copy` records the unfinished jobs (`queued`, `retrying`, `running`) of the copied search DB in the private state, before any target Worker runs.
 3. `resume-target` gives each recorded job one delivery on its target queue (run-erase for `user.erase-run`): its run id, the remaining wait from `next_run_at`, and `ifUnmovedSince` set to the copied `updated_at`. A job that finished or moved on since the copy is skipped; sent and skipped jobs are recorded, so a resumed cutover sends nothing twice.
 

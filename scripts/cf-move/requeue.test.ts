@@ -74,7 +74,7 @@ test('only the admin job queues are rebuilt from the database', () => {
   for (const name of ['al-ummah-now-cms-feed-stage', 'al-ummah-now-account-events-qa', 'account-events-qa', 'account-events']) {
     assert.ok(recoveredOnTarget(name), name);
   }
-  // The message is the only record of the work, or nothing re-sends it: a refill must still fail the freeze
+  // Nothing on the target rebuilds these: the cutover bridge carries their messages (bridge.ts)
   for (const name of ['al-ummah-now-cms-variants-dlq-qa', 'al-ummah-now-errors-qa', 'al-ummah-now-videos', 'al-ummah-now-contact-mail-qa',
     'al-ummah-now-status-notify-qa', 'auth-moderation-requests-qa', 'al-ummah-cost-jobs-qa', 'al-ummah-now-cms-ai-qa', 'audit-events-qa',
     'moderation-actions-qa', 'al-ummah-now-processing-check-qa', 'al-ummah-now-transcode-qa', 'account-events-dlq-qa']) {
@@ -264,7 +264,7 @@ test('copyD1 reads an FTS database through the query API, imports it and verifie
   }
 });
 
-test('freeze logs delayed admin-job messages that come due after the pause and carries on; any other queue still fails', async () => {
+test('freeze logs delayed messages that come due after the pause and carries on: rebuilt or bridged, none is lost', async () => {
   const run = async (queueName: string) => {
     let paused = false;
     const lines: string[] = [];
@@ -284,7 +284,12 @@ test('freeze logs delayed admin-job messages that come due after the pause and c
   const {result, lines} = await run('al-ummah-now-admin-jobs-qa');
   assert.deepEqual(result, {refilled: {'al-ummah-now-admin-jobs-qa': 2}});
   assert.equal(lines.filter(line => /holds 2 delayed message/.test(line)).length, 1, 'logged once');
-  await assert.rejects(run('al-ummah-now-videos-qa'), /Queue received messages after drain: al-ummah-now-videos-qa/);
+  // Erasure, push retries and audit events have no other record: the bridge sends them to the target.
+  for (const name of ['al-ummah-now-videos-qa', 'audit-events-qa']) {
+    const bridged = await run(name);
+    assert.deepEqual(bridged.result.refilled, {[name]: 2});
+    assert.ok(bridged.lines.some(line => line.includes(name + ' holds 2 delayed message(s)') && /cutover bridge sends them/.test(line)));
+  }
   const variants = await run('al-ummah-now-cms-variants-qa');
   assert.deepEqual(variants.result.refilled, {'al-ummah-now-cms-variants-qa': 2});
   assert.ok(variants.lines.some(line => /cms-variants-qa holds 2 delayed message.*variant sweep/.test(line)));

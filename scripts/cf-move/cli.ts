@@ -12,7 +12,8 @@ import { verifyStoreNames } from './secrets.ts';
 import { assertRelayVerified, cleanupRelay, relayDryRun, relayPlan, runRelay, wranglerRunner } from './relay.ts';
 import { actionsMask, clearD1Checkpoints, dataCopy, rcloneProbe, required, resetTargetCopies } from './copy.ts';
 import { rewrite } from './rewrite.ts';
-import { cutoverHooks, freeze, loadHooks, phases, registrarActive, restoreCrons, retire, runCutover, thaw } from './cutover.ts';
+import { cutoverHooks, freeze, loadHooks, phases, queueRows, registrarActive, restoreCrons, retire, runCutover, thaw } from './cutover.ts';
+import { assertBridgeDrained, bridgeRecords, cleanupProbe, closeBridge, openBridge, probeBridge } from './bridge.ts';
 import { readJson, writeText, writeJson } from './files.ts';
 import { rotatePlainSecrets, rotationCommand, rotationPlan } from './plain-secrets.ts';
 import { flushCounters, reviewedAuthRelease, setFreeze, verifyFreeze } from './controls.ts';
@@ -34,9 +35,9 @@ const descriptions = {
   'dns-review': 'Print the DNS, ruleset, Page Rules inference and discovery-issue review from the private snapshot. Read-only.',
   'dns-prepare': 'Create or reuse the six pending target zones. Copy eligible DNS records, page rules, rulesets and SaaS fallback origins.',
   'freeze/drain': 'Enable maintenance, stop source crons, drain work queues, record DLQs, pause queue delivery and flush durable counters.',
-  rehearsal: 'QA only: freeze QA in the source, run the final QA copy into the target, verify, then thaw QA and empty the target D1 and KV copies.',
+  rehearsal: 'QA only: check the cutover bridge on throwaway queues, freeze QA in the source, run the final QA copy into the target, verify, then thaw QA and empty the target D1 and KV copies.',
   cutover: 'Run one account-wide cutover with checkpoints, an owner registrar pause and staged deployment.',
-  retire: 'After a verified cutover and 30 days, remove only inventory-matched workers, D1, KV, queues and non-evidence R2.',
+  retire: 'After a verified cutover and 30 days, and once the cutover bridge has drained every source queue, remove only inventory-matched workers, D1, KV, queues and non-evidence R2.',
 } as const;
 type Step = keyof typeof descriptions;
 const allEnvironments = new Set<Step>(['config-rewrite', 'dns-prepare', 'dns-review', 'zones', 'cutover']);
@@ -58,9 +59,9 @@ function configPlan(step: Step, entries: Inventory[], options: {final?: boolean;
     'dns-review': ['Summarise records, proxied flags, coverage, rulesets and discovery issues'],
     'dns-prepare': zones.map(zone => `Prepare ${zone}: pending zone, reviewed DNS and rules, SaaS fallback`),
     'freeze/drain': ['Enable and verify maintenance', 'Clear source schedules', 'Drain work queues and record DLQ backlog', 'Seal error ingest', 'Pause deliveries', 'Flush durable counters'],
-    rehearsal: ['Freeze QA in the source', 'Final QA copy: R2, D1, KV', 'Verify counts and checksums', 'Thaw QA in the source', 'Empty target D1 and KV copies'],
+    rehearsal: ['Check the cutover bridge on throwaway probe queues', 'Freeze QA in the source', 'Final QA copy: R2, D1, KV', 'Verify counts and checksums', 'Thaw QA in the source', 'Empty target D1 and KV copies'],
     cutover: phases.map(phase => phase === 'final-data-copy' ? phase + ' using ' + r2 : phase),
-    retire: ['Validate matching completed cutover and 30-day wait', 'Delete only approved workers, D1, KV, queues and non-evidence R2'],
+    retire: ['Validate matching completed cutover and 30-day wait', 'Check the cutover bridge ran 13 h and every bridged source queue is empty', 'Delete only approved workers, D1, KV, queues and non-evidence R2', 'Remove the bridge Worker and revoke its target token'],
   }[step];
   return {
     step, description: descriptions[step], actions,
@@ -207,6 +208,10 @@ async function main() {
     const wrangler = wranglerRunner({source: {account: recorded.account, token: sourceToken}, target: {account: target.id, token: targetToken}});
     if (existsSync(join(directory, 'secrets-relay', 'pending.json'))) await cleanupRelay(directory, {source, target}, {wrangler, log});
     await cleanupProxy(directory, source, wrangler);
+    // A rehearsal's bridge probe left behind. The cutover's own bridge stays until retire.
+    for (const name of bridgeRecords(directory).filter(name => name.startsWith('probe-'))) {
+      await cleanupProbe({source: new Cloudflare(recorded.account, sourceToken), target, log}, directory, name.slice('probe-'.length));
+    }
     if (existsSync(rehearsalMarker(directory))) {
       // The rehearsal died while QA was frozen: thaw QA in the source.
       const writer = new Cloudflare(recorded.account, sourceToken);
@@ -324,8 +329,12 @@ async function main() {
     const hook: typeof retireHook = (name, env = {}) => retireHook(name, {...env, CF_MOVE_SOURCE_ACCOUNT_ID: source.id,
       CF_MOVE_R2_KEY: retiring.s3?.accessKeyId, CF_MOVE_R2_SECRET: retiring.s3?.secretAccessKey});
     try {
+      // Delayed messages keep coming due in the paused source queues after the cutover; the bridge sends them to the
+      // target. Nothing is deleted until every bridged queue is empty and the bridge outlived the longest delay.
+      await assertBridgeDrained(retiring.client, directory, env);
       await retire(retiring.client, target, entries[0].inventory, entries[0].dashboard,
         readJson(join(directory, 'cutover.json')), accountIdentity(all, source, target), hook);
+      await closeBridge({source: retiring.client, target, log}, directory, env);
     } finally {
       await retiring.close();
     }
@@ -371,6 +380,9 @@ async function main() {
     await resetTargetCopies(target, entries[0].inventory, maps[0], log);
     const stale = clearD1Checkpoints(directoryFor);
     if (stale) log(`Cleared ${stale} D1 checkpoint(s) of an earlier rehearsal.`);
+    // The cutover bridge end to end on throwaway queues, before QA is frozen.
+    await probeBridge({source, target, wrangler: sourceWrangler(), mask: actionsMask, log}, directory, env, runId());
+    timings.bridgeProbe = new Date().toISOString();
     await withInternal(async access => {
       const controls = controlsFor(access);
       try {
@@ -432,7 +444,9 @@ async function main() {
       assertRelayVerified(directory, relayPlan(entries, maps[0]), target.id);
       hook('preflight');
     },
-    freeze: () => withInternal(access => freeze(source, entries, controlsFor(access), dlq(access, identity))),
+    freeze: async () => {
+      await withInternal(access => freeze(source, entries, controlsFor(access), dlq(access, identity)));
+    },
     'final-data-copy': async () => {
       for (const [index, entry] of entries.entries()) {
         await dataCopy(source, target, tokens, entry.inventory, maps[index], join(directory, entry.inventory.env, 'final'),
@@ -486,6 +500,19 @@ async function main() {
       // Delayed admin-job messages stayed in the paused source queues: each unfinished job gets one delivery here.
       for (const [index, entry] of entries.entries()) {
         await requeueJobs(target, entry.inventory, maps[index], join(directory, entry.inventory.env, 'final'), log);
+      }
+    },
+    // Every message still in a paused source queue, delayed ones included as they come due, goes to the same target
+    // queue. Cloudflare cannot count delayed messages, so the bridge runs until retire checks it has drained.
+    'bridge-source-queues': async () => {
+      for (const [index, entry] of entries.entries()) {
+        const queues = queueRows(entry.inventory, entry.dashboard).filter(q => q.resource.policy !== 'dlq').map(q => {
+          const targetId = maps[index].queues[q.resource.name];
+          if (!targetId) throw new Error('Unmapped queue ' + q.resource.name);
+          return {name: q.resource.name, sourceId: q.id, targetId};
+        });
+        await openBridge({source, target, wrangler: sourceWrangler(), mask: actionsMask, log}, directory, entry.inventory.env, queues,
+          {run: runId()});
       }
     },
     'verify-live': async () => hook('verify-live'),
