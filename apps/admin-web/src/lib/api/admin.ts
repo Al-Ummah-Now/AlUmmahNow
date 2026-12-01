@@ -27,6 +27,8 @@ import type {
   ProcessingErrorsResponse,
   IndexRebuildKind,
   ProcessingVideosResponse,
+  ProcessingCounts,
+  ProcessingRetryResult,
   ThumbnailRun,
   SyncResponse,
   ContactMailKind,
@@ -336,8 +338,19 @@ export async function syncProcessing(ids: string[], dryRun: boolean): Promise<Ac
   return mutate('/api/processing/sync', 'POST', { ids, dryRun });
 }
 
-export async function retryProcessing(ids: string[]): Promise<ActionResult<unknown>> {
+/** Retry processing: each video's own path, one outcome per video (api-videos lib/processing/retry.ts). */
+export async function retryProcessing(ids: string[]): Promise<ActionResult<{ results?: ProcessingRetryResult[] }>> {
   return mutate('/api/processing/retry', 'POST', { ids });
+}
+
+/** Retry every video in one filter, as a queued admin job. */
+export async function retryAllProcessing(filter: string): Promise<ActionResult<{ job?: AdminJob }>> {
+  return mutate('/api/processing/retry-all', 'POST', { filter });
+}
+
+/** Videos per filter and the failures of the last day (throws when unreadable; the page logs it and shows no counts). */
+export async function getProcessingCounts(): Promise<ProcessingCounts> {
+  return fetchAdmin<ProcessingCounts>('/api/processing/counts');
 }
 
 export async function markProcessingFailed(ids: string[], reason?: string): Promise<ActionResult<unknown>> {

@@ -1,61 +1,80 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { VideoFailure } from '@al-ummah/shared-types';
-import { markProcessingFailed, syncProcessing } from '@/lib/api/admin';
-import { retryAllFailedTranscodes, retryFailed } from '@/lib/retry-failed';
+import type { ProcessingRetryResult, VideoFailure } from '@al-ummah/shared-types';
+import { markProcessingFailed, retryAllProcessing, syncProcessing } from '@/lib/api/admin';
+import { retryFailed } from '@/lib/retry-failed';
 import { resolutionsLabel } from '@/lib/resolution-label';
-import { FailureWhy } from '@/components/content/failure';
-import { useConfirm } from '@/components/content/actions';
+import { NEXT_STEP_LABEL, nextStep, processingState, retryOutcomeText, retryOutcomeTone, type ProcessingNextStep, type ProcessingState, type ProcessingTone } from '@/lib/processing-status';
+import { ConfirmButton, useConfirm } from '@/components/content/actions';
 import { useRetryConfirm } from '@/components/content/failure-retry';
-import { R2Badge } from '@/components/content/r2';
+import { Chip, cardTable, primarySmallButtonClass, smallButtonClass, type ChipTone } from '@/components/content/parts';
+import { BulkBar } from '@/components/list/BulkBar';
 import type { ActionResult } from '@/lib/api/errors';
 import type { MediaJob, ProcessingVideoRow, SyncPreview } from '@/lib/api/types';
 import Link from '@/components/AppLink';
-import { stackTable } from '@/components/stack-table';
 import { JobReason, JobStatusChip } from '../JobsTable';
 import type { Locale } from '@/i18n/config';
 import { useLanguage } from '@/i18n/I18nProvider';
-import { ErrorAlert, cardClass, fieldClass, linkClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { ErrorAlert, cardClass, linkClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
-import { ISSUE_LABEL, OUTCOME_LABEL, bunnyLabel, checkLabel, ourStatusLabel } from './labels';
-
+import { failureHref } from '@/lib/video-failure';
+import { deliveryFormats } from '../format';
+import { OUTCOME_LABEL, bunnyLabel, checkLabel, ourStatusLabel } from './labels';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { Sep } from '@/components/Sep';
-const thClass = 'text-start px-3 py-3 text-fg-muted font-medium whitespace-nowrap';
-const tdClass = 'px-3 py-3 align-top text-sm';
+import { numberFormat } from '@al-ummah/shared-types';
+
+const thClass = 'text-start px-3 sm:px-4 py-3 text-fg-muted font-medium whitespace-nowrap text-sm';
+
+const CHIP_TONE: Record<ProcessingTone, ChipTone> = { progress: 'info', waiting: 'neutral', warning: 'warn', danger: 'bad', ok: 'good' };
+const OUTCOME_CLASS = { done: 'text-fg border-s-4 border-s-success-fg', explained: 'text-fg border-s-4 border-s-warning-fg', error: 'text-danger-fg border-s-4 border-s-danger-fg' } as const;
 
 /**
- * Stuck and failed uploads with Bunny's state and the R2 transcode (state, reason, logs) next to ours, why and what
- * to do; on a phone each video is one block (stack-table). Sync from Bunny always
- * shows a dry-run preview first; applying, Retry and Mark failed go through
- * admin-api (permission + audit) and queue the work in api-videos.
+ * Media pipeline › Processing: the videos that need a look, one plain status each (lib/processing-status.ts) and
+ * the one next step (Retry, Check Bunny again, Mark failed, Open logs, or what the uploader must do). Bunny's state,
+ * the R2 job and the check loop are behind each row's Details. On a phone each video is a card (cardTable).
+ *
+ * Retry processing answers per video (queued again / checking Bunny again / can't retry because …): the lines stay
+ * at the top and under each row while the list refreshes to the new states. Bulk actions show only with rows
+ * selected; "Retry all in this view" queues an admin job for the whole filter after a confirm with its count. Every
+ * action goes through admin-api (permission + audit) and queues the work in api-videos.
  */
-export function ProcessingTable({ rows, jobs, failures }: {
+export function ProcessingTable({ rows, jobs, failures, filter, filterCount, retryAllAllowed }: {
   rows: ProcessingVideoRow[];
   /** Each row's R2 transcode by video id (one per video); null when they could not be read */
   jobs: Readonly<Record<string, MediaJob>> | null;
   /** Why the failed ones failed, by id */
   failures: Readonly<Record<string, VideoFailure>>;
   locale: Locale;
+  /** The filter shown (Retry all queues it) */
+  filter: string;
+  /** How many videos the filter holds across pages; null when unknown */
+  filterCount: number | null;
+  retryAllAllowed: boolean;
 }) {
   const router = useRouter();
   const { t, locale } = useLanguage();
   const ids = useId();
+  const f = deliveryFormats(locale);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<React.ReactNode>(null);
   const [preview, setPreview] = useState<SyncPreview[] | null>(null);
-  const [reason, setReason] = useState('');
+  const [outcomes, setOutcomes] = useState<ProcessingRetryResult[]>([]);
+  // The page's clock for "queued for 12 min": read once per render of the list, refreshed with it
+  const [now] = useState(() => Date.now());
 
   const { mayRetry, dialog } = useRetryConfirm(failures);
   const { confirm, dialog: retryAllDialog } = useConfirm();
   const chosen = [...selected];
   const allSelected = rows.length > 0 && selected.size === rows.length;
   const titleOf = (id: string) => rows.find((r) => r.id === id)?.title || id;
+  const outcomeOf = useMemo(() => new Map(outcomes.map((o) => [o.videoId, o])), [outcomes]);
+  const percent = (ratio: number) => numberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(ratio);
 
   function toggle(id: string) {
     setSelected((prev) => {
@@ -86,8 +105,17 @@ export function ProcessingTable({ rows, jobs, failures }: {
     done(result.data);
   }
 
-  const startPreview = () =>
-    run('preview', () => syncProcessing(chosen, true), (data) => setPreview(data.results));
+  const retry = async (videoIds: string[]) => {
+    if (!(await mayRetry(videoIds))) return;
+    await run('retry', () => retryFailed(videoIds), ({ results }) => {
+      // Newest answers first; an earlier answer for the same video is replaced
+      setOutcomes((prev) => [...results, ...prev.filter((o) => !results.some((r) => r.videoId === o.videoId))]);
+      setSelected(new Set());
+      router.refresh();
+    });
+  };
+
+  const startPreview = () => run('preview', () => syncProcessing(chosen, true), (data) => setPreview(data.results));
 
   const applySync = () =>
     run('sync', () => syncProcessing(chosen, false), () => {
@@ -97,35 +125,35 @@ export function ProcessingTable({ rows, jobs, failures }: {
       router.refresh();
     });
 
-  const retry = async (ids: string[]) =>
-    (await mayRetry(ids)) &&
-    run('retry', () => retryFailed(ids, failures, new Set(rows.filter((r) => r.r2Status === 'failed' || jobs?.[r.id]?.status === 'failed').map((r) => r.id))), () => {
-      setNotice(t('processing.retried', { count: ids.length }));
+  const markFailed = (videoIds: string[], reason: string) =>
+    run('markFailed', () => markProcessingFailed(videoIds, reason.trim() || undefined), () => {
+      setNotice(t('processing.markedFailed', { count: videoIds.length }));
       setSelected(new Set());
       router.refresh();
     });
 
   const retryAll = async () => {
+    const count = filterCount ?? rows.length;
     if (!(await confirm({
-      title: t('processing.retryAllR2'),
-      body: t('processing.retryAllR2Confirm'),
-      confirmLabel: t('processing.retryAllR2'),
+      title: t('processing.retryAllTitle', { count }),
+      body: t('processing.retryAllBody'),
+      confirmLabel: t('processing.nextRetry'),
       testId: 'processing-retry-all-confirm',
     }))) return;
-    await run('retryAll', retryAllFailedTranscodes, ({ queued, skipped }) => {
-      setNotice(t('processing.retryAllR2Result', { queued, skipped }));
+    await run('retryAll', () => retryAllProcessing(filter), (data) => {
+      const jobId = data.job?.id;
+      setNotice(
+        <>
+          {t('processing.retryAllQueued', { count })}{' '}
+          <Link href={`/operations/jobs?${new URLSearchParams({ status: 'all', kind: 'processing.retry-all', ...(jobId ? { targetKind: 'video', targetId: 'processing-retry' } : {}) })}`} className={linkClass} data-testid="processing-retry-all-job">
+            {t('processing.retryAllJobLink')}
+          </Link>
+        </>,
+      );
       setSelected(new Set());
-    });
-    router.refresh();
-  };
-
-  const markFailed = () =>
-    run('markFailed', () => markProcessingFailed(chosen, reason.trim() || undefined), () => {
-      setNotice(t('processing.markedFailed', { count: chosen.length }));
-      setSelected(new Set());
-      setReason('');
       router.refresh();
     });
+  };
 
   function outcomeText(p: SyncPreview): string {
     if (p.error) return t('processing.failed');
@@ -136,45 +164,95 @@ export function ProcessingTable({ rows, jobs, failures }: {
     return OUTCOME_LABEL[plan.outcome] ? t(OUTCOME_LABEL[plan.outcome]) : plan.outcome;
   }
 
+  const stateLabel = (state: ProcessingState) =>
+    state.since ? fillNodes(state.label, { date: <LocalTime value={state.since} withTime /> }) : state.label;
+
+  /** The row's one next step: a button, a link, or what is left to the uploader */
+  function renderNextStep(row: ProcessingVideoRow, step: ProcessingNextStep) {
+    const title = row.title || row.id;
+    const sr = <span className="sr-only"> <bdi>{title}</bdi></span>;
+    if (step === 'retry' || step === 'check_bunny') {
+      return (
+        <button type="button" className={`${step === 'retry' ? primarySmallButtonClass : smallButtonClass} min-h-11 md:min-h-0`} disabled={!!busy} onClick={() => retry([row.id])} data-testid="processing-row-retry" data-step={step}>
+          {busy === 'retry' ? t('content.working') : t(NEXT_STEP_LABEL[step])}
+          {sr}
+        </button>
+      );
+    }
+    if (step === 'mark_failed') {
+      return (
+        <ConfirmButton
+          label={t('processing.markFailed')}
+          title={t('processing.markFailedTitle', { count: 1 })}
+          body={t('processing.markFailedBody')}
+          confirmLabel={t('processing.markFailed')}
+          withReason
+          reasonHint={t('processing.markFailedHint')}
+          reasonMaxLength={300}
+          danger
+          busy={busy === 'markFailed'}
+          buttonClassName="min-h-11 md:min-h-0"
+          testId="processing-row-mark-failed"
+          onConfirm={(reason) => markFailed([row.id], reason)}
+        />
+      );
+    }
+    if (step === 'logs') {
+      return (
+        <Link href={failureHref(row.id)} className={`${smallButtonClass} min-h-11 md:min-h-0`} data-testid="processing-row-logs">
+          {t('processing.nextLogs')}
+          {sr}
+        </Link>
+      );
+    }
+    return <p className="text-sm text-fg-muted max-w-[16rem]" data-testid="processing-row-note" data-step={step}>{t(NEXT_STEP_LABEL[step])}</p>;
+  }
+
   return (
     <div className="space-y-4">
       {dialog}
       {retryAllDialog}
       {error && <ErrorAlert testId="processing-action-error">{error}</ErrorAlert>}
       {notice && (
-        <p role="status" className="rounded border border-border bg-surface-2 px-4 py-3 text-fg" data-testid="processing-notice">
+        <p role="status" className="rounded-lg border border-border border-s-4 border-s-success-fg bg-surface-2 px-4 py-3 text-sm text-fg" data-testid="processing-notice">
           {notice}
         </p>
       )}
 
-      <div className={`${cardClass} flex flex-wrap items-end gap-2`} data-testid="processing-actions">
-        <span className="text-sm text-fg-muted me-2" aria-live="polite">{t('processing.selected', { count: selected.size })}</span>
-        <button type="button" className={primaryButtonClass} disabled={!chosen.length || !!busy} onClick={startPreview} data-testid="processing-sync">
-          {t('processing.sync')}
-        </button>
-        <button type="button" className={secondaryButtonClass} disabled={!chosen.length || !!busy} onClick={() => retry(chosen)} data-testid="processing-retry">
-          {t('processing.retry')}
-        </button>
-        <button type="button" className={secondaryButtonClass} disabled={!!busy} onClick={retryAll} data-testid="processing-retry-all">
-          {t('processing.retryAllR2')}
-        </button>
-        <label className="flex flex-col gap-1 text-sm text-fg-muted">
-          {t('processing.markFailedReason')}
-          <input className={fieldClass} value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
-        </label>
-        <button type="button" className={secondaryButtonClass} disabled={!chosen.length || !!busy} onClick={markFailed} data-testid="processing-mark-failed">
-          {t('processing.markFailed')}
-        </button>
-      </div>
+      {outcomes.length > 0 && (
+        <section className={`${cardClass} !p-4`} aria-labelledby={`${ids}-outcomes`} data-testid="processing-outcomes">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h3 id={`${ids}-outcomes`} className="text-base font-semibold text-fg">{t('processing.retryResultsTitle')}</h3>
+            <button type="button" className={`${linkClass} text-sm`} onClick={() => setOutcomes([])} data-testid="processing-outcomes-dismiss">{t('processing.dismiss')}</button>
+          </div>
+          <ul className="space-y-2" role="status">
+            {outcomes.map((o) => (
+              <li key={o.videoId} className={`rounded bg-surface-2 px-3 py-2 text-sm ${OUTCOME_CLASS[retryOutcomeTone(o.outcome)]}`} data-video-id={o.videoId} data-outcome={o.outcome} data-testid="processing-outcome-line">
+                <span className="font-medium"><bdi>{titleOf(o.videoId)}</bdi></span>
+                <Sep />
+                {retryOutcomeText(t, o)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {retryAllAllowed && (filterCount ?? rows.length) > 0 && (
+        <div className="flex flex-wrap items-center justify-end gap-2" data-testid="processing-view-actions">
+          <button type="button" className={smallButtonClass} disabled={!!busy} onClick={retryAll} data-testid="processing-retry-all">
+            {busy === 'retryAll' ? t('content.working') : t('processing.retryAll', { count: filterCount ?? rows.length })}
+          </button>
+        </div>
+      )}
 
       {preview && (
         <section className={cardClass} aria-labelledby={`${ids}-preview`} data-testid="processing-preview">
-          <h2 id={`${ids}-preview`} className="text-lg font-semibold text-fg mb-2">{t('processing.previewTitle')}</h2>
+          <h3 id={`${ids}-preview`} className="text-lg font-semibold text-fg mb-2">{t('processing.previewTitle')}</h3>
           <p className="text-fg-muted text-sm mb-3">{t('processing.previewIntro')}</p>
           <ul className="space-y-1 mb-4">
             {preview.map((p) => (
               <li key={p.videoId} className="text-sm text-fg" data-video-id={p.videoId} data-outcome={p.plan?.outcome ?? 'error'}>
-                <span className="font-medium">{titleOf(p.videoId)}</span>
+                <span className="font-medium"><bdi>{titleOf(p.videoId)}</bdi></span>
                 <Sep />
                 {bunnyLabel(t, p.bunny)}
                 {' → '}
@@ -182,7 +260,7 @@ export function ProcessingTable({ rows, jobs, failures }: {
               </li>
             ))}
           </ul>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button type="button" className={primaryButtonClass} disabled={!!busy} onClick={applySync} data-testid="processing-apply">
               {t('processing.previewApply')}
             </button>
@@ -193,89 +271,94 @@ export function ProcessingTable({ rows, jobs, failures }: {
         </section>
       )}
 
-      <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
-        <table {...stackTable.table} className={`w-full ${stackTable.className}`} data-testid="processing-table">
+      <div className={cardTable.wrap}>
+        <table className={cardTable.table} data-testid="processing-table">
           <caption className="sr-only">{t('processing.tableCaption')}</caption>
-          <thead {...stackTable.rowgroup} className="border-b border-border">
-            <tr {...stackTable.row}>
-              <th {...stackTable.columnheader} className={thClass} scope="col">
-                <input
-                  type="checkbox"
-                  aria-label={t('processing.selectAll')}
-                  checked={allSelected}
-                  onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))}
-                />
+          <thead className={cardTable.head}>
+            <tr className="border-b border-border">
+              <th className={`${thClass} w-12`} scope="col">
+                <input type="checkbox" className="h-5 w-5 align-middle accent-accent" aria-label={t('processing.selectAll')} checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} data-testid="processing-select-all" />
               </th>
-              <th {...stackTable.columnheader} className={thClass} scope="col">{t('processing.colVideoWhy')}</th>
-              <th {...stackTable.columnheader} className={thClass} scope="col">{t('processing.colOurs')}</th>
-              <th {...stackTable.columnheader} className={thClass} scope="col">{t('processing.colBunny')}</th>
-              <th {...stackTable.columnheader} className={thClass} scope="col">{t('mediaArea.jobColumn')}</th>
-              <th {...stackTable.columnheader} className={thClass} scope="col">{t('processing.colCheck')}</th>
+              <th className={thClass} scope="col">{t('processing.colVideo')}</th>
+              <th className={thClass} scope="col">{t('processing.colStatus')}</th>
+              <th className={thClass} scope="col">{t('processing.colNext')}</th>
             </tr>
           </thead>
-          <tbody {...stackTable.rowgroup}>
+          <tbody className={cardTable.body}>
             {rows.map((row) => {
-              const job = jobs?.[row.id];
-              const r2Failed = row.r2Status === 'failed' || job?.status === 'failed';
+              const job = jobs?.[row.id] ?? null;
+              const failure = failures[row.id] ?? null;
+              const state = processingState(t, { row, job, failure, now, duration: f.duration, percent });
+              const step = nextStep(state, row, now);
+              const outcome = outcomeOf.get(row.id);
+              const r2 = row.r2 ?? null;
               return (
-                <tr {...stackTable.row} key={row.id} className="border-b border-border last:border-0" data-video-id={row.id} data-status={row.uploadStatus ?? 'ready'}>
-                  <td role="cell" className={tdClass}>
-                    <input
-                      type="checkbox"
-                      aria-label={t('processing.selectVideo', { title: row.title || row.id })}
-                      checked={selected.has(row.id)}
-                      onChange={() => toggle(row.id)}
-                    />
+                <tr key={row.id} className={cardTable.row} data-video-id={row.id} data-status={row.uploadStatus ?? 'ready'} data-state={state.kind} data-step={step} data-testid="processing-row">
+                  <td className={`${cardTable.cell} md:w-12`}>
+                    <label className="inline-flex items-center gap-2 min-h-11 md:min-h-0 cursor-pointer">
+                      <input type="checkbox" className="h-5 w-5 accent-accent" aria-label={t('processing.selectVideo', { title: row.title || row.id })} checked={selected.has(row.id)} onChange={() => toggle(row.id)} data-testid="processing-select" />
+                    </label>
                   </td>
-                  <td role="cell" className={`${tdClass} md:min-w-[17rem]`}>
-                    <div className="font-medium text-fg"><bdi>{row.title || row.id}</bdi></div>
-                    {/* The id is one token: cut with an ellipsis, whole on hover */}
-                    <div className="text-fg-muted text-xs"><bdi dir="ltr" className="inline-block max-w-full truncate align-bottom" title={row.id}>{row.id}</bdi></div>
-                    {row.dateCreated && <div className="text-fg-muted text-xs">{fillNodes(t('processing.created'), { date: <LocalTime value={row.dateCreated} withTime /> })}</div>}
-                    {failures[row.id] ? (
-                      <FailureWhy failure={failures[row.id]} t={t} className="mt-2" />
-                    ) : (
-                      row.processingIssue && <div className="mt-1 text-fg font-medium">{t(ISSUE_LABEL[row.processingIssue.kind])}</div>
+                  <td className={`${cardTable.cell} md:min-w-[16rem] md:max-w-[28rem]`}>
+                    <div className="font-medium text-fg [overflow-wrap:anywhere]"><bdi>{row.title || row.id}</bdi></div>
+                    {row.dateCreated && <div className="text-fg-muted text-xs mt-0.5">{fillNodes(t('processing.created'), { date: <LocalTime value={row.dateCreated} withTime /> })}</div>}
+                    <details className="mt-2 group" data-testid="processing-details">
+                      <summary className={`${linkClass} text-sm cursor-pointer inline-flex items-center min-h-11 md:min-h-0 list-none [&::-webkit-details-marker]:hidden`}>
+                        <span aria-hidden="true" className="me-1 inline-block transition-transform group-open:rotate-90 rtl:-scale-x-100">›</span>
+                        {t('processing.details')}
+                      </summary>
+                      <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm rounded border border-border bg-surface-2 p-3">
+                        <dt className="text-fg-muted">{t('processing.detailsUploadState')}</dt>
+                        <dd className="text-fg">{ourStatusLabel(t, row.uploadStatus)}{row.availableResolutions.length > 0 && <><Sep />{resolutionsLabel(row.availableResolutions, t, locale)}</>}</dd>
+                        <dt className="text-fg-muted">{t('processing.colR2')}</dt>
+                        <dd className="text-fg min-w-0">
+                          {r2 || job ? (
+                            <span className="flex flex-wrap items-center gap-2">
+                              <JobStatusChip status={r2?.status ?? job!.status} t={t} />
+                              {job && job.attempts > 0 && <span className="text-fg-muted text-xs">{t('processing.detailsAttempts', { attempts: job.attempts })}</span>}
+                            </span>
+                          ) : (
+                            t('processing.detailsNoR2')
+                          )}
+                          {job?.error && <div className="mt-1 break-words"><JobReason error={job.error} t={t} /></div>}
+                        </dd>
+                        <dt className="text-fg-muted">{t('processing.colBunny')}</dt>
+                        <dd className="text-fg">
+                          {bunnyLabel(t, row.bunny)}
+                          {row.bunny?.availableResolutions && <div className="text-fg-muted text-xs">{resolutionsLabel(row.bunny.availableResolutions, t, locale)}</div>}
+                        </dd>
+                        <dt className="text-fg-muted">{t('processing.colCheck')}</dt>
+                        <dd className="text-fg">
+                          {fillNodes(checkLabel(t, row.processingCheck, () => '{date}'), {
+                            date: row.processingCheck?.nextCheckAt ? <LocalTime value={row.processingCheck.nextCheckAt} withTime /> : '',
+                          })}
+                        </dd>
+                      </dl>
+                      <p className="mt-2 text-fg-muted text-xs"><bdi dir="ltr">{row.id}</bdi></p>
+                      <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                        <Link href={`/videos/${encodeURIComponent(row.id)}`} className={linkClass}>{t('processing.detailsOpenVideo')}</Link>
+                        <Link href={failureHref(row.id)} className={linkClass}>{t('processing.detailsTroubleshoot')}</Link>
+                      </p>
+                    </details>
+                  </td>
+                  <td className={`${cardTable.cell} md:min-w-[14rem]`} data-testid="processing-state">
+                    <Chip tone={CHIP_TONE[state.tone]} large>
+                      <span className="whitespace-normal">{stateLabel(state)}</span>
+                    </Chip>
+                    {state.kind === 'transcoding' && typeof r2?.progress === 'number' && (
+                      <div className="mt-2 h-1.5 w-40 max-w-full rounded-full bg-surface-2 overflow-hidden" role="progressbar" aria-label={state.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(r2.progress * 100)}>
+                        <div className="h-full bg-accent" style={{ inlineSize: `${Math.round(r2.progress * 100)}%` }} />
+                      </div>
                     )}
-                    {(r2Failed || row.uploadStatus === 'failed') && (
-                      <button type="button" className={`${secondaryButtonClass} mt-2`} disabled={!!busy} onClick={() => retry([row.id])} data-testid="processing-retry-video">
-                        {t('processing.retryOne')}
-                      </button>
+                    {state.why && <p className="mt-2 text-sm text-fg max-w-prose">{state.why}</p>}
+                    {outcome && (
+                      <p className={`mt-2 rounded bg-surface-2 px-2 py-1.5 text-sm ${OUTCOME_CLASS[retryOutcomeTone(outcome.outcome)]}`} data-testid="processing-outcome" data-outcome={outcome.outcome}>
+                        {retryOutcomeText(t, outcome)}
+                      </p>
                     )}
                   </td>
-                  <td {...stackTable.cell(t('processing.colOurs'))} className={tdClass}>
-                    <span className="text-fg">{ourStatusLabel(t, row.uploadStatus)}</span>
-                    <div className="text-fg-muted text-xs">{t('processing.resolutions', { count: row.availableResolutions.length })}</div>
-                  </td>
-                  <td {...stackTable.cell(t('processing.colBunny'))} className={tdClass} data-bunny-status={row.bunny === null ? 'missing' : row.bunny?.status ?? ''}>
-                    <span className="text-fg">{bunnyLabel(t, row.bunny)}</span>
-                    {row.bunny?.availableResolutions && (
-                      <div className="text-fg-muted text-xs">{resolutionsLabel(row.bunny.availableResolutions, t, locale)}</div>
-                    )}
-                  </td>
-                  <td {...stackTable.cell(t('mediaArea.jobColumn'))} className={`${tdClass} md:max-w-xs break-words`} data-r2-status={job?.status ?? row.r2Status ?? 'none'} data-testid="processing-job">
-                    {job ? (
-                      <>
-                        <JobStatusChip status={job.status} t={t} />
-                        {job.error && <div className="mt-1"><JobReason error={job.error} t={t} /></div>}
-                        <div className="mt-1">
-                          <Link href={`/media/troubleshooting?${new URLSearchParams({ video: row.id })}`} className={`${linkClass} text-xs`} data-testid="processing-job-logs">
-                            {t('mediaArea.jobLogs')}
-                          </Link>
-                        </div>
-                      </>
-                    ) : jobs ? (
-                      <span className="text-fg-muted text-sm">{t('mediaArea.jobNone')}</span>
-                    ) : (
-                      // The transcodes could not be read: the R2 state the video itself carries
-                      row.r2Status !== undefined && <R2Badge r2={row.r2Status ? { status: row.r2Status as 'failed' } : null} t={t} prefix={false} />
-                    )}
-                  </td>
-                  <td {...stackTable.cell(t('processing.colCheck'))} className={tdClass}>
-                    {/* The next check time goes in as <LocalTime> (local with zone, UTC on hover) */}
-                    {fillNodes(checkLabel(t, row.processingCheck, () => '{date}'), {
-                      date: row.processingCheck?.nextCheckAt ? <LocalTime value={row.processingCheck.nextCheckAt} withTime /> : '',
-                    })}
+                  <td className={cardTable.actions}>
+                    {renderNextStep(row, step)}
                   </td>
                 </tr>
               );
@@ -283,6 +366,36 @@ export function ProcessingTable({ rows, jobs, failures }: {
           </tbody>
         </table>
       </div>
+
+      <BulkBar
+        count={selected.size}
+        label={t('processing.selected', { count: selected.size })}
+        selectedText={t('processing.selected', { count: selected.size })}
+        onClear={() => setSelected(new Set())}
+        testId="processing-bulk"
+        countTestId="processing-bulk-count"
+      >
+        <button type="button" className={primarySmallButtonClass} disabled={!chosen.length || !!busy} onClick={() => retry(chosen)} data-testid="processing-retry">
+          {busy === 'retry' ? t('content.working') : t('processing.retry')}
+        </button>
+        <button type="button" className={smallButtonClass} disabled={!chosen.length || !!busy} onClick={startPreview} data-testid="processing-sync">
+          {t('processing.sync')}
+        </button>
+        <ConfirmButton
+          label={t('processing.markFailed')}
+          title={t('processing.markFailedTitle', { count: chosen.length })}
+          body={t('processing.markFailedBody')}
+          confirmLabel={t('processing.markFailed')}
+          withReason
+          reasonHint={t('processing.markFailedHint')}
+          reasonMaxLength={300}
+          danger
+          disabled={!chosen.length}
+          busy={busy === 'markFailed'}
+          testId="processing-mark-failed"
+          onConfirm={(reason) => markFailed(chosen, reason)}
+        />
+      </BulkBar>
     </div>
   );
 }

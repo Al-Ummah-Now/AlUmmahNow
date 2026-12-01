@@ -1,31 +1,21 @@
 /**
- * Retry of selected videos: an R2 failure transcodes again, anything else restarts Bunny's processing check.
- * Both are queued and audited by admin-api. Says why not when one of them is refused.
+ * Retry processing of selected videos (Media pipeline › Processing, the Videos list's repair bar). api-videos decides
+ * each video's path (R2 transcode again, Bunny check again, or why it cannot) and answers one outcome per video;
+ * admin-api checks the permission and writes the audit. Sent 100 ids at a time (admin-api's limit). Its summary
+ * line is retrySummary (lib/processing-status).
  */
-import type { VideoFailure } from '@al-ummah/shared-types';
-import { listProcessingVideos, retryMediaJobs, retryProcessing } from '@/lib/api/admin';
+import type { ProcessingRetryResult } from '@al-ummah/shared-types';
+import { retryProcessing } from '@/lib/api/admin';
 import type { ActionResult } from '@/lib/api/errors';
-import { failedTranscodeIds, splitRetry } from './video-failure';
 
-/** admin-api takes this many ids per transcode retry */
-const MEDIA_IDS = 50;
+const IDS_PER_CALL = 100;
 
-export async function retryFailed(ids: readonly string[], failures: Readonly<Record<string, VideoFailure>>, r2Failed?: ReadonlySet<string>): Promise<ActionResult<unknown>> {
-  const { r2, bunny } = splitRetry(ids, failures, r2Failed);
-  let result: ActionResult<unknown> = { ok: true, data: null };
-  if (bunny.length) result = await retryProcessing(bunny);
-  for (let i = 0; i < r2.length && result.ok; i += MEDIA_IDS) result = await retryMediaJobs(r2.slice(i, i + MEDIA_IDS));
-  return result;
-}
-
-
-export async function retryAllFailedTranscodes(): Promise<ActionResult<{ queued: number; skipped: number }>> {
-  const ids = await failedTranscodeIds((offset) => listProcessingVideos({ status: 'r2_failed', offset, limit: 500 }));
-  let queued = 0;
-  for (let i = 0; i < ids.length; i += MEDIA_IDS) {
-    const result = await retryMediaJobs(ids.slice(i, i + MEDIA_IDS), true);
-    if (!result.ok) return result;
-    queued += result.data.results?.filter((row) => row.queued).length ?? 0;
+export async function retryFailed(ids: readonly string[]): Promise<ActionResult<{ results: ProcessingRetryResult[] }>> {
+  const results: ProcessingRetryResult[] = [];
+  for (let i = 0; i < ids.length; i += IDS_PER_CALL) {
+    const answer = await retryProcessing(ids.slice(i, i + IDS_PER_CALL));
+    if (!answer.ok) return answer;
+    results.push(...(answer.data?.results ?? []));
   }
-  return { ok: true, data: { queued, skipped: ids.length - queued } };
+  return { ok: true, data: { results } };
 }

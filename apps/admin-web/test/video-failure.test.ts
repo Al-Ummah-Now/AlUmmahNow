@@ -5,7 +5,7 @@ import { explainTranscodeFailure, VIDEO_FAILURE_REASONS, VIDEO_FAILURE_STEPS } f
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import { createTranslator } from '../src/i18n/translate';
-import { causedByFile, failureHref, failureIds, failedTranscodeIds, failureReasonLabel, failureStepLabel, splitRetry } from '../src/lib/video-failure';
+import { causedByFile, failureHref, failureIds, failureReasonLabel, failureStepLabel } from '../src/lib/video-failure';
 
 const t = { en: createTranslator('en'), ar: createTranslator('ar') };
 
@@ -53,22 +53,5 @@ describe('video failure words', () => {
     assert.deepEqual(failureIds([{ id: 'a', failed: true }, { id: 'b', failed: false }, { id: 'a', failed: true }]), ['a']);
     assert.equal(failureIds(Array.from({ length: 300 }, (_, i) => ({ id: `v${i}`, failed: true }))).length, 300);
   });
-
-  it('Retry transcodes an R2 failure again and asks Bunny for the rest', () => {
-    assert.deepEqual(splitRetry(['a', 'b', 'c'], { a: { where: 'r2' }, b: { where: 'bunny' } }), { r2: ['a'], bunny: ['b', 'c'] });
-    // Why they failed could not be read: the rows say which are R2's
-    assert.deepEqual(splitRetry(['a', 'b', 'c'], { a: { where: 'bunny' } }, new Set(['a', 'b'])), { r2: ['b'], bunny: ['a', 'c'] });
-  });
 });
 
-it('snapshots eligible failed R2 rows over all pages, including an empty moderated page', async () => {
-  const offsets: number[] = [];
-  const ids = await failedTranscodeIds(async (offset) => {
-    offsets.push(offset);
-    if (offset === 0) return { items: [{ id: 'first', r2Status: 'failed' }, { id: 'live', r2Status: 'ready' }], nextOffset: 500 };
-    if (offset === 500) return { items: [], nextOffset: 1000 };
-    return { items: [{ id: 'first', r2Status: 'failed' }, { id: 'later', r2Status: 'failed' }] };
-  });
-  assert.deepEqual(offsets, [0, 500, 1000]);
-  assert.deepEqual(ids, ['first', 'later']);
-});

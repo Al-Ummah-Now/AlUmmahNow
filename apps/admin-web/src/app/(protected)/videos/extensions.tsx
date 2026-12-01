@@ -11,6 +11,7 @@ import { useState } from 'react';
 import type { VideoFailure } from '@al-ummah/shared-types';
 import { markProcessingFailed, syncProcessing } from '@/lib/api/admin';
 import { retryFailed } from '@/lib/retry-failed';
+import { retrySummary } from '@/lib/processing-status';
 import { useRetryConfirm } from '@/components/content/failure-retry';
 import type { ActionResult } from '@/lib/api/errors';
 import type { AdminContentPermission } from '@/lib/api/content-types';
@@ -26,11 +27,11 @@ function useRepair(onDone: () => void) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  async function run(name: string, action: () => Promise<ActionResult<unknown>>, success: string) {
+  async function run<T>(name: string, action: () => Promise<ActionResult<T>>, success: string | ((data: T) => string)) {
     setBusy(name);
     setError(null);
     setNotice(null);
-    let result: ActionResult<unknown>;
+    let result: ActionResult<T>;
     try {
       result = await action();
     } catch (e) {
@@ -42,13 +43,13 @@ function useRepair(onDone: () => void) {
       setError(result.status === 401 ? t('errors.notAuthenticated') : t('processing.failed'));
       return;
     }
-    setNotice(success);
+    setNotice(typeof success === 'function' ? success(result.data) : success);
     onDone();
   }
   return { run, busy, error, notice };
 }
 
-function RepairControls({ ids, failures, r2Failed, onDone, testId }: { ids: string[]; failures: Readonly<Record<string, VideoFailure>>; /** Those whose row says so, when why they failed could not be read */ r2Failed?: ReadonlySet<string>; onDone: () => void; testId: string }) {
+function RepairControls({ ids, failures, onDone, testId }: { ids: string[]; failures: Readonly<Record<string, VideoFailure>>; onDone: () => void; testId: string }) {
   const { t } = useLanguage();
   const { run, busy, error, notice } = useRepair(onDone);
   const [reason, setReason] = useState('');
@@ -60,7 +61,7 @@ function RepairControls({ ids, failures, r2Failed, onDone, testId }: { ids: stri
       <button type="button" className={smallButtonClass} disabled={disabled} onClick={() => run('sync', () => syncProcessing(ids, false), t('processing.queued', { count }))} data-testid={`${testId}-sync`}>
         {busy === 'sync' ? t('content.working') : t('processing.sync')}
       </button>
-      <button type="button" className={smallButtonClass} disabled={disabled} onClick={async () => (await mayRetry(ids)) && run('retry', () => retryFailed(ids, failures, r2Failed), t('processing.retried', { count }))} data-testid={`${testId}-retry`}>
+      <button type="button" className={smallButtonClass} disabled={disabled} onClick={async () => (await mayRetry(ids)) && run('retry', () => retryFailed(ids), (data) => retrySummary(t, data.results))} data-testid={`${testId}-retry`}>
         {busy === 'retry' ? t('content.working') : t('processing.retry')}
       </button>
       <label className="flex flex-col gap-1 text-xs text-fg-muted">
@@ -95,9 +96,9 @@ export interface VideoBulkSlotProps {
 }
 
 /** In the /videos bulk bar (`data-slot="video-bulk-actions-extensions"`). */
-export function VideoBulkActionsSlot({ selectedIds, failures, r2Failed, permissions, onDone }: VideoBulkSlotProps): React.ReactNode {
+export function VideoBulkActionsSlot({ selectedIds, failures, permissions, onDone }: VideoBulkSlotProps): React.ReactNode {
   if (!permissions.includes('videos:manage')) return null;
-  return <RepairControls ids={selectedIds} failures={failures} r2Failed={r2Failed} onDone={onDone} testId="video-bulk-repair" />;
+  return <RepairControls ids={selectedIds} failures={failures} onDone={onDone} testId="video-bulk-repair" />;
 }
 
 export interface VideoActionsSlotProps {

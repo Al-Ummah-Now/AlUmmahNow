@@ -46,27 +46,3 @@ export function failureIds(rows: readonly { id: string; failed: boolean }[]): st
   return [...new Set(rows.filter((r) => r.failed).map((r) => r.id))];
 }
 
-/**
- * Retry: an R2 failure transcodes again, anything else asks Bunny again. `r2Failed`: those whose row says so, for
- * when why they failed could not be read.
- */
-export function splitRetry(ids: readonly string[], failures: Readonly<Record<string, Pick<VideoFailure, 'where'>>>, r2Failed: ReadonlySet<string> = new Set()): { r2: string[]; bunny: string[] } {
-  const onR2 = (id: string) => (failures[id] ? failures[id].where === 'r2' : r2Failed.has(id));
-  return { r2: ids.filter(onR2), bunny: ids.filter((id) => !onR2(id)) };
-}
-
-
-/** Collect the visible failures before making changes so removing a row cannot shift a later page. */
-export async function failedTranscodeIds(
-  list: (offset: number) => Promise<{ items: readonly { id: string; r2Status?: string | null }[]; nextOffset?: number | null }>,
-): Promise<string[]> {
-  const ids = new Set<string>();
-  let offset = 0;
-  for (;;) {
-    const page = await list(offset);
-    for (const row of page.items) if (row.r2Status === 'failed') ids.add(row.id);
-    if (page.nextOffset == null) return [...ids];
-    if (page.nextOffset <= offset) throw new Error('Could not advance the failed transcodes list');
-    offset = page.nextOffset;
-  }
-}

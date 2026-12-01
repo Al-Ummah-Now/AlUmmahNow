@@ -25,6 +25,7 @@ export const JOB_KIND_LABEL: Record<AdminJobKind, MessageKey> = {
   'downloads.revoke': 'adminJobs.kinds.downloadsRevoke',
   'images.index-owners': 'adminJobs.kinds.imagesIndexOwners',
   'media.transcode-retry': 'adminJobs.kinds.mediaTranscodeRetry',
+  'processing.retry-all': 'adminJobs.kinds.processingRetryAll',
   'media.transcode-cancel': 'adminJobs.kinds.mediaTranscodeCancel',
   'billing.webhook': 'adminJobs.kinds.billingWebhook',
   'billing.sync-prices': 'adminJobs.kinds.billingSyncPrices',

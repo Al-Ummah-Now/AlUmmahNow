@@ -66,6 +66,8 @@ export function jobTargetHref(job: Pick<AdminJob, 'targetKind' | 'targetId'> & P
   if (job.kind === 'profiles.repair-emails') return '/profile-emails';
   // The thumbnail shape check spans many videos: it opens Media pipeline › Thumbnails
   if (job.kind === 'videos.repair-thumbnails') return '/media/thumbnails';
+  // Retry all in a Processing filter spans many videos: it opens Media pipeline › Processing
+  if (job.kind === 'processing.retry-all') return '/media/processing';
   // The index rebuild covers a whole bucket: its flag lives on the Errors page
   if (job.kind === 'search.rebuild-ownership' || job.kind === 'search.reconcile' || job.kind === 'search.repair-objects') return '/errors';
   // The discovery ranking and the live purge cover the whole site: they stay on the jobs list
