@@ -14,7 +14,7 @@
 import type { APIRequestContext } from '@playwright/test';
 import { test, expect } from './support/fixtures';
 import { storageStatePath } from './support/env';
-import { openMainNav, setPreferences } from './support/ui';
+import { openMainNav, pickOption, setPreferences, waitForHydration } from './support/ui';
 
 /** Old URL → where it must land, query included */
 const MOVED: [from: string, to: string][] = [
@@ -66,7 +66,8 @@ test.describe('admin areas', () => {
     await page.goto('/delivery/jobs?status=failed');
     await page.waitForURL(/\/media\/processing\?job=failed$/);
     await expect(page.getByTestId('media-tab-processing')).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByTestId('processing-filter').locator('select[name="show"]')).toHaveValue('job:failed');
+    // The admin Select keeps its value in a hidden input (no native <select> in admin)
+    await expect(page.getByTestId('processing-filter').locator('input[type="hidden"][name="show"]')).toHaveValue('job:failed');
     await page.goto('/costs/databases');
     await page.waitForURL(/\/operations\/d1$/);
     await expect(page.getByTestId('ops-tab-d1')).toHaveAttribute('aria-current', 'page');
@@ -86,9 +87,10 @@ test.describe('admin areas', () => {
       // The transcode column replaces Delivery › Transcodes' separate list of the same videos
       await expect(table.getByRole('columnheader', { name: 'R2 transcode' })).toBeVisible();
     }
-    const select = page.getByTestId('processing-filter').locator('select[name="show"]');
-    await select.selectOption('job:all');
-    await page.getByTestId('processing-filter').getByRole('button').click();
+    const select = page.getByTestId('processing-filter').getByRole('combobox');
+    await waitForHydration(select);
+    await pickOption(select, 'job:all');
+    await page.getByTestId('processing-filter').getByRole('button', { name: 'Show', exact: true }).click();
     await page.waitForURL(/\/media\/processing\?job=all$/);
     await expect(page.getByTestId('delivery-jobs').or(page.getByTestId('delivery-jobs-empty'))).toBeVisible({ timeout: 30_000 });
   });
@@ -112,7 +114,7 @@ test.describe('admin areas', () => {
     await setPreferences(page, { locale: 'en', theme: 'dark' });
     await page.goto('/operations/jobs?status=failed&kind=video.purge');
     await expect(page.getByTestId('ops-tab-jobs')).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByTestId('jobs-kind-filter').locator('select[name="kind"]')).toHaveValue('video.purge');
+    await expect(page.getByTestId('jobs-kind-filter').locator('input[type="hidden"][name="kind"]')).toHaveValue('video.purge');
     // The status tabs keep the kind
     await expect(page.getByTestId('jobs-filters').locator('a[href*="status=all"]').first()).toHaveAttribute('href', /kind=video\.purge/);
     await page.goto('/operations/jobs?status=failed');

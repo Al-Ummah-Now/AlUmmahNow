@@ -79,7 +79,10 @@ test.describe('R2 backfill page', () => {
     const context = await browser.newContext({ storageState: storageStatePath('moderator') });
     const page = await context.newPage();
     await page.goto('/media/backfill');
-    await expect(page.getByTestId('backfill-no-access')).toBeVisible();
+    // A tab the role may not open sends it to the area's first tab it may open (Media pipeline › Overview)
+    await page.waitForURL(/\/media$/);
+    await expect(page.getByTestId('media-tab-overview')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('media-tab-backfill')).toHaveCount(0);
     await expect(page.getByTestId('backfill-new')).toHaveCount(0);
     await context.close();
   });
