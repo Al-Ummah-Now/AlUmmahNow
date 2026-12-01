@@ -13,7 +13,7 @@ import { TranslateHttpError, type InlineTranslateEnv } from '../lib/translate/in
 import { MoveError, stopMoveOffer } from '../lib/channelMoves';
 import { channelMoveOffers } from '../lib/admin/moveOffers';
 import { readMoveMail, recordMoveMail } from '../lib/channelMoveMail';
-import { DEFAULT_TIER_ID } from '@al-ummah/shared-types';
+import { DEFAULT_TIER_ID, isTransientStorageError, STORAGE_BUSY_RETRY_AFTER_S } from '@al-ummah/shared-types';
 import { readTierChange, recordTierChange, recordTierChangeEmail } from '../lib/tierChanges';
 import { readRequestsAllowed, setRequestsAllowed, upgradeMode } from '../lib/upgradeMode';
 import { Hono, type Context } from 'hono';
@@ -252,6 +252,14 @@ app.onError((error, c) => {
 	if (error instanceof SeasonError) return apiError(c, error.status, error.code, { error: error.message });
 	if (error instanceof LegacyRestoreError) {
 		return c.json({ success: false, code: error.code, error: error.message }, error.status);
+	}
+	// R2/KV failing for a moment ("(10001) Please try again"), still failing after the retries:
+	// a 503 to try again shortly, never a 500 (prod 2026-11-30/12-01, Admin Tools imports)
+	if (isTransientStorageError(error)) {
+		logger.warn('[AdminInternal] Storage busy', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
+		c.header('Retry-After', String(STORAGE_BUSY_RETRY_AFTER_S));
+		c.header('X-Error-Expected', 'busy');
+		return c.json({ success: false, code: 'storage_busy', error: 'Storage is busy for a moment; try again shortly' }, 503);
 	}
 	logger.error('[AdminInternal] Request failed', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
 	return c.json({ success: false, code: 'internal_error', error: 'Internal error' }, 500);

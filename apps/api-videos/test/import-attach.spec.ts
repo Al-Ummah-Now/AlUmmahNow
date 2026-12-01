@@ -13,6 +13,8 @@ import { SqliteD1 } from './search-sqlite-d1';
 import { clearMediaSettingsCache } from '../src/lib/media/settings';
 import { MemoryBucket, MemoryQueue } from './helpers';
 import { attachExistingSidecar } from '../src/lib/admin/importExistingSidecar';
+import { Hono } from 'hono';
+import adminInternalRouter from '../src/routers/admin.router';
 
 const OWNER = 'usr_' + 'b'.repeat(32);
 const ADMIN = 'usr_' + 'a'.repeat(32);
@@ -262,4 +264,45 @@ it('acks an import blocked by video failure, then resumes it once without a seco
 	await deliver(queue.messages[1]);
 	assert.equal((await getJob(env as never, jobId))?.status, 'succeeded');
 	assert.equal(h.video().hasChapters, true);
+});
+
+// prod 2026-12-01 01:10Z: "put: We encountered an internal error. Please try again. (10001)" on the
+// staged sidecars made the Admin Tools import a 500. The key is fresh, so the put is tried again.
+describe('stageImportSidecars on a busy store', () => {
+	const r2Busy = () => new Error('put: We encountered an internal error. Please try again. (10001)');
+
+	it('tries the put again when R2 fails it for a moment, and queues the job', async () => {
+		const h = harness({ uploadStatus: 'ready' });
+		const env = { ...h.env, SEARCH_DB: new SqliteD1(), ADMIN_JOBS_QUEUE: new MemoryQueue() };
+		const put = env.global_settings.put.bind(env.global_settings);
+		let fails = 1;
+		(env.global_settings as { put: unknown }).put = async (...a: Parameters<typeof put>) => {
+			if (fails-- > 0) throw r2Busy();
+			return put(...a);
+		};
+		const { jobId } = await stageImportSidecars(env as never, 'vid-1', { chapters: '0:00 Intro' }, ADMIN);
+		assert.ok(jobId);
+		assert.equal([...env.global_settings.store.keys()].filter((k) => k.startsWith('admin-import/sidecars/vid-1/')).length, 1);
+	});
+
+	it('still failing after the retries, it is a TransientStorageError (the router answers 503)', async () => {
+		const h = harness({ uploadStatus: 'ready' });
+		const env = { ...h.env, SEARCH_DB: new SqliteD1(), ADMIN_JOBS_QUEUE: new MemoryQueue() };
+		(env.global_settings as { put: unknown }).put = async () => { throw r2Busy(); };
+		await assert.rejects(stageImportSidecars(env as never, 'vid-1', { chapters: '0:00 Intro' }, ADMIN), { name: 'TransientStorageError' });
+	});
+});
+
+describe('POST /internal/admin/import/videos/:id/sidecars on a busy store', () => {
+	it('answers 503 storage_busy with Retry-After (an expected answer), never a 500', async () => {
+		const h = harness({ uploadStatus: 'ready' });
+		(h.env.videos as { get: unknown }).get = async () => { throw new Error('get: We encountered an internal error. Please try again. (10001)'); };
+		const app = new Hono();
+		app.route('/internal/admin', adminInternalRouter as never);
+		const res = await app.request('/internal/admin/import/videos/vid-1/sidecars', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Actor': ADMIN }, body: JSON.stringify({ chapters: '0:00 Intro' }) }, h.env as never);
+		assert.equal(res.status, 503);
+		assert.equal(res.headers.get('Retry-After'), '5');
+		assert.equal(res.headers.get('X-Error-Expected'), 'busy');
+		assert.equal(((await res.json()) as { code: string }).code, 'storage_busy');
+	});
 });

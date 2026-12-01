@@ -19,7 +19,7 @@
  * custom one already set; captions go through the subtitle store (converted to WebVTT).
  */
 import type { AdminJob, VideoObject, VideoR2State } from '@al-ummah/shared-types';
-import { reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv } from '@al-ummah/shared-types';
+import { reportNeedsAction, resolveNeedsAction, withStorageRetry, type ErrorReporterEnv } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { patchVideo } from '../videoWrites';
 import { storeSubtitleTrack } from '../subtitles/store';
@@ -126,7 +126,9 @@ export function validateSidecars(input: unknown): { ok: true; value: ImportSidec
 /** Keeps the sidecars and queues the job that puts them on the video. */
 export async function stageImportSidecars(env: AttachEnv, videoId: string, sidecars: ImportSidecars, actorId: string): Promise<{ jobId: string; status: string }> {
 	const key = `${SIDECAR_PREFIX}${videoId}/${crypto.randomUUID()}.json`;
-	await env.global_settings.put(key, JSON.stringify(sidecars), { httpMetadata: { contentType: 'application/json' } });
+	// A fresh key, so a transient R2 failure ("put: ... (10001)", prod 2026-12-01 01:10Z) is safe to
+	// try again; still failing, it is a TransientStorageError (a 503 the importer retries)
+	await withStorageRetry('put', () => env.global_settings.put(key, JSON.stringify(sidecars), { httpMetadata: { contentType: 'application/json' } }));
 	const params: AttachParams = { videoId, key, sent: sentParts(sidecars), done: [], waits: 0, warnings: [] };
 	const job = await createJob(env, { kind: IMPORT_ATTACH_JOB_KIND, targetKind: 'video', targetId: videoId, params: params as unknown as Record<string, unknown>, actorId });
 	return { jobId: job.id, status: job.status };

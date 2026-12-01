@@ -13,6 +13,8 @@ export interface VideosClientEnv {
 
 /** An api-videos answer that was not a success, passed on to the admin as is. */
 export class VideosError extends Error {
+  /** api-videos' Retry-After on a 503 (seconds), passed on to the admin */
+  retryAfter?: string;
   constructor(readonly status: number, readonly code: string, message: string, readonly details?: Record<string, unknown>) {
     super(message);
   }
@@ -88,12 +90,15 @@ export async function callVideos<T>(env: VideosClientEnv, path: string, call: Vi
     // api-videos' own envelope fields (message, lang, action) are left behind: it answered in English
     // (no X-App-Locale on a service call), and admin-api's envelope writes them in the caller's language
     const { success: _s, result: _r, code: _c, error: _e, message: _m, lang: _l, action: _a, ...details } = payload ?? {};
-    throw new VideosError(
+    const error = new VideosError(
       response.ok ? 502 : response.status,
       payload?.code ?? 'videos_error',
       payload?.error ?? `api-videos answered ${response.status}`,
       Object.keys(details).length ? details : undefined,
     );
+    const retryAfter = response.headers.get('Retry-After');
+    if (retryAfter && /^\d{1,4}$/.test(retryAfter)) error.retryAfter = retryAfter;
+    throw error;
   }
   return payload.result as T;
 }
