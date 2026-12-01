@@ -73,10 +73,10 @@ export default async function NewsletterPage({ searchParams }: PageProps) {
             {issues.items.length === 0 ? (
               <p className="text-fg-muted" data-testid="newsletter-issues-empty">{t('newsletter.issuesEmpty')}</p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="relative overflow-x-auto">
                 <table className="w-full text-sm">
                   <caption className="sr-only">{t('newsletter.issuesTitle')}</caption>
-                  <thead>
+                  <thead className="max-md:hidden">
                     <tr className="text-fg-muted">
                       <th scope="col" className="p-2 text-start font-medium">{t('newsletter.cols.subject')}</th>
                       <th scope="col" className="p-2 text-start font-medium">{t('newsletter.cols.status')}</th>
@@ -86,13 +86,13 @@ export default async function NewsletterPage({ searchParams }: PageProps) {
                   </thead>
                   <tbody>
                     {issues.items.map((i) => (
-                      <tr key={i.id} className="border-t border-border" data-testid="newsletter-issue-row" data-status={i.status}>
-                        <th scope="row" className="p-2 text-start font-normal">
+                      <tr key={i.id} className="border-t border-border max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:py-2" data-testid="newsletter-issue-row" data-status={i.status}>
+                        <th scope="row" className="p-2 text-start font-normal max-md:w-full max-md:px-0 max-md:pb-1">
                           <Link className={linkClass} href={`/newsletter?issue=${encodeURIComponent(i.id)}`}>{subjectOf(i)}</Link>
                         </th>
-                        <td className={`p-2 font-medium ${ISSUE_TONE[i.status]}`}>{t(`newsletter.issueStatuses.${i.status}` as MessageKey)}</td>
-                        <td className="p-2 text-end tabular-nums text-fg-muted">{i.status === 'draft' ? '—' : number(i.counts.sent + i.counts.sunk)}</td>
-                        <td className="p-2 whitespace-nowrap text-fg-muted"><LocalTime value={i.finished_at ?? i.send_started_at ?? i.updated_at} withTime /></td>
+                        <td className={`p-2 max-md:p-0 font-medium ${ISSUE_TONE[i.status]}`}>{t(`newsletter.issueStatuses.${i.status}` as MessageKey)}</td>
+                        <td className={`p-2 max-md:p-0 text-end tabular-nums text-fg-muted ${i.status === 'draft' ? 'max-md:hidden' : ''}`}>{i.status === 'draft' ? '—' : <><span className="md:hidden">{t('newsletter.cols.delivered')} </span>{number(i.counts.sent + i.counts.sunk)}</>}</td>
+                        <td className="p-2 max-md:p-0 whitespace-nowrap text-fg-muted max-md:ms-auto"><LocalTime value={i.finished_at ?? i.send_started_at ?? i.updated_at} withTime /></td>
                       </tr>
                     ))}
                   </tbody>
