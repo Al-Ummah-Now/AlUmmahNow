@@ -3,7 +3,8 @@
 import { Profile } from "@/interfaces";
 import { ApiResponse, ProfileUpdateRequest } from "./types";
 import { unwrapProfile } from "./profiles-utils";
-import { apiRequestServer, buildApiUrl } from "./api-client";
+import { apiRequestServer, apiRequestServerResult, buildApiUrl } from "./api-client";
+import { reportWebServerError } from '@/lib/errors/server-report';
 import { apiSegment } from "@/lib/security/safe-input";
 import { getServerAuthContext } from "./server-auth";
 import {
@@ -165,21 +166,32 @@ export async function createProfileAPI(
   const requestBody = { ...data, id: authContext.userId };
   logger.debug(`[${fnName}] Request body:`, { ...requestBody, email: '***' });
 
-  const result = await apiRequestServer<ApiResponse<{ profile: Profile }>>(
+  const answer = await apiRequestServerResult<ApiResponse<{ profile: Profile }>>(
     {
       method: 'POST',
       url: buildApiUrl('/api/profiles'),
       body: requestBody,
-      functionName: fnName
+      functionName: fnName,
+      // The create is an upsert keyed by the user id, so a try that lost its connection is safe to repeat (#2201)
+      retryNetworkErrors: true,
     },
     getServerAuthContext,
     true // require auth
   );
+  const result = answer.data;
 
   if (result) {
     logApiSuccess(fnName, 'Profile created successfully', result);
   } else {
-    logger.error(`[${fnName}] Profile creation returned null`);
+    logger.error(`[${fnName}] Profile creation returned null`, { status: answer.status });
+    // No answer at all, even after the retries: the Errors page gets one group for it. The form
+    // stays filled and shows "try again" (profile/create page).
+    if (answer.status === null) {
+      await reportWebServerError(new Error('Profile create got no answer from the videos API'), {
+        route: 'profile:create',
+        extra: { stage: 'api_request' },
+      });
+    }
   }
 
   return result;

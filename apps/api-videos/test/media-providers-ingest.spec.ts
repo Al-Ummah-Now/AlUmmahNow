@@ -241,6 +241,52 @@ describe('R2-only upload through our own TUS target', () => {
 		assert.equal((await t.patch(id, CHUNK)).status, 204);
 	});
 
+	it('a lost connection to the upload gate answers retry-later, never an unhandled 500 (#2201)', async () => {
+		const e = env();
+		const gate = new TusUploadGate({ waitUntil() {} } as DurableObjectState, e);
+		let lose = 0;
+		const calls: string[] = [];
+		const flaky = {
+			fetch: (request: Request) => {
+				calls.push(request.method);
+				if (lose > 0) {
+					lose--;
+					return Promise.reject(new Error('Network connection lost.'));
+				}
+				return gate.fetch(request);
+			},
+		};
+		Object.assign(e, { TUS_UPLOAD_GATE: { idFromName: (id: string) => id, get: () => flaky } });
+		const t = await r2Upload(e);
+		const created = await t.post();
+		assert.equal(created.status, 201, await created.clone().text());
+		const id = created.headers.get('Location')!.split('/').pop()!;
+
+		// PATCH: the body is spent, so no second call; tus-js-client retries on the 503
+		lose = 1;
+		const patched = await t.patch(id, 0);
+		assert.equal(patched.status, 503);
+		assert.equal(patched.headers.get('Retry-After'), '5');
+		assert.equal(patched.headers.get('Tus-Resumable'), '1.0.0');
+		assert.deepEqual(calls, ['PATCH']);
+
+		// HEAD: asked again once, and the second try answers the offset
+		calls.length = 0;
+		lose = 1;
+		const head = await t.head(id);
+		assert.equal(head.status, 200);
+		assert.equal(head.headers.get('Upload-Offset'), '0');
+		assert.deepEqual(calls, ['HEAD', 'HEAD']);
+
+		// HEAD lost twice: 423, the one status tus-js-client retries on HEAD without starting over
+		calls.length = 0;
+		lose = 2;
+		assert.equal((await t.head(id)).status, 423);
+
+		// The client's retry of the chunk lands
+		assert.equal((await t.patch(id, 0)).status, 204);
+	});
+
 	it('upload → original kept → transcode queued, and Bunny never hears of it', async () => {
 		const e = env();
 		const t = await r2Upload(e);
