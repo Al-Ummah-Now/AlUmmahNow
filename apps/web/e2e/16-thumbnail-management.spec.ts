@@ -275,7 +275,7 @@ test.describe('Thumbnail Management - Accessibility', () => {
     const live = page.getByTestId('thumbnail-current-selection');
     await expect(live).toHaveAttribute('aria-live', 'polite');
     await page.getByTestId('thumbnail-auto-option').first().click();
-    await expect(live).toContainText('#1');
+    await expect(live).toContainText('Auto-generated thumbnail 1');
   });
 });
 
