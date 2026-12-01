@@ -166,6 +166,31 @@ describe('R2 dual write', () => {
 		assert.equal((await applyJobEvent(env, undefined, ev(job, { type: 'failed', final: true, error: 'x' }))).applied, false);
 	});
 
+	it('a transient R2 put error is retried, not answered 500 (production 2026-12-01: put 10001/10043)', async () => {
+		const { env, raw, videos } = setup({ isPublic: false });
+		await enqueueTranscode(env, ID, 'upload');
+		const job = raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage;
+		const put = videos.put.bind(videos);
+		let failures = 2;
+		(videos as unknown as { put: typeof put }).put = (async (...args: Parameters<typeof put>) => {
+			if (failures > 0) {
+				failures--;
+				throw new Error(failures ? 'put: We encountered an internal error. Please try again. (10001)' : 'put: Please look at https://www.cloudflarestatus.com for issues or contact customer support. (10043)');
+			}
+			return put(...args);
+		}) as typeof put;
+		const app = createMediaInternalRouter();
+		const res = await app.request('/events', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ev(job, { type: 'started' })) }, env as never, { waitUntil() {}, passThroughOnException() {} } as never);
+		assert.equal(res.status, 200);
+		assert.equal(failures, 0);
+		assert.equal(videos.read(ID).r2.status, 'transcoding');
+
+		// Still failing after the retries: thrown (the sender keeps the event and resends it), never a silent success
+		failures = 10;
+		await assert.rejects(applyJobEvent(env, undefined, ev(job, { type: 'ready', result: RESULT })), /10043|10001/);
+		assert.equal(videos.read(ID).r2.status, 'transcoding');
+	});
+
 	it('gives the owner the R2 state and a signed play URL whatever the delivery switch says (#960)', async () => {
 		const { env, raw, videos } = setup({ isPublic: false });
 		assert.equal(await ownerR2View(env, videos.read(ID)), undefined);

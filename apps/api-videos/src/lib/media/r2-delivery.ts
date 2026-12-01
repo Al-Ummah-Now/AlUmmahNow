@@ -764,7 +764,9 @@ export async function applyJobEvent(
 		refreshR2Provider(video);
 		video.dateModified = new Date().toISOString();
 		return true;
-	});
+		// An event applied twice is a no-op (stale, "already ready/failed", the same progress), so a put that
+		// failed transiently is retried here instead of failing the event (production 2026-12-01: R2 10001/10043 → 500)
+	}, { retryTransientWrites: true });
 	if (!saved) return { applied: false, why: 'video not found' };
 	if (ev.type === 'ready' && (!why || why === 'already ready') && (saved as SoleCopyVideo).uploadStatus === 'ready') {
 		const { resumeImportAttachments } = await import('../admin/importAttach');
