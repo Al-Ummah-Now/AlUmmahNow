@@ -17,10 +17,15 @@ function recordingDb() {
   return { sql, db: { prepare: stmt, batch: async (list: unknown[]) => list.map(() => ({ meta: { changes: 0 } })) } };
 }
 
-async function runCron(cron: string) {
+// A fixed clock: the 5-minute cron also runs the hourly jobs in the first five minutes of each UTC hour, so Date.now()
+// made this test fail whenever CI happened to run at hh:00-hh:04.
+const HALF_PAST = Date.parse('2026-12-01T10:30:00Z');
+const TOP_OF_HOUR = Date.parse('2026-12-01T10:00:00Z');
+
+async function runCron(cron: string, scheduledTime = HALF_PAST) {
   const { sql, db } = recordingDb();
   const pending: Promise<unknown>[] = [];
-  await worker.scheduled({ cron, scheduledTime: Date.now() } as never, { REPORTS_DB: db } as never, { waitUntil: (p: Promise<unknown>) => void pending.push(p) } as never);
+  await worker.scheduled({ cron, scheduledTime } as never, { REPORTS_DB: db } as never, { waitUntil: (p: Promise<unknown>) => void pending.push(p) } as never);
   await Promise.all(pending);
   return sql.join('\n');
 }
@@ -36,5 +41,11 @@ describe('cron dispatch', () => {
     const sql = await runCron('*/5 * * * *');
     assert.match(sql, /auth_moderation_requests/);
     assert.doesNotMatch(sql, /error_/);
+  });
+
+  it('the 5-minute tick at the top of the hour also runs the needs-action sweep', async () => {
+    const sql = await runCron('*/5 * * * *', TOP_OF_HOUR);
+    assert.match(sql, /auth_moderation_requests/);
+    assert.match(sql, /error_actions/);
   });
 });
