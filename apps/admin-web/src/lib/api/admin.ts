@@ -318,8 +318,8 @@ export async function listProcessingVideos(params: { status?: string; channelId?
   return fetchAdmin<ProcessingVideosResponse>(`/api/processing/videos${suffix}`);
 }
 
-export async function getProcessingErrors(): Promise<ProcessingErrorsResponse> {
-  return fetchAdmin<ProcessingErrorsResponse>('/api/processing/errors');
+export async function getProcessingErrors(limit: number, deadLetterOffset: number): Promise<ProcessingErrorsResponse> {
+  return fetchAdmin<ProcessingErrorsResponse>(`/api/processing/errors?limit=${limit}&deadLetterOffset=${deadLetterOffset}`);
 }
 
 /** dryRun (default) previews what a sync would change; apply queues each video's check. */

@@ -128,6 +128,8 @@ class Stopped extends Error {}
 const withoutDeepl = (env: CaptionTranslateEnv): TranslatorEnv => ({ ...env, AI_KEY_DEEPL: '' });
 class Retryable extends Error {}
 
+class TranslationQualityError extends ProviderError {}
+
 async function secret(value: ErrorReporterEnv['INTERNAL_API_KEY']): Promise<string> {
   const v = value as string | { get(): Promise<string> } | undefined;
   return typeof v === 'string' ? v : ((await v?.get()) ?? '');
@@ -330,9 +332,9 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
     for (const id of result.reviewCueIds) reviewCueIds.add(id);
     // Allow isolated failures even on short tracks. For longer tracks, a fifth of the speech
     // cues is the limit. Quran-only cues bypass translation and do not dilute that share.
-    const reviewLimit = Math.max(1, Math.min(3, Math.floor(masked.length / 2)), Math.floor(masked.length / 5));
+    const reviewLimit = Math.max(1, Math.floor(masked.length / 5));
     if (reviewCueIds.size > reviewLimit) {
-      throw new ProviderError(`translation failed its checks for ${reviewCueIds.size} of ${masked.length} speech cues (limit ${reviewLimit})`, true);
+      throw new TranslationQualityError(`translation failed its checks for ${reviewCueIds.size} of ${masked.length} speech cues (limit ${reviewLimit})`, true);
     }
     const next: PartialOutput = {
       jobId: p.jobId,
@@ -423,17 +425,6 @@ export async function processCaptionTranslateMessages(messages: CaptionTranslate
       } else if (outcome.status === 'ready') {
         const { linesNeedingReview } = outcome;
         await report(env, p.jobId, 'finish', { outcome: 'ready', minutesUsed: 0, ...(linesNeedingReview ? { linesNeedingReview } : {}) });
-        if (linesNeedingReview) {
-          reportNeedsAction('processor', env, ctx, {
-            key: `caption-translation-review:${p.jobId}`,
-            source: 'queue',
-            title: linesNeedingReview === 1 ? '1 line needs review' : `${linesNeedingReview} lines need review`,
-            message: 'The caption translation draft is ready. Review the flagged lines in Studio.',
-            itemType: 'video',
-            itemId: p.videoId,
-            extra: { jobId: p.jobId, to: p.language, linesNeedingReview },
-          });
-        }
         await clearWork(env, p.jobId).catch(() => undefined);
         logger.job({ job: 'caption-translate', outcome: 'ok', jobId: p.jobId, videoId: p.videoId, from: p.sourceLanguage, to: p.language, source: p.source ?? 'draft', cues: outcome.cues, linesNeedingReview, durationMs: Date.now() - startedAt });
       } else if (outcome.status === 'failed') {
@@ -468,7 +459,7 @@ export async function processCaptionTranslateMessages(messages: CaptionTranslate
       reportNeedsAction('processor', env, ctx, {
         key: captionJobNeedsActionKey(p.jobId),
         source: 'queue',
-        title: 'Caption translation failed',
+        title: error instanceof TranslationQualityError ? 'Caption translation failed quality checks' : 'Caption translation failed',
         message: reason.slice(0, 500),
         itemType: 'video',
         itemId: p.videoId,

@@ -14,6 +14,61 @@ import { CLIENT_SURFACES, DEVICE_CLASSES } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 
+import { fetchAdminResponse } from '../src/lib/api/response';
+import { loadErrorsSection } from '../src/app/(protected)/errors/load-section';
+import { logger } from '../src/lib/logger';
+
+describe('Errors page partial results', () => {
+  it('keeps other sections available when an upstream response dies mid-read', async (t) => {
+    const log = t.mock.method(logger, 'error', () => {});
+    const warn = t.mock.method(logger, 'warn', () => {});
+    let reads = 0;
+    const failure = new TypeError('Error in input stream');
+    const interrupted = () => new Response(new ReadableStream({
+      pull(stream) {
+        if (reads++ % 2 === 0) stream.enqueue(new TextEncoder().encode('{"success":true,"result":'));
+        else stream.error(failure);
+      },
+    }), { headers: { 'cf-ray': 'test-ray' } });
+    const [processing, groups] = await Promise.all([
+      loadErrorsSection('processing failures', () => fetchAdminResponse(async () => interrupted(), '/api/processing/errors?limit=25', 'GET', 'test-request')),
+      loadErrorsSection('error groups', async () => ({ groups: ['group-1'], total: 1 })),
+    ]);
+    assert.equal(reads, 4);
+    assert.equal(processing, null);
+    assert.deepEqual(groups, { groups: ['group-1'], total: 1 });
+    assert.equal(log.mock.callCount(), 2);
+    assert.deepEqual(warn.mock.calls[0].arguments, [
+      '[API Error] Could not read response body',
+      { requestId: 'test-request', endpoint: '/api/processing/errors', method: 'GET', status: 200, ray: 'test-ray', attempt: 1, error: failure.message },
+    ]);
+  });
+
+  it('retries an interrupted GET once and never replays a mutation or retries an HTTP response', async (t) => {
+    t.mock.method(logger, 'warn', () => {});
+    t.mock.method(logger, 'error', () => {});
+    const run = (method: string, recovery: Response) => {
+      const fetchResponse = t.mock.fn(async (retry: boolean) => {
+        if (!retry) throw new TypeError('Network connection lost.');
+        return recovery;
+      });
+      const result = fetchAdminResponse(fetchResponse, '/api/errors/groups', method, 'test-request');
+      return { result, fetchResponse };
+    };
+    const get = run('GET', new Response('{}'));
+    assert.equal((await get.result).text, '{}');
+    assert.deepEqual(get.fetchResponse.mock.calls.map((call) => call.arguments), [[false], [true]]);
+
+    const post = run('POST', new Response('{}'));
+    await assert.rejects(post.result, { status: 503 });
+    assert.equal(post.fetchResponse.mock.callCount(), 1);
+
+    const refused = t.mock.fn(async () => new Response('{"success":false}', { status: 503 }));
+    assert.equal((await fetchAdminResponse(refused, '/api/errors/groups', 'GET', 'test-request')).response.status, 503);
+    assert.equal(refused.mock.callCount(), 1);
+  });
+});
+
 const ARABIC = /[؀-ۿ]/;
 
 describe('errors access (mirrors admin-api errors:read / errors:manage)', () => {
@@ -58,6 +113,14 @@ describe('errors list filters → admin-api query string', () => {
     assert.equal(new URLSearchParams(errorGroupsQuery(f)).get('needsAction'), '1');
     assert.equal(errorsHref(f), '/errors?tab=needs-action&sort=count');
     assert.equal(errorsHref({ ...f, needsAction: false, sort: 'last_seen', page: 1 }), '/errors');
+  });
+
+  it('keeps the dead-letter page separate from the error group page and filters', () => {
+    const f = parseErrorFilters({ tab: 'needs-action', app: 'processor', page: '2', deadLetterPage: '3' });
+    assert.equal(f.deadLetterPage, 3);
+    assert.equal(new URLSearchParams(errorGroupsQuery(f)).get('offset'), '25');
+    assert.equal(errorsHref(f), '/errors?tab=needs-action&app=processor&page=2&deadLetterPage=3');
+    assert.equal(parseErrorFilters({ deadLetterPage: '-1' }).deadLetterPage, 1);
   });
 
   it('filters by request origin (known surfaces only)', () => {

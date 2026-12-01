@@ -13,6 +13,7 @@ import { getMediaQoeLive } from '@/lib/api/admin';
 import type { QoeLiveData } from '@/lib/api/types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
+import { SectionLoadError } from '@/components/SectionLoadError';
 import { cardClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { useAdminLive } from '@/lib/live/useAdminLive';
@@ -128,7 +129,7 @@ export function LiveQoe({ initial }: { initial: QoeLiveData | null }) {
           {stale && <p role="status" className="mt-1 text-sm text-warning-fg">{t('mediaDelivery.liveStale')}</p>}
         </>
       ) : (
-        <p className="text-sm text-fg-muted" data-testid="delivery-qoe-unavailable">{t('mediaDelivery.qoeUnavailable')}</p>
+        <SectionLoadError testId="delivery-qoe-unavailable" message={t('mediaDelivery.qoeUnavailable')} retry={t('common.retry')} retryAction={refresh} />
       )}
     </section>
   );

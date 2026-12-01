@@ -34,6 +34,10 @@ on:
       - scripts/ops/restricted.ts
       - scripts/ops/__tests__/**
       - .github/workflows/prod-errors.yml
+      ref:
+        description: "Optional error reference (ERR-XXXX-XXXX). Lookup details go only in the sealed report."
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -70,9 +74,10 @@ jobs:
           ENV_NAME: ${{ inputs.env }}
           HOURS: ${{ inputs.hours }}
           PATHS: ${{ inputs.paths }}
+          REFERENCE: ${{ inputs.ref }}
         run: |
           set -o pipefail
-          node --experimental-strip-types --no-warnings scripts/ops/prod-errors.ts --env "$ENV_NAME" --hours "$HOURS" --paths "$PATHS" --sealed report.sealed.json | tee "$GITHUB_STEP_SUMMARY"
+          node --experimental-strip-types --no-warnings scripts/ops/prod-errors.ts --env "$ENV_NAME" --hours "$HOURS" --paths "$PATHS" --ref "$REFERENCE" --sealed report.sealed.json | tee "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
         with:

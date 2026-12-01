@@ -259,10 +259,13 @@ export interface ProcessingErrorsResponse {
   /** True when the candidate scan hit its cap before finishing */
   truncated?: boolean;
   deadLetters: ProcessingDeadLetter[];
+  moreDeadLetters?: boolean;
+  deadLettersUnavailable?: boolean;
+  erasureDeadLettersUnavailable?: boolean;
   /** Absent from older api-videos builds */
   erasureDeadLetters?: ErasureDeadLetter[];
   /** Thumbnail aspect repair runs that failed after their retries */
-  thumbnailRuns?: ThumbnailRun[];
+  thumbnailRuns?: Pick<ThumbnailRun, 'id' | 'params' | 'attempts' | 'lastError' | 'updatedAt' | 'finishedAt'>[];
   /** Videos the latest every-video thumbnail check flagged and not fixed since (absent from older builds) */
   thumbnailFlagged?: ThumbnailFlagged | null;
   /** Ownership index short of the objects in R2 (admin lists miss content), per kind (absent from older builds) */

@@ -40,10 +40,10 @@ describe('erasure dead letters', () => {
 				},
 			}),
 		} as unknown as D1Database;
-		const out = await readErasureDeadLetters(db, 20);
+		const out = await readErasureDeadLetters(db, 21, 20);
 		assert.equal(out.length, 1);
 		assert.match(sql, /replayed_at IS NULL AND type_name IN \(\?, \?\)/);
-		assert.match(sql, /ORDER BY received_at DESC LIMIT \?/);
-		assert.deepEqual(args, ['UserDataErased', 'ContactDataErase', 20]);
+		assert.match(sql, /ORDER BY received_at DESC, id DESC LIMIT \? OFFSET \?/);
+		assert.deepEqual(args, ['UserDataErased', 'ContactDataErase', 21, 20]);
 	});
 });

@@ -3,6 +3,7 @@ import type { ErrorSort } from '@/lib/api/error-groups-types';
 
 export const ERROR_SORTS: ErrorSort[] = ['last_seen', 'count', 'users'];
 export const ERRORS_PAGE_SIZE = 25;
+export const DEAD_LETTERS_PAGE_SIZE = 25;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ENVIRONMENT = /^[a-z0-9-]{1,30}$/;
 const RELEASE = /^[A-Za-z0-9._-]{1,80}$/;
@@ -21,6 +22,7 @@ export interface ErrorListFilters {
   /** The "Needs action" tab: groups with open needs-action items */
   needsAction: boolean;
   page: number;
+  deadLetterPage: number;
 }
 
 /** Untrusted query string → filters admin-api accepts (unknown values are dropped). */
@@ -36,6 +38,7 @@ export function parseErrorFilters(params: Record<string, string | string[] | und
   const q = first(params.q)?.trim().slice(0, 200);
   const sort = first(params.sort);
   const page = Number.parseInt(first(params.page) ?? '1', 10);
+  const deadLetterPage = Number(first(params.deadLetterPage) ?? '1');
   return {
     app: (ERROR_APPS as readonly string[]).includes(app ?? '') ? (app as ErrorApp) : undefined,
     environment: environment && ENVIRONMENT.test(environment) ? environment : undefined,
@@ -48,6 +51,7 @@ export function parseErrorFilters(params: Record<string, string | string[] | und
     sort: ERROR_SORTS.includes(sort as ErrorSort) ? (sort as ErrorSort) : 'last_seen',
     needsAction: first(params.tab) === 'needs-action',
     page: Number.isFinite(page) && page >= 1 ? page : 1,
+    deadLetterPage: Number.isSafeInteger(deadLetterPage) && deadLetterPage >= 1 && deadLetterPage <= 4001 ? deadLetterPage : 1,
   };
 }
 
@@ -75,6 +79,7 @@ export function errorsHref(f: Partial<ErrorListFilters>): string {
   }
   if (f.sort && f.sort !== 'last_seen') search.set('sort', f.sort);
   if (f.page && f.page > 1) search.set('page', String(f.page));
+  if (f.deadLetterPage && f.deadLetterPage > 1) search.set('deadLetterPage', String(f.deadLetterPage));
   const query = search.toString();
   return query ? `/errors?${query}` : '/errors';
 }

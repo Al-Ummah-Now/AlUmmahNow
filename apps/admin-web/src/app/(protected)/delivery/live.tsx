@@ -6,6 +6,7 @@
 import type { MediaLive } from '@/lib/api/types';
 import type { Translator } from '@/i18n/translate';
 import Link from '@/components/AppLink';
+import { SectionLoadError } from '@/components/SectionLoadError';
 import { cardClass, linkClass } from '@/components/ui';
 
 import { deliveryFormats } from './format';
@@ -21,6 +22,7 @@ export interface LiveFiguresProps {
   stale?: boolean;
   /** Where the max concurrent transcodes setting is changed (admins only; absent for moderators) */
   settingsHref?: string;
+  retryAction: () => Promise<void>;
 }
 
 function Figure({ label, value, testId, note, link }: { label: string; value: string; testId: string; note?: { text: string; testId: string }; link?: { href: string; text: string } }) {
@@ -56,7 +58,7 @@ function StartTimes({ live, t, locale }: { live: MediaLive; t: Translator; local
   return <p className="mt-3 text-sm text-fg" data-testid="delivery-live-start">{parts.join(t('common.sep'))}</p>;
 }
 
-export function LiveFigures({ live, t, locale, stale = false, settingsHref }: LiveFiguresProps) {
+export function LiveFigures({ live, t, locale, stale = false, settingsHref, retryAction }: LiveFiguresProps) {
   const f = deliveryFormats(locale);
   const updated = live ? new Date(live.at) : null;
   return (
@@ -103,7 +105,7 @@ export function LiveFigures({ live, t, locale, stale = false, settingsHref }: Li
           </p>
         </>
       ) : (
-        <p className="text-fg-muted" data-testid="delivery-live-unavailable">{t('mediaDelivery.liveUnavailable')}</p>
+        <SectionLoadError testId="delivery-live-unavailable" message={t('mediaDelivery.liveUnavailable')} retry={t('common.retry')} retryAction={retryAction} />
       )}
     </section>
   );

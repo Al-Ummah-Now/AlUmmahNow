@@ -79,5 +79,5 @@ export function LiveTranscodes({ initial, settingsHref }: { initial: MediaLive |
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [refresh, socketLive]);
 
-  return <LiveFigures live={live} t={t} locale={locale} stale={stale} settingsHref={settingsHref} />;
+  return <LiveFigures live={live} t={t} locale={locale} stale={stale} settingsHref={settingsHref} retryAction={refresh} />;
 }

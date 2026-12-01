@@ -7,6 +7,7 @@ import { canManageMedia, canReadMedia, isSuperAdmin } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
 import type { MessageKey } from '@/i18n/translate';
 import { ErrorAlert, cardClass, fieldClass, linkClass, secondaryButtonClass } from '@/components/ui';
+import { SectionLoadError } from '@/components/SectionLoadError';
 import { logger } from '@/lib/logger';
 import { tryVideoFailures } from '@/lib/api/failures';
 import { failureIds } from '@/lib/video-failure';
@@ -107,13 +108,9 @@ export default async function DeliveryComparisonPage({ searchParams }: PageProps
         </Link>
       </div>
 
-      {summary && (
-        <>
-          {/* "N of <setting>"; the setting itself is on Video providers → Cloudflare R2 settings */}
-          <LiveTranscodes initial={summary.live ?? null} settingsHref={`/media-providers#${R2_SETTINGS_ID}`} />
-          <LiveQoe initial={qoeLive} />
-        </>
-      )}
+      {/* "N of <setting>"; the setting itself is on Video providers → Cloudflare R2 settings */}
+      <LiveTranscodes initial={summary?.live ?? null} settingsHref={`/media-providers#${R2_SETTINGS_ID}`} />
+      <LiveQoe initial={qoeLive} />
 
       <TranscodeTroubleshooting initial={troubleshoot} canSetToken={isSuperAdmin(session?.user.role)} focusVideo={focusVideo} failures={known} />
 
@@ -148,7 +145,7 @@ export default async function DeliveryComparisonPage({ searchParams }: PageProps
           <CostSection summary={summary} t={t} locale={locale} budgetUsd={budgetUsd} />
         </>
       ) : (
-        <div className="mb-6"><ErrorAlert testId="delivery-summary-error">{t('mediaDelivery.summaryFailed')}</ErrorAlert></div>
+        <SectionLoadError testId="delivery-summary-error" message={t('mediaDelivery.summaryFailed')} retry={t('common.retry')} />
       )}
 
       <section aria-labelledby="delivery-jobs-title" data-testid="delivery-jobs-section">
@@ -167,7 +164,7 @@ export default async function DeliveryComparisonPage({ searchParams }: PageProps
             <button type="submit" className={secondaryButtonClass}>{t('mediaDelivery.apply')}</button>
           </form>
         </div>
-        {!jobs && <ErrorAlert testId="delivery-jobs-error">{t('mediaDelivery.jobsLoadFailed')}</ErrorAlert>}
+        {!jobs && <SectionLoadError testId="delivery-jobs-error" message={t('mediaDelivery.jobsLoadFailed')} retry={t('common.retry')} />}
         {jobs && jobs.length === 0 && <div className={`${cardClass} text-center text-fg-muted`} data-testid="delivery-jobs-empty">{t('mediaDelivery.jobsEmpty')}</div>}
         {jobs && jobs.length > 0 && <JobsTable jobs={jobs} failures={failures} />}
       </section>

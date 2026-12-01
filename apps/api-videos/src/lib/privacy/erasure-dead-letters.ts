@@ -44,14 +44,14 @@ export function toErasureDeadLetter(row: DeadLetterRow): ErasureDeadLetter {
 }
 
 /** Not yet replayed erasure dead letters, newest first. */
-export async function readErasureDeadLetters(db: D1Database, limit: number): Promise<ErasureDeadLetter[]> {
+export async function readErasureDeadLetters(db: D1Database, limit: number, offset = 0): Promise<ErasureDeadLetter[]> {
 	const { results } = await db
 		.prepare(
 			`SELECT id, type_name, attempts, failure_reason, body_json, received_at FROM dead_letters
 			 WHERE replayed_at IS NULL AND type_name IN (${ERASURE_TYPE_NAMES.map(() => '?').join(', ')})
-			 ORDER BY received_at DESC LIMIT ?`,
+			 ORDER BY received_at DESC, id DESC LIMIT ? OFFSET ?`,
 		)
-		.bind(...ERASURE_TYPE_NAMES, limit)
+		.bind(...ERASURE_TYPE_NAMES, limit, offset)
 		.all<DeadLetterRow>();
 	return (results ?? []).map(toErasureDeadLetter);
 }

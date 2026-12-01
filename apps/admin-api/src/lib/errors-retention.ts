@@ -3,7 +3,7 @@
  * and hourly counts older than 30 days (lib/errors-store.ts pruneErrorData),
  * and private source maps in R2 older than 90 days.
  */
-import { pruneErrorData } from './errors-store';
+import { pruneErrorData, retireCaptionReviewActions } from './errors-store';
 import { logger } from './logger';
 import type { D1Database } from './types';
 
@@ -35,9 +35,10 @@ export async function pruneSourceMaps(bucket: ListableBucket | undefined, now: D
 
 export async function runErrorRetention(env: { REPORTS_DB: D1Database; SOURCEMAPS?: ListableBucket }, now = new Date()): Promise<void> {
   try {
+    const retiredCaptionReviews = await retireCaptionReviewActions(env.REPORTS_DB, now);
     const d1 = await pruneErrorData(env.REPORTS_DB, now);
     const maps = await pruneSourceMaps(env.SOURCEMAPS, now);
-    logger.info('[Errors] Retention done', { ...d1, sourceMaps: maps });
+    logger.info('[Errors] Retention done', { ...d1, sourceMaps: maps, retiredCaptionReviews });
   } catch (error) {
     logger.error('[Errors] Retention failed', { error: error instanceof Error ? error.message : String(error) });
   }
