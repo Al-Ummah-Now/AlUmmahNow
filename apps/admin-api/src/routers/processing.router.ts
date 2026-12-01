@@ -183,7 +183,7 @@ app.post('/retry', async (c) => {
 app.post('/retry-all', async (c) => {
   const input = await body(c);
   const filter = typeof input.filter === 'string' && RETRY_ALL_FILTERS.has(input.filter) ? input.filter : null;
-  if (!filter) return c.json({ success: false, code: 'bad_request', error: 'filter must be one of the Processing filters' }, 400);
+  if (!filter) return apiError(c, 400, 'bad_request', { error: 'filter must be one of the Processing filters' });
   const result = await audited(c, ['retry-all'], 'retry_all', { filter }, () => callProcessing(c.env, '/retry-all', { method: 'POST', json: { filter, actorId: actorOf(c) } }));
   return c.json({ success: true, result }, 202);
 });
