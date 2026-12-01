@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTranslator } from '../src/i18n/translate';
 import ar from '../src/i18n/messages/ar';
+import en from '../src/i18n/messages/en';
 import { resolutionLabel, resolutionsLabel } from '../src/lib/resolution-label';
 
 const t = { en: createTranslator('en'), ar: createTranslator('ar') };
@@ -19,9 +20,12 @@ describe('resolutions', () => {
 });
 
 describe('the Arabic of the media pages', () => {
-  it('Bunny takes a masculine verb, and Processing health has one name', () => {
+  it('Bunny takes a masculine verb, and the Processing page has one name', () => {
     const text = JSON.stringify(ar);
     assert.doesNotMatch(text, /(تُبلغ عنه|رفضت|لم تنتهِ) Bunny/);
     assert.doesNotMatch(text, /صحة المعالجة/);
+    // The page is «المعالجة» ("Processing"); «حالة المعالجة» is only the processing status of a video
+    assert.doesNotMatch(text, /في حالة المعالجة/);
+    assert.doesNotMatch(JSON.stringify(en), /Processing health/);
   });
 });
