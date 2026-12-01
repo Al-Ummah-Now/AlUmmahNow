@@ -17,6 +17,7 @@ import {
   logApiAuth
 } from "./logger";
 import { reportError } from "@/lib/errors/reporter";
+import { isTransientStorageError } from "@al-ummah/shared-types";
 import { apiSegment, sanitizeHeaderValue } from "@/lib/security/safe-input";
 export { apiSegment };
 
@@ -47,6 +48,37 @@ export interface ApiRequestOptions {
   timeoutMs?: number;
   /** Receives the status and body of an error response, for callers that explain it */
   onFailure?: (status: number, body: string) => void;
+  /**
+   * Retry a request that got no answer because of a transient network error ("Network connection
+   * lost."). A GET always is; set it for a write the API treats as idempotent.
+   */
+  retryNetworkErrors?: boolean;
+}
+
+/** Waits before the 2nd and 3rd try of a request that lost its connection (#2201). */
+export const NETWORK_RETRY_DELAYS_MS = [250, 750] as const;
+
+/**
+ * A fetch that failed before any answer with a transient network error (the Workers runtime's
+ * "Network connection lost.", a reset connection). A timeout or an abort is not retried: the caller
+ * set that limit. A browser's "Failed to fetch" is a TypeError and is not retried here either.
+ */
+export function isTransientNetworkError(error: unknown): boolean {
+  if (!(error instanceof Error) || error.name === 'AbortError' || error.name === 'TimeoutError') return false;
+  return isTransientStorageError(error);
+}
+
+async function fetchRetryingNetworkErrors(url: string, init: RequestInit, timeoutMs: number | undefined, retry: boolean, functionName: string): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      // A fresh timeout per try: a retry must not inherit the first try's clock
+      return await fetch(url, { ...init, ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}) });
+    } catch (error) {
+      if (!retry || attempt >= NETWORK_RETRY_DELAYS_MS.length || !isTransientNetworkError(error)) throw error;
+      logApiStep({ functionName, step: `network error, retrying (${attempt + 1}/${NETWORK_RETRY_DELAYS_MS.length})` });
+      await new Promise((resolve) => setTimeout(resolve, NETWORK_RETRY_DELAYS_MS[attempt]));
+    }
+  }
 }
 
 export interface AuthContext {
@@ -124,14 +156,14 @@ async function sendApiRequest<T>(
     const fetchOptions: RequestInit = {
       method,
       headers: requestHeaders,
-      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     };
 
     if (body) {
       fetchOptions.body = JSON.stringify(body);
     }
 
-    const response = await fetch(url, fetchOptions);
+    const retry = options.retryNetworkErrors ?? (method === 'GET');
+    const response = await fetchRetryingNetworkErrors(url, fetchOptions, timeoutMs, retry, functionName);
 
     // Log response
     logApiResponse({

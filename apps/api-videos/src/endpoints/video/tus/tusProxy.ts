@@ -17,7 +17,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { configureLogging } from '@al-ummah/logger';
-import { can, requestIdOf } from '@al-ummah/shared-types';
+import { can, isTransientStorageError, requestIdOf } from '@al-ummah/shared-types';
 import { roleOnRecord } from '../../../lib/channelAccess';
 import { markExpectedRetry } from '../../../middleware/logging';
 import { getAuthContext } from '../../../middleware/auth';
@@ -207,7 +207,7 @@ export class TusProxy {
   }
 
   /** 503 + Retry-After: tus-js-client retries PATCH/POST on any 5xx. */
-  private retryLater(message: string, expected = false): Response {
+  retryLater(message: string, expected = false): Response {
     return new Response(JSON.stringify({ error: message, retryable: true }), {
       status: 503,
       headers: {
@@ -225,7 +225,7 @@ export class TusProxy {
    * answer as "upload gone" and creates a NEW upload from byte 0; a 423 is the
    * one status it retries (same upload URL, same offset).
    */
-  private headRetryLater(): Response {
+  headRetryLater(): Response {
     return new Response(null, {
       status: 423,
       headers: {
@@ -1021,6 +1021,9 @@ export class TusUploadGate {
   }
 }
 
+/** Wait before asking the gate again after a lost connection (HEAD only: it has no body to resend). */
+export const GATE_HEAD_RETRY_DELAYS_MS = [200] as const;
+
 function gatedUpload(c: Context, uploadId: string, userId: string | undefined): Promise<Response> | undefined {
   const gate = c.env.TUS_UPLOAD_GATE as DurableObjectNamespace | undefined;
   const uploadKey = parseTusUploadId(uploadId)?.sessionId;
@@ -1029,7 +1032,38 @@ function gatedUpload(c: Context, uploadId: string, userId: string | undefined): 
   const headers = new Headers(c.req.raw.headers);
   headers.delete('Authorization');
   headers.set(TUS_GATE_USER, userId);
-  return gate.get(gate.idFromName(uploadKey)).fetch(new Request(c.req.raw, { headers }));
+  return callGate(c, gate, uploadKey, uploadId, headers);
+}
+
+/**
+ * The call into the upload's gate object. When the connection to it is lost ("Network connection
+ * lost.", the object reset by a deploy) the call threw out of the route as an unhandled 500 (#2201).
+ * A HEAD is asked again once; a PATCH's body is already spent, so it answers 503 + Retry-After and
+ * tus-js-client sends the chunk again after a HEAD, like every other transient path (#868).
+ */
+async function callGate(c: Context, gate: DurableObjectNamespace, uploadKey: string, uploadId: string, headers: Headers): Promise<Response> {
+  const method = c.req.method;
+  const retries = method === 'HEAD' ? GATE_HEAD_RETRY_DELAYS_MS : [];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await gate.get(gate.idFromName(uploadKey)).fetch(new Request(c.req.raw, { headers }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const transient = isTransientStorageError(error) || (error as { retryable?: unknown } | null)?.retryable === true;
+      if (transient && attempt < retries.length) {
+        await new Promise((resolve) => setTimeout(resolve, retries[attempt]));
+        continue;
+      }
+      // Not a lost connection: a real fault the Errors page must show (the client still retries)
+      if (!transient) logger.error('[TUS Proxy] Upload gate call failed', { uploadId, method, error: message });
+      else {
+        markExpectedRetry(c);
+        logger.warn('[TUS Proxy] Upload gate unreachable; client retries', { uploadId, method, attempts: attempt + 1, error: message });
+      }
+      const proxy = new TusProxy(c.env, undefined);
+      return method === 'HEAD' ? proxy.headRetryLater() : proxy.retryLater('Upload service unreachable, retry', transient);
+    }
+  }
 }
 
 /** Create the Hono router for TUS endpoints. */
