@@ -2725,7 +2725,7 @@ const ar: Messages = {
     bunnyFailedReason: 'فشل: {reason}',
     bunnyResolutions: 'دقات Bunny',
     bunnyOverall: 'الإجمالي {progress}٪',
-    bunnyNoCopy: 'لا توجد نسخة على Bunny. هذا المرئي على Cloudflare R2 فقط.',
+    bunnyNoCopy: 'لا توجد نسخة على Bunny. هذا المرئي على Cloudflare\u00a0R2 فقط.',
     bunnyUnavailable: 'الحالة المباشرة من Bunny غير متاحة.',
     detailsTitle: 'التفاصيل',
     duration: 'المدة',
