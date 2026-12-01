@@ -360,9 +360,47 @@ export const STATUS_SQL = {
 	noJob: `SELECT ${VIDEO_JOB_COLS} FROM ${VIDEOS} AND v.upload_status IN ('initiated', 'uploading', 'processing') AND j.video_id IS NULL AND v.created_at < (strftime('%s', 'now') - 21600) * 1000 ORDER BY v.created_at DESC LIMIT 300`,
 	/** The upload failed; Studio's tab says otherwise */
 	uploadFailedShownOtherwise: `SELECT ${VIDEO_JOB_COLS} FROM ${VIDEOS} AND v.upload_status = 'failed' AND COALESCE(v.studio_status, '') <> 'failed' ORDER BY v.updated_at DESC LIMIT 300`,
+	/** Every job still going, and every video that failed: their records are read too (recordFacts) */
+	active: `SELECT ${VIDEO_JOB_COLS} FROM ${VIDEOS} AND (j.status IN ('queued', 'transcoding') OR v.upload_status IN ('initiated', 'uploading', 'processing')) ORDER BY v.updated_at LIMIT 100`,
+	failed: `SELECT ${VIDEO_JOB_COLS} FROM ${VIDEOS} AND (j.status = 'failed' OR v.upload_status = 'failed' OR v.studio_status = 'failed') ORDER BY v.updated_at DESC LIMIT 100`,
 	/** Studio says processing for more than a day */
 	processingDayOld: `SELECT ${VIDEO_JOB_COLS} FROM ${VIDEOS} AND v.studio_status = 'processing' AND v.updated_at < (strftime('%s', 'now') - 86400) * 1000 ORDER BY v.updated_at LIMIT 300`,
 } as const;
+
+/** Videos' R2 bucket per environment (apps/api-videos/wrangler*.jsonc), read by key only. */
+export const VIDEOS_BUCKET: Record<EnvName, string> = { production: 'videos', stage: 'videos-stage', qa: 'videos-qa' };
+
+/** Records read at most */
+const RECORDS_MAX = 60;
+
+/**
+ * The processing state of one video record: statuses, issue, R2 job, providers and the Bunny check. No title,
+ * description, owner, channel or file name. Pure.
+ */
+export function recordFacts(v: any): Record<string, unknown> {
+	if (!v || typeof v !== 'object') return { record: v === null ? 'missing' : 'unreadable' };
+	const pick = (o: any, keys: string[]) => (o && typeof o === 'object' ? Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, typeof o[k] === 'string' ? clip(o[k], 160) : o[k]])) : o);
+	const providers = v.media?.providers && typeof v.media.providers === 'object'
+		? Object.fromEntries(Object.entries(v.media.providers).map(([k, x]) => [k, pick(x, ['status', 'error', 'readyAt'])]))
+		: undefined;
+	return {
+		uploadStatus: v.uploadStatus, processingStatus: v.processingStatus, scheduledPublishStatus: v.scheduledPublishStatus,
+		isDeleted: v.isDeleted, abandoned: v.abandoned ? true : undefined, dateCreated: v.dateCreated, dateModified: v.dateModified, playableAt: v.playableAt,
+		processingIssue: pick(v.processingIssue, ['kind', 'code', 'reason', 'at']),
+		r2: pick(v.r2, ['status', 'jobId', 'attempts', 'queuedAt', 'startedAt', 'readyAt', 'failedAt', 'error', 'sweeps']),
+		providers,
+		processingCheck: pick(v.processingCheck, ['attempt', 'startedAt', 'lastCheckedAt', 'nextCheckAt', 'finishedAt', 'outcome', 'bunnyStatus', 'bunnyProgress', 'bunnyMissing', 'restarts']),
+		processingAnnounced: v.processingAnnounced,
+		hasBunnyGuid: typeof v.bunnyGuid === 'string' || typeof v.bunnyVideoId === 'string' ? true : undefined,
+	};
+}
+
+async function readRecord(env: EnvName, id: string): Promise<Record<string, unknown>> {
+	const res = await fetch(`${API}/accounts/${account}/r2/buckets/${VIDEOS_BUCKET[env]}/objects/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${token}` } });
+	if (res.status === 404) return recordFacts(null);
+	if (!res.ok) return { record: `HTTP ${res.status}` };
+	return recordFacts(await res.json().catch(() => undefined));
+}
 
 /** The public part of the status mode: how many rows each list has. */
 const statusCounts: Partial<Record<keyof typeof STATUS_SQL, number | null>> = {};
@@ -381,10 +419,15 @@ async function statusReport(env: EnvName): Promise<void> {
 		const rows: Record<string, unknown>[] = r.body?.result?.[0]?.results ?? [];
 		statusCounts[key] = rows.length;
 		p(`- ${rows.length} rows`);
-		for (const row of rows) p(`- ${JSON.stringify(row)}`);
+		for (const row of rows) {
+			const read = key !== 'counts' && key !== 'errors' && typeof row.id === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(row.id) && recordsRead < RECORDS_MAX;
+			if (read) recordsRead++;
+			p(`- ${JSON.stringify(row)}${read ? `\n  record: ${JSON.stringify(await readRecord(env, row.id as string))}` : ''}`);
+		}
 		p();
 	}
 }
+let recordsRead = 0;
 
 async function main(): Promise<void> {
 	if (!token || !account) throw new Error('CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required');
