@@ -454,7 +454,29 @@ function kvKeys(cf: Cloudflare, path: string) {
 const expiryMarginSeconds = 120;
 const live = (key: KvKey, now = Math.floor(Date.now() / 1000)) => !key.expiration || key.expiration > now + expiryMarginSeconds;
 
-async function copyKv(source: Cloudflare, target: Cloudflare, sourceId: string, targetId: string, deadline: number) {
+/** KV takes a write only with an expiration at least 60 s ahead; a key closer than this to expiring is left to expire. */
+const writeMarginSeconds = 90;
+const expiresWithin = (key: KvKey, seconds: number, now = Math.floor(Date.now() / 1000)) => Boolean(key.expiration && key.expiration <= now + seconds);
+
+/**
+ * A key's value, or undefined once the key has expired. A namespace takes many minutes to copy, so keys listed as live
+ * expire on the way (Auth's short-lived entries). KV is eventually consistent: a key written moments ago can read as
+ * missing for up to a minute, so a 404 on a key that has not expired is retried before it fails the copy.
+ */
+export async function kvRead(cf: Cloudflare, path: string, key: KvKey, delay = sleep, attempts = 6) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await cf.kvValue(path + '/values/' + segment(key.name));
+    } catch (error) {
+      if (!/HTTP 404\b/.test(error instanceof Error ? error.message : '')) throw error;
+      if (expiresWithin(key, 5)) return undefined;
+      if (attempt === attempts - 1) throw error;
+      await delay(15_000);
+    }
+  }
+}
+
+async function copyKv(source: Cloudflare, target: Cloudflare, sourceId: string, targetId: string, deadline: number, delay = sleep) {
   const src = bindingPath(source, sourceId);
   const dst = bindingPath(target, targetId);
   const keys = (await kvKeys(source, src)).filter(key => live(key));
@@ -463,10 +485,15 @@ async function copyKv(source: Cloudflare, target: Cloudflare, sourceId: string, 
   };
   for (let offset = 0; offset < keys.length; offset += 100) {
     check();
-    const slice = keys.slice(offset, offset + 100);
+    const slice = keys.slice(offset, offset + 100).filter(key => !expiresWithin(key, writeMarginSeconds));
     const values = new Map<string, ArrayBuffer>();
-    await pool(slice, 8, async key => void values.set(key.name, await source.kvValue(src + '/values/' + segment(key.name))));
-    await target.write('PUT', dst + '/bulk', slice.map(key => ({key: key.name, value: Buffer.from(values.get(key.name)!).toString('base64'),
+    await pool(slice, 8, async key => {
+      const value = await kvRead(source, src, key, delay);
+      if (value) values.set(key.name, value);
+    });
+    const writes = slice.filter(key => values.has(key.name) && !expiresWithin(key, writeMarginSeconds));
+    if (!writes.length) continue;
+    await target.write('PUT', dst + '/bulk', writes.map(key => ({key: key.name, value: Buffer.from(values.get(key.name)!).toString('base64'),
       base64: true, expiration: key.expiration, metadata: key.metadata})));
   }
   // Verify against a fresh source listing: keys that expired meanwhile drop out on both sides.
@@ -475,11 +502,14 @@ async function copyKv(source: Cloudflare, target: Cloudflare, sourceId: string, 
   let verified = 0;
   await pool([...wanted.values()], 8, async key => {
     check();
+    // Left to expire at write time, or expired since: nothing to compare.
+    if (expiresWithin(key, writeMarginSeconds)) return;
     const stored = actual.get(key.name);
-    if (!stored || stored.expiration !== key.expiration) throw new Error('Target KV key or expiration did not match');
-    const suffix = '/values/' + segment(key.name);
-    const [from, to] = await Promise.all([source.kvValue(src + suffix), target.kvValue(dst + suffix)]);
-    if (!Buffer.from(from).equals(Buffer.from(to))) throw new Error('Target KV value failed verification');
+    if (stored && stored.expiration !== key.expiration) throw new Error('Target KV key or expiration did not match');
+    const [from, to] = await Promise.all([kvRead(source, src, key, delay), kvRead(target, dst, key, delay)]);
+    if (!from && !to) return;
+    // A key the listing has not caught up with yet is still read, so a missing listing entry alone is not a failure.
+    if (!from || !to || !Buffer.from(from).equals(Buffer.from(to))) throw new Error('Target KV value failed verification');
     verified++;
   });
   for (const [name, key] of actual) {
@@ -862,8 +892,11 @@ export async function resetTargetCopies(target: Cloudflare, i: Inventory, map: I
       // Virtual tables go before the plain ones and take their shadow tables with them (D1 refuses to drop a shadow table).
       const {rows, virtual, shadow} = await d1Schema(target, id);
       const rank = (row: {type: string; name: string}) => row.type === 'trigger' ? 0 : row.type === 'view' ? 1 : virtual.has(row.name) ? 2 : 3;
+      // Newest first within each kind: a table that references another was created after it, and dropping the
+      // referenced table first fails while its rows are still referenced.
+      const order = new Map(rows.map((row, index) => [row, index]));
       const statements = rows.filter(row => ['view', 'trigger', 'table'].includes(row.type) && !shadow.has(row.name))
-        .sort((a, b) => rank(a) - rank(b))
+        .sort((a, b) => rank(a) - rank(b) || order.get(b)! - order.get(a)!)
         .map(row => `DROP ${row.type.toUpperCase()} IF EXISTS ${quoteName(row.name)};`);
       if (statements.length) await d1Query(target, id, 'PRAGMA defer_foreign_keys = on; ' + statements.join(' '));
       if (Object.keys(await rowCounts(target, id)).length) throw new Error('Target D1 reset did not complete for ' + r.name);
