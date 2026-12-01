@@ -177,7 +177,7 @@ test.describe('Edit page - theme, locale and access', () => {
       test(`EDIT-102 renders the editor in the dark scheme (${locale})`, async ({ page }) => {
         await openEditor(page, seed[SEED_TITLES.singleVideo], locale);
         const form = page.getByTestId('video-edit-form');
-        await expectDarkSurface(page, form, form.getByRole('heading', { level: 2 }));
+        await expectDarkSurface(page, form, form.getByRole('heading', { level: 1 }));
       });
     }
   });
