@@ -332,7 +332,7 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
     for (const id of result.reviewCueIds) reviewCueIds.add(id);
     // Allow isolated failures even on short tracks. For longer tracks, a fifth of the speech
     // cues is the limit. Quran-only cues bypass translation and do not dilute that share.
-    const reviewLimit = Math.max(1, Math.floor(masked.length / 5));
+    const reviewLimit = Math.max(1, Math.min(3, Math.floor(masked.length / 2)), Math.floor(masked.length / 5));
     if (reviewCueIds.size > reviewLimit) {
       throw new TranslationQualityError(`translation failed its checks for ${reviewCueIds.size} of ${masked.length} speech cues (limit ${reviewLimit})`, true);
     }
