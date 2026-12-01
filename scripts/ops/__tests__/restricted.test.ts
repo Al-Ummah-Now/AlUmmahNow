@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mediaLogLines } from '../media-diagnostics.ts';
-import { logLines, pathLines } from '../prod-errors.ts';
+import { logLines, newestKeepingFailures, pathLines } from '../prod-errors.ts';
 import { leftOutLine, messageTemplate, placeLog, restrictedPath, restrictedText, unrestricted } from '../restricted.ts';
 
 const ID = '9a66ebfa-a5c7-47d1-a2ac-2708ce3d6d4a';
@@ -140,4 +140,18 @@ test('every log message of the restricted source files has a covered tag or word
 			assert.equal(restrictedText(m[2]), true, `${path}: ${m[2]}`);
 		}
 	}
+});
+
+test('--paths: a busy path keeps its old failures, with the error field of the line', () => {
+	const ok = (i: number) => ({ timestamp: 1_800_000_100_000 + i, source: { level: 'info', message: 'ok' }, $metadata: { message: 'ok', level: 'info' }, $workers: { requestId: `ok${i}`, event: { request: { method: 'POST', url: 'https://x.example/api/admin/import/items/1/translations' }, response: { status: 200 } } } });
+	const failed = line('[AdminImport] Request failed', { error: 'D1_ERROR: storage busy' }, '/api/admin/import/items/1/translations', 'old');
+	const r = pathLines([failed, ...Array.from({ length: 300 }, (_, i) => ok(i))], ['/api/admin/import/']);
+	assert.equal(r.lines.length - 1, 200);
+	assert.match(r.lines[1]!, /Request failed · D1_ERROR: storage busy/);
+});
+
+test('newestKeepingFailures: oldest first, failures kept, the rest newest', () => {
+	const at = (t: number, status: number) => ({ e: { timestamp: t, $workers: { event: { response: { status } } } } });
+	const kept = newestKeepingFailures([at(5, 200), at(1, 500), at(4, 200), at(3, 200)], 2);
+	assert.deepEqual(kept.map((x) => x.e.timestamp), [1, 5]);
 });
