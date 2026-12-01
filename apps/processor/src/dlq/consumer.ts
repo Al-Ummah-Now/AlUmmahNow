@@ -28,18 +28,46 @@ export function flagDeadLetter(env: ErrorReporterEnv, ctx: ExecutionContextLike 
   // A new upload's playlist add: api-videos flags it with a Retry that queues the add again
   // (lib/playlistUploadAdds.ts); a Replay here could not run it
   if (record.body_json.includes('"kind":"playlist-add"')) return;
+  // An admin job: api-videos records a job that failed for good and flags it with its own Retry, so one reaches
+  // the DLQ only when that could not be recorded. Replay cannot run an admin job (replayDeadLetter refuses it):
+  // the item links to the job, whose Jobs page Retry starts it again.
+  if (record.source === 'admin-jobs') {
+    const jobId = adminJobIdOf(record.body_json);
+    reportNeedsAction('processor', env, ctx, {
+      key: `dlq:${record.id}`.slice(0, 160),
+      source: 'dlq',
+      title: 'Admin job delivery dead-lettered',
+      message: record.failure_reason || "The admin jobs queue gave up on this job's delivery before its failure was recorded. Open the job to retry it.",
+      itemType: 'admin-job',
+      itemId: jobId ?? record.message_id ?? record.id,
+      ...(jobId ? { itemUrl: `/jobs/${encodeURIComponent(jobId)}` } : {}),
+      extra: { dlq: record.dlq, type: record.type_name },
+    });
+    return;
+  }
   reportNeedsAction('processor', env, ctx, {
     key: `dlq:${record.id}`.slice(0, 160),
     source: 'dlq',
     title: record.source === 'moderation' ? 'Moderation scan dead-lettered' : `Queue message dead-lettered (${record.type_name})`,
-    message: record.failure_reason || `Gave up after ${record.attempts} attempts`,
+    // `attempts` is this DLQ delivery's count (1 on arrival), not the source queue's: never "gave up after 1 attempt"
+    message: record.failure_reason || "Moved to the dead-letter queue after the source queue's retries",
     itemType: 'dead-letter',
     itemId: record.message_id ?? record.id,
     ...(record.source === 'moderation' ? { itemUrl: '/moderation' } : {}),
     retry: { kind: 'service', service: 'processor', path: '/dlq/replay', body: { id: record.id } },
     retryLabel: 'Replay message',
-    extra: { dlq: record.dlq, type: record.type_name, attempts: record.attempts },
+    extra: { dlq: record.dlq, type: record.type_name },
   });
+}
+
+/** The admin job a dead-lettered AdminJob message was for (its payload.jobId), when the body says. */
+function adminJobIdOf(bodyJson: string): string | null {
+  try {
+    const jobId = (JSON.parse(bodyJson) as { payload?: { jobId?: unknown } } | null)?.payload?.jobId;
+    return typeof jobId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(jobId) ? jobId : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

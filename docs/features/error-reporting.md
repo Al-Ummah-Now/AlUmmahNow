@@ -123,6 +123,18 @@ resolveNeedsAction(env, ctx, `dlq:${messageId}`);
 Queue consumers: report in the branch where a message is given up
 (`attempts >= max_retries`, or the DLQ consumer), not on every retry.
 
+A report made without a `ctx` is not awaited, so it is cancelled when the invocation ends. Open
+the queue handler's trail with its ctx (`runWithErrorTrail({ job: batchJob(batch), ctx }, …)`, as
+api-videos and the processor do) and every report made inside it without one is kept alive by
+`ctx.waitUntil`. Until 2026-12 the admin jobs' failure flags (`onImportAttachFailed` and others)
+were posted that way and never arrived.
+
+Admin jobs (api-videos `lib/admin/jobs.ts`): a job that fails for good is recorded `failed` and
+acked; it is not sent on to the DLQ as well. Its Errors page item is its kind's own (import attach,
+billing, support, cards, ...) or the generic "Admin job failed: <kind>" item with a Retry
+(`/internal/admin/jobs/retry`, the permissions of the job's kind). Only a failure that could not
+be recorded reaches the DLQ, where the item links to the job (an admin job cannot be replayed).
+
 ### Error context (what an admin needs to act)
 
 Every event can carry a `context` (`ErrorContext`, `error-reporting/context.ts`), stored per

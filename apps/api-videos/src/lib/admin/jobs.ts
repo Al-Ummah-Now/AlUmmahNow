@@ -18,8 +18,8 @@
 import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
 import { ADMIN_JOB_LOG_LIMIT, ADMIN_JOB_MAX_RETRIES, ADMIN_JOB_UNCANCELLABLE_KINDS, collectPersonIds, type AdminJobLogEntry, type AdminJobLogEvent, ERASED_USER_ID, isSuperAdminOnlyJob, MessageType, publishAdminLiveFor, SUPER_ADMIN_ONLY_JOB_KINDS, type AdminLiveEnv, type AdminJob, type AdminJobKind, type AdminJobStatus, type AdminJobTarget } from '@al-ummah/shared-types';
+import { reportNeedsAction, type ErrorReporterEnv, type SearchDb } from '@al-ummah/shared-types';
 import { logger } from '../logger';
-import type { SearchDb } from '@al-ummah/shared-types';
 
 export interface JobQueue {
 	send(message: unknown, options?: { delaySeconds?: number }): Promise<void>;
@@ -71,6 +71,53 @@ const COLUMNS = 'id, kind, target_kind, target_id, params, status, attempts, las
 const INSERT_COLUMNS = 'id, kind, target_kind, target_id, params, status, attempts, last_error, result, actor_id, created_at, updated_at, finished_at, run_id';
 /** Deliveries a run gets: the first plus the queue's max_retries. */
 export const ADMIN_JOB_MAX_ATTEMPTS = ADMIN_JOB_MAX_RETRIES + 1;
+
+/**
+ * Kinds whose last failure raises an Errors page item of their own (index.ts's onFailed, the transcode
+ * actions here, or the handler itself on its last attempt). Every other kind gets flagAdminJobFailed's item.
+ */
+const FLAGS_OWN_FAILURE = (kind: string): boolean =>
+	kind === 'card.publish' ||
+	kind === 'discovery.rank' ||
+	kind === 'user.erase-media' ||
+	kind === 'import.attach' ||
+	kind === 'import.source-sync' ||
+	kind === 'import.takeout-match' ||
+	kind === 'csam.contain' ||
+	kind === 'downloads.revoke' ||
+	kind.startsWith('billing.') ||
+	kind.startsWith('support.') ||
+	kind.startsWith('media.transcode-');
+
+/**
+ * Kinds the Errors page never retries: only super admins may run them again (admin-api's content router
+ * holds the same list for the Jobs page). Their item links to the job instead.
+ */
+export const ERRORS_RETRY_SUPER_ADMIN_KINDS: ReadonlySet<string> = new Set(['csam.contain', 'import.source-sync', 'import.takeout-match', 'profiles.repair-emails']);
+
+export const adminJobFailedKey = (jobId: string) => `admin-job:${jobId}`.slice(0, 160);
+
+/**
+ * A job that failed for good, of a kind with no Errors page item of its own: one item with the reason,
+ * a link to the job, and a Retry that starts it again (POST /internal/admin/jobs/retry, the permissions
+ * of the job's kind, admin-api lib/errors-actions.ts). Returns false for kinds that flag themselves.
+ */
+export function flagAdminJobFailed(env: unknown, job: Pick<AdminJob, 'id' | 'kind' | 'targetKind' | 'targetId'>, error: string): boolean {
+	if (FLAGS_OWN_FAILURE(job.kind)) return false;
+	const retryable = !ERRORS_RETRY_SUPER_ADMIN_KINDS.has(job.kind);
+	reportNeedsAction('api-videos', env as ErrorReporterEnv, undefined, {
+		key: adminJobFailedKey(job.id),
+		source: 'admin-job',
+		title: `Admin job failed: ${job.kind}`,
+		message: error.slice(0, 500),
+		itemType: 'admin-job',
+		itemId: job.id,
+		itemUrl: `/jobs/${encodeURIComponent(job.id)}`,
+		...(retryable ? { retry: { kind: 'service' as const, service: 'api-videos', path: '/internal/admin/jobs/retry', body: { jobId: job.id, kind: job.kind } }, retryLabel: 'Retry job' } : {}),
+		extra: { jobId: job.id, kind: job.kind, targetKind: job.targetKind, attempts: ADMIN_JOB_MAX_ATTEMPTS },
+	});
+	return true;
+}
 /** Statuses a job never leaves by itself. */
 const FINISHED = new Set<string>(['succeeded', 'failed', 'cancelled']);
 const now = () => new Date().toISOString();
@@ -506,12 +553,16 @@ export async function handleAdminJobBatch(
 			const reason = error instanceof Error ? error.message : String(error);
 			const last = msg.attempts > ADMIN_JOB_MAX_RETRIES;
 			const delay = backoffSeconds(msg.attempts);
+			let unrecorded = false;
 			const recorded = await setStatus(
 				env,
 				job,
 				last ? { status: 'failed', last_error: reason, finished_at: now(), next_run_at: null } : { status: 'retrying', last_error: reason, next_run_at: later(delay) },
 				{ unlessCancelled: true },
-			).catch(() => true);
+			).catch(() => {
+				unrecorded = true;
+				return true;
+			});
 			// Cancelled while this attempt ran: nothing more runs, no alert
 			if (!recorded) {
 				msg.ack();
@@ -527,10 +578,18 @@ export async function handleAdminJobBatch(
 					await reportActionFailed(env as never, job, reason).catch(() => undefined);
 				}
 				if (onFailed) await onFailed(job, reason).catch(() => undefined);
+				// Failed for good and recorded: the job shows "failed — Retry" and its Errors page item has the Retry.
+				// Not to the DLQ as well: that only added a second item whose Replay cannot run an admin job
+				// (production 2026-11-30: 171 "Queue message dead-lettered (AdminJob)", each one an import.attach
+				// that had already failed and been flagged). Only a failure that could not be recorded goes on to the DLQ.
+				if (!unrecorded) {
+					msg.ack();
+					continue;
+				}
 			} else {
 				logger.warn('[AdminJobs] Job attempt failed; retrying', { jobId: job.id, kind: job.kind, attempts: msg.attempts, error: reason });
 			}
-			// After max_retries the queue moves the message to the DLQ
+			// With backoff; after max_retries the queue moves the message to the DLQ
 			msg.retry({ delaySeconds: delay });
 		}
 	}

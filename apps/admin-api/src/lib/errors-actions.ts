@@ -62,8 +62,10 @@ export const SERVICE_RETRIES: Record<string, { binding: keyof AdminBindings; pat
   // tried again (api-videos lib/admin/importAttach.ts, wiki TOOLS-ADMIN TA-6).
   // A social import sync that gave up runs again (api-videos lib/importSources/job.ts, wiki TOOLS-ADMIN
   // TA-9); its Retry also needs import_sources:manage (retrySitePermissions).
+  // Any other admin job that failed for good runs again (api-videos lib/admin/jobs.ts flagAdminJobFailed); the
+  // Retry needs the permissions of the job's kind (retryPermissions) and api-videos refuses super-admin-only kinds.
   // Never a CSAM path: those retry from the case page, super admins only (docs/specs/CSAM-RESPONSE.md)
-  'api-videos': { binding: 'VIDEOS', paths: ['/internal/playlist-adds/retry', '/internal/captions/jobs/retry', '/internal/media/health/check', '/internal/media/retry', '/internal/channel-comments/retry', '/internal/youtube-import/retry', '/internal/account-events/retry', '/internal/media/backfill/items/retry', '/internal/media/backfill/removals/retry', '/internal/social/deliveries/retry', '/internal/media/troubleshoot/retry-now', '/internal/media/troubleshoot/jobs/retry', '/internal/audio-tracks/retry', '/internal/billing/jobs/retry', '/internal/support/jobs/retry', '/internal/discovery/rank', '/internal/community/cards/retry', '/internal/admin/import/attach/retry', '/internal/admin/import/sources/retry'] },
+  'api-videos': { binding: 'VIDEOS', paths: ['/internal/playlist-adds/retry', '/internal/captions/jobs/retry', '/internal/media/health/check', '/internal/media/retry', '/internal/channel-comments/retry', '/internal/youtube-import/retry', '/internal/account-events/retry', '/internal/media/backfill/items/retry', '/internal/media/backfill/removals/retry', '/internal/social/deliveries/retry', '/internal/media/troubleshoot/retry-now', '/internal/media/troubleshoot/jobs/retry', '/internal/audio-tracks/retry', '/internal/billing/jobs/retry', '/internal/support/jobs/retry', '/internal/discovery/rank', '/internal/community/cards/retry', '/internal/admin/import/attach/retry', '/internal/admin/import/sources/retry', '/internal/admin/jobs/retry'] },
 };
 
 /**
@@ -84,6 +86,12 @@ export function retryPermissions(spec: NeedsActionRetry | null): AdminContentPer
   // Creator support jobs (api-videos lib/support/jobs.ts, wiki AUN-MEMBERS §9.6): support:manage. They book money
   // that already moved; jobs that move money (payouts, refunds) also need the finance list, checked by api-videos.
   if (spec?.kind === 'service' && spec.service === 'api-videos' && spec.path === '/internal/support/jobs/retry') return ['support:manage'];
+  // An admin job: the permissions of its kind, as the Jobs page's Retry; an unknown kind needs all of them (deny by default)
+  if (spec?.kind === 'service' && spec.service === 'api-videos' && spec.path === '/internal/admin/jobs/retry') {
+    const kind = (spec.body as { kind?: unknown } | undefined)?.kind;
+    const known = typeof kind === 'string' ? (ADMIN_JOB_PERMISSIONS as Readonly<Record<string, readonly AdminContentPermission[]>>)[kind] : undefined;
+    return known ? [...known] : [...new Set(Object.values(ADMIN_JOB_PERMISSIONS).flat())];
+  }
   if (!spec || spec.kind !== 'service' || spec.service !== 'api-videos' || spec.path !== '/internal/billing/jobs/retry') return [];
   const kind = (spec.body as { kind?: unknown } | undefined)?.kind;
   const known = typeof kind === 'string' && kind.startsWith('billing.') ? (ADMIN_JOB_PERMISSIONS as Readonly<Record<string, readonly AdminContentPermission[]>>)[kind] : undefined;

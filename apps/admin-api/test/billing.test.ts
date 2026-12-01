@@ -223,6 +223,14 @@ describe('Errors page Retry of a payments job', () => {
     assert.deepEqual(retryPermissions({ kind: 'service', service: 'api-videos', path: '/internal/captions/jobs/retry', body: {} }), []);
     assert.deepEqual(retryPermissions(null), []);
   });
+  it('an admin job from the Errors page needs the permissions of its kind (all of them when unknown)', () => {
+    const job = (kind?: string): NeedsActionRetry => ({ kind: 'service', service: 'api-videos', path: '/internal/admin/jobs/retry', body: { jobId: 'j', ...(kind ? { kind } : {}) } });
+    assert.deepEqual(retryPermissions(job('video.purge')), ['content:delete']);
+    assert.deepEqual(retryPermissions(job('user.delete-data')), ['users:manage', 'content:delete']);
+    const all = retryPermissions(job());
+    for (const p of ['content:delete', 'users:manage', 'videos:manage', 'billing:refund', 'support:manage', 'channels:transfer'] as const) assert.ok(all.includes(p), p);
+    assert.deepEqual(retryPermissions(job('not.a-kind')), all);
+  });
 });
 
 describe('payments: local stack shim, short keys, Undo, the Payments audit area', () => {

@@ -73,7 +73,7 @@ import { loadChannelRecord } from '../lib/channelAccess';
 import { IMPORT_ATTACH_JOB_KIND, stageImportSidecars, validateSidecars, type AttachEnv } from '../lib/admin/importAttach';
 import { attachExistingSidecar } from '../lib/admin/importExistingSidecar';
 import importSourcesRouter from './importSources.router';
-import { getJob as getAdminJob, retryJob as retryAdminJob } from '../lib/admin/jobs';
+import { ERRORS_RETRY_SUPER_ADMIN_KINDS, getJob as getAdminJob, retryJob as retryAdminJob } from '../lib/admin/jobs';
 import { importStatus, type ImportStatusEnv } from '../lib/admin/importStatus';
 import { OnDeviceSegmentSchema, submitOnDeviceTranscript } from '../endpoints/captions/captionDrafts';
 import { CaptionJobHttpError, requestTranslationJob } from '../lib/captions/jobs';
@@ -711,6 +711,19 @@ app.post('/import/attach/retry', async (c) => {
 	const { jobId } = parse(z.object({ jobId: z.string().min(1).max(64) }), await body(c));
 	const job = await getAdminJob(c.env as never, jobId);
 	if (!job || job.kind !== IMPORT_ATTACH_JOB_KIND) throw new admin.AdminError(404, 'job_not_found', 'No such attach job');
+	const retried = await retryAdminJob(c.env as never, jobId);
+	return ok(c, { status: retried?.status ?? job.status });
+});
+// The Errors page's Retry on an admin job that failed for good (lib/admin/jobs.ts flagAdminJobFailed). admin-api
+// checks the permissions of the kind in the body; the kind must be the job's own, and kinds only super admins
+// may run again are never retried from here.
+app.post('/jobs/retry', async (c) => {
+	const { jobId, kind } = parse(z.object({ jobId: z.string().min(1).max(64), kind: z.string().min(1).max(64) }), await body(c));
+	const job = await getAdminJob(c.env as never, jobId);
+	if (!job) throw new admin.AdminError(404, 'job_not_found', 'No such job');
+	if (job.kind !== kind) throw new admin.AdminError(409, 'job_kind_mismatch', 'The job is not of that kind');
+	if (ERRORS_RETRY_SUPER_ADMIN_KINDS.has(job.kind)) throw new admin.AdminError(403, 'forbidden', 'Only super admins retry this job, from the Jobs page');
+	if (job.status !== 'failed') return ok(c, { status: job.status });
 	const retried = await retryAdminJob(c.env as never, jobId);
 	return ok(c, { status: retried?.status ?? job.status });
 });
