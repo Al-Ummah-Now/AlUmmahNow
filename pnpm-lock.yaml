@@ -79,8 +79,8 @@ importers:
   apps/admin-api:
     dependencies:
       '@al-ummah-now/openauth':
-        specifier: 1.2.3
-        version: 1.2.3(arctic@2.3.4)(hono@4.13.19)
+        specifier: 1.2.4
+        version: 1.2.4(arctic@2.3.4)(hono@4.13.19)
       '@al-ummah/logger':
         specifier: workspace:*
         version: link:../../packages/logger
@@ -125,8 +125,8 @@ importers:
   apps/admin-web:
     dependencies:
       '@al-ummah-now/openauth':
-        specifier: 1.2.3
-        version: 1.2.3(arctic@2.3.4)(hono@4.13.19)
+        specifier: 1.2.4
+        version: 1.2.4(arctic@2.3.4)(hono@4.13.19)
       '@al-ummah/logger':
         specifier: workspace:*
         version: link:../../packages/logger
@@ -192,8 +192,8 @@ importers:
   apps/api-videos:
     dependencies:
       '@al-ummah-now/openauth':
-        specifier: 1.2.3
-        version: 1.2.3(arctic@2.3.4)(hono@4.13.19)
+        specifier: 1.2.4
+        version: 1.2.4(arctic@2.3.4)(hono@4.13.19)
       '@al-ummah/logger':
         specifier: workspace:*
         version: link:../../packages/logger
@@ -494,8 +494,8 @@ importers:
   apps/web:
     dependencies:
       '@al-ummah-now/openauth':
-        specifier: 1.2.3
-        version: 1.2.3(arctic@2.3.4)(hono@4.13.19)
+        specifier: 1.2.4
+        version: 1.2.4(arctic@2.3.4)(hono@4.13.19)
       '@al-ummah/logger':
         specifier: workspace:*
         version: link:../../packages/logger
@@ -705,8 +705,8 @@ importers:
   apps/websocket-server:
     dependencies:
       '@al-ummah-now/openauth':
-        specifier: 1.2.3
-        version: 1.2.3(arctic@2.3.4)(hono@4.13.19)
+        specifier: 1.2.4
+        version: 1.2.4(arctic@2.3.4)(hono@4.13.19)
       '@al-ummah/logger':
         specifier: workspace:*
         version: link:../../packages/logger
@@ -799,8 +799,8 @@ packages:
   '@adobe/css-tools@4.4.4':
     resolution: {integrity: sha512-Elp+iwUx5rN5+Y8xLt5/GRoG20WGoDCQ/1Fb+1LiGtvwbDavuSk0jhD/eZdckHAuzcDzccnkv+rEjyWfRx18gg==}
 
-  '@al-ummah-now/openauth@1.2.3':
-    resolution: {integrity: sha512-Wu2m3JH+XkPLnZ0LdyxcfAnBdxnXrSoM+Cj+ov/uYs8xxYXkQWOROh645IvGsSmKLx3Bs5iJpAcoTkANezZniQ==, tarball: https://npm.pkg.github.com/download/@al-ummah-now/openauth/1.2.3/45152adc52353cc9d90eae3a15037c13b37ed5d3}
+  '@al-ummah-now/openauth@1.2.4':
+    resolution: {integrity: sha1-K0etdJY4AIe+hE8ABolQdpDuQnc=, tarball: https://npm.pkg.github.com/download/@al-ummah-now/openauth/1.2.4/2b47ad7496380087be844f000689507690ee4277}
     hasBin: true
     peerDependencies:
       arctic: ^2.2.2
@@ -6473,7 +6473,7 @@ snapshots:
 
   '@adobe/css-tools@4.4.4': {}
 
-  '@al-ummah-now/openauth@1.2.3(arctic@2.3.4)(hono@4.13.19)':
+  '@al-ummah-now/openauth@1.2.4(arctic@2.3.4)(hono@4.13.19)':
     dependencies:
       '@simplewebauthn/server': 13.3.3
       '@standard-schema/spec': 1.0.0-beta.3
