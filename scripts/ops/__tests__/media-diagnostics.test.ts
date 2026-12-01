@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COST_INPUT_SQL, namesFor, percentile, SEARCH_D1, SLOWEST_STARTS_SQL, START_TIMES_SQL, startTimeSummary } from '../media-diagnostics.ts';
+import { COST_INPUT_SQL, namesFor, percentile, SEARCH_D1, SLOWEST_STARTS_SQL, START_TIMES_SQL, startTimeSummary, STATUS_SQL } from '../media-diagnostics.ts';
 import { readFileSync } from 'node:fs';
 
 test('production names are the al-ummah media resources only', () => {
@@ -42,5 +42,13 @@ test('cost inputs are read-only aggregates without ids', () => {
 	for (const sql of Object.values(COST_INPUT_SQL)) {
 		assert.match(sql, /^SELECT /);
 		assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|DROP|ALTER|video_id|job_id|user)/i);
+	}
+});
+
+test('status mode is read-only, bounded and names no person', () => {
+	for (const [name, sql] of Object.entries(STATUS_SQL)) {
+		assert.match(sql, /^SELECT /, name);
+		assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|DROP|ALTER|REPLACE|title|owner_id|channel_id|user)\b/i, name);
+		if (name !== 'counts') assert.match(sql, /LIMIT \d+$/, name);
 	}
 });
