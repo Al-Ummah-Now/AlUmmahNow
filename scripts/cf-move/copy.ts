@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdtempSync, openSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, rmSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiError, Cloudflare, segment, sleep } from './cloudflare.ts';
@@ -675,6 +675,17 @@ export function insertStatements(table: string, names: string[], values: string[
     }
   }
   return statements;
+}
+
+/**
+ * Rehearsal only: forgets the D1 checkpoints of an earlier rehearsal. Each rehearsal makes a fresh final copy and
+ * empties the target afterwards, so a checkpoint left in its directory describes a copy that no longer exists.
+ */
+export function clearD1Checkpoints(directory: string) {
+  if (!existsSync(directory)) return 0;
+  const markers = readdirSync(directory).filter(name => /^d1-.+\.json$/.test(name));
+  for (const name of markers) rmSync(join(directory, name), {force: true});
+  return markers.length;
 }
 
 export async function copyD1(r: Resource, source: Cloudflare, target: Cloudflare, tokens: {source: string; target: string}, map: IdMap, directory: string,

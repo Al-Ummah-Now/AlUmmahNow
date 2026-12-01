@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { Cloudflare } from './cloudflare.ts';
-import { copyD1, dumpByQuery, resetTargetCopies } from './copy.ts';
+import { clearD1Checkpoints, copyD1, dumpByQuery, resetTargetCopies } from './copy.ts';
 import { freeze } from './cutover.ts';
 import { inventory as scanInventory, type Inventory, zones } from './inventory.ts';
 import type { IdMap } from './provision.ts';
@@ -307,6 +307,20 @@ test('copyD1 copies a plain database through the query API: long rows split, AUT
     targetDb.prepare('INSERT INTO notes (body) VALUES (?)').run('new');
     assert.equal((targetDb.prepare("SELECT id FROM notes WHERE body = 'new'").get() as {id: number}).id, 4);
     assert.ok(targetDb.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'notes_body'").get());
+  } finally {
+    rmSync(directory, {recursive: true, force: true});
+  }
+});
+
+test('a rehearsal forgets the D1 checkpoints of the last one, and nothing else', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'cf-move-rehearsal-'));
+  try {
+    for (const name of ['d1-al-ummah-now-cms-qa.json', 'd1-al-ummah-now-d1-qa.json', 'slurper-videos-qa.json', 'verified-data.json']) {
+      writeFileSync(join(directory, name), '{}');
+    }
+    assert.equal(clearD1Checkpoints(directory), 2);
+    assert.deepEqual(readdirSync(directory).sort(), ['slurper-videos-qa.json', 'verified-data.json']);
+    assert.equal(clearD1Checkpoints(join(directory, 'missing')), 0);
   } finally {
     rmSync(directory, {recursive: true, force: true});
   }
