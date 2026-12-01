@@ -31,6 +31,10 @@ const cleanup = () =>
   ]);
 
 test.describe('operations environment switch', () => {
+  // One worker for both tests. The config is fullyParallel, which hands each test to its own worker
+  // with its own beforeAll/afterAll: OPS-ENV-02 (short) then deleted the rows while OPS-ENV-01 was
+  // still switching pills (pills and rows gone), and a seed racing a cleanup left 1–2 rows behind.
+  test.describe.configure({ mode: 'serial' });
   test.use({ storageState: storageStatePath('superadmin') });
   test.skip(!LOCAL_STACK, 'seeds the local stack COSTS_DB directly');
 

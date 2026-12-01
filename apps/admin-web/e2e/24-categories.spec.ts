@@ -38,6 +38,9 @@ async function cleanup() {
 }
 
 test.describe('video categories', () => {
+  // One worker for all three: under fullyParallel each worker runs afterAll(cleanup) itself, so
+  // the short CAT-01 worker deleted CAT-02's category while CAT-02 was still using it.
+  test.describe.configure({ mode: 'serial' });
   test.beforeEach(async () => {
     test.skip(!LOCAL_STACK, 'changes the platform category list: local stack only');
     const probe = await adminApi('/api/video-categories');
