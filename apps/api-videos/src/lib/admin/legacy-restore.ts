@@ -220,6 +220,21 @@ export async function eraseLegacyRestoreBackups(bucket: BucketLike, userId: stri
 	return deleted;
 }
 
+/**
+ * What this job already wrote to the profile, when the step runs again after its result was lost (a crash before the
+ * job row was saved, or the re-queue after an account move): its pre-change copy is in the backups, and planning that
+ * copy again gives the fields it filled. The newest copy wins (an earlier attempt's may be kept after an unclear failure).
+ */
+async function writtenBefore(backups: NonNullable<LegacyRestoreEnv['ADMIN_BACKUPS']>, job: AdminJob, item: ApprovedRestore, legacy: StoredProfile, only: Set<string>) {
+	const listed = await backups.list({ prefix: `${LEGACY_RESTORE_PREFIX}${job.id}/${item.id}/` });
+	const newest = [...(listed.objects ?? [])].sort((a, b) => +new Date(b.uploaded ?? 0) - +new Date(a.uploaded ?? 0))[0];
+	if (!newest) return null;
+	const copy = await backups.get(newest.key);
+	if (!copy) return null;
+	const fields = planProfile({ ...(JSON.parse(await copy.text()) as StoredProfile), id: item.id }, legacy, { only }).changes.map((c) => c.field);
+	return fields.length ? { id: item.id, legacyId: item.legacyId, fields, backupKey: newest.key } : null;
+}
+
 /** Fills one approved profile. Returns what it wrote, or why it skipped. */
 async function restoreOne(env: LegacyRestoreEnv, job: AdminJob, item: ApprovedRestore): Promise<LegacyRestoreResult['written'][number] | { id: string; reason: string }> {
 	const backups = env.ADMIN_BACKUPS;
@@ -261,7 +276,7 @@ async function restoreOne(env: LegacyRestoreEnv, job: AdminJob, item: ApprovedRe
 			return { id: item.id, reason: 'profile is pending deletion' };
 		}
 		const plan = planProfile({ ...stored, id: item.id }, legacy, { only });
-		if (!plan.changes.length) return { id: item.id, reason: 'nothing left to fill' };
+		if (!plan.changes.length) return (await writtenBefore(backups, job, item, legacy, only)) ?? { id: item.id, reason: 'nothing left to fill' };
 
 		// Per-user pointer first (so a concurrent erasure always finds the copy), then the
 		// pre-change copy (create-only: a retry never overwrites the original). Track before

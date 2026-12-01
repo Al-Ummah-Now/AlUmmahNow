@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, rmSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiError, Cloudflare, segment, sleep } from './cloudflare.ts';
@@ -489,17 +489,46 @@ async function copyKv(source: Cloudflare, target: Cloudflare, sourceId: string, 
 }
 
 type QueryResult = { results: Record<string, unknown>[]; success: boolean };
-async function d1Query(cf: Cloudflare, id: string, sql: string) {
-  const out = await cf.write<QueryResult[]>('POST', cf.account + '/d1/database/' + segment(id) + '/query', {sql});
+export async function d1Query(cf: Cloudflare, id: string, sql: string, params?: unknown[]) {
+  const out = await cf.write<QueryResult[]>('POST', cf.account + '/d1/database/' + segment(id) + '/query', params ? {sql, params} : {sql});
   if (!out[0]?.success || !Array.isArray(out[0].results)) throw new Error('D1 query did not complete');
   return out[0].results;
 }
+/** A read-only D1 query, retried on a transient failure (POSTs are never retried by the client). */
+export async function d1Read(cf: Cloudflare, id: string, sql: string, params?: unknown[], delay = sleep) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await d1Query(cf, id, sql, params);
+    } catch (error) {
+      const transientError = !(error instanceof ApiError) || error.status === 429 || error.status >= 500;
+      if (attempt === 4 || !transientError) throw error;
+      await delay(1000 * 2 ** attempt);
+    }
+  }
+}
+
+const quoteName = (name: string) => '"' + name.replaceAll('"', '""') + '"';
+/** FTS3/4/5 shadow tables: SQLite writes them through their virtual table, never directly. */
+const shadowSuffixes = ['data', 'idx', 'content', 'docsize', 'config', 'segments', 'segdir', 'stat'];
+type SchemaRow = {type: string; name: string; tbl_name: string; sql: string | null};
+/** Objects in creation order, with the virtual tables and their shadow tables named. */
+export async function d1Schema(cf: Cloudflare, id: string) {
+  const rows = (await d1Read(cf, id,
+    "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY rowid"))
+    .map(row => ({type: String(row.type), name: String(row.name), tbl_name: String(row.tbl_name), sql: row.sql == null ? null : String(row.sql)}) as SchemaRow);
+  const virtual = new Set(rows.filter(row => row.type === 'table' && /^\s*CREATE\s+VIRTUAL\s+TABLE/i.test(row.sql ?? '')).map(row => row.name));
+  const shadow = new Set(rows.filter(row => row.type === 'table' && !virtual.has(row.name) &&
+    [...virtual].some(table => shadowSuffixes.some(suffix => row.name === table + '_' + suffix))).map(row => row.name));
+  return {rows, virtual, shadow};
+}
 async function rowCounts(cf: Cloudflare, id: string) {
-  const tables = await d1Query(cf, id, "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name");
+  // Shadow tables are left out: their row counts depend on how the index was built, not on the data.
+  const {rows, shadow} = await d1Schema(cf, id);
+  const tables = rows.filter(row => row.type === 'table' && !shadow.has(row.name)).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   const result: Record<string, number> = {};
   for (const row of tables) {
     const table = String(row.name);
-    const [count] = await d1Query(cf, id, 'SELECT COUNT(*) AS n FROM "' + table.replaceAll('"', '""') + '"');
+    const [count] = await d1Read(cf, id, 'SELECT COUNT(*) AS n FROM ' + quoteName(table));
     if (!Number.isSafeInteger(count?.n)) throw new Error('Invalid D1 row count');
     result[table] = count.n as number;
   }
@@ -532,7 +561,98 @@ export function wrangler(args: string[], config: string, account: string, token:
   }
 }
 
-async function copyD1(r: Resource, source: Cloudflare, target: Cloudflare, tokens: {source: string; target: string}, map: IdMap, directory: string) {
+/**
+ * A SQL snapshot of a D1 database that has virtual tables, which D1's export refuses. Reads the schema and every
+ * row through the query API (values as SQL literals from quote(), reals with 17 digits so they round-trip) and
+ * writes what `d1 export` writes: tables, rows, then indexes, views and triggers (after the rows, so no trigger
+ * fires on import). FTS tables are created with their own statements and filled row by row with their rowids;
+ * their shadow tables are left to SQLite. Row data only goes to the file, never to the log.
+ */
+export async function dumpByQuery(cf: Cloudflare, id: string, path: string, pageSize = 200, delay = sleep) {
+  const {rows, shadow, virtual} = await d1Schema(cf, id);
+  const out = openSync(path, 'w', 0o600);
+  const write = (line: string) => void writeSync(out, line + '\n');
+  try {
+    write('PRAGMA defer_foreign_keys = TRUE;');
+    const tables = rows.filter(row => row.type === 'table' && !shadow.has(row.name) && row.sql);
+    for (const table of tables) write(table.sql + ';');
+    for (const table of tables) {
+      const columns = (await d1Read(cf, id, 'PRAGMA table_info(' + quoteName(table.name) + ')', undefined, delay))
+        .map(column => ({name: String(column.name), pk: Number(column.pk) || 0}));
+      if (!columns.length) throw new Error('D1 table has no readable columns: ' + table.name);
+      const literals = columns.map(({name}, index) => {
+        const c = quoteName(name);
+        return `CASE typeof(${c}) WHEN 'real' THEN printf('%!.17g', ${c}) ELSE quote(${c}) END AS c${index}`;
+      }).join(', ');
+      const isVirtual = virtual.has(table.name);
+      const withoutRowid = /\bWITHOUT\s+ROWID\b/i.test(table.sql ?? '');
+      const keys = columns.filter(column => column.pk).sort((a, b) => a.pk - b.pk);
+      const emit = (row: Record<string, unknown>) => {
+        for (const statement of insertStatements(table.name, columns.map(c => c.name), columns.map((_, i) => String(row['c' + i])),
+          isVirtual ? String(row.k) : undefined, isVirtual ? undefined : keys.map(key => columns.indexOf(key)))) write(statement);
+      };
+      if (withoutRowid) {
+        const order = keys.map(({name}) => quoteName(name)).join(', ');
+        for (let offset = 0; ; offset += pageSize) {
+          const page = await d1Read(cf, id, `SELECT ${literals} FROM ${quoteName(table.name)} ORDER BY ${order} LIMIT ? OFFSET ?`, [pageSize, offset], delay);
+          page.forEach(emit);
+          if (page.length < pageSize) break;
+        }
+        continue;
+      }
+      for (let after = Number.MIN_SAFE_INTEGER; ;) {
+        const page = await d1Read(cf, id, `SELECT rowid AS k, ${literals} FROM ${quoteName(table.name)} WHERE rowid > ? ORDER BY rowid LIMIT ?`,
+          [after, pageSize], delay);
+        page.forEach(emit);
+        if (page.length < pageSize) break;
+        after = Number(page[page.length - 1].k);
+        if (!Number.isSafeInteger(after)) throw new Error('D1 rowid out of range in ' + table.name);
+      }
+    }
+    for (const row of rows) {
+      if (row.type !== 'table' && row.sql && !shadow.has(row.tbl_name)) write(row.sql + ';');
+    }
+  } finally {
+    closeSync(out);
+  }
+  return {virtualTables: virtual.size};
+}
+
+/** D1 refuses a statement over 100 KB; a row is written in pieces well below that. */
+const STATEMENT_BYTES = 90_000;
+const TEXT_PIECE = 20_000;
+
+/**
+ * The INSERT of one row from its SQL literals. A row too long for one statement (a long transcript) is inserted with
+ * its long text values empty, then each is appended in pieces (UPDATE … SET c = c || '…'), found again by its rowid
+ * (or its primary key). A long BLOB cannot be split that way and fails the copy.
+ */
+export function insertStatements(table: string, names: string[], values: string[], rowid?: string, keyIndexes?: number[]) {
+  const into = (vals: string[]) => 'INSERT INTO ' + quoteName(table) + ' (' + (rowid !== undefined ? 'rowid, ' : '') +
+    names.map(quoteName).join(', ') + ') VALUES(' + (rowid !== undefined ? rowid + ', ' : '') + vals.join(',') + ');';
+  const whole = into(values);
+  if (Buffer.byteLength(whole) <= STATEMENT_BYTES) return [whole];
+  const long = values.map((value, index) => Buffer.byteLength(value) > TEXT_PIECE && !keyIndexes?.includes(index) ? index : -1).filter(index => index >= 0);
+  for (const index of long) if (!values[index].startsWith("'")) throw new Error(`A value in ${table}.${names[index]} is too large to copy`);
+  const first = into(values.map((value, index) => long.includes(index) ? "''" : value));
+  if (Buffer.byteLength(first) > STATEMENT_BYTES) throw new Error(`A row of ${table} is too large to copy`);
+  const where = rowid !== undefined ? 'rowid = ' + rowid
+    : keyIndexes?.length ? keyIndexes.map(index => quoteName(names[index]) + ' = ' + values[index]).join(' AND ')
+    : undefined;
+  if (!where) throw new Error(`A row of ${table} is too large to copy and has no key to complete it by`);
+  const statements = [first];
+  for (const index of long) {
+    const text = [...values[index].slice(1, -1).replaceAll("''", "'")];
+    for (let at = 0; at < text.length; at += TEXT_PIECE / 4) {
+      const piece = text.slice(at, at + TEXT_PIECE / 4).join('').replaceAll("'", "''");
+      statements.push(`UPDATE ${quoteName(table)} SET ${quoteName(names[index])} = ${quoteName(names[index])} || '${piece}' WHERE ${where};`);
+    }
+  }
+  return statements;
+}
+
+export async function copyD1(r: Resource, source: Cloudflare, target: Cloudflare, tokens: {source: string; target: string}, map: IdMap, directory: string,
+  run: typeof execFileSync = execFileSync) {
   const id = r.id!;
   const targetId = map.ids[id];
   if (!targetId) throw new Error('Unmapped D1 database ' + r.name);
@@ -558,9 +678,11 @@ async function copyD1(r: Resource, source: Cloudflare, target: Cloudflare, token
     const src = configure('source', source.id, id);
     const dst = configure('target', target.id, targetId);
     const dump = join(temp, 'snapshot.sql');
-    wrangler(['d1', 'export', 'DB', '--remote', '--skip-confirmation', '--output', dump], src, source.id, tokens.source);
+    // D1's export refuses a database with virtual tables (the search DB's FTS5 index): that one is read row by row.
+    if ((await d1Schema(source, id)).virtual.size) await dumpByQuery(source, id, dump);
+    else wrangler(['d1', 'export', 'DB', '--remote', '--skip-confirmation', '--output', dump], src, source.id, tokens.source, run);
     writeJson(marker, {source: before, verified: false});
-    wrangler(['d1', 'execute', 'DB', '--remote', '--yes', '--file', dump], dst, target.id, tokens.target);
+    wrangler(['d1', 'execute', 'DB', '--remote', '--yes', '--file', dump], dst, target.id, tokens.target, run);
     const after = await rowCounts(target, targetId);
     if (!same(after, before) || !same(await rowCounts(source, id), before)) {
       throw new Error('D1 row-count mismatch for ' + r.name);
@@ -705,12 +827,12 @@ export async function resetTargetCopies(target: Cloudflare, i: Inventory, map: I
     if (r.kind === 'd1' && r.policy === 'copy') {
       const id = map.ids[r.id!];
       if (!id) throw new Error('Unmapped D1 database ' + r.name);
-      const objects = await d1Query(target, id,
-        "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND type IN ('view','trigger','table')");
-      const quote = (name: unknown) => '"' + String(name).replaceAll('"', '""') + '"';
-      const order = ['trigger', 'view', 'table'];
-      const statements = objects.sort((a, b) => order.indexOf(String(a.type)) - order.indexOf(String(b.type)))
-        .map(row => `DROP ${String(row.type).toUpperCase()} IF EXISTS ${quote(row.name)};`);
+      // Virtual tables go before the plain ones and take their shadow tables with them (D1 refuses to drop a shadow table).
+      const {rows, virtual, shadow} = await d1Schema(target, id);
+      const rank = (row: {type: string; name: string}) => row.type === 'trigger' ? 0 : row.type === 'view' ? 1 : virtual.has(row.name) ? 2 : 3;
+      const statements = rows.filter(row => ['view', 'trigger', 'table'].includes(row.type) && !shadow.has(row.name))
+        .sort((a, b) => rank(a) - rank(b))
+        .map(row => `DROP ${row.type.toUpperCase()} IF EXISTS ${quoteName(row.name)};`);
       if (statements.length) await d1Query(target, id, 'PRAGMA defer_foreign_keys = on; ' + statements.join(' '));
       if (Object.keys(await rowCounts(target, id)).length) throw new Error('Target D1 reset did not complete for ' + r.name);
       log(`Reset target D1 ${r.name} (${statements.length} objects dropped).`);

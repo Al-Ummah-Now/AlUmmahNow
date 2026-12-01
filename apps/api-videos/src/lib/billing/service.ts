@@ -437,14 +437,17 @@ export async function runCancelJob(env: ServiceEnv, job: AdminJob): Promise<JobO
 	const id = String(job.params.subscriptionId ?? job.targetId);
 	const row = await readSubscription(env, id);
 	if (!row || row.status === 'ended') return { done: true, result: { skipped: 'ended' } };
+	const keepPeriod = job.params.atPeriodEnd !== false;
+	// Already cancelled at the period end (this step ran before and its result was lost): no second cancel at the
+	// provider, whose cancel call has no idempotency key and may refuse a subscription it already cancelled
+	if (keepPeriod && (Number(row.cancel_at_period_end) === 1 || row.status === 'canceled')) return { done: true, result: { canceled: id, atPeriodEnd: true } };
 	const provider = row.provider as PaymentProviderId;
-	const atPeriodEnd = job.params.atPeriodEnd !== false && PAYMENT_PROVIDERS[provider]?.cancelAtPeriodEnd;
+	const atPeriodEnd = keepPeriod && PAYMENT_PROVIDERS[provider]?.cancelAtPeriodEnd;
 	if (row.provider_ref) {
 		const ctx = await providerContext(env, provider, { mode: row.mode as PaymentMode });
 		await adapterFor(provider).cancelSubscription(ctx, row.provider_ref, !!atPeriodEnd);
 	}
 	// PayGood stops billing at once: the user keeps the tier until the paid period ends (unless an admin ends it now)
-	const keepPeriod = job.params.atPeriodEnd !== false;
 	await markCanceled(env, id, { atPeriodEnd: keepPeriod });
 	return { done: true, result: { canceled: id, atPeriodEnd: keepPeriod } };
 }
@@ -457,7 +460,7 @@ export async function runRefundJob(env: ServiceEnv, job: AdminJob): Promise<JobO
 	const amount = typeof job.params.amount === 'number' ? job.params.amount : null;
 	const ctx = await providerContext(env, provider, { mode: payment.mode });
 	const r = await adapterFor(provider).refund(ctx, payment.providerRef, amount, String(job.params.reason ?? ''));
-	await markRefunded(env, id, amount);
+	await markRefunded(env, id, amount, job.id);
 	return { done: true, result: { refunded: id, refundRef: r.refundRef } };
 }
 

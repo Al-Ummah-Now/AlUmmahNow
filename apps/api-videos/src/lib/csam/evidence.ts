@@ -28,7 +28,7 @@ import { copiedList, readParts, readsOf, recordingFiles, recordingParts, storedR
 import { sourceCandidates, type MediaEnv } from '../media/r2-delivery';
 import { imagePathOf } from './imageOwners';
 import { erasedRecord, erasedTargets, type EraseTarget } from '../privacy/erase-targets';
-import { CHUNK_BYTES, SEALED_CHUNK_BYTES, evidenceKeys, openChunk, openJson, sealChunk, sealJson, sha256Hex, type EvidenceKeys } from './crypto';
+import { CHUNK_BYTES, IV_BYTES, SEALED_CHUNK_BYTES, TAG_BYTES, evidenceKeys, openChunk, openJson, sealChunk, sealJson, sha256Hex, type EvidenceKeys } from './crypto';
 
 export interface EvidenceEnv {
 	CSAM_EVIDENCE?: R2Bucket;
@@ -357,9 +357,30 @@ export async function copyStep(env: EvidenceEnv, keys: EvidenceKeys, caseId: str
 		await bucket.resumeMultipartUpload(key, state.uploadId).abort().catch(() => undefined);
 		return startOver;
 	}
+	const total = Math.max(1, Math.ceil(source.size / CHUNK_BYTES));
+	const done = (bytes: number, chunkSha256: string[]): CopyStep => ({
+		status: 'file_done',
+		...(source.list ? { list: source.list } : {}),
+		file: { name: planned.name, source: label(planned.source), contentType: planned.contentType, bytes, chunkSha256, chunkBytes: CHUNK_BYTES, keyVersion: keys.current.version, copiedAt: new Date().toISOString() },
+	});
+	if (state.uploadId) {
+		// The step that completed this upload ran, but its result was never saved (a lost acknowledgement, or the
+		// re-queue after an account move): the object is whole, every chunk sealed. Hash what that step read, upload nothing.
+		const stored = await bucket.head(key);
+		if (stored && stored.customMetadata?.caseId === caseId && stored.size === source.size + total * (IV_BYTES + TAG_BYTES)) {
+			const chunkSha256 = [...state.chunkSha256];
+			let bytes = state.bytes;
+			for (let chunk = state.chunk; chunk < total; chunk++) {
+				const offset = chunk * CHUNK_BYTES;
+				const plain = source.size === 0 ? new Uint8Array(0) : await source.read(offset, Math.min(CHUNK_BYTES, source.size - offset));
+				chunkSha256.push(await sha256Hex(plain));
+				bytes += plain.byteLength;
+			}
+			return done(bytes, chunkSha256);
+		}
+	}
 	const upload = state.uploadId ? bucket.resumeMultipartUpload(key, state.uploadId) : await bucket.createMultipartUpload(key, { customMetadata: { caseId, keyVersion: String(keys.current.version) } });
 	const next: CopyState = { ...state, uploadId: upload.uploadId, size: source.size, ...(source.fingerprint ? { list: source.fingerprint } : {}), parts: [...state.parts], chunkSha256: [...state.chunkSha256] };
-	const total = Math.max(1, Math.ceil(source.size / CHUNK_BYTES));
 	try {
 		let reads = 0;
 		for (let n = 0; n < STEP_CHUNKS && next.chunk < total; n++) {
@@ -390,11 +411,7 @@ export async function copyStep(env: EvidenceEnv, keys: EvidenceKeys, caseId: str
 		if (!state.uploadId) await upload.abort().catch(() => undefined);
 		throw error;
 	}
-	return {
-		status: 'file_done',
-		...(source.list ? { list: source.list } : {}),
-		file: { name: planned.name, source: label(planned.source), contentType: planned.contentType, bytes: next.bytes, chunkSha256: next.chunkSha256, chunkBytes: CHUNK_BYTES, keyVersion: keys.current.version, copiedAt: new Date().toISOString() },
-	};
+	return done(next.bytes, next.chunkSha256);
 }
 
 export async function writeManifest(env: EvidenceEnv, keys: EvidenceKeys, manifest: CsamEvidenceManifest): Promise<void> {

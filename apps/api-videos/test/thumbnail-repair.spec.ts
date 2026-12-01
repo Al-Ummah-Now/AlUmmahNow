@@ -159,6 +159,20 @@ describe('repairVideoThumbnail', () => {
 		assert.equal(again.changed, false);
 	});
 
+	it('the same run checking the video again (its step re-run) keeps the replacement and its undo pointer', async () => {
+		const env = makeEnv(seeded());
+		images[squashedUrl] = jpeg(1280, 720);
+		images[bunnyThumb] = jpeg(1080, 1920);
+		bunnyVideos[ID] = { guid: ID, status: 4, width: 1080, height: 1920, thumbnailFileName: 'thumbnail.jpg' };
+		const first = await repairVideoThumbnail(env, ID, { runId: 'run-1', dryRun: false, now: new Date('2026-11-10T06:00:00Z') });
+		const saved = structuredClone(env.videos.read(ID));
+		const again = await repairVideoThumbnail(env, ID, { runId: 'run-1', dryRun: false, now: new Date('2026-11-10T06:05:00Z') });
+		assert.deepEqual({ ...again, changed: true }, first, 'the step reports what the run did');
+		assert.equal(again.changed, false, 'this call wrote nothing');
+		assert.deepEqual(env.videos.read(ID), saved, 'the record is unchanged');
+		assert.equal(env.queue.sent.length, 1, 'no second VideoEdit');
+	});
+
 	it('dry run records what would change and changes nothing else', async () => {
 		const env = makeEnv(seeded({ width: 1080, height: 1920 }));
 		images[squashedUrl] = jpeg(1280, 720);
@@ -260,11 +274,14 @@ describe('processing admin endpoints for the thumbnail job', () => {
 						const [id, kind, target_kind, target_id, params, status, attempts, last_error, result, actor_id, created_at, updated_at, finished_at] = args;
 						db.rows.set(id, { id, kind, target_kind, target_id, params, status, attempts, last_error, result, actor_id, created_at, updated_at, finished_at });
 					} else if (sql.startsWith('UPDATE admin_jobs SET')) {
-						const cols = sql.slice('UPDATE admin_jobs SET '.length, sql.indexOf(' WHERE')).split(', ').map((c) => c.split(' = ')[0]);
-						const [id, expectedStatus] = args.slice(cols.length);
+						// The fields, then updated_at (always moved forward: CASE WHEN ? > updated_at THEN ? …)
+						const [assigns, stamp] = sql.slice('UPDATE admin_jobs SET '.length, sql.indexOf(' WHERE')).split(', updated_at = CASE');
+						const cols = assigns.split(', ').map((c) => c.split(' = ')[0]);
+						const [id, expectedStatus] = args.slice(cols.length + (stamp ? 2 : 0));
 						const row = db.rows.get(id);
 						if (!row || (expectedStatus !== undefined && row.status !== expectedStatus)) return { meta: { changes: 0 } };
 						cols.forEach((col, i) => { row[col] = args[i]; });
+						if (stamp) row.updated_at = args[cols.length];
 					}
 					return {};
 				},

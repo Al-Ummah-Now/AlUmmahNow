@@ -1074,6 +1074,29 @@ describe('taking a live stream down', () => {
 		assert.ok(last.status === 'file_done' && last.file!.bytes === 3 * CHUNK_BYTES);
 	});
 
+	it('the step that completed a copy, run again with the state from before it, finishes the file without uploading', async () => {
+		const t = setup();
+		const keys = { current: { key: await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']), version: 1 } } as never;
+		const plan = { name: '06-live-recording-1.mp4', source: { type: 'live' as const, sessionId: 'sess-synth-01', rendition: '720' }, contentType: 'video/mp4' };
+		for (let n = 0; n < 3; n++) t.env.LIVE_MEDIA.store.set(`live/sess-synth-01/720/seg_${n}.m4s`, { bytes: new Uint8Array(CHUNK_BYTES).fill(n + 1), meta: undefined });
+		let at = 0;
+		let state: CopyState = { file: 0, parts: [], chunk: 0, chunkSha256: [], bytes: 0 };
+		for (let n = 0; n < 2; n++) state = ((await copyStep(t.env as never, keys, CASE, plan, state, () => (at += STEP_MS))) as { state: CopyState }).state;
+		const first = await copyStep(t.env as never, keys, CASE, plan, state, () => (at += STEP_MS));
+		assert.equal(first.status, 'file_done');
+		const stored = [...t.env.CSAM_EVIDENCE.store.entries()].filter(([key]) => key.includes(plan.name));
+		assert.equal(stored.length, 1);
+		const bytes = stored[0][1].bytes;
+		// Its result was never saved: the same step runs again on the old state (the upload it completed is gone)
+		const again = await copyStep(t.env as never, keys, CASE, plan, state, () => (at += STEP_MS));
+		assert.equal(again.status, 'file_done');
+		const { copiedAt: _a, ...one } = (first as { file: Record<string, unknown> }).file;
+		const { copiedAt: _b, ...two } = (again as { file: Record<string, unknown> }).file;
+		assert.deepEqual(two, one, 'the same record of the file');
+		assert.equal(t.env.CSAM_EVIDENCE.store.get(stored[0][0])!.bytes, bytes, 'the evidence is untouched');
+		assert.equal(t.env.CSAM_EVIDENCE.uploads.size, 0);
+	});
+
 	it('a copy starts over when its source changed under it', async () => {
 		const t = setup();
 		const keys = { current: { key: await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']), version: 1 } } as never;

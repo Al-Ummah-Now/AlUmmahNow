@@ -535,14 +535,24 @@ export async function markCanceled(env: BillingEnv, id: string, opts: { atPeriod
 	return toSubscription((await readSubscription(env, id))!);
 }
 
-export async function markRefunded(env: BillingEnv, paymentId: string, amount: number | null) {
+/**
+ * Adds a refund to the payment (null: the whole payment), once per billing.refund job: the job's row in billing_refunds_applied and the payment change are written in one batch, and a second run of the
+ * same job finds the row and adds nothing (the provider call is idempotent on its own key).
+ */
+export async function markRefunded(env: BillingEnv, paymentId: string, amount: number | null, jobId: string) {
 	const p = await readPayment(env, paymentId);
 	if (!p) throw new BillingError(404, 'billing_not_found');
-	const refunded = Math.min(p.amount, amount === null ? p.amount : p.refundedAmount + amount);
-	await db(env)
-		.prepare('UPDATE billing_payments SET refunded_amount = ?, status = ? WHERE id = ?')
-		.bind(refunded, refunded >= p.amount ? 'refunded' : 'partially_refunded', paymentId)
-		.run();
+	// SQLite evaluates every SET expression on the old row, so the new total is spelled out for the status too
+	const total = 'MIN(amount, CASE WHEN ?1 IS NULL THEN amount ELSE refunded_amount + ?1 END)';
+	const update = `UPDATE billing_payments SET refunded_amount = ${total}, status = CASE WHEN ${total} >= amount THEN 'refunded' ELSE 'partially_refunded' END WHERE id = ?2`;
+	const token = crypto.randomUUID();
+	await db(env).batch([
+		db(env)
+			.prepare('INSERT INTO billing_refunds_applied (job_id, payment_id, amount, token, applied_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (job_id) DO NOTHING')
+			.bind(jobId, paymentId, amount, token, new Date().toISOString()),
+		// Only when this batch's row went in: an earlier run of the job already added its refund
+		db(env).prepare(`${update} AND (SELECT token FROM billing_refunds_applied WHERE job_id = ?3) = ?4`).bind(amount, paymentId, jobId, token),
+	]);
 	return (await readPayment(env, paymentId))!;
 }
 

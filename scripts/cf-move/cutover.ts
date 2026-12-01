@@ -7,6 +7,7 @@ import { type Inventory, zones } from './inventory.ts';
 import { selectedZones, type ZoneMap } from './dns.ts';
 import { requireId } from './provision.ts';
 import { readJson, writeJson } from './files.ts';
+import { requeuedFromDatabase } from './requeue.ts';
 
 export const phases = [
   'preflight', 'freeze', 'final-data-copy', 'verify-copy', 'registrar',
@@ -180,9 +181,19 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
     await source.write('PATCH', source.account + '/queues/' + segment(q.id), {settings: {delivery_paused: true}});
   }
   phase(`paused delivery on ${queues.length} queues; flushing durable counters`);
-  for (const q of queues.filter(q => q.resource.policy !== 'dlq')) {
-    if (await backlog(q.id)) throw new Error('Queue received messages after drain: ' + q.resource.name);
-  }
+  // Admin jobs delay their own next delivery (up to 12 h): such a message is invisible until due, so it can show up
+  // after the drain. Its job row is unfinished and is re-queued on the target after the copy (requeue.ts).
+  const refilled = new Map<string, number>();
+  const refill = async (q: typeof queues[number], when: string) => {
+    const count = await backlog(q.id);
+    if (!count) return;
+    if (!requeuedFromDatabase(q.resource.name)) throw new Error(when + q.resource.name);
+    if ((refilled.get(q.resource.name) ?? 0) < count) {
+      refilled.set(q.resource.name, count);
+      phase(`${q.resource.name} holds ${count} delayed message(s) that came due after the drain; their jobs are re-queued on the target`);
+    }
+  };
+  for (const q of queues.filter(q => q.resource.policy !== 'dlq')) await refill(q, 'Queue received messages after drain: ');
   await controls.flush();
   phase('durable counters flushed');
   await controls.verify();
@@ -192,8 +203,9 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
   for (const {id, resource} of queues) {
     const state = await source.get<{settings?: {delivery_paused?: boolean}}>(source.account + '/queues/' + segment(id));
     if (state.settings?.delivery_paused !== true) throw new Error('Source queue pause did not verify for ' + resource.name);
-    if (resource.policy !== 'dlq' && await backlog(id)) throw new Error('Source queue refilled after pause for ' + resource.name);
   }
+  for (const q of queues.filter(q => q.resource.policy !== 'dlq')) await refill(q, 'Source queue refilled after pause for ');
+  return {refilled: Object.fromEntries(refilled)};
 }
 
 export async function restoreCrons(target: Cloudflare, entries: {inventory: Inventory; dashboard: Dashboard}[]) {

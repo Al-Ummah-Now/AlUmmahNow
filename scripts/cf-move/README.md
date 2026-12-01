@@ -15,13 +15,23 @@ Credentials: `CF_MOVE_TARGET_API_TOKEN` and `CF_MOVE_TARGET_ACCOUNT_ID` for the 
 | `zones` | Creates the six target zones as pending, with no records, and writes the zone map. |
 | `config-rewrite` | Runs locally: replaces every source ID in the four repos with its target ID from `id-maps/` and opens four held draft PRs with the local `gh`. |
 | `secrets-relay` | Copies every Secrets Store value through temporary relay Workers and verifies HMAC digests name by name. |
-| `data-copy` | Starts or resumes Super Slurper jobs (or copies byte for byte on the runner, failing a bucket after 10 s without progress) and verifies size and streamed SHA-256. `--final` adds non-FTS D1 and selected KV after a freeze. |
+| `data-copy` | Starts or resumes Super Slurper jobs (or copies byte for byte on the runner, failing a bucket after 10 s without progress) and verifies size and streamed SHA-256. `--final` adds every D1 database and selected KV after a freeze. D1 refuses to export a database with virtual tables, so the search DB (FTS5 index next to admin jobs, billing, tiers, channel access and the caption ledger) is read row by row through the query API into the same kind of SQL file; per-table row counts are compared, FTS shadow tables left out. |
 | `dns-review` | Read-only (`--dry-run`): prints records, proxied flags, coverage, rulesets, the Page Rules inference and the open discovery issues. |
 | `dns-prepare` | Applies reviewed DNS, rules and fallback origins to the pending zones. Needs every discovery issue resolved. |
-| `freeze/drain` | QA only outside the cutover: maintenance, crons, queue drain, DLQ report, delivery pause and counter flush. |
-| `rehearsal` | QA only: freeze QA, final QA copy and verification, then thaw QA and empty the target D1 and KV copies. |
+| `freeze/drain` | QA only outside the cutover: maintenance, crons, queue drain, DLQ report, delivery pause and counter flush. A refill of the admin-jobs or run-erase queue after the pause is logged, not fatal (see below); any other queue that refills fails the freeze. |
+| `rehearsal` | QA only: freeze QA, final QA copy and verification, the admin-job re-queue list read from the copy (logged, nothing sent), then thaw QA and empty the target D1 and KV copies. |
 | `cutover` | Checkpoints account-wide stages and pauses until the owner moves the six zones. |
 | `retire` | Requires an exact confirmation and a verified cutover 30 days earlier. |
+
+## Admin jobs re-queued after the copy
+
+Admin jobs (`apps/api-videos/src/lib/admin/jobs.ts`) queue their own next delivery with a delay: a resumable step waits up to 12 hours, a failed attempt backs off. A delayed message is not in the queue backlog until it is due, so a drained queue can still hold some, and one that comes due while delivery is paused stays in the source account. Every such message belongs to an `admin_jobs` row that is not finished, so the row is the record (`requeue.ts`):
+
+1. The freeze accepts a refill of `al-ummah-now-admin-jobs*` and `al-ummah-now-run-erase*` after the pause and logs the count.
+2. `final-data-copy` records the unfinished jobs (`queued`, `retrying`, `running`) of the copied search DB in the private state, before any target Worker runs.
+3. `resume-target` gives each recorded job one delivery on its target queue (run-erase for `user.erase-run`): its run id, the remaining wait from `next_run_at`, and `ifUnmovedSince` set to the copied `updated_at`. A job that finished or moved on since the copy is skipped; sent and skipped jobs are recorded, so a resumed cutover sends nothing twice.
+
+A duplicate delivery is harmless: the consumer claims a job for an `ifUnmovedSince` delivery only while its row is unchanged, so one of two copies runs and the other is dropped, and every handler is idempotent when a step runs again (tests in `apps/api-videos/test/admin-jobs-requeue.spec.ts` and each handler's spec).
 
 ## Discovery issues
 
