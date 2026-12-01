@@ -26,7 +26,7 @@ export async function writeThumbnailChoices({ input, out, durationSeconds, run }
 
 	async function read(name) {
 		if (!input.startsWith('http://rendition.internal/')) return readFile(join(dirname(input), name));
-		const result = await fetch(new URL(name, input), { signal: AbortSignal.timeout(remaining()), redirect: 'error' });
+		const result = await fetch(new URL(name, input), { signal: globalThis.AbortSignal.timeout(remaining()), redirect: 'error' });
 		if (!result.ok) throw new Error(`Thumbnail choice input HTTP ${result.status}`);
 		return Buffer.from(await result.arrayBuffer());
 	}
