@@ -43,7 +43,7 @@ import {
 import { queueCauseRetry } from '../../lib/errors-causes';
 import { apiError } from '../../lib/api-error';
 import { readErrorDiagnostic } from '../../lib/error-diagnostics';
-import { parseRetry, retryPermissions, retrySitePermissions, runRetry } from '../../lib/errors-actions';
+import { parseRetry, retryPermissions, retrySitePermissions, runRetry, type RetryCaller } from '../../lib/errors-actions';
 import { hasContentPermission, isSuperAdmin } from '@al-ummah/shared-types';
 
 const TAGS = ['Errors'];
@@ -71,6 +71,11 @@ abstract class ErrorsRoute extends AdminRoute {
   protected actor(c: AppContext) {
     const auth = this.getAuth(c);
     return { id: auth.userId, email: auth.email || null };
+  }
+
+  /** The admin running a retry, for handlers that act on other items (errors-retry-cause). */
+  protected caller(c: AppContext): RetryCaller {
+    return { actor: this.actor(c), roles: this.getRoles(c), childSafety: this.childSafety(c) };
   }
 }
 
@@ -478,13 +483,11 @@ export class ErrorCauseRetry extends ErrorsRoute {
     const denied = this.deny(c, 'errors:manage');
     if (denied) return denied;
     const { body } = await this.getValidatedData<typeof this.schema>();
-    if (!(await this.mayTouch(c, body.groupId))) return apiError(c, 404, 'not_found', { error: 'Error group not found' });
-    // Each item's Retry needs what its own Retry button needs (child safety groups: super admins only, mayTouch)
-    const roles = this.getRoles(c);
-    const allowed = (spec: Parameters<typeof retryPermissions>[0]) =>
-      retrySitePermissions(spec).every((p) => hasPermission(roles, p)) && retryPermissions(spec).every((p) => hasContentPermission(roles, p));
+    // Each item's Retry needs what its own Retry button needs (child safety groups: super admins only);
+    // the run checks each item again against these roles before it retries it
     const actor = this.actor(c);
-    const out = await queueCauseRetry(c.env, body.groupId, body.cause, actor, allowed);
+    const out = await queueCauseRetry(c.env, body.groupId, body.cause, this.caller(c));
+    if (out.missing) return apiError(c, 404, 'not_found', { error: 'Error group not found' });
     logger.info('[Errors] Retry all queued', { groupId: body.groupId, cause: body.cause, queued: out.queued, skipped: out.skipped, by: actor.id });
     if (!out.queued) return apiError(c, 409, 'conflict', { error: out.skipped ? 'No item of this cause has a Retry you may use' : 'Nothing to retry', result: out });
     return c.json({ success: true, result: out }, 202);
@@ -543,7 +546,7 @@ export class ErrorActionRetry extends ErrorsRoute {
     }
     const actor = this.actor(c);
     const now = new Date();
-    const outcome = await runRetry(c.env, spec, `${now.getTime()}`);
+    const outcome = await runRetry(c.env, spec, `${now.getTime()}`, this.caller(c));
     await recordActionAttempt(db, item, { status: outcome.status, result: outcome.result }, actor, now);
     logger.info('[Errors] Item retried', { id: item.id, key: item.item_key, ok: outcome.ok, by: actor.id });
     const { retry_json, ...updated } = (await getActionItem(db, params.id))!;

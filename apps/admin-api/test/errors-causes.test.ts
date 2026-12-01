@@ -10,6 +10,7 @@ import {
   backfillCauseKeys,
   causeKeyFor,
   errorCounts,
+  getActionItem,
   getErrorGroup,
   ingestErrorEvents,
   listGroupCauses,
@@ -20,6 +21,7 @@ import {
   setCauseStatus,
   setErrorStatus,
 } from '../src/lib/errors-store';
+import { runRetry } from '../src/lib/errors-actions';
 import { CAUSE_RETRY_BATCH, causeRetryItemKey, consumeCauseRetry, queueCauseRetry, runCauseRetryStep, type CauseRetryMessage } from '../src/lib/errors-causes';
 import { consumeErrorQueue } from '../src/endpoints/errors/ErrorsIngest';
 import { sweepNeedsAction } from '../src/lib/errors-sweep';
@@ -28,6 +30,11 @@ import { sqliteD1 } from './d1-sqlite';
 const NOW = new Date('2026-12-01T15:40:00.000Z');
 const ctx = (now = NOW) => ({ now, environment: 'production', random: () => 0.99 });
 const admin = { id: 'usr_admin', email: 'admin@example.com' };
+/** An admin (not super admin): no child safety items, no super-admin-only Retry. */
+const asAdmin = { actor: admin, roles: ['admin'], childSafety: false };
+const asSuperAdmin = { actor: admin, roles: ['super_admin'], childSafety: true };
+/** A Retry only super admins may use (import_sources:manage). */
+const superAdminRetry = JSON.stringify({ kind: 'service', service: 'api-videos', path: '/internal/admin/import/sources/retry', body: { id: 's1' } });
 
 /** An AdminJob dead letter as the processor reports it (a reason with the job's own ids in it). */
 const deadLetter = (n: number, reason = `Job job_${n.toString(16).padStart(8, '0')} failed: D1_ERROR: no such column: next_run_at`) =>
@@ -209,7 +216,7 @@ describe('Retry all', () => {
     for (let i = 0; i < events.length; i += 20) await ingestErrorEvents(db, events.slice(i, i + 20), ctx());
     const groupId = await groupOf(db, 'dlq:q-1');
     const [cause] = await listGroupCauses(db, groupId);
-    const out = await queueCauseRetry(env(), groupId, cause.cause_key, admin, () => true, NOW);
+    const out = await queueCauseRetry(env(), groupId, cause.cause_key, asAdmin, NOW);
     assert.deepEqual(out, { queued: 45, skipped: 0 });
     assert.equal(sent.length, 1, 'one message for the whole cause');
     const msg = sent[0] as CauseRetryMessage;
@@ -239,7 +246,8 @@ describe('Retry all', () => {
     await ingestErrorEvents(db, [deadLetter(1), deadLetter(2)], ctx());
     const groupId = await groupOf(db, 'dlq:q-1');
     const [cause] = await listGroupCauses(db, groupId);
-    assert.deepEqual(await queueCauseRetry(env(), groupId, cause.cause_key, admin, () => false, NOW), { queued: 0, skipped: 2 });
+    await db.prepare('UPDATE error_actions SET retry_json = ?').bind(superAdminRetry).run();
+    assert.deepEqual(await queueCauseRetry(env(), groupId, cause.cause_key, asAdmin, NOW), { queued: 0, skipped: 2 });
     assert.equal(sent.length, 0);
   });
 
@@ -247,9 +255,9 @@ describe('Retry all', () => {
     await ingestErrorEvents(db, [deadLetter(1), deadLetter(2)], ctx());
     const groupId = await groupOf(db, 'dlq:q-1');
     const [cause] = await listGroupCauses(db, groupId);
-    await queueCauseRetry(env(), groupId, cause.cause_key, admin, () => true, NOW);
+    await queueCauseRetry(env(), groupId, cause.cause_key, asAdmin, NOW);
     const msg = sent[0] as CauseRetryMessage;
-    const failing = { ...env(), REPORTS_DB: new Proxy(db, { get: (t, p) => (p === 'prepare' ? (sql: string) => (/FROM error_actions WHERE group_id = \? AND cause_key IS \? AND status = 'retrying'/.test(sql) ? (() => { throw new Error('D1 overloaded'); })() : t.prepare(sql)) : (t as never)[p]) }) } as never;
+    const failing = { ...env(), REPORTS_DB: new Proxy(db, { get: (t, p) => (p === 'prepare' ? (sql: string) => (/FROM error_actions WHERE retry_run = \? AND status = 'retrying'/.test(sql) ? (() => { throw new Error('D1 overloaded'); })() : t.prepare(sql)) : (t as never)[p]) }) } as never;
     const retries: number[] = [];
     await consumeErrorQueue({ queue: 'al-ummah-now-errors', messages: [{ body: msg, attempts: 2, ack: () => undefined, retry: (o?: { delaySeconds?: number }) => retries.push(o?.delaySeconds ?? -1) }] }, failing);
     assert.deepEqual(retries, [20]);
@@ -261,17 +269,85 @@ describe('Retry all', () => {
     assert.deepEqual(JSON.parse(flag!.retry_json), { kind: 'builtin', handler: 'errors-retry-cause', args: { groupId, cause: cause.cause_key } });
   });
 
+  it('a run retries only the items it was started with, and checks each one again as the admin', async () => {
+    await ingestErrorEvents(db, [1, 2, 3, 4].map((n) => deadLetter(n)), ctx());
+    const groupId = await groupOf(db, 'dlq:q-1');
+    const [cause] = await listGroupCauses(db, groupId);
+    assert.deepEqual(await queueCauseRetry(env(), groupId, cause.cause_key, asAdmin, NOW), { queued: 4, skipped: 0 });
+    const msg = sent[0] as CauseRetryMessage;
+    assert.match(msg.runId, /^rr_[0-9a-f]{16}$/);
+    assert.deepEqual([msg.roles, msg.childSafety], [['admin'], false]);
+    // After the run started: an item joins the cause (and sits in retrying for another reason), one
+    // queued item's Retry now needs a permission the admin lacks, another becomes a child safety item
+    const later = new Date(NOW.getTime() + 1000);
+    await ingestErrorEvents(db, [deadLetter(5)], ctx(later));
+    await db.prepare("UPDATE error_actions SET status = 'retrying' WHERE item_key = 'dlq:q-5'").run();
+    await db.prepare("UPDATE error_actions SET retry_json = ? WHERE item_key = 'dlq:q-2'").bind(superAdminRetry).run();
+    await db.prepare("UPDATE error_actions SET item_key = 'child-safety-case:q-3' WHERE item_key = 'dlq:q-3'").run();
+    await runCauseRetryStep(env(), msg, () => later);
+    assert.deepEqual(replays, ['q-1', 'q-4'], 'only the run\'s own items the admin may still retry');
+    const rows = (await db.prepare('SELECT item_key, status, last_attempt_result FROM error_actions ORDER BY item_key').all<{ item_key: string; status: string; last_attempt_result: string | null }>()).results;
+    const by = new Map(rows.map((r) => [r.item_key, r]));
+    assert.equal(by.get('dlq:q-2')!.status, 'open');
+    assert.match(by.get('dlq:q-2')!.last_attempt_result!, /Skipped by Retry all: .*permission/);
+    assert.equal(by.get('child-safety-case:q-3')!.status, 'open');
+    assert.match(by.get('child-safety-case:q-3')!.last_attempt_result!, /Skipped by Retry all: child safety/);
+    assert.equal(by.get('dlq:q-5')!.status, 'retrying', 'an item the run was not started with is left alone');
+    const activity = (await db.prepare('SELECT body FROM error_group_activity WHERE group_id = ?').bind(groupId).all<{ body: string }>()).results;
+    assert.ok(activity.some((a) => /dlq:q-2.*Skipped by Retry all/.test(a.body)), 'a skipped item is recorded');
+    assert.deepEqual(await runCauseRetryStep(env(), msg, () => later), { attempted: 0, more: false });
+  });
+
+  it('the Retry of a run that gave up only acts on a group the admin may see, as that admin', async () => {
+    // A child safety group: super admins only
+    const safety = (n: number) => ({ ...deadLetter(n), action: { ...deadLetter(n).action!, key: `child-safety-case:q-${n}`, title: 'Child safety case step failed' } });
+    await ingestErrorEvents(db, [safety(1), safety(2)], ctx());
+    const groupId = await groupOf(db, 'child-safety-case:q-1');
+    const [cause] = await listGroupCauses(db, groupId);
+    const spec = { kind: 'builtin' as const, handler: 'errors-retry-cause', args: { groupId, cause: cause.cause_key ?? '' } };
+    const noCaller = await runRetry(env(), spec, 'a');
+    assert.equal(noCaller.status, 'open');
+    const refused = await runRetry(env(), spec, 'a', asAdmin);
+    assert.deepEqual([refused.ok, refused.status, refused.result], [false, 'open', 'Error group not found']);
+    assert.equal(sent.length, 0, 'nothing queued for an admin who cannot see the group');
+    const done = await runRetry(env(), spec, 'a', asSuperAdmin);
+    assert.equal(done.ok, true);
+    assert.equal(sent.length, 1);
+    assert.deepEqual([(sent[0] as CauseRetryMessage).childSafety, (sent[0] as CauseRetryMessage).actor], [true, admin]);
+    // A group that no longer exists: the flag is dismissed
+    const gone = await runRetry(env(), { ...spec, args: { groupId: 'eg_00000000000000ff', cause: '' } }, 'a', asSuperAdmin);
+    assert.equal(gone.status, 'dismissed');
+  });
+
+  it('a run on a child safety group that gives up flags only super admins', async () => {
+    const safety = (n: number) => ({ ...deadLetter(n), action: { ...deadLetter(n).action!, key: `child-safety-case:q-${n}`, title: 'Child safety case step failed' } });
+    await ingestErrorEvents(db, [safety(1)], ctx());
+    const groupId = await groupOf(db, 'child-safety-case:q-1');
+    const [cause] = await listGroupCauses(db, groupId);
+    await queueCauseRetry(env(), groupId, cause.cause_key, asSuperAdmin, NOW);
+    const msg = sent[0] as CauseRetryMessage;
+    const failing = { ...env(), REPORTS_DB: new Proxy(db, { get: (t, p) => (p === 'prepare' ? (sql: string) => (/FROM error_actions WHERE retry_run = \? AND status = 'retrying'/.test(sql) ? (() => { throw new Error('D1 overloaded'); })() : t.prepare(sql)) : (t as never)[p]) }) } as never;
+    assert.equal(await consumeCauseRetry(failing, msg, true), 'done');
+    const key = causeRetryItemKey(groupId, cause.cause_key, true);
+    assert.match(key, /^child-safety-errors-retry-all:/);
+    const flag = await db.prepare('SELECT id, group_id FROM error_actions WHERE item_key = ?').bind(key).first<{ id: string; group_id: string }>();
+    assert.ok(flag, 'flagged with a child safety key');
+    assert.equal(await getActionItem(db, flag!.id, false), null, 'hidden from admins');
+    assert.equal(await getErrorGroup(db, flag!.group_id, false), null, 'its group too');
+    assert.ok(await getActionItem(db, flag!.id, true), 'shown to super admins');
+  });
+
   it('without a queue the run is done inline', async () => {
     await ingestErrorEvents(db, [deadLetter(1), deadLetter(2)], ctx());
     const groupId = await groupOf(db, 'dlq:q-1');
     const [cause] = await listGroupCauses(db, groupId);
-    await queueCauseRetry(env({ ERRORS_QUEUE: undefined }), groupId, cause.cause_key, admin, () => true, NOW);
+    await queueCauseRetry(env({ ERRORS_QUEUE: undefined }), groupId, cause.cause_key, asAdmin, NOW);
     assert.equal(replays.length, 2);
     assert.deepEqual(await openCauseCount(db), { causes: 0, items: 0 });
   });
 
   it('runCauseRetryStep reports whether more items are left', async () => {
-    assert.deepEqual(await runCauseRetryStep(env(), { v: 1, kind: 'cause-retry', groupId: 'eg_0000000000000000', cause: null, startedAt: NOW.toISOString(), actor: admin }), { attempted: 0, more: false });
+    assert.deepEqual(await runCauseRetryStep(env(), { v: 1, kind: 'cause-retry', groupId: 'eg_0000000000000000', cause: null, runId: 'rr_0000000000000000', startedAt: NOW.toISOString(), actor: admin, roles: ['admin'], childSafety: false }), { attempted: 0, more: false });
   });
 
   it('a Retry all left in retrying for hours goes back to open', async () => {
