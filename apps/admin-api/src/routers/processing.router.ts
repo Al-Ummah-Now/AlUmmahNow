@@ -5,8 +5,9 @@
  * needs the `videos:processing` permission (admins and super admins). The
  * data and the work live in api-videos (VIDEOS service binding): "Sync from
  * Bunny" previews synchronously (read only) and applies by queueing each
- * video's processing-check loop; "Retry processing" queues the same loop;
- * "Mark failed" flags the video for re-upload and tells the uploader;
+ * video's processing-check loop;
+ * "Retry processing" sends each video down its own path (R2 transcode again, Bunny check again, or the reason it cannot);
+ * "Retry all" queues that for a whole filter as an admin job; "Mark failed" flags the video for re-upload and tells the uploader;
  * "Check thumbnails" queues the thumbnail aspect repair job (dry run first);
  * "Rebuild index" (Errors page, "Index out of sync") queues the ownership
  * index rebuild job or a search table's reconcile job; "Retry" on an index
@@ -24,12 +25,15 @@ import { logger } from '../lib/logger';
 import { apiError } from '../lib/api-error';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
+import { PROCESSING_RETRY_DONE, type ProcessingRetryResult } from '@al-ummah/shared-types';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
 
 export const PROCESSING_AUDIT_PREFIX = 'processing:video:';
 const MAX_IDS = 100;
+/** The filters Retry all takes (api-videos /internal/processing/retry-all) */
+const RETRY_ALL_FILTERS = new Set(['stuck', 'processing', 'failed', 'r2_failed', 'transcoding', 'queued', 'stalled', 'needs_reupload', 'flagged']);
 
 const app = new Hono<Env>();
 
@@ -80,10 +84,11 @@ async function dropAudit(c: C, rowIds: string[]): Promise<void> {
   );
 }
 
-async function audited<T>(c: C, ids: string[], action: string, details: Record<string, unknown>, run: () => Promise<T>): Promise<T> {
+async function audited<T>(c: C, ids: string[], action: string, details: Record<string, unknown>, run: () => Promise<T>, after?: (result: T, rows: { rowId: string; id: string }[]) => Promise<void>): Promise<T> {
   const rowIds = await writeAudit(c, ids, action, details);
   try {
     const result = await run();
+    if (after) await after(result, rowIds.map((rowId, i) => ({ rowId, id: ids[i] })));
     logger.info('[Processing] Action', { action, count: ids.length, actorId: actorOf(c) });
     return result;
   } catch (error) {
@@ -149,13 +154,42 @@ app.post('/sync', async (c) => {
   return c.json({ success: true, result });
 });
 
-/** Retry processing: clears a failed/stalled flag and queues the check loop. */
+/**
+ * Retry processing: each video redoes what is stuck on its own path (the R2 transcode queued again, or Bunny's check
+ * loop), or says why it cannot (api-videos lib/processing/retry.ts). The audit row of a video keeps the outcome; a
+ * video that changed nothing (explained, not retried) loses its row, as "Transcode again" does.
+ */
 app.post('/retry', async (c) => {
   const ids = parseIds(await body(c));
   if (!ids) return badIds(c);
-  const result = await audited(c, ids, 'retry_processing', {}, () => callProcessing(c.env, '/retry', { method: 'POST', json: { ids } }));
+  const result = await audited(c, ids, 'retry_processing', {}, () => callProcessing<{ results?: ProcessingRetryResult[] }>(c.env, '/retry', { method: 'POST', json: { ids } }), async (answer, rows) => {
+    const outcomes = new Map((answer?.results ?? []).map((r) => [r.videoId, r]));
+    const db = c.env.REPORTS_DB;
+    const statements = rows.flatMap(({ rowId, id }) => {
+      const r = outcomes.get(id);
+      if (!r) return [];
+      if (!PROCESSING_RETRY_DONE.has(r.outcome)) return [db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(rowId)];
+      return [db.prepare('UPDATE site_settings_log SET new_value = ? WHERE id = ?').bind(JSON.stringify({ action: 'retry_processing', details: { outcome: r.outcome, ...(r.jobId ? { jobId: r.jobId } : {}) } }), rowId)];
+    });
+    if (statements.length) await db.batch(statements);
+  });
   return c.json({ success: true, result });
 });
+
+/**
+ * Retry all in a filter: queues the admin job 'processing.retry-all' (it collects the filter's videos, then retries
+ * each on its own path; a failed run flags the Errors page with Retry). Audited under processing:video:retry-all.
+ */
+app.post('/retry-all', async (c) => {
+  const input = await body(c);
+  const filter = typeof input.filter === 'string' && RETRY_ALL_FILTERS.has(input.filter) ? input.filter : null;
+  if (!filter) return c.json({ success: false, code: 'bad_request', error: 'filter must be one of the Processing filters' }, 400);
+  const result = await audited(c, ['retry-all'], 'retry_all', { filter }, () => callProcessing(c.env, '/retry-all', { method: 'POST', json: { filter, actorId: actorOf(c) } }));
+  return c.json({ success: true, result }, 202);
+});
+
+/** Videos per filter (the page's chips) and the failures of the last day. */
+app.get('/counts', async (c) => c.json({ success: true, result: await callProcessing(c.env, '/counts') }));
 
 /** Mark failed / needs re-upload (the uploader is notified). */
 app.post('/mark-failed', async (c) => {

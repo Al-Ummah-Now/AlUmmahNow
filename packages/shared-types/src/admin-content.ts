@@ -694,6 +694,12 @@ export const ADMIN_JOB_KINDS = [
    * (api-videos lib/media/troubleshoot.ts retryTranscodeNow). Target the video.
    */
   'media.transcode-retry',
+  /**
+   * Retry processing of every video in one filter of Media pipeline › Processing (api-videos
+   * lib/processing/retry.ts): the ids are collected when it starts, then each takes its own path (R2 transcode
+   * again, Bunny check again, or the reason it cannot). Target id 'processing-retry'.
+   */
+  'processing.retry-all',
   /** "Cancel" one video's R2 transcode: container stopped, partial output deleted, record marked cancelled. Target the video. */
   'media.transcode-cancel',
   /**
@@ -847,6 +853,8 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'images.index-owners': ['users:manage'],
   // Started with media:manage (admins and super admins), who also hold videos:manage
   'media.transcode-retry': ['videos:manage'],
+  // Started with videos:processing (admins and super admins), who also hold videos:manage
+  'processing.retry-all': ['videos:manage'],
   'media.transcode-cancel': ['videos:manage'],
   // Retrying runs the action again, so it needs the action's own permission (wiki AUN-SUBS)
   'billing.webhook': ['billing:manage'],

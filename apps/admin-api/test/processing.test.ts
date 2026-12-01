@@ -112,6 +112,29 @@ describe('/api/processing', () => {
     assert.equal(res.result.entries[0].action, 'retry_processing');
     assert.equal(res.result.entries[0].videoId, ID);
   });
+  it('retry keeps the outcome in the audit row and drops the rows of videos it only explained', async () => {
+    const OTHER = '00000000-0000-4000-8000-000000000002';
+    const { req, audit } = setup(['admin'], () => ({ status: 200, json: { success: true, result: { results: [{ videoId: ID, outcome: 'transcode_queued', jobId: 'job-9' }, { videoId: OTHER, outcome: 'needs_upload' }] } } }));
+    const res = (await (await req('/api/processing/retry', post({ ids: [ID, OTHER] }))).json()) as any;
+    assert.deepEqual(res.result.results.map((r: any) => r.outcome), ['transcode_queued', 'needs_upload']);
+    const rows = await audit();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].key, `${PROCESSING_AUDIT_PREFIX}${ID}`);
+    assert.deepEqual(JSON.parse(rows[0].new_value), { action: 'retry_processing', details: { outcome: 'transcode_queued', jobId: 'job-9' } });
+  });
+
+  it('retry all queues the job for a known filter (audited); counts pass through', async () => {
+    const { req, calls, audit } = setup(['admin']);
+    assert.equal((await req('/api/processing/retry-all', post({ filter: 'nope' }))).status, 400);
+    assert.equal((await req('/api/processing/retry-all', post({ filter: 'failed' }))).status, 202);
+    assert.deepEqual(calls[0], { path: '/internal/processing/retry-all', method: 'POST', body: { filter: 'failed', actorId: 'admin-1' }, key: 'k' });
+    assert.deepEqual(JSON.parse((await audit())[0].new_value), { action: 'retry_all', details: { filter: 'failed' } });
+    assert.equal((await req('/api/processing/counts')).status, 200);
+    assert.equal(calls[1].path, '/internal/processing/counts');
+    const moderator = setup(['moderator']);
+    assert.equal((await moderator.req('/api/processing/retry-all', post({ filter: 'failed' }))).status, 403);
+  });
+
   it('thumbnail check: dry run is unaudited, applying is audited under one key', async () => {
     const { req, calls, audit } = setup(['admin']);
     const dry = await req('/api/processing/thumbnails', post({}));
