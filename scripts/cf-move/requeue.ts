@@ -18,6 +18,27 @@ import type { IdMap } from './provision.ts';
  */
 export const requeuedFromDatabase = (name: string) => /^al-ummah-now-(admin-jobs|run-erase)(-qa|-stage)?$/.test(name);
 
+/**
+ * Queues whose late messages the target recovers from a copied record, and how. Only these may refill after the
+ * pause; a message that is the only record of its work must never be left behind, so any other refill fails the freeze.
+ */
+const RECOVERED: [RegExp, string][] = [
+  [/^al-ummah-now-(admin-jobs|run-erase)(-qa|-stage)?$/, 'their admin jobs are re-queued on the target after the copy'],
+  // CMS src/lib/variants/jobs.ts: a failed variant backs off up to 30 min; the row stays queued/processing in the
+  // copied CMS DB, and sweepVariants (cron, every 30 min) re-sends rows stale for an hour. makeWidth skips made objects.
+  [/^al-ummah-now-cms-variants(-qa|-stage)?$/, "the CMS variant sweep re-sends their queued media_variants rows on the target"],
+  // CMS src/lib/feed/jobs.ts: a build trigger (sent with a 2 s delay, retried with back-off). The feed is derived data:
+  // the cutover's rebuild-search-and-kv step rebuilds it and checks both locales' heads.
+  [/^al-ummah-now-cms-feed(-qa|-stage)?$/, 'the cutover rebuilds the CMS feed'],
+  // api-videos src/lib/account-events/jobs.ts: each event is a row; sweepAccountEvents (hourly cron) re-queues open
+  // ones. The receiver keys on the event's jti, so a second delivery changes nothing.
+  [/^al-ummah-now-account-events(-qa|-stage)?$/, 'the hourly account-events sweep re-queues their open events on the target'],
+  // Auth apps/auth/src/account-events: each delivery is an account_event_deliveries row with next_at; the token cron
+  // (accountEventsCron) re-enqueues due rows ("lost queue messages").
+  [/^account-events(-qa|-stage)?$/, "Auth's account-events cron re-enqueues their due deliveries on the target"],
+];
+export const recoveredOnTarget = (name: string) => RECOVERED.find(([pattern]) => pattern.test(name))?.[1];
+
 /** Statuses a job leaves only through another delivery. 'running' covers a delivery that was put off ('later'). */
 const UNFINISHED = ['queued', 'retrying', 'running'] as const;
 /** MessageType.AdminJob in @al-ummah/shared-types (queue.ts). */

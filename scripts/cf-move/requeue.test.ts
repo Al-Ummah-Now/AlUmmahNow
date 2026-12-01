@@ -10,7 +10,7 @@ import { clearD1Checkpoints, copyD1, dumpByQuery, kvRead, resetTargetCopies } fr
 import { freeze } from './cutover.ts';
 import { inventory as scanInventory, type Inventory, zones } from './inventory.ts';
 import type { IdMap } from './provision.ts';
-import { captureUnfinishedJobs, requeueJobs, requeueMessage, requeuedFromDatabase } from './requeue.ts';
+import { captureUnfinishedJobs, recoveredOnTarget, requeueJobs, requeueMessage, requeuedFromDatabase } from './requeue.ts';
 
 const src = '1'.repeat(32);
 const dst = '2'.repeat(32);
@@ -69,6 +69,17 @@ function jobsDb() {
 test('only the admin job queues are rebuilt from the database', () => {
   for (const name of ['al-ummah-now-admin-jobs', 'al-ummah-now-admin-jobs-qa', 'al-ummah-now-run-erase-stage']) assert.ok(requeuedFromDatabase(name), name);
   for (const name of ['al-ummah-now-videos-qa', 'al-ummah-now-admin-jobs-qa-dlq', 'al-ummah-now-dlq']) assert.ok(!requeuedFromDatabase(name), name);
+  assert.match(recoveredOnTarget('al-ummah-now-cms-variants-qa')!, /variant sweep/);
+  assert.match(recoveredOnTarget('al-ummah-now-admin-jobs-stage')!, /re-queued on the target/);
+  for (const name of ['al-ummah-now-cms-feed-stage', 'al-ummah-now-account-events-qa', 'account-events-qa', 'account-events']) {
+    assert.ok(recoveredOnTarget(name), name);
+  }
+  // The message is the only record of the work, or nothing re-sends it: a refill must still fail the freeze
+  for (const name of ['al-ummah-now-cms-variants-dlq-qa', 'al-ummah-now-errors-qa', 'al-ummah-now-videos', 'al-ummah-now-contact-mail-qa',
+    'al-ummah-now-status-notify-qa', 'auth-moderation-requests-qa', 'al-ummah-cost-jobs-qa', 'al-ummah-now-cms-ai-qa', 'audit-events-qa',
+    'moderation-actions-qa', 'al-ummah-now-processing-check-qa', 'al-ummah-now-transcode-qa', 'account-events-dlq-qa']) {
+    assert.equal(recoveredOnTarget(name), undefined, name);
+  }
 });
 
 test('every D1 database is copied, the search DB included', () => {
@@ -274,6 +285,9 @@ test('freeze logs delayed admin-job messages that come due after the pause and c
   assert.deepEqual(result, {refilled: {'al-ummah-now-admin-jobs-qa': 2}});
   assert.equal(lines.filter(line => /holds 2 delayed message/.test(line)).length, 1, 'logged once');
   await assert.rejects(run('al-ummah-now-videos-qa'), /Queue received messages after drain: al-ummah-now-videos-qa/);
+  const variants = await run('al-ummah-now-cms-variants-qa');
+  assert.deepEqual(variants.result.refilled, {'al-ummah-now-cms-variants-qa': 2});
+  assert.ok(variants.lines.some(line => /cms-variants-qa holds 2 delayed message.*variant sweep/.test(line)));
 });
 
 test('copyD1 copies a plain database through the query API: long rows split, AUTOINCREMENT counters kept', async () => {

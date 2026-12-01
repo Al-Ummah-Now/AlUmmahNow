@@ -7,7 +7,7 @@ import { type Inventory, zones } from './inventory.ts';
 import { selectedZones, type ZoneMap } from './dns.ts';
 import { requireId } from './provision.ts';
 import { readJson, writeJson } from './files.ts';
-import { requeuedFromDatabase } from './requeue.ts';
+import { recoveredOnTarget } from './requeue.ts';
 
 export const phases = [
   'preflight', 'freeze', 'final-data-copy', 'verify-copy', 'registrar',
@@ -187,16 +187,18 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
     await source.write('PATCH', source.account + '/queues/' + segment(q.id), {settings: {delivery_paused: true}});
   }
   phase(`paused delivery on ${queues.length} queues; flushing durable counters`);
-  // Admin jobs delay their own next delivery (up to 12 h): such a message is invisible until due, so it can show up
-  // after the drain. Its job row is unfinished and is re-queued on the target after the copy (requeue.ts).
+  // Some jobs delay their own next delivery (admin jobs up to 12 h, CMS image variants up to 30 min): such a message is
+  // invisible until due, so it can show up after the drain. Only queues whose jobs the target recovers from a copied
+  // record may refill (requeue.ts RECOVERED).
   const refilled = new Map<string, number>();
   const refill = async (q: typeof queues[number], when: string) => {
     const count = await backlog(q.id);
     if (!count) return;
-    if (!requeuedFromDatabase(q.resource.name)) throw new Error(when + q.resource.name);
+    const recovery = recoveredOnTarget(q.resource.name);
+    if (!recovery) throw new Error(when + q.resource.name);
     if ((refilled.get(q.resource.name) ?? 0) < count) {
       refilled.set(q.resource.name, count);
-      phase(`${q.resource.name} holds ${count} delayed message(s) that came due after the drain; their jobs are re-queued on the target`);
+      phase(`${q.resource.name} holds ${count} delayed message(s) that came due after the drain; ${recovery}`);
     }
   };
   for (const q of queues.filter(q => q.resource.policy !== 'dlq')) await refill(q, 'Queue received messages after drain: ');
