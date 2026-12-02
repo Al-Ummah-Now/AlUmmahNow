@@ -206,7 +206,7 @@ test('updates release manifest and CI ID literals without rewriting other text',
     `one="${newDb}"\nother="${oldDb}-test"\naccount=${dst}\n`);
 });
 
-test('freeze and thaw disable, drain, and restore GitHub-scheduled workflows', async () => {
+test('freeze and thaw disable, cancel queued runs, and restore GitHub-scheduled workflows after maintenance is off', async () => {
   const {freeze, thaw} = await import('./cutover.ts');
   const dir = mkdtempSync(join(tmpdir(), 'cf-move-wf-'));
   try {
@@ -221,6 +221,7 @@ test('freeze and thaw disable, drain, and restore GitHub-scheduled workflows', a
     const uiWorkflows = [{id: 301, path: '.github/workflows/dev-registry.yml', state: 'active'}];
     const disabledCalls: string[] = [];
     const enabledCalls: string[] = [];
+    const cancelledCalls: string[] = [];
     let sweepPolls = 0;
 
     const ghStub = (args: string[]) => {
@@ -233,6 +234,10 @@ test('freeze and thaw disable, drain, and restore GitHub-scheduled workflows', a
         enabledCalls.push(endpoint);
         return '';
       }
+      if (args[1] === '--method' && endpoint.endsWith('/cancel')) {
+        cancelledCalls.push(endpoint);
+        return '';
+      }
       if (endpoint.includes('/actions/workflows?')) {
         if (endpoint.includes('/AlUmmahNow/')) return JSON.stringify({workflows: qaWorkflows});
         if (endpoint.includes('/AlUmmahNowAuth/')) return JSON.stringify({workflows: authWorkflows});
@@ -241,7 +246,11 @@ test('freeze and thaw disable, drain, and restore GitHub-scheduled workflows', a
       if (endpoint.includes('/runs?')) {
         if (endpoint.includes('/101/runs')) {
           sweepPolls++;
-          return JSON.stringify({workflow_runs: sweepPolls === 1 ? [{id: 999, status: 'in_progress'}] : [{id: 999, status: 'completed'}]});
+          return JSON.stringify({
+            workflow_runs: sweepPolls === 1
+              ? [{id: 999, status: 'in_progress'}, {id: 1000, status: 'queued'}]
+              : [{id: 999, status: 'completed'}, {id: 1000, status: 'completed'}],
+          });
         }
         return JSON.stringify({workflow_runs: []});
       }
@@ -263,18 +272,33 @@ test('freeze and thaw disable, drain, and restore GitHub-scheduled workflows', a
     }, async () => {}, async () => {});
 
     assert.deepEqual(effects, ['activate', 'verify', 'disable-workflows', 'seal', 'flush', 'verify']);
-    assert.equal(sweepPolls, 2, 'waits until active scheduled workflow run completes');
+    assert.deepEqual(cancelledCalls, [
+      'repos/Al-Ummah-Now/AlUmmahNow/actions/runs/999/cancel',
+      'repos/Al-Ummah-Now/AlUmmahNow/actions/runs/1000/cancel',
+    ]);
+    assert.equal(sweepPolls, 2, 'cancels queued/running runs and waits until they complete');
     assert.equal(disabledCalls.length, 6, 'skips already-disabled qa-cleanup.yml');
 
+    const thawEffects: string[] = [];
     await thaw(cf, [entry], {
-      deactivate: async () => { effects.push('deactivate'); },
-      verify: async () => { effects.push('verify-off'); },
+      deactivate: async () => { thawEffects.push('deactivate'); },
+      verify: async () => { thawEffects.push('verify-off'); },
       restoreWorkflows: async () => {
-        effects.push('restore-workflows');
+        thawEffects.push('restore-workflows');
         await restoreScheduledWorkflows(dir, 'qa', ghStub, () => {});
       },
     });
+    assert.deepEqual(thawEffects, ['deactivate', 'verify-off', 'restore-workflows'], 'turns off maintenance before restoring scheduled workflows');
     assert.equal(enabledCalls.length, 6, 'restores only the workflows freeze disabled');
+
+    // Verify gh error messages name GitHub operations + workflow path rather than "Auth GitHub"
+    await assert.rejects(
+      disableScheduledWorkflows(dir, 'qa', ['qa'], (args) => {
+        if (args.includes('--method')) throw new Error('exit 1');
+        return JSON.stringify({workflows: qaWorkflows});
+      }, async () => {}, () => {}),
+      /Could not disable scheduled workflow Al-Ummah-Now\/AlUmmahNow:.+e2e-run-users-sweep\.yml/,
+    );
   } finally {
     rmSync(dir, {recursive: true, force: true});
   }

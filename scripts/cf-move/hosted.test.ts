@@ -859,7 +859,7 @@ test('copyKv fails with safe diagnostics when a key is written or mutated during
   );
 });
 
-test('copyKv checkpoints verified namespaces and clearKvCheckpoints resets them', async () => {
+test('copyKv checkpoints verified namespaces, re-copies if source changed, and clearKvCheckpoints resets them', async () => {
   const dir = temp('kv-checkpoint');
   try {
     const client = kvClients({alpha: {value: '1'}, beta: {value: '2'}});
@@ -873,16 +873,24 @@ test('copyKv checkpoints verified namespaces and clearKvCheckpoints resets them'
     const second = await copyKv(client.source, client.target, 'AUTH_STORAGE', client.srcNs, client.dstNs,
       Date.now() + 60_000, dir, async () => {}, line => logs.push(line));
     assert.equal(second, 2);
-    assert.equal(client.stats().bulkCalls, 1, 'second run skips copy when checkpoint exists and target is non-empty');
-    assert.ok(logs.some(line => line.includes('KV AUTH_STORAGE: already verified (2 keys) in checkpoint, skipping.')));
+    assert.equal(client.stats().bulkCalls, 1, 'second run skips copy when checkpoint fingerprint matches and target is non-empty');
+    assert.ok(logs.some(line => line.includes('KV AUTH_STORAGE: already verified (2 keys, fingerprint matched), skipping.')));
+
+    // Source changes after checkpoint -> fingerprint differs -> must re-copy instead of skipping.
+    client.srcMap.set('gamma', {value: '3'});
+    const changed = await copyKv(client.source, client.target, 'AUTH_STORAGE', client.srcNs, client.dstNs,
+      Date.now() + 60_000, dir, async () => {}, line => logs.push(line));
+    assert.equal(changed, 3);
+    assert.equal(client.stats().bulkCalls, 2);
+    assert.ok(logs.some(line => line.includes('KV AUTH_STORAGE: source listing changed since checkpoint, recopying.')));
 
     assert.equal(clearKvCheckpoints(dir), 1);
     assert.equal(existsSync(join(dir, 'kv-AUTH_STORAGE.json')), false);
 
     const third = await copyKv(client.source, client.target, 'AUTH_STORAGE', client.srcNs, client.dstNs,
       Date.now() + 60_000, dir, async () => {});
-    assert.equal(third, 2);
-    assert.equal(client.stats().bulkCalls, 2);
+    assert.equal(third, 3);
+    assert.equal(client.stats().bulkCalls, 3);
   } finally {
     rmSync(dir, {recursive: true, force: true});
   }

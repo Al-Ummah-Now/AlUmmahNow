@@ -155,11 +155,12 @@ export async function flushCounters(source: Cloudflare, inventory: Inventory, ke
 const authRepo = 'Al-Ummah-Now/AlUmmahNowAuth';
 type Gh = (args: string[]) => string;
 const gh: Gh = args => {
-  if (!process.env.GH_TOKEN) throw new Error('Configure CF_MOVE_GH_TOKEN for Auth deployment');
+  if (!process.env.GH_TOKEN) throw new Error('Configure CF_MOVE_GH_TOKEN for GitHub operations');
   try {
     return execFileSync('gh', args, {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim();
   } catch {
-    throw new Error('Auth GitHub operation failed: ' + args.slice(0, 2).join(' '));
+    const label = args.filter(arg => !arg.startsWith('-')).slice(0, 2).join(' ');
+    throw new Error('GitHub operation failed: ' + label);
   }
 };
 
@@ -252,7 +253,11 @@ export async function disableScheduledWorkflows(
       if (!wf) throw new Error(`Scheduled workflow ${item.path} is missing from ${repo}`);
       activeIds.push({repo, id: wf.id, path: item.path});
       if (wf.state === 'active') {
-        command(['api', '--method', 'PUT', `repos/${repo}/actions/workflows/${wf.id}/disable`]);
+        try {
+          command(['api', '--method', 'PUT', `repos/${repo}/actions/workflows/${wf.id}/disable`]);
+        } catch (error) {
+          throw new Error(`Could not disable scheduled workflow ${repo}:${item.path}: ${error instanceof Error ? error.message : 'failed'}`);
+        }
         if (!disabled.some(entry => entry.repo === repo && entry.id === wf.id)) {
           disabled.push({repo, id: wf.id, path: item.path});
           writeJson(statePath, {workflows: disabled});
@@ -261,18 +266,30 @@ export async function disableScheduledWorkflows(
     }
   }
   if (disabled.length) log(`freeze: disabled ${disabled.length} GitHub-scheduled workflow(s).`);
-  // Wait for any already-running scheduled run of these workflows to finish before copying.
+  // Cancel queued/running runs of these workflows and wait for them to finish before copying.
+  const cancelledRuns = new Set<string>();
   let loggedWait = false;
   for (let attempt = 0; attempt < 60; attempt++) {
     const busy: string[] = [];
     for (const {repo, id, path} of activeIds) {
       const data = JSON.parse(command(['api', `repos/${repo}/actions/workflows/${id}/runs?per_page=10`])) as {workflow_runs?: WorkflowRun[]};
       const running = (data.workflow_runs ?? []).filter(run => run.status !== 'completed');
+      for (const run of running) {
+        const key = `${repo}#${run.id}`;
+        if (!cancelledRuns.has(key)) {
+          cancelledRuns.add(key);
+          try {
+            command(['api', '--method', 'POST', `repos/${repo}/actions/runs/${run.id}/cancel`]);
+          } catch {
+            // A run that completed right before cancel stays resolved cleanly on the next poll.
+          }
+        }
+      }
       if (running.length) busy.push(`${repo}:${path.split('/').at(-1)} (${running.map(r => r.id).join(',')})`);
     }
     if (!busy.length) return disabled;
     if (!loggedWait) {
-      log(`freeze: waiting for active scheduled workflow run(s) to finish: ${busy.join(', ')}`);
+      log(`freeze: cancelling/waiting for active scheduled workflow run(s) to finish: ${busy.join(', ')}`);
       loggedWait = true;
     }
     if (attempt < 59) await delay(10_000);
