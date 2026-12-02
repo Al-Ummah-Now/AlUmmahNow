@@ -145,7 +145,7 @@ jobs:
   release:
     name: Local release suite - ${{ matrix.name }}
     needs: [select, build]
-    if: ${{ needs.build.result == 'success' && (needs.select.result != 'success' || needs.select.outputs.plan == '' || fromJSON(needs.select.outputs.plan).jobs.release != false) }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.select.result != 'success' || needs.select.outputs.plan == '' || fromJSON(needs.select.outputs.plan).jobs.release != false) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -303,7 +303,7 @@ jobs:
   admin:
     name: Local admin suite - ${{ matrix.name }}
     needs: [select, build]
-    if: ${{ needs.build.result == 'success' && (needs.select.result != 'success' || needs.select.outputs.plan == '' || fromJSON(needs.select.outputs.plan).jobs.admin != false) }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.select.result != 'success' || needs.select.outputs.plan == '' || fromJSON(needs.select.outputs.plan).jobs.admin != false) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -481,7 +481,7 @@ jobs:
   web:
     name: Local web suite - ${{ matrix.shard }}
     needs: [select, build]
-    if: ${{ needs.build.result == 'success' && (needs.select.result != 'success' || needs.select.outputs.plan == '' || fromJSON(needs.select.outputs.plan).jobs.web != false) }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.select.result != 'success' || needs.select.outputs.plan == '' || fromJSON(needs.select.outputs.plan).jobs.web != false) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -639,9 +639,9 @@ jobs:
           if-no-files-found: ignore
 
   # One check for the whole run: fails when a job failed or was cancelled, or when a job the plan
-  # selected did not run; a job the plan left out may be skipped. It also records the shadow audit
-  # (job, selected, result): a "miss" is a job the selector would have skipped that failed.
-  # shadow-report.ts reads these back for the rollout decision.
+  # selected did not run; a job the plan left out is skipped. It also records the selection audit
+  # (job, selected, result) that shadow-report.ts reads back: on full runs (main, nightly) a "miss" is a
+  # job the selector would have skipped on a PR that failed.
   gate:
     name: CI gate
     needs: [select, build, release, admin, web]
