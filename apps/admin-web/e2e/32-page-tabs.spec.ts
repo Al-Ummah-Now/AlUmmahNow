@@ -125,6 +125,8 @@ test.describe('page tabs', () => {
     await expect(page.getByTestId('users-invite-new')).toHaveAttribute('href', '/users/invites/new');
     await expect(page.getByTestId('users-tab-users')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('users-tab-invites')).toHaveAttribute('href', '/users/invites');
+    const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+    await expect(crumbs.locator('li')).toHaveText(['People', 'Users']);
 
     await page.getByTestId('users-tab-users').focus();
     await page.keyboard.press('Tab');
@@ -135,7 +137,6 @@ test.describe('page tabs', () => {
     await expect(page.getByTestId('users-tab-users')).not.toHaveAttribute('aria-current', /.*/);
     await expect(page.getByTestId('invite-new')).toHaveAttribute('href', '/users/invites/new');
 
-    const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
     await expect(crumbs.getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/users');
     await expect(crumbs.locator('[aria-current="page"]')).toHaveText('Invites');
   });

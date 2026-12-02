@@ -125,7 +125,7 @@ const en = {
     operations: { label: 'Operations sections', overview: 'Overview', abuse: 'Bot protection', jobs: 'Jobs', indices: 'Indices' },
     costs: { label: 'Costs sections', overview: 'Overview', cloudflare: 'Cloudflare', trend: 'Trend and drivers', fixed: 'Fixed costs', settings: 'Alerts and connections' },
     newsletter: { label: 'Newsletter sections' },
-    users: { label: 'Users sections', users: 'Users', invites: 'Invites' },
+    users: { label: 'Users sections', invites: 'Invites' },
   },
   /** Media pipeline (/media): the area's header and its Overview tab */
   mediaArea: {
