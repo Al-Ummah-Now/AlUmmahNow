@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { originalManifestKey, originalPartKey, partsCover, partsFromKeys, planOriginalRange } from '@al-ummah/shared-types';
 import { parseRange, serveOriginal } from '../src/originals';
+import { handleSourceRequest } from '../src/source-handler';
 
 const VID = '0b3c2a1e-1111-2222-3333-444455556666';
 
@@ -118,5 +119,37 @@ describe('serving a kept original', () => {
 		assert.equal(seen[originalManifestKey(v)], 2);
 		assert.equal(seen.list, 2);
 		assert.equal(seen[originalPartKey(v, 'up1', 0)], 2);
+	});
+});
+
+describe('handleSourceRequest error branches', () => {
+	const env = {} as never;
+	it('returns 503 on transient R2 error and 500 on non-transient error for /original', async () => {
+		const req = () => new Request('http://source.internal/original', { headers: { range: 'bytes=0-10', 'x-original-upload': 'up1' } });
+		const r503 = await handleSourceRequest(req(), env, VID, {
+			serveOriginal: async () => { throw new Error('get: internal error (10001)'); },
+		});
+		assert.equal(r503.status, 503);
+		const r500 = await handleSourceRequest(req(), env, VID, {
+			serveOriginal: async () => { throw new Error('bad manifest json'); },
+		});
+		assert.equal(r500.status, 500);
+	});
+
+	it('returns 503 source_unavailable when R2-only /src read fails transiently, else 404 source_missing', async () => {
+		const req = () => new Request('http://source.internal/src', { headers: { range: 'bytes=0-10' } });
+		const r503 = await handleSourceRequest(req(), env, VID, {
+			serveOriginal: async () => { throw new Error('get: internal error (10043)'); },
+			sourceCandidates: async () => [],
+		});
+		assert.equal(r503.status, 503);
+		assert.equal(await r503.text(), 'source_unavailable');
+
+		const r404 = await handleSourceRequest(req(), env, VID, {
+			serveOriginal: async () => null,
+			sourceCandidates: async () => [],
+		});
+		assert.equal(r404.status, 404);
+		assert.equal(await r404.text(), 'source_missing');
 	});
 });

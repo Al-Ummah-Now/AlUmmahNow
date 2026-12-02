@@ -504,7 +504,9 @@ async function recordSourceFacts(env: Pick<MediaEnv, 'SEARCH_DB'>, ev: Transcode
 
 /** What the file is, for its creator; nothing when it does hold a video (the failure is then ours to look at). */
 function issueCodeOf(ev: TranscodeJobEvent): { code?: UploadIssueCode } {
-	if (transcodeErrorReason(ev.error) === 'colour_unsupported') return { code: 'colour_unsupported' };
+	const reason = transcodeErrorReason(ev.error);
+	if (reason === 'colour_unsupported') return { code: 'colour_unsupported' };
+	if (reason !== 'no_video_stream') return {};
 	const facts = sanitizeSourceFacts(ev.sourceFacts);
 	const verdict = facts && sourceVerdict(facts);
 	return isUploadIssueCode(verdict) ? { code: verdict } : {};
