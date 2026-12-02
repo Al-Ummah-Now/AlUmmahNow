@@ -93,6 +93,7 @@
 --   apps/api-videos/migrations/search/0139_caption_translation_review_count.sql
 --   apps/api-videos/migrations/search/0140_studio_reprocess.sql
 --   apps/api-videos/migrations/search/0141_billing_refunds_applied.sql
+--   apps/api-videos/migrations/search/0142_caption_jobs_status_idx.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -315,6 +316,7 @@ CREATE INDEX idx_billing_subscriptions_status ON billing_subscriptions (status, 
 CREATE INDEX idx_billing_subscriptions_sync ON billing_subscriptions (entitlement_synced, access_until);
 CREATE INDEX idx_billing_subscriptions_user ON billing_subscriptions (user_id, created_at);
 CREATE UNIQUE INDEX idx_caption_jobs_active ON caption_jobs (idempotency_key) WHERE status NOT IN ('ready', 'failed', 'cancelled');
+CREATE INDEX idx_caption_jobs_status ON caption_jobs (status, kind);
 CREATE INDEX idx_caption_jobs_video ON caption_jobs (video_id, created_at);
 CREATE INDEX idx_caption_minute_grants_user ON caption_minute_grants (user_id, created_at);
 CREATE INDEX idx_caption_minute_holds_user ON caption_minute_holds (user_id, period);

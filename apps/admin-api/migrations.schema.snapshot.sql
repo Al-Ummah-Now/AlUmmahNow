@@ -51,6 +51,7 @@
 --   apps/admin-api/migrations/0057_error_diagnostics.sql
 --   apps/admin-api/migrations/0058_ai_rate_minute.sql
 --   apps/admin-api/migrations/0059_error_actions_cause.sql
+--   apps/admin-api/migrations/0060_reports_db_indexes.sql
 
 CREATE TABLE admin_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL, origin TEXT);
 CREATE TABLE admin_staff (user_id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK (role IN ('super_admin', 'admin', 'moderator')), name TEXT, email TEXT, active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)), inactive_reason TEXT, last_seen_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -138,6 +139,7 @@ CREATE INDEX idx_content_reviews_queue ON content_reviews(status, escalate DESC,
 CREATE INDEX idx_content_reviews_subject ON content_reviews(subject_type, subject_id, created_at DESC);
 CREATE INDEX idx_creator_invites_created ON creator_invites(created_at);
 CREATE INDEX idx_creator_invites_email ON creator_invites(email);
+CREATE INDEX idx_creator_invites_open_sync ON creator_invites (synced_at, created_at) WHERE delivery_status = 'sent' AND deleted_at IS NULL AND accepted_at IS NULL;
 CREATE INDEX idx_creator_invites_status ON creator_invites(status, created_at);
 CREATE INDEX idx_creator_invites_tier ON creator_invites (tier_id, status);
 CREATE INDEX csam_access_log_case ON csam_access_log (case_id, created_at);
@@ -148,11 +150,14 @@ CREATE INDEX idx_csam_cases_item ON csam_cases(item_type, item_id) WHERE item_id
 CREATE INDEX idx_csam_cases_profile_image ON csam_cases(uploader_id) WHERE item_kind = 'profile_image';
 CREATE INDEX idx_entitlement_overrides_key ON entitlement_overrides(key, subject_type, created_at);
 CREATE INDEX idx_erased_users_erased_at ON erased_users (erased_at);
+CREATE INDEX idx_error_actions_app_key ON error_actions (app, item_key);
+CREATE INDEX idx_error_actions_cause_null ON error_actions (status) WHERE cause_key IS NULL;
 CREATE INDEX idx_error_actions_child_safety ON error_actions (group_id) WHERE item_key GLOB 'child-safety-*' OR item_key GLOB 'csam[-:]*';
 CREATE INDEX idx_error_actions_group ON error_actions (group_id, status, updated_at DESC);
 CREATE INDEX idx_error_actions_open_cause ON error_actions (status, group_id, cause_key, updated_at);
 CREATE INDEX idx_error_actions_retry_run ON error_actions (retry_run, status);
 CREATE INDEX idx_error_actions_status ON error_actions (status, updated_at DESC);
+CREATE INDEX idx_error_actions_status_key ON error_actions (status, item_key, updated_at DESC);
 CREATE INDEX idx_error_diagnostics_created ON error_diagnostics (created_at);
 CREATE INDEX idx_error_events_group ON error_events (group_id, occurred_at DESC);
 CREATE INDEX idx_error_events_origin ON error_events (origin_surface, received_at);

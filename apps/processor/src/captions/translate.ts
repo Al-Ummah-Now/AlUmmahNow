@@ -16,12 +16,14 @@
  *    copy it read) and sends the message on. The answer is checked; a failed check retries the
  *    unresolved cues on the primary model, then on the fallback. Isolated failures are kept for review.
  * 3. Each batch reserves its cost from the day's caption budget (shared with transcription); when
- *    it is spent the job waits (`waiting_budget`) quietly until the budget resets (job.ts
- *    budgetWaitSeconds); the admin sees one notice a day with the count (budget-notice.ts).
- *    Before that it takes a slot in the minute's share of model calls (model-pace.ts), so a bulk
- *    import never trips Workers AI's per-minute limit; a slot in a later minute re-queues the step
- *    for that minute. A rate-limit answer anyway (3021) waits with backoff and jitter
- *    (RATE_LIMIT_MAX_WAITS times) before the job fails and the admin is flagged.
+ *    it is spent the job waits (`waiting_budget`) quietly without touching `ai_rate_minute` until
+ *    the budget resets (job.ts budgetWaitSeconds); the admin sees one notice a day with the count
+ *    (budget-notice.ts). Before reserving a Workers AI step it takes one slot in the minute's
+ *    share of model calls (model-pace.ts, covering up to MAX_BATCH_MODEL_CALLS calls per step),
+ *    so a bulk import never trips Workers AI's per-minute limit; DeepL skips this slot unless it
+ *    falls back to Workers AI (taken lazily right before that call); a slot in a later minute
+ *    re-queues the step for that minute. A rate-limit answer anyway (3021) waits with backoff
+ *    and jitter (RATE_LIMIT_MAX_WAITS times) before the job fails and the admin is flagged.
  * 4. The last delivery writes the translated draft (kind `translation`, the source version, Quran
  *    spans as references). The creator reviews and publishes it in Studio.
  *
@@ -31,6 +33,7 @@
 import type { Logger } from '@al-ummah/logger';
 import {
   MessageType,
+  TRANSLATE_CONTEXT_CUES,
   batchMaskedCues,
   captionCuesFromTranscript,
   captionCuesFromVtt,
@@ -54,10 +57,11 @@ import {
   type D1Database,
   type ErrorReporterEnv,
   type ExecutionContextLike,
+  type MaskedCue,
   type QuranIndex,
 } from '@al-ummah/shared-types';
 import { loadQuranIndex } from '../quran/review-matcher';
-import { reserveBudget, settleBudget } from '../moderation/budget';
+import { isBudgetSpent, reserveBudget, settleBudget } from '../moderation/budget';
 import { USD_PER_NEURON, neuronsFor } from '../moderation/pricing';
 import { recordUsage } from '../moderation/usage';
 import { ProviderError, type Usage } from '../review/provider';
@@ -65,11 +69,17 @@ import { CAPTIONS_FEATURE, CAPTION_JOB_LAST_ATTEMPT, budgetWaitSeconds, jobRetry
 import { takeModelSlot } from './model-pace';
 import { translatorFor, type Translator, type TranslatorEnv } from './translator';
 
-/** Model steps caption translation starts per minute across all consumers (each step is 1 to 3 calls). */
+/** Workers AI steps caption translation starts per minute across all consumers (one slot covers a step of up to MAX_BATCH_MODEL_CALLS calls). */
 export const CAPTION_TRANSLATE_STEPS_PER_MINUTE = 20;
 export const CAPTION_TRANSLATE_PACE_SCOPE = 'caption-translate';
 /** Rate-limit waits per batch before the job fails (about one to two hours in all). */
 export const RATE_LIMIT_MAX_WAITS = 8;
+/** Hard cap on total model calls in a single batch delivery (bounds latency and spend). */
+export const MAX_BATCH_MODEL_CALLS = 8;
+/** Minimum unresolved cues before a failed batch splits into smaller sub-batches / per-cue calls. */
+const SPLIT_BATCH_MIN_CUES = 3;
+/** Maximum queue attempts for quality-check failures so persistent failures never burn 4x budget. */
+export const CAPTION_QUALITY_MAX_ATTEMPTS = 2;
 /** Exponential backoff (1 min doubling, capped at 30 min) with jitter over its upper half. */
 export function rateLimitBackoffSeconds(waits: number, random: () => number = Math.random): number {
   const ceiling = Math.min(1800, 60 * 2 ** Math.max(0, waits));
@@ -245,6 +255,7 @@ export async function readPublishedSource(
 
 export interface TranslateDeps {
   translator?: Translator;
+  fallbackTranslator?: Translator;
   now?: () => number;
   /** The Quran matcher's index (tests); default: the fresh copy in the private media bucket */
   quranIndex?: () => Promise<QuranIndex | null>;
@@ -263,45 +274,153 @@ type Outcome =
 /** Rough tokens of a batch (input: prompt + text + context; output: the text again). */
 const estimateTokens = (chars: number) => ({ input: Math.ceil(chars / 2) + 700, output: Math.ceil(chars / 1.5) + 200 });
 
+function usageNeurons(usage: readonly Usage[]): number {
+  let total = 0;
+  for (const u of usage) {
+    if (u.model.startsWith('fixture/')) continue;
+    total += neuronsFor(u.model, u.inputUnits, u.outputUnits);
+  }
+  return total;
+}
+
+function splitIntoChunks<T>(items: T[], maxChunks: number): T[][] {
+  const count = Math.max(1, Math.min(items.length, maxChunks));
+  const size = Math.ceil(items.length / count);
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
+  return chunks;
+}
+
+/** Immediate preceding cues for a sub-batch or single cue inside `batch.items`. */
+function contextForChunk(batch: ReturnType<typeof batchMaskedCues>[number], chunk: MaskedCue[]): MaskedCue[] {
+  const first = chunk[0];
+  if (!first) return batch.context;
+  const at = batch.items.findIndex((item) => item.id === first.id);
+  if (at <= 0) return batch.context;
+  return [...batch.context, ...batch.items.slice(0, at)].slice(-TRANSLATE_CONTEXT_CUES);
+}
+
 /**
- * Translates one batch, keeping validated cues through the primary retry and fallback (§5.7).
- * Keeps the closest length-only answer for review if no attempt passes.
+ * Translates one batch, keeping validated cues across retries and falling back to smaller
+ * sub-batches or per-cue calls without re-sending already-validated cues (§5.7).
+ * Strictly bounded by MAX_BATCH_MODEL_CALLS and stepNeuronCap so a failing check never burns
+ * unbounded budget. Keeps the closest length-only answer for review if no attempt passes.
  */
 async function translateBatch(
   env: CaptionTranslateEnv,
   p: CaptionTranslatePayload,
   batch: ReturnType<typeof batchMaskedCues>[number],
+  initialPending: MaskedCue[],
   translator: Translator,
   usage: Usage[],
   logger: Logger,
   cueIndexes: Map<string, number>,
-): Promise<{ texts: Map<string, string>; model: string; provider: string; reviewCueIds: string[] }> {
+  stepNeuronCap: number,
+  takeSlot: () => Promise<{ ok: true } | { ok: false; delaySeconds: number }>,
+  fallbackTranslator?: Translator,
+): Promise<{
+  texts: Map<string, string>;
+  validatedTexts: Map<string, string>;
+  model: string;
+  provider: string;
+  reviewCueIds: string[];
+  pacedDelaySeconds?: number;
+}> {
   const ctx = { ...(p.context?.title ? { title: p.context.title } : {}), ...(p.context?.channel ? { channel: p.context.channel } : {}) };
-  const texts = new Map<string, string>();
-  let pending = batch.items;
+  const validatedTexts = new Map<string, string>();
+  let pending = initialPending;
   const best = new Map<string, { text: string; distance: number }>();
   let usedProvider = translator.provider;
-  for (const [i, model] of [p.model, p.model, p.fallbackModel].entries()) {
-    // DeepL falls back to Workers AI only if cues still need translation.
-    const provider = i === 2 && translator.provider === 'deepl' ? await translatorFor(withoutDeepl(env), 'workers-ai') : translator;
-    const answer = await provider.translate({ items: pending, context: batch.context, retry: i > 0 }, p.sourceLanguage, p.language, ctx, model, usage);
-    const checked = inspectTranslatedBatch(pending, answer, p.language, p.sourceLanguage);
-    for (const [id, text] of checked.texts) texts.set(id, text);
-    pending = checked.pending;
+  let lastModel = p.model;
+  let calls = 0;
+
+  const canCallMore = () => calls < MAX_BATCH_MODEL_CALLS && usageNeurons(usage) < stepNeuronCap;
+
+  const runChunk = async (
+    provider: Translator,
+    model: string,
+    chunk: MaskedCue[],
+    retry: boolean,
+  ): Promise<{ pending: MaskedCue[]; pacedDelaySeconds?: number }> => {
+    if (provider.provider === 'workers-ai') {
+      const slot = await takeSlot();
+      if (!slot.ok) return { pending: chunk, pacedDelaySeconds: slot.delaySeconds };
+    }
+    calls++;
+    lastModel = model;
     usedProvider = provider.provider;
+    const answer = await provider.translate({ items: chunk, context: contextForChunk(batch, chunk), retry }, p.sourceLanguage, p.language, ctx, model, usage);
+    const checked = inspectTranslatedBatch(chunk, answer, p.language, p.sourceLanguage);
+    for (const [id, text] of checked.texts) validatedTexts.set(id, text);
     for (const [id, { reason, srcLen, outLen, ratio, lengthOnly }] of checked.failures) {
       logger.warn('[Captions] Translated batch failed its check', {
-        jobId: p.jobId, model, reason, pendingCues: pending.length, cueIndex: cueIndexes.get(id), srcLen, outLen, ratio,
+        jobId: p.jobId, model, reason, pendingCues: checked.pending.length, cueIndex: cueIndexes.get(id), srcLen, outLen, ratio,
       });
       if (lengthOnly && lengthOnly.distance < (best.get(id)?.distance ?? Infinity)) best.set(id, lengthOnly);
     }
-    if (!pending.length) return { texts, model, provider: usedProvider, reviewCueIds: [] };
+    return { pending: checked.pending };
+  };
+
+  // Pass 1: primary model on all pending cues (fast happy path: 1 call).
+  const pass1 = await runChunk(translator, p.model, pending, false);
+  if (pass1.pacedDelaySeconds !== undefined) {
+    return { texts: new Map(validatedTexts), validatedTexts, model: lastModel, provider: usedProvider, reviewCueIds: [], pacedDelaySeconds: pass1.pacedDelaySeconds };
   }
+  pending = pass1.pending;
+  if (!pending.length) return { texts: new Map(validatedTexts), validatedTexts, model: lastModel, provider: usedProvider, reviewCueIds: [] };
+
+  const shouldSplit = pending.length >= SPLIT_BATCH_MIN_CUES;
+
+  // Pass 2: primary retry on unresolved cues only, split in halves when the rejected set is large.
+  if (canCallMore()) {
+    const primaryChunks = shouldSplit ? splitIntoChunks(pending, 2) : [pending];
+    const nextPending: MaskedCue[] = [];
+    for (let i = 0; i < primaryChunks.length; i++) {
+      const chunk = primaryChunks[i]!;
+      if (!canCallMore()) {
+        nextPending.push(...primaryChunks.slice(i).flat());
+        break;
+      }
+      const res = await runChunk(translator, p.model, chunk, true);
+      if (res.pacedDelaySeconds !== undefined) {
+        return { texts: new Map(validatedTexts), validatedTexts, model: lastModel, provider: usedProvider, reviewCueIds: [], pacedDelaySeconds: res.pacedDelaySeconds };
+      }
+      nextPending.push(...res.pending);
+    }
+    pending = nextPending;
+    if (!pending.length) return { texts: new Map(validatedTexts), validatedTexts, model: lastModel, provider: usedProvider, reviewCueIds: [] };
+  }
+
+  // Pass 3: fallback model on still-unresolved cues, splitting further (down to per-cue when few
+  // cues remain) within the remaining call and neuron caps.
+  if (canCallMore()) {
+    // DeepL falls back to Workers AI only if cues still need translation (slot taken lazily inside runChunk).
+    const fallbackProvider = translator.provider === 'deepl' ? (fallbackTranslator ?? (await translatorFor(withoutDeepl(env), 'workers-ai'))) : translator;
+    const remainingCalls = Math.max(1, MAX_BATCH_MODEL_CALLS - calls);
+    const fallbackChunks = shouldSplit ? splitIntoChunks(pending, remainingCalls) : [pending];
+    const nextPending: MaskedCue[] = [];
+    for (let i = 0; i < fallbackChunks.length; i++) {
+      const chunk = fallbackChunks[i]!;
+      if (!canCallMore()) {
+        nextPending.push(...fallbackChunks.slice(i).flat());
+        break;
+      }
+      const res = await runChunk(fallbackProvider, p.fallbackModel, chunk, true);
+      if (res.pacedDelaySeconds !== undefined) {
+        return { texts: new Map(validatedTexts), validatedTexts, model: lastModel, provider: usedProvider, reviewCueIds: [], pacedDelaySeconds: res.pacedDelaySeconds };
+      }
+      nextPending.push(...res.pending);
+    }
+    pending = nextPending;
+    if (!pending.length) return { texts: new Map(validatedTexts), validatedTexts, model: lastModel, provider: usedProvider, reviewCueIds: [] };
+  }
+
+  const texts = new Map(validatedTexts);
   for (const { id } of pending) {
     const candidate = best.get(id);
     if (candidate) texts.set(id, candidate.text);
   }
-  return { texts, model: p.fallbackModel, provider: usedProvider, reviewCueIds: pending.map(({ id }) => id) };
+  return { texts, validatedTexts, model: lastModel, provider: usedProvider, reviewCueIds: pending.map(({ id }) => id) };
 }
 
 /** One delivery's step. Throws to retry (Stopped: stop). */
@@ -331,12 +450,47 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
 
   if (done < batches.length) {
     const batch = batches[done]!;
-    const chars = batch.items.reduce((n, i) => n + i.text.length, 0) + batch.context.reduce((n, i) => n + i.text.length, 0);
+    const pendingItems = batch.items.filter((item) => !Object.hasOwn(texts, item.id));
+    if (!pendingItems.length) {
+      const next: PartialOutput = {
+        jobId: p.jobId,
+        batchesDone: done + 1,
+        texts,
+        reviewCueIds: [...reviewCueIds],
+        provider: partial?.provider ?? p.provider,
+        model: partial?.model ?? p.model,
+      };
+      const written = await media.put(workKey, JSON.stringify(next), {
+        httpMetadata: { contentType: 'application/json' },
+        onlyIf: stored?.etag ? { etagMatches: stored.etag } : { etagDoesNotMatch: '*' },
+      });
+      if (!written) return { status: 'stale' };
+      return { status: 'next', nextBatch: next.batchesDone };
+    }
+    const chars = pendingItems.reduce((n, i) => n + i.text.length, 0) + batch.context.reduce((n, i) => n + i.text.length, 0);
     const tok = estimateTokens(chars);
-    const estimate = p.provider === 'deepl' ? neuronsFor('deepl-pro', chars, 0) : neuronsFor(p.model, tok.input, tok.output) * 2;
-    const slot = await takeModelSlot(env.REPORTS_DB, CAPTION_TRANSLATE_PACE_SCOPE, deps.stepsPerMinute ?? CAPTION_TRANSLATE_STEPS_PER_MINUTE, now, logger);
-    if (!slot.ok) return { status: 'paced', delaySeconds: slot.delaySeconds };
-    if (!(await reserveBudget(env.REPORTS_DB, p.dailyBudgetUsd / USD_PER_NEURON, estimate, now, CAPTIONS_FEATURE))) {
+    const primaryCost = p.provider === 'deepl' ? neuronsFor('deepl-pro', chars, 0) : neuronsFor(p.model, tok.input, tok.output);
+    const fallbackCost = neuronsFor(p.fallbackModel, tok.input, tok.output);
+    const estimate = Math.max(primaryCost * 2, primaryCost + fallbackCost);
+    const cap = p.dailyBudgetUsd / USD_PER_NEURON;
+    if (await isBudgetSpent(env.REPORTS_DB, cap, now, CAPTIONS_FEATURE)) {
+      // Budget already spent: go straight to waiting_budget without taking a model pace slot
+      await progress(env, p.jobId, 'waiting_budget', done, batches.length);
+      return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now) };
+    }
+    let workersAiSlotTaken = false;
+    const ensureWorkersAiSlot = async (): Promise<{ ok: true } | { ok: false; delaySeconds: number }> => {
+      if (workersAiSlotTaken) return { ok: true };
+      const slot = await takeModelSlot(env.REPORTS_DB, CAPTION_TRANSLATE_PACE_SCOPE, deps.stepsPerMinute ?? CAPTION_TRANSLATE_STEPS_PER_MINUTE, now, logger);
+      if (!slot.ok) return slot;
+      workersAiSlotTaken = true;
+      return { ok: true };
+    };
+    if (p.provider === 'workers-ai') {
+      const slot = await ensureWorkersAiSlot();
+      if (!slot.ok) return { status: 'paced', delaySeconds: slot.delaySeconds };
+    }
+    if (!(await reserveBudget(env.REPORTS_DB, cap, estimate, now, CAPTIONS_FEATURE))) {
       // Expected: the job waits for the reset. The admin's one notice a day comes from budget-notice.ts.
       await progress(env, p.jobId, 'waiting_budget', done, batches.length);
       return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now) };
@@ -346,7 +500,19 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
     let result: Awaited<ReturnType<typeof translateBatch>>;
     try {
       const cueIndexes = new Map(source.cues.map((cue, index) => [cue.id, index]));
-      result = await translateBatch(env, p, batch, deps.translator ?? (await translatorFor(env, p.provider)), usage, logger, cueIndexes);
+      result = await translateBatch(
+        env,
+        p,
+        batch,
+        pendingItems,
+        deps.translator ?? (await translatorFor(env, p.provider)),
+        usage,
+        logger,
+        cueIndexes,
+        estimate,
+        ensureWorkersAiSlot,
+        deps.fallbackTranslator,
+      );
     } finally {
       let spent = 0;
       for (const u of usage) {
@@ -355,18 +521,42 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
       }
       await settleBudget(env.REPORTS_DB, estimate, spent, now, CAPTIONS_FEATURE);
     }
-    for (const id of result.reviewCueIds) reviewCueIds.add(id);
+    const saveValidated = async () => {
+      if (result.validatedTexts.size === 0) return;
+      const saved: PartialOutput = {
+        jobId: p.jobId,
+        batchesDone: done,
+        texts: { ...texts, ...Object.fromEntries(result.validatedTexts) },
+        reviewCueIds: [...reviewCueIds],
+        provider: result.provider,
+        model: result.model,
+      };
+      await media.put(workKey, JSON.stringify(saved), {
+        httpMetadata: { contentType: 'application/json' },
+        onlyIf: stored?.etag ? { etagMatches: stored.etag } : { etagDoesNotMatch: '*' },
+      }).catch(() => undefined);
+    };
+    if (result.pacedDelaySeconds !== undefined) {
+      // Save cues already translated (e.g. by DeepL before Workers AI fallback was paced) so the retry skips them.
+      await saveValidated();
+      return { status: 'paced', delaySeconds: result.pacedDelaySeconds };
+    }
+    const combinedReviewCueIds = new Set(reviewCueIds);
+    for (const id of result.reviewCueIds) combinedReviewCueIds.add(id);
     // Allow isolated failures even on short tracks. For longer tracks, a fifth of the speech
     // cues is the limit. Quran-only cues bypass translation and do not dilute that share.
     const reviewLimit = Math.max(1, Math.min(3, Math.floor(masked.length / 2)), Math.floor(masked.length / 5));
-    if (reviewCueIds.size > reviewLimit) {
-      throw new TranslationQualityError(`translation failed its checks for ${reviewCueIds.size} of ${masked.length} speech cues (limit ${reviewLimit})`, true);
+    if (combinedReviewCueIds.size > reviewLimit) {
+      // Save already-validated cues from this batch so a queue retry only translates the remaining
+      // unresolved cues instead of re-spending the whole batch.
+      await saveValidated();
+      throw new TranslationQualityError(`translation failed its checks for ${combinedReviewCueIds.size} of ${masked.length} speech cues (limit ${reviewLimit})`, true);
     }
     const next: PartialOutput = {
       jobId: p.jobId,
       batchesDone: done + 1,
       texts: { ...texts, ...Object.fromEntries(result.texts) },
-      reviewCueIds: [...reviewCueIds],
+      reviewCueIds: [...combinedReviewCueIds],
       provider: result.provider,
       model: result.model,
     };
@@ -490,7 +680,8 @@ export async function processCaptionTranslateMessages(messages: CaptionTranslate
         }
       }
       const retryable = !rateLimited && (!(error instanceof ProviderError) || error.retryable);
-      if (retryable && attempts < CAPTION_JOB_LAST_ATTEMPT) {
+      const maxAttempts = error instanceof TranslationQualityError ? CAPTION_QUALITY_MAX_ATTEMPTS : CAPTION_JOB_LAST_ATTEMPT;
+      if (retryable && attempts < maxAttempts) {
         logger.warn('[Captions] Caption translate step failed; retrying', { jobId: p.jobId, attempts, reason });
         message.retry({ delaySeconds: jobRetryDelaySeconds(attempts) });
         continue;

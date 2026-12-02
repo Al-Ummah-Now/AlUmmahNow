@@ -129,8 +129,12 @@ export class FixtureTranslator implements Translator {
       const tokens = item.text.match(/⟦Q\d+⟧/g) ?? [];
       const words = item.text.replace(/⟦Q\d+⟧/g, '').trim();
       // About as long as the source, so the answer passes the length check like a real one
-      const unit = arabic ? 'ترجمة تجريبية ' : `Fixture ${to} translation `;
-      const body = words ? unit.repeat(Math.max(1, Math.ceil(words.length / unit.length))).slice(0, Math.max(words.length, unit.trim().length)).trim() : '';
+      // Each repeat is numbered so a long answer never reads as a runaway repetition loop
+      const unit = arabic ? 'ترجمة تجريبية' : `Fixture ${to} translation`;
+      const digits = (n: number) => (arabic ? String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]!) : String(n));
+      let filled = '';
+      for (let n = 1; filled.length < words.length; n++) filled += `${unit} ${digits(n)} `;
+      const body = words ? filled.slice(0, Math.max(words.length, unit.length)).trim() : '';
       return { id: item.id, text: [body, ...tokens].filter(Boolean).join(' ') };
     });
   }
