@@ -13,6 +13,7 @@ import {
   type SitemapVideo,
 } from '@/lib/seo/sitemaps';
 import { sitemapPageData, unavailable } from '@/lib/seo/sitemap-data';
+import { getFeatures } from '@/lib/features/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
   const host = request.headers.get('host');
   if (!parsed || !host) return new Response('Not found', { status: 404 });
   const origin = originFromHost(host);
-  if (parsed.kind === 'static') return new Response(staticSitemapXml(origin), { headers: SITEMAP_HEADERS });
+  if (parsed.kind === 'static') {
+    const features = await getFeatures();
+    return new Response(staticSitemapXml(origin, { apps: features.appDownloads }), { headers: SITEMAP_HEADERS });
+  }
 
   if (parsed.kind === 'videos') {
     const data = await sitemapPageData<SitemapVideo>('videos', parsed.page);

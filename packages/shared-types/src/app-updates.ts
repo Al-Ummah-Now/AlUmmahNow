@@ -5,7 +5,7 @@
  * before installing anything. Runs on Workers and Node (WebCrypto Ed25519).
  */
 import { z } from 'zod';
-import { APP_CONFIG_APPS, APP_CONFIG_PLATFORMS, APP_CONFIG_SEMVER, compareAppVersions } from './app-config';
+import { APP_CONFIG_APPS, APP_CONFIG_PLATFORMS, APP_CONFIG_SEMVER, compareAppVersions } from './app-config.ts';
 
 export const APP_UPDATE_CHANNELS = ['stable', 'beta'] as const;
 export type AppUpdateChannel = (typeof APP_UPDATE_CHANNELS)[number];
@@ -68,6 +68,7 @@ export const AppReleaseArtifactSchema = z
     url: z.string().url(),
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
     size: z.number().int().positive(),
+    osSigned: z.boolean().optional(),
   })
   .strict();
 export type AppReleaseArtifact = z.infer<typeof AppReleaseArtifactSchema>;

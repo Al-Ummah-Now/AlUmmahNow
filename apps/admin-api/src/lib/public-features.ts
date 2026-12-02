@@ -17,6 +17,7 @@ import type { AdminBindings } from '../base/types';
 
 export interface PublicFeatures {
   newsletter: boolean;
+  appDownloads: boolean;
 }
 
 type SecretBinding = string | { get(): Promise<string> } | undefined;
@@ -51,8 +52,18 @@ export async function newsletterAvailable(env: FeaturesEnv): Promise<boolean> {
   return configured && (switches ? switches.effective.newsletter : true);
 }
 
+/** Public download pages/links follow the `appDownloads` feature switch (default OFF). */
+export async function appDownloadsAvailable(env: FeaturesEnv): Promise<boolean> {
+  const switches = await readFeatureSwitches(env).catch(() => null);
+  return switches ? switches.effective.appDownloads === true : false;
+}
+
 export async function publicFeatures(env: FeaturesEnv): Promise<PublicFeatures> {
-  return { newsletter: await newsletterAvailable(env) };
+  const [newsletter, appDownloads] = await Promise.all([
+    newsletterAvailable(env),
+    appDownloadsAvailable(env),
+  ]);
+  return { newsletter, appDownloads };
 }
 
 export const FEATURE_OFF = { success: false, code: 'feature_off' } as const;

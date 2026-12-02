@@ -95,6 +95,8 @@ export const USER_FEATURE_KEYS = [
   'parentsGuide',
   /** The caller may hand their own channel to one of its channel admins (switch channelMove; any tier, wiki AUN-CHANNEL-CLAIM CC-D2) */
   'channelMove',
+  /** Public app download pages, footer links and Studio app mention (switch appDownloads) */
+  'appDownloads',
 ] as const;
 
 export type UserFeatureKey = (typeof USER_FEATURE_KEYS)[number];

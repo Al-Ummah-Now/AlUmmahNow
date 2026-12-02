@@ -14,7 +14,7 @@ const on = { RESEND_API_KEY: 'k', INTERNAL_API_KEY: 'internal-key', CONTACT_MAIL
 
 describe('publicFeatures', () => {
   it('newsletter is on when Resend, the mail queue and the internal key are all there', async () => {
-    assert.deepEqual(await publicFeatures(on as never), { newsletter: true });
+    assert.deepEqual(await publicFeatures(on as never), { newsletter: true, appDownloads: false });
   });
   it('newsletter is off when any of them is missing or empty', async () => {
     assert.equal((await publicFeatures({ ...on, RESEND_API_KEY: undefined } as never)).newsletter, false);
@@ -40,11 +40,11 @@ describe('GET /public/features', () => {
     const res = await app(on)('/public/features');
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('Cache-Control'), 'public, max-age=30');
-    assert.deepEqual(await res.json(), { newsletter: true });
+    assert.deepEqual(await res.json(), { newsletter: true, appDownloads: false });
   });
   it('says off when unconfigured', async () => {
     const res = await app({})('/public/features');
-    assert.deepEqual(await res.json(), { newsletter: false });
+    assert.deepEqual(await res.json(), { newsletter: false, appDownloads: false });
   });
 });
 

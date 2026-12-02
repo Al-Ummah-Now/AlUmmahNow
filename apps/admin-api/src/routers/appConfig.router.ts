@@ -20,7 +20,7 @@
  * new document) before api-videos is called, and the row is dropped again if that call fails.
  */
 import { Hono, type Context } from 'hono';
-import { APP_CONFIG_DOCUMENT_KEYS, sameAppConfigDocument, type AppConfigDocumentKey } from '@al-ummah/shared-types';
+import { APP_CONFIG_DOCUMENT_KEYS, DownloadsVisibilitySchema, sameAppConfigDocument, type AppConfigDocumentKey } from '@al-ummah/shared-types';
 import { hasPermission } from '../lib/roles';
 import { callVideosInternal, ProcessingApiError, type ProcessingClientEnv } from '../lib/processing/videosProcessing';
 import { lookupMany } from '../lib/moderation/reportMeta';
@@ -115,6 +115,43 @@ app.put('/releases/available', async (c) => {
     const result = await callVideosInternal<unknown>(c.env, `${INTERNAL}/releases/available`, { method: 'PUT', json: { app: body.app, platform: body.platform, source: body.source, version: body.version } });
     logger.info('[AppConfig] Store upload marked', { actorId: actorOf(c), app: body.app, platform: body.platform, source: body.source, version: body.version });
     return c.json({ success: true, result });
+  } catch (error) {
+    await db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(id).run().catch(() => undefined);
+    throw error;
+  }
+});
+
+app.get('/downloads-visibility', async (c) => {
+  const value = (await callVideosInternal<Record<string, boolean>>(c.env, `${INTERNAL}/downloads-visibility`)) ?? {};
+  return c.json({ success: true, result: value });
+});
+
+app.put('/downloads-visibility', async (c) => {
+  const raw = (await c.req.json().catch(() => null)) as { value?: unknown; expected?: unknown } | null;
+  const parsed = DownloadsVisibilitySchema.safeParse(raw?.value);
+  if (!raw || !parsed.success) {
+    return apiError(c, 400, 'bad_request', { error: 'value must be a map of <app>/<platform> booleans' });
+  }
+  const normalized: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(parsed.data)) {
+    if (v === true) normalized[k] = true;
+  }
+  const current = (await callVideosInternal<Record<string, boolean>>(c.env, `${INTERNAL}/downloads-visibility`)) ?? {};
+  if ('expected' in raw && !sameDocument(current, raw.expected)) {
+    return c.json({ success: false, code: 'conflict', error: 'The document changed since it was opened', result: { value: current } }, 409);
+  }
+  if (sameDocument(current, normalized)) return c.json({ success: true, changed: false, result: current });
+
+  const db = c.env.REPORTS_DB;
+  const id = crypto.randomUUID();
+  await db
+    .prepare('INSERT INTO site_settings_log (id, key, old_value, new_value, actor_id, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, 'app-config:downloads-visibility', JSON.stringify(current), JSON.stringify(normalized), actorOf(c), new Date().toISOString(), auditOriginJson())
+    .run();
+  try {
+    const result = await callVideosInternal<Record<string, boolean>>(c.env, `${INTERNAL}/downloads-visibility`, { method: 'PUT', json: normalized });
+    logger.info('[AppConfig] Downloads visibility saved', { actorId: actorOf(c) });
+    return c.json({ success: true, changed: true, result });
   } catch (error) {
     await db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(id).run().catch(() => undefined);
     throw error;

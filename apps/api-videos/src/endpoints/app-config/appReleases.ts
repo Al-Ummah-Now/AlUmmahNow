@@ -7,12 +7,13 @@
  * - PUT  /internal/app-config/releases/available  mark a TestFlight or Amazon upload available (null clears)
  */
 import { z } from 'zod';
-import { APP_CONFIG_SEMVER } from '@al-ummah/shared-types';
+import { APP_CONFIG_SEMVER, DownloadsVisibilitySchema } from '@al-ummah/shared-types';
 import { PublicRoute } from '../../base';
 import { APPS, PLATFORMS } from '../../lib/app-config';
 import { AVAILABILITY_KEY, type AvailabilityDocument } from '../../lib/app-updates/answer';
 import type { AppContext } from '../../base';
 import { apiError } from '../../lib/api-error';
+import { readDownloadsVisibility, writeDownloadsVisibility } from '../../lib/app-updates/downloads';
 import { readReleases } from '../../lib/app-updates/releases';
 import { runReleaseIndex } from '../../lib/app-updates/run';
 
@@ -24,10 +25,13 @@ export class AppReleasesGet extends PublicRoute {
 	};
 
 	async handle(c: AppContext) {
-		const doc = await readReleases(c.env.APP_CONFIG);
+		const [doc, downloadsVisibility] = await Promise.all([
+			readReleases(c.env.APP_CONFIG),
+			readDownloadsVisibility(c.env.APP_CONFIG),
+		]);
 		// The admin's TestFlight and Amazon Available marks, for the Releases tab
 		const availability = ((await c.env.APP_CONFIG?.get(AVAILABILITY_KEY, { type: 'json' })) ?? {}) as AvailabilityDocument;
-		return c.json({ success: true, result: { ...doc, availability } });
+		return c.json({ success: true, result: { ...doc, availability, downloadsVisibility } });
 	}
 }
 
@@ -83,5 +87,44 @@ export class AppReleasesAvailablePut extends PublicRoute {
 		else delete doc[key];
 		await kv.put(AVAILABILITY_KEY, JSON.stringify(doc));
 		return c.json({ success: true, result: doc });
+	}
+}
+
+export class AppDownloadsVisibilityGet extends PublicRoute {
+	schema = {
+		tags: ['Internal'],
+		summary: 'Read public downloads per-app/platform visibility (internal)',
+		responses: { '200': { description: 'Visibility map' }, '401': { description: 'Missing or wrong X-API-Key' } },
+	};
+
+	async handle(c: AppContext) {
+		const value = await readDownloadsVisibility(c.env.APP_CONFIG);
+		return c.json({ success: true, result: value });
+	}
+}
+
+export class AppDownloadsVisibilityPut extends PublicRoute {
+	schema = {
+		tags: ['Internal'],
+		summary: 'Save public downloads per-app/platform visibility (internal)',
+		request: {
+			body: {
+				content: { 'application/json': { schema: DownloadsVisibilitySchema } },
+			},
+		},
+		responses: {
+			'200': { description: 'Saved visibility map' },
+			'400': { description: 'Invalid visibility map' },
+			'401': { description: 'Missing or wrong X-API-Key' },
+			'503': { description: 'APP_CONFIG is not bound' },
+		},
+	};
+
+	async handle(c: AppContext) {
+		const kv = c.env.APP_CONFIG;
+		if (!kv) return apiError(c, 503, 'service_unavailable', { error: 'app_config_unbound' });
+		const { body } = await this.getValidatedData<typeof this.schema>();
+		const saved = await writeDownloadsVisibility(kv, body);
+		return c.json({ success: true, result: saved });
 	}
 }

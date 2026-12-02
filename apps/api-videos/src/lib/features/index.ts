@@ -454,6 +454,7 @@ async function computeConfiguredFeatures(
 		hijriCalendar: true,
 		// Seasons are public; with no published season the season route answers season: null
 		ramadanMode: true,
+		appDownloads: true,
 	};
 	if (!userId || !db) return features;
 	// Moving one's own channel is open to every tier once its switch is on (wiki AUN-CHANNEL-CLAIM CC-D2)
@@ -614,6 +615,7 @@ export async function featureSwitchState(env: FeaturesEnv): Promise<FeatureState
 			offlineDownloads: !!env.SEARCH_DB,
 			studyNotes: !!env.SEARCH_DB,
 			quietHours: !!env.NOTIFICATIONS_DB,
+			appDownloads: !!env.APP_CONFIG,
 		},
 	};
 }

@@ -76,8 +76,10 @@ export function sitemapIndexXml(origin: string, summary: SitemapSummary): string
   return `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</sitemapindex>\n`;
 }
 
-export function staticSitemapXml(origin: string): string {
-  const urls = STATIC_PATHS.flatMap((path) => urlEntries((l) => `${origin}/${l}${path}`, null));
+export function staticSitemapXml(origin: string, opts: { apps?: boolean } = {}): string {
+  const paths: string[] = [...STATIC_PATHS];
+  if (opts.apps) paths.push('/apps');
+  const urls = paths.flatMap((path) => urlEntries((l) => `${origin}/${l}${path}`, null));
   return `${URLSET_OPEN}\n${urls.join('\n')}\n</urlset>\n`;
 }
 

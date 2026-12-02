@@ -82,6 +82,7 @@ export interface AppReleasesView {
   keys: Record<string, { serial: number; acceptedAt: string }>;
   quarantined: { source: string; repo: string; tag: string; reason: string; at: string }[];
   availability?: Record<string, string>;
+  downloadsVisibility?: Record<string, boolean>;
 }
 
 /** The release index (admins read it; null when api-videos has none yet). */
@@ -97,4 +98,9 @@ export async function refreshAppReleases(): Promise<ActionResult<{ releases: App
 /** Marks (or, with null, unmarks) a TestFlight or Amazon upload available. Super admins; audited. */
 export async function markStoreAvailable(app: string, platform: string, source: 'testflight' | 'amazon', version: string | null): Promise<ActionResult<Record<string, string>>> {
   return action(() => fetchAdmin<Record<string, string>>('/api/app-config/releases/available', { method: 'PUT', body: JSON.stringify({ app, platform, source, version }) }));
+}
+
+/** Saves per-app, per-platform public visibility for the Apps download pages. */
+export async function saveDownloadsVisibility(value: Record<string, boolean>, expected?: Record<string, boolean>): Promise<ActionResult<Record<string, boolean>>> {
+  return action(() => fetchAdmin<Record<string, boolean>>('/api/app-config/downloads-visibility', { method: 'PUT', body: JSON.stringify({ value, expected }) }));
 }
