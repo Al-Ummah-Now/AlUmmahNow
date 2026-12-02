@@ -18,10 +18,10 @@
 name: Bunny QA Status
 
 on:
-  # Guard (2026-11-13: the test library was back at ~9,000 videos): every hour,
-  # read the library; above GUARD_MAX videos warn and sweep (apply) at once.
+  # Guard (2026-11-13: the test library was back at ~9,000 videos): QA E2E now only runs on
+  # releases, so checking every 6 hours is plenty; above GUARD_MAX videos warn and sweep at once.
   schedule:
-    - cron: '23 * * * *'
+    - cron: '23 */6 * * *'
   workflow_dispatch:
     inputs:
       sweep:
@@ -167,7 +167,7 @@ jobs:
         with:
           name: bunny-census-${{ github.run_id }}
           path: census/
-          retention-days: 30
+          retention-days: 7
 
       - name: Guard (more than ${{ env.GUARD_MAX }} videos)
         id: guard

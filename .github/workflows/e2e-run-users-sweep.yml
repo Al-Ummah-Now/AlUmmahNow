@@ -12,7 +12,7 @@ name: E2E run accounts sweep
 
 on:
   schedule:
-    - cron: '53 * * * *'
+    - cron: '53 */6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -25,6 +25,7 @@ concurrency:
 jobs:
   maintenance:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       active: ${{ steps.check.outputs.active }}
     steps:

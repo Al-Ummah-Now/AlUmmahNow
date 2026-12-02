@@ -30,8 +30,8 @@ permissions:
   packages: read
 
 concurrency:
-  group: help-pictures-${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -122,7 +122,7 @@ jobs:
         with:
           name: help-pictures
           path: apps/web/public/help
-          retention-days: 14
+          retention-days: 7
           if-no-files-found: warn
 
       - name: Upload trace

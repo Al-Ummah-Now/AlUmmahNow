@@ -23,14 +23,14 @@ permissions:
   packages: read
 
 concurrency:
-  group: theme-visibility-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   theme-visibility:
     name: Theme visibility - ${{ matrix.project }}
     runs-on: ubuntu-24.04  # Playwright 1.56 has no browser builds for ubuntu-latest (26.04)
-    timeout-minutes: 45
+    timeout-minutes: 20
 
     strategy:
       fail-fast: false
@@ -73,6 +73,15 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Cache Next.js build
+        uses: actions/cache@v4
+        with:
+          path: apps/web/.next/cache
+          key: ${{ runner.os }}-next-themes-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'packages/**') }}
+          restore-keys: |
+            ${{ runner.os }}-next-themes-${{ hashFiles('pnpm-lock.yaml') }}-
+            ${{ runner.os }}-next-themes-
+
       - name: Build shared packages
         run: |
           pnpm --filter @al-ummah/shared-types build
@@ -90,9 +99,9 @@ jobs:
         run: pnpm exec playwright test -c playwright.themes.config.ts --project=${{ matrix.project }}
 
       - name: Upload screenshots and failure artefacts
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: theme-visibility-${{ matrix.project }}
           path: apps/web/test-results-themes/
-          retention-days: 14
+          retention-days: 5

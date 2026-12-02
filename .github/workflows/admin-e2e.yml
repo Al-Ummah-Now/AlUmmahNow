@@ -196,7 +196,7 @@ jobs:
         with:
           name: admin-e2e-report-${{ matrix.project }}
           path: apps/admin-web/playwright-report/
-          retention-days: 30
+          retention-days: 7
 
       - name: Upload test results (traces, videos, JUnit)
         if: always()
@@ -204,7 +204,7 @@ jobs:
         with:
           name: admin-e2e-results-${{ matrix.project }}
           path: apps/admin-web/test-results/
-          retention-days: 14
+          retention-days: 7
 
       - name: Publish JUnit summary
         if: always()
