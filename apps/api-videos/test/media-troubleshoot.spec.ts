@@ -41,6 +41,8 @@ describe('raw errors → plain reasons', () => {
 		assert.equal(transcodeErrorReason('source_unavailable'), 'source_not_ready');
 		assert.equal(transcodeErrorReason('source_read_failed'), 'source_not_ready');
 		assert.equal(transcodeErrorReason('source_read_failed: Original range unavailable (HTTP 503)'), 'source_not_ready');
+		// The Errors page classifies the wrapped needs-action summary, not the bare code
+		assert.equal(transcodeErrorReason('Failed while reading the source: source_read_failed: Original range unavailable (HTTP 503) (attempt 3)'), 'source_not_ready');
 		assert.equal(transcodeErrorReason('Failed while reading the source: audio-only source (no video stream)'), 'no_video_stream');
 		assert.equal(transcodeErrorReason('source_missing'), 'source_missing');
 		for (const code of ['launch_lost', 'container_stopped', 'container_restarted', 'attempt_timeout', 'container_silent', 'no_video_stream', 'cancelled'] as const) {

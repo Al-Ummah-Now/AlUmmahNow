@@ -81,7 +81,7 @@ export function transcodeErrorReason(raw: string | null | undefined): TranscodeR
   for (const [text, code] of Object.entries(START_CATEGORY)) if (error.toLowerCase().startsWith(text)) return code;
   const category = startFailureReason(error);
   if (START_CATEGORY[category]) return START_CATEGORY[category]!;
-  if (/source_unavailable|source not ready/i.test(error)) return 'source_not_ready';
+  if (/source_unavailable|source_read_failed|source not ready/i.test(error)) return 'source_not_ready';
   if (/source_missing|source missing/i.test(error)) return 'source_missing';
   if (/no[ _]video[ _]stream/i.test(error)) return 'no_video_stream';
   if (/^launch:/i.test(error)) return 'start_failed';
