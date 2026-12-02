@@ -142,6 +142,28 @@ function metricValue(db: ReturnType<typeof createSqliteD1>, entityType: string, 
 }
 
 describe('exact analytics counts (#1921)', () => {
+  beforeAll(() => {
+    jest.useFakeTimers({
+      now: Date.parse(AT),
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+  });
+
+  afterAll(() => {
+    jest.useRealTimers();
+  });
+
   it('a failed flush does not ack and a following redelivery counts views, watch-time, retention, site visits and viewers exactly once', async () => {
     const db = createSqliteD1();
     const realBatch = db.batch.bind(db);
