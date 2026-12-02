@@ -62,6 +62,7 @@ export interface AppReleaseEntry {
   app: string;
   platform: string;
   channel: 'stable' | 'beta';
+  prerelease?: boolean;
   repo: string;
   version: string;
   tag: string;

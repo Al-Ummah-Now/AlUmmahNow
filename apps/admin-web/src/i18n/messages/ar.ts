@@ -6350,6 +6350,7 @@ const ar: Messages = {
         yanked: 'سُحب هذا الإصدار.',
       },
       stable: 'المستقرة',
+      preview: 'معاينة',
       beta: 'التجريبية',
       signed: 'موقَّع',
       unsigned: 'غير موقَّع: تنبيه فقط',

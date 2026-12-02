@@ -13,6 +13,7 @@ import {
   PUBLIC_DOWNLOAD_APPS,
   downloadsVisibilityKey,
   localizeDigits,
+  resolveDownloadChannel,
   type AppConfigVersionsDocument,
   type PublicDownloadPlatform,
 } from '@al-ummah/shared-types';
@@ -257,10 +258,12 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
                 <tbody role="rowgroup" className="block divide-y divide-border md:table-row-group">
                   {rows.map((e) => {
                     const min = minimumFor(versions, e.app, e.platform, e.channel);
+                    const channelLabelKey = resolveDownloadChannel(e.channel, e.version, e.prerelease).labelKey;
+                    const channelLabel = t(`appConfig.releases.${channelLabelKey}` as MessageKey);
                     return (
                       <tr role="row" key={`${e.platform}/${e.channel}`} className="block py-2 md:table-row md:py-0" data-testid="app-releases-row" data-target={`${e.app}/${e.platform}/${e.channel}`}>
                         <td role="cell" className={`${cell} font-medium text-fg md:font-normal`}>{label('colPlatform')}{t(`appConfig.platformNames.${e.platform}` as MessageKey)}</td>
-                        <td role="cell" className={`${cell} text-fg-muted`}>{label('colChannel')}{e.channel === 'beta' ? t('appConfig.releases.beta') : t('appConfig.releases.stable')}</td>
+                        <td role="cell" className={`${cell} text-fg-muted`} data-testid="app-releases-channel">{label('colChannel')}{channelLabel}</td>
                         <td role="cell" className={cell}>
                           {label('colLatest')}
                           <bdi dir="ltr" className="text-fg">{shown(e.version)}</bdi>
@@ -284,7 +287,7 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
                               type="button"
                               className={smallButtonClass}
                               onClick={() => onEdit({ app: e.app, platform: e.platform, channel: e.channel })}
-                              aria-label={t('appConfig.releases.editRow', { app: t(`appConfig.appNames.${e.app}` as MessageKey), platform: t(`appConfig.platformNames.${e.platform}` as MessageKey), channel: e.channel === 'beta' ? t('appConfig.releases.beta') : t('appConfig.releases.stable') })}
+                              aria-label={t('appConfig.releases.editRow', { app: t(`appConfig.appNames.${e.app}` as MessageKey), platform: t(`appConfig.platformNames.${e.platform}` as MessageKey), channel: channelLabel })}
                               data-testid="app-releases-edit"
                             >
                               {t('appConfig.releases.edit')}
