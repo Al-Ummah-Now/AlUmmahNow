@@ -15,8 +15,8 @@ export async function fetchPublicDownloads(fetchImpl: typeof fetch = fetch): Pro
     }
     const json = await res.json();
     const parsed = PublicDownloadsResponseSchema.safeParse(json);
-    if (!parsed.success) {
-      logger.warn('[Apps] Public downloads response failed validation', { error: parsed.error.message });
+    if (!parsed.success || parsed.data.files.length === 0) {
+      if (!parsed.success) logger.warn('[Apps] Public downloads response failed validation', { error: parsed.error.message });
       return null;
     }
     return parsed.data;

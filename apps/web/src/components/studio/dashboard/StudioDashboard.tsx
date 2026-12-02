@@ -259,10 +259,30 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
             </p>
           )}
         </div>
-        <div className="mt-3 shrink-0 sm:mt-0">
-          <Button asChild variant="outline" className="min-h-11">
-            <Link href={`/${locale}/apps#studio`} data-testid="studio-apps-link">{appsCopy.studioCta}</Link>
-          </Button>
+        <div className="mt-3 shrink-0 sm:mt-0 flex flex-wrap gap-2">
+          {showDesktopApps && (
+            <Button
+              asChild
+              variant="outline"
+              className={showMobileApps ? 'hidden min-h-11 md:inline-flex' : 'min-h-11'}
+            >
+              <Link href={`/${locale}/apps#desktop-studio`} data-testid="studio-apps-link">{appsCopy.studioCta}</Link>
+            </Button>
+          )}
+          {showMobileApps && (
+            <Button
+              asChild
+              variant="outline"
+              className={showDesktopApps ? 'min-h-11 md:hidden' : 'min-h-11'}
+            >
+              <Link
+                href={`/${locale}/apps#mobile-studio`}
+                data-testid={showDesktopApps ? 'studio-apps-mobile-link' : 'studio-apps-link'}
+              >
+                {appsCopy.studioCta}
+              </Link>
+            </Button>
+          )}
         </div>
       </div>
     </section>

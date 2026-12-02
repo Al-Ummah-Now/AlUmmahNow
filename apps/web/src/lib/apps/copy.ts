@@ -25,8 +25,10 @@ export interface AppsCopy {
   lead: string;
   phoneCalloutTitle: string;
   phoneCalloutBody: string;
+  phoneCalloutBodyOnly: string;
   desktopCalloutTitle: string;
   desktopCalloutBody: string;
+  desktopCalloutBodyOnly: string;
   desktopSection: string;
   mobileSection: string;
   otherSection: string;
@@ -39,10 +41,6 @@ export interface AppsCopy {
   unsignedWindows: string;
   unsignedMacos: string;
   unsignedOther: string;
-  unavailableTitle: string;
-  unavailableBody: string;
-  emptyTitle: string;
-  emptyBody: string;
   appNames: Record<PublicDownloadApp, { name: string; description: string }>;
   platformNames: Record<PublicDownloadPlatform, string>;
   archNames: Record<string, string>;
@@ -60,8 +58,10 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
     lead: 'Install Al Ummah Now on desktop computers and mobile devices.',
     phoneCalloutTitle: 'On your phone',
     phoneCalloutBody: 'Download the mobile apps below, or check the desktop installers further down.',
+    phoneCalloutBodyOnly: 'Download the mobile apps below.',
     desktopCalloutTitle: 'For your computer',
     desktopCalloutBody: 'Download the desktop apps below, or scroll to see mobile apps.',
+    desktopCalloutBodyOnly: 'Download the desktop apps below.',
     desktopSection: 'Desktop apps',
     mobileSection: 'Mobile apps',
     otherSection: 'TV & other devices',
@@ -78,10 +78,6 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
     unsignedWindows: 'Windows may warn that the installer is from an unknown publisher.',
     unsignedMacos: 'macOS may ask you to allow opening an app from an unidentified developer.',
     unsignedOther: 'This build is not signed with an OS publisher certificate.',
-    unavailableTitle: 'Downloads could not be loaded',
-    unavailableBody: 'Please try again in a moment.',
-    emptyTitle: 'No installers are published here yet',
-    emptyBody: 'Check back soon for the next published build.',
     appNames: {
       viewer: {
         name: 'Al Ummah Now',
@@ -137,8 +133,10 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
     lead: 'نزّل تطبيقات الأمة الآن على أجهزة الحاسوب والجوّال.',
     phoneCalloutTitle: 'على هاتفك',
     phoneCalloutBody: 'نزّل تطبيقات الجوّال أدناه، أو اطّلع على تطبيقات سطح المكتب في الأسفل.',
+    phoneCalloutBodyOnly: 'نزّل تطبيقات الجوّال أدناه.',
     desktopCalloutTitle: 'لجهاز الحاسوب',
     desktopCalloutBody: 'نزّل تطبيقات سطح المكتب أدناه، أو تصفّح تطبيقات الجوّال.',
+    desktopCalloutBodyOnly: 'نزّل تطبيقات سطح المكتب أدناه.',
     desktopSection: 'تطبيقات سطح المكتب',
     mobileSection: 'تطبيقات الجوّال',
     otherSection: 'التلفاز والأجهزة الأخرى',
@@ -155,10 +153,6 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
     unsignedWindows: 'قد يحذّر نظام ويندوز من أن المثبّت من ناشر غير معروف.',
     unsignedMacos: 'قد يطلب نظام ماك السماح بفتح تطبيق من مطوّر غير معرّف.',
     unsignedOther: 'هذا الملف غير موقَّع بشهادة ناشر للنظام.',
-    unavailableTitle: 'تعذّر تحميل روابط التنزيل',
-    unavailableBody: 'حاول مرة أخرى بعد قليل.',
-    emptyTitle: 'لا توجد ملفات منشورة هنا بعد',
-    emptyBody: 'عد لاحقًا للاطّلاع على الإصدارات المنشورة.',
     appNames: {
       viewer: {
         name: 'الأمة الآن',

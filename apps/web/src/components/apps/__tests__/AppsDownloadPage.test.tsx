@@ -67,11 +67,21 @@ describe('AppsDownloadPage', () => {
     // Linux deb signed -> no unsigned warning
     expect(screen.queryByTestId('download-unsigned-studio-linux-deb')).not.toBeInTheDocument();
 
+    // Unique anchors per section (#desktop-studio, etc.)
+    expect(screen.getByTestId('apps-card-desktop-studio')).toHaveAttribute('id', 'desktop-studio');
+
     // Responsive mobile vs desktop ordering & mentions present
     expect(screen.getByTestId('apps-phone-mention')).toBeInTheDocument();
     expect(screen.getByTestId('apps-desktop-mention')).toBeInTheDocument();
     expect(screen.getByTestId('apps-section-mobile').className).toContain('order-1 md:order-2');
     expect(screen.getByTestId('apps-section-desktop').className).toContain('order-2 md:order-1');
+  });
+
+  it('shows only the desktop callout without promising mobile downloads when mobile is empty', () => {
+    render(<AppsDownloadPage locale="en" downloads={{ ...DOWNLOADS, files: [DOWNLOADS.files[0], DOWNLOADS.files[1]] }} />);
+    expect(screen.queryByTestId('apps-phone-mention')).not.toBeInTheDocument();
+    expect(screen.getByTestId('apps-desktop-mention')).toHaveTextContent('Download the desktop apps below.');
+    expect(screen.getByTestId('apps-desktop-mention').textContent).not.toContain('mobile apps');
   });
 
   it('keeps version strings verbatim in ar (no ٠–٩), translates universal, and preserves ٠–٩ for dates/sizes', () => {

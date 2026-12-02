@@ -26,7 +26,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
   const origin = originFromHost(host);
   if (parsed.kind === 'static') {
     const features = await getFeatures();
-    return new Response(staticSitemapXml(origin, { apps: features.appDownloads }), { headers: SITEMAP_HEADERS });
+    return new Response(staticSitemapXml(origin, { apps: features.appDownloads }), {
+      headers: { ...SITEMAP_HEADERS, 'Cache-Control': 'public, max-age=120, s-maxage=120' },
+    });
   }
 
   if (parsed.kind === 'videos') {

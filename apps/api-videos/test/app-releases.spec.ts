@@ -402,4 +402,21 @@ describe('release index', () => {
 		assert.equal(e.version, '2026.11.24');
 		assert.deepEqual(e.history.map((h) => h.version), ['2026.11.24', '2026.11.23', '2026.11.22.2']);
 	});
+
+	it('reads prerelease flag from the GitHub release endpoint when indexing', async () => {
+		const kv = new MemoryKV();
+		const tag = 'v2026.11.11';
+		const m = manifest(TOOLS, tag, '2026.11.11');
+		const routes: Routes = {
+			[feed()]: { status: 200, body: atom(TOOLS, [tag]) },
+			[dl(tag, 'app-release.json')]: { status: 200, body: enc.encode(JSON.stringify(m)) },
+			[`https://api.github.com/repos/Al-Ummah-Now/${TOOLS}/releases/tags/${encodeURIComponent(tag)}`]: {
+				status: 200,
+				body: JSON.stringify({ prerelease: true }),
+			},
+		};
+		await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes) });
+		const doc = await readReleases(kv as unknown as KVNamespace);
+		assert.equal(doc.entries[entryKey('tools', 'windows', 'stable')]?.prerelease, true);
+	});
 });

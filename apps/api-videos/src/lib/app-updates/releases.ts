@@ -245,6 +245,7 @@ interface Source {
 	tags(): Promise<string[]>;
 	file(tag: string, name: string, max: number): Promise<Uint8Array | null | 'too_large'>;
 	keyFile(name: string, max: number): Promise<Uint8Array | null | 'too_large'>;
+	isPrerelease?(tag: string): Promise<boolean | undefined>;
 }
 
 /** Reads at most `max` bytes: a bigger file is never held in memory. */
@@ -292,6 +293,16 @@ function githubSource(fetchImpl: typeof fetch, repo: AppReleaseRepo): Source {
 		},
 		file: (tag, name, max) => get(`https://github.com/Al-Ummah-Now/${repo}/releases/download/${encodeURIComponent(tag)}/${name}`, max),
 		keyFile: (name, max) => get(`https://github.com/Al-Ummah-Now/${repo}/releases/download/update-keys/${name}`, max),
+		async isPrerelease(tag) {
+			try {
+				const res = await fetchWithTimeout(fetchImpl, `https://api.github.com/repos/Al-Ummah-Now/${repo}/releases/tags/${encodeURIComponent(tag)}`);
+				if (!res.ok) return undefined;
+				const data = (await res.json().catch(() => null)) as { prerelease?: unknown } | null;
+				return typeof data?.prerelease === 'boolean' ? data.prerelease : undefined;
+			} catch {
+				return undefined;
+			}
+		},
 	};
 }
 
@@ -390,8 +401,9 @@ function pairsOf(m: AppReleaseManifest): { app: AppConfigApp; platform: AppConfi
 }
 
 /** Folds one release into the document; a pair keeps its newest version. Returns whether anything changed. */
-export function applyManifest(doc: ReleasesDocument, m: AppReleaseManifest, signed: boolean, isPrivate = false): boolean {
+export function applyManifest(doc: ReleasesDocument, m: AppReleaseManifest, signed: boolean, isPrivate = false, githubPrerelease?: boolean): boolean {
 	let changed = false;
+	const prerelease = typeof githubPrerelease === 'boolean' ? githubPrerelease : typeof m.prerelease === 'boolean' ? m.prerelease : undefined;
 	const url = isPrivate ? null : `https://github.com/Al-Ummah-Now/${m.repo}/releases/tag/${m.tag}`;
 	const manifestUrl = isPrivate ? null : `https://github.com/Al-Ummah-Now/${m.repo}/releases/download/${m.tag}/app-release.json`;
 	for (const { app, platform } of pairsOf(m)) {
@@ -414,7 +426,7 @@ export function applyManifest(doc: ReleasesDocument, m: AppReleaseManifest, sign
 			publishedAt: m.publishedAt,
 			notes: m.notes,
 			signed,
-			...(m.prerelease !== undefined ? { prerelease: m.prerelease } : {}),
+			...(prerelease !== undefined ? { prerelease } : {}),
 			private: isPrivate,
 			url,
 			manifestUrl,
@@ -579,7 +591,8 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				if (outcome.signed && outcome.manifest.yanked.length && doc.keys[repo]) {
 					doc.keys[repo]!.yanked = [...new Set([...doc.keys[repo]!.yanked, ...outcome.manifest.yanked])];
 				}
-				applyManifest(doc, outcome.manifest, outcome.signed, source.private);
+				const githubPrerelease = source.isPrerelease ? await source.isPrerelease(tag) : undefined;
+				applyManifest(doc, outcome.manifest, outcome.signed, source.private, githubPrerelease);
 				result.added.push({ source: source.id, repo, tag, signed: outcome.signed });
 			}
 			doc.seen[source.id] = seen.slice(0, SEEN_PER_SOURCE);

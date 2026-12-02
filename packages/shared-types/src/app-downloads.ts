@@ -23,7 +23,9 @@ export const DOWNLOAD_MOBILE_PLATFORMS = ['android', 'ios', 'ipados'] as const;
 
 export const DOWNLOADS_VISIBILITY_KV_KEY = 'downloads-visibility';
 
-export const DOWNLOADS_VISIBILITY_KEY_PATTERN = /^(viewer|studio|tools)\/(ios|ipados|tvos|macos|android|androidtv|firetv|windows|linux|tizen|webos)$/;
+export const DOWNLOADS_VISIBILITY_KEY_PATTERN = new RegExp(
+  `^(?:${PUBLIC_DOWNLOAD_APPS.join('|')})/(?:${PUBLIC_DOWNLOAD_PLATFORMS.join('|')})$`,
+);
 export const DownloadsVisibilitySchema = z.record(z.string().regex(DOWNLOADS_VISIBILITY_KEY_PATTERN), z.boolean());
 export type DownloadsVisibility = z.infer<typeof DownloadsVisibilitySchema>;
 
@@ -61,6 +63,7 @@ export const DOWNLOAD_ARTIFACT_KINDS_BY_PLATFORM: Readonly<Partial<Record<Public
   firetv: ['apk'],
 };
 
+const PLATFORM_DISPLAY_ORDER = Object.keys(DOWNLOAD_ARTIFACT_KINDS_BY_PLATFORM);
 const ARCH_ORDER: Readonly<Record<string, number>> = { arm64: 0, x64: 1, universal: 2 };
 
 export function pickDownloadArtifacts(artifacts: readonly AppReleaseArtifact[]): AppReleaseArtifact[] {
@@ -70,11 +73,8 @@ export function pickDownloadArtifacts(artifacts: readonly AppReleaseArtifact[]):
     return Boolean(allowed?.includes(artifact.kind));
   });
   return picked.slice().sort((a, b) => {
-    const platDiff = a.platform.localeCompare(b.platform);
-    const order = ['windows', 'linux', 'macos', 'android', 'androidtv', 'firetv'];
-    const pDiff = order.indexOf(a.platform) - order.indexOf(b.platform);
+    const pDiff = PLATFORM_DISPLAY_ORDER.indexOf(a.platform) - PLATFORM_DISPLAY_ORDER.indexOf(b.platform);
     if (pDiff !== 0) return pDiff;
-    if (platDiff !== 0) return platDiff;
     const allowedA = DOWNLOAD_ARTIFACT_KINDS_BY_PLATFORM[a.platform as PublicDownloadPlatform] ?? [];
     const allowedB = DOWNLOAD_ARTIFACT_KINDS_BY_PLATFORM[b.platform as PublicDownloadPlatform] ?? [];
     const kindDiff = allowedA.indexOf(a.kind) - allowedB.indexOf(b.kind);
@@ -102,7 +102,7 @@ export function resolveDownloadChannel(
 } {
   const match = PRERELEASE_SUFFIX_RE.exec(version.trim());
   const suffix = match?.[1]?.toLowerCase() ?? '';
-  const hasPreviewSuffix = /(?:^|\.)preview(?:$|\.)|preview/.test(suffix);
+  const hasPreviewSuffix = /(?:^|\.)preview(?:\.|$)/.test(suffix);
   const prerelease = Boolean(releasePrerelease) || channel === 'beta' || Boolean(suffix);
   let labelKey: DownloadChannelLabel = 'stable';
   if (hasPreviewSuffix) {

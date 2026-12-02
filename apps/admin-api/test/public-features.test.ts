@@ -4,10 +4,36 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
+import { forgetFeatureSwitches } from '@al-ummah/shared-types';
 import { publicFeatures, publicFeaturesRoute } from '../src/lib/public-features';
 import newsletterInternal from '../src/endpoints/newsletter/NewsletterInternal';
 import { sqliteD1 } from './d1-sqlite';
+
+function featureSwitchesDb() {
+  const raw = new DatabaseSync(':memory:');
+  const dir = join(process.cwd(), '..', 'api-videos', 'migrations', 'search');
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.sql')).sort()) {
+    raw.exec(readFileSync(join(dir, f), 'utf8'));
+  }
+  const run = (sql: string, args: unknown[]) => {
+    const stmt = raw.prepare(sql);
+    const params = args.map((a) => (a === undefined ? null : typeof a === 'boolean' ? (a ? 1 : 0) : a)) as never[];
+    if (/^\s*(SELECT|WITH)/i.test(sql)) return { results: stmt.all(...params).map((r) => ({ ...r })), success: true };
+    stmt.run(...params);
+    return { results: [], success: true };
+  };
+  const stmt = (sql: string, args: unknown[] = []): any => ({
+    bind: (...next: unknown[]) => stmt(sql, next),
+    first: async () => (run(sql, args).results[0] as unknown) ?? null,
+    all: async () => run(sql, args),
+    run: async () => run(sql, args),
+  });
+  return { raw, d1: { prepare: (sql: string) => stmt(sql) } as unknown as D1Database };
+}
 
 const queue = { sendBatch: async () => {} };
 const on = { RESEND_API_KEY: 'k', INTERNAL_API_KEY: 'internal-key', CONTACT_MAIL_QUEUE: queue };
@@ -45,6 +71,25 @@ describe('GET /public/features', () => {
   it('says off when unconfigured', async () => {
     const res = await app({})('/public/features');
     assert.deepEqual(await res.json(), { newsletter: false, appDownloads: false });
+  });
+  it('hides appDownloads when the switch is on but the catalogue is empty, and shows it once non-empty', async () => {
+    forgetFeatureSwitches();
+    const { raw, d1 } = featureSwitchesDb();
+    raw.exec("INSERT OR REPLACE INTO feature_switches (key, enabled, updated_at, updated_by) VALUES ('appDownloads', 1, '2026-12-02T00:00:00Z', 'test')");
+    const emptyRes = await app({
+      ...on,
+      SEARCH_DB: d1,
+      VIDEOS: { fetch: async () => new Response(JSON.stringify({ success: false, code: 'feature_off' }), { status: 404 }) },
+    })('/public/features');
+    assert.equal(((await emptyRes.json()) as any).appDownloads, false);
+
+    const populatedRes = await app({
+      ...on,
+      SEARCH_DB: d1,
+      VIDEOS: { fetch: async () => new Response(JSON.stringify({ updatedAt: null, files: [{ app: 'viewer' }] }), { status: 200 }) },
+    })('/public/features');
+    assert.equal(((await populatedRes.json()) as any).appDownloads, true);
+    forgetFeatureSwitches();
   });
 });
 

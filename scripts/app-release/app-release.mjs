@@ -163,6 +163,7 @@ export function buildManifest(o) {
 	const artifacts = o.artifacts.map((a, i) => {
 		if (!APPS.includes(a.app) || !PLATFORMS.includes(a.platform) || !KINDS.includes(a.kind)) throw new UsageError(`artifact ${i}: bad app, platform or kind`);
 		if (a.arch !== undefined && !ARCHES.includes(a.arch)) throw new UsageError(`artifact ${i}: bad arch`);
+		if (a.osSigned !== undefined && typeof a.osSigned !== 'boolean') throw new UsageError(`artifact ${i}: osSigned must be a boolean`);
 		if (o.private && a.app !== 'admin') throw new UsageError(`artifact ${i}: only admin builds go to the private bucket`);
 		if (tag.adminOnly && a.app !== 'admin') throw new UsageError(`artifact ${i}: an ${tag.prefix} tag releases only the Admin app`);
 		const bytes = readFileSync(a.file);
@@ -172,6 +173,7 @@ export function buildManifest(o) {
 			platform: a.platform,
 			...(a.arch ? { arch: a.arch } : {}),
 			kind: a.kind,
+			...(typeof a.osSigned === 'boolean' ? { osSigned: a.osSigned } : {}),
 			url: prefix + encodeURIComponent(basename(a.file)),
 			sha256: createHash('sha256').update(bytes).digest('hex'),
 			size: bytes.byteLength,
