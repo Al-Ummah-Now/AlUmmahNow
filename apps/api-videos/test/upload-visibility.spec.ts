@@ -21,6 +21,7 @@ import { isVideoListedFor, isVideoPubliclyVisible } from '../src/lib/visibility'
 import { isDiscoverable } from '../src/lib/discovery';
 import { publicVideoFields, uploaderProcessingIssue } from '../src/lib/transformations';
 import { VideoSearch } from '../src/endpoints/video/videoSearch';
+import { VideoFetch } from '../src/endpoints/video/videoFetch';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 
 const HOST = 'vz-215a1ffd-a5a.b-cdn.net';
@@ -296,4 +297,43 @@ describe('upload failure reason: owner and uploaders only', () => {
 			}
 		});
 	}
+
+	it('single video (GET /api/videos/:id): owner and uploaders get processingIssue.code audio_only; non-owners do not', async () => {
+		const e = envWith();
+		const audioOnlyFailed = videoFixture({
+			id: 'a1',
+			userId: OWNER,
+			channelId: CHANNEL,
+			uploadStatus: 'failed',
+			processingIssue: { kind: 'encode_failed', code: 'audio_only', at: '2026-12-01T00:00:00.000Z' },
+		});
+		const audioOnlyFlaggedReady = videoFixture({
+			id: 'a2',
+			userId: OWNER,
+			channelId: CHANNEL,
+			uploadStatus: 'ready',
+			duration: 120,
+			processingIssue: { kind: 'encode_failed', code: 'audio_only', reason: REASON, at: '2026-12-01T00:00:00.000Z' },
+		});
+		await e.videos.put('a1', JSON.stringify(audioOnlyFailed));
+		await e.videos.put('a2', JSON.stringify(audioOnlyFlaggedReady));
+
+		for (const caller of [{ userId: OWNER }, { userId: EDITOR }]) {
+			const app = buildApp((r) => r.get('/api/videos/:id', VideoFetch), caller);
+			const res = await app.request('/api/videos/a1', {}, e);
+			assert.equal(res.status, 200);
+			const body = (await res.json()) as any;
+			assert.equal(body.processingIssueKind, 'encode_failed');
+			assert.equal(body.processingIssue?.code, 'audio_only');
+		}
+
+		for (const caller of [null, { userId: 'someone-else' }, { userId: MODERATOR }]) {
+			const viewer = buildApp((r) => r.get('/api/videos/:id', VideoFetch), caller);
+			const res = await viewer.request('/api/videos/a2', {}, e);
+			assert.equal(res.status, 200);
+			const body = (await res.json()) as any;
+			assert.equal(body.processingIssueKind, 'encode_failed');
+			assert.equal(body.processingIssue, undefined);
+		}
+	});
 });

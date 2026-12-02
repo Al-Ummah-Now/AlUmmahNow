@@ -50,5 +50,21 @@ describe('fetchVideoById', () => {
 
     expect(options?.id).toBe('v1');
     expect(options?.importedFrom).toBeNull();
+    expect(options?.processingIssueCode).toBeUndefined();
+  });
+
+  it('maps processingIssue.code into processingIssueCode when returned for the owner', async () => {
+    (apiRequestServer as jest.Mock).mockResolvedValue({
+      ...base,
+      uploadStatus: 'failed',
+      processingIssueKind: 'encode_failed',
+      processingIssue: { kind: 'encode_failed', code: 'audio_only', at: '2026-12-01T00:00:00.000Z' },
+    });
+
+    const options = await fetchVideoById('v1');
+
+    expect(options?.uploadStatus).toBe('failed');
+    expect(options?.processingIssueKind).toBe('encode_failed');
+    expect(options?.processingIssueCode).toBe('audio_only');
   });
 });

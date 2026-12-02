@@ -8,7 +8,7 @@ import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Video as BusinessVideo, Channel as BusinessChannel, ResponseError } from "../../lib/types";
 import { VideoView } from "../../lib/model/view";
-import { transformVideoToView } from "../../lib/transformations";
+import { transformVideoToView, uploaderProcessingIssue } from "../../lib/transformations";
 import R2Repository from "../../lib/r2Repo";
 import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, AppContext } from '../../base';
@@ -190,9 +190,13 @@ export class VideoFetch extends OptionalAuthRoute {
 		// Transform to view model for response with channel data
 		// R2 beside Bunny (epic #687): the API picks the source; playUrl/thumbnailUrl are that source's
 		// and delivery.source labels it (lib/media/playback.ts). Players never choose.
+		const baseView: z.infer<typeof EditableVideoView> = {
+			...transformVideoToView(video, channel),
+			...uploaderProcessingIssue(video, channel, userId),
+		};
 		const videoView: z.infer<typeof EditableVideoView> = forEdit
-			? Object.assign(transformVideoToView(video, channel), { delivery: { source: 'bunny' as const } })
-			: await withPlayback(c.env as never, video as never, transformVideoToView(video, channel), 'video');
+			? Object.assign(baseView, { delivery: { source: 'bunny' as const } })
+			: await withPlayback(c.env as never, video as never, baseView, 'video');
 
 		videoView.thumbnailChoices = await thumbnailChoicesFor(c.env as never, video as never).catch((error) => {
 			logger.warn('[VideoFetch] Could not load thumbnail choices', { videoId: id, error });

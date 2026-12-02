@@ -1,4 +1,4 @@
-import { LIVE_EVENT_TYPES, LIVE_STREAM_KINDS, MEDIA_PROVIDER_IDS } from '@al-ummah/shared-types';
+import { LIVE_EVENT_TYPES, LIVE_STREAM_KINDS, MEDIA_PROVIDER_IDS, UPLOAD_ISSUE_CODES } from '@al-ummah/shared-types';
 import { Bool, DateTime, Str } from "../chanfana-params";
 import { z } from "zod";
 
@@ -118,6 +118,12 @@ export const VideoView = z.object({
     // Upload processing: anything but "ready" shows the "Processing, ready soon" state
     uploadStatus: z.enum(['initiated', 'uploading', 'processing', 'ready', 'failed']).optional(),
     processingIssueKind: z.enum(['encode_failed', 'needs_reupload', 'stalled']).optional().describe("Why processing did not finish"),
+    processingIssue: z.object({
+        kind: z.enum(['encode_failed', 'needs_reupload', 'stalled']),
+        reason: z.string().optional(),
+        at: z.string().optional(),
+        code: z.enum(UPLOAD_ISSUE_CODES).optional(),
+    }).optional().describe("Processing failure details (returned only to the owner and channel members who may upload)"),
     format: z.enum(['short', 'video']).optional().describe("Uploader's choice of Short or video; absent = detected"),
     isShort: z.boolean().optional().describe("Short (≤ 3 min and vertical or square, or chosen by the uploader); shared rule"),
     audioTracks: z.array(z.object({
