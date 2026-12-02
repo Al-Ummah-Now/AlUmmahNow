@@ -40,17 +40,20 @@ const WHOLE = { whole: true } as const;
  * each stay whole, so a narrow cell breaks only between them (AUDIT-2). One formatter for every admin
  * time: i18n/translate.
  */
-export function LocalTime({ value, withTime = false, clock = false, timeOnly = false, className, locale: localeProp, testId }: {
+export function LocalTime({ value, withTime = false, clock = false, timeOnly = false, utc = false, className, locale: localeProp, testId }: {
   value: string | number | Date;
   withTime?: boolean;
   clock?: boolean;
   timeOnly?: boolean;
+  /** Fixed UTC calendar boundary (such as monthly quota resets): format in UTC instead of shifting to the viewer's zone. */
+  utc?: boolean;
   className?: string;
   locale?: Locale | string;
   testId?: string;
 }) {
   const locale = useLocale(localeProp);
-  const zone = useZone();
+  const viewerZone = useZone();
+  const zone = utc ? 'UTC' : viewerZone;
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return <>{String(value)}</>;
   const text = timeOnly
@@ -60,9 +63,9 @@ export function LocalTime({ value, withTime = false, clock = false, timeOnly = f
       : formatDate(value, locale, withTime, zone, WHOLE);
   // Every time has its UTC moment on hover (a tooltip never wraps, so plain spaces); a calendar day
   // ("2026-11-21") has none (formatUtc gives '')
-  const utc = formatUtc(value, locale, { seconds: clock });
+  const hoverUtc = formatUtc(value, locale, { seconds: clock });
   return (
-    <time dateTime={typeof value === 'string' ? value : date.toISOString()} title={utc || undefined} className={className} data-testid={testId}>
+    <time dateTime={typeof value === 'string' ? value : date.toISOString()} title={hoverUtc || undefined} className={className} data-testid={testId}>
       {text}
     </time>
   );

@@ -95,8 +95,8 @@ export function CaptionGrantControls({ userId, usage, grants, ledger = [], canMa
         ) : (
           <>
             <p className="text-fg">{t('captionMinutes.tierLine', { minutes: n(usage.tierMinutes) })}</p>
-            <p className="text-fg">
-              {fillNodes(t('captionMinutes.monthLine', { used: n(usage.monthUsed), limit: n(usage.monthLimit ?? 0) }), { date: <LocalTime value={usage.resetsAt} /> })}{' '}
+            <p className="text-fg" data-testid="caption-minutes-month-line">
+              {fillNodes(t('captionMinutes.monthLine', { used: n(usage.monthUsed), limit: n(usage.monthLimit ?? 0) }), { date: <LocalTime value={usage.resetsAt} utc testId="caption-minutes-resets" /> })}{' '}
               {usage.warning && <Chip tone="warn">{formatPercent(locale, CAPTION_MINUTES_WARNING_RATIO)}</Chip>}
             </p>
             {usage.packsRemaining > 0 && <p className="text-fg">{t('captionMinutes.packsLine', { count: n(usage.packsRemaining) })}</p>}
