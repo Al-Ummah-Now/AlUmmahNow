@@ -97,7 +97,7 @@ export function VideoProcessingState({ video, isOwner, onReady }: Props) {
           data-testid="video-processing-poster"
         />
       )}
-      <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-card-foreground bg-card/80">
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-card-foreground bg-card/95">
         {stopped ? (
           <VideoOff className="h-12 w-12 text-destructive" aria-hidden="true" />
         ) : (
@@ -106,7 +106,7 @@ export function VideoProcessingState({ video, isOwner, onReady }: Props) {
         <h2 className="text-xl font-semibold" role="status" aria-live="polite">
           {title}
         </h2>
-        <p className="max-w-md text-sm text-muted-foreground">{description}</p>
+        <p className="max-w-md text-sm text-card-foreground">{description}</p>
         {!stopped && progress !== null && progress > 0 && progress < 100 && (
           <p className="text-sm font-medium" data-testid="video-processing-progress" data-progress={progress}>
             {t.video.processingProgress.replace('{progress}', formatNumber(lang, progress))}
