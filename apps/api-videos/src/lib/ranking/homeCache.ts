@@ -663,6 +663,9 @@ async function coalescedSnapshotBuild(env: HomeCacheEnv, requestUrl: string, wai
 				tripD1Backoff(requestUrl, waitUntil);
 				return built;
 			}
+			// A build with nothing to persist (all video reads failing, everything hidden) also backs off,
+			// so requests never rebuild from D1 one after another
+			if (!built.snapshot || !hasPersistableRails(built.snapshot)) tripD1Backoff(requestUrl, waitUntil);
 			if (built.snapshot && hasPersistableRails(built.snapshot) && env.global_settings) {
 				const putPromise = env.global_settings
 					.put(HOME_SNAPSHOT_KEY, JSON.stringify(built.snapshot), {
@@ -731,8 +734,9 @@ async function revalidateSnapshotForRequest(
 	requestUrl: string,
 	waitUntil: WaitUntil,
 ): Promise<{ body: HomeApiResponse; r2Failed: boolean }> {
+	// Without the videos bucket nothing can be checked: serve it, but never as a cacheable clean body
 	if (!env.videos) {
-		return { body: materializeHomeResponse(snapshot, language, limit), r2Failed: false };
+		return { body: materializeHomeResponse(snapshot, language, limit), r2Failed: true };
 	}
 	const preferredScope = railScope({ language });
 	const byKeyAndScope = new Map<string, HomeSnapshotRail>();
@@ -762,7 +766,8 @@ async function revalidateSnapshotForRequest(
 		}
 		if (rail.entries.length > initialWindow) {
 			const visibleHead = head.filter((e) => typeof e.video.id === 'string' && resolved.get(e.video.id)).length;
-			if (visibleHead < limit) {
+			// <= so the cursor never jumps past an unchecked tail when exactly `limit` head entries are visible
+			if (visibleHead <= limit) {
 				const missingTail = [...new Set(rail.entries.slice(initialWindow).map((e) => (typeof e.video.id === 'string' ? e.video.id : null)).filter((id): id is string => !!id && !resolved.has(id)))];
 				if (missingTail.length > 0) {
 					await Promise.all(missingTail.map(async (id) => resolved.set(id, isVideoPubliclyVisible(await readVideo(id)))));
@@ -838,7 +843,7 @@ async function revalidateStaleBody(
 	requestUrl: string,
 	waitUntil: WaitUntil,
 ): Promise<{ body: HomeApiResponse; clean: boolean; r2Failed: boolean }> {
-	if (!env.videos) return { body: stale, clean: true, r2Failed: false };
+	if (!env.videos) return { body: stale, clean: false, r2Failed: true };
 	let r2Failed = false;
 	let dropped = false;
 	const readVideo = createCachedVideoReader(requestUrl, env.videos, waitUntil, () => {
@@ -935,12 +940,11 @@ async function readHomeEdgeCache(url: string, now = Date.now()): Promise<{ body:
 		const match = /max-age=(\d+)/i.exec(storedControl);
 		const origTtl = match ? Number(match[1]) : HOME_TTL;
 		const cachedAt = Number(hit.headers.get('X-Cached-At'));
-		let remaining = origTtl;
-		if (Number.isFinite(cachedAt) && cachedAt > 0) {
-			const elapsedSeconds = Math.max(0, Math.floor((now - cachedAt) / 1000));
-			remaining = origTtl - elapsedSeconds;
-			if (remaining <= 0) return null;
-		}
+		// An entry without X-Cached-At (written before it existed) has an unknown age: treat it as a miss
+		if (!(Number.isFinite(cachedAt) && cachedAt > 0)) return null;
+		const elapsedSeconds = Math.max(0, Math.floor((now - cachedAt) / 1000));
+		const remaining = origTtl - elapsedSeconds;
+		if (remaining <= 0) return null;
 		const cacheControl = match ? storedControl.replace(/max-age=\d+/i, `max-age=${remaining}`) : `public, max-age=${remaining}`;
 		return { body: await hit.json<HomeApiResponse>(), cacheControl };
 	} catch {
