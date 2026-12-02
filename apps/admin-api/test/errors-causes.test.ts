@@ -17,7 +17,9 @@ import {
   listGroupItemsPage,
   listNeedsActionCauses,
   openCauseCount,
+  pruneErrorData,
   releaseStuckRetries,
+  retireCaptionReviewActions,
   setCauseStatus,
   setErrorStatus,
 } from '../src/lib/errors-store';
@@ -25,6 +27,7 @@ import { runRetry } from '../src/lib/errors-actions';
 import { CAUSE_RETRY_BATCH, causeRetryItemKey, consumeCauseRetry, queueCauseRetry, runCauseRetryStep, type CauseRetryMessage } from '../src/lib/errors-causes';
 import { consumeErrorQueue } from '../src/endpoints/errors/ErrorsIngest';
 import { sweepNeedsAction } from '../src/lib/errors-sweep';
+import { scheduleInviteSyncs } from '../src/lib/invites';
 import { sqliteD1 } from './d1-sqlite';
 
 const NOW = new Date('2026-12-01T15:40:00.000Z');
@@ -491,5 +494,111 @@ describe('quiet groups', () => {
     await ingestErrorEvents(db, [scrubEvent({ ...deadLetter(1), release: 'p1', occurredAt: old.toISOString() })!], ctx(old));
     await ingestErrorEvents(db, [scrubEvent({ app: 'processor', kind: 'http', ref: newErrorRef(), message: 'later', release: 'p2', occurredAt: new Date(old.getTime() + 86400_000).toISOString() })!], ctx(new Date(old.getTime() + 86400_000)));
     assert.equal(await autoResolveQuietGroups(db, NOW), 0);
+  });
+
+  it('uses indexes (no full table scan) for cron sweeps, badge counts, invite sync, and retention prune', async () => {
+    const base = sqliteD1();
+    const recorded: { sql: string; args: unknown[] }[] = [];
+    const wrapStmt = (sql: string, stmt: D1PreparedStatement, args: unknown[] = []): D1PreparedStatement => ({
+      bind: (...next: unknown[]) => wrapStmt(sql, stmt.bind(...next), next),
+      first: async <T>(col?: string) => {
+        recorded.push({ sql, args });
+        return (col === undefined ? stmt.first<T>() : stmt.first<T>(col)) as Promise<T | null>;
+      },
+      all: async <T>() => {
+        recorded.push({ sql, args });
+        return stmt.all<T>();
+      },
+      run: async () => {
+        recorded.push({ sql, args });
+        return stmt.run();
+      },
+      _exec: () => {
+        recorded.push({ sql, args });
+        return (stmt as unknown as { _exec: () => unknown })._exec();
+      },
+      raw: stmt.raw,
+    } as unknown as D1PreparedStatement);
+    const spyDb = {
+      prepare: (sql: string) => wrapStmt(sql, base.prepare(sql)),
+      batch: async (list: D1PreparedStatement[]) => base.batch(list),
+    } as unknown as D1Database;
+
+    const searchDb = {
+      prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }),
+    } as unknown as D1Database;
+    const queue = { sendBatch: async () => {} };
+
+    await backfillCauseKeys(spyDb);
+    await sweepNeedsAction({ REPORTS_DB: spyDb, SEARCH_DB: searchDb }, NOW);
+    await retireCaptionReviewActions(spyDb, NOW);
+    await scheduleInviteSyncs({ REPORTS_DB: spyDb, AUTH_REQUESTS_QUEUE: queue as never }, NOW.getTime());
+    await errorCounts(spyDb, true, NOW);
+    await errorCounts(spyDb, false, NOW);
+    await pruneErrorData(spyDb, NOW);
+
+    const explainPlans = async (substr: string) => {
+      const matched = recorded.filter((q) => q.sql.includes(substr));
+      assert.ok(matched.length > 0, `expected query matching ${substr}`);
+      const plans: string[] = [];
+      for (const q of matched) {
+        const res = await base.prepare(`EXPLAIN QUERY PLAN ${q.sql}`).bind(...q.args).all<{ detail: string }>();
+        plans.push((res.results ?? []).map((r) => r.detail).join(' | '));
+      }
+      return plans;
+    };
+
+    const bareTableScan = (table: string) => new RegExp(`\\bSCAN ${table}\\b(?! USING (?:COVERING )?INDEX)`);
+    for (const plan of await explainPlans('FROM error_actions WHERE cause_key IS NULL')) {
+      assert.match(plan, /idx_error_actions_cause_null/);
+      assert.doesNotMatch(plan, bareTableScan('error_actions'));
+    }
+    for (const plan of await explainPlans("WHERE status IN ('open', 'retrying') AND item_key GLOB")) {
+      assert.doesNotMatch(plan, bareTableScan('error_actions'));
+    }
+    for (const plan of await explainPlans("WHERE app = 'processor' AND item_key GLOB")) {
+      assert.doesNotMatch(plan, bareTableScan('error_actions'));
+    }
+    for (const plan of await explainPlans('FROM creator_invites')) {
+      assert.doesNotMatch(plan, bareTableScan('creator_invites'));
+    }
+    for (const plan of await explainPlans('FROM error_groups g WHERE g.test = 0')) {
+      assert.doesNotMatch(plan, bareTableScan('(?:error_groups|g)'));
+    }
+    for (const plan of await explainPlans('DELETE FROM error_diagnostics')) {
+      assert.doesNotMatch(plan, bareTableScan('error_diagnostics'));
+    }
+  });
+
+  it('skips error_rate writes for unsampled background repeats', async () => {
+    const db = sqliteD1();
+    const rateWrites: string[] = [];
+    const spyDb = {
+      prepare: (sql: string) => {
+        if (/INTO error_rate/i.test(sql)) rateWrites.push(sql);
+        return db.prepare(sql);
+      },
+      batch: (list: D1PreparedStatement[]) => db.batch(list),
+    } as unknown as D1Database;
+
+    const repeat = (i: number) =>
+      scrubEvent({
+        app: 'processor',
+        kind: 'http',
+        ref: newErrorRef(),
+        message: "Today's caption budget is spent",
+        occurredAt: new Date(NOW.getTime() + i * 1000).toISOString(),
+        shown: false,
+      })!;
+
+    // First ERROR_SAMPLE_LIMITS.alwaysKeep (20) events record grp: rate counters
+    const initial = Array.from({ length: 20 }, (_, i) => repeat(i));
+    await ingestErrorEvents(spyDb, initial, ctx(NOW));
+    const writesAfterInitial = rateWrites.length;
+    assert.equal(writesAfterInitial, 20);
+
+    // Subsequent background repeats with random >= sampleRate must not bump error_rate at all
+    await ingestErrorEvents(spyDb, [repeat(20), repeat(21), repeat(22)], ctx(NOW));
+    assert.equal(rateWrites.length, writesAfterInitial);
   });
 });

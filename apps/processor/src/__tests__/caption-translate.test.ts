@@ -3,7 +3,7 @@
  * spans kept as references (never machine-translated), a failed check retries the model and then
  * the fallback, the budget wait, and the translated draft. Fixture and fake translators only: no AI.
  */
-jest.mock('../moderation/budget', () => ({ reserveBudget: jest.fn(async () => true), settleBudget: jest.fn(async () => undefined) }));
+jest.mock('../moderation/budget', () => ({ isBudgetSpent: jest.fn(async () => false), reserveBudget: jest.fn(async () => true), settleBudget: jest.fn(async () => undefined) }));
 jest.mock('../moderation/usage', () => ({ recordUsage: jest.fn(async () => 10) }));
 
 import type { Logger } from '@al-ummah/logger';
@@ -24,7 +24,7 @@ import {
   type CaptionTranslatePayload,
 } from '@al-ummah/shared-types';
 import { miniQuranRows } from './fixtures/quran-mini';
-import { reserveBudget, settleBudget } from '../moderation/budget';
+import { isBudgetSpent, reserveBudget, settleBudget } from '../moderation/budget';
 import { recordUsage } from '../moderation/usage';
 import { BUDGET_RESET_SPREAD_SECONDS, CAPTIONS_FEATURE, CAPTION_JOB_LAST_ATTEMPT } from '../captions/job';
 import {
@@ -169,6 +169,7 @@ const scripted = (answers: Array<(items: Array<{ id: string; text: string }>) =>
 const good = (items: Array<{ id: string; text: string }>) => items.map((i) => ({ id: i.id, text: `${'The sheikh said kind words today '.slice(0, Math.max(10, i.text.replace(/⟦Q\d+⟧/g, '').length))} ${(i.text.match(/⟦Q\d+⟧/g) ?? []).join(' ')}`.trim() }));
 
 beforeEach(() => {
+  (isBudgetSpent as jest.Mock).mockResolvedValue(false);
   (reserveBudget as jest.Mock).mockResolvedValue(true);
   globalThis.fetch = jest.fn(async () => new Response('{}')) as never;
 });
@@ -430,6 +431,81 @@ describe('caption translate consumer', () => {
     expect(paced.options!.delaySeconds).toBeLessThan(110);
     expect(calls.filter((c) => c.body.status === 'translating')).toHaveLength(2);
     expect(CAPTION_TRANSLATE_STEPS_PER_MINUTE).toBeLessThanOrEqual(30);
+  });
+
+  it('skips model pacing writes when budget is already spent or when using DeepL, and takes slot lazily on DeepL Workers AI fallback (saving validated cues)', async () => {
+    const { env, sent, calls, media } = setup();
+    const db = new MinuteSlots();
+    const translator = scripted([good]);
+    const now = Date.UTC(2026, 11, 1, 2, 28, 10);
+
+    (isBudgetSpent as jest.Mock).mockResolvedValueOnce(true);
+    await processCaptionTranslateMessages([message(payload({ jobId: 'job-tr-0000-3331' }))], { ...env, REPORTS_DB: db as never }, undefined, logger, { translator, now: () => now, stepsPerMinute: 1 });
+    expect(db.rows.size).toBe(0);
+    expect(calls.at(-1)!.body.status).toBe('waiting_budget');
+    expect(sent.at(-1)!.options!.delaySeconds).toBeGreaterThanOrEqual(60);
+
+    const deeplOk: Translator = { provider: 'deepl', translate: translator.translate };
+    await processCaptionTranslateMessages([message(payload({ jobId: 'job-tr-0000-3332', provider: 'deepl', model: 'deepl-pro' }))], { ...env, REPORTS_DB: db as never }, undefined, logger, { translator: deeplOk, now: () => now, stepsPerMinute: 1 });
+    expect(db.rows.size).toBe(0);
+    expect(translator.models).toEqual(['deepl-pro']);
+
+    // DeepL fails both attempts and falls back to Workers AI (Pass 3):
+    // 1) Takes a lazy Workers AI slot and calls fallback translator
+    const fallbackTranslate = jest.fn(async (batch) => good(batch.items));
+    const fallbackTranslator: Translator = { provider: 'workers-ai', translate: fallbackTranslate };
+    const deeplFailing: Translator = {
+      provider: 'deepl',
+      translate: async () => [{ id: 'c1', text: 'bad' }],
+    };
+    await processCaptionTranslateMessages(
+      [message(payload({ jobId: 'job-tr-0000-3333', provider: 'deepl', model: 'deepl-pro' }))],
+      { ...env, REPORTS_DB: db as never },
+      undefined,
+      logger,
+      { translator: deeplFailing, fallbackTranslator, now: () => now, stepsPerMinute: 1 },
+    );
+    expect(db.rows.size).toBe(1);
+    expect(fallbackTranslate).toHaveBeenCalledTimes(1);
+
+    // 2) Next DeepL fallback in the same minute translates c1 cleanly, leaves c2 unresolved -> gets paced before calling Workers AI,
+    // saving c1 so the retry only asks for c2.
+    fallbackTranslate.mockClear();
+    const deeplAsked: string[][] = [];
+    const deeplPartial: Translator = {
+      provider: 'deepl',
+      translate: async (batch) => {
+        deeplAsked.push(batch.items.map((item) => item.id));
+        return batch.items.map((item) => (item.id === 'c1' ? good([item])[0]! : { id: item.id, text: 'bad' }));
+      },
+    };
+    const pacedMsg = message(payload({ jobId: 'job-tr-0000-3334', provider: 'deepl', model: 'deepl-pro' }));
+    await processCaptionTranslateMessages(
+      [pacedMsg],
+      { ...env, REPORTS_DB: db as never },
+      undefined,
+      logger,
+      { translator: deeplPartial, fallbackTranslator, now: () => now, stepsPerMinute: 1 },
+    );
+    expect(fallbackTranslate).not.toHaveBeenCalled();
+    expect(pacedMsg.ack).toHaveBeenCalled();
+    expect(pacedMsg.retry).not.toHaveBeenCalled();
+    expect(sent.at(-1)!.options!.delaySeconds).toBeGreaterThanOrEqual(50);
+
+    // Retry in the next minute skips c1 (saved before pacing) and asks only for unresolved c2
+    const asksBeforeRetry = deeplAsked.length;
+    await processCaptionTranslateMessages(
+      [message(sent.at(-1)!.message.payload)],
+      { ...env, REPORTS_DB: db as never },
+      undefined,
+      logger,
+      { translator: deeplPartial, fallbackTranslator, now: () => now + 60_000, stepsPerMinute: 1 },
+    );
+    expect(deeplAsked[asksBeforeRetry]).toEqual(['c2']);
+    expect(media.read(captionTranslateWorkKey('job-tr-0000-3334'))).toMatchObject({
+      batchesDone: 1,
+      texts: { c1: expect.any(String), c2: expect.any(String) },
+    });
   });
 
   it('validates the rate-limit count in the payload', () => {
