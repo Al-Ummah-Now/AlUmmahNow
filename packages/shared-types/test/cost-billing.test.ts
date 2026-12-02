@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { billLine, billMonth, CF_METERS, cfMeterOfBillingName, containerEgressGroup, includedInMonth, toMeterUnit, type CfMeterKey } from '../src/cost-billing.ts';
+import { billLine, billMonth, CF_METER_KEYS, CF_METERS, CF_PRODUCT_METERS, cfMeterOfBillingName, containerEgressGroup, includedInMonth, toMeterUnit, type CfMeterKey } from '../src/cost-billing.ts';
 
 /** Total usage per invoice line, as the invoice printed it (CPU at the precision its $37.52 implies). */
 const INVOICE_USAGE: Partial<Record<CfMeterKey, number>> = {
@@ -221,4 +221,20 @@ test('billable usage in other units is turned into the meter unit', () => {
   assert.equal(toMeterUnit('containers_memory_gib_s', 25, 'GiB-Hours'), 90_000);
   assert.equal(toMeterUnit('containers_egress_na_eu_gb', 2e9, 'Bytes'), 2);
   assert.equal(toMeterUnit('kv_reads', 5, 'Requests'), 5);
+});
+
+test('every measured or estimated meter maps to exactly one product in CF_PRODUCT_METERS', () => {
+  const seen = new Map<string, string[]>();
+  for (const [product, meters] of Object.entries(CF_PRODUCT_METERS)) {
+    for (const m of meters) {
+      assert.ok(m in CF_METERS, `${product}.${m} is a meter`);
+      seen.set(m, [...(seen.get(m) ?? []), product]);
+    }
+  }
+  for (const k of CF_METER_KEYS) {
+    const products = seen.get(k) ?? [];
+    if (CF_METERS[k].source === 'none') assert.equal(products.length, 0, `${k} has no product`);
+    else assert.equal(products.length, 1, `${k} maps to one product: ${products.join(', ')}`);
+  }
+  assert.ok((CF_PRODUCT_METERS.workers as readonly string[]).includes('images_transformations'));
 });

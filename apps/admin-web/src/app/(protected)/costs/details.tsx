@@ -148,6 +148,11 @@ function AccountNotice({ d, t, f }: Common & { d: CostsDashboard }) {
   );
 }
 
+function daysInMonthOf(month: string | undefined): number {
+  const m = /^(\d{4})-(\d{2})$/.exec(month ?? '');
+  return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]), 0)).getUTCDate() : 30;
+}
+
 export function CloudflarePanel({ d, t, f }: Common & { d: CostsDashboard }) {
   const cf = d.cloudflare;
   const order = (a: CostCloudflareLine, b: CostCloudflareLine) =>
@@ -157,9 +162,10 @@ export function CloudflarePanel({ d, t, f }: Common & { d: CostsDashboard }) {
     .filter((g) => g.lines.length > 0)
     .map((g) => ({ ...g, cost: g.lines.reduce((sum, l) => sum + l.cost, 0) }));
   const groupName = (g: Group) => (g === 'other' ? t('costs.cloudflare.groupOther') : t(`costs.products.${g}`));
-  // The whole account at the same billed rates, when Cloudflare gave its usage
+  // The whole account at the same billed rates, when Cloudflare gave its usage (per-day meters billed per day)
   const hasAccount = cf.account?.access === 'ok' && cf.lines.some((l) => typeof l.account === 'number');
-  const accountBilled = hasAccount ? Math.round(cf.lines.reduce((sum, l) => sum + (typeof l.account === 'number' ? billLine(l.key, l.account).cost : 0), 0) * 100) / 100 : null;
+  const billOpts = { daysInMonth: daysInMonthOf(d.budget?.month), daily: cf.account?.daily };
+  const accountBilled = hasAccount ? Math.round(cf.lines.reduce((sum, l) => sum + (typeof l.account === 'number' ? billLine(l.key, l.account, billOpts).cost : 0), 0) * 100) / 100 : null;
   return (
     <>
     <section id="cloudflare" className="cost-panel min-w-0 scroll-mt-6 p-5 sm:p-6" aria-labelledby="costs-cf-title" data-testid="costs-cloudflare">

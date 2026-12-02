@@ -154,7 +154,7 @@ export interface ContainersResult {
 export async function fetchContainers(token: string, accountId: string, day: string, envs: readonly string[], fetchImpl: typeof fetch): Promise<ContainersResult> {
   const auth = { Authorization: `Bearer ${token}` };
   const list = await fetchImpl(`${CF_API}/accounts/${accountId}/containers/applications`, { headers: auth });
-  if (list.status === 404) return { apps: [], rows: [] }; // no Containers on the account
+  if (list.status === 404) throw new ProductFetchError('Containers list answered HTTP 404 (no Containers on the account, or the listing moved)', false, 404);
   if (list.status === 401 || list.status === 403) throw new ProductFetchError(`Containers list answered HTTP ${list.status}: the token needs Containers Read`, false, list.status);
   if (!list.ok) throw httpError('Containers list', list.status);
   const listed = ((await list.json().catch(() => ({}))) as { result?: { id?: string; name?: string }[] }).result ?? [];

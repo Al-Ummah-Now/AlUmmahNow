@@ -285,13 +285,15 @@ export interface AccountUsage {
   at: string | null;
   /** The month's usage of the whole account per meter, every project included. */
   byMeter: MeterUsage;
+  /** Per-UTC-day totals for per-day meters (Workers AI), so the account's billable tile bills busy days per day too. */
+  daily: Partial<Record<CfMeterKey, number[]>>;
   /** Billed lines the model does not know (another product on the account), as Cloudflare states them. */
   other: { name: string; quantity: number; unit: string | null }[];
 }
 
 /** The account's billable usage this month (cost-monitor cf_account_usage_daily, Billing Read). */
 export async function loadAccountUsage(db: D1Database | undefined, month: string): Promise<AccountUsage> {
-  const out: AccountUsage = { access: 'unknown', at: null, byMeter: {}, other: [] };
+  const out: AccountUsage = { access: 'unknown', at: null, byMeter: {}, daily: {}, other: [] };
   if (!db) return out;
   try {
     const state = await db.prepare("SELECT value FROM cost_settings WHERE key = 'account_usage'").first<{ value: string }>();
@@ -299,13 +301,33 @@ export async function loadAccountUsage(db: D1Database | undefined, month: string
     if (parsed?.access === 'ok' || parsed?.access === 'no_billing_read' || parsed?.access === 'unavailable') out.access = parsed.access;
     out.at = typeof parsed?.at === 'string' ? parsed.at : null;
     const rows = (await db
-      .prepare('SELECT metric_name, meter, unit, SUM(quantity) AS quantity FROM cf_account_usage_daily WHERE day >= ? AND day < ? GROUP BY metric_id, metric_name, meter, unit')
+      .prepare('SELECT day, metric_name, meter, unit, SUM(quantity) AS quantity FROM cf_account_usage_daily WHERE day >= ? AND day < ? GROUP BY day, metric_id, metric_name, meter, unit')
       .bind(`${month}-01`, nextMonth(month))
-      .all<{ metric_name: string; meter: string | null; unit: string | null; quantity: number | null }>()).results ?? [];
+      .all<{ day: string; metric_name: string; meter: string | null; unit: string | null; quantity: number | null }>()).results ?? [];
+    const byDay = new Map<CfMeterKey, Map<string, number>>();
+    const otherMap = new Map<string, { name: string; quantity: number; unit: string | null }>();
     for (const r of rows) {
-      if (r.meter && r.meter in CF_METERS) out.byMeter[r.meter as CfMeterKey] = (out.byMeter[r.meter as CfMeterKey] ?? 0) + num(r.quantity);
-      else if (num(r.quantity) > 0) out.other.push({ name: String(r.metric_name).slice(0, 120), quantity: num(r.quantity), unit: r.unit });
+      const q = num(r.quantity);
+      if (r.meter && r.meter in CF_METERS) {
+        const key = r.meter as CfMeterKey;
+        out.byMeter[key] = (out.byMeter[key] ?? 0) + q;
+        if (PER_DAY_METERS.includes(key)) {
+          const days = byDay.get(key) ?? new Map<string, number>();
+          days.set(r.day, (days.get(r.day) ?? 0) + q);
+          byDay.set(key, days);
+        }
+      } else if (q > 0) {
+        const name = String(r.metric_name).slice(0, 120);
+        const oKey = `${name}\0${r.unit ?? ''}`;
+        const prev = otherMap.get(oKey);
+        if (prev) prev.quantity += q;
+        else otherMap.set(oKey, { name, quantity: q, unit: r.unit });
+      }
     }
+    for (const [k, days] of byDay) {
+      out.daily[k] = [...days.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, v]) => v);
+    }
+    out.other.push(...otherMap.values());
   } catch (error) {
     logger.warn('[CfBilling] Account usage unavailable', { error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
   }
