@@ -6,7 +6,7 @@
  * start to this job's video, prefix and id.
  */
 import { Container, type OutboundHandlerContext } from '@cloudflare/containers';
-import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioTrackJobMessage, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts } from '@al-ummah/shared-types';
+import { audioTrackFileKey, failRungs, isTransientStorageError, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioTrackJobMessage, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts } from '@al-ummah/shared-types';
 import { THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, thumbnailChoicesBackfillRev, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
 import type { TranscodeStartFailure, TranscoderJobView } from '@al-ummah/shared-types';
 import { bucketFor, errorText, log, type Env } from './env';
@@ -67,16 +67,28 @@ export class Transcoder extends Container<Env> {
 				const range = req.headers.get('range');
 				const uploadId = req.headers.get('x-original-upload');
 				if (!uploadId || !range || !/^bytes=\d+-\d+$/.test(range)) return new Response('range_required', { status: 400 });
-				return (await serveOriginal(env, ctx.params.videoId, range, uploadId)) ?? new Response('original_unavailable', { status: 503 });
+				try {
+					return (await serveOriginal(env, ctx.params.videoId, range, uploadId)) ?? new Response('original_unavailable', { status: 503 });
+				} catch (error) {
+					log.warn('[Transcoder] Kept original range read failed', { videoId: ctx.params.videoId, error: errorText(error) });
+					return new Response('original_unavailable', { status: isTransientStorageError(error) ? 503 : 500 });
+				}
 			}
 			// Our own kept original first (docs/media-delivery/ORIGINALS.md): no wait for Bunny, full quality
+			let originalError: unknown = null;
 			const own = await serveOriginal(env, ctx.params.videoId, req.headers.get('range')).catch((error) => {
+				originalError = error;
 				log.warn('[Transcoder] Kept original unreadable; using Bunny', { videoId: ctx.params.videoId, error: errorText(error) });
 				return null;
 			});
 			if (own) return own;
 			const urls = await sourceCandidates(env, ctx.params.videoId);
-			if (!urls.length) return new Response('source_missing', { status: 404 });
+			if (!urls.length) {
+				if (originalError && isTransientStorageError(originalError)) {
+					return new Response('source_unavailable', { status: 503 });
+				}
+				return new Response('source_missing', { status: 404 });
+			}
 			const headers = new Headers();
 			const range = req.headers.get('range');
 			if (range) headers.set('range', range);

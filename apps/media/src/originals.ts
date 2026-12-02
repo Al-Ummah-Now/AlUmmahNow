@@ -2,7 +2,7 @@
  * The upload as we kept it (al-ummah-now-media-originals; docs/media-delivery/ORIGINALS.md), served to
  * the container's Range requests by virtual concatenation of the per-PATCH parts. Nothing is copied.
  */
-import { originalManifestKey, originalPrefix, partsCover, partsFromKeys, planOriginalRange, type OriginalManifest, type OriginalPart } from '@al-ummah/shared-types';
+import { originalManifestKey, originalPrefix, partsCover, partsFromKeys, planOriginalRange, withStorageRetry, type OriginalManifest, type OriginalPart } from '@al-ummah/shared-types';
 import type { Env } from './env';
 
 /** Parts by upload (a finished upload's parts never change; a re-upload is another upload id). */
@@ -14,7 +14,7 @@ export async function originalIndex(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: 
 	const bucket = env.MEDIA_ORIGINALS;
 	if (!bucket) return null;
 	// Read every time: it names the upload that counts now
-	const m = await bucket.get(originalManifestKey(videoId));
+	const m = await withStorageRetry('get', () => bucket.get(originalManifestKey(videoId)));
 	if (!m) return null;
 	const manifest = (await m.json()) as OriginalManifest;
 	if (uploadId && manifest.uploadId !== uploadId) return null;
@@ -24,7 +24,7 @@ export async function originalIndex(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: 
 	const objects: { key: string; size: number }[] = [];
 	let cursor: string | undefined;
 	do {
-		const page = await bucket.list({ prefix: `${originalPrefix(videoId)}${manifest.uploadId}/`, cursor, limit: 1000 });
+		const page = await withStorageRetry('list', () => bucket.list({ prefix: `${originalPrefix(videoId)}${manifest.uploadId}/`, cursor, limit: 1000 }));
 		for (const o of page.objects) objects.push({ key: o.key, size: o.size });
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);
@@ -60,7 +60,7 @@ export async function serveOriginal(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: 
 	(async () => {
 		try {
 			for (const p of plan) {
-				const obj = await bucket.get(p.key, { range: { offset: p.from, length: p.to - p.from + 1 } });
+				const obj = await withStorageRetry('get', () => bucket.get(p.key, { range: { offset: p.from, length: p.to - p.from + 1 } }));
 				if (!obj) throw new Error(`part ${p.key} vanished`);
 				await obj.body.pipeTo(writable, { preventClose: true });
 			}

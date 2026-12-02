@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { containerKind, sourceChanged, SourceFacts, streamFacts } from '../container/source-facts.mjs';
+import { containerKind, noVideoStreamError, sourceChanged, SourceFacts, streamFacts } from '../container/source-facts.mjs';
 
 const head = (s: string) => Buffer.from(s.padEnd(16, '.'), 'latin1');
 
@@ -50,4 +50,17 @@ test('a failed job reports what the probe saw', () => {
 	const server = readFileSync(new URL('../container/server.mjs', import.meta.url), 'utf8');
 	assert.match(server, /sourceFacts = \{ \.\.\.sourceFacts, \.\.\.streamFacts\(json\) \};\s*const v =/);
 	assert.match(server, /\.\.\.\(sourceFacts \? \{ sourceFacts \} : \{\}\)/);
+	assert.match(server, /remoteReadFailed\?\.\(\)/);
+});
+
+test('noVideoStreamError only fails fatally when ffprobe confirms audio-only streams on non-zeroed bytes', () => {
+	const healthyAudio = { container: 'mp4', zeroStartPercent: 0, zeroEndPercent: 0 };
+	const audioOnlyErr = noVideoStreamError({ streams: [{ codec_type: 'audio', codec_name: 'aac' }] }, healthyAudio);
+	assert.equal(audioOnlyErr.message, 'no_video_stream');
+	assert.equal((audioOnlyErr as Error & { fatal?: boolean }).fatal, true);
+
+	// Partial / empty probe or half-written zeros remain retryable rather than failing on attempt 1.
+	assert.equal((noVideoStreamError({ streams: [] }, healthyAudio) as Error & { fatal?: boolean }).fatal, false);
+	assert.equal((noVideoStreamError({ streams: [{ codec_type: 'audio', codec_name: 'aac' }] }, { container: 'zeros', zeroStartPercent: 100, zeroEndPercent: 0 }) as Error & { fatal?: boolean }).fatal, false);
+	assert.equal((noVideoStreamError({ streams: [{ codec_type: 'audio', codec_name: 'aac' }] }, { container: 'mp4', zeroStartPercent: 0, zeroEndPercent: 60 }) as Error & { fatal?: boolean }).fatal, false);
 });

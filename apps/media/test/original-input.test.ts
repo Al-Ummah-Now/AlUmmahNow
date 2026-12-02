@@ -75,3 +75,12 @@ it('FFmpeg decodes an MP4 with its index beyond 16 GiB over bounded ranges', { s
 	await run('ffmpeg', ['-v', 'error', '-xerror', '-i', input.url, '-f', 'null', '-']);
 	assert.equal(sought, true);
 });
+
+it('records remote read failures on openOriginalInput so probe retries instead of failing fatally', async (t) => {
+	const fetchRange: typeof fetch = async () => new Response('transient', { status: 503 });
+	const input = await openOriginalInput({ size: 1024, uploadId: 'u-err' }, { fetchRange, backoffMs: 1 });
+	t.after(() => input.close());
+	assert.equal(input.hadReadError(), null);
+	await assert.rejects(fetch(input.url, { headers: { range: 'bytes=0-15' } }).then((res) => res.arrayBuffer()));
+	assert.ok(input.hadReadError() instanceof Error, 'expected readError to be recorded');
+});
