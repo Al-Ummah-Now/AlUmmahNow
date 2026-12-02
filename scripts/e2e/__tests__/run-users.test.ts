@@ -235,4 +235,30 @@ describe('teardown-run-users', () => {
 		assert.deepEqual(counts, { deleted: 0, absent: 0, unavailable: 0, failed: 0 });
 		assert.ok(logs.some((line) => line.includes('maintenance is active')));
 	});
+
+	it('stops deleteRunUser immediately on 503 with X-Error-Expected: maintenance instead of retrying or counting failure', async () => {
+		let fetchCalls = 0;
+		const logs: string[] = [];
+		const counts = await run(
+			{ authUrl: 'https://auth.qa.alummahnow.net', files: [], staleHours: 24, strict: true, stepMinutes: false },
+			SECRETS,
+			{
+				fetch: (async (url: string | URL | Request) => {
+					fetchCalls++;
+					if (String(url).includes('/stale')) {
+						return new Response(JSON.stringify({ emails: ['e2e+1-1-a@e2e.alummahnow.net'] }), { status: 200 });
+					}
+					return new Response('maintenance', {
+						status: 503,
+						headers: { 'X-Error-Expected': 'maintenance' },
+					});
+				}) as typeof fetch,
+				sleep: async () => { throw new Error('must not sleep-retry on maintenance'); },
+				log: (line) => logs.push(line),
+			},
+		);
+		assert.equal(fetchCalls, 2);
+		assert.deepEqual(counts, { deleted: 0, absent: 0, unavailable: 0, failed: 0 });
+		assert.ok(logs.some((line) => line.includes('stopping sweep')));
+	});
 });

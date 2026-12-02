@@ -86,6 +86,42 @@ export function refreshTokensOf(cookies: { get(name: string): { value: string } 
   return out;
 }
 
+async function deferSignOutRevocation(
+  issuer: string,
+  payload: { refreshTokens: string[]; accessTokens: string[]; clientId?: string },
+  doFetch: Fetch,
+): Promise<boolean> {
+  let deferUrl: string;
+  try {
+    deferUrl = new URL('/token/revoke/defer', new URL(issuer).origin).toString();
+  } catch {
+    logger.error('[auth] Cannot defer token revocation during maintenance: invalid issuer URL');
+    return false;
+  }
+  try {
+    const res = await doFetch(deferUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        refresh_tokens: payload.refreshTokens,
+        access_tokens: payload.accessTokens,
+        ...(payload.clientId ? { client_id: payload.clientId } : {}),
+      }),
+      signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      logger.error('[auth] Deferred token revocation during maintenance failed', { status: res.status });
+      return false;
+    }
+    return true;
+  } catch (error) {
+    logger.error('[auth] Deferred token revocation during maintenance errored', {
+      error: error instanceof Error ? error.name : String(error),
+    });
+    return false;
+  }
+}
+
 export async function revokeTokensOnSignOut(
   accounts: RevocableTokens[],
   deps: {
@@ -104,6 +140,7 @@ export async function revokeTokensOnSignOut(
   const accessTokens = [...new Set(accounts.map((a) => a?.accessToken).filter((t): t is string => typeof t === 'string' && t.length > 0))];
 
   let maintenance = false;
+  const refusedRefreshTokens: string[] = [];
 
   if (issuer && refreshTokens.length > 0) {
     let endpoint: string | null = null;
@@ -124,7 +161,10 @@ export async function revokeTokensOnSignOut(
               headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
               signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
             });
-            if (res.status === 503) maintenance = true;
+            if (res.status === 503 && res.headers.get('x-error-expected') === 'maintenance') {
+              maintenance = true;
+              refusedRefreshTokens.push(token);
+            }
             if (!res.ok) logger.warn('[auth] Refresh token revocation was refused', { status: res.status });
           } catch (error) {
             logger.warn('[auth] Refresh token revocation failed', { error: error instanceof Error ? error.name : String(error) });
@@ -134,22 +174,41 @@ export async function revokeTokensOnSignOut(
     }
   }
 
+  const verify = deps.verifyAccessToken ?? defaultVerifyAccessToken;
+  const verifiedAccessTokens: string[] = [];
+  if (accessTokens.length > 0) {
+    for (const token of accessTokens) {
+      if (await verify(token)) verifiedAccessTokens.push(token);
+    }
+  }
+
+  if (
+    !maintenance
+    && verifiedAccessTokens.length > 0
+    && refreshTokens.length === 0
+    && (await isSignOutMaintenanceActive({ issuer, fetch: doFetch }))
+  ) {
+    maintenance = true;
+  }
+
+  if (maintenance) {
+    if (issuer && (refusedRefreshTokens.length > 0 || verifiedAccessTokens.length > 0)) {
+      await deferSignOutRevocation(
+        issuer,
+        { refreshTokens: refusedRefreshTokens, accessTokens: verifiedAccessTokens, clientId },
+        doFetch,
+      );
+    } else if (refusedRefreshTokens.length > 0 || verifiedAccessTokens.length > 0) {
+      logger.error('[auth] Cannot defer token revocation during maintenance: missing issuer');
+    }
+    return;
+  }
+
   // Also mark verified access tokens revoked in TOKEN_REVOCATIONS KV so copied
   // admin_session cookies stop working immediately after sign-out (#762).
-  // Skip writing to KV when maintenance write-freeze is active.
-  if (!maintenance && accessTokens.length > 0) {
+  if (verifiedAccessTokens.length > 0) {
     const kv = deps.kv === undefined ? await getRevocationKv() : (deps.kv ?? undefined);
     if (!kv?.put) return;
-    const verify = deps.verifyAccessToken ?? defaultVerifyAccessToken;
-    const verified: string[] = [];
-    for (const token of accessTokens) {
-      if (await verify(token)) verified.push(token);
-    }
-    if (!verified.length) return;
-    if (refreshTokens.length === 0 && (await isSignOutMaintenanceActive({ issuer, fetch: doFetch }))) {
-      logger.warn('[auth] Skipping TOKEN_REVOCATIONS write during maintenance');
-      return;
-    }
-    await Promise.all(verified.map((token) => revokeVerifiedAccessToken(kv, token, 'single_sign_out', deps.now)));
+    await Promise.all(verifiedAccessTokens.map((token) => revokeVerifiedAccessToken(kv, token, 'single_sign_out', deps.now)));
   }
 }

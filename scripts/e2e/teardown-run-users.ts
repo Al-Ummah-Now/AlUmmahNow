@@ -129,6 +129,7 @@ export async function deleteRunUser(authUrl: string, email: string, env: NodeJS.
 		const timer = setTimeout(() => abort.abort(new Error(`no answer within ${deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS} ms`)), deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS);
 		try {
 			const res = await deps.fetch(url, { method: 'POST', headers: headers(env), signal: abort.signal });
+			if (isMaintenanceResponse(res)) throw new MaintenanceActiveError('maintenance is active');
 			status = res.status;
 			body = (await res.json().catch(() => ({}))) as typeof body;
 			if (status === 429) {
@@ -136,6 +137,7 @@ export async function deleteRunUser(authUrl: string, email: string, env: NodeJS.
 				continue;
 			}
 		} catch (error) {
+			if (error instanceof MaintenanceActiveError) throw error;
 			deps.log(`::warning::${email}: ${(error as Error).message} (attempt ${attempt})`);
 			await deps.sleep(2000 * attempt);
 			continue;

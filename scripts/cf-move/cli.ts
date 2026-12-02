@@ -35,6 +35,7 @@ const descriptions = {
   'dns-review': 'Print the DNS, ruleset, Page Rules inference and discovery-issue review from the private snapshot. Read-only.',
   'dns-prepare': 'Create or reuse the six pending target zones. Copy eligible DNS records, page rules, rulesets and SaaS fallback origins.',
   'freeze/drain': 'Enable maintenance, stop source crons, drain work queues, record DLQs, pause queue delivery and flush durable counters.',
+  thaw: 'QA only: undo freeze/drain on the source (resume queue delivery, restore crons, turn off maintenance, verify, and re-enable scheduled workflows).',
   rehearsal: 'QA only: check the cutover bridge on throwaway queues, freeze QA in the source, run the final QA copy into the target, verify, then thaw QA and empty the target D1 and KV copies.',
   cutover: 'Run one account-wide cutover with checkpoints, an owner registrar pause and staged deployment.',
   retire: 'After a verified cutover and 30 days, and once the cutover bridge has drained every source queue, remove only inventory-matched workers, D1, KV, queues and non-evidence R2.',
@@ -58,7 +59,8 @@ function configPlan(step: Step, entries: Inventory[], options: {final?: boolean;
     'data-copy': ['Mint short-lived R2 tokens and derive S3 keys', r2, r2Scope, 'Compare object sizes and streamed SHA-256', ...(options.final ? ['Import every D1 snapshot (databases with FTS tables read row by row) and compare per-table counts', 'Record unfinished admin jobs for the re-queue', 'Copy designated KV including metadata and expiration'] : [])],
     'dns-review': ['Summarise records, proxied flags, coverage, rulesets and discovery issues'],
     'dns-prepare': zones.map(zone => `Prepare ${zone}: pending zone, reviewed DNS and rules, SaaS fallback`),
-    'freeze/drain': ['Enable and verify maintenance', 'Clear source schedules', 'Drain work queues and record DLQ backlog', 'Seal error ingest', 'Pause deliveries', 'Flush durable counters'],
+    'freeze/drain': ['Enable and verify maintenance', 'Disable GitHub-scheduled workflows and cancel active runs', 'Clear source schedules', 'Drain work queues and record DLQ backlog', 'Seal error ingest', 'Pause deliveries', 'Flush durable counters'],
+    thaw: ['Resume queue delivery', 'Restore source schedules', 'Turn off and verify maintenance', 'Restore GitHub-scheduled workflows'],
     rehearsal: ['Check the cutover bridge on throwaway probe queues', 'Freeze QA in the source', 'Final QA copy: R2, D1, KV', 'Verify counts and checksums', 'Thaw QA in the source', 'Empty target D1 and KV copies'],
     cutover: phases.map(phase => phase === 'final-data-copy' ? phase + ' using ' + r2 : phase),
     retire: ['Validate matching completed cutover and 30-day wait', 'Check the cutover bridge ran 13 h and every bridged source queue is empty', 'Delete only approved workers, D1, KV, queues and non-evidence R2', 'Remove the bridge Worker and revoke its target token'],
@@ -94,6 +96,7 @@ function inActions() {
 }
 
 const rehearsalMarker = (directory: string) => join(directory, 'qa', 'rehearsal-active.json');
+const freezeMarker = (directory: string, selected: Environment) => join(directory, selected, 'freezing.json');
 const log = (line: string) => void process.stdout.write(line + '\n');
 const runId = () => (process.env.GITHUB_RUN_ID ?? 'local') + '-' + (process.env.GITHUB_RUN_ATTEMPT ?? '1');
 /** The committed, PR-reviewed review (record and ruleset ids, reasons). Never read from the synced state. */
@@ -212,8 +215,8 @@ async function main() {
     for (const name of bridgeRecords(directory).filter(name => name.startsWith('probe-'))) {
       await cleanupProbe({source: new Cloudflare(recorded.account, sourceToken), target, log}, directory, name.slice('probe-'.length));
     }
-    if (existsSync(rehearsalMarker(directory))) {
-      // The rehearsal died while QA was frozen: thaw QA in the source.
+    if (existsSync(rehearsalMarker(directory)) || existsSync(freezeMarker(directory, 'qa'))) {
+      // The rehearsal or freeze/drain died while QA was frozen: thaw QA in the source.
       const writer = new Cloudflare(recorded.account, sourceToken);
       const qa = [readJson<Entry>(join(directory, 'qa', 'dashboard.private.json'))];
       await thaw(writer, qa, {
@@ -222,7 +225,8 @@ async function main() {
         restoreWorkflows: () => restoreScheduledWorkflows(directory, 'qa', undefined, log),
       });
       rmSync(rehearsalMarker(directory), {force: true});
-      log('Thawed QA after an interrupted rehearsal.');
+      rmSync(freezeMarker(directory, 'qa'), {force: true});
+      log('Thawed QA after an interrupted freeze/rehearsal.');
     }
     return;
   }
@@ -321,10 +325,24 @@ async function main() {
   };
   if (step === 'freeze/drain') {
     if (env !== 'qa' && process.env.CF_MOVE_ALLOW_FREEZE !== env) throw new Error('freeze/drain outside the cutover is QA only');
+    writeJson(freezeMarker(directory, env), {run: runId(), at: new Date().toISOString()});
     await withInternal(async access => {
       await freeze(source, entries, controlsFor(access), dlq(access, runId()));
     });
     writeJson(join(current, 'frozen.json'), {sourceAccount: source.id, env, at: new Date().toISOString()});
+    rmSync(freezeMarker(directory, env), {force: true});
+    return;
+  }
+  if (step === 'thaw') {
+    if (env !== 'qa' && process.env.CF_MOVE_ALLOW_FREEZE !== env) throw new Error('thaw outside the cutover is QA only');
+    await thaw(source, entries, {
+      deactivate: () => setFreeze(source, entries, false),
+      verify: () => verifyFreeze(entries, false),
+      restoreWorkflows: () => restoreScheduledWorkflows(directory, wfEnv, undefined, log),
+    });
+    rmSync(freezeMarker(directory, env), {force: true});
+    rmSync(join(current, 'frozen.json'), {force: true});
+    log(`Thawed ${env} and restored scheduled workflows.`);
     return;
   }
   if (step === 'retire') {

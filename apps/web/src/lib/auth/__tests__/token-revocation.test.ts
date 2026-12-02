@@ -187,18 +187,30 @@ describe('web token revocation (#437, #762)', () => {
     expect(JSON.parse(updated!).accounts.u1.needsSignIn).toBe(true);
   });
 
-  it('skips writing to TOKEN_REVOCATIONS KV during maintenance', async () => {
+  it('skips KV put and defers revocation to /token/revoke/defer ONLY when X-Error-Expected: maintenance is set, while bare 503 still writes KV', async () => {
     const now = 1_800_000_000_000;
     const nowS = Math.floor(now / 1000);
     const token = makeJwt({ properties: { id: 'usr_1' }, sid: 'sid_maint', auth_time: nowS - 30, iat: nowS - 30, exp: nowS + 870 });
     const { kv, writes } = fakeKv();
+    const calls: Array<{ url: string; body?: string }> = [];
 
+    // 1. Freeze active: /token/revoke responds 503 with X-Error-Expected: maintenance -> skip KV write and defer to Auth
     await revokeTokensOnSignOut(
       [{ userId: 'usr_1', accessToken: token, refreshToken: 'user:1:r' }],
       {
         issuer: 'https://auth.example',
         clientId: 'web-client',
-        fetch: (async () => new Response('Service Unavailable', { status: 503 })) as unknown as typeof fetch,
+        fetch: (async (url: string | URL | Request, init?: RequestInit) => {
+          const target = String(url);
+          calls.push({ url: target, body: init?.body ? String(init.body) : undefined });
+          if (target.endsWith('/token/revoke')) {
+            return new Response('Service Unavailable', { status: 503, headers: { 'X-Error-Expected': 'maintenance' } });
+          }
+          if (target.endsWith('/token/revoke/defer')) {
+            return new Response(JSON.stringify({ ok: true, deferred: true }), { status: 202 });
+          }
+          throw new Error('Unexpected fetch ' + target);
+        }) as unknown as typeof fetch,
         kv,
         verifyAccessToken: async () => true,
         now,
@@ -207,5 +219,27 @@ describe('web token revocation (#437, #762)', () => {
 
     expect(writes).toHaveLength(0);
     expect(await isWebTokenRevoked(token, 'usr_1', { kv, now })).toBe(false);
+    expect(calls.map((c) => new URL(c.url).pathname)).toEqual(['/token/revoke', '/token/revoke/defer']);
+    expect(JSON.parse(calls[1].body!)).toEqual({
+      refresh_tokens: ['user:1:r'],
+      access_tokens: [token],
+      client_id: 'web-client',
+    });
+
+    // 2. Bare 503 WITHOUT X-Error-Expected: maintenance -> NOT treated as maintenance; still writes to KV locally
+    calls.length = 0;
+    await revokeTokensOnSignOut(
+      [{ userId: 'usr_1', accessToken: token, refreshToken: 'user:1:r' }],
+      {
+        issuer: 'https://auth.example',
+        clientId: 'web-client',
+        fetch: (async () => new Response('Bad Gateway / Overloaded', { status: 503 })) as unknown as typeof fetch,
+        kv,
+        verifyAccessToken: async () => true,
+        now,
+      },
+    );
+    expect(writes).toHaveLength(1);
+    expect(await isWebTokenRevoked(token, 'usr_1', { kv, now })).toBe(true);
   });
 });

@@ -487,8 +487,16 @@ export function kvKeyHash(name: string) {
   return createHash('sha256').update(name).digest('hex').slice(0, 12);
 }
 
-type KvCheckpoint = { sourceId: string; targetId: string; keys: number; verifiedAt: string };
+type KvCheckpoint = { sourceId: string; targetId: string; keys: number; fingerprint: string; verifiedAt: string };
 type KvBulkResult = { successful_key_count?: number; unsuccessful_keys?: string[] } | null | undefined;
+
+function kvListingFingerprint(wanted: Map<string, KvKey>) {
+  const entries = [...wanted.values()]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(key => `${key.name}\0${key.expiration ?? ''}`)
+    .join('\n');
+  return `${wanted.size}:${createHash('sha256').update(entries).digest('hex')}`;
+}
 
 async function kvReadOptional(cf: Cloudflare, path: string, key: KvKey, delay = sleep) {
   try {
@@ -512,18 +520,24 @@ export async function copyKv(
 ) {
   const src = bindingPath(source, sourceId);
   const dst = bindingPath(target, targetId);
+  const initialWanted = new Map((await kvKeys(source, src)).filter(key => live(key)).map(key => [key.name, key]));
   const checkpoint = directory ? join(directory, 'kv-' + name + '.json') : undefined;
   if (checkpoint && existsSync(checkpoint)) {
     const saved = readJson<KvCheckpoint>(checkpoint);
+    const fingerprint = kvListingFingerprint(initialWanted);
     if (saved.sourceId === sourceId && saved.targetId === targetId) {
-      const present = saved.keys === 0 || (await target.get<KvKey[]>(dst + '/keys', {limit: 1})).length > 0;
-      if (present) {
-        log(`KV ${name}: already verified (${saved.keys} keys) in checkpoint, skipping.`);
-        return saved.keys;
+      if (saved.fingerprint && saved.fingerprint === fingerprint) {
+        const present = saved.keys === 0 || (await target.get<KvKey[]>(dst + '/keys', {limit: 1})).length > 0;
+        if (present) {
+          log(`KV ${name}: already verified (${saved.keys} keys, fingerprint matched), skipping.`);
+          return saved.keys;
+        }
+      } else {
+        log(`KV ${name}: source listing changed since checkpoint, recopying.`);
       }
     }
   }
-  const keys = (await kvKeys(source, src)).filter(key => live(key));
+  const keys = [...initialWanted.values()];
   const check = () => {
     if (Date.now() > deadline) throw new Error('KV copy exceeded its time budget');
   };
@@ -576,7 +590,13 @@ export async function copyKv(
     if (!wanted.has(keyName) && live(key)) throw verificationError(keyName, 'extra key in target');
   }
   if (checkpoint) {
-    writeJson(checkpoint, {sourceId, targetId, keys: verified, verifiedAt: new Date().toISOString()} satisfies KvCheckpoint);
+    writeJson(checkpoint, {
+      sourceId,
+      targetId,
+      keys: verified,
+      fingerprint: kvListingFingerprint(wanted),
+      verifiedAt: new Date().toISOString(),
+    } satisfies KvCheckpoint);
   }
   return verified;
 }

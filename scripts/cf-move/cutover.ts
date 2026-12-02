@@ -275,8 +275,8 @@ export async function thaw(source: Cloudflare, entries: {inventory: Inventory; d
       source.write('PATCH', source.account + '/queues/' + segment(q.id), {settings: {delivery_paused: false}}));
   }
   await attempt('schedules', () => restoreCrons(source, entries));
-  await attempt('workflows', () => controls.restoreWorkflows?.() ?? Promise.resolve());
   await attempt('maintenance', () => controls.deactivate());
   await attempt('verify', () => controls.verify());
+  await attempt('workflows', () => controls.restoreWorkflows?.() ?? Promise.resolve());
   if (problems.length) throw new Error('Source thaw incomplete: ' + problems.join('; '));
 }

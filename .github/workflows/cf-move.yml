@@ -17,6 +17,7 @@ on:
           - dns-prepare
           - config-rewrite
           - freeze/drain
+          - thaw
           - rehearsal
           - cutover
           - retire
@@ -243,7 +244,7 @@ jobs:
           GH_TOKEN: ${{ secrets.CF_MOVE_GH_TOKEN }}
         run: |
           set -euo pipefail
-          if [[ ! -f "$CF_MOVE_STATE_DIR/secrets-relay/pending.json" && ! -f "$CF_MOVE_STATE_DIR/qa/rehearsal-active.json" ]] &&
+          if [[ ! -f "$CF_MOVE_STATE_DIR/secrets-relay/pending.json" && ! -f "$CF_MOVE_STATE_DIR/qa/rehearsal-active.json" && ! -f "$CF_MOVE_STATE_DIR/qa/freezing.json" ]] &&
              ! ls "$CF_MOVE_STATE_DIR"/proxy/pending-*.json >/dev/null 2>&1; then exit 0; fi
           node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts cleanup --env "$MOVE_ENV"
       - name: Push state

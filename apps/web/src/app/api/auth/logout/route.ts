@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { SIGN_IN_COOKIES, singleSignOutNext } from "@/lib/auth/single-sign-out"
 import { presentSessionCookieNames, readSessionValue } from "@/lib/auth/session-cookie"
-import { isSignOutMaintenanceActive, revokeTokensOnSignOut, type RevocableTokens } from "@/lib/auth/revoke-on-sign-out"
+import { revokeTokensOnSignOut, type RevocableTokens } from "@/lib/auth/revoke-on-sign-out"
 import { forgetRotations } from "@/lib/auth/token-refresh"
 
 function storedAccounts(request: NextRequest): RevocableTokens[] {
@@ -27,12 +27,6 @@ function storedAccounts(request: NextRequest): RevocableTokens[] {
  * chain (or starts it, when opened directly).
  */
 export async function GET(request: NextRequest) {
-  if (await isSignOutMaintenanceActive()) {
-    return NextResponse.json(
-      { success: false, code: "maintenance", error: "Al Ummah Now is undergoing maintenance. Please try again shortly." },
-      { status: 503, headers: { "Retry-After": "120", "Cache-Control": "no-store" } },
-    )
-  }
   const accounts = storedAccounts(request)
   await revokeTokensOnSignOut(accounts)
   for (const account of accounts) if (account.userId) forgetRotations(account.userId)

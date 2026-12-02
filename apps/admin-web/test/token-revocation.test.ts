@@ -163,16 +163,27 @@ describe('admin-web token revocation (#437, #762)', () => {
     assert.ok(cleared && /Max-Age=0|Expires=Thu, 01 Jan 1970/i.test(cleared), cleared);
   });
 
-  it('skips writing to TOKEN_REVOCATIONS KV during maintenance', async () => {
+  it('skips KV put and defers revocation to /token/revoke/defer ONLY when X-Error-Expected: maintenance is set, while bare 503 still writes KV', async () => {
     const token = makeJwt({ properties: { id: 'usr_a' }, sid: 'sid_maint', auth_time: NOW - 30, iat: NOW - 30, exp: NOW + 870 });
     const { kv, writes } = fakeKv();
+    const calls: Array<{ url: string; body?: string }> = [];
 
     await revokeTokensOnSignOut(
       [{ userId: 'usr_a', accessToken: token, refreshToken: 'user:a:r' }],
       {
         issuer: 'https://auth.example',
         clientId: 'admin-client',
-        fetch: (async () => new Response('Service Unavailable', { status: 503 })) as typeof fetch,
+        fetch: (async (url: string | URL | Request, init?: RequestInit) => {
+          const target = String(url);
+          calls.push({ url: target, body: init?.body ? String(init.body) : undefined });
+          if (target.endsWith('/token/revoke')) {
+            return new Response('Service Unavailable', { status: 503, headers: { 'X-Error-Expected': 'maintenance' } });
+          }
+          if (target.endsWith('/token/revoke/defer')) {
+            return new Response(JSON.stringify({ ok: true, deferred: true }), { status: 202 });
+          }
+          throw new Error('Unexpected fetch ' + target);
+        }) as typeof fetch,
         kv,
         verifyAccessToken: async () => true,
         now: NOW_MS,
@@ -181,5 +192,26 @@ describe('admin-web token revocation (#437, #762)', () => {
 
     assert.equal(writes.length, 0);
     assert.equal(await isAdminTokenRevoked(token, 'usr_a', { kv, now: NOW_MS }), false);
+    assert.deepEqual(calls.map((c) => new URL(c.url).pathname), ['/token/revoke', '/token/revoke/defer']);
+    assert.deepEqual(JSON.parse(calls[1].body!), {
+      refresh_tokens: ['user:a:r'],
+      access_tokens: [token],
+      client_id: 'admin-client',
+    });
+
+    // Bare 503 without X-Error-Expected: maintenance still writes locally
+    await revokeTokensOnSignOut(
+      [{ userId: 'usr_a', accessToken: token, refreshToken: 'user:a:r' }],
+      {
+        issuer: 'https://auth.example',
+        clientId: 'admin-client',
+        fetch: (async () => new Response('Overloaded', { status: 503 })) as typeof fetch,
+        kv,
+        verifyAccessToken: async () => true,
+        now: NOW_MS,
+      },
+    );
+    assert.equal(writes.length, 1);
+    assert.equal(await isAdminTokenRevoked(token, 'usr_a', { kv, now: NOW_MS }), true);
   });
 });
