@@ -838,7 +838,7 @@ describe('every bill line, the whole account and the transcoder (AUN cost-contai
     { app: 'al-ummah-media-transcoder', env: 'production', vcpuS: 1_258_125, memoryGibS: 4_939_500, diskGbS: 8_235_000, egressGb: { na_eu: 331, oc_kr_tw: 0, other: 32.06 }, listUsd: 40.5 },
     { app: 'al-ummah-media-transcoder-qa', env: 'qa', vcpuS: 419_375, memoryGibS: 1_646_500, diskGbS: 2_745_000, egressGb: { na_eu: 110.34, oc_kr_tw: 0, other: 10.68 }, listUsd: 13.5 },
   ];
-  const withAccount = (access: 'ok' | 'no_billing_read' | 'unknown') =>
+  const withAccount = (access: 'ok' | 'no_billing_read' | 'unavailable' | 'unknown') =>
     freshDashboard({
       cloudflare: { billedMtd: 49.34, billedProjected: 50.06, listMtd: 50.02, lines: access === 'ok' ? lines : lines.map((l) => ({ ...l, account: null })), account: { access, at: '2026-11-30T21:10:00Z', other: access === 'ok' ? [{ name: 'Stream Minutes Delivered', quantity: 30, unit: 'Minutes' }] : [] } },
       containers: { apps },
@@ -879,6 +879,16 @@ describe('every bill line, the whole account and the transcoder (AUN cost-contai
       assert.ok(!html.includes('costs-cf-account-billed'));
     });
   }
+
+  it('says so when Cloudflare does not serve the account totals to this account (404), never a raw state', () => {
+    for (const locale of ['en', 'ar'] as const) {
+      const t = createTranslator(locale);
+      const html = render(h(details.CloudflarePanel, { d: withAccount('unavailable'), t, f: opsFormats(locale) }));
+      assert.match(html, /data-access="unavailable"/);
+      assert.ok(html.includes(t('costs.cloudflare.accountUnavailable')));
+      assert.ok(!html.includes('costs.cloudflare.'), 'no raw key');
+    }
+  });
 
   it('without container rows the panel says what it needs', () => {
     const t = createTranslator('en');

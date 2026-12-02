@@ -767,6 +767,31 @@ describe('containers, Workers AI and the whole account on Costs', () => {
     assert.equal(d.containers.apps[0]!.listUsd, 40.5);
   });
 
+  it('containers count once: per env on Environments, once on the daily chart, in the forecast and in the idle month', async () => {
+    const db = costsD1();
+    await seedContainers(db);
+    // The env totals the collector writes beside the per-app rows (cost_product_daily, list price)
+    for (let d = 1; d <= 30; d++) {
+      for (const [env, share] of [['production', 0.75], ['qa', 0.25]] as const) {
+        await db.prepare("INSERT INTO cost_product_daily (day, env, product, quantity, unit, cost_usd, source, updated_at) VALUES (?, ?, 'containers', 1, 'vCPU-s', ?, 'cloudflare-graphql', 'x')").bind(`2026-11-${String(d).padStart(2, '0')}`, env, 1.8 * share).run();
+      }
+    }
+    const d = await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1() } as never, LAST);
+    const containers = d.products.find((p) => p.product === 'containers')!.mtd;
+    // Environments: the containers product split by env from its own rows, none of it account-wide
+    assert.ok(Math.abs(d.envs.production! - containers * 0.75) <= 0.01, JSON.stringify(d.envs));
+    assert.ok(Math.abs(d.envs.qa! - containers * 0.25) <= 0.01, JSON.stringify(d.envs));
+    assert.ok(d.envs.account! < 10, `account-wide is only the plan, not the containers: ${JSON.stringify(d.envs)}`);
+    // The daily chart draws containers in their own series only, not again under production
+    const sum = (key: string) => d.trend.series.find((x) => x.key === key)!.values.reduce((a, b) => a + b, 0);
+    assert.equal(Math.round(sum('production') * 100), 0);
+    assert.ok(sum('containers') > 50);
+    // Forecast: the billed containers once (~$50 + the $5 plan), not also their list-price days (~$110)
+    assert.ok(d.forecast.linear > 50 && d.forecast.linear < 60, String(d.forecast.linear));
+    // Idle month: containers are their own idle part; the Cloudflare part does not bill them again
+    assert.equal(d.idle.parts.cloudflare, 0);
+  });
+
   it('every meter of the bill is listed, the $0.00 ones too, and the new Durable Objects lines are fed', async () => {
     const db = costsD1();
     await db.prepare("INSERT INTO ops_daily (day, resource_id, kind, env, name, requests, reads, writes, deletes, rows_read, rows_written, gb_seconds, cost_usd, updated_at) VALUES ('2026-11-30', 'do:videos:RealtimeHub', 'do', 'production', 'RealtimeHub', 741870, 1062390, 357690, 25970, 192020, 149350, 92450, 0.2, 'x')").run();
@@ -806,6 +831,8 @@ describe('containers, Workers AI and the whole account on Costs', () => {
     assert.ok(none.cloudflare.lines.every((l) => l.account === null));
     await db.prepare("INSERT INTO cost_settings (key, value, updated_at) VALUES ('account_usage', ?, 'x')").bind(JSON.stringify({ access: 'no_billing_read', at: '2026-11-30T21:10:00Z' })).run();
     assert.equal((await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1() } as never, LAST)).cloudflare.account.access, 'no_billing_read');
+    await db.prepare("UPDATE cost_settings SET value = ? WHERE key = 'account_usage'").bind(JSON.stringify({ access: 'unavailable', at: '2026-11-30T21:10:00Z' })).run();
+    assert.equal((await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1() } as never, LAST)).cloudflare.account.access, 'unavailable');
     await db.prepare("UPDATE cost_settings SET value = ? WHERE key = 'account_usage'").bind(JSON.stringify({ access: 'ok', at: '2026-11-30T21:10:00Z' })).run();
     const put = (day: string, id: string, name: string, meter: string | null, q: number, unit: string | null = null) =>
       db.prepare("INSERT INTO cf_account_usage_daily (day, metric_id, metric_name, meter, quantity, unit, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'x')").bind(day, id, name, meter, q, unit).run();

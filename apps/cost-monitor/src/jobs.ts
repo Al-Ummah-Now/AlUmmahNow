@@ -135,12 +135,13 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
       const { token } = await cloudflareToken(env);
       if (!token || !env.CLOUDFLARE_ACCOUNT_ID) return { status: 'skipped', detail: 'no Cloudflare token' };
       const rows = await fetchAccountUsage(token, env.CLOUDFLARE_ACCOUNT_ID, `${day.slice(0, 7)}-01`, day, fetchImpl);
-      // Optional: a token without Billing Read keeps the page on our own usage, never a failure
-      if (rows === null) {
-        await recordAccountUsageAccess(env.COSTS_DB, false, now);
-        return { status: 'skipped', detail: ACCOUNT_USAGE_NO_ACCESS };
+      // Optional: a token without Billing Read (or an account Cloudflare does not serve the endpoint
+      // to) keeps the page on our own usage, never a failure on the Errors page
+      if (rows === 'no_access' || rows === 'unavailable') {
+        await recordAccountUsageAccess(env.COSTS_DB, rows === 'no_access' ? 'no_billing_read' : 'unavailable', now);
+        return { status: 'skipped', detail: rows === 'no_access' ? ACCOUNT_USAGE_NO_ACCESS : ACCOUNT_USAGE_UNAVAILABLE };
       }
-      await recordAccountUsageAccess(env.COSTS_DB, true, now);
+      await recordAccountUsageAccess(env.COSTS_DB, 'ok', now);
       await upsertAccountUsage(env.COSTS_DB, rows, now);
       return { status: 'ok', rows: rows.length };
     }
@@ -197,12 +198,13 @@ export async function containerDaysToBackfill(db: D1Database, day: string): Prom
 
 /** Why the account totals are missing, as the job run and the Costs page say it. */
 export const ACCOUNT_USAGE_NO_ACCESS = 'the token cannot read billing (needs Account > Billing > Read)';
+export const ACCOUNT_USAGE_UNAVAILABLE = 'Cloudflare does not serve billable usage to this account (HTTP 404)';
 
 /** cost_settings 'account_usage': whether the token may read the account's billable usage, and when that was seen. */
-async function recordAccountUsageAccess(db: D1Database, ok: boolean, now: Date): Promise<void> {
+async function recordAccountUsageAccess(db: D1Database, access: 'ok' | 'no_billing_read' | 'unavailable', now: Date): Promise<void> {
   await db
     .prepare("INSERT INTO cost_settings (key, value, updated_by, updated_at) VALUES ('account_usage', ?, 'cost-monitor', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at")
-    .bind(JSON.stringify({ access: ok ? 'ok' : 'no_billing_read', at: now.toISOString() }), now.toISOString())
+    .bind(JSON.stringify({ access, at: now.toISOString() }), now.toISOString())
     .run();
 }
 

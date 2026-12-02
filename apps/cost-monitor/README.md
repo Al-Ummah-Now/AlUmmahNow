@@ -55,8 +55,9 @@ Scheduled collector of platform analytics for the videos admin's Operations and 
   read/written and storage deletes, DO storage and SQL storage, and Images transformations
   (`rows_read`, `rows_written`, `deletes`, `sql_stored_bytes`, `image_transforms`). The `account`
   job reads `GET /accounts/{id}/billable/usage` into `cf_account_usage_daily` (the whole shared
-  account, per bill metric and day), which needs **Account > Billing > Read**. Without it the job is
-  skipped, not failed (`cost_settings` key `account_usage`). See `docs/cost-monitoring/README.md`
+  account, per bill metric and day), which needs **Account > Billing > Read**. Without it (401/403),
+  or on an account Cloudflare does not serve that alpha endpoint to (404), the job is skipped, not
+  failed (`cost_settings` key `account_usage`: `no_billing_read` or `unavailable`). See `docs/cost-monitoring/README.md`
   §2.2.3.
 - **Fixed and other costs:** `cost_fixed_items` (migration 0006) is written only by admin-api
   (super admins on the Costs page, audited); the collector never reads it.
