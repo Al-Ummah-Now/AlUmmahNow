@@ -646,6 +646,26 @@ describe('caption translate consumer', () => {
     expect(draft.cues.every((c) => !c.translationNeedsReview)).toBe(true);
   });
 
+  it('sends a cue whose id matches an Object.prototype key (constructor) to the model', async () => {
+    const { env, sent, subtitles } = setup();
+    subtitles.set(captionDraftKey('v1', 'ar'), JSON.stringify({
+      ...source(),
+      cues: [
+        { id: 'c1', startMs: 0, endMs: 2000, segments: [{ type: 'speech', text: 'قال الشيخ كلمة طيبة' }] },
+        { id: 'constructor', startMs: 2000, endMs: 4000, segments: [{ type: 'speech', text: 'في درس الغد' }] },
+      ],
+    }));
+    const asked: string[][] = [];
+    const t = scripted([(items) => {
+      asked.push(items.map((i) => i.id));
+      return items.map((i) => ({ id: i.id, text: i.id === 'c1' ? 'The sheikh said a kind word' : 'In tomorrow’s lesson' }));
+    }]);
+    await drain(env, sent, t);
+    expect(asked[0]).toEqual(['c1', 'constructor']);
+    const draft = subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!;
+    expect(draft.cues[1]!.segments).toEqual([{ type: 'speech', text: 'In tomorrow’s lesson' }]);
+  });
+
   it('validates the payload', () => {
     expect(isCaptionTranslatePayload(payload())).toBe(true);
     expect(isCaptionTranslatePayload(payload({ language: 'ar' }))).toBe(false);
