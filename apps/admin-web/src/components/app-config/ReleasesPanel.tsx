@@ -6,10 +6,18 @@
  * index; super admins mark TestFlight and Amazon uploads available (the server needs that mark before it offers
  * them or lets a minimum require them). Refused (quarantined) releases and the repos' signing keys are listed too.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { APP_CONFIG_APPS, localizeDigits, type AppConfigVersionsDocument } from '@al-ummah/shared-types';
-import { markStoreAvailable, refreshAppReleases, type AppReleaseEntry, type AppReleasesView } from '@/lib/api/appConfig';
+import {
+  APP_CONFIG_APPS,
+  PUBLIC_DOWNLOAD_APPS,
+  downloadsVisibilityKey,
+  localizeDigits,
+  type AppConfigVersionsDocument,
+  type PublicDownloadPlatform,
+} from '@al-ummah/shared-types';
+import { markStoreAvailable, refreshAppReleases, saveDownloadsVisibility, type AppReleaseEntry, type AppReleasesView } from '@/lib/api/appConfig';
+import { DownloadsVisibilitySection } from './DownloadsVisibilitySection';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
 import { secondaryButtonClass } from '@/components/ui';
@@ -58,6 +66,10 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
   const [view, setView] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
+  const [visibility, setVisibility] = useState<Record<string, boolean>>(() => ({ ...(initial?.downloadsVisibility ?? {}) }));
+  useEffect(() => {
+    setVisibility({ ...(view?.downloadsVisibility ?? {}) });
+  }, [view?.downloadsVisibility]);
 
   /** Why a request was refused, in the page's language */
   const why = (status: number, fallback: MessageKey) =>
@@ -90,7 +102,11 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
     try {
       const res = await refreshAppReleases();
       if (res.ok) {
-        setView((v) => ({ ...res.data.releases, availability: res.data.releases.availability ?? v?.availability ?? {} }));
+        setView((v) => ({
+          ...res.data.releases,
+          availability: res.data.releases.availability ?? v?.availability ?? {},
+          downloadsVisibility: res.data.releases.downloadsVisibility ?? v?.downloadsVisibility ?? {},
+        }));
         setNotice({ tone: 'ok', text: t('appConfig.releases.refreshed') });
         router.refresh();
       } else {
@@ -119,6 +135,38 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
     } catch (err) {
       logger.error('[app-config] Mark available failed', { id, error: err instanceof Error ? err.message : String(err) });
       setNotice({ tone: 'error', text: t('appConfig.releases.markFailed') });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function toggleVisibility(app: (typeof PUBLIC_DOWNLOAD_APPS)[number], platform: PublicDownloadPlatform) {
+    const key = downloadsVisibilityKey(app, platform);
+    const next: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(visibility)) {
+      if (v) next[k] = true;
+    }
+    if (next[key]) delete next[key];
+    else next[key] = true;
+
+    setBusy(`vis:${key}`);
+    setNotice(null);
+    try {
+      const res = await saveDownloadsVisibility(next, visibility);
+      if (res.ok) {
+        setVisibility(res.data);
+        setView((v) => (v ? { ...v, downloadsVisibility: res.data } : v));
+        setNotice({ tone: 'ok', text: t('appConfig.releases.downloadsSaved') });
+        router.refresh();
+      } else if (res.status === 409) {
+        setNotice({ tone: 'error', text: t('appConfig.releases.downloadsConflict') });
+        router.refresh();
+      } else {
+        setNotice({ tone: 'error', text: why(res.status, 'appConfig.releases.downloadsToggleFailed') });
+      }
+    } catch (err) {
+      logger.error('[app-config] Downloads visibility save failed', { key, error: err instanceof Error ? err.message : String(err) });
+      setNotice({ tone: 'error', text: t('appConfig.releases.downloadsToggleFailed') });
     } finally {
       setBusy(null);
     }
@@ -252,6 +300,13 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
           </section>
         ))
       )}
+
+      <DownloadsVisibilitySection
+        view={view}
+        visibility={visibility}
+        busy={busy !== null}
+        onToggle={toggleVisibility}
+      />
 
       <section aria-labelledby="releases-keys" className="space-y-1" data-testid="app-releases-keys">
         <h2 id="releases-keys" className="text-sm font-semibold text-fg">{t('appConfig.releases.keysTitle')}</h2>

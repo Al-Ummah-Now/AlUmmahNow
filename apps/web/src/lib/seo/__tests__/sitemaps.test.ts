@@ -16,9 +16,16 @@ describe('videos sitemaps (wiki AUN-SEO)', () => {
   it('lists every page in both languages, each with the en/ar pair and x-default (D-SEO-1)', () => {
     const xml = staticSitemapXml(O);
     expect(locs(xml)).toEqual(expect.arrayContaining([`${O}/en`, `${O}/ar`, `${O}/en/videos`, `${O}/ar/channels`]));
+    expect(locs(xml)).not.toContain(`${O}/en/apps`);
+    expect(locs(xml)).not.toContain(`${O}/ar/apps`);
     const home = xml.split('\n').find((l) => l.includes(`<loc>${O}/ar</loc>`))!;
     expect(home).toContain(`hreflang="en" href="${O}/en"`);
     expect(home).toContain(`hreflang="x-default" href="${O}/en"`);
+  });
+
+  it('includes /apps in static.xml only when opts.apps is true', () => {
+    const xml = staticSitemapXml(O, { apps: true });
+    expect(locs(xml)).toEqual(expect.arrayContaining([`${O}/en/apps`, `${O}/ar/apps`]));
   });
 
   it('gives each video the video extension with stable thumbnail, player, duration and date', () => {

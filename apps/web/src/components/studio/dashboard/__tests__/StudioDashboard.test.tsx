@@ -7,6 +7,11 @@ const list = jest.fn();
 const channel = jest.fn();
 const video = jest.fn();
 const held = jest.fn();
+const mockFeaturesState = { appDownloads: false };
+
+jest.mock('@/hooks/useFeatures', () => ({
+  useFeatures: () => ({ features: mockFeaturesState }),
+}));
 
 jest.mock('next/navigation', () => ({
   usePathname: () => '/en/studio/c1/dashboard',
@@ -54,6 +59,7 @@ const byStatus: Record<string, unknown[]> = {
 describe('StudioDashboard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockFeaturesState.appDownloads = false;
     counts.mockResolvedValue({ ...ZERO, published: 3, processing: 1, failed: 2, drafts: 4, scheduled: 2 });
     list.mockImplementation(async (_c: string, q: { status: string }) => ({ items: byStatus[q.status] ?? [], cursor: null }));
     channel.mockResolvedValue({ totalViews: 500, totalSubscribers: 9, recentMetrics: [day(10)] });
@@ -249,6 +255,22 @@ describe('StudioDashboard', () => {
       await act(async () => finish({ ...ZERO }));
       expect(errors).not.toHaveBeenCalled();
       errors.mockRestore();
+    });
+  });
+
+  describe('Studio apps card', () => {
+    it('stays hidden when appDownloads feature is off', async () => {
+      mockFeaturesState.appDownloads = false;
+      show();
+      await settled();
+      expect(screen.queryByTestId('studio-apps-card')).toBeNull();
+    });
+
+    it('shows the Studio apps card linking to /en/apps#studio when appDownloads is on', async () => {
+      mockFeaturesState.appDownloads = true;
+      show();
+      const card = await screen.findByTestId('studio-apps-card');
+      expect(card.querySelector('a[href="/en/apps#studio"]')).not.toBeNull();
     });
   });
 });

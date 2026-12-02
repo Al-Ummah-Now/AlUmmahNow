@@ -230,16 +230,18 @@ describe('history paging', () => {
   });
 });
 
-describe('/public/features follows the newsletter switch', () => {
+describe('/public/features follows the newsletter and appDownloads switches', () => {
   it('turns off when the switch is off, and FEATURES_FORCE_OFF wins', async () => {
     const t = setup(['admin']);
     const env = { ...t.env, RESEND_API_KEY: 'r', CONTACT_MAIL_QUEUE: { sendBatch: async () => {} } };
-    assert.deepEqual(await publicFeatures(env as never), { newsletter: true });
+    assert.deepEqual(await publicFeatures(env as never), { newsletter: true, appDownloads: false });
+    await t.put('appDownloads', { enabled: true, expectedVersion: 0 });
+    assert.deepEqual(await publicFeatures(env as never), { newsletter: true, appDownloads: true });
     await t.put('newsletter', { enabled: false, expectedVersion: 0 });
-    assert.deepEqual(await publicFeatures(env as never), { newsletter: false });
+    assert.deepEqual(await publicFeatures(env as never), { newsletter: false, appDownloads: true });
     forgetFeatureSwitches();
     const fresh = setup(['admin']);
-    assert.deepEqual(await publicFeatures({ ...fresh.env, RESEND_API_KEY: 'r', CONTACT_MAIL_QUEUE: {}, FEATURES_FORCE_OFF: 'newsletter' } as never), { newsletter: false });
+    assert.deepEqual(await publicFeatures({ ...fresh.env, RESEND_API_KEY: 'r', CONTACT_MAIL_QUEUE: {}, FEATURES_FORCE_OFF: 'newsletter,appDownloads' } as never), { newsletter: false, appDownloads: false });
   });
 });
 

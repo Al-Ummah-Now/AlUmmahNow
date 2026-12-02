@@ -61,7 +61,7 @@ export interface FeatureDefinition {
   /** `GET /api/me/features` keys this switch turns off */
   userFeatureKeys: readonly UserFeatureKey[];
   /** `GET /public/features` (www) keys this switch turns off */
-  publicFeatureKeys?: readonly 'newsletter'[];
+  publicFeatureKeys?: readonly ('newsletter' | 'appDownloads')[];
   /** The admin page where the feature is set up (keys, budgets, networks), if any */
   setupHref?: string;
   legacy?: LegacySwitchSource;
@@ -109,6 +109,7 @@ export const FEATURE_KEYS = [
   'listenMode',
   'offlineDownloads',
   'appUpdates',
+  'appDownloads',
   'ageRules',
   'accountEvents',
   'parentsGuide',
@@ -739,6 +740,23 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     confirm: 'off',
     requires: [],
     userFeatureKeys: [],
+    setupHref: '/app-config',
+    offline: 'lastKnownElseHidden',
+  },
+  {
+    key: 'appDownloads',
+    group: 'site',
+    name: { en: 'App downloads', ar: 'تنزيل التطبيقات' },
+    help: {
+      en: 'The Apps download pages on the main site and the videos site stay hidden, and Studio and the footers do not link to them. Turn this on when at least one app is ready to download.',
+      ar: 'تبقى صفحات تنزيل التطبيقات في الموقع الرئيسي وموقع المرئيات مخفية، ولا يشير الاستوديو ولا التذييلات إليها. شغّل هذا الخيار عندما يصبح تطبيق واحد على الأقل جاهزًا للتنزيل.',
+    },
+    default: false,
+    toggle: 'admin',
+    confirm: 'off',
+    requires: [],
+    userFeatureKeys: ['appDownloads'],
+    publicFeatureKeys: ['appDownloads'],
     setupHref: '/app-config',
     offline: 'lastKnownElseHidden',
   },

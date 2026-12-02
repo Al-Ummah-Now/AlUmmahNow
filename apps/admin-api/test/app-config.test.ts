@@ -180,4 +180,20 @@ describe('app versions and releases (wiki AUN-APP-UPDATES §4.2, #1434)', () => 
     await owner.req('/api/app-config/releases/available', send('PUT', { app: 'admin', platform: 'ios', source: 'testflight', version: '1.4.0' }));
     assert.deepEqual(await owner.audit(), []);
   });
+
+  it('saves and audits per-app, per-platform public downloads visibility', async () => {
+    const admin = setup(['admin']);
+    assert.equal((await admin.req('/api/app-config/downloads-visibility', send('PUT', { value: { 'admin/windows': true } }))).status, 400);
+    const saved = await admin.req('/api/app-config/downloads-visibility', send('PUT', {
+      value: { 'viewer/windows': true, 'studio/windows': true, 'viewer/android': false },
+      expected: {},
+    }));
+    assert.equal(saved.status, 200);
+    const body: any = await saved.json();
+    assert.equal(body.changed, true);
+    assert.deepEqual(body.result, { 'viewer/windows': true, 'studio/windows': true });
+    const rows = await admin.audit();
+    assert.equal(rows[0].key, 'app-config:downloads-visibility');
+    assert.deepEqual(JSON.parse(rows[0].new_value), { 'viewer/windows': true, 'studio/windows': true });
+  });
 });

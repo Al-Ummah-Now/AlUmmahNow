@@ -151,6 +151,7 @@ export const FEATURE_ROUTES: readonly FeatureRoute[] = Object.freeze([
   r('api-videos', 'GET', '/api/events', 'eventCalendar'),
   r('api-videos', 'GET', '/api/events.ics', 'eventCalendar'),
   r('api-videos', 'GET', '/api/channels/:channelId/events.ics', 'eventCalendar'),
+  r('api-videos', 'GET', '/api/app-config/downloads', 'appDownloads'),
 ]);
 
 export const FEATURE_AREAS: readonly FeatureArea[] = Object.freeze([

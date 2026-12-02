@@ -19,6 +19,8 @@ import { studioVideoTitle } from '@/lib/studio/videos';
 import { studioLiveHref, studioUploadHref } from '@/lib/studio/links';
 import { safeSameOriginPath } from '@/lib/security/safe-input';
 import { InviteWelcome } from '@/components/onboarding/InviteWelcome';
+import { useFeatures } from '@/hooks/useFeatures';
+import { APPS_COPY } from '@/lib/apps/copy';
 
 /** A summary card's counts: compact and cut ("5.4K"), the number kept on one line with its noun */
 const CARD_COUNT = { compact: true, joiner: '\u00a0' } as const;
@@ -82,6 +84,9 @@ const created = (video: StudioVideo) => Date.parse(video.dateCreated ?? '') || 0
  */
 export function StudioDashboard({ locale, channelId, role, liveOn = false, uploadOn = false }: Props) {
   const { t } = useLanguage();
+  const { features } = useFeatures(channelId);
+  const appsCopy = APPS_COPY[locale === 'ar' ? 'ar' : 'en'];
+  const showAppsCard = features.appDownloads === true;
   const text = t.studio.dashboard;
   const statuses = t.studio.videos.statuses;
   const [data, setData] = useState<DashboardData | null>(null);
@@ -222,11 +227,33 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
     </Card>
   );
 
+  const studioAppsCard = showAppsCard ? (
+    <section
+      className="pb mt-4"
+      aria-labelledby="studio-apps-mention-h"
+      data-testid="studio-apps-card"
+    >
+      <div className="pb-glass pb-t-raised rounded-xl p-4 sm:flex sm:items-center sm:justify-between sm:gap-4">
+        <div className="space-y-1">
+          <h2 id="studio-apps-mention-h" className="text-sm font-semibold text-foreground">{appsCopy.studioTitle}</h2>
+          <p className="hidden text-sm text-muted-foreground md:block" data-testid="studio-apps-desktop">{appsCopy.studioDesktopLine}</p>
+          <p className="text-sm text-muted-foreground md:hidden" data-testid="studio-apps-mobile">{appsCopy.studioMobileLine}</p>
+        </div>
+        <div className="mt-3 shrink-0 sm:mt-0">
+          <Button asChild variant="outline" className="min-h-11">
+            <Link href={`/${locale}/apps#studio`} data-testid="studio-apps-link">{appsCopy.studioCta}</Link>
+          </Button>
+        </div>
+      </div>
+    </section>
+  ) : null;
+
   if (!canSeeVideos) {
     return (
       <div data-testid="studio-dashboard">
         {heading}
         <div className="grid items-start gap-4 md:grid-cols-2">{heldCard}</div>
+        {studioAppsCard}
       </div>
     );
   }
@@ -244,6 +271,7 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
             <Button asChild className="min-h-11"><Link href={studioUploadHref(locale, channelId)}>{text.welcome.upload}</Link></Button>
           </div>
         </div>
+        {studioAppsCard}
       </div>
     );
   }
@@ -386,6 +414,7 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
 
         {links && <Card title={text.quick.title} testId="studio-dash-quick">{links}</Card>}
       </div>
+      {studioAppsCard}
     </div>
   );
 }

@@ -1,0 +1,137 @@
+/**
+ * Public app download catalogue types and pure selection rules (owner decisions 2026-12-02):
+ * - Per-app, per-platform public visibility stored in APP_CONFIG KV (`downloads-visibility`)
+ * - Picks downloadable installer artifacts per platform (`msi`/`zip` Windows, `deb`/`flatpak` Linux,
+ *   `dmg`/`zip` Mac, `apk` Android)
+ * - Release channel (`preview` / `beta` / `stable`) derives ONLY from the real release channel or
+ *   version pre-release suffix, NEVER from code-signing state ("NOT SIGNED DOESNT MEAN PREVIEW")
+ */
+import { z } from 'zod';
+import { APP_CONFIG_PLATFORMS, type AppConfigApp, type AppConfigPlatform } from './app-config.ts';
+import { APP_RELEASE_ARTIFACT_KINDS, APP_UPDATE_CHANNELS, type AppReleaseArtifact, type AppReleaseArtifactKind, type AppUpdateChannel } from './app-updates.ts';
+
+/** Apps that can be offered on the public downloads pages (excludes staff-only `admin`). */
+export const PUBLIC_DOWNLOAD_APPS = ['viewer', 'studio', 'tools'] as const;
+export type PublicDownloadApp = (typeof PUBLIC_DOWNLOAD_APPS)[number];
+
+/** Native/device platforms that may be toggled visible for public downloads (excludes `web`). */
+export const PUBLIC_DOWNLOAD_PLATFORMS = APP_CONFIG_PLATFORMS.filter((p): p is Exclude<AppConfigPlatform, 'web'> => p !== 'web');
+export type PublicDownloadPlatform = (typeof PUBLIC_DOWNLOAD_PLATFORMS)[number];
+
+export const DOWNLOAD_DESKTOP_PLATFORMS = ['windows', 'macos', 'linux'] as const;
+export const DOWNLOAD_MOBILE_PLATFORMS = ['android', 'ios', 'ipados'] as const;
+
+export const DOWNLOADS_VISIBILITY_KV_KEY = 'downloads-visibility';
+
+export const DOWNLOADS_VISIBILITY_KEY_PATTERN = /^(viewer|studio|tools)\/(ios|ipados|tvos|macos|android|androidtv|firetv|windows|linux|tizen|webos)$/;
+export const DownloadsVisibilitySchema = z.record(z.string().regex(DOWNLOADS_VISIBILITY_KEY_PATTERN), z.boolean());
+export type DownloadsVisibility = z.infer<typeof DownloadsVisibilitySchema>;
+
+export function isPublicDownloadApp(app: unknown): app is PublicDownloadApp {
+  return (PUBLIC_DOWNLOAD_APPS as readonly unknown[]).includes(app);
+}
+
+export function isPublicDownloadPlatform(platform: unknown): platform is PublicDownloadPlatform {
+  return (PUBLIC_DOWNLOAD_PLATFORMS as readonly unknown[]).includes(platform);
+}
+
+export function downloadsVisibilityKey(app: PublicDownloadApp, platform: PublicDownloadPlatform): string {
+  return `${app}/${platform}`;
+}
+
+export function isDownloadTargetVisible(
+  visibility: DownloadsVisibility | null | undefined,
+  app: AppConfigApp,
+  platform: AppConfigPlatform,
+): boolean {
+  if (!isPublicDownloadApp(app) || !isPublicDownloadPlatform(platform)) return false;
+  return visibility?.[downloadsVisibilityKey(app, platform)] === true;
+}
+
+/**
+ * Primary downloadable installer artifact kinds per platform, in display preference order.
+ * Excludes updater-internal packages (`velopack-full`, `velopack-delta`, `sparkle-zip`).
+ */
+export const DOWNLOAD_ARTIFACT_KINDS_BY_PLATFORM: Readonly<Partial<Record<PublicDownloadPlatform, readonly AppReleaseArtifactKind[]>>> = {
+  windows: ['msi', 'zip'],
+  linux: ['deb', 'flatpak'],
+  macos: ['dmg', 'zip'],
+  android: ['apk'],
+  androidtv: ['apk'],
+  firetv: ['apk'],
+};
+
+const ARCH_ORDER: Readonly<Record<string, number>> = { arm64: 0, x64: 1, universal: 2 };
+
+export function pickDownloadArtifacts(artifacts: readonly AppReleaseArtifact[]): AppReleaseArtifact[] {
+  const picked = artifacts.filter((artifact) => {
+    if (!isPublicDownloadPlatform(artifact.platform)) return false;
+    const allowed = DOWNLOAD_ARTIFACT_KINDS_BY_PLATFORM[artifact.platform];
+    return Boolean(allowed?.includes(artifact.kind));
+  });
+  return picked.slice().sort((a, b) => {
+    const platDiff = a.platform.localeCompare(b.platform);
+    const order = ['windows', 'linux', 'macos', 'android', 'androidtv', 'firetv'];
+    const pDiff = order.indexOf(a.platform) - order.indexOf(b.platform);
+    if (pDiff !== 0) return pDiff;
+    if (platDiff !== 0) return platDiff;
+    const allowedA = DOWNLOAD_ARTIFACT_KINDS_BY_PLATFORM[a.platform as PublicDownloadPlatform] ?? [];
+    const allowedB = DOWNLOAD_ARTIFACT_KINDS_BY_PLATFORM[b.platform as PublicDownloadPlatform] ?? [];
+    const kindDiff = allowedA.indexOf(a.kind) - allowedB.indexOf(b.kind);
+    if (kindDiff !== 0) return kindDiff;
+    return (ARCH_ORDER[a.arch ?? 'universal'] ?? 9) - (ARCH_ORDER[b.arch ?? 'universal'] ?? 9);
+  });
+}
+
+const PRERELEASE_SUFFIX_RE = /^\d+\.\d+\.\d+(?:\.\d+)?-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)(?:\+[0-9A-Za-z.-]+)?$/;
+
+export type DownloadChannelLabel = 'stable' | 'preview' | 'beta';
+
+/**
+ * Real release channel badge derived ONLY from the GitHub pre-release / release channel or
+ * version pre-release tag — never from code-signing status ("NOT SIGNED DOESNT MEAN PREVIEW").
+ */
+export function resolveDownloadChannel(channel: AppUpdateChannel, version: string): {
+  channel: AppUpdateChannel;
+  prerelease: boolean;
+  labelKey: DownloadChannelLabel;
+} {
+  const match = PRERELEASE_SUFFIX_RE.exec(version.trim());
+  const suffix = match?.[1]?.toLowerCase() ?? '';
+  const hasPreviewSuffix = /(?:^|\.)preview(?:$|\.)|preview/.test(suffix);
+  const prerelease = channel === 'beta' || Boolean(suffix);
+  const labelKey: DownloadChannelLabel = hasPreviewSuffix ? 'preview' : prerelease ? 'beta' : 'stable';
+  return { channel, prerelease, labelKey };
+}
+
+/**
+ * Whether the downloadable binary itself carries OS publisher signing (Authenticode on Windows,
+ * Developer ID notarization on macOS, release keystore on Android). Independent of channel/preview.
+ */
+export function isDownloadArtifactOsSigned(platform: AppConfigPlatform, osSigned?: boolean): boolean {
+  if (typeof osSigned === 'boolean') return osSigned;
+  if (platform === 'windows' || platform === 'macos') return false;
+  return true;
+}
+
+export const PublicDownloadFileSchema = z.object({
+  app: z.enum(PUBLIC_DOWNLOAD_APPS),
+  platform: z.enum(PUBLIC_DOWNLOAD_PLATFORMS),
+  arch: z.string().min(1),
+  version: z.string().min(1),
+  date: z.string(),
+  size: z.number().int().positive(),
+  kind: z.enum(APP_RELEASE_ARTIFACT_KINDS),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  url: z.string().url(),
+  channel: z.enum(APP_UPDATE_CHANNELS),
+  prerelease: z.boolean(),
+  osSigned: z.boolean(),
+});
+export type PublicDownloadFile = z.infer<typeof PublicDownloadFileSchema>;
+
+export const PublicDownloadsResponseSchema = z.object({
+  files: z.array(PublicDownloadFileSchema),
+  updatedAt: z.string().nullable(),
+});
+export type PublicDownloadsResponse = z.infer<typeof PublicDownloadsResponseSchema>;

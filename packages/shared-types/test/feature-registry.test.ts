@@ -102,6 +102,7 @@ test('defaults keep today’s behaviour (the live app features, creator terms ga
     'listenMode',
     'offlineDownloads',
     'appUpdates',
+    'appDownloads',
     'ageRules',
     'accountEvents',
     'parentsGuide',
