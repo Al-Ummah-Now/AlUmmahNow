@@ -15,6 +15,7 @@ import { SEED_ACCOUNTS } from '../../web/e2e/seed/seed-config';
 import { runDiscoveryRank, readLastRun, isTestOwnerEmail, seedOwners } from '../src/lib/ranking/job';
 import { railPage } from '../src/lib/ranking/serve';
 import { dedupeHome, DiscoveryHome, MIN_HOME_ITEMS } from '../src/endpoints/discovery/home';
+import { HOME_SNAPSHOT_KEY, HOME_SNAPSHOT_TTL_MS, resetHomeCacheForTests } from '../src/lib/ranking/homeCache';
 import { TrendingVideosSection } from '../src/endpoints/sections/trending';
 import { PopularVideosSection } from '../src/endpoints/sections/popular';
 import { TrendingGet } from '../src/endpoints/discovery/discovery';
@@ -391,5 +392,135 @@ describe('home rails', () => {
 			12,
 		);
 		assert.deepEqual(out.map((r) => r.key), ['featured']);
+	});
+
+	it('serves precomputed home rails from global_settings without hitting D1 or video R2', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { search, env } = await library(80);
+		env.global_settings = new MemoryBucket();
+		await runDiscoveryRank(env, Date.now());
+		assert.ok(env.global_settings.store.has(HOME_SNAPSHOT_KEY));
+
+		let d1Calls = 0;
+		const prepare = search.prepare.bind(search);
+		search.prepare = ((sql: string) => {
+			d1Calls++;
+			return prepare(sql);
+		}) as any;
+		let videoReads = 0;
+		const getVideo = env.videos.get.bind(env.videos);
+		env.videos.get = (id: string) => {
+			videoReads++;
+			return getVideo(id);
+		};
+
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const enRes = await app.request('/api/discovery/home?limit=8&language=en', {}, env);
+		const arRes = await app.request('/api/discovery/home?limit=4&language=ar', {}, env);
+		assert.equal(enRes.status, 200);
+		assert.equal(arRes.status, 200);
+		assert.equal(d1Calls, 0);
+		assert.equal(videoReads, 0);
+		const enBody = (await enRes.json()) as any;
+		const arBody = (await arRes.json()) as any;
+		assert.ok(enBody.data.rails.length >= 2);
+		assert.ok(arBody.data.rails.length >= 2);
+		for (const r of enBody.data.rails) assert.ok(r.data.length >= MIN_HOME_ITEMS && r.data.length <= 8);
+		for (const r of arBody.data.rails) assert.ok(r.data.length >= MIN_HOME_ITEMS && r.data.length <= 4);
+	});
+
+	it('serves stale snapshot on D1 overload and backs off so D1 failures never repeat per request', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { search, env } = await library(80);
+		env.global_settings = new MemoryBucket();
+		await runDiscoveryRank(env, Date.now() - HOME_SNAPSHOT_TTL_MS - 60_000);
+
+		const cache = new Map<string, Response>();
+		const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+		Object.defineProperty(globalThis, 'caches', {
+			configurable: true,
+			value: {
+				default: {
+					match: async (key: string) => cache.get(key)?.clone(),
+					put: async (key: string, value: Response) => {
+						cache.set(key, value);
+					},
+				},
+			},
+		});
+		t.after(() => {
+			if (previousCaches) Object.defineProperty(globalThis, 'caches', previousCaches);
+			else Reflect.deleteProperty(globalThis, 'caches');
+		});
+
+		let d1RoundTrips = 0;
+		const origPrepare = search.prepare.bind(search);
+		search.prepare = ((sql: string) => origPrepare(sql)) as any;
+		search.batch = (async () => {
+			d1RoundTrips++;
+			throw new Error('D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.');
+		}) as any;
+
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const first = await app.request('/api/discovery/home?limit=8&language=en', {}, env);
+		assert.equal(first.status, 200);
+		assert.ok(((await first.json()) as any).data.rails.length >= 2);
+		// Let any background refresh settle
+		await new Promise((r) => setTimeout(r, 20));
+		const attemptsAfterFirst = d1RoundTrips;
+		assert.ok(attemptsAfterFirst <= 1, `expected at most 1 D1 refresh attempt, got ${attemptsAfterFirst}`);
+
+		// Cold cache miss on a different query/limit during backoff must NOT touch D1 again
+		const second = await app.request('/api/discovery/home?limit=6&language=ar', {}, env);
+		assert.equal(second.status, 200);
+		assert.equal(d1RoundTrips, attemptsAfterFirst);
+
+		// Even with no snapshot at all and no global_settings, a D1 overload backs off and never repeats per request
+		resetHomeCacheForTests();
+		cache.clear();
+		d1RoundTrips = 0;
+		const noSnapshotEnv = { ...env, global_settings: undefined };
+		const r1 = await app.request('/api/discovery/home?limit=8&language=en', {}, noSnapshotEnv);
+		const r2 = await app.request('/api/discovery/home?limit=12&language=en', {}, noSnapshotEnv);
+		const r3 = await app.request('/api/discovery/home?limit=4&language=ar', {}, noSnapshotEnv);
+		assert.equal(r1.status, 200);
+		assert.equal(r2.status, 200);
+		assert.equal(r3.status, 200);
+		assert.equal(d1RoundTrips, 1);
+		assert.notEqual(r1.headers.get('Cache-Control'), 'no-store');
+	});
+
+	it('coalesces concurrent cold home requests into a single D1 read', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { search, env } = await library(80);
+		await runDiscoveryRank(env, NOW);
+		let batchCalls = 0;
+		const origBatch = search.batch?.bind(search);
+		search.batch = (async (stmts: any[]) => {
+			batchCalls++;
+			await new Promise((r) => setTimeout(r, 15));
+			return origBatch ? origBatch(stmts) : Promise.all(stmts.map((s) => s.all()));
+		}) as any;
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const [a, b] = await Promise.all([
+			app.request('/api/discovery/home?limit=8&language=en', {}, env),
+			app.request('/api/discovery/home?limit=8&language=en', {}, env),
+		]);
+		assert.equal(a.status, 200);
+		assert.equal(b.status, 200);
+		// readHomeRailsFromD1 runs 2 batch calls (meta/order + items) once for both concurrent requests
+		assert.equal(batchCalls, 2);
+	});
+
+	it('caption_jobs status index covers waiting_budget count without table scan', () => {
+		const search = new SqliteD1();
+		const plan = search.db
+			.prepare("EXPLAIN QUERY PLAN SELECT COUNT(*) AS n, SUM(kind = 'translate') AS translate FROM caption_jobs WHERE status = 'waiting_budget'")
+			.all() as Array<{ detail: string }>;
+		assert.ok(plan.some((p) => p.detail.includes('idx_caption_jobs_status')), JSON.stringify(plan));
+		assert.ok(!plan.some((p) => p.detail.startsWith('SCAN caption_jobs')), JSON.stringify(plan));
 	});
 });

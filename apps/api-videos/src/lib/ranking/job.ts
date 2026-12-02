@@ -20,6 +20,7 @@
 import { reportNeedsAction, resolveNeedsAction, type AdminJob, type ErrorReporterEnv } from '@al-ummah/shared-types';
 import { createJob, listJobs, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { logger } from '../logger';
+import { buildAndStoreHomeSnapshot } from './homeCache';
 import { SALT_KEY_PREFIX } from './viewer';
 import {
 	DAY_MS,
@@ -103,6 +104,9 @@ interface Db {
 
 export interface DiscoveryEnv extends JobEnv {
 	NOTIFICATIONS_DB?: unknown;
+	videos?: R2Bucket;
+	channels?: R2Bucket;
+	global_settings?: R2Bucket;
 	ENVIRONMENT?: string;
 	/** production | qa | stage (white-label sites' marker, set in every wrangler env) */
 	SITES_ENV?: string;
@@ -408,6 +412,11 @@ export async function runDiscoveryRank(env: DiscoveryEnv, now = Date.now()): Pro
 	const inputs: RankInputs = { videos, engagement, ctx: { now, featuredChannels } };
 	const rails = buildAllRails(inputs, pins);
 	const result = await writeRails(database, rails, now);
+	if (env.global_settings && env.videos) {
+		await buildAndStoreHomeSnapshot(env, now).catch((error) => {
+			logger.warn('[Discovery] Failed to precompute home snapshot', { error: error instanceof Error ? error.message : String(error) });
+		});
+	}
 
 	// Viewer rows beyond the longest window are no longer needed (they hold a salted hash per day)
 	const notif = counters(env);
