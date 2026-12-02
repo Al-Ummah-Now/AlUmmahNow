@@ -13,6 +13,7 @@ import {
   getActionItem,
   getErrorGroup,
   ingestErrorEvents,
+  listErrorGroups,
   listGroupCauses,
   listGroupItemsPage,
   listNeedsActionCauses,
@@ -28,6 +29,7 @@ import { CAUSE_RETRY_BATCH, causeRetryItemKey, consumeCauseRetry, queueCauseRetr
 import { consumeErrorQueue } from '../src/endpoints/errors/ErrorsIngest';
 import { sweepNeedsAction } from '../src/lib/errors-sweep';
 import { scheduleInviteSyncs } from '../src/lib/invites';
+import { listErrorQueue } from '../src/lib/queue/errors-queue';
 import { sqliteD1 } from './d1-sqlite';
 
 const NOW = new Date('2026-12-01T15:40:00.000Z');
@@ -496,7 +498,7 @@ describe('quiet groups', () => {
     assert.equal(await autoResolveQuietGroups(db, NOW), 0);
   });
 
-  it('uses indexes (no full table scan) for cron sweeps, badge counts, invite sync, and retention prune', async () => {
+  it('uses indexes (no full table scan) for cron sweeps, invite sync, retention prune, queue tab, and errors list', async () => {
     const base = sqliteD1();
     const recorded: { sql: string; args: unknown[] }[] = [];
     const wrapStmt = (sql: string, stmt: D1PreparedStatement, args: unknown[] = []): D1PreparedStatement => ({
@@ -533,8 +535,8 @@ describe('quiet groups', () => {
     await sweepNeedsAction({ REPORTS_DB: spyDb, SEARCH_DB: searchDb }, NOW);
     await retireCaptionReviewActions(spyDb, NOW);
     await scheduleInviteSyncs({ REPORTS_DB: spyDb, AUTH_REQUESTS_QUEUE: queue as never }, NOW.getTime());
-    await errorCounts(spyDb, true, NOW);
-    await errorCounts(spyDb, false, NOW);
+    await listErrorQueue(spyDb, undefined, { tab: 'action', limit: 50, offset: 0 });
+    await listErrorGroups(spyDb, { limit: 50, offset: 0 }, NOW);
     await pruneErrorData(spyDb, NOW);
 
     const explainPlans = async (substr: string) => {
@@ -562,8 +564,13 @@ describe('quiet groups', () => {
     for (const plan of await explainPlans('FROM creator_invites')) {
       assert.doesNotMatch(plan, bareTableScan('creator_invites'));
     }
-    for (const plan of await explainPlans('FROM error_groups g WHERE g.test = 0')) {
-      assert.doesNotMatch(plan, bareTableScan('(?:error_groups|g)'));
+    for (const plan of await explainPlans('ORDER BY g.first_seen ASC, g.id LIMIT ? OFFSET ?')) {
+      assert.match(plan, /idx_error_groups_first_seen/);
+      assert.doesNotMatch(plan, /TEMP B-TREE FOR ORDER BY/);
+    }
+    for (const plan of await explainPlans('ORDER BY g.last_seen DESC LIMIT ? OFFSET ?')) {
+      assert.match(plan, /idx_error_groups_last_seen/);
+      assert.doesNotMatch(plan, /TEMP B-TREE FOR ORDER BY/);
     }
     for (const plan of await explainPlans('DELETE FROM error_diagnostics')) {
       assert.doesNotMatch(plan, bareTableScan('error_diagnostics'));

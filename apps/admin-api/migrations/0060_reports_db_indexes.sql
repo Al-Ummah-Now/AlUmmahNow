@@ -20,7 +20,3 @@ CREATE INDEX IF NOT EXISTS idx_error_actions_app_key
 CREATE INDEX IF NOT EXISTS idx_creator_invites_open_sync
   ON creator_invites (synced_at, created_at)
   WHERE delivery_status = 'sent' AND deleted_at IS NULL AND accepted_at IS NULL;
-
--- Admin nav badge errorCounts (errors-store.ts): skips test = 1 groups.
-CREATE INDEX IF NOT EXISTS idx_error_groups_test_status
-  ON error_groups (test, status, last_seen DESC);

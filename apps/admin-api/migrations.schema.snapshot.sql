@@ -171,7 +171,6 @@ CREATE INDEX idx_error_groups_first_seen ON error_groups (first_seen);
 CREATE INDEX idx_error_groups_handled ON error_groups (handled_at DESC) WHERE handled_at IS NOT NULL;
 CREATE INDEX idx_error_groups_last_seen ON error_groups (last_seen DESC);
 CREATE INDEX idx_error_groups_status ON error_groups (status, last_seen DESC);
-CREATE INDEX idx_error_groups_test_status ON error_groups (test, status, last_seen DESC);
 CREATE INDEX idx_error_hourly_hour ON error_hourly (hour);
 CREATE INDEX idx_error_rate_expires ON error_rate (expires_at);
 CREATE INDEX idx_error_refs_created ON error_refs (created_at);
