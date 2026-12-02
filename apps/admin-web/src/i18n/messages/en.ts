@@ -6353,6 +6353,7 @@ const en = {
         yanked: 'It was withdrawn.',
       },
       stable: 'Stable',
+      preview: 'Preview',
       beta: 'Beta',
       signed: 'Signed',
       unsigned: 'Not signed: notice only',
