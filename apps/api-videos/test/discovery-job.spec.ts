@@ -518,7 +518,7 @@ describe('home rails', () => {
 		const afterDrop = (await (await app.request('/api/discovery/home?limit=4&language=en', {}, env)).json()) as any;
 		assert.ok(!afterDrop.data.rails.some((r: any) => r.key === secondRail.key && r.category === secondRail.category));
 
-		// Hard age cap: snapshot older than HOME_SNAPSHOT_MAX_AGE_MS is not served from L2; it rebuilds from D1
+		// Hard age cap: snapshot older than HOME_SNAPSHOT_MAX_AGE_MS is not served from L2 when D1 is healthy; it rebuilds from D1
 		resetHomeCacheForTests();
 		cache.clear();
 		search.batch = origBatch;
@@ -530,6 +530,91 @@ describe('home rails', () => {
 		const rebuiltBody = (await rebuiltRes.json()) as any;
 		assert.ok(rebuiltBody.data.rails.length > 0);
 		assert.ok(rebuiltBody.data.rails[0].data.every((v: any) => v.title !== 'STALE_SHOULD_NOT_SERVE'));
+	});
+
+	it('revalidates snapshot > HOME_SNAPSHOT_MAX_AGE_MS via R2 during D1 overload/backoff instead of serving unrevalidated edge stale body', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { search, env } = await library(40);
+		env.global_settings = new MemoryBucket();
+		await runDiscoveryRank(env, Date.now());
+
+		const cache = new Map<string, Response>();
+		const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+		Object.defineProperty(globalThis, 'caches', {
+			configurable: true,
+			value: {
+				default: {
+					match: async (key: string) => cache.get(key)?.clone(),
+					put: async (key: string, value: Response) => {
+						cache.set(key, value);
+					},
+				},
+			},
+		});
+		t.after(() => {
+			if (previousCaches) Object.defineProperty(globalThis, 'caches', previousCaches);
+			else Reflect.deleteProperty(globalThis, 'caches');
+		});
+
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const seedRes = await app.request('/api/discovery/home?limit=4&language=en', {}, env);
+		const seedBody = (await seedRes.json()) as any;
+		const hiddenId = seedBody.data.rails[0].data[0].id as string;
+
+		// Snapshot is 46 min old (> HOME_SNAPSHOT_MAX_AGE_MS), discovery-home-stale still contains hiddenId,
+		// hiddenId is now private in R2, L1 + per-video edge cache expired, and D1 is overloaded
+		const snap = JSON.parse(env.global_settings.store.get(HOME_SNAPSHOT_KEY)!);
+		snap.generatedAt = Date.now() - HOME_SNAPSHOT_MAX_AGE_MS - 60_000;
+		env.global_settings.store.set(HOME_SNAPSHOT_KEY, JSON.stringify(snap));
+		resetHomeCacheForTests();
+		for (const key of [...cache.keys()]) {
+			if (key.includes('/discovery-home/') || key.includes('/discovery-home-video/')) cache.delete(key);
+		}
+		assert.ok([...cache.keys()].some((k) => k.includes('/discovery-home-stale/')), 'expected stale edge body to exist');
+
+		const stored = JSON.parse(env.videos.store.get(hiddenId));
+		env.videos.store.set(hiddenId, JSON.stringify({ ...stored, isPublic: false }));
+		let d1Attempts = 0;
+		search.batch = (async () => {
+			d1Attempts++;
+			throw new Error('D1_ERROR: D1 DB is overloaded.');
+		}) as any;
+
+		// 1) Over-cap D1 rebuild fails -> revalidates existing snapshot via R2, drops private video, returns no-store
+		const first = await app.request('/api/discovery/home?limit=4&language=en', {}, env);
+		assert.equal(first.status, 200);
+		assert.equal(first.headers.get('Cache-Control'), 'no-store');
+		assert.equal(d1Attempts, 1);
+		const firstBody = (await first.json()) as any;
+		assert.ok(firstBody.data.rails.length > 0);
+		assert.ok(firstBody.data.rails.every((r: any) => r.data.every((v: any) => v.id !== hiddenId)));
+
+		// 2) Subsequent request during D1 backoff STILL skips D1 and serves revalidated snapshot (not discovery-home-stale)
+		const second = await app.request('/api/discovery/home?limit=4&language=en', {}, env);
+		assert.equal(second.status, 200);
+		assert.equal(second.headers.get('Cache-Control'), 'no-store');
+		assert.equal(d1Attempts, 1);
+		const secondBody = (await second.json()) as any;
+		assert.ok(secondBody.data.rails.length > 0);
+		assert.ok(secondBody.data.rails.every((r: any) => r.data.every((v: any) => v.id !== hiddenId)));
+
+		// Also verify unmigrated tables return no-store on empty body, and L1 hit on 60s stale preserves max-age=60
+		resetHomeCacheForTests();
+		cache.clear();
+		search.db.exec('DROP TABLE discovery_rails');
+		const unmigrated = await app.request('/api/discovery/home?limit=4&language=en', {}, { ...env, global_settings: new MemoryBucket() });
+		assert.equal(unmigrated.status, 200);
+		assert.equal(unmigrated.headers.get('Cache-Control'), 'no-store');
+
+		cache.set(
+			'http://localhost/__edge-cache/discovery-home-stale/en/4',
+			new Response(JSON.stringify(seedBody), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' } }),
+		);
+		const coldBackoff1 = await app.request('/api/discovery/home?limit=4&language=en', {}, { ...env, global_settings: undefined });
+		assert.equal(coldBackoff1.headers.get('Cache-Control'), 'public, max-age=60');
+		const coldBackoff2 = await app.request('/api/discovery/home?limit=4&language=en', {}, { ...env, global_settings: undefined });
+		assert.equal(coldBackoff2.headers.get('Cache-Control'), 'public, max-age=60');
 	});
 
 	it('sets rail cursor to last displayed position instead of snapshot fetch limit', async (t) => {
