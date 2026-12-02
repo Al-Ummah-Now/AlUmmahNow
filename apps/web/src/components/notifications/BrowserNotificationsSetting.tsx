@@ -39,8 +39,8 @@ export function BrowserNotificationsSetting({ userId, idPrefix }: BrowserNotific
     setError(null);
     if (state === 'on') {
       const done = await disableWebPush();
-      if (done) setState('off');
-      else setError('disable');
+      if (!done) setError('disable');
+      setState(await webPushState(userId));
     } else {
       const next = await enableWebPush(userId, lang);
       if (next === 'error') setError('enable');
