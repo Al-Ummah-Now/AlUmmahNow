@@ -162,4 +162,24 @@ describe('admin-web token revocation (#437, #762)', () => {
     const cleared = response.headers.getSetCookie().find((c) => c.startsWith('admin_session='));
     assert.ok(cleared && /Max-Age=0|Expires=Thu, 01 Jan 1970/i.test(cleared), cleared);
   });
+
+  it('skips writing to TOKEN_REVOCATIONS KV during maintenance', async () => {
+    const token = makeJwt({ properties: { id: 'usr_a' }, sid: 'sid_maint', auth_time: NOW - 30, iat: NOW - 30, exp: NOW + 870 });
+    const { kv, writes } = fakeKv();
+
+    await revokeTokensOnSignOut(
+      [{ userId: 'usr_a', accessToken: token, refreshToken: 'user:a:r' }],
+      {
+        issuer: 'https://auth.example',
+        clientId: 'admin-client',
+        fetch: (async () => new Response('Service Unavailable', { status: 503 })) as typeof fetch,
+        kv,
+        verifyAccessToken: async () => true,
+        now: NOW_MS,
+      },
+    );
+
+    assert.equal(writes.length, 0);
+    assert.equal(await isAdminTokenRevoked(token, 'usr_a', { kv, now: NOW_MS }), false);
+  });
 });

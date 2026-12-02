@@ -118,7 +118,7 @@ function schedulePath(cf: Cloudflare, script: string) {
 }
 
 export async function freeze(source: Cloudflare, entries: {inventory: Inventory; dashboard: Dashboard}[],
-  controls: {activate(): Promise<void>; verify(): Promise<void>; seal(): Promise<void>; flush(): Promise<void>},
+  controls: {activate(): Promise<void>; verify(): Promise<void>; seal(): Promise<void>; flush(): Promise<void>; disableWorkflows?: () => Promise<unknown>},
   report: (inventory: Inventory, name: string, count: number) => Promise<void>, delay = sleep,
   log: (line: string) => void = line => void process.stdout.write(line + '\n')) {
   const started = Date.now();
@@ -145,6 +145,7 @@ export async function freeze(source: Cloudflare, entries: {inventory: Inventory;
   await controls.activate();
   await controls.verify();
   phase('maintenance on and verified');
+  await controls.disableWorkflows?.();
   for (const script of scheduled) await source.write('PUT', schedulePath(source, script), []);
   phase(`cron triggers cleared on ${scheduled.length} Workers; draining ${queues.filter(q => q.resource.policy !== 'dlq').length} queues`);
   const backlog = async (id: string) => {
@@ -260,7 +261,7 @@ export async function retire(source: Cloudflare, target: Cloudflare, inventory: 
  * queue delivery and verifies ingress is open again. The real cutover never thaws the source.
  */
 export async function thaw(source: Cloudflare, entries: {inventory: Inventory; dashboard: Dashboard}[],
-  controls: {deactivate(): Promise<void>; verify(): Promise<void>}) {
+  controls: {deactivate(): Promise<void>; verify(): Promise<void>; restoreWorkflows?: () => Promise<unknown>}) {
   const problems: string[] = [];
   const attempt = async (label: string, work: () => Promise<unknown>) => {
     try {
@@ -274,6 +275,7 @@ export async function thaw(source: Cloudflare, entries: {inventory: Inventory; d
       source.write('PATCH', source.account + '/queues/' + segment(q.id), {settings: {delivery_paused: false}}));
   }
   await attempt('schedules', () => restoreCrons(source, entries));
+  await attempt('workflows', () => controls.restoreWorkflows?.() ?? Promise.resolve());
   await attempt('maintenance', () => controls.deactivate());
   await attempt('verify', () => controls.verify());
   if (problems.length) throw new Error('Source thaw incomplete: ' + problems.join('; '));

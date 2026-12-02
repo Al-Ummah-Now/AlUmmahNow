@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { SIGN_IN_COOKIES, singleSignOutNext } from '@/lib/single-sign-out';
 import { logger } from '@/lib/logger';
-import { refreshTokensOf, revokeTokensOnSignOut } from '@/lib/revoke-on-sign-out';
+import { isSignOutMaintenanceActive, refreshTokensOf, revokeTokensOnSignOut } from '@/lib/revoke-on-sign-out';
 
 /**
  * Front-channel logout: the auth server sends the browser here while it signs
@@ -10,6 +10,12 @@ import { refreshTokensOf, revokeTokensOnSignOut } from '@/lib/revoke-on-sign-out
  * FRONTCHANNEL_LOGOUT_URLS for QA, stage and production.
  */
 export async function GET(request: NextRequest) {
+  if (await isSignOutMaintenanceActive()) {
+    return NextResponse.json(
+      { success: false, code: 'maintenance', error: 'Al Ummah Now is undergoing maintenance. Please try again shortly.' },
+      { status: 503, headers: { 'Retry-After': '120', 'Cache-Control': 'no-store' } },
+    );
+  }
   const url = new URL(request.url);
   // The cookie is cleared below; a copy of it must not keep working
   await revokeTokensOnSignOut(refreshTokensOf(request.cookies));

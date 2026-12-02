@@ -23,7 +23,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  maintenance:
+    runs-on: ubuntu-24.04
+    outputs:
+      active: ${{ steps.check.outputs.active }}
+    steps:
+      - id: check
+        run: |
+          active=$(curl -fsS --max-time 10 https://auth.qa.alummahnow.net/public/maintenance | node -e "const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); console.log(d.active ? 'true' : 'false')" || echo false)
+          echo "active=$active" >> "$GITHUB_OUTPUT"
+
   sweep:
+    needs: maintenance
+    if: needs.maintenance.outputs.active != 'true'
     name: Delete run accounts older than 24 h (QA)
     runs-on: ubuntu-24.04
     timeout-minutes: 180

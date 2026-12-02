@@ -1,7 +1,10 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { Cloudflare, segment, sleep } from './cloudflare.ts';
 import type { Environment, Inventory } from './inventory.ts';
 import { required } from './copy.ts';
+import { readJson, writeJson } from './files.ts';
 import type { IdMap } from './provision.ts';
 
 const flagKey = 'maintenance:write-freeze';
@@ -194,3 +197,115 @@ export async function authRelease(number: string, head: string, command = gh) {
 
 export const reviewedAuthRelease = () =>
   authRelease(required('CF_MOVE_AUTH_CONFIG_PR'), required('CF_MOVE_AUTH_CONFIG_HEAD'));
+
+export type ScheduledWorkflow = { repo: string; path: string; envs: readonly Environment[] };
+
+/**
+ * GitHub-scheduled workflows that touch a frozen environment or the source Cloudflare account.
+ * Disabled at freeze and re-enabled at thaw (or resume-target in a cutover).
+ */
+export const scheduledWorkflowInventory: readonly ScheduledWorkflow[] = [
+  {repo: 'Al-Ummah-Now/AlUmmahNow', path: '.github/workflows/e2e-run-users-sweep.yml', envs: ['qa', 'prod']},
+  {repo: 'Al-Ummah-Now/AlUmmahNow', path: '.github/workflows/bunny-qa-status.yml', envs: ['qa', 'stage', 'prod']},
+  {repo: 'Al-Ummah-Now/AlUmmahNow', path: '.github/workflows/qa-cleanup.yml', envs: ['qa', 'prod']},
+  {repo: 'Al-Ummah-Now/AlUmmahNow', path: '.github/workflows/cleanup-pr-previews.yml', envs: ['qa', 'stage', 'prod']},
+  {repo: 'Al-Ummah-Now/AlUmmahNow', path: '.github/workflows/prod-test-data.yml', envs: ['prod']},
+  {repo: 'Al-Ummah-Now/AlUmmahNow', path: '.github/workflows/secrets-check.yml', envs: ['qa', 'stage', 'prod']},
+  {repo: 'Al-Ummah-Now/AlUmmahNowAuth', path: '.github/workflows/secrets-check.yml', envs: ['qa', 'stage', 'prod']},
+  {repo: 'Al-Ummah-Now/AlUmmahNowUI', path: '.github/workflows/dev-registry.yml', envs: ['qa', 'stage', 'prod']},
+];
+
+export function scheduledWorkflowsFor(envs: readonly Environment[]) {
+  return scheduledWorkflowInventory.filter(item => item.envs.some(env => envs.includes(env)));
+}
+
+export type DisabledWorkflowRecord = { repo: string; id: number; path: string };
+export const disabledWorkflowsPath = (directory: string, env: Environment) => join(directory, env, 'disabled-workflows.json');
+
+type ListedWorkflow = { id: number; path: string; state: string };
+type WorkflowRun = { id: number; status: string };
+
+export async function disableScheduledWorkflows(
+  directory: string,
+  env: Environment,
+  envs: readonly Environment[],
+  command: Gh = gh,
+  delay = sleep,
+  log: (line: string) => void = line => void process.stdout.write(line + '\n'),
+) {
+  const targets = scheduledWorkflowsFor(envs);
+  const statePath = disabledWorkflowsPath(directory, env);
+  const existing = existsSync(statePath) ? readJson<{workflows: DisabledWorkflowRecord[]}>(statePath).workflows : [];
+  const disabled: DisabledWorkflowRecord[] = [...existing];
+  const byRepo = new Map<string, ScheduledWorkflow[]>();
+  for (const target of targets) {
+    const list = byRepo.get(target.repo) ?? [];
+    list.push(target);
+    byRepo.set(target.repo, list);
+  }
+  const activeIds: DisabledWorkflowRecord[] = [];
+  for (const [repo, items] of byRepo) {
+    const listed = JSON.parse(command(['api', `repos/${repo}/actions/workflows?per_page=100`])) as {workflows?: ListedWorkflow[]};
+    const workflows = listed.workflows ?? [];
+    for (const item of items) {
+      const wf = workflows.find(entry => entry.path === item.path);
+      if (!wf) throw new Error(`Scheduled workflow ${item.path} is missing from ${repo}`);
+      activeIds.push({repo, id: wf.id, path: item.path});
+      if (wf.state === 'active') {
+        command(['api', '--method', 'PUT', `repos/${repo}/actions/workflows/${wf.id}/disable`]);
+        if (!disabled.some(entry => entry.repo === repo && entry.id === wf.id)) {
+          disabled.push({repo, id: wf.id, path: item.path});
+          writeJson(statePath, {workflows: disabled});
+        }
+      }
+    }
+  }
+  if (disabled.length) log(`freeze: disabled ${disabled.length} GitHub-scheduled workflow(s).`);
+  // Wait for any already-running scheduled run of these workflows to finish before copying.
+  let loggedWait = false;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const busy: string[] = [];
+    for (const {repo, id, path} of activeIds) {
+      const data = JSON.parse(command(['api', `repos/${repo}/actions/workflows/${id}/runs?per_page=10`])) as {workflow_runs?: WorkflowRun[]};
+      const running = (data.workflow_runs ?? []).filter(run => run.status !== 'completed');
+      if (running.length) busy.push(`${repo}:${path.split('/').at(-1)} (${running.map(r => r.id).join(',')})`);
+    }
+    if (!busy.length) return disabled;
+    if (!loggedWait) {
+      log(`freeze: waiting for active scheduled workflow run(s) to finish: ${busy.join(', ')}`);
+      loggedWait = true;
+    }
+    if (attempt < 59) await delay(10_000);
+  }
+  throw new Error('Active GitHub-scheduled workflow run(s) did not finish before freeze timeout');
+}
+
+export async function restoreScheduledWorkflows(
+  directory: string,
+  env: Environment,
+  command: Gh = gh,
+  log: (line: string) => void = line => void process.stdout.write(line + '\n'),
+) {
+  const statePath = disabledWorkflowsPath(directory, env);
+  if (!existsSync(statePath)) return 0;
+  const saved = readJson<{workflows: DisabledWorkflowRecord[]}>(statePath).workflows;
+  const remaining: DisabledWorkflowRecord[] = [];
+  const errors: string[] = [];
+  let restored = 0;
+  for (const wf of saved) {
+    try {
+      command(['api', '--method', 'PUT', `repos/${wf.repo}/actions/workflows/${wf.id}/enable`]);
+      restored++;
+    } catch (error) {
+      remaining.push(wf);
+      errors.push(`${wf.repo}:${wf.path}: ${error instanceof Error ? error.message : 'failed'}`);
+    }
+  }
+  if (remaining.length) {
+    writeJson(statePath, {workflows: remaining});
+    throw new Error('Could not restore GitHub-scheduled workflow(s): ' + errors.join('; '));
+  }
+  rmSync(statePath, {force: true});
+  if (restored) log(`Restored ${restored} GitHub-scheduled workflow(s).`);
+  return restored;
+}

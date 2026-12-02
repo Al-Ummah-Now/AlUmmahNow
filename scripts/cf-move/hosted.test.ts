@@ -14,6 +14,7 @@ import { S3, S3Error, deriveS3 } from './s3.ts';
 import { assertDeployIsSource, pullState, pushState, resolveSource, stateBucket } from './state.ts';
 import { splitSensitive } from './snapshot.ts';
 import { pick, type IdMap } from './provision.ts';
+import { clearKvCheckpoints, copyKv, kvKeyHash } from './copy.ts';
 
 const source = 'a'.repeat(32);
 const target = 'b'.repeat(32);
@@ -748,4 +749,141 @@ test('a dropped connection is retried for KV reads and PUTs, never for a POST', 
   const dead = flaky(99, () => new Response('never'));
   await assert.rejects(dead.cf.kvValue(`/accounts/${account}/storage/kv/namespaces/ns/values/k`), /KV value read failed while connecting/);
   assert.equal(dead.calls(), 10);
+});
+
+type KvEntry = { value: string; expiration?: number };
+function kvClients(initialSource: Record<string, KvEntry>, hooks: {
+  onSecondSourceList?: (srcMap: Map<string, KvEntry>, dstMap: Map<string, KvEntry>) => void;
+  onAfterBulkPut?: (srcMap: Map<string, KvEntry>, dstMap: Map<string, KvEntry>) => void;
+} = {}) {
+  const srcNs = '1'.repeat(32);
+  const dstNs = '2'.repeat(32);
+  const srcMap = new Map(Object.entries(initialSource));
+  const dstMap = new Map<string, KvEntry>();
+  let sourceListCalls = 0;
+  let bulkCalls = 0;
+
+  const make = (account: string, isSource: boolean) => new Cloudflare(account, 'tok', async (input, init) => {
+    const url = new URL(String(input));
+    const path = url.pathname;
+    const method = init?.method ?? 'GET';
+    const map = isSource ? srcMap : dstMap;
+    if (method === 'GET' && path.endsWith('/keys')) {
+      if (isSource) {
+        sourceListCalls++;
+        if (sourceListCalls === 2) hooks.onSecondSourceList?.(srcMap, dstMap);
+      }
+      const limit = Number(url.searchParams.get('limit') ?? '1000');
+      const result = [...map.entries()].slice(0, limit).map(([name, entry]) => ({name, expiration: entry.expiration}));
+      return Response.json({success: true, result, result_info: {}});
+    }
+    if (method === 'GET' && path.includes('/values/')) {
+      const key = decodeURIComponent(path.split('/values/').at(-1)!);
+      const entry = map.get(key);
+      if (!entry) return new Response('missing', {status: 404});
+      return new Response(entry.value);
+    }
+    if (method === 'PUT' && path.endsWith('/bulk') && !isSource) {
+      bulkCalls++;
+      const rows = JSON.parse(String(init?.body)) as {key: string; value: string; expiration?: number}[];
+      for (const row of rows) {
+        dstMap.set(row.key, {value: Buffer.from(row.value, 'base64').toString('utf8'), expiration: row.expiration});
+      }
+      hooks.onAfterBulkPut?.(srcMap, dstMap);
+      return Response.json({success: true, result: {successful_key_count: rows.length, unsuccessful_keys: []}});
+    }
+    throw new Error(`Unexpected request: ${method} ${path}`);
+  }, async () => {});
+
+  return {
+    source: make(source, true),
+    target: make(target, false),
+    srcNs,
+    dstNs,
+    srcMap,
+    dstMap,
+    stats: () => ({sourceListCalls, bulkCalls}),
+  };
+}
+
+test('copyKv fails with safe diagnostics when a key is written or mutated during copy', async () => {
+  const secretKey = 't:secret-token-name-never-log';
+  const secretValue = 'secret-token-value-never-log';
+  const written = kvClients({kept: {value: 'ok'}}, {
+    onSecondSourceList: src => { src.set(secretKey, {value: secretValue}); },
+  });
+  const logs: string[] = [];
+  let err: Error | undefined;
+  try {
+    await copyKv(written.source, written.target, 'TOKEN_REVOCATIONS', written.srcNs, written.dstNs, Date.now() + 60_000,
+      undefined, async () => {}, line => logs.push(line));
+  } catch (caught) {
+    err = caught as Error;
+  }
+  assert.ok(err, 'expected verification failure when key is written during copy');
+  assert.match(err.message, /KV TOKEN_REVOCATIONS: verification failed after checking \d+\/2 keys/);
+  assert.match(err.message, new RegExp(`key hash ${kvKeyHash(secretKey)}`));
+  assert.match(err.message, /reason: missing in target/);
+  assert.ok(!err.message.includes(secretKey) && !err.message.includes(secretValue));
+  assert.ok(logs.includes(err.message));
+
+  const mutated = kvClients({[secretKey]: {value: 'initial'}}, {
+    onSecondSourceList: src => { src.set(secretKey, {value: secretValue}); },
+  });
+  await assert.rejects(
+    copyKv(mutated.source, mutated.target, 'TOKEN_REVOCATIONS', mutated.srcNs, mutated.dstNs, Date.now() + 60_000,
+      undefined, async () => {}),
+    new RegExp(`KV TOKEN_REVOCATIONS: verification failed after checking 1/1 keys \\(key hash ${kvKeyHash(secretKey)}, reason: value differs\\)`),
+  );
+
+  const deletedSource = kvClients({[secretKey]: {value: 'v1'}}, {
+    onSecondSourceList: src => {
+      // Simulate key listed in second listing, then removed before value read.
+      queueMicrotask(() => src.delete(secretKey));
+    },
+  });
+  await assert.rejects(
+    copyKv(deletedSource.source, deletedSource.target, 'TOKEN_REVOCATIONS', deletedSource.srcNs, deletedSource.dstNs, Date.now() + 60_000,
+      undefined, async () => {}),
+    new RegExp(`key hash ${kvKeyHash(secretKey)}, reason: missing in source`),
+  );
+
+  const future = Math.floor(Date.now() / 1000) + 3600;
+  const expiredDiff = kvClients({[secretKey]: {value: 'v1', expiration: future}}, {
+    onAfterBulkPut: (_src, dst) => { dst.set(secretKey, {value: 'v1', expiration: future + 60}); },
+  });
+  await assert.rejects(
+    copyKv(expiredDiff.source, expiredDiff.target, 'TOKEN_REVOCATIONS', expiredDiff.srcNs, expiredDiff.dstNs, Date.now() + 60_000,
+      undefined, async () => {}),
+    new RegExp(`key hash ${kvKeyHash(secretKey)}, reason: expiration differs`),
+  );
+});
+
+test('copyKv checkpoints verified namespaces and clearKvCheckpoints resets them', async () => {
+  const dir = temp('kv-checkpoint');
+  try {
+    const client = kvClients({alpha: {value: '1'}, beta: {value: '2'}});
+    const logs: string[] = [];
+    const first = await copyKv(client.source, client.target, 'AUTH_STORAGE', client.srcNs, client.dstNs,
+      Date.now() + 60_000, dir, async () => {}, line => logs.push(line));
+    assert.equal(first, 2);
+    assert.equal(client.stats().bulkCalls, 1);
+    assert.equal(existsSync(join(dir, 'kv-AUTH_STORAGE.json')), true);
+
+    const second = await copyKv(client.source, client.target, 'AUTH_STORAGE', client.srcNs, client.dstNs,
+      Date.now() + 60_000, dir, async () => {}, line => logs.push(line));
+    assert.equal(second, 2);
+    assert.equal(client.stats().bulkCalls, 1, 'second run skips copy when checkpoint exists and target is non-empty');
+    assert.ok(logs.some(line => line.includes('KV AUTH_STORAGE: already verified (2 keys) in checkpoint, skipping.')));
+
+    assert.equal(clearKvCheckpoints(dir), 1);
+    assert.equal(existsSync(join(dir, 'kv-AUTH_STORAGE.json')), false);
+
+    const third = await copyKv(client.source, client.target, 'AUTH_STORAGE', client.srcNs, client.dstNs,
+      Date.now() + 60_000, dir, async () => {});
+    assert.equal(third, 2);
+    assert.equal(client.stats().bulkCalls, 2);
+  } finally {
+    rmSync(dir, {recursive: true, force: true});
+  }
 });

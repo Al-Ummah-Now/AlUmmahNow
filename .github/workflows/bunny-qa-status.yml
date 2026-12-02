@@ -51,8 +51,23 @@ env:
   GUARD_MAX: '500'
 
 jobs:
+  maintenance:
+    name: Check QA maintenance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      active: ${{ steps.check.outputs.active }}
+    steps:
+      - id: check
+        run: |
+          active=$(curl -fsS --max-time 15 https://videos.api.qa.alummahnow.net/public/maintenance | jq -r '.active // false' || echo false)
+          echo "active=$active" >> "$GITHUB_OUTPUT"
+          if [ "$active" = "true" ]; then echo "QA maintenance is active; skipping."; fi
+
   status:
     name: QA Bunny library status
+    needs: maintenance
+    if: needs.maintenance.outputs.active != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:

@@ -186,4 +186,26 @@ describe('web token revocation (#437, #762)', () => {
     expect(updated).not.toBeNull();
     expect(JSON.parse(updated!).accounts.u1.needsSignIn).toBe(true);
   });
+
+  it('skips writing to TOKEN_REVOCATIONS KV during maintenance', async () => {
+    const now = 1_800_000_000_000;
+    const nowS = Math.floor(now / 1000);
+    const token = makeJwt({ properties: { id: 'usr_1' }, sid: 'sid_maint', auth_time: nowS - 30, iat: nowS - 30, exp: nowS + 870 });
+    const { kv, writes } = fakeKv();
+
+    await revokeTokensOnSignOut(
+      [{ userId: 'usr_1', accessToken: token, refreshToken: 'user:1:r' }],
+      {
+        issuer: 'https://auth.example',
+        clientId: 'web-client',
+        fetch: (async () => new Response('Service Unavailable', { status: 503 })) as unknown as typeof fetch,
+        kv,
+        verifyAccessToken: async () => true,
+        now,
+      },
+    );
+
+    expect(writes).toHaveLength(0);
+    expect(await isWebTokenRevoked(token, 'usr_1', { kv, now })).toBe(false);
+  });
 });

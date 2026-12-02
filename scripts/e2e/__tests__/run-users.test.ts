@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isRunUserEmail, parseRunUsers, runId, runUserAddress, runUserEmail, runUserName } from '../../../apps/web/e2e/test-utils/run-users.ts';
-import { assertAuthUrl, CONCURRENCY, deleteRunUser, inPool, MIN_STEP_MINUTES, parseArgs, run, STALE_PAGE, stepMinutes } from '../teardown-run-users.ts';
+import { assertAuthUrl, CONCURRENCY, deleteRunUser, inPool, isMaintenanceActive, MIN_STEP_MINUTES, parseArgs, run, STALE_PAGE, stepMinutes } from '../teardown-run-users.ts';
 
 const ENV = { E2E_RUN_ID: '42887909300-2' } as NodeJS.ProcessEnv;
 const SECRETS = { E2E_CODE_SINK_SECRET: 'sink-secret-value', TEST_PROMOTE_SECRET: 'promote-secret-value' } as NodeJS.ProcessEnv;
@@ -211,5 +211,28 @@ describe('teardown-run-users', () => {
 	it('--step-minutes needs the files and counts each recorded run account once', () => {
 		assert.throws(() => parseArgs(['--auth-url', 'https://auth.qa.alummahnow.net', '--stale-hours', '24', '--step-minutes']));
 		assert.equal(parseArgs(['--auth-url', 'https://auth.qa.alummahnow.net', '--file', 'x', '--step-minutes']).stepMinutes, true);
+	});
+
+	it('detects maintenance via /public/maintenance and stops stale sweeps cleanly on 503 maintenance', async () => {
+		const active = await isMaintenanceActive('https://auth.qa.alummahnow.net', {
+			fetch: (async () => new Response(JSON.stringify({ active: true }), { status: 200 })) as typeof fetch,
+		});
+		assert.equal(active, true);
+
+		const logs: string[] = [];
+		const counts = await run(
+			{ authUrl: 'https://auth.qa.alummahnow.net', files: [], staleHours: 24, strict: true, stepMinutes: false },
+			SECRETS,
+			{
+				fetch: (async () => new Response('maintenance', {
+					status: 503,
+					headers: { 'X-Error-Expected': 'maintenance' },
+				})) as typeof fetch,
+				sleep: async () => {},
+				log: (line) => logs.push(line),
+			},
+		);
+		assert.deepEqual(counts, { deleted: 0, absent: 0, unavailable: 0, failed: 0 });
+		assert.ok(logs.some((line) => line.includes('maintenance is active')));
 	});
 });
