@@ -890,6 +890,18 @@ describe('every bill line, the whole account and the transcoder (AUN cost-contai
     }
   });
 
+  it('just past an allowance reads as a percentage, far past it as times over (never "1× the included amount")', () => {
+    const t = createTranslator('en');
+    const f = opsFormats('en');
+    const d = withAccount('ok');
+    const just = { ...lines[0]!, key: 'do_storage_reads', used: 1_030_518, included: 1e6, billable: 30_518, cost: 0.2, account: 1_062_390 };
+    const far = { ...lines[0]!, key: 'workers_cpu_ms', used: 88.87e6, included: 30e6, billable: 58.87e6, cost: 1.18, account: 100.99e6 };
+    const html = render(h(details.CloudflarePanel, { d: { ...d, cloudflare: { ...d.cloudflare, lines: [just, far] } }, t, f }));
+    assert.ok(html.includes(t('costs.cloudflare.usedShareAccount', { value: f.percent(1.062) })), 'percentage just past');
+    assert.ok(html.includes(t('costs.cloudflare.overShareAccount', { value: f.gb(3.3) })), 'times over far past');
+    assert.ok(!html.includes(t('costs.cloudflare.overShareAccount', { value: f.gb(1) })));
+  });
+
   it('without container rows the panel says what it needs', () => {
     const t = createTranslator('en');
     const html = render(h(details.ContainersPanel, { d: freshDashboard(), t, f: opsFormats('en') }));

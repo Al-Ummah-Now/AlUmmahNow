@@ -488,6 +488,9 @@ describe('exact analytics counts (#1921)', () => {
   });
 
   it('bounds retries, enforces message_retention_period <= TTL/2, and blocks duplicate DLQ replays even > 8 days apart', async () => {
+    // The queue path buckets by the real clock (resolveMessageBuckets): pin it to the test's day, or the
+    // test breaks once the real date is more than the TTL past AT (it did on 2026-12-02)
+    const pinned = jest.spyOn(Date, 'now').mockReturnValue(Date.parse(AT));
     // Verify retry schedule matches wrangler max_retries
     expect(analyticsFlushRetryDelaySeconds(1)).toBe(ANALYTICS_FLUSH_RETRY_DELAYS_SECONDS[0]);
     expect(analyticsFlushRetryDelaySeconds(2)).toBe(ANALYTICS_FLUSH_RETRY_DELAYS_SECONDS[1]);
@@ -540,6 +543,7 @@ describe('exact analytics counts (#1921)', () => {
     const secondReplay = await replayDeadLetter(db, { send: async (m) => { replayed.push(m); } }, 'dlq-1', tenDaysLater);
     expect(secondReplay).toEqual({ status: 'already_replayed' });
     expect(replayed).toHaveLength(1);
+    pinned.mockRestore();
     expect(metricValue(db, 'video', 'v1', 'views')).toBe(1);
   });
 
@@ -612,6 +616,8 @@ describe('exact analytics counts (#1921)', () => {
 
     const db = createSqliteD1();
     const now = Date.parse('2026-11-24T12:00:00.000Z');
+    // The hourly cron purges with the real clock: pin it to this test's day (see the DLQ test above)
+    const pinned = jest.spyOn(Date, 'now').mockReturnValue(now);
     const expiredDay = '2026-11-15'; // 9 days before 2026-11-24 (> 8-day TTL)
     const activeDay = '2026-11-23'; // 1 day before 2026-11-24
 
@@ -659,6 +665,7 @@ describe('exact analytics counts (#1921)', () => {
     expect(db.raw.prepare('SELECT COUNT(*) AS n FROM analytics_dedupe WHERE day_bucket = ?').get(expiredDay)).toEqual({ n: 0 });
     expect(db.raw.prepare('SELECT COUNT(*) AS n FROM analytics_dedupe WHERE day_bucket = ?').get(activeDay)).toEqual({ n: 2 });
     expect(ANALYTICS_DEDUPE_TTL_MS).toBe(ANALYTICS_DEDUPE_TTL_DAYS * 86_400_000);
+    pinned.mockRestore();
   });
 
   it('adds billed rows across purge chunks separately from changes', async () => {

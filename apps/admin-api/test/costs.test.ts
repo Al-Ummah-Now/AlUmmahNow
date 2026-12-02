@@ -764,7 +764,10 @@ describe('containers, Workers AI and the whole account on Costs', () => {
     // Per application and env, at list price
     assert.deepEqual(d.containers.apps.map((a) => `${a.app}:${a.env}`), ['al-ummah-media-transcoder:production', 'al-ummah-media-transcoder-qa:qa']);
     assert.ok(Math.abs(d.containers.apps[0]!.egressGb.na_eu - 441.34 * 0.75) < 1e-6);
-    assert.equal(d.containers.apps[0]!.listUsd, 40.5);
+    // At list price, split by each app's own cost (3:1 here) so the apps add up to the Containers lines to the cent
+    const containersList = d.cloudflare.lines.filter((l) => l.key.startsWith('containers_')).reduce((a, l) => a + l.listCost, 0);
+    assert.equal(d.containers.apps[0]!.listUsd, Math.round(containersList * 75) / 100);
+    assert.equal(Math.round((d.containers.apps[0]!.listUsd + d.containers.apps[1]!.listUsd) * 100), Math.round(containersList * 100));
   });
 
   it('containers count once: per env on Environments, once on the daily chart, in the forecast and in the idle month', async () => {
@@ -782,14 +785,19 @@ describe('containers, Workers AI and the whole account on Costs', () => {
     assert.ok(Math.abs(d.envs.production! - containers * 0.75) <= 0.01, JSON.stringify(d.envs));
     assert.ok(Math.abs(d.envs.qa! - containers * 0.25) <= 0.01, JSON.stringify(d.envs));
     assert.ok(d.envs.account! < 10, `account-wide is only the plan, not the containers: ${JSON.stringify(d.envs)}`);
+    // The per-app list prices add up to the containers product to the cent
+    assert.equal(Math.round(d.containers.apps.reduce((a, x) => a + x.listUsd, 0) * 100), Math.round(containers * 100));
     // The daily chart draws containers in their own series only, not again under production
     const sum = (key: string) => d.trend.series.find((x) => x.key === key)!.values.reduce((a, b) => a + b, 0);
     assert.equal(Math.round(sum('production') * 100), 0);
     assert.ok(sum('containers') > 50);
     // Forecast: the billed containers once (~$50 + the $5 plan), not also their list-price days (~$110)
     assert.ok(d.forecast.linear > 50 && d.forecast.linear < 60, String(d.forecast.linear));
-    // Idle month: containers are their own idle part; the Cloudflare part does not bill them again
+    // Idle month: containers are their own idle part, billed after the allowance like their budget
+    // part (so never above the month-end figure); the Cloudflare part does not bill them again
     assert.equal(d.idle.parts.cloudflare, 0);
+    assert.ok(d.idle.parts.containers > 40 && d.idle.parts.containers <= d.budget.parts.containers.projected + 0.01, JSON.stringify(d.idle.parts));
+    assert.equal(d.idle.monthlyUsd, Math.round(Object.values(d.idle.parts).reduce((a, b) => a + b, 0) * 100) / 100);
   });
 
   it('every meter of the bill is listed, the $0.00 ones too, and the new Durable Objects lines are fed', async () => {
