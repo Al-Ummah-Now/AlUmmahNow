@@ -47,7 +47,7 @@ env:
   PROBE: bunny-qa-status-probe
   # The QA (and stage, by name prefix) Bunny Stream library. Never any other.
   QA_LIBRARY_ID: '553336'
-  # Above this many videos the hourly run warns and sweeps (apply)
+  # Above this many videos the scheduled run warns and sweeps (apply)
   GUARD_MAX: '500'
 
 jobs:
@@ -178,7 +178,7 @@ jobs:
           sweep="$SWEEP_INPUT"
           if [ "$total" -gt "$GUARD_MAX" ]; then
             echo "::warning title=Bunny test library over ${GUARD_MAX}::library $QA_LIBRARY_ID holds $total videos: test uploads are leaking (#929)"
-            # The hourly run sweeps at once; a manual run keeps the mode it was given (dry-run stays dry)
+            # The scheduled run sweeps at once; a manual run keeps the mode it was given (dry-run stays dry)
             if [ "$GITHUB_EVENT_NAME" = schedule ]; then
               echo "- **guard: $total videos > $GUARD_MAX: sweeping (apply)**" >> "$GITHUB_STEP_SUMMARY"
               sweep=apply

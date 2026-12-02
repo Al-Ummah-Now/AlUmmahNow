@@ -37,8 +37,11 @@ permissions:
   contents: read
   packages: read
 
+# Pull requests: cancel superseded runs for the same PR. Push to main, schedule, workflow_dispatch
+# and workflow_call (releases): unique per-run group with literal workflow prefix so main runs never
+# drop/cancel each other and parallel workflow_call jobs in release.yml never share a group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: local-e2e-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -109,7 +112,7 @@ jobs:
           path: |
             apps/web/.next/cache
             apps/admin-web/.next/cache
-          key: ${{ runner.os }}-next-local-stack-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'apps/admin-web/src/**', 'packages/**') }}
+          key: ${{ runner.os }}-next-local-stack-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'apps/admin-web/src/**', 'packages/*/src/**') }}
           restore-keys: |
             ${{ runner.os }}-next-local-stack-${{ hashFiles('pnpm-lock.yaml') }}-
             ${{ runner.os }}-next-local-stack-

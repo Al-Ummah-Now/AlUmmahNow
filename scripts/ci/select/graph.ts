@@ -89,7 +89,13 @@ export const NODES: NodeDef[] = [
   {
     id: 'global:local-stack',
     global: true,
-    globs: ['scripts/local-stack/**', 'scripts/e2e/**', `apps/${STACK_APPS}/wrangler*.{json,jsonc,toml}`],
+    globs: [
+      'scripts/local-stack/**',
+      'scripts/e2e/**',
+      // local-stack-up/action.yml seeds local R2 translations before every Local E2E job
+      'scripts/release/seed-translations.ts',
+      `apps/${STACK_APPS}/wrangler*.{json,jsonc,toml}`,
+    ],
   },
   // The placement table itself is diffed row by row (select.ts); the rest of the shared harness is global
   { id: 'e2e:placement', globs: [PLACEMENT_FILE] },
@@ -188,7 +194,7 @@ export const NODES: NodeDef[] = [
   // cost-monitor's D1 migrations are applied through admin-api's config (COSTS_DB), which the stack boots
   { id: 'cost-monitor:migrations', globs: ['apps/cost-monitor/migrations/**', 'apps/cost-monitor/migrations*.schema.snapshot.sql'] },
   // shared-types files the local stack's own scripts import
-  { id: 'shared-types:stack', partOf: 'shared-types', globs: ['packages/shared-types/src/queue.ts'] },
+  { id: 'shared-types:stack', partOf: 'shared-types', globs: ['packages/shared-types/src/queue.ts', 'packages/shared-types/src/i18n-static/{en,ar}.ts'] },
   // scripts/release helpers the local stack and other script folders import
   { id: 'scripts:release-shared', globs: ['scripts/release/{jsonc,cf-api,upload-budget}.ts'] },
 
@@ -256,7 +262,7 @@ export const EXTRA_EDGES: EdgeDef[] = [
   // The player code imports @al-ummah/shared-types; package.json declares it for apps/web as a whole
   { from: 'shared-types', to: 'web:player', why: 'apps/web/src/components/VideoPlayer and lib/video import @al-ummah/shared-types' },
   // Files the local stack scripts load
-  { from: 'shared-types:stack', to: 'global:local-stack', why: 'scripts/local-stack/run-teardown.ts → packages/shared-types/src/queue.ts' },
+  { from: 'shared-types:stack', to: 'global:local-stack', why: 'scripts/local-stack/run-teardown.ts → queue.ts; scripts/release/seed-translations.ts → i18n-static/{en,ar}.ts' },
   { from: 'scripts:release-shared', to: 'global:local-stack', why: 'scripts/local-stack/boot.ts → scripts/release/jsonc.ts' },
 ];
 

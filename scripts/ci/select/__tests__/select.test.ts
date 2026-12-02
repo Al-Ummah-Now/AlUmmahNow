@@ -58,6 +58,7 @@ describe('golden cases', () => {
     ['unit tests of a stack app', ['apps/api-videos/test/sites.spec.ts', 'apps/admin-web/test/costs.test.ts'], 'none'],
     ['ops scripts', ['scripts/release/release-tag.ts', 'scripts/qa/e2e-leftovers.ts'], 'none'],
     ['a release helper the stack imports', ['scripts/release/jsonc.ts'], 'all'],
+    ['the translation seeder run by local-stack-up', ['scripts/release/seed-translations.ts'], 'all'],
     ['the lockfile', ['pnpm-lock.yaml'], 'all'],
     ['a workspace package.json', ['apps/web/package.json'], 'all'],
     ['the Local E2E workflow', ['.github/workflows/local-e2e.yml'], 'all'],
