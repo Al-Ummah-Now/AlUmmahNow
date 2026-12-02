@@ -15,7 +15,13 @@ import { SEED_ACCOUNTS } from '../../web/e2e/seed/seed-config';
 import { runDiscoveryRank, readLastRun, isTestOwnerEmail, seedOwners } from '../src/lib/ranking/job';
 import { railPage } from '../src/lib/ranking/serve';
 import { dedupeHome, DiscoveryHome, MIN_HOME_ITEMS } from '../src/endpoints/discovery/home';
-import { HOME_SNAPSHOT_KEY, HOME_SNAPSHOT_TTL_MS, resetHomeCacheForTests } from '../src/lib/ranking/homeCache';
+import {
+	HOME_SNAPSHOT_KEY,
+	HOME_SNAPSHOT_MAX_AGE_MS,
+	HOME_SNAPSHOT_TTL_MS,
+	MAX_HOME_LIMIT,
+	resetHomeCacheForTests,
+} from '../src/lib/ranking/homeCache';
 import { TrendingVideosSection } from '../src/endpoints/sections/trending';
 import { PopularVideosSection } from '../src/endpoints/sections/popular';
 import { TrendingGet } from '../src/endpoints/discovery/discovery';
@@ -394,7 +400,7 @@ describe('home rails', () => {
 		assert.deepEqual(out.map((r) => r.key), ['featured']);
 	});
 
-	it('serves precomputed home rails from global_settings without hitting D1 or video R2', async (t) => {
+	it('serves precomputed home rails from global_settings without hitting D1 and reuses 30s per-video edge cache', async (t) => {
 		resetHomeCacheForTests();
 		t.after(resetHomeCacheForTests);
 		const { search, env } = await library(80);
@@ -402,32 +408,242 @@ describe('home rails', () => {
 		await runDiscoveryRank(env, Date.now());
 		assert.ok(env.global_settings.store.has(HOME_SNAPSHOT_KEY));
 
+		const cache = new Map<string, Response>();
+		const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+		Object.defineProperty(globalThis, 'caches', {
+			configurable: true,
+			value: {
+				default: {
+					match: async (key: string) => cache.get(key)?.clone(),
+					put: async (key: string, value: Response) => {
+						cache.set(key, value);
+					},
+				},
+			},
+		});
+		t.after(() => {
+			if (previousCaches) Object.defineProperty(globalThis, 'caches', previousCaches);
+			else Reflect.deleteProperty(globalThis, 'caches');
+		});
+
 		let d1Calls = 0;
 		const prepare = search.prepare.bind(search);
 		search.prepare = ((sql: string) => {
 			d1Calls++;
 			return prepare(sql);
 		}) as any;
-		let videoReads = 0;
+		const reads = new Map<string, number>();
 		const getVideo = env.videos.get.bind(env.videos);
 		env.videos.get = (id: string) => {
-			videoReads++;
+			reads.set(id, (reads.get(id) ?? 0) + 1);
 			return getVideo(id);
 		};
 
 		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
 		const enRes = await app.request('/api/discovery/home?limit=8&language=en', {}, env);
+		const enBody = (await enRes.json()) as any;
+		const readsAfterEn = new Map(reads);
 		const arRes = await app.request('/api/discovery/home?limit=4&language=ar', {}, env);
 		assert.equal(enRes.status, 200);
 		assert.equal(arRes.status, 200);
 		assert.equal(d1Calls, 0);
-		assert.equal(videoReads, 0);
-		const enBody = (await enRes.json()) as any;
 		const arBody = (await arRes.json()) as any;
 		assert.ok(enBody.data.rails.length >= 2);
 		assert.ok(arBody.data.rails.length >= 2);
 		for (const r of enBody.data.rails) assert.ok(r.data.length >= MIN_HOME_ITEMS && r.data.length <= 8);
 		for (const r of arBody.data.rails) assert.ok(r.data.length >= MIN_HOME_ITEMS && r.data.length <= 4);
+		// Overlapping videos from the first request must be served from the 30s per-video edge cache
+		const arIds = new Set<string>(arBody.data.rails.flatMap((r: any) => r.data.map((v: any) => v.id)));
+		for (const id of arIds) {
+			if (readsAfterEn.has(id)) assert.equal(reads.get(id), readsAfterEn.get(id), `expected edge cache hit for ${id}`);
+		}
+	});
+
+	it('filters newly private videos within 90s even while D1 backoff blocks rebuild, and caps stale snapshot age', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { search, env } = await library(40);
+		env.global_settings = new MemoryBucket();
+		await runDiscoveryRank(env, Date.now());
+
+		const cache = new Map<string, Response>();
+		const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+		Object.defineProperty(globalThis, 'caches', {
+			configurable: true,
+			value: {
+				default: {
+					match: async (key: string) => cache.get(key)?.clone(),
+					put: async (key: string, value: Response) => {
+						cache.set(key, value);
+					},
+				},
+			},
+		});
+		t.after(() => {
+			if (previousCaches) Object.defineProperty(globalThis, 'caches', previousCaches);
+			else Reflect.deleteProperty(globalThis, 'caches');
+		});
+
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const initial = (await (await app.request('/api/discovery/home?limit=4&language=en', {}, env)).json()) as any;
+		const firstRail = initial.data.rails[0];
+		const hiddenId = firstRail.data[0].id as string;
+
+		// Make the snapshot stale (> 5 min) so SWR tries D1 and hits overload backoff,
+		// AND make hiddenId private, AND clear per-colo / 30s video cache (<= 90s expiry)
+		const snap = JSON.parse(env.global_settings.store.get(HOME_SNAPSHOT_KEY)!);
+		snap.generatedAt = Date.now() - HOME_SNAPSHOT_TTL_MS - 10_000;
+		env.global_settings.store.set(HOME_SNAPSHOT_KEY, JSON.stringify(snap));
+		resetHomeCacheForTests();
+		cache.clear();
+		const storedVideo = JSON.parse(env.videos.store.get(hiddenId));
+		env.videos.store.set(hiddenId, JSON.stringify({ ...storedVideo, isPublic: false }));
+		const origBatch = search.batch?.bind(search);
+		search.batch = (async () => {
+			throw new Error('D1_ERROR: D1 DB is overloaded.');
+		}) as any;
+
+		const refreshed = (await (await app.request('/api/discovery/home?limit=4&language=en', {}, env)).json()) as any;
+		assert.ok(refreshed.data.rails.length > 0);
+		assert.ok(refreshed.data.rails.every((r: any) => r.data.every((v: any) => v.id !== hiddenId)));
+
+		// If every item of a rail becomes private (leaving < MIN_HOME_ITEMS), the rail is dropped
+		const secondRail = initial.data.rails[1];
+		const secondSnapRail = snap.rails.find((r: any) => r.key === secondRail.key && r.category === secondRail.category);
+		for (const entry of secondSnapRail.entries.slice(1)) {
+			const v = JSON.parse(env.videos.store.get(entry.video.id));
+			env.videos.store.set(entry.video.id, JSON.stringify({ ...v, isPublic: false }));
+		}
+		cache.clear();
+		const afterDrop = (await (await app.request('/api/discovery/home?limit=4&language=en', {}, env)).json()) as any;
+		assert.ok(!afterDrop.data.rails.some((r: any) => r.key === secondRail.key && r.category === secondRail.category));
+
+		// Hard age cap: snapshot older than HOME_SNAPSHOT_MAX_AGE_MS is not served from L2; it rebuilds from D1
+		resetHomeCacheForTests();
+		cache.clear();
+		search.batch = origBatch;
+		snap.generatedAt = Date.now() - HOME_SNAPSHOT_MAX_AGE_MS - 10_000;
+		snap.rails[0].entries = snap.rails[0].entries.map((e: any) => ({ ...e, video: { ...e.video, title: 'STALE_SHOULD_NOT_SERVE' } }));
+		env.global_settings.store.set(HOME_SNAPSHOT_KEY, JSON.stringify(snap));
+		const rebuiltRes = await app.request('/api/discovery/home?limit=4&language=en', {}, env);
+		assert.equal(rebuiltRes.status, 200);
+		const rebuiltBody = (await rebuiltRes.json()) as any;
+		assert.ok(rebuiltBody.data.rails.length > 0);
+		assert.ok(rebuiltBody.data.rails[0].data.every((v: any) => v.title !== 'STALE_SHOULD_NOT_SERVE'));
+	});
+
+	it('sets rail cursor to last displayed position instead of snapshot fetch limit', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { env } = await library(60);
+		env.global_settings = new MemoryBucket();
+		await runDiscoveryRank(env, Date.now());
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const res = await app.request('/api/discovery/home?limit=4&language=en', {}, env);
+		assert.equal(res.status, 200);
+		const body = (await res.json()) as any;
+		assert.ok(body.data.rails.length >= 2);
+		assert.equal(body.data.rails[0].data.length, 4);
+		assert.equal(body.data.rails[0].cursor, 'p:4');
+		assert.ok(!body.data.rails.some((r: any) => r.cursor === `p:${MAX_HOME_LIMIT + 8}`));
+	});
+
+	it('persists home snapshot even when individual video R2 reads fail', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { env } = await library(40);
+		env.global_settings = new MemoryBucket();
+		const origGet = env.videos.get.bind(env.videos);
+		const brokenId = 'v039';
+		env.videos.get = async (id: string) => {
+			if (id === brokenId) throw new Error('Network connection lost.');
+			return origGet(id);
+		};
+
+		// 1) Cron snapshot writer drops the unreadable item and still writes the snapshot
+		await runDiscoveryRank(env, Date.now());
+		assert.ok(env.global_settings.store.has(HOME_SNAPSHOT_KEY), 'expected job to persist snapshot despite 1 R2 read failure');
+		const savedByJob = JSON.parse(env.global_settings.store.get(HOME_SNAPSHOT_KEY)!);
+		assert.ok(savedByJob.rails.every((r: any) => r.entries.every((e: any) => e.video.id !== brokenId)));
+
+		// 2) On-demand SWR/cold builder also persists the snapshot even if an R2 read throws
+		env.global_settings.store.delete(HOME_SNAPSHOT_KEY);
+		resetHomeCacheForTests();
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const res = await app.request('/api/discovery/home?limit=4&language=en', {}, env);
+		assert.equal(res.status, 200);
+		const body = (await res.json()) as any;
+		assert.ok(body.data.rails.length > 0);
+		assert.ok(env.global_settings.store.has(HOME_SNAPSHOT_KEY), 'expected cold builder to persist snapshot despite 1 R2 read failure');
+	});
+
+	it('serves partial rails on cold D1 partial failure without caching blank home', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { search, env } = await library(60);
+		await runDiscoveryRank(env, NOW);
+
+		// Simulate a non-batch D1 store where only trending:week fails with overload while other rails succeed
+		const basePrepare = search.prepare.bind(search);
+		const partialDb = {
+			prepare: (sql: string) => {
+				const stmt = basePrepare(sql);
+				return {
+					bind: (...vals: unknown[]) => {
+						const bound = stmt.bind(...vals);
+						return {
+							all: async () => {
+								if (sql.includes('discovery_rail_items') && vals[0] === 'trending:week') {
+									throw new Error('D1_ERROR: D1 DB is overloaded.');
+								}
+								return bound.all();
+							},
+							first: () => bound.first(),
+						};
+					},
+					all: () => stmt.all(),
+					first: () => stmt.first(),
+				};
+			},
+		};
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const res = await app.request('/api/discovery/home?limit=4&language=en', {}, { ...env, SEARCH_DB: partialDb });
+		assert.equal(res.status, 200);
+		assert.equal(res.headers.get('Cache-Control'), 'no-store');
+		const body = (await res.json()) as any;
+		assert.ok(body.data.rails.length >= 1, 'expected successful rails to be served instead of blank');
+		assert.ok(!body.data.rails.some((r: any) => r.rail === 'trending:week'));
+	});
+
+	it('keeps lang:ar and lang:en rails separated in the snapshot and home response', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { env } = await library(40, (i) =>
+			i % 2 === 0
+				? { language: 'ar', title: `درس ${i}`, titleLocalized: { ar: `درس ${i}`, en: `Lesson AR ${i}` } }
+				: { language: 'en', title: `English Talk ${i}`, titleLocalized: { en: `English Talk ${i}`, ar: `محاضرة ${i}` } },
+		);
+		env.global_settings = new MemoryBucket();
+		await runDiscoveryRank(env, Date.now());
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const arBody = (await (await app.request('/api/discovery/home?limit=4&language=ar', {}, env)).json()) as any;
+		const enBody = (await (await app.request('/api/discovery/home?limit=4&language=en', {}, env)).json()) as any;
+		const arIds = arBody.data.rails[0].data.map((v: any) => v.id);
+		const enIds = enBody.data.rails[0].data.map((v: any) => v.id);
+		assert.notDeepEqual(arIds, enIds);
+		assert.ok(arIds.every((id: string) => Number(id.slice(1)) % 2 === 0), `expected ar rail to rank ar videos first: ${arIds}`);
+		assert.ok(enIds.every((id: string) => Number(id.slice(1)) % 2 === 1), `expected en rail to rank en videos first: ${enIds}`);
+	});
+
+	it('discovery_rails home metadata query uses primary key without table scan', () => {
+		const search = new SqliteD1();
+		const plan = search.db
+			.prepare(
+				"EXPLAIN QUERY PLAN SELECT rail, scope, mode, label, items, signal_items, computed_at FROM discovery_rails WHERE (rail IN ('featured', 'trending:week', 'new', 'popular') AND scope IN ('', 'lang:ar', 'lang:en')) OR (rail = 'top' AND scope >= 'cat:' AND scope < 'cat;')",
+			)
+			.all() as Array<{ detail: string }>;
+		assert.ok(plan.some((p) => p.detail.includes('SEARCH discovery_rails USING PRIMARY KEY')), JSON.stringify(plan));
+		assert.ok(!plan.some((p) => /\bSCAN discovery_rails\b/.test(p.detail)), JSON.stringify(plan));
 	});
 
 	it('serves stale snapshot on D1 overload and backs off so D1 failures never repeat per request', async (t) => {
@@ -489,7 +705,7 @@ describe('home rails', () => {
 		assert.equal(r2.status, 200);
 		assert.equal(r3.status, 200);
 		assert.equal(d1RoundTrips, 1);
-		assert.notEqual(r1.headers.get('Cache-Control'), 'no-store');
+		assert.equal(r1.headers.get('Cache-Control'), 'no-store');
 	});
 
 	it('coalesces concurrent cold home requests into a single D1 read', async (t) => {
