@@ -114,8 +114,8 @@ describe('products', () => {
     const vars = JSON.parse(f.bodies[0]!).variables as { apps: string[] };
     assert.deepEqual(vars.apps.sort(), ['a1b2c3d4-0000-4000-8000-000000000001', 'a1b2c3d4-0000-4000-8000-000000000002']);
     const byApp = Object.fromEntries(apps.map((a) => [a.app, a]));
-    assert.deepEqual(Object.keys(byApp).sort(), ['al-ummah-media-transcoder', 'al-ummah-media-transcoder-qa']);
-    const prod = byApp['al-ummah-media-transcoder']!;
+    assert.deepEqual(Object.keys(byApp).sort(), ['al-ummah-now-media-qa-transcoder', 'al-ummah-now-media-transcoder']);
+    const prod = byApp['al-ummah-now-media-transcoder']!;
     assert.equal(prod.env, 'production');
     assert.equal(prod.vcpuS, 1200);
     assert.equal(prod.memoryGibS, 1440);
@@ -146,7 +146,8 @@ describe('products', () => {
 
   it("reads the whole account's billable usage per day and metric, in the meters' units", async () => {
     const rows = await fetchAccountUsage('cf-admin-token-abcdefghijklmnop', ACCOUNT, '2026-11-01', '2026-11-13', apiFetch(jobsEnv()));
-    const by = Object.fromEntries(rows!.map((r) => [r.metricName, r]));
+    assert.ok(Array.isArray(rows));
+    const by = Object.fromEntries(rows.map((r) => [r.metricName, r]));
     assert.equal(by['Container vCPU']!.meter, 'containers_vcpu_s');
     assert.equal(by['Container vCPU']!.quantity, 56000);
     // 61 GiB-hours = 219,600 GiB-seconds
@@ -171,6 +172,11 @@ describe('products', () => {
     assert.match(refused.detail!, /Billing > Read/);
     const access = await env.COSTS_DB.prepare("SELECT value FROM cost_settings WHERE key = 'account_usage'").first<{ value: string }>();
     assert.equal(JSON.parse(access!.value).access, 'no_billing_read');
+    // The endpoint is an alpha, restricted API: an account Cloudflare does not serve it to (404) is skipped too, never flagged
+    const unserved = await runProductJob(job, env, apiFetch(env, { billingStatus: 404 }), now);
+    assert.equal(unserved.status, 'skipped');
+    assert.match(unserved.detail!, /404/);
+    assert.equal(JSON.parse((await env.COSTS_DB.prepare("SELECT value FROM cost_settings WHERE key = 'account_usage'").first<{ value: string }>())!.value).access, 'unavailable');
     for (let i = 0; i < 2; i++) assert.equal((await runProductJob(job, env, apiFetch(env), now)).status, 'ok');
     const stored = (await env.COSTS_DB.prepare('SELECT meter, quantity FROM cf_account_usage_daily ORDER BY metric_id').all<{ meter: string | null; quantity: number }>()).results;
     assert.equal(stored.length, 6);
@@ -243,8 +249,8 @@ describe('jobs', () => {
     assert.deepEqual(rows.map((r) => `${r.product}:${r.env}:${r.cost_usd}`), ['bunny:account:18.4321', 'containers:production:0.16774', 'containers:qa:0.019435']);
     const apps = (await env.COSTS_DB.prepare('SELECT app, env, vcpu_s, memory_gib_s, disk_gb_s, egress_na_eu_gb, egress_other_gb, cost_usd FROM container_usage_daily ORDER BY app').all<Record<string, number | string>>()).results;
     assert.deepEqual(apps.map((a) => `${a.app}:${a.env}:${a.vcpu_s}:${a.memory_gib_s}:${a.disk_gb_s}:${a.egress_na_eu_gb}:${a.egress_other_gb}:${a.cost_usd}`), [
-      'al-ummah-media-transcoder:production:1200:1440:2000:4:1:0.16774',
-      'al-ummah-media-transcoder-qa:qa:300:360:500:0.5:0:0.019435',
+      'al-ummah-now-media-qa-transcoder:qa:300:360:500:0.5:0:0.019435',
+      'al-ummah-now-media-transcoder:production:1200:1440:2000:4:1:0.16774',
     ]);
   });
 

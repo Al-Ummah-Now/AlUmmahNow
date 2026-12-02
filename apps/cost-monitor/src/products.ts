@@ -229,13 +229,15 @@ export function accountUsageRows(records: BillableUsageRecord[]): AccountUsageRo
 }
 
 /**
- * The month so far of the whole account's billable usage (needs Billing Read). Returns null when the
- * token may not read billing: account totals are optional, and the Costs page says which permission
- * is missing.
+ * The month so far of the whole account's billable usage (needs Billing Read). Account totals are
+ * optional, so a refusal is an answer, not an error: 'no_access' when the token may not read billing
+ * (401/403; the Costs page names the permission), 'unavailable' when Cloudflare does not serve the
+ * endpoint to this account (404: it is an alpha, restricted API), so neither flags the Errors page.
  */
-export async function fetchAccountUsage(token: string, accountId: string, from: string, to: string, fetchImpl: typeof fetch): Promise<AccountUsageRow[] | null> {
+export async function fetchAccountUsage(token: string, accountId: string, from: string, to: string, fetchImpl: typeof fetch): Promise<AccountUsageRow[] | 'no_access' | 'unavailable'> {
   const res = await fetchImpl(`${CF_API}/accounts/${accountId}/billable/usage?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
-  if (res.status === 401 || res.status === 403) return null;
+  if (res.status === 401 || res.status === 403) return 'no_access';
+  if (res.status === 404) return 'unavailable';
   if (!res.ok) throw httpError('Cloudflare billable usage', res.status);
   const body = (await res.json().catch(() => ({}))) as { result?: BillableUsageRecord[] | null; success?: boolean };
   if (!Array.isArray(body.result)) throw new ProductFetchError('Cloudflare billable usage had no result list', false);

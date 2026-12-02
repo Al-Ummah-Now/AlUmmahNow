@@ -721,8 +721,8 @@ export function alertEvent(a: CostAlert, environment: string | undefined, now: D
     message: a.message,
     environment,
     occurredAt: now.toISOString(),
-    // Spend lives on Costs (owner 2026-11-21): a jump opens the drivers table, the budget alerts the page
-    action: { key: a.key, source: 'ops', title: a.title, itemType: 'ops-cost', itemId: a.key, itemUrl: a.key.startsWith('ops-cost:spike:') ? '/costs#drivers' : a.key.startsWith('ops-cost:allowance:') ? '/costs/cloudflare' : '/costs' },
+    // Spend lives on Costs (owner 2026-11-21): a jump opens the drivers table (a transcoder's, the Containers panel), the budget alerts the page
+    action: { key: a.key, source: 'ops', title: a.title, itemType: 'ops-cost', itemId: a.key, itemUrl: a.key.startsWith('ops-cost:spike:') ? (a.key.includes(':container:') ? '/costs/cloudflare#containers' : '/costs#drivers') : a.key.startsWith('ops-cost:allowance:') ? '/costs/cloudflare' : '/costs' },
   });
 }
 

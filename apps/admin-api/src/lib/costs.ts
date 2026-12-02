@@ -44,7 +44,7 @@ import {
 } from './opsCost';
 import { apportionCents } from './opsCost';
 export { apportionCents };
-import { idleBilledCloudflare, loadAccountUsage, loadContainerApps, STORAGE_METERS, type MeterUsage } from './cfBilling';
+import { hasAiUsage, hasContainerUsage, idleBilledCloudflare, loadAccountUsage, loadContainerApps, OWN_PART_METERS, STORAGE_METERS, type MeterUsage } from './cfBilling';
 import { billLine, centsByDay, CF_METERS, CF_PRODUCT_METERS, fixedCostsDay, type CfMeterKey } from '@al-ummah/shared-types';
 import type { D1Database } from './types';
 import { loadD1Limits, parseD1LimitsInput } from './d1Capacity';
@@ -404,6 +404,12 @@ export function productLines(resourceDays: ResourceDay[], extras: { bunny: DayCo
 
 /** The Cloudflare invoice lines each product is made of (containers and Workers AI are on the same invoice). */
 const PRODUCT_METERS: Partial<Record<CostProduct, readonly string[]>> = CF_PRODUCT_METERS;
+/**
+ * The products whose lines are split over our resources (ops_daily). Containers (per env from their
+ * own rows) and Workers AI (account-wide) have none: envsFromRows places them, so their cents are
+ * not also left under 'account' and drawn twice on the daily chart.
+ */
+const RESOURCE_PRODUCT_METERS = Object.fromEntries(Object.entries(PRODUCT_METERS).filter(([p]) => Object.values(KIND_PRODUCT).includes(p as CostProduct))) as Partial<Record<CostProduct, readonly string[]>>;
 
 /**
  * Each Cloudflare product's month to date as the sum of its lines at cents, the figures the
@@ -492,7 +498,7 @@ export function resourceDayCents(resourceDays: ResourceDay[], lineCents: Map<CfM
     meta.set(r.resource_id, { env: r.env, product });
   }
   const totals = new Map<string, number>();
-  for (const [product, keys] of Object.entries(PRODUCT_METERS) as [CostProduct, readonly string[]][]) {
+  for (const [product, keys] of Object.entries(RESOURCE_PRODUCT_METERS) as [CostProduct, readonly string[]][]) {
     for (const k of keys) for (const [day, c] of lineCents.get(k as CfMeterKey) ?? []) totals.set(`${product}|${day}`, (totals.get(`${product}|${day}`) ?? 0) + c);
   }
   const cents = new Map<string, number>();
@@ -729,7 +735,8 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
   // Each resource's month to date as shown: its product's total split over the product's resources
   const { rows, envDays } = resourceDayCents(resourceDays, dayCents, now);
   const spikes = findSpikes(resourceDays, now, spikeRuleOf(settings));
-  const idle = billIdle(idleProjection(resourceDays, extras, now, fixed.projected), idleBilledCloudflare(meterDays, now));
+  // Containers and Workers AI keep their own idle parts (idleProjection): the Cloudflare part leaves their lines out
+  const idle = billIdle(idleProjection(resourceDays, extras, now, fixed.projected), idleBilledCloudflare(meterDays, now, OWN_PART_METERS));
   // A fixed cost's day: its month's share for that one day, when it is active then
   const fixedDaily = (day: string) => fixedCostsDay(fixed.items, day);
   // A day with no resource of ours (account-wide Cloudflare cents) is drawn with production
@@ -748,7 +755,8 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
     .all<{ status: string; detail: string | null; finished_at: string | null }>()
     .catch(() => ({ results: [] }))).results ?? [];
   const lastRun = recentRuns.find((r) => analyticsFromRun(r).state !== 'refused') ?? null;
-  const nonCloudflareLinear = projectMonth(sumByDay([...extras.bunny, ...extras.containers, ...extras.ai, ...extras.resend]), now).linear;
+  // Containers and Workers AI are in billed.linear once their usage is collected per meter: their list-price days are then not added again
+  const nonCloudflareLinear = projectMonth(sumByDay([...extras.bunny, ...(hasContainerUsage(billed.usage.mtd) ? [] : extras.containers), ...(hasAiUsage(billed.usage.mtd) ? [] : extras.ai), ...extras.resend]), now).linear;
   return {
     budget,
     // Linear: the month so far scaled to the whole month; trailing: the last 7 full days carried forward (drives alerts)

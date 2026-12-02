@@ -10,7 +10,7 @@
  * invoice also carries the other projects' usage (Browser Run hours, for one, are not ours) and
  * runs on Cloudflare's billing cycle, not the calendar month used here.
  */
-import { billMonth, CF_METERS, CONTAINER_METERS, LOG_EVENTS_PER_REQUEST, type BillOptions, type CfBill, type CfMeterKey } from '@al-ummah/shared-types';
+import { billMonth, CF_METERS, CF_PRODUCT_METERS, CONTAINER_METERS, LOG_EVENTS_PER_REQUEST, type BillOptions, type CfBill, type CfMeterKey } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import type { D1Database } from './types';
 
@@ -185,6 +185,12 @@ export function productBilled(bill: CfBill, keys: readonly CfMeterKey[]): number
 /** True when the month's usage has container meters (container_usage_daily filled): the billed lines then replace the estimate. */
 export const hasContainerUsage = (u: MeterUsage) => CONTAINER_METERS.some((k) => (u[k] ?? 0) > 0);
 
+/** True when the month's usage has Workers AI Neurons: the billed line then replaces the list-price ai days. */
+export const hasAiUsage = (u: MeterUsage) => (u.workers_ai_neurons ?? 0) > 0;
+
+/** Lines that are budget parts of their own (containers, Workers AI) rather than the Cloudflare part. */
+export const OWN_PART_METERS: readonly CfMeterKey[] = [...CF_PRODUCT_METERS.containers, ...CF_PRODUCT_METERS.workers_ai];
+
 export interface CloudflareBilled {
   month: string;
   /** Month so far: usage, the invoice lines and the billed total after the included usage. */
@@ -200,13 +206,15 @@ export interface CloudflareBilled {
  * The idle month at billed rates: each meter at its quietest of the last 7 full days, times 30
  * (storage: the latest day's GB, a GB-month), through the same allowances as the invoice. The
  * per-resource idle figures are at list price; this is what the account would actually be billed.
+ * `exclude` leaves out meters whose idle floor is a part of its own (containers and Workers AI are
+ * the idle month's containers and ai parts, from their own days), so they are not counted twice.
  */
-export function idleBilledCloudflare(days: Map<string, MeterUsage>, now: Date): number {
+export function idleBilledCloudflare(days: Map<string, MeterUsage>, now: Date, exclude: readonly CfMeterKey[] = []): number {
   const today = now.toISOString().slice(0, 10);
   const full = [...days.keys()].filter((d) => d < today).sort().slice(-7);
   if (!full.length) return 0;
   const usage: MeterUsage = {};
-  const keys = new Set(full.flatMap((d) => Object.keys(days.get(d)!) as CfMeterKey[]));
+  const keys = new Set(full.flatMap((d) => Object.keys(days.get(d)!) as CfMeterKey[]).filter((k) => !exclude.includes(k)));
   for (const k of keys) {
     usage[k] = STORAGE_METERS.includes(k) ? (days.get(full[full.length - 1]!)![k] ?? 0) : Math.min(...full.map((d) => days.get(d)![k] ?? 0)) * 30;
   }
@@ -271,8 +279,8 @@ export function billedCloudflare(days: Map<string, MeterUsage>, now: Date, cover
 // ---------------------------------------------------------------------------------------------
 
 export interface AccountUsage {
-  /** ok: the token reads billing; no_billing_read: it may not (Account > Billing > Read); unknown: never tried. */
-  access: 'ok' | 'no_billing_read' | 'unknown';
+  /** ok: the token reads billing; no_billing_read: it may not (Account > Billing > Read); unavailable: Cloudflare does not serve the endpoint to the account (404); unknown: never tried. */
+  access: 'ok' | 'no_billing_read' | 'unavailable' | 'unknown';
   /** When the collector last tried. */
   at: string | null;
   /** The month's usage of the whole account per meter, every project included. */
@@ -288,7 +296,7 @@ export async function loadAccountUsage(db: D1Database | undefined, month: string
   try {
     const state = await db.prepare("SELECT value FROM cost_settings WHERE key = 'account_usage'").first<{ value: string }>();
     const parsed = state ? (JSON.parse(state.value) as { access?: string; at?: string }) : null;
-    if (parsed?.access === 'ok' || parsed?.access === 'no_billing_read') out.access = parsed.access;
+    if (parsed?.access === 'ok' || parsed?.access === 'no_billing_read' || parsed?.access === 'unavailable') out.access = parsed.access;
     out.at = typeof parsed?.at === 'string' ? parsed.at : null;
     const rows = (await db
       .prepare('SELECT metric_name, meter, unit, SUM(quantity) AS quantity FROM cf_account_usage_daily WHERE day >= ? AND day < ? GROUP BY metric_id, metric_name, meter, unit')

@@ -133,8 +133,8 @@ export interface CostCloudflareLine {
 }
 
 export interface CostCloudflareAccount {
-  /** ok: the token reads billing; no_billing_read: it needs Account > Billing > Read; unknown: not tried yet. */
-  access: 'ok' | 'no_billing_read' | 'unknown';
+  /** ok: the token reads billing; no_billing_read: it needs Account > Billing > Read; unavailable: Cloudflare does not serve it to the account; unknown: not tried yet. */
+  access: 'ok' | 'no_billing_read' | 'unavailable' | 'unknown';
   at: string | null;
   /** Billed lines of other products on the account, as Cloudflare states them. */
   other: { name: string; quantity: number; unit: string | null }[];

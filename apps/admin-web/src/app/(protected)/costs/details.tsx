@@ -38,7 +38,8 @@ export function usage(line: Pick<CostCloudflareLine, 'key'>, value: number, t: T
   // Hours agree with their number in Arabic («١٠ ساعات»)
   if (k === 'browser_hours') return t('costs.cloudflare.hours', { count: Math.floor(value * 10) / 10 });
   if (k === 'workers_cpu_ms') return t('costs.cloudflare.cpuMs', { value: f.countNoun(value) });
-  return f.count(value);
+  // Operations and requests are whole: an account less our share can leave a fraction (779.1)
+  return f.count(Math.round(value));
 }
 
 /** The allowance as the Included column shows it: per day for Workers AI, else the month's. */
@@ -92,10 +93,11 @@ export function allowanceUse(line: CostCloudflareLine): AllowanceUse | null {
 function AccountCell({ line, t, f }: Common & { line: CostCloudflareLine }) {
   if (typeof line.account !== 'number') return <span className="text-fg-muted">—</span>;
   const gap = line.account - line.used;
-  const tiny = Math.abs(gap) <= Math.max(1e-6, line.account * 0.0005);
+  // A gap too small to show in the line's unit (0.0012 GB-month reads "0 GB-month") counts as none
+  const tiny = Math.abs(gap) <= Math.max(1e-6, line.account * 0.0005) || usage(line, Math.abs(gap), t, f) === usage(line, 0, t, f);
   return (
     <>
-      <span className="block tabular-nums text-fg">{usage(line, line.account, t, f)}</span>
+      <span className="block tabular-nums text-fg whitespace-nowrap">{usage(line, line.account, t, f)}</span>
       <span className="block text-xs text-fg-muted" data-testid="costs-cf-gap">
         {tiny ? t('costs.cloudflare.gapNone') : gap > 0 ? t('costs.cloudflare.gapOthers', { value: usage(line, gap, t, f) }) : t('costs.cloudflare.gapAbove', { value: usage(line, -gap, t, f) })}
       </span>
@@ -110,14 +112,17 @@ function IncludedCell({ line, t, f, align = 'end' }: Common & { line: CostCloudf
   const over = use ? use.share > 1 : false;
   return (
     <>
-      <span className="block tabular-nums text-fg-muted">{allowance(line, t, f)}</span>
+      <span className="block tabular-nums text-fg-muted whitespace-nowrap">{allowance(line, t, f)}</span>
       {/* How much of the allowance is used: past it, the meter bills */}
       <span className={`cost-bar-track mt-1 block h-1 w-20 overflow-hidden ${align === 'end' ? 'ms-auto' : ''}`} aria-hidden="true">
         <span className="block h-full" style={{ width: `${past * 100}%`, background: over ? 'var(--danger-fg)' : past >= 0.8 ? 'var(--warning-fg)' : 'var(--success-fg)' }} />
       </span>
       {use && (
         <span className={`mt-0.5 block text-xs tabular-nums ${over ? 'text-danger-fg' : use.share >= 0.8 ? 'text-warning-fg' : 'text-fg-muted'}`} data-testid="costs-cf-allowance" data-basis={use.basis}>
-          {t(use.basis === 'account' ? 'costs.cloudflare.usedShareAccount' : 'costs.cloudflare.usedShareOurs', { value: f.percent(Math.floor(use.share * 1000) / 1000) })}
+          {/* Past the allowance a percentage reads badly (7,455% used), so it says how many times over */}
+          {over
+            ? t(use.basis === 'account' ? 'costs.cloudflare.overShareAccount' : 'costs.cloudflare.overShareOurs', { value: f.gb(Math.floor(use.share * 10) / 10) })
+            : t(use.basis === 'account' ? 'costs.cloudflare.usedShareAccount' : 'costs.cloudflare.usedShareOurs', { value: f.percent(Math.floor(use.share * 1000) / 1000) })}
         </span>
       )}
     </>
@@ -137,7 +142,7 @@ function AccountNotice({ d, t, f }: Common & { d: CostsDashboard }) {
   }
   return (
     <p className="cost-note mt-2 px-4 py-3 text-sm text-fg" data-tone="warning" data-testid="costs-cf-account" data-access={access}>
-      {t(access === 'no_billing_read' ? 'costs.cloudflare.accountNoAccess' : 'costs.cloudflare.accountUnknown')}
+      {t(access === 'no_billing_read' ? 'costs.cloudflare.accountNoAccess' : access === 'unavailable' ? 'costs.cloudflare.accountUnavailable' : 'costs.cloudflare.accountUnknown')}
     </p>
   );
 }
@@ -230,8 +235,11 @@ export function CloudflarePanel({ d, t, f }: Common & { d: CostsDashboard }) {
               <th scope="col" className={`${th} text-end`}>{t('costs.cloudflare.account')}</th>
               <th scope="col" className={`${th} text-end`}>{t('costs.cloudflare.included')}</th>
               <th scope="col" className={`${th} text-end`}>{t('costs.cloudflare.list')}</th>
-              <th scope="col" className={`${th} text-end`}>{t('costs.cloudflare.billed')}</th>
-              <th scope="col" className={`${th} text-end`}>{t('costs.cloudflare.projected')}</th>
+              {/* Billed with the month-end figure under it: seven columns did not fit in Arabic at 1280 */}
+              <th scope="col" className={`${th} text-end`}>
+                <span className="block">{t('costs.cloudflare.billed')}</span>
+                <span className="block text-xs font-normal">{t('costs.cloudflare.projected')}</span>
+              </th>
             </tr>
           </thead>
           {groups.map((g) => (
@@ -239,7 +247,6 @@ export function CloudflarePanel({ d, t, f }: Common & { d: CostsDashboard }) {
               <tr className="border-t border-border">
                 <th scope="colgroup" colSpan={5} className="px-3 pt-4 pb-1 text-start text-xs font-semibold tracking-wide text-fg-muted uppercase"><bdi>{groupName(g.group)}</bdi></th>
                 <td className="px-3 pt-4 pb-1 text-end text-xs font-semibold tabular-nums text-fg-muted">{f.usd(g.cost)}</td>
-                <td />
               </tr>
               {g.lines.map((l) => {
                 const note = lineNote(l, t, f);
@@ -249,12 +256,14 @@ export function CloudflarePanel({ d, t, f }: Common & { d: CostsDashboard }) {
                       <span className="block font-medium text-fg"><bdi>{t(`costs.cloudflare.meters.${l.key}`)}</bdi></span>
                       {note && <span className="block max-w-sm text-xs text-balance text-fg-muted">{note}</span>}
                     </th>
-                    <td className="px-3 py-2.5 text-end tabular-nums text-fg">{usage(l, l.used, t, f)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums text-fg whitespace-nowrap">{usage(l, l.used, t, f)}</td>
                     <td className="px-3 py-2.5 text-end"><AccountCell line={l} t={t} f={f} /></td>
                     <td className="px-3 py-2.5 text-end"><IncludedCell line={l} t={t} f={f} /></td>
-                    <td className="px-3 py-2.5 text-end tabular-nums text-fg-muted">{f.usd(l.listCost)}</td>
-                    <td className="px-3 py-2.5 text-end font-medium tabular-nums text-fg">{f.usd(l.cost)}</td>
-                    <td className="px-3 py-2.5 text-end tabular-nums text-fg-muted">{f.usd(l.projectedCost)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg-muted">{f.usd(l.listCost)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap">
+                      <span className="block font-medium text-fg">{f.usd(l.cost)}</span>
+                      <span className="block text-xs text-fg-muted" data-testid="costs-cf-line-projected">{f.usd(l.projectedCost)}</span>
+                    </td>
                   </tr>
                 );
               })}
@@ -332,35 +341,36 @@ export function ContainersPanel({ d, t, f }: Common & { d: CostsDashboard }) {
             ))}
           </ul>
           <div className="relative -mx-3 mt-4 hidden overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:block" tabIndex={0} role="region" aria-label={t('costs.containers.title')}>
-            <table className="w-full min-w-[52rem] text-sm" data-testid="costs-containers-table">
+            <table className="w-full min-w-[44rem] text-sm" data-testid="costs-containers-table">
               <caption className="sr-only">{t('costs.containers.title')}</caption>
               <thead>
-                <tr className="text-fg-muted">
+                <tr className="align-bottom text-fg-muted">
                   <th scope="col" className={`${th} text-start`}>{t('costs.containers.app')}</th>
-                  <th scope="col" className={`${th} text-start`}>{t('costs.drivers.env')}</th>
-                  <th scope="col" className={`${th} text-end`}>{t('costs.containers.cpu')}</th>
-                  <th scope="col" className={`${th} text-end`}>{t('costs.containers.memory')}</th>
-                  <th scope="col" className={`${th} text-end`}>{t('costs.containers.disk')}</th>
-                  <th scope="col" className={`${th} text-end`}>{t('costs.containers.egressNaEu')}</th>
-                  <th scope="col" className={`${th} text-end`}>{t('costs.containers.egressElsewhere')}</th>
+                  <th scope="col" className={`${th} text-end`}>{t('costs.containers.cpu')}<span className="block text-xs font-normal">{t('costs.containers.unitCpu')}</span></th>
+                  <th scope="col" className={`${th} text-end`}>{t('costs.containers.memory')}<span className="block text-xs font-normal">{t('costs.containers.unitMemory')}</span></th>
+                  <th scope="col" className={`${th} text-end`}>{t('costs.containers.disk')}<span className="block text-xs font-normal">{t('costs.containers.unitDisk')}</span></th>
+                  <th scope="col" className="px-3 py-2 align-bottom text-end font-medium">{t('costs.containers.egressNaEu')}<span className="block text-xs font-normal">{t('costs.containers.unitEgress')}</span></th>
+                  <th scope="col" className="px-3 py-2 align-bottom text-end font-medium">{t('costs.containers.egressElsewhere')}<span className="block text-xs font-normal">{t('costs.containers.unitEgress')}</span></th>
                   <th scope="col" className={`${th} text-end`}>{t('costs.cloudflare.list')}</th>
                 </tr>
               </thead>
               <tbody>
                 {apps.map((a) => (
                   <tr key={a.app} className="border-t border-border" data-testid="costs-container-row" data-env={a.env}>
-                    <th scope="row" className="w-full max-w-0 px-3 py-2.5 text-start font-normal text-fg"><TruncatedName name={a.app} /></th>
-                    <td className="px-3 py-2.5">
-                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-fg-muted">
+                    {/* The environment under the name: one column fewer, so the table fits in Arabic */}
+                    <th scope="row" className="w-full min-w-[10rem] max-w-0 px-3 py-2.5 text-start font-normal text-fg">
+                      <TruncatedName name={a.app} />
+                      <span className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-xs text-fg-muted">
                         <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: TREND_COLOR[a.env] }} />
                         {t(`costs.envs.${a.env}`)}
                       </span>
-                    </td>
-                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{usage({ key: 'containers_vcpu_s' }, a.vcpuS, t, f)}</td>
-                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{usage({ key: 'containers_memory_gib_s' }, a.memoryGibS, t, f)}</td>
-                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{usage({ key: 'containers_disk_gb_s' }, a.diskGbS, t, f)}</td>
-                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{gb(a.egressGb.na_eu)}</td>
-                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{gb(egressElsewhere(a))}</td>
+                    </th>
+                    {/* Numbers only: the unit is in the column's header */}
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{f.countNoun(a.vcpuS)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{f.countNoun(a.memoryGibS)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{f.countNoun(a.diskGbS)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{f.gb(a.egressGb.na_eu)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{f.gb(egressElsewhere(a))}</td>
                     <td className="px-3 py-2.5 text-end font-medium tabular-nums whitespace-nowrap text-fg">{f.usd(a.listUsd)}</td>
                   </tr>
                 ))}
