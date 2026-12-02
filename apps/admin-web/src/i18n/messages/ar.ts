@@ -187,6 +187,7 @@ const ar: Messages = {
     signOut: 'تسجيل الخروج',
     signOutOf: 'تسجيل الخروج من {name}',
     signOutAll: 'تسجيل الخروج من جميع الحسابات',
+    signOutMaintenance: 'نُجري أعمال صيانة حاليًا؛ يُرجى المحاولة لتسجيل الخروج مجددًا بعد بضع دقائق.',
   },
   login: {
     tryAgain: 'حاول مرة أخرى',

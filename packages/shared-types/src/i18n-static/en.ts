@@ -1496,6 +1496,7 @@ export const EN_TRANSLATIONS: AppTranslations = {
     failedToCreate: 'Failed to create. Please try again.',
     failedToSwitch: 'Failed to switch. Please try again.',
     failedToProcess: 'Failed to process. Please try again.',
+    signOutMaintenance: 'We’re doing maintenance; try signing out again in a few minutes.',
     invalidFile: 'Invalid file type.',
     fileTooLarge: 'File is too large.',
     reportReasonRequired: 'Please select a reason for reporting this content.',

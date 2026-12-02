@@ -1585,6 +1585,7 @@ export interface AppTranslations {
     failedToCreate: string;
     failedToSwitch: string;
     failedToProcess: string;
+    signOutMaintenance: string;
     invalidFile: string;
     fileTooLarge: string;
     reportReasonRequired: string;

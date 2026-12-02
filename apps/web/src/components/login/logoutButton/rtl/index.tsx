@@ -1,21 +1,45 @@
-import React from "react";
+'use client';
+
+import React, { useState } from "react";
 import { logout } from "@/lib/actions";
+import { AR_TRANSLATIONS } from "@al-ummah/shared-types";
 
 interface LogoutWrapperProps {
     locale?: string;
 }
 
 const LogoutWrapper: React.FC<LogoutWrapperProps> = ({ locale = 'ar' }) => {
-    const logoutWithLocale = logout.bind(null, locale);
+    const [maintenanceError, setMaintenanceError] = useState<string | null>(null);
+    const [pending, setPending] = useState(false);
+
+    const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        setMaintenanceError(null);
+        setPending(true);
+        try {
+            const result = await logout(locale);
+            if (result?.maintenance) {
+                setMaintenanceError(AR_TRANSLATIONS.errors.signOutMaintenance);
+            }
+        } finally {
+            setPending(false);
+        }
+    };
 
     return (
-        <form action={logoutWithLocale}>
+        <form onSubmit={handleSubmit}>
             <button
                 type="submit"
-                className="bg-blue-500 text-white px-4 py-2 rounded"
+                disabled={pending}
+                className="bg-blue-500 text-white px-4 py-2 rounded disabled:opacity-60"
             >
                 <span>تأكيد</span>
             </button>
+            {maintenanceError && (
+                <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
+                    {maintenanceError}
+                </p>
+            )}
         </form>
     );
 };

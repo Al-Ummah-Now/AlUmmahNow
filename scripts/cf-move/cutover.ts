@@ -17,6 +17,7 @@ export const phases = [
 type Phase = typeof phases[number];
 type State = {
   identity: string;
+  env?: Environment;
   completed: Partial<Record<Phase, string>>;
 };
 export const cutoverHooks = [
@@ -49,7 +50,7 @@ export function loadHooks(repo: string, needed: readonly Hook[], base: NodeJS.Pr
   };
 }
 
-export async function runCutover(directory: string, identity: string, tasks: Record<Phase, () => Promise<void | 'paused'>>) {
+export async function runCutover(directory: string, identity: string, tasks: Record<Phase, () => Promise<void | 'paused'>>, env?: Environment) {
   const path = join(directory, 'cutover.json');
   const lockPath = join(directory, 'cutover.lock');
   mkdirSync(directory, {recursive: true, mode: 0o700});
@@ -62,7 +63,8 @@ export async function runCutover(directory: string, identity: string, tasks: Rec
   const log = (phase: Phase, event: string) => appendFileSync(join(directory, 'cutover.jsonl'),
     JSON.stringify({time: new Date().toISOString(), phase, event}) + '\n', {mode: 0o600});
   try {
-    const state = existsSync(path) ? readJson<State>(path) : {identity, completed: {}};
+    const state = existsSync(path) ? readJson<State>(path) : {identity, ...(env ? {env} : {}), completed: {}};
+    if (env && !state.env) state.env = env;
     if (state.identity !== identity) throw new Error('Cutover state belongs to another account pair or inventory');
     let gap = false;
     for (const phase of phases) {
@@ -285,10 +287,17 @@ export const rehearsalMarker = (directory: string) => join(directory, 'qa', 'reh
 export const freezeMarker = (directory: string, selected: Environment) => join(directory, selected, 'freezing.json');
 
 export function assertThawEligible(directory: string, selected: Environment): void {
+  const cutoverPath = join(directory, 'cutover.json');
+  let cutoverMatchesEnv = false;
+  if (existsSync(cutoverPath)) {
+    const state = readJson<Partial<State>>(cutoverPath);
+    // Account-wide cutover runs under MOVE_ENV=prod (recorded as state.env), never authorizing unrelated envs.
+    cutoverMatchesEnv = selected === (state.env ?? 'prod');
+  }
   const hasMarker =
     existsSync(join(directory, selected, 'frozen.json'))
     || existsSync(freezeMarker(directory, selected))
-    || existsSync(join(directory, 'cutover.json'));
+    || cutoverMatchesEnv;
   if (!hasMarker) {
     throw new Error(`Refusing to thaw ${selected}: no frozen.json, freezing.json, or cutover.json marker found.`);
   }

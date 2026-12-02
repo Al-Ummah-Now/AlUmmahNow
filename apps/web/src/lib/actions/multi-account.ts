@@ -183,13 +183,17 @@ export async function switchUserAccount(userId: string, currentPath?: string): P
 /**
  * Remove a user account from the session
  */
-export async function removeUserAccount(userId: string): Promise<void> {
+export async function removeUserAccount(userId: string): Promise<{ maintenance?: boolean }> {
   try {
-    await SessionManager.removeAccount(userId);
+    const removed = await SessionManager.removeAccount(userId);
+    if (removed === false) {
+      return { maintenance: true };
+    }
 
     // Revalidate all paths to refresh the UI
     revalidatePath('/');
     revalidatePath('/[locale]', 'layout');
+    return {};
   } catch (error) {
     logger.error('[removeUserAccount] Error:', error);
     throw new Error('Failed to remove account');
@@ -324,6 +328,7 @@ export interface SignOutResult {
    * accounts are still signed in here and the page only needs a refresh.
    */
   signOutUrl: string | null;
+  maintenance?: boolean;
 }
 
 /** Single sign-out URL back to this app's home page in `locale`. */
@@ -345,7 +350,9 @@ export async function logoutCurrentAccount(locale: string = 'en'): Promise<SignO
   try {
     const session = await SessionManager.getActiveSession();
     if (session) {
-      await SessionManager.removeAccount(session.userId);
+      if ((await SessionManager.removeAccount(session.userId)) === false) {
+        return { signOutUrl: null, maintenance: true };
+      }
     }
 
     const remainingAccounts = await SessionManager.getAllSessions();
@@ -365,7 +372,9 @@ export async function logoutCurrentAccount(locale: string = 'en'): Promise<SignO
  */
 export async function logoutAllAccounts(locale: string = 'en'): Promise<SignOutResult> {
   try {
-    await SessionManager.clearAllSessions();
+    if ((await SessionManager.clearAllSessions()) === false) {
+      return { signOutUrl: null, maintenance: true };
+    }
   } catch (error) {
     // The front-channel step (/api/auth/logout) clears the cookies anyway
     logger.error('[logoutAllAccounts] Error:', error);
