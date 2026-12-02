@@ -17,6 +17,7 @@ import {
   listGroupCauses,
   listGroupItemsPage,
   listNeedsActionCauses,
+  openActionCount,
   openCauseCount,
   pruneErrorData,
   releaseStuckRetries,
@@ -537,6 +538,8 @@ describe('quiet groups', () => {
     await scheduleInviteSyncs({ REPORTS_DB: spyDb, AUTH_REQUESTS_QUEUE: queue as never }, NOW.getTime());
     await listErrorQueue(spyDb, undefined, { tab: 'action', limit: 50, offset: 0 });
     await listErrorGroups(spyDb, { limit: 50, offset: 0 }, NOW);
+    await openActionCount(spyDb, false);
+    await errorCounts(spyDb, false, NOW);
     await pruneErrorData(spyDb, NOW);
 
     const explainPlans = async (substr: string) => {
@@ -571,6 +574,12 @@ describe('quiet groups', () => {
     for (const plan of await explainPlans('ORDER BY g.last_seen DESC LIMIT ? OFFSET ?')) {
       assert.match(plan, /idx_error_groups_last_seen/);
       assert.doesNotMatch(plan, /TEMP B-TREE FOR ORDER BY/);
+    }
+    for (const plan of await explainPlans('SELECT COALESCE(SUM(a.cnt), 0) AS n')) {
+      assert.doesNotMatch(plan, /idx_error_groups_test_status|AUTOMATIC COVERING INDEX/);
+    }
+    for (const plan of await explainPlans('FROM error_groups g WHERE g.test = 0')) {
+      assert.doesNotMatch(plan, /idx_error_groups_test_status|AUTOMATIC COVERING INDEX/);
     }
     for (const plan of await explainPlans('DELETE FROM error_diagnostics')) {
       assert.doesNotMatch(plan, bareTableScan('error_diagnostics'));
