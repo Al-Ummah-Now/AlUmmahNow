@@ -976,6 +976,18 @@ describe('translators', () => {
     expect(subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!.cues[1]!.segments[0]).toEqual({ type: 'speech', text: 'Allah the Exalted said' });
   });
 
+  it('fixture answers pass the quality check, long titles included (no repetition loop)', async () => {
+    const items = [
+      { id: 't', text: 'Tafsir of Al-Ikhlas e2e-run-7f3k2 mk9x1a2b', quran: [] },
+      { id: 's', text: 'Hi', quran: [] },
+      { id: 'l', text: 'The sheikh explained the meaning of sincerity in worship and how it shapes every deed of a believer', quran: [] },
+    ];
+    for (const to of ['ar', 'en', 'fr']) {
+      const answer = await new FixtureTranslator().translate({ items, context: [] }, 'en', to, {} as never, 'fixture', []);
+      expect(checkTranslatedBatch(items, answer, to)).toMatchObject({ ok: true });
+    }
+  });
+
   it('fixture mode never reaches a model; DeepL without a key is Workers AI', async () => {
     expect((await translatorFor({ TRANSLATION_PROVIDER: 'fixture' }, 'deepl')).provider).toBe('fixture');
     await expect(translatorFor({ AI: { run: jest.fn() } }, 'deepl')).rejects.toThrow(/Refusing/);
