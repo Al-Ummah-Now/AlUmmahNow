@@ -576,6 +576,7 @@ describe('home rails', () => {
 		const stored = JSON.parse(env.videos.store.get(hiddenId));
 		env.videos.store.set(hiddenId, JSON.stringify({ ...stored, isPublic: false }));
 		let d1Attempts = 0;
+		const origBatch = search.batch?.bind(search);
 		search.batch = (async () => {
 			d1Attempts++;
 			throw new Error('D1_ERROR: D1 DB is overloaded.');
@@ -599,22 +600,129 @@ describe('home rails', () => {
 		assert.ok(secondBody.data.rails.length > 0);
 		assert.ok(secondBody.data.rails.every((r: any) => r.data.every((v: any) => v.id !== hiddenId)));
 
-		// Also verify unmigrated tables return no-store on empty body, and L1 hit on 60s stale preserves max-age=60
+		// Unmigrated tables (with working search.batch, not overloaded) return no-store on empty body
 		resetHomeCacheForTests();
 		cache.clear();
+		search.batch = origBatch;
 		search.db.exec('DROP TABLE discovery_rails');
 		const unmigrated = await app.request('/api/discovery/home?limit=4&language=en', {}, { ...env, global_settings: new MemoryBucket() });
 		assert.equal(unmigrated.status, 200);
 		assert.equal(unmigrated.headers.get('Cache-Control'), 'no-store');
+		assert.deepEqual(((await unmigrated.json()) as any).data.rails, []);
+	});
 
-		cache.set(
-			'http://localhost/__edge-cache/discovery-home-stale/en/4',
-			new Response(JSON.stringify(seedBody), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' } }),
+	it('revalidates stale edge body when snapshot is unreadable during D1 overload/backoff, drops private items, and returns remaining TTL', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { search, env } = await library(40);
+		env.global_settings = new MemoryBucket();
+		await runDiscoveryRank(env, Date.now());
+
+		const cache = new Map<string, Response>();
+		const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+		Object.defineProperty(globalThis, 'caches', {
+			configurable: true,
+			value: {
+				default: {
+					match: async (key: string) => cache.get(key)?.clone(),
+					put: async (key: string, value: Response) => {
+						cache.set(key, value);
+					},
+				},
+			},
+		});
+		t.after(() => {
+			if (previousCaches) Object.defineProperty(globalThis, 'caches', previousCaches);
+			else Reflect.deleteProperty(globalThis, 'caches');
+		});
+
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const seedRes = await app.request('/api/discovery/home?limit=4&language=en', {}, env);
+		const seedBody = (await seedRes.json()) as any;
+		const hiddenId = seedBody.data.rails[0].data[0].id as string;
+
+		// 1) When stale edge body is still 100% public & snapshot unreadable (e.g. R2 throw) during D1 overload:
+		// stale is revalidated cleanly -> public max-age=60, and L1 hit returns remaining TTL (<= 60)
+		resetHomeCacheForTests();
+		for (const key of [...cache.keys()]) {
+			if (key.includes('/discovery-home/') || key.includes('/discovery-home-video/')) cache.delete(key);
+		}
+		search.batch = (async () => {
+			throw new Error('D1_ERROR: D1 DB is overloaded.');
+		}) as any;
+		const failingSettings = {
+			get: async () => {
+				throw new Error('R2 read failed');
+			},
+		};
+		const cold1 = await app.request('/api/discovery/home?limit=4&language=en', {}, { ...env, global_settings: failingSettings as never });
+		assert.equal(cold1.status, 200);
+		assert.equal(cold1.headers.get('Cache-Control'), 'public, max-age=60');
+		const cold2 = await app.request('/api/discovery/home?limit=4&language=en', {}, { ...env, global_settings: failingSettings as never });
+		assert.equal(cold2.status, 200);
+		assert.match(cold2.headers.get('Cache-Control') ?? '', /^public, max-age=(?:[1-5]?\d|60)$/);
+
+		// 2) Now make hiddenId private, expire L1 + video cache, corrupt snapshot (unreadable v !== 1):
+		// respondD1Failure revalidates the stale edge body, drops hiddenId, and returns no-store (never caching the partial stale)
+		resetHomeCacheForTests();
+		for (const key of [...cache.keys()]) {
+			if (key.includes('/discovery-home/') || key.includes('/discovery-home-video/')) cache.delete(key);
+		}
+		const stored = JSON.parse(env.videos.store.get(hiddenId));
+		env.videos.store.set(hiddenId, JSON.stringify({ ...stored, isPublic: false }));
+		env.global_settings.store.set(HOME_SNAPSHOT_KEY, JSON.stringify({ v: 999, generatedAt: Date.now(), order: [], rails: [] }));
+
+		const backoffRes = await app.request('/api/discovery/home?limit=4&language=en', {}, env);
+		assert.equal(backoffRes.status, 200);
+		assert.equal(backoffRes.headers.get('Cache-Control'), 'no-store');
+		const backoffBody = (await backoffRes.json()) as any;
+		assert.ok(backoffBody.data.rails.length > 0);
+		assert.ok(backoffBody.data.rails.every((r: any) => r.data.every((v: any) => v.id !== hiddenId)));
+	});
+
+	it('revalidates fallback category rails before displaying them when an earlier category drops', async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { env } = await library(60);
+		env.global_settings = new MemoryBucket();
+
+		// Build a fresh snapshot with 6 distinct category rails (A..F), each with 5 non-overlapping videos
+		const cats = ['catA', 'catB', 'catC', 'catD', 'catE', 'catF'];
+		const snapRails = cats.map((cat, idx) => ({
+			key: 'categories' as const,
+			rail: 'top' as const,
+			scope: `cat:${cat}`,
+			category: cat,
+			categoryLabel: { en: cat, ar: `${cat}-ar` },
+			meta: { rail: 'top' as const, scope: `cat:${cat}`, mode: 'top' as const, label: 'top' as const, items: 5, signalItems: 0, computedAt: new Date().toISOString() },
+			entries: Array.from({ length: 5 }, (_, j) => {
+				const vId = `v${String(idx * 5 + j).padStart(3, '0')}`;
+				const v = JSON.parse(env.videos.store.get(vId));
+				return { video: v, position: j + 1, reason: 'prior' as const, score: 10 - j };
+			}),
+		}));
+		env.global_settings.store.set(
+			HOME_SNAPSHOT_KEY,
+			JSON.stringify({ v: 1, generatedAt: Date.now(), order: ['categories'], rails: snapRails }),
 		);
-		const coldBackoff1 = await app.request('/api/discovery/home?limit=4&language=en', {}, { ...env, global_settings: undefined });
-		assert.equal(coldBackoff1.headers.get('Cache-Control'), 'public, max-age=60');
-		const coldBackoff2 = await app.request('/api/discovery/home?limit=4&language=en', {}, { ...env, global_settings: undefined });
-		assert.equal(coldBackoff2.headers.get('Cache-Control'), 'public, max-age=60');
+
+		// Make all of catC private so catE slides into the 4th displayed slot, AND make 1 item of catE private
+		for (let j = 0; j < 5; j++) {
+			const id = `v${String(2 * 5 + j).padStart(3, '0')}`;
+			env.videos.store.set(id, JSON.stringify({ ...JSON.parse(env.videos.store.get(id)), isPublic: false }));
+		}
+		const privateInE = 'v020';
+		env.videos.store.set(privateInE, JSON.stringify({ ...JSON.parse(env.videos.store.get(privateInE)), isPublic: false }));
+
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const res = await app.request('/api/discovery/home?limit=4&language=en', {}, env);
+		assert.equal(res.status, 200);
+		assert.match(res.headers.get('Cache-Control') ?? '', /^public, max-age=60$/);
+		const body = (await res.json()) as any;
+		assert.deepEqual(body.data.rails.map((r: any) => r.category), ['catA', 'catB', 'catD', 'catE']);
+		const railE = body.data.rails.find((r: any) => r.category === 'catE');
+		assert.equal(railE.data.length, 4);
+		assert.ok(railE.data.every((v: any) => v.id !== privateInE));
 	});
 
 	it('sets rail cursor to last displayed position instead of snapshot fetch limit', async (t) => {
