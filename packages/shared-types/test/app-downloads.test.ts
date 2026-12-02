@@ -71,6 +71,16 @@ describe('app-downloads shared helpers', () => {
       prerelease: true,
       labelKey: 'preview',
     });
+    assert.deepEqual(resolveDownloadChannel('stable', '0.1.0-foo.preview.2'), {
+      channel: 'stable',
+      prerelease: true,
+      labelKey: 'preview',
+    });
+    assert.deepEqual(resolveDownloadChannel('stable', '1.2.3-preview1'), {
+      channel: 'stable',
+      prerelease: true,
+      labelKey: 'beta',
+    });
     assert.deepEqual(resolveDownloadChannel('beta', '1.2.0'), {
       channel: 'beta',
       prerelease: true,
