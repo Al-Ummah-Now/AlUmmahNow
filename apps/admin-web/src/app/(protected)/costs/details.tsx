@@ -119,8 +119,9 @@ function IncludedCell({ line, t, f, align = 'end' }: Common & { line: CostCloudf
       </span>
       {use && (
         <span className={`mt-0.5 block text-xs tabular-nums ${over ? 'text-danger-fg' : use.share >= 0.8 ? 'text-warning-fg' : 'text-fg-muted'}`} data-testid="costs-cf-allowance" data-basis={use.basis}>
-          {/* Past the allowance a percentage reads badly (7,455% used), so it says how many times over */}
-          {over
+          {/* Far past the allowance a percentage reads badly (7,455% used), so it says how many times over;
+              just past it, "1× the included amount" would hide that it bills, so it stays a percentage */}
+          {use.share >= 1.5
             ? t(use.basis === 'account' ? 'costs.cloudflare.overShareAccount' : 'costs.cloudflare.overShareOurs', { value: f.gb(Math.floor(use.share * 10) / 10) })
             : t(use.basis === 'account' ? 'costs.cloudflare.usedShareAccount' : 'costs.cloudflare.usedShareOurs', { value: f.percent(Math.floor(use.share * 1000) / 1000) })}
         </span>
@@ -322,13 +323,14 @@ export function ContainersPanel({ d, t, f }: Common & { d: CostsDashboard }) {
           <ul className="mt-4 space-y-3 sm:hidden" data-testid="costs-containers-cards">
             {apps.map((a) => (
               <li key={a.app} className="cost-tile p-3 text-sm" data-testid="costs-container-card" data-env={a.env}>
-                <p className="flex min-w-0 items-baseline justify-between gap-2 font-medium text-fg">
-                  <span className="min-w-0"><TruncatedName name={a.app} /></span>
-                  <span className="shrink-0 tabular-nums">{f.usd(a.listUsd)}</span>
-                </p>
-                <p className="mt-1 inline-flex items-center gap-1.5 text-fg-muted">
-                  <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: TREND_COLOR[a.env] }} />
-                  {t(`costs.envs.${a.env}`)}
+                {/* The name has the card's whole width (the three apps differ only at the end); env and price under it */}
+                <p className="min-w-0 font-medium text-fg"><TruncatedName name={a.app} /></p>
+                <p className="mt-1 flex items-baseline justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-fg-muted">
+                    <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: TREND_COLOR[a.env] }} />
+                    {t(`costs.envs.${a.env}`)}
+                  </span>
+                  <span className="shrink-0 font-medium tabular-nums text-fg">{f.usd(a.listUsd)}</span>
                 </p>
                 <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
                   <div><dt className="text-fg-muted">{t('costs.containers.cpu')}</dt><dd className="tabular-nums text-fg">{usage({ key: 'containers_vcpu_s' }, a.vcpuS, t, f)}</dd></div>
@@ -349,8 +351,8 @@ export function ContainersPanel({ d, t, f }: Common & { d: CostsDashboard }) {
                   <th scope="col" className={`${th} text-end`}>{t('costs.containers.cpu')}<span className="block text-xs font-normal">{t('costs.containers.unitCpu')}</span></th>
                   <th scope="col" className={`${th} text-end`}>{t('costs.containers.memory')}<span className="block text-xs font-normal">{t('costs.containers.unitMemory')}</span></th>
                   <th scope="col" className={`${th} text-end`}>{t('costs.containers.disk')}<span className="block text-xs font-normal">{t('costs.containers.unitDisk')}</span></th>
-                  <th scope="col" className="px-3 py-2 align-bottom text-end font-medium">{t('costs.containers.egressNaEu')}<span className="block text-xs font-normal">{t('costs.containers.unitEgress')}</span></th>
-                  <th scope="col" className="px-3 py-2 align-bottom text-end font-medium">{t('costs.containers.egressElsewhere')}<span className="block text-xs font-normal">{t('costs.containers.unitEgress')}</span></th>
+                  <th scope="col" className="min-w-[8rem] px-3 py-2 align-bottom text-end font-medium">{t('costs.containers.egressNaEu')}<span className="block text-xs font-normal">{t('costs.containers.unitEgress')}</span></th>
+                  <th scope="col" className="min-w-[8rem] px-3 py-2 align-bottom text-end font-medium">{t('costs.containers.egressElsewhere')}<span className="block text-xs font-normal">{t('costs.containers.unitEgress')}</span></th>
                   <th scope="col" className={`${th} text-end`}>{t('costs.cloudflare.list')}</th>
                 </tr>
               </thead>

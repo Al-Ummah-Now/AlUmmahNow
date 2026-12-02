@@ -206,20 +206,20 @@ export interface CloudflareBilled {
  * The idle month at billed rates: each meter at its quietest of the last 7 full days, times 30
  * (storage: the latest day's GB, a GB-month), through the same allowances as the invoice. The
  * per-resource idle figures are at list price; this is what the account would actually be billed.
- * `exclude` leaves out meters whose idle floor is a part of its own (containers and Workers AI are
- * the idle month's containers and ai parts, from their own days), so they are not counted twice.
+ * `include` picks the meters: the Cloudflare part leaves out containers and Workers AI, which are
+ * the idle month's containers and ai parts (billed the same way), so nothing is counted twice.
  */
-export function idleBilledCloudflare(days: Map<string, MeterUsage>, now: Date, exclude: readonly CfMeterKey[] = []): number {
+export function idleBilledCloudflare(days: Map<string, MeterUsage>, now: Date, include: (key: CfMeterKey) => boolean = () => true): number {
   const today = now.toISOString().slice(0, 10);
   const full = [...days.keys()].filter((d) => d < today).sort().slice(-7);
   if (!full.length) return 0;
   const usage: MeterUsage = {};
-  const keys = new Set(full.flatMap((d) => Object.keys(days.get(d)!) as CfMeterKey[]).filter((k) => !exclude.includes(k)));
+  const keys = new Set(full.flatMap((d) => Object.keys(days.get(d)!) as CfMeterKey[]).filter(include));
   for (const k of keys) {
     usage[k] = STORAGE_METERS.includes(k) ? (days.get(full[full.length - 1]!)![k] ?? 0) : Math.min(...full.map((d) => days.get(d)![k] ?? 0)) * 30;
   }
   // Per-day meters: the quietest day, every day of the month
-  return billMonth(usage, { daysInMonth: 30, daily: Object.fromEntries(PER_DAY_METERS.map((k) => [k, Array.from({ length: 30 }, () => Math.min(...full.map((d) => days.get(d)![k] ?? 0)))])) }).total;
+  return billMonth(usage, { daysInMonth: 30, daily: Object.fromEntries(PER_DAY_METERS.filter((k) => keys.has(k)).map((k) => [k, Array.from({ length: 30 }, () => Math.min(...full.map((d) => days.get(d)![k] ?? 0)))])) }).total;
 }
 
 /**

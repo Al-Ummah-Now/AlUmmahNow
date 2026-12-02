@@ -26,6 +26,7 @@ import {
   PLAN_BASE_USD,
   planMtd,
   billIdle,
+  billOwnIdle,
   costDrivers,
   costWindowStart,
   findSpikes,
@@ -535,6 +536,17 @@ export function resourceDayCents(resourceDays: ResourceDay[], lineCents: Map<CfM
 }
 
 /**
+ * Our container applications at list price, split so they add up to the Containers lines' list
+ * price to the cent (each app rounded on its own could be a cent off the product figure).
+ */
+export function appsAtLineCents<T extends { app: string; listUsd: number }>(apps: T[], lines: { key: string; listCost: number }[]): T[] {
+  const total = Math.round(lines.filter((l) => (CF_PRODUCT_METERS.containers as readonly string[]).includes(l.key)).reduce((sum, l) => sum + l.listCost, 0) * 100);
+  if (!apps.length || total <= 0) return apps;
+  const cents = apportionCents(total, new Map(apps.map((a) => [a.app, a.listUsd])));
+  return apps.map((a) => ({ ...a, listUsd: (cents.get(a.app) ?? 0) / 100 }));
+}
+
+/**
  * Month to date per environment from the rows the page shows: each resource's share (resourceMtds)
  * plus Containers (per env when billing splits it, else production), and the account-wide products
  * (Bunny, Workers AI, Resend, the plan, fixed) under 'account'. Adds up to the products exactly.
@@ -735,8 +747,14 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
   // Each resource's month to date as shown: its product's total split over the product's resources
   const { rows, envDays } = resourceDayCents(resourceDays, dayCents, now);
   const spikes = findSpikes(resourceDays, now, spikeRuleOf(settings));
-  // Containers and Workers AI keep their own idle parts (idleProjection): the Cloudflare part leaves their lines out
-  const idle = billIdle(idleProjection(resourceDays, extras, now, fixed.projected), idleBilledCloudflare(meterDays, now, OWN_PART_METERS));
+  // The idle month at billed rates. Containers and Workers AI are parts of their own: the Cloudflare
+  // part leaves their lines out, and once their usage is collected per meter their parts are billed
+  // the same way (after the allowance), like their budget parts, not at list price
+  const ownPart = (k: CfMeterKey) => OWN_PART_METERS.includes(k);
+  const idle = billOwnIdle(billIdle(idleProjection(resourceDays, extras, now, fixed.projected), idleBilledCloudflare(meterDays, now, (k) => !ownPart(k))), {
+    containers: hasContainerUsage(billed.usage.mtd) ? idleBilledCloudflare(meterDays, now, (k) => (CF_PRODUCT_METERS.containers as readonly string[]).includes(k)) : undefined,
+    ai: hasAiUsage(billed.usage.mtd) ? idleBilledCloudflare(meterDays, now, (k) => (CF_PRODUCT_METERS.workers_ai as readonly string[]).includes(k)) : undefined,
+  });
   // A fixed cost's day: its month's share for that one day, when it is active then
   const fixedDaily = (day: string) => fixedCostsDay(fixed.items, day);
   // A day with no resource of ours (account-wide Cloudflare cents) is drawn with production
@@ -777,7 +795,7 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
       account: { access: account.access, at: account.at, other: account.other.slice(0, 20) },
     },
     // Our container applications this month, per env (list price; the billed lines are above)
-    containers: { apps: containerApps },
+    containers: { apps: appsAtLineCents(containerApps, cfLines) },
     fixed: { items: fixed.items, mtd: fixed.mtd, projected: fixed.projected },
     idle,
     drivers: costDrivers(resourceDays, idle, spikes, now, rows),

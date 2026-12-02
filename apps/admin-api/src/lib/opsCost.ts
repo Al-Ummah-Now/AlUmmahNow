@@ -222,6 +222,14 @@ export function idleProjection(
  * floors are list prices, so the account's included usage would otherwise be counted as cost and
  * the idle month could exceed the projected one. The per-env split keeps its list-price shares.
  */
+/** The idle month with the containers and Workers AI parts at billed rates, when they are collected per meter. */
+export function billOwnIdle(idle: IdleProjection, billed: { containers?: number; ai?: number }): IdleProjection {
+  const parts = { ...idle.parts };
+  if (billed.containers !== undefined) parts.containers = round2(billed.containers);
+  if (billed.ai !== undefined) parts.ai = round2(billed.ai);
+  return { ...idle, parts, monthlyUsd: round2(Object.values(parts).reduce((s, x) => s + x, 0)) };
+}
+
 /** Splits `totalCents` over `weights` by largest remainder: whole cents that add up exactly. */
 export function apportionCents(totalCents: number, weights: Map<string, number>): Map<string, number> {
   const out = new Map<string, number>();
