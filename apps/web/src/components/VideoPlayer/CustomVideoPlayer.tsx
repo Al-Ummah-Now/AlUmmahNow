@@ -1030,6 +1030,7 @@ export default function CustomVideoPlayer({
     loadedVideoIdRef.current = videoId;
     if (!newSrc) {
       pendingStartRef.current?.cancel();
+      isInitializingRef.current = false;
       disposeVideoPlayer(playerRef.current);
       playerRef.current = null;
       setPlayerReady(false);
