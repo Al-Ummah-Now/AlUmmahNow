@@ -228,7 +228,7 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
     { id: 'subscribers', href: '/newsletter/subscribers', label: 'newsletter.tabs.subscribers' },
   ],
   '/users': [
-    { id: 'users', href: '/users', label: 'subPages.users.users' },
+    { id: 'users', href: '/users', label: 'nav.users' },
     { id: 'invites', href: '/users/invites', label: 'subPages.users.invites', requires: (a) => a.invites !== false },
   ],
 };
@@ -313,9 +313,10 @@ export function breadcrumbs(pathname: string, items: NavItem[]): Crumb[] {
   // Not over an area named like its group ("Operations › Operations › Jobs")
   if (group.id !== 'overview' && !(group.id === 'operations' && item.href === '/operations')) crumbs.push({ label: group.label });
   crumbs.push(pathname === item.href ? { label: item.label } : { label: item.label, href: item.href });
-  // A split area: its tab comes last (on the area's own page too, so the crumb always names the tab)
+  // A split area: its tab comes last (on the area's own page too, so the crumb always names the tab,
+  // unless the tab carries the area's own label like People › Users)
   const tab = currentSubPage(item.href, pathname);
-  if (tab) crumbs.push({ label: tab.label });
+  if (tab && tab.label !== item.label) crumbs.push({ label: tab.label });
   return crumbs;
 }
 

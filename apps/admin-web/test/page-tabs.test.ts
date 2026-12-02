@@ -99,7 +99,7 @@ describe('breadcrumb and ⌘K', () => {
     assert.deepEqual(breadcrumbs('/analytics/playback', items), [{ label: 'nav.analytics', href: '/analytics' }, { label: 'subPages.analytics.playback' }]);
     assert.deepEqual(breadcrumbs('/operations/indices', items), [{ label: 'nav.operations', href: '/operations' }, { label: 'subPages.operations.indices' }]);
     assert.deepEqual(breadcrumbs('/newsletter/subscribers', items), [{ label: 'nav.groupSite' }, { label: 'nav.newsletter', href: '/newsletter' }, { label: 'newsletter.tabs.subscribers' }]);
-    assert.deepEqual(breadcrumbs('/users', items), [{ label: 'nav.groupPeople' }, { label: 'nav.users' }, { label: 'subPages.users.users' }]);
+    assert.deepEqual(breadcrumbs('/users', items), [{ label: 'nav.groupPeople' }, { label: 'nav.users' }]);
     assert.deepEqual(breadcrumbs('/users/invites', items), [{ label: 'nav.groupPeople' }, { label: 'nav.users', href: '/users' }, { label: 'subPages.users.invites' }]);
     assert.deepEqual(breadcrumbs('/users/invites/new', items), [{ label: 'nav.groupPeople' }, { label: 'nav.users', href: '/users' }, { label: 'subPages.users.invites' }]);
     assert.deepEqual(breadcrumbs('/users/usr_123', items), [{ label: 'nav.groupPeople' }, { label: 'nav.users', href: '/users' }]);

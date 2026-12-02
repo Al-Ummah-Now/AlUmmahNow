@@ -123,7 +123,7 @@ const ar: Messages = {
     operations: { label: 'أقسام العمليات', overview: 'نظرة عامة', abuse: 'الحماية من الروبوتات', jobs: 'المهام', indices: 'الفهارس' },
     costs: { label: 'أقسام التكاليف', overview: 'نظرة عامة', cloudflare: 'Cloudflare', trend: 'الاتجاه ومصادر التكلفة', fixed: 'التكاليف الثابتة', settings: 'التنبيهات والاتصالات' },
     newsletter: { label: 'أقسام النشرة البريدية' },
-    users: { label: 'أقسام المستخدمين', users: 'المستخدمون', invites: 'الدعوات' },
+    users: { label: 'أقسام المستخدمين', invites: 'الدعوات' },
   },
   /** Media pipeline (/media): the area's header and its Overview tab */
   mediaArea: {
