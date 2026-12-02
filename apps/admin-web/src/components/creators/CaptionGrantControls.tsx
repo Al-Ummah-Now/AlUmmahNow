@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { CAPTION_MINUTES_WARNING_RATIO, CAPTION_GRANT_BOUNDS, formatPercent, parseDigits, type CaptionGrantScope, type CaptionLedgerEntry, type CaptionMinuteGrant, type CaptionMinutesUsage } from '@al-ummah/shared-types';
 import type { ActionResult } from '@/lib/api/errors';
 import { useLanguage } from '@/i18n/I18nProvider';
-import { formatNumber, type MessageKey } from '@/i18n/translate';
+import { formatMonth, formatNumber, type MessageKey } from '@/i18n/translate';
 import { fieldClass } from '@/components/ui';
 import { Chip, dangerButtonClass, smallButtonClass } from '@/components/content/parts';
 import { reportError } from '@/lib/errors/reporter';
@@ -211,7 +211,7 @@ export function CaptionGrantControls({ userId, usage, grants, ledger = [], canMa
               <li key={g.id} className="flex flex-col gap-1 border-b border-border pb-3 last:border-b-0" data-testid="caption-grant">
                 <span className={`font-medium ${g.revokedAt ? 'text-fg-muted line-through' : 'text-fg'}`}>
                   {g.scope === 'month'
-                    ? t('captionMinutes.grantMonth', { minutes: n(g.minutes), period: g.period ?? '' })
+                    ? t('captionMinutes.grantMonth', { minutes: n(g.minutes), period: g.period ? formatMonth(g.period, locale) : '' })
                     : t('captionMinutes.grantUntilUsed', { minutes: n(g.minutes), used: n(g.used) })}
                 </span>
                 <span className="text-fg-muted">

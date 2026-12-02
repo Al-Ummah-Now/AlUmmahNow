@@ -58,7 +58,7 @@ export async function UserBillingPanel({ userId, canManage }: { userId: string; 
                     </Link>
                     <span className="text-fg-muted">{providerName(t, s.provider)}</span>
                     <Chip tone={SUBSCRIPTION_TONE[s.status]}>{t(`payments.status.${s.status}`)}</Chip>
-                    {(s.accessUntil ?? s.currentPeriodEnd) && <span className="text-fg-muted"><LocalTime value={(s.accessUntil ?? s.currentPeriodEnd)!} /></span>}
+                    {(s.accessUntil ?? s.currentPeriodEnd) && <span className="text-fg-muted"><LocalTime value={(s.accessUntil ?? s.currentPeriodEnd)!} utc={s.provider === 'manual'} /></span>}
                   </li>
                 ))}
               </ul>

@@ -137,7 +137,7 @@ export function SubscriptionsPanel({ initial, initialFilter, tiers, canManage }:
                   <div>
                     <dt className="sr-only">{t('payments.subs.periodEnd')}</dt>
                     <dd className="text-fg-muted">
-                      {end ? (s.accessUntil ? fillNodes(t('payments.subs.accessUntil'), { date: <LocalTime value={end} /> }) : <LocalTime value={end} />) : '—'}
+                      {end ? (s.accessUntil ? fillNodes(t('payments.subs.accessUntil'), { date: <LocalTime value={end} utc={s.provider === 'manual'} /> }) : <LocalTime value={end} />) : '—'}
                       {s.amount !== null && s.currency && (
                         <span className="block sm:ms-2 sm:inline" data-testid="payments-sub-amount">
                           <bdi>{formatBillingAmount(s.amount, s.currency, locale)}</bdi> {s.period ? t(`payments.perPeriod.${s.period}`) : ''}

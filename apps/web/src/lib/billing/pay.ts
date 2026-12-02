@@ -155,11 +155,13 @@ export function checkoutIdFrom(search: string | URLSearchParams | null | undefin
 }
 
 /** Date line of a subscription row ("Renews on …", "Ends on …", "Ended on …"). */
-export function subscriptionDateLine(sub: BillingSubscription, formatDate: (iso: string) => string, copy: BillingCopy): string | null {
-  if (sub.status === 'ended') return sub.endedAt ? fill(copy.settings.endedOn, { date: formatDate(sub.endedAt) }) : null;
-  if (sub.status === 'canceled' || sub.cancelAtPeriodEnd) {
+export function subscriptionDateLine(sub: BillingSubscription, formatDate: (iso: string, timeZone?: string) => string, copy: BillingCopy): string | null {
+  // Comp end dates are stored as YYYY-MM-DDT23:59:59Z and formatted as UTC calendar dates; paid subscriptions stay instants.
+  const compZone = sub.provider === 'manual' ? 'UTC' : undefined;
+  if (sub.status === 'ended') return sub.endedAt ? fill(copy.settings.endedOn, { date: formatDate(sub.endedAt, compZone) }) : null;
+  if (sub.status === 'canceled' || sub.cancelAtPeriodEnd || sub.provider === 'manual') {
     const until = sub.accessUntil ?? sub.currentPeriodEnd;
-    return until ? fill(copy.settings.endsOn, { date: formatDate(until) }) : null;
+    return until ? fill(copy.settings.endsOn, { date: formatDate(until, compZone) }) : null;
   }
   return sub.currentPeriodEnd ? fill(copy.settings.renewsOn, { date: formatDate(sub.currentPeriodEnd) }) : null;
 }

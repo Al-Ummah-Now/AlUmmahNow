@@ -70,8 +70,11 @@ describe('formatRelativeTime', () => {
 });
 
 describe('formatAbsoluteDate', () => {
-  it('writes the full date and tolerates bad input', () => {
+  it('writes the full date, supports an explicit timeZone, and tolerates bad input', () => {
     expect(formatAbsoluteDate(Date.UTC(2026, 10, 9, 12), 'en')).toBe('November 9, 2026');
+    expect(formatAbsoluteDate('2027-01-01T23:59:59.000Z', 'en', 'Asia/Dubai')).toBe('January 2, 2027');
+    expect(formatAbsoluteDate('2027-01-01T23:59:59.000Z', 'en', 'UTC')).toBe('January 1, 2027');
+    expect(formatAbsoluteDate('2027-01-01T23:59:59.000Z', 'ar', 'UTC')).toBe('١ يناير ٢٠٢٧');
     expect(formatAbsoluteDate('nope', 'en')).toBe('');
   });
 });

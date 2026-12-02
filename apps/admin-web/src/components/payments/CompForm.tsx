@@ -50,7 +50,7 @@ export function CompForm({ tiers, userId: fixedUser, onDone }: { tiers: TierOpti
     if (found || end === undefined) return;
     const tier = tiers.find((x) => x.id === tierId)?.name ?? tierId;
     // No confirm (admin UX rule): it acts at once and the toast says what was given, with Undo
-    const given = t('payments.comp.confirmBody', { user: userLabel || t('payments.comp.thisUser'), tier, until: end ? t('payments.comp.untilDate', { date: formatDate(end, locale) }) : t('payments.comp.noEnd') });
+    const given = t('payments.comp.confirmBody', { user: userLabel || t('payments.comp.thisUser'), tier, until: end ? t('payments.comp.untilDate', { date: formatDate(end, locale, false, 'UTC') }) : t('payments.comp.noEnd') });
     const done = await run('comp', async () => {
       // Acts at once with Undo: Undo ends the comp it just gave
       await withUndo({
