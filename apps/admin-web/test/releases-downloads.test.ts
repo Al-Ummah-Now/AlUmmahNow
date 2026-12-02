@@ -76,9 +76,11 @@ describe('ReleasesPanel public download visibility controls', () => {
     assert.doesNotMatch(html, /data-testid="downloads-vis-app-admin"/);
   });
 
-  it('localizes version numbers in Arabic using ٠–٩', () => {
+  it('keeps version identifiers verbatim with 0–9 inside <bdi dir="ltr"> in Arabic', () => {
     const html = render('ar');
-    assert.match(html, /٠\.١\.٠-preview\.١/);
-    assert.match(html, /٢٠٢٦\.١١\.١١/);
+    assert.match(html, /<bdi dir="ltr">0\.1\.0-preview\.1<\/bdi>/);
+    assert.match(html, /<bdi dir="ltr">2026\.11\.11<\/bdi>/);
+    assert.doesNotMatch(html, /٠\.١\.٠-preview\.١/);
+    assert.doesNotMatch(html, /٢٠٢٦\.١١\.١١/);
   });
 });

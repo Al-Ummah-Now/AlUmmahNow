@@ -4,7 +4,6 @@ import Link from 'next/link';
 import {
   PUBLIC_DOWNLOAD_APPS,
   downloadsVisibilityKey,
-  localizeDigits,
   type PublicDownloadApp,
   type PublicDownloadPlatform,
 } from '@al-ummah/shared-types';
@@ -22,8 +21,7 @@ interface Props {
 }
 
 export function DownloadsVisibilitySection({ view, visibility, busy, onToggle }: Props) {
-  const { t, locale } = useLanguage();
-  const shown = (v: string) => localizeDigits(locale, v);
+  const { t } = useLanguage();
 
   return (
     <section aria-labelledby="releases-downloads-visibility" className="space-y-3 rounded-lg border border-border bg-surface p-4" data-testid="app-downloads-visibility">
@@ -60,7 +58,7 @@ export function DownloadsVisibilitySection({ view, visibility, busy, onToggle }:
                       <div className="min-w-0">
                         <div className="font-medium text-fg">{platformName}</div>
                         <div className="truncate text-xs text-fg-muted">
-                          {match ? <bdi dir="ltr">{shown(match.version)}</bdi> : t('appConfig.releases.downloadsNoReleaseYet')}
+                          {match ? <bdi dir="ltr">{match.version}</bdi> : t('appConfig.releases.downloadsNoReleaseYet')}
                         </div>
                       </div>
                       <label className="inline-flex shrink-0 cursor-pointer items-center gap-2">

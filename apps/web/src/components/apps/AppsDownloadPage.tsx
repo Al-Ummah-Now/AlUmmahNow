@@ -9,6 +9,7 @@ import type { PublicDownloadApp, PublicDownloadFile, PublicDownloadsResponse } f
 import {
   APPS_COPY,
   channelBadgeText,
+  formatArchLabel,
   formatDownloadDate,
   formatDownloadSize,
   formatDownloadVersion,
@@ -122,6 +123,7 @@ export function AppsDownloadPage({ locale, downloads }: Props) {
                             const badge = channelBadgeText(file, locale);
                             const unsignedHelp = unsignedWarningText(file, locale);
                             const platformLabel = copy.platformNames[file.platform] ?? file.platform;
+                            const archLabel = formatArchLabel(file.arch, locale);
                             const kindLabel = copy.kindNames[file.kind] ?? file.kind.toUpperCase();
                             const sep = metaSeparator(locale, '·');
 
@@ -135,7 +137,7 @@ export function AppsDownloadPage({ locale, downloads }: Props) {
                                   <div className="flex flex-wrap items-center gap-2">
                                     <span className="font-semibold text-foreground">{platformLabel}</span>
                                     <span className="rounded-md border border-border/70 px-2 py-0.5 text-xs text-muted-foreground">
-                                      <bdi dir="ltr">{file.arch}</bdi>
+                                      {archLabel.ltr ? <bdi dir="ltr">{archLabel.text}</bdi> : archLabel.text}
                                     </span>
                                     <span className="rounded-md border border-border/70 px-2 py-0.5 text-xs text-muted-foreground">
                                       {kindLabel}
@@ -182,7 +184,7 @@ export function AppsDownloadPage({ locale, downloads }: Props) {
                                     className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
                                     data-testid={`download-link-${file.app}-${file.platform}-${file.kind}`}
                                   >
-                                    {copy.downloadAction} ({file.kind.toUpperCase()})
+                                    {copy.downloadAction} (<bdi dir="ltr">{file.kind.toUpperCase()}</bdi>)
                                   </a>
                                 </div>
                               </li>

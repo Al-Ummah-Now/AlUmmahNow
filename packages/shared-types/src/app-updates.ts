@@ -89,6 +89,7 @@ export const AppReleaseManifestSchema = z
     tag: z.string().regex(APP_RELEASE_TAG),
     version: z.string().regex(APP_CONFIG_SEMVER),
     channel: z.enum(APP_UPDATE_CHANNELS),
+    prerelease: z.boolean().optional(),
     publishedAt: z.string().datetime(),
     notes: AppReleaseNotesSchema,
     artifacts: z.array(AppReleaseArtifactSchema).max(200),

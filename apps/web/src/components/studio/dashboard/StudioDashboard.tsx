@@ -38,6 +38,8 @@ interface Props {
   liveOn?: boolean;
   /** features.upload for this channel: no upload links or upload invitation without it */
   uploadOn?: boolean;
+  /** Published & visible Studio targets computed server-side from public downloads */
+  studioTargets?: { desktop: boolean; mobile: boolean };
 }
 
 type Listed = { items: StudioVideo[] } | null;
@@ -82,11 +84,21 @@ const created = (video: StudioVideo) => Date.parse(video.dateCreated ?? '') || 0
  * Every card settles: a call that fails, is refused (feature_off, 404) or never completes shows
  * the card's failure or empty state, never a loader that stays (owner review 2026-11-16).
  */
-export function StudioDashboard({ locale, channelId, role, liveOn = false, uploadOn = false }: Props) {
+export function StudioDashboard({ locale, channelId, role, liveOn = false, uploadOn = false, studioTargets }: Props) {
   const { t } = useLanguage();
   const { features } = useFeatures(channelId);
   const appsCopy = APPS_COPY[locale === 'ar' ? 'ar' : 'en'];
-  const showAppsCard = features.appDownloads === true;
+  const showAppsFeature = features.appDownloads === true;
+  const targets = studioTargets ?? { desktop: false, mobile: false };
+  const showDesktopApps = showAppsFeature && targets.desktop;
+  const showMobileApps = showAppsFeature && targets.mobile;
+  const showAppsCard = showDesktopApps || showMobileApps;
+  const appsCardResponsiveClass =
+    showDesktopApps && showMobileApps
+      ? ''
+      : showDesktopApps
+        ? ' hidden md:block'
+        : ' md:hidden';
   const text = t.studio.dashboard;
   const statuses = t.studio.videos.statuses;
   const [data, setData] = useState<DashboardData | null>(null);
@@ -229,15 +241,23 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
 
   const studioAppsCard = showAppsCard ? (
     <section
-      className="pb mt-4"
+      className={`pb mt-4${appsCardResponsiveClass}`}
       aria-labelledby="studio-apps-mention-h"
       data-testid="studio-apps-card"
     >
       <div className="pb-glass pb-t-raised rounded-xl p-4 sm:flex sm:items-center sm:justify-between sm:gap-4">
         <div className="space-y-1">
           <h2 id="studio-apps-mention-h" className="text-sm font-semibold text-foreground">{appsCopy.studioTitle}</h2>
-          <p className="hidden text-sm text-muted-foreground md:block" data-testid="studio-apps-desktop">{appsCopy.studioDesktopLine}</p>
-          <p className="text-sm text-muted-foreground md:hidden" data-testid="studio-apps-mobile">{appsCopy.studioMobileLine}</p>
+          {showDesktopApps && (
+            <p className={showMobileApps ? 'hidden text-sm text-muted-foreground md:block' : 'text-sm text-muted-foreground'} data-testid="studio-apps-desktop">
+              {appsCopy.studioDesktopLine}
+            </p>
+          )}
+          {showMobileApps && (
+            <p className={showDesktopApps ? 'text-sm text-muted-foreground md:hidden' : 'text-sm text-muted-foreground'} data-testid="studio-apps-mobile">
+              {appsCopy.studioMobileLine}
+            </p>
+          )}
         </div>
         <div className="mt-3 shrink-0 sm:mt-0">
           <Button asChild variant="outline" className="min-h-11">

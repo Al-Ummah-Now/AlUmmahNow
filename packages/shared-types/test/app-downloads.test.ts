@@ -50,11 +50,16 @@ describe('app-downloads shared helpers', () => {
     );
   });
 
-  it('derives preview/beta only from channel or version tag, never from signing status', () => {
+  it('derives preview/beta only from prerelease flag, channel, or version tag, never from signing status', () => {
     assert.deepEqual(resolveDownloadChannel('stable', '2026.11.11'), {
       channel: 'stable',
       prerelease: false,
       labelKey: 'stable',
+    });
+    assert.deepEqual(resolveDownloadChannel('stable', '2026.11.11', true), {
+      channel: 'stable',
+      prerelease: true,
+      labelKey: 'preview',
     });
     assert.deepEqual(resolveDownloadChannel('beta', '0.1.0-preview.1'), {
       channel: 'beta',

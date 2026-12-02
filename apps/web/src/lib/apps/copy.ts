@@ -13,6 +13,7 @@ import {
   type PublicDownloadApp,
   type PublicDownloadFile,
   type PublicDownloadPlatform,
+  type PublicDownloadsResponse,
 } from '@al-ummah/shared-types';
 import { metaSeparator } from '@/lib/i18n/meta-separator';
 
@@ -44,6 +45,7 @@ export interface AppsCopy {
   emptyBody: string;
   appNames: Record<PublicDownloadApp, { name: string; description: string }>;
   platformNames: Record<PublicDownloadPlatform, string>;
+  archNames: Record<string, string>;
   kindNames: Record<string, string>;
   studioTitle: string;
   studioDesktopLine: string;
@@ -107,16 +109,25 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
       tizen: 'Samsung TV',
       webos: 'LG TV',
     },
+    archNames: {
+      universal: 'Universal',
+      x64: 'x64',
+      arm64: 'ARM64',
+    },
     kindNames: {
       msi: 'MSI installer',
+      msix: 'MSIX package',
       zip: 'ZIP archive',
       deb: 'DEB package',
       flatpak: 'Flatpak',
       dmg: 'DMG image',
+      pkg: 'PKG installer',
+      exe: 'Installer',
+      tar: 'TAR archive',
       apk: 'APK package',
     },
     studioTitle: 'Al Ummah Now Studio apps',
-    studioDesktopLine: 'Upload videos and manage your channel with the desktop Studio app for Windows, Mac, and Linux.',
+    studioDesktopLine: 'Upload videos and manage your channel with the desktop Studio app.',
     studioMobileLine: 'Manage your channel from your phone with the Al Ummah Now Studio mobile app.',
     studioCta: 'Download Studio apps',
   },
@@ -175,16 +186,25 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
       tizen: 'تلفاز سامسونج',
       webos: 'تلفاز إل جي',
     },
+    archNames: {
+      universal: 'شامل',
+      x64: 'x64',
+      arm64: 'arm64',
+    },
     kindNames: {
       msi: 'مثبّت MSI',
+      msix: 'حزمة MSIX',
       zip: 'ملف مضغوط ZIP',
       deb: 'حزمة DEB',
       flatpak: 'حزمة Flatpak',
       dmg: 'صورة DMG',
-      apk: 'ملف APK',
+      pkg: 'مثبّت PKG',
+      exe: 'مثبّت EXE',
+      tar: 'ملف مضغوط TAR',
+      apk: 'حزمة APK',
     },
     studioTitle: 'تطبيقات استوديو الأمة الآن',
-    studioDesktopLine: 'ارفع المرئيات وأدِر قناتك عبر تطبيق الاستوديو لسطح المكتب على ويندوز وماك ولينكس.',
+    studioDesktopLine: 'ارفع المرئيات وأدِر قناتك عبر تطبيق استوديو الأمة الآن لسطح المكتب.',
     studioMobileLine: 'أدِر قناتك من هاتفك عبر تطبيق استوديو الأمة الآن للجوّال.',
     studioCta: 'تنزيل تطبيقات الاستوديو',
   },
@@ -198,8 +218,27 @@ export function isMobilePlatform(platform: PublicDownloadPlatform): boolean {
   return (DOWNLOAD_MOBILE_PLATFORMS as readonly string[]).includes(platform);
 }
 
-export function formatDownloadVersion(version: string, locale: AppLocale): string {
-  return localizeDigits(locale, version);
+export function studioTargetAvailability(downloads: PublicDownloadsResponse | null): {
+  desktop: boolean;
+  mobile: boolean;
+} {
+  if (!downloads) return { desktop: false, mobile: false };
+  const studioFiles = downloads.files.filter((f) => f.app === 'studio');
+  return {
+    desktop: studioFiles.some((f) => isDesktopPlatform(f.platform)),
+    mobile: studioFiles.some((f) => isMobilePlatform(f.platform)),
+  };
+}
+
+/** Version/build IDs always stay verbatim (0-9) inside <bdi dir="ltr">, never localized. */
+export function formatDownloadVersion(version: string, _locale?: AppLocale): string {
+  return version;
+}
+
+export function formatArchLabel(arch: string, locale: AppLocale): { text: string; ltr: boolean } {
+  const translated = APPS_COPY[locale].archNames[arch] ?? arch;
+  const ltr = /^[A-Za-z0-9._-]+$/.test(translated);
+  return { text: translated, ltr };
 }
 
 export function formatDownloadDate(iso: string, locale: AppLocale): string {
@@ -224,7 +263,7 @@ export function formatDownloadMeta(parts: string[], locale: AppLocale): string {
 }
 
 export function channelBadgeText(file: PublicDownloadFile, locale: AppLocale): string | null {
-  const resolved = resolveDownloadChannel(file.channel, file.version);
+  const resolved = resolveDownloadChannel(file.channel, file.version, file.prerelease);
   if (!resolved.prerelease && resolved.channel === 'stable') return null;
   return APPS_COPY[locale].channelLabels[resolved.labelKey];
 }

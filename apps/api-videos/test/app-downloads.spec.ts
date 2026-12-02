@@ -191,5 +191,17 @@ describe('GET /api/app-config/downloads', () => {
     assert.equal(apk.channel, 'stable');
     assert.equal(apk.prerelease, false, 'unsigned manifest never flips stable 2026.11.11 into preview');
     assert.equal(apk.osSigned, true);
+
+    // A release marked prerelease:true (e.g. GitHub pre-release 2026.11.11) keeps prerelease:true regardless of version suffix
+    const idxWithPre = seededReleases();
+    idxWithPre.entries['studio/linux/stable'].version = '2026.11.11';
+    idxWithPre.entries['studio/linux/stable'].tag = 'v2026.11.11';
+    idxWithPre.entries['studio/linux/stable'].prerelease = true;
+    await kv.put(RELEASES_KEY, JSON.stringify(idxWithPre));
+    await kv.put(DOWNLOADS_VISIBILITY_KV_KEY, JSON.stringify({ 'studio/linux': true }));
+    const res3 = await worker.fetch(new Request('https://api.test/api/v1/app-config/downloads'), env, { waitUntil: () => {}, passThroughOnException: () => {} } as never);
+    const body3: any = await res3.json();
+    assert.equal(body3.files[0].version, '2026.11.11');
+    assert.equal(body3.files[0].prerelease, true);
   });
 });
