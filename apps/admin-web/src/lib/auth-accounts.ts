@@ -72,16 +72,31 @@ export async function switchAuthAccount(issuer: string, userId: string, fetchImp
   }
 }
 
-export async function removeAuthAccount(issuer: string, userId: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+export type RemoveAuthAccountOutcome = 'ok' | 'maintenance' | 'error';
+
+export function isMaintenanceResponse(res: Response): boolean {
+  return res.status === 503 && res.headers.get('x-error-expected') === 'maintenance';
+}
+
+export async function removeAuthAccountOutcome(
+  issuer: string,
+  userId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<RemoveAuthAccountOutcome> {
   try {
     const res = await fetchImpl(authUrl(issuer, `/session/accounts/${encodeURIComponent(userId)}`), {
       method: 'DELETE',
       credentials: 'include',
     });
-    return res.ok;
+    if (res.ok) return 'ok';
+    return isMaintenanceResponse(res) ? 'maintenance' : 'error';
   } catch {
-    return false;
+    return 'error';
   }
+}
+
+export async function removeAuthAccount(issuer: string, userId: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  return (await removeAuthAccountOutcome(issuer, userId, fetchImpl)) === 'ok';
 }
 
 /** Where the browser goes to get tokens for the auth server's (new) active account. */

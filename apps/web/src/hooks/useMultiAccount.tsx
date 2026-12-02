@@ -658,14 +658,13 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
       const authOrigin = getAuthUrl();
       const signingOut = user?.id;
       const localUserIds = localAccounts.map((a) => a.userId).filter((id) => id !== signingOut);
-      // Remove local session first: if maintenance blocks deferring revocation, keep the browser & cookie intact.
+      // While the token still works: this browser stops getting this account's notifications
+      await stopWebPushOnSignOut();
       const { signOutUrl, maintenance } = await logoutCurrentAccount(currentLocale());
       if (maintenance) {
         setError(t.errors.signOutMaintenance);
         return false;
       }
-      // While the token still works: this browser stops getting this account's notifications
-      await stopWebPushOnSignOut();
       // Sign this account out of the browser (every app)
       if (signingOut) await removeAuthAccount(authOrigin, signingOut);
       applySessionUser(null);
@@ -708,12 +707,12 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
         return false;
       }
 
+      await stopWebPushOnSignOut();
       const { signOutUrl, maintenance } = await logoutAllAccounts(currentLocale());
       if (maintenance) {
         setError(t.errors.signOutMaintenance);
         return false;
       }
-      await stopWebPushOnSignOut();
       applySessionUser(null);
       setAccounts([]);
       logger.debug('[MultiAccountProvider] All accounts logged out, starting single sign-out');

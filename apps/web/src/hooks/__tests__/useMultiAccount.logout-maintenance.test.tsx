@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { MultiAccountProvider, useMultiAccount } from '../useMultiAccount';
 import { readSessionInfo } from '@/lib/channels/session-refresh';
+import { stopWebPushOnSignOut } from '@/lib/push/web-push';
 import { EN_TRANSLATIONS, AR_TRANSLATIONS } from '@al-ummah/shared-types';
 
 const router = { refresh: jest.fn(), push: jest.fn(), replace: jest.fn() };
@@ -86,5 +87,32 @@ describe('useMultiAccount fail-closed maintenance handling', () => {
     await act(async () => { ok = await result.current.removeAccount('u2'); });
     expect(ok).toBe(false);
     expect(result.current.error).toBe(EN_TRANSLATIONS.errors.signOutMaintenance);
+  });
+
+  it('waits for stopWebPushOnSignOut before calling logoutCurrentAccount and logoutAllAccounts', async () => {
+    const order: string[] = [];
+    (stopWebPushOnSignOut as jest.Mock).mockImplementation(async () => {
+      order.push('stopWebPush:start');
+      await Promise.resolve();
+      order.push('stopWebPush:end');
+    });
+    mockLogoutCurrentAccount.mockImplementation(async () => {
+      order.push('logoutCurrentAccount');
+      return { signOutUrl: 'https://auth.example/logout', maintenance: false };
+    });
+    mockLogoutAllAccounts.mockImplementation(async () => {
+      order.push('logoutAllAccounts');
+      return { signOutUrl: 'https://auth.example/logout', maintenance: false };
+    });
+
+    const { result } = renderHook(() => useMultiAccount(), { wrapper });
+    await waitFor(() => expect(result.current.user?.id).toBe('u1'));
+
+    await act(async () => { await result.current.logout(); });
+    expect(order).toEqual(['stopWebPush:start', 'stopWebPush:end', 'logoutCurrentAccount']);
+
+    order.length = 0;
+    await act(async () => { await result.current.logoutAll(true); });
+    expect(order).toEqual(['stopWebPush:start', 'stopWebPush:end', 'logoutAllAccounts']);
   });
 });

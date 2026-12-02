@@ -179,14 +179,14 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 
 /** The switch turned off: no more pushes to this browser. */
 export async function disableWebPush(): Promise<boolean> {
-  if (!(await devicesRequest('DELETE'))) return false;
+  const deleted = await devicesRequest('DELETE');
   storage()?.removeItem(OWNER_KEY);
   try {
     await (await currentSubscription())?.unsubscribe();
   } catch (error) {
     logger.warn('[WebPush] Unsubscribe failed', { error });
   }
-  return true;
+  return deleted;
 }
 
 /**

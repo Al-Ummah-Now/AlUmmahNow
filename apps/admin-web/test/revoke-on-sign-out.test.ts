@@ -87,10 +87,26 @@ describe('admin sign-out revokes the refresh token', () => {
     }
   });
 
-  it('provides localized en/ar sign-out maintenance messages for admin-web', async () => {
+  it('provides localized en/ar sign-out maintenance and failure messages for admin-web', async () => {
     const { default: en } = await import('../src/i18n/messages/en');
     const { default: ar } = await import('../src/i18n/messages/ar');
     assert.match(en.accounts.signOutMaintenance, /We’re doing maintenance; try signing out again in a few minutes/);
     assert.ok(ar.accounts.signOutMaintenance.trim().length > 0);
+    assert.match(en.accounts.signOutFailed, /Could not sign out/);
+    assert.ok(ar.accounts.signOutFailed.trim().length > 0);
+  });
+
+  it('distinguishes 503 maintenance from other failures in auth-accounts helpers', async () => {
+    const { isMaintenanceResponse, removeAuthAccountOutcome } = await import('../src/lib/auth-accounts');
+    const maint = new Response('{}', { status: 503, headers: { 'X-Error-Expected': 'maintenance' } });
+    const bare503 = new Response('{}', { status: 503 });
+    const err500 = new Response('{}', { status: 500 });
+    assert.equal(isMaintenanceResponse(maint), true);
+    assert.equal(isMaintenanceResponse(bare503), false);
+    assert.equal(isMaintenanceResponse(err500), false);
+    assert.equal(await removeAuthAccountOutcome('https://auth.example', 'u1', (async () => maint) as typeof fetch), 'maintenance');
+    assert.equal(await removeAuthAccountOutcome('https://auth.example', 'u1', (async () => bare503) as typeof fetch), 'error');
+    assert.equal(await removeAuthAccountOutcome('https://auth.example', 'u1', (async () => err500) as typeof fetch), 'error');
+    assert.equal(await removeAuthAccountOutcome('https://auth.example', 'u1', (async () => new Response('{}', { status: 200 })) as typeof fetch), 'ok');
   });
 });
