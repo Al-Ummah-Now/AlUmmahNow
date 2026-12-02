@@ -792,7 +792,7 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
       listMtd: round2(cfLines.reduce((sum, l) => sum + l.listCost, 0)),
       lines: cfLines,
       // The whole account's figures: whether the token may read them, and lines of other products
-      account: { access: account.access, at: account.at, other: account.other.slice(0, 20) },
+      account: { access: account.access, at: account.at, daily: account.daily, other: account.other.slice(0, 20) },
     },
     // Our container applications this month, per env (list price; the billed lines are above)
     containers: { apps: appsAtLineCents(containerApps, cfLines) },

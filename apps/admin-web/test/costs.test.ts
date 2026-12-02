@@ -923,4 +923,25 @@ describe('every bill line, the whole account and the transcoder (AUN cost-contai
     assert.ok(!v.includes('-') && v.includes('‑'), v);
     for (const key of ['tb', 'gbAmount', 'vcpuSeconds', 'neurons'] as const) assert.ok(createTranslator('ar')(`costs.cloudflare.${key}`, { value: '١' }).includes(' '), key);
   });
+
+  it('bills the account’s Workers AI per day from account.daily and groups Images under Workers', () => {
+    const t = createTranslator('en');
+    const f = opsFormats('en');
+    const d = freshDashboard({
+      cloudflare: {
+        billedMtd: 0,
+        billedProjected: 0,
+        listMtd: 0.72,
+        lines: [
+          line('workers_ai_neurons', 65_000, 300_000, { billable: 0, perDay: true, account: 65_000 }),
+          line('images_transformations', 19, 5000, { billable: 0, listCost: 0.01, account: 19 }),
+        ],
+        account: { access: 'ok', at: '2026-11-30T21:10:00Z', daily: { workers_ai_neurons: [60_000, 5_000] }, other: [] },
+      },
+    } as never);
+    const html = render(h(details.CloudflarePanel, { d, t, f }));
+    assert.match(html, /data-testid="costs-cf-account-billed">\$0\.55</);
+    const workersGroup = html.match(/data-group="workers"[\s\S]*?<\/tbody>/)?.[0] ?? '';
+    assert.match(workersGroup, /data-meter="images_transformations"/);
+  });
 });

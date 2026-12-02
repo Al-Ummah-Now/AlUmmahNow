@@ -136,6 +136,8 @@ export interface CostCloudflareAccount {
   /** ok: the token reads billing; no_billing_read: it needs Account > Billing > Read; unavailable: Cloudflare does not serve it to the account; unknown: not tried yet. */
   access: 'ok' | 'no_billing_read' | 'unavailable' | 'unknown';
   at: string | null;
+  /** Per-UTC-day totals for per-day meters (Workers AI). Missing from an older admin-api. */
+  daily?: Partial<Record<CfMeterKey, number[]>>;
   /** Billed lines of other products on the account, as Cloudflare states them. */
   other: { name: string; quantity: number; unit: string | null }[];
 }

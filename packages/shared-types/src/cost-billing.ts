@@ -154,7 +154,7 @@ export function billMonth(usage: Partial<Record<CfMeterKey, number>>, opts: Bill
 
 /** Which Cloudflare invoice lines make up each product on the Costs page. */
 export const CF_PRODUCT_METERS = {
-  workers: ['workers_requests', 'workers_cpu_ms', 'logs_events', 'logpush_requests'],
+  workers: ['workers_requests', 'workers_cpu_ms', 'logs_events', 'logpush_requests', 'images_transformations'],
   d1: ['d1_rows_read', 'd1_rows_written', 'd1_storage_gb'],
   r2: ['r2_class_a', 'r2_class_b', 'r2_storage_gb'],
   kv: ['kv_reads', 'kv_writes', 'kv_lists', 'kv_deletes', 'kv_storage_gb'],

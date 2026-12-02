@@ -144,6 +144,22 @@ describe('products', () => {
     assert.equal(isCredentialRefusal(out.detail), true);
   });
 
+  it('a 404 on the Containers list fails without retrying instead of returning a silent $0', async () => {
+    const env = jobsEnv();
+    await store(env.COSTS_DB, 'cloudflare', 'cf-admin-token-abcdefghijklmnop');
+    const now = new Date('2026-11-14T10:10:00Z');
+    const f = apiFetch(env, { containersStatus: 404 });
+    const job: CostJob = { v: 1, job: 'containers', at: now.toISOString(), day: '2026-11-13' };
+    await assert.rejects(() => fetchContainers('cf-admin-token-abcdefghijklmnop', ACCOUNT, '2026-11-13', ['production'], f), { message: /HTTP 404/ });
+    const out = await runProductJob(job, env, f, now);
+    assert.equal(out.status, 'failed');
+    assert.equal(out.permanent, true);
+    assert.match(out.detail!, /404/);
+    assert.equal(await handleJob(job, 1, env, undefined, runJob, f), 'ack');
+    await flush(env);
+    assert.equal(env.posted.length, 1);
+  });
+
   it("reads the whole account's billable usage per day and metric, in the meters' units", async () => {
     const rows = await fetchAccountUsage('cf-admin-token-abcdefghijklmnop', ACCOUNT, '2026-11-01', '2026-11-13', apiFetch(jobsEnv()));
     assert.ok(Array.isArray(rows));

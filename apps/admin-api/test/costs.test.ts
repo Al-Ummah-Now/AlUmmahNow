@@ -848,12 +848,15 @@ describe('containers, Workers AI and the whole account on Costs', () => {
     await put('2026-11-20', 'm1', 'Container Egress, North America + Europe', 'containers_egress_na_eu_gb', 145);
     await put('2026-11-20', 'm2', 'Browser Run', 'browser_hours', 1.4);
     await put('2026-11-20', 'm3', 'Stream Minutes Delivered', null, 30, 'Minutes');
+    await put('2026-11-19', 'm4', 'Regular Twitch Neurons', 'workers_ai_neurons', 60_000);
+    await put('2026-11-20', 'm4', 'Regular Twitch Neurons', 'workers_ai_neurons', 5_000);
     await put('2026-10-31', 'm1', 'Container Egress, North America + Europe', 'containers_egress_na_eu_gb', 999);
     const d = await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1() } as never, LAST);
     const egress = d.cloudflare.lines.find((l) => l.key === 'containers_egress_na_eu_gb')!;
     // The month's account total, last month left out; ours 441.34, other projects 3.66 GB
     assert.equal(egress.account, 445);
     assert.equal(d.cloudflare.lines.find((l) => l.key === 'browser_hours')!.account, 1.4);
+    assert.deepEqual(d.cloudflare.account.daily?.workers_ai_neurons, [60_000, 5_000]);
     // A meter Cloudflare reported nothing for reads as 0 for the account, not unknown
     assert.equal(d.cloudflare.lines.find((l) => l.key === 'kv_reads')!.account, 0);
     assert.deepEqual(d.cloudflare.account.other, [{ name: 'Stream Minutes Delivered', quantity: 30, unit: 'Minutes' }]);
