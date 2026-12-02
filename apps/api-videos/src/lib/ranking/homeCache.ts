@@ -8,7 +8,7 @@
  * SEARCH_DB was busy.
  *
  * Layering:
- *   L1: Cache API (per-colo, 90s TTL) for the final response per (language, limit).
+ *   L1: Cache API (per-colo, 60s TTL; combined with 30s video edge cache <= 90s total) for the final response per (language, limit).
  *   L2: Shared precomputed snapshot in global_settings R2 ('discovery/home/v1/snapshot.json'),
  *       written by the hourly discovery.rank job and lazily refreshed (stale-while-revalidate,
  *       coalesced per isolate) when older than HOME_SNAPSHOT_TTL_MS, with a 60s isolate memory
@@ -49,7 +49,7 @@ const SNAPSHOT_READ_LIMIT = MAX_HOME_LIMIT + HOME_OVERFETCH;
 const OVERFETCH_ITEMS = 8;
 
 export const VIDEO_TTL = 30;
-export const HOME_TTL = 120 - VIDEO_TTL;
+export const HOME_TTL = 60;
 export const HOME_SNAPSHOT_KEY = 'discovery/home/v1/snapshot.json';
 export const HOME_SNAPSHOT_TTL_MS = 5 * 60 * 1000;
 export const HOME_SNAPSHOT_MAX_AGE_MS = 45 * 60 * 1000;
@@ -782,10 +782,12 @@ async function revalidateSnapshotForRequest(
 
 	const filteredSnapshot = (): HomeSnapshot => ({
 		...snapshot,
-		rails: snapshot.rails.map((r) =>
+		rails: snapshot.rails.flatMap((r) =>
 			validatedRails.has(r)
-				? { ...r, entries: r.entries.filter((e) => typeof e.video.id === 'string' && resolved.get(e.video.id) === true) }
-				: r,
+				? [{ ...r, entries: r.entries.filter((e) => typeof e.video.id === 'string' && resolved.get(e.video.id) === true) }]
+				: r.key === 'categories'
+					? []
+					: [r],
 		),
 	});
 
@@ -829,30 +831,117 @@ async function resolveChannelNamesOnBody(
 	};
 }
 
+/** Re-validates a cached stale edge body against the 30s per-video edge cache and R2 before serving. */
+async function revalidateStaleBody(
+	env: HomeCacheEnv,
+	stale: HomeApiResponse,
+	requestUrl: string,
+	waitUntil: WaitUntil,
+): Promise<{ body: HomeApiResponse; clean: boolean; r2Failed: boolean }> {
+	if (!env.videos) return { body: stale, clean: true, r2Failed: false };
+	let r2Failed = false;
+	let dropped = false;
+	const readVideo = createCachedVideoReader(requestUrl, env.videos, waitUntil, () => {
+		r2Failed = true;
+	});
+	const uniqueIds = [
+		...new Set(
+			stale.data.rails
+				.flatMap((r) => r.data.map((v) => (typeof v.id === 'string' ? v.id : null)))
+				.filter((id): id is string => !!id),
+		),
+	];
+	const visible = new Map<string, boolean>();
+	await Promise.all(
+		uniqueIds.map(async (id) => {
+			const ok = isVideoPubliclyVisible(await readVideo(id));
+			visible.set(id, ok);
+			if (!ok) dropped = true;
+		}),
+	);
+	const rails = stale.data.rails
+		.map((rail) => {
+			const data = rail.data.filter((v) => typeof v.id === 'string' && visible.get(v.id) === true);
+			if (data.length < rail.data.length) dropped = true;
+			return { ...rail, data };
+		})
+		.filter((rail) => rail.data.length >= MIN_HOME_ITEMS);
+	if (rails.length < stale.data.rails.length) dropped = true;
+	return {
+		body: { success: true, data: { rails } },
+		clean: !dropped && !r2Failed,
+		r2Failed,
+	};
+}
+
 async function respondD1Failure(
+	env: HomeCacheEnv,
+	requestUrl: string,
 	cacheUrl: string,
 	staleUrl: string,
 	partialBody: HomeApiResponse | null,
 	waitUntil: WaitUntil,
 	r2Failed: boolean,
+	now: number,
 ): Promise<{ body: HomeApiResponse; cacheControl: string; d1Failed: boolean; r2Failed: boolean }> {
 	if (partialBody && partialBody.data.rails.length > 0) {
 		return { body: partialBody, cacheControl: 'no-store', d1Failed: true, r2Failed };
 	}
 	const stale = await readEdgeCache<HomeApiResponse>(staleUrl);
 	if (stale && stale.data.rails.length > 0) {
-		writeEdgeCache(cacheUrl, stale, D1_FAILURE_BACKOFF_SECONDS, waitUntil);
-		return { body: stale, cacheControl: `public, max-age=${D1_FAILURE_BACKOFF_SECONDS}`, d1Failed: true, r2Failed };
+		const revalidated = await revalidateStaleBody(env, stale, requestUrl, waitUntil);
+		if (revalidated.body.data.rails.length > 0) {
+			if (revalidated.clean) {
+				writeHomeEdgeCache(cacheUrl, revalidated.body, D1_FAILURE_BACKOFF_SECONDS, waitUntil, now);
+			}
+			return {
+				body: revalidated.body,
+				cacheControl: revalidated.clean ? `public, max-age=${D1_FAILURE_BACKOFF_SECONDS}` : 'no-store',
+				d1Failed: true,
+				r2Failed: r2Failed || revalidated.r2Failed,
+			};
+		}
+		return { body: { success: true, data: { rails: [] } }, cacheControl: 'no-store', d1Failed: true, r2Failed: r2Failed || revalidated.r2Failed };
 	}
 	return { body: { success: true, data: { rails: [] } }, cacheControl: 'no-store', d1Failed: true, r2Failed };
 }
 
-async function readHomeEdgeCache(url: string): Promise<{ body: HomeApiResponse; cacheControl: string } | null> {
+function writeHomeEdgeCache(url: string, value: HomeApiResponse, ttlSeconds: number, waitUntil: WaitUntil, now: number): void {
+	const cache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
+	if (!cache) return;
+	const write = cache
+		.put(
+			url,
+			new Response(JSON.stringify(value), {
+				headers: {
+					'Content-Type': 'application/json',
+					'Cache-Control': `public, max-age=${ttlSeconds}`,
+					'X-Cached-At': String(now),
+				},
+			}),
+		)
+		.catch((error) => {
+			logger.warn('[EdgeCache] Write failed', { url, error: error instanceof Error ? error.message : String(error) });
+		});
+	waitUntil?.(write);
+}
+
+async function readHomeEdgeCache(url: string, now = Date.now()): Promise<{ body: HomeApiResponse; cacheControl: string } | null> {
 	try {
 		const cache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
 		const hit = await cache?.match(url);
 		if (!hit) return null;
-		const cacheControl = hit.headers.get('Cache-Control') || `public, max-age=${HOME_TTL}`;
+		const storedControl = hit.headers.get('Cache-Control') || `public, max-age=${HOME_TTL}`;
+		const match = /max-age=(\d+)/i.exec(storedControl);
+		const origTtl = match ? Number(match[1]) : HOME_TTL;
+		const cachedAt = Number(hit.headers.get('X-Cached-At'));
+		let remaining = origTtl;
+		if (Number.isFinite(cachedAt) && cachedAt > 0) {
+			const elapsedSeconds = Math.max(0, Math.floor((now - cachedAt) / 1000));
+			remaining = origTtl - elapsedSeconds;
+			if (remaining <= 0) return null;
+		}
+		const cacheControl = match ? storedControl.replace(/max-age=\d+/i, `max-age=${remaining}`) : `public, max-age=${remaining}`;
 		return { body: await hit.json<HomeApiResponse>(), cacheControl };
 	} catch {
 		return null;
@@ -871,16 +960,16 @@ export async function serveDiscoveryHome(
 	const { requestUrl, language, limit, waitUntil } = options;
 	const cacheUrl = edgeCacheUrl(requestUrl, `discovery-home/${language ?? ''}/${limit}`);
 	const staleUrl = edgeCacheUrl(requestUrl, `discovery-home-stale/${language ?? ''}/${limit}`);
+	const now = Date.now();
 
-	// L1: Per-colo Edge Cache (preserves stored max-age, e.g. 90s fresh vs 60s D1-backoff stale)
-	const cached = await readHomeEdgeCache(cacheUrl);
+	// L1: Per-colo Edge Cache (returns remaining TTL via X-Cached-At)
+	const cached = await readHomeEdgeCache(cacheUrl, now);
 	if (cached) {
 		return { body: cached.body, cacheControl: cached.cacheControl, d1Failed: false, r2Failed: false };
 	}
 
 	const emptyBody: HomeApiResponse = { success: true, data: { rails: [] } };
 	const scope = railScope({ language });
-	const now = Date.now();
 
 	// L2: Shared R2 precomputed snapshot (used in production/stage/qa when global_settings is bound)
 	if (env.global_settings) {
@@ -898,7 +987,7 @@ export async function serveDiscoveryHome(
 					else await refresh;
 				}
 				if (body.data.rails.length > 0 && !r2Failed) {
-					writeEdgeCache(cacheUrl, body, HOME_TTL, waitUntil);
+					writeHomeEdgeCache(cacheUrl, body, HOME_TTL, waitUntil, now);
 					writeEdgeCache(staleUrl, body, HOME_STALE_TTL_SECONDS, waitUntil);
 				}
 				return {
@@ -916,7 +1005,7 @@ export async function serveDiscoveryHome(
 				if (!built.d1Failed && built.snapshot) {
 					const body = materializeHomeResponse(built.snapshot, language, limit);
 					if (body.data.rails.length > 0 && !built.r2Failed) {
-						writeEdgeCache(cacheUrl, body, HOME_TTL, waitUntil);
+						writeHomeEdgeCache(cacheUrl, body, HOME_TTL, waitUntil, now);
 						writeEdgeCache(staleUrl, body, HOME_STALE_TTL_SECONDS, waitUntil);
 					}
 					return {
@@ -940,9 +1029,9 @@ export async function serveDiscoveryHome(
 		}
 	}
 
-	// Only when no snapshot exists: if D1 recently failed in this colo/isolate, never hammer D1 again
+	// Only when no snapshot exists (or is unreadable): if D1 recently failed, never hammer D1 again
 	if (await checkD1Backoff(requestUrl, now)) {
-		return respondD1Failure(cacheUrl, staleUrl, null, waitUntil, false);
+		return respondD1Failure(env, requestUrl, cacheUrl, staleUrl, null, waitUntil, false, now);
 	}
 
 	// L3: Cold build from D1 (coalesced per isolate)
@@ -950,7 +1039,7 @@ export async function serveDiscoveryHome(
 		const built = await coalescedSnapshotBuild(env, requestUrl, waitUntil);
 		if (built.d1Failed) {
 			const partialBody = built.snapshot ? materializeHomeResponse(built.snapshot, language, limit) : null;
-			return respondD1Failure(cacheUrl, staleUrl, partialBody, waitUntil, built.r2Failed);
+			return respondD1Failure(env, requestUrl, cacheUrl, staleUrl, partialBody, waitUntil, built.r2Failed, now);
 		}
 		if (!built.snapshot) {
 			logger.debug('[Discovery] Home has no rails yet (no ranking run)');
@@ -958,7 +1047,7 @@ export async function serveDiscoveryHome(
 		}
 		const body = materializeHomeResponse(built.snapshot, language, limit);
 		if (body.data.rails.length > 0 && !built.r2Failed) {
-			writeEdgeCache(cacheUrl, body, HOME_TTL, waitUntil);
+			writeHomeEdgeCache(cacheUrl, body, HOME_TTL, waitUntil, now);
 			writeEdgeCache(staleUrl, body, HOME_STALE_TTL_SECONDS, waitUntil);
 		}
 		if (!body.data.rails.length) logger.debug('[Discovery] Home has no rails yet (no ranking run)');
@@ -1019,11 +1108,11 @@ export async function serveDiscoveryHome(
 
 	const res = await pending;
 	if (res.d1Failed) {
-		return respondD1Failure(cacheUrl, staleUrl, res.body, waitUntil, res.r2Failed);
+		return respondD1Failure(env, requestUrl, cacheUrl, staleUrl, res.body, waitUntil, res.r2Failed, now);
 	}
 	const body = res.body ?? emptyBody;
 	if (body.data.rails.length > 0 && !res.r2Failed) {
-		writeEdgeCache(cacheUrl, body, HOME_TTL, waitUntil);
+		writeHomeEdgeCache(cacheUrl, body, HOME_TTL, waitUntil, now);
 		writeEdgeCache(staleUrl, body, HOME_STALE_TTL_SECONDS, waitUntil);
 	}
 	if (!body.data.rails.length) logger.debug('[Discovery] Home has no rails yet (no ranking run)');
