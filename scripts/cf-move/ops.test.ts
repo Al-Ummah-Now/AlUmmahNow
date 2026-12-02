@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { Cloudflare } from './cloudflare.ts';
+import { disableScheduledWorkflows, restoreScheduledWorkflows, scheduledWorkflowInventory } from './controls.ts';
 import { activateSaas } from './dns.ts';
 import { type Inventory, zones } from './inventory.ts';
 import { rebuildDerived, reportDlq, secretRotation } from './ops.ts';
@@ -200,4 +204,98 @@ test('updates release manifest and CI ID literals without rewriting other text',
   const sample = `one="${oldDb}"\nother="${oldDb}-test"\naccount=${src}\n`;
   assert.equal(replaceReleaseIds(sample, {[oldDb]: newDb, [src]: dst}),
     `one="${newDb}"\nother="${oldDb}-test"\naccount=${dst}\n`);
+});
+
+test('freeze and thaw disable, drain, and restore GitHub-scheduled workflows', async () => {
+  const {freeze, thaw} = await import('./cutover.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'cf-move-wf-'));
+  try {
+    const qaWorkflows = [
+      {id: 101, path: '.github/workflows/e2e-run-users-sweep.yml', state: 'active'},
+      {id: 102, path: '.github/workflows/bunny-qa-status.yml', state: 'active'},
+      {id: 103, path: '.github/workflows/qa-cleanup.yml', state: 'disabled_manually'},
+      {id: 104, path: '.github/workflows/cleanup-pr-previews.yml', state: 'active'},
+      {id: 105, path: '.github/workflows/secrets-check.yml', state: 'active'},
+    ];
+    const authWorkflows = [{id: 201, path: '.github/workflows/secrets-check.yml', state: 'active'}];
+    const uiWorkflows = [{id: 301, path: '.github/workflows/dev-registry.yml', state: 'active'}];
+    const disabledCalls: string[] = [];
+    const enabledCalls: string[] = [];
+    let sweepPolls = 0;
+
+    const ghStub = (args: string[]) => {
+      const endpoint = args.at(-1)!;
+      if (args[1] === '--method' && endpoint.endsWith('/disable')) {
+        disabledCalls.push(endpoint);
+        return '';
+      }
+      if (args[1] === '--method' && endpoint.endsWith('/enable')) {
+        enabledCalls.push(endpoint);
+        return '';
+      }
+      if (endpoint.includes('/actions/workflows?')) {
+        if (endpoint.includes('/AlUmmahNow/')) return JSON.stringify({workflows: qaWorkflows});
+        if (endpoint.includes('/AlUmmahNowAuth/')) return JSON.stringify({workflows: authWorkflows});
+        if (endpoint.includes('/AlUmmahNowUI/')) return JSON.stringify({workflows: uiWorkflows});
+      }
+      if (endpoint.includes('/runs?')) {
+        if (endpoint.includes('/101/runs')) {
+          sweepPolls++;
+          return JSON.stringify({workflow_runs: sweepPolls === 1 ? [{id: 999, status: 'in_progress'}] : [{id: 999, status: 'completed'}]});
+        }
+        return JSON.stringify({workflow_runs: []});
+      }
+      throw new Error('Unexpected gh call: ' + args.join(' '));
+    };
+
+    const cf = new Cloudflare(src, 'source-fixture', async () => respond({}));
+    const entry = {inventory: empty, dashboard: {sourceAccount: src, collectedAt: '', issues: [], results: {queues: []}}};
+    const effects: string[] = [];
+    await freeze(cf, [entry], {
+      activate: async () => { effects.push('activate'); },
+      verify: async () => { effects.push('verify'); },
+      seal: async () => { effects.push('seal'); },
+      flush: async () => { effects.push('flush'); },
+      disableWorkflows: async () => {
+        effects.push('disable-workflows');
+        await disableScheduledWorkflows(dir, 'qa', ['qa'], ghStub, async () => {}, () => {});
+      },
+    }, async () => {}, async () => {});
+
+    assert.deepEqual(effects, ['activate', 'verify', 'disable-workflows', 'seal', 'flush', 'verify']);
+    assert.equal(sweepPolls, 2, 'waits until active scheduled workflow run completes');
+    assert.equal(disabledCalls.length, 6, 'skips already-disabled qa-cleanup.yml');
+
+    await thaw(cf, [entry], {
+      deactivate: async () => { effects.push('deactivate'); },
+      verify: async () => { effects.push('verify-off'); },
+      restoreWorkflows: async () => {
+        effects.push('restore-workflows');
+        await restoreScheduledWorkflows(dir, 'qa', ghStub, () => {});
+      },
+    });
+    assert.equal(enabledCalls.length, 6, 'restores only the workflows freeze disabled');
+  } finally {
+    rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test('every mutating scheduled workflow in AlUmmahNow is registered for freeze', () => {
+  const safeReadOnlyOrLocal = new Set(['local-e2e.yml', 'prod-errors-routine.yml', 'seo-crawl.yml']);
+  const dir = join(import.meta.dirname, '..', '..', '.github', 'workflows');
+  const registered = new Set(
+    scheduledWorkflowInventory
+      .filter(item => item.repo === 'Al-Ummah-Now/AlUmmahNow')
+      .map(item => item.path.split('/').at(-1)!),
+  );
+  for (const file of readdirSync(dir)) {
+    if (!file.endsWith('.yml')) continue;
+    const text = readFileSync(join(dir, file), 'utf8');
+    if (/^\s*schedule:/m.test(text)) {
+      assert.ok(
+        registered.has(file) || safeReadOnlyOrLocal.has(file),
+        `${file} has a schedule: trigger; add it to scheduledWorkflowInventory or safeReadOnlyOrLocal`,
+      );
+    }
+  }
 });

@@ -155,9 +155,27 @@ export async function deleteRunUser(authUrl: string, email: string, env: NodeJS.
 	return 'failed';
 }
 
+export async function isMaintenanceActive(authUrl: string, deps: Pick<Deps, 'fetch'>): Promise<boolean> {
+	try {
+		const res = await deps.fetch(`${authUrl.replace(/\/$/, '')}/public/maintenance`, { cache: 'no-store' });
+		if (!res.ok) return false;
+		const body = (await res.json().catch(() => null)) as { active?: boolean } | null;
+		return body?.active === true;
+	} catch {
+		return false;
+	}
+}
+
+class MaintenanceActiveError extends Error {}
+
+function isMaintenanceResponse(res: Response): boolean {
+	return res.status === 503 && res.headers.get('x-error-expected') === 'maintenance';
+}
+
 export async function listStale(authUrl: string, hours: number, env: NodeJS.ProcessEnv, deps: Deps): Promise<string[] | null> {
 	const res = await deps.fetch(`${authUrl.replace(/\/$/, '')}/test/run-users/stale?hours=${hours}`, { headers: headers(env) });
 	if (res.status === 404) return null;
+	if (isMaintenanceResponse(res)) throw new MaintenanceActiveError('maintenance is active');
 	if (!res.ok) throw new Error(`listing stale run accounts failed: ${res.status}`);
 	const body = (await res.json()) as { emails?: string[] };
 	return (body.emails ?? []).filter(isRunUserEmail);
@@ -182,39 +200,47 @@ export function recordedRunUsers(files: string[], log: (line: string) => void): 
 }
 
 export async function run(args: Args, env: NodeJS.ProcessEnv, deps: Deps): Promise<Record<Outcome, number>> {
+	const counts: Record<Outcome, number> = { deleted: 0, absent: 0, unavailable: 0, failed: 0 };
 	const emails = recordedRunUsers(args.files, deps.log);
 	let stale: string[] | null = null;
-	if (args.staleHours !== null) {
-		stale = await listStale(args.authUrl, args.staleHours, env, deps);
-		if (stale === null) deps.log('::warning::the auth server has no /test/run-users/stale route here');
-		for (const e of stale ?? []) emails.add(e);
+	try {
+		if (args.staleHours !== null) {
+			stale = await listStale(args.authUrl, args.staleHours, env, deps);
+			if (stale === null) deps.log('::warning::the auth server has no /test/run-users/stale route here');
+			for (const e of stale ?? []) emails.add(e);
+		}
+		const done = new Set<string>();
+		const deleteAll = async (list: Iterable<string>) => {
+			const todo = [...list].filter((email) => !done.has(email));
+			for (const email of todo) done.add(email);
+			await inPool(todo, deps.concurrency ?? CONCURRENCY, async (email) => {
+				const outcome = await deleteRunUser(args.authUrl, email, env, deps);
+				counts[outcome]++;
+				deps.log(`[teardown] ${email}: ${outcome}`);
+			});
+		};
+		await deleteAll(emails);
+		// A full listing means more are waiting: list again until one is not full or
+		// brings nothing new. At one listing per 6 h the backlog only grew (8,244 live
+		// run accounts on QA on 2026-11-12, holding ~2,100 Bunny test videos).
+		for (let pass = 2; args.staleHours !== null && stale && stale.length >= STALE_PAGE && pass <= STALE_MAX_PASSES; pass++) {
+			stale = await listStale(args.authUrl, args.staleHours, env, deps);
+			const fresh = (stale ?? []).filter((e) => !done.has(e));
+			if (!fresh.length) break;
+			deps.log(`[teardown] stale pass ${pass}: ${fresh.length} run account(s)`);
+			await deleteAll(fresh);
+		}
+		deps.log(`[teardown] ${done.size} run account(s): ${JSON.stringify(counts)}`);
+		if (counts.unavailable) deps.log(`::warning::${counts.unavailable} run account(s) not deleted: the auth server has no run-account teardown route (left for the sweeper)`);
+		if (counts.failed) deps.log(`::warning::${counts.failed} run account(s) could not be deleted`);
+		return counts;
+	} catch (error) {
+		if (error instanceof MaintenanceActiveError) {
+			deps.log(`[teardown] maintenance is active on ${args.authUrl}; stopping sweep`);
+			return counts;
+		}
+		throw error;
 	}
-	const counts: Record<Outcome, number> = { deleted: 0, absent: 0, unavailable: 0, failed: 0 };
-	const done = new Set<string>();
-	const deleteAll = async (list: Iterable<string>) => {
-		const todo = [...list].filter((email) => !done.has(email));
-		for (const email of todo) done.add(email);
-		await inPool(todo, deps.concurrency ?? CONCURRENCY, async (email) => {
-			const outcome = await deleteRunUser(args.authUrl, email, env, deps);
-			counts[outcome]++;
-			deps.log(`[teardown] ${email}: ${outcome}`);
-		});
-	};
-	await deleteAll(emails);
-	// A full listing means more are waiting: list again until one is not full or
-	// brings nothing new. At one listing per 6 h the backlog only grew (8,244 live
-	// run accounts on QA on 2026-11-12, holding ~2,100 Bunny test videos).
-	for (let pass = 2; args.staleHours !== null && stale && stale.length >= STALE_PAGE && pass <= STALE_MAX_PASSES; pass++) {
-		stale = await listStale(args.authUrl, args.staleHours, env, deps);
-		const fresh = (stale ?? []).filter((e) => !done.has(e));
-		if (!fresh.length) break;
-		deps.log(`[teardown] stale pass ${pass}: ${fresh.length} run account(s)`);
-		await deleteAll(fresh);
-	}
-	deps.log(`[teardown] ${done.size} run account(s): ${JSON.stringify(counts)}`);
-	if (counts.unavailable) deps.log(`::warning::${counts.unavailable} run account(s) not deleted: the auth server has no run-account teardown route (left for the sweeper)`);
-	if (counts.failed) deps.log(`::warning::${counts.failed} run account(s) could not be deleted`);
-	return counts;
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -228,6 +254,10 @@ if (isMain) {
 		const args = parseArgs(process.argv.slice(2));
 		if (args.stepMinutes) {
 			process.stdout.write(`${stepMinutes(recordedRunUsers(args.files, () => undefined).size)}\n`);
+			return;
+		}
+		if (args.staleHours !== null && !args.files.length && (await isMaintenanceActive(args.authUrl, deps))) {
+			deps.log(`[teardown] maintenance is active on ${args.authUrl}; skipping sweep`);
 			return;
 		}
 		const counts = await run(args, process.env, deps);

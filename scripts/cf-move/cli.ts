@@ -10,13 +10,13 @@ import { activateR2, provision, type IdMap } from './provision.ts';
 import { activateSaas, ensureZones, prepareDns, type DnsReview, type ZoneMap } from './dns.ts';
 import { verifyStoreNames } from './secrets.ts';
 import { assertRelayVerified, cleanupRelay, relayDryRun, relayPlan, runRelay, wranglerRunner } from './relay.ts';
-import { actionsMask, clearD1Checkpoints, dataCopy, rcloneProbe, required, resetTargetCopies } from './copy.ts';
+import { actionsMask, clearD1Checkpoints, clearKvCheckpoints, dataCopy, rcloneProbe, required, resetTargetCopies } from './copy.ts';
 import { rewrite } from './rewrite.ts';
 import { cutoverHooks, freeze, loadHooks, phases, queueRows, registrarActive, restoreCrons, retire, runCutover, thaw } from './cutover.ts';
 import { assertBridgeDrained, bridgeRecords, cleanupProbe, closeBridge, openBridge, probeBridge } from './bridge.ts';
 import { readJson, writeText, writeJson } from './files.ts';
 import { rotatePlainSecrets, rotationCommand, rotationPlan } from './plain-secrets.ts';
-import { flushCounters, reviewedAuthRelease, setFreeze, verifyFreeze } from './controls.ts';
+import { disableScheduledWorkflows, flushCounters, restoreScheduledWorkflows, reviewedAuthRelease, setFreeze, verifyFreeze } from './controls.ts';
 import { internalKey, rebuildDerived, reportDlq, secretRotation } from './ops.ts';
 import { cleanupProxy, internalAccess, type InternalAccess } from './proxy.ts';
 import { assertDeployIsSource, ensureStateBucket, metaFile, pullState, pushState, resolveSource, sourcePath, stateClient, type SourceRecord } from './state.ts';
@@ -216,7 +216,11 @@ async function main() {
       // The rehearsal died while QA was frozen: thaw QA in the source.
       const writer = new Cloudflare(recorded.account, sourceToken);
       const qa = [readJson<Entry>(join(directory, 'qa', 'dashboard.private.json'))];
-      await thaw(writer, qa, {deactivate: () => setFreeze(writer, qa, false), verify: () => verifyFreeze(qa, false)});
+      await thaw(writer, qa, {
+        deactivate: () => setFreeze(writer, qa, false),
+        verify: () => verifyFreeze(qa, false),
+        restoreWorkflows: () => restoreScheduledWorkflows(directory, 'qa', undefined, log),
+      });
       rmSync(rehearsalMarker(directory), {force: true});
       log('Thawed QA after an interrupted rehearsal.');
     }
@@ -296,11 +300,14 @@ async function main() {
       for (const item of access.values()) await item.close();
     }
   };
+  const wfEnv = allEnvironments.has(step) ? 'prod' : env;
   const controlsFor = (access: Map<Environment, InternalAccess>) => ({
     activate: () => setFreeze(source, entries, true),
     seal: () => setFreeze(source, entries, 'sealed'),
     deactivate: () => setFreeze(source, entries, false),
     verify: () => verifyFreeze(entries, true),
+    disableWorkflows: () => disableScheduledWorkflows(directory, wfEnv, envs, undefined, undefined, log),
+    restoreWorkflows: () => restoreScheduledWorkflows(directory, wfEnv, undefined, log),
     flush: async () => {
       for (const {inventory} of entries) {
         const item = access.get(inventory.env)!;
@@ -378,8 +385,9 @@ async function main() {
     // A rehearsal copies into empty target D1 and KV. An earlier rehearsal that failed may have left them partly
     // filled, so they are emptied (and their checkpoints forgotten) before QA is touched; a failure here leaves QA alone.
     await resetTargetCopies(target, entries[0].inventory, maps[0], log);
-    const stale = clearD1Checkpoints(directoryFor);
-    if (stale) log(`Cleared ${stale} D1 checkpoint(s) of an earlier rehearsal.`);
+    const staleD1 = clearD1Checkpoints(directoryFor);
+    const staleKv = clearKvCheckpoints(directoryFor);
+    if (staleD1 || staleKv) log(`Cleared ${staleD1} D1 and ${staleKv} KV checkpoint(s) of an earlier rehearsal.`);
     // The cutover bridge end to end on throwaway queues, before QA is frozen.
     await probeBridge({source, target, wrangler: sourceWrangler(), mask: actionsMask, log}, directory, env, runId());
     timings.bridgeProbe = new Date().toISOString();
@@ -401,7 +409,11 @@ async function main() {
         failure = error;
       } finally {
         try {
-          await thaw(source, entries, {deactivate: controls.deactivate, verify: () => verifyFreeze(entries, false)});
+          await thaw(source, entries, {
+            deactivate: controls.deactivate,
+            verify: () => verifyFreeze(entries, false),
+            restoreWorkflows: controls.restoreWorkflows,
+          });
           rmSync(rehearsalMarker(directory), {force: true});
           timings.thawed = new Date().toISOString();
         } catch (error) {
@@ -496,6 +508,7 @@ async function main() {
     },
     'resume-target': async () => {
       await restoreCrons(target, entries);
+      await restoreScheduledWorkflows(directory, 'prod', undefined, log);
       await verifyFreeze(entries, false);
       // Delayed admin-job messages stayed in the paused source queues: each unfinished job gets one delivery here.
       for (const [index, entry] of entries.entries()) {

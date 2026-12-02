@@ -240,6 +240,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
           CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
+          GH_TOKEN: ${{ secrets.CF_MOVE_GH_TOKEN }}
         run: |
           set -euo pipefail
           if [[ ! -f "$CF_MOVE_STATE_DIR/secrets-relay/pending.json" && ! -f "$CF_MOVE_STATE_DIR/qa/rehearsal-active.json" ]] &&

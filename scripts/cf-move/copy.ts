@@ -483,9 +483,46 @@ export async function kvRead(cf: Cloudflare, path: string, key: KvKey, delay = s
   }
 }
 
-async function copyKv(source: Cloudflare, target: Cloudflare, sourceId: string, targetId: string, deadline: number, delay = sleep) {
+export function kvKeyHash(name: string) {
+  return createHash('sha256').update(name).digest('hex').slice(0, 12);
+}
+
+type KvCheckpoint = { sourceId: string; targetId: string; keys: number; verifiedAt: string };
+type KvBulkResult = { successful_key_count?: number; unsuccessful_keys?: string[] } | null | undefined;
+
+async function kvReadOptional(cf: Cloudflare, path: string, key: KvKey, delay = sleep) {
+  try {
+    return await kvRead(cf, path, key, delay);
+  } catch (error) {
+    if (/HTTP 404\b/.test(error instanceof Error ? error.message : '')) return undefined;
+    throw error;
+  }
+}
+
+export async function copyKv(
+  source: Cloudflare,
+  target: Cloudflare,
+  name: string,
+  sourceId: string,
+  targetId: string,
+  deadline: number,
+  directory?: string,
+  delay = sleep,
+  log: Log = () => {},
+) {
   const src = bindingPath(source, sourceId);
   const dst = bindingPath(target, targetId);
+  const checkpoint = directory ? join(directory, 'kv-' + name + '.json') : undefined;
+  if (checkpoint && existsSync(checkpoint)) {
+    const saved = readJson<KvCheckpoint>(checkpoint);
+    if (saved.sourceId === sourceId && saved.targetId === targetId) {
+      const present = saved.keys === 0 || (await target.get<KvKey[]>(dst + '/keys', {limit: 1})).length > 0;
+      if (present) {
+        log(`KV ${name}: already verified (${saved.keys} keys) in checkpoint, skipping.`);
+        return saved.keys;
+      }
+    }
+  }
   const keys = (await kvKeys(source, src)).filter(key => live(key));
   const check = () => {
     if (Date.now() > deadline) throw new Error('KV copy exceeded its time budget');
@@ -500,27 +537,46 @@ async function copyKv(source: Cloudflare, target: Cloudflare, sourceId: string, 
     });
     const writes = slice.filter(key => values.has(key.name) && !expiresWithin(key, writeMarginSeconds));
     if (!writes.length) continue;
-    await target.write('PUT', dst + '/bulk', writes.map(key => ({key: key.name, value: Buffer.from(values.get(key.name)!).toString('base64'),
-      base64: true, expiration: key.expiration, metadata: key.metadata})));
+    const bulk = await target.write<KvBulkResult>('PUT', dst + '/bulk', writes.map(key => ({
+      key: key.name, value: Buffer.from(values.get(key.name)!).toString('base64'),
+      base64: true, expiration: key.expiration, metadata: key.metadata,
+    })));
+    if (bulk?.unsuccessful_keys?.length) {
+      const sample = bulk.unsuccessful_keys.slice(0, 5).map(kvKeyHash).join(', ');
+      throw new Error(`KV ${name}: bulk write rejected ${bulk.unsuccessful_keys.length} key(s) (key hashes: ${sample})`);
+    }
   }
   // Verify against a fresh source listing: keys that expired meanwhile drop out on both sides.
   const wanted = new Map((await kvKeys(source, src)).filter(key => live(key)).map(key => [key.name, key]));
   const actual = new Map((await kvKeys(target, dst)).map(key => [key.name, key]));
+  const total = wanted.size;
+  let checked = 0;
   let verified = 0;
+  const verificationError = (keyName: string, reason: string) => {
+    const message = `KV ${name}: verification failed after checking ${checked}/${total} keys (key hash ${kvKeyHash(keyName)}, reason: ${reason})`;
+    log(message);
+    return new Error(message);
+  };
   await pool([...wanted.values()], 8, async key => {
     check();
     // Left to expire at write time, or expired since: nothing to compare.
     if (expiresWithin(key, writeMarginSeconds)) return;
+    checked++;
     const stored = actual.get(key.name);
-    if (stored && stored.expiration !== key.expiration) throw new Error('Target KV key or expiration did not match');
-    const [from, to] = await Promise.all([kvRead(source, src, key, delay), kvRead(target, dst, key, delay)]);
+    if (stored && stored.expiration !== key.expiration) throw verificationError(key.name, 'expiration differs');
+    const [from, to] = await Promise.all([kvReadOptional(source, src, key, delay), kvReadOptional(target, dst, key, delay)]);
+    if (expiresWithin(key, writeMarginSeconds)) return;
     if (!from && !to) return;
-    // A key the listing has not caught up with yet is still read, so a missing listing entry alone is not a failure.
-    if (!from || !to || !Buffer.from(from).equals(Buffer.from(to))) throw new Error('Target KV value failed verification');
+    if (!from) throw verificationError(key.name, 'missing in source');
+    if (!to) throw verificationError(key.name, 'missing in target');
+    if (!Buffer.from(from).equals(Buffer.from(to))) throw verificationError(key.name, 'value differs');
     verified++;
   });
-  for (const [name, key] of actual) {
-    if (!wanted.has(name) && live(key)) throw new Error('Extra target KV keys require reconciliation');
+  for (const [keyName, key] of actual) {
+    if (!wanted.has(keyName) && live(key)) throw verificationError(keyName, 'extra key in target');
+  }
+  if (checkpoint) {
+    writeJson(checkpoint, {sourceId, targetId, keys: verified, verifiedAt: new Date().toISOString()} satisfies KvCheckpoint);
   }
   return verified;
 }
@@ -725,6 +781,16 @@ export function clearD1Checkpoints(directory: string) {
   return markers.length;
 }
 
+/**
+ * Rehearsal only: forgets verified KV checkpoints of an earlier rehearsal whose target copies were emptied.
+ */
+export function clearKvCheckpoints(directory: string) {
+  if (!existsSync(directory)) return 0;
+  const markers = readdirSync(directory).filter(name => /^kv-.+\.json$/.test(name));
+  for (const name of markers) rmSync(join(directory, name), {force: true});
+  return markers.length;
+}
+
 export async function copyD1(r: Resource, source: Cloudflare, target: Cloudflare, tokens: {source: string; target: string}, map: IdMap, directory: string,
   run: typeof execFileSync = execFileSync) {
   const id = r.id!;
@@ -877,7 +943,7 @@ export async function dataCopy(source: Cloudflare, target: Cloudflare, tokens: {
       log(`D1 ${r.name}: row counts match.`);
     }
     if (options.final && r.kind === 'kv' && r.policy === 'copy') {
-      const keys = await copyKv(source, target, r.id!, map.ids[r.id!], deadline);
+      const keys = await copyKv(source, target, r.name, r.id!, map.ids[r.id!], deadline, directory, sleep, log);
       verify.push({namespace: r.name, keys});
       log(`KV ${r.name}: ${keys} keys verified.`);
     }

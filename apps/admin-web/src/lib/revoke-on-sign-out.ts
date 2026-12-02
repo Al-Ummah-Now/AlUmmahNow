@@ -28,6 +28,27 @@ export const REVOKE_TIMEOUT_MS = 3000;
 type Fetch = typeof fetch;
 type VerifyAccessToken = (token: string) => Promise<boolean>;
 
+async function checkMaintenanceEndpoint(baseUrl: string | undefined, doFetch: Fetch): Promise<boolean> {
+  if (!baseUrl) return false;
+  try {
+    const endpoint = new URL('/public/maintenance', new URL(baseUrl).origin).toString();
+    const res = await doFetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS) });
+    if (!res.ok) return false;
+    const data = (await res.json().catch(() => null)) as { active?: boolean } | null;
+    return data?.active === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function isSignOutMaintenanceActive(
+  deps: { issuer?: string; fetch?: Fetch } = {},
+): Promise<boolean> {
+  const doFetch = deps.fetch ?? fetch;
+  const issuer = deps.issuer ?? process.env.Issuer;
+  return checkMaintenanceEndpoint(issuer, doFetch);
+}
+
 async function defaultVerifyAccessToken(token: string): Promise<boolean> {
   try {
     const [{ getAuthClient }, { subjects }] = await Promise.all([
@@ -82,7 +103,7 @@ export async function revokeTokensOnSignOut(
   const refreshTokens = accounts.map((a) => a?.refreshToken).filter((t): t is string => typeof t === 'string' && t.length > 0);
   const accessTokens = [...new Set(accounts.map((a) => a?.accessToken).filter((t): t is string => typeof t === 'string' && t.length > 0))];
 
-  const tasks: Promise<unknown>[] = [];
+  let maintenance = false;
 
   if (issuer && refreshTokens.length > 0) {
     let endpoint: string | null = null;
@@ -92,46 +113,43 @@ export async function revokeTokensOnSignOut(
       logger.warn('[auth] Cannot revoke tokens on sign-out: the issuer URL is invalid');
     }
     if (endpoint) {
-      for (const token of refreshTokens) {
-        tasks.push(
-          (async () => {
-            const body = new URLSearchParams({ token, token_type_hint: 'refresh_token' });
-            if (clientId) body.set('client_id', clientId);
-            try {
-              const res = await doFetch(endpoint!, {
-                method: 'POST',
-                body,
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
-              });
-              if (!res.ok) logger.warn('[auth] Refresh token revocation was refused', { status: res.status });
-            } catch (error) {
-              logger.warn('[auth] Refresh token revocation failed', { error: error instanceof Error ? error.name : String(error) });
-            }
-          })(),
-        );
-      }
+      await Promise.all(
+        refreshTokens.map(async (token) => {
+          const body = new URLSearchParams({ token, token_type_hint: 'refresh_token' });
+          if (clientId) body.set('client_id', clientId);
+          try {
+            const res = await doFetch(endpoint!, {
+              method: 'POST',
+              body,
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
+            });
+            if (res.status === 503) maintenance = true;
+            if (!res.ok) logger.warn('[auth] Refresh token revocation was refused', { status: res.status });
+          } catch (error) {
+            logger.warn('[auth] Refresh token revocation failed', { error: error instanceof Error ? error.name : String(error) });
+          }
+        }),
+      );
     }
   }
 
   // Also mark verified access tokens revoked in TOKEN_REVOCATIONS KV so copied
   // admin_session cookies stop working immediately after sign-out (#762).
-  if (accessTokens.length > 0) {
-    tasks.push(
-      (async () => {
-        const kv = deps.kv === undefined ? await getRevocationKv() : (deps.kv ?? undefined);
-        if (!kv?.put) return;
-        const verify = deps.verifyAccessToken ?? defaultVerifyAccessToken;
-        await Promise.all(
-          accessTokens.map(async (token) => {
-            if (await verify(token)) {
-              await revokeVerifiedAccessToken(kv, token, 'single_sign_out', deps.now);
-            }
-          }),
-        );
-      })(),
-    );
+  // Skip writing to KV when maintenance write-freeze is active.
+  if (!maintenance && accessTokens.length > 0) {
+    const kv = deps.kv === undefined ? await getRevocationKv() : (deps.kv ?? undefined);
+    if (!kv?.put) return;
+    const verify = deps.verifyAccessToken ?? defaultVerifyAccessToken;
+    const verified: string[] = [];
+    for (const token of accessTokens) {
+      if (await verify(token)) verified.push(token);
+    }
+    if (!verified.length) return;
+    if (refreshTokens.length === 0 && (await isSignOutMaintenanceActive({ issuer, fetch: doFetch }))) {
+      logger.warn('[auth] Skipping TOKEN_REVOCATIONS write during maintenance');
+      return;
+    }
+    await Promise.all(verified.map((token) => revokeVerifiedAccessToken(kv, token, 'single_sign_out', deps.now)));
   }
-
-  await Promise.all(tasks);
 }
