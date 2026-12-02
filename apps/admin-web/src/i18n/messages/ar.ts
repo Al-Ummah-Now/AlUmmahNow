@@ -3754,6 +3754,8 @@ const ar: Messages = {
       processingR2Only: 'فشلت معالجة المرئي (نسخته الوحيدة على R2)',
       r2TranscodeFailed: 'فشل التحويل على R2، ولم يتأثر Bunny',
       r2ReencodeFailed: 'فشلت إعادة الترميز على R2 (النسخة السابقة باقية)',
+      r2ReplacementAudioOnly: 'المرئي البديل على R2 صوت فقط (النسخة السابقة باقية)',
+      r2UploadAudioOnly: 'الرفع على R2 صوت فقط، ولم يتأثر Bunny',
       sourceChangedImportAgain: 'الملف المرفوع ليس الملف الذي أُرسل: استورده مرة أخرى',
       sourceChangedKept: 'الملف المرفوع ليس الملف الذي أُرسل: النسخة التي تعمل باقية',
       r2CancelFailed: 'فشل إلغاء التحويل على R2',

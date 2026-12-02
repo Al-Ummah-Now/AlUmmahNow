@@ -3757,6 +3757,8 @@ const en = {
       processingR2Only: 'Video processing failed (R2 is its only copy)',
       r2TranscodeFailed: 'R2 transcode failed (Bunny unaffected)',
       r2ReencodeFailed: 'R2 re-encode failed (the previous copy is kept)',
+      r2ReplacementAudioOnly: 'R2 replacement is audio-only (the previous copy is kept)',
+      r2UploadAudioOnly: 'R2 upload is audio-only (Bunny unaffected)',
       sourceChangedImportAgain: 'The uploaded file is not the file that was sent: import it again',
       sourceChangedKept: 'The uploaded file is not the file that was sent: the copy that plays is kept',
       r2CancelFailed: 'R2 transcode Cancel failed',

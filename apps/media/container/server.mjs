@@ -24,6 +24,7 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { pathToFileURL } from 'node:url';
 import { openOriginalInput, originalBytes } from './original-input.mjs';
 import { colourOf, colourPlan, cubeText, hasHdrData, toSdrFilters } from './colour.mjs';
 import { bandwidthOf, displaySize, ffmpegArgs, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, stillsArgs, stillWithFallbacks } from './ladder.mjs';
@@ -68,7 +69,7 @@ function setStage(name, detail) {
 
 const log = (msg, extra = {}) => process.stdout.write(JSON.stringify({ at: new Date().toISOString(), msg, jobId: current?.jobId, ...extra }) + '\n');
 
-async function retrying(what, fn, tries = 5) {
+async function retrying(what, fn, tries = 5, backoffMs = null) {
 	let last;
 	for (let i = 0; i < tries; i++) {
 		try {
@@ -76,7 +77,7 @@ async function retrying(what, fn, tries = 5) {
 		} catch (error) {
 			last = error;
 			log(`${what} failed, retrying`, { attempt: i + 1, error: String(error?.message || error) });
-			await new Promise((r) => setTimeout(r, 1000 * 2 ** i));
+			await new Promise((r) => setTimeout(r, backoffMs ?? 1000 * 2 ** i));
 		}
 	}
 	throw last;
@@ -93,8 +94,14 @@ async function event(body) {
 	}
 }
 
-/** Download in bounded ranges, streaming to disk and retrying only the range that failed. */
-async function download(dest, url = 'http://source.internal/src', reader = null) {
+/**
+ * Download in bounded ranges, streaming to disk and retrying only the range that failed.
+ * @param {string} dest
+ * @param {string} [url]
+ * @param {{ update: (chunk: Uint8Array) => void } | null} [reader]
+ * @param {{ fetchFn?: typeof fetch, backoffMs?: number | null }} [opts]
+ */
+async function download(dest, url = 'http://source.internal/src', reader = null, { fetchFn = fetch, backoffMs = null } = {}) {
 	let offset = 0;
 	let total = Infinity;
 	const chunks = async function* () {
@@ -103,7 +110,7 @@ async function download(dest, url = 'http://source.internal/src', reader = null)
 			let failures = 0;
 			while (offset <= end && offset < total) {
 				try {
-					const res = await fetch(url, { headers: { range: `bytes=${offset}-${end}` } });
+					const res = await fetchFn(url, { headers: { range: `bytes=${offset}-${end}` } });
 					if (res.status === 404) {
 						const why = (await res.text().catch(() => '')).trim();
 						throw Object.assign(new Error(why || 'source_missing'), { fatal: why !== 'source_unavailable' });
@@ -125,7 +132,10 @@ async function download(dest, url = 'http://source.internal/src', reader = null)
 					}
 					if (whole) {
 						const len = Number(res.headers.get('content-length'));
-						if (Number.isFinite(len) && len > 0 && offset !== len) throw new Error('source stream ended early');
+						// Node fetch decompresses transparently while keeping Content-Length (compressed bytes).
+						if (!res.headers.get('content-encoding') && Number.isFinite(len) && len > 0 && offset !== len) {
+							throw new Error('source stream ended early');
+						}
 						total = offset;
 					}
 					if (bounded && offset !== Number(range[2]) + 1) throw new Error('source range ended early');
@@ -133,7 +143,7 @@ async function download(dest, url = 'http://source.internal/src', reader = null)
 				} catch (error) {
 					if (error?.fatal || ++failures >= 5) throw error;
 					log('source range failed, retrying', { offset, error: errorReason(error) });
-					await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** (failures - 1)));
+					await new Promise((resolve) => setTimeout(resolve, backoffMs ?? 1000 * 2 ** (failures - 1)));
 				}
 			}
 		}
@@ -144,16 +154,19 @@ async function download(dest, url = 'http://source.internal/src', reader = null)
 	return offset;
 }
 
-/** Originals large enough to compete with the outputs for the container's 20 GB of disk. */
-async function largeOriginal() {
+/**
+ * Originals large enough to compete with the outputs for the container's 20 GB of disk.
+ * @param {{ fetchFn?: typeof fetch, backoffMs?: number | null }} [opts]
+ */
+async function largeOriginal({ fetchFn = fetch, backoffMs = null } = {}) {
 	const res = await retrying('source probe', async () => {
-		const r = await fetch('http://source.internal/src', { headers: { range: 'bytes=0-0' } });
+		const r = await fetchFn('http://source.internal/src', { headers: { range: 'bytes=0-0' } });
 		if (r.status >= 500) {
 			await r.body?.cancel();
 			throw new Error(`source HTTP ${r.status}`);
 		}
 		return r;
-	});
+	}, 5, backoffMs);
 	await res.body?.cancel();
 	const size = Number(/^bytes 0-0\/(\d+)$/.exec(res.headers.get('content-range') || '')?.[1]);
 	const uploadId = res.headers.get('x-original-upload');
@@ -559,7 +572,8 @@ async function runJob(job) {
 		return await runTranscode(job, async () => {
 			const original = await largeOriginal();
 			if (!original) return null;
-			remote = await openOriginalInput(original);
+			const retryBackoffMs = process.env.TRANSCODER_ORIGINAL_BACKOFF_MS ? Number(process.env.TRANSCODER_ORIGINAL_BACKOFF_MS) : undefined;
+			remote = await openOriginalInput(original, retryBackoffMs !== undefined ? { backoffMs: retryBackoffMs } : undefined);
 			return { ...original, url: remote.url, hadReadError: remote.hadReadError };
 		});
 	} finally {
@@ -1073,4 +1087,8 @@ const server = createServer(async (req, res) => {
 	send(404, { error: 'not found' });
 });
 
-server.listen(PORT, () => log('listening', { port: server.address().port }));
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	server.listen(PORT, () => log('listening', { port: server.address().port }));
+}
+
+export { download, largeOriginal, probe };

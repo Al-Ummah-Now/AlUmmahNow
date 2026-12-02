@@ -39,6 +39,9 @@ describe('raw errors → plain reasons', () => {
 		assert.equal(transcodeErrorReason('There is no Container instance available at this time'), 'capacity_full');
 		assert.equal(transcodeErrorReason('capacity full: max_instances reached'), 'capacity_full');
 		assert.equal(transcodeErrorReason('source_unavailable'), 'source_not_ready');
+		assert.equal(transcodeErrorReason('source_read_failed'), 'source_not_ready');
+		assert.equal(transcodeErrorReason('source_read_failed: Original range unavailable (HTTP 503)'), 'source_not_ready');
+		assert.equal(transcodeErrorReason('Failed while reading the source: audio-only source (no video stream)'), 'no_video_stream');
 		assert.equal(transcodeErrorReason('source_missing'), 'source_missing');
 		for (const code of ['launch_lost', 'container_stopped', 'container_restarted', 'attempt_timeout', 'container_silent', 'no_video_stream', 'cancelled'] as const) {
 			assert.equal(transcodeErrorReason(code), code);

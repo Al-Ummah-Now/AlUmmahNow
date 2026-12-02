@@ -8,6 +8,7 @@ import { Readable } from 'node:stream';
 import { it } from 'node:test';
 import { promisify } from 'node:util';
 import { openOriginalInput, originalBytes } from '../container/original-input.mjs';
+import { download, largeOriginal } from '../container/server.mjs';
 
 const run = promisify(execFile);
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0 && spawnSync('ffprobe', ['-version']).status === 0;
@@ -83,4 +84,50 @@ it('records remote read failures on openOriginalInput so probe retries instead o
 	assert.equal(input.hadReadError(), null);
 	await assert.rejects(fetch(input.url, { headers: { range: 'bytes=0-15' } }).then((res) => res.arrayBuffer()));
 	assert.ok(input.hadReadError() instanceof Error, 'expected readError to be recorded');
+});
+
+it('download validates whole HTTP 200 content-length only when content-encoding is absent', async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), 'server-download-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+
+	let truncatedAttempts = 0;
+	await assert.rejects(download(join(dir, 'truncated'), 'http://source.internal/src', null, {
+		backoffMs: 1,
+		fetchFn: async () => {
+			truncatedAttempts++;
+			return new Response(Uint8Array.of(1, 2, 3), { status: 200, headers: { 'content-length': '10' } });
+		},
+	}), /source HTTP 200|source stream ended early/);
+	assert.equal(truncatedAttempts, 5);
+
+	const bytes = await download(join(dir, 'compressed'), 'http://source.internal/src', null, {
+		backoffMs: 1,
+		fetchFn: async () => new Response(Uint8Array.of(1, 2, 3, 4, 5), {
+			status: 200,
+			headers: { 'content-length': '2', 'content-encoding': 'gzip' },
+		}),
+	});
+	assert.equal(bytes, 5);
+});
+
+it('largeOriginal retries 5xx responses and returns large original metadata once 206 arrives', async () => {
+	let calls = 0;
+	const size = 5 * 1024 ** 3 + 123;
+	const out = await largeOriginal({
+		backoffMs: 1,
+		fetchFn: async () => {
+			calls++;
+			if (calls < 3) return new Response('busy', { status: 503 });
+			return new Response(null, {
+				status: 206,
+				headers: {
+					'content-range': `bytes 0-0/${size}`,
+					'x-media-source': 'original',
+					'x-original-upload': 'up-5g',
+				},
+			});
+		},
+	});
+	assert.equal(calls, 3);
+	assert.deepEqual(out, { size, uploadId: 'up-5g' });
 });

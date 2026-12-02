@@ -35,11 +35,11 @@ it('reports completion of real FFmpeg jobs through the container server', { time
 		throw error;
 	}
 
-	for (const mode of ['downloaded', 'remote', 'missing'] as const) {
+	for (const mode of ['downloaded', 'remote', 'fail_after_sha', 'missing'] as const) {
 		await t.test(mode, { timeout: 40_000 }, async (subtest) => {
 			const source = join(dir, `${mode}.mp4`);
 			copyFileSync(clip, source);
-			const remote = mode === 'remote';
+			const remote = mode === 'remote' || mode === 'fail_after_sha';
 			if (remote) {
 				// A sparse MP4 free box crosses the real 5 GiB threshold without storing a large clip.
 				const size = 5n * 1024n ** 3n;
@@ -58,6 +58,8 @@ it('reports completion of real FFmpeg jobs through the container server', { time
 					...process.env,
 					TEST_SOURCE: source,
 					TEST_MISSING_ORIGINAL: mode === 'missing' ? '1' : '0',
+					TEST_FAIL_ORIGINAL_AFTER_SHA: mode === 'fail_after_sha' ? '1' : '0',
+					TRANSCODER_ORIGINAL_BACKOFF_MS: '1',
 					TRANSCODER_PORT: '0',
 					TRANSCODER_WORK_DIR: join(dir, mode),
 				},
@@ -105,6 +107,13 @@ it('reports completion of real FFmpeg jobs through the container server', { time
 				assert.equal(event.failure?.stage, 'fetch_source');
 				assert.equal(status.status, 'failed');
 				assert.deepEqual(status.failedEvent, event);
+				return;
+			}
+			if (mode === 'fail_after_sha') {
+				assert.equal(event.type, 'failed', JSON.stringify(event));
+				assert.match(event.error ?? '', /^source_read_failed:/);
+				assert.equal(event.fatal, false);
+				assert.equal(event.failure?.stage, 'probe');
 				return;
 			}
 

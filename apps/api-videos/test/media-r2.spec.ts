@@ -1120,6 +1120,7 @@ describe('failure details', () => {
 		assert.equal(await codeOf({ ...AUDIO, streams: [{ kind: 'video', codec: 'h264' }] }), undefined);
 		assert.equal(await codeOf(undefined), undefined);
 		assert.equal(await codeOf({ ...AUDIO, streams: [{ kind: 'video', codec: 'hevc' }] }, 'dolby_vision_5'), 'colour_unsupported');
+		assert.equal(await codeOf({ ...AUDIO, streams: undefined }, 'source_read_failed: Original range unavailable (HTTP 503)'), undefined);
 		const video = (code: string) => ({ userId: 'u1', processingIssue: { kind: 'encode_failed', code } });
 		assert.equal(uploaderProcessingIssue(video('audio_only'), null, 'u1').processingIssue?.code, 'audio_only');
 		assert.equal(uploaderProcessingIssue(video('x'), null, 'u1').processingIssue?.code, undefined);
@@ -1171,6 +1172,34 @@ describe('failure details', () => {
 			assert.deepEqual([v.processingIssue.kind, v.processingIssue.code], ['encode_failed', 'audio_only']);
 			assert.equal(bodies.flatMap((b) => b.events ?? []).length, 0);
 			assert.deepEqual(bodies.flatMap((b) => b.resolved ?? []), [{ key: `media-transcode:${ID}` }]);
+		} finally {
+			globalThis.fetch = real;
+		}
+	});
+
+	it('source_read_failed does not mark the upload unreadable and still offers Transcode again', async () => {
+		const bodies: any[] = [];
+		const real = globalThis.fetch;
+		globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+			if (init?.body) bodies.push(JSON.parse(String(init.body)));
+			return new Response('{}');
+		}) as typeof fetch;
+		try {
+			const { env, raw, videos } = setup({ uploadStatus: 'processing', media: { providers: { r2: { ref: ID, status: 'pending' } } } });
+			Object.assign(env, { ERRORS_INGEST_URL: 'https://errors.example.com/ingest', INTERNAL_API_KEY: 'k' });
+			await enqueueTranscode(env, ID, 'upload');
+			const waits: Promise<unknown>[] = [];
+			const ctx = { waitUntil: (p: Promise<unknown>) => void waits.push(p) } as never;
+			await applyJobEvent(env, ctx, ev(raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage, {
+				type: 'failed',
+				error: 'source_read_failed: Original range unavailable (HTTP 503)',
+				final: true,
+				sourceFacts: { ...AUDIO, streams: undefined, format: undefined, container: 'unknown' },
+			} as never));
+			await Promise.all(waits);
+			assert.equal(videos.read(ID).processingIssue.code, undefined);
+			const text = JSON.stringify(bodies);
+			assert.ok(text.includes('Transcode again'), text);
 		} finally {
 			globalThis.fetch = real;
 		}

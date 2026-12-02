@@ -6,13 +6,13 @@
  * start to this job's video, prefix and id.
  */
 import { Container, type OutboundHandlerContext } from '@cloudflare/containers';
-import { audioTrackFileKey, failRungs, isTransientStorageError, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioTrackJobMessage, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts } from '@al-ummah/shared-types';
+import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioTrackJobMessage, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts } from '@al-ummah/shared-types';
+import { handleSourceRequest } from './source-handler';
 import { THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, thumbnailChoicesBackfillRev, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
 import type { TranscodeStartFailure, TranscoderJobView } from '@al-ummah/shared-types';
 import { bucketFor, errorText, log, type Env } from './env';
 import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState } from './jobs';
-import { reportAudioPackage, reportAudioProbe, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event, sourceCandidates } from './videos-api';
-import { serveOriginal } from './originals';
+import { reportAudioPackage, reportAudioProbe, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
 import { answerUpload } from './uploads';
 import { packageKeyAllowed, serveAudioUpload } from './audio';
 import { LEASE_MS, slotsOf } from './slot-state';
@@ -61,59 +61,7 @@ export class Transcoder extends Container<Env> {
 		 * answers: Bunny's original, else its highest MP4 fallback (remembered per job).
 		 */
 		async source(req: Request, env: Env, ctx: OutboundHandlerContext<{ videoId: string }>): Promise<Response> {
-			if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('method', { status: 405 });
-			if (new URL(req.url).pathname === '/original') {
-				// The container has pinned a kept original. Never substitute Bunny during a seek.
-				const range = req.headers.get('range');
-				const uploadId = req.headers.get('x-original-upload');
-				if (!uploadId || !range || !/^bytes=\d+-\d+$/.test(range)) return new Response('range_required', { status: 400 });
-				try {
-					return (await serveOriginal(env, ctx.params.videoId, range, uploadId)) ?? new Response('original_unavailable', { status: 503 });
-				} catch (error) {
-					log.warn('[Transcoder] Kept original range read failed', { videoId: ctx.params.videoId, error: errorText(error) });
-					return new Response('original_unavailable', { status: isTransientStorageError(error) ? 503 : 500 });
-				}
-			}
-			// Our own kept original first (docs/media-delivery/ORIGINALS.md): no wait for Bunny, full quality
-			let originalError: unknown = null;
-			const own = await serveOriginal(env, ctx.params.videoId, req.headers.get('range')).catch((error) => {
-				originalError = error;
-				log.warn('[Transcoder] Kept original unreadable; using Bunny', { videoId: ctx.params.videoId, error: errorText(error) });
-				return null;
-			});
-			if (own) return own;
-			const urls = await sourceCandidates(env, ctx.params.videoId);
-			if (!urls.length) {
-				if (originalError && isTransientStorageError(originalError)) {
-					return new Response('source_unavailable', { status: 503 });
-				}
-				return new Response('source_missing', { status: 404 });
-			}
-			const headers = new Headers();
-			const range = req.headers.get('range');
-			if (range) headers.set('range', range);
-			const known = chosenSource.get(ctx.params.videoId);
-			const order = known ? [known, ...urls.filter((u) => u !== known)] : urls;
-			const refused: string[] = [];
-			for (const url of order) {
-				const res = await fetch(url, { method: req.method, headers });
-				if (res.status === 404 || res.status === 403) {
-					refused.push(`${new URL(url).pathname.split('/').pop()}:${res.status}`);
-					continue;
-				}
-				const file = new URL(url).pathname.split('/').pop() ?? '';
-				if (!known || known !== url) {
-					chosenSource.set(ctx.params.videoId, url);
-					log.warn('[Transcoder] Source chosen', { videoId: ctx.params.videoId, file, refused });
-				}
-				// The container records which Bunny file it transcoded (result.source.file)
-				const out = new Response(res.body, res);
-				out.headers.set('x-media-source', file);
-				return out;
-			}
-			// Nothing yet: the original is refused by the CDN and Bunny has not made an MP4 yet. Retryable.
-			log.warn('[Transcoder] No source answered', { videoId: ctx.params.videoId, refused });
-			return new Response('source_unavailable', { status: 404 });
+			return handleSourceRequest(req, env, ctx.params.videoId, { chosenSource });
 		},
 		/** PUT http://media.internal/<key> → R2, only under this job's prefix */
 		async media(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {

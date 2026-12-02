@@ -67,6 +67,7 @@ export function transcodeErrorReason(raw: string | null | undefined): TranscodeR
     attempt_timeout: 'attempt_timeout',
     container_silent: 'container_silent',
     source_unavailable: 'source_not_ready',
+    source_read_failed: 'source_not_ready',
     source_missing: 'source_missing',
     no_video_stream: 'no_video_stream',
     source_changed: 'source_changed',
@@ -82,7 +83,7 @@ export function transcodeErrorReason(raw: string | null | undefined): TranscodeR
   if (START_CATEGORY[category]) return START_CATEGORY[category]!;
   if (/source_unavailable|source not ready/i.test(error)) return 'source_not_ready';
   if (/source_missing|source missing/i.test(error)) return 'source_missing';
-  if (/no_video_stream/i.test(error)) return 'no_video_stream';
+  if (/no[ _]video[ _]stream/i.test(error)) return 'no_video_stream';
   if (/^launch:/i.test(error)) return 'start_failed';
   // bounded gap: an unbounded `.*` here backtracks polynomially on long error text (CodeQL js/polynomial-redos)
   if (/upload|PUT [^\n]{0,200}?\b[45]\d\d\b|R2/i.test(error) && !/ffmpeg/i.test(error)) return 'upload_failed';
