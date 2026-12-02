@@ -7,8 +7,9 @@ import { Icon } from '@/components/shell/icons';
 import { useConfirm } from '@/components/content/actions';
 import {
   fetchAuthAccounts,
+  isMaintenanceResponse,
   reauthPath,
-  removeAuthAccount,
+  removeAuthAccountOutcome,
   signOutOneDecision,
   switchAuthAccount,
   type AuthAccount,
@@ -44,7 +45,6 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
   const [error, setError] = useState<string | null>(null);
   const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
-  const signOutAllRef = useRef<HTMLFormElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   // Never past the screen's edge (docs/design/NAV.md); again when the accounts load (height changes)
   useLayoutEffect(() => {
@@ -99,7 +99,7 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
         credentials: 'same-origin',
       });
       if (!res.ok) {
-        setError(t('accounts.signOutMaintenance'));
+        setError(t(isMaintenanceResponse(res) ? 'accounts.signOutMaintenance' : 'accounts.signOutFailed'));
         setBusy(false);
         return;
       }
@@ -111,7 +111,7 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
     } catch {
       // Network error or unreadable JSON -> keep the session and prompt retry
     }
-    setError(t('accounts.signOutMaintenance'));
+    setError(t('accounts.signOutFailed'));
     setBusy(false);
   };
 
@@ -122,9 +122,9 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
       return;
     }
     setBusy(true);
-    const ok = await removeAuthAccount(issuer, userId);
-    if (!ok) {
-      setError(t('accounts.signOutMaintenance'));
+    const outcome = await removeAuthAccountOutcome(issuer, userId);
+    if (outcome !== 'ok') {
+      setError(t(outcome === 'maintenance' ? 'accounts.signOutMaintenance' : 'accounts.signOutFailed'));
       setBusy(false);
       return;
     }
@@ -258,7 +258,6 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
           )}
           {sep}
           <form
-            ref={signOutAllRef}
             action="/api/logout"
             method="POST"
             onSubmit={async (e) => {

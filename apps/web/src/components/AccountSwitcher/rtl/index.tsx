@@ -195,9 +195,12 @@ export default function AccountSwitcherRTL() {
             {/* Error Message */}
             {error && (
               <>
-                <div className="border-t border-gray-200 dark:border-gray-700" />
-                <div className="p-3 bg-red-50 dark:bg-red-900/20">
-                  <p className="text-xs text-red-600 dark:text-red-400">{error}</p>
+                <div className="border-t border-[var(--fanous-color-divider)]" />
+                <div
+                  role="alert"
+                  className="p-3 bg-[color-mix(in_srgb,var(--fanous-color-error-fill)_12%,var(--fanous-color-surface))]"
+                >
+                  <p className="text-xs text-[var(--fanous-color-error-text)]">{error}</p>
                 </div>
               </>
             )}

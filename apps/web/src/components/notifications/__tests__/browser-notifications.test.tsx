@@ -6,7 +6,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserNotificationsSetting } from '../BrowserNotificationsSetting';
-import { resetWebPushKeyCache, stopWebPushOnSignOut, syncWebPush } from '@/lib/push/web-push';
+import { disableWebPush, resetWebPushKeyCache, stopWebPushOnSignOut, syncWebPush } from '@/lib/push/web-push';
 
 let mockLang: 'en' | 'ar' = 'en';
 jest.mock('@/hooks/useLanguage', () => ({
@@ -174,6 +174,16 @@ describe('page load sync and sign-out', () => {
     await turnOn();
     await stopWebPushOnSignOut();
     expect(b.requests).toEqual([expect.objectContaining({ method: 'DELETE' })]);
+    expect(b.subscription).toBeNull();
+  });
+
+  it('disableWebPush unsubscribes locally even when DELETE fails', async () => {
+    await turnOn();
+    const sub = b.subscription!;
+    b.deviceStatus = 401;
+    await expect(disableWebPush()).resolves.toBe(false);
+    expect(b.requests).toEqual([expect.objectContaining({ method: 'DELETE' })]);
+    expect(sub.unsubscribe).toHaveBeenCalled();
     expect(b.subscription).toBeNull();
   });
 });
