@@ -3241,6 +3241,7 @@ const ar: Messages = {
   users: {
     // After «إلى» (content.back): the genitive, not the title's nominative
     backName: 'المستخدمين',
+    avatarLabel: 'الصورة الرمزية لـ {name}',
     noAccount: 'لا حساب لتسجيل الدخول',
     emailUnavailable: 'تعذّرت قراءة بريد الحساب',
     profileEmail: 'البريد في الملف الشخصي: {email} (ليس بريد الحساب)',

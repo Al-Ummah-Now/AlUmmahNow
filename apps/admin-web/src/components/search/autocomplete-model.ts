@@ -303,6 +303,24 @@ export function avatarInitial(label: string): string {
   return /\p{Script=Arabic}/u.test(letter) ? `${letter}‍` : letter.toLocaleUpperCase();
 }
 
+/**
+ * Initials for a person's avatar: first + last word initials for multi-word non-Arabic names
+ * ("Tariq Mansoor" → "TM"), or the first letter for Arabic names ("عمر زايد" → "ع‍") and
+ * single-word/email fallbacks.
+ */
+export function avatarInitials(name: string): string {
+  const words = name
+    .normalize('NFC')
+    .trim()
+    .split(/\s+/)
+    .filter((word) => /\p{L}/u.test(word));
+  if (words.length === 0) return '?';
+  const first = avatarInitial(words[0]);
+  if (isArabicInitial(first) || words.length === 1) return first;
+  const last = avatarInitial(words[words.length - 1]);
+  return isArabicInitial(last) ? first : `${first}${last}`;
+}
+
 /** Whether an avatar letter is Arabic: drawn in the Arabic font a size up (the Latin font's fallback draws it small). */
 export const isArabicInitial = (initial: string): boolean => /\p{Script=Arabic}/u.test(initial);
 

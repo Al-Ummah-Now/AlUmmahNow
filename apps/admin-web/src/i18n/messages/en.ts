@@ -3243,6 +3243,7 @@ const en = {
   },
   users: {
     backName: 'Users',
+    avatarLabel: 'Avatar of {name}',
     noAccount: 'No sign-in account',
     emailUnavailable: 'The account email could not be read',
     profileEmail: 'Email on the profile: {email} (not the account’s)',
