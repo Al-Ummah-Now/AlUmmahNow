@@ -91,7 +91,11 @@ export type DownloadChannelLabel = 'stable' | 'preview' | 'beta';
  * Real release channel badge derived ONLY from the GitHub pre-release / release channel or
  * version pre-release tag — never from code-signing status ("NOT SIGNED DOESNT MEAN PREVIEW").
  */
-export function resolveDownloadChannel(channel: AppUpdateChannel, version: string): {
+export function resolveDownloadChannel(
+  channel: AppUpdateChannel,
+  version: string,
+  releasePrerelease?: boolean,
+): {
   channel: AppUpdateChannel;
   prerelease: boolean;
   labelKey: DownloadChannelLabel;
@@ -99,8 +103,15 @@ export function resolveDownloadChannel(channel: AppUpdateChannel, version: strin
   const match = PRERELEASE_SUFFIX_RE.exec(version.trim());
   const suffix = match?.[1]?.toLowerCase() ?? '';
   const hasPreviewSuffix = /(?:^|\.)preview(?:$|\.)|preview/.test(suffix);
-  const prerelease = channel === 'beta' || Boolean(suffix);
-  const labelKey: DownloadChannelLabel = hasPreviewSuffix ? 'preview' : prerelease ? 'beta' : 'stable';
+  const prerelease = Boolean(releasePrerelease) || channel === 'beta' || Boolean(suffix);
+  let labelKey: DownloadChannelLabel = 'stable';
+  if (hasPreviewSuffix) {
+    labelKey = 'preview';
+  } else if (channel === 'beta' || suffix) {
+    labelKey = 'beta';
+  } else if (releasePrerelease === true) {
+    labelKey = 'preview';
+  }
   return { channel, prerelease, labelKey };
 }
 

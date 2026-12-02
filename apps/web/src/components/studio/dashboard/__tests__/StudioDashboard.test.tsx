@@ -42,7 +42,7 @@ const comment = (id: string) => ({
 });
 
 type Role = 'owner' | 'admin' | 'editor' | 'moderator';
-const show = (role: Role = 'owner', flags: { liveOn?: boolean; uploadOn?: boolean } = {}) =>
+const show = (role: Role = 'owner', flags: { liveOn?: boolean; uploadOn?: boolean; studioTargets?: { desktop: boolean; mobile: boolean } } = {}) =>
   render(<StudioDashboard locale="en" channelId="c1" role={role} {...flags} />);
 const settled = async () => waitFor(() => expect(screen.getByTestId('studio-dashboard')).not.toHaveAttribute('aria-busy'));
 
@@ -261,16 +261,36 @@ describe('StudioDashboard', () => {
   describe('Studio apps card', () => {
     it('stays hidden when appDownloads feature is off', async () => {
       mockFeaturesState.appDownloads = false;
-      show();
+      show('owner', { studioTargets: { desktop: true, mobile: true } });
       await settled();
       expect(screen.queryByTestId('studio-apps-card')).toBeNull();
     });
 
-    it('shows the Studio apps card linking to /en/apps#studio when appDownloads is on', async () => {
+    it('stays hidden when appDownloads is on but no Studio target is visible', async () => {
       mockFeaturesState.appDownloads = true;
-      show();
+      show('owner', { studioTargets: { desktop: false, mobile: false } });
+      await settled();
+      expect(screen.queryByTestId('studio-apps-card')).toBeNull();
+    });
+
+    it('shows only the desktop mention without overstating platforms when only desktop Studio is visible', async () => {
+      mockFeaturesState.appDownloads = true;
+      show('owner', { studioTargets: { desktop: true, mobile: false } });
       const card = await screen.findByTestId('studio-apps-card');
+      expect(card.className).toContain('hidden md:block');
+      expect(screen.getByTestId('studio-apps-desktop')).toHaveTextContent('desktop Studio app');
+      expect(screen.getByTestId('studio-apps-desktop').textContent).not.toMatch(/Windows|Mac|Linux/);
+      expect(screen.queryByTestId('studio-apps-mobile')).toBeNull();
       expect(card.querySelector('a[href="/en/apps#studio"]')).not.toBeNull();
+    });
+
+    it('shows only the mobile mention when only mobile Studio is visible', async () => {
+      mockFeaturesState.appDownloads = true;
+      show('owner', { studioTargets: { desktop: false, mobile: true } });
+      const card = await screen.findByTestId('studio-apps-card');
+      expect(card.className).toContain('md:hidden');
+      expect(screen.queryByTestId('studio-apps-desktop')).toBeNull();
+      expect(screen.getByTestId('studio-apps-mobile')).toBeInTheDocument();
     });
   });
 });

@@ -81,6 +81,8 @@ export interface ReleaseEntry {
 	notes: AppReleaseNotes;
 	/** Verified under the repo's keys; false only while the repo has no keys yet */
 	signed: boolean;
+	/** GitHub release prerelease flag (when recorded by manifest or indexer) */
+	prerelease?: boolean;
 	/** From the private admin bucket: no public links */
 	private: boolean;
 	/** The release page (null for private releases) */
@@ -412,6 +414,7 @@ export function applyManifest(doc: ReleasesDocument, m: AppReleaseManifest, sign
 			publishedAt: m.publishedAt,
 			notes: m.notes,
 			signed,
+			...(m.prerelease !== undefined ? { prerelease: m.prerelease } : {}),
 			private: isPrivate,
 			url,
 			manifestUrl,

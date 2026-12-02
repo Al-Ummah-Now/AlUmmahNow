@@ -63,7 +63,7 @@ export function buildPublicDownloads(
     const picked = pickDownloadArtifacts(matchingArtifacts);
     if (picked.length === 0) continue;
 
-    const ch = resolveDownloadChannel(entry.channel, entry.version);
+    const ch = resolveDownloadChannel(entry.channel, entry.version, entry.prerelease);
     for (const artifact of picked) {
       files.push({
         app: entry.app,

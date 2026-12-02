@@ -74,13 +74,67 @@ describe('AppsDownloadPage', () => {
     expect(screen.getByTestId('apps-section-desktop').className).toContain('order-2 md:order-1');
   });
 
-  it('uses Arabic digits ٠–٩ and Arabic comma separator in ar locale', () => {
+  it('keeps version strings verbatim in ar (no ٠–٩), translates universal, and preserves ٠–٩ for dates/sizes', () => {
     render(<AppsDownloadPage locale="ar" downloads={DOWNLOADS} />);
     const main = screen.getByTestId('apps-download-page');
     expect(main).toHaveAttribute('dir', 'rtl');
+
     const winRow = screen.getByTestId('download-row-viewer-windows-msi');
-    expect(within(winRow).getByText(/٠\.١\.٠-preview\.١/)).toBeInTheDocument();
+    const bdi = winRow.querySelector('bdi[dir="ltr"]');
+    expect(bdi).not.toBeNull();
+    expect(winRow).toHaveTextContent('0.1.0-preview.1');
+    expect(winRow.textContent).not.toContain('٠.١.٠-preview.١');
     expect(within(winRow).getByText(/، /)).toBeInTheDocument();
+    expect(winRow.textContent).toMatch(/[٠-٩]+/);
     expect(screen.getByTestId('download-unsigned-viewer-windows-msi')).toHaveTextContent('ناشر غير معروف');
+
+    const apkRow = screen.getByTestId('download-row-viewer-android-apk');
+    expect(apkRow).toHaveTextContent('2026.11.11');
+    expect(apkRow.textContent).not.toContain('٢٠٢٦.١١.١١');
+    expect(apkRow).toHaveTextContent('شامل');
+    expect(apkRow.textContent?.toLowerCase()).not.toContain('universal');
+  });
+
+  it('gives GitHub pre-releases like Studio 2026.11.11 the Preview pill without inferring it from unsigned status', () => {
+    const withPrerelease2026: PublicDownloadsResponse = {
+      updatedAt: '2026-12-02T12:00:00Z',
+      files: [
+        {
+          app: 'studio',
+          platform: 'macos',
+          arch: 'universal',
+          version: '2026.11.11',
+          date: '2026-11-11T12:00:00Z',
+          size: 38_000_000,
+          kind: 'dmg',
+          sha256: SHA,
+          url: 'https://github.com/Al-Ummah-Now/AlUmmahNowDesktop/releases/download/v2026.11.11/studio.dmg',
+          channel: 'stable',
+          prerelease: true,
+          osSigned: true,
+        },
+        {
+          app: 'viewer',
+          platform: 'windows',
+          arch: 'x64',
+          version: '1.0.0',
+          date: '2026-12-01T10:00:00Z',
+          size: 40_000_000,
+          kind: 'msi',
+          sha256: SHA,
+          url: 'https://github.com/Al-Ummah-Now/AlUmmahNowDesktop/releases/download/v1.0.0/viewer.msi',
+          channel: 'stable',
+          prerelease: false,
+          osSigned: false,
+        },
+      ],
+    };
+    render(<AppsDownloadPage locale="en" downloads={withPrerelease2026} />);
+    expect(screen.getByTestId('download-channel-studio-macos-dmg')).toHaveTextContent('Preview');
+    expect(screen.queryByTestId('download-unsigned-studio-macos-dmg')).not.toBeInTheDocument();
+
+    // Unsigned stable build gets unknown publisher help text, NEVER Preview badge
+    expect(screen.queryByTestId('download-channel-viewer-windows-msi')).not.toBeInTheDocument();
+    expect(screen.getByTestId('download-unsigned-viewer-windows-msi')).toBeInTheDocument();
   });
 });
