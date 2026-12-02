@@ -7,6 +7,8 @@ name: CodeQL
 on:
   pull_request:
     branches: [main]
+    # Docs-only PRs have nothing for CodeQL to analyze (no required check depends on this workflow)
+    paths-ignore: ['**/*.md', '**/*.txt']
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -24,7 +26,8 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # javascript-typescript takes ~7.5 min; a timed-out nightly run would drop a day of main analysis
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
