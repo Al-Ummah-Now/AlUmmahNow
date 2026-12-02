@@ -624,4 +624,19 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
       expect(lastDownloadProp()?.('fr')).toBeNull();
     });
   });
+
+  describe('Missing or untyped sources', () => {
+    it('renders ErrorDisplay without initializing Video.js when sources are empty or blank', () => {
+      render(<CustomVideoPlayer {...defaultProps} sources={[{ src: '   ', type: 'application/x-mpegURL' }]} />);
+      expect(mockCreateVideoPlayer).not.toHaveBeenCalled();
+      expect(screen.getByTestId('error-display')).toBeInTheDocument();
+    });
+
+    it('fills in missing MIME types before initializing Video.js', async () => {
+      render(<CustomVideoPlayer {...defaultProps} sources={[{ src: 'https://example.com/video.mp4', type: '' }]} />);
+      await waitFor(() => expect(mockCreateVideoPlayer).toHaveBeenCalled());
+      const options = (mockCreateVideoPlayer.mock.calls[0]?.[1] as { sources?: unknown[] } | undefined);
+      expect(options?.sources).toEqual([{ src: 'https://example.com/video.mp4', type: 'video/mp4' }]);
+    });
+  });
 });

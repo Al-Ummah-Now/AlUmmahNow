@@ -557,6 +557,7 @@ export const EN_TRANSLATIONS: AppTranslations = {
     selectVideoMessage: 'Select a video from the list to watch',
     videoNotFound: 'Video not found',
     videoNotFoundDescription: 'This video does not exist, was removed, or is private.',
+    videoUnavailableTitle: 'This video is not available',
     processingTitle: 'Processing, ready soon',
     processingDescription: 'This video was uploaded and is being prepared for playback. It will play here as soon as it is ready.',
     processingProgress: 'Processing {progress}%',

@@ -556,6 +556,7 @@ export const AR_TRANSLATIONS: AppTranslations = {
     selectVideoMessage: 'اختر مرئيًا من القائمة للمشاهدة',
     videoNotFound: 'المرئي غير موجود',
     videoNotFoundDescription: 'هذا المرئي غير موجود أو تمت إزالته أو أنه خاص.',
+    videoUnavailableTitle: 'هذا المرئي غير متاح',
     processingTitle: 'قيد المعالجة، سيكون جاهزًا قريبًا',
     processingDescription: 'تم رفع هذا المرئي ويجري تجهيزه للتشغيل. سيعمل هنا فور أن يصبح جاهزًا.',
     processingProgress: 'المعالجة {progress}٪',

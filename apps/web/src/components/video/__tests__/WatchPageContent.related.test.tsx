@@ -18,8 +18,8 @@ jest.mock('@/hooks/useLanguage', () => ({
 jest.mock('@al-ummah/shared-types', () => ({ ...jest.requireActual('@al-ummah/shared-types'), getLocalizedValue: (_: unknown, title: string) => title }));
 jest.mock('@/components/relatedVideo', () => ({ __esModule: true, default: ({ id }: { id: string }) => <div data-testid={`card-${id}`} /> }));
 jest.mock('@/components/relatedVideo/rtl', () => ({ __esModule: true, default: ({ id }: { id: string }) => <div data-testid={`card-${id}`} /> }));
-jest.mock('@/components/VideoPagePlayer/index', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/VideoPagePlayer/rtl/index', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/VideoPagePlayer/index', () => ({ __esModule: true, default: () => <div data-testid="watch-player-ltr" /> }));
+jest.mock('@/components/VideoPagePlayer/rtl/index', () => ({ __esModule: true, default: () => <div data-testid="watch-player-rtl" /> }));
 jest.mock('@/components/commentsSection/index', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/commentsSection/rtl/index', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/moderation/ReportContentButton', () => ({ __esModule: true, default: () => null }));
@@ -109,5 +109,31 @@ describe('WatchPageContent related shelf', () => {
     render(<WatchPageContent videoId="cur" />);
     expect((await screen.findAllByTestId('related-videos-failed')).length).toBeGreaterThan(0);
     expect(screen.queryByTestId('related-videos-skeleton')).toBeNull();
+  });
+
+  it('shows unavailable state instead of mounting the player when an Arabic video or short has no playable source', async () => {
+    mockIsRTL = true;
+    related.mockResolvedValue([]);
+    details.mockResolvedValue({
+      id: 'cur',
+      title: 'تجربة',
+      channel: 'c1',
+      channelName: 'قناة',
+      channelAvatar: '',
+      description: '',
+      views: '0',
+      url: '',
+      autoplay: false,
+      type: 'video/mp4',
+      dateCreated: new Date(0),
+      uploadStatus: 'ready',
+      isShort: true,
+      sources: [],
+    });
+    render(<WatchPageContent videoId="cur" />);
+    const state = await screen.findByTestId('video-processing-state');
+    expect(state).toHaveAttribute('data-status', 'unavailable');
+    expect(state).toHaveAttribute('data-portrait', 'true');
+    expect(screen.queryByTestId('watch-player-rtl')).toBeNull();
   });
 });

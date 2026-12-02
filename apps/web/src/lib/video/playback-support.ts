@@ -50,6 +50,28 @@ export function canPlayOurHls(support: HlsSupport = hlsSupport()): boolean {
 }
 
 /**
+ * HLS MIME type this browser accepts: `application/x-mpegURL` for VHS (MSE) and browsers that
+ * accept it, falling back to `application/vnd.apple.mpegurl` when a native-HLS browser only
+ * recognizes that type.
+ */
+export function preferredHlsMimeType(
+  win: Parameters<typeof hlsSupport>[0] = typeof window === 'undefined' ? undefined : (window as never),
+  video: { canPlayType(type: string): string } | null = typeof document === 'undefined' ? null : document.createElement('video'),
+): 'application/x-mpegURL' | 'application/vnd.apple.mpegurl' {
+  const support = hlsSupport(win, video);
+  if (!support.h264 && support.nativeHls && video) {
+    try {
+      if (!video.canPlayType('application/x-mpegURL') && video.canPlayType('application/vnd.apple.mpegurl')) {
+        return 'application/vnd.apple.mpegurl';
+      }
+    } catch {
+      // default below
+    }
+  }
+  return 'application/x-mpegURL';
+}
+
+/**
  * True when Video.js loaded a playback tech. Without one (no source it could play), the
  * player is "ready" but volume, muted and play have nothing to act on.
  */

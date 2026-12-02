@@ -185,6 +185,11 @@ describe.each([
     expect(fetchFallbackPlayback).not.toHaveBeenCalled();
   });
 
+  it('passes an empty source list (never a blank src string) when no playable source exists', () => {
+    render(<Player options={options('', undefined, 'r2', [])} />);
+    expect(seen.at(-1)?.sources).toEqual([]);
+  });
+
   it('follows the API order whatever it is: Bunny first, R2 next', async () => {
     fetchFallbackPlayback.mockResolvedValue(null);
     render(<Player options={options(BUNNY, undefined, 'bunny', [{ provider: 'bunny', src: BUNNY }, { provider: 'r2', src: R2 }])} />);

@@ -24,7 +24,7 @@ import ShareDialog from "@/components/video/ShareDialog";
 import { MenuButton } from "@/components/common/MenuButton";
 import { useActionRowFit } from "@/hooks/useActionRowFit";
 import { parseTime } from "@/lib/embed/params";
-import { PlayerOptions, isVideoProcessing } from "@/components/VideoPagePlayer/interface";
+import { PlayerOptions, isVideoUnavailable } from "@/components/VideoPagePlayer/interface";
 import { VideoProcessingState } from "@/components/video/VideoProcessingState";
 import { fetchVideoById } from "@/lib/api/videos";
 import { useRelatedVideos } from "@/hooks/useRelatedVideos";
@@ -301,7 +301,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
           {videoDetails && (
             <div className="flex flex-col w-full mt-0 items-center">
               <section id={VIDEO_PLAYER_ID} className="w-full" tabIndex={-1}>
-                {isVideoProcessing(videoDetails) || videoDetails.uploadStatus === 'failed' ? (
+                {isVideoUnavailable(videoDetails) ? (
                   <VideoProcessingState video={videoDetails} isOwner={isOwnVideo} onReady={handleProcessed} />
                 ) : (
                   <Player
