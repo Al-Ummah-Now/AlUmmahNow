@@ -10032,6 +10032,39 @@
                                 ],
                                 "description": "Why processing did not finish"
                               },
+                              "processingIssue": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "encode_failed",
+                                      "needs_reupload",
+                                      "stalled"
+                                    ]
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string",
+                                    "enum": [
+                                      "source_changed",
+                                      "audio_only",
+                                      "half_written",
+                                      "unreadable",
+                                      "colour_unsupported"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "description": "Processing failure details (returned only to the owner and channel members who may upload)"
+                              },
                               "format": {
                                 "type": "string",
                                 "enum": [
@@ -11167,6 +11200,39 @@
                               "stalled"
                             ],
                             "description": "Why processing did not finish"
+                          },
+                          "processingIssue": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "encode_failed",
+                                  "needs_reupload",
+                                  "stalled"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "source_changed",
+                                  "audio_only",
+                                  "half_written",
+                                  "unreadable",
+                                  "colour_unsupported"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "description": "Processing failure details (returned only to the owner and channel members who may upload)"
                           },
                           "format": {
                             "type": "string",
@@ -13456,6 +13522,39 @@
                             ],
                             "description": "Why processing did not finish"
                           },
+                          "processingIssue": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "encode_failed",
+                                  "needs_reupload",
+                                  "stalled"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "source_changed",
+                                  "audio_only",
+                                  "half_written",
+                                  "unreadable",
+                                  "colour_unsupported"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "description": "Processing failure details (returned only to the owner and channel members who may upload)"
+                          },
                           "format": {
                             "type": "string",
                             "enum": [
@@ -15044,6 +15143,39 @@
                               "stalled"
                             ],
                             "description": "Why processing did not finish"
+                          },
+                          "processingIssue": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "encode_failed",
+                                  "needs_reupload",
+                                  "stalled"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "source_changed",
+                                  "audio_only",
+                                  "half_written",
+                                  "unreadable",
+                                  "colour_unsupported"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "description": "Processing failure details (returned only to the owner and channel members who may upload)"
                           },
                           "format": {
                             "type": "string",
@@ -43351,6 +43483,39 @@
                             ],
                             "description": "Why processing did not finish"
                           },
+                          "processingIssue": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "encode_failed",
+                                  "needs_reupload",
+                                  "stalled"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "source_changed",
+                                  "audio_only",
+                                  "half_written",
+                                  "unreadable",
+                                  "colour_unsupported"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "description": "Processing failure details (returned only to the owner and channel members who may upload)"
+                          },
                           "format": {
                             "type": "string",
                             "enum": [
@@ -44050,6 +44215,39 @@
                                 "stalled"
                               ],
                               "description": "Why processing did not finish"
+                            },
+                            "processingIssue": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "encode_failed",
+                                    "needs_reupload",
+                                    "stalled"
+                                  ]
+                                },
+                                "reason": {
+                                  "type": "string"
+                                },
+                                "at": {
+                                  "type": "string"
+                                },
+                                "code": {
+                                  "type": "string",
+                                  "enum": [
+                                    "source_changed",
+                                    "audio_only",
+                                    "half_written",
+                                    "unreadable",
+                                    "colour_unsupported"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "kind"
+                              ],
+                              "description": "Processing failure details (returned only to the owner and channel members who may upload)"
                             },
                             "format": {
                               "type": "string",
@@ -47337,6 +47535,39 @@
                               "stalled"
                             ],
                             "description": "Why processing did not finish"
+                          },
+                          "processingIssue": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "encode_failed",
+                                  "needs_reupload",
+                                  "stalled"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "source_changed",
+                                  "audio_only",
+                                  "half_written",
+                                  "unreadable",
+                                  "colour_unsupported"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "description": "Processing failure details (returned only to the owner and channel members who may upload)"
                           },
                           "format": {
                             "type": "string",
@@ -51576,6 +51807,39 @@
                       ],
                       "description": "Why processing did not finish"
                     },
+                    "processingIssue": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "encode_failed",
+                            "needs_reupload",
+                            "stalled"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "source_changed",
+                            "audio_only",
+                            "half_written",
+                            "unreadable",
+                            "colour_unsupported"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "description": "Processing failure details (returned only to the owner and channel members who may upload)"
+                    },
                     "format": {
                       "type": "string",
                       "enum": [
@@ -52369,6 +52633,39 @@
                                 "stalled"
                               ],
                               "description": "Why processing did not finish"
+                            },
+                            "processingIssue": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "encode_failed",
+                                    "needs_reupload",
+                                    "stalled"
+                                  ]
+                                },
+                                "reason": {
+                                  "type": "string"
+                                },
+                                "at": {
+                                  "type": "string"
+                                },
+                                "code": {
+                                  "type": "string",
+                                  "enum": [
+                                    "source_changed",
+                                    "audio_only",
+                                    "half_written",
+                                    "unreadable",
+                                    "colour_unsupported"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "kind"
+                              ],
+                              "description": "Processing failure details (returned only to the owner and channel members who may upload)"
                             },
                             "format": {
                               "type": "string",
