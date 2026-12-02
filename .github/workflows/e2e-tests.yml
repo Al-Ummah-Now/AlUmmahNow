@@ -338,7 +338,7 @@ jobs:
           path: |
             apps/web/playwright-report/
             apps/web/playwright-report-shared-state/
-          retention-days: 30
+          retention-days: 7
 
       - name: Upload traces, screenshots and videos
         if: always()
@@ -348,7 +348,7 @@ jobs:
           path: |
             apps/web/test-results/
             apps/web/test-results-shared-state/
-          retention-days: 14
+          retention-days: 7
 
       - name: Publish JUnit results
         if: always()
@@ -395,15 +395,16 @@ jobs:
       - name: Run accounts file
         run: echo "E2E_RUN_USERS_FILE=$RUNNER_TEMP/run-users.txt" >> "$GITHUB_ENV"
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
       - name: Setup pnpm
         uses: pnpm/action-setup@eae0cfeb286e66ffb5155f1a79b90583a127a68b # v2
         with:
           version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -499,7 +500,7 @@ jobs:
           path: |
             apps/web/playwright-report/
             apps/web/test-results/
-          retention-days: 30
+          retention-days: 7
 
   # workflow_dispatch with update_snapshots=true: regenerate the Linux
   # baselines in e2e/visual/__screenshots__ and commit them to the branch.
@@ -519,15 +520,16 @@ jobs:
         with:
           ref: ${{ github.ref }}
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
       - name: Setup pnpm
         uses: pnpm/action-setup@eae0cfeb286e66ffb5155f1a79b90583a127a68b # v2
         with:
           version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -564,7 +566,7 @@ jobs:
         with:
           name: visual-snapshots-${{ github.run_id }}
           path: apps/web/e2e/visual/__screenshots__
-          retention-days: 14
+          retention-days: 7
 
       # main's ruleset refuses direct pushes: from main the snapshots go to a new branch and a PR
       # (labelled skip-qa-e2e, merged like any other); from any other branch they are committed to it
@@ -643,5 +645,5 @@ jobs:
         with:
           name: lighthouse-reports
           path: apps/web/.lighthouseci/
-          retention-days: 30
+          retention-days: 7
           include-hidden-files: true

@@ -3,8 +3,18 @@ name: Deploy Al Ummah Now Monorepo
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/stories/**'
   pull_request:
     branches: [main, 'integrate/**']
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/stories/**'
   workflow_dispatch:
 
 permissions:
@@ -12,9 +22,14 @@ permissions:
   pull-requests: write
   packages: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -124,6 +139,7 @@ jobs:
   build-shared-packages:
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -153,6 +169,7 @@ jobs:
   build-web:
     needs: build-shared-packages
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -171,15 +188,20 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Cache Next.js build
+        uses: actions/cache@v4
+        with:
+          path: apps/web/.next/cache
+          key: ${{ runner.os }}-next-web-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'packages/**') }}
+          restore-keys: |
+            ${{ runner.os }}-next-web-${{ hashFiles('pnpm-lock.yaml') }}-
+            ${{ runner.os }}-next-web-
+
       - name: Build shared packages
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
           pnpm --filter @al-ummah/theme-packages build
-        timeout-minutes: 2
-
-      - name: Build shared types
-        run: pnpm --filter @al-ummah/shared-types build
         timeout-minutes: 2
 
       - name: Build web application
@@ -197,9 +219,10 @@ jobs:
         env:
           # PR builds never get the key (a random one per build is fine there)
           NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${{ github.event_name != 'pull_request' && secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY_QA || '' }}
-        timeout-minutes: 120
+        timeout-minutes: 15
 
       - name: Debug - Check .open-next contents
+        if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'deploy-preview')
         run: |
           echo "=== Checking if .open-next exists ==="
           ls -la apps/web/.open-next || echo ".open-next directory not found"
@@ -207,6 +230,7 @@ jobs:
           find apps/web/.open-next -type f || echo "No files found"
 
       - name: Prepare web artifacts (workaround for .gitignore)
+        if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'deploy-preview')
         run: |
           mkdir -p /tmp/web-artifacts
           cp -r apps/web/.open-next /tmp/web-artifacts/
@@ -214,17 +238,19 @@ jobs:
           cp apps/web/wrangler*.jsonc /tmp/web-artifacts/
 
       - name: Upload web build artifacts
+        if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'deploy-preview')
         uses: actions/upload-artifact@v4
         with:
           name: web-build-artifacts
           path: /tmp/web-artifacts
-          retention-days: 30
+          retention-days: 5
           include-hidden-files: true
 
   # Validate API Videos
   validate-api:
     needs: build-shared-packages
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -269,6 +295,7 @@ jobs:
   validate-processor:
     needs: build-shared-packages
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -307,6 +334,7 @@ jobs:
   validate-websocket:
     needs: build-shared-packages
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -350,6 +378,7 @@ jobs:
   validate-admin-api:
     needs: build-shared-packages
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -389,6 +418,7 @@ jobs:
   build-admin-web:
     needs: build-shared-packages
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -406,6 +436,15 @@ jobs:
         run: pnpm install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache Next.js build
+        uses: actions/cache@v4
+        with:
+          path: apps/admin-web/.next/cache
+          key: ${{ runner.os }}-next-admin-web-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/admin-web/src/**', 'packages/**') }}
+          restore-keys: |
+            ${{ runner.os }}-next-admin-web-${{ hashFiles('pnpm-lock.yaml') }}-
+            ${{ runner.os }}-next-admin-web-
 
       - name: Build shared packages
         run: |
@@ -429,9 +468,10 @@ jobs:
         env:
           # PR builds never get the key (a random one per build is fine there)
           NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${{ github.event_name != 'pull_request' && secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY_QA || '' }}
-        timeout-minutes: 30
+        timeout-minutes: 12
 
       - name: Prepare admin-web artifacts
+        if: github.event_name != 'pull_request'
         run: |
           mkdir -p /tmp/admin-web-artifacts
           cp -r apps/admin-web/.open-next /tmp/admin-web-artifacts/
@@ -440,17 +480,19 @@ jobs:
           cp apps/admin-web/wrangler.production.jsonc /tmp/admin-web-artifacts/
 
       - name: Upload admin-web build artifacts
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: admin-web-build-artifacts
           path: /tmp/admin-web-artifacts
-          retention-days: 30
+          retention-days: 5
           include-hidden-files: true
 
   # Deploy Web App Preview (PRs only, when requested via label)
   deploy-web-preview:
     needs: build-web
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Same-repo PRs only: fork PRs never get preview secrets, so never try to deploy their code.
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'deploy-preview')
     environment: preview
@@ -561,6 +603,7 @@ jobs:
   deploy-qa:
     needs: [test, release-checks, build-web, build-admin-web, validate-api, validate-processor, validate-websocket, validate-admin-api]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     concurrency:
       group: deploy-qa
@@ -880,6 +923,7 @@ jobs:
   deploy-production:
     needs: [build-web, build-admin-web, validate-api, validate-processor, validate-websocket, validate-admin-api]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # Manual only until the release workflow (docs/release-pipeline/PLAN.md, phase 7)
     # replaces this job. Since Jan 2026 the validate jobs failed on main, so this job
     # never ran on push and production has been deployed by hand; now that they pass,

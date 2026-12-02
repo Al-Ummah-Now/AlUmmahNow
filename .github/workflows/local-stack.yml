@@ -33,14 +33,14 @@ permissions:
   packages: read
 
 concurrency:
-  group: local-stack-${{ github.head_ref || github.run_id }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   boot:
     name: Boot local stack
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 25
     env:
       LOCAL_STACK_AUTH_DIR: ${{ github.workspace }}/.local-stack/repos/auth
     steps:
@@ -59,6 +59,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
+          cache: pnpm
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -153,7 +154,7 @@ jobs:
           grep -h "refused outbound" "$RUNNER_TEMP/stack.log" | sort | uniq -c | sort -rn | head -30 || true
 
       - name: Upload boot log
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: local-stack-boot
@@ -161,4 +162,4 @@ jobs:
             ${{ runner.temp }}/stack.log
             .local-stack/stack.json
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 5

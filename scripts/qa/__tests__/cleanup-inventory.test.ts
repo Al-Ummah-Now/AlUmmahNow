@@ -226,7 +226,7 @@ describe('a bounded run', () => {
 
 	it('ends before the job is cancelled, with time for the setup', () => {
 		const workflow = readFileSync(join(import.meta.dirname, '../../../.github/workflows/qa-cleanup.yml'), 'utf8');
-		const limit = Number(/timeout-minutes: (\d+)/.exec(workflow)?.[1]);
+		const limit = Number(/\n  sweep:[\s\S]*?timeout-minutes: (\d+)/.exec(workflow)?.[1]);
 		const order = Object.values(DEADLINES_MIN);
 		assert.deepEqual(order, [...order].sort((a, b) => a - b));
 		assert.ok(limit >= DEADLINES_MIN.reconcile + 15, `${limit} min`);
