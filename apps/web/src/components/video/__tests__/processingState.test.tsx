@@ -116,6 +116,27 @@ describe('VideoProcessingState', () => {
     expect(screen.getByTestId('video-processing-reupload')).toHaveAttribute('href', '/en/upload');
   });
 
+  it('tells the owner when a failed upload has sound with no picture, while viewers keep the generic text', () => {
+    const audioOnly = { ...base, uploadStatus: 'failed' as const, processingIssueKind: 'encode_failed' as const, processingIssueCode: 'audio_only' };
+    const { rerender } = render(<VideoProcessingState video={audioOnly} isOwner onReady={jest.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent(EN_TRANSLATIONS.video.processingAudioOnlyTitle);
+    expect(screen.getByText(EN_TRANSLATIONS.video.processingAudioOnlyOwnerDescription)).toBeInTheDocument();
+    expect(screen.getByTestId('video-processing-reupload')).toHaveAttribute('href', '/en/upload');
+
+    lang = 'ar';
+    rerender(<VideoProcessingState video={audioOnly} isOwner onReady={jest.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent(AR_TRANSLATIONS.video.processingAudioOnlyTitle);
+    expect(screen.getByText(AR_TRANSLATIONS.video.processingAudioOnlyOwnerDescription)).toBeInTheDocument();
+    expect(screen.getByTestId('video-processing-reupload')).toHaveAttribute('href', '/ar/upload');
+
+    lang = 'en';
+    rerender(<VideoProcessingState video={audioOnly} isOwner={false} onReady={jest.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent(EN_TRANSLATIONS.video.processingFailedTitle);
+    expect(screen.getByText(EN_TRANSLATIONS.video.processingFailedDescription)).toBeInTheDocument();
+    expect(screen.queryByText(EN_TRANSLATIONS.video.processingAudioOnlyTitle)).toBeNull();
+    expect(screen.queryByTestId('video-processing-reupload')).toBeNull();
+  });
+
   it('a video processing flagged as stalled shows failed, not "ready soon" (2026-12-01)', () => {
     render(<VideoProcessingState video={{ ...base, uploadStatus: 'processing', processingIssueKind: 'stalled' }} isOwner onReady={jest.fn()} />);
     expect(screen.getByRole('status')).toHaveTextContent(EN_TRANSLATIONS.video.processingFailedTitle);

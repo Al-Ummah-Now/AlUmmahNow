@@ -564,6 +564,8 @@ export const EN_TRANSLATIONS: AppTranslations = {
     processingFailedTitle: 'This video could not be processed',
     processingFailedDescription: 'It is not available to watch.',
     processingFailedOwnerDescription: 'Upload the file again to publish it.',
+    processingAudioOnlyTitle: 'This file has sound, with no picture',
+    processingAudioOnlyOwnerDescription: 'Upload a video file with a picture to publish it.',
     processingReupload: 'Upload again',
     processingBadge: 'Processing',
     processingFailedBadge: 'Needs re-upload',

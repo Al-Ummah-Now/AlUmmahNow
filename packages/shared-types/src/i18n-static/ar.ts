@@ -563,6 +563,8 @@ export const AR_TRANSLATIONS: AppTranslations = {
     processingFailedTitle: 'تعذّرت معالجة هذا المرئي',
     processingFailedDescription: 'هذا المرئي غير متاح للمشاهدة.',
     processingFailedOwnerDescription: 'ارفع الملف مرة أخرى لنشره.',
+    processingAudioOnlyTitle: 'في هذا الملف صوت فقط، بلا صورة',
+    processingAudioOnlyOwnerDescription: 'ارفع ملفًا مرئيًا لنشره.',
     processingReupload: 'ارفع مرة أخرى',
     processingBadge: 'قيد المعالجة',
     processingFailedBadge: 'يحتاج إعادة رفع',

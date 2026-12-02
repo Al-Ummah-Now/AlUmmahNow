@@ -56,6 +56,7 @@ export interface PlayerOptions {
   /** Anything but "ready" (or unset, for older videos) shows the processing state instead of the player */
   uploadStatus?: 'initiated' | 'uploading' | 'processing' | 'ready' | 'failed';
   processingIssueKind?: 'encode_failed' | 'needs_reupload' | 'stalled';
+  processingIssueCode?: import('@al-ummah/shared-types').UploadIssueCode | string;
   /** The video has chapters (the API's flag): the page holds the chapter bar's place while they load */
   hasChapters?: boolean;
   /** Audio tracks of the package (VideoView.audioTracks; wiki AUN-MULTI-AUDIO) */

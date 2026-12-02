@@ -25,7 +25,10 @@ import { MenuButton } from "@/components/common/MenuButton";
 import { useActionRowFit } from "@/hooks/useActionRowFit";
 import { parseTime } from "@/lib/embed/params";
 import { PlayerOptions, isVideoUnavailable } from "@/components/VideoPagePlayer/interface";
+import { VideoDetails } from "@/components/VideoPagePlayer/VideoDetails";
 import { VideoProcessingState } from "@/components/video/VideoProcessingState";
+import { playerChannelHref, playerChannelName } from "@/lib/video/player-channel";
+import { removeUnwantedChars } from "@/lib/utility";
 import { fetchVideoById } from "@/lib/api/videos";
 import { useRelatedVideos } from "@/hooks/useRelatedVideos";
 import { useAuth } from "@/components/AuthProvider/authContext";
@@ -257,6 +260,8 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
   // A processing video swaps in the player once its check sees it ready
   const handleProcessed = useCallback((fresh: PlayerOptions) => setState({ status: 'ready', video: fresh }), []);
   const isOwnVideo = !!user && !!videoDetails?.userId && videoDetails.userId === user.id;
+  const detailsLocale = isRTL ? 'ar' : lang;
+  const detailsChannelName = videoDetails ? playerChannelName(videoDetails, detailsLocale) : '';
   const { features: watchFeatures } = useFeatures(videoDetails?.channelId ?? null);
   const canShowDownload =
     Boolean(user) &&
@@ -302,7 +307,16 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
             <div className="flex flex-col w-full mt-0 items-center">
               <section id={VIDEO_PLAYER_ID} className="w-full" tabIndex={-1}>
                 {isVideoUnavailable(videoDetails) ? (
-                  <VideoProcessingState video={videoDetails} isOwner={isOwnVideo} onReady={handleProcessed} />
+                  <>
+                    <VideoProcessingState video={videoDetails} isOwner={isOwnVideo} onReady={handleProcessed} />
+                    <VideoDetails
+                      title={getLocalizedValue(videoDetails.titleLocalized, videoDetails.title, detailsLocale)}
+                      channelName={detailsChannelName}
+                      channelHref={playerChannelHref(detailsLocale, videoDetails)}
+                      options={videoDetails}
+                      avatarAlt={isRTL ? (t.a11y?.channelAvatar?.replace('{channel}', removeUnwantedChars(detailsChannelName)) ?? '') : undefined}
+                    />
+                  </>
                 ) : (
                   <Player
                     options={videoDetails}

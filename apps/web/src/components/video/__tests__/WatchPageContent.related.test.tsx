@@ -7,13 +7,39 @@ import { RelatedUnavailableError } from '@/lib/video/related';
 let mockIsRTL = false;
 let mockUser: { id: string } | null = null;
 
-jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: jest.fn() }) }));
-jest.mock('next/link', () => ({ __esModule: true, default: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
+jest.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: jest.fn() }),
+  usePathname: () => '/en/video/cur',
+}));
+jest.mock('next/link', () => ({
+  __esModule: true,
+  default: ({ children, href, prefetch: _prefetch, ...props }: { children: React.ReactNode; href?: string; prefetch?: unknown; [key: string]: unknown }) => (
+    <a href={href} {...props}>{children}</a>
+  ),
+}));
+jest.mock('@/hooks/useChannelSubscription', () => ({
+  useChannelSubscription: () => ({ isSubscribed: false, subscriberCount: 120, isChecking: false, isUpdating: false, error: null, toggle: jest.fn() }),
+}));
 jest.mock('@/lib/api/videos', () => ({ fetchRelatedVideos: jest.fn(), fetchVideoById: jest.fn() }));
 jest.mock('@/components/AuthProvider/authContext', () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ features: { offlineDownloads: false } }) }));
+jest.mock('@/hooks/useMultiAccount', () => ({ useMultiAccount: () => ({ user: mockUser, loading: false }) }));
 jest.mock('@/hooks/useLanguage', () => ({
-  useLanguage: () => ({ t: { video: { relatedVideos: 'Related', relatedFailed: 'Could not load', relatedRetry: 'Retry shelf' }, navigation: {} }, lang: mockIsRTL ? 'ar' : 'en', isRTL: mockIsRTL }),
+  useLanguage: () => {
+    const base = mockIsRTL
+      ? jest.requireActual('@/lib/i18n/translations/ar').AR_TRANSLATIONS
+      : jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS;
+    return {
+      t: {
+        ...base,
+        video: { ...base.video, relatedVideos: 'Related', relatedFailed: 'Could not load', relatedRetry: 'Retry shelf' },
+        a11y: { ...base.a11y, channelAvatar: '{channel} avatar' },
+      },
+      lang: mockIsRTL ? 'ar' : 'en',
+      isRTL: mockIsRTL,
+    };
+  },
 }));
 jest.mock('@al-ummah/shared-types', () => ({ ...jest.requireActual('@al-ummah/shared-types'), getLocalizedValue: (_: unknown, title: string) => title }));
 jest.mock('@/components/relatedVideo', () => ({ __esModule: true, default: ({ id }: { id: string }) => <div data-testid={`card-${id}`} /> }));
@@ -28,7 +54,7 @@ jest.mock('@/components/SaveToPlaylist', () => ({ __esModule: true, default: () 
 jest.mock('@/components/SaveToPlaylist/rtl', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/library/WatchLaterButton', () => ({ WatchLaterButton: () => null }));
 jest.mock('@/components/video/ShareDialog', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/lib/errors/reporter', () => ({ reportError: jest.fn() }));
+jest.mock('@/lib/errors/reporter', () => ({ reportError: jest.fn(), forwardLoggedError: jest.fn() }));
 
 const related = fetchRelatedVideos as jest.MockedFunction<typeof fetchRelatedVideos>;
 const details = fetchVideoById as jest.MockedFunction<typeof fetchVideoById>;
@@ -135,5 +161,34 @@ describe('WatchPageContent related shelf', () => {
     expect(state).toHaveAttribute('data-status', 'unavailable');
     expect(state).toHaveAttribute('data-portrait', 'true');
     expect(screen.queryByTestId('watch-player-rtl')).toBeNull();
+    expect(screen.getByTestId('watch-title')).toHaveTextContent('تجربة');
+    expect(screen.getByTestId('watch-channel')).toHaveTextContent('قناة');
+    expect(screen.getByTestId('watch-avatar-letter')).toHaveAttribute('aria-label', 'قناة avatar');
+  });
+
+  it('shows title and channel details under VideoProcessingState in LTR too', async () => {
+    mockIsRTL = false;
+    related.mockResolvedValue([]);
+    details.mockResolvedValue({
+      id: 'cur',
+      title: 'Unavailable Lecture',
+      channel: 'Al-Bayan',
+      channelName: 'Al-Bayan',
+      channelAvatar: '',
+      channelId: 'ch-1',
+      description: '',
+      views: '0',
+      url: '',
+      autoplay: false,
+      type: 'video/mp4',
+      dateCreated: new Date(0),
+      uploadStatus: 'failed',
+      sources: [],
+    });
+    render(<WatchPageContent videoId="cur" />);
+    await screen.findByTestId('video-processing-state');
+    expect(screen.getByTestId('watch-title')).toHaveTextContent('Unavailable Lecture');
+    expect(screen.getByTestId('watch-channel-link')).toHaveAttribute('href', '/en/channels/ch-1');
+    expect(screen.getByTestId('watch-channel-link')).toHaveTextContent('Al-Bayan');
   });
 });

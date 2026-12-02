@@ -64,18 +64,23 @@ export function VideoProcessingState({ video, isOwner, onReady }: Props) {
     };
   }, [video.id, video.channelId, isOwner, stopped, onReady]);
 
-  const title = failed
-    ? t.video.processingFailedTitle
-    : unavailable
-      ? (t.video.videoUnavailableTitle ?? t.video.processingFailedTitle)
-      : t.video.processingTitle;
-  const description = failed
-    ? isOwner
-      ? t.video.processingFailedOwnerDescription
-      : t.video.processingFailedDescription
-    : unavailable
-      ? t.video.processingFailedDescription
-      : t.video.processingDescription;
+  const audioOnlyOwner = failed && isOwner && video.processingIssueCode === 'audio_only';
+  const title = audioOnlyOwner
+    ? t.video.processingAudioOnlyTitle
+    : failed
+      ? t.video.processingFailedTitle
+      : unavailable
+        ? (t.video.videoUnavailableTitle ?? t.video.processingFailedTitle)
+        : t.video.processingTitle;
+  const description = audioOnlyOwner
+    ? t.video.processingAudioOnlyOwnerDescription
+    : failed
+      ? isOwner
+        ? t.video.processingFailedOwnerDescription
+        : t.video.processingFailedDescription
+      : unavailable
+        ? t.video.processingFailedDescription
+        : t.video.processingDescription;
 
   return (
     <div
