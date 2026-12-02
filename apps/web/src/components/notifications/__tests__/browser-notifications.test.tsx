@@ -104,6 +104,18 @@ describe('browser notifications setting', () => {
     expect(sub.unsubscribe).toHaveBeenCalled();
   });
 
+  it('after turning off fails remotely, shows the error and still syncs the switch to the real state', async () => {
+    view();
+    const toggle = await screen.findByRole('switch');
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
+    b.deviceStatus = 500;
+    fireEvent.click(toggle);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
+    expect(screen.getByTestId('notification-browser-settings')).toHaveAttribute('data-state', 'off');
+  });
+
   it('a refused permission shows how to allow it, and the switch stays off and disabled', async () => {
     b.answer = 'denied';
     view();
