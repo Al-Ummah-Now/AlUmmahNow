@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -321,5 +321,45 @@ test('every mutating scheduled workflow in AlUmmahNow is registered for freeze',
         `${file} has a schedule: trigger; add it to scheduledWorkflowInventory or safeReadOnlyOrLocal`,
       );
     }
+  }
+});
+
+test('assertThawEligible requires frozen.json, freezing.json, or cutover.json and cleanupInterruptedFreezes thaws all marked envs', async () => {
+  const {assertThawEligible, cleanupInterruptedFreezes, freezeMarker, rehearsalMarker} = await import('./cutover.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'cf-move-thaw-'));
+  try {
+    mkdirSync(join(dir, 'qa'), {recursive: true});
+    mkdirSync(join(dir, 'stage'), {recursive: true});
+    mkdirSync(join(dir, 'prod'), {recursive: true});
+
+    assert.throws(() => assertThawEligible(dir, 'qa'), /no frozen\.json, freezing\.json, or cutover\.json marker found/);
+
+    writeFileSync(join(dir, 'qa', 'frozen.json'), '{}');
+    assertThawEligible(dir, 'qa');
+
+    assert.throws(() => assertThawEligible(dir, 'stage'), /no frozen\.json/);
+    writeFileSync(freezeMarker(dir, 'stage'), '{}');
+    assertThawEligible(dir, 'stage');
+
+    assert.throws(() => assertThawEligible(dir, 'prod'), /no frozen\.json/);
+    writeFileSync(join(dir, 'cutover.json'), '{}');
+    assertThawEligible(dir, 'prod');
+
+    // cleanupInterruptedFreezes checks freezing.json for every env (plus qa/rehearsal-active.json)
+    rmSync(freezeMarker(dir, 'stage'), {force: true});
+    writeFileSync(rehearsalMarker(dir), '{}');
+    writeFileSync(freezeMarker(dir, 'stage'), '{}');
+    writeFileSync(freezeMarker(dir, 'prod'), '{}');
+    const thawed: string[] = [];
+    const logs: string[] = [];
+    const result = await cleanupInterruptedFreezes(dir, async selected => { thawed.push(selected); }, line => logs.push(line));
+    assert.deepEqual(result, ['qa', 'stage', 'prod']);
+    assert.deepEqual(thawed, ['qa', 'stage', 'prod']);
+    assert.equal(existsSync(rehearsalMarker(dir)), false);
+    assert.equal(existsSync(freezeMarker(dir, 'stage')), false);
+    assert.equal(existsSync(freezeMarker(dir, 'prod')), false);
+    assert.equal(logs.length, 3);
+  } finally {
+    rmSync(dir, {recursive: true, force: true});
   }
 });

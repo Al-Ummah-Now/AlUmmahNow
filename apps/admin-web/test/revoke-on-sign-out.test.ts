@@ -35,6 +35,46 @@ describe('admin sign-out revokes the refresh token', () => {
     const failing = (async () => {
       throw new Error('down');
     }) as typeof fetch;
-    await revokeTokensOnSignOut([{ userId: '', refreshToken: 'user:1:r' }], { issuer: 'https://auth.example', fetch: failing });
+    const ok = await revokeTokensOnSignOut([{ userId: '', refreshToken: 'user:1:r' }], { issuer: 'https://auth.example', fetch: failing });
+    assert.equal(ok, true);
+  });
+
+  it('returns 503 maintenance and leaves cookies untouched on /api/logout and /api/auth/logout when defer returns 500', async () => {
+    const { NextRequest } = await import('next/server');
+    const { POST } = await import('../src/app/api/logout/route');
+    const { GET } = await import('../src/app/api/auth/logout/route');
+    const originalFetch = globalThis.fetch;
+    const originalIssuer = process.env.Issuer;
+    process.env.Issuer = 'https://auth.example';
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const pathname = new URL(String(url)).pathname;
+      if (pathname.endsWith('/token/revoke')) {
+        return new Response('Service Unavailable', { status: 503, headers: { 'X-Error-Expected': 'maintenance' } });
+      }
+      if (pathname.endsWith('/token/revoke/defer')) {
+        return new Response('Internal Server Error', { status: 500 });
+      }
+      throw new Error(`Unexpected fetch ${pathname}`);
+    }) as typeof fetch;
+    try {
+      const sessionCookie = `admin_session=${encodeURIComponent(JSON.stringify({ user: {}, accessToken: 'a', refreshToken: 'user:1:r' }))}`;
+      const postRes = await POST(new NextRequest('https://admin.example/api/logout', { method: 'POST', headers: { cookie: sessionCookie } }));
+      assert.equal(postRes.status, 503);
+      assert.equal(postRes.headers.get('Retry-After'), '120');
+      assert.equal(postRes.headers.get('Cache-Control'), 'no-store');
+      assert.equal(((await postRes.json()) as { code?: string }).code, 'maintenance');
+      assert.deepEqual(postRes.headers.getSetCookie(), []);
+
+      const getRes = await GET(new NextRequest('https://admin.example/api/auth/logout', { headers: { cookie: sessionCookie } }));
+      assert.equal(getRes.status, 503);
+      assert.equal(getRes.headers.get('Retry-After'), '120');
+      assert.equal(getRes.headers.get('Cache-Control'), 'no-store');
+      assert.equal(((await getRes.json()) as { code?: string }).code, 'maintenance');
+      assert.deepEqual(getRes.headers.getSetCookie(), []);
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalIssuer === undefined) delete process.env.Issuer;
+      else process.env.Issuer = originalIssuer;
+    }
   });
 });

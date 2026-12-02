@@ -132,7 +132,7 @@ export async function revokeTokensOnSignOut(
     verifyAccessToken?: VerifyAccessToken;
     now?: number;
   } = {},
-): Promise<void> {
+): Promise<boolean> {
   const issuer = deps.issuer ?? process.env.Issuer;
   const clientId = deps.clientId ?? process.env.ClientId;
   const doFetch = deps.fetch ?? fetch;
@@ -192,23 +192,24 @@ export async function revokeTokensOnSignOut(
   }
 
   if (maintenance) {
-    if (issuer && (refusedRefreshTokens.length > 0 || verifiedAccessTokens.length > 0)) {
-      await deferSignOutRevocation(
-        issuer,
-        { refreshTokens: refusedRefreshTokens, accessTokens: verifiedAccessTokens, clientId },
-        doFetch,
-      );
-    } else if (refusedRefreshTokens.length > 0 || verifiedAccessTokens.length > 0) {
+    if (refusedRefreshTokens.length === 0 && verifiedAccessTokens.length === 0) return true;
+    if (!issuer) {
       logger.error('[auth] Cannot defer token revocation during maintenance: missing issuer');
+      return false;
     }
-    return;
+    return await deferSignOutRevocation(
+      issuer,
+      { refreshTokens: refusedRefreshTokens, accessTokens: verifiedAccessTokens, clientId },
+      doFetch,
+    );
   }
 
   // Also mark verified access tokens revoked in TOKEN_REVOCATIONS KV so copied
   // admin_session cookies stop working immediately after sign-out (#762).
   if (verifiedAccessTokens.length > 0) {
     const kv = deps.kv === undefined ? await getRevocationKv() : (deps.kv ?? undefined);
-    if (!kv?.put) return;
+    if (!kv?.put) return true;
     await Promise.all(verifiedAccessTokens.map((token) => revokeVerifiedAccessToken(kv, token, 'single_sign_out', deps.now)));
   }
+  return true;
 }

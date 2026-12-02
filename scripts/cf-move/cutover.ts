@@ -1,9 +1,9 @@
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, unlinkSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, rmSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ApiError, Cloudflare, segment, sleep } from './cloudflare.ts';
 import { type Dashboard, type Item } from './discovery.ts';
-import { type Inventory, zones } from './inventory.ts';
+import { type Environment, environments, type Inventory, zones } from './inventory.ts';
 import { selectedZones, type ZoneMap } from './dns.ts';
 import { requireId } from './provision.ts';
 import { readJson, writeJson } from './files.ts';
@@ -279,4 +279,35 @@ export async function thaw(source: Cloudflare, entries: {inventory: Inventory; d
   await attempt('verify', () => controls.verify());
   await attempt('workflows', () => controls.restoreWorkflows?.() ?? Promise.resolve());
   if (problems.length) throw new Error('Source thaw incomplete: ' + problems.join('; '));
+}
+
+export const rehearsalMarker = (directory: string) => join(directory, 'qa', 'rehearsal-active.json');
+export const freezeMarker = (directory: string, selected: Environment) => join(directory, selected, 'freezing.json');
+
+export function assertThawEligible(directory: string, selected: Environment): void {
+  const hasMarker =
+    existsSync(join(directory, selected, 'frozen.json'))
+    || existsSync(freezeMarker(directory, selected))
+    || existsSync(join(directory, 'cutover.json'));
+  if (!hasMarker) {
+    throw new Error(`Refusing to thaw ${selected}: no frozen.json, freezing.json, or cutover.json marker found.`);
+  }
+}
+
+export async function cleanupInterruptedFreezes(
+  directory: string,
+  thawEnv: (selected: Environment) => Promise<void>,
+  log: (line: string) => void = () => {},
+): Promise<Environment[]> {
+  const thawed: Environment[] = [];
+  for (const selected of environments) {
+    const hasRehearsal = selected === 'qa' && existsSync(rehearsalMarker(directory));
+    if (!hasRehearsal && !existsSync(freezeMarker(directory, selected))) continue;
+    await thawEnv(selected);
+    if (hasRehearsal) rmSync(rehearsalMarker(directory), {force: true});
+    rmSync(freezeMarker(directory, selected), {force: true});
+    log(`Thawed ${selected} after an interrupted freeze/rehearsal.`);
+    thawed.push(selected);
+  }
+  return thawed;
 }

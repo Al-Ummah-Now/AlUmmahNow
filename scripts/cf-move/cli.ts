@@ -12,7 +12,22 @@ import { verifyStoreNames } from './secrets.ts';
 import { assertRelayVerified, cleanupRelay, relayDryRun, relayPlan, runRelay, wranglerRunner } from './relay.ts';
 import { actionsMask, clearD1Checkpoints, clearKvCheckpoints, dataCopy, rcloneProbe, required, resetTargetCopies } from './copy.ts';
 import { rewrite } from './rewrite.ts';
-import { cutoverHooks, freeze, loadHooks, phases, queueRows, registrarActive, restoreCrons, retire, runCutover, thaw } from './cutover.ts';
+import {
+  assertThawEligible,
+  cleanupInterruptedFreezes,
+  cutoverHooks,
+  freeze,
+  freezeMarker,
+  loadHooks,
+  phases,
+  queueRows,
+  registrarActive,
+  rehearsalMarker,
+  restoreCrons,
+  retire,
+  runCutover,
+  thaw,
+} from './cutover.ts';
 import { assertBridgeDrained, bridgeRecords, cleanupProbe, closeBridge, openBridge, probeBridge } from './bridge.ts';
 import { readJson, writeText, writeJson } from './files.ts';
 import { rotatePlainSecrets, rotationCommand, rotationPlan } from './plain-secrets.ts';
@@ -95,8 +110,6 @@ function inActions() {
   return process.env.GITHUB_ACTIONS === 'true' && Boolean(process.env.GITHUB_RUN_ID);
 }
 
-const rehearsalMarker = (directory: string) => join(directory, 'qa', 'rehearsal-active.json');
-const freezeMarker = (directory: string, selected: Environment) => join(directory, selected, 'freezing.json');
 const log = (line: string) => void process.stdout.write(line + '\n');
 const runId = () => (process.env.GITHUB_RUN_ID ?? 'local') + '-' + (process.env.GITHUB_RUN_ATTEMPT ?? '1');
 /** The committed, PR-reviewed review (record and ruleset ids, reasons). Never read from the synced state. */
@@ -215,19 +228,15 @@ async function main() {
     for (const name of bridgeRecords(directory).filter(name => name.startsWith('probe-'))) {
       await cleanupProbe({source: new Cloudflare(recorded.account, sourceToken), target, log}, directory, name.slice('probe-'.length));
     }
-    if (existsSync(rehearsalMarker(directory)) || existsSync(freezeMarker(directory, 'qa'))) {
-      // The rehearsal or freeze/drain died while QA was frozen: thaw QA in the source.
-      const writer = new Cloudflare(recorded.account, sourceToken);
-      const qa = [readJson<Entry>(join(directory, 'qa', 'dashboard.private.json'))];
-      await thaw(writer, qa, {
-        deactivate: () => setFreeze(writer, qa, false),
-        verify: () => verifyFreeze(qa, false),
-        restoreWorkflows: () => restoreScheduledWorkflows(directory, 'qa', undefined, log),
+    const writer = new Cloudflare(recorded.account, sourceToken);
+    await cleanupInterruptedFreezes(directory, async selected => {
+      const frozenEntries = [readJson<Entry>(join(directory, selected, 'dashboard.private.json'))];
+      await thaw(writer, frozenEntries, {
+        deactivate: () => setFreeze(writer, frozenEntries, false),
+        verify: () => verifyFreeze(frozenEntries, false),
+        restoreWorkflows: () => restoreScheduledWorkflows(directory, selected, undefined, log),
       });
-      rmSync(rehearsalMarker(directory), {force: true});
-      rmSync(freezeMarker(directory, 'qa'), {force: true});
-      log('Thawed QA after an interrupted freeze/rehearsal.');
-    }
+    }, log);
     return;
   }
   const resolved = await resolveSource(directory, target.id);
@@ -335,6 +344,7 @@ async function main() {
   }
   if (step === 'thaw') {
     if (env !== 'qa' && process.env.CF_MOVE_ALLOW_FREEZE !== env) throw new Error('thaw outside the cutover is QA only');
+    assertThawEligible(directory, env);
     await thaw(source, entries, {
       deactivate: () => setFreeze(source, entries, false),
       verify: () => verifyFreeze(entries, false),
