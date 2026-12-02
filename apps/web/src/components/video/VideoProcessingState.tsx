@@ -79,7 +79,7 @@ export function VideoProcessingState({ video, isOwner, onReady }: Props) {
 
   return (
     <div
-      className="wsk-player relative w-full aspect-video overflow-hidden rounded-xl border border-border bg-muted"
+      className="wsk-player relative w-full aspect-video min-h-[230px] sm:min-h-0 overflow-hidden rounded-xl border border-border bg-muted"
       data-testid="video-processing-state"
       data-status={unavailable ? 'unavailable' : (video.uploadStatus ?? 'processing')}
       data-portrait={portrait || undefined}
@@ -97,13 +97,13 @@ export function VideoProcessingState({ video, isOwner, onReady }: Props) {
           data-testid="video-processing-poster"
         />
       )}
-      <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-card-foreground bg-card/95">
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 sm:gap-3 p-4 sm:p-6 text-center text-card-foreground bg-card/95">
         {stopped ? (
-          <VideoOff className="h-12 w-12 text-destructive" aria-hidden="true" />
+          <VideoOff className="h-9 w-9 sm:h-12 sm:w-12 shrink-0 text-destructive" aria-hidden="true" />
         ) : (
-          <Loader2 className="h-12 w-12 text-brand animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          <Loader2 className="h-9 w-9 sm:h-12 sm:w-12 shrink-0 text-brand animate-spin motion-reduce:animate-none" aria-hidden="true" />
         )}
-        <h2 className="text-xl font-semibold" role="status" aria-live="polite">
+        <h2 className="text-lg sm:text-xl font-semibold" role="status" aria-live="polite">
           {title}
         </h2>
         <p className="max-w-md text-sm text-card-foreground">{description}</p>
