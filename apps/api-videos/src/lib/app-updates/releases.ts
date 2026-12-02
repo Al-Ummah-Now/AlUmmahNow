@@ -48,8 +48,8 @@ const SIG_MAX_BYTES = 4096;
 const SUMS_MAX_BYTES = 64 * 1024;
 const FEED_MAX_BYTES = 2 * 1024 * 1024;
 const LOOKUP_MAX_BYTES = 256 * 1024;
-/** Bump to look at every tag again (2: tags whose release had no manifest were marked seen before) */
-const INDEX_REV = 2;
+/** Bump to look at every tag again (3: re-index tags so existing entries capture GitHub prerelease metadata) */
+const INDEX_REV = 3;
 /** Repos whose staff-only admin builds are published to the private bucket */
 export const ADMIN_RELEASE_REPOS: readonly AppReleaseRepo[] = ['AlUmmahNowDesktop', 'AlUmmahNowApple'];
 

@@ -13,6 +13,7 @@ import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { withReleaseCheck } from '@al-ummah/shared-types/release-check';
 import { runWithSteps, timedBindings } from '@al-ummah/shared-types/request-steps';
 import { SUBSCRIPTION_IMPORT_CRON, importPendingSubscriptions } from './lib/subscription-import';
+import { forgetFeatureCaches } from './lib/features';
 import { runReleaseIndex } from './lib/app-updates/run';
 import { handleProcessingCheckBatch, sweepProcessingVideos } from './lib/processing/loop';
 import { handleReaperBatch, isReaperMessage, sweepStaleUploads } from './lib/uploads/reaper';
@@ -885,7 +886,12 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		// App Store versions into APP_CONFIG `releases`. A few small HTTPS reads; skipped while one runs.
 		ctx.waitUntil(
 			runReleaseIndex(rawEnv as never, ctx)
-				.then((r) => (r.added.length || r.problems.length || r.feedErrors.length ? logger.info('[AppUpdates] Release index', { added: r.added, problems: r.problems.length, feedErrors: r.feedErrors }) : undefined))
+				.then((r) => {
+					forgetFeatureCaches();
+					if (r.added.length || r.problems.length || r.feedErrors.length) {
+						logger.info('[AppUpdates] Release index', { added: r.added, problems: r.problems.length, feedErrors: r.feedErrors });
+					}
+				})
 				.catch((error) => {
 					logger.error('[AppUpdates] Release index failed', { error: error instanceof Error ? error.message : String(error) });
 					reportJobFailure(rawEnv, ctx, 'app-release-index', error);
