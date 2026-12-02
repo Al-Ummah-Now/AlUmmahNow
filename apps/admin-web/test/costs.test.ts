@@ -84,6 +84,7 @@ describe('costs model: data age and token notice', () => {
 describe('costs model: alerts, connections, deltas', () => {
   it('reads the alert keys admin-api opens', () => {
     assert.deepEqual(parseAlertKey('ops-cost:budget:2026-11:80'), { type: 'budget', month: '2026-11', percent: 80 });
+    assert.deepEqual(parseAlertKey('ops-cost:allowance:2026-12:containers_egress_na_eu_gb'), { type: 'allowance', month: '2026-12', meter: 'containers_egress_na_eu_gb' });
     assert.deepEqual(parseAlertKey('ops-cost:projected:2026-11'), { type: 'projected', month: '2026-11' });
     assert.deepEqual(parseAlertKey('ops-cost:spike:production:total'), { type: 'spike', env: 'production', total: true, resource: 'total' });
     assert.deepEqual(parseAlertKey('ops-cost:spike:qa:worker:abc'), { type: 'spike', env: 'qa', total: false, resource: 'worker:abc' });
@@ -404,6 +405,7 @@ describe('costs sections render', () => {
     const d = freshDashboard({
       alerts: [
         { key: 'ops-cost:budget:2026-11:80', value: 410, opened_at: '2026-11-14T10:00:00Z' },
+        { key: 'ops-cost:allowance:2026-12:containers_egress_na_eu_gb', value: 0.85, opened_at: '2026-12-01T10:00:00Z' },
         { key: 'ops-cost:projected:2026-11', value: 620, opened_at: '2026-11-14T10:00:00Z' },
         { key: 'ops-cost:spike:qa:w1', value: 3, opened_at: '2026-11-14T11:00:00Z' },
       ],
@@ -414,6 +416,7 @@ describe('costs sections render', () => {
     const lines = d.alerts.map((a) => sections.alertText(d, a.key, t, f));
     assert.deepEqual(lines, [
       '80% of the November\u00a02026 budget used',
+      'Free Containers egress, North America and Europe allowance nearly used up (December\u00a02026)',
       'November\u00a02026 is forecast to go over the budget',
       'Spend jumped on admin-api-qa (QA)',
     ]);
