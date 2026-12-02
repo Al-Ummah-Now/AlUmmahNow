@@ -787,6 +787,8 @@ export interface AppTranslations {
     processingFailedTitle: string;
     processingFailedDescription: string;
     processingFailedOwnerDescription: string;
+    processingAudioOnlyTitle: string;
+    processingAudioOnlyOwnerDescription: string;
     processingReupload: string;
     processingBadge: string;
     processingFailedBadge: string;

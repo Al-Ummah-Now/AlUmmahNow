@@ -1091,6 +1091,8 @@ export async function fetchVideoById(vid: string): Promise<PlayerOptions | undef
             likes: (video.likes || []).map(({ userId, channelId }) => ({ userId, channelId })),
             uploadStatus: (video as { uploadStatus?: PlayerOptions['uploadStatus'] }).uploadStatus,
             processingIssueKind: (video as { processingIssueKind?: PlayerOptions['processingIssueKind'] }).processingIssueKind,
+            processingIssueCode: (video as { processingIssue?: { code?: string }; processingIssueCode?: string }).processingIssue?.code
+                ?? (video as { processingIssueCode?: string }).processingIssueCode,
             delivery: (video as { delivery?: PlayerOptions['delivery'] }).delivery,
             sources: playbackSourcesOf((video as { sources?: unknown }).sources),
             hasChapters: (video as { hasChapters?: boolean }).hasChapters === true,
