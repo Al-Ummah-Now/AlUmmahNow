@@ -189,6 +189,7 @@ const en = {
     signOut: 'Sign out',
     signOutOf: 'Sign out of {name}',
     signOutAll: 'Sign out of all accounts',
+    signOutMaintenance: 'We’re doing maintenance; try signing out again in a few minutes.',
   },
   login: {
     tryAgain: 'Try Again',

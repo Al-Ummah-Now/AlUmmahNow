@@ -344,6 +344,12 @@ test('assertThawEligible requires frozen.json, freezing.json, or cutover.json an
     assert.throws(() => assertThawEligible(dir, 'prod'), /no frozen\.json/);
     writeFileSync(join(dir, 'cutover.json'), '{}');
     assertThawEligible(dir, 'prod');
+    // cutover.json without env defaults to prod; it must NOT unlock stage/qa
+    rmSync(freezeMarker(dir, 'stage'), {force: true});
+    assert.throws(() => assertThawEligible(dir, 'stage'), /no frozen\.json/);
+    writeFileSync(join(dir, 'cutover.json'), JSON.stringify({env: 'stage'}));
+    assertThawEligible(dir, 'stage');
+    assert.throws(() => assertThawEligible(dir, 'prod'), /no frozen\.json/);
 
     // cleanupInterruptedFreezes checks freezing.json for every env (plus qa/rehearsal-active.json)
     rmSync(freezeMarker(dir, 'stage'), {force: true});

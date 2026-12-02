@@ -65,6 +65,15 @@ describe('admin sign-out revokes the refresh token', () => {
       assert.equal(((await postRes.json()) as { code?: string }).code, 'maintenance');
       assert.deepEqual(postRes.headers.getSetCookie(), []);
 
+      const postJsonRes = await POST(
+        new NextRequest('https://admin.example/api/logout', {
+          method: 'POST',
+          headers: { cookie: sessionCookie, Accept: 'application/json' },
+        }),
+      );
+      assert.equal(postJsonRes.status, 503);
+      assert.deepEqual(postJsonRes.headers.getSetCookie(), []);
+
       const getRes = await GET(new NextRequest('https://admin.example/api/auth/logout', { headers: { cookie: sessionCookie } }));
       assert.equal(getRes.status, 503);
       assert.equal(getRes.headers.get('Retry-After'), '120');
@@ -76,5 +85,12 @@ describe('admin sign-out revokes the refresh token', () => {
       if (originalIssuer === undefined) delete process.env.Issuer;
       else process.env.Issuer = originalIssuer;
     }
+  });
+
+  it('provides localized en/ar sign-out maintenance messages for admin-web', async () => {
+    const { default: en } = await import('../src/i18n/messages/en');
+    const { default: ar } = await import('../src/i18n/messages/ar');
+    assert.match(en.accounts.signOutMaintenance, /We’re doing maintenance; try signing out again in a few minutes/);
+    assert.ok(ar.accounts.signOutMaintenance.trim().length > 0);
   });
 });

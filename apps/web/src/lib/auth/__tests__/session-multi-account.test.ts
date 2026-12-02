@@ -33,7 +33,8 @@ jest.mock('../../api/api-client', () => ({
 }));
 jest.mock('../openauth-client', () => ({ getOpenAuthClient: jest.fn() }));
 jest.mock('../../auth', () => ({ subjects: {} }));
-jest.mock('../revoke-on-sign-out', () => ({ revokeTokensOnSignOut: jest.fn(async () => undefined) }));
+const revokeTokensOnSignOut = jest.fn(async () => true);
+jest.mock('../revoke-on-sign-out', () => ({ revokeTokensOnSignOut: (...args: unknown[]) => revokeTokensOnSignOut(...(args as [])) }));
 jest.mock('@/lib/logger-server', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), trace: jest.fn() } }));
 
 import { SessionManager } from '../session-manager';
@@ -83,6 +84,7 @@ function wireSizes(): Record<string, number> {
 beforeEach(() => {
   jar.clear();
   apiRequestServer.mockReset();
+  revokeTokensOnSignOut.mockReset().mockResolvedValue(true);
   serveApi();
 });
 
@@ -153,8 +155,24 @@ describe('session cookie with several accounts', () => {
     await signIn('usr_a');
     await signIn('usr_b');
 
-    await SessionManager.clearAllSessions();
+    await expect(SessionManager.clearAllSessions()).resolves.toBe(true);
 
     expect(jar.size).toBe(0);
+  });
+
+  it('keeps the session and cookies untouched when revokeTokensOnSignOut returns false on removeAccount or clearAllSessions', async () => {
+    await signIn('usr_a');
+    await signIn('usr_b');
+    const beforeCookies = new Map(jar);
+
+    revokeTokensOnSignOut.mockResolvedValueOnce(false);
+    await expect(SessionManager.removeAccount('usr_a')).resolves.toBe(false);
+    expect((await SessionManager.getAllSessions()).map((a) => a.userId).sort()).toEqual(['usr_a', 'usr_b']);
+    expect([...jar.entries()]).toEqual([...beforeCookies.entries()]);
+
+    revokeTokensOnSignOut.mockResolvedValueOnce(false);
+    await expect(SessionManager.clearAllSessions()).resolves.toBe(false);
+    expect((await SessionManager.getAllSessions()).map((a) => a.userId).sort()).toEqual(['usr_a', 'usr_b']);
+    expect([...jar.entries()]).toEqual([...beforeCookies.entries()]);
   });
 });

@@ -1494,6 +1494,7 @@ export const AR_TRANSLATIONS: AppTranslations = {
     failedToCreate: 'فشل في الإنشاء. يرجى المحاولة مرة أخرى.',
     failedToSwitch: 'فشل في التبديل. يرجى المحاولة مرة أخرى.',
     failedToProcess: 'فشل في المعالجة. يرجى المحاولة مرة أخرى.',
+    signOutMaintenance: 'نُجري أعمال صيانة حاليًا؛ يُرجى المحاولة لتسجيل الخروج مجددًا بعد بضع دقائق.',
     invalidFile: 'نوع ملف غير صالح.',
     fileTooLarge: 'الملف كبير جدًا.',
     reportReasonRequired: 'يرجى تحديد سبب الإبلاغ عن هذا المحتوى.',

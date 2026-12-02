@@ -41,14 +41,14 @@ interface MultiAccountContextValue {
   error: string | null;
   addAccount: () => Promise<void>;
   switchAccount: (userId: string) => Promise<void>;
-  removeAccount: (userId: string) => Promise<void>;
+  removeAccount: (userId: string) => Promise<boolean>;
   switchToChannel: (channelId: string | null) => Promise<boolean>;
   createChannel: (data: ChannelCreateRequest) => Promise<Channel | null>;
   creatingChannel: boolean;
   reloadChannels: () => Promise<void>;
   reloadProfile: () => Promise<void>;
-  logout: () => Promise<void>;
-  logoutAll: () => Promise<void>;
+  logout: () => Promise<boolean>;
+  logoutAll: () => Promise<boolean>;
   refresh: () => Promise<void>;
 }
 

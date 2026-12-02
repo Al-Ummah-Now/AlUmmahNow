@@ -9,13 +9,30 @@ import { UnifiedNavigation } from '..';
 const mockEN = jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS;
 const mockSwitch = jest.fn();
 const mockCreate = jest.fn();
+const mockLogout = jest.fn();
+const mockLogoutAll = jest.fn();
+let mockMultiAccountError: string | null = null;
 jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: mockEN, lang: 'en', dir: 'ltr', isRTL: false }) }));
 const mockChannel = { id: 'ch1', name: 'Community Corner', userId: 'u1', isMain: true, role: 'owner' };
 const mockUser = { id: 'u1', email: 'amina@example.com', displayName: 'Amina', channel: mockChannel, channels: [mockChannel] };
 jest.mock('@/hooks/useMultiAccount', () => ({
   useMultiAccount: () => ({
-    user: mockUser, accounts: [{ userId: 'u1', email: 'amina@example.com', displayName: 'Amina', isActive: true, channelsCount: 1 }], loading: false, error: null, addAccount: jest.fn(), switchAccount: jest.fn(), removeAccount: jest.fn(),
-    switchToChannel: (...a: unknown[]) => mockSwitch(...a), createChannel: (...a: unknown[]) => mockCreate(...a), creatingChannel: false, reloadChannels: jest.fn(), logout: jest.fn(), logoutAll: jest.fn(),
+    user: mockUser,
+    accounts: [
+      { userId: 'u1', email: 'amina@example.com', displayName: 'Amina', isActive: true, channelsCount: 1 },
+      { userId: 'u2', email: 'bilal@example.com', displayName: 'Bilal', isActive: false, channelsCount: 0 },
+    ],
+    loading: false,
+    error: mockMultiAccountError,
+    addAccount: jest.fn(),
+    switchAccount: jest.fn(),
+    removeAccount: jest.fn(),
+    switchToChannel: (...a: unknown[]) => mockSwitch(...a),
+    createChannel: (...a: unknown[]) => mockCreate(...a),
+    creatingChannel: false,
+    reloadChannels: jest.fn(),
+    logout: (...a: unknown[]) => mockLogout(...a),
+    logoutAll: (...a: unknown[]) => mockLogoutAll(...a),
   }),
 }));
 jest.mock('@/hooks/useCreatorAccess', () => ({
@@ -31,7 +48,10 @@ jest.mock('@/lib/runtime-config', () => ({ getAuthProfileUrl: () => 'https://pro
 jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }));
 jest.mock('@/lib/channels/invites-count', () => ({ useChannelInviteCount: () => 0, CHANNEL_INVITES_CHANGED: 'x' }));
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockMultiAccountError = null;
+});
 
 const openSwitcher = async () => {
   render(<UnifiedNavigation />);
@@ -77,4 +97,20 @@ it('closes after creating a channel, and stays open when it was not created', as
   expect(screen.getByTestId('nav-menu')).toBeInTheDocument();
   await act(async () => { fireEvent.keyDown(name, { key: 'Enter' }); });
   expect(screen.queryByTestId('nav-menu')).toBeNull();
+});
+
+it('keeps the menu open and shows maintenance error when logout or logoutAll returns false', async () => {
+  mockLogout.mockResolvedValueOnce(false);
+  mockLogoutAll.mockResolvedValueOnce(false);
+  mockMultiAccountError = mockEN.errors.signOutMaintenance;
+
+  render(<UnifiedNavigation />);
+  fireEvent.click(screen.getByTestId('nav-menu-trigger'));
+  await act(async () => { fireEvent.click(screen.getByTestId('nav-sign-out')); });
+  expect(screen.getByTestId('nav-menu')).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent(mockEN.errors.signOutMaintenance);
+
+  fireEvent.click(screen.getByTestId('nav-sign-out-all'));
+  await act(async () => { fireEvent.click(screen.getByTestId('nav-sign-out-all-confirm')); });
+  expect(screen.getByTestId('nav-menu')).toBeInTheDocument();
 });

@@ -560,9 +560,8 @@ export function UnifiedNavigation() {
             {/* Sign out of this account; with several, also of every account (after a confirmation) */}
             <button
               type="button"
-              onClick={() => {
-                logout();
-                setIsOpen(false);
+              onClick={async () => {
+                if ((await logout()) !== false) setIsOpen(false);
               }}
               data-testid="nav-sign-out"
               className="aun-menu-item"
@@ -713,11 +712,10 @@ export function UnifiedNavigation() {
         cancelLabel={t.common.cancel}
         danger
         testId="nav-sign-out-all-confirm"
-        onResult={(confirmed) => {
+        onResult={async (confirmed) => {
           setShowLogoutAllConfirm(false);
           if (!confirmed) return;
-          setIsOpen(false);
-          logoutAll(true); // Pass true to skip confirmation check
+          if ((await logoutAll(true)) !== false) setIsOpen(false); // Pass true to skip confirmation check
         }}
       />
     </div>

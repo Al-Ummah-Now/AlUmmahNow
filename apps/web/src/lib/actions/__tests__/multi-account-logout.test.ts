@@ -31,7 +31,7 @@ jest.mock('../../auth', () => ({ subjects: {} }));
 jest.mock('../../profile-helpers', () => ({ shouldRedirectToProfileCreation: jest.fn() }));
 jest.mock('@/lib/logger-server', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 
-import { logoutAllAccounts, logoutCurrentAccount } from '../multi-account';
+import { logoutAllAccounts, logoutCurrentAccount, removeUserAccount } from '../multi-account';
 
 const ISSUER = 'https://auth.qa.alummahnow.net';
 
@@ -87,5 +87,15 @@ describe('sign-out actions (#291)', () => {
   it('never puts an unknown locale into the return URL', async () => {
     const { signOutUrl } = await logoutAllAccounts('https://evil.example');
     expectSingleSignOut(signOutUrl, 'https://videos.qa.alummahnow.net/en');
+  });
+
+  it('returns { maintenance: true } without signing out when revocation defer fails', async () => {
+    getActiveSession.mockResolvedValue({ userId: 'usr_1' });
+    removeAccount.mockResolvedValue(false);
+    clearAllSessions.mockResolvedValue(false);
+
+    expect(await logoutCurrentAccount('en')).toEqual({ signOutUrl: null, maintenance: true });
+    expect(await logoutAllAccounts('ar')).toEqual({ signOutUrl: null, maintenance: true });
+    expect(await removeUserAccount('usr_1')).toEqual({ maintenance: true });
   });
 });

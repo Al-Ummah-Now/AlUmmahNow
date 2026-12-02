@@ -557,7 +557,7 @@ async function main() {
       }
     },
     'verify-live': async () => hook('verify-live'),
-  });
+  }, env);
   process.stdout.write(result === 'paused'
     ? 'Cutover paused at a checkpoint. Check cutover.jsonl for the registrar or Auth release gate, then resume with the same state.\n'
     : 'Verified cutover completed.\n');

@@ -509,12 +509,16 @@ export class SessionManager {
   /**
    * Remove an account from the session
    */
-  static async removeAccount(userId: string): Promise<void> {
+  static async removeAccount(userId: string): Promise<boolean> {
     const sessionData = await this.getSessionData();
-    if (!sessionData) return;
+    if (!sessionData) return true;
 
     const removed = ownAccount(sessionData.accounts, userId);
-    if (removed) await revokeTokensOnSignOut([removed]);
+    if (removed) {
+      if ((await revokeTokensOnSignOut([removed])) === false) {
+        return false;
+      }
+    }
     forgetRotations(userId);
     if (removed) delete sessionData.accounts[userId];
 
@@ -527,11 +531,12 @@ export class SessionManager {
       } else {
         // No accounts left, clear session
         await this.setSessionData(null);
-        return;
+        return true;
       }
     }
 
     await this.setSessionData(sessionData);
+    return true;
   }
 
   /**
@@ -1057,12 +1062,15 @@ export class SessionManager {
   /**
    * Clear all sessions (logout all accounts)
    */
-  static async clearAllSessions(): Promise<void> {
+  static async clearAllSessions(): Promise<boolean> {
     const sessionData = await this.getSessionData();
     if (sessionData) {
-      await revokeTokensOnSignOut(Object.values(sessionData.accounts));
+      if ((await revokeTokensOnSignOut(Object.values(sessionData.accounts))) === false) {
+        return false;
+      }
       Object.keys(sessionData.accounts).forEach(forgetRotations);
     }
     await this.setSessionData(null);
+    return true;
   }
 }

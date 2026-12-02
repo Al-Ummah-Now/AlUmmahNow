@@ -159,9 +159,8 @@ export function AccountSwitcher() {
 
               {/* Logout Current */}
               <button
-                onClick={() => {
-                  logout();
-                  setIsOpen(false);
+                onClick={async () => {
+                  if ((await logout()) !== false) setIsOpen(false);
                 }}
                 className="flex items-center gap-3 w-full px-3 py-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors text-left"
                 role="menuitem"
@@ -177,9 +176,8 @@ export function AccountSwitcher() {
               {/* Logout All (if multiple accounts) */}
               {accounts.length > 1 && (
                 <button
-                  onClick={() => {
-                    logoutAll();
-                    setIsOpen(false);
+                  onClick={async () => {
+                    if ((await logoutAll(true)) !== false) setIsOpen(false);
                   }}
                   className="flex items-center gap-3 w-full px-3 py-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors text-left"
                   role="menuitem"

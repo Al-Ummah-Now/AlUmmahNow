@@ -108,7 +108,7 @@ interface MultiAccountContextValue {
   // Actions
   addAccount: () => Promise<void>;
   switchAccount: (userId: string) => Promise<void>;
-  removeAccount: (userId: string) => Promise<void>;
+  removeAccount: (userId: string) => Promise<boolean>;
   /** False when the switch failed (the error is set) */
   switchToChannel: (channelId: string | null) => Promise<boolean>;
   createChannel: (data: ChannelCreateRequest, options?: { onTermsRequired?: () => void }) => Promise<Channel | null>;
@@ -117,8 +117,8 @@ interface MultiAccountContextValue {
   reloadChannels: () => Promise<void>;
   /** Re-read the active profile (name, avatar) into the session */
   reloadProfile: () => Promise<void>;
-  logout: () => Promise<void>;
-  logoutAll: (skipConfirmation?: boolean) => Promise<void>;
+  logout: () => Promise<boolean>;
+  logoutAll: (skipConfirmation?: boolean) => Promise<boolean>;
   refresh: () => Promise<void>;
 }
 
@@ -528,13 +528,13 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
   }, [accounts, loadSessionData, router, t]);
 
   // Remove an account
-  const removeAccount = useCallback(async (userId: string) => {
+  const removeAccount = useCallback(async (userId: string): Promise<boolean> => {
     try {
       setError(null);
 
       // Confirm before removing
       const account = accounts.find(a => a.userId === userId);
-      if (!account) return;
+      if (!account) return true;
 
       const confirmed = await confirm({
         title: t.confirmDialog.removeAccountTitle,
@@ -543,18 +543,26 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
         testId: 'remove-account-dialog',
       });
 
-      if (!confirmed) return;
+      if (!confirmed) return false;
 
+      if (account.hasLocalSession) {
+        const result = await removeUserAccount(userId);
+        if (result?.maintenance) {
+          setError(t.errors.signOutMaintenance);
+          return false;
+        }
+      }
       // Signs that account out of the browser (every app), not only here
       await removeAuthAccount(getAuthUrl(), userId);
-      if (account.hasLocalSession) await removeUserAccount(userId);
       await loadSessionData();
 
       // Refresh the page to update server components
       router.refresh();
+      return true;
     } catch (err) {
       logger.error('[MultiAccountProvider] Failed to remove account:', err);
       setError(t.errors.failedToDelete);
+      return false;
     }
   }, [accounts, confirm, loadSessionData, router, t]);
 
@@ -644,17 +652,22 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
   // Logout current account. The last account out also ends the shared
   // sign-in on the auth server (single sign-out, #291): the browser leaves for
   // the auth server's /logout chain and comes back to the home page signed out.
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (): Promise<boolean> => {
     try {
       setError(null);
       const authOrigin = getAuthUrl();
       const signingOut = user?.id;
       const localUserIds = localAccounts.map((a) => a.userId).filter((id) => id !== signingOut);
+      // Remove local session first: if maintenance blocks deferring revocation, keep the browser & cookie intact.
+      const { signOutUrl, maintenance } = await logoutCurrentAccount(currentLocale());
+      if (maintenance) {
+        setError(t.errors.signOutMaintenance);
+        return false;
+      }
       // While the token still works: this browser stops getting this account's notifications
       await stopWebPushOnSignOut();
-      // Sign this account out of the browser (every app), then here
+      // Sign this account out of the browser (every app)
       if (signingOut) await removeAuthAccount(authOrigin, signingOut);
-      const { signOutUrl } = await logoutCurrentAccount(currentLocale());
       applySessionUser(null);
       setAccounts([]);
 
@@ -662,12 +675,12 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
       if (next.kind === 'single-sign-out') {
         logger.debug('[MultiAccountProvider] Last account logged out, starting single sign-out');
         window.location.assign(next.url);
-        return;
+        return true;
       }
       if (next.kind === 'silent-sign-in') {
         // Another account is still signed in to the browser: use it here
         silentSignIn();
-        return;
+        return true;
       }
       if (next.kind === 'switch-local') {
         await switchUserAccount(next.userId, window.location.pathname);
@@ -675,14 +688,16 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
       clearClientAuthToken();
       await loadSessionData();
       router.refresh();
+      return true;
     } catch (err) {
       logger.error('[MultiAccountProvider] Failed to logout:', err);
       setError(t.errors.genericError);
+      return false;
     }
   }, [user?.id, localAccounts, loadSessionData, router, t, applySessionUser]);
 
   // Logout all accounts (and the shared sign-in)
-  const logoutAll = useCallback(async (skipConfirmation = false) => {
+  const logoutAll = useCallback(async (skipConfirmation = false): Promise<boolean> => {
     try {
       setError(null);
 
@@ -690,18 +705,24 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
       // skipConfirmation is true when UI has already shown confirmation dialog
       if (!skipConfirmation) {
         logger.warn('[MultiAccountProvider] logoutAll called without confirmation - UI should handle confirmation');
-        return;
+        return false;
       }
 
+      const { signOutUrl, maintenance } = await logoutAllAccounts(currentLocale());
+      if (maintenance) {
+        setError(t.errors.signOutMaintenance);
+        return false;
+      }
       await stopWebPushOnSignOut();
-      const { signOutUrl } = await logoutAllAccounts(currentLocale());
       applySessionUser(null);
       setAccounts([]);
       logger.debug('[MultiAccountProvider] All accounts logged out, starting single sign-out');
       if (signOutUrl) window.location.assign(signOutUrl);
+      return true;
     } catch (err) {
       logger.error('[MultiAccountProvider] Failed to logout all:', err);
       setError(t.errors.genericError);
+      return false;
     }
   }, [t, applySessionUser]);
 

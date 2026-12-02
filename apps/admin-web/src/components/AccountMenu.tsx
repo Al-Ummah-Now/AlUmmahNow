@@ -41,6 +41,7 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
   const [open, setOpen] = useState(false);
   const [accounts, setAccounts] = useState<AuthAccount[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const signOutAllRef = useRef<HTMLFormElement>(null);
@@ -88,13 +89,45 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
     window.location.assign(reauthPath(currentPath(), 'login'));
   };
 
-  const onSignOut = async (userId: string) => {
+  const submitSingleSignOut = async () => {
     setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/logout', {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+        credentials: 'same-origin',
+      });
+      if (!res.ok) {
+        setError(t('accounts.signOutMaintenance'));
+        setBusy(false);
+        return;
+      }
+      const data = (await res.json().catch(() => null)) as { redirectUrl?: string } | null;
+      if (data?.redirectUrl) {
+        window.location.assign(data.redirectUrl);
+        return;
+      }
+    } catch {
+      // Network error or unreadable JSON -> keep the session and prompt retry
+    }
+    setError(t('accounts.signOutMaintenance'));
+    setBusy(false);
+  };
+
+  const onSignOut = async (userId: string) => {
+    setError(null);
     if (signOutOneDecision(accounts, userId) === 'single-sign-out') {
-      signOutAllRef.current?.requestSubmit();
+      await submitSingleSignOut();
       return;
     }
-    await removeAuthAccount(issuer, userId);
+    setBusy(true);
+    const ok = await removeAuthAccount(issuer, userId);
+    if (!ok) {
+      setError(t('accounts.signOutMaintenance'));
+      setBusy(false);
+      return;
+    }
     window.location.assign(reauthPath(currentPath(), 'none'));
   };
 
@@ -229,18 +262,19 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
             action="/api/logout"
             method="POST"
             onSubmit={async (e) => {
-              // With several accounts a click signs every one out: confirm first
-              // (requestSubmit from onSignOut has no submitter and goes straight through)
-              if (count < 2 || !(e.nativeEvent as SubmitEvent).submitter) return;
               e.preventDefault();
-              const confirmed = await confirm({
-                title: t('confirmDialog.signOutAllTitle'),
-                body: t('confirmDialog.signOutAllBody'),
-                confirmLabel: t('accounts.signOutAll'),
-                danger: true,
-                testId: 'account-sign-out-all-confirm',
-              });
-              if (confirmed) signOutAllRef.current?.submit();
+              // With several accounts a click signs every one out: confirm first
+              if (count >= 2 && (e.nativeEvent as SubmitEvent).submitter) {
+                const confirmed = await confirm({
+                  title: t('confirmDialog.signOutAllTitle'),
+                  body: t('confirmDialog.signOutAllBody'),
+                  confirmLabel: t('accounts.signOutAll'),
+                  danger: true,
+                  testId: 'account-sign-out-all-confirm',
+                });
+                if (!confirmed) return;
+              }
+              await submitSingleSignOut();
             }}
           >
             {/* With several accounts, "Sign out" signs out this one (the next account takes over), as in
@@ -270,6 +304,14 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
               <span className="aun-menu-text">{count > 1 ? t('accounts.signOutAll') : t('accounts.signOut')}</span>
             </button>
           </form>
+          {error && (
+            <>
+              {sep}
+              <p role="alert" data-testid="account-menu-error" className="px-3 py-2 text-xs text-danger-fg">
+                {error}
+              </p>
+            </>
+          )}
         </div>
       )}
     </div>

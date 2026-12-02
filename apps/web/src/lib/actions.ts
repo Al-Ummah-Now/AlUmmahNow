@@ -195,12 +195,14 @@ export async function login(locale: string = 'en', returnTo?: unknown) {
   redirect(withAuthorizeLocale(withState(url, nonce), safeLocale))
 }
 
-export async function logout(locale: string = 'en') {
+export async function logout(locale: string = 'en'): Promise<{ maintenance: true } | never> {
   const safeLocale = isLocaleSupported(locale) ? locale : DEFAULT_LOCALE;
   // Clear SessionManager if available
   try {
     const { SessionManager } = await import('./auth/session-manager');
-    await SessionManager.clearAllSessions();
+    if ((await SessionManager.clearAllSessions()) === false) {
+      return { maintenance: true };
+    }
   } catch (_sessionError) {
     // SessionManager not available, continue with legacy cleanup
   }
@@ -210,7 +212,9 @@ export async function logout(locale: string = 'en') {
   const legacyAccess = cookies.get("access_token")?.value
   const legacyRefresh = cookies.get("refresh_token")?.value
   if (legacyAccess || legacyRefresh) {
-    await revokeTokensOnSignOut([{ userId: "", accessToken: legacyAccess, refreshToken: legacyRefresh ?? "" }])
+    if ((await revokeTokensOnSignOut([{ userId: "", accessToken: legacyAccess, refreshToken: legacyRefresh ?? "" }])) === false) {
+      return { maintenance: true };
+    }
   }
   cookies.delete("access_token")
   cookies.delete("refresh_token")

@@ -24,9 +24,12 @@ export async function POST(request: NextRequest) {
       },
     );
   }
-  // 303 so the browser follows with a GET; the default 307 would re-POST
-  // the logout form body to the auth server.
-  const response = NextResponse.redirect(startSingleSignOut(process.env.Issuer!, `${origin}/`), 303);
+  const redirectUrl = startSingleSignOut(process.env.Issuer!, `${origin}/`);
+  const wantsJson = request.headers.get('accept')?.includes('application/json');
+  // 303 so native form submissions follow with a GET; JSON callers read redirectUrl directly so they can surface 503 maintenance inline.
+  const response = wantsJson
+    ? NextResponse.json({ redirectUrl }, { status: 200 })
+    : NextResponse.redirect(redirectUrl, 303);
   for (const name of SIGN_IN_COOKIES) response.cookies.delete(name);
   response.headers.set('Cache-Control', 'no-store');
   logger.debug('[auth] Admin logged out, starting single sign-out');
