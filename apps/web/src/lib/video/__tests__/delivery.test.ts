@@ -52,18 +52,22 @@ describe('playback sources', () => {
     expect(playbackList({ playUrl: '   ', sources: [] })).toEqual([]);
   });
 
-  it('normalizes source arrays and infers MIME types for MP4 and HLS URLs', () => {
+  it('normalizes source arrays and only fills MIME types when empty', () => {
     expect(sourceTypeFor('https://media.example/pub/v/r/video.mp4')).toBe('video/mp4');
     expect(sourceTypeFor('https://media.example/pub/v/r/master.m3u8?token=abc')).toBe('application/x-mpegURL');
     expect(sourceTypeFor('https://media.example/pub/v/r/master.m3u8', 'application/vnd.apple.mpegurl')).toBe('application/vnd.apple.mpegurl');
+    expect(sourceTypeFor('https://media.example/pub/v/r/clip.webm', 'video/webm')).toBe('video/webm');
+    expect(sourceTypeFor('https://media.example/pub/v/r/video.mp4', 'video/webm')).toBe('video/webm');
     expect(normalizeVideoSources([
       { src: '', type: 'application/x-mpegURL' },
       { src: '   ', type: '' },
       { src: ' https://media.example/v/master.m3u8 ', type: '' },
       { src: 'https://media.example/v/video.mp4', type: '' },
+      { src: 'https://media.example/v/clip.webm', type: 'video/webm' },
     ])).toEqual([
       { src: 'https://media.example/v/master.m3u8', type: 'application/x-mpegURL' },
       { src: 'https://media.example/v/video.mp4', type: 'video/mp4' },
+      { src: 'https://media.example/v/clip.webm', type: 'video/webm' },
     ]);
   });
 });

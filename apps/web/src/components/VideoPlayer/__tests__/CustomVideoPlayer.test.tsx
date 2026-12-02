@@ -14,6 +14,7 @@ import CustomVideoPlayer from '../CustomVideoPlayer';
 import type { VideoError } from '@/lib/video/error-handler';
 import { VideoErrorType, VideoErrorSeverity } from '@/lib/video/error-handler';
 import { createVideoPlayer, disposeVideoPlayer } from '@/lib/video/videojs-setup';
+import { logger } from '@/lib/logger-client';
 import { VideoAnalytics } from '@/services/analytics/video-analytics';
 
 // Mock Video.js setup
@@ -637,6 +638,95 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
       await waitFor(() => expect(mockCreateVideoPlayer).toHaveBeenCalled());
       const options = (mockCreateVideoPlayer.mock.calls[0]?.[1] as { sources?: unknown[] } | undefined);
       expect(options?.sources).toEqual([{ src: 'https://example.com/video.mp4', type: 'video/mp4' }]);
+    });
+
+    it('disposes the player when sources become empty and creates a fresh one when a source returns', async () => {
+      const listeners = new Map<string, Array<() => void>>();
+      const el = document.createElement('div');
+      const livePlayer = {
+        ...mockPlayer,
+        el: () => el,
+        tech: () => ({}),
+        isDisposed: () => false,
+        volume: jest.fn(() => 1),
+        muted: jest.fn(() => false),
+        playbackRate: jest.fn(() => 1),
+        videoWidth: () => 1920,
+        videoHeight: () => 1080,
+        hasStarted: () => false,
+        paused: () => true,
+        play: jest.fn(() => Promise.resolve()),
+        currentSource: () => ({ src: 'https://example.com/a.m3u8' }),
+        on: jest.fn((event: string, cb: () => void) => {
+          listeners.set(event, [...(listeners.get(event) ?? []), cb]);
+        }),
+        off: jest.fn(),
+        one: jest.fn(),
+      };
+      mockCreateVideoPlayer.mockReturnValue(livePlayer);
+      const sourceA = [{ src: 'https://example.com/a.m3u8', type: 'application/x-mpegURL' }];
+      const sourceB = [{ src: 'https://example.com/b.m3u8', type: 'application/x-mpegURL' }];
+
+      const { rerender } = render(<CustomVideoPlayer {...defaultProps} sources={sourceA} />);
+      await waitFor(() => expect(mockCreateVideoPlayer).toHaveBeenCalledTimes(1));
+
+      rerender(<CustomVideoPlayer {...defaultProps} sources={[]} />);
+      await waitFor(() => expect(disposeVideoPlayer).toHaveBeenCalledWith(livePlayer));
+      expect(screen.getByTestId('error-display')).toBeInTheDocument();
+
+      rerender(<CustomVideoPlayer {...defaultProps} sources={sourceB} />);
+      await waitFor(() => expect(mockCreateVideoPlayer).toHaveBeenCalledTimes(2));
+      const secondOptions = mockCreateVideoPlayer.mock.calls[1]?.[1] as { sources?: unknown[] } | undefined;
+      expect(secondOptions?.sources).toEqual(sourceB);
+    });
+
+    it('logs logger.error exactly once per player error', async () => {
+      const listeners = new Map<string, Array<() => void>>();
+      const el = document.createElement('div');
+      const livePlayer = {
+        ...mockPlayer,
+        el: () => el,
+        tech: () => ({}),
+        isDisposed: () => false,
+        volume: jest.fn(() => 1),
+        muted: jest.fn(() => false),
+        playbackRate: jest.fn(() => 1),
+        videoWidth: () => 1920,
+        videoHeight: () => 1080,
+        hasStarted: () => false,
+        paused: () => true,
+        play: jest.fn(() => Promise.resolve()),
+        currentSource: () => ({ src: 'https://example.com/video.m3u8' }),
+        on: jest.fn((event: string, cb: () => void) => {
+          listeners.set(event, [...(listeners.get(event) ?? []), cb]);
+        }),
+        off: jest.fn(),
+        one: jest.fn(),
+      };
+      mockCreateVideoPlayer.mockReturnValue(livePlayer);
+      mockCategorizeError.mockReturnValue({
+        type: VideoErrorType.FORMAT_ERROR,
+        code: 4,
+        message: 'No compatible source was found for this media.',
+        severity: 'CRITICAL' as VideoError['severity'],
+        timestamp: Date.now(),
+        retryable: false,
+        fallbackAvailable: false,
+      });
+      const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
+
+      try {
+        render(<CustomVideoPlayer {...defaultProps} />);
+        await waitFor(() => expect(listeners.has('error')).toBe(true));
+
+        (livePlayer.error as jest.Mock).mockReturnValueOnce({ code: 4, message: 'No compatible source was found for this media.' });
+        for (const cb of listeners.get('error') ?? []) cb();
+
+        await waitFor(() => expect(screen.getByTestId('error-display')).toBeInTheDocument());
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        errorSpy.mockRestore();
+      }
     });
   });
 });

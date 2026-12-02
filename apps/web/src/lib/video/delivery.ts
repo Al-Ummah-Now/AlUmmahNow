@@ -14,16 +14,15 @@ export interface DeliveryView {
 
 const HLS_TYPE = 'application/x-mpegURL';
 const MAX_SOURCES = 8;
-const PLAYABLE_TYPES = new Set(['application/x-mpegURL', 'application/vnd.apple.mpegurl', 'video/mp4']);
 
 /**
- * Infer or normalize a playable MIME type for a video source URL.
- * Ensures MP4 URLs get `video/mp4` and HLS playlists get a browser-supported HLS type.
+ * Fill in a playable MIME type only when `explicitType` is empty; keep any caller-supplied
+ * non-empty type (for example `video/webm`) intact.
  */
 export function sourceTypeFor(src: string, explicitType?: unknown): string {
-  const trimmed = src.trim();
-  if (/\.mp4(?:[?#]|$)/i.test(trimmed)) return 'video/mp4';
-  if (typeof explicitType === 'string' && PLAYABLE_TYPES.has(explicitType.trim())) return explicitType.trim();
+  const trimmedType = typeof explicitType === 'string' ? explicitType.trim() : '';
+  if (trimmedType) return trimmedType;
+  if (/\.mp4(?:[?#]|$)/i.test(src.trim())) return 'video/mp4';
   return preferredHlsMimeType();
 }
 
