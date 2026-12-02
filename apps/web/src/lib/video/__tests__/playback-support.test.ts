@@ -11,7 +11,7 @@ jest.mock('@/lib/logger-client', () => ({ logger: { info: jest.fn(), warn: jest.
 
 import videojs from 'video.js';
 import { logger } from '@/lib/logger-client';
-import { canPlayOurHls, hasPlaybackTech, hlsSupport, whenPlaybackTech } from '../playback-support';
+import { canPlayOurHls, hasPlaybackTech, hlsSupport, preferredHlsMimeType, whenPlaybackTech } from '../playback-support';
 import { applySavedVolume, initializeVolumeControls } from '../volume-control';
 import type { ExtendedPlayer } from '../videojs';
 
@@ -102,5 +102,12 @@ describe('hlsSupport', () => {
     const s = hlsSupport({ MediaSource: { isTypeSupported: () => false } }, video(''));
     expect(s).toEqual({ mediaSource: true, h264: false, nativeHls: false });
     expect(canPlayOurHls(s)).toBe(false);
+  });
+
+  it('picks application/vnd.apple.mpegurl when native HLS only accepts that MIME type', () => {
+    const onlyApple = { canPlayType: (t: string) => (t === 'application/vnd.apple.mpegurl' ? 'maybe' : '') };
+    expect(preferredHlsMimeType({}, onlyApple)).toBe('application/vnd.apple.mpegurl');
+    expect(preferredHlsMimeType({ MediaSource: { isTypeSupported: () => true } }, onlyApple)).toBe('application/x-mpegURL');
+    expect(preferredHlsMimeType({}, video('maybe'))).toBe('application/x-mpegURL');
   });
 });

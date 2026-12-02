@@ -45,7 +45,7 @@
 'use client';
 import { logger } from '@/lib/logger-client';
 
-import { useEffect, useLayoutEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, useSyncExternalStore } from 'react';
 import type { AudioTrackView } from '@al-ummah/shared-types';
 import { useAudioTrackChoice } from '@/hooks/useAudioTrackChoice';
 import { createVideoPlayer, disposeVideoPlayer } from '@/lib/video/videojs-setup';
@@ -58,7 +58,8 @@ import { VideoAnalytics } from '@/services/analytics/video-analytics';
 import {
   createVideoErrorHandler,
   VideoErrorHandler,
-  VideoError
+  VideoError,
+  VideoErrorType,
 } from '@/lib/video/error-handler';
 import {
   createVideoFallbackStrategy,
@@ -69,8 +70,9 @@ import {
   setupFullscreenPiP,
   lockOrientationLandscape
 } from '@/lib/video/fullscreen-pip';
+import { normalizeVideoSources } from '@/lib/video/delivery';
 import { applySavedVolume, initializeVolumeControls, markAutoMuted } from '@/lib/video/volume-control';
-import { hasPlaybackTech, hlsSupport, whenPlaybackTech } from '@/lib/video/playback-support';
+import { canPlayOurHls, hasPlaybackTech, hlsSupport, whenPlaybackTech } from '@/lib/video/playback-support';
 import { setupKeyboardShortcuts } from '@/lib/video/keyboard-shortcuts';
 import { setupMobileTouchControls, isMobileDevice } from '@/lib/video/mobile-touch';
 import { showGestureHintOnce } from '@/lib/video/gesture-hint';
@@ -228,6 +230,9 @@ export default function CustomVideoPlayer({
     ? [{ id: 'quran-foundation', ...quranPlayerCredit(quranCredit.language), dir: quranCredit.dir, placement: 'caption-end', testId: 'player-quran-credit' }]
     : [];
   const [currentError, setCurrentError] = useState<VideoError | null>(null);
+  const validSources = useMemo(() => normalizeVideoSources(sources), [sources]);
+  const validSourcesRef = useRef(validSources);
+  validSourcesRef.current = validSources;
   const [isRetrying, setIsRetrying] = useState(false);
   const [ended, setEnded] = useState(false);
   const [mini, setMini] = useState(false);
@@ -465,11 +470,15 @@ export default function CustomVideoPlayer({
 
     setCurrentError(categorizedError);
     // No tech: Video.js found no source this browser can play. Every source is H.264 HLS, so the
-    // report says what the browser offers for it (Media Source with H.264, native HLS)
+    // report says what the browser offers for it (Media Source with H.264, native HLS).
     const techless = !!playerRef.current && !hasPlaybackTech(playerRef.current);
+    const unsupportedBrowser = techless && !canPlayOurHls();
     const reported = techless ? { ...categorizedError, tech: false, browser: hlsSupport() } : categorizedError;
-    logger.error('[CustomVideoPlayer] Error:', reported);
-    logger.error('[CustomVideoPlayer] Error Details (JSON):', JSON.stringify(reported, null, 2));
+    if (unsupportedBrowser) {
+      logger.warn('[CustomVideoPlayer] Browser cannot play H.264 HLS:', reported);
+    } else {
+      logger.error('[CustomVideoPlayer] Error:', reported);
+    }
 
     // Track error in analytics
     analyticsRef.current?.trackError({
@@ -651,7 +660,7 @@ export default function CustomVideoPlayer({
       playerRef.current = createVideoPlayer(videoElement, {
         controls,
         autoplay,
-        sources,
+        sources: validSourcesRef.current,
         poster,
         language: lang,
       });
@@ -1013,12 +1022,19 @@ export default function CustomVideoPlayer({
     const player = playerRef.current as ExtendedPlayer;
     // The source Video.js was given (the element reports a blob or an absolute URL instead)
     const currentSrc = (player as ExtendedPlayer & { currentSource?: () => { src?: string } | undefined }).currentSource?.()?.src || player.currentSrc();
-    const newSrc = sources[0]?.src;
+    const newSrc = validSources[0]?.src;
 
     // Only when the page moved to another video (seamless next) or its source changed. Right after
     // the player is created it reports no source yet: that is the first load, not a swap.
     const movedOn = loadedVideoIdRef.current !== videoId;
     loadedVideoIdRef.current = videoId;
+    if (!newSrc) {
+      pendingStartRef.current?.cancel();
+      disposeVideoPlayer(playerRef.current);
+      playerRef.current = null;
+      setPlayerReady(false);
+      return;
+    }
     if (newSrc && ((currentSrc && !isSameMediaUrl(currentSrc, newSrc)) || (movedOn && !(currentSrc && isSameMediaUrl(currentSrc, newSrc))))) {
       logger.debug(`[CustomVideoPlayer] Video ID changed, updating source to ${videoId}`);
 
@@ -1028,7 +1044,7 @@ export default function CustomVideoPlayer({
 
       // Update player source (a start of the last video ends with it)
       pendingStartRef.current?.cancel();
-      player.src(sources);
+      player.src(validSources);
 
       if (poster) {
         player.poster(poster);
@@ -1056,7 +1072,7 @@ export default function CustomVideoPlayer({
     }
   // analyticsContext is fixed for the life of an embed frame
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [videoId, sources, poster, enableAnalytics, userId]);
+  }, [videoId, validSources, poster, enableAnalytics, userId]);
 
   /**
    * Cleanup effect - runs when component unmounts
@@ -1314,20 +1330,32 @@ export default function CustomVideoPlayer({
   }, []);
 
   /**
-   * Render error display if there's an error
+   * Render error display if there's an error or no playable source was given
    */
-  if (currentError) {
+  const noSourceError: VideoError | null = validSources.length === 0
+    ? {
+        type: VideoErrorType.FORMAT_ERROR,
+        severity: 'CRITICAL' as VideoError['severity'],
+        message: 'No compatible source was found for this media.',
+        code: 4,
+        timestamp: 0,
+        retryable: false,
+        fallbackAvailable: false,
+      }
+    : null;
+  const shownError = currentError ?? noSourceError;
+  if (shownError) {
     return (
       // The error keeps the player's frame (a vertical video stays 9:16), so the page does not move (#1208)
       <div ref={frameRef} className={`custom-video-player ${className}`} data-portrait={portrait || undefined}>
         <ErrorDisplay
           onReport={playerUi.reportProblem ?? undefined}
-          error={currentError}
+          error={shownError}
           lang={lang}
-          onRetry={currentError.retryable && !isRetrying ? handleRetry : undefined}
-          onFallback={currentError.fallbackAvailable && !isRetrying ? handleFallback : undefined}
+          onRetry={shownError.retryable && !isRetrying ? handleRetry : undefined}
+          onFallback={shownError.fallbackAvailable && !isRetrying ? handleFallback : undefined}
           showDetails={process.env.NODE_ENV === 'development'}
-          className="aspect-video"
+          className={portrait ? 'aspect-[9/16]' : 'aspect-video'}
         />
       </div>
     );

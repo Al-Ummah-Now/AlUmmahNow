@@ -6,7 +6,7 @@ import Link from '@/components/common/AppLink';
 import { Loader2, VideoOff } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import { fetchVideoById, getVideoUploadStatusApi } from '@/lib/api/videos';
-import { isVideoProcessing, type PlayerOptions } from '@/components/VideoPagePlayer/interface';
+import { hasPlayableSource, isVideoProcessing, startsPortrait, type PlayerOptions } from '@/components/VideoPagePlayer/interface';
 import { logger } from '@/lib/logger-client';
 
 /** How often the page checks again while the video is processing */
@@ -21,12 +21,11 @@ interface Props {
 }
 
 /**
- * Shown on the watch page instead of the player while a video is still
- * uploading or processing ("Processing, ready soon"), or when processing
- * failed. Never a raw player error: the playlist does not exist yet, so the
- * player is not loaded at all. Checks again every 15 s and swaps in the
- * player as soon as the video is ready. The owner also sees Bunny's encode
- * progress (their status endpoint) and, on failure, a link to upload again.
+ * Shown on the watch/shorts page instead of the player while a video is still
+ * uploading or processing ("Processing, ready soon"), when processing failed,
+ * or when no playable stream URL is available. Never a raw player error: the
+ * player is not loaded at all. Checks again every 15 s while processing and
+ * swaps in the player as soon as the video is ready.
  */
 export function VideoProcessingState({ video, isOwner, onReady }: Props) {
   const { t, lang, isRTL } = useLanguage();
@@ -34,9 +33,12 @@ export function VideoProcessingState({ video, isOwner, onReady }: Props) {
   const [posterOk, setPosterOk] = useState(!!video.poster);
   // Flagged by processing while not ready (stalled, needs re-upload): it failed, nothing more is coming
   const failed = video.uploadStatus === 'failed' || (video.uploadStatus !== 'ready' && !!video.processingIssueKind);
+  const unavailable = !failed && !isVideoProcessing(video) && !hasPlayableSource(video);
+  const stopped = failed || unavailable;
+  const portrait = startsPortrait(video);
 
   useEffect(() => {
-    if (failed) return;
+    if (stopped) return;
     let cancelled = false;
     const check = async () => {
       try {
@@ -60,20 +62,27 @@ export function VideoProcessingState({ video, isOwner, onReady }: Props) {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [video.id, video.channelId, isOwner, failed, onReady]);
+  }, [video.id, video.channelId, isOwner, stopped, onReady]);
 
-  const title = failed ? t.video.processingFailedTitle : t.video.processingTitle;
+  const title = failed
+    ? t.video.processingFailedTitle
+    : unavailable
+      ? (t.video.videoUnavailableTitle ?? t.video.processingFailedTitle)
+      : t.video.processingTitle;
   const description = failed
     ? isOwner
       ? t.video.processingFailedOwnerDescription
       : t.video.processingFailedDescription
-    : t.video.processingDescription;
+    : unavailable
+      ? t.video.processingFailedDescription
+      : t.video.processingDescription;
 
   return (
     <div
-      className="relative w-full aspect-video overflow-hidden rounded-xl border border-border bg-muted"
+      className="wsk-player relative w-full aspect-video overflow-hidden rounded-xl border border-border bg-muted"
       data-testid="video-processing-state"
-      data-status={video.uploadStatus ?? 'processing'}
+      data-status={unavailable ? 'unavailable' : (video.uploadStatus ?? 'processing')}
+      data-portrait={portrait || undefined}
       dir={isRTL ? 'rtl' : 'ltr'}
     >
       {posterOk && video.poster && (
@@ -89,7 +98,7 @@ export function VideoProcessingState({ video, isOwner, onReady }: Props) {
         />
       )}
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-card-foreground bg-card/80">
-        {failed ? (
+        {stopped ? (
           <VideoOff className="h-12 w-12 text-destructive" aria-hidden="true" />
         ) : (
           <Loader2 className="h-12 w-12 text-brand animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -98,7 +107,7 @@ export function VideoProcessingState({ video, isOwner, onReady }: Props) {
           {title}
         </h2>
         <p className="max-w-md text-sm text-muted-foreground">{description}</p>
-        {!failed && progress !== null && progress > 0 && progress < 100 && (
+        {!stopped && progress !== null && progress > 0 && progress < 100 && (
           <p className="text-sm font-medium" data-testid="video-processing-progress" data-progress={progress}>
             {t.video.processingProgress.replace('{progress}', formatNumber(lang, progress))}
           </p>

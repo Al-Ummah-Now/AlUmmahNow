@@ -780,6 +780,7 @@ export interface AppTranslations {
     selectVideoMessage: string;
     videoNotFound: string;
     videoNotFoundDescription: string;
+    videoUnavailableTitle: string;
     processingTitle: string;
     processingDescription: string;
     processingProgress: string;

@@ -17,7 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Player } from "video.js";
 import type { MediaProviderId, PlaybackFallbackReason, PlaybackSourceView } from "@al-ummah/shared-types";
 import type { PlayerOptions } from "./interface";
-import { deviceClass, fallbackReasonFor, playbackList, playbackSourcesOf } from "@/lib/video/delivery";
+import { deviceClass, fallbackReasonFor, playbackList, playbackSourcesOf, sourceTypeFor } from "@/lib/video/delivery";
 import { QoeTracker, sendQoeBeacon } from "@/lib/video/qoe";
 import { fetchFallbackPlayback } from "@/lib/api/videos";
 import { hasPlaybackTech } from "@/lib/video/playback-support";
@@ -93,9 +93,11 @@ export function useDeliveryPlayback(
   const sourcesKey = (options.sources ?? []).map((x) => `${x.provider} ${x.src}`).join('\n');
   const list = useMemo(() => playbackList(options), [options.playUrl, sourcesKey, options.delivery?.source]); // eslint-disable-line react-hooks/exhaustive-deps
   const requested: MediaProviderId = list[0]?.provider ?? 'bunny';
-  // A stable array: a new one would make the player reload the video
-  const firstSrc = list[0]?.src || '';
-  const videoSources = useMemo(() => [{ src: firstSrc, type: HLS }], [firstSrc]);
+  const first = list[0];
+  // A stable array: a new one would make the player reload the video; empty when no source exists
+  const firstSrc = first?.src || '';
+  const firstType = firstSrc ? sourceTypeFor(firstSrc, first?.type) : '';
+  const videoSources = useMemo(() => (firstSrc ? [{ src: firstSrc, type: firstType }] : []), [firstSrc, firstType]);
   const posterUrl = useMemo(() => posterFor(options), [options.poster, options.playUrl]); // eslint-disable-line react-hooks/exhaustive-deps
   const trackerRef = useRef<QoeTracker | null>(null);
   /** This load's error handler (the effect below); true while a fallback is under way */
@@ -154,7 +156,7 @@ export function useDeliveryPlayback(
       // Video.js accepts error(null) and a single source object; the local typings are narrower
       const vjs = player as unknown as { error(e: null): void; src(s: { src: string; type: string }): void };
       vjs.error(null);
-      vjs.src({ src: next.src, type: HLS });
+      vjs.src({ src: next.src, type: sourceTypeFor(next.src, next.type) });
       player.one('loadedmetadata', () => {
         if (at > 0) player.currentTime(at);
         void player.play()?.catch(() => undefined);

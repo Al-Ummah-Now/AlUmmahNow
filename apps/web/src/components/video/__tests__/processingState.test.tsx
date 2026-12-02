@@ -9,7 +9,7 @@ import { EN_TRANSLATIONS } from '@/lib/i18n/translations/en';
 import { AR_TRANSLATIONS } from '@/lib/i18n/translations/ar';
 import { VideoProcessingState, PROCESSING_POLL_MS } from '../VideoProcessingState';
 import { ProcessingBadge } from '@/components/videoCard/ProcessingBadge';
-import { isVideoProcessing, type PlayerOptions } from '@/components/VideoPagePlayer/interface';
+import { hasPlayableSource, isVideoProcessing, isVideoUnavailable, type PlayerOptions } from '@/components/VideoPagePlayer/interface';
 import { fetchVideoById, getVideoUploadStatusApi } from '@/lib/api/videos';
 
 let lang: 'en' | 'ar' = 'en';
@@ -62,6 +62,16 @@ describe('isVideoProcessing', () => {
     expect(isVideoProcessing({ uploadStatus: 'ready' })).toBe(false);
     expect(isVideoProcessing({ uploadStatus: undefined })).toBe(false);
   });
+
+  it('marks ready or legacy videos with no playable source as unavailable (no FORMAT_ERROR player mount)', () => {
+    expect(hasPlayableSource({ playUrl: undefined, sources: [] })).toBe(false);
+    expect(hasPlayableSource({ playUrl: '   ', sources: [] })).toBe(false);
+    expect(hasPlayableSource({ playUrl: 'https://cdn.example/v1/playlist.m3u8' })).toBe(true);
+    expect(isVideoUnavailable({ uploadStatus: 'ready', playUrl: undefined, sources: [] })).toBe(true);
+    expect(isVideoUnavailable({ uploadStatus: undefined, playUrl: undefined, sources: [] })).toBe(true);
+    expect(isVideoUnavailable({ uploadStatus: undefined, processingIssueKind: 'stalled', playUrl: 'https://cdn.example/v1/playlist.m3u8' })).toBe(true);
+    expect(isVideoUnavailable({ uploadStatus: 'ready', playUrl: 'https://cdn.example/v1/playlist.m3u8' })).toBe(false);
+  });
 });
 
 describe('VideoProcessingState', () => {
@@ -109,6 +119,18 @@ describe('VideoProcessingState', () => {
   it('a video processing flagged as stalled shows failed, not "ready soon" (2026-12-01)', () => {
     render(<VideoProcessingState video={{ ...base, uploadStatus: 'processing', processingIssueKind: 'stalled' }} isOwner onReady={jest.fn()} />);
     expect(screen.getByRole('status')).toHaveTextContent(EN_TRANSLATIONS.video.processingFailedTitle);
+    expect(fetchVideoById).not.toHaveBeenCalled();
+  });
+
+  it('shows unavailable (not processing, no reupload button) when ready/legacy has no playable source, and keeps portrait for shorts', () => {
+    lang = 'ar';
+    render(<VideoProcessingState video={{ ...base, uploadStatus: 'ready', playUrl: undefined, sources: [], isShort: true }} isOwner onReady={jest.fn()} />);
+    const el = screen.getByTestId('video-processing-state');
+    expect(el).toHaveAttribute('data-status', 'unavailable');
+    expect(el).toHaveAttribute('data-portrait', 'true');
+    expect(el).toHaveAttribute('dir', 'rtl');
+    expect(screen.getByRole('status')).toHaveTextContent(AR_TRANSLATIONS.video.videoUnavailableTitle);
+    expect(screen.queryByTestId('video-processing-reupload')).toBeNull();
     expect(fetchVideoById).not.toHaveBeenCalled();
   });
 });

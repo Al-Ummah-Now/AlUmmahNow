@@ -1,4 +1,5 @@
 import type { SystemCreditId } from '@al-ummah/shared-types';
+import { playbackList } from '@/lib/video/delivery';
 
 
 export interface PlayerOptions {
@@ -64,6 +65,26 @@ export interface PlayerOptions {
 /** True while the video cannot play yet (still uploading or processing at Bunny). */
 export function isVideoProcessing(video: Pick<PlayerOptions, 'uploadStatus'>): boolean {
   return video.uploadStatus === 'initiated' || video.uploadStatus === 'uploading' || video.uploadStatus === 'processing';
+}
+
+/** True when the video response includes at least one non-empty playable stream URL. */
+export function hasPlayableSource(video: Pick<PlayerOptions, 'playUrl' | 'sources' | 'delivery'>): boolean {
+  return playbackList(video).length > 0;
+}
+
+/**
+ * True when the watch/shorts page must show the processing/unavailable state instead of mounting
+ * the player (still processing, failed, processingIssueKind set on a non-ready video, or no playable source).
+ */
+export function isVideoUnavailable(
+  video: Pick<PlayerOptions, 'uploadStatus' | 'processingIssueKind' | 'playUrl' | 'sources' | 'delivery'>,
+): boolean {
+  return (
+    isVideoProcessing(video) ||
+    video.uploadStatus === 'failed' ||
+    (video.uploadStatus !== 'ready' && !!video.processingIssueKind) ||
+    !hasPlayableSource(video)
+  );
 }
 
 export interface VideoReaction {

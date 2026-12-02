@@ -6,6 +6,7 @@
  * out (or an older response had none), that request's answer is the next thing to play.
  */
 import { isMediaProviderId, type MediaProviderId, type PlaybackFallbackReason, type PlaybackSource, type PlaybackSourceView } from '@al-ummah/shared-types';
+import { preferredHlsMimeType } from './playback-support';
 
 export interface DeliveryView {
   source: PlaybackSource;
@@ -13,6 +14,32 @@ export interface DeliveryView {
 
 const HLS_TYPE = 'application/x-mpegURL';
 const MAX_SOURCES = 8;
+const PLAYABLE_TYPES = new Set(['application/x-mpegURL', 'application/vnd.apple.mpegurl', 'video/mp4']);
+
+/**
+ * Infer or normalize a playable MIME type for a video source URL.
+ * Ensures MP4 URLs get `video/mp4` and HLS playlists get a browser-supported HLS type.
+ */
+export function sourceTypeFor(src: string, explicitType?: unknown): string {
+  const trimmed = src.trim();
+  if (/\.mp4(?:[?#]|$)/i.test(trimmed)) return 'video/mp4';
+  if (typeof explicitType === 'string' && PLAYABLE_TYPES.has(explicitType.trim())) return explicitType.trim();
+  return preferredHlsMimeType();
+}
+
+/** Drop empty/invalid source entries and ensure every source carries a supported MIME type. */
+export function normalizeVideoSources(
+  sources: ReadonlyArray<{ src?: string | null; type?: string | null }> | undefined,
+): Array<{ src: string; type: string }> {
+  if (!Array.isArray(sources)) return [];
+  const out: Array<{ src: string; type: string }> = [];
+  for (const s of sources) {
+    const src = typeof s?.src === 'string' ? s.src.trim() : '';
+    if (!src) continue;
+    out.push({ src, type: sourceTypeFor(src, s?.type) });
+  }
+  return out;
+}
 
 /** The `sources` of an API response, keeping only well-formed entries (https, known provider, once each). */
 export function playbackSourcesOf(value: unknown): PlaybackSourceView[] {
@@ -20,9 +47,10 @@ export function playbackSourcesOf(value: unknown): PlaybackSourceView[] {
   const out: PlaybackSourceView[] = [];
   for (const item of value) {
     const s = item as { provider?: unknown; src?: unknown } | null;
-    if (!s || !isMediaProviderId(s.provider) || typeof s.src !== 'string' || !s.src.startsWith('https://')) continue;
+    const src = typeof s?.src === 'string' ? s.src.trim() : '';
+    if (!s || !isMediaProviderId(s.provider) || !src.startsWith('https://')) continue;
     if (out.some((o) => o.provider === s.provider)) continue;
-    out.push({ provider: s.provider, src: s.src, type: HLS_TYPE });
+    out.push({ provider: s.provider, src, type: HLS_TYPE });
     if (out.length >= MAX_SOURCES) break;
   }
   return out;
@@ -33,10 +61,15 @@ export function playbackSourcesOf(value: unknown): PlaybackSourceView[] {
  * `delivery.source` (older responses).
  */
 export function playbackList(o: { playUrl?: string; sources?: PlaybackSourceView[]; delivery?: { source?: string } }): PlaybackSourceView[] {
-  if (o.sources?.length) return o.sources;
-  if (!o.playUrl) return [];
+  if (o.sources?.length) {
+    if (o.sources.every((s) => typeof s?.src === 'string' && s.src.trim().length > 0)) return o.sources;
+    const valid = o.sources.filter((s) => typeof s?.src === 'string' && s.src.trim().length > 0);
+    if (valid.length) return valid;
+  }
+  const playUrl = typeof o.playUrl === 'string' ? o.playUrl.trim() : '';
+  if (!playUrl) return [];
   const provider: MediaProviderId = isMediaProviderId(o.delivery?.source) ? o.delivery.source : 'bunny';
-  return [{ provider, src: o.playUrl, type: HLS_TYPE }];
+  return [{ provider, src: playUrl, type: HLS_TYPE }];
 }
 
 /** The parts of a Video.js MediaError and VHS state the classifier reads. */

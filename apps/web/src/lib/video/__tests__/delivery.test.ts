@@ -1,4 +1,4 @@
-import { deviceClass, fallbackReasonFor, playbackList, playbackSourcesOf } from '../delivery';
+import { deviceClass, fallbackReasonFor, normalizeVideoSources, playbackList, playbackSourcesOf, sourceTypeFor } from '../delivery';
 
 describe('fallbackReasonFor', () => {
   it('names the failure from the playlist status first, then the MediaError code', () => {
@@ -49,5 +49,21 @@ describe('playback sources', () => {
     expect(playbackList({ playUrl: R2, delivery: { source: 'r2' } })).toEqual([{ provider: 'r2', src: R2, type: 'application/x-mpegURL' }]);
     expect(playbackList({ playUrl: BUNNY })).toEqual([{ provider: 'bunny', src: BUNNY, type: 'application/x-mpegURL' }]);
     expect(playbackList({})).toEqual([]);
+    expect(playbackList({ playUrl: '   ', sources: [] })).toEqual([]);
+  });
+
+  it('normalizes source arrays and infers MIME types for MP4 and HLS URLs', () => {
+    expect(sourceTypeFor('https://media.example/pub/v/r/video.mp4')).toBe('video/mp4');
+    expect(sourceTypeFor('https://media.example/pub/v/r/master.m3u8?token=abc')).toBe('application/x-mpegURL');
+    expect(sourceTypeFor('https://media.example/pub/v/r/master.m3u8', 'application/vnd.apple.mpegurl')).toBe('application/vnd.apple.mpegurl');
+    expect(normalizeVideoSources([
+      { src: '', type: 'application/x-mpegURL' },
+      { src: '   ', type: '' },
+      { src: ' https://media.example/v/master.m3u8 ', type: '' },
+      { src: 'https://media.example/v/video.mp4', type: '' },
+    ])).toEqual([
+      { src: 'https://media.example/v/master.m3u8', type: 'application/x-mpegURL' },
+      { src: 'https://media.example/v/video.mp4', type: 'video/mp4' },
+    ]);
   });
 });
