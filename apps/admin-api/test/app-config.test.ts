@@ -181,7 +181,7 @@ describe('app versions and releases (wiki AUN-APP-UPDATES §4.2, #1434)', () => 
     assert.deepEqual(await owner.audit(), []);
   });
 
-  it('saves and audits per-app, per-platform public downloads visibility', async () => {
+  it('saves and audits per-app, per-platform public downloads visibility and returns 409 on conflict', async () => {
     const admin = setup(['admin']);
     assert.equal((await admin.req('/api/app-config/downloads-visibility', send('PUT', { value: { 'admin/windows': true } }))).status, 400);
     const saved = await admin.req('/api/app-config/downloads-visibility', send('PUT', {
@@ -195,5 +195,16 @@ describe('app versions and releases (wiki AUN-APP-UPDATES §4.2, #1434)', () => 
     const rows = await admin.audit();
     assert.equal(rows[0].key, 'app-config:downloads-visibility');
     assert.deepEqual(JSON.parse(rows[0].new_value), { 'viewer/windows': true, 'studio/windows': true });
+
+    // Stale expected document returns 409 conflict without adding an audit row
+    const conflict = await admin.req('/api/app-config/downloads-visibility', send('PUT', {
+      value: { 'viewer/linux': true },
+      expected: {},
+    }));
+    assert.equal(conflict.status, 409);
+    const conflictBody: any = await conflict.json();
+    assert.equal(conflictBody.code, 'conflict');
+    assert.deepEqual(conflictBody.result, { value: { 'viewer/windows': true, 'studio/windows': true } });
+    assert.equal((await admin.audit()).length, 1);
   });
 });

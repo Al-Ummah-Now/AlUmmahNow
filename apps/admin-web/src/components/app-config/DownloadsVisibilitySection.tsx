@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import {
+  DOWNLOAD_ARTIFACT_KINDS_BY_PLATFORM,
   PUBLIC_DOWNLOAD_APPS,
   downloadsVisibilityKey,
   type PublicDownloadApp,
@@ -11,7 +12,7 @@ import type { AppReleasesView } from '@/lib/api/appConfig';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
 
-const PUBLIC_PLATFORMS_DEFAULT: readonly PublicDownloadPlatform[] = ['windows', 'macos', 'linux', 'android', 'ios', 'ipados'];
+const PUBLIC_PLATFORMS_DEFAULT: readonly PublicDownloadPlatform[] = ['windows', 'macos', 'linux', 'android'];
 
 interface Props {
   view: AppReleasesView | null;
@@ -40,7 +41,9 @@ export function DownloadsVisibilitySection({ view, visibility, busy, onToggle }:
           const platforms = Array.from(
             new Set<PublicDownloadPlatform>([
               ...PUBLIC_PLATFORMS_DEFAULT,
-              ...(indexed.map((e) => e.platform).filter((p): p is PublicDownloadPlatform => p !== 'web')),
+              ...(indexed
+                .map((e) => e.platform)
+                .filter((p): p is PublicDownloadPlatform => p !== 'web' && Object.hasOwn(DOWNLOAD_ARTIFACT_KINDS_BY_PLATFORM, p))),
             ]),
           );
           return (

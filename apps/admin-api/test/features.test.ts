@@ -233,7 +233,12 @@ describe('history paging', () => {
 describe('/public/features follows the newsletter and appDownloads switches', () => {
   it('turns off when the switch is off, and FEATURES_FORCE_OFF wins', async () => {
     const t = setup(['admin']);
-    const env = { ...t.env, RESEND_API_KEY: 'r', CONTACT_MAIL_QUEUE: { sendBatch: async () => {} } };
+    const env = {
+      ...t.env,
+      RESEND_API_KEY: 'r',
+      CONTACT_MAIL_QUEUE: { sendBatch: async () => {} },
+      VIDEOS: { fetch: async () => new Response(JSON.stringify({ updatedAt: null, files: [{ app: 'viewer' }] }), { status: 200 }) },
+    };
     assert.deepEqual(await publicFeatures(env as never), { newsletter: true, appDownloads: false });
     await t.put('appDownloads', { enabled: true, expectedVersion: 0 });
     assert.deepEqual(await publicFeatures(env as never), { newsletter: true, appDownloads: true });

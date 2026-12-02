@@ -22,7 +22,7 @@ import { metaSeparator } from '@/lib/i18n/meta-separator';
 
 interface Props {
   locale: AppLocale;
-  downloads: PublicDownloadsResponse | null;
+  downloads: PublicDownloadsResponse;
 }
 
 const APP_ORDER: readonly PublicDownloadApp[] = ['viewer', 'studio', 'tools'];
@@ -46,11 +46,12 @@ function groupByApp(files: PublicDownloadFile[]): Array<{ app: PublicDownloadApp
 export function AppsDownloadPage({ locale, downloads }: Props) {
   const rtl = locale === 'ar';
   const copy = APPS_COPY[locale];
-  const files = downloads?.files ?? [];
-
+  const files = downloads.files;
   const desktopFiles = files.filter((f) => isDesktopPlatform(f.platform));
   const mobileFiles = files.filter((f) => isMobilePlatform(f.platform));
   const otherFiles = files.filter((f) => !isDesktopPlatform(f.platform) && !isMobilePlatform(f.platform));
+  const hasDesktop = desktopFiles.length > 0;
+  const hasMobile = mobileFiles.length > 0;
 
   const groups: Group[] = [];
   if (mobileFiles.length > 0) {
@@ -70,28 +71,21 @@ export function AppsDownloadPage({ locale, downloads }: Props) {
           <header className="pb-glass pb-t-raised pb-glass-box space-y-3" data-testid="apps-hero">
             <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{copy.title}</h1>
             <p className="text-base text-muted-foreground">{copy.lead}</p>
-            <div className="rounded-xl border border-border/60 bg-background/40 p-3 text-sm md:hidden" data-testid="apps-phone-mention">
-              <p className="font-semibold text-foreground">{copy.phoneCalloutTitle}</p>
-              <p className="mt-0.5 text-muted-foreground">{copy.phoneCalloutBody}</p>
-            </div>
-            <div className="hidden rounded-xl border border-border/60 bg-background/40 p-3 text-sm md:block" data-testid="apps-desktop-mention">
-              <p className="font-semibold text-foreground">{copy.desktopCalloutTitle}</p>
-              <p className="mt-0.5 text-muted-foreground">{copy.desktopCalloutBody}</p>
-            </div>
+            {hasMobile && (
+              <div className="rounded-xl border border-border/60 bg-background/40 p-3 text-sm md:hidden" data-testid="apps-phone-mention">
+                <p className="font-semibold text-foreground">{copy.phoneCalloutTitle}</p>
+                <p className="mt-0.5 text-muted-foreground">{hasDesktop ? copy.phoneCalloutBody : copy.phoneCalloutBodyOnly}</p>
+              </div>
+            )}
+            {hasDesktop && (
+              <div className="hidden rounded-xl border border-border/60 bg-background/40 p-3 text-sm md:block" data-testid="apps-desktop-mention">
+                <p className="font-semibold text-foreground">{copy.desktopCalloutTitle}</p>
+                <p className="mt-0.5 text-muted-foreground">{hasMobile ? copy.desktopCalloutBody : copy.desktopCalloutBodyOnly}</p>
+              </div>
+            )}
           </header>
 
-          {downloads === null ? (
-            <section className="pb-glass pb-t-raised pb-glass-box space-y-2" data-testid="apps-unavailable">
-              <h2 className="text-lg font-semibold text-foreground">{copy.unavailableTitle}</h2>
-              <p className="text-sm text-muted-foreground">{copy.unavailableBody}</p>
-            </section>
-          ) : files.length === 0 ? (
-            <section className="pb-glass pb-t-raised pb-glass-box space-y-2" data-testid="apps-empty">
-              <h2 className="text-lg font-semibold text-foreground">{copy.emptyTitle}</h2>
-              <p className="text-sm text-muted-foreground">{copy.emptyBody}</p>
-            </section>
-          ) : (
-            <div className="flex flex-col gap-6" data-testid="apps-groups">
+          <div className="flex flex-col gap-6" data-testid="apps-groups">
               {groups.map((group) => (
                 <section
                   key={group.id}
@@ -109,7 +103,7 @@ export function AppsDownloadPage({ locale, downloads }: Props) {
                     return (
                       <article
                         key={`${group.id}-${app}`}
-                        id={app}
+                        id={`${group.id}-${app}`}
                         className="pb-glass pb-t-raised pb-glass-box space-y-4"
                         data-testid={`apps-card-${group.id}-${app}`}
                       >
@@ -197,7 +191,6 @@ export function AppsDownloadPage({ locale, downloads }: Props) {
                 </section>
               ))}
             </div>
-          )}
         </div>
       </div>
     </main>

@@ -67,13 +67,15 @@ function render(locale: 'en' | 'ar') {
 }
 
 describe('ReleasesPanel public download visibility controls', () => {
-  it('renders per-app, per-platform toggles in English without exposing admin', () => {
+  it('renders per-app, per-platform toggles in English without exposing admin or store-only ios/ipados', () => {
     const html = render('en');
     assert.match(html, /data-testid="app-downloads-visibility"/);
     assert.match(html, /data-testid="downloads-vis-viewer-windows"[^>]*checked=""/);
     assert.match(html, /data-testid="downloads-vis-viewer-android"/);
     assert.doesNotMatch(html, /data-testid="downloads-vis-viewer-android"[^>]*checked=""/);
     assert.doesNotMatch(html, /data-testid="downloads-vis-app-admin"/);
+    assert.doesNotMatch(html, /data-testid="downloads-vis-viewer-ios"/);
+    assert.doesNotMatch(html, /data-testid="downloads-vis-viewer-ipados"/);
   });
 
   it('keeps version identifiers verbatim with 0–9 inside <bdi dir="ltr"> in Arabic', () => {

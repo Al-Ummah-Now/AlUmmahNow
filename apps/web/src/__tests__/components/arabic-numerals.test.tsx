@@ -27,6 +27,9 @@ jest.mock('@/components/common/AppLink', () => ({ __esModule: true, default: ({ 
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({ t: { ...mockAr, studio: mockStudioAr }, lang: 'ar', locale: 'ar', dir: 'rtl', isRTL: true }),
 }));
+jest.mock('@/hooks/useFeatures', () => ({
+  useFeatures: () => ({ features: { appDownloads: false } }),
+}));
 jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), info: jest.fn(), warn: jest.fn(), debug: jest.fn() } }));
 jest.mock('@/lib/api/studio-content', () => ({
   getChannelContentCounts: (...args: unknown[]) => counts(...args),

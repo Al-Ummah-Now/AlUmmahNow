@@ -34,6 +34,8 @@ async function hasSecret(binding: SecretBinding): Promise<boolean> {
 export type FeaturesEnv = Pick<AdminBindings, 'RESEND_API_KEY' | 'INTERNAL_API_KEY' | 'CONTACT_MAIL_QUEUE'> & {
   SEARCH_DB?: unknown;
   FEATURES_FORCE_OFF?: string;
+  VIDEOS?: { fetch(input: Request | string, init?: RequestInit): Promise<Response> };
+  VIDEOS_API_URL?: string;
 };
 
 /** The newsletter can send: the Resend key, the mail queue and the internal key are bound. */
@@ -52,10 +54,29 @@ export async function newsletterAvailable(env: FeaturesEnv): Promise<boolean> {
   return configured && (switches ? switches.effective.newsletter : true);
 }
 
-/** Public download pages/links follow the `appDownloads` feature switch (default OFF). */
+/**
+ * Public download pages/links follow BOTH the `appDownloads` feature switch (default OFF) AND a
+ * non-empty visible catalogue from api-videos (`GET /api/v1/app-config/downloads`), so enabling
+ * the switch before any release is marked visible never leaves a hollow page or dead link.
+ */
 export async function appDownloadsAvailable(env: FeaturesEnv): Promise<boolean> {
   const switches = await readFeatureSwitches(env).catch(() => null);
-  return switches ? switches.effective.appDownloads === true : false;
+  if (!switches || switches.effective.appDownloads !== true) return false;
+  try {
+    let res: Response | null = null;
+    if (env.VIDEOS) {
+      res = await env.VIDEOS.fetch('https://videos.internal/api/v1/app-config/downloads');
+    } else if (env.VIDEOS_API_URL) {
+      res = await fetch(`${env.VIDEOS_API_URL.replace(/\/$/, '')}/api/v1/app-config/downloads`, {
+        signal: AbortSignal.timeout(4000),
+      });
+    }
+    if (!res || !res.ok) return false;
+    const body = (await res.json().catch(() => null)) as { files?: unknown } | null;
+    return Array.isArray(body?.files) && body.files.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 export async function publicFeatures(env: FeaturesEnv): Promise<PublicFeatures> {

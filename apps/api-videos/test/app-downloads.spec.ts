@@ -13,7 +13,9 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DOWNLOADS_VISIBILITY_KV_KEY, forgetFeatureSwitches } from '@al-ummah/shared-types';
 import worker from '../src/index';
+import { buildPublicDownloads } from '../src/lib/app-updates/downloads';
 import { emptyReleases, RELEASES_KEY, type ReleasesDocument } from '../src/lib/app-updates/releases';
+import { computeFeatures, forgetFeatureCaches } from '../src/lib/features';
 
 class MemoryKV {
   values = new Map<string, string>();
@@ -143,9 +145,12 @@ function seededReleases(): ReleasesDocument {
 }
 
 describe('GET /api/app-config/downloads', () => {
-  beforeEach(() => forgetFeatureSwitches());
+  beforeEach(() => {
+    forgetFeatureSwitches();
+    forgetFeatureCaches();
+  });
 
-  it('returns 404 feature_off when appDownloads switch is off (both unversioned and v1)', async () => {
+  it('returns 404 feature_off (private, no-store) when appDownloads switch is off', async () => {
     const kv = new MemoryKV();
     await kv.put(RELEASES_KEY, JSON.stringify(seededReleases()));
     await kv.put(DOWNLOADS_VISIBILITY_KV_KEY, JSON.stringify({ 'viewer/windows': true }));
@@ -154,8 +159,47 @@ describe('GET /api/app-config/downloads', () => {
     for (const path of ['/api/app-config/downloads', '/api/v1/app-config/downloads']) {
       const res = await worker.fetch(new Request(`https://api.test${path}`), env, { waitUntil: () => {}, passThroughOnException: () => {} } as never);
       assert.equal(res.status, 404, path);
+      assert.equal(res.headers.get('Cache-Control'), 'private, no-store', path);
       assert.equal(((await res.json()) as any).code, 'feature_off');
     }
+  });
+
+  it('returns 404 feature_off (private, no-store) and reports appDownloads:false in /api/me/features when switch is on but catalogue is empty', async () => {
+    const kv = new MemoryKV();
+    await kv.put(RELEASES_KEY, JSON.stringify(seededReleases()));
+    // Switch ON, visibility empty -> nothing publicly visible!
+    const env = { APP_CONFIG: kv, SEARCH_DB: searchDbWithAppDownloads(true) } as never;
+
+    const res = await worker.fetch(new Request('https://api.test/api/v1/app-config/downloads'), env, { waitUntil: () => {}, passThroughOnException: () => {} } as never);
+    assert.equal(res.status, 404);
+    assert.equal(res.headers.get('Cache-Control'), 'private, no-store');
+    assert.equal(((await res.json()) as any).code, 'feature_off');
+
+    const featuresEmpty = await computeFeatures(env, { userId: null });
+    assert.equal(featuresEmpty.appDownloads, false);
+
+    // Enable one visible target -> /api/me/features reports appDownloads:true
+    forgetFeatureCaches();
+    await kv.put(DOWNLOADS_VISIBILITY_KV_KEY, JSON.stringify({ 'viewer/windows': true }));
+    const featuresVisible = await computeFeatures(env, { userId: null });
+    assert.equal(featuresVisible.appDownloads, true);
+  });
+
+  it('excludes admin builds even when marked private:false and visibility is somehow set', async () => {
+    const kv = new MemoryKV();
+    const doc = seededReleases();
+    doc.entries['admin/windows/stable'].private = false;
+    await kv.put(RELEASES_KEY, JSON.stringify(doc));
+    // Direct catalogue filter ignores admin/* even if forced past KV schema validation
+    const built = buildPublicDownloads(doc, { 'viewer/windows': true, 'admin/windows': true } as never);
+    assert.equal(built.files.some((f) => (f.app as string) === 'admin'), false);
+    assert.equal(built.files.some((f) => f.app === 'viewer'), true);
+
+    // Worker endpoint rejects invalid admin/* keys in KV visibility and returns 404 when nothing else is visible
+    await kv.put(DOWNLOADS_VISIBILITY_KV_KEY, JSON.stringify({ 'admin/windows': true }));
+    const env = { APP_CONFIG: kv, SEARCH_DB: searchDbWithAppDownloads(true) } as never;
+    const res = await worker.fetch(new Request('https://api.test/api/v1/app-config/downloads'), env, { waitUntil: () => {}, passThroughOnException: () => {} } as never);
+    assert.equal(res.status, 404);
   });
 
   it('serves cached, public, non-quarantined, visible installers and keeps unsigned != preview', async () => {

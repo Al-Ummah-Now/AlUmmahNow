@@ -34,5 +34,6 @@ export default async function AppsPage({ params }: { params: Params }) {
   if (!features.appDownloads) notFound();
 
   const downloads = await fetchPublicDownloads();
+  if (!downloads || downloads.files.length === 0) notFound();
   return <AppsDownloadPage locale={langOf(locale)} downloads={downloads} />;
 }

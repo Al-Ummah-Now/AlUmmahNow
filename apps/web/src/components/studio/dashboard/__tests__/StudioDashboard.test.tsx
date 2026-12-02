@@ -281,16 +281,17 @@ describe('StudioDashboard', () => {
       expect(screen.getByTestId('studio-apps-desktop')).toHaveTextContent('desktop Studio app');
       expect(screen.getByTestId('studio-apps-desktop').textContent).not.toMatch(/Windows|Mac|Linux/);
       expect(screen.queryByTestId('studio-apps-mobile')).toBeNull();
-      expect(card.querySelector('a[href="/en/apps#studio"]')).not.toBeNull();
+      expect(card.querySelector('a[href="/en/apps#desktop-studio"]')).not.toBeNull();
     });
 
-    it('shows only the mobile mention when only mobile Studio is visible', async () => {
+    it('shows only the mobile mention linking to #mobile-studio when only mobile Studio is visible', async () => {
       mockFeaturesState.appDownloads = true;
       show('owner', { studioTargets: { desktop: false, mobile: true } });
       const card = await screen.findByTestId('studio-apps-card');
       expect(card.className).toContain('md:hidden');
       expect(screen.queryByTestId('studio-apps-desktop')).toBeNull();
       expect(screen.getByTestId('studio-apps-mobile')).toBeInTheDocument();
+      expect(card.querySelector('a[href="/en/apps#mobile-studio"]')).not.toBeNull();
     });
   });
 });

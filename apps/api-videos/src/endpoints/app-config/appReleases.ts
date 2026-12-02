@@ -14,6 +14,7 @@ import { AVAILABILITY_KEY, type AvailabilityDocument } from '../../lib/app-updat
 import type { AppContext } from '../../base';
 import { apiError } from '../../lib/api-error';
 import { readDownloadsVisibility, writeDownloadsVisibility } from '../../lib/app-updates/downloads';
+import { forgetFeatureCaches } from '../../lib/features';
 import { readReleases } from '../../lib/app-updates/releases';
 import { runReleaseIndex } from '../../lib/app-updates/run';
 
@@ -51,6 +52,7 @@ export class AppReleasesRefresh extends PublicRoute {
 		if (!c.env.APP_CONFIG) return apiError(c, 503, 'service_unavailable', { error: 'app_config_unbound' });
 		const run = await runReleaseIndex(c.env as never, c.executionCtx as ExecutionContext);
 		if (run.skipped === 'running') return apiError(c, 429, 'rate_limited', { error: 'release_index_running' });
+		forgetFeatureCaches();
 		const doc = await readReleases(c.env.APP_CONFIG);
 		return c.json({ success: true, result: { run, releases: doc } });
 	}
@@ -125,6 +127,7 @@ export class AppDownloadsVisibilityPut extends PublicRoute {
 		if (!kv) return apiError(c, 503, 'service_unavailable', { error: 'app_config_unbound' });
 		const { body } = await this.getValidatedData<typeof this.schema>();
 		const saved = await writeDownloadsVisibility(kv, body);
+		forgetFeatureCaches();
 		return c.json({ success: true, result: saved });
 	}
 }

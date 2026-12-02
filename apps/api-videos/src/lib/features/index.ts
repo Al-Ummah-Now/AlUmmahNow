@@ -55,6 +55,8 @@ import { readSettings as readSiteSettings, type SitesEnv } from '../sites/store'
 import { logger } from '../logger';
 import { enabledProviders } from '../billing/config';
 import { readQuranCurrent } from '../quran/copy';
+import { readReleases } from '../app-updates/releases';
+import { buildPublicDownloads, readDownloadsVisibility } from '../app-updates/downloads';
 import { forgetFeatureSwitches, overlaySwitch, readFeatureSwitches } from './switches';
 import { readRequestsAllowed } from '../upgradeMode';
 import { supportFeatureKeys } from '../support/eligibility';
@@ -156,6 +158,7 @@ const creatorSnapshot = settingsSnapshot((env) => env.SEARCH_DB ?? settingsBucke
 // ---------------------------------------------------------------------------
 
 const liveMemo = memo<boolean>(60_000);
+const downloadsMemo = memo<boolean>(60_000);
 
 /**
  * A provider may take new streams: on, not draining, configured here, and not
@@ -189,8 +192,19 @@ export function forgetFeatureSettings(): void {
 export function forgetFeatureCaches(): void {
 	forgetFeatureSettings();
 	liveMemo.forget();
+	downloadsMemo.forget();
 	saasMemo.forget();
 	forgetFeatureSwitches();
+}
+
+/** Public download links are non-empty when at least one published non-quarantined installer is visible. */
+export function appDownloadsAvailable(env: FeaturesEnv, now = Date.now()): Promise<boolean> {
+	const kv = env.APP_CONFIG as KVNamespace | undefined;
+	if (!kv) return Promise.resolve(false);
+	return downloadsMemo.get(kv, async () => {
+		const [releases, visibility] = await Promise.all([readReleases(kv), readDownloadsVisibility(kv)]);
+		return buildPublicDownloads(releases, visibility).files.length > 0;
+	}, now).catch(() => false);
 }
 
 /** Transcription can run: its queues and database are bound and the month's budget is above 0. */
@@ -418,9 +432,10 @@ async function computeConfiguredFeatures(
 ): Promise<UserFeatures> {
 	const userId = who.userId ?? null;
 	const db = env.SEARCH_DB;
-	const [raw, quran, quranText, switches, channel] = await Promise.all([
+	const [raw, quran, quranText, switches, channel, hasDownloads] = await Promise.all([
 		captionSnapshot.get(env), quranEditionsConfigured(env), quranTextAvailable(env), switchesPromise,
 		userId && db && channelId ? readChannel() : null,
+		switchesPromise.then((s) => (s.effective.appDownloads ? appDownloadsAvailable(env) : false)),
 	]);
 	const enabled = (key: FeatureKey, legacy: boolean) => switches.effective[key] && (switches.rows.has(key) || legacy);
 	const settings: CaptionSettings = {
@@ -454,7 +469,7 @@ async function computeConfiguredFeatures(
 		hijriCalendar: true,
 		// Seasons are public; with no published season the season route answers season: null
 		ramadanMode: true,
-		appDownloads: true,
+		appDownloads: hasDownloads,
 	};
 	if (!userId || !db) return features;
 	// Moving one's own channel is open to every tier once its switch is on (wiki AUN-CHANNEL-CLAIM CC-D2)

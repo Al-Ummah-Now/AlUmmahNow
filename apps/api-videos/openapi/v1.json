@@ -2401,7 +2401,7 @@
             }
           },
           "404": {
-            "description": "Feature disabled (feature_off)"
+            "description": "Feature disabled or no visible installers (feature_off)"
           }
         }
       }
