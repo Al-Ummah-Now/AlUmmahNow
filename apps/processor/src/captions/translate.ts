@@ -67,7 +67,7 @@ import { CAPTIONS_FEATURE, CAPTION_JOB_LAST_ATTEMPT, budgetWaitSeconds, jobRetry
 import { takeModelSlot } from './model-pace';
 import { translatorFor, type Translator, type TranslatorEnv } from './translator';
 
-/** Model steps caption translation starts per minute across all consumers (each step is 1 to 3 calls). */
+/** Model steps caption translation starts per minute across all consumers (a step is usually 1 call; a failing batch can take up to MAX_BATCH_MODEL_CALLS). */
 export const CAPTION_TRANSLATE_STEPS_PER_MINUTE = 20;
 export const CAPTION_TRANSLATE_PACE_SCOPE = 'caption-translate';
 /** Rate-limit waits per batch before the job fails (about one to two hours in all). */
@@ -423,7 +423,7 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
 
   if (done < batches.length) {
     const batch = batches[done]!;
-    const pendingItems = batch.items.filter((item) => !(item.id in texts));
+    const pendingItems = batch.items.filter((item) => !Object.hasOwn(texts, item.id));
     if (!pendingItems.length) {
       const next: PartialOutput = {
         jobId: p.jobId,
