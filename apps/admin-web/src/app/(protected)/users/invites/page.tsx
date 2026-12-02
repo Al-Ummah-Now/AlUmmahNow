@@ -5,12 +5,14 @@ import { listCreatorTierChoices } from '@/lib/api/creators';
 import { tierLabel } from '@/lib/creator-tiers';
 import { INVITE_STATUSES, type InviteListStatus, type InviteView } from '@/lib/api/invite-types';
 import { getI18n } from '@/i18n/server';
-import { ErrorAlert, linkClass, primaryButtonClass } from '@/components/ui';
+import { requireTab } from '@/lib/area-access';
+import { ErrorAlert, linkClass } from '@/components/ui';
 import { FilterForm } from '@/components/content/FilterForm';
-import { BackLink, EmptyState, PageHeader, tableWrapClass, tdClass, thClass, wideOnly } from '@/components/content/parts';
+import { EmptyState, PageHeader, tableWrapClass, tdClass, thClass, wideOnly } from '@/components/content/parts';
 import { pickParams, type SearchParams } from '@/components/content/query';
 import { InviteActions } from '@/components/invites/InviteActions';
 import { InviteStatusChip } from '@/components/invites/InviteStatusChip';
+import { UsersFrame } from '../frame';
 import { logger } from '@/lib/logger';
 
 import { LocalTime } from '@/components/LocalTime';
@@ -21,6 +23,7 @@ const DAY = 86_400_000;
 
 /** Invites: people invited by email, with their status and Resend / Copy link / Revoke / Restore. */
 export default async function InvitesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  if (!(await requireTab('/users', 'invites'))) return null;
   const params = pickParams(await searchParams, { q: 'text', status: INVITE_STATUSES, cursor: 'text' });
   const { t, locale } = await getI18n();
 
@@ -44,15 +47,8 @@ export default async function InvitesPage({ searchParams }: { searchParams: Prom
   }
 
   return (
-    <div>
-      <BackLink href="/users" label={t('content.back', { section: t('users.backName') })} />
-      <PageHeader locale={locale} title={t('invites.title')} subtitle={t('invites.subtitle')} t={t}>
-        {canManage && (
-          <Link href="/users/invites/new" className={primaryButtonClass} data-testid="invite-new">
-            {t('invites.inviteButton')}
-          </Link>
-        )}
-      </PageHeader>
+    <UsersFrame t={t} locale={locale} canManageUsers={canManage} inviteButtonTestId="invite-new">
+      <PageHeader locale={locale} title={t('invites.title')} subtitle={t('invites.subtitle')} t={t} inArea />
       <FilterForm
         action="/users/invites"
         label={t('invites.title')}
@@ -131,6 +127,6 @@ export default async function InvitesPage({ searchParams }: { searchParams: Prom
           </Link>
         </nav>
       )}
-    </div>
+    </UsersFrame>
   );
 }

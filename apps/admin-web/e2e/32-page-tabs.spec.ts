@@ -19,6 +19,7 @@ const AREAS = [
   { area: '/operations', nav: 'ops-tabs', tab: 'ops-tab-', tabs: ['/operations', '/operations/worker', '/operations/d1', '/operations/r2', '/operations/queue', '/operations/kv', '/operations/do', '/operations/abuse', '/operations/jobs', '/operations/indices'] },
   { area: '/costs', nav: 'costs-tabs', tab: 'costs-tab-', tabs: ['/costs', '/costs/cloudflare', '/costs/trend', '/costs/fixed', '/costs/settings'] },
   { area: '/newsletter', nav: 'newsletter-tabs', tab: 'newsletter-tab-', tabs: ['/newsletter', '/newsletter/subscribers'] },
+  { area: '/users', nav: 'users-tabs', tab: 'users-tab-', tabs: ['/users', '/users/invites'] },
 ] as const;
 
 async function ready(page: Page, nav: string) {
@@ -113,6 +114,30 @@ test.describe('page tabs', () => {
     await page.keyboard.press('Enter');
     await page.waitForURL(/\/newsletter\/subscribers$/);
     await expect(page.getByTestId('newsletter-tab-subscribers')).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('TABS-06 Users and Invites are tabs of Users (no Invites button; Invite creator button stays)', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await setPreferences(page, { locale: 'en', theme: 'dark' });
+    await page.goto('/users');
+    await ready(page, 'users-tabs');
+    await expect(page.getByTestId('users-invites-link')).toHaveCount(0);
+    await expect(page.getByTestId('users-invite-new')).toHaveAttribute('href', '/users/invites/new');
+    await expect(page.getByTestId('users-tab-users')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('users-tab-invites')).toHaveAttribute('href', '/users/invites');
+
+    await page.getByTestId('users-tab-users').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('users-tab-invites')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.waitForURL(/\/users\/invites$/);
+    await expect(page.getByTestId('users-tab-invites')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('users-tab-users')).not.toHaveAttribute('aria-current', /.*/);
+    await expect(page.getByTestId('invite-new')).toHaveAttribute('href', '/users/invites/new');
+
+    const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+    await expect(crumbs.getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/users');
+    await expect(crumbs.locator('[aria-current="page"]')).toHaveText('Invites');
   });
 
   for (const locale of ['en', 'ar'] as const) {
