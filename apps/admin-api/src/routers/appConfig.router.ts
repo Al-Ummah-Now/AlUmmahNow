@@ -138,7 +138,7 @@ app.put('/downloads-visibility', async (c) => {
   }
   const current = (await callVideosInternal<Record<string, boolean>>(c.env, `${INTERNAL}/downloads-visibility`)) ?? {};
   if ('expected' in raw && !sameDocument(current, raw.expected)) {
-    return c.json({ success: false, code: 'conflict', error: 'The document changed since it was opened', result: { value: current } }, 409);
+    return apiError(c, 409, 'conflict', { error: 'The document changed since it was opened', result: { value: current } });
   }
   if (sameDocument(current, normalized)) return c.json({ success: true, changed: false, result: current });
 
