@@ -298,67 +298,157 @@ export type BatchCheck = { ok: true; texts: Map<string, string> } | { ok: false;
 const AR_EN_HONORIFICS = [
   {
     source: /ﷺ|(?<!\p{L})(?:صلى\s+الله\s+عليه\s+وسلم|عليه\s+الصلاة\s+والسلام)(?!\p{L})/gu,
-    target: /\b(?:peace be upon him|may Allah bless him and grant him peace)\b(?:\s*\(ﷺ\))?/gi,
+    target: /(?:\(\s*)?\b(?:peace(?: and blessings(?: of Allah)?)? be upon him|may Allah bless him and grant him peace|may Allah['’]s peace and blessings be upon him)\b(?:\s*\(ﷺ\))?(?:\s*\))?/gi,
   },
   {
-    source: /(?<!\p{L})عليه\s+السلام(?!\p{L})/gu,
-    target: /\bpeace be upon him\b/gi,
+    source: /(?<!\p{L})عليه(?:ا|ما|م)?\s+السلام(?!\p{L})/gu,
+    target: /(?:\(\s*)?\bpeace be upon (?:him|her|them|both of them)\b(?:\s*\))?/gi,
   },
   ...[
     ['عنه', 'him'],
     ['عنها', 'her'],
-    ['عنهم(?:ا)?', 'them'],
+    ['عنهما', '(?:both of )?them'],
+    ['عنهم', 'them'],
   ].map(([original, pronoun]) => ({
     source: new RegExp(`(?<!\\p{L})رضي\\s+الله\\s+${original}(?!\\p{L})`, 'gu'),
-    target: new RegExp(`\\(may Allah be pleased with ${pronoun}\\)|\\bmay Allah be pleased with ${pronoun}\\b`, 'gi'),
+    target: new RegExp(`(?:\\(\\s*)?\\bmay Allah be pleased with ${pronoun}\\b(?:\\s*\\))?`, 'gi'),
   })),
-  {
-    source: /(?<!\p{L})رحمه\s+الله(?!\p{L})/gu,
-    target: /\bmay Allah have mercy on him\b/gi,
-  },
+  ...[
+    ['رحمه', 'him'],
+    ['رحمها', 'her'],
+    ['رحمهما', '(?:both of )?them'],
+    ['رحمهم', 'them'],
+  ].map(([original, pronoun]) => ({
+    source: new RegExp(`(?<!\\p{L})${original}\\s+الله(?!\\p{L})`, 'gu'),
+    target: new RegExp(`(?:\\(\\s*)?\\bmay Allah have mercy (?:on|upon) ${pronoun}\\b(?:\\s*\\))?`, 'gi'),
+  })),
+  ...[
+    ['حفظه', 'him'],
+    ['حفظها', 'her'],
+    ['حفظهم', 'them'],
+  ].map(([original, pronoun]) => ({
+    source: new RegExp(`(?<!\\p{L})${original}\\s+الله(?!\\p{L})`, 'gu'),
+    target: new RegExp(`(?:\\(\\s*)?\\bmay Allah (?:preserve|protect) ${pronoun}\\b(?:\\s*\\))?`, 'gi'),
+  })),
   {
     source: /(?<!\p{L})سبحانه\s+وتعالى(?!\p{L})/gu,
     target: /\b(?:glorified and exalted|glory be to Him, the Exalted)(?: is He)?\b/gi,
   },
   {
-    source: /(?<!\p{L})(?:عز\s+وجل|جل\s+وعلا)(?!\p{L})/gu,
-    target: /\b(?:(?:mighty and majestic|exalted and majestic)(?: is He)?|the Almighty and Majestic)\b/gi,
+    source: /(?<!\p{L})تبارك\s+وتعالى(?!\p{L})/gu,
+    target: /\b(?:blessed and exalted|blessed and most high)(?: is He)?\b/gi,
+  },
+  {
+    source: /(?<!\p{L})(?:عز\s+وجل|جل\s+وعلا|جل\s+جلاله)(?!\p{L})/gu,
+    target: /\b(?:(?:mighty and majestic|exalted and majestic)(?: is He)?|the Almighty and Majestic|may His majesty be exalted)\b/gi,
   },
   {
     source: /(?<!\p{L})تعالى(?!\p{L})/gu,
-    target: /\b(?:the Exalted|Exalted is He|Most High)\b/gi,
+    target: /\b(?:(?:the )?(?:Exalted|Most High)|Exalted is He)\b/gi,
   },
 ];
 
 const ARABIC_LENGTH_MARKS = /[\p{M}\p{Cf}\u0640]/gu;
 const speechLength = (text: string) => text.replace(/\s+/g, ' ').trim().length;
 
-/** Use one length per side for both the ratio and its bounds. */
-function measureLength(source: string, target: string, arabicToEnglish: boolean) {
-  if (!arabicToEnglish) {
-    const srcLen = source.length;
-    return { srcLen, outLen: target.length, min: srcLen < 12 ? 0 : srcLen * 0.4, max: srcLen < 12 ? Infinity : srcLen * 2.5 };
-  }
+/**
+ * Minimum absolute upper bound (characters) for short cues so compact source cues (e.g. a 10-char
+ * Arabic cue expanding into a natural 25–55 char English translation) do not trip length_ratio,
+ * while runaway prose and longer cues stay bounded.
+ */
+const SHORT_CUE_MAX_CHARS = 60;
+const SHORT_CUE_MIN_SRC_CHARS = 12;
 
-  source = source.replace(ARABIC_LENGTH_MARKS, '');
-  // Only a matched rendering is discounted. Extra or invented honorifics still count.
+const REPEATED_CHAR = /(.)\1{11,}/u;
+const EDGE_WORD_PUNCT = /^[^\p{L}\p{N}ﷺ]+|[^\p{L}\p{N}ﷺ]+$/gu;
+
+function hasConsecutiveWordLoop(words: string[]): boolean {
+  // 1-word loop: 4+ consecutive identical words (e.g. "yes yes yes yes").
+  for (let i = 0; i + 3 < words.length; i++) {
+    const w = words[i]!;
+    if (words[i + 1] === w && words[i + 2] === w && words[i + 3] === w) return true;
+  }
+  // Multi-word phrase loop (2..12 words): 3+ consecutive identical phrases.
+  const maxSpan = Math.min(12, Math.floor(words.length / 3));
+  for (let span = 2; span <= maxSpan; span++) {
+    for (let i = 0; i + span * 3 <= words.length; i++) {
+      let matches = true;
+      for (let k = 0; k < span; k++) {
+        if (words[i + k] !== words[i + span + k] || words[i + k] !== words[i + span * 2 + k]) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) return true;
+    }
+  }
+  return false;
+}
+
+/** Catches LLM repetition loops (repeated words, phrases, or characters) not present in the source. */
+function hasRunawayRepetition(target: string, source: string): boolean {
+  if (REPEATED_CHAR.test(target) && !REPEATED_CHAR.test(source)) return true;
+  const targetWords = target.toLowerCase().split(/\s+/).map((w) => w.replace(EDGE_WORD_PUNCT, '')).filter(Boolean);
+  if (targetWords.length < 4 || !hasConsecutiveWordLoop(targetWords)) return false;
+  const sourceWords = source.toLowerCase().split(/\s+/).map((w) => w.replace(EDGE_WORD_PUNCT, '')).filter(Boolean);
+  return !hasConsecutiveWordLoop(sourceWords);
+}
+
+/** Strips matched en↔ar honorific pairs so required expansions or contractions do not skew length checks. */
+function discountPairedHonorifics(source: string, target: string, arabicSource: boolean) {
   let hasPairedHonorific = false;
-  for (const { source: original, target: rendering } of AR_EN_HONORIFICS) {
-    const paired = Math.min([...source.matchAll(original)].length, [...target.matchAll(rendering)].length);
-    if (paired) hasPairedHonorific = true;
+  for (const pair of AR_EN_HONORIFICS) {
+    const srcPattern = arabicSource ? pair.source : pair.target;
+    const tgtPattern = arabicSource ? pair.target : pair.source;
+    const paired = Math.min([...source.matchAll(srcPattern)].length, [...target.matchAll(tgtPattern)].length);
+    if (!paired) continue;
+    hasPairedHonorific = true;
     let sourceCount = 0;
     let targetCount = 0;
-    source = source.replace(original, (match) => (sourceCount++ < paired ? '' : match));
-    target = target.replace(rendering, (match) => (targetCount++ < paired ? '' : match));
+    source = source.replace(srcPattern, (match) => (sourceCount++ < paired ? '' : match));
+    target = target.replace(tgtPattern, (match) => (targetCount++ < paired ? '' : match));
   }
-  const srcLen = speechLength(source);
-  const outLen = speechLength(target);
+  return { source, target, hasPairedHonorific };
+}
+
+type LengthPair = 'ar-en' | 'en-ar' | 'other';
+
+/** Use one length per side for both the ratio and its bounds. */
+function measureLength(source: string, target: string, pair: LengthPair) {
+  if (pair === 'other') {
+    const srcLen = speechLength(source);
+    const outLen = speechLength(target);
+    return {
+      srcLen,
+      outLen,
+      min: srcLen < SHORT_CUE_MIN_SRC_CHARS ? 0 : srcLen * 0.4,
+      max: Math.max(SHORT_CUE_MAX_CHARS, srcLen * 2.5),
+    };
+  }
+
+  if (pair === 'ar-en') {
+    const stripped = discountPairedHonorifics(source.replace(ARABIC_LENGTH_MARKS, ''), target, true);
+    const srcLen = speechLength(stripped.source);
+    const outLen = speechLength(stripped.target);
+    return {
+      srcLen,
+      outLen,
+      // A few characters of slack allow concise idioms and words that expand into an English phrase.
+      min: srcLen < SHORT_CUE_MIN_SRC_CHARS ? 0 : srcLen * 0.4 - 2,
+      max: Math.max(SHORT_CUE_MAX_CHARS, srcLen * 3 + (stripped.hasPairedHonorific ? 0 : Math.min(srcLen, 10))),
+    };
+  }
+
+  // English → Arabic: Arabic is morphologically denser, so discount paired honorifics symmetrically
+  // and allow slightly tighter compression without flagging faithful cues as truncated.
+  const stripped = discountPairedHonorifics(source, target.replace(ARABIC_LENGTH_MARKS, ''), false);
+  const srcLen = speechLength(stripped.source);
+  const outLen = speechLength(stripped.target);
   return {
     srcLen,
     outLen,
-    // A few characters of slack allow concise idioms and words that expand into an English phrase.
-    min: srcLen < 12 ? 0 : srcLen * 0.4 - 2,
-    max: Math.max(24, srcLen * 3 + (hasPairedHonorific ? 0 : Math.min(srcLen, 10))),
+    min: srcLen < SHORT_CUE_MIN_SRC_CHARS ? 0 : srcLen * 0.35 - 2,
+    max: Math.max(SHORT_CUE_MAX_CHARS, srcLen * 2.5),
   };
 }
 
@@ -385,7 +475,9 @@ export function inspectTranslatedBatch(items: MaskedCue[], answer: unknown[] | n
   // Caption jobs supply the source language. Inline translation uses the same response shape
   // for titles and descriptions, which have their own text limits.
   const caption = from !== undefined;
-  const arabicToEnglish = from?.split('-')[0]?.toLowerCase() === 'ar' && to.split('-')[0]?.toLowerCase() === 'en';
+  const fromBase = from?.split('-')[0]?.toLowerCase();
+  const toBase = to.split('-')[0]?.toLowerCase();
+  const pair: LengthPair = fromBase === 'ar' && toBase === 'en' ? 'ar-en' : fromBase === 'en' && toBase === 'ar' ? 'en-ar' : 'other';
   const batchFailure = !answer ? 'not_json' : answer.length !== items.length ? 'length_mismatch' : undefined;
   let reason: CueFailureReason | undefined = batchFailure;
   const byId = new Map<string, unknown>();
@@ -400,7 +492,7 @@ export function inspectTranslatedBatch(items: MaskedCue[], answer: unknown[] | n
     const raw = batchFailure ? byId.get(item.id) : answer?.[i];
     const checked: { text: string } | CueFailure = raw === undefined && batchFailure
       ? { reason: batchFailure, srcLen: speechLength(item.text.replace(TOKEN, ' ')), outLen: null, ratio: null }
-      : checkTranslatedCue(item, raw, to, arabicToEnglish, caption);
+      : checkTranslatedCue(item, raw, to, pair, caption);
     if ('text' in checked) texts.set(item.id, checked.text);
     else {
       pending.push(item);
@@ -411,14 +503,14 @@ export function inspectTranslatedBatch(items: MaskedCue[], answer: unknown[] | n
   return { texts, pending, failures, reason };
 }
 
-function checkTranslatedCue(item: MaskedCue, answer: unknown, to: string, arabicToEnglish: boolean, caption: boolean): { text: string } | CueFailure {
+function checkTranslatedCue(item: MaskedCue, answer: unknown, to: string, pair: LengthPair, caption: boolean): { text: string } | CueFailure {
   const raw = answer as { id?: unknown; text?: unknown } | string | null | undefined;
   const text = typeof raw === 'string' ? raw : raw?.text;
   const id = typeof raw === 'string' ? item.id : raw?.id;
   const clean = typeof text === 'string' ? text.replace(/[\uE000\uE001]/g, '').replace(/\r\n?/g, '\n').trim() : undefined;
   const source = item.text.replace(TOKEN, ' ').trim();
   const target = clean?.replace(TOKEN, ' ').trim() ?? '';
-  const { srcLen, outLen, min, max } = measureLength(source, target, arabicToEnglish);
+  const { srcLen, outLen, min, max } = measureLength(source, target, pair);
   const fail = (reason: CueFailureReason): CueFailure => ({
     reason, srcLen, outLen: clean === undefined ? null : outLen, ratio: clean !== undefined && srcLen > 0 ? outLen / srcLen : null,
   });
@@ -434,6 +526,7 @@ function checkTranslatedCue(item: MaskedCue, answer: unknown, to: string, arabic
     const speech = clean.split(TOKEN).map((part) => part.trim().replace(/\n\s*\n+/g, '\n')).filter(Boolean);
     if (speech.length + tokens.length > CAPTION_LIMITS.segmentsPerCue || speech.some((part) => part.length > CAPTION_LIMITS.textChars)) return fail('cue_limits');
   }
+  if (hasRunawayRepetition(target, source)) return fail('length_ratio');
   const distance = Math.max(min - outLen, outLen - max);
   if (distance > 0) return { ...fail('length_ratio'), lengthOnly: { text: clean, distance: distance / Math.max(1, srcLen) } };
   return { text: clean };
