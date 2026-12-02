@@ -4848,6 +4848,7 @@ const en = {
       alert: {
         budget: '{percent} of the {month} budget used',
         budgetFull: 'The {month} budget is used up',
+        allowance: 'Free {meter} allowance nearly used up ({month})',
         projected: '{month} is forecast to go over the budget',
         spikeTotal: 'Daily spend jumped in {env}',
         spikeResource: 'Spend jumped on {name} ({env})',

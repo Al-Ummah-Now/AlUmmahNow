@@ -4844,6 +4844,7 @@ const ar: Messages = {
       alert: {
         budget: 'استُهلك {percent} من ميزانية {month}',
         budgetFull: 'استُهلكت ميزانية {month} بالكامل',
+        allowance: 'اقترب نفاد الحصة المجانية لبند {meter} ({month})',
         projected: 'يُتوقّع أن يتجاوز {month} الميزانية',
         spikeTotal: 'قفز الإنفاق اليومي في {env}',
         spikeResource: 'قفز الإنفاق على {name} ({env})',

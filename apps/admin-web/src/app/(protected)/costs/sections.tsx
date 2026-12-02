@@ -273,6 +273,7 @@ export function AlertLine({ d, alertKey, t, f }: Common & { d: CostsDashboard; a
 export function alertText(d: CostsDashboard, key: string, t: Translator, f: OpsFormats): string {
   const a = parseAlertKey(key);
   if (a.type === 'budget') return a.percent === 100 ? t('costs.budget.alert.budgetFull', { month: f.month(a.month) }) : t('costs.budget.alert.budget', { percent: f.percent(a.percent / 100), month: f.month(a.month) });
+  if (a.type === 'allowance') return t('costs.budget.alert.allowance', { meter: t(`costs.cloudflare.meters.${a.meter}`), month: f.month(a.month) });
   if (a.type === 'projected') return t('costs.budget.alert.projected', { month: f.month(a.month) });
   if (a.type === 'spike') {
     if (a.total) return t('costs.budget.alert.spikeTotal', { env: envLabel(t, a.env) });
