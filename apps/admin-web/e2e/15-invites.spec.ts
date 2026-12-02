@@ -122,6 +122,12 @@ test.describe('invite creators', () => {
     test.skip(!state.inviteId, 'INV-01 did not run');
     // The account reaches auth through the queue within seconds
     await expect.poll(async () => (await adminApi<{ status: string }>(`/api/invites/${state.inviteId}`)).body.result?.status, { timeout: 60_000 }).toBe('invited');
+    await page.goto('/users');
+    await expect(page.getByTestId('users-invites-link')).toHaveCount(0);
+    await expect(page.getByTestId('users-tab-users')).toHaveAttribute('aria-current', 'page');
+    await page.getByTestId('users-tab-invites').click();
+    await page.waitForURL(/\/users\/invites$/);
+    await expect(page.getByTestId('users-tab-invites')).toHaveAttribute('aria-current', 'page');
     await page.goto(`/users/invites?q=${encodeURIComponent(EMAIL)}`);
     const row = page.locator(`[data-testid="invite-row"][data-invite-id="${state.inviteId}"]`);
     await expect(row).toHaveAttribute('data-status', 'invited');

@@ -28,8 +28,8 @@ const app = (path: string) => new URL(`../src/app/(protected)${path}`, import.me
 const read = (path: string) => readFileSync(app(path), 'utf8');
 
 describe('the tab registry', () => {
-  it('splits Media pipeline, Analytics, Operations, Costs and Newsletter; each area keeps one sidebar entry', () => {
-    assert.deepEqual(Object.keys(SUB_PAGES).sort(), ['/analytics', '/costs', '/media', '/newsletter', '/operations']);
+  it('splits Media pipeline, Analytics, Operations, Costs, Newsletter and Users; each area keeps one sidebar entry', () => {
+    assert.deepEqual(Object.keys(SUB_PAGES).sort(), ['/analytics', '/costs', '/media', '/newsletter', '/operations', '/users']);
     for (const [area, pages] of Object.entries(SUB_PAGES)) {
       assert.equal(NAV_ITEMS.filter((i) => i.href === area).length, 1, `${area} is one sidebar entry`);
       assert.equal(pages[0].href, area, `${area}: the first tab is the area's own page`);
@@ -58,13 +58,16 @@ describe('the tab registry', () => {
         assert.doesNotMatch(ta(p.label), /فيديو/);
       }
     }
-    for (const area of ['media', 'analytics', 'operations', 'costs', 'newsletter'] as const) assert.ok(en.subPages[area].label && ar.subPages[area].label);
+    for (const area of ['media', 'analytics', 'operations', 'costs', 'newsletter', 'users'] as const) assert.ok(en.subPages[area].label && ar.subPages[area].label);
     assert.doesNotMatch(JSON.stringify(ar.subPages), /فيديو/);
   });
 
-  it('moderators see Media pipeline as its Overview only; admins see every tab', () => {
+  it('moderators see Media pipeline as its Overview only; admins see every tab; hiding Invites leaves no strip', () => {
     assert.deepEqual(visibleSubPages('/media', moderator).map((p) => p.id), ['overview']);
     assert.deepEqual(visibleSubPages('/media', admin).map((p) => p.id), ['overview', 'processing', 'troubleshooting', 'delivery', 'providers', 'thumbnails', 'hdr', 'formats', 'stale-uploads', 'backfill']);
+    assert.deepEqual(visibleSubPages('/users', admin).map((p) => p.id), ['users', 'invites']);
+    assert.deepEqual(visibleSubPages('/users', moderator).map((p) => p.id), ['users', 'invites']);
+    assert.deepEqual(visibleSubPages('/users', { ...admin, invites: false }).map((p) => p.id), ['users']);
     assert.deepEqual(visibleSubPages('/nowhere', admin), []);
   });
 
@@ -77,6 +80,10 @@ describe('the tab registry', () => {
     assert.equal(currentSubPage('/operations', '/operations/d1')?.id, 'd1');
     assert.equal(currentSubPage('/costs', '/costs/settings')?.id, 'settings');
     assert.equal(currentSubPage('/newsletter', '/newsletter/subscribers')?.id, 'subscribers');
+    assert.equal(currentSubPage('/users', '/users')?.id, 'users');
+    assert.equal(currentSubPage('/users', '/users/invites')?.id, 'invites');
+    assert.equal(currentSubPage('/users', '/users/invites/new')?.id, 'invites');
+    assert.equal(currentSubPage('/users', '/users/usr_123'), undefined);
     assert.equal(currentSubPage('/media', '/media/unknown'), undefined);
     assert.equal(currentSubPage('/media', '/mediax'), undefined);
   });
@@ -92,6 +99,10 @@ describe('breadcrumb and ⌘K', () => {
     assert.deepEqual(breadcrumbs('/analytics/playback', items), [{ label: 'nav.analytics', href: '/analytics' }, { label: 'subPages.analytics.playback' }]);
     assert.deepEqual(breadcrumbs('/operations/indices', items), [{ label: 'nav.operations', href: '/operations' }, { label: 'subPages.operations.indices' }]);
     assert.deepEqual(breadcrumbs('/newsletter/subscribers', items), [{ label: 'nav.groupSite' }, { label: 'nav.newsletter', href: '/newsletter' }, { label: 'newsletter.tabs.subscribers' }]);
+    assert.deepEqual(breadcrumbs('/users', items), [{ label: 'nav.groupPeople' }, { label: 'nav.users' }, { label: 'subPages.users.users' }]);
+    assert.deepEqual(breadcrumbs('/users/invites', items), [{ label: 'nav.groupPeople' }, { label: 'nav.users', href: '/users' }, { label: 'subPages.users.invites' }]);
+    assert.deepEqual(breadcrumbs('/users/invites/new', items), [{ label: 'nav.groupPeople' }, { label: 'nav.users', href: '/users' }, { label: 'subPages.users.invites' }]);
+    assert.deepEqual(breadcrumbs('/users/usr_123', items), [{ label: 'nav.groupPeople' }, { label: 'nav.users', href: '/users' }]);
     // Areas that are not split keep two crumbs
     assert.deepEqual(breadcrumbs('/videos', items), [{ label: 'nav.groupContent' }, { label: 'nav.videos' }]);
   });
@@ -163,6 +174,8 @@ describe('each tab loads only its own data', () => {
     '/operations/indices/page.tsx': { uses: ['getIndexStatus'], never: ['getOpsOverview', 'getOpsSeries', 'getAbuseSummary', 'listJobs'] },
     '/newsletter/page.tsx': { uses: ['listNewsletterIssues'], never: ['listNewsletterSubscribers'] },
     '/newsletter/subscribers/page.tsx': { uses: ['listNewsletterSubscribers'], never: ['listNewsletterIssues', 'getNewsletterIssue'] },
+    '/users/page.tsx': { uses: ['listUsers'], never: ['listInvites'] },
+    '/users/invites/page.tsx': { uses: ['listInvites'], never: ['listUsers'] },
     '/costs/page.tsx': { uses: [], never: ['getCostDatabases'] },
   };
   for (const [file, { uses, never }] of Object.entries(TABS)) {
@@ -211,9 +224,11 @@ describe('the tab bar', () => {
 
   it('every split area uses the one shared tab bar, never its own row of links', () => {
     for (const file of ['/media/layout.tsx', '/analytics/layout.tsx', '/operations/layout.tsx']) assert.match(read(file), /<AreaLayout area="\/[a-z]+"/, file);
-    for (const file of ['/costs/frame.tsx', '/newsletter/layout.tsx']) assert.match(read(file), /<PageTabs area="\/[a-z]+"/, file);
+    for (const file of ['/costs/frame.tsx', '/newsletter/layout.tsx', '/users/frame.tsx']) assert.match(read(file), /<PageTabs area="\/[a-z]+"/, file);
     assert.match(readFileSync(new URL('../src/components/AreaLayout.tsx', import.meta.url), 'utf8'), /<PageTabs area=\{area\}/);
     assert.doesNotMatch(read('/newsletter/page.tsx'), /newsletter-tab-/);
+    assert.doesNotMatch(read('/users/page.tsx'), /users-invites-link/);
+    assert.doesNotMatch(read('/users/invites/page.tsx'), /BackLink/);
   });
 });
 

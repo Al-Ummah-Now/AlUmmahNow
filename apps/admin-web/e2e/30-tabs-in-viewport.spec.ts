@@ -24,6 +24,7 @@ const STRIPS = [
   { path: '/analytics', nav: 'analytics-tabs', prefix: 'analytics-tab-', ids: ['visits', 'web-vitals', 'playback'] },
   { path: '/costs', nav: 'costs-tabs', prefix: 'costs-tab-', ids: ['overview', 'cloudflare', 'trend', 'fixed', 'settings'] },
   { path: '/newsletter', nav: 'newsletter-tabs', prefix: 'newsletter-tab-', ids: ['issues', 'subscribers'] },
+  { path: '/users', nav: 'users-tabs', prefix: 'users-tab-', ids: ['users', 'invites'] },
   { path: '/tier-requests', nav: 'tier-requests-tabs', prefix: 'tier-requests-tab-', ids: ['pending', 'approved', 'declined', 'all'] },
   // Buttons, not links: the current document's tab is pressed
   { path: '/app-config', nav: 'app-config-tabs', prefix: 'app-config-tab-', ids: ['releases', 'flags', 'config', 'versions'] },

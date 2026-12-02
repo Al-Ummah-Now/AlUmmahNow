@@ -125,6 +125,7 @@ const en = {
     operations: { label: 'Operations sections', overview: 'Overview', abuse: 'Bot protection', jobs: 'Jobs', indices: 'Indices' },
     costs: { label: 'Costs sections', overview: 'Overview', cloudflare: 'Cloudflare', trend: 'Trend and drivers', fixed: 'Fixed costs', settings: 'Alerts and connections' },
     newsletter: { label: 'Newsletter sections' },
+    users: { label: 'Users sections', users: 'Users', invites: 'Invites' },
   },
   /** Media pipeline (/media): the area's header and its Overview tab */
   mediaArea: {
@@ -3157,7 +3158,6 @@ const en = {
     title: 'Invites',
     subtitle: 'People invited by email. Their account exists already: they sign in with that email and land in it.',
     inviteButton: 'Invite creator',
-    listLink: 'Invites',
     newTitle: 'Invite creator',
     newSubtitle: 'The account is made now, so you can give it a tier and channels before they first sign in.',
     email: 'Email',

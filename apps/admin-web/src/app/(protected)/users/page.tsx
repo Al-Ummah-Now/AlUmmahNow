@@ -5,16 +5,18 @@ import { bulkSetCreatorTier, listCreatorTierChoices, setUserCreatorTier } from '
 import { openWorkflowRequests } from '@/lib/api/workflows';
 import type { PendingRequests } from '@/lib/workflows';
 import { getAdminSession } from '@/lib/auth';
-import { canManageCreators } from '@/lib/roles';
+import { requireTab } from '@/lib/area-access';
+import { canManageCreators, canManageVideosUsers } from '@/lib/roles';
 import { parseUserTierFilter, tierLabel } from '@/lib/creator-tiers';
 import { getI18n } from '@/i18n/server';
 import { formatNumber } from '@/i18n/translate';
-import { ErrorAlert, linkClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { ErrorAlert, linkClass } from '@/components/ui';
 import { FilterForm } from '@/components/content/FilterForm';
-import { EmptyState, Notice, PageHeader, Pager } from '@/components/content/parts';
+import { EmptyState, Notice, Pager } from '@/components/content/parts';
 import { PAGE_SIZE, hrefWith, pickParams, type SearchParams } from '@/components/content/query';
 import { LimitHitsNotice } from '@/components/creators/LimitHitsNotice';
 import { UsersTable } from '@/components/users/UsersTable';
+import { UsersFrame } from './frame';
 import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +27,7 @@ export const dynamic = 'force-dynamic';
  * tier, has one, hit a limit, none, one tier) and, with creators:manage, a bulk tier change.
  */
 export default async function UsersPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  if (!(await requireTab('/users', 'users'))) return null;
   const params = pickParams(await searchParams, { q: 'text', banned: ['yes', 'no'], tier: 'text', sort: ADMIN_USER_SORTS, page: 'page' });
   const tierFilter = parseUserTierFilter(params.tier);
   if (tierFilter) params.tier = tierFilter;
@@ -32,6 +35,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const { t, locale } = await getI18n();
   const session = await getAdminSession();
   const canManage = canManageCreators(session?.user.role);
+  const canManageUsers = canManageVideosUsers(session?.user.role);
   const page = Number(params.page ?? 1);
   const n = (value: number) => formatNumber(value, locale);
 
@@ -55,13 +59,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   }
 
   return (
-    <div>
-      <PageHeader locale={locale} deletedKind="user" title={t('users.title')} subtitle={t('users.subtitle')} total={data?.total} t={t}>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/users/invites" className={secondaryButtonClass} data-testid="users-invites-link">{t('invites.listLink')}</Link>
-          <Link href="/users/invites/new" className={primaryButtonClass} data-testid="users-invite-new">{t('invites.inviteButton')}</Link>
-        </div>
-      </PageHeader>
+    <UsersFrame t={t} locale={locale} canManageUsers={canManageUsers} total={data?.total} deletedKind="user" inviteButtonTestId="users-invite-new">
       {data?.creators && <LimitHitsNotice count={data.creators.limitHits7d} t={t} locale={locale} />}
       {data?.creators && data.creators.needsTier > 0 && (
         <div role="status" data-testid="users-notice-needs-tier" className="mb-4 rounded border border-border border-s-4 border-s-accent bg-surface px-4 py-3 text-sm text-fg">
@@ -101,6 +99,6 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
           <Pager page={page} pageSize={PAGE_SIZE} total={data.total} t={t} href={(p) => hrefWith('/users', params, { page: p > 1 ? String(p) : undefined })} />
         </>
       )}
-    </div>
+    </UsersFrame>
   );
 }

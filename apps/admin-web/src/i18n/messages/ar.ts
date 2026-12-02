@@ -123,6 +123,7 @@ const ar: Messages = {
     operations: { label: 'أقسام العمليات', overview: 'نظرة عامة', abuse: 'الحماية من الروبوتات', jobs: 'المهام', indices: 'الفهارس' },
     costs: { label: 'أقسام التكاليف', overview: 'نظرة عامة', cloudflare: 'Cloudflare', trend: 'الاتجاه ومصادر التكلفة', fixed: 'التكاليف الثابتة', settings: 'التنبيهات والاتصالات' },
     newsletter: { label: 'أقسام النشرة البريدية' },
+    users: { label: 'أقسام المستخدمين', users: 'المستخدمون', invites: 'الدعوات' },
   },
   /** Media pipeline (/media): the area's header and its Overview tab */
   mediaArea: {
@@ -3154,7 +3155,6 @@ const ar: Messages = {
     title: 'الدعوات',
     subtitle: 'أشخاص دُعوا بالبريد. حسابهم موجود بالفعل: يسجّلون الدخول بهذا البريد فيجدونه.',
     inviteButton: 'دعوة صانع محتوى',
-    listLink: 'الدعوات',
     newTitle: 'دعوة صانع محتوى',
     newSubtitle: 'يُنشأ الحساب الآن، فيمكنك منحه فئة وقنوات قبل أول تسجيل دخول.',
     email: 'البريد الإلكتروني',

@@ -183,6 +183,14 @@ export function canManageVideosUsers(role?: string): boolean {
 }
 
 /**
+ * Invites list (/users/invites): reads are open to every admin role (admins and
+ * super admins also create and manage invites with users:manage).
+ */
+export function canReadInvites(role?: string): boolean {
+  return hasAdminAccess(role);
+}
+
+/**
  * Stale uploads: mirrors admin-api PERMISSIONS (videos:uploads is granted to
  * admins and super admins, not moderators). admin-api enforces it; this only
  * hides what the user cannot open.

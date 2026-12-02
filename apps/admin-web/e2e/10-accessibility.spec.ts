@@ -28,6 +28,7 @@ const AUTH_PAGES: { name: string; path: string; ready: (page: Page) => Promise<v
   ...tabPages('analytics', 'analytics', [['', 'visits'], ['/web-vitals', 'web-vitals'], ['/playback', 'playback']]),
   ...tabPages('media', 'media', [['', 'overview'], ['/processing', 'processing'], ['/troubleshooting', 'troubleshooting'], ['/delivery', 'delivery'], ['/providers', 'providers'], ['/thumbnails', 'thumbnails'], ['/hdr', 'hdr'], ['/formats', 'formats'], ['/stale-uploads', 'stale-uploads'], ['/backfill', 'backfill']]),
   ...tabPages('operations', 'ops', [['/abuse', 'abuse'], ['/jobs', 'jobs'], ['/indices', 'indices']]),
+  ...tabPages('users', 'users', [['', 'users'], ['/invites', 'invites']]),
   { name: 'not-found', path: '/no-such-page', ready: async (p) => expect(p.getByTestId('not-found')).toBeVisible() },
 ];
 

@@ -22,6 +22,8 @@ export interface NavAccess {
   errors: boolean;
   /** users:manage (Legacy profiles) */
   manageUsers: boolean;
+  /** Invites list (/users/invites): reads are open to every admin role; false hides the Invites tab */
+  invites?: boolean;
   /** videos:uploads */
   staleUploads: boolean;
   /** audit:read (Audit log: admins and super admins) */
@@ -224,6 +226,10 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
   '/newsletter': [
     { id: 'issues', href: '/newsletter', label: 'newsletter.tabs.issues' },
     { id: 'subscribers', href: '/newsletter/subscribers', label: 'newsletter.tabs.subscribers' },
+  ],
+  '/users': [
+    { id: 'users', href: '/users', label: 'subPages.users.users' },
+    { id: 'invites', href: '/users/invites', label: 'subPages.users.invites', requires: (a) => a.invites !== false },
   ],
 };
 
