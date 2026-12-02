@@ -12,7 +12,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import * as React from 'react';
-import { captionUsageFrom } from '@al-ummah/shared-types';
+import { captionUsageFrom, type CaptionMinuteGrant } from '@al-ummah/shared-types';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -95,6 +95,58 @@ describe('caption-minutes reset date in negative-offset timezones (#2243)', () =
     assert.equal(arReset, '١\u00A0يناير\u00A0٢٠٢٧');
     assert.match(arLine ?? '', /استُخدم ١٢ من ٦٠\. يتجدد في ١\sيناير\s٢٠٢٧\./);
     assert.doesNotMatch(arReset ?? '', /[0-9]/);
+    await arMount.unmount();
+  });
+
+  it('CaptionGrantControls formats grant period as localized month + year in en and ar (Arabic digits)', async () => {
+    const { CaptionGrantControls } = await import('../src/components/creators/CaptionGrantControls');
+    const { formatMonth } = await import('../src/i18n/translate');
+    assert.equal(formatMonth('2026-12', 'en'), 'December 2026');
+    assert.equal(formatMonth('2026-12', 'ar'), 'ديسمبر ٢٠٢٦');
+    assert.doesNotMatch(formatMonth('2026-12', 'ar'), /[0-9]/);
+
+    const usage = captionUsageFrom({
+      period: '2026-12',
+      unlimited: false,
+      via: 'tier',
+      tierMinutes: 60,
+      monthGranted: 30,
+      monthUsed: 12,
+      packsRemaining: 0,
+    });
+    const grants: CaptionMinuteGrant[] = [
+      {
+        id: 'gr_1',
+        userId: 'u1',
+        minutes: 30,
+        scope: 'month',
+        period: '2026-12',
+        used: 0,
+        reason: 'Live series week',
+        createdBy: 'usr_admin_01',
+        createdAt: '2026-12-01T10:00:00.000Z',
+        revokedAt: null,
+        revokedBy: null,
+        revokeReason: null,
+      },
+    ];
+
+    const enMount = await mount(
+      'en',
+      React.createElement(CaptionGrantControls, { userId: 'u1', usage, grants, ledger: [], canManage: false, grant: noop, revoke: noop }),
+    );
+    const enGrantText = enMount.container.querySelector('[data-testid="caption-grant"]')?.textContent ?? '';
+    assert.match(enGrantText, /30 minutes for December 2026/);
+    assert.doesNotMatch(enGrantText, /2026-12/);
+    await enMount.unmount();
+
+    const arMount = await mount(
+      'ar',
+      React.createElement(CaptionGrantControls, { userId: 'u1', usage, grants, ledger: [], canManage: false, grant: noop, revoke: noop }),
+    );
+    const arGrantLine = arMount.container.querySelector('[data-testid="caption-grant"] > span')?.textContent ?? '';
+    assert.match(arGrantLine, /٣٠ دقيقة لشهر ديسمبر ٢٠٢٦/);
+    assert.doesNotMatch(arGrantLine, /[0-9]/);
     await arMount.unmount();
   });
 });

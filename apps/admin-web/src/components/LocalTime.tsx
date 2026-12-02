@@ -36,9 +36,10 @@ const WHOLE = { whole: true } as const;
  * A time in the admin (owner, 2026-11-21): the viewer's local time with its zone ("Nov 22, 2026,
  * 2:20 PM EST", «غرينتش-٥»), and the UTC time as the hover title, to compare with logs. A date alone
  * by default; `withTime` adds the time, `clock` shows seconds (log lines, "updated" stamps; the date
- * too with `withTime`), `timeOnly` the time without the date ("next try at"). The date and the time
- * each stay whole, so a narrow cell breaks only between them (AUDIT-2). One formatter for every admin
- * time: i18n/translate.
+ * too with `withTime`), `timeOnly` the time without the date ("next try at"), and `utc` keeps fixed
+ * UTC calendar boundaries (monthly resets, comp end dates) in UTC instead of shifting to the
+ * viewer's zone. The date and the time each stay whole, so a narrow cell breaks only between them
+ * (AUDIT-2). One formatter for every admin time: i18n/translate.
  */
 export function LocalTime({ value, withTime = false, clock = false, timeOnly = false, utc = false, className, locale: localeProp, testId }: {
   value: string | number | Date;

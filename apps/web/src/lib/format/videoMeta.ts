@@ -62,10 +62,10 @@ export function formatRelativeTime(value: Date | string | number | null | undefi
   return formatTimeAgo(lang, date, { now, numeric: 'always' });
 }
 
-/** The full date, for tooltips. */
-export function formatAbsoluteDate(value: Date | string | number | null | undefined, lang: MetaLang): string {
+/** The full date, for tooltips (or UTC calendar dates when `timeZone: 'UTC'` is passed). */
+export function formatAbsoluteDate(value: Date | string | number | null | undefined, lang: MetaLang, timeZone?: string): string {
   const date = toDate(value);
-  return date ? formatDate(lang, date, { dateStyle: 'long' }) : '';
+  return date ? formatDate(lang, date, { dateStyle: 'long', ...(timeZone ? { timeZone } : {}) }) : '';
 }
 
 /**

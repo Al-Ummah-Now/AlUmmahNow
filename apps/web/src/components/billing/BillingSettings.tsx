@@ -73,7 +73,7 @@ export function BillingSettings() {
     const tier = tiers.find((x) => x.id === sub.tierId);
     return tier ? tierName(tier, l) : sub.tierName;
   };
-  const date = (iso: string) => formatAbsoluteDate(iso, l);
+  const date = (iso: string, timeZone?: string) => formatAbsoluteDate(iso, l, timeZone);
 
   const cancel = async (sub: BillingSubscription) => {
     const name = labelOf(sub);

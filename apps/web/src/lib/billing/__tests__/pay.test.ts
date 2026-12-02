@@ -195,6 +195,14 @@ describe('settings rows', () => {
     expect(canCancel(sub({ provider: 'manual' }))).toBe(false);
   });
 
+  it('formats manual comp ends in UTC while leaving paid subscription currentPeriodEnd in viewer local time', () => {
+    const fmt = (iso: string, timeZone?: string) => `${iso.slice(0, 10)}@${timeZone ?? 'local'}`;
+    expect(subscriptionDateLine(sub({ provider: 'manual', status: 'active', accessUntil: '2027-01-01T23:59:59.000Z', currentPeriodEnd: '2027-01-01T23:59:59.000Z' }), fmt, BILLING_COPY_EN)).toBe('Ends on 2027-01-01@UTC');
+    expect(subscriptionDateLine(sub({ provider: 'paygood', status: 'active', currentPeriodEnd: '2027-01-01T23:59:59.000Z' }), fmt, BILLING_COPY_EN)).toBe('Renews on 2027-01-01@local');
+    expect(subscriptionDateLine(sub({ provider: 'paygood', cancelAtPeriodEnd: true, accessUntil: '2027-01-01T23:59:59.000Z', currentPeriodEnd: '2027-01-01T23:59:59.000Z' }), fmt, BILLING_COPY_EN)).toBe('Ends on 2027-01-01@local');
+    expect(subscriptionDateLine(sub({ provider: 'manual', status: 'ended', endedAt: '2027-01-01T23:59:59.000Z', accessUntil: '2027-01-01T23:59:59.000Z' }), fmt, BILLING_COPY_EN)).toBe('Ended on 2027-01-01@UTC');
+  });
+
   it('lists renewing subscriptions first, then newest', () => {
     const ended = sub({ id: 'e', status: 'ended', createdAt: '2026-11-15T00:00:00.000Z' });
     const active = sub({ id: 'a', createdAt: '2026-10-01T00:00:00.000Z' });

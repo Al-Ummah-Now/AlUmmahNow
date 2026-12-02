@@ -196,6 +196,19 @@ export function formatHour(hour: string, locale: Locale, timeZone?: string): str
   return dateTimeFormat(locale, { day: 'numeric', month: 'short', hour: 'numeric', ...(timeZone ? { timeZone } : {}) }).format(date);
 }
 
+const MONTH_KEY = /^(\d{4})-(\d{2})$/;
+
+/** A UTC calendar month key ("2026-12") as a localized month + year ("December 2026", «ديسمبر ٢٠٢٦»). */
+export function formatMonth(period: string, locale: Locale): string {
+  const match = MONTH_KEY.exec(period.trim());
+  if (!match) return period;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return period;
+  const date = new Date(Date.UTC(year, month - 1, 1));
+  return dateTimeFormat(locale, { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(date);
+}
+
 /**
  * A count with its noun ("12 comments", «٣ تعليقات», «تعليقان»): the shared formatter, so Arabic
  * number agreement is the same as on the site. A no-break space keeps the number with its noun.
