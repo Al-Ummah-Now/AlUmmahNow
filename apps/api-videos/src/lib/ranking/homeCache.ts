@@ -298,6 +298,11 @@ type BatchSettledResult = {
 	error?: unknown;
 };
 
+/**
+ * Runs D1 statements in a single batch when supported.
+ * Note: Cloudflare D1's db.batch() is atomic, so the per-statement allSettled partial-rails
+ * branch only runs against non-batch D1 mocks or tests.
+ */
 async function runBatchSettled(db: HomeDb, statements: HomeStatement[]): Promise<BatchSettledResult[]> {
 	if (db.batch) {
 		try {
@@ -736,63 +741,67 @@ async function revalidateSnapshotForRequest(
 		byKeyAndScope.set(`${r.key}\u0000${r.scope}`, r);
 		if (r.key === 'categories') categoryRails.push(r);
 	}
-	const selectedRails: HomeSnapshotRail[] = [];
+	const primaryRails: HomeSnapshotRail[] = [];
 	for (const key of snapshot.order) {
 		if (key !== 'categories') {
 			const hit = byKeyAndScope.get(`${key}\u0000${preferredScope}`) ?? (preferredScope ? byKeyAndScope.get(`${key}\u0000`) : undefined);
-			if (hit) selectedRails.push(hit);
-		} else {
-			selectedRails.push(...categoryRails);
+			if (hit) primaryRails.push(hit);
 		}
 	}
 	let r2Failed = false;
 	const readVideo = createCachedVideoReader(requestUrl, env.videos, waitUntil, () => {
 		r2Failed = true;
 	});
-	const checkSlice = new Map<string, Promise<VideoObject | null>>();
-	const initialWindow = limit + HOME_OVERFETCH;
-	for (const r of selectedRails) {
-		for (const e of r.entries.slice(0, initialWindow)) {
-			const id = typeof e.video.id === 'string' ? e.video.id : null;
-			if (id && !checkSlice.has(id)) checkSlice.set(id, readVideo(id));
-		}
-	}
 	const resolved = new Map<string, boolean>();
-	await Promise.all(
-		[...checkSlice.entries()].map(async ([id, p]) => {
-			resolved.set(id, isVideoPubliclyVisible(await p));
-		}),
-	);
-	// If any rail dropped below limit in the initial window, check its remaining entries in the snapshot
-	const extraChecks: Array<Promise<void>> = [];
-	for (const r of selectedRails) {
-		if (r.entries.length <= initialWindow) continue;
-		const visibleInitial = r.entries.slice(0, initialWindow).filter((e) => typeof e.video.id === 'string' && resolved.get(e.video.id)).length;
-		if (visibleInitial < limit) {
-			for (const e of r.entries.slice(initialWindow)) {
-				const id = typeof e.video.id === 'string' ? e.video.id : null;
-				if (id && !resolved.has(id)) {
-					extraChecks.push(
-						readVideo(id).then((v) => {
-							resolved.set(id, isVideoPubliclyVisible(v));
-						}),
-					);
+	const validateRail = async (rail: HomeSnapshotRail) => {
+		const initialWindow = limit + HOME_OVERFETCH;
+		const head = rail.entries.slice(0, initialWindow);
+		const missingHead = [...new Set(head.map((e) => (typeof e.video.id === 'string' ? e.video.id : null)).filter((id): id is string => !!id && !resolved.has(id)))];
+		if (missingHead.length > 0) {
+			await Promise.all(missingHead.map(async (id) => resolved.set(id, isVideoPubliclyVisible(await readVideo(id)))));
+		}
+		if (rail.entries.length > initialWindow) {
+			const visibleHead = head.filter((e) => typeof e.video.id === 'string' && resolved.get(e.video.id)).length;
+			if (visibleHead < limit) {
+				const missingTail = [...new Set(rail.entries.slice(initialWindow).map((e) => (typeof e.video.id === 'string' ? e.video.id : null)).filter((id): id is string => !!id && !resolved.has(id)))];
+				if (missingTail.length > 0) {
+					await Promise.all(missingTail.map(async (id) => resolved.set(id, isVideoPubliclyVisible(await readVideo(id)))));
 				}
 			}
 		}
-	}
-	if (extraChecks.length > 0) await Promise.all(extraChecks);
+	};
 
-	const selectedSet = new Set(selectedRails);
-	const filteredSnapshot: HomeSnapshot = {
+	const validatedRails = new Set<HomeSnapshotRail>();
+	// Validate non-category rails plus the first MAX_CATEGORY_RAILS categories in one pass;
+	// only check extra fallback category rails if earlier categories drop below MIN_HOME_ITEMS.
+	const initialCats = categoryRails.slice(0, MAX_CATEGORY_RAILS);
+	await Promise.all([...primaryRails, ...initialCats].map(async (r) => {
+		await validateRail(r);
+		validatedRails.add(r);
+	}));
+
+	const filteredSnapshot = (): HomeSnapshot => ({
 		...snapshot,
 		rails: snapshot.rails.map((r) =>
-			selectedSet.has(r)
+			validatedRails.has(r)
 				? { ...r, entries: r.entries.filter((e) => typeof e.video.id === 'string' && resolved.get(e.video.id) === true) }
 				: r,
 		),
-	};
-	return { body: materializeHomeResponse(filteredSnapshot, language, limit), r2Failed };
+	});
+
+	let body = materializeHomeResponse(filteredSnapshot(), language, limit);
+	if (categoryRails.length > MAX_CATEGORY_RAILS) {
+		const displayedCats = body.data.rails.filter((r) => r.key === 'categories').length;
+		if (displayedCats < MAX_CATEGORY_RAILS) {
+			for (const extraCat of categoryRails.slice(MAX_CATEGORY_RAILS)) {
+				await validateRail(extraCat);
+				validatedRails.add(extraCat);
+				body = materializeHomeResponse(filteredSnapshot(), language, limit);
+				if (body.data.rails.filter((r) => r.key === 'categories').length >= MAX_CATEGORY_RAILS) break;
+			}
+		}
+	}
+	return { body, r2Failed };
 }
 
 async function resolveChannelNamesOnBody(
@@ -838,6 +847,18 @@ async function respondD1Failure(
 	return { body: { success: true, data: { rails: [] } }, cacheControl: 'no-store', d1Failed: true, r2Failed };
 }
 
+async function readHomeEdgeCache(url: string): Promise<{ body: HomeApiResponse; cacheControl: string } | null> {
+	try {
+		const cache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
+		const hit = await cache?.match(url);
+		if (!hit) return null;
+		const cacheControl = hit.headers.get('Cache-Control') || `public, max-age=${HOME_TTL}`;
+		return { body: await hit.json<HomeApiResponse>(), cacheControl };
+	} catch {
+		return null;
+	}
+}
+
 export async function serveDiscoveryHome(
 	env: HomeCacheEnv,
 	options: {
@@ -851,10 +872,10 @@ export async function serveDiscoveryHome(
 	const cacheUrl = edgeCacheUrl(requestUrl, `discovery-home/${language ?? ''}/${limit}`);
 	const staleUrl = edgeCacheUrl(requestUrl, `discovery-home-stale/${language ?? ''}/${limit}`);
 
-	// L1: Per-colo Edge Cache
-	const cached = await readEdgeCache<HomeApiResponse>(cacheUrl);
+	// L1: Per-colo Edge Cache (preserves stored max-age, e.g. 90s fresh vs 60s D1-backoff stale)
+	const cached = await readHomeEdgeCache(cacheUrl);
 	if (cached) {
-		return { body: cached, cacheControl: `public, max-age=${HOME_TTL}`, d1Failed: false, r2Failed: false };
+		return { body: cached.body, cacheControl: cached.cacheControl, d1Failed: false, r2Failed: false };
 	}
 
 	const emptyBody: HomeApiResponse = { success: true, data: { rails: [] } };
@@ -864,33 +885,67 @@ export async function serveDiscoveryHome(
 	// L2: Shared R2 precomputed snapshot (used in production/stage/qa when global_settings is bound)
 	if (env.global_settings) {
 		const snapshot = await readSharedSnapshot(env.global_settings, now);
-		const age = snapshot ? now - snapshot.generatedAt : Number.POSITIVE_INFINITY;
-		if (snapshot && age < HOME_SNAPSHOT_MAX_AGE_MS) {
+		if (snapshot) {
+			const age = now - snapshot.generatedAt;
+			if (age < HOME_SNAPSHOT_MAX_AGE_MS) {
+				const { body, r2Failed } = await revalidateSnapshotForRequest(env, snapshot, language, limit, requestUrl, waitUntil);
+				const isStale = age >= HOME_SNAPSHOT_TTL_MS;
+				if (isStale && !(await checkD1Backoff(requestUrl, now))) {
+					const refresh = coalescedSnapshotBuild(env, requestUrl, waitUntil).catch((error) => {
+						logger.warn('[Discovery] Background snapshot refresh failed', { error: error instanceof Error ? error.message : String(error) });
+					});
+					if (waitUntil) waitUntil(refresh);
+					else await refresh;
+				}
+				if (body.data.rails.length > 0 && !r2Failed) {
+					writeEdgeCache(cacheUrl, body, HOME_TTL, waitUntil);
+					writeEdgeCache(staleUrl, body, HOME_STALE_TTL_SECONDS, waitUntil);
+				}
+				return {
+					body,
+					cacheControl: r2Failed || body.data.rails.length === 0 ? 'no-store' : `public, max-age=${HOME_TTL}`,
+					d1Failed: false,
+					r2Failed,
+				};
+			}
+
+			// Snapshot exceeded HOME_SNAPSHOT_MAX_AGE_MS: attempt a D1 rebuild if backoff is inactive,
+			// otherwise (or if D1 rebuild fails) serve the snapshot revalidated through R2 with no-store.
+			if (!(await checkD1Backoff(requestUrl, now))) {
+				const built = await coalescedSnapshotBuild(env, requestUrl, waitUntil);
+				if (!built.d1Failed && built.snapshot) {
+					const body = materializeHomeResponse(built.snapshot, language, limit);
+					if (body.data.rails.length > 0 && !built.r2Failed) {
+						writeEdgeCache(cacheUrl, body, HOME_TTL, waitUntil);
+						writeEdgeCache(staleUrl, body, HOME_STALE_TTL_SECONDS, waitUntil);
+					}
+					return {
+						body,
+						cacheControl: built.r2Failed || body.data.rails.length === 0 ? 'no-store' : `public, max-age=${HOME_TTL}`,
+						d1Failed: false,
+						r2Failed: built.r2Failed,
+					};
+				}
+				const { body, r2Failed } = await revalidateSnapshotForRequest(env, snapshot, language, limit, requestUrl, waitUntil);
+				return {
+					body,
+					cacheControl: 'no-store',
+					d1Failed: built.d1Failed,
+					r2Failed: built.r2Failed || r2Failed,
+				};
+			}
+
 			const { body, r2Failed } = await revalidateSnapshotForRequest(env, snapshot, language, limit, requestUrl, waitUntil);
-			const isStale = age >= HOME_SNAPSHOT_TTL_MS;
-			if (isStale && !(await checkD1Backoff(requestUrl, now))) {
-				const refresh = coalescedSnapshotBuild(env, requestUrl, waitUntil).then(() => undefined);
-				if (waitUntil) waitUntil(refresh);
-			}
-			if (body.data.rails.length > 0 && !r2Failed) {
-				writeEdgeCache(cacheUrl, body, HOME_TTL, waitUntil);
-				writeEdgeCache(staleUrl, body, HOME_STALE_TTL_SECONDS, waitUntil);
-			}
-			return {
-				body,
-				cacheControl: r2Failed ? 'no-store' : `public, max-age=${HOME_TTL}`,
-				d1Failed: false,
-				r2Failed,
-			};
+			return { body, cacheControl: 'no-store', d1Failed: true, r2Failed };
 		}
 	}
 
-	// If D1 recently failed in this colo/isolate, never hammer D1 again on subsequent requests
+	// Only when no snapshot exists: if D1 recently failed in this colo/isolate, never hammer D1 again
 	if (await checkD1Backoff(requestUrl, now)) {
 		return respondD1Failure(cacheUrl, staleUrl, null, waitUntil, false);
 	}
 
-	// L3: Build from D1 (coalesced per isolate)
+	// L3: Cold build from D1 (coalesced per isolate)
 	if (env.global_settings) {
 		const built = await coalescedSnapshotBuild(env, requestUrl, waitUntil);
 		if (built.d1Failed) {
@@ -899,7 +954,7 @@ export async function serveDiscoveryHome(
 		}
 		if (!built.snapshot) {
 			logger.debug('[Discovery] Home has no rails yet (no ranking run)');
-			return { body: emptyBody, cacheControl: `public, max-age=${HOME_TTL}`, d1Failed: false, r2Failed: built.r2Failed };
+			return { body: emptyBody, cacheControl: 'no-store', d1Failed: false, r2Failed: built.r2Failed };
 		}
 		const body = materializeHomeResponse(built.snapshot, language, limit);
 		if (body.data.rails.length > 0 && !built.r2Failed) {
@@ -909,7 +964,7 @@ export async function serveDiscoveryHome(
 		if (!body.data.rails.length) logger.debug('[Discovery] Home has no rails yet (no ranking run)');
 		return {
 			body,
-			cacheControl: built.r2Failed ? 'no-store' : `public, max-age=${HOME_TTL}`,
+			cacheControl: built.r2Failed || body.data.rails.length === 0 ? 'no-store' : `public, max-age=${HOME_TTL}`,
 			d1Failed: false,
 			r2Failed: built.r2Failed,
 		};
@@ -974,7 +1029,7 @@ export async function serveDiscoveryHome(
 	if (!body.data.rails.length) logger.debug('[Discovery] Home has no rails yet (no ranking run)');
 	return {
 		body,
-		cacheControl: res.r2Failed ? 'no-store' : `public, max-age=${HOME_TTL}`,
+		cacheControl: res.r2Failed || body.data.rails.length === 0 ? 'no-store' : `public, max-age=${HOME_TTL}`,
 		d1Failed: false,
 		r2Failed: res.r2Failed,
 	};
