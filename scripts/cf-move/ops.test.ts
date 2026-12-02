@@ -302,7 +302,7 @@ test('freeze and thaw disable, cancel queued runs, and restore GitHub-scheduled 
 });
 
 test('every mutating scheduled workflow in AlUmmahNow is registered for freeze', () => {
-  const safeReadOnlyOrLocal = new Set(['local-e2e.yml', 'player-e2e.yml', 'prod-errors-routine.yml', 'seo-crawl.yml']);
+  const safeReadOnlyOrLocal = new Set(['codeql.yml', 'local-e2e.yml', 'player-e2e.yml', 'prod-errors-routine.yml', 'seo-crawl.yml']);
   assert.ok(
     scheduledWorkflowInventory.every(item => item.repo === 'Al-Ummah-Now/AlUmmahNow'),
     'scheduledWorkflowInventory stays scoped to AlUmmahNow so freeze/thaw needs no cross-repo actions:write token',
