@@ -22,9 +22,11 @@ permissions:
   pull-requests: write
   packages: read
 
+# Pull requests: cancel superseded runs unless the PR is deploying a preview.
+# Push to main and workflow_dispatch: unique per-run group so main runs and manual deploys are never dropped.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: deploy-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'deploy-preview') }}
 
 jobs:
   test:
@@ -192,7 +194,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: apps/web/.next/cache
-          key: ${{ runner.os }}-next-web-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'packages/**') }}
+          key: ${{ runner.os }}-next-web-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'packages/*/src/**') }}
           restore-keys: |
             ${{ runner.os }}-next-web-${{ hashFiles('pnpm-lock.yaml') }}-
             ${{ runner.os }}-next-web-
@@ -441,7 +443,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: apps/admin-web/.next/cache
-          key: ${{ runner.os }}-next-admin-web-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/admin-web/src/**', 'packages/**') }}
+          key: ${{ runner.os }}-next-admin-web-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/admin-web/src/**', 'packages/*/src/**') }}
           restore-keys: |
             ${{ runner.os }}-next-admin-web-${{ hashFiles('pnpm-lock.yaml') }}-
             ${{ runner.os }}-next-admin-web-

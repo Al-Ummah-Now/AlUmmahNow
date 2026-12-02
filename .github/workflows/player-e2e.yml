@@ -41,12 +41,16 @@ on:
       - 'apps/web/src/lib/storage/**'
       - 'apps/web/src/lib/crypto.ts'
       - 'apps/web/src/app/*/dev/player/**'
+      - 'apps/web/src/app/layout.tsx'
+      - 'apps/web/src/app/globals.css'
+      - 'apps/web/src/app/*/layout.tsx'
       - 'apps/web/e2e/player/**'
       - 'apps/web/playwright.player.config.ts'
       - 'pnpm-lock.yaml'
       - 'apps/web/package.json'
       - 'apps/web/next.config.ts'
       - 'packages/fanous-tokens/**'
+      - 'packages/shared-types/**'
       - '.github/workflows/player-e2e.yml'
   schedule:
     - cron: '15 4 * * *'
@@ -84,17 +88,18 @@ permissions:
   contents: read
   packages: read
 
-# Pull requests: a new push replaces the run. main and releases: never cancelled, so every main
-# commit and every tag gets a result (GitHub still keeps only the newest pending run per group)
+# Pull requests: a new push replaces the run. main, nightly, dispatch and releases (workflow_call):
+# literal workflow prefix + per-run group so main runs never drop each other and release.yml's
+# parallel calls to local-e2e.yml and player-e2e.yml never share a group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: player-e2e-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   player-e2e:
     name: Player E2E - ${{ matrix.project }}${{ matrix.half && format(' ({0}/2)', matrix.half) || '' }}
     runs-on: ubuntu-24.04  # Playwright 1.56 has no browser builds for ubuntu-latest (26.04)
-    timeout-minutes: 45
+    timeout-minutes: ${{ inputs.repeat_each && 120 || 45 }}
 
     strategy:
       fail-fast: false
@@ -144,7 +149,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: apps/web/.next/cache
-          key: ${{ runner.os }}-next-player-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'packages/**') }}
+          key: ${{ runner.os }}-next-player-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'packages/*/src/**') }}
           restore-keys: |
             ${{ runner.os }}-next-player-${{ hashFiles('pnpm-lock.yaml') }}-
             ${{ runner.os }}-next-player-
