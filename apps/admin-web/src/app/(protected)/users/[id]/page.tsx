@@ -17,7 +17,7 @@ import { UserCaptionMinutesPanel } from '@/components/creators/UserCaptionMinute
 import { UserBillingPanel } from '@/components/payments/UserBillingPanel';
 import { logger } from '@/lib/logger';
 import { UserActions } from './UserActions';
-import { InviteStatusChip } from '@/components/invites/InviteStatusChip';
+import { UserDetailHeader } from './UserDetailHeader';
 import { adminUserName } from '@/lib/user-name';
 
 import { LocalTime } from '@/components/LocalTime';
@@ -57,29 +57,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
   return (
     <div data-testid="user-detail" data-user-id={u.id} data-banned={u.isBanned ? 'true' : 'false'}>
       {back}
-      <div className="mb-6 flex flex-col sm:flex-row sm:items-center gap-4">
-        {u.avatarUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element -- remote avatar from the images CDN
-          <img src={u.avatarUrl} alt="" className="h-16 w-16 rounded-full object-cover bg-surface-2" />
-        ) : (
-          <span aria-hidden="true" className="h-16 w-16 rounded-full bg-surface-2 block" />
-        )}
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl sm:text-3xl font-bold text-fg break-words" dir="auto" data-testid="user-name">{adminUserName(u, t('auditLog.unknownUser'))}</h1>
-          <p className="text-sm text-fg-muted flex flex-wrap gap-x-3">
-            {/* No @handle under a person: handles belong to channels (owner rule) */}
-            {u.email && <span dir="ltr" data-testid="user-email" data-source={u.emailSource}>{u.email}</span>}
-            {u.emailSource === 'none' && <span data-testid="user-no-account">{t('users.noAccount')}</span>}
-            {u.emailSource === 'unavailable' && <span data-testid="user-email-unavailable">{t('users.emailUnavailable')}</span>}
-            {u.profileEmail && <span data-testid="user-profile-email">{fillNodes(t('users.profileEmail'), { email: <bdi dir="ltr">{u.profileEmail}</bdi> })}</span>}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-1">
-          {u.isBanned && <Chip tone="bad" large testId="user-banned">{t('users.banned')}</Chip>}
-          {u.profileDeleted && <Chip tone="neutral" large>{t('users.profileDeleted')}</Chip>}
-          {u.invite && u.invite.status !== 'active' && <InviteStatusChip status={u.invite.status} t={t} large />}
-        </div>
-      </div>
+      <UserDetailHeader user={u} t={t} />
 
       {u.isBanned && u.ban && (
         <Notice tone="bad" testId="user-banned-banner">

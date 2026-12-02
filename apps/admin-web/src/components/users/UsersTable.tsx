@@ -18,6 +18,7 @@ import { pendingFor, type PendingRequests } from '@/lib/workflows';
 import { logger } from '@/lib/logger-client';
 import { reportError } from '@/lib/errors/reporter';
 import { adminUserName } from '@/lib/user-name';
+import { UserAvatar } from './UserAvatar';
 import { Select } from '@/components/select/Select';
 
 
@@ -210,12 +211,14 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
                   )}
                   <td role="cell" className={tdClass}>
                     <div className="flex items-center gap-3 min-w-0">
-                      {u.avatarUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element -- remote avatars from the images CDN
-                        <img src={u.avatarUrl} alt="" className="hidden sm:block h-10 w-10 rounded-full object-cover shrink-0 bg-surface-2" loading="lazy" />
-                      ) : (
-                        <span aria-hidden="true" className="hidden sm:block h-10 w-10 rounded-full bg-surface-2 shrink-0" />
-                      )}
+                      <UserAvatar
+                        src={u.avatarUrl}
+                        name={name}
+                        initialsName={adminUserName(u)}
+                        label={t('users.avatarLabel', { name })}
+                        mobileHidden
+                        testId="user-avatar-fallback"
+                      />
                       <div className="min-w-0">
                         <Link href={`/users/${encodeURIComponent(u.id)}`} className={`${linkClass} font-medium [overflow-wrap:anywhere]`} dir="auto" data-testid="user-link">
                           {name}
