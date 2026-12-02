@@ -8,7 +8,7 @@
  */
 import { formatNumber } from '@/i18n/translate';
 import { useId, useState } from 'react';
-import { APP_CONFIG_APPS, APP_CONFIG_PLATFORMS, localizeDigits } from '@al-ummah/shared-types';
+import { APP_CONFIG_APPS, APP_CONFIG_PLATFORMS } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
 import { fieldClass } from '@/components/ui';
@@ -34,14 +34,14 @@ const MINIMUM_PROBLEMS: Record<string, MessageKey> = {
 };
 
 export function FieldProblems({ problems, id }: { problems: Problem[]; id: string }) {
-  const { t, locale } = useLanguage();
+  const { t } = useLanguage();
   if (!problems.length) return null;
   const words = (p: Problem) => {
     if (p.code !== 'server') return t(`appConfig.problems.${p.code}` as MessageKey);
     const key = p.minimum && MINIMUM_PROBLEMS[p.minimum.code];
     if (!key || !p.minimum) return t('appConfig.problems.server', { detail: p.detail ?? '' });
     const { platform = '', store = '', version = '', minimum = '' } = p.minimum.params;
-    return t(key, { platform: platform ? t(`appConfig.platformNames.${platform}` as MessageKey) : '', store, version: localizeDigits(locale, version), minimum: localizeDigits(locale, minimum) });
+    return t(key, { platform: platform ? t(`appConfig.platformNames.${platform}` as MessageKey) : '', store, version, minimum });
   };
   return (
     <span id={id} className="block text-xs text-danger-fg" data-testid="app-config-problem">

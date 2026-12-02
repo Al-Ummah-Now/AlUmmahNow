@@ -6,7 +6,7 @@
  * comes from the releases list; one stored by an older document is shown read-only.
  */
 import { useId } from 'react';
-import { APP_CONFIG_APPS, APP_CONFIG_PLATFORMS, localizeDigits } from '@al-ummah/shared-types';
+import { APP_CONFIG_APPS, APP_CONFIG_PLATFORMS } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
 import { fieldClass } from '@/components/ui';
@@ -162,7 +162,7 @@ function VersionCard({ draft: d, n, onChange, onRemove, problems, disabled, read
 
 /** An entry for admins who can only look: its values as text, not fields that can't be used. */
 function VersionSummary({ draft: d, n }: { draft: VersionDraft; n: number }) {
-  const { t, locale } = useLanguage();
+  const { t } = useLanguage();
   const ids = useId();
   const line = (label: MessageKey, value: React.ReactNode) => (
     <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-4">
@@ -179,14 +179,14 @@ function VersionSummary({ draft: d, n }: { draft: VersionDraft; n: number }) {
         {line('appConfig.app', t(`appConfig.appNames.${d.app}` as MessageKey))}
         {line('appConfig.platform', d.platform === '*' ? t('appConfig.allPlatforms') : t(`appConfig.platformNames.${d.platform}` as MessageKey))}
         {line('appConfig.channel', t(d.channel === 'beta' ? 'appConfig.channelBeta' : 'appConfig.channelAll'))}
-        {line('appConfig.minimumVersion', <bdi dir="ltr">{localizeDigits(locale, d.minimumVersion)}</bdi>)}
+        {line('appConfig.minimumVersion', <bdi dir="ltr">{d.minimumVersion}</bdi>)}
         {d.storeUrl && line('appConfig.storeUrl', <bdi dir="ltr">{d.storeUrl}</bdi>)}
         {d.messageEn && line('appConfig.messageEn', <span lang="en" dir="ltr">{d.messageEn}</span>)}
         {d.messageAr && line('appConfig.messageAr', <span lang="ar" dir="rtl">{d.messageAr}</span>)}
         {d.notesOverrides.map((o) => (
           <div key={o.id} className="flex flex-col gap-0.5 sm:flex-row sm:gap-4">
             <dt className="shrink-0 text-fg-muted sm:w-56">
-              {t('appConfig.notesVersion')} <bdi dir="ltr">{localizeDigits(locale, o.version)}</bdi>
+              {t('appConfig.notesVersion')} <bdi dir="ltr">{o.version}</bdi>
             </dt>
             <dd className="min-w-0 space-y-1 break-words text-fg">
               <p lang="en" dir="ltr">{o.en}</p>

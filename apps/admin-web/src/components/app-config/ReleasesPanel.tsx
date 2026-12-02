@@ -12,7 +12,6 @@ import {
   APP_CONFIG_APPS,
   PUBLIC_DOWNLOAD_APPS,
   downloadsVisibilityKey,
-  localizeDigits,
   resolveDownloadChannel,
   type AppConfigVersionsDocument,
   type PublicDownloadPlatform,
@@ -60,9 +59,7 @@ function minimumFor(versions: AppConfigVersionsDocument, app: string, platform: 
 const REASONS = ['too_large', 'missing_signature', 'bad_signature_file', 'unknown_key', 'bad_signature', 'bad_json', 'bad_manifest', 'wrong_repo', 'wrong_tag', 'wrong_channel', 'not_newer', 'below_floor', 'yanked'] as const;
 
 export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
-  const { t, locale } = useLanguage();
-  /** A version as read (٠–٩ in Arabic); typed versions elsewhere on the page stay as entered */
-  const shown = (v: string) => localizeDigits(locale, v);
+  const { t } = useLanguage();
   const router = useRouter();
   const [view, setView] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
@@ -182,7 +179,7 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
       const live = view?.appStore?.[bundle];
       items.push(
         <li key="appstore">
-          {live ? fillNodes(t('appConfig.releases.appstoreLive'), { version: <bdi dir="ltr" className="font-medium">{shown(live.version)}</bdi> }) : t('appConfig.releases.appstoreNone')}
+          {live ? fillNodes(t('appConfig.releases.appstoreLive'), { version: <bdi dir="ltr" className="font-medium">{live.version}</bdi> }) : t('appConfig.releases.appstoreNone')}
         </li>,
       );
     }
@@ -195,12 +192,12 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
         <li key={source} className="flex flex-wrap items-center gap-2">
           <span>
             {marked
-              ? fillNodes(t('appConfig.releases.storeMarked'), { store, version: <bdi dir="ltr" className="font-medium">{shown(marked)}</bdi> })
+              ? fillNodes(t('appConfig.releases.storeMarked'), { store, version: <bdi dir="ltr" className="font-medium">{marked}</bdi> })
               : t('appConfig.releases.storeUploaded', { store })}
           </span>
           {markable && canEdit && marked !== e.version && (
             <button type="button" className={smallButtonClass} onClick={() => mark(e, source, e.version)} disabled={busy !== null} data-testid="app-releases-mark">
-              {t('appConfig.releases.markAvailable', { store, version: shown(e.version) })}
+              {t('appConfig.releases.markAvailable', { store, version: e.version })}
             </button>
           )}
           {markable && canEdit && marked && (
@@ -266,7 +263,7 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
                         <td role="cell" className={`${cell} text-fg-muted`} data-testid="app-releases-channel">{label('colChannel')}{channelLabel}</td>
                         <td role="cell" className={cell}>
                           {label('colLatest')}
-                          <bdi dir="ltr" className="text-fg">{shown(e.version)}</bdi>
+                          <bdi dir="ltr" className="text-fg">{e.version}</bdi>
                         </td>
                         <td role="cell" className={`${cell} text-fg-muted`}>
                           {label('colReleased')}
@@ -280,7 +277,7 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
                           </span>
                         </td>
                         <td role="cell" className={`${cell} text-fg`}>{label('colStores')}{stores(e)}</td>
-                        <td role="cell" className={cell}>{label('colMinimum')}{min ? <bdi dir="ltr" className="text-fg">{shown(min)}</bdi> : <span className="text-fg-subtle">{t('appConfig.releases.noMinimum')}</span>}</td>
+                        <td role="cell" className={cell}>{label('colMinimum')}{min ? <bdi dir="ltr" className="text-fg">{min}</bdi> : <span className="text-fg-subtle">{t('appConfig.releases.noMinimum')}</span>}</td>
                         {canEdit && (
                           <td role="cell" className="block px-3 pb-1 pt-2 md:table-cell md:py-2 md:text-end">
                             <button
