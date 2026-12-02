@@ -24,10 +24,13 @@ import {
   type CaptionTranslatePayload,
 } from '@al-ummah/shared-types';
 import { miniQuranRows } from './fixtures/quran-mini';
-import { reserveBudget } from '../moderation/budget';
-import { BUDGET_RESET_SPREAD_SECONDS, CAPTION_JOB_LAST_ATTEMPT } from '../captions/job';
+import { reserveBudget, settleBudget } from '../moderation/budget';
+import { recordUsage } from '../moderation/usage';
+import { BUDGET_RESET_SPREAD_SECONDS, CAPTIONS_FEATURE, CAPTION_JOB_LAST_ATTEMPT } from '../captions/job';
 import {
+  CAPTION_QUALITY_MAX_ATTEMPTS,
   CAPTION_TRANSLATE_STEPS_PER_MINUTE,
+  MAX_BATCH_MODEL_CALLS,
   RATE_LIMIT_MAX_WAITS,
   isCaptionTranslatePayload,
   processCaptionTranslateMessages,
@@ -240,8 +243,8 @@ describe('caption translate consumer', () => {
     expect(subtitles.read(captionDraftKey('v1', 'en'))).toBeNull();
   });
 
-  const longReply = 'Allah said ⟦Q1⟧ ' + 'an invented explanation '.repeat(6);
-  const bestLengthReply = 'Allah said ⟦Q1⟧ ' + 'more detail '.repeat(5).trim();
+  const longReply = 'Allah said ⟦Q1⟧ while explaining the full historical background and scholarly commentary of this chapter in great detail';
+  const bestLengthReply = 'Allah said ⟦Q1⟧ while explaining the broader context and meaning of this chapter';
   const extraToken = 'Allah said ⟦Q1⟧ ⟦Q42⟧';
   const sourceSpeech = 'قال الله تعالى';
   const firstCue = { id: 'c1', text: 'The sheikh said kind words today' };
@@ -272,7 +275,7 @@ describe('caption translate consumer', () => {
       segments: [
         { type: 'speech', text: lengthOnly ? 'Allah said' : sourceSpeech },
         { type: 'quran', range: '112:1:1-112:4:5', status: 'confirmed' },
-        ...(lengthOnly ? [{ type: 'speech', text: 'more detail '.repeat(5).trim() }] : []),
+        ...(lengthOnly ? [{ type: 'speech', text: 'while explaining the broader context and meaning of this chapter' }] : []),
       ],
     });
     expect(draft.cues[2]!.translationNeedsReview).toBeUndefined();
@@ -282,7 +285,7 @@ describe('caption translate consumer', () => {
       outLen: reason === 'length_mismatch' || reason === 'not_json' ? null : expect.any(Number),
       ratio: reason === 'length_mismatch' || reason === 'not_json' ? null : expect.any(Number),
     }));
-    expect(JSON.stringify(log.warn.mock.calls)).not.toMatch(/invented explanation|قال الله|The sheikh/);
+    expect(JSON.stringify(log.warn.mock.calls)).not.toMatch(/historical background|قال الله|The sheikh/);
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
@@ -481,6 +484,168 @@ describe('caption translate consumer', () => {
     expect(report.events[0].action).toMatchObject({ key: `caption-job:${JOB}`, title: 'Caption translation failed', retry: { path: '/internal/captions/jobs/retry', body: { jobId: JOB } } });
   });
 
+  it('splits a rejected large batch into smaller sub-batches and per-cue fallback without re-sending valid cues', async () => {
+    const { env, sent, subtitles } = setup();
+    const cues = Array.from({ length: 8 }, (_, i) => ({
+      id: `c${i + 1}`,
+      startMs: i * 1000,
+      endMs: (i + 1) * 1000,
+      segments: [{ type: 'speech' as const, text: `قال الشيخ كلمة طيبة رقم ${i + 1}` }],
+    }));
+    subtitles.set(captionDraftKey('v1', 'ar'), JSON.stringify({ ...source(), cues }));
+    const asked: Array<{ model: string; ids: string[]; contextIds: string[] }> = [];
+    const translator: Translator = {
+      provider: 'workers-ai',
+      async translate(batch, _from, _to, _ctx, model, usage) {
+        usage.push({ model, inputUnits: 100, outputUnits: 100 });
+        asked.push({ model, ids: batch.items.map((i) => i.id), contextIds: batch.context.map((c) => c.id) });
+        // Pass 1 (all 8 cues): malformed JSON
+        if (batch.items.length === 8) return null;
+        // Pass 2 half 1 (c1..c4): all pass
+        if (batch.items.length === 4 && batch.items[0]!.id === 'c1') return good(batch.items);
+        // Pass 2 half 2 (c5..c8): c5 and c6 pass, c7 and c8 fail wrong_script
+        if (batch.items.length === 4 && batch.items[0]!.id === 'c5') {
+          return batch.items.map((item) => (item.id === 'c7' || item.id === 'c8' ? { id: item.id, text: item.text } : good([item])[0]!));
+        }
+        // Pass 3 fallback: per-cue calls for c7 and c8
+        return good(batch.items);
+      },
+    };
+    await drain(env, sent, translator);
+    expect(asked.map(({ model, ids }) => ({ model, ids }))).toEqual([
+      { model: payload().model, ids: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8'] },
+      { model: payload().model, ids: ['c1', 'c2', 'c3', 'c4'] },
+      { model: payload().model, ids: ['c5', 'c6', 'c7', 'c8'] },
+      { model: payload().fallbackModel, ids: ['c7'] },
+      { model: payload().fallbackModel, ids: ['c8'] },
+    ]);
+    // Per-cue fallback receives the immediately preceding cues as local context
+    expect(asked[3]!.contextIds).toEqual(['c4', 'c5', 'c6']);
+    expect(asked[4]!.contextIds).toEqual(['c5', 'c6', 'c7']);
+    const draft = subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!;
+    expect(draft.cues).toHaveLength(8);
+    expect(draft.cues.every((c) => !c.translationNeedsReview)).toBe(true);
+  });
+
+  it('persists already-validated cues across queue retries and only reserves budget for unresolved cues', async () => {
+    const { env, sent, subtitles } = setup();
+    const cues = Array.from({ length: 6 }, (_, i) => ({
+      id: `c${i + 1}`,
+      startMs: i * 1000,
+      endMs: (i + 1) * 1000,
+      segments: [{ type: 'speech' as const, text: `قال الشيخ كلمة طيبة في درس اليوم رقم ${i + 1}` }],
+    }));
+    subtitles.set(captionDraftKey('v1', 'ar'), JSON.stringify({ ...source(), cues }));
+    const asked: string[][] = [];
+    let attempt = 1;
+    const translator: Translator = {
+      provider: 'workers-ai',
+      async translate(batch, _from, _to, _ctx, model, usage) {
+        usage.push({ model, inputUnits: 100, outputUnits: 100 });
+        asked.push(batch.items.map((i) => i.id));
+        if (attempt === 1) {
+          // Only c1 and c2 pass on delivery 1; c3..c6 fail (4 > reviewLimit 3)
+          return batch.items.map((item) => (item.id === 'c1' || item.id === 'c2' ? good([item])[0]! : { id: item.id, text: item.text }));
+        }
+        return good(batch.items);
+      },
+    };
+    (reserveBudget as jest.Mock).mockClear();
+    (recordUsage as jest.Mock).mockClear();
+    (settleBudget as jest.Mock).mockClear();
+
+    const first = message(payload(), 1);
+    await processCaptionTranslateMessages([first], env, undefined, logger, { translator });
+    expect(first.retry).toHaveBeenCalled();
+    // Every retry call in delivery 1 was recorded against the captions budget
+    expect((recordUsage as jest.Mock).mock.calls.length).toBe(asked.length);
+    expect((recordUsage as jest.Mock).mock.calls.every((call) => call[2].feature === CAPTIONS_FEATURE)).toBe(true);
+    expect(settleBudget).toHaveBeenCalledTimes(1);
+
+    const callsBeforeRetry = asked.length;
+    attempt = 2;
+    const second = message(payload(), 2);
+    await processCaptionTranslateMessages([second], env, undefined, logger, { translator });
+    expect(second.ack).toHaveBeenCalled();
+    // Delivery 2 only asked for the 4 unresolved cues, never re-translating c1 or c2
+    expect(asked[callsBeforeRetry]).toEqual(['c3', 'c4', 'c5', 'c6']);
+    // Budget estimate for delivery 2 is smaller than delivery 1 because c1 and c2 are already done
+    const firstEstimate = (reserveBudget as jest.Mock).mock.calls[0]![2] as number;
+    const secondEstimate = (reserveBudget as jest.Mock).mock.calls[1]![2] as number;
+    expect(secondEstimate).toBeLessThan(firstEstimate);
+    // Finish step produces the complete 6-cue draft
+    await processCaptionTranslateMessages([message(sent[0]!.message.payload)], env, undefined, logger, { translator });
+    const draft = subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!;
+    expect(draft.cues).toHaveLength(6);
+    expect(draft.cues.every((c) => !c.translationNeedsReview)).toBe(true);
+  });
+
+  it('bounds model calls, step neuron spend, and quality queue retries when checks keep failing', async () => {
+    // 1. Hard call cap on a large batch that always returns malformed JSON
+    const one = setup();
+    const bigCues = Array.from({ length: 16 }, (_, i) => ({
+      id: `c${i + 1}`,
+      startMs: i * 1000,
+      endMs: (i + 1) * 1000,
+      segments: [{ type: 'speech' as const, text: `قال الشيخ كلمة طيبة رقم ${i + 1}` }],
+    }));
+    one.subtitles.set(captionDraftKey('v1', 'ar'), JSON.stringify({ ...source(), cues: bigCues }));
+    const alwaysNull = scripted([() => null]);
+    const m1 = message(payload(), 1);
+    await processCaptionTranslateMessages([m1], one.env, undefined, logger, { translator: alwaysNull });
+    expect(alwaysNull.models.length).toBeLessThanOrEqual(MAX_BATCH_MODEL_CALLS);
+    expect(m1.retry).toHaveBeenCalled();
+
+    // Quality failures give up at CAPTION_QUALITY_MAX_ATTEMPTS instead of burning all 4 queue attempts
+    const m2 = message(payload(), CAPTION_QUALITY_MAX_ATTEMPTS);
+    await processCaptionTranslateMessages([m2], one.env, undefined, logger, { translator: alwaysNull });
+    expect(m2.ack).toHaveBeenCalled();
+    expect(m2.retry).not.toHaveBeenCalled();
+    expect(one.calls.at(-1)!.body).toEqual({ outcome: 'failed', error: 'translation_failed' });
+
+    // 2. Step neuron cap stops retries immediately once the reserved estimate is spent
+    const two = setup();
+    two.subtitles.set(captionDraftKey('v1', 'ar'), JSON.stringify({ ...source(), cues: bigCues }));
+    const calls: string[] = [];
+    const expensiveBroken: Translator = {
+      provider: 'workers-ai',
+      async translate(_batch, _from, _to, _ctx, model, usage) {
+        calls.push(model);
+        // Simulate a runaway high-token completion that already exhausts the batch reservation
+        usage.push({ model, inputUnits: 50_000, outputUnits: 50_000 });
+        return null;
+      },
+    };
+    const m3 = message(payload(), 1);
+    await processCaptionTranslateMessages([m3], two.env, undefined, logger, { translator: expensiveBroken });
+    expect(calls).toHaveLength(1);
+    expect(m3.retry).toHaveBeenCalled();
+  });
+
+  it('translates short Arabic cues that naturally expand to 55 chars on the first call without retries', async () => {
+    const { env, sent, subtitles } = setup();
+    const shortSource: CaptionDraft = {
+      ...source(),
+      cues: [
+        { id: 'c1', startMs: 0, endMs: 2000, segments: [{ type: 'speech', text: 'سبحان الله' }] },
+        { id: 'c2', startMs: 2000, endMs: 4000, segments: [{ type: 'speech', text: 'عليه الصلاة' }] },
+      ],
+    };
+    subtitles.set(captionDraftKey('v1', 'ar'), JSON.stringify(shortSource));
+    log.warn.mockClear();
+    const t = scripted([
+      () => [
+        { id: 'c1', text: 'Glory and praise be to Allah above every imperfection!!' }, // 55 chars for 10-char source (ratio 5.5)
+        { id: 'c2', text: 'May peace and blessings of Allah be upon the Messenger.' }, // 55 chars for 11-char source
+      ],
+    ]);
+    await drain(env, sent, t);
+    expect(t.models).toEqual([payload().model]);
+    expect(log.warn).not.toHaveBeenCalledWith('[Captions] Translated batch failed its check', expect.anything());
+    const draft = subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!;
+    expect(draft.cues.every((c) => !c.translationNeedsReview)).toBe(true);
+  });
+
   it('validates the payload', () => {
     expect(isCaptionTranslatePayload(payload())).toBe(true);
     expect(isCaptionTranslatePayload(payload({ language: 'ar' }))).toBe(false);
@@ -616,9 +781,9 @@ describe('caption answer validation', () => {
     expect(checkTranslatedBatch([{ id: 'c1', text, quran: [] }], [{ id: 'c1', text: translated }], 'en-GB', 'ar-SA')).toMatchObject({ ok: true });
   });
 
-  it('accounts for compact Arabic speech while keeping the original bounds for other pairs', () => {
-    const items = [{ id: 'c1', text: 'فسنخبرهم بذلك', quran: [] }];
-    const answer = [{ id: 'c1', text: 'So we will tell them about it then.' }];
+  it('accounts for compact Arabic speech while keeping the original bounds for other pairs above the short-cue floor', () => {
+    const items = [{ id: 'c1', text: 'فسنخبرهم بذلك في درس اليوم بإذن الله', quran: [] }];
+    const answer = [{ id: 'c1', text: 'So we will surely inform all of them about that matter during today’s gathering and lesson, Allah willing.' }];
     expect(checkTranslatedBatch(items, answer, 'en', 'ar').ok).toBe(true);
     expect(checkTranslatedBatch(items, answer, 'en', 'ur')).toEqual({ ok: false, reason: 'length_ratio' });
   });
@@ -630,25 +795,70 @@ describe('caption answer validation', () => {
     ['قال النبي محمد ﷺ', 'He, peace be upon him (ﷺ)'],
     ['قال النبي محمد', 'The Prophet Muhammad, peace be upon him (ﷺ), explained how to answer this question in detail.'],
     ['نعم', 'Yes. The answer to the question is that the speaker agrees with the previous statement.'],
-  ])('rejects runaway or truncated speech for %s', (text, translated) => {
+    ['نعم', 'Yes, yes, yes, yes, yes'],
+    ['أهلا', 'Welcome welcome welcome welcome'],
+    ['سبحان الله', 'Glory to God, glory to God, glory to God'],
+    ['أهلا', 'Helloooooooooooo'],
+  ])('rejects runaway, repetitive, or truncated speech for %s (%#)', (text, translated) => {
     expect(checkTranslatedBatch([{ id: 'c1', text, quran: [] }], [{ id: 'c1', text: translated }], 'en', 'ar')).toEqual({ ok: false, reason: 'length_ratio' });
+  });
+
+  it('does not keep runaway repetition loops as lengthOnly review candidates', () => {
+    const items = [{ id: 'c1', text: 'قال النبي محمد ﷺ', quran: [] }];
+    const inspected = inspectTranslatedBatch(items, [{ id: 'c1', text: 'peace be upon him (ﷺ), peace be upon him (ﷺ), peace be upon him (ﷺ)' }], 'en', 'ar');
+    expect(inspected.failures.get('c1')).toMatchObject({ reason: 'length_ratio' });
+    expect(inspected.failures.get('c1')?.lengthOnly).toBeUndefined();
   });
 
   it.each([
     ['في بادئ الأمر في البداية', 'At first.'],
     ['فسنكفيكهم بها', 'Then we will spare you from them by means of it.'],
     ['ذكره رحمه الله', 'He mentioned it, may Allah have mercy on him.'],
+    ['ذكره رحمهم الله', 'He mentioned it, may Allah have mercy upon them.'],
     ['عز وجل', 'Mighty and Majestic is He'],
     ['جل وعلا', 'Exalted and Majestic is He'],
+    ['تبارك وتعالى', 'Blessed and Exalted is He'],
+    ['حفظه الله', 'May Allah preserve and protect him'],
     ['رضي الله عنها', 'May Allah be pleased with her'],
+    ['رضي الله عنهما', 'May Allah be pleased with both of them'],
     ['رضي الله عنهم', 'May Allah be pleased with them'],
     ['عليه السلام', 'Peace be upon him'],
+    ['عليهم السلام', 'Peace be upon them'],
     ['قال ربنا سبحانه وتعالى', 'Our Lord, glorified and exalted is He, said:'],
     ['ﷺ', 'May Allah bless him and grant him peace'],
+    ['قال ﷺ لهم', 'He, peace and blessings of Allah be upon him (ﷺ), told them'],
     ['علي رضي الله عنه', 'Ali (may Allah be pleased with him)'],
     ['عبد الرحمن بن عوف', 'ʿAbd al-Raḥmān ibn ʿAwf'],
+    // Exact production length pattern: 10-char Arabic cue expanding to 55 chars (ratio 5.5)
+    ['سبحان الله', 'Glory and praise be to Allah above every imperfection!!'],
+    ['جزاكم الله', 'May Allah reward all of you with the very best goodness'],
+    // Genuine dhikr repetition present in the source is preserved
+    ['الله أكبر، الله أكبر، الله أكبر', 'Allah is the Greatest, Allah is the Greatest, Allah is the Greatest'],
   ])('accepts a faithful short or honorific-heavy Arabic cue (%s)', (text, translated) => {
     expect(checkTranslatedBatch([{ id: 'c1', text, quran: [] }], [translated], 'en', 'ar').ok).toBe(true);
+  });
+
+  it.each([
+    ['Peace to you', 'السلام عليكم ورحمة الله وبركاته'],
+    ['Thank you!', 'جزاكم الله خيراً وبارك الله فيكم'],
+    ['The Prophet Muhammad, peace be upon him (ﷺ), said', 'قال النبي محمد ﷺ'],
+    ['It was narrated from Ibn Umar (may Allah be pleased with him)', 'عن ابن عمر رضي الله عنه'],
+    ['Yes', 'نعم، بكل تأكيد'],
+  ])('accepts faithful short and honorific-heavy English→Arabic cues (%s)', (text, translated) => {
+    expect(checkTranslatedBatch([{ id: 'c1', text, quran: [] }], [{ id: 'c1', text: translated }], 'ar', 'en').ok).toBe(true);
+  });
+
+  it.each([
+    ['Yes', 'نعم بالتأكيد وهذا شرح طويل جداً لما قاله المتحدث في الدرس السابق وما يقصده من هذه الكلمة'],
+    ['Yes', 'نعم نعم نعم نعم نعم'],
+    ['It was narrated from Ibn Umar (may Allah be pleased with him)', 'رضي الله عنه'],
+  ])('rejects runaway, repetitive, or truncated English→Arabic cues (%s)', (text, translated) => {
+    expect(checkTranslatedBatch([{ id: 'c1', text, quran: [] }], [{ id: 'c1', text: translated }], 'ar', 'en')).toEqual({ ok: false, reason: 'length_ratio' });
+  });
+
+  it('allows short cues in other pairs while still capping runaway output on very short sources', () => {
+    expect(checkTranslatedBatch([{ id: 'c1', text: 'The Prophet ﷺ', quran: [] }], [{ id: 'c1', text: 'Le Prophète, que la paix et les bénédictions soient sur lui' }], 'fr', 'en').ok).toBe(true);
+    expect(checkTranslatedBatch([{ id: 'c1', text: 'Yes', quran: [] }], [{ id: 'c1', text: 'Oui, ceci est une très longue explication inventée qui dépasse largement la limite autorisée.' }], 'fr', 'en')).toEqual({ ok: false, reason: 'length_ratio' });
   });
 
   it('measures speech separately from Quran tokens and checks short foreign-script answers', () => {
