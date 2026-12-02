@@ -28,7 +28,19 @@ function storedAccounts(request: NextRequest): RevocableTokens[] {
  */
 export async function GET(request: NextRequest) {
   const accounts = storedAccounts(request)
-  await revokeTokensOnSignOut(accounts)
+  if ((await revokeTokensOnSignOut(accounts)) === false) {
+    return NextResponse.json(
+      { error: "Service temporarily unavailable for maintenance", code: "maintenance" },
+      {
+        status: 503,
+        headers: {
+          "Retry-After": "120",
+          "Cache-Control": "no-store",
+          "X-Error-Expected": "maintenance",
+        },
+      },
+    )
+  }
   for (const account of accounts) if (account.userId) forgetRotations(account.userId)
   const url = new URL(request.url)
   const response = NextResponse.redirect(

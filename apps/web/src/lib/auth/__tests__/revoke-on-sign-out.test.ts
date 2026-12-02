@@ -42,12 +42,12 @@ it('never throws: a refused or failed revocation is logged and sign-out goes on'
   const refused = fakeFetch(500);
   await expect(
     revokeTokensOnSignOut([{ userId: 'u1', refreshToken: 'user:1:a' }], { issuer: 'https://auth.example', fetch: refused as unknown as typeof fetch }),
-  ).resolves.toBeUndefined();
+  ).resolves.toBe(true);
   const broken = jest.fn(async () => {
     throw new Error('network down');
   });
   await expect(
     revokeTokensOnSignOut([{ userId: 'u1', refreshToken: 'user:1:a' }], { issuer: 'https://auth.example', fetch: broken as unknown as typeof fetch }),
-  ).resolves.toBeUndefined();
+  ).resolves.toBe(true);
   expect(logger.warn).toHaveBeenCalledTimes(2);
 });

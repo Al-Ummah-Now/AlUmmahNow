@@ -168,7 +168,7 @@ describe('admin-web token revocation (#437, #762)', () => {
     const { kv, writes } = fakeKv();
     const calls: Array<{ url: string; body?: string }> = [];
 
-    await revokeTokensOnSignOut(
+    const okDeferred = await revokeTokensOnSignOut(
       [{ userId: 'usr_a', accessToken: token, refreshToken: 'user:a:r' }],
       {
         issuer: 'https://auth.example',
@@ -190,6 +190,7 @@ describe('admin-web token revocation (#437, #762)', () => {
       },
     );
 
+    assert.equal(okDeferred, true);
     assert.equal(writes.length, 0);
     assert.equal(await isAdminTokenRevoked(token, 'usr_a', { kv, now: NOW_MS }), false);
     assert.deepEqual(calls.map((c) => new URL(c.url).pathname), ['/token/revoke', '/token/revoke/defer']);
@@ -199,8 +200,32 @@ describe('admin-web token revocation (#437, #762)', () => {
       client_id: 'admin-client',
     });
 
+    // When /token/revoke/defer fails during maintenance, revokeTokensOnSignOut returns false so cookies stay untouched
+    const failedDeferred = await revokeTokensOnSignOut(
+      [{ userId: 'usr_a', accessToken: token, refreshToken: 'user:a:r' }],
+      {
+        issuer: 'https://auth.example',
+        clientId: 'admin-client',
+        fetch: (async (url: string | URL | Request) => {
+          const target = String(url);
+          if (target.endsWith('/token/revoke')) {
+            return new Response('Service Unavailable', { status: 503, headers: { 'X-Error-Expected': 'maintenance' } });
+          }
+          if (target.endsWith('/token/revoke/defer')) {
+            return new Response('Internal Server Error', { status: 500 });
+          }
+          throw new Error('Unexpected fetch ' + target);
+        }) as typeof fetch,
+        kv,
+        verifyAccessToken: async () => true,
+        now: NOW_MS,
+      },
+    );
+    assert.equal(failedDeferred, false);
+    assert.equal(writes.length, 0);
+
     // Bare 503 without X-Error-Expected: maintenance still writes locally
-    await revokeTokensOnSignOut(
+    const bare503 = await revokeTokensOnSignOut(
       [{ userId: 'usr_a', accessToken: token, refreshToken: 'user:a:r' }],
       {
         issuer: 'https://auth.example',
@@ -211,6 +236,7 @@ describe('admin-web token revocation (#437, #762)', () => {
         now: NOW_MS,
       },
     );
+    assert.equal(bare503, true);
     assert.equal(writes.length, 1);
     assert.equal(await isAdminTokenRevoked(token, 'usr_a', { kv, now: NOW_MS }), true);
   });

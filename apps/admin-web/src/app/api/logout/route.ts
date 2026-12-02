@@ -11,7 +11,19 @@ import { refreshTokensOf, revokeTokensOnSignOut } from '@/lib/revoke-on-sign-out
 export async function POST(request: NextRequest) {
   const origin = new URL(request.url).origin;
   // The cookie is cleared below; a copy of it must not keep working
-  await revokeTokensOnSignOut(refreshTokensOf(request.cookies));
+  if ((await revokeTokensOnSignOut(refreshTokensOf(request.cookies))) === false) {
+    return NextResponse.json(
+      { error: 'Service temporarily unavailable for maintenance', code: 'maintenance' },
+      {
+        status: 503,
+        headers: {
+          'Retry-After': '120',
+          'Cache-Control': 'no-store',
+          'X-Error-Expected': 'maintenance',
+        },
+      },
+    );
+  }
   // 303 so the browser follows with a GET; the default 307 would re-POST
   // the logout form body to the auth server.
   const response = NextResponse.redirect(startSingleSignOut(process.env.Issuer!, `${origin}/`), 303);

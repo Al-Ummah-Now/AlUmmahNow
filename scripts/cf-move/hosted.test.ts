@@ -751,7 +751,7 @@ test('a dropped connection is retried for KV reads and PUTs, never for a POST', 
   assert.equal(dead.calls(), 10);
 });
 
-type KvEntry = { value: string; expiration?: number };
+type KvEntry = { value: string; expiration?: number; metadata?: unknown };
 function kvClients(initialSource: Record<string, KvEntry>, hooks: {
   onSecondSourceList?: (srcMap: Map<string, KvEntry>, dstMap: Map<string, KvEntry>) => void;
   onAfterBulkPut?: (srcMap: Map<string, KvEntry>, dstMap: Map<string, KvEntry>) => void;
@@ -774,7 +774,11 @@ function kvClients(initialSource: Record<string, KvEntry>, hooks: {
         if (sourceListCalls === 2) hooks.onSecondSourceList?.(srcMap, dstMap);
       }
       const limit = Number(url.searchParams.get('limit') ?? '1000');
-      const result = [...map.entries()].slice(0, limit).map(([name, entry]) => ({name, expiration: entry.expiration}));
+      const result = [...map.entries()].slice(0, limit).map(([name, entry]) => ({
+        name,
+        expiration: entry.expiration,
+        ...(entry.metadata !== undefined ? {metadata: entry.metadata} : {}),
+      }));
       return Response.json({success: true, result, result_info: {}});
     }
     if (method === 'GET' && path.includes('/values/')) {
@@ -785,9 +789,13 @@ function kvClients(initialSource: Record<string, KvEntry>, hooks: {
     }
     if (method === 'PUT' && path.endsWith('/bulk') && !isSource) {
       bulkCalls++;
-      const rows = JSON.parse(String(init?.body)) as {key: string; value: string; expiration?: number}[];
+      const rows = JSON.parse(String(init?.body)) as {key: string; value: string; expiration?: number; metadata?: unknown}[];
       for (const row of rows) {
-        dstMap.set(row.key, {value: Buffer.from(row.value, 'base64').toString('utf8'), expiration: row.expiration});
+        dstMap.set(row.key, {
+          value: Buffer.from(row.value, 'base64').toString('utf8'),
+          expiration: row.expiration,
+          ...(row.metadata !== undefined ? {metadata: row.metadata} : {}),
+        });
       }
       hooks.onAfterBulkPut?.(srcMap, dstMap);
       return Response.json({success: true, result: {successful_key_count: rows.length, unsuccessful_keys: []}});
@@ -884,13 +892,27 @@ test('copyKv checkpoints verified namespaces, re-copies if source changed, and c
     assert.equal(client.stats().bulkCalls, 2);
     assert.ok(logs.some(line => line.includes('KV AUTH_STORAGE: source listing changed since checkpoint, recopying.')));
 
+    // Source metadata changes after checkpoint (same key names) -> fingerprint differs -> must re-copy instead of skipping.
+    client.srcMap.set('gamma', {value: '3', metadata: {b: 2, a: 1}});
+    const metaAdded = await copyKv(client.source, client.target, 'AUTH_STORAGE', client.srcNs, client.dstNs,
+      Date.now() + 60_000, dir, async () => {}, line => logs.push(line));
+    assert.equal(metaAdded, 3);
+    assert.equal(client.stats().bulkCalls, 3);
+
+    // Same metadata object with keys in different insertion order produces the same canonical fingerprint -> skips.
+    client.srcMap.set('gamma', {value: '3', metadata: {a: 1, b: 2}});
+    const metaReordered = await copyKv(client.source, client.target, 'AUTH_STORAGE', client.srcNs, client.dstNs,
+      Date.now() + 60_000, dir, async () => {}, line => logs.push(line));
+    assert.equal(metaReordered, 3);
+    assert.equal(client.stats().bulkCalls, 3);
+
     assert.equal(clearKvCheckpoints(dir), 1);
     assert.equal(existsSync(join(dir, 'kv-AUTH_STORAGE.json')), false);
 
     const third = await copyKv(client.source, client.target, 'AUTH_STORAGE', client.srcNs, client.dstNs,
       Date.now() + 60_000, dir, async () => {});
     assert.equal(third, 3);
-    assert.equal(client.stats().bulkCalls, 3);
+    assert.equal(client.stats().bulkCalls, 4);
   } finally {
     rmSync(dir, {recursive: true, force: true});
   }

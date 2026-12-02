@@ -195,7 +195,7 @@ describe('web token revocation (#437, #762)', () => {
     const calls: Array<{ url: string; body?: string }> = [];
 
     // 1. Freeze active: /token/revoke responds 503 with X-Error-Expected: maintenance -> skip KV write and defer to Auth
-    await revokeTokensOnSignOut(
+    const okDeferred = await revokeTokensOnSignOut(
       [{ userId: 'usr_1', accessToken: token, refreshToken: 'user:1:r' }],
       {
         issuer: 'https://auth.example',
@@ -217,6 +217,7 @@ describe('web token revocation (#437, #762)', () => {
       },
     );
 
+    expect(okDeferred).toBe(true);
     expect(writes).toHaveLength(0);
     expect(await isWebTokenRevoked(token, 'usr_1', { kv, now })).toBe(false);
     expect(calls.map((c) => new URL(c.url).pathname)).toEqual(['/token/revoke', '/token/revoke/defer']);
@@ -226,9 +227,33 @@ describe('web token revocation (#437, #762)', () => {
       client_id: 'web-client',
     });
 
-    // 2. Bare 503 WITHOUT X-Error-Expected: maintenance -> NOT treated as maintenance; still writes to KV locally
+    // 2. Freeze active AND /token/revoke/defer fails with 500 -> returns false so caller keeps cookies & answers 503
+    const failedDeferred = await revokeTokensOnSignOut(
+      [{ userId: 'usr_1', accessToken: token, refreshToken: 'user:1:r' }],
+      {
+        issuer: 'https://auth.example',
+        clientId: 'web-client',
+        fetch: (async (url: string | URL | Request) => {
+          const target = String(url);
+          if (target.endsWith('/token/revoke')) {
+            return new Response('Service Unavailable', { status: 503, headers: { 'X-Error-Expected': 'maintenance' } });
+          }
+          if (target.endsWith('/token/revoke/defer')) {
+            return new Response('Internal Server Error', { status: 500 });
+          }
+          throw new Error('Unexpected fetch ' + target);
+        }) as unknown as typeof fetch,
+        kv,
+        verifyAccessToken: async () => true,
+        now,
+      },
+    );
+    expect(failedDeferred).toBe(false);
+    expect(writes).toHaveLength(0);
+
+    // 3. Bare 503 WITHOUT X-Error-Expected: maintenance -> NOT treated as maintenance; still writes to KV locally
     calls.length = 0;
-    await revokeTokensOnSignOut(
+    const bare503 = await revokeTokensOnSignOut(
       [{ userId: 'usr_1', accessToken: token, refreshToken: 'user:1:r' }],
       {
         issuer: 'https://auth.example',
@@ -239,6 +264,7 @@ describe('web token revocation (#437, #762)', () => {
         now,
       },
     );
+    expect(bare503).toBe(true);
     expect(writes).toHaveLength(1);
     expect(await isWebTokenRevoked(token, 'usr_1', { kv, now })).toBe(true);
   });

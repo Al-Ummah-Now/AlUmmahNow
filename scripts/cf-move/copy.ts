@@ -487,13 +487,36 @@ export function kvKeyHash(name: string) {
   return createHash('sha256').update(name).digest('hex').slice(0, 12);
 }
 
+// Values are intentionally excluded so resuming avoids reading every KV value in the namespace;
+// key names, expirations, and canonicalized metadata still catch key-set and metadata changes.
 type KvCheckpoint = { sourceId: string; targetId: string; keys: number; fingerprint: string; verifiedAt: string };
 type KvBulkResult = { successful_key_count?: number; unsuccessful_keys?: string[] } | null | undefined;
 
+function compareCodePoints(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === undefined) return '';
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    return `[${value.map(item => (item === undefined || typeof item === 'function' || typeof item === 'symbol' ? 'null' : canonicalJson(item))).join(',')}]`;
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort(compareCodePoints);
+  const parts: string[] = [];
+  for (const key of keys) {
+    const v = record[key];
+    if (v === undefined || typeof v === 'function' || typeof v === 'symbol') continue;
+    parts.push(`${JSON.stringify(key)}:${canonicalJson(v)}`);
+  }
+  return `{${parts.join(',')}}`;
+}
+
 function kvListingFingerprint(wanted: Map<string, KvKey>) {
   const entries = [...wanted.values()]
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map(key => `${key.name}\0${key.expiration ?? ''}`)
+    .sort((a, b) => compareCodePoints(a.name, b.name))
+    .map(key => `${key.name}\0${key.expiration ?? ''}\0${canonicalJson(key.metadata)}`)
     .join('\n');
   return `${wanted.size}:${createHash('sha256').update(entries).digest('hex')}`;
 }
