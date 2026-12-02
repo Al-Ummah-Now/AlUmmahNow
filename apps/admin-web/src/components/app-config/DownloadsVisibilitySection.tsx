@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/components/AppLink';
 import {
   DOWNLOAD_ARTIFACT_KINDS_BY_PLATFORM,
   PUBLIC_DOWNLOAD_APPS,
