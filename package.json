@@ -49,7 +49,8 @@
       "@babel/core@<7.29.6": "^7.29.6",
       "uuid@>=13.0.0 <13.0.1": "^13.0.1",
       "adm-zip@<0.6.1": "^0.6.1",
-      "cross-spawn@<7.1.0": "^7.1.0"
+      "cross-spawn@<7.1.0": "^7.1.0",
+      "terser@<5.51.3": "^5.51.3"
     },
     "patchedDependencies": {
       "miniflare@4.20260706.0": "patches/miniflare@4.20260706.0.patch",
