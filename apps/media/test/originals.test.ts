@@ -92,4 +92,31 @@ describe('serving a kept original', () => {
 		const gap = { [originalManifestKey(g)]: JSON.stringify({ uploadId: 'up1', size: 12, parts: 1, completedAt: 'x' }), [originalPartKey(g, 'up1', 0)]: 'abcdefgh' };
 		assert.equal(await serveOriginal({ MEDIA_ORIGINALS: bucket(gap) as never }, g, null), null);
 	});
+	it('retries transient R2 10001/10043 errors on manifest, list, and part reads', async () => {
+		const v = '4b3c2a1e-1111-2222-3333-444455556666';
+		const store: Record<string, string> = {
+			[originalManifestKey(v)]: JSON.stringify({ uploadId: 'up1', size: 6, parts: 1, completedAt: 'x' }),
+			[originalPartKey(v, 'up1', 0)]: 'hello!',
+		};
+		const inner = bucket(store);
+		const seen: Record<string, number> = {};
+		const flaky = {
+			async get(key: string, opts?: { range?: { offset: number; length: number } }) {
+				seen[key] = (seen[key] ?? 0) + 1;
+				if (seen[key] === 1) throw new Error('get: We encountered an internal error. Please try again. (10001)');
+				return inner.get(key, opts);
+			},
+			async list(o: { prefix: string }) {
+				seen.list = (seen.list ?? 0) + 1;
+				if (seen.list === 1) throw new Error('list: We encountered an internal error. Please try again. (10043)');
+				return inner.list(o);
+			},
+		};
+		const res = await serveOriginal({ MEDIA_ORIGINALS: flaky as never }, v, 'bytes=0-5');
+		assert.equal(res!.status, 206);
+		assert.equal(await res!.text(), 'hello!');
+		assert.equal(seen[originalManifestKey(v)], 2);
+		assert.equal(seen.list, 2);
+		assert.equal(seen[originalPartKey(v, 'up1', 0)], 2);
+	});
 });

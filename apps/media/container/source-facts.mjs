@@ -67,3 +67,10 @@ export class SourceFacts {
 		return { bytes, container: containerKind(this.#head), zeroStartPercent: zeroPercent(this.#head), zeroEndPercent: zeroPercent(this.#tail.subarray(0, Math.min(this.#bytes, EDGE))), sha256: this.#hash.digest('hex') };
 	}
 }
+
+/** Classify a missing video stream from ffprobe: confirmed audio-only fails at once; empty or zeroed reads retry. */
+export function noVideoStreamError(json, sourceFacts) {
+	const hasAudio = (json?.streams || []).some((s) => s.codec_type === 'audio');
+	const halfWritten = Boolean(sourceFacts && (sourceFacts.container === 'zeros' || sourceFacts.zeroStartPercent >= 50 || sourceFacts.zeroEndPercent >= 50));
+	return Object.assign(new Error('no_video_stream'), { fatal: hasAudio && !halfWritten });
+}

@@ -530,10 +530,18 @@ export function failureDetails(ev: Pick<TranscodeJobEvent, 'videoId' | 'jobId' |
 	const err = scrubMediaText(ev.error ?? 'failed', 200);
 	const stage = f ? STAGE_LABELS[f.stage] ?? f.stage : 'unknown stage';
 	const secs = f ? Math.round(f.elapsedMs / 1000) : null;
-	const cause = err === 'container_stopped' && f?.stopReason ? `${err} (${f.stopReason})` : err;
+	const facts = sanitizeSourceFacts(ev.sourceFacts);
+	const verdict = facts ? sourceVerdict(facts) : null;
+	const noVideoCause = transcodeErrorReason(err) === 'no_video_stream' && verdict && verdict !== 'has_video'
+		? verdict === 'audio_only'
+			? 'audio-only source (no video stream)'
+			: verdict === 'half_written'
+				? 'incomplete source (mostly zeros, no video stream)'
+				: 'unreadable source (no video stream)'
+		: null;
+	const cause = err === 'container_stopped' && f?.stopReason ? `${err} (${f.stopReason})` : (noVideoCause ?? err);
 	const summary = `Failed while ${stage}${f?.stageDetail ? ` (${f.stageDetail})` : ''}: ${cause} (attempt ${f?.attempt ?? ev.attempt}${secs !== null ? `, after ${secs} s` : ''})`;
 	const mb = f?.source?.bytes !== undefined ? `${(f.source.bytes / 1048576).toFixed(1)} MB` : 'unknown size';
-	const facts = sanitizeSourceFacts(ev.sourceFacts);
 	const lines = [
 		`stage: ${f?.stage ?? 'unknown'}${f?.stageDetail ? ` (${f.stageDetail})` : ''}`,
 		`error: ${err}`,
@@ -778,8 +786,8 @@ export async function applyJobEvent(
 						const bunny = v.media?.providers.bunny;
 						if (bunny) Object.assign(bunny, { status: 'failed', error: SOURCE_CHANGED });
 					}
-				} else if (r2DecidesState(v) && !r2.previous && v.uploadStatus !== 'ready' && (v.uploadStatus !== 'failed' || v.processingIssue?.kind === 'encode_failed' || v.processingIssue?.kind === 'stalled')) {
-					// A retry that failed again: why it failed now (the uploader was told already)
+				} else if (r2DecidesState(v) && !r2.previous && v.uploadStatus !== 'ready' && (v.uploadStatus !== 'failed' || !isSourceChangedError(v.processingIssue?.code))) {
+					// A retry that failed again (without a prior source_changed guard): update why it failed now so Studio and admin agree
 					if (v.uploadStatus !== 'failed') transition = 'failed';
 					v.uploadStatus = 'failed';
 					v.processingIssue = { kind: 'encode_failed', reason: 'The video could not be processed', at: ev.at, ...issueCodeOf(ev) };
@@ -856,13 +864,15 @@ export async function applyJobEvent(
 		const failure = ev.failure ? sanitizeFailure(ev.failure) : undefined;
 		const details = failureDetails(ev, failure);
 		const changed = isSourceChangedError(saved.r2?.error);
+		const audioOnly = issueCodeOf(ev).code === 'audio_only';
 		reportNeedsAction('api-videos', env, ctx, {
 			key: needsActionKey(ev.videoId),
 			source: 'processing',
 			title: changed
 				? `${SOURCE_CHANGED_REASON}: ${(saved as SoleCopyVideo).uploadStatus === 'failed' ? 'import it again' : 'the copy that plays is kept'}`
-				: saved.r2?.previous ? 'R2 re-encode failed (the previous copy is kept)'
-					: r2DecidesState(saved as SoleCopyVideo) ? 'Video processing failed (R2 is its only copy)' : 'R2 transcode failed (Bunny unaffected)',
+				: saved.r2?.previous
+					? (audioOnly ? 'R2 replacement is audio-only (the previous copy is kept)' : 'R2 re-encode failed (the previous copy is kept)')
+					: r2DecidesState(saved as SoleCopyVideo) ? 'Video processing failed (R2 is its only copy)' : (audioOnly ? 'R2 upload is audio-only (Bunny unaffected)' : 'R2 transcode failed (Bunny unaffected)'),
 			message: details.summary,
 			// The Errors page shows this as the item's details (expandable)
 			error: details.error,

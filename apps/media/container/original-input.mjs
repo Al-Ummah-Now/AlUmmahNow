@@ -9,7 +9,7 @@ const originalUrl = 'http://source.internal/original';
 const rangeBytes = 64 * 1024 * 1024;
 
 /** Stream slices of a known, immutable original. If a slice drops, resume at the last byte yielded. */
-export async function* originalBytes({ size, uploadId }, start = 0, end = size - 1, { fetchRange = fetch, signal } = {}) {
+export async function* originalBytes({ size, uploadId }, start = 0, end = size - 1, { fetchRange = fetch, signal, backoffMs, onError } = {}) {
 	let offset = start;
 	let failures = 0;
 	while (offset <= end) {
@@ -28,14 +28,19 @@ export async function* originalBytes({ size, uploadId }, start = 0, end = size -
 			if (offset !== last + 1) throw new Error('Original range ended early');
 			failures = 0;
 		} catch (error) {
-			if (signal?.aborted || ++failures >= 5) throw error;
-			await setTimeout(1000 * 2 ** (failures - 1), undefined, { signal });
+			if (signal?.aborted) throw error;
+			if (++failures >= 5) {
+				onError?.(error);
+				throw error;
+			}
+			await setTimeout(backoffMs ?? 1000 * 2 ** (failures - 1), undefined, { signal });
 		}
 	}
 }
 
 export async function openOriginalInput(original, options) {
 	const { size } = original;
+	let readError = null;
 	const server = createServer(async (req, res) => {
 		if (req.url !== '/source' || (req.method !== 'GET' && req.method !== 'HEAD')) {
 			res.writeHead(404).end();
@@ -62,7 +67,7 @@ export async function openOriginalInput(original, options) {
 		const abort = new globalThis.AbortController();
 		res.once('close', () => abort.abort());
 		try {
-			await pipeline(Readable.from(originalBytes(original, start, end, { ...options, signal: abort.signal })), res);
+			await pipeline(Readable.from(originalBytes(original, start, end, { ...options, signal: abort.signal, onError: (error) => { readError = error; } })), res);
 		} catch (error) {
 			res.destroy(error);
 		}
@@ -73,6 +78,7 @@ export async function openOriginalInput(original, options) {
 	});
 	return {
 		url: `http://127.0.0.1:${server.address().port}/source`,
+		hadReadError: () => readError,
 		close() {
 			server.close();
 			server.closeAllConnections();

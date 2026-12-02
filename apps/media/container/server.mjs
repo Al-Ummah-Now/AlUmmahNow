@@ -27,7 +27,7 @@ import { pipeline } from 'node:stream/promises';
 import { openOriginalInput, originalBytes } from './original-input.mjs';
 import { colourOf, colourPlan, cubeText, hasHdrData, toSdrFilters } from './colour.mjs';
 import { bandwidthOf, displaySize, ffmpegArgs, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, stillsArgs, stillWithFallbacks } from './ladder.mjs';
-import { SourceFacts, sourceChanged, streamFacts } from './source-facts.mjs';
+import { noVideoStreamError, SourceFacts, sourceChanged, streamFacts } from './source-facts.mjs';
 import { RungTracker, uploadByPlan, uploadPlan } from './rungs.mjs';
 import { ENVELOPE_RATE, MATCH_FRAME_SIZE, avcCodec, contentMatches, envelope, frameDistance, masterPlaylist, matchFilters, matchTimes, mediaPlaylist, parseMediaPlaylist, stagedPathAllowed, verifyRenditions } from './prebuilt.mjs';
 import { audioFailure, audioStreams, folderUploadOrder, masterVariants, normaliseArgs, packageMaster, splitRungArgs, TRACK_FILE, trackHlsArgs } from './audio.mjs';
@@ -123,7 +123,11 @@ async function download(dest, url = 'http://source.internal/src', reader = null)
 						sourceBytesSoFar = offset;
 						yield bytes;
 					}
-					if (whole) total = offset;
+					if (whole) {
+						const len = Number(res.headers.get('content-length'));
+						if (Number.isFinite(len) && len > 0 && offset !== len) throw new Error('source stream ended early');
+						total = offset;
+					}
 					if (bounded && offset !== Number(range[2]) + 1) throw new Error('source range ended early');
 					break;
 				} catch (error) {
@@ -142,7 +146,14 @@ async function download(dest, url = 'http://source.internal/src', reader = null)
 
 /** Originals large enough to compete with the outputs for the container's 20 GB of disk. */
 async function largeOriginal() {
-	const res = await retrying('source probe', () => fetch('http://source.internal/src', { headers: { range: 'bytes=0-0' } }));
+	const res = await retrying('source probe', async () => {
+		const r = await fetch('http://source.internal/src', { headers: { range: 'bytes=0-0' } });
+		if (r.status >= 500) {
+			await r.body?.cancel();
+			throw new Error(`source HTTP ${r.status}`);
+		}
+		return r;
+	});
 	await res.body?.cancel();
 	const size = Number(/^bytes 0-0\/(\d+)$/.exec(res.headers.get('content-range') || '')?.[1]);
 	const uploadId = res.headers.get('x-original-upload');
@@ -259,11 +270,21 @@ async function extractReview(job, src, info) {
 	}
 }
 
-async function probe(file) {
-	const json = JSON.parse(await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', file]));
+async function probe(file, { remoteReadFailed } = {}) {
+	let raw;
+	try {
+		raw = await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', file]);
+	} catch (error) {
+		const readErr = remoteReadFailed?.();
+		if (readErr) throw new Error(`source_read_failed: ${errorReason(readErr)}`);
+		throw error;
+	}
+	const readErr = remoteReadFailed?.();
+	if (readErr) throw new Error(`source_read_failed: ${errorReason(readErr)}`);
+	const json = JSON.parse(raw);
 	if (sourceFacts) sourceFacts = { ...sourceFacts, ...streamFacts(json) };
 	const v = (json.streams || []).find((s) => s.codec_type === 'video' && !(s.disposition && s.disposition.attached_pic));
-	if (!v) throw Object.assign(new Error('no_video_stream'), { fatal: true });
+	if (!v) throw noVideoStreamError(json, sourceFacts);
 	const rotation = Number(v.tags?.rotate ?? (v.side_data_list || []).find((d) => d.rotation !== undefined)?.rotation ?? 0);
 	const [num, den] = String(v.avg_frame_rate || v.r_frame_rate || '0/1').split('/').map(Number);
 	const size = displaySize({ width: v.width, height: v.height, rotation });
@@ -539,7 +560,7 @@ async function runJob(job) {
 			const original = await largeOriginal();
 			if (!original) return null;
 			remote = await openOriginalInput(original);
-			return { ...original, url: remote.url };
+			return { ...original, url: remote.url, hadReadError: remote.hadReadError };
 		});
 	} finally {
 		remote?.close();
@@ -573,7 +594,7 @@ async function runTranscode(job, openRemote) {
 	if (sourceChanged(job.sha256, sourceFile, sourceFacts.sha256)) throw Object.assign(new Error('source_changed'), { fatal: true });
 	const tDownload = Date.now();
 	setStage('probe');
-	const info = await probe(src);
+	const info = await probe(src, { remoteReadFailed: remote?.hadReadError });
 	const rungs = ladderFor(info);
 	log('probed', { info, rungs: rungs.map((r) => r.name) });
 	// Everything published is SDR BT.709 (colour.mjs); a source we cannot show right is refused, not published wrong

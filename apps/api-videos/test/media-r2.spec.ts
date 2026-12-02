@@ -1130,11 +1130,50 @@ describe('failure details', () => {
 		const { failureDetails } = await import('../src/lib/media/r2-delivery');
 		const about = (f: object) => failureDetails({ videoId: ID, jobId: 'j', attempt: 1, error: 'no_video_stream', sourceFacts: { ...AUDIO, ...f } as never }, undefined);
 		const d = about({});
+		assert.match(d.summary, /audio-only source \(no video stream\)/);
 		assert.match(d.error.stack!, /source is: audio_only; mov,mp4,m4a: audio aac, cover mjpeg; 812 s; zeros 1\.2% at the start, 0% at the end/);
 		assert.ok(!JSON.stringify([d.summary, d.error.stack, d.extra]).includes(SHA));
 		assert.ok(Object.keys(d.extra).length <= 12, 'Errors page keeps at most 12 extra keys');
-		assert.match(about({ zeroEndPercent: 100 }).error.stack!, /source is: half_written/);
-		assert.match(about({ streams: undefined, format: undefined, container: 'unknown' }).error.stack!, /source is: unreadable; unknown: not readable by ffprobe/);
+		const half = about({ zeroEndPercent: 100 });
+		assert.match(half.summary, /incomplete source \(mostly zeros, no video stream\)/);
+		assert.match(half.error.stack!, /source is: half_written/);
+		const bad = about({ streams: undefined, format: undefined, container: 'unknown' });
+		assert.match(bad.summary, /unreadable source \(no video stream\)/);
+		assert.match(bad.error.stack!, /source is: unreadable; unknown: not readable by ffprobe/);
+	});
+
+	it('updates processingIssue to audio_only and resolves admin item when a non-source-changed failed video retries and proves audio-only', async () => {
+		const bodies: any[] = [];
+		const real = globalThis.fetch;
+		globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+			if (init?.body) bodies.push(JSON.parse(String(init.body)));
+			return new Response('{}');
+		}) as typeof fetch;
+		try {
+			const { env, raw, videos } = setup({
+				uploadStatus: 'failed',
+				processingIssue: { kind: 'needs_reupload', reason: 'Old reason', at: '2026-11-30T00:00:00.000Z' },
+				media: { providers: { r2: { ref: ID, status: 'failed' } } },
+			});
+			Object.assign(env, { ERRORS_INGEST_URL: 'https://errors.example.com/ingest', INTERNAL_API_KEY: 'k' });
+			await enqueueTranscode(env, ID, 'retry', { force: true });
+			const waits: Promise<unknown>[] = [];
+			const ctx = { waitUntil: (p: Promise<unknown>) => void waits.push(p) } as never;
+			await applyJobEvent(env, ctx, ev(raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage, {
+				type: 'failed',
+				error: 'no_video_stream',
+				final: true,
+				sourceFacts: { ...AUDIO, streams: [...AUDIO.streams] },
+			} as never));
+			await Promise.all(waits);
+			const v = videos.read(ID);
+			assert.equal(v.uploadStatus, 'failed');
+			assert.deepEqual([v.processingIssue.kind, v.processingIssue.code], ['encode_failed', 'audio_only']);
+			assert.equal(bodies.flatMap((b) => b.events ?? []).length, 0);
+			assert.deepEqual(bodies.flatMap((b) => b.resolved ?? []), [{ key: `media-transcode:${ID}` }]);
+		} finally {
+			globalThis.fetch = real;
+		}
 	});
 });
 
