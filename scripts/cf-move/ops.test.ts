@@ -217,8 +217,6 @@ test('freeze and thaw disable, cancel queued runs, and restore GitHub-scheduled 
       {id: 104, path: '.github/workflows/cleanup-pr-previews.yml', state: 'active'},
       {id: 105, path: '.github/workflows/secrets-check.yml', state: 'active'},
     ];
-    const authWorkflows = [{id: 201, path: '.github/workflows/secrets-check.yml', state: 'active'}];
-    const uiWorkflows = [{id: 301, path: '.github/workflows/dev-registry.yml', state: 'active'}];
     const disabledCalls: string[] = [];
     const enabledCalls: string[] = [];
     const cancelledCalls: string[] = [];
@@ -239,9 +237,8 @@ test('freeze and thaw disable, cancel queued runs, and restore GitHub-scheduled 
         return '';
       }
       if (endpoint.includes('/actions/workflows?')) {
-        if (endpoint.includes('/AlUmmahNow/')) return JSON.stringify({workflows: qaWorkflows});
-        if (endpoint.includes('/AlUmmahNowAuth/')) return JSON.stringify({workflows: authWorkflows});
-        if (endpoint.includes('/AlUmmahNowUI/')) return JSON.stringify({workflows: uiWorkflows});
+        assert.match(endpoint, /^repos\/Al-Ummah-Now\/AlUmmahNow\//, 'never touches cross-repo scheduled workflows');
+        return JSON.stringify({workflows: qaWorkflows});
       }
       if (endpoint.includes('/runs?')) {
         if (endpoint.includes('/101/runs')) {
@@ -277,7 +274,7 @@ test('freeze and thaw disable, cancel queued runs, and restore GitHub-scheduled 
       'repos/Al-Ummah-Now/AlUmmahNow/actions/runs/1000/cancel',
     ]);
     assert.equal(sweepPolls, 2, 'cancels queued/running runs and waits until they complete');
-    assert.equal(disabledCalls.length, 6, 'skips already-disabled qa-cleanup.yml');
+    assert.equal(disabledCalls.length, 4, 'skips already-disabled qa-cleanup.yml and never calls other repos');
 
     const thawEffects: string[] = [];
     await thaw(cf, [entry], {
@@ -289,7 +286,7 @@ test('freeze and thaw disable, cancel queued runs, and restore GitHub-scheduled 
       },
     });
     assert.deepEqual(thawEffects, ['deactivate', 'verify-off', 'restore-workflows'], 'turns off maintenance before restoring scheduled workflows');
-    assert.equal(enabledCalls.length, 6, 'restores only the workflows freeze disabled');
+    assert.equal(enabledCalls.length, 4, 'restores only the workflows freeze disabled');
 
     // Verify gh error messages name GitHub operations + workflow path rather than "Auth GitHub"
     await assert.rejects(
@@ -306,6 +303,10 @@ test('freeze and thaw disable, cancel queued runs, and restore GitHub-scheduled 
 
 test('every mutating scheduled workflow in AlUmmahNow is registered for freeze', () => {
   const safeReadOnlyOrLocal = new Set(['local-e2e.yml', 'prod-errors-routine.yml', 'seo-crawl.yml']);
+  assert.ok(
+    scheduledWorkflowInventory.every(item => item.repo === 'Al-Ummah-Now/AlUmmahNow'),
+    'scheduledWorkflowInventory stays scoped to AlUmmahNow so freeze/thaw needs no cross-repo actions:write token',
+  );
   const dir = join(import.meta.dirname, '..', '..', '.github', 'workflows');
   const registered = new Set(
     scheduledWorkflowInventory
@@ -322,6 +323,14 @@ test('every mutating scheduled workflow in AlUmmahNow is registered for freeze',
       );
     }
   }
+});
+
+test('cf-move workflow grants actions:write only to the run job and falls back to github.token for GH_TOKEN', () => {
+  const text = readFileSync(join(import.meta.dirname, '..', '..', '.github', 'workflows', 'cf-move.yml'), 'utf8');
+  assert.match(text, /^permissions:\n  contents: read\n/m);
+  assert.match(text, /^  run:\n[\s\S]*?    permissions:\n      contents: read\n      actions: write\n/m);
+  const matches = text.match(/GH_TOKEN: \$\{\{ secrets\.CF_MOVE_GH_TOKEN \|\| github\.token \}\}/g) ?? [];
+  assert.equal(matches.length, 2, 'Run step and Cleanup step both fall back to github.token when CF_MOVE_GH_TOKEN is unset');
 });
 
 test('assertThawEligible requires frozen.json, freezing.json, or cutover.json and cleanupInterruptedFreezes thaws all marked envs', async () => {

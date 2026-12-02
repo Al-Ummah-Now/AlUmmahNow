@@ -155,7 +155,7 @@ export async function flushCounters(source: Cloudflare, inventory: Inventory, ke
 const authRepo = 'Al-Ummah-Now/AlUmmahNowAuth';
 type Gh = (args: string[]) => string;
 const gh: Gh = args => {
-  if (!process.env.GH_TOKEN) throw new Error('Configure CF_MOVE_GH_TOKEN for GitHub operations');
+  if (!process.env.GH_TOKEN) throw new Error('Configure GH_TOKEN or CF_MOVE_GH_TOKEN for GitHub operations');
   try {
     return execFileSync('gh', args, {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim();
   } catch {
@@ -202,8 +202,9 @@ export const reviewedAuthRelease = () =>
 export type ScheduledWorkflow = { repo: string; path: string; envs: readonly Environment[] };
 
 /**
- * GitHub-scheduled workflows that touch a frozen environment or the source Cloudflare account.
- * Disabled at freeze and re-enabled at thaw (or resume-target in a cutover).
+ * GitHub-scheduled workflows in this repository that touch a frozen environment or the source Cloudflare account.
+ * Disabled at freeze and re-enabled at thaw (or resume-target in a cutover). Scheduled workflows in
+ * AlUmmahNowAuth and AlUmmahNowUI check the environment's public maintenance flag and skip on their own.
  */
 export const scheduledWorkflowInventory: readonly ScheduledWorkflow[] = [
   {repo: 'Al-Ummah-Now/AlUmmahNow', path: '.github/workflows/e2e-run-users-sweep.yml', envs: ['qa', 'prod']},
@@ -212,8 +213,6 @@ export const scheduledWorkflowInventory: readonly ScheduledWorkflow[] = [
   {repo: 'Al-Ummah-Now/AlUmmahNow', path: '.github/workflows/cleanup-pr-previews.yml', envs: ['qa', 'stage', 'prod']},
   {repo: 'Al-Ummah-Now/AlUmmahNow', path: '.github/workflows/prod-test-data.yml', envs: ['prod']},
   {repo: 'Al-Ummah-Now/AlUmmahNow', path: '.github/workflows/secrets-check.yml', envs: ['qa', 'stage', 'prod']},
-  {repo: 'Al-Ummah-Now/AlUmmahNowAuth', path: '.github/workflows/secrets-check.yml', envs: ['qa', 'stage', 'prod']},
-  {repo: 'Al-Ummah-Now/AlUmmahNowUI', path: '.github/workflows/dev-registry.yml', envs: ['qa', 'stage', 'prod']},
 ];
 
 export function scheduledWorkflowsFor(envs: readonly Environment[]) {

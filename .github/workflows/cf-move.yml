@@ -116,6 +116,9 @@ jobs:
         (!inputs.dry_run && inputs.step != 'retire' && inputs.confirm == format('APPLY {0} {1}', inputs.step, inputs.env)) ||
         (!inputs.dry_run && inputs.step == 'retire' && inputs.confirm == format('RETIRE retire {0}', inputs.env)))
     environment: cloudflare-account-move
+    permissions:
+      contents: read
+      actions: write
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
@@ -201,7 +204,7 @@ jobs:
           CF_MOVE_SOURCE_R2_SECRET: ${{ secrets.CF_MOVE_SOURCE_R2_SECRET }}
           CF_MOVE_TARGET_R2_KEY: ${{ secrets.CF_MOVE_TARGET_R2_KEY }}
           CF_MOVE_TARGET_R2_SECRET: ${{ secrets.CF_MOVE_TARGET_R2_SECRET }}
-          GH_TOKEN: ${{ secrets.CF_MOVE_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.CF_MOVE_GH_TOKEN || github.token }}
           CF_MOVE_AUTH_CONFIG_PR: ${{ vars.CF_MOVE_AUTH_CONFIG_PR }}
           CF_MOVE_AUTH_CONFIG_HEAD: ${{ vars.CF_MOVE_AUTH_CONFIG_HEAD }}
           CF_MOVE_GH_ORG_ADMIN_TOKEN: ${{ secrets.CF_MOVE_GH_ORG_ADMIN_TOKEN }}
@@ -241,7 +244,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
           CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
-          GH_TOKEN: ${{ secrets.CF_MOVE_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.CF_MOVE_GH_TOKEN || github.token }}
         run: |
           set -euo pipefail
           if [[ ! -f "$CF_MOVE_STATE_DIR/secrets-relay/pending.json" && ! -f "$CF_MOVE_STATE_DIR/qa/rehearsal-active.json" ]] &&
