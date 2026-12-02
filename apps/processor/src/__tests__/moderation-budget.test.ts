@@ -9,7 +9,7 @@
 import { createLogger } from '@al-ummah/logger';
 import type { ModerationScanPayload } from '@al-ummah/shared-types';
 import { handleModerationScan } from '../moderation/consumer';
-import { estimateScanNeurons } from '../moderation/budget';
+import { estimateScanNeurons, isBudgetSpent, reserveBudget } from '../moderation/budget';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
 
 const logger = createLogger('processor-test', { logLevel: 'error' });
@@ -78,5 +78,14 @@ describe('AI budget reservations', () => {
     env.AI.run = jest.fn(async () => { throw new Error('3040: capacity'); });
     await handleModerationScan(payload(1), env, logger, { lastAttempt: false, now: NOW });
     expect(reserved(db)).toBe(0);
+  });
+
+  it('does zero D1 writes when the day cap is already reached', async () => {
+    const { db } = setup(10);
+    db.raw.prepare("INSERT INTO ai_budget_daily (day, feature, reserved) VALUES ('2026-11-08', 'captions', 10)").run();
+    const batchSpy = jest.spyOn(db, 'batch');
+    expect(await isBudgetSpent(db, 10, NOW, 'captions')).toBe(true);
+    expect(await reserveBudget(db, 10, 5, NOW, 'captions')).toBe(false);
+    expect(batchSpy).not.toHaveBeenCalled();
   });
 });

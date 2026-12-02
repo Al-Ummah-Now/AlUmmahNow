@@ -385,9 +385,12 @@ export async function ingestErrorEvents(db: D1Database, events: ErrorEventInput[
       }
     }
 
-    // Sample: always for what a user saw, for a new group's first ones, then sampled; never above the per-minute cap
-    const groupMinute = await bumpRate(db, `grp:${gid}:${minuteOf(now)}`, new Date(now.getTime() + 120_000));
-    const keep = groupMinute <= ERROR_RATE_LIMITS.perGroupMinute && (e.shown || group.samples < ERROR_SAMPLE_LIMITS.alwaysKeep || random() < ERROR_SAMPLE_LIMITS.sampleRate);
+    // Sample: always for what a user saw, for a new group's first ones, then sampled; never above the per-minute cap.
+    // Check sampling before bumping error_rate so unsampled background repeats don't write error_rate rows.
+    const wantSample = e.shown || group.samples < ERROR_SAMPLE_LIMITS.alwaysKeep || random() < ERROR_SAMPLE_LIMITS.sampleRate;
+    const keep =
+      wantSample &&
+      (await bumpRate(db, `grp:${gid}:${minuteOf(now)}`, new Date(now.getTime() + 120_000))) <= ERROR_RATE_LIMITS.perGroupMinute;
     if (keep) {
       const eventId = id('ev');
       const symbolicated = mapped ? formatSymbolicated(e, mapped) : null;
@@ -1382,19 +1385,20 @@ async function deleteGroups(db: D1Database, ids: string[]): Promise<void> {
 export async function pruneErrorData(db: D1Database, now: Date, days = ERROR_RETENTION_DAYS): Promise<{ events: number; groups: number }> {
   const cutoff = new Date(now.getTime() - days * 86400_000).toISOString();
   const results = await db.batch([
-    // Prune linked diagnostics together with their same-app error_refs
+    // Prune expired diagnostics by created_at (idx_error_diagnostics_created), then any linked to pruned error_refs (idx_error_refs_created)
+    db.prepare('DELETE FROM error_diagnostics WHERE created_at < ?').bind(cutoff),
     db
       .prepare(
         `DELETE FROM error_diagnostics
-         WHERE created_at < ?
-            OR EXISTS (
-              SELECT 1 FROM error_refs r
-              JOIN error_groups g ON g.id = r.group_id
-              WHERE r.ref = error_diagnostics.ref
-                AND g.app = error_diagnostics.app
-                AND (r.user_id IS NULL OR error_diagnostics.user_id IS NULL OR error_diagnostics.user_id = r.user_id)
-                AND r.created_at < ?
-            )`,
+         WHERE ref IN (SELECT r.ref FROM error_refs r WHERE r.created_at < ?)
+           AND EXISTS (
+             SELECT 1 FROM error_refs r
+             JOIN error_groups g ON g.id = r.group_id
+             WHERE r.ref = error_diagnostics.ref
+               AND g.app = error_diagnostics.app
+               AND (r.user_id IS NULL OR error_diagnostics.user_id IS NULL OR error_diagnostics.user_id = r.user_id)
+               AND r.created_at < ?
+           )`,
       )
       .bind(cutoff, cutoff),
     db.prepare('DELETE FROM error_events WHERE received_at < ?').bind(cutoff),
@@ -1410,5 +1414,5 @@ export async function pruneErrorData(db: D1Database, now: Date, days = ERROR_RET
     .all<{ id: string }>();
   const ids = (stale.results ?? []).map((r) => r.id);
   await deleteGroups(db, ids);
-  return { events: (results[1] as { meta?: { changes?: number } }).meta?.changes ?? 0, groups: ids.length };
+  return { events: (results[2] as { meta?: { changes?: number } }).meta?.changes ?? 0, groups: ids.length };
 }
