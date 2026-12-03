@@ -79,7 +79,7 @@ export function VideoProcessingState({ video, isOwner, onReady }: Props) {
         ? t.video.processingFailedOwnerDescription
         : t.video.processingFailedDescription
       : unavailable
-        ? t.video.processingFailedDescription
+        ? (t.video.videoUnavailableDescription ?? t.video.processingFailedDescription)
         : t.video.processingDescription;
 
   return (

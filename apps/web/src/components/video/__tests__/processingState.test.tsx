@@ -151,6 +151,9 @@ describe('VideoProcessingState', () => {
     expect(el).toHaveAttribute('data-portrait', 'true');
     expect(el).toHaveAttribute('dir', 'rtl');
     expect(screen.getByRole('status')).toHaveTextContent(AR_TRANSLATIONS.video.videoUnavailableTitle);
+    // The body adds what the viewer can do, never the heading again
+    expect(screen.getByText(AR_TRANSLATIONS.video.videoUnavailableDescription)).toBeInTheDocument();
+    expect(screen.queryByText(AR_TRANSLATIONS.video.processingFailedDescription)).toBeNull();
     expect(screen.queryByTestId('video-processing-reupload')).toBeNull();
     expect(fetchVideoById).not.toHaveBeenCalled();
   });
