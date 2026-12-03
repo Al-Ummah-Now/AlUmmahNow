@@ -37,6 +37,7 @@ import { publishAdminLive } from '@al-ummah/shared-types';
 import { dispatchPush, enqueuePush } from './push/dispatch';
 import { resolvePushProviders, type PushProviders } from './push/provider';
 import { shortLinkIncrements, visitIncrements } from './lib/site-visits';
+import { isValidEnvelope } from './lib/envelope';
 
 /** Tombstone replacing a user id after GDPR erasure (matches api-videos lib/privacy/user-data.ts). */
 export const DELETED_USER_ID = 'deleted-user';
@@ -155,15 +156,7 @@ export class MessageProcessor {
   }
 
   private validateMessage(message: AlUmmahMessage): boolean {
-    return Boolean(message &&
-      typeof message.id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/.test(message.id) &&
-      !message.id.includes('::') &&
-      Number.isSafeInteger(message.type) &&
-      (typeof message.timestamp === 'number' || (typeof message.timestamp === 'string' && message.timestamp.length <= 40)) &&
-      Number.isFinite(new Date(message.timestamp).getTime()) &&
-      message.payload && typeof message.payload === 'object' && !Array.isArray(message.payload) &&
-      (message.retryCount === undefined || (Number.isSafeInteger(message.retryCount) && message.retryCount >= 0))
-    );
+    return isValidEnvelope(message);
   }
 
   private async processByType(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {

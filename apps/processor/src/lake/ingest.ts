@@ -15,6 +15,7 @@ import { LAKE_MESSAGE_TYPES, lakeEventsOf, type LakeEvent, type LakeMessage } fr
 import { hashViewer } from './viewer-keys';
 import { writeLakeObject } from './writer';
 import type { MessageType } from '@al-ummah/shared-types';
+import { isValidEnvelope } from '../lib/envelope';
 
 /** Deliveries a message is held back for while the lake cannot be written (main queue max_retries is 3). */
 export const LAKE_HOLD_ATTEMPTS = 2;
@@ -58,6 +59,9 @@ export async function ingestBatchToLake<M extends LakeQueueMessage>(
 	try {
 		for (const message of messages) {
 			if (!LAKE_MESSAGE_TYPES.has(message.body?.type as MessageType)) continue;
+			// MessageProcessor dead-letters these without counting them: the lake must not keep them either
+			if (!isValidEnvelope(message.body)) continue;
+			// A day whose key is gone (past the keep window) gives null: that view is kept unranked; a storage fault throws
 			const own = await lakeEventsOf(message.body, receivedAt, (viewer, day) => hashViewer(bucket, viewer, day, now));
 			events.push(...own);
 		}
@@ -70,7 +74,7 @@ export async function ingestBatchToLake<M extends LakeQueueMessage>(
 	}
 
 	// Every analytics message is held (or let through on its last attempts): which ones carried events is unknown after a failure
-	const candidates = messages.filter((m) => LAKE_MESSAGE_TYPES.has(m.body?.type as MessageType));
+	const candidates = messages.filter((m) => LAKE_MESSAGE_TYPES.has(m.body?.type as MessageType) && isValidEnvelope(m.body));
 	const held: string[] = [];
 	const heldSet = new Set<M>();
 	let unwritten = 0;

@@ -3,14 +3,19 @@
  *
  * A rank-qualified view keeps only HMAC-SHA256(<that day's random key>, <viewer>) in the lake.
  * Each UTC day gets its own random 256-bit key, created by whichever isolate needs it first
- * (a create-only conditional put, so concurrent isolates agree on one key). Keys are deleted
- * once the day is final (D+3, when late events stop being accepted): after that, the stored
- * hashes can no longer be linked to a member or to another day.
+ * (a create-only conditional put, so concurrent isolates agree on one key).
+ *
+ * Retention (wiki AUN-ANALYTICS-LAKE §3): day D's key is used until the end of D+2 UTC and deleted
+ * by the first hourly purge from D+3 00:00 UTC, so it lives at most 72 hours plus one purge
+ * interval. A bucket lifecycle rule on keys/viewer/ (3 days) is the backstop when purges fail.
+ * A rank-qualified view that arrives after its day's key window is kept without a viewer key
+ * (it still counts as a view, it is just not rank-qualified). After the purge the stored hashes
+ * can no longer be linked to a member or to another day.
  */
 import type { LakeBucket } from './bucket';
 
 export const VIEWER_KEY_PREFIX = 'keys/viewer/';
-/** Days a key is kept after its day (events arrive up to 72 h late). */
+/** Day D's key is usable before D + this many days (00:00 UTC) and purged from then on. */
 export const VIEWER_KEY_KEEP_DAYS = 3;
 const DAY_MS = 86_400_000;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -41,12 +46,15 @@ async function loadKey(bucket: LakeBucket, day: string): Promise<CryptoKey> {
 	return crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
 }
 
-/** The day's HMAC key; refuses days already past the keep window (their key is gone on purpose). */
+/** True while day D's key may be used or created: before D+3 00:00 UTC (and the day is valid). */
+export function viewerKeyUsable(day: string, now = Date.now()): boolean {
+	return DAY.test(day) && now < Date.parse(`${day}T00:00:00Z`) + VIEWER_KEY_KEEP_DAYS * DAY_MS;
+}
+
+/** The day's HMAC key; refuses days past the keep window (their key is gone on purpose). */
 export function viewerKeyFor(bucket: LakeBucket, day: string, now = Date.now()): Promise<CryptoKey> {
 	if (!DAY.test(day)) return Promise.reject(new Error(`invalid day ${day}`));
-	if (Date.parse(`${day}T00:00:00Z`) < Math.floor(now / DAY_MS) * DAY_MS - VIEWER_KEY_KEEP_DAYS * DAY_MS) {
-		return Promise.reject(new Error(`viewer key ${day} is past its keep window`));
-	}
+	if (!viewerKeyUsable(day, now)) return Promise.reject(new Error(`viewer key ${day} is past its keep window`));
 	let pending = cache.get(day);
 	if (!pending) {
 		pending = loadKey(bucket, day);
@@ -56,8 +64,12 @@ export function viewerKeyFor(bucket: LakeBucket, day: string, now = Date.now()):
 	return pending;
 }
 
-/** 32 hex characters (128 bits) of HMAC-SHA256(day key, viewer). */
-export async function hashViewer(bucket: LakeBucket, viewer: string, day: string, now = Date.now()): Promise<string> {
+/**
+ * 32 hex characters (128 bits) of HMAC-SHA256(day key, viewer); null when the day is past its key
+ * window (an expected, per-event outcome). Storage faults throw.
+ */
+export async function hashViewer(bucket: LakeBucket, viewer: string, day: string, now = Date.now()): Promise<string | null> {
+	if (!viewerKeyUsable(day, now)) return null;
 	const key = await viewerKeyFor(bucket, day, now);
 	const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(viewer)));
 	return Array.from(mac.subarray(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -65,11 +77,10 @@ export async function hashViewer(bucket: LakeBucket, viewer: string, day: string
 
 /** Deletes the keys of days past the keep window. Returns the days deleted. */
 export async function purgeViewerKeys(bucket: LakeBucket, now = Date.now()): Promise<string[]> {
-	const oldest = Math.floor(now / DAY_MS) * DAY_MS - VIEWER_KEY_KEEP_DAYS * DAY_MS;
 	const listed = await bucket.list({ prefix: VIEWER_KEY_PREFIX, limit: 1000 });
 	const expired = listed.objects
 		.map((o) => o.key.slice(VIEWER_KEY_PREFIX.length))
-		.filter((day) => DAY.test(day) && Date.parse(`${day}T00:00:00Z`) < oldest);
+		.filter((day) => DAY.test(day) && !viewerKeyUsable(day, now));
 	if (expired.length) {
 		await bucket.delete(expired.map((day) => `${VIEWER_KEY_PREFIX}${day}`));
 		for (const day of expired) cache.delete(day);
