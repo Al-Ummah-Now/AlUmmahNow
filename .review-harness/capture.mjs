@@ -114,6 +114,19 @@ async function signUpAndIn(browser) {
 }
 
 // ---------- data the frames show ----------
+// Production hosts for the local stack's ports: frames never show localhost, e2e or QA hosts
+const PROD_HOST = { 3001: 'https://videos.alummahnow.net', 3091: 'https://admin.alummahnow.net', 3301: 'https://auth.alummahnow.net', 3302: 'https://profile.auth.alummahnow.net', 3303: 'https://admin.auth.alummahnow.net', 3401: 'https://www.alummahnow.net', 3402: 'https://cms.alummahnow.net' };
+function prodUri(uri) {
+  let u;
+  try { u = new URL(uri); } catch { return null; }
+  if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') {
+    const host = PROD_HOST[u.port];
+    return host ? host + u.pathname + u.search : null;
+  }
+  if (/(^|\.)(qa|stage|e2e)\./.test(u.hostname) || /e2e|example/.test(u.hostname)) return null;
+  return uri;
+}
+
 async function seed(browser, me) {
   // Videos admin: one legacy category with no Arabic name
   try {
@@ -158,9 +171,24 @@ async function seed(browser, me) {
     log('profile', bucket, put.status, JSON.stringify(mine).slice(0, 300));
   } catch (e) { failures.push(`seed profile: ${e.message}`); }
 
+  // CMS: sign in again now that the videos profile exists, so the CMS session carries the name
+  // (the CMS reads names from the videos profile at sign-in; /sso/login clears the old session first)
+  try {
+    const c = await browser.newContext({ storageState: me.state });
+    const p = await c.newPage();
+    await p.goto(`${CMS}/sso/login?return=%2F`).catch(() => {});
+    await passIssuer(p, (u) => u.port === '3402' && !u.pathname.startsWith('/sso'));
+    await p.waitForLoadState('networkidle').catch(() => {});
+    const header = (await p.locator('header').first().innerText().catch(() => '')).replace(/\s+/g, ' ');
+    log('cms re-sign-in', header.slice(0, 200));
+    if (!header.includes(ME.name)) failures.push(`cms name missing from the header: ${header.slice(0, 160)}`);
+    me.state = await c.storageState();
+    await c.close();
+  } catch (e) { failures.push(`cms re-sign-in: ${e.message}`); }
+
   // Auth: real-looking client names; most have Arabic, two are missing it
   try {
-    const rows = await sql('al-ummah-now-d1', `SELECT id, name, metadata FROM oauth_clients`);
+    const rows = await sql('al-ummah-now-d1', `SELECT id, name, metadata, redirect_uris FROM oauth_clients`);
     log('clients', JSON.stringify(rows.map((r) => [r.id, r.name, r.metadata])));
     const AR = {
       client_admin_dashboard: 'لوحة الإدارة', client_api_service: 'خدمة الواجهة البرمجية', client_mobile_app: '', client_web_app: 'تطبيق الويب',
@@ -175,7 +203,10 @@ async function seed(browser, me) {
     for (const r of rows) {
       const ar = AR[r.id] ?? '';
       const name = r.id === WEB_CLIENT ? 'Videos' : r.name;
-      await sql('al-ummah-now-d1', `UPDATE oauth_clients SET name='${esc(name)}', metadata=json_set(COALESCE(NULLIF(metadata, ''), '{}'), '$.name_ar', '${esc(ar)}') WHERE id='${esc(r.id)}'`).catch((e) => failures.push(`client ${r.id}: ${e.message}`));
+      let uris = [];
+      try { uris = JSON.parse(r.redirect_uris || '[]'); } catch {}
+      const real = [...new Set(uris.map(prodUri).filter(Boolean))];
+      await sql('al-ummah-now-d1', `UPDATE oauth_clients SET name='${esc(name)}', redirect_uris='${esc(JSON.stringify(real))}', metadata=json_set(COALESCE(NULLIF(metadata, ''), '{}'), '$.name_ar', '${esc(ar)}') WHERE id='${esc(r.id)}'`).catch((e) => failures.push(`client ${r.id}: ${e.message}`));
     }
   } catch (e) { failures.push(`seed clients: ${e.message}`); }
 
@@ -211,6 +242,20 @@ async function seed(browser, me) {
     const res = await page.request.post(`${CMS}/admin/api/timeline/videos`, { data: { kind: 'video', ref_id: vid.id, locale: 'all' }, headers: { origin: CMS } });
     log('timeline add', res.status(), (await res.text()).slice(0, 200));
     await sqlAny(['al-ummah-now-cms', 'cms'], `UPDATE timeline_entries SET title_override='Tafsir of Surat al-Kahf, part one' WHERE ref_id='${esc(vid.id)}'`);
+    // The local snapshot holds a signed CDN URL, which the CMS turns into a /thumb link only on an
+    // https site; give it the same image unsigned (the fake CDN serves this video's title card)
+    const thumb = String(vid.thumbnail_url ?? vid.thumbnailUrl ?? (JSON.stringify(vid).match(/https:\/\/vz-[^"]+?\.(?:jpg|webp)[^"]*/) ?? [''])[0]);
+    log('timeline thumb source', thumb.slice(0, 160));
+    let plain = '';
+    try { const t = new URL(thumb); t.search = ''; plain = /bcdn_token/.test(t.pathname) ? '' : t.toString(); } catch {}
+    if (!plain) throw new Error(`no usable thumbnail for ${vid.id}: ${thumb.slice(0, 120)}`);
+    for (let i = 0; i < 40; i++) {
+      const rows = await sqlAny(['al-ummah-now-cms', 'cms'], `SELECT snapshot FROM timeline_entries WHERE ref_id='${esc(vid.id)}'`);
+      if (rows[0]?.snapshot) break;
+      await page.waitForTimeout(500);
+    }
+    await sqlAny(['al-ummah-now-cms', 'cms'], `UPDATE timeline_entries SET snapshot=json_set(COALESCE(snapshot, '{}'), '$.thumbnail_url', '${esc(plain)}') WHERE ref_id='${esc(vid.id)}'`);
+    log('timeline thumb', plain, JSON.stringify(await sqlAny(['al-ummah-now-cms', 'cms'], `SELECT snapshot FROM timeline_entries WHERE ref_id='${esc(vid.id)}'`)).slice(0, 300));
   } catch (e) { failures.push(`seed timeline: ${e.message}`); }
   await ctx.close();
 }
