@@ -3334,6 +3334,7 @@ const en = {
       websocket: 'Live updates',
       'cost-monitor': 'Cost monitor',
       'short-links': 'Short links',
+      mcp: 'Agent connector (MCP)',
       auth: 'Sign-in service',
       status: 'Status page',
       tools: 'Al Ummah Now Tools',

@@ -316,6 +316,49 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@24.10.0)(@vitest/ui@4.1.12)(jsdom@26.1.0)(vite@7.3.8(@types/node@24.10.0)(jiti@2.6.1)(lightningcss@1.30.2)(terser@5.51.4)(tsx@4.20.6)(yaml@2.9.1))
 
+  apps/mcp:
+    dependencies:
+      '@al-ummah-now/openauth':
+        specifier: 1.2.4
+        version: 1.2.4(arctic@2.3.4)(hono@4.13.19)
+      '@al-ummah/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
+      '@al-ummah/logger':
+        specifier: workspace:*
+        version: link:../../packages/logger
+      '@al-ummah/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: ^4.20251106.1
+        version: 4.20251115.0
+      '@eslint/js':
+        specifier: ^9.39.1
+        version: 9.39.1
+      '@types/node':
+        specifier: ^20.0.0
+        version: 20.19.25
+      eslint:
+        specifier: 9.39.1
+        version: 9.39.1(jiti@2.6.1)
+      tsx:
+        specifier: ^4.20.6
+        version: 4.20.6
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      typescript-eslint:
+        specifier: ^8.46.4
+        version: 8.46.4(eslint@9.39.1(jiti@2.6.1))(typescript@5.9.3)
+      wrangler:
+        specifier: ^4.108.0
+        version: 4.108.0(@cloudflare/workers-types@4.20251115.0)(@types/node@20.19.25)
+
   apps/media:
     dependencies:
       '@al-ummah/shared-types':

@@ -212,6 +212,8 @@ export const NODES: NodeDef[] = [
   { id: 'media', unit: 'apps/media', globs: ['apps/media/**'] },
   { id: 'cost-monitor', unit: 'apps/cost-monitor', globs: ['apps/cost-monitor/**'] },
   { id: 'log-service', unit: 'apps/log-service', globs: ['apps/log-service/**'] },
+  // Remote MCP server for agents (wiki AUN-AGENTS §3.2); not on the local stack
+  { id: 'mcp', unit: 'apps/mcp', globs: ['apps/mcp/**'] },
   { id: 'shared-types', unit: 'packages/shared-types', globs: ['packages/shared-types/**'] },
   { id: 'logger', unit: 'packages/logger', globs: ['packages/logger/**'] },
   { id: 'theme-packages', unit: 'packages/theme-packages', globs: ['packages/theme-packages/**'] },
