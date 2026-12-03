@@ -66,6 +66,20 @@ export function __setVerifierForTests(issuer: string, verify: Verifier | null): 
 	cached = verify ? { issuer, verify } : null;
 }
 
+/**
+ * Who a token of this issuer names (signature and issuer checked), or null. For the /connect
+ * check's own token, whose audience the caller checks.
+ */
+export async function verifiedUserId(env: Pick<Env, 'OPENAUTH_ISSUER'>, token: string): Promise<string | null> {
+	try {
+		const verified = await verifierFor(env.OPENAUTH_ISSUER)(token);
+		return verified.ok ? verified.userId : null;
+	} catch (error) {
+		logger.warn('[MCP] Token verification failed', { error: error instanceof Error ? error.message : String(error) });
+		return null;
+	}
+}
+
 /** Claims of a token whose signature was verified. */
 export function decodeClaims(token: string): Record<string, unknown> {
 	try {
