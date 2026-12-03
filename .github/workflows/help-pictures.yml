@@ -1,45 +1,58 @@
 name: Help pictures
 
-# Makes Help's annotated pictures and clips from the real site (docs/features/HELP-AND-TOUR.md):
-# this commit's code on the local stack (docs/testing/LOCAL-STACK.md), every picture in English and
-# Arabic, desktop and phone, light and dark (apps/web/e2e/help-capture/capture.help.ts).
-#
-# - Pull requests that change Help's text, the capture script or this workflow: the pictures are
-#   uploaded as the `help-pictures` artifact, to commit with the PR (nothing is pushed).
-# - Every release tag, and by hand: the same, then push a branch when anything changed.
-#   The job summary links to GitHub's compare page for opening the PR.
+# SCRATCH BRANCH ONLY (review/l10n-revive-shots, never merged): review frames for the
+# "Translate buttons" group on the local stack. before = main + released Auth/CMS bundles;
+# after = the PR branches (Auth and CMS built from their PR branches); after2244 = PR #2244.
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'apps/web/e2e/help-capture/**'
-      - 'apps/web/playwright.help.config.ts'
-      - 'packages/shared-types/src/i18n-help.ts'
-      - '.github/workflows/help-pictures.yml'
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
+      variant:
+        description: before | after | after2244
+        required: true
+        type: choice
+        options: [before, after, after2244]
       push_branch:
-        description: 'Push a branch with the new pictures when anything changed'
+        description: unused
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
   packages: read
 
-concurrency:
-  group: help-pictures-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  build:
-    name: Build local stack
+  frames:
+    name: Frames (${{ inputs.variant }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 110
+    env:
+      LOCAL_STACK_NEXTJS_ENV: production
+      VARIANT: ${{ inputs.variant }}
     steps:
+      - name: Refs
+        id: refs
+        run: |
+          case "$VARIANT" in
+            before) echo "app=main" >> "$GITHUB_OUTPUT"; echo "auth=" >> "$GITHUB_OUTPUT"; echo "cms=" >> "$GITHUB_OUTPUT" ;;
+            after) echo "app=feat/l10n-sweep" >> "$GITHUB_OUTPUT"; echo "auth=feat/l10n-auth-translate" >> "$GITHUB_OUTPUT"; echo "cms=feat/l10n-page-blocks-translate" >> "$GITHUB_OUTPUT" ;;
+            after2244) echo "app=fix/admin-caption-reset-date" >> "$GITHUB_OUTPUT"; echo "auth=" >> "$GITHUB_OUTPUT"; echo "cms=" >> "$GITHUB_OUTPUT" ;;
+          esac
+
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.refs.outputs.app }}
+
+      - uses: actions/checkout@v4
+        with:
+          path: .harness
+          sparse-checkout: .review-harness
+          sparse-checkout-cone-mode: false
+
+      - name: App head
+        run: echo "app_sha=$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Scratch patches (review only)
+        run: python3 .harness/.review-harness/patch.py
 
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
@@ -65,113 +78,172 @@ jobs:
           pnpm --filter @al-ummah/admin-web build
           (cd apps/admin-web && pnpm opennextjs-cloudflare build)
 
-      - name: Upload builds
-        uses: actions/upload-artifact@v4
-        with:
-          name: local-stack-build
-          path: |
-            packages/*/dist
-            apps/web/.open-next
-            apps/admin-web/.open-next
-          include-hidden-files: true
-          retention-days: 2
-          if-no-files-found: error
+      - name: Auth (released bundle)
+        if: steps.refs.outputs.auth == ''
+        run: |
+          echo "LOCAL_STACK_AUTH_DIR=$GITHUB_WORKSPACE/.local-stack/repos/auth" >> "$GITHUB_ENV"
+          LOCAL_STACK_AUTH_DIR="$GITHUB_WORKSPACE/.local-stack/repos/auth" node --experimental-strip-types --no-warnings scripts/local-stack/fetch-auth.ts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  capture:
-    name: Capture
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      E2E_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
-      # Pictures people see: the header shows no QA badge (scripts/local-stack/stack.ts)
-      LOCAL_STACK_NEXTJS_ENV: production
-    steps:
-      - uses: actions/checkout@v4
+      - name: Auth (built from the PR branch)
+        if: steps.refs.outputs.auth != ''
+        run: |
+          git clone --depth 1 --branch "${{ steps.refs.outputs.auth }}" https://github.com/Al-Ummah-Now/AlUmmahNowAuth.git "$RUNNER_TEMP/auth"
+          cd "$RUNNER_TEMP/auth"
+          echo "auth_sha=$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "@al-ummah-now:registry=https://npm.pkg.github.com" >> .npmrc
+          echo "//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}" >> .npmrc
+          npx -y pnpm@9.15.4 install --frozen-lockfile
+          npx -y pnpm@9.15.4 --filter admin run build
+          bash scripts/release/local-stack-bundle.sh
+          git checkout -- .npmrc 2>/dev/null || rm -f .npmrc
+          echo "LOCAL_STACK_AUTH_DIR=$RUNNER_TEMP/auth/dist/local-stack" >> "$GITHUB_ENV"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: ./.github/actions/local-stack-up
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: CMS and www (released bundles)
+        run: |
+          echo "LOCAL_STACK_CMS_DIR=$GITHUB_WORKSPACE/.local-stack/repos/cms" >> "$GITHUB_ENV"
+          echo "LOCAL_STACK_WWW_DIR=$GITHUB_WORKSPACE/.local-stack/repos/www" >> "$GITHUB_ENV"
+          LOCAL_STACK_CMS_DIR="$GITHUB_WORKSPACE/.local-stack/repos/cms" node --experimental-strip-types --no-warnings scripts/local-stack/fetch-auth.ts --repo cms --optional
+          LOCAL_STACK_WWW_DIR="$GITHUB_WORKSPACE/.local-stack/repos/www" node --experimental-strip-types --no-warnings scripts/local-stack/fetch-auth.ts --repo www --optional
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Google Chrome: the mini-player clip plays H.264
+      - name: CMS (built from the PR branch)
+        if: steps.refs.outputs.cms != ''
+        run: |
+          export LOCAL_STACK_CMS_DIR="$GITHUB_WORKSPACE/.local-stack/repos/cms"
+          node --experimental-strip-types --no-warnings scripts/local-stack/sibling-build.ts --repo cms --ref "${{ steps.refs.outputs.cms }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The CMS's own Workers AI stand-in (AI_MOCK_URL): never a model. Known phrases answer in natural Arabic.
+      - name: CMS AI mock
+        if: steps.refs.outputs.cms != ''
+        run: |
+          set -e
+          if [ ! -d .local-stack/src/cms ]; then
+            git clone --depth 1 https://github.com/Al-Ummah-Now/AlUmmahNowCMS.git .local-stack/src/cms
+            (cd .local-stack/src/cms && npm ci --ignore-scripts)
+          fi
+          cd .local-stack/src/cms
+          python3 - <<'EOF'
+          import re
+          p = "test/support/workers-ai-mock.ts"
+          s = open(p, encoding="utf-8").read()
+          extra = {
+            "Ramadan 1448": "رمضان ١٤٤٨",
+            "Ramadan nights, live": "ليالي رمضان، بث مباشر",
+            "Taraweeh and the nightly reminder, streamed from the masjid every night.": "التراويح والتذكير الليلي، بثٌّ مباشر من المسجد كل ليلة.",
+            "Watch live": "شاهد البث المباشر",
+            "This week's khutbah": "خطبة هذا الأسبوع",
+            "Listen again or share it with family.": "استمع إليها مرة أخرى أو شاركها مع أهلك.",
+            "Watch now": "شاهد الآن",
+            "Tafsir of Surat al-Kahf, part one": "تفسير سورة الكهف، الجزء الأول",
+          }
+          import json
+          body = "".join(f"  {json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure_ascii=False)},\n" for k, v in extra.items())
+          m = re.search(r"const known: Record<string, string> = \{ (?=\"Ramadan nights)", s)
+          if m:
+            s = s[:m.end()] + body + s[m.end():]
+            open(p, "w", encoding="utf-8").write(s)
+            print("mock: known phrases added")
+          else:
+            print("mock: no known map (released CMS) — left as is")
+          EOF
+          nohup node --experimental-strip-types --no-warnings e2e/local/mock-server.ts > "$RUNNER_TEMP/cms-mock.log" 2>&1 &
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8798/healthz >/dev/null 2>&1 && exit 0; sleep 1; done
+          echo "::warning::CMS AI mock did not start"; cat "$RUNNER_TEMP/cms-mock.log"
+
+      - name: Boot
+        run: |
+          nohup node --experimental-strip-types --no-warnings scripts/local-stack/boot.ts > "$RUNNER_TEMP/stack.log" 2>&1 &
+          echo "STACK_PID=$!" >> "$GITHUB_ENV"
+          for _ in $(seq 1 180); do
+            if [ -f .local-stack/stack.json ]; then exit 0; fi
+            if ! kill -0 $! 2>/dev/null; then echo "::error::the stack exited during boot"; cat "$RUNNER_TEMP/stack.log"; exit 1; fi
+            sleep 2
+          done
+          echo "::error::the stack was not ready after 6 minutes"; tail -100 "$RUNNER_TEMP/stack.log"; exit 1
+
+      - name: Smoke
+        continue-on-error: true
+        run: node --experimental-strip-types --no-warnings scripts/local-stack/smoke.ts
+
+      - name: Seed translations
+        run: pnpm exec tsx scripts/release/seed-translations.ts --env local
+
       - uses: ./.github/actions/playwright-install
         with:
-          browsers: chrome
+          browsers: chromium
           working-directory: apps/web
 
       - uses: ./.github/actions/apt-install
         with:
-          packages: ffmpeg fonts-noto-core
+          packages: ffmpeg fonts-dejavu-core fonts-noto-core
+
+      - name: Seed
+        working-directory: apps/web
+        run: npx tsx e2e/seed/seed-qa.ts
+        env:
+          CI: 'true'
+          SEED_STRICT: 'true'
+          SEED_MEDIA_DIR: ${{ runner.temp }}/seed-media
+          SEED_PROCESSING_TIMEOUT_SECONDS: '120'
+          SEED_EMAIL_DOMAIN: e2e.alummahnow.net
+          QA_SEED_PASSWORD: local-stack-seed-password-1
+          E2E_CODE_SINK_SECRET: local-stack-sink-secret
+          OPENAUTH_URL: http://localhost:3301
+          WEB_APP_URL: http://localhost:3001
+          API_URL: http://localhost:3086
+          OPENAUTH_CLIENT_ID: f0de3c30-0304-4ac4-86d6-1e185dec0439
+          SEED_D1_URL: http://127.0.0.1:3190/__stack/d1
+          D1_DATABASE_NAME: al-ummah-now-d1
+          SEARCH_D1_DATABASE_NAME: al-ummah-now-search
+
+      - name: Title cards (fake Bunny CDN thumbnails)
+        run: |
+          mkdir -p /tmp/title-cards
+          curl -fsS http://127.0.0.1:3190/__fake/bunny/videos > "$RUNNER_TEMP/bunny.json"
+          python3 - "$RUNNER_TEMP/bunny.json" <<'EOF'
+          import json, subprocess, sys
+          data = json.load(open(sys.argv[1]))
+          items = data if isinstance(data, list) else data.get("videos") or data.get("items") or list(data.values())
+          colors = ["0x1f3b4d", "0x4a2c2a", "0x23413a", "0x3d2f52", "0x4b3b1e"]
+          for i, v in enumerate(items):
+            if not isinstance(v, dict) or not v.get("guid"): continue
+            title = (v.get("title") or "").replace("'", "’").replace(":", " ")[:40]
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"color=c={colors[i % len(colors)]}:s=1280x720:d=1",
+              "-vf", f"drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='{title}':fontcolor=white:fontsize=64:x=(w-text_w)/2:y=(h-text_h)/2",
+              "-frames:v", "1", f"/tmp/title-cards/{v['guid']}.jpg"], check=False)
+          print("title cards:", len(items))
+          EOF
+          ls /tmp/title-cards | head
 
       - name: Capture
         working-directory: apps/web
         run: |
-          export E2E_RUN_USERS_FILE="$RUNNER_TEMP/run-users.txt" E2E_RUN_USER_IDS_FILE="$RUNNER_TEMP/run-user-ids.txt"
-          export GITHUB_EVENT_NAME=local-stack
-          pnpm exec playwright test -c playwright.help.config.ts
+          cp ../../.harness/.review-harness/capture.mjs ./review-capture.mjs
+          OUT_DIR="$RUNNER_TEMP/frames" node review-capture.mjs
         env:
-          CI: 'true'
-          E2E_ENV: local
           NODE_OPTIONS: --dns-result-order=ipv4first
-          E2E_CODE_SINK_SECRET: local-stack-sink-secret
-          TEST_PROMOTE_SECRET: local-stack-promote-secret
 
-      - name: Upload pictures
+      - name: Upload frames
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: help-pictures
-          path: apps/web/public/help
-          retention-days: 7
+          name: frames-${{ inputs.variant }}
+          path: ${{ runner.temp }}/frames
+          retention-days: 5
           if-no-files-found: warn
 
-      - name: Upload trace
-        if: failure()
+      - name: Upload logs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: help-capture-trace
+          name: logs-${{ inputs.variant }}
           path: |
-            apps/web/test-results/help-capture
             ${{ runner.temp }}/stack.log
-          retention-days: 7
-
-  publish-branch:
-    name: Push the new pictures for review
-    needs: capture
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.push_branch)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-
-      - name: Download pictures
-        uses: actions/download-artifact@v4
-        with:
-          name: help-pictures
-          path: apps/web/public/help
-
-      - name: Push a branch when anything changed
-        env:
-          SOURCE: ${{ github.ref_name }}
-        run: |
-          if [ -z "$(git status --porcelain apps/web/public/help)" ]; then
-            echo "Help pictures are current." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          branch="chore/help-pictures-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$branch"
-          git add apps/web/public/help
-          git commit -m "chore(help): refresh Help pictures from ${SOURCE}"
-          git push origin "$branch"
-          repo_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
-          {
-            echo "Help pictures were refreshed from \`${SOURCE}\`."
-            echo
-            echo "[Review the changes and open a pull request](${repo_url}/compare/main...${branch}?expand=1)"
-          } >> "$GITHUB_STEP_SUMMARY"
+            ${{ runner.temp }}/cms-mock.log
+          retention-days: 5
+          if-no-files-found: ignore
