@@ -247,7 +247,7 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
         <EditableCover
           url={images.coverUrl}
           alt={t.channel.channelBanner || t.channel.currentCover}
-          onPick={() => document.getElementById('studio-cover-input')?.click()}
+          inputId="studio-cover-input"
           onRemove={() => void removeImage('cover')}
           labels={{ pick: t.channel.clickToChangeCover, change: t.channel.changeCover, remove: t.channel.removeCover }}
           testId="channel-cover-upload"
@@ -259,7 +259,7 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
           <EditableAvatar
             url={images.avatarUrl}
             alt={shownName || t.channel.currentAvatar}
-            onPick={() => document.getElementById('studio-avatar-input')?.click()}
+            inputId="studio-avatar-input"
             onRemove={() => void removeImage('avatar')}
             labels={{ pick: t.channel.clickToChangeAvatar, change: t.channel.changeAvatar, remove: t.channel.removeAvatar }}
             testId="channel-avatar-upload"
