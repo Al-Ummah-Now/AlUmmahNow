@@ -9,6 +9,7 @@ import { generateUniqueFilename } from '../../lib/security/filename-sanitize';
 import { logger } from '../../lib/logger';
 import { getChannelObject } from './post-comment-helpers';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
+import { gifInfo } from '../../lib/media/gif-info';
 
 const Str = (opts: { description: string }) => z.string().openapi(opts);
 
@@ -179,20 +180,22 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
         fileSize: file.size,
       });
 
+      // The GIF's own size and play time (the post keeps them; the card's shape follows them)
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const info = gifInfo(bytes);
+      if (!info) {
+        logger.warn('[community] GIF upload refused: not a well-formed GIF', { userId, channelId, fileSize: file.size });
+        return c.json({ error: 'Invalid GIF file format' }, 400);
+      }
+
       // Upload to Bunny.net
-      const stream = file.stream() as ReadableStream;
-      const uploaded = await bunnyClient.putFile(path, stream);
+      const uploaded = await bunnyClient.putFile(path, new Blob([bytes]).stream() as ReadableStream);
 
       if (!uploaded) {
         return c.json({ error: 'Failed to upload GIF' }, 500);
       }
 
-      // Note: GIF dimensions and duration should be provided by frontend
-      // or extracted server-side using a GIF parsing library
-      // For now, we use default values
-      const width = 500;
-      const height = 500;
-      const duration = 5; // seconds
+      const { width, height, duration } = info;
 
       // Who uploaded it (a CSAM match maps the image to its uploader; lib/csam/imageOwners.ts)
       await recordImageOwner(c.env.SEARCH_DB, `https://images.alummahnow.net${path}`, { kind: 'post_image', ownerId: userId, channelId });

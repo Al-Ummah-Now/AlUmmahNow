@@ -27,7 +27,8 @@ afterEach(() => {
 });
 
 const JPEG_HEAD = [0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1];
-const GIF_HEAD = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0, 0];
+// A whole one-frame 1×1 GIF (the upload reads its size and frames); the rest of the file is padding after its trailer
+const GIF_HEAD = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0, 0x3b];
 
 function fileOf(head: number[], bytes: number, name: string, type: string): File {
 	const data = new Uint8Array(bytes);
