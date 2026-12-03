@@ -19,8 +19,8 @@
  *      schema field names, types and lengths: never a value; 30 days). An object that can't be
  *      decoded at all (corrupt gzip, every byte read) is never deleted: it gets a create-only
  *      marker corrupt/v1/<key>.<etag>.json (key, size, error class) and every run skips an object
- *      whose current etag has one (the bucket's 395-day rule removes both); an R2 read error or a
- *      short read is retried instead. Each run that finds new rejects or new corrupt files sends
+ *      whose current etag has one (lifecycle rules remove it: 5 days under events/ and viewers/,
+ *      which hold viewer hashes, 395 days elsewhere); an R2 read error or a short read is retried. Each run that finds new rejects or new corrupt files sends
  *      one plain report to the Errors page (occurrences count runs).
  *   2. aggregate: one (day, shard) at a time, resumable anywhere: each delivery lists, reads and
  *      decodes at most AGG_LISTS / AGG_READS / STEP_LINES / STEP_BYTES, streaming each part (never
@@ -136,7 +136,7 @@ export const LAKE_QUARANTINE_PREFIX = 'quarantine/v1/';
 /**
  * Markers of objects that can't be decoded: corrupt/v1/<key>.<etag>.json (key, size, error class).
  * Not under quarantine/: the marker must outlive the object it marks, and only the bucket's
- * 395-day rule covers it (the object it marks is older, so it goes first). A dedicated prefix also
+ * 395-day rule covers it (the object it marks is older and expires no later). A dedicated prefix also
  * lets a run load the markers of a page of keys with one list.
  */
 export const LAKE_CORRUPT_PREFIX = 'corrupt/v1/';
@@ -440,8 +440,8 @@ async function quarantine(bucket: LakeBucket, key: string): Promise<boolean> {
  * Marks a lake object that can't be decoded (every byte of it was read, see readLakeLines): a
  * create-only marker of its key and etag with its size and error class, no content. The object is
  * never deleted (R2 has no conditional delete, so a delete could remove a newer version under the
- * same key): every run skips it while its etag is marked, and the bucket's lifecycle rule removes
- * it. True when the marker is new (a redelivery finds it written already).
+ * same key): every run skips it while its etag is marked, and a lifecycle rule removes it (raw
+ * files and viewer pairs, which hold viewer hashes, after 5 days). True when the marker is new (a redelivery finds it written already).
  */
 async function markCorrupt(bucket: LakeBucket, error: LakeCorruptObjectError): Promise<boolean> {
 	logger.warn('[Lake] Corrupt object marked', { key: error.key, size: error.size, error: error.kind });

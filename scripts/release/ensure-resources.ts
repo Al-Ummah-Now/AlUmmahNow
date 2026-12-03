@@ -70,6 +70,13 @@ export const LAKE_QUARANTINE_RULE: PrefixExpiry = { id: 'al-ummah-lake-quarantin
  * before the final count reads them (wiki AUN-ANALYTICS-LAKE, retention).
  */
 export const LAKE_VIEWERS_RULE: PrefixExpiry = { id: 'al-ummah-lake-viewer-pairs', prefix: 'viewers/', days: 5 };
+/**
+ * Raw batch files (events/v1/…) hold viewer hashes. The rebuild compacts and deletes them within
+ * about an hour, but one that can't be decoded is only marked, never deleted (corrupt/v1/); this
+ * rule removes it, and any raw file a stalled rebuild left, on the viewer pairs' schedule, so no
+ * hash outlives D+4 (wiki AUN-ANALYTICS-LAKE, retention).
+ */
+export const LAKE_RAW_RULE: PrefixExpiry = { id: 'al-ummah-lake-raw', prefix: 'events/', days: 5 };
 
 export interface PrefixExpiry {
 	id: string;
@@ -119,7 +126,7 @@ export function resourcesFor(env: ResourceEnv): Resources {
 			[`al-ummah-now-diagnostics${s}`]: DIAGNOSTICS_DAYS,
 			[`al-ummah-now-analytics-lake${s}`]: ANALYTICS_LAKE_DAYS,
 		},
-		prefixExpiry: { [`al-ummah-now-analytics-lake${s}`]: [VIEWER_KEYS_RULE, LAKE_STATE_RULE, LAKE_QUARANTINE_RULE, LAKE_VIEWERS_RULE] },
+		prefixExpiry: { [`al-ummah-now-analytics-lake${s}`]: [VIEWER_KEYS_RULE, LAKE_STATE_RULE, LAKE_QUARANTINE_RULE, LAKE_VIEWERS_RULE, LAKE_RAW_RULE] },
 		// Move from YouTube: the Google OAuth client secret (api-videos GOOGLE_OAUTH_CLIENT_SECRET, docs/features/youtube-import.md)
 		// Platform settings → Credentials: the Cloudflare token manager (admin-api CF_TOKEN_MANAGER), one for every env
 		placeholderSecrets: { [SECRETS_STORE_ID]: [`google-oauth-client-secret${s}`, 'cloudflare-token-manager'] },
