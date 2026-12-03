@@ -10,8 +10,9 @@ import { EditableImage } from '../EditableImage';
 import { UnsavedChangesBar } from '../UnsavedChangesBar';
 import { EditModeToggle } from '../EditModeToggle';
 
+let mockPageDir: 'ltr' | 'rtl' = 'ltr';
 jest.mock('@/hooks/useLanguage', () => ({
-  useLanguage: () => ({ t: EN_TRANSLATIONS, isRTL: false, lang: 'en', locale: 'en', dir: 'ltr' }),
+  useLanguage: () => ({ t: EN_TRANSLATIONS, isRTL: mockPageDir === 'rtl', lang: 'en', locale: 'en', dir: mockPageDir }),
 }));
 
 const mockUseLeaveGuard = jest.fn((_active: boolean, _message: string) => null);
@@ -52,6 +53,10 @@ function Field(props: Partial<React.ComponentProps<typeof InlineEditField>> & { 
 }
 
 describe('InlineEditField', () => {
+  afterEach(() => {
+    mockPageDir = 'ltr';
+  });
+
   it('shows plain text, without a pencil, when edit mode is off', () => {
     render(<Field editable={false} />);
     expect(screen.getByRole('heading', { level: 1, name: 'Noor Recitations' })).toBeInTheDocument();
@@ -128,6 +133,29 @@ describe('InlineEditField', () => {
     expect(screen.getByRole('textbox', { name: 'Handle' })).toHaveValue('nooracademy');
   });
 
+  it('keeps a left-to-right value in one box while its buttons, hint and status follow the page', () => {
+    mockPageDir = 'rtl';
+    render(<Field initial="noor" as="p" prefix="@" dir="ltr" label="Handle" status={<span>Checking…</span>} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Handle' }));
+    const input = screen.getByRole('textbox', { name: 'Handle' });
+    // The input sits inside the outlined target with the "@" and carries no box of its own (globals.css)
+    expect(input).toHaveClass('inline-edit-input');
+    const target = input.closest('[data-editing="true"]');
+    expect(target).toHaveAttribute('dir', 'ltr');
+    expect(target).toHaveTextContent('@');
+    expect(screen.getByRole('button', { name: 'Done' }).parentElement).toHaveAttribute('dir', 'rtl');
+    expect(screen.getByText('Checking…').parentElement).toHaveAttribute('dir', 'rtl');
+  });
+
+  it('isolates the key names in the keyboard hint', () => {
+    render(<Field />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Channel name' }));
+    const keys = [...document.querySelectorAll('kbd')];
+    expect(keys.map((k) => k.textContent)).toEqual(['Enter', 'Esc']);
+    keys.forEach((k) => expect(k).toHaveAttribute('dir', 'ltr'));
+    expect(keys[0].parentElement).toHaveTextContent('Enter to finish, Esc to cancel');
+  });
+
   it('uses a textarea for multiline values; Enter adds a line, Ctrl+Enter finishes', () => {
     const spy = jest.fn();
     render(<Field as="p" multiline label="Description" initial="Line one" maxLength={500} onCommitSpy={spy} />);
@@ -152,7 +180,8 @@ describe('InlineEditField', () => {
   it('marks a changed value as edited', () => {
     render(<Field dirty />);
     expect(screen.getByTestId('name')).toHaveAttribute('data-dirty', 'true');
-    expect(screen.getByText('Edited')).toBeInTheDocument();
+    // The word shows on every screen size, not only a dot on phones
+    expect(screen.getByText('Edited')).not.toHaveClass('sr-only');
   });
 
   it('closes an open field when edit mode is turned off', () => {
@@ -230,6 +259,9 @@ describe('UnsavedChangesBar', () => {
     const onDiscard = jest.fn();
     const { rerender } = render(<UnsavedChangesBar count={1} onSave={onSave} onDiscard={onDiscard} />);
     expect(screen.getByRole('status')).toHaveTextContent('1 unsaved change');
+    // Accent stripe is a background clipped by the rounded corners, not an edge border
+    expect(screen.getByTestId('unsaved-changes-bar')).toHaveAttribute('data-accent', 'true');
+    expect(screen.getByTestId('unsaved-changes-bar').className).not.toMatch(/border-s-4/);
     expect(mockUseLeaveGuard).toHaveBeenLastCalledWith(true, EN_TRANSLATIONS.inlineEdit.leaveWarning);
     rerender(<UnsavedChangesBar count={3} onSave={onSave} onDiscard={onDiscard} />);
     expect(screen.getByRole('status')).toHaveTextContent('3 unsaved changes');
@@ -249,6 +281,7 @@ describe('UnsavedChangesBar', () => {
 
     rerender(<UnsavedChangesBar count={0} saved onSave={jest.fn()} onDiscard={jest.fn()} savedAction={<button type="button">View channel</button>} />);
     expect(screen.getByRole('status')).toHaveTextContent('Changes saved');
+    expect(screen.getByTestId('unsaved-changes-bar')).not.toHaveAttribute('data-accent');
     expect(screen.getByRole('button', { name: 'View channel' })).toBeInTheDocument();
 
     rerender(<UnsavedChangesBar count={1} error="Your changes were not saved. Try again." onSave={jest.fn()} onDiscard={jest.fn()} />);
