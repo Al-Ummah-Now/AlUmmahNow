@@ -34,6 +34,7 @@
  * none (the home endpoint reads it, cached two minutes).
  */
 import { Hono, type Context } from 'hono';
+import { apiError } from '../lib/api-error';
 import {
   FEATURED_AUDIENCES,
   FEATURED_KEEP_DAYS,
@@ -87,14 +88,14 @@ const PREVIEW_RAILS = ['trending:day', 'trending:week', 'trending:month', 'popul
 
 app.onError((error, c) => {
   if (error instanceof HttpError) {
-    return c.json({ success: false, code: error.code, error: error.message, ...(error.fields ? { fields: error.fields } : {}) }, error.status as 400);
+    return apiError(c, error.status as 400, error.code, { error: error.message, ...(error.fields ? { fields: error.fields } : {}) });
   }
   if (error instanceof VideosError) {
     logger.warn('[Discovery] api-videos call failed', { path: c.req.path, status: error.status, code: error.code });
-    return c.json({ success: false, code: error.code, error: error.message }, (error.status >= 500 ? 502 : error.status) as 400);
+    return apiError(c, (error.status >= 500 ? 502 : error.status) as 400, error.code, { error: error.message });
   }
   logger.error('[Discovery] Request failed', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
-  return c.json({ success: false, code: 'internal_error', error: 'Internal error' }, 500);
+  return apiError(c, 500, 'internal_error', { error: 'Internal error' });
 });
 
 function db(c: C): SearchDb {
