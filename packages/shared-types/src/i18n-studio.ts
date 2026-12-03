@@ -57,15 +57,6 @@ export const STUDIO_EN = {
   profile: {
     heading: 'Profile',
     intro: 'Your channel’s name, pictures and About details, as visitors see them.',
-    nameEn: 'Channel name (English)',
-    nameAr: 'Channel name (Arabic)',
-    descriptionEn: 'Description (English)',
-    descriptionAr: 'Description (Arabic)',
-    count: '{n}/{max}',
-    save: 'Save',
-    saving: 'Saving…',
-    saved: 'Saved.',
-    unsaved: 'You have unsaved changes. Leave without saving?',
     loadFailed: 'The channel could not be loaded.',
   },
   layout: {
@@ -989,15 +980,6 @@ export const STUDIO_AR: StudioTranslations = {
   profile: {
     heading: 'الملف الشخصي',
     intro: 'اسم قناتك وصورها وتفاصيل «حول» كما يراها الزوار.',
-    nameEn: 'اسم القناة (بالإنجليزية)',
-    nameAr: 'اسم القناة (بالعربية)',
-    descriptionEn: 'الوصف (بالإنجليزية)',
-    descriptionAr: 'الوصف (بالعربية)',
-    count: '{n}/{max}',
-    save: 'حفظ',
-    saving: 'جارٍ الحفظ…',
-    saved: 'تم الحفظ.',
-    unsaved: 'لديك تغييرات غير محفوظة. هل تغادر دون حفظ؟',
     loadFailed: 'تعذّر تحميل القناة.',
   },
   layout: {

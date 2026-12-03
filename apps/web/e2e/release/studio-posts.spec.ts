@@ -8,13 +8,14 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { skipUntilStudioDeployed, studioOwner } from './studio';
 import { apiFetch, expectHydrated, type Locale, type WebUser } from './web-session';
 import { target } from './targets';
+import { consentCookie } from '../test-utils/consent';
 
 // Sign-in pages carry the test password: never record them
 test.use({ trace: 'off', video: 'off' });
 
 const UI = {
-  en: { content: 'Content', edit: 'Edit', del: 'Delete', saved: 'Saved.', general: 'General', owned: 'You own this channel.', team: 'Team', permissions: 'Permissions', newPost: 'New post', editPost: 'Edit post' },
-  ar: { content: 'المحتوى', edit: 'تعديل', del: 'حذف', saved: 'تم الحفظ.', general: 'عام', owned: 'أنت مالك هذه القناة.', team: 'الفريق', permissions: 'الأذونات', newPost: 'منشور جديد', editPost: 'تعديل المنشور' },
+  en: { content: 'Content', edit: 'Edit', del: 'Delete', saved: 'Changes saved', general: 'General', owned: 'You own this channel.', team: 'Team', permissions: 'Permissions', newPost: 'New post', editPost: 'Edit post' },
+  ar: { content: 'المحتوى', edit: 'تعديل', del: 'حذف', saved: 'تم حفظ التغييرات', general: 'عام', owned: 'أنت مالك هذه القناة.', team: 'الفريق', permissions: 'الأذونات', newPost: 'منشور جديد', editPost: 'تعديل المنشور' },
 } as const;
 
 interface PostRow { id: string; content?: string }
@@ -119,14 +120,21 @@ test.describe('Release: Studio channel pages', () => {
       const { user, channelId } = await studioOwner(page, `rel-studio-custom-${locale}`, locale);
       const studio = `${target().web}/${locale}/studio/${channelId}`;
 
-      // Profile: saves in place and says so politely
+      // Profile: the header is edited in place, saved from the unsaved-changes bar, and stays put.
+      // Consent answered first: its banner sits where the sticky bar is, at the bottom of the screen
+      await page.context().addCookies([consentCookie(target().web)]);
       await page.goto(`${studio}/customisation/profile`);
-      const description = page.locator('#channel-description-en');
-      await expectHydrated(description);
+      await expectHydrated(page.getByTestId('channel-description-edit'));
+      // The English description, whatever the page language
+      await page.getByTestId('edit-language-en').click();
+      await page.getByTestId('channel-description-edit').click();
+      const description = page.getByTestId('channel-description-input');
       const marker = `Release E2E about ${Date.now().toString(36)}`;
       await description.fill(marker);
+      await description.press('Control+Enter');
       await page.getByTestId('channel-edit-save').click();
-      await expect(page.getByTestId('channel-edit-status')).toHaveText(ui.saved, { timeout: 30000 });
+      await expect(page.getByTestId('unsaved-changes-bar')).toHaveAttribute('data-state', 'saved', { timeout: 30000 });
+      await expect(page.getByTestId('unsaved-changes-message')).toHaveText(ui.saved);
       await expect(page).toHaveURL(`${studio}/customisation/profile`);
       await expect
         .poll(async () => ((await (await apiFetch(user, `/api/channels/${channelId}`)).json()) as { descriptionLocalized?: { en?: string }; description?: string }).descriptionLocalized?.en)

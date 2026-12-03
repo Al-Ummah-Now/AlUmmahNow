@@ -157,27 +157,43 @@ test.describe('Channel owner - handle, About and delete', () => {
     const handle = `e2e-${uniqueSuffix()}`;
     await page.goto(`/en/studio/${channel!.id}/customisation/profile`);
 
+    // The header is edited in place: the handle opens where it shows
+    await expect(page.getByTestId('studio-profile')).toHaveAttribute('data-edit-mode', 'on');
+    await page.getByTestId('channel-handle-edit').click();
     const input = page.getByTestId('channel-handle-input');
     await expect(input).toHaveValue(channel!.handle || '');
     await input.fill('admin');
     await expect(page.getByTestId('channel-handle-status')).toHaveText('This handle is reserved');
-    await expect(page.getByTestId('channel-edit-save')).toBeDisabled();
+    // Done is blocked while the handle is unavailable
+    await input.press('Enter');
+    await expect(input).toBeVisible();
 
     await input.fill(handle);
     await expect(page.getByTestId('channel-handle-status')).toHaveText(`@${handle} is available`);
+    await input.press('Enter');
+    await expect(page.getByTestId('channel-handle')).toHaveText(`@${handle}`);
+    await expect(page.getByTestId('unsaved-changes-message')).toHaveText('1 unsaved change');
 
     await page.getByTestId('channel-add-link').click();
     const row = page.getByTestId('channel-link-row').first();
     await row.getByRole('textbox', { name: /Link title 1/ }).fill('Website');
     await row.getByRole('textbox', { name: /URL .* 1/ }).fill('javascript:alert(1)');
     await expect(page.getByTestId('channel-edit-save')).toBeDisabled();
+    await expect(page.getByTestId('unsaved-changes-bar')).toHaveAttribute('data-state', 'invalid');
     await row.getByRole('textbox', { name: /URL .* 1/ }).fill('https://example.org/');
+    await row.getByRole('textbox', { name: /URL .* 1/ }).press('Enter');
+
+    await page.getByTestId('channel-location-edit').click();
     await page.getByTestId('channel-location-input').fill('Cairo');
+    await page.getByTestId('channel-location-input').press('Enter');
+    await page.getByTestId('channel-contact-edit').click();
     await page.getByTestId('channel-contact-input').fill('e2e@example.org');
+    await page.getByTestId('channel-contact-input').press('Enter');
+    await expect(page.getByTestId('unsaved-changes-message')).toHaveText('4 unsaved changes');
 
     await page.getByTestId('channel-edit-save').click();
-    // Studio stays on Customisation → Profile and says it saved (politely), never navigates away
-    await expect(page.getByTestId('channel-edit-status')).toHaveText('Saved.', { timeout: 60000 });
+    // Studio stays on Customisation → Profile and says it saved, never navigates away
+    await expect(page.getByTestId('unsaved-changes-bar')).toHaveAttribute('data-state', 'saved', { timeout: 60000 });
     await expect(page).toHaveURL(new RegExp(`/en/studio/${channel!.id}/customisation/profile$`));
 
     await page.goto(`/en/@${handle}`);
