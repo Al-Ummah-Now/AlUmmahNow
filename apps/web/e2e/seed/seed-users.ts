@@ -116,11 +116,12 @@ export async function ensureChannels(
 
 /**
  * Name prefixes of the throwaway channels specs create (21-channel-handles-owner,
- * 09-channel-switching). Specs delete them when they finish, but a cancelled or
+ * 09-channel-switching, and admin-web 14-channel-transfer, which moves its channels to qa-creator
+ * outside run mode: #2294). Specs delete them when they finish, but a cancelled or
  * crashed run leaves them behind, and a leftover channel changes what the
  * account menu, profile and "active channel" show for that user.
  */
-export const DISPOSABLE_CHANNEL_PREFIXES = ['E2E Temp Channel', 'قناة اختبار'];
+export const DISPOSABLE_CHANNEL_PREFIXES = ['E2E Temp Channel', 'قناة اختبار', 'E2E transfer '];
 
 /**
  * Deletes the user's leftover throwaway channels (matched by name prefix and
