@@ -39,7 +39,8 @@ export default async function PlatformSettingsPage() {
   const showYoutube = canManageMedia(session?.user.role);
   const canEditPlatform = canManagePlatformSettings(session?.user.role);
   const showQaf = isSuperAdmin(session?.user.role);
-  const [[settingsResult, historyResult, downloadRateLimitResult, downloadRateLimitHistoryResult, youtubeResult, qafResult], features] = await Promise.all([
+  const showCredentials = showQaf;
+  const [[settingsResult, historyResult, downloadRateLimitResult, downloadRateLimitHistoryResult, youtubeResult, qafResult, credentialsResult], features] = await Promise.all([
     Promise.allSettled([
       getNotificationPlatformSettings(),
       getNotificationSettingsHistory(),
@@ -47,15 +48,9 @@ export default async function PlatformSettingsPage() {
       getDownloadRateLimitHistory(),
       showYoutube ? getYoutubeImportSettings() : Promise.resolve(null),
       showQaf ? getQafSettings() : Promise.resolve(null),
+      showCredentials ? getPlatformCredentials() : Promise.resolve(null),
     ]),
     showYoutube ? featureStates() : Promise.resolve({} as FeatureStates),
-  // Credentials (Platform settings → Credentials): Super Admins only, here and in admin-api
-  const showCredentials = isSuperAdmin(session?.user.role);
-  const [settingsResult, historyResult, youtubeResult, credentialsResult] = await Promise.allSettled([
-    getNotificationPlatformSettings(),
-    getNotificationSettingsHistory(),
-    showYoutube ? getYoutubeImportSettings() : Promise.resolve(null),
-    showCredentials ? getPlatformCredentials() : Promise.resolve(null),
   ]);
   if (credentialsResult.status === 'rejected') {
     logger.error('[platform-settings] Could not load the credentials', { error: String(credentialsResult.reason) });
