@@ -168,8 +168,9 @@ test.describe('Accessibility - Forms', () => {
       await input.press('Escape');
       await expect(input).toHaveCount(0);
     }
-    // Every other control in the header (Change photo and banner, the switches) is named
-    for (const control of await header.locator('input:visible, textarea:visible, button:visible').all()) {
+    // Every other control in the header (Change photo and banner, the switches) is named. The file
+    // inputs are left out: hidden from assistive tech, they are reached through Change.
+    for (const control of await header.locator('input:visible:not([type="file"]), textarea:visible, button:visible, [role="button"]:visible, [role="radio"]:visible, [role="switch"]:visible').all()) {
       const named = await control.evaluate((el) => !!(el.textContent?.trim() || el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || (el as HTMLInputElement).labels?.length));
       expect(named, await control.evaluate((el) => el.outerHTML.slice(0, 200))).toBe(true);
     }

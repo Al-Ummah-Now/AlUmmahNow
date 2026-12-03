@@ -27,11 +27,16 @@ for (const entry of SETTINGS_PAGES) {
       test.setTimeout(240_000);
       await signIn(context, baseURL!);
       await mockApi(page);
+      // Answers the mock API has no shape for (Settings' notification panel, Settings › Tier): "not
+      // available", which those pages show as such; the tabs above them are what is measured here
+      await page.route(/\/api\/(notifications\/settings|me\/tier)(\?.*)?$/, (route) =>
+        route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'NOT_FOUND' } }) }));
       await page.goto(`/${lang}${entry.path}`);
       await waitForApp(page);
       if ('feature' in entry && entry.feature) {
         // A section behind a feature the mock API leaves off shows "not found", with no tabs to measure
-        const shown = await page.locator(NAV).waitFor({ timeout: 15_000 }).then(() => true, () => false);
+        // (or has no tab of its own: upload-defaults while uploads are off)
+        const shown = await page.locator(`${NAV} [aria-current="page"]`).waitFor({ timeout: 15_000 }).then(() => true, () => false);
         test.skip(!shown, `${entry.path} is turned off for this account`);
       }
       await expect(page.locator(NAV)).toBeVisible({ timeout: 60_000 });
