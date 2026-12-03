@@ -305,10 +305,9 @@ test.describe('Post manager', () => {
       await expect(page.getByPlaceholder(/GIF URL/i)).toHaveCount(0);
       await page.locator('#gif-upload').setInputFiles(path.join(__dirname, 'test-fixtures', 'e2e-sample.gif'));
       await expect(page.getByRole('img', { name: 'GIF preview' })).toBeVisible();
-      const uploaded = page.waitForResponse((r) => r.url().includes('/api/community/media/upload/gif') && r.request().method() === 'POST');
+      // The upload is a server action (the browser never calls the API itself): the stored post shows it
       await page.getByRole('button', { name: 'Publish' }).click();
-      expect((await uploaded).status()).toBe(200);
-      await expect(page).toHaveURL(new RegExp(`/en/settings/channel/${channelId()}/community$`));
+      await expect(page).toHaveURL(new RegExp(`/en/settings/channel/${channelId()}/community$`), { timeout: 30000 });
 
       // The stored post carries the upload's URL on our media host, with the GIF's size
       let gifPost: (PostRow & { gif?: { url?: string; width?: number; height?: number } }) | undefined;
