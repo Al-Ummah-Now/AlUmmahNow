@@ -63,6 +63,18 @@ describe('ProfileHeader', () => {
     expect(screen.queryByTestId('profile-bio')).not.toBeInTheDocument();
   });
 
+  it('no photo (or the stock silhouette): the initial, never the /avatar.png collar mark', () => {
+    const { rerender } = render(<ProfileHeader heading="Maryam Haddad" editing={editing({ pending: true })} />);
+    expect(screen.getByTestId('profile-avatar-initial')).toHaveTextContent('M');
+    expect(screen.queryByTestId('profile-avatar-image')).not.toBeInTheDocument();
+    rerender(<ProfileHeader heading="مريم" avatarUrl="/avatar.png" editing={editing()} />);
+    expect(screen.getByTestId('profile-avatar-initial')).toHaveTextContent('م');
+    expect(screen.queryByRole('button', { name: 'Remove profile photo' })).not.toBeInTheDocument();
+    rerender(<ProfileHeader heading="Maryam Haddad" avatarUrl="https://cdn.example/a.jpg" editing={editing()} />);
+    expect(screen.getByTestId('profile-avatar-image')).toBeInTheDocument();
+    expect(screen.queryByTestId('profile-avatar-initial')).not.toBeInTheDocument();
+  });
+
   it('editing: names, display name, bio, cover and photo are editable in place', () => {
     render(<ProfileHeader heading="Maryam Haddad" coverUrl="https://cdn.example/c.jpg" editing={editing()} />);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Maryam');
@@ -120,6 +132,12 @@ describe('AccountSettingsHeader', () => {
     mockProfile.current = { displayName: 'Maryam H.', displayNameLocalized: { en: 'Maryam Haddad' } };
     render(<AccountSettingsHeader current="account" />);
     await waitFor(() => expect(screen.getByTestId('account-settings-name')).toHaveTextContent('Maryam Haddad'));
+    // Name and email wrap rather than cut, isolated in their own direction, with the full value in the title
+    expect(screen.getByTestId('account-settings-name')).toHaveAttribute('title', 'Maryam Haddad');
+    expect(screen.getByTestId('account-settings-name').className).not.toMatch(/\btruncate\b/);
+    const email = screen.getByTestId('account-settings-email');
+    expect(email.className).not.toMatch(/\btruncate\b/);
+    expect(email.querySelector('bdi[dir="ltr"]')).toHaveTextContent(email.getAttribute('title')!);
     mockProfile.current = null;
   });
 
