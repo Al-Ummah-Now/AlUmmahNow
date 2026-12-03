@@ -302,7 +302,7 @@ describe('POST /api/telemetry/batches (AlUmmahNowCore#8)', () => {
 	});
 
 	it('preserves desktop crash grouping and display fields', () => {
-		const fingerprint = 'a'.repeat(64);
+		const fingerprint = 'fp_' + 'a'.repeat(64);
 		const event = telemetryEventToErrorInput(
 			{
 				id: 'desktop_crash_1', kind: 'crash', name: 'desktop_crash',

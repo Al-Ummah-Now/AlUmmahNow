@@ -284,7 +284,7 @@ export async function ingestErrorEvents(db: D1Database, events: ErrorEventInput[
     const hasDesktopFingerprint = e.app === 'desktop' && e.kind === 'crash'
       && e.extra?.telemetryEvent === 'desktop_crash'
       && typeof desktopApp === 'string' && typeof desktopPlatform === 'string'
-      && typeof desktopFingerprint === 'string' && /^[a-f0-9]{64}$/.test(desktopFingerprint);
+      && typeof desktopFingerprint === 'string' && /^fp_[a-f0-9]{64}$/.test(desktopFingerprint);
     // Needs-action items group by source + title (the message is the varying failure reason)
     const fp = e.action
       ? fingerprintOf({ app: e.app, name: `action:${e.action.source}`, message: e.action.title })
