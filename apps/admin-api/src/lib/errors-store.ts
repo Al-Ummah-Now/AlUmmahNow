@@ -432,6 +432,8 @@ export async function ingestErrorEvents(db: D1Database, events: ErrorEventInput[
 
 export interface ErrorActionRow {
   id: string;
+  /** NeedsActionInput.version of the last update applied (migration 0062) */
+  version?: string | null;
   group_id: string;
   environment: string;
   item_key: string;
@@ -481,24 +483,30 @@ export function causeKeyFor(groupId: string, reason: string | null | undefined):
 async function upsertActionItem(db: D1Database, gid: string, environment: string, e: ErrorEventInput, nowIso: string, trustedRetry: boolean): Promise<boolean> {
   const a = e.action!;
   const retry = trustedRetry && a.retry ? JSON.stringify(a.retry) : null;
-  const before = await db.prepare('SELECT status FROM error_actions WHERE environment = ? AND item_key = ?').bind(environment, a.key).first<{ status: NeedsActionStatus }>();
+  const before = await db
+    .prepare('SELECT status, version FROM error_actions WHERE environment = ? AND item_key = ?')
+    .bind(environment, a.key)
+    .first<{ status: NeedsActionStatus; version: string | null }>();
+  // An update older than the item's version arrived late (queue retries): the item keeps the newer state
+  if (a.version && before?.version && a.version < before.version) return false;
   const detail = e.message === a.title ? null : e.message;
   await db
     .prepare(
       `INSERT INTO error_actions (id, group_id, environment, item_key, app, source, title, detail, item_type, item_id, item_url, retry_json, retry_label,
-                                  status, occurrences, attempts, last_ref, created_at, updated_at, cause_key)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, 0, ?, ?, ?, ?)
+                                  status, occurrences, attempts, last_ref, created_at, updated_at, cause_key, version)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, 0, ?, ?, ?, ?, ?)
        ON CONFLICT(environment, item_key) DO UPDATE SET
          group_id = excluded.group_id, title = excluded.title, detail = excluded.detail, cause_key = excluded.cause_key,
          item_type = COALESCE(excluded.item_type, item_type), item_id = COALESCE(excluded.item_id, item_id),
          item_url = COALESCE(excluded.item_url, item_url), retry_json = COALESCE(excluded.retry_json, retry_json),
          retry_label = COALESCE(excluded.retry_label, retry_label),
          status = 'open', resolved_at = NULL, occurrences = occurrences + excluded.occurrences,
-         last_ref = excluded.last_ref, updated_at = excluded.updated_at`,
+         last_ref = excluded.last_ref, updated_at = excluded.updated_at, version = COALESCE(excluded.version, version)
+       WHERE excluded.version IS NULL OR error_actions.version IS NULL OR excluded.version >= error_actions.version`,
     )
     .bind(
       id('act'), gid, environment, a.key, e.app, a.source, a.title, detail, a.itemType ?? null, a.itemId ?? null, a.itemUrl ?? null,
-      retry, a.retryLabel ?? null, e.count ?? 1, e.ref, nowIso, nowIso, causeKeyFor(gid, detail),
+      retry, a.retryLabel ?? null, e.count ?? 1, e.ref, nowIso, nowIso, causeKeyFor(gid, detail), a.version ?? null,
     )
     .run();
   return !before || before.status === 'resolved' || before.status === 'dismissed';
@@ -527,14 +535,24 @@ export async function retireCaptionReviewActions(db: D1Database, now: Date): Pro
   return ((groups?.meta as { changes?: number })?.changes ?? 0) + ((items?.meta as { changes?: number })?.changes ?? 0);
 }
 
-/** Items a feature fixed itself (reported by key): resolved, with a timeline entry. */
-export async function resolveActionItems(db: D1Database, environment: string, keys: string[], now: Date, by = 'reporter'): Promise<number> {
+/**
+ * Items a feature fixed itself (reported by key): resolved, with a timeline entry. A resolve with a
+ * version older than the item's (it arrived after a newer report) changes nothing.
+ */
+export async function resolveActionItems(db: D1Database, environment: string, keys: ReadonlyArray<string | { key: string; version?: string }>, now: Date, by = 'reporter'): Promise<number> {
   let n = 0;
   const nowIso = now.toISOString();
-  for (const key of keys.slice(0, 50)) {
+  for (const entry of keys.slice(0, 50)) {
+    const key = typeof entry === 'string' ? entry : entry.key;
+    const version = typeof entry === 'string' ? null : entry.version ?? null;
     const row = await db
-      .prepare("UPDATE error_actions SET status = 'resolved', resolved_at = ?, updated_at = ? WHERE environment = ? AND item_key = ? AND status IN ('open', 'retrying') RETURNING group_id, title")
-      .bind(nowIso, nowIso, environment, key)
+      .prepare(
+        `UPDATE error_actions SET status = 'resolved', resolved_at = ?1, updated_at = ?1, version = COALESCE(?4, version)
+         WHERE environment = ?2 AND item_key = ?3 AND status IN ('open', 'retrying')
+           AND (?4 IS NULL OR version IS NULL OR version <= ?4)
+         RETURNING group_id, title`,
+      )
+      .bind(nowIso, environment, key, version)
       .first<{ group_id: string; title: string }>();
     if (!row) continue;
     n += 1;

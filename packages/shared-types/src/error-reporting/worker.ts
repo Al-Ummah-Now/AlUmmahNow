@@ -251,10 +251,22 @@ function reportNeedsActionOrThrow(app: ErrorApp, env: ErrorReporterEnv, ctx: Exe
   return event.ref;
 }
 
-/** Marks needs-action items resolved because the feature fixed them itself (a later attempt succeeded). */
-export function resolveNeedsAction(env: ErrorReporterEnv, ctx: ExecutionContextLike | undefined, keys: string | string[], fetchImpl: typeof fetch = fetch): void {
-  const list = (Array.isArray(keys) ? keys : [keys]).filter((k) => typeof k === 'string' && k).slice(0, 50);
-  if (list.length) postReport(env, ctx, { resolved: list.map((key) => ({ key })) }, fetchImpl);
+/**
+ * Marks needs-action items resolved because the feature fixed them itself (a later attempt
+ * succeeded). An entry with a version is ignored by the store when the item holds a newer one.
+ */
+export function resolveNeedsAction(
+  env: ErrorReporterEnv,
+  ctx: ExecutionContextLike | undefined,
+  keys: string | ReadonlyArray<string | { key: string; version?: string }>,
+  fetchImpl: typeof fetch = fetch,
+): void {
+  const list = (typeof keys === 'string' ? [keys] : [...keys])
+    .map((k) => (typeof k === 'string' ? { key: k } : k))
+    .filter((k) => k && typeof k.key === 'string' && k.key)
+    .slice(0, 50)
+    .map((k) => (k.version ? { key: k.key, version: k.version } : { key: k.key }));
+  if (list.length) postReport(env, ctx, { resolved: list }, fetchImpl);
 }
 
 /** Which classifier an app's requests use (request-origin.ts). */

@@ -19,7 +19,7 @@
 import { publishAdminLive } from '@al-ummah/shared-types';
 import { errorLiveEvents } from '../../lib/admin-live';
 import type { Context } from 'hono';
-import { ACTION_KEY, ERROR_LIMITS, USER_ID, buildServerEvent, originOf, normalizeRouteForOrigin, requestOriginFor, type RequestOrigin, parseUserAgent, scrubEvent, type ErrorApp, type ErrorEventInput, type StackFrame } from '@al-ummah/shared-types';
+import { ACTION_KEY, ACTION_VERSION, ERROR_LIMITS, USER_ID, buildServerEvent, originOf, normalizeRouteForOrigin, requestOriginFor, type RequestOrigin, parseUserAgent, scrubEvent, type ErrorApp, type ErrorEventInput, type StackFrame } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../../base/types';
 import { hashIp, safeEqual } from '../../lib/contact';
 import { allowClientEvents, ingestErrorEvents, resolveActionItems, type IngestOutcome } from '../../lib/errors-store';
@@ -96,7 +96,8 @@ export function browserOrigin(header: (name: string) => string | undefined): Req
 export interface ErrorIngestMessage {
   v: 1;
   events: ErrorEventInput[];
-  resolved: string[];
+  /** Keys, or keys with the version that orders them (NeedsActionInput.version) */
+  resolved: Array<string | { key: string; version?: string }>;
   clientKey?: string;
   userAgent?: string;
   /** False for browser batches: retry specs are not stored */
@@ -239,7 +240,10 @@ export async function errorsIngest(c: Context<{ Bindings: AdminBindings }>): Pro
   // Only Workers may resolve items; browsers can neither resolve nor attach retries
   const resolved = fromBrowser
     ? []
-    : rawResolved.map((r) => (r as { key?: unknown })?.key).filter((k): k is string => typeof k === 'string' && ACTION_KEY.test(k));
+    : rawResolved
+        .map((r) => r as { key?: unknown; version?: unknown } | null)
+        .filter((r): r is { key: string; version?: unknown } => typeof r?.key === 'string' && ACTION_KEY.test(r.key))
+        .map((r) => (typeof r.version === 'string' && ACTION_VERSION.test(r.version) ? { key: r.key, version: r.version } : r.key));
   if (events.length === 0 && resolved.length === 0) return c.json({ success: false, error: 'no valid events' }, 400);
 
   if (fromBrowser) {
