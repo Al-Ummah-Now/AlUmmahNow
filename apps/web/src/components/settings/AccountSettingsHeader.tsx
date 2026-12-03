@@ -104,20 +104,28 @@ export function AccountSettingsHeader({ current }: { current: AccountSettingsSec
               </span>
             )}
           </div>
+          {/* Name and email wrap (up to two lines each) instead of cutting: a one-line truncate in an
+              Arabic page cut a Latin name at its start ("...Sweep"). Each is isolated, so it reads in its
+              own direction, and the full value is in the title. */}
           <div className="min-w-0 flex-1">
-            <p className="text-lg md:text-xl font-bold text-foreground truncate" data-testid="account-settings-name">
-              {name}
+            <p
+              className="text-lg md:text-xl font-bold text-foreground line-clamp-2 [overflow-wrap:anywhere]"
+              title={name}
+              data-testid="account-settings-name"
+            >
+              <bdi>{name}</bdi>
             </p>
-            <p className="text-sm text-muted-foreground truncate" dir="ltr">
-              {user.email}
+            <p className="text-sm text-muted-foreground line-clamp-2 [overflow-wrap:anywhere]" title={user.email} data-testid="account-settings-email">
+              <bdi dir="ltr">{user.email}</bdi>
             </p>
           </div>
-          <Link
-            href={`/${lang}/profile`}
-            className="b b-secondary hidden sm:inline-flex items-center min-h-10 px-3 text-sm"
-          >
-            {t.inlineEdit.viewProfile}
-          </Link>
+          {/* Desktop only: the theme's .b sets display, which outranked `hidden` on the link itself, so
+              on phones the button squeezed the name and email */}
+          <div className="hidden sm:block shrink-0">
+            <Link href={`/${lang}/profile`} className="b b-secondary inline-flex items-center min-h-10 px-3 text-sm">
+              {t.inlineEdit.viewProfile}
+            </Link>
+          </div>
         </div>
       </div>
       <AccountSettingsTabs current={current} />

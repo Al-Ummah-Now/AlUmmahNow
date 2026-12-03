@@ -16,6 +16,8 @@ import { AvatarImage, CoverImage } from '@/components/media/ProfileImages';
 import { cn } from '@/lib/utils';
 
 const hasImage = (url?: string | null) => !!url?.trim();
+/** The stock silhouette new profiles were created with (profile/create): shown as "no photo" */
+const isStockAvatar = (url?: string | null) => !!url && /(^|\/)avatar\.png$/.test(url.trim());
 
 export type ProfileHeaderField = 'firstName' | 'lastName' | 'displayName' | 'bio';
 
@@ -59,7 +61,7 @@ export function ProfileHeader({ heading, coverUrl, avatarUrl, editing, action, c
   const label = (base: string) => (editing?.fieldSuffix ? `${base} (${editing.fieldSuffix})` : base);
   const nameClass = 'text-3xl font-bold text-foreground';
   const normalizedCover = hasImage(coverUrl) ? coverUrl : undefined;
-  const normalizedAvatar = hasImage(avatarUrl) ? avatarUrl : undefined;
+  const normalizedAvatar = hasImage(avatarUrl) && !isStockAvatar(avatarUrl) ? avatarUrl : undefined;
 
   return (
     <section
@@ -112,7 +114,20 @@ export function ProfileHeader({ heading, coverUrl, avatarUrl, editing, action, c
           testId="profile-avatar-upload"
         >
           <div className="relative w-full h-full rounded-full overflow-hidden bg-[var(--fanous-color-surface-raised)] border-4 border-[var(--fanous-color-surface)] shadow-lg">
-            <AvatarImage src={normalizedAvatar} alt={t.channel.currentAvatar} testId="profile-avatar-image" />
+            {normalizedAvatar ? (
+              <AvatarImage src={normalizedAvatar} alt={t.channel.currentAvatar} testId="profile-avatar-image" />
+            ) : (
+              // No photo (or not loaded yet): the name's initial, like the account settings header. The
+              // stock /avatar.png silhouette is dark grey with a see-through collar, so on dark themes
+              // only the collar's "V" showed, a stray «٧»-like mark under the camera button.
+              <span
+                className="absolute inset-0 flex items-center justify-center text-3xl font-bold text-[var(--fanous-color-text-secondary)]"
+                aria-hidden="true"
+                data-testid="profile-avatar-initial"
+              >
+                {Array.from(heading.trim())[0]?.toUpperCase() ?? ''}
+              </span>
+            )}
           </div>
         </EditableImage>
       </div>
