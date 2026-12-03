@@ -39,6 +39,7 @@ const initialResult = () => ({
   settings: {
     new_videos: true,
     live: true,
+    posts: true,
     replies: true,
     comments: true,
     subscribers: true,
