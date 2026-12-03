@@ -40,3 +40,9 @@ CREATE TABLE IF NOT EXISTS lake_days (
   rebuilt_at TEXT NOT NULL,
   reconcile TEXT                      -- JSON: { checked, mismatched, covered, sample[] }
 ) WITHOUT ROWID;
+
+-- The reconcile's counters-side pass (wiki AUN-ANALYTICS-LAKE): a final day's total rows in
+-- analytics_daily, read by day without a scan. Partial: only the day totals the lake rebuilds
+-- (dim '' of views, watch_time, visits, clicks), not the far more numerous dimension rows.
+CREATE INDEX IF NOT EXISTS idx_analytics_daily_day_totals ON analytics_daily (day, entity_type, entity_id, metric)
+  WHERE dim = '' AND metric IN ('views', 'watch_time', 'visits', 'clicks');
