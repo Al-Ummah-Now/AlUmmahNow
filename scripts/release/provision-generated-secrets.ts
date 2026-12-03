@@ -32,7 +32,12 @@ export function generateKek(): Record<string, string> {
 	return { key: `1:${randomBytes(32).toString('base64')}` };
 }
 
-export const GENERATORS: Record<GeneratedSecret['generated'], () => Record<string, string>> = { vapid: generateVapid, kek: generateKek };
+/** A 32-byte HMAC key, base64url. */
+export function generateHmac(): Record<string, string> {
+	return { key: randomBytes(32).toString('base64url') };
+}
+
+export const GENERATORS: Record<GeneratedSecret['generated'], () => Record<string, string>> = { vapid: generateVapid, kek: generateKek, hmac: generateHmac };
 
 export interface Deps {
 	existing(storeId: string): Promise<Set<string>>;

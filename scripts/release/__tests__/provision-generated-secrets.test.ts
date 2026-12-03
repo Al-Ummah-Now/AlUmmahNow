@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPublicKey, createPrivateKey, sign, verify } from 'node:crypto';
-import { GENERATORS, generateKek, generateVapid, provision, summary, type Deps } from '../provision-generated-secrets.ts';
+import { GENERATORS, generateHmac, generateKek, generateVapid, provision, summary, type Deps } from '../provision-generated-secrets.ts';
 import { GENERATED_SECRETS } from '../secrets-manifest.ts';
 
 const VAPID = GENERATED_SECRETS.filter((g) => g.generated === 'vapid');
@@ -17,7 +17,7 @@ function fake(existing: string[], opts: { fail?: boolean } = {}) {
 			created.push({ storeId, secrets });
 		},
 		mask: (v) => void masked.push(v),
-		generators: { vapid: () => ({ publicKey: 'PUB', privateKey: 'PRIV' }), kek: () => ({ key: 'KEY' }) },
+		generators: { vapid: () => ({ publicKey: 'PUB', privateKey: 'PRIV' }), kek: () => ({ key: 'KEY' }), hmac: () => ({ key: 'HMAC' }) },
 	};
 	return { deps, created, masked };
 }
@@ -44,6 +44,15 @@ describe('generateKek', () => {
 		assert.ok(m);
 		assert.equal(Buffer.from(m[1]!, 'base64').length, 32);
 		assert.notEqual(generateKek().key, key);
+	});
+});
+
+describe('generateHmac', () => {
+	it('makes a fresh 32-byte key, base64url', () => {
+		const { key } = generateHmac();
+		assert.match(key!, /^[A-Za-z0-9_-]{43}$/);
+		assert.equal(Buffer.from(key!, 'base64url').length, 32);
+		assert.notEqual(generateHmac().key, key);
 	});
 });
 
@@ -100,6 +109,13 @@ describe('provision', () => {
 		assert.match(text, /\| qa \| .* \| created \|/);
 		assert.match(text, /\| production \| .* \| skipped \(exists\) \|/);
 		assert.doesNotMatch(text, /PUB|PRIV/);
+	});
+
+	it('the MCP state key is created per env when absent, masked, and an existing one is never replaced', async () => {
+		const f = fake(['mcp-state-key']);
+		const out = await provision(['qa', 'stage', 'production'], f.deps, { groups: GENERATED_SECRETS.filter((g) => g.generated === 'hmac') });
+		assert.deepEqual(out.map((o) => [o.names.join(), o.result]), [['mcp-state-key-qa', 'created'], ['mcp-state-key-stage', 'created'], ['mcp-state-key', 'skipped']]);
+		assert.deepEqual(f.masked, ['HMAC', 'HMAC']);
 	});
 
 	it('every generated group has a generator', () => {
