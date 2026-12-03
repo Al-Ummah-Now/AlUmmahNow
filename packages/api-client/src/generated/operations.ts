@@ -295,6 +295,7 @@ export const OPERATIONS = {
 	post_RenditionsComplete: { method: "POST", path: "/api/v1/videos/{videoId}/renditions/{stagingId}/complete" },
 	post_RenditionsCreate: { method: "POST", path: "/api/v1/videos/{videoId}/renditions" },
 	post_ReportCreate: { method: "POST", path: "/api/v1/moderation/reports" },
+	post_RestoreCommunityPost: { method: "POST", path: "/api/v1/community/channels/{channelId}/posts/{postId}/restore" },
 	post_ReviewTranscriptClaim: { method: "POST", path: "/api/v1/videos/{videoId}/review/transcript/claim" },
 	post_SavedPostAdd: { method: "POST", path: "/api/v1/library/saved-posts" },
 	post_StudioAssetCreate: { method: "POST", path: "/api/v1/studio/assets" },
@@ -8610,6 +8611,21 @@ export interface Operations {
 			};
 		};
 	};
+	/** POST /api/v1/community/channels/{channelId}/posts/{postId}/restore — Restore a deleted community post (Undo) */
+	post_RestoreCommunityPost: {
+		path: {
+			channelId: string;
+			postId: string;
+		};
+		query: never;
+		headers: {
+			channelId: string;
+		};
+		body: never;
+		response: {
+			success: boolean;
+		};
+	};
 	/** POST /api/v1/videos/{videoId}/review/transcript/claim — Use the automatic review transcript as a caption draft */
 	post_ReviewTranscriptClaim: {
 		path: {
@@ -10140,7 +10156,7 @@ export interface Operations {
 			};
 			locale?: string;
 			appVersion?: string;
-			categories?: ("new_videos" | "live" | "replies" | "comments" | "subscribers" | "uploads" | "account")[];
+			categories?: ("new_videos" | "live" | "posts" | "replies" | "comments" | "subscribers" | "uploads" | "account")[];
 		};
 		response: undefined;
 	};
@@ -10261,6 +10277,7 @@ export interface Operations {
 			settings?: {
 				new_videos?: boolean;
 				live?: boolean;
+				posts?: boolean;
 				replies?: boolean;
 				comments?: boolean;
 				subscribers?: boolean;
@@ -10494,6 +10511,7 @@ export interface Operations {
 			visibility?: "public" | "subscribers" | "members";
 			commentsEnabled?: boolean;
 			scheduledAt?: string;
+			publishNow?: true;
 			pinned?: boolean;
 			locale?: "en" | "ar";
 			translationKey?: string;
