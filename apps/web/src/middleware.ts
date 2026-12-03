@@ -136,9 +136,18 @@ function routeRequest(request: NextRequest): NextResponse {
   // Determine environment
   const isDevelopment = process.env.NODE_ENV === 'development';
 
-  // Root path: deployed, worker.ts answers it before Next runs; this covers `next dev` with the same rule
+  // Root path: deployed, worker.ts answers it before Next runs; this covers `next dev` and `next start`
+  // with the same rule. Next's middleware wants an absolute Location (a relative one throws "Invalid URL"
+  // there and the visitor stays on a blank `/`), so it is resolved against the request here.
   const root = rootLocaleRedirect(request);
-  if (root) return root as NextResponse;
+  if (root) {
+    const redirect = NextResponse.redirect(new URL(root.headers.get('Location') ?? `/${DEFAULT_LOCALE}`, request.url), root.status);
+    for (const name of ['Cache-Control', 'Vary']) {
+      const value = root.headers.get(name);
+      if (value) redirect.headers.set(name, value);
+    }
+    return redirect;
+  }
 
   // The old watch URL (/<locale>/video?vid=<id>) moved for good to /<locale>/video/<id>
   const legacyWatch = legacyWatchRedirect(pathname, request.nextUrl.searchParams, getLanguagePreferenceFromCookie(request) || DEFAULT_LOCALE);
