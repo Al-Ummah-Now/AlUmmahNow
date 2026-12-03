@@ -46,7 +46,8 @@ type QueryValue = string | number | boolean | null | undefined | readonly (strin
 export type CallArgs<K extends ClientOperationId> = ([AllOperations[K]['path']] extends [never] ? { path?: undefined } : { path: AllOperations[K]['path'] }) &
 	([AllOperations[K]['query']] extends [never] ? { query?: Record<string, QueryValue> } : { query?: AllOperations[K]['query'] }) &
 	([AllOperations[K]['headers']] extends [never] ? { headers?: Record<string, string> } : { headers?: Partial<AllOperations[K]['headers']> & Record<string, string | null | undefined> }) &
-	([AllOperations[K]['body']] extends [never] ? { body?: undefined } : { body: AllOperations[K]['body'] }) & {
+	// An undocumented body (multipart uploads the contract does not describe) goes as it is
+	([AllOperations[K]['body']] extends [never] ? { body?: FormData | Blob | ArrayBuffer | ReadableStream } : { body: AllOperations[K]['body'] }) & {
 		/** Sent as `channelId` (the acting channel, wiki AUN-AGENTS §5.1) */
 		channelId?: string;
 		/** Sent as `Idempotency-Key` */
