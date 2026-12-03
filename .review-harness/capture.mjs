@@ -250,12 +250,12 @@ async function seed(browser, me) {
     try { const t = new URL(thumb); t.search = ''; plain = /bcdn_token/.test(t.pathname) ? '' : t.toString(); } catch {}
     if (!plain) throw new Error(`no usable thumbnail for ${vid.id}: ${thumb.slice(0, 120)}`);
     for (let i = 0; i < 40; i++) {
-      const rows = await sqlAny(['al-ummah-now-cms', 'cms'], `SELECT snapshot FROM timeline_entries WHERE ref_id='${esc(vid.id)}'`);
+      const rows = await sqlAny(['al-ummah-now-cms', 'cms'], `SELECT snapshot FROM video_snapshots WHERE kind='video' AND ref_id='${esc(vid.id)}'`);
       if (rows[0]?.snapshot) break;
       await page.waitForTimeout(500);
     }
-    await sqlAny(['al-ummah-now-cms', 'cms'], `UPDATE timeline_entries SET snapshot=json_set(COALESCE(snapshot, '{}'), '$.thumbnail_url', '${esc(plain)}') WHERE ref_id='${esc(vid.id)}'`);
-    log('timeline thumb', plain, JSON.stringify(await sqlAny(['al-ummah-now-cms', 'cms'], `SELECT snapshot FROM timeline_entries WHERE ref_id='${esc(vid.id)}'`)).slice(0, 300));
+    await sqlAny(['al-ummah-now-cms', 'cms'], `UPDATE video_snapshots SET snapshot=json_set(snapshot, '$.thumbnail_url', '${esc(plain)}') WHERE kind='video' AND ref_id='${esc(vid.id)}'`);
+    log('timeline thumb', plain, JSON.stringify(await sqlAny(['al-ummah-now-cms', 'cms'], `SELECT snapshot FROM video_snapshots WHERE kind='video' AND ref_id='${esc(vid.id)}'`)).slice(0, 300));
   } catch (e) { failures.push(`seed timeline: ${e.message}`); }
   await ctx.close();
 }
