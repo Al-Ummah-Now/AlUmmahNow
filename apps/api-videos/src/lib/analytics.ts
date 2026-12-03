@@ -443,7 +443,7 @@ export function totalsUpdatedAt(rollups: MonthlyRollup[]): string | null {
 
 /**
  * Replaces the counters' views and watch time with the lake's for the days the lake has rebuilt.
- * Reads lake_days by its key (one row per day) and lake_totals through idx_lake_totals_entity.
+ * Reads lake_days by its key (one row per day) and lake_totals of each day's active generation through idx_lake_totals_entity.
  * Any failure keeps the counters' numbers.
  */
 async function applyLakeTotals(
@@ -456,14 +456,14 @@ async function applyLakeTotals(
 ): Promise<void> {
   try {
     const dayRows = await db
-      .prepare('SELECT day, rebuilt_at FROM lake_days WHERE day >= ? AND day <= ?')
+      .prepare('SELECT day, checked_at FROM lake_days WHERE day >= ? AND day <= ?')
       .bind(fromDay, toDay)
-      .all<{ day: string; rebuilt_at: string }>();
+      .all<{ day: string; checked_at: string }>();
     const covered = new Set<string>();
     let updatedAt = '';
     for (const row of dayRows.results ?? []) {
       covered.add(row.day);
-      if (row.rebuilt_at > updatedAt) updatedAt = row.rebuilt_at;
+      if (row.checked_at > updatedAt) updatedAt = row.checked_at;
     }
     if (covered.size === 0) return;
     const days = [...covered].sort();
@@ -472,8 +472,11 @@ async function applyLakeTotals(
       const ids = entityIds.slice(i, i + 50);
       const result = await db
         .prepare(
-          `SELECT day, metric, value FROM lake_totals
-           WHERE entity_type = ? AND entity_id IN (${ids.map(() => '?').join(', ')}) AND day >= ? AND day <= ? AND metric IN ('views', 'watch_time')`
+          // Each day's active generation only (lake_days.gen): one statement, so a day switching
+          // meanwhile is read whole from one generation or the other, never a mix
+          `SELECT t.day, t.metric, t.value FROM lake_totals AS t
+           JOIN lake_days AS d ON d.day = t.day AND d.gen = t.gen
+           WHERE t.entity_type = ? AND t.entity_id IN (${ids.map(() => '?').join(', ')}) AND t.day >= ? AND t.day <= ? AND t.metric IN ('views', 'watch_time')`
         )
         .bind(entityType, ...ids, days[0], days[days.length - 1])
         .all<{ day: string; metric: string; value: number }>();
