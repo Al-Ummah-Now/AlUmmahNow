@@ -12,7 +12,7 @@
  * `viewer_key`, a keyed hash that changes every UTC day and cannot be linked back once that
  * day's key is deleted (lake/viewer-keys.ts).
  */
-import { isShortLinkClickEvent, isSiteVisitEvent, normalizeReferrerHost, MessageType } from '@al-ummah/shared-types';
+import { isShortLinkClickEvent, isSiteVisitEvent, normalizeReferrerHost, MessageType, LAKE_SCHEMA_VERSION, type LakeEvent } from '@al-ummah/shared-types';
 import {
 	MAX_WATCH_TIME_DELTA_SECONDS,
 	isTrackedView,
@@ -24,48 +24,7 @@ import {
 } from '../lib/analytics-rollup';
 import { SHORT_LINKS_ENTITY_ID, SITE_ENTITY_ID } from '../lib/site-visits';
 
-/** Bumped when a field changes meaning; readers skip versions they do not know. */
-export const LAKE_SCHEMA_VERSION = 1;
-
-export type LakeEventType = 'view' | 'watch_time' | 'retention' | 'visit' | 'short_link';
-
-export interface LakeEvent {
-	v: typeof LAKE_SCHEMA_VERSION;
-	/** Unique per counted event and stable across queue redeliveries (the queue message id, `:<n>` for batches) */
-	event_id: string;
-	type: LakeEventType;
-	/** UTC day the counters count the event on (YYYY-MM-DD) */
-	day: string;
-	/** Event time (ISO) */
-	ts: string;
-	/** When the processor read it (ISO) */
-	received_at: string;
-	video_id?: string;
-	channel_id?: string;
-	/** Watched seconds (view: the optional watchTime of the view; watch_time: capped at 60 like the counters) */
-	watch_s?: number;
-	/** Retention buckets newly reached (sorted, unique) */
-	retention_buckets?: number[];
-	traffic?: string;
-	referrer_host?: string;
-	/** 'watch' | 'embed' */
-	playback?: string;
-	embed_origin?: string;
-	autoplay?: boolean;
-	surface?: string;
-	device?: string;
-	country?: string;
-	campaign?: string;
-	/** May count toward Popular/Trending (api-videos decided: never the owner, staff, test accounts, crawlers or autoplay) */
-	rank_ok?: boolean;
-	/** Daily keyed hash of the qualified viewer (only when rank_ok) */
-	viewer_key?: string;
-	/** visit / short_link: the site counter entity ('videos' | 'short-links') */
-	site?: string;
-	landing?: string;
-	source?: string;
-	link_type?: string;
-}
+export { LAKE_SCHEMA_VERSION, type LakeEvent, type LakeEventType } from '@al-ummah/shared-types';
 
 /** The message types that carry lake events. */
 export const LAKE_MESSAGE_TYPES: ReadonlySet<MessageType> = new Set([
