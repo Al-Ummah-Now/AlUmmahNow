@@ -59,6 +59,15 @@ export interface LakeEvent {
 	link_type?: string;
 }
 
+/**
+ * Every field a lake event may have (LakeEvent): the only field names a diagnostic may repeat
+ * (quarantine), since any other name could itself be personal data (an email, an id).
+ */
+export const LAKE_EVENT_FIELDS: ReadonlySet<string> = new Set<keyof LakeEvent | 'video_id'>([
+	'v', 'event_id', 'type', 'day', 'ts', 'received_at', 'video_id', 'channel_id', 'watch_s', 'retention_buckets', 'traffic', 'referrer_host', 'playback',
+	'embed_origin', 'autoplay', 'surface', 'device', 'country', 'campaign', 'rank_ok', 'viewer_key', 'site', 'landing', 'source', 'link_type',
+]);
+
 /** The slice of the R2 binding the lake uses (ANALYTICS_LAKE, bucket al-ummah-now-analytics-lake[-env]). */
 export interface LakeObjectBody {
 	arrayBuffer(): Promise<ArrayBuffer>;
@@ -98,9 +107,26 @@ export class LakeCorruptObjectError extends Error {
 		readonly key: string,
 		readonly size: number | null,
 		readonly kind: string,
+		/** The version that failed to decode: only that version may be deleted */
+		readonly etag?: string,
 	) {
 		super(`analytics lake object ${key} could not be decoded (${kind})`);
 		this.name = 'LakeCorruptObjectError';
+	}
+}
+
+/**
+ * An R2 read that ended before the object's size: a transport problem, never corruption. Thrown so
+ * the step fails and the queue retries it; the object is left alone.
+ */
+export class LakeShortReadError extends Error {
+	constructor(
+		readonly key: string,
+		readonly read: number,
+		readonly size: number | null,
+	) {
+		super(`analytics lake object ${key}: read ${read} of ${size ?? 'an unknown number of'} bytes`);
+		this.name = 'LakeShortReadError';
 	}
 }
 
@@ -284,7 +310,9 @@ export const LAKE_MAX_LINE = 1 << 20;
  * (only the compressed stream and the current chunk). With `each`, every parsed line goes to it
  * instead of `events`, so nothing is held at all. Null when the object is gone. With `expect`, an
  * object of another version (etag or size) is not read: `changed` is set. Bytes that can't be
- * decoded throw LakeCorruptObjectError; an R2 read error is thrown as it is (it may heal).
+ * decoded throw LakeCorruptObjectError, but only after all of the object's bytes (its size) were
+ * read; a body that ends early throws LakeShortReadError, and an R2 read error is thrown as it is
+ * (both may heal: the caller retries).
  */
 export async function readLakeLines(
 	bucket: LakeBucket,
@@ -299,22 +327,43 @@ export async function readLakeLines(
 		await object.body?.cancel().catch(() => undefined);
 		return { ...out, changed: true };
 	}
-	// Errors of the R2 body are marked so they are told apart from the decoder's
+	// The R2 body is wrapped so its bytes are counted and its errors told apart from the decoder's.
+	// When the decoder fails, the pipe cancels this wrapper, not the body: the body stays readable, so
+	// the rest of it can be counted to tell a corrupt object (all bytes read) from a short read.
 	let sourceError: { error: unknown } | null = null;
+	let received = 0;
+	let complete = false;
+	let stopped = false;
 	const body: ReadableStream<Uint8Array> = object.body ?? new Blob([await object.arrayBuffer()]).stream();
 	const bodyReader = body.getReader();
 	let stream = new ReadableStream<Uint8Array>({
 		async pull(controller) {
+			let chunk: ReadableStreamReadResult<Uint8Array>;
 			try {
-				const { value, done } = await bodyReader.read();
-				if (done) controller.close();
-				else controller.enqueue(value);
+				chunk = await bodyReader.read();
 			} catch (error) {
 				sourceError = { error };
-				controller.error(error);
+				if (!stopped) controller.error(error);
+				return;
 			}
+			if (!chunk.done) {
+				received += chunk.value.byteLength;
+				if (!stopped) controller.enqueue(chunk.value);
+				return;
+			}
+			// A body that ends before the object's size is a short read, never the end of the data. Without
+			// a size (not R2) the read can't be proven whole: it is used, but never called corrupt.
+			if (identity.size !== undefined && received < identity.size) {
+				sourceError = { error: new LakeShortReadError(key, received, identity.size) };
+				if (!stopped) controller.error(sourceError.error);
+				return;
+			}
+			complete = identity.size !== undefined;
+			if (!stopped) controller.close();
 		},
-		cancel: (reason) => bodyReader.cancel(reason),
+		cancel: () => {
+			stopped = true;
+		},
 	});
 	if (key.endsWith('.gz')) stream = stream.pipeThrough(new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>);
 	const reader = stream.pipeThrough(new TextDecoderStream() as unknown as ReadableWritablePair<string, Uint8Array>).getReader();
@@ -343,12 +392,30 @@ export async function readLakeLines(
 		else out.events.push(event);
 	};
 	const full = () => read >= options.maxLines || out.bytes >= options.maxBytes;
+	/** Reads the rest of the body (counting it) to tell a corrupt object from a short read. */
+	const drain = async () => {
+		try {
+			for (;;) {
+				const { value, done } = await bodyReader.read();
+				if (done) break;
+				received += value.byteLength;
+			}
+			if (identity.size !== undefined && received >= identity.size) complete = true;
+			else sourceError = { error: new LakeShortReadError(key, received, identity.size ?? null) };
+		} catch (error) {
+			sourceError = { error };
+		}
+	};
 	const next = async () => {
 		try {
 			return await reader.read();
 		} catch (error) {
 			if (sourceError) throw (sourceError as { error: unknown }).error;
-			throw new LakeCorruptObjectError(key, identity.size ?? null, errorClassOf(error));
+			// The decoder failed: corrupt only once every byte of the object was read
+			if (!complete) await drain();
+			if (sourceError) throw (sourceError as { error: unknown }).error;
+			if (!complete) throw new LakeShortReadError(key, received, identity.size ?? null);
+			throw new LakeCorruptObjectError(key, identity.size ?? null, errorClassOf(error), identity.etag);
 		}
 	};
 	try {
@@ -372,16 +439,26 @@ export async function readLakeLines(
 		out.done = true;
 		return out;
 	} finally {
-		if (!out.done) await reader.cancel().catch(() => undefined);
+		if (!out.done) {
+			await reader.cancel().catch(() => undefined);
+			await bodyReader.cancel().catch(() => undefined);
+		}
 	}
 }
 
-/** Decodes a lake object's bytes to text; bytes that can't be decoded throw LakeCorruptObjectError. */
-export async function decodeLakeBytes(key: string, raw: ArrayBuffer | Uint8Array): Promise<string> {
+/**
+ * Decodes a lake object's bytes to text. Fewer bytes than the object's size throw
+ * LakeShortReadError (retry); bytes of the full size that can't be decoded throw
+ * LakeCorruptObjectError (an object without a known size is never called corrupt).
+ */
+export async function decodeLakeBytes(key: string, raw: ArrayBuffer | Uint8Array, object: LakeObjectIdentity): Promise<string> {
+	if (object.size !== undefined && raw.byteLength < object.size) throw new LakeShortReadError(key, raw.byteLength, object.size);
 	try {
 		return key.endsWith('.gz') ? await gunzipText(raw) : new TextDecoder().decode(raw);
 	} catch (error) {
-		throw new LakeCorruptObjectError(key, raw.byteLength, errorClassOf(error));
+		// Without a size (not R2) the bytes can't be proven whole: retried, never set aside
+		if (object.size === undefined) throw new LakeShortReadError(key, raw.byteLength, null);
+		throw new LakeCorruptObjectError(key, raw.byteLength, errorClassOf(error), object.etag);
 	}
 }
 
@@ -393,5 +470,5 @@ export async function readLakeObject(bucket: LakeBucket, key: string): Promise<{
 	const object = await bucket.get(key);
 	if (!object) return null;
 	const raw = await object.arrayBuffer();
-	return parseNdjson(await decodeLakeBytes(key, raw));
+	return parseNdjson(await decodeLakeBytes(key, raw, object));
 }

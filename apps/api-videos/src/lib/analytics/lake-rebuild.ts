@@ -69,6 +69,7 @@ import {
 	readLakeLines,
 	readLakeObject,
 	viewerShardPrefix,
+	LAKE_EVENT_FIELDS,
 	LakeCorruptObjectError,
 	decodeLakeBytes,
 	type LakeBucket,
@@ -133,21 +134,24 @@ export const LAKE_STATE_PREFIX = 'state/v1/';
 export const LAKE_QUARANTINE_PREFIX = 'quarantine/v1/';
 /** Receipts of unreadable lines: rejects/v1/<raw key>.lines=<n>, summed into the Errors page item and then deleted. */
 export const LAKE_REJECTS_PREFIX = 'rejects/v1/';
-/** Receipts summed per run (the rest wait for the next run). */
-const RECEIPTS_MAX = 1_000;
+/** Receipts sent per run (the rest wait for the next run): ACTION_RECEIPTS_MAX per report. */
+const RECEIPTS_MAX = 500;
 /** When the lake's first raw object arrived (written once, by the first compaction). */
 export const LAKE_STARTED_KEY = 'meta/v1/started';
 /** The Errors page item of a run that failed for good (one item, however many runs fail). */
 export const LAKE_FAILED_KEY = 'analytics-lake-rebuild';
 /**
- * The Errors page items of lines the rebuild could not count: LAKE_REJECTED_KEY:<hash of what the
- * report counts> (lakeRejectedKey). One item per distinct set of receipts and compacted-file
- * counts: a report never replaces another's numbers (an older run's report arriving after a newer
- * one's still lands as its own item), and the same set reported again (a redelivered finish, or a
- * post whose answer was lost) updates the same item instead of counting it twice. No version: no
- * report supersedes another, and nothing resolves them.
+ * The Errors page item of lines the rebuild could not count. Its occurrences are the lines: every
+ * receipt is sent as an idempotent receipt (NeedsActionInput.receipts, id = a hash of the receipt
+ * key, count = its lines), so the store adds each one once, however often and in whatever order
+ * runs report it (a run that stopped after its post was accepted but before it deleted its
+ * receipts, then a later run sending them again). Unreadable lines of compacted files are counted
+ * once per final day the same way (id = a hash of 'compact:<day>'). Not versioned: no report
+ * supersedes another.
  */
 export const LAKE_REJECTED_KEY = 'analytics-lake-rejected';
+/** The Errors page item of lake files that could not be decoded at all; occurrences are files (receipts as above). */
+export const LAKE_CORRUPT_KEY = 'analytics-lake-corrupt';
 
 export interface LakeRebuildEnv extends JobEnv {
 	ANALYTICS_LAKE?: LakeBucket;
@@ -355,16 +359,13 @@ export const rejectReceiptKey = (key: string, lines: number) => `${LAKE_REJECTS_
 /** The receipt of a lake object that could not be decoded at all (corrupt gzip): its lines are unknown. */
 export const corruptReceiptKey = (key: string) => `${LAKE_REJECTS_PREFIX}${key}.corrupt`;
 
-/** The Errors page item of one rejected-lines report (LAKE_REJECTED_KEY). */
-export const lakeRejectedKey = async (receipts: readonly string[], compacted: ReadonlyArray<readonly [string, number]>) =>
-	`${LAKE_REJECTED_KEY}:${await sha256Hex(`${receipts.join('\n')}\n|${compacted.map(([day, n]) => `${day}=${n}`).join(',')}`)}`;
+/** A receipt's id on the Errors page (NeedsActionInput.receipts): what it counts, hashed. */
+export const receiptId = (what: string) => sha256Hex(what, 32);
 
 /** Rejected lines described per object, at most (the rest are counted). */
 const QUARANTINE_LINES = 200;
 /** Field names described per line, at most. */
 const QUARANTINE_FIELDS = 40;
-
-const scrubText = (text: string) => text.replace(/[0-9a-f]{32,}/gi, '[redacted]');
 
 export interface LineDiagnostic {
 	/** 1-based line number in the object */
@@ -372,8 +373,12 @@ export interface LineDiagnostic {
 	/** Characters */
 	length: number;
 	error: 'not-json' | 'not-an-object' | 'invalid-event';
-	/** Top-level field names (scrubbed, cut to 64) → type and length; nested values are only typed */
+	/** Top-level fields of the lake schema (LAKE_EVENT_FIELDS) → type and length; nested values are only typed */
 	fields?: Record<string, string>;
+	/** Top-level fields outside the schema: their position among the line's fields and type only, never the name */
+	unknown?: Array<{ position: number; type: string }>;
+	/** How many fields outside the schema the line has (the list above stops at QUARANTINE_FIELDS) */
+	unknownFields?: number;
 }
 
 /** What a value is, without the value: its type and length (or key count). */
@@ -387,9 +392,10 @@ function shapeOf(value: unknown): string {
 
 /**
  * The diagnostic of one rejected raw line, or null when the line is a valid event. Allowlisted:
- * the line's number, length and error, and for a JSON object its top-level field names with each
- * value's type and length. Never a value, at any depth (a nested viewer key included); field
- * names themselves are cut and scrubbed of any 32+ hex run.
+ * the line's number, length and error, and for a JSON object each top-level field's value type
+ * and length, named only when the name is a lake schema field (LAKE_EVENT_FIELDS); any other
+ * field (whose name could be an email or an id) is given by position and type only. Never a value
+ * or an unknown name, at any depth (a nested viewer key included).
  */
 export function describeLine(line: string, index: number): LineDiagnostic | null {
 	const base = { line: index + 1, length: line.length };
@@ -402,8 +408,14 @@ export function describeLine(line: string, index: number): LineDiagnostic | null
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return { ...base, error: 'not-an-object', fields: { '': shapeOf(value) } };
 	if (validEvent(value as LakeEvent)) return null;
 	const fields: Record<string, string> = {};
-	for (const name of Object.keys(value).slice(0, QUARANTINE_FIELDS)) fields[scrubText(name).slice(0, 64)] = shapeOf((value as Record<string, unknown>)[name]);
-	return { ...base, error: 'invalid-event', fields };
+	const unknown: Array<{ position: number; type: string }> = [];
+	let unknownFields = 0;
+	Object.keys(value).forEach((name, position) => {
+		const shape = shapeOf((value as Record<string, unknown>)[name]);
+		if (LAKE_EVENT_FIELDS.has(name)) fields[name] = shape;
+		else if (++unknownFields <= QUARANTINE_FIELDS) unknown.push({ position, type: shape.replace(/:.*$/, '') });
+	});
+	return { ...base, error: 'invalid-event', fields, ...(unknownFields ? { unknown, unknownFields } : {}) };
 }
 
 /** Writes the diagnostic of a raw object's rejected lines (create-only); false when the object is gone. */
@@ -411,7 +423,7 @@ async function quarantine(bucket: LakeBucket, key: string): Promise<boolean> {
 	const raw = await bucket.get(key);
 	if (!raw) return false;
 	const bytes = await raw.arrayBuffer();
-	const lines = (await decodeLakeBytes(key, bytes)).split('\n');
+	const lines = (await decodeLakeBytes(key, bytes, raw)).split('\n');
 	const rejected: LineDiagnostic[] = [];
 	let more = 0;
 	lines.forEach((line, i) => {
@@ -426,14 +438,27 @@ async function quarantine(bucket: LakeBucket, key: string): Promise<boolean> {
 }
 
 /**
- * Sets aside a lake object that can't be decoded: a diagnostic (key, size, error class; no content)
- * and a receipt, both create-only, then deletes it. Its events are lost, and reported as such.
+ * Sets aside a lake object that can't be decoded (every byte of it was read, see readLakeLines): a
+ * diagnostic (key, size, error class; no content) and a receipt, both create-only, then deletes
+ * it. Its events are lost, and reported as such. R2 has no conditional delete (delete() takes no
+ * onlyIf), so the object's etag is read again just before the delete, and an object that is no
+ * longer the version that failed is left alone. Lake keys are create-only and unique (raw files are
+ * <ms>-<uuid>, parts are named after their input), so a replacement under the same key is not
+ * expected; this only narrows the window if one ever happened.
  */
-async function setAsideCorrupt(bucket: LakeBucket, error: LakeCorruptObjectError): Promise<void> {
+async function setAsideCorrupt(bucket: LakeBucket, error: LakeCorruptObjectError): Promise<boolean> {
 	logger.warn('[Lake] Corrupt object set aside', { key: error.key, size: error.size, error: error.kind });
 	await putJson(bucket, `${LAKE_QUARANTINE_PREFIX}${error.key}.corrupt.json`, { key: error.key, size: error.size, error: error.kind }, true);
 	await bucket.put(corruptReceiptKey(error.key), '', { httpMetadata: { contentType: 'text/plain' }, onlyIf: { etagDoesNotMatch: '*' } });
+	const now = await bucket.get(error.key);
+	await now?.body?.cancel().catch(() => undefined);
+	if (!now) return false;
+	if (error.etag === undefined || now.etag !== error.etag) {
+		logger.warn('[Lake] Corrupt object replaced before its delete; left alone', { key: error.key });
+		return false;
+	}
 	await deleteKeys(bucket, [error.key]);
+	return true;
 }
 
 /**
@@ -1300,19 +1325,32 @@ async function sendReports(env: ErrorReporterEnv, send: (ctx: { waitUntil(promis
 	return ok && posted > 0;
 }
 
+interface Receipts {
+	keys: string[];
+	lines: number;
+	corrupt: number;
+	/** Idempotent receipts of the lines (NeedsActionInput.receipts) */
+	lineReceipts: { id: string; count: number }[];
+	/** Idempotent receipts of the corrupt files */
+	fileReceipts: { id: string; count: number }[];
+}
+
 /** Up to RECEIPTS_MAX rejection receipts: their keys, the lines they count and the corrupt files among them. */
-async function readReceipts(bucket: LakeBucket): Promise<{ keys: string[]; lines: number; corrupt: number }> {
+async function readReceipts(bucket: LakeBucket): Promise<Receipts> {
 	const page = await bucket.list({ prefix: LAKE_REJECTS_PREFIX, limit: RECEIPTS_MAX });
-	let lines = 0;
-	let corrupt = 0;
-	const keys: string[] = [];
+	const out: Receipts = { keys: [], lines: 0, corrupt: 0, lineReceipts: [], fileReceipts: [] };
 	for (const object of page.objects) {
 		const n = Number(/\.lines=(\d+)$/.exec(object.key)?.[1]);
-		if (Number.isFinite(n)) lines += n;
-		else if (object.key.endsWith('.corrupt')) corrupt++;
-		keys.push(object.key);
+		if (Number.isFinite(n) && n > 0) {
+			out.lines += n;
+			out.lineReceipts.push({ id: await receiptId(object.key), count: n });
+		} else if (object.key.endsWith('.corrupt')) {
+			out.corrupt++;
+			out.fileReceipts.push({ id: await receiptId(object.key), count: 1 });
+		}
+		out.keys.push(object.key);
 	}
-	return { keys, lines, corrupt };
+	return out;
 }
 
 async function finish(env: LakeRebuildEnv, bucket: LakeBucket, db: D1Database, job: AdminJob, params: LakeRebuildParams, now: number): Promise<JobOutcome> {
@@ -1361,33 +1399,58 @@ async function finish(env: LakeRebuildEnv, bucket: LakeBucket, db: D1Database, j
 	}
 
 	// Lines that could not be counted: never silent. Raw lines come from the durable receipts (a
-	// redelivered compaction writes the same receipt), deleted only once the report was accepted.
-	// Each distinct report is its own item (lakeRejectedKey), so no report's count replaces another's.
+	// redelivered compaction writes the same receipt), deleted only once the report was accepted; the
+	// store counts each receipt once (idempotent receipts), so a report sent again never adds twice.
+	// Compacted files' unreadable lines are counted once their day is final (they can't change then).
 	const receipts = await readReceipts(bucket);
-	const compacted = days.map((d) => [d.day, d.badLines + d.unknownSchema] as const).filter(([, n]) => n > 0);
-	const compactUnreadable = compacted.reduce((n, [, lines]) => n + lines, 0);
-	if (receipts.keys.length > 0 || compactUnreadable > 0) {
-		const key = await lakeRejectedKey(receipts.keys, compacted);
-		const sent = await sendReports(reporter, (ctx, fetchImpl) =>
+	const finalDay = days.find((d) => d.final);
+	const compactUnreadable = finalDay ? finalDay.badLines + finalDay.unknownSchema : 0;
+	const lineReceipts = [...receipts.lineReceipts, ...(finalDay && compactUnreadable > 0 ? [{ id: await receiptId(`compact:${finalDay.day}`), count: compactUnreadable }] : [])];
+	let sent = true;
+	if (lineReceipts.length) {
+		sent &&= await sendReports(reporter, (ctx, fetchImpl) =>
 			reportNeedsAction(
 				'api-videos',
 				reporter,
 				ctx,
 				{
-					key,
+					key: LAKE_REJECTED_KEY,
+					receipts: lineReceipts,
 					source: 'admin-job',
 					title: 'Analytics lake lines could not be counted',
-					message: `The rebuild at ${gen} found ${receipts.lines} unreadable lines in ${receipts.keys.length - receipts.corrupt} new batch files (details in ${LAKE_QUARANTINE_PREFIX}, no viewer keys or values, kept 30 days), ${receipts.corrupt} files that could not be decoded at all, and ${compactUnreadable} lines of compacted files (unreadable or an unknown schema version). Those events are missing from the lake totals.`,
+					message: `The rebuild at ${gen} found ${receipts.lines} unreadable lines in ${receipts.lineReceipts.length} new batch files (details in ${LAKE_QUARANTINE_PREFIX}: field types and lengths only, no values; kept 30 days)${compactUnreadable > 0 ? ` and ${compactUnreadable} unreadable lines of compacted files on final day ${finalDay!.day}` : ''}. Those events are missing from the lake totals; the item's count is every such line, each counted once.`,
 					itemType: 'admin-job',
 					itemId: job.id,
 					itemUrl: '/operations/jobs',
-					extra: { rejectedLines: receipts.lines, quarantined: receipts.keys.length - receipts.corrupt, corruptFiles: receipts.corrupt, compactUnreadable },
+					extra: { rejectedLines: receipts.lines, quarantined: receipts.lineReceipts.length, compactUnreadable },
 				},
 				fetchImpl,
 			),
 		);
-		if (sent) await deleteKeys(bucket, receipts.keys);
 	}
+	if (receipts.fileReceipts.length) {
+		sent &&= await sendReports(reporter, (ctx, fetchImpl) =>
+			reportNeedsAction(
+				'api-videos',
+				reporter,
+				ctx,
+				{
+					key: LAKE_CORRUPT_KEY,
+					receipts: receipts.fileReceipts,
+					source: 'admin-job',
+					title: 'Analytics lake files could not be decoded',
+					message: `The rebuild at ${gen} found ${receipts.corrupt} lake files that could not be decoded at all (corrupt gzip). Each was set aside (${LAKE_QUARANTINE_PREFIX}<key>.corrupt.json: key, size and error class) and deleted; its events are missing from the lake totals. The item's count is every such file, each counted once.`,
+					itemType: 'admin-job',
+					itemId: job.id,
+					itemUrl: '/operations/jobs',
+					extra: { corruptFiles: receipts.corrupt },
+				},
+				fetchImpl,
+			),
+		);
+	}
+	// Only receipts that were sent and accepted go; anything else waits for the next run
+	if (sent && receipts.keys.length) await deleteKeys(bucket, receipts.keys);
 
 	// Checkpoints of runs that can no longer resume (bounded). This run's stay (a lifecycle rule removes
 	// them): if the job runner fails to record this success, the redelivered step still finds them.
@@ -1406,7 +1469,7 @@ async function finish(env: LakeRebuildEnv, bucket: LakeBucket, db: D1Database, j
 		compactedObjects: params.compactedObjects ?? 0,
 		compactedParts: params.compactedParts ?? 0,
 		rejectedLines: receipts.lines,
-		quarantined: receipts.keys.length - receipts.corrupt,
+		quarantined: receipts.lineReceipts.length,
 		corruptFiles: receipts.corrupt,
 		days,
 		restarted: params.restarted ?? 0,

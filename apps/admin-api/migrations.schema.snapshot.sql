@@ -75,6 +75,7 @@ CREATE TABLE email_template_versions (key TEXT NOT NULL, version INTEGER NOT NUL
 CREATE TABLE email_templates (key TEXT PRIMARY KEY, version INTEGER NOT NULL, content TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL);
 CREATE TABLE entitlement_overrides (id TEXT PRIMARY KEY, subject_type TEXT NOT NULL CHECK (subject_type IN ('channel', 'organisation', 'user')), subject_id TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, expires_at TEXT, reason TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE (subject_type, subject_id, key));
 CREATE TABLE erased_users (user_key TEXT PRIMARY KEY, erased_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE error_action_receipts (environment TEXT NOT NULL, item_key TEXT NOT NULL, receipt TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (environment, item_key, receipt)) WITHOUT ROWID;
 CREATE TABLE error_action_versions (environment TEXT NOT NULL, item_key TEXT NOT NULL, version TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (environment, item_key)) WITHOUT ROWID;
 CREATE TABLE error_actions (id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES error_groups(id) ON DELETE CASCADE, environment TEXT NOT NULL, item_key TEXT NOT NULL, app TEXT NOT NULL, source TEXT NOT NULL, title TEXT NOT NULL, detail TEXT, item_type TEXT, item_id TEXT, item_url TEXT, retry_json TEXT, retry_label TEXT, status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'retrying', 'resolved', 'dismissed')), occurrences INTEGER NOT NULL DEFAULT 1, attempts INTEGER NOT NULL DEFAULT 0, last_attempt_at TEXT, last_attempt_result TEXT, last_attempt_by TEXT, last_ref TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, resolved_at TEXT, cause_key TEXT, retry_run TEXT, version TEXT, UNIQUE (environment, item_key));
 CREATE TABLE error_diagnostics (ref TEXT PRIMARY KEY, app TEXT NOT NULL, environment TEXT NOT NULL, r2_key TEXT NOT NULL, content_encoding TEXT NOT NULL DEFAULT 'gzip', size_bytes INTEGER NOT NULL, stored_bytes INTEGER NOT NULL, entry_count INTEGER NOT NULL DEFAULT 0, release TEXT, user_id TEXT, child_safety INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
@@ -153,6 +154,7 @@ CREATE INDEX idx_csam_cases_item ON csam_cases(item_type, item_id) WHERE item_id
 CREATE INDEX idx_csam_cases_profile_image ON csam_cases(uploader_id) WHERE item_kind = 'profile_image';
 CREATE INDEX idx_entitlement_overrides_key ON entitlement_overrides(key, subject_type, created_at);
 CREATE INDEX idx_erased_users_erased_at ON erased_users (erased_at);
+CREATE INDEX idx_error_action_receipts_created ON error_action_receipts (created_at);
 CREATE INDEX idx_error_action_versions_updated ON error_action_versions (updated_at);
 CREATE INDEX idx_error_actions_app_key ON error_actions (app, item_key);
 CREATE INDEX idx_error_actions_cause_null ON error_actions (status) WHERE cause_key IS NULL;

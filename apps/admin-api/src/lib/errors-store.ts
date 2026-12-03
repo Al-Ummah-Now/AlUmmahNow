@@ -22,6 +22,7 @@ import {
   type NeedsActionStatus,
   type StackFrame,
 } from '@al-ummah/shared-types';
+import type { NeedsActionInput } from '@al-ummah/shared-types';
 import type { D1Database, D1PreparedStatement } from './types';
 
 export const ERROR_SAMPLE_LIMITS = {
@@ -274,7 +275,14 @@ export async function ingestErrorEvents(db: D1Database, events: ErrorEventInput[
         : original;
     const environment = e.environment || ctx.environment;
     const occurredAt = e.occurredAt && Math.abs(Date.parse(e.occurredAt) - now.getTime()) < 86400_000 ? e.occurredAt : nowIso;
-    const count = e.count ?? 1;
+    let count = e.count ?? 1;
+    // Receipts count once each: an event whose receipts were all applied changes nothing, and one with
+    // new receipts counts only those (the item's own count is re-checked atomically in upsertActionItem)
+    if (e.action?.receipts) {
+      const fresh = await freshReceipts(db, environment, e.action.key, e.action.receipts);
+      if (!fresh) continue;
+      count = fresh;
+    }
     const raw = parseStack(e.stack);
     const mapped = ctx.symbolicate && raw.length ? await ctx.symbolicate(e, raw).catch(() => null) : null;
     const frames = mapped ?? raw;
@@ -476,6 +484,23 @@ export function causeKeyFor(groupId: string, reason: string | null | undefined):
   return `ec_${hash64(`${groupId}\n${normalised}`)}`;
 }
 
+/** Receipts kept at least this long (the lake keeps unsent receipts 30 days). */
+const RECEIPTS_KEEP_DAYS = 35;
+
+/** SQL: the sum of the receipts (JSON param `list`) not yet applied to the item (params `env`, `key`); PK lookups. */
+const receiptSum = (list: string, env: string, key: string) => `(SELECT COALESCE(SUM(json_extract(j.value, '$.count')), 0) FROM json_each(${list}) AS j
+  WHERE NOT EXISTS (SELECT 1 FROM error_action_receipts r WHERE r.environment = ${env} AND r.item_key = ${key} AND r.receipt = json_extract(j.value, '$.id')))`;
+
+/** What an event's receipts add that was not applied yet (0: all were); PK lookups only. */
+async function freshReceipts(db: D1Database, environment: string, key: string, receipts: NonNullable<NeedsActionInput['receipts']>): Promise<number> {
+  if (!receipts.length) return 0;
+  const row = await db
+    .prepare(`SELECT ${receiptSum('?1', '?2', '?3')} AS n`)
+    .bind(JSON.stringify(receipts), environment, key)
+    .first<{ n: number }>();
+  return Number(row?.n ?? 0);
+}
+
 /**
  * Inserts or updates the item of a needs-action event. Returns true when the
  * item is new or came back after being resolved/dismissed (needs an admin again).
@@ -493,12 +518,18 @@ async function upsertActionItem(db: D1Database, gid: string, environment: string
   // The insert and the update both skip a report older than the newest resolve of the key, which is
   // recorded even when that resolve found no open item (error_action_versions). Checked in this one
   // statement, so a resolve can't slip in between the check and the write.
-  const result = await db
+  // With receipts the occurrences are the receipts not applied yet, summed in the same statement that
+  // writes the item, and the receipts are recorded in the same batch: a receipt counts exactly once
+  // even when two deliveries race or one fails between the two writes
+  const receipts = a.receipts ? JSON.stringify(a.receipts) : null;
+  const occurrences = receipts ? receiptSum('?20', '?3', '?4') : '?14';
+  const upsert = db
     .prepare(
       `INSERT INTO error_actions (id, group_id, environment, item_key, app, source, title, detail, item_type, item_id, item_url, retry_json, retry_label,
                                   status, occurrences, attempts, last_ref, created_at, updated_at, cause_key, version)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'open', ?14, 0, ?15, ?16, ?17, ?18, ?19
-       WHERE ?19 IS NULL OR NOT EXISTS (SELECT 1 FROM error_action_versions w WHERE w.environment = ?3 AND w.item_key = ?4 AND w.version > ?19)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'open', ${occurrences}, 0, ?15, ?16, ?17, ?18, ?19
+       WHERE (?19 IS NULL OR NOT EXISTS (SELECT 1 FROM error_action_versions w WHERE w.environment = ?3 AND w.item_key = ?4 AND w.version > ?19))
+         AND (?20 IS NULL OR ${occurrences} > 0)
        ON CONFLICT(environment, item_key) DO UPDATE SET
          group_id = excluded.group_id, title = excluded.title, detail = excluded.detail, cause_key = excluded.cause_key,
          item_type = COALESCE(excluded.item_type, item_type), item_id = COALESCE(excluded.item_id, item_id),
@@ -510,10 +541,20 @@ async function upsertActionItem(db: D1Database, gid: string, environment: string
     )
     .bind(
       id('act'), gid, environment, a.key, e.app, a.source, a.title, detail, a.itemType ?? null, a.itemId ?? null, a.itemUrl ?? null,
-      retry, a.retryLabel ?? null, e.count ?? 1, e.ref, nowIso, nowIso, causeKeyFor(gid, detail), a.version ?? null,
-    )
-    .run();
-  if (!((result.meta as { changes?: number } | undefined)?.changes ?? 0)) return false;
+      retry, a.retryLabel ?? null, e.count ?? 1, e.ref, nowIso, nowIso, causeKeyFor(gid, detail), a.version ?? null, receipts,
+    );
+  const [result] = receipts
+    ? await db.batch([
+        upsert,
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO error_action_receipts (environment, item_key, receipt, created_at)
+             SELECT ?1, ?2, json_extract(j.value, '$.id'), ?4 FROM json_each(?3) AS j`,
+          )
+          .bind(environment, a.key, receipts, nowIso),
+      ])
+    : [await upsert.run()];
+  if (!((result?.meta as { changes?: number } | undefined)?.changes ?? 0)) return false;
   return !before || before.status === 'resolved' || before.status === 'dismissed';
 }
 
@@ -1443,6 +1484,9 @@ export async function pruneErrorData(db: D1Database, now: Date, days = ERROR_RET
     db.prepare('DELETE FROM error_rate WHERE expires_at < ?').bind(now.toISOString()),
     // Resolve watermarks outlive any late queue delivery long before this (idx_error_action_versions_updated)
     db.prepare('DELETE FROM error_action_versions WHERE updated_at < ?').bind(cutoff),
+    // Applied receipts: kept past the 30 days their senders keep them (the lake's rejects/ rule), so a
+    // receipt can't be counted again after its record is gone (idx_error_action_receipts_created)
+    db.prepare('DELETE FROM error_action_receipts WHERE created_at < ?').bind(new Date(now.getTime() - Math.max(days, RECEIPTS_KEEP_DAYS) * 86400_000).toISOString()),
     db.prepare('DELETE FROM error_group_users WHERE group_id IN (SELECT id FROM error_groups WHERE last_seen < ?)').bind(cutoff),
     db.prepare('UPDATE error_groups SET samples = (SELECT COUNT(*) FROM error_events e WHERE e.group_id = error_groups.id) WHERE last_seen < ?').bind(cutoff),
   ]);
