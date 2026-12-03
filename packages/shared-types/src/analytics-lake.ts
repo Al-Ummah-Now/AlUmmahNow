@@ -105,17 +105,38 @@ export function arrivalPrefix(at: number): string {
 	return `${LAKE_EVENTS_PREFIX}${hourParts(at)}`;
 }
 
-/** The compacted partition of an arrival hour: `compact/v1/dt=YYYY-MM-DD/hr=HH/`. */
-export function compactPrefix(at: number): string {
-	return `${LAKE_COMPACT_PREFIX}${hourParts(at)}`;
+/** Shards per event day in the compacted layout (by viewer key, else event id). */
+export const LAKE_SHARDS = 8;
+
+/**
+ * The compacted partition of an event day and shard: `compact/v1/day=YYYY-MM-DD/shard=N/`. Parts
+ * in it are named `<arrival hour ms, 13 digits>-<hash of the raw objects read>-<n>.ndjson.gz` and
+ * never overwritten.
+ */
+export function compactShardPrefix(day: string, shard: number): string {
+	return `${LAKE_COMPACT_PREFIX}day=${day}/shard=${shard}/`;
 }
 
-/** The arrival hour (epoch ms at its start) of a raw or compacted key, or null. */
+/** The shard of an event: FNV-1a of its viewer key (a viewer's events stay together) or its id. */
+export function lakeShardOf(event: Pick<LakeEvent, 'event_id' | 'viewer_key'>, shards = LAKE_SHARDS): number {
+	const text = event.viewer_key || event.event_id;
+	let hash = 0x811c9dc5;
+	for (let i = 0; i < text.length; i++) {
+		hash ^= text.charCodeAt(i);
+		hash = Math.imul(hash, 0x01000193) >>> 0;
+	}
+	return hash % shards;
+}
+
+/** The arrival hour (epoch ms at its start) of a raw key, or of a compact part (from its name), or null. */
 export function arrivalHourOfKey(key: string): number | null {
-	const m = /^(?:events|compact)\/v1\/dt=(\d{4}-\d{2}-\d{2})\/hr=(\d{2})\//.exec(key);
-	if (!m) return null;
-	const at = Date.parse(`${m[1]}T${m[2]}:00:00Z`);
-	return Number.isFinite(at) ? at : null;
+	const raw = /^events\/v1\/dt=(\d{4}-\d{2}-\d{2})\/hr=(\d{2})\//.exec(key);
+	if (raw) {
+		const at = Date.parse(`${raw[1]}T${raw[2]}:00:00Z`);
+		return Number.isFinite(at) ? at : null;
+	}
+	const part = /^compact\/v1\/day=\d{4}-\d{2}-\d{2}\/shard=\d+\/(\d{13})-/.exec(key);
+	return part ? Number(part[1]) : null;
 }
 
 export function toNdjson(events: readonly LakeEvent[]): string {
@@ -151,11 +172,12 @@ export async function gunzipText(bytes: ArrayBuffer | Uint8Array): Promise<strin
 	return new TextDecoder().decode(await pipeBytes(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), new DecompressionStream('gzip')));
 }
 
-/** Stores events as one gzip NDJSON object at `key`. */
-export async function putLakeObject(bucket: LakeBucket, key: string, events: readonly LakeEvent[]): Promise<void> {
+/** Stores events as one gzip NDJSON object at `key`; `createOnly` never replaces an existing object. */
+export async function putLakeObject(bucket: LakeBucket, key: string, events: readonly LakeEvent[], options: { createOnly?: boolean } = {}): Promise<void> {
 	await bucket.put(key, await gzipText(toNdjson(events)), {
 		httpMetadata: { contentType: 'application/x-ndjson', contentEncoding: 'gzip' },
 		customMetadata: { events: String(events.length), schema: String(events[0]?.v ?? LAKE_SCHEMA_VERSION) },
+		...(options.createOnly ? { onlyIf: { etagDoesNotMatch: '*' } } : {}),
 	});
 }
 

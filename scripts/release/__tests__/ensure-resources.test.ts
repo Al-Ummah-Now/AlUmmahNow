@@ -29,7 +29,7 @@ describe('ensure-resources', () => {
 			queues: ['al-ummah-now-errors', 'al-ummah-now-errors-dlq', 'al-ummah-now-transcode', 'al-ummah-now-transcode-dlq', 'al-ummah-now-yt-import', 'al-ummah-now-account-events', 'al-ummah-now-status-notify', 'al-ummah-cost-jobs', 'al-ummah-cost-jobs-dlq', 'al-ummah-now-video-pull', 'al-ummah-now-video-pull-dlq'],
 			buckets: ['al-ummah-now-sourcemaps', 'al-ummah-now-diagnostics', 'al-ummah-now-media', 'al-ummah-now-media-private', 'al-ummah-now-media-originals', 'al-ummah-now-csam-evidence', 'al-ummah-now-analytics-lake'],
 			expireAfterDays: { 'al-ummah-now-diagnostics': 30, 'al-ummah-now-analytics-lake': 395 },
-			prefixExpiry: { 'al-ummah-now-analytics-lake': [{ id: 'al-ummah-lake-viewer-keys', prefix: 'keys/viewer/', days: 3 }] },
+			prefixExpiry: { 'al-ummah-now-analytics-lake': [{ id: 'al-ummah-lake-viewer-keys', prefix: 'keys/viewer/', days: 3 }, { id: 'al-ummah-lake-run-state', prefix: 'state/', days: 1 }] },
 			placeholderSecrets: { [SECRETS_STORE_ID]: ['google-oauth-client-secret', 'cloudflare-token-manager'] },
 			turnstileHostnames: { sitekey: TURNSTILE_SITEKEY, hostnames: ['alummahnow.net', 'www.alummahnow.net'] },
 		});
@@ -42,7 +42,7 @@ describe('ensure-resources', () => {
 	it('creates only what is missing', async () => {
 		const { cf, calls } = fakeCf(['al-ummah-now-errors-qa', 'al-ummah-now-transcode-qa', 'al-ummah-now-transcode-dlq-qa', 'al-ummah-now-yt-import-qa', 'al-ummah-now-account-events-qa', 'al-ummah-now-status-notify-qa', 'al-ummah-cost-jobs-qa', 'al-ummah-cost-jobs-dlq-qa', 'al-ummah-now-video-pull-qa', 'al-ummah-now-video-pull-dlq-qa'], ['al-ummah-now-diagnostics-qa', 'al-ummah-now-media-qa', 'al-ummah-now-media-private-qa', 'al-ummah-now-media-originals-qa', 'al-ummah-now-csam-evidence-qa'], { 'al-ummah-now-diagnostics-qa': [{ id: 'al-ummah-expire', enabled: true, conditions: { prefix: '' }, deleteObjectsTransition: { condition: { type: 'Age', maxAge: 30 * 86_400 } } }] });
 		const { created } = await ensureResources(cf, resourcesFor('qa'), () => undefined);
-		assert.deepEqual(created, ['queue al-ummah-now-errors-dlq-qa', 'bucket al-ummah-now-sourcemaps-qa', 'bucket al-ummah-now-analytics-lake-qa', 'lifecycle al-ummah-now-sourcemaps-qa 14d', 'lifecycle al-ummah-now-analytics-lake-qa 395d', 'lifecycle al-ummah-now-analytics-lake-qa keys/viewer/ 3d']);
+		assert.deepEqual(created, ['queue al-ummah-now-errors-dlq-qa', 'bucket al-ummah-now-sourcemaps-qa', 'bucket al-ummah-now-analytics-lake-qa', 'lifecycle al-ummah-now-sourcemaps-qa 14d', 'lifecycle al-ummah-now-analytics-lake-qa 395d', 'lifecycle al-ummah-now-analytics-lake-qa keys/viewer/ 3d', 'lifecycle al-ummah-now-analytics-lake-qa state/ 1d']);
 		assert.ok(calls.includes('POST /r2/buckets {"name":"al-ummah-now-analytics-lake-qa"}'));
 		assert.ok(calls.includes('POST /queues {"queue_name":"al-ummah-now-errors-dlq-qa"}'));
 		assert.ok(calls.includes('POST /r2/buckets {"name":"al-ummah-now-sourcemaps-qa"}'));
@@ -63,7 +63,8 @@ describe('ensure-resources', () => {
 		const expiry = { id: 'al-ummah-expire', enabled: true, conditions: { prefix: '' }, deleteObjectsTransition: { condition: { type: 'Age', maxAge: 30 * 86_400 } } };
 		const lake = { ...expiry, deleteObjectsTransition: { condition: { type: 'Age', maxAge: 395 * 86_400 } } };
 		const keys = { id: 'al-ummah-lake-viewer-keys', enabled: true, conditions: { prefix: 'keys/viewer/' }, deleteObjectsTransition: { condition: { type: 'Age', maxAge: 3 * 86_400 } } };
-		const { cf, calls } = fakeCf(resourcesFor('stage').queues, resourcesFor('stage').buckets, { 'al-ummah-now-sourcemaps-stage': [expiry], 'al-ummah-now-diagnostics-stage': [expiry], 'al-ummah-now-analytics-lake-stage': [lake, keys] });
+		const state = { id: 'al-ummah-lake-run-state', enabled: true, conditions: { prefix: 'state/' }, deleteObjectsTransition: { condition: { type: 'Age', maxAge: 86_400 } } };
+		const { cf, calls } = fakeCf(resourcesFor('stage').queues, resourcesFor('stage').buckets, { 'al-ummah-now-sourcemaps-stage': [expiry], 'al-ummah-now-diagnostics-stage': [expiry], 'al-ummah-now-analytics-lake-stage': [lake, keys, state] });
 		const { created } = await ensureResources(cf, resourcesFor('stage'), () => undefined);
 		assert.deepEqual(created, []);
 		assert.equal(calls.filter((c) => c.startsWith('POST')).length, 0);
@@ -77,7 +78,7 @@ describe('ensure-resources', () => {
 		const diagRule = { id: 'al-ummah-expire', enabled: true, conditions: { prefix: '' }, deleteObjectsTransition: { condition: { type: 'Age', maxAge: 30 * 86_400 } } };
 		const { cf, calls } = fakeCf(resourcesFor('qa').queues, resourcesFor('qa').buckets, { 'al-ummah-now-sourcemaps-qa': [other], 'al-ummah-now-diagnostics-qa': [diagRule] });
 		const { created } = await ensureResources(cf, resourcesFor('qa'), () => undefined);
-		assert.deepEqual(created, ['lifecycle al-ummah-now-sourcemaps-qa 14d', 'lifecycle al-ummah-now-analytics-lake-qa 395d', 'lifecycle al-ummah-now-analytics-lake-qa keys/viewer/ 3d']);
+		assert.deepEqual(created, ['lifecycle al-ummah-now-sourcemaps-qa 14d', 'lifecycle al-ummah-now-analytics-lake-qa 395d', 'lifecycle al-ummah-now-analytics-lake-qa keys/viewer/ 3d', 'lifecycle al-ummah-now-analytics-lake-qa state/ 1d']);
 		const put = calls.find((c) => c.startsWith('PUT /r2/buckets/al-ummah-now-sourcemaps-qa/lifecycle'))!;
 		const body = JSON.parse(put.slice(put.indexOf('{')));
 		assert.deepEqual(body.rules[0], other, 'an existing rule is kept');
@@ -88,7 +89,8 @@ describe('ensure-resources', () => {
 		const rule = { id: 'al-ummah-expire', enabled: true, conditions: { prefix: '' }, deleteObjectsTransition: { condition: { type: 'Age', maxAge: 30 * 86_400 } } };
 		const lake = { ...rule, deleteObjectsTransition: { condition: { type: 'Age', maxAge: 395 * 86_400 } } };
 		const keys = { id: 'al-ummah-lake-viewer-keys', enabled: true, conditions: { prefix: 'keys/viewer/' }, deleteObjectsTransition: { condition: { type: 'Age', maxAge: 3 * 86_400 } } };
-		const { cf, calls } = fakeCf(resourcesFor('stage').queues, resourcesFor('stage').buckets, { 'al-ummah-now-sourcemaps-stage': [rule], 'al-ummah-now-diagnostics-stage': [rule], 'al-ummah-now-analytics-lake-stage': [lake, keys] });
+		const state = { id: 'al-ummah-lake-run-state', enabled: true, conditions: { prefix: 'state/' }, deleteObjectsTransition: { condition: { type: 'Age', maxAge: 86_400 } } };
+		const { cf, calls } = fakeCf(resourcesFor('stage').queues, resourcesFor('stage').buckets, { 'al-ummah-now-sourcemaps-stage': [rule], 'al-ummah-now-diagnostics-stage': [rule], 'al-ummah-now-analytics-lake-stage': [lake, keys, state] });
 		await ensureResources(cf, resourcesFor('stage'), () => undefined);
 		assert.equal(calls.filter((c) => c.startsWith('PUT')).length, 0);
 	});

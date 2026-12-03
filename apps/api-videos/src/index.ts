@@ -98,7 +98,7 @@ import { handleMySupport, handleMySupportCheckout, handleStopMyPledge, handleSup
 import { onSupportJobFailed, queueSupportCron } from "./lib/support/jobs";
 import { onBillingJobFailed, queueReconciles } from "./lib/billing/service";
 import { DISCOVERY_RANK_JOB, flagDiscoveryRankFailed, startDiscoveryRank } from "./lib/ranking/job";
-import { startLakeRebuild } from "./lib/analytics/lake-rebuild";
+import { LAKE_REBUILD_JOB, flagLakeRebuildFailed, startLakeRebuild } from "./lib/analytics/lake-rebuild";
 import { createDiscoveryInternalRouter } from "./endpoints/discovery/discoveryInternal";
 import { sweepEntitlements } from "./lib/billing/store";
 import { logger } from './lib/logger';
@@ -1199,6 +1199,8 @@ async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, 
 						? onEraseMediaFailed(jobEnv, job, error)
 						: job.kind === DISCOVERY_RANK_JOB
 						? Promise.resolve(flagDiscoveryRankFailed(jobEnv, job, error))
+						: job.kind === LAKE_REBUILD_JOB
+						? Promise.resolve(flagLakeRebuildFailed(jobEnv, job, error))
 						: job.kind === 'import.attach'
 							? onImportAttachFailed(jobEnv, job, error)
 							: job.kind === SOURCE_SYNC_JOB_KIND
