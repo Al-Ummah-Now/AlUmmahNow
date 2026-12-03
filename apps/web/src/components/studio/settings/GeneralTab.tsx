@@ -24,11 +24,10 @@ function Card({ title, children, tone, testId }: { title: string; children: Reac
 }
 
 /**
- * Settings → General (spec §4.10): who owns the channel (never transferred
- * here), the upload limits that apply to it, account upload defaults, and the
+ * Settings → General (spec §4.10): who owns the channel and where to start a move, the upload limits that apply to it, account upload defaults, and the
  * owner-only danger zone. Leave is in the channel switcher.
  */
-export function GeneralTab({ locale, role, channel }: { locale: string; role: ChannelRole; channel: DeletableChannel & { userId?: string | null } }) {
+export function GeneralTab({ locale, role, channel, canMove = false }: { locale: string; role: ChannelRole; channel: DeletableChannel & { userId?: string | null }; canMove?: boolean }) {
   const { t } = useLanguage();
   const text = t.studio.general;
   const isOwner = role === 'owner';
@@ -79,7 +78,23 @@ export function GeneralTab({ locale, role, channel }: { locale: string; role: Ch
               ? text.ownedBy.split('{owner}').flatMap((part, i) => (i === 0 ? [part] : [<bdi key="owner" className="font-medium text-foreground">{ownerName}</bdi>, part]))
               : text.ownedBySomeone}
         </p>
-        <p>{text.transferNote}</p>
+        {canMove ? (
+          <>
+            <p>{t.channelMoves.description}</p>
+            <Button asChild variant="outline" className="min-h-11">
+              <Link href={`/${locale}/settings/channel/${encodeURIComponent(channel.id)}/move`} data-testid="channel-settings-move">
+                {t.channelMoves.title}
+              </Link>
+            </Button>
+          </>
+        ) : <p>{text.transferNote}</p>}
+        {can(role, 'members.view') && (
+          <Button asChild variant="outline" className="min-h-11">
+            <Link href={`/${locale}/studio/${encodeURIComponent(channel.id)}/settings/permissions`} data-testid="channel-settings-team">
+              {t.studio.nav.permissions}
+            </Link>
+          </Button>
+        )}
       </Card>
 
       <Card title={text.limits} testId="studio-general-limits">
