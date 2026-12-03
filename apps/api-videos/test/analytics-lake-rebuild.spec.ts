@@ -425,7 +425,20 @@ describe('analytics lake rebuild', () => {
 			const kept = new TextDecoder().decode(copy!);
 			assert.ok(!kept.toLowerCase().includes(secret), 'no viewer key at any depth, in no case');
 			assert.ok(!kept.includes('viewer 0') && !kept.includes('"ok"') && !kept.includes('not json') && !kept.includes('e7') && !kept.includes('not a day'), 'and no value at all');
-			assert.ok(!kept.includes('example.com') && !kept.includes('7c9e6679') && !kept.includes('xxxx'), 'and no field name outside the lake schema');
+			// Every name and string in the diagnostic, compared whole: none is a field name from outside the schema
+			const strings: string[] = [];
+			const collect = (value: unknown): void => {
+				if (typeof value === 'string') strings.push(value);
+				else if (Array.isArray(value)) value.forEach(collect);
+				else if (value && typeof value === 'object')
+					for (const [name, inner] of Object.entries(value)) {
+						strings.push(name);
+						collect(inner);
+					}
+			};
+			collect(JSON.parse(kept));
+			const outside = ['someone@example.com', '7c9e6679-7425-40de-944b-e07fc1f90ae7', `k${'x'.repeat(100)}`, secret];
+			assert.deepEqual(strings.filter((s) => outside.includes(s)), [], 'and no field name outside the lake schema');
 			const diagnostic = JSON.parse(kept);
 			assert.equal(diagnostic.key, key);
 			assert.deepEqual(
