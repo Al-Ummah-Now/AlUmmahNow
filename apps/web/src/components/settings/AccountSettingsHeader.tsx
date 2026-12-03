@@ -13,7 +13,7 @@ import { publicProfileTranslations } from '@al-ummah/shared-types';
 import type { Profile } from '@/interfaces';
 import Link from '@/components/common/AppLink';
 import { fetchProfile } from '@/lib/api/profiles-client';
-import { userDisplayName } from '@/lib/display-name';
+import { signedInDisplayName } from '@/lib/display-name';
 import { normalizeImageUrl } from '@/components/media/ProfileImages';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { useFeatures } from '@/hooks/useFeatures';
@@ -87,13 +87,13 @@ export function AccountSettingsHeader({ current }: { current: AccountSettingsSec
   if (!user) return null;
   if (current === 'profile') return <AccountSettingsTabs current={current} />;
 
-  const name = userDisplayName(profile ?? ({ displayName: user.displayName } as Profile), lang, user.email);
+  const name = signedInDisplayName(profile, user, lang);
   const avatarUrl = normalizeImageUrl(profile?.avatarUrl || user.avatarUrl);
 
   return (
     <div data-testid="account-settings-header">
       <div className="bg-card border-b border-border" dir={dir}>
-        <div className="container mx-auto px-4 py-5 flex items-center gap-4">
+        <div className="container mx-auto px-4 py-5 flex items-start sm:items-center gap-4">
           <div className="relative w-14 h-14 md:w-16 md:h-16 aspect-square flex-shrink-0 rounded-full overflow-hidden bg-muted">
             {avatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -106,23 +106,26 @@ export function AccountSettingsHeader({ current }: { current: AccountSettingsSec
           </div>
           {/* Name and email wrap (up to two lines each) instead of cutting: a one-line truncate in an
               Arabic page cut a Latin name at its start ("...Sweep"). Each is isolated, so it reads in its
-              own direction, and the full value is in the title. */}
-          <div className="min-w-0 flex-1">
-            <p
-              className="text-lg md:text-xl font-bold text-foreground line-clamp-2 [overflow-wrap:anywhere]"
-              title={name}
-              data-testid="account-settings-name"
+              own direction, and the full value is in the title. View profile sits beside them from sm up,
+              and on its own row under them on phones, where beside them it squeezed them. */}
+          <div className="min-w-0 flex-1 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4">
+            <div className="min-w-0 w-full sm:w-auto sm:flex-1">
+              <p
+                className="text-lg md:text-xl font-bold text-foreground line-clamp-2 [overflow-wrap:anywhere]"
+                title={name}
+                data-testid="account-settings-name"
+              >
+                <bdi>{name}</bdi>
+              </p>
+              <p className="text-sm text-muted-foreground line-clamp-2 [overflow-wrap:anywhere]" title={user.email} data-testid="account-settings-email">
+                <bdi dir="ltr">{user.email}</bdi>
+              </p>
+            </div>
+            <Link
+              href={`/${lang}/profile`}
+              className="b b-secondary inline-flex shrink-0 items-center min-h-10 px-3 text-sm"
+              data-testid="account-settings-view-profile"
             >
-              <bdi>{name}</bdi>
-            </p>
-            <p className="text-sm text-muted-foreground line-clamp-2 [overflow-wrap:anywhere]" title={user.email} data-testid="account-settings-email">
-              <bdi dir="ltr">{user.email}</bdi>
-            </p>
-          </div>
-          {/* Desktop only: the theme's .b sets display, which outranked `hidden` on the link itself, so
-              on phones the button squeezed the name and email */}
-          <div className="hidden sm:block shrink-0">
-            <Link href={`/${lang}/profile`} className="b b-secondary inline-flex items-center min-h-10 px-3 text-sm">
               {t.inlineEdit.viewProfile}
             </Link>
           </div>

@@ -15,7 +15,7 @@ import type { Profile } from '@/interfaces';
 import '@/theme/player-themes.css';
 import { fetchProfile, removeProfileImage, updateCoverPhoto, updateProfile, updateProfilePhoto } from '@/lib/api/profiles-client';
 import { primaryText, trimPair } from '@/lib/localized-input';
-import { userDisplayName } from '@/lib/display-name';
+import { signedInDisplayName } from '@/lib/display-name';
 import { getBrowserTimezone, COMMON_TIMEZONES, localizedTimezoneRegion, timezoneOptionLabel, getTimezoneDisplayName, isListedTimezone } from '@/utils/timezoneUtils';
 import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -37,7 +37,7 @@ const ProfileEditPage = () => {
   const params = useParams();
   const locale = (params?.locale as string) || 'en';
   const auth = useAuth();
-  const { reloadProfile } = useMultiAccount();
+  const { user: account, reloadProfile } = useMultiAccount();
   const { t, lang, dir } = useLanguage();
   const { confirm, dialog: confirmDialog } = useConfirm();
 
@@ -168,7 +168,9 @@ const ProfileEditPage = () => {
 
   const isAr = editLang === 'ar';
   const loading = !profile || !draft || !saved;
-  const welcomeHeading = userDisplayName(profile, lang, auth.user.email);
+  // While the profile loads, the session's name (as the account header and the menu show it), so the
+  // letter avatar is the person's initial, not the email's
+  const welcomeHeading = signedInDisplayName(profile, { displayName: account?.id === auth.user.id ? account.displayName : undefined, name: auth.user.name, email: auth.user.email }, lang);
 
   const toolbar = (
     <div className="inline-edit-toolbar" dir={dir}>

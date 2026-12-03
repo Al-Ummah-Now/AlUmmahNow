@@ -125,6 +125,12 @@ describe('AccountSettingsHeader', () => {
     expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Profile' })).toHaveAttribute('href', '/en/profile/edit');
     expect(screen.queryByRole('link', { name: 'Channel' })).not.toBeInTheDocument();
+    // View profile stays, on phones too (no `hidden`): its own row under the name there, beside it from sm
+    const view = screen.getByTestId('account-settings-view-profile');
+    expect(view).toHaveAttribute('href', '/en/profile');
+    expect(view.className).not.toMatch(/(^|\s)(\w+:)?hidden(\s|$)/);
+    expect(view.parentElement!.className).toMatch(/flex-col/);
+    expect(view.parentElement!.className).toMatch(/sm:flex-row/);
   });
 
   it('names the user from their profile in the page language, like the navigation', async () => {
