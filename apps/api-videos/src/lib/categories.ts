@@ -33,7 +33,11 @@ function edgeCache(): Cache | null {
 	return typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default ?? null : null;
 }
 
+const LIBRARY_READ = /^\/api\/(?:library\/(?:liked|watch-later)|watch-history(?:\/settings)?)\/?$/;
+
 export async function videoCategoriesMiddleware(c: Context, next: Next) {
+	// These account-scoped reads do not use the category catalog.
+	if (c.req.method === 'GET' && LIBRARY_READ.test(c.req.path)) return next();
 	await loadVideoCategories(searchDb(c));
 	return next();
 }
