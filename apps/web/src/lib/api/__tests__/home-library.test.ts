@@ -20,6 +20,7 @@ jest.mock('@/lib/embed/content', () => ({
 
 import { getHomeLibrary, THUMB_LOOKUP_MARGIN_MS } from '../home-library';
 import { FIRST_DATA_BUDGET_MS, withinBudget } from '@/lib/ssr/first-data';
+import { logger } from '@/lib/logger-server';
 import { stableImages } from '@/lib/ssr/stable-images';
 
 const historyEntry = (videoId: string) => ({
@@ -74,6 +75,11 @@ describe('getHomeLibrary (server-side home library loader)', () => {
     expect(res?.cards.map((c) => c.kind)).toEqual(['continue', 'watch-later', 'liked']);
     expect(res?.cards[1]).toMatchObject({ kind: 'watch-later', index: 1, total: 2 });
     expect(mockApiRequestServerResult).toHaveBeenCalledTimes(4);
+    const [[{ signal }]] = mockApiRequestServerResult.mock.calls;
+    for (const [options, getAuth] of mockApiRequestServerResult.mock.calls) {
+      expect(options.signal).toBe(signal);
+      await expect(getAuth()).resolves.toEqual({ userId: 'u1', accessToken: 'tok-1' });
+    }
     expect(mockLoadPublicVideo).toHaveBeenCalledWith('h1');
     expect(mockLoadPublicVideo).toHaveBeenCalledWith('h2');
 
@@ -166,6 +172,16 @@ describe('getHomeLibrary (server-side home library loader)', () => {
       .mockResolvedValueOnce({ status: 500, data: null });
 
     await expect(getHomeLibrary()).resolves.toBeUndefined();
+  });
+
+  it('quietly falls back when all requests exhaust the page budget', async () => {
+    mockGetServerAuthContext.mockResolvedValueOnce({ userId: 'u1', accessToken: 'tok-1' });
+    for (let i = 0; i < 4; i++) {
+      mockApiRequestServerResult.mockResolvedValueOnce({ status: null, data: null, cancelled: true });
+    }
+
+    await expect(getHomeLibrary()).resolves.toBeUndefined();
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it('returns the library ahead of the outer page budget when loadPublicVideo is slow, stripping only the slow cover', async () => {

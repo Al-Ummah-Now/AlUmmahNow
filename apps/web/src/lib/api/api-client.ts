@@ -46,6 +46,8 @@ export interface ApiRequestOptions {
   expectedStatuses?: readonly number[];
   /** Abort the request (and resolve null) after this many milliseconds */
   timeoutMs?: number;
+  /** Caller-owned budget. Its cancellation is expected and omitted from error reporting. */
+  signal?: AbortSignal;
   /** Receives the status and body of an error response, for callers that explain it */
   onFailure?: (status: number, body: string) => void;
   /**
@@ -72,9 +74,9 @@ async function fetchRetryingNetworkErrors(url: string, init: RequestInit, timeou
   for (let attempt = 0; ; attempt++) {
     try {
       // A fresh timeout per try: a retry must not inherit the first try's clock
-      return await fetch(url, { ...init, ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}) });
+      return await fetch(url, { ...init, ...(timeoutMs && !init.signal ? { signal: AbortSignal.timeout(timeoutMs) } : {}) });
     } catch (error) {
-      if (!retry || attempt >= NETWORK_RETRY_DELAYS_MS.length || !isTransientNetworkError(error)) throw error;
+      if (init.signal?.aborted || !retry || attempt >= NETWORK_RETRY_DELAYS_MS.length || !isTransientNetworkError(error)) throw error;
       logApiStep({ functionName, step: `network error, retrying (${attempt + 1}/${NETWORK_RETRY_DELAYS_MS.length})` });
       await new Promise((resolve) => setTimeout(resolve, NETWORK_RETRY_DELAYS_MS[attempt]));
     }
@@ -96,6 +98,7 @@ export interface ApiResult<T> {
   data: T | null;
   status: number | null;
   errorBody?: unknown;
+  cancelled?: true;
 }
 
 /**
@@ -112,7 +115,7 @@ async function sendApiRequest<T>(
   options: ApiRequestOptions,
   authContext?: AuthContext
 ): Promise<ApiResult<T>> {
-  const { method, url, body, headers = {}, functionName, timeoutMs } = options;
+  const { method, url, body, headers = {}, functionName, timeoutMs, signal } = options;
 
   logApiStart({ functionName, method, url });
 
@@ -156,6 +159,7 @@ async function sendApiRequest<T>(
     const fetchOptions: RequestInit = {
       method,
       headers: requestHeaders,
+      ...(signal ? { signal } : {}),
     };
 
     if (body) {
@@ -211,6 +215,12 @@ async function sendApiRequest<T>(
 
     return { data: result as T, status: response.status };
   } catch (error) {
+    if (signal?.aborted && (error === signal.reason ||
+      (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')))) {
+      logApiStep({ functionName, step: 'request budget expired' });
+      logApiEnd(functionName, false);
+      return { data: null, status: null, cancelled: true };
+    }
     logApiError(functionName, 'Exception caught', error);
     logApiEnd(functionName, false);
     reportApiFailure(functionName, method, error, null);

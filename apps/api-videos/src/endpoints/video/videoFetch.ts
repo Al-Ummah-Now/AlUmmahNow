@@ -100,7 +100,7 @@ export class VideoFetch extends OptionalAuthRoute {
 		const repository = new R2Repository<VideoType>(bucket);
 		// The playback settings and health don't depend on the video: read beside it, not after it
 		const forEdit = request.query?.for === 'edit';
-		const [video] = await Promise.all([repository.getObject(id), forEdit ? null : readPlaybackInputs(c.env as never)]);
+		const [video, playbackInputs] = await Promise.all([repository.getObject(id), forEdit ? undefined : readPlaybackInputs(c.env as never)]);
 
 		const exists = video !== null;
 
@@ -196,7 +196,7 @@ export class VideoFetch extends OptionalAuthRoute {
 		};
 		const videoView: z.infer<typeof EditableVideoView> = forEdit
 			? Object.assign(baseView, { delivery: { source: 'bunny' as const } })
-			: await withPlayback(c.env as never, video as never, baseView, 'video');
+			: await withPlayback(c.env as never, video as never, baseView, 'video', playbackInputs);
 
 		videoView.thumbnailChoices = await thumbnailChoicesFor(c.env as never, video as never).catch((error) => {
 			logger.warn('[VideoFetch] Could not load thumbnail choices', { videoId: id, error });
