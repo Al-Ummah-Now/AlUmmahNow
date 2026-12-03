@@ -34,6 +34,7 @@ export const JOB_KIND_LABEL: Record<AdminJobKind, MessageKey> = {
   'billing.reconcile': 'adminJobs.kinds.billingReconcile',
   'card.publish': 'adminJobs.kinds.cardPublish',
   'discovery.rank': 'adminJobs.kinds.discoveryRank',
+  'analytics.lake-rebuild': 'adminJobs.kinds.analyticsLakeRebuild',
   'search.repair-objects': 'adminJobs.kinds.searchRepairObjects',
   'search.reconcile': 'adminJobs.kinds.searchReconcile',
   'live.purge-streams': 'adminJobs.kinds.livePurgeStreams',

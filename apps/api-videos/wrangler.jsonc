@@ -140,6 +140,12 @@
 			"remote": true
 		},
 		{
+			// Analytics lake (wiki AUN-ANALYTICS-LAKE): raw events written by the processor; the hourly
+			// analytics.lake-rebuild job compacts closed hours and rebuilds exact totals from them
+			"binding": "ANALYTICS_LAKE",
+			"bucket_name": "al-ummah-now-analytics-lake"
+		},
+		{
 			// Private pre-change copies written by admin jobs (legacy profile restore); never public
 			"binding": "ADMIN_BACKUPS",
 			"bucket_name": "admin-backups"
@@ -599,6 +605,10 @@
 				{
 					"binding": "analytics_rollups",
 					"bucket_name": "al-ummah-now-messages-stage"
+				},
+				{
+					"binding": "ANALYTICS_LAKE",
+					"bucket_name": "al-ummah-now-analytics-lake-stage"
 				},
 				{
 					"binding": "ADMIN_BACKUPS",

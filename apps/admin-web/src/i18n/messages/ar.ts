@@ -1166,6 +1166,7 @@ const ar: Messages = {
       billingReconcile: 'مطابقة الاشتراكات مع المزوّد',
       cardPublish: 'نشر بطاقة مجتمع',
       discoveryRank: 'ترتيب المرئيات للاستكشاف',
+      analyticsLakeRebuild: 'إعادة بناء مجاميع الإحصاءات',
       jobsRetryFailed: 'إعادة محاولة كل المهام الفاشلة',
       searchRepairObjects: 'إصلاح عناصر الفهرس',
       searchReconcile: 'فحص فهرس البحث',

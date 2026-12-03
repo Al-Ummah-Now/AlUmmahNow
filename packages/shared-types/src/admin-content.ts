@@ -719,6 +719,13 @@ export const ADMIN_JOB_KINDS = [
   'card.publish',
   'discovery.rank',
   /**
+   * Analytics lake rebuild (wiki AUN-ANALYTICS-LAKE; api-videos lib/analytics/lake-rebuild.ts):
+   * compact the closed hours' raw event files, then rebuild the exact day totals and viewer counts
+   * of the last five days and compare them with the counters. Queued hourly by the cron.
+   * Target 'video' / 'analytics-lake'.
+   */
+  'analytics.lake-rebuild',
+  /**
    * Re-read objects whose index write failed (index_repairs) from R2 and
    * rewrite their ownership and search rows, with backoff; objects that keep
    * failing are listed on the Errors page with Retry (api-videos
@@ -864,6 +871,7 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'billing.reconcile': ['billing:manage'],
   'card.publish': ['videos:manage'],
   'discovery.rank': ['videos:manage'],
+  'analytics.lake-rebuild': ['videos:manage'],
   'search.repair-objects': ['videos:manage'],
   'search.reconcile': ['videos:manage'],
   'live.purge-streams': ['videos:manage'],
