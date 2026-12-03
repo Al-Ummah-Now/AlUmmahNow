@@ -610,11 +610,20 @@ html [role=menu].aun-strip-menu.aun-strip-menu.aun-strip-menu[data-slot] {
   outline-color: var(--inline-edit-hint);
 }
 
-[data-edit-mode='on'] .inline-edit-target:hover,
+/* Hover only where there is a pointer that hovers: after a tap, touch screens keep :hover on the last
+   field, which would look like a second open field */
 .inline-edit-target[data-editing='true'] {
   outline-style: solid;
   outline-color: var(--inline-edit-ring);
   box-shadow: 0 0 0 6px var(--inline-edit-glow);
+}
+
+@media (hover: hover) {
+  [data-edit-mode='on'] .inline-edit-target:hover {
+    outline-style: solid;
+    outline-color: var(--inline-edit-ring);
+    box-shadow: 0 0 0 6px var(--inline-edit-glow);
+  }
 }
 
 .inline-edit-target[data-invalid='true'] {
@@ -644,16 +653,6 @@ html [role=menu].aun-strip-menu.aun-strip-menu.aun-strip-menu[data-slot] {
 
 .inline-edit-target[data-editing='true']:focus-within {
   outline-width: 2px;
-}
-
-/* Accent stripe on the inline-start edge of the unsaved-changes bar: a background, so the bar's rounded
-   corners clip it */
-.unsaved-bar[data-accent='true'] {
-  background-image: linear-gradient(to right, var(--inline-edit-ring) 4px, transparent 4px);
-}
-
-[dir='rtl'] .unsaved-bar[data-accent='true'] {
-  background-image: linear-gradient(to left, var(--inline-edit-ring) 4px, transparent 4px);
 }
 
 @media (prefers-reduced-motion: no-preference) {
