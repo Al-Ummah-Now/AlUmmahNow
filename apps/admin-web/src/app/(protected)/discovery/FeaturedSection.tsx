@@ -112,7 +112,7 @@ export function FeaturedSection({ initial, canManage, onError, onNotice }: Props
               requestAnimationFrame(() => document.getElementById(`${id}-tab-${next}`)?.focus());
             }}
             tabIndex={surface === s ? 0 : -1}
-            className={`${smallButton} ${surface === s ? 'border-accent bg-accent text-on-accent hover:bg-accent' : ''}`}
+            className={`${smallButton} aria-selected:border-accent aria-selected:bg-accent aria-selected:text-on-accent aria-selected:hover:bg-accent`}
             data-testid={`featured-surface-${s}`}
           >
             {surfaceName(s)}

@@ -596,16 +596,28 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const isSurface = (v: unknown): v is FeaturedSurface => (FEATURED_SURFACES as readonly string[]).includes(v as string);
 
-/** The video when it is published (public, ready, released, not removed); null otherwise. */
-async function publishedVideo(c: C, id: string): Promise<{ id: string; channelName?: string } | null> {
+type StoredVideo = Record<string, unknown> & {
+  id: string;
+  channelName?: string;
+  title?: string;
+  titleLocalized?: { en?: string; ar?: string } | null;
+  thumbnailUrl?: string | null;
+};
+
+/** The stored video, published or not; null when it is gone or unreadable. */
+async function storedVideo(c: C, id: string): Promise<StoredVideo | null> {
   try {
     const object = await c.env.videos.get(id);
-    if (!object) return null;
-    const video = await object.json<Record<string, unknown> & { id: string; channelName?: string }>();
-    return isVideoPubliclyVisible(video as never) ? video : null;
+    return object ? await object.json<StoredVideo>() : null;
   } catch {
     return null;
   }
+}
+
+/** The video when it is published (public, ready, released, not removed); null otherwise. */
+async function publishedVideo(c: C, id: string): Promise<StoredVideo | null> {
+  const video = await storedVideo(c, id);
+  return video && isVideoPubliclyVisible(video as never) ? video : null;
 }
 
 /** Pure: Live · Scheduled · Expired · Unavailable (§4.1). */
@@ -618,16 +630,19 @@ export function featuredPinState(row: Pick<FeaturedPinRow, 'starts_at' | 'ends_a
 
 async function featuredPinViews(c: C, d: SearchDb, rows: FeaturedPinRow[], now: number): Promise<FeaturedPinView[]> {
   const names = await namesOf(d, rows.map((r) => ({ kind: 'video' as const, id: r.video_id })));
-  const available = new Map(await Promise.all([...new Set(rows.map((r) => r.video_id))].map(async (id) => [id, (await publishedVideo(c, id)) !== null] as const)));
+  // The stored copy says whether it is still published, and names a video the index dropped (made private)
+  const stored = new Map(await Promise.all([...new Set(rows.map((r) => r.video_id))].map(async (id) => [id, await storedVideo(c, id)] as const)));
   return rows.map((r) => {
     const named = names.get(`video:${r.video_id}`);
+    const video = stored.get(r.video_id) ?? null;
+    const available = !!video && isVideoPubliclyVisible(video as never);
     return {
       id: r.id,
       surface: r.surface,
       videoId: r.video_id,
-      title: named?.title ?? null,
-      titleLocalized: named?.titleLocalized ?? null,
-      thumbnailUrl: named?.thumbnailUrl ?? null,
+      title: named?.title ?? (typeof video?.title === 'string' ? video.title : null),
+      titleLocalized: named?.titleLocalized ?? video?.titleLocalized ?? null,
+      thumbnailUrl: named?.thumbnailUrl ?? video?.thumbnailUrl ?? null,
       audience: r.audience,
       language: r.language,
       priority: Number(r.priority),
@@ -637,7 +652,7 @@ async function featuredPinViews(c: C, d: SearchDb, rows: FeaturedPinRow[], now: 
       createdBy: r.created_by,
       createdAt: iso(r.created_at)!,
       updatedAt: iso(r.updated_at)!,
-      state: featuredPinState(r, available.get(r.video_id) ?? false, now),
+      state: featuredPinState(r, available, now),
     };
   });
 }
