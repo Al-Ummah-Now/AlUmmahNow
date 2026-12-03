@@ -31,6 +31,7 @@ import { OPERATION_ID, readUndo, writeUndo, type BulkUndoRecord, type UndoKv } f
 import { enforceCreatorTerms } from "../../middleware/upload-limits";
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { markPublished } from "../../lib/published";
+import { agentScopeRefusal, asksForPublic, isListedPublic } from "../../lib/agents/gate";
 
 type VideoType = z.infer<typeof BusinessVideo>;
 type PlaylistType = z.infer<typeof BusinessPlaylist>;
@@ -212,14 +213,22 @@ export class VideoBulkUpdate extends AuthenticatedRoute {
 		const prefetched = new Map<string, Prefetched<VideoType | null>>();
 		if (opensVideo) {
 			let opensAnyClosed = false;
+			let publishesAny = false;
+			const toPublic = asksForPublic(changes);
 			await Promise.all(videoIds.map(async (videoId) => {
 				const read = await prefetch(() => repository.getObject(videoId).then(async (current) => {
 					if (!current || current.isDeleted || !(await mayEdit(current))) return current;
 					if (isClosed(current)) opensAnyClosed = true;
+					if (toPublic && !isListedPublic(current)) publishesAny = true;
 					return current;
 				}));
 				prefetched.set(videoId, read);
 			}));
+			// An agent makes existing videos public only with videos:publish (AUN-AGENTS §4.3)
+			if (publishesAny) {
+				const scopeRefused = agentScopeRefusal(c, 'videos:publish');
+				if (scopeRefused) return scopeRefused;
+			}
 			if (opensAnyClosed) {
 				const termsRefused = await enforceCreatorTerms(c, userId);
 				if (termsRefused) return termsRefused;

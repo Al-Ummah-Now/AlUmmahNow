@@ -26,6 +26,7 @@ import { queueReviewScan } from '../../lib/review/scan';
 import { recordOwnerCategory, requestVideoSuggestion } from '../../lib/categorySuggestions';
 import { markPublished } from "../../lib/published";
 import { applyVisibilityInput } from '../../lib/visibility';
+import { agentScopeRefusal, asksForPublic, isListedPublic } from '../../lib/agents/gate';
 import { enforceCreatorTerms } from '../../middleware/upload-limits';
 
 export class VideoUpdate extends AuthenticatedRoute {
@@ -165,6 +166,11 @@ export class VideoUpdate extends AuthenticatedRoute {
 		if (wasClosed && opensVideo) {
 			const termsRefused = await enforceCreatorTerms(c, effectiveUserId);
 			if (termsRefused) return termsRefused;
+		}
+		// An agent makes an existing video public only with videos:publish (AUN-AGENTS §4.3)
+		if (!isListedPublic(existingVideo) && asksForPublic(videoUpdateInput)) {
+			const scopeRefused = agentScopeRefusal(c, 'videos:publish');
+			if (scopeRefused) return scopeRefused;
 		}
 
 		// An active category, or the (possibly retired) one the video already has
