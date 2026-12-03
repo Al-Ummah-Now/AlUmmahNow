@@ -1,12 +1,12 @@
 /**
- * In-place About editor (links, contact email, location) and the Customize
- * page's draft model.
+ * In-place About editor (links, contact email, location) and Studio
+ * Customisation → Profile's draft model.
  */
 import React, { useState } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { EN_TRANSLATIONS } from '@/lib/i18n/translations/en';
 import { ChannelAboutInlineFields, canSubmitAboutFields, isIncompleteLink, type ChannelAboutValues } from '../ChannelAboutInlineFields';
-import { channelDraftFrom, changedChannelFields } from '@/app/[locale]/settings/channel/[id]/edit/draft';
+import { channelDraftFrom, changedChannelFields } from '../channelDraft';
 import type { Channel } from '@al-ummah/shared-types';
 
 jest.mock('@/hooks/useLanguage', () => ({

@@ -437,9 +437,9 @@ From `settings/channel/[id]/edit/page.tsx`.
 | Links | `channel.edit` | Exists, limit from `channel.about.links.max` |
 | Contact email, location | `channel.edit` | Exists |
 
-Open PR #441 adds in-place editing to the channel settings header. Whichever lands second must move that behaviour here.
+The tab is the channel header edited in place (#441's editor, moved here after the settings pages redirected to Studio): banner, avatar, name, @handle and description are edited where visitors see them, and links, contact email and location in the About details below. Edit mode is on when the tab opens; a switch turns it off to see the header as visitors do, and a language switch picks which name and description (English or Arabic) is edited. Text changes are drafts until **Save changes** in the sticky unsaved-changes bar, which sends one `PUT /api/channels/:id`; **Discard** puts the saved values back. Banner and avatar go through `ImageCropDialog` and upload at once. The channel's offline-downloads default (when that switch is on) and the translation settings follow the About details. Components: `ChannelHeader` (`editing`), `components/inlineEdit/*`, `ChannelAboutInlineFields`, `useHandleAvailability`, and the draft model in `components/settings/channelDraft.ts`.
 
-**Empty.** Not applicable. **Phone.** One column, sticky Save bar.
+**Empty.** Not applicable. **Phone.** One column, sticky unsaved-changes bar.
 
 #### Layout tab (`customisation/layout`)
 

@@ -2,7 +2,7 @@
 
 /**
  * Live channel @handle check shared by ChannelHeader (inline edit) and
- * the Customize channel page (save gate). Runs a client format check before
+ * Studio's Customisation → Profile (save gate). Runs a client format check before
  * hitting `/api/channels/handle-available`, debounced cleanly.
  */
 

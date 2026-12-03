@@ -2970,8 +2970,6 @@ export interface AppTranslations {
     keyboardHintMultiline: string;
     characterCount: string;
     settingsSections: string;
-    overview: string;
-    customize: string;
     account: string;
     profile: string;
     channel: string;
@@ -2987,8 +2985,6 @@ export interface AppTranslations {
     lastName: string;
     bio: string;
     removeLinkNamed: string;
-    tabs: string;
-    sections: string;
   };
 }
 

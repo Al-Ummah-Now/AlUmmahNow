@@ -1,107 +1,88 @@
 'use client';
 
+/**
+ * Customisation → Profile (spec §4.9): the channel header itself, edited in place.
+ *
+ * The header (banner, avatar, name, @handle when this role may change it,
+ * description) and the About details (links, contact email, location) are the
+ * public ones with edit mode on. Text and download-default changes are drafts
+ * until "Save changes" in the sticky bar (one PUT /api/channels/:id); banner
+ * and avatar go through the crop dialog and upload at once (queued per slot by
+ * usePhotoUploads), and remove through the in-app confirm dialog. Name and
+ * description can be filled in English, Arabic, or both.
+ *
+ * The page guard has checked channel.edit; the API checks every save again,
+ * and refuses a handle change from an admin.
+ */
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
-import { can, formatNumber, type ChannelRole } from '@al-ummah/shared-types';
-import { englishOf, hasAnyLanguage, primaryText, trimPair } from '@/lib/localized-input';
-import { EditableAvatar, EditableCover } from '@/components/media/ProfileImages';
-import { PhotoFileInput } from '@/components/media/PhotoFileInput';
-import ImageCropDialog from '@/components/ImageCropDialog';
-import { ChannelAboutFields, canSubmitAboutFields, type ChannelAboutValues, type HandleStatus } from '@/components/settings/ChannelAboutFields';
+import { ExternalLink } from 'lucide-react';
+import { can, type Channel, type ChannelRole } from '@al-ummah/shared-types';
+import Link from '@/components/common/AppLink';
+import { ChannelHeader, type ChannelHeaderField } from '@/components/Channel/ChannelHeader';
+import { ChannelAboutInlineFields, canSubmitAboutFields } from '@/components/settings/ChannelAboutInlineFields';
+import ChannelTranslationSettings from '@/components/settings/ChannelTranslationSettings';
+import { HandleStatusText, normalizeHandle, useHandleAvailability } from '@/components/settings/useHandleAvailability';
+import { channelDraftFrom, changedChannelFields, type ChannelDraft } from '@/components/settings/channelDraft';
+import { EditModeToggle } from '@/components/inlineEdit/EditModeToggle';
+import { UnsavedChangesBar } from '@/components/inlineEdit/UnsavedChangesBar';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { getChannelForOwner } from '@/lib/api/channels';
 import { uploadFileDirect } from '@/lib/api/direct-upload';
 import { updateChannelProfile } from '@/lib/api/channel-profile';
+import { channelSaveError } from '@/lib/channels/save-error';
+import { channelPath } from '@/lib/channel-url';
+import { hasAnyLanguage, primaryText, trimPair } from '@/lib/localized-input';
+import { useFeatures } from '@/hooks/useFeatures';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { useLanguage } from '@/hooks/useLanguage';
 import { usePhotoUploads } from '@/hooks/usePhotoUploads';
-import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { logger } from '@/lib/logger-client';
-import { avatarInitial } from '@/lib/avatar-initial';
-import ChannelTranslationSettings from '@/components/settings/ChannelTranslationSettings';
+import { cn } from '@/lib/utils';
 
-interface ChannelData {
-  id: string;
-  name: string;
-  nameLocalized?: Record<string, string>;
-  description?: string;
-  descriptionLocalized?: Record<string, string>;
-  avatarUrl?: string;
-  coverUrl?: string;
-  handle?: string;
-  links?: Array<{ title: string; url: string }>;
-  contactEmail?: string;
-  location?: string;
-}
+type EditLang = 'en' | 'ar';
+type ImageKind = 'avatar' | 'cover';
+const fieldForImage = (kind: ImageKind): 'avatarUrl' | 'coverUrl' => (kind === 'avatar' ? 'avatarUrl' : 'coverUrl');
 
-interface TextFields {
-  nameEn: string;
-  nameAr: string;
-  descriptionEn: string;
-  descriptionAr: string;
-}
-
-const NAME_MAX = 100;
-const DESCRIPTION_MAX = 500;
-const EMPTY_ABOUT: ChannelAboutValues = { handle: '', links: [], contactEmail: '', location: '' };
-
-function textFieldsOf(channel: ChannelData): TextFields {
-  return {
-    nameEn: englishOf(channel.name, channel.nameLocalized),
-    nameAr: channel.nameLocalized?.ar || '',
-    descriptionEn: englishOf(channel.description, channel.descriptionLocalized),
-    descriptionAr: channel.descriptionLocalized?.ar || '',
-  };
-}
-
-function aboutOf(channel: ChannelData): ChannelAboutValues {
-  return { handle: channel.handle || '', links: channel.links || [], contactEmail: channel.contactEmail || '', location: channel.location || '' };
-}
-
-const FIELD = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60';
-
-/**
- * Customisation → Profile (spec §4.9): name and description in both
- * languages side by side, avatar and banner, handle (owner only), links,
- * contact email and location. The page guard has checked channel.edit; the
- * API checks every save again, and refuses a handle change from an admin.
- */
 export function ProfileTab({ channelId, role }: { channelId: string; role: ChannelRole }) {
-  const { t, lang } = useLanguage();
+  const { t, dir, lang } = useLanguage();
   const text = t.studio.profile;
   const { confirm, dialog: confirmDialog } = useConfirm();
+  // Session channels feed the navigation avatar and the rail; refresh them after changes
   const { reloadChannels } = useMultiAccount();
   const handleLocked = !can(role, 'channel.handle');
+  const { features } = useFeatures(channelId);
+  const offlineDownloadsOn = !!features.offlineDownloads;
 
-  const [channel, setChannel] = useState<ChannelData | null>(null);
+  const [channel, setChannel] = useState<Channel | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [fields, setFields] = useState<TextFields>({ nameEn: '', nameAr: '', descriptionEn: '', descriptionAr: '' });
-  const [about, setAbout] = useState<ChannelAboutValues>(EMPTY_ABOUT);
-  const [handleStatus, setHandleStatus] = useState<HandleStatus>({ state: 'idle' });
-  const [images, setImages] = useState({ avatarUrl: '', coverUrl: '' });
+  const [saved, setSaved] = useState<ChannelDraft | null>(null);
+  const [draft, setDraft] = useState<ChannelDraft | null>(null);
+  const [editMode, setEditMode] = useState(true);
+  const [editLang, setEditLang] = useState<EditLang>(lang === 'ar' ? 'ar' : 'en');
+  const [handleTyping, setHandleTyping] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
-  const [cropping, setCropping] = useState<{ type: 'avatar' | 'cover'; file: File } | null>(null);
-  const [photoBusy, setPhotoBusy] = useState<'avatar' | 'cover' | null>(null);
-  // What was last loaded or saved: the form is dirty when it differs
-  const baseline = useRef<{ fields: TextFields; about: ChannelAboutValues } | null>(null);
+  const [justSaved, setJustSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [imageError, setImageError] = useState<string | null>(null);
+
+  // Loaded once per channel: later session refreshes must not overwrite drafts
+  const loadedFor = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     setState('loading');
     try {
-      const data = (await getChannelForOwner(channelId)) as ChannelData | null;
+      const data = await getChannelForOwner(channelId);
       if (!data) {
         setState('error');
         return;
       }
+      const d = channelDraftFrom(data);
+      loadedFor.current = channelId;
       setChannel(data);
-      const loadedFields = textFieldsOf(data);
-      const loadedAbout = aboutOf(data);
-      setFields(loadedFields);
-      setAbout(loadedAbout);
-      setImages({ avatarUrl: data.avatarUrl || '', coverUrl: data.coverUrl || '' });
-      baseline.current = { fields: loadedFields, about: loadedAbout };
+      setSaved(d);
+      setDraft(d);
       setState('ready');
     } catch (error) {
       logger.error('[Studio] Channel profile not loaded', { channelId, error });
@@ -110,114 +91,146 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
   }, [channelId]);
 
   useEffect(() => {
+    if (loadedFor.current === channelId) return;
     void load();
-  }, [load]);
+  }, [channelId, load]);
 
-  const dirty = useMemo(
-    () => !!baseline.current && JSON.stringify({ fields, about }) !== JSON.stringify(baseline.current),
-    [fields, about],
-  );
-  const leaveDialog = useLeaveGuard(dirty && !saving, text.unsaved);
-
-  const setField = (key: keyof TextFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    setNotice(null);
-    setFields((f) => ({ ...f, [key]: e.target.value }));
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!channel || !canSubmitAboutFields(about, handleStatus)) return;
-    setSaving(true);
-    setNotice(null);
+  // Queued photo uploads so re-picking while uploading always sends the last pick
+  const photos = usePhotoUploads<ImageKind>(async (kind, file) => {
+    setImageError(null);
+    const key = fieldForImage(kind);
     try {
-      const handle = about.handle.trim();
-      const result = await updateChannelProfile(channelId, {
-        // Plain fields: English when filled, else Arabic (user content needs one language only)
-        name: primaryText({ en: fields.nameEn, ar: fields.nameAr }),
-        nameLocalized: trimPair({ en: fields.nameEn, ar: fields.nameAr }),
-        description: primaryText({ en: fields.descriptionEn, ar: fields.descriptionAr }),
-        descriptionLocalized: { en: fields.descriptionEn, ar: fields.descriptionAr },
-        // Only a changed handle is sent (an empty field keeps the current one); admins never send one
-        ...(!handleLocked && handle && handle.replace(/^@+/, '') !== (channel.handle || '') ? { handle } : {}),
-        links: about.links.filter((l) => l.title.trim() || l.url.trim()).map((l) => ({ title: l.title.trim(), url: l.url.trim() })),
-        contactEmail: about.contactEmail.trim(),
-        location: about.location.trim(),
-      });
-      if (result.ok === false) {
-        logger.warn('[Studio] Channel profile save refused', { channelId, status: result.status, reason: result.reason });
-        if (result.reason) setHandleStatus({ state: 'unavailable', reason: result.reason });
-        setNotice({ kind: 'error', text: result.reason === 'taken' ? t.channel.handleTaken : t.channel.saveFailed });
-        return;
-      }
-      const saved = { ...channel, ...result.channel } as ChannelData;
-      setChannel(saved);
-      const savedAbout = { ...about, handle: saved.handle || about.handle };
-      setAbout(savedAbout);
-      baseline.current = { fields, about: savedAbout };
-      setNotice({ kind: 'ok', text: text.saved });
-      void reloadChannels();
-    } catch (error) {
-      logger.error('[Studio] Channel profile save failed', { channelId, error });
-      setNotice({ kind: 'error', text: t.channel.saveFailed });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const imageKey = (type: 'avatar' | 'cover') => (type === 'avatar' ? 'avatarUrl' : 'coverUrl');
-
-  const photos = usePhotoUploads<'avatar' | 'cover'>(async (type, file) => {
-    const key = imageKey(type);
-    setNotice(null);
-    try {
-      const updated = await uploadFileDirect<ChannelData>(`/api/channels/${channelId}/${type}`, file, { channelId });
+      // Straight from the browser: Cloudflare's WAF rule for CVE-2025-55183
+      // blocks some image bodies sent through Server Actions (403)
+      const updated = await uploadFileDirect<Channel>(`/api/channels/${channelId}/${kind}`, file, { channelId });
       if (!updated) throw new Error('upload returned nothing');
-      setImages((i) => ({ ...i, [key]: updated[key] || '' }));
+      const url = updated[key] || '';
+      setSaved((s) => (s ? { ...s, [key]: url } : s));
+      setDraft((d) => (d ? { ...d, [key]: url } : d));
+      setChannel((c) => (c ? { ...c, [key]: url } : c));
       void reloadChannels();
     } catch (error) {
-      logger.error('[Studio] Channel image upload failed', { channelId, type, error });
-      setNotice({ kind: 'error', text: t.errors.uploadFailed || t.errors.genericError });
+      logger.error('[Studio] Channel image upload failed', { channelId, kind, error });
+      setImageError(t.inlineEdit.imageFailed);
     }
   });
 
-  const removeImage = async (type: 'avatar' | 'cover') => {
-    const ok = await confirm({
+  const removePhoto = async (kind: ImageKind) => {
+    const confirmed = await confirm({
       title: t.confirmDialog.removeImageTitle,
       description: t.confirmDialog.removeImageBody,
       confirmLabel: t.confirmDialog.remove,
       testId: 'channel-image-remove-dialog',
     });
-    if (!ok) return;
-    const key = imageKey(type);
-    setPhotoBusy(type);
-    setNotice(null);
-    await photos.run(type, async () => {
+    if (!confirmed) return;
+    const key = fieldForImage(kind);
+    setImageError(null);
+    await photos.run(kind, async () => {
       try {
         const result = await updateChannelProfile(channelId, { [key]: '' });
         if (result.ok === false) throw new Error(result.error);
-        setImages((i) => ({ ...i, [key]: '' }));
+        setSaved((s) => (s ? { ...s, [key]: '' } : s));
+        setDraft((d) => (d ? { ...d, [key]: '' } : d));
+        setChannel((c) => (c ? { ...c, [key]: '' } : c));
         void reloadChannels();
       } catch (error) {
-        logger.error('[Studio] Channel image not removed', { channelId, type, error });
-        setNotice({ kind: 'error', text: t.channel.saveFailed });
-      } finally {
-        setPhotoBusy(null);
+        logger.error('[Studio] Channel image not removed', { channelId, kind, error });
+        setImageError(t.channel.saveFailed);
       }
     });
   };
 
+  // Availability follows what is typed in the open handle field, else the draft
+  const handleToCheck = handleTyping ?? draft?.handle ?? '';
+  const handleStatus = useHandleAvailability(handleToCheck, saved?.handle || undefined, channelId);
+
+  const changed = useMemo(() => {
+    if (!saved || !draft) return [];
+    const list = changedChannelFields(saved, draft);
+    return offlineDownloadsOn ? list : list.filter((f) => f !== 'defaultAllowDownloads');
+  }, [saved, draft, offlineDownloadsOn]);
+
+  const hasName = !!draft && hasAnyLanguage({ en: draft.nameEn, ar: draft.nameAr });
+  const canSave = !!draft && hasName && canSubmitAboutFields(draft, handleLocked ? { state: 'idle' } : handleStatus);
+
+  const update = useCallback((patch: Partial<ChannelDraft>) => {
+    setJustSaved(false);
+    setSaveError(null);
+    setDraft((d) => (d ? { ...d, ...patch } : d));
+  }, []);
+
+  const onHeaderChange = (field: ChannelHeaderField, value: string) => {
+    if (field === 'handle') {
+      if (handleLocked) return;
+      setHandleTyping(null);
+      update({ handle: value });
+    } else if (field === 'name') {
+      update(editLang === 'ar' ? { nameAr: value } : { nameEn: value });
+    } else {
+      update(editLang === 'ar' ? { descriptionAr: value } : { descriptionEn: value });
+    }
+  };
+
+  const save = async () => {
+    if (!draft || !saved || !canSave) return;
+    setSaving(true);
+    setSaveError(null);
+    const handle = normalizeHandle(draft.handle);
+    try {
+      const result = await updateChannelProfile(channelId, {
+        // Plain field: English when filled, else Arabic (user content needs one language only)
+        name: primaryText({ en: draft.nameEn, ar: draft.nameAr }) || channel?.name || '',
+        nameLocalized: trimPair({ en: draft.nameEn, ar: draft.nameAr }),
+        description: primaryText({ en: draft.descriptionEn, ar: draft.descriptionAr }),
+        descriptionLocalized: { en: draft.descriptionEn || '', ar: draft.descriptionAr || '' },
+        // Only a changed handle is sent (an empty field keeps the current one); admins never send one
+        ...(!handleLocked && handle && handle !== saved.handle ? { handle } : {}),
+        links: draft.links.filter((l) => l.title.trim() || l.url.trim()).map((l) => ({ title: l.title.trim(), url: l.url.trim() })),
+        contactEmail: draft.contactEmail.trim(),
+        location: draft.location.trim(),
+        ...(offlineDownloadsOn && draft.defaultAllowDownloads !== saved.defaultAllowDownloads
+          ? { defaultAllowDownloads: draft.defaultAllowDownloads }
+          : {}),
+      });
+
+      if (result.ok === false) {
+        logger.warn('[Studio] Channel profile save refused', { channelId, status: result.status, reason: result.reason });
+        setSaveError(channelSaveError(result, t.channel, lang));
+        return;
+      }
+
+      const next = channelDraftFrom(result.channel);
+      setChannel((c) => (c ? { ...c, ...result.channel } : result.channel));
+      setSaved(next);
+      setDraft(next);
+      setHandleTyping(null);
+      setJustSaved(true);
+      logger.info('[Studio] Channel profile saved', { channelId, fields: changed });
+      void reloadChannels();
+    } catch (error) {
+      logger.error('[Studio] Channel profile save failed', { channelId, error });
+      setSaveError(t.inlineEdit.saveFailed);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const discard = () => {
+    setDraft(saved);
+    setHandleTyping(null);
+    setSaveError(null);
+  };
+
   if (state === 'loading') {
     return (
-      <div role="status" aria-label={t.common.loading} className="max-w-4xl space-y-4" data-testid="studio-profile-loading">
-        <div className="h-40 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
-        <div className="grid gap-4 md:grid-cols-2">
-          {[1, 2, 3, 4].map((i) => <div key={i} className="h-16 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />)}
-        </div>
+      <div role="status" aria-label={t.common.loading} className="max-w-5xl space-y-4" data-testid="studio-profile-loading">
+        <div className="h-40 animate-pulse rounded-xl bg-muted motion-reduce:animate-none md:h-56" />
+        <div className="h-24 max-w-3xl animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
       </div>
     );
   }
 
-  if (state === 'error' || !channel) {
+  if (state === 'error' || !channel || !draft || !saved) {
     return (
       <div role="alert" className="max-w-4xl rounded-lg border border-destructive/40 bg-card p-4 text-card-foreground" data-testid="studio-profile-error">
         <p className="text-sm">{text.loadFailed}</p>
@@ -226,127 +239,142 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
     );
   }
 
-  // The page language's name first, the same as the rail and the header pill (an Arabic page shows «ح», not "A")
-  const shownName = lang === 'ar' ? fields.nameAr.trim() || fields.nameEn.trim() : fields.nameEn.trim() || fields.nameAr.trim();
-  const initial = avatarInitial(shownName, channel.name, channel.handle);
-  const counter = (n: number, max: number) => text.count.replace('{n}', formatNumber(lang, n)).replace('{max}', formatNumber(lang, max));
+  const isAr = editLang === 'ar';
+  const publicHref = channelPath(lang, { id: channelId, handle: saved.handle || undefined });
+  const otherLanguageName = isAr ? draft.nameEn : draft.nameAr;
+
+  const toolbar = (
+    <div className="inline-edit-toolbar" dir={dir}>
+      <EditModeToggle on={editMode} onChange={setEditMode} description={t.inlineEdit.editModeHelp} />
+      <div role="radiogroup" aria-label={t.inlineEdit.editingLanguage} className="inline-flex rounded-full border border-border p-0.5">
+        {(['en', 'ar'] as const).map((l) => (
+          <button
+            key={l}
+            type="button"
+            role="radio"
+            aria-checked={editLang === l}
+            onClick={() => setEditLang(l)}
+            className={cn(
+              'min-h-10 px-3 rounded-full text-sm font-medium',
+              editLang === l ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'
+            )}
+            lang={l}
+            data-testid={`edit-language-${l}`}
+          >
+            {l === 'en' ? 'English' : 'العربية'}
+          </button>
+        ))}
+      </div>
+      <Link
+        href={publicHref}
+        className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-full text-sm font-medium text-muted-foreground hover:text-foreground"
+        data-testid="view-channel-link"
+      >
+        <ExternalLink className="w-4 h-4 rtl:-scale-x-100" aria-hidden="true" />
+        <span>{t.inlineEdit.viewChannel}</span>
+      </Link>
+      {imageError && (
+        <p className="basis-full text-sm text-[var(--inline-edit-error)]" role="alert">
+          {imageError}
+        </p>
+      )}
+    </div>
+  );
 
   return (
-    <section aria-labelledby="studio-profile-heading" className="max-w-4xl" data-testid="studio-profile">
+    <section aria-label={text.heading} className="max-w-5xl" data-testid="studio-profile" data-edit-mode={editMode ? 'on' : 'off'}>
       {confirmDialog}
-      {leaveDialog}
-      <h2 id="studio-profile-heading" className="text-lg font-semibold text-foreground">{text.heading}</h2>
-      <p className="mt-1 text-sm text-muted-foreground">{text.intro}</p>
+      <p className="text-sm text-muted-foreground">{text.intro}</p>
 
-      <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card text-card-foreground">
-        <EditableCover
-          url={photos.previews.cover ?? images.coverUrl}
-          alt={t.channel.channelBanner || t.channel.currentCover}
-          inputId="studio-cover-input"
-          onRemove={() => void removeImage('cover')}
-          labels={{ pick: t.channel.clickToChangeCover, change: t.channel.changeCover, remove: t.channel.removeCover }}
-          testId="channel-cover-upload"
-          imageTestId="channel-cover-image"
-          busy={photos.uploading.cover || photoBusy === 'cover'}
-          className="h-40 bg-muted md:h-52"
-        />
-        <div className="px-4 pb-4 md:px-6">
-          <EditableAvatar
-            url={photos.previews.avatar ?? images.avatarUrl}
-            alt={shownName || t.channel.currentAvatar}
-            inputId="studio-avatar-input"
-            onRemove={() => void removeImage('avatar')}
-            labels={{ pick: t.channel.clickToChangeAvatar, change: t.channel.changeAvatar, remove: t.channel.removeAvatar }}
-            testId="channel-avatar-upload"
-            imageTestId="channel-avatar-image"
-            busy={photos.uploading.avatar || photoBusy === 'avatar'}
-            placeholder={
-              <div className="flex h-full w-full items-center justify-center bg-primary">
-                <span className="text-3xl font-bold text-primary-foreground">{initial}</span>
-              </div>
-            }
-            className="relative z-[3] -mt-12"
-          />
-        </div>
-      </div>
-      {/* Pickers live outside the clickable areas so their click does not bubble back */}
-      {(['cover', 'avatar'] as const).map((type) => (
-        <PhotoFileInput
-          key={type}
-          id={`studio-${type}-input`}
-          label={type === 'cover' ? t.channel.clickToChangeCover : t.channel.clickToChangeAvatar}
-          onPick={(file) => setCropping({ type, file })}
-        />
-      ))}
-      <ImageCropDialog
-        file={cropping?.file ?? null}
-        kind={cropping?.type ?? 'avatar'}
-        onCancel={() => setCropping(null)}
-        onApply={(cropped) => {
-          const type = cropping?.type;
-          setCropping(null);
-          if (type) void photos.start(type, cropped);
-        }}
-      />
-
-      <form onSubmit={handleSubmit} className="mt-6 space-y-6" noValidate>
-        <div className="grid gap-4 md:grid-cols-2">
-          <div>
-            <label htmlFor="channel-name-en" className="mb-1.5 block text-sm font-medium text-foreground">
-              {text.nameEn}{!fields.nameAr.trim() && <span aria-hidden="true" className="text-[var(--fanous-color-error-text)]"> *</span>}
-            </label>
-            <input id="channel-name-en" dir="ltr" required={!fields.nameAr.trim()} maxLength={NAME_MAX} value={fields.nameEn} onChange={setField('nameEn')} className={FIELD} disabled={saving} />
-          </div>
-          <div>
-            <label htmlFor="channel-name-ar" className="mb-1.5 block text-sm font-medium text-foreground">{text.nameAr}</label>
-            <input id="channel-name-ar" dir="rtl" lang="ar" maxLength={NAME_MAX} value={fields.nameAr} onChange={setField('nameAr')} className={FIELD} disabled={saving} />
-          </div>
-          <div>
-            <label htmlFor="channel-description-en" className="mb-1.5 block text-sm font-medium text-foreground">{text.descriptionEn}</label>
-            <textarea id="channel-description-en" dir="ltr" rows={4} maxLength={DESCRIPTION_MAX} value={fields.descriptionEn} onChange={setField('descriptionEn')} className={FIELD} disabled={saving} aria-describedby="channel-description-en-count" />
-            <p id="channel-description-en-count" className="mt-1 text-xs text-muted-foreground">{counter(fields.descriptionEn.length, DESCRIPTION_MAX)}</p>
-          </div>
-          <div>
-            <label htmlFor="channel-description-ar" className="mb-1.5 block text-sm font-medium text-foreground">{text.descriptionAr}</label>
-            <textarea id="channel-description-ar" dir="rtl" lang="ar" rows={4} maxLength={DESCRIPTION_MAX} value={fields.descriptionAr} onChange={setField('descriptionAr')} className={FIELD} disabled={saving} aria-describedby="channel-description-ar-count" />
-            <p id="channel-description-ar-count" className="mt-1 text-xs text-muted-foreground">{counter(fields.descriptionAr.length, DESCRIPTION_MAX)}</p>
-          </div>
-        </div>
-
-        <ChannelAboutFields
-          channelId={channelId}
-          currentHandle={channel.handle}
-          value={about}
-          onChange={(value) => {
-            setNotice(null);
-            setAbout(value);
+      {/* The public channel header in edit mode; the Studio page has the h1, so the name is an h2 */}
+      <div className="mt-4 overflow-hidden rounded-xl border border-border *:border-b-0" data-testid="studio-profile-header">
+        <ChannelHeader
+          channel={channel}
+          locale={lang}
+          role={role}
+          settings
+          headingLevel="h2"
+          editing={{
+            active: editMode,
+            name: isAr ? draft.nameAr : draft.nameEn,
+            description: isAr ? draft.descriptionAr : draft.descriptionEn,
+            handle: draft.handle,
+            textDir: isAr ? 'rtl' : 'ltr',
+            fieldSuffix: (lang === 'ar') !== isAr ? (isAr ? t.languages.arabic : t.languages.english) : undefined,
+            nameRequired: otherLanguageName.trim() === '',
+            handleEditable: !handleLocked,
+            onChange: onHeaderChange,
+            onHandleDraft: handleLocked ? undefined : setHandleTyping,
+            handleStatus: handleLocked ? undefined : <HandleStatusText status={handleStatus} handle={handleToCheck} />,
+            handleInvalid: !handleLocked && handleStatus.state === 'unavailable',
+            avatarUrl: photos.previews.avatar ?? draft.avatarUrl,
+            coverUrl: photos.previews.cover ?? draft.coverUrl,
+            onImage: (kind, file) => photos.start(kind, file),
+            onRemoveImage: (kind) => void removePhoto(kind),
+            uploading: { avatar: !!photos.uploading.avatar, cover: !!photos.uploading.cover },
+            dirty: {
+              name: changed.includes(isAr ? 'nameAr' : 'nameEn'),
+              description: changed.includes(isAr ? 'descriptionAr' : 'descriptionEn'),
+              handle: changed.includes('handle'),
+            },
+            toolbar,
           }}
-          onHandleStatusChange={setHandleStatus}
-          disabled={saving}
-          handleLocked={handleLocked}
+        />
+      </div>
+
+      <div className="mt-8 max-w-3xl space-y-8">
+        <ChannelAboutInlineFields
+          value={draft}
+          onChange={update}
+          editable={editMode}
+          dirty={{
+            links: changed.includes('links'),
+            contactEmail: changed.includes('contactEmail'),
+            location: changed.includes('location'),
+          }}
         />
 
-        {/* Sticky on a phone so Save stays in reach (spec §4.9) */}
-        <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-3 border-t border-border bg-background/95 px-4 py-3 md:static md:mx-0 md:border-0 md:bg-transparent md:px-0">
-          <Button
-            type="submit"
-            className="min-h-11"
-            disabled={saving || !hasAnyLanguage({ en: fields.nameEn, ar: fields.nameAr }) || !canSubmitAboutFields(about, handleStatus)}
-            data-testid="channel-edit-save"
+        {/* Channel default for offline downloads (hidden while the offlineDownloads switch is off) */}
+        {offlineDownloadsOn && (
+          <div
+            data-testid="channel-edit-downloads"
+            className={cn('c p-4 sm:p-5', changed.includes('defaultAllowDownloads') && 'border-s-4 border-s-[var(--inline-edit-ring)]')}
           >
-            {saving && <Loader2 aria-hidden="true" className="me-2 h-4 w-4 animate-spin motion-reduce:animate-none" />}
-            {saving ? text.saving : text.save}
-          </Button>
-          <p role="status" aria-live="polite" data-testid="channel-edit-status" className={notice?.kind === 'error' ? 'text-sm text-[var(--fanous-color-error-text)]' : 'text-sm text-muted-foreground'}>
-            {notice?.text}
-          </p>
-        </div>
-      </form>
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={draft.defaultAllowDownloads}
+                onChange={(e) => update({ defaultAllowDownloads: e.target.checked })}
+                data-testid="channel-edit-default-allow-downloads"
+                className="mt-1 h-4 w-4 rounded border-border text-primary focus:ring-2 focus:ring-primary"
+              />
+              <span>
+                <span className="block text-sm font-medium text-foreground">{t.channel.defaultAllowDownloads}</span>
+                <span className="block text-xs text-muted-foreground mt-0.5">{t.channel.defaultAllowDownloadsHelp}</span>
+              </span>
+            </label>
+          </div>
+        )}
 
-      {/* Quran translation in translated captions, and machine-translated titles for viewers (moved from the old channel edit page) */}
-      <div className="mt-6">
+        {/* Quran translation in translated captions, and machine-translated titles for viewers */}
         <ChannelTranslationSettings channelId={channelId} />
       </div>
+
+      <UnsavedChangesBar
+        count={changed.length}
+        onSave={save}
+        onDiscard={discard}
+        saving={saving}
+        canSave={canSave}
+        saved={justSaved}
+        error={saveError}
+        saveTestId="channel-edit-save"
+        savedAction={
+          <Link href={publicHref} className="b b-secondary ms-auto inline-flex items-center min-h-11 px-4" data-testid="unsaved-changes-view">
+            {t.inlineEdit.viewChannel}
+          </Link>
+        }
+      />
     </section>
   );
 }

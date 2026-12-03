@@ -100,6 +100,15 @@ describe('ChannelHeader', () => {
     expect(screen.getByTestId('channel-handle')).toHaveTextContent('@noor');
   });
 
+  it('renders the name as an h2 when the page has its own h1 (Studio), editing or not', () => {
+    const { unmount } = render(<ChannelHeader channel={channel} locale="en" settings headingLevel="h2" editing={editing()} />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Noor Recitations' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    unmount();
+    render(<ChannelHeader channel={channel} locale="en" settings headingLevel="h2" />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Noor Recitations' })).toBeInTheDocument();
+  });
+
   it('editing with edit mode off looks like the public header', () => {
     render(<ChannelHeader channel={channel} locale="en" editing={editing({ active: false })} />);
     expect(screen.getByTestId('channel-header')).toHaveAttribute('data-edit-mode', 'off');

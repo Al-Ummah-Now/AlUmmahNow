@@ -21,7 +21,8 @@ const channelPageUrl = (locale: string, id: string, rest = '') => new RegExp(`/$
 /**
  * Channel settings, all in Studio now (the old /settings/channel/[id]/… pages
  * 301 there, lib/studio/redirects.ts): Settings → General, the access check on
- * every channel page, Customisation → Profile, videos (Content → Videos) and
+ * every channel page, Customisation → Profile (the channel header edited in
+ * place: rename, handle check, the unsaved-changes bar), videos (Content → Videos) and
  * Customisation → Layout → Tabs (visibility, default tab, keyboard reorder).
  *
  * Own data (release/builders.ts): an owner (a creator with one channel, a
@@ -135,7 +136,7 @@ test.describe('Settings → General', () => {
     await clickUntil(page.getByTestId('studio-nav-customisation').first(), async () =>
       expect(page).toHaveURL(new RegExp(`${studioUrl('en', main.id, '/customisation/profile')}$`), { timeout: 5000 })
     );
-    await expect(page.getByRole('heading', { level: 2, name: 'Profile' })).toBeVisible();
+    await expect(page.getByTestId('studio-profile')).toHaveAttribute('data-edit-mode', 'on');
   });
 
   test('CHSET-002 Arabic General is RTL and translated, the rail at the right', async ({ page }) => {
@@ -196,58 +197,153 @@ test.describe('Access', () => {
 test.describe('Edit channel', () => {
   test.use({ storageState: async ({ creators }, use) => use(creators.owner.state) });
 
-  test('CHSET-020 updates the Arabic description and restores it', async ({ page }) => {
+  /** Puts the channel's name, description and handle back as they were */
+  async function restore(id: string, original: ChannelRecord) {
+    const res = await apiFetch(owner.user, `/api/channels/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', channelId: id },
+      body: JSON.stringify({
+        name: original.name,
+        nameLocalized: original.nameLocalized ?? { en: original.name, ar: '' },
+        description: original.description ?? '',
+        descriptionLocalized: original.descriptionLocalized ?? { en: original.description ?? '', ar: '' },
+      }),
+    });
+    expect(res.status, 'restore channel').toBeLessThan(300);
+  }
+
+  /** Opens Customisation → Profile, in edit mode, once the header shows the saved name */
+  async function openProfile(page: Page, locale: 'en' | 'ar', id: string) {
+    await page.goto(studioUrl(locale, id, '/customisation/profile'));
+    const profile = page.getByTestId('studio-profile');
+    await expect(profile).toHaveAttribute('data-edit-mode', 'on');
+    await expectHydrated(page.getByTestId('channel-name-edit'));
+    return profile;
+  }
+
+  test('CHSET-020 renames the channel in place: the bar counts it, Discard undoes it, Save keeps it', async ({ page }) => {
+    const target = channel();
+    const original = await getChannel(target.id);
+    const renamed = `E2E Renamed ${Date.now().toString(36)}`;
+    try {
+      await openProfile(page, 'en', target.id);
+      // The channel name is the header's heading, under Studio's own h1
+      const heading = page.getByRole('heading', { level: 2, name: original.nameLocalized?.en || original.name });
+      await expect(heading).toBeVisible();
+      await expect(page.getByTestId('unsaved-changes-bar')).toHaveCount(0);
+
+      // Escape cancels and gives focus back to the pencil
+      await page.getByTestId('channel-name-edit').click();
+      const input = page.getByTestId('channel-name-input');
+      await fillStable(input, 'Not kept');
+      await input.press('Escape');
+      await expect(page.getByTestId('channel-name-edit')).toBeFocused();
+      await expect(page.getByTestId('unsaved-changes-bar')).toHaveCount(0);
+
+      // Enter keeps a draft: counted in the bar, nothing sent yet
+      await page.getByTestId('channel-name-edit').click();
+      await fillStable(input, renamed);
+      await input.press('Enter');
+      await expect(page.getByRole('heading', { level: 2, name: renamed })).toBeVisible();
+      await expect(page.getByTestId('unsaved-changes-bar')).toHaveAttribute('data-state', 'dirty');
+      await expect(page.getByTestId('unsaved-changes-message')).toHaveText('1 unsaved change');
+      expect((await getChannel(target.id)).name).toBe(original.name);
+
+      // Discard puts the saved name back
+      await page.getByTestId('unsaved-changes-discard').click();
+      await expect(page.getByTestId('unsaved-changes-bar')).toHaveCount(0);
+      await expect(heading).toBeVisible();
+
+      // Save sends it and stays in Studio
+      await page.getByTestId('channel-name-edit').click();
+      await fillStable(page.getByTestId('channel-name-input'), renamed);
+      await page.getByTestId('channel-name-input').press('Enter');
+      await page.getByTestId('channel-edit-save').click();
+      await expect(page.getByTestId('unsaved-changes-bar')).toHaveAttribute('data-state', 'saved');
+      await expect(page.getByTestId('unsaved-changes-message')).toHaveText('Changes saved');
+      await expect(page).toHaveURL(new RegExp(`${studioUrl('en', target.id, '/customisation/profile')}$`));
+      await expect.poll(async () => (await getChannel(target.id)).nameLocalized?.en).toBe(renamed);
+      await page.goto(`/en/channels/${target.id}`);
+      await expect(page.getByTestId('channel-header')).toContainText(renamed);
+    } finally {
+      await restore(target.id, original);
+    }
+  });
+
+  test('CHSET-021 checks a new handle while it is typed; an unavailable one can’t be kept', async ({ page }) => {
+    const target = channel();
+    const original = await getChannel(target.id);
+    await openProfile(page, 'en', target.id);
+    await page.getByTestId('channel-handle-edit').click();
+    const input = page.getByTestId('channel-handle-input');
+    await expect(input).toHaveValue(original.handle || '');
+    // Handles are Latin: the field runs left to right (its wrapper sets dir) whatever the page
+    expect(await input.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
+
+    await fillStable(input, 'ab');
+    await expect(page.getByTestId('channel-handle-status')).toHaveAttribute('data-state', 'unavailable');
+    await fillStable(input, 'admin');
+    await expect(page.getByTestId('channel-handle-status')).toHaveText('This handle is reserved');
+    await input.press('Enter');
+    await expect(input).toBeVisible();
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+
+    const free = `e2e-${Date.now().toString(36)}`;
+    await fillStable(input, free);
+    await expect(page.getByTestId('channel-handle-status')).toHaveText(`@${free} is available`);
+    // Escape leaves the saved handle in place, nothing to save
+    await input.press('Escape');
+    await expect(page.getByTestId('channel-handle-edit')).toBeFocused();
+    await expect(page.getByTestId('channel-handle')).toHaveText(`@${original.handle}`);
+    await expect(page.getByTestId('unsaved-changes-bar')).toHaveCount(0);
+    expect((await getChannel(target.id)).handle).toBe(original.handle);
+  });
+
+  test('CHSET-022 updates the Arabic description from the English page and restores it', async ({ page }) => {
     const target = channel();
     const original = await getChannel(target.id);
     const marker = `وصف اختبار ${Date.now()}`;
     try {
-      await page.goto(studioUrl('en', target.id, '/customisation/profile'));
-      await expect(page.getByRole('heading', { level: 2, name: 'Profile' })).toBeVisible();
-      await expect(page.getByLabel('Channel name (English)')).toHaveValue(original.nameLocalized?.en || original.name);
-
-      // English and Arabic side by side: no language toggle
-      const arabic = page.locator('#channel-description-ar');
+      await openProfile(page, 'en', target.id);
+      await page.getByTestId('edit-language-ar').click();
+      await expect(page.getByTestId('edit-language-ar')).toHaveAttribute('aria-checked', 'true');
+      await page.getByTestId('channel-description-edit').click();
+      const arabic = page.getByTestId('channel-description-input');
       await expect(arabic).toHaveAttribute('dir', 'rtl');
+      await expect(arabic).toHaveAttribute('aria-label', 'Channel Description (Arabic)');
       await fillStable(arabic, marker);
-      await expect(page.locator('#channel-description-ar-count')).toHaveText(`${marker.length}/500`);
+      await arabic.press('Control+Enter');
+      await expect(page.getByTestId('unsaved-changes-message')).toHaveText('1 unsaved change');
       await page.getByTestId('channel-edit-save').click();
-
-      // Saving stays in Studio and says so politely
-      await expect(page.getByTestId('channel-edit-status')).toHaveText('Saved.');
-      await expect(page).toHaveURL(new RegExp(`${studioUrl('en', target.id, '/customisation/profile')}$`));
+      await expect(page.getByTestId('unsaved-changes-bar')).toHaveAttribute('data-state', 'saved');
       await expect.poll(async () => (await getChannel(target.id)).descriptionLocalized?.ar).toBe(marker);
       await page.goto(`/ar/channels/${target.id}`);
       await expect(page.getByTestId('channel-header')).toContainText(marker);
       // English name untouched
       expect((await getChannel(target.id)).name).toBe(original.name);
     } finally {
-      await apiFetch(owner.user, `/api/channels/${target.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', channelId: target.id },
-        body: JSON.stringify({
-          name: original.name,
-          nameLocalized: original.nameLocalized ?? { en: original.name, ar: '' },
-          description: original.description ?? '',
-          descriptionLocalized: original.descriptionLocalized ?? { en: original.description ?? '', ar: '' },
-        }),
-      });
+      await restore(target.id, original);
     }
   });
 
-  test('CHSET-021 requires the English name; nothing is saved without it (ar)', async ({ page }) => {
+  test('CHSET-023 the Arabic page is RTL and keeps the English name required while the Arabic one is empty (ar)', async ({ page }) => {
     const target = channel();
-    const { name: before } = await getChannel(target.id);
-    await page.goto(studioUrl('ar', target.id, '/customisation/profile'));
+    const { name: before, nameLocalized } = await getChannel(target.id);
+    test.skip(!!nameLocalized?.ar?.trim(), 'the channel has an Arabic name, so English is optional');
+    await openProfile(page, 'ar', target.id);
     await expectRtl(page);
-    await expect(page.getByRole('heading', { level: 2, name: 'الملف الشخصي' })).toBeVisible();
-    const name = page.locator('#channel-name-en');
-    await expectHydrated(name);
+    await expect(page.getByTestId('edit-mode-toggle')).toContainText('وضع التعديل');
+    // An Arabic page edits the Arabic name first; English is one switch away
+    await expect(page.getByTestId('edit-language-ar')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('edit-language-en').click();
+    await page.getByTestId('channel-name-edit').click();
+    const name = page.getByTestId('channel-name-input');
     // The English name stays left to right inside the Arabic page
     await expect(name).toHaveAttribute('dir', 'ltr');
     await fillStable(name, '');
-    const save = page.getByTestId('channel-edit-save');
-    await expect(save).toHaveText('حفظ');
-    await expect(save).toBeDisabled();
+    await name.press('Enter');
+    await expect(page.getByTestId('channel-name-error')).toBeVisible();
+    await expect(page.getByTestId('unsaved-changes-bar')).toHaveCount(0);
     // Nothing was saved
     expect((await getChannel(target.id)).name).toBe(before);
   });

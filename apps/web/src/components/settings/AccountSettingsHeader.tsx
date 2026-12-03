@@ -4,7 +4,7 @@
  * Identity header for account-level settings (account, profile, public
  * profile, upload defaults, channel invitations, tier, billing, privacy):
  * shows the signed-in user above the one-row PriorityStrip settings tabs.
- * Channel settings are intentionally separate (`ChannelSettingsShell`).
+ * Channel settings are in Studio (`/studio/{channelId}`), not here.
  * Signed-out visitors (e.g. on privacy) see only the page.
  */
 

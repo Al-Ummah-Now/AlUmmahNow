@@ -28,8 +28,6 @@ import { MetaSep } from '@/components/ui/MetaSep';
 import { joinMeta } from '@/lib/i18n/meta-separator';
 interface PlaylistManagerProps {
   channelId: string;
-  /** Render the heading as h2 when nested inside ChannelSettingsShell (Studio keeps the page's h1) */
-  embedded?: boolean;
 }
 
 
@@ -39,7 +37,7 @@ export function managePlaylistsHref(lang: string, channelId: string, playlistId?
   return playlistId ? `${base}/${encodeURIComponent(playlistId)}` : base;
 }
 
-export default function PlaylistManager({ channelId, embedded = false }: PlaylistManagerProps) {
+export default function PlaylistManager({ channelId }: PlaylistManagerProps) {
   const { t, lang, isRTL } = useLanguage();
   const { confirm, dialog: confirmDialog } = useConfirm();
   const p = t.playlistTools;
@@ -97,11 +95,7 @@ export default function PlaylistManager({ channelId, embedded = false }: Playlis
       {confirmDialog}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          {embedded ? (
-            <h2 className={`text-2xl font-bold ${TEXT}`}>{t.playlist.managePlaylists}</h2>
-          ) : (
-            <h1 className={`text-2xl font-bold ${TEXT}`}>{t.playlist.managePlaylists}</h1>
-          )}
+          <h1 className={`text-2xl font-bold ${TEXT}`}>{t.playlist.managePlaylists}</h1>
           <p className={MUTED}>{channelId ? t.playlist.managePlaylistsDescription : t.playlist.personalPlaylistsDescription}</p>
         </div>
         <Link href={`${managePlaylistsHref(lang, channelId)}/new`} className="b b-primary" data-testid="new-playlist-link">
