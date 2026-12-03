@@ -606,6 +606,15 @@ html [role=menu].aun-strip-menu.aun-strip-menu.aun-strip-menu[data-slot] {
   scroll-margin-block: 5rem 9rem;
 }
 
+/* The channel @handle sits under Studio Profile's page tabs. When focus scrolls it up to the top,
+   this margin is too small to bring the tabs into view, so they scroll fully out of sight. When focus
+   scrolls it up from below, its 9rem bottom margin leaves the tabs whole. They are never left
+   half under the sticky header (frames: tabs 98-118px above the viewport on desktop and phone) */
+.channel-handle-field .inline-edit-target,
+.channel-handle-field .inline-edit-target :is(input, textarea) {
+  scroll-margin-top: calc(var(--aun-header-height, 3.5rem) + 22rem);
+}
+
 [data-edit-mode='on'] .inline-edit-target {
   outline-color: var(--inline-edit-hint);
 }

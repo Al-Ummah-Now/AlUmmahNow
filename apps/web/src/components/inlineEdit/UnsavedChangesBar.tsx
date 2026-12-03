@@ -2,8 +2,8 @@
 
 /**
  * Sticky bar at the bottom of a settings page while it has unsaved drafts:
- * "{n} unsaved changes", Discard, Save changes. On phones it sits flush on the
- * tab bar, with the message on its own line above the buttons. After a save it briefly
+ * "{n} unsaved changes", Discard, Save changes. On phones it floats just above the
+ * tab bar (its rounded corners clear of it), with the message on its own line above the buttons. After a save it briefly
  * confirms "Changes saved". Also guards in-app link navigation via the
  * localized confirm dialog (never a browser prompt).
  */
@@ -31,6 +31,11 @@ interface UnsavedChangesBarProps {
   savedAction?: React.ReactNode;
   /** data-testid of the Save button */
   saveTestId?: string;
+  /**
+   * Takes the full width of the column it is in, so its edges line up with the content above it
+   * (Studio Profile's editor card). Otherwise it is a centred bar at most max-w-3xl wide.
+   */
+  fill?: boolean;
 }
 
 export function UnsavedChangesBar({
@@ -43,6 +48,7 @@ export function UnsavedChangesBar({
   error,
   savedAction,
   saveTestId = 'unsaved-changes-save',
+  fill = false,
 }: UnsavedChangesBarProps) {
   const { t, lang, dir } = useLanguage();
   const leaveDialog = useLeaveGuard(count > 0, t.inlineEdit.leaveWarning);
@@ -64,16 +70,27 @@ export function UnsavedChangesBar({
     <>
       {leaveDialog}
       <div
-        // Phones: docked on the 56px tab bar, tucked 1px under its translucent top line so no page content shows through
-        className="sticky bottom-[calc(55px+env(safe-area-inset-bottom))] lg:bottom-0 inset-x-0 z-40 pointer-events-none pt-2 lg:px-3 lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        // Phones: 8px above the 56px tab bar, so the bar's rounded corners show in full
+        className={cn(
+          'sticky bottom-[calc(56px+env(safe-area-inset-bottom))] lg:bottom-0 inset-x-0 z-40 pointer-events-none pt-2 pb-2 lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]',
+          !fill && 'lg:px-3'
+        )}
         dir={dir}
+        data-fill={fill ? 'true' : undefined}
       >
+        {/* The space under the bar is page background: nothing scrolls past half-cut between the bar and the tab bar (or the window's edge) */}
+        <span
+          className="absolute inset-x-0 bottom-0 h-2 lg:h-[max(0.75rem,env(safe-area-inset-bottom))] bg-background"
+          aria-hidden="true"
+          data-testid="unsaved-changes-backdrop"
+        />
         <div
           role="region"
           aria-label={t.inlineEdit.saveChanges}
           className={cn(
-            'unsaved-bar-enter relative pointer-events-auto mx-auto max-w-3xl flex flex-wrap items-center gap-x-3 gap-y-2',
-            'rounded-t-2xl lg:rounded-2xl border border-b-0 lg:border-b border-border bg-[var(--aun-glass-panel-surface,var(--popover))] backdrop-blur-md text-popover-foreground shadow-[0_12px_40px_-12px_rgba(0,0,0,0.45)] ps-4 pe-2 py-2'
+            'unsaved-bar-enter relative pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-2',
+            fill ? 'w-full' : 'mx-auto max-w-3xl',
+            'rounded-2xl border border-border bg-[var(--aun-glass-panel-surface,var(--popover))] backdrop-blur-md text-popover-foreground shadow-[0_12px_40px_-12px_rgba(0,0,0,0.45)] ps-4 pe-2 py-2'
           )}
           data-accent={count > 0 ? 'true' : undefined}
           data-testid="unsaved-changes-bar"

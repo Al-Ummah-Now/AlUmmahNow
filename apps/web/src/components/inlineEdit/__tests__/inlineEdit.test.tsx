@@ -254,6 +254,22 @@ describe('UnsavedChangesBar', () => {
     expect(mockUseLeaveGuard).toHaveBeenLastCalledWith(false, EN_TRANSLATIONS.inlineEdit.leaveWarning);
   });
 
+  it('fill: lines up with its column; otherwise a centred bar, rounded all round above the phone tab bar', () => {
+    const { rerender } = render(<UnsavedChangesBar count={1} onSave={jest.fn()} onDiscard={jest.fn()} />);
+    const bar = () => screen.getByTestId('unsaved-changes-bar');
+    expect(bar().className).toMatch(/\bmax-w-3xl\b/);
+    expect(bar().className).toMatch(/\brounded-2xl\b/);
+    expect(bar().className).not.toMatch(/rounded-t-2xl|border-b-0/);
+    expect(bar().parentElement!.className).toMatch(/lg:px-3/);
+    // Page background fills the space under the bar, so no content shows between it and the tab bar
+    expect(screen.getByTestId('unsaved-changes-backdrop').className).toMatch(/\bbg-background\b/);
+    rerender(<UnsavedChangesBar count={1} fill onSave={jest.fn()} onDiscard={jest.fn()} />);
+    expect(bar().className).toMatch(/\bw-full\b/);
+    expect(bar().className).not.toMatch(/max-w-3xl|mx-auto/);
+    expect(bar().parentElement!.className).not.toMatch(/lg:px-3/);
+    expect(bar().parentElement).toHaveAttribute('data-fill', 'true');
+  });
+
   it('counts changes and saves or discards them', () => {
     const onSave = jest.fn();
     const onDiscard = jest.fn();

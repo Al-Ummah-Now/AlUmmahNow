@@ -370,6 +370,7 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
         saved={justSaved}
         error={saveError}
         saveTestId="channel-edit-save"
+        fill
         savedAction={
           <Link href={publicHref} className="b b-secondary ms-auto inline-flex items-center min-h-11 px-4" data-testid="unsaved-changes-view">
             {t.inlineEdit.viewChannel}
