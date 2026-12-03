@@ -162,7 +162,8 @@ test('the stylesheet defines every class the builders use, one control height an
   assert.match(css, /@media \(min-width: 64rem\) \{\n  \.aun-menu-collapse \{\n    display: none;/);
   for (const bp of ['63.99rem', '47.99rem', '39.99rem', '24.99rem']) assert.ok(css.includes(`(max-width: ${bp})`), bp);
   // below 400px language and Sign in narrow after their own rules, so the Arabic Sign in fits a 320px bar
-  const tight = css.indexOf('@media (max-width: 24.99rem) {\n  .aun-lang {');
+  // signed out only (the language button keeps its 8px next to the account pill)
+  const tight = css.indexOf('@media (max-width: 24.99rem) {\n  .aun-lang:has(~ .aun-signin, ~ * .aun-signin) {');
   assert.ok(tight > css.indexOf('.aun-signin {') && tight > css.indexOf('.aun-lang {\n  display'), 'the 400px Sign in / language rule comes after theirs');
   assert.match(css.slice(tight, css.indexOf('\n}\n', tight)), /\.aun-signin \{\n    padding-inline: var\(--fanous-spacing-md, 12px\);/);
 });
