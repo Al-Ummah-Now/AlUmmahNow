@@ -2,9 +2,9 @@
 
 /**
  * Public Apps download page for Al Ummah Now web (owner redesign 2026-12-02).
- * Lightweight, OS-detected primary spotlight per app with official inline CC0 OS icons,
- * collapsible installer formats/SHA-256 checksums, inline platform switcher, and
- * mobile-first ordering on narrow viewports.
+ * Desktop renders each app as a clean two-column row (title/description on start edge,
+ * compact 420px download panel on end edge with "Other platforms" tucked under an inner
+ * hairline divider). Phone (< md) preserves the mobile-first single-CTA stacked flow.
  */
 import { useEffect, useState } from 'react';
 import {
@@ -50,10 +50,10 @@ function PrimaryMetaLine({
   return (
     <div
       data-testid={`${testIdPrefix}-meta-${file.app}`}
-      className="mt-3 flex flex-wrap items-center gap-2 text-xs sm:text-sm text-muted-foreground"
+      className="mt-2.5 flex flex-wrap items-center gap-2 text-xs sm:text-sm text-muted-foreground"
     >
       <span>
-        <bdi dir="ltr" className="font-mono text-foreground/90">
+        <bdi dir="ltr" className="tabular-nums font-medium text-foreground/90">
           {formatDownloadVersion(file.version, locale)}
         </bdi>
         {locale === 'ar' ? '، ' : ` ${sep} `}
@@ -64,7 +64,7 @@ function PrimaryMetaLine({
       {badge ? (
         <span
           data-testid={`${testIdPrefix}-channel-${file.app}`}
-          className="inline-flex items-center rounded-full border border-border/70 bg-background/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+          className="inline-flex items-center rounded-full border border-border/60 bg-background/50 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
         >
           {badge}
         </span>
@@ -85,26 +85,42 @@ function MoreOptionsDisclosure({
 }) {
   const copy = APPS_COPY[locale];
   const sep = metaSeparator(locale, '·').trim();
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCopy = async (id: string, sha256: string) => {
+    try {
+      await navigator.clipboard?.writeText(sha256);
+    } catch {
+      // Clipboard API may be unavailable in non-secure contexts or jsdom; ignore safely.
+    }
+    setCopiedId(id);
+    window.setTimeout(() => {
+      setCopiedId((cur) => (cur === id ? null : cur));
+    }, 1800);
+  };
+
   return (
     <details
       data-testid={`${testIdPrefix}-more-${files[0]!.app}`}
-      className="mt-4 border-t border-border/40 pt-3"
+      className="mt-3.5 border-t border-border/40 pt-3"
     >
       <summary className="cursor-pointer select-none text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
         {copy.moreOptions}
       </summary>
-      <ul className="mt-3 space-y-2.5" role="list">
+      <ul className="mt-2.5 space-y-2" role="list">
         {files.map((file) => {
+          const itemId = `${file.app}-${file.platform}-${file.arch}-${file.kind}`;
           const kind = copy.kindNames[file.kind] ?? file.kind.toUpperCase();
           const arch = formatArchLabel(file.arch, locale);
+          const isCopied = copiedId === itemId;
           return (
             <li
-              key={`${file.app}-${file.platform}-${file.arch}-${file.kind}`}
+              key={itemId}
               data-testid={`${testIdPrefix}-file-${file.app}-${file.platform}-${file.kind}`}
-              className="flex flex-col gap-1 rounded-xl border border-border/50 bg-background/50 px-3.5 py-2.5"
+              className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border/50 bg-background/40 px-3 py-2"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm text-foreground">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-foreground">
                   <span className="font-medium">{kind}</span>
                   <span aria-hidden="true" className="text-muted-foreground">
                     {sep}
@@ -122,17 +138,30 @@ function MoreOptionsDisclosure({
                 <a
                   href={file.url}
                   download
-                  className="text-xs sm:text-sm font-semibold text-primary hover:underline"
+                  className="shrink-0 text-xs font-semibold text-primary hover:underline"
                 >
                   {copy.downloadAction}
                 </a>
               </div>
-              <p className="text-[11px] text-muted-foreground">
-                <span>{copy.checksumLabel}: </span>
-                <code className="break-all font-mono" dir="ltr">
+              <div className="flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
+                <span className="shrink-0 font-medium">SHA-256</span>
+                <code
+                  className="min-w-0 flex-1 truncate font-mono text-muted-foreground/90"
+                  dir="ltr"
+                  title={file.sha256}
+                >
                   {file.sha256}
                 </code>
-              </p>
+                <button
+                  type="button"
+                  data-testid={`${testIdPrefix}-copy-${file.app}-${file.platform}-${file.kind}`}
+                  aria-label={`${copy.copyAction} ${copy.checksumLabel}`}
+                  onClick={() => handleCopy(itemId, file.sha256)}
+                  className="shrink-0 cursor-pointer rounded-md border border-border/60 px-2 py-0.5 text-[11px] font-medium text-foreground/85 transition-colors hover:border-border hover:bg-background/70"
+                >
+                  {isCopied ? copy.copiedLabel : copy.copyAction}
+                </button>
+              </div>
             </li>
           );
         })}
@@ -161,40 +190,42 @@ function PrimarySpotlight({
   const unsignedText = unsignedWarningText(primaryFile, locale);
 
   return (
-    <div className="space-y-3">
-      <div
-        data-testid={`${testIdPrefix}-spotlight-${primaryFile.app}`}
-        className="aun-glass-lite rounded-2xl border border-[var(--aun-glass-edge)] p-5 sm:p-6"
-      >
-        <div className="flex flex-wrap items-center gap-4">
-          <a
-            href={primaryFile.url}
-            download
-            data-testid={`${testIdPrefix}-cta-${primaryFile.app}`}
-            className="aun-btn aun-btn-filled inline-flex items-center gap-2.5 px-5 py-2.5 text-sm sm:text-base font-semibold no-underline"
-          >
-            <OsIcon platform={primaryFile.platform} size={22} />
-            <span>{copy.downloadFor(primaryFile.platform)}</span>
-          </a>
-        </div>
-
-        <PrimaryMetaLine file={primaryFile} locale={locale} testIdPrefix={testIdPrefix} />
-
-        {unsignedText ? (
-          <p
-            data-testid={`${testIdPrefix}-unsigned-${primaryFile.app}`}
-            className="mt-2 text-xs text-muted-foreground/90"
-          >
-            {unsignedText}
-          </p>
-        ) : null}
-
-        <MoreOptionsDisclosure files={group.files} locale={locale} testIdPrefix={testIdPrefix} />
+    <div
+      data-testid={`${testIdPrefix}-spotlight-${primaryFile.app}`}
+      className="min-w-0 rounded-2xl border p-4 sm:p-5"
+      style={{
+        background: 'var(--aun-glass-lite-surface)',
+        borderColor: 'color-mix(in srgb, var(--aun-glass-edge) 45%, transparent)',
+      }}
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <a
+          href={primaryFile.url}
+          download
+          data-testid={`${testIdPrefix}-cta-${primaryFile.app}`}
+          className="aun-btn aun-btn-filled inline-flex items-center gap-2.5 px-5 py-2.5 text-sm sm:text-base font-semibold no-underline"
+        >
+          <OsIcon platform={primaryFile.platform} size={22} />
+          <span>{copy.downloadFor(primaryFile.platform)}</span>
+        </a>
       </div>
 
+      <PrimaryMetaLine file={primaryFile} locale={locale} testIdPrefix={testIdPrefix} />
+
+      {unsignedText ? (
+        <p
+          data-testid={`${testIdPrefix}-unsigned-${primaryFile.app}`}
+          className="mt-1.5 text-xs text-muted-foreground/90"
+        >
+          {unsignedText}
+        </p>
+      ) : null}
+
+      <MoreOptionsDisclosure files={group.files} locale={locale} testIdPrefix={testIdPrefix} />
+
       {showPlatformTabs && otherGroups.length > 0 && onSelectPlatform ? (
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <span className="me-1 text-xs font-medium text-muted-foreground">
+        <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-border/40 pt-3">
+          <span className="me-1 text-[11px] font-medium text-muted-foreground">
             {copy.otherPlatforms}
           </span>
           {otherGroups.map((other) => (
@@ -203,9 +234,9 @@ function PrimarySpotlight({
               type="button"
               data-testid={`${testIdPrefix}-tab-${primaryFile.app}-${other.platform}`}
               onClick={() => onSelectPlatform(other.platform)}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-border/60 bg-background/40 px-3.5 py-1.5 text-xs sm:text-sm font-medium text-foreground/90 transition-colors hover:border-[var(--aun-glass-edge)] hover:bg-background/80"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border/60 bg-background/40 px-2.5 py-1 text-xs font-medium text-foreground/90 transition-colors hover:border-border hover:bg-background/80"
             >
-              <OsIcon platform={other.platform} size={20} />
+              <OsIcon platform={other.platform} size={18} />
               <span>{copy.platformNames[other.platform]}</span>
             </button>
           ))}
@@ -230,7 +261,10 @@ function CompactInstallerList({
   return (
     <div className="mt-3 space-y-2">
       {title ? <p className="text-xs font-medium text-muted-foreground">{title}</p> : null}
-      <ul className="divide-y divide-border/50 rounded-xl border border-border/60 bg-background/40" role="list">
+      <ul
+        className="divide-y divide-border/50 rounded-xl border border-border/60 bg-background/40"
+        role="list"
+      >
         {groups.map((grp) => {
           const file = grp.files[0]!;
           const kind = copy.kindNames[file.kind] ?? file.kind.toUpperCase();
@@ -290,10 +324,10 @@ export function AppsDownloadPage({
   }).filter((entry) => entry.groups.length > 0);
 
   return (
-    <main
+    <div
       dir={locale === 'ar' ? 'rtl' : 'ltr'}
       data-testid="apps-download-page"
-      className="mx-auto flex w-full max-w-4xl flex-col gap-10 px-4 py-8 sm:px-6 sm:py-12"
+      className="mx-auto flex w-full max-w-[960px] flex-col gap-10 px-4 py-8 sm:px-6 sm:py-12"
     >
       <header>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
@@ -309,7 +343,7 @@ export function AppsDownloadPage({
         />
       </header>
 
-      {appSections.map(({ app, groups }) => {
+      {appSections.map(({ app, groups }, index) => {
         const meta = copy.appNames[app];
         const desktopGroups = groups.filter((g) => isDesktopPlatform(g.platform));
         const mobileGroups = groups.filter((g) => isMobilePlatform(g.platform));
@@ -317,7 +351,6 @@ export function AppsDownloadPage({
           (g) => !isDesktopPlatform(g.platform) && !isMobilePlatform(g.platform),
         );
 
-        // Desktop primary choice: manual tab selection > detected OS > first desktop > first group.
         const selectedPlatform = selectedByApp[app];
         const desktopPrimary =
           (selectedPlatform ? groups.find((g) => g.platform === selectedPlatform) : undefined) ??
@@ -326,83 +359,95 @@ export function AppsDownloadPage({
           groups[0]!;
         const desktopAlternatives = groups.filter((g) => g.platform !== desktopPrimary.platform);
 
-        // Phone (< md) view puts mobile-capable apps first and leads with a single mobile CTA + compact desktop list.
         const hasMobile = mobileGroups.length > 0;
         const mobilePrimary =
           (detectedOs ? mobileGroups.find((g) => g.platform === detectedOs) : undefined) ??
           mobileGroups[0];
         const mobileSecondaryGroups = mobilePrimary
-          ? [...desktopGroups, ...otherGroups, ...mobileGroups.filter((g) => g.platform !== mobilePrimary.platform)]
+          ? [
+              ...desktopGroups,
+              ...otherGroups,
+              ...mobileGroups.filter((g) => g.platform !== mobilePrimary.platform),
+            ]
           : [...desktopGroups, ...otherGroups];
 
-        const desktopAnchorId = app === 'studio' && desktopGroups.length > 0 ? 'desktop-studio' : undefined;
-        const mobileAnchorId = app === 'studio' && mobileGroups.length > 0 ? 'mobile-studio' : undefined;
+        const desktopAnchorId =
+          app === 'studio' && desktopGroups.length > 0 ? 'desktop-studio' : undefined;
+        const mobileAnchorId =
+          app === 'studio' && mobileGroups.length > 0 ? 'mobile-studio' : undefined;
 
         return (
           <section
             key={app}
             aria-labelledby={`app-heading-${app}`}
             data-testid={`apps-section-${app}`}
-            className={hasMobile ? 'order-1 md:order-none' : 'order-2 md:order-none'}
+            className={`${hasMobile ? 'order-1 md:order-none' : 'order-2 md:order-none'} ${index > 0 ? 'md:border-t md:border-border/40 md:pt-10' : ''} grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_420px] lg:items-start lg:gap-10`}
           >
-            <div className="mb-4">
+            <div className="min-w-0 max-w-md">
               <h2
                 id={`app-heading-${app}`}
                 className="text-lg sm:text-xl font-semibold tracking-tight text-foreground"
               >
                 {meta.name}
               </h2>
-              <p className="mt-1 text-sm text-muted-foreground">{meta.description}</p>
-              <hr
-                aria-hidden="true"
-                className="mt-3 h-px w-full border-0"
-                style={{
-                  background: 'linear-gradient(to inline-end, var(--aun-glass-edge), transparent)',
-                }}
-              />
+              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                {meta.description}
+              </p>
             </div>
 
-            <div id={desktopAnchorId} data-testid={`apps-desktop-view-${app}`} className="hidden md:block">
-              <PrimarySpotlight
-                group={desktopPrimary}
-                otherGroups={desktopAlternatives}
-                locale={locale}
-                testIdPrefix="desktop"
-                onSelectPlatform={(platform) =>
-                  setSelectedByApp((prev) => ({ ...prev, [app]: platform }))
-                }
-              />
-            </div>
-
-            <div id={mobileAnchorId} data-testid={`apps-mobile-view-${app}`} className="md:hidden">
-              {mobilePrimary ? (
-                <>
-                  <PrimarySpotlight
-                    group={mobilePrimary}
-                    otherGroups={[]}
-                    locale={locale}
-                    testIdPrefix="mobile"
-                    showPlatformTabs={false}
-                  />
-                  {mobileSecondaryGroups.length > 0 ? (
-                    <CompactInstallerList
-                      title={desktopGroups.length > 0 ? copy.desktopInstallers : copy.otherPlatforms}
-                      groups={mobileSecondaryGroups}
-                      locale={locale}
-                    />
-                  ) : null}
-                </>
-              ) : (
-                <CompactInstallerList
-                  title={desktopGroups.length > 0 ? copy.desktopInstallers : copy.otherPlatforms}
-                  groups={mobileSecondaryGroups}
+            <div className="min-w-0 w-full md:max-w-[420px] lg:w-[420px] lg:justify-self-end">
+              <div
+                id={desktopAnchorId}
+                data-testid={`apps-desktop-view-${app}`}
+                className="hidden md:block"
+              >
+                <PrimarySpotlight
+                  group={desktopPrimary}
+                  otherGroups={desktopAlternatives}
                   locale={locale}
+                  testIdPrefix="desktop"
+                  onSelectPlatform={(platform) =>
+                    setSelectedByApp((prev) => ({ ...prev, [app]: platform }))
+                  }
                 />
-              )}
+              </div>
+
+              <div
+                id={mobileAnchorId}
+                data-testid={`apps-mobile-view-${app}`}
+                className="md:hidden"
+              >
+                {mobilePrimary ? (
+                  <>
+                    <PrimarySpotlight
+                      group={mobilePrimary}
+                      otherGroups={[]}
+                      locale={locale}
+                      testIdPrefix="mobile"
+                      showPlatformTabs={false}
+                    />
+                    {mobileSecondaryGroups.length > 0 ? (
+                      <CompactInstallerList
+                        title={
+                          desktopGroups.length > 0 ? copy.desktopInstallers : copy.otherPlatforms
+                        }
+                        groups={mobileSecondaryGroups}
+                        locale={locale}
+                      />
+                    ) : null}
+                  </>
+                ) : (
+                  <CompactInstallerList
+                    title={desktopGroups.length > 0 ? copy.desktopInstallers : copy.otherPlatforms}
+                    groups={mobileSecondaryGroups}
+                    locale={locale}
+                  />
+                )}
+              </div>
             </div>
           </section>
         );
       })}
-    </main>
+    </div>
   );
 }

@@ -30,6 +30,8 @@ export interface AppsCopy {
   moreOptions: string;
   downloadFor: (platform: PublicDownloadPlatform) => string;
   downloadAction: string;
+  copyAction: string;
+  copiedLabel: string;
   versionLabel: string;
   releasedLabel: string;
   sizeLabel: string;
@@ -60,6 +62,8 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
     moreOptions: 'More options',
     downloadFor: (platform) => `Download for ${APPS_COPY.en.platformNames[platform] ?? platform}`,
     downloadAction: 'Download',
+    copyAction: 'Copy',
+    copiedLabel: 'Copied',
     versionLabel: 'Version',
     releasedLabel: 'Released',
     sizeLabel: 'Size',
@@ -142,6 +146,8 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
       return direct[platform] ?? `تنزيل على ${APPS_COPY.ar.platformNames[platform] ?? platform}`;
     },
     downloadAction: 'تنزيل',
+    copyAction: 'نسخ',
+    copiedLabel: 'تم النسخ',
     versionLabel: 'الإصدار',
     releasedLabel: 'تاريخ النشر',
     sizeLabel: 'الحجم',
