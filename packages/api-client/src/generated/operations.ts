@@ -109,6 +109,7 @@ export const OPERATIONS = {
 	get_CommentRepliesList: { method: "GET", path: "/api/v1/videos/{id}/comments/{cid}/replies" },
 	get_ContinueWatchingList: { method: "GET", path: "/api/v1/continue-watching" },
 	get_DevicesList: { method: "GET", path: "/api/v1/devices" },
+	get_DiscoveryFeatured: { method: "GET", path: "/api/v1/discovery/featured" },
 	get_DiscoveryHome: { method: "GET", path: "/api/v1/discovery/home" },
 	get_DownloadsRevocations: { method: "GET", path: "/api/v1/downloads/revocations" },
 	get_EventsCalendarIcs: { method: "GET", path: "/api/v1/events.ics" },
@@ -3181,6 +3182,52 @@ export interface Operations {
 		headers: never;
 		body: never;
 		response: undefined;
+	};
+	/** GET /api/v1/discovery/featured — The featured video for Home or Explore */
+	get_DiscoveryFeatured: {
+		path: never;
+		query: {
+			surface?: "home" | "explore";
+			language?: "ar" | "en";
+		};
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			data: ({
+				id: string;
+				title: string;
+				titleLocalized?: Record<string, string>;
+				description?: string;
+				descriptionLocalized?: Record<string, string>;
+				thumbnailUrl?: string;
+				videoUrl?: string;
+				playUrl?: string;
+				channelId: string;
+				channelName?: string;
+				channelNameLocalized?: Record<string, string>;
+				channelAvatarUrl?: string;
+				dateCreated: string;
+				publishedAt?: string;
+				views: number;
+				likesCount: number;
+				dislikesCount: number;
+				isShort?: boolean;
+				commentsCount: number;
+				duration?: number;
+				category?: string;
+				isPublic?: boolean;
+				uploadStatus?: string;
+				width?: number;
+				height?: number;
+			}) | null;
+			metadata: {
+				surface: "home" | "explore";
+				mode: "automatic" | "manual";
+				source: "pin" | "automatic" | "newest";
+				fallback: boolean;
+			};
+		};
 	};
 	/** GET /api/v1/discovery/home — Home rails */
 	get_DiscoveryHome: {
