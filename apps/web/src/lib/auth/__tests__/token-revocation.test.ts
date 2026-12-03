@@ -158,7 +158,7 @@ describe('web token revocation (#437, #762)', () => {
     expect(reads.sort()).toEqual(['s:sid_1', 's:sid_1', 's:sid_1', 'u:usr_del', 'u:usr_del']);
   });
 
-  it('middleware marks a copied revoked session cookie needsSignIn without calling /token', async () => {
+  it('middleware neither refreshes nor rewrites a revoked session cookie', async () => {
     const now = 1_800_000_000_000;
     const nowS = Math.floor(now / 1000);
     const token = makeJwt({ properties: { id: 'u1' }, sid: 'sid_revoked', auth_time: nowS - 30, iat: nowS - 30, exp: nowS + 870 });
@@ -183,8 +183,8 @@ describe('web token revocation (#437, #762)', () => {
     });
 
     expect(fetchCalls).toHaveLength(0);
-    expect(updated).not.toBeNull();
-    expect(JSON.parse(updated!).accounts.u1.needsSignIn).toBe(true);
+    // Not written back: the request's cookie may predate a sign-out (it would undo it)
+    expect(updated).toBeNull();
   });
 
   it('skips KV put and defers revocation to /token/revoke/defer ONLY when X-Error-Expected: maintenance is set, while bare 503 still writes KV', async () => {
