@@ -272,6 +272,18 @@ describe('/api/discovery/featured (AUN-FEED-RANKING phase 1)', () => {
     assert.equal((await state()).featured.pins[0].state, 'unavailable');
   });
 
+  it('an Unavailable pin keeps its video title after the index drops the video', async () => {
+    const { req, send, state, stored, search } = setup(['admin']);
+    await req('/api/discovery/featured/pins', send('POST', { surface: 'home', video: 'vid-1' }));
+    (stored['vid-1'] as any).isPublic = false;
+    (stored['vid-1'] as any).titleLocalized = { en: 'Tafsir of Al-Fatiha', ar: 'تفسير الفاتحة' };
+    search.raw.exec(`DELETE FROM search_videos WHERE id = 'vid-1'`);
+    const pin = (await state()).featured.pins[0];
+    assert.equal(pin.state, 'unavailable');
+    assert.equal(pin.title, 'Tafsir of Al-Fatiha');
+    assert.equal(pin.titleLocalized.ar, 'تفسير الفاتحة');
+  });
+
   it('mode switch, never list add/remove and preview', async () => {
     const { req, send, state, audit, calls } = setup(['admin']);
     assert.equal(((await (await req('/api/discovery/featured/mode', send('PUT', { surface: 'explore', mode: 'manual' }))).json()) as any).result.changed, true);
