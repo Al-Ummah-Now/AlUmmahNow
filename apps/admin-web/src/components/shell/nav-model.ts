@@ -216,6 +216,8 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
     { id: 'do', href: '/operations/do', label: 'operations.tabs.do', requires: (a) => a.ops },
     { id: 'abuse', href: '/operations/abuse', label: 'subPages.operations.abuse', requires: (a) => a.ops },
     { id: 'jobs', href: '/operations/jobs', label: 'subPages.operations.jobs' },
+    // Agents (wiki AUN-AGENTS §8.3): the block list, requests per app and URL pulls; ops:read reads (like Abuse), creators:manage blocks
+    { id: 'agents', href: '/operations/agents', label: 'subPages.operations.agents', requires: (a) => a.ops },
     { id: 'indices', href: '/operations/indices', label: 'subPages.operations.indices' },
   ],
   '/costs': [

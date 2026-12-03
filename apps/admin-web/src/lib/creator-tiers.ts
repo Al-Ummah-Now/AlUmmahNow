@@ -6,6 +6,7 @@
  */
 import {
   ADMIN_USER_TIER_FILTERS,
+  AGENT_DEFAULT_LIMITS,
   CREATOR_TIER_BOUNDS,
   CREATOR_TIER_TEXT,
   DEFAULT_CREATOR_TIER,
@@ -35,6 +36,9 @@ export type TierLimits = Pick<CreatorTier, 'unlimited' | 'perHour' | 'perDay' | 
       | 'uploads'
       | 'channels'
       | 'importCountsAgainstLimits'
+      | 'agentAccess'
+      | 'agentRequestsPerMinute'
+      | 'agentWritesPerDay'
     >
   >;
 
@@ -56,10 +60,19 @@ function liveEffect(tier: TierLimits, t: Translator, n: (value: number) => strin
 }
 
 /** What holding `tier` lets a user do; null = no tier. Missing flags read as allowed (tiers before the flags). */
+/** The agent access sentence of a tier's effect (wiki AUN-AGENTS §6.4): its own limits, or the defaults. */
+function agentEffect(tier: TierLimits, t: Translator, n: (value: number) => string): string {
+  if (!tier.agentAccess) return '';
+  return t('creators.effectAgents', {
+    perMinute: n(tier.agentRequestsPerMinute ?? AGENT_DEFAULT_LIMITS.requestsPerMinute),
+    perDay: n(tier.agentWritesPerDay ?? AGENT_DEFAULT_LIMITS.writesPerDay),
+  });
+}
+
 export function tierEffect(tier: TierLimits | null, t: Translator, locale: Locale): string {
   if (!tier) return t('creators.effectNone');
-  if (tier.unlimited) return t('creators.effectUnlimited');
   const n = (value: number) => formatNumber(value, locale);
+  if (tier.unlimited) return [t('creators.effectUnlimited'), agentEffect(tier, t, n)].filter(Boolean).join(' ');
   const uploads = tier.uploads !== false;
   const channels = tier.channels !== false;
   // Plural: one channel / two (Arabic dual) / more
@@ -80,6 +93,7 @@ export function tierEffect(tier: TierLimits | null, t: Translator, locale: Local
   if (tier.audioTracksPerVideo) parts.push(t('creators.effectAudioTracks', { count: n(tier.audioTracksPerVideo) }));
   // Imports from YouTube skip the upload limits on this tier (only said where it can upload)
   if (uploads && tier.importCountsAgainstLimits === false) parts.push(t('creators.effectImportsFree'));
+  parts.push(agentEffect(tier, t, n));
   return parts.filter(Boolean).join(' ');
 }
 
@@ -147,6 +161,11 @@ export interface TierFormValues {
   liveEvents: boolean;
   /** YouTube imports count against perHour/perDay (wiki AUN-YT-IMPORT); ignored when unlimited */
   importCountsAgainstLimits: boolean;
+  /** AI assistants (MCP) and the `aun` CLI (wiki AUN-AGENTS §6.4); also on unlimited tiers, never implied */
+  agentAccess: boolean;
+  /** Empty (null): AGENT_DEFAULT_LIMITS */
+  agentRequestsPerMinute: number | null;
+  agentWritesPerDay: number | null;
 }
 
 export type TierField = 'name' | 'nameAr' | 'description' | 'descriptionAr' | 'sortOrder' | 'perHour' | 'perDay' | 'maxConcurrent' | 'maxChannels' | 'captionMinutesMonth' | 'liveHoursMonth' | 'liveMaxConcurrent' | 'liveMaxStreamMinutes' | 'audioTracksPerVideo' | 'notesMax' | 'agentRequestsPerMinute' | 'agentWritesPerDay';
@@ -173,6 +192,11 @@ export function validateTierForm(form: TierFormValues, _opts: { create?: boolean
     if (!Number.isInteger(value) || value < min || value > max) errors[field] = { key: 'creators.errorRange', params: { min, max } };
   };
   inRange('sortOrder', form.sortOrder);
+  // Agent limits apply on every tier, unlimited ones too; empty takes the defaults
+  if (form.agentAccess) {
+    if (form.agentRequestsPerMinute !== null) inRange('agentRequestsPerMinute', form.agentRequestsPerMinute);
+    if (form.agentWritesPerDay !== null) inRange('agentWritesPerDay', form.agentWritesPerDay);
+  }
   if (form.unlimited) return errors;
   inRange('perHour', form.perHour);
   inRange('perDay', form.perDay);
@@ -221,6 +245,10 @@ export function tierToForm(tier?: CreatorTier): TierFormValues {
     liveEvents: tier?.liveEvents ?? true,
     // Imports count against the upload limits unless an admin turns that off (wiki AUN-YT-IMPORT)
     importCountsAgainstLimits: tier?.importCountsAgainstLimits ?? true,
+    // Agent access is off until an admin turns it on for the tier
+    agentAccess: tier?.agentAccess ?? false,
+    agentRequestsPerMinute: tier?.agentRequestsPerMinute ?? null,
+    agentWritesPerDay: tier?.agentWritesPerDay ?? null,
   };
 }
 

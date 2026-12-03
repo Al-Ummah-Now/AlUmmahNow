@@ -2,7 +2,7 @@
 
 import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CREATOR_TIER_BOUNDS, CREATOR_TIER_IDS, CREATOR_TIER_TEXT, localizeDigits, parseDigits, type CreatorTier, type TierLiveCapability } from '@al-ummah/shared-types';
+import { AGENT_DEFAULT_LIMITS, CREATOR_TIER_BOUNDS, CREATOR_TIER_IDS, CREATOR_TIER_TEXT, localizeDigits, parseDigits, type CreatorTier, type TierLiveCapability } from '@al-ummah/shared-types';
 import type { ActionResult, GovernedResult } from '@/lib/api/errors';
 import { isUnexpectedFailure, tierActionMessage, TierChangeSent, tierEffect, tierFormPayload, tierToForm, validateTierForm, type TierField, type TierFormValues, type TierPayload, tierLabel, arabicMissing } from '@/lib/creator-tiers';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -399,6 +399,55 @@ function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, cre
               </>
             )}
           </>
+        )}
+      </fieldset>
+      {/* Agent access (wiki AUN-AGENTS §6.4): on unlimited tiers too, never implied; empty limits take the defaults */}
+      <fieldset className="flex flex-col gap-3 border-t border-border pt-4" data-testid={`tier-${key}-agents`}>
+        <legend className="pe-3 text-fg font-medium text-sm">{t('creators.tierAgents')}</legend>
+        <div className="flex flex-col gap-1 text-sm">
+          <label className="flex items-center gap-2 text-fg">
+            <input
+              type="checkbox"
+              checked={form.agentAccess}
+              disabled={!canManage}
+              aria-describedby={`${ids}-agents-help`}
+              onChange={(e) => set('agentAccess', e.target.checked)}
+              className="h-4 w-4 accent-accent"
+              data-testid={`tier-${key}-agentAccess`}
+            />
+            {t('creators.tierAgentsAllowed')}
+          </label>
+          <span id={`${ids}-agents-help`} className="text-xs text-fg-muted">{t('creators.helpAgents')}</span>
+        </div>
+        {form.agentAccess && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {([
+              ['agentRequestsPerMinute', 'creators.tierAgentRequests', 'creators.helpAgentRequests', AGENT_DEFAULT_LIMITS.requestsPerMinute],
+              ['agentWritesPerDay', 'creators.tierAgentWrites', 'creators.helpAgentWrites', AGENT_DEFAULT_LIMITS.writesPerDay],
+            ] as const).map(([field, label, helpKey, fallback]) => (
+              <label key={field} className="flex flex-col gap-1 text-sm text-fg-muted">
+                <span className="text-fg font-medium">{t(label)}</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={form[field] == null ? '' : localizeDigits(locale, form[field])}
+                  placeholder={t('creators.tierAgentDefault', { value: n(fallback) })}
+                  disabled={!canManage}
+                  aria-invalid={shown[field] ? true : undefined}
+                  aria-describedby={described(field)}
+                  onChange={(e) => set(field, e.target.value.trim() === '' ? null : Number(parseDigits(e.target.value.trim())))}
+                  className={fieldClass}
+                  dir="ltr"
+                  data-testid={`tier-${key}-${field}`}
+                />
+                <span id={help(field)} className="text-xs">
+                  {t(helpKey, { value: n(fallback), min: n(CREATOR_TIER_BOUNDS[field].min), max: n(CREATOR_TIER_BOUNDS[field].max) })}
+                </span>
+                {errorOf(field)}
+              </label>
+            ))}
+          </div>
         )}
       </fieldset>
       {form.unlimited ? (
