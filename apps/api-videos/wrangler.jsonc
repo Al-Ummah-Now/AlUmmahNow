@@ -206,7 +206,10 @@
 		{ "name": "LIVE_CHAT_LIMITER", "namespace_id": "2331", "simple": { "limit": 30, "period": 60 } },
 		{ "name": "LIVE_CHAT_IP_LIMITER", "namespace_id": "2341", "simple": { "limit": 120, "period": 60 } },
 		// Anonymous prayer-time and Hijri reads per IP (wiki Epic 21 §3); edge-cached, so a miss is rare
-		{ "name": "PRAYER_LIMITER", "namespace_id": "2351", "simple": { "limit": 60, "period": 60 } }
+		{ "name": "PRAYER_LIMITER", "namespace_id": "2351", "simple": { "limit": 60, "period": 60 } },
+		// Agent reads and writes per user at the edge, before the D1 tier limits (wiki AUN-AGENTS §6.4; ceilings, not the limits)
+		{ "name": "AGENT_READ_LIMITER", "namespace_id": "2371", "simple": { "limit": 600, "period": 60 } },
+		{ "name": "AGENT_WRITE_LIMITER", "namespace_id": "2381", "simple": { "limit": 120, "period": 60 } }
 	],
 	// Abuse counters for the admin Abuse panel (Turnstile outcomes, rate-limit hits; no personal data)
 	"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse" }],
@@ -259,6 +262,22 @@
 				"max_batch_timeout": 5,
 				"max_retries": 5,
 				"dead_letter_queue": "al-ummah-now-dlq"
+			},
+			{
+				// URL pulls (lib/agents/pull.ts, wiki AUN-AGENTS §6.3): one step per invocation, 3 retries, then the pull DLQ
+				"queue": "al-ummah-now-video-pull",
+				"max_batch_size": 1,
+				"max_batch_timeout": 5,
+				"max_retries": 3,
+				"dead_letter_queue": "al-ummah-now-video-pull-dlq"
+			},
+			{
+				// Pulls that failed every retry: the upload is flagged failed (lib/agents/pull.ts handlePullDeadLetters)
+				"queue": "al-ummah-now-video-pull-dlq",
+				"max_batch_size": 1,
+				"max_batch_timeout": 5,
+				"max_retries": 5,
+				"dead_letter_queue": "al-ummah-now-dlq"
 			}
 		],
 		"producers": [
@@ -292,6 +311,11 @@
 				// R2 transcodes (apps/media consumes)
 				"queue": "al-ummah-now-transcode",
 				"binding": "TRANSCODE_QUEUE"
+			},
+			{
+				// URL pulls (lib/agents/pull.ts)
+				"queue": "al-ummah-now-video-pull",
+				"binding": "VIDEO_INGEST_PULL_QUEUE"
 			}
 		]
 	},
@@ -633,7 +657,10 @@
 				{ "name": "LIVE_CHAT_LIMITER", "namespace_id": "2332", "simple": { "limit": 30, "period": 60 } },
 				{ "name": "LIVE_CHAT_IP_LIMITER", "namespace_id": "2342", "simple": { "limit": 120, "period": 60 } },
 				// Anonymous prayer-time and Hijri reads per IP (wiki Epic 21 §3)
-				{ "name": "PRAYER_LIMITER", "namespace_id": "2352", "simple": { "limit": 60, "period": 60 } }
+				{ "name": "PRAYER_LIMITER", "namespace_id": "2352", "simple": { "limit": 60, "period": 60 } },
+				// Agent reads and writes per user at the edge, before the D1 tier limits (wiki AUN-AGENTS §6.4; ceilings, not the limits)
+				{ "name": "AGENT_READ_LIMITER", "namespace_id": "2372", "simple": { "limit": 600, "period": 60 } },
+				{ "name": "AGENT_WRITE_LIMITER", "namespace_id": "2382", "simple": { "limit": 120, "period": 60 } }
 			],
 			"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse_stage" }],
 			"kv_namespaces": [
@@ -681,6 +708,22 @@
 						"max_batch_timeout": 5,
 						"max_retries": 5,
 						"dead_letter_queue": "al-ummah-now-dlq-stage"
+					},
+					{
+						// URL pulls (lib/agents/pull.ts, wiki AUN-AGENTS §6.3): one step per invocation, 3 retries, then the pull DLQ
+						"queue": "al-ummah-now-video-pull-stage",
+						"max_batch_size": 1,
+						"max_batch_timeout": 5,
+						"max_retries": 3,
+						"dead_letter_queue": "al-ummah-now-video-pull-dlq-stage"
+					},
+					{
+						// Pulls that failed every retry: the upload is flagged failed (lib/agents/pull.ts handlePullDeadLetters)
+						"queue": "al-ummah-now-video-pull-dlq-stage",
+						"max_batch_size": 1,
+						"max_batch_timeout": 5,
+						"max_retries": 5,
+						"dead_letter_queue": "al-ummah-now-dlq-stage"
 					}
 				],
 				"producers": [
@@ -713,6 +756,11 @@
 					{
 						"queue": "al-ummah-now-transcode-stage",
 						"binding": "TRANSCODE_QUEUE"
+					},
+					{
+						// URL pulls (lib/agents/pull.ts)
+						"queue": "al-ummah-now-video-pull-stage",
+						"binding": "VIDEO_INGEST_PULL_QUEUE"
 					}
 				]
 			},

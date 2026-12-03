@@ -192,6 +192,8 @@ export * from './email-templates';
 export * from './i18n-youtube-import';
 export * from './feature-registry';
 export * from './api-error';
+export * from './agent-copy';
+export * from './agent-denylist';
 export * from './feature-switch-store';
 export * from './features-api';
 export * from './age-rules';

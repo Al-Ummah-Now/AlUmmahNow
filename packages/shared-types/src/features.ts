@@ -97,6 +97,8 @@ export const USER_FEATURE_KEYS = [
   'channelMove',
   /** Public app download pages, footer links and Studio app mention (switch appDownloads) */
   'appDownloads',
+  /** The caller may connect AI assistants (MCP) and use the `aun` CLI (switch agentAccess; their own tier or an admin override, wiki AUN-AGENTS §6.4) */
+  'agentAccess',
 ] as const;
 
 export type UserFeatureKey = (typeof USER_FEATURE_KEYS)[number];

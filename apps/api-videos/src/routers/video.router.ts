@@ -33,6 +33,7 @@ import { VideoThumbnailUpload } from '../endpoints/video/videoThumbnailUpload';
 import { VideoUpload } from '../endpoints/video/videoUpload';
 import { UploadInitiateEndpoint } from '../endpoints/video/uploadInitiate';
 import { UploadCompleteEndpoint } from '../endpoints/video/uploadComplete';
+import { UploadPullEndpoint } from '../endpoints/video/uploadPull';
 import { UploadFailedEndpoint } from '../endpoints/video/uploadFailed';
 import { UploadResumeEndpoint } from '../endpoints/video/uploadResume';
 import { UploadBatchInitiateEndpoint } from '../endpoints/video/uploadBatchInitiate';
@@ -157,6 +158,9 @@ videoRouter.post('/upload/initiate', UploadInitiateEndpoint);
 
 // Complete upload (authenticated)
 videoRouter.post('/upload/complete', UploadCompleteEndpoint);
+
+// Upload from a link (agents and the CLI; wiki AUN-AGENTS §6.3)
+videoRouter.post('/upload/pull', UploadPullEndpoint);
 
 // Resume upload (authenticated)
 videoRouter.get('/upload/resume/:videoId', UploadResumeEndpoint);

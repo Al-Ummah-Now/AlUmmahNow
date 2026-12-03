@@ -147,6 +147,16 @@ export interface CreatorTier {
   liveEvents?: boolean;
   /** Private video notes (wiki E21-D9) a holder may keep; null = no limit */
   notesMax?: number | null;
+  /**
+   * Agent access (wiki AUN-AGENTS §6.4): the holder may connect AI assistants (MCP) and use the
+   * `aun` CLI, while the `agentAccess` switch is on. The CALLER's own tier decides (never the
+   * channel owner's), and a per-user override (creator_agent_overrides) beats it. Absent = no.
+   */
+  agentAccess?: boolean;
+  /** Agent requests per minute for one holder (all their agents); null = AGENT_DEFAULT_LIMITS */
+  agentRequestsPerMinute?: number | null;
+  /** Agent writes per day (UTC) for one holder, across every channel; null = AGENT_DEFAULT_LIMITS */
+  agentWritesPerDay?: number | null;
   updatedAt: string | null;
   updatedBy: string | null;
 }
@@ -256,8 +266,37 @@ export const CREATOR_TIER_BOUNDS = {
   liveMaxConcurrent: { min: 1, max: 100 },
   liveMaxStreamMinutes: { min: 10, max: 1440 },
   notesMax: { min: 1, max: 100_000 },
+  agentRequestsPerMinute: { min: 1, max: 10_000 },
+  agentWritesPerDay: { min: 1, max: 100_000 },
   sortOrder: { min: 0, max: 10_000 },
 } as const;
+
+/**
+ * Agent limits of a tier that leaves them empty (null), and of a super admin without a tier
+ * row: generous for one person's assistants, small enough that a runaway agent stops soon.
+ */
+export const AGENT_DEFAULT_LIMITS = { requestsPerMinute: 60, writesPerDay: 500 } as const;
+/** Retries of a failed URL-pull step before its dead-letter queue (api-videos wrangler max_retries) */
+export const AGENT_PULL_MAX_RETRIES = 3;
+
+/** Why a caller may or may not use agents (resolveAgentCallerAccess). */
+export type AgentAccessVia = 'tier' | 'override_allow' | 'override_deny' | 'super_admin' | 'none';
+
+export interface AgentCallerAccess {
+  allowed: boolean;
+  via: AgentAccessVia;
+  requestsPerMinute: number;
+  writesPerDay: number;
+}
+
+/** An admin's per-user agent override (creator_agent_overrides). */
+export interface CreatorAgentOverride {
+  userId: string;
+  override: 'allow' | 'deny';
+  reason: string | null;
+  updatedBy: string;
+  updatedAt: string;
+}
 
 /** Text lengths of a tier's names and descriptions. */
 export const CREATOR_TIER_TEXT = { name: 60, description: 200 } as const;

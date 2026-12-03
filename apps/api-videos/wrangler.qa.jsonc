@@ -155,7 +155,10 @@
     { "name": "LIVE_CHAT_LIMITER", "namespace_id": "2333", "simple": { "limit": 30, "period": 60 } },
     { "name": "LIVE_CHAT_IP_LIMITER", "namespace_id": "2343", "simple": { "limit": 120, "period": 60 } },
     // Anonymous prayer-time and Hijri reads per IP (wiki Epic 21 §3)
-    { "name": "PRAYER_LIMITER", "namespace_id": "2353", "simple": { "limit": 60, "period": 60 } }
+    { "name": "PRAYER_LIMITER", "namespace_id": "2353", "simple": { "limit": 60, "period": 60 } },
+    // Agent reads and writes per user at the edge, before the D1 tier limits (wiki AUN-AGENTS §6.4; ceilings, not the limits)
+    { "name": "AGENT_READ_LIMITER", "namespace_id": "2373", "simple": { "limit": 600, "period": 60 } },
+    { "name": "AGENT_WRITE_LIMITER", "namespace_id": "2383", "simple": { "limit": 120, "period": 60 } }
   ],
   // Abuse counters for the admin Abuse panel (Turnstile outcomes, rate-limit hits; no personal data)
   "analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse_qa" }],
@@ -215,6 +218,22 @@
         "max_batch_timeout": 5,
         "max_retries": 5,
         "dead_letter_queue": "al-ummah-now-dlq-qa"
+      },
+      {
+        // URL pulls (lib/agents/pull.ts, wiki AUN-AGENTS §6.3): one step per invocation, 3 retries, then the pull DLQ
+        "queue": "al-ummah-now-video-pull-qa",
+        "max_batch_size": 1,
+        "max_batch_timeout": 5,
+        "max_retries": 3,
+        "dead_letter_queue": "al-ummah-now-video-pull-dlq-qa"
+      },
+      {
+        // Pulls that failed every retry: the upload is flagged failed (lib/agents/pull.ts handlePullDeadLetters)
+        "queue": "al-ummah-now-video-pull-dlq-qa",
+        "max_batch_size": 1,
+        "max_batch_timeout": 5,
+        "max_retries": 5,
+        "dead_letter_queue": "al-ummah-now-dlq-qa"
       }
     ],
     "producers": [
@@ -252,6 +271,11 @@
         // R2 transcodes (apps/media consumes)
         "queue": "al-ummah-now-transcode-qa",
         "binding": "TRANSCODE_QUEUE"
+      },
+      {
+        // URL pulls (lib/agents/pull.ts)
+        "queue": "al-ummah-now-video-pull-qa",
+        "binding": "VIDEO_INGEST_PULL_QUEUE"
       }
     ]
   },

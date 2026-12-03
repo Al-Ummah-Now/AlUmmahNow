@@ -73,6 +73,8 @@ export const UPLOAD_SESSION_PATHS = [
   '/api/videos/upload',
   '/api/videos/upload/initiate',
   '/api/videos/upload/batch/initiate',
+  // A URL pull starts one upload (endpoints/video/uploadPull.ts)
+  '/api/videos/upload/pull',
   '/api/live-streams',
   '/api/live-streams/',
 ] as const;

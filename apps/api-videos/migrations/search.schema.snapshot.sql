@@ -94,6 +94,8 @@
 --   apps/api-videos/migrations/search/0140_studio_reprocess.sql
 --   apps/api-videos/migrations/search/0141_billing_refunds_applied.sql
 --   apps/api-videos/migrations/search/0142_caption_jobs_status_idx.sql
+--   apps/api-videos/migrations/search/0143_agent_access.sql
+--   apps/api-videos/migrations/search/0144_video_pull_jobs.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -105,6 +107,7 @@ CREATE TABLE admin_job_log (id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NO
 CREATE TABLE admin_job_users (user_id TEXT NOT NULL, job_id TEXT NOT NULL, PRIMARY KEY (user_id, job_id)) WITHOUT ROWID;
 CREATE TABLE admin_jobs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, target_kind TEXT NOT NULL, target_id TEXT NOT NULL, params TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, result TEXT, actor_id TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT, next_run_at TEXT, run_id TEXT);
 CREATE TABLE age_rules (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, version INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE agent_usage (user_id TEXT NOT NULL, bucket TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL, PRIMARY KEY (user_id, bucket)) WITHOUT ROWID;
 CREATE TABLE billing_checkouts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, tier_id TEXT NOT NULL, price_id TEXT NOT NULL, provider TEXT NOT NULL, mode TEXT NOT NULL, provider_ref TEXT, status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'completed', 'expired')), created_at TEXT NOT NULL, completed_at TEXT) WITHOUT ROWID;
 CREATE TABLE billing_customers (provider TEXT NOT NULL, mode TEXT NOT NULL, provider_ref TEXT NOT NULL, user_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (provider, mode, provider_ref)) WITHOUT ROWID;
 CREATE TABLE billing_events (id TEXT PRIMARY KEY, provider TEXT NOT NULL, mode TEXT NOT NULL, event_id TEXT NOT NULL, type TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'processed', 'ignored', 'failed')), error TEXT, user_id TEXT, subscription_id TEXT, job_id TEXT, received_at TEXT NOT NULL, processed_at TEXT) WITHOUT ROWID;
@@ -134,11 +137,12 @@ CREATE TABLE channel_quran_translations (channel_id TEXT NOT NULL, lang TEXT NOT
 CREATE TABLE channel_transfer_locks (channel_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE channel_translation_settings (channel_id TEXT PRIMARY KEY, viewer_titles INTEGER NOT NULL DEFAULT 1, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE content_ownership (kind TEXT NOT NULL, id TEXT NOT NULL, owner_id TEXT, channel_id TEXT, is_public INTEGER NOT NULL DEFAULT 1, is_hidden INTEGER NOT NULL DEFAULT 0, is_deleted INTEGER NOT NULL DEFAULT 0, is_live INTEGER NOT NULL DEFAULT 0, duration REAL, schedule_status TEXT, upload_status TEXT, views INTEGER NOT NULL DEFAULT 0, created_at INTEGER, updated_at INTEGER, indexed_at INTEGER NOT NULL DEFAULT 0, studio_status TEXT, title TEXT, category TEXT, language TEXT, source_version INTEGER NOT NULL DEFAULT 0, admin_title TEXT, handle TEXT, email TEXT, is_verified INTEGER NOT NULL DEFAULT 0, is_suspended INTEGER NOT NULL DEFAULT 0, subscribers INTEGER NOT NULL DEFAULT 0, admin_cols INTEGER NOT NULL DEFAULT 0, is_short INTEGER NOT NULL DEFAULT 0, needs_format INTEGER NOT NULL DEFAULT 0, status TEXT, PRIMARY KEY (kind, id));
+CREATE TABLE creator_agent_overrides (user_id TEXT PRIMARY KEY, override TEXT NOT NULL CHECK (override IN ('allow', 'deny')), reason TEXT, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE creator_terms_acceptances (user_id TEXT PRIMARY KEY, terms_version TEXT NOT NULL, accepted_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE creator_tier_assignments (user_id TEXT PRIMARY KEY, tier_id TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'admin' CHECK (source IN ('admin', 'subscription')), assigned_by TEXT NOT NULL, assigned_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE creator_tier_changes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, reason TEXT NOT NULL CHECK (reason IN ('request', 'admin', 'subscription')), from_tier_id TEXT, to_tier_id TEXT NOT NULL, request_id TEXT, created_at TEXT NOT NULL, notified_at TEXT, email_status TEXT, email_error TEXT) WITHOUT ROWID;
 CREATE TABLE creator_tier_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT) WITHOUT ROWID;
-CREATE TABLE creator_tiers (id TEXT PRIMARY KEY, name TEXT NOT NULL, unlimited INTEGER NOT NULL DEFAULT 0, per_hour INTEGER NOT NULL, per_day INTEGER NOT NULL, max_concurrent INTEGER NOT NULL, max_channels INTEGER, updated_at TEXT, updated_by TEXT, deleted_at TEXT, deleted_by TEXT, delete_reason TEXT, purge_requested_at TEXT, purge_requested_by TEXT, caption_minutes_month INTEGER NOT NULL DEFAULT 0, import_counts_limits INTEGER NOT NULL DEFAULT 1, audio_tracks_per_video INTEGER NOT NULL DEFAULT 0, live INTEGER NOT NULL DEFAULT 0, live_hours_month INTEGER NOT NULL DEFAULT 20, live_max_concurrent INTEGER NOT NULL DEFAULT 1, live_max_stream_minutes INTEGER NOT NULL DEFAULT 240, uploads INTEGER NOT NULL DEFAULT 1, channels INTEGER NOT NULL DEFAULT 1, requestable INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 50, name_ar TEXT, description TEXT, description_ar TEXT, hidden INTEGER NOT NULL DEFAULT 0, offline_downloads INTEGER NOT NULL DEFAULT 1, offline_max_quality TEXT NOT NULL DEFAULT '480p', offline_max_videos INTEGER DEFAULT 25, offline_license_days INTEGER NOT NULL DEFAULT 30, live_chat INTEGER, live_premieres INTEGER, live_events INTEGER, recitation_metadata INTEGER NOT NULL DEFAULT 1, notes_max INTEGER DEFAULT 1000, support_receive INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE TABLE creator_tiers (id TEXT PRIMARY KEY, name TEXT NOT NULL, unlimited INTEGER NOT NULL DEFAULT 0, per_hour INTEGER NOT NULL, per_day INTEGER NOT NULL, max_concurrent INTEGER NOT NULL, max_channels INTEGER, updated_at TEXT, updated_by TEXT, deleted_at TEXT, deleted_by TEXT, delete_reason TEXT, purge_requested_at TEXT, purge_requested_by TEXT, caption_minutes_month INTEGER NOT NULL DEFAULT 0, import_counts_limits INTEGER NOT NULL DEFAULT 1, audio_tracks_per_video INTEGER NOT NULL DEFAULT 0, live INTEGER NOT NULL DEFAULT 0, live_hours_month INTEGER NOT NULL DEFAULT 20, live_max_concurrent INTEGER NOT NULL DEFAULT 1, live_max_stream_minutes INTEGER NOT NULL DEFAULT 240, uploads INTEGER NOT NULL DEFAULT 1, channels INTEGER NOT NULL DEFAULT 1, requestable INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 50, name_ar TEXT, description TEXT, description_ar TEXT, hidden INTEGER NOT NULL DEFAULT 0, offline_downloads INTEGER NOT NULL DEFAULT 1, offline_max_quality TEXT NOT NULL DEFAULT '480p', offline_max_videos INTEGER DEFAULT 25, offline_license_days INTEGER NOT NULL DEFAULT 30, live_chat INTEGER, live_premieres INTEGER, live_events INTEGER, recitation_metadata INTEGER NOT NULL DEFAULT 1, notes_max INTEGER DEFAULT 1000, support_receive INTEGER NOT NULL DEFAULT 0, agent_access INTEGER NOT NULL DEFAULT 0, agent_requests_per_minute INTEGER, agent_writes_per_day INTEGER) WITHOUT ROWID;
 CREATE TABLE delivery_cost_daily (day TEXT NOT NULL, provider TEXT NOT NULL, metric TEXT NOT NULL, value REAL NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (day, provider, metric));
 CREATE TABLE discovery_exclusions (kind TEXT NOT NULL CHECK (kind IN ('video', 'channel')), target_id TEXT NOT NULL, reason TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (kind, target_id)) WITHOUT ROWID;
 CREATE TABLE discovery_home_rails (rail TEXT PRIMARY KEY, position INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, updated_by TEXT, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -267,6 +271,7 @@ CREATE TABLE upload_rate_leases (user_id TEXT NOT NULL, operation TEXT NOT NULL,
 CREATE TABLE upload_rate_windows (user_id TEXT NOT NULL, operation TEXT NOT NULL, period TEXT NOT NULL, window_start INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (user_id, operation, period)) WITHOUT ROWID;
 CREATE TABLE video_categories (value TEXT PRIMARY KEY, label_en TEXT NOT NULL, label_ar TEXT NOT NULL, hint TEXT, position INTEGER NOT NULL, retired INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE video_notes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, video_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER, body TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
+CREATE TABLE video_pull_jobs (video_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, channel_id TEXT NOT NULL, client_id TEXT, source_url TEXT, source_host TEXT NOT NULL, upload_key TEXT NOT NULL, bytes INTEGER NOT NULL, stored INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL CHECK (status IN ('queued', 'pulling', 'done', 'failed')), attempts INTEGER NOT NULL DEFAULT 0, error_code TEXT, error_detail TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE videos_bans (user_id TEXT PRIMARY KEY, reason TEXT, banned_by TEXT NOT NULL, banned_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE workflow_inbox (user_id TEXT NOT NULL, request_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, request_id)) WITHOUT ROWID;
 CREATE TABLE workflow_note_erasures (actor TEXT PRIMARY KEY CHECK (actor <> '' AND actor <> 'system')) WITHOUT ROWID;
@@ -297,6 +302,8 @@ CREATE INDEX idx_admin_jobs_finished ON admin_jobs (finished_at);
 CREATE INDEX idx_admin_jobs_status ON admin_jobs (status, updated_at);
 CREATE INDEX idx_admin_jobs_target ON admin_jobs (target_kind, target_id, created_at);
 CREATE INDEX idx_admin_jobs_target_id ON admin_jobs (target_kind, target_id, created_at, id);
+CREATE INDEX idx_agent_usage_bucket ON agent_usage (bucket);
+CREATE INDEX idx_agent_usage_expires ON agent_usage (expires_at);
 CREATE INDEX idx_billing_checkouts_ref ON billing_checkouts (provider, provider_ref);
 CREATE INDEX idx_billing_checkouts_user ON billing_checkouts (user_id, created_at);
 CREATE INDEX idx_billing_customers_user ON billing_customers (user_id, provider, mode);
@@ -518,6 +525,9 @@ CREATE INDEX idx_upload_rate_leases_expires ON upload_rate_leases (expires_at);
 CREATE INDEX idx_upload_rate_windows_start ON upload_rate_windows (window_start);
 CREATE INDEX idx_video_notes_user_updated ON video_notes (user_id, updated_at, id);
 CREATE INDEX idx_video_notes_user_video ON video_notes (user_id, video_id, start_ms, id);
+CREATE INDEX idx_video_pull_jobs_status ON video_pull_jobs (status, updated_at);
+CREATE INDEX idx_video_pull_jobs_updated ON video_pull_jobs (updated_at);
+CREATE INDEX idx_video_pull_jobs_user ON video_pull_jobs (user_id);
 CREATE INDEX idx_workflow_inbox_request ON workflow_inbox (request_id);
 CREATE INDEX idx_workflow_inbox_user ON workflow_inbox (user_id, created_at);
 CREATE INDEX idx_workflow_requests_action ON workflow_requests (action_type, proposed_at);

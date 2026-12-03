@@ -72,6 +72,8 @@ import { eraseChannelComments, eraseCommentsOfChannel } from '../channelComments
 import { purgePostComment } from '../channelComments/jobs';
 import { anonymizeTeamActivity, cancelInvitesOfUser } from '../channelTeam';
 import { eraseMoveOffers, exportMoveOffers, RECEIVED_OFFERS_SQL, withoutMoveMark } from '../channelMoveData';
+import { eraseAgentData } from '../agents/access';
+import { erasePullJobs } from '../agents/pull';
 
 /** Tombstone written in place of a user id on content kept after erasure. */
 export const DELETED_USER_ID = 'deleted-user';
@@ -1576,6 +1578,11 @@ export async function eraseUserData(
 				await anonymizeTeamActivity(db as unknown as D1Database, userId, DELETED_USER_ID);
 				// Their live sessions' tier owner (search migration 0060)
 				await eraseLiveSessionOwner(db as unknown as D1Database, userId);
+				// Agent access (wiki AUN-AGENTS §6.4): the admin's override, the usage counters and URL pulls.
+				// Small indexed deletes inside this step's budget: a spend of their own makes the step too big
+				// for a small pass budget, and a step that can't fit never completes.
+				bump(summary.deleted, 'agentRows', await eraseAgentData(db as unknown as D1Database, userId));
+				bump(summary.deleted, 'videoPulls', await erasePullJobs(db as unknown as D1Database, userId));
 				// Private video notes, tombstones included (search migration 0095, wiki E21-D9)
 				ctx.budget.spend();
 				const notes = await (db as unknown as D1Database).prepare('DELETE FROM video_notes WHERE user_id = ?').bind(userId).run();

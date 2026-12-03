@@ -12,6 +12,14 @@ import { SubtitleConverter } from './converter';
 import { SubtitleValidator } from './validator';
 import { detectFormat, isSupportedFormat } from './format-detector';
 
+/** A subtitle file the person must fix (too large, an unknown format, invalid cues): a 400, never a 500. */
+export class SubtitleFileError extends Error {
+  constructor(readonly code: 'captions_too_large' | 'invalid_request', message: string) {
+    // The name stays 'Error': callers log and show the message as before
+    super(message);
+  }
+}
+
 export class SubtitleService {
   private converter: SubtitleConverter;
   private validator: SubtitleValidator;
@@ -39,7 +47,8 @@ export class SubtitleService {
   }> {
     // Validate file size
     if (!this.validator.validateFileSize(content)) {
-      throw new Error(
+      throw new SubtitleFileError(
+        'captions_too_large',
         `Subtitle file exceeds maximum size of ${MAX_SUBTITLE_FILE_SIZE / 1024 / 1024}MB`
       );
     }
@@ -47,7 +56,8 @@ export class SubtitleService {
     // Detect format
     const format = detectFormat(content);
     if (!isSupportedFormat(format)) {
-      throw new Error(
+      throw new SubtitleFileError(
+        'invalid_request',
         'Unsupported subtitle format. Supported formats: .vtt, .srt, .sbv'
       );
     }
@@ -58,7 +68,7 @@ export class SubtitleService {
       const errorMessages = result.validation.errors
         .map((e) => e.message)
         .join('; ');
-      throw new Error(`Invalid subtitle file: ${errorMessages}`);
+      throw new SubtitleFileError('invalid_request', `Invalid subtitle file: ${errorMessages}`);
     }
 
     // Convert to WebVTT

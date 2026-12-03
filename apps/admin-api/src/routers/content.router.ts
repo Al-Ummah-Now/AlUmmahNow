@@ -59,6 +59,12 @@ import {
   type LiveProviderId,
   type LiveProviderUsage,
   type LiveRoutingSettings,
+  DENY_CLIENT_PREFIX,
+  DENY_DOMAIN_PREFIX,
+  denyClientKey,
+  denyDomainKey,
+  parseDenyTarget,
+  type AgentDenyEntry,
 } from '@al-ummah/shared-types';
 import {
   countWarnings,
@@ -941,6 +947,96 @@ app.put('/users/:id/creator-tier', async (c) => {
   const input = await body(c);
   return tierChange(c, { op: 'assign', userId: c.req.param('id'), tierId: input.tierId, source: input.source, confirmSuperAdmin: input.confirmSuperAdmin }, input.reason);
 });
+
+/**
+ * Agent access per user (wiki AUN-AGENTS §6.4): an admin's allow or deny that beats the user's
+ * tier ("override": "allow" | "deny" | null to follow the tier). Read by every admin; changed
+ * with creators:manage, audited on the user with the previous value (Undo sends it back).
+ */
+type AgentOverrideRow = { override: 'allow' | 'deny'; reason: string | null } | null;
+app.get('/users/:id/agent-access', async (c) => ok(c, await videos(c, `/users/${encodeURIComponent(c.req.param('id'))}/agent-access`)));
+app.put('/users/:id/agent-access', async (c) => {
+  need(c, 'creators:manage');
+  const id = c.req.param('id');
+  const input = await body(c);
+  const override = input.override === 'allow' || input.override === 'deny' ? input.override : input.override === null ? null : undefined;
+  if (override === undefined) return apiError(c, 400, 'invalid_request', { error: 'override must be "allow", "deny" or null' });
+  const reason = typeof input.reason === 'string' && input.reason.trim() ? input.reason.trim().slice(0, 500) : null;
+  const current = await videos<{ override: AgentOverrideRow }>(c, `/users/${encodeURIComponent(id)}/agent-access`);
+  return ok(c, await audited(c, {
+    kind: 'user', id, action: 'agent-access',
+    details: { override, ...(reason ? { reason } : {}), ...(input.undo === true ? { undo: true } : {}) },
+    previous: { override: current.override?.override ?? null },
+  }, () => videos(c, `/users/${encodeURIComponent(id)}/agent-access`, { method: 'PUT', json: { override, reason } })));
+});
+
+/**
+ * Operations -> Agents (wiki AUN-AGENTS AGT-D3, §8.3). The block list is the agent kill switch:
+ * each block is a `deny:` key in TOKEN_REVOCATIONS, which Auth (sign-in, refresh, token exchange),
+ * the MCP gateway and the videos API read and refuse (fail closed). Every admin reads; blocking
+ * and unblocking need creators:manage and are audited with the previous state (Undo).
+ * Usage is the videos API's per-app request counts (D1 agent_usage, kept 30 days).
+ */
+const AGENT_BLOCK_KINDS = ['client', 'domain'] as const;
+type AgentBlockKind = (typeof AGENT_BLOCK_KINDS)[number];
+const blockKey = (kind: AgentBlockKind, target: string) => (kind === 'client' ? denyClientKey(target) : denyDomainKey(target));
+const revocations = (c: C) => {
+  const kv = c.env.TOKEN_REVOCATIONS;
+  if (!kv) throw new VideosError(503, 'service_unavailable', 'The block list is not available');
+  return kv;
+};
+
+function blockTarget(input: Record<string, unknown>): { kind: AgentBlockKind; target: string } | null {
+  const kind = AGENT_BLOCK_KINDS.find((k) => k === input.kind);
+  if (!kind || typeof input.value !== 'string') return null;
+  const target = parseDenyTarget(kind, input.value);
+  return target ? { kind, target } : null;
+}
+
+app.get('/agents/blocks', async (c) => {
+  const kv = revocations(c);
+  const blocks: Array<{ kind: AgentBlockKind; target: string } & Partial<AgentDenyEntry>> = [];
+  for (const kind of AGENT_BLOCK_KINDS) {
+    const prefix = kind === 'client' ? DENY_CLIENT_PREFIX : DENY_DOMAIN_PREFIX;
+    let cursor: string | undefined;
+    // A short list by nature (an emergency switch); 1,000 keys a page, at most 5 pages
+    for (let page = 0; page < 5; page++) {
+      const listed = await kv.list<AgentDenyEntry>({ prefix, cursor });
+      for (const key of listed.keys) blocks.push({ kind, target: key.name.slice(prefix.length), ...(key.metadata ?? {}) });
+      if (listed.list_complete || !('cursor' in listed)) break;
+      cursor = listed.cursor;
+    }
+  }
+  return ok(c, { blocks });
+});
+
+app.put('/agents/blocks', async (c) => {
+  need(c, 'creators:manage');
+  const input = await body(c);
+  const parsed = blockTarget(input);
+  if (!parsed || typeof input.blocked !== 'boolean') {
+    return apiError(c, 400, 'invalid_request', { error: 'kind ("client" or "domain"), a valid value and blocked (true or false) are required' });
+  }
+  const kv = revocations(c);
+  const key = blockKey(parsed.kind, parsed.target);
+  const before = await kv.get<AgentDenyEntry>(key, { type: 'json' });
+  const reason = typeof input.reason === 'string' && input.reason.trim() ? input.reason.trim().slice(0, 500) : null;
+  const entry: AgentDenyEntry = { by: actorOf(c), at: new Date().toISOString(), reason };
+  return ok(c, await audited(c, {
+    kind: 'agent-block', id: `${parsed.kind}:${parsed.target}`, action: input.blocked ? 'block' : 'unblock',
+    details: { blocked: input.blocked, ...(reason ? { reason } : {}), ...(input.undo === true ? { undo: true } : {}) },
+    previous: { blocked: before !== null },
+  }, async () => {
+    // The entry rides as metadata too, so the list reads without a get per key
+    if (input.blocked) await kv.put(key, JSON.stringify(entry), { metadata: entry });
+    else await kv.delete(key);
+    return { kind: parsed.kind, target: parsed.target, blocked: input.blocked, ...(input.blocked ? entry : {}) };
+  }));
+});
+
+app.get('/agents/usage', async (c) => ok(c, await videos(c, '/agents/usage', { query: { days: c.req.query('days') ?? '7' } })));
+// Operations -> Troubleshooting: URL pulls (feature job video_pull_ingest); the link is never sent
+app.get('/agents/pulls', async (c) => ok(c, await videos(c, '/agents/pulls', { query: { status: c.req.query('status'), video: c.req.query('video'), limit: c.req.query('limit') } })));
 
 /**
  * Tier requests (wiki AUN-TIER-REQUESTS): the queue reads for every admin;

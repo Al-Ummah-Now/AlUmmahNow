@@ -1,0 +1,194 @@
+/**
+ * Pre-flight of a URL pull (wiki AUN-AGENTS §6.3): before a video is created for it, the link must
+ * be a public HTTPS file we can read, of a known size and a video format we take. Bounded to a
+ * few seconds; anything slower is `pull_timeout`.
+ *
+ *   - HTTPS only, at most 2,048 characters, no credentials, no IP literals, no internal names
+ *     (link-preview checkUrl);
+ *   - every host on the way (the link and each redirect, at most 3) resolves only to public
+ *     addresses (DNS over HTTPS: a name pointing at a private network is refused);
+ *   - the first KiB is read with a range request: its size (Content-Range, else Content-Length)
+ *     and its magic bytes (MP4/MOV/M4V, WebM/MKV, AVI, WMV, FLV) decide.
+ *
+ * The transfer (pull.ts) repeats the address checks on every request it makes.
+ */
+import { checkUrl, PreviewError } from '../link-preview';
+
+export const PULL_MAX_URL_LENGTH = 2048;
+/** The largest file a pull takes (the import transfer's limit) */
+export const PULL_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+export const PULL_PREFLIGHT_TIMEOUT_MS = 3000;
+const MAX_REDIRECTS = 3;
+const SNIFF_BYTES = 1024;
+const DOH = 'https://cloudflare-dns.com/dns-query';
+
+export type PullProblem = 'invalid_url' | 'pull_source_404' | 'pull_timeout' | 'pull_source_unreachable' | 'pull_source_too_large' | 'pull_source_bad_format';
+
+export type PreflightResult = { ok: true; url: string; bytes: number; mimeType: string } | { ok: false; problem: PullProblem };
+
+export interface PreflightDeps {
+	fetch?: typeof fetch;
+	/** The addresses a host resolves to (A and AAAA); DNS over HTTPS by default */
+	resolve?: (host: string) => Promise<string[]>;
+	maxBytes?: number;
+	timeoutMs?: number;
+}
+
+class Refused extends Error {
+	constructor(readonly problem: PullProblem) {
+		super(problem);
+	}
+}
+
+/** Private, loopback, link-local, shared, documentation, multicast and reserved addresses. */
+export function isPrivateAddress(address: string): boolean {
+	const a = address.trim().toLowerCase();
+	const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
+	if (v4) {
+		const [x, y] = [Number(v4[1]), Number(v4[2])];
+		return (
+			x === 0 || x === 10 || x === 127 || x >= 224 ||
+			(x === 100 && y >= 64 && y <= 127) ||
+			(x === 169 && y === 254) ||
+			(x === 172 && y >= 16 && y <= 31) ||
+			(x === 192 && (y === 168 || y === 0)) ||
+			(x === 198 && (y === 18 || y === 19 || y === 51)) ||
+			(x === 203 && y === 0)
+		);
+	}
+	if (!a.includes(':')) return true; // not an address: never trust it
+	const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(a);
+	if (mapped) return isPrivateAddress(mapped[1]!);
+	return a === '::' || a === '::1' || /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || a.startsWith('ff') || a.startsWith('2001:db8') || a.startsWith('64:ff9b') || a.startsWith('100::');
+}
+
+/** A and AAAA answers through DNS over HTTPS (JSON). */
+export async function resolveOverHttps(host: string, f: typeof fetch = fetch, signal?: AbortSignal): Promise<string[]> {
+	const answers = await Promise.all(
+		['A', 'AAAA'].map(async (type) => {
+			const res = await f(`${DOH}?name=${encodeURIComponent(host)}&type=${type}`, { headers: { accept: 'application/dns-json' }, signal });
+			if (!res.ok) throw new Error(`DNS answered ${res.status}`);
+			const body = (await res.json()) as { Status?: number; Answer?: Array<{ type: number; data: string }> };
+			if (body.Status !== 0 && body.Status !== 3) throw new Error(`DNS status ${body.Status}`);
+			return (body.Answer ?? []).filter((r) => r.type === 1 || r.type === 28).map((r) => r.data);
+		}),
+	);
+	return answers.flat();
+}
+
+/** The checks on one URL of the chain: HTTPS, public by name and by address. */
+async function checkHop(raw: string, resolve: (host: string) => Promise<string[]>): Promise<URL> {
+	if (raw.length > PULL_MAX_URL_LENGTH) throw new Refused('invalid_url');
+	let url: URL;
+	try {
+		url = checkUrl(raw);
+	} catch (error) {
+		throw new Refused(error instanceof PreviewError && error.code === 'bad_url' ? 'invalid_url' : 'pull_source_unreachable');
+	}
+	if (url.protocol !== 'https:') throw new Refused('invalid_url');
+	const host = url.hostname.replace(/\.$/, '');
+	// Raw IP literals: never a real video host
+	if (/^[\d.]+$/.test(host) || host.includes(':')) throw new Refused('pull_source_unreachable');
+	let addresses: string[];
+	try {
+		addresses = await resolve(host);
+	} catch {
+		throw new Refused('pull_source_unreachable');
+	}
+	if (!addresses.length || addresses.some(isPrivateAddress)) throw new Refused('pull_source_unreachable');
+	return url;
+}
+
+/** For the transfer: each URL of a redirect chain must still be public HTTPS by name and by address. */
+export function pullHopGuard(resolve: (host: string) => Promise<string[]>): (url: URL) => Promise<void> {
+	return async (url) => {
+		try {
+			await checkHop(url.toString(), resolve);
+		} catch (error) {
+			throw new Error(error instanceof Refused ? `Pull refused: ${error.problem}` : 'Pull refused');
+		}
+	};
+}
+
+/** The video format of the first bytes, as the MIME type sent to initiate; null when it isn't one we take. */
+export function sniffVideo(bytes: Uint8Array): string | null {
+	const ascii = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
+	if (bytes.length >= 12 && ascii(4, 8) === 'ftyp') {
+		const brand = ascii(8, 12);
+		if (brand === 'qt  ') return 'video/quicktime';
+		if (brand.startsWith('M4V')) return 'video/x-m4v';
+		return 'video/mp4';
+	}
+	if (bytes.length >= 8 && ['moov', 'mdat', 'wide', 'free', 'skip'].includes(ascii(4, 8))) return 'video/quicktime';
+	if (bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+		return ascii(0, Math.min(bytes.length, 64)).includes('webm') ? 'video/webm' : 'video/x-matroska';
+	}
+	if (bytes.length >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'AVI ') return 'video/x-msvideo';
+	const asf = [0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11];
+	if (bytes.length >= 8 && asf.every((b, i) => bytes[i] === b)) return 'video/x-ms-wmv';
+	if (bytes.length >= 3 && ascii(0, 3) === 'FLV') return 'video/x-flv';
+	return null;
+}
+
+async function readUpTo(res: Response, max: number): Promise<Uint8Array> {
+	if (!res.body) return new Uint8Array();
+	const reader = res.body.getReader();
+	const out = new Uint8Array(max);
+	let filled = 0;
+	try {
+		while (filled < max) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			const take = Math.min(value.byteLength, max - filled);
+			out.set(value.subarray(0, take), filled);
+			filled += take;
+		}
+	} finally {
+		await reader.cancel().catch(() => undefined);
+	}
+	return out.subarray(0, filled);
+}
+
+/** Checks a pull link; never throws. */
+export async function preflightPull(raw: string, deps: PreflightDeps = {}): Promise<PreflightResult> {
+	const f = deps.fetch ?? fetch;
+	const ctl = new AbortController();
+	const resolve = deps.resolve ?? ((host: string) => resolveOverHttps(host, f, ctl.signal));
+	const timer = setTimeout(() => ctl.abort(), deps.timeoutMs ?? PULL_PREFLIGHT_TIMEOUT_MS);
+	try {
+		let url = await checkHop(raw.trim(), resolve);
+		let res: Response | null = null;
+		for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+			res = await f(url.toString(), { headers: { Range: `bytes=0-${SNIFF_BYTES - 1}` }, redirect: 'manual', signal: ctl.signal });
+			if (res.status < 300 || res.status >= 400) break;
+			const location = res.headers.get('location');
+			await res.body?.cancel().catch(() => undefined);
+			if (!location || hop === MAX_REDIRECTS) throw new Refused('pull_source_unreachable');
+			url = await checkHop(new URL(location, url).toString(), resolve);
+			res = null;
+		}
+		if (!res) throw new Refused('pull_source_unreachable');
+		if (res.status === 404 || res.status === 410) {
+			await res.body?.cancel().catch(() => undefined);
+			throw new Refused('pull_source_404');
+		}
+		if (res.status !== 200 && res.status !== 206) {
+			await res.body?.cancel().catch(() => undefined);
+			throw new Refused('pull_source_unreachable');
+		}
+		const range = res.status === 206 ? /\/(\d+)\s*$/.exec(res.headers.get('content-range') ?? '') : null;
+		const length = Number(res.headers.get('content-length') ?? '');
+		const bytes = range ? Number(range[1]) : res.status === 200 && Number.isFinite(length) && length > 0 ? length : null;
+		const head = await readUpTo(res, SNIFF_BYTES);
+		const mimeType = sniffVideo(head);
+		if (!mimeType || !bytes) throw new Refused('pull_source_bad_format');
+		if (bytes > (deps.maxBytes ?? PULL_MAX_BYTES)) throw new Refused('pull_source_too_large');
+		return { ok: true, url: url.toString(), bytes, mimeType };
+	} catch (error) {
+		// Out of time wins: a lookup or a read cut short is a timeout, whatever it threw
+		if (ctl.signal.aborted) return { ok: false, problem: 'pull_timeout' };
+		return { ok: false, problem: error instanceof Refused ? error.problem : 'pull_source_unreachable' };
+	} finally {
+		clearTimeout(timer);
+	}
+}

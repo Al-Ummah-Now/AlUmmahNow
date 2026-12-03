@@ -9,6 +9,8 @@ import { channelRoleOf } from '@al-ummah/shared-types';
 import { memberMayActAs } from '../lib/channelAccess';
 import { decodeVerifiedClaims, isLegacyLongLivedToken, isTokenRevoked } from '../lib/token-revocation';
 import { apiError } from '../lib/api-error';
+import { agentClaimsOf, agentResourceFor, type AgentClaims } from '../lib/agents/token';
+import { gateAgentCall } from '../lib/agents/gate';
 
 // Type for the decoded JWT payload from OpenAuth
 interface AuthPayload {
@@ -21,6 +23,8 @@ interface AuthPayload {
   roles?: string[]; // RBAC role names from the auth server (e.g. "Super Admin")
   /** When the person last signed in (the token's auth_time, kept across refreshes; 0 without one): sensitive actions want a recent one */
   authTime?: number;
+  /** An agent token (aud = this API's resource, wiki AUN-AGENTS §4.2): the app and its granted scopes */
+  agent?: AgentClaims;
 }
 
 // Type for the auth context that will be available in handlers
@@ -28,6 +32,29 @@ export interface AuthContext {
   userId: string;
   email?: string;
   payload: AuthPayload;
+}
+
+/**
+ * An agent token's request goes through the agent gate once (lib/agents/gate.ts), whichever auth
+ * middleware sees it first. Returns the refusal, or null to carry on.
+ */
+async function gateAgentToken(c: Context, payload: AuthPayload): Promise<Response | null> {
+  if (!payload.agent || c.get('agentGated')) return null;
+  c.set('agentGated', true);
+  try {
+    return await gateAgentCall(c, {
+      userId: payload.sub,
+      roles: payload.roles ?? [],
+      clientId: payload.agent.clientId,
+      ...(payload.agent.clientName ? { clientName: payload.agent.clientName } : {}),
+      scopes: payload.agent.scopes,
+      via: 'token',
+    });
+  } catch (error) {
+    // Never let an agent through a gate that failed (optionalAuthMiddleware would carry on signed in)
+    logger.error('[Agents] Gate failed', { error: error instanceof Error ? error.message : String(error) });
+    return apiError(c, 503, 'service_unavailable', undefined, { 'Retry-After': '5', 'Cache-Control': 'no-store' });
+  }
 }
 
 /**
@@ -67,6 +94,9 @@ export async function authMiddleware(c: Context, next: Next) {
     // Set userId in context for backward compatibility with existing endpoints
     c.set('userId', payload.sub);
 
+    const refused = await gateAgentToken(c, payload);
+    if (refused) return refused;
+
     return await next();
   } catch (error) {
     logger.error('Auth middleware error:', error);
@@ -97,9 +127,12 @@ async function validateJWTWithSignature(token: string, env?: any, route?: string
     if ('subject' in result && result.subject) {
       // Successfully validated - convert OpenAuth payload to our AuthPayload format
       // aud = the client the token was issued to: only this service's clients (AUD_MODE log|enforce|off)
-      const audience = checkAudience({ service: 'api-videos', aud: (result as { aud?: unknown }).aud, issuer: authConfig.JWT.ISSUER, mode: audienceMode(env.AUD_MODE), route });
+      const audience = checkAudience({ service: 'api-videos', aud: (result as { aud?: unknown }).aud, issuer: authConfig.JWT.ISSUER, mode: audienceMode(env.AUD_MODE), route, resource: agentResourceFor(env) });
       if (audience.log) logger.warn('Access token audience is not one of this service\'s clients', audience.log);
       if (!audience.ok) return null;
+      // An agent token names the app it was granted to; without one it can't be gated
+      const agent = audience.resource ? agentClaimsOf(token) : undefined;
+      if (agent === null) return null;
 
       const openAuthPayload = result.subject.properties;
       // The token's own times (signature already verified above)
@@ -128,6 +161,7 @@ async function validateJWTWithSignature(token: string, env?: any, route?: string
         roles: Array.isArray(openAuthPayload.roles) ? openAuthPayload.roles.map(String) : [],
         // Never iat: a refresh renews it without a sign-in
         authTime: claims.auth_time ?? 0,
+        ...(agent ? { agent } : {}),
       };
 
       // Additional validation with environment config
@@ -183,6 +217,9 @@ export async function optionalAuthMiddleware(c: Context, next: Next) {
 
         // Set userId in context for backward compatibility
         c.set('userId', payload.sub);
+
+        const refused = await gateAgentToken(c, payload);
+        if (refused) return refused;
       }
     }
 

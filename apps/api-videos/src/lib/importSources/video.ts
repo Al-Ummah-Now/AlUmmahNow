@@ -40,15 +40,18 @@ async function sha256Hex(text: string): Promise<string> {
 const ANSWER_TIMEOUT_MS = 30_000;
 const IDLE_TIMEOUT_MS = 60_000;
 
+/** An extra check of each URL of a redirect chain (a URL pull resolves the host: lib/agents/pull.ts) */
+export type HopGuard = (url: URL) => Promise<void>;
+
 /**
  * Follows redirects through the public-address check; never a private or internal host. A server that
  * doesn't answer within ANSWER_TIMEOUT_MS is given up on (the job step retries with backoff).
  */
-async function fetchPublic(url: string, init: RequestInit, f: typeof fetch): Promise<Response> {
+async function fetchPublic(url: string, init: RequestInit, f: typeof fetch, guard?: HopGuard): Promise<Response> {
 	const ctl = new AbortController();
 	const timer = setTimeout(() => ctl.abort(), ANSWER_TIMEOUT_MS);
 	try {
-		return await followPublic(url, { ...init, signal: ctl.signal }, f);
+		return await followPublic(url, { ...init, signal: ctl.signal }, f, guard);
 	} catch (error) {
 		if (ctl.signal.aborted) throw new Error('The video server did not answer in time');
 		throw error;
@@ -72,9 +75,10 @@ async function readWithin(reader: ReadableStreamDefaultReader<Uint8Array>): Prom
 	}
 }
 
-async function followPublic(url: string, init: RequestInit, f: typeof fetch): Promise<Response> {
+async function followPublic(url: string, init: RequestInit, f: typeof fetch, guard?: HopGuard): Promise<Response> {
 	let next = checkUrl(url);
 	for (let hop = 0; hop <= 5; hop++) {
+		if (guard) await guard(next);
 		const res = await f(next.toString(), { ...init, redirect: 'manual' });
 		if (res.status >= 300 && res.status < 400) {
 			const location = res.headers.get('location');
@@ -186,69 +190,100 @@ export async function transferImportVideo(
 	if (!record || record.isDeleted) return { status: 'skipped', note: 'media_unavailable' };
 	if (record.uploadStatus && !['initiated', 'uploading'].includes(record.uploadStatus)) return { status: 'done' };
 	const uploadKey = `imp${(await sha256Hex(`${input.sourceId}:${input.itemId}`)).slice(0, 29)}`;
-	let offset = await r2UploadOffset(env as never, input.videoId, uploadKey);
+	const offset = await r2UploadOffset(env as never, input.videoId, uploadKey);
 
 	if (offset < input.bytes) {
 		const source = await resolveSourceUrl(env, input.network, input.video.url, f);
 		if (!source) return { status: 'skipped', note: 'media_unavailable' };
-		const res = await fetchPublic(source.url, { headers: offset > 0 ? { Range: `bytes=${offset}-` } : {} }, f);
-		if (res.status === 404 || res.status === 410) {
-			await res.body?.cancel().catch(() => undefined);
-			return { status: 'skipped', note: 'media_unavailable' };
-		}
-		if (!res.ok || !res.body) {
-			await res.body?.cancel().catch(() => undefined);
-			throw new Error(`The video could not be read (${res.status})`);
-		}
-		// A server without ranges sends it all again: skip what is stored
-		let skip = offset > 0 && res.status === 200 ? offset : 0;
-		const reader = res.body.getReader();
-		const stepEnd = Math.min(input.bytes, offset + STEP_BYTES);
-		let buffer = new Uint8Array(PART_BYTES);
-		let filled = 0;
-		const flush = async () => {
-			if (!filled) return;
-			const part = buffer.subarray(0, filled);
-			await writeR2Part(env as never, { videoId: input.videoId, uploadKey, offset, length: filled, body: new Blob([part]).stream() as ReadableStream<Uint8Array> });
-			offset += filled;
-			filled = 0;
-			buffer = new Uint8Array(PART_BYTES);
-		};
-		try {
-			while (offset + filled < stepEnd) {
-				const { done, value } = await readWithin(reader);
-				if (done) break;
-				let chunk = value;
-				if (skip) {
-					const drop = Math.min(skip, chunk.byteLength);
-					skip -= drop;
-					chunk = chunk.subarray(drop);
-				}
-				while (chunk.byteLength) {
-					const room = Math.min(PART_BYTES - filled, stepEnd - offset - filled, chunk.byteLength);
-					if (room <= 0) break;
-					buffer.set(chunk.subarray(0, room), filled);
-					filled += room;
-					chunk = chunk.subarray(room);
-					if (filled === PART_BYTES) await flush();
-				}
-			}
-			await flush();
-		} finally {
-			await reader.cancel().catch(() => undefined);
-		}
-		if (offset < input.bytes) {
-			if (offset < stepEnd) throw new Error(`The video ended early (${offset} of ${input.bytes} bytes)`);
-			logger.debug('[ImportSources] Video transfer continues', { videoId: input.videoId, stored: offset, bytes: input.bytes });
-			return { status: 'continue', stored: offset };
+		const step = await copyStepToOriginals(env, { videoId: input.videoId, uploadKey, url: source.url, bytes: input.bytes, offset }, f);
+		if (step.status === 'gone') return { status: 'skipped', note: 'media_unavailable' };
+		if (step.status === 'continue') {
+			logger.debug('[ImportSources] Video transfer continues', { videoId: input.videoId, stored: step.stored, bytes: input.bytes });
+			return step;
 		}
 	}
 
-	// All stored. Bunny gets the same file when the channel's uploads go there
-	const guid = bunnyRef(record as never);
-	if (uploadsToBunny(record as never) && guid) await sendToBunny(env, input.videoId, uploadKey, input.bytes, guid, f);
-	await markUploadComplete(env as never, { videoId: input.videoId, userId: input.actorId, fileSize: input.bytes, uploadKey });
+	await finishOriginalUpload(env, record, { videoId: input.videoId, userId: input.actorId, uploadKey, bytes: input.bytes }, f);
 	return { status: 'done' };
+}
+
+export type CopyStep = { status: 'stored' } | { status: 'continue'; stored: number } | { status: 'gone'; httpStatus: number };
+
+/**
+ * Copies the next stretch (at most STEP_BYTES) of a remote file into the originals bucket, from
+ * `offset` (the bytes already stored). Throws on a server error or a file that ends early; the
+ * caller's job retries. `guard` checks each URL of the redirect chain as well.
+ */
+export async function copyStepToOriginals(
+	env: ImportVideoEnv,
+	input: { videoId: string; uploadKey: string; url: string; bytes: number; offset: number },
+	f: typeof fetch = fetch,
+	guard?: HopGuard,
+): Promise<CopyStep> {
+	let offset = input.offset;
+	const res = await fetchPublic(input.url, { headers: offset > 0 ? { Range: `bytes=${offset}-` } : {} }, f, guard);
+	if (res.status === 404 || res.status === 410) {
+		await res.body?.cancel().catch(() => undefined);
+		return { status: 'gone', httpStatus: res.status };
+	}
+	if (!res.ok || !res.body) {
+		await res.body?.cancel().catch(() => undefined);
+		throw new Error(`The video could not be read (${res.status})`);
+	}
+	// A server without ranges sends it all again: skip what is stored
+	let skip = offset > 0 && res.status === 200 ? offset : 0;
+	const reader = res.body.getReader();
+	const stepEnd = Math.min(input.bytes, offset + STEP_BYTES);
+	let buffer = new Uint8Array(PART_BYTES);
+	let filled = 0;
+	const flush = async () => {
+		if (!filled) return;
+		const part = buffer.subarray(0, filled);
+		await writeR2Part(env as never, { videoId: input.videoId, uploadKey: input.uploadKey, offset, length: filled, body: new Blob([part]).stream() as ReadableStream<Uint8Array> });
+		offset += filled;
+		filled = 0;
+		buffer = new Uint8Array(PART_BYTES);
+	};
+	try {
+		while (offset + filled < stepEnd) {
+			const { done, value } = await readWithin(reader);
+			if (done) break;
+			let chunk = value;
+			if (skip) {
+				const drop = Math.min(skip, chunk.byteLength);
+				skip -= drop;
+				chunk = chunk.subarray(drop);
+			}
+			while (chunk.byteLength) {
+				const room = Math.min(PART_BYTES - filled, stepEnd - offset - filled, chunk.byteLength);
+				if (room <= 0) break;
+				buffer.set(chunk.subarray(0, room), filled);
+				filled += room;
+				chunk = chunk.subarray(room);
+				if (filled === PART_BYTES) await flush();
+			}
+		}
+		await flush();
+	} finally {
+		await reader.cancel().catch(() => undefined);
+	}
+	if (offset < input.bytes) {
+		if (offset < stepEnd) throw new Error(`The video ended early (${offset} of ${input.bytes} bytes)`);
+		return { status: 'continue', stored: offset };
+	}
+	return { status: 'stored' };
+}
+
+/** All stored: Bunny gets the same file when the channel's uploads go there, then the upload completes as a TUS one does. */
+export async function finishOriginalUpload(
+	env: ImportVideoEnv,
+	record: VideoObject,
+	input: { videoId: string; userId: string; uploadKey: string; bytes: number },
+	f: typeof fetch = fetch,
+): Promise<void> {
+	const guid = bunnyRef(record as never);
+	if (uploadsToBunny(record as never) && guid) await sendToBunny(env, input.videoId, input.uploadKey, input.bytes, guid, f);
+	await markUploadComplete(env as never, { videoId: input.videoId, userId: input.userId, fileSize: input.bytes, uploadKey: input.uploadKey });
 }
 
 /** The stored parts, in order, as one stream (each part read when the previous one is sent). */

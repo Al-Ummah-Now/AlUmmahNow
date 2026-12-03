@@ -48,7 +48,9 @@ describe('the catalogue', () => {
 			assert.match(entry.en, /[.]$/, `${code}.en ends in a full stop`);
 			assert.match(entry.ar, /[.]$/, `${code}.ar ends in a full stop`);
 			assert.ok(!/['"]/.test(entry.en), `${code}.en has a straight quote`);
-			assert.ok(!LATIN.test(entry.ar), `${code}.ar has Latin letters`);
+			// {name} placeholders are filled with numbers in the answer's language (fillMessage)
+			assert.ok(!LATIN.test(entry.ar.replace(/\{[a-zA-Z]+\}/g, '')), `${code}.ar has Latin letters`);
+			assert.equal((entry.ar.match(/\{[a-zA-Z]+\}/g) ?? []).join(), (entry.en.match(/\{[a-zA-Z]+\}/g) ?? []).join(), `${code}: the same placeholders in en and ar`);
 			assert.ok(!/[0-9,"]/.test(entry.ar), `${code}.ar has an ASCII digit, Latin comma or straight quote`);
 			assert.ok(!/فيديو/.test(entry.ar), `${code}.ar uses «فيديو»`);
 		}
@@ -78,6 +80,16 @@ describe('buildErrorEnvelope', () => {
 		const ar = buildErrorEnvelope(body, { status: 409, lang: 'ar' });
 		assert.equal(ar.code, 'handle_taken');
 		assert.equal(ar.message, API_ERROR_CATALOGUE.conflict.ar);
+	});
+
+	it('fills {limit} in the answer\'s language and drops a missing one', () => {
+		const ar = buildErrorEnvelope({ success: false, code: 'agent_quota_daily', limit: 500 }, { status: 429, lang: 'ar' });
+		assert.ok(ar.message.includes('٥٠٠'), ar.message);
+		assert.ok(!ar.message.includes('{'), ar.message);
+		const en = buildErrorEnvelope({ success: false, code: 'agent_quota_daily', limit: 1500 }, { status: 429, lang: 'en' });
+		assert.equal(en.message, 'You’ve reached today’s limit of 1500 agent writes. Try again tomorrow.');
+		const none = buildErrorEnvelope({ success: false, code: 'agent_quota_daily' }, { status: 429, lang: 'en' });
+		assert.equal(none.message, 'You’ve reached today’s limit of agent writes. Try again tomorrow.');
 	});
 
 	it('keeps a message the endpoint already localized', () => {

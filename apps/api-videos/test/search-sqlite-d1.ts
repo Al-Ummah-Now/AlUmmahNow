@@ -44,6 +44,11 @@ class Statement {
 	execute(): { results: unknown[]; success: true; meta: { changes: number } } {
 		const stmt = this.db.prepare(this.sql);
 		if (/^\s*(SELECT|WITH)/i.test(this.sql)) return { results: stmt.all(...this.params()), success: true, meta: { changes: 0 } };
+		// A write with RETURNING answers its rows, as D1 does
+		if (/\bRETURNING\b/i.test(this.sql)) {
+			const rows = stmt.all(...this.params());
+			return { results: rows, success: true, meta: { changes: rows.length } };
+		}
 		const info = stmt.run(...this.params());
 		return { results: [], success: true, meta: { changes: Number(info.changes) } };
 	}
