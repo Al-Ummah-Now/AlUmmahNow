@@ -110,13 +110,6 @@ export interface NeedsActionInput {
    * text, so use fixed-width values such as ISO timestamps. Omitted: always applied.
    */
   version?: string;
-  /**
-   * Idempotent counting: each receipt's `count` is added to the item's occurrences once, however
-   * often it is reported (a report sent again after its answer was lost, or a later report that
-   * repeats it). An event whose receipts were all applied already changes nothing. `id`: 16–64
-   * lowercase hex (a hash of what was counted); at most ACTION_RECEIPTS_MAX.
-   */
-  receipts?: { id: string; count: number }[];
 }
 
 export const NEEDS_ACTION_STATUSES = ['open', 'retrying', 'resolved', 'dismissed'] as const;

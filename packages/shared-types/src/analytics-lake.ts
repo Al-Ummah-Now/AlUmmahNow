@@ -303,6 +303,9 @@ export interface LakeLines {
 
 /** A line longer than this is counted as unreadable and skipped, never held whole. */
 export const LAKE_MAX_LINE = 1 << 20;
+/** After a decoder error, how far past its size and how long the rest of a body is read before it is given up as a short read. */
+export const LAKE_DRAIN_MARGIN = 64 * 1024;
+export const LAKE_DRAIN_MS = 5_000;
 
 /**
  * Streams one lake object's NDJSON lines: skips the first `skip` lines, then reads until the object
@@ -392,18 +395,39 @@ export async function readLakeLines(
 		else out.events.push(event);
 	};
 	const full = () => read >= options.maxLines || out.bytes >= options.maxBytes;
-	/** Reads the rest of the body (counting it) to tell a corrupt object from a short read. */
+	/**
+	 * Reads the rest of the body (counting it) to tell a corrupt object from a short read. Bounded: a
+	 * body that runs past its size by LAKE_DRAIN_MARGIN, or takes over LAKE_DRAIN_MS, is given up as
+	 * a short read (retried), so a misbehaving body never holds the step.
+	 */
 	const drain = async () => {
+		if (identity.size === undefined) return; // never called corrupt without a size
+		const deadline = Date.now() + LAKE_DRAIN_MS;
+		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
 			for (;;) {
-				const { value, done } = await bodyReader.read();
-				if (done) break;
-				received += value.byteLength;
+				const left = deadline - Date.now();
+				if (left <= 0) break;
+				const result = await Promise.race([
+					bodyReader.read(),
+					new Promise<null>((resolve) => {
+						timer = setTimeout(() => resolve(null), left);
+					}),
+				]);
+				clearTimeout(timer);
+				if (!result) break;
+				if (result.done) {
+					if (received >= identity.size) complete = true;
+					break;
+				}
+				received += result.value.byteLength;
+				if (received > identity.size + LAKE_DRAIN_MARGIN) break;
 			}
-			if (identity.size !== undefined && received >= identity.size) complete = true;
-			else sourceError = { error: new LakeShortReadError(key, received, identity.size ?? null) };
+			if (!complete) sourceError = { error: new LakeShortReadError(key, received, identity.size) };
 		} catch (error) {
 			sourceError = { error };
+		} finally {
+			clearTimeout(timer);
 		}
 	};
 	const next = async () => {

@@ -141,26 +141,6 @@ export const ACTION_KEY = /^[A-Za-z0-9][A-Za-z0-9:._@/-]{0,159}$/;
 /** A needs-action item's version (NeedsActionInput.version): an ISO timestamp or similar fixed-width text. */
 export const ACTION_VERSION = /^[0-9A-Za-z:.+-]{1,40}$/;
 
-/** Receipts per needs-action event, at most (NeedsActionInput.receipts). */
-export const ACTION_RECEIPTS_MAX = 500;
-const RECEIPT_ID = /^[0-9a-f]{16,64}$/;
-
-/** Valid, distinct receipts (NeedsActionInput.receipts); undefined when none were given. */
-function cleanReceipts(raw: unknown): NeedsActionInput['receipts'] {
-  if (!Array.isArray(raw)) return undefined;
-  const seen = new Set<string>();
-  const out: { id: string; count: number }[] = [];
-  for (const r of raw.slice(0, ACTION_RECEIPTS_MAX)) {
-    const id = (r as { id?: unknown })?.id;
-    const count = (r as { count?: unknown })?.count;
-    if (typeof id !== 'string' || !RECEIPT_ID.test(id) || seen.has(id)) continue;
-    if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 1_000_000) continue;
-    seen.add(id);
-    out.push({ id, count });
-  }
-  return out;
-}
-
 /** Admin-web path or an https URL on alummahnow.net; anything else is dropped. */
 export function cleanItemUrl(raw: unknown): string | undefined {
   if (typeof raw !== 'string' || raw.length > 500) return undefined;
@@ -212,6 +192,5 @@ export function scrubAction(raw: unknown): NeedsActionInput | null {
     retry: cleanRetry(a.retry),
     retryLabel: typeof a.retryLabel === 'string' ? scrubText(a.retryLabel, 40) || undefined : undefined,
     version: typeof a.version === 'string' && ACTION_VERSION.test(a.version) ? a.version : undefined,
-    receipts: cleanReceipts(a.receipts),
   };
 }
