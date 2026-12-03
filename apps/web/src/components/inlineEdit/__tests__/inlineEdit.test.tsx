@@ -259,9 +259,10 @@ describe('UnsavedChangesBar', () => {
     const onDiscard = jest.fn();
     const { rerender } = render(<UnsavedChangesBar count={1} onSave={onSave} onDiscard={onDiscard} />);
     expect(screen.getByRole('status')).toHaveTextContent('1 unsaved change');
-    // Accent stripe is a background clipped by the rounded corners, not an edge border
+    // Accent is a pill inset from the edge, not an edge border that bends round the corners
     expect(screen.getByTestId('unsaved-changes-bar')).toHaveAttribute('data-accent', 'true');
     expect(screen.getByTestId('unsaved-changes-bar').className).not.toMatch(/border-s-4/);
+    expect(screen.getByTestId('unsaved-changes-accent')).toBeInTheDocument();
     expect(mockUseLeaveGuard).toHaveBeenLastCalledWith(true, EN_TRANSLATIONS.inlineEdit.leaveWarning);
     rerender(<UnsavedChangesBar count={3} onSave={onSave} onDiscard={onDiscard} />);
     expect(screen.getByRole('status')).toHaveTextContent('3 unsaved changes');

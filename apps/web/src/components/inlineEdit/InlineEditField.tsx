@@ -307,7 +307,13 @@ export function InlineEditField({
   }
 
   return (
-    <div className={cn('group/inline min-w-0 flex items-start gap-1', wrapperClassName)}>
+    // Phones: a grid, so "Edited" drops to its own line under the value instead of squeezing it; from sm up, one row
+    <div
+      className={cn(
+        'group/inline min-w-0 grid grid-cols-[minmax(0,max-content)_auto] items-start gap-x-1 gap-y-1 sm:flex sm:gap-1',
+        wrapperClassName
+      )}
+    >
       <Tag
         className={cn('inline-edit-target min-w-0 cursor-text px-1 -mx-1', empty && 'text-muted-foreground italic font-normal', className)}
         dir={dir}
@@ -329,7 +335,7 @@ export function InlineEditField({
         <Pencil className="w-4 h-4" aria-hidden="true" />
       </button>
       {dirty && (
-        <span className="shrink-0 self-center inline-flex items-center gap-1 text-xs font-medium not-italic tracking-normal text-[var(--inline-edit-ring)]">
+        <span className="shrink-0 justify-self-start sm:self-center inline-flex items-center gap-1 text-xs font-medium not-italic tracking-normal text-[var(--inline-edit-ring)]">
           <span className="w-1.5 h-1.5 rounded-full bg-[var(--inline-edit-ring)]" aria-hidden="true" />
           <span>{t.inlineEdit.edited}</span>
         </span>

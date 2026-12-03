@@ -64,20 +64,25 @@ export function UnsavedChangesBar({
     <>
       {leaveDialog}
       <div
-        className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] lg:bottom-0 inset-x-0 z-40 pointer-events-none pt-2 lg:px-3 lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        // Phones: docked on the 56px tab bar, tucked 1px under its translucent top line so no page content shows through
+        className="sticky bottom-[calc(55px+env(safe-area-inset-bottom))] lg:bottom-0 inset-x-0 z-40 pointer-events-none pt-2 lg:px-3 lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         dir={dir}
       >
         <div
           role="region"
           aria-label={t.inlineEdit.saveChanges}
           className={cn(
-            'unsaved-bar unsaved-bar-enter pointer-events-auto mx-auto max-w-3xl flex flex-wrap items-center gap-x-3 gap-y-2',
+            'unsaved-bar-enter relative pointer-events-auto mx-auto max-w-3xl flex flex-wrap items-center gap-x-3 gap-y-2',
             'rounded-t-2xl lg:rounded-2xl border border-b-0 lg:border-b border-border bg-[var(--aun-glass-panel-surface,var(--popover))] backdrop-blur-md text-popover-foreground shadow-[0_12px_40px_-12px_rgba(0,0,0,0.45)] ps-4 pe-2 py-2'
           )}
           data-accent={count > 0 ? 'true' : undefined}
           data-testid="unsaved-changes-bar"
           data-state={error ? 'error' : count === 0 ? 'saved' : canSave ? 'dirty' : 'invalid'}
         >
+          {/* Accent: a pill inset from the inline-start edge, clear of the rounded corners */}
+          {count > 0 && (
+            <span className="absolute start-1.5 inset-y-2.5 w-1 rounded-full bg-[var(--inline-edit-ring)]" aria-hidden="true" data-testid="unsaved-changes-accent" />
+          )}
           <p className="flex items-center gap-2 text-sm font-medium min-w-0 basis-full sm:basis-0 sm:flex-1 py-1.5" role="status" aria-live="polite">
             {error ? (
               <AlertCircle className="w-4 h-4 shrink-0 text-[var(--inline-edit-error)]" aria-hidden="true" />
