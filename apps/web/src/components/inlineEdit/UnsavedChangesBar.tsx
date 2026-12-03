@@ -78,9 +78,10 @@ export function UnsavedChangesBar({
         dir={dir}
         data-fill={fill ? 'true' : undefined}
       >
-        {/* The space under the bar is page background: nothing scrolls past half-cut between the bar and the tab bar (or the window's edge) */}
+        {/* Page background round the bar (its 8px margins and rounded corners): nothing that scrolls under it shows
+            half-cut beside it, between it and the tab bar, or at the window's edge */}
         <span
-          className="absolute inset-x-0 bottom-0 h-2 lg:h-[max(0.75rem,env(safe-area-inset-bottom))] bg-background"
+          className="absolute inset-0 bg-background"
           aria-hidden="true"
           data-testid="unsaved-changes-backdrop"
         />
