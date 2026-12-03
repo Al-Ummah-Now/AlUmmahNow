@@ -91,7 +91,7 @@ export function GeneralTab({ locale, role, channel, canMove = false }: { locale:
         {can(role, 'members.view') && (
           <Button asChild variant="outline" className="min-h-11">
             <Link href={`/${locale}/studio/${encodeURIComponent(channel.id)}/settings/permissions`} data-testid="channel-settings-team">
-              {t.studio.nav.permissions}
+              {t.studio.tabs.permissions}
             </Link>
           </Button>
         )}
