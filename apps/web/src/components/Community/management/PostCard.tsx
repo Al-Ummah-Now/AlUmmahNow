@@ -133,38 +133,7 @@ export function PostCard({ post, locale, onView, onEdit, onDelete, onPublishNow 
             )}
           </div>
 
-              {/* Its own direction for the words and two lines that end in an ellipsis (the fading clamp left a
-                  short second line looking cut off). An uncut text lines up with the page's edge, like Studio
-                  comments; a cut one takes its own start: pinned to the page's edge, an Arabic text's ellipsis in
-                  the English Studio fell outside the card. Two cut lines fill the width, so they still line up */}
-              <p ref={textRef} className={cn('text-sm md:text-base line-clamp-2 [overflow-wrap:break-word] mb-2', clamped ? 'text-start' : 'text-left [html[dir=rtl]_&]:text-right')} dir="auto" data-testid="post-card-text" data-clamped={clamped || undefined}>
-                {qafPreviewText(post.content ?? '') || post.poll?.question || post.quiz?.question || (isRTL ? 'بدون محتوى' : 'No content')}
-              </p>
-
-              <div className="flex items-center gap-3 md:gap-4 text-xs md:text-sm text-muted-foreground">
-                <span className="flex items-center gap-1" data-testid={isScheduled ? 'managed-post-scheduled-at' : undefined}>
-                  <Calendar className="w-3 h-3 md:w-4 md:h-4" aria-hidden="true" />
-                  {isScheduled ? t.community.scheduledFor.replace('{date}', formatScheduledAt(post.scheduledAt!, locale)) : timeAgo}
-                </span>
-                <span className="flex items-center gap-1" title={formatCountNoun(isRTL ? 'ar' : 'en-US', post.views, 'view')}>
-                  <Eye className="w-3 h-3 md:w-4 md:h-4" aria-hidden="true" />
-                  <span aria-hidden="true">{formatCompact(isRTL ? 'ar' : 'en-US', post.views ?? 0)}</span>
-                  <span className="sr-only">{formatCountNoun(isRTL ? 'ar' : 'en-US', post.views, 'view')}</span>
-                </span>
-                <span className="flex items-center gap-1" title={formatCountNoun(isRTL ? 'ar' : 'en-US', post.likes, 'like')}>
-                  <ThumbsUp className="w-3 h-3 md:w-4 md:h-4" aria-hidden="true" />
-                  <span aria-hidden="true">{formatCompact(isRTL ? 'ar' : 'en-US', post.likes ?? 0)}</span>
-                  <span className="sr-only">{formatCountNoun(isRTL ? 'ar' : 'en-US', post.likes, 'like')}</span>
-                </span>
-                <span className="flex items-center gap-1" title={formatCountNoun(isRTL ? 'ar' : 'en-US', post.comments, 'comment')}>
-                  <MessageSquare className="w-3 h-3 md:w-4 md:h-4" aria-hidden="true" />
-                  <span aria-hidden="true">{formatCompact(isRTL ? 'ar' : 'en-US', post.comments ?? 0)}</span>
-                  <span className="sr-only">{formatCountNoun(isRTL ? 'ar' : 'en-US', post.comments, 'comment')}</span>
-                </span>
-              </div>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {isScheduled && onPublishNow && (
               <Button variant="outline" size="sm" onClick={publishNow} disabled={publishing} data-testid="managed-post-publish-now">
                 {t.community.publishNow}
@@ -211,7 +180,7 @@ export function PostCard({ post, locale, onView, onEdit, onDelete, onPublishNow 
             in the Arabic Studio showed "the…" past the card's text edge), so a cut text takes its own start
             (text-start with dir=auto). Two cut lines fill the width, so they still read as lined up */}
         <p ref={textRef} className={cn('line-clamp-2 text-sm [overflow-wrap:anywhere] md:text-base', clamped ? 'text-start' : 'text-left [html[dir=rtl]_&]:text-right')} dir="auto" data-testid="managed-post-text" data-clamped={clamped || undefined}>
-          {post.content || post.poll?.question || post.quiz?.question || (isRTL ? 'بدون محتوى' : 'No content')}
+          {qafPreviewText(post.content ?? '') || post.poll?.question || post.quiz?.question || (isRTL ? 'بدون محتوى' : 'No content')}
         </p>
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground md:gap-x-4 md:text-sm">
