@@ -40,6 +40,8 @@ export interface AgentContext {
 	clientId: string;
 	clientName?: string;
 	scope: string;
+	/** Everything the token was granted ('all' for Studio's own sign-in) */
+	scopes: AgentCaller['scopes'];
 	via: AgentCaller['via'];
 	access: AgentCallerAccess;
 }
@@ -195,7 +197,7 @@ export async function gateAgentCall(c: Context, caller: AgentCaller, now = Date.
 		logger.error('[Agents] Usage counters failed', { error: error instanceof Error ? error.message : String(error) });
 	}
 
-	const agent: AgentContext = { clientId: caller.clientId, ...(caller.clientName ? { clientName: caller.clientName } : {}), scope, via: caller.via, access };
+	const agent: AgentContext = { clientId: caller.clientId, ...(caller.clientName ? { clientName: caller.clientName } : {}), scope, scopes: caller.scopes, via: caller.via, access };
 	c.set('agent', agent);
 	const origin = currentRequestOrigin();
 	if (origin) noteOrigin({ ...origin, surface: 'api', clientId: caller.clientId, ...(caller.clientName ? { clientName: caller.clientName } : {}) });
@@ -205,4 +207,27 @@ export async function gateAgentCall(c: Context, caller: AgentCaller, now = Date.
 /** The agent behind the request, when it went through the gate. */
 export function agentOf(c: Context): AgentContext | undefined {
 	return c.get('agent') as AgentContext | undefined;
+}
+
+/**
+ * A step inside an endpoint that needs more than the route's scope (wiki AUN-AGENTS §4.3: making
+ * an existing video public needs videos:publish, even through PUT /api/videos/:id or a bulk edit).
+ * The 403 insufficient_scope refusal when the agent lacks it; null for people and for agents that
+ * have it.
+ */
+export function agentScopeRefusal(c: Context, scope: string): Response | null {
+	const agent = agentOf(c);
+	if (!agent || agent.scopes === 'all' || agent.scopes.includes(scope)) return null;
+	return apiError(c, 403, 'insufficient_scope', { scope }, { 'WWW-Authenticate': `Bearer error="insufficient_scope", scope="${scope}"`, 'Cache-Control': 'no-store' });
+}
+
+/** Listed for everyone (`public`), as opposed to unlisted, private or a draft (lib/visibility.ts). */
+export function isListedPublic(video: { isDraft?: boolean; isPublic?: boolean; isUnlisted?: boolean }): boolean {
+	return video.isDraft !== true && video.isPublic !== false && video.isUnlisted !== true;
+}
+
+/** Whether visibility input asks for `public` (visibility wins over isPublic/isUnlisted). */
+export function asksForPublic(input: { visibility?: string; isPublic?: boolean; isUnlisted?: boolean }): boolean {
+	if (input.visibility !== undefined) return input.visibility === 'public';
+	return input.isPublic === true && input.isUnlisted !== true;
 }

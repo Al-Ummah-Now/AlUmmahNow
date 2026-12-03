@@ -117,7 +117,7 @@ export class MemoryQueue {
  */
 export function buildApp(
 	register: (router: any) => void,
-	auth?: { userId: string; email?: string; roles?: string[]; channelOwnerId?: string } | null,
+	auth?: { userId: string; email?: string; roles?: string[]; channelOwnerId?: string; agent?: Record<string, unknown> } | null,
 ) {
 	const app = new Hono();
 	// The production error handler (index.ts): status mapping, Retry-After on a lost write race
@@ -128,6 +128,8 @@ export function buildApp(
 			c.set('userId' as never, auth.userId as never);
 			// A channel member acting as the channel (lib/channelAccess.ts)
 			if (auth.channelOwnerId) c.set('channelOwnerId' as never, auth.channelOwnerId as never);
+			// An agent token that passed the gate (lib/agents/gate.ts)
+			if (auth.agent) c.set('agent' as never, auth.agent as never);
 		}
 		await next();
 	});
