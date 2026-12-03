@@ -74,6 +74,9 @@ interface TierRow {
 	recitation_metadata?: number | null;
 	notes_max?: number | null;
 	support_receive?: number | null;
+	agent_access?: number | null;
+	agent_requests_per_minute?: number | null;
+	agent_writes_per_day?: number | null;
 	live?: number | null;
 	live_hours_month?: number | null;
 	live_max_concurrent?: number | null;
@@ -149,6 +152,10 @@ function toTier(row: TierRow): CreatorTier {
 		...liveCapabilityFields(row),
 		// Rows from before migration 0095 have no notes column: the shipped tier's limit, else 1000
 		notesMax: row.notes_max === undefined ? (shipped ? shipped.notesMax ?? null : 1000) : row.notes_max === null ? null : Number(row.notes_max),
+		// Migration 0143 (AUN-AGENTS): off unless the tier says so; empty limits = AGENT_DEFAULT_LIMITS
+		agentAccess: flag(row.agent_access, false),
+		agentRequestsPerMinute: row.agent_requests_per_minute === null || row.agent_requests_per_minute === undefined ? null : Number(row.agent_requests_per_minute),
+		agentWritesPerDay: row.agent_writes_per_day === null || row.agent_writes_per_day === undefined ? null : Number(row.agent_writes_per_day),
 		updatedAt: row.updated_at ?? null,
 		updatedBy: row.updated_by ?? null,
 	};
@@ -447,6 +454,9 @@ export interface TierInput {
 	recitationMetadata?: unknown;
 	notesMax?: unknown;
 	supportReceive?: unknown;
+	agentAccess?: unknown;
+	agentRequestsPerMinute?: unknown;
+	agentWritesPerDay?: unknown;
 	live?: unknown;
 	liveHoursMonth?: unknown;
 	liveMaxConcurrent?: unknown;
@@ -507,11 +517,22 @@ export function validateTier(id: string, input: TierInput, current?: CreatorTier
 	const sortOrder = intIn(input.sortOrder ?? current?.sortOrder ?? 50, 'sortOrder');
 	if (input.supportReceive !== undefined && typeof input.supportReceive !== 'boolean') throw new CreatorTierError(400, 'invalid_tier', 'supportReceive must be true or false');
 	const supportReceive = bool(input.supportReceive, current?.supportReceive, false);
+	// Agents (AUN-AGENTS §6.4): the same for unlimited tiers; empty limits use AGENT_DEFAULT_LIMITS
+	if (input.agentAccess !== undefined && typeof input.agentAccess !== 'boolean') throw new CreatorTierError(400, 'invalid_tier', 'agentAccess must be true or false');
+	const agentLimit = (field: 'agentRequestsPerMinute' | 'agentWritesPerDay') => {
+		const raw = input[field] === undefined ? current?.[field] ?? null : input[field];
+		return raw === null || raw === '' ? null : intIn(raw, field);
+	};
+	const agent = {
+		agentAccess: bool(input.agentAccess, current?.agentAccess, false),
+		agentRequestsPerMinute: agentLimit('agentRequestsPerMinute'),
+		agentWritesPerDay: agentLimit('agentWritesPerDay'),
+	};
 	if (unlimited) {
 		return {
 			id, name, ...text, unlimited, uploads: true, channels: true, requestable, hidden, sortOrder, perHour: 0, perDay: 0, maxConcurrent: 0, maxChannels: null, captionMinutesMonth: 0,
 			importCountsAgainstLimits, audioTracksPerVideo: 0, recitationMetadata: true, live: true, liveHoursMonth: 0, liveMaxConcurrent: 0, liveMaxStreamMinutes: 0,
-			notesMax: null, supportReceive,
+			notesMax: null, supportReceive, ...agent,
 		};
 	}
 	// A new tier allows uploads and channels unless the admin says otherwise (what a tier meant before the flags)
@@ -546,7 +567,7 @@ export function validateTier(id: string, input: TierInput, current?: CreatorTier
 		id, name, ...text, unlimited, uploads, channels, requestable, hidden, sortOrder, perHour, perDay, maxConcurrent: pick('maxConcurrent'), maxChannels, captionMinutesMonth, importCountsAgainstLimits, audioTracksPerVideo, recitationMetadata,
 		live, liveHoursMonth: liveLimit('liveHoursMonth'), liveMaxConcurrent: liveLimit('liveMaxConcurrent'), liveMaxStreamMinutes: liveLimit('liveMaxStreamMinutes'),
 		...liveCapabilities,
-		notesMax, supportReceive,
+		notesMax, supportReceive, ...agent,
 	};
 }
 
@@ -631,8 +652,8 @@ export async function saveTier(
 			`INSERT INTO creator_tiers (id, name, name_ar, description, description_ar, unlimited, uploads, channels, requestable, hidden, sort_order,
 			   per_hour, per_day, max_concurrent, max_channels, caption_minutes_month, import_counts_limits, audio_tracks_per_video, recitation_metadata,
 			   live, live_hours_month, live_max_concurrent, live_max_stream_minutes, live_chat, live_premieres, live_events,
-			   notes_max, support_receive, updated_at, updated_by)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			   notes_max, support_receive, agent_access, agent_requests_per_minute, agent_writes_per_day, updated_at, updated_by)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT (id) DO UPDATE SET name = excluded.name, name_ar = excluded.name_ar, description = excluded.description,
 			   description_ar = excluded.description_ar, unlimited = excluded.unlimited, uploads = excluded.uploads, channels = excluded.channels,
 			   requestable = excluded.requestable, hidden = excluded.hidden, sort_order = excluded.sort_order, per_hour = excluded.per_hour,
@@ -642,6 +663,7 @@ export async function saveTier(
 			   live_max_concurrent = excluded.live_max_concurrent, live_max_stream_minutes = excluded.live_max_stream_minutes,
 			   live_chat = excluded.live_chat, live_premieres = excluded.live_premieres, live_events = excluded.live_events,
 			   notes_max = excluded.notes_max, support_receive = excluded.support_receive,
+			   agent_access = excluded.agent_access, agent_requests_per_minute = excluded.agent_requests_per_minute, agent_writes_per_day = excluded.agent_writes_per_day,
 			   updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
 		)
 		.bind(
@@ -651,6 +673,7 @@ export async function saveTier(
 			...TIER_LIVE_CAPABILITIES.map((field) => (tier[field] === undefined ? null : tier[field] ? 1 : 0)),
 			tier.notesMax === undefined ? 1000 : tier.notesMax,
 			tier.supportReceive ? 1 : 0,
+			tier.agentAccess ? 1 : 0, tier.agentRequestsPerMinute ?? null, tier.agentWritesPerDay ?? null,
 			now, actorId,
 		)
 		.run();

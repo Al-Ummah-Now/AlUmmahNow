@@ -66,7 +66,9 @@ export type ContentKind =
   /** Admin Tools imports (wiki TOOLS-ADMIN): a channel made for an import (id = channel id), later batches and items. */
   | 'import'
   /** A social import source (id = source id; wiki TOOLS-ADMIN TA-9): added, changed, synced, removed. */
-  | 'import-source';
+  | 'import-source'
+  /** An agent app or domain on the block list (id = 'client:<id>' or 'domain:<host>'; wiki AUN-AGENTS AGT-D3). */
+  | 'agent-block';
 
 /** Every live streaming audit key starts with this ('content:live-'); the range ends before 'content:live.'. */
 export const LIVE_AUDIT_PREFIX = `content:live-`;

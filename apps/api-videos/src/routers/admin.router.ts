@@ -66,6 +66,9 @@ import { listTranslationEditions } from '../lib/quran/translations';
 import { readQuranIndex } from '../lib/quran/copy';
 import { platformEditions } from '../endpoints/quran/quranTranslations';
 import { addGrant, CaptionMinutesError, listGrants, listLedger, readUsage, revokeGrant, subjectOfUser } from '../lib/captions/minutes';
+import { readAgentOverride, resolveAgentCallerAccess, setAgentOverride } from '../lib/agents/access';
+import { agentUsageByClient } from '../lib/agents/usage';
+import { listPullJobs } from '../lib/agents/pull';
 import { assignTier, createTier, CreatorTierError, deleteTier, purgeTiers, readAssignment, readDefaultTierId, readDeletedTiers, readTier, readTiers, reorderTiers, requestTierPurge, restoreTier, saveTier, setDefaultTier } from '../lib/creatorTiers';
 import { shortLinkClicksReport, siteVisitsReport } from '../lib/site-visits';
 import { decideTierRequest, decisionNotificationPayload, listTierRequests, readRequestRow, readTierRequestForAdmin, recordDelivery, TierRequestError, type TierRequestsEnv } from '../lib/tierRequests';
@@ -817,6 +820,10 @@ const TierBody = z
 		notesMax: z.coerce.number().nullable().optional(),
 		// Creator support (MEM-D5 tier capability): owners on this tier may receive support
 		supportReceive: z.boolean().optional(),
+		// Agent access (AUN-AGENTS §6.4): empty limits use AGENT_DEFAULT_LIMITS
+		agentAccess: z.boolean().optional(),
+		agentRequestsPerMinute: z.coerce.number().nullable().optional(),
+		agentWritesPerDay: z.coerce.number().nullable().optional(),
 		live: z.boolean().optional(),
 		liveHoursMonth: z.coerce.number().optional(),
 		liveMaxConcurrent: z.coerce.number().optional(),
@@ -900,6 +907,31 @@ app.post('/creator-tiers/purge', async (c) => {
 	return ok(c, await purgeTiers(searchDb(c), input.cutoff, input.limit, input.keep ?? []));
 });
 app.get('/users/:id/creator-tier', async (c) => ok(c, { assignment: await readAssignment(searchDb(c), c.req.param('id')) }));
+// Agent access per user (AUN-AGENTS §6.4): an admin's allow or deny that beats the tier.
+// admin-api checks creators:manage and writes the audit row (with the previous value, for Undo).
+const AgentOverrideBody = z.object({ override: z.enum(['allow', 'deny']).nullable(), reason: z.string().max(500).nullable().optional() }).strict();
+app.get('/users/:id/agent-access', async (c) => {
+	const userId = c.req.param('id');
+	const [override, access] = await Promise.all([readAgentOverride(searchDb(c), userId), resolveAgentCallerAccess(searchDb(c), userId, null)]);
+	return ok(c, { override, access });
+});
+app.put('/users/:id/agent-access', async (c) => {
+	const input = parse(AgentOverrideBody, await body(c));
+	return ok(c, await setAgentOverride(searchDb(c), c.req.param('id'), input.override, actor(c), input.reason ?? null));
+});
+// Operations -> Agents: requests per app over the last days (lib/agents/usage.ts)
+const AgentUsageQuery = z.object({ days: z.coerce.number().int().min(1).max(30).optional() });
+app.get('/agents/usage', async (c) => ok(c, await agentUsageByClient(searchDb(c), parse(AgentUsageQuery, c.req.query()).days ?? 7)));
+// Operations -> Troubleshooting: URL pulls (feature job video_pull_ingest, lib/agents/pull.ts); never the link
+const PullJobsQuery = z.object({
+	status: z.enum(['queued', 'pulling', 'done', 'failed']).optional(),
+	video: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+	limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+app.get('/agents/pulls', async (c) => {
+	const q = parse(PullJobsQuery, c.req.query());
+	return ok(c, { items: await listPullJobs(c.env as never, { status: q.status, videoId: q.video, limit: q.limit }) });
+});
 app.put('/users/:id/creator-tier', async (c) => {
 	const input = parse(TierAssign, await body(c));
 	const result = await assignTier(searchDb(c), c.req.param('id'), input.tierId, actor(c), input.source ?? 'admin');

@@ -9,7 +9,8 @@ import { Str, Bool } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import R2Repository from '../../lib/r2Repo';
-import { SubtitleService } from '../../lib/subtitles';
+import { SubtitleFileError, SubtitleService } from '../../lib/subtitles';
+import { apiError } from '../../lib/api-error';
 import { storeSubtitleTrack, type StoreSubtitleResult } from '../../lib/subtitles/store';
 import Queue, { MessageType } from '../../lib/queue';
 import { VideoObject } from '@al-ummah/shared-types';
@@ -212,6 +213,12 @@ export class SubtitlesUpload extends AuthenticatedRoute {
         },
       });
     } catch (error: any) {
+      // The file is the problem (over 1 MB, not .vtt/.srt/.sbv, invalid cues): the person can fix it
+      if (error instanceof SubtitleFileError) {
+        return error.code === 'captions_too_large'
+          ? apiError(c, 400, 'captions_too_large')
+          : apiError(c, 400, 'invalid_request', { error: error.message });
+      }
       logger.error('Subtitle upload failed:', error);
       return c.json(
         {

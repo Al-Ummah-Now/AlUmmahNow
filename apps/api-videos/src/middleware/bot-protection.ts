@@ -18,6 +18,11 @@
  *   its platform's check is on, and for the account that first used it; anyone else's request
  *   ignores the header and goes through Turnstile as usual.
  *
+ * Agents (wiki AUN-AGENTS §6.4): a request that passed the agent gate (lib/agents/gate.ts: a verified
+ * agent token, the caller's access and their per-minute and daily limits) is neither asked for
+ * Turnstile nor refused for its user agent (the `aun` CLI and assistants are scripted clients by
+ * design). The edge rate limits still apply to it.
+ *
  * Refusals answer JSON with a `code` the clients translate:
  * 429 rate_limited, 403 forbidden_client, 403 human_check_required (+ siteKey),
  * 403 native_proof_required.
@@ -72,6 +77,11 @@ export function isCloudflareEgress(ip: string): boolean {
 
 function clientIp(c: Context): string {
 	return c.req.header('CF-Connecting-IP') || 'unknown';
+}
+
+/** A request that passed the agent gate (lib/agents/gate.ts). */
+function gatedAgent(c: Context): boolean {
+	return Boolean(c.get('agent'));
 }
 
 function signedInUser(c: Context): string | null {
@@ -174,7 +184,7 @@ export async function allowLiveChatAddress(c: Context): Promise<boolean> {
 /** Production with Turnstile enforced: writes from command-line clients answer 403 forbidden_client. */
 export function scriptedClientBlock() {
 	return async (c: Context, next: Next) => {
-		if (!WRITE_METHODS.has(c.req.method)) return next();
+		if (!WRITE_METHODS.has(c.req.method) || gatedAgent(c)) return next();
 		const env = c.env as BotEnv;
 		if (env.ENVIRONMENT !== 'production' || turnstileMode(env) !== 'enforce') return next();
 		if (!isBadUserAgent(c.req.header('User-Agent') ?? null)) return next();
@@ -190,7 +200,7 @@ export function scriptedClientBlock() {
  */
 export function requireHuman(endpoint: string, policy: 'always' | 'first' | 'signed_out') {
 	return async (c: Context, next: Next) => {
-		if (c.req.method !== 'POST') return next();
+		if (c.req.method !== 'POST' || gatedAgent(c)) return next();
 		const env = c.env as BotEnv;
 		if (isNativeClient(c, env)) {
 			if ((await nativeProofDecision(c, env)) === 'refuse') {
@@ -238,7 +248,7 @@ export async function humanCheckStatus(c: Context): Promise<Response> {
 	const env = c.env as BotEnv;
 	const kind = c.req.query('kind');
 	const mode = turnstileMode(env);
-	let required = mode !== 'off' && !isNativeClient(c, env);
+	let required = mode !== 'off' && !isNativeClient(c, env) && !gatedAgent(c);
 	// A signed-in person's report is never checked; tier requests are every time, comments and posts only an account's first
 	if (kind === 'report' && signedInUser(c)) required = false;
 	if (required && kind !== 'report' && kind !== 'tier_request') {

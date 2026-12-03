@@ -40,7 +40,7 @@ export type LegacySwitchSource =
   | 'creatorTierSettings.tier_requests_enabled';
 
 /** Background work that respects a switch (§5.4): parked while off, resumed when on. */
-export type FeatureJob = 'caption_transcribe' | 'caption_translate' | 'youtube_import' | 'social_post' | 'newsletter_issue' | 'categorize';
+export type FeatureJob = 'caption_transcribe' | 'caption_translate' | 'youtube_import' | 'social_post' | 'newsletter_issue' | 'categorize' | 'video_pull_ingest';
 
 export interface FeatureDefinition {
   key: FeatureKey;
@@ -114,6 +114,7 @@ export const FEATURE_KEYS = [
   'accountEvents',
   'parentsGuide',
   'channelMove',
+  'agentAccess',
 ] as const;
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
@@ -825,6 +826,25 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     confirm: 'off',
     requires: [],
     userFeatureKeys: ['channelMove'],
+    offline: 'lastKnownElseHidden',
+  },
+  {
+    // Wiki AUN-AGENTS §7.1: AI assistants (MCP) and the `aun` CLI acting for a creator. On for a
+    // person only while their own tier (or an admin override) allows agents too
+    key: 'agentAccess',
+    group: 'create',
+    name: { en: 'Agent access (MCP and CLI)', ar: 'وصول الوكلاء (المساعدات وسطر الأوامر)' },
+    help: {
+      en: 'Creators whose tier includes agent access can’t connect assistants through MCP or use the command line. Studio and uploads in the browser and the apps keep working.',
+      ar: 'لا يستطيع المنشئون الذين تشمل باقتهم وصول الوكلاء ربط المساعدات الذكية أو استخدام سطر الأوامر. يبقى الاستوديو والرفع عبر المتصفح والتطبيقات يعملان.',
+    },
+    offMessage: { en: 'Agent access isn’t available right now.', ar: 'وصول الوكلاء غير متاح الآن.' },
+    default: false,
+    toggle: 'superAdmin',
+    confirm: 'both',
+    requires: [],
+    userFeatureKeys: ['agentAccess'],
+    jobs: ['video_pull_ingest'],
     offline: 'lastKnownElseHidden',
   },
 ] satisfies FeatureDefinition[]);

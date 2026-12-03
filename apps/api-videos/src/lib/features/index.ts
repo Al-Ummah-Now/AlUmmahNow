@@ -42,6 +42,7 @@ import {
 import { loadChannelRecord, type AccessChannel } from '../channelAccess';
 import { getCachedSecret } from '../env-helpers';
 import { channelOwnerTier, resolveCreator } from '../creatorTiers';
+import { resolveAgentCallerAccess } from '../agents/access';
 import { cachedPendingUserDeletion } from '../admin/pendingUserDeletion';
 import { memberUploadChannelIds } from '../../endpoints/creator/creatorAccess';
 import { readCaptionSettings, type CaptionJobsEnv, type CaptionSettings } from '../captions/jobs';
@@ -495,7 +496,7 @@ async function computeConfiguredFeatures(
 		]);
 		return { tier, unlimited, live, minutes, uploadElsewhere };
 	});
-	const [config, billingRecord, { tier, unlimited, live, minutes, uploadElsewhere }, deletion, bulk, siteDomains, youtube] = await Promise.all([
+	const [config, billingRecord, { tier, unlimited, live, minutes, uploadElsewhere }, deletion, bulk, siteDomains, youtube, agents] = await Promise.all([
 		configPromise,
 		// Billing records belong to the caller even while there are no enabled providers.
 		db.prepare('SELECT 1 AS x FROM billing_subscriptions WHERE user_id = ? UNION ALL SELECT 1 AS x FROM billing_payments WHERE user_id = ? LIMIT 1')
@@ -506,6 +507,10 @@ async function computeConfiguredFeatures(
 		scope && can(scope.role, 'channel.edit') ? siteDomainsFor(env, scope.channelId) : false,
 		configPromise.then(({ youtube }) =>
 			!!youtube.clientId && enabled('youtubeImport', youtube.enabled) ? youtubeSecretSnapshot.get(env).catch(() => false) : false),
+		// Agents (AUN-AGENTS §6.4): the caller's own tier or override, never the channel owner's
+		switches.effective.agentAccess
+			? resolveAgentCallerAccess(db, userId, roles).then((access) => access.allowed, () => false)
+			: false,
 	]);
 	features.billing = config.billing || !!billingRecord;
 	const pending = !!deletion;
@@ -536,6 +541,7 @@ async function computeConfiguredFeatures(
 	// Private notes (E21-D9): every signed-in account; the note limit is the tier's
 	features.studyNotes = !pending;
 	features.quietHours = !pending;
+	features.agentAccess = !pending && agents;
 	return features;
 }
 

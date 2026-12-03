@@ -60,6 +60,8 @@ import { Hono } from "hono";
 import { cors } from 'hono/cors'
 import { isAllowedOrigin } from './lib/cors';
 import { authMiddleware, optionalAuthMiddleware, channelIdMiddleware } from "./middleware/auth";
+import { sweepAgentUsage } from './lib/agents/gate';
+import { handlePullBatch, handlePullDeadLetters, isPullDeadLetterQueue, isPullQueue } from './lib/agents/pull';
 import { expireInvites, pruneTeamActivity, resolveStaleClaims } from "./lib/channelTeam";
 import { roleOnChannel } from "./lib/channelAccess";
 import { videosBanMiddleware } from "./middleware/videos-ban";
@@ -184,8 +186,8 @@ app.use('*', cors({
 	// origin callback receives (origin, context) - context has env access
 	origin: (origin, c) => allowOrigin(origin, c as never),
 	allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'],
-	allowHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Turnstile-Token', 'X-AUN-Bot-Bypass', 'channelId', 'userId', 'Tus-Resumable', 'Upload-Length', 'Upload-Metadata', 'Upload-Offset', 'Upload-Defer-Length', 'Upload-Concat', 'X-App-Locale', 'If-None-Match'],
-	exposeHeaders: ['Content-Length', 'X-Kuma-Revision', 'Allow', 'Location', 'Tus-Resumable', 'Tus-Version', 'Tus-Max-Size', 'Tus-Extension', 'Upload-Offset', 'Upload-Length', 'Upload-Metadata', 'X-API-Version', 'Deprecation', 'Sunset', 'Retry-After', 'Date', 'Content-Language', 'X-Error-Ref', 'ETag'],
+	allowHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Turnstile-Token', 'X-AUN-Bot-Bypass', 'channelId', 'userId', 'Tus-Resumable', 'Upload-Length', 'Upload-Metadata', 'Upload-Offset', 'Upload-Defer-Length', 'Upload-Concat', 'X-App-Locale', 'If-None-Match', 'If-Match', 'Idempotency-Key', 'X-AUN-Client', 'X-AUN-Agent'],
+	exposeHeaders: ['Content-Length', 'X-Kuma-Revision', 'Allow', 'Location', 'Tus-Resumable', 'Tus-Version', 'Tus-Max-Size', 'Tus-Extension', 'Upload-Offset', 'Upload-Length', 'Upload-Metadata', 'X-API-Version', 'Deprecation', 'Sunset', 'Retry-After', 'Date', 'Content-Language', 'X-Error-Ref', 'ETag', 'WWW-Authenticate'],
 	maxAge: 600,
 	credentials: false,
 }));
@@ -779,6 +781,15 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				},
 			),
 		);
+		// Agent usage counters whose window has passed (lib/agents/gate.ts, wiki AUN-AGENTS §6.4)
+		if (rawEnv.SEARCH_DB) {
+			ctx.waitUntil(
+				sweepAgentUsage(rawEnv.SEARCH_DB).then(
+					(removed) => (removed ? logger.debug('[Agents] Usage sweep', { removed }) : undefined),
+					(error) => logger.error('[Agents] Usage sweep failed', { error: error instanceof Error ? error.message : String(error) }),
+				),
+			);
+		}
 		// Safety net for the per-video processing-check loop (lib/processing/loop.ts)
 		ctx.waitUntil(
 			sweepProcessingVideos(withSearchSync(rawEnv, ctx) as never, { ctx }).catch((error) =>
@@ -1190,6 +1201,15 @@ async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, 
 		// Move from YouTube jobs (lib/youtube-import/jobs.ts), one per invocation
 		if (batch.queue.startsWith('al-ummah-now-yt-import')) {
 			await handleYtImportBatch(batch as never, withSearchSync(env, ctx) as never, ctx);
+			return;
+		}
+		// URL pulls (lib/agents/pull.ts, wiki AUN-AGENTS §6.3): one step per invocation, then their dead letters
+		if (isPullQueue(batch.queue)) {
+			await handlePullBatch(batch, withSearchSync(env, ctx) as never);
+			return;
+		}
+		if (isPullDeadLetterQueue(batch.queue)) {
+			await handlePullDeadLetters(batch, withSearchSync(env, ctx) as never);
 			return;
 		}
 		// Account events from Auth (lib/account-events/jobs.ts), one per invocation

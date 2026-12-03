@@ -111,3 +111,13 @@ describe('storeSubtitleTrack (import.attach, Studio upload, YouTube import)', ()
     assert.deepEqual(videos.read('v1').subtitleLanguages, ['en']);
   });
 });
+
+describe('subtitle file errors the person can fix (wiki AUN-AGENTS §6.2)', () => {
+  it('a file over 1 MB is captions_too_large; an unknown format is invalid_request', async () => {
+    const { SubtitleFileError } = await import('../src/lib/subtitles');
+    const service = new SubtitleService();
+    const huge = `WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n${'a'.repeat(1024 * 1024)}\n`;
+    await assert.rejects(service.processSubtitle(huge, 'en', 'u1'), (error: unknown) => error instanceof SubtitleFileError && error.code === 'captions_too_large');
+    await assert.rejects(service.processSubtitle('just some words', 'en', 'u1'), (error: unknown) => error instanceof SubtitleFileError && error.code === 'invalid_request');
+  });
+});

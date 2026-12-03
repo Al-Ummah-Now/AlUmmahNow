@@ -171,6 +171,8 @@ export interface AudienceVerdict {
   ok: boolean;
   /** True when `aud` is not one of the service's clients (logged in "log" and "enforce"). */
   mismatch: boolean;
+  /** The token is for this service's own resource (an agent token, see checkAudience `resource`) */
+  resource?: boolean;
   /** What to log on a mismatch: never the token. */
   log?: { event: 'aud_mismatch'; service: AudienceService; mode: AudienceMode; clientId: string | null; client: string | null; issuer: string | null; route?: string };
 }
@@ -202,8 +204,17 @@ export function checkAudience(input: {
   issuer: string | undefined | null;
   mode: AudienceMode;
   route?: string;
+  /**
+   * The RFC 8707 resource this service serves (the videos API's own URL). A token for exactly
+   * this resource is an agent token: accepted here, and the caller then checks its scope, the
+   * agentAccess switch and the caller's access (api-videos lib/agents). Never set on other services.
+   */
+  resource?: string;
 }): AudienceVerdict {
   const auds = Array.isArray(input.aud) ? input.aud.filter((a): a is string => typeof a === 'string') : typeof input.aud === 'string' ? [input.aud] : [];
+  if (input.resource && auds.length === 1 && auds[0] === input.resource && !isMcpAudience(input.resource)) {
+    return { ok: true, mismatch: false, resource: true };
+  }
   // A third-party or resource token (URL audience) is refused in every mode (isUrlAudience)
   const urlAud = auds.find(isUrlAudience);
   if (urlAud) {

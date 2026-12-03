@@ -429,6 +429,10 @@ const FIELD_LABELS: Record<string, WorkflowLocalized> = {
   liveChat: { en: 'Live chat', ar: 'محادثة البث المباشر' },
   livePremieres: { en: 'Premieres', ar: 'العروض الأولى' },
   liveEvents: { en: 'Event tags', ar: 'وسوم المناسبات' },
+  // Agent access (wiki AUN-AGENTS §6.4)
+  agentAccess: { en: 'Agent access (MCP and CLI)', ar: 'وصول الوكلاء (المساعدات وسطر الأوامر)' },
+  agentRequestsPerMinute: { en: 'Agent requests per minute', ar: 'طلبات الوكلاء في الدقيقة' },
+  agentWritesPerDay: { en: 'Agent changes per day', ar: 'تغييرات الوكلاء في اليوم' },
 };
 export const TIER_DIFF_FIELDS: readonly string[] = Object.keys(FIELD_LABELS);
 

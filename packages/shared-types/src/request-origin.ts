@@ -42,6 +42,14 @@ export interface RequestOrigin {
   entry?: string;
   country?: string;
   device: DeviceClass;
+  /**
+   * The OAuth client a verified agent or CLI request acts through (wiki AUN-AGENTS §8.3): the
+   * token's `client_id` (an exchanged token's `act.client_id`), from the verified JWT only, never
+   * a header. Audit rows show it as "via <clientName>".
+   */
+  clientId?: string;
+  /** Display name of `clientId` (registered name or metadata document `client_name`) */
+  clientName?: string;
 }
 
 export interface ParsedClientHeader {
@@ -83,9 +91,10 @@ const BOT_UA = /bot|crawl|spider|slurp|facebookexternalhit|embedly|preview|whats
 
 /** The client surface. UA text is read to classify only; it is never kept. */
 export function surfaceOf(input: { client?: ParsedClientHeader | null; userAgent?: string | null; app?: 'web' | 'admin' | 'api' | 'auth' | 'www' | 'cms' | 'other'; embed?: boolean; m2m?: boolean }): ClientSurface {
+  // Service tokens and verified agents (AUN-AGENTS: the CLI says its OS too) are always the API
+  if (input.m2m) return 'api';
   const native = input.client?.os ? NATIVE_OS.find(([re]) => re.test(input.client!.os!)) : undefined;
   if (native) return native[1];
-  if (input.m2m) return 'api';
   const ua = input.userAgent ?? '';
   if (ua && BOT_UA.test(ua)) return 'bot';
   if (input.embed) return 'embed';

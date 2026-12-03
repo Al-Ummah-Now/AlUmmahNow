@@ -15,6 +15,7 @@
  * `success: false` JSON answer, so endpoints written before the envelope get it too.
  */
 import { featureOffMessage, isFeatureKey, type FeatureKey } from './feature-registry';
+import { formatNumber } from './locale-format.ts';
 
 export type ApiErrorLang = 'en' | 'ar';
 export const API_ERROR_ACTIONS = ['retry', 'sign_in', 'update_app', 'contact_support', 'none'] as const;
@@ -213,6 +214,17 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   // 500 family
   server_error: { action: 'retry', en: 'Something on our side failed. We’ve been told, so please try again in a moment.', ar: 'حدث خطأ من جهتنا وأُبلغنا به. يُرجى المحاولة بعد قليل.' },
   internal_error: { action: 'retry', en: 'Something on our side failed. We’ve been told, so please try again in a moment.', ar: 'حدث خطأ من جهتنا وأُبلغنا به. يُرجى المحاولة بعد قليل.' },
+  // Agent access (wiki AUN-AGENTS §7.2). {limit} is filled from the body's `limit`, in the answer's language
+  agent_quota_daily: { action: 'retry', en: 'You’ve reached today’s limit of {limit} agent writes. Try again tomorrow.', ar: 'وصلت إلى الحد اليومي لعمليات الوكلاء وهو {limit} عملية. حاول مرة أخرى غدًا.' },
+  agent_access_denied: { action: 'none', en: 'Your plan doesn’t include agent access. Use Studio instead.', ar: 'لا تشمل خطتك وصول الوكلاء. استخدم الاستوديو بدلًا من ذلك.' },
+  agent_client_blocked: { action: 'none', en: 'This app has been blocked by Al Ummah Now.', ar: 'حظرت الأمة الآن هذا التطبيق.' },
+  insufficient_scope: { action: 'sign_in', en: 'This app wasn’t given permission for that. Connect it again and allow it.', ar: 'لم يُمنح هذا التطبيق صلاحية لذلك. اربطه مرة أخرى واسمح له بها.' },
+  captions_too_large: { action: 'none', en: 'Subtitle files must be 1 MB or smaller.', ar: 'يجب ألا يتجاوز حجم ملف الترجمة ١ ميجابايت.' },
+  pull_source_404: { action: 'none', en: 'The source URL returned Not Found (404). Check the link and try again.', ar: 'أرجع الرابط المصدر خطأ عدم العثور (٤٠٤). تحقّق من الرابط ثم حاول مرة أخرى.' },
+  pull_timeout: { action: 'retry', en: 'Downloading from that URL timed out. Check the host speed or upload through Studio or the command line.', ar: 'انتهت مهلة التنزيل من هذا الرابط. تحقّق من استجابة الخادم أو ارفع عبر الاستوديو أو سطر الأوامر.' },
+  pull_source_unreachable: { action: 'none', en: 'We couldn’t download this video URL. Check that it’s a direct HTTPS link and try again.', ar: 'تعذّر تنزيل هذا المرئي من الرابط المحدد. تأكد أنه رابط مباشر وآمن ثم حاول مرة أخرى.' },
+  pull_source_too_large: { action: 'none', en: 'This file exceeds your tier’s upload size limit.', ar: 'يتجاوز حجم هذا المرئي الحد المسموح به في باقتك.' },
+  pull_source_bad_format: { action: 'none', en: 'This URL did not point to a supported video file.', ar: 'لا يشير هذا الرابط إلى ملف مرئي مدعوم.' },
   notes_limit: { action: 'none', en: 'You’ve reached the number of notes your plan allows. Delete some notes to add new ones.', ar: 'بلغتَ عدد الملاحظات الذي تسمح به خطتك. احذف بعض الملاحظات لتضيف ملاحظات جديدة.' },
   prayer_provider_unavailable: { action: 'retry', en: 'Prayer times aren’t available right now. Please try again shortly.', ar: 'أوقات الصلاة غير متاحة الآن. يُرجى المحاولة بعد قليل.' },
   busy: { action: 'retry', en: 'This is busy for a moment. Please try again shortly.', ar: 'هذا مشغول لحظيًا. يُرجى المحاولة بعد قليل.' },
@@ -297,6 +309,19 @@ export interface EnvelopeContext {
   referenceHeader?: string | null;
 }
 
+/**
+ * Fills a catalogue message's `{name}` placeholders from the body's numeric fields, formatted for
+ * the language (Arabic ٠–٩, no grouping). A placeholder without a number is dropped with the space
+ * before it, so the sentence still reads.
+ */
+function fillMessage(message: string, body: Record<string, unknown>, lang: ApiErrorLang): string {
+  if (!message.includes('{')) return message;
+  return message.replace(/ ?\{([a-zA-Z]+)\}/g, (whole, name: string) => {
+    const value = body[name];
+    return typeof value === 'number' && Number.isFinite(value) ? whole.replace(`{${name}}`, formatNumber(lang, value, { useGrouping: false })) : '';
+  });
+}
+
 /** True for a JSON body that is an error answer we should fill in. */
 export function isErrorBody(status: number, body: unknown): body is Record<string, unknown> {
   if (status < 400 || !body || typeof body !== 'object' || Array.isArray(body)) return false;
@@ -325,7 +350,7 @@ export function buildErrorEnvelope(body: Record<string, unknown>, ctx: EnvelopeC
   const alreadyLocalized = body.lang === 'en' || body.lang === 'ar';
   let message: string;
   if (alreadyLocalized && endpointMessage) message = endpointMessage;
-  else if (known) message = apiErrorMessage(code, status, lang, feature);
+  else if (known) message = fillMessage(apiErrorMessage(code, status, lang, feature), body, lang);
   else if (lang === 'en' && endpointMessage && status < 500) message = endpointMessage;
   else message = apiErrorMessage(code, status, lang);
 

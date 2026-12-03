@@ -42,6 +42,13 @@ export interface AppBindings {
   ADMIN_JOBS_QUEUE?: Queue;
   /** R2 transcode jobs for apps/media */
   TRANSCODE_QUEUE?: Queue;
+  /** URL pulls (lib/agents/pull.ts, wiki AUN-AGENTS §6.3) */
+  VIDEO_INGEST_PULL_QUEUE?: Queue;
+  /** Agent requests per user at the edge (lib/agents/gate.ts): ceilings before the D1 tier limits */
+  AGENT_READ_LIMITER?: RateLimit;
+  AGENT_WRITE_LIMITER?: RateLimit;
+  /** This API's RFC 8707 resource URL, when it isn't derived from Issuer (local stacks; lib/agents/token.ts) */
+  AGENT_RESOURCE?: string;
   MEDIA_SIGN_KEY?: { get(): Promise<string> } | string;
   /** Web Push VAPID public key (Secrets Store vapid-public-key[-qa|-stage], shared with the processor; #1287) */
   VAPID_PUBLIC_KEY?: { get(): Promise<string> } | string;

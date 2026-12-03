@@ -78,7 +78,8 @@ export function resourcesFor(env: ResourceEnv): Resources {
 		// Move from YouTube jobs (apps/api-videos lib/youtube-import/jobs.ts; dead letters go to the shared al-ummah-now-dlq)
 		// Account events from Auth (apps/api-videos lib/account-events/jobs.ts; dead letters go to the shared al-ummah-now-dlq)
 		// Cost monitor jobs (apps/cost-monitor src/jobs.ts, COST-1): collection and product pulls, and their dead letters
-		queues: [`al-ummah-now-errors${s}`, `al-ummah-now-errors-dlq${s}`, `al-ummah-now-transcode${s}`, `al-ummah-now-transcode-dlq${s}`, `al-ummah-now-yt-import${s}`, `al-ummah-now-account-events${s}`, `al-ummah-now-status-notify${s}`, `al-ummah-cost-jobs${s}`, `al-ummah-cost-jobs-dlq${s}`],
+		// URL pulls (apps/api-videos lib/agents/pull.ts, wiki AUN-AGENTS §6.3) and their dead letters
+		queues: [`al-ummah-now-errors${s}`, `al-ummah-now-errors-dlq${s}`, `al-ummah-now-transcode${s}`, `al-ummah-now-transcode-dlq${s}`, `al-ummah-now-yt-import${s}`, `al-ummah-now-account-events${s}`, `al-ummah-now-status-notify${s}`, `al-ummah-cost-jobs${s}`, `al-ummah-cost-jobs-dlq${s}`, `al-ummah-now-video-pull${s}`, `al-ummah-now-video-pull-dlq${s}`],
 		// Private source maps of the web apps (apps/admin-api lib/sourcemaps.ts; upload-sourcemaps.ts)
 		// Renditions served from media.<env>.alummahnow.net (docs/media-delivery/R2-DELIVERY-PLAN.md)
 		// (public, behind the R2 custom domain) and private/unlisted ones (no public access; the media Worker serves them)
