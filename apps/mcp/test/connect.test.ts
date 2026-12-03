@@ -76,6 +76,7 @@ describe('the sign-in check before the page', () => {
 		const html = await page.text();
 		assert.match(html, /data-error="identity_mismatch"/);
 		assert.match(html, /Signed in as someone else/);
+		assert.match(html, /\*,\*::before,\*::after\{box-sizing:border-box\}/, 'the card fits a phone (no sideways scroll)');
 		assert.doesNotMatch(html, /accounts\.google\.com/);
 		assert.equal((await route(new Request(url, { headers: { Cookie: cookie } }), env)).status, 410);
 		assert.equal((await route(post(nonce, cookie), env)).status, 410);
