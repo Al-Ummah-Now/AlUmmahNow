@@ -15,6 +15,18 @@ export const AGENT_COPY = Object.freeze({
     en: 'Publish “{title}” to your channel right now? Pre-publication review still applies.',
     ar: 'نشر المرئي «{title}» على قناتك الآن؟ ستظل المراجعة قبل النشر سارية.',
   },
+  confirm_bulk_publish: {
+    en: 'Make {count} videos public now? Pre-publication review still applies.',
+    ar: 'جعل {count} من المرئيات عامة الآن؟ ستظل المراجعة قبل النشر سارية.',
+  },
+  confirm_notes_delete_all: {
+    en: 'Delete all your private notes? This can’t be undone.',
+    ar: 'حذف جميع ملاحظاتك الخاصة؟ لا يمكن التراجع عن ذلك.',
+  },
+  confirm_notes_delete_video: {
+    en: 'Delete all your private notes on video {video}? This can’t be undone.',
+    ar: 'حذف جميع ملاحظاتك الخاصة على المرئي {video}؟ لا يمكن التراجع عن ذلك.',
+  },
   confirm_member_change: {
     en: 'Grant {role} access on “{channel}” to {target}?',
     ar: 'منح صلاحية {role} على قناة «{channel}» إلى {target}؟',

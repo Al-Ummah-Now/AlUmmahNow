@@ -17,7 +17,7 @@ const roleName = (role: string, lang: Lang) => {
 	return roles[role] ?? role;
 };
 
-async function channelOrThrow(ctx: ToolContext, requested: string | undefined) {
+export async function channelOrThrow(ctx: ToolContext, requested: string | undefined) {
 	const channel = await ctx.channel(requested);
 	if (!channel) throw new ToolError('channel_required', copy('channel_required', ctx.lang, { list: '—' }));
 	return channel;

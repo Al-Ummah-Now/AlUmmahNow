@@ -242,7 +242,14 @@ async function callTool(rpc: JsonRpcRequest, era: Era, principal: Principal, lan
 			return { result: toolResult({ status: 'confirmation_required', confirm_token: token, message, expires_in: CONFIRM_TTL_S }, { summary: text }) };
 		}
 		if (error instanceof Cancelled) return { result: toolResult({ status: 'cancelled', message: copy('cancelled', lang) }, { summary: copy('cancelled', lang) }) };
-		if (error instanceof ToolError) return { result: toolResult({ error: { code: error.code, message: error.message, ...(error.data ?? {}) } }, { isError: true }) };
+		if (error instanceof ToolError) {
+			const structured = { error: { code: error.code, message: error.message, ...(error.data ?? {}) } };
+			// A step inside the tool needed a scope the call's own didn't cover: the same step-up
+			const scope = error.code === 'insufficient_scope' ? error.data?.scope : undefined;
+			if (typeof scope !== 'string') return { result: toolResult(structured, { isError: true }) };
+			const challenge = insufficientScopeChallenge(env, principal.scopes, [scope]);
+			return { status: 403, headers: { 'WWW-Authenticate': challenge }, result: toolResult(structured, { isError: true, meta: { 'mcp/www_authenticate': [challenge] } }) };
+		}
 		if (error instanceof ExchangeError) {
 			if (error.kind === 'denied') return { status: 401, headers: { 'WWW-Authenticate': unauthorizedChallenge(env, 'invalid_token') }, result: toolResult({ error: { code: 'unauthorized', message: copy('connect_again', lang) } }, { isError: true }) };
 			return { result: toolResult({ error: { code: 'service_unavailable', message: apiErrorMessage('service_unavailable', 503, lang), action: 'retry', retryAfter: 5 } }, { isError: true }) };

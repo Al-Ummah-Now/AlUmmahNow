@@ -46,6 +46,10 @@ export const SERVER_COPY = Object.freeze({
 		en: 'The upload is ready for its file. Send the file with the aun CLI (aun videos upload) or Studio; a link can be pulled with aun_pull_video_from_url instead.',
 		ar: 'أصبح الرفع جاهزًا لاستقبال الملف. أرسل الملف بأداة aun (aun videos upload) أو من الاستوديو، ويمكن سحب رابط مباشر بالأداة aun_pull_video_from_url بدلًا من ذلك.',
 	},
+	audio_bytes_hint: {
+		en: 'The audio track is ready for its file. Send it with the aun CLI: aun videos audio upload <video id> <track id> <file>.',
+		ar: 'أصبح المسار الصوتي جاهزًا لاستقبال ملفه. أرسله بأداة aun: aun videos audio upload <معرّف المرئي> <معرّف المسار> <الملف>.',
+	},
 	thumbnail_fetch_failed: {
 		en: 'The image link couldn’t be used: it must be a public HTTPS link to a JPEG, PNG or WebP image of 2 MB or less.',
 		ar: 'تعذّر استخدام رابط الصورة: يجب أن يكون رابط HTTPS عامًا لصورة JPEG أو PNG أو WebP لا يتجاوز حجمها ٢ ميجابايت.',
