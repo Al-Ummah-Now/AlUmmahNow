@@ -25,7 +25,6 @@ export default async function NewPostPage({ params }: NewPostPageProps) {
       locale={locale}
       id={id}
       channelName={channel?.nameLocalized?.[locale] || channel?.name || ''}
-      channelHandle={channel?.handle ?? null}
     />
   );
 }

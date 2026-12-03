@@ -38,11 +38,14 @@ const ZOOM_STEP = 0.1;
  * Drag (mouse/touch/pen), mouse wheel, zoom slider and keyboard
  * (arrows move, +/- zoom, 0 resets) are supported.
  */
+/** Long side of the on-screen preview canvas, in pixels */
+const PREVIEW_MAX = 2048;
+
 export default function ImageCropDialog({ file, kind, onCancel, onApply }: ImageCropDialogProps) {
   const { t, isRTL } = useLanguage();
   const spec = CROP_SPECS[kind];
-  // Decoded pixels of the picked file. Decoding with createImageBitmap (not an
-  // object URL in an <img src>) keeps file-derived strings out of the DOM.
+  // Decoded picked image. Drawn on canvases rather than shown through an
+  // <img src>, so nothing from the file input ever becomes markup or a URL.
   const [bitmap, setBitmap] = useState<ImageBitmap | null>(null);
   const [natural, setNatural] = useState<Size | null>(null);
   const [viewport, setViewport] = useState<Size>({ width: 0, height: 0 });
@@ -53,7 +56,7 @@ export default function ImageCropDialog({ file, kind, onCancel, onApply }: Image
   // Callback-ref state: the frame mounts inside the dialog portal after this
   // component's effects first run, so measure when the element itself appears.
   const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const previewRef = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ id: number; start: Point; from: Point } | null>(null);
 
   // Decode the picked file
@@ -67,19 +70,18 @@ export default function ImageCropDialog({ file, kind, onCancel, onApply }: Image
     let cancelled = false;
     let decoded: ImageBitmap | null = null;
     createImageBitmap(file)
-      .then((bmp) => {
+      .then((b) => {
         if (cancelled) {
-          bmp.close();
+          b.close();
           return;
         }
-        decoded = bmp;
-        setBitmap(bmp);
-        setNatural({ width: bmp.width, height: bmp.height });
+        decoded = b;
+        setBitmap(b);
+        setNatural({ width: b.width, height: b.height });
       })
       .catch((error) => {
-        if (cancelled) return;
         logger.warn('[ImageCropDialog] Could not decode the picked image', { error, kind });
-        setFailed(true);
+        if (!cancelled) setFailed(true);
       });
     return () => {
       cancelled = true;
@@ -87,14 +89,15 @@ export default function ImageCropDialog({ file, kind, onCancel, onApply }: Image
     };
   }, [file, kind]);
 
-  // Paint the preview canvas at the image's natural size; CSS scales it
+  // Paint the preview (at most PREVIEW_MAX px on the long side; CSS sizes it)
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const canvas = previewRef.current;
     if (!canvas || !bitmap) return;
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
-  }, [bitmap]);
+    const ratio = Math.min(1, PREVIEW_MAX / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+    canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  }, [bitmap, frameEl]);
 
   // Track the frame size (it is responsive)
   useLayoutEffect(() => {
@@ -189,8 +192,7 @@ export default function ImageCropDialog({ file, kind, onCancel, onApply }: Image
   };
 
   const apply = async () => {
-    const img = bitmap;
-    if (!img || !natural || !file || !measured) return;
+    if (!bitmap || !natural || !file || !measured) return;
     setBusy(true);
     try {
       const { sx, sy, sw, sh } = fitAspect(sourceRect(natural, viewport, scale, offset), spec.output.width / spec.output.height);
@@ -203,7 +205,7 @@ export default function ImageCropDialog({ file, kind, onCancel, onApply }: Image
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
       if (!blob) throw new Error('Could not encode the cropped image');
       const name = `${file.name.replace(/\.[^.]+$/, '') || kind}.jpg`;
@@ -255,7 +257,7 @@ export default function ImageCropDialog({ file, kind, onCancel, onApply }: Image
           >
             {bitmap && (
               <canvas
-                ref={canvasRef}
+                ref={previewRef}
                 aria-hidden="true"
                 className="absolute left-1/2 top-1/2 max-w-none pointer-events-none"
                 style={

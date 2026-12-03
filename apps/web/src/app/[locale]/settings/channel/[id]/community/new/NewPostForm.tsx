@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation';
 import { PostType, PostVisibility, CreateCommunityPostRequest } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
 import { Button } from '@/components/ui/button';
-import ChannelSettingsBreadcrumb from '@/components/ChannelSettingsBreadcrumb';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useHumanCheck } from '@/hooks/useHumanCheck';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
@@ -32,12 +31,10 @@ import { ArrowLeft, Loader2 } from 'lucide-react';
 interface NewPostFormProps {
   locale: string;
   id: string;
-  /** Rendered on the server, so the breadcrumb starts at the channel from the first paint */
   channelName: string;
-  channelHandle: string | null;
 }
 
-export default function NewPostForm({ locale, id, channelName, channelHandle }: NewPostFormProps) {
+export default function NewPostForm({ locale, id, channelName }: NewPostFormProps) {
   const router = useRouter();
   const { t, lang } = useLanguage();
   const { ensureHuman } = useHumanCheck();
@@ -251,10 +248,7 @@ export default function NewPostForm({ locale, id, channelName, channelHandle }: 
   };
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-4 md:px-6">
-        <ChannelSettingsBreadcrumb channelId={id} channelName={channelName} channelHandle={channelHandle} locale={locale} currentPage="communityNew" />
-      </div>
+    <div className="bg-background">
       <div className="
         border-b
         bg-card
@@ -286,9 +280,9 @@ export default function NewPostForm({ locale, id, channelName, channelHandle }: 
               </Link>
             </Button>
             <ComposerAvatar src={postChannel?.avatarUrl} name={postChannelName} as="channel" testId="post-identity" />
-            <h1 className="text-lg md:text-2xl font-bold">
+            <h2 className="text-lg md:text-2xl font-bold">
               {isRTL ? 'منشور جديد' : 'New Post'}
-            </h1>
+            </h2>
           </div>
 
           {/* Drafts are not supported by the API (posts are published or scheduled), so only Publish is offered */}
