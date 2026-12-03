@@ -48,6 +48,8 @@ export interface Deps {
 	clientIds(databaseId: string, ids: string[]): Promise<Map<string, boolean>>;
 	/** The Secrets Store binding the release's config declares for this Worker, if any. */
 	declared?(entry: WorkerSecrets, name: string): Promise<{ store_id: string; secret_name: string } | null>;
+	/** A plain var the release's config sets for this Worker, if any (a client id var before the first deploy). */
+	declaredVar?(entry: WorkerSecrets, name: string): Promise<string | null>;
 }
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -57,6 +59,20 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
  * for production and stage, `<app dir>/wrangler.qa.jsonc` (top level) for QA.
  */
 export function declaredInConfig(entry: WorkerSecrets, name: string, root = ROOT): { store_id: string; secret_name: string } | null {
+	const config = releaseConfig(entry, root);
+	const list = (config?.secrets_store_secrets ?? []) as { binding: string; store_id: string; secret_name: string }[];
+	const hit = list.find((b) => b.binding === name);
+	return hit ? { store_id: hit.store_id, secret_name: hit.secret_name } : null;
+}
+
+/** Plain var `name` in the config this commit deploys (same files as declaredInConfig). */
+export function declaredVarInConfig(entry: WorkerSecrets, name: string, root = ROOT): string | null {
+	const value = (releaseConfig(entry, root)?.vars as Record<string, unknown> | undefined)?.[name];
+	return typeof value === 'string' && value ? value : null;
+}
+
+/** The env's resolved config this commit deploys for the entry's Worker, or null. */
+function releaseConfig(entry: WorkerSecrets, root: string): WranglerConfig | null {
 	const rule = APPS.find((a) => a.app === entry.app);
 	if (!rule) return null;
 	const envRule = entry.env === 'production' ? rule.production : entry.env === 'stage' ? rule.stage : { env: null };
@@ -64,9 +80,7 @@ export function declaredInConfig(entry: WorkerSecrets, name: string, root = ROOT
 	const path = entry.env === 'qa' ? `${rule.dir}/wrangler.qa.jsonc` : rule.configPath;
 	try {
 		const config = parseJsonc(readFileSync(resolve(root, path), 'utf8')) as WranglerConfig;
-		const list = (resolveEnv(config, envRule.env).config.secrets_store_secrets ?? []) as { binding: string; store_id: string; secret_name: string }[];
-		const hit = list.find((b) => b.binding === name);
-		return hit ? { store_id: hit.store_id, secret_name: hit.secret_name } : null;
+		return resolveEnv(config, envRule.env).config as WranglerConfig;
 	} catch {
 		return null;
 	}
@@ -92,6 +106,7 @@ export function liveDeps(cf: CfClient): Deps {
 			return new Map(rows.map((r) => [r.id, r.enabled === 1]));
 		},
 		declared: async (entry, name) => declaredInConfig(entry, name),
+		declaredVar: async (entry, name) => declaredVarInConfig(entry, name),
 	};
 }
 
@@ -141,8 +156,11 @@ export async function checkWorker(entry: WorkerSecrets, deps: Deps): Promise<Fin
 	const ids: { id: string; source: string }[] = [];
 	for (const v of entry.clientIdVars ?? []) {
 		const value = bindings.find((x) => x.name === v.name && x.type === 'plain_text')?.text;
+		// Not deployed yet: the id its first deploy sets must already exist in auth D1
+		const next = !value && firstDeploy ? await deps.declaredVar?.(entry, v.name) : null;
 		if (value) ids.push({ id: value, source: `var ${v.name}` });
-		else if (v.required) out.push({ ...base, ok: false, check: `client var ${v.name}`, detail: 'not set on the deployed Worker' });
+		else if (next) ids.push({ id: next, source: `var ${v.name}, set by this release` });
+		else if (v.required) out.push({ ...base, ok: false, check: `client var ${v.name}`, detail: firstDeploy ? 'not set in the config this release deploys' : 'not set on the deployed Worker' });
 	}
 	for (const id of entry.fixedClientIds ?? []) ids.push({ id, source: 'fixed in code' });
 

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { checkWorker, declaredInConfig, type Deps } from '../check-secrets.ts';
+import { checkWorker, declaredInConfig, declaredVarInConfig, type Deps } from '../check-secrets.ts';
 import type { WorkerBinding } from '../cf-api.ts';
 import { SECRETS_MANIFEST, type WorkerSecrets } from '../secrets-manifest.ts';
 import { APPS } from '../apps.ts';
@@ -132,6 +132,20 @@ describe('a worker not deployed yet', () => {
 		assert.match(fs.find((f) => f.check === 'worker exists')!.detail ?? '', /first deploy/);
 	});
 
+	it('checks a required client id var from the config its first deploy uses', async () => {
+		const withVar = (id: string | null, clients: Record<string, boolean>): Deps => ({
+			...fresh(true, [{ name: 'internal-api-key', status: 'active' }]),
+			clientIds: async (_db, ids) => new Map(ids.filter((x) => x in clients).map((x) => [x, clients[x]!])),
+			declaredVar: async (_e, name) => (name === 'AGENT_MCP_CLIENT_ID' ? id : null),
+		});
+		const gateway = { ...videos, clientIdVars: [{ name: 'AGENT_MCP_CLIENT_ID', required: true }] };
+		const ok = await checkWorker(gateway, withVar('aun-mcp-gateway', { 'aun-mcp-gateway': true }));
+		assert.deepEqual(failures(ok), []);
+		assert.match(ok.find((f) => f.check === 'client aun-mcp-gateway (var AGENT_MCP_CLIENT_ID, set by this release)')!.detail ?? '', /in production auth D1/);
+		assert.deepEqual(failures(await checkWorker(gateway, withVar('aun-mcp-gateway', {}))), ['client aun-mcp-gateway (var AGENT_MCP_CLIENT_ID, set by this release)']);
+		assert.deepEqual(failures(await checkWorker(gateway, withVar(null, {}))), ['client var AGENT_MCP_CLIENT_ID']);
+	});
+
 	it('fails when the config does not bind its secrets, or the secret is not active', async () => {
 		assert.deepEqual(failures(await checkWorker(entry, fresh(false, []))), ['worker exists']);
 		assert.deepEqual(failures(await checkWorker(entry, fresh(true, []))), ['secret INTERNAL_API_KEY']);
@@ -149,5 +163,13 @@ describe('declaredInConfig', () => {
 		const admin = SECRETS_MANIFEST.find((e) => e.app === 'admin-api' && e.env === 'production')!;
 		assert.equal(declaredInConfig(admin, 'RESEND_API_KEY', root)?.secret_name, 'RESEND_API_KEY');
 		assert.equal(declaredInConfig(admin, 'NOPE', root), null);
+	});
+
+	it('reads plain vars the same way', () => {
+		const root = fileURLToPath(new URL('../../..', import.meta.url));
+		const mcp = (env: 'production' | 'stage' | 'qa') => SECRETS_MANIFEST.find((e) => e.app === 'mcp' && e.env === env)!;
+		for (const env of ['production', 'stage', 'qa'] as const) assert.equal(declaredVarInConfig(mcp(env), 'AGENT_MCP_CLIENT_ID', root), 'aun-mcp-gateway');
+		assert.equal(declaredVarInConfig(mcp('stage'), 'MCP_RESOURCE', root), 'https://mcp.stage.alummahnow.net/mcp');
+		assert.equal(declaredVarInConfig(mcp('qa'), 'NOPE', root), null);
 	});
 });
