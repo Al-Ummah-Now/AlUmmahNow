@@ -69,7 +69,8 @@ export default function LikeButton({
     }
   };
 
-  const formatCount = (count: number) => formatCompact(lang, count);
+  // No count until someone has liked it (as YouTube): a lone zero reads as a dot in Arabic («٠»)
+  const formatCount = (count: number) => (count > 0 ? formatCompact(lang, count) : '');
 
   return (
     <button

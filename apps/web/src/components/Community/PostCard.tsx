@@ -189,8 +189,8 @@ export default function PostCard({
       </div>
 
       {/* Post Content */}
-      {/* Text in the other script starts at the page's start edge, like the rest of the card (theme/system.css) */}
-      <div className="p-4 aun-start-text">
+      {/* Text keeps its own direction and side (dir="auto"): English is left-aligned on an Arabic page too */}
+      <div className="p-4">
         {renderPostContent()}
       </div>
 
