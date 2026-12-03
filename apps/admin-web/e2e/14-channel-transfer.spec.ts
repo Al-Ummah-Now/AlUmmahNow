@@ -14,6 +14,9 @@
  * Each test transfers its own throwaway channel (created as the super admin,
  * deleted afterwards) to a creator this spec registers (run mode; outside it,
  * the seeded qa-creator). Chromium only: the tests change channel ownership.
+ *
+ * Cleanup (#2294): every channel is purged whoever owns it after the move, one failure never stops
+ * the others, and a sweep by name on every owner catches a channel whose id was never recorded.
  */
 import type { Page } from '@playwright/test';
 import { test, expect } from './support/fixtures';
@@ -27,9 +30,17 @@ import { expectDirection, expectNoAxeViolations, setPreferences } from './suppor
 /** A value inside a sentence is isolated, in either language */
 const iso = (value: string) => `\u2068${value}\u2069`;
 
+/** The fields cleanUp reads from an admin channel list page */
+interface ChannelPage { items: Array<{ id: string; name: string; isDeleted?: boolean }> }
+
 interface SearchItem { id: string; displayName: string; userName: string | null; email: string | null }
 
 const created: string[] = [];
+/** Everyone who owns one of this spec's channels at some point: the super admin, the receiver, TRANSFER-06's previous owner */
+const owners = new Set<string>();
+/** The name every channel of this run starts with */
+const NAME_PREFIX = `E2E transfer `;
+const ofThisRun = (name: string) => name.startsWith(NAME_PREFIX) && name.includes(` ${RUN_TAG} `);
 let creator: SearchItem;
 /** The creator's own session, for what they see after a move (run mode only) */
 let creatorAccount: Account | undefined;
@@ -51,13 +62,41 @@ async function createChannel(label: string, token = superToken()): Promise<{ id:
   const res = await fetch(`${VIDEOS_API_URL}/api/channels`, {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ name: `E2E transfer ${label} ${RUN_TAG} ${Date.now().toString(36)}`, description: `[e2e-admin] channel transfer ${RUN_TAG}`, isMain: false }),
+    body: JSON.stringify({ name: `${NAME_PREFIX}${label} ${RUN_TAG} ${Date.now().toString(36)}`, description: `[e2e-admin] channel transfer ${RUN_TAG}`, isMain: false }),
   });
-  const body = (await res.json()) as { result?: { channel?: { id: string; handle?: string } } };
+  const body = (await res.json().catch(() => ({}))) as { result?: { channel?: { id: string; handle?: string } } };
   const channel = body.result?.channel;
+  // Recorded before any check: a channel that exists is always cleaned up
+  if (channel?.id) created.push(channel.id);
   if (!res.ok || !channel?.id) throw new Error(`channel create -> ${res.status}`);
-  created.push(channel.id);
   return { id: channel.id, handle: channel.handle ?? null };
+}
+
+/**
+ * Purges every channel this spec created, whoever owns it after the move, then sweeps each owner's
+ * channels for this run's names (a create that answered badly, a run cut short). Every channel is
+ * tried; the failures are reported together at the end.
+ */
+async function cleanUp(): Promise<void> {
+  const failures: string[] = [];
+  const purge = async (id: string) => {
+    try {
+      await purgeChannel(id, superToken());
+    } catch (error) {
+      failures.push(`${id}: ${(error as Error).message}`);
+    }
+  };
+  const ids = new Set(created.splice(0));
+  for (const id of ids) await purge(id);
+  for (const ownerId of owners) {
+    const { status, body } = await adminApi<ChannelPage>(`/api/content/channels?ownerId=${encodeURIComponent(ownerId)}&pageSize=100&noTotal=1`, { token: superToken() });
+    if (status !== 200) {
+      failures.push(`listing ${ownerId}'s channels -> ${status}`);
+      continue;
+    }
+    for (const row of body.result?.items ?? []) if (!ids.has(row.id) && !row.isDeleted && ofThisRun(row.name)) await purge(row.id);
+  }
+  if (failures.length) throw new Error(`channel transfer cleanup could not remove ${failures.length}: ${failures.join('; ')}`);
 }
 
 const picker = (page: Page) => page.getByTestId('channel-transfer-owner-input');
@@ -88,6 +127,8 @@ test.describe('channel transfer', () => {
     const probe = await adminApi<{ items: SearchItem[] }>(`/api/content/users/search?q=${encodeURIComponent(accounts.superadmin.email)}`, { token: superToken() });
     test.skip(probe.status === 404, 'admin-api on QA does not have the transfer user search yet');
     expect(probe.status, 'the super admin may search users').toBe(200);
+    const superadmin = probe.body.result?.items.find((u) => u.email === accounts.superadmin.email);
+    if (superadmin) owners.add(superadmin.id);
     // The new owner: this job's own creator (run mode), else the seeded QA creator
     const runCreator = RUN_ID ? await createRunUser(browser, 'creator', `E2E Creator ${RUN_TAG} ${Date.now().toString(36)}`) : undefined;
     creatorAccount = runCreator?.account;
@@ -102,6 +143,7 @@ test.describe('channel transfer', () => {
       }, { timeout: RUN_ID ? 90_000 : 10_000, intervals: [2_000, 5_000] })
       .toBe(true);
     creator = found!;
+    owners.add(creator.id);
     // A move needs room in the receiver's tier (AUN-CHANNEL-CLAIM CC-D12): this run's own creator gets
     // Unlimited for the channels these tests move to it (never the shared seeded account)
     if (RUN_ID) {
@@ -111,7 +153,7 @@ test.describe('channel transfer', () => {
   });
 
   test.afterAll(async () => {
-    for (const id of created.splice(0)) await purgeChannel(id, superToken());
+    await cleanUp();
   });
 
   test('TRANSFER-01 the picker finds users by email, name and @handle, never the current owner', async ({ page }) => {
@@ -257,6 +299,7 @@ test.describe('channel transfer', () => {
     test.setTimeout(240_000);
     // A previous owner with no site role: a super admin's own access would hide the refusal
     const previous = await createRunUser(browser, 'previous', `E2E Previous ${RUN_TAG} ${Date.now().toString(36)}`);
+    owners.add(previous.id);
     const tier = await adminApi(`/api/content/users/${encodeURIComponent(previous.id)}/creator-tier`, { method: 'PUT', token: superToken(), body: JSON.stringify({ tierId: 'unlimited', source: 'admin', quiet: true }) });
     expect(tier.status).toBe(200);
     const tokens = { previous: await getAccessToken(previous.account), creator: await getAccessToken(creatorAccount!) };
@@ -302,7 +345,7 @@ test.describe('channel transfer permissions', () => {
   test.use({ storageState: storageStatePath('admin') });
 
   test.afterAll(async () => {
-    for (const id of created.splice(0)) await purgeChannel(id, superToken());
+    await cleanUp();
   });
 
   test('TRANSFER-05 an admin who is not a super admin sees no transfer section', async ({ page }, testInfo) => {
