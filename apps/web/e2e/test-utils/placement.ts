@@ -193,6 +193,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/release/channel-roles.spec.ts': { placement: 'local', reason: 'channel roles: invite, accept, act, change, remove, two users' },
   'apps/web/e2e/release/channel-shorts.spec.ts': { placement: 'local', reason: 'API lists seeded Short on channel Shorts tab' },
   'apps/web/e2e/release/chapters.player.spec.ts': { placement: 'local', reason: 'chapter bar navigation on seeded video with chapters' },
+  'apps/web/e2e/release/agent-mcp.spec.ts': { placement: 'deployed', reason: 'cross-app: an agent signs in at the deployed Auth (aun-cli, consent), calls the deployed MCP gateway, which exchanges the token at Auth and calls api-videos; sign-out everywhere then refuses the call' },
   'apps/web/e2e/release/about.spec.ts': { placement: 'deployed', reason: 'cross-app: the About page comes from the deployed CMS (AlUmmahNowCMS migration 0021), canonical to the deployed www' },
   'apps/web/e2e/release/community-guidelines.spec.ts': { placement: 'local', reason: 'static page render en/ar' },
   'apps/web/e2e/release/static-pages-glass.spec.ts': { placement: 'local', reason: 'static info pages (guidelines, privacy, help, contact) en/ar: frosted-glass section boxes, glow, text AA in every theme' },
