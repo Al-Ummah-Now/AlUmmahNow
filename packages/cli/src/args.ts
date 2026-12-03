@@ -30,6 +30,8 @@ export const SWITCHES = new Set([
 	'notify',
 	'no-chat',
 	'all-failed',
+	'replace',
+	'replace-upload',
 ]);
 
 /** Flags that may be given more than once (each value kept). */

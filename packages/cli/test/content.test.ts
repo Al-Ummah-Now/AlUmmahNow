@@ -170,3 +170,37 @@ describe('aun videos (group C)', () => {
 		assert.match(io.stderr.join('\n'), /aun auth login --scope "videos:read videos:write videos:publish videos:delete/);
 	});
 });
+
+describe('aun captions and channels quran (group D)', () => {
+	it('uploads a caption file as multipart with its language; refuses other file types', async () => {
+		const b = backend();
+		const io = await signedIn(b.route);
+		const file = join(tempDir(), 'ar.vtt');
+		writeFileSync(file, 'WEBVTT\n\n00:00.000 --> 00:02.000\nبسم الله\n');
+		assert.equal(await run(io, 'captions', 'upload', 'v1', file, '--language', 'ar', '--default'), 0);
+		const up = b.find('POST', '/api/v1/videos/v1/subtitles')[0]!;
+		assert.match(up.body, /name="subtitle"; filename="ar\.vtt"/);
+		assert.match(up.body, /name="language"\r\n\r\nar/);
+		const txt = join(tempDir(), 'notes.txt');
+		writeFileSync(txt, 'x');
+		assert.equal(await run(io, 'captions', 'upload', 'v1', txt, '--language', 'ar'), 2);
+	});
+
+	it('publishes a draft at the version it reads; translate sends from and to', async () => {
+		const b = backend({ 'GET /api/v1/videos/v1/captions/drafts/en': () => json({ success: true, data: { language: 'en', version: 7, cues: [] } }) });
+		const io = await signedIn(b.route);
+		assert.equal(await run(io, 'captions', 'draft', 'publish', 'v1', '--language', 'en'), 0);
+		assert.deepEqual(JSON.parse(b.find('POST', '/api/v1/videos/v1/captions/drafts/en/publish')[0]!.body), { baseVersion: 7 });
+		assert.equal(await run(io, 'captions', 'translate', 'v1', '--from', 'ar', '--to', 'en,ur'), 0, io.stderr.join('\n'));
+		assert.deepEqual(JSON.parse(b.find('POST', '/api/v1/videos/v1/captions/translations')[0]!.body), { sourceLanguage: 'ar', languages: ['en', 'ur'] });
+	});
+
+	it('sets the channel’s Quran translation and viewer titles', async () => {
+		const b = backend();
+		const io = await signedIn(b.route);
+		assert.equal(await run(io, 'channels', 'quran', 'set', '--language', 'en', '--translation', '20'), 0);
+		assert.deepEqual(JSON.parse(b.find('PUT', '/api/v1/channels/ch1/quran-translations/en')[0]!.body), { id: 20 });
+		assert.equal(await run(io, 'channels', 'quran', 'viewer-titles', 'off'), 0);
+		assert.deepEqual(JSON.parse(b.find('PUT', '/api/v1/channels/ch1/translation-settings')[0]!.body), { viewerTitles: false });
+	});
+});

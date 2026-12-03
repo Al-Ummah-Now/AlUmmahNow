@@ -101,6 +101,15 @@ const EN = {
 	resubmitted: 'Video {id} was sent for review again.',
 	notes_exported: 'Notes saved to {file}.',
 	scope_hint: 'Your sign-in doesn’t allow this. Sign in again and allow it: aun auth login{flags} --scope "{scopes}"',
+	saved_to: 'Saved to {file}.',
+	col_language: 'Language',
+	default_track: 'default',
+	no_captions: 'No captions yet.',
+	captions_bad_file: 'Cannot use {file} as captions: use an .srt, .vtt or .sbv file of 1 MB at most.',
+	captions_added: 'Captions in {language} added to video {id}.',
+	captions_no_draft: 'There is no {language} draft to publish.',
+	captions_published: 'The {language} captions of video {id} are published.',
+	caption_job_started: 'Started. Follow it with: aun captions list {id}',
 	help: `aun: Al Ummah Now Studio from your terminal or an AI agent.
 
 Sign-in
@@ -154,6 +163,18 @@ Videos
   aun videos restore <videoId>
   aun videos reprocess <videoId> | --all-failed
   aun videos review appeal <videoId> --message <why> | resubmit <videoId>
+
+Captions
+  aun captions list <videoId>
+  aun captions download <videoId> --language <l> [--format vtt|srt] [--draft] [--out <file>]
+  aun captions upload <videoId> <file.srt|.vtt|.sbv> --language <l> [--label <t>] [--default]
+  aun captions default|remove <videoId> --language <l>
+  aun captions draft get|publish|discard <videoId> --language <l> [--replace-upload]
+  aun captions transcribe <videoId> --language <l> [--replace]
+  aun captions translate <videoId> --from <l> --to <l,l> [--replace] | cancel <videoId> <jobId>
+  aun captions titles status|suggest|dismiss <videoId> | apply <videoId> --title-ar <t> --title-en <t> [--expected <t>]
+  aun channels quran get | catalog [--language <l>] | set --language <l> --translation <id> | reset --language <l>
+  aun channels quran viewer-titles on|off
 
 Notes
   aun notes list [--video <id>] | add <videoId> --at <time> --text <t> | update <noteId> --at <time> --text <t>
@@ -271,6 +292,15 @@ const AR: Record<CopyKey, string> = {
 	resubmitted: 'أُرسل المرئي {id} للمراجعة مرة أخرى.',
 	notes_exported: 'حُفظت الملاحظات في {file}.',
 	scope_hint: 'تسجيل دخولك لا يسمح بهذا. سجّل الدخول مرة أخرى واسمح به: aun auth login{flags} --scope "{scopes}"',
+	saved_to: 'حُفظ في {file}.',
+	col_language: 'اللغة',
+	default_track: 'افتراضي',
+	no_captions: 'لا توجد ترجمات بعد.',
+	captions_bad_file: 'تعذّر استخدام {file} ملفَّ ترجمة: استخدم ملف ‎.srt أو ‎.vtt أو ‎.sbv لا يتجاوز ١ ميجابايت.',
+	captions_added: 'أُضيفت الترجمة بلغة {language} إلى المرئي {id}.',
+	captions_no_draft: 'لا توجد مسودة بلغة {language} لنشرها.',
+	captions_published: 'نُشرت ترجمة المرئي {id} بلغة {language}.',
+	caption_job_started: 'بدأت المهمة. تابعها بالأمر: aun captions list {id}',
 	help: `aun: استوديو الأمة الآن من الطرفية أو من وكيل ذكاء اصطناعي.
 
 تسجيل الدخول
@@ -324,6 +354,18 @@ const AR: Record<CopyKey, string> = {
   aun videos restore <معرّف-المرئي>
   aun videos reprocess <معرّف-المرئي> | --all-failed
   aun videos review appeal <معرّف-المرئي> --message <السبب> | resubmit <معرّف-المرئي>
+
+الترجمات
+  aun captions list <معرّف-المرئي>
+  aun captions download <معرّف-المرئي> --language <اللغة> [--format vtt|srt] [--draft] [--out <الملف>]
+  aun captions upload <معرّف-المرئي> <ملف .srt أو .vtt أو .sbv> --language <اللغة> [--label <نص>] [--default]
+  aun captions default|remove <معرّف-المرئي> --language <اللغة>
+  aun captions draft get|publish|discard <معرّف-المرئي> --language <اللغة> [--replace-upload]
+  aun captions transcribe <معرّف-المرئي> --language <اللغة> [--replace]
+  aun captions translate <معرّف-المرئي> --from <اللغة> --to <لغة,لغة> [--replace] | cancel <معرّف-المرئي> <معرّف-المهمة>
+  aun captions titles status|suggest|dismiss <معرّف-المرئي> | apply <معرّف-المرئي> --title-ar <نص> --title-en <نص> [--expected <نص>]
+  aun channels quran get | catalog [--language <اللغة>] | set --language <اللغة> --translation <المعرّف> | reset --language <اللغة>
+  aun channels quran viewer-titles on|off
 
 الملاحظات
   aun notes list [--video <المعرّف>] | add <معرّف-المرئي> --at <الوقت> --text <نص> | update <معرّف-الملاحظة> --at <الوقت> --text <نص>

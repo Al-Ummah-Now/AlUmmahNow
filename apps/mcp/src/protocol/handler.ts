@@ -48,7 +48,8 @@ const UNVERSIONED_DEFAULT = '2025-03-26';
 const META_VERSION = 'io.modelcontextprotocol/protocolVersion';
 const META_CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities';
 const META_SERVER_INFO = 'io.modelcontextprotocol/serverInfo';
-const MAX_BODY_BYTES = 1024 * 1024;
+/** Room for a 1 MB caption file (aun_upload_captions) as JSON-escaped text */
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 const SERVER_INFO = { name: SERVER_NAME, title: 'Al Ummah Now', version: SERVER_VERSION };
 
