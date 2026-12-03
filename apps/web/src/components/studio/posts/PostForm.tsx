@@ -89,7 +89,6 @@ export default function PostForm({ locale, channelId, post }: PostFormProps) {
   );
   // Media in an existing image, GIF or cards post is kept as it is (CONTENT_LOCKED)
   const [imageCaption, setImageCaption] = useState(post && CONTENT_LOCKED.has(post.type) ? post.content ?? '' : '');
-  const [cards, setCards] = useState<CardsFormData>(emptyCards);
   const [link, setLink] = useState<LinkFormData>(() =>
     post?.link
       ? { url: post.link.url, title: post.link.title ?? '', description: post.link.description ?? '', siteName: post.link.siteName ?? '', image: post.link.image ?? null, comment: post.content ?? '' }
@@ -443,7 +442,7 @@ export default function PostForm({ locale, channelId, post }: PostFormProps) {
                         <option value="en">English</option><option value="ar">العربية</option>
                       </select>
                     </label>
-                    <DesignedCardForm channelId={id} locale={postLocale} onPublished={() => router.push(`/${locale}/settings/channel/${id}/community`)} />
+                    <DesignedCardForm channelId={id} locale={postLocale} onPublished={() => router.push(postsHref)} />
                   </>
                 )}
 
