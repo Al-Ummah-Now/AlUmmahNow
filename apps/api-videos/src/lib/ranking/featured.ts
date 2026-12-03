@@ -47,6 +47,7 @@ import {
 import { logger } from '../logger';
 import { subscribedChannelIds } from '../subscription-store';
 import { railPage, type RailEntry } from './serve';
+import { withChannelNames } from '../channelNames';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -248,14 +249,44 @@ async function rankedCandidates(env: FeaturedEnv, language: 'en' | 'ar', now: nu
 	return entries;
 }
 
+/** How many of the newest indexed videos the last resort reads when the 'new' rail has none */
+const NEWEST_INDEX_CANDIDATES = 24;
+
+const isLandscape = (v: VideoObject): boolean => {
+	const s = v as VideoObject & { width?: number | null; height?: number | null };
+	return !isShortOrFlag(v as never) && !(s.width && s.height && s.height >= s.width);
+};
+
 async function newestFallback(env: FeaturedEnv, language: 'en' | 'ar', never: ReadonlySet<string>): Promise<VideoObject | null> {
 	const page = await railPage(env as never, { rail: 'new', scope: `lang:${language}`, limit: 24 }).catch(() => null);
 	const videos = (page?.entries ?? []).map((e) => e.video).filter((v) => isVideoPubliclyVisible(v as never) && !never.has(v.id));
-	const landscape = videos.find((v) => {
-		const s = v as VideoObject & { width?: number | null; height?: number | null };
-		return !isShortOrFlag(v as never) && !(s.width && s.height && s.height >= s.width);
-	});
-	return landscape ?? videos[0] ?? null;
+	const picked = videos.find(isLandscape) ?? videos[0];
+	if (picked) return picked;
+	// No 'new' rail yet (a new environment before its first ranking run) or nothing on it: today's rule,
+	// read from the search index, so the top of the page is never empty while any public video exists.
+	return newestIndexed(env, language, never);
+}
+
+/** The newest public landscape video in the search index, the viewer's language first. */
+async function newestIndexed(env: FeaturedEnv, language: 'en' | 'ar', never: ReadonlySet<string>): Promise<VideoObject | null> {
+	const db = env.SEARCH_DB as Db | undefined;
+	if (!db) return null;
+	let ids: string[];
+	try {
+		const { results = [] } = await db
+			.prepare('SELECT id FROM search_videos WHERE visible = 1 AND is_short = 0 AND is_live = 0 ORDER BY (language = ?) DESC, created_at DESC LIMIT ?')
+			.bind(language, NEWEST_INDEX_CANDIDATES)
+			.all<{ id: string }>();
+		ids = results.map((r) => r.id).filter((id) => !never.has(id));
+	} catch (error) {
+		logger.warn('[Featured] Newest indexed read failed', { error: error instanceof Error ? error.message : String(error) });
+		return null;
+	}
+	const videos = (await Promise.all(ids.map((id) => readPublicVideo(env, id)))).filter((v): v is VideoObject => !!v);
+	const picked = videos.find(isLandscape) ?? null;
+	if (!picked) return null;
+	const [named] = (await withChannelNames(env.channels, [picked])) as VideoObject[];
+	return named ?? picked;
 }
 
 async function readPublicVideo(env: FeaturedEnv, id: string): Promise<VideoObject | null> {
