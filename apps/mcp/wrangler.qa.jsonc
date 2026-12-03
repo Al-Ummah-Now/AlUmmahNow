@@ -17,6 +17,7 @@
 		{ "binding": "IDEMPOTENCY_KV", "id": "ec72db84d6314c19afc554c37fe0a611" }
 	],
 	"secrets_store_secrets": [
+		{ "binding": "INTERNAL_API_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "internal-api-key-qa" },
 		{ "binding": "AGENT_MCP_CLIENT_SECRET", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "mcp-gateway-client-secret-qa" },
 		{ "binding": "MCP_STATE_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "mcp-state-key-qa" }
 	],

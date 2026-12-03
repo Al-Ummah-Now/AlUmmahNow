@@ -162,6 +162,23 @@ export const SECRETS_MANIFEST: WorkerSecrets[] = [
 	...envs('short-links', 'al-ummah-now-short-links-qa', {
 		required: [{ ...INTERNAL_API_KEY, purpose: 'Secrets Store internal-api-key[-qa|-stage]; X-API-Key of error reports to admin-api /internal/errors' }],
 	}),
+	// Agent connector (apps/mcp, wiki AUN-AGENTS): the token exchange at Auth, signed follow-up state, Errors page items
+	...envs('mcp', 'al-ummah-now-mcp-qa', {
+		required: [
+			{ ...INTERNAL_API_KEY, purpose: 'Secrets Store internal-api-key[-qa|-stage]; X-API-Key of error reports to admin-api /internal/errors' },
+			{
+				name: 'MCP_STATE_KEY',
+				purpose: 'Secrets Store mcp-state-key[-qa|-stage]; HMAC key of input_required requestState (GENERATED_SECRETS, "Provision generated secrets" workflow)',
+			},
+			{
+				name: 'AGENT_MCP_CLIENT_SECRET',
+				createdOnDeploy: true,
+				purpose:
+					"Secrets Store mcp-gateway-client-secret[-qa|-stage]; client secret of AGENT_MCP_CLIENT_ID (aun-mcp-gateway, token exchange at Auth). Created by ensure-resources.ts as the placeholder `unset` (exchanges refused) until AlUmmahNowAuth scripts/release/rotate-client-secret.ts --store-secret writes it",
+			},
+		],
+		clientIdVars: [{ name: 'AGENT_MCP_CLIENT_ID', required: true }],
+	}),
 	// Platform analytics collector (docs/admin/LIVE_OPS.md): Cloudflare GraphQL reads, Errors page items
 	...envs('cost-monitor', 'al-ummah-cost-monitor-qa', {
 		required: [
