@@ -65,7 +65,7 @@ const JUNK_COMMENT = /^(ws probe \d+|release live comment \d+|E2E Temp\b.*)$/s;
 /** Channel names the E2E and release suites give the channels of their throwaway accounts. */
 const TEST_CHANNEL_NAME = /^(E2E |Release |Probe ch$|#\d+ chunks |Mobile Edit \d+$)/;
 /** Throwaway channel prefixes the specs themselves create (apps/web/e2e/seed/seed-users.ts). */
-export const DISPOSABLE_CHANNEL_PREFIXES: readonly string[] = ['E2E Temp Channel', 'قناة اختبار'];
+export const DISPOSABLE_CHANNEL_PREFIXES: readonly string[] = ['E2E Temp Channel', 'قناة اختبار', 'E2E transfer '];
 
 const SEED_EMAILS: ReadonlySet<string> = new Set(SEED_ACCOUNTS.map((a) => a.email.toLowerCase()));
 const SEED_VIDEO_TITLES: ReadonlySet<string> = new Set(SEED_CHANNELS.flatMap((c) => c.videos.map((v) => v.title)));
@@ -185,7 +185,11 @@ export function classifyChannel(channel: ChannelLike): Verdict {
 export function channelVerdict(channel: { id: string; isMain?: boolean; markers: readonly NameMarker[] }, kind: AccountKind): Verdict {
 	const is = (marker: NameMarker) => channel.markers.includes(marker);
 	if (THEME_DEMO.channelIds.has(channel.id) || kind === 'demo') return { action: 'keep', reason: 'theme-demo channel' };
-	if (kind === 'seed') return { action: 'keep', reason: is('seed') ? 'QA seed fixture' : 'owned by a QA seed account' };
+	if (kind === 'seed') {
+		// A spec's throwaway channel moved onto a seed account (the admin transfer spec gives qa-creator its channels outside run mode, #2294)
+		if (is('disposable') && !is('seed') && !channel.isMain) return { action: 'delete', reason: 'throwaway channel a spec left on a QA seed account' };
+		return { action: 'keep', reason: is('seed') ? 'QA seed fixture' : 'owned by a QA seed account' };
+	}
 	if (kind === 'other' || kind === 'unknown') return { action: 'keep', reason: `owned by a ${kind === 'other' ? 'non-test' : 'unidentified'} account` };
 	if (is('disposable') && !channel.isMain) {
 		return { action: 'delete', reason: 'throwaway channel a spec created and did not remove' };

@@ -150,6 +150,13 @@ describe('classifyChannel', () => {
 		assert.equal(classifyChannel({ id: 'c', name: 'E2E Single Channel' }).action, 'keep');
 	});
 
+	it('deletes a throwaway channel a spec left on a seed account, never its fixtures or main channel (#2294)', () => {
+		assert.equal(classifyChannel(ch(EMAILS.seed, 'E2E transfer keys mwc57f2q', false)).action, 'delete');
+		assert.equal(classifyChannel(ch(EMAILS.seed, 'E2E Temp Channel x', false)).action, 'delete');
+		assert.equal(classifyChannel(ch(EMAILS.seed, 'E2E transfer keys mwc57f2q', true)).action, 'keep');
+		assert.equal(classifyChannel(ch(EMAILS.seed, 'QA Nasheeds', false)).action, 'keep');
+	});
+
 	it('deletes the channels of retired throwaway accounts', () => {
 		for (const [e, n] of [
 			[EMAILS.oldRun, 'E2E Multi Channel Two'],
@@ -166,6 +173,8 @@ describe('classifyChannel', () => {
 		assert.equal(classifyChannel(ch(EMAILS.pinned, 'E2E Temp Channel abc', false)).action, 'delete');
 		assert.equal(classifyChannel(ch(EMAILS.pinned, 'قناة اختبار 1', false)).action, 'delete');
 		assert.equal(classifyChannel(ch(EMAILS.pinned, 'E2E Temp Channel abc', true)).action, 'keep');
+		// The admin channel-transfer spec's channels (#2294)
+		assert.equal(classifyChannel(ch(EMAILS.pinned, 'E2E transfer keys e2e-123 mwc57f2q', false)).action, 'delete');
 	});
 
 	it('is unsure about throwaway channels with a realistic name', () => {
