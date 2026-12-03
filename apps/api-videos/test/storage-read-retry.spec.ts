@@ -3,10 +3,11 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { withStorageRetry } from '@al-ummah/shared-types';
+import { VIDEO_REVIEW_QUEUE_KEY, withStorageRetry, writeReviewQueueMinutes } from '@al-ummah/shared-types';
 import R2Repository from '../src/lib/r2Repo';
-import { publishDuePosts } from '../src/lib/scheduled-posts';
+import { publishDuePosts, scheduleMarkerKey } from '../src/lib/scheduled-posts';
 import { HEALTH_KEY, readHealth } from '../src/lib/media/health';
+import { clearMediaSettingsCache, readMediaSettings, SETTINGS_KEY, updateMediaSettings } from '../src/lib/media/settings';
 import { MemoryBucket } from './helpers';
 
 type Op = 'get' | 'put' | 'list' | 'delete';
@@ -72,6 +73,76 @@ describe('the other reads', () => {
 		const f = flaky('list', 2, {});
 		assert.deepEqual(await publishDuePosts({ community_posts: f.bucket } as never), { published: 0, dropped: 0 });
 		assert.equal(f.state.calls, 3);
+	});
+
+	it('keeps due posts for the next tick when all list attempts fail', async () => {
+		const at = '2026-11-13T10:00:00.000Z';
+		const f = flaky('list', 3, {
+			[scheduleMarkerKey(at, 'c1', 'p1')!]: {},
+			'posts/c1/p1.json': { id: 'p1', channelId: 'c1', userId: 'u1', status: 'scheduled', scheduledAt: at },
+		});
+		assert.deepEqual(await publishDuePosts({ community_posts: f.bucket }, new Date(at)), { published: 0, dropped: 0 });
+		assert.equal(f.state.calls, 3);
+		assert.deepEqual(await publishDuePosts({ community_posts: f.bucket }, new Date(at)), { published: 1, dropped: 0 });
+		assert.equal(f.state.calls, 4);
+	});
+
+	it('caches fallback provider settings for five seconds after exhausted retries', async (t) => {
+		t.mock.timers.enable({ apis: ['Date'] });
+		clearMediaSettingsCache();
+		t.after(clearMediaSettingsCache);
+		const f = flaky('get', 3, { [SETTINGS_KEY]: { mode: 'bunny' } });
+		const bucket: R2Bucket = f.bucket;
+		const env = { global_settings: bucket };
+		assert.deepEqual((await readMediaSettings(env)).playback.order, ['bunny']);
+		assert.equal(f.state.calls, 3);
+		await bucket.put(SETTINGS_KEY, JSON.stringify({ mode: 'r2' }));
+		t.mock.timers.tick(4_999);
+		assert.deepEqual((await readMediaSettings(env)).playback.order, ['bunny']);
+		assert.equal(f.state.calls, 3);
+		t.mock.timers.tick(1);
+		assert.deepEqual((await readMediaSettings(env)).playback.order, ['r2', 'bunny']);
+		t.mock.timers.tick(29_999);
+		assert.deepEqual((await readMediaSettings(env)).playback.order, ['r2', 'bunny']);
+		assert.equal(f.state.calls, 4);
+	});
+
+	it('refuses to save settings merged into a fallback after an exhausted fresh read', async (t) => {
+		clearMediaSettingsCache();
+		t.after(clearMediaSettingsCache);
+		const original = { mode: 'r2', assign: 'view' };
+		const f = flaky('get', 3, { [SETTINGS_KEY]: original });
+		const bucket: R2Bucket = f.bucket;
+		await assert.rejects(updateMediaSettings({ global_settings: bucket }, { ingest: ['bunny'] }, 'admin'), {
+			name: 'TransientStorageError',
+		});
+		assert.equal(f.state.calls, 3);
+		assert.deepEqual(await (await bucket.get(SETTINGS_KEY))?.json(), original);
+	});
+
+	it('caches defaults for the regular TTL on non-transient reads but throws on fresh reads', async (t) => {
+		t.mock.timers.enable({ apis: ['Date'] });
+		clearMediaSettingsCache();
+		t.after(clearMediaSettingsCache);
+		const f = flaky('get', 2, { [SETTINGS_KEY]: { mode: 'r2' } }, 'The specified bucket does not exist. (10006)');
+		const env = { global_settings: f.bucket };
+		assert.deepEqual((await readMediaSettings(env)).playback.order, ['bunny']);
+		await assert.rejects(readMediaSettings(env, true), /10006/);
+		t.mock.timers.tick(29_999);
+		assert.deepEqual((await readMediaSettings(env)).playback.order, ['bunny']);
+		assert.equal(f.state.calls, 2);
+		t.mock.timers.tick(1);
+		assert.deepEqual((await readMediaSettings(env)).playback.order, ['r2', 'bunny']);
+		assert.equal(f.state.calls, 3);
+	});
+
+	it('retries the idempotent review queue snapshot write', async () => {
+		const now = new Date('2026-12-03T06:00:00.000Z');
+		const f = flaky('put', 2, {});
+		await writeReviewQueueMinutes(f.bucket, 12, now);
+		assert.equal(f.state.calls, 3);
+		const bucket: R2Bucket = f.bucket;
+		assert.deepEqual(await (await bucket.get(VIDEO_REVIEW_QUEUE_KEY))?.json(), { queueMinutes: 12, at: now.toISOString() });
 	});
 
 	it('provider health reads again, and is null when storage stays down', async () => {

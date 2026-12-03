@@ -11,6 +11,8 @@
  * Everything here is pure: no Workers runtime.
  */
 
+import { withStorageRetry } from './storage-retry';
+
 // ---------------------------------------------------------------------------
 // State on the video record
 // ---------------------------------------------------------------------------
@@ -579,7 +581,8 @@ export async function readReviewQueueMinutes(bucket: ReviewSettingsBucket | unde
 }
 
 export async function writeReviewQueueMinutes(bucket: ReviewSettingsBucket, queueMinutes: number | null, now = new Date()): Promise<void> {
-  await bucket.put(VIDEO_REVIEW_QUEUE_KEY, JSON.stringify({ queueMinutes, at: now.toISOString() }), { httpMetadata: { contentType: 'application/json' } });
+  const snapshot = JSON.stringify({ queueMinutes, at: now.toISOString() });
+  await withStorageRetry('put', () => bucket.put(VIDEO_REVIEW_QUEUE_KEY, snapshot, { httpMetadata: { contentType: 'application/json' } }));
   queueCache = null;
 }
 
