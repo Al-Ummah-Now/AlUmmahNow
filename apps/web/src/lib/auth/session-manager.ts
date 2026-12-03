@@ -265,9 +265,9 @@ export class SessionManager {
   /**
    * Removes the accounts whose token is revoked in any generation (signed out
    * here, in another app, or ended by Auth) from `data`. When the active one
-   * goes, the next active account is one known to be live; an account whose
-   * revocation cannot be checked stays stored but is not made active, and with
-   * no live account none is. Returns the removed user ids.
+   * goes, the next active account is one known to be live and not waiting
+   * for a new sign-in; an account whose revocation cannot be checked stays
+   * stored but is not made active, and with no usable account none is. Returns the removed user ids.
    */
   private static async dropRevokedAccounts(data: SessionData, others: Map<string, string> = new Map()): Promise<string[]> {
     const entries = Object.entries(data.accounts).filter(([, account]) => account);
@@ -281,7 +281,10 @@ export class SessionManager {
       forgetRotations(userId);
     }
     if (dropped.length > 0 && !ownAccount(data.accounts, data.activeUserId)) {
-      const next = entries.find(([userId], i) => statuses[i] === 'live' && ownAccount(data.accounts, userId))?.[0];
+      // Not revoked is not enough: an account waiting for a new sign-in is
+      // unusable, and making it active showed the user as signed out
+      const next = entries.find(([userId], i) => statuses[i] === 'live' && ownAccount(data.accounts, userId)
+        && !ownAccount(data.accounts, userId)?.needsSignIn)?.[0];
       data.activeUserId = next ?? '';
       data.activeChannelId = next ? data.accounts[next].activeChannelId : null;
     }
@@ -331,7 +334,13 @@ export class SessionManager {
       .map(([userId, account]) => [userId, account.accessToken]));
 
     // Never write an older token pair over a newer one: the cookie may have
-    // been rewritten (e.g. by a token refresh) since `data` was read
+    // been rewritten (e.g. by a token refresh) since `data` was read. Except
+    // for an account this request signed in: its new pair always wins, even
+    // over an old one with the same iat and a later expiry (that pair may be
+    // the signed-out one, and the revocation check below would then drop the
+    // account the user just signed in to).
+    const signedIn = (data as TrackedSession)[SIGNED_IN];
+    if (stored?.accounts && signedIn) for (const userId of signedIn) delete stored.accounts[userId];
     mergeSessionTokens(stored, data);
     applyKnownRotations(data);
 
