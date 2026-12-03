@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { compactShardPrefix, gzipText, putLakeObject, readLakeLines, readLakeObject, LAKE_SCHEMA_VERSION, type LakeBucket, type LakeEvent } from '@al-ummah/shared-types/analytics-lake';
+import { compactShardPrefix, gzipText, putLakeObject, readLakeLines, readLakeObject, LAKE_EVENT_FIELDS, LAKE_SCHEMA_VERSION, type LakeBucket, type LakeEvent } from '@al-ummah/shared-types/analytics-lake';
 import {
 	aggregateEvents,
 	aggregateShardStep,
@@ -425,20 +425,32 @@ describe('analytics lake rebuild', () => {
 			const kept = new TextDecoder().decode(copy!);
 			assert.ok(!kept.toLowerCase().includes(secret), 'no viewer key at any depth, in no case');
 			assert.ok(!kept.includes('viewer 0') && !kept.includes('"ok"') && !kept.includes('not json') && !kept.includes('e7') && !kept.includes('not a day'), 'and no value at all');
-			// Every name and string in the diagnostic, compared whole: none is a field name from outside the schema
-			const strings: string[] = [];
-			const collect = (value: unknown): void => {
-				if (typeof value === 'string') strings.push(value);
-				else if (Array.isArray(value)) value.forEach(collect);
-				else if (value && typeof value === 'object')
+			// Allowlist: every name and every value in the diagnostic is a fixed diagnostic key, a lake
+			// schema field, an error kind, a type (with a length) or a whole number; the only free text is
+			// the object's own key, at the top. Any input text surviving, whole or in part, fails here.
+			const structural = new Set(['key', 'size', 'lines', 'more', 'line', 'length', 'error', 'fields', 'unknown', 'unknownFields', 'position', 'type', '']);
+			const errors = new Set(['not-json', 'not-an-object', 'invalid-event']);
+			const types = new Set(['null', 'string', 'number', 'boolean', 'object', 'array', 'bigint', 'undefined']);
+			const allowedValue = (value: string) => errors.has(value) || types.has(value) || /^(string|array|object):\d+$/.test(value);
+			const offending: string[] = [];
+			const check = (value: unknown, path: string): void => {
+				if (typeof value === 'number') {
+					if (!Number.isInteger(value) || value < 0) offending.push(`${path}=${value}`);
+				} else if (typeof value === 'string') {
+					if (!(path === '.key' ? value === key : allowedValue(value))) offending.push(`${path}=${value}`);
+				} else if (Array.isArray(value)) {
+					value.forEach((item, i) => check(item, `${path}[${i}]`));
+				} else if (value && typeof value === 'object') {
 					for (const [name, inner] of Object.entries(value)) {
-						strings.push(name);
-						collect(inner);
+						if (!structural.has(name) && !LAKE_EVENT_FIELDS.has(name)) offending.push(`${path} name ${name}`);
+						check(inner, `${path}.${name}`);
 					}
+				} else {
+					offending.push(`${path}: ${String(value)}`);
+				}
 			};
-			collect(JSON.parse(kept));
-			const outside = ['someone@example.com', '7c9e6679-7425-40de-944b-e07fc1f90ae7', `k${'x'.repeat(100)}`, secret];
-			assert.deepEqual(strings.filter((s) => outside.includes(s)), [], 'and no field name outside the lake schema');
+			check(JSON.parse(kept), '');
+			assert.deepEqual(offending, [], 'only allowlisted names and values: no input text, no field name outside the lake schema');
 			const diagnostic = JSON.parse(kept);
 			assert.equal(diagnostic.key, key);
 			assert.deepEqual(
