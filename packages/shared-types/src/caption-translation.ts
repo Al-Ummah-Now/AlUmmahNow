@@ -23,7 +23,7 @@ export const CAPTION_TRANSLATE_MODELS = { primary: DEEPSEEK_TRANSLATE_MODEL, fal
 /** Inline titles and descriptions (§1): Gemma first (faster), DeepSeek as the fallback. */
 export const INLINE_TRANSLATE_MODELS = { primary: GEMMA_TRANSLATE_MODEL, fallback: DEEPSEEK_TRANSLATE_MODEL } as const;
 /** Part of every cache key: a prompt change invalidates cached translations. */
-export const TRANSLATION_PROMPT_VERSION = 'tr-2026-11-14';
+export const TRANSLATION_PROMPT_VERSION = 'tr-2026-12-03';
 
 /** Translation providers: Workers AI by default; DeepL Pro only when an admin turned it on (O2). */
 export const TRANSLATION_PROVIDERS = ['workers-ai', 'deepl'] as const;
@@ -174,7 +174,7 @@ export function translationSystemPrompt(from: string, to: string, ctx: Translati
   const lines = [
     `You translate ${translationLanguageName(from)} into ${translationLanguageName(to)} for an Islamic video platform.`,
     'Write in the register of a careful Islamic publication. Translate faithfully; never add, explain, summarise or answer.',
-    'Keep every token like ⟦Q1⟧ exactly as written, once, where it belongs in the sentence: it stands for a Quran quotation that is shown from the official text. Never translate, quote or invent Quran text.',
+    'A bracketed Quran placeholder stands for a quotation shown from the official text. Copy only the placeholders in that same item, once each, in order and where they belong. If the item has none, return none. Never translate, quote or invent Quran text.',
     'Keep IDs, codes, file names, URLs and e-mail addresses exactly as written (do not transliterate them); translate every other word.',
     ...ISLAMIC_NAME_RULES,
   ];
@@ -186,7 +186,7 @@ export function translationSystemPrompt(from: string, to: string, ctx: Translati
 
 /** The user message of one cue batch: a JSON array, plus the previous cues for context. */
 export function cueBatchPrompt(batch: { items: MaskedCue[]; context: MaskedCue[]; retry?: boolean }, to: string): string {
-  const context = batch.context.length ? `Previous lines, for context only (do not return them):\n${JSON.stringify(batch.context.map((c) => c.text))}\n\n` : '';
+  const context = batch.context.length ? `Previous lines, for context only (do not return them):\n${JSON.stringify(batch.context.map((c) => c.text.replace(TOKEN, ' ').replace(/[ \t]+/g, ' ').trim()))}\n\n` : '';
   const retry = batch.retry ? 'Translate every item completely and concisely. Keep each ID and Quran token verbatim. Output the complete JSON array without fences, notes, or explanations.\n' : '';
   return (
     `${context}${retry}Translate the "text" of each item into ${translationLanguageName(to)}. ` +
@@ -507,7 +507,12 @@ function checkTranslatedCue(item: MaskedCue, answer: unknown, to: string, pair: 
   const raw = answer as { id?: unknown; text?: unknown } | string | null | undefined;
   const text = typeof raw === 'string' ? raw : raw?.text;
   const id = typeof raw === 'string' ? item.id : raw?.id;
-  const clean = typeof text === 'string' ? text.replace(/[\uE000\uE001]/g, '').replace(/\r\n?/g, '\n').trim() : undefined;
+  const normalized = typeof text === 'string' ? text.replace(/[\uE000\uE001]/g, '').replace(/\r\n?/g, '\n').trim() : undefined;
+  // A speech-only cue has no references to restore. Remove leaked placeholders
+  // before the speech checks, so none can appear in the draft.
+  const clean = caption && item.quran.length === 0
+    ? normalized?.replace(TOKEN, ' ').replace(/[ \t]+/g, ' ').trim()
+    : normalized;
   const source = item.text.replace(TOKEN, ' ').trim();
   const target = clean?.replace(TOKEN, ' ').trim() ?? '';
   const { srcLen, outLen, min, max } = measureLength(source, target, pair);

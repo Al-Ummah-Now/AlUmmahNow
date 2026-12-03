@@ -17,6 +17,8 @@ import {
   captionSourceWorkKey,
   captionTranslateWorkKey,
   checkTranslatedBatch,
+  cueBatchPrompt,
+  translationSystemPrompt,
   inspectTranslatedBatch,
   parseJsonArray,
   renderCaptionVtt,
@@ -207,6 +209,29 @@ describe('caption translate consumer', () => {
     await drain(env, sent, t);
     expect(t.models).toEqual(['@cf/deepseek-ai/deepseek-v4.1-flash-1017', '@cf/deepseek-ai/deepseek-v4.1-flash-1017', '@cf/google/gemma-4-26b-a4b-it']);
     expect(subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!.machine).toMatchObject({ provider: 'workers-ai', model: '@cf/google/gemma-4-26b-a4b-it' });
+  });
+
+  it('removes a leaked Quran placeholder from speech without retrying or creating a reference', async () => {
+    const { env, sent, subtitles } = setup();
+    const speech = 'The sheikh said kind words today';
+    const t = scripted([(items) => good(items).map((entry) => entry.id === 'c1'
+      ? { ...entry, text: speech + ' ⟦Q1⟧' }
+      : entry)]);
+
+    await drain(env, sent, t);
+
+    expect(t.models).toEqual([payload().model]);
+    const draft = subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!;
+    expect(draft.cues[0]!.segments).toEqual([{ type: 'speech', text: speech }]);
+    expect(draft.cues[0]!.translationNeedsReview).toBeUndefined();
+    const item = { id: 'c1', text: 'قال الشيخ', quran: [] };
+    expect(checkTranslatedBatch([item], ['⟦Q1⟧'], 'en', 'ar')).toEqual({ ok: false, reason: 'empty' });
+    expect(checkTranslatedBatch([item], ['قال الشيخ ⟦Q1⟧'], 'en', 'ar')).toEqual({ ok: false, reason: 'wrong_script' });
+
+    const prompt = cueBatchPrompt({ items: [item], context: [{ ...item, text: 'قال الله ⟦Q1⟧' }] }, 'en');
+    expect(prompt).toContain('قال الله');
+    expect(prompt).not.toContain('⟦Q1⟧');
+    expect(translationSystemPrompt('ar', 'en')).not.toContain('⟦Q1⟧');
   });
 
   it('keeps a valid cue and retries just the one that lost its Quran token', async () => {
