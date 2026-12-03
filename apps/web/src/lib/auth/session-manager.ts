@@ -908,8 +908,12 @@ export class SessionManager {
     if (account.needsSignIn) return { result: 'needs-sign-in', account };
     const checkedToken = account.accessToken;
     if (await isWebTokenRevoked(checkedToken, account.userId)) {
+      // Signed out (KV revocation). Marked for this request only, never saved:
+      // the cookie this request read can be older than the browser's. A request
+      // that was in flight while the user signed out of this account would
+      // write it back (with the old active account) and undo the sign-out.
+      // Every read checks the revocation list again, so nothing is lost.
       account.needsSignIn = true;
-      await this.persistIfWritable(sessionData);
       return { result: 'needs-sign-in', account };
     }
 

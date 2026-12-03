@@ -34,8 +34,10 @@ export async function refreshSessionCookie(request: NextRequest, options: Middle
 
     const active = data.accounts[data.activeUserId];
     if (active && !active.needsSignIn && (await isWebTokenRevoked(active.accessToken, active.userId, { kv: options.revocationKv, now }))) {
-      active.needsSignIn = true;
-      changed = true;
+      // Signed out: nothing to refresh. Not written back either: this request's
+      // cookie can predate a sign-out the browser already stored, and writing
+      // it would bring the signed-out account back. Every read checks the
+      // revocation list itself (SessionManager, the APIs).
     } else if (active && shouldRefresh(active, now)) {
       const result = await refreshAccountInSession(data, data.activeUserId, options);
       if (result === 'refreshed' || result === 'needs-sign-in') changed = true;
