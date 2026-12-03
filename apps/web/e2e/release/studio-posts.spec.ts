@@ -8,7 +8,6 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { skipUntilStudioDeployed, studioOwner } from './studio';
 import { apiFetch, expectHydrated, type Locale, type WebUser } from './web-session';
 import { target } from './targets';
-import { consentCookie } from '../test-utils/consent';
 
 // Sign-in pages carry the test password: never record them
 test.use({ trace: 'off', video: 'off' });
@@ -122,7 +121,8 @@ test.describe('Release: Studio channel pages', () => {
 
       // Profile: the header is edited in place, saved from the unsaved-changes bar, and stays put.
       // Consent answered first: its banner sits where the sticky bar is, at the bottom of the screen
-      await page.context().addCookies([consentCookie(target().web)]);
+      // Inline like the other release specs: the WebKit release suite runs a copy of e2e/release without test-utils/consent
+      await page.context().addCookies([{ name: 'aun_consent', value: `v1.a0.e0.p0.${Date.now()}`, url: target().web, sameSite: 'Lax' }]);
       await page.goto(`${studio}/customisation/profile`);
       await expectHydrated(page.getByTestId('channel-description-edit'));
       // The English description, whatever the page language
