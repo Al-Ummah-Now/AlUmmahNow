@@ -20,7 +20,6 @@ apps/admin-api/src/endpoints/newsletter/NewsletterInternal.ts 6
 apps/admin-api/src/endpoints/siteSettings/SiteTheme.ts 3
 apps/admin-api/src/endpoints/videoFormat/VideoFormatAdmin.ts 3
 apps/admin-api/src/lib/public-features.ts 1
-apps/admin-api/src/routers/abuse.router.ts 4
 apps/admin-api/src/routers/adminImport.router.ts 15
 apps/admin-api/src/routers/appConfig.router.ts 10
 apps/admin-api/src/routers/audit.router.ts 3
@@ -49,7 +48,6 @@ apps/admin-api/src/routers/themes.router.ts 12
 apps/admin-api/src/routers/translate.router.ts 1
 apps/admin-api/src/routers/trash.router.ts 6
 apps/admin-api/src/routers/videoCategories.router.ts 2
-apps/admin-api/src/routers/vitals.router.ts 3
 apps/admin-api/src/routers/youtubeImport.router.ts 5
 apps/api-videos/src/base/ValidatedRoute.ts 1
 apps/api-videos/src/endpoints/analytics/analyticsGet.ts 2
