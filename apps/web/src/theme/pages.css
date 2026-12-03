@@ -11,7 +11,7 @@ main[class*="md:pl-"],main[class*="md:pr-"]{padding-inline:clamp(16px,2.4vw,36px
 .home-hero-b{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:var(--fanous-spacing-sm);padding:clamp(20px,3vw,44px)}.home-hero-tag{font-size:13px;font-weight:600;color:var(--fanous-color-link)}.home-hero-b h2{margin:0;font-size:clamp(22px,2.6vw,36px);font-weight:700;line-height:1.2;color:var(--fanous-color-text-primary);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}html[lang=ar] .home-hero-b h2{line-height:1.5}.home-hero-b p{margin:0 0 var(--fanous-spacing-sm);color:var(--fanous-color-text-secondary)}
 @media(max-width:767px){.home-hero{grid-template-columns:minmax(0,1fr)}.home-hero-t::after{background:linear-gradient(0deg,color-mix(in srgb,var(--fanous-color-surface-raised) 80%,transparent),transparent 40%)}.home-hero-b{padding:var(--fanous-spacing-lg)}}
 /* Light mode: no fade over the featured art. On a near-white panel it washed the art out (#1556); dark keeps the blend. Titles wrap in balanced lines, never one word alone on the last line. */
-html:not(.dark) .home-hero-t::after{content:none}.home-hero-b h2{text-wrap:balance}
+html:not(.dark) .home-hero-t::after{content:none}.home-hero-b h2{text-wrap:balance}.home-hero-b h2[data-long]{font-size:clamp(20px,2vw,28px);-webkit-line-clamp:5}
 /* Watch */
 #video-player,section[id*=player]{width:100%}main .max-w-4xl{max-width:none!important}
 main .max-w-4xl h1,main .max-w-4xl h2:first-child{font-size:clamp(19px,1.7vw,24px);font-weight:700}
