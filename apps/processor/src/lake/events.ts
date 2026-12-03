@@ -12,7 +12,8 @@
  * `viewer_key`, a keyed hash that changes every UTC day and cannot be linked back once that
  * day's key is deleted (lake/viewer-keys.ts).
  */
-import { isShortLinkClickEvent, isSiteVisitEvent, normalizeReferrerHost, MessageType, LAKE_SCHEMA_VERSION, type LakeEvent } from '@al-ummah/shared-types';
+import { isShortLinkClickEvent, isSiteVisitEvent, normalizeReferrerHost, MessageType } from '@al-ummah/shared-types';
+import { LAKE_SCHEMA_VERSION, type LakeEvent } from '@al-ummah/shared-types/analytics-lake';
 import {
 	MAX_WATCH_TIME_DELTA_SECONDS,
 	isTrackedView,
@@ -24,7 +25,7 @@ import {
 } from '../lib/analytics-rollup';
 import { SHORT_LINKS_ENTITY_ID, SITE_ENTITY_ID } from '../lib/site-visits';
 
-export { LAKE_SCHEMA_VERSION, type LakeEvent, type LakeEventType } from '@al-ummah/shared-types';
+export { LAKE_SCHEMA_VERSION, type LakeEvent, type LakeEventType } from '@al-ummah/shared-types/analytics-lake';
 
 /** The message types that carry lake events. */
 export const LAKE_MESSAGE_TYPES: ReadonlySet<MessageType> = new Set([

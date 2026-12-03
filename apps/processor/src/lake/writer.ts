@@ -1,11 +1,11 @@
 /**
  * Writes lake events to R2 (owner decision 2026-12-03 "Lake plan"; wiki AUN-ANALYTICS-LAKE).
  * One gzip NDJSON object per queue batch under the hour the processor received it; the format
- * and layout live in @al-ummah/shared-types analytics-lake.ts.
+ * and layout live in @al-ummah/shared-types/analytics-lake.
  */
-import { arrivalPrefix, putLakeObject, type LakeBucket, type LakeEvent } from '@al-ummah/shared-types';
+import { arrivalPrefix, putLakeObject, type LakeBucket, type LakeEvent } from '@al-ummah/shared-types/analytics-lake';
 
-export { arrivalPrefix, readLakeObject } from '@al-ummah/shared-types';
+export { arrivalPrefix, readLakeObject } from '@al-ummah/shared-types/analytics-lake';
 
 /** Stores one batch of events; returns the object key. Throws when R2 refuses it. */
 export async function writeLakeObject(bucket: LakeBucket, events: readonly LakeEvent[], opts: { now?: number; id?: string } = {}): Promise<string> {

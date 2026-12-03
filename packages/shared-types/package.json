@@ -13,6 +13,10 @@
       "types": "./dist/error-reporting/trail.d.ts",
       "default": "./dist/error-reporting/trail.js"
     },
+    "./analytics-lake": {
+      "types": "./dist/analytics-lake.d.ts",
+      "default": "./dist/analytics-lake.js"
+    },
     "./release-check": {
       "types": "./dist/release-check.d.ts",
       "default": "./dist/release-check.js"
