@@ -32,17 +32,19 @@ export async function refreshSessionCookie(request: NextRequest, options: Middle
     const now = (options.now ?? Date.now)();
     let changed = applyKnownRotations(data, now);
 
-    const revoked = (account: SessionData['accounts'][string]) =>
-      isWebTokenRevoked(account.accessToken, account.userId, { kv: options.revocationKv, now });
+    const isRevoked = (accessToken: string, userId: string) =>
+      isWebTokenRevoked(accessToken, userId, { kv: options.revocationKv, now });
 
     const active = data.accounts[data.activeUserId];
-    if (active && !active.needsSignIn && (await revoked(active))) {
+    if (active && !active.needsSignIn && (await isRevoked(active.accessToken, active.userId))) {
       // Signed out: nothing to refresh, and nothing written back (not even a
       // rotation applied above). This request's cookie can predate a sign-out
       // the browser already stored; writing it would bring the signed-out
       // account back. SessionManager drops it on its next read.
       return null;
     }
+    // The tokens as read, checked again below with the refreshed ones
+    const readTokens = new Map(Object.entries(data.accounts).map(([userId, account]) => [userId, account.accessToken]));
     if (active && shouldRefresh(active, now)) {
       const result = await refreshAccountInSession(data, data.activeUserId, options);
       if (result === 'refreshed' || result === 'needs-sign-in') changed = true;
@@ -50,12 +52,22 @@ export async function refreshSessionCookie(request: NextRequest, options: Middle
 
     if (!changed) return null;
 
-    // Never write a revoked (signed-out) account back with the rest
-    const others = Object.entries(data.accounts).filter(([userId]) => userId !== data.activeUserId);
-    const flags = await Promise.all(others.map(([, account]) => revoked(account)));
-    others.forEach(([userId], i) => {
-      if (flags[i]) delete data.accounts[userId];
-    });
+    // Right before writing, check every account again (the active one too,
+    // needsSignIn or not): one may have been signed out while /token was in
+    // flight. A revoked active account means no write at all; another revoked
+    // account is left out of the cookie.
+    const entries = Object.entries(data.accounts);
+    const flags = await Promise.all(entries.map(async ([userId, account]) => {
+      const read = readTokens.get(userId);
+      const checks = [isRevoked(account.accessToken, account.userId || userId)];
+      if (read && read !== account.accessToken) checks.push(isRevoked(read, account.userId || userId));
+      return (await Promise.all(checks)).some(Boolean);
+    }));
+    for (const [i, [userId]] of entries.entries()) {
+      if (!flags[i]) continue;
+      if (userId === data.activeUserId) return null;
+      delete data.accounts[userId];
+    }
 
     const value = JSON.stringify(data);
     // Updates the request's Cookie header, which the forwarded request copies

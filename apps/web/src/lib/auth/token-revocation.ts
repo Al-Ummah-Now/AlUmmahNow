@@ -111,20 +111,36 @@ export function recordLocalRevocation(key: string, entry: RevocationEntry, now =
   cache.set(key, { entry: merged, until: now + CACHE_MS });
 }
 
-export async function isTokenRevoked(kv: RevocationKv | undefined, token: TokenTimes, now = Date.now()): Promise<boolean> {
-  if (!kv || (!token.userId && !token.sid && !token.token)) return false;
-  try {
-    const sessionKey = token.sid ? `s:${token.sid}` : token.token ? await tokenHashKey(token.token) : null;
-    const [user, session, client] = await Promise.all([
-      token.userId ? lookup(kv, `u:${token.userId}`, now) : null,
-      sessionKey ? lookup(kv, sessionKey, now) : null,
-      token.userId && token.clientId ? lookup(kv, `c:${token.userId}:${token.clientId}`, now) : null,
-    ]);
-    return isRevoked(user, token) || isRevoked(session, token) || isRevoked(client, token);
-  } catch (error) {
-    console.warn('[revocation] Revocation list unavailable; allowing the token', String(error));
-    return false;
+/**
+ * - `revoked`: a cutoff covers the token (even when another lookup failed);
+ * - `live`: every lookup answered and none covers it (also when there is no KV to ask);
+ * - `unknown`: no cutoff found, but at least one lookup failed (KV unavailable).
+ */
+export type RevocationStatus = 'revoked' | 'live' | 'unknown';
+
+export async function tokenRevocationStatus(kv: RevocationKv | undefined, token: TokenTimes, now = Date.now()): Promise<RevocationStatus> {
+  if (!kv || (!token.userId && !token.sid && !token.token)) return 'live';
+  // Each lookup on its own: one failing must not hide a cutoff another one found
+  const sessionKey: Promise<string | null> = token.sid
+    ? Promise.resolve(`s:${token.sid}`)
+    : token.token ? tokenHashKey(token.token) : Promise.resolve(null);
+  const results = await Promise.allSettled([
+    token.userId ? lookup(kv, `u:${token.userId}`, now) : null,
+    sessionKey.then((key) => (key ? lookup(kv, key, now) : null)),
+    token.userId && token.clientId ? lookup(kv, `c:${token.userId}:${token.clientId}`, now) : null,
+  ]);
+  if (results.some((r) => r.status === 'fulfilled' && isRevoked(r.value, token))) return 'revoked';
+  const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (failed.length > 0) {
+    console.warn('[revocation] Revocation list unavailable; revocation unknown', String(failed[0].reason));
+    return 'unknown';
   }
+  return 'live';
+}
+
+/** True only when a cutoff covers the token; an unavailable list allows it (fail open). */
+export async function isTokenRevoked(kv: RevocationKv | undefined, token: TokenTimes, now = Date.now()): Promise<boolean> {
+  return (await tokenRevocationStatus(kv, token, now)) === 'revoked';
 }
 
 /**
@@ -191,11 +207,20 @@ export async function isWebTokenRevoked(
   userId?: string,
   options: { kv?: RevocationKv | null; now?: number } = {},
 ): Promise<boolean> {
-  if (!accessToken) return false;
+  return (await webTokenRevocationStatus(accessToken, userId, options)) === 'revoked';
+}
+
+/** isWebTokenRevoked's three-way answer: `unknown` when the revocation list could not be read. */
+export async function webTokenRevocationStatus(
+  accessToken: string | undefined | null,
+  userId?: string,
+  options: { kv?: RevocationKv | null; now?: number } = {},
+): Promise<RevocationStatus> {
+  if (!accessToken) return 'live';
   const kv = options.kv === undefined ? await getRevocationKv() : (options.kv ?? undefined);
-  if (!kv) return false;
+  if (!kv) return 'live';
   const claims = decodeTokenClaims(accessToken);
-  return isTokenRevoked(
+  return tokenRevocationStatus(
     kv,
     {
       userId: userId || claims.userId || '',

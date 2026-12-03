@@ -14,6 +14,7 @@ import {
   isTokenRevoked,
   isWebTokenRevoked,
   revokeVerifiedAccessToken,
+  webTokenRevocationStatus,
   tokenHashKey,
   type RevocationKv,
 } from '../token-revocation';
@@ -188,6 +189,48 @@ describe('web token revocation (#437, #762)', () => {
     expect(updated).toBeNull();
   });
 
+  describe('a revocation list lookup that fails', () => {
+    const now = 1_800_000_000_000;
+    const nowS = Math.floor(now / 1000);
+    const token = makeJwt({ properties: { id: 'usr_k' }, sid: 'sid_k', client_id: 'web-client', auth_time: nowS - 60, iat: nowS - 60, exp: nowS + 840 });
+    const cutoff = { v: 1, before: nowS, reason: 'single_sign_out' };
+    const keys = { user: 'u:usr_k', session: 's:sid_k', client: 'c:usr_k:web-client' } as const;
+    type Part = keyof typeof keys;
+
+    /** KV where `revoked` parts hold a cutoff and `failing` parts throw. */
+    function kvWith(revoked: Part[], failing: Part[]): RevocationKv {
+      return {
+        async get<T>(key: string) {
+          const part = (Object.keys(keys) as Part[]).find((p) => keys[p] === key);
+          if (part && failing.includes(part)) throw new Error('KV unavailable');
+          return (part && revoked.includes(part) ? cutoff : null) as T | null;
+        },
+      };
+    }
+
+    const parts: Part[] = ['user', 'session', 'client'];
+    it.each(parts.flatMap((hit) => {
+      const rest = parts.filter((p) => p !== hit);
+      return [[hit, [rest[0]]], [hit, [rest[1]]], [hit, rest]] as Array<[Part, Part[]]>;
+    }))('a cutoff under %s is still found when %j fail', async (hit, failing) => {
+      const kv = kvWith([hit], failing);
+      expect(await webTokenRevocationStatus(token, 'usr_k', { kv, now })).toBe('revoked');
+      expect(await isWebTokenRevoked(token, 'usr_k', { kv, now })).toBe(true);
+    });
+
+    it.each([[['user']], [['session']], [['client']], [['user', 'session', 'client']]] as Array<[Part[]]>)(
+      'no cutoff found and %j fail: unknown (and not revoked, so nobody is signed out)', async (failing) => {
+        const kv = kvWith([], failing);
+        expect(await webTokenRevocationStatus(token, 'usr_k', { kv, now })).toBe('unknown');
+        expect(await isWebTokenRevoked(token, 'usr_k', { kv, now })).toBe(false);
+      });
+
+    it('every lookup answered with no cutoff: live; no KV binding: live', async () => {
+      expect(await webTokenRevocationStatus(token, 'usr_k', { kv: kvWith([], []), now })).toBe('live');
+      expect(await webTokenRevocationStatus(token, 'usr_k', { kv: null, now })).toBe('live');
+    });
+  });
+
   describe('middleware with a signed-out account in a two-account cookie', () => {
     const now = 1_800_000_000_000;
     const nowS = Math.floor(now / 1000);
@@ -198,6 +241,46 @@ describe('web token revocation (#437, #762)', () => {
       headers: { cookie: `al_ummah_session=${encodeURIComponent(JSON.stringify(value))}` },
     });
     afterEach(() => __resetTokenRefreshStateForTests());
+
+    it.each([
+      ['a successful refresh', { status: 200, body: () => ({ access_token: makeJwt({ properties: { id: 'uA' }, sid: 'sid_a_flight', auth_time: nowS - 870, iat: nowS, exp: nowS + 900 }), refresh_token: 'rA2', expires_in: 900 }) }],
+      ['a rejected refresh', { status: 400, body: () => ({ error: 'invalid_grant' }) }],
+    ])('A signed out while /token is in flight: %s writes nothing', async (_label, answer) => {
+      const staleA = makeJwt({ properties: { id: 'uA' }, sid: 'sid_a_flight', auth_time: nowS - 870, iat: nowS - 870, exp: nowS + 30 });
+      const tokenB = makeJwt({ properties: { id: 'uB' }, sid: 'sid_b_flight', auth_time: nowS - 60, iat: nowS - 60, exp: nowS + 840 });
+      const { kv, store } = fakeKv();
+
+      const updated = await refreshSessionCookie(
+        requestFor({ activeUserId: 'uA', activeChannelId: null, accounts: { uA: account('uA', staleA, 'rA'), uB: account('uB', tokenB, 'rB') } }),
+        {
+          issuer: 'https://auth.example',
+          fetchImpl: (async () => {
+            // The sign-out of A lands while the refresh is in flight
+            store.set('s:sid_a_flight', { value: { v: 1, before: nowS, reason: 'single_sign_out' } });
+            return new Response(JSON.stringify(answer.body()), { status: answer.status });
+          }) as unknown as typeof fetch,
+          now: () => now,
+          revocationKv: kv,
+        },
+      );
+
+      expect(updated).toBeNull();
+    });
+
+    it('an active account already marked needsSignIn and revoked is not written back with a cached rotation of B', async () => {
+      const tokenA = makeJwt({ properties: { id: 'uA' }, sid: 'sid_a_flag', auth_time: nowS - 60, iat: nowS - 60, exp: nowS + 840 });
+      const tokenB = makeJwt({ properties: { id: 'uB' }, sid: 'sid_b_flag', auth_time: nowS - 60, iat: nowS - 60, exp: nowS + 840 });
+      const rotatedB = makeJwt({ properties: { id: 'uB' }, sid: 'sid_b_flag', auth_time: nowS - 60, iat: nowS - 5, exp: nowS + 895 });
+      rememberRotation('uB', 'rB', { accessToken: rotatedB, refreshToken: 'rB2' }, now);
+      const { kv } = fakeKv({ 's:sid_a_flag': { v: 1, before: nowS, reason: 'single_sign_out' } });
+
+      const updated = await refreshSessionCookie(
+        requestFor({ activeUserId: 'uA', activeChannelId: null, accounts: { uA: { ...account('uA', tokenA, 'rA'), needsSignIn: true }, uB: account('uB', tokenB, 'rB') } }),
+        { issuer: 'https://auth.example', fetchImpl: (async () => new Response('{}')) as unknown as typeof fetch, now: () => now, revocationKv: kv },
+      );
+
+      expect(updated).toBeNull();
+    });
 
     it('returns null for a revoked active account even when a cached rotation changed another account', async () => {
       const tokenA = makeJwt({ properties: { id: 'uA' }, sid: 'sid_a_out', auth_time: nowS - 60, iat: nowS - 60, exp: nowS + 840 });

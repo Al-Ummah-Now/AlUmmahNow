@@ -35,7 +35,14 @@ jest.mock('@/lib/logger-server', () => ({ logger: { info: jest.fn(), warn: jest.
 const revokeTokensOnSignOut = jest.fn(async () => undefined);
 jest.mock('../revoke-on-sign-out', () => ({ revokeTokensOnSignOut: (...args: unknown[]) => revokeTokensOnSignOut(...(args as [])) }));
 
-jest.mock('../token-revocation', () => ({ isWebTokenRevoked: jest.fn() }));
+jest.mock('../token-revocation', () => {
+  const isWebTokenRevoked = jest.fn();
+  return {
+    isWebTokenRevoked,
+    // The three-way answer follows the same mock: revoked or live
+    webTokenRevocationStatus: async (token: string, userId?: string) => ((await isWebTokenRevoked(token, userId)) ? 'revoked' : 'live'),
+  };
+});
 
 import { isWebTokenRevoked } from '../token-revocation';
 import { SessionManager, type SessionData, type UserSession } from '../session-manager';

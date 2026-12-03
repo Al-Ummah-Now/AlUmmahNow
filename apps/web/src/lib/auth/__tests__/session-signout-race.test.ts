@@ -46,9 +46,16 @@ jest.mock('../revoke-on-sign-out', () => ({
     return true;
   },
 }));
-jest.mock('../token-revocation', () => ({
-  isWebTokenRevoked: jest.fn(async (_token: string, userId?: string) => revokedUsers.has(userId ?? '')),
-}));
+// A user whose revocation cannot be read (KV unavailable for their keys)
+const unknownUsers = new Set<string>();
+jest.mock('../token-revocation', () => {
+  const status = async (_token: string, userId?: string) =>
+    (revokedUsers.has(userId ?? '') ? 'revoked' : unknownUsers.has(userId ?? '') ? 'unknown' : 'live');
+  return {
+    webTokenRevocationStatus: jest.fn(status),
+    isWebTokenRevoked: jest.fn(async (token: string, userId?: string) => (await status(token, userId)) === 'revoked'),
+  };
+});
 
 import { SessionManager, type SessionData } from '../session-manager';
 import { readSessionValue } from '../session-cookie';
@@ -98,6 +105,7 @@ const originalIssuer = process.env.Issuer;
 beforeEach(() => {
   browser.clear();
   revokedUsers.clear();
+  unknownUsers.clear();
   __resetTokenRefreshStateForTests();
   apiRequestServer.mockReset().mockImplementation(async (opts: { url: string }) =>
     opts.url.endsWith('/api/channels/access') ? { success: true, data: [] } : null);
@@ -179,5 +187,39 @@ describe('signing out of A while a request that read A+B is in flight', () => {
 
     expect(Object.keys(browserSession()!.accounts).sort()).toEqual(['uA', 'uB']);
     expect(browserSession()!.activeUserId).toBe('uA');
+  });
+});
+
+describe('the revocation list cannot be read for A (KV outage)', () => {
+  it('keeps A stored and B usable, but does not switch to A or send its token', async () => {
+    await signInBoth(jwt('uA', Date.now(), 15 * MINUTE));
+    await request(() => SessionManager.setActiveAccount('uB'));
+    unknownUsers.add('uA');
+    apiRequestServer.mockClear();
+
+    // Nobody is signed out: A stays in the cookie and the switcher
+    expect((await request(() => SessionManager.getAllSessions())).map((a) => a.userId).sort()).toEqual(['uA', 'uB']);
+    expect(Object.keys(browserSession()!.accounts).sort()).toEqual(['uA', 'uB']);
+    expect((await request(() => SessionManager.getActiveSession()))?.userId).toBe('uB');
+
+    // A is not activated and its token is not sent
+    await expect(request(() => SessionManager.setActiveAccount('uA'))).rejects.toThrow('Account not available');
+    expect(browserSession()!.activeUserId).toBe('uB');
+    expect(await request(() => SessionManager.getValidAccessToken('uA'))).toBeNull();
+    expect(await request(() => SessionManager.loadUserChannels('uA'))).toEqual([]);
+    await request(() => SessionManager.loadUserProfile('uA'));
+    // (B's background profile refresh after the switch may run; nothing goes out as A)
+    const sentAs = await Promise.all(apiRequestServer.mock.calls.map(async (call) => ((await (call[1] as () => Promise<{ userId: string }>)()).userId)));
+    expect(sentAs).not.toContain('uA');
+  });
+
+  it('the active account stays signed in through the outage', async () => {
+    await signInBoth(jwt('uA', Date.now(), 15 * MINUTE));
+    unknownUsers.add('uA');
+    unknownUsers.add('uB');
+
+    const session = await request(() => SessionManager.getActiveSession());
+    expect(session?.userId).toBe('uA');
+    expect(await request(() => SessionManager.getValidAccessToken('uA'))).toBe(session?.accessToken);
   });
 });

@@ -51,7 +51,7 @@ import {
   type AccountRefreshResult,
 } from './token-refresh';
 import { revokeTokensOnSignOut } from './revoke-on-sign-out';
-import { isWebTokenRevoked } from './token-revocation';
+import { isWebTokenRevoked, webTokenRevocationStatus } from './token-revocation';
 
 
 // Session configuration
@@ -215,8 +215,10 @@ export class SessionManager {
    */
   private static async dropRevokedAccounts(data: SessionData): Promise<string[]> {
     const entries = Object.entries(data.accounts);
-    const revoked = await Promise.all(entries.map(([userId, account]) =>
-      account?.accessToken ? isWebTokenRevoked(account.accessToken, account.userId || userId) : false));
+    // Only a known revocation drops an account: an unavailable revocation list
+    // (KV outage) must not sign anyone out
+    const revoked = await Promise.all(entries.map(async ([userId, account]) =>
+      account?.accessToken ? (await webTokenRevocationStatus(account.accessToken, account.userId || userId)) === 'revoked' : false));
     const dropped = entries.filter((_, i) => revoked[i]).map(([userId]) => userId);
     for (const userId of dropped) {
       delete data.accounts[userId];
@@ -228,6 +230,11 @@ export class SessionManager {
       data.activeChannelId = next ? data.accounts[next].activeChannelId : null;
     }
     return dropped;
+  }
+
+  /** True when the account's token is known not to be revoked (false when revoked or unknown). */
+  private static async tokenIsLive(account: Pick<UserSession, 'accessToken' | 'userId'>): Promise<boolean> {
+    return (await webTokenRevocationStatus(account.accessToken, account.userId)) === 'live';
   }
 
   /**
@@ -586,6 +593,11 @@ export class SessionManager {
     if (!sessionData || !targetAccount) {
       throw new Error('Account not found');
     }
+    // Revoked accounts are already gone from sessionData; one whose revocation
+    // cannot be checked now (KV unavailable) stays stored but is not switched to
+    if (!(await this.tokenIsLive(targetAccount))) {
+      throw new Error('Account not available');
+    }
 
     sessionData.activeUserId = userId;
 
@@ -808,8 +820,9 @@ export class SessionManager {
    * API could not be reached.
    */
   private static async fetchAccessibleChannels(account: UserSession): Promise<AccessibleChannel[] | null> {
-    // Never send a signed-out account's token (it may have been read before the sign-out)
-    if (await isWebTokenRevoked(account.accessToken, account.userId)) return null;
+    // Never send a signed-out account's token (it may have been read before the
+    // sign-out), nor one whose revocation could not be checked
+    if (!(await this.tokenIsLive(account))) return null;
     // Imported dynamically to avoid a circular dependency
     const { apiRequestServer, buildApiUrl } = await import('../api/api-client');
     const response = await apiRequestServer<{ success?: boolean; data?: AccessibleChannel[] }>(
@@ -881,8 +894,9 @@ export class SessionManager {
       return;
     }
 
-    // Never send a signed-out account's token (it may have been read before the sign-out)
-    if (await isWebTokenRevoked(account.accessToken, account.userId)) return;
+    // Never send a signed-out account's token (it may have been read before the
+    // sign-out), nor one whose revocation could not be checked
+    if (!(await this.tokenIsLive(account))) return;
 
     try {
       // Import dynamically to avoid circular dependency
@@ -1051,6 +1065,11 @@ export class SessionManager {
     try {
       const { result, account } = await this.refreshAccount(userId);
       if (result === 'needs-sign-in' || !account || account.needsSignIn) return null;
+      // Another account's token (not the one the page is signed in as) is sent
+      // only when its revocation could be checked; the active one stays usable
+      // through a revocation-list outage
+      const activeUserId = (await this.getSessionData())?.activeUserId;
+      if (account.userId !== activeUserId && !(await this.tokenIsLive(account))) return null;
       return account.accessToken;
     } catch (error) {
       logger.error('[SessionManager.getValidAccessToken] Failed', { userId, error });
