@@ -80,7 +80,8 @@ describe('browserLogin', () => {
 		assert.equal(session.user?.email, 'a@example.com');
 		assert.equal(session.expires_at, NOW + 900_000);
 		// The URL is shown on stderr in case the browser does not open; no token anywhere
-		assert.ok(io.stderr.some((l) => l.includes('https://auth.qa.alummahnow.net/authorize')));
+		const shown = io.stderr.flatMap((l) => l.split(/\s+/)).filter((w) => w.startsWith('https://')).map((w) => new URL(w));
+		assert.ok(shown.some((u) => u.origin === 'https://auth.qa.alummahnow.net' && u.pathname === '/authorize'));
 		assert.ok(![...io.stdout, ...io.stderr].some((l) => l.includes('r1') && l.includes('refresh')));
 	});
 
