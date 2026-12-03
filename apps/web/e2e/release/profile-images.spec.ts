@@ -41,7 +41,7 @@ test.describe('Release: profile and channel images', () => {
     await page.goto(`${target().web}/en/profile/edit`);
     await expect(page.getByTestId('profile-cover-upload')).toBeVisible({ timeout: 30000 });
     // The form loads the profile after the page: wait for it, so a current photo is known
-    await expect(page.locator('input[name="displayNameEn"]')).not.toHaveValue('', { timeout: 30000 });
+    await expect(page.getByTestId('profile-header')).toHaveAttribute('data-edit-mode', 'on', { timeout: 30000 });
     const avatar = await uploadThroughForm(page, '#profilePhotoInput', 'avatar', 'profile-avatar-image');
     const cover = await uploadThroughForm(page, '#coverPhotoInput', 'cover', 'profile-cover-image');
     expect(await storedProfile(user)).toEqual(expect.objectContaining({ avatarUrl: avatar, coverUrl: cover }));

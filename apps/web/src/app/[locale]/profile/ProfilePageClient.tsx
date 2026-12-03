@@ -1,6 +1,5 @@
 "use client";
-import React, { Suspense } from 'react';
-import { SettingsBreadcrumb } from '@/components/settings/SettingsBreadcrumb';
+import React from 'react';
 import { useProfile } from '@/hooks/useProfile';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { useRouter, useParams } from 'next/navigation';
@@ -10,7 +9,7 @@ import { useCurrentChannel } from '@/hooks/useMultiAccount';
 import { SignInPrompt } from '@/components/common/SignInPrompt';
 import type { Profile } from '@/interfaces';
 import { Pencil } from 'lucide-react';
-import { AvatarImage, CoverImage } from '@/components/media/ProfileImages';
+import { ProfileHeader } from '@/components/profile/ProfileHeader';
 import type { Channel } from '@al-ummah/shared-types';
 import { userDisplayName } from '@/lib/display-name';
 
@@ -43,10 +42,7 @@ const ProfilePageClient = ({ initialProfile, initialChannels }: ProfilePageClien
   }
 
   return (
-    <div className="profile-page flex flex-col min-h-screen bg-gray-100 dark:bg-gray-900">
-      <Suspense fallback={null}>
-        <SettingsBreadcrumb />
-      </Suspense>
+    <div className="profile-page flex flex-col min-h-screen bg-background">
       {/* Main Content */}
       <main className="main-content flex-1 p-6">
         {isLoading ? (
@@ -67,39 +63,24 @@ const ProfilePageClient = ({ initialProfile, initialChannels }: ProfilePageClien
           </div>
         ) : (
           <>
-            {/* Name Section */}
-            <section id="name" className="section mb-8">
-              <div className="relative">
-                {/* Cover Photo: an <img> over the themed placeholder (see ProfileImages) */}
-                <div
-                  className="cover-photo h-48 bg-gray-300 dark:bg-gray-600 rounded-md overflow-hidden relative"
-                  data-testid="profile-cover"
+            {/* Name Section: the same header the profile editor edits in place */}
+            <ProfileHeader
+              className="mb-8"
+              heading={displayHeading}
+              coverUrl={profile?.coverUrl}
+              avatarUrl={profile?.avatarUrl}
+              action={
+                <button
+                  type="button"
+                  data-testid="profile-edit-button"
+                  onClick={() => router.push(`/${locale}/profile/edit`)}
+                  className="inline-flex items-center justify-center gap-2 min-h-11 px-4 rounded-full text-sm font-semibold bg-[var(--aun-glass-panel-surface,var(--popover))] text-foreground shadow-lg backdrop-blur-md ring-1 ring-border hover:border-[var(--inline-edit-ring)] transition-colors cursor-pointer"
                 >
-                  <CoverImage src={profile?.coverUrl} alt={t.channel.currentCover} testId="profile-cover-image" />
-                  {/* The wrapper carries the position: themed buttons are position:relative */}
-                  <div className="absolute top-4 end-4 z-[2]">
-                    <button
-                      type="button"
-                      data-testid="profile-edit-button"
-                      onClick={() => router.push(`/${locale}/profile/edit`)}
-                      className="b b-secondary b-sm"
-                    >
-                      <Pencil aria-hidden="true" />
-                      {t.common.edit}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Profile Photo */}
-                <div
-                  className="profile-photo w-24 h-24 rounded-full border-4 border-[var(--fanous-color-surface)] bg-[var(--fanous-color-surface-raised)] shadow-lg absolute bottom-[-24px] start-4 overflow-hidden z-[3]"
-                  data-testid="profile-avatar"
-                >
-                  <AvatarImage src={profile?.avatarUrl} alt={t.channel.currentAvatar} testId="profile-avatar-image" />
-                </div>
-              </div>
-              <h1 data-testid="profile-heading" className="text-3xl font-bold text-gray-800 dark:text-white mt-12">{displayHeading}</h1>
-            </section>
+                  <Pencil className="w-4 h-4" aria-hidden="true" />
+                  {t.common.edit}
+                </button>
+              }
+            />
 
             {/* Channel Management Section */}
             <ChannelManagementSection initialChannels={initialChannels} />
