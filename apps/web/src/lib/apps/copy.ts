@@ -29,6 +29,7 @@ export interface AppsCopy {
   otherPlatforms: string;
   moreOptions: string;
   downloadFor: (platform: PublicDownloadPlatform) => string;
+  notAvailableFor: (platform: PublicDownloadPlatform) => string;
   downloadAction: string;
   copyAction: string;
   copiedLabel: string;
@@ -61,6 +62,7 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
     otherPlatforms: 'Other platforms',
     moreOptions: 'More options',
     downloadFor: (platform) => `Download for ${APPS_COPY.en.platformNames[platform] ?? platform}`,
+    notAvailableFor: (platform) => `Not available for ${APPS_COPY.en.platformNames[platform] ?? platform} yet`,
     downloadAction: 'Download',
     copyAction: 'Copy',
     copiedLabel: 'Copied',
@@ -144,6 +146,17 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
         ipados: 'تنزيل لآيباد',
       };
       return direct[platform] ?? `تنزيل على ${APPS_COPY.ar.platformNames[platform] ?? platform}`;
+    },
+    notAvailableFor: (platform) => {
+      const direct: Partial<Record<PublicDownloadPlatform, string>> = {
+        windows: 'غير متاح لويندوز بعد',
+        macos: 'غير متاح لماك بعد',
+        linux: 'غير متاح للينكس بعد',
+        android: 'غير متاح لأندرويد بعد',
+        ios: 'غير متاح لآيفون بعد',
+        ipados: 'غير متاح لآيباد بعد',
+      };
+      return direct[platform] ?? `غير متاح على ${APPS_COPY.ar.platformNames[platform] ?? platform} بعد`;
     },
     downloadAction: 'تنزيل',
     copyAction: 'نسخ',

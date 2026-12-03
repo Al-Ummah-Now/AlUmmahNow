@@ -108,10 +108,13 @@ describe('app-downloads shared helpers', () => {
   it('detects visitor OS from User-Agent and groups app files by platform in display order', () => {
     assert.equal(detectDownloadOs('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), 'windows');
     assert.equal(detectDownloadOs('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), 'macos');
+    assert.equal(detectDownloadOs('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5), 'ipados');
+    assert.equal(detectDownloadOs('Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36'), null);
     assert.equal(detectDownloadOs('Mozilla/5.0 (X11; Linux x86_64)'), 'linux');
     assert.equal(detectDownloadOs('Mozilla/5.0 (Linux; Android 14; Pixel 7)'), 'android');
     assert.equal(detectDownloadOs('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'), 'ios');
     assert.equal(detectDownloadOs('Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)'), 'ipados');
+    assert.equal(detectDownloadOs('CustomBrowser/1.0 (FreeBSD amd64)'), null);
     assert.equal(detectDownloadOs(''), null);
 
     const sampleFile = (platform: PublicDownloadFile['platform'], kind: PublicDownloadFile['kind']): PublicDownloadFile => ({
