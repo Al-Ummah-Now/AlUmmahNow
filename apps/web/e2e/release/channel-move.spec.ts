@@ -81,12 +81,13 @@ test.describe('Release: channel moves by owners', () => {
       expect(accepted.status, await accepted.clone().text()).toBe(200);
 
       const settings = `${target().web}/en/settings/channel/${channelId}`;
+      const general = `${target().web}/en/studio/${channelId}/settings/general`;
       // Off: 404, no card, feature_off
       await expect(async () => {
         await gotoSettled(ownerPage, `${settings}/move`);
         await expect(ownerPage.getByTestId('not-found-page')).toBeVisible({ timeout: 5000 });
       }).toPass(SWITCH_LANDS);
-      await gotoSettled(ownerPage, settings);
+      await gotoSettled(ownerPage, general);
       await expect(ownerPage.getByTestId('channel-settings-team')).toBeVisible();
       await expect(ownerPage.getByTestId('channel-settings-move')).toHaveCount(0);
       expect(((await (await apiFetch(owner, '/api/move-offers')).json()) as { code?: string }).code).toBe('feature_off');
@@ -101,7 +102,7 @@ test.describe('Release: channel moves by owners', () => {
       // On: from channel settings
       await setMoves(true);
       await expect(async () => {
-        await gotoSettled(ownerPage, settings);
+        await gotoSettled(ownerPage, general);
         await expect(ownerPage.getByTestId('channel-settings-move')).toBeVisible({ timeout: 5000 });
       }).toPass(SWITCH_LANDS);
       await expect.poll(async () => (await apiFetch(owner, '/api/move-offers')).status, SWITCH_LANDS).toBe(200);
