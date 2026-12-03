@@ -3349,6 +3349,10 @@ const en = {
       local: 'Local',
     },
     extraKeys: {
+      desktopApp: 'Desktop app',
+      platform: 'Platform',
+      osVersion: 'OS version',
+      desktopFingerprint: 'Crash fingerprint',
       videoId: 'Video',
       batchId: 'Import batch',
       step: 'Step',

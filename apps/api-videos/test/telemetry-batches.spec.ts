@@ -301,6 +301,25 @@ describe('POST /api/telemetry/batches (AlUmmahNowCore#8)', () => {
 		assert.ok(Number(limited.headers.get('retry-after')) >= 1);
 	});
 
+	it('preserves desktop crash grouping and display fields', () => {
+		const fingerprint = 'a'.repeat(64);
+		const event = telemetryEventToErrorInput(
+			{
+				id: 'desktop_crash_1', kind: 'crash', name: 'desktop_crash',
+				timestamp_ms: NOW_MS, session_id: 'desktop_crash_1', breadcrumbs: [],
+				properties: { desktopApp: 'Al Ummah Now Studio', fingerprint, kind: 'System.FormatException', message: 'Invalid format' },
+			},
+			{ platform: 'windows', app_version: '0.1.4', os_version: '10.0.26100', device_class: '', locale: 'ar', core_version: '' },
+			'production', NOW_MS,
+		);
+		assert.equal(event?.app, 'desktop');
+		assert.equal(event?.release, '0.1.4');
+		assert.equal(event?.extra?.platform, 'windows');
+		assert.equal(event?.extra?.osVersion, '10.0.26100');
+		assert.equal(event?.extra?.desktopApp, 'Al Ummah Now Studio');
+		assert.equal(event?.extra?.desktopFingerprint, fingerprint);
+	});
+
 	it('chunks large error batches under admin-api limits and prunes expired dedupe rows', async () => {
 		const events = Array.from({ length: 25 }, (_, i) =>
 			telemetryEventToErrorInput(

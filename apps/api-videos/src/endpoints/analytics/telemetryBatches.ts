@@ -43,6 +43,8 @@ const FORWARD_MAX_BODY_BYTES = 58 * 1024;
 /** Cloudflare Queues hard cap is 128 KB per message; keep plenty of headroom for envelope metadata. */
 const QUEUE_MAX_BODY_BYTES = 96 * 1024;
 const EVENT_NAME_RE = /^[a-z0-9_.]{1,64}$/;
+const DESKTOP_APPS = new Set(['Al Ummah Now', 'Al Ummah Now Studio', 'Al Ummah Now Admin']);
+const DESKTOP_FINGERPRINT_RE = /^[a-f0-9]{64}$/;
 const EVENT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 const PropValueSchema = z.union([z.string().max(16_384), z.number().finite(), z.boolean()]);
@@ -163,6 +165,9 @@ export function telemetryEventToErrorInput(
 	const props = event.properties ?? {};
 	const isCrash = event.kind === 'crash';
 	const errorApp = mapTelemetryPlatformToErrorApp(app.platform);
+	const isDesktopCrash = isCrash && event.name === 'desktop_crash' && ['windows', 'linux'].includes(app.platform);
+	const desktopApp = isDesktopCrash && typeof props.desktopApp === 'string' && DESKTOP_APPS.has(props.desktopApp)
+		? props.desktopApp : undefined;
 	const kind = isCrash ? 'crash' : event.name === 'playback_error' ? 'player' : 'caught';
 
 	const rawName = isCrash
@@ -190,8 +195,13 @@ export function telemetryEventToErrorInput(
 	if (app.device_class) extra.deviceClass = app.device_class.slice(0, 32);
 	if (app.core_version) extra.coreVersion = app.core_version.slice(0, 64);
 	extra.telemetryEvent = event.name;
+	if (desktopApp) {
+		extra.desktopApp = desktopApp;
+		if (typeof props.fingerprint === 'string' && DESKTOP_FINGERPRINT_RE.test(props.fingerprint))
+			extra.desktopFingerprint = props.fingerprint;
+	}
 	for (const [k, v] of Object.entries(props)) {
-		if (k === 'stack' || k === 'message' || k === 'detail' || k === 'kind') continue;
+		if (['stack', 'message', 'detail', 'kind', 'desktopApp', 'fingerprint', 'desktopFingerprint'].includes(k)) continue;
 		if (Object.keys(extra).length >= 20) break;
 		extra[k] = typeof v === 'string' ? scrubText(v, 200) : v;
 	}
