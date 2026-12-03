@@ -3,12 +3,12 @@
 import { useId, useState, useRef } from 'react';
 import { COMMUNITY_UPLOAD_LIMITS } from '@al-ummah/shared-types';
 import { Label } from '@/components/ui/label';
-import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Upload, X } from 'lucide-react';
 import Image from 'next/image';
 import { useLanguage } from '@/hooks/useLanguage';
 import { overLimit, tooLargeMessage } from '@/lib/community/upload-limits';
+import { uploadCommunityGif, type CommunityGifUploadResult } from '@/lib/api/community-posts';
 
 export interface GifData {
   file?: File;
@@ -16,6 +16,16 @@ export interface GifData {
   width: number;
   height: number;
   duration: number;
+}
+
+/** Uploads a GIF post's file before the post is created; the post keeps the returned URL. */
+export async function uploadPostGif(channelId: string, file: File): Promise<CommunityGifUploadResult> {
+  if (file.type !== 'image/gif') return { ok: false, tooLarge: null };
+  const tooLarge = overLimit(file, 'gif', COMMUNITY_UPLOAD_LIMITS);
+  if (tooLarge) return { ok: false, tooLarge };
+  const form = new FormData();
+  form.append('gif', file);
+  return uploadCommunityGif(channelId, form);
 }
 
 interface GifPostFormProps {
@@ -70,20 +80,6 @@ export function GifPostForm({ gif, onChange, locale, error }: GifPostFormProps) 
     }
   };
 
-  const handleUrlChange = (url: string) => {
-    if (!url.trim()) {
-      onChange(null);
-      return;
-    }
-
-    onChange({
-      url: url.trim(),
-      width: 0,
-      height: 0,
-      duration: 0
-    });
-  };
-
   const handleRemove = () => {
     onChange(null);
   };
@@ -119,24 +115,6 @@ export function GifPostForm({ gif, onChange, locale, error }: GifPostFormProps) 
                 {isRTL ? 'رفع GIF' : 'Upload GIF'}
               </Button>
             </div>
-
-            <div className="relative">
-              <div className="absolute inset-0 flex items-center">
-                <span className="w-full border-t" />
-              </div>
-              <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-background px-2 text-muted-foreground">
-                  {isRTL ? 'أو' : 'or'}
-                </span>
-              </div>
-            </div>
-
-            <Input
-              placeholder={isRTL ? 'الصق رابط GIF...' : 'Paste GIF URL...'}
-              onChange={(e) => handleUrlChange(e.target.value)}
-              dir={isRTL ? 'rtl' : 'ltr'}
-              className="text-sm md:text-base"
-            />
           </div>
         )}
 

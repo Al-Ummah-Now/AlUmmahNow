@@ -39,3 +39,5 @@ E2E Temp *
 # The fake YouTube channel's art (scripts/local-stack/fake-google.ts): a 1280x720 title card per video + the avatar (~55KB each)
 !youtube-thumbnails/*.jpg
 # 4s 440 Hz mono AAC tone (~26KB): the dub uploaded by audio-tracks.player.spec.ts (not ignored: .m4a)
+# 1.6s 320x180 animated GIF (~31KB): a GIF post uploaded through the composer (55-community.spec.ts)
+!e2e-sample.gif
