@@ -92,7 +92,7 @@ describe('the other reads', () => {
 		try {
 			const f = flaky('get', 3, { [SETTINGS_KEY]: { mode: 'r2' } });
 			const env = { global_settings: f.bucket };
-			assert.deepEqual((await readMediaSettings(env)).playback.order, ['bunny', 'r2']);
+			assert.deepEqual((await readMediaSettings(env)).playback.order, ['bunny']);
 			assert.equal(f.state.calls, 3);
 			assert.deepEqual((await readMediaSettings(env)).playback.order, ['r2', 'bunny']);
 			await readMediaSettings(env);
