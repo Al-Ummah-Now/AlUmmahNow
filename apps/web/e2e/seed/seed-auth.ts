@@ -56,8 +56,52 @@ function directAuthorizeUrl(cfg: AuthConfig): string {
  * without that route (404) still take the direct URL.
  */
 export async function gotoSignIn(page: Page, cfg: AuthConfig): Promise<void> {
-  const res = await page.goto(`${cfg.webUrl}/api/auth/login?locale=en`, { waitUntil: 'domcontentloaded' });
-  if (res?.status() === 404) await page.goto(directAuthorizeUrl(cfg), { waitUntil: 'domcontentloaded' });
+  // The first sign-in of a run gets 60 s: a backstop behind warmSignIn, for a stack still compiling
+  const timeout = firstSignIn ? FIRST_SIGN_IN_TIMEOUT_MS : undefined;
+  firstSignIn = false;
+  const res = await page.goto(`${cfg.webUrl}/api/auth/login?locale=en`, { waitUntil: 'domcontentloaded', timeout });
+  if (res?.status() === 404) await page.goto(directAuthorizeUrl(cfg), { waitUntil: 'domcontentloaded', timeout });
+}
+
+const FIRST_SIGN_IN_TIMEOUT_MS = 60_000;
+let firstSignIn = true;
+
+/**
+ * Loads the sign-in page once, as the browser will (/api/auth/login, the redirect to the issuer's
+ * form, and that page's scripts and styles), retrying until it answers 200 or `budgetMs` runs out.
+ * A freshly booted stack compiles and caches these on the first request, which took longer than a
+ * navigation timeout (the seed's first sign-in timed out at 30 s on CI while the route itself
+ * answered in milliseconds). Returns how long it took; never throws (the sign-ins report failures).
+ */
+export async function warmSignIn(browser: Browser, cfg: AuthConfig, budgetMs = 120_000): Promise<number> {
+  const started = Date.now();
+  let attempt = 0;
+  let last = '';
+  while (Date.now() - started < budgetMs) {
+    attempt++;
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      const timeout = Math.max(1_000, budgetMs - (Date.now() - started));
+      let res = await page.goto(`${cfg.webUrl}/api/auth/login?locale=en`, { waitUntil: 'load', timeout });
+      if (res?.status() === 404) res = await page.goto(directAuthorizeUrl(cfg), { waitUntil: 'load', timeout });
+      if (res?.ok()) {
+        const ms = Date.now() - started;
+        log.info('Sign-in page warm', { ms, attempts: attempt, url: new URL(page.url()).origin });
+        return ms;
+      }
+      last = `HTTP ${res?.status() ?? 'no response'}`;
+    } catch (error) {
+      last = error instanceof Error ? error.message.split('\n')[0] : String(error);
+    } finally {
+      await context.close();
+    }
+    log.warn('Sign-in page not ready yet', { attempt, ms: Date.now() - started, last });
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+  const ms = Date.now() - started;
+  log.warn('Sign-in page still not ready; signing in anyway', { ms, attempts: attempt, last });
+  return ms;
 }
 
 /** Submits the current OpenAuth form and waits for the resulting navigation. */
