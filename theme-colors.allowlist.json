@@ -43,7 +43,7 @@
   "apps/web/src/components/Community/CommentsSection.tsx": 30,
   "apps/web/src/components/Community/CommunityPosts.tsx": 34,
   "apps/web/src/components/Community/LikeButton.tsx": 2,
-  "apps/web/src/components/Community/PostCard.tsx": 13,
+  "apps/web/src/components/Community/PostCard.tsx": 9,
   "apps/web/src/components/Community/PostEngagement.tsx": 12,
   "apps/web/src/components/Community/ReplyForm.tsx": 19,
   "apps/web/src/components/Community/management/PostAnalytics.tsx": 4,
