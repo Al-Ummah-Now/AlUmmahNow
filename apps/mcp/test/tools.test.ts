@@ -33,7 +33,9 @@ describe('registry', () => {
 				const scope = agentScopeFor(def.method, def.path);
 				assert.ok(scope, `${tool.name}: ${op} is not open to agents`);
 				// aun_whoami reads features with videos:read when the token has it, channels otherwise
-				if (tool.name !== 'aun_whoami' && op !== 'get_ChannelAccessList') assert.ok(tool.scopes.includes(scope), `${tool.name}: ${op} needs ${scope}`);
+				// A videos write tool may read the video first (visibility, length)
+				const readsFirst = scope === 'videos:read' && tool.scopes.some((s) => s.startsWith('videos:'));
+				if (tool.name !== 'aun_whoami' && op !== 'get_ChannelAccessList' && !readsFirst) assert.ok(tool.scopes.includes(scope), `${tool.name}: ${op} needs ${scope}`);
 			}
 		}
 	});
@@ -262,5 +264,90 @@ describe('thumbnail links', () => {
 		assert.equal(await fetchImage('https://cdn.example.com/hop', fetcher), null);
 		assert.equal(await fetchImage('https://cdn.example.com/page', fetcher), null);
 		assert.equal(await fetchImage('https://cdn.example.com/big', fetcher), null);
+	});
+});
+
+describe('group C: videos', () => {
+	const PUBLISH = token({ scope: 'channels:read videos:read videos:write videos:publish videos:delete' });
+	const privateVideo = (_req: Request, url: URL) =>
+		url.pathname === '/api/v1/videos/v1' && _req.method === 'GET' ? Response.json({ id: 'v1', title: 'Tafsir 1', isPublic: false, duration: 125 }) : null;
+	const puts = (b: ReturnType<typeof fakeBackends>) => b.apiCalls.filter((c) => c.method === 'PUT' && c.url.endsWith('/api/v1/videos/v1'));
+
+	test('making a private video public needs videos:publish, with the step-up challenge', async () => {
+		const b = fakeBackends(api(ONE_CHANNEL, privateVideo));
+		const res = await route(modernRequest('tools/call', { name: 'aun_update_video', arguments: { video_id: 'v1', visibility: 'public' } }, { token: WRITE }), makeEnv(), b);
+		assert.equal(res.status, 403);
+		assert.match(res.headers.get('WWW-Authenticate') ?? '', /insufficient_scope.*videos:publish/);
+		assert.equal(((await res.json()) as any).result.structuredContent.error.scope, 'videos:publish');
+		assert.equal(puts(b).length, 0);
+	});
+
+	test('with videos:publish the person confirms first; other edits need no confirmation', async () => {
+		const env = makeEnv();
+		const b = fakeBackends(api(ONE_CHANNEL, privateVideo));
+		const args = { video_id: 'v1', visibility: 'public' };
+		const first = (await (await route(modernRequest('tools/call', { name: 'aun_update_video', arguments: args }, { token: PUBLISH }), env, b)).json()) as any;
+		assert.equal(first.result.resultType, 'input_required');
+		assert.match(first.result.inputRequests['confirm:publish'].params.message, /Tafsir 1/);
+		assert.equal(puts(b).length, 0);
+		const ok = (await (
+			await route(modernRequest('tools/call', { name: 'aun_update_video', arguments: args, inputResponses: { 'confirm:publish': { action: 'accept', content: { confirm: true } } }, requestState: first.result.requestState }, { token: PUBLISH }), env, b)
+		).json()) as any;
+		assert.equal(ok.result.isError, false);
+		assert.deepEqual(JSON.parse(puts(b)[0].body), { visibility: 'public' });
+
+		const title = (await (await route(modernRequest('tools/call', { name: 'aun_update_video', arguments: { video_id: 'v1', title: 'New', tags: ['a'] } }, { token: WRITE }), env, b)).json()) as any;
+		assert.equal(title.result.resultType, 'complete');
+		assert.deepEqual(JSON.parse(puts(b)[1].body), { title: 'New', tags: ['a'] });
+	});
+
+	test('chapters run to the next start and the last to the video’s end', async () => {
+		const b = fakeBackends(api(ONE_CHANNEL, privateVideo));
+		const chapters = [{ start: 60, title: 'Two' }, { start: 0, title: 'One', title_localized: { ar: 'الأول' } }];
+		const res = (await (await route(modernRequest('tools/call', { name: 'aun_set_chapters', arguments: { video_id: 'v1', chapters } }, { token: WRITE }), makeEnv(), b)).json()) as any;
+		assert.equal(res.result.isError, false);
+		const sent = JSON.parse(b.apiCalls.find((c) => c.url.endsWith('/api/v1/videos/v1/chapters'))!.body).chapters;
+		assert.deepEqual(sent.map((c: any) => [c.startTime, c.endTime, c.title]), [[0, 60, 'One'], [60, 125, 'Two']]);
+		assert.deepEqual(sent[0].titleLocalized, { ar: 'الأول' });
+		assert.match(sent[0].id, /^[0-9a-f-]{36}$/);
+	});
+
+	test('one video to Trash is not confirmed; several are', async () => {
+		const env = makeEnv();
+		const b = fakeBackends(api(ONE_CHANNEL));
+		const one = (await (await route(legacyRequest('tools/call', { name: 'aun_delete_video', arguments: { video_id: 'v1' } }, { token: PUBLISH }), env, b)).json()) as any;
+		assert.equal(one.result.isError, false);
+		const del = b.apiCalls.find((c) => c.method === 'DELETE' && c.url.endsWith('/api/v1/videos/v1'))!;
+		assert.equal(del.headers.get('channelid'), 'ch_a');
+
+		const bulk = { action: 'delete', video_ids: ['v1', 'v2'] };
+		const ask = (await (await route(legacyRequest('tools/call', { name: 'aun_bulk_videos', arguments: bulk }, { token: PUBLISH }), env, b)).json()) as any;
+		assert.equal(ask.result.structuredContent.status, 'confirmation_required');
+		assert.match(ask.result.structuredContent.message, /Move 2 videos to Trash/);
+		assert.equal(b.apiCalls.filter((c) => c.url.endsWith('/bulk-delete')).length, 0);
+		const done = (await (await route(legacyRequest('tools/call', { name: 'aun_bulk_videos', arguments: { ...bulk, confirm_token: ask.result.structuredContent.confirm_token } }, { token: PUBLISH }), env, b)).json()) as any;
+		assert.equal(done.result.isError, false);
+		assert.deepEqual(JSON.parse(b.apiCalls.find((c) => c.url.endsWith('/bulk-delete'))!.body), { videoIds: ['v1', 'v2'] });
+	});
+
+	test('each action asks for its own scope', async () => {
+		const b = fakeBackends(api(ONE_CHANNEL));
+		const READ = token({ scope: 'channels:read videos:read' });
+		const listed = await route(modernRequest('tools/call', { name: 'aun_publish_or_schedule', arguments: { action: 'list_scheduled' } }, { token: READ }), makeEnv(), b);
+		assert.equal(listed.status, 200);
+		const schedule = await route(modernRequest('tools/call', { name: 'aun_publish_or_schedule', arguments: { action: 'schedule', video_id: 'v1', at: '2026-12-10T09:00:00+03:00', timezone: 'Asia/Riyadh' } }, { token: WRITE }), makeEnv(), b);
+		assert.equal(schedule.status, 403);
+		const restore = await route(modernRequest('tools/call', { name: 'aun_bulk_videos', arguments: { action: 'restore', video_ids: ['v1'] } }, { token: WRITE }), makeEnv(), b);
+		assert.match(restore.headers.get('WWW-Authenticate') ?? '', /videos:delete/);
+	});
+
+	test('deleting all notes is confirmed; Arabic copy uses Arabic digits', async () => {
+		const env = makeEnv();
+		const b = fakeBackends(api(ONE_CHANNEL));
+		const ask = (await (await route(legacyRequest('tools/call', { name: 'aun_manage_notes', arguments: { action: 'delete_all' } }, { token: WRITE }), env, b)).json()) as any;
+		assert.equal(ask.result.structuredContent.status, 'confirmation_required');
+		assert.equal(b.apiCalls.filter((c) => c.method === 'DELETE').length, 0);
+		const ar = (await (await route(legacyRequest('tools/call', { name: 'aun_bulk_videos', arguments: { action: 'delete', video_ids: ['v1', 'v2', 'v3'] } }, { token: PUBLISH, headers: { 'X-App-Locale': 'ar' } }), env, b)).json()) as any;
+		assert.match(ar.result.structuredContent.message, /٣/);
 	});
 });

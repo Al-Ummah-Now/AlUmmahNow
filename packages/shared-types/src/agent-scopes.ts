@@ -87,6 +87,8 @@ export const AGENT_SCOPE_ROUTES: Readonly<Record<string, readonly string[]>> = O
 		'POST /api/library/notes',
 		'PUT /api/library/notes/{id}',
 		'DELETE /api/library/notes/{id}',
+		'DELETE /api/library/notes',
+		'POST /api/channels/{id}/content/reprocess',
 	],
 	'videos:publish': [
 		'POST /api/videos/{id}/publish-now',
