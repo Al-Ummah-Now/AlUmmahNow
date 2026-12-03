@@ -23,6 +23,7 @@
 --   apps/processor/migrations-notifications/0021_notification_inbox_retention.sql
 --   apps/processor/migrations-notifications/0023_analytics_dedupe.sql
 --   apps/processor/migrations-notifications/0024_discovery_viewer_days.sql
+--   apps/processor/migrations-notifications/0025_analytics_lake.sql
 
 CREATE TABLE analytics_daily (entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, day TEXT NOT NULL, metric TEXT NOT NULL, dim TEXT NOT NULL DEFAULT '', value REAL NOT NULL DEFAULT 0, PRIMARY KEY (entity_type, entity_id, day, metric, dim)) WITHOUT ROWID;
 CREATE TABLE analytics_dedupe (day_bucket TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (day_bucket, message_id)) WITHOUT ROWID;
@@ -37,6 +38,9 @@ CREATE TABLE channel_subscriptions (channel_id TEXT NOT NULL, subscriber_channel
 CREATE TABLE dead_letters (id TEXT PRIMARY KEY, message_id TEXT, message_type INTEGER, type_name TEXT NOT NULL, source TEXT NOT NULL, dlq TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 1, failure_reason TEXT, body_json TEXT NOT NULL, body_truncated INTEGER NOT NULL DEFAULT 0, received_at INTEGER NOT NULL, replayed_at INTEGER, ids_hashed INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE discovery_viewer_days (day TEXT NOT NULL, video_id TEXT NOT NULL, viewers INTEGER NOT NULL, PRIMARY KEY (day, video_id)) WITHOUT ROWID;
 CREATE TABLE discovery_viewers (day TEXT NOT NULL, video_id TEXT NOT NULL, viewer TEXT NOT NULL, PRIMARY KEY (day, video_id, viewer)) WITHOUT ROWID;
+CREATE TABLE lake_days (day TEXT PRIMARY KEY, final INTEGER NOT NULL DEFAULT 0, events INTEGER NOT NULL, duplicates INTEGER NOT NULL, bad_lines INTEGER NOT NULL, objects INTEGER NOT NULL, rebuilt_at TEXT NOT NULL, reconcile TEXT) WITHOUT ROWID;
+CREATE TABLE lake_totals (day TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, metric TEXT NOT NULL, value REAL NOT NULL, PRIMARY KEY (day, entity_type, entity_id, metric)) WITHOUT ROWID;
+CREATE TABLE lake_viewer_days (day TEXT NOT NULL, video_id TEXT NOT NULL, viewers INTEGER NOT NULL, PRIMARY KEY (day, video_id)) WITHOUT ROWID;
 CREATE TABLE liked_videos (user_id TEXT NOT NULL, video_id TEXT NOT NULL, liked_at INTEGER NOT NULL, PRIMARY KEY (user_id, video_id));
 CREATE TABLE live_reminders (stream_id TEXT NOT NULL, user_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (stream_id, user_id)) WITHOUT ROWID;
 CREATE TABLE notification_email_prefs (user_id TEXT PRIMARY KEY, account_email INTEGER NOT NULL DEFAULT 1, email_locale TEXT CHECK (email_locale IN ('en', 'ar')), updated_at INTEGER NOT NULL);
@@ -56,6 +60,7 @@ CREATE INDEX idx_channel_subscribers_user ON channel_subscribers(user_id);
 CREATE INDEX idx_channel_subscriptions_user ON channel_subscriptions(user_id, created_at);
 CREATE INDEX idx_dead_letters_received ON dead_letters(received_at DESC);
 CREATE INDEX idx_dead_letters_type ON dead_letters(type_name, received_at DESC);
+CREATE INDEX idx_lake_totals_entity ON lake_totals (entity_type, entity_id, day);
 CREATE INDEX idx_liked_videos_liked_at ON liked_videos (liked_at);
 CREATE INDEX idx_liked_videos_user ON liked_videos(user_id, liked_at DESC, video_id);
 CREATE INDEX idx_liked_videos_video ON liked_videos(video_id);

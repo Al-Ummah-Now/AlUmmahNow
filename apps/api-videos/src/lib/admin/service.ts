@@ -88,6 +88,7 @@ import { OWNER_DELETED_HOLD } from '../videoTrashMarks';
 import { runThumbnailRepairStep, type ThumbnailRepairEnv } from '../thumbnail/repair';
 import { runOwnershipRebuildStep, type OwnershipRebuildEnv } from '../search/ownershipRebuild';
 import { runDiscoveryRankJob, type DiscoveryEnv } from '../ranking/job';
+import { runLakeRebuildJob, type LakeRebuildEnv } from '../analytics/lake-rebuild';
 import { runIndexRepairStep, type RepairJobEnv } from '../search/repairs';
 import { runLivePurgeStep, type LivePurgeEnv } from '../live/metadata';
 import { accessChangedFor } from '../websocket-notify';
@@ -2882,6 +2883,8 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'support.payout-status': (env, job) => runSupportPayoutStatusJob(env as never, job),
 	// Discovery ranking (lib/ranking/job.ts): hourly from the cron, or "Run now" in the videos admin
 	'discovery.rank': (env, job) => runDiscoveryRankJob(env as DiscoveryEnv, job),
+	// Analytics lake (lib/analytics/lake-rebuild.ts): hourly exact totals rebuilt from the raw events
+	'analytics.lake-rebuild': (env, job) => runLakeRebuildJob(env as LakeRebuildEnv, job),
 	// Objects whose index write failed, rewritten one by one from R2 (lib/search/repairs.ts)
 	'search.repair-objects': (env, job) => runIndexRepairStep(env as RepairJobEnv, job),
 	// A full search-table reconcile pass in queued steps (lib/search/backfill.ts), daily and from the Errors page

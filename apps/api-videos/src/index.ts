@@ -98,6 +98,7 @@ import { handleMySupport, handleMySupportCheckout, handleStopMyPledge, handleSup
 import { onSupportJobFailed, queueSupportCron } from "./lib/support/jobs";
 import { onBillingJobFailed, queueReconciles } from "./lib/billing/service";
 import { DISCOVERY_RANK_JOB, flagDiscoveryRankFailed, startDiscoveryRank } from "./lib/ranking/job";
+import { startLakeRebuild } from "./lib/analytics/lake-rebuild";
 import { createDiscoveryInternalRouter } from "./endpoints/discovery/discoveryInternal";
 import { sweepEntitlements } from "./lib/billing/store";
 import { logger } from './lib/logger';
@@ -965,6 +966,17 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				(error) => {
 					logger.error('[Discovery] Ranking run not queued', { error: error instanceof Error ? error.message : String(error) });
 					reportJobFailure(rawEnv, ctx, 'discovery-rank-schedule', error);
+				},
+			),
+		);
+		// Hourly: exact analytics totals rebuilt from the lake (lib/analytics/lake-rebuild.ts) as an admin job;
+		// nothing while ANALYTICS_LAKE is not bound
+		ctx.waitUntil(
+			startLakeRebuild(rawEnv as never, 'system', { scheduled: true }).then(
+				(r) => (r.existing ? undefined : logger.info('[Lake] Rebuild run queued', { jobId: r.job?.id })),
+				(error) => {
+					logger.error('[Lake] Rebuild run not queued', { error: error instanceof Error ? error.message : String(error) });
+					reportJobFailure(rawEnv, ctx, 'analytics-lake-schedule', error);
 				},
 			),
 		);

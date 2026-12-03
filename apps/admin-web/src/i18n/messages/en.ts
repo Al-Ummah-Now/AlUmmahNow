@@ -1168,6 +1168,7 @@ const en = {
       billingReconcile: 'Check subscriptions with the provider',
       cardPublish: 'Publish community card',
       discoveryRank: 'Rank videos for discovery',
+      analyticsLakeRebuild: 'Rebuild analytics totals',
       jobsRetryFailed: 'Retry all failed jobs',
       searchRepairObjects: 'Repair index entries',
       searchReconcile: 'Check the search index',
