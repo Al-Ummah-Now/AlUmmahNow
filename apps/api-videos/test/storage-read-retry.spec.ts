@@ -7,7 +7,7 @@ import { VIDEO_REVIEW_QUEUE_KEY, withStorageRetry, writeReviewQueueMinutes } fro
 import R2Repository from '../src/lib/r2Repo';
 import { publishDuePosts, scheduleMarkerKey } from '../src/lib/scheduled-posts';
 import { HEALTH_KEY, readHealth } from '../src/lib/media/health';
-import { clearMediaSettingsCache, readMediaSettings, SETTINGS_KEY } from '../src/lib/media/settings';
+import { clearMediaSettingsCache, readMediaSettings, SETTINGS_KEY, updateMediaSettings } from '../src/lib/media/settings';
 import { MemoryBucket } from './helpers';
 
 type Op = 'get' | 'put' | 'list' | 'delete';
@@ -87,19 +87,53 @@ describe('the other reads', () => {
 		assert.equal(f.state.calls, 4);
 	});
 
-	it('does not cache fallback provider settings after exhausted retries', async () => {
+	it('caches fallback provider settings for five seconds after exhausted retries', async (t) => {
+		t.mock.timers.enable({ apis: ['Date'] });
 		clearMediaSettingsCache();
-		try {
-			const f = flaky('get', 3, { [SETTINGS_KEY]: { mode: 'r2' } });
-			const env = { global_settings: f.bucket };
-			assert.deepEqual((await readMediaSettings(env)).playback.order, ['bunny']);
-			assert.equal(f.state.calls, 3);
-			assert.deepEqual((await readMediaSettings(env)).playback.order, ['r2', 'bunny']);
-			await readMediaSettings(env);
-			assert.equal(f.state.calls, 4);
-		} finally {
-			clearMediaSettingsCache();
-		}
+		t.after(clearMediaSettingsCache);
+		const f = flaky('get', 3, { [SETTINGS_KEY]: { mode: 'bunny' } });
+		const bucket: R2Bucket = f.bucket;
+		const env = { global_settings: bucket };
+		assert.deepEqual((await readMediaSettings(env)).playback.order, ['bunny']);
+		assert.equal(f.state.calls, 3);
+		await bucket.put(SETTINGS_KEY, JSON.stringify({ mode: 'r2' }));
+		t.mock.timers.tick(4_999);
+		assert.deepEqual((await readMediaSettings(env)).playback.order, ['bunny']);
+		assert.equal(f.state.calls, 3);
+		t.mock.timers.tick(1);
+		assert.deepEqual((await readMediaSettings(env)).playback.order, ['r2', 'bunny']);
+		t.mock.timers.tick(29_999);
+		assert.deepEqual((await readMediaSettings(env)).playback.order, ['r2', 'bunny']);
+		assert.equal(f.state.calls, 4);
+	});
+
+	it('refuses to save settings merged into a fallback after an exhausted fresh read', async (t) => {
+		clearMediaSettingsCache();
+		t.after(clearMediaSettingsCache);
+		const original = { mode: 'r2', assign: 'view' };
+		const f = flaky('get', 3, { [SETTINGS_KEY]: original });
+		const bucket: R2Bucket = f.bucket;
+		await assert.rejects(updateMediaSettings({ global_settings: bucket }, { ingest: ['bunny'] }, 'admin'), {
+			name: 'TransientStorageError',
+		});
+		assert.equal(f.state.calls, 3);
+		assert.deepEqual(await (await bucket.get(SETTINGS_KEY))?.json(), original);
+	});
+
+	it('caches defaults for the regular TTL on non-transient reads but throws on fresh reads', async (t) => {
+		t.mock.timers.enable({ apis: ['Date'] });
+		clearMediaSettingsCache();
+		t.after(clearMediaSettingsCache);
+		const f = flaky('get', 2, { [SETTINGS_KEY]: { mode: 'r2' } }, 'The specified bucket does not exist. (10006)');
+		const env = { global_settings: f.bucket };
+		assert.deepEqual((await readMediaSettings(env)).playback.order, ['bunny']);
+		await assert.rejects(readMediaSettings(env, true), /10006/);
+		t.mock.timers.tick(29_999);
+		assert.deepEqual((await readMediaSettings(env)).playback.order, ['bunny']);
+		assert.equal(f.state.calls, 2);
+		t.mock.timers.tick(1);
+		assert.deepEqual((await readMediaSettings(env)).playback.order, ['r2', 'bunny']);
+		assert.equal(f.state.calls, 3);
 	});
 
 	it('retries the idempotent review queue snapshot write', async () => {
