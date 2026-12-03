@@ -224,6 +224,23 @@ describe('resolveFeatured', () => {
 		assert.equal(r.source, 'newest');
 		assert.ok(r.video);
 	});
+
+	it('before the first ranking run (no rails): the newest public landscape video from the index, never an empty top', async () => {
+		const search = new SqliteD1();
+		const videos: Record<string, any> = {};
+		// v000 en portrait (newest), v001 ar landscape, v002 en landscape, v003 en landscape but private
+		const all = [video(0, { width: 1080, height: 1920 }), video(1), video(2), video(3, { language: 'en', isPublic: false })];
+		for (const v of all) {
+			videos[v.id] = v;
+			await syncSearchDocument(search as never, 'video', v.id, v, { version: 1 });
+		}
+		const env = { SEARCH_DB: search, NOTIFICATIONS_DB: createSqliteD1(), videos: new MemoryBucket(videos), watch_history: new MemoryBucket({}), profiles: new MemoryBucket({}) } as any;
+		const en = await resolveFeatured(env, 'home', guest('en'), { now: NOW, fresh: true });
+		assert.equal(en.source, 'newest');
+		assert.equal(en.video?.id, 'v002');
+		const ar = await resolveFeatured(env, 'explore', guest('ar'), { now: NOW, fresh: true });
+		assert.equal(ar.video?.id, 'v001');
+	});
 });
 
 describe('pin check (every 10 minutes)', () => {
