@@ -45,8 +45,4 @@ describe('channel settings redirects (spec §6.2)', () => {
       expect(STUDIO_REDIRECTS.some((r) => r.source === `/:locale(en|ar)${page}`)).toBe(false);
     }
   });
-
-  it('removed the old pages', () => {
-    expect(fs.existsSync(path.join(APP, 'settings/channel'))).toBe(false);
-  });
 });

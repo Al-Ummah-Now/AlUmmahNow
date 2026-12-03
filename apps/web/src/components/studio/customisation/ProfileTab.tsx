@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react';
 import { can, formatNumber, type ChannelRole } from '@al-ummah/shared-types';
 import { englishOf, hasAnyLanguage, primaryText, trimPair } from '@/lib/localized-input';
-import { EditableAvatar, EditableCover } from '@/components/media/ProfileImages';
+import { EditableAvatar, EditableCover, PhotoFileInput } from '@/components/media/ProfileImages';
 import ImageCropDialog from '@/components/ImageCropDialog';
 import { ChannelAboutFields, canSubmitAboutFields, type ChannelAboutValues, type HandleStatus } from '@/components/settings/ChannelAboutFields';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import { uploadFileDirect } from '@/lib/api/direct-upload';
 import { updateChannelProfile } from '@/lib/api/channel-profile';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { useLanguage } from '@/hooks/useLanguage';
+import { usePhotoUploads } from '@/hooks/usePhotoUploads';
 import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { logger } from '@/lib/logger-client';
 import { avatarInitial } from '@/lib/avatar-initial';
@@ -164,15 +165,10 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
 
   const imageKey = (type: 'avatar' | 'cover') => (type === 'avatar' ? 'avatarUrl' : 'coverUrl');
 
-  const uploadImage = async (type: 'avatar' | 'cover', file: File) => {
+  const photos = usePhotoUploads<'avatar' | 'cover'>(async (type, file) => {
     const key = imageKey(type);
-    const previous = images[key];
-    const previewUrl = URL.createObjectURL(file);
-    setPhotoBusy(type);
     setNotice(null);
-    setImages((i) => ({ ...i, [key]: previewUrl }));
     try {
-      // Straight from the browser: Cloudflare's WAF rule for CVE-2025-55183 blocks some image bodies sent through Server Actions
       const updated = await uploadFileDirect<ChannelData>(`/api/channels/${channelId}/${type}`, file, { channelId });
       if (!updated) throw new Error('upload returned nothing');
       setImages((i) => ({ ...i, [key]: updated[key] || '' }));
@@ -180,12 +176,8 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
     } catch (error) {
       logger.error('[Studio] Channel image upload failed', { channelId, type, error });
       setNotice({ kind: 'error', text: t.errors.uploadFailed || t.errors.genericError });
-      setImages((i) => ({ ...i, [key]: previous }));
-    } finally {
-      URL.revokeObjectURL(previewUrl);
-      setPhotoBusy(null);
     }
-  };
+  });
 
   const removeImage = async (type: 'avatar' | 'cover') => {
     const ok = await confirm({
@@ -198,17 +190,19 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
     const key = imageKey(type);
     setPhotoBusy(type);
     setNotice(null);
-    try {
-      const result = await updateChannelProfile(channelId, { [key]: '' });
-      if (result.ok === false) throw new Error(result.error);
-      setImages((i) => ({ ...i, [key]: '' }));
-      void reloadChannels();
-    } catch (error) {
-      logger.error('[Studio] Channel image not removed', { channelId, type, error });
-      setNotice({ kind: 'error', text: t.channel.saveFailed });
-    } finally {
-      setPhotoBusy(null);
-    }
+    await photos.run(type, async () => {
+      try {
+        const result = await updateChannelProfile(channelId, { [key]: '' });
+        if (result.ok === false) throw new Error(result.error);
+        setImages((i) => ({ ...i, [key]: '' }));
+        void reloadChannels();
+      } catch (error) {
+        logger.error('[Studio] Channel image not removed', { channelId, type, error });
+        setNotice({ kind: 'error', text: t.channel.saveFailed });
+      } finally {
+        setPhotoBusy(null);
+      }
+    });
   };
 
   if (state === 'loading') {
@@ -245,26 +239,26 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
 
       <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card text-card-foreground">
         <EditableCover
-          url={images.coverUrl}
+          url={photos.previews.cover ?? images.coverUrl}
           alt={t.channel.channelBanner || t.channel.currentCover}
           inputId="studio-cover-input"
           onRemove={() => void removeImage('cover')}
           labels={{ pick: t.channel.clickToChangeCover, change: t.channel.changeCover, remove: t.channel.removeCover }}
           testId="channel-cover-upload"
           imageTestId="channel-cover-image"
-          busy={photoBusy === 'cover'}
+          busy={photos.uploading.cover || photoBusy === 'cover'}
           className="h-40 bg-muted md:h-52"
         />
         <div className="px-4 pb-4 md:px-6">
           <EditableAvatar
-            url={images.avatarUrl}
+            url={photos.previews.avatar ?? images.avatarUrl}
             alt={shownName || t.channel.currentAvatar}
             inputId="studio-avatar-input"
             onRemove={() => void removeImage('avatar')}
             labels={{ pick: t.channel.clickToChangeAvatar, change: t.channel.changeAvatar, remove: t.channel.removeAvatar }}
             testId="channel-avatar-upload"
             imageTestId="channel-avatar-image"
-            busy={photoBusy === 'avatar'}
+            busy={photos.uploading.avatar || photoBusy === 'avatar'}
             placeholder={
               <div className="flex h-full w-full items-center justify-center bg-primary">
                 <span className="text-3xl font-bold text-primary-foreground">{initial}</span>
@@ -276,18 +270,11 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
       </div>
       {/* Pickers live outside the clickable areas so their click does not bubble back */}
       {(['cover', 'avatar'] as const).map((type) => (
-        <input
+        <PhotoFileInput
           key={type}
-          type="file"
           id={`studio-${type}-input`}
-          aria-label={type === 'cover' ? t.channel.clickToChangeCover : t.channel.clickToChangeAvatar}
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => {
-            const picked = e.target.files?.[0];
-            e.target.value = '';
-            if (picked) setCropping({ type, file: picked });
-          }}
+          label={type === 'cover' ? t.channel.clickToChangeCover : t.channel.clickToChangeAvatar}
+          onPick={(file) => setCropping({ type, file })}
         />
       ))}
       <ImageCropDialog
@@ -297,7 +284,7 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
         onApply={(cropped) => {
           const type = cropping?.type;
           setCropping(null);
-          if (type) void uploadImage(type, cropped);
+          if (type) void photos.start(type, cropped);
         }}
       />
 
