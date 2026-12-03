@@ -137,3 +137,10 @@ test('a missing path parameter throws before any request', () => {
 	assert.throws(() => fillPath('/api/v1/videos/{id}/upload-status', {}), /Missing path parameter "id"/);
 	assert.equal(fillPath('/api/v1/videos/{id}/upload-status', { id: 'v/1' }), '/api/v1/videos/v%2F1/upload-status');
 });
+
+test('a template of nested braces is scanned in linear time', () => {
+	const hostile = `{${'{|'.repeat(50_000)}`;
+	const started = performance.now();
+	assert.equal(fillPath(hostile, {}), hostile);
+	assert.ok(performance.now() - started < 200);
+});

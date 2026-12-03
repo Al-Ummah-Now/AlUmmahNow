@@ -122,7 +122,7 @@ export function isApiClientError(error: unknown): error is ApiClientError {
 
 /** `/api/v1/channels/{id}` with `{ id: 'a b' }` → `/api/v1/channels/a%20b`; a missing value throws. */
 export function fillPath(template: string, params: Record<string, unknown> | undefined): string {
-	return template.replace(/\{([^}]+)\}/g, (_, name: string) => {
+	return template.replace(/\{([^{}]+)\}/g, (_, name: string) => {
 		const value = params?.[name];
 		if (value === undefined || value === null || value === '') throw new TypeError(`Missing path parameter "${name}" for ${template}`);
 		return encodeURIComponent(String(value));
