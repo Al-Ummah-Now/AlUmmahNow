@@ -1,0 +1,115 @@
+# aun: the Al Ummah Now command line
+
+`@al-ummah/cli` is Al Ummah Now Studio from a terminal, a script or an AI agent (wiki
+`epics/AUN-AGENTS-agent-access-mcp-cli.md` §4.4 and §5.2). It signs in as you, with your own
+access, and acts as one of your channels. It also runs `aun mcp`, the stdio MCP server that agents
+on your computer (Claude Code, Codex and others) launch to reach the agent connector.
+
+Agent access must be on for your account and environment (Auth `AGENT_ACCESS`, the `agentAccess`
+feature). Until then sign-in or calls are refused.
+
+## Install and build
+
+Node 22 or later. In the monorepo:
+
+```bash
+pnpm --filter @al-ummah/shared-types build && pnpm --filter @al-ummah/api-client build
+pnpm --filter @al-ummah/cli build        # dist/aun.mjs, one file with no dependencies
+node packages/cli/dist/aun.mjs help
+```
+
+## Sign in
+
+```bash
+aun auth login                       # browser sign-in, tokens for the videos API
+aun auth login --mcp                 # a separate sign-in for agents (aun mcp)
+aun auth login --env qa --profile qa # another environment under its own profile
+aun auth whoami
+aun auth logout [--mcp]
+```
+
+Sign-in is OAuth 2.1 with PKCE (S256) in your browser; the answer comes back to
+`http://127.0.0.1:<free port>/callback` (RFC 8252). Each sign-in names one resource (RFC 8707):
+the videos API, or with `--mcp` the agent connector. You see the consent screen and can narrow
+what `aun` may do. By default it asks for `videos:read videos:write channels:read`; `--scope`
+asks for others.
+
+Tokens are never printed. They are kept per profile in the OS credential store, one entry each for
+the API and for agents (`aun:<profile>:api`, `aun:<profile>:mcp`, service `alummahnow-aun`):
+
+| OS | Store |
+|---|---|
+| macOS | Keychain (`security`) |
+| Linux | Secret Service (`secret-tool`, needs a desktop session bus) |
+| Windows | Credential Manager |
+
+On a server with no credential store, set `AUN_KEYRING_PASSPHRASE`: sign-ins then go in
+`<config dir>/credentials.enc` (0600), each entry AES-256-GCM with a key derived from the
+passphrase (scrypt). With neither, `aun` refuses to sign in rather than leave tokens readable.
+`AUN_CREDENTIAL_STORE=keychain|file` picks one. Profiles (environment and default channel, no
+secrets) are in `<config dir>/config.json`; the config dir is `$XDG_CONFIG_HOME/alummahnow`,
+`~/.config/alummahnow` or `%APPDATA%\alummahnow`.
+
+Access tokens are refreshed when due, under a lock shared by every `aun` process of the profile
+(refresh tokens rotate), and the new refresh token is saved back. Signing out revokes the refresh
+token (RFC 7009) and removes the entries.
+
+## Acting channel
+
+Commands that act on a channel use `--channel <id|@handle>`, else `AUN_CHANNEL`, else the profile's
+default channel, else your only channel. With several and none named, `aun` exits with code 2 and
+lists them.
+
+## Commands
+
+`aun help` lists them all (`--lang ar` in Arabic). Highlights:
+
+```bash
+aun channels list
+aun videos upload talk.mp4 --title "Friday talk" --visibility unlisted
+aun videos batch-upload part1.mp4 part2.mp4 part3.mp4
+aun videos pull https://example.com/talk.mp4 --title "Friday talk"
+aun videos status <videoId>
+aun videos thumbnail <videoId> cover.jpg
+aun channels members invite --role editor --handle @someone
+```
+
+- **Uploads resume.** Upload sends a fingerprint of the file (name, size, modified time, SHA-256 of
+  its first and last MiB, the same as Studio). Run the same command again after a failure and the
+  API hands back the unfinished upload; `aun` continues from the offset the server holds (TUS
+  through `POST /api/videos/tus`, chunks of the size the API grants).
+- **A visibility left out follows the channel's upload defaults** (AGT-D7).
+- **Changes to a team, an invitation or ownership are confirmed**: type `yes` at the prompt, or pass
+  `--yes`. Without a terminal and without `--yes`, `aun` exits 2 and changes nothing. Nobody is made
+  owner except through `aun channels transfer offer`, which also needs the channel handle typed.
+- **Output**: tables and messages in English or Arabic (`--lang`, `AUN_LANG`, else the system
+  locale), or JSON with `--json`. Errors from the API come in the same language.
+- **Exit codes**: 0 done, 1 failed, 2 needs a choice or a fix to the command.
+
+## `aun mcp`
+
+```json
+{ "mcpServers": { "alummahnow": { "command": "aun", "args": ["mcp"] } } }
+```
+
+A stdio-to-Streamable-HTTP bridge to the agent connector (`https://mcp.alummahnow.net/mcp`),
+signed in with the profile's `--mcp` sign-in (`--profile` picks another). It passes the
+2026-07-28 headers (`Mcp-Method`, `Mcp-Name`, `MCP-Protocol-Version`) and the 2025-11-25 session
+id, refreshes its token in memory and never writes a token to stdout. Without a `--mcp` sign-in it
+stops and says to run `aun auth login --mcp` (at a terminal it starts that sign-in itself).
+
+Local tool sources plug in beside the remote tools (`LocalToolSource` in `src/mcp/bridge.ts`,
+AGT-D14): a source adds its tools to `tools/list`, answers their calls itself and hides the remote
+tools it replaces while it is reachable. Desktop Studio's source arrives with
+`AUN-AGENTS-LOCAL-desktop-studio-control`.
+
+## Development
+
+```bash
+pnpm --filter @al-ummah/cli type-check
+pnpm --filter @al-ummah/cli test     # node:test with fakes for the terminal, network and stores
+pnpm --filter @al-ummah/cli lint
+```
+
+Tests never reach a real server or credential store. Output goes through `src/io.ts`, never the
+console. Every message is in `src/copy.ts` in English and Arabic («مرئي» for video, ٠–٩ digits).
