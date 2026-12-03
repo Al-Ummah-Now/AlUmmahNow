@@ -146,3 +146,40 @@ export const PublicDownloadsResponseSchema = z.object({
   updatedAt: z.string().nullable(),
 });
 export type PublicDownloadsResponse = z.infer<typeof PublicDownloadsResponseSchema>;
+
+/**
+ * Detect the visitor's OS from a User-Agent string so the public Apps pages can lead
+ * with a primary "Download for <OS>" action cleanly before manual platform switching.
+ */
+export function detectDownloadOs(userAgent: string): PublicDownloadPlatform | null {
+  const ua = userAgent.toLowerCase();
+  if (!ua) return null;
+  if (/\bandroid\b/.test(ua)) return 'android';
+  if (/\biphone\b|\bipod\b/.test(ua)) return 'ios';
+  if (/\bipad\b/.test(ua)) return 'ipados';
+  if (/macintosh|mac os x/.test(ua)) return 'macos';
+  if (/windows nt|win32|win64/.test(ua)) return 'windows';
+  if (/\blinux\b|\bx11\b/.test(ua)) return 'linux';
+  return null;
+}
+
+/**
+ * Group an app's download files by platform in display order, keeping the primary default
+ * installer kind first in each platform (e.g. MSI before ZIP, DMG before ZIP, DEB before Flatpak).
+ */
+export function groupDownloadArtifactsByPlatform(
+  files: readonly PublicDownloadFile[],
+): Array<{ platform: PublicDownloadPlatform; files: PublicDownloadFile[] }> {
+  const groups = new Map<PublicDownloadPlatform, PublicDownloadFile[]>();
+  for (const file of files) {
+    const existing = groups.get(file.platform);
+    if (existing) existing.push(file);
+    else groups.set(file.platform, [file]);
+  }
+  const ordered: Array<{ platform: PublicDownloadPlatform; files: PublicDownloadFile[] }> = [];
+  for (const p of PLATFORM_DISPLAY_ORDER) {
+    const list = groups.get(p as PublicDownloadPlatform);
+    if (list && list.length > 0) ordered.push({ platform: p as PublicDownloadPlatform, files: list });
+  }
+  return ordered;
+}
