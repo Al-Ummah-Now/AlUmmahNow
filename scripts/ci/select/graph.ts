@@ -218,6 +218,8 @@ export const NODES: NodeDef[] = [
   { id: 'fanous-tokens', unit: 'packages/fanous-tokens', globs: ['packages/fanous-tokens/**'] },
   { id: 'app-icons', unit: 'packages/app-icons', globs: ['packages/app-icons/**'] },
   { id: 'mcp-log-server', unit: 'packages/mcp-log-server', globs: ['packages/mcp-log-server/**'] },
+  // The typed api-videos client the MCP server and the aun CLI share (wiki AUN-AGENTS §3.1)
+  { id: 'api-client', unit: 'packages/api-client', globs: ['packages/api-client/**'] },
   // Operational scripts: run by hand or by their own workflows, tested by `pnpm test:scripts`
   {
     id: 'scripts:ops',
