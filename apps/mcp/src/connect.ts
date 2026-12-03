@@ -110,8 +110,9 @@ function page(lang: Lang, title: string, body: string, form = '', error = ''): s
 	return `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title><style>
 :root{color-scheme:light dark;--bg:#f7f5f0;--fg:#1d1b18;--muted:#5c574f;--card:#fff;--accent:#0f5c4c;--on-accent:#fff}
 @media (prefers-color-scheme:dark){:root{--bg:#121412;--fg:#ece8e0;--muted:#b3ada3;--card:#1c1f1c;--accent:#6fcbb3;--on-accent:#0b1a16}}
+*,*::before,*::after{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;padding:16px;box-sizing:border-box}
-main{max-width:28rem;width:100%;background:var(--card);border-radius:16px;padding:24px;box-shadow:0 1px 3px rgb(0 0 0/.12)}
+main{max-width:28rem;width:100%;min-width:0;overflow-wrap:anywhere;background:var(--card);border-radius:16px;padding:24px;box-shadow:0 1px 3px rgb(0 0 0/.12)}
 h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:0 0 1rem;color:var(--muted)}
 button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:.65rem 1.25rem;background:var(--accent);color:var(--on-accent);cursor:pointer}
 button:focus-visible{outline:3px solid var(--fg);outline-offset:2px}
