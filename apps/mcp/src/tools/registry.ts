@@ -1,6 +1,6 @@
 /**
  * The tools this server offers, from tool providers (AGT-D14): the remote provider holds the
- * Studio tools of groups A–D; another provider (the `aun` CLI's local Desktop Studio tools, wiki
+ * Studio tools of groups A–E; another provider (the `aun` CLI's local Desktop Studio tools, wiki
  * AUN-AGENTS-LOCAL) plugs in the same way without touching the transport.
  *
  * `tools/list` shows a tool when the token has any of its scopes (aun_whoami always, so a caller
@@ -12,6 +12,7 @@ import { GROUP_A } from './group-a';
 import { GROUP_B } from './group-b';
 import { GROUP_C } from './group-c';
 import { GROUP_D } from './group-d';
+import { GROUP_E1 } from './group-e1';
 import type { Lang, ToolDef } from './types';
 
 export interface ToolProvider {
@@ -22,7 +23,7 @@ export interface ToolProvider {
 
 export const REMOTE_TOOLS: ToolProvider = Object.freeze({
 	name: 'remote',
-	tools: () => [...GROUP_A, ...GROUP_B, ...GROUP_C, ...GROUP_D] as unknown as readonly ToolDef[],
+	tools: () => [...GROUP_A, ...GROUP_B, ...GROUP_C, ...GROUP_D, ...GROUP_E1] as unknown as readonly ToolDef[],
 });
 
 const NAME = /^[a-z][a-z0-9_]{0,63}$/;

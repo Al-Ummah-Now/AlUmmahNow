@@ -32,6 +32,11 @@ export const SWITCHES = new Set([
 	'all-failed',
 	'replace',
 	'replace-upload',
+	'private',
+	'reveal-key',
+	'retry',
+	'on',
+	'off',
 ]);
 
 /** Flags that may be given more than once (each value kept). */

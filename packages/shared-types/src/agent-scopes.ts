@@ -167,6 +167,7 @@ export const AGENT_SCOPE_ROUTES: Readonly<Record<string, readonly string[]>> = O
 		'POST /api/videos/{id}/comments/{cid}/restore',
 		'GET /api/live-streams/{id}/chat',
 		'GET /api/live-streams/{id}/chat/held',
+		'POST /api/live-streams/{id}/chat',
 		'POST /api/live-streams/{id}/chat/{messageId}/moderate',
 		'GET /api/channels/{id}/blocks',
 		'POST /api/channels/{id}/blocks',

@@ -82,6 +82,9 @@ aun notes export --out notes.md
 aun captions upload <videoId> ar.vtt --language ar --default
 aun captions translate <videoId> --from ar --to en,ur      # uses caption minutes
 aun channels quran set --language en --translation <id>
+aun playlists add <playlistId> --ids v1,v2
+aun live ingest <streamId>                                 # key hidden unless --reveal-key
+aun comments inbox --tab held
 aun channels members invite --role editor --handle @someone
 ```
 
