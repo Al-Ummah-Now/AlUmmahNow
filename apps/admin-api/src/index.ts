@@ -24,7 +24,7 @@ import { auditRouter, namesRouter } from './routers/audit.router';
 import reportQueueRouter from './routers/reportQueue.router';
 import reviewRouter from './routers/review.router';
 import { purgeReviewMedia, reviewStats } from './lib/review/queue';
-import { writeReviewQueueMinutes } from '@al-ummah/shared-types';
+import { TransientStorageError, writeReviewQueueMinutes } from '@al-ummah/shared-types';
 import { scheduledReportMetaSync } from './lib/moderation/reportMeta';
 import { errorsPipelineSink, syncCostAlerts } from './lib/opsCost';
 import { costAlertNotifier } from './lib/cost-alert-mail';
@@ -468,7 +468,13 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
   if ((env as { VIDEO_REVIEW_ALLOWED?: string }).VIDEO_REVIEW_ALLOWED === 'true') ctx.waitUntil(
     reviewStats(env.REPORTS_DB as never)
       .then((stats) => (env.global_settings ? writeReviewQueueMinutes(env.global_settings as never, stats.queueMinutes) : undefined))
-      .catch((error) => logger.warn('[Review] Queue time not published', { error: String(error) })),
+      .catch((error) => {
+        if (error instanceof TransientStorageError) {
+          logger.warn('[Review] Queue time temporarily unavailable; next tick retries', { code: error.code, attempts: error.attempts });
+          return;
+        }
+        logger.error('[Review] Queue time not published', { error: String(error) });
+      }),
   );
   ctx.waitUntil(scheduleInviteSyncs(env as never).catch((error) => logger.error('[Invites] scheduled status reads failed', { error: String(error) })));
   // Own domains of scholar sites (#1212): only the due checks (indexed), every 10 min then daily
