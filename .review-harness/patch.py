@@ -34,6 +34,9 @@ KNOWN = {
     "Masjid Display": "شاشة المسجد",
     "Masjid display": "شاشة المسجد",
     "CMS": "إدارة المحتوى",
+    "Mobile Application": "تطبيق الجوال",
+    "Mobile App": "تطبيق الجوال",
+    "Admin Tools": "أدوات الإدارة",
     "Community Events": "فعاليات المجتمع",
     "Introduction to Tafsir": "مقدمة في التفسير",
 }
