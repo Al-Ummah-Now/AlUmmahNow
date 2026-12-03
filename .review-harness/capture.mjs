@@ -138,7 +138,10 @@ async function seed(browser, me) {
       if (Array.isArray(o)) return [];
       const out = {};
       for (const [k, v] of Object.entries(o)) {
-        if (/^(id|userId|ownerId)$/.test(k)) out[k] = me.id;
+        if (/^displayNameLocalized$/.test(k)) out[k] = { en: ME.name, ar: 'يوسف رحمن' };
+        else if (/^bio$/.test(k)) out[k] = '';
+        else if (/^bioLocalized$/.test(k)) out[k] = { en: '', ar: '' };
+        else if (/^(id|userId|ownerId)$/.test(k)) out[k] = me.id;
         else if (/^displayName$|^name$/.test(k)) out[k] = ME.name;
         else if (/userName|handle/i.test(k)) out[k] = 'yusufrahman';
         else if (/email/i.test(k)) out[k] = ME.email;
@@ -375,7 +378,8 @@ const SCENES = {
     },
   },
   selectAccount: {
-    variants: ['before', 'after'],
+    // OpenAuth's own chooser answers prompt=select_account here; the multi-account /select-account page needs a browser session this stack does not make
+    variants: [],
     langs: ['ar', 'en'],
     async run(page, c) {
       const u = new URL(`${AUTH}/authorize`);
