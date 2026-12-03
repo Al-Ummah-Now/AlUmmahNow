@@ -291,6 +291,7 @@ async function into(locator) {
 async function withCombo(browser, me, combo, fn) {
   const ctx = await browser.newContext({
     storageState: me.state,
+    ignoreHTTPSErrors: true, // the browser proxy answers faked CDN hosts with a throwaway certificate
     viewport: DEVICES[combo.device],
     deviceScaleFactor: 2,
     isMobile: combo.device === 'phone',
@@ -458,6 +459,11 @@ const SCENES = {
     async run(page, c, me) {
       await page.goto(`${CMS}/timeline?lang=${c.lang}&mode=${c.mode}`);
       const row = page.locator('li.tl-row').first();
+      // The title card must have loaded: a broken or missing thumbnail fails the capture
+      const img = row.locator('.vthumb img').first();
+      await img.waitFor({ timeout: 15_000 });
+      await img.evaluate((el) => (el.complete ? null : new Promise((r) => { el.onload = el.onerror = r; })));
+      if (!(await img.evaluate((el) => el.naturalWidth > 0))) throw new Error(`timeline thumbnail did not load: ${await img.getAttribute('src')}`);
       await into(row.locator('input, fieldset').last());
       await frame(page, 'c1-timeline', 'CMS → Home timeline: a video\'s "Title on the site"', c);
       if (VARIANT === 'after') {
