@@ -5,6 +5,7 @@
 import { isApiClientError } from '@al-ummah/api-client';
 import { Args, parseArgs, UsageError } from './args';
 import * as auth from './commands/auth';
+import * as captionCommands from './commands/captions';
 import * as channels from './commands/channels';
 import * as content from './commands/content';
 import { mcp } from './commands/mcp';
@@ -36,6 +37,7 @@ const COMMANDS: Record<string, Record<string, Command> | Command> = {
 		members: channels.members,
 		invites: channels.invites,
 		transfer: channels.transfer,
+		quran: captionCommands.quran,
 	},
 	studio: { 'brand-kit': channels.brandKit },
 	defaults: channels.defaults,
@@ -60,6 +62,7 @@ const COMMANDS: Record<string, Record<string, Command> | Command> = {
 		review: content.review,
 	},
 	notes: content.notes,
+	captions: captionCommands.captions,
 	mcp,
 };
 

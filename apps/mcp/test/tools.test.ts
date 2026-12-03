@@ -351,3 +351,44 @@ describe('group C: videos', () => {
 		assert.match(ar.result.structuredContent.message, /٣/);
 	});
 });
+
+describe('group D: captions and Quran settings', () => {
+	const CAPTIONS = token({ scope: 'channels:read videos:read captions:write' });
+
+	test('captions go up as a multipart file with the language; too large is refused before any call', async () => {
+		const b = fakeBackends(api(ONE_CHANNEL));
+		const vtt = 'WEBVTT\n\n00:00.000 --> 00:02.000\nBismillah\n';
+		const res = (await (await route(modernRequest('tools/call', { name: 'aun_upload_captions', arguments: { action: 'upload', video_id: 'v1', language: 'ar', content: vtt, is_default: true } }, { token: CAPTIONS }), makeEnv(), b)).json()) as any;
+		assert.equal(res.result.isError, false);
+		const up = b.apiCalls.find((c) => c.url.endsWith('/api/v1/videos/v1/subtitles'))!;
+		assert.match(up.headers.get('content-type') ?? '', /^multipart\/form-data/);
+		assert.match(up.body, /name="subtitle"; filename="ar\.vtt"/);
+		assert.match(up.body, /name="isDefault"\r\n\r\ntrue/);
+
+		const big = 'ب'.repeat(600_000); // 1.2 MB in UTF-8, under the character limit
+		const tooBig = (await (await route(modernRequest('tools/call', { name: 'aun_upload_captions', arguments: { action: 'upload', video_id: 'v1', language: 'ar', content: big } }, { token: CAPTIONS }), makeEnv(), b)).json()) as any;
+		assert.equal(tooBig.result.isError, true);
+		assert.equal(b.apiCalls.filter((c) => c.url.endsWith('/subtitles')).length, 1);
+	});
+
+	test('reading needs channels:read; changing a channel’s Quran translation needs captions:write', async () => {
+		const b = fakeBackends(api(ONE_CHANNEL));
+		const READ = token({ scope: 'channels:read videos:read' });
+		const get = (await (await route(modernRequest('tools/call', { name: 'aun_manage_quran_settings', arguments: { action: 'get' } }, { token: READ }), makeEnv(), b)).json()) as any;
+		assert.equal(get.result.isError, false);
+		assert.ok(b.apiCalls.some((c) => c.url.endsWith('/api/v1/channels/ch_a/quran-translations')));
+		const set = await route(modernRequest('tools/call', { name: 'aun_manage_quran_settings', arguments: { action: 'set', language: 'en', translation_id: 20 } }, { token: READ }), makeEnv(), b);
+		assert.equal(set.status, 403);
+		const ok = (await (await route(modernRequest('tools/call', { name: 'aun_manage_quran_settings', arguments: { action: 'set', language: 'en', translation_id: 20 } }, { token: CAPTIONS }), makeEnv(), b)).json()) as any;
+		assert.equal(ok.result.isError, false);
+		assert.deepEqual(JSON.parse(b.apiCalls.find((c) => c.method === 'PUT' && c.url.endsWith('/quran-translations/en'))!.body), { id: 20 });
+	});
+
+	test('translate sends the source and target languages; bulk titles act as the channel', async () => {
+		const b = fakeBackends(api(ONE_CHANNEL));
+		await route(modernRequest('tools/call', { name: 'aun_start_caption_job', arguments: { action: 'translate', video_id: 'v1', source_language: 'ar', languages: ['en', 'ur'] } }, { token: CAPTIONS }), makeEnv(), b);
+		assert.deepEqual(JSON.parse(b.apiCalls.find((c) => c.url.endsWith('/captions/translations'))!.body), { sourceLanguage: 'ar', languages: ['en', 'ur'] });
+		await route(modernRequest('tools/call', { name: 'aun_manage_caption_titles', arguments: { action: 'bulk_preview', video_ids: ['v1', 'v2'] } }, { token: CAPTIONS }), makeEnv(), b);
+		assert.deepEqual(JSON.parse(b.apiCalls.find((c) => c.url.endsWith('/bulk/caption-titles'))!.body), { channelId: 'ch_a', action: 'preview', ids: ['v1', 'v2'] });
+	});
+});

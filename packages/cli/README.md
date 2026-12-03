@@ -79,6 +79,9 @@ aun videos schedule <videoId> --at 2026-12-10T09:00:00+03:00
 aun videos bulk update --ids v1,v2 --add-tags ramadan
 aun videos delete <videoId>                                # to Trash, 30 days to restore
 aun notes export --out notes.md
+aun captions upload <videoId> ar.vtt --language ar --default
+aun captions translate <videoId> --from ar --to en,ur      # uses caption minutes
+aun channels quran set --language en --translation <id>
 aun channels members invite --role editor --handle @someone
 ```
 

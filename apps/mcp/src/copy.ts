@@ -50,6 +50,10 @@ export const SERVER_COPY = Object.freeze({
 		en: 'The audio track is ready for its file. Send it with the aun CLI: aun videos audio upload <video id> <track id> <file>.',
 		ar: 'أصبح المسار الصوتي جاهزًا لاستقبال ملفه. أرسله بأداة aun: aun videos audio upload <معرّف المرئي> <معرّف المسار> <الملف>.',
 	},
+	captions_too_large: {
+		en: 'The captions are too large: a caption file can be 1 MB at most.',
+		ar: 'الترجمات كبيرة جدًا: لا يتجاوز ملف الترجمة ١ ميجابايت.',
+	},
 	thumbnail_fetch_failed: {
 		en: 'The image link couldn’t be used: it must be a public HTTPS link to a JPEG, PNG or WebP image of 2 MB or less.',
 		ar: 'تعذّر استخدام رابط الصورة: يجب أن يكون رابط HTTPS عامًا لصورة JPEG أو PNG أو WebP لا يتجاوز حجمها ٢ ميجابايت.',

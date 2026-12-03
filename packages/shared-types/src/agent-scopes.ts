@@ -197,6 +197,7 @@ export const AGENT_SCOPE_ROUTES: Readonly<Record<string, readonly string[]>> = O
 		'GET /api/channels/{id}/sections/{sectionId}',
 		'GET /api/channels/{id}/translation-settings',
 		'GET /api/channels/{id}/quran-translations',
+		'GET /api/quran/translations',
 		'GET /api/channels/{id}/playlists',
 		'GET /api/channels/{id}/live',
 		'GET /api/channels/{id}/move-offers',
