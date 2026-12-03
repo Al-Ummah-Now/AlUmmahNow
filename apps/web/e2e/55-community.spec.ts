@@ -324,7 +324,8 @@ test.describe('Community tab - engagement', () => {
     await expectHydrated(like);
     await expect(like).toBeEnabled();
     await expect(like).toHaveAttribute('aria-pressed', 'false');
-    await expect(like.getByTestId('post-like-count')).toHaveText('0');
+    // No count until someone likes it
+    await expect(like.getByTestId('post-like-count')).toHaveText('');
 
     await like.click();
     const unlike = card.getByRole('button', { name: 'Unlike' });
@@ -334,7 +335,7 @@ test.describe('Community tab - engagement', () => {
 
     await unlike.click();
     await expect(card.getByRole('button', { name: 'Like' })).toHaveAttribute('aria-pressed', 'false');
-    await expect(card.getByRole('button', { name: 'Like' }).getByTestId('post-like-count')).toHaveText('0');
+    await expect(card.getByRole('button', { name: 'Like' }).getByTestId('post-like-count')).toHaveText('');
     await expect.poll(async () => (await listPosts(viewer, channelId(), acting)).find((p) => p.id === post.id)?.viewerHasLiked).toBe(false);
   });
 
