@@ -15,7 +15,7 @@ import { defineTool, ToolError, type ToolContext } from './types';
 const id = z.string().min(1).max(120);
 const ids = z.array(z.string().min(1).max(80)).min(1).max(200);
 
-function need<T>(ctx: ToolContext, value: T | undefined, field: string, action: string): T {
+export function need<T>(ctx: ToolContext, value: T | undefined, field: string, action: string): T {
 	if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) {
 		throw new ToolError('invalid_arguments', copy('invalid_arguments', ctx.lang, { issues: `${field} is required for ${action}` }));
 	}
@@ -28,7 +28,7 @@ function clean(text: { en?: string; ar?: string } | undefined): Record<string, s
 	return Object.keys(out).length ? (out as Record<string, string>) : undefined;
 }
 
-const opt = <K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> => (value === undefined ? {} : ({ [key]: value } as Record<K, V>));
+export const opt = <K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> => (value === undefined ? {} : ({ [key]: value } as Record<K, V>));
 
 export const managePlaylists = defineTool({
 	name: 'aun_manage_playlists',

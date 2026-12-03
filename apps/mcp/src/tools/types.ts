@@ -41,6 +41,13 @@ export interface ToolContext {
 	channel(requested: string | undefined): Promise<AccessChannel | null>;
 	/** Asks the person to confirm; returns when they did, throws Cancelled when they did not. */
 	confirm(key: string, message: string): Promise<void>;
+	/**
+	 * Sends the person to another site's sign-in through the one-use /connect relay (connect.ts).
+	 * `start` makes the authorize link and runs once: a client that takes URL elicitation is asked
+	 * to open the relay (MRTR) and, once it has, the call comes back with `{ opened: true }`; any
+	 * other client gets `{ url }` to show the person. Throws Cancelled when they decline.
+	 */
+	openLink(key: string, label: string, message: string, start: () => Promise<string>): Promise<{ url: string } | { opened: true }>;
 }
 
 export interface ToolOutput {
@@ -91,7 +98,7 @@ export class Cancelled extends Error {
 /** A question for the person (MRTR elicitation form). */
 export interface InputRequest {
 	method: 'elicitation/create';
-	params: { mode: 'form'; message: string; requestedSchema: Record<string, unknown> };
+	params: { mode: 'form'; message: string; requestedSchema: Record<string, unknown> } | { mode: 'url'; message: string; url: string; elicitationId: string };
 }
 
 /** Thrown when the call needs an answer first (becomes `resultType: "input_required"`). */

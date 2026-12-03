@@ -9,10 +9,13 @@
  * - otherwise (2025-11-25, or no form elicitation): a confirmation becomes a `confirm_token` the
  *   model passes back after showing the message, and a channel choice is an error listing the
  *   channels to pass as `channel_id`.
+ * Another site's sign-in goes through the /connect relay: a URL elicitation when the client takes
+ * one, else the relay link in the result.
  */
 import { createApiClient, isApiClientError, type ApiClient } from '@al-ummah/api-client';
 import { videosApiToken, type ExchangeDeps } from '../auth/exchange';
 import type { Principal } from '../auth/token';
+import { createConnectLink } from '../connect';
 import { copy } from '../copy';
 import { CLIENT_HEADER_VALUE, type Env } from '../env';
 import type { InputResponse } from '../protocol/state';
@@ -26,6 +29,8 @@ export interface ContextInput {
 	answers: Record<string, InputResponse>;
 	/** The client takes MRTR form questions */
 	mrtr: boolean;
+	/** The client takes MRTR URL elicitation */
+	urlMode?: boolean;
 	/** A valid confirm_token came with this call */
 	confirmed: boolean;
 	deps?: ExchangeDeps & { apiFetch?: (request: Request) => Promise<Response> };
@@ -39,7 +44,7 @@ function apiFetcher(env: Env, override?: (request: Request) => Promise<Response>
 }
 
 export function createToolContext(input: ContextInput): ToolContext {
-	const { env, principal, lang, answers, mrtr, confirmed, deps } = input;
+	const { env, principal, lang, answers, mrtr, urlMode, confirmed, deps } = input;
 	let client: ApiClient | null = null;
 	let channels: Promise<AccessChannel[] | null> | null = null;
 
@@ -135,6 +140,20 @@ export function createToolContext(input: ContextInput): ToolContext {
 				});
 			}
 			throw new ConfirmationNeeded(message);
+		},
+		async openLink(key, label, message, start) {
+			const answer = answers[`url:${key}`];
+			if (answer) {
+				if (answer.action === 'accept') return { opened: true };
+				throw new Cancelled();
+			}
+			const url = await createConnectLink(env, { sub: principal.userId, url: await start(), lang, label });
+			if (!url) throw new ToolError('connect_unavailable', copy('connect_unavailable', lang));
+			if (urlMode) {
+				const elicitationId = new URL(url).searchParams.get('e') ?? key;
+				throw new InputRequired(`url:${key}`, { method: 'elicitation/create', params: { mode: 'url', message, url, elicitationId } });
+			}
+			return { url };
 		},
 	};
 }

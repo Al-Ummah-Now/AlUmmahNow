@@ -37,6 +37,8 @@ export const SWITCHES = new Set([
 	'retry',
 	'on',
 	'off',
+	'captions',
+	'reveal-secret',
 ]);
 
 /** Flags that may be given more than once (each value kept). */

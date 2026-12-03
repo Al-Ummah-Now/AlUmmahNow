@@ -9,6 +9,7 @@ import * as captionCommands from './commands/captions';
 import * as channels from './commands/channels';
 import * as content from './commands/content';
 import * as engage from './commands/engage';
+import * as reach from './commands/reach';
 import { mcp } from './commands/mcp';
 import * as videos from './commands/videos';
 import { CliError, Context, describeError, VERSION } from './context';
@@ -18,7 +19,7 @@ import type { Io } from './io';
 type Command = (ctx: Context) => Promise<void>;
 
 /** What `aun` can use (the --scope to sign in with when a command needs more than the defaults). */
-const ALL_SCOPES = 'videos:read videos:write videos:publish videos:delete channels:read channels:write';
+const ALL_SCOPES = 'videos:read videos:write videos:publish videos:delete channels:read channels:write captions:write playlists:write live:write comments:moderate analytics:read social:write import:write sites:write';
 
 function profileFlag(argv: readonly string[]): string {
 	const i = argv.indexOf('--profile');
@@ -67,6 +68,12 @@ const COMMANDS: Record<string, Record<string, Command> | Command> = {
 	playlists: engage.playlists,
 	live: engage.live,
 	comments: engage.comments,
+	posts: reach.posts,
+	cards: reach.cards,
+	analytics: reach.analytics,
+	import: { youtube: reach.importYoutube },
+	social: reach.social,
+	sites: reach.sites,
 	mcp,
 };
 

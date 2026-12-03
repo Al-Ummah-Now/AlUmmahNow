@@ -41,14 +41,33 @@ Tools come from providers (`src/tools/registry.ts`). The remote provider has:
 | C: videos | `aun_list_content`, `aun_get_video`, `aun_update_video`, `aun_set_chapters`, `aun_manage_audio_tracks`, `aun_publish_or_schedule`, `aun_bulk_videos`, `aun_delete_video`, `aun_restore_video`, `aun_review_action`, `aun_manage_notes` |
 | D: captions | `aun_list_captions`, `aun_upload_captions`, `aun_start_caption_job`, `aun_manage_caption_titles`, `aun_manage_quran_settings` |
 | E: playlists, live, comments | `aun_manage_playlists`, `aun_manage_live_streams`, `aun_moderate_live_chat`, `aun_moderate_comments` |
+| E: community, analytics, import, social, sites | `aun_manage_community`, `aun_get_analytics`, `aun_manage_youtube_import`, `aun_manage_social`, `aun_manage_scholar_site` |
 
 `tools/list` shows only the tools the token's scopes allow (`aun_whoami` always). Titles,
 descriptions and messages are in English and Arabic (`X-App-Locale` or the token's locale).
 Writes take an optional `idempotency_key`; destructive ones ask for confirmation. Making an
 existing video public needs `videos:publish` and the person's confirmation. One video goes to Trash
 without a confirmation (30 days to restore); several, or deleting all notes, are confirmed.
-Permanent deletes are not tools. A live stream's key comes back masked unless `reveal_secret` is
-true (logged); ending a stream, or deleting one that is live, is confirmed.
+Permanent deletes are not tools. A live stream's key and a webhook's signing secret come back
+masked unless `reveal_secret` is true (logged); ending a stream, or deleting one that is live, is
+confirmed, and so are deleting a post, a webhook or a site page, disconnecting a social account,
+making a new webhook secret and cancelling a YouTube import. Site settings and pages change only at
+the `etag` read (sent as `If-Match`); a stale one answers `changed_elsewhere`.
+
+## Connecting another site (`/connect`)
+
+Connecting YouTube (the import) or a social network needs the person to sign in at that site. The
+tool never hands the agent the site's own authorize link: the server keeps it for 10 minutes behind
+a random one-use link, `https://mcp…/connect?e=<nonce>`.
+
+- A client that declares URL elicitation (`elicitation: { url: {} }`) gets an `input_required`
+  asking the person to open it; the answer finishes the call without starting the sign-in again.
+  Any other client gets the link in the result to show the person.
+- `GET /connect` shows where the browser is going and a Continue button (a chat app unfurling the
+  link uses nothing up); `POST /connect` uses the link and redirects. A used or expired link
+  answers 410.
+- The account is linked only for the signed-in person who started it: they finish in Studio
+  (social confirm, the import's `oauth/finish`), which refuses anyone else.
 
 ## Develop
 
