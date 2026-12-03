@@ -5,7 +5,7 @@ import { agentScopeFor } from '@al-ummah/shared-types';
 import { route } from '../src/index';
 import { fetchImage, isBlockedHost } from '../src/tools/group-b';
 import { buildRegistry, REMOTE_TOOLS } from '../src/tools/registry';
-import { fakeBackends, legacyRequest, makeEnv, MODERN_META, modernRequest, ONE_CHANNEL, resetAll, token, TWO_CHANNELS } from './helpers';
+import { fakeBackends, legacyRequest, makeEnv, MODERN_META, modernRequest, ONE_CHANNEL, openRelay, resetAll, token, TWO_CHANNELS } from './helpers';
 
 beforeEach(resetAll);
 
@@ -473,17 +473,17 @@ describe('group E part 2: community, analytics, import, social, sites', () => {
 		assert.ok(!shown.includes(GOOGLE) && !shown.includes('s3cret'), 'the raw authorize link stays on the server');
 		const relay = new URL(out.url);
 		assert.equal(relay.origin + relay.pathname, 'https://mcp.qa.alummahnow.net/connect');
-		const page = await route(new Request(relay.toString(), { headers: { 'Accept-Language': 'ar' } }), env);
+		const { page, cookie } = await openRelay(route, env, relay.toString(), 'usr_1', { 'Accept-Language': 'ar' });
 		assert.equal(page.status, 200);
 		const html = await page.text();
 		assert.match(html, /accounts\.google\.com/);
 		assert.match(html, /dir="ltr"/, 'the page is in the language of the person who asked (en here)');
 		const form = new FormData();
 		form.set('e', relay.searchParams.get('e')!);
-		const go = await route(new Request('https://mcp.qa.alummahnow.net/connect', { method: 'POST', body: form }), env);
+		const go = await route(new Request('https://mcp.qa.alummahnow.net/connect', { method: 'POST', body: form, headers: { Cookie: cookie } }), env);
 		assert.equal(go.status, 303);
 		assert.equal(go.headers.get('location'), GOOGLE);
-		const again = await route(new Request('https://mcp.qa.alummahnow.net/connect', { method: 'POST', body: form }), env);
+		const again = await route(new Request('https://mcp.qa.alummahnow.net/connect', { method: 'POST', body: form, headers: { Cookie: cookie } }), env);
 		assert.equal(again.status, 410);
 		assert.equal((await route(new Request('https://mcp.qa.alummahnow.net/connect?e=nope'), env)).status, 410);
 	});

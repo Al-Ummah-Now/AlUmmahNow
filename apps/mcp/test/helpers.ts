@@ -158,3 +158,49 @@ export const TWO_CHANNELS = {
 	],
 };
 export const ONE_CHANNEL = { success: true, data: [TWO_CHANNELS.data[0]] };
+
+/**
+ * Fake Auth for the /connect sign-in check: the code exchange answers a token naming `person`
+ * (audience: the gateway's client), recording each request.
+ */
+export function fakeConnectAuth(person: string | (() => string), opts: { aud?: string; status?: number } = {}) {
+	const calls: Recorded[] = [];
+	return {
+		calls,
+		fetch: async (req: Request) => {
+			calls.push({ method: req.method, url: req.url, headers: req.headers, body: await req.clone().text() });
+			if (opts.status) return new Response('{"error":"invalid_grant"}', { status: opts.status });
+			const id = typeof person === 'string' ? person : person();
+			return Response.json({ access_token: token({ aud: opts.aud ?? 'mcp-gateway-qa', client_id: 'mcp-gateway-qa', scope: 'openid', properties: { id, email: `${id}@example.com` } }), token_type: 'bearer' });
+		},
+	};
+}
+
+/** The browser cookie a /connect response set, as a Cookie header value. */
+export function cookieOf(res: Response): string {
+	const set = res.headers.get('Set-Cookie') ?? '';
+	return set.split(';')[0] ?? '';
+}
+
+/**
+ * Opens a relay link as a browser signed in as `person`: GET → Auth (silent) → callback → the page.
+ * Returns the browser's cookie and every response.
+ */
+export async function openRelay(
+	route: (request: Request, env: Env, deps?: { fetch?: (r: Request) => Promise<Response> }) => Promise<Response>,
+	env: Env,
+	link: string,
+	person: string,
+	headers: Record<string, string> = {},
+) {
+	const auth = fakeConnectAuth(person);
+	const start = await route(new Request(link, { headers }), env, auth);
+	const cookie = cookieOf(start);
+	const authorize = new URL(start.headers.get('Location') ?? '');
+	const callback = new URL(authorize.searchParams.get('redirect_uri') ?? 'https://invalid.example');
+	callback.searchParams.set('code', 'code-1');
+	callback.searchParams.set('state', authorize.searchParams.get('state') ?? '');
+	const back = await route(new Request(callback.toString(), { headers: { Cookie: cookie, ...headers } }), env, auth);
+	const page = back.status === 303 ? await route(new Request(back.headers.get('Location') ?? '', { headers: { Cookie: cookie, ...headers } }), env, auth) : back;
+	return { start, authorize, back, page, cookie, auth };
+}

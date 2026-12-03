@@ -63,9 +63,14 @@ a random one-use link, `https://mcp…/connect?e=<nonce>`.
 - A client that declares URL elicitation (`elicitation: { url: {} }`) gets an `input_required`
   asking the person to open it; the answer finishes the call without starting the sign-in again.
   Any other client gets the link in the result to show the person.
-- `GET /connect` shows where the browser is going and a Continue button (a chat app unfurling the
-  link uses nothing up); `POST /connect` uses the link and redirects. A used or expired link
-  answers 410.
+- `GET /connect` first checks the browser's Al Ummah Now sign-in: it goes to Auth as the gateway's
+  own client (`aun-mcp-gateway`, `openid` only, PKCE and the client secret), silently when it is
+  already signed in, and comes back to `/connect/callback`. When Auth names someone other than the
+  person who asked for the link, the link ends and the page says so (403, `identity_mismatch`).
+  When it is the same person, this browser (an HttpOnly cookie) may continue.
+- Then `GET /connect` shows where the browser is going and a Continue button (a chat app unfurling
+  the link uses nothing up); `POST /connect` from the checked browser uses the link and redirects.
+  A used or expired link answers 410.
 - The account is linked only for the signed-in person who started it: they finish in Studio
   (social confirm, the import's `oauth/finish`), which refuses anyone else.
 

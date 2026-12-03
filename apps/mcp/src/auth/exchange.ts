@@ -35,7 +35,7 @@ async function cacheKey(subjectToken: string): Promise<string> {
 }
 
 /** Basic client authentication (RFC 6749 §2.3.1: form-urlencoded id and secret). */
-function basicAuth(id: string, secret: string): string {
+export function basicAuth(id: string, secret: string): string {
 	const enc = (v: string) => encodeURIComponent(v).replace(/%20/g, '+');
 	return `Basic ${btoa(`${enc(id)}:${enc(secret)}`)}`;
 }
