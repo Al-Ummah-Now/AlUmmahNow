@@ -197,7 +197,7 @@ export const STORE_SUFFIX: Record<EnvName, string> = { production: '', stage: '-
 
 export interface GeneratedSecret {
 	/** How the value is made; one generator may make several secrets at once (a key pair). */
-	generated: 'vapid' | 'kek';
+	generated: 'vapid' | 'kek' | 'hmac';
 	/** Base Secrets Store names; the env suffix is added (vapid-public-key-qa). */
 	names: Record<string, string>;
 	purpose: string;
@@ -221,5 +221,11 @@ export const GENERATED_SECRETS: GeneratedSecret[] = [
 		names: { key: 'social-token-kek' },
 		purpose:
 			'AES-256-GCM key(s) sealing social auto-post tokens and webhook secrets in api-videos (lib/social/crypto.ts), <version>:<base64 32 bytes>[,...]. Never rotate by replacing: append a new version',
+	},
+	{
+		generated: 'hmac',
+		names: { key: 'mcp-state-key' },
+		purpose:
+			'HMAC-SHA-256 key of the agent connector (apps/mcp MCP_STATE_KEY, wiki AUN-AGENTS): signs the requestState of follow-up questions, valid 10 minutes, so replacing it only voids questions in flight',
 	},
 ];
