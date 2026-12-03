@@ -3,7 +3,7 @@ jest.mock('@/lib/runtime-config', () => ({ getApiUrl: () => 'https://api.example
 jest.mock('../logger', () => new Proxy({}, { get: (_t, name) => (name === '__esModule' ? true : name === 'logApiError' ? mockError : jest.fn()) }));
 const mockError = jest.fn();
 
-import { apiRequest } from '../api-client';
+import { apiRequest, apiRequestServerResult } from '../api-client';
 
 const options = { method: 'GET' as const, url: 'https://api.example/api/profile', functionName: 'test' };
 const originalFetch = global.fetch;
@@ -30,4 +30,16 @@ describe('an expected error status', () => {
     await apiRequest(options);
     expect(mockError).toHaveBeenCalledTimes(2);
   });
+});
+
+it('returns a cancelled result without error logging when the caller budget expires', async () => {
+  const signal = AbortSignal.abort(new DOMException('timed out', 'TimeoutError'));
+  global.fetch = jest.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    expect(init?.signal).toBe(signal);
+    throw signal.reason;
+  });
+
+  await expect(apiRequestServerResult({ ...options, signal }, async () => null))
+    .resolves.toEqual({ status: null, data: null, cancelled: true });
+  expect(mockError).not.toHaveBeenCalled();
 });

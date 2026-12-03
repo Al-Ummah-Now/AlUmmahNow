@@ -44,6 +44,7 @@ const isTransportOrAuthFailure = (res: ApiResult<unknown>): boolean =>
 
 /** Margin reserved before `budgetMs` so a slow cover lookup never trips the page's outer `withinBudget` timer. */
 export const THUMB_LOOKUP_MARGIN_MS = 200;
+const LIBRARY_REQUEST_MARGIN_MS = 50;
 
 /** Minimum remaining budget (ms) before doing anonymous visibility lookups for history thumbnails. */
 const MIN_THUMB_LOOKUP_BUDGET_MS = 50;
@@ -55,7 +56,13 @@ export async function getHomeLibrary(budgetMs = FIRST_DATA_BUDGET_MS): Promise<H
     return { cards: [], userId: null };
   }
 
-  const getAuth = async (): Promise<AuthContext> => auth;
+  // These endpoints are scoped to the token's user. Sending a channel ID would
+  // make every call re-read that channel in API middleware.
+  const { accessToken, userId } = auth;
+  const getAuth = async (): Promise<AuthContext> => ({ accessToken, userId });
+  const remainingMs = deadline - Date.now() - LIBRARY_REQUEST_MARGIN_MS;
+  if (remainingMs <= 0) return undefined;
+  const signal = AbortSignal.timeout(remainingMs);
   const historyQuery = new URLSearchParams({
     sort: 'newest',
     limit: String(LIBRARY_ROW_LOAD),
@@ -70,7 +77,8 @@ export async function getHomeLibrary(budgetMs = FIRST_DATA_BUDGET_MS): Promise<H
           method: 'GET',
           url: buildApiUrl('/api/watch-history/settings'),
           functionName: 'getHomeLibrary.watchHistorySettings',
-          timeoutMs: budgetMs,
+          signal,
+          retryNetworkErrors: false,
         },
         getAuth,
         true,
@@ -80,7 +88,8 @@ export async function getHomeLibrary(budgetMs = FIRST_DATA_BUDGET_MS): Promise<H
           method: 'GET',
           url: buildApiUrl(`/api/watch-history?${historyQuery}`),
           functionName: 'getHomeLibrary.watchHistoryList',
-          timeoutMs: budgetMs,
+          signal,
+          retryNetworkErrors: false,
         },
         getAuth,
         true,
@@ -90,7 +99,8 @@ export async function getHomeLibrary(budgetMs = FIRST_DATA_BUDGET_MS): Promise<H
           method: 'GET',
           url: buildApiUrl(`/api/library/watch-later?${listQuery}`),
           functionName: 'getHomeLibrary.watchLater',
-          timeoutMs: budgetMs,
+          signal,
+          retryNetworkErrors: false,
         },
         getAuth,
         true,
@@ -100,7 +110,8 @@ export async function getHomeLibrary(budgetMs = FIRST_DATA_BUDGET_MS): Promise<H
           method: 'GET',
           url: buildApiUrl(`/api/library/liked?${listQuery}`),
           functionName: 'getHomeLibrary.liked',
-          timeoutMs: budgetMs,
+          signal,
+          retryNetworkErrors: false,
         },
         getAuth,
         true,
@@ -114,6 +125,7 @@ export async function getHomeLibrary(budgetMs = FIRST_DATA_BUDGET_MS): Promise<H
     // If every list failed (API down, timed out, or unrecoverable 401), treat the server load as
     // unavailable rather than wrongly claiming the user's library is empty.
     if (continueFailed && watchLaterFailed && likedFailed) {
+      if ([pausedRes, historyRes, watchLaterRes, likedRes].every((res) => res.cancelled || !isTransportOrAuthFailure(res))) return undefined;
       logger.warn('[getHomeLibrary] All library requests failed on server', {
         statuses: {
           paused: pausedRes.status,

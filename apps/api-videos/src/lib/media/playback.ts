@@ -94,12 +94,14 @@ export function parseExclude(value: string | string[] | undefined | null): Media
 /** What every choice needs besides the video: one read each, at once (kept per isolate). Never throws. */
 export const readPlaybackInputs = (env: PlaybackEnv) => Promise.all([readMediaSettings(env), readHealth(env)]);
 
+type PlaybackInputs = Awaited<ReturnType<typeof readPlaybackInputs>>;
+
 export async function choosePlayback(
 	env: PlaybackEnv,
 	video: ProviderVideo,
-	opts: { exclude?: MediaProviderId | MediaProviderId[]; reason?: PlaybackFallbackReason; context?: string; draw?: () => number; nowSeconds?: number } = {},
+	opts: { exclude?: MediaProviderId | MediaProviderId[]; reason?: PlaybackFallbackReason; context?: string; draw?: () => number; nowSeconds?: number; inputs?: PlaybackInputs } = {},
 ): Promise<PlaybackChoice> {
-	const [settings, health] = await readPlaybackInputs(env);
+	const [settings, health] = opts.inputs ?? await readPlaybackInputs(env);
 	const rules = effectiveRules(settings, video.channelId ? settings.channels[video.channelId] : undefined, video.mediaOverride);
 	const records = videoProviderRecords(video);
 	const ready = records.filter((r) => r.status === 'ready').map((r) => r.provider);
@@ -200,12 +202,12 @@ export function applyPlayback<T extends object>(view: T, choice: PlaybackChoice,
 }
 
 /** Choose, log and apply (the read paths). Never throws: on any error the view keeps its stored URLs. */
-export async function withPlayback<T extends object>(env: PlaybackEnv, video: ProviderVideo, view: T, context?: string): Promise<T> {
+export async function withPlayback<T extends object>(env: PlaybackEnv, video: ProviderVideo, view: T, context?: string, inputs?: PlaybackInputs): Promise<T> {
 	// Whatever source plays, a public video with an R2 MP4 names it for search engines
 	const mp4 = env.MEDIA_PUBLIC_HOST ? publicMp4Url(env, video) : null;
 	if (mp4) (view as unknown as PlayableView).contentUrl = mp4;
 	try {
-		const choice = await choosePlayback(env, video, { context });
+		const choice = await choosePlayback(env, video, { context, inputs });
 		logDecision(choice.decision);
 		return applyPlayback(view, choice, video);
 	} catch (error) {
