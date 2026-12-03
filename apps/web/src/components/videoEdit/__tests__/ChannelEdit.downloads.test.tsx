@@ -48,14 +48,22 @@ jest.mock('@/components/common/AppLink', () => ({
   default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a>,
 }));
 
-jest.mock('@/components/ChannelSettingsBreadcrumb', () => ({
-  __esModule: true,
-  default: () => <nav data-testid="breadcrumb" />,
+jest.mock('@/hooks/useLeaveGuard', () => ({
+  useLeaveGuard: () => null,
 }));
 
-jest.mock('@/components/media/ProfileImages', () => ({
-  EditableAvatar: () => <div data-testid="editable-avatar" />,
-  EditableCover: () => <div data-testid="editable-cover" />,
+jest.mock('@/components/settings/ChannelSettingsShell', () => ({
+  ChannelSettingsTabs: () => null,
+}));
+
+jest.mock('@/components/Channel/ChannelHeader', () => ({
+  ChannelHeader: ({ editing }: { editing?: { name: string; onChange: (f: 'name', v: string) => void } }) => (
+    <div data-testid="channel-header">
+      <button type="button" data-testid="trigger-unrelated-edit" onClick={() => editing?.onChange('name', `${editing.name} updated`)}>
+        Rename
+      </button>
+    </div>
+  ),
 }));
 
 jest.mock('@/components/ImageCropDialog', () => ({
@@ -63,8 +71,8 @@ jest.mock('@/components/ImageCropDialog', () => ({
   default: () => null,
 }));
 
-jest.mock('@/components/settings/ChannelAboutFields', () => ({
-  ChannelAboutFields: () => <div data-testid="about-fields" />,
+jest.mock('@/components/settings/ChannelAboutInlineFields', () => ({
+  ChannelAboutInlineFields: () => <div data-testid="about-fields" />,
   canSubmitAboutFields: () => true,
 }));
 
@@ -109,7 +117,8 @@ describe('ChannelEditPage defaultAllowDownloads toggle (E14-S5)', () => {
     await waitFor(() => expect(screen.queryByTestId('about-fields')).not.toBeNull());
     expect(screen.queryByTestId('channel-edit-downloads')).toBeNull();
 
-    const submit = screen.getByRole('button', { name: /save changes/i });
+    fireEvent.click(screen.getByTestId('trigger-unrelated-edit'));
+    const submit = await screen.findByRole('button', { name: /save changes/i });
     fireEvent.click(submit);
     await waitFor(() => expect(mockUpdateChannelProfile).toHaveBeenCalledTimes(1));
     const payload = mockUpdateChannelProfile.mock.calls[0][1] as Record<string, unknown>;
@@ -123,7 +132,8 @@ describe('ChannelEditPage defaultAllowDownloads toggle (E14-S5)', () => {
     expect(checkbox.checked).toBe(true);
 
     // Save without touching the toggle: payload must NOT pin defaultAllowDownloads=true.
-    const submit = screen.getByRole('button', { name: /save changes/i });
+    fireEvent.click(screen.getByTestId('trigger-unrelated-edit'));
+    const submit = await screen.findByRole('button', { name: /save changes/i });
     fireEvent.click(submit);
     await waitFor(() => expect(mockUpdateChannelProfile).toHaveBeenCalledTimes(1));
     const untouchedPayload = mockUpdateChannelProfile.mock.calls[0][1] as Record<string, unknown>;
@@ -132,7 +142,7 @@ describe('ChannelEditPage defaultAllowDownloads toggle (E14-S5)', () => {
     // Now toggle it OFF and save: payload MUST send defaultAllowDownloads=false.
     fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(false);
-    fireEvent.click(submit);
+    fireEvent.click(await screen.findByRole('button', { name: /save changes/i }));
     await waitFor(() => expect(mockUpdateChannelProfile).toHaveBeenCalledTimes(2));
     expect(mockUpdateChannelProfile.mock.calls[1][1]).toMatchObject({ defaultAllowDownloads: false });
   });

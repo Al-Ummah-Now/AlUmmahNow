@@ -1,8 +1,6 @@
 import type { Channel } from '@al-ummah/shared-types';
-import { ChannelHeader as ChannelHeaderLTR } from '@/components/Channel/ChannelHeader';
-import { ChannelHeader as ChannelHeaderRTL } from '@/components/Channel/rtl/ChannelHeader';
+import { ChannelHeader } from '@/components/Channel/ChannelHeader';
 import { ChannelTabBar } from '@/components/ChannelTabs';
-import { getTextDirection } from '@/lib/i18n/utils';
 import { ChannelViewerProvider } from '@/components/Channel/ChannelViewerContext';
 import { getTranslations } from '@/lib/i18n';
 import { scholarSlugForChannel } from '@/lib/scholars/lookup';
@@ -21,8 +19,6 @@ interface ChannelPageShellProps {
  * avatar, name, @handle, subscribe or owner actions), tab bar and content.
  */
 export async function ChannelPageShell({ channel, locale, isOwner, children }: ChannelPageShellProps) {
-  const isRTL = getTextDirection(locale) === 'rtl';
-  const ChannelHeader = isRTL ? ChannelHeaderRTL : ChannelHeaderLTR;
   // A scholar's channel links to their page on www (articles + videos, AlUmmahNowCMS docs/SCHOLARS.md)
   const www = deriveWwwUrl(process.env.OPENAUTH_ISSUER || process.env.Issuer, process.env.WWW_URL);
   const scholarSlug = www ? await scholarSlugForChannel(channel.id) : null;
