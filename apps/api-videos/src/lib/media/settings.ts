@@ -12,10 +12,12 @@
  * A write renews the copy here; other colos see it within the TTL, as before.
  */
 import {
+	isTransientStorageError,
 	legacyFromSettings,
 	normaliseMediaSettings,
 	settingsFromLegacy,
 	settingsProblems,
+	withStorageRetry,
 	type DeliverySettings,
 	type MediaSettings,
 	type SettingsProblem,
@@ -47,23 +49,30 @@ export class MediaSettingsError extends Error {
 
 export async function readMediaSettings(env: SettingsEnv, fresh = false): Promise<MediaSettings> {
 	if (!fresh && cache && Date.now() - cache.at < SETTINGS_TTL_MS) return cache.value;
-	let value = normaliseMediaSettings(null);
+	const defaults = normaliseMediaSettings(null);
 	try {
 		// A fresh read (admin, the health pass) asks R2, and shares what it learns
 		const colo = coloUrl(env);
 		const shared = !fresh && colo ? await readEdgeCache<unknown>(colo) : null;
-		if (shared !== null) value = normaliseMediaSettings(shared);
-		else {
-			const obj = await env.global_settings?.get(SETTINGS_KEY);
-			if (obj) value = normaliseMediaSettings(await obj.json());
-			// Only an answer from R2 is shared: a failed read's defaults stay this isolate's
-			if (colo) await putEdgeCache(colo, value, SETTINGS_TTL_SECONDS);
-		}
+		const value = shared !== null
+			? normaliseMediaSettings(shared)
+			: await withStorageRetry('get', async () => {
+				const obj = await env.global_settings?.get(SETTINGS_KEY);
+				return obj ? normaliseMediaSettings(await obj.json()) : defaults;
+			});
+		// Only an answer from R2 (or the colo's copy of one) is shared: a failed read's defaults stay this isolate's
+		if (shared === null && colo) await putEdgeCache(colo, value, SETTINGS_TTL_SECONDS);
+		cache = { at: Date.now(), value };
+		return value;
 	} catch (error) {
-		logger.warn('[Media] Could not read provider settings; using defaults', { error: error instanceof Error ? error.message : String(error) });
+		const details = { error: error instanceof Error ? error.message : String(error) };
+		if (isTransientStorageError(error)) {
+			logger.warn('[Media] Provider settings temporarily unavailable; next read retries', details);
+			return cache?.value ?? defaults;
+		}
+		logger.error('[Media] Could not read provider settings', details);
+		return defaults;
 	}
-	cache = { at: Date.now(), value };
-	return value;
 }
 
 /**

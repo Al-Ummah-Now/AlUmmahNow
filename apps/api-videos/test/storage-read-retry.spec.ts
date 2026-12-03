@@ -3,10 +3,11 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { withStorageRetry } from '@al-ummah/shared-types';
+import { VIDEO_REVIEW_QUEUE_KEY, withStorageRetry, writeReviewQueueMinutes } from '@al-ummah/shared-types';
 import R2Repository from '../src/lib/r2Repo';
-import { publishDuePosts } from '../src/lib/scheduled-posts';
+import { publishDuePosts, scheduleMarkerKey } from '../src/lib/scheduled-posts';
 import { HEALTH_KEY, readHealth } from '../src/lib/media/health';
+import { clearMediaSettingsCache, readMediaSettings, SETTINGS_KEY } from '../src/lib/media/settings';
 import { MemoryBucket } from './helpers';
 
 type Op = 'get' | 'put' | 'list' | 'delete';
@@ -72,6 +73,42 @@ describe('the other reads', () => {
 		const f = flaky('list', 2, {});
 		assert.deepEqual(await publishDuePosts({ community_posts: f.bucket } as never), { published: 0, dropped: 0 });
 		assert.equal(f.state.calls, 3);
+	});
+
+	it('keeps due posts for the next tick when all list attempts fail', async () => {
+		const at = '2026-11-13T10:00:00.000Z';
+		const f = flaky('list', 3, {
+			[scheduleMarkerKey(at, 'c1', 'p1')!]: {},
+			'posts/c1/p1.json': { id: 'p1', channelId: 'c1', userId: 'u1', status: 'scheduled', scheduledAt: at },
+		});
+		assert.deepEqual(await publishDuePosts({ community_posts: f.bucket }, new Date(at)), { published: 0, dropped: 0 });
+		assert.equal(f.state.calls, 3);
+		assert.deepEqual(await publishDuePosts({ community_posts: f.bucket }, new Date(at)), { published: 1, dropped: 0 });
+		assert.equal(f.state.calls, 4);
+	});
+
+	it('does not cache fallback provider settings after exhausted retries', async () => {
+		clearMediaSettingsCache();
+		try {
+			const f = flaky('get', 3, { [SETTINGS_KEY]: { mode: 'r2' } });
+			const env = { global_settings: f.bucket };
+			assert.deepEqual((await readMediaSettings(env)).playback.order, ['bunny', 'r2']);
+			assert.equal(f.state.calls, 3);
+			assert.deepEqual((await readMediaSettings(env)).playback.order, ['r2', 'bunny']);
+			await readMediaSettings(env);
+			assert.equal(f.state.calls, 4);
+		} finally {
+			clearMediaSettingsCache();
+		}
+	});
+
+	it('retries the idempotent review queue snapshot write', async () => {
+		const now = new Date('2026-12-03T06:00:00.000Z');
+		const f = flaky('put', 2, {});
+		await writeReviewQueueMinutes(f.bucket, 12, now);
+		assert.equal(f.state.calls, 3);
+		const bucket: R2Bucket = f.bucket;
+		assert.deepEqual(await (await bucket.get(VIDEO_REVIEW_QUEUE_KEY))?.json(), { queueMinutes: 12, at: now.toISOString() });
 	});
 
 	it('provider health reads again, and is null when storage stays down', async () => {
