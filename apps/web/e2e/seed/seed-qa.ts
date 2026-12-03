@@ -37,7 +37,7 @@ import * as path from 'path';
 import { ResendTestClient } from '../test-utils/resend-client';
 import { readSinkCode, SINK_DOMAIN } from '../test-utils/code-sink';
 import { ApiClient, ApiError } from './seed-api';
-import { EmailTakenError, loginWithPassword, registerAccount, resetPassword, decodeJwtPayload, type AuthConfig, type SessionTokens } from './seed-auth';
+import { EmailTakenError, loginWithPassword, registerAccount, resetPassword, decodeJwtPayload, warmSignIn, type AuthConfig, type SessionTokens } from './seed-auth';
 import { passwordResetRefusal } from './seed-reset-guard';
 import {
   SEED_ACCOUNTS,
@@ -822,6 +822,8 @@ async function main(): Promise<void> {
   const browser = await chromium.launch({ headless: true });
   let sessions: Sessions;
   try {
+    // A cold stack builds the sign-in page on its first load: warm it before the first sign-in
+    await warmSignIn(browser, authConfig);
     sessions = await ensureAccounts(browser);
     await ensureRoles(browser, sessions);
   } finally {
