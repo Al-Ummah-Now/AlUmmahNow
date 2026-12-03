@@ -12,7 +12,7 @@
  */
 import type { LakeBucket } from './bucket';
 import { LAKE_MESSAGE_TYPES, lakeEventsOf, type LakeEvent, type LakeMessage } from './events';
-import { hashViewer } from './viewer-keys';
+import { clockFrom, hashViewer } from './viewer-keys';
 import { writeLakeObject } from './writer';
 import type { MessageType } from '@al-ummah/shared-types';
 import { isValidEnvelope } from '../lib/envelope';
@@ -54,6 +54,7 @@ export async function ingestBatchToLake<M extends LakeQueueMessage>(
 	if (!bucket) return { remaining: messages, events: 0, held: [], unwritten: 0 };
 	const now = opts.now ?? Date.now();
 	const receivedAt = new Date(now).toISOString();
+	const clock = clockFrom(now);
 	const events: LakeEvent[] = [];
 	let error: string | undefined;
 	try {
@@ -62,7 +63,7 @@ export async function ingestBatchToLake<M extends LakeQueueMessage>(
 			// MessageProcessor dead-letters these without counting them: the lake must not keep them either
 			if (!isValidEnvelope(message.body)) continue;
 			// A day whose key is gone (past the keep window) gives null: that view is kept unranked; a storage fault throws
-			const own = await lakeEventsOf(message.body, receivedAt, (viewer, day) => hashViewer(bucket, viewer, day, now));
+			const own = await lakeEventsOf(message.body, receivedAt, (viewer, day) => hashViewer(bucket, viewer, day, now, clock));
 			events.push(...own);
 		}
 		if (!events.length) return { remaining: messages, events: 0, held: [], unwritten: 0 };

@@ -94,6 +94,17 @@ describe('lake events', () => {
 	it('never keeps an IP literal: referrer hosts, embed origins, visit referrers, campaigns', async () => {
 		for (const ip of ['192.0.2.42', '[2001:db8::42]', '2001:db8::42', '3221225994', '0xc000022a', '192.0.2.42.']) expect(isIpLiteral(ip)).toBe(true);
 		for (const host of ['example.com', 'blog.example.org', 'xn--mgbh0fb.example', 'a1.b2.io']) expect(isIpLiteral(host)).toBe(false);
+		// Every IPv4 spelling the URL parser accepts: hex, octal, short dotted, a single integer
+		const spellings = ['0x7f.0.0.1', '0X7F.0x0.0.0x1', '0177.0.0.1', '127.1', '127.0.1', '2130706433', '0x7f000001', '017700000001'];
+		for (const ip of spellings) expect(isIpLiteral(ip)).toBe(true);
+		for (const [i, ip] of spellings.entries()) {
+			const [event] = await lakeEventsOf(view(`ip${i}`, { referrerHost: ip, embedOrigin: `http://${ip}`, originCampaign: ip.toLowerCase() }), RX, noViewer);
+			expect(event.referrer_host).toBeUndefined();
+			expect(event.embed_origin).toBe('unknown');
+			expect(event.campaign).toBeUndefined();
+		}
+		const [named] = await lakeEventsOf(view('ip-named', { originCampaign: 'spring-sale.v2' }), RX, noViewer);
+		expect(named.campaign).toBe('spring-sale.v2');
 		const [ipv4] = await lakeEventsOf(view('m6', { referrerHost: '192.0.2.42', embedOrigin: 'https://192.0.2.42:8443' }), RX, noViewer);
 		expect(ipv4.referrer_host).toBeUndefined();
 		expect(ipv4.embed_origin).toBe('unknown');
@@ -171,6 +182,47 @@ describe('daily viewer keys', () => {
 		expect(await purgeViewerKeys(bucket, Date.parse('2026-12-04T00:05:00Z'))).toEqual(['2026-12-01']);
 		expect(bucket.objects.has(`${VIEWER_KEY_PREFIX}2026-12-01`)).toBe(false);
 		expect(bucket.objects.has(`${VIEWER_KEY_PREFIX}2026-12-03`)).toBe(true);
+	});
+});
+
+describe('viewer keys at the deadline', () => {
+	const DEADLINE = Date.parse('2026-12-04T00:00:00Z'); // day 2026-12-01's window closes
+
+	/** A bucket whose writes take `putMs` on a shared clock, optionally with a purge running meanwhile. */
+	class SlowBucket extends MemoryLakeBucket {
+		constructor(public t: { now: number }, private putMs: number, private purgeDuringPut = false) { super(); }
+		override async put(...args: Parameters<MemoryLakeBucket['put']>) {
+			if (this.purgeDuringPut) await purgeViewerKeys(this, DEADLINE + 1);
+			const out = await super.put(...args);
+			this.t.now += this.putMs;
+			return out;
+		}
+	}
+
+	it('deletes a key whose create crossed the deadline, and hashes nothing with it', async () => {
+		const t = { now: DEADLINE - 100 };
+		const bucket = new SlowBucket(t, 200);
+		expect(await hashViewer(bucket, 'u:1', '2026-12-01', DEADLINE - 100, () => t.now)).toBeNull();
+		expect(bucket.objects.has(`${VIEWER_KEY_PREFIX}2026-12-01`)).toBe(false);
+	});
+
+	it('never recreates an expired key for a batch stamped before midnight, even right after a purge', async () => {
+		const t = { now: DEADLINE + 17 * 60_000 }; // the live clock is past the :17 purge
+		const bucket = new SlowBucket(t, 0, true);
+		expect(await hashViewer(bucket, 'u:1', '2026-12-01', DEADLINE - 1, () => t.now)).toBeNull();
+		expect([...bucket.objects.keys()].filter((k) => k.startsWith(VIEWER_KEY_PREFIX))).toEqual([]);
+	});
+
+	it('stops using a cached key once the live clock passes the deadline', async () => {
+		const t = { now: DEADLINE - 1000 };
+		const bucket = new MemoryLakeBucket();
+		expect(await hashViewer(bucket, 'u:1', '2026-12-01', DEADLINE - 1000, () => t.now)).toMatch(/^[0-9a-f]{32}$/);
+		t.now = DEADLINE;
+		expect(await hashViewer(bucket, 'u:1', '2026-12-01', DEADLINE - 1000, () => t.now)).toBeNull();
+		// The key still on R2 (until the purge) is never rewritten or replaced
+		const before = await (await bucket.get(`${VIEWER_KEY_PREFIX}2026-12-01`))!.text();
+		expect(await hashViewer(bucket, 'u:1', '2026-12-01', DEADLINE - 1000, () => t.now)).toBeNull();
+		expect(await (await bucket.get(`${VIEWER_KEY_PREFIX}2026-12-01`))!.text()).toBe(before);
 	});
 });
 
