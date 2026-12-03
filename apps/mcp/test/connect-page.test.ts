@@ -53,6 +53,13 @@ describe('the page', () => {
 		assert.doesNotMatch(html, /style="|<style|localhost|\.qa\./, 'no inline styles (CSP), no test hosts');
 	});
 
+	test('an app name is escaped in the title, the heading and the body', () => {
+		const label = '<script>x</script> & "App"';
+		const html = renderConnectPage({ ...base, kind: 'continue', values: { label, host: 'example.com' }, primary: { label: 'Continue', post: { e: 'n' }, testId: 'connect-continue' } });
+		assert.match(html, /<title>Continue to &lt;script&gt;x&lt;\/script&gt; &amp; &quot;App&quot; \| Al Ummah Now<\/title>/);
+		assert.doesNotMatch(html, /<script>x/);
+	});
+
 	test('a QA page links QA’s sites and shows the QA badge', () => {
 		const html = renderConnectPage({ ...base, environment: 'qa', issuer: 'https://auth.qa.alummahnow.net', kind: 'gone', primary: { label: 'x', href: '/', testId: 't' } });
 		assert.match(html, /class="aun-env"/);

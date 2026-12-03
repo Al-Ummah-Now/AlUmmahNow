@@ -104,6 +104,11 @@ function fill(text: string, values: Record<string, string>): string {
 	return escapeHtml(text).replace(/\{([a-z]+)\}/g, (whole, name: string) => (values[name] === undefined ? whole : `<bdi>${escapeHtml(values[name])}</bdi>`));
 }
 
+/** The same text for <title>: values filled in, everything escaped, no markup. */
+function fillPlain(text: string, values: Record<string, string>): string {
+	return escapeHtml(text.replace(/\{([a-z]+)\}/g, (whole, name: string) => values[name] ?? whole));
+}
+
 const icon = (name: Icon) =>
 	`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-icon="${name}">${ICONS[name]}</svg>`;
 
@@ -174,9 +179,10 @@ export function renderConnectPage(o: ConnectPageOptions): string {
 	const { lang, kind } = o;
 	const c = (key: keyof typeof CONNECT_COPY) => CONNECT_COPY[key][lang];
 	const values = o.values ?? {};
-	const title = fill(c(`${kind}_title` as keyof typeof CONNECT_COPY), values);
+	const titleKey = `${kind}_title` as keyof typeof CONNECT_COPY;
+	const title = fill(c(titleKey), values);
 	const body = fill(c(`${kind}_body` as keyof typeof CONNECT_COPY), values);
-	const plainTitle = title.replace(/<[^>]+>/g, '');
+	const plainTitle = fillPlain(c(titleKey), values);
 	const sites = siteLinks(o.issuer, lang);
 	const v = CONNECT_ASSET_VERSION;
 	const meta = CONNECT_PAGE_STATUS[kind];
