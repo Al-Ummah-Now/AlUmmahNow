@@ -3348,6 +3348,10 @@ const ar: Messages = {
       local: 'محلي',
     },
     extraKeys: {
+      desktopApp: 'تطبيق سطح المكتب',
+      platform: 'المنصة',
+      osVersion: 'إصدار نظام التشغيل',
+      desktopFingerprint: 'بصمة العطل',
       videoId: 'المرئي',
       batchId: 'دفعة الاستيراد',
       step: 'الخطوة',
