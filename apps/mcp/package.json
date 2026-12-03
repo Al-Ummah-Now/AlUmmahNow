@@ -1,0 +1,31 @@
+{
+  "name": "@al-ummah/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Remote MCP server for agents (mcp.alummahnow.net/mcp): Studio tools over the videos API with the person's own access (wiki AUN-AGENTS)",
+  "main": "src/index.ts",
+  "scripts": {
+    "dev": "wrangler dev --config wrangler.qa.jsonc",
+    "deploy:qa": "wrangler deploy --config wrangler.qa.jsonc",
+    "type-check": "tsc --noEmit",
+    "test": "tsx --conditions=import --test test/*.test.ts",
+    "lint": "eslint src test --ext .ts"
+  },
+  "dependencies": {
+    "@al-ummah-now/openauth": "1.2.4",
+    "@al-ummah/api-client": "workspace:*",
+    "@al-ummah/logger": "workspace:*",
+    "@al-ummah/shared-types": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251106.1",
+    "@eslint/js": "^9.39.1",
+    "@types/node": "^20.0.0",
+    "eslint": "9.39.1",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.46.4",
+    "wrangler": "^4.108.0"
+  }
+}

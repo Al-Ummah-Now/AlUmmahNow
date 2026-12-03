@@ -127,6 +127,7 @@ export function workerNameFor(app: string, environment: string | undefined): str
     websocket: 'al-ummah-now-comms',
     'cost-monitor': 'al-ummah-cost-monitor',
     'short-links': 'al-ummah-now-short-links',
+    mcp: 'al-ummah-now-mcp',
     status: 'al-ummah-status',
     auth: 'al-ummah-now-auth',
   };

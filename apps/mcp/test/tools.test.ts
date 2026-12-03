@@ -1,0 +1,266 @@
+import { beforeEach, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { OPERATIONS } from '@al-ummah/api-client';
+import { agentScopeFor } from '@al-ummah/shared-types';
+import { route } from '../src/index';
+import { fetchImage, isBlockedHost } from '../src/tools/group-b';
+import { buildRegistry, REMOTE_TOOLS } from '../src/tools/registry';
+import { fakeBackends, legacyRequest, makeEnv, modernRequest, ONE_CHANNEL, resetAll, token, TWO_CHANNELS } from './helpers';
+
+beforeEach(resetAll);
+
+const WRITE = token({ scope: 'channels:read channels:write videos:read videos:write' });
+const pulled = { success: true, result: { videoId: 'vid_1', status: 'pulling', bytes: 1000 } };
+
+function api(channels: unknown, extra: (req: Request, url: URL) => Response | null = () => null) {
+	return (req: Request, url: URL) => {
+		const hit = extra(req, url);
+		if (hit) return hit;
+		if (url.pathname === '/api/v1/channels/access') return Response.json(channels);
+		if (url.pathname === '/api/v1/videos/upload/pull') return Response.json(pulled, { status: 202 });
+		return Response.json({ success: true, data: { ok: true } });
+	};
+}
+
+describe('registry', () => {
+	test('every operation a tool calls is open to agents under one of the tool’s scopes', () => {
+		const registry = buildRegistry();
+		assert.ok(registry.size >= 16);
+		for (const tool of registry.values()) {
+			for (const op of tool.operations) {
+				const def = (OPERATIONS as Record<string, { method: string; path: string }>)[op] ?? (op === 'get_MyFeatures' ? { method: 'GET', path: '/api/v1/me/features' } : null);
+				assert.ok(def, `${tool.name}: unknown operation ${op}`);
+				const scope = agentScopeFor(def.method, def.path);
+				assert.ok(scope, `${tool.name}: ${op} is not open to agents`);
+				// aun_whoami reads features with videos:read when the token has it, channels otherwise
+				if (tool.name !== 'aun_whoami' && op !== 'get_ChannelAccessList') assert.ok(tool.scopes.includes(scope), `${tool.name}: ${op} needs ${scope}`);
+			}
+		}
+	});
+
+	test('two providers offering one name, a bad name or an unknown scope are refused', () => {
+		assert.throws(() => buildRegistry([REMOTE_TOOLS, REMOTE_TOOLS]), /offered by two providers/);
+		const bad = { name: 'x', tools: () => [{ ...REMOTE_TOOLS.tools()[0], name: 'Bad-Name' }] };
+		assert.throws(() => buildRegistry([bad]), /snake_case/);
+		const scope = { name: 'x', tools: () => [{ ...REMOTE_TOOLS.tools()[0], scopes: ['videos:everything'] }] };
+		assert.throws(() => buildRegistry([scope]), /unknown scope/);
+	});
+});
+
+describe('tool calls', () => {
+	test('the person’s token is exchanged once for a videos API token; the API sees the app, locale and channel', async () => {
+		const env = makeEnv();
+		const b = fakeBackends(api(ONE_CHANNEL));
+		const call = () => modernRequest('tools/call', { name: 'aun_pull_video_from_url', arguments: { url: 'https://cdn.example.com/a.mp4', title: 'A' } }, { token: WRITE, headers: { 'X-App-Locale': 'ar' } });
+		const res = await route(call(), env, b);
+		const body = (await res.json()) as any;
+		assert.equal(res.status, 200);
+		assert.equal(body.result.resultType, 'complete');
+		assert.equal(body.result.isError, false);
+		assert.equal(body.result.structuredContent.videoId, 'vid_1');
+		assert.equal(body.result.structuredContent.channelId, 'ch_a');
+
+		assert.equal(b.authCalls.length, 1);
+		const form = new URLSearchParams(b.authCalls[0].body);
+		assert.equal(form.get('grant_type'), 'urn:ietf:params:oauth:grant-type:token-exchange');
+		assert.equal(form.get('resource'), 'https://videos.api.qa.alummahnow.net');
+		assert.equal(form.get('subject_token_type'), 'urn:ietf:params:oauth:token-type:access_token');
+		assert.equal(b.authCalls[0].headers.get('authorization'), `Basic ${btoa('mcp-gateway-qa:gateway-secret')}`);
+
+		const pull = b.apiCalls.find((c) => c.url.endsWith('/api/v1/videos/upload/pull'))!;
+		assert.equal(pull.headers.get('authorization'), 'Bearer videos-token');
+		assert.equal(pull.headers.get('x-aun-client'), 'aun-mcp/0.1.0');
+		assert.equal(pull.headers.get('x-app-locale'), 'ar');
+		assert.equal(pull.headers.get('channelid'), 'ch_a');
+
+		await route(call(), env, b);
+		assert.equal(b.authCalls.length, 1, 'the exchanged token is reused while it is fresh');
+	});
+
+	test('a write without its scope: 403 insufficient_scope with the step-up challenge, also in _meta', async () => {
+		const res = await route(modernRequest('tools/call', { name: 'aun_pull_video_from_url', arguments: { url: 'https://cdn.example.com/a.mp4', title: 'A' } }), makeEnv(), fakeBackends(api(ONE_CHANNEL)));
+		assert.equal(res.status, 403);
+		const challenge = res.headers.get('WWW-Authenticate') ?? '';
+		assert.match(challenge, /^Bearer error="insufficient_scope", scope="videos:read videos:write channels:read", resource_metadata=/);
+		const body = (await res.json()) as any;
+		assert.equal(body.result.isError, true);
+		assert.deepEqual(body.result._meta['mcp/www_authenticate'], [challenge]);
+	});
+
+	test('invalid arguments come back as a tool error the model can fix', async () => {
+		const res = await route(modernRequest('tools/call', { name: 'aun_pull_video_from_url', arguments: { url: 'not a url' } }, { token: WRITE }), makeEnv(), fakeBackends(api(ONE_CHANNEL)));
+		const body = (await res.json()) as any;
+		assert.equal(body.result.isError, true);
+		assert.equal(body.result.structuredContent.error.code, 'invalid_arguments');
+		assert.match(body.result.structuredContent.error.message, /url/);
+	});
+
+	test('an unknown tool is a protocol error (-32602)', async () => {
+		const res = await route(modernRequest('tools/call', { name: 'aun_delete_channel', arguments: {} }, { token: WRITE }), makeEnv());
+		assert.equal(((await res.json()) as any).error.code, -32602);
+	});
+
+	test('API errors keep their code, localized message and action', async () => {
+		const b = fakeBackends(
+			api(ONE_CHANNEL, (_req, url) =>
+				url.pathname.endsWith('/upload/pull')
+					? Response.json({ success: false, code: 'agent_quota_daily', message: 'وصلت إلى الحد اليومي', lang: 'ar', action: 'retry', retryAfter: 3600 }, { status: 429 })
+					: null,
+			),
+		);
+		const res = await route(modernRequest('tools/call', { name: 'aun_pull_video_from_url', arguments: { url: 'https://cdn.example.com/a.mp4', title: 'A' } }, { token: WRITE }), makeEnv(), b);
+		const err = ((await res.json()) as any).result.structuredContent.error;
+		assert.deepEqual(err, { code: 'agent_quota_daily', message: 'وصلت إلى الحد اليومي', action: 'retry', status: 429, retryAfter: 3600 });
+	});
+
+	test('Auth refusing the exchange (sign-in ended): 401 so the client connects again', async () => {
+		const b = fakeBackends(api(ONE_CHANNEL), { exchange: () => Response.json({ error: 'invalid_grant' }, { status: 400 }) });
+		const res = await route(modernRequest('tools/call', { name: 'aun_list_channels', arguments: {} }), makeEnv(), b);
+		assert.equal(res.status, 401);
+		assert.match(res.headers.get('WWW-Authenticate') ?? '', /error="invalid_token"/);
+	});
+
+	test('Auth unreachable: a retryable service_unavailable tool error, never a call without exchange', async () => {
+		const b = fakeBackends(api(ONE_CHANNEL), { exchange: () => new Response('down', { status: 503 }) });
+		const res = await route(modernRequest('tools/call', { name: 'aun_list_channels', arguments: {} }), makeEnv(), b);
+		const body = (await res.json()) as any;
+		assert.equal(body.result.structuredContent.error.code, 'service_unavailable');
+		assert.equal(b.apiCalls.length, 0);
+	});
+});
+
+describe('acting channel (§5.1)', () => {
+	test('several channels and no channel_id: MRTR asks with a signed requestState; the answer is used', async () => {
+		const env = makeEnv();
+		const b = fakeBackends(api(TWO_CHANNELS));
+		const args = { url: 'https://cdn.example.com/a.mp4', title: 'A' };
+		const first = (await (await route(modernRequest('tools/call', { name: 'aun_pull_video_from_url', arguments: args }, { token: WRITE }), env, b)).json()) as any;
+		assert.equal(first.result.resultType, 'input_required');
+		const ask = first.result.inputRequests.channel;
+		assert.equal(ask.method, 'elicitation/create');
+		assert.deepEqual(ask.params.requestedSchema.properties.channel_id.oneOf.map((o: any) => o.const), ['ch_a', 'ch_b']);
+		assert.ok(first.result.requestState);
+		assert.equal(b.apiCalls.filter((c) => c.url.endsWith('/pull')).length, 0);
+
+		const second = (await (
+			await route(
+				modernRequest('tools/call', { name: 'aun_pull_video_from_url', arguments: args, inputResponses: { channel: { action: 'accept', content: { channel_id: 'ch_b' } } }, requestState: first.result.requestState }, { token: WRITE }),
+				env,
+				b,
+			)
+		).json()) as any;
+		assert.equal(second.result.resultType, 'complete');
+		assert.equal(b.apiCalls.find((c) => c.url.endsWith('/pull'))!.headers.get('channelid'), 'ch_b');
+	});
+
+	test('a channel the person can’t act as is refused before any write', async () => {
+		const b = fakeBackends(api(TWO_CHANNELS));
+		const res = await route(modernRequest('tools/call', { name: 'aun_pull_video_from_url', arguments: { url: 'https://cdn.example.com/a.mp4', title: 'A', channel_id: 'ch_z' } }, { token: WRITE }), makeEnv(), b);
+		assert.equal(((await res.json()) as any).result.structuredContent.error.code, 'channel_not_accessible');
+		assert.equal(b.apiCalls.filter((c) => c.url.endsWith('/pull')).length, 0);
+	});
+
+	test('without form elicitation (2025-11-25) the error lists the channels to pass', async () => {
+		const res = await route(legacyRequest('tools/call', { name: 'aun_pull_video_from_url', arguments: { url: 'https://cdn.example.com/a.mp4', title: 'A' } }, { token: WRITE }), makeEnv(), fakeBackends(api(TWO_CHANNELS)));
+		const body = (await res.json()) as any;
+		assert.equal(body.result.isError, true);
+		assert.equal(body.result.structuredContent.error.code, 'channel_required');
+		assert.deepEqual(body.result.structuredContent.error.channels.map((c: any) => c.id), ['ch_a', 'ch_b']);
+	});
+});
+
+describe('confirmations (§5.4)', () => {
+	const remove = { action: 'remove', channel_id: 'ch_a', user_id: 'usr_9' };
+	const removed = (b: ReturnType<typeof fakeBackends>) => b.apiCalls.filter((c) => c.method === 'DELETE' && c.url.endsWith('/members/usr_9')).length;
+
+	test('2025-11-25: a single-use confirm_token bound to the same arguments', async () => {
+		const env = makeEnv();
+		const b = fakeBackends(api(ONE_CHANNEL));
+		const first = (await (await route(legacyRequest('tools/call', { name: 'aun_manage_channel_members', arguments: remove }, { token: WRITE }), env, b)).json()) as any;
+		assert.equal(first.result.structuredContent.status, 'confirmation_required');
+		const confirmToken = first.result.structuredContent.confirm_token;
+		assert.match(first.result.content[0].text, /confirm_token/);
+		assert.equal(removed(b), 0);
+
+		const other = (await (await route(legacyRequest('tools/call', { name: 'aun_manage_channel_members', arguments: { ...remove, user_id: 'usr_8', confirm_token: confirmToken } }, { token: WRITE }), env, b)).json()) as any;
+		assert.equal(other.result.structuredContent.status, 'confirmation_required', 'a token is not good for other arguments');
+
+		const ok = (await (await route(legacyRequest('tools/call', { name: 'aun_manage_channel_members', arguments: { ...remove, confirm_token: confirmToken } }, { token: WRITE }), env, b)).json()) as any;
+		assert.equal(ok.result.isError, false);
+		assert.equal(removed(b), 1);
+
+		const replay = (await (await route(legacyRequest('tools/call', { name: 'aun_manage_channel_members', arguments: { ...remove, confirm_token: confirmToken } }, { token: WRITE }), env, b)).json()) as any;
+		assert.equal(replay.result.structuredContent.status, 'confirmation_required', 'a used token asks again');
+		assert.equal(removed(b), 1);
+	});
+
+	test('2026-07-28: the person declines, nothing changes; a forged requestState carries no answer', async () => {
+		const env = makeEnv();
+		const b = fakeBackends(api(ONE_CHANNEL));
+		const first = (await (await route(modernRequest('tools/call', { name: 'aun_manage_channel_members', arguments: remove }, { token: WRITE }), env, b)).json()) as any;
+		assert.equal(first.result.resultType, 'input_required');
+		const key = Object.keys(first.result.inputRequests)[0];
+		assert.equal(key, 'confirm:member');
+
+		const declined = (await (
+			await route(modernRequest('tools/call', { name: 'aun_manage_channel_members', arguments: remove, inputResponses: { [key]: { action: 'decline' } }, requestState: first.result.requestState }, { token: WRITE }), env, b)
+		).json()) as any;
+		assert.equal(declined.result.structuredContent.status, 'cancelled');
+		assert.equal(removed(b), 0);
+
+		const forged = (await (
+			await route(modernRequest('tools/call', { name: 'aun_manage_channel_members', arguments: remove, requestState: `${first.result.requestState.split('.')[0]}.AAAA` }, { token: WRITE }), env, b)
+		).json()) as any;
+		assert.equal(forged.result.resultType, 'input_required');
+
+		const accepted = (await (
+			await route(modernRequest('tools/call', { name: 'aun_manage_channel_members', arguments: remove, inputResponses: { [key]: { action: 'accept', content: { confirm: true } } }, requestState: first.result.requestState }, { token: WRITE }), env, b)
+		).json()) as any;
+		assert.equal(accepted.result.isError, false);
+		assert.equal(removed(b), 1);
+	});
+
+	test('nobody is ever made owner', async () => {
+		const res = await route(modernRequest('tools/call', { name: 'aun_manage_channel_members', arguments: { action: 'set_role', channel_id: 'ch_a', user_id: 'usr_9', role: 'owner' } }, { token: WRITE }), makeEnv(), fakeBackends(api(ONE_CHANNEL)));
+		assert.equal(((await res.json()) as any).result.structuredContent.error.code, 'owner_role_refused');
+	});
+});
+
+describe('idempotency_key', () => {
+	test('the same key and arguments return the first result; other arguments are refused', async () => {
+		const env = makeEnv();
+		const b = fakeBackends(api(ONE_CHANNEL));
+		const args = { url: 'https://cdn.example.com/a.mp4', title: 'A', idempotency_key: 'pull-1' };
+		const one = (await (await route(modernRequest('tools/call', { name: 'aun_pull_video_from_url', arguments: args }, { token: WRITE }), env, b)).json()) as any;
+		const two = (await (await route(modernRequest('tools/call', { name: 'aun_pull_video_from_url', arguments: args }, { token: WRITE }), env, b)).json()) as any;
+		assert.deepEqual(two.result.structuredContent, one.result.structuredContent);
+		assert.equal(b.apiCalls.filter((c) => c.url.endsWith('/pull')).length, 1);
+
+		const clash = (await (await route(modernRequest('tools/call', { name: 'aun_pull_video_from_url', arguments: { ...args, title: 'B' } }, { token: WRITE }), env, b)).json()) as any;
+		assert.equal(clash.result.structuredContent.error.code, 'idempotency_conflict');
+	});
+});
+
+describe('thumbnail links', () => {
+	test('only public HTTPS hosts', () => {
+		for (const h of ['localhost', '127.0.0.1', '10.0.0.1', '[::1]', 'printer', 'db.internal', 'x.local']) assert.ok(isBlockedHost(h), h);
+		assert.ok(!isBlockedHost('cdn.example.com'));
+	});
+
+	test('fetchImage: http, a redirect to a blocked host, a non-image and anything over 2 MB are refused', async () => {
+		const png = new Uint8Array([137, 80, 78, 71]);
+		const fetcher = async (req: Request) => {
+			const u = new URL(req.url);
+			if (u.pathname === '/ok.png') return new Response(png, { headers: { 'content-type': 'image/png' } });
+			if (u.pathname === '/hop') return new Response(null, { status: 302, headers: { location: 'https://127.0.0.1/ok.png' } });
+			if (u.pathname === '/page') return new Response('<html>', { headers: { 'content-type': 'text/html' } });
+			if (u.pathname === '/big') return new Response(new Uint8Array(2 * 1024 * 1024 + 1), { headers: { 'content-type': 'image/jpeg' } });
+			return new Response(null, { status: 404 });
+		};
+		assert.deepEqual((await fetchImage('https://cdn.example.com/ok.png', fetcher))?.type, 'image/png');
+		assert.equal(await fetchImage('http://cdn.example.com/ok.png', fetcher), null);
+		assert.equal(await fetchImage('https://cdn.example.com/hop', fetcher), null);
+		assert.equal(await fetchImage('https://cdn.example.com/page', fetcher), null);
+		assert.equal(await fetchImage('https://cdn.example.com/big', fetcher), null);
+	});
+});

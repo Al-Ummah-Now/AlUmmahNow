@@ -23,6 +23,38 @@ export const AGENT_COPY = Object.freeze({
     en: 'End the live stream “{title}” now? Viewers will be disconnected.',
     ar: 'إنهاء البث المباشر «{title}» الآن؟ سينقطع المشاهدون.',
   },
+  confirm_member_remove: {
+    en: 'Remove {target} from “{channel}”? Their role on it ends at once.',
+    ar: 'إزالة {target} من قناة «{channel}»؟ ينتهي دوره فيها فورًا.',
+  },
+  confirm_invite_cancel: {
+    en: 'Cancel the invitation for {target} to “{channel}”?',
+    ar: 'إلغاء دعوة {target} إلى قناة «{channel}»؟',
+  },
+  confirm_invite_accept: {
+    en: 'Accept the invitation to “{channel}” as {role}?',
+    ar: 'قبول الدعوة إلى قناة «{channel}» بدور {role}؟',
+  },
+  confirm_invite_decline: {
+    en: 'Decline the invitation to “{channel}”?',
+    ar: 'رفض الدعوة إلى قناة «{channel}»؟',
+  },
+  confirm_move_offer: {
+    en: 'Offer to move “{channel}” to {target}? Once they accept, they own it.',
+    ar: 'عرض نقل قناة «{channel}» إلى {target}؟ عند قبول العرض تنتقل إليه ملكيتها.',
+  },
+  confirm_move_cancel: {
+    en: 'Withdraw the offer to move “{channel}”?',
+    ar: 'سحب عرض نقل قناة «{channel}»؟',
+  },
+  confirm_move_accept: {
+    en: 'Accept “{channel}”? You become its owner.',
+    ar: 'قبول قناة «{channel}»؟ ستصبح مالكها.',
+  },
+  confirm_move_decline: {
+    en: 'Decline the offer to move “{channel}” to you?',
+    ar: 'رفض عرض نقل قناة «{channel}» إليك؟',
+  },
   audit_via_label: { en: 'via {clientName}', ar: 'عبر {clientName}' },
 } as const satisfies Record<string, Record<AgentCopyLang, string>>);
 

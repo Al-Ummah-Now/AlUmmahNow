@@ -9,7 +9,7 @@
 import type { ErrorContext } from './context';
 
 /** Apps that report errors (admin "App" filter). `tools` is Admin Tools (POST /api/admin/import/errors); native apps report via POST /api/telemetry/batches. */
-export const ERROR_APPS = ['web', 'admin-web', 'api-videos', 'admin-api', 'processor', 'scheduler', 'websocket', 'cost-monitor', 'short-links', 'auth', 'status', 'tools', 'ios', 'macos', 'tvos', 'android', 'desktop'] as const;
+export const ERROR_APPS = ['web', 'admin-web', 'api-videos', 'admin-api', 'processor', 'scheduler', 'websocket', 'cost-monitor', 'short-links', 'mcp', 'auth', 'status', 'tools', 'ios', 'macos', 'tvos', 'android', 'desktop'] as const;
 export type ErrorApp = (typeof ERROR_APPS)[number];
 
 /**
