@@ -39,6 +39,16 @@ const REVOCATION_BOUND_MS = 90_000;
 
 const b64url = (b: Buffer) => b.toString('base64url');
 
+/** The parts of a JSON-RPC answer to tools/call this spec reads */
+interface ToolAnswer {
+  result?: {
+    isError?: boolean;
+    content?: unknown;
+    structuredContent?: { user?: { id?: string }; app?: { clientId?: string }; channels?: unknown };
+  };
+  error?: unknown;
+}
+
 /** The admin's own access token, from admin-web's session cookie (JSON with the two tokens). */
 async function adminToken(page: Page): Promise<string> {
   const cookie = (await page.context().cookies(target().adminWeb)).find((c) => c.name === 'admin_session');
@@ -62,7 +72,7 @@ async function adminApi(token: string, path: string, init: RequestInit = {}): Pr
 }
 
 /** One stateless tools/call (MCP 2025-11-25, no session; what ChatGPT and `aun mcp` send). */
-async function callTool(token: string, name: string): Promise<{ status: number; body: Record<string, any> }> {
+async function callTool(token: string, name: string): Promise<{ status: number; body: ToolAnswer }> {
   const res = await fetch(MCP[releaseEnv()], {
     method: 'POST',
     headers: {
@@ -76,7 +86,7 @@ async function callTool(token: string, name: string): Promise<{ status: number; 
   const text = await res.text();
   // A Streamable HTTP answer may come as one SSE event
   const json = text.trimStart().startsWith('{') ? text : (text.match(/^data: (.*)$/m)?.[1] ?? '{}');
-  return { status: res.status, body: JSON.parse(json) as Record<string, any> };
+  return { status: res.status, body: JSON.parse(json) as ToolAnswer };
 }
 
 /** The sign-in an agent makes: authorize for the gateway's resource, allow on the consent screen, the code for tokens. */
@@ -170,9 +180,9 @@ test.describe('Release: agent connects through the MCP gateway', () => {
     const first = await callTool(tokens.access_token, 'aun_whoami');
     expect(first.status, 'the gateway answers the call').toBe(200);
     expect(first.body.result?.isError, `aun_whoami answered with an error: ${JSON.stringify(first.body.result?.content ?? first.body.error ?? {}).slice(0, 300)}`).toBe(false);
-    expect(first.body.result.structuredContent.user.id, 'acting for the run account').toBe(user.userId);
-    expect(first.body.result.structuredContent.app.clientId, 'as the app that signed in').toBe(CLIENT_ID);
-    expect(Array.isArray(first.body.result.structuredContent.channels), 'the channels came from the videos API (the exchange worked)').toBe(true);
+    expect(first.body.result?.structuredContent?.user?.id, 'acting for the run account').toBe(user.userId);
+    expect(first.body.result?.structuredContent?.app?.clientId, 'as the app that signed in').toBe(CLIENT_ID);
+    expect(Array.isArray(first.body.result?.structuredContent?.channels), 'the channels came from the videos API (the exchange worked)').toBe(true);
 
     // The person signs out of every device
     const out = await fetch(new URL('/account/sign-out-all', target().auth), { method: 'POST', headers: { Authorization: `Bearer ${user.accessToken}` } });
