@@ -102,7 +102,10 @@ export function VideoProcessingState({ video, isOwner, onReady }: Props) {
           data-testid="video-processing-poster"
         />
       )}
-      <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 sm:gap-3 p-4 sm:p-6 text-center text-card-foreground bg-card/95">
+      {/* Shorts put their up/down buttons over the frame's end edge: keep the text clear of them */}
+      <div
+        className={`absolute inset-0 flex flex-col items-center justify-center gap-2 sm:gap-3 p-4 sm:p-6 text-center text-card-foreground bg-card/95${portrait ? ' px-16 sm:px-16' : ''}`}
+      >
         {stopped ? (
           <VideoOff className="h-9 w-9 sm:h-12 sm:w-12 shrink-0 text-destructive" aria-hidden="true" />
         ) : (
