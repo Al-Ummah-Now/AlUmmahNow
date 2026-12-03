@@ -129,7 +129,8 @@ export function resourcesFor(env: ResourceEnv): Resources {
 		prefixExpiry: { [`al-ummah-now-analytics-lake${s}`]: [VIEWER_KEYS_RULE, LAKE_STATE_RULE, LAKE_QUARANTINE_RULE, LAKE_VIEWERS_RULE, LAKE_RAW_RULE] },
 		// Move from YouTube: the Google OAuth client secret (api-videos GOOGLE_OAUTH_CLIENT_SECRET, docs/features/youtube-import.md)
 		// Platform settings → Credentials: the Cloudflare token manager (admin-api CF_TOKEN_MANAGER), one for every env
-		placeholderSecrets: { [SECRETS_STORE_ID]: [`google-oauth-client-secret${s}`, 'cloudflare-token-manager'] },
+		// Agent connector (apps/mcp AGENT_MCP_CLIENT_SECRET): AlUmmahNowAuth rotate-client-secret.ts writes the real value
+		placeholderSecrets: { [SECRETS_STORE_ID]: [`google-oauth-client-secret${s}`, 'cloudflare-token-manager', `mcp-gateway-client-secret${s}`] },
 		// www newsletter sign-up renders the widget (AlUmmahNowUI apps/www NewsletterForm)
 		turnstileHostnames: { sitekey: TURNSTILE_SITEKEY, hostnames: WWW_HOSTNAMES[env] },
 	};

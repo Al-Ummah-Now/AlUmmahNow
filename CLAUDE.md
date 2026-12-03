@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Al Ummah Now** is an Islamic content platform monorepo with 12 applications across `apps/` and 3 shared packages in `packages/`.
+**Al Ummah Now** is an Islamic content platform monorepo with 13 applications across `apps/` and 4 shared packages in `packages/`.
 
-**Applications (12):**
+**Applications (13):**
 1. **web** - Next.js 16 user-facing frontend with bilingual support (English/Arabic, RTL)
 2. **api-videos** - Hono API backend with OpenAPI 3.1 (chanfana)
 3. **processor** - Queue consumer for message processing and analytics
@@ -18,12 +18,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 9. **media** - R2 video delivery: transcoder (Containers) and private-rendition edge
 10. **short-links** - Short share links on alummahnow.link: redirects to the real pages
 11. **status** - Public status page (status.alummahnow.net): synthetic checks, uptime, incidents
-12. **log-service** - Local-development-only HTTP log aggregator (not deployed)
+12. **mcp** - Agent connector: remote MCP server (mcp.alummahnow.net/mcp) for AI assistants and the `aun` CLI
+13. **log-service** - Local-development-only HTTP log aggregator (not deployed)
 
-**Packages (3):**
+**Packages (4):**
 - `@al-ummah/shared-types` - Shared TypeScript types used by all apps
 - `@al-ummah/logger` - Shared logging utility (console + file output)
 - `@al-ummah/mcp-log-server` - MCP server for watching logs via AI tools
+- `@al-ummah/api-client` - Typed api-videos client generated from the OpenAPI contract (MCP server, `aun` CLI)
 
 **Repository**: https://github.com/meywd/AlUmmahNow
 
@@ -380,11 +382,13 @@ al-ummah-now/
 │   ├── media/            R2 video delivery: transcoder + private edge (Workers + Containers)
 │   ├── short-links/      Short share links on alummahnow.link (redirects, click counters)
 │   ├── status/           Public status page: checks, uptime, incidents (Workers + D1)
+│   ├── mcp/              Agent connector: remote MCP server for AI assistants (Workers + KV)
 │   └── log-service/      Local-dev HTTP log aggregator (NOT deployed)
 ├── packages/
 │   ├── shared-types/     Shared TypeScript types (@al-ummah/shared-types)
 │   ├── logger/           Shared logging utility (@al-ummah/logger)
-│   └── mcp-log-server/   MCP server for log watching (@al-ummah/mcp-log-server)
+│   ├── mcp-log-server/   MCP server for log watching (@al-ummah/mcp-log-server)
+│   └── api-client/       Typed api-videos client (@al-ummah/api-client)
 ├── package.json          Root workspace config
 ├── pnpm-workspace.yaml   pnpm workspaces
 ├── turbo.json            Turborepo orchestration
@@ -552,6 +556,12 @@ cd apps/processor && pnpm lint:fix
 - Deployed to QA by `deploy-qa`; released by `release.yml` with `wrangler deploy` after the promote, smoke-tested (`scripts/release/status-smoke.ts`) with auto-rollback
 - See: `docs/status-page/README.md`
 
+**apps/mcp** - Agent connector (wiki AUN-AGENTS)
+- Remote MCP server at `mcp[.qa|.stage].alummahnow.net/mcp`: MCP 2026-07-28 (stateless) and the 2025-11-25 handshake; tools for channels and uploads, filtered by the token's scopes, en + ar
+- Accepts only tokens issued for its own resource; each tool call exchanges the person's token at Auth (RFC 8693, client `aun-mcp-gateway`) for a short-lived videos API token and calls api-videos through the `API_VIDEOS` service binding, so the API's agent gate applies
+- Deployed to QA by `deploy-qa`; released by `release.yml` with `wrangler deploy` after the promote, smoke-tested (`scripts/release/mcp-smoke.ts`) with auto-rollback
+- See: `apps/mcp/README.md`
+
 **apps/log-service** - Local development log aggregator
 - Node.js HTTP server (Hono + @hono/node-server) that receives structured logs from all apps
 - Writes logs to per-app files; exposes SSE streaming and snapshot query endpoints
@@ -604,12 +614,12 @@ Note: **scheduler**, **cost-monitor** and **media** have no dedicated validate j
 - **Rationale**: Reduces unnecessary deployments, saves Cloudflare Workers quota
 
 **QA Deployment** (`deploy-qa` job): runs on every push to `main` (and by `workflow_dispatch` on `main`).
-- web, api-videos, processor, websocket-server, cost-monitor, admin-api, admin-web, scheduler and short-links deployed in a single `deploy-qa` job after validation; media in its own `deploy-qa-media` job (skipped with a notice if the token lacks Containers access)
+- web, api-videos, processor, websocket-server, cost-monitor, admin-api, admin-web, scheduler, short-links and mcp deployed in a single `deploy-qa` job after validation; media in its own `deploy-qa-media` job (skipped with a notice if the token lacks Containers access)
 - QA URLs: `qa.alummahnow.net`, `videos.qa.api.alummahnow.net`, `ws.qa.alummahnow.net`, `admin.qa.alummahnow.net`, `admin.qa.api.alummahnow.net`
 - Web and admin-web use `wrangler.qa.jsonc`; others use per-app `wrangler.qa.jsonc`
 
 **Production Deployment** (`.github/workflows/release.yml`, triggered by pushing a `v*` tag on `main`; see [Deploy Rules](#deploy-rules)):
-- build once → stage (migrate, promote the seven workers web, admin-web, api-videos, processor, websocket-server, admin-api and scheduler; deploy cost-monitor, media and short-links; smoke, seed) → release E2E on stage + live secrets check of stage and production (`secrets-check.yml`, `pnpm check:secrets`; names only, never values; manifest `scripts/release/secrets-manifest.ts`) → production (migrate, candidates at 0%, smoke through the version override, 100%, smoke, auto-rollback) → rollback dry run
+- build once → stage (migrate, promote the seven workers web, admin-web, api-videos, processor, websocket-server, admin-api and scheduler; deploy cost-monitor, media, short-links and mcp; smoke, seed) → release E2E on stage + live secrets check of stage and production (`secrets-check.yml`, `pnpm check:secrets`; names only, never values; manifest `scripts/release/secrets-manifest.ts`) → production (migrate, candidates at 0%, smoke through the version override, 100%, smoke, auto-rollback) → rollback dry run
 - The production job checks that the tagged commit is on `main`. Later merges to `main` do not affect a running release, because the release deploys the tag.
 - Rollback: `.github/workflows/rollback.yml` (start with `dry_run`) or `pnpm release:rollback --env production`. Code only; D1 migrations are expand-only.
 - `deploy.yml`'s old `deploy-production` job is superseded by the release workflow and is not used.

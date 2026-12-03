@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CfApiError, type CfClient } from '../cf-api.ts';
 import { coveredBy, ensureResources, ensureTurnstileHostnames, resourcesFor, SECRETS_STORE_ID, TURNSTILE_SITEKEY } from '../ensure-resources.ts';
 
-function fakeCf(queues: string[], buckets: string[], lifecycle: Record<string, unknown[]> = {}, secrets: string[] = ['google-oauth-client-secret', 'google-oauth-client-secret-qa', 'google-oauth-client-secret-stage', 'cloudflare-token-manager']) {
+function fakeCf(queues: string[], buckets: string[], lifecycle: Record<string, unknown[]> = {}, secrets: string[] = ['google-oauth-client-secret', 'google-oauth-client-secret-qa', 'google-oauth-client-secret-stage', 'cloudflare-token-manager', 'mcp-gateway-client-secret', 'mcp-gateway-client-secret-qa', 'mcp-gateway-client-secret-stage']) {
 	const calls: string[] = [];
 	const cf: CfClient = {
 		accountId: 'a',
@@ -30,7 +30,7 @@ describe('ensure-resources', () => {
 			buckets: ['al-ummah-now-sourcemaps', 'al-ummah-now-diagnostics', 'al-ummah-now-media', 'al-ummah-now-media-private', 'al-ummah-now-media-originals', 'al-ummah-now-csam-evidence', 'al-ummah-now-analytics-lake'],
 			expireAfterDays: { 'al-ummah-now-diagnostics': 30, 'al-ummah-now-analytics-lake': 395 },
 			prefixExpiry: { 'al-ummah-now-analytics-lake': [{ id: 'al-ummah-lake-viewer-keys', prefix: 'keys/viewer/', days: 3 }, { id: 'al-ummah-lake-run-state', prefix: 'state/', days: 1 }, { id: 'al-ummah-lake-quarantine', prefix: 'quarantine/', days: 30 }, { id: 'al-ummah-lake-viewer-pairs', prefix: 'viewers/', days: 5 }, { id: 'al-ummah-lake-raw', prefix: 'events/', days: 5 }] },
-			placeholderSecrets: { [SECRETS_STORE_ID]: ['google-oauth-client-secret', 'cloudflare-token-manager'] },
+			placeholderSecrets: { [SECRETS_STORE_ID]: ['google-oauth-client-secret', 'cloudflare-token-manager', 'mcp-gateway-client-secret'] },
 			turnstileHostnames: { sitekey: TURNSTILE_SITEKEY, hostnames: ['alummahnow.net', 'www.alummahnow.net'] },
 		});
 		assert.deepEqual(resourcesFor('qa').turnstileHostnames?.hostnames, ['qa.alummahnow.net', 'www.qa.alummahnow.net']);
@@ -49,14 +49,14 @@ describe('ensure-resources', () => {
 	});
 
 	it('creates a missing Secrets Store placeholder, never touches an existing secret', async () => {
-		const { cf, calls } = fakeCf(resourcesFor('stage').queues, resourcesFor('stage').buckets, {}, ['google-oauth-client-secret', 'cloudflare-token-manager']);
+		const { cf, calls } = fakeCf(resourcesFor('stage').queues, resourcesFor('stage').buckets, {}, ['google-oauth-client-secret', 'cloudflare-token-manager', 'mcp-gateway-client-secret-stage']);
 		const { created } = await ensureResources(cf, { ...resourcesFor('stage'), expireAfterDays: undefined, prefixExpiry: undefined }, () => undefined);
 		assert.deepEqual(created, ['secret google-oauth-client-secret-stage (placeholder)']);
 		const post = calls.find((c) => c.startsWith('POST /secrets_store/'))!;
 		assert.ok(post.startsWith(`POST /secrets_store/stores/${SECRETS_STORE_ID}/secrets `));
 		assert.deepEqual(JSON.parse(post.slice(post.indexOf('['))), [{ name: 'google-oauth-client-secret-stage', value: 'unset', scopes: ['workers'], comment: 'Placeholder: paste the real value over it' }]);
 		assert.equal(calls.filter((c) => c.startsWith('PUT /secrets_store') || c.startsWith('PATCH')).length, 0);
-		assert.deepEqual(resourcesFor('production').placeholderSecrets, { [SECRETS_STORE_ID]: ['google-oauth-client-secret', 'cloudflare-token-manager'] });
+		assert.deepEqual(resourcesFor('production').placeholderSecrets, { [SECRETS_STORE_ID]: ['google-oauth-client-secret', 'cloudflare-token-manager', 'mcp-gateway-client-secret'] });
 	});
 
 	it('changes nothing when everything exists', async () => {

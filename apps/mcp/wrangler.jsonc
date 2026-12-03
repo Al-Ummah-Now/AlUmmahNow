@@ -24,9 +24,12 @@
 		{ "binding": "IDEMPOTENCY_KV", "id": "0efc5cfcd1ed4d61aa206a07d8446c33" }
 	],
 	"secrets_store_secrets": [
-		// The gateway's confidential client at Auth (token exchange only)
+		// X-API-Key of error reports to admin-api /internal/errors
+		{ "binding": "INTERNAL_API_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "internal-api-key" },
+		// The gateway client's secret at Auth (token exchange only): `unset` until AlUmmahNowAuth
+		// scripts/release/rotate-client-secret.ts --store-secret writes it
 		{ "binding": "AGENT_MCP_CLIENT_SECRET", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "mcp-gateway-client-secret" },
-		// HMAC key for MRTR requestState
+		// HMAC key for MRTR requestState; a random value ensure-resources.ts creates once, never read
 		{ "binding": "MCP_STATE_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "mcp-state-key" }
 	],
 	"vars": {
@@ -55,6 +58,7 @@
 				{ "binding": "IDEMPOTENCY_KV", "id": "5eb5cc1bb33543839c0b63a5a7638b00" }
 			],
 			"secrets_store_secrets": [
+				{ "binding": "INTERNAL_API_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "internal-api-key-stage" },
 				{ "binding": "AGENT_MCP_CLIENT_SECRET", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "mcp-gateway-client-secret-stage" },
 				{ "binding": "MCP_STATE_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "mcp-state-key-stage" }
 			],

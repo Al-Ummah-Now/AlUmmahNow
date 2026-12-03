@@ -129,6 +129,18 @@ describe('tool calls', () => {
 		assert.equal(body.result.structuredContent.error.code, 'service_unavailable');
 		assert.equal(b.apiCalls.length, 0);
 	});
+
+	test('the client secret still the `unset` placeholder: service_unavailable without asking Auth', async () => {
+		const b = fakeBackends(api(ONE_CHANNEL));
+		const placeholder = { get: async () => 'unset' };
+		for (const secret of ['unset', placeholder]) {
+			const env = makeEnv({ AGENT_MCP_CLIENT_SECRET: secret });
+			const res = await route(modernRequest('tools/call', { name: 'aun_list_channels', arguments: {} }), env, b);
+			assert.equal(((await res.json()) as any).result.structuredContent.error.code, 'service_unavailable');
+		}
+		assert.equal(b.authCalls.length, 0);
+		assert.equal(b.apiCalls.length, 0);
+	});
 });
 
 describe('acting channel (§5.1)', () => {

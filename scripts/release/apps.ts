@@ -47,6 +47,17 @@ const QURAN_SYNC: Binding[] = [
 ];
 const QF_HOSTS = { QF_OAUTH_HOST: 'https://oauth2.quran.foundation', QF_API_HOST: 'https://apis.quran.foundation' };
 const RESEND_API_KEY: Binding = { kind: 'secrets_store_secrets', name: 'RESEND_API_KEY' };
+/** The MCP gateway's token-exchange client (AlUmmahNowAuth migration 0059): same id in every env. */
+const MCP_GATEWAY_CLIENT = 'aun-mcp-gateway';
+// Agent connector (apps/mcp): the videos API by service binding, revocations Auth writes, its own KV
+const MCP_BINDINGS: Binding[] = [
+	{ kind: 'services', name: 'API_VIDEOS' },
+	{ kind: 'kv_namespaces', name: 'TOKEN_REVOCATIONS' },
+	{ kind: 'kv_namespaces', name: 'MCP_SESSIONS_KV' },
+	{ kind: 'kv_namespaces', name: 'IDEMPOTENCY_KV' },
+	{ kind: 'secrets_store_secrets', name: 'MCP_STATE_KEY' },
+	INTERNAL_API_KEY,
+];
 
 export const APPS: AppRule[] = [
 	{
@@ -337,6 +348,42 @@ export const APPS: AppRule[] = [
 			vars: { ENVIRONMENT: 'stage', SITE_ORIGIN: 'https://videos.stage.alummahnow.net', API_ORIGIN: 'https://videos.api.stage.alummahnow.net' },
 			requiredBindings: [INTERNAL_API_KEY],
 		},
+	},
+	{
+		// Agent connector: the remote MCP server on mcp.alummahnow.net/mcp (wiki AUN-AGENTS §3.2).
+		// Released with `wrangler deploy` after the promote, then smoked (mcp-smoke.ts).
+		app: 'mcp',
+		configPath: 'apps/mcp/wrangler.jsonc',
+		qaConfigPath: 'apps/mcp/wrangler.qa.jsonc',
+		dir: 'apps/mcp',
+		deployFlags: 'any',
+		production: {
+			env: null,
+			name: 'al-ummah-now-mcp', addresses: 'own-hosts',
+			requireRoutes: true,
+			vars: {
+				ENVIRONMENT: 'production',
+				MCP_RESOURCE: 'https://mcp.alummahnow.net/mcp',
+				OPENAUTH_ISSUER: AUTH_ISSUER,
+				VIDEOS_API_RESOURCE: VIDEOS_API,
+				AGENT_MCP_CLIENT_ID: MCP_GATEWAY_CLIENT,
+				ERRORS_INGEST_URL: 'https://admin.api.alummahnow.net/internal/errors',
+			},
+			requiredBindings: MCP_BINDINGS,
+			...PROD_GUARDS,
+		},
+		stage: stageRule({
+			name: 'al-ummah-now-mcp-stage', addresses: 'own-hosts',
+			requireRoutes: true,
+			vars: {
+				ENVIRONMENT: 'stage',
+				MCP_RESOURCE: 'https://mcp.stage.alummahnow.net/mcp',
+				OPENAUTH_ISSUER: STAGE_AUTH,
+				VIDEOS_API_RESOURCE: STAGE_API,
+				AGENT_MCP_CLIENT_ID: MCP_GATEWAY_CLIENT,
+			},
+			requiredBindings: MCP_BINDINGS,
+		}),
 	},
 	{
 		// Platform analytics collector for the videos admin (docs/admin/LIVE_OPS.md Part A).

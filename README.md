@@ -159,10 +159,13 @@ The source of truth is [`scripts/release/secrets-manifest.ts`](scripts/release/s
 | scheduler | `al-ummah-scheduler` / `-qa` / `-stage` | `INTERNAL_API_KEY` | Scheduled-publish broadcasts. Needs wrangler 4: wrangler 3 silently drops `secrets_store_secrets` |
 | web | `al-ummah-now-production` / `al-ummah-web-qa` / `al-ummah-now-stage` | `INTERNAL_API_KEY` → `internal-api-key` / `internal-api-key-qa` / `internal-api-key-stage` | Contact us route (`/api/contact`) → admin-api `/internal/contact` |
 | admin-web | `al-ummah-admin-web` / `-qa` / `-stage` | none | |
+| mcp | `al-ummah-now-mcp` / `-qa` / `-stage` | `INTERNAL_API_KEY` | Error reports to admin-api `/internal/errors` |
+| | | `AGENT_MCP_CLIENT_SECRET` → `mcp-gateway-client-secret` / `-qa` / `-stage` | Client secret of `aun-mcp-gateway` (token exchange at Auth). `ensure-resources.ts` creates it as the placeholder `unset` (exchanges refused); AlUmmahNowAuth `rotate-client-secret.ts --store-secret` writes the real value |
+| | | `MCP_STATE_KEY` → `mcp-state-key` / `-qa` / `-stage` | HMAC key of follow-up question state (generated, see below) |
 
 Stage shares the QA Bunny library and its keys; only `INTERNAL_API_KEY` has its own stage secret.
 
-**Generated secrets** (`GENERATED_SECRETS` in the manifest) are values we make ourselves, not owner credentials: the Web Push VAPID pair `vapid-public-key` / `vapid-private-key` (`-qa`, `-stage`). Run Actions → **Provision generated secrets** on `main` (env `all`, optional dry run): it generates each absent pair in the runner and creates it in the Secrets Store (scope workers), skips existing ones (never overwrites: browser subscriptions are bound to the key) and fails on half a pair. Its summary lists names and created/skipped only.
+**Generated secrets** (`GENERATED_SECRETS` in the manifest) are values we make ourselves, not owner credentials: the Web Push VAPID pair `vapid-public-key` / `vapid-private-key`, the social token key `social-token-kek` and the MCP server's `mcp-state-key` (each with `-qa`, `-stage`). Run Actions → **Provision generated secrets** on `main` (env `all`, optional dry run): it generates each absent pair in the runner and creates it in the Secrets Store (scope workers), skips existing ones (never overwrites: browser subscriptions are bound to the key) and fails on half a pair. Its summary lists names and created/skipped only.
 
 **Build secrets** (GitHub Actions, read by the OpenNext build of web and admin-web; `BUILD_SECRETS` in the manifest):
 
@@ -184,10 +187,11 @@ Skew protection (pages open during a deploy keep working) also sets `CF_WORKER_N
 | api-videos | `b1770235-…` | `c1770235-…` | `b1770235-…` | Verification only; checked when set |
 | websocket-server, admin-api | not set | not set | not set | Verification only; checked when set |
 | admin-api `AUTH_MODERATION_CLIENT_ID` | `d7464de8-…` | `d7464de8-…` | `d7464de8-…` | "Videos Admin (moderation requests)", required |
+| mcp `AGENT_MCP_CLIENT_ID` | `aun-mcp-gateway` | `aun-mcp-gateway` | `aun-mcp-gateway` | "Agent connector (MCP gateway)", token exchange only, required |
 
 Stage's auth D1 registers the same client ids as production.
 
-Only admin-api uses an OAuth client *secret*: `AUTH_MODERATION_CLIENT_SECRET` for client `d7464de8-…` (set and rotated with `scripts/release/rotate-client-secret.ts` in AlUmmahNowAuth, `--worker al-ummah-admin-api[-qa|-stage]:AUTH_MODERATION_CLIENT_SECRET`). The other M2M clients in auth D1 (API Videos, Admin API, Admin Web, WebSocket Server) have hashed secrets that no Worker consumes yet. If one starts using `client_credentials`, rotate its secret with `scripts/release/rotate-client-secret.ts` in AlUmmahNowAuth and add it to the manifest.
+Two Workers use an OAuth client *secret*: admin-api's `AUTH_MODERATION_CLIENT_SECRET` for client `d7464de8-…` (set and rotated with `scripts/release/rotate-client-secret.ts` in AlUmmahNowAuth, `--worker al-ummah-admin-api[-qa|-stage]:AUTH_MODERATION_CLIENT_SECRET`), and the MCP server's `AGENT_MCP_CLIENT_SECRET` for `aun-mcp-gateway` (same script, `--store-secret <store id>:mcp-gateway-client-secret[-qa|-stage]`). The other M2M clients in auth D1 (API Videos, Admin API, Admin Web, WebSocket Server) have hashed secrets that no Worker consumes yet. If one starts using `client_credentials`, rotate its secret with `scripts/release/rotate-client-secret.ts` in AlUmmahNowAuth and add it to the manifest.
 
 GitHub secrets:
 

@@ -36,14 +36,21 @@ export interface Env extends ErrorReporterEnv {
 
 const secretCache = new Map<string, string>();
 
-/** A secret's value (Secrets Store reads are cached per isolate); '' when not bound. */
+/**
+ * What ensure-resources.ts (scripts/release) stores in a Secrets Store secret before its real value
+ * is set: read as no secret.
+ */
+export const UNSET_SECRET = 'unset';
+
+/** A secret's value (Secrets Store reads are cached per isolate); '' when not bound or still the placeholder. */
 export async function readSecret(name: string, binding: SecretBinding | undefined): Promise<string> {
 	if (!binding) return '';
-	if (typeof binding === 'string') return binding;
+	if (typeof binding === 'string') return binding === UNSET_SECRET ? '' : binding;
 	const cached = secretCache.get(name);
 	if (cached) return cached;
 	const value = (await binding.get()).trim();
-	if (value) secretCache.set(name, value);
+	if (!value || value === UNSET_SECRET) return '';
+	secretCache.set(name, value);
 	return value;
 }
 
