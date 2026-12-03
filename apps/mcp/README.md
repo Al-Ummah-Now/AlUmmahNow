@@ -40,13 +40,15 @@ Tools come from providers (`src/tools/registry.ts`). The remote provider has:
 | B: uploads | `aun_initiate_upload`, `aun_pull_video_from_url`, `aun_initiate_batch_upload`, `aun_get_upload_status`, `aun_upload_thumbnail` |
 | C: videos | `aun_list_content`, `aun_get_video`, `aun_update_video`, `aun_set_chapters`, `aun_manage_audio_tracks`, `aun_publish_or_schedule`, `aun_bulk_videos`, `aun_delete_video`, `aun_restore_video`, `aun_review_action`, `aun_manage_notes` |
 | D: captions | `aun_list_captions`, `aun_upload_captions`, `aun_start_caption_job`, `aun_manage_caption_titles`, `aun_manage_quran_settings` |
+| E: playlists, live, comments | `aun_manage_playlists`, `aun_manage_live_streams`, `aun_moderate_live_chat`, `aun_moderate_comments` |
 
 `tools/list` shows only the tools the token's scopes allow (`aun_whoami` always). Titles,
 descriptions and messages are in English and Arabic (`X-App-Locale` or the token's locale).
 Writes take an optional `idempotency_key`; destructive ones ask for confirmation. Making an
 existing video public needs `videos:publish` and the person's confirmation. One video goes to Trash
 without a confirmation (30 days to restore); several, or deleting all notes, are confirmed.
-Permanent deletes are not tools.
+Permanent deletes are not tools. A live stream's key comes back masked unless `reveal_secret` is
+true (logged); ending a stream, or deleting one that is live, is confirmed.
 
 ## Develop
 

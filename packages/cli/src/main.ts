@@ -8,6 +8,7 @@ import * as auth from './commands/auth';
 import * as captionCommands from './commands/captions';
 import * as channels from './commands/channels';
 import * as content from './commands/content';
+import * as engage from './commands/engage';
 import { mcp } from './commands/mcp';
 import * as videos from './commands/videos';
 import { CliError, Context, describeError, VERSION } from './context';
@@ -63,6 +64,9 @@ const COMMANDS: Record<string, Record<string, Command> | Command> = {
 	},
 	notes: content.notes,
 	captions: captionCommands.captions,
+	playlists: engage.playlists,
+	live: engage.live,
+	comments: engage.comments,
 	mcp,
 };
 

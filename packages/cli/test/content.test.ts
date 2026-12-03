@@ -204,3 +204,49 @@ describe('aun captions and channels quran (group D)', () => {
 		assert.deepEqual(JSON.parse(b.find('PUT', '/api/v1/channels/ch1/translation-settings')[0]!.body), { viewerTitles: false });
 	});
 });
+
+describe('aun playlists, live and comments (group E)', () => {
+	const KEY = 'sk_live_secret_1234';
+	const liveBackend = () =>
+		backend({
+			'GET /api/v1/live-streams/ls1/ingest': () => json({ success: true, result: { ingest: { url: 'rtmps://ingest.example/live', streamKey: KEY, ffmpegExample: `ffmpeg … rtmps://ingest.example/live/${KEY}` } } }),
+			'GET /api/v1/live-streams/ls1': () => json({ success: true, result: { stream: { id: 'ls1', title: 'Taraweeh', status: 'live' } } }),
+		});
+
+	it('hides the stream key unless --reveal-key', async () => {
+		const b = liveBackend();
+		const io = await signedIn(b.route);
+		assert.equal(await run(io, 'live', 'ingest', 'ls1', '--json'), 0);
+		assert.ok(!io.stdout.join('').includes(KEY));
+		assert.match(io.stdout.join(''), /••••1234/);
+		assert.equal(await run(io, 'live', 'ingest', 'ls1', '--reveal-key'), 0);
+		assert.ok(io.stdout.join('').includes(KEY));
+	});
+
+	it('ending a stream, or deleting a live one, needs --yes', async () => {
+		const b = liveBackend();
+		const io = await signedIn(b.route);
+		assert.equal(await run(io, 'live', 'end', 'ls1'), 2);
+		assert.match(io.stderr.join('\n'), /End the live stream “Taraweeh”/);
+		assert.equal(await run(io, 'live', 'delete', 'ls1'), 2);
+		assert.equal(b.find('POST', '/api/v1/live-streams/ls1/end').length + b.find('DELETE', '/api/v1/live-streams/ls1').length, 0);
+		assert.equal(await run(io, 'live', 'end', 'ls1', '--yes'), 0);
+		assert.equal(b.find('POST', '/api/v1/live-streams/ls1/end').length, 1);
+	});
+
+	it('playlists add one or several; a comment reply goes out as the channel', async () => {
+		const b = backend();
+		const io = await signedIn(b.route);
+		assert.equal(await run(io, 'playlists', 'add', 'pl1', '--ids', 'v1,v2'), 0);
+		assert.deepEqual(JSON.parse(b.find('POST', '/api/v1/playlists/pl1/videos/bulk')[0]!.body), { videoIds: ['v1', 'v2'] });
+		assert.equal(await run(io, 'comments', 'reply', 'v1', 'c1', '--text', 'Thank you'), 0);
+		const reply = b.find('POST', '/api/v1/videos/v1/comments')[0]!;
+		assert.equal(reply.headers.get('channelId'), 'ch1');
+		assert.deepEqual(JSON.parse(reply.body), { text: 'Thank you', parentCommentId: 'c1' });
+		assert.equal(await run(io, 'comments', 'bulk', '--action', 'approve', '--items', 'video:v1:c1,post:p1:c2'), 0);
+		assert.deepEqual(JSON.parse(b.find('POST', '/api/v1/channels/ch1/comments/bulk')[0]!.body).items, [
+			{ kind: 'video', targetId: 'v1', commentId: 'c1' },
+			{ kind: 'post', targetId: 'p1', commentId: 'c2' },
+		]);
+	});
+});

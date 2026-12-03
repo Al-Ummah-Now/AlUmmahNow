@@ -392,3 +392,56 @@ describe('group D: captions and Quran settings', () => {
 		assert.deepEqual(JSON.parse(b.apiCalls.find((c) => c.url.endsWith('/bulk/caption-titles'))!.body), { channelId: 'ch_a', action: 'preview', ids: ['v1', 'v2'] });
 	});
 });
+
+describe('group E: playlists, live, comments', () => {
+	const LIVE = token({ scope: 'channels:read videos:read live:write comments:moderate playlists:write' });
+	const KEY = 'sk_live_secret_1234';
+	const liveApi = api(ONE_CHANNEL, (req, url) => {
+		if (url.pathname === '/api/v1/live-streams/ls1/ingest')
+			return Response.json({ success: true, result: { ingest: { protocol: 'rtmp', url: 'rtmps://ingest.example/live', streamKey: KEY, ffmpegExample: `ffmpeg -i in.mp4 -f flv rtmps://ingest.example/live/${KEY}` }, state: null } });
+		if (url.pathname === '/api/v1/live-streams/ls1' && req.method === 'GET') return Response.json({ success: true, result: { stream: { id: 'ls1', title: 'Jumuah khutbah', status: 'live' } } });
+		return null;
+	});
+
+	test('the stream key is masked unless reveal_secret is true', async () => {
+		const b = fakeBackends(liveApi);
+		const masked = (await (await route(modernRequest('tools/call', { name: 'aun_manage_live_streams', arguments: { action: 'ingest', stream_id: 'ls1' } }, { token: LIVE }), makeEnv(), b)).json()) as any;
+		const text = JSON.stringify(masked.result);
+		assert.ok(!text.includes(KEY), 'the key never appears');
+		assert.equal(masked.result.structuredContent.ingest.streamKey, '••••1234');
+		const shown = (await (await route(modernRequest('tools/call', { name: 'aun_manage_live_streams', arguments: { action: 'ingest', stream_id: 'ls1', reveal_secret: true } }, { token: LIVE }), makeEnv(), b)).json()) as any;
+		assert.equal(shown.result.structuredContent.ingest.streamKey, KEY);
+	});
+
+	test('ending a stream, or deleting one that is live, is confirmed', async () => {
+		const env = makeEnv();
+		const b = fakeBackends(liveApi);
+		for (const action of ['end', 'delete']) {
+			const ask = (await (await route(legacyRequest('tools/call', { name: 'aun_manage_live_streams', arguments: { action, stream_id: 'ls1' } }, { token: LIVE }), env, b)).json()) as any;
+			assert.equal(ask.result.structuredContent.status, 'confirmation_required', action);
+			assert.match(ask.result.structuredContent.message, /Jumuah khutbah/);
+		}
+		assert.equal(b.apiCalls.filter((c) => c.method === 'DELETE' || c.url.endsWith('/end')).length, 0);
+	});
+
+	test('a reply goes out as the channel; reading a video’s comments needs only videos:read', async () => {
+		const b = fakeBackends(api(ONE_CHANNEL));
+		await route(modernRequest('tools/call', { name: 'aun_moderate_comments', arguments: { action: 'reply', video_id: 'v1', comment_id: 'c1', text: 'JazakAllah khair' } }, { token: LIVE }), makeEnv(), b);
+		const reply = b.apiCalls.find((c) => c.method === 'POST' && c.url.endsWith('/api/v1/videos/v1/comments'))!;
+		assert.equal(reply.headers.get('channelid'), 'ch_a');
+		assert.deepEqual(JSON.parse(reply.body), { text: 'JazakAllah khair', parentCommentId: 'c1' });
+		const READ = token({ scope: 'channels:read videos:read' });
+		const read = await route(modernRequest('tools/call', { name: 'aun_moderate_comments', arguments: { action: 'video_comments', video_id: 'v1' } }, { token: READ }), makeEnv(), b);
+		assert.equal(read.status, 200);
+		const hold = await route(modernRequest('tools/call', { name: 'aun_moderate_comments', arguments: { action: 'hold', video_id: 'v1', comment_id: 'c1' } }, { token: READ }), makeEnv(), b);
+		assert.equal(hold.status, 403);
+	});
+
+	test('one video is added directly; several go to the bulk route', async () => {
+		const b = fakeBackends(api(ONE_CHANNEL));
+		await route(modernRequest('tools/call', { name: 'aun_manage_playlists', arguments: { action: 'add_videos', playlist_id: 'pl1', video_ids: ['v1'] } }, { token: LIVE }), makeEnv(), b);
+		await route(modernRequest('tools/call', { name: 'aun_manage_playlists', arguments: { action: 'add_videos', playlist_id: 'pl1', video_ids: ['v1', 'v2'] } }, { token: LIVE }), makeEnv(), b);
+		assert.deepEqual(JSON.parse(b.apiCalls.find((c) => c.url.endsWith('/playlists/pl1/videos'))!.body), { videoId: 'v1' });
+		assert.deepEqual(JSON.parse(b.apiCalls.find((c) => c.url.endsWith('/playlists/pl1/videos/bulk'))!.body), { videoIds: ['v1', 'v2'] });
+	});
+});

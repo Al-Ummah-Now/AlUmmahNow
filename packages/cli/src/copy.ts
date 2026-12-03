@@ -110,6 +110,8 @@ const EN = {
 	captions_no_draft: 'There is no {language} draft to publish.',
 	captions_published: 'The {language} captions of video {id} are published.',
 	caption_job_started: 'Started. Follow it with: aun captions list {id}',
+	stream_key: 'Stream key',
+	stream_key_hidden: 'The key is hidden. To show it: aun live ingest {id} --reveal-key',
 	help: `aun: Al Ummah Now Studio from your terminal or an AI agent.
 
 Sign-in
@@ -175,6 +177,17 @@ Captions
   aun captions titles status|suggest|dismiss <videoId> | apply <videoId> --title-ar <t> --title-en <t> [--expected <t>]
   aun channels quran get | catalog [--language <l>] | set --language <l> --translation <id> | reset --language <l>
   aun channels quran viewer-titles on|off
+
+Playlists, live and comments
+  aun playlists list [--search <t>] | get <id> | create --title <t> [--visibility <v>] | update <id> [--title <t>] | delete <id>
+  aun playlists add|remove|reorder <id> --ids <a,b> | job <id> <jobId> [--retry]
+  aun live list [--status <s>] | get <id> | create --title <t> [--at <ISO time>] [--event <e>] [--private] | update <id> […]
+  aun live ingest <id> [--reveal-key] | start <id> | end <id> | delete <id>
+  aun live chat list|held <id> | post <id> --text <t> | remove|restore|pin|unpin|block <id> <messageId>
+  aun live chat settings <id> [--on|--off] [--slow-mode 0|5|10|30|60] [--hold none|basic|strict]
+  aun comments inbox [--tab inbox|held|removed] | list <videoId> | reply <videoId> [<commentId>] --text <t>
+  aun comments approve|hold|restore|pin|unpin|heart|unheart|delete <videoId> <commentId> | edit <videoId> <commentId> --text <t>
+  aun comments bulk --action <a> --items video:<videoId>:<commentId>,… | blocks | block|unblock <userId>
 
 Notes
   aun notes list [--video <id>] | add <videoId> --at <time> --text <t> | update <noteId> --at <time> --text <t>
@@ -301,6 +314,8 @@ const AR: Record<CopyKey, string> = {
 	captions_no_draft: 'لا توجد مسودة بلغة {language} لنشرها.',
 	captions_published: 'نُشرت ترجمة المرئي {id} بلغة {language}.',
 	caption_job_started: 'بدأت المهمة. تابعها بالأمر: aun captions list {id}',
+	stream_key: 'مفتاح البث',
+	stream_key_hidden: 'المفتاح مخفي. لإظهاره: aun live ingest {id} --reveal-key',
 	help: `aun: استوديو الأمة الآن من الطرفية أو من وكيل ذكاء اصطناعي.
 
 تسجيل الدخول
@@ -366,6 +381,17 @@ const AR: Record<CopyKey, string> = {
   aun captions titles status|suggest|dismiss <معرّف-المرئي> | apply <معرّف-المرئي> --title-ar <نص> --title-en <نص> [--expected <نص>]
   aun channels quran get | catalog [--language <اللغة>] | set --language <اللغة> --translation <المعرّف> | reset --language <اللغة>
   aun channels quran viewer-titles on|off
+
+قوائم التشغيل والبث المباشر والتعليقات
+  aun playlists list [--search <نص>] | get <المعرّف> | create --title <نص> [--visibility <الظهور>] | update <المعرّف> [--title <نص>] | delete <المعرّف>
+  aun playlists add|remove|reorder <المعرّف> --ids <أ,ب> | job <المعرّف> <معرّف-المهمة> [--retry]
+  aun live list [--status <الحالة>] | get <المعرّف> | create --title <نص> [--at <وقت ISO>] [--event <النوع>] [--private] | update <المعرّف> […]
+  aun live ingest <المعرّف> [--reveal-key] | start <المعرّف> | end <المعرّف> | delete <المعرّف>
+  aun live chat list|held <المعرّف> | post <المعرّف> --text <نص> | remove|restore|pin|unpin|block <المعرّف> <معرّف-الرسالة>
+  aun live chat settings <المعرّف> [--on|--off] [--slow-mode 0|5|10|30|60] [--hold none|basic|strict]
+  aun comments inbox [--tab inbox|held|removed] | list <معرّف-المرئي> | reply <معرّف-المرئي> [<معرّف-التعليق>] --text <نص>
+  aun comments approve|hold|restore|pin|unpin|heart|unheart|delete <معرّف-المرئي> <معرّف-التعليق> | edit <معرّف-المرئي> <معرّف-التعليق> --text <نص>
+  aun comments bulk --action <الإجراء> --items video:<معرّف-المرئي>:<معرّف-التعليق>,… | blocks | block|unblock <معرّف-المستخدم>
 
 الملاحظات
   aun notes list [--video <المعرّف>] | add <معرّف-المرئي> --at <الوقت> --text <نص> | update <معرّف-الملاحظة> --at <الوقت> --text <نص>
