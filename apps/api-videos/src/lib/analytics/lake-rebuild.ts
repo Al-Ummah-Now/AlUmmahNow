@@ -14,13 +14,14 @@
  *      { video_id, viewer_key } pair to the viewer shard of its key (viewers/v1/day=D/shard=N/…).
  *      Parts are named after a hash of the raw objects actually read and are create-only, so
  *      overlapping or interrupted deliveries only leave duplicates, which step 2 drops. A raw
- *      object with lines that cannot be read gets, before it is deleted, a diagnostic in
- *      quarantine/v1/<raw key>.json (per rejected line only its number, length, error and field
- *      names, types and lengths: never a value; 30 days) and a create-only receipt
- *      rejects/v1/<raw key>.lines=<n>: a redelivery writes the same receipt, so nothing is counted
- *      twice and nothing is lost. An object that can't be decoded at all (corrupt gzip) gets
- *      quarantine/v1/<key>.corrupt.json (key, size, error class) and rejects/v1/<key>.corrupt, and
- *      is deleted; an R2 read error is retried instead.
+ *      object with lines that cannot be read gets, before it is deleted, a create-only diagnostic
+ *      in quarantine/v1/<raw key>.json (per rejected line only its number, length, error and
+ *      schema field names, types and lengths: never a value; 30 days). An object that can't be
+ *      decoded at all (corrupt gzip, every byte read) is never deleted: it gets a create-only
+ *      marker corrupt/v1/<key>.<etag>.json (key, size, error class) and every run skips an object
+ *      whose current etag has one (the bucket's 395-day rule removes both); an R2 read error or a
+ *      short read is retried instead. Each run that finds new rejects or new corrupt files sends
+ *      one plain report to the Errors page (occurrences count runs).
  *   2. aggregate: one (day, shard) at a time, resumable anywhere: each delivery lists, reads and
  *      decodes at most AGG_LISTS / AGG_READS / STEP_LINES / STEP_BYTES, streaming each part (never
  *      held whole) and stopping inside a part at a line offset. Progress (seen event ids, viewer
@@ -130,27 +131,26 @@ export const VIEWER_DAYS_KEEP_DAYS = 91;
 const RECONCILE_SAMPLE = 10;
 /** Per-run checkpoints (kept until the run cannot resume; a lifecycle rule removes leftovers). */
 export const LAKE_STATE_PREFIX = 'state/v1/';
-/** Diagnostics of rejected lines and corrupt objects, never their values (30-day lifecycle rule). */
+/** Diagnostics of rejected lines, never their values (30-day lifecycle rule). */
 export const LAKE_QUARANTINE_PREFIX = 'quarantine/v1/';
-/** Receipts of unreadable lines: rejects/v1/<raw key>.lines=<n>, summed into the Errors page item and then deleted. */
-export const LAKE_REJECTS_PREFIX = 'rejects/v1/';
-/** Receipts sent per run (the rest wait for the next run): ACTION_RECEIPTS_MAX per report. */
-const RECEIPTS_MAX = 500;
+/**
+ * Markers of objects that can't be decoded: corrupt/v1/<key>.<etag>.json (key, size, error class).
+ * Not under quarantine/: the marker must outlive the object it marks, and only the bucket's
+ * 395-day rule covers it (the object it marks is older, so it goes first). A dedicated prefix also
+ * lets a run load the markers of a page of keys with one list.
+ */
+export const LAKE_CORRUPT_PREFIX = 'corrupt/v1/';
 /** When the lake's first raw object arrived (written once, by the first compaction). */
 export const LAKE_STARTED_KEY = 'meta/v1/started';
 /** The Errors page item of a run that failed for good (one item, however many runs fail). */
 export const LAKE_FAILED_KEY = 'analytics-lake-rebuild';
 /**
- * The Errors page item of lines the rebuild could not count. Its occurrences are the lines: every
- * receipt is sent as an idempotent receipt (NeedsActionInput.receipts, id = a hash of the receipt
- * key, count = its lines), so the store adds each one once, however often and in whatever order
- * runs report it (a run that stopped after its post was accepted but before it deleted its
- * receipts, then a later run sending them again). Unreadable lines of compacted files are counted
- * once per final day the same way (id = a hash of 'compact:<day>'). Not versioned: no report
- * supersedes another.
+ * The Errors page item of lines the rebuild could not count: one plain, unversioned report per run
+ * that found new ones, with that run's counts and the quarantine prefix. Its occurrences count
+ * runs, not lines; a redelivered report only adds a run.
  */
 export const LAKE_REJECTED_KEY = 'analytics-lake-rejected';
-/** The Errors page item of lake files that could not be decoded at all; occurrences are files (receipts as above). */
+/** The Errors page item of lake files that could not be decoded at all (reported like LAKE_REJECTED_KEY, per run that marked new ones). */
 export const LAKE_CORRUPT_KEY = 'analytics-lake-corrupt';
 
 export interface LakeRebuildEnv extends JobEnv {
@@ -245,6 +245,11 @@ export interface LakeRebuildParams {
 	phase?: 'compact' | 'aggregate' | 'publish' | 'retention' | 'reconcile';
 	compactedObjects?: number;
 	compactedParts?: number;
+	/** Unreadable raw lines this run found, and the raw files they were in (diagnostics in quarantine/v1/) */
+	rejectedLines?: number;
+	quarantined?: number;
+	/** Lake objects this run newly marked as corrupt (markers in corrupt/v1/) */
+	corruptFiles?: number;
 	/** Days whose viewer counts are final already (their pairs are gone): not counted again */
 	viewersFinal?: string[];
 	/** aggregate: next day index * LAKE_SHARDS + shard; publish: next day index */
@@ -261,10 +266,10 @@ export interface LakeRunSummary {
 	at: string;
 	compactedObjects: number;
 	compactedParts: number;
-	/** Unreadable raw lines counted from the receipts this run read (their files are in quarantine/v1/) */
+	/** Unreadable raw lines this run found, and the raw files they were in (diagnostics in quarantine/v1/) */
 	rejectedLines: number;
 	quarantined: number;
-	/** Lake objects that could not be decoded at all (corrupt gzip), from their receipts: diagnostics in quarantine/v1/ */
+	/** Lake objects this run found could not be decoded at all (corrupt gzip): markers in corrupt/v1/, never deleted */
 	corruptFiles: number;
 	days: LakeDaySummary[];
 	restarted: number;
@@ -353,14 +358,8 @@ const pairOf = (event: LakeEvent): { video_id: string; viewer_key: string } | nu
 		? { video_id: event.video_id, viewer_key: event.viewer_key }
 		: null;
 
-/** The receipt of `lines` unreadable lines in raw object `key` (create-only: a redelivery writes the same one). */
-export const rejectReceiptKey = (key: string, lines: number) => `${LAKE_REJECTS_PREFIX}${key}.lines=${lines}`;
-
-/** The receipt of a lake object that could not be decoded at all (corrupt gzip): its lines are unknown. */
-export const corruptReceiptKey = (key: string) => `${LAKE_REJECTS_PREFIX}${key}.corrupt`;
-
-/** A receipt's id on the Errors page (NeedsActionInput.receipts): what it counts, hashed. */
-export const receiptId = (what: string) => sha256Hex(what, 32);
+/** The marker of version `etag` of lake object `key` that could not be decoded (create-only). */
+export const corruptMarkerKey = (key: string, etag: string) => `${LAKE_CORRUPT_PREFIX}${key}.${etag}.json`;
 
 /** Rejected lines described per object, at most (the rest are counted). */
 const QUARANTINE_LINES = 200;
@@ -438,47 +437,95 @@ async function quarantine(bucket: LakeBucket, key: string): Promise<boolean> {
 }
 
 /**
- * Sets aside a lake object that can't be decoded (every byte of it was read, see readLakeLines): a
- * diagnostic (key, size, error class; no content) and a receipt, both create-only, then deletes
- * it. Its events are lost, and reported as such. R2 has no conditional delete (delete() takes no
- * onlyIf), so the object's etag is read again just before the delete, and an object that is no
- * longer the version that failed is left alone. Lake keys are create-only and unique (raw files are
- * <ms>-<uuid>, parts are named after their input), so a replacement under the same key is not
- * expected; this only narrows the window if one ever happened.
+ * Marks a lake object that can't be decoded (every byte of it was read, see readLakeLines): a
+ * create-only marker of its key and etag with its size and error class, no content. The object is
+ * never deleted (R2 has no conditional delete, so a delete could remove a newer version under the
+ * same key): every run skips it while its etag is marked, and the bucket's lifecycle rule removes
+ * it. True when the marker is new (a redelivery finds it written already).
  */
-async function setAsideCorrupt(bucket: LakeBucket, error: LakeCorruptObjectError): Promise<boolean> {
-	logger.warn('[Lake] Corrupt object set aside', { key: error.key, size: error.size, error: error.kind });
-	await putJson(bucket, `${LAKE_QUARANTINE_PREFIX}${error.key}.corrupt.json`, { key: error.key, size: error.size, error: error.kind }, true);
-	await bucket.put(corruptReceiptKey(error.key), '', { httpMetadata: { contentType: 'text/plain' }, onlyIf: { etagDoesNotMatch: '*' } });
-	const now = await bucket.get(error.key);
-	await now?.body?.cancel().catch(() => undefined);
-	if (!now) return false;
-	if (error.etag === undefined || now.etag !== error.etag) {
-		logger.warn('[Lake] Corrupt object replaced before its delete; left alone', { key: error.key });
-		return false;
-	}
-	await deleteKeys(bucket, [error.key]);
-	return true;
+async function markCorrupt(bucket: LakeBucket, error: LakeCorruptObjectError): Promise<boolean> {
+	logger.warn('[Lake] Corrupt object marked', { key: error.key, size: error.size, error: error.kind });
+	const written = await bucket.put(corruptMarkerKey(error.key, error.etag ?? 'none'), JSON.stringify({ key: error.key, etag: error.etag ?? null, size: error.size, error: error.kind }), {
+		httpMetadata: { contentType: 'application/json' },
+		onlyIf: { etagDoesNotMatch: '*' },
+	});
+	return written !== null;
 }
+
+/**
+ * The corrupt markers of a page of listed keys (sorted, `first` to `last`), as key → marked etags,
+ * with one list: markers sort like the keys they mark. `covered` is the last key whose markers are
+ * all loaded (the page's last, unless over 1000 markers fall in its range).
+ */
+async function corruptMarks(bucket: LakeBucket, first: string, last: string): Promise<{ marks: Map<string, Set<string>>; covered: string }> {
+	const page = await bucket.list({ prefix: LAKE_CORRUPT_PREFIX, startAfter: `${LAKE_CORRUPT_PREFIX}${first}`, limit: 1000 });
+	const marks = new Map<string, Set<string>>();
+	let covered = last;
+	for (const object of page.objects) {
+		const name = object.key.slice(LAKE_CORRUPT_PREFIX.length).replace(/\.json$/, '');
+		const dot = name.lastIndexOf('.');
+		const key = name.slice(0, dot);
+		if (key > last) break;
+		marks.set(key, (marks.get(key) ?? new Set()).add(name.slice(dot + 1)));
+	}
+	if (page.truncated) {
+		// The last loaded key may have more etags on the next page: only keys before it are covered
+		const lastName = page.objects.at(-1)!.key.slice(LAKE_CORRUPT_PREFIX.length).replace(/\.json$/, '');
+		const lastKey = lastName.slice(0, lastName.lastIndexOf('.'));
+		if (lastKey <= last) covered = lastKey;
+	}
+	return { marks, covered };
+}
+
+/** All corrupt markers (one list; markers are rare), or null when there are over 1000 (then each page of keys loads its own). */
+export async function loadCorruptMarks(bucket: LakeBucket): Promise<Map<string, Set<string>> | null> {
+	const page = await bucket.list({ prefix: LAKE_CORRUPT_PREFIX, limit: 1000 });
+	if (page.truncated) return null;
+	const marks = new Map<string, Set<string>>();
+	for (const object of page.objects) {
+		const name = object.key.slice(LAKE_CORRUPT_PREFIX.length).replace(/\.json$/, '');
+		const dot = name.lastIndexOf('.');
+		marks.set(name.slice(0, dot), (marks.get(name.slice(0, dot)) ?? new Set()).add(name.slice(dot + 1)));
+	}
+	return marks;
+}
+
+/** Whether listed object `object` is a version already marked as corrupt. */
+const isMarked = (marks: Map<string, Set<string>>, object: { key: string; etag?: string }) => !!object.etag && !!marks.get(object.key)?.has(object.etag);
 
 /**
  * Splits up to `budget` raw objects of closed arrival hours (oldest first; at most COMPACT_LINES
  * events held) into create-only compact parts (events without viewer keys by event-id shard,
  * viewer pairs by viewer shard), then deletes them. An object with unreadable lines gets its
- * redacted quarantine copy and its receipt first. Returns what it did and whether raw objects of
- * closed hours are left.
+ * diagnostic first; an object that can't be decoded is marked and left (see markCorrupt), and
+ * marked versions are skipped. Returns what it did and whether raw objects of closed hours are left.
  */
-export async function compactClosedHours(bucket: LakeBucket, now: number, budget = COMPACT_READS): Promise<{ objects: number; parts: number; rejected: number; more: boolean }> {
+export async function compactClosedHours(
+	bucket: LakeBucket,
+	now: number,
+	budget = COMPACT_READS,
+): Promise<{ objects: number; parts: number; rejected: number; quarantined: number; corrupt: number; more: boolean }> {
 	const closedBefore = Math.floor(now / HOUR_MS) * HOUR_MS;
-	const page = await bucket.list({ prefix: LAKE_EVENTS_PREFIX, limit: budget });
+	const none = { objects: 0, parts: 0, rejected: 0, quarantined: 0, corrupt: 0, more: false };
+	// A full page: marked objects stay at the head of the list (never deleted) and are passed over
+	const page = await bucket.list({ prefix: LAKE_EVENTS_PREFIX, limit: 1000 });
+	if (!page.objects.length) return none;
+	const { marks, covered } = await corruptMarks(bucket, page.objects[0]!.key, page.objects.at(-1)!.key);
 	const take: string[] = [];
+	let more = false;
 	for (const object of page.objects) {
 		const hour = arrivalHourOfKey(object.key);
 		if (hour === null || hour >= closedBefore) break; // keys sort by arrival: the rest are open
+		if (object.key > covered || take.length >= budget) {
+			more = true;
+			break;
+		}
+		if (isMarked(marks, object)) continue;
 		take.push(object.key);
 	}
-	let more = page.truncated && take.length === page.objects.length;
-	if (!take.length) return { objects: 0, parts: 0, rejected: 0, more: false };
+	// A page of only marked objects does not ask for another delivery (it would list the same page)
+	if (!take.length) return none;
+	if (take.length === page.objects.filter((o) => !isMarked(marks, o)).length && page.truncated) more = true;
 
 	if (!(await bucket.get(LAKE_STARTED_KEY))) {
 		await bucket.put(LAKE_STARTED_KEY, new Date(arrivalHourOfKey(take[0]!)!).toISOString(), {
@@ -495,6 +542,8 @@ export async function compactClosedHours(bucket: LakeBucket, now: number, budget
 	let objects = 0;
 	let parts = 0;
 	let rejected = 0;
+	let quarantined = 0;
+	let corrupt = 0;
 	let held = 0;
 	for (const [hour, keys] of byHour) {
 		const read: string[] = [];
@@ -513,14 +562,13 @@ export async function compactClosedHours(bucket: LakeBucket, now: number, budget
 			try {
 				object = await readLakeObject(bucket, key);
 			} catch (error) {
-				// Bytes that never decode: set aside and go on (an R2 read error is thrown, and retried)
+				// Bytes that never decode: marked and left (an R2 read error or a short read is thrown, and retried)
 				if (!(error instanceof LakeCorruptObjectError)) throw error;
-				await setAsideCorrupt(bucket, error);
-				objects++;
+				if (await markCorrupt(bucket, error)) corrupt++;
 				continue;
 			}
-			objects++;
 			if (!object) continue; // another delivery compacted it already
+			objects++;
 			read.push(key);
 			held += object.events.length;
 			let unreadable = object.bad;
@@ -536,9 +584,8 @@ export async function compactClosedHours(bucket: LakeBucket, now: number, budget
 				push(compactShardPrefix(event.day, lakeShardOf(event)), event);
 			}
 			if (unreadable) {
-				// Durable before the raw object goes: the diagnostic, then the receipt the run sums
-				await quarantine(bucket, key);
-				await bucket.put(rejectReceiptKey(key, unreadable), '', { httpMetadata: { contentType: 'text/plain' }, onlyIf: { etagDoesNotMatch: '*' } });
+				// Durable before the raw object goes
+				if (await quarantine(bucket, key)) quarantined++;
 				rejected += unreadable;
 			}
 		}
@@ -561,7 +608,7 @@ export async function compactClosedHours(bucket: LakeBucket, now: number, budget
 			break;
 		}
 	}
-	return { objects, parts, rejected, more };
+	return { objects, parts, rejected, quarantined, corrupt, more };
 }
 
 // ---------------------------------------------------------------------------
@@ -786,7 +833,9 @@ export async function aggregateShardStep(
 	budget: AggregateBudget,
 	resume: boolean,
 	skipViewers = false,
-): Promise<{ done: boolean }> {
+	/** Every corrupt marker (loadCorruptMarks), or null/absent to load them per page of parts */
+	allMarks: Map<string, Set<string>> | null = null,
+): Promise<{ done: boolean; corrupt: number }> {
 	// A redelivered step recomputes the shard: the result is the same (create-only parts, a fixed snapshot)
 	const base = shardBase(now, day, shard);
 	const closedBefore = Math.floor(now / HOUR_MS) * HOUR_MS;
@@ -816,8 +865,12 @@ export async function aggregateShardStep(
 	 * version, so its counted lines and the rest of it would not be one version of the input.
 	 */
 	let restarts = 0;
-	const restart = (why: string) => {
-		if (++restarts > 3) throw new Error(`analytics lake shard ${shard} of ${day} keeps changing under the rebuild (${why})`);
+	let corrupt = 0;
+	/** Parts this step marked (skipped after the restart whichever way the markers were loaded) */
+	const marked = new Map<string, Set<string>>();
+	const restart = (why: string, counted = true) => {
+		// A corrupt part is marked before its restart, and skipped after it: that is progress, not churn
+		if (counted && ++restarts > 3) throw new Error(`analytics lake shard ${shard} of ${day} keeps changing under the rebuild (${why})`);
 		logger.warn('[Lake] Shard counted again', { day, shard, why });
 		agg.events = 0;
 		agg.duplicates = 0;
@@ -843,7 +896,8 @@ export async function aggregateShardStep(
 	 * Reads `key` from line `from` (expecting the version `expect` when resuming inside it): 'done'
 	 * when the part is done (or gone before any of it was read), 'stopped' when the budget ran out
 	 * inside it, 'restart' when the shard must be counted again (a resumed part gone or replaced, or
-	 * a part that can't be decoded, which is set aside first).
+	 * a part that can't be decoded, which is marked first and then skipped: some of its lines may
+	 * be counted already).
 	 */
 	const readPart = async (key: string, from: number, expect?: LakeObjectIdentity): Promise<'done' | 'stopped' | 'restart'> => {
 		let read: Awaited<ReturnType<typeof readLakeLines>>;
@@ -852,9 +906,10 @@ export async function aggregateShardStep(
 		} catch (error) {
 			if (!(error instanceof LakeCorruptObjectError)) throw error;
 			budget.reads--;
-			// Some of its lines may be counted already: set it aside, then count the shard without it
-			await setAsideCorrupt(bucket, error);
-			restart(`corrupt part ${key}`);
+			// Some of its lines may be counted already: mark it, then count the shard without it
+			if (await markCorrupt(bucket, error)) corrupt++;
+			if (error.etag) marked.set(key, (marked.get(key) ?? new Set()).add(error.etag));
+			restart(`corrupt part ${key}`, !error.etag);
 			return 'restart';
 		}
 		budget.reads--;
@@ -889,7 +944,7 @@ export async function aggregateShardStep(
 				const old = await bucket.list({ prefix: `${base}partial/${seq}/`, limit: 1000 });
 				await deleteKeys(bucket, old.objects.map((o) => o.key));
 			}
-			return { done: false };
+			return { done: false, corrupt };
 		}
 		if (cur) {
 			const { key, line, etag, size } = cur;
@@ -901,18 +956,24 @@ export async function aggregateShardStep(
 		const page = await bucket.list({ prefix, limit: Math.min(1000, Math.max(1, budget.reads)), ...(after ? { startAfter: after } : {}) });
 		budget.lists--;
 		let kindDone = !page.truncated;
+		let marks = allMarks ?? new Map<string, Set<string>>();
+		let covered = page.objects.at(-1)?.key ?? '';
+		if (!allMarks && page.objects.length) {
+			({ marks, covered } = await corruptMarks(bucket, page.objects[0]!.key, covered));
+			budget.lists--;
+		}
 		for (const object of page.objects) {
 			const hour = arrivalHourOfKey(object.key);
 			if (hour !== null && hour >= closedBefore) {
 				kindDone = true; // parts sort by arrival hour: the rest are of open hours
 				break;
 			}
-			if (spent(budget)) {
+			if (spent(budget) || object.key > covered) {
 				kindDone = false;
 				break;
 			}
-			if (hour === null) {
-				after = object.key; // not a part name
+			if (hour === null || isMarked(marks, object) || isMarked(marked, object)) {
+				after = object.key; // not a part name, or a version marked as corrupt
 				continue;
 			}
 			const outcome = await readPart(object.key, 0);
@@ -977,7 +1038,7 @@ export async function aggregateShardStep(
 		viewersSkipped: skipViewers,
 	};
 	await putJson(bucket, finalIndexKey(base), index);
-	return { done: true };
+	return { done: true, corrupt };
 }
 
 // ---------------------------------------------------------------------------
@@ -1325,34 +1386,6 @@ async function sendReports(env: ErrorReporterEnv, send: (ctx: { waitUntil(promis
 	return ok && posted > 0;
 }
 
-interface Receipts {
-	keys: string[];
-	lines: number;
-	corrupt: number;
-	/** Idempotent receipts of the lines (NeedsActionInput.receipts) */
-	lineReceipts: { id: string; count: number }[];
-	/** Idempotent receipts of the corrupt files */
-	fileReceipts: { id: string; count: number }[];
-}
-
-/** Up to RECEIPTS_MAX rejection receipts: their keys, the lines they count and the corrupt files among them. */
-async function readReceipts(bucket: LakeBucket): Promise<Receipts> {
-	const page = await bucket.list({ prefix: LAKE_REJECTS_PREFIX, limit: RECEIPTS_MAX });
-	const out: Receipts = { keys: [], lines: 0, corrupt: 0, lineReceipts: [], fileReceipts: [] };
-	for (const object of page.objects) {
-		const n = Number(/\.lines=(\d+)$/.exec(object.key)?.[1]);
-		if (Number.isFinite(n) && n > 0) {
-			out.lines += n;
-			out.lineReceipts.push({ id: await receiptId(object.key), count: n });
-		} else if (object.key.endsWith('.corrupt')) {
-			out.corrupt++;
-			out.fileReceipts.push({ id: await receiptId(object.key), count: 1 });
-		}
-		out.keys.push(object.key);
-	}
-	return out;
-}
-
 async function finish(env: LakeRebuildEnv, bucket: LakeBucket, db: D1Database, job: AdminJob, params: LakeRebuildParams, now: number): Promise<JobOutcome> {
 	const reporter = env as unknown as ErrorReporterEnv;
 	const gen = runVersion(now);
@@ -1398,59 +1431,60 @@ async function finish(env: LakeRebuildEnv, bucket: LakeBucket, db: D1Database, j
 		});
 	}
 
-	// Lines that could not be counted: never silent. Raw lines come from the durable receipts (a
-	// redelivered compaction writes the same receipt), deleted only once the report was accepted; the
-	// store counts each receipt once (idempotent receipts), so a report sent again never adds twice.
-	// Compacted files' unreadable lines are counted once their day is final (they can't change then).
-	const receipts = await readReceipts(bucket);
-	const finalDay = days.find((d) => d.final);
+	// Lines and files that could not be counted: never silent. One plain report per run that found
+	// new ones (occurrences count runs; a redelivered report only adds one). Unreadable lines of
+	// compacted files are reported once, by the run that makes their day's counts final.
+	const rejectedLines = params.rejectedLines ?? 0;
+	const quarantined = params.quarantined ?? 0;
+	const corruptFiles = params.corruptFiles ?? 0;
+	const finalDay = days.find((d) => d.final && d.viewersFinal && !(params.viewersFinal ?? []).includes(d.day));
 	const compactUnreadable = finalDay ? finalDay.badLines + finalDay.unknownSchema : 0;
-	const lineReceipts = [...receipts.lineReceipts, ...(finalDay && compactUnreadable > 0 ? [{ id: await receiptId(`compact:${finalDay.day}`), count: compactUnreadable }] : [])];
-	let sent = true;
-	if (lineReceipts.length) {
-		sent &&= await sendReports(reporter, (ctx, fetchImpl) =>
+	if (rejectedLines > 0 || compactUnreadable > 0) {
+		await sendReports(reporter, (ctx, fetchImpl) =>
 			reportNeedsAction(
 				'api-videos',
 				reporter,
 				ctx,
 				{
 					key: LAKE_REJECTED_KEY,
-					receipts: lineReceipts,
 					source: 'admin-job',
 					title: 'Analytics lake lines could not be counted',
-					message: `The rebuild at ${gen} found ${receipts.lines} unreadable lines in ${receipts.lineReceipts.length} new batch files (details in ${LAKE_QUARANTINE_PREFIX}: field types and lengths only, no values; kept 30 days)${compactUnreadable > 0 ? ` and ${compactUnreadable} unreadable lines of compacted files on final day ${finalDay!.day}` : ''}. Those events are missing from the lake totals; the item's count is every such line, each counted once.`,
+					message: [
+						rejectedLines > 0 ? `The rebuild at ${gen} found ${rejectedLines} unreadable lines in ${quarantined} batch files (details in ${LAKE_QUARANTINE_PREFIX}: schema field types and lengths only, no values; kept 30 days).` : `The rebuild at ${gen} made ${finalDay!.day} final.`,
+						compactUnreadable > 0 ? `${compactUnreadable} lines of compacted files for ${finalDay!.day} could not be counted.` : '',
+						'Those events are missing from the lake totals. Each occurrence is one run.',
+					]
+						.filter(Boolean)
+						.join(' '),
 					itemType: 'admin-job',
 					itemId: job.id,
 					itemUrl: '/operations/jobs',
-					extra: { rejectedLines: receipts.lines, quarantined: receipts.lineReceipts.length, compactUnreadable },
+					extra: { rejectedLines, quarantined, compactUnreadable, quarantinePrefix: LAKE_QUARANTINE_PREFIX },
 				},
 				fetchImpl,
 			),
 		);
 	}
-	if (receipts.fileReceipts.length) {
-		sent &&= await sendReports(reporter, (ctx, fetchImpl) =>
+	if (corruptFiles > 0) {
+		await sendReports(reporter, (ctx, fetchImpl) =>
 			reportNeedsAction(
 				'api-videos',
 				reporter,
 				ctx,
 				{
 					key: LAKE_CORRUPT_KEY,
-					receipts: receipts.fileReceipts,
 					source: 'admin-job',
 					title: 'Analytics lake files could not be decoded',
-					message: `The rebuild at ${gen} found ${receipts.corrupt} lake files that could not be decoded at all (corrupt gzip). Each was set aside (${LAKE_QUARANTINE_PREFIX}<key>.corrupt.json: key, size and error class) and deleted; its events are missing from the lake totals. The item's count is every such file, each counted once.`,
+					message: `The rebuild at ${gen} found ${corruptFiles} lake files that could not be decoded at all (corrupt gzip). Each is marked in ${LAKE_CORRUPT_PREFIX} (key, etag, size and error class), skipped by every run and left for the bucket's lifecycle rule; its events are missing from the lake totals. Each occurrence is one run.`,
 					itemType: 'admin-job',
 					itemId: job.id,
 					itemUrl: '/operations/jobs',
-					extra: { corruptFiles: receipts.corrupt },
+					extra: { corruptFiles, markerPrefix: LAKE_CORRUPT_PREFIX },
 				},
 				fetchImpl,
 			),
 		);
 	}
-	// Only receipts that were sent and accepted go; anything else waits for the next run
-	if (sent && receipts.keys.length) await deleteKeys(bucket, receipts.keys);
 
 	// Checkpoints of runs that can no longer resume (bounded). This run's stay (a lifecycle rule removes
 	// them): if the job runner fails to record this success, the redelivered step still finds them.
@@ -1468,9 +1502,9 @@ async function finish(env: LakeRebuildEnv, bucket: LakeBucket, db: D1Database, j
 		at: gen,
 		compactedObjects: params.compactedObjects ?? 0,
 		compactedParts: params.compactedParts ?? 0,
-		rejectedLines: receipts.lines,
-		quarantined: receipts.lineReceipts.length,
-		corruptFiles: receipts.corrupt,
+		rejectedLines,
+		quarantined,
+		corruptFiles,
 		days,
 		restarted: params.restarted ?? 0,
 	};
@@ -1518,6 +1552,9 @@ export async function runLakeRebuildJob(env: LakeRebuildEnv, job: AdminJob, wall
 			const patch: LakeRebuildParams = {
 				compactedObjects: (params.compactedObjects ?? 0) + step.objects,
 				compactedParts: (params.compactedParts ?? 0) + step.parts,
+				rejectedLines: (params.rejectedLines ?? 0) + step.rejected,
+				quarantined: (params.quarantined ?? 0) + step.quarantined,
+				corruptFiles: (params.corruptFiles ?? 0) + step.corrupt,
 			};
 			if (step.more) return next(patch, `Compacting closed hours (${patch.compactedObjects} batch files so far)`);
 			// Days whose viewer counts are final already: their pairs are gone, their counts are kept
@@ -1533,9 +1570,13 @@ export async function runLakeRebuildJob(env: LakeRebuildEnv, job: AdminJob, wall
 			const total = days.length * LAKE_SHARDS;
 			const budget = aggregateBudget();
 			const finalViewers = new Set(params.viewersFinal ?? []);
+			const marks = await loadCorruptMarks(bucket);
+			budget.lists--;
+			let corruptFiles = params.corruptFiles ?? 0;
 			while (cursor < total && !spent(budget)) {
 				const day = days[Math.floor(cursor / LAKE_SHARDS)]!;
-				const step = await aggregateShardStep(bucket, now, day, cursor % LAKE_SHARDS, budget, partial, finalViewers.has(day));
+				const step = await aggregateShardStep(bucket, now, day, cursor % LAKE_SHARDS, budget, partial, finalViewers.has(day), marks);
+				corruptFiles += step.corrupt;
 				if (!step.done) {
 					partial = true;
 					break;
@@ -1544,8 +1585,8 @@ export async function runLakeRebuildJob(env: LakeRebuildEnv, job: AdminJob, wall
 				partial = false;
 			}
 			return cursor < total
-				? next({ cursor, shardPartial: partial }, `Counting the events (${cursor} of ${total} day shards)`)
-				: next({ phase: 'publish', cursor: 0, shardPartial: false, publish: null, days: [] }, 'Writing the totals');
+				? next({ cursor, shardPartial: partial, corruptFiles }, `Counting the events (${cursor} of ${total} day shards)`)
+				: next({ phase: 'publish', cursor: 0, shardPartial: false, publish: null, days: [], corruptFiles }, 'Writing the totals');
 		}
 		case 'publish': {
 			const cursor = params.cursor ?? 0;

@@ -17,17 +17,3 @@ CREATE TABLE error_action_versions (
   PRIMARY KEY (environment, item_key)
 ) WITHOUT ROWID;
 CREATE INDEX idx_error_action_versions_updated ON error_action_versions (updated_at);
-
--- Receipts already counted per item (NeedsActionInput.receipts): each adds its count to the item's
--- occurrences once, however often it is reported (a report sent again after its answer was lost, or a
--- later report that repeats unsent receipts). Checked and written in the same batch as the item
--- (lib/errors-store.ts), on the primary key. Pruned by created_at after 35 days, past the 30 days the
--- lake keeps an unsent receipt (rejects/ lifecycle rule).
-CREATE TABLE error_action_receipts (
-  environment TEXT NOT NULL,
-  item_key TEXT NOT NULL,
-  receipt TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  PRIMARY KEY (environment, item_key, receipt)
-) WITHOUT ROWID;
-CREATE INDEX idx_error_action_receipts_created ON error_action_receipts (created_at);

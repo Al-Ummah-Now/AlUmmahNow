@@ -19,8 +19,9 @@ import {
 	rebuildDays,
 	reconcileNeedsActionKey,
 	describeLine,
-	receiptId,
+	corruptMarkerKey,
 	LAKE_CORRUPT_KEY,
+	LAKE_CORRUPT_PREFIX,
 	runLakeRebuildJob,
 	startLakeRebuild,
 	totalKey,
@@ -30,7 +31,6 @@ import {
 	LAKE_FAILED_KEY,
 	LAKE_QUARANTINE_PREFIX,
 	LAKE_REJECTED_KEY,
-	LAKE_REJECTS_PREFIX,
 	LAKE_STARTED_KEY,
 	PUBLISH_ROWS,
 	SHARD_KEYS_MAX,
@@ -72,7 +72,7 @@ class Bucket implements LakeBucket {
 		const start = Number(options.cursor ?? 0);
 		const limit = options.limit ?? 1000;
 		const truncated = start + limit < all.length;
-		return { objects: all.slice(start, start + limit).map((key) => ({ key })), truncated, ...(truncated ? { cursor: String(start + limit) } : {}) };
+		return { objects: all.slice(start, start + limit).map((key) => ({ key, etag: this.etags.get(key)! })), truncated, ...(truncated ? { cursor: String(start + limit) } : {}) };
 	}
 	async delete(keys: string | string[]) {
 		if (this.failDeletes > 0) {
@@ -121,7 +121,7 @@ async function runJob(env: Record<string, unknown>, now: number, params: Record<
 
 /** Errors page posts (needs-action items and resolutions) of the code under test. */
 function captureReports() {
-	const posts: Array<{ events?: Array<{ action?: { key?: string; version?: string; receipts?: Array<{ id: string; count: number }> }; message?: string }>; resolved?: Array<{ key: string; version?: string }> }> = [];
+	const posts: Array<{ events?: Array<{ action?: { key?: string; version?: string }; message?: string; extra?: Record<string, unknown> }>; resolved?: Array<{ key: string; version?: string }> }> = [];
 	const original = globalThis.fetch;
 	const state = { status: 200 };
 	globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -135,8 +135,8 @@ function captureReports() {
 		resolved: () => posts.flatMap((p) => (p.resolved ?? []).map((r) => r.key)),
 		/** key → the versions it was reported or resolved with */
 		versions: (key: string) => posts.flatMap((p) => [...(p.events ?? []).filter((e) => e.action?.key === key).map((e) => e.action?.version), ...(p.resolved ?? []).filter((r) => r.key === key).map((r) => r.version)]),
-		/** key → the receipts of each report of it */
-		receipts: (key: string) => posts.flatMap((p) => (p.events ?? []).filter((e) => e.action?.key === key).map((e) => e.action?.receipts ?? [])),
+		/** key → each report of it */
+		reports: (key: string) => posts.flatMap((p) => (p.events ?? []).filter((e) => e.action?.key === key)),
 		clear: () => {
 			posts.length = 0;
 		},
@@ -442,14 +442,17 @@ describe('analytics lake rebuild', () => {
 			assert.deepEqual(describeLine(JSON.stringify(view('fine', '2026-12-03')), 0), null);
 			assert.ok(!bucket.objects.has(key));
 			assert.equal(summary.days.find((d: any) => d.day === '2026-12-03').events, 1);
-			assert.deepEqual(reports.receipts(LAKE_REJECTED_KEY), [[{ id: await receiptId(`${LAKE_REJECTS_PREFIX}${key}.lines=6`), count: 6 }]], 'one idempotent receipt: the file\'s 6 lines');
-			assert.deepEqual(bucket.keys(LAKE_REJECTS_PREFIX), [], 'the receipts go once the Errors page accepted the report');
+			const [report] = reports.reports(LAKE_REJECTED_KEY);
+			assert.equal(reports.reports(LAKE_REJECTED_KEY).length, 1, 'one plain report for the run');
+			assert.match(report!.message!, /6 unreadable lines in 1 batch files/);
+			assert.ok(report!.message!.includes(LAKE_QUARANTINE_PREFIX), 'it points at the diagnostics');
+			assert.ok(!report!.message!.includes(secret));
 		} finally {
 			reports.restore();
 		}
 	});
 
-	it('sets aside a raw file or a compact part whose gzip is corrupt and carries on; an R2 read error is retried', async () => {
+	it('marks a corrupt raw file or compact part, never deletes it, skips it while its etag is marked and reads a new version; an R2 read error is retried', async () => {
 		const reports = captureReports();
 		try {
 			const bucket = new Bucket();
@@ -462,12 +465,12 @@ describe('analytics lake rebuild', () => {
 			const whole = await gzipText(Array.from({ length: 50 }, (_, i) => JSON.stringify(view(`cut${i}`, '2026-12-03', { viewer_key: '0123456789abcdef0123456789abcdef' }))).join('\n'));
 			await bucket.put(broken, whole.slice(0, Math.floor(whole.length / 2)));
 			await batch(bucket, at + 2, [view('b', '2026-12-03')], 3);
-			// A compact part (shard 5) truncated too, with one good line before the cut
+			// A compact part (shard 5) truncated too, with lines before the cut
 			const part = `${compactShardPrefix('2026-12-03', 5)}${String(Date.parse('2026-12-03T09:00:00Z')).padStart(13, '0')}-${'f'.repeat(16)}-0.ndjson.gz`;
 			const partBytes = await gzipText(Array.from({ length: 2000 }, (_, i) => JSON.stringify(view(`p${i}`, '2026-12-03', { video_id: `pv${i}` }))).join('\n'));
 			await bucket.put(part, partBytes.slice(0, partBytes.length - 40));
 
-			// A transient R2 error is not corruption: the step fails (the queue retries it) and nothing is set aside
+			// A transient R2 error is not corruption: the step fails (the queue retries it) and nothing is marked
 			const get = bucket.get.bind(bucket);
 			bucket.get = async (key: string) => {
 				if (key === broken) throw new Error('R2 internal error');
@@ -475,31 +478,49 @@ describe('analytics lake rebuild', () => {
 			};
 			await assert.rejects(compactClosedHours(bucket, NOW), /R2 internal error/);
 			assert.ok(bucket.objects.has(broken));
-			assert.deepEqual(bucket.keys(LAKE_REJECTS_PREFIX), []);
+			assert.deepEqual(bucket.keys(LAKE_CORRUPT_PREFIX), []);
 			bucket.get = get;
 
+			const etags = { broken: bucket.etags.get(broken)!, part: bucket.etags.get(part)! };
 			const summary = await runJob(env, NOW);
 			assert.equal(summary.corruptFiles, 2);
-			assert.ok(!bucket.objects.has(broken) && !bucket.objects.has(part), 'both are deleted, so no later run stalls on them');
+			assert.ok(bucket.objects.has(broken) && bucket.objects.has(part), 'never deleted (the lifecycle rule removes them)');
+			assert.deepEqual(bucket.keys(LAKE_CORRUPT_PREFIX), [corruptMarkerKey(broken, etags.broken), corruptMarkerKey(part, etags.part)].sort());
 			for (const key of [broken, part]) {
-				const diagnostic = JSON.parse(new TextDecoder().decode(bucket.objects.get(`${LAKE_QUARANTINE_PREFIX}${key}.corrupt.json`)!));
-				assert.deepEqual(Object.keys(diagnostic), ['key', 'size', 'error']);
-				assert.equal(diagnostic.key, key);
-				assert.ok(diagnostic.size > 0);
-				assert.match(diagnostic.error, /^[A-Za-z]+(:[A-Za-z0-9_]+)?$/, 'the error class, no message');
+				const marker = JSON.parse(new TextDecoder().decode(bucket.objects.get(corruptMarkerKey(key, etags[key === broken ? 'broken' : 'part']))!));
+				assert.deepEqual(Object.keys(marker), ['key', 'etag', 'size', 'error']);
+				assert.equal(marker.key, key);
+				assert.ok(marker.size > 0);
+				assert.match(marker.error, /^[A-Za-z]+(:[A-Za-z0-9_]+)?$/, 'the error class, no message');
 			}
 			const today = summary.days.find((d: any) => d.day === '2026-12-03');
-			assert.equal(today.events, 2, 'the good files count; the corrupt part counts for nothing (the shard was counted without it)');
+			assert.equal(today.events, 2, 'the good files count; the corrupt part counts for nothing (the shard was counted again without it)');
 			assert.equal(await viewsOn(db, '2026-12-03'), 2);
-			assert.deepEqual(
-				reports.receipts(LAKE_CORRUPT_KEY).flat().map((r) => r.count),
-				[1, 1],
-				'the Errors page hears of the lost files, one receipt each',
-			);
-			assert.deepEqual(bucket.keys(LAKE_REJECTS_PREFIX), []);
-			// The next run is not stalled
+			assert.equal(reports.reports(LAKE_CORRUPT_KEY).length, 1, 'one plain report for the run');
+			assert.match(reports.reports(LAKE_CORRUPT_KEY)[0]!.message!, /found 2 lake files/);
+			assert.deepEqual(reports.versions(LAKE_CORRUPT_KEY), [undefined], 'not versioned');
+
+			// The next run skips both without reading them, and reports nothing new
+			reports.clear();
+			const read: string[] = [];
+			bucket.get = async (key: string) => {
+				read.push(key);
+				return get(key);
+			};
 			const next = await runJob(env, NOW + HOUR);
 			assert.equal(next.corruptFiles, 0);
+			assert.ok(!read.includes(broken) && !read.includes(part), 'a marked version is never read again');
+			assert.ok(bucket.objects.has(broken) && bucket.objects.has(part));
+			assert.deepEqual(reports.reports(LAKE_CORRUPT_KEY), []);
+			bucket.get = get;
+
+			// A new version under either key (a new etag) is no longer skipped: both are read and counted
+			await bucket.put(broken, await gzipText(`${JSON.stringify(view('fixed', '2026-12-03'))}\n`));
+			await bucket.put(part, partBytes);
+			const healed = await runJob(env, NOW + 2 * HOUR);
+			assert.equal(healed.corruptFiles, 0);
+			assert.ok(!bucket.objects.has(broken), 'the new raw version is compacted');
+			assert.equal(healed.days.find((d: any) => d.day === '2026-12-03').events, 2003);
 		} finally {
 			reports.restore();
 		}
@@ -523,13 +544,13 @@ describe('analytics lake rebuild', () => {
 		await assert.rejects(readLakeLines(bucket, part, { maxLines: 1e6, maxBytes: 1e9 }), { name: 'LakeShortReadError' });
 		await assert.rejects(readLakeLines(bucket, part, { maxLines: 10, maxBytes: 1e9 }).then(() => readLakeLines(bucket, part, { skip: 10, maxLines: 1e6, maxBytes: 1e9 })), { name: 'LakeShortReadError' });
 		assert.ok(bucket.objects.has(raw) && bucket.objects.has(part), 'nothing is deleted');
-		assert.deepEqual([...bucket.keys(LAKE_QUARANTINE_PREFIX), ...bucket.keys(LAKE_REJECTS_PREFIX)], [], 'nothing is set aside');
+		assert.deepEqual([...bucket.keys(LAKE_QUARANTINE_PREFIX), ...bucket.keys(LAKE_CORRUPT_PREFIX)], [], 'nothing is marked');
 		// Read whole, the same objects are fine
 		bucket.get = get;
 		assert.equal((await compactClosedHours(bucket, NOW)).objects, 1);
 		assert.equal((await readLakeLines(bucket, part, { maxLines: 1e6, maxBytes: 1e9 }))!.next, 300);
 
-		// A corrupt file replaced by a good one after the read that found it corrupt: the good one stays
+		// A corrupt file replaced by a good one after the read that found it corrupt: only the old etag is marked
 		const broken = `events/v1/dt=2026-12-03/hr=10/${String(at + 5).padStart(13, '0')}-swap.ndjson.gz`;
 		const good = await gzipText(`${JSON.stringify(view('swapped', '2026-12-03'))}\n`);
 		await bucket.put(broken, good.slice(0, good.length - 8));
@@ -542,8 +563,10 @@ describe('analytics lake rebuild', () => {
 			}
 			return object;
 		};
-		await compactClosedHours(bucket, NOW);
+		const old = bucket.etags.get(broken)!;
+		assert.equal((await compactClosedHours(bucket, NOW)).corrupt, 1);
 		assert.deepEqual(bucket.objects.get(broken), good, 'the replacement is not deleted');
+		assert.deepEqual(bucket.keys(LAKE_CORRUPT_PREFIX), [corruptMarkerKey(broken, old)]);
 		bucket.get = get;
 		await compactClosedHours(bucket, NOW);
 		assert.ok(!bucket.objects.has(broken), 'and is compacted normally next time');
@@ -551,7 +574,7 @@ describe('analytics lake rebuild', () => {
 		assert.ok(ids.includes('swapped'));
 	});
 
-	it('counts rejected lines once across redeliveries and keeps them until the Errors page accepts the report', async () => {
+	it('reports rejected lines once per run that finds them, plainly; unreadable compacted lines once, when their day becomes final', async () => {
 		const reports = captureReports();
 		try {
 			const bucket = new Bucket();
@@ -560,72 +583,34 @@ describe('analytics lake rebuild', () => {
 			const at = Date.parse('2026-12-03T10:05:00Z');
 			const key = `events/v1/dt=2026-12-03/hr=10/${String(at).padStart(13, '0')}-bad.ndjson.gz`;
 			await bucket.put(key, await gzipText(`${JSON.stringify(view('ok', '2026-12-03'))}\nnot json\nnor this\n`));
-			const raw = bucket.objects.get(key)!.slice();
-			await compactClosedHours(bucket, NOW);
-			// The delivery's outcome was lost after the raw file was deleted: the queue redelivers it over the same file
-			bucket.objects.set(key, raw);
-			await compactClosedHours(bucket, NOW);
-			assert.deepEqual(bucket.keys(LAKE_REJECTS_PREFIX), [`${LAKE_REJECTS_PREFIX}${key}.lines=2`], 'one receipt, however often the file is compacted');
+			// Unreadable lines inside a compacted part of the day that becomes final in this run
+			const finalDay = rebuildDays(NOW)[0]!;
+			const part = `${compactShardPrefix(finalDay, 3)}${String(Date.parse(`${finalDay}T09:00:00Z`)).padStart(13, '0')}-${'c'.repeat(16)}-0.ndjson.gz`;
+			await bucket.put(part, await gzipText(`${JSON.stringify(view('f1', finalDay))}\ngarbage\n`));
 
-			// The Errors page is down: the run reports, the post fails, the receipts stay
-			reports.state.status = 503;
-			const failed = await runJob(env, NOW);
-			assert.equal(failed.rejectedLines, 2);
-			assert.equal(bucket.keys(LAKE_REJECTS_PREFIX).length, 1);
-			// The next run reports the same lines again (not twice as many) and then deletes the receipts
-			reports.state.status = 200;
+			const first = await runJob(env, NOW);
+			assert.equal(first.rejectedLines, 2);
+			assert.equal(first.quarantined, 1);
+			const [report] = reports.reports(LAKE_REJECTED_KEY);
+			assert.equal(reports.reports(LAKE_REJECTED_KEY).length, 1);
+			assert.deepEqual(reports.versions(LAKE_REJECTED_KEY), [undefined], 'plain: never versioned');
+			assert.match(report!.message!, /2 unreadable lines in 1 batch files/);
+			assert.match(report!.message!, new RegExp(`1 lines of compacted files for ${finalDay}`));
+			assert.deepEqual(report!.extra, { rejectedLines: 2, quarantined: 1, compactUnreadable: 1, quarantinePrefix: LAKE_QUARANTINE_PREFIX });
+
+			// The next run finds nothing new: nothing is reported (the final day's lines were reported already)
 			reports.clear();
-			const ok = await runJob(env, NOW + HOUR);
-			assert.equal(ok.rejectedLines, 2);
-			assert.deepEqual(reports.receipts(LAKE_REJECTED_KEY), [[{ id: await receiptId(`${LAKE_REJECTS_PREFIX}${key}.lines=2`), count: 2 }]], 'the same receipt as the failed post: the store counts it once');
-			assert.deepEqual(reports.versions(LAKE_REJECTED_KEY), [undefined], 'never superseded, so not versioned');
-			assert.deepEqual(bucket.keys(LAKE_REJECTS_PREFIX), []);
-			const after = await runJob(env, NOW + 2 * HOUR);
-			assert.equal(after.rejectedLines, 0);
-		} finally {
-			reports.restore();
-		}
-	});
+			const second = await runJob(env, NOW + HOUR);
+			assert.equal(second.rejectedLines, 0);
+			assert.deepEqual(reports.reports(LAKE_REJECTED_KEY), []);
 
-	it('deletes receipts only on an accepted report, and sends a receipt again under the same id so the store counts it once', async () => {
-		const reports = captureReports();
-		try {
-			const bucket = new Bucket();
-			const db = createSqliteD1();
-			const at = Date.parse('2026-12-03T10:05:00Z');
-			const bad = async (n: number, lines: number) => {
-				const key = `events/v1/dt=2026-12-03/hr=10/${String(at + n).padStart(13, '0')}-bad${n}.ndjson.gz`;
-				await bucket.put(key, await gzipText(`${JSON.stringify(view(`ok${n}`, '2026-12-03'))}\n${'not json\n'.repeat(lines)}`));
-			};
-			// No reporter configured (no URL, or no key): nothing was delivered, so the receipts stay
-			await bad(1, 2);
-			for (const env of [{}, { ERRORS_INGEST_URL: reports.env.ERRORS_INGEST_URL }, { INTERNAL_API_KEY: reports.env.INTERNAL_API_KEY }]) {
-				const summary = await runJob({ ANALYTICS_LAKE: bucket, NOTIFICATIONS_DB: db, ...env }, NOW);
-				assert.equal(summary.rejectedLines, 2);
-				assert.equal(bucket.keys(LAKE_REJECTS_PREFIX).length, 1, 'kept until a report is accepted');
+			// Without a reporter (no URL or no key) the run still finishes
+			await bucket.put(key, await gzipText('not json\n'));
+			for (const without of [{}, { ERRORS_INGEST_URL: reports.env.ERRORS_INGEST_URL }, { INTERNAL_API_KEY: reports.env.INTERNAL_API_KEY }]) {
+				const summary = await runJob({ ANALYTICS_LAKE: bucket, NOTIFICATIONS_DB: db, ...without }, NOW + 2 * HOUR);
+				assert.ok(summary.at);
 			}
 			assert.equal(await flagLakeRebuildFailed({}, { id: 'job-9', kind: 'analytics.lake-rebuild', params: { now: NOW } }, 'boom'), false, 'not delivered');
-
-			// Run A posts its receipt and the post is accepted, but A stops before deleting it. Run B then
-			// sends A's receipt again with its own: the same id and count, so the store adds A's lines once.
-			const env = { ANALYTICS_LAKE: bucket, NOTIFICATIONS_DB: db, ...reports.env };
-			await assert.rejects(
-				runJob(env, NOW, { now: NOW }, (params) => {
-					if (params.phase === 'retention') bucket.failDeletes = 1; // retention then finishes (D1 only before the receipts' delete)
-				}),
-				/R2 delete failed/,
-			);
-			const [fromA] = reports.receipts(LAKE_REJECTED_KEY);
-			assert.equal(fromA!.length, 1);
-			assert.equal(bucket.keys(LAKE_REJECTS_PREFIX).length, 1, 'A could not delete its receipt');
-			await bad(2, 3);
-			reports.clear();
-			const b = await runJob(env, NOW + HOUR);
-			assert.equal(b.rejectedLines, 5);
-			const [fromB] = reports.receipts(LAKE_REJECTED_KEY);
-			assert.deepEqual(fromB!.filter((r) => r.id === fromA![0]!.id), fromA, "A's receipt again, unchanged");
-			assert.deepEqual(fromB!.map((r) => r.count).sort(), [2, 3]);
-			assert.deepEqual(bucket.keys(LAKE_REJECTS_PREFIX), []);
 		} finally {
 			reports.restore();
 		}
@@ -710,7 +695,7 @@ describe('analytics lake rebuild', () => {
 			const partB = `${compactShardPrefix(day, 0)}${hour}-${'1'.repeat(16)}-0.ndjson.gz`;
 			await putLakeObject(bucket, partA, Array.from({ length: 150 }, (_, i) => view(`a${i}`, day)));
 			await putLakeObject(bucket, partB, Array.from({ length: 30 }, (_, i) => view(`b${i}`, day)));
-			assert.deepEqual(await aggregateShardStep(bucket, NOW, day, 0, small(), false), { done: false });
+			assert.deepEqual(await aggregateShardStep(bucket, NOW, day, 0, small(), false), { done: false, corrupt: 0 });
 			const cur = read(bucket, `${state}partial/index.json`).cur;
 			assert.deepEqual({ key: cur.key, line: cur.line, etag: cur.etag, size: cur.size }, { key: partA, line: 100, etag: bucket.etags.get(partA), size: bucket.objects.get(partA)!.byteLength }, 'the checkpoint records which version of the part it read');
 			if (change === 'replaced') await putLakeObject(bucket, partA, Array.from({ length: 80 }, (_, i) => view(`r${i}`, day)));

@@ -61,7 +61,7 @@ export const VIEWER_KEYS_RULE: PrefixExpiry = { id: 'al-ummah-lake-viewer-keys',
 
 /** The lake rebuild's per-run checkpoints (state/v1/run=…): kept until the run can no longer resume (2 h), removed by this rule and by later runs. */
 export const LAKE_STATE_RULE: PrefixExpiry = { id: 'al-ummah-lake-run-state', prefix: 'state/', days: 1 };
-/** Raw lake files with lines the rebuild could not read, copied aside (viewer keys removed) before compaction deletes them (Errors page item). */
+/** Diagnostics of raw lake lines the rebuild could not read (types and lengths, never values), written before compaction deletes the file (Errors page item). Corrupt-file markers live under corrupt/, covered by the bucket's 395-day rule only. */
 export const LAKE_QUARANTINE_RULE: PrefixExpiry = { id: 'al-ummah-lake-quarantine', prefix: 'quarantine/', days: 30 };
 /**
  * Qualified-viewer pairs (viewers/v1/day=…): the rebuild deletes a day's pairs once its viewer counts
@@ -70,8 +70,6 @@ export const LAKE_QUARANTINE_RULE: PrefixExpiry = { id: 'al-ummah-lake-quarantin
  * before the final count reads them (wiki AUN-ANALYTICS-LAKE, retention).
  */
 export const LAKE_VIEWERS_RULE: PrefixExpiry = { id: 'al-ummah-lake-viewer-pairs', prefix: 'viewers/', days: 5 };
-/** Receipts of lines compaction could not read (rejects/v1/<raw key>.lines=<n>), summed into the Errors page item and deleted by the next run. */
-export const LAKE_REJECTS_RULE: PrefixExpiry = { id: 'al-ummah-lake-rejects', prefix: 'rejects/', days: 30 };
 
 export interface PrefixExpiry {
 	id: string;
@@ -121,7 +119,7 @@ export function resourcesFor(env: ResourceEnv): Resources {
 			[`al-ummah-now-diagnostics${s}`]: DIAGNOSTICS_DAYS,
 			[`al-ummah-now-analytics-lake${s}`]: ANALYTICS_LAKE_DAYS,
 		},
-		prefixExpiry: { [`al-ummah-now-analytics-lake${s}`]: [VIEWER_KEYS_RULE, LAKE_STATE_RULE, LAKE_QUARANTINE_RULE, LAKE_VIEWERS_RULE, LAKE_REJECTS_RULE] },
+		prefixExpiry: { [`al-ummah-now-analytics-lake${s}`]: [VIEWER_KEYS_RULE, LAKE_STATE_RULE, LAKE_QUARANTINE_RULE, LAKE_VIEWERS_RULE] },
 		// Move from YouTube: the Google OAuth client secret (api-videos GOOGLE_OAUTH_CLIENT_SECRET, docs/features/youtube-import.md)
 		// Platform settings → Credentials: the Cloudflare token manager (admin-api CF_TOKEN_MANAGER), one for every env
 		placeholderSecrets: { [SECRETS_STORE_ID]: [`google-oauth-client-secret${s}`, 'cloudflare-token-manager'] },
