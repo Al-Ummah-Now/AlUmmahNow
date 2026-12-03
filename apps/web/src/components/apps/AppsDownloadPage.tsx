@@ -167,60 +167,77 @@ function MoreOptionsDisclosure({
 }
 
 function PrimarySpotlight({
+  app,
   group,
   otherGroups,
   locale,
   testIdPrefix,
+  unavailableOs = null,
   onSelectPlatform,
   showPlatformTabs = true,
 }: {
-  group: PlatformGroup;
+  app: PublicDownloadApp;
+  group: PlatformGroup | null;
   otherGroups: PlatformGroup[];
   locale: AppLocale;
   testIdPrefix: string;
+  unavailableOs?: PublicDownloadPlatform | null;
   onSelectPlatform?: (platform: PublicDownloadPlatform) => void;
   showPlatformTabs?: boolean;
 }) {
   const copy = APPS_COPY[locale];
-  const primaryFile = group.files[0]!;
-  const unsignedText = unsignedWarningText(primaryFile, locale);
+  const primaryFile = group?.files[0] ?? null;
+  const unsignedText = primaryFile ? unsignedWarningText(primaryFile, locale) : null;
 
   return (
     <div
-      data-testid={`${testIdPrefix}-spotlight-${primaryFile.app}`}
+      data-testid={`${testIdPrefix}-spotlight-${app}`}
       className="min-w-0 rounded-2xl border p-4 sm:p-5"
       style={{
         background: 'var(--aun-glass-lite-surface)',
         borderColor: 'color-mix(in srgb, var(--aun-glass-edge) 45%, transparent)',
       }}
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <a
-          href={primaryFile.url}
-          download
-          data-testid={`${testIdPrefix}-cta-${primaryFile.app}`}
-          className="aun-btn aun-btn-filled inline-flex items-center gap-2.5 px-5 py-2.5 text-sm sm:text-base font-semibold no-underline"
-        >
-          <OsIcon platform={primaryFile.platform} size={22} />
-          <span>{copy.downloadFor(primaryFile.platform)}</span>
-        </a>
-      </div>
+      {primaryFile && group ? (
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href={primaryFile.url}
+              download
+              data-testid={`${testIdPrefix}-cta-${app}`}
+              className="aun-btn aun-btn-filled inline-flex items-center gap-2.5 px-5 py-2.5 text-sm sm:text-base font-semibold no-underline"
+            >
+              <OsIcon platform={primaryFile.platform} size={22} />
+              <span>{copy.downloadFor(primaryFile.platform)}</span>
+            </a>
+          </div>
 
-      <PrimaryMetaLine file={primaryFile} locale={locale} testIdPrefix={testIdPrefix} />
+          <PrimaryMetaLine file={primaryFile} locale={locale} testIdPrefix={testIdPrefix} />
 
-      {unsignedText ? (
+          {unsignedText ? (
+            <p
+              data-testid={`${testIdPrefix}-unsigned-${app}`}
+              className="mt-1.5 text-xs text-muted-foreground/90"
+            >
+              {unsignedText}
+            </p>
+          ) : null}
+
+          <MoreOptionsDisclosure files={group.files} locale={locale} testIdPrefix={testIdPrefix} />
+        </>
+      ) : unavailableOs ? (
         <p
-          data-testid={`${testIdPrefix}-unsigned-${primaryFile.app}`}
-          className="mt-1.5 text-xs text-muted-foreground/90"
+          data-testid={`${testIdPrefix}-unavailable-${app}`}
+          className="text-sm text-muted-foreground"
         >
-          {unsignedText}
+          {copy.notAvailableFor(unavailableOs)}
         </p>
       ) : null}
 
-      <MoreOptionsDisclosure files={group.files} locale={locale} testIdPrefix={testIdPrefix} />
-
       {showPlatformTabs && otherGroups.length > 0 && onSelectPlatform ? (
-        <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-border/40 pt-3">
+        <div
+          className={`${primaryFile || unavailableOs ? 'mt-3.5 border-t border-border/40 pt-3' : ''} flex flex-wrap items-center gap-1.5`}
+        >
           <span className="me-1 text-[11px] font-medium text-muted-foreground">
             {copy.otherPlatforms}
           </span>
@@ -228,7 +245,7 @@ function PrimarySpotlight({
             <button
               key={other.platform}
               type="button"
-              data-testid={`${testIdPrefix}-tab-${primaryFile.app}-${other.platform}`}
+              data-testid={`${testIdPrefix}-tab-${app}-${other.platform}`}
               onClick={() => onSelectPlatform(other.platform)}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border/60 bg-background/40 px-2.5 py-1 text-xs font-medium text-foreground/90 transition-colors hover:border-border hover:bg-background/80"
             >
@@ -309,8 +326,9 @@ export function AppsDownloadPage({
 
   useEffect(() => {
     if (typeof navigator === 'undefined') return;
-    const os = detectDownloadOs(navigator.userAgent);
-    if (os) setDetectedOs(os);
+    if (navigator.userAgent && !/jsdom/i.test(navigator.userAgent)) {
+      setDetectedOs(detectDownloadOs(navigator.userAgent, navigator.maxTouchPoints ?? 0));
+    }
   }, []);
 
   const appSections = PUBLIC_DOWNLOAD_APPS.map((app) => {
@@ -348,24 +366,31 @@ export function AppsDownloadPage({
         );
 
         const selectedPlatform = selectedByApp[app];
-        const desktopPrimary =
-          (selectedPlatform ? groups.find((g) => g.platform === selectedPlatform) : undefined) ??
-          (detectedOs ? groups.find((g) => g.platform === detectedOs) : undefined) ??
-          desktopGroups[0] ??
-          groups[0]!;
-        const desktopAlternatives = groups.filter((g) => g.platform !== desktopPrimary.platform);
+        const desktopPrimary = selectedPlatform
+          ? groups.find((g) => g.platform === selectedPlatform) ?? null
+          : detectedOs !== null
+            ? groups.find((g) => g.platform === detectedOs) ?? null
+            : desktopGroups[0] ?? groups[0] ?? null;
+        const desktopUnavailableOs =
+          !desktopPrimary && detectedOs !== null ? detectedOs : null;
+        const desktopAlternatives = desktopPrimary
+          ? groups.filter((g) => g.platform !== desktopPrimary.platform)
+          : groups;
 
         const hasMobile = mobileGroups.length > 0;
-        const mobilePrimary =
-          (detectedOs ? mobileGroups.find((g) => g.platform === detectedOs) : undefined) ??
-          mobileGroups[0];
+        const isMobileDetectedOs = detectedOs !== null && isMobilePlatform(detectedOs);
+        const mobilePrimary = isMobileDetectedOs
+          ? mobileGroups.find((g) => g.platform === detectedOs) ?? null
+          : mobileGroups[0] ?? null;
+        const mobileUnavailableOs =
+          !mobilePrimary && isMobileDetectedOs ? detectedOs : null;
         const mobileSecondaryGroups = mobilePrimary
           ? [
               ...desktopGroups,
               ...otherGroups,
               ...mobileGroups.filter((g) => g.platform !== mobilePrimary.platform),
             ]
-          : [...desktopGroups, ...otherGroups];
+          : [...mobileGroups, ...desktopGroups, ...otherGroups];
 
         const desktopAnchorId =
           app === 'studio' && desktopGroups.length > 0 ? 'desktop-studio' : undefined;
@@ -398,8 +423,10 @@ export function AppsDownloadPage({
                 className="hidden md:block"
               >
                 <PrimarySpotlight
+                  app={app}
                   group={desktopPrimary}
                   otherGroups={desktopAlternatives}
+                  unavailableOs={desktopUnavailableOs}
                   locale={locale}
                   testIdPrefix="desktop"
                   onSelectPlatform={(platform) =>
@@ -413,11 +440,13 @@ export function AppsDownloadPage({
                 data-testid={`apps-mobile-view-${app}`}
                 className="md:hidden"
               >
-                {mobilePrimary ? (
+                {mobilePrimary || mobileUnavailableOs ? (
                   <>
                     <PrimarySpotlight
+                      app={app}
                       group={mobilePrimary}
                       otherGroups={[]}
+                      unavailableOs={mobileUnavailableOs}
                       locale={locale}
                       testIdPrefix="mobile"
                       showPlatformTabs={false}
@@ -425,7 +454,11 @@ export function AppsDownloadPage({
                     {mobileSecondaryGroups.length > 0 ? (
                       <CompactInstallerList
                         title={
-                          desktopGroups.length > 0 ? copy.desktopInstallers : copy.otherPlatforms
+                          mobileUnavailableOs && mobileGroups.length > 0
+                            ? copy.otherPlatforms
+                            : desktopGroups.length > 0
+                              ? copy.desktopInstallers
+                              : copy.otherPlatforms
                         }
                         groups={mobileSecondaryGroups}
                         locale={locale}

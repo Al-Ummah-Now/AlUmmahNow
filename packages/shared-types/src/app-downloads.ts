@@ -148,16 +148,24 @@ export const PublicDownloadsResponseSchema = z.object({
 export type PublicDownloadsResponse = z.infer<typeof PublicDownloadsResponseSchema>;
 
 /**
- * Detect the visitor's OS from a User-Agent string so the public Apps pages can lead
- * with a primary "Download for <OS>" action cleanly before manual platform switching.
+ * Detect the visitor's OS from a User-Agent string (and optional client `navigator.maxTouchPoints`
+ * to distinguish iPadOS Safari desktop-mode UAs that report "Macintosh").
+ *
+ * ChromeOS (`CrOS`) UAs also include `X11`, so CrOS returns `null` (unknown) before matching Linux/X11;
+ * treating ChromeOS as unknown rather than Linux avoids offering a `.deb` package while still showing
+ * available builds cleanly via fallback and "Other platforms".
  */
-export function detectDownloadOs(userAgent: string): PublicDownloadPlatform | null {
+export function detectDownloadOs(
+  userAgent: string,
+  maxTouchPoints = 0,
+): PublicDownloadPlatform | null {
   const ua = userAgent.toLowerCase();
   if (!ua) return null;
+  if (/\bcros\b/.test(ua)) return null;
   if (/\bandroid\b/.test(ua)) return 'android';
   if (/\biphone\b|\bipod\b/.test(ua)) return 'ios';
   if (/\bipad\b/.test(ua)) return 'ipados';
-  if (/macintosh|mac os x/.test(ua)) return 'macos';
+  if (/macintosh|mac os x/.test(ua)) return maxTouchPoints > 1 ? 'ipados' : 'macos';
   if (/windows nt|win32|win64/.test(ua)) return 'windows';
   if (/\blinux\b|\bx11\b/.test(ua)) return 'linux';
   return null;
