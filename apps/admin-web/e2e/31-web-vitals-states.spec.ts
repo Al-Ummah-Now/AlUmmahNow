@@ -78,7 +78,7 @@ test.describe('web vitals and abuse panel states', () => {
 
     const ref = (await problem.getByTestId('vitals-unavailable-ref').locator('code').textContent())?.trim() ?? '';
     expect(ref).toMatch(/^ERR-/);
-    await expect(problem.getByTestId('vitals-unavailable-ref').getByRole('link')).toHaveAttribute('href', `/operations/errors?q=${ref}`);
+    await expect(problem.getByTestId('vitals-unavailable-ref').getByRole('link')).toHaveAttribute('href', `/errors?q=${ref}`);
     // admin-api queued the needs-action item under that reference (ingest is asynchronous)
     await expect
       .poll(async () => (await adminApi(`/api/errors/refs/${encodeURIComponent(ref)}`, { token: readTokens().superadmin })).status, { timeout: 30_000, message: 'Errors page item for the refusal' })

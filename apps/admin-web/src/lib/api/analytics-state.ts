@@ -27,9 +27,10 @@ export function analyticsLoadProblem(error: unknown): AnalyticsLoadProblem {
   if (!(error instanceof AdminApiError)) return { kind: 'failed' };
   if (error.code === 'not_configured') return { kind: 'not_configured' };
   if (error.code === 'unavailable') {
-    const raw = error.detail?.reason;
-    const reason: AnalyticsReason = (ANALYTICS_REASONS as readonly string[]).includes(raw ?? '') ? (raw as AnalyticsReason) : 'unknown';
-    return { kind: 'unavailable', reason, ...(error.detail?.ref ? { ref: error.detail.ref } : {}) };
+    const raw = error.body?.reason;
+    const ref = error.body?.ref;
+    const reason: AnalyticsReason = (ANALYTICS_REASONS as readonly string[]).includes(typeof raw === 'string' ? raw : '') ? (raw as AnalyticsReason) : 'unknown';
+    return { kind: 'unavailable', reason, ...(typeof ref === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(ref) ? { ref } : {}) };
   }
   return { kind: 'failed' };
 }
