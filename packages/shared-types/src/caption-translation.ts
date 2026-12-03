@@ -174,7 +174,7 @@ export function translationSystemPrompt(from: string, to: string, ctx: Translati
   const lines = [
     `You translate ${translationLanguageName(from)} into ${translationLanguageName(to)} for an Islamic video platform.`,
     'Write in the register of a careful Islamic publication. Translate faithfully; never add, explain, summarise or answer.',
-    'A bracketed Quran placeholder stands for a quotation shown from the official text. Copy only the placeholders in that same item, once each, in order and where they belong. If the item has none, return none. Never translate, quote or invent Quran text.',
+    'A numbered Quran placeholder (Q followed by digits inside brackets) stands for a quotation shown from the official text. Copy only the placeholders in that same item, once each, in order and where they belong. If the item has none, return none. Never translate, quote or invent Quran text.',
     'Keep IDs, codes, file names, URLs and e-mail addresses exactly as written (do not transliterate them); translate every other word.',
     ...ISLAMIC_NAME_RULES,
   ];
@@ -510,8 +510,8 @@ function checkTranslatedCue(item: MaskedCue, answer: unknown, to: string, pair: 
   const normalized = typeof text === 'string' ? text.replace(/[\uE000\uE001]/g, '').replace(/\r\n?/g, '\n').trim() : undefined;
   // A speech-only cue has no references to restore. Remove leaked placeholders
   // before the speech checks, so none can appear in the draft.
-  const clean = caption && item.quran.length === 0
-    ? normalized?.replace(TOKEN, ' ').replace(/[ \t]+/g, ' ').trim()
+  const clean = caption && item.quran.length === 0 && normalized && normalized.search(TOKEN) !== -1
+    ? normalized.replace(TOKEN, ' ').replace(/[ \t]+/g, ' ').trim()
     : normalized;
   const source = item.text.replace(TOKEN, ' ').trim();
   const target = clean?.replace(TOKEN, ' ').trim() ?? '';
