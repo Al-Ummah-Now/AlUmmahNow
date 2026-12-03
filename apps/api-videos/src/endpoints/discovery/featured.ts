@@ -1,0 +1,65 @@
+/**
+ * GET /api/discovery/featured — the featured video at the top of Home or Explore (wiki
+ * AUN-FEED-RANKING §3, rollout phase 1): an admin's pin for this viewer, else the automatic pick,
+ * else the newest ready landscape video (lib/ranking/featured.ts).
+ *
+ * Signed out, the answer is the same for every guest of a language within a 6-hour rotation, so it
+ * is cacheable (public, 60 s). Signed in, it depends on the viewer's subscriptions and history:
+ * private, never stored.
+ */
+import { z } from 'zod';
+import { FEATURED_SURFACES } from '@al-ummah/shared-types';
+import { OptionalAuthRoute, type AppContext } from '../../base';
+import { logger } from '../../lib/logger';
+import { withChannelNames } from '../../lib/channelNames';
+import { FeedVideoFields, feedItem } from '../../lib/ranking/sectionResponse';
+import { resolveFeatured } from '../../lib/ranking/featured';
+
+const FeaturedResponse = z.object({
+	success: z.boolean(),
+	data: z.object(FeedVideoFields).nullable().describe('The featured video, or null when no public video qualifies'),
+	metadata: z.object({
+		surface: z.enum(FEATURED_SURFACES),
+		mode: z.enum(['automatic', 'manual']).describe("The surface's mode (F1: Automatic until an admin pins a video)"),
+		source: z.enum(['pin', 'automatic', 'newest']).describe('Where the video came from'),
+		fallback: z.boolean().describe('Manual mode, but no pin applies to this viewer: the automatic pick is showing'),
+	}),
+});
+
+export class DiscoveryFeatured extends OptionalAuthRoute {
+	schema = {
+		tags: ['Discovery'],
+		summary: 'The featured video for Home or Explore',
+		description:
+			"The big video at the top of Home or Explore (wiki AUN-FEED-RANKING §3). An admin's pin for this viewer's audience and interface language wins (highest priority first; a pin the signed-in viewer finished is skipped); otherwise the automatic pick: a recent landscape video from the site ranking, rotated among the top 5 every 6 hours for guests, unwatched and with fresh uploads from subscriptions for signed-in viewers.",
+		request: {
+			query: z.object({
+				surface: z.enum(FEATURED_SURFACES).default('home').describe('home or explore'),
+				language: z.enum(['ar', 'en']).default('en').describe("The viewer's interface language"),
+			}),
+		},
+		responses: {
+			'200': { description: 'The featured video', content: { 'application/json': { schema: FeaturedResponse } } },
+		},
+	};
+
+	async handle(c: AppContext) {
+		const data = await this.getValidatedData<typeof this.schema>();
+		const { surface, language } = data.query;
+		const userId = this.getUserId(c) ?? null;
+		try {
+			const result = await resolveFeatured(c.env as never, surface, { userId, language });
+			const [named] = result.video ? await withChannelNames(c.env.channels, [result.video]) : [null];
+			c.header('Cache-Control', userId ? 'private, no-store' : 'public, max-age=60');
+			return c.json({
+				success: true,
+				data: named ? feedItem(named as never) : null,
+				metadata: { surface, mode: result.mode, source: result.source, fallback: result.fallback },
+			});
+		} catch (error) {
+			logger.error('[Featured] Resolution failed', { surface, error: error instanceof Error ? error.message : String(error) });
+			c.header('Cache-Control', 'no-store');
+			return c.json({ success: true, data: null, metadata: { surface, mode: 'automatic', source: 'newest', fallback: false } });
+		}
+	}
+}

@@ -4,7 +4,21 @@
  * Discovery (admin-api /api/discovery, wiki E07 "Discovery ranking"): pins, exclusions, the home
  * page's rail order, rank now and preview.
  */
-import type { DiscoveryAdminState, DiscoveryExclusionView, DiscoveryHomeRailView, DiscoveryPinKind, DiscoveryPinView, DiscoveryPreviewItem } from '@al-ummah/shared-types';
+import type {
+  DiscoveryAdminState,
+  DiscoveryExclusionView,
+  DiscoveryHomeRailView,
+  DiscoveryPinKind,
+  DiscoveryPinView,
+  DiscoveryPreviewItem,
+  FeaturedAudience,
+  FeaturedLanguage,
+  FeaturedMode,
+  FeaturedNeverView,
+  FeaturedPinView,
+  FeaturedPreviewCell,
+  FeaturedSurface,
+} from '@al-ummah/shared-types';
 import { AdminApiError, type ActionResult } from './errors';
 import { fetchAdmin, navigateForPasskey } from './request';
 
@@ -87,4 +101,49 @@ export async function previewDiscoveryRail(rail: string, scope: string) {
     `/api/discovery/preview?rail=${encodeURIComponent(rail)}&scope=${encodeURIComponent(scope)}&limit=24`,
     'GET',
   );
+}
+
+// The featured video on Home and Explore (wiki AUN-FEED-RANKING §3, rollout phase 1)
+
+export interface FeaturedPinInput {
+  surface: FeaturedSurface;
+  video: string;
+  audience: FeaturedAudience;
+  language: FeaturedLanguage;
+  priority: number;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  note?: string | null;
+}
+
+export async function setFeaturedMode(surface: FeaturedSurface, mode: FeaturedMode) {
+  return mutate<{ surface: FeaturedSurface; mode: FeaturedMode; changed: boolean }>('/api/discovery/featured/mode', 'PUT', { surface, mode });
+}
+
+export async function addFeaturedPin(input: FeaturedPinInput) {
+  return mutate<{ pin: FeaturedPinView; mode: FeaturedMode }>('/api/discovery/featured/pins', 'POST', input);
+}
+
+export async function updateFeaturedPin(id: string, patch: Partial<Omit<FeaturedPinInput, 'surface' | 'video'>>) {
+  return mutate<{ pin: FeaturedPinView; changed: boolean }>(`/api/discovery/featured/pins/${encodeURIComponent(id)}`, 'PATCH', patch);
+}
+
+export async function removeFeaturedPin(id: string) {
+  return mutate<{ pin: FeaturedPinView }>(`/api/discovery/featured/pins/${encodeURIComponent(id)}`, 'DELETE');
+}
+
+export async function restoreFeaturedPin(id: string) {
+  return mutate<{ pin: FeaturedPinView }>(`/api/discovery/featured/pins/${encodeURIComponent(id)}/restore`, 'POST', {});
+}
+
+export async function addFeaturedNever(input: { video: string; reason?: string | null }) {
+  return mutate<{ entry: FeaturedNeverView }>('/api/discovery/featured/never', 'POST', input);
+}
+
+export async function removeFeaturedNever(videoId: string) {
+  return mutate<{ videoId: string; reason: string | null }>(`/api/discovery/featured/never/${encodeURIComponent(videoId)}`, 'DELETE');
+}
+
+export async function previewFeatured(surface: FeaturedSurface) {
+  return mutate<{ surface: FeaturedSurface; cells: FeaturedPreviewCell[] }>(`/api/discovery/featured/preview?surface=${surface}`, 'GET');
 }

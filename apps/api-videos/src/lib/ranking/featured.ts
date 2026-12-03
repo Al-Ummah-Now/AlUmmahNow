@@ -1,0 +1,400 @@
+/**
+ * The featured video on Home and Explore (wiki AUN-FEED-RANKING §3, rollout phase 1; owner
+ * decisions F1–F12, FR-D 2026-12-03).
+ *
+ * Resolution per request (§3.2):
+ *   1. Manual mode: the surface's pins, active now, for this viewer's audience and interface
+ *      language, highest priority first (ties: newest pin; F11). A pin whose video is no longer
+ *      public is skipped, and so is one this signed-in viewer finished (≥ 90 %, F2).
+ *   2. The automatic pick (§3.4): the site's quality × freshness ranking (E07 'top' rail, the
+ *      viewer's language first), limited to landscape videos of 2 minutes or more that arrived in the
+ *      last 7 days (30 when none did, F9), never Shorts (F7) or a video on the "Never feature
+ *      automatically" list (F8). Guests get one of the top 5, rotated every 6 hours with a seeded
+ *      shuffle (F3, cache-friendly); a signed-in viewer skips what they watched (R4) and, with
+ *      subscriptions, gets a fresh (48 h) upload from one when it scores ≥ 80 % of the best (F10).
+ *      A paused watch history means nothing personal (R9).
+ *   3. The newest ready landscape video in the viewer's language (today's rule, last resort).
+ *
+ * Manual mode never shows an empty frame: when no pin applies, the automatic pick shows and the
+ * admin page says so ("Fallback showing").
+ *
+ * The pins, modes and the never list live in the search D1 (migration 0145), written by admin-api
+ * (videos admin › Discovery › Featured video) and cached in the isolate for 60 s (§5.3).
+ */
+import {
+	FEATURED_FALLBACK_AGE_DAYS,
+	FEATURED_FINISHED_PERCENT,
+	FEATURED_KEEP_DAYS,
+	FEATURED_MAX_AGE_DAYS,
+	FEATURED_MIN_DURATION_S,
+	FEATURED_ROTATION_HOURS,
+	FEATURED_ROTATION_POOL,
+	FEATURED_SUBSCRIPTION_HOURS,
+	FEATURED_SUBSCRIPTION_SHARE,
+	FEATURED_SURFACES,
+	isShortOrFlag,
+	isVideoPubliclyVisible,
+	reportNeedsAction,
+	resolveNeedsAction,
+	type ErrorReporterEnv,
+	type FeaturedAudience,
+	type FeaturedLanguage,
+	type FeaturedMode,
+	type FeaturedSource,
+	type FeaturedSurface,
+	type VideoObject,
+} from '@al-ummah/shared-types';
+import { logger } from '../logger';
+import { subscribedChannelIds } from '../subscription-store';
+import { railPage, type RailEntry } from './serve';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+export const FEATURED_CACHE_MS = 60 * 1000;
+/** How many of the ranked list are read for the automatic pick */
+const AUTO_CANDIDATES = 50;
+/** R4: watched = finished (≥ 90 %), or at least half of it in the last 30 days */
+const WATCHED_HALF_PERCENT = 50;
+const WATCHED_HALF_DAYS = 30;
+
+export interface FeaturedPinRow {
+	id: string;
+	surface: FeaturedSurface;
+	video_id: string;
+	audience: FeaturedAudience;
+	language: FeaturedLanguage;
+	priority: number;
+	starts_at: number | null;
+	ends_at: number | null;
+	created_at: number;
+}
+
+export interface FeaturedConfig {
+	modes: Record<FeaturedSurface, FeaturedMode>;
+	/** Pins not removed and not past their end */
+	pins: FeaturedPinRow[];
+	never: Set<string>;
+}
+
+interface Stmt {
+	bind(...values: unknown[]): Stmt;
+	all<T = Record<string, unknown>>(): Promise<{ results?: T[] }>;
+	first<T = Record<string, unknown>>(): Promise<T | null>;
+	run(): Promise<unknown>;
+}
+interface Db {
+	prepare(sql: string): Stmt;
+}
+
+export interface FeaturedEnv {
+	SEARCH_DB?: unknown;
+	NOTIFICATIONS_DB?: unknown;
+	videos: R2Bucket;
+	channels?: R2Bucket;
+	profiles?: R2Bucket;
+	watch_history?: R2Bucket;
+}
+
+/** The viewer a featured video is resolved for. */
+export interface FeaturedViewer {
+	userId: string | null;
+	language: 'en' | 'ar';
+}
+
+export interface FeaturedResult {
+	surface: FeaturedSurface;
+	mode: FeaturedMode;
+	source: FeaturedSource;
+	fallback: boolean;
+	pinId: string | null;
+	video: VideoObject | null;
+}
+
+const DEFAULT_CONFIG = (): FeaturedConfig => ({ modes: { home: 'automatic', explore: 'automatic' }, pins: [], never: new Set() });
+
+let cached: { at: number; config: FeaturedConfig } | null = null;
+
+export function resetFeaturedCacheForTests(): void {
+	cached = null;
+	autoCache.clear();
+}
+
+/** The surfaces' modes, live pins and the never list; fails soft (Automatic, no pins) before migration 0145. */
+export async function loadFeaturedConfig(env: { SEARCH_DB?: unknown }, now = Date.now(), fresh = false): Promise<FeaturedConfig> {
+	if (!fresh && cached && now - cached.at < FEATURED_CACHE_MS) return cached.config;
+	const db = env.SEARCH_DB as Db | undefined;
+	if (!db) return DEFAULT_CONFIG();
+	try {
+		const [modes, pins, never] = await Promise.all([
+			db.prepare('SELECT surface, mode FROM featured_settings').all<{ surface: FeaturedSurface; mode: FeaturedMode }>(),
+			db
+				.prepare(
+					'SELECT id, surface, video_id, audience, language, priority, starts_at, ends_at, created_at FROM featured_pins WHERE deleted_at IS NULL AND (ends_at IS NULL OR ends_at > ?) ORDER BY surface, priority DESC, created_at DESC',
+				)
+				.bind(now)
+				.all<FeaturedPinRow>(),
+			db.prepare('SELECT video_id FROM featured_never').all<{ video_id: string }>(),
+		]);
+		const config = DEFAULT_CONFIG();
+		for (const m of modes.results ?? []) {
+			if ((FEATURED_SURFACES as readonly string[]).includes(m.surface) && (m.mode === 'manual' || m.mode === 'automatic')) config.modes[m.surface] = m.mode;
+		}
+		config.pins = (pins.results ?? []).map((p) => ({ ...p, priority: Number(p.priority), starts_at: p.starts_at === null ? null : Number(p.starts_at), ends_at: p.ends_at === null ? null : Number(p.ends_at), created_at: Number(p.created_at) }));
+		config.never = new Set((never.results ?? []).map((r) => r.video_id));
+		if (!fresh) cached = { at: now, config };
+		return config;
+	} catch (error) {
+		logger.warn('[Featured] Config unavailable; Automatic with no pins', { error: error instanceof Error ? error.message : String(error) });
+		return DEFAULT_CONFIG();
+	}
+}
+
+/** Pure: the pin's schedule covers now. */
+export function pinActive(pin: Pick<FeaturedPinRow, 'starts_at' | 'ends_at'>, now: number): boolean {
+	return (pin.starts_at === null || pin.starts_at <= now) && (pin.ends_at === null || pin.ends_at > now);
+}
+
+/** Pure: the pin is meant for this viewer (F4). Guests count as not subscribed. */
+export function pinMatches(
+	pin: Pick<FeaturedPinRow, 'audience' | 'language'>,
+	viewer: { signedIn: boolean; language: 'en' | 'ar'; subscribed: boolean },
+): boolean {
+	if (pin.language !== 'any' && pin.language !== viewer.language) return false;
+	switch (pin.audience) {
+		case 'everyone':
+			return true;
+		case 'guests':
+			return !viewer.signedIn;
+		case 'signed_in':
+			return viewer.signedIn;
+		case 'subscribers':
+			return viewer.signedIn && viewer.subscribed;
+		case 'not_subscribed':
+			return !viewer.subscribed;
+		default:
+			return false;
+	}
+}
+
+/** Pure: pins in the order they win (F11: highest priority, then the newest). */
+export function orderPins<T extends Pick<FeaturedPinRow, 'priority' | 'created_at' | 'id'>>(pins: readonly T[]): T[] {
+	return [...pins].sort((a, b) => b.priority - a.priority || b.created_at - a.created_at || a.id.localeCompare(b.id));
+}
+
+/** When the video reached the platform or was released, whichever is later (an import keeps its old original date). */
+function arrivedAt(video: VideoObject): number {
+	const v = video as VideoObject & { publishedAt?: string; dateCreated?: string };
+	const times = [v.publishedAt, v.dateCreated].map((t) => (t ? Date.parse(t) : NaN)).filter(Number.isFinite);
+	return times.length ? Math.max(...times) : 0;
+}
+
+/** Pure: a video the automatic pick may show (§3.4, F7, F8, F9). */
+export function autoEligible(video: VideoObject, never: ReadonlySet<string>, now: number, maxAgeDays: number): boolean {
+	const v = video as VideoObject & { width?: number | null; height?: number | null; duration?: number | null; thumbnailUrl?: string };
+	if (!v.id || never.has(v.id) || !isVideoPubliclyVisible(v as never)) return false;
+	if (isShortOrFlag(v as never)) return false;
+	if (v.width && v.height && v.height >= v.width) return false;
+	if (!(Number(v.duration) >= FEATURED_MIN_DURATION_S)) return false;
+	if (!v.thumbnailUrl) return false;
+	return now - arrivedAt(video) <= maxAgeDays * DAY_MS;
+}
+
+/** Pure: 32-bit FNV-1a, for the seeded shuffle. */
+function fnv(text: string): number {
+	let h = 0x811c9dc5;
+	for (let i = 0; i < text.length; i++) {
+		h ^= text.charCodeAt(i);
+		h = Math.imul(h, 0x01000193) >>> 0;
+	}
+	return h;
+}
+
+/** The 6-hour bucket the rotation uses (F3). */
+export const rotationBucket = (now: number) => Math.floor(now / (FEATURED_ROTATION_HOURS * HOUR_MS));
+
+/**
+ * Pure: the top 5 in a seeded order that changes every 6 hours (F3). Everyone in a segment gets
+ * the same order, so guests share a cache entry; a signed-in viewer takes the next one once they
+ * watched the first.
+ */
+export function rotationOrder<T extends { id: string }>(ranked: readonly T[], seed: string): T[] {
+	return ranked.slice(0, FEATURED_ROTATION_POOL).sort((a, b) => fnv(`${seed}:${a.id}`) - fnv(`${seed}:${b.id}`) || a.id.localeCompare(b.id));
+}
+
+/** R4 on one video for one viewer: finished (F2) and watched. */
+export async function watchStateOf(env: FeaturedEnv, userId: string, videoId: string, now: number): Promise<{ finished: boolean; watched: boolean }> {
+	try {
+		const object = await env.watch_history?.get(`${userId}:${videoId}`);
+		if (!object) return { finished: false, watched: false };
+		const entry = await object.json<{ percentageWatched?: number; completed?: boolean; lastWatchedAt?: string }>();
+		const percent = Number(entry.percentageWatched) || 0;
+		const finished = entry.completed === true || percent >= FEATURED_FINISHED_PERCENT;
+		const recent = entry.lastWatchedAt ? now - Date.parse(entry.lastWatchedAt) <= WATCHED_HALF_DAYS * DAY_MS : false;
+		return { finished, watched: finished || (percent >= WATCHED_HALF_PERCENT && recent) };
+	} catch {
+		return { finished: false, watched: false };
+	}
+}
+
+const autoCache = new Map<string, { at: number; entries: RailEntry[] }>();
+
+/** The ranked candidates for a language ('top' rail, the viewer's language first), cached 60 s. */
+async function rankedCandidates(env: FeaturedEnv, language: 'en' | 'ar', now: number, fresh: boolean): Promise<RailEntry[]> {
+	const hit = autoCache.get(language);
+	if (!fresh && hit && now - hit.at < FEATURED_CACHE_MS) return hit.entries;
+	const page = await railPage(env as never, { rail: 'top', scope: `lang:${language}`, limit: AUTO_CANDIDATES }).catch(() => null);
+	const entries = page?.entries ?? [];
+	if (!fresh) autoCache.set(language, { at: now, entries });
+	return entries;
+}
+
+async function newestFallback(env: FeaturedEnv, language: 'en' | 'ar', never: ReadonlySet<string>): Promise<VideoObject | null> {
+	const page = await railPage(env as never, { rail: 'new', scope: `lang:${language}`, limit: 24 }).catch(() => null);
+	const videos = (page?.entries ?? []).map((e) => e.video).filter((v) => isVideoPubliclyVisible(v as never) && !never.has(v.id));
+	const landscape = videos.find((v) => {
+		const s = v as VideoObject & { width?: number | null; height?: number | null };
+		return !isShortOrFlag(v as never) && !(s.width && s.height && s.height >= s.width);
+	});
+	return landscape ?? videos[0] ?? null;
+}
+
+async function readPublicVideo(env: FeaturedEnv, id: string): Promise<VideoObject | null> {
+	try {
+		const object = await env.videos.get(id);
+		if (!object) return null;
+		const video = await object.json<VideoObject>();
+		return isVideoPubliclyVisible(video as never) ? video : null;
+	} catch {
+		return null;
+	}
+}
+
+interface ViewerState {
+	historyOn: boolean;
+	subscribed: () => Promise<ReadonlySet<string>>;
+}
+
+async function viewerState(env: FeaturedEnv, userId: string | null): Promise<ViewerState> {
+	if (!userId) return { historyOn: false, subscribed: async () => new Set() };
+	const profile = await env.profiles
+		?.get(userId)
+		.then((o) => (o ? o.json<{ watchHistoryPaused?: boolean; subscribedTo?: string[] }>() : null))
+		.catch(() => null);
+	let subs: Promise<ReadonlySet<string>> | null = null;
+	return {
+		historyOn: profile?.watchHistoryPaused !== true,
+		subscribed: () =>
+			(subs ??= subscribedChannelIds(env.NOTIFICATIONS_DB as never, userId, profile?.subscribedTo)
+				.then((ids) => new Set(ids))
+				.catch(() => new Set<string>())),
+	};
+}
+
+/** The automatic pick for a viewer (§3.4); null when nothing qualifies even in 30 days. */
+export async function automaticPick(
+	env: FeaturedEnv,
+	config: FeaturedConfig,
+	surface: FeaturedSurface,
+	viewer: FeaturedViewer,
+	state: ViewerState,
+	now: number,
+	fresh = false,
+): Promise<VideoObject | null> {
+	const ranked = await rankedCandidates(env, viewer.language, now, fresh);
+	let eligible = ranked.filter((e) => autoEligible(e.video, config.never, now, FEATURED_MAX_AGE_DAYS));
+	if (eligible.length === 0) eligible = ranked.filter((e) => autoEligible(e.video, config.never, now, FEATURED_FALLBACK_AGE_DAYS));
+	if (eligible.length === 0) return null;
+	const personal = viewer.userId !== null && state.historyOn;
+	const watched = async (id: string) => (personal ? (await watchStateOf(env, viewer.userId!, id, now)).watched : false);
+
+	// F10: a fresh upload from a subscription, when it scores at least 80 % of the best
+	if (personal) {
+		const subscribed = await state.subscribed();
+		if (subscribed.size > 0) {
+			const best = eligible[0]!.score;
+			const fresh48 = eligible.filter(
+				(e) => e.video.channelId && subscribed.has(e.video.channelId) && now - arrivedAt(e.video) <= FEATURED_SUBSCRIPTION_HOURS * HOUR_MS && e.score >= best * FEATURED_SUBSCRIPTION_SHARE,
+			);
+			for (const e of fresh48) if (!(await watched(e.video.id))) return e.video;
+		}
+	}
+
+	const order = rotationOrder(eligible.map((e) => e.video), `${surface}:${viewer.language}:${rotationBucket(now)}`);
+	for (const v of order) if (!(await watched(v.id))) return v;
+	// Everything in the top 5 watched: the rest of the eligible list
+	for (const e of eligible.slice(FEATURED_ROTATION_POOL)) if (!(await watched(e.video.id))) return e.video;
+	return order[0] ?? null;
+}
+
+/**
+ * The featured video for one viewer on one surface (§3.2). `viewerOverride` lets the admin preview
+ * resolve as a signed-in viewer with no subscriptions and no history.
+ */
+export async function resolveFeatured(
+	env: FeaturedEnv,
+	surface: FeaturedSurface,
+	viewer: FeaturedViewer,
+	options: { now?: number; fresh?: boolean; anonymousSignedIn?: boolean } = {},
+): Promise<FeaturedResult> {
+	const now = options.now ?? Date.now();
+	const config = await loadFeaturedConfig(env, now, options.fresh);
+	const mode = config.modes[surface];
+	const signedIn = viewer.userId !== null || options.anonymousSignedIn === true;
+	const state = options.anonymousSignedIn ? { historyOn: false, subscribed: async () => new Set<string>() } : await viewerState(env, viewer.userId);
+
+	if (mode === 'manual') {
+		const candidates = orderPins(config.pins.filter((p) => p.surface === surface && pinActive(p, now)));
+		for (const pin of candidates) {
+			const needsSubs = pin.audience === 'subscribers' || pin.audience === 'not_subscribed';
+			const languageOk = pin.language === 'any' || pin.language === viewer.language;
+			if (!languageOk) continue;
+			const video = await readPublicVideo(env, pin.video_id);
+			if (!video) continue; // unavailable: skipped at once (§3.3)
+			const subscribed = needsSubs && signedIn && video.channelId ? (await state.subscribed()).has(video.channelId) : false;
+			if (!pinMatches(pin, { signedIn, language: viewer.language, subscribed })) continue;
+			if (viewer.userId && state.historyOn && (await watchStateOf(env, viewer.userId, pin.video_id, now)).finished) continue; // F2
+			return { surface, mode, source: 'pin', fallback: false, pinId: pin.id, video };
+		}
+	}
+
+	const auto = await automaticPick(env, config, surface, viewer, state, now, options.fresh);
+	if (auto) return { surface, mode, source: 'automatic', fallback: mode === 'manual', pinId: null, video: auto };
+	const newest = await newestFallback(env, viewer.language, config.never);
+	return { surface, mode, source: 'newest', fallback: mode === 'manual', pinId: null, video: newest };
+}
+
+/** The 10-minute check: a live pin whose video stopped being public is flagged to admins; old rows purged. */
+export async function checkFeaturedPins(env: FeaturedEnv & ErrorReporterEnv, now = Date.now()): Promise<{ checked: number; unavailable: number; purged: number }> {
+	const db = env.SEARCH_DB as Db | undefined;
+	if (!db) return { checked: 0, unavailable: 0, purged: 0 };
+	let purged = 0;
+	try {
+		const cutoff = now - FEATURED_KEEP_DAYS * DAY_MS;
+		const result = (await db.prepare('DELETE FROM featured_pins WHERE deleted_at < ? OR ends_at < ?').bind(cutoff, cutoff).run()) as { meta?: { changes?: number } };
+		purged = result?.meta?.changes ?? 0;
+	} catch {
+		return { checked: 0, unavailable: 0, purged: 0 }; // before migration 0145
+	}
+	const config = await loadFeaturedConfig(env, now, true);
+	let unavailable = 0;
+	const live = config.pins.filter((p) => pinActive(p, now));
+	for (const pin of live) {
+		const key = `featured-pin-unavailable:${pin.id}`;
+		if (await readPublicVideo(env, pin.video_id)) {
+			resolveNeedsAction(env, undefined, key);
+			continue;
+		}
+		unavailable++;
+		reportNeedsAction('api-videos', env, undefined, {
+			key,
+			source: 'admin-job',
+			title: 'A featured pin is skipped: its video is not public',
+			message: `The ${pin.surface} featured pin for video ${pin.video_id} is skipped because the video is no longer public (private, in review, removed or still processing). It comes back on its own if the video is published again, until the pin's end time.`,
+			itemType: 'video',
+			itemId: pin.video_id,
+			itemUrl: '/discovery',
+			extra: { pinId: pin.id, surface: pin.surface },
+		});
+	}
+	return { checked: live.length, unavailable, purged };
+}

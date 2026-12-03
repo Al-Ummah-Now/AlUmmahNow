@@ -6,6 +6,7 @@ import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import VideosPage from '../HomePageClient';
 import { fetchVideosWithPagination } from '@/lib/api/videos';
+import { getFeatured } from '@/lib/api/featured';
 
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({
@@ -27,8 +28,10 @@ jest.mock('@/components/videoCard/index', () => ({
 jest.mock('@/components/videoCard/rtl/index', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/lib/api/videos', () => ({ fetchVideosWithPagination: jest.fn() }));
 jest.mock('@/lib/api/discovery-home', () => ({ getHomeRails: jest.fn(() => Promise.resolve([])) }));
+jest.mock('@/lib/api/featured', () => ({ getFeatured: jest.fn(() => Promise.resolve(undefined)) }));
 
 const mockFetchVideos = fetchVideosWithPagination as jest.MockedFunction<typeof fetchVideosWithPagination>;
+const mockGetFeatured = getFeatured as jest.MockedFunction<typeof getFeatured>;
 
 const video = (id: string, title: string) =>
   ({ id, title, channelName: 'Lectures', thumbnailUrl: `https://cdn.example/${id}.jpg` }) as never;
@@ -50,18 +53,20 @@ function frame(section: Element) {
 describe('home featured hero', () => {
   it('should render the server first page (hero and cards) without fetching it', () => {
     mockFetchVideos.mockClear();
-    const { container } = render(<VideosPage initialPage={{ data: [video('v1', 'Tafsir of Al-Fatiha'), video('v2', 'Hadith')], cursor: '' } as never} />);
+    mockGetFeatured.mockClear();
+    const { container } = render(<VideosPage initialPage={{ data: [video('v1', 'Tafsir of Al-Fatiha'), video('v2', 'Hadith')], cursor: '' } as never} initialFeatured={video('v1', 'Tafsir of Al-Fatiha')} />);
     expect(screen.queryByTestId('home-hero-loading')).not.toBeInTheDocument();
     expect(screen.queryByTestId('video-grid-loading')).not.toBeInTheDocument();
     expect(container.querySelector('section.home-hero')).toHaveTextContent('Tafsir of Al-Fatiha');
     expect(screen.getAllByTestId('video-card')).toHaveLength(2);
     expect(mockFetchVideos).not.toHaveBeenCalled();
+    expect(mockGetFeatured).not.toHaveBeenCalled();
   });
 
   beforeEach(() => jest.clearAllMocks());
 
   it('should never start a title line with a dash (it is glued to the word before it)', () => {
-    const { container } = render(<VideosPage initialPage={{ data: [video('v1', 'Surah Al-Kahf — full recitation')], cursor: '' } as never} />);
+    const { container } = render(<VideosPage initialPage={{ data: [video('v1', 'Surah Al-Kahf — full recitation')], cursor: '' } as never} initialFeatured={video('v1', 'Surah Al-Kahf — full recitation')} />);
     expect(container.querySelector('section.home-hero h2')!.textContent).toBe('Surah Al-Kahf\u00A0— full recitation');
   });
 
@@ -100,6 +105,22 @@ describe('home featured hero', () => {
     mockFetchVideos.mockResolvedValueOnce({ data: [video('v1', 'Tafsir'), video('v2', 'Hadith')], cursor: 'next-page' } as never);
     render(<VideosPage />);
     expect((await screen.findByTestId('home-load-more')).querySelector('button')).not.toBeNull();
+  });
+
+  it('shows the featured video the API picked (an admin pin), not the first card (AUN-FEED-RANKING)', async () => {
+    mockGetFeatured.mockResolvedValueOnce({ video: video('pin', 'Ramadan night prayer at the old mosque'), source: 'pin' } as never);
+    const { container } = render(<VideosPage initialPage={{ data: [video('v1', 'Tafsir of Al-Fatiha')], cursor: '' } as never} />);
+    // Held in the hero frame until the API answers, never the list's first card swapped out
+    expect(screen.getByTestId('home-hero-loading')).toBeInTheDocument();
+    await waitFor(() => expect(container.querySelector('section.home-hero')).toHaveTextContent('Ramadan night prayer at the old mosque'));
+    expect(mockGetFeatured).toHaveBeenCalledWith('home', 'en');
+  });
+
+  it('shows no hero when the API says nothing qualifies', async () => {
+    mockGetFeatured.mockResolvedValueOnce({ video: null, source: 'newest' } as never);
+    const { container } = render(<VideosPage initialPage={{ data: [video('v1', 'Tafsir of Al-Fatiha')], cursor: '' } as never} />);
+    await waitFor(() => expect(screen.queryByTestId('home-hero-loading')).not.toBeInTheDocument());
+    expect(container.querySelector('section.home-hero')).toBeNull();
   });
 
   it('drops the frame when there is nothing to feature', async () => {
