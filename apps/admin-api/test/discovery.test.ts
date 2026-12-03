@@ -41,7 +41,16 @@ function setup(roles: string[]) {
   search.raw.exec(`INSERT INTO content_ownership (kind, id, owner_id, handle) VALUES ('channel', 'ch-1', 'u1', 'SheikhChannel')`);
   const reports = sqliteD1();
   const calls: string[] = [];
+  search.raw.exec(`INSERT INTO search_videos (id, channel_id, payload) VALUES ('vid-2', 'ch-1', '{"title":"A private draft","thumbnailUrl":"https://img/2.jpg"}')`);
+  search.raw.exec(`INSERT INTO search_videos (id, channel_id, payload) VALUES ('vid-3', 'ch-1', '{"title":"Flagged upload","thumbnailUrl":"https://img/3.jpg"}')`);
+  const stored: Record<string, unknown> = {
+    'vid-1': { id: 'vid-1', title: 'Tafsir of Al-Fatiha', isPublic: true, uploadStatus: 'ready' },
+    'vid-2': { id: 'vid-2', title: 'A private draft', isPublic: false, uploadStatus: 'ready' },
+    'vid-3': { id: 'vid-3', title: 'Flagged upload', isPublic: true, uploadStatus: 'ready' },
+  };
+  const videos = { async get(id: string) { const v = stored[id]; return v ? { json: async () => v } : null; } };
   const env = {
+    videos,
     SEARCH_DB: search,
     REPORTS_DB: reports,
     INTERNAL_API_KEY: 'k',
@@ -50,6 +59,7 @@ function setup(roles: string[]) {
         const path = new URL(input).pathname;
         calls.push(`${init?.method ?? 'GET'} ${path}`);
         if (path === '/internal/discovery/status') return Response.json({ success: true, result: { lastRun: null, jobs: [], rails: [] } });
+        if (path === '/internal/discovery/featured/preview') return Response.json({ success: true, result: { surface: 'home', cells: [] } });
         if (path === '/internal/discovery/rank') return Response.json({ success: true, result: { job: { id: 'j1' }, existing: false } }, { status: 202 });
         return Response.json({ success: true, result: { rail: 'top', scope: '', meta: null, items: [] } });
       },
@@ -66,7 +76,7 @@ function setup(roles: string[]) {
   const audit = async () =>
     ((await reports.prepare("SELECT key, new_value FROM site_settings_log WHERE key LIKE 'content:discovery:%' ORDER BY created_at, rowid").all<any>()).results ?? []).map((r: any) => ({ key: r.key, action: JSON.parse(r.new_value).action }));
   const state = async () => ((await (await req('/api/discovery')).json()) as any).result;
-  return { req, send, audit, state, search, calls };
+  return { req, send, audit, state, search, calls, reports, stored };
 }
 
 describe('/api/discovery', () => {
@@ -189,5 +199,92 @@ describe('discovery helpers', () => {
       'new:true',
       'categories:true',
     ]);
+  });
+});
+
+describe('/api/discovery/featured (AUN-FEED-RANKING phase 1)', () => {
+  it('moderators see the featured state and cannot change it', async () => {
+    const { req, send, state } = setup(['moderator']);
+    const s = await state();
+    assert.deepEqual(s.featured.modes, { home: 'automatic', explore: 'automatic' });
+    // F8: the old hard-coded hero exclusion is on the never list
+    assert.deepEqual(s.featured.never.map((n: any) => n.videoId), ['e42e5deb-c86a-40b0-b8ec-6072fc550dba']);
+    for (const [path, init] of [
+      ['/api/discovery/featured/pins', send('POST', { surface: 'home', video: 'vid-1' })],
+      ['/api/discovery/featured/mode', send('PUT', { surface: 'home', mode: 'manual' })],
+      ['/api/discovery/featured/never', send('POST', { video: 'vid-1' })],
+    ] as const) {
+      assert.equal((await req(path, init)).status, 403, path);
+    }
+  });
+
+  it('the first pin switches the surface to Manual (F1); edit, unpin with restore; all audited', async () => {
+    const { req, send, state, audit } = setup(['admin']);
+    const add = await req('/api/discovery/featured/pins', send('POST', { surface: 'home', video: 'vid-1', audience: 'guests', language: 'ar', priority: 70, note: 'Ramadan' }));
+    assert.equal(add.status, 201, await add.clone().text());
+    const { pin, mode } = ((await add.json()) as any).result;
+    assert.equal(mode, 'manual');
+    assert.equal(pin.state, 'live');
+    assert.equal(pin.title, 'Tafsir of Al-Fatiha');
+    assert.equal((await state()).featured.modes.home, 'manual');
+
+    const edit = await req(`/api/discovery/featured/pins/${pin.id}`, send('PATCH', { priority: 90, endsAt: '2099-01-01T00:00:00.000Z' }));
+    assert.equal(((await edit.json()) as any).result.pin.priority, 90);
+
+    const removed = await req(`/api/discovery/featured/pins/${pin.id}`, send('DELETE'));
+    assert.equal(((await removed.json()) as any).result.pin.id, pin.id);
+    assert.equal((await state()).featured.pins.length, 0);
+    const back = await req(`/api/discovery/featured/pins/${pin.id}/restore`, send('POST', {}));
+    assert.equal(((await back.json()) as any).result.pin.id, pin.id);
+    assert.equal((await state()).featured.pins.length, 1);
+
+    assert.deepEqual(
+      (await audit()).map((a: any) => [a.key, a.action]),
+      [
+        ['content:discovery:featured:home', 'discovery.featured-pin'],
+        ['content:discovery:featured:home', 'discovery.featured-pin-edit'],
+        ['content:discovery:featured:home', 'discovery.featured-unpin'],
+        ['content:discovery:featured:home', 'discovery.featured-restore'],
+      ],
+    );
+  });
+
+  it('only a published, unflagged video can be pinned; bad fields are refused with no audit row', async () => {
+    const { req, send, audit, reports } = setup(['admin']);
+    await reports
+      .prepare("INSERT INTO content_reviews (id, subject_type, subject_id, status, mode, nsfw, created_at, updated_at) VALUES ('r1', 'video', 'vid-3', 'decided', 'pre', 1, '2026-12-01', '2026-12-01')")
+      .run();
+    const codes = async (body: unknown) => ((await (await req('/api/discovery/featured/pins', send('POST', body))).json()) as any).code;
+    assert.equal(await codes({ surface: 'home', video: 'vid-2' }), 'not_published');
+    assert.equal(await codes({ surface: 'home', video: 'vid-3' }), 'not_published');
+    assert.equal(await codes({ surface: 'home', video: 'nope' }), 'target_not_found');
+    assert.equal(await codes({ surface: 'channel', video: 'vid-1' }), 'invalid_surface');
+    assert.equal(await codes({ surface: 'home', video: 'vid-1', audience: 'friends' }), 'invalid_audience');
+    assert.equal(await codes({ surface: 'home', video: 'vid-1', priority: 101 }), 'invalid_priority');
+    assert.equal(await codes({ surface: 'home', video: 'vid-1', startsAt: '2026-12-05T00:00:00Z', endsAt: '2026-12-04T00:00:00Z' }), 'invalid_window');
+    assert.deepEqual(await audit(), []);
+  });
+
+  it('a pin whose video stopped being public shows as Unavailable', async () => {
+    const { req, send, state, stored } = setup(['admin']);
+    await req('/api/discovery/featured/pins', send('POST', { surface: 'explore', video: 'vid-1' }));
+    (stored['vid-1'] as any).isPublic = false;
+    assert.equal((await state()).featured.pins[0].state, 'unavailable');
+  });
+
+  it('mode switch, never list add/remove and preview', async () => {
+    const { req, send, state, audit, calls } = setup(['admin']);
+    assert.equal(((await (await req('/api/discovery/featured/mode', send('PUT', { surface: 'explore', mode: 'manual' }))).json()) as any).result.changed, true);
+    assert.equal(((await (await req('/api/discovery/featured/mode', send('PUT', { surface: 'explore', mode: 'manual' }))).json()) as any).result.changed, false);
+    assert.equal((await req('/api/discovery/featured/never', send('POST', { video: 'vid-1', reason: 'Seed video' }))).status, 201);
+    assert.equal((await req('/api/discovery/featured/never', send('POST', { video: 'vid-1' }))).status, 409);
+    assert.equal((await state()).featured.never.length, 2);
+    assert.equal((await req('/api/discovery/featured/never/vid-1', send('DELETE'))).status, 200);
+    assert.equal((await req('/api/discovery/featured/preview?surface=explore')).status, 200);
+    assert.ok(calls.includes('GET /internal/discovery/featured/preview'));
+    assert.deepEqual(
+      (await audit()).map((a: any) => a.action),
+      ['discovery.featured-mode', 'discovery.featured-never', 'discovery.featured-allow'],
+    );
   });
 });

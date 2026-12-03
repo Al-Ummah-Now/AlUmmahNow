@@ -19,12 +19,10 @@ import { mergeFresh } from "@/lib/ssr/merge-fresh";
 import { SignInBanner } from "@/components/home/SignInBanner";
 import { HomeRails } from "@/components/home/HomeRails";
 import { getHomeRails } from "@/lib/api/discovery-home";
+import { getFeatured } from "@/lib/api/featured";
 import type { HomeRail } from "@/lib/discovery/home-rails";
 import Link from "@/components/common/AppLink";
 import { AlertCircle, Compass, Film } from "lucide-react";
-
-/** Never featured on the home hero (kept from the original pick). */
-const HOME_HERO_EXCLUDED: ReadonlySet<string> = new Set(["e42e5deb-c86a-40b0-b8ec-6072fc550dba"]);
 
 /** How many cards from the top load at once (the first rows); the rest load as they near the screen */
 const EAGER_CARDS = 3;
@@ -51,6 +49,12 @@ interface HomePageClientProps {
   /** The server dropped an image in the rails: reload them after hydration */
   initialRailsPartial?: boolean;
   /**
+   * The featured video (wiki AUN-FEED-RANKING §3: an admin's pin for this viewer, else the automatic
+   * pick), read on the server. null: no public video qualifies. Missing when the API was slow or
+   * down, or its image only the viewer may see: the page then asks after hydration.
+   */
+  initialFeatured?: VideoObject | null;
+  /**
    * The signed-in viewer's "Your library" cards, read on the server (page.tsx) so the row is in the
    * first HTML paint with zero layout shift. An empty array means the server confirmed nothing to
    * show (signed out or empty lists). Omitted only when the server timed out or failed: the fallback
@@ -68,12 +72,16 @@ const VideosPage: React.FC<HomePageClientProps> = ({
   initialPartial = false,
   initialRails,
   initialRailsPartial = false,
+  initialFeatured,
   initialLibrary,
   initialLibraryPartial = false,
   initialLibraryUserId,
 }) => {
   const { t, isRTL, lang } = useLanguage();
   const [rails, setRails] = useState<HomeRail[]>(() => initialRails ?? []);
+  // undefined while unknown; null when the API answered that nothing qualifies, or could not be read
+  const [featuredVideo, setFeaturedVideo] = useState<VideoObject | null | undefined>(initialFeatured);
+  const [featuredFailed, setFeaturedFailed] = useState(false);
   const { user: _user } = useAuth();
   const serverLibraryReady = initialLibrary !== undefined;
   const [videos, setVideos] = useState<VideoObject[]>(() => initialPage?.data ?? []);
@@ -156,8 +164,25 @@ const VideosPage: React.FC<HomePageClientProps> = ({
       .catch((error) => logger.warn('VideosPage: loading the home rails failed', { error }));
   }, [lang]);
 
-  // A ready landscape video unless an editor featured one (lib/video/hero.ts)
-  const featured = pickHomeFeatured(videos, HOME_HERO_EXCLUDED);
+  // The featured video when the server could not read it (or dropped an image only the viewer may see)
+  const featuredLoaded = useRef(initialFeatured !== undefined);
+  useEffect(() => {
+    if (featuredLoaded.current) return;
+    featuredLoaded.current = true;
+    getFeatured('home', lang === 'ar' ? 'ar' : 'en')
+      .then((result) => {
+        if (result) setFeaturedVideo(result.video);
+        else setFeaturedFailed(true);
+      })
+      .catch((error) => {
+        logger.warn('VideosPage: loading the featured video failed', { error });
+        setFeaturedFailed(true);
+      });
+  }, [lang]);
+
+  // The admin's pin or the automatic pick; when the API failed, a ready landscape video from the list (lib/video/hero.ts)
+  const featured = featuredVideo ?? (featuredFailed ? pickHomeFeatured(videos) : undefined);
+  const featuredPending = featuredVideo === undefined && !featuredFailed;
 
   const handleNextPage = () => {
     if (nextCursor) {
@@ -182,7 +207,7 @@ const VideosPage: React.FC<HomePageClientProps> = ({
     initialUserId={initialLibraryUserId}
   />
 )}
-{featured ? <HomeHero video={featured} /> : loading && videos.length === 0 && <HomeHeroPlaceholder />}
+{featured ? <HomeHero video={featured} /> : (featuredPending || (loading && videos.length === 0)) && <HomeHeroPlaceholder />}
 <HomeRails rails={rails} />
 <h1 className="home-h street-plate text-2xl font-bold text-[var(--fanous-color-text-primary)] mb-4">{t.video.videos}</h1>
           {loading && videos.length === 0 ? (

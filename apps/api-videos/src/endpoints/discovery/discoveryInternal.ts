@@ -6,6 +6,8 @@
  *   GET  /internal/discovery/status            last run summary, recent jobs, the main rails (mode, label, size)
  *   POST /internal/discovery/rank              { actorId? } → 202 { job, existing } a run now (admin-jobs queue)
  *   GET  /internal/discovery/preview?rail=&scope=&limit=   a rail's first items with why they are there
+ *   GET  /internal/discovery/featured/preview?surface=     what the featured video is now for guests and
+ *                                                          signed-in viewers, in English and Arabic (fresh, no cache)
  */
 import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
@@ -15,6 +17,9 @@ import { logger } from '../../lib/logger';
 import { apiError } from '../../lib/api-error';
 import { DISCOVERY_NEEDS_ACTION_KEY, RAIL_IDS, discoveryJobs, readLastRun, startDiscoveryRank, type DiscoveryEnv } from '../../lib/ranking/job';
 import { railPage } from '../../lib/ranking/serve';
+import { resolveFeatured } from '../../lib/ranking/featured';
+import { withChannelNames } from '../../lib/channelNames';
+import { FEATURED_PREVIEW_VIEWERS, FEATURED_SURFACES, type FeaturedPreviewCell } from '@al-ummah/shared-types';
 
 const SCOPE = /^(|lang:(ar|en)|only:(ar|en)|cat:[a-z0-9_-]{1,64})$/;
 
@@ -86,6 +91,31 @@ export function createDiscoveryInternalRouter() {
 				})),
 			},
 		});
+	});
+
+	app.get('/featured/preview', async (c) => {
+		const surface = c.req.query('surface') ?? 'home';
+		if (!(FEATURED_SURFACES as readonly string[]).includes(surface)) return c.json({ success: false, error: 'invalid_surface' }, 400);
+		const now = Date.now();
+		const cells: FeaturedPreviewCell[] = [];
+		for (const viewer of FEATURED_PREVIEW_VIEWERS) {
+			for (const language of ['en', 'ar'] as const) {
+				const r = await resolveFeatured(c.env as never, surface as never, { userId: null, language }, { now, fresh: true, anonymousSignedIn: viewer === 'signed_in' });
+				const [named] = r.video ? await withChannelNames(c.env.channels, [r.video]) : [null];
+				const v = named as (typeof named & { titleLocalized?: Record<string, string>; channelNameLocalized?: Record<string, string> }) | null;
+				cells.push({
+					viewer,
+					language,
+					surface: r.surface,
+					mode: r.mode,
+					source: r.source,
+					fallback: r.fallback,
+					pinId: r.pinId,
+					video: v ? { id: v.id, title: v.title, titleLocalized: v.titleLocalized, thumbnailUrl: v.thumbnailUrl, channelName: v.channelName, channelNameLocalized: v.channelNameLocalized } : null,
+				});
+			}
+		}
+		return c.json({ success: true, result: { surface, cells } });
 	});
 
 	return app;

@@ -25,6 +25,7 @@ jest.mock('@/components/AuthProvider/authContext', () => ({ useAuth: () => ({ us
 jest.mock('@/components/home/SignInBanner', () => ({ SignInBanner: () => null }));
 jest.mock('@/components/home/LibraryRow', () => ({ LibraryRow: () => null }));
 jest.mock('@/lib/api/discovery-home', () => ({ getHomeRails: jest.fn(() => Promise.resolve([])) }));
+jest.mock('@/lib/api/featured', () => ({ getFeatured: jest.fn(() => Promise.resolve(undefined)) }));
 jest.mock('@/components/common/AppLink', () => ({
   __esModule: true,
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a>,

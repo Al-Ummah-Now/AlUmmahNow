@@ -6,6 +6,7 @@
  */
 
 import React from 'react';
+import { ExploreFeatured } from './ExploreFeatured';
 import type { LiveStream } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useLiveStreams } from '@/hooks/useLiveStreams';
@@ -53,6 +54,9 @@ export function ExploreBody({ model, renderLiveCard }: { model: ExploreModel; re
           })}
         </div>
       </header>
+
+      {/* The featured video: an admin's pin for this viewer, else the automatic pick (AUN-FEED-RANKING §3) */}
+      <ExploreFeatured />
 
       {explore.status === 'ready' && explore.data.seasonal.map(rail => <SeasonalSection key={rail.id} rail={rail} />)}
 

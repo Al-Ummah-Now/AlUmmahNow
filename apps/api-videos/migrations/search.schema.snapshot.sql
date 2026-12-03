@@ -96,6 +96,7 @@
 --   apps/api-videos/migrations/search/0142_caption_jobs_status_idx.sql
 --   apps/api-videos/migrations/search/0143_agent_access.sql
 --   apps/api-videos/migrations/search/0144_video_pull_jobs.sql
+--   apps/api-videos/migrations/search/0145_featured_pins.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -152,6 +153,9 @@ CREATE TABLE discovery_rails (rail TEXT NOT NULL, scope TEXT NOT NULL, mode TEXT
 CREATE TABLE download_revocations (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, video_id TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE feature_switch_changes (id TEXT PRIMARY KEY, key TEXT NOT NULL, version INTEGER NOT NULL, old_enabled INTEGER CHECK (old_enabled IS NULL OR old_enabled IN (0, 1)), new_enabled INTEGER NOT NULL CHECK (new_enabled IN (0, 1)), actor_id TEXT NOT NULL, source TEXT NOT NULL CHECK (source IN ('features_page', 'undo', 'legacy_page', 'migration')), created_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE feature_switches (key TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), version INTEGER NOT NULL DEFAULT 1, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE featured_never (video_id TEXT PRIMARY KEY, reason TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE featured_pins (id TEXT PRIMARY KEY, surface TEXT NOT NULL CHECK (surface IN ('home', 'explore')), video_id TEXT NOT NULL, audience TEXT NOT NULL DEFAULT 'everyone' CHECK (audience IN ('everyone', 'guests', 'signed_in', 'subscribers', 'not_subscribed')), language TEXT NOT NULL DEFAULT 'any' CHECK (language IN ('any', 'en', 'ar')), priority INTEGER NOT NULL DEFAULT 50 CHECK (priority BETWEEN 1 AND 100), starts_at INTEGER, ends_at INTEGER, note TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_by TEXT, updated_at INTEGER NOT NULL, deleted_at INTEGER, deleted_by TEXT);
+CREATE TABLE featured_settings (surface TEXT PRIMARY KEY CHECK (surface IN ('home', 'explore')), mode TEXT NOT NULL CHECK (mode IN ('automatic', 'manual')), updated_by TEXT, updated_at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE image_owners (path TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('profile_avatar', 'profile_cover', 'channel_avatar', 'channel_cover', 'post_image', 'video_thumbnail')), owner_id TEXT, channel_id TEXT, created_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE import_source_items (source_id TEXT NOT NULL, item_id TEXT NOT NULL, kind TEXT, state TEXT NOT NULL, payload TEXT, post_id TEXT, video_id TEXT, original_url TEXT, original_at INTEGER, note TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (source_id, item_id));
 CREATE TABLE import_sources (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, network TEXT NOT NULL, address TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', auth_kind TEXT NOT NULL, social_account_id TEXT, yt_import_id TEXT, permission_by TEXT, permission_note TEXT, permission_at INTEGER, schedule TEXT NOT NULL DEFAULT 'manual', enabled INTEGER NOT NULL DEFAULT 1, cursor TEXT, next_sync_at INTEGER, last_sync_at INTEGER, last_job_id TEXT, last_error TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, takeout_job_id TEXT, sync_job_id TEXT, UNIQUE (channel_id, network, address));
@@ -386,6 +390,7 @@ CREATE INDEX idx_creator_tier_changes_user ON creator_tier_changes (user_id, cre
 CREATE INDEX idx_creator_tiers_deleted ON creator_tiers (deleted_at) WHERE deleted_at IS NOT NULL;
 CREATE INDEX idx_discovery_pins_rail ON discovery_pins (rail, position);
 CREATE UNIQUE INDEX feature_switch_changes_key ON feature_switch_changes (key, version);
+CREATE INDEX idx_featured_pins_surface ON featured_pins (surface, deleted_at, priority);
 CREATE INDEX idx_image_owners_channel ON image_owners (channel_id);
 CREATE INDEX idx_image_owners_owner ON image_owners (owner_id);
 CREATE INDEX idx_import_source_items_post ON import_source_items (post_id);

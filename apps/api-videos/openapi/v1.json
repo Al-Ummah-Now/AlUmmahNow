@@ -21961,6 +21961,217 @@
         }
       }
     },
+    "/api/v1/discovery/featured": {
+      "get": {
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "The featured video for Home or Explore",
+        "description": "The big video at the top of Home or Explore (wiki AUN-FEED-RANKING §3). An admin's pin for this viewer's audience and interface language wins (highest priority first; a pin the signed-in viewer finished is skipped); otherwise the automatic pick: a recent landscape video from the site ranking, rotated among the top 5 every 6 hours for guests, unwatched and with fresh uploads from subscriptions for signed-in viewers.",
+        "operationId": "get_DiscoveryFeatured",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "home",
+                "explore"
+              ],
+              "default": "home",
+              "description": "home or explore"
+            },
+            "required": false,
+            "description": "home or explore",
+            "name": "surface",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ar",
+                "en"
+              ],
+              "default": "en",
+              "description": "The viewer's interface language"
+            },
+            "required": false,
+            "description": "The viewer's interface language",
+            "name": "language",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The featured video",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "titleLocalized": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "description": "Title per language (en, ar); a language without one shows `title`"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "descriptionLocalized": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "thumbnailUrl": {
+                          "type": "string"
+                        },
+                        "videoUrl": {
+                          "type": "string"
+                        },
+                        "playUrl": {
+                          "type": "string"
+                        },
+                        "channelId": {
+                          "type": "string"
+                        },
+                        "channelName": {
+                          "type": "string"
+                        },
+                        "channelNameLocalized": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "description": "The channel's name per language"
+                        },
+                        "channelAvatarUrl": {
+                          "type": "string"
+                        },
+                        "dateCreated": {
+                          "type": "string"
+                        },
+                        "publishedAt": {
+                          "type": "string",
+                          "description": "Original publish date (imports keep theirs)"
+                        },
+                        "views": {
+                          "type": "number"
+                        },
+                        "likesCount": {
+                          "type": "number"
+                        },
+                        "dislikesCount": {
+                          "type": "number"
+                        },
+                        "isShort": {
+                          "type": "boolean"
+                        },
+                        "commentsCount": {
+                          "type": "number"
+                        },
+                        "duration": {
+                          "type": "number"
+                        },
+                        "category": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_]{1,39}$"
+                        },
+                        "isPublic": {
+                          "type": "boolean"
+                        },
+                        "uploadStatus": {
+                          "type": "string",
+                          "description": "Always \"ready\": feeds list only finished, public, released videos"
+                        },
+                        "width": {
+                          "type": "number"
+                        },
+                        "height": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "channelId",
+                        "dateCreated",
+                        "views",
+                        "likesCount",
+                        "dislikesCount",
+                        "commentsCount"
+                      ],
+                      "description": "The featured video, or null when no public video qualifies"
+                    },
+                    "metadata": {
+                      "type": "object",
+                      "properties": {
+                        "surface": {
+                          "type": "string",
+                          "enum": [
+                            "home",
+                            "explore"
+                          ]
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "automatic",
+                            "manual"
+                          ],
+                          "description": "The surface's mode (F1: Automatic until an admin pins a video)"
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "pin",
+                            "automatic",
+                            "newest"
+                          ],
+                          "description": "Where the video came from"
+                        },
+                        "fallback": {
+                          "type": "boolean",
+                          "description": "Manual mode, but no pin applies to this viewer: the automatic pick is showing"
+                        }
+                      },
+                      "required": [
+                        "surface",
+                        "mode",
+                        "source",
+                        "fallback"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data",
+                    "metadata"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/discovery/home": {
       "get": {
         "tags": [

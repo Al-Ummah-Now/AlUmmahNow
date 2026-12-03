@@ -1,7 +1,8 @@
 'use client';
 
 /**
- * The Discovery page: what each ranked list shows now (and, with no viewer signal yet, what it
+ * The Discovery page: the featured video on Home and Explore first (wiki AUN-FEED-RANKING phase 1,
+ * FeaturedSection.tsx), then what each ranked list shows now (and, with no viewer signal yet, what it
  * shows instead), Rank now, the home page's rail order (move up/down, Alt+↑/↓, show/hide), pins and
  * exclusions with an Undo toast for removals (owner decision: undo, not confirm, for reversible
  * changes), a preview of any list with why each video is there, and the latest changes. Read-only
@@ -29,6 +30,7 @@ import { DateTimeField } from '@/components/DateField';
 import { Select } from '@/components/select/Select';
 import { NumberField } from '@/components/forms/NumberField';
 import { UserName } from '@/components/audit/UserName';
+import { FeaturedSection } from './FeaturedSection';
 import { reportError } from '@/lib/errors/reporter';
 import {
   addDiscoveryExclusion,
@@ -104,6 +106,7 @@ export function DiscoveryAdmin({ initial, history }: { initial: DiscoveryAdminSt
       <p className="sr-only" role="status" aria-live="polite" data-testid="discovery-announce">{notice}</p>
       {error && <ErrorAlert testId="discovery-error">{error}</ErrorAlert>}
       {!canManage && <p className="text-fg-muted" data-testid="discovery-read-only">{t('discovery.readOnly')}</p>}
+      {initial.featured && <FeaturedSection initial={initial.featured} canManage={canManage} onError={setError} onNotice={setNotice} />}
       <RankingStatus status={initial.status} canManage={canManage} onError={setError} onNotice={setNotice} />
       <HomeRails initial={initial.homeRails} canManage={canManage} onError={setError} onNotice={setNotice} />
       <Pins pins={pins} setPins={setPins} categories={initial.categories} canManage={canManage} onError={setError} onNotice={setNotice} />
@@ -878,11 +881,13 @@ function History({ entries, categories }: { entries: DiscoveryHistoryEntry[]; ca
         <ul className="mt-3 space-y-2 text-sm" data-testid="discovery-history">
           {entries.map((e) => {
             const rail = typeof e.details?.rail === 'string' ? e.details.rail : typeof e.previous?.rail === 'string' ? (e.previous.rail as string) : null;
+            const surface = e.kind === 'featured' && (e.targetId === 'home' || e.targetId === 'explore') ? t(`discovery.featured.surface.${e.targetId}` as MessageKey) : null;
             return (
               <li key={e.id} className="flex flex-wrap gap-x-2 text-fg" data-testid="discovery-history-row" data-action={e.action}>
                 <span className="font-medium">{t(`discovery.history.actions.${historyKey(e.action)}` as MessageKey)}</span>
-                {e.kind !== 'home' && <span>{e.title ?? t('discovery.pins.missing')}</span>}
+                {e.kind !== 'home' && !(e.kind === 'featured' && e.action === 'discovery.featured-mode') && <span className="break-words min-w-0">{e.title ?? t('discovery.pins.missing')}</span>}
                 {rail && <span className="text-fg-muted">· {railName(rail, categories, locale)}</span>}
+                {surface && <span className="text-fg-muted">· {surface}</span>}
                 <span className="text-fg-muted">· {e.actorName || <UserName id={e.actorId} showEmail={false} />} · <time dateTime={e.createdAt}>{formatDate(e.createdAt, locale, true)}</time></span>
               </li>
             );

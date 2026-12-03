@@ -34,6 +34,7 @@ jest.mock('@/components/videoCard/index', () => ({
 jest.mock('@/components/videoCard/rtl/index', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/lib/api/videos', () => ({ fetchVideosWithPagination: jest.fn() }));
 jest.mock('@/lib/api/discovery-home', () => ({ getHomeRails: jest.fn(() => Promise.resolve([])) }));
+jest.mock('@/lib/api/featured', () => ({ getFeatured: jest.fn(() => Promise.resolve(undefined)) }));
 
 const pageData = {
   data: [
@@ -46,7 +47,7 @@ const pageData = {
 describe('HomePageClient library row placement', () => {
   it('renders LibraryRow above HomeHero when the server provided initialLibrary', () => {
     const { container } = render(
-      <VideosPage initialPage={pageData} initialRails={[]} initialLibrary={[]} initialLibraryUserId="u1" />,
+      <VideosPage initialPage={pageData} initialRails={[]} initialFeatured={(pageData as any).data[0]} initialLibrary={[]} initialLibraryUserId="u1" />,
     );
     const lib = screen.getByTestId('mock-library-row');
     const hero = container.querySelector('section.home-hero')!;
@@ -55,7 +56,7 @@ describe('HomePageClient library row placement', () => {
   });
 
   it('mounts the client fallback LibraryRow below the video grid when initialLibrary is omitted (slow server fallback)', () => {
-    const { container } = render(<VideosPage initialPage={pageData} initialRails={[]} />);
+    const { container } = render(<VideosPage initialPage={pageData} initialRails={[]} initialFeatured={(pageData as any).data[0]} />);
     const lib = screen.getByTestId('mock-library-row');
     const grid = screen.getByTestId('video-grid');
     const hero = container.querySelector('section.home-hero')!;

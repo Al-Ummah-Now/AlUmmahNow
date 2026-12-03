@@ -114,6 +114,8 @@ export interface DiscoveryAdminState {
     jobs: AdminJob[];
   } | null;
   canManage: boolean;
+  /** The featured video (AUN-FEED-RANKING phase 1); null before search migration 0145 */
+  featured: FeaturedAdminState | null;
 }
 
 export interface DiscoveryPreviewItem {
@@ -127,4 +129,114 @@ export interface DiscoveryPreviewItem {
   channelId?: string;
   channelName?: string;
   channelNameLocalized?: Record<string, string>;
+}
+
+/*
+ * The featured video (wiki AUN-FEED-RANKING §3, rollout phase 1; owner decisions F1–F12, FR-D).
+ * One big video at the top of Home and Explore: an admin's manual pins win while one applies to
+ * the viewer, otherwise the automatic pick, otherwise the newest ready landscape video.
+ */
+
+/** Where a featured video appears (§3.1; channel pages keep the owner's own spotlight). */
+export const FEATURED_SURFACES = ['home', 'explore'] as const;
+export type FeaturedSurface = (typeof FEATURED_SURFACES)[number];
+
+/** F1: Automatic by default; adding the first pin switches the surface to Manual. */
+export const FEATURED_MODES = ['automatic', 'manual'] as const;
+export type FeaturedMode = (typeof FEATURED_MODES)[number];
+
+/** F4: who a pin is shown to. */
+export const FEATURED_AUDIENCES = ['everyone', 'guests', 'signed_in', 'subscribers', 'not_subscribed'] as const;
+export type FeaturedAudience = (typeof FEATURED_AUDIENCES)[number];
+
+/** F4: the viewer's interface language a pin is for. */
+export const FEATURED_LANGUAGES = ['any', 'en', 'ar'] as const;
+export type FeaturedLanguage = (typeof FEATURED_LANGUAGES)[number];
+
+export const FEATURED_PRIORITY_MIN = 1;
+export const FEATURED_PRIORITY_MAX = 100;
+export const FEATURED_PRIORITY_DEFAULT = 50;
+/** Expired and removed pins stay listed (and restorable) this long, then are purged (§3.3). */
+export const FEATURED_KEEP_DAYS = 30;
+/** F2: a pin is skipped for a signed-in viewer who watched this much of it. */
+export const FEATURED_FINISHED_PERCENT = 90;
+/** F3: the automatic pick rotates among the top N every this many hours. */
+export const FEATURED_ROTATION_HOURS = 6;
+export const FEATURED_ROTATION_POOL = 5;
+/** F9: the automatic pick's age limit in days, and the wider one when nothing qualifies. */
+export const FEATURED_MAX_AGE_DAYS = 7;
+export const FEATURED_FALLBACK_AGE_DAYS = 30;
+/** §3.4: the automatic pick is at least this long (seconds). */
+export const FEATURED_MIN_DURATION_S = 120;
+/** F10: a fresh upload from a subscription wins when it scores this share of the best. */
+export const FEATURED_SUBSCRIPTION_SHARE = 0.8;
+export const FEATURED_SUBSCRIPTION_HOURS = 48;
+
+/** Live · Scheduled · Expired · Unavailable (§4.1; "Fallback showing" is per audience, in the preview). */
+export type FeaturedPinState = 'live' | 'scheduled' | 'expired' | 'unavailable';
+
+export interface FeaturedPinView {
+  id: string;
+  surface: FeaturedSurface;
+  videoId: string;
+  title: string | null;
+  titleLocalized?: { en?: string; ar?: string } | null;
+  thumbnailUrl?: string | null;
+  channelName?: string | null;
+  audience: FeaturedAudience;
+  language: FeaturedLanguage;
+  priority: number;
+  startsAt: string | null;
+  endsAt: string | null;
+  note: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  state: FeaturedPinState;
+}
+
+export interface FeaturedNeverView {
+  videoId: string;
+  title: string | null;
+  titleLocalized?: { en?: string; ar?: string } | null;
+  thumbnailUrl?: string | null;
+  reason: string | null;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface FeaturedAdminState {
+  modes: Record<FeaturedSurface, FeaturedMode>;
+  pins: FeaturedPinView[];
+  never: FeaturedNeverView[];
+}
+
+/** Where the featured video came from for a viewer. */
+export type FeaturedSource = 'pin' | 'automatic' | 'newest';
+
+/** What one audience sees now (admin "Showing now"; the public endpoint's metadata). */
+export interface FeaturedResolution {
+  surface: FeaturedSurface;
+  mode: FeaturedMode;
+  source: FeaturedSource;
+  /** Manual mode, but no pin applies to this viewer: the automatic pick is showing (§3.2). */
+  fallback: boolean;
+  pinId: string | null;
+  video: {
+    id: string;
+    title: string;
+    titleLocalized?: Record<string, string>;
+    thumbnailUrl?: string;
+    channelName?: string;
+    channelNameLocalized?: Record<string, string>;
+  } | null;
+}
+
+/** Admin preview cells: guests and signed-in viewers (no subscription, no history) × en/ar. */
+export const FEATURED_PREVIEW_VIEWERS = ['guests', 'signed_in'] as const;
+export type FeaturedPreviewViewer = (typeof FEATURED_PREVIEW_VIEWERS)[number];
+
+export interface FeaturedPreviewCell extends FeaturedResolution {
+  viewer: FeaturedPreviewViewer;
+  language: 'en' | 'ar';
 }

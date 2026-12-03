@@ -14,6 +14,19 @@
  *   GET    /preview?rail=&scope=  a rail's first items with why each is there
  *   GET    /history               the latest changes (audit log, newest first)
  *
+ * The featured video on Home and Explore (wiki AUN-FEED-RANKING §3, rollout phase 1; FR-D F1–F12):
+ *   PUT    /featured/mode                 { surface, mode } Manual or Automatic
+ *   POST   /featured/pins                 { surface, video, audience, language, priority, startsAt?, endsAt?, note? }
+ *                                          (the first pin of a surface switches it to Manual, F1)
+ *   PATCH  /featured/pins/:id             { audience?, language?, priority?, startsAt?, endsAt?, note? }
+ *   DELETE /featured/pins/:id             soft delete, restorable for 30 days → { pin } (for Undo)
+ *   POST   /featured/pins/:id/restore     Undo / restore a removed pin
+ *   POST   /featured/never                { video, reason? } never feature automatically (F8)
+ *   DELETE /featured/never/:videoId
+ *   GET    /featured/preview?surface=     what guests and signed-in viewers see now, en and ar
+ * A pinned video must be published: public, ready, released, not removed and not flagged NSFW.
+ * Audited as content:discovery:featured:<surface> (pins, mode) and content:discovery:featured:never.
+ *
  * The curation tables live in the search D1 (api-videos migration 0068); the ranking job reads them.
  * Every admin role reads; changes need discovery:manage. Each change is audited first (site_settings_log
  * content:discovery:<video|channel>:<id> for pins and exclusions, content:discovery:home for the
@@ -22,6 +35,22 @@
  */
 import { Hono, type Context } from 'hono';
 import {
+  FEATURED_AUDIENCES,
+  FEATURED_KEEP_DAYS,
+  FEATURED_LANGUAGES,
+  FEATURED_MODES,
+  FEATURED_PRIORITY_DEFAULT,
+  FEATURED_PRIORITY_MAX,
+  FEATURED_PRIORITY_MIN,
+  FEATURED_SURFACES,
+  isVideoPubliclyVisible,
+  type FeaturedAdminState,
+  type FeaturedAudience,
+  type FeaturedLanguage,
+  type FeaturedMode,
+  type FeaturedNeverView,
+  type FeaturedPinView,
+  type FeaturedSurface,
   DISCOVERY_HOME_RAILS,
   DISCOVERY_MAX_PIN_POSITION,
   DISCOVERY_NOTE_MAX,
@@ -301,7 +330,12 @@ app.get('/', async (c) => {
     const named = names.get(`${x.kind}:${x.target_id}`);
     return { kind: x.kind, targetId: x.target_id, title: named?.title ?? null, titleLocalized: named?.titleLocalized ?? null, reason: x.reason, createdBy: x.created_by, createdAt: iso(x.created_at)! };
   });
+  const featured = await readFeatured(c, d, now).catch((error) => {
+    logger.warn('[Discovery] Featured state unavailable', { error: error instanceof Error ? error.message : String(error) });
+    return null;
+  });
   const body: DiscoveryAdminState = {
+    featured,
     pins: pins.map((p) => pinView(p, names, now)),
     exclusions,
     homeRails,
@@ -488,6 +522,18 @@ app.get('/preview', async (c) => {
   return c.json({ success: true, result });
 });
 
+/** The video a featured change is about (details for adds and edits, previous for removals). */
+function featuredVideoOf(row: { old_value: string | null; new_value: string }): string {
+  try {
+    const next = JSON.parse(row.new_value) as { details?: { videoId?: string } };
+    if (next.details?.videoId) return next.details.videoId;
+    const prev = row.old_value ? (JSON.parse(row.old_value) as { videoId?: string }) : null;
+    return prev?.videoId ?? '';
+  } catch {
+    return '';
+  }
+}
+
 app.get('/history', async (c) => {
   const limit = Math.min(Math.max(parseInt(c.req.query('limit') || '20', 10) || 20, 1), 100);
   const prefix = auditKey('discovery', '');
@@ -503,7 +549,10 @@ app.get('/history', async (c) => {
   });
   const [actors, titles] = await Promise.all([
     resolveNames(c.env.SEARCH_DB as never, { profiles: results.map((r) => r.actor_id) }),
-    namesOf(db(c), parsed.filter((p) => p.kind === 'video' || p.kind === 'channel').map((p) => ({ kind: p.kind as DiscoveryPinKind, id: p.id }))),
+    namesOf(db(c), [
+      ...parsed.filter((p) => p.kind === 'video' || p.kind === 'channel').map((p) => ({ kind: p.kind as DiscoveryPinKind, id: p.id })),
+      ...parsed.filter((p) => p.kind === 'featured').map((p) => ({ kind: 'video' as const, id: featuredVideoOf(p.row) })).filter((x) => x.id),
+    ]),
   ]);
   const entries = parsed.map(({ row, kind, id }) => {
     const change = JSON.parse(row.new_value) as { action: string; details?: Record<string, unknown> };
@@ -512,7 +561,7 @@ app.get('/history', async (c) => {
       action: change.action,
       kind,
       targetId: id,
-      title: titles.get(`${kind}:${id}`)?.title ?? null,
+      title: (kind === 'featured' ? titles.get(`video:${featuredVideoOf(row)}`)?.title : titles.get(`${kind}:${id}`)?.title) ?? null,
       details: change.details ?? null,
       previous: row.old_value ? JSON.parse(row.old_value) : null,
       actorId: row.actor_id,
@@ -521,6 +570,310 @@ app.get('/history', async (c) => {
     };
   });
   return c.json({ success: true, result: { entries } });
+});
+
+// ── The featured video (AUN-FEED-RANKING §3) ────────────────────────────────────────────────────
+
+interface FeaturedPinRow {
+  id: string;
+  surface: FeaturedSurface;
+  video_id: string;
+  audience: FeaturedAudience;
+  language: FeaturedLanguage;
+  priority: number;
+  starts_at: number | null;
+  ends_at: number | null;
+  note: string | null;
+  created_by: string;
+  created_at: number;
+  updated_at: number;
+  deleted_at: number | null;
+}
+
+const FEATURED_PIN_COLUMNS = 'id, surface, video_id, audience, language, priority, starts_at, ends_at, note, created_by, created_at, updated_at, deleted_at';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const isSurface = (v: unknown): v is FeaturedSurface => (FEATURED_SURFACES as readonly string[]).includes(v as string);
+
+/** The video when it is published (public, ready, released, not removed); null otherwise. */
+async function publishedVideo(c: C, id: string): Promise<{ id: string; channelName?: string } | null> {
+  try {
+    const object = await c.env.videos.get(id);
+    if (!object) return null;
+    const video = await object.json<Record<string, unknown> & { id: string; channelName?: string }>();
+    return isVideoPubliclyVisible(video as never) ? video : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Pure: Live · Scheduled · Expired · Unavailable (§4.1). */
+export function featuredPinState(row: Pick<FeaturedPinRow, 'starts_at' | 'ends_at'>, available: boolean, now: number): FeaturedPinView['state'] {
+  if (row.ends_at !== null && Number(row.ends_at) <= now) return 'expired';
+  if (!available) return 'unavailable';
+  if (row.starts_at !== null && Number(row.starts_at) > now) return 'scheduled';
+  return 'live';
+}
+
+async function featuredPinViews(c: C, d: SearchDb, rows: FeaturedPinRow[], now: number): Promise<FeaturedPinView[]> {
+  const names = await namesOf(d, rows.map((r) => ({ kind: 'video' as const, id: r.video_id })));
+  const available = new Map(await Promise.all([...new Set(rows.map((r) => r.video_id))].map(async (id) => [id, (await publishedVideo(c, id)) !== null] as const)));
+  return rows.map((r) => {
+    const named = names.get(`video:${r.video_id}`);
+    return {
+      id: r.id,
+      surface: r.surface,
+      videoId: r.video_id,
+      title: named?.title ?? null,
+      titleLocalized: named?.titleLocalized ?? null,
+      thumbnailUrl: named?.thumbnailUrl ?? null,
+      audience: r.audience,
+      language: r.language,
+      priority: Number(r.priority),
+      startsAt: iso(r.starts_at),
+      endsAt: iso(r.ends_at),
+      note: r.note,
+      createdBy: r.created_by,
+      createdAt: iso(r.created_at)!,
+      updatedAt: iso(r.updated_at)!,
+      state: featuredPinState(r, available.get(r.video_id) ?? false, now),
+    };
+  });
+}
+
+async function readFeatured(c: C, d: SearchDb, now: number): Promise<FeaturedAdminState> {
+  const keepSince = now - FEATURED_KEEP_DAYS * DAY_MS;
+  const [modes, pins, never] = await Promise.all([
+    d.prepare('SELECT surface, mode FROM featured_settings').all<{ surface: FeaturedSurface; mode: FeaturedMode }>(),
+    d
+      .prepare(`SELECT ${FEATURED_PIN_COLUMNS} FROM featured_pins WHERE deleted_at IS NULL AND (ends_at IS NULL OR ends_at > ?) ORDER BY surface, priority DESC, created_at DESC`)
+      .bind(keepSince)
+      .all<FeaturedPinRow>(),
+    d.prepare('SELECT video_id, reason, created_by, created_at FROM featured_never ORDER BY created_at DESC').all<{ video_id: string; reason: string | null; created_by: string; created_at: number }>(),
+  ]);
+  const state: FeaturedAdminState = { modes: { home: 'automatic', explore: 'automatic' }, pins: [], never: [] };
+  for (const m of modes.results ?? []) if (isSurface(m.surface) && (FEATURED_MODES as readonly string[]).includes(m.mode)) state.modes[m.surface] = m.mode;
+  state.pins = await featuredPinViews(c, d, pins.results ?? [], now);
+  const neverRows = never.results ?? [];
+  const names = await namesOf(d, neverRows.map((r) => ({ kind: 'video' as const, id: r.video_id })));
+  state.never = neverRows.map((r): FeaturedNeverView => {
+    const named = names.get(`video:${r.video_id}`);
+    return { videoId: r.video_id, title: named?.title ?? null, titleLocalized: named?.titleLocalized ?? null, thumbnailUrl: named?.thumbnailUrl ?? null, reason: r.reason, createdBy: r.created_by, createdAt: iso(r.created_at)! };
+  });
+  return state;
+}
+
+async function readFeaturedPin(d: SearchDb, id: string): Promise<FeaturedPinRow | null> {
+  return d.prepare(`SELECT ${FEATURED_PIN_COLUMNS} FROM featured_pins WHERE id = ?`).bind(id).first<FeaturedPinRow>();
+}
+
+function priorityField(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isInteger(n) || n < FEATURED_PRIORITY_MIN || n > FEATURED_PRIORITY_MAX) {
+    throw new HttpError(400, 'invalid_priority', `Priority is ${FEATURED_PRIORITY_MIN} to ${FEATURED_PRIORITY_MAX}`, { priority: 'invalid' });
+  }
+  return n;
+}
+
+function audienceField(value: unknown): FeaturedAudience {
+  if (!(FEATURED_AUDIENCES as readonly string[]).includes(value as string)) throw new HttpError(400, 'invalid_audience', 'Choose who sees it', { audience: 'invalid' });
+  return value as FeaturedAudience;
+}
+
+function languageField(value: unknown): FeaturedLanguage {
+  if (!(FEATURED_LANGUAGES as readonly string[]).includes(value as string)) throw new HttpError(400, 'invalid_language', 'Choose a language', { language: 'invalid' });
+  return value as FeaturedLanguage;
+}
+
+/** The pinned video's id once it is known to be published and not flagged NSFW (§3.3). */
+async function publishedTarget(c: C, d: SearchDb, input: unknown): Promise<string> {
+  const id = await resolveTarget(d, 'video', input);
+  if (!(await publishedVideo(c, id))) throw new HttpError(400, 'not_published', 'Only a published video can be featured', { video: 'not_published' });
+  const nsfw = await c.env.REPORTS_DB
+    .prepare("SELECT 1 AS x FROM content_reviews WHERE subject_type = 'video' AND subject_id = ? AND nsfw = 1 LIMIT 1")
+    .bind(id)
+    .first()
+    .catch(() => null);
+  if (nsfw) throw new HttpError(400, 'not_published', 'A video flagged as not safe cannot be featured', { video: 'flagged' });
+  return id;
+}
+
+const featuredAudit = (surface: FeaturedSurface | 'never') => `featured:${surface}`;
+
+app.put('/featured/mode', async (c) => {
+  needManage(c);
+  const d = db(c);
+  const body = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  if (!isSurface(body.surface)) throw new HttpError(400, 'invalid_surface', 'Home or Explore');
+  if (!(FEATURED_MODES as readonly string[]).includes(body.mode as string)) throw new HttpError(400, 'invalid_mode', 'Manual or Automatic');
+  const surface = body.surface;
+  const mode = body.mode as FeaturedMode;
+  const before = await d.prepare('SELECT mode FROM featured_settings WHERE surface = ?').bind(surface).first<{ mode: FeaturedMode }>();
+  const previous = before?.mode ?? 'automatic';
+  if (previous !== mode) {
+    const actor = actorOf(c);
+    await audited(c, { kind: 'discovery', id: featuredAudit(surface), action: 'discovery.featured-mode', actorId: actor, details: { surface, mode }, previous: { mode: previous } }, () =>
+      d
+        .prepare('INSERT INTO featured_settings (surface, mode, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (surface) DO UPDATE SET mode = excluded.mode, updated_by = excluded.updated_by, updated_at = excluded.updated_at')
+        .bind(surface, mode, actor, Date.now())
+        .run(),
+    );
+  }
+  return c.json({ success: true, result: { surface, mode, changed: previous !== mode } });
+});
+
+app.post('/featured/pins', async (c) => {
+  needManage(c);
+  const d = db(c);
+  const body = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  if (!isSurface(body.surface)) throw new HttpError(400, 'invalid_surface', 'Home or Explore', { surface: 'invalid' });
+  const surface = body.surface;
+  const audience = audienceField(body.audience ?? 'everyone');
+  const language = languageField(body.language ?? 'any');
+  const priority = priorityField(body.priority ?? FEATURED_PRIORITY_DEFAULT);
+  const startsAt = timeField(body.startsAt, 'startsAt') ?? null;
+  const endsAt = timeField(body.endsAt, 'endsAt') ?? null;
+  if (startsAt !== null && endsAt !== null && endsAt <= startsAt) throw new HttpError(400, 'invalid_window', 'The end is before the start', { endsAt: 'before_start' });
+  const note = noteField(body.note) ?? null;
+  const videoId = await publishedTarget(c, d, body.video);
+  const now = Date.now();
+  const actor = actorOf(c);
+  const id = crypto.randomUUID();
+  // F1: Automatic until the first pin; adding a pin to a surface with none switches it to Manual
+  const [setting, others] = await Promise.all([
+    d.prepare('SELECT mode FROM featured_settings WHERE surface = ?').bind(surface).first<{ mode: FeaturedMode }>(),
+    d.prepare('SELECT COUNT(*) AS n FROM featured_pins WHERE surface = ? AND deleted_at IS NULL AND (ends_at IS NULL OR ends_at > ?)').bind(surface, now).first<{ n: number }>(),
+  ]);
+  const switchToManual = (setting?.mode ?? 'automatic') === 'automatic' && Number(others?.n ?? 0) === 0;
+  const details = { surface, videoId, audience, language, priority, startsAt: iso(startsAt), endsAt: iso(endsAt), note, ...(switchToManual ? { mode: 'manual' } : {}) };
+  await audited(c, { kind: 'discovery', id: featuredAudit(surface), action: 'discovery.featured-pin', actorId: actor, details }, () =>
+    d.batch([
+      d
+        .prepare('INSERT INTO featured_pins (id, surface, video_id, audience, language, priority, starts_at, ends_at, note, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, surface, videoId, audience, language, priority, startsAt, endsAt, note, actor, now, actor, now),
+      ...(switchToManual
+        ? [
+            d
+              .prepare("INSERT INTO featured_settings (surface, mode, updated_by, updated_at) VALUES (?, 'manual', ?, ?) ON CONFLICT (surface) DO UPDATE SET mode = 'manual', updated_by = excluded.updated_by, updated_at = excluded.updated_at")
+              .bind(surface, actor, now),
+          ]
+        : []),
+    ]),
+  );
+  const [pin] = await featuredPinViews(c, d, [(await readFeaturedPin(d, id))!], now);
+  return c.json({ success: true, result: { pin, mode: switchToManual ? 'manual' : (setting?.mode ?? 'automatic') } }, 201);
+});
+
+app.patch('/featured/pins/:id', async (c) => {
+  needManage(c);
+  const d = db(c);
+  const row = await readFeaturedPin(d, c.req.param('id'));
+  if (!row || row.deleted_at !== null) throw new HttpError(404, 'not_found', 'That pin is gone');
+  const body = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  const startsAt = timeField(body.startsAt, 'startsAt');
+  const endsAt = timeField(body.endsAt, 'endsAt');
+  const note = noteField(body.note);
+  const next = {
+    audience: body.audience === undefined ? row.audience : audienceField(body.audience),
+    language: body.language === undefined ? row.language : languageField(body.language),
+    priority: body.priority === undefined ? Number(row.priority) : priorityField(body.priority),
+    starts_at: startsAt === undefined ? row.starts_at : startsAt,
+    ends_at: endsAt === undefined ? row.ends_at : endsAt,
+    note: note === undefined ? row.note : note,
+  };
+  if (next.starts_at !== null && next.ends_at !== null && Number(next.ends_at) <= Number(next.starts_at)) {
+    throw new HttpError(400, 'invalid_window', 'The end is before the start', { endsAt: 'before_start' });
+  }
+  const changed =
+    next.audience !== row.audience || next.language !== row.language || next.priority !== Number(row.priority) || next.starts_at !== row.starts_at || next.ends_at !== row.ends_at || next.note !== row.note;
+  const now = Date.now();
+  if (changed) {
+    const actor = actorOf(c);
+    await audited(
+      c,
+      {
+        kind: 'discovery',
+        id: featuredAudit(row.surface),
+        action: 'discovery.featured-pin-edit',
+        actorId: actor,
+        details: { surface: row.surface, videoId: row.video_id, audience: next.audience, language: next.language, priority: next.priority, startsAt: iso(next.starts_at), endsAt: iso(next.ends_at), note: next.note },
+        previous: { audience: row.audience, language: row.language, priority: Number(row.priority), startsAt: iso(row.starts_at), endsAt: iso(row.ends_at), note: row.note },
+      },
+      () =>
+        d
+          .prepare('UPDATE featured_pins SET audience = ?, language = ?, priority = ?, starts_at = ?, ends_at = ?, note = ?, updated_by = ?, updated_at = ? WHERE id = ?')
+          .bind(next.audience, next.language, next.priority, next.starts_at, next.ends_at, next.note, actor, now, row.id)
+          .run(),
+    );
+  }
+  const [pin] = await featuredPinViews(c, d, [(await readFeaturedPin(d, row.id))!], now);
+  return c.json({ success: true, result: { pin, changed } });
+});
+
+app.delete('/featured/pins/:id', async (c) => {
+  needManage(c);
+  const d = db(c);
+  const row = await readFeaturedPin(d, c.req.param('id'));
+  if (!row || row.deleted_at !== null) throw new HttpError(404, 'not_found', 'That pin is gone');
+  const now = Date.now();
+  const actor = actorOf(c);
+  const [pin] = await featuredPinViews(c, d, [row], now);
+  await audited(c, { kind: 'discovery', id: featuredAudit(row.surface), action: 'discovery.featured-unpin', actorId: actor, previous: { surface: row.surface, videoId: row.video_id, priority: Number(row.priority) } }, () =>
+    d.prepare('UPDATE featured_pins SET deleted_at = ?, deleted_by = ? WHERE id = ?').bind(now, actor, row.id).run(),
+  );
+  return c.json({ success: true, result: { pin } });
+});
+
+app.post('/featured/pins/:id/restore', async (c) => {
+  needManage(c);
+  const d = db(c);
+  const row = await readFeaturedPin(d, c.req.param('id'));
+  if (!row) throw new HttpError(404, 'not_found', 'That pin is gone');
+  const now = Date.now();
+  if (row.deleted_at !== null) {
+    await audited(c, { kind: 'discovery', id: featuredAudit(row.surface), action: 'discovery.featured-restore', actorId: actorOf(c), details: { surface: row.surface, videoId: row.video_id } }, () =>
+      d.prepare('UPDATE featured_pins SET deleted_at = NULL, deleted_by = NULL, updated_at = ? WHERE id = ?').bind(now, row.id).run(),
+    );
+  }
+  const [pin] = await featuredPinViews(c, d, [(await readFeaturedPin(d, row.id))!], now);
+  return c.json({ success: true, result: { pin } });
+});
+
+app.post('/featured/never', async (c) => {
+  needManage(c);
+  const d = db(c);
+  const body = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  const reason = noteField(body.reason) ?? null;
+  const videoId = await resolveTarget(d, 'video', body.video);
+  const exists = await d.prepare('SELECT 1 AS x FROM featured_never WHERE video_id = ?').bind(videoId).first();
+  if (exists) throw new HttpError(409, 'already_never', 'Already on the list', { video: 'already_never' });
+  const now = Date.now();
+  const actor = actorOf(c);
+  await audited(c, { kind: 'discovery', id: featuredAudit('never'), action: 'discovery.featured-never', actorId: actor, details: { videoId, reason } }, () =>
+    d.prepare('INSERT INTO featured_never (video_id, reason, created_by, created_at) VALUES (?, ?, ?, ?)').bind(videoId, reason, actor, now).run(),
+  );
+  const named = (await namesOf(d, [{ kind: 'video', id: videoId }])).get(`video:${videoId}`);
+  const entry: FeaturedNeverView = { videoId, title: named?.title ?? null, titleLocalized: named?.titleLocalized ?? null, thumbnailUrl: named?.thumbnailUrl ?? null, reason, createdBy: actor, createdAt: iso(now)! };
+  return c.json({ success: true, result: { entry } }, 201);
+});
+
+app.delete('/featured/never/:videoId', async (c) => {
+  needManage(c);
+  const d = db(c);
+  const videoId = c.req.param('videoId');
+  const row = await d.prepare('SELECT reason FROM featured_never WHERE video_id = ?').bind(videoId).first<{ reason: string | null }>();
+  if (!row) throw new HttpError(404, 'not_found', 'Not on the list');
+  await audited(c, { kind: 'discovery', id: featuredAudit('never'), action: 'discovery.featured-allow', actorId: actorOf(c), previous: { videoId, reason: row.reason } }, () =>
+    d.prepare('DELETE FROM featured_never WHERE video_id = ?').bind(videoId).run(),
+  );
+  return c.json({ success: true, result: { videoId, reason: row.reason } });
+});
+
+app.get('/featured/preview', async (c) => {
+  const surface = c.req.query('surface') ?? 'home';
+  if (!isSurface(surface)) throw new HttpError(400, 'invalid_surface', 'Home or Explore');
+  const result = await callVideos<unknown>(c.env, '/featured/preview', { base: '/internal/discovery', query: { surface } });
+  return c.json({ success: true, result });
 });
 
 export default app;

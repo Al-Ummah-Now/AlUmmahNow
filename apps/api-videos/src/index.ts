@@ -100,6 +100,7 @@ import { onBillingJobFailed, queueReconciles } from "./lib/billing/service";
 import { DISCOVERY_RANK_JOB, flagDiscoveryRankFailed, startDiscoveryRank } from "./lib/ranking/job";
 import { LAKE_REBUILD_JOB, flagLakeRebuildFailed, startLakeRebuild } from "./lib/analytics/lake-rebuild";
 import { createDiscoveryInternalRouter } from "./endpoints/discovery/discoveryInternal";
+import { checkFeaturedPins } from "./lib/ranking/featured";
 import { sweepEntitlements } from "./lib/billing/store";
 import { logger } from './lib/logger';
 import { registerAllRouters } from './routers';
@@ -791,6 +792,13 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				),
 			);
 		}
+		// Featured pins: flag a live pin whose video stopped being public, purge 30-day-old rows (lib/ranking/featured.ts)
+		ctx.waitUntil(
+			checkFeaturedPins(rawEnv as never).then(
+				(r) => (r.unavailable || r.purged ? logger.info('[Featured] Pin check', r) : undefined),
+				(error) => logger.error('[Featured] Pin check failed', { error: error instanceof Error ? error.message : String(error) }),
+			),
+		);
 		// Safety net for the per-video processing-check loop (lib/processing/loop.ts)
 		ctx.waitUntil(
 			sweepProcessingVideos(withSearchSync(rawEnv, ctx) as never, { ctx }).catch((error) =>

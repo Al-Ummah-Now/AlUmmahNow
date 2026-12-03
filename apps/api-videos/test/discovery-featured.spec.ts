@@ -1,0 +1,265 @@
+/**
+ * The featured video (wiki AUN-FEED-RANKING §3, rollout phase 1; FR-D F1–F12) over a real search
+ * index (node:sqlite with every search migration, 0145 included) after a real ranking run: the
+ * automatic pick, manual pins by audience, language and priority, the fallback when no pin
+ * applies, unavailable and finished pins, the never list, the 10-minute pin check and the endpoint.
+ */
+import { beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { syncSearchDocument } from '@al-ummah/shared-types';
+import { runDiscoveryRank } from '../src/lib/ranking/job';
+import {
+	autoEligible,
+	checkFeaturedPins,
+	orderPins,
+	pinActive,
+	pinMatches,
+	resetFeaturedCacheForTests,
+	resolveFeatured,
+	rotationOrder,
+} from '../src/lib/ranking/featured';
+import { DiscoveryFeatured } from '../src/endpoints/discovery/featured';
+import { MemoryBucket, buildApp, videoFixture } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
+import { createSqliteD1 } from './sqlite-d1';
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = Date.parse('2026-12-03T12:00:00Z');
+
+function video(i: number, overrides: Record<string, unknown> = {}) {
+	return videoFixture({
+		id: `v${String(i).padStart(3, '0')}`,
+		title: `Video ${i}`,
+		titleLocalized: { en: `Video ${i}`, ar: `مرئي ${i}` },
+		userId: `owner${i % 4}`,
+		channelId: `ch${i % 4}`,
+		language: i % 2 ? 'ar' : 'en',
+		thumbnailUrl: `https://img.test/${i}.jpg`,
+		duration: 600 + i,
+		width: 1920,
+		height: 1080,
+		dateCreated: new Date(NOW - (i % 5) * DAY - i * 60_000).toISOString(),
+		uploadStatus: 'ready',
+		isPublic: true,
+		...overrides,
+	});
+}
+
+async function site(n = 16, overrides: (i: number) => Record<string, unknown> = () => ({})) {
+	const search = new SqliteD1();
+	const notifications = createSqliteD1();
+	const videos: Record<string, any> = {};
+	for (let i = 0; i < n; i++) {
+		const v = video(i, overrides(i));
+		videos[v.id] = v;
+		await syncSearchDocument(search as never, 'video', v.id, v, { version: 1 });
+	}
+	const env = {
+		SEARCH_DB: search,
+		NOTIFICATIONS_DB: notifications,
+		videos: new MemoryBucket(videos),
+		watch_history: new MemoryBucket({}),
+		profiles: new MemoryBucket({}),
+	} as any;
+	await runDiscoveryRank(env, NOW);
+	return { search, env, videos };
+}
+
+let pinSeq = 0;
+function pin(search: SqliteD1, fields: { surface?: string; video: string; audience?: string; language?: string; priority?: number; startsAt?: number | null; endsAt?: number | null; deletedAt?: number | null; createdAt?: number }) {
+	const id = `pin-${++pinSeq}`;
+	search.db
+		.prepare(
+			'INSERT INTO featured_pins (id, surface, video_id, audience, language, priority, starts_at, ends_at, created_by, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+		)
+		.run(id, fields.surface ?? 'home', fields.video, fields.audience ?? 'everyone', fields.language ?? 'any', fields.priority ?? 50, fields.startsAt ?? null, fields.endsAt ?? null, 'admin', fields.createdAt ?? NOW - DAY + pinSeq, NOW, fields.deletedAt ?? null);
+	return id;
+}
+const manual = (search: SqliteD1, surface = 'home') =>
+	search.db.prepare("INSERT INTO featured_settings (surface, mode, updated_at) VALUES (?, 'manual', ?) ON CONFLICT (surface) DO UPDATE SET mode = 'manual'").run(surface, NOW);
+
+const guest = (language: 'en' | 'ar' = 'en') => ({ userId: null, language });
+
+beforeEach(() => resetFeaturedCacheForTests());
+
+describe('featured rules (pure)', () => {
+	it('a pin is active inside its schedule only', () => {
+		assert.equal(pinActive({ starts_at: null, ends_at: null }, NOW), true);
+		assert.equal(pinActive({ starts_at: NOW + 1, ends_at: null }, NOW), false);
+		assert.equal(pinActive({ starts_at: null, ends_at: NOW }, NOW), false);
+	});
+
+	it('audience × language (F4); guests count as not subscribed', () => {
+		const g = { signedIn: false, language: 'ar' as const, subscribed: false };
+		const s = { signedIn: true, language: 'en' as const, subscribed: true };
+		assert.equal(pinMatches({ audience: 'guests', language: 'any' }, g), true);
+		assert.equal(pinMatches({ audience: 'guests', language: 'en' }, g), false);
+		assert.equal(pinMatches({ audience: 'signed_in', language: 'any' }, g), false);
+		assert.equal(pinMatches({ audience: 'not_subscribed', language: 'ar' }, g), true);
+		assert.equal(pinMatches({ audience: 'subscribers', language: 'en' }, s), true);
+		assert.equal(pinMatches({ audience: 'not_subscribed', language: 'any' }, s), false);
+	});
+
+	it('highest priority wins, ties go to the newest pin (F11)', () => {
+		const order = orderPins([
+			{ id: 'a', priority: 50, created_at: 1 },
+			{ id: 'b', priority: 90, created_at: 1 },
+			{ id: 'c', priority: 50, created_at: 2 },
+		]);
+		assert.deepEqual(order.map((p) => p.id), ['b', 'c', 'a']);
+	});
+
+	it('the automatic pick never takes Shorts, short, portrait, old or never-listed videos (F7, F8, F9)', () => {
+		const v = video(1) as any;
+		const never = new Set<string>();
+		assert.equal(autoEligible(v, never, NOW, 7), true);
+		assert.equal(autoEligible({ ...v, isShort: true }, never, NOW, 7), false);
+		assert.equal(autoEligible({ ...v, duration: 90 }, never, NOW, 7), false);
+		assert.equal(autoEligible({ ...v, width: 1080, height: 1920 }, never, NOW, 7), false);
+		assert.equal(autoEligible({ ...v, dateCreated: new Date(NOW - 10 * DAY).toISOString() }, never, NOW, 7), false);
+		assert.equal(autoEligible({ ...v, dateCreated: new Date(NOW - 10 * DAY).toISOString() }, never, NOW, 30), true);
+		assert.equal(autoEligible(v, new Set([v.id]), NOW, 7), false);
+		assert.equal(autoEligible({ ...v, isPublic: false }, never, NOW, 7), false);
+	});
+
+	it('the rotation is stable within 6 hours and only reorders the top 5 (F3)', () => {
+		const ranked = Array.from({ length: 9 }, (_, i) => ({ id: `x${i}` }));
+		const a = rotationOrder(ranked, 'home:en:1').map((v) => v.id);
+		assert.deepEqual(rotationOrder(ranked, 'home:en:1').map((v) => v.id), a);
+		assert.equal(a.length, 5);
+		assert.deepEqual([...a].sort(), ['x0', 'x1', 'x2', 'x3', 'x4']);
+	});
+});
+
+describe('resolveFeatured', () => {
+	it('Automatic by default (F1): every guest of a language gets the same recent landscape pick', async () => {
+		const { env } = await site(16, (i) => (i === 0 ? { isShort: true } : {}));
+		const a = await resolveFeatured(env, 'home', guest('en'), { now: NOW });
+		const b = await resolveFeatured(env, 'home', guest('en'), { now: NOW + 60 * 60 * 1000 });
+		assert.equal(a.mode, 'automatic');
+		assert.equal(a.source, 'automatic');
+		assert.equal(a.fallback, false);
+		assert.ok(a.video);
+		assert.notEqual(a.video!.id, 'v000');
+		assert.equal(b.video!.id, a.video!.id);
+	});
+
+	it('Manual: the pin for this audience and language wins by priority; others see their own pin', async () => {
+		const { search, env } = await site();
+		manual(search);
+		pin(search, { video: 'v003', audience: 'everyone', priority: 50 });
+		const arGuests = pin(search, { video: 'v005', audience: 'guests', language: 'ar', priority: 80 });
+		pin(search, { video: 'v007', audience: 'everyone', priority: 90, startsAt: NOW + DAY }); // scheduled: not yet
+		const ar = await resolveFeatured(env, 'home', guest('ar'), { now: NOW });
+		assert.equal(ar.source, 'pin');
+		assert.equal(ar.pinId, arGuests);
+		assert.equal(ar.video!.id, 'v005');
+		const en = await resolveFeatured(env, 'home', guest('en'), { now: NOW, fresh: true });
+		assert.equal(en.video!.id, 'v003');
+		const signedIn = await resolveFeatured(env, 'home', guest('ar'), { now: NOW, fresh: true, anonymousSignedIn: true });
+		assert.equal(signedIn.video!.id, 'v003');
+		// Explore has no pins: the automatic pick
+		const explore = await resolveFeatured(env, 'explore', guest('en'), { now: NOW, fresh: true });
+		assert.equal(explore.source, 'automatic');
+		assert.equal(explore.mode, 'automatic');
+	});
+
+	it('Manual with no pin for the viewer falls back to the automatic pick, never an empty frame', async () => {
+		const { search, env } = await site();
+		manual(search);
+		pin(search, { video: 'v003', audience: 'signed_in' });
+		const r = await resolveFeatured(env, 'home', guest('en'), { now: NOW });
+		assert.equal(r.source, 'automatic');
+		assert.equal(r.fallback, true);
+		assert.ok(r.video);
+	});
+
+	it('a pin whose video is no longer public is skipped at once', async () => {
+		const { search, env, videos } = await site();
+		manual(search);
+		pin(search, { video: 'v002', priority: 90 });
+		pin(search, { video: 'v004', priority: 10 });
+		await env.videos.put('v002', JSON.stringify({ ...videos.v002, isPublic: false }));
+		const r = await resolveFeatured(env, 'home', guest('en'), { now: NOW });
+		assert.equal(r.video!.id, 'v004');
+	});
+
+	it('a signed-in viewer who finished the pin gets the next one (F2); guests still see it', async () => {
+		const { search, env } = await site();
+		manual(search);
+		pin(search, { video: 'v002', priority: 90 });
+		pin(search, { video: 'v004', priority: 10 });
+		await env.watch_history.put('u1:v002', JSON.stringify({ videoId: 'v002', percentageWatched: 96, lastWatchedAt: new Date(NOW - DAY).toISOString() }));
+		assert.equal((await resolveFeatured(env, 'home', { userId: 'u1', language: 'en' }, { now: NOW })).video!.id, 'v004');
+		assert.equal((await resolveFeatured(env, 'home', guest('en'), { now: NOW })).video!.id, 'v002');
+		// Paused history: nothing personal, the pin shows (R9)
+		await env.profiles.put('u1', JSON.stringify({ watchHistoryPaused: true }));
+		assert.equal((await resolveFeatured(env, 'home', { userId: 'u1', language: 'en' }, { now: NOW })).video!.id, 'v002');
+	});
+
+	it('a subscribers-only pin shows to subscribers of its channel only', async () => {
+		const { search, env } = await site();
+		manual(search);
+		pin(search, { video: 'v001', audience: 'subscribers', priority: 90 }); // channel ch1
+		pin(search, { video: 'v004', priority: 10 });
+		await env.profiles.put('fan', JSON.stringify({ subscribedTo: ['ch1'] }));
+		assert.equal((await resolveFeatured(env, 'home', { userId: 'fan', language: 'en' }, { now: NOW })).video!.id, 'v001');
+		assert.equal((await resolveFeatured(env, 'home', { userId: 'other', language: 'en' }, { now: NOW })).video!.id, 'v004');
+	});
+
+	it('the never list keeps a video out of the automatic pick but a pin may still show it (F8)', async () => {
+		const { search, env } = await site(6);
+		const first = await resolveFeatured(env, 'home', guest('en'), { now: NOW });
+		search.db.prepare("INSERT INTO featured_never (video_id, created_by, created_at) VALUES (?, 'admin', ?)").run(first.video!.id, NOW);
+		const next = await resolveFeatured(env, 'home', guest('en'), { now: NOW, fresh: true });
+		assert.notEqual(next.video!.id, first.video!.id);
+		manual(search);
+		pin(search, { video: first.video!.id });
+		assert.equal((await resolveFeatured(env, 'home', guest('en'), { now: NOW, fresh: true })).video!.id, first.video!.id);
+	});
+
+	it('nothing recent enough: the newest ready landscape video (last resort)', async () => {
+		const { env } = await site(4, () => ({ dateCreated: new Date(NOW - 90 * DAY).toISOString() }));
+		const r = await resolveFeatured(env, 'home', guest('en'), { now: NOW });
+		assert.equal(r.source, 'newest');
+		assert.ok(r.video);
+	});
+});
+
+describe('pin check (every 10 minutes)', () => {
+	it('flags a live pin whose video is not public and purges rows removed or expired 30+ days ago', async () => {
+		const { search, env, videos } = await site();
+		pin(search, { video: 'v002' });
+		pin(search, { video: 'v003', deletedAt: NOW - 31 * DAY });
+		pin(search, { video: 'v004', endsAt: NOW - 31 * DAY });
+		pin(search, { video: 'v005', deletedAt: NOW - DAY }); // restorable: kept
+		await env.videos.put('v002', JSON.stringify({ ...videos.v002, uploadStatus: 'processing' }));
+		const r = await checkFeaturedPins(env, NOW);
+		assert.equal(r.unavailable, 1);
+		assert.equal(r.purged, 2);
+		const left = search.db.prepare('SELECT video_id FROM featured_pins ORDER BY video_id').all() as Array<{ video_id: string }>;
+		assert.deepEqual(left.map((x) => x.video_id), ['v002', 'v005']);
+	});
+});
+
+describe('GET /api/discovery/featured', () => {
+	it('answers guests with a cacheable featured video and its source', async () => {
+		const { env } = await site();
+		const app = buildApp((r: any) => r.get('/api/discovery/featured', DiscoveryFeatured));
+		const res = await app.request('/api/discovery/featured?surface=explore&language=ar', {}, env);
+		assert.equal(res.status, 200, await res.clone().text());
+		assert.match(res.headers.get('cache-control') ?? '', /public/);
+		const body = (await res.json()) as any;
+		assert.equal(body.metadata.surface, 'explore');
+		assert.equal(body.metadata.source, 'automatic');
+		assert.ok(body.data.id);
+	});
+
+	it('a signed-in answer is private', async () => {
+		const { env } = await site();
+		const app = buildApp((r: any) => r.get('/api/discovery/featured', DiscoveryFeatured), { userId: 'u1' });
+		const res = await app.request('/api/discovery/featured', {}, env);
+		assert.equal(res.status, 200);
+		assert.match(res.headers.get('cache-control') ?? '', /private/);
+	});
+});
