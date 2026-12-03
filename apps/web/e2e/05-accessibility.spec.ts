@@ -155,19 +155,31 @@ test.describe('Accessibility - Forms', () => {
 
   test('profile edit form controls have labels', async ({ page }) => {
     await page.goto('/en/profile/edit');
-    const form = page.locator('form').filter({ has: page.locator('input[name="firstNameEn"]') });
-    // Themed dropdowns: the native <select> only carries the form value; people
-    // (and assistive tech) use the trigger button, which the label names
-    const themedNative = form.locator('select.tsf-native');
-    const controls = form.locator('input:visible, textarea:visible, select:visible:not(.tsf-native), button.tsf-trigger');
-    await expect(controls.first()).toBeVisible();
-    await expect(form.locator('button.tsf-trigger').first()).toBeVisible();
-
-    for (const control of await controls.all()) {
-      expect(await hasLabel(control), await control.evaluate((el) => el.outerHTML.slice(0, 200))).toBe(true);
+    const header = page.getByTestId('profile-header');
+    // The names and bio are edited in place in the profile header: each field's input, opened one at a time
+    for (const field of ['profile-first-name', 'profile-last-name', 'profile-display-name', 'profile-bio']) {
+      const pencil = page.getByTestId(`${field}-edit`);
+      await expect(pencil).toBeVisible();
+      expect(await hasLabel(pencil), `${field} pencil`).toBe(true);
+      await pencil.click();
+      const input = page.getByTestId(`${field}-input`);
+      await expect(input).toBeFocused();
+      expect(await hasLabel(input), await input.evaluate((el) => el.outerHTML.slice(0, 200))).toBe(true);
+      await input.press('Escape');
+      await expect(input).toHaveCount(0);
     }
-    // The value-only selects stay out of the accessibility tree and tab order
-    for (const native of await themedNative.all()) {
+    // Every other control in the header (Change photo and banner, the switches) is named
+    for (const control of await header.locator('input:visible, textarea:visible, button:visible').all()) {
+      const named = await control.evaluate((el) => !!(el.textContent?.trim() || el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || (el as HTMLInputElement).labels?.length));
+      expect(named, await control.evaluate((el) => el.outerHTML.slice(0, 200))).toBe(true);
+    }
+    // Themed dropdowns: the native <select> only carries the value; people (and assistive tech)
+    // use the trigger button, which the label names
+    const timezone = page.locator('#profile-timezone');
+    await expect(timezone).toBeVisible();
+    await expect(timezone).toHaveClass(/tsf-trigger/);
+    expect(await hasLabel(timezone)).toBe(true);
+    for (const native of await page.locator('select.tsf-native').all()) {
       await expect(native).toHaveAttribute('aria-hidden', 'true');
       await expect(native).toHaveAttribute('tabindex', '-1');
     }
@@ -175,8 +187,8 @@ test.describe('Accessibility - Forms', () => {
 
   test('labels focus their field when clicked', async ({ page }) => {
     await page.goto('/en/profile/edit');
-    await page.locator('label[for="profile-firstName"]').click();
-    await expect(page.locator('#profile-firstName')).toBeFocused();
+    await page.locator('label[for="profile-timezone"]').click();
+    await expect(page.locator('#profile-timezone')).toBeFocused();
   });
 });
 

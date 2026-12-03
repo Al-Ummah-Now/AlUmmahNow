@@ -54,6 +54,15 @@ describe('ProfileHeader', () => {
     expect(screen.queryByRole('button', { name: 'Change profile photo' })).not.toBeInTheDocument();
   });
 
+  it('pending: cover and photo can be changed while the names wait behind a status line', () => {
+    render(<ProfileHeader heading="maryam@example.com" editing={editing({ pending: true, toolbar: <div>toolbar</div> })} />);
+    expect(screen.getByRole('button', { name: 'Change profile photo' })).toBeInTheDocument();
+    expect(screen.getByTestId('profile-header-loading')).toHaveTextContent(EN_TRANSLATIONS.common.loading);
+    expect(screen.getByText('toolbar')).toBeInTheDocument();
+    expect(screen.queryByTestId('profile-first-name')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('profile-bio')).not.toBeInTheDocument();
+  });
+
   it('editing: names, display name, bio, cover and photo are editable in place', () => {
     render(<ProfileHeader heading="Maryam Haddad" coverUrl="https://cdn.example/c.jpg" editing={editing()} />);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Maryam');

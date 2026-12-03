@@ -38,10 +38,12 @@ export function SettingsTabNav({ items, current, testId = 'settings-tab-nav' }: 
     current: item.key === current,
   }));
 
+  // The tabs' own surface (tabs.bg): their text colours are tuned against it, and the glass panel
+  // painted here before dropped the active tab below 4.5:1 (Zujaj dark, #bce8ec on #2d6d74)
   return (
     <nav
       aria-label={t.inlineEdit.settingsSections}
-      className="relative bg-[var(--aun-glass-panel-surface,var(--card))] border-b border-border"
+      className="relative bg-[var(--fanous-c-tabs-bg,var(--card))] border-b border-border"
       data-testid={testId}
       dir={dir}
     >

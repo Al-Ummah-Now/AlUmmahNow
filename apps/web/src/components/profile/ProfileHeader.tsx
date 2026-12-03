@@ -34,6 +34,13 @@ export interface ProfileHeaderEditing {
   uploading?: { avatar?: boolean; cover?: boolean };
   dirty?: Partial<Record<ProfileHeaderField, boolean>>;
   toolbar?: React.ReactNode;
+  /**
+   * The saved names aren't known yet (the profile is still loading): the cover, photo and their
+   * Change buttons are shown and work, but the name fields and bio wait behind a status line.
+   */
+  pending?: boolean;
+  /** The status line shown in place of the names while `pending` */
+  pendingLabel?: string;
 }
 
 interface ProfileHeaderProps {
@@ -110,7 +117,14 @@ export function ProfileHeader({ heading, coverUrl, avatarUrl, editing, action, c
         </EditableImage>
       </div>
 
-      {editing ? (
+      {editing?.pending ? (
+        <div className="mt-12 space-y-2">
+          <p className="py-2 text-muted-foreground" role="status" data-testid="profile-header-loading">
+            {editing.pendingLabel ?? t.common.loading}
+          </p>
+          {editing.toolbar && <div className="pt-2">{editing.toolbar}</div>}
+        </div>
+      ) : editing ? (
         <div className="mt-12 space-y-2">
           <div role="heading" aria-level={1} className="flex flex-wrap items-start gap-x-3 gap-y-1" data-testid="profile-heading">
             <InlineEditField

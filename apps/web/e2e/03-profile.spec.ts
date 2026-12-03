@@ -137,10 +137,17 @@ test.describe('Profile Pages - authenticated', () => {
   test('profile form switches to Arabic fields', async ({ page }) => {
     await page.goto('/en/profile/edit');
 
-    await page.getByRole('button', { name: /^(Arabic|العربية)$/ }).click();
-    const firstNameAr = page.locator('input[name="firstNameAr"]');
-    await expect(firstNameAr).toBeVisible();
-    await expect(firstNameAr).toHaveAttribute('dir', 'rtl');
+    // The names are edited in place in the profile header; the language switch picks which one
+    const arabic = page.getByTestId('edit-language-ar');
+    await expect(arabic).toHaveAttribute('role', 'radio');
+    await arabic.click();
+    await expect(arabic).toHaveAttribute('aria-checked', 'true');
+    const firstName = page.getByTestId('profile-first-name');
+    await expect(firstName).toHaveAttribute('dir', 'rtl');
+    await page.getByTestId('profile-first-name-edit').click();
+    const input = page.getByTestId('profile-first-name-input');
+    await expect(input).toBeVisible();
+    await expect(input).toHaveAttribute('dir', 'rtl');
   });
 
   test('Arabic profile edit page renders RTL', async ({ page }) => {

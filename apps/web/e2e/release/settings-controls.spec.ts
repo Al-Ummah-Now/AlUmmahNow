@@ -275,7 +275,10 @@ async function checkBackTo(page: Page, path: string, parent: string, locale: Loc
   if (!studio) {
     // Account-level settings and profile/edit show the PriorityStrip settings nav;
     // external targets like /contact keep the standalone back breadcrumb.
+    // The nav renders on the client once the signed-in user is known: wait for one or the other
+    // before choosing, or a slow session reads as "no nav"
     const accountNav = page.getByTestId('account-settings-nav');
+    await expect(accountNav.or(page.getByTestId('settings-breadcrumb')).first(), `${path}: neither the settings nav nor a breadcrumb`).toBeVisible({ timeout: 30000 });
     if ((await accountNav.count()) > 0) {
       await expect(accountNav).toBeVisible({ timeout: 30000 });
       const accountLink = accountNav.getByTestId('account-settings-nav-account');
