@@ -1524,7 +1524,6 @@ export interface AppTranslations {
       channel: string;
       post: string;
       playlist: string;
-      post: string;
       allTypes: string;
     };
     reportReasonEnum: {

@@ -1440,7 +1440,6 @@ export const AR_TRANSLATIONS: AppTranslations = {
       channel: 'قناة',
       post: 'منشور',
       playlist: 'قائمة تشغيل',
-      post: 'منشور',
       allTypes: 'جميع الأنواع',
     },
     reportReasonEnum: {

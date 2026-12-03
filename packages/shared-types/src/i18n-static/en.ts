@@ -1441,7 +1441,6 @@ export const EN_TRANSLATIONS: AppTranslations = {
       channel: 'Channel',
       post: 'Post',
       playlist: 'Playlist',
-      post: 'Post',
       allTypes: 'All Types',
     },
     reportReasonEnum: {
