@@ -19,6 +19,7 @@ import {
 } from '../token-revocation';
 import { revokeTokensOnSignOut } from '../revoke-on-sign-out';
 import { refreshSessionCookie } from '../middleware-refresh';
+import { __resetTokenRefreshStateForTests, rememberRotation } from '../token-refresh';
 
 function b64url(v: unknown): string {
   return Buffer.from(JSON.stringify(v)).toString('base64url');
@@ -185,6 +186,64 @@ describe('web token revocation (#437, #762)', () => {
     expect(fetchCalls).toHaveLength(0);
     // Not written back: the request's cookie may predate a sign-out (it would undo it)
     expect(updated).toBeNull();
+  });
+
+  describe('middleware with a signed-out account in a two-account cookie', () => {
+    const now = 1_800_000_000_000;
+    const nowS = Math.floor(now / 1000);
+    const account = (id: string, accessToken: string, refreshToken: string) => ({
+      userId: id, email: `${id}@example.com`, displayName: id, accessToken, refreshToken, channels: [], activeChannelId: null, lastActivity: 1,
+    });
+    const requestFor = (value: unknown) => new NextRequest('https://web.example/en', {
+      headers: { cookie: `al_ummah_session=${encodeURIComponent(JSON.stringify(value))}` },
+    });
+    afterEach(() => __resetTokenRefreshStateForTests());
+
+    it('returns null for a revoked active account even when a cached rotation changed another account', async () => {
+      const tokenA = makeJwt({ properties: { id: 'uA' }, sid: 'sid_a_out', auth_time: nowS - 60, iat: nowS - 60, exp: nowS + 840 });
+      const tokenB = makeJwt({ properties: { id: 'uB' }, sid: 'sid_b_live', auth_time: nowS - 60, iat: nowS - 60, exp: nowS + 840 });
+      const rotatedB = makeJwt({ properties: { id: 'uB' }, sid: 'sid_b_live', auth_time: nowS - 60, iat: nowS - 5, exp: nowS + 895 });
+      // Another request in this isolate already rotated B's refresh token
+      rememberRotation('uB', 'rB', { accessToken: rotatedB, refreshToken: 'rB2' }, now);
+      const { kv } = fakeKv({ 's:sid_a_out': { v: 1, before: nowS, reason: 'single_sign_out' } });
+      const fetchCalls: string[] = [];
+
+      const updated = await refreshSessionCookie(
+        requestFor({ activeUserId: 'uA', activeChannelId: null, accounts: { uA: account('uA', tokenA, 'rA'), uB: account('uB', tokenB, 'rB') } }),
+        {
+          issuer: 'https://auth.example',
+          fetchImpl: (async (u: string | URL | Request) => { fetchCalls.push(String(u)); return new Response('{}'); }) as unknown as typeof fetch,
+          now: () => now,
+          revocationKv: kv,
+        },
+      );
+
+      expect(fetchCalls).toHaveLength(0);
+      expect(updated).toBeNull();
+    });
+
+    it('drops a revoked account from the cookie it writes after refreshing the active one', async () => {
+      const tokenA = makeJwt({ properties: { id: 'uA' }, sid: 'sid_a_gone', auth_time: nowS - 60, iat: nowS - 60, exp: nowS + 840 });
+      const staleB = makeJwt({ properties: { id: 'uB' }, sid: 'sid_b_ok', auth_time: nowS - 870, iat: nowS - 870, exp: nowS + 30 });
+      const freshB = makeJwt({ properties: { id: 'uB' }, sid: 'sid_b_ok', auth_time: nowS - 870, iat: nowS, exp: nowS + 900 });
+      const { kv } = fakeKv({ 's:sid_a_gone': { v: 1, before: nowS, reason: 'single_sign_out' } });
+
+      const updated = await refreshSessionCookie(
+        requestFor({ activeUserId: 'uB', activeChannelId: null, accounts: { uA: account('uA', tokenA, 'rA'), uB: account('uB', staleB, 'rB') } }),
+        {
+          issuer: 'https://auth.example',
+          fetchImpl: (async () => new Response(JSON.stringify({ access_token: freshB, refresh_token: 'rB2', expires_in: 900 }), { status: 200 })) as unknown as typeof fetch,
+          now: () => now,
+          revocationKv: kv,
+        },
+      );
+
+      expect(updated).not.toBeNull();
+      const written = JSON.parse(updated!);
+      expect(Object.keys(written.accounts)).toEqual(['uB']);
+      expect(written.accounts.uB).toMatchObject({ accessToken: freshB, refreshToken: 'rB2' });
+      expect(written.activeUserId).toBe('uB');
+    });
   });
 
   it('skips KV put and defers revocation to /token/revoke/defer ONLY when X-Error-Expected: maintenance is set, while bare 503 still writes KV', async () => {
