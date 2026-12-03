@@ -452,9 +452,9 @@ async function cloudflareApi(request: Request, url: URL): Promise<Response> {
   const ok = (result: unknown) => json({ success: true, errors: [], messages: [], result });
   // An account's media is gone only once the CDN was told (api-videos lib/privacy/erase-media.ts): the stack caches nothing
   if (request.method === 'POST' && /^\/client\/v4\/zones\/[^/]+\/purge_cache$/.test(url.pathname)) return ok({ id: 'fake-purge' });
-  // Analytics Engine SQL: only admin-api's stack token (LOCAL_SECRETS.CF_ANALYTICS_TOKEN)
+  // Analytics Engine SQL uses the shared local media token.
   if (/^(\/client\/v4)?\/accounts\/[^/]+\/analytics_engine\/sql$/.test(url.pathname) && request.method === 'POST') {
-    if (request.headers.get('authorization') !== `Bearer ${LOCAL_SECRETS.CF_ANALYTICS_TOKEN}`) {
+    if (request.headers.get('authorization') !== `Bearer ${LOCAL_SECRETS['media-cdn-api-token']}`) {
       return json({ success: false, errors: [{ code: 10000, message: 'Authentication error' }], messages: [], result: null }, 401);
     }
     return analyticsEngineSql();

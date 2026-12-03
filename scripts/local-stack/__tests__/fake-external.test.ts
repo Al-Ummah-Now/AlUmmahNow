@@ -226,8 +226,8 @@ describe('fake Cloudflare Analytics Engine SQL API (Web vitals and Abuse panels)
     const res = await sql(token);
     assert.equal(res.status, 200);
     assert.deepEqual(((await res.json()) as { data: unknown[] }).data, []);
-    // Another binding of the same secret (CDN purge) keeps its own refused value
-    assert.notEqual(localSecret('MEDIA_CDN_API_TOKEN', 'media-cdn-api-token'), token);
+    // The boot stack creates the Secrets Store entry once, even if api-videos seeds it first.
+    assert.equal(localSecret('MEDIA_CDN_API_TOKEN', 'media-cdn-api-token'), token);
     assert.equal((await sql('some-other-token')).status, 401);
   });
 
