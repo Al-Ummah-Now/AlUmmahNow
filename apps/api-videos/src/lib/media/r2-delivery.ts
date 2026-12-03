@@ -79,7 +79,7 @@ import { closeOriginal, deleteOriginal } from './originals';
 import { clearMediaSettingsCache, readLegacyDeliverySettings, readMediaSettings, writeLegacyDeliverySettings } from './settings';
 import { bunnyLibraryForVideo, type BunnyLibrariesEnv, type LibraryHints } from '../bunny/libraries';
 import { logger } from '../logger';
-import { resolvePlatformCredential, transcodeCeilingOf } from '@al-ummah/shared-types';
+import { resolvePlatformCredential, transcodeCeilingOf, type CredentialEnv } from '@al-ummah/shared-types';
 import { effectiveTranscodes } from './transcode-limit';
 import R2Repository from '../r2Repo';
 import { initialMedia } from './refs';
@@ -112,8 +112,6 @@ export interface MediaEnv {
 	 * Super Admin's replacement (Platform settings → Credentials, sealed in global_settings) wins.
 	 */
 	MEDIA_CDN_API_TOKEN?: SecretLike;
-	/** Seals the admin-set credentials (shared-types platform-credentials.ts) */
-	INTERNAL_API_KEY?: SecretLike;
 	bunny_hostname?: string;
 	BUNNY_SIGN_URLS?: string;
 	BUNNY_TOKEN_KEY?: SecretLike;
@@ -1258,7 +1256,7 @@ async function purgeCdnPrefix(env: MediaEnv, rest: string, onFailed?: PurgeFaile
  * Cloudflare cache purge on the alummahnow.net zone (by URL or by prefix). Never throws:
  * 'not_configured' without a zone token, 'failed' when the API refused.
  */
-export async function purgeCdn(env: Pick<MediaEnv, 'MEDIA_CDN_API_TOKEN' | 'global_settings' | 'INTERNAL_API_KEY'>, body: { files: string[] } | { prefixes: string[] }, onFailed?: PurgeFailed): Promise<CdnPurge> {
+export async function purgeCdn(env: Pick<MediaEnv, 'MEDIA_CDN_API_TOKEN'> & CredentialEnv, body: { files: string[] } | { prefixes: string[] }, onFailed?: PurgeFailed): Promise<CdnPurge> {
 	const list = 'files' in body ? body.files : body.prefixes;
 	if (!list.length) return 'purged';
 	try {
