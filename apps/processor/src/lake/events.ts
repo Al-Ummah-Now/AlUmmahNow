@@ -53,8 +53,10 @@ const CAMPAIGN = /^[a-z0-9._-]{1,40}$/;
 
 /**
  * True for an IP address literal: anything with ':' or '[' (IPv6, or a port we never keep) or a
- * last label that is all digits (dotted IPv4, and the integer and shortened forms browsers
- * accept); no real top-level domain is numeric. The lake never keeps one (privacy, §3).
+ * last label that is a number, decimal, octal or 0x-hex (dotted IPv4 and every other spelling the
+ * URL parser accepts: 0x7f.0.0.1, 0177.0.0.1, 127.1, 2130706433); no real top-level domain is
+ * numeric. The one predicate for referrer hosts, embed origins and campaigns: the lake never keeps
+ * an IP (privacy, §3), so a campaign ending in a number (2026, v1.2) is dropped too.
  */
 export function isIpLiteral(host: string): boolean {
 	if (/[:[\]]/.test(host)) return true;
@@ -91,7 +93,7 @@ function origin(fields: { surface?: unknown; device?: unknown; country?: unknown
 		...(typeof fields.surface === 'string' && SURFACE.test(fields.surface) ? { surface: fields.surface } : {}),
 		...(typeof fields.device === 'string' && DEVICE.test(fields.device) ? { device: fields.device } : {}),
 		...(typeof fields.country === 'string' && COUNTRY.test(fields.country) ? { country: fields.country } : {}),
-		...(typeof fields.campaign === 'string' && CAMPAIGN.test(fields.campaign) && !/^\d+(\.\d+){1,3}$/.test(fields.campaign) ? { campaign: fields.campaign } : {}),
+		...(typeof fields.campaign === 'string' && CAMPAIGN.test(fields.campaign) && !isIpLiteral(fields.campaign) ? { campaign: fields.campaign } : {}),
 	};
 }
 
