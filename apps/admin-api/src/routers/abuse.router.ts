@@ -64,7 +64,7 @@ const roles = (c: C) => normalizeRoles(c.get('auth')?.roles);
 
 app.use('*', async (c, next) => {
 	if (!hasPermission(roles(c), 'ops:read')) {
-		return c.json({ success: false, code: 'forbidden', error: 'The ops:read permission is required' }, 403);
+		return apiError(c, 403, 'forbidden', { error: 'The ops:read permission is required' });
 	}
 	return next();
 });
@@ -76,7 +76,7 @@ app.get('/summary', async (c) => {
 
 	const creds = await analyticsCredentials(c.env);
 	if (!creds) {
-		return c.json({ success: false, code: 'not_configured', error: 'Abuse counters are not configured here' }, 503);
+		return apiError(c, 503, 'not_configured', { error: 'Abuse counters are not configured here' });
 	}
 
 	const cacheKey = new Request(`https://abuse.cache.invalid/summary?env=${env}&hours=${hours}`);
@@ -98,7 +98,7 @@ app.get('/summary', async (c) => {
 		const failure = error instanceof AnalyticsEngineError ? error : new AnalyticsEngineError('bad_response', 0, error instanceof Error ? error.message : String(error));
 		const ref = newErrorRef();
 		defer(flagAnalyticsFailure(c.env as never, 'abuse', failure, ref));
-		return c.json({ success: false, code: 'unavailable', reason: failure.reason, ref, error: 'Abuse counters are unavailable right now' }, 503);
+		return apiError(c, 503, 'unavailable', { reason: failure.reason, ref, error: 'Abuse counters are unavailable right now' });
 	}
 	defer(resolveAnalyticsFailure(c.env as never, 'abuse'));
 	const summary = summarize(env, hours, data);

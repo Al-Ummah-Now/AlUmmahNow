@@ -129,7 +129,7 @@ const roles = (c: C) => normalizeRoles(c.get('auth')?.roles);
 
 app.use('*', async (c, next) => {
 	if (!hasPermission(roles(c), 'ops:read')) {
-		return c.json({ success: false, code: 'forbidden', error: 'The ops:read permission is required' }, 403);
+		return apiError(c, 403, 'forbidden', { error: 'The ops:read permission is required' });
 	}
 	return next();
 });
@@ -144,7 +144,7 @@ app.get('/summary', async (c) => {
 
 	const creds = await analyticsCredentials(c.env);
 	if (!creds) {
-		return c.json({ success: false, code: 'not_configured', error: 'Web vitals are not configured here' }, 503);
+		return apiError(c, 503, 'not_configured', { error: 'Web vitals are not configured here' });
 	}
 	const { account, token } = creds;
 
@@ -172,7 +172,7 @@ app.get('/summary', async (c) => {
 		const failure = error instanceof AnalyticsEngineError ? error : new AnalyticsEngineError('bad_response', 0, error instanceof Error ? error.message : String(error));
 		const ref = newErrorRef();
 		defer(flagAnalyticsFailure(c.env as never, 'vitals', failure, ref));
-		return c.json({ success: false, code: 'unavailable', reason: failure.reason, ref, error: 'Web vitals are unavailable right now' }, 503);
+		return apiError(c, 503, 'unavailable', { reason: failure.reason, ref, error: 'Web vitals are unavailable right now' });
 	}
 	defer(resolveAnalyticsFailure(c.env as never, 'vitals'));
 	if (cache) {
