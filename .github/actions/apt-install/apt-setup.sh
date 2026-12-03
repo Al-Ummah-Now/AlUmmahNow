@@ -31,6 +31,10 @@ use_mirror() {
   echo "apt: switched sources to $m"
 }
 
+# An apt killed by an earlier time-box can leave dpkg half-configured; the next apt call would
+# then stop with "dpkg was interrupted". Finish that first (a no-op when nothing is pending).
+sudo timeout --kill-after=15s 120 dpkg --configure -a || true
+
 for m in "${MIRRORS[@]}"; do
   use_mirror "$m"
   out=$(sudo timeout --kill-after=15s 180 apt-get update 2>&1)
