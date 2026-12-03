@@ -2,10 +2,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AppReleaseArtifact } from '../src/app-updates.ts';
 import {
+  detectDownloadOs,
+  groupDownloadArtifactsByPlatform,
   isDownloadArtifactOsSigned,
   isDownloadTargetVisible,
   pickDownloadArtifacts,
   resolveDownloadChannel,
+  type PublicDownloadFile,
 } from '../src/app-downloads.ts';
 
 const hash = 'a'.repeat(64);
@@ -100,5 +103,44 @@ describe('app-downloads shared helpers', () => {
     assert.equal(isDownloadTargetVisible(visibility, 'viewer', 'android'), false);
     assert.equal(isDownloadTargetVisible(visibility, 'studio', 'windows'), false);
     assert.equal(isDownloadTargetVisible(visibility as Record<string, boolean>, 'admin', 'windows'), false);
+  });
+
+  it('detects visitor OS from User-Agent and groups app files by platform in display order', () => {
+    assert.equal(detectDownloadOs('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), 'windows');
+    assert.equal(detectDownloadOs('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), 'macos');
+    assert.equal(detectDownloadOs('Mozilla/5.0 (X11; Linux x86_64)'), 'linux');
+    assert.equal(detectDownloadOs('Mozilla/5.0 (Linux; Android 14; Pixel 7)'), 'android');
+    assert.equal(detectDownloadOs('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'), 'ios');
+    assert.equal(detectDownloadOs('Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)'), 'ipados');
+    assert.equal(detectDownloadOs(''), null);
+
+    const sampleFile = (platform: PublicDownloadFile['platform'], kind: PublicDownloadFile['kind']): PublicDownloadFile => ({
+      app: 'viewer',
+      platform,
+      arch: 'x64',
+      version: '0.1.0-preview.1',
+      date: '2026-12-01T10:00:00Z',
+      size: 1024,
+      kind,
+      sha256: hash,
+      url: 'https://example.com/app',
+      channel: 'stable',
+      prerelease: true,
+      osSigned: false,
+    });
+    const grouped = groupDownloadArtifactsByPlatform([
+      sampleFile('android', 'apk'),
+      sampleFile('windows', 'msi'),
+      sampleFile('windows', 'zip'),
+      sampleFile('macos', 'dmg'),
+    ]);
+    assert.deepEqual(
+      grouped.map((g) => [g.platform, g.files.map((f) => f.kind)]),
+      [
+        ['windows', ['msi', 'zip']],
+        ['macos', ['dmg']],
+        ['android', ['apk']],
+      ],
+    );
   });
 });

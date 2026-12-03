@@ -1,8 +1,12 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { PublicDownloadsResponse } from '@al-ummah/shared-types';
 import { AppsDownloadPage } from '../AppsDownloadPage';
 
-const SHA = 'c'.repeat(64);
+const SHA_MSI = 'a'.repeat(64);
+const SHA_ZIP = 'b'.repeat(64);
+const SHA_DMG = 'c'.repeat(64);
+const SHA_APK = 'd'.repeat(64);
+const SHA_DEB = 'e'.repeat(64);
 
 const DOWNLOADS: PublicDownloadsResponse = {
   updatedAt: '2026-12-02T12:00:00Z',
@@ -15,8 +19,36 @@ const DOWNLOADS: PublicDownloadsResponse = {
       date: '2026-12-01T10:00:00Z',
       size: 42_000_000,
       kind: 'msi',
-      sha256: SHA,
+      sha256: SHA_MSI,
       url: 'https://github.com/Al-Ummah-Now/AlUmmahNowDesktop/releases/download/v0.1.0-preview.1/viewer.msi',
+      channel: 'stable',
+      prerelease: true,
+      osSigned: false,
+    },
+    {
+      app: 'viewer',
+      platform: 'windows',
+      arch: 'x64',
+      version: '0.1.0-preview.1',
+      date: '2026-12-01T10:00:00Z',
+      size: 44_000_000,
+      kind: 'zip',
+      sha256: SHA_ZIP,
+      url: 'https://github.com/Al-Ummah-Now/AlUmmahNowDesktop/releases/download/v0.1.0-preview.1/viewer.zip',
+      channel: 'stable',
+      prerelease: true,
+      osSigned: false,
+    },
+    {
+      app: 'viewer',
+      platform: 'macos',
+      arch: 'universal',
+      version: '0.1.0-preview.1',
+      date: '2026-12-01T10:00:00Z',
+      size: 48_000_000,
+      kind: 'dmg',
+      sha256: SHA_DMG,
+      url: 'https://github.com/Al-Ummah-Now/AlUmmahNowDesktop/releases/download/v0.1.0-preview.1/viewer.dmg',
       channel: 'stable',
       prerelease: true,
       osSigned: false,
@@ -29,7 +61,7 @@ const DOWNLOADS: PublicDownloadsResponse = {
       date: '2026-12-01T10:00:00Z',
       size: 31_000_000,
       kind: 'deb',
-      sha256: SHA,
+      sha256: SHA_DEB,
       url: 'https://github.com/Al-Ummah-Now/AlUmmahNowDesktop/releases/download/v0.1.0-preview.1/studio.deb',
       channel: 'stable',
       prerelease: true,
@@ -43,7 +75,7 @@ const DOWNLOADS: PublicDownloadsResponse = {
       date: '2026-11-11T12:00:00Z',
       size: 24_000_000,
       kind: 'apk',
-      sha256: SHA,
+      sha256: SHA_APK,
       url: 'https://github.com/Al-Ummah-Now/AlUmmahNowAndroid/releases/download/v2026.11.11/app.apk',
       channel: 'stable',
       prerelease: false,
@@ -53,56 +85,100 @@ const DOWNLOADS: PublicDownloadsResponse = {
 };
 
 describe('AppsDownloadPage', () => {
-  it('shows channel badge only when pre-release, and unsigned warning only for unsigned files', () => {
-    render(<AppsDownloadPage locale="en" downloads={DOWNLOADS} />);
+  it('shows OS-detected primary spotlight with inline icon, More options MSI-before-ZIP, and Other platforms switcher', () => {
+    render(<AppsDownloadPage locale="en" downloads={DOWNLOADS} initialOs="windows" />);
 
-    // Desktop 0.1.0-preview.1 has Preview badge + Windows unknown publisher help
-    expect(screen.getByTestId('download-channel-viewer-windows-msi')).toHaveTextContent('Preview');
-    expect(screen.getByTestId('download-unsigned-viewer-windows-msi')).toHaveTextContent('unknown publisher');
+    const desktopViewer = screen.getByTestId('apps-desktop-view-viewer');
+    const cta = within(desktopViewer).getByTestId('desktop-cta-viewer');
+    expect(cta).toHaveTextContent('Download for Windows');
+    expect(cta).toHaveAttribute('href', DOWNLOADS.files[0]!.url);
+    expect(cta.querySelector('svg')).not.toBeNull();
 
-    // Android 2026.11.11 stable has NO Preview badge and NO unsigned help
-    expect(screen.queryByTestId('download-channel-viewer-android-apk')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('download-unsigned-viewer-android-apk')).not.toBeInTheDocument();
+    // Preview pill + unknown publisher note on viewer Windows preview build
+    expect(within(desktopViewer).getByTestId('desktop-channel-viewer')).toHaveTextContent('Preview');
+    expect(within(desktopViewer).getByTestId('desktop-unsigned-viewer')).toHaveTextContent(
+      'unknown publisher',
+    );
+
+    // More options keeps MSI before ZIP and carries SHA-256
+    const items = within(desktopViewer).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('MSI installer');
+    expect(items[0]).toHaveTextContent(SHA_MSI);
+    expect(items[1]).toHaveTextContent('ZIP archive');
+    expect(items[1]).toHaveTextContent(SHA_ZIP);
+
+    // Switching Other platforms tab updates spotlight inline to Mac DMG
+    const macTab = within(desktopViewer).getByTestId('desktop-tab-viewer-macos');
+    expect(macTab.querySelector('svg')).not.toBeNull();
+    fireEvent.click(macTab);
+    expect(within(desktopViewer).getByTestId('desktop-cta-viewer')).toHaveTextContent(
+      'Download for Mac',
+    );
+    expect(within(desktopViewer).getByTestId('desktop-unsigned-viewer')).toHaveTextContent(
+      'unidentified developer',
+    );
 
     // Linux deb signed -> no unsigned warning
-    expect(screen.queryByTestId('download-unsigned-studio-linux-deb')).not.toBeInTheDocument();
+    const desktopStudio = screen.getByTestId('apps-desktop-view-studio');
+    expect(within(desktopStudio).getByTestId('desktop-cta-studio')).toHaveTextContent(
+      'Download for Linux',
+    );
+    expect(within(desktopStudio).queryByTestId('desktop-unsigned-studio')).not.toBeInTheDocument();
 
-    // Unique anchors per section (#desktop-studio, etc.)
-    expect(screen.getByTestId('apps-card-desktop-studio')).toHaveAttribute('id', 'desktop-studio');
-
-    // Responsive mobile vs desktop ordering & mentions present
-    expect(screen.getByTestId('apps-phone-mention')).toBeInTheDocument();
-    expect(screen.getByTestId('apps-desktop-mention')).toBeInTheDocument();
-    expect(screen.getByTestId('apps-section-mobile').className).toContain('order-1 md:order-2');
-    expect(screen.getByTestId('apps-section-desktop').className).toContain('order-2 md:order-1');
+    // Unique Studio anchor and responsive phone-first mobile ordering
+    expect(desktopStudio).toHaveAttribute('id', 'desktop-studio');
+    expect(screen.getByTestId('apps-section-viewer').className).toContain('order-1 md:order-none');
+    expect(screen.getByTestId('apps-section-studio').className).toContain('order-2 md:order-none');
   });
 
-  it('shows only the desktop callout without promising mobile downloads when mobile is empty', () => {
-    render(<AppsDownloadPage locale="en" downloads={{ ...DOWNLOADS, files: [DOWNLOADS.files[0], DOWNLOADS.files[1]] }} />);
-    expect(screen.queryByTestId('apps-phone-mention')).not.toBeInTheDocument();
-    expect(screen.getByTestId('apps-desktop-mention')).toHaveTextContent('Download the desktop apps below.');
-    expect(screen.getByTestId('apps-desktop-mention').textContent).not.toContain('mobile apps');
+  it('defaults spotlight directly to Mac when detected OS is macos', () => {
+    render(<AppsDownloadPage locale="en" downloads={DOWNLOADS} initialOs="macos" />);
+    const desktopViewer = screen.getByTestId('apps-desktop-view-viewer');
+    expect(within(desktopViewer).getByTestId('desktop-cta-viewer')).toHaveTextContent(
+      'Download for Mac',
+    );
+    expect(within(desktopViewer).getByTestId('desktop-tab-viewer-windows')).toBeInTheDocument();
   });
 
-  it('keeps version strings verbatim in ar (no ٠–٩), translates universal, and preserves ٠–٩ for dates/sizes', () => {
-    render(<AppsDownloadPage locale="ar" downloads={DOWNLOADS} />);
+  it('keeps mobile view Android-first without desktop preview badges or unsigned banners cluttering mobile CTA', () => {
+    render(<AppsDownloadPage locale="en" downloads={DOWNLOADS} initialOs="windows" />);
+    const mobileViewer = screen.getByTestId('apps-mobile-view-viewer');
+    expect(within(mobileViewer).getByTestId('mobile-cta-viewer')).toHaveTextContent(
+      'Download for Android',
+    );
+    expect(within(mobileViewer).queryByTestId('mobile-channel-viewer')).not.toBeInTheDocument();
+    expect(within(mobileViewer).queryByTestId('mobile-unsigned-viewer')).not.toBeInTheDocument();
+    expect(within(mobileViewer).getByText('On desktop')).toBeInTheDocument();
+  });
+
+  it('keeps version strings verbatim in ar (no ٠–٩), translates universal, and uses «،»', () => {
+    render(<AppsDownloadPage locale="ar" downloads={DOWNLOADS} initialOs="windows" />);
     const main = screen.getByTestId('apps-download-page');
     expect(main).toHaveAttribute('dir', 'rtl');
 
-    const winRow = screen.getByTestId('download-row-viewer-windows-msi');
-    const bdi = winRow.querySelector('bdi[dir="ltr"]');
-    expect(bdi).not.toBeNull();
-    expect(winRow).toHaveTextContent('0.1.0-preview.1');
-    expect(winRow.textContent).not.toContain('٠.١.٠-preview.١');
-    expect(within(winRow).getByText(/، /)).toBeInTheDocument();
-    expect(winRow.textContent).toMatch(/[٠-٩]+/);
-    expect(screen.getByTestId('download-unsigned-viewer-windows-msi')).toHaveTextContent('ناشر غير معروف');
+    const desktopViewer = screen.getByTestId('apps-desktop-view-viewer');
+    expect(within(desktopViewer).getByTestId('desktop-cta-viewer')).toHaveTextContent(
+      'تنزيل لويندوز',
+    );
 
-    const apkRow = screen.getByTestId('download-row-viewer-android-apk');
-    expect(apkRow).toHaveTextContent('2026.11.11');
-    expect(apkRow.textContent).not.toContain('٢٠٢٦.١١.١١');
-    expect(apkRow).toHaveTextContent('شامل');
-    expect(apkRow.textContent?.toLowerCase()).not.toContain('universal');
+    const meta = within(desktopViewer).getByTestId('desktop-meta-viewer');
+    const bdi = meta.querySelector('bdi[dir="ltr"]');
+    expect(bdi).not.toBeNull();
+    expect(meta).toHaveTextContent('0.1.0-preview.1');
+    expect(meta.textContent).not.toContain('٠.١.٠-preview.١');
+    expect(meta.textContent).toContain('،');
+    expect(meta.textContent).toMatch(/[٠-٩]+/);
+    expect(within(desktopViewer).getByTestId('desktop-unsigned-viewer')).toHaveTextContent(
+      'ناشر غير معروف',
+    );
+
+    const mobileViewer = screen.getByTestId('apps-mobile-view-viewer');
+    const mobileMeta = within(mobileViewer).getByTestId('mobile-meta-viewer');
+    expect(mobileMeta).toHaveTextContent('2026.11.11');
+    expect(mobileMeta.textContent).not.toContain('٢٠٢٦.١١.١١');
+    const apkItem = within(mobileViewer).getByTestId('mobile-file-viewer-android-apk');
+    expect(apkItem).toHaveTextContent('شامل');
+    expect(apkItem.textContent?.toLowerCase()).not.toContain('universal');
   });
 
   it('gives GitHub pre-releases like Studio 2026.11.11 the Preview pill without inferring it from unsigned status', () => {
@@ -117,7 +193,7 @@ describe('AppsDownloadPage', () => {
           date: '2026-11-11T12:00:00Z',
           size: 38_000_000,
           kind: 'dmg',
-          sha256: SHA,
+          sha256: SHA_DMG,
           url: 'https://github.com/Al-Ummah-Now/AlUmmahNowDesktop/releases/download/v2026.11.11/studio.dmg',
           channel: 'stable',
           prerelease: true,
@@ -131,7 +207,7 @@ describe('AppsDownloadPage', () => {
           date: '2026-12-01T10:00:00Z',
           size: 40_000_000,
           kind: 'msi',
-          sha256: SHA,
+          sha256: SHA_MSI,
           url: 'https://github.com/Al-Ummah-Now/AlUmmahNowDesktop/releases/download/v1.0.0/viewer.msi',
           channel: 'stable',
           prerelease: false,
@@ -139,12 +215,14 @@ describe('AppsDownloadPage', () => {
         },
       ],
     };
-    render(<AppsDownloadPage locale="en" downloads={withPrerelease2026} />);
-    expect(screen.getByTestId('download-channel-studio-macos-dmg')).toHaveTextContent('Preview');
-    expect(screen.queryByTestId('download-unsigned-studio-macos-dmg')).not.toBeInTheDocument();
+    render(<AppsDownloadPage locale="en" downloads={withPrerelease2026} initialOs="windows" />);
+    const desktopStudio = screen.getByTestId('apps-desktop-view-studio');
+    expect(within(desktopStudio).getByTestId('desktop-channel-studio')).toHaveTextContent('Preview');
+    expect(within(desktopStudio).queryByTestId('desktop-unsigned-studio')).not.toBeInTheDocument();
 
     // Unsigned stable build gets unknown publisher help text, NEVER Preview badge
-    expect(screen.queryByTestId('download-channel-viewer-windows-msi')).not.toBeInTheDocument();
-    expect(screen.getByTestId('download-unsigned-viewer-windows-msi')).toBeInTheDocument();
+    const desktopViewer = screen.getByTestId('apps-desktop-view-viewer');
+    expect(within(desktopViewer).queryByTestId('desktop-channel-viewer')).not.toBeInTheDocument();
+    expect(within(desktopViewer).getByTestId('desktop-unsigned-viewer')).toBeInTheDocument();
   });
 });

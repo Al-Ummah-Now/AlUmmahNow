@@ -23,15 +23,12 @@ export interface AppsCopy {
   title: string;
   navLabel: string;
   lead: string;
-  phoneCalloutTitle: string;
-  phoneCalloutBody: string;
-  phoneCalloutBodyOnly: string;
-  desktopCalloutTitle: string;
-  desktopCalloutBody: string;
-  desktopCalloutBodyOnly: string;
   desktopSection: string;
   mobileSection: string;
-  otherSection: string;
+  desktopInstallers: string;
+  otherPlatforms: string;
+  moreOptions: string;
+  downloadFor: (platform: PublicDownloadPlatform) => string;
   downloadAction: string;
   versionLabel: string;
   releasedLabel: string;
@@ -56,15 +53,12 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
     title: 'Apps',
     navLabel: 'Apps',
     lead: 'Install Al Ummah Now on desktop computers and mobile devices.',
-    phoneCalloutTitle: 'On your phone',
-    phoneCalloutBody: 'Download the mobile apps below, or check the desktop installers further down.',
-    phoneCalloutBodyOnly: 'Download the mobile apps below.',
-    desktopCalloutTitle: 'For your computer',
-    desktopCalloutBody: 'Download the desktop apps below, or scroll to see mobile apps.',
-    desktopCalloutBodyOnly: 'Download the desktop apps below.',
     desktopSection: 'Desktop apps',
     mobileSection: 'Mobile apps',
-    otherSection: 'TV & other devices',
+    desktopInstallers: 'On desktop',
+    otherPlatforms: 'Other platforms',
+    moreOptions: 'More options',
+    downloadFor: (platform) => `Download for ${APPS_COPY.en.platformNames[platform] ?? platform}`,
     downloadAction: 'Download',
     versionLabel: 'Version',
     releasedLabel: 'Released',
@@ -131,15 +125,22 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
     title: 'التطبيقات',
     navLabel: 'التطبيقات',
     lead: 'نزّل تطبيقات الأمة الآن على أجهزة الحاسوب والجوّال.',
-    phoneCalloutTitle: 'على هاتفك',
-    phoneCalloutBody: 'نزّل تطبيقات الجوّال أدناه، أو اطّلع على تطبيقات سطح المكتب في الأسفل.',
-    phoneCalloutBodyOnly: 'نزّل تطبيقات الجوّال أدناه.',
-    desktopCalloutTitle: 'لجهاز الحاسوب',
-    desktopCalloutBody: 'نزّل تطبيقات سطح المكتب أدناه، أو تصفّح تطبيقات الجوّال.',
-    desktopCalloutBodyOnly: 'نزّل تطبيقات سطح المكتب أدناه.',
     desktopSection: 'تطبيقات سطح المكتب',
     mobileSection: 'تطبيقات الجوّال',
-    otherSection: 'التلفاز والأجهزة الأخرى',
+    desktopInstallers: 'على الحاسوب',
+    otherPlatforms: 'منصات أخرى',
+    moreOptions: 'خيارات إضافية',
+    downloadFor: (platform) => {
+      const direct: Partial<Record<PublicDownloadPlatform, string>> = {
+        windows: 'تنزيل لويندوز',
+        macos: 'تنزيل لماك',
+        linux: 'تنزيل للينكس',
+        android: 'تنزيل لأندرويد',
+        ios: 'تنزيل لآيفون',
+        ipados: 'تنزيل لآيباد',
+      };
+      return direct[platform] ?? `تنزيل على ${APPS_COPY.ar.platformNames[platform] ?? platform}`;
+    },
     downloadAction: 'تنزيل',
     versionLabel: 'الإصدار',
     releasedLabel: 'تاريخ النشر',

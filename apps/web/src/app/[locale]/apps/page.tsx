@@ -3,7 +3,9 @@
  * Returns 404 when the `appDownloads` feature switch is off (product-rules "Hidden when off").
  */
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
+import { detectDownloadOs } from '@al-ummah/shared-types';
 import { AppsDownloadPage } from '@/components/apps/AppsDownloadPage';
 import { APPS_COPY, type AppLocale } from '@/lib/apps/copy';
 import { fetchPublicDownloads } from '@/lib/apps/downloads';
@@ -35,5 +37,7 @@ export default async function AppsPage({ params }: { params: Params }) {
 
   const downloads = await fetchPublicDownloads();
   if (!downloads || downloads.files.length === 0) notFound();
-  return <AppsDownloadPage locale={langOf(locale)} downloads={downloads} />;
+  const requestHeaders = await headers();
+  const initialOs = detectDownloadOs(requestHeaders.get('user-agent') ?? '');
+  return <AppsDownloadPage locale={langOf(locale)} downloads={downloads} initialOs={initialOs} />;
 }

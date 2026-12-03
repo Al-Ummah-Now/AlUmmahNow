@@ -1,16 +1,28 @@
+'use client';
+
 /**
- * Public Apps download page for the videos site (owner decisions 2026-12-02).
- * Built with Fawanees frosted-glass info cards (.pb-glass / .pb-t-raised).
- * Renders desktop and mobile groups responsively so phones lead with mobile apps
- * and desktop computers lead with desktop apps, while hiding unpublished platforms.
+ * Public Apps download page for Al Ummah Now web (owner redesign 2026-12-02).
+ * Lightweight, OS-detected primary spotlight per app with official inline CC0 OS icons,
+ * collapsible installer formats/SHA-256 checksums, inline platform switcher, and
+ * mobile-first ordering on narrow viewports.
  */
-import '@al-ummah/shared-types/page-blocks.css';
-import type { PublicDownloadApp, PublicDownloadFile, PublicDownloadsResponse } from '@al-ummah/shared-types';
+import { useEffect, useState } from 'react';
+import {
+  PUBLIC_DOWNLOAD_APPS,
+  detectDownloadOs,
+  groupDownloadArtifactsByPlatform,
+  type PublicDownloadApp,
+  type PublicDownloadFile,
+  type PublicDownloadPlatform,
+  type PublicDownloadsResponse,
+} from '@al-ummah/shared-types';
+import { metaSeparator } from '@/lib/i18n/meta-separator';
 import {
   APPS_COPY,
   channelBadgeText,
   formatArchLabel,
   formatDownloadDate,
+  formatDownloadMeta,
   formatDownloadSize,
   formatDownloadVersion,
   isDesktopPlatform,
@@ -18,181 +30,379 @@ import {
   unsignedWarningText,
   type AppLocale,
 } from '@/lib/apps/copy';
-import { metaSeparator } from '@/lib/i18n/meta-separator';
+import { OsIcon } from './OsIcon';
 
-interface Props {
+type PlatformGroup = { platform: PublicDownloadPlatform; files: PublicDownloadFile[] };
+
+function PrimaryMetaLine({
+  file,
+  locale,
+  testIdPrefix,
+}: {
+  file: PublicDownloadFile;
   locale: AppLocale;
-  downloads: PublicDownloadsResponse;
-}
-
-const APP_ORDER: readonly PublicDownloadApp[] = ['viewer', 'studio', 'tools'];
-
-interface Group {
-  id: 'mobile' | 'desktop' | 'other';
-  title: string;
-  files: PublicDownloadFile[];
-  orderClass: string;
-}
-
-function groupByApp(files: PublicDownloadFile[]): Array<{ app: PublicDownloadApp; files: PublicDownloadFile[] }> {
-  const out: Array<{ app: PublicDownloadApp; files: PublicDownloadFile[] }> = [];
-  for (const app of APP_ORDER) {
-    const appFiles = files.filter((f) => f.app === app);
-    if (appFiles.length > 0) out.push({ app, files: appFiles });
-  }
-  return out;
-}
-
-export function AppsDownloadPage({ locale, downloads }: Props) {
-  const rtl = locale === 'ar';
+  testIdPrefix: string;
+}) {
   const copy = APPS_COPY[locale];
-  const files = downloads.files;
-  const desktopFiles = files.filter((f) => isDesktopPlatform(f.platform));
-  const mobileFiles = files.filter((f) => isMobilePlatform(f.platform));
-  const otherFiles = files.filter((f) => !isDesktopPlatform(f.platform) && !isMobilePlatform(f.platform));
-  const hasDesktop = desktopFiles.length > 0;
-  const hasMobile = mobileFiles.length > 0;
-
-  const groups: Group[] = [];
-  if (mobileFiles.length > 0) {
-    groups.push({ id: 'mobile', title: copy.mobileSection, files: mobileFiles, orderClass: 'order-1 md:order-2' });
-  }
-  if (desktopFiles.length > 0) {
-    groups.push({ id: 'desktop', title: copy.desktopSection, files: desktopFiles, orderClass: 'order-2 md:order-1' });
-  }
-  if (otherFiles.length > 0) {
-    groups.push({ id: 'other', title: copy.otherSection, files: otherFiles, orderClass: 'order-3' });
-  }
+  const sep = metaSeparator(locale, '·').trim();
+  const badge = channelBadgeText(file, locale);
 
   return (
-    <main id="main" dir={rtl ? 'rtl' : 'ltr'} className="pb py-8" data-testid="apps-download-page">
-      <div className="pb-b pb-w-content pb-t-none pb-s-m">
-        <div className="pb-in pb-glass-stack">
-          <header className="pb-glass pb-t-raised pb-glass-box space-y-3" data-testid="apps-hero">
-            <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{copy.title}</h1>
-            <p className="text-base text-muted-foreground">{copy.lead}</p>
-            {hasMobile && (
-              <div className="rounded-xl border border-border/60 bg-background/40 p-3 text-sm md:hidden" data-testid="apps-phone-mention">
-                <p className="font-semibold text-foreground">{copy.phoneCalloutTitle}</p>
-                <p className="mt-0.5 text-muted-foreground">{hasDesktop ? copy.phoneCalloutBody : copy.phoneCalloutBodyOnly}</p>
-              </div>
-            )}
-            {hasDesktop && (
-              <div className="hidden rounded-xl border border-border/60 bg-background/40 p-3 text-sm md:block" data-testid="apps-desktop-mention">
-                <p className="font-semibold text-foreground">{copy.desktopCalloutTitle}</p>
-                <p className="mt-0.5 text-muted-foreground">{hasMobile ? copy.desktopCalloutBody : copy.desktopCalloutBodyOnly}</p>
-              </div>
-            )}
-          </header>
+    <div
+      data-testid={`${testIdPrefix}-meta-${file.app}`}
+      className="mt-3 flex flex-wrap items-center gap-2 text-xs sm:text-sm text-muted-foreground"
+    >
+      <span>
+        <bdi dir="ltr" className="font-mono text-foreground/90">
+          {formatDownloadVersion(file.version, locale)}
+        </bdi>
+        {locale === 'ar' ? '، ' : ` ${sep} `}
+        {formatDownloadSize(file.size, locale)}
+        {locale === 'ar' ? '، ' : ` ${sep} `}
+        {formatDownloadDate(file.date, locale)}
+      </span>
+      {badge ? (
+        <span
+          data-testid={`${testIdPrefix}-channel-${file.app}`}
+          className="inline-flex items-center rounded-full border border-border/70 bg-background/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+        >
+          {badge}
+        </span>
+      ) : null}
+      <span className="sr-only">{copy.sizeLabel}</span>
+    </div>
+  );
+}
 
-          <div className="flex flex-col gap-6" data-testid="apps-groups">
-              {groups.map((group) => (
-                <section
-                  key={group.id}
-                  id={group.id}
-                  aria-labelledby={`apps-group-${group.id}`}
-                  className={`space-y-4 ${group.orderClass}`}
-                  data-testid={`apps-section-${group.id}`}
+function MoreOptionsDisclosure({
+  files,
+  locale,
+  testIdPrefix,
+}: {
+  files: PublicDownloadFile[];
+  locale: AppLocale;
+  testIdPrefix: string;
+}) {
+  const copy = APPS_COPY[locale];
+  const sep = metaSeparator(locale, '·').trim();
+  return (
+    <details
+      data-testid={`${testIdPrefix}-more-${files[0]!.app}`}
+      className="mt-4 border-t border-border/40 pt-3"
+    >
+      <summary className="cursor-pointer select-none text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
+        {copy.moreOptions}
+      </summary>
+      <ul className="mt-3 space-y-2.5" role="list">
+        {files.map((file) => {
+          const kind = copy.kindNames[file.kind] ?? file.kind.toUpperCase();
+          const arch = formatArchLabel(file.arch, locale);
+          return (
+            <li
+              key={`${file.app}-${file.platform}-${file.arch}-${file.kind}`}
+              data-testid={`${testIdPrefix}-file-${file.app}-${file.platform}-${file.kind}`}
+              className="flex flex-col gap-1 rounded-xl border border-border/50 bg-background/50 px-3.5 py-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm text-foreground">
+                  <span className="font-medium">{kind}</span>
+                  <span aria-hidden="true" className="text-muted-foreground">
+                    {sep}
+                  </span>
+                  <span className="text-muted-foreground">
+                    {arch.ltr ? <bdi dir="ltr">{arch.text}</bdi> : arch.text}
+                  </span>
+                  <span aria-hidden="true" className="text-muted-foreground">
+                    {sep}
+                  </span>
+                  <span className="text-muted-foreground">
+                    {formatDownloadSize(file.size, locale)}
+                  </span>
+                </div>
+                <a
+                  href={file.url}
+                  download
+                  className="text-xs sm:text-sm font-semibold text-primary hover:underline"
                 >
-                  <h2 id={`apps-group-${group.id}`} className="text-xl font-semibold text-foreground">
-                    {group.title}
-                  </h2>
+                  {copy.downloadAction}
+                </a>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                <span>{copy.checksumLabel}: </span>
+                <code className="break-all font-mono" dir="ltr">
+                  {file.sha256}
+                </code>
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
 
-                  {groupByApp(group.files).map(({ app, files: appFiles }) => {
-                    const appInfo = copy.appNames[app];
-                    return (
-                      <article
-                        key={`${group.id}-${app}`}
-                        id={`${group.id}-${app}`}
-                        className="pb-glass pb-t-raised pb-glass-box space-y-4"
-                        data-testid={`apps-card-${group.id}-${app}`}
-                      >
-                        <div className="space-y-1">
-                          <h3 className="text-lg font-semibold text-foreground">{appInfo.name}</h3>
-                          <p className="text-sm text-muted-foreground">{appInfo.description}</p>
-                        </div>
+function PrimarySpotlight({
+  group,
+  otherGroups,
+  locale,
+  testIdPrefix,
+  onSelectPlatform,
+  showPlatformTabs = true,
+}: {
+  group: PlatformGroup;
+  otherGroups: PlatformGroup[];
+  locale: AppLocale;
+  testIdPrefix: string;
+  onSelectPlatform?: (platform: PublicDownloadPlatform) => void;
+  showPlatformTabs?: boolean;
+}) {
+  const copy = APPS_COPY[locale];
+  const primaryFile = group.files[0]!;
+  const unsignedText = unsignedWarningText(primaryFile, locale);
 
-                        <ul className="divide-y divide-border/60">
-                          {appFiles.map((file) => {
-                            const badge = channelBadgeText(file, locale);
-                            const unsignedHelp = unsignedWarningText(file, locale);
-                            const platformLabel = copy.platformNames[file.platform] ?? file.platform;
-                            const archLabel = formatArchLabel(file.arch, locale);
-                            const kindLabel = copy.kindNames[file.kind] ?? file.kind.toUpperCase();
-                            const sep = metaSeparator(locale, '·');
-
-                            return (
-                              <li
-                                key={`${file.app}-${file.platform}-${file.arch}-${file.kind}-${file.channel}`}
-                                className="flex flex-col gap-3 py-4 first:pt-1 last:pb-1 sm:flex-row sm:items-start sm:justify-between"
-                                data-testid={`download-row-${file.app}-${file.platform}-${file.kind}`}
-                              >
-                                <div className="min-w-0 flex-1 space-y-1.5">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="font-semibold text-foreground">{platformLabel}</span>
-                                    <span className="rounded-md border border-border/70 px-2 py-0.5 text-xs text-muted-foreground">
-                                      {archLabel.ltr ? <bdi dir="ltr">{archLabel.text}</bdi> : archLabel.text}
-                                    </span>
-                                    <span className="rounded-md border border-border/70 px-2 py-0.5 text-xs text-muted-foreground">
-                                      {kindLabel}
-                                    </span>
-                                    {badge && (
-                                      <span
-                                        className="rounded-full border border-border/70 bg-background/60 px-2.5 py-0.5 text-xs font-medium text-foreground"
-                                        data-testid={`download-channel-${file.app}-${file.platform}-${file.kind}`}
-                                      >
-                                        {badge}
-                                      </span>
-                                    )}
-                                  </div>
-
-                                  <p className="text-sm text-muted-foreground">
-                                    {copy.versionLabel}: <bdi dir="ltr">{formatDownloadVersion(file.version, locale)}</bdi>
-                                    {sep}{copy.releasedLabel}: {formatDownloadDate(file.date, locale)}
-                                    {sep}{copy.sizeLabel}: {formatDownloadSize(file.size, locale)}
-                                  </p>
-
-                                  {unsignedHelp && (
-                                    <p
-                                      className="text-xs text-muted-foreground"
-                                      data-testid={`download-unsigned-${file.app}-${file.platform}-${file.kind}`}
-                                    >
-                                      {unsignedHelp}
-                                    </p>
-                                  )}
-
-                                  <details className="text-xs text-muted-foreground">
-                                    <summary className="cursor-pointer select-none hover:text-foreground">
-                                      {copy.checksumLabel}
-                                    </summary>
-                                    <code dir="ltr" className="mt-1 block break-all rounded bg-background/60 p-2 font-mono text-[11px] text-foreground">
-                                      {file.sha256}
-                                    </code>
-                                  </details>
-                                </div>
-
-                                <div className="shrink-0">
-                                  <a
-                                    href={file.url}
-                                    rel="noopener noreferrer"
-                                    className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-                                    data-testid={`download-link-${file.app}-${file.platform}-${file.kind}`}
-                                  >
-                                    {copy.downloadAction} (<bdi dir="ltr">{file.kind.toUpperCase()}</bdi>)
-                                  </a>
-                                </div>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </article>
-                    );
-                  })}
-                </section>
-              ))}
-            </div>
+  return (
+    <div className="space-y-3">
+      <div
+        data-testid={`${testIdPrefix}-spotlight-${primaryFile.app}`}
+        className="aun-glass-lite rounded-2xl border border-[var(--aun-glass-edge)] p-5 sm:p-6"
+      >
+        <div className="flex flex-wrap items-center gap-4">
+          <a
+            href={primaryFile.url}
+            download
+            data-testid={`${testIdPrefix}-cta-${primaryFile.app}`}
+            className="aun-btn aun-btn-filled inline-flex items-center gap-2.5 px-5 py-2.5 text-sm sm:text-base font-semibold no-underline"
+          >
+            <OsIcon platform={primaryFile.platform} size={22} />
+            <span>{copy.downloadFor(primaryFile.platform)}</span>
+          </a>
         </div>
+
+        <PrimaryMetaLine file={primaryFile} locale={locale} testIdPrefix={testIdPrefix} />
+
+        {unsignedText ? (
+          <p
+            data-testid={`${testIdPrefix}-unsigned-${primaryFile.app}`}
+            className="mt-2 text-xs text-muted-foreground/90"
+          >
+            {unsignedText}
+          </p>
+        ) : null}
+
+        <MoreOptionsDisclosure files={group.files} locale={locale} testIdPrefix={testIdPrefix} />
       </div>
+
+      {showPlatformTabs && otherGroups.length > 0 && onSelectPlatform ? (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <span className="me-1 text-xs font-medium text-muted-foreground">
+            {copy.otherPlatforms}
+          </span>
+          {otherGroups.map((other) => (
+            <button
+              key={other.platform}
+              type="button"
+              data-testid={`${testIdPrefix}-tab-${primaryFile.app}-${other.platform}`}
+              onClick={() => onSelectPlatform(other.platform)}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-border/60 bg-background/40 px-3.5 py-1.5 text-xs sm:text-sm font-medium text-foreground/90 transition-colors hover:border-[var(--aun-glass-edge)] hover:bg-background/80"
+            >
+              <OsIcon platform={other.platform} size={20} />
+              <span>{copy.platformNames[other.platform]}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function CompactInstallerList({
+  title,
+  groups,
+  locale,
+}: {
+  title?: string;
+  groups: PlatformGroup[];
+  locale: AppLocale;
+}) {
+  const copy = APPS_COPY[locale];
+  if (groups.length === 0) return null;
+
+  return (
+    <div className="mt-3 space-y-2">
+      {title ? <p className="text-xs font-medium text-muted-foreground">{title}</p> : null}
+      <ul className="divide-y divide-border/50 rounded-xl border border-border/60 bg-background/40" role="list">
+        {groups.map((grp) => {
+          const file = grp.files[0]!;
+          const kind = copy.kindNames[file.kind] ?? file.kind.toUpperCase();
+          return (
+            <li key={grp.platform} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <OsIcon platform={grp.platform} size={20} className="shrink-0 text-foreground/85" />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-foreground">
+                    {copy.platformNames[grp.platform]}
+                  </p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {formatDownloadMeta([kind, formatDownloadSize(file.size, locale)], locale)}
+                  </p>
+                </div>
+              </div>
+              <a
+                href={file.url}
+                download
+                className="shrink-0 rounded-full border border-border/70 px-3 py-1 text-xs font-semibold text-foreground hover:border-[var(--aun-glass-edge)]"
+              >
+                {copy.downloadAction}
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+export function AppsDownloadPage({
+  locale,
+  downloads,
+  initialOs = null,
+}: {
+  locale: AppLocale;
+  downloads: PublicDownloadsResponse;
+  initialOs?: PublicDownloadPlatform | null;
+}) {
+  const copy = APPS_COPY[locale];
+  const [detectedOs, setDetectedOs] = useState<PublicDownloadPlatform | null>(initialOs);
+  const [selectedByApp, setSelectedByApp] = useState<
+    Partial<Record<PublicDownloadApp, PublicDownloadPlatform>>
+  >({});
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined') return;
+    const os = detectDownloadOs(navigator.userAgent);
+    if (os) setDetectedOs(os);
+  }, []);
+
+  const appSections = PUBLIC_DOWNLOAD_APPS.map((app) => {
+    const appFiles = downloads.files.filter((f) => f.app === app);
+    const groups = groupDownloadArtifactsByPlatform(appFiles);
+    return { app, groups };
+  }).filter((entry) => entry.groups.length > 0);
+
+  return (
+    <main
+      dir={locale === 'ar' ? 'rtl' : 'ltr'}
+      data-testid="apps-download-page"
+      className="mx-auto flex w-full max-w-4xl flex-col gap-10 px-4 py-8 sm:px-6 sm:py-12"
+    >
+      <header>
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+          {copy.title}
+        </h1>
+        <p className="mt-2 text-sm sm:text-base text-muted-foreground">{copy.lead}</p>
+        <hr
+          aria-hidden="true"
+          className="mt-5 h-px w-full border-0"
+          style={{
+            background: 'linear-gradient(to inline-end, var(--aun-glass-edge), transparent)',
+          }}
+        />
+      </header>
+
+      {appSections.map(({ app, groups }) => {
+        const meta = copy.appNames[app];
+        const desktopGroups = groups.filter((g) => isDesktopPlatform(g.platform));
+        const mobileGroups = groups.filter((g) => isMobilePlatform(g.platform));
+        const otherGroups = groups.filter(
+          (g) => !isDesktopPlatform(g.platform) && !isMobilePlatform(g.platform),
+        );
+
+        // Desktop primary choice: manual tab selection > detected OS > first desktop > first group.
+        const selectedPlatform = selectedByApp[app];
+        const desktopPrimary =
+          (selectedPlatform ? groups.find((g) => g.platform === selectedPlatform) : undefined) ??
+          (detectedOs ? groups.find((g) => g.platform === detectedOs) : undefined) ??
+          desktopGroups[0] ??
+          groups[0]!;
+        const desktopAlternatives = groups.filter((g) => g.platform !== desktopPrimary.platform);
+
+        // Phone (< md) view puts mobile-capable apps first and leads with a single mobile CTA + compact desktop list.
+        const hasMobile = mobileGroups.length > 0;
+        const mobilePrimary =
+          (detectedOs ? mobileGroups.find((g) => g.platform === detectedOs) : undefined) ??
+          mobileGroups[0];
+        const mobileSecondaryGroups = mobilePrimary
+          ? [...desktopGroups, ...otherGroups, ...mobileGroups.filter((g) => g.platform !== mobilePrimary.platform)]
+          : [...desktopGroups, ...otherGroups];
+
+        const desktopAnchorId = app === 'studio' && desktopGroups.length > 0 ? 'desktop-studio' : undefined;
+        const mobileAnchorId = app === 'studio' && mobileGroups.length > 0 ? 'mobile-studio' : undefined;
+
+        return (
+          <section
+            key={app}
+            aria-labelledby={`app-heading-${app}`}
+            data-testid={`apps-section-${app}`}
+            className={hasMobile ? 'order-1 md:order-none' : 'order-2 md:order-none'}
+          >
+            <div className="mb-4">
+              <h2
+                id={`app-heading-${app}`}
+                className="text-lg sm:text-xl font-semibold tracking-tight text-foreground"
+              >
+                {meta.name}
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">{meta.description}</p>
+              <hr
+                aria-hidden="true"
+                className="mt-3 h-px w-full border-0"
+                style={{
+                  background: 'linear-gradient(to inline-end, var(--aun-glass-edge), transparent)',
+                }}
+              />
+            </div>
+
+            <div id={desktopAnchorId} data-testid={`apps-desktop-view-${app}`} className="hidden md:block">
+              <PrimarySpotlight
+                group={desktopPrimary}
+                otherGroups={desktopAlternatives}
+                locale={locale}
+                testIdPrefix="desktop"
+                onSelectPlatform={(platform) =>
+                  setSelectedByApp((prev) => ({ ...prev, [app]: platform }))
+                }
+              />
+            </div>
+
+            <div id={mobileAnchorId} data-testid={`apps-mobile-view-${app}`} className="md:hidden">
+              {mobilePrimary ? (
+                <>
+                  <PrimarySpotlight
+                    group={mobilePrimary}
+                    otherGroups={[]}
+                    locale={locale}
+                    testIdPrefix="mobile"
+                    showPlatformTabs={false}
+                  />
+                  {mobileSecondaryGroups.length > 0 ? (
+                    <CompactInstallerList
+                      title={desktopGroups.length > 0 ? copy.desktopInstallers : copy.otherPlatforms}
+                      groups={mobileSecondaryGroups}
+                      locale={locale}
+                    />
+                  ) : null}
+                </>
+              ) : (
+                <CompactInstallerList
+                  title={desktopGroups.length > 0 ? copy.desktopInstallers : copy.otherPlatforms}
+                  groups={mobileSecondaryGroups}
+                  locale={locale}
+                />
+              )}
+            </div>
+          </section>
+        );
+      })}
     </main>
   );
 }
