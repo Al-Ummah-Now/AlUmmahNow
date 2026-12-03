@@ -1,0 +1,30 @@
+/** @jest-environment node */
+/**
+ * `/` → `/en|ar` in the Next middleware (`next dev`, `next start`): an absolute Location, the same
+ * rule and caching as the deployed worker.ts answer (lib/seo/root-locale.ts). A relative Location
+ * made Next throw "Invalid URL" and left the visitor on a blank `/` (seen after sign-in on a local
+ * `next start`).
+ */
+import { NextRequest } from 'next/server';
+import { middleware } from '@/middleware';
+
+jest.mock('react', () => ({ ...jest.requireActual('react'), cache: <T,>(fn: T) => fn }));
+jest.mock('@/lib/logger-server', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
+jest.mock('@/lib/channel-loaders', () => ({ loadChannelByHandle: jest.fn(), loadChannelById: jest.fn() }));
+jest.mock('@/lib/api/server-auth', () => ({ getServerAuthContext: jest.fn() }));
+
+const event = { waitUntil: () => undefined } as never;
+
+describe('root redirect in the middleware', () => {
+  it.each([
+    ['no preference', {}, 'http://localhost:3001/en?ref=mail'],
+    ['the saved language', { cookie: 'preferred-language=ar' }, 'http://localhost:3001/ar?ref=mail'],
+    ['the browser language', { 'accept-language': 'ar-EG,ar;q=0.9,en;q=0.5' }, 'http://localhost:3001/ar?ref=mail'],
+  ])('answers / with an absolute Location (%s)', async (_label, headers, location) => {
+    const res = await middleware(new NextRequest('http://localhost:3001/?ref=mail', { headers }), event);
+    expect(res?.status).toBe(307);
+    expect(res?.headers.get('location')).toBe(location);
+    expect(res?.headers.get('cache-control')).toBe('private, max-age=600');
+    expect(res?.headers.get('vary')).toBe('Cookie, Accept-Language');
+  });
+});
