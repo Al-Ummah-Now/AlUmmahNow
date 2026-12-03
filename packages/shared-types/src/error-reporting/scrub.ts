@@ -138,6 +138,8 @@ export function scrubEvent(raw: unknown): ErrorEventInput | null {
 }
 
 export const ACTION_KEY = /^[A-Za-z0-9][A-Za-z0-9:._@/-]{0,159}$/;
+/** A needs-action item's version (NeedsActionInput.version): an ISO timestamp or similar fixed-width text. */
+export const ACTION_VERSION = /^[0-9A-Za-z:.+-]{1,40}$/;
 
 /** Admin-web path or an https URL on alummahnow.net; anything else is dropped. */
 export function cleanItemUrl(raw: unknown): string | undefined {
@@ -189,5 +191,6 @@ export function scrubAction(raw: unknown): NeedsActionInput | null {
     itemUrl: cleanItemUrl(a.itemUrl),
     retry: cleanRetry(a.retry),
     retryLabel: typeof a.retryLabel === 'string' ? scrubText(a.retryLabel, 40) || undefined : undefined,
+    version: typeof a.version === 'string' && ACTION_VERSION.test(a.version) ? a.version : undefined,
   };
 }

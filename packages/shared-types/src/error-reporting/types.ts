@@ -104,6 +104,12 @@ export interface NeedsActionInput {
   retry?: NeedsActionRetry;
   /** Retry button label (default "Retry"). */
   retryLabel?: string;
+  /**
+   * Orders updates of one item when they can arrive out of order (the ingest queue retries): the
+   * store ignores a report or resolve whose version is older than the one it holds. Compared as
+   * text, so use fixed-width values such as ISO timestamps. Omitted: always applied.
+   */
+  version?: string;
 }
 
 export const NEEDS_ACTION_STATUSES = ['open', 'retrying', 'resolved', 'dismissed'] as const;
@@ -113,7 +119,7 @@ export type NeedsActionStatus = (typeof NEEDS_ACTION_STATUSES)[number];
 export interface ErrorReportBatch {
   events?: ErrorEventInput[];
   /** Needs-action items the feature fixed itself (by key): marked resolved. */
-  resolved?: { key: string }[];
+  resolved?: { key: string; version?: string }[];
 }
 
 export const ERROR_LIMITS = {

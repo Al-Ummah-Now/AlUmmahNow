@@ -424,6 +424,27 @@ describe('needs-action items', () => {
     assert.equal(await openActionCount(db), 1);
   });
 
+  it('versioned updates: a report or resolve older than the item\'s version changes nothing', async () => {
+    const v = (version: string) => action('analytics-lake-reconcile:2026-11-29', { source: 'admin-job', title: 'Lake totals differ', version });
+    const status = async () => ({ ...(await db.prepare("SELECT status, version FROM error_actions WHERE item_key = 'analytics-lake-reconcile:2026-11-29'").first<{ status: string; version: string }>())! });
+    // The 14:00 run reports, the 15:00 run resolves, then the 14:00 report is redelivered late
+    await ingestErrorEvents(db, [v('2026-12-03T14:00:00.000Z')], ctx());
+    assert.equal(await resolveActionItems(db, 'production', [{ key: 'analytics-lake-reconcile:2026-11-29', version: '2026-12-03T15:00:00.000Z' }], NOW), 1);
+    const late = await ingestErrorEvents(db, [v('2026-12-03T14:00:00.000Z')], ctx());
+    assert.deepEqual(late.reopened, []);
+    assert.deepEqual(await status(), { status: 'resolved', version: '2026-12-03T15:00:00.000Z' });
+    // A newer report reopens it; then an older resolve arrives late and is ignored
+    await ingestErrorEvents(db, [v('2026-12-03T16:00:00.000Z')], ctx());
+    assert.equal(await resolveActionItems(db, 'production', [{ key: 'analytics-lake-reconcile:2026-11-29', version: '2026-12-03T15:30:00.000Z' }], NOW), 0);
+    assert.deepEqual(await status(), { status: 'open', version: '2026-12-03T16:00:00.000Z' });
+    // Unversioned updates still apply as before
+    assert.equal(await resolveActionItems(db, 'production', ['analytics-lake-reconcile:2026-11-29'], NOW), 1);
+    assert.equal((await status()).status, 'resolved');
+    // The version survives scrubbing; junk is dropped
+    assert.equal(v('2026-12-03T14:00:00.000Z').action?.version, '2026-12-03T14:00:00.000Z');
+    assert.equal(action('k:1', { version: 'not a version!' }).action?.version, undefined);
+  });
+
   it('records retry attempts and dismissals in the item and the activity log', async () => {
     await ingestErrorEvents(db, [action('dlq:m1')], ctx());
     const gid = (await listErrorGroups(db, { limit: 1, offset: 0 })).groups[0].id;
@@ -703,9 +724,12 @@ describe('reporters', () => {
     const c = { waitUntil: (p: Promise<unknown>) => void waits.push(p) };
     reportNeedsAction('processor', env, c, { key: 'dlq:m1', source: 'dlq', title: 'Dead letter', message: 'boom', retry: { kind: 'service', service: 'processor', path: '/dlq/replay', body: { id: 'm1' } } }, fetchImpl);
     resolveNeedsAction(env, c, 'dlq:m1', fetchImpl);
+    resolveNeedsAction(env, c, [{ key: 'dlq:m2', version: '2026-12-03T15:00:00.000Z' }, 'dlq:m3'], fetchImpl);
     await Promise.all(waits);
     assert.equal((bodies[0].events as ErrorEventInput[])[0].action?.key, 'dlq:m1');
     assert.deepEqual(bodies[1], { resolved: [{ key: 'dlq:m1' }] });
+    assert.deepEqual(bodies[2], { resolved: [{ key: 'dlq:m2', version: '2026-12-03T15:00:00.000Z' }, { key: 'dlq:m3' }] });
+    bodies.splice(2, 1);
     await postReport({}, undefined, { resolved: [{ key: 'x' }] }, fetchImpl);
     assert.equal(bodies.length, 2, 'not configured: nothing sent');
   });
