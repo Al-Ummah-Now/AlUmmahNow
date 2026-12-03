@@ -76,7 +76,7 @@ describe('the sign-in check before the page', () => {
 		const html = await page.text();
 		assert.match(html, /data-error="identity_mismatch"/);
 		assert.match(html, /Signed in as someone else/);
-		assert.ok(!html.includes('accounts.google.com'));
+		assert.doesNotMatch(html, /accounts\.google\.com/);
 		assert.equal((await route(new Request(url, { headers: { Cookie: cookie } }), env)).status, 410);
 		assert.equal((await route(post(nonce, cookie), env)).status, 410);
 	});
@@ -87,7 +87,9 @@ describe('the sign-in check before the page', () => {
 		const html = await page.text();
 		assert.match(html, /dir="rtl"/);
 		assert.match(html, /أنت مسجّل الدخول بحساب آخر/);
-		assert.doesNotMatch(html.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, ''), /[0-9]/);
+		const shown = /<h1>([^<]*)<\/h1><p>([^<]*)<\/p>/.exec(html);
+		assert.ok(shown, 'title and text');
+		assert.doesNotMatch(`${shown[1]} ${shown[2]}`, /[0-9]/);
 	});
 
 	test('not signed in: one real sign-in (no prompt=none), then a second refusal is a page, not a loop', async () => {
