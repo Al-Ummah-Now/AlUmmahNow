@@ -32,6 +32,8 @@ KNOWN = {
     "Assalamu alaykum. The Ramadan timetable is ready, with the nightly lessons after taraweeh.": "السلام عليكم. جدول رمضان جاهز، ومعه الدروس الليلية بعد التراويح.",
     "Quran Recitations": "تلاوات القرآن",
     "Masjid Display": "شاشة المسجد",
+    "Masjid display": "شاشة المسجد",
+    "CMS": "إدارة المحتوى",
     "Community Events": "فعاليات المجتمع",
     "Introduction to Tafsir": "مقدمة في التفسير",
 }
