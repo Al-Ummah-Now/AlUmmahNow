@@ -12,6 +12,7 @@
  * Cloudflare refuses; a dataset with no rows yet is a summary with no samples. No D1; answers are cached 5 minutes per env, window and locale. Needs `ops:read`.
  */
 import { Hono, type Context } from 'hono';
+import { apiError } from '../lib/api-error';
 import { hasPermission, normalizeRoles } from '../lib/roles';
 import { analyticsCredentials, analyticsQuery, AnalyticsEngineError, flagAnalyticsFailure, newErrorRef, resolveAnalyticsFailure } from '../lib/analytics-engine';
 import type { AdminBindings, AuthContext } from '../base/types';
