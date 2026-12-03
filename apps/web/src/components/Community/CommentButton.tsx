@@ -21,7 +21,8 @@ export default function CommentButton({
   showComments = false,
   onToggle,
 }: CommentButtonProps) {
-  const formatCount = (count: number) => formatCompact(isRTL ? 'ar' : 'en', count);
+  // No count until the first comment (as YouTube): a lone zero reads as a dot in Arabic («٠»)
+  const formatCount = (count: number) => (count > 0 ? formatCompact(isRTL ? 'ar' : 'en', count) : '');
 
   const handleClick = () => {
     if (!commentsEnabled) return;
