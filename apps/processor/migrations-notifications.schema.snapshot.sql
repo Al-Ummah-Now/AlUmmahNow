@@ -39,6 +39,7 @@ CREATE TABLE dead_letters (id TEXT PRIMARY KEY, message_id TEXT, message_type IN
 CREATE TABLE discovery_viewer_days (day TEXT NOT NULL, video_id TEXT NOT NULL, viewers INTEGER NOT NULL, PRIMARY KEY (day, video_id)) WITHOUT ROWID;
 CREATE TABLE discovery_viewers (day TEXT NOT NULL, video_id TEXT NOT NULL, viewer TEXT NOT NULL, PRIMARY KEY (day, video_id, viewer)) WITHOUT ROWID;
 CREATE TABLE lake_days (day TEXT PRIMARY KEY, final INTEGER NOT NULL DEFAULT 0, events INTEGER NOT NULL, duplicates INTEGER NOT NULL, bad_lines INTEGER NOT NULL, objects INTEGER NOT NULL, rebuilt_at TEXT NOT NULL, reconcile TEXT) WITHOUT ROWID;
+CREATE TABLE lake_stage (day TEXT NOT NULL, gen TEXT NOT NULL, kind TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, metric TEXT NOT NULL, value REAL, PRIMARY KEY (day, gen, kind, entity_type, entity_id, metric)) WITHOUT ROWID;
 CREATE TABLE lake_totals (day TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, metric TEXT NOT NULL, value REAL NOT NULL, PRIMARY KEY (day, entity_type, entity_id, metric)) WITHOUT ROWID;
 CREATE TABLE lake_viewer_days (day TEXT NOT NULL, video_id TEXT NOT NULL, viewers INTEGER NOT NULL, PRIMARY KEY (day, video_id)) WITHOUT ROWID;
 CREATE TABLE liked_videos (user_id TEXT NOT NULL, video_id TEXT NOT NULL, liked_at INTEGER NOT NULL, PRIMARY KEY (user_id, video_id));

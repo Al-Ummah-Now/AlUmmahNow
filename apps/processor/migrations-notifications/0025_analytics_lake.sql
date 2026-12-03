@@ -2,8 +2,8 @@
 --
 -- Exact totals rebuilt every hour from the raw events in R2 by api-videos' admin job
 -- analytics.lake-rebuild (lib/analytics/lake-rebuild.ts). Each run REPLACES the values of the
--- days it rebuilds (today and the four days before: late events are accepted for 72 h), writing
--- only the rows that changed. Day-first primary keys: a day is read, replaced and purged on its
+-- days it rebuilds (today and the four days before: late events are accepted for 72 h), staging
+-- only the rows that changed and switching them in atomically. Day-first primary keys: a day is read, replaced and purged on its
 -- key prefix, never by a scan.
 
 -- Daily totals per entity, the same metric names as analytics_daily (views, watch_time for
@@ -26,6 +26,21 @@ CREATE TABLE IF NOT EXISTS lake_viewer_days (
   video_id TEXT NOT NULL,
   viewers INTEGER NOT NULL,
   PRIMARY KEY (day, video_id)
+) WITHOUT ROWID;
+
+-- A run's changes to one day, staged in bounded pages and then applied to lake_totals and
+-- lake_viewer_days by one fenced D1 batch (the switch), which also deletes them: readers only ever
+-- see a whole published run. gen = the staging run's rebuilt_at; value NULL = delete that row.
+-- kind 'total' rows mirror lake_totals' key; kind 'viewers' rows are ('video', video_id, 'viewers').
+CREATE TABLE IF NOT EXISTS lake_stage (
+  day TEXT NOT NULL,
+  gen TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  metric TEXT NOT NULL,
+  value REAL,
+  PRIMARY KEY (day, gen, kind, entity_type, entity_id, metric)
 ) WITHOUT ROWID;
 
 -- One row per rebuilt day: what the last rebuild read and how it compared with analytics_daily.

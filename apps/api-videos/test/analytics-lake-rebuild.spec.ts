@@ -5,16 +5,24 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { putLakeObject, readLakeObject, LAKE_SCHEMA_VERSION, type LakeBucket, type LakeEvent } from '@al-ummah/shared-types/analytics-lake';
+import { compactShardPrefix, gzipText, putLakeObject, readLakeObject, LAKE_SCHEMA_VERSION, type LakeBucket, type LakeEvent } from '@al-ummah/shared-types/analytics-lake';
 import {
 	aggregateEvents,
+	aggregatePairs,
 	compactClosedHours,
+	compareText,
+	emptyAggregate,
 	rebuildDays,
+	reconcileNeedsActionKey,
 	runLakeRebuildJob,
 	startLakeRebuild,
 	totalKey,
+	AGG_READS,
 	COMPACT_READS,
+	LAKE_QUARANTINE_PREFIX,
+	LAKE_REJECTED_KEY,
 	LAKE_STARTED_KEY,
+	STAGE_PAGE,
 } from '../src/lib/analytics/lake-rebuild';
 import { createSqliteD1 } from './sqlite-d1';
 
@@ -24,6 +32,8 @@ const NOW = Date.parse('2026-12-03T14:25:00Z');
 class Bucket implements LakeBucket {
 	objects = new Map<string, Uint8Array>();
 	failDeletes = 0;
+	gets = 0;
+	lists = 0;
 	async put(key: string, value: string | ArrayBuffer | ArrayBufferView, options: { onlyIf?: { etagDoesNotMatch?: string } } = {}) {
 		if (options.onlyIf?.etagDoesNotMatch === '*' && this.objects.has(key)) return null;
 		const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
@@ -31,13 +41,15 @@ class Bucket implements LakeBucket {
 		return {};
 	}
 	async get(key: string) {
+		this.gets++;
 		const bytes = this.objects.get(key);
 		if (!bytes) return null;
 		const copy = bytes.slice();
 		return { arrayBuffer: async () => copy.buffer, text: async () => new TextDecoder().decode(copy) };
 	}
-	async list(options: { prefix?: string; cursor?: string; limit?: number; delimiter?: string } = {}) {
-		const all = [...this.objects.keys()].filter((k) => k.startsWith(options.prefix ?? '')).sort();
+	async list(options: { prefix?: string; cursor?: string; startAfter?: string; limit?: number; delimiter?: string } = {}) {
+		this.lists++;
+		const all = [...this.objects.keys()].filter((k) => k.startsWith(options.prefix ?? '') && (!options.startAfter || k > options.startAfter)).sort();
 		if (options.delimiter) {
 			const prefixes = [...new Set(all.map((k) => k.slice((options.prefix ?? '').length)).filter((rest) => rest.includes(options.delimiter!)).map((rest) => `${options.prefix ?? ''}${rest.slice(0, rest.indexOf(options.delimiter!) + 1)}`))];
 			return { objects: [], truncated: false, delimitedPrefixes: prefixes };
@@ -77,13 +89,35 @@ function jobOf(params: Record<string, unknown> = {}) {
 }
 
 /** Runs the job's steps until done, the way the admin-jobs consumer does. */
-async function runJob(env: Record<string, unknown>, now: number, params: Record<string, unknown> = { now }) {
-	for (let step = 0; step < 200; step++) {
-		const outcome = (await runLakeRebuildJob(env as never, jobOf(params), now)) as { done: boolean; params?: Record<string, unknown>; result?: Record<string, unknown> };
+type Outcome = { done: boolean; params?: Record<string, unknown>; result?: Record<string, unknown> };
+
+async function runJob(env: Record<string, unknown>, now: number, params: Record<string, unknown> = { now }, onStep?: (params: Record<string, unknown>) => Promise<void> | void) {
+	for (let step = 0; step < 400; step++) {
+		const outcome = (await runLakeRebuildJob(env as never, jobOf(params), now)) as Outcome;
 		if (outcome.done) return outcome.result as any;
 		params = outcome.params!;
+		await onStep?.(params);
 	}
 	throw new Error('job did not finish');
+}
+
+/** Errors page posts (needs-action items and resolutions) of the code under test. */
+function captureReports() {
+	const posts: Array<{ events?: Array<{ action?: { key?: string }; message?: string }>; resolved?: Array<{ key: string }> }> = [];
+	const original = globalThis.fetch;
+	globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+		posts.push(JSON.parse(String(init?.body ?? '{}')));
+		return new Response('{}', { status: 200 });
+	}) as typeof fetch;
+	return {
+		env: { ERRORS_INGEST_URL: 'https://admin.example.test/internal/errors', INTERNAL_API_KEY: 'test-key' },
+		reported: () => posts.flatMap((p) => (p.events ?? []).map((e) => e.action?.key)),
+		resolved: () => posts.flatMap((p) => (p.resolved ?? []).map((r) => r.key)),
+		settle: () => new Promise((r) => setTimeout(r, 20)),
+		restore: () => {
+			globalThis.fetch = original;
+		},
+	};
 }
 
 async function totalsOf(db: ReturnType<typeof createSqliteD1>) {
@@ -100,7 +134,7 @@ describe('analytics lake rebuild', () => {
 		const agg = aggregateEvents(
 			[
 				view('a', '2026-12-03', { rank_ok: true, viewer_key: 'k1', watch_s: 5 }),
-				view('a', '2026-12-03', { rank_ok: true, viewer_key: 'k1', watch_s: 5 }), // redelivered
+				view('a', '2026-12-03', { watch_s: 5 }), // redelivered after its viewer key expired: unranked
 				view('b', '2026-12-03', { rank_ok: true, viewer_key: 'k1' }), // same viewer again
 				view('c', '2026-12-03', { rank_ok: true, viewer_key: 'k2' }),
 				watch('d', '2026-12-03', 60),
@@ -118,7 +152,19 @@ describe('analytics lake rebuild', () => {
 		assert.equal(agg.totals.get(totalKey('channel', 'c1', 'views')), 3);
 		assert.equal(agg.totals.get(totalKey('video', 'v1', 'watch_time')), 65);
 		assert.equal(agg.totals.get(totalKey('site', 'videos', 'visits')), 1);
-		assert.equal(agg.viewers.get('v1')!.size, 2);
+		// Viewers come from the pairs: repeated pairs change nothing
+		const pairs = emptyAggregate();
+		const pair = (video: string, key: string, day = '2026-12-03') => ({ v: LAKE_SCHEMA_VERSION, day, video_id: video, viewer_key: key }) as unknown as LakeEvent;
+		assert.equal(aggregatePairs([pair('v1', 'k1'), pair('v1', 'k1'), pair('v1', 'k2'), pair('v2', 'k1'), pair('v1', 'k3', '2026-12-02')], '2026-12-03', pairs), 3);
+		assert.equal(pairs.viewers.get('v1')!.size, 2);
+		assert.equal(pairs.unknownSchema, 1);
+	});
+
+	it('orders text like SQLite (code points), not like UTF-16', () => {
+		assert.ok(compareText('a', 'b') < 0);
+		assert.ok(compareText('ab', 'a') > 0);
+		assert.ok(compareText('\u{1F600}', '\uFFFD') > 0, 'an astral character sorts after U+FFFD');
+		assert.equal(compareText('x', 'x'), 0);
 	});
 
 	it('compacts closed hours by day and shard, rebuilds exact totals, writes only changes and reconciles both ways', async () => {
@@ -147,9 +193,12 @@ describe('analytics lake rebuild', () => {
 		assert.deepEqual(bucket.keys('events/v1/'), [bucket.keys('events/v1/dt=2026-12-03/hr=14/')[0]]);
 		assert.equal(summary.compactedObjects, 5);
 		assert.ok(bucket.keys('compact/v1/day=2026-11-27/').length > 0, 'old events keep their own day');
-		assert.ok(bucket.keys('compact/v1/').every((k) => /^compact\/v1\/day=\d{4}-\d{2}-\d{2}\/shard=\d\/\d{13}-[0-9a-f]{16}-0\.ndjson\.gz$/.test(k)));
+		assert.ok(bucket.keys('compact/v1/').every((k) => /^compact\/v1\/day=\d{4}-\d{2}-\d{2}\/(shard|viewers)=\d\/\d{13}-[0-9a-f]{16}-0\.ndjson\.gz$/.test(k)));
+		assert.equal(bucket.keys('compact/v1/day=2026-12-03/viewers=').length, 1, 'the ranked view wrote its viewer pair');
 		assert.ok(bucket.objects.has(LAKE_STARTED_KEY));
-		assert.deepEqual(bucket.keys('state/'), [], 'the run deletes its checkpoints');
+		assert.ok(bucket.keys(`state/v1/run=${NOW}/`).length > 0, 'checkpoints stay until the run can no longer resume');
+		assert.equal(summary.rejectedLines, 0);
+		assert.deepEqual(await db.prepare('SELECT COUNT(*) AS n FROM lake_stage').first(), { n: 0 }, 'the switch deletes the staged rows');
 
 		assert.deepEqual(await totalsOf(db), [
 			{ day: '2026-11-29', entity_type: 'channel', entity_id: 'c1', metric: 'views', value: 3 },
@@ -186,6 +235,11 @@ describe('analytics lake rebuild', () => {
 		assert.equal(today.events, 3);
 		assert.equal(today.written, 2); // video and channel views 1 → 2
 		assert.equal(next.days.find((d: any) => d.day === '2026-12-01').written, 0);
+		assert.ok(bucket.keys(`state/v1/run=${NOW}/`).length > 0);
+		// Once a run can no longer resume (over 3 hours), a later run deletes its checkpoints
+		await runJob(env, NOW + 4 * HOUR);
+		assert.deepEqual(bucket.keys(`state/v1/run=${NOW}/`), []);
+		assert.ok(bucket.keys(`state/v1/run=${NOW + HOUR}/`).length > 0, 'a run 3 hours old could still be finishing a step');
 	});
 
 	it('never loses events when compactions overlap or a delete fails', async () => {
@@ -270,6 +324,190 @@ describe('analytics lake rebuild', () => {
 			.all('2026-12-01', '', '', '') as Array<{ detail: string }>;
 		assert.ok(plan.some((p) => /USING (COVERING )?INDEX idx_analytics_daily_day_totals/.test(p.detail)), JSON.stringify(plan));
 		assert.ok(!plan.some((p) => /^SCAN a\b/.test(p.detail) && !/INDEX/.test(p.detail)));
+	});
+
+	it('counts a view once when one copy is ranked and a redelivery after key expiry is not', async () => {
+		const bucket = new Bucket();
+		const db = createSqliteD1();
+		// The ranked copy, then the same event redelivered without its viewer key (key window closed)
+		await batch(bucket, Date.parse('2026-12-03T10:05:00Z'), [view('r1', '2026-12-03', { rank_ok: true, viewer_key: 'k-expiring', watch_s: 30 })], 1);
+		await batch(bucket, Date.parse('2026-12-03T11:05:00Z'), [view('r1', '2026-12-03', { watch_s: 30 })], 2);
+		const summary = await runJob({ ANALYTICS_LAKE: bucket, NOTIFICATIONS_DB: db }, NOW);
+		const today = summary.days.find((d: any) => d.day === '2026-12-03');
+		assert.equal(today.events, 1);
+		assert.equal(today.duplicates, 1);
+		const totals = (await totalsOf(db)).filter((r: any) => r.day === '2026-12-03' && r.entity_type === 'video');
+		assert.deepEqual(totals.map((r: any) => [r.metric, r.value]), [['views', 1], ['watch_time', 30]]);
+		assert.deepEqual((await db.prepare("SELECT viewers FROM lake_viewer_days WHERE day = '2026-12-03'").all()).results, [{ viewers: 1 }], 'the ranked copy counts the viewer');
+	});
+
+	it('copies unreadable raw lines to quarantine and raises an Errors page item instead of dropping them silently', async () => {
+		const reports = captureReports();
+		try {
+			const bucket = new Bucket();
+			const db = createSqliteD1();
+			const at = Date.parse('2026-12-03T10:05:00Z');
+			const key = `events/v1/dt=2026-12-03/hr=10/${String(at).padStart(13, '0')}-bad.ndjson.gz`;
+			const lines = [JSON.stringify(view('ok', '2026-12-03')), 'not json', JSON.stringify({ ...view('x', '2026-12-03'), event_id: '' })].join('\n') + '\n';
+			await bucket.put(key, await gzipText(lines));
+			const summary = await runJob({ ANALYTICS_LAKE: bucket, NOTIFICATIONS_DB: db, ...reports.env }, NOW);
+			await reports.settle();
+			assert.equal(summary.rejectedLines, 2);
+			assert.equal(summary.quarantined, 1);
+			assert.ok(bucket.objects.has(`${LAKE_QUARANTINE_PREFIX}${key}`), 'the raw file is kept aside');
+			assert.ok(!bucket.objects.has(key));
+			assert.equal(summary.days.find((d: any) => d.day === '2026-12-03').events, 1);
+			assert.ok(reports.reported().includes(LAKE_REJECTED_KEY));
+		} finally {
+			reports.restore();
+		}
+	});
+
+	it('aggregates a shard of many parts across deliveries within the read budget, exactly', async () => {
+		const bucket = new Bucket();
+		const db = createSqliteD1();
+		const day = '2026-12-03';
+		const hour = Date.parse('2026-12-03T10:00:00Z');
+		const parts = AGG_READS + 50;
+		// One shard with many tiny parts; the first and the last hold the same event
+		for (let i = 0; i < parts; i++) {
+			const id = i === parts - 1 ? 'e0' : `e${i}`;
+			await putLakeObject(bucket, `${compactShardPrefix(day, 3)}${String(hour).padStart(13, '0')}-${String(i).padStart(16, '0')}-0.ndjson.gz`, [view(id, day)], { createOnly: true });
+		}
+		let params: Record<string, unknown> = { now: NOW };
+		let resumed = 0;
+		for (let step = 0; step < 100; step++) {
+			bucket.gets = 0;
+			bucket.lists = 0;
+			const outcome = (await runLakeRebuildJob({ ANALYTICS_LAKE: bucket, NOTIFICATIONS_DB: db } as never, jobOf(params), NOW)) as Outcome;
+			if ((params.phase ?? 'compact') === 'aggregate') {
+				assert.ok(bucket.gets <= AGG_READS + 1, `a delivery read ${bucket.gets} objects`);
+				if (outcome.params?.shardPartial) resumed++;
+			}
+			if (outcome.done) {
+				const today = (outcome.result as any).days.find((d: any) => d.day === day);
+				assert.equal(today.events, parts - 1);
+				assert.equal(today.duplicates, 1, 'the duplicate across deliveries is dropped');
+				assert.equal(today.parts, parts);
+				assert.ok(resumed > 0, 'the shard was resumed from its checkpoint');
+				const views = await db.prepare("SELECT value FROM lake_totals WHERE day = ?1 AND entity_type = 'video' AND metric = 'views'").bind(day).first<{ value: number }>();
+				assert.equal(views!.value, parts - 1);
+				return;
+			}
+			params = outcome.params!;
+		}
+		assert.fail('job did not finish');
+	});
+
+	it('stages a large day in pages and switches it in at once; a publish in between makes it stage again', async () => {
+		const bucket = new Bucket();
+		const db = createSqliteD1();
+		const env = { ANALYTICS_LAKE: bucket, NOTIFICATIONS_DB: db };
+		const videos = 5 * STAGE_PAGE + 100;
+		await batch(bucket, Date.parse('2026-12-03T10:05:00Z'), Array.from({ length: videos }, (_, i) => view(`s${i}`, '2026-12-03', { video_id: `v${String(i).padStart(5, '0')}` })), 1);
+		const count = async () => (await db.prepare("SELECT COUNT(*) AS n FROM lake_totals WHERE day = '2026-12-03'").first<{ n: number }>())!.n;
+		let midStage = 0;
+		let interfered = false;
+		const summary = await runJob(env, NOW, { now: NOW }, async (params) => {
+			if (params.phase === 'publish' && params.stage && (params.stage as any).after) {
+				midStage++;
+				assert.equal(await count(), interfered ? 1 : 0, 'readers never see a half-written day');
+				if (!interfered) {
+					// Another (older) run publishes the day while this one stages it
+					interfered = true;
+					await db.prepare("INSERT INTO lake_days (day, final, events, duplicates, bad_lines, objects, rebuilt_at) VALUES ('2026-12-03', 0, 1, 0, 0, 1, '2026-12-03T13:00:00.000Z')").run();
+					await db.prepare("INSERT INTO lake_totals (day, entity_type, entity_id, metric, value) VALUES ('2026-12-03', 'video', 'gone', 'views', 9)").run();
+				}
+			}
+		});
+		assert.ok(midStage >= 2, `staged over ${midStage} deliveries`);
+		const today = summary.days.find((d: any) => d.day === '2026-12-03');
+		assert.equal(today.published, true);
+		assert.equal(today.written, videos + 1); // every video and the channel
+		assert.equal(today.deleted, 1, 'the other run\'s row is replaced, not left behind');
+		assert.equal(await count(), videos + 1);
+		assert.equal((await db.prepare("SELECT value FROM lake_totals WHERE day = '2026-12-03' AND entity_type = 'channel'").first<{ value: number }>())!.value, videos);
+		assert.deepEqual(await db.prepare('SELECT COUNT(*) AS n FROM lake_stage').first(), { n: 0 });
+
+		// The next hour changes nothing: nothing is written
+		const again = await runJob(env, NOW + HOUR);
+		assert.equal(again.days.find((d: any) => d.day === '2026-12-03').written, 0);
+	});
+
+	it('abandons a reconcile when the day is published again meanwhile, and reports only a verdict that landed', async () => {
+		const reports = captureReports();
+		try {
+			const bucket = new Bucket();
+			const db = createSqliteD1();
+			const env = { ANALYTICS_LAKE: bucket, NOTIFICATIONS_DB: db, ...reports.env };
+			await batch(bucket, NOW - 6 * 24 * HOUR, [view('old', '2026-11-27')], 9);
+			await batch(bucket, Date.parse('2026-11-29T10:05:00Z'), [view('p1', '2026-11-29')], 1);
+			db.raw.prepare('INSERT INTO analytics_daily (entity_type, entity_id, day, metric, dim, value) VALUES (?, ?, ?, ?, ?, ?)').run('video', 'v1', '2026-11-29', 'views', '', 5);
+			const summary = await runJob(env, NOW, { now: NOW }, async (params) => {
+				// A newer run publishes 2026-11-29 while this one compares it
+				if (params.phase === 'reconcile') await db.prepare("UPDATE lake_days SET rebuilt_at = '2026-12-03T15:00:00.000Z' WHERE day = '2026-11-29'").run();
+			});
+			await reports.settle();
+			const final = summary.days.find((d: any) => d.day === '2026-11-29');
+			assert.equal(final.reconcile.superseded, true);
+			assert.equal((await db.prepare("SELECT reconcile FROM lake_days WHERE day = '2026-11-29'").first<{ reconcile: string | null }>())!.reconcile, null);
+			assert.ok(!reports.reported().includes(reconcileNeedsActionKey('2026-11-29')), 'no alert from an abandoned comparison');
+			assert.ok(!reports.resolved().includes(reconcileNeedsActionKey('2026-11-29')), 'and no resolution either');
+
+			// Undisturbed, the same mismatch is written and then reported
+			const clean = createSqliteD1();
+			const bucket2 = new Bucket();
+			await batch(bucket2, NOW - 6 * 24 * HOUR, [view('old', '2026-11-27')], 9);
+			await batch(bucket2, Date.parse('2026-11-29T10:05:00Z'), [view('p1', '2026-11-29')], 1);
+			clean.raw.prepare('INSERT INTO analytics_daily (entity_type, entity_id, day, metric, dim, value) VALUES (?, ?, ?, ?, ?, ?)').run('video', 'v1', '2026-11-29', 'views', '', 5);
+			const ok = await runJob({ ANALYTICS_LAKE: bucket2, NOTIFICATIONS_DB: clean, ...reports.env }, NOW);
+			await reports.settle();
+			assert.equal(ok.days.find((d: any) => d.day === '2026-11-29').reconcile.mismatched, 2);
+			assert.ok(reports.reported().includes(reconcileNeedsActionKey('2026-11-29')));
+		} finally {
+			reports.restore();
+		}
+	});
+
+	it('finishes again when the job runner failed to record its success', async () => {
+		const bucket = new Bucket();
+		const db = createSqliteD1();
+		const env = { ANALYTICS_LAKE: bucket, NOTIFICATIONS_DB: db };
+		await batch(bucket, NOW - 6 * 24 * HOUR, [view('old', '2026-11-27')], 9);
+		await batch(bucket, Date.parse('2026-11-29T10:05:00Z'), [view('p1', '2026-11-29')], 1);
+		await batch(bucket, Date.parse('2026-12-03T10:05:00Z'), [view('t1', '2026-12-03')], 2);
+		let last: Record<string, unknown> = { now: NOW };
+		let first: any;
+		for (let step = 0; step < 200 && !first; step++) {
+			const outcome = (await runLakeRebuildJob(env as never, jobOf(last), NOW)) as Outcome;
+			if (outcome.done) first = outcome.result;
+			else last = outcome.params!;
+		}
+		// The success was not recorded: the queue redelivers the last step with its last saved params
+		const again = (await runLakeRebuildJob(env as never, jobOf(last), NOW)) as Outcome;
+		assert.equal(again.done, true);
+		assert.deepEqual((again.result as any).days.map((d: any) => [d.day, d.events, d.published]), first.days.map((d: any) => [d.day, d.events, d.published]));
+	});
+
+	it('stages, switches and cleans up on primary-key ranges only, never a scan', () => {
+		const db = createSqliteD1();
+		const guard = `COALESCE((SELECT rebuilt_at FROM lake_days WHERE day = ?1), '') = ?3`;
+		const queries = [
+			`SELECT entity_type, entity_id, metric, value FROM lake_totals WHERE day = ?1 AND (entity_type, entity_id, metric) > (?2, ?3, ?4) ORDER BY entity_type, entity_id, metric LIMIT ?5`,
+			`SELECT video_id, viewers FROM lake_viewer_days WHERE day = ?1 AND video_id > ?2 ORDER BY video_id LIMIT ?3`,
+			`SELECT COUNT(value) AS upserts, COUNT(*) - COUNT(value) AS deletes FROM lake_stage WHERE day = ?1 AND gen = ?2`,
+			`INSERT INTO lake_totals (day, entity_type, entity_id, metric, value) SELECT day, entity_type, entity_id, metric, value FROM lake_stage WHERE day = ?1 AND gen = ?2 AND kind = 'total' AND value IS NOT NULL AND ${guard} ON CONFLICT (day, entity_type, entity_id, metric) DO UPDATE SET value = excluded.value`,
+			`DELETE FROM lake_totals WHERE day = ?1 AND (entity_type, entity_id, metric) IN (SELECT entity_type, entity_id, metric FROM lake_stage WHERE day = ?1 AND gen = ?2 AND kind = 'total' AND value IS NULL) AND ${guard}`,
+			`DELETE FROM lake_viewer_days WHERE day = ?1 AND video_id IN (SELECT entity_id FROM lake_stage WHERE day = ?1 AND gen = ?2 AND kind = 'viewers' AND value IS NULL) AND ${guard}`,
+			`DELETE FROM lake_stage WHERE day = ?1 AND gen < ?2`,
+			`DELETE FROM lake_stage WHERE day < ?1 AND gen < ?2`,
+		];
+		for (const sql of queries) {
+			const params = Math.max(...(sql.match(/\?\d/g) ?? ['?0']).map((p) => Number(p.slice(1))));
+			const plan = (db.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array(params).fill('x')) as Array<{ detail: string }>).map((p) => p.detail);
+			assert.ok(plan.some((d) => /^SEARCH \w+ USING PRIMARY KEY/.test(d)), `${sql}\n${plan.join('\n')}`);
+			assert.ok(!plan.some((d) => /^SCAN /.test(d)), `${sql}\n${plan.join('\n')}`);
+		}
 	});
 
 	it('queues nothing while the lake is not bound', async () => {
