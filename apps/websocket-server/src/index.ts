@@ -303,6 +303,7 @@ app.post('/internal/ws-ticket', async (c) => {
       sid: payload.sid,
       authTime: payload.authTime,
       iat: payload.iat,
+      clientId: payload.clientId,
     }),
   }));
   if (!res.ok) {

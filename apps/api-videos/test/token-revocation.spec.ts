@@ -18,6 +18,7 @@ import {
 	isLegacyLongLivedToken,
 	isRevoked,
 	isTokenRevoked,
+	clientIdOf,
 } from '../src/lib/token-revocation';
 
 const ISSUER = 'https://auth.test.example';
@@ -94,6 +95,23 @@ describe('revocation rules', () => {
 		// u: and s: are each read once per window
 		assert.deepEqual(reads.map((r) => r.key).sort(), ['s:sid_gone', 's:sid_other', 'u:usr_a']);
 		assert.ok(reads.every((r) => r.cacheTtl === KV_CACHE_TTL_S));
+	});
+
+	it('a disconnected app or agent (c:<user>:<client>) revokes only that user at that client (AUN-AGENTS)', async () => {
+		const { kv } = fakeKv({ 'c:usr_a:https://agent.example/client.json': { v: 1, before: 2000 } });
+		const t = 3_000_000;
+		assert.equal(await isTokenRevoked(kv, { userId: 'usr_a', clientId: 'https://agent.example/client.json', authTime: 1500 }, t), true);
+		assert.equal(await isTokenRevoked(kv, { userId: 'usr_a', clientId: 'web-client', authTime: 1500 }, t), false);
+		assert.equal(await isTokenRevoked(kv, { userId: 'usr_b', clientId: 'https://agent.example/client.json', authTime: 1500 }, t), false);
+		assert.equal(await isTokenRevoked(kv, { userId: 'usr_a', clientId: 'https://agent.example/client.json', authTime: 2500 }, t), false);
+	});
+
+	it('decodes the client of a token: client_id, else act.client_id of an exchanged token', () => {
+		const enc = (c: object) => `h.${Buffer.from(JSON.stringify(c)).toString('base64url')}.s`;
+		assert.equal(decodeVerifiedClaims(enc({ iat: 1, client_id: 'app-1' })).clientId, 'app-1');
+		assert.equal(decodeVerifiedClaims(enc({ iat: 1, act: { sub: 'https://mcp', client_id: 'app-2' } })).clientId, 'app-2');
+		assert.equal(decodeVerifiedClaims(enc({ iat: 1 })).clientId, undefined);
+		assert.deepEqual(clientIdOf({ client_id: 7 }), {});
 	});
 
 	it('decodes the sid of a verified token', () => {
@@ -189,6 +207,13 @@ describe('authMiddleware with the revocation list', () => {
 		const tok = await sign({ auth_time: nowS() - 60 });
 		const { kv } = fakeKv({ [await tokenHashKey(tok)]: { v: 1, before: nowS() + 1 } });
 		assert.equal((await call(tok, { TOKEN_REVOCATIONS: kv })).status, 401);
+	});
+
+	it('rejects a token of an app the user disconnected (c:<user>:<client_id>)', async () => {
+		const { kv } = fakeKv({ 'c:usr_a:client-1': { v: 1, before: nowS() - 10 } });
+		assert.equal((await call(await sign({ client_id: 'client-1', auth_time: nowS() - 3600 }), { TOKEN_REVOCATIONS: kv })).status, 401);
+		clearRevocationCache();
+		assert.equal((await call(await sign({ client_id: 'client-1', auth_time: nowS() - 5 }), { TOKEN_REVOCATIONS: kv })).status, 200);
 	});
 
 	it('without the binding nothing changes (rollout safety)', async () => {

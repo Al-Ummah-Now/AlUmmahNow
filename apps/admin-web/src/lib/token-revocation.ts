@@ -4,6 +4,7 @@
  * Reads and writes the shared TOKEN_REVOCATIONS KV namespace:
  * - `u:<usr_id>` → written by Auth (account delete, sign-out-all, password reset, suspend)
  * - `s:<sid>`    → written by Auth (admin session terminate, device sign-out) and here on single sign-out
+ * - `c:<usr_id>:<client_id>` → same layout (Auth: the user disconnected one app or agent, AUN-AGENTS)
  * - `t:<sha256>` → fallback written here on single sign-out only when a token carries no `sid` claim
  *
  * User cutoffs and known session revocations are cached per isolate for 10 s,
@@ -27,6 +28,8 @@ export interface RevocationKv {
 export interface TokenTimes {
   userId: string;
   sid?: string;
+  /** The app the token was issued to (`client_id`, or `act.client_id` of an exchanged token): checked under `c:<userId>:<clientId>`. */
+  clientId?: string;
   authTime?: number;
   iat?: number;
   /** Raw token checked under `t:<sha256>` only when `sid` is absent. */
@@ -58,7 +61,14 @@ export async function tokenHashKey(rawToken: string): Promise<string> {
   return `t:${btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
 }
 
-export function decodeTokenClaims(token: string): { userId?: string; iat?: number; exp?: number; auth_time?: number; sid?: string } {
+/** The app a token was issued to: `client_id`, else the original client of an exchanged token (`act.client_id`). */
+export function clientIdOf(claims: Record<string, unknown>): { clientId?: string } {
+  const act = claims.act && typeof claims.act === 'object' ? (claims.act as Record<string, unknown>) : undefined;
+  const id = typeof claims.client_id === 'string' && claims.client_id ? claims.client_id : typeof act?.client_id === 'string' && act.client_id ? act.client_id : undefined;
+  return id ? { clientId: id.slice(0, 512) } : {};
+}
+
+export function decodeTokenClaims(token: string): { userId?: string; iat?: number; exp?: number; auth_time?: number; sid?: string; clientId?: string } {
   try {
     const segment = token.split('.')[1] ?? '';
     if (!segment) return {};
@@ -72,6 +82,7 @@ export function decodeTokenClaims(token: string): { userId?: string; iat?: numbe
       exp: num(claims.exp),
       auth_time: num(claims.auth_time),
       ...(typeof claims.sid === 'string' && claims.sid ? { sid: claims.sid } : {}),
+      ...clientIdOf(claims),
     };
   } catch {
     return {};
@@ -104,11 +115,12 @@ export async function isTokenRevoked(kv: RevocationKv | undefined, token: TokenT
   if (!kv || (!token.userId && !token.sid && !token.token)) return false;
   try {
     const sessionKey = token.sid ? `s:${token.sid}` : token.token ? await tokenHashKey(token.token) : null;
-    const [user, session] = await Promise.all([
+    const [user, session, client] = await Promise.all([
       token.userId ? lookup(kv, `u:${token.userId}`, now) : null,
       sessionKey ? lookup(kv, sessionKey, now) : null,
+      token.userId && token.clientId ? lookup(kv, `c:${token.userId}:${token.clientId}`, now) : null,
     ]);
-    return isRevoked(user, token) || isRevoked(session, token);
+    return isRevoked(user, token) || isRevoked(session, token) || isRevoked(client, token);
   } catch (error) {
     console.warn('[revocation] Revocation list unavailable; allowing the token', String(error));
     return false;
@@ -188,6 +200,7 @@ export async function isAdminTokenRevoked(
     {
       userId: userId || claims.userId || '',
       sid: claims.sid,
+      clientId: claims.clientId,
       authTime: claims.auth_time,
       iat: claims.iat,
       token: accessToken,

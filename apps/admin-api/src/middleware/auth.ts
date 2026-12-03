@@ -215,7 +215,7 @@ async function validateJWTWithSignature(token: string, env?: any, route?: string
       }
 
       // Signed out everywhere / account deleted / suspended / single sign-out (#437, #762)
-      if (await isTokenRevoked(env.TOKEN_REVOCATIONS, { userId, sid: claims.sid, authTime: claims.auth_time, iat: claims.iat, token })) {
+      if (await isTokenRevoked(env.TOKEN_REVOCATIONS, { userId, sid: claims.sid, authTime: claims.auth_time, iat: claims.iat, token, clientId: claims.clientId })) {
         logger.debug('Rejected a revoked token', { userId });
         return null;
       }

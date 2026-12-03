@@ -8,6 +8,7 @@
  *   account deletion, password reset, suspension, admin force logout)
  * - `s:<sid>`    → same layout (Auth: one signed-out device / terminated session #442;
  *   web/admin-web: single sign-out #762)
+ * - `c:<usr_id>:<client_id>` → same layout (Auth: the user disconnected one app or agent, AUN-AGENTS)
  * - `t:<sha256>` → same layout (fallback only when a signed-out token has no `sid` claim)
  *
  * A token is revoked when its sign-in (`auth_time`, else `iat`) is before the `before`
@@ -34,6 +35,8 @@ export interface TokenTimes {
 	userId: string;
 	/** The token's sign-in (`sid` claim), when it has one. */
 	sid?: string;
+	/** The app the token was issued to (`client_id`, or `act.client_id` of an exchanged token): checked under `c:<userId>:<clientId>`. */
+	clientId?: string;
 	authTime?: number;
 	iat?: number;
 	/** Raw verified JWT, checked under `t:<sha256>` only when `sid` is absent. */
@@ -86,11 +89,12 @@ export async function isTokenRevoked(kv: RevocationKv | undefined, token: TokenT
 		// The user's entry (everywhere) and this sign-in's entry (one device), read together.
 		// Only fall back to `t:<hash>` when the token carries no `sid` claim.
 		const sessionKey = token.sid ? `s:${token.sid}` : token.token ? await tokenHashKey(token.token) : null;
-		const [user, session] = await Promise.all([
+		const [user, session, client] = await Promise.all([
 			token.userId ? lookup(kv, `u:${token.userId}`, now) : null,
 			sessionKey ? lookup(kv, sessionKey, now) : null,
+			token.userId && token.clientId ? lookup(kv, `c:${token.userId}:${token.clientId}`, now) : null,
 		]);
-		return isRevoked(user, token) || isRevoked(session, token);
+		return isRevoked(user, token) || isRevoked(session, token) || isRevoked(client, token);
 	} catch (error) {
 		console.warn('[revocation] Revocation list unavailable; allowing the token', String(error));
 		return false;
@@ -122,8 +126,16 @@ export function isLegacyLongLivedToken(claims: { iat?: number; exp?: number }): 
 	return exp - iat > MAX_ACCESS_TOKEN_LIFETIME_S + ACCESS_TOKEN_LIFETIME_SLACK_S && iat < LEGACY_TOKEN_ISSUED_BEFORE_S;
 }
 
+
+/** The app a token was issued to: `client_id`, else the original client of an exchanged token (`act.client_id`). */
+export function clientIdOf(claims: Record<string, unknown>): { clientId?: string } {
+	const act = claims.act && typeof claims.act === 'object' ? (claims.act as Record<string, unknown>) : undefined;
+	const id = typeof claims.client_id === 'string' && claims.client_id ? claims.client_id : typeof act?.client_id === 'string' && act.client_id ? act.client_id : undefined;
+	return id ? { clientId: id.slice(0, 512) } : {};
+}
+
 /** Claims of a JWT that was already verified (no signature check here). */
-export function decodeVerifiedClaims(token: string): { iat?: number; exp?: number; auth_time?: number; sid?: string } {
+export function decodeVerifiedClaims(token: string): { iat?: number; exp?: number; auth_time?: number; sid?: string; clientId?: string } {
 	try {
 		const segment = token.split('.')[1] ?? '';
 		const b64 = segment.replace(/-/g, '+').replace(/_/g, '/');
@@ -134,6 +146,7 @@ export function decodeVerifiedClaims(token: string): { iat?: number; exp?: numbe
 			exp: num(claims.exp),
 			auth_time: num(claims.auth_time),
 			...(typeof claims.sid === 'string' && claims.sid ? { sid: claims.sid } : {}),
+			...clientIdOf(claims),
 		};
 	} catch {
 		return {};

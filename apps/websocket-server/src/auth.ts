@@ -14,7 +14,7 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import { logger } from './lib/logger';
 import { audienceMode, checkAudience, isAdminLiveChannel } from '@al-ummah/shared-types';
-import { isLegacyLongLivedToken, isTokenRevoked } from './token-revocation';
+import { clientIdOf, isLegacyLongLivedToken, isTokenRevoked } from './token-revocation';
 
 /** Identity established for a connection. */
 export interface AuthPayload {
@@ -30,6 +30,8 @@ export interface AuthPayload {
   /** Sign-in session id and time (used to re-check revocations on ticket redemption). */
   sid?: string;
   authTime?: number;
+  /** The app the token was issued to (`client_id`): its per-client revocation `c:` applies. */
+  clientId?: string;
 }
 
 /** The subset of Env that authentication reads. */
@@ -170,7 +172,8 @@ async function verifySignedToken(
     // Signed out everywhere / account deleted / suspended / this device signed out since this sign-in
     const authTime = typeof payload.auth_time === 'number' ? payload.auth_time : undefined;
     const sid = typeof payload.sid === 'string' && payload.sid ? payload.sid : undefined;
-    if (await isTokenRevoked(revocations, { userId, sid, authTime, iat: payload.iat, token }, deps.now !== undefined ? deps.now * 1000 : undefined)) {
+    const { clientId } = clientIdOf(payload as Record<string, unknown>);
+    if (await isTokenRevoked(revocations, { userId, sid, authTime, iat: payload.iat, token, clientId }, deps.now !== undefined ? deps.now * 1000 : undefined)) {
       logger.warn('WebSocket token rejected: sign-in revoked');
       return null;
     }
@@ -186,6 +189,7 @@ async function verifySignedToken(
       roles: rolesOf(payload.properties?.roles),
       ...(sid ? { sid } : {}),
       ...(authTime !== undefined ? { authTime } : {}),
+      ...(clientId ? { clientId } : {}),
     };
   } catch (error) {
     const e = error as { code?: string; message?: string };

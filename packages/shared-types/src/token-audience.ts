@@ -176,6 +176,23 @@ export interface AudienceVerdict {
 }
 
 /**
+ * Agent access (wiki AUN-AGENTS §3.2, §4.2): Auth mints tokens for third-party clients (OAuth Client ID
+ * Metadata Documents, whose client ids are URLs) and tokens for a resource (RFC 8707, `aud` = the
+ * resource URL). Such a token is never a first-party session: a service takes it only for a resource
+ * it serves, with scope checks, and refuses every other URL audience in EVERY AUD_MODE, `off` included.
+ * The MCP gateway's own audience (`https://mcp.<env>alummahnow.net/mcp`) is refused everywhere: the
+ * gateway exchanges it (RFC 8693) for an `aud` = videos API token before calling the API.
+ */
+export function isUrlAudience(aud: string): boolean {
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(aud);
+}
+
+/** The MCP gateway's resource (any environment): never accepted by a resource server. */
+export function isMcpAudience(aud: string): boolean {
+  return /^https:\/\/mcp\.(?:qa\.|stage\.)?alummahnow\.net\/mcp\/?$/i.test(aud);
+}
+
+/**
  * Checks a verified token's `aud` against the service's clients. Call it only after the signature,
  * issuer and expiry were verified.
  */
@@ -186,8 +203,25 @@ export function checkAudience(input: {
   mode: AudienceMode;
   route?: string;
 }): AudienceVerdict {
-  if (input.mode === 'off') return { ok: true, mismatch: false };
   const auds = Array.isArray(input.aud) ? input.aud.filter((a): a is string => typeof a === 'string') : typeof input.aud === 'string' ? [input.aud] : [];
+  // A third-party or resource token (URL audience) is refused in every mode (isUrlAudience)
+  const urlAud = auds.find(isUrlAudience);
+  if (urlAud) {
+    return {
+      ok: false,
+      mismatch: true,
+      log: {
+        event: 'aud_mismatch',
+        service: input.service,
+        mode: input.mode,
+        clientId: urlAud.slice(0, 64),
+        client: isMcpAudience(urlAud) ? 'mcp-gateway' : 'url-audience',
+        issuer: input.issuer ?? null,
+        route: input.route?.slice(0, 200),
+      },
+    };
+  }
+  if (input.mode === 'off') return { ok: true, mismatch: false };
   const allowed = [...allowedClientIds(input.service, input.issuer), ...routeClientIds(input.service, input.route, input.issuer)];
   if (auds.some((a) => allowed.includes(a))) return { ok: true, mismatch: false };
   const clientId = auds[0] ?? null;

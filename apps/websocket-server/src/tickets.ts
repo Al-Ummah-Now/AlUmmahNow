@@ -28,6 +28,8 @@ export interface TicketClaims {
   sid?: string;
   authTime?: number;
   iat?: number;
+  /** The token's app (`client_id`): per-client revocation `c:` applies at redeem. */
+  clientId?: string;
 }
 
 export interface MintedTicket {
@@ -90,6 +92,7 @@ export class TicketStore {
       ...(claims.sid !== undefined ? { sid: claims.sid } : {}),
       ...(claims.authTime !== undefined ? { authTime: claims.authTime } : {}),
       ...(claims.iat !== undefined ? { iat: claims.iat } : {}),
+      ...(claims.clientId !== undefined ? { clientId: claims.clientId } : {}),
       ticketExpiresAt,
     });
     return { ticket, expiresAt: ticketExpiresAt, authExpiresAt: claims.authExpiresAt };
@@ -115,6 +118,7 @@ export class TicketStore {
       ...(entry.sid !== undefined ? { sid: entry.sid } : {}),
       ...(entry.authTime !== undefined ? { authTime: entry.authTime } : {}),
       ...(entry.iat !== undefined ? { iat: entry.iat } : {}),
+      ...(entry.clientId !== undefined ? { clientId: entry.clientId } : {}),
     };
   }
 
