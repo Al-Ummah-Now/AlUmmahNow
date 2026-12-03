@@ -1,3 +1,4 @@
+import type { LakeBucket } from './lake/bucket';
 import type { PushSenderEnv } from './push/provider';
 
 // Import shared types from @al-ummah/shared-types
@@ -89,6 +90,11 @@ export interface QueueEnvironment extends PushSenderEnv {
     send: (message: AlUmmahMessage) => Promise<void>;
   };
   MESSAGES_BUCKET: R2Bucket;
+  /**
+   * Analytics lake (wiki AUN-ANALYTICS-LAKE): raw analytics events as gzip NDJSON, plus the daily
+   * viewer keys. Bucket al-ummah-now-analytics-lake[-env] (ensure-resources). Unbound = lake off.
+   */
+  ANALYTICS_LAKE?: LakeBucket;
   /**
    * Which queue messages are archived to MESSAGES_BUCKET: "all" (default), "client-analytics"
    * (only ClientAnalyticsEvent, whose archive is its only store) or "off". Nothing reads the

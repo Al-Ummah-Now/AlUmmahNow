@@ -48,6 +48,8 @@ export const PLACEHOLDER_SECRET_VALUE = 'unset';
 const SOURCEMAP_DAYS: Partial<Record<ResourceEnv, number>> = { qa: 14, stage: 30 };
 /** Days diagnostic log bundles are kept in R2, across every environment. */
 const DIAGNOSTICS_DAYS = 30;
+/** Days raw analytics lake events are kept (wiki AUN-ANALYTICS-LAKE, design T9: 13 months). */
+export const ANALYTICS_LAKE_DAYS = 395;
 export const EXPIRY_RULE_ID = 'al-ummah-expire';
 
 /** The production Turnstile widget "al-ummah-now-production" (docs/features/bot-protection.md). */
@@ -85,10 +87,12 @@ export function resourcesFor(env: ResourceEnv): Resources {
 		// (public, behind the R2 custom domain) and private/unlisted ones (no public access; the media Worker serves them)
 		// CSAM evidence (docs/specs/CSAM-RESPONSE.md §4): private, never public, no lifecycle rule
 		// Diagnostic log bundles (apps/admin-api lib/error-diagnostics.ts): private, 30-day expiry in every env
-		buckets: [`al-ummah-now-sourcemaps${s}`, `al-ummah-now-diagnostics${s}`, `al-ummah-now-media${s}`, `al-ummah-now-media-private${s}`, `al-ummah-now-media-originals${s}`, `al-ummah-now-csam-evidence${s}`],
+		// Analytics lake (apps/processor src/lake, wiki AUN-ANALYTICS-LAKE): private, raw events kept 395 days
+		buckets: [`al-ummah-now-sourcemaps${s}`, `al-ummah-now-diagnostics${s}`, `al-ummah-now-media${s}`, `al-ummah-now-media-private${s}`, `al-ummah-now-media-originals${s}`, `al-ummah-now-csam-evidence${s}`, `al-ummah-now-analytics-lake${s}`],
 		expireAfterDays: {
 			...(SOURCEMAP_DAYS[env] ? { [`al-ummah-now-sourcemaps${s}`]: SOURCEMAP_DAYS[env]! } : {}),
 			[`al-ummah-now-diagnostics${s}`]: DIAGNOSTICS_DAYS,
+			[`al-ummah-now-analytics-lake${s}`]: ANALYTICS_LAKE_DAYS,
 		},
 		// Move from YouTube: the Google OAuth client secret (api-videos GOOGLE_OAUTH_CLIENT_SECRET, docs/features/youtube-import.md)
 		// Platform settings → Credentials: the Cloudflare token manager (admin-api CF_TOKEN_MANAGER), one for every env
