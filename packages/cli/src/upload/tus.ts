@@ -52,7 +52,7 @@ export async function localFile(path: string): Promise<LocalFile> {
 	return { path, name: basename(path), size: info.size, lastModified: Math.floor(info.mtimeMs), type };
 }
 
-async function readRange(path: string, start: number, length: number): Promise<Buffer> {
+export async function readRange(path: string, start: number, length: number): Promise<Buffer> {
 	const handle = await open(path, 'r');
 	try {
 		const buffer = Buffer.alloc(length);

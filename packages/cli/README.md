@@ -71,6 +71,14 @@ aun videos batch-upload part1.mp4 part2.mp4 part3.mp4
 aun videos pull https://example.com/talk.mp4 --title "Friday talk"
 aun videos status <videoId>
 aun videos thumbnail <videoId> cover.jpg
+aun videos list --status drafts
+aun videos update <videoId> --title-ar "عنوان" --tags tafsir,seerah
+aun videos chapters set <videoId> --file chapters.txt      # "0:00 Opening" per line
+aun videos audio add <videoId> dub-en.mp3 --language en
+aun videos schedule <videoId> --at 2026-12-10T09:00:00+03:00
+aun videos bulk update --ids v1,v2 --add-tags ramadan
+aun videos delete <videoId>                                # to Trash, 30 days to restore
+aun notes export --out notes.md
 aun channels members invite --role editor --handle @someone
 ```
 
@@ -79,6 +87,13 @@ aun channels members invite --role editor --handle @someone
   API hands back the unfinished upload; `aun` continues from the offset the server holds (TUS
   through `POST /api/videos/tus`, chunks of the size the API grants).
 - **A visibility left out follows the channel's upload defaults** (AGT-D7).
+- **Publishing is confirmed**: making a video public (`update --visibility public`, `publish`,
+  `bulk update --visibility public`), moving several videos to Trash and deleting all notes ask
+  first. Moving one video to Trash doesn't (30 days to restore); there is no permanent delete.
+- **Sign-in scopes**: the default sign-in can read, upload and edit. Publishing, scheduling and
+  Trash need `videos:publish` / `videos:delete`; a command that needs more says how to sign in
+  with it (`aun auth login --scope "…"`).
+- **Audio tracks** upload in 10 MB chunks and continue from what the API already holds.
 - **Changes to a team, an invitation or ownership are confirmed**: type `yes` at the prompt, or pass
   `--yes`. Without a terminal and without `--yes`, `aun` exits 2 and changes nothing. Nobody is made
   owner except through `aun channels transfer offer`, which also needs the channel handle typed.

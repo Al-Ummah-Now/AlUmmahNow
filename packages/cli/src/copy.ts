@@ -75,6 +75,32 @@ const EN = {
 	status_ready: 'ready',
 	status_failed: 'failed',
 	status_deleted: 'deleted',
+	col_visibility: 'Visibility',
+	col_chapters: 'Chapters',
+	col_purge: 'Removed for good on',
+	col_video: 'Video',
+	col_at: 'At',
+	col_note: 'Note',
+	more_with_cursor: 'More: add --cursor {cursor}',
+	video_updated: 'Video {id} updated.',
+	no_chapters: 'No chapters.',
+	chapters_bad_line: 'Cannot read line {line} of {file}. Write one chapter per line: 0:00 Title',
+	chapters_need_end: 'The video’s length is not known yet. Give where the last chapter ends with --end <time>.',
+	chapters_set: 'Set {count} chapters on video {id}.',
+	audio_added: 'Audio track {id} added. It is processing.',
+	published: 'Video {id} is published (pre-publication review still applies).',
+	scheduled: 'Video {id} is scheduled for {at}.',
+	schedule_cancelled: 'The schedule for video {id} is cancelled.',
+	premiere_set: 'Video {id} premieres at {at}.',
+	bulk_result: 'Changed {ok} of {total} videos.',
+	bulk_undo_hint: 'To undo: aun videos bulk undo --operation {op} --ids {ids}',
+	trashed: 'Video {id} is in Trash. Restore it within 30 days with: aun videos restore {id}',
+	trashed_many: '{count} videos are in Trash. They can be restored for 30 days.',
+	restored: 'Video {id} is restored.',
+	appeal_sent: 'Your appeal for video {id} was sent to the reviewers.',
+	resubmitted: 'Video {id} was sent for review again.',
+	notes_exported: 'Notes saved to {file}.',
+	scope_hint: 'Your sign-in doesn’t allow this. Sign in again and allow it: aun auth login{flags} --scope "{scopes}"',
 	help: `aun: Al Ummah Now Studio from your terminal or an AI agent.
 
 Sign-in
@@ -108,6 +134,30 @@ Videos
   aun videos pull <https-url> --title <t> [same options]
   aun videos status <videoId> [--resume]
   aun videos thumbnail <videoId> <image file or https URL>
+  aun videos list [--status <s>] [--search <t>] [--type all|videos|shorts] [--sort <s>] [--limit <n>] [--cursor <c>]
+  aun videos list --summary | --trash
+  aun videos get <videoId> [--chapters] [--recitation] [--schedule]
+  aun videos update <videoId> [--title <t>] [--title-en <t>] [--title-ar <t>] [--description <t>] [--visibility <v>]
+                    [--category <c>|none] [--tags <a,b>] [--language en|ar|ur|fr] [--comments on|held|off]
+                    [--format short|video|auto] [--reciter-en <t>] [--reciter-ar <t>] [--riwayah <t>] [--no-reciter]
+  aun videos chapters get <videoId> | set <videoId> --file <chapters.txt> [--end <time>]
+  aun videos audio list|detect <videoId>
+  aun videos audio add <videoId> (<audio file> | --stream <n>) --language <l> [--kind dub|commentary|description|original]
+  aun videos audio upload <videoId> <trackId> <audio file> | update|retry|delete <videoId> <trackId>
+  aun videos publish <videoId>
+  aun videos schedule <videoId> --at <ISO time> [--timezone <zone>] [--notify] | <videoId> --cancel | list
+  aun videos premiere <videoId> --at <ISO time> [--title <t>] [--event jumuah|taraweeh|conference|halqa] [--no-chat]
+  aun videos bulk update --ids <a,b> [--visibility <v>] [--category <c>] [--add-tags <a,b>] [--remove-tags <a,b>]
+  aun videos bulk undo --operation <id> --ids <a,b> | schedule --ids <a,b> --start-at <ISO time> [--interval <minutes>]
+  aun videos bulk delete --ids <a,b> | restore --ids <a,b>
+  aun videos delete <videoId>          to Trash; restore within 30 days
+  aun videos restore <videoId>
+  aun videos reprocess <videoId> | --all-failed
+  aun videos review appeal <videoId> --message <why> | resubmit <videoId>
+
+Notes
+  aun notes list [--video <id>] | add <videoId> --at <time> --text <t> | update <noteId> --at <time> --text <t>
+  aun notes delete <noteId> | delete-all [--video <id>] | export [--video <id>] [--out <file.md>]
 
 Agents
   aun mcp                  stdio MCP server for agents, bridged to the agent connector
@@ -195,6 +245,32 @@ const AR: Record<CopyKey, string> = {
 	status_ready: 'جاهز',
 	status_failed: 'أخفق',
 	status_deleted: 'محذوف',
+	col_visibility: 'الظهور',
+	col_chapters: 'الفصول',
+	col_purge: 'يُحذف نهائيًا في',
+	col_video: 'المرئي',
+	col_at: 'عند',
+	col_note: 'الملاحظة',
+	more_with_cursor: 'للمزيد: أضف --cursor {cursor}',
+	video_updated: 'عُدّل المرئي {id}.',
+	no_chapters: 'لا توجد فصول.',
+	chapters_bad_line: 'تعذّرت قراءة السطر {line} من {file}. اكتب فصلًا واحدًا في كل سطر: 0:00 العنوان',
+	chapters_need_end: 'مدة المرئي غير معروفة بعد. حدّد نهاية الفصل الأخير بالخيار --end <الوقت>.',
+	chapters_set: 'عُيّن {count} من الفصول للمرئي {id}.',
+	audio_added: 'أُضيف المسار الصوتي {id}، وهو قيد المعالجة.',
+	published: 'نُشر المرئي {id} (تظل المراجعة قبل النشر سارية).',
+	scheduled: 'جُدول نشر المرئي {id} في {at}.',
+	schedule_cancelled: 'أُلغيت جدولة المرئي {id}.',
+	premiere_set: 'يُعرض المرئي {id} لأول مرة في {at}.',
+	bulk_result: 'تغيّر {ok} من {total} من المرئيات.',
+	bulk_undo_hint: 'للتراجع: aun videos bulk undo --operation {op} --ids {ids}',
+	trashed: 'المرئي {id} في سلة المهملات. استعده خلال ٣٠ يومًا بالأمر: aun videos restore {id}',
+	trashed_many: '{count} من المرئيات في سلة المهملات، ويمكن استعادتها خلال ٣٠ يومًا.',
+	restored: 'استُعيد المرئي {id}.',
+	appeal_sent: 'أُرسل اعتراضك على المرئي {id} إلى المراجعين.',
+	resubmitted: 'أُرسل المرئي {id} للمراجعة مرة أخرى.',
+	notes_exported: 'حُفظت الملاحظات في {file}.',
+	scope_hint: 'تسجيل دخولك لا يسمح بهذا. سجّل الدخول مرة أخرى واسمح به: aun auth login{flags} --scope "{scopes}"',
 	help: `aun: استوديو الأمة الآن من الطرفية أو من وكيل ذكاء اصطناعي.
 
 تسجيل الدخول
@@ -228,6 +304,30 @@ const AR: Record<CopyKey, string> = {
   aun videos pull <رابط-https> --title <نص> [الخيارات نفسها]
   aun videos status <معرّف-المرئي> [--resume]
   aun videos thumbnail <معرّف-المرئي> <ملف صورة أو رابط https>
+  aun videos list [--status <الحالة>] [--search <نص>] [--type all|videos|shorts] [--sort <الترتيب>] [--limit <العدد>] [--cursor <المؤشر>]
+  aun videos list --summary | --trash
+  aun videos get <معرّف-المرئي> [--chapters] [--recitation] [--schedule]
+  aun videos update <معرّف-المرئي> [--title <نص>] [--title-en <نص>] [--title-ar <نص>] [--description <نص>] [--visibility <الظهور>]
+                    [--category <الفئة>|none] [--tags <أ,ب>] [--language en|ar|ur|fr] [--comments on|held|off]
+                    [--format short|video|auto] [--reciter-en <نص>] [--reciter-ar <نص>] [--riwayah <نص>] [--no-reciter]
+  aun videos chapters get <معرّف-المرئي> | set <معرّف-المرئي> --file <chapters.txt> [--end <الوقت>]
+  aun videos audio list|detect <معرّف-المرئي>
+  aun videos audio add <معرّف-المرئي> (<ملف صوتي> | --stream <الرقم>) --language <اللغة> [--kind dub|commentary|description|original]
+  aun videos audio upload <معرّف-المرئي> <معرّف-المسار> <ملف صوتي> | update|retry|delete <معرّف-المرئي> <معرّف-المسار>
+  aun videos publish <معرّف-المرئي>
+  aun videos schedule <معرّف-المرئي> --at <وقت ISO> [--timezone <المنطقة>] [--notify] | <معرّف-المرئي> --cancel | list
+  aun videos premiere <معرّف-المرئي> --at <وقت ISO> [--title <نص>] [--event jumuah|taraweeh|conference|halqa] [--no-chat]
+  aun videos bulk update --ids <أ,ب> [--visibility <الظهور>] [--category <الفئة>] [--add-tags <أ,ب>] [--remove-tags <أ,ب>]
+  aun videos bulk undo --operation <المعرّف> --ids <أ,ب> | schedule --ids <أ,ب> --start-at <وقت ISO> [--interval <دقائق>]
+  aun videos bulk delete --ids <أ,ب> | restore --ids <أ,ب>
+  aun videos delete <معرّف-المرئي>          إلى سلة المهملات، ويمكن استعادته خلال ٣٠ يومًا
+  aun videos restore <معرّف-المرئي>
+  aun videos reprocess <معرّف-المرئي> | --all-failed
+  aun videos review appeal <معرّف-المرئي> --message <السبب> | resubmit <معرّف-المرئي>
+
+الملاحظات
+  aun notes list [--video <المعرّف>] | add <معرّف-المرئي> --at <الوقت> --text <نص> | update <معرّف-الملاحظة> --at <الوقت> --text <نص>
+  aun notes delete <معرّف-الملاحظة> | delete-all [--video <المعرّف>] | export [--video <المعرّف>] [--out <file.md>]
 
 الوكلاء
   aun mcp                  خادم MCP عبر الإدخال والإخراج القياسيين للوكلاء، موصول بموصّل الوكلاء
