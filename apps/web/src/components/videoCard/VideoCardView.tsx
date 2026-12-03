@@ -1,0 +1,76 @@
+"use client";
+
+import React from "react";
+import Link from "@/components/common/AppLink";
+import VideoThumbnail, { type ImageLoading } from "@/components/VideoThumbnail";
+import { ProcessingBadge } from "./ProcessingBadge";
+import { VideoObject, getLocalizedValue } from "@al-ummah/shared-types";
+import { removeUnwantedChars } from "@/lib/utility";
+import { VideoCardMenu } from "@/components/library/VideoCardMenu";
+import { channelLabel } from "@/lib/channel-name";
+import { VideoDate, ViewCount } from "@/components/VideoDate";
+import { metaSeparator } from "@/lib/i18n/meta-separator";
+import type { MetaLang } from "@/lib/format/videoMeta";
+
+export type VideoCardProps = VideoObject & { imageLoading?: ImageLoading };
+
+interface VideoCardViewProps {
+    video: VideoObject;
+    imageLoading?: ImageLoading;
+    href: string;
+    locale: MetaLang;
+    dir?: "rtl" | "ltr";
+}
+
+/**
+ * Shared video card layout for LTR and RTL views: keeps the card's link on the
+ * thumbnail + metadata while placing the overflow menu outside the anchor,
+ * top-aligned with the info block's first line at the inline end.
+ */
+export function VideoCardView({ video, imageLoading, href, locale, dir }: VideoCardViewProps) {
+    const title = getLocalizedValue(video.titleLocalized, video.title, locale);
+    const cleanTitle = removeUnwantedChars(title);
+
+    // A real link (not an onClick redirect) so cards are keyboard focusable,
+    // can be opened in a new tab and are announced as links
+    return (
+        <div className="video-card-wrap relative" dir={dir}>
+            <Link
+                href={href}
+                data-testid="video-card"
+                data-video-id={video.id}
+                className="video-card cursor-pointer bg-[var(--fanous-color-surface)] text-[var(--fanous-color-text-primary)] flex flex-col rounded-lg shadow-md overflow-hidden"
+                dir={dir}
+            >
+                {/* Thumbnail (always :first-child of .video-card; ProcessingBadge sits inside it) */}
+                <VideoThumbnail
+                    src={video.thumbnailUrl}
+                    alt={title.replace(/⧸/g, ".")}
+                    className="h-48"
+                    videoWidth={video.width}
+                    videoHeight={video.height}
+                    loading={imageLoading}
+                >
+                    <ProcessingBadge uploadStatus={video.uploadStatus} />
+                </VideoThumbnail>
+
+                {/* Video Details */}
+                <div className="p-4 pe-12">
+                    <h3 dir="auto" className="text-lg truncate font-[Tahoma]">
+                        {cleanTitle}
+                    </h3>
+                    <p className="text-sm truncate">{channelLabel(video, locale)}</p>
+                    <p className="text-sm">
+                        <ViewCount count={video.views} lang={locale} />{metaSeparator(locale)}<VideoDate video={video} lang={locale} />
+                    </p>
+                </div>
+            </Link>
+            {/* Outside the link: interactive controls must not be nested in an anchor */}
+            <VideoCardMenu
+                videoId={video.id}
+                title={cleanTitle}
+                className="video-card-menu absolute end-1.5 top-[calc(var(--vc-thumb-h,12rem)+10px)] z-10"
+            />
+        </div>
+    );
+}

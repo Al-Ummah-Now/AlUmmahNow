@@ -167,8 +167,6 @@
   "apps/web/src/components/video/ShareDialog.tsx": 20,
   "apps/web/src/components/video/VideoPlayerTest.tsx": 2,
   "apps/web/src/components/video/WatchPageContent.tsx": 5,
-  "apps/web/src/components/videoCard/index.tsx": 4,
-  "apps/web/src/components/videoCard/rtl/index.tsx": 4,
   "apps/web/src/components/videoEdit/ChapterEditor.tsx": 56,
   "apps/web/src/components/videoEdit/ChapterUpload.tsx": 70,
   "apps/web/src/components/videoEdit/ScheduleSection.tsx": 58,
