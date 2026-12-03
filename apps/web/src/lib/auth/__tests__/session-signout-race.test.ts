@@ -60,7 +60,8 @@ jest.mock('../token-revocation', () => {
 });
 
 import { SessionManager, type SessionData } from '../session-manager';
-import { readSessionValue } from '../session-cookie';
+import { isSessionCookieName, readSessionValue, writeSessionValue } from '../session-cookie';
+import { webTokenRevocationStatus } from '../token-revocation';
 import { __resetTokenRefreshStateForTests, rememberRotation } from '../token-refresh';
 import { MINUTE, jwt } from './token-fixtures';
 
@@ -89,6 +90,12 @@ async function request<T>(work: () => Promise<T>): Promise<T> {
 function browserSession(): SessionData | null {
   const value = readSessionValue({ get: (name: string) => (browser.has(name) ? { value: browser.get(name) as string } : undefined) });
   return value ? (JSON.parse(value) as SessionData) : null;
+}
+
+/** Replaces the browser's session cookies with `data` (e.g. state another request saved). */
+function storeBrowserSession(data: SessionData) {
+  const present = [...browser.keys()].filter(isSessionCookieName);
+  writeSessionValue({ set: (n: string, v: string) => browser.set(n, v), delete: (n: string) => browser.delete(n) }, JSON.stringify(data), present, false);
 }
 
 async function signIn(userId: string, accessToken: string, refreshToken: string) {
@@ -314,5 +321,64 @@ describe('the 401 retry for an account that is not active', () => {
     unknownUsers.add('uA');
     const staleA = jwt('uA', Date.now() - 60_000, 15 * MINUTE);
     expect(await request(() => SessionManager.refreshAfterUnauthorized('uA', staleA))).toBe(browserSession()!.accounts.uA.accessToken);
+  });
+});
+
+describe('signing in again while the cookie still holds the old pair', () => {
+  it('the new sign-in wins over an old pair with the same iat and a later expiry', async () => {
+    const iat = Date.now();
+    const oldA = jwt('uA', iat, 30 * MINUTE, 'old');
+    const newA = jwt('uA', iat, 15 * MINUTE, 'new');
+    await signIn('uA', oldA, 'rA-old');
+
+    await signIn('uA', newA, 'rA-new');
+
+    expect(browserSession()!.accounts.uA.accessToken).toBe(newA);
+    expect(browserSession()!.accounts.uA.refreshToken).toBe('rA-new');
+  });
+
+  it('the old pair signed out between the read and the write does not drop the new sign-in', async () => {
+    const iat = Date.now();
+    const oldA = jwt('uA', iat, 30 * MINUTE, 'old');
+    const newA = jwt('uA', iat, 15 * MINUTE, 'new');
+    await signIn('uA', oldA, 'rA-old');
+    revokedTokens.add(oldA);
+    // The sign-in's read still sees the old pair live; its write sees it revoked
+    (webTokenRevocationStatus as jest.Mock).mockImplementationOnce(async () => 'live');
+
+    await signIn('uA', newA, 'rA-new');
+
+    const stored = browserSession()!;
+    expect(stored.accounts.uA?.accessToken).toBe(newA);
+    expect(stored.activeUserId).toBe('uA');
+    expect((await request(() => SessionManager.getActiveSession()))?.userId).toBe('uA');
+  });
+});
+
+describe('the active account is signed out and the next one waits for a new sign-in', () => {
+  it('falls back to a usable account, not one marked needsSignIn', async () => {
+    await signIn('uB', jwt('uB', Date.now(), 15 * MINUTE), 'rB');
+    await signIn('uC', jwt('uC', Date.now(), 15 * MINUTE), 'rC');
+    await signIn('uA', jwt('uA', Date.now(), 15 * MINUTE), 'rA');
+    const saved = browserSession()!;
+    saved.accounts.uB.needsSignIn = true;
+    storeBrowserSession(saved);
+    revokedUsers.add('uA');
+
+    expect((await request(() => SessionManager.getActiveSession()))?.userId).toBe('uC');
+    expect(browserSession()!.activeUserId).toBe('uC');
+    expect(Object.keys(browserSession()!.accounts).sort()).toEqual(['uB', 'uC']);
+  });
+
+  it('makes no account active when the only one left needs a new sign-in', async () => {
+    await signInBoth(jwt('uA', Date.now(), 15 * MINUTE));
+    const saved = browserSession()!;
+    saved.accounts.uB.needsSignIn = true;
+    storeBrowserSession(saved);
+    revokedUsers.add('uA');
+
+    expect(await request(() => SessionManager.getActiveSession())).toBeNull();
+    expect(browserSession()!.activeUserId).toBe('');
+    expect(Object.keys(browserSession()!.accounts)).toEqual(['uB']);
   });
 });
