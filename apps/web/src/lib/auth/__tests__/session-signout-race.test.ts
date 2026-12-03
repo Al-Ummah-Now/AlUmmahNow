@@ -48,9 +48,11 @@ jest.mock('../revoke-on-sign-out', () => ({
 }));
 // A user whose revocation cannot be read (KV unavailable for their keys)
 const unknownUsers = new Set<string>();
+// Single tokens revoked by hash (a token without a sid: t:<sha256>)
+const revokedTokens = new Set<string>();
 jest.mock('../token-revocation', () => {
-  const status = async (_token: string, userId?: string) =>
-    (revokedUsers.has(userId ?? '') ? 'revoked' : unknownUsers.has(userId ?? '') ? 'unknown' : 'live');
+  const status = async (token: string, userId?: string) =>
+    (revokedUsers.has(userId ?? '') || revokedTokens.has(token) ? 'revoked' : unknownUsers.has(userId ?? '') ? 'unknown' : 'live');
   return {
     webTokenRevocationStatus: jest.fn(status),
     isWebTokenRevoked: jest.fn(async (token: string, userId?: string) => (await status(token, userId)) === 'revoked'),
@@ -59,7 +61,7 @@ jest.mock('../token-revocation', () => {
 
 import { SessionManager, type SessionData } from '../session-manager';
 import { readSessionValue } from '../session-cookie';
-import { __resetTokenRefreshStateForTests } from '../token-refresh';
+import { __resetTokenRefreshStateForTests, rememberRotation } from '../token-refresh';
 import { MINUTE, jwt } from './token-fixtures';
 
 /** Starts a request on the browser's cookies as they are now; respond() hands its Set-Cookies to the browser. */
@@ -106,6 +108,7 @@ beforeEach(() => {
   browser.clear();
   revokedUsers.clear();
   unknownUsers.clear();
+  revokedTokens.clear();
   __resetTokenRefreshStateForTests();
   apiRequestServer.mockReset().mockImplementation(async (opts: { url: string }) =>
     opts.url.endsWith('/api/channels/access') ? { success: true, data: [] } : null);
@@ -221,5 +224,95 @@ describe('the revocation list cannot be read for A (KV outage)', () => {
     const session = await request(() => SessionManager.getActiveSession());
     expect(session?.userId).toBe('uA');
     expect(await request(() => SessionManager.getValidAccessToken('uA'))).toBe(session?.accessToken);
+  });
+});
+
+describe('a sign-out of a token without a sid (revoked by its hash) and a newer token for it', () => {
+  it('a rotation this isolate remembers does not bring the signed-out account back', async () => {
+    const tokenA = jwt('uA', Date.now(), 15 * MINUTE);
+    await signInBoth(tokenA);
+    // Another request here rotated A's tokens; then A signed out, which revoked
+    // the token the browser held (its hash), not the rotated one
+    rememberRotation('uA', 'rA', { accessToken: jwt('uA', Date.now() + 1000, 15 * MINUTE), refreshToken: 'rA2' });
+    revokedTokens.add(tokenA);
+
+    const session = await request(() => SessionManager.getActiveSession());
+    expect(session?.userId).toBe('uB');
+    expect(session?.availableAccounts.map((a) => a.userId)).toEqual(['uB']);
+    expect(await request(() => SessionManager.getValidAccessToken('uA'))).toBeNull();
+    expect(Object.keys(browserSession()!.accounts)).toEqual(['uB']);
+  });
+
+  it('a refresh that answers after the old token was revoked does not keep the account', async () => {
+    const staleA = jwt('uA', Date.now() - 14 * MINUTE, 15 * MINUTE);
+    await signInBoth(staleA);
+    global.fetch = (async () => {
+      // The sign-out lands while /token is in flight: the old token's hash is revoked
+      revokedTokens.add(staleA);
+      return new Response(JSON.stringify({ access_token: jwt('uA', Date.now(), 15 * MINUTE), refresh_token: 'rA2', expires_in: 900 }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    expect(await request(() => SessionManager.ensureFreshActiveSession())).toBeNull();
+    expect(Object.keys(browserSession()!.accounts)).toEqual(['uB']);
+    expect(await request(() => SessionManager.getValidAccessToken('uA'))).toBeNull();
+  });
+
+  it('a 401 retry never returns a newer token when the refused one was revoked', async () => {
+    const staleA = jwt('uA', Date.now() - 1000, 15 * MINUTE);
+    await signInBoth(jwt('uA', Date.now(), 15 * MINUTE));
+    revokedTokens.add(staleA);
+    expect(await request(() => SessionManager.refreshAfterUnauthorized('uA', staleA))).toBeNull();
+  });
+});
+
+describe('the active account is signed out and the other cannot be checked', () => {
+  it('keeps the unchecked account stored but does not make it active', async () => {
+    await signInBoth(jwt('uA', Date.now(), 15 * MINUTE));
+    revokedUsers.add('uA');
+    unknownUsers.add('uB');
+
+    expect(await request(() => SessionManager.getActiveSession())).toBeNull();
+    const stored = browserSession()!;
+    expect(Object.keys(stored.accounts)).toEqual(['uB']);
+    expect(stored.activeUserId).toBe('');
+    expect((await request(() => SessionManager.getAllSessions())).map((a) => [a.userId, a.isActive])).toEqual([['uB', false]]);
+    expect(await request(() => SessionManager.getValidAccessToken('uB'))).toBeNull();
+  });
+
+  it('falls back to a live account, never to the unchecked one before it', async () => {
+    await signIn('uB', jwt('uB', Date.now(), 15 * MINUTE), 'rB');
+    await signIn('uC', jwt('uC', Date.now(), 15 * MINUTE), 'rC');
+    await signIn('uA', jwt('uA', Date.now(), 15 * MINUTE), 'rA');
+    revokedUsers.add('uA');
+    unknownUsers.add('uB');
+
+    expect((await request(() => SessionManager.getActiveSession()))?.userId).toBe('uC');
+    expect(Object.keys(browserSession()!.accounts).sort()).toEqual(['uB', 'uC']);
+    expect(browserSession()!.activeUserId).toBe('uC');
+  });
+});
+
+describe('the 401 retry for an account that is not active', () => {
+  async function retryB() {
+    const staleB = jwt('uB', Date.now() - 60_000, 15 * MINUTE);
+    return request(() => SessionManager.refreshAfterUnauthorized('uB', staleB));
+  }
+
+  it('returns the newer token when it is known live', async () => {
+    await signInBoth(jwt('uA', Date.now(), 15 * MINUTE));
+    expect(await retryB()).toBe(browserSession()!.accounts.uB.accessToken);
+  });
+
+  it('returns no token when its revocation cannot be checked', async () => {
+    await signInBoth(jwt('uA', Date.now(), 15 * MINUTE));
+    unknownUsers.add('uB');
+    expect(await retryB()).toBeNull();
+  });
+
+  it('the active account still gets its retry token through the outage', async () => {
+    await signInBoth(jwt('uA', Date.now(), 15 * MINUTE));
+    unknownUsers.add('uA');
+    const staleA = jwt('uA', Date.now() - 60_000, 15 * MINUTE);
+    expect(await request(() => SessionManager.refreshAfterUnauthorized('uA', staleA))).toBe(browserSession()!.accounts.uA.accessToken);
   });
 });

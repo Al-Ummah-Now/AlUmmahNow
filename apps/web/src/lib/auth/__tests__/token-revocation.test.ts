@@ -327,6 +327,52 @@ describe('web token revocation (#437, #762)', () => {
       expect(written.accounts.uB).toMatchObject({ accessToken: freshB, refreshToken: 'rB2' });
       expect(written.activeUserId).toBe('uB');
     });
+
+    // A token without a sid is revoked by its own hash: a rotation this isolate
+    // already applied (a new token, a new hash) must not hide that sign-out
+    it('a rotation of a sid-less active token does not hide its sign-out (both generations are checked)', async () => {
+      const tokenA = makeJwt({ properties: { id: 'uA' }, auth_time: nowS - 60, iat: nowS - 60, exp: nowS + 840 });
+      const rotatedA = makeJwt({ properties: { id: 'uA' }, auth_time: nowS - 60, iat: nowS - 5, exp: nowS + 895 });
+      const tokenB = makeJwt({ properties: { id: 'uB' }, sid: 'sid_b_gen', auth_time: nowS - 60, iat: nowS - 60, exp: nowS + 840 });
+      rememberRotation('uA', 'rA', { accessToken: rotatedA, refreshToken: 'rA2' }, now);
+      const { kv } = fakeKv({ [await tokenHashKey(tokenA)]: { v: 1, before: nowS, reason: 'single_sign_out' } });
+      const fetchCalls: string[] = [];
+
+      const updated = await refreshSessionCookie(
+        requestFor({ activeUserId: 'uA', activeChannelId: null, accounts: { uA: account('uA', tokenA, 'rA'), uB: account('uB', tokenB, 'rB') } }),
+        {
+          issuer: 'https://auth.example',
+          fetchImpl: (async (u: string | URL | Request) => { fetchCalls.push(String(u)); return new Response('{}'); }) as unknown as typeof fetch,
+          now: () => now,
+          revocationKv: kv,
+        },
+      );
+
+      expect(fetchCalls).toHaveLength(0);
+      expect(updated).toBeNull();
+    });
+
+    it('drops an inactive account whose sid-less read token is revoked even after a cached rotation replaced it', async () => {
+      const tokenA = makeJwt({ properties: { id: 'uA' }, auth_time: nowS - 60, iat: nowS - 60, exp: nowS + 840 });
+      const rotatedA = makeJwt({ properties: { id: 'uA' }, auth_time: nowS - 60, iat: nowS - 5, exp: nowS + 895 });
+      const staleB = makeJwt({ properties: { id: 'uB' }, sid: 'sid_b_gen2', auth_time: nowS - 870, iat: nowS - 870, exp: nowS + 30 });
+      const freshB = makeJwt({ properties: { id: 'uB' }, sid: 'sid_b_gen2', auth_time: nowS - 870, iat: nowS, exp: nowS + 900 });
+      rememberRotation('uA', 'rA', { accessToken: rotatedA, refreshToken: 'rA2' }, now);
+      const { kv } = fakeKv({ [await tokenHashKey(tokenA)]: { v: 1, before: nowS, reason: 'single_sign_out' } });
+
+      const updated = await refreshSessionCookie(
+        requestFor({ activeUserId: 'uB', activeChannelId: null, accounts: { uA: account('uA', tokenA, 'rA'), uB: account('uB', staleB, 'rB') } }),
+        {
+          issuer: 'https://auth.example',
+          fetchImpl: (async () => new Response(JSON.stringify({ access_token: freshB, refresh_token: 'rB2', expires_in: 900 }), { status: 200 })) as unknown as typeof fetch,
+          now: () => now,
+          revocationKv: kv,
+        },
+      );
+
+      expect(updated).not.toBeNull();
+      expect(Object.keys(JSON.parse(updated!).accounts)).toEqual(['uB']);
+    });
   });
 
   it('skips KV put and defers revocation to /token/revoke/defer ONLY when X-Error-Expected: maintenance is set, while bare 503 still writes KV', async () => {

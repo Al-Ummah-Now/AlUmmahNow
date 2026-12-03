@@ -191,13 +191,27 @@ export async function revokeVerifiedAccessToken(
 
 /** Reads the Worker's TOKEN_REVOCATIONS KV binding when running on Cloudflare; undefined in dev/tests. */
 export async function getRevocationKv(): Promise<RevocationKv | undefined> {
+  return (await resolveRevocationKv()).kv;
+}
+
+/**
+ * The TOKEN_REVOCATIONS binding, and whether it is unavailable rather than
+ * intentionally absent. No binding in the Worker's env (local dev, tests): not
+ * unavailable, there is nothing to check. The Cloudflare context could not be
+ * read in a production build (every deployed tier and the local stack):
+ * unavailable, so a revocation cannot be ruled out. Outside a production build
+ * (next dev, jest) there is no Cloudflare context to read: absent.
+ */
+export async function resolveRevocationKv(): Promise<{ kv?: RevocationKv; unavailable: boolean }> {
   try {
     const { getCloudflareContext } = await import('@opennextjs/cloudflare');
     const cf = await getCloudflareContext({ async: true });
     const kv = (cf.env as Record<string, unknown> | undefined)?.TOKEN_REVOCATIONS as RevocationKv | undefined;
-    return kv && typeof kv.get === 'function' ? kv : undefined;
-  } catch {
-    return undefined;
+    return kv && typeof kv.get === 'function' ? { kv, unavailable: false } : { unavailable: false };
+  } catch (error) {
+    const unavailable = process.env.NODE_ENV === 'production';
+    if (unavailable) console.warn('[revocation] Cloudflare context unavailable; revocation unknown', String(error));
+    return { unavailable };
   }
 }
 
@@ -217,7 +231,14 @@ export async function webTokenRevocationStatus(
   options: { kv?: RevocationKv | null; now?: number } = {},
 ): Promise<RevocationStatus> {
   if (!accessToken) return 'live';
-  const kv = options.kv === undefined ? await getRevocationKv() : (options.kv ?? undefined);
+  let kv: RevocationKv | undefined;
+  if (options.kv === undefined) {
+    const binding = await resolveRevocationKv();
+    if (binding.unavailable) return 'unknown';
+    kv = binding.kv;
+  } else {
+    kv = options.kv ?? undefined;
+  }
   if (!kv) return 'live';
   const claims = decodeTokenClaims(accessToken);
   return tokenRevocationStatus(

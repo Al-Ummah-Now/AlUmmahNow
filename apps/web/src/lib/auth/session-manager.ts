@@ -51,7 +51,35 @@ import {
   type AccountRefreshResult,
 } from './token-refresh';
 import { revokeTokensOnSignOut } from './revoke-on-sign-out';
-import { isWebTokenRevoked, webTokenRevocationStatus } from './token-revocation';
+import { webTokenRevocationStatus, type RevocationStatus } from './token-revocation';
+
+/**
+ * Every account's access token as this request read it from the cookie,
+ * before any rotation or merge replaced it. A sign-out revokes the token the
+ * browser held (by hash when it has no sid), so a replacement this request got
+ * since must not outlive it: both generations are checked. Kept off the
+ * serialized JSON (a symbol key).
+ */
+const READ_TOKENS = Symbol('readTokens');
+/** Accounts that signed in during this request: their earlier tokens no longer count. */
+const SIGNED_IN = Symbol('signedIn');
+type TrackedSession = SessionData & { [READ_TOKENS]?: Map<string, string>; [SIGNED_IN]?: Set<string> };
+
+function rememberReadTokens(data: SessionData): void {
+  const tracked = data as TrackedSession;
+  tracked[READ_TOKENS] = new Map(
+    Object.entries(data.accounts)
+      .filter(([, account]) => typeof account?.accessToken === 'string' && account.accessToken)
+      .map(([userId, account]) => [userId, account.accessToken]),
+  );
+}
+
+/** Revoked when any generation is revoked; unknown when none is but one could not be checked. */
+function combineStatuses(statuses: RevocationStatus[]): RevocationStatus {
+  if (statuses.includes('revoked')) return 'revoked';
+  if (statuses.includes('unknown')) return 'unknown';
+  return 'live';
+}
 
 
 // Session configuration
@@ -181,6 +209,7 @@ export class SessionManager {
         throw new SyntaxError('Session cookie missing accounts map');
       }
       sessionData = parsed;
+      rememberReadTokens(sessionData);
     } catch (error) {
       logger.warn('[SessionManager] Malformed session cookie', safeErrorMeta(error));
       await reportWebServerError(error, { route: 'auth:session-manager', extra: { stage: 'parse_cookie' } });
@@ -209,32 +238,77 @@ export class SessionManager {
   }
 
   /**
-   * Removes the accounts whose access token is revoked (signed out here, in
-   * another app, or ended by Auth) from `data`, and makes another account
-   * active when the active one goes. Returns the removed user ids.
+   * The account's revocation status over every generation of its token this
+   * request has seen: the current one, the one read from the cookie, and any
+   * `others` (the cookie as it is now, the token an API refused).
    */
-  private static async dropRevokedAccounts(data: SessionData): Promise<string[]> {
-    const entries = Object.entries(data.accounts);
+  private static async accountStatus(
+    data: SessionData | null,
+    userId: string,
+    account: Pick<UserSession, 'accessToken' | 'userId'>,
+    others: Array<string | undefined> = [],
+  ): Promise<RevocationStatus> {
+    const tracked = data as TrackedSession | null;
+    const fresh = tracked?.[SIGNED_IN]?.has(userId) ?? false;
+    const tokens = new Set<string>();
+    if (account.accessToken) tokens.add(account.accessToken);
+    if (!fresh) {
+      const read = tracked?.[READ_TOKENS]?.get(userId);
+      if (read) tokens.add(read);
+      for (const token of others) if (token) tokens.add(token);
+    }
+    if (tokens.size === 0) return 'live';
+    const owner = account.userId || userId;
+    return combineStatuses(await Promise.all([...tokens].map((token) => webTokenRevocationStatus(token, owner))));
+  }
+
+  /**
+   * Removes the accounts whose token is revoked in any generation (signed out
+   * here, in another app, or ended by Auth) from `data`. When the active one
+   * goes, the next active account is one known to be live; an account whose
+   * revocation cannot be checked stays stored but is not made active, and with
+   * no live account none is. Returns the removed user ids.
+   */
+  private static async dropRevokedAccounts(data: SessionData, others: Map<string, string> = new Map()): Promise<string[]> {
+    const entries = Object.entries(data.accounts).filter(([, account]) => account);
     // Only a known revocation drops an account: an unavailable revocation list
     // (KV outage) must not sign anyone out
-    const revoked = await Promise.all(entries.map(async ([userId, account]) =>
-      account?.accessToken ? (await webTokenRevocationStatus(account.accessToken, account.userId || userId)) === 'revoked' : false));
-    const dropped = entries.filter((_, i) => revoked[i]).map(([userId]) => userId);
+    const statuses = await Promise.all(entries.map(([userId, account]) =>
+      this.accountStatus(data, userId, account, [others.get(userId)])));
+    const dropped = entries.filter((_, i) => statuses[i] === 'revoked').map(([userId]) => userId);
     for (const userId of dropped) {
       delete data.accounts[userId];
       forgetRotations(userId);
     }
     if (dropped.length > 0 && !ownAccount(data.accounts, data.activeUserId)) {
-      const next = Object.keys(data.accounts)[0];
+      const next = entries.find(([userId], i) => statuses[i] === 'live' && ownAccount(data.accounts, userId))?.[0];
       data.activeUserId = next ?? '';
       data.activeChannelId = next ? data.accounts[next].activeChannelId : null;
     }
     return dropped;
   }
 
-  /** True when the account's token is known not to be revoked (false when revoked or unknown). */
-  private static async tokenIsLive(account: Pick<UserSession, 'accessToken' | 'userId'>): Promise<boolean> {
-    return (await webTokenRevocationStatus(account.accessToken, account.userId)) === 'live';
+  /**
+   * Whether this account's token may be sent: never when revoked in any
+   * generation; the active account also through a revocation-list outage
+   * (nobody is signed out by one); any other account only when known live.
+   */
+  private static async mayForward(userId: string, token: string, others: Array<string | undefined> = []): Promise<boolean> {
+    const sessionData = await this.getSessionData();
+    const account = sessionData ? ownAccount(sessionData.accounts, userId) : null;
+    if (!sessionData || !account) return false;
+    const status = await this.accountStatus(sessionData, userId, { accessToken: token, userId }, [account.accessToken, ...others]);
+    if (status === 'revoked') return false;
+    return status === 'live' || userId === sessionData.activeUserId;
+  }
+
+  /**
+   * True when the account's token is known not to be revoked in any generation
+   * this request has seen (false when revoked or unknown).
+   */
+  private static async tokenIsLive(account: Pick<UserSession, 'accessToken' | 'userId'>, data?: SessionData | null): Promise<boolean> {
+    const sessionData = data === undefined ? await this.getSessionData() : data;
+    return (await this.accountStatus(sessionData, account.userId, account)) === 'live';
   }
 
   /**
@@ -250,15 +324,21 @@ export class SessionManager {
     }
 
     const current = readSessionValue(cookieStore);
+    const stored = this.parseSessionCookie(current);
+    // The tokens in the cookie now, before the merge below may swap them in
+    const storedTokens = new Map(Object.entries(stored?.accounts ?? {})
+      .filter(([, account]) => typeof account?.accessToken === 'string')
+      .map(([userId, account]) => [userId, account.accessToken]));
 
     // Never write an older token pair over a newer one: the cookie may have
     // been rewritten (e.g. by a token refresh) since `data` was read
-    mergeSessionTokens(this.parseSessionCookie(current), data);
+    mergeSessionTokens(stored, data);
     applyKnownRotations(data);
 
     // Never write a signed-out account back: `data` may have been read before
-    // the sign-out (a refresh, a switch), and this response can land after it
-    await this.dropRevokedAccounts(data);
+    // the sign-out (a refresh, a switch), and this response can land after it.
+    // Every generation counts: the token as read, the cookie's, the merged one.
+    await this.dropRevokedAccounts(data, storedTokens);
     if (Object.keys(data.accounts).length === 0) {
       deleteSessionCookies(cookieStore, present);
       return;
@@ -525,6 +605,10 @@ export class SessionManager {
     const activeChannelId = existing?.activeChannelId && channels.some(c => c.id === existing.activeChannelId)
       ? existing.activeChannelId
       : null;
+    // A new sign-in: the account's earlier (possibly signed-out) tokens no longer count
+    const tracked = sessionData as TrackedSession;
+    tracked[READ_TOKENS]?.delete(userInfo.id);
+    (tracked[SIGNED_IN] ??= new Set()).add(userInfo.id);
     sessionData.accounts[userInfo.id] = {
       userId: userInfo.id,
       email: userInfo.email,
@@ -595,7 +679,7 @@ export class SessionManager {
     }
     // Revoked accounts are already gone from sessionData; one whose revocation
     // cannot be checked now (KV unavailable) stays stored but is not switched to
-    if (!(await this.tokenIsLive(targetAccount))) {
+    if (!(await this.tokenIsLive(targetAccount, sessionData))) {
       throw new Error('Account not available');
     }
 
@@ -690,7 +774,7 @@ export class SessionManager {
     // Revoked sign-in (single sign-out, sign-out-all, account deletion, password reset, suspend: #437, #762)
     const alreadyChecked = checkedAccount && checkedAccount.userId === activeAccount.userId
       && checkedAccount.accessToken === activeAccount.accessToken;
-    if (!alreadyChecked && await isWebTokenRevoked(activeAccount.accessToken, activeAccount.userId)) {
+    if (!alreadyChecked && (await this.accountStatus(sessionData, sessionData.activeUserId, activeAccount)) === 'revoked') {
       logger.debug('[SessionManager.getActiveSession] Active account token revoked', {
         userId: activeAccount.userId,
       });
@@ -896,7 +980,7 @@ export class SessionManager {
 
     // Never send a signed-out account's token (it may have been read before the
     // sign-out), nor one whose revocation could not be checked
-    if (!(await this.tokenIsLive(account))) return;
+    if (!(await this.tokenIsLive(account, sessionData))) return;
 
     try {
       // Import dynamically to avoid circular dependency
@@ -964,7 +1048,7 @@ export class SessionManager {
     if (!sessionData || !account) return { result: 'missing', account: null };
     if (account.needsSignIn) return { result: 'needs-sign-in', account };
     const checkedToken = account.accessToken;
-    if (await isWebTokenRevoked(checkedToken, account.userId)) {
+    if ((await this.accountStatus(sessionData, userId, account)) === 'revoked') {
       // Signed out (KV revocation). Marked for this request only, never saved:
       // the cookie this request read can be older than the browser's. A request
       // that was in flight while the user signed out of this account would
@@ -999,9 +1083,9 @@ export class SessionManager {
       logger.warn('[SessionManager.refreshAccount] Token refresh failed temporarily; keeping current token', { userId });
     }
 
-    // A refresh or concurrent rotation can replace the token checked above.
-    if (!account.needsSignIn && account.accessToken !== checkedToken
-      && await isWebTokenRevoked(account.accessToken, account.userId)) {
+    // A refresh or concurrent rotation can replace the token checked above, and
+    // the account can be signed out meanwhile: check every generation again
+    if (!account.needsSignIn && (await this.accountStatus(sessionData, userId, account, [checkedToken])) === 'revoked') {
       account.needsSignIn = true;
       await this.persistIfWritable(sessionData);
       return { result: 'needs-sign-in', account };
@@ -1037,7 +1121,8 @@ export class SessionManager {
         ?? sessionData.activeUserId;
     }
     const { result, account } = await this.refreshAccount(targetUserId, { force: true, staleAccessToken });
-    if ((result === 'refreshed' || result === 'fresh') && account && !account.needsSignIn && account.accessToken !== staleAccessToken) {
+    if ((result === 'refreshed' || result === 'fresh') && account && !account.needsSignIn && account.accessToken !== staleAccessToken
+      && await this.mayForward(account.userId, account.accessToken, [staleAccessToken])) {
       return account.accessToken;
     }
     return null;
@@ -1065,11 +1150,7 @@ export class SessionManager {
     try {
       const { result, account } = await this.refreshAccount(userId);
       if (result === 'needs-sign-in' || !account || account.needsSignIn) return null;
-      // Another account's token (not the one the page is signed in as) is sent
-      // only when its revocation could be checked; the active one stays usable
-      // through a revocation-list outage
-      const activeUserId = (await this.getSessionData())?.activeUserId;
-      if (account.userId !== activeUserId && !(await this.tokenIsLive(account))) return null;
+      if (!(await this.mayForward(account.userId, account.accessToken))) return null;
       return account.accessToken;
     } catch (error) {
       logger.error('[SessionManager.getValidAccessToken] Failed', { userId, error });
