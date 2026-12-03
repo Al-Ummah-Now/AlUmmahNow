@@ -7,27 +7,36 @@
  * A run works on one snapshot, `now` (fixed at its first delivery; a run older than
  * LAKE_RUN_MAX_AGE_MS starts a fresh one), in resumable steps that each do bounded work:
  *   1. compact: raw batch objects (events/v1/…) of closed arrival hours, oldest first, at most
- *      COMPACT_READS per delivery, are split by event day and shard into compact parts
- *      (compact/v1/day=D/shard=N/…). A part is named after a hash of the raw objects actually
+ *      COMPACT_READS per delivery. Events are split by event day and shard of their event id
+ *      (compact/v1/day=D/shard=N/…), so every copy of an event lands in one shard; each ranked view
+ *      also writes its { video_id, viewer_key } pair to the viewer shard of its key
+ *      (compact/v1/day=D/viewers=N/…). A part is named after a hash of the raw objects actually
  *      read and is never overwritten (create-only), so overlapping or interrupted deliveries can
- *      only leave duplicate events, which step 2 drops by event_id. Raw objects are deleted after
- *      their parts exist.
- *   2. aggregate: one (day, shard) at a time, up to STEP_EVENTS events per delivery: each event_id
- *      counted once; views and watch time per video and channel, visits (site 'videos'), clicks
- *      (site 'short-links') and distinct qualified viewers per video (a viewer's events share a
- *      shard, so per-shard distinct counts add up). Each shard's result is checkpointed in R2
- *      (state/v1/run=<now>/…). A shard above SHARD_EVENTS_MAX fails loudly (raise LAKE_SHARDS).
- *   3. publish: per day, the shard results are summed and only changed rows are written
- *      (lake_totals, lake_viewer_days; day-first keys, no scans), with the day's lake_days row,
- *      in one D1 batch fenced on the lake_days.rebuilt_at it read: a run never publishes over a
- *      newer run, and a concurrent publish makes it re-read. Day D-4 is final.
+ *      only leave duplicates, which step 2 drops. Lines that cannot be read are counted, the raw
+ *      object is copied to quarantine/v1/ (kept 30 days) and the run raises an Errors page item.
+ *      Raw objects are deleted after their parts exist.
+ *   2. aggregate: one (day, shard) at a time, resumable inside the shard: each delivery lists, reads
+ *      and decodes at most AGG_LISTS / AGG_READS / STEP_LINES, and carries the shard's progress
+ *      (seen event ids, viewer pairs, sums) in an R2 checkpoint. Each event id counts once (views
+ *      and watch time per video and channel, visits, clicks); distinct qualified viewers per video
+ *      come from the pairs (a repeated pair changes nothing, so a ranked copy always counts the
+ *      viewer, whatever its unranked duplicates). A shard over SHARD_KEYS_MAX fails loudly.
+ *   3. publish: per day, the changed rows are staged in lake_stage in bounded keyset pages (the
+ *      published rows and the new ones merged in key order), then switched in by one D1 batch fenced
+ *      on the lake_days.rebuilt_at the staging started from: readers see either the old run or the
+ *      new one, never a mix, and a run never publishes over a newer one. Day D-4 is final.
  *   4. reconcile (the final day, once the lake covers it): both directions against
  *      analytics_daily, paged: every lake total on its primary key, then every counters total
- *      (partial index idx_analytics_daily_day_totals) that the lake lacks. A difference raises an
- *      Errors page item for the day.
+ *      (partial index idx_analytics_daily_day_totals) that the lake lacks. It is bound to the
+ *      publication it started on: if the day is published again meanwhile, it is abandoned. The
+ *      verdict is written fenced on that publication, and the Errors page hears of it only after
+ *      that write landed.
+ *
+ * Checkpoints stay until the run can no longer resume (a later run and a 1-day lifecycle rule
+ * delete them), so a run whose success was not recorded can finish again.
  *
  * Nothing reads these tables for Studio or ranking until the reconcile has been clean for 14
- * final days (decision AL-D3).
+ * final days (decisions AL-D2, AL-D3).
  */
 import { reportNeedsAction, resolveNeedsAction, type AdminJob, type ErrorReporterEnv } from '@al-ummah/shared-types';
 import {
@@ -37,7 +46,9 @@ import {
 	LAKE_SHARDS,
 	arrivalHourOfKey,
 	compactShardPrefix,
+	compactViewerPrefix,
 	lakeShardOf,
+	lakeViewerShardOf,
 	putLakeObject,
 	readLakeObject,
 	type LakeBucket,
@@ -57,14 +68,22 @@ const HOUR_MS = 3_600_000;
 export const LAKE_MIN_RUN_INTERVAL_MS = 50 * 60 * 1000;
 /** A run whose snapshot is older than this starts again from a fresh one (a late Retry, a long outage). */
 export const LAKE_RUN_MAX_AGE_MS = 2 * HOUR_MS;
+/** Older than this, a run's checkpoints and staged rows can belong to no live delivery and are deleted. */
+const LAKE_RUN_DEAD_MS = LAKE_RUN_MAX_AGE_MS + HOUR_MS;
 /** Raw objects compacted per delivery. */
 export const COMPACT_READS = 300;
 /** Events per compact part. */
 export const COMPACT_PART_EVENTS = 50_000;
-/** Events one delivery aggregates before it checkpoints (a shard is never split). */
-export const STEP_EVENTS = 200_000;
-/** Events (with duplicates) one shard of one day may hold; above it the run fails: raise LAKE_SHARDS. */
-export const SHARD_EVENTS_MAX = 600_000;
+/** Aggregation budget per delivery: list calls, compact parts read, and lines decoded (events, duplicates and unreadable lines alike). */
+export const AGG_LISTS = 40;
+export const AGG_READS = 200;
+export const STEP_LINES = 200_000;
+/** Distinct event ids plus viewer pairs one shard of one day may hold (its checkpoint carries them); above it the run fails: raise LAKE_SHARDS. */
+export const SHARD_KEYS_MAX = 600_000;
+/** Publish: published rows read, and new rows compared, per staging page; pages per delivery; restagings before the run fails. */
+export const STAGE_PAGE = 1_000;
+const STAGE_PAGES = 5;
+const STAGE_RESTAGES = 3;
 /** Rows per reconcile query, and queries per delivery. */
 export const RECONCILE_PAGE = 2_000;
 const RECONCILE_QUERIES = 10;
@@ -75,12 +94,16 @@ export const TOTALS_KEEP_DAYS = 35;
 export const VIEWER_DAYS_KEEP_DAYS = 91;
 /** Mismatches kept as examples per day. */
 const RECONCILE_SAMPLE = 10;
-/** Per-run checkpoints (deleted when the run ends; a lifecycle rule removes leftovers). */
+/** Per-run checkpoints (kept until the run cannot resume; a lifecycle rule removes leftovers). */
 export const LAKE_STATE_PREFIX = 'state/v1/';
+/** Raw objects with unreadable lines, copied aside before compaction deletes them (30-day lifecycle rule). */
+export const LAKE_QUARANTINE_PREFIX = 'quarantine/v1/';
 /** When the lake's first raw object arrived (written once, by the first compaction). */
 export const LAKE_STARTED_KEY = 'meta/v1/started';
 /** The Errors page item of a run that failed for good (one item, however many runs fail). */
 export const LAKE_FAILED_KEY = 'analytics-lake-rebuild';
+/** The Errors page item of lines the rebuild could not count. */
+export const LAKE_REJECTED_KEY = 'analytics-lake-rejected';
 
 export interface LakeRebuildEnv extends JobEnv {
 	ANALYTICS_LAKE?: LakeBucket;
@@ -94,6 +117,8 @@ export interface DayReconcile {
 	/** The lake had events from before the start of this day */
 	covered: boolean;
 	sample: Array<{ entity: string; metric: string; lake: number; counters: number }>;
+	/** The day was published again while it was compared: no verdict (the newer run gives one) */
+	superseded?: boolean;
 }
 
 export interface LakeDaySummary {
@@ -113,11 +138,22 @@ export interface LakeDaySummary {
 	reconcile?: DayReconcile;
 }
 
+type Key3 = [string, string, string];
+
 interface ReconcileProgress {
 	day: string;
+	/** The publication (lake_days.rebuilt_at) the comparison is bound to */
+	gen: string;
 	pass: 'lake' | 'counters';
-	after: [string, string, string] | null;
+	after: Key3 | null;
 	result: DayReconcile;
+}
+
+interface StageProgress {
+	/** lake_days.rebuilt_at when staging began: the switch applies only while it is unchanged */
+	base: string;
+	kind: 'total' | 'viewers';
+	after: Key3 | null;
 }
 
 export interface LakeRebuildParams {
@@ -126,8 +162,16 @@ export interface LakeRebuildParams {
 	phase?: 'compact' | 'aggregate' | 'publish' | 'reconcile';
 	compactedObjects?: number;
 	compactedParts?: number;
+	/** Raw lines compaction could not read (their objects are in quarantine/v1/) */
+	rejectedLines?: number;
+	quarantined?: number;
 	/** aggregate: next day index * LAKE_SHARDS + shard; publish: next day index */
 	cursor?: number;
+	/** aggregate: the current shard has a partial checkpoint */
+	shardPartial?: boolean;
+	/** publish: the current day's staging */
+	stage?: StageProgress | null;
+	stageRestages?: number;
 	days?: LakeDaySummary[];
 	reconcile?: ReconcileProgress | null;
 	restarted?: number;
@@ -137,6 +181,8 @@ export interface LakeRunSummary {
 	at: string;
 	compactedObjects: number;
 	compactedParts: number;
+	rejectedLines: number;
+	quarantined: number;
 	days: LakeDaySummary[];
 	restarted: number;
 }
@@ -171,6 +217,24 @@ async function sha256Hex(text: string, chars = 16): Promise<string> {
 	return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('').slice(0, chars);
 }
 
+/** Compares like SQLite's BINARY collation on UTF-8 (code point order), which UTF-16 `<` is not. */
+export function compareText(a: string, b: string): number {
+	if (a === b) return 0;
+	const n = Math.min(a.length, b.length);
+	for (let i = 0; i < n; i++) {
+		let x = a.charCodeAt(i);
+		let y = b.charCodeAt(i);
+		if (x === y) continue;
+		// Surrogates (code points above U+FFFF) sort after U+E000–U+FFFF in code point order
+		if (x >= 0xd800) x = x >= 0xe000 ? x - 0x800 : x + 0x2000;
+		if (y >= 0xd800) y = y >= 0xe000 ? y - 0x800 : y + 0x2000;
+		return x - y;
+	}
+	return a.length - b.length;
+}
+
+const compareKey = (a: Key3, b: Key3) => compareText(a[0], b[0]) || compareText(a[1], b[1]) || compareText(a[2], b[2]);
+
 // ---------------------------------------------------------------------------
 // 1. Compaction
 // ---------------------------------------------------------------------------
@@ -187,18 +251,35 @@ export async function lakeStartedAt(bucket: LakeBucket): Promise<number | null> 
 }
 
 const validEvent = (event: LakeEvent | null | undefined): event is LakeEvent =>
-	!!event && typeof event.event_id === 'string' && !!event.event_id && typeof event.day === 'string' && DAY_RE.test(event.day);
+	!!event && typeof event === 'object' && typeof event.event_id === 'string' && !!event.event_id && typeof event.day === 'string' && DAY_RE.test(event.day);
+
+/** A ranked view's qualified-viewer pair, or null. */
+const pairOf = (event: LakeEvent): { video_id: string; viewer_key: string } | null =>
+	event.v === LAKE_SCHEMA_VERSION && event.type === 'view' && event.rank_ok === true && typeof event.viewer_key === 'string' && !!event.viewer_key && typeof event.video_id === 'string' && !!event.video_id
+		? { video_id: event.video_id, viewer_key: event.viewer_key }
+		: null;
+
+/** Copies a raw object with unreadable lines aside (create-only) before compaction deletes it. */
+async function quarantine(bucket: LakeBucket, key: string): Promise<boolean> {
+	const raw = await bucket.get(key);
+	if (!raw) return false;
+	await bucket.put(`${LAKE_QUARANTINE_PREFIX}${key}`, await raw.arrayBuffer(), {
+		httpMetadata: { contentType: 'application/x-ndjson', ...(key.endsWith('.gz') ? { contentEncoding: 'gzip' } : {}) },
+		onlyIf: { etagDoesNotMatch: '*' },
+	});
+	return true;
+}
 
 /**
  * Splits up to `budget` raw objects of closed arrival hours (oldest first) into create-only compact
- * parts per event day and shard, then deletes them. Returns what it did and whether raw objects of
- * closed hours are left.
+ * parts (events by event-id shard, viewer pairs by viewer shard), then deletes them. Returns what it
+ * did, the lines it could not read, and whether raw objects of closed hours are left.
  */
 export async function compactClosedHours(
 	bucket: LakeBucket,
 	now: number,
 	budget = COMPACT_READS,
-): Promise<{ objects: number; parts: number; dropped: number; more: boolean }> {
+): Promise<{ objects: number; parts: number; rejected: number; quarantined: number; more: boolean }> {
 	const closedBefore = Math.floor(now / HOUR_MS) * HOUR_MS;
 	const page = await bucket.list({ prefix: LAKE_EVENTS_PREFIX, limit: budget });
 	const take: string[] = [];
@@ -208,7 +289,7 @@ export async function compactClosedHours(
 		take.push(object.key);
 	}
 	const more = page.truncated && take.length === page.objects.length;
-	if (!take.length) return { objects: 0, parts: 0, dropped: 0, more: false };
+	if (!take.length) return { objects: 0, parts: 0, rejected: 0, quarantined: 0, more: false };
 
 	if (!(await bucket.get(LAKE_STARTED_KEY))) {
 		await bucket.put(LAKE_STARTED_KEY, new Date(arrivalHourOfKey(take[0]!)!).toISOString(), {
@@ -223,24 +304,33 @@ export async function compactClosedHours(
 		byHour.set(hour, [...(byHour.get(hour) ?? []), key]);
 	}
 	let parts = 0;
-	let dropped = 0;
+	let rejected = 0;
+	let quarantined = 0;
 	for (const [hour, keys] of byHour) {
 		const read: string[] = [];
 		const groups = new Map<string, LakeEvent[]>();
+		const push = (prefix: string, item: LakeEvent) => {
+			const list = groups.get(prefix) ?? [];
+			list.push(item);
+			groups.set(prefix, list);
+		};
 		for (const key of keys) {
 			const object = await readLakeObject(bucket, key);
 			if (!object) continue; // another delivery compacted it already
 			read.push(key);
-			dropped += object.bad;
+			let unreadable = object.bad;
 			for (const event of object.events) {
 				if (!validEvent(event)) {
-					dropped++;
+					unreadable++;
 					continue;
 				}
-				const group = `${event.day}|${lakeShardOf(event)}`;
-				const list = groups.get(group) ?? [];
-				list.push(event);
-				groups.set(group, list);
+				push(compactShardPrefix(event.day, lakeShardOf(event)), event);
+				const pair = pairOf(event);
+				if (pair) push(compactViewerPrefix(event.day, lakeViewerShardOf(pair.viewer_key)), { v: LAKE_SCHEMA_VERSION, day: event.day, ...pair } as unknown as LakeEvent);
+			}
+			if (unreadable) {
+				rejected += unreadable;
+				if (await quarantine(bucket, key)) quarantined++;
 			}
 		}
 		if (!read.length) continue;
@@ -248,16 +338,15 @@ export async function compactClosedHours(
 		// the same parts (create-only: no-op), a delivery that read fewer objects writes other parts
 		const tag = await sha256Hex(read.join('\n'));
 		const stamp = String(hour).padStart(13, '0');
-		for (const [group, events] of groups) {
-			const [day, shard] = group.split('|') as [string, string];
-			for (let i = 0; i * COMPACT_PART_EVENTS < events.length; i++) {
-				await putLakeObject(bucket, `${compactShardPrefix(day, Number(shard))}${stamp}-${tag}-${i}.ndjson.gz`, events.slice(i * COMPACT_PART_EVENTS, (i + 1) * COMPACT_PART_EVENTS), { createOnly: true });
+		for (const [prefix, items] of groups) {
+			for (let i = 0; i * COMPACT_PART_EVENTS < items.length; i++) {
+				await putLakeObject(bucket, `${prefix}${stamp}-${tag}-${i}.ndjson.gz`, items.slice(i * COMPACT_PART_EVENTS, (i + 1) * COMPACT_PART_EVENTS), { createOnly: true });
 				parts++;
 			}
 		}
 		await deleteKeys(bucket, read);
 	}
-	return { objects: take.length, parts, dropped, more };
+	return { objects: take.length, parts, rejected, quarantined, more };
 }
 
 // ---------------------------------------------------------------------------
@@ -305,11 +394,6 @@ export function aggregateEvents(events: Iterable<LakeEvent>, day: string, seen: 
 					add(into.totals, type, id, 'views', 1);
 					add(into.totals, type, id, 'watch_time', event.watch_s ?? 0);
 				}
-				if (event.rank_ok && event.viewer_key && event.video_id) {
-					const set = into.viewers.get(event.video_id) ?? new Set<string>();
-					set.add(event.viewer_key);
-					into.viewers.set(event.video_id, set);
-				}
 				break;
 			case 'watch_time':
 				for (const [type, id] of entities) if (id) add(into.totals, type, id, 'watch_time', event.watch_s ?? 0);
@@ -328,7 +412,26 @@ export function aggregateEvents(events: Iterable<LakeEvent>, day: string, seen: 
 	return into;
 }
 
-/** A shard's checkpoint (R2 JSON). */
+/** Adds one day's qualified-viewer pairs to `into` (distinct per video); returns how many were new. */
+export function aggregatePairs(pairs: Iterable<LakeEvent>, day: string, into: ShardAggregate): number {
+	let added = 0;
+	for (const raw of pairs) {
+		const pair = raw as unknown as { v?: unknown; day?: unknown; video_id?: unknown; viewer_key?: unknown } | null;
+		if (!pair || pair.v !== LAKE_SCHEMA_VERSION || pair.day !== day || typeof pair.video_id !== 'string' || !pair.video_id || typeof pair.viewer_key !== 'string' || !pair.viewer_key) {
+			into.unknownSchema++;
+			continue;
+		}
+		const set = into.viewers.get(pair.video_id) ?? new Set<string>();
+		if (!set.has(pair.viewer_key)) {
+			set.add(pair.viewer_key);
+			added++;
+		}
+		into.viewers.set(pair.video_id, set);
+	}
+	return added;
+}
+
+/** A finished shard (R2 JSON). */
 interface ShardState {
 	events: number;
 	duplicates: number;
@@ -339,44 +442,128 @@ interface ShardState {
 	viewers: Array<[string, number]>;
 }
 
-const stateKey = (now: number, day: string, shard: number) => `${LAKE_STATE_PREFIX}run=${now}/day=${day}/shard=${shard}.json`;
+/** A shard in progress (R2 JSON): what the next delivery needs to carry on exactly. */
+interface ShardProgress {
+	kind: 'events' | 'viewers';
+	after: string | null;
+	seen: string[];
+	pairs: Array<[string, string[]]>;
+	totals: Array<[string, string, string, number]>;
+	events: number;
+	duplicates: number;
+	unknownSchema: number;
+	badLines: number;
+	parts: number;
+}
 
-/** Aggregates one shard of one day from its compact parts of closed hours and checkpoints it. */
-export async function aggregateShard(bucket: LakeBucket, now: number, day: string, shard: number): Promise<ShardState> {
+const stateKey = (now: number, day: string, shard: number) => `${LAKE_STATE_PREFIX}run=${now}/day=${day}/shard=${shard}.json`;
+const partialKey = (now: number, day: string, shard: number) => `${LAKE_STATE_PREFIX}run=${now}/day=${day}/shard=${shard}.partial.json`;
+
+/** What one delivery may still do. */
+export interface AggregateBudget {
+	lists: number;
+	reads: number;
+	lines: number;
+}
+
+export const aggregateBudget = (): AggregateBudget => ({ lists: AGG_LISTS, reads: AGG_READS, lines: STEP_LINES });
+const spent = (budget: AggregateBudget) => budget.lists <= 0 || budget.reads <= 0 || budget.lines <= 0;
+
+/**
+ * Aggregates one shard of one day from its compact parts of closed hours (events, then viewer
+ * pairs), within `budget`. Resumes from the shard's partial checkpoint when `resume` is set, and
+ * saves one when the budget runs out first. Returns done when the shard's result is checkpointed.
+ */
+export async function aggregateShardStep(bucket: LakeBucket, now: number, day: string, shard: number, budget: AggregateBudget, resume: boolean): Promise<{ done: boolean }> {
 	const closedBefore = Math.floor(now / HOUR_MS) * HOUR_MS;
-	const keys = (await listAll(bucket, compactShardPrefix(day, shard))).filter((key) => {
-		const hour = arrivalHourOfKey(key);
-		return hour !== null && hour < closedBefore;
-	});
-	const seen = new Set<string>();
-	const agg = emptyAggregate();
-	let badLines = 0;
-	let parts = 0;
-	for (const key of keys) {
-		const read = await readLakeObject(bucket, key);
-		if (!read) continue;
-		parts++;
-		badLines += read.bad;
-		aggregateEvents(read.events, day, seen, agg);
-		if (agg.events + agg.duplicates > SHARD_EVENTS_MAX) {
-			throw new Error(`analytics lake shard ${shard} of ${day} holds over ${SHARD_EVENTS_MAX} events: raise LAKE_SHARDS (wiki AUN-ANALYTICS-LAKE, scale triggers)`);
-		}
+	let saved: ShardProgress | null = null;
+	if (resume) {
+		const object = await bucket.get(partialKey(now, day, shard));
+		if (object) saved = JSON.parse(await object.text()) as ShardProgress;
 	}
-	const state: ShardState = {
-		events: agg.events,
-		duplicates: agg.duplicates,
-		unknownSchema: agg.unknownSchema,
-		badLines,
-		parts,
-		totals: [...agg.totals].map(([key, value]) => [...(key.split('\u0000') as [string, string, string]), value]),
-		viewers: [...agg.viewers].map(([video, set]) => [video, set.size]),
-	};
-	await bucket.put(stateKey(now, day, shard), JSON.stringify(state), { httpMetadata: { contentType: 'application/json' } });
-	return state;
+	const seen = new Set(saved?.seen ?? []);
+	const agg = emptyAggregate();
+	agg.events = saved?.events ?? 0;
+	agg.duplicates = saved?.duplicates ?? 0;
+	agg.unknownSchema = saved?.unknownSchema ?? 0;
+	for (const [type, id, metric, value] of saved?.totals ?? []) agg.totals.set(totalKey(type, id, metric), value);
+	let pairs = 0;
+	for (const [video, keys] of saved?.pairs ?? []) {
+		agg.viewers.set(video, new Set(keys));
+		pairs += keys.length;
+	}
+	let badLines = saved?.badLines ?? 0;
+	let parts = saved?.parts ?? 0;
+	let kind: ShardProgress['kind'] = saved?.kind ?? 'events';
+	let after: string | null = saved?.after ?? null;
+
+	for (;;) {
+		if (spent(budget)) {
+			const progress: ShardProgress = {
+				kind,
+				after,
+				seen: [...seen],
+				pairs: [...agg.viewers].map(([video, set]) => [video, [...set]]),
+				totals: [...agg.totals].map(([key, value]) => [...(key.split('\u0000') as Key3), value]),
+				events: agg.events,
+				duplicates: agg.duplicates,
+				unknownSchema: agg.unknownSchema,
+				badLines,
+				parts,
+			};
+			await bucket.put(partialKey(now, day, shard), JSON.stringify(progress), { httpMetadata: { contentType: 'application/json' } });
+			return { done: false };
+		}
+		const prefix = kind === 'events' ? compactShardPrefix(day, shard) : compactViewerPrefix(day, shard);
+		const page = await bucket.list({ prefix, limit: Math.min(1000, budget.reads), ...(after ? { startAfter: after } : {}) });
+		budget.lists--;
+		let kindDone = !page.truncated;
+		for (const object of page.objects) {
+			const hour = arrivalHourOfKey(object.key);
+			if (hour !== null && hour >= closedBefore) {
+				kindDone = true; // parts sort by arrival hour: the rest are of open hours
+				break;
+			}
+			if (budget.reads <= 0 || budget.lines <= 0) {
+				kindDone = false;
+				break;
+			}
+			after = object.key;
+			if (hour === null) continue; // not a part name
+			const read = await readLakeObject(bucket, object.key);
+			budget.reads--;
+			if (!read) continue;
+			parts++;
+			badLines += read.bad;
+			budget.lines -= read.events.length + read.bad;
+			if (kind === 'events') aggregateEvents(read.events, day, seen, agg);
+			else pairs += aggregatePairs(read.events, day, agg);
+			if (seen.size + pairs > SHARD_KEYS_MAX) {
+				throw new Error(`analytics lake shard ${shard} of ${day} holds over ${SHARD_KEYS_MAX} events and viewers: raise LAKE_SHARDS (wiki AUN-ANALYTICS-LAKE, scale triggers)`);
+			}
+		}
+		if (!kindDone) continue;
+		if (kind === 'events') {
+			kind = 'viewers';
+			after = null;
+			continue;
+		}
+		const state: ShardState = {
+			events: agg.events,
+			duplicates: agg.duplicates,
+			unknownSchema: agg.unknownSchema,
+			badLines,
+			parts,
+			totals: [...agg.totals].map(([key, value]) => [...(key.split('\u0000') as Key3), value]),
+			viewers: [...agg.viewers].map(([video, set]) => [video, set.size]),
+		};
+		await bucket.put(stateKey(now, day, shard), JSON.stringify(state), { httpMetadata: { contentType: 'application/json' } });
+		return { done: true };
+	}
 }
 
 // ---------------------------------------------------------------------------
-// 3. Publish (diff per day, fenced)
+// 3. Publish: stage the changes in pages, then switch them in (fenced, one batch)
 // ---------------------------------------------------------------------------
 
 const JSON_CHUNK = 500;
@@ -393,13 +580,17 @@ export interface DayTotals {
 	unknownSchema: number;
 	badLines: number;
 	parts: number;
-	totals: Map<string, number>;
-	viewers: Map<string, number>;
+	/** Sorted by key (SQLite order) */
+	totals: Array<[Key3, number]>;
+	/** Sorted by video id, keyed ['video', video_id, 'viewers'] */
+	viewers: Array<[Key3, number]>;
 }
 
 /** Sums a day's shard checkpoints (all LAKE_SHARDS must exist). */
 async function readDayTotals(bucket: LakeBucket, now: number, day: string): Promise<DayTotals> {
-	const out: DayTotals = { events: 0, duplicates: 0, unknownSchema: 0, badLines: 0, parts: 0, totals: new Map(), viewers: new Map() };
+	const out = { events: 0, duplicates: 0, unknownSchema: 0, badLines: 0, parts: 0 };
+	const totals = new Map<string, number>();
+	const viewers = new Map<string, number>();
 	for (let shard = 0; shard < LAKE_SHARDS; shard++) {
 		const object = await bucket.get(stateKey(now, day, shard));
 		if (!object) throw new Error(`analytics lake checkpoint missing for ${day} shard ${shard}`);
@@ -411,106 +602,165 @@ async function readDayTotals(bucket: LakeBucket, now: number, day: string): Prom
 		out.parts += state.parts;
 		for (const [type, id, metric, value] of state.totals) {
 			const key = totalKey(type, id, metric);
-			out.totals.set(key, (out.totals.get(key) ?? 0) + value);
+			totals.set(key, (totals.get(key) ?? 0) + value);
 		}
-		// A viewer's events share one shard: per-shard distinct counts add up
-		for (const [video, n] of state.viewers) out.viewers.set(video, (out.viewers.get(video) ?? 0) + n);
+		// A viewer's pairs share one viewer shard: per-shard distinct counts add up
+		for (const [video, n] of state.viewers) viewers.set(video, (viewers.get(video) ?? 0) + n);
 	}
-	return out;
+	const sorted = (rows: Array<[Key3, number]>) => rows.sort((a, b) => compareKey(a[0], b[0]));
+	return {
+		...out,
+		totals: sorted([...totals].map(([key, value]) => [key.split('\u0000') as Key3, value])),
+		viewers: sorted([...viewers].map(([video, n]) => [['video', video, 'viewers'], n])),
+	};
+}
+
+/** First index whose key is after `after` (0 for null). */
+function firstAfter(rows: Array<[Key3, number]>, after: Key3 | null): number {
+	if (!after) return 0;
+	let lo = 0;
+	let hi = rows.length;
+	while (lo < hi) {
+		const mid = (lo + hi) >> 1;
+		if (compareKey(rows[mid]![0], after) <= 0) lo = mid + 1;
+		else hi = mid;
+	}
+	return lo;
+}
+
+async function publishedPage(db: D1Database, day: string, kind: StageProgress['kind'], after: Key3 | null): Promise<Array<[Key3, number]>> {
+	if (kind === 'total') {
+		const [t, i, m] = after ?? ['', '', ''];
+		const page = await db
+			.prepare(
+				`SELECT entity_type, entity_id, metric, value FROM lake_totals
+				 WHERE day = ?1 AND (entity_type, entity_id, metric) > (?2, ?3, ?4)
+				 ORDER BY entity_type, entity_id, metric LIMIT ?5`,
+			)
+			.bind(day, t, i, m, STAGE_PAGE)
+			.all<{ entity_type: string; entity_id: string; metric: string; value: number }>();
+		return (page.results ?? []).map((r) => [[r.entity_type, r.entity_id, r.metric], Number(r.value)]);
+	}
+	const page = await db
+		.prepare('SELECT video_id, viewers FROM lake_viewer_days WHERE day = ?1 AND video_id > ?2 ORDER BY video_id LIMIT ?3')
+		.bind(day, after?.[1] ?? '', STAGE_PAGE)
+		.all<{ video_id: string; viewers: number }>();
+	return (page.results ?? []).map((r) => [['video', r.video_id, 'viewers'], Number(r.viewers)]);
 }
 
 /**
- * Replaces one day's totals, viewer counts and lake_days row, writing only what changed, in one
- * batch that applies only while lake_days.rebuilt_at is still what this call read. Returns
- * published: false when a newer run already published the day.
+ * Stages up to STAGE_PAGES pages of one day's changes: the published rows and the run's rows are
+ * merged in key order over a range that holds at most STAGE_PAGE of each, and every difference is
+ * upserted into lake_stage (value NULL = delete). Idempotent, so a redelivered page changes nothing.
  */
-export async function writeDay(
-	db: D1Database,
-	day: string,
-	agg: DayTotals,
-	run: { rebuiltAt: string; final: boolean },
-): Promise<{ published: boolean; written: number; deleted: number; viewerRows: number }> {
-	for (let attempt = 0; attempt < 3; attempt++) {
-		const fence = await db.prepare('SELECT rebuilt_at FROM lake_days WHERE day = ?').bind(day).first<{ rebuilt_at: string }>();
-		const seen = fence?.rebuilt_at ?? '';
-		if (seen > run.rebuiltAt) return { published: false, written: 0, deleted: 0, viewerRows: 0 };
-
-		const current = await db.prepare('SELECT entity_type, entity_id, metric, value FROM lake_totals WHERE day = ?').bind(day).all<{ entity_type: string; entity_id: string; metric: string; value: number }>();
-		const before = new Map((current.results ?? []).map((r) => [totalKey(r.entity_type, r.entity_id, r.metric), r.value]));
-		const upserts: Array<[string, string, string, number]> = [];
-		for (const [key, value] of agg.totals) {
-			if (before.get(key) === value) continue;
-			const [type, id, metric] = key.split('\u0000') as [string, string, string];
-			upserts.push([type, id, metric, value]);
+export async function stageDayStep(db: D1Database, day: string, gen: string, totals: DayTotals, stage: StageProgress): Promise<{ stage: StageProgress; done: boolean }> {
+	let current = stage;
+	for (let p = 0; p < STAGE_PAGES; p++) {
+		const published = await publishedPage(db, day, current.kind, current.after);
+		const mine = current.kind === 'total' ? totals.totals : totals.viewers;
+		const from = firstAfter(mine, current.after);
+		let end: Key3 | null = published.length === STAGE_PAGE ? published[published.length - 1]![0] : null;
+		if (mine.length - from > STAGE_PAGE) {
+			const own = mine[from + STAGE_PAGE - 1]![0];
+			if (!end || compareKey(own, end) < 0) end = own;
 		}
-		const removals = [...before.keys()].filter((key) => !agg.totals.has(key)).map((key) => key.split('\u0000'));
-		const viewerRows = await db.prepare('SELECT video_id, viewers FROM lake_viewer_days WHERE day = ?').bind(day).all<{ video_id: string; viewers: number }>();
-		const viewerBefore = new Map((viewerRows.results ?? []).map((r) => [r.video_id, r.viewers]));
-		const viewerUpserts = [...agg.viewers].filter(([video, n]) => viewerBefore.get(video) !== n);
-		const viewerRemovals = [...viewerBefore.keys()].filter((video) => !agg.viewers.has(video));
-
-		// Every statement applies only while the day's lake_days row is the one read above
-		const guard = `COALESCE((SELECT rebuilt_at FROM lake_days WHERE day = ?2), '') = ?3`;
-		const statements: D1PreparedStatement[] = [];
-		for (const part of chunks(upserts)) {
-			statements.push(
-				db
-					.prepare(
-						`INSERT INTO lake_totals (day, entity_type, entity_id, metric, value)
-						 SELECT ?2, json_extract(j.value, '$[0]'), json_extract(j.value, '$[1]'), json_extract(j.value, '$[2]'), json_extract(j.value, '$[3]')
-						 FROM json_each(?1) AS j WHERE ${guard}
-						 ON CONFLICT (day, entity_type, entity_id, metric) DO UPDATE SET value = excluded.value`,
-					)
-					.bind(JSON.stringify(part), day, seen),
+		const theirs = end ? published.filter(([key]) => compareKey(key, end!) <= 0) : published;
+		const until = end ? firstAfter(mine, end) : mine.length;
+		const changes: Array<[string, string, string, number | null]> = [];
+		let i = 0;
+		let j = from;
+		while (i < theirs.length || j < until) {
+			const c = i >= theirs.length ? 1 : j >= until ? -1 : compareKey(theirs[i]![0], mine[j]![0]);
+			if (c < 0) {
+				changes.push([...theirs[i]![0], null]);
+				i++;
+			} else if (c > 0) {
+				changes.push([...mine[j]![0], mine[j]![1]]);
+				j++;
+			} else {
+				if (theirs[i]![1] !== mine[j]![1]) changes.push([...mine[j]![0], mine[j]![1]]);
+				i++;
+				j++;
+			}
+		}
+		if (changes.length) {
+			await db.batch(
+				chunks(changes).map((part) =>
+					db
+						.prepare(
+							`INSERT INTO lake_stage (day, gen, kind, entity_type, entity_id, metric, value)
+							 SELECT ?2, ?3, ?4, json_extract(j.value, '$[0]'), json_extract(j.value, '$[1]'), json_extract(j.value, '$[2]'), json_extract(j.value, '$[3]')
+							 FROM json_each(?1) AS j WHERE 1
+							 ON CONFLICT (day, gen, kind, entity_type, entity_id, metric) DO UPDATE SET value = excluded.value`,
+						)
+						.bind(JSON.stringify(part), day, gen, current.kind),
+				),
 			);
 		}
-		for (const part of chunks(removals)) {
-			statements.push(
-				db
-					.prepare(
-						`DELETE FROM lake_totals WHERE day = ?2 AND (entity_type, entity_id, metric) IN
-						 (SELECT json_extract(j.value, '$[0]'), json_extract(j.value, '$[1]'), json_extract(j.value, '$[2]') FROM json_each(?1) AS j) AND ${guard}`,
-					)
-					.bind(JSON.stringify(part), day, seen),
-			);
+		if (end) {
+			current = { ...current, after: end };
+			continue;
 		}
-		for (const part of chunks(viewerUpserts)) {
-			statements.push(
-				db
-					.prepare(
-						`INSERT INTO lake_viewer_days (day, video_id, viewers)
-						 SELECT ?2, json_extract(j.value, '$[0]'), json_extract(j.value, '$[1]') FROM json_each(?1) AS j WHERE ${guard}
-						 ON CONFLICT (day, video_id) DO UPDATE SET viewers = excluded.viewers`,
-					)
-					.bind(JSON.stringify(part), day, seen),
-			);
+		if (current.kind === 'total') {
+			current = { ...current, kind: 'viewers', after: null };
+			continue;
 		}
-		for (const part of chunks(viewerRemovals)) {
-			statements.push(
-				db
-					.prepare(`DELETE FROM lake_viewer_days WHERE day = ?2 AND video_id IN (SELECT j.value FROM json_each(?1) AS j) AND ${guard}`)
-					.bind(JSON.stringify(part), day, seen),
-			);
-		}
-		// Last: the day's row (its rebuilt_at is the fence the statements above read)
-		statements.push(
-			db
-				.prepare(
-					`INSERT INTO lake_days (day, final, events, duplicates, bad_lines, objects, rebuilt_at, reconcile)
-					 SELECT ?2, ?4, ?5, ?6, ?7, ?8, ?9, NULL WHERE ${guard}
-					 ON CONFLICT (day) DO UPDATE SET final = excluded.final, events = excluded.events, duplicates = excluded.duplicates,
-					   bad_lines = excluded.bad_lines, objects = excluded.objects, rebuilt_at = excluded.rebuilt_at, reconcile = NULL`,
-				)
-				.bind(null, day, seen, run.final ? 1 : 0, agg.events, agg.duplicates, agg.badLines, agg.parts, run.rebuiltAt),
-		);
-		await db.batch(statements);
-		const after = await db.prepare('SELECT rebuilt_at FROM lake_days WHERE day = ?').bind(day).first<{ rebuilt_at: string }>();
-		if (after?.rebuilt_at === run.rebuiltAt) {
-			return { published: true, written: upserts.length + viewerUpserts.length, deleted: removals.length + viewerRemovals.length, viewerRows: agg.viewers.size };
-		}
-		// Another run published in between: read again (and stop if it was newer)
+		return { stage: { ...current, after: null }, done: true };
 	}
-	throw new Error(`analytics lake day ${day} kept changing while it was published`);
+	return { stage: current, done: false };
+}
+
+/**
+ * Switches a fully staged day in: applies the staged rows and the day's lake_days row in one D1
+ * batch, every statement guarded on lake_days.rebuilt_at still being `base`, then deletes the
+ * staged rows. Returns 'published', 'newer' (a newer run published the day: nothing changed) or
+ * 'changed' (another run published since staging began: stage again).
+ */
+async function switchDay(db: D1Database, day: string, gen: string, base: string, totals: DayTotals, final: boolean): Promise<'published' | 'newer' | 'changed'> {
+	const guard = `COALESCE((SELECT rebuilt_at FROM lake_days WHERE day = ?1), '') = ?3`;
+	await db.batch([
+		db
+			.prepare(
+				`INSERT INTO lake_totals (day, entity_type, entity_id, metric, value)
+				 SELECT day, entity_type, entity_id, metric, value FROM lake_stage
+				 WHERE day = ?1 AND gen = ?2 AND kind = 'total' AND value IS NOT NULL AND ${guard}
+				 ON CONFLICT (day, entity_type, entity_id, metric) DO UPDATE SET value = excluded.value`,
+			)
+			.bind(day, gen, base),
+		db
+			.prepare(
+				`DELETE FROM lake_totals WHERE day = ?1 AND (entity_type, entity_id, metric) IN
+				 (SELECT entity_type, entity_id, metric FROM lake_stage WHERE day = ?1 AND gen = ?2 AND kind = 'total' AND value IS NULL) AND ${guard}`,
+			)
+			.bind(day, gen, base),
+		db
+			.prepare(
+				`INSERT INTO lake_viewer_days (day, video_id, viewers)
+				 SELECT day, entity_id, CAST(value AS INTEGER) FROM lake_stage
+				 WHERE day = ?1 AND gen = ?2 AND kind = 'viewers' AND value IS NOT NULL AND ${guard}
+				 ON CONFLICT (day, video_id) DO UPDATE SET viewers = excluded.viewers`,
+			)
+			.bind(day, gen, base),
+		db
+			.prepare(
+				`DELETE FROM lake_viewer_days WHERE day = ?1 AND video_id IN
+				 (SELECT entity_id FROM lake_stage WHERE day = ?1 AND gen = ?2 AND kind = 'viewers' AND value IS NULL) AND ${guard}`,
+			)
+			.bind(day, gen, base),
+		// Last of the guarded statements: the day's row carries the fence the ones above read
+		db
+			.prepare(
+				`INSERT INTO lake_days (day, final, events, duplicates, bad_lines, objects, rebuilt_at, reconcile)
+				 SELECT ?1, ?4, ?5, ?6, ?7, ?8, ?2, NULL WHERE ${guard}
+				 ON CONFLICT (day) DO UPDATE SET final = excluded.final, events = excluded.events, duplicates = excluded.duplicates,
+				   bad_lines = excluded.bad_lines, objects = excluded.objects, rebuilt_at = excluded.rebuilt_at, reconcile = NULL`,
+			)
+			.bind(day, gen, base, final ? 1 : 0, totals.events, totals.duplicates, totals.badLines, totals.parts),
+		db.prepare('DELETE FROM lake_stage WHERE day = ?1 AND gen = ?2').bind(day, gen),
+	]);
+	const after = (await db.prepare('SELECT rebuilt_at FROM lake_days WHERE day = ?').bind(day).first<{ rebuilt_at: string }>())?.rebuilt_at ?? '';
+	if (after === gen) return 'published';
+	return after > gen ? 'newer' : 'changed';
 }
 
 // ---------------------------------------------------------------------------
@@ -524,15 +774,22 @@ function noteMismatch(result: DayReconcile, entity: string, metric: string, lake
 	if (result.sample.length < RECONCILE_SAMPLE) result.sample.push({ entity, metric, lake, counters });
 }
 
+const publication = async (db: D1Database, day: string) =>
+	(await db.prepare('SELECT rebuilt_at FROM lake_days WHERE day = ?').bind(day).first<{ rebuilt_at: string }>())?.rebuilt_at ?? '';
+
 /**
- * Runs up to `queries` pages of the day's reconcile. Pass 'lake' walks lake_totals on its key and
- * looks each total up in analytics_daily by primary key; pass 'counters' walks the counters' day
- * totals (partial index) and counts those the lake lacks. Returns the progress, done when after is null in pass 'counters'.
+ * Runs up to `queries` pages of the day's reconcile, bound to the publication `progress.gen`: it is
+ * checked before and after the pages (rebuilt_at only moves forward), and a change ends the
+ * comparison as superseded. Pass 'lake' walks lake_totals on its key and looks each total up in
+ * analytics_daily by primary key; pass 'counters' walks the counters' day totals (partial index)
+ * and counts those the lake lacks.
  */
-export async function reconcileStep(db: D1Database, progress: ReconcileProgress, queries = RECONCILE_QUERIES): Promise<{ progress: ReconcileProgress; done: boolean }> {
+export async function reconcileStep(db: D1Database, progress: ReconcileProgress, queries = RECONCILE_QUERIES): Promise<{ progress: ReconcileProgress; done: boolean; superseded: boolean }> {
+	if ((await publication(db, progress.day)) !== progress.gen) return { progress, done: true, superseded: true };
 	let { pass, after } = progress;
-	const result = progress.result;
-	for (let q = 0; q < queries; q++) {
+	const result: DayReconcile = { ...progress.result, sample: [...progress.result.sample] };
+	let done = false;
+	for (let q = 0; q < queries && !done; q++) {
 		const [t, i, m] = after ?? ['', '', ''];
 		if (pass === 'lake') {
 			const page = await db
@@ -582,11 +839,17 @@ export async function reconcileStep(db: D1Database, progress: ReconcileProgress,
 			result.checked++;
 			noteMismatch(result, `${row.entity_type}:${row.entity_id}`, row.metric, 0, Number(row.counters));
 		}
-		if (rows.length < RECONCILE_PAGE) return { progress: { ...progress, pass, after: null, result }, done: true };
-		const last = rows[rows.length - 1]!;
-		after = [last.entity_type, last.entity_id, last.metric];
+		if (rows.length < RECONCILE_PAGE) {
+			after = null;
+			done = true;
+		} else {
+			const last = rows[rows.length - 1]!;
+			after = [last.entity_type, last.entity_id, last.metric];
+		}
 	}
-	return { progress: { ...progress, pass, after, result }, done: false };
+	// The pages above count only if the publication did not change while they were read
+	if ((await publication(db, progress.day)) !== progress.gen) return { progress, done: true, superseded: true };
+	return { progress: { ...progress, pass, after, result }, done, superseded: false };
 }
 
 // ---------------------------------------------------------------------------
@@ -597,15 +860,22 @@ export async function reconcileStep(db: D1Database, progress: ReconcileProgress,
 export const reconcileNeedsActionKey = (day: string) => `analytics-lake-reconcile:${day}`;
 
 async function finish(env: LakeRebuildEnv, bucket: LakeBucket, db: D1Database, job: AdminJob, params: LakeRebuildParams, now: number): Promise<JobOutcome> {
-	const days = params.days ?? [];
 	const reporter = env as unknown as ErrorReporterEnv;
-	for (const day of days) {
+	const gen = new Date(now).toISOString();
+	const days: LakeDaySummary[] = [];
+	for (const day of params.days ?? []) {
 		const reconcile = day.reconcile;
-		if (!day.final || !day.published || !reconcile?.covered) continue;
-		await db
-			.prepare('UPDATE lake_days SET reconcile = ?1 WHERE day = ?2 AND rebuilt_at = ?3')
-			.bind(JSON.stringify(reconcile), day.day, new Date(now).toISOString())
-			.run();
+		if (!day.final || !day.published || !reconcile?.covered || reconcile.superseded) {
+			days.push(day);
+			continue;
+		}
+		// The verdict lands only on the publication it compared; the Errors page hears of it only then
+		const written = await db.prepare('UPDATE lake_days SET reconcile = ?1 WHERE day = ?2 AND rebuilt_at = ?3').bind(JSON.stringify(reconcile), day.day, gen).run();
+		if (!(Number(written.meta?.changes ?? 0) > 0)) {
+			days.push({ ...day, reconcile: { ...reconcile, superseded: true } });
+			continue;
+		}
+		days.push(day);
 		if (reconcile.mismatched > 0) {
 			reportNeedsAction('api-videos', reporter, undefined, {
 				key: reconcileNeedsActionKey(day.day),
@@ -625,27 +895,57 @@ async function finish(env: LakeRebuildEnv, bucket: LakeBucket, db: D1Database, j
 		}
 	}
 
-	// Retention on the day-first keys (a key range, never a scan); this run's checkpoints and older leftovers
+	// Lines that could not be counted: never silent
+	const rejectedLines = params.rejectedLines ?? 0;
+	const compactUnreadable = days.reduce((n, d) => n + d.badLines + d.unknownSchema, 0);
+	if (rejectedLines > 0 || compactUnreadable > 0) {
+		reportNeedsAction('api-videos', reporter, undefined, {
+			key: LAKE_REJECTED_KEY,
+			source: 'admin-job',
+			title: 'Analytics lake lines could not be counted',
+			message: `The rebuild at ${gen} could not count ${rejectedLines} lines of new batch files (${params.quarantined ?? 0} files copied to ${LAKE_QUARANTINE_PREFIX}, kept 30 days) and ${compactUnreadable} lines of compacted files (unreadable or an unknown schema version). Those events are missing from the lake totals.`,
+			itemType: 'admin-job',
+			itemId: job.id,
+			itemUrl: '/operations/jobs',
+			extra: { rejectedLines, quarantined: params.quarantined ?? 0, compactUnreadable },
+		});
+	}
+
+	// Retention on the day-first keys (a key range, never a scan); staged rows of runs that can no longer be live
+	const dead = new Date(now - LAKE_RUN_DEAD_MS).toISOString();
 	await db.batch([
 		db.prepare('DELETE FROM lake_totals WHERE day < ?').bind(utcDay(now - TOTALS_KEEP_DAYS * DAY_MS)),
 		db.prepare('DELETE FROM lake_viewer_days WHERE day < ?').bind(utcDay(now - VIEWER_DAYS_KEEP_DAYS * DAY_MS)),
 		db.prepare('DELETE FROM lake_days WHERE day < ?').bind(utcDay(now - TOTALS_KEEP_DAYS * DAY_MS)),
+		db.prepare('DELETE FROM lake_stage WHERE day < ?1 AND gen < ?2').bind(rebuildDays(now)[0]!, dead),
 	]);
+	// Checkpoints of runs that can no longer resume. This run's stay (a lifecycle rule removes them):
+	// if the job runner fails to record this success, the redelivered step still finds them.
 	const runs = await bucket.list({ prefix: LAKE_STATE_PREFIX, delimiter: '/', limit: 100 });
+	let cleaned = 0;
 	for (const prefix of runs.delimitedPrefixes ?? []) {
 		const at = Number(/run=(\d+)\/$/.exec(prefix)?.[1]);
-		if (at === now || (Number.isFinite(at) && at < now - LAKE_RUN_MAX_AGE_MS)) await deleteKeys(bucket, await listAll(bucket, prefix));
+		if (!Number.isFinite(at) || at >= now - LAKE_RUN_DEAD_MS) continue;
+		await deleteKeys(bucket, await listAll(bucket, prefix));
+		if (++cleaned >= 3) break;
 	}
 	resolveNeedsAction(reporter, undefined, LAKE_FAILED_KEY);
 
 	const summary: LakeRunSummary = {
-		at: new Date(now).toISOString(),
+		at: gen,
 		compactedObjects: params.compactedObjects ?? 0,
 		compactedParts: params.compactedParts ?? 0,
+		rejectedLines,
+		quarantined: params.quarantined ?? 0,
 		days,
 		restarted: params.restarted ?? 0,
 	};
-	logger.info('[Lake] Rebuild run', { at: summary.at, compactedObjects: summary.compactedObjects, days: days.map((d) => ({ day: d.day, events: d.events, written: d.written, published: d.published, mismatched: d.reconcile?.mismatched })) });
+	logger.info('[Lake] Rebuild run', {
+		at: summary.at,
+		compactedObjects: summary.compactedObjects,
+		rejectedLines,
+		days: days.map((d) => ({ day: d.day, events: d.events, written: d.written, published: d.published, mismatched: d.reconcile?.mismatched, superseded: d.reconcile?.superseded })),
+	});
 	return { done: true, result: summary as unknown as Record<string, unknown> };
 }
 
@@ -662,67 +962,109 @@ export async function runLakeRebuildJob(env: LakeRebuildEnv, job: AdminJob, wall
 		params = { now: wall, restarted: (params.restarted ?? 0) + 1 };
 	}
 	const now = params.now!;
+	const gen = new Date(now).toISOString();
 	const days = rebuildDays(now);
 	const next = (patch: LakeRebuildParams, note: string): JobOutcome => ({ done: false, params: { ...params, ...patch } as Record<string, unknown>, note });
 
 	switch (params.phase ?? 'compact') {
 		case 'compact': {
 			const step = await compactClosedHours(bucket, now);
-			const compactedObjects = (params.compactedObjects ?? 0) + step.objects;
-			const compactedParts = (params.compactedParts ?? 0) + step.parts;
+			const patch: LakeRebuildParams = {
+				compactedObjects: (params.compactedObjects ?? 0) + step.objects,
+				compactedParts: (params.compactedParts ?? 0) + step.parts,
+				rejectedLines: (params.rejectedLines ?? 0) + step.rejected,
+				quarantined: (params.quarantined ?? 0) + step.quarantined,
+			};
 			return step.more
-				? next({ compactedObjects, compactedParts }, `Compacting closed hours (${compactedObjects} batch files so far)`)
-				: next({ compactedObjects, compactedParts, phase: 'aggregate', cursor: 0 }, 'Counting the events');
+				? next(patch, `Compacting closed hours (${patch.compactedObjects} batch files so far)`)
+				: next({ ...patch, phase: 'aggregate', cursor: 0, shardPartial: false }, 'Counting the events');
 		}
 		case 'aggregate': {
 			let cursor = params.cursor ?? 0;
-			let events = 0;
+			let partial = params.shardPartial ?? false;
 			const total = days.length * LAKE_SHARDS;
-			while (cursor < total && events < STEP_EVENTS) {
-				const state = await aggregateShard(bucket, now, days[Math.floor(cursor / LAKE_SHARDS)]!, cursor % LAKE_SHARDS);
-				events += state.events + state.duplicates;
+			const budget = aggregateBudget();
+			while (cursor < total && !spent(budget)) {
+				const step = await aggregateShardStep(bucket, now, days[Math.floor(cursor / LAKE_SHARDS)]!, cursor % LAKE_SHARDS, budget, partial);
+				if (!step.done) {
+					partial = true;
+					break;
+				}
 				cursor++;
+				partial = false;
 			}
 			return cursor < total
-				? next({ cursor }, `Counting the events (${cursor} of ${total} day shards)`)
-				: next({ phase: 'publish', cursor: 0, days: [] }, 'Writing the totals');
+				? next({ cursor, shardPartial: partial }, `Counting the events (${cursor} of ${total} day shards)`)
+				: next({ phase: 'publish', cursor: 0, shardPartial: false, stage: null, stageRestages: 0, days: [] }, 'Writing the totals');
 		}
 		case 'publish': {
 			const cursor = params.cursor ?? 0;
 			const day = days[cursor]!;
 			const final = cursor === 0;
 			const totals = await readDayTotals(bucket, now, day);
-			const write = await writeDay(db, day, totals, { rebuiltAt: new Date(now).toISOString(), final });
-			const started = final ? await lakeStartedAt(bucket) : null;
-			const summary: LakeDaySummary = {
-				day,
-				final,
-				events: totals.events,
-				duplicates: totals.duplicates,
-				unknownSchema: totals.unknownSchema,
-				badLines: totals.badLines,
-				parts: totals.parts,
-				totals: totals.totals.size,
-				viewerRows: write.viewerRows,
-				written: write.written,
-				deleted: write.deleted,
-				published: write.published,
-				...(final ? { reconcile: { checked: 0, mismatched: 0, covered: started !== null && started < dayStart(day), sample: [] } } : {}),
+			const advance = async (published: boolean, written: number, deleted: number): Promise<JobOutcome> => {
+				const started = final ? await lakeStartedAt(bucket) : null;
+				const summary: LakeDaySummary = {
+					day,
+					final,
+					events: totals.events,
+					duplicates: totals.duplicates,
+					unknownSchema: totals.unknownSchema,
+					badLines: totals.badLines,
+					parts: totals.parts,
+					totals: totals.totals.length,
+					viewerRows: totals.viewers.length,
+					written,
+					deleted,
+					published,
+					...(final ? { reconcile: { checked: 0, mismatched: 0, covered: started !== null && started < dayStart(day), sample: [] } } : {}),
+				};
+				const done = [...(params.days ?? []), summary];
+				if (cursor + 1 < days.length) {
+					return next({ cursor: cursor + 1, days: done, stage: null, stageRestages: 0 }, `Writing the totals (${cursor + 1} of ${days.length} days)`);
+				}
+				const finalDay = done[0]!;
+				if (finalDay.published && finalDay.reconcile?.covered) {
+					return next(
+						{ stage: null, days: done, phase: 'reconcile', reconcile: { day: finalDay.day, gen, pass: 'lake', after: null, result: finalDay.reconcile } },
+						`Comparing ${finalDay.day} with the counters`,
+					);
+				}
+				return finish(env, bucket, db, job, { ...params, stage: null, days: done }, now);
 			};
-			const done = [...(params.days ?? []), summary];
-			if (cursor + 1 < days.length) return next({ cursor: cursor + 1, days: done }, `Writing the totals (${cursor + 1} of ${days.length} days)`);
-			const finalDay = done[0]!;
-			if (finalDay.published && finalDay.reconcile?.covered) {
-				return next({ phase: 'reconcile', days: done, reconcile: { day: finalDay.day, pass: 'lake', after: null, result: finalDay.reconcile } }, `Comparing ${finalDay.day} with the counters`);
+
+			let stage = params.stage ?? null;
+			if (!stage) {
+				const base = await publication(db, day);
+				if (base > gen) return advance(false, 0, 0); // a newer run published this day
+				if (base === gen) return advance(true, 0, 0); // switched in already (this step was redelivered)
+				// Start clean: this run's earlier staging of the day, and leftovers of runs that can no longer be live
+				await db.batch([
+					db.prepare('DELETE FROM lake_stage WHERE day = ?1 AND gen = ?2').bind(day, gen),
+					db.prepare('DELETE FROM lake_stage WHERE day = ?1 AND gen < ?2').bind(day, new Date(now - LAKE_RUN_DEAD_MS).toISOString()),
+				]);
+				stage = { base, kind: 'total', after: null };
 			}
-			return finish(env, bucket, db, job, { ...params, days: done }, now);
+			const step = await stageDayStep(db, day, gen, totals, stage);
+			if (!step.done) return next({ stage: step.stage }, `Writing the totals of ${day} (${cursor + 1} of ${days.length} days)`);
+			const counts = await db
+				.prepare('SELECT COUNT(value) AS upserts, COUNT(*) - COUNT(value) AS deletes FROM lake_stage WHERE day = ?1 AND gen = ?2')
+				.bind(day, gen)
+				.first<{ upserts: number; deletes: number }>();
+			const outcome = await switchDay(db, day, gen, stage.base, totals, final);
+			if (outcome === 'published') return advance(true, Number(counts?.upserts ?? 0), Number(counts?.deletes ?? 0));
+			if (outcome === 'newer') return advance(false, 0, 0);
+			const restages = (params.stageRestages ?? 0) + 1;
+			if (restages >= STAGE_RESTAGES) throw new Error(`analytics lake day ${day} kept changing while it was published`);
+			return next({ stage: null, stageRestages: restages }, `Another run published ${day}: staging it again`);
 		}
 		case 'reconcile': {
 			const progress = params.reconcile;
 			if (!progress) return finish(env, bucket, db, job, params, now);
 			const step = await reconcileStep(db, progress);
-			const updated = (params.days ?? []).map((d) => (d.day === progress.day ? { ...d, reconcile: step.progress.result } : d));
-			if (!step.done) return next({ days: updated, reconcile: step.progress }, `Comparing ${progress.day} with the counters (${step.progress.result.checked} totals so far)`);
+			const result = step.superseded ? { ...progress.result, superseded: true } : step.progress.result;
+			const updated = (params.days ?? []).map((d) => (d.day === progress.day ? { ...d, reconcile: result } : d));
+			if (!step.done) return next({ days: updated, reconcile: step.progress }, `Comparing ${progress.day} with the counters (${result.checked} totals so far)`);
 			return finish(env, bucket, db, job, { ...params, days: updated, reconcile: null }, now);
 		}
 		default:

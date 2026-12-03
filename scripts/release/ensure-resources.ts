@@ -59,8 +59,10 @@ export const EXPIRY_RULE_ID = 'al-ummah-expire';
  */
 export const VIEWER_KEYS_RULE: PrefixExpiry = { id: 'al-ummah-lake-viewer-keys', prefix: 'keys/viewer/', days: 3 };
 
-/** The lake rebuild's per-run checkpoints (state/v1/run=…): each run deletes its own; this removes leftovers. */
+/** The lake rebuild's per-run checkpoints (state/v1/run=…): kept until the run can no longer resume (2 h), removed by this rule and by later runs. */
 export const LAKE_STATE_RULE: PrefixExpiry = { id: 'al-ummah-lake-run-state', prefix: 'state/', days: 1 };
+/** Raw lake files with lines the rebuild could not read, copied aside before compaction deletes them (Errors page item). */
+export const LAKE_QUARANTINE_RULE: PrefixExpiry = { id: 'al-ummah-lake-quarantine', prefix: 'quarantine/', days: 30 };
 
 export interface PrefixExpiry {
 	id: string;
@@ -110,7 +112,7 @@ export function resourcesFor(env: ResourceEnv): Resources {
 			[`al-ummah-now-diagnostics${s}`]: DIAGNOSTICS_DAYS,
 			[`al-ummah-now-analytics-lake${s}`]: ANALYTICS_LAKE_DAYS,
 		},
-		prefixExpiry: { [`al-ummah-now-analytics-lake${s}`]: [VIEWER_KEYS_RULE, LAKE_STATE_RULE] },
+		prefixExpiry: { [`al-ummah-now-analytics-lake${s}`]: [VIEWER_KEYS_RULE, LAKE_STATE_RULE, LAKE_QUARANTINE_RULE] },
 		// Move from YouTube: the Google OAuth client secret (api-videos GOOGLE_OAUTH_CLIENT_SECRET, docs/features/youtube-import.md)
 		// Platform settings → Credentials: the Cloudflare token manager (admin-api CF_TOKEN_MANAGER), one for every env
 		placeholderSecrets: { [SECRETS_STORE_ID]: [`google-oauth-client-secret${s}`, 'cloudflare-token-manager'] },

@@ -83,7 +83,7 @@ export interface LakeBucket {
 		},
 	): Promise<unknown>;
 	get(key: string): Promise<LakeObjectBody | null>;
-	list(options?: { prefix?: string; cursor?: string; limit?: number; delimiter?: string }): Promise<{
+	list(options?: { prefix?: string; cursor?: string; startAfter?: string; limit?: number; delimiter?: string }): Promise<{
 		objects: LakeListed[];
 		truncated: boolean;
 		cursor?: string;
@@ -105,27 +105,50 @@ export function arrivalPrefix(at: number): string {
 	return `${LAKE_EVENTS_PREFIX}${hourParts(at)}`;
 }
 
-/** Shards per event day in the compacted layout (by viewer key, else event id). */
+/** Shards per event day in the compacted layout. */
 export const LAKE_SHARDS = 8;
 
 /**
- * The compacted partition of an event day and shard: `compact/v1/day=YYYY-MM-DD/shard=N/`. Parts
- * in it are named `<arrival hour ms, 13 digits>-<hash of the raw objects read>-<n>.ndjson.gz` and
+ * The compacted events of an event day and shard: `compact/v1/day=YYYY-MM-DD/shard=N/`, sharded by
+ * event id (lakeShardOf), so every copy of an event lands in one shard and is counted once there.
+ * Parts are named `<arrival hour ms, 13 digits>-<hash of the raw objects read>-<n>.ndjson.gz` and
  * never overwritten.
  */
 export function compactShardPrefix(day: string, shard: number): string {
 	return `${LAKE_COMPACT_PREFIX}day=${day}/shard=${shard}/`;
 }
 
-/** The shard of an event: FNV-1a of its viewer key (a viewer's events stay together) or its id. */
-export function lakeShardOf(event: Pick<LakeEvent, 'event_id' | 'viewer_key'>, shards = LAKE_SHARDS): number {
-	const text = event.viewer_key || event.event_id;
+/**
+ * The qualified-viewer pairs ({ video_id, viewer_key }) of an event day, sharded by viewer key
+ * (lakeViewerShardOf): `compact/v1/day=YYYY-MM-DD/viewers=N/`, named like the event parts. Every
+ * ranked copy of a view writes its pair; distinct counting makes repeated pairs harmless, and a
+ * viewer's pairs share one shard, so per-shard distinct counts add up.
+ */
+export function compactViewerPrefix(day: string, shard: number): string {
+	return `${LAKE_COMPACT_PREFIX}day=${day}/viewers=${shard}/`;
+}
+
+function fnv1a(text: string, shards: number): number {
 	let hash = 0x811c9dc5;
 	for (let i = 0; i < text.length; i++) {
 		hash ^= text.charCodeAt(i);
 		hash = Math.imul(hash, 0x01000193) >>> 0;
 	}
 	return hash % shards;
+}
+
+/**
+ * The shard of an event: FNV-1a of its event id only. A copy redelivered after its day's viewer key
+ * expired has no viewer key, so sharding by viewer would split the copies across shards and count
+ * them twice.
+ */
+export function lakeShardOf(event: Pick<LakeEvent, 'event_id'>, shards = LAKE_SHARDS): number {
+	return fnv1a(event.event_id, shards);
+}
+
+/** The viewer shard of a qualified-viewer pair: FNV-1a of the viewer key. */
+export function lakeViewerShardOf(viewerKey: string, shards = LAKE_SHARDS): number {
+	return fnv1a(viewerKey, shards);
 }
 
 /** The arrival hour (epoch ms at its start) of a raw key, or of a compact part (from its name), or null. */
@@ -135,7 +158,7 @@ export function arrivalHourOfKey(key: string): number | null {
 		const at = Date.parse(`${raw[1]}T${raw[2]}:00:00Z`);
 		return Number.isFinite(at) ? at : null;
 	}
-	const part = /^compact\/v1\/day=\d{4}-\d{2}-\d{2}\/shard=\d+\/(\d{13})-/.exec(key);
+	const part = /^compact\/v1\/day=\d{4}-\d{2}-\d{2}\/(?:shard|viewers)=\d+\/(\d{13})-/.exec(key);
 	return part ? Number(part[1]) : null;
 }
 
