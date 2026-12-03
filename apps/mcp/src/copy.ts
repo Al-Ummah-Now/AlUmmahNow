@@ -62,6 +62,30 @@ export const SERVER_COPY = Object.freeze({
 		en: 'Agents can’t make anyone a channel owner. Ownership moves only through a move offer.',
 		ar: 'لا يستطيع الوكلاء جعل أي شخص مالكًا للقناة. تنتقل الملكية فقط عبر عرض نقل.',
 	},
+	community_image_failed: {
+		en: 'These links couldn’t be used: {urls}. Each must be a public HTTPS link to a JPEG, PNG, WebP or GIF image (5 MB at most; a GIF post 10 MB).',
+		ar: 'تعذّر استخدام هذه الروابط: {urls}. يجب أن يكون كل منها رابط HTTPS عامًا لصورة JPEG أو PNG أو WebP أو GIF (لا يتجاوز ٥ ميجابايت، و١٠ ميجابايت لمنشور الصورة المتحركة).',
+	},
+	connect_unavailable: {
+		en: 'Connecting another account isn’t possible from this server right now. Try again in a few minutes, or connect it in Studio.',
+		ar: 'لا يمكن ربط حساب آخر من هذا الخادم الآن. حاول مرة أخرى بعد دقائق، أو اربطه من الاستوديو.',
+	},
+	open_link: {
+		en: 'Open this link to connect {label}, then finish in Studio: {url}',
+		ar: 'افتح هذا الرابط لربط {label}، ثم أكمل الخطوات في الاستوديو: {url}',
+	},
+	open_link_prompt: {
+		en: 'Connect {label}: you will sign in there, then finish in Studio.',
+		ar: 'ربط {label}: ستسجّل الدخول هناك، ثم تكمل الخطوات في الاستوديو.',
+	},
+	secret_masked: {
+		en: 'The signing secret is hidden and is not shown again. If the person needs it, make a new one with action rotate_secret and reveal_secret: true (the old one stops working).',
+		ar: 'سرّ التوقيع مخفي ولن يظهر مرة أخرى. إذا احتاجه الشخص، فأنشئ سرًّا جديدًا بالإجراء rotate_secret مع reveal_secret: true (يتوقف السرّ القديم عن العمل).',
+	},
+	site_changed: {
+		en: 'This was changed since you read it. Read it again (action get) and apply your change to the new version.',
+		ar: 'تغيّر هذا منذ قراءتك له. اقرأه مرة أخرى (action get) وطبّق تعديلك على النسخة الجديدة.',
+	},
 } as const satisfies Record<string, Record<Lang, string>>);
 
 export type ServerCopyKey = keyof typeof SERVER_COPY;

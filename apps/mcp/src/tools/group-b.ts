@@ -216,8 +216,17 @@ export function isBlockedHost(hostname: string): boolean {
 	return !h.includes('.');
 }
 
-/** The image behind a public HTTPS link, 2 MB at most; null when it can't be used. */
-export async function fetchImage(url: string, doFetch: (request: Request) => Promise<Response> = (r) => fetch(r)): Promise<{ bytes: Uint8Array; type: string } | null> {
+export interface ImageRules {
+	types: ReadonlySet<string>;
+	maxBytes: number;
+}
+
+/** The image behind a public HTTPS link (a thumbnail: JPEG, PNG or WebP, 2 MB at most); null when it can't be used. */
+export async function fetchImage(
+	url: string,
+	doFetch: (request: Request) => Promise<Response> = (r) => fetch(r),
+	rules: ImageRules = { types: THUMBNAIL_TYPES, maxBytes: THUMBNAIL_MAX_BYTES },
+): Promise<{ bytes: Uint8Array; type: string } | null> {
 	let current = url;
 	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
 		let parsed: URL;
@@ -227,7 +236,7 @@ export async function fetchImage(url: string, doFetch: (request: Request) => Pro
 			return null;
 		}
 		if (parsed.protocol !== 'https:' || parsed.username || parsed.password || isBlockedHost(parsed.hostname)) return null;
-		const res = await doFetch(new Request(parsed.toString(), { redirect: 'manual', headers: { Accept: 'image/jpeg, image/png, image/webp' } })).catch(() => null);
+		const res = await doFetch(new Request(parsed.toString(), { redirect: 'manual', headers: { Accept: [...rules.types].join(', ') } })).catch(() => null);
 		if (!res) return null;
 		if (res.status >= 300 && res.status < 400) {
 			const location = res.headers.get('location');
@@ -237,9 +246,9 @@ export async function fetchImage(url: string, doFetch: (request: Request) => Pro
 		}
 		if (!res.ok || !res.body) return null;
 		const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-		if (!THUMBNAIL_TYPES.has(type)) return null;
+		if (!rules.types.has(type)) return null;
 		const declared = Number(res.headers.get('content-length'));
-		if (Number.isFinite(declared) && declared > THUMBNAIL_MAX_BYTES) return null;
+		if (Number.isFinite(declared) && declared > rules.maxBytes) return null;
 		const reader = res.body.getReader();
 		const chunks: Uint8Array[] = [];
 		let size = 0;
@@ -247,7 +256,7 @@ export async function fetchImage(url: string, doFetch: (request: Request) => Pro
 			const { done, value } = await reader.read();
 			if (done) break;
 			size += value.byteLength;
-			if (size > THUMBNAIL_MAX_BYTES) {
+			if (size > rules.maxBytes) {
 				await reader.cancel().catch(() => undefined);
 				return null;
 			}

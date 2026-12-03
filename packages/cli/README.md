@@ -85,6 +85,13 @@ aun channels quran set --language en --translation <id>
 aun playlists add <playlistId> --ids v1,v2
 aun live ingest <streamId>                                 # key hidden unless --reveal-key
 aun comments inbox --tab held
+aun posts create --text "Ramadan timetable" --images a.jpg,b.jpg
+aun cards publish --quran 2:255 --format portrait
+aun analytics top --sort watchTime --from 2026-11-01 --format csv
+aun import youtube connect --captions                      # prints the Google sign-in link
+aun social connect bluesky --handle name.bsky.social
+aun social webhooks add --url https://example.org/hook --events video.published   # secret hidden unless --reveal-secret
+aun sites page update <pageId> --file page.json --etag <etag from: aun sites page get>
 aun channels members invite --role editor --handle @someone
 ```
 
@@ -100,6 +107,11 @@ aun channels members invite --role editor --handle @someone
   Trash need `videos:publish` / `videos:delete`; a command that needs more says how to sign in
   with it (`aun auth login --scope "…"`).
 - **Audio tracks** upload in 10 MB chunks and continue from what the API already holds.
+- **Secrets stay hidden**: a stream key (`--reveal-key`) and a webhook signing secret
+  (`--reveal-secret`) print masked unless asked for. A webhook secret is shown only when it is made;
+  to see one later, make a new one (`aun social webhooks rotate <id> --reveal-secret`).
+- **Sites change at the version read**: `aun sites update` and `aun sites page update` need the
+  `--etag` that `get` printed; if someone changed it since, `aun` says to read it again.
 - **Changes to a team, an invitation or ownership are confirmed**: type `yes` at the prompt, or pass
   `--yes`. Without a terminal and without `--yes`, `aun` exits 2 and changes nothing. Nobody is made
   owner except through `aun channels transfer offer`, which also needs the channel handle typed.

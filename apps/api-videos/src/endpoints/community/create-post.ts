@@ -44,6 +44,8 @@ const createPostSchema = z.object({
   })).max(10).optional(),
   videoId: z.string().optional(),
   gif: z.object({
+    // The upload's URL (POST /api/community/media/upload/gif); must be on a platform media host.
+    url: z.string().max(2048).optional(),
     width: z.number(),
     height: z.number(),
     duration: z.number()
@@ -179,6 +181,9 @@ export class CreateCommunityPost extends AuthenticatedRoute {
     const badImage = (body.images ?? []).find((img: { url?: string }) => img.url !== undefined && !isPlatformImage(img.url, imageHost));
     if (badImage) {
       return c.json({ error: 'Images must be uploaded first', code: 'bad_media', field: 'images' }, 400);
+    }
+    if (body.gif?.url !== undefined && !isPlatformImage(body.gif.url, imageHost)) {
+      return c.json({ error: 'The GIF must be uploaded first', code: 'bad_media', field: 'gif' }, 400);
     }
 
     try {

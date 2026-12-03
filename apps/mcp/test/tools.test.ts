@@ -1,11 +1,11 @@
 import { beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OPERATIONS } from '@al-ummah/api-client';
+import { EXTRA_OPERATIONS, OPERATIONS } from '@al-ummah/api-client';
 import { agentScopeFor } from '@al-ummah/shared-types';
 import { route } from '../src/index';
 import { fetchImage, isBlockedHost } from '../src/tools/group-b';
 import { buildRegistry, REMOTE_TOOLS } from '../src/tools/registry';
-import { fakeBackends, legacyRequest, makeEnv, modernRequest, ONE_CHANNEL, resetAll, token, TWO_CHANNELS } from './helpers';
+import { fakeBackends, legacyRequest, makeEnv, MODERN_META, modernRequest, ONE_CHANNEL, resetAll, token, TWO_CHANNELS } from './helpers';
 
 beforeEach(resetAll);
 
@@ -28,7 +28,7 @@ describe('registry', () => {
 		assert.ok(registry.size >= 16);
 		for (const tool of registry.values()) {
 			for (const op of tool.operations) {
-				const def = (OPERATIONS as Record<string, { method: string; path: string }>)[op] ?? (op === 'get_MyFeatures' ? { method: 'GET', path: '/api/v1/me/features' } : null);
+				const def = ({ ...OPERATIONS, ...EXTRA_OPERATIONS } as Record<string, { method: string; path: string }>)[op];
 				assert.ok(def, `${tool.name}: unknown operation ${op}`);
 				const scope = agentScopeFor(def.method, def.path);
 				assert.ok(scope, `${tool.name}: ${op} is not open to agents`);
@@ -443,5 +443,113 @@ describe('group E: playlists, live, comments', () => {
 		await route(modernRequest('tools/call', { name: 'aun_manage_playlists', arguments: { action: 'add_videos', playlist_id: 'pl1', video_ids: ['v1', 'v2'] } }, { token: LIVE }), makeEnv(), b);
 		assert.deepEqual(JSON.parse(b.apiCalls.find((c) => c.url.endsWith('/playlists/pl1/videos'))!.body), { videoId: 'v1' });
 		assert.deepEqual(JSON.parse(b.apiCalls.find((c) => c.url.endsWith('/playlists/pl1/videos/bulk'))!.body), { videoIds: ['v1', 'v2'] });
+	});
+});
+
+describe('group E part 2: community, analytics, import, social, sites', () => {
+	const E2 = token({ scope: 'channels:read social:write analytics:read import:write sites:write' });
+	const GOOGLE = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=x&state=s3cret';
+	const SECRET = 'whsec_abcdefghijklmnop9876';
+	const e2Api = api(ONE_CHANNEL, (req, url) => {
+		if (url.pathname === '/api/v1/youtube-import/oauth/start') return Response.json({ success: true, url: GOOGLE });
+		if (url.pathname === '/api/v1/social/channel/ch_a/webhooks' && req.method === 'POST') return Response.json({ webhook: { id: 'wh1', url: 'https://hooks.example.org/in', events: ['video.published'], enabled: true }, secret: SECRET }, { status: 201 });
+		if (url.pathname === '/api/v1/social/channel/ch_a/webhooks/wh1/secret') return Response.json({ secret: SECRET });
+		if (url.pathname === '/api/v1/social/channel/ch_a') return Response.json({ accounts: [], webhooks: [{ id: 'wh1', url: 'https://hooks.example.org/in', events: ['video.published'], enabled: true }] });
+		if (url.pathname === '/api/v1/sites/channel/ch_a/pages/pg1' && req.method === 'PUT') {
+			return req.headers.get('if-match') === 'v2' ? Response.json({ page: { id: 'pg1' }, etag: 'v3' }) : Response.json({ error: 'changed_elsewhere' }, { status: 412 });
+		}
+		if (url.pathname.startsWith('/api/v1/channels/ch_a/analytics/top-content')) return Response.json({ success: true, result: { items: [], cursor: null } });
+		return null;
+	});
+	const call = (args: Record<string, unknown>, name: string, env = makeEnv(), b = fakeBackends(e2Api), meta?: Record<string, unknown>) =>
+		route(modernRequest('tools/call', { name, arguments: args }, { token: E2, ...(meta ? { meta } : {}) }), env, b).then(async (r) => ({ status: r.status, body: (await r.json()) as any }));
+
+	test('YouTube connect hands back the one-use relay, never Google’s link; GET shows where it goes, POST uses it up', async () => {
+		const env = makeEnv();
+		const { body } = await call({ action: 'connect' }, 'aun_manage_youtube_import', env);
+		const out = body.result.structuredContent;
+		assert.equal(out.status, 'open_link');
+		const shown = JSON.stringify(body.result);
+		assert.ok(!shown.includes(GOOGLE) && !shown.includes('s3cret'), 'the raw authorize link stays on the server');
+		const relay = new URL(out.url);
+		assert.equal(relay.origin + relay.pathname, 'https://mcp.qa.alummahnow.net/connect');
+		const page = await route(new Request(relay.toString(), { headers: { 'Accept-Language': 'ar' } }), env);
+		assert.equal(page.status, 200);
+		const html = await page.text();
+		assert.match(html, /accounts\.google\.com/);
+		assert.match(html, /dir="ltr"/, 'the page is in the language of the person who asked (en here)');
+		const form = new FormData();
+		form.set('e', relay.searchParams.get('e')!);
+		const go = await route(new Request('https://mcp.qa.alummahnow.net/connect', { method: 'POST', body: form }), env);
+		assert.equal(go.status, 303);
+		assert.equal(go.headers.get('location'), GOOGLE);
+		const again = await route(new Request('https://mcp.qa.alummahnow.net/connect', { method: 'POST', body: form }), env);
+		assert.equal(again.status, 410);
+		assert.equal((await route(new Request('https://mcp.qa.alummahnow.net/connect?e=nope'), env)).status, 410);
+	});
+
+	test('a client that takes URL elicitation is asked to open the relay; the answer completes without starting again', async () => {
+		const env = makeEnv();
+		const b = fakeBackends(e2Api);
+		const meta = { ...MODERN_META, 'io.modelcontextprotocol/clientCapabilities': { elicitation: { form: {}, url: {} } } };
+		const first = await call({ action: 'connect' }, 'aun_manage_youtube_import', env, b, meta);
+		assert.equal(first.body.result.resultType, 'input_required');
+		const ask = first.body.result.inputRequests['url:youtube'];
+		assert.equal(ask.params.mode, 'url');
+		assert.match(ask.params.url, /^https:\/\/mcp\.qa\.alummahnow\.net\/connect\?e=/);
+		const done = await route(
+			modernRequest('tools/call', { name: 'aun_manage_youtube_import', arguments: { action: 'connect' }, inputResponses: { 'url:youtube': { action: 'accept' } }, requestState: first.body.result.requestState }, { token: E2, meta }),
+			env,
+			b,
+		);
+		assert.equal(((await done.json()) as any).result.structuredContent.status, 'opened');
+		assert.equal(b.apiCalls.filter((c) => c.url.endsWith('/youtube-import/oauth/start')).length, 1, 'the answer does not start Google’s sign-in again');
+	});
+
+	test('webhook secrets are masked unless reveal_secret; a new secret is confirmed first', async () => {
+		const created = (await call({ action: 'create_webhook', url: 'https://hooks.example.org/in', events: ['video.published'] }, 'aun_manage_social')).body.result;
+		assert.ok(!JSON.stringify(created).includes(SECRET));
+		assert.equal(created.structuredContent.secret, 'whsec_••••9876');
+		const shown = (await call({ action: 'create_webhook', url: 'https://hooks.example.org/in', events: ['video.published'], reveal_secret: true }, 'aun_manage_social')).body.result;
+		assert.equal(shown.structuredContent.secret, SECRET);
+		const b = fakeBackends(e2Api);
+		const legacy = await route(legacyRequest('tools/call', { name: 'aun_manage_social', arguments: { action: 'rotate_secret', webhook_id: 'wh1' } }, { token: E2 }), makeEnv(), b);
+		const ask = ((await legacy.json()) as any).result.structuredContent;
+		assert.equal(ask.status, 'confirmation_required');
+		assert.match(ask.message, /hooks\.example\.org/);
+		assert.equal(b.apiCalls.filter((c) => c.url.endsWith('/secret')).length, 0);
+	});
+
+	test('site pages change only at the etag read: If-Match is sent, a stale one says to read again, none is refused', async () => {
+		const b = fakeBackends(e2Api);
+		const ok = await call({ action: 'page_update', page_id: 'pg1', etag: 'v2', page: { status: 'published' } }, 'aun_manage_scholar_site', makeEnv(), b);
+		assert.equal(ok.body.result.structuredContent.etag, 'v3');
+		assert.equal(b.apiCalls.find((c) => c.method === 'PUT')!.headers.get('if-match'), 'v2');
+		const stale = await call({ action: 'page_update', page_id: 'pg1', etag: 'v1', page: { status: 'published' } }, 'aun_manage_scholar_site');
+		assert.equal(stale.body.result.structuredContent.error.code, 'changed_elsewhere');
+		const none = await call({ action: 'page_update', page_id: 'pg1', page: { status: 'published' } }, 'aun_manage_scholar_site');
+		assert.equal(none.body.result.structuredContent.error.code, 'invalid_arguments');
+	});
+
+	test('analytics reads with analytics:read only; top content keeps its sort', async () => {
+		const b = fakeBackends(e2Api);
+		await call({ report: 'top_content', sort: 'watchTime', date_from: '2026-11-01' }, 'aun_get_analytics', makeEnv(), b);
+		const hit = new URL(b.apiCalls.find((c) => c.url.includes('top-content'))!.url);
+		assert.equal(hit.searchParams.get('sort'), 'watchTime');
+		assert.equal(hit.searchParams.get('dateFrom'), '2026-11-01');
+		const NO = token({ scope: 'channels:read' });
+		const refused = await route(modernRequest('tools/call', { name: 'aun_get_analytics', arguments: { report: 'summary' } }, { token: NO }), makeEnv(), b);
+		assert.equal(refused.status, 403);
+	});
+
+	test('deleting a community post is confirmed; a new post acts as the channel', async () => {
+		const b = fakeBackends(e2Api);
+		const del = await route(legacyRequest('tools/call', { name: 'aun_manage_community', arguments: { action: 'delete', post_id: 'p1' } }, { token: E2 }), makeEnv(), b);
+		assert.equal(((await del.json()) as any).result.structuredContent.status, 'confirmation_required');
+		await call({ action: 'create', type: 'text', content: 'Ramadan timetable', locale: 'en' }, 'aun_manage_community', makeEnv(), b);
+		const post = b.apiCalls.find((c) => c.method === 'POST' && c.url.endsWith('/community/channels/ch_a/posts'))!;
+		assert.equal(post.headers.get('channelid'), 'ch_a');
+		assert.deepEqual(JSON.parse(post.body), { content: 'Ramadan timetable', locale: 'en', type: 'text' });
+		assert.equal(b.apiCalls.filter((c) => c.method === 'DELETE').length, 0);
 	});
 });

@@ -250,3 +250,65 @@ describe('aun playlists, live and comments (group E)', () => {
 		]);
 	});
 });
+
+describe('aun posts, analytics, import, social and sites (group E part 2)', () => {
+	const SECRET = 'whsec_abcdefghijklmnop9876';
+	const HOOK = { id: 'wh1', url: 'https://hooks.example.org/in', events: ['video.published'], enabled: true, createdAt: '2026-12-01T00:00:00Z', failureCount: 0 };
+	const e2Backend = () =>
+		backend({
+			'POST /api/v1/social/channel/ch1/webhooks': () => json({ webhook: HOOK, secret: SECRET }, 201),
+			'GET /api/v1/social/channel/ch1': () => json({ accounts: [], webhooks: [HOOK] }),
+			'POST /api/v1/social/channel/ch1/webhooks/wh1/secret': () => json({ secret: SECRET }),
+			'POST /api/v1/youtube-import/oauth/start': () => json({ success: true, url: 'https://accounts.google.com/o/oauth2/v2/auth?state=s' }),
+			'GET /api/v1/channels/ch1/analytics/top-content': () => json({ success: true, result: { items: [{ videoId: 'v1', title: 'Tafsir, part 1', views: 12 }], cursor: null } }),
+			'PUT /api/v1/sites/channel/ch1/pages/pg1': (req) => (req.headers.get('if-match') === 'v2' ? json({ page: { id: 'pg1' }, etag: 'v3' }) : json({ error: 'changed_elsewhere' }, 412)),
+		});
+
+	it('webhook secrets are hidden unless --reveal-secret; a new secret needs --yes', async () => {
+		const b = e2Backend();
+		const io = await signedIn(b.route);
+		assert.equal(await run(io, 'social', 'webhooks', 'add', '--url', 'https://hooks.example.org/in', '--events', 'video.published', '--json'), 0);
+		assert.ok(!io.stdout.join('').includes(SECRET));
+		assert.match(io.stdout.join(''), /whsec_••••9876/);
+		assert.equal(await run(io, 'social', 'webhooks', 'rotate', 'wh1'), 2);
+		assert.match(io.stderr.join('\n'), /hooks\.example\.org/);
+		assert.equal(b.find('POST', '/api/v1/social/channel/ch1/webhooks/wh1/secret').length, 0);
+		assert.equal(await run(io, 'social', 'webhooks', 'rotate', 'wh1', '--yes', '--reveal-secret'), 0);
+		assert.ok(io.stdout.join('').includes(SECRET));
+	});
+
+	it('analytics as CSV quotes commas; YouTube connect prints the sign-in link', async () => {
+		const b = e2Backend();
+		const io = await signedIn(b.route);
+		assert.equal(await run(io, 'analytics', 'top', '--sort', 'views', '--format', 'csv'), 0);
+		assert.equal(io.stdout.at(-1), 'videoId,title,views\nv1,"Tafsir, part 1",12');
+		assert.match(b.find('GET', '/api/v1/channels/ch1/analytics/top-content')[0]!.search, /sort=views/);
+		assert.equal(await run(io, 'import', 'youtube', 'connect', '--captions'), 0);
+		assert.match(io.stdout.at(-1)!, /accounts\.google\.com/);
+		assert.deepEqual(JSON.parse(b.find('POST', '/api/v1/youtube-import/oauth/start')[0]!.body), { channelId: 'ch1', locale: 'en', captions: true });
+	});
+
+	it('a site page changes only at the etag read; a stale one says to read again', async () => {
+		const b = e2Backend();
+		const io = await signedIn(b.route);
+		const dir = tempDir();
+		const file = join(dir, 'page.json');
+		writeFileSync(file, JSON.stringify({ status: 'published' }));
+		assert.equal(await run(io, 'sites', 'page', 'update', 'pg1', '--file', file), 2);
+		assert.equal(await run(io, 'sites', 'page', 'update', 'pg1', '--file', file, '--etag', 'v2'), 0);
+		assert.equal(b.find('PUT', '/api/v1/sites/channel/ch1/pages/pg1')[0]!.headers.get('if-match'), 'v2');
+		assert.equal(await run(io, 'sites', 'page', 'update', 'pg1', '--file', file, '--etag', 'v1'), 1);
+		assert.match(io.stderr.join('\n'), /changed since you read it/);
+	});
+
+	it('deleting a post needs --yes; a poll needs two options', async () => {
+		const b = e2Backend();
+		const io = await signedIn(b.route);
+		assert.equal(await run(io, 'posts', 'delete', 'p1'), 2);
+		assert.equal(b.find('DELETE', '/api/v1/community/channels/ch1/posts/p1').length, 0);
+		assert.equal(await run(io, 'posts', 'create', '--question', 'Which day?', '--options', 'Friday'), 2);
+		assert.equal(await run(io, 'posts', 'create', '--question', 'Which day?', '--options', 'Friday,Saturday'), 0);
+		const body = JSON.parse(b.find('POST', '/api/v1/community/channels/ch1/posts')[0]!.body);
+		assert.deepEqual(body, { type: 'poll', poll: { question: 'Which day?', options: [{ text: 'Friday' }, { text: 'Saturday' }] } });
+	});
+});

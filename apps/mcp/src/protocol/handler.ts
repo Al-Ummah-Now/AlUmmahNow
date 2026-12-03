@@ -147,6 +147,12 @@ function headersMatch(request: Request, rpc: JsonRpcRequest): boolean {
 	return true;
 }
 
+/** URL elicitation declared (`elicitation: { url: {} }`). */
+function takesUrls(capabilities: Record<string, unknown>): boolean {
+	const e = capabilities.elicitation;
+	return !!e && typeof e === 'object' && 'url' in (e as Record<string, unknown>);
+}
+
 /** Form elicitation declared (an empty `elicitation: {}` means form). */
 function takesForms(capabilities: Record<string, unknown>): boolean {
 	const e = capabilities.elicitation;
@@ -223,7 +229,8 @@ async function callTool(rpc: JsonRpcRequest, era: Era, principal: Principal, lan
 	const answers: Record<string, InputResponse> = era.modern ? { ...(await readState(env, rpc.params?.requestState, binding, deps.now?.())), ...inputResponsesOf(rpc.params) } : {};
 	const mrtr = era.modern && takesForms(era.capabilities) && (await canSignState(env));
 	const confirmed = typeof args.confirm_token === 'string' ? await consumeConfirmToken(env, args.confirm_token, binding).catch(() => false) : false;
-	const ctx = createToolContext({ env, principal, lang, answers, mrtr, confirmed, deps: { fetch: deps.fetch, now: deps.now, apiFetch: deps.apiFetch } });
+	const urlMode = era.modern && takesUrls(era.capabilities) && (await canSignState(env));
+	const ctx = createToolContext({ env, principal, lang, answers, mrtr, urlMode, confirmed, deps: { fetch: deps.fetch, now: deps.now, apiFetch: deps.apiFetch } });
 
 	try {
 		const out = await tool.run(args as never, ctx);

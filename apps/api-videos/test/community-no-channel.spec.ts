@@ -103,4 +103,15 @@ describe('community actions without a channelId header (#1139)', () => {
 		assert.equal(refused.status, 403, await refused.text());
 		noNull(e);
 	});
+
+	it('a GIF post keeps the uploaded GIF’s address; a GIF from another site is refused', async () => {
+		const e = env();
+		const gif = { url: 'https://images.alummahnow.net/community/ch/g.gif', width: 320, height: 240, duration: 5 };
+		const created = await as(OWNER).request(`/api/channels/${CH}/posts`, { method: 'POST', headers: JSON_ONLY, body: JSON.stringify({ type: 'gif', gif }) }, e);
+		assert.ok(created.status < 300, `create: ${created.status} ${await created.text()}`);
+		const stored = [...e.community_posts.store.values()].map((v: any) => (typeof v === 'string' ? JSON.parse(v) : v)).find((p: any) => p.type === 'gif');
+		assert.equal(stored?.gif?.url, gif.url);
+		const elsewhere = await as(OWNER).request(`/api/channels/${CH}/posts`, { method: 'POST', headers: JSON_ONLY, body: JSON.stringify({ type: 'gif', gif: { ...gif, url: 'https://evil.example/g.gif' } }) }, { ...e, ENVIRONMENT: 'production' });
+		assert.equal(elsewhere.status, 400);
+	});
 });

@@ -15,6 +15,18 @@ import {
 	type ApiErrorAction,
 	type ApiErrorLang,
 	type FeatureKey,
+	type SiteSettings,
+	type SiteSettingsUpdate,
+	type SitePage,
+	type SitePageSummary,
+	type SitePageUpdate,
+	type SocialAccountView,
+	type SocialDeliveryView,
+	type SocialLanguage,
+	type SocialNetwork,
+	type SocialTemplate,
+	type SocialWebhookEvent,
+	type SocialWebhookView,
 	type UserFeaturesResponse,
 } from '@al-ummah/shared-types';
 import { OPERATIONS, type HttpMethod, type Operations } from './generated/operations.ts';
@@ -22,6 +34,32 @@ import { OPERATIONS, type HttpMethod, type Operations } from './generated/operat
 /** Routes outside the OpenAPI contract that agents use (typed from shared-types). */
 export const EXTRA_OPERATIONS = {
 	get_MyFeatures: { method: 'GET', path: '/api/v1/me/features' },
+	// Social auto-post (api-videos routers/social.router.ts, wiki AUN-SOCIAL)
+	get_SocialOverview: { method: 'GET', path: '/api/v1/social/channel/{channelId}' },
+	post_SocialConnect: { method: 'POST', path: '/api/v1/social/channel/{channelId}/connect' },
+	get_SocialTelegramPending: { method: 'GET', path: '/api/v1/social/channel/{channelId}/telegram/{code}' },
+	patch_SocialAccount: { method: 'PATCH', path: '/api/v1/social/channel/{channelId}/accounts/{accountId}' },
+	delete_SocialAccount: { method: 'DELETE', path: '/api/v1/social/channel/{channelId}/accounts/{accountId}' },
+	put_SocialTemplates: { method: 'PUT', path: '/api/v1/social/channel/{channelId}/templates' },
+	get_SocialDeliveries: { method: 'GET', path: '/api/v1/social/channel/{channelId}/deliveries' },
+	post_SocialDeliveryRetry: { method: 'POST', path: '/api/v1/social/channel/{channelId}/deliveries/{id}/retry' },
+	post_SocialWebhookCreate: { method: 'POST', path: '/api/v1/social/channel/{channelId}/webhooks' },
+	patch_SocialWebhook: { method: 'PATCH', path: '/api/v1/social/channel/{channelId}/webhooks/{id}' },
+	delete_SocialWebhook: { method: 'DELETE', path: '/api/v1/social/channel/{channelId}/webhooks/{id}' },
+	post_SocialWebhookTest: { method: 'POST', path: '/api/v1/social/channel/{channelId}/webhooks/{id}/test' },
+	post_SocialWebhookSecret: { method: 'POST', path: '/api/v1/social/channel/{channelId}/webhooks/{id}/secret' },
+	get_SocialWebhookDeliveries: { method: 'GET', path: '/api/v1/social/channel/{channelId}/webhooks/{id}/deliveries' },
+	get_SocialShareKit: { method: 'GET', path: '/api/v1/social/channel/{channelId}/share-kit/{videoId}' },
+	// Scholar sites (api-videos routers/sites.router.ts, wiki AUN-SCHOLAR-SITES)
+	get_SiteGet: { method: 'GET', path: '/api/v1/sites/channel/{channelId}' },
+	put_SiteUpdate: { method: 'PUT', path: '/api/v1/sites/channel/{channelId}' },
+	post_SitePreview: { method: 'POST', path: '/api/v1/sites/channel/{channelId}/preview' },
+	get_SitePages: { method: 'GET', path: '/api/v1/sites/channel/{channelId}/pages' },
+	post_SitePageCreate: { method: 'POST', path: '/api/v1/sites/channel/{channelId}/pages' },
+	get_SitePage: { method: 'GET', path: '/api/v1/sites/channel/{channelId}/pages/{pageId}' },
+	put_SitePage: { method: 'PUT', path: '/api/v1/sites/channel/{channelId}/pages/{pageId}' },
+	post_SitePageRestore: { method: 'POST', path: '/api/v1/sites/channel/{channelId}/pages/{pageId}/restore' },
+	delete_SitePage: { method: 'DELETE', path: '/api/v1/sites/channel/{channelId}/pages/{pageId}' },
 } as const satisfies Record<string, { method: HttpMethod; path: string }>;
 
 export interface ExtraOperations {
@@ -33,6 +71,44 @@ export interface ExtraOperations {
 		body: never;
 		response: UserFeaturesResponse;
 	};
+	get_SocialOverview: Op<{ channelId: string }, never, never, Record<string, unknown> & { accounts: SocialAccountView[]; templates?: SocialTemplate[]; webhooks?: SocialWebhookView[] }>;
+	post_SocialConnect: Op<
+		{ channelId: string },
+		never,
+		{ network: SocialNetwork; language?: SocialLanguage; returnLang?: SocialLanguage; handle?: string; instance?: string },
+		{ kind: 'redirect'; authorizeUrl: string } | { kind: 'telegram'; code: string; botUsername: string; expiresAt: string }
+	>;
+	get_SocialTelegramPending: Op<{ channelId: string; code: string }, never, never, { pending: boolean }>;
+	patch_SocialAccount: Op<{ channelId: string; accountId: string }, never, { language?: SocialLanguage; rules?: Record<string, unknown>[] }, { account: SocialAccountView }>;
+	delete_SocialAccount: Op<{ channelId: string; accountId: string }, never, never, { ok: boolean }>;
+	put_SocialTemplates: Op<{ channelId: string }, never, { templates: SocialTemplate[] }, { templates: SocialTemplate[] }>;
+	get_SocialDeliveries: Op<{ channelId: string }, never, never, { deliveries: SocialDeliveryView[] }>;
+	post_SocialDeliveryRetry: Op<{ channelId: string; id: string }, never, { format?: 'video' | 'link' }, { ok: boolean }>;
+	post_SocialWebhookCreate: Op<{ channelId: string }, never, { url: string; events: SocialWebhookEvent[] }, { webhook: SocialWebhookView; secret: string }>;
+	patch_SocialWebhook: Op<{ channelId: string; id: string }, never, { enabled?: boolean; events?: SocialWebhookEvent[] }, { webhook: SocialWebhookView }>;
+	delete_SocialWebhook: Op<{ channelId: string; id: string }, never, never, { ok: boolean }>;
+	post_SocialWebhookTest: Op<{ channelId: string; id: string }, never, never, { deliveryId: string }>;
+	post_SocialWebhookSecret: Op<{ channelId: string; id: string }, never, never, { secret: string }>;
+	get_SocialWebhookDeliveries: Op<{ channelId: string; id: string }, never, never, { deliveries: Record<string, unknown>[] }>;
+	get_SocialShareKit: Op<{ channelId: string; videoId: string }, { clip?: string }, never, Record<string, unknown>>;
+	get_SiteGet: Op<{ channelId: string }, never, never, { site: SiteSettings; etag: string; themes: Record<string, unknown>[] }>;
+	put_SiteUpdate: Op<{ channelId: string }, never, SiteSettingsUpdate, { site: SiteSettings; etag: string }, { 'If-Match': string }>;
+	post_SitePreview: Op<{ channelId: string }, never, SiteSettingsUpdate, { token: string; expiresAt: string; url: string }>;
+	get_SitePages: Op<{ channelId: string }, never, never, { pages: SitePageSummary[]; limit: number }>;
+	post_SitePageCreate: Op<{ channelId: string }, never, SitePageUpdate & { slug: string; title: SitePageUpdate['title'] }, { page: SitePage; etag: string }>;
+	get_SitePage: Op<{ channelId: string; pageId: string }, never, never, { page: SitePage; etag: string }>;
+	put_SitePage: Op<{ channelId: string; pageId: string }, never, SitePageUpdate, { page: SitePage; etag: string }, { 'If-Match': string }>;
+	post_SitePageRestore: Op<{ channelId: string; pageId: string }, never, { index: number }, { page: SitePage; etag: string }>;
+	delete_SitePage: Op<{ channelId: string; pageId: string }, never, never, { pages: SitePageSummary[] }>;
+}
+
+/** One extra operation's parts (never: the part is absent). */
+interface Op<P, Q, B, R, H = never> {
+	path: P;
+	query: Q;
+	headers: H;
+	body: B;
+	response: R;
 }
 
 export type AllOperations = Operations & ExtraOperations;

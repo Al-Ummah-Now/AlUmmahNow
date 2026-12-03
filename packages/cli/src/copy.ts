@@ -112,6 +112,20 @@ const EN = {
 	caption_job_started: 'Started. Follow it with: aun captions list {id}',
 	stream_key: 'Stream key',
 	stream_key_hidden: 'The key is hidden. To show it: aun live ingest {id} --reveal-key',
+	json_not_object: '{file} is not a JSON object.',
+	post_media_bad: 'Cannot use {file}: use a JPEG, PNG, WebP or GIF image of {mb} MB at most.',
+	post_created: 'Post created.',
+	card_job_started: 'The card is being made. Follow it with: aun cards status {id}',
+	no_data: 'No data for these dates.',
+	open_link: 'Open this link to connect {label}, then finish in Studio:\n{url}',
+	col_network: 'Network',
+	no_social_accounts: 'No social accounts connected yet.',
+	telegram_code: 'Add @{bot} to your Telegram channel or group, then post this code there: {code}',
+	no_webhooks: 'No webhooks yet.',
+	webhook_secret: 'Signing secret: {secret}',
+	webhook_secret_hidden: 'The secret is hidden and is not shown again. To make a new one you can see: aun social webhooks rotate {id} --reveal-secret',
+	site_changed: 'This was changed since you read it. Read it again (aun sites get / aun sites page get) and apply your change to the new version.',
+	site_saved: 'Saved. The new etag is {etag}.',
 	help: `aun: Al Ummah Now Studio from your terminal or an AI agent.
 
 Sign-in
@@ -188,6 +202,22 @@ Playlists, live and comments
   aun comments inbox [--tab inbox|held|removed] | list <videoId> | reply <videoId> [<commentId>] --text <t>
   aun comments approve|hold|restore|pin|unpin|heart|unheart|delete <videoId> <commentId> | edit <videoId> <commentId> --text <t>
   aun comments bulk --action <a> --items video:<videoId>:<commentId>,… | blocks | block|unblock <userId>
+
+Posts, cards, analytics, import, social and sites
+  aun posts list [--type <t>] [--status <s>] | get <postId> | delete <postId>
+  aun posts create --text <t> [--images a.jpg,b.png | --gif f.gif | --video <id> | --link <url> | --question <q> --options a,b]
+                   [--title <t>] [--locale en|ar] [--visibility public|subscribers|members] [--at <ISO time>]
+  aun posts update <postId> [--text <t>] [--title <t>] [--visibility <v>] [--pinned on|off]
+  aun cards available | preview|publish --quran 2:255 | --qaf <passageId> | --message <t> [--template <t>] [--format square|portrait] | status <jobId>
+  aun analytics summary|metrics|channel|top | video|retention <videoId>  [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--format json|csv|table]
+  aun import youtube available|status|connect [--captions] | get|start|cancel <importId> | select <importId> --items <a,b>
+  aun import youtube retry <importId> <itemId> | link-back <importId> [--out <file.csv>]
+  aun social overview | connect x|telegram|bluesky|mastodon [--handle <h>] [--instance <host>] | disconnect <accountId>
+  aun social deliveries | retry <deliveryId> | share-kit <videoId> | account <accountId> --language en|ar
+  aun social webhooks list | add --url <u> --events <a,b> [--reveal-secret] | update <id> [--on|--off] | delete|test|deliveries <id>
+  aun social webhooks rotate <id> [--reveal-secret]
+  aun sites get | update --file <settings.json> --etag <e> | preview [--file <settings.json>] | pages
+  aun sites page get <id> | create --file <page.json> | update <id> --file <page.json> --etag <e> | restore <id> --revision <n> | delete <id>
 
 Notes
   aun notes list [--video <id>] | add <videoId> --at <time> --text <t> | update <noteId> --at <time> --text <t>
@@ -316,6 +346,20 @@ const AR: Record<CopyKey, string> = {
 	caption_job_started: 'بدأت المهمة. تابعها بالأمر: aun captions list {id}',
 	stream_key: 'مفتاح البث',
 	stream_key_hidden: 'المفتاح مخفي. لإظهاره: aun live ingest {id} --reveal-key',
+	json_not_object: 'الملف {file} ليس كائن JSON.',
+	post_media_bad: 'لا يمكن استخدام {file}: استخدم صورة JPEG أو PNG أو WebP أو GIF لا يتجاوز حجمها {mb} ميجابايت.',
+	post_created: 'تم إنشاء المنشور.',
+	card_job_started: 'يجري إعداد البطاقة. تابعها بالأمر: aun cards status {id}',
+	no_data: 'لا توجد بيانات لهذه التواريخ.',
+	open_link: 'افتح هذا الرابط لربط {label}، ثم أكمل الخطوات في الاستوديو:\n{url}',
+	col_network: 'الشبكة',
+	no_social_accounts: 'لم يُربط أي حساب تواصل بعد.',
+	telegram_code: 'أضف @{bot} إلى قناتك أو مجموعتك على تيليجرام، ثم انشر فيها هذا الرمز: {code}',
+	no_webhooks: 'لا توجد إشعارات تلقائية (Webhooks) بعد.',
+	webhook_secret: 'سرّ التوقيع: {secret}',
+	webhook_secret_hidden: 'السرّ مخفي ولن يظهر مرة أخرى. لإنشاء سرّ جديد يمكنك رؤيته: aun social webhooks rotate {id} --reveal-secret',
+	site_changed: 'تغيّر هذا منذ قراءتك له. اقرأه مرة أخرى (aun sites get أو aun sites page get) وطبّق تعديلك على النسخة الجديدة.',
+	site_saved: 'تم الحفظ. قيمة etag الجديدة {etag}.',
 	help: `aun: استوديو الأمة الآن من الطرفية أو من وكيل ذكاء اصطناعي.
 
 تسجيل الدخول
@@ -392,6 +436,22 @@ const AR: Record<CopyKey, string> = {
   aun comments inbox [--tab inbox|held|removed] | list <معرّف-المرئي> | reply <معرّف-المرئي> [<معرّف-التعليق>] --text <نص>
   aun comments approve|hold|restore|pin|unpin|heart|unheart|delete <معرّف-المرئي> <معرّف-التعليق> | edit <معرّف-المرئي> <معرّف-التعليق> --text <نص>
   aun comments bulk --action <الإجراء> --items video:<معرّف-المرئي>:<معرّف-التعليق>,… | blocks | block|unblock <معرّف-المستخدم>
+
+المنشورات والبطاقات والإحصاءات والاستيراد ومواقع التواصل والمواقع
+  aun posts list [--type <النوع>] [--status <الحالة>] | get <معرّف-المنشور> | delete <معرّف-المنشور>
+  aun posts create --text <نص> [--images a.jpg,b.png | --gif f.gif | --video <المعرّف> | --link <الرابط> | --question <السؤال> --options أ,ب]
+                   [--title <نص>] [--locale en|ar] [--visibility public|subscribers|members] [--at <وقت ISO>]
+  aun posts update <معرّف-المنشور> [--text <نص>] [--title <نص>] [--visibility <الظهور>] [--pinned on|off]
+  aun cards available | preview|publish --quran 2:255 | --qaf <معرّف-النص> | --message <نص> [--template <القالب>] [--format square|portrait] | status <معرّف-المهمة>
+  aun analytics summary|metrics|channel|top | video|retention <معرّف-المرئي>  [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--format json|csv|table]
+  aun import youtube available|status|connect [--captions] | get|start|cancel <معرّف-الاستيراد> | select <معرّف-الاستيراد> --items <أ,ب>
+  aun import youtube retry <معرّف-الاستيراد> <معرّف-العنصر> | link-back <معرّف-الاستيراد> [--out <file.csv>]
+  aun social overview | connect x|telegram|bluesky|mastodon [--handle <الاسم>] [--instance <الخادم>] | disconnect <معرّف-الحساب>
+  aun social deliveries | retry <معرّف-الإرسال> | share-kit <معرّف-المرئي> | account <معرّف-الحساب> --language en|ar
+  aun social webhooks list | add --url <الرابط> --events <أ,ب> [--reveal-secret] | update <المعرّف> [--on|--off] | delete|test|deliveries <المعرّف>
+  aun social webhooks rotate <المعرّف> [--reveal-secret]
+  aun sites get | update --file <settings.json> --etag <القيمة> | preview [--file <settings.json>] | pages
+  aun sites page get <المعرّف> | create --file <page.json> | update <المعرّف> --file <page.json> --etag <القيمة> | restore <المعرّف> --revision <رقم> | delete <المعرّف>
 
 الملاحظات
   aun notes list [--video <المعرّف>] | add <معرّف-المرئي> --at <الوقت> --text <نص> | update <معرّف-الملاحظة> --at <الوقت> --text <نص>

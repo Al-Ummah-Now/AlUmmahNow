@@ -67,6 +67,30 @@ export const AGENT_COPY = Object.freeze({
     en: 'Decline the offer to move “{channel}” to you?',
     ar: 'رفض عرض نقل قناة «{channel}» إليك؟',
   },
+  confirm_post_delete: {
+    en: 'Delete this post from your channel? Only an admin can bring it back.',
+    ar: 'حذف هذا المنشور من قناتك؟ لا يستطيع استعادته إلا أحد المشرفين.',
+  },
+  confirm_social_disconnect: {
+    en: 'Disconnect {network} account {account}? New uploads stop being posted there.',
+    ar: 'فصل حساب {network} ‏{account}؟ لن تُنشر المرئيات الجديدة عليه بعد الآن.',
+  },
+  confirm_webhook_delete: {
+    en: 'Delete the webhook to {host}? It stops getting events at once.',
+    ar: 'حذف الإشعار التلقائي المرسل إلى {host}؟ سيتوقف عن تلقي الأحداث فورًا.',
+  },
+  confirm_webhook_rotate: {
+    en: 'Make a new signing secret for the webhook to {host}? The old secret stops working at once.',
+    ar: 'إنشاء سرّ توقيع جديد للإشعار التلقائي المرسل إلى {host}؟ يتوقف السرّ القديم عن العمل فورًا.',
+  },
+  confirm_site_page_delete: {
+    en: 'Delete the site page “{title}”? This can’t be undone.',
+    ar: 'حذف صفحة الموقع «{title}»؟ لا يمكن التراجع عن ذلك.',
+  },
+  confirm_import_cancel: {
+    en: 'Stop this YouTube import? Videos already imported stay on your channel.',
+    ar: 'إيقاف هذا الاستيراد من يوتيوب؟ تبقى المرئيات المستوردة على قناتك.',
+  },
   audit_via_label: { en: 'via {clientName}', ar: 'عبر {clientName}' },
 } as const satisfies Record<string, Record<AgentCopyLang, string>>);
 
