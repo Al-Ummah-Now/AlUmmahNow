@@ -1,5 +1,6 @@
 import { StudioNoAccess } from '@/components/studio/StudioNoAccess';
 import { GeneralTab } from '@/components/studio/settings/GeneralTab';
+import { getFeatures } from '@/lib/features/server';
 import { getTranslations } from '@/lib/i18n';
 import { requireStudioPage } from '@/lib/studio/server';
 
@@ -16,6 +17,7 @@ export default async function StudioGeneralPage({ params }: { params: Promise<{ 
       <GeneralTab
         locale={locale}
         role={access.role}
+        canMove={access.role === 'owner' && (await getFeatures()).channelMove === true}
         channel={{ id: channel.id, name: channel.name, nameLocalized: channel.nameLocalized, isMain: (channel as { isMain?: boolean }).isMain, userId: channel.userId }}
       />
     </>
