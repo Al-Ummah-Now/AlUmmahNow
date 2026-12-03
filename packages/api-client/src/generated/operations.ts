@@ -2161,6 +2161,12 @@ export interface Operations {
 					duration?: number;
 					uploadStatus?: "initiated" | "uploading" | "processing" | "ready" | "failed";
 					processingIssueKind?: "encode_failed" | "needs_reupload" | "stalled";
+					processingIssue?: {
+						kind: "encode_failed" | "needs_reupload" | "stalled";
+						reason?: string;
+						at?: string;
+						code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+					};
 					format?: "short" | "video";
 					isShort?: boolean;
 					audioTracks?: ({
@@ -2354,6 +2360,12 @@ export interface Operations {
 				duration?: number;
 				uploadStatus?: "initiated" | "uploading" | "processing" | "ready" | "failed";
 				processingIssueKind?: "encode_failed" | "needs_reupload" | "stalled";
+				processingIssue?: {
+					kind: "encode_failed" | "needs_reupload" | "stalled";
+					reason?: string;
+					at?: string;
+					code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+				};
 				format?: "short" | "video";
 				isShort?: boolean;
 				audioTracks?: ({
@@ -2744,6 +2756,12 @@ export interface Operations {
 				duration?: number;
 				uploadStatus?: "initiated" | "uploading" | "processing" | "ready" | "failed";
 				processingIssueKind?: "encode_failed" | "needs_reupload" | "stalled";
+				processingIssue?: {
+					kind: "encode_failed" | "needs_reupload" | "stalled";
+					reason?: string;
+					at?: string;
+					code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+				};
 				format?: "short" | "video";
 				isShort?: boolean;
 				audioTracks?: ({
@@ -2933,6 +2951,12 @@ export interface Operations {
 				duration?: number;
 				uploadStatus?: "initiated" | "uploading" | "processing" | "ready" | "failed";
 				processingIssueKind?: "encode_failed" | "needs_reupload" | "stalled";
+				processingIssue?: {
+					kind: "encode_failed" | "needs_reupload" | "stalled";
+					reason?: string;
+					at?: string;
+					code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+				};
 				format?: "short" | "video";
 				isShort?: boolean;
 				audioTracks?: ({
@@ -5671,6 +5695,12 @@ export interface Operations {
 			duration?: number;
 			uploadStatus?: "initiated" | "uploading" | "processing" | "ready" | "failed";
 			processingIssueKind?: "encode_failed" | "needs_reupload" | "stalled";
+			processingIssue?: {
+				kind: "encode_failed" | "needs_reupload" | "stalled";
+				reason?: string;
+				at?: string;
+				code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+			};
 			format?: "short" | "video";
 			isShort?: boolean;
 			audioTracks?: ({
@@ -5942,6 +5972,12 @@ export interface Operations {
 				duration?: number;
 				uploadStatus?: "initiated" | "uploading" | "processing" | "ready" | "failed";
 				processingIssueKind?: "encode_failed" | "needs_reupload" | "stalled";
+				processingIssue?: {
+					kind: "encode_failed" | "needs_reupload" | "stalled";
+					reason?: string;
+					at?: string;
+					code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+				};
 				format?: "short" | "video";
 				isShort?: boolean;
 				audioTracks?: ({
@@ -6132,6 +6168,12 @@ export interface Operations {
 				duration?: number;
 				uploadStatus?: "initiated" | "uploading" | "processing" | "ready" | "failed";
 				processingIssueKind?: "encode_failed" | "needs_reupload" | "stalled";
+				processingIssue?: {
+					kind: "encode_failed" | "needs_reupload" | "stalled";
+					reason?: string;
+					at?: string;
+					code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+				};
 				format?: "short" | "video";
 				isShort?: boolean;
 				audioTracks?: ({
@@ -9256,6 +9298,12 @@ export interface Operations {
 					duration?: number;
 					uploadStatus?: "initiated" | "uploading" | "processing" | "ready" | "failed";
 					processingIssueKind?: "encode_failed" | "needs_reupload" | "stalled";
+					processingIssue?: {
+						kind: "encode_failed" | "needs_reupload" | "stalled";
+						reason?: string;
+						at?: string;
+						code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+					};
 					format?: "short" | "video";
 					isShort?: boolean;
 					audioTracks?: ({
@@ -10746,6 +10794,12 @@ export interface Operations {
 					duration?: number;
 					uploadStatus?: "initiated" | "uploading" | "processing" | "ready" | "failed";
 					processingIssueKind?: "encode_failed" | "needs_reupload" | "stalled";
+					processingIssue?: {
+						kind: "encode_failed" | "needs_reupload" | "stalled";
+						reason?: string;
+						at?: string;
+						code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+					};
 					format?: "short" | "video";
 					isShort?: boolean;
 					audioTracks?: ({
