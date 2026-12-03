@@ -96,6 +96,9 @@ export function HeroThumb({ video, href, label, alt, children }: HeroThumbProps)
   );
 }
 
+/** Characters past which the hero title uses the long-title size (theme/pages.css h2[data-long]) */
+const LONG_TITLE = 60;
+
 export function HomeHero({ video }: { video: VideoObject }) {
   const { lang } = useLanguage();
   const title = getLocalizedValue(video.titleLocalized, video.title, lang);
@@ -106,7 +109,8 @@ export function HomeHero({ video }: { video: VideoObject }) {
       <HeroThumb video={video} href={href} alt={title} />
       <div className="home-hero-b">
         <span className="home-hero-tag">{copy.tag}</span>
-        <h2>{glueDashes(title)}</h2>
+        {/* A long title (creators' series titles run to ~100 characters) gets a smaller size and more lines, never an ellipsis */}
+        <h2 data-long={title.length > LONG_TITLE ? '' : undefined}>{glueDashes(title)}</h2>
         <p>{channelLabel(video, lang)}</p>
         <Link href={href} className="b b-primary"><Play aria-hidden="true" />{copy.watch}</Link>
       </div>

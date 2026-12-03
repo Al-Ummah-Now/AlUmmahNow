@@ -70,6 +70,15 @@ describe('home featured hero', () => {
     expect(container.querySelector('section.home-hero h2')!.textContent).toBe('Surah Al-Kahf\u00A0— full recitation');
   });
 
+  it('marks a long title so it gets the smaller size and more lines instead of an ellipsis', () => {
+    const long = 'Tafsir of Surat Al-Kahf, part 3: the companions of the cave and what their patience teaches us today';
+    const { container, unmount } = render(<VideosPage initialPage={{ data: [video('v1', long)], cursor: '' } as never} initialFeatured={video('v1', long)} />);
+    expect(container.querySelector('section.home-hero h2')!.hasAttribute('data-long')).toBe(true);
+    unmount();
+    const short = render(<VideosPage initialPage={{ data: [video('v2', 'Hadith')], cursor: '' } as never} initialFeatured={video('v2', 'Hadith')} />);
+    expect(short.container.querySelector('section.home-hero h2')!.hasAttribute('data-long')).toBe(false);
+  });
+
   it('holds the hero frame while the first page loads, then swaps in the hero in its place', async () => {
     let resolve!: (v: unknown) => void;
     mockFetchVideos.mockReturnValueOnce(new Promise((r) => { resolve = r; }) as never);
