@@ -284,8 +284,8 @@ function ShowingNow({ surface, onRefresh }: { surface: FeaturedSurface; onRefres
                   <p className="text-xs font-semibold text-fg-muted">{t('discovery.featured.now.cell', { viewer, language })}</p>
                   {cell.video ? (
                     <>
-                      <p className="font-medium text-fg line-clamp-2 break-words">{localized(cell.video.title, cell.video.titleLocalized)}</p>
-                      <p className="text-xs text-fg-muted truncate">{localized(cell.video.channelName, cell.video.channelNameLocalized)}</p>
+                      <p className="font-medium text-fg break-words">{localized(cell.video.title, cell.video.titleLocalized)}</p>
+                      <p className="text-xs text-fg-muted break-words">{localized(cell.video.channelName, cell.video.channelNameLocalized)}</p>
                     </>
                   ) : (
                     <p className="text-sm text-fg-muted">{t('discovery.featured.now.none')}</p>
