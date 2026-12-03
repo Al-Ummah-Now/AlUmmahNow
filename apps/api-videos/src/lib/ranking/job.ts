@@ -233,7 +233,7 @@ export async function loadEngagement(env: DiscoveryEnv, now: number): Promise<Ma
 			.prepare('SELECT video_id, day, viewers AS n FROM discovery_viewer_days WHERE day >= ?')
 			.bind(sinceDay)
 			.all<{ video_id: string; day: string; n: number }>()
-			.catch(() => ({ results: [] as { video_id: string; day: string; n: number }[] })); // before notifications migration 0022
+			.catch(() => ({ results: [] as { video_id: string; day: string; n: number }[] })); // before notifications migration 0024
 		for (const r of moved.results ?? []) bump(r.video_id, ageOf(r.day, now), 'viewers', r.n);
 		const likes = await notif
 			.prepare(`SELECT video_id, date(liked_at / 1000, 'unixepoch') AS day, COUNT(*) AS n FROM liked_videos WHERE liked_at >= ? GROUP BY video_id, day`)
@@ -440,7 +440,7 @@ export async function runDiscoveryRank(env: DiscoveryEnv, now = Date.now()): Pro
 	const notif = counters(env);
 	if (notif) {
 		await notif.prepare('DELETE FROM discovery_viewers WHERE day < ?').bind(utcDay(now - (POPULAR_PARAMS.days + 1) * DAY_MS)).run();
-		await purgeViewerDays(notif as unknown as D1Database, now).catch(() => undefined); // before notifications migration 0022
+		await purgeViewerDays(notif as unknown as D1Database, now).catch(() => undefined); // before notifications migration 0024
 	}
 	// Yesterday's salt is kept for views that straddle midnight; older ones go, so no old hash can be rebuilt
 	await database
