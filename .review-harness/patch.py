@@ -37,6 +37,7 @@ KNOWN = {
     "Mobile Application": "تطبيق الجوال",
     "Mobile App": "تطبيق الجوال",
     "Admin Tools": "أدوات الإدارة",
+    "Admin Tools (desktop)": "أدوات الإدارة (سطح المكتب)",
     "Community Events": "فعاليات المجتمع",
     "Introduction to Tafsir": "مقدمة في التفسير",
 }
