@@ -74,11 +74,8 @@ export const LOCAL_SECRETS: Record<string, string> = {
   E2E_CODE_SINK_SECRET: 'local-stack-sink-secret',
   TEST_PROMOTE_SECRET: 'local-stack-promote-secret',
   MEDIA_SIGN_KEY: 'local-stack-media-sign-key',
-  MEDIA_CDN_API_TOKEN: 'local-stack-fake',
-  MEDIA_ANALYTICS_TOKEN: 'local-stack-fake',
-  // admin-api's Web vitals and Abuse panels: the one token the fake Cloudflare API's Analytics Engine SQL
-  // route accepts (fake-external.ts), so the panels read it (empty datasets by default)
-  CF_ANALYTICS_TOKEN: 'local-stack-analytics-token',
+  // api-videos, admin-api and cost-monitor share this one Secrets Store entry.
+  'media-cdn-api-token': 'local-stack-fake',
   RESEND_API_KEY: 'local-stack-fake-resend',
   AUTH_MODERATION_CLIENT_SECRET: 'local-stack-moderation-secret',
   AUTH_ADMIN_CLIENT_SECRET: 'local-stack-auth-admin-secret',
