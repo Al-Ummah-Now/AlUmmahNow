@@ -124,30 +124,55 @@ async function seed(browser, me) {
     log('categories', JSON.stringify(await sql('al-ummah-now-search', `SELECT value, label_en, label_ar FROM video_categories ORDER BY position`)));
   } catch (e) { failures.push(`seed categories: ${e.message}`); }
 
+  // Videos profile (the admin user page reads it): a seeded profile's shape, with this identity
+  try {
+    let bucket = null, keys = [];
+    for (const b of ['profiles', 'profiles-preview', 'al-ummah-now-profiles']) {
+      const r = await fetch(`${CTRL}/__stack/r2/${b}?prefix=`);
+      if (r.ok) { const j = await r.json(); if (j.keys?.length) { bucket = b; keys = j.keys; break; } }
+    }
+    if (!bucket) throw new Error('no profiles bucket');
+    const src = await (await fetch(`${CTRL}/__stack/r2/${bucket}/${encodeURIComponent(keys[0].key ?? keys[0])}`)).json();
+    const now = new Date().toISOString();
+    const swap = (o) => {
+      if (Array.isArray(o)) return [];
+      const out = {};
+      for (const [k, v] of Object.entries(o)) {
+        if (/^(id|userId|ownerId)$/.test(k)) out[k] = me.id;
+        else if (/^displayName$|^name$/.test(k)) out[k] = ME.name;
+        else if (/userName|handle/i.test(k)) out[k] = 'yusufrahman';
+        else if (/email/i.test(k)) out[k] = ME.email;
+        else if (/^(createdAt|updatedAt)$/.test(k)) out[k] = typeof v === 'number' ? Date.now() : now;
+        else if (/avatar|banner|picture/i.test(k)) continue;
+        else if (Array.isArray(v)) out[k] = [];
+        else if (v && typeof v === 'object') out[k] = swap(v);
+        else out[k] = v;
+      }
+      return out;
+    };
+    const mine = swap(src);
+    const put = await fetch(`${CTRL}/__stack/r2/${bucket}/${encodeURIComponent(me.id)}`, { method: 'PUT', body: JSON.stringify(mine), headers: { 'content-type': 'application/json' } });
+    log('profile', bucket, put.status, JSON.stringify(mine).slice(0, 300));
+  } catch (e) { failures.push(`seed profile: ${e.message}`); }
+
   // Auth: real-looking client names; most have Arabic, two are missing it
   try {
     const rows = await sql('al-ummah-now-d1', `SELECT id, name, metadata FROM oauth_clients`);
     log('clients', JSON.stringify(rows.map((r) => [r.id, r.name, r.metadata])));
-    const named = {
-      [WEB_CLIENT]: ['Videos', 'المرئيات'],
-      [ADMIN_WEB_CLIENT]: ['Videos admin', 'إدارة المرئيات'],
-      [AUTH_ADMIN_CLIENT]: ['Accounts admin', 'إدارة الحسابات'],
+    const AR = {
+      client_admin_dashboard: 'لوحة الإدارة', client_api_service: 'خدمة الواجهة البرمجية', client_mobile_app: '', client_web_app: 'تطبيق الويب',
+      '109a1087-6626-40f7-8a7f-7f42f83f4f30': 'الملف الشخصي', [AUTH_ADMIN_CLIENT]: 'إدارة الحسابات', [WEB_CLIENT]: 'المرئيات', [ADMIN_WEB_CLIENT]: 'إدارة المرئيات',
+      'da8c93f8-5cef-4a01-806a-950fe2c5b43d': 'واجهة الإدارة البرمجية', 'b1770235-e4b6-42f3-9eb4-3c03ca111b02': 'واجهة المرئيات البرمجية', 'adea61f1-5720-44cd-9e61-18dbf3aee72e': 'خادم الاتصال المباشر',
+      'd34701ed-03de-43f8-95a8-91cd1e1874bb': 'الأمة الآن (الموقع)', 'd06fd65a-5b79-45bc-8bfd-a856b8502330': '', '567a2cbc-dab8-4d5c-9437-a9e61c7120f5': 'تطبيق المشاهدة (iOS / أندرويد)',
+      '111648c6-24e6-4c35-8bcf-f50ab5c0d96d': 'تطبيق المشاهدة (التلفاز)', 'f97abe68-ef61-41b6-bf08-d86650cc7cb3': 'تطبيق المشاهدة (سطح المكتب)', '6f8073c6-754b-4d63-bf80-0546214e0d62': 'الاستوديو (iOS / أندرويد)',
+      '950e2b3b-6353-4472-affe-7c1f57f4e6a4': 'الاستوديو (سطح المكتب)', 'd7464de8-363d-4fc1-b1af-7c71653f0afc': 'إدارة المرئيات (طلبات الإشراف)', '81f2bb95-15c6-4896-b414-be2c24155a74': 'مواقع الأمة الآن',
+      '95adb86e-fdfb-4955-984b-347aa16a5023': 'الأمة الآن - الإدارة (iOS)', '6a65d365-1352-4ffa-922f-4053d461ac3a': 'الأمة الآن - الإدارة (macOS)', '288b80b9-ecc6-4927-8b5a-bded5aa00e55': 'الأمة الآن - الإدارة (Windows)',
+      '6634c4c9-a80d-4961-9427-d997349f8ea2': 'الأمة الآن - الإدارة (أندرويد)', 'cf0d26c6-4cd1-4bbf-8247-c63a5d417b15': '',
     };
-    const byName = [
-      [/profile/i, ['Your account', 'حسابك']],
-      [/cms|content/i, ['Content studio', '']],
-      [/www|site|ui/i, ['Website', 'الموقع']],
-      [/desktop/i, ['Desktop app', 'تطبيق سطح المكتب']],
-      [/android/i, ['Android app', 'تطبيق أندرويد']],
-      [/apple|ios|mac/i, ['Apple apps', 'تطبيقات أبل']],
-      [/studio/i, ['Studio', 'الاستوديو']],
-      [/status/i, ['Status page', '']],
-    ];
     for (const r of rows) {
-      let pair = named[r.id] ?? byName.find(([re]) => re.test(`${r.name} ${r.id}`))?.[1];
-      if (!pair) pair = [r.name, ''];
-      if (VARIANT === 'before') pair = [pair[0], pair[1]];
-      await sql('al-ummah-now-d1', `UPDATE oauth_clients SET name='${esc(pair[0])}', metadata=json_set(COALESCE(NULLIF(metadata, ''), '{}'), '$.name_ar', '${esc(pair[1])}') WHERE id='${esc(r.id)}'`);
+      const ar = AR[r.id] ?? '';
+      const name = r.id === WEB_CLIENT ? 'Videos' : r.name;
+      await sql('al-ummah-now-d1', `UPDATE oauth_clients SET name='${esc(name)}', metadata=json_set(COALESCE(NULLIF(metadata, ''), '{}'), '$.name_ar', '${esc(ar)}') WHERE id='${esc(r.id)}'`).catch((e) => failures.push(`client ${r.id}: ${e.message}`));
     }
   } catch (e) { failures.push(`seed clients: ${e.message}`); }
 
@@ -172,7 +197,7 @@ async function seed(browser, me) {
     log('cms pages', me.enPage, me.arPage);
   } catch (e) { failures.push(`seed cms pages: ${e.message}`); }
   try {
-    const list = await (await fetch(`${API}/api/videos?limit=20`)).json();
+    const list = await (await fetch(`${API}/api/videos?limit=50`)).json();
     const find = (o) => (Array.isArray(o) && o[0]?.id && o[0]?.title ? o : o && typeof o === 'object' ? Object.values(o).map(find).find(Boolean) : null);
     const vids = find(list) ?? [];
     log('videos', JSON.stringify(vids.slice(0, 6).map((v) => [v.id, v.title])));
@@ -191,7 +216,11 @@ async function seed(browser, me) {
 async function overflow(page) {
   return page.evaluate(() => {
     const d = document.documentElement;
-    return d.scrollWidth > d.clientWidth + 1 ? { scrollWidth: d.scrollWidth, clientWidth: d.clientWidth } : null;
+    if (d.scrollWidth <= d.clientWidth + 1) return null;
+    const wide = [...document.querySelectorAll('body *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && (r.right > d.clientWidth + 1 || r.left < -1); })
+      .filter((el) => ![...el.children].some((c) => { const r = c.getBoundingClientRect(); return r.right > d.clientWidth + 1 || r.left < -1; }))
+      .slice(0, 6).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 60)} [${Math.round(el.getBoundingClientRect().left)},${Math.round(el.getBoundingClientRect().right)}] ${(el.textContent || '').trim().slice(0, 40)}`);
+    return { scrollWidth: d.scrollWidth, clientWidth: d.clientWidth, wide };
   });
 }
 
@@ -202,7 +231,7 @@ async function frame(page, name, caption, combo) {
   const over = await overflow(page);
   await page.screenshot({ path: join(OUT, file), fullPage: false, animations: 'disabled', caret: 'hide' });
   manifest.push({ file, scene: name, caption, ...combo, url: page.url().replace(/[?&]?(code|state)=[^&]*/g, ''), overflow: over });
-  if (over) failures.push(`${file}: page scrolls sideways (${over.scrollWidth} > ${over.clientWidth})`);
+  if (over) failures.push(`${file}: page scrolls sideways (${over.scrollWidth} > ${over.clientWidth}) ${JSON.stringify(over.wide)}`);
   log('frame', file, over ? 'OVERFLOW' : '');
 }
 
@@ -250,7 +279,6 @@ const SCENES = {
       await page.goto(`${ADMIN}/categories`);
       const row = page.getByTestId('category-row').filter({ hasText: 'Family' });
       await into(row);
-      if (VARIANT === 'after') await into(page.getByTestId('translate-missing'));
       await frame(page, 'v1-categories', 'Videos admin → Categories: a category with no Arabic name', c);
       if (VARIANT === 'after' && c.mode === 'dark') {
         await page.getByTestId('translate-missing-run').click();
@@ -340,8 +368,9 @@ const SCENES = {
       if (c.lang === 'ar') u.searchParams.set('lang', 'ar');
       await page.goto(u.href);
       await page.waitForTimeout(1200);
-      const pair = page.locator('fieldset').first();
-      await into(pair);
+      await page.getByRole('tab', { name: /^(Details|التفاصيل)$/ }).click();
+      await page.waitForTimeout(600);
+      await into(page.getByRole('tablist'));
       await frame(page, 'a3-theme', 'Accounts admin → Themes: name, description and site title in both languages', c);
     },
   },
@@ -349,13 +378,27 @@ const SCENES = {
     variants: ['before', 'after'],
     langs: ['ar', 'en'],
     async run(page, c) {
-      const u = new URL(`${AUTH}/select-account`);
+      const u = new URL(`${AUTH}/authorize`);
       u.searchParams.set('client_id', WEB_CLIENT);
       u.searchParams.set('redirect_uri', 'http://localhost:3001/api/callback');
       u.searchParams.set('response_type', 'code');
-      u.searchParams.set('state', 'review');
-      if (c.lang === 'ar') u.searchParams.set('lang', 'ar');
+      u.searchParams.set('scope', 'openid profile email');
+      u.searchParams.set('state', `review${Date.now()}`);
+      u.searchParams.set('prompt', 'select_account');
       await page.goto(u.href);
+      if (await page.locator('input[name="password"]').count()) {
+        await page.locator('input[name="email"]').fill(ME.email);
+        await page.locator('input[name="password"]').fill(ME.password);
+        await submit(page);
+        await page.waitForTimeout(3000);
+        await page.goto(u.href);
+      }
+      await page.waitForURL((x) => x.pathname === '/select-account', { timeout: 20_000 });
+      if (c.lang === 'ar') {
+        const x = new URL(page.url());
+        x.searchParams.set('lang', 'ar');
+        await page.goto(x.href);
+      }
       await page.locator('h1').first().waitFor({ timeout: 20_000 });
       await frame(page, 'a4-select-account', 'Sign-in account chooser: the app named in the page language', c);
     },
@@ -365,7 +408,7 @@ const SCENES = {
     variants: ['before', 'after'],
     async run(page, c, me) {
       await page.goto(`${CMS}/timeline?lang=${c.lang}&mode=${c.mode}`);
-      const row = page.locator('li.tl-row').filter({ hasText: me.videoTitle ?? 'Tafsir' });
+      const row = page.locator('li.tl-row').first();
       await into(row.locator('input, fieldset').last());
       await frame(page, 'c1-timeline', 'CMS → Home timeline: a video\'s "Title on the site"', c);
       if (VARIANT === 'after') {
@@ -403,7 +446,7 @@ const SCENES = {
   },
 };
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ proxy: { server: 'http://127.0.0.1:3191', bypass: 'localhost,127.0.0.1' } });
 let me;
 try {
   me = await signUpAndIn(browser);
