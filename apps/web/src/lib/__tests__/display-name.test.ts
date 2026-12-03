@@ -1,4 +1,4 @@
-import { userDisplayName } from '../display-name';
+import { signedInDisplayName, userDisplayName } from '../display-name';
 
 describe('userDisplayName (owner rule: first + last when there is no display name)', () => {
   it('own profile with an empty display name shows first + last, not the email', () => {
@@ -35,5 +35,20 @@ describe('userDisplayName (owner rule: first + last when there is no display nam
       expect(shown).not.toMatch(/^@|fixture(-channel)?$/);
     }
     expect(userDisplayName({ ...handles } as never, 'en', null)).toBe('');
+  });
+});
+
+describe('signedInDisplayName (the profile editor and the account header name the person the same way)', () => {
+  const account = { displayName: 'Theme Sweep', email: 'sweep@example.test' };
+  it('profile name first', () => {
+    expect(signedInDisplayName({ displayName: '', firstName: 'Maryam', lastName: 'Haddad' }, account, 'en')).toBe('Maryam Haddad');
+  });
+  it('while the profile loads, the session name, not the email', () => {
+    expect(signedInDisplayName(null, account, 'en')).toBe('Theme Sweep');
+    expect(signedInDisplayName(null, { name: 'Theme Sweep', email: 'sweep@example.test' }, 'en')).toBe('Theme Sweep');
+  });
+  it('the email only when the session name is the email standing in for one', () => {
+    expect(signedInDisplayName(null, { displayName: 'sweep@example.test', email: 'sweep@example.test' }, 'en')).toBe('sweep@example.test');
+    expect(signedInDisplayName(undefined, null, 'en')).toBe('');
   });
 });
