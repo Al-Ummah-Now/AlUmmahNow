@@ -6,6 +6,7 @@ import { isApiClientError } from '@al-ummah/api-client';
 import { Args, parseArgs, UsageError } from './args';
 import * as auth from './commands/auth';
 import * as channels from './commands/channels';
+import * as content from './commands/content';
 import { mcp } from './commands/mcp';
 import * as videos from './commands/videos';
 import { CliError, Context, describeError, VERSION } from './context';
@@ -13,6 +14,16 @@ import { langFrom, t, type Lang } from './copy';
 import type { Io } from './io';
 
 type Command = (ctx: Context) => Promise<void>;
+
+/** What `aun` can use (the --scope to sign in with when a command needs more than the defaults). */
+const ALL_SCOPES = 'videos:read videos:write videos:publish videos:delete channels:read channels:write';
+
+function profileFlag(argv: readonly string[]): string {
+	const i = argv.indexOf('--profile');
+	const inline = argv.find((a) => a.startsWith('--profile='));
+	const name = inline ? inline.slice('--profile='.length) : i !== -1 ? argv[i + 1] : undefined;
+	return name && name !== 'default' ? ` --profile ${name}` : '';
+}
 
 /** `aun <group> <command>` → handler; a group's handler gets the rest as positionals. */
 const COMMANDS: Record<string, Record<string, Command> | Command> = {
@@ -34,7 +45,21 @@ const COMMANDS: Record<string, Record<string, Command> | Command> = {
 		pull: videos.pull,
 		status: videos.status,
 		thumbnail: videos.thumbnail,
+		list: content.list,
+		get: content.get,
+		update: content.update,
+		chapters: content.chapters,
+		audio: content.audio,
+		publish: content.publish,
+		schedule: content.schedule,
+		premiere: content.premiere,
+		bulk: content.bulk,
+		delete: content.trash,
+		restore: content.restore,
+		reprocess: content.reprocess,
+		review: content.review,
 	},
+	notes: content.notes,
 	mcp,
 };
 
@@ -87,6 +112,7 @@ export async function main(argv: readonly string[], makeIo: (verbose: boolean) =
 		}
 		if (isApiClientError(error)) {
 			io.err(describeError(error, lang));
+			if (error.code === 'insufficient_scope') io.err(t(lang, 'scope_hint', { flags: profileFlag(argv), scopes: ALL_SCOPES }));
 			io.debug(`${error.operationId} ${error.status} ${error.code}`);
 			// The person can fix these by changing the command (bad input, wrong channel, a choice)
 			return error.status === 400 || error.status === 404 || error.status === 409 || error.status === 422 ? 2 : 1;

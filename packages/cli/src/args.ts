@@ -20,6 +20,16 @@ export const SWITCHES = new Set([
 	'version',
 	'allow-downloads',
 	'no-allow-downloads',
+	'summary',
+	'trash',
+	'chapters',
+	'recitation',
+	'schedule',
+	'no-reciter',
+	'cancel',
+	'notify',
+	'no-chat',
+	'all-failed',
 ]);
 
 /** Flags that may be given more than once (each value kept). */

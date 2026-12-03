@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { writeConfig } from '../src/config';
+import { parseChapters, parseTime } from '../src/commands/content';
+import { main } from '../src/main';
+import { accountFor, openStore } from '../src/store/index';
+import { fakeIo, json, jwt, tempDir, type FakeIo, type Route } from './helpers';
+
+const CHANNELS = [{ id: 'ch1', userId: 'u1', name: 'First', handle: 'first', isMain: true, role: 'owner', capabilities: [] }];
+const SCOPE = 'videos:read videos:write videos:publish videos:delete channels:read';
+
+async function signedIn(route: Route, extra: Parameters<typeof fakeIo>[0] = {}): Promise<FakeIo> {
+	const io = fakeIo({ fetch: route, ...extra });
+	const store = await openStore(io);
+	await store.set(
+		accountFor('default', 'api'),
+		JSON.stringify({
+			v: 1,
+			env: 'qa',
+			resource: 'https://videos.api.qa.alummahnow.net',
+			access_token: jwt({ properties: { id: 'u1', email: 'a@example.com' }, scope: SCOPE }),
+			refresh_token: 'refresh-secret',
+			expires_at: Date.now() + 3_600_000,
+			scope: SCOPE,
+			user: { id: 'u1', email: 'a@example.com' },
+		}),
+	);
+	await writeConfig(io, { version: 1, profiles: { default: { env: 'qa' } } });
+	return io;
+}
+
+interface Seen {
+	method: string;
+	path: string;
+	search: string;
+	headers: Headers;
+	body: string;
+}
+
+function backend(handlers: Record<string, (req: Request, seen: Seen) => Response | Promise<Response>> = {}) {
+	const calls: Seen[] = [];
+	const route: Route = async (req) => {
+		const u = new URL(req.url);
+		const seen = { method: req.method, path: u.pathname, search: u.search, headers: req.headers, body: req.body ? await req.clone().text() : '' };
+		calls.push(seen);
+		const key = `${req.method} ${u.pathname}`;
+		if (handlers[key]) return handlers[key](req, seen);
+		if (key === 'GET /api/v1/channels/access') return json({ success: true, data: CHANNELS });
+		if (key === 'GET /api/v1/videos/v1') return json({ id: 'v1', title: 'Tafsir 1', isPublic: false, duration: 125 });
+		return json({ success: true });
+	};
+	return { route, calls, find: (method: string, path: string) => calls.filter((c) => c.method === method && c.path === path) };
+}
+
+const run = (io: FakeIo, ...argv: string[]) => main(argv, () => io);
+
+describe('time and chapter text', () => {
+	it('reads seconds, m:ss and h:mm:ss', () => {
+		assert.equal(parseTime('90'), 90);
+		assert.equal(parseTime('1:30'), 90);
+		assert.equal(parseTime('1:02:03'), 3723);
+		assert.equal(parseTime('ab'), null);
+	});
+
+	it('one chapter per line; comments and blanks skipped; the bad line is named', () => {
+		assert.deepEqual(parseChapters('# chapters\n0:00 Opening\n\n1:30 Part two\n'), [
+			{ start: 0, title: 'Opening' },
+			{ start: 90, title: 'Part two' },
+		]);
+		assert.deepEqual(parseChapters('0:00 Opening\nnot a time'), { badLine: 2 });
+	});
+});
+
+describe('aun videos (group C)', () => {
+	it('making a private video public is confirmed: exit 2 without --yes, then it goes through', async () => {
+		const b = backend();
+		const io = await signedIn(b.route);
+		assert.equal(await run(io, 'videos', 'update', 'v1', '--visibility', 'public'), 2);
+		assert.match(io.stderr.join('\n'), /Publish “Tafsir 1”.*\n.*--yes/);
+		assert.equal(b.find('PUT', '/api/v1/videos/v1').length, 0);
+		assert.equal(await run(io, 'videos', 'update', 'v1', '--visibility', 'public', '--yes'), 0);
+		assert.deepEqual(JSON.parse(b.find('PUT', '/api/v1/videos/v1')[0]!.body), { visibility: 'public' });
+	});
+
+	it('other edits need no confirmation; tags split on commas; reciter goes to its own route', async () => {
+		const b = backend();
+		const io = await signedIn(b.route);
+		assert.equal(await run(io, 'videos', 'update', 'v1', '--title', 'New', '--tags', 'a, b', '--category', 'none', '--reciter-ar', 'القارئ', '--riwayah', 'Hafs'), 0);
+		assert.deepEqual(JSON.parse(b.find('PUT', '/api/v1/videos/v1')[0]!.body), { title: 'New', category: null, tags: ['a', 'b'] });
+		assert.deepEqual(JSON.parse(b.find('PUT', '/api/v1/videos/v1/recitation-metadata')[0]!.body), { reciter: { nameLocalized: { ar: 'القارئ' }, riwayah: 'Hafs' } });
+	});
+
+	it('chapters from a file run to the next start and the last to the video’s end', async () => {
+		const b = backend();
+		const io = await signedIn(b.route);
+		const file = join(tempDir(), 'chapters.txt');
+		writeFileSync(file, '1:00 Two\n0:00 One\n');
+		assert.equal(await run(io, 'videos', 'chapters', 'set', 'v1', '--file', file), 0);
+		const sent = JSON.parse(b.find('PUT', '/api/v1/videos/v1/chapters')[0]!.body).chapters;
+		assert.deepEqual(sent.map((c: { startTime: number; endTime: number; title: string }) => [c.startTime, c.endTime, c.title]), [[0, 60, 'One'], [60, 125, 'Two']]);
+	});
+
+	it('one video to Trash without a question; several only with --yes', async () => {
+		const b = backend();
+		const io = await signedIn(b.route);
+		assert.equal(await run(io, 'videos', 'delete', 'v1'), 0);
+		assert.equal(b.find('DELETE', '/api/v1/videos/v1')[0]!.headers.get('channelId'), 'ch1');
+		assert.equal(await run(io, 'videos', 'bulk', 'delete', '--ids', 'v1,v2'), 2);
+		assert.match(io.stderr.join('\n'), /Move 2 videos to Trash/);
+		assert.equal(b.find('POST', '/api/v1/videos/bulk-delete').length, 0);
+		assert.equal(await run(io, 'videos', 'bulk', 'delete', '--ids', 'v1,v2', '--yes'), 0);
+		assert.deepEqual(JSON.parse(b.find('POST', '/api/v1/videos/bulk-delete')[0]!.body), { videoIds: ['v1', 'v2'] });
+	});
+
+	it('publish asks first; schedule creates, then changes an existing schedule', async () => {
+		const b = backend({ 'GET /api/v1/videos/v2/schedule': () => json({ success: true, result: { status: 'scheduled' } }) });
+		const io = await signedIn(b.route);
+		assert.equal(await run(io, 'videos', 'publish', 'v1'), 2);
+		assert.equal(await run(io, 'videos', 'publish', 'v1', '--yes'), 0);
+		assert.equal(b.find('POST', '/api/v1/videos/v1/publish-now').length, 1);
+		assert.equal(await run(io, 'videos', 'schedule', 'v1', '--at', '2026-12-10T09:00:00+03:00', '--timezone', 'Asia/Riyadh'), 0);
+		assert.deepEqual(JSON.parse(b.find('POST', '/api/v1/videos/v1/schedule')[0]!.body), { scheduledPublishDate: '2026-12-10T09:00:00+03:00', timezone: 'Asia/Riyadh' });
+		assert.equal(await run(io, 'videos', 'schedule', 'v2', '--at', '2026-12-11T09:00:00Z', '--timezone', 'UTC'), 0);
+		assert.equal(b.find('PATCH', '/api/v1/videos/v2/schedule').length, 1);
+		assert.equal(await run(io, 'videos', 'schedule', 'v1', '--at', 'tomorrow'), 2);
+	});
+
+	it('an audio file goes up in chunks, resumes from the stored offset, then completes', async () => {
+		let first = true;
+		const b = backend({
+			'POST /api/v1/videos/v1/audio-tracks': () => json({ success: true, track: { id: 't1' } }, 201),
+			'PUT /api/videos/v1/audio-tracks/t1/upload': (_req, seen) => {
+				if (first) {
+					first = false;
+					return json({ success: false, error: 'offset_mismatch', offset: 0 }, 409, { 'Upload-Offset': '0' });
+				}
+				return json({ success: true, data: { offset: Number(new URLSearchParams(seen.search).get('offset')) + seen.body.length } });
+			},
+		});
+		const io = await signedIn(b.route);
+		const file = join(tempDir(), 'dub.mp3');
+		writeFileSync(file, 'ID3 audio bytes');
+		assert.equal(await run(io, 'videos', 'audio', 'add', 'v1', file, '--language', 'en'), 0);
+		const created = JSON.parse(b.find('POST', '/api/v1/videos/v1/audio-tracks')[0]!.body);
+		assert.deepEqual(created, { language: 'en', kind: 'dub', source: { type: 'upload', bytes: 15, fileName: 'dub.mp3', contentType: 'audio/mpeg' } });
+		const puts = b.find('PUT', '/api/videos/v1/audio-tracks/t1/upload');
+		assert.equal(puts.length, 2);
+		assert.equal(puts[1]!.headers.get('authorization')?.startsWith('Bearer '), true);
+		assert.equal(b.find('POST', '/api/v1/videos/v1/audio-tracks/t1/complete').length, 1);
+	});
+
+	it('deleting all notes is confirmed; export writes Markdown to a file', async () => {
+		const b = backend({ 'GET /api/v1/library/notes/export.md': () => new Response('# Notes\n', { headers: { 'Content-Type': 'text/markdown' } }) });
+		const io = await signedIn(b.route);
+		assert.equal(await run(io, 'notes', 'delete-all'), 2);
+		assert.equal(b.find('DELETE', '/api/v1/library/notes').length, 0);
+		assert.equal(await run(io, 'notes', 'add', 'v1', '--at', '1:05', '--text', 'Key point'), 0);
+		assert.deepEqual(JSON.parse(b.find('POST', '/api/v1/library/notes')[0]!.body), { videoId: 'v1', startMs: 65000, body: 'Key point' });
+		const out = join(tempDir(), 'notes.md');
+		assert.equal(await run(io, 'notes', 'export', '--out', out), 0);
+		assert.equal((await import('node:fs')).readFileSync(out, 'utf8'), '# Notes\n');
+	});
+
+	it('a permission the sign-in lacks: says how to sign in with it', async () => {
+		const b = backend({ 'POST /api/v1/videos/v1/restore': () => json({ code: 'insufficient_scope', message: 'This needs videos:delete', lang: 'en' }, 403) });
+		const io = await signedIn(b.route);
+		assert.equal(await run(io, 'videos', 'restore', 'v1'), 1);
+		assert.match(io.stderr.join('\n'), /aun auth login --scope "videos:read videos:write videos:publish videos:delete/);
+	});
+});
