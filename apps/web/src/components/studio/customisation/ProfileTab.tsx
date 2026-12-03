@@ -4,7 +4,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react';
 import { can, formatNumber, type ChannelRole } from '@al-ummah/shared-types';
 import { englishOf, hasAnyLanguage, primaryText, trimPair } from '@/lib/localized-input';
-import { EditableAvatar, EditableCover, PhotoFileInput } from '@/components/media/ProfileImages';
+import { EditableAvatar, EditableCover } from '@/components/media/ProfileImages';
+import { PhotoFileInput } from '@/components/media/PhotoFileInput';
 import ImageCropDialog from '@/components/ImageCropDialog';
 import { ChannelAboutFields, canSubmitAboutFields, type ChannelAboutValues, type HandleStatus } from '@/components/settings/ChannelAboutFields';
 import { Button } from '@/components/ui/button';
