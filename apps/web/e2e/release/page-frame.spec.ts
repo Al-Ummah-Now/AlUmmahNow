@@ -42,7 +42,7 @@ async function expectUploadAfterSearch(page: Page, locale: Locale): Promise<void
   // one step, so nothing can change between finding it and reading it
   await expect(header.locator('.aun-brand')).toBeVisible();
   await expect(header.getByTestId('header-upload')).toBeVisible();
-  await expect(header.locator('.ah-search-wrap .ah-search').or(header.getByTestId('header-search-open')).first()).toBeVisible();
+  await expect(header.locator('.ah-search-wrap .ah-search:visible, [data-testid="header-search-open"]:visible').first()).toBeVisible();
   const { logo, upload, search } = await page.evaluate(() => {
     const el = document.querySelector('header.ah')!;
     const box = (node: Element | null) => {
