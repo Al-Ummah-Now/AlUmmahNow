@@ -47,7 +47,7 @@ export function UserAvatar({ src, name, initialsName, label, size = 'md', mobile
       dir="auto"
       style={arabic ? ARABIC_INITIAL_STYLE : undefined}
       data-testid={testId}
-      className={`${boxDisplay} ${box} shrink-0 items-center justify-center rounded-full bg-surface-2 text-fg-muted font-semibold select-none ${arabic ? arabicText : latinText}`}
+      className={`${boxDisplay} ${box} shrink-0 items-center justify-center rounded-full border border-border bg-surface-2 text-fg-muted font-semibold select-none ${arabic ? arabicText : latinText}`}
     >
       {initials}
     </span>
