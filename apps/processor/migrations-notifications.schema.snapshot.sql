@@ -21,8 +21,8 @@
 --   apps/processor/migrations-notifications/0019_live_reminders.sql
 --   apps/processor/migrations-notifications/0020_notification_quiet_hours.sql
 --   apps/processor/migrations-notifications/0021_notification_inbox_retention.sql
---   apps/processor/migrations-notifications/0022_discovery_viewer_days.sql
 --   apps/processor/migrations-notifications/0023_analytics_dedupe.sql
+--   apps/processor/migrations-notifications/0024_discovery_viewer_days.sql
 
 CREATE TABLE analytics_daily (entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, day TEXT NOT NULL, metric TEXT NOT NULL, dim TEXT NOT NULL DEFAULT '', value REAL NOT NULL DEFAULT 0, PRIMARY KEY (entity_type, entity_id, day, metric, dim)) WITHOUT ROWID;
 CREATE TABLE analytics_dedupe (day_bucket TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (day_bucket, message_id)) WITHOUT ROWID;
