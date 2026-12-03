@@ -68,13 +68,25 @@ export function EditableImage({
   return (
     <div className={cn('relative group/image', className)} data-testid={testId}>
       {children}
-      <button
-        type="button"
-        onClick={() => inputRef.current?.click()}
+      {/* A label for the file input, so Change opens the picker before the page has hydrated too.
+          Once it has, the click goes through inputRef (one picker per press), and Enter/Space work. */}
+      <label
+        htmlFor={resolvedInputId}
+        role="button"
+        tabIndex={0}
+        onClick={(e) => {
+          e.preventDefault();
+          inputRef.current?.click();
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          inputRef.current?.click();
+        }}
         aria-label={label}
         aria-busy={uploading}
         className={cn(
-          'absolute inset-0 w-full h-full flex',
+          'absolute inset-0 w-full h-full flex cursor-pointer',
           kind === 'cover' ? 'items-end justify-end p-3 sm:p-4' : 'items-end justify-end',
           'bg-transparent hover:bg-[var(--aun-scrim)]/40 focus-visible:bg-[var(--aun-scrim)]/40 transition-colors',
           kind === 'avatar' && 'rounded-full'
@@ -91,7 +103,7 @@ export function EditableImage({
           {uploading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Camera className="w-4 h-4" aria-hidden="true" />}
           {showLabel && <span>{uploading && uploadingLabel ? uploadingLabel : label}</span>}
         </span>
-      </button>
+      </label>
       {onRemove && removeLabel && (
         <button
           type="button"
