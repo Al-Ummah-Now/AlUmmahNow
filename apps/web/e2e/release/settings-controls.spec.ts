@@ -272,6 +272,27 @@ async function expectNoDeadHelp(page: Page): Promise<void> {
 async function checkBackTo(page: Page, path: string, parent: string, locale: Locale, phone: boolean, studio = false): Promise<void> {
   const web = target().web;
   await gotoSettled(page, `${web}${path}`);
+  if (!studio) {
+    // Account-level settings and profile/edit show the PriorityStrip settings nav;
+    // external targets like /contact keep the standalone back breadcrumb.
+    const accountNav = page.getByTestId('account-settings-nav');
+    if ((await accountNav.count()) > 0) {
+      await expect(accountNav).toBeVisible({ timeout: 30000 });
+      const accountLink = accountNav.getByTestId('account-settings-nav-account');
+      await expect(accountLink).toHaveAttribute('href', `/${locale}/settings`);
+      if (phone) {
+        const r = await accountLink.boundingBox();
+        if (r) expect(Math.min(r.width, r.height), `${path}: account tab ${r.width}x${r.height} < 44`).toBeGreaterThanOrEqual(44);
+      }
+      await expect(async () => {
+        if (page.url() !== `${web}${parent}`) await accountLink.click({ timeout: 10000 });
+        await expect(page).toHaveURL(`${web}${parent}`, { timeout: 20000 });
+      }, `${path}: Account tab did not return to ${parent}`).toPass({ timeout: 90000 });
+      await page.waitForLoadState('load');
+      return;
+    }
+  }
+
   let back;
   if (studio) {
     // Studio sub-pages (a new post, a new playlist) have a "Back to …" link above them; the rail does the rest

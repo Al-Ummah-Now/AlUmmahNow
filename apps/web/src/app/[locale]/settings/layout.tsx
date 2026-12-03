@@ -1,14 +1,6 @@
-import { Suspense } from 'react';
-import { SettingsBreadcrumb } from '@/components/settings/SettingsBreadcrumb';
+import { AccountSettingsChrome } from './AccountSettingsChrome';
 
-/** Every settings sub-page gets the "Settings › <page>" trail and a back link to its parent. */
+/** Account settings section chrome (identity header + tabs); see AccountSettingsChrome. */
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <>
-      <Suspense fallback={null}>
-        <SettingsBreadcrumb />
-      </Suspense>
-      {children}
-    </>
-  );
+  return <AccountSettingsChrome>{children}</AccountSettingsChrome>;
 }

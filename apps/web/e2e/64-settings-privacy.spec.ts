@@ -43,7 +43,7 @@ test.describe('Settings - channel owner', () => {
     await expect(sections.filter({ hasText: 'Your tier and your tier requests' })).toHaveAttribute('href', '/en/settings/tier');
     await expect(sections.filter({ hasText: 'Public profile' })).toHaveAttribute('href', '/en/settings/public-profile');
     await expect(sections.filter({ hasText: 'Upload defaults' })).toHaveAttribute('href', '/en/settings/upload-defaults');
-    await expect(sections.filter({ hasText: 'Profile settings' })).toHaveAttribute('href', '/en/profile?from=settings');
+    await expect(sections.filter({ hasText: 'Profile settings' })).toHaveAttribute('href', '/en/profile/edit');
     await expect(sections.filter({ hasText: 'Privacy & data' })).toHaveAttribute('href', '/en/settings/privacy');
     await expect(sections.filter({ hasText: 'Billing' })).toHaveCount(0);
     // Channel settings are in Studio (the old /settings/channel/ pages 301 there), not the user's Settings

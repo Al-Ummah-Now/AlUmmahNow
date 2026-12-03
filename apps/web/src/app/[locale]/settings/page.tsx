@@ -1,9 +1,10 @@
 /**
  * Settings Index Page
  *
- * The signed-in user's own settings (upload defaults, profile, privacy,
- * contact). Channel settings are not part of it: they are in Studio
- * (/studio/{channelId}/settings).
+ * The signed-in user's own settings (account, profile, public profile,
+ * upload defaults, channel invitations, tier, billing, privacy, contact,
+ * and notifications). Channel settings are not part of it: they are in
+ * Studio (/studio/{channelId}/settings).
  */
 
 'use client';
@@ -57,14 +58,13 @@ export default function SettingsPage() {
       title: t.settings?.profileSettings || 'Profile settings',
       description: t.settings?.profileSettingsDesc || 'Update your profile information and preferences',
       icon: User,
-      href: `/${lang}/profile?from=settings`,
+      href: `/${lang}/profile/edit`,
     },
     {
       title: publicProfileTranslations(lang).settings.cardTitle,
       description: publicProfileTranslations(lang).settings.cardDescription,
       icon: AtSign,
       href: `/${lang}/settings/public-profile`,
-      available: true,
     },
     {
       title: t.privacy.settingsTitle,
@@ -90,7 +90,6 @@ export default function SettingsPage() {
       description: t.upgrade.settingsTier.description,
       icon: BadgeCheck,
       href: `/${lang}/settings/tier`,
-      available: true,
     },
     // Hidden when off: Billing only while payments are on or the account has billing records
     features.billing && {
@@ -98,7 +97,6 @@ export default function SettingsPage() {
       description: t.billing.settings.description,
       icon: CreditCard,
       href: `/${lang}/settings/billing`,
-      available: true,
     },
     {
       title: t.contact.settingsTitle,
@@ -106,59 +104,52 @@ export default function SettingsPage() {
       icon: Mail,
       href: `/${lang}/contact?from=${encodeURIComponent(`/${lang}/settings`)}`,
     },
-  ].filter((section) => !!section);
+  ].filter((section): section is { title: string; description: string; icon: typeof Settings; href: string } => Boolean(section));
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      <div className="max-w-4xl mx-auto px-4 py-8">
+    <div className="min-h-screen bg-background">
+      <div className="container mx-auto max-w-4xl px-4 py-6 md:py-8">
         <InviteWelcome variant="account" />
+
         {/* Header */}
-        <div className="mb-8">
-          <div className="flex items-center gap-3 mb-2">
-            <Settings className="h-8 w-8 text-[var(--fanous-color-accent)]" />
-            <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">
-              {t.header?.settings || 'Settings'}
-            </h1>
-          </div>
-          <p className="text-gray-600 dark:text-gray-400">
+        <div className="mb-6">
+          <h1 className="flex items-center gap-3 text-2xl md:text-3xl font-bold text-foreground">
+            <Settings className="h-7 w-7 text-[var(--inline-edit-ring)]" aria-hidden="true" />
+            {t.header?.settings || 'Settings'}
+          </h1>
+          <p className="mt-1 text-muted-foreground">
             {t.settings?.settingsDescription || 'Manage your account and preferences'}
           </p>
         </div>
 
-        {/* Settings Sections */}
-        <div className="space-y-4">
+        {/* Settings Sections on frosted Surfaces cards */}
+        <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {settingsSections.map((section) => {
             const Icon = section.icon;
-
             return (
-              <Link
-                key={section.title}
-                href={section.href}
-                data-testid="settings-section"
-                data-available="true"
-                className="block bg-white dark:bg-gray-800 rounded-lg p-6 border border-gray-200 dark:border-gray-700 hover:border-[var(--fanous-color-accent)] dark:hover:border-[var(--fanous-color-accent)] transition-all hover:shadow-lg group"
-              >
-                <div className="flex items-start gap-4">
-                  <div className="p-3 bg-[var(--aun-btn-filled-bg)] text-[var(--aun-btn-filled-fg)] rounded-lg">
-                    <Icon className="h-6 w-6 text-white" />
-                  </div>
-                  <div className="flex-1">
-                    <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-1 group-hover:text-[var(--fanous-color-accent)] transition-colors">
-                      {section.title}
-                    </h2>
-                    <p className="text-sm text-gray-600 dark:text-gray-400">
-                      {section.description}
-                    </p>
-                  </div>
-                  <ChevronRight className="h-5 w-5 text-gray-400 group-hover:text-[var(--fanous-color-accent)] group-hover:translate-x-1 rtl:rotate-180 rtl:group-hover:-translate-x-1 transition-all" />
-                </div>
-              </Link>
+              <li key={section.title}>
+                <Link
+                  href={section.href}
+                  data-testid="settings-section"
+                  data-available="true"
+                  className="c group flex items-center gap-4 p-4 md:p-5 min-h-20 transition-colors hover:border-[var(--inline-edit-ring)]"
+                >
+                  <Icon className="h-5 w-5 shrink-0 text-[var(--inline-edit-ring)]" aria-hidden="true" />
+                  <span className="flex-1 min-w-0">
+                    <span className="block font-semibold text-foreground">{section.title}</span>
+                    <span className="block text-sm text-muted-foreground mt-0.5">{section.description}</span>
+                  </span>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground rtl:rotate-180 group-hover:text-[var(--inline-edit-ring)]" aria-hidden="true" />
+                </Link>
+              </li>
             );
           })}
-        </div>
+        </ul>
 
         {/* Notification categories (Story 29.10) */}
-        <NotificationSettingsPanel />
+        <div id="notifications" className="mt-6">
+          <NotificationSettingsPanel />
+        </div>
       </div>
     </div>
   );
