@@ -6,6 +6,8 @@
  *   GET|DELETE /mcp                               405 / end a 2025-11-25 session
  *   GET /.well-known/oauth-protected-resource/mcp Protected Resource Metadata (RFC 9728), also at the root path
  *   GET|POST /connect                             one-use relay to another site's sign-in (connect.ts)
+ *   GET /connect/callback                         Auth's answer to the relay's sign-in check
+ *   GET /connect/notice                           a relay notice in the other language (its language button)
  *   GET /health                                   liveness for the status page
  *
  * Tools act with the person's own access: their MCP-audience token is exchanged at Auth for a
@@ -14,7 +16,7 @@
 import { withLogging } from '@al-ummah/logger';
 import { withErrorReporting } from '@al-ummah/shared-types';
 import { protectedResourceMetadata } from './auth/challenge';
-import { handleConnect } from './connect';
+import { CALLBACK_PATH, NOTICE_PATH, handleConnect } from './connect';
 import { SERVER_VERSION, type Env } from './env';
 import { handleMcp, type HandlerDeps } from './protocol/handler';
 
@@ -41,7 +43,7 @@ export async function route(request: Request, env: Env, deps: HandlerDeps = {}):
 		return metadataResponse(env);
 	}
 	if (url.pathname === resourcePath || url.pathname === `${resourcePath}/`) return handleMcp(request, env, deps);
-	if (url.pathname === '/connect') return handleConnect(request, env);
+	if (url.pathname === '/connect' || url.pathname === CALLBACK_PATH || url.pathname === NOTICE_PATH) return handleConnect(request, env, deps);
 	if (url.pathname === '/health') return Response.json({ ok: true, version: SERVER_VERSION }, { headers: { 'Cache-Control': 'no-store' } });
 	return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Robots-Tag': 'noindex' } });
 }

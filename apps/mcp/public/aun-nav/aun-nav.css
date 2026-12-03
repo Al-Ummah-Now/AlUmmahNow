@@ -1,0 +1,996 @@
+/*
+ * Al Ummah Now navigation contract (docs/design/NAV.md): the header account button, the account
+ * menu and every menu that opens from the header, in every app (videos web, videos admin, www,
+ * CMS, profile, auth admin). Framework-free: plain class names, any markup that follows NAV.md.
+ *
+ * Fanous tokens only. Every app vendors this file at a pinned commit (each repo's sync script);
+ * fallbacks equal the token values so an app that vendors only the colour tokens still renders the
+ * same sizes. Logical properties only, so it mirrors in RTL with no extra rules.
+ *
+ * The header is dark in every theme and mode: header controls use the nav tokens. A menu is not
+ * part of the header: in light mode it is the page background with the page's text, in dark mode
+ * the theme's menu tokens; it resets text colours, so it never inherits the header's light text.
+ */
+
+/* ---------- header controls (on the dark header) ---------- */
+.aun-acct-btn,
+.aun-icon-btn,
+.aun-lang {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fanous-spacing-sm, 8px);
+  min-height: 2.5rem;
+  min-width: 2.5rem;
+  margin: 0;
+  padding-block: 0;
+  padding-inline: var(--fanous-spacing-sm, 8px);
+  border: 1px solid var(--fanous-c-nav-search-border);
+  border-radius: var(--fanous-radius-full, 999px);
+  background: transparent;
+  color: var(--fanous-c-nav-text);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.aun-icon-btn {
+  padding-inline: 0;
+}
+.aun-acct-btn {
+  max-width: 15rem;
+  padding-inline: var(--fanous-spacing-xs, 4px) var(--fanous-spacing-sm, 8px);
+  /* no ring around the avatar (owner, 2026-11-13): the border stays for size, never drawn */
+  border-color: transparent;
+}
+.aun-acct-btn:hover,
+.aun-icon-btn:hover,
+.aun-lang:hover,
+.aun-acct-btn[aria-expanded='true'],
+.aun-icon-btn[aria-expanded='true'] {
+  background: var(--fanous-c-nav-hover);
+}
+.aun-acct-btn:focus-visible,
+.aun-icon-btn:focus-visible,
+.aun-lang:focus-visible,
+.aun-brand:focus-visible,
+.aun-signin:focus-visible {
+  outline: 2px solid var(--fanous-c-nav-active-text);
+  outline-offset: 2px;
+}
+.aun-acct-btn svg,
+.aun-icon-btn svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
+}
+.aun-acct-btn .aun-caret {
+  width: 0.875rem;
+  height: 0.875rem;
+  /* the name's colour, as the videos header has always drawn it (AUDIT-2 2026-11-22, #483: one token
+     for the chevron in every app) */
+  color: var(--fanous-c-nav-text);
+}
+.aun-acct-name {
+  min-width: 0;
+  /* One width whatever the name: switching who you act as ("Community Corner" and "Amina Yusuf")
+     never moves the other header buttons (AUDIT-2 2026-11-21: they jumped 47px); a longer name ends
+     in an ellipsis, and never pushes the header apart */
+  max-inline-size: 9rem;
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The pill keeps one width (avatar, the longest name slot, caret) and its content sits at the start:
+   the caret follows the name, and the spare room after it is drawn only on hover or when the menu is
+   open (AUDIT-2 2026-11-22: the caret floated 70px from a short name in a fixed name slot) */
+@media (min-width: 48rem) {
+  .aun-acct-btn {
+    justify-content: flex-start;
+    min-inline-size: calc(var(--fanous-spacing-xs, 4px) + 1.75rem + 9rem + 0.875rem + 3 * var(--fanous-spacing-sm, 8px) + 2px);
+  }
+}
+/* below 768px the button is the avatar and the caret; the name is still its accessible name */
+@media (max-width: 47.99rem) {
+  .aun-acct-btn .aun-acct-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* ---------- the header bar (docs/design/NAV.md "Header") ----------
+   One frame in every app. Markup: nav/header.js. Reading order, mirrored in Arabic:
+   [menu] brand [env] [.aun-header-primary: the app's links / search] .aun-header-tools:
+   [app actions] .aun-lang .aun-mode [.aun-acct-btn | .aun-signin]
+   No links to other sites in the bar (owner, 2026-11-15): the logo is the app's home.
+   Breakpoints: 1024px, 768px (account name hidden),
+   640px (phone: 56px bar), 400px (the wordmark is hidden, the logo stays). */
+.aun-header {
+  --aun-header-height: 4rem;
+  --aun-header-gap: var(--fanous-spacing-lg, 16px);
+  --aun-header-pad: var(--fanous-spacing-lg, 16px);
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  box-sizing: border-box;
+  display: flex;
+  /* one line at every width: the wordmark shrinks (ellipsis) before anything wraps */
+  flex-wrap: nowrap;
+  align-items: center;
+  column-gap: var(--aun-header-gap);
+  row-gap: 0;
+  min-height: var(--aun-header-height);
+  padding-inline: var(--aun-header-pad);
+  /* the band is painted by ::before (below): an element with backdrop-filter is a backdrop root, so the
+     menus inside the bar could not blur the page behind them; on its own layer the blur (blur + saturate)
+     touches only the page, never the band's colour */
+  background: none;
+  box-shadow: var(--aun-header-edge, none);
+  border-block-end: 1px solid var(--fanous-c-nav-border);
+  color: var(--fanous-c-nav-text);
+  /* one typeface in every app's header, whatever the page uses */
+  font-family: var(--aun-header-font, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif);
+}
+.aun-header:lang(ar) {
+  /* Latin inside an Arabic header (emails, names) falls to system-ui, as in English: Noto Naskh has no
+     Latin, and Tahoma became Liberation Sans on Linux, thin enough to drop the menu's muted email below
+     4.5:1 (lantern dark, the theme sweep) */
+  font-family: var(--aun-header-font-ar, 'Noto Naskh Arabic', 'Geeza Pro', system-ui, 'Segoe UI', Tahoma, sans-serif);
+}
+/* The band: the theme's header material (--aun-header-band, the theme header block below), else the
+   plain nav colour, over the shared chrome blur (aun-surfaces.css --aun-glass-blur, the same value
+   where an app does not load that sheet). --aun-header-bg overrides it for a page outside the
+   themes; the Al Ummah Now apps leave it unset, so every header shows its theme's band. */
+.aun-header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--aun-header-bg, var(--aun-header-band, var(--fanous-c-nav-bg)));
+  -webkit-backdrop-filter: var(--aun-glass-blur, blur(20px) saturate(1.6));
+  backdrop-filter: var(--aun-glass-blur, blur(20px) saturate(1.6));
+}
+/* Each built-in theme's band, edge and control font (its body font on the header's buttons and
+   inputs, as the videos app's body rule gives them). Uploaded themes compile the same block into
+   their own stylesheet (theme-packages compilePackage().nav). */
+/* BEGIN theme header: generated by packages/theme-packages/scripts/build-themes.ts from the built-in theme packages. Do not edit. */
+html[data-theme='lantern']{--aun-header-band:linear-gradient(180deg,color-mix(in srgb,var(--fanous-c-nav-bg) 88%,var(--fanous-color-primary)),var(--fanous-c-nav-bg));--aun-header-edge:0 1px 0 color-mix(in srgb,var(--fanous-color-primary) 34%,transparent),0 10px 30px -18px color-mix(in srgb,var(--fanous-color-primary) 34%,transparent)}
+html[data-theme='zujaj']{--aun-header-band:linear-gradient(180deg,color-mix(in srgb,var(--fanous-c-nav-bg) 92%,white 8%),color-mix(in srgb,var(--fanous-c-nav-bg) 86%,transparent));--aun-header-edge:inset 0 -1px 0 color-mix(in srgb,white 18%,transparent),0 8px 28px -18px rgb(5 40 48/.7)}
+html[data-theme='zujaj'] .aun-header button,html[data-theme='zujaj'] .aun-header summary,html[data-theme='zujaj'] .aun-header input,html[data-theme='zujaj'] .aun-header select,html[data-theme='zujaj'] .aun-header textarea,html[data-theme='zujaj'] .aun-menu-item,html[data-theme='zujaj'] .aun-menu-who-name{font-family:'Inter','Noto Kufi Arabic',system-ui,sans-serif}
+html[data-theme='zujaj'] .aun-header button:lang(ar),html[data-theme='zujaj'] .aun-header summary:lang(ar),html[data-theme='zujaj'] .aun-header input:lang(ar),html[data-theme='zujaj'] .aun-header select:lang(ar),html[data-theme='zujaj'] .aun-header textarea:lang(ar),html[data-theme='zujaj'] .aun-menu-item:lang(ar),html[data-theme='zujaj'] .aun-menu-who-name:lang(ar){font-family:'Noto Kufi Arabic','Inter',system-ui,sans-serif}
+html[data-theme='nahas']{--aun-header-band:linear-gradient(180deg,color-mix(in srgb,var(--fanous-c-nav-bg) 82%,var(--fanous-color-primary)),var(--fanous-c-nav-bg) 62%,color-mix(in srgb,var(--fanous-c-nav-bg) 86%,black));--aun-header-edge:inset 0 1px 0 color-mix(in srgb,var(--fanous-color-primary-sheen) 34%,transparent),0 1px 0 color-mix(in srgb,black 30%,transparent),0 2px 0 color-mix(in srgb,var(--fanous-color-primary) 34%,transparent)}
+html[data-theme='nahas'] .aun-header button,html[data-theme='nahas'] .aun-header summary,html[data-theme='nahas'] .aun-header input,html[data-theme='nahas'] .aun-header select,html[data-theme='nahas'] .aun-header textarea,html[data-theme='nahas'] .aun-menu-item,html[data-theme='nahas'] .aun-menu-who-name{font-family:'Source Serif 4','Amiri',system-ui,sans-serif}
+html[data-theme='nahas'] .aun-header button:lang(ar),html[data-theme='nahas'] .aun-header summary:lang(ar),html[data-theme='nahas'] .aun-header input:lang(ar),html[data-theme='nahas'] .aun-header select:lang(ar),html[data-theme='nahas'] .aun-header textarea:lang(ar),html[data-theme='nahas'] .aun-menu-item:lang(ar),html[data-theme='nahas'] .aun-menu-who-name:lang(ar){font-family:'Amiri','Source Serif 4',system-ui,sans-serif}
+html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-gradient(90deg,var(--fanous-c-nav-bg),color-mix(in srgb,var(--fanous-c-nav-bg) 84%,var(--fanous-color-primary)) 50%,var(--fanous-c-nav-bg));--aun-header-edge:0 1px 0 color-mix(in srgb,var(--fanous-color-primary) 66%,transparent)}
+/* END theme header */
+/* the row inside, for apps whose markup wraps the groups in one element; the bar is full width in
+   every app (the brand always 16px from the edge, 12px on phones), never centred in a max width */
+.aun-header-row {
+  box-sizing: border-box;
+  display: flex;
+  /* one line at every width: the wordmark shrinks (ellipsis) before anything wraps */
+  flex-wrap: nowrap;
+  align-items: center;
+  column-gap: var(--aun-header-gap);
+  row-gap: 0;
+  width: 100%;
+  /* the bar's 1px bottom border is inside its height: the bar is 64px (56px) with or without a row */
+  min-height: calc(var(--aun-header-height) - 1px);
+}
+.aun-header-primary {
+  display: flex;
+  align-items: center;
+  gap: var(--fanous-spacing-sm, 8px);
+  /* only the room the other groups leave: a long primary area never pushes the tools to a new line */
+  flex: 1 1 0%;
+  min-width: 0;
+}
+.aun-header-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--fanous-spacing-sm, 8px);
+  flex: none;
+  margin-inline-start: auto;
+}
+@media (max-width: 63.99rem) {
+  .aun-header {
+    --aun-header-gap: var(--fanous-spacing-md, 12px);
+  }
+  /* a site's own links and search leave the bar for the menu panel below 1024px */
+  .aun-header-primary.aun-collapse {
+    display: none;
+  }
+}
+/* the menu button of a site with a panel (menuButtonHtml): only where the links have left the bar */
+@media (min-width: 64rem) {
+  .aun-menu-collapse {
+    display: none;
+  }
+}
+/* the menu panel: a popover right under the bar, full width, the header's material */
+.aun-header-panel {
+  position: fixed;
+  inset-block-start: var(--aun-header-height, 4rem);
+  inset-inline: 0;
+  inset-block-end: auto;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: calc(100dvh - var(--aun-header-height, 4rem));
+  margin: 0;
+  overflow-y: auto;
+  padding: var(--fanous-spacing-md, 12px) var(--aun-header-pad, 16px) var(--fanous-spacing-lg, 16px);
+  border: 0;
+  border-block-end: 1px solid var(--fanous-c-nav-border);
+  background: var(--aun-header-bg, var(--aun-header-band, var(--fanous-c-nav-bg)));
+  color: var(--fanous-c-nav-text);
+  font-family: inherit;
+}
+.aun-header-panel:not(:popover-open) {
+  display: none;
+}
+.aun-header-panel:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fanous-spacing-sm, 8px);
+}
+.aun-header-panel a {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: var(--fanous-spacing-md, 12px);
+  border-radius: var(--fanous-radius-md, 8px);
+  color: var(--fanous-c-nav-text);
+  font-size: 1rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+.aun-header-panel a:hover {
+  background: var(--fanous-c-nav-hover);
+}
+.aun-header-panel a:focus-visible {
+  outline: 2px solid var(--fanous-c-nav-active-text);
+  outline-offset: -2px;
+}
+@media (min-width: 64rem) {
+  .aun-header-panel {
+    display: none !important;
+  }
+}
+@media (max-width: 39.99rem) {
+  .aun-header {
+    --aun-header-height: 3.5rem;
+    --aun-header-gap: var(--fanous-spacing-sm, 8px);
+    --aun-header-pad: var(--fanous-spacing-md, 12px);
+  }
+  .aun-header-tools {
+    gap: var(--fanous-spacing-xs, 4px);
+  }
+}
+
+/* brand: the owner's logo (round) and the wordmark; tool apps add a second line with their name */
+.aun-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  /* the only group that shrinks: a long (scholar) site name truncates instead of pushing the tools */
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding-block: var(--fanous-spacing-xs, 4px);
+  padding-inline: var(--fanous-spacing-xs, 4px) var(--fanous-spacing-sm, 8px);
+  margin-inline-start: calc(-1 * var(--fanous-spacing-xs, 4px));
+  border-radius: 10px;
+  color: var(--fanous-c-nav-text);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.aun-brand:hover {
+  background: var(--fanous-c-nav-hover);
+}
+.aun-brand-mark {
+  display: block;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--fanous-radius-full, 999px);
+  object-fit: cover;
+}
+.aun-brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.15;
+}
+.aun-brand-name {
+  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aun-brand-name:lang(ar) {
+  font-size: 1.125rem;
+}
+.aun-brand-app {
+  color: var(--fanous-c-nav-icon);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+@media (max-width: 39.99rem) {
+  .aun-brand-mark {
+    width: 2rem;
+    height: 2rem;
+  }
+}
+@media (max-width: 24.99rem) {
+  .aun-brand-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* below 400px the bar is at its tightest: 4px between groups, the account button is the avatar alone
+   (the caret goes; the name stays its accessible name) and the environment badge sits on the logo's
+   corner instead of beside it, so language, light/dark and the account still fit on a 320px phone */
+@media (max-width: 24.99rem) {
+  .aun-header {
+    --aun-header-gap: var(--fanous-spacing-xs, 4px);
+  }
+  .aun-acct-btn .aun-caret {
+    display: none;
+  }
+  .aun-acct-btn {
+    padding-inline: var(--fanous-spacing-xs, 4px);
+  }
+  .aun-env {
+    align-self: flex-end;
+    margin-block-end: 0.625rem;
+    margin-inline-start: -1.375rem;
+    box-shadow: 0 0 0 2px var(--fanous-c-nav-bg);
+    position: relative;
+  }
+}
+
+/* QA / STAGE badge, right after the brand; never in production */
+.aun-env {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 1.25rem;
+  padding-inline: 6px;
+  border-radius: var(--fanous-radius-full, 999px);
+  background: var(--fanous-c-nav-active-text);
+  color: var(--fanous-c-nav-bg);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1;
+}
+
+/* Sign in when signed out: solid, the same height as every header control */
+.aun-signin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-height: 2.5rem;
+  padding-inline: var(--fanous-spacing-lg, 16px);
+  border: 1px solid transparent;
+  border-radius: var(--fanous-radius-full, 999px);
+  background: var(--fanous-c-nav-active-text);
+  color: var(--fanous-c-nav-bg);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.aun-signin:hover {
+  background: color-mix(in srgb, var(--fanous-c-nav-active-text) 85%, var(--fanous-c-nav-text));
+}
+/* below 400px, signed out: the language button and Sign in are 4px narrower a side, so a search
+   button, the badge, language, light/dark and the Arabic «تسجيل الدخول» still fit one line at 320px
+   (after the rules above: same specificity) */
+@media (max-width: 24.99rem) {
+  .aun-lang {
+    padding-inline: var(--fanous-spacing-xs, 4px);
+  }
+  .aun-signin {
+    padding-inline: var(--fanous-spacing-md, 12px);
+  }
+}
+
+/* text for screen readers only (the language button's action) */
+.aun-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- avatar (image, else the name's first letter) ---------- */
+.aun-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--fanous-radius-full, 999px);
+  overflow: hidden;
+  background: var(--fanous-color-primary);
+  color: var(--fanous-color-on-primary);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1;
+  object-fit: cover;
+  text-transform: uppercase;
+}
+.aun-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.aun-avatar--sm {
+  width: 1.5rem;
+  height: 1.5rem;
+  font-size: 0.75rem;
+}
+.aun-avatar--lg {
+  width: 2.5rem;
+  height: 2.5rem;
+  font-size: 1rem;
+}
+
+/* ---------- menu surface ---------- */
+.aun-menu {
+  /* Never the dark header's colours (owner review, 2026-11-12, revision 3):
+     - light mode: the page background (--fanous-color-background) with the page's text, a clear
+       outline border and a soft shadow, so it lifts off the page and the cards; hover and the
+       current row are a light tint (the theme's menu hover half-mixed into the background);
+     - dark mode: the theme's own menu tokens, as before.
+     light-dark() follows the page's color-scheme, which every app sets per mode. */
+  --aun-menu-bg: light-dark(var(--fanous-color-background), var(--fanous-c-menu-bg));
+  --aun-menu-text: light-dark(var(--fanous-color-text-primary), var(--fanous-c-menu-text));
+  --aun-menu-muted: light-dark(var(--fanous-color-text-secondary), var(--fanous-c-menu-muted));
+  --aun-menu-hover-light: color-mix(in srgb, var(--fanous-c-menu-hover) 50%, var(--fanous-color-background));
+  --aun-menu-hover: light-dark(var(--aun-menu-hover-light), var(--fanous-c-menu-hover));
+  /* Row states over the one menu surface: a tint of the text colour, never an opaque band */
+  --aun-menu-row-tint: color-mix(in srgb, var(--aun-menu-text) 8%, transparent);
+  --aun-menu-row-press: color-mix(in srgb, var(--aun-menu-text) 12%, transparent);
+  /* Separators, one rule in both modes and every app: the menu's text mixed 45% into the menu's
+     surface (light 2.47–2.73:1, dark 2.60–3.81:1 across the four themes). The theme's divider token
+     is 1.0–1.8:1 there, too faint (owner reviews: "in dark you can't see the lines between rows",
+     then the CMS menu, then www and profile: "the dividers are too faint") */
+  /* Each mode's line is mixed on its own and light-dark() only picks between two plain values: a
+     color-mix() nested inside light-dark() came out invalid in the owner's browser on production
+     and the lines vanished (2026-11-13, profile and videos admin) */
+  --aun-menu-line-light: color-mix(in srgb, var(--fanous-color-text-primary) 45%, var(--fanous-color-background));
+  --aun-menu-line-dark: color-mix(in srgb, var(--fanous-c-menu-text) 45%, var(--fanous-c-menu-bg));
+  --aun-menu-line: light-dark(var(--aun-menu-line-light), var(--aun-menu-line-dark));
+  /* Every row starts with one leading column (icon, app tile or avatar), so the labels line up */
+  --aun-menu-lead: 2rem;
+  --aun-menu-edge: light-dark(var(--fanous-color-outline), var(--fanous-c-menu-border));
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + var(--fanous-spacing-sm, 8px));
+  z-index: 60;
+  box-sizing: border-box;
+  /* one width for every view and app (the channel switcher no longer narrows it) */
+  width: min(21rem, calc(100vw - 2 * var(--fanous-spacing-sm, 8px)));
+  max-height: calc(100dvh - 5rem);
+  overflow-y: auto;
+  margin: 0;
+  /* rows run edge to edge (their highlight spans the menu's full width); only the ends are padded */
+  padding: 0 0 var(--fanous-spacing-xs, 4px);
+  list-style: none;
+  /* A solid surface with the golden glow (owner, 2026-11-22: surfaces are solid, the page never shows
+     through; this replaces the 2026-11-16 frosted glass, and AUDIT-2 read page text through the
+     Acting-as menu). Two layers, longhands only, so one bad value never resets the others: the
+     browser's own Canvas always resolves, and the menu colour covers it. If --aun-menu-bg ever fails to
+     resolve, only that layer drops and the Canvas layer keeps the rows readable (production report
+     2026-11-13, videos admin: a menu must never go see-through). */
+  background-color: Canvas;
+  background-image: linear-gradient(var(--aun-menu-bg), var(--aun-menu-bg));
+  color: var(--aun-menu-text);
+  border-width: 1px;
+  border-style: solid;
+  /* The edge stays the menu's own outline (3:1 or more against the page in every theme and mode; owner
+     review rev 4). The glass gold edge measured 1.36–2.42:1 in light mode; the golden glow carries the glass. */
+  border-color: var(--aun-menu-edge);
+  border-radius: var(--aun-radius-menu, 12px);
+  box-shadow: var(--aun-glass-glow, 0 0 32px -2px color-mix(in srgb, var(--fanous-color-primary) 26%, transparent)), var(--aun-float-shadow, 0 8px 24px -12px rgb(0 0 0 / 0.35));
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: start;
+}
+.aun-menu[hidden] {
+  display: none;
+}
+.aun-menu ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aun-menu li {
+  margin: 0;
+}
+/* phone: a sheet under the header, the full width less a small gutter */
+@media (max-width: 30rem) {
+  .aun-menu {
+    position: fixed;
+    inset-inline: var(--fanous-spacing-sm, 8px);
+    inset-block-start: calc(var(--aun-header-height, 3.5rem) + var(--fanous-spacing-xs, 4px));
+    width: auto;
+    max-height: calc(100dvh - var(--aun-header-height, 3.5rem) - var(--fanous-spacing-lg, 16px));
+  }
+}
+
+/* who is signed in: the current account at the top, on the menu's own background like every row
+   (owner review: no tinted panel); the divider under it separates it
+   (.aun-menu scope: it outranks .aun-menu-item when the panel is also a link to the profile) */
+.aun-menu .aun-menu-who {
+  display: flex;
+  align-items: center;
+  gap: var(--fanous-spacing-md, 12px);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 4.25rem;
+  margin: 0;
+  padding: var(--fanous-spacing-md, 12px) var(--fanous-spacing-lg, 16px);
+  border-radius: 0;
+  background: transparent;
+  color: var(--aun-menu-text);
+}
+.aun-menu .aun-menu-who .aun-avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  font-size: 1rem;
+}
+.aun-menu-who-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.aun-menu-who-name {
+  font-size: 1rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* An email that does not fit keeps its domain: the local part shrinks with an ellipsis, the
+   "@domain" stays whole (markup: .aun-email > .aun-email-local + .aun-email-domain, full address
+   in title) */
+.aun-email {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  unicode-bidi: isolate;
+  direction: ltr;
+}
+[dir='rtl'] .aun-email {
+  justify-content: flex-end;
+}
+.aun-email-local {
+  min-width: 1.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aun-email-domain {
+  flex: none;
+  max-width: 75%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aun-menu-who-sub,
+.aun-acct-email,
+.aun-acct-current {
+  color: var(--aun-menu-muted);
+  font-size: 0.8125rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The account lines under a name (e-mail, "acting as") sit inside .aun-menu-item, which takes the
+   theme font; they stay on the header's sans stack, like the section labels */
+.aun-menu-who-sub,
+.aun-acct-email,
+.aun-acct-current {
+  font-family: var(--aun-header-font, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif);
+}
+.aun-menu-who-sub:lang(ar),
+.aun-acct-email:lang(ar),
+.aun-acct-current:lang(ar) {
+  font-family: var(--aun-header-font-ar, 'Noto Naskh Arabic', 'Geeza Pro', system-ui, 'Segoe UI', Tahoma, sans-serif);
+}
+
+/* section header: names the group under it (never upper-cased or letter-spaced: Arabic) */
+.aun-menu-label {
+  display: block;
+  margin: 0;
+  padding: var(--fanous-spacing-sm, 8px) var(--fanous-spacing-lg, 16px) var(--fanous-spacing-xs, 4px);
+  color: var(--aun-menu-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* separator: full width, the same space above and below */
+.aun-menu-sep {
+  height: 0;
+  margin: var(--fanous-spacing-xs, 4px) 0;
+  padding: 0;
+  border: 0;
+  /* Longhands: a shorthand with a var() that fails resets to no border at all, and the line
+     vanished on production; a failing colour longhand falls back to the text colour instead */
+  border-block-start-width: 1px;
+  border-block-start-style: solid;
+  border-block-start-color: var(--aun-menu-line);
+}
+
+
+/* item: a link or a button */
+.aun-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--fanous-spacing-md, 12px);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: var(--fanous-spacing-xs, 4px) var(--fanous-spacing-lg, 16px);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--aun-menu-text);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+/* Flat rows on the one menu surface (owner review 2026-11-16, Surfaces O36): a row never paints a
+   fill of its own. Hover, focus and press are a light tint of the text colour over the panel, so the
+   menu stays one surface (the frosted panel in #1523) instead of bands of different fills. */
+.aun-menu-item:hover,
+.aun-menu-item:focus-visible {
+  background: var(--aun-menu-row-tint);
+  color: var(--aun-menu-text);
+  text-decoration: none;
+}
+.aun-menu-item:focus-visible,
+.aun-acct-signout:focus-visible {
+  outline: 2px solid var(--fanous-color-focus-ring);
+  outline-offset: -2px;
+}
+.aun-menu-item:active {
+  background: var(--aun-menu-row-press);
+}
+.aun-menu-item[disabled],
+.aun-menu-item[aria-disabled='true'] {
+  cursor: progress;
+  opacity: 0.6;
+}
+/* the current account, a context line and the identity you act as are not actions: no busy look */
+.aun-menu-item[disabled][aria-current='true'],
+.aun-menu-item[aria-disabled='true'].aun-menu-who-sub,
+.aun-menu-item[aria-disabled='true'].aun-menu-context-current {
+  cursor: default;
+  opacity: 1;
+}
+/* leading icons sit centred in the leading column; trailing ones (a chevron) at the end */
+.aun-menu-item > svg,
+.aun-menu-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  margin-inline: calc((var(--aun-menu-lead) - 1.25rem) / 2);
+  color: var(--aun-menu-muted);
+}
+.aun-menu-item > .aun-menu-text ~ svg {
+  margin-inline: auto 0;
+}
+.aun-menu-item > .aun-avatar,
+.aun-menu-item > .aun-avatar-slot > .aun-avatar {
+  width: var(--aun-menu-lead);
+  height: var(--aun-menu-lead);
+}
+/* a channel's picture with the owner's crown on it: the slot is the picture's size, so its name lines
+   up with the other rows (AUDIT-2 2026-11-22: 4px off) */
+.aun-avatar-slot {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+}
+.aun-menu-item > .aun-menu-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the current page / app / choice: bold, and its check mark; no fill (flat rows on one surface) */
+.aun-menu-item[aria-current]:not([aria-current='false']):not(.aun-menu-who),
+.aun-menu-item[aria-checked='true'],
+.aun-menu-item[aria-pressed='true'] {
+  font-weight: 600;
+}
+.aun-menu-check {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--fanous-color-link);
+}
+/* sign out of every account */
+.aun-menu-item--danger,
+.aun-menu-item--danger > svg {
+  color: var(--fanous-color-error-text);
+}
+
+/* ---------- more accounts: the other accounts in this browser ---------- */
+/* One row per account, edge to edge: the switch button and its sign-out icon button highlight as
+   one row */
+.aun-acct-row {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding-inline-end: var(--fanous-spacing-xs, 4px);
+}
+.aun-acct-row:hover,
+.aun-acct-row:focus-within {
+  background: var(--aun-menu-row-tint);
+}
+.aun-menu .aun-acct-row > .aun-menu-item {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 3.25rem;
+  padding-inline-end: var(--fanous-spacing-xs, 4px);
+  background: transparent;
+}
+.aun-menu .aun-acct-row > .aun-menu-item:focus-visible {
+  outline: 0;
+}
+.aun-acct-row:has(> .aun-menu-item:focus-visible) {
+  outline: 2px solid var(--fanous-color-focus-ring);
+  outline-offset: -2px;
+}
+.aun-acct-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.aun-acct-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A name in the other script (a Latin name in Arabic) keeps its own direction (dir="auto") but
+   lines up with the menu's start, like its email. Physical sides from the page's dir: Chrome's
+   text-align: match-parent acts as inherit and would align it by its own direction */
+[dir='rtl'] .aun-acct-label,
+[dir='rtl'] .aun-menu-who-name,
+[dir='rtl'] .aun-menu-text {
+  text-align: right;
+}
+[dir='ltr'] .aun-acct-label,
+[dir='ltr'] .aun-menu-who-name,
+[dir='ltr'] .aun-menu-text {
+  text-align: left;
+}
+.aun-acct-row [aria-current='true'] .aun-acct-label {
+  font-weight: 600;
+}
+/* "Sign out of {name}": an icon button at the row's end (the name is its aria-label) */
+.aun-acct-signout {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fanous-radius-full, 999px);
+  background: transparent;
+  color: var(--aun-menu-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.aun-acct-signout:hover {
+  background: color-mix(in srgb, var(--aun-menu-text) 10%, transparent);
+}
+.aun-acct-signout svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.aun-acct-signout:hover {
+  color: var(--fanous-color-error-text);
+}
+
+/* ---------- Al Ummah Now apps: each app's own favicon ---------- */
+/* The owner's art as is and whole: each app's highest-resolution favicon (the icon-512.png crop),
+   downscaled only to a 96 px lossless WebP by packages/app-icons src/nav-icons.ts. The images are
+   separate files every app serves at /aun-nav/icons/<id>.webp, never inlined here: menus use
+   <img class="aun-app-icon" src="/aun-nav/icons/<id>.webp" width="32" height="32" alt=""
+   loading="lazy" decoding="async">. The whole square is shown inside a circle the size of the
+   account avatars (2rem); the profile app's "Your apps" cards use 3rem. */
+.aun-app-icon {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--aun-menu-lead);
+  height: var(--aun-menu-lead);
+  border-radius: var(--fanous-radius-full, 999px);
+  object-fit: cover;
+}
+.aun-app-icon--card {
+  width: 3rem;
+  height: 3rem;
+}
+
+/* ---------- the context slot (NAV.md "Slots"): one app's own layer, e.g. the videos channel layer ---------- */
+.aun-menu-context {
+  display: flex;
+  flex-direction: column;
+}
+/* the current context (the active channel): avatar + name, like an account row */
+.aun-menu-context-current .aun-avatar {
+  width: 2rem;
+  height: 2rem;
+}
+/* a small role chip ("Channel admin") */
+.aun-badge {
+  flex: none;
+  margin-inline-start: auto;
+  padding: var(--fanous-spacing-xxs, 2px) var(--fanous-spacing-sm, 8px);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--aun-menu-line);
+  border-radius: var(--fanous-radius-full, 999px);
+  color: var(--aun-menu-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* the kind of an identity under its name in an "Acting as" picker: "Personal" (you) or "Channel" */
+.aun-identity-tag {
+  align-self: flex-start;
+  margin-block-start: 2px;
+  /* room under the line for Arabic descenders (the ي of «حساب شخصي») */
+  padding: 1px var(--fanous-spacing-xs, 4px) 3px;
+  border-radius: var(--fanous-radius-sm, 4px);
+  background: color-mix(in srgb, var(--aun-menu-text) 8%, transparent);
+  /* the menu's text colour, not muted: muted text on the tint is under 4.5:1 in some themes */
+  color: var(--aun-menu-text);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+/* a line that explains why an action is missing (a limit reached) */
+.aun-menu-note {
+  margin: 0;
+  padding: var(--fanous-spacing-sm, 8px) var(--fanous-spacing-lg, 16px);
+  color: var(--aun-menu-muted);
+  font-size: 0.8125rem;
+}
+/* an inline form (create a channel) */
+.aun-menu-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fanous-spacing-sm, 8px);
+  padding: var(--fanous-spacing-sm, 8px) var(--fanous-spacing-lg, 16px);
+}
+.aun-menu-form .aun-menu-label {
+  padding: 0;
+}
+.aun-menu-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0 var(--fanous-spacing-md, 12px);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--aun-menu-line);
+  border-radius: var(--fanous-radius-sm, 4px);
+  background: transparent;
+  color: var(--aun-menu-text);
+  font: inherit;
+}
+.aun-menu-input:focus-visible {
+  outline: 2px solid var(--fanous-color-focus-ring);
+  outline-offset: -1px;
+}
+.aun-menu-form-actions {
+  display: flex;
+  gap: var(--fanous-spacing-sm, 8px);
+}
+.aun-menu-form-actions > * {
+  flex: 1 1 0;
+}
+
+/* directional icons (back, chevron, sign out) point the reading direction */
+[dir='rtl'] .aun-flip {
+  transform: scaleX(-1);
+}
+
+/* An identity or account switch in progress (#1673): the pill keeps who you are, dims its name and
+   draws a loading ring round the avatar. The ring overlays the avatar, so the pill never changes
+   width, and it shows on the avatar-only phone pill too. Both wait 0.3s: a quick switch shows no
+   flash of the loading state (AUDIT-2 2026-11-21). */
+.aun-acct-btn[aria-busy='true'] {
+  position: relative;
+  cursor: progress;
+}
+.aun-acct-btn[aria-busy='true'] .aun-acct-name,
+.aun-acct-btn[aria-busy='true'] .aun-caret {
+  animation: aun-busy-dim 0s linear 0.3s both;
+}
+.aun-acct-btn[aria-busy='true']::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(var(--fanous-spacing-xs, 4px) - 3px);
+  top: 50%;
+  width: calc(1.75rem + 6px);
+  height: calc(1.75rem + 6px);
+  margin-top: calc(-0.875rem - 3px);
+  border: 2px solid var(--fanous-c-nav-active-text);
+  border-inline-end-color: transparent;
+  border-radius: var(--fanous-radius-full, 999px);
+  pointer-events: none;
+  animation: aun-busy-in 0s linear 0.3s both;
+}
+@keyframes aun-busy-dim {
+  from { opacity: 1; }
+  to { opacity: 0.6; }
+}
+@keyframes aun-busy-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .aun-acct-btn[aria-busy='true']::before {
+    animation: aun-busy-in 0s linear 0.3s both, aun-busy-spin 0.9s linear infinite;
+  }
+  .aun-acct-btn,
+  .aun-icon-btn,
+  .aun-lang,
+  .aun-menu-item,
+  .aun-acct-signout {
+    transition: background-color var(--fanous-duration-fast, 120ms) ease;
+  }
+}
+
+@keyframes aun-busy-spin {
+  to {
+    rotate: 1turn;
+  }
+}
