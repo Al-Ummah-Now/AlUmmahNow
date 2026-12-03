@@ -100,15 +100,27 @@ describe('AppsDownloadPage', () => {
       'unknown publisher',
     );
 
-    // More options keeps MSI before ZIP and carries SHA-256
+    // More options keeps MSI before ZIP, carries SHA-256 with Copy action inside spotlight
     const items = within(desktopViewer).getAllByRole('listitem');
     expect(items[0]).toHaveTextContent('MSI installer');
     expect(items[0]).toHaveTextContent(SHA_MSI);
     expect(items[1]).toHaveTextContent('ZIP archive');
     expect(items[1]).toHaveTextContent(SHA_ZIP);
 
-    // Switching Other platforms tab updates spotlight inline to Mac DMG
-    const macTab = within(desktopViewer).getByTestId('desktop-tab-viewer-macos');
+    const copyBtn = within(desktopViewer).getByTestId('desktop-copy-viewer-windows-msi');
+    expect(copyBtn).toHaveTextContent('Copy');
+    fireEvent.click(copyBtn);
+    expect(copyBtn).toHaveTextContent('Copied');
+
+    // Version uses body font with tabular-nums (not monospace) inside <bdi dir="ltr">
+    const bdi = within(desktopViewer).getByTestId('desktop-meta-viewer').querySelector('bdi[dir="ltr"]');
+    expect(bdi).not.toBeNull();
+    expect(bdi?.className).toContain('tabular-nums');
+    expect(bdi?.className).not.toContain('font-mono');
+
+    // Switching Other platforms tab inside the spotlight updates primary CTA inline to Mac DMG
+    const spotlight = within(desktopViewer).getByTestId('desktop-spotlight-viewer');
+    const macTab = within(spotlight).getByTestId('desktop-tab-viewer-macos');
     expect(macTab.querySelector('svg')).not.toBeNull();
     fireEvent.click(macTab);
     expect(within(desktopViewer).getByTestId('desktop-cta-viewer')).toHaveTextContent(
