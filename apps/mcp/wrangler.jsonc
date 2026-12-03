@@ -10,6 +10,8 @@
 	"compatibility_flags": ["nodejs_compat"],
 	"workers_dev": false,
 	"preview_urls": false,
+	// The /connect pages' styles, pictures and mode script (src/connect-page.ts); every other path is the Worker
+	"assets": { "directory": "./public" },
 	"version_metadata": { "binding": "CF_VERSION_METADATA" },
 	// Logging policy (docs/operations/logging.md): warn/error only, every invocation sampled
 	"observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
@@ -48,6 +50,8 @@
 			"name": "al-ummah-now-mcp-stage",
 			"workers_dev": false,
 			"preview_urls": false,
+			// The /connect pages' styles, pictures and mode script (src/connect-page.ts); every other path is the Worker
+			"assets": { "directory": "./public" },
 			"version_metadata": { "binding": "CF_VERSION_METADATA" },
 			"observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
 			"routes": [{ "pattern": "mcp.stage.alummahnow.net", "custom_domain": true }],
