@@ -87,12 +87,8 @@ function MoreOptionsDisclosure({
   const sep = metaSeparator(locale, '·').trim();
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const handleCopy = async (id: string, sha256: string) => {
-    try {
-      await navigator.clipboard?.writeText(sha256);
-    } catch {
-      // Clipboard API may be unavailable in non-secure contexts or jsdom; ignore safely.
-    }
+  const handleCopy = (id: string, sha256: string) => {
+    void navigator.clipboard?.writeText(sha256)?.catch(() => {});
     setCopiedId(id);
     window.setTimeout(() => {
       setCopiedId((cur) => (cur === id ? null : cur));
