@@ -1,0 +1,201 @@
+/**
+ * Release regression: an agent connects through the MCP gateway end to end (wiki AUN-AGENTS §3.2,
+ * §4.2, §5). One run account, the way an assistant or `aun mcp` does it:
+ *
+ *   1. An admin allows the account to use agents (Admin → user → Agent access: Allow).
+ *   2. The account signs in for the gateway's resource as `aun-cli` (authorization code + PKCE,
+ *      loopback redirect) and allows it on Auth's consent screen; the code becomes an
+ *      MCP-audience token.
+ *   3. `aun_whoami` through `mcp.<env>/mcp`: the gateway exchanges the token at Auth (RFC 8693, its
+ *      client `aun-mcp-gateway`) and calls api-videos through the agent gate; the answer names the
+ *      account and the app.
+ *   4. The person signs out of all devices (Auth `/account/sign-out-all`): the same call is refused
+ *      within the revocation bound, and the refresh token no longer works.
+ *
+ * Skips while agent access is off: Auth's AGENT_ACCESS (no resource indicators, the sign-in is
+ * refused) or the site's `agentAccess` switch (super admin only, Admin → Features). The override
+ * is cleared and the account erased afterwards. Deployed only: it needs the real gateway.
+ */
+import { createHash, randomBytes } from 'crypto';
+import { expect, type Page } from '@playwright/test';
+import { test } from './builders';
+import { workerAdminPage } from './admin-session';
+import { releaseEnv, target } from './targets';
+import { submitPasswordSignIn, type WebUser } from './web-session';
+
+// Signs a user up and in: no trace or video (they would record the session)
+test.use({ trace: 'off', video: 'off' });
+
+const CLIENT_ID = 'aun-cli';
+const MCP: Record<string, string> = {
+  qa: 'https://mcp.qa.alummahnow.net/mcp',
+  stage: 'https://mcp.stage.alummahnow.net/mcp',
+};
+/** Any free loopback port: the client is registered with http://127.0.0.1/callback (RFC 8252 §7.3) */
+const REDIRECT = 'http://127.0.0.1:53682/callback';
+const SCOPES = 'channels:read videos:read';
+/** Gateway cache (10 s) plus the KV edge cache (30 s), with room for a slow edge */
+const REVOCATION_BOUND_MS = 90_000;
+
+const b64url = (b: Buffer) => b.toString('base64url');
+
+/** The admin's own access token, from admin-web's session cookie (JSON with the two tokens). */
+async function adminToken(page: Page): Promise<string> {
+  const cookie = (await page.context().cookies(target().adminWeb)).find((c) => c.name === 'admin_session');
+  expect(cookie, 'admin-web has an admin_session cookie').toBeTruthy();
+  let raw = cookie!.value;
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    // Not encoded
+  }
+  const parsed = JSON.parse(raw) as { accessToken?: string };
+  expect(parsed.accessToken, 'the admin session carries an access token').toBeTruthy();
+  return parsed.accessToken as string;
+}
+
+async function adminApi(token: string, path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', `Bearer ${token}`);
+  if (init.body) headers.set('Content-Type', 'application/json');
+  return fetch(`${target().adminApi}${path}`, { ...init, headers });
+}
+
+/** One stateless tools/call (MCP 2025-11-25, no session; what ChatGPT and `aun mcp` send). */
+async function callTool(token: string, name: string): Promise<{ status: number; body: Record<string, any> }> {
+  const res = await fetch(MCP[releaseEnv()], {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      'MCP-Protocol-Version': '2025-11-25',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name, arguments: {} } }),
+  });
+  const text = await res.text();
+  // A Streamable HTTP answer may come as one SSE event
+  const json = text.trimStart().startsWith('{') ? text : (text.match(/^data: (.*)$/m)?.[1] ?? '{}');
+  return { status: res.status, body: JSON.parse(json) as Record<string, any> };
+}
+
+/** The sign-in an agent makes: authorize for the gateway's resource, allow on the consent screen, the code for tokens. */
+async function agentSignIn(page: Page, user: WebUser): Promise<{ access_token: string; refresh_token?: string; scope?: string }> {
+  const verifier = b64url(randomBytes(32));
+  const challenge = b64url(createHash('sha256').update(verifier).digest());
+  const state = b64url(randomBytes(16));
+  const url = new URL('/authorize', target().auth);
+  url.search = new URLSearchParams({
+    response_type: 'code',
+    client_id: CLIENT_ID,
+    redirect_uri: REDIRECT,
+    state,
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    scope: SCOPES,
+    resource: MCP[releaseEnv()],
+    ui_locales: 'en',
+  }).toString();
+
+  // The loopback listener: the browser's request to 127.0.0.1 carries the code; nothing listens there
+  let callback: URL | null = null;
+  await page.route('http://127.0.0.1:53682/**', async (route) => {
+    callback = new URL(route.request().url());
+    await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Done</title><p>Done</p>' });
+  });
+  await page.goto(url.toString());
+  // The browser is signed in already (sign-up); Auth may still ask for the password
+  const consent = page.locator('form[action*="consent"] button[value="allow"]');
+  const password = page.locator('input[type="password"]');
+  await expect(consent.or(password).first(), 'the consent screen (or the password form)').toBeVisible({ timeout: 45_000 });
+  if (await password.isVisible()) {
+    await submitPasswordSignIn(page, user.email);
+    await expect(consent, 'the consent screen').toBeVisible({ timeout: 45_000 });
+  }
+  await consent.click();
+  await expect.poll(() => callback, { message: 'the code reaches the loopback redirect', timeout: 45_000 }).not.toBeNull();
+  const back = callback as unknown as URL;
+  expect(back.searchParams.get('error'), `the sign-in was refused: ${back.searchParams.get('error_description') ?? ''}`).toBeNull();
+  expect(back.searchParams.get('state'), 'state comes back unchanged').toBe(state);
+  const code = back.searchParams.get('code');
+  expect(code, 'an authorization code').toBeTruthy();
+
+  const res = await fetch(new URL('/token', target().auth), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: code as string,
+      redirect_uri: REDIRECT,
+      client_id: CLIENT_ID,
+      code_verifier: verifier,
+      resource: MCP[releaseEnv()],
+    }),
+  });
+  const tokens = (await res.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; scope?: string; error?: string };
+  expect(res.status, `token endpoint: ${tokens.error ?? ''}`).toBe(200);
+  expect(tokens.access_token, 'an access token').toBeTruthy();
+  const claims = JSON.parse(Buffer.from(tokens.access_token!.split('.')[1], 'base64url').toString('utf8')) as { aud?: unknown };
+  expect([claims.aud].flat(), 'the token is for the gateway only').toEqual([MCP[releaseEnv()]]);
+  return tokens as { access_token: string; refresh_token?: string; scope?: string };
+}
+
+test.describe('Release: agent connects through the MCP gateway', () => {
+  test.beforeAll(() => {
+    test.skip(!(releaseEnv() in MCP), 'QA and stage only: the gateway is deployed there and agent access is on');
+  });
+
+  test('sign in, call a read-only tool, sign out everywhere: the call is refused', async ({ page, ownData }) => {
+    test.setTimeout(6 * 60_000);
+    const admin = await workerAdminPage();
+    const token = await adminToken(admin);
+
+    const features = (await (await adminApi(token, '/api/features')).json()) as { result?: { items?: { key: string; effective: boolean }[] } };
+    const agentAccess = features.result?.items?.find((f) => f.key === 'agentAccess');
+    test.skip(!agentAccess?.effective, 'the site switch Agent access (MCP and CLI) is off (Admin → Features; super admin only)');
+
+    const user = await ownData.createUser(page, 'rel-agent-mcp');
+    const allow = await adminApi(token, `/api/content/users/${encodeURIComponent(user.userId)}/agent-access`, {
+      method: 'PUT',
+      body: JSON.stringify({ override: 'allow', reason: 'Release E2E: agent connects through the MCP gateway' }),
+    });
+    expect(allow.status, `allowing agents for the run account: ${await allow.clone().text()}`).toBe(200);
+    ownData.onCleanup('agent access override', () =>
+      adminApi(token, `/api/content/users/${encodeURIComponent(user.userId)}/agent-access`, { method: 'PUT', body: JSON.stringify({ override: null }) }),
+    );
+
+    const tokens = await agentSignIn(page, user);
+
+    // The gateway exchanges the token at Auth and calls the videos API as the person
+    const first = await callTool(tokens.access_token, 'aun_whoami');
+    expect(first.status, 'the gateway answers the call').toBe(200);
+    expect(first.body.result?.isError, `aun_whoami answered with an error: ${JSON.stringify(first.body.result?.content ?? first.body.error ?? {}).slice(0, 300)}`).toBe(false);
+    expect(first.body.result.structuredContent.user.id, 'acting for the run account').toBe(user.userId);
+    expect(first.body.result.structuredContent.app.clientId, 'as the app that signed in').toBe(CLIENT_ID);
+    expect(Array.isArray(first.body.result.structuredContent.channels), 'the channels came from the videos API (the exchange worked)').toBe(true);
+
+    // The person signs out of every device
+    const out = await fetch(new URL('/account/sign-out-all', target().auth), { method: 'POST', headers: { Authorization: `Bearer ${user.accessToken}` } });
+    expect(out.status, 'sign out of all devices').toBe(200);
+
+    // Refused within the revocation bound: by the gateway (401) or by Auth's exchange (tool error)
+    await expect
+      .poll(
+        async () => {
+          const after = await callTool(tokens.access_token, 'aun_whoami');
+          return after.status === 401 || after.body.result?.isError === true ? 'refused' : 'answered';
+        },
+        { message: 'the call is still answered after signing out everywhere', timeout: REVOCATION_BOUND_MS, intervals: [5_000] },
+      )
+      .toBe('refused');
+
+    if (tokens.refresh_token) {
+      const refresh = await fetch(new URL('/token', target().auth), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: CLIENT_ID }),
+      });
+      expect(refresh.ok, 'the refresh token no longer works').toBe(false);
+    }
+  });
+});
