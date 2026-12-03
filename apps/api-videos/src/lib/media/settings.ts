@@ -9,10 +9,12 @@
  * Cached 30 s per isolate, like before.
  */
 import {
+	isTransientStorageError,
 	legacyFromSettings,
 	normaliseMediaSettings,
 	settingsFromLegacy,
 	settingsProblems,
+	withStorageRetry,
 	type DeliverySettings,
 	type MediaSettings,
 	type SettingsProblem,
@@ -39,15 +41,23 @@ export class MediaSettingsError extends Error {
 
 export async function readMediaSettings(env: SettingsEnv, fresh = false): Promise<MediaSettings> {
 	if (!fresh && cache && Date.now() - cache.at < SETTINGS_TTL_MS) return cache.value;
-	let value = normaliseMediaSettings(null);
+	const defaults = normaliseMediaSettings(null);
 	try {
-		const obj = await env.global_settings?.get(SETTINGS_KEY);
-		if (obj) value = normaliseMediaSettings(await obj.json());
+		const value = await withStorageRetry('get', async () => {
+			const obj = await env.global_settings?.get(SETTINGS_KEY);
+			return obj ? normaliseMediaSettings(await obj.json()) : defaults;
+		});
+		cache = { at: Date.now(), value };
+		return value;
 	} catch (error) {
-		logger.warn('[Media] Could not read provider settings; using defaults', { error: error instanceof Error ? error.message : String(error) });
+		const details = { error: error instanceof Error ? error.message : String(error) };
+		if (isTransientStorageError(error)) {
+			logger.warn('[Media] Provider settings temporarily unavailable; next read retries', details);
+			return cache?.value ?? defaults;
+		}
+		logger.error('[Media] Could not read provider settings', details);
+		return defaults;
 	}
-	cache = { at: Date.now(), value };
-	return value;
 }
 
 /**
