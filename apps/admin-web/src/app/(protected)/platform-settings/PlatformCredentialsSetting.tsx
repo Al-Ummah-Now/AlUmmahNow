@@ -283,7 +283,6 @@ function CredentialItem({ initial, replace, test: runTest, create }: { initial: 
               // Uncontrolled: React would mirror a controlled value into the value attribute (page markup)
               defaultValue=""
               onChange={(e) => setValue(e.target.value)}
-              onBlur={() => setTouched(true)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
