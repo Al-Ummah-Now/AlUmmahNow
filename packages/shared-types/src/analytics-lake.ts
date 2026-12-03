@@ -63,6 +63,8 @@ export interface LakeEvent {
 export interface LakeObjectBody {
 	arrayBuffer(): Promise<ArrayBuffer>;
 	text(): Promise<string>;
+	/** The object's bytes as a stream (R2ObjectBody.body): read without holding the whole object */
+	body?: ReadableStream<Uint8Array> | null;
 	customMetadata?: Record<string, string>;
 }
 
@@ -94,6 +96,12 @@ export interface LakeBucket {
 
 export const LAKE_EVENTS_PREFIX = 'events/v1/';
 export const LAKE_COMPACT_PREFIX = 'compact/v1/';
+/**
+ * Qualified-viewer pairs ({ v, day, video_id, viewer_key }), kept apart from the events so they can
+ * be deleted once their day's distinct-viewer counts are final (no viewer hash outlives the 3-day
+ * key window; a 4-day lifecycle rule on this prefix is the backstop).
+ */
+export const LAKE_VIEWERS_PREFIX = 'viewers/v1/';
 
 const hourParts = (at: number) => {
 	const iso = new Date(at).toISOString();
@@ -105,27 +113,32 @@ export function arrivalPrefix(at: number): string {
 	return `${LAKE_EVENTS_PREFIX}${hourParts(at)}`;
 }
 
-/** Shards per event day in the compacted layout. */
-export const LAKE_SHARDS = 8;
+/**
+ * Shards per event day. Every shard of every rebuilt day is read each run, and a shard's working
+ * set (distinct event ids, viewer pairs and totals) is capped at SHARD_KEYS_MAX in the rebuild, so
+ * this sets the most distinct events a day can hold (32 × 150,000). Changing it re-shards only new
+ * compactions: change it with the rebuild paused until five days have passed.
+ */
+export const LAKE_SHARDS = 32;
 
 /**
  * The compacted events of an event day and shard: `compact/v1/day=YYYY-MM-DD/shard=N/`, sharded by
  * event id (lakeShardOf), so every copy of an event lands in one shard and is counted once there.
- * Parts are named `<arrival hour ms, 13 digits>-<hash of the raw objects read>-<n>.ndjson.gz` and
- * never overwritten.
+ * They hold no viewer key. Parts are named
+ * `<arrival hour ms, 13 digits>-<hash of the raw objects read>-<n>.ndjson.gz` and never overwritten.
  */
 export function compactShardPrefix(day: string, shard: number): string {
 	return `${LAKE_COMPACT_PREFIX}day=${day}/shard=${shard}/`;
 }
 
 /**
- * The qualified-viewer pairs ({ video_id, viewer_key }) of an event day, sharded by viewer key
- * (lakeViewerShardOf): `compact/v1/day=YYYY-MM-DD/viewers=N/`, named like the event parts. Every
- * ranked copy of a view writes its pair; distinct counting makes repeated pairs harmless, and a
- * viewer's pairs share one shard, so per-shard distinct counts add up.
+ * The qualified-viewer pairs of an event day, sharded by viewer key (lakeViewerShardOf):
+ * `viewers/v1/day=YYYY-MM-DD/shard=N/`, named like the event parts. Every ranked copy of a view
+ * writes its pair; distinct counting makes repeated pairs harmless, and a viewer's pairs share one
+ * shard, so per-shard distinct counts add up.
  */
-export function compactViewerPrefix(day: string, shard: number): string {
-	return `${LAKE_COMPACT_PREFIX}day=${day}/viewers=${shard}/`;
+export function viewerShardPrefix(day: string, shard: number): string {
+	return `${LAKE_VIEWERS_PREFIX}day=${day}/shard=${shard}/`;
 }
 
 function fnv1a(text: string, shards: number): number {
@@ -158,7 +171,7 @@ export function arrivalHourOfKey(key: string): number | null {
 		const at = Date.parse(`${raw[1]}T${raw[2]}:00:00Z`);
 		return Number.isFinite(at) ? at : null;
 	}
-	const part = /^compact\/v1\/day=\d{4}-\d{2}-\d{2}\/(?:shard|viewers)=\d+\/(\d{13})-/.exec(key);
+	const part = /^(?:compact|viewers)\/v1\/day=\d{4}-\d{2}-\d{2}\/shard=\d+\/(\d{13})-/.exec(key);
 	return part ? Number(part[1]) : null;
 }
 
@@ -202,6 +215,89 @@ export async function putLakeObject(bucket: LakeBucket, key: string, events: rea
 		customMetadata: { events: String(events.length), schema: String(events[0]?.v ?? LAKE_SCHEMA_VERSION) },
 		...(options.createOnly ? { onlyIf: { etagDoesNotMatch: '*' } } : {}),
 	});
+}
+
+export interface LakeLines {
+	/** The parsed lines (empty when `each` took them) */
+	events: LakeEvent[];
+	/** Lines that did not parse */
+	bad: number;
+	/** The line index to resume from (lines before it are done) */
+	next: number;
+	/** Characters of the lines read (not counting skipped ones) */
+	bytes: number;
+	/** The object ended */
+	done: boolean;
+}
+
+/** A line longer than this is counted as unreadable and skipped, never held whole. */
+export const LAKE_MAX_LINE = 1 << 20;
+
+/**
+ * Streams one lake object's NDJSON lines: skips the first `skip` lines, then reads until the object
+ * ends or `maxLines` lines / `maxBytes` characters were read, without holding the whole object
+ * (only the compressed stream and the current chunk). With `each`, every parsed line goes to it
+ * instead of `events`, so nothing is held at all. Null when the object is gone.
+ */
+export async function readLakeLines(
+	bucket: LakeBucket,
+	key: string,
+	options: { skip?: number; maxLines: number; maxBytes: number; each?: (event: LakeEvent) => void },
+): Promise<LakeLines | null> {
+	const object = await bucket.get(key);
+	if (!object) return null;
+	let stream: ReadableStream<Uint8Array> = object.body ?? new Blob([await object.arrayBuffer()]).stream();
+	if (key.endsWith('.gz')) stream = stream.pipeThrough(new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>);
+	const reader = stream.pipeThrough(new TextDecoderStream() as unknown as ReadableWritablePair<string, Uint8Array>).getReader();
+	const skip = options.skip ?? 0;
+	const out: LakeLines = { events: [], bad: 0, next: 0, bytes: 0, done: false };
+	let read = 0;
+	let buffer = '';
+	let overlong = false;
+	const take = (line: string, tooLong: boolean) => {
+		const index = out.next++;
+		if (index < skip) return;
+		read++;
+		out.bytes += line.length;
+		if (tooLong) {
+			out.bad++;
+			return;
+		}
+		if (!line) return;
+		let event: LakeEvent;
+		try {
+			event = JSON.parse(line) as LakeEvent;
+		} catch {
+			out.bad++;
+			return;
+		}
+		if (options.each) options.each(event);
+		else out.events.push(event);
+	};
+	const full = () => read >= options.maxLines || out.bytes >= options.maxBytes;
+	try {
+		for (;;) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			buffer += value;
+			let newline: number;
+			while ((newline = buffer.indexOf('\n')) >= 0) {
+				take(buffer.slice(0, newline), overlong);
+				overlong = false;
+				buffer = buffer.slice(newline + 1);
+				if (full()) return out;
+			}
+			if (buffer.length > LAKE_MAX_LINE) {
+				overlong = true;
+				buffer = '';
+			}
+		}
+		if (buffer || overlong) take(buffer, overlong);
+		out.done = true;
+		return out;
+	} finally {
+		if (!out.done) await reader.cancel().catch(() => undefined);
+	}
 }
 
 /** Reads one lake object back (null when it is gone). */

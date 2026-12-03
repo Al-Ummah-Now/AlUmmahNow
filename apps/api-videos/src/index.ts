@@ -1200,7 +1200,7 @@ async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, 
 						: job.kind === DISCOVERY_RANK_JOB
 						? Promise.resolve(flagDiscoveryRankFailed(jobEnv, job, error))
 						: job.kind === LAKE_REBUILD_JOB
-						? Promise.resolve(flagLakeRebuildFailed(jobEnv, job, error))
+						? flagLakeRebuildFailed(jobEnv, job, error).then(() => undefined)
 						: job.kind === 'import.attach'
 							? onImportAttachFailed(jobEnv, job, error)
 							: job.kind === SOURCE_SYNC_JOB_KIND
