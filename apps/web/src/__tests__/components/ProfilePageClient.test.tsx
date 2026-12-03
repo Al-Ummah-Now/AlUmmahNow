@@ -33,5 +33,5 @@ it.each([
   expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
   expect(screen.queryByText(t.common.noResults)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: t.common.create }));
-  expect(mockPush).toHaveBeenCalledWith(`/${locale}/settings/channel/ch1/playlists`);
+  expect(mockPush).toHaveBeenCalledWith(`/${locale}/studio/ch1/playlists`);
 });

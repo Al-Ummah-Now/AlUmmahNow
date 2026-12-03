@@ -82,10 +82,10 @@ describe('StudioFrame', () => {
     expect(close.closest('[data-slot="sheet-content"]')?.className).toMatch(/\bgrid-cols-1\b/);
   });
 
-  it('pins the rail under the 4rem header and runs it to the bottom of the screen', () => {
+  it('pins the rail under the current header and runs it to the bottom of the screen', () => {
     frame('owner');
     const aside = screen.getByTestId('studio-rail');
-    expect(aside).toHaveClass('sticky', 'top-16', 'h-[calc(100dvh-4rem)]');
+    expect(aside).toHaveClass('sticky', 'top-[var(--aun-header-height,4rem)]', 'h-[calc(100dvh-var(--aun-header-height,4rem))]');
   });
 
   it('uploads to this channel', () => {

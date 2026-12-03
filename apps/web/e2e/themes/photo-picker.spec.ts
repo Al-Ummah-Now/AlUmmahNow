@@ -127,14 +127,14 @@ test('channel: Change answers while a photo uploads, and the last photo picked i
   const preview = page.getByTestId('channel-avatar-image');
   await expect(page.getByTestId('channel-avatar-upload-change')).toBeVisible();
 
-  await pickAndApply(page, '#avatarPhotoInput', 'avatar');
+  await pickAndApply(page, '#studio-avatar-input', 'avatar');
   await expect.poll(() => sent).toBe(1);
   await expect(preview).toHaveAttribute('src', /^blob:/);
   expect(await openPicker(page, 'channel-avatar-upload'), 'press to picker during the upload (ms)').toBeLessThan(PICKER_MS * 2);
 
   // A second photo meanwhile: shown, and sent once the first is done
   const first = await preview.getAttribute('src');
-  await pickAndApply(page, '#avatarPhotoInput', 'avatar');
+  await pickAndApply(page, '#studio-avatar-input', 'avatar');
   await expect(preview).not.toHaveAttribute('src', first!);
   expect(sent).toBe(1);
   answers[0]();
