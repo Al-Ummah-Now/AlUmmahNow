@@ -2,7 +2,8 @@
 
 /**
  * Sticky bar at the bottom of a settings page while it has unsaved drafts:
- * "{n} unsaved changes", Discard, Save changes. After a save it briefly
+ * "{n} unsaved changes", Discard, Save changes. On phones it sits flush on the
+ * tab bar, with the message on its own line above the buttons. After a save it briefly
  * confirms "Changes saved". Also guards in-app link navigation via the
  * localized confirm dialog (never a browser prompt).
  */
@@ -63,21 +64,21 @@ export function UnsavedChangesBar({
     <>
       {leaveDialog}
       <div
-        className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] lg:bottom-0 inset-x-0 z-40 pointer-events-none px-3 pb-2 lg:pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2"
+        className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] lg:bottom-0 inset-x-0 z-40 pointer-events-none pt-2 lg:px-3 lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         dir={dir}
       >
         <div
           role="region"
           aria-label={t.inlineEdit.saveChanges}
           className={cn(
-            'unsaved-bar-enter pointer-events-auto mx-auto max-w-3xl flex flex-wrap items-center gap-x-3 gap-y-2',
-            'rounded-2xl border border-border bg-[var(--aun-glass-panel-surface,var(--popover))] backdrop-blur-md text-popover-foreground shadow-[0_12px_40px_-12px_rgba(0,0,0,0.45)] ps-4 pe-2 py-2',
-            count > 0 && 'border-s-4 border-s-[var(--inline-edit-ring)]'
+            'unsaved-bar unsaved-bar-enter pointer-events-auto mx-auto max-w-3xl flex flex-wrap items-center gap-x-3 gap-y-2',
+            'rounded-t-2xl lg:rounded-2xl border border-b-0 lg:border-b border-border bg-[var(--aun-glass-panel-surface,var(--popover))] backdrop-blur-md text-popover-foreground shadow-[0_12px_40px_-12px_rgba(0,0,0,0.45)] ps-4 pe-2 py-2'
           )}
+          data-accent={count > 0 ? 'true' : undefined}
           data-testid="unsaved-changes-bar"
           data-state={error ? 'error' : count === 0 ? 'saved' : canSave ? 'dirty' : 'invalid'}
         >
-          <p className="flex items-center gap-2 text-sm font-medium min-w-0 flex-1 py-1.5" role="status" aria-live="polite">
+          <p className="flex items-center gap-2 text-sm font-medium min-w-0 basis-full sm:basis-0 sm:flex-1 py-1.5" role="status" aria-live="polite">
             {error ? (
               <AlertCircle className="w-4 h-4 shrink-0 text-[var(--inline-edit-error)]" aria-hidden="true" />
             ) : count === 0 ? (
@@ -92,12 +93,12 @@ export function UnsavedChangesBar({
           {count === 0 ? (
             savedAction
           ) : (
-            <div className="flex items-center gap-2 ms-auto">
+            <div className="flex items-center gap-2 basis-full sm:basis-auto sm:ms-auto *:flex-1 sm:*:flex-none">
               <button
                 type="button"
                 onClick={onDiscard}
                 disabled={saving}
-                className="b b-ghost min-h-11 px-4 disabled:opacity-50"
+                className="b b-ghost inline-flex items-center justify-center min-h-11 px-4 disabled:opacity-50"
                 data-testid="unsaved-changes-discard"
               >
                 {t.inlineEdit.discard}
@@ -106,7 +107,7 @@ export function UnsavedChangesBar({
                 type="button"
                 onClick={onSave}
                 disabled={saving || !canSave}
-                className="b b-primary inline-flex items-center gap-2 min-h-11 px-5 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="b b-primary inline-flex items-center justify-center gap-2 min-h-11 px-5 disabled:opacity-50 disabled:cursor-not-allowed"
                 data-testid={saveTestId}
               >
                 {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}

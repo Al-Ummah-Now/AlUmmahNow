@@ -60,6 +60,25 @@ export interface InlineEditFieldProps {
   inputTestId?: string;
 }
 
+const KEY_NAMES = { enter: 'Enter', esc: 'Esc', ctrlEnter: 'Ctrl+Enter' } as const;
+
+/** "{enter} to finish, {esc} to cancel" with each key name isolated left-to-right, so Arabic hints keep their order */
+function KeyboardHint({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/\{(enter|esc|ctrlEnter)\}/).map((part, i) =>
+        i % 2 === 1 ? (
+          <kbd key={i} dir="ltr" className="font-sans font-medium">
+            {KEY_NAMES[part as keyof typeof KEY_NAMES]}
+          </kbd>
+        ) : (
+          part
+        )
+      )}
+    </>
+  );
+}
+
 export function InlineEditField({
   value,
   onCommit,
@@ -86,7 +105,7 @@ export function InlineEditField({
   testId,
   inputTestId,
 }: InlineEditFieldProps) {
-  const { t, lang } = useLanguage();
+  const { t, lang, dir: pageDir } = useLanguage();
   const numLocale = lang === 'ar' ? 'ar' : 'en';
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
@@ -183,7 +202,7 @@ export function InlineEditField({
 
   if (editing) {
     const inputClass = cn(
-      'block w-full min-w-0 bg-transparent border-0 p-0 m-0 [font:inherit] [color:inherit] [letter-spacing:inherit]',
+      'inline-edit-input block w-full min-w-0 bg-transparent border-0 p-0 m-0 [font:inherit] [color:inherit] [letter-spacing:inherit]',
       'focus:outline-none focus-visible:outline-none focus-visible:shadow-none placeholder:opacity-50',
       multiline && 'resize-none [field-sizing:content] min-h-[3lh]'
     );
@@ -191,6 +210,7 @@ export function InlineEditField({
       <div className={cn('min-w-0', wrapperClassName)} data-testid={testId ? `${testId}-editing` : undefined}>
         <div
           className={cn('inline-edit-target flex items-baseline gap-0.5 px-1 -mx-1', className)}
+          dir={dir}
           data-editing="true"
           data-invalid={isInvalid ? 'true' : undefined}
         >
@@ -233,7 +253,8 @@ export function InlineEditField({
             />
           )}
         </div>
-        <div className="inline-edit-toolbar mt-2 gap-x-3 gap-y-2 text-sm font-normal not-italic tracking-normal">
+        {/* Buttons, hint, count, error and status follow the page language, even when the value is left-to-right (handles) */}
+        <div dir={pageDir} className="inline-edit-toolbar mt-2 gap-x-3 gap-y-2 text-sm font-normal not-italic tracking-normal">
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
@@ -255,7 +276,7 @@ export function InlineEditField({
             <span>{t.inlineEdit.cancel}</span>
           </button>
           <span id={ids.hint} className="text-muted-foreground hidden sm:inline">
-            {multiline ? t.inlineEdit.keyboardHintMultiline : t.inlineEdit.keyboardHint}
+            <KeyboardHint text={multiline ? t.inlineEdit.keyboardHintMultiline : t.inlineEdit.keyboardHint} />
           </span>
           {maxLength !== undefined && (
             <span className="ms-auto tabular-nums text-muted-foreground" aria-hidden="true">
@@ -268,6 +289,7 @@ export function InlineEditField({
         {shownError && (
           <p
             id={ids.error}
+            dir={pageDir}
             role="alert"
             className="mt-1.5 text-sm font-normal text-[var(--inline-edit-error)]"
             data-testid={testId ? `${testId}-error` : undefined}
@@ -276,7 +298,7 @@ export function InlineEditField({
           </p>
         )}
         {status && (
-          <div id={ids.status} aria-live="polite" className="mt-1.5 text-sm font-normal">
+          <div id={ids.status} dir={pageDir} aria-live="polite" className="mt-1.5 text-sm font-normal">
             {status}
           </div>
         )}
@@ -309,7 +331,7 @@ export function InlineEditField({
       {dirty && (
         <span className="shrink-0 self-center inline-flex items-center gap-1 text-xs font-medium not-italic tracking-normal text-[var(--inline-edit-ring)]">
           <span className="w-1.5 h-1.5 rounded-full bg-[var(--inline-edit-ring)]" aria-hidden="true" />
-          <span className="sr-only sm:not-sr-only">{t.inlineEdit.edited}</span>
+          <span>{t.inlineEdit.edited}</span>
         </span>
       )}
     </div>
