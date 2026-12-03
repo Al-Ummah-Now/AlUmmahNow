@@ -490,11 +490,15 @@ async function upsertActionItem(db: D1Database, gid: string, environment: string
   // An update older than the item's version arrived late (queue retries): the item keeps the newer state
   if (a.version && before?.version && a.version < before.version) return false;
   const detail = e.message === a.title ? null : e.message;
-  await db
+  // The insert and the update both skip a report older than the newest resolve of the key, which is
+  // recorded even when that resolve found no open item (error_action_versions). Checked in this one
+  // statement, so a resolve can't slip in between the check and the write.
+  const result = await db
     .prepare(
       `INSERT INTO error_actions (id, group_id, environment, item_key, app, source, title, detail, item_type, item_id, item_url, retry_json, retry_label,
                                   status, occurrences, attempts, last_ref, created_at, updated_at, cause_key, version)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, 0, ?, ?, ?, ?, ?)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'open', ?14, 0, ?15, ?16, ?17, ?18, ?19
+       WHERE ?19 IS NULL OR NOT EXISTS (SELECT 1 FROM error_action_versions w WHERE w.environment = ?3 AND w.item_key = ?4 AND w.version > ?19)
        ON CONFLICT(environment, item_key) DO UPDATE SET
          group_id = excluded.group_id, title = excluded.title, detail = excluded.detail, cause_key = excluded.cause_key,
          item_type = COALESCE(excluded.item_type, item_type), item_id = COALESCE(excluded.item_id, item_id),
@@ -509,6 +513,7 @@ async function upsertActionItem(db: D1Database, gid: string, environment: string
       retry, a.retryLabel ?? null, e.count ?? 1, e.ref, nowIso, nowIso, causeKeyFor(gid, detail), a.version ?? null,
     )
     .run();
+  if (!((result.meta as { changes?: number } | undefined)?.changes ?? 0)) return false;
   return !before || before.status === 'resolved' || before.status === 'dismissed';
 }
 
@@ -545,15 +550,28 @@ export async function resolveActionItems(db: D1Database, environment: string, ke
   for (const entry of keys.slice(0, 50)) {
     const key = typeof entry === 'string' ? entry : entry.key;
     const version = typeof entry === 'string' ? null : entry.version ?? null;
-    const row = await db
+    const resolve = db
       .prepare(
         `UPDATE error_actions SET status = 'resolved', resolved_at = ?1, updated_at = ?1, version = COALESCE(?4, version)
          WHERE environment = ?2 AND item_key = ?3 AND status IN ('open', 'retrying')
            AND (?4 IS NULL OR version IS NULL OR version <= ?4)
          RETURNING group_id, title`,
       )
-      .bind(nowIso, environment, key, version)
-      .first<{ group_id: string; title: string }>();
+      .bind(nowIso, environment, key, version);
+    // A versioned resolve leaves its version as the key's watermark whether or not it found an open
+    // item, in the same transaction: a report older than it that arrives later can't reopen the item
+    const [, updated] = version
+      ? await db.batch<{ group_id: string; title: string }>([
+          db
+            .prepare(
+              `INSERT INTO error_action_versions (environment, item_key, version, updated_at) VALUES (?1, ?2, ?3, ?4)
+               ON CONFLICT(environment, item_key) DO UPDATE SET version = MAX(version, excluded.version), updated_at = excluded.updated_at`,
+            )
+            .bind(environment, key, version, nowIso),
+          resolve,
+        ])
+      : [null, { results: (await resolve.all<{ group_id: string; title: string }>()).results }];
+    const row = updated?.results?.[0];
     if (!row) continue;
     n += 1;
     await db
@@ -1423,6 +1441,8 @@ export async function pruneErrorData(db: D1Database, now: Date, days = ERROR_RET
     db.prepare('DELETE FROM error_refs WHERE created_at < ?').bind(cutoff),
     db.prepare('DELETE FROM error_hourly WHERE hour < ?').bind(cutoff.slice(0, 13)),
     db.prepare('DELETE FROM error_rate WHERE expires_at < ?').bind(now.toISOString()),
+    // Resolve watermarks outlive any late queue delivery long before this (idx_error_action_versions_updated)
+    db.prepare('DELETE FROM error_action_versions WHERE updated_at < ?').bind(cutoff),
     db.prepare('DELETE FROM error_group_users WHERE group_id IN (SELECT id FROM error_groups WHERE last_seen < ?)').bind(cutoff),
     db.prepare('UPDATE error_groups SET samples = (SELECT COUNT(*) FROM error_events e WHERE e.group_id = error_groups.id) WHERE last_seen < ?').bind(cutoff),
   ]);

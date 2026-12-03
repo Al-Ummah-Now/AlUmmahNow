@@ -445,6 +445,40 @@ describe('needs-action items', () => {
     assert.equal(action('k:1', { version: 'not a version!' }).action?.version, undefined);
   });
 
+  it('versioned resolves leave a watermark: a later, older report can\'t reopen a missing or already-resolved item', async () => {
+    const key = 'analytics-lake-reconcile:2026-11-30';
+    const v = (version: string) => action(key, { source: 'admin-job', title: 'Lake totals differ', version });
+    const item = async () => {
+      const row = await db.prepare('SELECT status, version FROM error_actions WHERE item_key = ?').bind(key).first<{ status: string; version: string }>();
+      return row ? { ...row } : null;
+    };
+    const watermark = async () => (await db.prepare('SELECT version FROM error_action_versions WHERE environment = ? AND item_key = ?').bind('production', key).first<{ version: string }>())?.version;
+    // Missing item: the 15:00 resolve arrives before the 14:00 report (queue reorder)
+    assert.equal(await resolveActionItems(db, 'production', [{ key, version: '2026-12-03T15:00:00.000Z' }], NOW), 0);
+    assert.equal(await watermark(), '2026-12-03T15:00:00.000Z');
+    const late = await ingestErrorEvents(db, [v('2026-12-03T14:00:00.000Z')], ctx());
+    assert.deepEqual(late.reopened, []);
+    assert.equal(await item(), null);
+    assert.equal(await openActionCount(db), 0);
+    // Already resolved: 16:00 report, 17:00 resolve, a second 17:30 resolve finds it resolved, then a 17:15 report is late
+    await ingestErrorEvents(db, [v('2026-12-03T16:00:00.000Z')], ctx());
+    assert.deepEqual(await item(), { status: 'open', version: '2026-12-03T16:00:00.000Z' });
+    assert.equal(await resolveActionItems(db, 'production', [{ key, version: '2026-12-03T17:00:00.000Z' }], NOW), 1);
+    assert.equal(await resolveActionItems(db, 'production', [{ key, version: '2026-12-03T17:30:00.000Z' }], NOW), 0);
+    assert.equal(await watermark(), '2026-12-03T17:30:00.000Z');
+    await ingestErrorEvents(db, [v('2026-12-03T17:15:00.000Z')], ctx());
+    assert.deepEqual(await item(), { status: 'resolved', version: '2026-12-03T17:00:00.000Z' });
+    // An older resolve never lowers the watermark; a newer report still reopens
+    await resolveActionItems(db, 'production', [{ key, version: '2026-12-03T12:00:00.000Z' }], NOW);
+    assert.equal(await watermark(), '2026-12-03T17:30:00.000Z');
+    await ingestErrorEvents(db, [v('2026-12-03T18:00:00.000Z')], ctx());
+    assert.equal(await openActionCount(db), 1);
+    assert.deepEqual(await item(), { status: 'open', version: '2026-12-03T18:00:00.000Z' });
+    // Watermarks are pruned with the rest of the error data
+    await pruneErrorData(db, new Date(NOW.getTime() + 31 * 86400_000));
+    assert.equal(await watermark(), undefined);
+  });
+
   it('records retry attempts and dismissals in the item and the activity log', async () => {
     await ingestErrorEvents(db, [action('dlq:m1')], ctx());
     const gid = (await listErrorGroups(db, { limit: 1, offset: 0 })).groups[0].id;

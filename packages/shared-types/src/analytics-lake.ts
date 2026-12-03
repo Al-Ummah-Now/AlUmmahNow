@@ -66,12 +66,49 @@ export interface LakeObjectBody {
 	/** The object's bytes as a stream (R2ObjectBody.body): read without holding the whole object */
 	body?: ReadableStream<Uint8Array> | null;
 	customMetadata?: Record<string, string>;
+	/** R2's etag and size: the object's identity (a replaced object has another etag) */
+	etag?: string;
+	size?: number;
 }
 
 export interface LakeListed {
 	key: string;
 	size?: number;
+	etag?: string;
 	uploaded?: Date | string;
+}
+
+/** Which version of an object a reader saw (R2 etag and size). */
+export interface LakeObjectIdentity {
+	etag?: string;
+	size?: number;
+}
+
+/** True unless the two identities are known and differ. */
+export const sameLakeObject = (a: LakeObjectIdentity, b: LakeObjectIdentity) =>
+	(a.etag === undefined || b.etag === undefined || a.etag === b.etag) && (a.size === undefined || b.size === undefined || a.size === b.size);
+
+/**
+ * A lake object whose bytes could not be decoded (a corrupt or truncated gzip). Unlike an R2 read
+ * error it never heals, so a reader sets the object aside instead of retrying it forever. Carries
+ * only the key, the size and the error's class, never content.
+ */
+export class LakeCorruptObjectError extends Error {
+	constructor(
+		readonly key: string,
+		readonly size: number | null,
+		readonly kind: string,
+	) {
+		super(`analytics lake object ${key} could not be decoded (${kind})`);
+		this.name = 'LakeCorruptObjectError';
+	}
+}
+
+/** An error's class for a diagnostic: its name and code, never its message (which may quote content). */
+export function errorClassOf(error: unknown): string {
+	if (!(error instanceof Error)) return typeof error;
+	const code = (error as { code?: unknown }).code;
+	return typeof code === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(code) ? `${error.name}:${code}` : error.name;
 }
 
 export interface LakeBucket {
@@ -98,8 +135,8 @@ export const LAKE_EVENTS_PREFIX = 'events/v1/';
 export const LAKE_COMPACT_PREFIX = 'compact/v1/';
 /**
  * Qualified-viewer pairs ({ v, day, video_id, viewer_key }), kept apart from the events so they can
- * be deleted once their day's distinct-viewer counts are final (no viewer hash outlives the 3-day
- * key window; a 4-day lifecycle rule on this prefix is the backstop).
+ * be deleted once their day's distinct-viewer counts are final (until D+4; a 5-day lifecycle rule on
+ * this prefix is the backstop).
  */
 export const LAKE_VIEWERS_PREFIX = 'viewers/v1/';
 
@@ -196,7 +233,11 @@ export function parseNdjson(text: string): { events: LakeEvent[]; bad: number } 
 
 async function pipeBytes(bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
 	const writer = stream.writable.getWriter();
-	void writer.write(new Uint8Array(bytes)).then(() => writer.close());
+	// Bad input fails the readable too, which is what the caller sees: never leave this rejection unhandled
+	void writer
+		.write(new Uint8Array(bytes))
+		.then(() => writer.close())
+		.catch(() => undefined);
 	return new Uint8Array(await new Response(stream.readable as ReadableStream).arrayBuffer());
 }
 
@@ -228,6 +269,10 @@ export interface LakeLines {
 	bytes: number;
 	/** The object ended */
 	done: boolean;
+	/** The version of the object that was read */
+	identity: LakeObjectIdentity;
+	/** `expect` was given and the object is another version: nothing was read */
+	changed?: boolean;
 }
 
 /** A line longer than this is counted as unreadable and skipped, never held whole. */
@@ -237,20 +282,43 @@ export const LAKE_MAX_LINE = 1 << 20;
  * Streams one lake object's NDJSON lines: skips the first `skip` lines, then reads until the object
  * ends or `maxLines` lines / `maxBytes` characters were read, without holding the whole object
  * (only the compressed stream and the current chunk). With `each`, every parsed line goes to it
- * instead of `events`, so nothing is held at all. Null when the object is gone.
+ * instead of `events`, so nothing is held at all. Null when the object is gone. With `expect`, an
+ * object of another version (etag or size) is not read: `changed` is set. Bytes that can't be
+ * decoded throw LakeCorruptObjectError; an R2 read error is thrown as it is (it may heal).
  */
 export async function readLakeLines(
 	bucket: LakeBucket,
 	key: string,
-	options: { skip?: number; maxLines: number; maxBytes: number; each?: (event: LakeEvent) => void },
+	options: { skip?: number; maxLines: number; maxBytes: number; each?: (event: LakeEvent) => void; expect?: LakeObjectIdentity },
 ): Promise<LakeLines | null> {
 	const object = await bucket.get(key);
 	if (!object) return null;
-	let stream: ReadableStream<Uint8Array> = object.body ?? new Blob([await object.arrayBuffer()]).stream();
+	const identity: LakeObjectIdentity = { ...(object.etag !== undefined ? { etag: object.etag } : {}), ...(object.size !== undefined ? { size: object.size } : {}) };
+	const out: LakeLines = { events: [], bad: 0, next: 0, bytes: 0, done: false, identity };
+	if (options.expect && !sameLakeObject(options.expect, identity)) {
+		await object.body?.cancel().catch(() => undefined);
+		return { ...out, changed: true };
+	}
+	// Errors of the R2 body are marked so they are told apart from the decoder's
+	let sourceError: { error: unknown } | null = null;
+	const body: ReadableStream<Uint8Array> = object.body ?? new Blob([await object.arrayBuffer()]).stream();
+	const bodyReader = body.getReader();
+	let stream = new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			try {
+				const { value, done } = await bodyReader.read();
+				if (done) controller.close();
+				else controller.enqueue(value);
+			} catch (error) {
+				sourceError = { error };
+				controller.error(error);
+			}
+		},
+		cancel: (reason) => bodyReader.cancel(reason),
+	});
 	if (key.endsWith('.gz')) stream = stream.pipeThrough(new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>);
 	const reader = stream.pipeThrough(new TextDecoderStream() as unknown as ReadableWritablePair<string, Uint8Array>).getReader();
 	const skip = options.skip ?? 0;
-	const out: LakeLines = { events: [], bad: 0, next: 0, bytes: 0, done: false };
 	let read = 0;
 	let buffer = '';
 	let overlong = false;
@@ -275,9 +343,17 @@ export async function readLakeLines(
 		else out.events.push(event);
 	};
 	const full = () => read >= options.maxLines || out.bytes >= options.maxBytes;
+	const next = async () => {
+		try {
+			return await reader.read();
+		} catch (error) {
+			if (sourceError) throw (sourceError as { error: unknown }).error;
+			throw new LakeCorruptObjectError(key, identity.size ?? null, errorClassOf(error));
+		}
+	};
 	try {
 		for (;;) {
-			const { value, done } = await reader.read();
+			const { value, done } = await next();
 			if (done) break;
 			buffer += value;
 			let newline: number;
@@ -300,10 +376,22 @@ export async function readLakeLines(
 	}
 }
 
-/** Reads one lake object back (null when it is gone). */
+/** Decodes a lake object's bytes to text; bytes that can't be decoded throw LakeCorruptObjectError. */
+export async function decodeLakeBytes(key: string, raw: ArrayBuffer | Uint8Array): Promise<string> {
+	try {
+		return key.endsWith('.gz') ? await gunzipText(raw) : new TextDecoder().decode(raw);
+	} catch (error) {
+		throw new LakeCorruptObjectError(key, raw.byteLength, errorClassOf(error));
+	}
+}
+
+/**
+ * Reads one lake object back (null when it is gone). An R2 read error is thrown as it is (it may
+ * heal); bytes that can't be decoded throw LakeCorruptObjectError.
+ */
 export async function readLakeObject(bucket: LakeBucket, key: string): Promise<{ events: LakeEvent[]; bad: number } | null> {
 	const object = await bucket.get(key);
 	if (!object) return null;
 	const raw = await object.arrayBuffer();
-	return parseNdjson(key.endsWith('.gz') ? await gunzipText(raw) : new TextDecoder().decode(raw));
+	return parseNdjson(await decodeLakeBytes(key, raw));
 }
