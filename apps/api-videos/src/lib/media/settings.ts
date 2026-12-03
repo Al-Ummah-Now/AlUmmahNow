@@ -6,10 +6,11 @@
  *   so day one behaves exactly as before (normaliseMediaSettings → settingsFromLegacy).
  * - Write: provider settings (version 2) plus the legacy fields derived from them, so a Worker
  *   version that still reads the legacy shape (a rollback) plays and transcodes the same way.
- * Cached 30 s per isolate, like before, and in the colo (lib/edge-cache.ts): every cold isolate
+ * Cached 30 s per isolate, and in the colo (lib/edge-cache.ts): every cold isolate
  * reads this beside the video record of GET /api/videos/:id and paid about a second for the R2
  * round trip (2026-12-04), so a colo that read it within the TTL answers from its copy instead.
  * A write renews the copy here; other colos see it within the TTL, as before.
+ * Fresh reads (editors) skip both caches and fail if storage is unavailable.
  */
 import {
 	isTransientStorageError,
@@ -28,13 +29,14 @@ import { logger } from '../logger';
 export const SETTINGS_KEY = 'ops/media-delivery.json';
 const SETTINGS_TTL_MS = 30_000;
 export const SETTINGS_TTL_SECONDS = SETTINGS_TTL_MS / 1000;
+const SETTINGS_RETRY_TTL_MS = 5_000;
 
 type SettingsEnv = { global_settings?: R2Bucket; VIDEOS_API_URL?: string };
 
 /** The colo's copy, keyed on this API's own origin: qa, stage and production share one zone and differ in settings. None without the origin (local, tests). */
 const coloUrl = (env: SettingsEnv) => (env.VIDEOS_API_URL ? edgeCacheUrl(env.VIDEOS_API_URL, `media/${SETTINGS_KEY}`) : null);
 
-let cache: { at: number; value: MediaSettings } | null = null;
+let cache: { expiresAt: number; value: MediaSettings } | null = null;
 
 export function clearMediaSettingsCache(): void {
 	cache = null;
@@ -48,7 +50,7 @@ export class MediaSettingsError extends Error {
 }
 
 export async function readMediaSettings(env: SettingsEnv, fresh = false): Promise<MediaSettings> {
-	if (!fresh && cache && Date.now() - cache.at < SETTINGS_TTL_MS) return cache.value;
+	if (!fresh && cache && Date.now() < cache.expiresAt) return cache.value;
 	const defaults = normaliseMediaSettings(null);
 	try {
 		// A fresh read (admin, the health pass) asks R2, and shares what it learns
@@ -62,14 +64,21 @@ export async function readMediaSettings(env: SettingsEnv, fresh = false): Promis
 			});
 		// Only an answer from R2 (or the colo's copy of one) is shared: a failed read's defaults stay this isolate's
 		if (shared === null && colo) await putEdgeCache(colo, value, SETTINGS_TTL_SECONDS);
-		cache = { at: Date.now(), value };
+		cache = { expiresAt: Date.now() + SETTINGS_TTL_MS, value };
 		return value;
 	} catch (error) {
+		// Editors must never merge a change into fallback settings.
+		if (fresh) throw error;
+		// Another read or save may have populated the cache during the retries.
+		if (cache && Date.now() < cache.expiresAt) return cache.value;
 		const details = { error: error instanceof Error ? error.message : String(error) };
 		if (isTransientStorageError(error)) {
-			logger.warn('[Media] Provider settings temporarily unavailable; next read retries', details);
-			return cache?.value ?? defaults;
+			const value = cache?.value ?? defaults;
+			cache = { expiresAt: Date.now() + SETTINGS_RETRY_TTL_MS, value };
+			logger.warn('[Media] Provider settings temporarily unavailable', details);
+			return value;
 		}
+		cache = { expiresAt: Date.now() + SETTINGS_TTL_MS, value: defaults };
 		logger.error('[Media] Could not read provider settings', details);
 		return defaults;
 	}
@@ -87,7 +96,7 @@ export async function saveMediaSettings(env: SettingsEnv, next: unknown, actorId
 	const legacy = legacyFromSettings(value);
 	const stored = { ...value, mode: legacy.mode, r2Percent: legacy.r2Percent, assign: legacy.assign, transcode: legacy.transcode };
 	await env.global_settings.put(SETTINGS_KEY, JSON.stringify(stored), { httpMetadata: { contentType: 'application/json' } });
-	cache = { at: Date.now(), value };
+	cache = { expiresAt: Date.now() + SETTINGS_TTL_MS, value };
 	const colo = coloUrl(env);
 	if (colo) await putEdgeCache(colo, value, SETTINGS_TTL_SECONDS);
 	logger.warn('[Media] Provider settings changed', {
