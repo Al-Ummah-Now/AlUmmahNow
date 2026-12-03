@@ -98,12 +98,17 @@ describe('StudioDashboard', () => {
     expect(screen.getByTestId('studio-dash-next').querySelectorAll('a')[0]).toHaveTextContent('Video soon');
   });
 
-  it('shows comments awaiting review with where they were left and how many wait in all', async () => {
+  it('shows comments awaiting review with a two-line title and the total waiting', async () => {
+    const title = 'Questions from our first tafsir circle and notes on the revised Friday timetable';
+    held.mockResolvedValue({ items: [{ ...comment('h1'), targetTitle: title }], total: 7 });
     show();
     const card = await screen.findByTestId('studio-dash-held');
     expect(card).toHaveTextContent('Comment h1');
     expect(card).toHaveTextContent('Amina Yusuf');
-    expect(screen.getAllByRole('link', { name: 'On Tafsir 1' })[0]).toHaveAttribute('href', '/en/video/v9');
+    const target = screen.getByRole('link', { name: `On ${title}` });
+    expect(target).toHaveAttribute('href', '/en/video/v9');
+    expect(target).toHaveClass('line-clamp-2', '[overflow-wrap:anywhere]');
+    expect(card.parentElement).toHaveClass('grid-cols-1');
     expect(card).toHaveTextContent('Waiting in all: 7');
     expect(held).toHaveBeenCalledWith('c1', 3);
   });

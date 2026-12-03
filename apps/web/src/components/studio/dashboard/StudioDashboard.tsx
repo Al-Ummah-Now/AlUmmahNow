@@ -67,7 +67,7 @@ const UPLOAD_STATES: readonly StudioVideoStatus[] = ['processing', 'in_review', 
 
 function Card({ title, testId, children }: { title: string; testId: string; children: ReactNode }) {
   return (
-    <section className="rounded-md border border-border bg-card p-4" data-testid={testId}>
+    <section className="min-w-0 rounded-md border border-border bg-card p-4" data-testid={testId}>
       <h2 className="mb-3 text-sm font-semibold text-foreground">{title}</h2>
       {children}
     </section>
@@ -181,7 +181,7 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
     return (
       <div data-testid="studio-dashboard" aria-busy="true">
         {heading}
-        <div className="grid items-start gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
           {[0, 1, 2].map((card) => <Skeleton key={card} className="h-32 w-full" />)}
         </div>
       </div>
@@ -222,11 +222,11 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
                       </>
                     );
                     return targetPath ? (
-                      <Link href={`/${locale}${targetPath}`} className="block truncate text-xs text-muted-foreground hover:text-foreground hover:underline">
+                      <Link href={`/${locale}${targetPath}`} className="line-clamp-2 text-xs text-muted-foreground [overflow-wrap:anywhere] hover:text-foreground hover:underline">
                         {label}
                       </Link>
                     ) : (
-                      <span className="block truncate text-xs text-muted-foreground">{label}</span>
+                      <span className="line-clamp-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">{label}</span>
                     );
                   })()}
                 </li>
@@ -292,7 +292,7 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
     return (
       <div data-testid="studio-dashboard">
         {heading}
-        <div className="grid items-start gap-4 md:grid-cols-2">{heldCard}</div>
+        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">{heldCard}</div>
         {studioAppsCard}
       </div>
     );
@@ -337,7 +337,7 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
   return (
     <div data-testid="studio-dashboard">
       {heading}
-      <div className="grid items-start gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
         <Card title={text.tasks.title} testId="studio-dash-tasks">
           {counts ? (
             counts.processing + counts.failed === 0 ? (
@@ -361,7 +361,7 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
                 {recent.map((video) => (
                   // A grid, not justify-between: the theme lets justify-between rows wrap (theme/system.css)
                   <li key={video.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                    <Link href={editHref(video)} dir="auto" className="min-w-0 truncate text-foreground hover:underline">{studioVideoTitle(video, locale)}</Link>
+                    <Link href={editHref(video)} dir="auto" className="min-w-0 line-clamp-2 text-foreground [overflow-wrap:anywhere] hover:underline">{studioVideoTitle(video, locale)}</Link>
                     <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground" data-status={video.studioStatus}>
                       {statuses[video.studioStatus] ?? video.studioStatus}
                     </span>
@@ -380,7 +380,7 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
                 {latest.thumbnailUrl?.trim() ? <Image src={latest.thumbnailUrl} alt="" fill sizes="112px" className="object-cover" unoptimized /> : <Film aria-hidden="true" className="h-6 w-6" />}
               </div>
               <div className="min-w-0 text-sm">
-                <Link href={editHref(latest)} dir="auto" className="block truncate font-medium text-foreground hover:underline rtl:text-right">{studioVideoTitle(latest, locale)}</Link>
+                <Link href={editHref(latest)} dir="auto" className="line-clamp-2 font-medium text-foreground [overflow-wrap:anywhere] hover:underline rtl:text-right">{studioVideoTitle(latest, locale)}</Link>
                 <p className="mt-1 text-muted-foreground">
                   {fillTemplate(locale, text.counts, { views: formatCountNoun(locale, latest.views, 'view', CARD_COUNT), likes: formatCountNoun(locale, latest.likesCount, 'like', CARD_COUNT), comments: formatCountNoun(locale, latest.commentsCount, 'comment', CARD_COUNT) })}
                 </p>
@@ -412,7 +412,7 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
                     </Link>
                     <ul className="space-y-1">
                       {drafts.map((video) => (
-                        <li key={video.id}><Link href={editHref(video)} dir="auto" className="block truncate text-muted-foreground hover:text-foreground hover:underline">{studioVideoTitle(video, locale)}</Link></li>
+                        <li key={video.id}><Link href={editHref(video)} dir="auto" className="line-clamp-2 text-muted-foreground [overflow-wrap:anywhere] hover:text-foreground hover:underline">{studioVideoTitle(video, locale)}</Link></li>
                       ))}
                     </ul>
                   </div>
