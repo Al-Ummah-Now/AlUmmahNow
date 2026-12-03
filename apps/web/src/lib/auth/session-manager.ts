@@ -191,13 +191,43 @@ export class SessionManager {
       // Another request in this isolate may have rotated a refresh token this
       // cookie still holds; use the newer pair (persisted on the next write)
       applyKnownRotations(sessionData);
-      return sessionData;
     } catch (error) {
       if (isNextControlFlowError(error)) throw error;
       logger.error('[SessionManager] Failed to process session data', safeErrorMeta(error));
       await reportWebServerError(error, { route: 'auth:session-manager', extra: { stage: 'process_session' } });
       throw new SessionInfrastructureError('Failed to process session data', error);
     }
+
+    // A signed-out account is never read back: a response that left before
+    // the sign-out can still land after it and restore the account. Saved
+    // where cookies are writable, so the next request removes it for good.
+    if ((await this.dropRevokedAccounts(sessionData)).length > 0) {
+      await this.persistIfWritable(Object.keys(sessionData.accounts).length > 0 ? sessionData : null);
+      if (Object.keys(sessionData.accounts).length === 0) return null;
+    }
+    return sessionData;
+  }
+
+  /**
+   * Removes the accounts whose access token is revoked (signed out here, in
+   * another app, or ended by Auth) from `data`, and makes another account
+   * active when the active one goes. Returns the removed user ids.
+   */
+  private static async dropRevokedAccounts(data: SessionData): Promise<string[]> {
+    const entries = Object.entries(data.accounts);
+    const revoked = await Promise.all(entries.map(([userId, account]) =>
+      account?.accessToken ? isWebTokenRevoked(account.accessToken, account.userId || userId) : false));
+    const dropped = entries.filter((_, i) => revoked[i]).map(([userId]) => userId);
+    for (const userId of dropped) {
+      delete data.accounts[userId];
+      forgetRotations(userId);
+    }
+    if (dropped.length > 0 && !ownAccount(data.accounts, data.activeUserId)) {
+      const next = Object.keys(data.accounts)[0];
+      data.activeUserId = next ?? '';
+      data.activeChannelId = next ? data.accounts[next].activeChannelId : null;
+    }
+    return dropped;
   }
 
   /**
@@ -218,6 +248,14 @@ export class SessionManager {
     // been rewritten (e.g. by a token refresh) since `data` was read
     mergeSessionTokens(this.parseSessionCookie(current), data);
     applyKnownRotations(data);
+
+    // Never write a signed-out account back: `data` may have been read before
+    // the sign-out (a refresh, a switch), and this response can land after it
+    await this.dropRevokedAccounts(data);
+    if (Object.keys(data.accounts).length === 0) {
+      deleteSessionCookies(cookieStore, present);
+      return;
+    }
 
     // Serialize to JSON
     const jsonValue = JSON.stringify(data);
@@ -770,6 +808,8 @@ export class SessionManager {
    * API could not be reached.
    */
   private static async fetchAccessibleChannels(account: UserSession): Promise<AccessibleChannel[] | null> {
+    // Never send a signed-out account's token (it may have been read before the sign-out)
+    if (await isWebTokenRevoked(account.accessToken, account.userId)) return null;
     // Imported dynamically to avoid a circular dependency
     const { apiRequestServer, buildApiUrl } = await import('../api/api-client');
     const response = await apiRequestServer<{ success?: boolean; data?: AccessibleChannel[] }>(
@@ -840,6 +880,9 @@ export class SessionManager {
       logger.error('[SessionManager] User session not found for profile load');
       return;
     }
+
+    // Never send a signed-out account's token (it may have been read before the sign-out)
+    if (await isWebTokenRevoked(account.accessToken, account.userId)) return;
 
     try {
       // Import dynamically to avoid circular dependency

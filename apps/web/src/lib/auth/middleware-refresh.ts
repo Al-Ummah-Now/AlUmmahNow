@@ -32,18 +32,30 @@ export async function refreshSessionCookie(request: NextRequest, options: Middle
     const now = (options.now ?? Date.now)();
     let changed = applyKnownRotations(data, now);
 
+    const revoked = (account: SessionData['accounts'][string]) =>
+      isWebTokenRevoked(account.accessToken, account.userId, { kv: options.revocationKv, now });
+
     const active = data.accounts[data.activeUserId];
-    if (active && !active.needsSignIn && (await isWebTokenRevoked(active.accessToken, active.userId, { kv: options.revocationKv, now }))) {
-      // Signed out: nothing to refresh. Not written back either: this request's
-      // cookie can predate a sign-out the browser already stored, and writing
-      // it would bring the signed-out account back. Every read checks the
-      // revocation list itself (SessionManager, the APIs).
-    } else if (active && shouldRefresh(active, now)) {
+    if (active && !active.needsSignIn && (await revoked(active))) {
+      // Signed out: nothing to refresh, and nothing written back (not even a
+      // rotation applied above). This request's cookie can predate a sign-out
+      // the browser already stored; writing it would bring the signed-out
+      // account back. SessionManager drops it on its next read.
+      return null;
+    }
+    if (active && shouldRefresh(active, now)) {
       const result = await refreshAccountInSession(data, data.activeUserId, options);
       if (result === 'refreshed' || result === 'needs-sign-in') changed = true;
     }
 
     if (!changed) return null;
+
+    // Never write a revoked (signed-out) account back with the rest
+    const others = Object.entries(data.accounts).filter(([userId]) => userId !== data.activeUserId);
+    const flags = await Promise.all(others.map(([, account]) => revoked(account)));
+    others.forEach(([userId], i) => {
+      if (flags[i]) delete data.accounts[userId];
+    });
 
     const value = JSON.stringify(data);
     // Updates the request's Cookie header, which the forwarded request copies
