@@ -1,5 +1,5 @@
 import { MessageType } from '@al-ummah/shared-types';
-import { lakeEventsOf, LAKE_SCHEMA_VERSION, type LakeEvent } from '../lake/events';
+import { isIpLiteral, lakeEventsOf, LAKE_SCHEMA_VERSION, type LakeEvent } from '../lake/events';
 import { clearViewerKeyCache, hashViewer, purgeViewerKeys, VIEWER_KEY_PREFIX } from '../lake/viewer-keys';
 import { arrivalPrefix, readLakeObject, writeLakeObject } from '../lake/writer';
 import { ingestBatchToLake, LAKE_HOLD_DELAYS } from '../lake/ingest';
@@ -83,8 +83,27 @@ describe('lake events', () => {
 		expect(event.viewer_key).toBeUndefined();
 	});
 
-	it('fails a qualified view whose viewer key cannot be made (the batch is retried, never written without it)', async () => {
-		await expect(lakeEventsOf(view('m4', { rankViewer: 'a:0123456789abcdef' }), RX, noViewer)).rejects.toThrow('viewer key unavailable');
+	it('keeps a qualified view past its key window as an unranked view; a storage fault still fails', async () => {
+		const [event] = await lakeEventsOf(view('m4', { rankViewer: 'a:0123456789abcdef' }), RX, noViewer);
+		expect(event).toMatchObject({ event_id: 'm4', rank_ok: false });
+		expect(event.viewer_key).toBeUndefined();
+		const broken = async () => { throw new Error('R2 down'); };
+		await expect(lakeEventsOf(view('m5', { rankViewer: 'a:0123456789abcdef' }), RX, broken)).rejects.toThrow('R2 down');
+	});
+
+	it('never keeps an IP literal: referrer hosts, embed origins, visit referrers, campaigns', async () => {
+		for (const ip of ['192.0.2.42', '[2001:db8::42]', '2001:db8::42', '3221225994', '0xc000022a', '192.0.2.42.']) expect(isIpLiteral(ip)).toBe(true);
+		for (const host of ['example.com', 'blog.example.org', 'xn--mgbh0fb.example', 'a1.b2.io']) expect(isIpLiteral(host)).toBe(false);
+		const [ipv4] = await lakeEventsOf(view('m6', { referrerHost: '192.0.2.42', embedOrigin: 'https://192.0.2.42:8443' }), RX, noViewer);
+		expect(ipv4.referrer_host).toBeUndefined();
+		expect(ipv4.embed_origin).toBe('unknown');
+		const [ipv6] = await lakeEventsOf(view('m7', { embedOrigin: 'https://[2001:db8::42]', originCampaign: '192.0.2.42' }), RX, noViewer);
+		expect(ipv6.embed_origin).toBe('unknown');
+		expect(ipv6.campaign).toBeUndefined();
+		const visits = await lakeEventsOf({ id: 'b9', type: MessageType.ClientAnalyticsEvent, timestamp: NOW, payload: { kind: 'visit', receivedAt: RX, events: [{ landing: 'home', source: 'search:google', referrerHost: '192.0.2.42' }] } }, RX, noViewer);
+		expect(visits).toHaveLength(1);
+		expect(visits[0].referrer_host).toBeUndefined();
+		expect(JSON.stringify([ipv4, ipv6, visits])).not.toMatch(/192\.0\.2|2001:db8/);
 	});
 
 	it('caps watch time like the counters and drops invalid reports', async () => {
@@ -139,14 +158,18 @@ describe('daily viewer keys', () => {
 		expect([...bucket.objects.keys()].filter((k) => k.startsWith(VIEWER_KEY_PREFIX))).toEqual([`${VIEWER_KEY_PREFIX}2026-12-03`]);
 	});
 
-	it('refuses days past D+3 and purges their keys', async () => {
+	it('uses day D\'s key until D+3 00:00 UTC (72 hours), then gives null and purges it', async () => {
 		const bucket = new MemoryLakeBucket();
-		await hashViewer(bucket, 'u:1', '2026-11-30', NOW);
+		expect(await hashViewer(bucket, 'u:1', '2026-12-01', NOW)).toMatch(/^[0-9a-f]{32}$/);
 		await hashViewer(bucket, 'u:1', '2026-12-03', NOW);
-		await expect(hashViewer(bucket, 'u:1', '2026-11-29', NOW)).rejects.toThrow('past its keep window');
-		const later = Date.parse('2026-12-04T01:00:00Z');
-		expect(await purgeViewerKeys(bucket, later)).toEqual(['2026-11-30']);
+		// 2026-11-30's window closed at 2026-12-03T00:00Z: no key is made or read for it
+		expect(await hashViewer(bucket, 'u:1', '2026-11-30', NOW)).toBeNull();
 		expect(bucket.objects.has(`${VIEWER_KEY_PREFIX}2026-11-30`)).toBe(false);
+		expect(await hashViewer(bucket, 'u:1', '2026-12-01', Date.parse('2026-12-03T23:59:59Z'))).toMatch(/^[0-9a-f]{32}$/);
+		expect(await hashViewer(bucket, 'u:1', '2026-12-01', Date.parse('2026-12-04T00:00:00Z'))).toBeNull();
+		expect(await purgeViewerKeys(bucket, Date.parse('2026-12-03T23:59:59Z'))).toEqual([]);
+		expect(await purgeViewerKeys(bucket, Date.parse('2026-12-04T00:05:00Z'))).toEqual(['2026-12-01']);
+		expect(bucket.objects.has(`${VIEWER_KEY_PREFIX}2026-12-01`)).toBe(false);
 		expect(bucket.objects.has(`${VIEWER_KEY_PREFIX}2026-12-03`)).toBe(true);
 	});
 });
@@ -174,6 +197,26 @@ describe('ingestBatchToLake', () => {
 		expect(outcome.remaining).toEqual(messages);
 		const read = await readLakeObject(bucket, outcome.key!);
 		expect(read!.events.map((e: LakeEvent) => e.event_id)).toEqual(['m1', 'm2']);
+	});
+
+	it('writes the batch when one qualified view is past its key window, keeping the fresh one ranked', async () => {
+		const bucket = new MemoryLakeBucket();
+		const late = view('late', { rankViewer: 'u:a', timestamp: '2026-11-29T10:00:00.000Z' });
+		const fresh = view('fresh', { rankViewer: 'u:b' });
+		const messages = [queueMessage(late), queueMessage(fresh)];
+		const outcome = await ingestBatchToLake(messages, bucket, quiet, { now: NOW });
+		expect(outcome.held).toEqual([]);
+		const read = await readLakeObject(bucket, outcome.key!);
+		expect(read!.events.map((e: LakeEvent) => [e.event_id, e.day, e.rank_ok])).toEqual([['late', '2026-11-29', false], ['fresh', '2026-12-03', true]]);
+		expect(messages.every((m) => m.retry.mock.calls.length === 0)).toBe(true);
+	});
+
+	it('skips messages the processor rejects as malformed (they are dead-lettered, never counted)', async () => {
+		const bucket = new MemoryLakeBucket();
+		const bad = { ...view('bad'), timestamp: 'not a time' };
+		const outcome = await ingestBatchToLake([queueMessage(bad), queueMessage(view('ok'))], bucket, quiet, { now: NOW });
+		const read = await readLakeObject(bucket, outcome.key!);
+		expect(read!.events.map((e: LakeEvent) => e.event_id)).toEqual(['ok']);
 	});
 
 	it('does nothing when the lake is not bound', async () => {

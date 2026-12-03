@@ -33,6 +33,8 @@ export interface Resources {
 	 * per main push): a stack older than that is not symbolicated, nothing else changes.
 	 */
 	expireAfterDays?: Record<string, number>;
+	/** Extra lifecycle rules on part of a bucket (bucket → rules), kept beside any other rule. */
+	prefixExpiry?: Record<string, PrefixExpiry[]>;
 	/** Secrets Store secrets created with PLACEHOLDER_SECRET_VALUE when missing (store id → names). */
 	placeholderSecrets?: Record<string, string[]>;
 	/** Hostnames the Turnstile widget (sitekey) must allow; appended when not covered. */
@@ -51,6 +53,17 @@ const DIAGNOSTICS_DAYS = 30;
 /** Days raw analytics lake events are kept (wiki AUN-ANALYTICS-LAKE, design T9: 13 months). */
 export const ANALYTICS_LAKE_DAYS = 395;
 export const EXPIRY_RULE_ID = 'al-ummah-expire';
+/**
+ * The lake's daily viewer keys (keys/viewer/<day>): the processor deletes each one hourly once its
+ * day is 3 days old; this rule is the backstop when that purge fails (wiki AUN-ANALYTICS-LAKE §3).
+ */
+export const VIEWER_KEYS_RULE: PrefixExpiry = { id: 'al-ummah-lake-viewer-keys', prefix: 'keys/viewer/', days: 3 };
+
+export interface PrefixExpiry {
+	id: string;
+	prefix: string;
+	days: number;
+}
 
 /** The production Turnstile widget "al-ummah-now-production" (docs/features/bot-protection.md). */
 export const TURNSTILE_SITEKEY = '0x4AAAAAAF_3KPNkPlEGf_dP';
@@ -94,6 +107,7 @@ export function resourcesFor(env: ResourceEnv): Resources {
 			[`al-ummah-now-diagnostics${s}`]: DIAGNOSTICS_DAYS,
 			[`al-ummah-now-analytics-lake${s}`]: ANALYTICS_LAKE_DAYS,
 		},
+		prefixExpiry: { [`al-ummah-now-analytics-lake${s}`]: [VIEWER_KEYS_RULE] },
 		// Move from YouTube: the Google OAuth client secret (api-videos GOOGLE_OAUTH_CLIENT_SECRET, docs/features/youtube-import.md)
 		// Platform settings → Credentials: the Cloudflare token manager (admin-api CF_TOKEN_MANAGER), one for every env
 		placeholderSecrets: { [SECRETS_STORE_ID]: [`google-oauth-client-secret${s}`, 'cloudflare-token-manager'] },
@@ -141,6 +155,23 @@ export async function ensureResources(cf: CfClient, wanted: Resources, log: (lin
 		await cf.request('PUT', `/r2/buckets/${encodeURIComponent(name)}/lifecycle`, { rules: next });
 		created.push(`lifecycle ${name} ${days}d`);
 		log(`Objects in ${name} now expire after ${days} days`);
+	}
+	for (const [name, wantedRules] of Object.entries(wanted.prefixExpiry ?? {})) {
+		if (name.includes('csam')) throw new Error(`${name}: CSAM evidence never gets a lifecycle rule`);
+		const current = await cf.request<{ rules?: LifecycleRule[] }>('GET', `/r2/buckets/${encodeURIComponent(name)}/lifecycle`);
+		const rules = current?.rules ?? [];
+		const ruleOf = (r: PrefixExpiry): LifecycleRule => ({ id: r.id, enabled: true, conditions: { prefix: r.prefix }, deleteObjectsTransition: { condition: { type: 'Age', maxAge: r.days * 86_400 } } });
+		const missing = wantedRules.filter((want) => {
+			const have = rules.find((r) => r.id === want.id);
+			return !(have?.enabled && have.conditions?.prefix === want.prefix && have.deleteObjectsTransition?.condition?.maxAge === want.days * 86_400);
+		});
+		if (!missing.length) continue;
+		const ids = new Set(missing.map((r) => r.id));
+		await cf.request('PUT', `/r2/buckets/${encodeURIComponent(name)}/lifecycle`, { rules: [...rules.filter((r) => !ids.has(r.id)), ...missing.map(ruleOf)] });
+		for (const r of missing) {
+			created.push(`lifecycle ${name} ${r.prefix} ${r.days}d`);
+			log(`Objects under ${r.prefix} in ${name} now expire after ${r.days} days`);
+		}
 	}
 	for (const [storeId, names] of Object.entries(wanted.placeholderSecrets ?? {})) {
 		const present = new Set<string>();

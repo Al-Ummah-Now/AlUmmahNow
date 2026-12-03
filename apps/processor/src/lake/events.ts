@@ -42,7 +42,7 @@ export interface LakeMessage {
 	payload?: unknown;
 }
 
-/** Hashes a qualified viewer for its event day; null when the key is unavailable. */
+/** Hashes a qualified viewer for its event day; null when the day's key window has passed (storage faults throw). */
 export type ViewerHasher = (viewer: string, day: string) => Promise<string | null>;
 
 const RANK_VIEWER = /^(u:[^\s]{1,128}|a:[0-9a-f]{16})$/;
@@ -50,6 +50,32 @@ const SURFACE = /^[a-z_]{2,12}$/;
 const DEVICE = /^(phone|tablet|desktop|tv|unknown)$/;
 const COUNTRY = /^[A-Z]{2}$/;
 const CAMPAIGN = /^[a-z0-9._-]{1,40}$/;
+
+/**
+ * True for an IP address literal: anything with ':' or '[' (IPv6, or a port we never keep) or a
+ * last label that is all digits (dotted IPv4, and the integer and shortened forms browsers
+ * accept); no real top-level domain is numeric. The lake never keeps one (privacy, §3).
+ */
+export function isIpLiteral(host: string): boolean {
+	if (/[:[\]]/.test(host)) return true;
+	const last = host.replace(/\.$/, '').split('.').pop() ?? '';
+	return /^(0x[0-9a-f]+|\d+)$/i.test(last);
+}
+
+/** A referrer host the lake may keep, or null. */
+function safeHost(host: string | null | undefined): string | null {
+	return host && !isIpLiteral(host) ? host : null;
+}
+
+/** An embed origin when its host is a name; 'unknown' for IP literals and anything unparsable. */
+function safeEmbedOrigin(origin: string | null | undefined): string {
+	if (!origin) return 'unknown';
+	try {
+		return isIpLiteral(new URL(origin).hostname) ? 'unknown' : origin;
+	} catch {
+		return 'unknown';
+	}
+}
 
 function isoOf(value: unknown, fallback: string): string {
 	if (typeof value === 'string' || typeof value === 'number') {
@@ -65,7 +91,7 @@ function origin(fields: { surface?: unknown; device?: unknown; country?: unknown
 		...(typeof fields.surface === 'string' && SURFACE.test(fields.surface) ? { surface: fields.surface } : {}),
 		...(typeof fields.device === 'string' && DEVICE.test(fields.device) ? { device: fields.device } : {}),
 		...(typeof fields.country === 'string' && COUNTRY.test(fields.country) ? { country: fields.country } : {}),
-		...(typeof fields.campaign === 'string' && CAMPAIGN.test(fields.campaign) ? { campaign: fields.campaign } : {}),
+		...(typeof fields.campaign === 'string' && CAMPAIGN.test(fields.campaign) && !/^\d+(\.\d+){1,3}$/.test(fields.campaign) ? { campaign: fields.campaign } : {}),
 	};
 }
 
@@ -94,8 +120,8 @@ export async function lakeEventsOf(message: LakeMessage, receivedAt: string, has
 			const traffic = trafficDimensions(view);
 			const playback = viewDimensions(view);
 			const viewer = typeof view.rankViewer === 'string' && RANK_VIEWER.test(view.rankViewer) ? view.rankViewer : null;
+			// null: the day is past its viewer-key window, so the view is kept but not rank-qualified
 			const viewerKey = viewer ? await hashViewer(viewer, day) : null;
-			if (viewer && !viewerKey) throw new Error('viewer key unavailable');
 			return [{
 				...base,
 				event_id: message.id,
@@ -106,9 +132,9 @@ export async function lakeEventsOf(message: LakeMessage, receivedAt: string, has
 				...(typeof view.videoChannelId === 'string' && view.videoChannelId ? { channel_id: view.videoChannelId } : {}),
 				...(watch > 0 ? { watch_s: watch } : {}),
 				traffic: traffic.trafficSource ?? 'unknown',
-				...(traffic.referrerHost ? { referrer_host: traffic.referrerHost } : {}),
+				...(safeHost(traffic.referrerHost) ? { referrer_host: traffic.referrerHost } : {}),
 				...(playback.source ? { playback: playback.source } : {}),
-				...(playback.source === 'embed' ? { embed_origin: playback.embedOrigin || 'unknown' } : {}),
+				...(playback.source === 'embed' ? { embed_origin: safeEmbedOrigin(playback.embedOrigin) } : {}),
 				autoplay: view.autoplay === true,
 				...origin({ surface: view.originSurface, device: view.originDevice, country: view.originCountry, campaign: view.originCampaign }),
 				rank_ok: !!viewerKey,
@@ -167,7 +193,7 @@ export async function lakeEventsOf(message: LakeMessage, receivedAt: string, has
 						site: SITE_ENTITY_ID,
 						landing: event.landing,
 						source: event.source,
-						...(host && event.source !== 'direct' ? { referrer_host: host } : {}),
+						...(host && safeHost(host) && event.source !== 'direct' ? { referrer_host: host } : {}),
 						...origin(event),
 					});
 				}

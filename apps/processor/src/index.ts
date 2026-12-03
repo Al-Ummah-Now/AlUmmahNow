@@ -305,14 +305,25 @@ export async function runRollupImport(env: QueueEnvironment, now = Date.now()) {
 }
 
 /** Hourly: delete the lake's daily viewer keys once their day is final (lake/viewer-keys.ts, design T10). */
-export async function runLakeKeyPurge(env: QueueEnvironment, now = Date.now()): Promise<string[]> {
+export async function runLakeKeyPurge(env: QueueEnvironment, ctx?: ExecutionContextLike, now = Date.now()): Promise<string[]> {
   if (!env.ANALYTICS_LAKE) return [];
   try {
     const purged = await purgeViewerKeys(env.ANALYTICS_LAKE, now);
     if (purged.length) loggerFor(env).info('[Lake] Expired viewer keys deleted', { days: purged });
+    if (ctx) resolveNeedsAction(env, ctx, 'analytics-lake-key-purge');
     return purged;
   } catch (error) {
     loggerFor(env).error('[Lake] Viewer key purge failed', error);
+    // Privacy: a viewer key must not outlive its window (wiki AUN-ANALYTICS-LAKE §3); the bucket's
+    // 3-day lifecycle rule on keys/viewer/ is the backstop, this makes the failure visible
+    if (ctx) {
+      reportNeedsAction('processor', env, ctx, {
+        key: 'analytics-lake-key-purge',
+        source: 'ops',
+        title: 'Analytics lake viewer keys not purged',
+        message: `The hourly purge of expired daily viewer keys failed (${error instanceof Error ? error.message : String(error)}). It retries every hour; the bucket lifecycle rule deletes keys older than 3 days.`,
+      });
+    }
     return [];
   }
 }
@@ -429,7 +440,7 @@ export default {
       ctx.waitUntil(runRollupImport(env));
       ctx.waitUntil(runCategorizeSweep(env, false));
       ctx.waitUntil(runAnalyticsDedupePurge(env));
-      ctx.waitUntil(runLakeKeyPurge(env));
+      ctx.waitUntil(runLakeKeyPurge(env, ctx as ExecutionContextLike));
       ctx.waitUntil(runCaptionHourly(env, ctx as ExecutionContextLike));
       return;
     }
