@@ -11,6 +11,8 @@ export interface StudioChannelAnalytics {
   totalSubscribers: number;
   recentMetrics: DailyMetric[];
   traffic: TrafficData;
+  /** When the hourly rebuild last refreshed views and watch time; null or absent while they are live counters. */
+  totalsUpdatedAt?: string | null;
 }
 
 export interface StudioVideoAnalytics {
@@ -27,6 +29,8 @@ export interface StudioVideoAnalytics {
   /** One entry per day of the range, on the viewer's calendar (DateWindow.tz). */
   recentMetrics?: DailyMetric[];
   traffic: TrafficData;
+  /** When the hourly rebuild last refreshed views and watch time; null or absent while they are live counters. */
+  totalsUpdatedAt?: string | null;
 }
 
 export interface RetentionCurve {

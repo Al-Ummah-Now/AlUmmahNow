@@ -4,7 +4,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDailySeries, loadRollups } from '../src/lib/analytics';
+import { buildDailySeries, buildTraffic, loadRollups, totalsUpdatedAt } from '../src/lib/analytics';
 import { MemoryBucket } from './helpers';
 import { createSqliteD1 } from './sqlite-d1';
 
@@ -51,5 +51,47 @@ describe('loadRollups', () => {
 		insert.run('channel', 'c2', '2026-11-01', 'views', '', 3);
 		const rollups = await loadRollups({ NOTIFICATIONS_DB: db as never }, 'channel', ['c1', 'c2'], range);
 		assert.equal(buildDailySeries(range, [], [], rollups).find((d) => d.date === '2026-11-01')!.views, 5);
+	});
+
+	describe('ANALYTICS_SOURCE=lake (wiki AUN-ANALYTICS-LAKE L3)', () => {
+		function seedLake(db: ReturnType<typeof createSqliteD1>) {
+			seed(db);
+			db.raw.prepare("INSERT INTO analytics_daily (entity_type, entity_id, day, metric, dim, value) VALUES ('video', 'v1', '2026-11-01', 'traffic', 'search', 4)").run();
+			db.raw.prepare("INSERT INTO analytics_daily (entity_type, entity_id, day, metric, dim, value) VALUES ('video', 'v1', '2026-11-02', 'views', '', 2)").run();
+			// The lake has rebuilt 11-01 (it differs from the counters) but not 11-02
+			const day = db.raw.prepare('INSERT INTO lake_days (day, final, events, duplicates, bad_lines, objects, rebuilt_at) VALUES (?, 0, 1, 0, 0, 1, ?)');
+			day.run('2026-11-01', '2026-11-02T13:47:10.000Z');
+			const total = db.raw.prepare('INSERT INTO lake_totals (day, entity_type, entity_id, metric, value) VALUES (?, ?, ?, ?, ?)');
+			total.run('2026-11-01', 'video', 'v1', 'views', 6);
+			total.run('2026-11-01', 'video', 'v1', 'watch_time', 70);
+			total.run('2026-11-01', 'video', 'v2', 'views', 100);
+		}
+
+		it('takes views and watch time from the lake on rebuilt days, the counters elsewhere, breakdowns always from the counters', async () => {
+			const db = createSqliteD1();
+			seedLake(db);
+			const rollups = await loadRollups({ NOTIFICATIONS_DB: db as never, ANALYTICS_SOURCE: 'lake' }, 'video', ['v1'], range);
+			const series = buildDailySeries(range, [], [], rollups);
+			const byDay = Object.fromEntries(series.map((d) => [d.date, { views: d.views, watchTime: d.watchTime }]));
+			assert.deepEqual(byDay['2026-11-01'], { views: 6, watchTime: 70 });
+			assert.deepEqual(byDay['2026-11-02'], { views: 2, watchTime: 0 });
+			assert.equal(buildTraffic(rollups, range).sources.search, 4);
+			assert.equal(totalsUpdatedAt(rollups), '2026-11-02T13:47:10.000Z');
+		});
+
+		it('stays on the counters when the switch is off or the lake tables are missing', async () => {
+			const db = createSqliteD1();
+			seedLake(db);
+			const off = await loadRollups({ NOTIFICATIONS_DB: db as never }, 'video', ['v1'], range);
+			assert.equal(buildDailySeries(range, [], [], off).find((d) => d.date === '2026-11-01')!.views, 5);
+			assert.equal(totalsUpdatedAt(off), null);
+
+			const bare = createSqliteD1();
+			seed(bare);
+			bare.raw.exec('DROP TABLE lake_days');
+			const fallback = await loadRollups({ NOTIFICATIONS_DB: bare as never, ANALYTICS_SOURCE: 'lake' }, 'video', ['v1'], range);
+			assert.equal(buildDailySeries(range, [], [], fallback).find((d) => d.date === '2026-11-01')!.views, 5);
+			assert.equal(totalsUpdatedAt(fallback), null);
+		});
 	});
 });

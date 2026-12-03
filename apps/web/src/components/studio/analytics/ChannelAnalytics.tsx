@@ -12,7 +12,7 @@ import { logger } from '@/lib/logger-client';
 import { formatCompact, formatDuration, formatInUnit, formatWatchTime, watchTimeInUnit, watchTimeUnit, dateTimeFormat, numberFormat, fillTemplate } from '@al-ummah/shared-types';
 import { changePercent, RANGE_PRESETS, rangeDates, sumMetrics, topContentTitle, type DailyMetric, type RangePreset } from '@/lib/studio/analytics';
 import { LineChart } from './LineChart';
-import { StatCard, TrafficSources, ViewerOrigins } from './parts';
+import { StatCard, TotalsUpdated, TrafficSources, ViewerOrigins } from './parts';
 
 type Metric = 'views' | 'watchTime' | 'likes' | 'comments' | 'subscribers';
 type SortKey = 'views' | 'watchTime' | 'avgViewDuration';
@@ -145,6 +145,7 @@ export function ChannelAnalytics({ locale, channelId, channelCreated }: Props) {
           {RANGE_PRESETS.map((preset) => <option key={preset} value={preset}>{fillTemplate(locale, text.ranges[preset], { days: Number(preset) })}</option>)}
         </select>
       </div>
+      {!loading && <TotalsUpdated at={overview?.totalsUpdatedAt} locale={locale} />}
 
       {loading ? (
         <div className="space-y-3" aria-busy="true" data-testid="studio-analytics-loading">
