@@ -18,7 +18,7 @@ import CreatePlaylistForm, { type CreatedPlaylist } from './CreatePlaylistForm';
 import { MUTED, TEXT } from './styles';
 import { managePlaylistsHref } from '@/components/PlaylistManager';
 
-export default function NewPlaylistPage({ channelId, embedded = false }: { channelId: string; embedded?: boolean }) {
+export default function NewPlaylistPage({ channelId }: { channelId: string }) {
   const { t, lang, isRTL } = useLanguage();
   const p = t.playlistTools;
   const router = useRouter();
@@ -38,11 +38,7 @@ export default function NewPlaylistPage({ channelId, embedded = false }: { chann
   return (
     <div className="space-y-6" dir={isRTL ? 'rtl' : 'ltr'}>
       <div>
-        {embedded ? (
-          <h2 className={`text-2xl font-bold ${TEXT}`}>{p.newPlaylistHeading}</h2>
-        ) : (
-          <h1 className={`text-2xl font-bold ${TEXT}`}>{p.newPlaylistHeading}</h1>
-        )}
+        <h1 className={`text-2xl font-bold ${TEXT}`}>{p.newPlaylistHeading}</h1>
         <p className={MUTED}>{p.newPlaylistHelp}</p>
       </div>
       {stuck ? (

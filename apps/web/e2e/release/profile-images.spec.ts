@@ -7,7 +7,7 @@
  * Profile: upload avatar + cover in the edit form → the profile page shows the
  * cover and avatar (loaded, not just present) and the header shows the avatar →
  * a fresh edit form (en and ar) previews both, with Remove.
- * Channel: the same through the channel edit form → the channel page header and
+ * Channel: the same through Studio's in-place header (Customisation → Profile) → the channel page header and
  * the profile's channel card show them.
  */
 import { test, expect, type Page } from '@playwright/test';
@@ -86,8 +86,8 @@ test.describe('Release: profile and channel images', () => {
 
     await page.goto(`${target().web}/en/studio/${channelId}/customisation/profile`);
     await expect(page.getByTestId('channel-cover-upload')).toBeVisible({ timeout: 30000 });
-    const avatar = await uploadThroughForm(page, '#studio-avatar-input', 'avatar', 'channel-avatar-image');
-    const cover = await uploadThroughForm(page, '#studio-cover-input', 'cover', 'channel-cover-image');
+    const avatar = await uploadThroughForm(page, '#avatarPhotoInput', 'avatar', 'channel-avatar-image');
+    const cover = await uploadThroughForm(page, '#coverPhotoInput', 'cover', 'channel-cover-image');
 
     for (const locale of ['en', 'ar'] as const) {
       await page.goto(`${target().web}/${locale}/studio/${channelId}/customisation/profile`);

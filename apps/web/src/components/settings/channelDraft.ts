@@ -1,7 +1,7 @@
 /**
- * Draft model of the Customize channel page: the values shown and edited in
- * place across the header and About section, plus offline-downloads default,
- * and which fields differ from the saved channel.
+ * Draft model of Studio's Customisation → Profile: the values shown and edited
+ * in place across the channel header and About section, plus the
+ * offline-downloads default, and which fields differ from the saved channel.
  */
 import type { Channel } from '@al-ummah/shared-types';
 import type { ChannelLink } from '@/lib/api/channel-profile';

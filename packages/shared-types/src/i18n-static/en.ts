@@ -2681,8 +2681,6 @@ export const EN_TRANSLATIONS: AppTranslations = {
     keyboardHintMultiline: 'Ctrl+Enter to finish, Esc to cancel',
     characterCount: '{count}/{max}',
     settingsSections: 'Settings sections',
-    overview: 'Overview',
-    customize: 'Customize',
     account: 'Account',
     profile: 'Profile',
     channel: 'Channel',
@@ -2698,7 +2696,5 @@ export const EN_TRANSLATIONS: AppTranslations = {
     lastName: 'Last name',
     bio: 'Bio',
     removeLinkNamed: 'Remove link {name}',
-    tabs: 'Tabs',
-    sections: 'Sections',
   },
 };

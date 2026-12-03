@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * The channel's About details (Story 29.1) edited in place on the channel header
- * (settings Customize page; Studio's Profile form uses ChannelAboutFields): edited where they appear: links,
+ * The channel's About details (Story 29.1) edited in place under the channel header
+ * in Studio's Customisation → Profile, where they appear: links,
  * contact email and location, laid out like the public About tab. In edit
  * mode each link row opens in place (title + URL, Escape restores the row's
  * previous values and closes it), and contact/location are inline fields.

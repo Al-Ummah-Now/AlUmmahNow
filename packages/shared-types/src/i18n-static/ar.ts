@@ -2675,8 +2675,6 @@ export const AR_TRANSLATIONS: AppTranslations = {
     keyboardHintMultiline: 'Ctrl+Enter للإنهاء، Esc للإلغاء',
     characterCount: '{count}/{max}',
     settingsSections: 'أقسام الإعدادات',
-    overview: 'نظرة عامة',
-    customize: 'تخصيص',
     account: 'الحساب',
     profile: 'الملف الشخصي',
     channel: 'القناة',
@@ -2692,7 +2690,5 @@ export const AR_TRANSLATIONS: AppTranslations = {
     lastName: 'اسم العائلة',
     bio: 'نبذة',
     removeLinkNamed: 'إزالة الرابط {name}',
-    tabs: 'التبويبات',
-    sections: 'الأقسام',
   },
 };

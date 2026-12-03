@@ -65,8 +65,6 @@ interface Props {
   playlistId: string;
   /** A background add started when the playlist was created (?job=). */
   initialJobId?: string;
-  /** Render heading as h2 when nested inside ChannelSettingsShell */
-  embedded?: boolean;
 }
 
 /** Entries fetched per request while loading the whole playlist. */
@@ -208,7 +206,7 @@ function PlaylistItemRow({ item, index, total, manual, busy, onMove, onRemove }:
   );
 }
 
-export default function PlaylistEditor({ channelId, playlistId, initialJobId, embedded = false }: Props) {
+export default function PlaylistEditor({ channelId, playlistId, initialJobId }: Props) {
   const { t, lang, isRTL } = useLanguage();
   const { confirm, dialog: confirmDialog } = useConfirm();
   const p = t.playlistTools;
@@ -498,11 +496,7 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId, em
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <Link href={allHref} className="b b-ghost b-sm -ms-3 mb-1"><Back className="h-4 w-4" aria-hidden="true" />{p.allPlaylists}</Link>
-          {embedded ? (
-            <h2 className={`truncate text-2xl font-bold ${TEXT}`}>{playlistTitle}</h2>
-          ) : (
-            <h1 className={`truncate text-2xl font-bold ${TEXT}`}>{playlistTitle}</h1>
-          )}
+          <h1 className={`truncate text-2xl font-bold ${TEXT}`}>{playlistTitle}</h1>
           <p className={`text-sm ${MUTED}`}>{formatVideoCount(items.length, lang)}</p>
         </div>
         <Link href={getPlaylistHref(lang, playlistId)} className="b b-secondary b-sm">
