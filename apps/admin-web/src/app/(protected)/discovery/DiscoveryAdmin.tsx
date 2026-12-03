@@ -850,7 +850,7 @@ function Preview({ categories }: { categories: DiscoveryAdminState['categories']
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={item.thumbnailUrl} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
                     )}
-                    <span className="absolute top-2 start-2 rounded bg-black/70 px-2 py-0.5 text-xs font-semibold text-white tabular-nums">{formatNumber(item.position, locale)}</span>
+                    <span className="absolute top-2 start-2 rounded border border-border bg-surface/90 px-2 py-0.5 text-xs font-semibold text-fg tabular-nums">{formatNumber(item.position, locale)}</span>
                   </div>
                   <div className="p-3">
                     <p className="font-medium text-fg line-clamp-2">{localized(item.title, item.titleLocalized)}</p>

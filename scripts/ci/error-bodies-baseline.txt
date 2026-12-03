@@ -107,7 +107,6 @@ apps/api-videos/src/endpoints/creator/creatorAccess.ts 3
 apps/api-videos/src/endpoints/creator/tierRequests.ts 8
 apps/api-videos/src/endpoints/devices/devices.ts 4
 apps/api-videos/src/endpoints/discovery/discovery.ts 5
-apps/api-videos/src/endpoints/discovery/discoveryInternal.ts 2
 apps/api-videos/src/endpoints/i18n/configGet.ts 1
 apps/api-videos/src/endpoints/i18n/metadataGet.ts 1
 apps/api-videos/src/endpoints/i18n/translationsGet.ts 4

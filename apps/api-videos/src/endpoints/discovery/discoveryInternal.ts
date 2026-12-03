@@ -31,7 +31,7 @@ export function createDiscoveryInternalRouter() {
 
 	app.onError((error, c) => {
 		logger.error('[Discovery] Internal call failed', { path: c.req.path, error: error.message });
-		return c.json({ success: false, error: 'internal_error' }, 500);
+		return apiError(c, 500, 'internal_error', { error: 'internal_error' });
 	});
 
 	app.get('/status', async (c) => {
@@ -66,7 +66,7 @@ export function createDiscoveryInternalRouter() {
 
 	app.get('/preview', async (c) => {
 		const parsed = Preview.safeParse(c.req.query());
-		if (!parsed.success) return c.json({ success: false, error: 'invalid_rail' }, 400);
+		if (!parsed.success) return apiError(c, 400, 'invalid_rail', { error: 'invalid_rail' });
 		const { rail, scope } = parsed.data;
 		const limit = Math.min(50, Math.max(1, parsed.data.limit || 24));
 		const page = await railPage(c.env as never, { rail, scope, limit });
@@ -95,7 +95,7 @@ export function createDiscoveryInternalRouter() {
 
 	app.get('/featured/preview', async (c) => {
 		const surface = c.req.query('surface') ?? 'home';
-		if (!(FEATURED_SURFACES as readonly string[]).includes(surface)) return c.json({ success: false, error: 'invalid_surface' }, 400);
+		if (!(FEATURED_SURFACES as readonly string[]).includes(surface)) return apiError(c, 400, 'invalid_surface', { error: 'invalid_surface' });
 		const now = Date.now();
 		const cells: FeaturedPreviewCell[] = [];
 		for (const viewer of FEATURED_PREVIEW_VIEWERS) {
