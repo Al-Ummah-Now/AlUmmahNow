@@ -42,9 +42,13 @@ const KEY_TO_TEXT: Record<Exclude<RealtimeNotificationKey, 'accountWarning'>, { 
 
 const CHANNEL_TEAM_KEYS = new Set<string>(['channelInviteReceived', 'channelInviteAccepted', 'channelRoleChanged', 'channelMemberRemoved', 'channelMemberLeft']);
 
-/** Numbers in the viewer's digits (Arabic ٠–٩), strings as sent, on one line without direction controls. */
+/**
+ * Numbers in the viewer's digits (Arabic ٠–٩), strings as sent, on one line without direction
+ * controls of their own; then each excerpt becomes its own isolate (added after the clean-up, which
+ * would strip it).
+ */
 function interpolate(template: string, params: Record<string, string | number> = {}, lang = 'en'): string {
-  return fillTemplate(lang, template, lineParams(params), '');
+  return fillTemplate(lang, template, isolateParams(lineParams(params)) ?? {}, '');
 }
 
 /**
@@ -87,7 +91,7 @@ export function resolveNotificationText(
 ): { title: string; message: string } {
   // An excerpt is its own bidi isolate (FSI…PDI): an English post excerpt in an Arabic line
   // (or the reverse) keeps its punctuation at its own end instead of the line's
-  const fill = (template: string, params?: Record<string, string | number>) => interpolate(template, isolateParams(params), lang);
+  const fill = (template: string, params?: Record<string, string | number>) => interpolate(template, params, lang);
   const event: NotificationEvent = { ...input, params: localizeParams(input.params as Record<string, string | number> | undefined, lang) as NotificationEvent['params'] };
   // Upload results read the current copy (uploadStatus.notification): stored
   // translation files keep older values for the realtime.* keys

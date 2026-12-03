@@ -1,6 +1,7 @@
 /**
  * Where a signed-in person reports from: a channel's header, a post's menu and a post comment's menu open the same
- * dialog, which offers child safety first. Not on one's own, and not signed out.
+ * dialog, which offers child safety first. Not on one's own, and not signed out (a post's ⋮ menu still opens for
+ * everyone, with Copy link).
  */
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -23,7 +24,8 @@ jest.mock('@/hooks/useLanguage', () => ({
     isRTL: mockLang === 'ar',
   }),
 }));
-jest.mock('@/components/AuthProvider/authContext', () => ({ useOptionalAuth: () => (mockUser ? { user: mockUser } : null) }));
+// Like the real hook: { user: null } signed out, never null
+jest.mock('@/components/AuthProvider/authContext', () => ({ useOptionalAuth: () => ({ user: mockUser }) }));
 jest.mock('@/hooks/useMultiAccount', () => ({ useMultiAccount: () => ({ user: mockUser, loading: false }) }));
 jest.mock('@/hooks/useChannelSubscription', () => ({
   useChannelSubscription: () => ({ isSubscribed: false, subscriberCount: 0, isChecking: false, isUpdating: false, error: null, toggle: jest.fn() }),
@@ -98,17 +100,24 @@ describe.each([['en', ChannelHeaderLTR], ['ar', ChannelHeaderRTL]] as const)('a 
 describe('a post card', () => {
   it('reports the post from its menu', async () => {
     render(<PostCard post={post} userId="me" />);
-    fireEvent.click(screen.getByTestId('post-actions'));
-    fireEvent.click(await screen.findByTestId('post-report'));
+    fireEvent.click(screen.getByTestId('post-actions-menu'));
+    fireEvent.click(await screen.findByTestId('post-action-report'));
     expect(await sendChildSafety()).toMatchObject({ contentType: 'post', contentId: 'post-1', reason: 'child_safety' });
   });
 
-  it('has no menu on one’s own, or signed out', () => {
+  // The ⋮ menu is for everyone (Copy link, #1515); Report only for someone else's post, signed in
+  it('offers no Report on one’s own, or signed out', async () => {
+    mockUser = { id: 'owner' };
     const own = render(<PostCard post={post} userId="owner" />);
-    expect(screen.queryByTestId('post-actions')).toBeNull();
+    fireEvent.click(screen.getByTestId('post-actions-menu'));
+    expect(await screen.findByTestId('post-action-copy-link')).toBeInTheDocument();
+    expect(screen.queryByTestId('post-action-report')).toBeNull();
     own.unmount();
+    mockUser = null;
     render(<PostCard post={post} />);
-    expect(screen.queryByTestId('post-actions')).toBeNull();
+    fireEvent.click(screen.getByTestId('post-actions-menu'));
+    expect(await screen.findByTestId('post-action-copy-link')).toBeInTheDocument();
+    expect(screen.queryByTestId('post-action-report')).toBeNull();
   });
 });
 
