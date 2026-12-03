@@ -34,6 +34,11 @@ describe('LikeButton', () => {
     expect(button).toHaveTextContent('3');
   });
 
+  it('shows no count before the first like (a lone «٠» reads as a dot)', () => {
+    render(<LikeButton postChannelId="c1" postId="p1" initialLikes={0} initialLiked={false} channelId="v1" userId="u1" />);
+    expect(screen.getByTestId('post-like-count')).toHaveTextContent(/^$/);
+  });
+
   it('is disabled without a signed-in viewer channel', () => {
     render(<LikeButton postChannelId="c1" postId="p1" initialLikes={1} />);
     expect(screen.getByRole('button', { name: /^Like\b/ })).toBeDisabled();

@@ -17,6 +17,9 @@ jest.mock('@/hooks/useLanguage', () => ({
   }),
 }));
 
+// The upload is a server action; these tests stop before it
+jest.mock('@/lib/api/community-posts', () => ({ uploadCommunityGif: jest.fn() }));
+
 let restore: () => void;
 beforeEach(() => {
   restore = installLoadingImage();

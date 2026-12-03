@@ -260,6 +260,54 @@ export async function uploadCommunityImages(
   }
 }
 
+/** An uploaded post GIF (POST /api/community/media/upload/gif). */
+export interface UploadedCommunityGif {
+  url: string;
+  width: number;
+  height: number;
+  duration: number;
+}
+
+export type CommunityGifUploadResult =
+  | { ok: true; gif: UploadedCommunityGif }
+  | { ok: false; tooLarge: { fileName: string; size: number; maxBytes: number } | null };
+
+/**
+ * Upload a GIF post's file (AlUmmahNow#2272): the post stores the returned URL, never the
+ * browser's preview. `formData` carries the file under `gif`; a file over the API's limit comes
+ * back as `tooLarge` (413, code file_too_large).
+ */
+export async function uploadCommunityGif(channelId: string, formData: FormData): Promise<CommunityGifUploadResult> {
+  const authContext = await getServerAuthContext();
+  try {
+    const response = await fetch(buildApiUrl('/api/community/media/upload/gif'), {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${authContext?.accessToken || ''}`,
+        channelId,
+      },
+      body: formData,
+    });
+    if (!response.ok) {
+      logger.warn('[uploadCommunityGif] upload refused', { channelId, status: response.status });
+      if (response.status === 413) {
+        const body = (await response.json().catch(() => null)) as Partial<CommunityFileTooLargeBody> | null;
+        if (body?.code === COMMUNITY_FILE_TOO_LARGE && typeof body.maxBytes === 'number') {
+          return { ok: false, tooLarge: { fileName: String(body.fileName ?? ''), size: Number(body.size ?? 0), maxBytes: body.maxBytes } };
+        }
+      }
+      return { ok: false, tooLarge: null };
+    }
+    const body = (await response.json()) as { gif?: Partial<UploadedCommunityGif> };
+    const gif = body.gif;
+    if (!gif || typeof gif.url !== 'string') return { ok: false, tooLarge: null };
+    return { ok: true, gif: { url: gif.url, width: Number(gif.width ?? 0), height: Number(gif.height ?? 0), duration: Number(gif.duration ?? 0) } };
+  } catch (error) {
+    logger.error('[uploadCommunityGif] upload failed', { channelId, error });
+    return { ok: false, tooLarge: null };
+  }
+}
+
 /** A link post preview (POST /api/community/media/link-preview, SS14). */
 export interface LinkPreview {
   url: string;
