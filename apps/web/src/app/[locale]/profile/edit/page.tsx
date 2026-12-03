@@ -70,11 +70,12 @@ const ProfileEditPage = () => {
   }, [auth?.user]);
 
   const photos = usePhotoUploads<'profilePhoto' | 'coverPhoto'>(async (type, file) => {
-    if (!profile) return;
     setImageError(null);
     const updater = type === 'coverPhoto' ? updateCoverPhoto : updateProfilePhoto;
     let updatedProfile: Profile | undefined;
-    const ok = await updater(profile, file, (p) => {
+    // A photo picked before the profile has loaded still uploads: the upload only needs the session,
+    // and the profile the API answers with replaces the one still loading.
+    const ok = await updater(profile ?? ({ id: auth?.user?.id ?? '' } as Profile), file, (p) => {
       updatedProfile = p;
       setProfile(p);
     });
@@ -213,84 +214,82 @@ const ProfileEditPage = () => {
       <AccountSettingsHeader current="profile" />
 
       <main className="container mx-auto max-w-4xl px-4 py-6 md:py-8 flex-1 space-y-8">
-        {loading ? (
-          <div className="py-12 text-center text-muted-foreground" role="status">
-            {t.common.loading}
-          </div>
-        ) : (
-          <>
-            <ProfileHeader
-              heading={welcomeHeading}
-              coverUrl={photos.previews.coverPhoto ?? profile.coverUrl}
-              avatarUrl={photos.previews.profilePhoto ?? profile.avatarUrl}
-              editing={{
-                active: editMode,
-                firstName: isAr ? draft.firstNameAr : draft.firstNameEn,
-                lastName: isAr ? draft.lastNameAr : draft.lastNameEn,
-                displayName: isAr ? draft.displayNameAr : draft.displayNameEn,
-                bio: isAr ? draft.bioAr : draft.bioEn,
-                textDir: isAr ? 'rtl' : 'ltr',
-                fieldSuffix: (locale === 'ar') !== isAr ? (isAr ? t.languages.arabic : t.languages.english) : undefined,
-                onChange: onHeaderChange,
-                onImage: (kind, file) => photos.start(kind === 'cover' ? 'coverPhoto' : 'profilePhoto', file),
-                onRemoveImage: (kind) => void removePhoto(kind),
-                uploading: { avatar: !!photos.uploading.profilePhoto, cover: !!photos.uploading.coverPhoto },
-                dirty: {
-                  firstName: changed.includes(isAr ? 'firstNameAr' : 'firstNameEn'),
-                  lastName: changed.includes(isAr ? 'lastNameAr' : 'lastNameEn'),
-                  displayName: changed.includes(isAr ? 'displayNameAr' : 'displayNameEn'),
-                  bio: changed.includes(isAr ? 'bioAr' : 'bioEn'),
-                },
-                toolbar,
-              }}
-            />
+        {/* The header (cover, photo and their Change buttons) renders as soon as the user is known,
+            before the profile loads and before hydration; only the names and preferences wait. */}
+        <ProfileHeader
+          heading={welcomeHeading}
+          coverUrl={photos.previews.coverPhoto ?? profile?.coverUrl}
+          avatarUrl={photos.previews.profilePhoto ?? profile?.avatarUrl}
+          editing={{
+            active: editMode,
+            pending: loading,
+            pendingLabel: t.common.loading,
+            firstName: (isAr ? draft?.firstNameAr : draft?.firstNameEn) ?? '',
+            lastName: (isAr ? draft?.lastNameAr : draft?.lastNameEn) ?? '',
+            displayName: (isAr ? draft?.displayNameAr : draft?.displayNameEn) ?? '',
+            bio: (isAr ? draft?.bioAr : draft?.bioEn) ?? '',
+            textDir: isAr ? 'rtl' : 'ltr',
+            fieldSuffix: (locale === 'ar') !== isAr ? (isAr ? t.languages.arabic : t.languages.english) : undefined,
+            onChange: onHeaderChange,
+            onImage: (kind, file) => photos.start(kind === 'cover' ? 'coverPhoto' : 'profilePhoto', file),
+            onRemoveImage: (kind) => void removePhoto(kind),
+            uploading: { avatar: !!photos.uploading.profilePhoto, cover: !!photos.uploading.coverPhoto },
+            dirty: {
+              firstName: changed.includes(isAr ? 'firstNameAr' : 'firstNameEn'),
+              lastName: changed.includes(isAr ? 'lastNameAr' : 'lastNameEn'),
+              displayName: changed.includes(isAr ? 'displayNameAr' : 'displayNameEn'),
+              bio: changed.includes(isAr ? 'bioAr' : 'bioEn'),
+            },
+            toolbar,
+          }}
+        />
 
-            <section aria-labelledby="profile-preferences" className="c p-5 sm:p-6 space-y-5">
-              <div>
-                <h2 id="profile-preferences" className="text-lg font-semibold text-foreground">
-                  {t.inlineEdit.preferences}
-                </h2>
-                <p className="text-sm text-muted-foreground">{t.inlineEdit.preferencesHelp}</p>
-              </div>
+        {!loading && (
+          <section aria-labelledby="profile-preferences" className="c p-5 sm:p-6 space-y-5">
+            <div>
+              <h2 id="profile-preferences" className="text-lg font-semibold text-foreground">
+                {t.inlineEdit.preferences}
+              </h2>
+              <p className="text-sm text-muted-foreground">{t.inlineEdit.preferencesHelp}</p>
+            </div>
 
-              <div className={cn(changed.includes('timezone') && 'ps-3 border-s-2 border-[var(--inline-edit-ring)]')}>
-                <label htmlFor="profile-timezone" className="text-sm font-medium text-foreground mb-1.5 block">
-                  {t.profile?.timezone || 'Timezone'}
-                </label>
-                <ThemedSelectField
-                  id="profile-timezone"
-                  name="timezone"
-                  value={draft.timezone}
-                  onChange={(e) => update({ timezone: e.target.value })}
-                  className="block w-full min-h-11 px-3 rounded-lg border border-border bg-background text-foreground"
-                >
-                  {draft.timezone && !isListedTimezone(draft.timezone) && (
-                    <option value={draft.timezone}>{getTimezoneDisplayName(draft.timezone, locale)}</option>
-                  )}
-                  {Object.entries(COMMON_TIMEZONES).map(([region, timezones]) => (
-                    <optgroup key={region} label={localizedTimezoneRegion(region, locale)}>
-                      {timezones.map((tz) => (
-                        <option key={tz.value} value={tz.value}>
-                          {timezoneOptionLabel(tz, locale)}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </ThemedSelectField>
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  {t.profile?.currentTimezone || 'Current timezone'}: {getTimezoneDisplayName(draft.timezone, locale)}
-                </p>
-              </div>
+            <div className={cn(changed.includes('timezone') && 'ps-3 border-s-2 border-[var(--inline-edit-ring)]')}>
+              <label htmlFor="profile-timezone" className="text-sm font-medium text-foreground mb-1.5 block">
+                {t.profile?.timezone || 'Timezone'}
+              </label>
+              <ThemedSelectField
+                id="profile-timezone"
+                name="timezone"
+                value={draft.timezone}
+                onChange={(e) => update({ timezone: e.target.value })}
+                className="block w-full min-h-11 px-3 rounded-lg border border-border bg-background text-foreground"
+              >
+                {draft.timezone && !isListedTimezone(draft.timezone) && (
+                  <option value={draft.timezone}>{getTimezoneDisplayName(draft.timezone, locale)}</option>
+                )}
+                {Object.entries(COMMON_TIMEZONES).map(([region, timezones]) => (
+                  <optgroup key={region} label={localizedTimezoneRegion(region, locale)}>
+                    {timezones.map((tz) => (
+                      <option key={tz.value} value={tz.value}>
+                        {timezoneOptionLabel(tz, locale)}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </ThemedSelectField>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                {t.profile?.currentTimezone || 'Current timezone'}: {getTimezoneDisplayName(draft.timezone, locale)}
+              </p>
+            </div>
 
-              <div>
-                <p className="text-sm font-medium text-foreground mb-1">{t.profile.email}</p>
-                <p className="text-foreground" dir="ltr">
-                  {profile?.email ?? auth.user.email}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">{t.profile.emailCannotBeChanged}</p>
-              </div>
-            </section>
-          </>
+            <div>
+              <p className="text-sm font-medium text-foreground mb-1">{t.profile.email}</p>
+              <p className="text-foreground" dir="ltr">
+                {profile?.email ?? auth.user.email}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">{t.profile.emailCannotBeChanged}</p>
+            </div>
+          </section>
         )}
       </main>
 

@@ -56,15 +56,19 @@ async function openEditForm(page: Page, stored: ApiProfile, locale: 'en' | 'ar' 
   await page.goto(`/${locale}/profile/edit`);
   const header = page.getByTestId('profile-header');
   await expect(header).toHaveAttribute('data-edit-mode', 'on');
-  const local = (v: unknown) => (v as Record<string, string> | undefined)?.[locale] || (v as Record<string, string> | undefined)?.en;
-  const firstNameText = local(stored.firstNameLocalized) || (stored.firstName as string) || '';
-  if (firstNameText) {
-    await expect(page.getByTestId('profile-first-name')).toHaveText(firstNameText);
-  }
-  const displayNameText = local(stored.displayNameLocalized) || stored.displayName || '';
-  if (displayNameText) {
-    await expect(page.getByTestId('profile-display-name')).toHaveText(displayNameText);
-  }
+  const localized = (v: unknown) => (v as Record<string, string> | undefined)?.[locale] || '';
+  // English shows the English value (or the plain field); Arabic shows only the stored Arabic value,
+  // never the English one as a fallback, so an empty one shows the field's placeholder
+  const expectField = async (testId: string, field: 'firstName' | 'displayName') => {
+    const shown = page.getByTestId(testId);
+    const text = locale === 'ar'
+      ? localized(stored[`${field}Localized`])
+      : localized(stored[`${field}Localized`]) || ((stored[field] as string) || '');
+    if (text) await expect(shown).toHaveText(text);
+    else if (locale === 'ar') await expect(shown).toHaveClass(/\bitalic\b/);
+  };
+  await expectField('profile-first-name', 'firstName');
+  await expectField('profile-display-name', 'displayName');
   // The timezone is only set once the profile has loaded. #profile-timezone is the themed
   // dropdown's trigger button; the form value lives in its native <select>.
   await expect(themedNative(page.locator('#profile-timezone'))).toHaveValue((stored.timezone as string) || /.+/);

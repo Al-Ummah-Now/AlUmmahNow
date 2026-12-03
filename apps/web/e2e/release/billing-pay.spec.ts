@@ -198,7 +198,8 @@ test.describe('Release: paying for a tier', () => {
 
     // Settings › Billing: the subscription and the payment
     await gotoSettled(page, `${target().web}/en/settings/billing`);
-    await expect(page.getByTestId('settings-breadcrumb')).toContainText('Billing');
+    // Signed-in account settings show the settings tabs (AccountSettingsChrome), with Billing current
+    await expect(page.getByTestId('account-settings-nav-billing')).toHaveAttribute('aria-current', 'page', { timeout: 30000 });
     const row = page.getByTestId(`billing-subscription-${tierId}`);
     await expect(row).toBeVisible({ timeout: 30000 });
     await expect(row.getByTestId('billing-subscription-status')).toHaveText('Active');
