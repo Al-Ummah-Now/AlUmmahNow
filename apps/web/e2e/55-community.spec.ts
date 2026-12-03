@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { test as fixturesTest, expect } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 import { ANONYMOUS_STATE } from './test-utils/auth-state';
@@ -291,6 +292,42 @@ test.describe('Post manager', () => {
       await community.close();
     } finally {
       await deletePostsContaining(marker);
+    }
+  });
+
+  test('COMM-007 a GIF post uploads its file and shows it on the Community tab (AlUmmahNow#2272)', async ({ page }) => {
+    const before = new Set((await listPosts(owner, channelId(), channelId())).map((p) => p.id));
+    const created: string[] = [];
+    try {
+      await openNewPost(page);
+      await selectType(page, 'gif');
+      // Only an upload: an outside link is refused by the API, so the composer doesn't offer one
+      await expect(page.getByPlaceholder(/GIF URL/i)).toHaveCount(0);
+      await page.locator('#gif-upload').setInputFiles(path.join(__dirname, 'test-fixtures', 'e2e-sample.gif'));
+      await expect(page.getByRole('img', { name: 'GIF preview' })).toBeVisible();
+      const uploaded = page.waitForResponse((r) => r.url().includes('/api/community/media/upload/gif') && r.request().method() === 'POST');
+      await page.getByRole('button', { name: 'Publish' }).click();
+      expect((await uploaded).status()).toBe(200);
+      await expect(page).toHaveURL(new RegExp(`/en/settings/channel/${channelId()}/community$`));
+
+      // The stored post carries the upload's URL on our media host, with the GIF's size
+      let gifPost: (PostRow & { gif?: { url?: string; width?: number; height?: number } }) | undefined;
+      await expect.poll(async () => {
+        const posts = (await listPosts(owner, channelId(), channelId())) as Array<PostRow & { gif?: { url?: string; width?: number; height?: number } }>;
+        gifPost = posts.find((p) => !before.has(p.id) && p.type === 'gif');
+        return gifPost?.gif?.url ?? null;
+      }, { timeout: 20000 }).toMatch(/^https:\/\/images\.alummahnow\.net\//);
+      created.push(gifPost!.id);
+      expect(gifPost!.gif).toMatchObject({ width: 320, height: 180 });
+
+      // Visitors see the picture itself, loaded
+      const community = await openCommunityTab(page);
+      const picture = community.getByRole('img', { name: 'Animated GIF' }).first();
+      await expect(picture).toBeVisible();
+      await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(320);
+      await community.close();
+    } finally {
+      for (const id of created) await deletePost(id);
     }
   });
 

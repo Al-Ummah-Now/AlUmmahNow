@@ -19,7 +19,7 @@ import { ImagePostForm, ImageWithCaption } from '@/components/Community/manageme
 import { PollPostForm, PollFormData } from '@/components/Community/management/forms/PollPostForm';
 import { QuizPostForm, QuizFormData } from '@/components/Community/management/forms/QuizPostForm';
 import { VideoPostForm } from '@/components/Community/management/forms/VideoPostForm';
-import { GifPostForm, GifData } from '@/components/Community/management/forms/GifPostForm';
+import { GifPostForm, GifData, uploadPostGif } from '@/components/Community/management/forms/GifPostForm';
 import { ArticlePostForm, ArticleFormData, emptyArticle } from '@/components/Community/management/forms/ArticlePostForm';
 import { CardsPostForm, type CardsFormData, emptyCards } from '@/components/Community/management/forms/CardsPostForm';
 import { DesignedCardForm } from '@/components/Community/management/forms/DesignedCardForm';
@@ -340,13 +340,21 @@ export default function PostForm({ locale, channelId, post }: PostFormProps) {
           baseData.content = videoContent;
           break;
 
-        case PostType.GIF:
+        case PostType.GIF: {
+          // Upload first: the post stores the upload's URL (never the browser's preview URL)
+          const uploaded = gif?.file ? await uploadPostGif(id, gif.file) : null;
+          if (!uploaded?.ok) {
+            setError(uploaded && !uploaded.ok && uploaded.tooLarge ? tooLargeMessage(t, lang, 'gif', uploaded.tooLarge) : t.community.errorUpload);
+            return;
+          }
           baseData.gif = {
-            width: gif!.width,
-            height: gif!.height,
-            duration: gif!.duration
+            url: uploaded.gif.url,
+            width: uploaded.gif.width || gif!.width,
+            height: uploaded.gif.height || gif!.height,
+            duration: uploaded.gif.duration
           };
           break;
+        }
       }
 
       // An account's first post needs the Turnstile check (normally invisible)
