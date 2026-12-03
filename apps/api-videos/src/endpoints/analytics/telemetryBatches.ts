@@ -44,7 +44,7 @@ const FORWARD_MAX_BODY_BYTES = 58 * 1024;
 const QUEUE_MAX_BODY_BYTES = 96 * 1024;
 const EVENT_NAME_RE = /^[a-z0-9_.]{1,64}$/;
 const DESKTOP_APPS = new Set(['Al Ummah Now', 'Al Ummah Now Studio', 'Al Ummah Now Admin']);
-const DESKTOP_FINGERPRINT_RE = /^[a-f0-9]{64}$/;
+const DESKTOP_FINGERPRINT_RE = /^fp_[a-f0-9]{64}$/;
 const EVENT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 const PropValueSchema = z.union([z.string().max(16_384), z.number().finite(), z.boolean()]);
