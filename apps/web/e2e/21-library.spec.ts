@@ -370,6 +370,36 @@ test.describe('Library (anonymous)', () => {
     await expect(page.getByTestId('video-card-save-watch-later')).toHaveCount(0);
   });
 
+  test('video card menu sits top-aligned with the title at the inline end in en and ar', async ({ page }) => {
+    for (const locale of ['en', 'ar'] as const) {
+      await page.goto(`/${locale}`);
+      const card = await own.showCard(page);
+      const menu = card.locator('xpath=..').getByTestId('video-card-menu');
+      await expect(menu).toBeVisible();
+      expect(await menu.evaluate((el) => el.closest('a') === null), `${locale}: button outside <a>`).toBe(true);
+
+      const cardBox = (await card.boundingBox())!;
+      const titleBox = (await card.locator('h3').boundingBox())!;
+      const metaBox = (await card.locator('p').last().boundingBox())!;
+      const menuBox = (await menu.boundingBox())!;
+
+      expect(menuBox.width, `${locale}: hit target width >= 40`).toBeGreaterThanOrEqual(40);
+      expect(menuBox.height, `${locale}: hit target height >= 40`).toBeGreaterThanOrEqual(40);
+      expect(menuBox.y, `${locale}: top-aligned near title`).toBeGreaterThanOrEqual(titleBox.y - 16);
+      expect(menuBox.y, `${locale}: top-aligned above meta line`).toBeLessThan(metaBox.y);
+
+      if (locale === 'en') {
+        expect(menuBox.x, 'en: on the right half').toBeGreaterThan(cardBox.x + cardBox.width / 2);
+        expect(menuBox.x, 'en: does not overlap title text').toBeGreaterThanOrEqual(titleBox.x + titleBox.width - 1);
+        expect(menuBox.x + menuBox.width, 'en: inside card right edge').toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
+      } else {
+        expect(menuBox.x + menuBox.width, 'ar: on the left half').toBeLessThan(cardBox.x + cardBox.width / 2);
+        expect(menuBox.x + menuBox.width, 'ar: does not overlap title text').toBeLessThanOrEqual(titleBox.x + 1);
+        expect(menuBox.x, 'ar: inside card left edge').toBeGreaterThanOrEqual(cardBox.x - 1);
+      }
+    }
+  });
+
   test('library API requires authentication', async ({ request }) => {
     const res = await request.get(`${API_URL}/api/library/watch-later`);
     expect(res.status()).toBe(401);

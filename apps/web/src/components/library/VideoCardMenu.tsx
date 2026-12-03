@@ -58,7 +58,7 @@ export function VideoCardMenu({ videoId, title, className = '' }: VideoCardMenuP
   return (
     <div className={`flex items-center gap-1 ${className}`}>
       {status && (
-        <span className="rounded bg-gray-900/90 px-2 py-0.5 text-xs text-white" data-testid="video-card-menu-status">
+        <span className="whitespace-nowrap rounded bg-gray-900/90 px-2 py-0.5 text-xs text-white" data-testid="video-card-menu-status">
           {status}
         </span>
       )}
@@ -66,7 +66,7 @@ export function VideoCardMenu({ videoId, title, className = '' }: VideoCardMenuP
       <MenuButton
         label={fillTemplate(texts.moreActions, { title })}
         testId="video-card-menu"
-        buttonClassName="rounded-full p-1.5 text-gray-600 hover:bg-gray-200 dark:text-gray-300 dark:hover:bg-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        buttonClassName="inline-flex h-10 w-10 items-center justify-center rounded-full text-gray-600 hover:bg-gray-200 dark:text-gray-300 dark:hover:bg-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
         items={[
           ...(user
             ? [
