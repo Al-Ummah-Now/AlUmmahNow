@@ -41,6 +41,11 @@
 			"bucket_name": "al-ummah-now-messages",
 			"remote": true
 		},
+		// Analytics lake (wiki AUN-ANALYTICS-LAKE): raw analytics events, gzip NDJSON (src/lake)
+		{
+			"binding": "ANALYTICS_LAKE",
+			"bucket_name": "al-ummah-now-analytics-lake"
+		},
 		{
 			"binding": "community_posts",
 			"bucket_name": "community-posts",
@@ -202,6 +207,10 @@
 				{
 					"binding": "MESSAGES_BUCKET",
 					"bucket_name": "al-ummah-now-messages-stage"
+				},
+				{
+					"binding": "ANALYTICS_LAKE",
+					"bucket_name": "al-ummah-now-analytics-lake-stage"
 				},
 				{
 					"binding": "community_posts",

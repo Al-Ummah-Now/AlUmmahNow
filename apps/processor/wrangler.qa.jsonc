@@ -40,6 +40,11 @@
       "binding": "MESSAGES_BUCKET",
       "bucket_name": "al-ummah-now-messages-qa"
     },
+    // Analytics lake (wiki AUN-ANALYTICS-LAKE): raw analytics events, gzip NDJSON (src/lake)
+    {
+      "binding": "ANALYTICS_LAKE",
+      "bucket_name": "al-ummah-now-analytics-lake-qa"
+    },
     {
       "binding": "community_posts",
       "bucket_name": "community-posts-qa"

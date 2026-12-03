@@ -16,10 +16,12 @@ import { purgeExpiredTombstones } from './erasure/tombstones';
 import { isDeadLetterQueue, processDeadLetterBatch } from './dlq/consumer';
 import { describeDeadLetters, listDeadLetters, purgeExpiredDeadLetters, replayDeadLetter } from './dlq/store';
 import { getApiKey } from './lib/websocket-notify';
-import { batchJob, constantTimeEqual, scrubOrigin, reportServerError, resolveNeedsAction, withErrorReporting, type ExecutionContextLike } from '@al-ummah/shared-types';
+import { batchJob, constantTimeEqual, scrubOrigin, reportNeedsAction, reportServerError, resolveNeedsAction, withErrorReporting, type ExecutionContextLike } from '@al-ummah/shared-types';
 // Request/job trail for error context (ids, failed upstream calls, breadcrumbs); registers itself with the reporter
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { importLegacyRollups } from './lib/analytics-rollup';
+import { ingestBatchToLake } from './lake/ingest';
+import { purgeViewerKeys } from './lake/viewer-keys';
 import { purgeExpiredAnalyticsDedupe } from './lib/analytics-counters';
 import { resumeStalledImports } from './lib/post-counters';
 import { isCategorizeMessage, processCategorizeMessages, sweepCategorySuggestions, type CategorizeQueueMessage } from './categorize/queue';
@@ -302,6 +304,19 @@ export async function runRollupImport(env: QueueEnvironment, now = Date.now()) {
   }
 }
 
+/** Hourly: delete the lake's daily viewer keys once their day is final (lake/viewer-keys.ts, design T10). */
+export async function runLakeKeyPurge(env: QueueEnvironment, now = Date.now()): Promise<string[]> {
+  if (!env.ANALYTICS_LAKE) return [];
+  try {
+    const purged = await purgeViewerKeys(env.ANALYTICS_LAKE, now);
+    if (purged.length) loggerFor(env).info('[Lake] Expired viewer keys deleted', { days: purged });
+    return purged;
+  } catch (error) {
+    loggerFor(env).error('[Lake] Viewer key purge failed', error);
+    return [];
+  }
+}
+
 /** Hourly: purge expired analytics_dedupe markers on the PK prefix (bounded per run). */
 export async function runAnalyticsDedupePurge(env: QueueEnvironment, now = Date.now()) {
   const logger = loggerFor(env);
@@ -414,6 +429,7 @@ export default {
       ctx.waitUntil(runRollupImport(env));
       ctx.waitUntil(runCategorizeSweep(env, false));
       ctx.waitUntil(runAnalyticsDedupePurge(env));
+      ctx.waitUntil(runLakeKeyPurge(env));
       ctx.waitUntil(runCaptionHourly(env, ctx as ExecutionContextLike));
       return;
     }
@@ -513,6 +529,23 @@ async function handleQueue(batch: MessageBatch<AlUmmahMessage>, env: QueueEnviro
   if (batch.queue?.includes('moderation')) {
     await processModerationBatch(batch, env, logger);
     return;
+  }
+
+  // Analytics lake (wiki AUN-ANALYTICS-LAKE): the batch's analytics events go to R2 first; when that
+  // fails, the analytics messages are retried before anything else happens to them (lake/ingest.ts)
+  const lake = await ingestBatchToLake(batch.messages, env.ANALYTICS_LAKE, logger, {
+    onUnwritten: ({ events, error }) =>
+      reportNeedsAction('processor', env, ctx, {
+        key: 'analytics-lake-write',
+        source: 'queue',
+        title: 'Analytics events not written to the lake',
+        message: `${events} analytics messages were counted without their lake copy after repeated R2 write failures (${error}). The D1 counters are complete; the lake rebuild for those days will be short until the next reconciliation.`,
+        extra: { events },
+      }),
+  });
+  if (lake.remaining.length !== batch.messages.length) {
+    batch = { ...batch, messages: lake.remaining };
+    if (batch.messages.length === 0) return;
   }
 
   // One processor per batch: it collects the batch's analytics increments (flushed below)
