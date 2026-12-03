@@ -222,6 +222,8 @@ export const NODES: NodeDef[] = [
   { id: 'mcp-log-server', unit: 'packages/mcp-log-server', globs: ['packages/mcp-log-server/**'] },
   // The typed api-videos client the MCP server and the aun CLI share (wiki AUN-AGENTS §3.1)
   { id: 'api-client', unit: 'packages/api-client', globs: ['packages/api-client/**'] },
+  // aun, the command line and `aun mcp` stdio bridge (wiki AUN-AGENTS §4.4)
+  { id: 'cli', unit: 'packages/cli', globs: ['packages/cli/**'] },
   // Operational scripts: run by hand or by their own workflows, tested by `pnpm test:scripts`
   {
     id: 'scripts:ops',

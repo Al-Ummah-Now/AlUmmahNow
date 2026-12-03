@@ -802,6 +802,37 @@ importers:
         specifier: 0.35.5
         version: 0.35.5(@types/node@20.19.25)
 
+  packages/cli:
+    dependencies:
+      '@al-ummah/api-client':
+        specifier: workspace:*
+        version: link:../api-client
+      '@al-ummah/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
+    devDependencies:
+      '@eslint/js':
+        specifier: ^9.39.1
+        version: 9.39.1
+      '@types/node':
+        specifier: ^20.0.0
+        version: 20.19.25
+      esbuild:
+        specifier: '>=0.25.0'
+        version: 0.25.12
+      eslint:
+        specifier: 9.39.1
+        version: 9.39.1(jiti@2.6.1)
+      tsx:
+        specifier: ^4.20.6
+        version: 4.20.6
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      typescript-eslint:
+        specifier: ^8.46.4
+        version: 8.46.4(eslint@9.39.1(jiti@2.6.1))(typescript@5.9.3)
+
   packages/fanous-tokens: {}
 
   packages/logger:
