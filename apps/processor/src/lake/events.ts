@@ -55,13 +55,29 @@ const CAMPAIGN = /^[a-z0-9._-]{1,40}$/;
  * True for an IP address literal: anything with ':' or '[' (IPv6, or a port we never keep) or a
  * last label that is a number, decimal, octal or 0x-hex (dotted IPv4 and every other spelling the
  * URL parser accepts: 0x7f.0.0.1, 0177.0.0.1, 127.1, 2130706433); no real top-level domain is
- * numeric. The one predicate for referrer hosts, embed origins and campaigns: the lake never keeps
- * an IP (privacy, §3), so a campaign ending in a number (2026, v1.2) is dropped too.
+ * numeric. Strict on purpose, for referrer hosts and embed origins: the lake never keeps an IP
+ * (privacy, §3). Campaigns use campaignIsIp.
  */
 export function isIpLiteral(host: string): boolean {
 	if (/[:[\]]/.test(host)) return true;
 	const last = host.replace(/\.$/, '').split('.').pop() ?? '';
 	return /^(0x[0-9a-f]+|\d+)$/i.test(last);
+}
+
+/**
+ * True when a campaign value would be an IP address as a URL host: it is parsed the way a browser
+ * parses a host (WHATWG), and dropped only when that gives an IPv4 or IPv6 address. So 2026
+ * (0.0.7.234), 0x (0.0.0.0) and 127.1 are dropped, while v1.2, launch.2 and spring-sale.v2, which
+ * no URL parser takes as an IP, are kept.
+ */
+export function campaignIsIp(value: string): boolean {
+	let host: string;
+	try {
+		host = new URL(`http://${value}`).hostname;
+	} catch {
+		return false; // not a valid host at all, so not an IP either
+	}
+	return host.startsWith('[') || /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
 }
 
 /** A referrer host the lake may keep, or null. */
@@ -93,7 +109,7 @@ function origin(fields: { surface?: unknown; device?: unknown; country?: unknown
 		...(typeof fields.surface === 'string' && SURFACE.test(fields.surface) ? { surface: fields.surface } : {}),
 		...(typeof fields.device === 'string' && DEVICE.test(fields.device) ? { device: fields.device } : {}),
 		...(typeof fields.country === 'string' && COUNTRY.test(fields.country) ? { country: fields.country } : {}),
-		...(typeof fields.campaign === 'string' && CAMPAIGN.test(fields.campaign) && !isIpLiteral(fields.campaign) ? { campaign: fields.campaign } : {}),
+		...(typeof fields.campaign === 'string' && CAMPAIGN.test(fields.campaign) && !campaignIsIp(fields.campaign) ? { campaign: fields.campaign } : {}),
 	};
 }
 

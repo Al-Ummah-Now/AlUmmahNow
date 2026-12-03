@@ -1,5 +1,5 @@
 import { MessageType } from '@al-ummah/shared-types';
-import { isIpLiteral, lakeEventsOf, LAKE_SCHEMA_VERSION, type LakeEvent } from '../lake/events';
+import { campaignIsIp, isIpLiteral, lakeEventsOf, LAKE_SCHEMA_VERSION, type LakeEvent } from '../lake/events';
 import { clearViewerKeyCache, hashViewer, purgeViewerKeys, VIEWER_KEY_PREFIX } from '../lake/viewer-keys';
 import { arrivalPrefix, readLakeObject, writeLakeObject } from '../lake/writer';
 import { ingestBatchToLake, LAKE_HOLD_DELAYS } from '../lake/ingest';
@@ -103,8 +103,22 @@ describe('lake events', () => {
 			expect(event.embed_origin).toBe('unknown');
 			expect(event.campaign).toBeUndefined();
 		}
-		const [named] = await lakeEventsOf(view('ip-named', { originCampaign: 'spring-sale.v2' }), RX, noViewer);
-		expect(named.campaign).toBe('spring-sale.v2');
+	});
+
+	it('drops a campaign only when a URL parser reads it as an IP address', async () => {
+		// Parsed as hosts these are IPv4: 0.0.7.234, 0.0.0.0, 127.0.0.1 …
+		const ips = ['2026', '0x', '0', '127.1', '0x7f.0.0.1', '0177.0.0.1', '2130706433', '192.0.2.42', '0.0.0.0'];
+		// … and these are not (the parser refuses them, or they are names)
+		const names = ['v1.2', 'launch.2', 'spring-sale.v2', 'newsletter', 'black-friday', '1.2.3.4.5', 'x.0x10', 'ramadan_2026'];
+		for (const value of ips) expect(campaignIsIp(value)).toBe(true);
+		for (const value of names) expect(campaignIsIp(value)).toBe(false);
+		for (const [i, value] of [...ips, ...names].entries()) {
+			const [event] = await lakeEventsOf(view(`c${i}`, { originCampaign: value }), RX, noViewer);
+			expect(event.campaign).toBe(ips.includes(value) ? undefined : value);
+		}
+		// Hosts keep the stricter check: a host whose last label is a number is never kept
+		const [host] = await lakeEventsOf(view('h1', { referrerHost: 'launch.2' }), RX, noViewer);
+		expect(host.referrer_host).toBeUndefined();
 		const [ipv4] = await lakeEventsOf(view('m6', { referrerHost: '192.0.2.42', embedOrigin: 'https://192.0.2.42:8443' }), RX, noViewer);
 		expect(ipv4.referrer_host).toBeUndefined();
 		expect(ipv4.embed_origin).toBe('unknown');
