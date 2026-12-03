@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Al Ummah Now** is an Islamic content platform monorepo with 13 applications across `apps/` and 4 shared packages in `packages/`.
+**Al Ummah Now** is an Islamic content platform monorepo with 13 applications across `apps/` and 5 shared packages in `packages/`.
 
 **Applications (13):**
 1. **web** - Next.js 16 user-facing frontend with bilingual support (English/Arabic, RTL)
@@ -21,11 +21,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 12. **mcp** - Agent connector: remote MCP server (mcp.alummahnow.net/mcp) for AI assistants and the `aun` CLI
 13. **log-service** - Local-development-only HTTP log aggregator (not deployed)
 
-**Packages (4):**
+**Packages (5):**
 - `@al-ummah/shared-types` - Shared TypeScript types used by all apps
 - `@al-ummah/logger` - Shared logging utility (console + file output)
 - `@al-ummah/mcp-log-server` - MCP server for watching logs via AI tools
 - `@al-ummah/api-client` - Typed api-videos client generated from the OpenAPI contract (MCP server, `aun` CLI)
+- `@al-ummah/cli` - `aun`, the command line: Studio from a terminal or an agent, and the `aun mcp` stdio bridge
 
 **Repository**: https://github.com/meywd/AlUmmahNow
 
@@ -388,7 +389,8 @@ al-ummah-now/
 │   ├── shared-types/     Shared TypeScript types (@al-ummah/shared-types)
 │   ├── logger/           Shared logging utility (@al-ummah/logger)
 │   ├── mcp-log-server/   MCP server for log watching (@al-ummah/mcp-log-server)
-│   └── api-client/       Typed api-videos client (@al-ummah/api-client)
+│   ├── api-client/       Typed api-videos client (@al-ummah/api-client)
+│   └── cli/              aun, the command line and aun mcp bridge (@al-ummah/cli)
 ├── package.json          Root workspace config
 ├── pnpm-workspace.yaml   pnpm workspaces
 ├── turbo.json            Turborepo orchestration
@@ -583,6 +585,11 @@ cd apps/processor && pnpm lint:fix
 - `@al-ummah/mcp-log-server` — MCP server that exposes log-watching tools to AI agents
 - Provides `get_logs`, `list_log_apps`, `search_logs`, `watch_logs` MCP tools
 - Used via Claude Code's MCP integration; not imported by application code
+
+**packages/cli** - `aun`, the command line (wiki AUN-AGENTS §4.4)
+- `@al-ummah/cli` — browser sign-in (PKCE, loopback) with tokens in the OS credential store, Studio commands for channels, team, uploads (resumable TUS) and thumbnails, and `aun mcp`, the stdio bridge to `apps/mcp`
+- Bundled to one file with `pnpm --filter @al-ummah/cli build` (`dist/aun.mjs`, Node 22+); not deployed
+- See: `packages/cli/README.md`
 
 ## CI/CD Pipeline
 
