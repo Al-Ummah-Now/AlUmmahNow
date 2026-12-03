@@ -624,6 +624,13 @@
                         "countries",
                         "campaigns"
                       ]
+                    },
+                    "totalsUpdatedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "When the hourly analytics rebuild last refreshed views and watch time (ISO time); null while they come from the live counters"
                     }
                   },
                   "required": [
@@ -637,7 +644,8 @@
                     "avgEngagementRate",
                     "topPerformingVideos",
                     "recentMetrics",
-                    "traffic"
+                    "traffic",
+                    "totalsUpdatedAt"
                   ]
                 }
               }
@@ -1575,6 +1583,13 @@
                         "countries",
                         "campaigns"
                       ]
+                    },
+                    "totalsUpdatedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "When the hourly analytics rebuild last refreshed views and watch time (ISO time); null while they come from the live counters"
                     }
                   },
                   "required": [
@@ -1594,7 +1609,8 @@
                     "rangeLikes",
                     "rangeComments",
                     "recentMetrics",
-                    "traffic"
+                    "traffic",
+                    "totalsUpdatedAt"
                   ]
                 }
               }

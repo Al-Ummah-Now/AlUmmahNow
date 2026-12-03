@@ -42,6 +42,20 @@ describe('ChannelAnalytics', () => {
     expect(stats[0]).toHaveTextContent('+100%');
   });
 
+  it('says when the hourly totals were last updated, and nothing while they are live counters', async () => {
+    channel.mockReset().mockResolvedValue({ recentMetrics: [day(10)], traffic, totalsUpdatedAt: '2026-12-03T13:47:10.000Z' });
+    renderOverview();
+    const updated = await screen.findByTestId('studio-analytics-updated');
+    expect(updated).toHaveTextContent(/^Views and watch time updated Dec 3, \d{1,2}:47/);
+    expect(updated.querySelector('time')).toHaveAttribute('dateTime', '2026-12-03T13:47:10.000Z');
+  });
+
+  it('shows no update time while the totals are live counters', async () => {
+    renderOverview();
+    await screen.findAllByTestId('studio-stat');
+    expect(screen.queryByTestId('studio-analytics-updated')).toBeNull();
+  });
+
   it('asks for 28 days, then the chosen range', async () => {
     renderOverview();
     await screen.findAllByTestId('studio-stat');

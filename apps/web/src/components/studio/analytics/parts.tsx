@@ -1,7 +1,7 @@
 'use client';
 
 import { useLanguage } from '@/hooks/useLanguage';
-import { numberFormat, fillTemplate } from '@al-ummah/shared-types';
+import { dateTimeFormat, numberFormat, fillTemplate } from '@al-ummah/shared-types';
 import { OTHER_ORIGIN, originRows, trafficRows, type TrafficData } from '@/lib/studio/analytics';
 
 export function StatCard({ label, value, change, note, locale }: { label: string; value: string; change?: number | null; note?: string; locale?: string }) {
@@ -123,5 +123,21 @@ export function ViewerOrigins({ traffic, locale }: { traffic: TrafficData; local
         ))}
       </div>
     </section>
+  );
+}
+
+/**
+ * "Views and watch time updated <time>" when the totals come from the hourly analytics rebuild
+ * (wiki AUN-ANALYTICS-LAKE L3). Nothing while they are the live counters.
+ */
+export function TotalsUpdated({ at, locale }: { at?: string | null; locale: string }) {
+  const { t } = useLanguage();
+  const date = at ? new Date(at) : null;
+  if (!date || !Number.isFinite(date.getTime())) return null;
+  const time = dateTimeFormat(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(date);
+  return (
+    <p className="-mt-2 mb-4 text-xs text-muted-foreground" data-testid="studio-analytics-updated">
+      <time dateTime={date.toISOString()}>{fillTemplate(locale, t.studio.analytics.totalsUpdated, { time })}</time>
+    </p>
   );
 }
