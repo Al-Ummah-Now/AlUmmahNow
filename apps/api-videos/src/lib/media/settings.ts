@@ -6,7 +6,7 @@
  *   so day one behaves exactly as before (normaliseMediaSettings → settingsFromLegacy).
  * - Write: provider settings (version 2) plus the legacy fields derived from them, so a Worker
  *   version that still reads the legacy shape (a rollback) plays and transcodes the same way.
- * Cached 30 s per isolate, like before.
+ * Ordinary reads cache settings per isolate. Fresh reads fail if storage is unavailable.
  */
 import {
 	isTransientStorageError,
@@ -23,10 +23,11 @@ import { logger } from '../logger';
 
 export const SETTINGS_KEY = 'ops/media-delivery.json';
 const SETTINGS_TTL_MS = 30_000;
+const SETTINGS_RETRY_TTL_MS = 5_000;
 
 type SettingsEnv = { global_settings?: R2Bucket };
 
-let cache: { at: number; value: MediaSettings } | null = null;
+let cache: { expiresAt: number; value: MediaSettings } | null = null;
 
 export function clearMediaSettingsCache(): void {
 	cache = null;
@@ -40,21 +41,28 @@ export class MediaSettingsError extends Error {
 }
 
 export async function readMediaSettings(env: SettingsEnv, fresh = false): Promise<MediaSettings> {
-	if (!fresh && cache && Date.now() - cache.at < SETTINGS_TTL_MS) return cache.value;
+	if (!fresh && cache && Date.now() < cache.expiresAt) return cache.value;
 	const defaults = normaliseMediaSettings(null);
 	try {
 		const value = await withStorageRetry('get', async () => {
 			const obj = await env.global_settings?.get(SETTINGS_KEY);
 			return obj ? normaliseMediaSettings(await obj.json()) : defaults;
 		});
-		cache = { at: Date.now(), value };
+		cache = { expiresAt: Date.now() + SETTINGS_TTL_MS, value };
 		return value;
 	} catch (error) {
+		// Editors must never merge a change into fallback settings.
+		if (fresh) throw error;
+		// Another read or save may have populated the cache during the retries.
+		if (cache && Date.now() < cache.expiresAt) return cache.value;
 		const details = { error: error instanceof Error ? error.message : String(error) };
 		if (isTransientStorageError(error)) {
-			logger.warn('[Media] Provider settings temporarily unavailable; next read retries', details);
-			return cache?.value ?? defaults;
+			const value = cache?.value ?? defaults;
+			cache = { expiresAt: Date.now() + SETTINGS_RETRY_TTL_MS, value };
+			logger.warn('[Media] Provider settings temporarily unavailable', details);
+			return value;
 		}
+		cache = { expiresAt: Date.now() + SETTINGS_TTL_MS, value: defaults };
 		logger.error('[Media] Could not read provider settings', details);
 		return defaults;
 	}
@@ -72,7 +80,7 @@ export async function saveMediaSettings(env: SettingsEnv, next: unknown, actorId
 	const legacy = legacyFromSettings(value);
 	const stored = { ...value, mode: legacy.mode, r2Percent: legacy.r2Percent, assign: legacy.assign, transcode: legacy.transcode };
 	await env.global_settings.put(SETTINGS_KEY, JSON.stringify(stored), { httpMetadata: { contentType: 'application/json' } });
-	cache = { at: Date.now(), value };
+	cache = { expiresAt: Date.now() + SETTINGS_TTL_MS, value };
 	logger.warn('[Media] Provider settings changed', {
 		actorId,
 		ingest: value.ingest,
