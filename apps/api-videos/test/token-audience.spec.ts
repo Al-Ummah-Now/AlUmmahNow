@@ -14,6 +14,8 @@ import {
 	audienceMode,
 	authEnvironmentOf,
 	checkAudience,
+	isMcpAudience,
+	isUrlAudience,
 } from '@al-ummah/shared-types';
 import { authMiddleware } from '../src/middleware/auth';
 import { __resetClientForTests } from '../src/lib/openauth-client';
@@ -79,6 +81,25 @@ describe('the first-party registry', () => {
 	});
 });
 
+describe('URL audiences (AUN-AGENTS)', () => {
+	it('recognises URL and MCP gateway audiences, never a first-party client id', () => {
+		assert.equal(isUrlAudience('https://agent.example.com/client.json'), true);
+		assert.equal(isUrlAudience(QA.web), false);
+		assert.equal(isMcpAudience('https://mcp.stage.alummahnow.net/mcp'), true);
+		assert.equal(isMcpAudience('https://mcp.alummahnow.net/mcp/'), true);
+		assert.equal(isMcpAudience('https://mcp.alummahnow.net.evil.com/mcp'), false);
+		assert.equal(isMcpAudience('https://videos.api.alummahnow.net'), false);
+	});
+
+	it('checkAudience refuses URL audiences even in off mode, and in an aud list', () => {
+		for (const mode of ['off', 'log', 'enforce'] as const) {
+			const v = checkAudience({ service: 'api-videos', aud: [QA.web, 'https://mcp.qa.alummahnow.net/mcp'], issuer: QA_ISSUER, mode });
+			assert.equal(v.ok, false, mode);
+			assert.equal(v.log?.client, 'mcp-gateway');
+		}
+	});
+});
+
 describe('authMiddleware audience check', () => {
 	let realFetch: typeof fetch;
 	let sign: (aud: string, issuer?: string) => Promise<string>;
@@ -138,6 +159,20 @@ describe('authMiddleware audience check', () => {
 		assert.ok(w, 'a mismatch is logged');
 		assert.deepEqual(w.fields, { event: 'aud_mismatch', service: 'api-videos', mode: 'log', clientId: QA.cms, client: 'cms@qa', issuer: QA_ISSUER, route: 'GET /api/me' });
 		assert.ok(!JSON.stringify(warns).includes(token.split('.')[2]), 'never the token');
+	});
+
+	it('a third-party or resource token (URL audience) is a 401 in every mode, off included (AUN-AGENTS)', async () => {
+		const urls = [
+			'https://mcp.qa.alummahnow.net/mcp',
+			'https://mcp.alummahnow.net/mcp',
+			'https://videos.api.qa.alummahnow.net',
+			'https://agent.example.com/oauth/client.json',
+		];
+		for (const mode of [undefined, 'log', 'enforce', 'off']) {
+			for (const aud of urls) assert.equal((await call(await sign(aud), { AUD_MODE: mode })).status, 401, `${aud} ${mode}`);
+		}
+		const logged = mismatches().map((w) => (w.fields as { client?: string }).client);
+		assert.ok(logged.includes('mcp-gateway') && logged.includes('url-audience'));
 	});
 
 	it('enforce mode: another client\'s token is a 401', async () => {

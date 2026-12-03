@@ -989,6 +989,7 @@ export class WebSocketDurableObject extends DurableObject {
       sid: typeof body.sid === 'string' ? body.sid : undefined,
       authTime: typeof body.authTime === 'number' ? body.authTime : undefined,
       iat: typeof body.iat === 'number' ? body.iat : undefined,
+      clientId: typeof body.clientId === 'string' && body.clientId ? body.clientId.slice(0, 512) : undefined,
     });
     if (!minted) {
       return Response.json({ error: 'Token already expired' }, { status: 400 });
@@ -1030,7 +1031,7 @@ export class WebSocketDurableObject extends DurableObject {
       claims = this.getTicketStore().redeem(ticket);
     }
     if (!claims?.sub || !Number.isFinite(claims.authExpiresAt)) return null;
-    if (await isTokenRevoked(env.TOKEN_REVOCATIONS, { userId: claims.sub, sid: claims.sid, authTime: claims.authTime, iat: claims.iat })) {
+    if (await isTokenRevoked(env.TOKEN_REVOCATIONS, { userId: claims.sub, sid: claims.sid, authTime: claims.authTime, iat: claims.iat, clientId: claims.clientId })) {
       logger.warn('WebSocket ticket rejected: sign-in revoked');
       return null;
     }
