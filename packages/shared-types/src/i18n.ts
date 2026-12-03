@@ -781,6 +781,7 @@ export interface AppTranslations {
     videoNotFound: string;
     videoNotFoundDescription: string;
     videoUnavailableTitle: string;
+    videoUnavailableDescription: string;
     processingTitle: string;
     processingDescription: string;
     processingProgress: string;
