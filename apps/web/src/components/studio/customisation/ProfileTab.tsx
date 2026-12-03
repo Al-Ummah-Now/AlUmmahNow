@@ -322,7 +322,8 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
         />
       </div>
 
-      <div className="mt-8 max-w-3xl space-y-8">
+      {/* Bottom padding: the last field scrolls clear of the sticky unsaved-changes bar */}
+      <div className="mt-8 max-w-3xl space-y-8 pb-24">
         <ChannelAboutInlineFields
           value={draft}
           onChange={update}

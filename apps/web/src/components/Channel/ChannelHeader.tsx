@@ -328,7 +328,7 @@ export function ChannelHeader({
             </div>
 
             {editing && handleCanEdit ? (
-              <div className="mb-1" dir="ltr">
+              <div className="mb-1">
                 <InlineEditField
                   as="p"
                   value={editing.handle}
@@ -337,6 +337,7 @@ export function ChannelHeader({
                   transform={(v) => v.replace(/\s/g, '')}
                   label={t.channel.handle}
                   editable={editMode}
+                  dir="ltr"
                   prefix="@"
                   maxLength={HANDLE_MAX_LENGTH + 1}
                   placeholder={t.channel.handlePlaceholder}
@@ -344,7 +345,6 @@ export function ChannelHeader({
                   status={editing.handleStatus}
                   invalid={editing.handleInvalid}
                   className="text-sm font-medium text-muted-foreground"
-                  wrapperClassName={cn(isRTL && 'justify-end')}
                   dirty={editing.dirty?.handle}
                   testId="channel-handle"
                   inputTestId="channel-handle-input"

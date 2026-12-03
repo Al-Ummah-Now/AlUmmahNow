@@ -70,6 +70,19 @@ export function useHandleAvailability(handle: string, currentHandle: string | un
   return status;
 }
 
+/** "@{handle} is available" with the handle isolated left-to-right, so the "@" stays on its side in Arabic */
+function HandleInText({ text, handle }: { text: string; handle: string }) {
+  const [before, after = ''] = text.split('@{handle}');
+  if (before === text) return <>{text.replace('{handle}', handle)}</>;
+  return (
+    <>
+      {before}
+      <bdi dir="ltr">@{handle}</bdi>
+      {after}
+    </>
+  );
+}
+
 export function HandleStatusText({ status, handle }: { status: HandleStatus; handle: string }) {
   const { t } = useLanguage();
   if (status.state === 'idle') return null;
@@ -86,7 +99,9 @@ export function HandleStatusText({ status, handle }: { status: HandleStatus; han
     <span data-testid="channel-handle-status" data-state={status.state}>
       {status.state === 'checking' && <span className="text-muted-foreground">{t.channel.handleChecking}</span>}
       {status.state === 'available' && (
-        <span className="text-[var(--inline-edit-success)]">{t.channel.handleAvailable.replace('{handle}', normalizeHandle(handle))}</span>
+        <span className="text-[var(--inline-edit-success)]">
+          <HandleInText text={t.channel.handleAvailable} handle={normalizeHandle(handle)} />
+        </span>
       )}
       {status.state === 'current' && <span className="text-muted-foreground">{t.channel.handleCurrent}</span>}
       {status.state === 'unavailable' && <span className="text-[var(--inline-edit-error)]">{problemText[status.reason]}</span>}

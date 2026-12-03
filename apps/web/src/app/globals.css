@@ -622,6 +622,40 @@ html [role=menu].aun-strip-menu.aun-strip-menu.aun-strip-menu[data-slot] {
   outline-color: var(--inline-edit-error);
 }
 
+/* One field: the outlined target is the box, with the input inside it. The theme's form-input rule
+   (theme/system.css and bridge.css: input:not(...) x4, !important) frames every input; this outranks it,
+   so the input has no border, background or focus ring of its own and the target shows focus */
+.inline-edit-target[data-editing='true'] :is(input, textarea).inline-edit-input.inline-edit-input.inline-edit-input {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: inherit !important;
+}
+
+.inline-edit-target[data-editing='true'] input.inline-edit-input.inline-edit-input.inline-edit-input {
+  min-height: 0;
+}
+
+.inline-edit-target[data-editing='true'] :is(input, textarea).inline-edit-input.inline-edit-input.inline-edit-input:is(:focus, :focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.inline-edit-target[data-editing='true']:focus-within {
+  outline-width: 2px;
+}
+
+/* Accent stripe on the inline-start edge of the unsaved-changes bar: a background, so the bar's rounded
+   corners clip it */
+.unsaved-bar[data-accent='true'] {
+  background-image: linear-gradient(to right, var(--inline-edit-ring) 4px, transparent 4px);
+}
+
+[dir='rtl'] .unsaved-bar[data-accent='true'] {
+  background-image: linear-gradient(to left, var(--inline-edit-ring) 4px, transparent 4px);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .inline-edit-target {
     transition: outline-color 0.15s ease, box-shadow 0.15s ease;

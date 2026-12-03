@@ -137,6 +137,9 @@ describe('ChannelHeader', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /^Edit Handle/i }));
     const input = screen.getByTestId('channel-handle-input');
+    // One left-to-right field with the "@" inline; the status below follows the page
+    expect(input.closest('[data-editing="true"]')).toHaveAttribute('dir', 'ltr');
+    expect(input).toHaveAttribute('dir', 'ltr');
     fireEvent.change(input, { target: { value: 'taken handle' } });
     expect(onHandleDraft).toHaveBeenLastCalledWith('takenhandle');
     expect(screen.getByText('This handle is taken')).toBeInTheDocument();
