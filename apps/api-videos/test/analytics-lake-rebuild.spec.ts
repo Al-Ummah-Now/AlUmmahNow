@@ -526,6 +526,47 @@ describe('analytics lake rebuild', () => {
 		}
 	});
 
+	it('compacts a healthy batch behind any number of marked files (a cursor across steps, exact marker lookups past the loaded page)', async () => {
+		const bucket = new Bucket();
+		const db = createSqliteD1();
+		const at = Date.parse('2026-12-03T09:05:00Z');
+		// 1,200 corrupt raw files already marked, at the front of the list; the first 300 also carry a
+		// marker of an older version, so one page of markers can't cover the first page of files
+		const marked: string[] = [];
+		for (let i = 0; i < 1200; i++) {
+			const key = `events/v1/dt=2026-12-03/hr=09/${String(at + i).padStart(13, '0')}-m${i}.ndjson.gz`;
+			await bucket.put(key, new TextEncoder().encode('not gzip'));
+			await bucket.put(corruptMarkerKey(key, bucket.etags.get(key)!), '{}');
+			if (i < 300) await bucket.put(corruptMarkerKey(key, 'e0old'), '{}');
+			marked.push(key);
+		}
+		const healthy = await batch(bucket, Date.parse('2026-12-03T10:05:00Z'), [view('h1', '2026-12-03'), view('h2', '2026-12-03')], 1);
+		const reads: string[] = [];
+		const get = bucket.get.bind(bucket);
+		bucket.get = async (key: string) => {
+			reads.push(key);
+			return get(key);
+		};
+		const summary = await runJob({ ANALYTICS_LAKE: bucket, NOTIFICATIONS_DB: db }, NOW);
+		assert.ok(!bucket.objects.has(healthy), 'the healthy batch is compacted');
+		assert.equal(summary.compactedObjects, 1);
+		assert.equal(summary.corruptFiles, 0);
+		assert.equal(summary.days.find((d: any) => d.day === '2026-12-03').events, 2);
+		assert.equal(await viewsOn(db, '2026-12-03'), 2);
+		assert.ok(marked.every((key) => bucket.objects.has(key)), 'marked files stay');
+		const readSet = new Set(reads);
+		assert.ok(marked.every((key) => !readSet.has(key)), 'and are never read');
+		assert.ok(reads.some((key) => key.startsWith(LAKE_CORRUPT_PREFIX)), 'files past the loaded markers are checked by their exact marker');
+
+		// One step at a time: a page of only marked files moves the cursor on and asks for another step
+		const first = await compactClosedHours(bucket, NOW);
+		assert.equal(first.objects, 0);
+		assert.equal(first.more, true);
+		assert.equal(first.after, marked[999]);
+		const second = await compactClosedHours(bucket, NOW, COMPACT_READS, first.after);
+		assert.deepEqual([second.more, second.after], [false, marked[1199]], 'the closed hours are exhausted');
+	});
+
 	it('never takes a short read for corruption, and leaves an object replaced since its read alone', async () => {
 		const bucket = new Bucket();
 		const at = Date.parse('2026-12-03T10:05:00Z');

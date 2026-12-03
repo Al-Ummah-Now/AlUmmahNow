@@ -245,6 +245,8 @@ export interface LakeRebuildParams {
 	phase?: 'compact' | 'aggregate' | 'publish' | 'retention' | 'reconcile';
 	compactedObjects?: number;
 	compactedParts?: number;
+	/** compact: the raw-list cursor (every raw key up to it is compacted, gone or marked) */
+	compactAfter?: string | null;
 	/** Unreadable raw lines this run found, and the raw files they were in (diagnostics in quarantine/v1/) */
 	rejectedLines?: number;
 	quarantined?: number;
@@ -441,7 +443,9 @@ async function quarantine(bucket: LakeBucket, key: string): Promise<boolean> {
  * create-only marker of its key and etag with its size and error class, no content. The object is
  * never deleted (R2 has no conditional delete, so a delete could remove a newer version under the
  * same key): every run skips it while its etag is marked, and a lifecycle rule removes it (raw
- * files and viewer pairs, which hold viewer hashes, after 5 days). True when the marker is new (a redelivery finds it written already).
+ * files and viewer pairs, which hold viewer hashes, after 5 days). Viewer pairs are removed sooner
+ * all the same: the purge of a final day deletes its whole prefix, marked files included. True
+ * when the marker is new (a redelivery finds it written already).
  */
 async function markCorrupt(bucket: LakeBucket, error: LakeCorruptObjectError): Promise<boolean> {
 	logger.warn('[Lake] Corrupt object marked', { key: error.key, size: error.size, error: error.kind });
@@ -490,6 +494,16 @@ export async function loadCorruptMarks(bucket: LakeBucket): Promise<Map<string, 
 	return marks;
 }
 
+/** Whether the exact marker of this version exists (one HEAD): for a key the loaded marker page can't vouch for. */
+async function hasMarker(bucket: LakeBucket, object: { key: string; etag?: string }): Promise<boolean> {
+	if (!object.etag) return false;
+	const key = corruptMarkerKey(object.key, object.etag);
+	if (bucket.head) return (await bucket.head(key)) !== null;
+	const found = await bucket.get(key);
+	await found?.body?.cancel().catch(() => undefined);
+	return found !== null;
+}
+
 /** Whether listed object `object` is a version already marked as corrupt. */
 const isMarked = (marks: Map<string, Set<string>>, object: { key: string; etag?: string }) => !!object.etag && !!marks.get(object.key)?.has(object.etag);
 
@@ -498,34 +512,61 @@ const isMarked = (marks: Map<string, Set<string>>, object: { key: string; etag?:
  * events held) into create-only compact parts (events without viewer keys by event-id shard,
  * viewer pairs by viewer shard), then deletes them. An object with unreadable lines gets its
  * diagnostic first; an object that can't be decoded is marked and left (see markCorrupt), and
- * marked versions are skipped. Returns what it did and whether raw objects of closed hours are left.
+ * marked versions are skipped.
+ *
+ * Marked objects are never deleted, so they stay at the front of the list: the run keeps a cursor
+ * (`after`, the last key everything up to which is done: compacted, gone or marked) and lists from
+ * there, so any number of marked objects never hides a healthy one behind them. Returns what it
+ * did, the new cursor, and whether raw objects of closed hours may be left (false only once the
+ * listing reached an open hour or its end with everything before it done). A file written while
+ * the run lists, under a key before its cursor, is compacted by the next run (each starts at the
+ * front).
  */
 export async function compactClosedHours(
 	bucket: LakeBucket,
 	now: number,
 	budget = COMPACT_READS,
-): Promise<{ objects: number; parts: number; rejected: number; quarantined: number; corrupt: number; more: boolean }> {
+	after: string | null = null,
+): Promise<{ objects: number; parts: number; rejected: number; quarantined: number; corrupt: number; more: boolean; after: string | null }> {
 	const closedBefore = Math.floor(now / HOUR_MS) * HOUR_MS;
-	const none = { objects: 0, parts: 0, rejected: 0, quarantined: 0, corrupt: 0, more: false };
-	// A full page: marked objects stay at the head of the list (never deleted) and are passed over
-	const page = await bucket.list({ prefix: LAKE_EVENTS_PREFIX, limit: 1000 });
+	const none = { objects: 0, parts: 0, rejected: 0, quarantined: 0, corrupt: 0, more: false, after };
+	const page = await bucket.list({ prefix: LAKE_EVENTS_PREFIX, limit: 1000, ...(after ? { startAfter: after } : {}) });
 	if (!page.objects.length) return none;
 	const { marks, covered } = await corruptMarks(bucket, page.objects[0]!.key, page.objects.at(-1)!.key);
+	/** Closed-hour keys looked at, in key order, and whether they are passed over (marked, or not a raw file name) */
+	const examined: Array<{ key: string; skip: boolean }> = [];
 	const take: string[] = [];
-	let more = false;
+	/** The closed hours end inside this page */
+	let exhausted = !page.truncated;
 	for (const object of page.objects) {
 		const hour = arrivalHourOfKey(object.key);
-		if (hour === null || hour >= closedBefore) break; // keys sort by arrival: the rest are open
-		if (object.key > covered || take.length >= budget) {
-			more = true;
+		if (hour !== null && hour >= closedBefore) {
+			exhausted = true; // keys sort by arrival: the rest are open
 			break;
 		}
-		if (isMarked(marks, object)) continue;
+		const marked = hour === null || (object.key <= covered ? isMarked(marks, object) : await hasMarker(bucket, object));
+		if (marked) {
+			examined.push({ key: object.key, skip: true });
+			continue;
+		}
+		if (take.length >= budget) {
+			exhausted = false;
+			break;
+		}
 		take.push(object.key);
+		examined.push({ key: object.key, skip: false });
 	}
-	// A page of only marked objects does not ask for another delivery (it would list the same page)
-	if (!take.length) return none;
-	if (take.length === page.objects.filter((o) => !isMarked(marks, o)).length && page.truncated) more = true;
+	/** Taken keys this delivery finished: compacted and deleted, gone already, or marked */
+	const handled = new Set<string>();
+	const cursorOf = () => {
+		let cursor = after;
+		for (const e of examined) {
+			if (!e.skip && !handled.has(e.key)) break;
+			cursor = e.key;
+		}
+		return cursor;
+	};
+	if (!take.length) return { ...none, after: cursorOf(), more: !exhausted };
 
 	if (!(await bucket.get(LAKE_STARTED_KEY))) {
 		await bucket.put(LAKE_STARTED_KEY, new Date(arrivalHourOfKey(take[0]!)!).toISOString(), {
@@ -554,10 +595,7 @@ export async function compactClosedHours(
 			groups.set(prefix, list);
 		};
 		for (const key of keys) {
-			if (held >= COMPACT_LINES) {
-				more = true; // the rest of this hour (and later hours) wait for the next delivery
-				break;
-			}
+			if (held >= COMPACT_LINES) break; // the rest wait for the next delivery (not handled: the cursor stops before them)
 			let object: Awaited<ReturnType<typeof readLakeObject>>;
 			try {
 				object = await readLakeObject(bucket, key);
@@ -565,9 +603,13 @@ export async function compactClosedHours(
 				// Bytes that never decode: marked and left (an R2 read error or a short read is thrown, and retried)
 				if (!(error instanceof LakeCorruptObjectError)) throw error;
 				if (await markCorrupt(bucket, error)) corrupt++;
+				handled.add(key);
 				continue;
 			}
-			if (!object) continue; // another delivery compacted it already
+			if (!object) {
+				handled.add(key); // another delivery compacted it already
+				continue;
+			}
 			objects++;
 			read.push(key);
 			held += object.events.length;
@@ -602,13 +644,12 @@ export async function compactClosedHours(
 			}
 			groups.clear();
 			await deleteKeys(bucket, read);
+			for (const key of read) handled.add(key);
 		}
-		if (held >= COMPACT_LINES) {
-			more = true;
-			break;
-		}
+		if (held >= COMPACT_LINES) break;
 	}
-	return { objects, parts, rejected, quarantined, corrupt, more };
+	const cursor = cursorOf();
+	return { objects, parts, rejected, quarantined, corrupt, more: !exhausted || examined.some((e) => !e.skip && !handled.has(e.key)), after: cursor };
 }
 
 // ---------------------------------------------------------------------------
@@ -1548,8 +1589,9 @@ export async function runLakeRebuildJob(env: LakeRebuildEnv, job: AdminJob, wall
 
 	switch (params.phase ?? 'compact') {
 		case 'compact': {
-			const step = await compactClosedHours(bucket, now);
+			const step = await compactClosedHours(bucket, now, COMPACT_READS, params.compactAfter ?? null);
 			const patch: LakeRebuildParams = {
+				compactAfter: step.after,
 				compactedObjects: (params.compactedObjects ?? 0) + step.objects,
 				compactedParts: (params.compactedParts ?? 0) + step.parts,
 				rejectedLines: (params.rejectedLines ?? 0) + step.rejected,
@@ -1664,7 +1706,9 @@ export async function runLakeRebuildJob(env: LakeRebuildEnv, job: AdminJob, wall
 					return advance(step.progress, pub.plan, pub.published);
 				}
 				case 'purge': {
-					// The day's viewer counts are final: no viewer hash of it stays in the lake
+					// The day's viewer counts are final: no viewer hash of it stays in the lake. The whole prefix
+					// goes, marked corrupt pair files included: corrupt handling leaves an object in place, but
+					// the privacy purge still removes it (their markers stay, harmless, until the 395-day rule).
 					const purge = await deletePrefix(bucket, `${LAKE_VIEWERS_PREFIX}day=${day}/`, PURGE_LISTS);
 					const progress = { ...pub, purged: pub.purged + purge.deleted };
 					if (purge.more) return next({ publish: progress }, `Deleting the viewer pairs of ${day} (${progress.purged} files)`);

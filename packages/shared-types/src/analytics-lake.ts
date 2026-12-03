@@ -148,6 +148,8 @@ export interface LakeBucket {
 		},
 	): Promise<unknown>;
 	get(key: string): Promise<LakeObjectBody | null>;
+	/** R2's head (metadata only); optional so plain mocks can do without it (get is used then) */
+	head?(key: string): Promise<{ etag?: string; size?: number } | null>;
 	list(options?: { prefix?: string; cursor?: string; startAfter?: string; limit?: number; delimiter?: string }): Promise<{
 		objects: LakeListed[];
 		truncated: boolean;
