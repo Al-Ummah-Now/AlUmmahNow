@@ -328,7 +328,9 @@ export function ChannelHeader({
             </div>
 
             {editing && handleCanEdit ? (
-              <div className="mb-1">
+              // Spaced like the other fields (their outlines sit 4px outside each box), and ended at the
+              // content padding; channel-handle-field keeps the tabs above it in view when it takes focus
+              <div className="channel-handle-field mt-3 mb-2 pe-2">
                 <InlineEditField
                   as="p"
                   value={editing.handle}
