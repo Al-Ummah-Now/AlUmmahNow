@@ -473,16 +473,18 @@ function cfTokenId(token: string): string | null {
  */
 async function cloudflareApi(request: Request, url: URL): Promise<Response> {
   const ok = (result: unknown) => json({ success: true, errors: [], messages: [], result });
-  // An account's media is gone only once the CDN was told (api-videos lib/privacy/erase-media.ts): the stack caches nothing
-  if (request.method === 'POST' && /^\/client\/v4\/zones\/[^/]+\/purge_cache$/.test(url.pathname)) return ok({ id: 'fake-purge' });
-  // Analytics Engine SQL uses the shared local media token.
+  const authorization = request.headers.get('authorization') ?? '';
+  // Analytics Engine SQL takes the shared local media token, or a Platform settings replacement that has account analytics.
   if (/^(\/client\/v4)?\/accounts\/[^/]+\/analytics_engine\/sql$/.test(url.pathname) && request.method === 'POST') {
-    if (request.headers.get('authorization') !== `Bearer ${LOCAL_SECRETS['media-cdn-api-token']}`) {
+    const replaced = authorization.startsWith(`Bearer ${FAKE_CF_TOKEN_PREFIX}`) && !/-(noacct|expired)/.test(authorization);
+    if (authorization !== `Bearer ${LOCAL_SECRETS['media-cdn-api-token']}` && !replaced) {
       return json({ success: false, errors: [{ code: 10000, message: 'Authentication error' }], messages: [], result: null }, 401);
     }
     return analyticsEngineSql();
   }
-  if (!(request.headers.get('authorization') ?? '').startsWith(`Bearer ${FAKE_CF_TOKEN_PREFIX}`)) {
+  if (!authorization.startsWith(`Bearer ${FAKE_CF_TOKEN_PREFIX}`)) {
+    // The stack caches nothing, so media erasure can purge with its default stack token.
+    if (request.method === 'POST' && /^\/client\/v4\/zones\/[^/]+\/purge_cache$/.test(url.pathname)) return ok({ id: 'fake-purge' });
     return json({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] }, 403);
   }
   const path = url.pathname.replace(/^\/client\/v4/, '');
