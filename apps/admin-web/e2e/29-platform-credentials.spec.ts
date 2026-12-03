@@ -81,8 +81,13 @@ test.describe('platform credentials', () => {
       await expect(item).toBeVisible();
 
       // A value that is not a token is refused before anything is sent
-      await item.getByTestId('credential-cloudflare-media-replace').click();
+      const edit = item.getByTestId('credential-cloudflare-media-replace');
       const input = item.getByTestId('credential-cloudflare-media-input');
+      await edit.click();
+      await expect(input).toBeFocused();
+      await item.getByTestId('credential-cloudflare-media-cancel').click();
+      await expect(input).toHaveCount(0);
+      await edit.click();
       await expect(input).toHaveAttribute('type', 'password');
       await input.fill('not a token');
       await item.getByTestId('credential-cloudflare-media-save').click();
