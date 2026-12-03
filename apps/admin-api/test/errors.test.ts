@@ -479,6 +479,46 @@ describe('needs-action items', () => {
     assert.equal(await watermark(), undefined);
   });
 
+  it('counts each receipt once: a report sent again, or repeated inside a later one, adds nothing twice', async () => {
+    const key = 'analytics-lake-rejected';
+    const r = (id: string, count: number) => ({ id: id.repeat(16).slice(0, 32), count });
+    const report = (receipts: unknown) => action(key, { source: 'admin-job', title: 'Analytics lake lines could not be counted', receipts });
+    const item = async () => ({ ...(await db.prepare('SELECT status, occurrences FROM error_actions WHERE item_key = ?').bind(key).first<{ status: string; occurrences: number }>())! });
+    const groupOccurrences = async () => (await db.prepare("SELECT occurrences FROM error_groups WHERE id = (SELECT group_id FROM error_actions WHERE item_key = ?)").bind(key).first<{ occurrences: number }>())!.occurrences;
+    // Run A's report is accepted; A stops before deleting its receipt; the same report is delivered again
+    await ingestErrorEvents(db, [report([r('a', 2)])], ctx());
+    assert.deepEqual(await item(), { status: 'open', occurrences: 2 });
+    const again = await ingestErrorEvents(db, [report([r('a', 2)])], ctx());
+    assert.equal(again.accepted, 0, 'nothing new: the event is dropped whole');
+    assert.deepEqual(await item(), { status: 'open', occurrences: 2 });
+    assert.equal(await groupOccurrences(), 2);
+    // Run B sends A's receipt again with its own: only B's lines are added
+    await ingestErrorEvents(db, [report([r('a', 2), r('b', 3)])], ctx());
+    assert.deepEqual(await item(), { status: 'open', occurrences: 5 });
+    assert.equal(await groupOccurrences(), 5);
+    // An applied receipt never reopens a resolved item; a new one does
+    await resolveActionItems(db, 'production', [key], NOW);
+    await ingestErrorEvents(db, [report([r('b', 3)])], ctx());
+    assert.deepEqual(await item(), { status: 'resolved', occurrences: 5 });
+    await ingestErrorEvents(db, [report([r('b', 3), r('c', 1)])], ctx());
+    assert.deepEqual(await item(), { status: 'open', occurrences: 6 });
+    // Invalid receipts are dropped by the scrub; a report with none left counts nothing
+    assert.deepEqual(report([{ id: 'NOT HEX', count: 1 }, { id: 'ab'.repeat(8), count: 0 }, r('d', 1), r('d', 1)]).action?.receipts, [r('d', 1)]);
+    await ingestErrorEvents(db, [report([{ id: 'NOT HEX', count: 1 }])], ctx());
+    assert.deepEqual(await item(), { status: 'open', occurrences: 6 });
+    // Receipts are pruned after 35 days (past the 30 days a sender keeps one)
+    const receipts = async () => (await db.prepare('SELECT COUNT(*) AS n FROM error_action_receipts').first<{ n: number }>())!.n;
+    assert.equal(await receipts(), 3);
+    await pruneErrorData(db, new Date(NOW.getTime() + 31 * 86400_000));
+    assert.equal(await receipts(), 3);
+    await pruneErrorData(db, new Date(NOW.getTime() + 36 * 86400_000));
+    assert.equal(await receipts(), 0);
+    // Lookups on the primary key, the prune on its index: never a scan
+    const plan = async (sql: string) => (await db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all<{ detail: string }>()).results.map((r) => r.detail).join(' | ');
+    assert.match(await plan("SELECT 1 FROM error_action_receipts r WHERE r.environment = 'p' AND r.item_key = 'k' AND r.receipt = 'x'"), /USING PRIMARY KEY/);
+    assert.match(await plan("DELETE FROM error_action_receipts WHERE created_at < 'x'"), /USING (COVERING )?INDEX idx_error_action_receipts_created/);
+  });
+
   it('records retry attempts and dismissals in the item and the activity log', async () => {
     await ingestErrorEvents(db, [action('dlq:m1')], ctx());
     const gid = (await listErrorGroups(db, { limit: 1, offset: 0 })).groups[0].id;
