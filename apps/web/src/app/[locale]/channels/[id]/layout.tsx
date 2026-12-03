@@ -21,7 +21,8 @@ interface ChannelLayoutProps {
 /** Canonical link points at /{locale}/@{handle} when the channel has a handle. */
 export async function generateMetadata({ params }: Pick<ChannelLayoutProps, 'params'>): Promise<Metadata> {
   const { locale, id } = await params;
-  const channel = isLocaleSupported(locale) && isValidContentId(id) ? await loadChannelById(id) : null;
+  if (!isValidContentId(id)) notFound();
+  const channel = isLocaleSupported(locale) ? await loadChannelById(id) : null;
   // The layout answers 404 (or the Worker 410): the error page's title and robots
   if (!channel) return notFoundMetadata();
   return buildChannelMetadata(channel, locale);
