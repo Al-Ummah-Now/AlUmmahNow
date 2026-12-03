@@ -42,11 +42,17 @@ function app(env: Record<string, unknown>) {
   });
   a.route('/api/vitals', vitalsRouter as never);
   a.route('/api/abuse', abuseRouter as never);
-  return (path: string) => a.request(path, {}, env);
+  return async (path: string) => {
+    const jobs: Promise<unknown>[] = [];
+    const response = await a.request(path, {}, env, {
+      waitUntil: (job: Promise<unknown>) => { jobs.push(job); },
+      passThroughOnException: () => {},
+      props: {},
+    });
+    await Promise.all(jobs);
+    return response;
+  };
 }
-
-/** Lets the deferred Errors page writes (waitUntil is unavailable in a.request) finish */
-const settle = () => new Promise((r) => setTimeout(r, 10));
 
 describe('Analytics Engine client (lib/analytics-engine.ts)', () => {
   it('classifies Cloudflare answers', () => {
@@ -125,7 +131,6 @@ describe('Web vitals and Abuse panels on a refused token', () => {
       assert.match(body.ref, /\S{6,}/);
       // The detail query is not sent after the overall one was refused
       assert.equal(calls, 1);
-      await settle();
       const events = q.sent.flatMap((m) => m.events ?? []);
       assert.equal(events.length, 1);
       const [event] = events;
@@ -143,7 +148,6 @@ describe('Web vitals and Abuse panels on a refused token', () => {
       const abuse = await app({ CF_ANALYTICS_TOKEN: 't', CLOUDFLARE_ACCOUNT_ID: 'acc', ERRORS_QUEUE: q.queue })('/api/abuse/summary?env=qa');
       assert.equal(abuse.status, 503);
       assert.equal(((await abuse.json()) as { reason: string }).reason, 'auth');
-      await settle();
       assert.equal(q.sent.flatMap((m) => m.events ?? []).at(-1)?.action?.key, analyticsItemKey('abuse'));
     } finally {
       restore();
@@ -173,7 +177,6 @@ describe('Web vitals and Abuse panels on a refused token', () => {
       assert.deepEqual(result.overall, {});
       assert.deepEqual(result.rows, []);
       assert.equal(result.days, 28);
-      await settle();
       assert.deepEqual(q.sent.flatMap((m) => m.resolved ?? []), [analyticsItemKey('vitals')]);
       assert.equal(q.sent.flatMap((m) => m.events ?? []).length, 0);
     } finally {

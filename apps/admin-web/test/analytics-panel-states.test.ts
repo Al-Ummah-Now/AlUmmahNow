@@ -88,7 +88,7 @@ describe('panel state copy', () => {
     );
     assert.match(html, /role="alert"/);
     assert.match(html, /data-reason="auth"/);
-    assert.match(html, /href="\/web-vitals\?env=production&amp;days=7&amp;locale=all"/);
+    assert.match(html, /href="\/analytics\/web-vitals\?env=production&amp;days=7&amp;locale=all"/);
     assert.match(html, /href="\/errors\?q=ERR-AB12-CD34"/);
     assert.match(html, /<code dir="ltr"[^>]*>ERR-AB12-CD34<\/code>/);
     assert.doesNotMatch(html, /غير مُعدّة/);
