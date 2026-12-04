@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ChevronDown, Download, Plus, Trash2 } from 'lucide-react';
-import { formatBytes, formatInteger, STUDIO_AR, STUDIO_EN, studioTitleLines, type StudioTranslations } from '@al-ummah/shared-types';
+import { formatBytes, formatInteger, joinMeta, STUDIO_AR, STUDIO_EN, studioTitleLines, type StudioTranslations } from '@al-ummah/shared-types';
 import { StudioTitleOverlay } from '@/components/studio/overlay/StudioTitleOverlay';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -279,11 +279,10 @@ export function BrandStudio({ channelId }: { channelId: string }) {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1">
                 <h2 id="studio-shared-assets" className="text-base font-semibold">{copy.assets}</h2>
-                <p className="text-sm text-muted-foreground">{copy.quota
-                  .replace('{count}', formatInteger(lang, library.assets.length))
-                  .replace('{max}', formatInteger(lang, library.limits.maxAssets))
-                  .replace('{used}', formatBytes(lang, library.bytes))
-                  .replace('{total}', formatBytes(lang, library.limits.maxTotalBytes))}</p>
+                <p className="text-sm text-muted-foreground">{joinMeta(lang, [
+                  copy.quotaFiles.replace('{count}', formatInteger(lang, library.assets.length)).replace('{max}', formatInteger(lang, library.limits.maxAssets)),
+                  copy.quotaSize.replace('{used}', formatBytes(lang, library.bytes)).replace('{total}', formatBytes(lang, library.limits.maxTotalBytes)),
+                ])}</p>
               </div>
               {library.canEdit && (
                 <label className={cn(buttonVariants({ variant: 'outline' }), 'cursor-pointer focus-within:ring-2 focus-within:ring-ring', busy && 'pointer-events-none opacity-60')}>
@@ -304,14 +303,14 @@ export function BrandStudio({ channelId }: { channelId: string }) {
                 </label>
               )}
             </div>
-            {library.canEdit && <p className="text-sm text-muted-foreground">{copy.formats.replace('{size}', formatBytes(lang, library.limits.maxAssetBytes))}</p>}
+            {library.canEdit && <p className="text-sm text-muted-foreground">{joinMeta(lang, [copy.formats, copy.fileLimit.replace('{size}', formatBytes(lang, library.limits.maxAssetBytes))])}</p>}
             {library.assets.length === 0 ? <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">{copy.empty}</p> : (
               <ul className="divide-y divide-border rounded-lg border border-border">
                 {library.assets.map((asset) => (
                   <li key={asset.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                     <div className="min-w-0">
                       <bdi className="text-sm font-medium [overflow-wrap:anywhere]">{asset.name}</bdi>
-                      <p className="text-xs text-muted-foreground">{copy[asset.kind]} · {formatBytes(lang, asset.bytes)}</p>
+                      <p className="text-xs text-muted-foreground">{joinMeta(lang, [copy[asset.kind], formatBytes(lang, asset.bytes)])}</p>
                     </div>
                     <div className="flex flex-wrap gap-1">
                       <Button variant="ghost" size="sm" disabled={busy} onClick={() => download(asset)}><Download aria-hidden="true" className="size-4" />{copy.download}</Button>

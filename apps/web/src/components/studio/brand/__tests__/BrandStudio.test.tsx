@@ -47,6 +47,7 @@ it('saves the edited colors and video references in the active channel', async (
   const primary = await screen.findByLabelText('Primary');
   fireEvent.change(primary, { target: { value: '#887766' } });
   expect(screen.getByLabelText('Intro')).toHaveValue('clip');
+  expect(screen.getByText(/^Video • /)).toBeVisible();
   expect(screen.getByLabelText('Logo').querySelector('option[value="clip"]')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Save brand kit' }));
   await waitFor(() => expect(saveBrandKit).toHaveBeenCalledWith('active', expect.objectContaining({
@@ -65,6 +66,8 @@ it('shows the owner’s kit and shared files in Arabic with team access', async 
   expect(screen.getByTestId('studio-brand')).toHaveAttribute('dir', 'rtl');
   expect(await screen.findByDisplayValue('مثال')).toBeDisabled();
   expect(screen.getByText('Opening', { selector: 'bdi' })).toBeVisible();
+  expect(screen.getByText(/^مرئي، /)).toBeVisible();
+  expect(screen.getByText(/من أصل .* ملفًا، /)).toBeVisible();
   expect(screen.queryByRole('button', { name: 'حفظ هوية العلامة' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'إزالة' })).toBeNull();
   expect(screen.queryByLabelText('إضافة ملف')).toBeNull();
