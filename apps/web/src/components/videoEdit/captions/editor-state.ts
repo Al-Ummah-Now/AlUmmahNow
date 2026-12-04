@@ -3,7 +3,7 @@
  * Quran spans are references: text edits never touch them, and "Not Quran" turns a span back
  * into what was heard, as ordinary speech.
  */
-import { acceptConfidentSuggestions, numberFormat, rejectQuranSegment, type CaptionCue, type CaptionSegment, type FormatLocale } from '@al-ummah/shared-types';
+import { acceptConfidentSuggestions, formatMediaTimecode, rejectQuranSegment, type CaptionCue, type CaptionSegment, type FormatLocale } from '@al-ummah/shared-types';
 
 export const NUDGE_MS = 100;
 const MIN_CUE_MS = 100;
@@ -187,15 +187,7 @@ export const acceptAllConfident = (cues: CaptionCue[]) => acceptConfidentSuggest
  * player's clock (#1541) it reads left to right in Arabic too, so it is shown in a `dir="ltr"` box.
  */
 export function formatCueTime(ms: number, locale: FormatLocale = 'en'): string {
-  const h = Math.floor(ms / 3_600_000);
-  const m = Math.floor((ms % 3_600_000) / 60_000);
-  const s = Math.floor((ms % 60_000) / 1000);
-  const tenth = Math.floor((ms % 1000) / 100);
-  const two = numberFormat(locale, { minimumIntegerDigits: 2, useGrouping: false });
-  const one = numberFormat(locale, { useGrouping: false });
-  const decimal = locale === 'ar' ? '٫' : '.';
-  const tail = `${two.format(m)}:${two.format(s)}${decimal}${one.format(tenth)}`;
-  return h ? `${one.format(h)}:${tail}` : tail;
+  return formatMediaTimecode(locale, ms);
 }
 
 /** What a creator types in "Different reference": `3:166` or `3:166-167`, Arabic digits too. */

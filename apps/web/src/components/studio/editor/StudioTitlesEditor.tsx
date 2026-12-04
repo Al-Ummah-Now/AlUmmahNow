@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  applyTitleEdit, studioDuration, studioTitleLines, visibleStudioTitles, type StudioEdl, type StudioTitle,
+  applyTitleEdit, formatMediaTimecode, studioDuration, studioTitleLines, visibleStudioTitles, type StudioEdl, type StudioTitle,
 } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
 import { CustomVideoPlayer, type CustomVideoPlayerProps } from '@/components/VideoPlayer';
@@ -289,7 +289,7 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
                   <li key={title.id}>
                     <Button variant={draft?.id === title.id ? 'secondary' : 'ghost'} className="w-full justify-between" disabled={busy || formDirty} onClick={() => { setDraft(titleDraft(title)); seek(title.startMs); }}>
                       <bdi className="truncate">{title.text[lang] || studioTitleLines(title.text)[0]?.[1]}</bdi>
-                      <bdi>{new Intl.NumberFormat(lang, { maximumFractionDigits: 2 }).format(title.startMs / 1000)}</bdi>
+                      <bdi dir="ltr">{formatMediaTimecode(lang, title.startMs)}</bdi>
                     </Button>
                   </li>
                 ))}

@@ -360,6 +360,19 @@ export function formatClock(locale: FormatLocale, seconds: number): string {
   return h > 0 ? `${plain.format(h)}:${two.format(m)}:${two.format(s)}` : `${plain.format(m)}:${two.format(s)}`;
 }
 
+/** Millisecond media timecode with tenths. Keep its display left to right in every locale. */
+export function formatMediaTimecode(locale: FormatLocale, ms: number): string {
+  const hours = Math.floor(ms / 3_600_000);
+  const minutes = Math.floor((ms % 3_600_000) / 60_000);
+  const seconds = Math.floor((ms % 60_000) / 1000);
+  const tenths = Math.floor((ms % 1000) / 100);
+  const two = numberFormat(locale, { minimumIntegerDigits: 2, useGrouping: false });
+  const one = numberFormat(locale, { useGrouping: false });
+  const decimal = locale === 'ar' ? '٫' : '.';
+  const tail = `${two.format(minutes)}:${two.format(seconds)}${decimal}${one.format(tenths)}`;
+  return hours ? `${one.format(hours)}:${tail}` : tail;
+}
+
 /**
  * A length in words, largest units first ("1 hr 5 min" / «١ س ٥ د»). `units` picks how many
  * non-zero parts show (default 2); under a second shows "0 sec".
