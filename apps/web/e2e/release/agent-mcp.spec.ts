@@ -13,13 +13,17 @@
  *      within the revocation bound, and the refresh token no longer works.
  *
  * While the site's `agentAccess` switch is off (super admin only, Admin → Features), step 3 checks
- * the videos API's gate answer instead (404 feature_off): the exchanged token still reached it. The
- * override is cleared and the account erased afterwards. Deployed only: it needs the real gateway.
+ * the videos API's gate answer instead (404 feature_off): the exchanged token still reached it. A
+ * manual QA run (release-e2e.yml dispatched with env qa) is given the seeded QA super admin
+ * (E2E_SUPERADMIN_EMAIL / E2E_SUPERADMIN_PASSWORD): it turns the switch on for the run, so step 3
+ * gets the full answer and a second read-only tool (`aun_list_channels`) runs, then puts the switch
+ * back as it was. The override is cleared and the account erased afterwards. Deployed only: it
+ * needs the real gateway.
  */
 import { createHash, randomBytes } from 'crypto';
 import { createServer } from 'http';
 import type { AddressInfo } from 'net';
-import { expect, type Page } from '@playwright/test';
+import { chromium, expect, type Page } from '@playwright/test';
 import { test } from './builders';
 import { workerAdminPage } from './admin-session';
 import { releaseEnv, target } from './targets';
@@ -67,6 +71,42 @@ async function adminToken(page: Page): Promise<string> {
   const parsed = JSON.parse(raw) as { accessToken?: string };
   expect(parsed.accessToken, 'the admin session carries an access token').toBeTruthy();
   return parsed.accessToken as string;
+}
+
+interface FeatureRow {
+  key: string;
+  enabled: boolean;
+  effective: boolean;
+  version: number;
+}
+
+async function agentSwitch(token: string): Promise<FeatureRow | undefined> {
+  const res = await adminApi(token, '/api/features');
+  expect(res.status, 'GET /api/features').toBe(200);
+  const body = (await res.json()) as { result?: { items?: FeatureRow[] } };
+  return body.result?.items?.find((f) => f.key === 'agentAccess');
+}
+
+/**
+ * The seeded super admin's access token (manual QA runs only, see the header), from a browser of
+ * its own that is never traced: it types the password. Never signs the account out anywhere.
+ */
+async function superAdminSession(): Promise<{ token: string; close: () => Promise<void> } | null> {
+  const email = process.env.E2E_SUPERADMIN_EMAIL;
+  const password = process.env.E2E_SUPERADMIN_PASSWORD;
+  if (!email || !password) return null;
+  const browser = await chromium.launch();
+  try {
+    const page = await (await browser.newContext()).newPage();
+    await page.goto(`${target().adminWeb}/login`);
+    await expect(page).toHaveURL(new RegExp(`^${target().auth}`), { timeout: 30_000 });
+    await submitPasswordSignIn(page, email, password);
+    await expect(page, 'the super admin reaches the admin dashboard').toHaveURL(`${target().adminWeb}/dashboard`, { timeout: 30_000 });
+    return { token: await adminToken(page), close: () => browser.close() };
+  } catch (error) {
+    await browser.close().catch(() => undefined);
+    throw error;
+  }
 }
 
 async function adminApi(token: string, path: string, init: RequestInit = {}): Promise<Response> {
@@ -199,9 +239,32 @@ test.describe('Release: agent connects through the MCP gateway', () => {
     const admin = await workerAdminPage();
     const token = await adminToken(admin);
 
-    const features = (await (await adminApi(token, '/api/features')).json()) as { result?: { items?: { key: string; effective: boolean }[] } };
-    const switchOn = features.result?.items?.find((f) => f.key === 'agentAccess')?.effective === true;
-    const path = switchOn ? 'on: the full call' : 'off: the call stops at the videos API gate (feature_off)';
+    let switchOn = (await agentSwitch(token))?.effective === true;
+    // A manual QA run with the seeded super admin turns the switch on for this run, then back as it was
+    const superAdmin = switchOn ? null : await superAdminSession();
+    if (superAdmin) {
+      ownData.onCleanup('super admin session', () => superAdmin.close());
+      const before = await agentSwitch(superAdmin.token);
+      expect(before, 'the agentAccess switch is listed').toBeTruthy();
+      const on = await adminApi(superAdmin.token, '/api/features/agentAccess', {
+        method: 'PUT',
+        body: JSON.stringify({ enabled: true, expectedVersion: before!.version, reason: 'Release E2E: agent connects through the MCP gateway' }),
+      });
+      expect(on.status, `turning agentAccess on: ${await on.clone().text()}`).toBe(200);
+      ownData.onCleanup('agentAccess switch back as it was', async () => {
+        const now = await agentSwitch(superAdmin.token);
+        if (!now || now.enabled === before!.enabled) return;
+        const back = await adminApi(superAdmin.token, '/api/features/agentAccess', {
+          method: 'PUT',
+          body: JSON.stringify({ enabled: before!.enabled, expectedVersion: now.version, reason: 'Release E2E: back as it was' }),
+        });
+        expect(back.status, `agentAccess back to ${before!.enabled}: ${await back.clone().text()}`).toBe(200);
+        console.log(`[agent-mcp] ${releaseEnv()}: agentAccess switch back to ${before!.enabled ? 'on' : 'off'}`);
+      });
+      await expect.poll(async () => (await agentSwitch(superAdmin.token))?.effective, { message: 'agentAccess is in effect', timeout: 30_000 }).toBe(true);
+      switchOn = true;
+    }
+    const path = switchOn ? `on${superAdmin ? ' (turned on for this run by the QA super admin)' : ''}: the full call` : 'off: the call stops at the videos API gate (feature_off)';
     test.info().annotations.push({ type: 'agentAccess', description: path });
     // In the run log too, so a report can say which path ran
     console.log(`[agent-mcp] ${releaseEnv()}: agentAccess switch ${path}`);
@@ -218,8 +281,20 @@ test.describe('Release: agent connects through the MCP gateway', () => {
 
     const tokens = await agentSignIn(page, user);
 
-    // The gateway exchanges the token at Auth and calls the videos API as the person
-    const first = await callTool(tokens.access_token, 'aun_whoami');
+    // The gateway exchanges the token at Auth and calls the videos API as the person. Right after the
+    // switch is turned on, the videos API may still read it as off for a few seconds (its cache)
+    let first = await callTool(tokens.access_token, 'aun_whoami');
+    if (superAdmin) {
+      await expect
+        .poll(
+          async () => {
+            first = await callTool(tokens.access_token, 'aun_whoami');
+            return first.body.result?.structuredContent?.error?.code ?? 'answered';
+          },
+          { message: 'the videos API sees agentAccess on', timeout: 90_000, intervals: [5_000] },
+        )
+        .not.toBe('feature_off');
+    }
     const detail = JSON.stringify(first.body.result?.structuredContent ?? first.body.error ?? {}).slice(0, 300);
     expect(first.status, `the gateway answers the call: ${detail}`).toBe(200);
     if (switchOn) {
@@ -227,6 +302,13 @@ test.describe('Release: agent connects through the MCP gateway', () => {
       expect(first.body.result?.structuredContent?.user?.id, 'acting for the run account').toBe(user.userId);
       expect(first.body.result?.structuredContent?.app?.clientId, 'as the app that signed in').toBe(CLIENT_ID);
       expect(Array.isArray(first.body.result?.structuredContent?.channels), 'the channels came from the videos API (the exchange worked)').toBe(true);
+      // A second read-only tool through the same token
+      const channels = await callTool(tokens.access_token, 'aun_list_channels');
+      const channelsDetail = JSON.stringify(channels.body.result?.structuredContent ?? channels.body.error ?? {}).slice(0, 300);
+      expect(channels.status, `aun_list_channels: ${channelsDetail}`).toBe(200);
+      expect(channels.body.result?.isError, `aun_list_channels answered with an error: ${channelsDetail}`).toBe(false);
+      expect(channels.body.result?.structuredContent?.channels, 'aun_list_channels lists the account\'s channels').toBeDefined();
+      console.log(`[agent-mcp] ${releaseEnv()}: aun_whoami and aun_list_channels answered for the run account`);
     } else {
       // The exchanged token reached the videos API, whose agent gate refuses while the site switch is off.
       // A failed exchange would be 401 unauthorized or service_unavailable instead.
