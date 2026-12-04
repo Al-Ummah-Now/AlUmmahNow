@@ -15,7 +15,7 @@ import { logger } from '../../lib/logger';
 const ID = z.object({ videoId: RecordId });
 const EXPORT = ID.extend({ exportId: z.uuid() });
 const state = z.object({
-	project: studioEdlSchema, revision: z.uuid().nullable(), captionTimingReview: z.boolean().optional(), sourceReplaced: z.boolean().optional(),
+	project: studioEdlSchema, revision: z.uuid().nullable(), captionTimingReview: z.boolean().optional(), activeExportId: z.uuid().optional(),
 });
 const out = z.object({ exportId: z.uuid(), status: z.enum(['queued', 'ready', 'failed']) });
 const bodyJson = <S extends z.ZodType>(schema: S) => ({ content: { 'application/json': { schema } } });
@@ -207,20 +207,26 @@ export class StudioOriginalPreview extends AuthenticatedRoute {
 				'Content-Type': 'video/mp4', 'Cache-Control': 'private, no-store',
 				'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'bytes',
 			});
-			const object = await bucket.get(key, range ? { range: new Headers({ Range: range }) } : undefined);
-			if (!object) throw new StudioProjectError(404, 'video_not_found');
 			if (range) {
-				const part = object.range as { offset?: number; length?: number; suffix?: number } | undefined;
-				if (!part) {
+				const object = await bucket.head(key);
+				if (!object) throw new StudioProjectError(404, 'video_not_found');
+				const bytes = /^bytes=(\d+)-(\d*)$/.exec(range);
+				const suffix = /^bytes=-(\d+)$/.exec(range);
+				const start = bytes ? Number(bytes[1]) : suffix ? Math.max(0, object.size - Number(suffix[1])) : object.size;
+				const end = bytes?.[2] ? Math.min(Number(bytes[2]), object.size - 1) : object.size - 1;
+				if (start > end) {
 					headers.set('Content-Range', `bytes */${object.size}`);
 					return new Response(null, { status: 416, headers });
 				}
-				const start = part.offset ?? (part.suffix ? Math.max(0, object.size - part.suffix) : 0);
-				const length = part.length ?? object.size - start;
-				headers.set('Content-Range', `bytes ${start}-${start + length - 1}/${object.size}`);
+				const length = end - start + 1;
+				const part = await bucket.get(key, { range: { offset: start, length } });
+				if (!part) throw new StudioProjectError(404, 'video_not_found');
+				headers.set('Content-Range', `bytes ${start}-${end}/${object.size}`);
 				headers.set('Content-Length', String(length));
-				return new Response(object.body, { status: 206, headers });
+				return new Response(part.body, { status: 206, headers });
 			}
+			const object = await bucket.get(key);
+			if (!object) throw new StudioProjectError(404, 'video_not_found');
 			headers.set('Content-Length', String(object.size));
 			return new Response(object.body, { headers });
 		});

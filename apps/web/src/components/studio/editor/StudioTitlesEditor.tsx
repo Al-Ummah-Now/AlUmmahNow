@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   applyTitleEdit, formatMediaTimecode, studioClipEnd, studioSourceAt, studioDuration, studioTitleLines, visibleStudioTitles, type StudioClip, type StudioEdl, type StudioTitle,
 } from '@al-ummah/shared-types';
@@ -53,7 +53,8 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error?: boolean; text: string; ref?: string }>();
   const { confirm, dialog } = useConfirm();
-  const [publishing, setPublishing] = useState<{ mode: PublicationMode; state: StudioPublication }>();
+  const [publishing, setPublishing] = useState<{ exportId: string; mode: PublicationMode; state: StudioPublication }>();
+  const [previewOriginal, setPreviewOriginal] = useState(false);
   const player = useRef<Player>(null);
   const playerClip = useRef<string | undefined>(undefined);
   const project = history?.current;
@@ -63,18 +64,25 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
   const source = project?.sources.find(({ id }) => id === clip?.sourceId);
   const sourceId = source?.path.slice('aun:video:'.length);
   const dirty = !!project && project !== saved?.project;
-  const captionReview = publishing?.state.status === 'ready' && publishing.mode !== 'draft'
-    ? publishing.state.captionTimingReview === true : saved?.captionTimingReview === true;
   const leave = useLeaveGuard(dirty || formDirty, copy.discard);
 
-  const originalPreview = saved?.sourceReplaced || (publishing?.mode === 'replace' && publishing.state.status === 'ready');
-  const baseSource = originalPreview
+  const baseSource = previewOriginal
     ? `/api/studio-preview/${encodeURIComponent(channelId)}/${encodeURIComponent(video.id)}`
     : video.playUrl || video.videoUrl;
   const videoSource = sourceId === video.id ? baseSource : (sourceId && sourceUrls[sourceId]) || '';
   const sources = useMemo(() => videoSource ? [{
     src: videoSource, type: videoSource.includes('.m3u8') ? 'application/x-mpegURL' : 'video/mp4',
   }] : [], [videoSource]);
+
+  const updatePublication = useCallback((exportId: string, mode: PublicationMode, state: StudioPublication) => {
+    setPublishing({ exportId, mode, state });
+    if (state.status === 'ready' && mode !== 'draft') {
+      setPreviewOriginal(true);
+      setSaved((current) => current && {
+        ...current, activeExportId: mode === 'replace' ? exportId : undefined, captionTimingReview: state.captionTimingReview,
+      });
+    }
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -83,17 +91,19 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
       .then(async ([opened, kit]) => {
         if (controller.signal.aborted) return;
         setSaved(opened);
+        setPreviewOriginal(!!opened.activeExportId);
         setHistory({ past: [], current: opened.project, next: [] });
         setBrand(kit.kit);
         if (opened.revision) {
           await getExport(channelId, video.id, opened.revision, controller.signal).then((render) => {
             if (!controller.signal.aborted) setJob(render);
           }).catch(() => undefined);
-          const modes = ['replace', 'draft'] as const;
-          for (const mode of modes) {
-            const state = await getPublication(channelId, video.id, opened.revision, mode, controller.signal).catch(() => undefined);
+          const candidates: [PublicationMode, string][] = [['replace', opened.revision], ['draft', opened.revision]];
+          if (opened.activeExportId) candidates.unshift(['revert', opened.activeExportId]);
+          for (const [mode, id] of candidates) {
+            const state = await getPublication(channelId, video.id, id, mode, controller.signal).catch(() => undefined);
             if (state && !controller.signal.aborted) {
-              setPublishing({ mode, state });
+              updatePublication(id, mode, state);
               break;
             }
           }
@@ -116,7 +126,7 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
       controller.abort();
       if (logoUrl) URL.revokeObjectURL(logoUrl);
     };
-  }, [channelId, video.id, copy.failed]);
+  }, [channelId, video.id, copy.failed, updatePublication]);
 
   useEffect(() => {
     if (!sourceId || sourceId === video.id || sourceUrls[sourceId]) return;
@@ -151,6 +161,7 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
   const exportStatus = job?.status;
   const publicationMode = publishing?.mode;
   const publicationStatus = publishing?.state.status;
+  const publishingExport = publishing?.exportId;
 
   useEffect(() => {
     if (!exportId || exportStatus !== 'queued') return;
@@ -169,12 +180,12 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
   }, [exportId, exportStatus, channelId, video.id]);
 
   useEffect(() => {
-    if (!exportId || !publicationMode || publicationStatus !== 'processing') return;
+    if (!publishingExport || !publicationMode || publicationStatus !== 'processing') return;
     const mode = publicationMode;
     const controller = new AbortController();
     const timer = window.setInterval(() => {
-      void getPublication(channelId, video.id, exportId, mode, controller.signal).then((state) => {
-        if (!controller.signal.aborted) setPublishing({ mode, state });
+      void getPublication(channelId, video.id, publishingExport, mode, controller.signal).then((state) => {
+        if (!controller.signal.aborted) updatePublication(publishingExport, mode, state);
       }).catch((error: unknown) => {
         if (!controller.signal.aborted) reportError(error, { extra: { videoId: video.id, action: 'studio-publish-status' } });
       });
@@ -183,18 +194,19 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [exportId, publicationStatus, publicationMode, channelId, video.id]);
+  }, [publishingExport, publicationStatus, publicationMode, channelId, video.id, updatePublication]);
 
   async function publish(mode: PublicationMode) {
-    if (!canPublish || !job || job.status !== 'ready' || busy || publishing?.state.status === 'processing') return;
+    const id = mode === 'revert' ? saved?.activeExportId : job?.status === 'ready' ? job.exportId : undefined;
+    if (!canPublish || !id || busy || publishing?.state.status === 'processing') return;
     if (mode === 'replace' && !await confirm({ title: copy.replace, description: copy.replaceBody, confirmLabel: copy.replace, danger: false })) return;
     setBusy(true);
     setNotice(undefined);
     try {
       const state = mode === 'revert'
-        ? await revertPublication(channelId, video.id, job.exportId)
-        : await publishExport(channelId, video.id, job.exportId, mode);
-      setPublishing({ mode, state });
+        ? await revertPublication(channelId, video.id, id)
+        : await publishExport(channelId, video.id, id, mode);
+      updatePublication(id, mode, state);
     } catch (error) {
       const ref = reportError(error, { shown: true, extra: { videoId: video.id, action: 'studio-publish', mode } });
       setNotice({ error: true, text: copy.failed, ref });
@@ -329,7 +341,7 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
         <h1 className="text-xl font-semibold">{t.studio.timeline.heading}</h1>
         <p className="text-sm text-muted-foreground" dir="auto">{video.title}</p>
       </header>
-      {captionReview && <p role="status" className="text-sm text-muted-foreground">{t.studio.timeline.reviewCaptions}</p>}
+      {saved?.captionTimingReview && <p role="status" className="text-sm text-muted-foreground">{t.studio.timeline.reviewCaptions}</p>}
       {notice && <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'text-[var(--fanous-color-error-text)]' : 'text-muted-foreground'}>{notice.text}{notice.ref && <> <bdi>{notice.ref}</bdi></>}</p>}
       {!project || !brand ? (!notice?.error && <p role="status">{t.common.loading}</p>) : (
         <>
@@ -414,6 +426,9 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
             <Button variant="outline" onClick={redo} disabled={!history?.next.length || busy || formDirty}>{copy.redo}</Button>
             <Button variant="secondary" onClick={() => void action(false)} disabled={!dirty || busy || formDirty}>{copy.save}</Button>
             <Button onClick={() => void action(true)} disabled={busy || job?.status === 'queued' || publishing?.state.status === 'processing' || formDirty}>{copy.export}</Button>
+            {canPublish && saved?.activeExportId && (
+              <Button variant="outline" disabled={busy || publishing?.state.status === 'processing'} onClick={() => void publish('revert')}>{copy.restore}</Button>
+            )}
           </div>
           {job && (
             <section aria-label={copy.export} className="space-y-3 rounded-xl border border-border bg-card p-4 text-card-foreground">
@@ -426,20 +441,17 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
                   {canPublish && <>
                     <Button variant="secondary" disabled={busy || publishing?.state.status === 'processing'} onClick={() => void publish('replace')}>{copy.replace}</Button>
                     <Button variant="secondary" disabled={busy || publishing?.state.status === 'processing'} onClick={() => void publish('draft')}>{copy.saveDraft}</Button>
-                    {publishing?.mode === 'replace' && publishing.state.status === 'ready' && (
-                      <Button variant="outline" disabled={busy} onClick={() => void publish('revert')}>{copy.restore}</Button>
-                    )}
                   </>}
                 </div>
               )}
-              {publishing && <p role={publishing.state.status === 'failed' ? 'alert' : 'status'}>
-                {publishing.state.status === 'processing' ? copy.processing : publishing.state.status === 'failed' ? copy.failed : copy.published}
-                {publishing.mode === 'draft' && publishing.state.status === 'ready' && (
-                  <> <Link href={`${base}/${encodeURIComponent(publishing.state.videoId)}/edit`} className="text-sm underline">{copy.draftLink}</Link></>
-                )}
-              </p>}
             </section>
           )}
+          {publishing && <p role={publishing.state.status === 'failed' ? 'alert' : 'status'}>
+            {publishing.state.status === 'processing' ? copy.processing : publishing.state.status === 'failed' ? copy.failed : copy.published}
+            {publishing.mode === 'draft' && publishing.state.status === 'ready' && (
+              <> <Link href={`${base}/${encodeURIComponent(publishing.state.videoId)}/edit`} className="text-sm underline">{copy.draftLink}</Link></>
+            )}
+          </p>}
         </>
       )}
     </div>

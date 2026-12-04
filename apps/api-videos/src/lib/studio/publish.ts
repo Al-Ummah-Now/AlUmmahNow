@@ -218,7 +218,7 @@ export async function replaceStudioMedia(c: AppContext, bucket: R2Bucket, video:
 	if (mode === 'replace' && !spec) throw new StudioProjectError(404, 'export_not_found');
 	const parsed = spec && studioExportSpecSchema.safeParse(await spec.json());
 	if (parsed && !parsed.success) throw new StudioProjectError(422, 'unsupported_project');
-	const captionTimingReview = parsed?.data?.captionTimingReview ?? false;
+	const captionTimingReview = parsed?.data?.captionTimingReview || undefined;
 	const result = await enqueueTranscode(c.env as unknown as MediaEnv, video.id, 'upload', { force: true, studioPublish: choice, captionTimingReview });
 	if (!result.queued) {
 		const latest = await publicationStatus(c, video, exportId, mode);

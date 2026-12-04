@@ -9,7 +9,7 @@ import {
 import {
 	queueStudioExport, readStudioProject, saveStudioProject, StudioProjectError, studioExportStatus,
 } from '../src/lib/studio/projects';
-import { StudioProjectGet, StudioPublicationCreate } from '../src/endpoints/studio/projects';
+import { StudioOriginalPreview, StudioProjectGet, StudioPublicationCreate } from '../src/endpoints/studio/projects';
 import { assignTier, saveTier } from '../src/lib/creatorTiers';
 import { publishStudioDraft } from '../src/lib/studio/publish';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -273,6 +273,34 @@ test('an editor can load their channel video while a moderator cannot access the
 		const response = await app.request(`/api/studio/projects/${video.id}`, {}, env as never);
 		assert.equal(response.status, status);
 	}
+});
+
+test('only an editor can seek through the retained original after replacement', async () => {
+	const videos = new Bucket(), channels = new Bucket();
+	const privateStore = {
+		async head(key: string) { return key === studioOriginalKey(video.id) ? { size: 8 } : null; },
+		async get(key: string, options?: { range: { offset: number; length: number } }) {
+			assert.equal(key, studioOriginalKey(video.id));
+			assert.deepEqual(options?.range, { offset: 2, length: 4 });
+			return { body: '2345' };
+		},
+	};
+	await videos.put(video.id, JSON.stringify({ ...video, studioMedia: { active: crypto.randomUUID() } }));
+	await channels.put(video.channelId!, JSON.stringify({ userId: 'owner', members: [
+		{ userId: 'editor', role: 'editor' }, { userId: 'moderator', role: 'moderator' },
+	] }));
+	const path = '/api/studio/projects/:videoId/original-preview';
+	const url = path.replace(':videoId', video.id);
+	const env = { videos, channels, MEDIA_PRIVATE: privateStore } as never;
+	const app = (userId: string) => buildApp((router) => router.get(path, StudioOriginalPreview), { userId });
+	const editor = app('editor');
+	const partial = await editor.request(url, { headers: { Range: 'bytes=2-5' } }, env);
+	assert.equal(partial.status, 206);
+	assert.equal(partial.headers.get('Content-Range'), 'bytes 2-5/8');
+	assert.equal(partial.headers.get('Cache-Control'), 'private, no-store');
+	assert.equal(await partial.text(), '2345');
+	assert.equal((await editor.request(url, { headers: { Range: 'bytes=8-' } }, env)).status, 416);
+	assert.equal((await app('moderator').request(url, { headers: { Range: 'bytes=2-5' } }, env)).status, 403);
 });
 
 test('replace and restore use the normal transcode without an upload session and preserve the video', async () => {
