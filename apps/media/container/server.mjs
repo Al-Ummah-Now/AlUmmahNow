@@ -884,10 +884,18 @@ async function runStudioExport(spec, keepOriginal) {
 		const source = join(dir, 'source');
 		const logoPath = spec.decor.logo ? join(dir, 'logo-source') : undefined;
 		const output = join(dir, 'export.mp4');
-		await download(source);
+		const referenced = new Set(spec.clips?.map(({ source: index }) => index) ?? [0]);
+		if (keepOriginal || referenced.has(0)) await download(source);
 		if (keepOriginal) await put('original', source, 'studio.internal');
 		if (logoPath) await download(logoPath, 'http://studio.internal/logo');
-		await renderStudioTitles(run, spec, { dir, source, logoPath, output });
+		const inputs = [source];
+		for (const index of referenced) {
+			if (index === 0) continue;
+			const path = join(dir, `source-${index}`);
+			await download(path, `http://studio.internal/sources/${index}`);
+			inputs[index] = path;
+		}
+		await renderStudioTitles(run, spec, { dir, source, inputs, logoPath, output });
 		await put('video.mp4', output, 'studio.internal');
 	} finally {
 		await rm(dir, { recursive: true, force: true }).catch(() => undefined);

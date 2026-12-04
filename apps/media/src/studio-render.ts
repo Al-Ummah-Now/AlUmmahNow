@@ -4,6 +4,17 @@ import { readTranscodeLimit, SLOT_WAIT_SECONDS, slotsOf } from './slot-state';
 
 export const MAX_STUDIO_RENDER_STARTS = 4;
 
+type RenderSource = NonNullable<StudioExportSpec['sources']>[number];
+
+/** Index zero uses the original-source route. A render can read only its bound clip inputs. */
+export async function studioClipSource(
+	path: string, sources: (RenderSource | null)[], serve: (input: RenderSource) => Promise<Response>,
+) {
+	const match = /^\/sources\/([1-9]\d*)$/.exec(path);
+	const input = match ? sources[Number(match[1])] : undefined;
+	return input ? serve(input) : new Response('source outside the export', { status: 404 });
+}
+
 export function studioRenderDecision(status: string, starts: number) {
 	if (status === 'running' || status === 'ready') return status;
 	if (starts >= MAX_STUDIO_RENDER_STARTS) return 'failed';
@@ -33,8 +44,8 @@ export async function handleStudioRender(msg: Message<StudioRenderJob>, env: Env
 			env.MEDIA_PRIVATE.get(studioExportSpecKey(videoId, exportId)),
 			env.MEDIA_PRIVATE.head(failureKey),
 		]);
-		const claim = await spec?.json<Pick<StudioExportSpec, 'runId' | 'supersedes'>>();
-		if (!claim || claim.runId !== runId) {
+		const claim = await spec?.json<StudioExportSpec>();
+		if (!spec || !claim || claim.runId !== runId) {
 			await stubFor(instance).cancelStudioExport();
 			await slotsOf(env).release(instance, exportId);
 			msg.ack();
@@ -46,10 +57,17 @@ export async function handleStudioRender(msg: Message<StudioRenderJob>, env: Env
 			return;
 		}
 		await env.MEDIA_PRIVATE.put(studioExportHeartbeatKey(videoId, exportId, runId), '{}');
-		for (const superseded of claim.supersedes ?? []) {
-			const previous = instanceName(superseded);
-			await stubFor(previous).cancelStudioExport();
-			await slotsOf(env).release(previous, exportId);
+		if (claim.supersedes?.length) {
+			for (const superseded of claim.supersedes) {
+				const previous = instanceName(superseded);
+				await stubFor(previous).cancelStudioExport();
+				await slotsOf(env).release(previous, exportId);
+			}
+			delete claim.supersedes;
+			const cleared = await env.MEDIA_PRIVATE.put(studioExportSpecKey(videoId, exportId), JSON.stringify(claim), {
+				onlyIf: { etagMatches: spec.etag }, httpMetadata: spec.httpMetadata,
+			});
+			if (!cleared) return repeat(msg, env);
 		}
 		const slot = await slotsOf(env).acquire(instance, exportId, await readTranscodeLimit(env));
 		if (!slot.granted) return repeat(msg, env);

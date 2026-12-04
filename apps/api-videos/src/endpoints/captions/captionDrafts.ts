@@ -19,7 +19,7 @@ import { AuthenticatedRoute, type AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { canOnVideo } from '../../lib/channelAccess';
 import R2Repository from '../../lib/r2Repo';
-import { patchVideo } from '../../lib/videoWrites';
+import { clearStudioCaptionTimingReview, patchVideo } from '../../lib/videoWrites';
 import { SubtitleService } from '../../lib/subtitles';
 import Queue, { MessageType } from '../../lib/queue';
 import { logger } from '../../lib/logger';
@@ -191,6 +191,7 @@ export class CaptionDraftSave extends AuthenticatedRoute {
 		if (outcome.status === 'missing') return c.json({ success: false, error: 'draft_not_found' }, 404);
 		if (outcome.status === 'conflict') return c.json({ success: false, error: 'draft_conflict', version: (outcome as Extract<typeof outcome, { status: 'conflict' }>).version }, 409);
 		const draft = (outcome as Extract<typeof outcome, { status: 'ok' }>).draft;
+		await clearStudioCaptionTimingReview(c.env.videos, params.videoId, access.video.userId);
 		const tracks = await readTracks(c.env.subtitles, params.videoId);
 		return c.json({ success: true, data: summariseDraft(draft, tracks.find((t) => t.language === draft.language)) });
 	}

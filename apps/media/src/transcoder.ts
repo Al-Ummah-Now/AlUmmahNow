@@ -21,7 +21,7 @@ import { reportAudioPackage, reportAudioProbe, reportAudioTrack, reportCaptionAu
 import { answerUpload } from './uploads';
 import { packageKeyAllowed, serveAudioUpload } from './audio';
 import { LEASE_MS, slotsOf } from './slot-state';
-import { studioRenderDecision } from './studio-render';
+import { studioClipSource, studioRenderDecision } from './studio-render';
 
 /** Source URL that answered, per video (isolate memory; a miss just re-probes). */
 const chosenSource = new Map<string, string>();
@@ -86,11 +86,15 @@ export class Transcoder extends Container<Env> {
 		},
 
 		/** Private output and logo for exactly one Studio revision. */
-		async studio(req: Request, env: Env, ctx: OutboundHandlerContext<{ input: string; output: string; original: string }>): Promise<Response> {
+		async studio(req: Request, env: Env, ctx: OutboundHandlerContext<{ input: string; output: string; original: string; sources: ({ videoId: string; choice?: StudioSourceChoice } | null)[] }>): Promise<Response> {
 			const path = new URL(req.url).pathname;
 			if (req.method === 'GET' && path === '/logo') {
 				const logo = await env.MEDIA_PRIVATE.get(ctx.params.input);
 				return logo ? new Response(logo.body, { headers: { 'content-length': String(logo.size) } }) : new Response('missing', { status: 404 });
+			}
+			if (req.method === 'GET' && path.startsWith('/sources/')) {
+				return studioClipSource(path, ctx.params.sources, (input) =>
+					Transcoder.handlers.source(req, env, { ...ctx, params: { videoId: input.videoId, edit: input.choice } }));
 			}
 			if (req.method === 'PUT' && path === '/original') {
 				if (await env.MEDIA_PRIVATE.head(ctx.params.original)) {
@@ -705,9 +709,11 @@ export class Transcoder extends Container<Env> {
 		});
 		const original = studioOriginalKey(videoId);
 		const originalKept = await this.env.MEDIA_PRIVATE.head(original);
+		const referenced = new Set(spec.clips?.map(({ source }) => source) ?? []);
+		const sources = (spec.sources ?? []).map((item, index) => referenced.has(index) ? item : null);
 		await this.setOutboundByHosts({
 			'source.internal': { method: 'source', params: { videoId, ...(originalKept ? { edit: 'original' as const } : {}) } },
-			'studio.internal': { method: 'studio', params: { input: studioExportLogoKey(videoId, exportId), output, original } },
+			'studio.internal': { method: 'studio', params: { input: studioExportLogoKey(videoId, exportId), output, original, sources } },
 		});
 
 		// Durable storage survives a container stop and queue resends. Polling a live render spends no start.

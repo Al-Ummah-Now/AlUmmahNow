@@ -266,6 +266,24 @@ describe('CustomVideoPlayer resume (#242)', () => {
     expect(startOver()).not.toBeInTheDocument();
   });
 
+  it('treats zero as an explicit start position', async () => {
+    renderWith(progress(222), { startTime: 0 });
+    await act(async () => undefined);
+    expect(mockPlayer.currentTime).toHaveBeenCalledWith(0);
+    expect(mockPlayer.currentTime).not.toHaveBeenCalledWith(222);
+    expect(startOver()).not.toBeInTheDocument();
+  });
+
+  it('skips watch progress and resume when disabled', async () => {
+    renderWith(progress(222), { enableWatchProgress: false });
+    await act(async () => undefined);
+    expect(mockUseWatchProgress).toHaveBeenLastCalledWith(
+      'v1', expect.anything(), undefined, undefined, expect.objectContaining({ enabled: false }),
+    );
+    expect(mockPlayer.currentTime).not.toHaveBeenCalledWith(222);
+    expect(startOver()).not.toBeInTheDocument();
+  });
+
   it('does not move a viewer who already pressed play', async () => {
     mockPlayer.hasStarted.mockReturnValue(true);
     renderWith(progress(222));

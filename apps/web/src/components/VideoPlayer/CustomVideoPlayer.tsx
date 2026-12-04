@@ -165,6 +165,8 @@ export interface CustomVideoPlayerProps {
   autoplayedView?: boolean;
   /** Inside a playlist: start at 0 and offer the saved position ("Resume at") instead of seeking */
   offerResume?: boolean;
+  /** Load and save watch progress and use it for resume. Disable for editing previews. */
+  enableWatchProgress?: boolean;
   /** The video's audio tracks (VideoView.audioTracks; wiki AUN-MULTI-AUDIO): menu labels and the first track */
   audioTracks?: AudioTrackView[];
 }
@@ -199,8 +201,10 @@ export default function CustomVideoPlayer({
   autoplayIntent = false,
   autoplayedView = false,
   offerResume = false,
+  enableWatchProgress = true,
   audioTracks,
 }: CustomVideoPlayerProps) {
+  const explicitStart = startTime !== undefined && Number.isFinite(startTime) && startTime >= 0 ? startTime : undefined;
   const { t, dir } = useVideoPlayerI18n(lang);
   const playerRef = useRef<Player | null>(null);
   const videoElementRef = useRef<HTMLVideoElement | null>(null);
@@ -287,6 +291,7 @@ export default function CustomVideoPlayer({
     userId,
     authToken,
     {
+      enabled: enableWatchProgress,
       enableDebugLogging: process.env.NODE_ENV === 'development',
     }
   );
@@ -302,11 +307,11 @@ export default function CustomVideoPlayer({
   const [resumeOffer, setResumeOffer] = useState<number | null>(null);
   const resumeDecidedForRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!playerReady || !loadedProgress || loadedProgress.videoId !== videoId) return;
+    if (!enableWatchProgress || explicitStart !== undefined || !playerReady || !loadedProgress || loadedProgress.videoId !== videoId) return;
     if (resumeDecidedForRef.current === videoId) return;
     resumeDecidedForRef.current = videoId;
     const player = playerRef.current as ExtendedPlayer | null;
-    if (!player || (startTime && startTime > 0)) return;
+    if (!player) return;
     const position = resumePosition(loadedProgress, isLive, isShort);
     if (position === null) return;
     if (offerResume) {
@@ -342,7 +347,7 @@ export default function CustomVideoPlayer({
     const needed = viaMse ? 2 : 1;
     if ((player.readyState?.() ?? 0) >= needed) seekToResume();
     else player.one(viaMse ? 'loadeddata' : 'loadedmetadata', seekToResume);
-  }, [playerReady, loadedProgress, videoId, isLive, isShort, startTime, t, offerResume]);
+  }, [enableWatchProgress, explicitStart, playerReady, loadedProgress, videoId, isLive, isShort, t, offerResume, lang]);
 
   // The offer goes once the viewer is well into the video (or took it)
   useEffect(() => {
@@ -743,11 +748,11 @@ export default function CustomVideoPlayer({
         if (autoplayIntentRef.current) startAutoplayRef.current(player as ExtendedPlayer);
 
         // Start position: applied once the duration is known (seeking earlier is ignored)
-        if (startTime && startTime > 0) {
+        if (explicitStart !== undefined) {
           const seekToStart = () => {
             const duration = player.duration();
-            if (!duration || !Number.isFinite(duration) || startTime < duration) {
-              player.currentTime(startTime);
+            if (!duration || !Number.isFinite(duration) || explicitStart < duration) {
+              player.currentTime(explicitStart);
             }
           };
           if ((player as ExtendedPlayer).readyState?.() >= 1) seekToStart();

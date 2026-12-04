@@ -9,6 +9,18 @@
  * (`R2Repository.updateObject`).
  */
 import R2Repository from './r2Repo';
+import type { StudioMediaState, VideoObject } from '@al-ummah/shared-types';
+
+type VideoWithStudioMedia = VideoObject & { studioMedia?: StudioMediaState };
+
+function reviewedCaptionTiming(media: StudioMediaState | undefined): StudioMediaState | undefined {
+	if (!media || (!media.captionTimingReview && !media.pending?.captionTimingReview)) return undefined;
+	return {
+		...media,
+		captionTimingReview: undefined,
+		...(media.pending ? { pending: { ...media.pending, captionTimingReview: undefined } } : {}),
+	};
+}
 
 export type VideoPatchResult<V> =
 	| { status: 'ok'; video: V; previous: V; changed: boolean }
@@ -39,6 +51,11 @@ export async function patchVideo<V extends { userId?: string }>(
 		const fields = typeof patch === 'function' ? patch(fresh) : patch;
 		if (fields === false) return false;
 		Object.assign(fresh, fields);
+		if (Object.hasOwn(fields, 'subtitles')) {
+			const video = fresh as V & { studioMedia?: StudioMediaState };
+			const reviewed = reviewedCaptionTiming(video.studioMedia);
+			if (reviewed) video.studioMedia = reviewed;
+		}
 		changed = true;
 		return true;
 	});
@@ -52,3 +69,10 @@ export async function patchVideo<V extends { userId?: string }>(
  * `userId` (channels, playlists, livestreams…).
  */
 export const patchOwnedRecord = patchVideo;
+
+export function clearStudioCaptionTimingReview(videos: R2Bucket, videoId: string, ownerId?: string) {
+	return patchVideo(new R2Repository<VideoWithStudioMedia>(videos), videoId, (video) => {
+		const reviewed = reviewedCaptionTiming(video.studioMedia);
+		return reviewed ? { studioMedia: reviewed } : false;
+	}, { ownerId, gone: (video) => video.isDeleted === true });
+}

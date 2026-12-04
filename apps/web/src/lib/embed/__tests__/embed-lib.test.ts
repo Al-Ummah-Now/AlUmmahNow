@@ -49,7 +49,7 @@ describe('parseTime', () => {
 describe('parseEmbedParams', () => {
   it('uses safe defaults', () => {
     expect(parseEmbedParams({})).toEqual({
-      lang: 'en', start: 0, end: null, autoplay: false, gesture: false, loop: false, showTitle: true, index: 0, origin: null,
+      lang: 'en', start: 0, startSpecified: false, end: null, autoplay: false, gesture: false, loop: false, showTitle: true, index: 0, origin: null,
     });
   });
 
@@ -58,7 +58,7 @@ describe('parseEmbedParams', () => {
       'lang=ar&start=1m&end=90&autoplay=1&loop=1&title=0&index=2&origin=https%3A%2F%2Fwww.alummahnow.net%2Fx',
     ));
     expect(params).toEqual({
-      lang: 'ar', start: 60, end: 90, autoplay: true, gesture: false, loop: true, showTitle: false, index: 2, origin: 'https://www.alummahnow.net',
+      lang: 'ar', start: 60, startSpecified: true, end: 90, autoplay: true, gesture: false, loop: true, showTitle: false, index: 2, origin: 'https://www.alummahnow.net',
     });
   });
 
@@ -70,6 +70,7 @@ describe('parseEmbedParams', () => {
 
   it('accepts t as an alias of start and ignores an end before the start', () => {
     expect(parseEmbedParams({ t: '30', end: '10' })).toMatchObject({ start: 30, end: null });
+    expect(parseEmbedParams({ start: '0' })).toMatchObject({ start: 0, startSpecified: true });
   });
 
   it('falls back on invalid values', () => {

@@ -1,8 +1,9 @@
 import {
-	originalPartKey, studioExportFileKey, studioExportPrefix, studioOriginalKey, studioTranscodeState,
+	originalPartKey, studioExportFileKey, studioExportPrefix, studioExportSpecKey, studioExportSpecSchema, studioOriginalKey, studioTranscodeState,
 	type StudioSourceChoice, type VideoObject,
 } from '@al-ummah/shared-types';
 import type { AppContext } from '../../base';
+import { listDrafts, readTracks } from '../captions/drafts';
 import { completeOriginal } from '../media/originals';
 import { enqueueTranscode, type MediaEnv, type MediaVideo } from '../media/r2-delivery';
 import { initialMedia } from '../media/refs';
@@ -17,7 +18,12 @@ import { StudioProjectError } from './projects';
 
 export type StudioPublishMode = 'draft' | 'replace' | 'revert';
 type PublicationVideo = MediaVideo & VideoObject & { studioCopiedFrom?: string };
-type DraftClaim = { completed: true; sessionCharged: true } | { completed: false; sessionCharged: boolean; expiresAt: number };
+type DraftClaim = { completed: true; sessionCharged: true } | {
+	completed: false;
+	sessionCharged: boolean;
+	expiresAt: number;
+	handoffDone?: true;
+};
 const DRAFT_CLAIM_MS = 30 * 60 * 1000;
 const draftClaimKey = (videoId: string, exportId: string) => `${studioExportPrefix(videoId, exportId)}publish-draft.json`;
 const privateJson = { contentType: 'application/json', cacheControl: 'private, no-store' };
@@ -38,7 +44,7 @@ export async function publicationStatus(c: AppContext, source: VideoObject, expo
 	const id = draft ? exportId : source.id;
 	if (draft && c.env.MEDIA_PRIVATE) {
 		const claim = await readDraftClaim(c.env.MEDIA_PRIVATE, draftClaimKey(source.id, exportId));
-		if (claim?.state.completed === false) {
+		if (claim?.state.completed === false && !claim.state.handoffDone) {
 			return { videoId: id, status: claim.state.expiresAt > Date.now() ? 'processing' as const : 'failed' as const };
 		}
 	}
@@ -51,7 +57,7 @@ export async function publicationStatus(c: AppContext, source: VideoObject, expo
 	if (video.studioMedia?.pending?.choice === choice && video.studioMedia.pending.jobId === video.r2?.jobId) {
 		return { videoId: id, status: video.r2.status === 'failed' || video.r2.status === 'cancelled' ? 'failed' as const : 'processing' as const };
 	}
-	return video.studioMedia?.active === choice ? { videoId: id, status: 'ready' as const } : null;
+	return video.studioMedia?.active === choice ? { videoId: id, status: 'ready' as const, captionTimingReview: video.studioMedia.captionTimingReview } : null;
 }
 
 export async function publishStudioDraft(
@@ -81,7 +87,11 @@ export async function publishStudioDraft(
 	if (!render) throw new StudioProjectError(404, 'export_not_found');
 
 	const chargedBefore = previous?.state.sessionCharged ?? false;
-	const claimed: DraftClaim = { completed: false, sessionCharged: chargedBefore, expiresAt: Date.now() + DRAFT_CLAIM_MS };
+	let handoffDone = previous?.state.completed === false && previous.state.handoffDone === true;
+	const claimed: DraftClaim = {
+		completed: false, sessionCharged: chargedBefore, expiresAt: Date.now() + DRAFT_CLAIM_MS,
+		...(handoffDone ? { handoffDone: true } : {}),
+	};
 	const claim = await bucket.put(claimKey, JSON.stringify(claimed), {
 		onlyIf: previous ? { etagMatches: previous.etag } : { etagDoesNotMatch: '*' }, httpMetadata: privateJson,
 	});
@@ -105,8 +115,12 @@ export async function publishStudioDraft(
 	};
 	const releaseClaim = async () => {
 		releaseAttempted = true;
+		if (handoffDone && !chargedBefore) keepStudioDraftSession(c);
 		try {
-			await writeClaim({ completed: false, sessionCharged: chargedBefore, expiresAt: 0 });
+			await writeClaim({
+				completed: false, sessionCharged: chargedBefore || handoffDone, expiresAt: 0,
+				...(handoffDone ? { handoffDone: true } : {}),
+			});
 		} catch (error) {
 			if (paidClaim && !chargedBefore) keepStudioDraftSession(c);
 			logger.warn('[Studio publish] Could not release draft claim', { videoId: source.id, exportId, error });
@@ -117,7 +131,8 @@ export async function publishStudioDraft(
 		if (existing && (existing.isDeleted || existing.channelId !== channelId || existing.studioCopiedFrom !== source.id)) {
 			throw new StudioProjectError(409, 'video_exists');
 		}
-		const submitted = existing?.uploadStatus === 'ready' || !!(existing && studioTranscodeState(existing));
+		if (handoffDone && !existing) throw new StudioProjectError(404, 'video_not_found');
+		const submitted = handoffDone || existing?.uploadStatus === 'ready' || !!(existing && studioTranscodeState(existing));
 		if (!chargedBefore) {
 			const counts = await channelContentCounts({ SEARCH_DB: c.env.SEARCH_DB }, channelId);
 			const alreadyInDrafts = existing?.uploadStatus === 'ready' && existing.isDraft;
@@ -158,6 +173,7 @@ export async function publishStudioDraft(
 				throw new StudioProjectError(503, 'publication_retry');
 			}
 		}
+		handoffDone = true;
 		await writeClaim({ completed: true, sessionCharged: true });
 		completed = true;
 		c.res = c.json({ success: true, data: {
@@ -214,7 +230,18 @@ export async function replaceStudioMedia(c: AppContext, bucket: R2Bucket, video:
 	if (mode === 'replace' && !await bucket.head(studioExportFileKey(video.id, exportId))) throw new StudioProjectError(404, 'export_not_found');
 	if (!await bucket.head(studioOriginalKey(video.id))) throw new StudioProjectError(422, 'source_not_ready');
 	const choice: StudioSourceChoice = mode === 'revert' ? 'original' : exportId;
-	const result = await enqueueTranscode(c.env as unknown as MediaEnv, video.id, 'upload', { force: true, studioPublish: choice });
+	const spec = mode === 'replace' ? await bucket.get(studioExportSpecKey(video.id, exportId)) : null;
+	if (mode === 'replace' && !spec) throw new StudioProjectError(404, 'export_not_found');
+	const parsed = spec && studioExportSpecSchema.safeParse(await spec.json());
+	if (parsed && !parsed.success) throw new StudioProjectError(422, 'unsupported_project');
+	const hasCaptions = async () => {
+		if (video.hasSubtitles || video.subtitles?.length) return true;
+		if (!c.env.subtitles) return false;
+		const [tracks, drafts] = await Promise.all([readTracks(c.env.subtitles, video.id), listDrafts(c.env.subtitles, video.id)]);
+		return tracks.length > 0 || drafts.length > 0;
+	};
+	const captionTimingReview = (parsed?.data?.captionTimingReview && await hasCaptions()) || undefined;
+	const result = await enqueueTranscode(c.env as unknown as MediaEnv, video.id, 'upload', { force: true, studioPublish: choice, captionTimingReview });
 	if (!result.queued) {
 		const latest = await publicationStatus(c, video, exportId, mode);
 		if (latest && latest.status !== 'failed') return { ...latest, reused: true };

@@ -43,6 +43,7 @@ export const OPERATIONS = {
 	delete_RenditionsCancel: { method: "DELETE", path: "/api/v1/videos/{videoId}/renditions/{stagingId}" },
 	delete_SavedPostRemove: { method: "DELETE", path: "/api/v1/library/saved-posts/{postId}" },
 	delete_StudioAssetDelete: { method: "DELETE", path: "/api/v1/studio/assets/{assetId}" },
+	delete_StudioCaptionReviewDismiss: { method: "DELETE", path: "/api/v1/studio/projects/{videoId}/caption-timing-review" },
 	delete_SubscriptionDelete: { method: "DELETE", path: "/api/v1/channels/{id}/subscriptions" },
 	delete_SubtitlesDelete: { method: "DELETE", path: "/api/v1/videos/{videoId}/subtitles/{language}" },
 	delete_UnheartPostComment: { method: "DELETE", path: "/api/v1/community/channels/{channelId}/posts/{postId}/comments/{commentId}/heart" },
@@ -184,8 +185,10 @@ export const OPERATIONS = {
 	get_StudioAssetsList: { method: "GET", path: "/api/v1/studio/assets" },
 	get_StudioExportDownload: { method: "GET", path: "/api/v1/studio/projects/{videoId}/exports/{exportId}/download" },
 	get_StudioExportGet: { method: "GET", path: "/api/v1/studio/projects/{videoId}/exports/{exportId}" },
+	get_StudioOriginalPreview: { method: "GET", path: "/api/v1/studio/projects/{videoId}/original-preview" },
 	get_StudioProjectGet: { method: "GET", path: "/api/v1/studio/projects/{videoId}" },
 	get_StudioPublicationGet: { method: "GET", path: "/api/v1/studio/projects/{videoId}/exports/{exportId}/publish" },
+	get_StudioSourceGet: { method: "GET", path: "/api/v1/studio/projects/{videoId}/sources/{sourceId}" },
 	get_SubscriptionFeed: { method: "GET", path: "/api/v1/profile/subscriptions/feed" },
 	get_SubscriptionStatus: { method: "GET", path: "/api/v1/channels/{id}/subscriptions/status" },
 	get_SubscriptionsList: { method: "GET", path: "/api/v1/profile/subscriptions" },
@@ -908,6 +911,19 @@ export interface Operations {
 		body: never;
 		response: {
 			success: true;
+		};
+	};
+	/** DELETE /api/v1/studio/projects/{videoId}/caption-timing-review — Dismiss the caption timing review notice */
+	delete_StudioCaptionReviewDismiss: {
+		path: {
+			videoId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: true;
 		};
 	};
 	/** DELETE /api/v1/channels/{id}/subscriptions — Unsubscribe from a channel */
@@ -5242,6 +5258,16 @@ export interface Operations {
 			};
 		};
 	};
+	/** GET /api/v1/studio/projects/{videoId}/original-preview — Stream the original timeline source after a replacement */
+	get_StudioOriginalPreview: {
+		path: {
+			videoId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: undefined;
+	};
 	/** GET /api/v1/studio/projects/{videoId} — Load a video editing project */
 	get_StudioProjectGet: {
 		path: {
@@ -5338,6 +5364,8 @@ export interface Operations {
 					})[];
 				};
 				revision: string | null;
+				captionTimingReview?: boolean;
+				activeExportId?: string;
 			};
 		};
 	};
@@ -5357,6 +5385,25 @@ export interface Operations {
 			data: {
 				videoId: string;
 				status: "processing" | "ready" | "failed";
+				captionTimingReview?: boolean;
+			};
+		};
+	};
+	/** GET /api/v1/studio/projects/{videoId}/sources/{sourceId} — Resolve an authorized video source from this channel */
+	get_StudioSourceGet: {
+		path: {
+			videoId: string;
+			sourceId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				source?: unknown;
+				title: string;
+				playUrl: string;
 			};
 		};
 	};
@@ -8911,6 +8958,7 @@ export interface Operations {
 			data: {
 				videoId: string;
 				status: "processing" | "ready" | "failed";
+				captionTimingReview?: boolean;
 			};
 		};
 	};
@@ -10807,6 +10855,8 @@ export interface Operations {
 				})[];
 			};
 			revision: string | null;
+			captionTimingReview?: boolean;
+			activeExportId?: string;
 		};
 		response: {
 			success: true;
@@ -10896,6 +10946,8 @@ export interface Operations {
 					})[];
 				};
 				revision: string | null;
+				captionTimingReview?: boolean;
+				activeExportId?: string;
 			};
 		};
 	};

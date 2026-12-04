@@ -95,6 +95,15 @@ export const studioEdlSchema = z.strictObject({
         ctx.addIssue({ code: 'custom', message: 'Invalid clip range, source or track' });
       }
     }
+    const ordered = [...(track.clips ?? [])].sort((a, b) => a.timelineStartMs - b.timelineStartMs);
+    ordered.slice(1).forEach((after, index) => {
+      const before = ordered[index];
+      const overlap = before.timelineStartMs + studioClipDuration(before) - after.timelineStartMs;
+      if (overlap > 0 && !project.transitions.some((transition) =>
+        transition.fromClipId === before.id && transition.toClipId === after.id && transition.durationMs === overlap)) {
+        ctx.addIssue({ code: 'custom', message: 'Clips overlap without a transition' });
+      }
+    });
     for (const title of track.titles ?? []) {
       allIds.push(title.id);
       if (track.kind !== 'title') ctx.addIssue({ code: 'custom', message: 'Titles need a title track' });
@@ -104,6 +113,15 @@ export const studioEdlSchema = z.strictObject({
       if (track.kind !== 'caption' || cue.startMs >= cue.endMs) {
         ctx.addIssue({ code: 'custom', message: 'Invalid caption range or track' });
       }
+    }
+  }
+  for (const transition of project.transitions) {
+    const track = project.tracks.find((track) => track.clips?.some((clip) => clip.id === transition.fromClipId));
+    const before = track?.clips?.find((clip) => clip.id === transition.fromClipId);
+    const after = track?.clips?.find((clip) => clip.id === transition.toClipId);
+    if (!before || !after || before.timelineStartMs > after.timelineStartMs ||
+      before.timelineStartMs + studioClipDuration(before) - after.timelineStartMs !== transition.durationMs) {
+      ctx.addIssue({ code: 'custom', message: 'Transition does not match clips on one track' });
     }
   }
   if (new Set(allIds).size !== allIds.length) ctx.addIssue({ code: 'custom', message: 'Duplicate EDL ID' });

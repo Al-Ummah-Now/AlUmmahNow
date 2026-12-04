@@ -121,7 +121,7 @@ export default function EmbedPlayer({ videos, params, playlist }: EmbedPlayerPro
   /** "Watch on" shows its icon alone where its label would cover the picture (see useCompactLink) */
   const watchLabelRef = useRef<HTMLSpanElement>(null);
   const playerRef = useRef<ExtendedPlayer | null>(null);
-  const pendingStartRef = useRef<number>(params.start);
+  const pendingStartRef = useRef<number | undefined>(params.startSpecified ? params.start : undefined);
   const lastTimeUpdateRef = useRef(0);
   const video = videos[index];
   const compactLink = useCompactLink(watchLabelRef, videoAspect(video));
@@ -135,7 +135,7 @@ export default function EmbedPlayer({ videos, params, playlist }: EmbedPlayerPro
     const player = playerRef.current;
     const base = { videoId: video.id, ...(playlist ? { playlistId: playlist.id } : {}) };
     if (!player || player.isDisposed?.()) {
-      return { ...base, currentTime: pendingStartRef.current, duration: video.duration ?? null, muted: params.autoplay && !params.gesture };
+      return { ...base, currentTime: pendingStartRef.current ?? 0, duration: video.duration ?? null, muted: params.autoplay && !params.gesture };
     }
     return { ...base, currentTime: player.currentTime() || 0, duration: player.duration() || null, muted: player.muted() };
   }, [video, playlist, params.autoplay, params.gesture]);
@@ -179,7 +179,7 @@ export default function EmbedPlayer({ videos, params, playlist }: EmbedPlayerPro
 
   const goToNext = useCallback(() => {
     if (index + 1 < videos.length) {
-      pendingStartRef.current = 0;
+      pendingStartRef.current = undefined;
       playerRef.current = null;
       setIndex(index + 1);
     }
@@ -301,7 +301,7 @@ export default function EmbedPlayer({ videos, params, playlist }: EmbedPlayerPro
   }, [lang, video.id, video.listIndex, playlist, index]);
 
   const onWatchClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
-    const seconds = playerRef.current ? playerRef.current.currentTime() || 0 : pendingStartRef.current;
+    const seconds = playerRef.current ? playerRef.current.currentTime() || 0 : pendingStartRef.current ?? 0;
     event.currentTarget.href = watchHref(seconds);
   };
 
@@ -473,7 +473,7 @@ export default function EmbedPlayer({ videos, params, playlist }: EmbedPlayerPro
                     <button
                       type="button"
                       onClick={() => {
-                        pendingStartRef.current = 0;
+                        pendingStartRef.current = undefined;
                         playerRef.current = null;
                         setIndex(i);
                         setActivated(true);

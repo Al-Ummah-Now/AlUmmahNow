@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  applyTitleEdit, formatMediaTimecode, studioDuration, studioTitleLines, visibleStudioTitles, type StudioEdl, type StudioTitle,
+  applyTitleEdit, formatMediaTimecode, studioClipEnd, studioSourceAt, studioDuration, studioTitleLines, visibleStudioTitles, type StudioClip, type StudioEdl, type StudioTitle,
 } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
 import { CustomVideoPlayer, type CustomVideoPlayerProps } from '@/components/VideoPlayer';
+import { StudioTimeline } from './StudioTimeline';
 import { StudioTitleOverlay } from '@/components/studio/overlay/StudioTitleOverlay';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,12 +15,15 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { reportError } from '@/lib/errors/reporter';
 import { fetchStudioAsset, getBrandKit, type BrandKit } from '@/lib/studio/brand-client';
-import { exportProject, getExport, getPublication, loadProject, publishExport, revertPublication, saveProject,
+import { dismissCaptionReview, exportProject, getExport, getPublication, getTimelineSource, loadProject, publishExport, revertPublication, saveProject,
   type StudioExportState, type StudioProjectState, type StudioPublication, } from '@/lib/studio/project-client';
 import type { VideoObject } from '@/interfaces';
 
 type PublicationMode = 'replace' | 'draft' | 'revert';
-type Player = Parameters<NonNullable<CustomVideoPlayerProps['onPlayerReady']>>[0];
+type Player = Parameters<NonNullable<CustomVideoPlayerProps['onPlayerReady']>>[0] & {
+  playbackRate?: (rate: number) => number | void;
+  ended?: () => boolean;
+};
 type Draft = { id?: string; type: StudioTitle['style']['position']; ar: string; en: string; start: string; duration: string };
 type History = { past: StudioEdl[]; current: StudioEdl; next: StudioEdl[] };
 
@@ -34,6 +38,13 @@ const titleDraft = (title: StudioTitle): Draft => ({
 
 const letterDirection = (language: string) => language === 'ar' ? 'rtl' : 'ltr';
 
+const clipAt = (clips: StudioClip[] | undefined, time: number, duration: number) => clips?.find((clip) => {
+  const end = studioClipEnd(clip);
+  return time >= clip.timelineStartMs && (time < end || time === duration && end === duration);
+});
+
+const previewSourceTime = (clip: StudioClip, time: number) => Math.min(clip.outMs - 1, studioSourceAt(clip, time)) / 1000;
+
 export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { channelId: string; locale: string; video: VideoObject; canPublish: boolean }) {
   const { t, lang } = useLanguage();
   const copy = t.studio.titles;
@@ -44,21 +55,44 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
   const [draft, setDraft] = useState<Draft>();
   const [formDirty, setFormDirty] = useState(false);
   const [time, setTime] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [sourceUrls, setSourceUrls] = useState<Record<string, string>>({});
   const [job, setJob] = useState<StudioExportState>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error?: boolean; text: string; ref?: string }>();
   const { confirm, dialog } = useConfirm();
-  const [publishing, setPublishing] = useState<{ mode: PublicationMode; state: StudioPublication }>();
+  const [publishing, setPublishing] = useState<{ exportId: string; mode: PublicationMode; state: StudioPublication }>();
+  const [previewOriginal, setPreviewOriginal] = useState(false);
   const player = useRef<Player>(null);
+  const playerClip = useRef<string | undefined>(undefined);
   const project = history?.current;
   const duration = project ? studioDuration(project) : 0;
+  const durationRef = useRef(duration);
+  const playhead = Math.min(time, duration);
+  const clips = project?.tracks.find(({ kind }) => kind === 'video')?.clips;
+  const clip = clipAt(clips, playhead, duration);
+  const source = project?.sources.find(({ id }) => id === clip?.sourceId);
+  const sourceId = source?.path.slice('aun:video:'.length);
   const dirty = !!project && project !== saved?.project;
   const leave = useLeaveGuard(dirty || formDirty, copy.discard);
 
-  const videoSource = video.playUrl || video.videoUrl;
+  const baseSource = previewOriginal
+    ? `/api/studio-preview/${encodeURIComponent(channelId)}/${encodeURIComponent(video.id)}`
+    : video.playUrl || video.videoUrl;
+  const videoSource = sourceId === video.id ? baseSource : (sourceId && sourceUrls[sourceId]) || '';
   const sources = useMemo(() => videoSource ? [{
     src: videoSource, type: videoSource.includes('.m3u8') ? 'application/x-mpegURL' : 'video/mp4',
   }] : [], [videoSource]);
+
+  const updatePublication = useCallback((exportId: string, mode: PublicationMode, state: StudioPublication) => {
+    setPublishing({ exportId, mode, state });
+    if (state.status === 'ready' && mode !== 'draft') {
+      setPreviewOriginal(true);
+      setSaved((current) => current && {
+        ...current, activeExportId: mode === 'replace' ? exportId : undefined, captionTimingReview: state.captionTimingReview,
+      });
+    }
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -67,17 +101,19 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
       .then(async ([opened, kit]) => {
         if (controller.signal.aborted) return;
         setSaved(opened);
+        setPreviewOriginal(!!opened.activeExportId);
         setHistory({ past: [], current: opened.project, next: [] });
         setBrand(kit.kit);
         if (opened.revision) {
           await getExport(channelId, video.id, opened.revision, controller.signal).then((render) => {
             if (!controller.signal.aborted) setJob(render);
           }).catch(() => undefined);
-          const modes = ['replace', 'draft'] as const;
-          for (const mode of modes) {
-            const state = await getPublication(channelId, video.id, opened.revision, mode, controller.signal).catch(() => undefined);
+          const candidates: [PublicationMode, string][] = [['replace', opened.revision], ['draft', opened.revision]];
+          if (opened.activeExportId) candidates.unshift(['revert', opened.activeExportId]);
+          for (const [mode, id] of candidates) {
+            const state = await getPublication(channelId, video.id, id, mode, controller.signal).catch(() => undefined);
             if (state && !controller.signal.aborted) {
-              setPublishing({ mode, state });
+              updatePublication(id, mode, state);
               break;
             }
           }
@@ -100,12 +136,51 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
       controller.abort();
       if (logoUrl) URL.revokeObjectURL(logoUrl);
     };
-  }, [channelId, video.id, copy.failed]);
+  }, [channelId, video.id, copy.failed, updatePublication]);
+
+  useEffect(() => {
+    if (!sourceId || sourceId === video.id || sourceUrls[sourceId]) return;
+    const controller = new AbortController();
+    void getTimelineSource(channelId, video.id, sourceId, controller.signal).then(({ playUrl }) => {
+      if (!controller.signal.aborted) setSourceUrls((current) => ({ ...current, [sourceId]: playUrl }));
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) {
+        const ref = reportError(error, { shown: true, extra: { videoId: video.id, action: 'studio-source-preview' } });
+        setNotice({ error: true, text: copy.failed, ref });
+      }
+    });
+    return () => controller.abort();
+  }, [channelId, video.id, sourceId, sourceUrls, copy.failed]);
+
+  useLayoutEffect(() => {
+    durationRef.current = duration;
+    setTime((current) => Math.min(current, duration));
+  }, [duration]);
+
+  const gap = !clip && playhead < duration;
+  useEffect(() => {
+    if (!playing || !gap) return;
+    let last = performance.now();
+    let frame: number;
+    const step = (now: number) => {
+      const elapsed = Math.max(0, Math.floor(now - last));
+      last += elapsed;
+      if (elapsed) setTime((playhead) => Math.min(duration, playhead + elapsed));
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [duration, gap, playing]);
+
+  useEffect(() => {
+    if (playing && time >= duration) setPlaying(false);
+  }, [duration, playing, time]);
 
   const exportId = job?.exportId;
   const exportStatus = job?.status;
   const publicationMode = publishing?.mode;
   const publicationStatus = publishing?.state.status;
+  const publishingExport = publishing?.exportId;
 
   useEffect(() => {
     if (!exportId || exportStatus !== 'queued') return;
@@ -124,12 +199,12 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
   }, [exportId, exportStatus, channelId, video.id]);
 
   useEffect(() => {
-    if (!exportId || !publicationMode || publicationStatus !== 'processing') return;
+    if (!publishingExport || !publicationMode || publicationStatus !== 'processing') return;
     const mode = publicationMode;
     const controller = new AbortController();
     const timer = window.setInterval(() => {
-      void getPublication(channelId, video.id, exportId, mode, controller.signal).then((state) => {
-        if (!controller.signal.aborted) setPublishing({ mode, state });
+      void getPublication(channelId, video.id, publishingExport, mode, controller.signal).then((state) => {
+        if (!controller.signal.aborted) updatePublication(publishingExport, mode, state);
       }).catch((error: unknown) => {
         if (!controller.signal.aborted) reportError(error, { extra: { videoId: video.id, action: 'studio-publish-status' } });
       });
@@ -138,18 +213,19 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [exportId, publicationStatus, publicationMode, channelId, video.id]);
+  }, [publishingExport, publicationStatus, publicationMode, channelId, video.id, updatePublication]);
 
   async function publish(mode: PublicationMode) {
-    if (!canPublish || !job || job.status !== 'ready' || busy || publishing?.state.status === 'processing') return;
+    const id = mode === 'revert' ? saved?.activeExportId : job?.status === 'ready' ? job.exportId : undefined;
+    if (!canPublish || !id || busy || publishing?.state.status === 'processing') return;
     if (mode === 'replace' && !await confirm({ title: copy.replace, description: copy.replaceBody, confirmLabel: copy.replace, danger: false })) return;
     setBusy(true);
     setNotice(undefined);
     try {
       const state = mode === 'revert'
-        ? await revertPublication(channelId, video.id, job.exportId)
-        : await publishExport(channelId, video.id, job.exportId, mode);
-      setPublishing({ mode, state });
+        ? await revertPublication(channelId, video.id, id)
+        : await publishExport(channelId, video.id, id, mode);
+      updatePublication(id, mode, state);
     } catch (error) {
       const ref = reportError(error, { shown: true, extra: { videoId: video.id, action: 'studio-publish', mode } });
       setNotice({ error: true, text: copy.failed, ref });
@@ -158,15 +234,68 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
     }
   }
 
-  function onPlayerReady(instance: Player) {
+  function onPlayerReady(instance: Player, item: StudioClip) {
     player.current = instance;
-    instance.on('timeupdate', () => setTime(Math.round((instance.currentTime() ?? 0) * 1000)));
-    instance.on('dispose', () => { if (player.current === instance) player.current = null; });
+    playerClip.current = item.id;
+    instance.playbackRate?.(item.speed ?? 1);
+    instance.volume(Math.min(1, item.volume ?? 1));
+    const end = studioClipEnd(item);
+    const advance = () => {
+      if (player.current !== instance) return;
+      const currentDuration = durationRef.current;
+      const hasNext = end < currentDuration;
+      if (hasNext) {
+        player.current = null;
+        playerClip.current = undefined;
+      }
+      setTime(Math.min(end, currentDuration));
+      setPlaying(hasNext);
+      instance.pause();
+    };
+    instance.on('play', () => { if (player.current === instance) setPlaying(true); });
+    instance.on('pause', () => { if (player.current === instance && !instance.ended?.()) setPlaying(false); });
+    instance.on('ended', advance);
+    instance.on('timeupdate', () => {
+      if (player.current !== instance) return;
+      const sourceMs = Math.round((instance.currentTime() ?? 0) * 1000);
+      const offset = Math.max(0, Math.round((sourceMs - item.inMs) / (item.speed ?? 1)));
+      if (sourceMs >= item.outMs) {
+        advance();
+        return;
+      }
+      const paused = instance.paused();
+      setTime((current) => paused && current >= durationRef.current ? current : Math.min(end - 1, item.timelineStartMs + offset));
+    });
+    instance.on('dispose', () => {
+      if (player.current === instance) {
+        player.current = null;
+        playerClip.current = undefined;
+      }
+    });
+    if (playing && playhead < duration) void instance.play()?.catch(() => setPlaying(false));
+  }
+
+  async function dismissCaptionNotice() {
+    setBusy(true);
+    try {
+      await dismissCaptionReview(channelId, video.id);
+      setSaved((current) => current && { ...current, captionTimingReview: undefined });
+    } catch (error) {
+      const ref = reportError(error, { shown: true, extra: { videoId: video.id, action: 'studio-caption-review-dismiss' } });
+      setNotice({ error: true, text: copy.failed, ref });
+    } finally {
+      setBusy(false);
+    }
   }
 
   function seek(ms: number) {
-    setTime(ms);
-    player.current?.currentTime(ms / 1000);
+    const clamped = Math.max(0, Math.min(ms, duration));
+    const target = clipAt(clips, clamped, duration);
+    setTime(clamped);
+    if (target && playerClip.current === target.id) {
+      if (clamped === duration) player.current?.pause();
+      player.current?.currentTime(previewSourceTime(target, clamped));
+    }
   }
 
   function changeDraft(fields: Partial<Draft>) {
@@ -247,7 +376,7 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
   }
 
   const list = project?.tracks.flatMap((track) => track.titles ?? []) ?? [];
-  const placed = project ? visibleStudioTitles(project).filter((title) => time >= title.startMs && time < title.startMs + title.durationMs) : [];
+  const placed = project ? visibleStudioTitles(project).filter((title) => playhead >= title.startMs && playhead < title.startMs + title.durationMs) : [];
   const base = `/${locale}/studio/${encodeURIComponent(channelId)}/content/videos`;
   const downloadHref = job && `/studio-download/export/${encodeURIComponent(channelId)}/${encodeURIComponent(video.id)}/${encodeURIComponent(job.exportId)}`;
   return (
@@ -255,9 +384,15 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
       {leave}{dialog}
       <header className="space-y-1">
         <Link href={`${base}/${encodeURIComponent(video.id)}/edit`} className="text-sm text-muted-foreground hover:underline">{copy.back}</Link>
-        <h1 className="text-xl font-semibold">{copy.heading}</h1>
+        <h1 className="text-xl font-semibold">{t.studio.timeline.heading}</h1>
         <p className="text-sm text-muted-foreground" dir="auto">{video.title}</p>
       </header>
+      {saved?.captionTimingReview && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="status" className="text-sm text-muted-foreground">{t.studio.timeline.reviewCaptions}</p>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => void dismissCaptionNotice()}>{t.studio.timeline.dismissCaptionReview}</Button>
+        </div>
+      )}
       {notice && <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'text-[var(--fanous-color-error-text)]' : 'text-muted-foreground'}>{notice.text}{notice.ref && <> <bdi>{notice.ref}</bdi></>}</p>}
       {!project || !brand ? (!notice?.error && <p role="status">{t.common.loading}</p>) : (
         <>
@@ -265,19 +400,29 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
             <section aria-label={copy.preview} className="min-w-0 rounded-xl border border-border bg-card p-4 text-card-foreground">
               <h2 className="mb-3 font-semibold">{copy.preview}</h2>
               <div dir="ltr" className="relative overflow-hidden rounded-lg bg-muted" data-testid="studio-titles-frame">
-                <CustomVideoPlayer
-                  videoId={video.id} sources={sources} poster={video.thumbnailUrl}
-                  enableAnalytics={false} enableWebSocket={false} offerResume={false}
-                  initialPortrait={project.settings.height > project.settings.width}
-                  lang={lang} onPlayerReady={onPlayerReady}
-                />
+                {clip && source && sources.length > 0 ? (
+                  <CustomVideoPlayer
+                    key={`${clip.id}-${clip.inMs}-${clip.outMs}-${clip.timelineStartMs}-${videoSource}`}
+                    videoId={sourceId ?? video.id} sources={sources} poster={sourceId === video.id ? video.thumbnailUrl : undefined}
+                    enableAnalytics={false} enableWebSocket={false} enableWatchProgress={false}
+                    initialPortrait={project.settings.height > project.settings.width}
+                    startTime={previewSourceTime(clip, playhead)}
+                    lang={lang} onPlayerReady={(instance) => onPlayerReady(instance, clip)}
+                  />
+                ) : (
+                  <div className="flex items-center justify-center bg-background" style={{ aspectRatio: `${project.settings.width} / ${project.settings.height}` }}>
+                    {gap && <Button variant="outline" onClick={() => setPlaying((active) => !active)}>
+                      {playing ? t.studio.timeline.pauseGap : t.studio.timeline.playGap}
+                    </Button>}
+                  </div>
+                )}
                 {placed.map((title) => (
                   <StudioTitleOverlay key={title.id} text={title.text} position={title.style.position} side={brand.lowerThird.position}
                     template={brand.lowerThird.style} color={title.style.color} background={title.style.background} accent={brand.colors.primary} logo={logo} />
                 ))}
               </div>
-              <input type="range" min={0} max={duration} step={1} value={Math.min(time, duration)} dir="ltr"
-                aria-label={copy.usePlayhead} onChange={(event) => seek(Number(event.target.value))} className="mt-3 w-full accent-[var(--aun-btn-filled-bg)]" />
+              <input type="range" min={0} max={duration} step={1} value={playhead} dir="ltr"
+                aria-label={copy.usePlayhead} aria-valuetext={formatMediaTimecode(lang, playhead)} onChange={(event) => seek(Number(event.target.value))} className="mt-3 w-full accent-[var(--aun-btn-filled-bg)]" />
             </section>
             <section aria-label={copy.titles} className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4 text-card-foreground">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -325,11 +470,16 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
               )}
             </section>
           </div>
+          <StudioTimeline channelId={channelId} videoId={video.id} videoTitle={video.title} project={project}
+            playhead={playhead} locked={busy || formDirty} apply={apply} seek={seek} />
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={undo} disabled={!history?.past.length || busy || formDirty}>{copy.undo}</Button>
             <Button variant="outline" onClick={redo} disabled={!history?.next.length || busy || formDirty}>{copy.redo}</Button>
             <Button variant="secondary" onClick={() => void action(false)} disabled={!dirty || busy || formDirty}>{copy.save}</Button>
             <Button onClick={() => void action(true)} disabled={busy || job?.status === 'queued' || publishing?.state.status === 'processing' || formDirty}>{copy.export}</Button>
+            {canPublish && saved?.activeExportId && (
+              <Button variant="outline" disabled={busy || publishing?.state.status === 'processing'} onClick={() => void publish('revert')}>{copy.restore}</Button>
+            )}
           </div>
           {job && (
             <section aria-label={copy.export} className="space-y-3 rounded-xl border border-border bg-card p-4 text-card-foreground">
@@ -342,20 +492,17 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
                   {canPublish && <>
                     <Button variant="secondary" disabled={busy || publishing?.state.status === 'processing'} onClick={() => void publish('replace')}>{copy.replace}</Button>
                     <Button variant="secondary" disabled={busy || publishing?.state.status === 'processing'} onClick={() => void publish('draft')}>{copy.saveDraft}</Button>
-                    {publishing?.mode === 'replace' && publishing.state.status === 'ready' && (
-                      <Button variant="outline" disabled={busy} onClick={() => void publish('revert')}>{copy.restore}</Button>
-                    )}
                   </>}
                 </div>
               )}
-              {publishing && <p role={publishing.state.status === 'failed' ? 'alert' : 'status'}>
-                {publishing.state.status === 'processing' ? copy.processing : publishing.state.status === 'failed' ? copy.failed : copy.published}
-                {publishing.mode === 'draft' && publishing.state.status === 'ready' && (
-                  <> <Link href={`${base}/${encodeURIComponent(publishing.state.videoId)}/edit`} className="text-sm underline">{copy.draftLink}</Link></>
-                )}
-              </p>}
             </section>
           )}
+          {publishing && <p role={publishing.state.status === 'failed' ? 'alert' : 'status'}>
+            {publishing.state.status === 'processing' ? copy.processing : publishing.state.status === 'failed' ? copy.failed : copy.published}
+            {publishing.mode === 'draft' && publishing.state.status === 'ready' && (
+              <> <Link href={`${base}/${encodeURIComponent(publishing.state.videoId)}/edit`} className="text-sm underline">{copy.draftLink}</Link></>
+            )}
+          </p>}
         </>
       )}
     </div>
