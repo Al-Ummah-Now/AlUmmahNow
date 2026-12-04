@@ -6,7 +6,10 @@
  *   so day one behaves exactly as before (normaliseMediaSettings → settingsFromLegacy).
  * - Write: provider settings (version 2) plus the legacy fields derived from them, so a Worker
  *   version that still reads the legacy shape (a rollback) plays and transcodes the same way.
- * Cached 30 s per isolate, like before.
+ * Cached 30 s per isolate, like before, and in the colo (lib/edge-cache.ts): every cold isolate
+ * reads this beside the video record of GET /api/videos/:id and paid about a second for the R2
+ * round trip (2026-12-04), so a colo that read it within the TTL answers from its copy instead.
+ * A write renews the copy here; other colos see it within the TTL, as before.
  */
 import {
 	legacyFromSettings,
@@ -17,12 +20,17 @@ import {
 	type MediaSettings,
 	type SettingsProblem,
 } from '@al-ummah/shared-types';
+import { edgeCacheUrl, putEdgeCache, readEdgeCache } from '../edge-cache';
 import { logger } from '../logger';
 
 export const SETTINGS_KEY = 'ops/media-delivery.json';
 const SETTINGS_TTL_MS = 30_000;
+export const SETTINGS_TTL_SECONDS = SETTINGS_TTL_MS / 1000;
 
-type SettingsEnv = { global_settings?: R2Bucket };
+type SettingsEnv = { global_settings?: R2Bucket; VIDEOS_API_URL?: string };
+
+/** The colo's copy, keyed on this API's own origin: qa, stage and production share one zone and differ in settings. None without the origin (local, tests). */
+const coloUrl = (env: SettingsEnv) => (env.VIDEOS_API_URL ? edgeCacheUrl(env.VIDEOS_API_URL, `media/${SETTINGS_KEY}`) : null);
 
 let cache: { at: number; value: MediaSettings } | null = null;
 
@@ -41,8 +49,16 @@ export async function readMediaSettings(env: SettingsEnv, fresh = false): Promis
 	if (!fresh && cache && Date.now() - cache.at < SETTINGS_TTL_MS) return cache.value;
 	let value = normaliseMediaSettings(null);
 	try {
-		const obj = await env.global_settings?.get(SETTINGS_KEY);
-		if (obj) value = normaliseMediaSettings(await obj.json());
+		// A fresh read (admin, the health pass) asks R2, and shares what it learns
+		const colo = coloUrl(env);
+		const shared = !fresh && colo ? await readEdgeCache<unknown>(colo) : null;
+		if (shared !== null) value = normaliseMediaSettings(shared);
+		else {
+			const obj = await env.global_settings?.get(SETTINGS_KEY);
+			if (obj) value = normaliseMediaSettings(await obj.json());
+			// Only an answer from R2 is shared: a failed read's defaults stay this isolate's
+			if (colo) await putEdgeCache(colo, value, SETTINGS_TTL_SECONDS);
+		}
 	} catch (error) {
 		logger.warn('[Media] Could not read provider settings; using defaults', { error: error instanceof Error ? error.message : String(error) });
 	}
@@ -63,6 +79,8 @@ export async function saveMediaSettings(env: SettingsEnv, next: unknown, actorId
 	const stored = { ...value, mode: legacy.mode, r2Percent: legacy.r2Percent, assign: legacy.assign, transcode: legacy.transcode };
 	await env.global_settings.put(SETTINGS_KEY, JSON.stringify(stored), { httpMetadata: { contentType: 'application/json' } });
 	cache = { at: Date.now(), value };
+	const colo = coloUrl(env);
+	if (colo) await putEdgeCache(colo, value, SETTINGS_TTL_SECONDS);
 	logger.warn('[Media] Provider settings changed', {
 		actorId,
 		ingest: value.ingest,

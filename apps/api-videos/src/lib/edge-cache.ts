@@ -31,16 +31,22 @@ export async function readEdgeCache<T>(url: string): Promise<T | null> {
   }
 }
 
-export function writeEdgeCache(url: string, value: unknown, ttlSeconds: number, waitUntil: WaitUntil): void {
+/** Stores `value` for `ttlSeconds` in this colo and settles when it is stored. Fails open: a failed write is logged, never thrown. */
+export async function putEdgeCache(url: string, value: unknown, ttlSeconds: number): Promise<void> {
   const cache = edgeCache();
   if (!cache) return;
-  const write = cache
-    .put(url, new Response(JSON.stringify(value), {
+  try {
+    await cache.put(url, new Response(JSON.stringify(value), {
       headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${ttlSeconds}` },
-    }))
-    .catch(error => {
-      logger.warn('[EdgeCache] Write failed', { url, error: error instanceof Error ? error.message : String(error) });
-    });
+    }));
+  } catch (error) {
+    logger.warn('[EdgeCache] Write failed', { url, error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+export function writeEdgeCache(url: string, value: unknown, ttlSeconds: number, waitUntil: WaitUntil): void {
+  if (!edgeCache()) return;
+  const write = putEdgeCache(url, value, ttlSeconds);
   waitUntil?.(write);
 }
 

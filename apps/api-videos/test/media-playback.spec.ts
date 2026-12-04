@@ -11,7 +11,7 @@ import { fromHono } from 'chanfana';
 import { resetLogging } from '@al-ummah/logger';
 import { DEFAULT_MEDIA_SETTINGS } from '@al-ummah/shared-types';
 import { clearDeliverySettingsCache, writeDeliverySettings } from '../src/lib/media/r2-delivery';
-import { saveMediaSettings } from '../src/lib/media/settings';
+import { clearMediaSettingsCache, saveMediaSettings } from '../src/lib/media/settings';
 import { clearHealthCache, HEALTH_KEY } from '../src/lib/media/health';
 import { applyPlayback, choosePlayback, parseExclude, withPlayback } from '../src/lib/media/playback';
 import { VideoFetch } from '../src/endpoints/video/videoFetch';
@@ -209,6 +209,34 @@ describe('the API orders the sources', () => {
 		assert.equal(res.status, 200);
 		assert.ok((res.body.sources as unknown[]).length > 0);
 		assert.equal(new Set(asked).size, asked.length, `read twice: ${JSON.stringify(asked)}`);
+	});
+
+	it('a fresh isolate in a colo that read the settings and the health reads only the record and its channel', async () => {
+		const { raw, get } = setup();
+		raw.VIDEOS_API_URL = 'https://videos.api.alummahnow.net';
+		const g = globalThis as unknown as { caches?: { default: unknown } };
+		const saved = g.caches;
+		const store = new Map<string, string>();
+		g.caches = { default: {
+			match: async (url: string) => (store.has(url) ? new Response(store.get(url)) : undefined),
+			put: async (url: string, res: Response) => void store.set(url, await res.text()),
+			delete: async (url: string) => store.delete(url),
+		} };
+		try {
+			assert.equal((await get(`/api/videos/${ID}`)).status, 200);
+			assert.equal(raw.global_settings.calls, 2, 'the cold isolate: the settings and the health');
+			// Another isolate of the colo
+			clearMediaSettingsCache();
+			clearHealthCache();
+			const records = raw.videos.calls + raw.channels.calls;
+			const res = await get(`/api/videos/${ID}`);
+			assert.equal(res.status, 200);
+			assert.ok((res.body.sources as unknown[]).length > 0);
+			assert.equal(raw.videos.calls + raw.channels.calls, records + 2, 'the record and its channel, this video’s own, are read again');
+			assert.equal(raw.global_settings.calls, 2, 'the colo answered');
+		} finally {
+			g.caches = saved;
+		}
 	});
 
 	it('a provider whose URLs cannot be built leaves the others in the plan\'s order', async () => {
