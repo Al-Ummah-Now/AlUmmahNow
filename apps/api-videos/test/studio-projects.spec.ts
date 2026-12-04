@@ -14,6 +14,7 @@ import { assignTier, saveTier } from '../src/lib/creatorTiers';
 import { publicationStatus, publishStudioDraft } from '../src/lib/studio/publish';
 import { SqliteD1 } from './search-sqlite-d1';
 import { UPLOAD_SESSION_OPERATION, uploadSessionLimitMiddleware } from '../src/middleware/upload-limits';
+import { channelIdMiddleware } from '../src/middleware/auth';
 import type { AppContext } from '../src/base';
 import { buildApp } from './helpers';
 import R2Repository from '../src/lib/r2Repo';
@@ -452,4 +453,23 @@ test('updating subtitle tracks clears the active and pending caption timing flag
 	assert.equal(saved.studioMedia.active, active);
 	assert.equal(saved.studioMedia.captionTimingReview, undefined);
 	assert.deepEqual(saved.studioMedia.pending, { choice: pending.choice, jobId: pending.jobId });
+});
+
+test('an editor can dismiss caption timing review through the channel middleware', async () => {
+	const videos = new Bucket(), channels = new Bucket();
+	await videos.put(video.id, JSON.stringify({ ...video, studioMedia: { captionTimingReview: true } }));
+	await channels.put(video.channelId!, JSON.stringify({ userId: 'owner', members: [
+		{ userId: 'editor', role: 'editor' }, { userId: 'moderator', role: 'moderator' },
+	] }));
+	const env = { videos, channels, MEDIA_PRIVATE: new Bucket() } as never;
+	const dismiss = (userId: string) => {
+		const app = buildApp((router) => {
+			router.use('/api/*', channelIdMiddleware);
+			router.delete('/api/studio/projects/:videoId/caption-timing-review', StudioCaptionReviewDismiss);
+		}, { userId });
+		return app.request(`/api/studio/projects/${video.id}/caption-timing-review`, { method: 'DELETE', headers: { channelId: video.channelId! } }, env);
+	};
+	assert.equal((await dismiss('moderator')).status, 403);
+	assert.equal((await dismiss('editor')).status, 200);
+	assert.equal((await (await videos.get(video.id))!.json()).studioMedia.captionTimingReview, undefined);
 });

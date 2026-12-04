@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   applyTitleEdit, formatMediaTimecode, studioClipEnd, studioSourceAt, studioDuration, studioTitleLines, visibleStudioTitles, type StudioClip, type StudioEdl, type StudioTitle,
 } from '@al-ummah/shared-types';
@@ -38,6 +38,13 @@ const titleDraft = (title: StudioTitle): Draft => ({
 
 const letterDirection = (language: string) => language === 'ar' ? 'rtl' : 'ltr';
 
+const clipAt = (clips: StudioClip[] | undefined, time: number, duration: number) => clips?.find((clip) => {
+  const end = studioClipEnd(clip);
+  return time >= clip.timelineStartMs && (time < end || time === duration && end === duration);
+});
+
+const previewSourceTime = (clip: StudioClip, time: number) => Math.min(clip.outMs - 1, studioSourceAt(clip, time)) / 1000;
+
 export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { channelId: string; locale: string; video: VideoObject; canPublish: boolean }) {
   const { t, lang } = useLanguage();
   const copy = t.studio.titles;
@@ -60,8 +67,10 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
   const playerClip = useRef<string | undefined>(undefined);
   const project = history?.current;
   const duration = project ? studioDuration(project) : 0;
-  const clip = useMemo(() => project?.tracks.find(({ kind }) => kind === 'video')?.clips?.find((clip) =>
-    time >= clip.timelineStartMs && time < studioClipEnd(clip)), [project, time]);
+  const durationRef = useRef(duration);
+  const playhead = Math.min(time, duration);
+  const clips = project?.tracks.find(({ kind }) => kind === 'video')?.clips;
+  const clip = clipAt(clips, playhead, duration);
   const source = project?.sources.find(({ id }) => id === clip?.sourceId);
   const sourceId = source?.path.slice('aun:video:'.length);
   const dirty = !!project && project !== saved?.project;
@@ -143,7 +152,12 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
     return () => controller.abort();
   }, [channelId, video.id, sourceId, sourceUrls, copy.failed]);
 
-  const gap = !clip && time < duration;
+  useLayoutEffect(() => {
+    durationRef.current = duration;
+    setTime((current) => Math.min(current, duration));
+  }, [duration]);
+
+  const gap = !clip && playhead < duration;
   useEffect(() => {
     if (!playing || !gap) return;
     let last = performance.now();
@@ -228,10 +242,14 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
     const end = studioClipEnd(item);
     const advance = () => {
       if (player.current !== instance) return;
-      player.current = null;
-      playerClip.current = undefined;
-      setTime(end);
-      setPlaying(end < duration);
+      const currentDuration = durationRef.current;
+      const hasNext = end < currentDuration;
+      if (hasNext) {
+        player.current = null;
+        playerClip.current = undefined;
+      }
+      setTime(Math.min(end, currentDuration));
+      setPlaying(hasNext);
       instance.pause();
     };
     instance.on('play', () => { if (player.current === instance) setPlaying(true); });
@@ -245,7 +263,8 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
         advance();
         return;
       }
-      setTime(Math.min(end - 1, item.timelineStartMs + offset));
+      const paused = instance.paused();
+      setTime((current) => paused && current >= durationRef.current ? current : Math.min(end - 1, item.timelineStartMs + offset));
     });
     instance.on('dispose', () => {
       if (player.current === instance) {
@@ -253,7 +272,7 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
         playerClip.current = undefined;
       }
     });
-    if (playing) void instance.play()?.catch(() => setPlaying(false));
+    if (playing && playhead < duration) void instance.play()?.catch(() => setPlaying(false));
   }
 
   async function dismissCaptionNotice() {
@@ -270,10 +289,13 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
   }
 
   function seek(ms: number) {
-    const target = project?.tracks.find(({ kind }) => kind === 'video')?.clips?.find((item) =>
-      ms >= item.timelineStartMs && ms < studioClipEnd(item));
-    if (target && playerClip.current === target.id) player.current?.currentTime(studioSourceAt(target, ms) / 1000);
-    setTime(ms);
+    const clamped = Math.max(0, Math.min(ms, duration));
+    const target = clipAt(clips, clamped, duration);
+    setTime(clamped);
+    if (target && playerClip.current === target.id) {
+      if (clamped === duration) player.current?.pause();
+      player.current?.currentTime(previewSourceTime(target, clamped));
+    }
   }
 
   function changeDraft(fields: Partial<Draft>) {
@@ -354,7 +376,7 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
   }
 
   const list = project?.tracks.flatMap((track) => track.titles ?? []) ?? [];
-  const placed = project ? visibleStudioTitles(project).filter((title) => time >= title.startMs && time < title.startMs + title.durationMs) : [];
+  const placed = project ? visibleStudioTitles(project).filter((title) => playhead >= title.startMs && playhead < title.startMs + title.durationMs) : [];
   const base = `/${locale}/studio/${encodeURIComponent(channelId)}/content/videos`;
   const downloadHref = job && `/studio-download/export/${encodeURIComponent(channelId)}/${encodeURIComponent(video.id)}/${encodeURIComponent(job.exportId)}`;
   return (
@@ -380,11 +402,11 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
               <div dir="ltr" className="relative overflow-hidden rounded-lg bg-muted" data-testid="studio-titles-frame">
                 {clip && source && sources.length > 0 ? (
                   <CustomVideoPlayer
-                    key={`${clip.id}-${clip.inMs}-${clip.outMs}-${clip.timelineStartMs}`}
+                    key={`${clip.id}-${clip.inMs}-${clip.outMs}-${clip.timelineStartMs}-${videoSource}`}
                     videoId={sourceId ?? video.id} sources={sources} poster={sourceId === video.id ? video.thumbnailUrl : undefined}
-                    enableAnalytics={false} enableWebSocket={false} offerResume={false}
+                    enableAnalytics={false} enableWebSocket={false} enableWatchProgress={false}
                     initialPortrait={project.settings.height > project.settings.width}
-                    startTime={studioSourceAt(clip, time) / 1000}
+                    startTime={previewSourceTime(clip, playhead)}
                     lang={lang} onPlayerReady={(instance) => onPlayerReady(instance, clip)}
                   />
                 ) : (
@@ -399,8 +421,8 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
                     template={brand.lowerThird.style} color={title.style.color} background={title.style.background} accent={brand.colors.primary} logo={logo} />
                 ))}
               </div>
-              <input type="range" min={0} max={duration} step={1} value={Math.min(time, duration)} dir="ltr"
-                aria-label={copy.usePlayhead} aria-valuetext={formatMediaTimecode(lang, Math.min(time, duration))} onChange={(event) => seek(Number(event.target.value))} className="mt-3 w-full accent-[var(--aun-btn-filled-bg)]" />
+              <input type="range" min={0} max={duration} step={1} value={playhead} dir="ltr"
+                aria-label={copy.usePlayhead} aria-valuetext={formatMediaTimecode(lang, playhead)} onChange={(event) => seek(Number(event.target.value))} className="mt-3 w-full accent-[var(--aun-btn-filled-bg)]" />
             </section>
             <section aria-label={copy.titles} className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4 text-card-foreground">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -449,7 +471,7 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
             </section>
           </div>
           <StudioTimeline channelId={channelId} videoId={video.id} videoTitle={video.title} project={project}
-            playhead={time} locked={busy || formDirty} apply={apply} seek={seek} />
+            playhead={playhead} locked={busy || formDirty} apply={apply} seek={seek} />
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={undo} disabled={!history?.past.length || busy || formDirty}>{copy.undo}</Button>
             <Button variant="outline" onClick={redo} disabled={!history?.next.length || busy || formDirty}>{copy.redo}</Button>

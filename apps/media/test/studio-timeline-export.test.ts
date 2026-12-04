@@ -35,7 +35,8 @@ test('timeline rendering uses an independently seeked input per clip, with gaps 
 	]);
 	const filters = args[args.indexOf('-filter_complex') + 1];
 	assert.match(filters, /\[0:v:0\]setpts=.*\[1:v:0\]setpts=.*\[2:v:0\]setpts=/);
-	assert.match(filters, /\[0:a:0\].*atempo=2,atempo=2/);
+	assert.match(filters, /\[0:v:0\]setpts=PTS\/4,[^;]*fps=30:start_time=0/);
+	assert.match(filters, /\[0:a:0\]aresample=48000:async=1:first_pts=0,atempo=2,atempo=2/);
 	assert.match(filters, /\[1:a:0\].*atempo=0\.5,atempo=0\.5,volume=0\.5/);
 	assert.match(filters, /color=c=black:.*:d=0\.500/);
 	assert.match(filters, /anullsrc=r=48000:cl=stereo:d=0\.500\[a1\]/);

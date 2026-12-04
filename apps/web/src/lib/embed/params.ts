@@ -11,6 +11,8 @@ export interface EmbedParams {
   lang: EmbedLang;
   /** Start position in seconds (0 = beginning) */
   start: number;
+  /** A valid start parameter was supplied, including an explicit zero */
+  startSpecified: boolean;
   /** Pause position in seconds, only when after `start` */
   end: number | null;
   /** Autoplay; muted unless `gesture` (third-party autoplay must be muted) */
@@ -82,12 +84,14 @@ export function parseEmbedLang(value: string | null | undefined): EmbedLang {
 }
 
 export function parseEmbedParams(raw: RawParams): EmbedParams {
-  const start = parseTime(first(raw, 'start') ?? first(raw, 't')) ?? 0;
+  const requestedStart = parseTime(first(raw, 'start') ?? first(raw, 't'));
+  const start = requestedStart ?? 0;
   const endValue = parseTime(first(raw, 'end'));
   const indexValue = Number(first(raw, 'index'));
   return {
     lang: parseEmbedLang(first(raw, 'lang')),
     start,
+    startSpecified: requestedStart !== null,
     end: endValue !== null && endValue > start ? endValue : null,
     autoplay: flag(first(raw, 'autoplay')),
     gesture: flag(first(raw, 'autoplay')) && flag(first(raw, 'gesture')),

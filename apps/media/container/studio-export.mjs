@@ -148,9 +148,9 @@ async function timelineFilters(run, spec, inputs, normalize) {
 		}
 		const index = pairs.length;
 		const length = seconds(clip.durationMs);
-		filters.push(`[${inputIndex}:v:0]setpts=(PTS-STARTPTS)/${clip.speed},${normalize},tpad=stop_mode=clone:stop_duration=${length},trim=duration=${length}[v${index}]`);
+		filters.push(`[${inputIndex}:v:0]setpts=PTS/${clip.speed},${normalize}:start_time=0,tpad=stop_mode=clone:stop_duration=${length},trim=duration=${length}[v${index}]`);
 		filters.push(audioStreams.get(clip.source)
-			? `[${inputIndex}:a:0]asetpts=PTS-STARTPTS,${tempo(clip.speed)},volume=${clip.volume},aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration=${length}[a${index}]`
+			? `[${inputIndex}:a:0]aresample=48000:async=1:first_pts=0,${tempo(clip.speed)},volume=${clip.volume},aformat=channel_layouts=stereo,apad,atrim=duration=${length}[a${index}]`
 			: `anullsrc=r=48000:cl=stereo:d=${length}[a${index}]`);
 		pairs.push(`[v${index}][a${index}]`);
 		cursor = clip.timelineStartMs + clip.durationMs;
