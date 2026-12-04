@@ -353,6 +353,38 @@ describe('needs-action items', () => {
     assert.equal(await openActionCount(db), 2);
   });
 
+  it('counts a daily caption budget notice once across wakes, queue replays and resolution', async () => {
+    const notice = (day: string) => scrubEvent({
+      app: 'processor',
+      kind: 'action',
+      ref: newErrorRef(),
+      message: '732 caption jobs wait for the caption budget to reset at 00:00 UTC',
+      action: { key: `caption-budget:${day}`, source: 'queue', title: "Today's caption budget is spent" },
+    })!;
+    const day = '2026-12-04';
+    const now = new Date(`${day}T13:17:00.000Z`);
+    const first = notice(day);
+    const duplicate = notice(day);
+    const wakes = await Promise.all([ingestErrorEvents(db, [first], ctx({ now })), ingestErrorEvents(db, [duplicate], ctx({ now }))]);
+    assert.equal(wakes.reduce((accepted, wake) => accepted + wake.accepted, 0), 1);
+    const group = wakes.flatMap((wake) => wake.created)[0];
+
+    const later = new Date(`${day}T14:17:00.000Z`);
+    assert.equal(await resolveActionItems(db, 'production', [first.action!.key], later), 1);
+    const replay = await ingestErrorEvents(db, [first, notice(day)], ctx({ now: later }));
+    assert.equal(replay.accepted, 0);
+    assert.equal((await getErrorGroup(db, group.id))?.occurrences, 1);
+    assert.deepEqual((await listGroupActions(db, group.id)).map((item) => [item.item_key, item.occurrences, item.status]), [
+      [first.action!.key, 1, 'resolved'],
+    ]);
+
+    const nextDay = '2026-12-05';
+    const next = await ingestErrorEvents(db, [notice(nextDay)], ctx({ now: new Date(`${nextDay}T01:17:00.000Z`) }));
+    assert.equal(next.accepted, 1);
+    assert.equal((await getErrorGroup(db, group.id))?.occurrences, 2);
+    assert.equal(await openActionCount(db), 1);
+  });
+
   it('retires creator-only caption review actions and drops late queue deliveries', async () => {
     const legacy = action('caption-translation-review:job-1', { source: 'queue', title: '1 line needs review' });
     const mixed = action('caption-translation-review:job-2', { source: 'queue', title: '2 lines need review' });

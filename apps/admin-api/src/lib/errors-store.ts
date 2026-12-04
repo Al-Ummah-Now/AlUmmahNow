@@ -252,6 +252,7 @@ function anonymisedEvent(e: ErrorEventInput): ErrorEventInput {
 }
 
 const RETIRED_CAPTION_REVIEW_PREFIX = 'caption-translation-review:';
+const DAILY_CAPTION_BUDGET_KEY = /^caption-budget:\d{4}-\d{2}-\d{2}$/;
 
 export async function ingestErrorEvents(db: D1Database, events: ErrorEventInput[], ctx: IngestContext): Promise<IngestOutcome> {
   const out: IngestOutcome = { accepted: 0, rateLimited: 0, created: [], spiking: [], reopened: [], safety: [] };
@@ -294,11 +295,14 @@ export async function ingestErrorEvents(db: D1Database, events: ErrorEventInput[
     const gid = groupIdFor(environment, fp);
     const route = normalizeRoute(e.route) || null;
 
-    const group = await db
+    const dailyNoticeKey = e.app === 'processor' && e.kind === 'action' && e.action && DAILY_CAPTION_BUDGET_KEY.test(e.action.key)
+      ? e.action.key : null;
+    const groupWrite = db
       .prepare(
         `INSERT INTO error_groups (id, fingerprint, environment, app, kind, name, message, culprit, route, status, occurrences, users, samples,
                                    first_seen, last_seen, first_release, last_release, test, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, 0, 0, ?, ?, ?, ?, ?, ?)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, 0, 0, ?, ?, ?, ?, ?, ?
+         WHERE ? IS NULL OR NOT EXISTS (SELECT 1 FROM error_actions WHERE environment = ? AND item_key = ?)
          ON CONFLICT(environment, fingerprint) DO UPDATE SET
            occurrences = occurrences + excluded.occurrences,
            -- Events can arrive out of order (browser batches, retries, up to a day late): first/last seen
@@ -315,8 +319,12 @@ export async function ingestErrorEvents(db: D1Database, events: ErrorEventInput[
            updated_at = excluded.updated_at
          RETURNING *`,
       )
-      .bind(gid, fp, environment, e.app, e.kind, e.name ?? null, e.action ? e.action.title : e.message, e.action ? `${e.action.source}${e.action.itemType ? ` · ${e.action.itemType}` : ''}` : culpritOf({ app: e.app, message: e.message, route: e.route, frames }) || null, route, count, occurredAt, occurredAt, e.release ?? null, e.release ?? null, e.test ? 1 : 0, nowIso)
-      .first<ErrorGroupRow>();
+      .bind(gid, fp, environment, e.app, e.kind, e.name ?? null, e.action ? e.action.title : e.message, e.action ? `${e.action.source}${e.action.itemType ? ` · ${e.action.itemType}` : ''}` : culpritOf({ app: e.app, message: e.message, route: e.route, frames }) || null, route, count, occurredAt, occurredAt, e.release ?? null, e.release ?? null, e.test ? 1 : 0, nowIso, dailyNoticeKey, environment, dailyNoticeKey);
+    // Commit the first daily occurrence and its item together. The item is the durable
+    // deduplication key even after resolution, including for notices written before this change.
+    const group = dailyNoticeKey
+      ? (await db.batch<ErrorGroupRow>([groupWrite, prepareActionItem(db, gid, environment, e, nowIso, true, true)]))[0]?.results?.[0]
+      : await groupWrite.first<ErrorGroupRow>();
     if (!group) continue;
     out.accepted += 1;
     const isNew = group.occurrences === count && group.samples === 0;
@@ -380,7 +388,7 @@ export async function ingestErrorEvents(db: D1Database, events: ErrorEventInput[
     // Needs-action item: one row per key; a repeat updates it and reopens it if it was closed
     const childSafety = !!e.action && isChildSafetyErrorKey(e.action.key);
     if (e.action) {
-      const reopenedItem = await upsertActionItem(db, gid, environment, e, nowIso, ctx.trustedRetry !== false);
+      const reopenedItem = dailyNoticeKey !== null || await upsertActionItem(db, gid, environment, e, nowIso, ctx.trustedRetry !== false);
       if (reopenedItem && childSafety && !e.test) out.safety.push({ groupId: gid, key: e.action.key, itemUrl: e.action.itemUrl ?? null });
       if (reopenedItem && (group.status === 'resolved' || group.status === 'acknowledged') && !e.test) {
         await db.batch([
@@ -491,18 +499,25 @@ export function causeKeyFor(groupId: string, reason: string | null | undefined):
  */
 async function upsertActionItem(db: D1Database, gid: string, environment: string, e: ErrorEventInput, nowIso: string, trustedRetry: boolean): Promise<boolean> {
   const a = e.action!;
-  const retry = trustedRetry && a.retry ? JSON.stringify(a.retry) : null;
   const before = await db
     .prepare('SELECT status, version FROM error_actions WHERE environment = ? AND item_key = ?')
     .bind(environment, a.key)
     .first<{ status: NeedsActionStatus; version: string | null }>();
   // An update older than the item's version arrived late (queue retries): the item keeps the newer state
   if (a.version && before?.version && a.version < before.version) return false;
+  const result = await prepareActionItem(db, gid, environment, e, nowIso, trustedRetry).run();
+  if (!((result.meta as { changes?: number } | undefined)?.changes ?? 0)) return false;
+  return !before || before.status === 'resolved' || before.status === 'dismissed';
+}
+
+function prepareActionItem(db: D1Database, gid: string, environment: string, e: ErrorEventInput, nowIso: string, trustedRetry: boolean, dailyNotice = false): D1PreparedStatement {
+  const a = e.action!;
+  const retry = trustedRetry && a.retry ? JSON.stringify(a.retry) : null;
   const detail = e.message === a.title ? null : e.message;
   // The insert and the update both skip a report older than the newest resolve of the key, which is
   // recorded even when that resolve found no open item (error_action_versions). Checked in this one
   // statement, so a resolve can't slip in between the check and the write.
-  const result = await db
+  return db
     .prepare(
       `INSERT INTO error_actions (id, group_id, environment, item_key, app, source, title, detail, item_type, item_id, item_url, retry_json, retry_label,
                                   status, occurrences, attempts, last_ref, created_at, updated_at, cause_key, version)
@@ -515,15 +530,12 @@ async function upsertActionItem(db: D1Database, gid: string, environment: string
          retry_label = COALESCE(excluded.retry_label, retry_label),
          status = 'open', resolved_at = NULL, occurrences = occurrences + excluded.occurrences,
          last_ref = excluded.last_ref, updated_at = excluded.updated_at, version = COALESCE(excluded.version, version)
-       WHERE excluded.version IS NULL OR error_actions.version IS NULL OR excluded.version >= error_actions.version`,
+       WHERE ?20 = 0 AND (excluded.version IS NULL OR error_actions.version IS NULL OR excluded.version >= error_actions.version)`,
     )
     .bind(
       id('act'), gid, environment, a.key, e.app, a.source, a.title, detail, a.itemType ?? null, a.itemId ?? null, a.itemUrl ?? null,
-      retry, a.retryLabel ?? null, e.count ?? 1, e.ref, nowIso, nowIso, causeKeyFor(gid, detail), a.version ?? null,
-    )
-    .run();
-  if (!((result.meta as { changes?: number } | undefined)?.changes ?? 0)) return false;
-  return !before || before.status === 'resolved' || before.status === 'dismissed';
+      retry, a.retryLabel ?? null, e.count ?? 1, e.ref, nowIso, nowIso, causeKeyFor(gid, detail), dailyNotice ? null : a.version ?? null, dailyNotice ? 1 : 0,
+    );
 }
 
 /** Retire old creator-only caption actions and close groups composed entirely of those actions. */
