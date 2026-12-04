@@ -1,0 +1,125 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+const frameSize = (width, height) => `${width}x${height}`;
+const px = (value) => Math.round(value);
+const seconds = (value) => (value / 1000).toFixed(3);
+const rect = (x, y, w, h) => `rectangle ${px(x)},${px(y)} ${px(x + w)},${px(y + h)}`;
+const offset = (x, y) => `+${Math.max(0, px(x))}+${Math.max(0, px(y))}`;
+const over = (path, x, y) => [path, '-geometry', offset(x, y), '-compose', 'Over', '-composite'];
+
+async function pngSize(file) {
+	const bytes = await readFile(file);
+	return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+/** Lay out the already-shaped glyphs with the same picture-space margins and order as Desktop Studio. */
+async function paintTitle(run, spec, title, dir, index, logo) {
+	const { width, height, decor } = spec;
+	const { style, placement, lines } = title;
+	const centered = style.position === 'center';
+	const minimal = !centered && decor.template === 'minimal';
+	const box = !!style.background && !minimal;
+	const fontPx = style.sizePt * 96 / 72 * height / 720;
+	const pad = box ? fontPx * 0.45 : 0;
+	const gap = fontPx * 0.15;
+	const logoGap = fontPx * 0.4;
+	const stripe = !centered && box && decor.template === 'bar' ? Math.max(2, fontPx * 0.3, width * 0.012) : 0;
+	const logoAspect = logo && !centered ? Math.min(logo.width / logo.height, 2.5) : 0;
+	const estimatedHeight = fontPx * (1.25 + Math.max(0, lines.length - 1) * 0.72 * 1.25);
+	const reserve = logoAspect ? estimatedHeight * logoAspect + logoGap : 0;
+	const maxWidth = Math.floor(Math.max(fontPx * 2, width * (centered ? 0.90 : 0.62) - pad * 2 - stripe - reserve));
+	const rendered = [];
+	for (const [i, line] of lines.entries()) {
+		const raw = join(dir, `title-${index}-${i}-raw.png`);
+		const cropped = join(dir, `title-${index}-${i}.png`);
+		// Text is one argument with markup disabled. The Pango engine shapes Arabic and Latin independently.
+		await run('pango-view', ['--no-display', '--pixels', '--margin=2', '--background=transparent',
+			`--foreground=${style.color}`, `--width=${maxWidth}`, '--wrap=word-char',
+			`--font=Noto Sans Arabic ${i === 0 ? 'Bold ' : ''}${Math.max(1, px(fontPx * (i === 0 ? 1 : 0.72)))}`,
+			`--language=${line.locale}`, ...(line.direction === 'rtl' ? ['--rtl'] : []),
+			`--text=${line.text}`, `--output=${raw}`]);
+		await run('magick', [raw, '-trim', '+repage', `PNG32:${cropped}`]);
+		rendered.push({ file: cropped, ...await pngSize(cropped) });
+	}
+	const textWidth = Math.max(...rendered.map((line) => line.width));
+	const textHeight = rendered.reduce((total, line) => total + line.height, 0) + gap * (rendered.length - 1);
+	const logoWidth = logoAspect * textHeight;
+	const contentWidth = stripe + pad * 2 + textWidth + (logoWidth ? logoWidth + logoGap : 0);
+	const blockWidth = stripe ? Math.max(width * 0.45, contentWidth) : contentWidth;
+	const blockHeight = textHeight + pad * 2;
+	const x = placement.side === 'center' ? (width - blockWidth) / 2 : placement.side === 'left' ? width * 0.05 : width * 0.95 - blockWidth;
+	const y = centered ? (height - blockHeight) / 2 : style.position === 'top' ? height * 0.08 : height * 0.92 - blockHeight;
+	const rtl = placement.direction === 'rtl';
+	const inward = (start, w) => rtl ? x + blockWidth - start - w : x + start;
+	const args = ['-size', frameSize(width, height), 'xc:none'];
+	if (box) args.push('-fill', style.background, '-draw', rect(x, y, blockWidth, blockHeight));
+	if (stripe) args.push('-fill', decor.accent, '-draw', rect(inward(0, stripe), y, stripe, blockHeight));
+	if (minimal) args.push('-fill', decor.accent, '-draw', rect(x, y + blockHeight + fontPx * 0.12, Math.max(textWidth, fontPx), Math.max(2, fontPx * 0.08)));
+	if (logoWidth && logo) {
+		const rounded = frameSize(Math.max(1, px(logoWidth)), Math.max(1, px(textHeight)));
+		args.push('(', logo.file, '-resize', rounded, ')', '-geometry', offset(inward(stripe + pad, logoWidth), y + pad), '-compose', 'Over', '-composite');
+	}
+	const start = stripe + pad + (logoWidth ? logoWidth + logoGap : 0);
+	let top = y + pad;
+	for (const line of rendered) {
+		const left = centered || (placement.side === 'center' && !box) ? x + (blockWidth - line.width) / 2 : inward(start, line.width);
+		args.push(...over(line.file, left, top));
+		top += line.height + gap;
+	}
+	const file = join(dir, `overlay-${index}.png`);
+	await run('magick', [...args, `PNG32:${file}`]);
+	return file;
+}
+
+async function buildOverlay(run, spec, dir, logo) {
+	const titles = [];
+	for (const [index, title] of spec.titles.entries()) {
+		if (!title.lines.length || title.startMs >= spec.durationMs) continue;
+		titles.push({
+			start: title.startMs,
+			end: Math.min(spec.durationMs, title.startMs + title.durationMs),
+			file: await paintTitle(run, spec, title, dir, index, logo),
+		});
+	}
+	if (!titles.length) return null;
+	const cuts = [...new Set([0, spec.durationMs, ...titles.flatMap(({ start, end }) => [start, end])])].sort((a, b) => a - b);
+	const track = ['ffconcat version 1.0'];
+	let last;
+	for (const [i, from] of cuts.slice(0, -1).entries()) {
+		const active = titles.filter(({ start, end }) => from >= start && from < end);
+		const file = `frame-${i}.png`;
+		await run('magick', ['-size', frameSize(spec.width, spec.height), 'xc:none',
+			...active.flatMap((item) => over(item.file, 0, 0)), `PNG32:${join(dir, file)}`]);
+		track.push(`file ${file}`, 'option framerate 1000', `duration ${seconds(cuts[i + 1] - from)}`);
+		last = file;
+	}
+	track.push(`file ${last}`, 'option framerate 1000');
+	const timeline = join(dir, 'titles.ffconcat');
+	await writeFile(timeline, track.join('\n'));
+	return timeline;
+}
+
+/** MP4 export for the titles editor. Single full-length source, AAC audio, H.264 picture. */
+export async function renderStudioTitles(run, spec, { dir, source, logoPath, output }) {
+	let logo;
+	if (logoPath) {
+		const thumbnail = join(dir, 'logo.png');
+		await run('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', logoPath,
+			'-vf', "scale='min(512,iw)':-1", '-frames:v', '1', '-update', '1', thumbnail]);
+		logo = { file: thumbnail, ...await pngSize(thumbnail) };
+	}
+	const overlay = await buildOverlay(run, spec, dir, logo);
+	const { width, height, fps } = spec;
+	const normalize = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}`;
+	const compose = overlay ? [
+		'-f', 'concat', '-safe', '0', '-i', overlay,
+		'-filter_complex', `[0:v]${normalize}[base];[base][1:v]overlay=eof_action=pass[out]`,
+		'-map', '[out]',
+	] : ['-vf', normalize, '-map', '0:v:0'];
+	await run('ffmpeg', [
+		'-nostdin', '-hide_banner', '-loglevel', 'error', '-i', source, ...compose, '-map', '0:a:0?',
+		'-map_metadata', '-1', '-map_chapters', '-1', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19',
+		'-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', output,
+	]);
+}

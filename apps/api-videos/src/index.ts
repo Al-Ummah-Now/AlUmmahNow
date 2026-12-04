@@ -297,6 +297,8 @@ app.use('/internal/admin/*', bunnySigningMiddleware);
 // Rejected initiations are refused before any video record is created.
 const uploadSessionLimit = uploadSessionLimitMiddleware();
 for (const path of UPLOAD_SESSION_PATHS) app.use(path, uploadSessionLimit);
+app.use('/api/studio/projects/:videoId/exports/:exportId/publish', async (c, next) =>
+	c.req.method === 'POST' ? uploadSessionLimit(c, next) : next());
 // TUS create and complete: a looser per-user bucket so a session cannot be replayed without bound
 const uploadContinueLimit = uploadContinueLimitMiddleware();
 for (const path of UPLOAD_CONTINUE_PATHS) app.use(path, uploadContinueLimit);

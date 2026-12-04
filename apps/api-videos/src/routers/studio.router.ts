@@ -5,6 +5,8 @@ import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 import { BrandKitGet, BrandKitPut, StudioAssetCreate, StudioAssetDelete, StudioAssetGet, StudioAssetsList } from '../endpoints/studio/brandKit';
 
+import { StudioExportCreate, StudioExportDownload, StudioExportGet, StudioProjectGet, StudioProjectPut, StudioPublicationGet, StudioPublicationCreate } from '../endpoints/studio/projects';
+
 const app = new Hono();
 
 export const studioRouter = fromHono(app);
@@ -15,5 +17,14 @@ studioRouter.get('/assets', StudioAssetsList);
 studioRouter.post('/assets', StudioAssetCreate);
 studioRouter.get('/assets/:assetId', StudioAssetGet);
 studioRouter.delete('/assets/:assetId', StudioAssetDelete);
+
+studioRouter.get('/projects/:videoId', StudioProjectGet);
+studioRouter.put('/projects/:videoId', StudioProjectPut);
+studioRouter.post('/projects/:videoId/exports', StudioExportCreate);
+studioRouter.get('/projects/:videoId/exports/:exportId', StudioExportGet);
+studioRouter.get('/projects/:videoId/exports/:exportId/download', StudioExportDownload);
+
+studioRouter.get('/projects/:videoId/exports/:exportId/publish', StudioPublicationGet);
+studioRouter.post('/projects/:videoId/exports/:exportId/publish', StudioPublicationCreate);
 
 export default studioRouter;

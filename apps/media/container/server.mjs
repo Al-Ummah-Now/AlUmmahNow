@@ -1,3 +1,4 @@
+import { renderStudioTitles } from './studio-export.mjs';
 // FFmpeg transcode server, one job per container (apps/media/src/transcoder.ts).
 //
 // The container has no internet. Everything goes through the Worker's outbound
@@ -874,6 +875,25 @@ function publicState(c) {
 	return { jobId: c.jobId, status: c.status, progress: c.progress, startedAt: c.startedAt, ...(c.result ? { result: c.result } : {}) };
 }
 
+let studioExport;
+async function runStudioExport(spec, keepOriginal) {
+	const dir = join(WORK, 'studio-export');
+	await rm(dir, { recursive: true, force: true });
+	await mkdir(dir, { recursive: true });
+	try {
+		const source = join(dir, 'source');
+		const logoPath = spec.decor.logo ? join(dir, 'logo-source') : undefined;
+		const output = join(dir, 'export.mp4');
+		await download(source);
+		if (keepOriginal) await put('original', source, 'studio.internal');
+		if (logoPath) await download(logoPath, 'http://studio.internal/logo');
+		await renderStudioTitles(run, spec, { dir, source, logoPath, output });
+		await put('video.mp4', output, 'studio.internal');
+	} finally {
+		await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+	}
+}
+
 const server = createServer(async (req, res) => {
 	const send = (status, body) => {
 		res.writeHead(status, { 'content-type': 'application/json' });
@@ -883,6 +903,23 @@ const server = createServer(async (req, res) => {
 	if (req.url === '/status') return send(200, current
 		? { ...publicState(current), ...(current.failedEvent ? { failedEvent: current.failedEvent } : { diagnostics: diagnostics() }) }
 		: { status: 'idle' });
+	if (req.url === '/studio-export' && req.method === 'POST') {
+		const job = await readJobJson(req);
+		if (!job?.spec || typeof job.exportId !== 'string') return send(400, { error: 'bad job' });
+		if (studioExport?.id === job.exportId) return send(200, { status: studioExport.status });
+		if (studioExport?.status === 'running') return send(409, { error: 'busy' });
+		const state = { id: job.exportId, status: 'running' };
+		studioExport = state;
+		send(202, { status: state.status });
+		void runStudioExport(job.spec, job.keepOriginal === true).then(() => {
+			state.status = 'ready';
+		}).catch((error) => {
+			state.status = 'failed';
+			log('studio export failed', { exportId: job.exportId, error: errorReason(error) });
+		});
+		return;
+	}
+
 	if (req.url === '/jobs' && req.method === 'POST') {
 		const job = await readJobJson(req);
 		if (!job) return send(400, { error: 'bad job' });

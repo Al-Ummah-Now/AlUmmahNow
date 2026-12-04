@@ -219,4 +219,6 @@ export * from './bulk-caption-titles';
 export * from './platform-credentials';
 // Analytics lake file format (wiki AUN-ANALYTICS-LAKE)
 
-export * from "./studio-title-placement";
+export * from './studio-title-placement';
+export * from './studio-edl';
+export * from './studio-export';

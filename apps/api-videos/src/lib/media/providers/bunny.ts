@@ -3,7 +3,7 @@
  * the video id itself as that GUID, which is what every video uploaded before providers existed is.
  * Bunny's state on those rows is the record's own uploadStatus / playUrl / availableResolutions.
  */
-import type { VideoProviderRecord } from '@al-ummah/shared-types';
+import type { StudioMediaState, VideoProviderRecord } from '@al-ummah/shared-types';
 import { bunnyDirectoryToken, bunnyFileToken, signedBunnyUrl, tokenExpiry, unsignedBunnyUrl } from '../../bunny-signing';
 import { bunnyLibraries, bunnyLibraryForVideo, type BunnyLibrariesEnv } from '../../bunny/libraries';
 import { isLegacyRow, storedRef, type MediaProvider, type ProbeResult, type ProviderPlayback, type ProviderVideo, type ProvidersEnv } from './types';
@@ -33,6 +33,7 @@ export const bunnyProvider: MediaProvider = {
 	ingest: 'upload-proxy',
 
 	record(video) {
+		if ((video as ProviderVideo & { studioMedia?: StudioMediaState }).studioMedia?.active) return null;
 		const ref = bunnyRef(video);
 		if (!ref) return null;
 		const stored = storedRef(video, 'bunny');
