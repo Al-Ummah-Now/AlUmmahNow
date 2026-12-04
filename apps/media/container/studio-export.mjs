@@ -121,8 +121,46 @@ async function buildOverlay(run, spec, dir, logo) {
 	return timeline;
 }
 
-/** MP4 export for the titles editor. Single full-length source, AAC audio, H.264 picture. */
-export async function renderStudioTitles(run, spec, { dir, source, logoPath, output }) {
+function tempo(rate) {
+	if (rate > 2) return `atempo=2,atempo=${rate / 2}`;
+	if (rate < 0.5) return `atempo=0.5,atempo=${rate * 2}`;
+	return `atempo=${rate}`;
+}
+
+async function timelineFilters(run, spec, inputs, normalize) {
+	const audioStreams = await Promise.all(inputs.map((file) => run('ffprobe', [
+		'-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=index', '-of', 'csv=p=0', file,
+	]).then((streams) => streams.trim().length > 0)));
+	const filters = [];
+	const pairs = [];
+	let cursor = 0;
+
+	for (const clip of spec.clips) {
+		if (clip.timelineStartMs > cursor) {
+			const gap = seconds(clip.timelineStartMs - cursor);
+			const index = pairs.length;
+			filters.push(`color=c=black:s=${spec.width}x${spec.height}:r=${spec.fps}:d=${gap},setsar=1[v${index}]`);
+			filters.push(`anullsrc=r=48000:cl=stereo:d=${gap}[a${index}]`);
+			pairs.push(`[v${index}][a${index}]`);
+		}
+		const index = pairs.length;
+		const inTime = seconds(clip.inMs);
+		const outTime = seconds(clip.outMs);
+		const length = seconds(clip.durationMs);
+		const range = `start=${inTime}:end=${outTime}`;
+		filters.push(`[${clip.source}:v:0]trim=${range},setpts=(PTS-STARTPTS)/${clip.speed},${normalize},tpad=stop_mode=clone:stop_duration=${length},trim=duration=${length}[v${index}]`);
+		filters.push(audioStreams[clip.source]
+			? `[${clip.source}:a:0]atrim=${range},asetpts=PTS-STARTPTS,${tempo(clip.speed)},volume=${clip.volume},aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration=${length}[a${index}]`
+			: `anullsrc=r=48000:cl=stereo:d=${length}[a${index}]`);
+		pairs.push(`[v${index}][a${index}]`);
+		cursor = clip.timelineStartMs + clip.durationMs;
+	}
+	filters.push(`${pairs.join('')}concat=n=${pairs.length}:v=1:a=1[base][sound]`);
+	return filters;
+}
+
+/** Render one EDL video lane and its timed title layers into an MP4. Older saved title exports use the full source. */
+export async function renderStudioTitles(run, spec, { dir, source, inputs = [source], logoPath, output }) {
 	let logo;
 	if (logoPath) {
 		const thumbnail = join(dir, 'logo.png');
@@ -133,13 +171,16 @@ export async function renderStudioTitles(run, spec, { dir, source, logoPath, out
 	const overlay = await buildOverlay(run, spec, dir, logo);
 	const { width, height, fps } = spec;
 	const normalize = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}`;
-	const compose = overlay ? [
-		'-f', 'concat', '-safe', '0', '-i', overlay,
-		'-filter_complex', `[0:v]${normalize}[base];[base][1:v]overlay=eof_action=pass[out]`,
-		'-map', '[out]',
-	] : ['-vf', normalize, '-map', '0:v:0'];
+	const clipTimeline = !!spec.clips?.length;
+	const filters = clipTimeline ? await timelineFilters(run, spec, inputs, normalize) : [`[0:v]${normalize}[base]`];
+	if (overlay) filters.push(`[base][${inputs.length}:v:0]overlay=eof_action=pass[picture]`);
+	const args = [
+		...inputs.flatMap((file) => ['-i', file]),
+		...(overlay ? ['-f', 'concat', '-safe', '0', '-i', overlay] : []),
+		'-filter_complex', filters.join(';'), '-map', overlay ? '[picture]' : '[base]', '-map', clipTimeline ? '[sound]' : '0:a:0?',
+	];
 	await run('ffmpeg', [
-		'-nostdin', '-hide_banner', '-loglevel', 'error', '-i', source, ...compose, '-map', '0:a:0?',
+		'-nostdin', '-hide_banner', '-loglevel', 'error', ...args,
 		'-map_metadata', '-1', '-map_chapters', '-1', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19',
 		'-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', output,
 	]);

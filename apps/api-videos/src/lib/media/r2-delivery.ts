@@ -302,7 +302,7 @@ export async function enqueueTranscode(
 	env: MediaEnv,
 	videoId: string,
 	reason: TranscodeJobMessage['reason'],
-	opts: { force?: boolean; onlyFailed?: boolean; now?: Date; uploaderId?: string; studioPublish?: StudioSourceChoice; studioRetry?: { channelId: string; jobId?: string; dateModified?: string } } = {},
+	opts: { force?: boolean; onlyFailed?: boolean; now?: Date; uploaderId?: string; studioPublish?: StudioSourceChoice; captionTimingReview?: boolean; studioRetry?: { channelId: string; jobId?: string; dateModified?: string } } = {},
 ): Promise<{ queued: boolean; why?: string; jobId?: string }> {
 	try {
 		if (!env.TRANSCODE_QUEUE) return { queued: false, why: 'transcode queue not bound' };
@@ -428,7 +428,8 @@ export async function enqueueTranscode(
 				...(reason === 'sweep' ? { sweeps: (r2?.sweeps ?? 0) + 1 } : {}),
 			};
 			if (studioSource && (opts.studioPublish || video.studioMedia?.pending)) {
-				video.studioMedia = { ...video.studioMedia, pending: { jobId: job.jobId, choice: studioSource } };
+				const captionTimingReview = opts.studioPublish ? opts.captionTimingReview : video.studioMedia?.pending?.captionTimingReview;
+				video.studioMedia = { ...video.studioMedia, pending: { jobId: job.jobId, choice: studioSource, captionTimingReview } };
 			}
 			if (previous || expected || opts.studioPublish) refreshR2Provider(video);
 			message = job;
@@ -793,7 +794,10 @@ export async function applyJobEvent(
 			delete r2.error;
 			delete r2.progress;
 			if (video.studioMedia?.pending?.jobId === ev.jobId) {
-				video.studioMedia = { active: video.studioMedia.pending.choice };
+				video.studioMedia = {
+					active: video.studioMedia.pending.choice,
+					captionTimingReview: video.studioMedia.pending.captionTimingReview,
+				};
 				const edited = video as SoleCopyVideo;
 				const source = ev.result.source;
 				edited.duration = Math.round(ev.result.durationSeconds || source?.durationSeconds || edited.duration || 0);

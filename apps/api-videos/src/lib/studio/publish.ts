@@ -1,5 +1,5 @@
 import {
-	originalPartKey, studioExportFileKey, studioExportPrefix, studioOriginalKey, studioTranscodeState,
+	originalPartKey, studioExportFileKey, studioExportPrefix, studioExportSpecKey, studioExportSpecSchema, studioOriginalKey, studioTranscodeState,
 	type StudioSourceChoice, type VideoObject,
 } from '@al-ummah/shared-types';
 import type { AppContext } from '../../base';
@@ -51,7 +51,7 @@ export async function publicationStatus(c: AppContext, source: VideoObject, expo
 	if (video.studioMedia?.pending?.choice === choice && video.studioMedia.pending.jobId === video.r2?.jobId) {
 		return { videoId: id, status: video.r2.status === 'failed' || video.r2.status === 'cancelled' ? 'failed' as const : 'processing' as const };
 	}
-	return video.studioMedia?.active === choice ? { videoId: id, status: 'ready' as const } : null;
+	return video.studioMedia?.active === choice ? { videoId: id, status: 'ready' as const, captionTimingReview: video.studioMedia.captionTimingReview } : null;
 }
 
 export async function publishStudioDraft(
@@ -214,7 +214,12 @@ export async function replaceStudioMedia(c: AppContext, bucket: R2Bucket, video:
 	if (mode === 'replace' && !await bucket.head(studioExportFileKey(video.id, exportId))) throw new StudioProjectError(404, 'export_not_found');
 	if (!await bucket.head(studioOriginalKey(video.id))) throw new StudioProjectError(422, 'source_not_ready');
 	const choice: StudioSourceChoice = mode === 'revert' ? 'original' : exportId;
-	const result = await enqueueTranscode(c.env as unknown as MediaEnv, video.id, 'upload', { force: true, studioPublish: choice });
+	const spec = mode === 'replace' ? await bucket.get(studioExportSpecKey(video.id, exportId)) : null;
+	if (mode === 'replace' && !spec) throw new StudioProjectError(404, 'export_not_found');
+	const parsed = spec && studioExportSpecSchema.safeParse(await spec.json());
+	if (parsed && !parsed.success) throw new StudioProjectError(422, 'unsupported_project');
+	const captionTimingReview = parsed?.data?.captionTimingReview ?? false;
+	const result = await enqueueTranscode(c.env as unknown as MediaEnv, video.id, 'upload', { force: true, studioPublish: choice, captionTimingReview });
 	if (!result.queued) {
 		const latest = await publicationStatus(c, video, exportId, mode);
 		if (latest && latest.status !== 'failed') return { ...latest, reused: true };

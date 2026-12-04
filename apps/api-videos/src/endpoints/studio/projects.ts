@@ -5,14 +5,16 @@ import { addAuthToSchema } from '../../lib/openapi-auth';
 import { loadChannelRecord } from '../../lib/channelAccess';
 import R2Repository from '../../lib/r2Repo';
 import { RecordId } from '../../validation/identifiers';
-import { readStudioProject, saveStudioProject, queueStudioExport, studioExportStatus, StudioProjectError } from '../../lib/studio/projects';
+import { readStudioProject, saveStudioProject, queueStudioExport, studioExportStatus, resolveTimelineSource, StudioProjectError } from '../../lib/studio/projects';
+import type { ProviderVideo } from '../../lib/media/providers';
+import { choosePlayback, type PlaybackEnv } from '../../lib/media/playback';
 import { apiError } from '../../lib/api-error';
 import { publicationStatus, publishStudioDraft, replaceStudioMedia } from '../../lib/studio/publish';
 import { logger } from '../../lib/logger';
 
 const ID = z.object({ videoId: RecordId });
 const EXPORT = ID.extend({ exportId: z.uuid() });
-const state = z.object({ project: studioEdlSchema, revision: z.uuid().nullable() });
+const state = z.object({ project: studioEdlSchema, revision: z.uuid().nullable(), captionTimingReview: z.boolean().optional() });
 const out = z.object({ exportId: z.uuid(), status: z.enum(['queued', 'ready', 'failed']) });
 const bodyJson = <S extends z.ZodType>(schema: S) => ({ content: { 'application/json': { schema } } });
 const errorResponse = { description: 'Request failed', ...bodyJson(z.object({ success: z.literal(false), error: z.string() })) };
@@ -68,7 +70,7 @@ export class StudioProjectPut extends AuthenticatedRoute {
 	async handle(c: AppContext) {
 		const { params, body } = await this.getValidatedData<typeof this.schema>();
 		return withProject(c, params.videoId, this.getUserId(c), async (bucket, video) =>
-			c.json({ success: true, data: await saveStudioProject(bucket, video, body.revision, body.project) }));
+			c.json({ success: true, data: await saveStudioProject(bucket, c.env.videos, video, body.revision, body.project) }));
 	}
 }
 
@@ -83,7 +85,7 @@ export class StudioExportCreate extends AuthenticatedRoute {
 		const { params, body } = await this.getValidatedData<typeof this.schema>();
 		return withProject(c, params.videoId, this.getUserId(c), async (bucket, video, ownerId) => {
 			if (!c.env.TRANSCODE_QUEUE) throw new StudioProjectError(503, 'queue_unavailable');
-			return c.json({ success: true, data: await queueStudioExport(bucket, c.env.TRANSCODE_QUEUE, video, ownerId, body.revision) });
+			return c.json({ success: true, data: await queueStudioExport(bucket, c.env.videos, c.env.TRANSCODE_QUEUE, video, ownerId, body.revision) });
 		});
 	}
 }
@@ -124,7 +126,7 @@ export class StudioExportDownload extends AuthenticatedRoute {
 }
 
 const mode = z.enum(['draft', 'replace', 'revert']);
-const publication = z.object({ videoId: RecordId, status: z.enum(['processing', 'ready', 'failed']) });
+const publication = z.object({ videoId: RecordId, status: z.enum(['processing', 'ready', 'failed']), captionTimingReview: z.boolean().optional() });
 
 export class StudioPublicationGet extends AuthenticatedRoute {
 	schema = addAuthToSchema({
@@ -161,5 +163,25 @@ export class StudioPublicationCreate extends AuthenticatedRoute {
 			const data = await replaceStudioMedia(c, bucket, video, params.exportId, body.mode);
 			return c.json({ success: true, data });
 		}, true);
+	}
+}
+
+export class StudioSourceGet extends AuthenticatedRoute {
+	schema = addAuthToSchema({
+		tags: ['Studio'], summary: 'Resolve an authorized video source from this channel',
+		request: { params: ID.extend({ sourceId: RecordId }) },
+		responses: {
+			'200': response(z.object({ source: z.unknown(), title: z.string(), playUrl: z.string() })),
+			'403': errorResponse, '404': errorResponse, '422': errorResponse,
+		},
+	}, 'required');
+
+	async handle(c: AppContext) {
+		const { params } = await this.getValidatedData<typeof this.schema>();
+		return withProject(c, params.videoId, this.getUserId(c), async (_bucket, video) => {
+			const data = await resolveTimelineSource(c.env.videos, video, params.sourceId);
+			const playback = await choosePlayback(c.env as unknown as PlaybackEnv, data.video as ProviderVideo, { context: 'studio-timeline' });
+			return c.json({ success: true, data: { source: data.source, title: data.title, playUrl: playback.sources[0]?.playUrl ?? data.playUrl } });
+		});
 	}
 }

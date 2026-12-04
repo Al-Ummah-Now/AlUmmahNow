@@ -7,6 +7,7 @@ import { getApiUrl } from '@/lib/runtime-config';
 export interface StudioProjectState {
   revision: string | null;
   project: StudioEdl;
+  captionTimingReview?: boolean;
 }
 
 export interface StudioExportState {
@@ -17,6 +18,7 @@ export interface StudioExportState {
 export interface StudioPublication {
   videoId: string;
   status: 'processing' | 'ready' | 'failed';
+  captionTimingReview?: boolean;
 }
 
 async function request<T>(channelId: string, videoId: string, path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<T> {
@@ -50,3 +52,8 @@ export const getPublication = (channel: string, video: string, id: string, mode:
   request<StudioPublication>(channel, video, `/exports/${encodeURIComponent(id)}/publish?mode=${mode}`, 'GET', undefined, signal);
 export const revertPublication = (channel: string, video: string, id: string) =>
   request<StudioPublication>(channel, video, `/exports/${encodeURIComponent(id)}/publish`, 'POST', { mode: 'revert' });
+
+export const getTimelineSource = (channel: string, video: string, sourceVideo: string, signal?: AbortSignal) =>
+  request<{ source: StudioEdl['sources'][number]; title: string; playUrl: string }>(
+    channel, video, `/sources/${encodeURIComponent(sourceVideo)}`, 'GET', undefined, signal,
+  );

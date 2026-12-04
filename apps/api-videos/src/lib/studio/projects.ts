@@ -1,12 +1,14 @@
 import {
-	makeStudioProject, studioEdlSchema, studioExportFailureKey, studioExportFileKey, studioExportHeartbeatKey, studioExportLogoKey, studioExportSpecKey,
+	makeStudioProject, studioClipDuration, studioDuration, studioEdlSchema, studioExportFailureKey, studioExportFileKey, studioExportHeartbeatKey, studioExportLogoKey, studioExportSpecKey,
 	STUDIO_EXPORT_HEARTBEAT_MS, STUDIO_EXPORT_MAX_DURATION_MS, STUDIO_EXPORT_MAX_FPS, studioExportSpecSchema, visibleStudioTitles,
 	type StudioEdl, type StudioExportSpec, type StudioRenderJob, type VideoObject,
 } from '@al-ummah/shared-types';
 import type { MediaVideo } from '../media/r2-delivery';
+import R2Repository from '../r2Repo';
+import { RecordId } from '../../validation/identifiers';
 import { assetKey, DEFAULT_BRAND_KIT, readBrandKit } from './brandKit';
 
-type ProjectState = { revision: string | null; project: StudioEdl };
+type ProjectState = { revision: string | null; project: StudioEdl; captionTimingReview?: boolean };
 type StoredProject = ProjectState & { revision: string };
 const projectKey = (videoId: string) => `studio-edits/${videoId}/project.json`;
 const json = { httpMetadata: { contentType: 'application/json', cacheControl: 'private, no-store' } };
@@ -34,43 +36,71 @@ function fullSourceProject(video: VideoObject): StudioEdl {
 		Date.parse(video.dateCreated ?? '') || 0);
 }
 
-/** The titles release edits one stored video from beginning to end. Storage authorization does not use EDL paths. */
-export function ensureTitleProject(input: StudioEdl, previous: StudioEdl): void {
-	const videos = input.tracks.filter((track) => track.kind === 'video');
-	const clip = videos[0]?.clips?.[0];
-	const source = input.sources[0];
-	const durationMs = previous.sources[0]?.durationMs;
-	if (!durationMs || durationMs > STUDIO_EXPORT_MAX_DURATION_MS || input.settings.fps > STUDIO_EXPORT_MAX_FPS) {
-		throw new StudioProjectError(422, 'unsupported_project');
-	}
-	if (input.id !== previous.id || input.sources.length !== 1 || !source || source.id !== 'source' ||
-		source.path !== previous.sources[0]?.path || source.durationMs !== durationMs ||
-		videos.length !== 1 || videos[0].muted || videos[0].clips?.length !== 1 ||
-		!clip || clip.sourceId !== source.id || clip.inMs !== 0 || clip.outMs !== durationMs ||
-		clip.timelineStartMs !== 0 || (clip.speed ?? 1) !== 1 || (clip.volume ?? 1) !== 1 ||
-		input.tracks.some((track) => track.kind !== 'video' && track.kind !== 'title') ||
-		input.transitions.length > 0 || JSON.stringify(input.settings) !== JSON.stringify(previous.settings)) {
+type Source = StudioEdl['sources'][number];
+
+export async function resolveTimelineSource(videos: R2Bucket, base: VideoObject, id: string) {
+	const video = id === base.id ? base : await new R2Repository<VideoObject>(videos).getObject(id);
+	if (!video || !base.channelId || video.channelId !== base.channelId) throw new StudioProjectError(404, 'video_not_found');
+	const source = fullSourceProject(video).sources[0];
+	const published = (video as VideoObject & MediaVideo).studioMedia?.active;
+	return {
+		source: id === base.id ? source : { ...source, id: `source-${video.id}` },
+		title: video.title,
+		playUrl: video.playUrl ?? video.videoUrl ?? '',
+		published,
+		video,
+	};
+}
+
+function videoIdOf(source: Source): string {
+	const prefix = 'aun:video:';
+	const parsed = RecordId.safeParse(source.path.startsWith(prefix) ? source.path.slice(prefix.length) : '');
+	if (!parsed.success) throw new StudioProjectError(422, 'unsupported_project');
+	return parsed.data;
+}
+
+async function readSourceBindings(videos: R2Bucket, video: VideoObject, project: StudioEdl) {
+	return Promise.all(project.sources.map(async (source, index) => {
+		const videoId = videoIdOf(source);
+		const found = await resolveTimelineSource(videos, video, videoId);
+		if (source.id !== found.source.id || (index === 0 && videoId !== video.id) || (index > 0 && videoId === video.id) ||
+			(index > 0 && source.durationMs > found.source.durationMs + 1000)) throw new StudioProjectError(422, 'unsupported_project');
+		const choice = videoId === video.id ? 'original' as const : found.published;
+		return { videoId, ...(choice ? { choice } : {}) };
+	}));
+}
+
+export async function checkStudioTimeline(videos: R2Bucket, video: VideoObject, input: StudioEdl, previous: StudioEdl) {
+	const tracks = input.tracks.filter((track) => track.kind === 'video');
+	const duration = studioDuration(input);
+	const track = tracks[0];
+	if (input.id !== previous.id || !input.sources.length || input.sources.length > 32 || tracks.length !== 1 ||
+		input.sources[0]?.durationMs !== previous.sources[0]?.durationMs || track.muted || !track.clips?.length || track.clips.length > 100 || duration > STUDIO_EXPORT_MAX_DURATION_MS ||
+		input.settings.fps > STUDIO_EXPORT_MAX_FPS ||
+		input.tracks.some((item) => item.kind !== 'video' && item.kind !== 'title') || input.transitions.length ||
+		JSON.stringify(input.settings) !== JSON.stringify(previous.settings)) {
 		throw new StudioProjectError(422, 'unsupported_project');
 	}
 	const titles = input.tracks.flatMap((track) => track.titles ?? []);
-	if (titles.length > 100 || titles.some((title) => title.startMs >= (durationMs ?? 0) ||
+	if (titles.length > 100 || titles.some((title) =>
 		title.style.sizePt > 96 || Object.values(title.text).some((line) => line.length > 500))) {
 		throw new StudioProjectError(422, 'invalid_title');
 	}
+	return readSourceBindings(videos, video, input);
 }
 
 export async function readStudioProject(bucket: R2Bucket, video: VideoObject): Promise<ProjectState> {
 	const existing = await bucket.get(projectKey(video.id));
-	if (existing) return existing.json<StoredProject>();
-	return { revision: null, project: fullSourceProject(video) };
+	const state = existing ? await existing.json<StoredProject>() : { revision: null, project: fullSourceProject(video) };
+	return { ...state, captionTimingReview: (video as VideoObject & MediaVideo).studioMedia?.captionTimingReview };
 }
 
-export async function saveStudioProject(bucket: R2Bucket, video: VideoObject, basedOn: string | null, input: StudioEdl): Promise<StoredProject> {
+export async function saveStudioProject(bucket: R2Bucket, videos: R2Bucket, video: VideoObject, basedOn: string | null, input: StudioEdl): Promise<StoredProject> {
 	const key = projectKey(video.id);
 	const existing = await bucket.get(key);
 	const previous = existing ? await existing.json<StoredProject>() : { revision: null, project: fullSourceProject(video) };
 	if (previous.revision !== basedOn) throw new StudioProjectError(409, 'project_changed');
-	ensureTitleProject(input, previous.project);
+	await checkStudioTimeline(videos, video, input, previous.project);
 	const parsed = studioEdlSchema.safeParse({
 		...input,
 		metadata: { ...input.metadata, createdAtMs: previous.project.metadata.createdAtMs, updatedAtMs: Date.now() },
@@ -85,10 +115,10 @@ export async function saveStudioProject(bucket: R2Bucket, video: VideoObject, ba
 		onlyIf: existing ? { etagMatches: existing.etag } : { etagDoesNotMatch: '*' },
 	});
 	if (!object) throw new StudioProjectError(409, 'project_changed');
-	return { revision, project };
+	return { revision, project, captionTimingReview: (video as VideoObject & MediaVideo).studioMedia?.captionTimingReview };
 }
 
-export async function queueStudioExport(bucket: R2Bucket, queue: Pick<Queue<StudioRenderJob>, 'send'>, video: VideoObject, ownerId: string, revision: string) {
+export async function queueStudioExport(bucket: R2Bucket, videos: R2Bucket, queue: Pick<Queue<StudioRenderJob>, 'send'>, video: VideoObject, ownerId: string, revision: string) {
 	const current = await readStudioProject(bucket, video);
 	if (current.revision !== revision) throw new StudioProjectError(409, 'project_changed');
 	const key = studioExportSpecKey(video.id, revision);
@@ -110,15 +140,28 @@ export async function queueStudioExport(bucket: R2Bucket, queue: Pick<Queue<Stud
 		if (!failure && (claimIsFresh || runIsLive)) return queued;
 		spec = { ...prior.data, runId, supersedes: [...(prior.data.supersedes ?? []), prior.data.runId ?? null] };
 	} else {
-		ensureTitleProject(current.project, current.project);
 		const kit = await readBrandKit(bucket, ownerId) ?? DEFAULT_BRAND_KIT;
 		const logo = kit.logo ? await bucket.get(assetKey(ownerId, kit.logo)) : null;
+		const sources = await checkStudioTimeline(videos, video, current.project, current.project);
+		const track = current.project.tracks.find(({ kind }) => kind === 'video');
+		const clips = [...track?.clips ?? []].sort((a, b) => a.timelineStartMs - b.timelineStartMs).map((clip) => ({
+			source: current.project.sources.findIndex(({ id }) => id === clip.sourceId),
+			inMs: clip.inMs, outMs: clip.outMs, timelineStartMs: clip.timelineStartMs,
+			durationMs: studioClipDuration(clip), speed: clip.speed ?? 1, volume: clip.volume ?? 1,
+		}));
+		let offset = 0;
+		const captionTimingReview = clips.some((clip) => {
+			const aligned = clip.source === 0 && clip.inMs === offset && clip.timelineStartMs === offset && clip.speed === 1;
+			offset = clip.outMs;
+			return !aligned;
+		}) || offset !== current.project.sources[0].durationMs;
 		const parsed = studioExportSpecSchema.safeParse({
 			runId,
 			width: current.project.settings.width,
 			height: current.project.settings.height,
 			fps: current.project.settings.fps,
-			durationMs: current.project.sources[0].durationMs,
+			durationMs: studioDuration(current.project),
+			sources, clips, captionTimingReview,
 			titles: visibleStudioTitles(current.project),
 			decor: { template: kit.lowerThird.style, side: kit.lowerThird.position, accent: kit.colors.primary, logo: !!logo },
 		});

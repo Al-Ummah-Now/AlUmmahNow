@@ -222,3 +222,4 @@ export * from './platform-credentials';
 export * from './studio-title-placement';
 export * from './studio-edl';
 export * from './studio-export';
+export * from './studio-timeline';

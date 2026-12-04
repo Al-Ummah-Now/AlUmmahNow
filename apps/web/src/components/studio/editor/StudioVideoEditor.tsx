@@ -83,7 +83,7 @@ export function StudioVideoEditor({ locale, channelId, userId, video, canViewAna
       >
         {(!video.uploadStatus || video.uploadStatus === 'ready') && !video.isLive && (
           <Link href={`${listBase}/${encodeURIComponent(video.id)}/titles`} className="mb-4 me-4 inline-flex min-h-11 items-center text-sm font-medium text-foreground hover:underline">
-            {t.studio.titles.heading}
+            {t.studio.timeline.open}
           </Link>
         )}
         {canViewAnalytics && (

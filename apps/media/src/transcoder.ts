@@ -86,11 +86,17 @@ export class Transcoder extends Container<Env> {
 		},
 
 		/** Private output and logo for exactly one Studio revision. */
-		async studio(req: Request, env: Env, ctx: OutboundHandlerContext<{ input: string; output: string; original: string }>): Promise<Response> {
+		async studio(req: Request, env: Env, ctx: OutboundHandlerContext<{ input: string; output: string; original: string; sources: { videoId: string; choice?: StudioSourceChoice }[] }>): Promise<Response> {
 			const path = new URL(req.url).pathname;
 			if (req.method === 'GET' && path === '/logo') {
 				const logo = await env.MEDIA_PRIVATE.get(ctx.params.input);
 				return logo ? new Response(logo.body, { headers: { 'content-length': String(logo.size) } }) : new Response('missing', { status: 404 });
+			}
+			if (req.method === 'GET' && /^\/sources\/\d+$/.test(path)) {
+				const index = Number(path.split('/').at(-1));
+				const input = ctx.params.sources[index];
+				if (!input || index === 0) return new Response('source outside the export', { status: 404 });
+				return Transcoder.handlers.source(req, env, { ...ctx, params: { videoId: input.videoId, edit: input.choice } });
 			}
 			if (req.method === 'PUT' && path === '/original') {
 				if (await env.MEDIA_PRIVATE.head(ctx.params.original)) {
@@ -707,7 +713,7 @@ export class Transcoder extends Container<Env> {
 		const originalKept = await this.env.MEDIA_PRIVATE.head(original);
 		await this.setOutboundByHosts({
 			'source.internal': { method: 'source', params: { videoId, ...(originalKept ? { edit: 'original' as const } : {}) } },
-			'studio.internal': { method: 'studio', params: { input: studioExportLogoKey(videoId, exportId), output, original } },
+			'studio.internal': { method: 'studio', params: { input: studioExportLogoKey(videoId, exportId), output, original, sources: spec.sources ?? [] } },
 		});
 
 		// Durable storage survives a container stop and queue resends. Polling a live render spends no start.

@@ -47,20 +47,20 @@ test('saves and queues an immutable Core project revision; stale saves cannot ov
 	const bucket = store as unknown as R2Bucket;
 	const base = await readStudioProject(bucket, video);
 	const project = applyTitleEdit(base.project, { kind: 'addTitle', title: overlay });
-	const saved = await saveStudioProject(bucket, video, base.revision, project);
+	const saved = await saveStudioProject(bucket, bucket, video, base.revision, project);
 	assert.equal((await readStudioProject(bucket, video)).revision, saved.revision);
-	await assert.rejects(() => saveStudioProject(bucket, video, null, project), (error: unknown) =>
+	await assert.rejects(() => saveStudioProject(bucket, bucket, video, null, project), (error: unknown) =>
 		error instanceof StudioProjectError && error.status === 409);
 	const jobs: StudioRenderJob[] = [];
 	const queue = { async send(job: StudioRenderJob) { jobs.push(job); } };
-	await Promise.all([1, 2].map(() => queueStudioExport(bucket, queue, video, 'owner', saved.revision)));
+	await Promise.all([1, 2].map(() => queueStudioExport(bucket, bucket, queue, video, 'owner', saved.revision)));
 	assert.equal(jobs.length, 1);
 	assert.deepEqual(jobs[0], { kind: 'studio_export', videoId: video.id, exportId: saved.revision, runId: jobs[0].runId });
 	assert.ok(jobs[0].runId);
 	assert.deepEqual(await studioExportStatus(bucket, video.id, saved.revision), { exportId: saved.revision, status: 'queued' });
 	await bucket.put(studioExportFailureKey(video.id, saved.revision, jobs[0].runId), '{}');
 	assert.equal((await studioExportStatus(bucket, video.id, saved.revision)).status, 'failed');
-	await Promise.all([1, 2].map(() => queueStudioExport(bucket, queue, video, 'owner', saved.revision)));
+	await Promise.all([1, 2].map(() => queueStudioExport(bucket, bucket, queue, video, 'owner', saved.revision)));
 	assert.equal(jobs.length, 2);
 	assert.notEqual(jobs[1].runId, jobs[0].runId);
 	assert.equal((await studioExportStatus(bucket, video.id, saved.revision)).status, 'queued');
@@ -70,40 +70,40 @@ test('a forged source path cannot be saved even when its duration and resolution
 	const bucket = new Bucket() as unknown as R2Bucket;
 	const base = await readStudioProject(bucket, video);
 	base.project.sources[0].path = 'aun:video:another-channel';
-	await assert.rejects(() => saveStudioProject(bucket, video, null, base.project), /unsupported_project/);
+	await assert.rejects(() => saveStudioProject(bucket, bucket, video, null, base.project), /video_not_found/);
 });
 
 test('a stranded render claim can be requeued once after 15 minutes', async () => {
 	const store = new Bucket();
 	const bucket = store as unknown as R2Bucket;
 	const { project } = await readStudioProject(bucket, video);
-	const { revision } = await saveStudioProject(bucket, video, null, project);
+	const { revision } = await saveStudioProject(bucket, bucket, video, null, project);
 	const jobs: StudioRenderJob[] = [];
 	const queue = { async send(job: StudioRenderJob) { jobs.push(job); } };
-	await queueStudioExport(bucket, queue, video, 'owner', revision);
+	await queueStudioExport(bucket, bucket, queue, video, 'owner', revision);
 	assert.equal(jobs.length, 1);
 	const spec = await store.head(studioExportSpecKey(video.id, revision));
 	assert.ok(spec);
 	spec.uploaded.setTime(Date.now() - 14 * 60 * 1000);
-	assert.equal((await queueStudioExport(bucket, queue, video, 'owner', revision)).status, 'queued');
+	assert.equal((await queueStudioExport(bucket, bucket, queue, video, 'owner', revision)).status, 'queued');
 	assert.equal(jobs.length, 1);
 	spec.uploaded.setTime(Date.now() - 16 * 60 * 1000);
 	const heartbeat = await store.put(studioExportHeartbeatKey(video.id, revision, jobs[0].runId), '{}');
 	assert.ok(heartbeat);
-	await queueStudioExport(bucket, queue, video, 'owner', revision);
+	await queueStudioExport(bucket, bucket, queue, video, 'owner', revision);
 	assert.equal(jobs.length, 1);
 	heartbeat.uploaded.setTime(Date.now() - 11 * 60 * 1000);
-	await Promise.all([1, 2].map(() => queueStudioExport(bucket, queue, video, 'owner', revision)));
+	await Promise.all([1, 2].map(() => queueStudioExport(bucket, bucket, queue, video, 'owner', revision)));
 	assert.equal(jobs.length, 2);
 	assert.notEqual(jobs[0].runId, jobs[1].runId);
 	assert.deepEqual((await (await store.get(studioExportSpecKey(video.id, revision)))!.json()).supersedes, [jobs[0].runId]);
-	await queueStudioExport(bucket, queue, video, 'owner', revision);
+	await queueStudioExport(bucket, bucket, queue, video, 'owner', revision);
 	assert.equal(jobs.length, 2);
 	const reclaimed = await store.head(studioExportSpecKey(video.id, revision));
 	assert.ok(reclaimed);
 	reclaimed.uploaded.setTime(Date.now() - 16 * 60 * 1000);
 	await store.put(studioExportFileKey(video.id, revision), 'mp4');
-	assert.equal((await queueStudioExport(bucket, queue, video, 'owner', revision)).status, 'ready');
+	assert.equal((await queueStudioExport(bucket, bucket, queue, video, 'owner', revision)).status, 'ready');
 	assert.equal(jobs.length, 2);
 });
 
@@ -115,10 +115,10 @@ test('oversized edit settings return 422 at both save and export', async () => {
 		const { project } = await readStudioProject(bucket, source);
 		if (oversized === 'fps') project.settings.fps = 121;
 		const unsupported = (error: unknown) => error instanceof StudioProjectError && error.status === 422;
-		await assert.rejects(() => saveStudioProject(bucket, source, null, project), unsupported);
+		await assert.rejects(() => saveStudioProject(bucket, bucket, source, null, project), unsupported);
 		// An oversized revision written by an older build must fail without starting a render.
 		await bucket.put(`studio-edits/${video.id}/project.json`, JSON.stringify({ project, revision }));
-		await assert.rejects(() => queueStudioExport(bucket, { async send() { assert.fail('export queued'); } }, source, 'owner', revision), unsupported);
+		await assert.rejects(() => queueStudioExport(bucket, bucket, { async send() { assert.fail('export queued'); } }, source, 'owner', revision), unsupported);
 		await bucket.delete(`studio-edits/${video.id}/project.json`);
 	}
 });
@@ -290,6 +290,10 @@ test('replace and restore use the normal transcode without an upload session and
 	const revision = crypto.randomUUID();
 	await privateStore.put(studioExportFileKey(video.id, revision), 'edit');
 	await privateStore.put(studioOriginalKey(video.id), 'source');
+	await privateStore.put(studioExportSpecKey(video.id, revision), JSON.stringify({
+		width: 1280, height: 720, fps: 30, durationMs: 10000, titles: [], captionTimingReview: true,
+		decor: { template: 'bar', side: 'start', accent: '#bbaacc', logo: false },
+	}));
 	const app = buildApp((router) => {
 		router.use('*', async (c: AppContext, next: Next) => { c.set('channelId', video.channelId!); await next(); });
 		router.post('/api/studio/projects/:videoId/exports/:exportId/publish', StudioPublicationCreate);
@@ -313,6 +317,7 @@ test('replace and restore use the normal transcode without an upload session and
 	assert.equal(bunnyProvider.record(edited), null);
 	assert.deepEqual([edited.id, edited.views, edited.commentsCount], [video.id, 82, 4]);
 	assert.equal(edited.studioMedia.active, revision);
+	assert.equal(edited.studioMedia.captionTimingReview, true);
 
 	const duplicate = await enqueueTranscode(mediaEnv, video.id, 'upload', { force: true, studioPublish: revision });
 	assert.equal(duplicate.queued, false);
@@ -321,5 +326,7 @@ test('replace and restore use the normal transcode without an upload session and
 	assert.equal((await publish('revert')).status, 200);
 	assert.equal(messages[1]?.studioSource, 'original');
 	assert.equal((await complete(messages[1].jobId)).applied, true);
-	assert.equal((await (await videos.get(video.id))!.json()).studioMedia.active, 'original');
+	const restored = await (await videos.get(video.id))!.json();
+	assert.equal(restored.studioMedia.active, 'original');
+	assert.equal(restored.studioMedia.captionTimingReview, undefined);
 });
