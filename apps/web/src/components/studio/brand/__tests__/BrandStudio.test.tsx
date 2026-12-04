@@ -87,3 +87,19 @@ it('uploads a file and clears deleted kit references without losing unsaved chan
   expect(name).toHaveValue('Unsaved');
   expect(screen.getByRole('button', { name: 'Save brand kit' })).toBeEnabled();
 });
+
+it.each([
+  ['السلام عليكم', 'right'],
+  ['Welcome', 'left'],
+])('keeps the lower-third frame and Start side for %s when the Studio language changes', async (firstLine, side) => {
+  jest.mocked(getBrandKit).mockResolvedValue({ kit: { ...kit, name: { ar: firstLine, en: 'Welcome' } }, canEdit: true });
+  const { rerender } = render(<BrandStudio channelId="active" />);
+  const frame = await screen.findByTestId('studio-brand-preview-frame');
+  expect(frame).toHaveAttribute('dir', 'ltr');
+  expect(screen.getByTestId('studio-title-overlay')).toHaveAttribute('data-side', side);
+  mockLocale = 'ar';
+  rerender(<BrandStudio channelId="active" />);
+  expect(screen.getByTestId('studio-brand')).toHaveAttribute('dir', 'rtl');
+  expect(frame).toHaveAttribute('dir', 'ltr');
+  expect(await screen.findByTestId('studio-title-overlay')).toHaveAttribute('data-side', side);
+});

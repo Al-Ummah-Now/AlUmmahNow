@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ChevronDown, Download, Plus, Trash2 } from 'lucide-react';
-import { formatBytes, formatInteger, type StudioTranslations } from '@al-ummah/shared-types';
+import { formatBytes, formatInteger, STUDIO_AR, STUDIO_EN, studioTitleLines, type StudioTranslations } from '@al-ummah/shared-types';
+import { StudioTitleOverlay } from '@/components/studio/overlay/StudioTitleOverlay';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
@@ -56,7 +57,7 @@ function clearAsset(kit: BrandKit, assetId: string): BrandKit {
   return next;
 }
 
-function BrandPreview({ channelId, kit, copy, lang }: { channelId: string; kit: BrandKit; copy: Copy; lang: 'en' | 'ar' }) {
+function BrandPreview({ channelId, kit, copy }: { channelId: string; kit: BrandKit; copy: Copy }) {
   const [logo, setLogo] = useState<string>();
   useEffect(() => {
     if (!kit.logo) return;
@@ -77,30 +78,18 @@ function BrandPreview({ channelId, kit, copy, lang }: { channelId: string; kit: 
 
   const { colors, lowerThird } = kit;
   const { style, position } = lowerThird;
-  const first = kit.name.ar?.trim();
-  const second = kit.name.en?.trim();
-  const direction = first ? 'rtl' : second ? 'ltr' : lang === 'ar' ? 'rtl' : 'ltr';
-  const align = { start: 'justify-start', center: 'justify-center', end: 'justify-end' }[position];
+  const text = studioTitleLines(kit.name).length ? kit.name : { ar: STUDIO_AR.brand.sample, en: STUDIO_EN.brand.sample };
+  const background = style === 'box' ? colors.primary : style === 'bar' ? colors.secondary : undefined;
   return (
     <figure className="min-w-0 space-y-2">
       <figcaption className="text-sm font-medium">{copy.preview}</figcaption>
-      <div className={cn('flex aspect-video items-end overflow-hidden rounded-lg border border-border p-[5%]', align)} dir={direction} style={{ backgroundColor: colors.background }}>
-        <div
-          className={cn('flex max-w-full items-center gap-2 py-2 [overflow-wrap:anywhere]', style !== 'minimal' && 'px-3', style === 'bar' && 'min-w-[50%] border-s-4', style === 'minimal' && 'border-b-2')}
-          style={{
-            color: colors.text,
-            backgroundColor: style === 'box' ? colors.primary : style === 'bar' ? colors.secondary : undefined,
-            borderColor: colors.primary,
-          }}
-        >
-          {/* The URL is a private, authenticated blob that is revoked when the selection changes. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {logo && <img src={logo} alt="" width={36} height={36} className="max-h-9 shrink-0 object-contain" />}
-          <div className="min-w-0">
-            <p dir="auto" className="text-sm font-semibold">{first || second || copy.sample}</p>
-            {first && second && <p className="text-xs"><bdi>{second}</bdi></p>}
-          </div>
-        </div>
+      <div
+        className="relative aspect-video overflow-hidden rounded-lg border border-border"
+        dir="ltr"
+        data-testid="studio-brand-preview-frame"
+        style={{ backgroundColor: colors.background }}
+      >
+        <StudioTitleOverlay text={text} position="lowerThird" side={position} template={style} color={colors.text} background={background} accent={colors.primary} logo={logo} />
       </div>
     </figure>
   );
@@ -284,7 +273,7 @@ export function BrandStudio({ channelId }: { channelId: string }) {
               </fieldset>
               {canEditKit && <Button type="submit" disabled={busy || !dirty}>{copy.save}</Button>}
             </form>
-            <BrandPreview key={draft.logo} channelId={channelId} kit={draft} copy={copy} lang={isRTL ? 'ar' : 'en'} />
+            <BrandPreview key={draft.logo} channelId={channelId} kit={draft} copy={copy} />
           </section>
           <section aria-labelledby="studio-shared-assets" className="space-y-4 rounded-xl border border-border bg-card p-4 text-card-foreground md:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
