@@ -67,7 +67,11 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
     ? publishing.state.captionTimingReview === true : saved?.captionTimingReview === true;
   const leave = useLeaveGuard(dirty || formDirty, copy.discard);
 
-  const videoSource = sourceId === video.id ? (video.playUrl || video.videoUrl) : (sourceId && sourceUrls[sourceId]) || '';
+  const originalPreview = saved?.sourceReplaced || (publishing?.mode === 'replace' && publishing.state.status === 'ready');
+  const baseSource = originalPreview
+    ? `/api/studio-preview/${encodeURIComponent(channelId)}/${encodeURIComponent(video.id)}`
+    : video.playUrl || video.videoUrl;
+  const videoSource = sourceId === video.id ? baseSource : (sourceId && sourceUrls[sourceId]) || '';
   const sources = useMemo(() => videoSource ? [{
     src: videoSource, type: videoSource.includes('.m3u8') ? 'application/x-mpegURL' : 'video/mp4',
   }] : [], [videoSource]);

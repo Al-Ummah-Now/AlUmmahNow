@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { can, channelRoleOf, studioEdlSchema, studioExportFileKey, type VideoObject } from '@al-ummah/shared-types';
+import { can, channelRoleOf, studioEdlSchema, studioExportFileKey, studioOriginalKey, type VideoObject } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { loadChannelRecord } from '../../lib/channelAccess';
@@ -14,7 +14,9 @@ import { logger } from '../../lib/logger';
 
 const ID = z.object({ videoId: RecordId });
 const EXPORT = ID.extend({ exportId: z.uuid() });
-const state = z.object({ project: studioEdlSchema, revision: z.uuid().nullable(), captionTimingReview: z.boolean().optional() });
+const state = z.object({
+	project: studioEdlSchema, revision: z.uuid().nullable(), captionTimingReview: z.boolean().optional(), sourceReplaced: z.boolean().optional(),
+});
 const out = z.object({ exportId: z.uuid(), status: z.enum(['queued', 'ready', 'failed']) });
 const bodyJson = <S extends z.ZodType>(schema: S) => ({ content: { 'application/json': { schema } } });
 const errorResponse = { description: 'Request failed', ...bodyJson(z.object({ success: z.literal(false), error: z.string() })) };
@@ -182,6 +184,45 @@ export class StudioSourceGet extends AuthenticatedRoute {
 			const data = await resolveTimelineSource(c.env.videos, video, params.sourceId);
 			const playback = await choosePlayback(c.env as unknown as PlaybackEnv, data.video as ProviderVideo, { context: 'studio-timeline' });
 			return c.json({ success: true, data: { source: data.source, title: data.title, playUrl: playback.sources[0]?.playUrl ?? data.playUrl } });
+		});
+	}
+}
+
+export class StudioOriginalPreview extends AuthenticatedRoute {
+	schema = addAuthToSchema({
+		tags: ['Studio'], summary: 'Stream the original timeline source after a replacement',
+		request: { params: ID },
+		responses: {
+			'200': { description: 'Complete source' }, '206': { description: 'Byte range of the source' },
+			'403': errorResponse, '404': errorResponse, '416': { description: 'Unsatisfiable byte range' },
+		},
+	}, 'required');
+
+	async handle(c: AppContext) {
+		const { params } = await this.getValidatedData<typeof this.schema>();
+		return withProject(c, params.videoId, this.getUserId(c), async (bucket) => {
+			const key = studioOriginalKey(params.videoId);
+			const range = c.req.header('Range');
+			const headers = new Headers({
+				'Content-Type': 'video/mp4', 'Cache-Control': 'private, no-store',
+				'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'bytes',
+			});
+			const object = await bucket.get(key, range ? { range: new Headers({ Range: range }) } : undefined);
+			if (!object) throw new StudioProjectError(404, 'video_not_found');
+			if (range) {
+				const part = object.range as { offset?: number; length?: number; suffix?: number } | undefined;
+				if (!part) {
+					headers.set('Content-Range', `bytes */${object.size}`);
+					return new Response(null, { status: 416, headers });
+				}
+				const start = part.offset ?? (part.suffix ? Math.max(0, object.size - part.suffix) : 0);
+				const length = part.length ?? object.size - start;
+				headers.set('Content-Range', `bytes ${start}-${start + length - 1}/${object.size}`);
+				headers.set('Content-Length', String(length));
+				return new Response(object.body, { status: 206, headers });
+			}
+			headers.set('Content-Length', String(object.size));
+			return new Response(object.body, { headers });
 		});
 	}
 }

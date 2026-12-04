@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   applyStudioTimelineEdit, formatMediaTimecode, studioClipDuration, studioClipEnd, studioDuration,
   type StudioClip, type StudioEdl, type StudioTimelineEdit,
@@ -38,6 +38,7 @@ export function StudioTimeline({ channelId, videoId, videoTitle, project, playhe
   const [choices, setChoices] = useState<{ id: string; title: string }[]>([]);
   const [problem, setProblem] = useState<string>();
   const [lookup, setLookup] = useState(false);
+  const appendRequest = useRef<AbortController | null>(null);
   const [cutStart, setCutStart] = useState('');
   const [cutEnd, setCutEnd] = useState('');
   const selectedClip = clips.find(({ id }) => id === selected);
@@ -60,6 +61,8 @@ export function StudioTimeline({ channelId, videoId, videoTitle, project, playhe
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [channelId, videoId, lang, query]);
 
+  useEffect(() => () => { appendRequest.current?.abort(); }, [channelId, videoId, project, locked]);
+
   function edit(op: StudioTimelineEdit, basedOn = project) {
     if (locked || !track) return false;
     setProblem(undefined);
@@ -73,12 +76,16 @@ export function StudioTimeline({ channelId, videoId, videoTitle, project, playhe
   }
 
   async function append() {
-    if (!track || lookup || locked) return;
+    if (!track || appendRequest.current || locked) return;
+    const controller = new AbortController();
+    appendRequest.current = controller;
     setLookup(true);
     setProblem(undefined);
     const path = `aun:video:${sourceId}`;
     try {
-      const source = project.sources.find((item) => item.path === path) ?? (await getTimelineSource(channelId, videoId, sourceId)).source;
+      const source = project.sources.find((item) => item.path === path) ??
+        (await getTimelineSource(channelId, videoId, sourceId, controller.signal)).source;
+      if (controller.signal.aborted) return;
       const sourceProject = project.sources.some(({ id }) => id === source.id) ? project : { ...project, sources: [...project.sources, source] };
       const id = crypto.randomUUID();
       if (edit({ op: 'append', trackId: track.id, clip: { id, sourceId: source.id, inMs: 0, outMs: source.durationMs } }, sourceProject)) {
@@ -86,9 +93,11 @@ export function StudioTimeline({ channelId, videoId, videoTitle, project, playhe
         seek(duration);
       }
     } catch (error) {
+      if (controller.signal.aborted) return;
       const ref = reportError(error, { shown: true, extra: { channelId, action: 'studio-source-append' } });
       setProblem(`${copy.sourceFailed} ${ref}`);
     } finally {
+      appendRequest.current = null;
       setLookup(false);
     }
   }

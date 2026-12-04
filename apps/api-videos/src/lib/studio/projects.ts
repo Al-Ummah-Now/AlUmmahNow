@@ -8,7 +8,7 @@ import R2Repository from '../r2Repo';
 import { RecordId } from '../../validation/identifiers';
 import { assetKey, DEFAULT_BRAND_KIT, readBrandKit } from './brandKit';
 
-type ProjectState = { revision: string | null; project: StudioEdl; captionTimingReview?: boolean };
+type ProjectState = { revision: string | null; project: StudioEdl; captionTimingReview?: boolean; sourceReplaced?: boolean };
 type StoredProject = ProjectState & { revision: string };
 const projectKey = (videoId: string) => `studio-edits/${videoId}/project.json`;
 const json = { httpMetadata: { contentType: 'application/json', cacheControl: 'private, no-store' } };
@@ -92,7 +92,8 @@ export async function checkStudioTimeline(videos: R2Bucket, video: VideoObject, 
 export async function readStudioProject(bucket: R2Bucket, video: VideoObject): Promise<ProjectState> {
 	const existing = await bucket.get(projectKey(video.id));
 	const state = existing ? await existing.json<StoredProject>() : { revision: null, project: fullSourceProject(video) };
-	return { ...state, captionTimingReview: (video as VideoObject & MediaVideo).studioMedia?.captionTimingReview };
+	const media = (video as VideoObject & MediaVideo).studioMedia;
+	return { ...state, captionTimingReview: media?.captionTimingReview, sourceReplaced: !!media?.active && media.active !== 'original' };
 }
 
 export async function saveStudioProject(bucket: R2Bucket, videos: R2Bucket, video: VideoObject, basedOn: string | null, input: StudioEdl): Promise<StoredProject> {
@@ -115,7 +116,8 @@ export async function saveStudioProject(bucket: R2Bucket, videos: R2Bucket, vide
 		onlyIf: existing ? { etagMatches: existing.etag } : { etagDoesNotMatch: '*' },
 	});
 	if (!object) throw new StudioProjectError(409, 'project_changed');
-	return { revision, project, captionTimingReview: (video as VideoObject & MediaVideo).studioMedia?.captionTimingReview };
+	const media = (video as VideoObject & MediaVideo).studioMedia;
+	return { revision, project, captionTimingReview: media?.captionTimingReview, sourceReplaced: !!media?.active && media.active !== 'original' };
 }
 
 export async function queueStudioExport(bucket: R2Bucket, videos: R2Bucket, queue: Pick<Queue<StudioRenderJob>, 'send'>, video: VideoObject, ownerId: string, revision: string) {

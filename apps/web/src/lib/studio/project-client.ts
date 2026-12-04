@@ -8,6 +8,7 @@ export interface StudioProjectState {
   revision: string | null;
   project: StudioEdl;
   captionTimingReview?: boolean;
+  sourceReplaced?: boolean;
 }
 
 export interface StudioExportState {
