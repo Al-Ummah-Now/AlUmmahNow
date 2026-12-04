@@ -3,12 +3,19 @@
  * (replaces beforeunload prompts).
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 import { ConfirmDialog, typedMatches, useConfirm, type ConfirmOptions } from '@/components/ui/confirm-dialog';
-import { leavingHref } from '@/hooks/useLeaveGuard';
+import { consumeCancelledTraverse, leavingHref, useLeaveGuard } from '@/hooks/useLeaveGuard';
+
+const mockPush = jest.fn();
+const mockReplace = jest.fn();
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
+}));
 
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({
@@ -127,6 +134,76 @@ describe('leavingHref', () => {
     expect(click('<a data-t href="#details">x</a>')).toBeNull();
     expect(click('<button data-t>x</button>')).toBeNull();
     expect(click('<a data-t href="mailto:a@b.c">x</a>')).toBeNull();
+  });
+});
+
+describe('useLeaveGuard traverse handling', () => {
+  function GuardHarness() {
+    const allowLeaving = React.useRef(false);
+    const dialog = useLeaveGuard(true, 'Unsaved changes will be lost.', allowLeaving);
+    return <>{dialog}</>;
+  }
+
+  beforeEach(() => {
+    mockPush.mockClear();
+    mockReplace.mockClear();
+    window.history.replaceState(null, '', '/ar/studio/c1/content/videos/v1/edit');
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'navigation');
+  });
+
+  function installFakeNavigation(currentKey: string) {
+    const target = new EventTarget();
+    const traverseTo = jest.fn(() => ({ finished: Promise.resolve() }));
+    const nav = Object.assign(target, {
+      currentEntry: { key: currentKey, url: window.location.href },
+      entries: () => [{ key: currentKey, url: window.location.href }],
+      traverseTo,
+    });
+    Object.defineProperty(window, 'navigation', { configurable: true, value: nav });
+    return { nav, traverseTo };
+  }
+
+  function dispatchTraverse(nav: EventTarget, url: string) {
+    const event = new Event('navigate', { cancelable: true }) as Event & {
+      navigationType: string;
+      destination: { key: string; url: string; sameDocument: boolean };
+    };
+    event.navigationType = 'traverse';
+    event.destination = { key: 'list-key', url, sameDocument: true };
+    act(() => {
+      nav.dispatchEvent(event);
+    });
+    return event;
+  }
+
+  it('marks the entry when a traverse is cancelled and user stays', async () => {
+    const { nav, traverseTo } = installFakeNavigation('editor-stay-key');
+    render(<GuardHarness />);
+
+    const event = dispatchTraverse(nav, `${window.location.origin}/ar/studio/c1/content/videos`);
+    expect(event.defaultPrevented).toBe(true);
+    await userEvent.click(await screen.findByTestId('leave-guard-cancel'));
+
+    expect(traverseTo).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(consumeCancelledTraverse('editor-stay-key')).toBe(true);
+    expect(consumeCancelledTraverse('editor-stay-key')).toBe(false);
+  });
+
+  it('leaves via router.replace instead of traverseTo when user confirms leaving after a cancelled traverse', async () => {
+    const { nav, traverseTo } = installFakeNavigation('editor-leave-key');
+    render(<GuardHarness />);
+
+    const event = dispatchTraverse(nav, `${window.location.origin}/ar/studio/c1/content/videos?status=drafts`);
+    expect(event.defaultPrevented).toBe(true);
+    await userEvent.click(await screen.findByTestId('leave-guard-confirm'));
+
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/ar/studio/c1/content/videos?status=drafts'));
+    expect(traverseTo).not.toHaveBeenCalled();
+    expect(consumeCancelledTraverse('editor-leave-key')).toBe(false);
   });
 });
 

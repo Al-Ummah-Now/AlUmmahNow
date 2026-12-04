@@ -25,6 +25,22 @@ interface HistoryNavigateEvent extends Event {
   destination: { key: string; url: string; sameDocument: boolean };
 }
 
+// Cancelling a same-document traverse via NavigateEvent.preventDefault() leaves
+// WebKit's back/forward list out of sync with Navigation.currentEntry: a later
+// navigation.traverseTo() rejects with AbortError and triggers a full-document
+// reload of the current page. Track entries that cancelled a traverse so callers
+// leave via router.replace() instead of calling traverseTo().
+const cancelledTraverseKeys = new Set<string>();
+
+export function markCancelledTraverse(entryKey: string | null | undefined): void {
+  if (entryKey) cancelledTraverseKeys.add(entryKey);
+}
+
+export function consumeCancelledTraverse(entryKey: string | null | undefined): boolean {
+  if (!entryKey) return false;
+  return cancelledTraverseKeys.delete(entryKey);
+}
+
 /**
  * The URL a click would navigate this tab to, or null when the click does not
  * leave the page (modified click, new tab, download, same-page anchor).
@@ -98,10 +114,19 @@ export function useLeaveGuard(active: boolean, message: string, allowLeaving?: R
     const onTraverse = (rawEvent: Event) => {
       const event = rawEvent as HistoryNavigateEvent;
       if (!navigation || allowLeaving.current || event.navigationType !== 'traverse' || !event.destination.sameDocument || !event.cancelable) return;
-      if (new URL(event.destination.url).pathname === window.location.pathname) return;
+      const destination = new URL(event.destination.url);
+      if (destination.pathname === window.location.pathname) return;
       event.preventDefault();
+      const currentKey = navigation.currentEntry?.key;
+      markCancelledTraverse(currentKey);
       void confirmLeave().then((leave) => {
-        if (leave) void navigation.traverseTo(event.destination.key).finished.catch(() => undefined);
+        if (!leave) return;
+        consumeCancelledTraverse(currentKey);
+        if (destination.origin === window.location.origin) {
+          router.replace(`${destination.pathname}${destination.search}${destination.hash}`);
+        } else {
+          window.location.assign(destination.href);
+        }
       });
     };
     // A browser-initiated traversal can be non-cancelable. Restore the editor entry before the
@@ -122,7 +147,7 @@ export function useLeaveGuard(active: boolean, message: string, allowLeaving?: R
       navigation?.removeEventListener('navigate', onTraverse);
       window.removeEventListener('popstate', onPopState, true);
     };
-  }, [active, allowLeaving, confirmLeave]);
+  }, [active, allowLeaving, confirmLeave, router]);
 
   return dialog;
 }

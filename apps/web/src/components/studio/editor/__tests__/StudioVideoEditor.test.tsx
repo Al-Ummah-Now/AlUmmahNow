@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { STUDIO_EN } from '@al-ummah/shared-types';
+import { markCancelledTraverse } from '@/hooks/useLeaveGuard';
 import { StudioVideoEditor } from '../StudioVideoEditor';
 
 const push = jest.fn();
@@ -88,6 +89,29 @@ describe('StudioVideoEditor', () => {
       fireEvent.click(screen.getByText('back'));
       expect(traversal).toHaveBeenCalledWith('list-key');
       await waitFor(() => expect(replace).toHaveBeenCalledWith(url));
+    } finally {
+      Reflect.deleteProperty(window, 'navigation');
+      sessionStorage.clear();
+    }
+  });
+
+  it('replaces directly with the list URL instead of calling traverseTo after a cancelled back traversal', () => {
+    const traversal = jest.fn(() => ({ finished: Promise.resolve() }));
+    Object.defineProperty(window, 'navigation', {
+      configurable: true,
+      value: { currentEntry: { key: 'editor-key' }, traverseTo: traversal },
+    });
+    try {
+      window.history.replaceState(null, '', '/en/studio/c1/content/videos/v1/edit');
+      const url = `${LIST}?status=drafts&sort=views`;
+      sessionStorage.setItem('studio:list-return', JSON.stringify({
+        channelId: 'c1', target: window.location.pathname, url, navigationKey: 'list-key',
+      }));
+      markCancelledTraverse('editor-key');
+      editor();
+      fireEvent.click(screen.getByText('back'));
+      expect(traversal).not.toHaveBeenCalled();
+      expect(replace).toHaveBeenCalledWith(url);
     } finally {
       Reflect.deleteProperty(window, 'navigation');
       sessionStorage.clear();

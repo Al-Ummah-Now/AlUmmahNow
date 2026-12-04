@@ -5,6 +5,7 @@ import Link from '@/components/common/AppLink';
 import { useQueryClient } from '@tanstack/react-query';
 import { applySavedVideo } from '@/lib/studio/content-client';
 import { listNavigation, listReturn, type ListReturn } from '@/lib/studio/list-return';
+import { consumeCancelledTraverse } from '@/hooks/useLeaveGuard';
 import { useRouter } from 'next/navigation';
 import SaveToPlaylist from '@/components/SaveToPlaylist';
 import VideoEdit from '@/components/videoEdit/index';
@@ -50,11 +51,11 @@ export function StudioVideoEditor({ locale, channelId, userId, video, canViewAna
       router.back();
       return;
     }
-    if (!back.navigationKey) {
+    if (!back.navigationKey || consumeCancelledTraverse(navigation.currentEntry?.key)) {
       router.replace(list);
       return;
     }
-    // WebKit can skip a history entry after a cancelled Back. Name the exact list entry.
+    // Name the exact list entry when no traverse was cancelled on this page.
     void navigation.traverseTo(back.navigationKey).finished.catch(() => router.replace(list));
   };
   const onSaved = (updated: VideoObject) => {
