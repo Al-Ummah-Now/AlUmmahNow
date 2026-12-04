@@ -182,6 +182,10 @@ export const OPERATIONS = {
 	get_SitemapSummaryGet: { method: "GET", path: "/api/v1/sitemap" },
 	get_StudioAssetGet: { method: "GET", path: "/api/v1/studio/assets/{assetId}" },
 	get_StudioAssetsList: { method: "GET", path: "/api/v1/studio/assets" },
+	get_StudioExportDownload: { method: "GET", path: "/api/v1/studio/projects/{videoId}/exports/{exportId}/download" },
+	get_StudioExportGet: { method: "GET", path: "/api/v1/studio/projects/{videoId}/exports/{exportId}" },
+	get_StudioProjectGet: { method: "GET", path: "/api/v1/studio/projects/{videoId}" },
+	get_StudioPublicationGet: { method: "GET", path: "/api/v1/studio/projects/{videoId}/exports/{exportId}/publish" },
 	get_SubscriptionFeed: { method: "GET", path: "/api/v1/profile/subscriptions/feed" },
 	get_SubscriptionStatus: { method: "GET", path: "/api/v1/channels/{id}/subscriptions/status" },
 	get_SubscriptionsList: { method: "GET", path: "/api/v1/profile/subscriptions" },
@@ -300,6 +304,8 @@ export const OPERATIONS = {
 	post_ReviewTranscriptClaim: { method: "POST", path: "/api/v1/videos/{videoId}/review/transcript/claim" },
 	post_SavedPostAdd: { method: "POST", path: "/api/v1/library/saved-posts" },
 	post_StudioAssetCreate: { method: "POST", path: "/api/v1/studio/assets" },
+	post_StudioExportCreate: { method: "POST", path: "/api/v1/studio/projects/{videoId}/exports" },
+	post_StudioPublicationCreate: { method: "POST", path: "/api/v1/studio/projects/{videoId}/exports/{exportId}/publish" },
 	post_SubscriptionCreate: { method: "POST", path: "/api/v1/channels/{id}/subscriptions" },
 	post_SubtitlesUpload: { method: "POST", path: "/api/v1/videos/{videoId}/subtitles" },
 	post_TelemetryBatchesCreate: { method: "POST", path: "/api/v1/telemetry/batches" },
@@ -365,6 +371,7 @@ export const OPERATIONS = {
 	put_PublicProfileSettingsUpdate: { method: "PUT", path: "/api/v1/profile/public" },
 	put_RenditionFilePut: { method: "PUT", path: "/api/v1/videos/{videoId}/renditions/{stagingId}/files/{rung}/{file}" },
 	put_SetDefaultTemplateEndpoint: { method: "PUT", path: "/api/v1/upload-defaults/{id}/default" },
+	put_StudioProjectPut: { method: "PUT", path: "/api/v1/studio/projects/{videoId}" },
 	put_SubtitlesSetDefault: { method: "PUT", path: "/api/v1/videos/{videoId}/subtitles/{language}/default" },
 	put_UpdateCommunityPost: { method: "PUT", path: "/api/v1/community/channels/{channelId}/posts/{postId}" },
 	put_UpdatePostComment: { method: "PUT", path: "/api/v1/community/channels/{channelId}/posts/{postId}/comments/{commentId}" },
@@ -5207,6 +5214,152 @@ export interface Operations {
 			};
 		};
 	};
+	/** GET /api/v1/studio/projects/{videoId}/exports/{exportId}/download — Download a completed MP4 render */
+	get_StudioExportDownload: {
+		path: {
+			videoId: string;
+			exportId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: undefined;
+	};
+	/** GET /api/v1/studio/projects/{videoId}/exports/{exportId} — Read the status of a server render */
+	get_StudioExportGet: {
+		path: {
+			videoId: string;
+			exportId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				exportId: string;
+				status: "queued" | "ready" | "failed";
+			};
+		};
+	};
+	/** GET /api/v1/studio/projects/{videoId} — Load a video editing project */
+	get_StudioProjectGet: {
+		path: {
+			videoId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				project: {
+					schemaVersion: 1;
+					id: string;
+					metadata: {
+						title: string;
+						description?: Record<string, string>;
+						createdAtMs: number;
+						updatedAtMs: number;
+					};
+					settings: {
+						width: number;
+						height: number;
+						fps: number;
+						sampleRate: number;
+						channels: number;
+					};
+					sources?: ({
+						id: string;
+						path: string;
+						durationMs: number;
+						video?: {
+							codec: string;
+							width: number;
+							height: number;
+							fps: number;
+						};
+						audio?: {
+							codec: string;
+							sampleRate: number;
+							channels: number;
+						};
+						keyframesMs?: number[];
+					})[];
+					tracks?: ({
+						id: string;
+						kind: "video" | "audio" | "title" | "caption";
+						name?: string;
+						muted?: boolean;
+						locked?: boolean;
+						burnIn?: boolean;
+						clips?: ({
+							id: string;
+							sourceId: string;
+							inMs: number;
+							outMs: number;
+							timelineStartMs: number;
+							speed?: number;
+							volume?: number;
+						})[];
+						titles?: ({
+							id: string;
+							startMs: number;
+							durationMs: number;
+							text: Record<string, string>;
+							style: {
+								fontFamily: string;
+								sizePt: number;
+								color: string;
+								background?: string;
+								position: "top" | "center" | "lowerThird";
+							};
+						})[];
+						captions?: ({
+							id: string;
+							startMs: number;
+							endMs: number;
+							text: string;
+							locale: string;
+						})[];
+					})[];
+					transitions?: ({
+						id: string;
+						kind: "crossfade" | "dip_to_black";
+						fromClipId: string;
+						toClipId: string;
+						durationMs: number;
+					})[];
+					markers?: ({
+						id: string;
+						timeMs: number;
+						title: Record<string, string>;
+						chapter?: boolean;
+					})[];
+				};
+				revision: string | null;
+			};
+		};
+	};
+	/** GET /api/v1/studio/projects/{videoId}/exports/{exportId}/publish — Read the processing state of a published edit */
+	get_StudioPublicationGet: {
+		path: {
+			videoId: string;
+			exportId: string;
+		};
+		query: {
+			mode: "draft" | "replace" | "revert";
+		};
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				videoId: string;
+				status: "processing" | "ready" | "failed";
+			};
+		};
+	};
 	/** GET /api/v1/profile/subscriptions/feed — Videos from channels the current user is subscribed to */
 	get_SubscriptionFeed: {
 		path: never;
@@ -8724,6 +8877,43 @@ export interface Operations {
 			};
 		};
 	};
+	/** POST /api/v1/studio/projects/{videoId}/exports — Queue an MP4 render of a saved project revision */
+	post_StudioExportCreate: {
+		path: {
+			videoId: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			revision: string;
+		};
+		response: {
+			success: true;
+			data: {
+				exportId: string;
+				status: "queued" | "ready" | "failed";
+			};
+		};
+	};
+	/** POST /api/v1/studio/projects/{videoId}/exports/{exportId}/publish — Process an edited video as a replacement, a new draft or a restore */
+	post_StudioPublicationCreate: {
+		path: {
+			videoId: string;
+			exportId: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			mode: "draft" | "replace" | "revert";
+		};
+		response: {
+			success: true;
+			data: {
+				videoId: string;
+				status: "processing" | "ready" | "failed";
+			};
+		};
+	};
 	/** POST /api/v1/channels/{id}/subscriptions — Subscribe to a channel */
 	post_SubscriptionCreate: {
 		path: {
@@ -10522,6 +10712,191 @@ export interface Operations {
 		body: never;
 		response: {
 			success: boolean;
+		};
+	};
+	/** PUT /api/v1/studio/projects/{videoId} — Save a Core EDL v1 project against its last revision */
+	put_StudioProjectPut: {
+		path: {
+			videoId: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			project: {
+				schemaVersion: 1;
+				id: string;
+				metadata: {
+					title: string;
+					description?: Record<string, string>;
+					createdAtMs: number;
+					updatedAtMs: number;
+				};
+				settings: {
+					width: number;
+					height: number;
+					fps: number;
+					sampleRate: number;
+					channels: number;
+				};
+				sources?: ({
+					id: string;
+					path: string;
+					durationMs: number;
+					video?: {
+						codec: string;
+						width: number;
+						height: number;
+						fps: number;
+					};
+					audio?: {
+						codec: string;
+						sampleRate: number;
+						channels: number;
+					};
+					keyframesMs?: number[];
+				})[];
+				tracks?: ({
+					id: string;
+					kind: "video" | "audio" | "title" | "caption";
+					name?: string;
+					muted?: boolean;
+					locked?: boolean;
+					burnIn?: boolean;
+					clips?: ({
+						id: string;
+						sourceId: string;
+						inMs: number;
+						outMs: number;
+						timelineStartMs: number;
+						speed?: number;
+						volume?: number;
+					})[];
+					titles?: ({
+						id: string;
+						startMs: number;
+						durationMs: number;
+						text: Record<string, string>;
+						style: {
+							fontFamily: string;
+							sizePt: number;
+							color: string;
+							background?: string;
+							position: "top" | "center" | "lowerThird";
+						};
+					})[];
+					captions?: ({
+						id: string;
+						startMs: number;
+						endMs: number;
+						text: string;
+						locale: string;
+					})[];
+				})[];
+				transitions?: ({
+					id: string;
+					kind: "crossfade" | "dip_to_black";
+					fromClipId: string;
+					toClipId: string;
+					durationMs: number;
+				})[];
+				markers?: ({
+					id: string;
+					timeMs: number;
+					title: Record<string, string>;
+					chapter?: boolean;
+				})[];
+			};
+			revision: string | null;
+		};
+		response: {
+			success: true;
+			data: {
+				project: {
+					schemaVersion: 1;
+					id: string;
+					metadata: {
+						title: string;
+						description?: Record<string, string>;
+						createdAtMs: number;
+						updatedAtMs: number;
+					};
+					settings: {
+						width: number;
+						height: number;
+						fps: number;
+						sampleRate: number;
+						channels: number;
+					};
+					sources?: ({
+						id: string;
+						path: string;
+						durationMs: number;
+						video?: {
+							codec: string;
+							width: number;
+							height: number;
+							fps: number;
+						};
+						audio?: {
+							codec: string;
+							sampleRate: number;
+							channels: number;
+						};
+						keyframesMs?: number[];
+					})[];
+					tracks?: ({
+						id: string;
+						kind: "video" | "audio" | "title" | "caption";
+						name?: string;
+						muted?: boolean;
+						locked?: boolean;
+						burnIn?: boolean;
+						clips?: ({
+							id: string;
+							sourceId: string;
+							inMs: number;
+							outMs: number;
+							timelineStartMs: number;
+							speed?: number;
+							volume?: number;
+						})[];
+						titles?: ({
+							id: string;
+							startMs: number;
+							durationMs: number;
+							text: Record<string, string>;
+							style: {
+								fontFamily: string;
+								sizePt: number;
+								color: string;
+								background?: string;
+								position: "top" | "center" | "lowerThird";
+							};
+						})[];
+						captions?: ({
+							id: string;
+							startMs: number;
+							endMs: number;
+							text: string;
+							locale: string;
+						})[];
+					})[];
+					transitions?: ({
+						id: string;
+						kind: "crossfade" | "dip_to_black";
+						fromClipId: string;
+						toClipId: string;
+						durationMs: number;
+					})[];
+					markers?: ({
+						id: string;
+						timeMs: number;
+						title: Record<string, string>;
+						chapter?: boolean;
+					})[];
+				};
+				revision: string | null;
+			};
 		};
 	};
 	/** PUT /api/v1/videos/{videoId}/subtitles/{language}/default — Set default subtitle track */

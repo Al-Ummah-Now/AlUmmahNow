@@ -60,8 +60,8 @@ describe('path matchers', () => {
     expect(isStudioDownloadPath('/studio-download/captions/v1/track/ar.txt')).toBe(false);
   });
 
-  it('middleware leaves feeds and clip downloads alone (no locale redirect)', async () => {
-    for (const path of ['/feeds/ch1/all.xml', '/studio-download/clip/ch1/s1.mp4', '/studio-download/captions/v1/track/ar.vtt']) {
+  it('middleware serves feeds and Studio downloads without a locale redirect', async () => {
+    for (const path of ['/feeds/ch1/all.xml', '/studio-download/clip/ch1/s1.mp4', '/studio-download/captions/v1/track/ar.vtt', '/studio-download/export/ch1/v1/ea3d2bf1-9da9-42ed-a410-0e91f80cf10e']) {
       const response = await middleware(new NextRequest(new URL(`https://${HOST}${path}`)));
       expect(response.headers.get('location')).toBeNull();
       expect(response.status).toBe(200);

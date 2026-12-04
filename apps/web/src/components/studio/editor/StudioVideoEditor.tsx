@@ -81,6 +81,11 @@ export function StudioVideoEditor({ locale, channelId, userId, video, canViewAna
           onReviewChange: (ready) => applySavedVideo(queryClient, channelId, { id: video.id, captionTitleReady: ready }),
         }}
       >
+        {(!video.uploadStatus || video.uploadStatus === 'ready') && !video.isLive && (
+          <Link href={`${listBase}/${encodeURIComponent(video.id)}/titles`} className="mb-4 me-4 inline-flex min-h-11 items-center text-sm font-medium text-foreground hover:underline">
+            {t.studio.titles.heading}
+          </Link>
+        )}
         {canViewAnalytics && (
           <Link href={`${listBase}/${encodeURIComponent(video.id)}/analytics`} className="mb-4 inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground">
             {text.analytics}

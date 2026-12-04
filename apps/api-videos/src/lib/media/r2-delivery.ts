@@ -64,6 +64,8 @@ import {
 	transcodeErrorReason,
 	type TranscodeJobMessage,
 	type VideoR2State,
+	type StudioMediaState,
+	type StudioSourceChoice,
 	type VideoVisibilityFields,
 	ingestTargets,
 	type VideoMediaProviders,
@@ -131,6 +133,7 @@ export interface MediaVideo extends VideoVisibilityFields {
 	audioPackage?: AudioPackageState;
 	audioTracks?: AudioTrack[];
 	r2?: VideoR2State;
+	studioMedia?: StudioMediaState;
 	dateModified?: string;
 	/** Bunny's first playable time (lib/processing/sync.ts) */
 	playableAt?: string;
@@ -299,7 +302,7 @@ export async function enqueueTranscode(
 	env: MediaEnv,
 	videoId: string,
 	reason: TranscodeJobMessage['reason'],
-	opts: { force?: boolean; onlyFailed?: boolean; now?: Date; uploaderId?: string; studioRetry?: { channelId: string; jobId?: string; dateModified?: string } } = {},
+	opts: { force?: boolean; onlyFailed?: boolean; now?: Date; uploaderId?: string; studioPublish?: StudioSourceChoice; studioRetry?: { channelId: string; jobId?: string; dateModified?: string } } = {},
 ): Promise<{ queued: boolean; why?: string; jobId?: string }> {
 	try {
 		if (!env.TRANSCODE_QUEUE) return { queued: false, why: 'transcode queue not bound' };
@@ -309,7 +312,7 @@ export async function enqueueTranscode(
 		if (!current) return { queued: false, why: 'video not found' };
 		const wantsR2 = current.media ? !!current.media.providers.r2 : ingestTargets(await readMediaSettings(env), current.channelId).includes('r2');
 		// Audio tracks (wiki AUN-MULTI-AUDIO MA4) play only from R2, so they ask for a rendition either way
-		if (!wantsR2 && reason !== 'retry' && reason !== 'backfill' && reason !== 'audio') return { queued: false, why: 'R2 does not take this video' };
+		if (!wantsR2 && !opts.studioPublish && reason !== 'retry' && reason !== 'backfill' && reason !== 'audio') return { queued: false, why: 'R2 does not take this video' };
 		// E2E run accounts skip R2 to spare the transcoder, unless R2 is the video's only copy
 		const onlyCopy = !!current.media && !current.media.providers.bunny;
 		if (reason === 'upload' && !onlyCopy && opts.uploaderId && (await isE2eUploader(env, opts.uploaderId))) return { queued: false, why: 'E2E run account' };
@@ -320,6 +323,7 @@ export async function enqueueTranscode(
 		let replacing = false;
 		let failedState: VideoR2State | undefined;
 		let studioState: RetryState | undefined;
+		let publicationState: Pick<MediaVideo, 'r2' | 'media' | 'studioMedia'> | undefined;
 		let hadJob = false;
 		let why: string | undefined;
 		await repo(env).updateObject(videoId, (video) => {
@@ -327,6 +331,7 @@ export async function enqueueTranscode(
 			replacing = false;
 			failedState = undefined;
 			studioState = undefined;
+			publicationState = undefined;
 			why = undefined;
 			const r2 = video.r2;
 			hadJob = !!r2;
@@ -374,6 +379,21 @@ export async function enqueueTranscode(
 				delete studio.processingIssue;
 				studio.dateModified = now.toISOString();
 			}
+			if (opts.studioPublish) {
+				if (r2?.status === 'queued' || r2?.status === 'transcoding' || video.studioMedia?.active === opts.studioPublish) {
+					why = 'already processing Studio media';
+					return false;
+				}
+				publicationState = { r2, media: video.media, studioMedia: video.studioMedia };
+				const initial = initialMedia(['r2', 'bunny'], { videoId, bunnyGuid: bunnyRef(video), now });
+				video.media = { ...video.media, providers: {
+					...initial.providers, ...video.media?.providers,
+					...(video.media?.providers.r2 ? { r2: { ...video.media.providers.r2 } } : {}),
+					...(!video.media && initial.providers.bunny ? { bunny: { ...initial.providers.bunny, status: 'ready' as const } } : {}),
+				} };
+			}
+			const studioSource = opts.studioPublish ?? video.studioMedia?.pending?.choice ?? video.studioMedia?.active;
+
 			const previous = r2?.status === 'ready'
 				? { rev: r2.rev, access: r2.access, result: r2.result, readyAt: r2.readyAt, moving: r2.moving }
 				: r2?.previous;
@@ -386,11 +406,12 @@ export async function enqueueTranscode(
 				queuedAt: now.toISOString(),
 				reason,
 				...(review ? { review } : {}),
-				...(SOURCE_SHA256.test((video as { sourceSha256?: string }).sourceSha256 ?? '') ? { sha256: (video as { sourceSha256?: string }).sourceSha256 } : {}),
+				...(!studioSource && SOURCE_SHA256.test((video as { sourceSha256?: string }).sourceSha256 ?? '') ? { sha256: (video as { sourceSha256?: string }).sourceSha256 } : {}),
+				...(studioSource ? { studioSource } : {}),
 			};
 			// D11: renditions the creator pre-encoded in desktop Studio go with the first transcode, to verify
 			const pre = (video as MediaVideo & { prebuilt?: PrebuiltUploadState }).prebuilt;
-			if (reason === 'upload' && pre?.status === 'ready' && !isPrebuiltStale(pre, now.getTime())) {
+			if (!studioSource && reason === 'upload' && pre?.status === 'ready' && !isPrebuiltStale(pre, now.getTime())) {
 				job.prebuilt = { stagingId: pre.stagingId, rungs: pre.rungs };
 				(video as MediaVideo & { prebuilt?: PrebuiltUploadState }).prebuilt = { ...pre, status: 'queued' };
 			}
@@ -406,7 +427,10 @@ export async function enqueueTranscode(
 				// The sweep's own re-queue counts: a job that keeps dying is failed (sweepMedia), not re-queued forever
 				...(reason === 'sweep' ? { sweeps: (r2?.sweeps ?? 0) + 1 } : {}),
 			};
-			if (previous || expected) refreshR2Provider(video);
+			if (studioSource && (opts.studioPublish || video.studioMedia?.pending)) {
+				video.studioMedia = { ...video.studioMedia, pending: { jobId: job.jobId, choice: studioSource } };
+			}
+			if (previous || expected || opts.studioPublish) refreshR2Provider(video);
 			message = job;
 			replacing = !!previous;
 			return true;
@@ -416,7 +440,14 @@ export async function enqueueTranscode(
 		try {
 			await env.TRANSCODE_QUEUE.send(sent);
 		} catch (error) {
-			if (studioState) {
+			if (publicationState) {
+				const prior: Pick<MediaVideo, 'r2' | 'media' | 'studioMedia'> = publicationState;
+				await repo(env).updateObject(videoId, (video) => {
+					if (video.r2?.jobId !== sent.jobId || video.r2.status !== 'queued') return false;
+					Object.assign(video, prior);
+					return true;
+				});
+			} else if (studioState) {
 				const prior: RetryState = studioState;
 				await repo(env).updateObject(videoId, (video) => {
 					if (video.r2?.jobId !== sent.jobId || video.r2.status !== 'queued') return false;
@@ -761,6 +792,15 @@ export async function applyJobEvent(
 			r2.rungs = ev.result.rungs.map((r) => ({ name: r.name, state: 'done' as const }));
 			delete r2.error;
 			delete r2.progress;
+			if (video.studioMedia?.pending?.jobId === ev.jobId) {
+				video.studioMedia = { active: video.studioMedia.pending.choice };
+				const edited = video as SoleCopyVideo;
+				const source = ev.result.source;
+				edited.duration = Math.round(ev.result.durationSeconds || source?.durationSeconds || edited.duration || 0);
+				if (source?.width) edited.width = source.width;
+				if (source?.height) edited.height = source.height;
+				edited.availableResolutions = ev.result.rungs.map((rung) => rung.name);
+			}
 			retired = retirePrevious(video);
 			refreshR2Frame(video as SoleCopyVideo, env.MEDIA_PUBLIC_HOST);
 			// R2 is the video's playable copy (docs/media-delivery/PROVIDERS.md §R2 only): it makes the
@@ -1218,6 +1258,11 @@ export async function purgeVideoMedia(env: MediaEnv, videoId: string): Promise<n
 		const thumbs = await listKeys(env.MEDIA, r2ThumbnailPrefix(videoId));
 		await deleteKeys(env.MEDIA, thumbs);
 		n += thumbs.length;
+	}
+	if (env.MEDIA_PRIVATE) {
+		const edits = await listKeys(env.MEDIA_PRIVATE, `studio-edits/${videoId}/`);
+		await deleteKeys(env.MEDIA_PRIVATE, edits);
+		n += edits.length;
 	}
 	// The kept original (docs/media-delivery/ORIGINALS.md)
 	n += await deleteOriginal(env as never, videoId);

@@ -252,6 +252,8 @@ export function uploadIdentity(c: { get: (key: string) => unknown }, userId: str
  * run their own check on the record they change.
  */
 const MEMBER_WRITE_ROUTES: ReadonlyArray<{ methods: ReadonlyArray<string>; path: RegExp; capability: ChannelCapability }> = [
+	{ methods: ['POST'], path: /^\/api\/studio\/projects\/[^/]+\/exports\/[^/]+\/publish$/, capability: 'video.upload' },
+	{ methods: ['PUT', 'POST'], path: /^\/api\/studio\/projects\/[^/]+(?:\/exports)?$/, capability: 'video.edit' },
 	// Acting as the channel: reactions, comments, views, subscriptions, the member's own lists
 	{ methods: ['POST', 'DELETE'], path: /^\/api\/videos\/[^/]+\/(?:comments\/[^/]+\/)?(?:likes|dislikes)\/?$/, capability: 'channel.speak' },
 	{ methods: ['POST'], path: /^\/api\/videos\/[^/]+\/comments\/?$/, capability: 'channel.speak' },

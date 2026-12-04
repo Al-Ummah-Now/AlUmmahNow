@@ -25,13 +25,12 @@ export function isFeedPath(pathname: string): boolean {
 }
 
 /**
- * Studio downloads (app/studio-download), no locale redirect: share kit clips
- * /studio-download/clip/<channelId>/<shortId>.mp4 and caption files
- * /studio-download/captions/<videoId>/<track|draft>/<lang>.<vtt|srt>.
+ * Studio downloads (app/studio-download) bypass the locale redirect.
  */
 export function isStudioDownloadPath(pathname: string): boolean {
   return (
     /^\/studio-download\/clip\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.mp4$/.test(pathname) ||
-    /^\/studio-download\/captions\/[A-Za-z0-9_-]+\/(?:track|draft)\/[A-Za-z0-9-]+\.(?:vtt|srt)$/.test(pathname)
+    /^\/studio-download\/captions\/[A-Za-z0-9_-]+\/(?:track|draft)\/[A-Za-z0-9-]+\.(?:vtt|srt)$/.test(pathname) ||
+    /^\/studio-download\/export\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(pathname)
   );
 }

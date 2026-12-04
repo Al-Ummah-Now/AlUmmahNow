@@ -64,6 +64,7 @@ export const LAUNCH_LIMIT_MS = 5 * 60 * 1000;
 export type JobStatus = 'running' | 'stopping' | 'waiting_retry' | 'ready' | 'failed' | 'cancelled';
 
 export interface JobState {
+	studioSource?: TranscodeJobMessage['studioSource'];
 	videoId: string;
 	jobId: string;
 	rev: string;
@@ -163,6 +164,7 @@ export function newJob(msg: TranscodeJobMessage, now: number): JobState {
 		progress: 0,
 		priorSeconds: 0,
 		...(msg.sha256 ? { sha256: msg.sha256 } : {}),
+		...(msg.studioSource ? { studioSource: msg.studioSource } : {}),
 		...(msg.review ? { review: msg.review, reviewPrefix: reviewMediaPrefix(msg.videoId, msg.rev) } : {}),
 		...(msg.prebuilt ? { prebuilt: { ...msg.prebuilt, prefix: prebuiltStagingPrefix(msg.videoId, msg.prebuilt.stagingId) } } : {}),
 	};

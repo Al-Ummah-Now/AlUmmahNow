@@ -425,6 +425,8 @@ export interface TranscodeJobMessage {
 	prebuilt?: { stagingId: string; rungs: string[] };
 	/** The file's SHA-256 as the importer read it: a kept original that is not this file is not transcoded (source_changed) */
 	sha256?: string;
+	/** A server-rendered edit or its retained original. Resolved only in private R2. */
+	studioSource?: import('./studio-export').StudioSourceChoice;
 }
 
 export const SOURCE_SHA256 = /^[0-9a-f]{64}$/;

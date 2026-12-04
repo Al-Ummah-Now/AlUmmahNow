@@ -176,7 +176,7 @@ export function checkPath(role: StudioRole, segments: readonly string[], feature
 
   // Per-video pages under the Videos tab have their own capability
   if (item.id === 'content' && tab.id === 'videos' && action) {
-    const needed: StudioCapability | undefined = action === 'edit' ? 'video.edit' : action === 'analytics' ? 'analytics.view' : undefined;
+    const needed: StudioCapability | undefined = (action === 'edit' || action === 'titles') ? 'video.edit' : action === 'analytics' ? 'analytics.view' : undefined;
     if (!needed || segments.length !== 4) return { status: 'unknown' };
     if (!can(role, needed)) return { status: 'forbidden' };
   }

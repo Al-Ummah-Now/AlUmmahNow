@@ -1,3 +1,7 @@
+import {
+	studioExportFileKey, studioExportLogoKey, studioExportSpecKey, studioExportSpecSchema,
+	studioTitleDirection, studioTitleLines, studioTitleSide, studioOriginalKey, studioSourceKey, type StudioRenderJob, type StudioSourceChoice,
+} from '@al-ummah/shared-types';
 /**
  * One FFmpeg container per video (Durable Object named by the video id), so a
  * redelivered or retried queue message reaches the instance that already has
@@ -7,6 +11,7 @@
  */
 import { Container, type OutboundHandlerContext } from '@cloudflare/containers';
 import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioTrackJobMessage, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts } from '@al-ummah/shared-types';
+import { parseRange } from './originals';
 import { handleSourceRequest } from './source-handler';
 import { THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, thumbnailChoicesBackfillRev, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
 import type { TranscodeStartFailure, TranscoderJobView } from '@al-ummah/shared-types';
@@ -16,6 +21,7 @@ import { reportAudioPackage, reportAudioProbe, reportAudioTrack, reportCaptionAu
 import { answerUpload } from './uploads';
 import { packageKeyAllowed, serveAudioUpload } from './audio';
 import { LEASE_MS, slotsOf } from './slot-state';
+import { studioRenderDecision } from './studio-render';
 
 /** Source URL that answered, per video (isolate memory; a miss just re-probes). */
 const chosenSource = new Map<string, string>();
@@ -60,9 +66,44 @@ export class Transcoder extends Container<Env> {
 		 * GET http://source.internal/src (Range passed through) → the first source that
 		 * answers: Bunny's original, else its highest MP4 fallback (remembered per job).
 		 */
-		async source(req: Request, env: Env, ctx: OutboundHandlerContext<{ videoId: string }>): Promise<Response> {
-			return handleSourceRequest(req, env, ctx.params.videoId, { chosenSource });
+		async source(req: Request, env: Env, ctx: OutboundHandlerContext<{ videoId: string; edit?: StudioSourceChoice }>): Promise<Response> {
+			const { videoId, edit } = ctx.params;
+			if (!edit) return handleSourceRequest(req, env, videoId, { chosenSource });
+			if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('method', { status: 405 });
+			const key = studioSourceKey(videoId, edit);
+			const object = await env.MEDIA_PRIVATE.head(key);
+			if (!object) return new Response('source_missing', { status: 404 });
+			const rangeHeader = req.headers.get('range');
+			const range = parseRange(rangeHeader, object.size);
+			if (!range) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${object.size}` } });
+			const length = range.end - range.start + 1;
+			const headers = new Headers({ 'content-type': 'application/octet-stream', 'content-length': String(length), 'x-media-source': 'studio' });
+			if (rangeHeader) headers.set('content-range', `bytes ${range.start}-${range.end}/${object.size}`);
+			const status = rangeHeader ? 206 : 200;
+			if (req.method === 'HEAD') return new Response(null, { status, headers });
+			const content = await env.MEDIA_PRIVATE.get(key, { range: { offset: range.start, length } });
+			return content ? new Response(content.body, { status, headers }) : new Response('source_missing', { status: 404 });
 		},
+
+		/** Private output and logo for exactly one Studio revision. */
+		async studio(req: Request, env: Env, ctx: OutboundHandlerContext<{ input: string; output: string; original: string }>): Promise<Response> {
+			const path = new URL(req.url).pathname;
+			if (req.method === 'GET' && path === '/logo') {
+				const logo = await env.MEDIA_PRIVATE.get(ctx.params.input);
+				return logo ? new Response(logo.body, { headers: { 'content-length': String(logo.size) } }) : new Response('missing', { status: 404 });
+			}
+			if (req.method === 'PUT' && path === '/original') {
+				if (await env.MEDIA_PRIVATE.head(ctx.params.original)) {
+					await req.body?.cancel();
+					return new Response(null, { status: 200 });
+				}
+				return answerUpload(env.MEDIA_PRIVATE, ctx.params.original, req);
+			}
+
+			if (req.method === 'PUT' && path === '/video.mp4') return answerUpload(env.MEDIA_PRIVATE, ctx.params.output, req);
+			return new Response('outside the export', { status: 403 });
+		},
+
 		/** PUT http://media.internal/<key> → R2, only under this job's prefix */
 		async media(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {
 			const key = decodeURIComponent(new URL(req.url).pathname.slice(1));
@@ -212,7 +253,7 @@ export class Transcoder extends Container<Env> {
 		const t0 = Date.now();
 		const cold = !this.ctx.container?.running;
 		await this.setOutboundByHosts({
-			'source.internal': { method: 'source', params: { videoId: job.videoId } },
+			'source.internal': { method: 'source', params: { videoId: job.videoId, ...(job.studioSource ? { edit: job.studioSource } : {}) } },
 			'media.internal': { method: 'media', params: { prefix: job.prefix } },
 			'control.internal': { method: 'control', params: { videoId: job.videoId, jobId: job.jobId } },
 			...(job.reviewPrefix ? { 'review.internal': { method: 'review', params: { prefix: job.reviewPrefix } } } : {}),
@@ -607,6 +648,61 @@ export class Transcoder extends Container<Env> {
 		if (!result.ok) log.error('[Transcoder] Self-test: the container did not start', { ...result, detail });
 		await this.ctx.storage.put('selftest', result);
 		return result;
+	}
+
+	private studioRenderStep?: Promise<'running' | 'ready' | 'failed'>;
+
+	/** One container per Studio render run. Coalesce duplicate queue deliveries. */
+	async renderStudioExport(job: StudioRenderJob): Promise<'running' | 'ready' | 'failed'> {
+		this.studioRenderStep ??= this.pollStudioExport(job).finally(() => { this.studioRenderStep = undefined; });
+		return this.studioRenderStep;
+	}
+
+	private async pollStudioExport({ videoId, exportId, runId }: StudioRenderJob): Promise<'running' | 'ready' | 'failed'> {
+		const output = studioExportFileKey(videoId, exportId);
+		if (await this.env.MEDIA_PRIVATE.head(output)) return 'ready';
+		const object = await this.env.MEDIA_PRIVATE.get(studioExportSpecKey(videoId, exportId));
+		if (!object) return 'failed';
+		const spec = studioExportSpecSchema.parse(await object.json());
+		if (spec.runId !== runId) return 'ready';
+		await this.startAndWaitForPorts();
+		const status = await this.containerFetch('http://container/studio-export');
+		if (!status.ok) throw new Error('Could not read the Studio render state');
+		const state = await status.json() as { status: string };
+		const counterKey = 'studioRenderStarts';
+		const starts = await this.ctx.storage.get<number>(counterKey) ?? 0;
+		const decision = studioRenderDecision(state.status, starts);
+		if (decision === 'running') return 'running';
+		if (decision === 'ready' && await this.env.MEDIA_PRIVATE.head(output)) {
+			await this.stop().catch(() => undefined);
+			return 'ready';
+		}
+		if (decision !== 'start') {
+			await this.destroy().catch(() => undefined);
+			return decision === 'failed' ? 'failed' : 'running';
+		}
+		const titles = spec.titles.map((title) => {
+			const lines = studioTitleLines(title.text).map(([locale, text]) => ({ locale, text, direction: studioTitleDirection(text) }));
+			const direction = lines[0]?.direction ?? 'ltr';
+			const side = studioTitleSide(title.style.position === 'center' ? 'center' : spec.decor.side, direction);
+			return { ...title, lines, placement: { side, direction } };
+		});
+		const original = studioOriginalKey(videoId);
+		const originalKept = await this.env.MEDIA_PRIVATE.head(original);
+		await this.setOutboundByHosts({
+			'source.internal': { method: 'source', params: { videoId, ...(originalKept ? { edit: 'original' as const } : {}) } },
+			'studio.internal': { method: 'studio', params: { input: studioExportLogoKey(videoId, exportId), output, original } },
+		});
+
+		// Durable storage survives a container stop and queue resends. Polling a live render spends no start.
+		await this.ctx.storage.put(counterKey, starts + 1);
+		const res = await this.containerFetch('http://container/studio-export', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ exportId, keepOriginal: !originalKept, spec: { ...spec, titles } }),
+		});
+		if (!res.ok) throw new Error('Could not start the Studio render');
+		return 'running';
 	}
 
 	/**

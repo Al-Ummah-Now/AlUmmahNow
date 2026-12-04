@@ -1,3 +1,5 @@
+import { studioRenderJobSchema, studioSourceChoice } from '@al-ummah/shared-types';
+import { handleStudioRender } from './studio-render';
 /**
  * al-ummah-now-media[-env]: R2 video delivery beside Bunny (epic #687,
  * docs/media-delivery/R2-DELIVERY-PLAN.md).
@@ -39,6 +41,7 @@ function isJob(body: unknown): body is TranscodeJobMessage {
 		typeof b.jobId === 'string' &&
 		(b.access === 'pub' || b.access === 'priv') &&
 		(b.prebuilt === undefined || isPrebuiltRef(b.prebuilt)) &&
+		(b.studioSource === undefined || studioSourceChoice.safeParse(b.studioSource).success) &&
 		(b.sha256 === undefined || (typeof b.sha256 === 'string' && SOURCE_SHA256.test(b.sha256)))
 	);
 }
@@ -291,7 +294,7 @@ export default {
 		return withNoIndex(await handleFetch(request, env, ctx));
 	},
 
-	async queue(batch: MessageBatch<unknown>, env: Env): Promise<void> {
+	async queue(batch: MessageBatch<unknown>, env: Env, ctx: ExecutionContext): Promise<void> {
 		for (const msg of batch.messages) {
 			if (isAudioTrackJobMessage(msg.body) || isAudioPackageJobMessage(msg.body) || isAudioProbeJobMessage(msg.body)) {
 				await handleAudioJob(msg as Message<AudioTrackJobMessage | AudioPackageJobMessage | AudioProbeJobMessage>, env);
@@ -311,6 +314,10 @@ export default {
 			}
 			if (isMp4JobMessage(msg.body)) {
 				await handleMp4Job(msg as Message<Mp4JobMessage>, env);
+				continue;
+			}
+			if (studioRenderJobSchema.safeParse(msg.body).success) {
+				await handleStudioRender(msg as Message<import('@al-ummah/shared-types').StudioRenderJob>, env, ctx);
 				continue;
 			}
 			if (!isJob(msg.body)) {
