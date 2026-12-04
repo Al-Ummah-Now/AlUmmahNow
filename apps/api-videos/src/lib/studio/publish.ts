@@ -12,6 +12,7 @@ import { checkDraftAllowed } from '../studioLimits';
 import { createUploadRecord } from '../upload/uploadRecord';
 import { markUploadComplete } from '../uploads/lifecycle';
 import { uploadSessionLimitMiddleware } from '../../middleware/upload-limits';
+import { logger } from '../logger';
 import { StudioProjectError } from './projects';
 
 export type StudioPublishMode = 'draft' | 'replace' | 'revert';
@@ -161,9 +162,14 @@ export async function publishStudioDraft(
 		return refused instanceof Response ? refused : c.res;
 	} finally {
 		if (!completed) {
-			await bucket.put(claimKey, JSON.stringify({ completed: false, sessionCharged: chargedBefore, expiresAt: 0 } satisfies DraftClaim), {
-				onlyIf: { etagMatches: claimEtag }, httpMetadata: privateJson,
-			});
+			try {
+				// The gate refunds a failed new admission. A previously paid recovery keeps its charge.
+				await bucket.put(claimKey, JSON.stringify({ completed: false, sessionCharged: chargedBefore, expiresAt: 0 } satisfies DraftClaim), {
+					onlyIf: { etagMatches: claimEtag }, httpMetadata: privateJson,
+				});
+			} catch (error) {
+				logger.warn('[Studio publish] Could not release draft claim', { videoId: source.id, exportId, error });
+			}
 		}
 	}
 }

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import { Hono, type Next } from 'hono';
 import {
 	applyTitleEdit, originalPartKey, STUDIO_EXPORT_MAX_DURATION_MS, studioExportFailureKey, studioExportFileKey,
-	studioExportPrefix, studioOriginalKey, studioEdlSchema,
+	studioExportPrefix, studioExportSpecKey, studioOriginalKey, studioEdlSchema,
 	type StudioRenderJob, type StudioTitle, type VideoObject,
 } from '@al-ummah/shared-types';
 import {
@@ -19,7 +19,7 @@ import { buildApp } from './helpers';
 
 class Bucket {
 	private seq = 0;
-	private values = new Map<string, { etag: string; body: string }>();
+	private values = new Map<string, { etag: string; body: string; uploaded: Date }>();
 	head = (key: string) => this.get(key);
 	async get(key: string) {
 		const value = this.values.get(key);
@@ -29,7 +29,7 @@ class Bucket {
 		const old = this.values.get(key);
 		if (options?.onlyIf?.etagMatches && old?.etag !== options.onlyIf.etagMatches) return null;
 		if (old && options?.onlyIf?.etagDoesNotMatch === '*') return null;
-		const next = { etag: String(++this.seq), body };
+		const next = { etag: String(++this.seq), body, uploaded: new Date() };
 		this.values.set(key, next);
 		return next;
 	}
@@ -71,6 +71,34 @@ test('a forged source path cannot be saved even when its duration and resolution
 	const base = await readStudioProject(bucket, video);
 	base.project.sources[0].path = 'aun:video:another-channel';
 	await assert.rejects(() => saveStudioProject(bucket, video, null, base.project), /unsupported_project/);
+});
+
+test('a stranded render claim can be requeued once after 15 minutes', async () => {
+	const store = new Bucket();
+	const bucket = store as unknown as R2Bucket;
+	const { project } = await readStudioProject(bucket, video);
+	const { revision } = await saveStudioProject(bucket, video, null, project);
+	const jobs: StudioRenderJob[] = [];
+	const queue = { async send(job: StudioRenderJob) { jobs.push(job); } };
+	await queueStudioExport(bucket, queue, video, 'owner', revision);
+	assert.equal(jobs.length, 1);
+	const spec = await store.head(studioExportSpecKey(video.id, revision));
+	assert.ok(spec);
+	spec.uploaded.setTime(Date.now() - 14 * 60 * 1000);
+	assert.equal((await queueStudioExport(bucket, queue, video, 'owner', revision)).status, 'queued');
+	assert.equal(jobs.length, 1);
+	spec.uploaded.setTime(Date.now() - 16 * 60 * 1000);
+	await Promise.all([1, 2].map(() => queueStudioExport(bucket, queue, video, 'owner', revision)));
+	assert.equal(jobs.length, 2);
+	assert.notEqual(jobs[0].runId, jobs[1].runId);
+	await queueStudioExport(bucket, queue, video, 'owner', revision);
+	assert.equal(jobs.length, 2);
+	const reclaimed = await store.head(studioExportSpecKey(video.id, revision));
+	assert.ok(reclaimed);
+	reclaimed.uploaded.setTime(Date.now() - 16 * 60 * 1000);
+	await store.put(studioExportFileKey(video.id, revision), 'mp4');
+	assert.equal((await queueStudioExport(bucket, queue, video, 'owner', revision)).status, 'ready');
+	assert.equal(jobs.length, 2);
 });
 
 test('oversized edit settings return 422 at both save and export', async () => {
@@ -178,10 +206,33 @@ test('an incomplete original or failed completion refunds the session and retrie
 	assert.equal(await h.env.videos.head(h.exportId), null);
 	assert.equal((await h.publish()).status, 503);
 	assert.equal(h.counts.sessions, 0);
+	const key = `${studioExportPrefix(video.id, h.exportId)}publish-draft.json`;
+	assert.deepEqual(await (await h.env.MEDIA_PRIVATE.get(key))!.json(), { completed: false, sessionCharged: false, expiresAt: 0 });
 	const retried = await h.publish();
 	assert.equal(retried.status, 200);
 	assert.equal((await retried.json()).data.reused, undefined);
 	assert.deepEqual(h.counts, { sessions: 1, draftChecks: 3, completions: 2 });
+});
+
+test('claim cleanup failure preserves the draft handoff error and refund', async () => {
+	const h = await draftHarness({ async markUploadComplete() { return false; } });
+	const store = h.env.MEDIA_PRIVATE;
+	const put = store.put.bind(store);
+	let cleanupAttempts = 0;
+	mock.method(store, 'put', async (...args: Parameters<Bucket['put']>) => {
+		const [key, body] = args;
+		if (key.endsWith('publish-draft.json') && JSON.parse(body).expiresAt === 0) {
+			assert.equal(JSON.parse(body).sessionCharged, false);
+			cleanupAttempts++;
+			throw new Error('R2 cleanup unavailable');
+		}
+		return put(...args);
+	});
+	const response = await h.publish();
+	assert.equal(response.status, 503);
+	assert.deepEqual(await response.json(), { error: 'publication_retry' });
+	assert.equal(h.counts.sessions, 0);
+	assert.equal(cleanupAttempts, 1);
 });
 
 test('a paid draft claim can finish after interruption without charging another session', async () => {

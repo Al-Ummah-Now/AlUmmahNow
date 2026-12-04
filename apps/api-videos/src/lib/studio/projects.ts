@@ -11,6 +11,7 @@ type StoredProject = ProjectState & { revision: string };
 const projectKey = (videoId: string) => `studio-edits/${videoId}/project.json`;
 const json = { httpMetadata: { contentType: 'application/json', cacheControl: 'private, no-store' } };
 const MAX_DRAFT_BYTES = 100 * 1024;
+const EXPORT_CLAIM_MS = 15 * 60 * 1000;
 
 export class StudioProjectError extends Error {
 	constructor(readonly status: 400 | 404 | 409 | 422 | 503, readonly code: string) {
@@ -99,7 +100,8 @@ export async function queueStudioExport(bucket: R2Bucket, queue: Pick<Queue<Stud
 	if (existing) {
 		const prior = studioExportSpecSchema.safeParse(await existing.json());
 		if (!prior.success) throw new StudioProjectError(422, 'unsupported_project');
-		if (!await bucket.head(studioExportFailureKey(video.id, revision, prior.data.runId))) return queued;
+		const claimIsFresh = Date.now() - existing.uploaded.getTime() < EXPORT_CLAIM_MS;
+		if (claimIsFresh && !await bucket.head(studioExportFailureKey(video.id, revision, prior.data.runId))) return queued;
 		spec = { ...prior.data, runId };
 	} else {
 		ensureTitleProject(current.project, current.project);
