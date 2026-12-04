@@ -1,4 +1,4 @@
-import { studioClipDuration, studioEdlSchema, type StudioClip, type StudioEdl } from './studio-edl';
+import { studioClipDuration, studioEdlSchema, type StudioClip, type StudioEdl } from './studio-edl.ts';
 
 type Track = StudioEdl['tracks'][number];
 type NewClip = Omit<StudioClip, 'timelineStartMs'> & { timelineStartMs?: number };
