@@ -114,9 +114,28 @@ async function agentSignIn(page: Page, user: WebUser): Promise<{ access_token: s
 
   // The loopback listener: the browser's request to 127.0.0.1 carries the code; nothing listens there
   let callback: URL | null = null;
-  await page.route('http://127.0.0.1:53682/**', async (route) => {
+  // Any loopback port: Auth sends the browser to the redirect it was given
+  await page.route(/^http:\/\/127\.0\.0\.1(:\d+)?\//, async (route) => {
     callback = new URL(route.request().url());
     await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Done</title><p>Done</p>' });
+  });
+  // Where the browser went (origin and path only: no codes or tokens), for a failure message
+  const hops: string[] = [];
+  const where = (u: string) => {
+    try {
+      const x = new URL(u, target().auth);
+      return `${x.origin}${x.pathname}`;
+    } catch {
+      return '?';
+    }
+  };
+  page.on('response', (r) => {
+    if (!r.request().isNavigationRequest() || r.frame() !== page.mainFrame()) return;
+    const loc = r.headers()['location'];
+    hops.push(`${r.request().method()} ${where(r.url())} ${r.status()}${loc ? ` -> ${where(loc)}` : ''}`);
+  });
+  page.on('requestfailed', (r) => {
+    if (r.isNavigationRequest()) hops.push(`failed ${where(r.url())}: ${r.failure()?.errorText ?? ''}`);
   });
   await page.goto(url.toString());
   // The browser is signed in already (sign-up); Auth may still ask for the password
@@ -128,7 +147,9 @@ async function agentSignIn(page: Page, user: WebUser): Promise<{ access_token: s
     await expect(consent, 'the consent screen').toBeVisible({ timeout: 45_000 });
   }
   await consent.click();
-  await expect.poll(() => callback, { message: 'the code reaches the loopback redirect', timeout: 45_000 }).not.toBeNull();
+  await expect
+    .poll(() => callback, { message: `the code reaches the loopback redirect; the browser went: ${hops.join(' | ')}`, timeout: 45_000 })
+    .not.toBeNull();
   const back = callback as unknown as URL;
   expect(back.searchParams.get('error'), `the sign-in was refused: ${back.searchParams.get('error_description') ?? ''}`).toBeNull();
   expect(back.searchParams.get('state'), 'state comes back unchanged').toBe(state);
