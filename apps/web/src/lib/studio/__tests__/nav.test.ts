@@ -9,9 +9,9 @@ describe('navigation per role', () => {
   it.each<[StudioRole, string[]]>([
     ['owner', ['dashboard', 'content', 'analytics', 'comments', 'playlists', 'customisation', 'settings']],
     ['admin', ['dashboard', 'content', 'analytics', 'comments', 'playlists', 'customisation', 'settings']],
-    ['editor', ['dashboard', 'content', 'playlists']],
+    ['editor', ['dashboard', 'content', 'playlists', 'settings']],
     // A moderator reviews Comments and reaches Content → Live (live.moderate)
-    ['moderator', ['dashboard', 'content', 'comments']],
+    ['moderator', ['dashboard', 'content', 'comments', 'settings']],
   ])('%s sees exactly its items', (role, expected) => {
     expect(ids(role)).toEqual(expected);
   });
@@ -31,8 +31,10 @@ describe('navigation per role', () => {
   });
 
   it('shows the Permissions tab to roles that can see members', () => {
-    expect(tabs('owner', 'settings')).toEqual(['general', 'permissions']);
+    expect(tabs('owner', 'settings')).toEqual(['general', 'permissions', 'brand']);
     expect(checkPath('owner', ['settings', 'permissions'])).toEqual({ status: 'ok' });
+    expect(tabs('editor', 'settings')).toEqual(['brand']);
+    expect(checkPath('moderator', ['settings', 'brand'])).toEqual({ status: 'ok' });
   });
 
   it('opens Content on the first tab the role can use', () => {
@@ -100,7 +102,7 @@ describe('Live off for the channel (GET /api/me/features)', () => {
   it('has no Live tab, and a moderator (Live was its only Content tab) has no Content', () => {
     expect(visibleTabs('owner', content).map((tab) => tab.id)).toEqual(['videos', 'posts']);
     // Comments is the moderator's own page (#771), not a Content tab
-    expect(visibleNav('moderator').map((item) => item.id)).toEqual(['dashboard', 'comments']);
+    expect(visibleNav('moderator').map((item) => item.id)).toEqual(['dashboard', 'comments', 'settings']);
   });
 
   it('answers not found for Live and a Go live page; a role without access is still "no access"', () => {

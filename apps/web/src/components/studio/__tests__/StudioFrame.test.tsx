@@ -110,7 +110,8 @@ describe('StudioFrame', () => {
 
   it('removes what a role can\'t reach', () => {
     frame('editor');
-    expect(rail().getAllByRole('link').map((a) => a.textContent)).toEqual(['Dashboard', 'Content', 'Playlists']);
+    expect(rail().getAllByRole('link').map((a) => a.textContent)).toEqual(['Dashboard', 'Content', 'Playlists', 'Settings']);
+    expect(screen.getByTestId('studio-nav-settings')).toHaveAttribute('href', '/en/studio/c1/settings/brand');
     expect(screen.queryByTestId('studio-tab-live')).toBeNull();
   });
 

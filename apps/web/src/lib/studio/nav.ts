@@ -94,10 +94,11 @@ export const STUDIO_NAV: readonly StudioNavItem[] = [
   { id: 'site', requires: ['channel.edit'], feature: 'site' },
   {
     id: 'settings',
-    requires: ['channel.view_private'],
+    requires: [],
     tabs: [
       { id: 'general', requires: ['channel.view_private'] },
       { id: 'permissions', requires: ['members.view'] },
+      { id: 'brand', requires: [] },
     ],
   },
 ];

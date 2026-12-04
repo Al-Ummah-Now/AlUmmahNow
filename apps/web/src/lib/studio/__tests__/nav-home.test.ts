@@ -13,7 +13,7 @@ describe('a role with none of the Dashboard sections', () => {
   const poster = 'poster' as never;
 
   it('has no Dashboard item, and Studio opens its first section (Content)', () => {
-    expect(visibleNav(poster).map((item) => item.id)).toEqual(['content']);
+    expect(visibleNav(poster).map((item) => item.id)).toEqual(['content', 'settings']);
     expect(studioHomePath(poster)).toBe('content/posts');
     expect(checkPath(poster, ['dashboard']).status).toBe('forbidden');
   });
