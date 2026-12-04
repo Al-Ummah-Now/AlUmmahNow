@@ -48,7 +48,7 @@ async function withProject(
 export class StudioProjectGet extends AuthenticatedRoute {
 	schema = addAuthToSchema({
 		tags: ['Studio'], summary: 'Load a video editing project',
-		request: { params: ID }, responses: { '200': response(state), '403': errorResponse, '422': errorResponse },
+		request: { params: ID }, responses: { '200': response(state), '403': errorResponse, '404': errorResponse, '422': errorResponse, '503': errorResponse },
 	}, 'required');
 
 	async handle(c: AppContext) {
@@ -62,7 +62,7 @@ export class StudioProjectPut extends AuthenticatedRoute {
 	schema = addAuthToSchema({
 		tags: ['Studio'], summary: 'Save a Core EDL v1 project against its last revision',
 		request: { params: ID, body: bodyJson(state) },
-		responses: { '200': response(state), '403': errorResponse, '409': errorResponse, '422': errorResponse },
+		responses: { '200': response(state), '403': errorResponse, '404': errorResponse, '409': errorResponse, '422': errorResponse, '503': errorResponse },
 	}, 'required');
 
 	async handle(c: AppContext) {
@@ -76,7 +76,7 @@ export class StudioExportCreate extends AuthenticatedRoute {
 	schema = addAuthToSchema({
 		tags: ['Studio'], summary: 'Queue an MP4 render of a saved project revision',
 		request: { params: ID, body: bodyJson(z.object({ revision: z.uuid() })) },
-		responses: { '200': response(out), '403': errorResponse, '409': errorResponse, '503': errorResponse },
+		responses: { '200': response(out), '403': errorResponse, '404': errorResponse, '409': errorResponse, '422': errorResponse, '503': errorResponse },
 	}, 'required');
 
 	async handle(c: AppContext) {
@@ -130,7 +130,7 @@ export class StudioPublicationGet extends AuthenticatedRoute {
 	schema = addAuthToSchema({
 		tags: ['Studio'], summary: 'Read the processing state of a published edit',
 		request: { params: EXPORT, query: z.object({ mode }) },
-		responses: { '200': response(publication), '404': errorResponse },
+		responses: { '200': response(publication), '403': errorResponse, '404': errorResponse, '503': errorResponse },
 	}, 'required');
 
 	async handle(c: AppContext) {
@@ -147,7 +147,10 @@ export class StudioPublicationCreate extends AuthenticatedRoute {
 	schema = addAuthToSchema({
 		tags: ['Studio'], summary: 'Process an edited video as a replacement, a new draft or a restore',
 		request: { params: EXPORT, body: bodyJson(z.object({ mode })) },
-		responses: { '200': response(publication), '402': errorResponse, '403': errorResponse, '409': errorResponse, '503': errorResponse },
+		responses: {
+			'200': response(publication), '402': errorResponse, '403': errorResponse, '404': errorResponse,
+			'409': errorResponse, '422': errorResponse, '503': errorResponse,
+		},
 	}, 'required');
 
 	async handle(c: AppContext) {

@@ -1,6 +1,6 @@
 import {
-	makeStudioProject, studioEdlSchema, studioExportFailureKey, studioExportFileKey, studioExportLogoKey, studioExportSpecKey,
-	STUDIO_EXPORT_MAX_DURATION_MS, STUDIO_EXPORT_MAX_FPS, studioExportSpecSchema, visibleStudioTitles,
+	makeStudioProject, studioEdlSchema, studioExportFailureKey, studioExportFileKey, studioExportHeartbeatKey, studioExportLogoKey, studioExportSpecKey,
+	STUDIO_EXPORT_HEARTBEAT_MS, STUDIO_EXPORT_MAX_DURATION_MS, STUDIO_EXPORT_MAX_FPS, studioExportSpecSchema, visibleStudioTitles,
 	type StudioEdl, type StudioExportSpec, type StudioRenderJob, type VideoObject,
 } from '@al-ummah/shared-types';
 import type { MediaVideo } from '../media/r2-delivery';
@@ -11,6 +11,7 @@ type StoredProject = ProjectState & { revision: string };
 const projectKey = (videoId: string) => `studio-edits/${videoId}/project.json`;
 const json = { httpMetadata: { contentType: 'application/json', cacheControl: 'private, no-store' } };
 const MAX_DRAFT_BYTES = 100 * 1024;
+const EXPORT_CLAIM_MS = 15 * 60 * 1000;
 
 export class StudioProjectError extends Error {
 	constructor(readonly status: 400 | 404 | 409 | 422 | 503, readonly code: string) {
@@ -99,8 +100,15 @@ export async function queueStudioExport(bucket: R2Bucket, queue: Pick<Queue<Stud
 	if (existing) {
 		const prior = studioExportSpecSchema.safeParse(await existing.json());
 		if (!prior.success) throw new StudioProjectError(422, 'unsupported_project');
-		if (!await bucket.head(studioExportFailureKey(video.id, revision, prior.data.runId))) return queued;
-		spec = { ...prior.data, runId };
+		const [failure, heartbeat] = await Promise.all([
+			bucket.head(studioExportFailureKey(video.id, revision, prior.data.runId)),
+			bucket.head(studioExportHeartbeatKey(video.id, revision, prior.data.runId)),
+		]);
+		const now = Date.now();
+		const claimIsFresh = now - existing.uploaded.getTime() < EXPORT_CLAIM_MS;
+		const runIsLive = heartbeat && now - heartbeat.uploaded.getTime() < STUDIO_EXPORT_HEARTBEAT_MS;
+		if (!failure && (claimIsFresh || runIsLive)) return queued;
+		spec = { ...prior.data, runId, supersedes: [...(prior.data.supersedes ?? []), prior.data.runId ?? null] };
 	} else {
 		ensureTitleProject(current.project, current.project);
 		const kit = await readBrandKit(bucket, ownerId) ?? DEFAULT_BRAND_KIT;

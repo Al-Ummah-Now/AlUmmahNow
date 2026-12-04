@@ -128,6 +128,11 @@ export function confirmYoutubeImportItem(c: Context): void {
   c.set(YOUTUBE_IMPORT_CONFIRMED as never, true as never);
 }
 
+/** Keep the session charged when a failed Studio draft still has a durable paid claim. */
+export function keepStudioDraftSession(c: Context): void {
+  c.set('keepStudioDraftSession' as never, true as never);
+}
+
 /** How many `reused: true` entries a JSON answer carries (single or batch initiate). */
 export function countReused(value: unknown, depth = 0): number {
   if (!value || typeof value !== 'object' || depth > 4) return 0;
@@ -373,7 +378,9 @@ function creatorUploadMiddleware(options: GateOptions) {
       throw error;
     } finally {
       if (result.leaseId) await releaseRateLimit(db, subject, options.operation, result.leaseId);
-      if (refund > 0) await refundRateLimit(db, subject, options.operation, refund);
+      if (refund > 0 && !c.get('keepStudioDraftSession' as never)) {
+        await refundRateLimit(db, subject, options.operation, refund);
+      }
     }
   };
 }

@@ -21,14 +21,21 @@ async function paintTitle(run, spec, title, dir, index, logo) {
 	const minimal = !centered && decor.template === 'minimal';
 	const box = !!style.background && !minimal;
 	const fontPx = style.sizePt * 96 / 72 * height / 720;
-	const pad = box ? fontPx * 0.45 : 0;
+	const padY = box ? fontPx * 0.45 : 0;
+	const padX = Math.min(padY, width * 0.075);
 	const gap = fontPx * 0.15;
-	const logoGap = fontPx * 0.4;
-	const stripe = !centered && box && decor.template === 'bar' ? Math.max(2, fontPx * 0.3, width * 0.012) : 0;
+	const logoGap = Math.min(fontPx * 0.4, width * 0.05);
+	const stripe = !centered && box && decor.template === 'bar'
+		? Math.min(width * 0.08, Math.max(2, fontPx * 0.3, width * 0.012)) : 0;
 	const logoAspect = logo && !centered ? Math.min(logo.width / logo.height, 2.5) : 0;
+	const logoLimit = width * 0.2;
+	const margin = width * 0.05;
+	const blockLimit = width - margin * 2;
 	const estimatedHeight = fontPx * (1.25 + Math.max(0, lines.length - 1) * 0.72 * 1.25);
-	const reserve = logoAspect ? estimatedHeight * logoAspect + logoGap : 0;
-	const maxWidth = Math.floor(Math.max(fontPx * 2, width * (centered ? 0.90 : 0.62) - pad * 2 - stripe - reserve));
+	const reserve = logoAspect ? Math.min(estimatedHeight * logoAspect, logoLimit) + logoGap : 0;
+	const preferred = width * (centered ? 0.90 : 0.62) - padX * 2 - stripe - reserve;
+	const textLimit = blockLimit - padX * 2 - stripe - (logoAspect ? logoLimit + logoGap : 0);
+	const maxWidth = Math.max(1, Math.floor(Math.min(textLimit, Math.max(fontPx * 2, preferred))));
 	const rendered = [];
 	for (const [i, line] of lines.entries()) {
 		if (!/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(line.locale) || line.locale.length > 35 || line.text.includes('\0')) {
@@ -42,33 +49,44 @@ async function paintTitle(run, spec, title, dir, index, logo) {
 			`--font=Noto Sans Arabic ${i === 0 ? 'Bold ' : ''}${Math.max(1, px(fontPx * (i === 0 ? 1 : 0.72)))}`,
 			`--language=${line.locale}`, ...(line.direction === 'rtl' ? ['--rtl'] : []),
 			`--text=${line.text}`, `--output=${raw}`]);
-		await run('magick', [raw, '-trim', '+repage', `PNG32:${cropped}`]);
+		await run('magick', [raw, '-trim', '+repage', '-resize', `${maxWidth}x>`, `PNG32:${cropped}`]);
 		rendered.push({ file: cropped, ...await pngSize(cropped) });
 	}
 	const textWidth = Math.max(...rendered.map((line) => line.width));
 	const textHeight = rendered.reduce((total, line) => total + line.height, 0) + gap * (rendered.length - 1);
-	const logoWidth = logoAspect * textHeight;
-	const contentWidth = stripe + pad * 2 + textWidth + (logoWidth ? logoWidth + logoGap : 0);
-	const blockWidth = stripe ? Math.max(width * 0.45, contentWidth) : contentWidth;
-	const blockHeight = textHeight + pad * 2;
-	const x = Math.max(0, placement.side === 'center' ? (width - blockWidth) / 2 : placement.side === 'left' ? width * 0.05 : width * 0.95 - blockWidth);
-	const y = Math.max(0, centered ? (height - blockHeight) / 2 : style.position === 'top' ? height * 0.08 : height * 0.92 - blockHeight);
+	const logoWidth = Math.min(logoLimit, logoAspect * textHeight);
+	const contentWidth = stripe + padX * 2 + textWidth + (logoWidth ? logoWidth + logoGap : 0);
+	const scale = Math.min(1, height * 0.84 / (textHeight + padY * 2));
+	const blockWidth = Math.min(blockLimit, stripe ? Math.max(width * 0.45, contentWidth * scale) : contentWidth * scale);
+	const blockHeight = (textHeight + padY * 2) * scale;
+	const anchoredX = placement.side === 'center' ? (width - blockWidth) / 2 : placement.side === 'left' ? margin : width - margin - blockWidth;
+	const x = Math.min(Math.max(0, anchoredX), width - blockWidth);
+	const anchoredY = centered ? (height - blockHeight) / 2 : style.position === 'top' ? height * 0.08 : height * 0.92 - blockHeight;
+	const y = Math.min(Math.max(0, anchoredY), height - blockHeight);
 	const rtl = placement.direction === 'rtl';
 	const inward = (start, w) => rtl ? x + blockWidth - start - w : x + start;
 	const args = ['-size', frameSize(width, height), 'xc:none'];
 	if (box) args.push('-fill', style.background, '-draw', rect(x, y, blockWidth, blockHeight));
-	if (stripe) args.push('-fill', decor.accent, '-draw', rect(inward(0, stripe), y, stripe, blockHeight));
-	if (minimal) args.push('-fill', decor.accent, '-draw', rect(x, y + blockHeight + fontPx * 0.12, Math.max(textWidth, fontPx), Math.max(2, fontPx * 0.08)));
+	if (stripe) args.push('-fill', decor.accent, '-draw', rect(inward(0, stripe * scale), y, stripe * scale, blockHeight));
+	if (minimal) args.push('-fill', decor.accent, '-draw', rect(
+		x, y + blockHeight + fontPx * scale * 0.12, Math.min(blockWidth, Math.max(textWidth, fontPx) * scale), Math.max(2, fontPx * scale * 0.08),
+	));
 	if (logoWidth && logo) {
-		const rounded = frameSize(Math.max(1, px(logoWidth)), Math.max(1, px(textHeight)));
-		args.push('(', logo.file, '-resize', rounded, ')', '-geometry', offset(inward(stripe + pad, logoWidth), y + pad), '-compose', 'Over', '-composite');
+		const rounded = frameSize(Math.max(1, px(logoWidth * scale)), Math.max(1, px(logoWidth * scale / logoAspect)));
+		args.push('(', logo.file, '-resize', rounded, ')', '-geometry', offset(inward((stripe + padX) * scale, logoWidth * scale), y + padY * scale), '-compose', 'Over', '-composite');
 	}
-	const start = stripe + pad + (logoWidth ? logoWidth + logoGap : 0);
-	let top = y + pad;
+	const start = (stripe + padX + (logoWidth ? logoWidth + logoGap : 0)) * scale;
+	let top = y + padY * scale;
 	for (const line of rendered) {
-		const left = centered || (placement.side === 'center' && !box) ? x + (blockWidth - line.width) / 2 : inward(start, line.width);
-		args.push(...over(line.file, left, top));
-		top += line.height + gap;
+		const lineWidth = line.width * scale;
+		const left = centered || (placement.side === 'center' && !box) ? x + (blockWidth - lineWidth) / 2 : inward(start, lineWidth);
+		if (scale < 1) {
+			const size = frameSize(Math.max(1, px(lineWidth)), Math.max(1, px(line.height * scale)));
+			args.push('(', line.file, '-resize', size, ')', '-geometry', offset(left, top), '-compose', 'Over', '-composite');
+		} else {
+			args.push(...over(line.file, left, top));
+		}
+		top += (line.height + gap) * scale;
 	}
 	const file = join(dir, `overlay-${index}.png`);
 	await run('magick', [...args, `PNG32:${file}`]);

@@ -5,6 +5,7 @@ const recordId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 export const STUDIO_EXPORT_MAX_DURATION_MS = 6 * 60 * 60 * 1000;
 export const STUDIO_EXPORT_MAX_FPS = 120;
+export const STUDIO_EXPORT_HEARTBEAT_MS = 10 * 60 * 1000;
 
 export const studioRenderJobSchema = z.strictObject({
   kind: z.literal('studio_export'),
@@ -20,6 +21,7 @@ export const studioExportSpecSchema = z.strictObject({
   fps: z.number().positive().max(STUDIO_EXPORT_MAX_FPS),
   durationMs: z.number().int().positive().max(STUDIO_EXPORT_MAX_DURATION_MS),
   runId: z.uuid().optional(),
+  supersedes: z.array(z.uuid().nullable()).optional(),
   titles: z.array(studioTitleSchema).max(100),
   decor: z.strictObject({
     template: z.enum(['bar', 'box', 'minimal']),
@@ -35,6 +37,8 @@ export const studioExportSpecKey = (videoId: string, exportId: string) => `${stu
 export const studioExportFileKey = (videoId: string, exportId: string) => `${studioExportPrefix(videoId, exportId)}video.mp4`;
 export const studioExportFailureKey = (videoId: string, exportId: string, runId?: string) =>
   `${studioExportPrefix(videoId, exportId)}${runId ? `runs/${runId}/` : ''}failed.json`;
+export const studioExportHeartbeatKey = (videoId: string, exportId: string, runId?: string) =>
+  `${studioExportPrefix(videoId, exportId)}${runId ? `runs/${runId}/` : ''}heartbeat.json`;
 export const studioExportLogoKey = (videoId: string, exportId: string) => `${studioExportPrefix(videoId, exportId)}logo`;
 
 export const studioOriginalKey = (videoId: string) => `studio-edits/${videoId}/original`;

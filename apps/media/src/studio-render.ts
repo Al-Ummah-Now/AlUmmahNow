@@ -1,4 +1,4 @@
-import { reportNeedsAction, studioExportFailureKey, studioExportFileKey, studioExportSpecKey, type StudioExportSpec, type StudioRenderJob } from '@al-ummah/shared-types';
+import { reportNeedsAction, studioExportFailureKey, studioExportFileKey, studioExportHeartbeatKey, studioExportSpecKey, type StudioExportSpec, type StudioRenderJob } from '@al-ummah/shared-types';
 import { errorText, log, type Env } from './env';
 import { readTranscodeLimit, SLOT_WAIT_SECONDS, slotsOf } from './slot-state';
 
@@ -23,7 +23,9 @@ async function repeat(msg: Message<StudioRenderJob>, env: Env) {
 
 export async function handleStudioRender(msg: Message<StudioRenderJob>, env: Env, ctx?: ExecutionContext) {
 	const { videoId, exportId, runId } = msg.body;
-	const instance = `studio:${videoId}:${exportId}${runId ? `:${runId}` : ''}`;
+	const instanceName = (run?: string | null) => `studio:${videoId}:${exportId}${run ? `:${run}` : ''}`;
+	const instance = instanceName(runId);
+	const stubFor = (name: string) => env.TRANSCODER.get(env.TRANSCODER.idFromName(name));
 	const failureKey = studioExportFailureKey(videoId, exportId, runId);
 	try {
 		const [file, spec, failed] = await Promise.all([
@@ -31,14 +33,27 @@ export async function handleStudioRender(msg: Message<StudioRenderJob>, env: Env
 			env.MEDIA_PRIVATE.get(studioExportSpecKey(videoId, exportId)),
 			env.MEDIA_PRIVATE.head(failureKey),
 		]);
-		if (file || !spec || failed || (await spec.json<Pick<StudioExportSpec, 'runId'>>()).runId !== runId) {
+		const claim = await spec?.json<Pick<StudioExportSpec, 'runId' | 'supersedes'>>();
+		if (!claim || claim.runId !== runId) {
+			await stubFor(instance).cancelStudioExport();
 			await slotsOf(env).release(instance, exportId);
 			msg.ack();
 			return;
 		}
+		if (file || failed) {
+			await slotsOf(env).release(instance, exportId);
+			msg.ack();
+			return;
+		}
+		await env.MEDIA_PRIVATE.put(studioExportHeartbeatKey(videoId, exportId, runId), '{}');
+		for (const superseded of claim.supersedes ?? []) {
+			const previous = instanceName(superseded);
+			await stubFor(previous).cancelStudioExport();
+			await slotsOf(env).release(previous, exportId);
+		}
 		const slot = await slotsOf(env).acquire(instance, exportId, await readTranscodeLimit(env));
 		if (!slot.granted) return repeat(msg, env);
-		const stub = env.TRANSCODER.get(env.TRANSCODER.idFromName(instance));
+		const stub = stubFor(instance);
 		const result = await stub.renderStudioExport(msg.body);
 		if (result === 'running') return repeat(msg, env);
 		if (result === 'failed') {
