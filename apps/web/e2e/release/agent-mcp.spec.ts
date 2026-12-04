@@ -201,7 +201,10 @@ test.describe('Release: agent connects through the MCP gateway', () => {
 
     const features = (await (await adminApi(token, '/api/features')).json()) as { result?: { items?: { key: string; effective: boolean }[] } };
     const switchOn = features.result?.items?.find((f) => f.key === 'agentAccess')?.effective === true;
-    test.info().annotations.push({ type: 'agentAccess', description: switchOn ? 'on: the full call' : 'off: the call stops at the videos API gate (feature_off)' });
+    const path = switchOn ? 'on: the full call' : 'off: the call stops at the videos API gate (feature_off)';
+    test.info().annotations.push({ type: 'agentAccess', description: path });
+    // In the run log too, so a report can say which path ran
+    console.log(`[agent-mcp] ${releaseEnv()}: agentAccess switch ${path}`);
 
     const user = await ownData.createUser(page, 'rel-agent-mcp');
     const allow = await adminApi(token, `/api/content/users/${encodeURIComponent(user.userId)}/agent-access`, {
