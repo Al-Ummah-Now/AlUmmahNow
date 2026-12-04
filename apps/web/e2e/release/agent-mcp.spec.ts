@@ -17,6 +17,8 @@
  * override is cleared and the account erased afterwards. Deployed only: it needs the real gateway.
  */
 import { createHash, randomBytes } from 'crypto';
+import { createServer } from 'http';
+import type { AddressInfo } from 'net';
 import { expect, type Page } from '@playwright/test';
 import { test } from './builders';
 import { workerAdminPage } from './admin-session';
@@ -31,8 +33,6 @@ const MCP: Record<string, string> = {
   qa: 'https://mcp.qa.alummahnow.net/mcp',
   stage: 'https://mcp.stage.alummahnow.net/mcp',
 };
-/** Any free loopback port: the client is registered with http://127.0.0.1/callback (RFC 8252 §7.3) */
-const REDIRECT = 'http://127.0.0.1:53682/callback';
 const SCOPES = 'channels:read videos:read';
 /** Gateway cache (10 s) plus the KV edge cache (30 s), with room for a slow edge */
 const REVOCATION_BOUND_MS = 90_000;
@@ -96,6 +96,25 @@ async function callTool(token: string, name: string): Promise<{ status: number; 
 
 /** The sign-in an agent makes: authorize for the gateway's resource, allow on the consent screen, the code for tokens. */
 async function agentSignIn(page: Page, user: WebUser): Promise<{ access_token: string; refresh_token?: string; scope?: string }> {
+  // The loopback listener an agent opens (RFC 8252 §7.3): any free port; the client is registered
+  // with http://127.0.0.1/callback and Auth sends the browser to the port it was given
+  let callback: URL | null = null;
+  const server = createServer((req, res) => {
+    callback = new URL(req.url ?? '/', 'http://127.0.0.1');
+    res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Done</title><p>Done</p>');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const redirect = `http://127.0.0.1:${(server.address() as AddressInfo).port}/callback`;
+  try {
+    return await authorizeAndRedeem(page, user, redirect, () => callback);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+/** Authorize in the browser, allow on the consent screen, then redeem the code the listener received. */
+async function authorizeAndRedeem(page: Page, user: WebUser, redirect: string, received: () => URL | null): Promise<{ access_token: string; refresh_token?: string; scope?: string }> {
   const verifier = b64url(randomBytes(32));
   const challenge = b64url(createHash('sha256').update(verifier).digest());
   const state = b64url(randomBytes(16));
@@ -103,7 +122,7 @@ async function agentSignIn(page: Page, user: WebUser): Promise<{ access_token: s
   url.search = new URLSearchParams({
     response_type: 'code',
     client_id: CLIENT_ID,
-    redirect_uri: REDIRECT,
+    redirect_uri: redirect,
     state,
     code_challenge: challenge,
     code_challenge_method: 'S256',
@@ -112,13 +131,6 @@ async function agentSignIn(page: Page, user: WebUser): Promise<{ access_token: s
     ui_locales: 'en',
   }).toString();
 
-  // The loopback listener: the browser's request to 127.0.0.1 carries the code; nothing listens there
-  let callback: URL | null = null;
-  // Any loopback port: Auth sends the browser to the redirect it was given
-  await page.route(/^http:\/\/127\.0\.0\.1(:\d+)?\//, async (route) => {
-    callback = new URL(route.request().url());
-    await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Done</title><p>Done</p>' });
-  });
   // Where the browser went (origin and path only: no codes or tokens), for a failure message
   const hops: string[] = [];
   const where = (u: string) => {
@@ -137,6 +149,7 @@ async function agentSignIn(page: Page, user: WebUser): Promise<{ access_token: s
   page.on('requestfailed', (r) => {
     if (r.isNavigationRequest()) hops.push(`failed ${where(r.url())}: ${r.failure()?.errorText ?? ''}`);
   });
+
   await page.goto(url.toString());
   // The browser is signed in already (sign-up); Auth may still ask for the password
   const consent = page.locator('form[action*="consent"] button[value="allow"]');
@@ -148,9 +161,9 @@ async function agentSignIn(page: Page, user: WebUser): Promise<{ access_token: s
   }
   await consent.click();
   await expect
-    .poll(() => callback, { message: `the code reaches the loopback redirect; the browser went: ${hops.join(' | ')}`, timeout: 45_000 })
+    .poll(received, { message: `the code reaches the loopback redirect; the browser went: ${hops.join(' | ')}`, timeout: 45_000 })
     .not.toBeNull();
-  const back = callback as unknown as URL;
+  const back = received() as URL;
   expect(back.searchParams.get('error'), `the sign-in was refused: ${back.searchParams.get('error_description') ?? ''}`).toBeNull();
   expect(back.searchParams.get('state'), 'state comes back unchanged').toBe(state);
   const code = back.searchParams.get('code');
@@ -162,7 +175,7 @@ async function agentSignIn(page: Page, user: WebUser): Promise<{ access_token: s
     body: new URLSearchParams({
       grant_type: 'authorization_code',
       code: code as string,
-      redirect_uri: REDIRECT,
+      redirect_uri: redirect,
       client_id: CLIENT_ID,
       code_verifier: verifier,
       resource: MCP[releaseEnv()],
