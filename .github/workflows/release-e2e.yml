@@ -188,6 +188,10 @@ jobs:
           CI: 'true'
           E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET || (inputs.env == 'stage' && secrets.E2E_CODE_SINK_SECRET_STAGE) || secrets.E2E_CODE_SINK_SECRET_QA }}
           TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET || (inputs.env == 'stage' && secrets.TEST_PROMOTE_SECRET_STAGE) || secrets.TEST_PROMOTE_SECRET_QA }}
+          # agent-mcp.spec.ts: on a manual QA run the seeded QA super admin turns the agentAccess
+          # switch on for the run and puts it back after (never on stage or a release run)
+          E2E_SUPERADMIN_EMAIL: ${{ github.event_name == 'workflow_dispatch' && inputs.env == 'qa' && 'qa-superadmin@delivered.resend.dev' || '' }}
+          E2E_SUPERADMIN_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && inputs.env == 'qa' && secrets.QA_SEED_PASSWORD || '' }}
           # The shared-state specs run below under their lock; the encode-waiting specs in the encode part
           E2E_SHARED_STATE: skip
           E2E_ENCODE: skip
