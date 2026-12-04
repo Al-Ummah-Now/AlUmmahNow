@@ -12,9 +12,9 @@
  *   4. The person signs out of all devices (Auth `/account/sign-out-all`): the same call is refused
  *      within the revocation bound, and the refresh token no longer works.
  *
- * Skips while agent access is off: Auth's AGENT_ACCESS (no resource indicators, the sign-in is
- * refused) or the site's `agentAccess` switch (super admin only, Admin → Features). The override
- * is cleared and the account erased afterwards. Deployed only: it needs the real gateway.
+ * While the site's `agentAccess` switch is off (super admin only, Admin → Features), step 3 checks
+ * the videos API's gate answer instead (404 feature_off): the exchanged token still reached it. The
+ * override is cleared and the account erased afterwards. Deployed only: it needs the real gateway.
  */
 import { createHash, randomBytes } from 'crypto';
 import { expect, type Page } from '@playwright/test';
@@ -44,7 +44,12 @@ interface ToolAnswer {
   result?: {
     isError?: boolean;
     content?: unknown;
-    structuredContent?: { user?: { id?: string }; app?: { clientId?: string }; channels?: unknown };
+    structuredContent?: {
+      user?: { id?: string };
+      app?: { clientId?: string };
+      channels?: unknown;
+      error?: { code?: string; status?: number; feature?: string };
+    };
   };
   error?: unknown;
 }
@@ -152,7 +157,7 @@ async function agentSignIn(page: Page, user: WebUser): Promise<{ access_token: s
 
 test.describe('Release: agent connects through the MCP gateway', () => {
   test.beforeAll(() => {
-    test.skip(!(releaseEnv() in MCP), 'QA and stage only: the gateway is deployed there and agent access is on');
+    test.skip(!(releaseEnv() in MCP), 'QA and stage only: the gateway is deployed there and Auth has agent access on');
   });
 
   test('sign in, call a read-only tool, sign out everywhere: the call is refused', async ({ page, ownData }) => {
@@ -161,8 +166,8 @@ test.describe('Release: agent connects through the MCP gateway', () => {
     const token = await adminToken(admin);
 
     const features = (await (await adminApi(token, '/api/features')).json()) as { result?: { items?: { key: string; effective: boolean }[] } };
-    const agentAccess = features.result?.items?.find((f) => f.key === 'agentAccess');
-    test.skip(!agentAccess?.effective, 'the site switch Agent access (MCP and CLI) is off (Admin → Features; super admin only)');
+    const switchOn = features.result?.items?.find((f) => f.key === 'agentAccess')?.effective === true;
+    test.info().annotations.push({ type: 'agentAccess', description: switchOn ? 'on: the full call' : 'off: the call stops at the videos API gate (feature_off)' });
 
     const user = await ownData.createUser(page, 'rel-agent-mcp');
     const allow = await adminApi(token, `/api/content/users/${encodeURIComponent(user.userId)}/agent-access`, {
@@ -178,22 +183,31 @@ test.describe('Release: agent connects through the MCP gateway', () => {
 
     // The gateway exchanges the token at Auth and calls the videos API as the person
     const first = await callTool(tokens.access_token, 'aun_whoami');
-    expect(first.status, 'the gateway answers the call').toBe(200);
-    expect(first.body.result?.isError, `aun_whoami answered with an error: ${JSON.stringify(first.body.result?.content ?? first.body.error ?? {}).slice(0, 300)}`).toBe(false);
-    expect(first.body.result?.structuredContent?.user?.id, 'acting for the run account').toBe(user.userId);
-    expect(first.body.result?.structuredContent?.app?.clientId, 'as the app that signed in').toBe(CLIENT_ID);
-    expect(Array.isArray(first.body.result?.structuredContent?.channels), 'the channels came from the videos API (the exchange worked)').toBe(true);
+    const detail = JSON.stringify(first.body.result?.structuredContent ?? first.body.error ?? {}).slice(0, 300);
+    expect(first.status, `the gateway answers the call: ${detail}`).toBe(200);
+    if (switchOn) {
+      expect(first.body.result?.isError, `aun_whoami answered with an error: ${detail}`).toBe(false);
+      expect(first.body.result?.structuredContent?.user?.id, 'acting for the run account').toBe(user.userId);
+      expect(first.body.result?.structuredContent?.app?.clientId, 'as the app that signed in').toBe(CLIENT_ID);
+      expect(Array.isArray(first.body.result?.structuredContent?.channels), 'the channels came from the videos API (the exchange worked)').toBe(true);
+    } else {
+      // The exchanged token reached the videos API, whose agent gate refuses while the site switch is off.
+      // A failed exchange would be 401 unauthorized or service_unavailable instead.
+      const error = first.body.result?.structuredContent?.error;
+      expect(first.body.result?.isError, `aun_whoami: ${detail}`).toBe(true);
+      expect([error?.status, error?.code], `the videos API's agent gate answered (the exchange worked): ${detail}`).toEqual([404, 'feature_off']);
+    }
 
     // The person signs out of every device
     const out = await fetch(new URL('/account/sign-out-all', target().auth), { method: 'POST', headers: { Authorization: `Bearer ${user.accessToken}` } });
     expect(out.status, 'sign out of all devices').toBe(200);
 
-    // Refused within the revocation bound: by the gateway (401) or by Auth's exchange (tool error)
+    // Refused within the revocation bound: by the gateway's revocation check, or by Auth at the exchange
     await expect
       .poll(
         async () => {
           const after = await callTool(tokens.access_token, 'aun_whoami');
-          return after.status === 401 || after.body.result?.isError === true ? 'refused' : 'answered';
+          return after.status === 401 ? 'refused' : `answered ${JSON.stringify(after.body.result?.structuredContent ?? {}).slice(0, 120)}`;
         },
         { message: 'the call is still answered after signing out everywhere', timeout: REVOCATION_BOUND_MS, intervals: [5_000] },
       )
