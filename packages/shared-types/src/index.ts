@@ -218,3 +218,5 @@ export * from './bulk-caption-titles';
 // Admin-replaceable platform credentials (Platform settings → Credentials): sealed in global-settings, read before the Secrets Store binding
 export * from './platform-credentials';
 // Analytics lake file format (wiki AUN-ANALYTICS-LAKE)
+
+export * from "./studio-title-placement";
