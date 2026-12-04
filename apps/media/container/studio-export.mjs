@@ -31,6 +31,9 @@ async function paintTitle(run, spec, title, dir, index, logo) {
 	const maxWidth = Math.floor(Math.max(fontPx * 2, width * (centered ? 0.90 : 0.62) - pad * 2 - stripe - reserve));
 	const rendered = [];
 	for (const [i, line] of lines.entries()) {
+		if (!/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(line.locale) || line.locale.length > 35 || line.text.includes('\0')) {
+			throw new Error('Invalid Studio title language or text');
+		}
 		const raw = join(dir, `title-${index}-${i}-raw.png`);
 		const cropped = join(dir, `title-${index}-${i}.png`);
 		// Text is one argument with markup disabled. The Pango engine shapes Arabic and Latin independently.
@@ -48,8 +51,8 @@ async function paintTitle(run, spec, title, dir, index, logo) {
 	const contentWidth = stripe + pad * 2 + textWidth + (logoWidth ? logoWidth + logoGap : 0);
 	const blockWidth = stripe ? Math.max(width * 0.45, contentWidth) : contentWidth;
 	const blockHeight = textHeight + pad * 2;
-	const x = placement.side === 'center' ? (width - blockWidth) / 2 : placement.side === 'left' ? width * 0.05 : width * 0.95 - blockWidth;
-	const y = centered ? (height - blockHeight) / 2 : style.position === 'top' ? height * 0.08 : height * 0.92 - blockHeight;
+	const x = Math.max(0, placement.side === 'center' ? (width - blockWidth) / 2 : placement.side === 'left' ? width * 0.05 : width * 0.95 - blockWidth);
+	const y = Math.max(0, centered ? (height - blockHeight) / 2 : style.position === 'top' ? height * 0.08 : height * 0.92 - blockHeight);
 	const rtl = placement.direction === 'rtl';
 	const inward = (start, w) => rtl ? x + blockWidth - start - w : x + start;
 	const args = ['-size', frameSize(width, height), 'xc:none'];

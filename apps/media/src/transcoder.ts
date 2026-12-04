@@ -21,6 +21,7 @@ import { reportAudioPackage, reportAudioProbe, reportAudioTrack, reportCaptionAu
 import { answerUpload } from './uploads';
 import { packageKeyAllowed, serveAudioUpload } from './audio';
 import { LEASE_MS, slotsOf } from './slot-state';
+import { studioRenderDecision } from './studio-render';
 
 /** Source URL that answered, per video (isolate memory; a miss just re-probes). */
 const chosenSource = new Map<string, string>();
@@ -649,13 +650,37 @@ export class Transcoder extends Container<Env> {
 		return result;
 	}
 
-	/** One container per Studio revision. The queue checks every minute until the artifact is durable. */
-	async renderStudioExport({ videoId, exportId }: StudioRenderJob): Promise<'running' | 'ready' | 'failed'> {
+	private studioRenderStep?: Promise<'running' | 'ready' | 'failed'>;
+
+	/** One container per Studio render run. Coalesce duplicate queue deliveries. */
+	async renderStudioExport(job: StudioRenderJob): Promise<'running' | 'ready' | 'failed'> {
+		this.studioRenderStep ??= this.pollStudioExport(job).finally(() => { this.studioRenderStep = undefined; });
+		return this.studioRenderStep;
+	}
+
+	private async pollStudioExport({ videoId, exportId, runId }: StudioRenderJob): Promise<'running' | 'ready' | 'failed'> {
 		const output = studioExportFileKey(videoId, exportId);
 		if (await this.env.MEDIA_PRIVATE.head(output)) return 'ready';
 		const object = await this.env.MEDIA_PRIVATE.get(studioExportSpecKey(videoId, exportId));
 		if (!object) return 'failed';
 		const spec = studioExportSpecSchema.parse(await object.json());
+		if (spec.runId !== runId) return 'ready';
+		await this.startAndWaitForPorts();
+		const status = await this.containerFetch('http://container/studio-export');
+		if (!status.ok) throw new Error('Could not read the Studio render state');
+		const state = await status.json() as { status: string };
+		const counterKey = 'studioRenderStarts';
+		const starts = await this.ctx.storage.get<number>(counterKey) ?? 0;
+		const decision = studioRenderDecision(state.status, starts);
+		if (decision === 'running') return 'running';
+		if (decision === 'ready' && await this.env.MEDIA_PRIVATE.head(output)) {
+			await this.stop().catch(() => undefined);
+			return 'ready';
+		}
+		if (decision !== 'start') {
+			await this.destroy().catch(() => undefined);
+			return decision === 'failed' ? 'failed' : 'running';
+		}
 		const titles = spec.titles.map((title) => {
 			const lines = studioTitleLines(title.text).map(([locale, text]) => ({ locale, text, direction: studioTitleDirection(text) }));
 			const direction = lines[0]?.direction ?? 'ltr';
@@ -669,21 +694,15 @@ export class Transcoder extends Container<Env> {
 			'studio.internal': { method: 'studio', params: { input: studioExportLogoKey(videoId, exportId), output, original } },
 		});
 
-		await this.startAndWaitForPorts();
+		// Durable storage survives a container stop and queue resends. Polling a live render spends no start.
+		await this.ctx.storage.put(counterKey, starts + 1);
 		const res = await this.containerFetch('http://container/studio-export', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ exportId, keepOriginal: !originalKept, spec: { ...spec, titles } }),
 		});
-		const state = await res.json() as { status?: string };
-		if (state.status === 'running') return 'running';
-		if (state.status === 'ready' && await this.env.MEDIA_PRIVATE.head(output)) {
-			await this.stop().catch(() => undefined);
-			return 'ready';
-		}
-		// The same job may restart after a transient input or output failure.
-		await this.destroy().catch(() => undefined);
-		return 'failed';
+		if (!res.ok) throw new Error('Could not start the Studio render');
+		return 'running';
 	}
 
 	/**

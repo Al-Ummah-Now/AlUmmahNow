@@ -1,5 +1,6 @@
 import {
-	originalPartKey, studioExportFileKey, studioOriginalKey, type StudioSourceChoice, type VideoObject,
+	originalPartKey, studioExportFileKey, studioExportPrefix, studioOriginalKey, studioTranscodeState,
+	type StudioSourceChoice, type VideoObject,
 } from '@al-ummah/shared-types';
 import type { AppContext } from '../../base';
 import { completeOriginal } from '../media/originals';
@@ -10,14 +11,36 @@ import { channelContentCounts } from '../search/ownership';
 import { checkDraftAllowed } from '../studioLimits';
 import { createUploadRecord } from '../upload/uploadRecord';
 import { markUploadComplete } from '../uploads/lifecycle';
+import { uploadSessionLimitMiddleware } from '../../middleware/upload-limits';
 import { StudioProjectError } from './projects';
 
 export type StudioPublishMode = 'draft' | 'replace' | 'revert';
 type PublicationVideo = MediaVideo & VideoObject & { studioCopiedFrom?: string };
+type DraftClaim = { completed: true; sessionCharged: true } | { completed: false; sessionCharged: boolean; expiresAt: number };
+const DRAFT_CLAIM_MS = 30 * 60 * 1000;
+const draftClaimKey = (videoId: string, exportId: string) => `${studioExportPrefix(videoId, exportId)}publish-draft.json`;
+const privateJson = { contentType: 'application/json', cacheControl: 'private, no-store' };
+const draftPublication = {
+	admit: uploadSessionLimitMiddleware(),
+	checkDraftAllowed,
+	completeOriginal,
+	markUploadComplete,
+};
+
+async function readDraftClaim(bucket: R2Bucket, key: string) {
+	const object = await bucket.get(key);
+	return object && { etag: object.etag, state: await object.json<DraftClaim>() };
+}
 
 export async function publicationStatus(c: AppContext, source: VideoObject, exportId: string, mode: StudioPublishMode) {
 	const draft = mode === 'draft';
 	const id = draft ? exportId : source.id;
+	if (draft && c.env.MEDIA_PRIVATE) {
+		const claim = await readDraftClaim(c.env.MEDIA_PRIVATE, draftClaimKey(source.id, exportId));
+		if (claim?.state.completed === false) {
+			return { videoId: id, status: claim.state.expiresAt > Date.now() ? 'processing' as const : 'failed' as const };
+		}
+	}
 	const video = await new R2Repository<PublicationVideo>(c.env.videos).getObject(id);
 	if (!video || video.isDeleted || video.channelId !== source.channelId || (draft && video.studioCopiedFrom !== source.id)) return null;
 	if (draft) {
@@ -30,52 +53,140 @@ export async function publicationStatus(c: AppContext, source: VideoObject, expo
 	return video.studioMedia?.active === choice ? { videoId: id, status: 'ready' as const } : null;
 }
 
-export async function publishStudioDraft(c: AppContext, bucket: R2Bucket, source: VideoObject, ownerId: string, userId: string, exportId: string) {
+export async function publishStudioDraft(
+	c: AppContext, bucket: R2Bucket, source: VideoObject, ownerId: string, userId: string, exportId: string,
+	steps: typeof draftPublication = draftPublication,
+) {
 	const originals = c.env.MEDIA_ORIGINALS;
 	if (!originals || !c.env.TRANSCODE_QUEUE || !source.channelId) throw new StudioProjectError(503, 'storage_unavailable');
 	const channelId = source.channelId;
-	const existing = await publicationStatus(c, source, exportId, 'draft');
-	if (existing?.status === 'ready') return c.json({ success: true, data: { ...existing, reused: true } });
-
+	const claimKey = draftClaimKey(source.id, exportId);
+	const claimResponse = async (claim: Awaited<ReturnType<typeof readDraftClaim>>) => {
+		if (claim?.state.completed) {
+			const state = await publicationStatus(c, source, exportId, 'draft');
+			if (!state) throw new StudioProjectError(404, 'video_not_found');
+			return c.json({ success: true, data: { ...state, reused: true } });
+		}
+		if (claim?.state.completed === false && claim.state.expiresAt > Date.now()) {
+			return c.json({ success: true, data: { videoId: exportId, status: 'processing' as const } });
+		}
+		return undefined;
+	};
+	const previous = await readDraftClaim(bucket, claimKey);
+	const response = await claimResponse(previous);
+	if (response) return response;
 	const key = studioExportFileKey(source.id, exportId);
 	const render = await bucket.head(key);
 	if (!render) throw new StudioProjectError(404, 'export_not_found');
-	if (!existing) {
-		const counts = await channelContentCounts({ SEARCH_DB: c.env.SEARCH_DB }, channelId);
-		const limit = await checkDraftAllowed(c.env, { userId: ownerId, channelId, drafts: counts?.value.drafts ?? 0 });
-		if (limit) return c.json(limit, 402);
-		const draft = createUploadRecord({
-			videoId: exportId, channelId, userId: ownerId, uploadedBy: userId,
-			isPublic: false, title: source.title ?? '', titleLocalized: source.titleLocalized,
-			description: source.description ?? undefined, descriptionLocalized: source.descriptionLocalized,
-			fileSize: render.size, mimeType: 'video/mp4', bunnyHostname: '', media: initialMedia(['r2'], { videoId: exportId }),
-		});
-		const created = await c.env.videos.put(exportId, JSON.stringify({ ...draft, isDraft: true, studioCopiedFrom: source.id }), {
-			onlyIf: { etagDoesNotMatch: '*' }, httpMetadata: { contentType: 'application/json' },
-		});
-		if (!created && !await publicationStatus(c, source, exportId, 'draft')) throw new StudioProjectError(409, 'video_exists');
+
+	const chargedBefore = previous?.state.sessionCharged ?? false;
+	const claimed: DraftClaim = { completed: false, sessionCharged: chargedBefore, expiresAt: Date.now() + DRAFT_CLAIM_MS };
+	const claim = await bucket.put(claimKey, JSON.stringify(claimed), {
+		onlyIf: previous ? { etagMatches: previous.etag } : { etagDoesNotMatch: '*' }, httpMetadata: privateJson,
+	});
+	if (!claim) {
+		const concurrent = await claimResponse(await readDraftClaim(bucket, claimKey));
+		if (concurrent) return concurrent;
+		throw new StudioProjectError(503, 'publication_retry');
 	}
 
-	// Stage the immutable output as an original of the *draft*. It survives erasure of the edited video's exports.
+	const drafts = new R2Repository<PublicationVideo>(c.env.videos);
+	let claimEtag = claim.etag;
+	let completed = false;
+	const writeClaim = async (state: DraftClaim) => {
+		const object = await bucket.put(claimKey, JSON.stringify(state), {
+			onlyIf: { etagMatches: claimEtag }, httpMetadata: privateJson,
+		});
+		if (!object) throw new StudioProjectError(503, 'publication_retry');
+		claimEtag = object.etag;
+	};
+	const create = async () => {
+		const existing = await drafts.getObject(exportId);
+		if (existing && (existing.isDeleted || existing.channelId !== channelId || existing.studioCopiedFrom !== source.id)) {
+			throw new StudioProjectError(409, 'video_exists');
+		}
+		const submitted = existing?.uploadStatus === 'ready' || !!(existing && studioTranscodeState(existing));
+		if (!chargedBefore) {
+			const counts = await channelContentCounts({ SEARCH_DB: c.env.SEARCH_DB }, channelId);
+			const alreadyInDrafts = existing?.uploadStatus === 'ready' && existing.isDraft;
+			const limit = await steps.checkDraftAllowed(c.env, {
+				userId: ownerId, channelId, drafts: Math.max(0, (counts?.value.drafts ?? 0) - (alreadyInDrafts ? 1 : 0)),
+			});
+			if (limit) {
+				c.res = c.json(limit, 402);
+				return;
+			}
+			// Persist admission before media writes so an interrupted request can resume this session.
+			await writeClaim({ ...claimed, sessionCharged: true });
+		}
+		if (!submitted) {
+			await stageDraftOriginal(bucket, originals, key, exportId);
+			if (!await steps.completeOriginal(c.env, exportId, render.size, exportId)) throw new StudioProjectError(503, 'storage_unavailable');
+			if (!existing) {
+				const draft = createUploadRecord({
+					videoId: exportId, channelId, userId: ownerId, uploadedBy: userId,
+					isPublic: false, title: source.title ?? '', titleLocalized: source.titleLocalized,
+					description: source.description ?? undefined, descriptionLocalized: source.descriptionLocalized,
+					fileSize: render.size, mimeType: 'video/mp4', bunnyHostname: '', media: initialMedia(['r2'], { videoId: exportId }),
+				});
+				const created = await c.env.videos.put(exportId, JSON.stringify({ ...draft, isDraft: true, studioCopiedFrom: source.id }), {
+					onlyIf: { etagDoesNotMatch: '*' }, httpMetadata: { contentType: 'application/json' },
+				});
+				if (!created) throw new StudioProjectError(409, 'video_exists');
+			} else if (existing.uploadStatus === 'processing') {
+				// A failed completion may have written processing before it delivered either queue message.
+				await drafts.updateObject(exportId, (current) => {
+					if (current.uploadStatus !== 'processing' || studioTranscodeState(current)) return false;
+					current.uploadStatus = 'uploading';
+					return true;
+				});
+			}
+			if (!await steps.markUploadComplete(c.env, { videoId: exportId, userId: ownerId, fileSize: render.size, uploadKey: exportId })) {
+				throw new StudioProjectError(503, 'publication_retry');
+			}
+		}
+		await writeClaim({ completed: true, sessionCharged: true });
+		completed = true;
+		c.res = c.json({ success: true, data: {
+			videoId: exportId, status: existing?.uploadStatus === 'ready' ? 'ready' as const : 'processing' as const,
+		} });
+	};
+	try {
+		// The claim precedes the gate. A recovery of a previously admitted session skips charging again.
+		if (chargedBefore) {
+			await create();
+			return c.res;
+		}
+		const refused = await steps.admit(c, create);
+		return refused instanceof Response ? refused : c.res;
+	} finally {
+		if (!completed) {
+			await bucket.put(claimKey, JSON.stringify({ completed: false, sessionCharged: chargedBefore, expiresAt: 0 } satisfies DraftClaim), {
+				onlyIf: { etagMatches: claimEtag }, httpMetadata: privateJson,
+			});
+		}
+	}
+}
+
+/** The draft's copy survives erasure of the edited video's exports. */
+async function stageDraftOriginal(bucket: R2Bucket, originals: R2Bucket, key: string, exportId: string) {
 	const partKey = originalPartKey(exportId, exportId, 0);
 	if (!await originals.head(partKey)) {
 		const file = await bucket.get(key);
 		if (!file) throw new StudioProjectError(404, 'export_not_found');
 		const { readable, writable } = new FixedLengthStream(file.size);
 		const stop = new AbortController();
+		const piping = file.body.pipeTo(writable, { signal: stop.signal });
+		const storing = originals.put(partKey, readable);
 		try {
-			await Promise.all([file.body.pipeTo(writable, { signal: stop.signal }), originals.put(partKey, readable)]);
+			await Promise.all([piping, storing]);
 		} catch (error) {
 			stop.abort(error);
+			if (!readable.locked) void readable.cancel(error).catch(() => undefined);
+			await Promise.allSettled([piping, storing]);
 			throw error;
 		}
 	}
-	const original = await completeOriginal(c.env, exportId, render.size, exportId);
-	if (!original) throw new StudioProjectError(503, 'storage_unavailable');
-	await markUploadComplete(c.env, { videoId: exportId, userId: ownerId, fileSize: render.size, uploadKey: exportId });
-
-	const state = await publicationStatus(c, source, exportId, 'draft');
-	return c.json({ success: true, data: { ...state, videoId: exportId, status: state?.status ?? 'processing', reused: !!existing } });
 }
 
 export async function replaceStudioMedia(c: AppContext, bucket: R2Bucket, video: VideoObject, exportId: string, mode: 'replace' | 'revert') {

@@ -5,7 +5,16 @@ const id = z.string().min(1).max(128);
 const milliseconds = z.number().int().nonnegative();
 const positive = z.number().int().positive();
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
-const localized = z.record(z.string().min(1).max(35), z.string());
+const locale = z.string().max(35).regex(/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/).refine((tag) => {
+  try {
+    new Intl.Locale(tag);
+    return true;
+  } catch {
+    return false;
+  }
+});
+const withoutNul = z.string().refine((value) => !value.includes('\0'));
+const localized = z.record(locale, withoutNul).refine((text) => Object.keys(text).length <= 8);
 const dimensions = { width: positive, height: positive, fps: z.number().positive() };
 const audio = { sampleRate: positive, channels: positive };
 
@@ -15,7 +24,7 @@ export const studioTitleSchema = z.strictObject({
   durationMs: positive,
   text: localized.refine((text) => Object.values(text).some((line) => line.trim())),
   style: z.strictObject({
-    fontFamily: z.string(),
+    fontFamily: z.string().trim().min(1).max(64).refine((value) => !value.includes('\0')),
     sizePt: z.number().positive(),
     color: hex,
     background: hex.optional(),
@@ -43,7 +52,7 @@ const trackSchema = z.strictObject({
   clips: z.array(studioClipSchema).optional(),
   titles: z.array(studioTitleSchema).optional(),
   captions: z.array(z.strictObject({
-    id, startMs: milliseconds, endMs: milliseconds, text: z.string().min(1), locale: z.string().min(1),
+    id, startMs: milliseconds, endMs: milliseconds, text: withoutNul.min(1), locale,
   })).optional(),
 });
 

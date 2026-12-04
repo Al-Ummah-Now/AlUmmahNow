@@ -1,6 +1,7 @@
 import {
 	makeStudioProject, studioEdlSchema, studioExportFailureKey, studioExportFileKey, studioExportLogoKey, studioExportSpecKey,
-	studioExportSpecSchema, visibleStudioTitles, type StudioEdl, type StudioExportSpec, type StudioRenderJob, type VideoObject,
+	STUDIO_EXPORT_MAX_DURATION_MS, STUDIO_EXPORT_MAX_FPS, studioExportSpecSchema, visibleStudioTitles,
+	type StudioEdl, type StudioExportSpec, type StudioRenderJob, type VideoObject,
 } from '@al-ummah/shared-types';
 import type { MediaVideo } from '../media/r2-delivery';
 import { assetKey, DEFAULT_BRAND_KIT, readBrandKit } from './brandKit';
@@ -38,6 +39,9 @@ export function ensureTitleProject(input: StudioEdl, previous: StudioEdl): void 
 	const clip = videos[0]?.clips?.[0];
 	const source = input.sources[0];
 	const durationMs = previous.sources[0]?.durationMs;
+	if (!durationMs || durationMs > STUDIO_EXPORT_MAX_DURATION_MS || input.settings.fps > STUDIO_EXPORT_MAX_FPS) {
+		throw new StudioProjectError(422, 'unsupported_project');
+	}
 	if (input.id !== previous.id || input.sources.length !== 1 || !source || source.id !== 'source' ||
 		source.path !== previous.sources[0]?.path || source.durationMs !== durationMs ||
 		videos.length !== 1 || videos[0].muted || videos[0].clips?.length !== 1 ||
@@ -66,10 +70,12 @@ export async function saveStudioProject(bucket: R2Bucket, video: VideoObject, ba
 	const previous = existing ? await existing.json<StoredProject>() : { revision: null, project: fullSourceProject(video) };
 	if (previous.revision !== basedOn) throw new StudioProjectError(409, 'project_changed');
 	ensureTitleProject(input, previous.project);
-	const project = studioEdlSchema.parse({
+	const parsed = studioEdlSchema.safeParse({
 		...input,
 		metadata: { ...input.metadata, createdAtMs: previous.project.metadata.createdAtMs, updatedAtMs: Date.now() },
 	});
+	if (!parsed.success) throw new StudioProjectError(422, 'unsupported_project');
+	const project = parsed.data;
 	const revision = crypto.randomUUID();
 	const body = JSON.stringify({ revision, project });
 	if (new TextEncoder().encode(body).length > MAX_DRAFT_BYTES) throw new StudioProjectError(422, 'project_too_large');
@@ -85,13 +91,22 @@ export async function queueStudioExport(bucket: R2Bucket, queue: Pick<Queue<Stud
 	const current = await readStudioProject(bucket, video);
 	if (current.revision !== revision) throw new StudioProjectError(409, 'project_changed');
 	const key = studioExportSpecKey(video.id, revision);
-	const [existing, output] = await Promise.all([bucket.head(key), bucket.head(studioExportFileKey(video.id, revision))]);
+	const [existing, output] = await Promise.all([bucket.get(key), bucket.head(studioExportFileKey(video.id, revision))]);
 	if (output) return { exportId: revision, status: 'ready' as const };
-	if (!existing) {
+	const queued = { exportId: revision, status: 'queued' as const };
+	const runId = crypto.randomUUID();
+	let spec: StudioExportSpec;
+	if (existing) {
+		const prior = studioExportSpecSchema.safeParse(await existing.json());
+		if (!prior.success) throw new StudioProjectError(422, 'unsupported_project');
+		if (!await bucket.head(studioExportFailureKey(video.id, revision, prior.data.runId))) return queued;
+		spec = { ...prior.data, runId };
+	} else {
+		ensureTitleProject(current.project, current.project);
 		const kit = await readBrandKit(bucket, ownerId) ?? DEFAULT_BRAND_KIT;
 		const logo = kit.logo ? await bucket.get(assetKey(ownerId, kit.logo)) : null;
-		if (logo) await bucket.put(studioExportLogoKey(video.id, revision), logo.body, { httpMetadata: logo.httpMetadata });
-		const spec: StudioExportSpec = studioExportSpecSchema.parse({
+		const parsed = studioExportSpecSchema.safeParse({
+			runId,
 			width: current.project.settings.width,
 			height: current.project.settings.height,
 			fps: current.project.settings.fps,
@@ -99,19 +114,31 @@ export async function queueStudioExport(bucket: R2Bucket, queue: Pick<Queue<Stud
 			titles: visibleStudioTitles(current.project),
 			decor: { template: kit.lowerThird.style, side: kit.lowerThird.position, accent: kit.colors.primary, logo: !!logo },
 		});
-		await bucket.put(key, JSON.stringify(spec), { ...json, onlyIf: { etagDoesNotMatch: '*' } });
+		if (!parsed.success) throw new StudioProjectError(422, 'unsupported_project');
+		spec = parsed.data;
+		if (logo) await bucket.put(studioExportLogoKey(video.id, revision), logo.body, { httpMetadata: logo.httpMetadata });
 	}
-	await bucket.delete(studioExportFailureKey(video.id, revision));
-	await queue.send({ kind: 'studio_export', videoId: video.id, exportId: revision });
-	return { exportId: revision, status: 'queued' as const };
+	const claimed = await bucket.put(key, JSON.stringify(spec), {
+		...json, onlyIf: existing ? { etagMatches: existing.etag } : { etagDoesNotMatch: '*' },
+	});
+	if (claimed) {
+		try {
+			await queue.send({ kind: 'studio_export', videoId: video.id, exportId: revision, runId });
+		} catch (error) {
+			await bucket.put(studioExportFailureKey(video.id, revision, runId), '{}', json);
+			throw error;
+		}
+	}
+	return queued;
 }
 
 export async function studioExportStatus(bucket: R2Bucket, videoId: string, exportId: string) {
-	const [spec, file, failed] = await Promise.all([
-		bucket.head(studioExportSpecKey(videoId, exportId)),
+	const [spec, file] = await Promise.all([
+		bucket.get(studioExportSpecKey(videoId, exportId)),
 		bucket.head(studioExportFileKey(videoId, exportId)),
-		bucket.head(studioExportFailureKey(videoId, exportId)),
 	]);
 	if (!spec) throw new StudioProjectError(404, 'export_not_found');
+	const { runId } = await spec.json<Pick<StudioExportSpec, 'runId'>>();
+	const failed = !file && await bucket.head(studioExportFailureKey(videoId, exportId, runId));
 	return { exportId, status: file ? 'ready' as const : failed ? 'failed' as const : 'queued' as const };
 }

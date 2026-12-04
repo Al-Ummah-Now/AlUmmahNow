@@ -903,6 +903,7 @@ const server = createServer(async (req, res) => {
 	if (req.url === '/status') return send(200, current
 		? { ...publicState(current), ...(current.failedEvent ? { failedEvent: current.failedEvent } : { diagnostics: diagnostics() }) }
 		: { status: 'idle' });
+	if (req.url === '/studio-export' && req.method === 'GET') return send(200, { status: studioExport?.status ?? 'idle' });
 	if (req.url === '/studio-export' && req.method === 'POST') {
 		const job = await readJobJson(req);
 		if (!job?.spec || typeof job.exportId !== 'string') return send(400, { error: 'bad job' });
