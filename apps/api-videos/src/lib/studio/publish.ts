@@ -18,7 +18,12 @@ import { StudioProjectError } from './projects';
 
 export type StudioPublishMode = 'draft' | 'replace' | 'revert';
 type PublicationVideo = MediaVideo & VideoObject & { studioCopiedFrom?: string };
-type DraftClaim = { completed: true; sessionCharged: true } | { completed: false; sessionCharged: boolean; expiresAt: number };
+type DraftClaim = { completed: true; sessionCharged: true } | {
+	completed: false;
+	sessionCharged: boolean;
+	expiresAt: number;
+	handoffDone?: true;
+};
 const DRAFT_CLAIM_MS = 30 * 60 * 1000;
 const draftClaimKey = (videoId: string, exportId: string) => `${studioExportPrefix(videoId, exportId)}publish-draft.json`;
 const privateJson = { contentType: 'application/json', cacheControl: 'private, no-store' };
@@ -39,7 +44,7 @@ export async function publicationStatus(c: AppContext, source: VideoObject, expo
 	const id = draft ? exportId : source.id;
 	if (draft && c.env.MEDIA_PRIVATE) {
 		const claim = await readDraftClaim(c.env.MEDIA_PRIVATE, draftClaimKey(source.id, exportId));
-		if (claim?.state.completed === false) {
+		if (claim?.state.completed === false && !claim.state.handoffDone) {
 			return { videoId: id, status: claim.state.expiresAt > Date.now() ? 'processing' as const : 'failed' as const };
 		}
 	}
@@ -82,7 +87,11 @@ export async function publishStudioDraft(
 	if (!render) throw new StudioProjectError(404, 'export_not_found');
 
 	const chargedBefore = previous?.state.sessionCharged ?? false;
-	const claimed: DraftClaim = { completed: false, sessionCharged: chargedBefore, expiresAt: Date.now() + DRAFT_CLAIM_MS };
+	let handoffDone = previous?.state.completed === false && previous.state.handoffDone === true;
+	const claimed: DraftClaim = {
+		completed: false, sessionCharged: chargedBefore, expiresAt: Date.now() + DRAFT_CLAIM_MS,
+		...(handoffDone ? { handoffDone: true } : {}),
+	};
 	const claim = await bucket.put(claimKey, JSON.stringify(claimed), {
 		onlyIf: previous ? { etagMatches: previous.etag } : { etagDoesNotMatch: '*' }, httpMetadata: privateJson,
 	});
@@ -106,8 +115,12 @@ export async function publishStudioDraft(
 	};
 	const releaseClaim = async () => {
 		releaseAttempted = true;
+		if (handoffDone && !chargedBefore) keepStudioDraftSession(c);
 		try {
-			await writeClaim({ completed: false, sessionCharged: chargedBefore, expiresAt: 0 });
+			await writeClaim({
+				completed: false, sessionCharged: chargedBefore || handoffDone, expiresAt: 0,
+				...(handoffDone ? { handoffDone: true } : {}),
+			});
 		} catch (error) {
 			if (paidClaim && !chargedBefore) keepStudioDraftSession(c);
 			logger.warn('[Studio publish] Could not release draft claim', { videoId: source.id, exportId, error });
@@ -118,7 +131,8 @@ export async function publishStudioDraft(
 		if (existing && (existing.isDeleted || existing.channelId !== channelId || existing.studioCopiedFrom !== source.id)) {
 			throw new StudioProjectError(409, 'video_exists');
 		}
-		const submitted = existing?.uploadStatus === 'ready' || !!(existing && studioTranscodeState(existing));
+		if (handoffDone && !existing) throw new StudioProjectError(404, 'video_not_found');
+		const submitted = handoffDone || existing?.uploadStatus === 'ready' || !!(existing && studioTranscodeState(existing));
 		if (!chargedBefore) {
 			const counts = await channelContentCounts({ SEARCH_DB: c.env.SEARCH_DB }, channelId);
 			const alreadyInDrafts = existing?.uploadStatus === 'ready' && existing.isDraft;
@@ -159,6 +173,7 @@ export async function publishStudioDraft(
 				throw new StudioProjectError(503, 'publication_retry');
 			}
 		}
+		handoffDone = true;
 		await writeClaim({ completed: true, sessionCharged: true });
 		completed = true;
 		c.res = c.json({ success: true, data: {

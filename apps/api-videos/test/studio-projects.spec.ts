@@ -11,7 +11,7 @@ import {
 } from '../src/lib/studio/projects';
 import { StudioCaptionReviewDismiss, StudioOriginalPreview, StudioProjectGet, StudioPublicationCreate, StudioSourceGet } from '../src/endpoints/studio/projects';
 import { assignTier, saveTier } from '../src/lib/creatorTiers';
-import { publishStudioDraft } from '../src/lib/studio/publish';
+import { publicationStatus, publishStudioDraft } from '../src/lib/studio/publish';
 import { SqliteD1 } from './search-sqlite-d1';
 import { UPLOAD_SESSION_OPERATION, uploadSessionLimitMiddleware } from '../src/middleware/upload-limits';
 import type { AppContext } from '../src/base';
@@ -227,7 +227,12 @@ async function draftHarness(overrides: Partial<DraftSteps> = {}) {
 	app.onError((error, c) => c.json({ error: error.message }, error instanceof StudioProjectError ? error.status : 500));
 	app.use('*', async (c, next) => { c.set('userId' as never, 'owner' as never); await next(); });
 	app.post('/publish', (c) => publishStudioDraft(c as AppContext, privateStore as unknown as R2Bucket, video, 'owner', 'owner', exportId, steps));
-	return { counts, env, exportId, publish: () => app.request('/publish', { method: 'POST' }, env) };
+	app.get('/publish', async (c) => c.json(await publicationStatus(c as AppContext, video, exportId, 'draft')));
+	return {
+		counts, env, exportId,
+		publish: () => app.request('/publish', { method: 'POST' }, env),
+		getStatus: () => app.request('/publish', { method: 'GET' }, env),
+	};
 }
 
 test('concurrent draft publications run a single upload and successful replays skip the session gate', async () => {
@@ -308,6 +313,27 @@ test('a paid draft claim can finish after interruption without charging another 
 	assert.equal((await result.json()).data.reused, undefined);
 	assert.deepEqual(h.counts, { sessions: 0, draftChecks: 0, completions: 1 });
 	assert.deepEqual(await (await h.env.MEDIA_PRIVATE.get(key))!.json(), { completed: true, sessionCharged: true });
+});
+
+test('after upload handoff, a failed final claim write keeps the charge and processing status', async () => {
+	const h = await draftHarness();
+	const store = h.env.MEDIA_PRIVATE;
+	const put = store.put.bind(store);
+	let failOnce = true;
+	mock.method(store, 'put', async (...args: Parameters<Bucket['put']>) => {
+		if (args[0].endsWith('publish-draft.json') && JSON.parse(args[1]).completed && failOnce) {
+			failOnce = false;
+			throw new Error('R2 final write unavailable');
+		}
+		return put(...args);
+	});
+	assert.equal((await h.publish()).status, 500);
+	const key = `${studioExportPrefix(video.id, h.exportId)}publish-draft.json`;
+	assert.deepEqual(await (await store.get(key))!.json(), { completed: false, sessionCharged: true, expiresAt: 0, handoffDone: true });
+	assert.deepEqual(await (await h.getStatus()).json(), { videoId: h.exportId, status: 'processing' });
+	assert.equal(h.counts.sessions, 1);
+	assert.equal((await h.publish()).status, 200);
+	assert.deepEqual(h.counts, { sessions: 1, draftChecks: 1, completions: 1 });
 });
 
 test('an editor can load their channel video while a moderator cannot access the draft', async () => {

@@ -96,7 +96,7 @@ export class StudioExportCreate extends AuthenticatedRoute {
 export class StudioExportGet extends AuthenticatedRoute {
 	schema = addAuthToSchema({
 		tags: ['Studio'], summary: 'Read the status of a server render',
-		request: { params: EXPORT }, responses: { '200': response(out), '403': errorResponse, '404': errorResponse },
+		request: { params: EXPORT }, responses: { '200': response(out), '403': errorResponse, '404': errorResponse, '503': errorResponse },
 	}, 'required');
 
 	async handle(c: AppContext) {
@@ -110,7 +110,7 @@ export class StudioExportDownload extends AuthenticatedRoute {
 	schema = addAuthToSchema({
 		tags: ['Studio'], summary: 'Download a completed MP4 render',
 		request: { params: EXPORT },
-		responses: { '200': { description: 'The MP4 bytes' }, '403': errorResponse, '404': errorResponse },
+		responses: { '200': { description: 'The MP4 bytes' }, '403': errorResponse, '404': errorResponse, '503': errorResponse },
 	}, 'required');
 
 	async handle(c: AppContext) {

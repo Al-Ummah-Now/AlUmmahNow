@@ -52,13 +52,25 @@ test('a current poll heartbeats before waiting for a slot or running and stops t
 	const events: string[] = [];
 	let granted = false;
 	let current = body.runId;
+	let supersedes: string[] | undefined = [previous];
 	const msg = { body, attempts: 1, ack() { events.push('ack'); }, retry() { assert.fail('unexpected retry'); } } as unknown as Message<StudioRenderJob>;
 	const slots = { async acquire() { events.push('acquire'); return { granted }; }, async release() { events.push('release'); } };
 	const env = {
 		MEDIA_PRIVATE: {
 			async head() { return null; },
-			async get() { return { async json() { return { runId: current, supersedes: [previous] }; } }; },
-			async put(key: string) { assert.equal(key, studioExportHeartbeatKey(body.videoId, body.exportId, body.runId)); events.push('heartbeat'); },
+			async get() { return { etag: 'claim', async json() { return { runId: current, supersedes }; } }; },
+			async put(key: string, bodyText: string, options?: { onlyIf: { etagMatches: string } }) {
+				if (key === studioExportSpecKey(body.videoId, body.exportId)) {
+					assert.equal(options?.onlyIf.etagMatches, 'claim');
+					supersedes = JSON.parse(bodyText).supersedes;
+					assert.equal(supersedes, undefined);
+					events.push('clear previous');
+				} else {
+					assert.equal(key, studioExportHeartbeatKey(body.videoId, body.exportId, body.runId));
+					events.push('heartbeat');
+				}
+				return {};
+			},
 		},
 		TRANSCODE_QUEUE: { async send() { events.push('poll'); } },
 		TRANSCODE_SLOTS: { idFromName: (name: string) => name, get: () => slots },
@@ -68,10 +80,10 @@ test('a current poll heartbeats before waiting for a slot or running and stops t
 		}) },
 	} as unknown as Env;
 	await handleStudioRender(msg, env);
-	assert.deepEqual(events.splice(0), ['heartbeat', 'stop previous', 'release', 'acquire', 'poll', 'ack']);
+	assert.deepEqual(events.splice(0), ['heartbeat', 'stop previous', 'release', 'clear previous', 'acquire', 'poll', 'ack']);
 	granted = true;
 	await handleStudioRender(msg, env);
-	assert.deepEqual(events.splice(0), ['heartbeat', 'stop previous', 'release', 'acquire', 'render', 'poll', 'ack']);
+	assert.deepEqual(events.splice(0), ['heartbeat', 'acquire', 'render', 'poll', 'ack']);
 	current = crypto.randomUUID();
 	await handleStudioRender(msg, env);
 	assert.deepEqual(events, ['stop current', 'release', 'ack']);
