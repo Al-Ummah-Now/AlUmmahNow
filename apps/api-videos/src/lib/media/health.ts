@@ -11,8 +11,9 @@
  *            ─► global_settings/ops/media-health.json, written only when the health changed or the
  *               stored pass is IDLE_CHECK_MINUTES old (idle: one probe pair and one write per 15 min)
  *
- * The planner (playback.ts) reads the snapshot (cached 30 s) and moves an unhealthy provider behind
- * the healthy ones; it never drops the last way to play. A provider turning unhealthy is an Errors
+ * The planner (playback.ts) reads the snapshot (cached 30 s per isolate, and in the colo as the
+ * provider settings are, lib/media/settings.ts) and moves an unhealthy provider behind the
+ * healthy ones; it never drops the last way to play. A provider turning unhealthy is an Errors
  * page item (key media-provider-health:<id>, "Check now"), resolved when it is healthy again.
  */
 import {
@@ -27,12 +28,14 @@ import {
 	type MediaProviderId,
 	type ProviderHealth,
 } from '@al-ummah/shared-types';
+import { edgeCacheUrl, putEdgeCache, readEdgeCache } from '../edge-cache';
 import { logger } from '../logger';
 import { allProviders, type ProvidersEnv } from './providers';
 import { readMediaSettings } from './settings';
 
 export const HEALTH_KEY = 'ops/media-health.json';
 const HEALTH_TTL_MS = 30_000;
+export const HEALTH_TTL_SECONDS = HEALTH_TTL_MS / 1000;
 /** Minute rows kept (the window is at most an hour) */
 const KEEP_MS = 24 * 3600_000;
 /**
@@ -42,7 +45,10 @@ const KEEP_MS = 24 * 3600_000;
  */
 export const IDLE_CHECK_MINUTES = 15;
 
-export type HealthEnv = ProvidersEnv & { SEARCH_DB?: D1Database; global_settings?: R2Bucket };
+export type HealthEnv = ProvidersEnv & { SEARCH_DB?: D1Database; global_settings?: R2Bucket; VIDEOS_API_URL?: string };
+
+/** The colo's copy of the snapshot, keyed on this API's own origin (settings.ts) */
+const coloUrl = (env: { VIDEOS_API_URL?: string }) => (env.VIDEOS_API_URL ? edgeCacheUrl(env.VIDEOS_API_URL, `media/${HEALTH_KEY}`) : null);
 
 let cache: { at: number; value: MediaHealthSnapshot | null } | null = null;
 
@@ -96,12 +102,20 @@ export async function countProviderFailure(env: Pick<HealthEnv, 'SEARCH_DB'>, pr
 	}
 }
 
-export async function readHealth(env: Pick<HealthEnv, 'global_settings'>, fresh = false): Promise<MediaHealthSnapshot | null> {
+export async function readHealth(env: Pick<HealthEnv, 'global_settings' | 'VIDEOS_API_URL'>, fresh = false): Promise<MediaHealthSnapshot | null> {
 	if (!fresh && cache && Date.now() - cache.at < HEALTH_TTL_MS) return cache.value;
 	let value: MediaHealthSnapshot | null = null;
 	try {
-		const object = await withStorageRetry('get', async () => env.global_settings?.get(HEALTH_KEY));
-		value = (await object?.json<MediaHealthSnapshot>()) ?? null;
+		// A fresh read (the health pass) asks R2, and shares what it learns
+		const colo = coloUrl(env);
+		// Wrapped, so a stored "no snapshot yet" (null) is a hit and not a miss
+		const shared = !fresh && colo ? await readEdgeCache<{ value: MediaHealthSnapshot | null }>(colo) : null;
+		if (shared) value = shared.value ?? null;
+		else {
+			const object = await withStorageRetry('get', async () => env.global_settings?.get(HEALTH_KEY));
+			value = (await object?.json<MediaHealthSnapshot>()) ?? null;
+			if (colo) await putEdgeCache(colo, { value }, HEALTH_TTL_SECONDS);
+		}
 	} catch (error) {
 		logger.warn('[Media] Could not read provider health', { error: error instanceof Error ? error.message : String(error) });
 	}
@@ -192,6 +206,8 @@ export async function runHealthCheck(env: HealthEnv & ErrorReporterEnv, ctx?: Ex
 		}
 		await env.global_settings?.put(HEALTH_KEY, JSON.stringify(snapshot), { httpMetadata: { contentType: 'application/json' } });
 		cache = { at: Date.now(), value: snapshot };
+		const colo = coloUrl(env);
+		if (colo) await putEdgeCache(colo, { value: snapshot }, HEALTH_TTL_SECONDS);
 		// Old minute rows go on the first stored pass of each hour
 		const hourStart = Math.floor(now.getTime() / 3600_000) * 3600_000;
 		if ((!prev?.checkedAt || Date.parse(prev.checkedAt) < hourStart) && env.SEARCH_DB) {
