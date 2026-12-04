@@ -53,6 +53,8 @@ export const getPublication = (channel: string, video: string, id: string, mode:
   request<StudioPublication>(channel, video, `/exports/${encodeURIComponent(id)}/publish?mode=${mode}`, 'GET', undefined, signal);
 export const revertPublication = (channel: string, video: string, id: string) =>
   request<StudioPublication>(channel, video, `/exports/${encodeURIComponent(id)}/publish`, 'POST', { mode: 'revert' });
+export const dismissCaptionReview = (channel: string, video: string) =>
+  request<true>(channel, video, '/caption-timing-review', 'DELETE');
 
 export const getTimelineSource = (channel: string, video: string, sourceVideo: string, signal?: AbortSignal) =>
   request<{ source: StudioEdl['sources'][number]; title: string; playUrl: string }>(

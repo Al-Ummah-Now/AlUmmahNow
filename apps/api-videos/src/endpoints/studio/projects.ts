@@ -11,6 +11,7 @@ import { choosePlayback, type PlaybackEnv } from '../../lib/media/playback';
 import { apiError } from '../../lib/api-error';
 import { publicationStatus, publishStudioDraft, replaceStudioMedia } from '../../lib/studio/publish';
 import { logger } from '../../lib/logger';
+import { clearStudioCaptionTimingReview } from '../../lib/videoWrites';
 
 const ID = z.object({ videoId: RecordId });
 const EXPORT = ID.extend({ exportId: z.uuid() });
@@ -184,6 +185,24 @@ export class StudioSourceGet extends AuthenticatedRoute {
 			const data = await resolveTimelineSource(c.env.videos, video, params.sourceId);
 			const playback = await choosePlayback(c.env as unknown as PlaybackEnv, data.video as ProviderVideo, { context: 'studio-timeline' });
 			return c.json({ success: true, data: { source: data.source, title: data.title, playUrl: playback.sources[0]?.playUrl ?? data.playUrl } });
+		});
+	}
+}
+
+export class StudioCaptionReviewDismiss extends AuthenticatedRoute {
+	schema = addAuthToSchema({
+		tags: ['Studio'], summary: 'Dismiss the caption timing review notice',
+		request: { params: ID },
+		responses: { '200': response(z.literal(true)), '403': errorResponse, '404': errorResponse, '503': errorResponse },
+	}, 'required');
+
+	async handle(c: AppContext) {
+		const { params } = await this.getValidatedData<typeof this.schema>();
+		return withProject(c, params.videoId, this.getUserId(c), async (_bucket, video) => {
+			const result = await clearStudioCaptionTimingReview(c.env.videos, video.id, video.userId);
+			if (result.status === 'missing') throw new StudioProjectError(404, 'video_not_found');
+			if (result.status === 'forbidden') return apiError(c, 403, 'forbidden');
+			return c.json({ success: true, data: true });
 		});
 	}
 }

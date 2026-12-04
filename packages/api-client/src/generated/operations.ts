@@ -43,6 +43,7 @@ export const OPERATIONS = {
 	delete_RenditionsCancel: { method: "DELETE", path: "/api/v1/videos/{videoId}/renditions/{stagingId}" },
 	delete_SavedPostRemove: { method: "DELETE", path: "/api/v1/library/saved-posts/{postId}" },
 	delete_StudioAssetDelete: { method: "DELETE", path: "/api/v1/studio/assets/{assetId}" },
+	delete_StudioCaptionReviewDismiss: { method: "DELETE", path: "/api/v1/studio/projects/{videoId}/caption-timing-review" },
 	delete_SubscriptionDelete: { method: "DELETE", path: "/api/v1/channels/{id}/subscriptions" },
 	delete_SubtitlesDelete: { method: "DELETE", path: "/api/v1/videos/{videoId}/subtitles/{language}" },
 	delete_UnheartPostComment: { method: "DELETE", path: "/api/v1/community/channels/{channelId}/posts/{postId}/comments/{commentId}/heart" },
@@ -910,6 +911,19 @@ export interface Operations {
 		body: never;
 		response: {
 			success: true;
+		};
+	};
+	/** DELETE /api/v1/studio/projects/{videoId}/caption-timing-review — Dismiss the caption timing review notice */
+	delete_StudioCaptionReviewDismiss: {
+		path: {
+			videoId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: true;
 		};
 	};
 	/** DELETE /api/v1/channels/{id}/subscriptions — Unsubscribe from a channel */

@@ -15,13 +15,14 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { reportError } from '@/lib/errors/reporter';
 import { fetchStudioAsset, getBrandKit, type BrandKit } from '@/lib/studio/brand-client';
-import { exportProject, getExport, getPublication, getTimelineSource, loadProject, publishExport, revertPublication, saveProject,
+import { dismissCaptionReview, exportProject, getExport, getPublication, getTimelineSource, loadProject, publishExport, revertPublication, saveProject,
   type StudioExportState, type StudioProjectState, type StudioPublication, } from '@/lib/studio/project-client';
 import type { VideoObject } from '@/interfaces';
 
 type PublicationMode = 'replace' | 'draft' | 'revert';
 type Player = Parameters<NonNullable<CustomVideoPlayerProps['onPlayerReady']>>[0] & {
   playbackRate?: (rate: number) => number | void;
+  ended?: () => boolean;
 };
 type Draft = { id?: string; type: StudioTitle['style']['position']; ar: string; en: string; start: string; duration: string };
 type History = { past: StudioEdl[]; current: StudioEdl; next: StudioEdl[] };
@@ -148,14 +149,18 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
     let last = performance.now();
     let frame: number;
     const step = (now: number) => {
-      const elapsed = now - last;
-      last = now;
-      setTime((playhead) => Math.min(duration, playhead + elapsed));
+      const elapsed = Math.max(0, Math.floor(now - last));
+      last += elapsed;
+      if (elapsed) setTime((playhead) => Math.min(duration, playhead + elapsed));
       frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
   }, [duration, gap, playing]);
+
+  useEffect(() => {
+    if (playing && time >= duration) setPlaying(false);
+  }, [duration, playing, time]);
 
   const exportId = job?.exportId;
   const exportStatus = job?.status;
@@ -220,21 +225,27 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
     playerClip.current = item.id;
     instance.playbackRate?.(item.speed ?? 1);
     instance.volume(Math.min(1, item.volume ?? 1));
-    instance.on('play', () => setPlaying(true));
-    instance.on('pause', () => { if (player.current === instance) setPlaying(false); });
+    const end = studioClipEnd(item);
+    const advance = () => {
+      if (player.current !== instance) return;
+      player.current = null;
+      playerClip.current = undefined;
+      setTime(end);
+      setPlaying(end < duration);
+      instance.pause();
+    };
+    instance.on('play', () => { if (player.current === instance) setPlaying(true); });
+    instance.on('pause', () => { if (player.current === instance && !instance.ended?.()) setPlaying(false); });
+    instance.on('ended', advance);
     instance.on('timeupdate', () => {
       if (player.current !== instance) return;
       const sourceMs = Math.round((instance.currentTime() ?? 0) * 1000);
       const offset = Math.max(0, Math.round((sourceMs - item.inMs) / (item.speed ?? 1)));
       if (sourceMs >= item.outMs) {
-        setTime(studioClipEnd(item));
-        if (studioClipEnd(item) >= duration) setPlaying(false);
-        player.current = null;
-        playerClip.current = undefined;
-        instance.pause();
+        advance();
         return;
       }
-      setTime(item.timelineStartMs + offset);
+      setTime(Math.min(end - 1, item.timelineStartMs + offset));
     });
     instance.on('dispose', () => {
       if (player.current === instance) {
@@ -243,6 +254,19 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
       }
     });
     if (playing) void instance.play()?.catch(() => setPlaying(false));
+  }
+
+  async function dismissCaptionNotice() {
+    setBusy(true);
+    try {
+      await dismissCaptionReview(channelId, video.id);
+      setSaved((current) => current && { ...current, captionTimingReview: undefined });
+    } catch (error) {
+      const ref = reportError(error, { shown: true, extra: { videoId: video.id, action: 'studio-caption-review-dismiss' } });
+      setNotice({ error: true, text: copy.failed, ref });
+    } finally {
+      setBusy(false);
+    }
   }
 
   function seek(ms: number) {
@@ -341,7 +365,12 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
         <h1 className="text-xl font-semibold">{t.studio.timeline.heading}</h1>
         <p className="text-sm text-muted-foreground" dir="auto">{video.title}</p>
       </header>
-      {saved?.captionTimingReview && <p role="status" className="text-sm text-muted-foreground">{t.studio.timeline.reviewCaptions}</p>}
+      {saved?.captionTimingReview && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="status" className="text-sm text-muted-foreground">{t.studio.timeline.reviewCaptions}</p>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => void dismissCaptionNotice()}>{t.studio.timeline.dismissCaptionReview}</Button>
+        </div>
+      )}
       {notice && <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'text-[var(--fanous-color-error-text)]' : 'text-muted-foreground'}>{notice.text}{notice.ref && <> <bdi>{notice.ref}</bdi></>}</p>}
       {!project || !brand ? (!notice?.error && <p role="status">{t.common.loading}</p>) : (
         <>
@@ -359,7 +388,7 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
                     lang={lang} onPlayerReady={(instance) => onPlayerReady(instance, clip)}
                   />
                 ) : (
-                  <div className="flex aspect-video items-center justify-center bg-background">
+                  <div className="flex items-center justify-center bg-background" style={{ aspectRatio: `${project.settings.width} / ${project.settings.height}` }}>
                     {gap && <Button variant="outline" onClick={() => setPlaying((active) => !active)}>
                       {playing ? t.studio.timeline.pauseGap : t.studio.timeline.playGap}
                     </Button>}

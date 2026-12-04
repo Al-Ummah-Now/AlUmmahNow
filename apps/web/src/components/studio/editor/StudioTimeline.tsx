@@ -36,13 +36,15 @@ export function StudioTimeline({ channelId, videoId, videoTitle, project, playhe
   const [sourceId, setSourceId] = useState(videoId);
   const [query, setQuery] = useState('');
   const [choices, setChoices] = useState<{ id: string; title: string }[]>([]);
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<{ text: string; ref?: string }>();
   const [lookup, setLookup] = useState(false);
   const appendRequest = useRef<AbortController | null>(null);
   const [cutStart, setCutStart] = useState('');
   const [cutEnd, setCutEnd] = useState('');
   const selectedClip = clips.find(({ id }) => id === selected);
   const shown = selectedClip ?? clips[0];
+  const coversAllClips = clips.length > 0 && clips.every((clip) =>
+    ms(cutStart) <= clip.timelineStartMs && ms(cutEnd) >= studioClipEnd(clip));
   const next = shown && clips.find((clip) => clip.timelineStartMs === studioClipEnd(shown) && clip.inMs === shown.outMs &&
     clip.sourceId === shown.sourceId && (clip.speed ?? 1) === (shown.speed ?? 1) && (clip.volume ?? 1) === (shown.volume ?? 1));
 
@@ -70,7 +72,7 @@ export function StudioTimeline({ channelId, videoId, videoTitle, project, playhe
       apply(applyStudioTimelineEdit(basedOn, op));
       return true;
     } catch {
-      setProblem(copy.invalid);
+      setProblem({ text: copy.invalid });
       return false;
     }
   }
@@ -81,21 +83,21 @@ export function StudioTimeline({ channelId, videoId, videoTitle, project, playhe
     appendRequest.current = controller;
     setLookup(true);
     setProblem(undefined);
-    const path = `aun:video:${sourceId}`;
     try {
-      const source = project.sources.find((item) => item.path === path) ??
-        (await getTimelineSource(channelId, videoId, sourceId, controller.signal)).source;
+      const source = sourceId === videoId ? project.sources[0] : (await getTimelineSource(channelId, videoId, sourceId, controller.signal)).source;
       if (controller.signal.aborted) return;
-      const sourceProject = project.sources.some(({ id }) => id === source.id) ? project : { ...project, sources: [...project.sources, source] };
+      const sources = project.sources.some(({ id }) => id === source.id)
+        ? project.sources.map((item) => item.id === source.id ? source : item)
+        : [...project.sources, source];
       const id = crypto.randomUUID();
-      if (edit({ op: 'append', trackId: track.id, clip: { id, sourceId: source.id, inMs: 0, outMs: source.durationMs } }, sourceProject)) {
+      if (edit({ op: 'append', trackId: track.id, clip: { id, sourceId: source.id, inMs: 0, outMs: source.durationMs } }, { ...project, sources })) {
         setSelected(id);
         seek(duration);
       }
     } catch (error) {
       if (controller.signal.aborted) return;
       const ref = reportError(error, { shown: true, extra: { channelId, action: 'studio-source-append' } });
-      setProblem(`${copy.sourceFailed} ${ref}`);
+      setProblem({ text: copy.sourceFailed, ref });
     } finally {
       appendRequest.current = null;
       setLookup(false);
@@ -104,9 +106,10 @@ export function StudioTimeline({ channelId, videoId, videoTitle, project, playhe
 
   function split(clip: StudioClip) {
     const id = crypto.randomUUID();
-    if (edit({ op: 'split', clipId: clip.id, atMs: playhead, newId: id })) {
+    const atMs = Math.round(playhead);
+    if (edit({ op: 'split', clipId: clip.id, atMs, newId: id })) {
       setSelected(id);
-      seek(playhead);
+      seek(atMs);
     }
   }
 
@@ -151,14 +154,14 @@ export function StudioTimeline({ channelId, videoId, videoTitle, project, playhe
           {duration > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 bg-[var(--aun-btn-filled-bg)]" style={{ left: `${Math.min(playhead, duration) / duration * 100}%` }} />}
         </div>
       </div>
-      {problem && <p role="alert" className="text-sm text-[var(--fanous-color-error-text)]">{problem}</p>}
+      {problem && <p role="alert" className="text-sm text-[var(--fanous-color-error-text)]">{problem.text}{problem.ref && <> <bdi>{problem.ref}</bdi></>}</p>}
       <fieldset disabled={locked || lookup} className="min-w-0 space-y-4">
         {shown && track && (
           <>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" disabled={playhead <= shown.timelineStartMs || playhead >= studioClipEnd(shown)} onClick={() => split(shown)}>{copy.split}</Button>
               <Button variant="outline" size="sm" disabled={!next} onClick={() => next && edit({ op: 'join', leftId: shown.id, rightId: next.id })}>{copy.join}</Button>
-              <Button variant="ghost" size="sm" onClick={() => edit({ op: 'rippleDeleteClip', clipId: shown.id })}>{copy.remove}</Button>
+              <Button variant="ghost" size="sm" disabled={clips.length <= 1} onClick={() => edit({ op: 'rippleDeleteClip', clipId: shown.id })}>{copy.remove}</Button>
             </div>
             <form
               key={`${shown.id}-${shown.inMs}-${shown.outMs}-${shown.timelineStartMs}`}
@@ -189,7 +192,7 @@ export function StudioTimeline({ channelId, videoId, videoTitle, project, playhe
         }}>
           <label className="grid w-32 gap-1 text-sm">{copy.cutStart}<Input dir="ltr" type="number" step={0.001} min={0} max={duration / 1000} required value={cutStart} onChange={(event) => setCutStart(event.target.value)} /></label>
           <label className="grid w-32 gap-1 text-sm">{copy.cutEnd}<Input dir="ltr" type="number" step={0.001} min={0} max={duration / 1000} required value={cutEnd} onChange={(event) => setCutEnd(event.target.value)} /></label>
-          <Button type="submit" variant="outline" size="sm" disabled={!duration}>{copy.cut}</Button>
+          <Button type="submit" variant="outline" size="sm" disabled={!duration || coversAllClips}>{copy.cut}</Button>
         </form>
         <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
           <label className="grid min-w-48 gap-1 text-sm">{copy.search}<Input type="search" dir="auto" value={query} onChange={(event) => setQuery(event.target.value)} /></label>

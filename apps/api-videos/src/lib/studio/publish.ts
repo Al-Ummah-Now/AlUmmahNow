@@ -3,6 +3,7 @@ import {
 	type StudioSourceChoice, type VideoObject,
 } from '@al-ummah/shared-types';
 import type { AppContext } from '../../base';
+import { listDrafts, readTracks } from '../captions/drafts';
 import { completeOriginal } from '../media/originals';
 import { enqueueTranscode, type MediaEnv, type MediaVideo } from '../media/r2-delivery';
 import { initialMedia } from '../media/refs';
@@ -218,7 +219,13 @@ export async function replaceStudioMedia(c: AppContext, bucket: R2Bucket, video:
 	if (mode === 'replace' && !spec) throw new StudioProjectError(404, 'export_not_found');
 	const parsed = spec && studioExportSpecSchema.safeParse(await spec.json());
 	if (parsed && !parsed.success) throw new StudioProjectError(422, 'unsupported_project');
-	const captionTimingReview = parsed?.data?.captionTimingReview || undefined;
+	const hasCaptions = async () => {
+		if (video.hasSubtitles || video.subtitles?.length) return true;
+		if (!c.env.subtitles) return false;
+		const [tracks, drafts] = await Promise.all([readTracks(c.env.subtitles, video.id), listDrafts(c.env.subtitles, video.id)]);
+		return tracks.length > 0 || drafts.length > 0;
+	};
+	const captionTimingReview = (parsed?.data?.captionTimingReview && await hasCaptions()) || undefined;
 	const result = await enqueueTranscode(c.env as unknown as MediaEnv, video.id, 'upload', { force: true, studioPublish: choice, captionTimingReview });
 	if (!result.queued) {
 		const latest = await publicationStatus(c, video, exportId, mode);

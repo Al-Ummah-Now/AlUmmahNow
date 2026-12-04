@@ -16,6 +16,18 @@ export const studioClipEnd = (clip: StudioClip) => clip.timelineStartMs + studio
 export const studioSourceAt = (clip: StudioClip, ms: number) =>
   Math.min(clip.outMs, clip.inMs + Math.round(Math.max(0, ms - clip.timelineStartMs) * (clip.speed ?? 1)));
 
+export function pruneStudioTimelineSources(project: StudioEdl): StudioEdl {
+  const referenced = new Set(project.tracks.flatMap(({ clips }) => (clips ?? []).map(({ sourceId }) => sourceId)));
+  const sources = project.sources.filter(({ id }, index) => index === 0 || referenced.has(id));
+  return sources.length === project.sources.length ? project : { ...project, sources };
+}
+
+function validateTimelineEdit(project: StudioEdl) {
+  const videoTracks = project.tracks.filter(({ kind }) => kind === 'video');
+  if (videoTracks.length && !videoTracks.some(({ clips }) => clips?.length)) throw new Error('Keep at least one video clip');
+  return studioEdlSchema.parse(pruneStudioTimelineSources(project));
+}
+
 function unlocked(track: Track | undefined): Track {
   if (!track || track.locked) throw new Error('Track is not editable');
   return track;
@@ -35,6 +47,19 @@ function rippleRange(project: StudioEdl, start: number, end: number) {
   const shift = end - start;
   const map = (ms: number) => ms <= start ? ms : ms >= end ? ms - shift : start;
   const touched = new Set<string>();
+  const ids = new Set([
+    ...project.sources, ...project.markers, ...project.transitions, ...project.tracks,
+    ...project.tracks.flatMap((track) => [...track.clips ?? [], ...track.titles ?? [], ...track.captions ?? []]),
+  ].map(({ id }) => id));
+  function splitId(id: string) {
+    for (let count = 1; ; count++) {
+      const suffix = count === 1 ? '_r' : `_r${count}`;
+      const candidate = id.slice(0, 128 - suffix.length) + suffix;
+      if (ids.has(candidate)) continue;
+      ids.add(candidate);
+      return candidate;
+    }
+  }
   for (const track of project.tracks.filter((track) => !track.locked)) {
     track.clips = track.clips?.flatMap((clip) => {
       if (studioClipEnd(clip) <= start) return [clip];
@@ -44,7 +69,7 @@ function rippleRange(project: StudioEdl, start: number, end: number) {
       const before = clip.timelineStartMs < start;
       if (before) pair.push({ ...clip, outMs: studioSourceAt(clip, start) });
       if (studioClipEnd(clip) > end) pair.push({
-        ...clip, id: before ? `${clip.id}_r` : clip.id, inMs: studioSourceAt(clip, end), timelineStartMs: start,
+        ...clip, id: before ? splitId(clip.id) : clip.id, inMs: studioSourceAt(clip, end), timelineStartMs: start,
       });
       return pair;
     });
@@ -68,13 +93,13 @@ export function applyStudioTimelineEdit(project: StudioEdl, edit: StudioTimeline
   const next = structuredClone(project);
   if (edit.op === 'rippleDeleteRange') {
     rippleRange(next, edit.startMs, edit.endMs);
-    return studioEdlSchema.parse(next);
+    return validateTimelineEdit(next);
   }
   if (edit.op === 'append') {
     const track = unlocked(next.tracks.find(({ id }) => id === edit.trackId));
     const end = Math.max(0, ...(track.clips ?? []).map(studioClipEnd));
     insert(track, { ...edit.clip, timelineStartMs: edit.clip.timelineStartMs ?? end });
-    return studioEdlSchema.parse(next);
+    return validateTimelineEdit(next);
   }
   const tracked = edit.op === 'join' ? edit.leftId : edit.clipId;
   const track = unlocked(next.tracks.find(({ clips }) => clips?.some(({ id }) => id === tracked)));
@@ -122,5 +147,5 @@ export function applyStudioTimelineEdit(project: StudioEdl, edit: StudioTimeline
       break;
     }
   }
-  return studioEdlSchema.parse(next);
+  return validateTimelineEdit(next);
 }

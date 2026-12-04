@@ -5,7 +5,7 @@ import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 import { BrandKitGet, BrandKitPut, StudioAssetCreate, StudioAssetDelete, StudioAssetGet, StudioAssetsList } from '../endpoints/studio/brandKit';
 
-import { StudioExportCreate, StudioExportDownload, StudioExportGet, StudioOriginalPreview, StudioProjectGet, StudioProjectPut, StudioPublicationGet, StudioPublicationCreate, StudioSourceGet } from '../endpoints/studio/projects';
+import { StudioCaptionReviewDismiss, StudioExportCreate, StudioExportDownload, StudioExportGet, StudioOriginalPreview, StudioProjectGet, StudioProjectPut, StudioPublicationGet, StudioPublicationCreate, StudioSourceGet } from '../endpoints/studio/projects';
 
 const app = new Hono();
 
@@ -29,5 +29,6 @@ studioRouter.post('/projects/:videoId/exports/:exportId/publish', StudioPublicat
 
 studioRouter.get('/projects/:videoId/sources/:sourceId', StudioSourceGet);
 studioRouter.get('/projects/:videoId/original-preview', StudioOriginalPreview);
+studioRouter.delete('/projects/:videoId/caption-timing-review', StudioCaptionReviewDismiss);
 
 export default studioRouter;

@@ -1,5 +1,5 @@
 import {
-	makeStudioProject, studioClipDuration, studioDuration, studioEdlSchema, studioExportFailureKey, studioExportFileKey, studioExportHeartbeatKey, studioExportLogoKey, studioExportSpecKey,
+	makeStudioProject, pruneStudioTimelineSources, studioClipDuration, studioDuration, studioEdlSchema, studioExportFailureKey, studioExportFileKey, studioExportHeartbeatKey, studioExportLogoKey, studioExportSpecKey,
 	STUDIO_EXPORT_HEARTBEAT_MS, STUDIO_EXPORT_MAX_DURATION_MS, STUDIO_EXPORT_MAX_FPS, studioExportSpecSchema, visibleStudioTitles,
 	type StudioEdl, type StudioExportSpec, type StudioRenderJob, type VideoObject,
 } from '@al-ummah/shared-types';
@@ -93,7 +93,7 @@ export async function readStudioProject(bucket: R2Bucket, video: VideoObject): P
 	const existing = await bucket.get(projectKey(video.id));
 	const state = existing ? await existing.json<StoredProject>() : { revision: null, project: fullSourceProject(video) };
 	const media = (video as VideoObject & MediaVideo).studioMedia;
-	return { ...state, captionTimingReview: media?.captionTimingReview, activeExportId: media?.active !== 'original' ? media?.active : undefined };
+	return { ...state, project: pruneStudioTimelineSources(state.project), captionTimingReview: media?.captionTimingReview, activeExportId: media?.active !== 'original' ? media?.active : undefined };
 }
 
 export async function saveStudioProject(bucket: R2Bucket, videos: R2Bucket, video: VideoObject, basedOn: string | null, input: StudioEdl): Promise<StoredProject> {
@@ -101,9 +101,10 @@ export async function saveStudioProject(bucket: R2Bucket, videos: R2Bucket, vide
 	const existing = await bucket.get(key);
 	const previous = existing ? await existing.json<StoredProject>() : { revision: null, project: fullSourceProject(video) };
 	if (previous.revision !== basedOn) throw new StudioProjectError(409, 'project_changed');
-	await checkStudioTimeline(videos, video, input, previous.project);
+	const pruned = pruneStudioTimelineSources(input);
+	await checkStudioTimeline(videos, video, pruned, previous.project);
 	const parsed = studioEdlSchema.safeParse({
-		...input,
+		...pruned,
 		metadata: { ...input.metadata, createdAtMs: previous.project.metadata.createdAtMs, updatedAtMs: Date.now() },
 	});
 	if (!parsed.success) throw new StudioProjectError(422, 'unsupported_project');

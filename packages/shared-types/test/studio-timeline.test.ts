@@ -40,3 +40,23 @@ test('trim preserves the source-to-timeline mapping, move rejects overlaps, and 
   const moved = applyStudioTimelineEdit(appended, { op: 'move', clipId: 'added', trackId: 'video', startMs: 7000 });
   assert.equal(clips(moved)[1].timelineStartMs, 7000);
 });
+
+test('repeated cuts reserve distinct suffixes even at the EDL ID length limit', () => {
+  const project = initial();
+  const id = 'x'.repeat(128);
+  clips(project)[0].id = id;
+  const first = applyStudioTimelineEdit(project, { op: 'rippleDeleteRange', startMs: 5000, endMs: 6000 });
+  const second = applyStudioTimelineEdit(first, { op: 'rippleDeleteRange', startMs: 1000, endMs: 2000 });
+  assert.deepEqual(clips(second).map((clip) => clip.id), [id, 'x'.repeat(125) + '_r2', 'x'.repeat(126) + '_r']);
+});
+
+test('the base source survives edits, unused secondary inputs are pruned, and the last clip is protected', () => {
+  const project = initial();
+  assert.throws(() => applyStudioTimelineEdit(project, { op: 'rippleDeleteClip', clipId: 'clip' }), /at least one video clip/);
+  assert.throws(() => applyStudioTimelineEdit(project, { op: 'rippleDeleteRange', startMs: 0, endMs: 10000 }), /at least one video clip/);
+  const source = { ...project.sources[0], id: 'source-2', path: 'aun:video:another' };
+  const edited = applyStudioTimelineEdit({ ...project, sources: [...project.sources, source] }, {
+    op: 'append', trackId: 'video', clip: { id: 'added', sourceId: source.id, inMs: 0, outMs: 2000 },
+  });
+  assert.deepEqual(applyStudioTimelineEdit(edited, { op: 'rippleDeleteClip', clipId: 'added' }).sources, project.sources);
+});

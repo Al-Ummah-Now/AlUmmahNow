@@ -2,20 +2,22 @@ import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 import { Hono, type Next } from 'hono';
 import {
-	applyTitleEdit, originalPartKey, STUDIO_EXPORT_MAX_DURATION_MS, studioExportFailureKey, studioExportFileKey,
+	applyStudioTimelineEdit, applyTitleEdit, originalPartKey, STUDIO_EXPORT_MAX_DURATION_MS, studioExportFailureKey, studioExportFileKey,
 	studioExportHeartbeatKey, studioExportPrefix, studioExportSpecKey, studioOriginalKey, studioEdlSchema,
 	type StudioRenderJob, type StudioTitle, type VideoObject,
 } from '@al-ummah/shared-types';
 import {
-	queueStudioExport, readStudioProject, saveStudioProject, StudioProjectError, studioExportStatus,
+	queueStudioExport, readStudioProject, resolveTimelineSource, saveStudioProject, StudioProjectError, studioExportStatus,
 } from '../src/lib/studio/projects';
-import { StudioOriginalPreview, StudioProjectGet, StudioPublicationCreate } from '../src/endpoints/studio/projects';
+import { StudioCaptionReviewDismiss, StudioOriginalPreview, StudioProjectGet, StudioPublicationCreate, StudioSourceGet } from '../src/endpoints/studio/projects';
 import { assignTier, saveTier } from '../src/lib/creatorTiers';
 import { publishStudioDraft } from '../src/lib/studio/publish';
 import { SqliteD1 } from './search-sqlite-d1';
 import { UPLOAD_SESSION_OPERATION, uploadSessionLimitMiddleware } from '../src/middleware/upload-limits';
 import type { AppContext } from '../src/base';
 import { buildApp } from './helpers';
+import R2Repository from '../src/lib/r2Repo';
+import { patchVideo } from '../src/lib/videoWrites';
 
 class Bucket {
 	private seq = 0;
@@ -105,6 +107,53 @@ test('a stranded render claim can be requeued once after 15 minutes', async () =
 	await store.put(studioExportFileKey(video.id, revision), 'mp4');
 	assert.equal((await queueStudioExport(bucket, bucket, queue, video, 'owner', revision)).status, 'ready');
 	assert.equal(jobs.length, 2);
+});
+
+test('timeline sources are limited to ready media in the editing channel', async () => {
+	const store = new Bucket();
+	const videos = store as unknown as R2Bucket;
+	const channels = new Bucket();
+	await channels.put(video.channelId!, JSON.stringify({ userId: 'owner' }));
+	await store.put(video.id, JSON.stringify(video));
+	await store.put('other', JSON.stringify({ ...video, id: 'other', channelId: 'foreign' }));
+	await store.put('waiting', JSON.stringify({ ...video, id: 'waiting', uploadStatus: 'processing' }));
+	const app = buildApp((router) => router.get('/api/studio/projects/:videoId/sources/:sourceId', StudioSourceGet), { userId: 'owner' });
+	const env = { videos, channels, MEDIA_PRIVATE: new Bucket() } as never;
+	for (const [source, error, status] of [['other', 'video_not_found', 404], ['waiting', 'source_not_ready', 422]] as const) {
+		await assert.rejects(resolveTimelineSource(videos, video, source), new RegExp(error));
+		const result = await app.request(`/api/studio/projects/${video.id}/sources/${source}`, {}, env);
+		assert.equal(result.status, status);
+	}
+});
+
+test('saves and snapshots only the ready sources referenced by a multi-source timeline', async () => {
+	const store = new Bucket();
+	const videos = store as unknown as R2Bucket;
+	const bucket = new Bucket() as unknown as R2Bucket;
+	const second = { ...video, id: 'secondary', duration: 3, uploadStatus: 'ready' };
+	await store.put(second.id, JSON.stringify(second));
+	const { source } = await resolveTimelineSource(videos, video, second.id);
+	const { project } = await readStudioProject(bucket, video);
+	const appended = applyStudioTimelineEdit({ ...project, sources: [...project.sources, source] }, {
+		op: 'append', trackId: 'video', clip: { id: 'appended', sourceId: source.id, inMs: 0, outMs: 3000 },
+	});
+	const first = await saveStudioProject(bucket, videos, video, null, appended);
+	const jobs: StudioRenderJob[] = [];
+	const queue = { async send(job: StudioRenderJob) { jobs.push(job); } };
+	await queueStudioExport(bucket, videos, queue, video, 'owner', first.revision);
+	const firstSpec = await (await bucket.get(studioExportSpecKey(video.id, first.revision)))!.json<Record<string, unknown>>();
+	assert.deepEqual(firstSpec.sources, [{ videoId: video.id, choice: 'original' }, { videoId: second.id }]);
+	assert.equal(firstSpec.durationMs, 13000);
+	assert.equal(jobs.length, 1);
+
+	// An older client can send the removed clip's metadata even after the source was deleted.
+	await store.put(second.id, JSON.stringify({ ...second, isDeleted: true }));
+	const legacy = { ...first.project, tracks: project.tracks };
+	const next = await saveStudioProject(bucket, videos, video, first.revision, legacy);
+	assert.deepEqual(next.project.sources, project.sources);
+	await queueStudioExport(bucket, videos, queue, video, 'owner', next.revision);
+	const nextSpec = await (await bucket.get(studioExportSpecKey(video.id, next.revision)))!.json<Record<string, unknown>>();
+	assert.deepEqual(nextSpec.sources, [{ videoId: video.id, choice: 'original' }]);
 });
 
 test('oversized edit settings return 422 at both save and export', async () => {
@@ -307,7 +356,7 @@ test('replace and restore use the normal transcode without an upload session and
 	const { enqueueTranscode, applyJobEvent } = await import('../src/lib/media/r2-delivery');
 	const { bunnyProvider } = await import('../src/lib/media/providers/bunny');
 	const videos = new Bucket();
-	await videos.put(video.id, JSON.stringify({ ...video, uploadStatus: 'ready', views: 82, commentsCount: 4, isPublic: true }));
+	await videos.put(video.id, JSON.stringify({ ...video, uploadStatus: 'ready', views: 82, commentsCount: 4, isPublic: true, hasSubtitles: true }));
 	const channels = new Bucket(), privateStore = new Bucket();
 	await channels.put(video.channelId!, JSON.stringify({ userId: 'owner' }));
 	const messages: import('@al-ummah/shared-types').TranscodeJobMessage[] = [];
@@ -325,6 +374,7 @@ test('replace and restore use the normal transcode without an upload session and
 	const app = buildApp((router) => {
 		router.use('*', async (c: AppContext, next: Next) => { c.set('channelId', video.channelId!); await next(); });
 		router.post('/api/studio/projects/:videoId/exports/:exportId/publish', StudioPublicationCreate);
+		router.delete('/api/studio/projects/:videoId/caption-timing-review', StudioCaptionReviewDismiss);
 	}, { userId: 'owner' });
 	const publish = (mode: 'replace' | 'revert') => app.request(
 		`/api/studio/projects/${video.id}/exports/${revision}/publish`,
@@ -346,6 +396,9 @@ test('replace and restore use the normal transcode without an upload session and
 	assert.deepEqual([edited.id, edited.views, edited.commentsCount], [video.id, 82, 4]);
 	assert.equal(edited.studioMedia.active, revision);
 	assert.equal(edited.studioMedia.captionTimingReview, true);
+	const acknowledged = await app.request(`/api/studio/projects/${video.id}/caption-timing-review`, { method: 'DELETE' }, env as never);
+	assert.equal(acknowledged.status, 200);
+	assert.equal((await (await videos.get(video.id))!.json()).studioMedia.captionTimingReview, undefined);
 
 	const duplicate = await enqueueTranscode(mediaEnv, video.id, 'upload', { force: true, studioPublish: revision });
 	assert.equal(duplicate.queued, false);
@@ -357,4 +410,20 @@ test('replace and restore use the normal transcode without an upload session and
 	const restored = await (await videos.get(video.id))!.json();
 	assert.equal(restored.studioMedia.active, 'original');
 	assert.equal(restored.studioMedia.captionTimingReview, undefined);
+	await videos.put(video.id, JSON.stringify({ ...restored, hasSubtitles: false }));
+	assert.equal((await publish('replace')).status, 200);
+	assert.equal((await complete(messages[2].jobId)).applied, true);
+	assert.equal((await (await videos.get(video.id))!.json()).studioMedia.captionTimingReview, undefined);
+});
+
+test('updating subtitle tracks clears the active and pending caption timing flags', async () => {
+	const store = new Bucket();
+	const active = crypto.randomUUID();
+	const pending = { choice: crypto.randomUUID(), jobId: crypto.randomUUID(), captionTimingReview: true };
+	await store.put(video.id, JSON.stringify({ ...video, studioMedia: { active, pending, captionTimingReview: true } }));
+	await patchVideo(new R2Repository<VideoObject>(store as unknown as R2Bucket), video.id, { subtitles: [] });
+	const saved = await (await store.get(video.id))!.json();
+	assert.equal(saved.studioMedia.active, active);
+	assert.equal(saved.studioMedia.captionTimingReview, undefined);
+	assert.deepEqual(saved.studioMedia.pending, { choice: pending.choice, jobId: pending.jobId });
 });

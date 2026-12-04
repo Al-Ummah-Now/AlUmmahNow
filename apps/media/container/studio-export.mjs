@@ -128,14 +128,17 @@ function tempo(rate) {
 }
 
 async function timelineFilters(run, spec, inputs, normalize) {
-	const audioStreams = await Promise.all(inputs.map((file) => run('ffprobe', [
-		'-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=index', '-of', 'csv=p=0', file,
-	]).then((streams) => streams.trim().length > 0)));
+	const audioStreams = new Map(await Promise.all([...new Set(spec.clips.map(({ source }) => source))].map(async (source) => {
+		const streams = await run('ffprobe', [
+			'-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=index', '-of', 'csv=p=0', inputs[source],
+		]);
+		return [source, streams.trim().length > 0];
+	})));
 	const filters = [];
 	const pairs = [];
 	let cursor = 0;
 
-	for (const clip of spec.clips) {
+	for (const [inputIndex, clip] of spec.clips.entries()) {
 		if (clip.timelineStartMs > cursor) {
 			const gap = seconds(clip.timelineStartMs - cursor);
 			const index = pairs.length;
@@ -144,13 +147,10 @@ async function timelineFilters(run, spec, inputs, normalize) {
 			pairs.push(`[v${index}][a${index}]`);
 		}
 		const index = pairs.length;
-		const inTime = seconds(clip.inMs);
-		const outTime = seconds(clip.outMs);
 		const length = seconds(clip.durationMs);
-		const range = `start=${inTime}:end=${outTime}`;
-		filters.push(`[${clip.source}:v:0]trim=${range},setpts=(PTS-STARTPTS)/${clip.speed},${normalize},tpad=stop_mode=clone:stop_duration=${length},trim=duration=${length}[v${index}]`);
-		filters.push(audioStreams[clip.source]
-			? `[${clip.source}:a:0]atrim=${range},asetpts=PTS-STARTPTS,${tempo(clip.speed)},volume=${clip.volume},aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration=${length}[a${index}]`
+		filters.push(`[${inputIndex}:v:0]setpts=(PTS-STARTPTS)/${clip.speed},${normalize},tpad=stop_mode=clone:stop_duration=${length},trim=duration=${length}[v${index}]`);
+		filters.push(audioStreams.get(clip.source)
+			? `[${inputIndex}:a:0]asetpts=PTS-STARTPTS,${tempo(clip.speed)},volume=${clip.volume},aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration=${length}[a${index}]`
 			: `anullsrc=r=48000:cl=stereo:d=${length}[a${index}]`);
 		pairs.push(`[v${index}][a${index}]`);
 		cursor = clip.timelineStartMs + clip.durationMs;
@@ -173,9 +173,13 @@ export async function renderStudioTitles(run, spec, { dir, source, inputs = [sou
 	const normalize = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}`;
 	const clipTimeline = !!spec.clips?.length;
 	const filters = clipTimeline ? await timelineFilters(run, spec, inputs, normalize) : [`[0:v]${normalize}[base]`];
-	if (overlay) filters.push(`[base][${inputs.length}:v:0]overlay=eof_action=pass[picture]`);
+	// Independent, seekable demuxers let concat consume each clip in timeline order without buffering other ranges.
+	const clipInputs = clipTimeline ? spec.clips.flatMap((clip) => [
+		'-threads', '1', '-ss', seconds(clip.inMs), '-to', seconds(clip.outMs), '-i', inputs[clip.source],
+	]) : ['-i', source];
+	if (overlay) filters.push(`[base][${clipTimeline ? spec.clips.length : 1}:v:0]overlay=eof_action=pass[picture]`);
 	const args = [
-		...inputs.flatMap((file) => ['-i', file]),
+		...clipInputs,
 		...(overlay ? ['-f', 'concat', '-safe', '0', '-i', overlay] : []),
 		'-filter_complex', filters.join(';'), '-map', overlay ? '[picture]' : '[base]', '-map', clipTimeline ? '[sound]' : '0:a:0?',
 	];

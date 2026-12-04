@@ -4,6 +4,17 @@ import { readTranscodeLimit, SLOT_WAIT_SECONDS, slotsOf } from './slot-state';
 
 export const MAX_STUDIO_RENDER_STARTS = 4;
 
+type RenderSource = NonNullable<StudioExportSpec['sources']>[number];
+
+/** Index zero uses the original-source route. A render can read only its bound clip inputs. */
+export async function studioClipSource(
+	path: string, sources: (RenderSource | null)[], serve: (input: RenderSource) => Promise<Response>,
+) {
+	const match = /^\/sources\/([1-9]\d*)$/.exec(path);
+	const input = match ? sources[Number(match[1])] : undefined;
+	return input ? serve(input) : new Response('source outside the export', { status: 404 });
+}
+
 export function studioRenderDecision(status: string, starts: number) {
 	if (status === 'running' || status === 'ready') return status;
 	if (starts >= MAX_STUDIO_RENDER_STARTS) return 'failed';
