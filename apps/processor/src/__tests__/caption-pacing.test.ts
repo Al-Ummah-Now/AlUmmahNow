@@ -64,29 +64,66 @@ describe('model pacing', () => {
 });
 
 describe('caption budget notice (hourly cron)', () => {
-  const searchDb = (row: { n: number; translate: number }) => ({ prepare: jest.fn(() => ({ first: async () => row })) });
-  const env = (db: unknown) => ({ SEARCH_DB: db as never, ERRORS_INGEST_URL: 'https://admin.example/internal/errors', INTERNAL_API_KEY: 'k' });
+  const searchDb = (jobs: { kind: string; updatedAt: string }[]) => ({
+    prepare: jest.fn(() => ({
+      bind: (midnight: string) => ({
+        first: async () => {
+          const waiting = jobs.filter((job) => job.updatedAt >= midnight);
+          return { n: waiting.length, translate: waiting.filter((job) => job.kind === 'translate').length };
+        },
+      }),
+    })),
+  });
+  const reportedKeys = new Set<string>();
+  const env = (db: unknown) => ({
+    SEARCH_DB: db as never,
+    REPORTS_DB: {
+      prepare: () => ({
+        bind: (_environment: string, key: string) => ({ first: async () => reportedKeys.has(key) ? { found: 1 } : null }),
+      }),
+    } as never,
+    ERRORS_INGEST_URL: 'https://admin.example/internal/errors',
+    INTERNAL_API_KEY: 'k',
+  });
   beforeEach(() => {
-    globalThis.fetch = jest.fn(async () => new Response('{}')) as never;
+    reportedKeys.clear();
+    globalThis.fetch = jest.fn(async (_url, init) => {
+      const body = JSON.parse(String(init.body));
+      for (const event of body.events ?? []) reportedKeys.add(event.action.key);
+      return new Response('{}');
+    }) as never;
   });
   const bodies = () => (globalThis.fetch as jest.Mock).mock.calls.map((c) => JSON.parse(String(c[1].body)));
 
-  it('keeps one item a day with how many jobs wait, and resolves yesterday\'s', async () => {
-    const db = searchDb({ n: 549, translate: 540 });
-    const now = Date.UTC(2026, 12 - 1, 1, 13, 17);
-    expect(await runCaptionBudgetNotice(env(db), undefined, logger, now)).toEqual({ waiting: 549 });
-    expect(await runCaptionBudgetNotice(env(db), undefined, logger, now + 3_600_000)).toEqual({ waiting: 549 });
-    const events = bodies().flatMap((b) => b.events ?? []);
-    // One item (one key) a day however many jobs wait: the same key each hour updates it
-    expect(new Set(events.map((e) => e.action.key))).toEqual(new Set([captionBudgetNoticeKey('2026-12-01')]));
-    expect(events[0].action.title).toBe("Today's caption budget is spent");
-    expect(events[0].message).toMatch(/^549 caption jobs wait for the caption budget to reset at 00:00 UTC \(540 translation, 9 transcription\)/);
-    expect(bodies().flatMap((b) => b.resolved ?? [])).toContainEqual({ key: captionBudgetNoticeKey('2026-11-30') });
+  it('reports only the first wait per UTC budget day, across repeated hourly wakes', async () => {
+    const jobs = [
+      { kind: 'translate', updatedAt: '2026-12-01T13:10:00.000Z' },
+      { kind: 'transcribe', updatedAt: '2026-12-01T13:11:00.000Z' },
+    ];
+    const db = env(searchDb(jobs));
+    const now = Date.UTC(2026, 11, 1, 13, 17);
+    expect(await runCaptionBudgetNotice(db, undefined, logger, now)).toEqual({ waiting: 2 });
+    expect(await runCaptionBudgetNotice(db, undefined, logger, now + 3_600_000)).toEqual({ waiting: 2 });
+    const dayTwo = Date.UTC(2026, 11, 2, 0, 17);
+    // Yesterday's delayed jobs can still be waiting at the first wake after midnight.
+    expect(await runCaptionBudgetNotice(db, undefined, logger, dayTwo)).toEqual({ waiting: 0 });
+    const events = () => bodies().flatMap((b) => b.events ?? []);
+    expect(events()).toHaveLength(1);
+    expect(events()[0].action).toMatchObject({
+      key: captionBudgetNoticeKey('2026-12-01'),
+      title: "Today's caption budget is spent",
+    });
+    expect(events()[0].message).toMatch(/^2 caption jobs wait for the caption budget to reset at 00:00 UTC \(1 translation, 1 transcription\)/);
+    expect(bodies().flatMap((b) => b.resolved ?? [])).toContainEqual({ key: captionBudgetNoticeKey('2026-12-01') });
+
+    jobs[0].updatedAt = '2026-12-02T01:15:00.000Z';
+    expect(await runCaptionBudgetNotice(db, undefined, logger, dayTwo + 3_600_000)).toEqual({ waiting: 1 });
+    expect(events().map((e) => e.action.key)).toEqual([captionBudgetNoticeKey('2026-12-01'), captionBudgetNoticeKey('2026-12-02')]);
   });
 
   it('reports nothing when no job waits, and resolves the open items', async () => {
     const now = Date.UTC(2026, 11, 2, 1, 17);
-    expect(await runCaptionBudgetNotice(env(searchDb({ n: 0, translate: 0 })), undefined, logger, now)).toEqual({ waiting: 0 });
+    expect(await runCaptionBudgetNotice(env(searchDb([])), undefined, logger, now)).toEqual({ waiting: 0 });
     expect(bodies().flatMap((b) => b.events ?? [])).toHaveLength(0);
     expect(bodies().flatMap((b) => b.resolved ?? [])).toEqual([{ key: captionBudgetNoticeKey('2026-12-02') }, { key: captionBudgetNoticeKey('2026-12-01') }]);
   });

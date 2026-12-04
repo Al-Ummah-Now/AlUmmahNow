@@ -168,8 +168,9 @@ describe('caption job consumer', () => {
     const { env, sent, calls } = setup(1);
     (reserveBudget as jest.Mock).mockResolvedValue(false);
     const m = message();
+    const asr = speech(() => [{ offset: 0, text: 'قال الشيخ في درس اليوم' }]);
     const now = Date.UTC(2026, 11, 1, 20, 0, 0);
-    await processCaptionJobMessages([m], env, undefined, logger, { ...deps(speech(() => [])), now: () => now });
+    await processCaptionJobMessages([m], env, undefined, logger, { ...deps(asr), now: () => now });
     expect(m.ack).toHaveBeenCalled();
     // 4 h to 00:00 UTC, then a minute and part of the spread: never the old hourly re-ask
     const delay = sent[0]!.options!.delaySeconds!;
@@ -177,7 +178,18 @@ describe('caption job consumer', () => {
     expect(delay).toBeLessThan(4 * 3600 + 60 + BUDGET_RESET_SPREAD_SECONDS);
     expect(sent[0]!.message.payload.nextChunk).toBe(0);
     expect(calls[0]!.body).toEqual({ status: 'waiting_budget', done: 0, total: 1 });
-    // The admin's notice is the hourly budget-notice cron's, never one per waiting job
+    expect(asr.prompts).toHaveLength(0);
+
+    (reserveBudget as jest.Mock).mockResolvedValue(true);
+    const afterReset = () => now + delay * 1000;
+    const resumed = message(sent[0]!.message.payload);
+    await processCaptionJobMessages([resumed], env, undefined, logger, { ...deps(asr), now: afterReset });
+    expect(resumed.ack).toHaveBeenCalled();
+    expect(calls.map(({ body }) => body.status)).toEqual(['waiting_budget', 'transcribing']);
+    const finish = message(sent[1]!.message.payload);
+    await processCaptionJobMessages([finish], env, undefined, logger, { ...deps(asr), now: afterReset });
+    expect(finish.ack).toHaveBeenCalled();
+    expect(calls.at(-1)?.body).toMatchObject({ outcome: 'ready' });
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
