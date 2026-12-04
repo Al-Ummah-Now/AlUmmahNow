@@ -45,7 +45,7 @@ export function StudioTitleOverlay({ text, position, side, template, color, back
           color,
           backgroundColor: minimal ? undefined : background,
           borderColor: accent,
-          textShadow: !background || minimal ? '0 1px 3px #000' : undefined,
+          textShadow: !background || minimal ? '0 1px 3px var(--aun-scrim)' : undefined,
         }}
       >
         {/* An authorized, short-lived blob URL from the Studio asset library. */}
