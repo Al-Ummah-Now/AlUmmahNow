@@ -1,37 +1,90 @@
 /** @jest-environment node */
 import { NextRequest } from 'next/server';
 import { GET } from '../route';
+import { SESSION_COOKIE_NAME } from '@/lib/auth/session-cookie';
+import type { SessionData } from '@/lib/auth/session-manager';
+import { __resetTokenRefreshStateForTests } from '@/lib/auth/token-refresh';
+import { MINUTE, fakeIssuer, jwt } from '@/lib/auth/__tests__/token-fixtures';
 import { mintRealtimeTicket, realtimeHttpOrigin } from '@/lib/auth/realtime-ticket';
 
-jest.mock('@/lib/logger-server', () => ({ logger: { warn: jest.fn() } }));
+jest.mock('@/lib/logger-server', () => ({
+  logger: { debug: jest.fn(), error: jest.fn(), trace: jest.fn(), warn: jest.fn() },
+}));
 jest.mock('@opennextjs/cloudflare', () => ({
   getCloudflareContext: async () => ({ env: {} }),
 }));
-
-const mockFreshSession = jest.fn();
-jest.mock('@/lib/auth/session-manager', () => ({
-  SessionManager: { ensureFreshActiveSession: () => mockFreshSession() },
+jest.mock('@/lib/auth/token-revocation', () => ({
+  webTokenRevocationStatus: async () => 'live',
 }));
+jest.mock('@/lib/auth/revoke-on-sign-out', () => ({ revokeTokensOnSignOut: jest.fn() }));
+jest.mock('@/lib/auth/openauth-client', () => ({ getOpenAuthClient: jest.fn() }));
+jest.mock('@/lib/auth', () => ({ subjects: {} }));
+
+const jar = new Map<string, string>();
+const mockCookies = jest.fn(async () => ({
+  get: (name: string) => (jar.has(name) ? { name, value: jar.get(name) } : undefined),
+  set: (name: string, value: string) => jar.set(name, value),
+  delete: (name: string) => jar.delete(name),
+}));
+jest.mock('next/headers', () => ({ cookies: () => mockCookies() }));
 
 const originalFetch = global.fetch;
 const originalEnv = process.env;
-const jwt = 'header.payload.signature';
+const now = Date.UTC(2026, 11, 4);
+const accessToken = jwt('account-a', now, 15 * MINUTE);
 const opaque = 'wst_opaque123';
+const authUrl = 'https://auth.example/token';
+const ticketUrl = 'https://realtime.example/internal/ws-ticket';
 const request = (site = 'same-origin') => new NextRequest('https://videos.test/api/realtime/token', {
   headers: { 'sec-fetch-site': site },
 });
 
+function writeSession(userId: string, accessToken: string, refreshToken: string) {
+  const data: SessionData = {
+    activeUserId: userId,
+    activeChannelId: null,
+    accounts: {
+      [userId]: { userId, accessToken, refreshToken, email: 'test@example.com', displayName: 'Test', channels: [], activeChannelId: null, lastActivity: now },
+    },
+  };
+  jar.set(SESSION_COOKIE_NAME, JSON.stringify(data));
+}
+
+function mockUpstreams(responses: Parameters<typeof fakeIssuer>[0]) {
+  const issuer = fakeIssuer(responses);
+  const fetchMock = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    if (url === authUrl) return issuer.fetchImpl(url, init);
+    if (url === ticketUrl) return Response.json({ ticket: opaque });
+    throw new Error('Unexpected upstream');
+  });
+  global.fetch = fetchMock;
+  return { fetchMock, issuer };
+}
+
+function ticketRequest(token: string) {
+  return expect.objectContaining({
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'X-API-Key': 'test-internal-key', Authorization: `Bearer ${token}` },
+  });
+}
+
 beforeEach(() => {
-  jest.resetAllMocks();
+  jest.clearAllMocks();
+  jest.spyOn(Date, 'now').mockReturnValue(now);
+  jar.clear();
+  __resetTokenRefreshStateForTests();
   process.env = {
     ...originalEnv,
-    WEBSOCKET_URL: 'wss://realtime.qa.alummahnow.net/ws',
+    Issuer: 'https://auth.example',
+    WEBSOCKET_URL: 'wss://realtime.example/ws',
     INTERNAL_API_KEY: 'test-internal-key',
   };
-  mockFreshSession.mockResolvedValue({ accessToken: jwt });
+  writeSession('account-a', accessToken, 'refresh-a');
 });
 
 afterEach(() => {
+  jest.restoreAllMocks();
   global.fetch = originalFetch;
   process.env = originalEnv;
 });
@@ -52,18 +105,75 @@ it('returns only the opaque ticket with no-store and exchanges the access token 
   expect(response.headers.get('cache-control')).toBe('no-store');
   expect(await response.json()).toEqual({ ticket: opaque });
   expect(fetchMock).toHaveBeenCalledTimes(1);
-  expect(fetchMock).toHaveBeenCalledWith('https://realtime.qa.alummahnow.net/internal/ws-ticket', expect.objectContaining({
+  expect(fetchMock).toHaveBeenCalledWith(ticketUrl, ticketRequest(accessToken));
+});
+
+it('reuses the session token inside the default two-minute refresh window, then refreshes and saves the rotated pair at expiry', async () => {
+  const expiresAt = now + 15 * MINUTE;
+  const rotatedToken = jwt('account-a', expiresAt, 15 * MINUTE);
+  const { fetchMock, issuer } = mockUpstreams({ 'refresh-a': { access: rotatedToken, refresh: 'rotated-a' } });
+
+  jest.mocked(Date.now).mockReturnValue(expiresAt - 30_000);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect((await GET(request())).status).toBe(200);
+  }
+  expect(issuer.mock).not.toHaveBeenCalled();
+  expect(fetchMock.mock.calls).toEqual([
+    [ticketUrl, ticketRequest(accessToken)],
+    [ticketUrl, ticketRequest(accessToken)],
+  ]);
+
+  jest.mocked(Date.now).mockReturnValue(expiresAt);
+  expect((await GET(request())).status).toBe(200);
+  expect(issuer.mock).toHaveBeenCalledTimes(1);
+  expect(issuer.mock).toHaveBeenCalledWith(authUrl, expect.objectContaining({
     method: 'POST',
-    redirect: 'manual',
-    headers: { 'X-API-Key': 'test-internal-key', Authorization: `Bearer ${jwt}` },
+    body: 'grant_type=refresh_token&refresh_token=refresh-a',
   }));
+  expect(fetchMock).toHaveBeenLastCalledWith(ticketUrl, ticketRequest(rotatedToken));
+  const saved = JSON.parse(jar.get(SESSION_COOKIE_NAME)!) as SessionData;
+  expect(saved.accounts['account-a']).toMatchObject({
+    accessToken: rotatedToken,
+    refreshToken: 'rotated-a',
+    expiresAt: expiresAt + 15 * MINUTE,
+  });
+
+  expect((await GET(request())).status).toBe(200);
+  expect(issuer.mock).toHaveBeenCalledTimes(1);
+  expect(fetchMock).toHaveBeenLastCalledWith(ticketUrl, ticketRequest(rotatedToken));
+});
+
+it.each(['account-a', 'account-b'])('uses the current cookie after switching to a separate session for %s', async (userId) => {
+  const { fetchMock, issuer } = mockUpstreams({});
+  expect((await GET(request())).status).toBe(200);
+
+  const otherToken = jwt(userId, now - MINUTE, 15 * MINUTE);
+  writeSession(userId, otherToken, 'refresh-other');
+  expect((await GET(request())).status).toBe(200);
+
+  expect(issuer.mock).not.toHaveBeenCalled();
+  expect(fetchMock.mock.calls).toEqual([
+    [ticketUrl, ticketRequest(accessToken)],
+    [ticketUrl, ticketRequest(otherToken)],
+  ]);
+});
+
+it('does not send an expired access token when Auth is temporarily unavailable', async () => {
+  jest.mocked(Date.now).mockReturnValue(now + 15 * MINUTE);
+  const { fetchMock } = mockUpstreams({ 'refresh-a': { status: 503 } });
+
+  const response = await GET(request());
+  expect(response.status).toBe(503);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock).toHaveBeenCalledWith(authUrl, expect.anything());
 });
 
 it('returns a no-store failure when minting redirects, fails or returns a raw JWT', async () => {
   global.fetch = jest.fn()
     .mockResolvedValueOnce(Response.redirect('https://unexpected.example'))
     .mockResolvedValueOnce(new Response(null, { status: 500 }))
-    .mockResolvedValueOnce(Response.json({ ticket: jwt }));
+    .mockResolvedValueOnce(Response.json({ ticket: accessToken }));
 
   for (let attempt = 0; attempt < 3; attempt++) {
     const response = await GET(request());
@@ -71,16 +181,16 @@ it('returns a no-store failure when minting redirects, fails or returns a raw JW
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await response.json()).toEqual({ error: 'realtime unavailable' });
   }
-  expect(await mintRealtimeTicket(jwt, { origin: 'https://realtime.example', apiKey: '' })).toBeNull();
+  expect(await mintRealtimeTicket(accessToken, { origin: 'https://realtime.example', apiKey: '' })).toBeNull();
 });
 
 it('does not mint a ticket when signed out or requested cross-origin', async () => {
   const fetchMock = jest.fn();
   global.fetch = fetchMock;
-  mockFreshSession.mockResolvedValue(null);
-
   expect((await GET(request('same-site'))).status).toBe(403);
-  expect(mockFreshSession).not.toHaveBeenCalled();
+  expect(mockCookies).not.toHaveBeenCalled();
+
+  jar.clear();
   const response = await GET(request());
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ ticket: null });

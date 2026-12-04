@@ -1036,8 +1036,8 @@ export class SessionManager {
   }
 
   /**
-   * Refresh one account's tokens when they expire soon (or always, with
-   * `force`) and save them. Safe to call from anywhere:
+   * Refresh one account's tokens within `refreshAheadMs` of expiry (or always,
+   * with `force`) and save them. Safe to call from anywhere:
    * - in a Server Component render (read-only cookies) it does nothing, since
    *   a rotated refresh token that cannot be saved would be lost;
    * - concurrent calls share one /token request (token-refresh.ts);
@@ -1050,7 +1050,7 @@ export class SessionManager {
    */
   static async refreshAccount(
     userId: string,
-    options: { force?: boolean; staleAccessToken?: string } = {},
+    options: { force?: boolean; staleAccessToken?: string; refreshAheadMs?: number } = {},
   ): Promise<{ result: RefreshAccountResult; account: UserSession | null }> {
     const sessionData = await this.getSessionData();
     const account = sessionData ? ownAccount(sessionData.accounts, userId) : null;
@@ -1068,7 +1068,7 @@ export class SessionManager {
     }
 
     const alreadyRenewed = options.staleAccessToken !== undefined && account.accessToken !== options.staleAccessToken;
-    if (!shouldRefresh(account) && (!options.force || alreadyRenewed)) {
+    if (!shouldRefresh(account, Date.now(), options.refreshAheadMs) && (!options.force || alreadyRenewed)) {
       return { result: 'fresh', account };
     }
 
@@ -1108,10 +1108,10 @@ export class SessionManager {
    * active session (null when signed out or the sign-in ended). For Route
    * Handlers, which the middleware does not run for.
    */
-  static async ensureFreshActiveSession(): Promise<SessionContext | null> {
+  static async ensureFreshActiveSession(options: { refreshAheadMs?: number } = {}): Promise<SessionContext | null> {
     const sessionData = await this.getSessionData();
     if (!sessionData?.accounts[sessionData.activeUserId]) return this.resolveActiveSession();
-    const { result, account } = await this.refreshAccount(sessionData.activeUserId);
+    const { result, account } = await this.refreshAccount(sessionData.activeUserId, { refreshAheadMs: options.refreshAheadMs });
     if (result === 'needs-sign-in') return null;
     return this.resolveActiveSession(account ?? undefined);
   }
