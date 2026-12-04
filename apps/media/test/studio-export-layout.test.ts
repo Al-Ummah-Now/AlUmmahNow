@@ -13,11 +13,11 @@ async function fakePng(path: string, width: number, height: number) {
 }
 
 const cases = [
-	{ name: 'a wide logo beside 400px of wrapped text', width: 1280, height: 720, sizePt: 96, side: 'right', textWidth: 720 },
-	{ name: 'a left-anchored 96pt title in a 360px portrait frame', width: 360, height: 640, sizePt: 96, side: 'left', textWidth: 300 },
+	{ name: 'a wide logo beside 400px of wrapped text', width: 1280, height: 720, sizePt: 96, side: 'right', textWidth: 720, textHeight: 400 },
+	{ name: 'a left-anchored 96pt title in a 360px portrait frame', width: 360, height: 640, sizePt: 96, side: 'left', textWidth: 300, textHeight: 950 },
 ];
 
-for (const { name, width, height, sizePt, side, textWidth } of cases) {
+for (const { name, width, height, sizePt, side, textWidth, textHeight } of cases) {
 	test(`title export keeps the RTL box, logo and stripe in frame for ${name}`, async (t) => {
 		const dir = await mkdtemp(join(tmpdir(), 'studio-export-layout-'));
 		t.after(() => rm(dir, { recursive: true, force: true }));
@@ -28,7 +28,7 @@ for (const { name, width, height, sizePt, side, textWidth } of cases) {
 			if (command === 'magick' && /title-0-0\.png$/.test(output)) {
 				const resize = args[args.indexOf('-resize') + 1];
 				const cropWidth = /^([0-9]+)x>$/.exec(resize);
-				await fakePng(output.slice('PNG32:'.length), Math.min(textWidth, Number(cropWidth?.[1] ?? textWidth)), 400);
+				await fakePng(output.slice('PNG32:'.length), Math.min(textWidth, Number(cropWidth?.[1] ?? textWidth)), textHeight);
 			}
 			if (output.endsWith('/overlay-0.png')) overlay = args;
 		};
@@ -45,18 +45,27 @@ for (const { name, width, height, sizePt, side, textWidth } of cases) {
 
 		const rectangles = overlay.filter((arg) => arg.startsWith('rectangle '));
 		assert.equal(rectangles.length, 2);
-		const horizontal = (rectangle: string) => {
-			const match = /^rectangle (\d+),\d+ (\d+),\d+$/.exec(rectangle);
+		const bounds = (rectangle: string) => {
+			const match = /^rectangle (\d+),(\d+) (\d+),(\d+)$/.exec(rectangle);
 			assert.ok(match);
-			return [Number(match[1]), Number(match[2])];
+			return match.slice(1).map(Number);
 		};
-		const [boxLeft, boxRight] = horizontal(rectangles[0]);
-		const [stripeLeft, stripeRight] = horizontal(rectangles[1]);
-		const [logoWidth] = overlay[overlay.indexOf('-resize') + 1].split('x').map(Number);
-		const [logoLeft] = overlay[overlay.indexOf('-geometry') + 1].split('+').slice(1).map(Number);
+		const [boxLeft, boxTop, boxRight, boxBottom] = bounds(rectangles[0]);
+		const [stripeLeft, stripeTop, stripeRight, stripeBottom] = bounds(rectangles[1]);
+		const [logoWidth, logoHeight] = overlay[overlay.indexOf('-resize') + 1].split('x').map(Number);
+		const [logoLeft, logoTop] = overlay[overlay.indexOf('-geometry') + 1].split('+').slice(1).map(Number);
 		assert.ok(boxLeft >= Math.round(width * 0.05) && boxRight <= Math.round(width * 0.95));
 		assert.equal(stripeRight, boxRight);
 		assert.ok(logoLeft >= boxLeft && logoWidth <= Math.round(width * 0.2));
 		assert.ok(logoLeft + logoWidth <= stripeLeft + 1);
+		assert.ok(boxTop >= 0 && boxBottom <= height && boxBottom - boxTop <= Math.ceil(height * 0.84));
+		assert.deepEqual([stripeTop, stripeBottom], [boxTop, boxBottom]);
+		assert.ok(logoTop >= boxTop && logoTop + logoHeight <= boxBottom);
+		if (textHeight > height) {
+			const [scaledWidth, scaledHeight] = overlay[overlay.lastIndexOf('-resize') + 1].split('x').map(Number);
+			const [textLeft, textTop] = overlay[overlay.lastIndexOf('-geometry') + 1].split('+').slice(1).map(Number);
+			assert.ok(textLeft >= boxLeft && textLeft + scaledWidth <= boxRight + 1);
+			assert.ok(textTop >= boxTop && textTop + scaledHeight <= boxBottom + 1);
+		}
 	});
 }

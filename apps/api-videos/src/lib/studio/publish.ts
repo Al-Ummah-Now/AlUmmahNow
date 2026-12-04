@@ -11,7 +11,7 @@ import { channelContentCounts } from '../search/ownership';
 import { checkDraftAllowed } from '../studioLimits';
 import { createUploadRecord } from '../upload/uploadRecord';
 import { markUploadComplete } from '../uploads/lifecycle';
-import { uploadSessionLimitMiddleware } from '../../middleware/upload-limits';
+import { keepStudioDraftSession, uploadSessionLimitMiddleware } from '../../middleware/upload-limits';
 import { logger } from '../logger';
 import { StudioProjectError } from './projects';
 
@@ -94,12 +94,23 @@ export async function publishStudioDraft(
 	const drafts = new R2Repository<PublicationVideo>(c.env.videos);
 	let claimEtag = claim.etag;
 	let completed = false;
+	let paidClaim = chargedBefore;
+	let releaseAttempted = false;
 	const writeClaim = async (state: DraftClaim) => {
 		const object = await bucket.put(claimKey, JSON.stringify(state), {
 			onlyIf: { etagMatches: claimEtag }, httpMetadata: privateJson,
 		});
 		if (!object) throw new StudioProjectError(503, 'publication_retry');
 		claimEtag = object.etag;
+	};
+	const releaseClaim = async () => {
+		releaseAttempted = true;
+		try {
+			await writeClaim({ completed: false, sessionCharged: chargedBefore, expiresAt: 0 });
+		} catch (error) {
+			if (paidClaim && !chargedBefore) keepStudioDraftSession(c);
+			logger.warn('[Studio publish] Could not release draft claim', { videoId: source.id, exportId, error });
+		}
 	};
 	const create = async () => {
 		const existing = await drafts.getObject(exportId);
@@ -119,6 +130,7 @@ export async function publishStudioDraft(
 			}
 			// Persist admission before media writes so an interrupted request can resume this session.
 			await writeClaim({ ...claimed, sessionCharged: true });
+			paidClaim = true;
 		}
 		if (!submitted) {
 			await stageDraftOriginal(bucket, originals, key, exportId);
@@ -158,19 +170,18 @@ export async function publishStudioDraft(
 			await create();
 			return c.res;
 		}
-		const refused = await steps.admit(c, create);
+		const refused = await steps.admit(c, async () => {
+			try {
+				await create();
+			} catch (error) {
+				// Release the paid claim before the upload gate can refund its session.
+				await releaseClaim();
+				throw error;
+			}
+		});
 		return refused instanceof Response ? refused : c.res;
 	} finally {
-		if (!completed) {
-			try {
-				// The gate refunds a failed new admission. A previously paid recovery keeps its charge.
-				await bucket.put(claimKey, JSON.stringify({ completed: false, sessionCharged: chargedBefore, expiresAt: 0 } satisfies DraftClaim), {
-					onlyIf: { etagMatches: claimEtag }, httpMetadata: privateJson,
-				});
-			} catch (error) {
-				logger.warn('[Studio publish] Could not release draft claim', { videoId: source.id, exportId, error });
-			}
-		}
+		if (!completed && !releaseAttempted) await releaseClaim();
 	}
 }
 

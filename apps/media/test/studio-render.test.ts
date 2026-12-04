@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { studioExportFailureKey, studioExportSpecKey, type StudioRenderJob } from '@al-ummah/shared-types';
+import { studioExportFailureKey, studioExportHeartbeatKey, studioExportSpecKey, type StudioRenderJob } from '@al-ummah/shared-types';
 import type { Env } from '../src/env';
 import { handleStudioRender, MAX_STUDIO_RENDER_STARTS, studioRenderDecision } from '../src/studio-render';
 
@@ -43,5 +43,36 @@ test('a render that exhausted its starts is marked failed on a fresh queue deliv
 	assert.equal(acked, 1);
 	assert.equal(rendered, 1);
 	assert.equal(released, 1);
-	assert.deepEqual(writes, [studioExportFailureKey(body.videoId, body.exportId, body.runId)]);
+	assert.deepEqual(writes, [studioExportHeartbeatKey(body.videoId, body.exportId, body.runId), studioExportFailureKey(body.videoId, body.exportId, body.runId)]);
+});
+
+test('a current poll heartbeats before waiting for a slot or running and stops the superseded container', async () => {
+	const body: StudioRenderJob = { kind: 'studio_export', videoId: 'video', exportId: crypto.randomUUID(), runId: crypto.randomUUID() };
+	const previous = crypto.randomUUID();
+	const events: string[] = [];
+	let granted = false;
+	let current = body.runId;
+	const msg = { body, attempts: 1, ack() { events.push('ack'); }, retry() { assert.fail('unexpected retry'); } } as unknown as Message<StudioRenderJob>;
+	const slots = { async acquire() { events.push('acquire'); return { granted }; }, async release() { events.push('release'); } };
+	const env = {
+		MEDIA_PRIVATE: {
+			async head() { return null; },
+			async get() { return { async json() { return { runId: current, supersedes: [previous] }; } }; },
+			async put(key: string) { assert.equal(key, studioExportHeartbeatKey(body.videoId, body.exportId, body.runId)); events.push('heartbeat'); },
+		},
+		TRANSCODE_QUEUE: { async send() { events.push('poll'); } },
+		TRANSCODE_SLOTS: { idFromName: (name: string) => name, get: () => slots },
+		TRANSCODER: { idFromName: (name: string) => name, get: (name: string) => ({
+			async cancelStudioExport() { events.push(name.endsWith(previous) ? 'stop previous' : 'stop current'); },
+			async renderStudioExport() { events.push('render'); return 'running'; },
+		}) },
+	} as unknown as Env;
+	await handleStudioRender(msg, env);
+	assert.deepEqual(events.splice(0), ['heartbeat', 'stop previous', 'release', 'acquire', 'poll', 'ack']);
+	granted = true;
+	await handleStudioRender(msg, env);
+	assert.deepEqual(events.splice(0), ['heartbeat', 'stop previous', 'release', 'acquire', 'render', 'poll', 'ack']);
+	current = crypto.randomUUID();
+	await handleStudioRender(msg, env);
+	assert.deepEqual(events, ['stop current', 'release', 'ack']);
 });

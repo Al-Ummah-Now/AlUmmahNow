@@ -3,7 +3,7 @@ import { mock, test } from 'node:test';
 import { Hono, type Next } from 'hono';
 import {
 	applyTitleEdit, originalPartKey, STUDIO_EXPORT_MAX_DURATION_MS, studioExportFailureKey, studioExportFileKey,
-	studioExportPrefix, studioExportSpecKey, studioOriginalKey, studioEdlSchema,
+	studioExportHeartbeatKey, studioExportPrefix, studioExportSpecKey, studioOriginalKey, studioEdlSchema,
 	type StudioRenderJob, type StudioTitle, type VideoObject,
 } from '@al-ummah/shared-types';
 import {
@@ -88,9 +88,15 @@ test('a stranded render claim can be requeued once after 15 minutes', async () =
 	assert.equal((await queueStudioExport(bucket, queue, video, 'owner', revision)).status, 'queued');
 	assert.equal(jobs.length, 1);
 	spec.uploaded.setTime(Date.now() - 16 * 60 * 1000);
+	const heartbeat = await store.put(studioExportHeartbeatKey(video.id, revision, jobs[0].runId), '{}');
+	assert.ok(heartbeat);
+	await queueStudioExport(bucket, queue, video, 'owner', revision);
+	assert.equal(jobs.length, 1);
+	heartbeat.uploaded.setTime(Date.now() - 11 * 60 * 1000);
 	await Promise.all([1, 2].map(() => queueStudioExport(bucket, queue, video, 'owner', revision)));
 	assert.equal(jobs.length, 2);
 	assert.notEqual(jobs[0].runId, jobs[1].runId);
+	assert.deepEqual((await (await store.get(studioExportSpecKey(video.id, revision)))!.json()).supersedes, [jobs[0].runId]);
 	await queueStudioExport(bucket, queue, video, 'owner', revision);
 	assert.equal(jobs.length, 2);
 	const reclaimed = await store.head(studioExportSpecKey(video.id, revision));
@@ -214,8 +220,9 @@ test('an incomplete original or failed completion refunds the session and retrie
 	assert.deepEqual(h.counts, { sessions: 1, draftChecks: 3, completions: 2 });
 });
 
-test('claim cleanup failure preserves the draft handoff error and refund', async () => {
-	const h = await draftHarness({ async markUploadComplete() { return false; } });
+test('claim cleanup failure preserves the error and the paid session for the retry', async () => {
+	let handoffs = 0;
+	const h = await draftHarness({ async markUploadComplete() { return ++handoffs > 1; } });
 	const store = h.env.MEDIA_PRIVATE;
 	const put = store.put.bind(store);
 	let cleanupAttempts = 0;
@@ -231,8 +238,16 @@ test('claim cleanup failure preserves the draft handoff error and refund', async
 	const response = await h.publish();
 	assert.equal(response.status, 503);
 	assert.deepEqual(await response.json(), { error: 'publication_retry' });
-	assert.equal(h.counts.sessions, 0);
+	assert.equal(h.counts.sessions, 1);
 	assert.equal(cleanupAttempts, 1);
+	const key = `${studioExportPrefix(video.id, h.exportId)}publish-draft.json`;
+	const claim = await (await store.get(key))!.json();
+	assert.equal(claim.sessionCharged, true);
+	assert.equal((await h.publish()).status, 200);
+	assert.equal(handoffs, 1);
+	await put(key, JSON.stringify({ ...claim, expiresAt: 0 }));
+	assert.equal((await h.publish()).status, 200);
+	assert.deepEqual(h.counts, { sessions: 1, draftChecks: 1, completions: 2 });
 });
 
 test('a paid draft claim can finish after interruption without charging another session', async () => {

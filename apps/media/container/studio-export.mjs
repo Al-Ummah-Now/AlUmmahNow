@@ -56,27 +56,37 @@ async function paintTitle(run, spec, title, dir, index, logo) {
 	const textHeight = rendered.reduce((total, line) => total + line.height, 0) + gap * (rendered.length - 1);
 	const logoWidth = Math.min(logoLimit, logoAspect * textHeight);
 	const contentWidth = stripe + padX * 2 + textWidth + (logoWidth ? logoWidth + logoGap : 0);
-	const blockWidth = Math.min(blockLimit, stripe ? Math.max(width * 0.45, contentWidth) : contentWidth);
-	const blockHeight = textHeight + padY * 2;
+	const scale = Math.min(1, height * 0.84 / (textHeight + padY * 2));
+	const blockWidth = Math.min(blockLimit, stripe ? Math.max(width * 0.45, contentWidth * scale) : contentWidth * scale);
+	const blockHeight = (textHeight + padY * 2) * scale;
 	const anchoredX = placement.side === 'center' ? (width - blockWidth) / 2 : placement.side === 'left' ? margin : width - margin - blockWidth;
 	const x = Math.min(Math.max(0, anchoredX), width - blockWidth);
-	const y = Math.max(0, centered ? (height - blockHeight) / 2 : style.position === 'top' ? height * 0.08 : height * 0.92 - blockHeight);
+	const anchoredY = centered ? (height - blockHeight) / 2 : style.position === 'top' ? height * 0.08 : height * 0.92 - blockHeight;
+	const y = Math.min(Math.max(0, anchoredY), height - blockHeight);
 	const rtl = placement.direction === 'rtl';
 	const inward = (start, w) => rtl ? x + blockWidth - start - w : x + start;
 	const args = ['-size', frameSize(width, height), 'xc:none'];
 	if (box) args.push('-fill', style.background, '-draw', rect(x, y, blockWidth, blockHeight));
-	if (stripe) args.push('-fill', decor.accent, '-draw', rect(inward(0, stripe), y, stripe, blockHeight));
-	if (minimal) args.push('-fill', decor.accent, '-draw', rect(x, y + blockHeight + fontPx * 0.12, Math.min(blockWidth, Math.max(textWidth, fontPx)), Math.max(2, fontPx * 0.08)));
+	if (stripe) args.push('-fill', decor.accent, '-draw', rect(inward(0, stripe * scale), y, stripe * scale, blockHeight));
+	if (minimal) args.push('-fill', decor.accent, '-draw', rect(
+		x, y + blockHeight + fontPx * scale * 0.12, Math.min(blockWidth, Math.max(textWidth, fontPx) * scale), Math.max(2, fontPx * scale * 0.08),
+	));
 	if (logoWidth && logo) {
-		const rounded = frameSize(Math.max(1, px(logoWidth)), Math.max(1, px(logoWidth / logoAspect)));
-		args.push('(', logo.file, '-resize', rounded, ')', '-geometry', offset(inward(stripe + padX, logoWidth), y + padY), '-compose', 'Over', '-composite');
+		const rounded = frameSize(Math.max(1, px(logoWidth * scale)), Math.max(1, px(logoWidth * scale / logoAspect)));
+		args.push('(', logo.file, '-resize', rounded, ')', '-geometry', offset(inward((stripe + padX) * scale, logoWidth * scale), y + padY * scale), '-compose', 'Over', '-composite');
 	}
-	const start = stripe + padX + (logoWidth ? logoWidth + logoGap : 0);
-	let top = y + padY;
+	const start = (stripe + padX + (logoWidth ? logoWidth + logoGap : 0)) * scale;
+	let top = y + padY * scale;
 	for (const line of rendered) {
-		const left = centered || (placement.side === 'center' && !box) ? x + (blockWidth - line.width) / 2 : inward(start, line.width);
-		args.push(...over(line.file, left, top));
-		top += line.height + gap;
+		const lineWidth = line.width * scale;
+		const left = centered || (placement.side === 'center' && !box) ? x + (blockWidth - lineWidth) / 2 : inward(start, lineWidth);
+		if (scale < 1) {
+			const size = frameSize(Math.max(1, px(lineWidth)), Math.max(1, px(line.height * scale)));
+			args.push('(', line.file, '-resize', size, ')', '-geometry', offset(left, top), '-compose', 'Over', '-composite');
+		} else {
+			args.push(...over(line.file, left, top));
+		}
+		top += (line.height + gap) * scale;
 	}
 	const file = join(dir, `overlay-${index}.png`);
 	await run('magick', [...args, `PNG32:${file}`]);

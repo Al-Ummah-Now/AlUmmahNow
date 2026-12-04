@@ -658,7 +658,23 @@ export class Transcoder extends Container<Env> {
 		return this.studioRenderStep;
 	}
 
+	private studioExportCancelled = false;
+	private studioCancelStep?: Promise<void>;
+
+	async cancelStudioExport() {
+		this.studioExportCancelled = true;
+		this.studioCancelStep ??= (async () => {
+			await this.studioRenderStep?.catch(() => undefined);
+			await this.destroy();
+		})().catch((error) => {
+			this.studioCancelStep = undefined;
+			throw error;
+		});
+		await this.studioCancelStep;
+	}
+
 	private async pollStudioExport({ videoId, exportId, runId }: StudioRenderJob): Promise<'running' | 'ready' | 'failed'> {
+		if (this.studioExportCancelled) return 'ready';
 		const output = studioExportFileKey(videoId, exportId);
 		if (await this.env.MEDIA_PRIVATE.head(output)) return 'ready';
 		const object = await this.env.MEDIA_PRIVATE.get(studioExportSpecKey(videoId, exportId));
