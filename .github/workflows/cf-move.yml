@@ -259,6 +259,11 @@ jobs:
           CF_MOVE_INTERNAL_API_KEY_QA: ${{ secrets.CF_MOVE_INTERNAL_API_KEY_QA }}
           CF_MOVE_INTERNAL_API_KEY_STAGE: ${{ secrets.CF_MOVE_INTERNAL_API_KEY_STAGE }}
           CF_MOVE_INTERNAL_API_KEY_PROD: ${{ secrets.CF_MOVE_INTERNAL_API_KEY_PROD }}
+          # go-live rotate-plain-secrets for QA and stage: the test values CI already holds go to the target Workers, so no
+          # token that can write Actions secrets is needed (scripts/cf-move/plain-secrets.ts). Empty on every other step.
+          CF_MOVE_ADOPT_TEST_PROMOTE_SECRET_QA: ${{ inputs.step == 'go-live' && inputs.env == 'qa' && secrets.TEST_PROMOTE_SECRET_QA || '' }}
+          CF_MOVE_ADOPT_TEST_PROMOTE_SECRET_STAGE: ${{ inputs.step == 'go-live' && inputs.env == 'stage' && secrets.TEST_PROMOTE_SECRET_STAGE || '' }}
+          CF_MOVE_ADOPT_E2E_ADMIN_CLIENT_SECRET: ${{ inputs.step == 'go-live' && inputs.env == 'qa' && secrets.CF_MOVE_E2E_ADMIN_CLIENT_SECRET_QA || '' }}
         run: |
           set -euo pipefail
           if [[ "$DRY_RUN" == "true" ]]; then
