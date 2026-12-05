@@ -159,7 +159,7 @@ export async function copyStep(
 	const cover = partsCover(list, size);
 	if (!cover.complete) throw new Error(`The copy has a gap at ${cover.firstGapAt}`);
 	const keys = list;
-	const manifest: OriginalManifest = { uploadId, size, parts: keys.length, completedAt: now.toISOString() };
+	const manifest: OriginalManifest = { uploadId, size, parts: keys.length, partIndex: keys.map(({ key, size }) => ({ key, size })), completedAt: now.toISOString() };
 	await bucket.put(originalManifestKey(item.video_id), JSON.stringify(manifest), { httpMetadata: { contentType: 'application/json' } });
 	await env.SEARCH_DB!.prepare(
 		`INSERT INTO media_originals (video_id, upload_id, bytes, parts, completed_at, deleted_at, keep) VALUES (?1, ?2, ?3, ?4, ?5, NULL, 'backfill')

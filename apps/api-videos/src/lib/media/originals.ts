@@ -131,7 +131,7 @@ export async function completeOriginal(env: OriginalsEnv, videoId: string, size:
 			logger.warn('[Originals] Incomplete copy; R2 will use Bunny for this video', { videoId, uploadId, size, firstGapAt: cover.firstGapAt });
 			return false;
 		}
-		const manifest: OriginalManifest = { uploadId, size, parts: parts.length, completedAt: new Date().toISOString() };
+		const manifest: OriginalManifest = { uploadId, size, parts: parts.length, partIndex: parts.map(({ key, size }) => ({ key, size })), completedAt: new Date().toISOString() };
 		await bucket.put(originalManifestKey(videoId), JSON.stringify(manifest), { httpMetadata: { contentType: 'application/json' } });
 		await env.SEARCH_DB?.prepare(
 			`INSERT INTO media_originals (video_id, upload_id, bytes, parts, completed_at, deleted_at) VALUES (?1, ?2, ?3, ?4, ?5, NULL)

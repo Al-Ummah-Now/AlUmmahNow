@@ -21,6 +21,13 @@ export async function originalIndex(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: 
 	const key = `${videoId}/${manifest.uploadId}/${manifest.size}`;
 	const hit = index.get(key);
 	if (hit) return hit;
+	const listedInManifest = manifest.partIndex;
+	if (Array.isArray(listedInManifest) && listedInManifest.length === manifest.parts) {
+		const parts = partsFromKeys(listedInManifest, videoId, manifest.uploadId);
+		if (parts.length === manifest.parts && partsCover(parts, manifest.size).complete) {
+			return { uploadId: manifest.uploadId, size: manifest.size, parts };
+		}
+	}
 	const objects: { key: string; size: number }[] = [];
 	let cursor: string | undefined;
 	do {
