@@ -16,7 +16,7 @@
 	"observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
 	"routes": [{ "pattern": "alummahnow.link", "custom_domain": true }],
 	"secrets_store_secrets": [
-		{ "binding": "INTERNAL_API_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "internal-api-key" }
+		{ "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key" }
 	],
 	"vars": {
 		"ENVIRONMENT": "production",
@@ -39,7 +39,7 @@
 			"observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
 			"routes": [{ "pattern": "stage.alummahnow.link", "custom_domain": true }],
 			"secrets_store_secrets": [
-				{ "binding": "INTERNAL_API_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "internal-api-key-stage" }
+				{ "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key-stage" }
 			],
 			"vars": {
 				"ENVIRONMENT": "stage",

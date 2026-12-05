@@ -13,10 +13,10 @@
   "observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": false } },
   "triggers": { "crons": ["*/5 * * * *", "40 3 * * *"] },
   "d1_databases": [
-    { "binding": "STATUS_DB", "database_name": "al-ummah-now-status-qa", "database_id": "c8ff2997-91a2-4ec8-bd0a-d9b729d17573", "migrations_dir": "migrations" }
+    { "binding": "STATUS_DB", "database_name": "al-ummah-now-status-qa", "database_id": "bf38ded1-f547-4750-9939-01686111b9f7", "migrations_dir": "migrations" }
   ],
   "secrets_store_secrets": [
-    { "binding": "INTERNAL_API_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "internal-api-key-qa" }
+    { "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key-qa" }
   ],
   // Email subscriptions (src/subscribe.ts): confirmation jobs; admin-api consumes the queue and sends
   "queues": { "producers": [{ "binding": "STATUS_NOTIFY_QUEUE", "queue": "al-ummah-now-status-notify-qa" }] },

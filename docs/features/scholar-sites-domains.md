@@ -1,6 +1,6 @@
 # Scholar sites: own domains
 
-Owner decision SS16 and wiki AUN-SCHOLAR-SITES §4.2, issue #1212. A white-label site can use the scholar's own domains as well as its `<slug>.alummahnow.org` address. They are Cloudflare for SaaS custom hostnames on the `alummahnow.org` zone (`c3cbc1b54070d957cdcef91444b746a9`), served by the one shared sites Worker.
+Owner decision SS16 and wiki AUN-SCHOLAR-SITES §4.2, issue #1212. A white-label site can use the scholar's own domains as well as its `<slug>.alummahnow.org` address. They are Cloudflare for SaaS custom hostnames on the `alummahnow.org` zone (`bf6f04be29651e2d846448a392dc3bd7`), served by the one shared sites Worker.
 
 ## Who does what
 

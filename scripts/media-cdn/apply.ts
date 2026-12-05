@@ -31,7 +31,7 @@ import { resolve } from 'node:path';
 import { cfToken, CfApiError, createCfClient, type CfClient } from '../release/cf-api.ts';
 
 export const ZONE_NAME = 'alummahnow.net';
-export const ZONE_ID = 'fada86a0f215bda23dbe19de7226b49f';
+export const ZONE_ID = 'c4bb47f0b975e752345d0f3700998e09';
 export type MediaEnv = 'qa' | 'stage' | 'production';
 
 export function mediaHost(env: MediaEnv): string {
@@ -322,7 +322,7 @@ export async function checkAnalytics(token: string, accountId: string): Promise<
 }
 
 export const TOKEN_SECRET_NAME = 'media-cdn-api-token';
-export const SECRETS_STORE_ID = 'f8eddc9944d041919ed8dc7d08d32308';
+export const SECRETS_STORE_ID = '985716794e4f441c9fea0474e9601aa1';
 
 /** Create or update Secrets Store media-cdn-api-token with the token (never printed). */
 export async function storeTokenSecret(cf: CfClient, token: string): Promise<string> {

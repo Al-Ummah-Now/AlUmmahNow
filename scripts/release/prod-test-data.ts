@@ -27,9 +27,9 @@
 import { cfToken, DEFAULT_ACCOUNT_ID } from './cf-api.ts';
 
 /** Production auth server storage (AlUmmahNowAuth apps/auth/wrangler.json, env.production). */
-export const AUTH_PROD = { d1: 'af76f007-e21e-43aa-88de-ebfefe46fb56', kv: 'c3f796d40db8420c920aef1ce10a7f13' };
+export const AUTH_PROD = { d1: 'f7da94a4-bf66-4ec4-9796-886b44ba9119', kv: '33e6bafbba774efc859906552b42c0b2' };
 /** Production api-videos search index (apps/api-videos/wrangler.jsonc, SEARCH_DB). */
-export const SEARCH_PROD = { d1: '41064871-cf1f-46e9-b102-7b913240ad89' };
+export const SEARCH_PROD = { d1: 'f99c7679-5587-4941-adf0-888aaf8af539' };
 /** Production api-videos buckets (apps/api-videos/wrangler.jsonc, top level). */
 export const BUCKETS = {
 	profiles: 'profiles',

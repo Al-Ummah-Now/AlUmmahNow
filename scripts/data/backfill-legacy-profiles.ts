@@ -36,7 +36,7 @@ import { pairProfiles, planProfile, type StoredProfile } from './legacy-profiles
 
 const BUCKETS = { qa: 'profiles-qa', stage: 'profiles-stage', production: 'profiles' } as const;
 /** Auth service D1 (AlUmmahNowAuth apps/auth wrangler configs): users.email is the verified address */
-const AUTH_DBS = { qa: '28590f3c-dd92-4c26-a803-d73a9bbe2b58', stage: 'c7886ef6-c70b-4b7f-a65b-3df9f9aba9e2', production: 'af76f007-e21e-43aa-88de-ebfefe46fb56' } as const;
+const AUTH_DBS = { qa: '1773bd02-84a8-4e07-9c6f-ebdf1f573afa', stage: '7652453b-c44d-4e6a-876f-7d772b02f3db', production: 'f7da94a4-bf66-4ec4-9796-886b44ba9119' } as const;
 type Env = keyof typeof BUCKETS;
 
 function arg(name: string): string | undefined {

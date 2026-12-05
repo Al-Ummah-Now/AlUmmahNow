@@ -29,9 +29,9 @@ export type RepairEnv = 'qa' | 'stage' | 'production';
 
 const BUCKETS = ['videos', 'playlists', 'watch-history', 'channel-sections', 'community-posts', 'scheduled-videos', 'channels'];
 const SEARCH_DB: Record<RepairEnv, string> = {
-	production: '41064871-cf1f-46e9-b102-7b913240ad89',
-	stage: '956a3550-bd20-4cfc-9bf2-b1c2265b33dd',
-	qa: '0282bac3-5b70-4343-a991-937c732d981a',
+	production: 'f99c7679-5587-4941-adf0-888aaf8af539',
+	stage: 'f5640ddc-f35e-4b96-9abd-bfa5c541777b',
+	qa: '170ebcdf-7304-4495-be30-4900b66d2892',
 };
 const SEARCH_TABLES = ['search_videos', 'search_playlists', 'search_channels', 'search_posts'];
 
