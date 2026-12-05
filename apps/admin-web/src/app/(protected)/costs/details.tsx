@@ -160,7 +160,7 @@ function AccountBillingTable({ d, t, f }: Common & { d: CostsDashboard }) {
   const total = bill.lines.every((line) => line.cost !== null)
     ? bill.lines.reduce((sum, line) => sum + (line.cost ?? 0), 0)
     : null;
-  const money = (value: number | null) => value === null ? '—' : bill.currency === 'USD' ? f.usd(value) : `${f.gb(value)} ${bill.currency}`;
+  const money = (value: number | null) => value === null || !bill.currency ? '—' : bill.currency === 'USD' ? f.usd(value) : `${f.gb(value)} ${bill.currency}`;
   return (
     <section className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-billing-title">
       <h2 id="costs-billing-title" className={sectionTitle}>{t('costs.cloudflare.billingTitle')}</h2>
@@ -193,7 +193,7 @@ function AccountBillingTable({ d, t, f }: Common & { d: CostsDashboard }) {
                     <bdi>{amount}</bdi>
                     {use && use.included > 0 && (
                       <span className="mt-1 block text-xs text-fg-muted">
-                        {t('costs.cloudflare.billingShare', { share: f.percent(use.used / use.included), cost: money(use.projectedCost) })}
+                        {t('costs.cloudflare.billingShare', { share: f.percent(use.used / use.included), cost: f.usd(use.projectedCost) })}
                       </span>
                     )}
                   </td>

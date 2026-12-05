@@ -134,8 +134,8 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
       // The whole account's billable usage, month to date (other projects on the account included)
       const { token } = await cloudflareToken(env);
       if (!token || !env.CLOUDFLARE_ACCOUNT_ID) return { status: 'skipped', detail: 'no Cloudflare token' };
-      const from = dayOf(new Date(+now - 40 * 86400_000));
-      const usage = await fetchAccountUsage(token, env.CLOUDFLARE_ACCOUNT_ID, from, dayOf(now), fetchImpl, now);
+      const from = dayOf(new Date(+now - 30 * 86400_000));
+      const usage = await fetchAccountUsage(token, env.CLOUDFLARE_ACCOUNT_ID, from, dayOf(new Date(+now + 86400_000)), fetchImpl, now);
       // Optional: a token without Billing Read (or an account Cloudflare does not serve the endpoint
       // to) keeps the page on our own usage, never a failure on the Errors page
       if (usage === 'no_access' || usage === 'unavailable') {
