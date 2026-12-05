@@ -33,7 +33,7 @@ This document prevents accidental deletion of critical Cloudflare Workers and re
 - `web-assets` ⛔ - Static website files
 
 **KV Namespaces (3):**
-- `TUS_SESSIONS` (ID: a7f78b8bf0984994a2cd2f4c92169ae1) ⛔ - Upload sessions
+- `TUS_SESSIONS` (ID: 93aac1671c7c43a89d13f1abd57374ea) ⛔ - Upload sessions
 - `RATE_LIMIT_KV` (ID: 4771816fd0cc469383de67257280c516) ⛔ - Rate limiting
 - `PRESENCE_KV` (ID: a3dbf9b2b80c4a3ea101281e19fd8407) ⛔ - User presence
 
@@ -44,7 +44,7 @@ This document prevents accidental deletion of critical Cloudflare Workers and re
 **Durable Objects:**
 - `WebSocketDurableObject` ⛔ - WebSocket class
 
-**Secrets (Store ID: f8eddc9944d041919ed8dc7d08d32308):**
+**Secrets (Store ID: 985716794e4f441c9fea0474e9601aa1):**
 - `al-ummah-now-images-key` ⛔
 - `bunny-stream-key` ⛔
 - `bunny_stream_library_id` ⛔

@@ -15,7 +15,7 @@ import { createCfClient, d1Query } from '../release/cf-api.ts';
 import { backfillAll, BACKFILL_TIER_ID } from './free-tier-backfill.ts';
 
 /** al-ummah-now-search{-qa,-stage,} (apps/api-videos wrangler configs) */
-const SEARCH_DBS = { qa: '0282bac3-5b70-4343-a991-937c732d981a', stage: '956a3550-bd20-4cfc-9bf2-b1c2265b33dd', production: '41064871-cf1f-46e9-b102-7b913240ad89' } as const;
+const SEARCH_DBS = { qa: '170ebcdf-7304-4495-be30-4900b66d2892', stage: 'f5640ddc-f35e-4b96-9abd-bfa5c541777b', production: 'f99c7679-5587-4941-adf0-888aaf8af539' } as const;
 type Env = keyof typeof SEARCH_DBS;
 
 const args = process.argv.slice(2);

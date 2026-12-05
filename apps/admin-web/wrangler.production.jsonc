@@ -59,11 +59,11 @@
   },
   "kv_namespaces": [
     // Token revocation list shared with auth and APIs (#437, #762)
-    { "binding": "TOKEN_REVOCATIONS", "id": "2afbb5f5d5414c9ea1a7d54013cfe724", "preview_id": "e6e662fc9cd9420797ddfa8060eb6956" }
+    { "binding": "TOKEN_REVOCATIONS", "id": "5a4d659a51ea492e9a9b26d55aeeff80", "preview_id": "d38fca051cbe4bbc9b0601dbade72ec0" }
   ],
   "secrets_store_secrets": [
     // X-API-Key for admin-api /internal/errors (app/api/errors/route.ts, instrumentation.ts)
-    { "binding": "INTERNAL_API_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "internal-api-key" }
+    { "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key" }
   ],
   // Production custom domain (zone alummahnow.net)
   "routes": [
@@ -107,11 +107,11 @@
       },
       "kv_namespaces": [
         // Token revocation list shared with auth and APIs (#437, #762)
-        { "binding": "TOKEN_REVOCATIONS", "id": "0831520b71144a6e848ed62918602c13" }
+        { "binding": "TOKEN_REVOCATIONS", "id": "b1fe8c07bb6b422babfeb1b822523621" }
       ],
       "secrets_store_secrets": [
         // X-API-Key for admin-api /internal/errors (app/api/errors/route.ts, instrumentation.ts)
-        { "binding": "INTERNAL_API_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "internal-api-key-stage" }
+        { "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key-stage" }
       ]
     }
   }

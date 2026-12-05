@@ -29,7 +29,7 @@ describe('Turnstile client', () => {
   it('knows the documented test site keys', () => {
     expect(isTestSiteKey('1x00000000000000000000AA')).toBe(true);
     expect(isTestSiteKey('3x00000000000000000000FF')).toBe(true);
-    expect(isTestSiteKey('0x4AAAAAAF_3KPNkPlEGf_dP')).toBe(false);
+    expect(isTestSiteKey('0x4AAAAAAGYo3M-KEXkp9iCk')).toBe(false);
   });
 
   it('resolves the token, renders interaction-only and removes the widget and panel', async () => {

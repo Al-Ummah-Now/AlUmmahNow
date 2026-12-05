@@ -17,7 +17,7 @@
 	"services": [{ "binding": "API_VIDEOS", "service": "videos" }],
 	"kv_namespaces": [
 		// Signed-out sign-ins, sessions and apps (Auth writes them)
-		{ "binding": "TOKEN_REVOCATIONS", "id": "2afbb5f5d5414c9ea1a7d54013cfe724" },
+		{ "binding": "TOKEN_REVOCATIONS", "id": "5a4d659a51ea492e9a9b26d55aeeff80" },
 		// 2025-11-25 sessions opened with initialize (1 h sliding)
 		{ "binding": "MCP_SESSIONS_KV", "id": "0430217e92e14d10bf6079fe66f1394c" },
 		// idempotency_key results (24 h) and confirm tokens (10 min)
@@ -25,12 +25,12 @@
 	],
 	"secrets_store_secrets": [
 		// X-API-Key of error reports to admin-api /internal/errors
-		{ "binding": "INTERNAL_API_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "internal-api-key" },
+		{ "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key" },
 		// The gateway client's secret at Auth (token exchange only): `unset` until AlUmmahNowAuth
 		// scripts/release/rotate-client-secret.ts --store-secret writes it
-		{ "binding": "AGENT_MCP_CLIENT_SECRET", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "mcp-gateway-client-secret" },
+		{ "binding": "AGENT_MCP_CLIENT_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "mcp-gateway-client-secret" },
 		// HMAC key for MRTR requestState; a random value ensure-resources.ts creates once, never read
-		{ "binding": "MCP_STATE_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "mcp-state-key" }
+		{ "binding": "MCP_STATE_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "mcp-state-key" }
 	],
 	"vars": {
 		"ENVIRONMENT": "production",
@@ -53,14 +53,14 @@
 			"routes": [{ "pattern": "mcp.stage.alummahnow.net", "custom_domain": true }],
 			"services": [{ "binding": "API_VIDEOS", "service": "videos-stage" }],
 			"kv_namespaces": [
-				{ "binding": "TOKEN_REVOCATIONS", "id": "0831520b71144a6e848ed62918602c13" },
+				{ "binding": "TOKEN_REVOCATIONS", "id": "b1fe8c07bb6b422babfeb1b822523621" },
 				{ "binding": "MCP_SESSIONS_KV", "id": "f7313169f1844cd2957bac95286d1629" },
 				{ "binding": "IDEMPOTENCY_KV", "id": "5eb5cc1bb33543839c0b63a5a7638b00" }
 			],
 			"secrets_store_secrets": [
-				{ "binding": "INTERNAL_API_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "internal-api-key-stage" },
-				{ "binding": "AGENT_MCP_CLIENT_SECRET", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "mcp-gateway-client-secret-stage" },
-				{ "binding": "MCP_STATE_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "mcp-state-key-stage" }
+				{ "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key-stage" },
+				{ "binding": "AGENT_MCP_CLIENT_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "mcp-gateway-client-secret-stage" },
+				{ "binding": "MCP_STATE_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "mcp-state-key-stage" }
 			],
 			"vars": {
 				"ENVIRONMENT": "stage",

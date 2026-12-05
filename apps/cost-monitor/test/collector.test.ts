@@ -187,7 +187,7 @@ function collectorEnv(): CollectorEnv & { posted: unknown[]; graphql: number } {
   const env = {
     COSTS_DB: sqliteD1(),
     CF_ANALYTICS_TOKEN: { get: async () => 'test-token' },
-    CLOUDFLARE_ACCOUNT_ID: '0e4b6e7f9faf280c3c9bf95995edc64f',
+    CLOUDFLARE_ACCOUNT_ID: 'a07e4399d69a72b0953f1c71eee97359',
     COLLECT_ENVS: 'qa',
     ENVIRONMENT: 'qa',
     ERRORS_INGEST_URL: 'https://admin.api.qa.alummahnow.net/internal/errors',

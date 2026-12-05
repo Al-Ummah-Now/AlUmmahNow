@@ -169,14 +169,14 @@
 			// Notification center + library indexes (Epic 29); migrations live in apps/processor.
 			"binding": "NOTIFICATIONS_DB",
 			"database_name": "al-ummah-now-notifications",
-			"database_id": "2479ad9b-76f6-41e6-ac77-69e46faa5e69"
+			"database_id": "83a9e792-230b-47bb-9185-a401ccbdf1b9"
 		},
 		{
 			// Search index (Epic 29, Story 29.9). Schema: migrations/search.
 			// After deploy, fill it with scripts/search-backfill.sh until it reports complete (#216).
 			"binding": "SEARCH_DB",
 			"database_name": "al-ummah-now-search",
-			"database_id": "41064871-cf1f-46e9-b102-7b913240ad89",
+			"database_id": "f99c7679-5587-4941-adf0-888aaf8af539",
 			"migrations_dir": "migrations/search"
 		},
 		{
@@ -184,7 +184,7 @@
 			// reads users.email (the verified address). Nothing here writes to it.
 			"binding": "AUTH_DB",
 			"database_name": "al-ummah-now-d1",
-			"database_id": "af76f007-e21e-43aa-88de-ebfefe46fb56"
+			"database_id": "f7da94a4-bf66-4ec4-9796-886b44ba9119"
 		}
 	],
 	// Watch-time reports per playback session (#235); videoWatchTime.ts
@@ -221,14 +221,14 @@
 	"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse" }],
 	"kv_namespaces": [
 			// Token revocation list written by the auth worker (#437)
-			{ "binding": "TOKEN_REVOCATIONS", "id": "2afbb5f5d5414c9ea1a7d54013cfe724", "preview_id": "e6e662fc9cd9420797ddfa8060eb6956" },
+			{ "binding": "TOKEN_REVOCATIONS", "id": "5a4d659a51ea492e9a9b26d55aeeff80", "preview_id": "d38fca051cbe4bbc9b0601dbade72ec0" },
 			// Accounts that passed Turnstile once (middleware/bot-protection.ts, 180-day TTL)
-			{ "binding": "HUMAN_VERIFIED", "id": "71f0659777884bba8adaa50d9334a2b3", "preview_id": "52611e9cb9cd4482a06305cad2dd73b2" },
+			{ "binding": "HUMAN_VERIFIED", "id": "468c820d26664667b1f3f27dee415ee0", "preview_id": "52611e9cb9cd4482a06305cad2dd73b2" },
 			// Remote config for the native apps: flags, config, versions (Epic 9.5; edited in the videos admin, #413)
-			{ "binding": "APP_CONFIG", "id": "47795bc1c41f4ab18807ed4630e10607", "preview_id": "7b8fabee71fa4effa16661861114913e" },
+			{ "binding": "APP_CONFIG", "id": "b9e26416f1674359900df373afeda45a", "preview_id": "7b8fabee71fa4effa16661861114913e" },
 		{
 			"binding": "TUS_SESSIONS",
-			"id": "a7f78b8bf0984994a2cd2f4c92169ae1",
+			"id": "93aac1671c7c43a89d13f1abd57374ea",
 			"preview_id": "56c4fbe8aec04166b9256bf951655c3a",
 			"remote": true
 		}
@@ -329,99 +329,99 @@
 	  {
 		// AES-256-GCM key(s) of the CSAM evidence store (lib/csam/crypto.ts), <version>:<base64>[,...]
 		"binding": "CSAM_EVIDENCE_KEY",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "csam-evidence-key"
 	  },
 	  {
 		// AES-256-GCM key(s) sealing social auto-post tokens and webhook secrets (lib/social/crypto.ts), <version>:<base64>[,...]
 		"binding": "SOCIAL_TOKEN_KEK",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "social-token-kek"
 	  },
-		{ "binding": "TURNSTILE_SECRET", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "turnstile-secret" },
+		{ "binding": "TURNSTILE_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "turnstile-secret" },
 	  {
 		// HMAC key of self-hosted live stream keys (lib/live/providers.ts)
 		"binding": "LIVE_INGEST_SECRET",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "live-ingest-secret"
 	  },
 	  {
 	  	// Google OAuth Web client secret of Move from YouTube (lib/youtube-import/settings.ts); the client id is an admin setting
 	  	"binding": "GOOGLE_OAUTH_CLIENT_SECRET",
-	  	"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+	  	"store_id": "985716794e4f441c9fea0474e9601aa1",
 	  	"secret_name": "google-oauth-client-secret"
 	  },
 	  {
 		"binding": "image_storage_key",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "al-ummah-now-images-key"
 	  },
 	  {
 		// Primary Bunny Stream library 498994 ("al-ummah-now", vz-25839d05): every new upload
 		"binding": "bunny-stream-key",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "bunny-stream-key-498994"
 	  },
 	  {
 		"binding": "bunny_stream_library_id",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "bunny-stream-library-id-498994"
 	  },
 	  {
 		"binding": "INTERNAL_API_KEY",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "internal-api-key"
 	  },
 	  {
 		// Quran Foundation translations for translated caption tracks (AUN-CAPTIONS O7): the production client, as the processor
 		"binding": "QF_CLIENT_ID",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "quran-foundation-prod-client-id"
 	  },
 	  {
 		"binding": "QF_CLIENT_SECRET",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "quran-foundation-prod-client-secret"
 	  },
 	  {
 		// Bunny CDN token authentication key of library 498994 (vz-25839d05)
 		"binding": "BUNNY_TOKEN_KEY",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "bunny-stream-token-key-498994"
 	  },
 	  {
 		// Legacy library 400189 (vz-215a1ffd): the videos already there keep
 		// playing, processing and deleting through its own API key and token key
 		"binding": "BUNNY_LEGACY_STREAM_KEY",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "bunny-stream-key"
 	  },
 	  {
 		"binding": "BUNNY_LEGACY_TOKEN_KEY",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "bunny-stream-token-key"
 	  },
 	  {
 		// Path tokens of private R2 renditions (shared with apps/media)
 		"binding": "MEDIA_SIGN_KEY",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "media-sign-key"
 	  },
 	  {
 		// Web Push VAPID public key, served to browsers by GET /api/devices/webpush-key (#1287; the processor holds the pair)
 		"binding": "VAPID_PUBLIC_KEY",
-		"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+		"store_id": "985716794e4f441c9fea0474e9601aa1",
 		"secret_name": "vapid-public-key"
 	  },
 	  {
 	  	// Cloudflare token (Secrets Store media-cdn-api-token): CDN purge when a video turns private; R2 and media-host analytics for the daily costs
 	  	"binding": "MEDIA_CDN_API_TOKEN",
-	  	"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+	  	"store_id": "985716794e4f441c9fea0474e9601aa1",
 	  	"secret_name": "media-cdn-api-token"
 	  },
 	  {
 	  	"binding": "MEDIA_ANALYTICS_TOKEN",
-	  	"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+	  	"store_id": "985716794e4f441c9fea0474e9601aa1",
 	  	"secret_name": "media-cdn-api-token"
 	  }
 	],
@@ -466,7 +466,7 @@
 		"RANK_SEED_OWNERS": "",
 		// Bot protection (docs/features/bot-protection.md): off | monitor | enforce
 		"TURNSTILE_MODE": "monitor",
-		"TURNSTILE_SITE_KEY": "0x4AAAAAAF_3KPNkPlEGf_dP",
+		"TURNSTILE_SITE_KEY": "0x4AAAAAAGYo3M-KEXkp9iCk",
 		// Native apps cannot show the widget: Viewer iOS/Android, Viewer TV, Viewer desktop, Studio iOS/Android, Studio desktop (Auth oauth_clients)
 		"NATIVE_CLIENT_IDS": "567a2cbc-dab8-4d5c-9437-a9e61c7120f5,111648c6-24e6-4c35-8bcf-f50ab5c0d96d,f97abe68-ef61-41b6-bf08-d86650cc7cb3,6f8073c6-754b-4d63-bf80-0546214e0d62,950e2b3b-6353-4472-affe-7c1f57f4e6a4",
 		"ZONE": "al-ummah-now-images",
@@ -627,19 +627,19 @@
 				{
 					"binding": "NOTIFICATIONS_DB",
 					"database_name": "al-ummah-now-notifications-stage",
-					"database_id": "8626a5a5-0291-4150-ac9e-6083b606a140"
+					"database_id": "8794ff18-c370-4032-9eb2-a9c2ba367e27"
 				},
 				{
 					"binding": "SEARCH_DB",
 					"database_name": "al-ummah-now-search-stage",
-					"database_id": "956a3550-bd20-4cfc-9bf2-b1c2265b33dd",
+					"database_id": "f5640ddc-f35e-4b96-9abd-bfa5c541777b",
 					"migrations_dir": "migrations/search"
 				},
 				{
 					// Auth service D1 (stage), READ ONLY: legacy profile restore
 					"binding": "AUTH_DB",
 					"database_name": "al-ummah-now-d1-stage",
-					"database_id": "c7886ef6-c70b-4b7f-a65b-3df9f9aba9e2"
+					"database_id": "7652453b-c44d-4e6a-876f-7d772b02f3db"
 				}
 			],
 			// Watch-time reports per playback session (#235); videoWatchTime.ts
@@ -675,14 +675,14 @@
 			"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse_stage" }],
 			"kv_namespaces": [
 			// Token revocation list written by the auth worker (#437)
-			{ "binding": "TOKEN_REVOCATIONS", "id": "0831520b71144a6e848ed62918602c13" },
+			{ "binding": "TOKEN_REVOCATIONS", "id": "b1fe8c07bb6b422babfeb1b822523621" },
 			// Accounts that passed Turnstile once (middleware/bot-protection.ts, 180-day TTL)
-			{ "binding": "HUMAN_VERIFIED", "id": "ffbc2d62e6264070ae5c8d3f2e34eb69" },
+			{ "binding": "HUMAN_VERIFIED", "id": "67cecfb8a7d6407c88a52aa82bbf4942" },
 			// Remote config for the native apps: flags, config, versions (Epic 9.5; edited in the videos admin, #413)
-			{ "binding": "APP_CONFIG", "id": "d8ffc8e11e3f418c8745a899745a8245" },
+			{ "binding": "APP_CONFIG", "id": "20ccb829d4b940b5a71f10cc1e16f30d" },
 				{
 					"binding": "TUS_SESSIONS",
-					"id": "a200f6a898594502971558727243e538"
+					"id": "4adf44e87d1d48fcaa734b5b2a4d7036"
 				}
 			],
 			"queues": {
@@ -777,93 +777,93 @@
 			"secrets_store_secrets": [
 				{
 					"binding": "CSAM_EVIDENCE_KEY",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "csam-evidence-key-stage"
 				},
 				{
 					"binding": "SOCIAL_TOKEN_KEK",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "social-token-kek-stage"
 				},
-				{ "binding": "TURNSTILE_SECRET", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "turnstile-secret-test" },
+				{ "binding": "TURNSTILE_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "turnstile-secret-test" },
 				{
 					"binding": "LIVE_INGEST_SECRET",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "live-ingest-secret-stage"
 				},
 				{
 					// Google OAuth Web client secret of Move from YouTube (lib/youtube-import/settings.ts); the client id is an admin setting
 					"binding": "GOOGLE_OAUTH_CLIENT_SECRET",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "google-oauth-client-secret-stage"
 				},
 				{
 					"binding": "image_storage_key",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "al-ummah-now-images-key"
 				},
 				{
 					"binding": "bunny-stream-key",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "bunny-stream-key-qa"
 				},
 				{
 					"binding": "bunny_stream_library_id",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "bunny-stream-library-id-qa"
 				},
 				{
 					"binding": "INTERNAL_API_KEY",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "internal-api-key-stage"
 				},
 				{
 					// Quran Foundation translations for translated caption tracks (AUN-CAPTIONS O7): the production client, as the processor
 					"binding": "QF_CLIENT_ID",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "quran-foundation-prod-client-id"
 				},
 				{
 					"binding": "QF_CLIENT_SECRET",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "quran-foundation-prod-client-secret"
 				},
 				{
 					"binding": "BUNNY_TOKEN_KEY",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "bunny-stream-token-key-qa"
 				},
 				{
 					"binding": "MEDIA_SIGN_KEY",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "media-sign-key-stage"
 				},
 				{
 					// Web Push VAPID public key, served to browsers by GET /api/devices/webpush-key (#1287; the processor holds the pair)
 					"binding": "VAPID_PUBLIC_KEY",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "vapid-public-key-stage"
 				},
 				{
 					// Cloudflare token (Secrets Store media-cdn-api-token): CDN purge when a video turns private; R2 and media-host analytics for the daily costs
 					"binding": "MEDIA_CDN_API_TOKEN",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "media-cdn-api-token"
 				},
 				{
 					"binding": "MEDIA_ANALYTICS_TOKEN",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "media-cdn-api-token"
 				},
 				{
 					// Production parity only: unused while BUNNY_LEGACY_LIBRARY_ID is empty (stage has no legacy library)
 					"binding": "BUNNY_LEGACY_STREAM_KEY",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "bunny-stream-key-qa"
 				},
 				{
 					"binding": "BUNNY_LEGACY_TOKEN_KEY",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "bunny-stream-token-key-qa"
 				}
 			],

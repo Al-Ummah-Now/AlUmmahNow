@@ -779,7 +779,7 @@ Ref: [QF FAQ: what attribution or copyright information should I show](https://a
 
 ### 10.1 Quran Foundation API configuration
 
-The credentials were added 2026-11-11 to the al-ummah Secrets Store `f8eddc9944d041919ed8dc7d08d32308`.
+The credentials were added 2026-11-11 to the al-ummah Secrets Store `985716794e4f441c9fea0474e9601aa1`.
 
 | Environment | OAuth host | API host | Client id secret | Client secret secret |
 |---|---|---|---|---|

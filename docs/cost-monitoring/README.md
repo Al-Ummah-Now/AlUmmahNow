@@ -9,7 +9,7 @@
 - Owner wording of 2026-11-14 that differs from this spec: a **weekly** digest (not daily); keys set **in the admin** (not only in the Secrets Store).
 
 Not built from this spec: the per-alert drilldown pages, quiet hours and in-app notifications (§6.3–6.4); the allowance and health alert kinds; invoice reconciliation (§2.2, Phase 4); per-channel cost (§12, decision O24 "later").
-**Scope:** only **Al Ummah Now's own** workers, buckets, databases, queues and namespaces in Cloudflare account `0e4b6e7f9faf280c3c9bf95995edc64f`, as listed in the attribution manifest (§3). Other Hamza Labs projects share the account (`cfcost-*`, zajel, tamma, maktaba, daleel, …). They are **never collected, stored or shown** (§3.2). Also in scope: Bunny.net (Stream: video storage, encoding and delivery) and Resend (email).
+**Scope:** only **Al Ummah Now's own** workers, buckets, databases, queues and namespaces in Cloudflare account `a07e4399d69a72b0953f1c71eee97359`, as listed in the attribution manifest (§3). Other Hamza Labs projects share the account (`cfcost-*`, zajel, tamma, maktaba, daleel, …). They are **never collected, stored or shown** (§3.2). Also in scope: Bunny.net (Stream: video storage, encoding and delivery) and Resend (email).
 **Surface:** `admin.alummahnow.net` (apps `admin-web` and `admin-api`, Super Admin and Admin only) and a new scheduled collector worker. Phase 5 adds per-channel cost in the creator studio (§12).
 
 ---
@@ -270,7 +270,7 @@ No edit permissions at all. Restrict client IPs only if Workers egress ranges ar
 
 Cloudflare tokens can't be limited to individual workers or buckets. That's why §3.2 filters out other projects in our code, before storage.
 
-**Storage:** Secrets Store `f8eddc9944d041919ed8dc7d08d32308` (the one admin-api already uses):
+**Storage:** Secrets Store `985716794e4f441c9fea0474e9601aa1` (the one admin-api already uses):
 - `cost-monitor-cf-token`
 - `cost-monitor-bunny-key`
 - `cost-monitor-resend-key`
