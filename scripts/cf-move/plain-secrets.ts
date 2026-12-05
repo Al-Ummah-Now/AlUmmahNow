@@ -23,6 +23,16 @@ function clientId(configs: Map<string, Config>, worker: string, key: string) {
 }
 
 /**
+ * The target ID for an ID read from the repository. A fresh plan reads the repository's configs, which hold the source
+ * IDs until the config PRs merge and the target IDs afterwards; either resolves, anything the map does not know does not.
+ */
+export function targetId(map: IdMap, id: string | undefined) {
+  if (!id) return undefined;
+  if (Object.hasOwn(map.ids, id)) return map.ids[id];
+  return Object.values(map.ids).includes(id) ? id : undefined;
+}
+
+/**
  * `fresh` (QA or stage brought up empty): the Auth database holds no client secret hash at all, so every confidential
  * client a consumer authenticates with is rotated, also the MCP gateway, whose secret a copied database kept.
  */
@@ -57,7 +67,7 @@ export function rotationPlan(root: string, inventory: Inventory, map: IdMap, {fr
     if (env === 'prod') throw new Error('Production keeps its client secrets: it is never brought up empty');
     const mcp = 'al-ummah-now-mcp' + suffix;
     const sourceStore = inventory.resources.find(resource => resource.kind === 'store')?.id;
-    const store = sourceStore && map.ids[sourceStore];
+    const store = targetId(map, sourceStore);
     if (!store) throw new Error('Missing target Secrets Store for ' + env);
     oauth.push({worker: mcp, name: 'AGENT_MCP_CLIENT_SECRET', clientId: clientId(configs, mcp, 'AGENT_MCP_CLIENT_ID'),
       store: {id: store, name: 'mcp-gateway-client-secret' + suffix}});
@@ -66,8 +76,8 @@ export function rotationPlan(root: string, inventory: Inventory, map: IdMap, {fr
     throw new Error('Fresh secret plan does not match scoped target Workers for ' + env);
   }
   const sourceDb = inventory.resources.find(resource => resource.kind === 'd1' && resource.name === 'al-ummah-now-d1' + suffix)?.id;
-  const targetDb = sourceDb && map.ids[sourceDb];
-  if (!targetDb || sourceDb === targetDb || !/^[0-9a-f-]{36}$/i.test(targetDb)) {
+  const targetDb = targetId(map, sourceDb);
+  if (!targetDb || Object.hasOwn(map.ids, targetDb) || !/^[0-9a-f-]{36}$/i.test(targetDb)) {
     throw new Error('Missing distinct target Auth database for ' + env);
   }
   return {env, targetDb, fresh, oauth};
