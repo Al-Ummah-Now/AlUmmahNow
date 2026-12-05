@@ -204,7 +204,7 @@ export function cfMeterOfBillingName(name: string | null | undefined): CfMeterKe
     .replace(/[^a-z0-9+ ]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!n) return null;
+  if (!n || /workers? (for )?platforms?/.test(n)) return null;
   const rules: [RegExp, CfMeterKey][] = [
     [/container.*egress.*(north america|europe)/, 'containers_egress_na_eu_gb'],
     [/container.*egress.*(oceania|korea|taiwan)/, 'containers_egress_oc_kr_tw_gb'],
@@ -264,4 +264,32 @@ export function toMeterUnit(key: CfMeterKey, quantity: number, unit: string | nu
     if (/^tb/.test(u)) return q * 1000;
   }
   return q;
+}
+
+/** Cloudflare's metered usage for the current Workers billing period. */
+export interface CfAccountBill {
+  analyticsCycleDay?: number;
+  start: string;
+  end: string;
+  through: string;
+  currency: string | null;
+  lines: {
+    id: string;
+    name: string;
+    meter: CfMeterKey | null;
+    used: number;
+    unit: string | null;
+    billable: number | null;
+    pricingUnit: string | null;
+    cost: number | null;
+  }[];
+}
+
+/** Monthly UTC billing dates, clamping the configured day to the end of short months. */
+export function cloudflareBillingPeriod(now: Date, day: number): { start: string; end: string } {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth();
+  const anchor = (offset: number) => new Date(Date.UTC(year, month + offset, Math.min(day, new Date(Date.UTC(year, month + offset + 1, 0)).getUTCDate())));
+  const offset = +now < +anchor(0) ? -1 : 0;
+  return { start: anchor(offset).toISOString(), end: anchor(offset + 1).toISOString() };
 }

@@ -13,7 +13,7 @@ import Link from '@/components/AppLink';
 import { TruncatedName } from '@/components/TruncatedName';
 import type { Translator } from '@/i18n/translate';
 import { linkClass } from '@/components/ui';
-import { billLine, CF_METERS, CF_PRODUCT_METERS, type CfMeterKey } from '@al-ummah/shared-types';
+import { billLine, toMeterUnit, CF_METERS, CF_PRODUCT_METERS, type CfMeterKey } from '@al-ummah/shared-types';
 import type { CostCloudflareLine, CostContainerApp, CostsDashboard } from '@/lib/api/costs-types';
 import type { OpsFormats } from '../operations/model';
 import { sectionNote, sectionTitle, TREND_COLOR } from './sections';
@@ -153,6 +153,66 @@ function daysInMonthOf(month: string | undefined): number {
   return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]), 0)).getUTCDate() : 30;
 }
 
+function AccountBillingTable({ d, t, f }: Common & { d: CostsDashboard }) {
+  const bill = d.cloudflare.account?.bill;
+  if (!bill) return <p className="cost-note px-4 py-3 text-sm text-fg">{t('costs.cloudflare.billingMissing')}</p>;
+  const allowances = new Map(d.cloudflare.account?.allowances?.map((line) => [line.key, line]));
+  const total = bill.lines.every((line) => line.cost !== null)
+    ? bill.lines.reduce((sum, line) => sum + (line.cost ?? 0), 0)
+    : null;
+  const money = (value: number | null) => value === null || !bill.currency ? '—' : bill.currency === 'USD' ? f.usd(value) : `${f.gb(value)} ${bill.currency}`;
+  return (
+    <section className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-billing-title">
+      <h2 id="costs-billing-title" className={sectionTitle}>{t('costs.cloudflare.billingTitle')}</h2>
+      <p className={sectionNote}>{t('costs.cloudflare.billingPeriod', { start: f.day(bill.start), end: f.day(new Date(Date.parse(bill.end) - 1).toISOString()) })}</p>
+      {bill.analyticsCycleDay !== undefined && <p className={sectionNote}>{t('costs.cloudflare.billingAnalytics')}</p>}
+      <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-labelledby="costs-billing-title">
+        <table className="w-full text-start text-sm">
+          <thead className="text-fg-muted">
+            <tr>
+              <th scope="col" className={th}>{t('costs.cloudflare.meter')}</th>
+              <th scope="col" className={th}>{t('costs.cloudflare.used')}</th>
+              <th scope="col" className={th}>{t('costs.cloudflare.billingBillable')}</th>
+              <th scope="col" className={th}>{t('costs.cloudflare.billingCost')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {bill.lines.map((line) => {
+              const key = line.meter;
+              const meter = key ? CF_METERS[key] : null;
+              const amount = key ? usage({ key }, toMeterUnit(key, line.used, line.unit), t, f) : `${f.gb(line.used)} ${line.unit ?? ''}`;
+              const included = key && meter ? usage({ key }, meter.included, t, f) : null;
+              const perDay = meter && (meter as { perDay?: boolean }).perDay;
+              const use = key ? allowances.get(key) : undefined;
+              return (
+                <tr key={line.id}>
+                  <th scope="row" className="px-3 py-2 text-start font-medium text-fg">
+                    <bdi>{key ? t(`costs.cloudflare.meters.${key}`) : line.name}</bdi>
+                    {included && <span className="block text-xs text-fg-muted">{t('costs.cloudflare.billingIncluded', { value: perDay ? t('costs.cloudflare.perDay', { value: included }) : included })}</span>}
+                  </th>
+                  <td className="px-3 py-2 tabular-nums">
+                    <bdi>{amount}</bdi>
+                    {use && use.included > 0 && (
+                      <span className="mt-1 block text-xs text-fg-muted">
+                        {t('costs.cloudflare.billingShare', { share: f.percent(use.used / use.included), cost: f.usd(use.projectedCost) })}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 tabular-nums"><bdi>{line.billable === null ? '—' : `${f.gb(line.billable)} ${line.pricingUnit ?? ''}`}</bdi></td>
+                  <td className="px-3 py-2 tabular-nums"><bdi>{money(line.cost)}</bdi></td>
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr><th scope="row" colSpan={3} className="px-3 py-2 text-start">{t('costs.cloudflare.billingTotal')}</th><td className="px-3 py-2 font-semibold tabular-nums">{money(total)}</td></tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export function CloudflarePanel({ d, t, f }: Common & { d: CostsDashboard }) {
   const cf = d.cloudflare;
   const order = (a: CostCloudflareLine, b: CostCloudflareLine) =>
@@ -168,8 +228,9 @@ export function CloudflarePanel({ d, t, f }: Common & { d: CostsDashboard }) {
   const accountBilled = hasAccount ? Math.round(cf.lines.reduce((sum, l) => sum + (typeof l.account === 'number' ? billLine(l.key, l.account, billOpts).cost : 0), 0) * 100) / 100 : null;
   return (
     <>
+    <AccountBillingTable d={d} t={t} f={f} />
     <section id="cloudflare" className="cost-panel min-w-0 scroll-mt-6 p-5 sm:p-6" aria-labelledby="costs-cf-title" data-testid="costs-cloudflare">
-      <h2 id="costs-cf-title" className={sectionTitle}>{t('costs.cloudflare.title')}</h2>
+      <h2 id="costs-cf-title" className={sectionTitle}>{t('costs.cloudflare.projectTitle')}</h2>
       <p className={sectionNote}>{t('costs.cloudflare.note')}</p>
 
       <dl className={`mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 ${accountBilled !== null ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}>

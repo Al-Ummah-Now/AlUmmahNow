@@ -13,7 +13,7 @@
  * Every function takes fetchImpl so the tests run on recorded fixtures. Keys stay in memory; only
  * counts and HTTP statuses are logged or stored.
  */
-import { CF_METERS, cfMeterOfBillingName, containerEgressGroup, RESEND_PLANS, toMeterUnit, type CfMeterKey, type ContainerEgressGroup, type CostEnv, type ResendPlan } from '@al-ummah/shared-types';
+import { cloudflareBillingPeriod, CF_METERS, cfMeterOfBillingName, containerEgressGroup, RESEND_PLANS, toMeterUnit, type CfAccountBill, type CfMeterKey, type ContainerEgressGroup, type CostEnv, type ResendPlan } from '@al-ummah/shared-types';
 import { CF_API } from './discover';
 import { GRAPHQL_URL } from './graphql';
 import { envOfName, isAlUmmahName } from './manifest';
@@ -191,9 +191,16 @@ export async function upsertContainerDays(db: D1Database, days: ContainerAppDay[
 // Account billable usage (every project on the shared account)
 // ---------------------------------------------------------------------------------------------
 
-/** One record of GET /accounts/{id}/billable/usage (FinOps FOCUS fields; only the ones we read). */
+/** Cloudflare billable usage record, limited to the FOCUS fields we read. */
 interface BillableUsageRecord {
+  BillingPeriodStart?: string;
+  BillingPeriodEnd?: string;
+  BillingCurrency?: string;
   ChargePeriodStart?: string;
+  ChargePeriodEnd?: string;
+  PricingQuantity?: number;
+  PricingUnit?: string;
+  BilledCost?: number;
   ConsumedQuantity?: number;
   ConsumedUnit?: string;
   x_BillableMetricId?: string;
@@ -228,21 +235,103 @@ export function accountUsageRows(records: BillableUsageRecord[]): AccountUsageRo
   return [...out.values()];
 }
 
+/** Only records in the active Workers period belong in the allowance meter. */
+export function accountBill(records: BillableUsageRecord[], now: Date): CfAccountBill | null {
+  const workers = records.find((r) => r.BillingPeriodStart && r.BillingPeriodEnd &&
+    cfMeterOfBillingName(r.x_BillableMetricName ?? '') === 'workers_requests' &&
+    Date.parse(r.BillingPeriodStart) <= +now && +now < Date.parse(r.BillingPeriodEnd));
+  if (!workers?.BillingPeriodStart || !workers.BillingPeriodEnd) return null;
+  const start = new Date(workers.BillingPeriodStart).toISOString();
+  const end = new Date(workers.BillingPeriodEnd).toISOString();
+  const lines = new Map<string, CfAccountBill['lines'][number]>();
+  let through = Date.parse(start);
+  for (const r of records) {
+    if (Date.parse(r.BillingPeriodStart ?? '') !== Date.parse(start) ||
+        Date.parse(r.BillingPeriodEnd ?? '') !== Date.parse(end) ||
+        r.BillingCurrency !== workers.BillingCurrency || !r.x_BillableMetricName ||
+        typeof r.ConsumedQuantity !== 'number') continue;
+    const name = r.x_BillableMetricName;
+    const meter = cfMeterOfBillingName(name);
+    const unit = r.ConsumedUnit || null;
+    const pricingUnit = r.PricingUnit || null;
+    const metric = r.x_BillableMetricId ?? name;
+    const id = JSON.stringify([metric, unit, pricingUnit]);
+    const line = lines.get(id) ?? { id, name, meter, unit, pricingUnit, used: 0, billable: 0, cost: 0 };
+    line.used += r.ConsumedQuantity;
+    line.billable = line.billable === null || typeof r.PricingQuantity !== 'number' ? null : line.billable + r.PricingQuantity;
+    line.cost = line.cost === null || typeof r.BilledCost !== 'number' ? null : line.cost + r.BilledCost;
+    lines.set(id, line);
+    const chargeEnd = Date.parse(r.ChargePeriodEnd ?? '');
+    if (Number.isFinite(chargeEnd)) through = Math.max(through, Math.min(+now, chargeEnd));
+  }
+  return { start, end, through: new Date(through).toISOString(), currency: workers.BillingCurrency ?? null, lines: [...lines.values()] };
+}
+
 /**
  * The month so far of the whole account's billable usage (needs Billing Read). Account totals are
  * optional, so a refusal is an answer, not an error: 'no_access' when the token may not read billing
  * (401/403; the Costs page names the permission), 'unavailable' when Cloudflare does not serve the
  * endpoint to this account (404: it is an alpha, restricted API), so neither flags the Errors page.
  */
-export async function fetchAccountUsage(token: string, accountId: string, from: string, to: string, fetchImpl: typeof fetch): Promise<AccountUsageRow[] | 'no_access' | 'unavailable'> {
-  const res = await fetchImpl(`${CF_API}/accounts/${accountId}/billable/usage?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
-  if (res.status === 401 || res.status === 403) return 'no_access';
-  if (res.status === 404) return 'unavailable';
-  if (!res.ok) throw httpError('Cloudflare billable usage', res.status);
-  const body = (await res.json().catch(() => ({}))) as { result?: BillableUsageRecord[] | null; success?: boolean };
-  if (!Array.isArray(body.result)) throw new ProductFetchError('Cloudflare billable usage had no result list', false);
-  return accountUsageRows(body.result);
+export async function fetchAccountUsage(token: string, accountId: string, from: string, to: string, fetchImpl: typeof fetch, now: Date): Promise<{ rows: AccountUsageRow[]; bill: CfAccountBill | null } | 'no_access' | 'unavailable'> {
+  const url = `${CF_API}/accounts/${accountId}/billable/usage`;
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+  // GET only returns consumption. The read-only POST returns Cloudflare's rated pricing and costs.
+  const rated = await fetchImpl(url, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      Metric: 'cost',
+      Granularity: 'DAILY',
+      TimePeriod: { From: `${from}T00:00:00Z`, To: `${to}T00:00:00Z` },
+    }),
+  });
+  const read = async (res: Response): Promise<BillableUsageRecord[] | 'no_access' | 'unavailable'> => {
+    if (res.status === 401 || res.status === 403) return 'no_access';
+    if (res.status === 404) return 'unavailable';
+    if (!res.ok) throw httpError('Cloudflare billable usage', res.status);
+    const body = (await res.json().catch(() => ({}))) as { result?: BillableUsageRecord[] | null; success?: boolean };
+    if (body.success === false || !Array.isArray(body.result)) throw new ProductFetchError('Cloudflare billable usage had no result list', false);
+    return body.result;
+  };
+  let records = await read(rated);
+  if (Array.isArray(records) && !accountBill(records, now)) {
+    // Cloudflare can return an empty rated result when the account's data source only supports usage.
+    records = await read(await fetchImpl(`${url}?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { headers }));
+  }
+  if (!Array.isArray(records)) return records;
+  return { rows: accountUsageRows(records), bill: accountBill(records, now) };
 }
+
+/** Whole-account Workers Analytics, including invocations without script attribution. */
+export async function fetchAnalyticsBill(token: string, accountId: string, now: Date, cycleDay: number, fetchImpl: typeof fetch): Promise<CfAccountBill | null> {
+  const { start, end } = cloudflareBillingPeriod(now, cycleDay);
+  const through = now.toISOString();
+  const query = `query($a:String!,$s:Time!,$e:Time!) {
+    viewer { accounts(filter:{accountTag:$a}) {
+      workersInvocationsAdaptive(limit:1, filter:{datetime_geq:$s,datetime_lt:$e}) { sum { requests cpuTimeUs } }
+    } }
+  }`;
+  const res = await fetchImpl(GRAPHQL_URL, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, variables: { a: accountId, s: start, e: through } }),
+  });
+  if (!res.ok) return null;
+  const result = await res.json().catch(() => null) as { errors?: unknown[]; data?: { viewer?: { accounts?: { workersInvocationsAdaptive?: { sum: { requests?: number; cpuTimeUs?: number } }[] }[] } } } | null;
+  const totals = result?.data?.viewer?.accounts?.[0]?.workersInvocationsAdaptive;
+  if (result?.errors?.length || !Array.isArray(totals)) return null;
+  const requests = totals[0]?.sum?.requests ?? (totals.length === 0 ? 0 : null);
+  if (requests === null || !Number.isFinite(requests)) return null;
+  const lines: CfAccountBill['lines'] = [
+    { id: 'workers_requests', name: 'Workers requests', meter: 'workers_requests', used: requests, unit: 'Requests', billable: null, pricingUnit: null, cost: null },
+  ];
+  const cpu = totals[0]?.sum?.cpuTimeUs;
+  if (typeof cpu === 'number' && Number.isFinite(cpu)) {
+    lines.push({ id: 'workers_cpu_ms', name: 'Workers CPU time', meter: 'workers_cpu_ms', used: cpu / 1000, unit: 'Milliseconds', billable: null, pricingUnit: null, cost: null });
+  }
+  return { start, end, through, currency: null, analyticsCycleDay: cycleDay, lines };
+}
+
 
 export async function upsertAccountUsage(db: D1Database, rows: AccountUsageRow[], now: Date): Promise<number> {
   if (!rows.length) return 0;

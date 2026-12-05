@@ -20,13 +20,32 @@ import {
 import { LikeCreate } from '../src/endpoints/video/videoLikeCreate';
 import { LikeDelete } from '../src/endpoints/video/videoLikeDelete';
 import { PlaylistsList } from '../src/endpoints/playlist/playlistsList';
-import { notifyUser } from '../src/lib/websocket-notify';
+import { broadcast, notifyUser } from '../src/lib/websocket-notify';
 import { announceLiveStarted, announceNewVideo, isAnnounceable, isHighlightVideo } from '../src/lib/notification-events';
 import { addToWatchLater, newWatchLater, pageIds, WATCH_LATER_MAX_ITEMS } from '../src/lib/library';
 import { decodeCursor, encodeCursor } from '../src/lib/notifications';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 import { createSqliteD1 } from './sqlite-d1';
+
+it('uses the service binding for authenticated realtime broadcasts', async () => {
+	const calls: Request[] = [];
+	const sent = await broadcast({
+		WEBSOCKET_URL: 'https://realtime.example.test',
+		INTERNAL_API_KEY: 'test-key',
+		COMMS: { fetch: (async (input, init) => {
+			calls.push(new Request(input, init));
+			return new Response(null, { status: 204 });
+		}) as Fetcher['fetch'] },
+	}, 'video:1', 'comment_added', { id: 'comment-1' });
+	assert.equal(sent, true);
+	assert.equal(calls.length, 1);
+	assert.equal(new URL(calls[0]!.url).pathname, '/broadcast');
+	assert.equal(calls[0]!.headers.get('X-API-Key'), 'test-key');
+	const body = await calls[0]!.json() as { channel: string; message: { type: string } };
+	assert.equal(body.channel, 'video:1');
+	assert.equal(body.message.type, 'comment_added');
+});
 
 function env(overrides: Record<string, unknown> = {}) {
 	return {

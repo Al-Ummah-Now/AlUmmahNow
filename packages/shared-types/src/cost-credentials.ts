@@ -131,6 +131,7 @@ export function validateCostCredential(provider: CostProvider, value: unknown): 
 // ---------------------------------------------------------------------------------------------
 
 export interface CostAlertSettings {
+  billingCycleStartDay: number;
   /** Admin-configured monthly spend alert threshold for the platform; null until a super admin sets it. */
   budgetUsd: number | null;
   /** Shares of the budget that open an alert, ascending, e.g. [0.5, 0.8, 1]. */
@@ -153,6 +154,7 @@ export interface CostAlertSettings {
 
 /** Allowed ranges for the alert settings (#1427); budget levels are shares (0.1 = 10%). */
 export const COST_ALERT_RANGES = {
+  billingCycleStartDay: { min: 1, max: 31 },
   budgetUsd: { min: 50, max: 5000 },
   budgetLevel: { min: 0.1, max: 1.5 },
   levelCount: { min: 1, max: 5 },
@@ -162,6 +164,7 @@ export const COST_ALERT_RANGES = {
 } as const;
 
 export const COST_ALERT_DEFAULTS: CostAlertSettings = {
+  billingCycleStartDay: 23,
   budgetUsd: null,
   budgetLevels: [0.5, 0.8, 1],
   projectedAlert: true,
@@ -213,6 +216,7 @@ export function mergeCostAlertSettings(current: CostAlertSettings, input: unknow
     numIn('spikeFactor', R.spikeFactor.min, R.spikeFactor.max) ??
     numIn('spikeMinUsd', R.spikeMinUsd.min, R.spikeMinUsd.max) ??
     numIn('spikeTotalMinUsd', R.spikeTotalMinUsd.min, R.spikeTotalMinUsd.max) ??
+    intIn('billingCycleStartDay', R.billingCycleStartDay.min, R.billingCycleStartDay.max) ??
     intIn('digestWeekday', 0, 6) ??
     intIn('digestHour', 0, 23) ??
     boolIn('projectedAlert') ??

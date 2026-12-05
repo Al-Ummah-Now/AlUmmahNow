@@ -152,6 +152,14 @@ describe('costs model: alerts, connections, deltas', () => {
 });
 
 describe('costs model: alert settings form', () => {
+  it('validates the editable fallback billing-cycle day in both locales and on the API', () => {
+    const form = settingsToForm(COST_ALERT_DEFAULTS);
+    assert.equal(form.billingCycleStartDay, '23');
+    assert.equal(validateSettingsForm({ ...form, billingCycleStartDay: '٢٥' }).value?.billingCycleStartDay, 25);
+    assert.ok(validateSettingsForm({ ...form, billingCycleStartDay: '23.5' }).errors.billingCycleStartDay);
+    assert.equal(typeof mergeCostAlertSettings(COST_ALERT_DEFAULTS, { billingCycleStartDay: 32 }), 'string');
+  });
+
   it('round-trips the defaults (unset budget) and an explicit budget', () => {
     const form = settingsToForm(COST_ALERT_DEFAULTS);
     assert.equal(form.budgetUsd, '');

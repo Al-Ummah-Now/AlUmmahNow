@@ -48,7 +48,12 @@ export interface CostDigest {
   openAlerts: number;
 }
 
-export type CostMailPayload = CostAlertData | CostDigest | CapacityMailPayload;
+interface CostAlertGroup {
+  type: 'group';
+  alerts: { fingerprint: string; kind: CostAlertKind; data: CostAlertData }[];
+}
+
+export type CostMailPayload = CostAlertData | CostDigest | CapacityMailPayload | CostAlertGroup;
 
 // ---------------------------------------------------------------------------------------------
 // Copy
@@ -103,9 +108,11 @@ const COPY = {
     spikeHeading: 'Daily spending jumped',
     allowanceSubject: (pct: string, what: string) => `Costs: ${pct} of the free ${what} used`,
     allowanceHeading: 'A free allowance is running out',
-    allowanceUsed: 'Used this month',
-    allowanceIncluded: 'Included each month',
-    allowanceProjected: 'Projected to bill this month',
+    billingPeriod: 'Billing period start',
+    allowanceUsed: 'Used this billing period',
+    allowanceIncluded: 'Included per billing period',
+    allowanceProjected: 'Projected usage cost for the period',
+    allowanceAnalytics: 'Cloudflare Analytics estimate for the whole account, including unattributed invocations.',
     allowanceWhole: 'Usage of the whole Cloudflare account (other projects included): the allowance is account-wide.',
     allowanceOurs: 'Al Ummah Now usage only: other projects on the account use the same allowance.',
     digestSubject: (week: string) => `Costs: weekly digest (week of ${week})`,
@@ -157,9 +164,11 @@ const COPY = {
     spikeHeading: 'قفز الإنفاق اليومي',
     allowanceSubject: (pct: string, what: string) => `التكاليف: استُخدم ${pct} من المجاني في ${what}`,
     allowanceHeading: 'حصة مجانية توشك أن تنفد',
-    allowanceUsed: 'المستخدم هذا الشهر',
-    allowanceIncluded: 'المجاني كل شهر',
-    allowanceProjected: 'المتوقع دفعه هذا الشهر',
+    billingPeriod: 'بداية دورة الفوترة',
+    allowanceUsed: 'المستخدم خلال دورة الفوترة',
+    allowanceIncluded: 'المشمول في دورة الفوترة',
+    allowanceProjected: 'تكلفة الاستخدام المتوقعة للدورة',
+    allowanceAnalytics: 'تقدير تحليلات Cloudflare للحساب كله، ويشمل الطلبات غير المنسوبة.',
     allowanceWhole: 'استخدام حساب Cloudflare كله (ومنه مشاريع أخرى): الحصة المجانية للحساب كله.',
     allowanceOurs: 'استخدام الأمة الآن وحدها: تستهلك المشاريع الأخرى في الحساب الحصة نفسها.',
     digestSubject: (week: string) => `التكاليف: الملخص الأسبوعي (أسبوع ${week})`,
@@ -234,7 +243,7 @@ export interface CostEmailInput {
 }
 
 /** One alert or digest email in exactly one language, on the shared branded layout. */
-export function renderCostEmail(input: CostEmailInput): RenderedEmail {
+function costEmailDoc(input: CostEmailInput): EmailDoc {
   const l = input.locale;
   const s = COPY[l];
   const p = input.payload;
@@ -243,7 +252,13 @@ export function renderCostEmail(input: CostEmailInput): RenderedEmail {
   let subject: string;
   let heading: string;
   const blocks: EmailDoc['blocks'] = [];
-  if (p.type === 'budget') {
+  if (p.type === 'group') {
+    subject = heading = l === 'ar' ? 'تنبيهات التكاليف' : 'Cost alerts';
+    for (const alert of p.alerts) {
+      const doc = costEmailDoc({ ...input, payload: alert.data });
+      blocks.push({ kind: 'p', text: doc.heading ?? doc.subject }, ...doc.blocks.slice(0, -1));
+    }
+  } else if (p.type === 'budget') {
     const pct = formatPercent(l, p.level);
     subject = s.budgetSubject(pct);
     heading = s.budgetHeading(pct);
@@ -264,8 +279,8 @@ export function renderCostEmail(input: CostEmailInput): RenderedEmail {
     const amount = (v: number) => formatNumber(l, Math.round(v * 100) / 100);
     subject = s.allowanceSubject(formatPercent(l, Math.floor(p.share * 100) / 100), what);
     heading = s.allowanceHeading;
-    blocks.push({ kind: 'facts', rows: [[s.what, what], [s.month, isoLabel(p.month, l)], [s.allowanceUsed, amount(p.used)], [s.allowanceIncluded, amount(p.included)], [s.allowanceProjected, money(p.projectedCost, l)]] });
-    blocks.push({ kind: 'p', text: p.account ? s.allowanceWhole : s.allowanceOurs });
+    blocks.push({ kind: 'facts', rows: [[s.what, what], [s.billingPeriod, isoLabel(p.month, l)], [s.allowanceUsed, amount(p.used)], [s.allowanceIncluded, amount(p.included)], [s.allowanceProjected, money(p.projectedCost, l)]] });
+    blocks.push({ kind: 'p', text: p.analytics ? s.allowanceAnalytics : p.account ? s.allowanceWhole : s.allowanceOurs });
   } else if (p.type === 'capacity') {
     const what = p.name || s.capacityAccount;
     const show = (v: number | null) =>
@@ -300,7 +315,7 @@ export function renderCostEmail(input: CostEmailInput): RenderedEmail {
   }
   if (p.type !== 'capacity') blocks.push({ kind: 'small', text: s.estimate });
   const url = input.adminUrl ? `${input.adminUrl.replace(/\/$/, '')}${p.type === 'capacity' ? '/operations/d1' : '/costs'}` : null;
-  const doc: EmailDoc = {
+  return {
     locale: l,
     subject: `${envTag(input.environment)}${subject}`,
     preheader: s.preheader,
@@ -311,8 +326,10 @@ export function renderCostEmail(input: CostEmailInput): RenderedEmail {
     signoff: s.sign,
     reason: s.reason,
   };
-  const { subject: subj, html, text } = renderEmail(doc);
-  return { to: input.to, subject: subj, html, text };
+}
+
+export function renderCostEmail(input: CostEmailInput): RenderedEmail {
+  return { to: input.to, ...renderEmail(costEmailDoc(input)) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -354,10 +371,51 @@ export async function queueCostEmails(env: QueueEnv, kind: CostAlertKind, finger
   }
 }
 
-/** The alert tick's notify hook: emails each newly opened alert to its kind's subscribers. */
-export function costAlertNotifier(env: QueueEnv): (fresh: CostAlert[]) => Promise<void> {
+/** Queue one delivery per subscriber, atomically excluding alerts already recorded for them. */
+export function costAlertNotifier(env: QueueEnv & AdminBindings): (fresh: CostAlert[]) => Promise<void> {
   return async (fresh) => {
-    for (const a of fresh) await queueCostEmails(env, a.kind, a.key, a.data);
+    const db = env.COSTS_DB;
+    if (!db || !fresh.length) return;
+    const alerts = fresh.map((a) => ({ fingerprint: a.key, kind: a.kind, data: a.data }));
+    const fingerprint = `group:${await shortHash(JSON.stringify(alerts.map((a) => a.fingerprint).sort()))}`;
+    const stamp = new Date().toISOString();
+    const result = await db.prepare(`
+      WITH eligible AS (
+        SELECT sub.user_id, alert.value AS alert
+        FROM json_each(?) alert
+        JOIN cost_alert_subscriptions sub ON sub.kind = json_extract(alert.value, '$.kind')
+        WHERE NOT EXISTS (
+          SELECT 1 FROM cost_alert_deliveries d
+          WHERE d.user_id = sub.user_id AND (
+            d.fingerprint = json_extract(alert.value, '$.fingerprint')
+            OR (d.kind = 'group' AND EXISTS (
+              SELECT 1 FROM json_each(d.payload, '$.alerts') old
+              WHERE json_extract(old.value, '$.fingerprint') = json_extract(alert.value, '$.fingerprint')
+            ))
+          )
+        )
+      )
+      INSERT OR IGNORE INTO cost_alert_deliveries (fingerprint, user_id, status, kind, payload, created_at, updated_at)
+      SELECT ?, user_id, 'queued', 'group', json_object('type', 'group', 'alerts', json_group_array(json(alert))), ?, ?
+      FROM eligible GROUP BY user_id
+      RETURNING user_id
+    `).bind(JSON.stringify(alerts), fingerprint, stamp, stamp).all<{ user_id: string }>();
+    const jobs = (result.results ?? []).map(({ user_id: userId }): CostAlertMailJob => ({
+      v: COST_MAIL_VERSION, kind: 'cost-alert', fingerprint, userId,
+    }));
+    for (let i = 0; i < jobs.length; i += 100) {
+      const batch = jobs.slice(i, i + 100);
+      try {
+        if (!env.CONTACT_MAIL_QUEUE) throw new Error('CONTACT_MAIL_QUEUE is not bound');
+        await env.CONTACT_MAIL_QUEUE.sendBatch(batch.map((body) => ({ body: body as never, contentType: 'json' as const })));
+      } catch {
+        const reason = 'Could not queue the cost alert email';
+        for (const job of batch) {
+          await mark(db, job.fingerprint, job.userId, 'failed', reason, new Date());
+          await flagCostMailFailure(env, job.fingerprint, job.userId, reason);
+        }
+      }
+    }
   };
 }
 
@@ -431,13 +489,21 @@ export async function processCostAlertMailJob(env: AdminBindings, msg: QueueMess
   try {
     const row = await db.prepare('SELECT status, kind, payload FROM cost_alert_deliveries WHERE fingerprint = ? AND user_id = ?').bind(fingerprint, userId).first<{ status: string; kind: string; payload: string }>();
     if (!row || ['sent', 'sunk', 'skipped'].includes(row.status)) return 'done';
-    // Unsubscribed since it was queued: nothing to send
-    const sub = await db.prepare('SELECT email, locale FROM cost_alert_subscriptions WHERE user_id = ? AND kind = ?').bind(userId, row.kind).first<{ email: string; locale: string }>();
+    // Recheck subscriptions at send time, including when a grouped delivery is retried.
+    let payload = JSON.parse(row.payload) as CostMailPayload;
+    const subscriptions = (await db.prepare('SELECT kind, email, locale FROM cost_alert_subscriptions WHERE user_id = ?')
+      .bind(userId).all<{ kind: string; email: string; locale: string }>()).results ?? [];
+    if (payload.type === 'group') {
+      const active = new Set(subscriptions.map((sub) => sub.kind));
+      payload = { ...payload, alerts: payload.alerts.filter((alert) => active.has(alert.kind)) };
+    }
+    const kind = payload.type === 'group' ? payload.alerts[0]?.kind : row.kind;
+    const sub = subscriptions.find((candidate) => candidate.kind === kind);
     if (!sub) {
       await mark(db, fingerprint, userId, 'skipped', null, now());
       return 'done';
     }
-    const email = renderCostEmail({ to: sub.email, locale: sub.locale === 'ar' ? 'ar' : 'en', payload: JSON.parse(row.payload) as CostMailPayload, adminUrl: env.ADMIN_WEB_URL, environment: env.ENVIRONMENT });
+    const email = renderCostEmail({ to: sub.email, locale: sub.locale === 'ar' ? 'ar' : 'en', payload, adminUrl: env.ADMIN_WEB_URL, environment: env.ENVIRONMENT });
     const result = await sendContactEmail(env, email, { idempotencyKey: `cost-${await shortHash(`${fingerprint}|${userId}`)}` });
     if (result.status !== 'failed') {
       await mark(db, fingerprint, userId, result.status === 'sunk' ? 'sunk' : 'sent', null, now());

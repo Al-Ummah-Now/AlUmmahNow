@@ -24,6 +24,7 @@ type ApiKeyBinding = string | { get: () => Promise<string> } | { text: () => Pro
 
 interface RealtimeEnv {
   WEBSOCKET_URL?: string;
+  COMMS?: Pick<Fetcher, 'fetch'>;
   INTERNAL_API_KEY?: unknown;
 }
 
@@ -54,10 +55,11 @@ export async function sendWebSocketNotification(
   websocketUrl: string,
   apiKey: string,
   channel: string,
-  message: unknown
+  message: unknown,
+  doFetch: typeof fetch = fetch,
 ): Promise<boolean> {
   try {
-    const response = await fetch(`${websocketUrl.replace(/\/$/, '')}/broadcast`, {
+    const response = await doFetch(`${websocketUrl.replace(/\/$/, '')}/broadcast`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -87,7 +89,13 @@ export async function broadcast(
     logger.warn('[realtime] INTERNAL_API_KEY not configured, skipping broadcast', { channel, type });
     return false;
   }
-  return sendWebSocketNotification(env.WEBSOCKET_URL, apiKey, channel, buildRealtimeMessage(channel, type, data));
+  return sendWebSocketNotification(
+    env.WEBSOCKET_URL,
+    apiKey,
+    channel,
+    buildRealtimeMessage(channel, type, data),
+    env.COMMS?.fetch.bind(env.COMMS),
+  );
 }
 
 /** Tells a person's open sockets that what they may see changed (shared-types ACCESS_CHANGED_EVENT). Never throws. */

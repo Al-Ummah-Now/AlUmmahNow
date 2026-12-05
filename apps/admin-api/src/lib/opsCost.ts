@@ -12,7 +12,7 @@
  *   Plan        the Workers Paid subscription, PLAN_BASE_USD a month whatever the usage
  * The pure functions below are what the tests cover; loaders and the alert job follow them.
  */
-import { accruedMonthCents, centsByDay, CF_METERS, COST_ALERT_DEFAULTS, type CfMeterKey, dayElapsed, newErrorRef, parseCostAlertSettings, scrubEvent, type CostAlertSettings, type ErrorEventInput } from '@al-ummah/shared-types';
+import { accruedMonthCents, centsByDay, COST_ALERT_DEFAULTS, type CfMeterKey, dayElapsed, newErrorRef, parseCostAlertSettings, scrubEvent, type CostAlertSettings, type ErrorEventInput } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import type { D1Database } from './types';
 
@@ -538,7 +538,7 @@ export function costWindowStart(now: Date): string {
 /** What an alert email says, in data (rendered per subscriber language by lib/cost-alert-mail.ts). */
 export type CostAlertData =
   | { type: 'budget'; month: string; level: number; mtd: number; cap: number; projected: number }
-  | { type: 'allowance'; month: string; meter: CfMeterKey; used: number; included: number; share: number; projectedCost: number; account: boolean }
+  | { type: 'allowance'; month: string; meter: CfMeterKey; used: number; included: number; share: number; projectedCost: number; account: boolean; analytics?: boolean }
   | { type: 'projected'; month: string; mtd: number; cap: number; projected: number }
   | { type: 'spike'; env: string; name: string; resource: boolean; day: string; cost: number; baseline: number };
 
@@ -551,9 +551,6 @@ export interface CostAlert {
   data: CostAlertData;
 }
 
-/** Whether Cloudflare bills a meter at all (Analytics Engine does not yet). */
-const CF_METERS_BILLED = (key: CfMeterKey) => (CF_METERS[key] as { billed?: boolean }).billed !== false;
-
 /** A free allowance this far used (of the month's included amount) opens an alert before it bills. */
 export const ALLOWANCE_ALERT_SHARE = 0.8;
 
@@ -565,6 +562,7 @@ export interface AllowanceUse {
   /** What the line is projected to bill by the end of the month. */
   projectedCost: number;
   account: boolean;
+  analytics?: boolean;
   billed: boolean;
 }
 
@@ -583,10 +581,10 @@ export function allowanceAlerts(lines: AllowanceUse[], month: string): CostAlert
     out.push({
       key: `ops-cost:allowance:${month}:${l.key}`,
       title: `Free allowance ${pct}% used: ${l.key}`,
-      message: `${l.key}: ${l.used} of ${l.included} included used in ${month}${l.account ? ' (whole account)' : ' (Al Ummah Now only)'}; projected to bill ${usd(l.projectedCost)} by the end of the month`,
+      message: `${l.key}: ${l.used} of ${l.included} included used in ${month}${l.analytics ? ' (whole-account Analytics estimate)' : l.account ? ' (whole account)' : ' (Al Ummah Now only)'}; projected to bill ${usd(l.projectedCost)} by the end of the billing period`,
       value: round2(share),
       kind: 'budget',
-      data: { type: 'allowance', month, meter: l.key, used: l.used, included: l.included, share: Math.round(share * 1e4) / 1e4, projectedCost: l.projectedCost, account: l.account },
+      data: { type: 'allowance', month, meter: l.key, used: l.used, included: l.included, share: Math.round(share * 1e4) / 1e4, projectedCost: l.projectedCost, account: l.account, ...(l.analytics ? { analytics: true } : {}) },
     });
   }
   return out;
@@ -611,7 +609,7 @@ export function wantedAlerts(
       out.push({
         key: `ops-cost:budget:${budget.month}:${pct}`,
         title: level >= 1 ? (level > 1 ? `${pct}% of the monthly budget used` : 'Monthly budget used up') : `${pct}% of the monthly budget used`,
-        message: `${usd(budget.mtd)} of ${usd(budget.capUsd)} spent in ${budget.month}; projected ${usd(budget.projected)} by the end of the month`,
+        message: `${usd(budget.mtd)} of ${usd(budget.capUsd)} spent in ${budget.month}; projected ${usd(budget.projected)} by the end of the billing period`,
         value: budget.mtd,
         kind: 'budget',
         data: { type: 'budget', month: budget.month, level, mtd: budget.mtd, cap: budget.capUsd, projected: budget.projected },
@@ -753,22 +751,14 @@ export async function syncCostAlerts(
   // Budget and allowances are the account's: only the production admin (its collector covers every env) raises them
   const loaded = env.ENVIRONMENT === 'production' ? await loadBudget(env, now, settings, since, { resourceDays }) : null;
   const wanted = wantedAlerts(loaded?.budget ?? null, findSpikes([...resourceDays, ...containerDays], now, spikeRuleOf(settings)), settings);
+  let billingAvailable = false;
   if (loaded) {
-    const { loadAccountUsage } = await import('./cfBilling');
-    const month = now.toISOString().slice(0, 7);
-    const account = await loadAccountUsage(db, month);
-    const lines = loaded.billed.mtd.lines.map((l) => {
-      const accountUsed = account.access === 'ok' ? account.byMeter[l.key] : undefined;
-      return {
-        key: l.key,
-        used: accountUsed !== undefined ? Math.max(accountUsed, l.used) : l.used,
-        included: l.included,
-        projectedCost: loaded.billed.projected.lines.find((p) => p.key === l.key)?.cost ?? 0,
-        account: accountUsed !== undefined,
-        billed: l.cost === 0 && (CF_METERS_BILLED(l.key)),
-      };
-    });
-    wanted.push(...allowanceAlerts(lines, month));
+    const { accountAllowanceLines, loadAccountUsage } = await import('./cfBilling');
+    const account = await loadAccountUsage(db, now.toISOString().slice(0, 7), now, settings.billingCycleStartDay);
+    if (account.bill) {
+      billingAvailable = true;
+      wanted.push(...allowanceAlerts(accountAllowanceLines(account.bill), account.bill.start.slice(0, 10)));
+    }
   }
   const openKeys = new Set(((await db.prepare('SELECT key FROM ops_cost_alerts').all<{ key: string }>()).results ?? []).map((o) => o.key));
   const fresh = wanted.filter((a) => !openKeys.has(a.key));
@@ -777,7 +767,7 @@ export async function syncCostAlerts(
   const stamp = now.toISOString();
   const upsert = 'INSERT INTO ops_cost_alerts (key, value, opened_at, last_seen_at) VALUES (?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, last_seen_at = excluded.last_seen_at';
   const wantedKeys = new Set(wanted.map((a) => a.key));
-  const stale = [...openKeys].filter((k) => !wantedKeys.has(k));
+  const stale = [...openKeys].filter((k) => !wantedKeys.has(k) && (billingAvailable || !k.startsWith('ops-cost:allowance:')));
   if (stale.length) await sink.resolve(stale);
   const statements = [
     ...wanted.map((a) => db.prepare(upsert).bind(a.key, a.value, stamp, stamp)),

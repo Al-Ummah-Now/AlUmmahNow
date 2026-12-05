@@ -10,7 +10,7 @@
  * invoice also carries the other projects' usage (Browser Run hours, for one, are not ours) and
  * runs on Cloudflare's billing cycle, not the calendar month used here.
  */
-import { billMonth, CF_METERS, CF_PRODUCT_METERS, CONTAINER_METERS, LOG_EVENTS_PER_REQUEST, type BillOptions, type CfBill, type CfMeterKey } from '@al-ummah/shared-types';
+import { billLine, billMonth, toMeterUnit, type CfAccountBill, COST_ALERT_DEFAULTS, CF_METERS, CF_PRODUCT_METERS, CONTAINER_METERS, LOG_EVENTS_PER_REQUEST, type BillOptions, type CfBill, type CfMeterKey } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import type { D1Database } from './types';
 
@@ -283,6 +283,7 @@ export interface AccountUsage {
   access: 'ok' | 'no_billing_read' | 'unavailable' | 'unknown';
   /** When the collector last tried. */
   at: string | null;
+  bill?: CfAccountBill;
   /** The month's usage of the whole account per meter, every project included. */
   byMeter: MeterUsage;
   /** Per-UTC-day totals for per-day meters (Workers AI), so the account's billable tile bills busy days per day too. */
@@ -292,14 +293,18 @@ export interface AccountUsage {
 }
 
 /** The account's billable usage this month (cost-monitor cf_account_usage_daily, Billing Read). */
-export async function loadAccountUsage(db: D1Database | undefined, month: string): Promise<AccountUsage> {
+export async function loadAccountUsage(db: D1Database | undefined, month: string, now = new Date(), cycleDay = COST_ALERT_DEFAULTS.billingCycleStartDay): Promise<AccountUsage> {
   const out: AccountUsage = { access: 'unknown', at: null, byMeter: {}, daily: {}, other: [] };
   if (!db) return out;
   try {
     const state = await db.prepare("SELECT value FROM cost_settings WHERE key = 'account_usage'").first<{ value: string }>();
-    const parsed = state ? (JSON.parse(state.value) as { access?: string; at?: string }) : null;
+    const parsed = state ? (JSON.parse(state.value) as { access?: string; at?: string; bill?: CfAccountBill }) : null;
     if (parsed?.access === 'ok' || parsed?.access === 'no_billing_read' || parsed?.access === 'unavailable') out.access = parsed.access;
     out.at = typeof parsed?.at === 'string' ? parsed.at : null;
+    if (parsed?.bill && Date.parse(parsed.bill.start) <= +now && +now < Date.parse(parsed.bill.end) &&
+        (parsed.bill.analyticsCycleDay === undefined ? out.access === 'ok' : parsed.bill.analyticsCycleDay === cycleDay)) {
+      out.bill = parsed.bill;
+    }
     const rows = (await db
       .prepare('SELECT day, metric_name, meter, unit, SUM(quantity) AS quantity FROM cf_account_usage_daily WHERE day >= ? AND day < ? GROUP BY day, metric_id, metric_name, meter, unit')
       .bind(`${month}-01`, nextMonth(month))
@@ -377,4 +382,28 @@ export async function loadContainerApps(db: D1Database | undefined, month: strin
     logger.warn('[CfBilling] Container apps unavailable', { error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
     return [];
   }
+}
+
+/** Allowance and forecast share the billing API's scope and reporting cutoff. */
+export function accountAllowanceLines(bill: CfAccountBill) {
+  const totals = new Map<CfMeterKey, { used: number; cost: number }>();
+  for (const line of bill.lines) {
+    if (!line.meter || PER_DAY_METERS.includes(line.meter)) continue;
+    const total = totals.get(line.meter) ?? { used: 0, cost: 0 };
+    total.used += toMeterUnit(line.meter, line.used, line.unit);
+    total.cost += line.cost ?? 0;
+    totals.set(line.meter, total);
+  }
+  const duration = Date.parse(bill.end) - Date.parse(bill.start);
+  const elapsed = Date.parse(bill.through) - Date.parse(bill.start);
+  const scale = elapsed > 0 ? Math.max(1, duration / elapsed) : 1;
+  return [...totals].map(([key, total]) => ({
+    key,
+    used: total.used,
+    included: CF_METERS[key].included,
+    projectedCost: billLine(key, total.used * scale, { daysInMonth: duration / 86400_000 }).cost,
+    account: true,
+    analytics: bill.analyticsCycleDay !== undefined,
+    billed: (CF_METERS[key] as { billed?: boolean }).billed !== false && total.cost === 0,
+  }));
 }

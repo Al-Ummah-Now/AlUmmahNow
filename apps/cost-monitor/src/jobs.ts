@@ -16,7 +16,7 @@
 import { parseCostAlertSettings, reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
 import { cloudflareToken, recordCollectorState, storedCredential, type CredentialEnv } from './credentials';
 import { parseEnvs } from './manifest';
-import { bunnyDayRow, countResendEmails, fetchAccountUsage, fetchBunnyMonthCharges, fetchContainers, monthBefore, ProductFetchError, resendDayRow, upsertAccountUsage, upsertContainerDays, upsertProductRows } from './products';
+import { bunnyDayRow, countResendEmails, fetchAccountUsage, fetchAnalyticsBill, fetchBunnyMonthCharges, fetchContainers, monthBefore, ProductFetchError, resendDayRow, upsertAccountUsage, upsertContainerDays, upsertProductRows } from './products';
 import { logger } from './logger';
 
 export const COST_JOB_VERSION = 1;
@@ -134,16 +134,21 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
       // The whole account's billable usage, month to date (other projects on the account included)
       const { token } = await cloudflareToken(env);
       if (!token || !env.CLOUDFLARE_ACCOUNT_ID) return { status: 'skipped', detail: 'no Cloudflare token' };
-      const rows = await fetchAccountUsage(token, env.CLOUDFLARE_ACCOUNT_ID, `${day.slice(0, 7)}-01`, day, fetchImpl);
-      // Optional: a token without Billing Read (or an account Cloudflare does not serve the endpoint
-      // to) keeps the page on our own usage, never a failure on the Errors page
-      if (rows === 'no_access' || rows === 'unavailable') {
-        await recordAccountUsageAccess(env.COSTS_DB, rows === 'no_access' ? 'no_billing_read' : 'unavailable', now);
-        return { status: 'skipped', detail: rows === 'no_access' ? ACCOUNT_USAGE_NO_ACCESS : ACCOUNT_USAGE_UNAVAILABLE };
+      const from = dayOf(new Date(+now - 30 * 86400_000));
+      const usage = await fetchAccountUsage(token, env.CLOUDFLARE_ACCOUNT_ID, from, dayOf(new Date(+now + 86400_000)), fetchImpl, now);
+      const access = usage === 'no_access' ? 'no_billing_read' : usage === 'unavailable' ? 'unavailable' : 'ok';
+      let bill = typeof usage === 'object' ? usage.bill : null;
+      if (!bill) {
+        const settings = parseCostAlertSettings((await env.COSTS_DB.prepare("SELECT value FROM cost_settings WHERE key = 'alerts'").first<{ value: string }>())?.value);
+        bill = await fetchAnalyticsBill(token, env.CLOUDFLARE_ACCOUNT_ID, now, settings.billingCycleStartDay, fetchImpl);
       }
-      await recordAccountUsageAccess(env.COSTS_DB, 'ok', now);
-      await upsertAccountUsage(env.COSTS_DB, rows, now);
-      return { status: 'ok', rows: rows.length };
+      if (typeof usage !== 'object') {
+        await recordAccountUsageAccess(env.COSTS_DB, access, now, bill);
+        return { status: 'skipped', detail: usage === 'no_access' ? ACCOUNT_USAGE_NO_ACCESS : ACCOUNT_USAGE_UNAVAILABLE };
+      }
+      await upsertAccountUsage(env.COSTS_DB, usage.rows, now);
+      await recordAccountUsageAccess(env.COSTS_DB, access, now, bill);
+      return { status: 'ok', rows: usage.rows.length };
     }
     if (job.job === 'bunny') {
       const key = await storedCredential(env, 'bunny');
@@ -201,10 +206,10 @@ export const ACCOUNT_USAGE_NO_ACCESS = 'the token cannot read billing (needs Acc
 export const ACCOUNT_USAGE_UNAVAILABLE = 'Cloudflare does not serve billable usage to this account (HTTP 404)';
 
 /** cost_settings 'account_usage': whether the token may read the account's billable usage, and when that was seen. */
-async function recordAccountUsageAccess(db: D1Database, access: 'ok' | 'no_billing_read' | 'unavailable', now: Date): Promise<void> {
+async function recordAccountUsageAccess(db: D1Database, access: 'ok' | 'no_billing_read' | 'unavailable', now: Date, bill?: import('@al-ummah/shared-types').CfAccountBill | null): Promise<void> {
   await db
-    .prepare("INSERT INTO cost_settings (key, value, updated_by, updated_at) VALUES ('account_usage', ?, 'cost-monitor', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at")
-    .bind(JSON.stringify({ access, at: now.toISOString() }), now.toISOString())
+    .prepare("INSERT INTO cost_settings (key, value, updated_by, updated_at) VALUES ('account_usage', ?, 'cost-monitor', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at WHERE excluded.updated_at >= cost_settings.updated_at")
+    .bind(JSON.stringify({ access, at: now.toISOString(), bill }), now.toISOString())
     .run();
 }
 
