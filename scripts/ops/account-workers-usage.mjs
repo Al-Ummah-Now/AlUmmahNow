@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isAlUmmah } from './usage-report.ts';
+import { envOf, isAlUmmah } from './usage-report.ts';
 
 // These endpoints are read-only. Never print raw API responses or request URLs.
 const token = process.env.CLOUDFLARE_API_TOKEN;
@@ -34,6 +34,15 @@ async function report(label, start, end) {
   const project = rows.filter((row) => isAlUmmah(row.dimensions.scriptName ?? ''))
     .reduce((sum, row) => sum + row.sum.requests, 0);
   console.log(`Total invocations: ${total}. Al Ummah Now script names: ${project}. Other projects: ${total - project - unattributed}. Unattributed: ${unattributed}.\n`);
+  const envTotals = new Map();
+  for (const row of rows) {
+    const script = row.dimensions.scriptName ?? '';
+    if (!isAlUmmah(script)) continue;
+    const env = envOf(script);
+    envTotals.set(env, (envTotals.get(env) ?? 0) + row.sum.requests);
+  }
+  for (const [env, count] of envTotals) console.log(`Al Ummah Now ${env}: ${count} invocations.`);
+  console.log();
   console.log('| Script | Requests |\n|---|---:|');
   for (const row of rows.sort((a, b) => b.sum.requests - a.sum.requests).slice(0, 40)) {
     const script = row.dimensions.scriptName;
@@ -84,6 +93,26 @@ async function sampleQa() {
   }
 }
 
+async function collectorStatus() {
+  // Read metadata written by the deployed collector. Never retrieve encrypted credential rows.
+  const database = 'af54e39e-6faa-4923-bba3-8dd7b3e58cf7';
+  const response = await fetch(`${api}/accounts/${account}/d1/database/${database}/query`, {
+    method: 'POST', headers,
+    body: JSON.stringify({ sql: "SELECT key, value FROM cost_settings WHERE key IN ('collector', 'account_usage')" }),
+  });
+  if (!response.ok) {
+    console.log(`Deployed cost collector metadata unavailable (HTTP ${response.status})`);
+    return;
+  }
+  const rows = (await response.json()).result?.[0]?.results ?? [];
+  const collector = JSON.parse(rows.find((row) => row.key === 'collector')?.value ?? '{}');
+  const billing = JSON.parse(rows.find((row) => row.key === 'account_usage')?.value ?? '{}');
+  const source = ['admin', 'release', 'none'].includes(collector.tokenSource) ? collector.tokenSource : 'unknown';
+  const access = ['ok', 'no_billing_read', 'unavailable'].includes(billing.access) ? billing.access : 'unknown';
+  const at = Number.isFinite(Date.parse(billing.at)) ? new Date(billing.at).toISOString() : 'unknown';
+  console.log(`Deployed cost collector: token source ${source}, last V2 access ${access}, tested at ${at}.`);
+}
+
 class ReportError extends Error {}
 
 async function main() {
@@ -100,11 +129,15 @@ async function main() {
     if (start >= end || start >= now) throw new ReportError('Billing dates are out of order or in the future');
     await report(`Account Workers invocations, supplied billing period ending ${end}`, start, end < now ? end : now);
   }
+  await collectorStatus().catch(() => console.log('Deployed cost collector metadata unavailable'));
+  const v1 = await fetch(`${api}/accounts/${account}/billable-usage`, { headers });
+  console.log(`Workflow credential V1 Billable Usage: HTTP ${v1.status}.`);
   const response = await fetch(`${api}/accounts/${account}/billable/usage`, {
     method: 'POST', headers, body: JSON.stringify({
       Metric: 'cost', Granularity: 'DAILY', TimePeriod: { From: `${lookback}T00:00:00Z`, To: `${tomorrow}T00:00:00Z` },
     }),
   });
+  console.log(`Workflow credential V2 Billable Usage: HTTP ${response.status}.`);
   if (!response.ok) throw new ReportError(`Billable Usage unavailable (HTTP ${response.status})`);
   const body = await response.json();
   const rows = Array.isArray(body) ? body : body.result;
