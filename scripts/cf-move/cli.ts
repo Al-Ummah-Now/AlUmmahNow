@@ -257,10 +257,11 @@ async function main() {
     const fresh = await discover(reader, i);
     const earlierPath = join(current, 'dashboard.private.json');
     const earlier = existsSync(earlierPath) ? readJson<Entry>(earlierPath) : undefined;
-    const merged = earlier ? keepZoneBound(earlier.dashboard, fresh, i.zones) : undefined;
+    const frozen = ['frozen.json', 'freezing.json'].some(marker => existsSync(join(current, marker)));
+    const merged = earlier ? keepZoneBound(earlier.dashboard, fresh, i.zones, frozen) : undefined;
     const dropped = merged ? droppedFromInventory(earlier!.inventory, i) : [];
     if (dropped.length) throw new Error('The configs no longer hold what the earlier snapshot moved: ' + dropped.join(', '));
-    if (merged) log(`The zones have left the source account: the earlier ${env} snapshot stays as recorded, and only what it lacks is added.`);
+    if (merged) log(`${frozen ? `${env} is frozen` : 'The zones have left the source account'}: the earlier ${env} snapshot stays as recorded, and only what it lacks is added.`);
     const dashboard = merged ?? fresh;
     const summary = dashboardSummary(i, dashboard);
     const review = optionalReview(directory, root);

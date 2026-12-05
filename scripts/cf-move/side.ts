@@ -21,6 +21,7 @@ import { readState, stateBucket, stateClient } from './state.ts';
 //   peek   read-only: what the copy has reached (Super Slurper jobs, target buckets, D1 databases, Workers).
 //   stubs  creates the production Workers the target lacks as stubs and attaches their custom domains.
 //   ensure-queues  target account: creates the named queues the target lacks and says what Cloudflare answers.
+//   access read-only, both accounts: Access applications by hostname, and the hostnames the target lacks.
 //   queues read-only, source account: backlog, consumers and paused state of the source queues whose name holds a
 //          given text. For a queue that joined the configs after the inventory and so was never frozen or bridged.
 //   copy   one shard of a bucket's keys from the source to the target, for a bucket the final copy deferred. Many
@@ -127,6 +128,67 @@ export async function sourceQueues(source: Cloudflare, match: string) {
   return queues.length;
 }
 
+type AccessSide = {apps: Item[]; idps: Item[]; tokens: number | null; team: string | null};
+
+const ruleKinds = (rules: unknown) => {
+  const kinds: Record<string, number> = {};
+  for (const rule of Array.isArray(rules) ? rules as Item[] : []) for (const kind of Object.keys(rule)) kinds[kind] = (kinds[kind] ?? 0) + 1;
+  return Object.entries(kinds).map(([kind, count]) => `${kind}×${count}`).join(' ') || 'none';
+};
+const appHosts = (app: Item) => [...new Set([app.domain, ...(Array.isArray(app.self_hosted_domains) ? app.self_hosted_domains : []),
+  ...(Array.isArray(app.destinations) ? (app.destinations as Item[]).map(destination => destination.uri) : [])]
+  .filter((host): host is string => typeof host === 'string' && host.length > 0))].sort();
+
+/** One account's Access setup, or the reason it cannot be read. */
+async function accessSide(account: Cloudflare, name: string): Promise<AccessSide | undefined> {
+  const reason = (error: unknown) => error instanceof Error ? error.message.replaceAll(account.id, '<account>') : 'unknown failure';
+  let apps: Item[];
+  try {
+    apps = await account.list<Item>(account.account + '/access/apps', {per_page: 50});
+  } catch (error) {
+    log(`${name}: Access applications cannot be read: ${reason(error)}`);
+    return undefined;
+  }
+  const idps = await account.list<Item>(account.account + '/access/identity_providers', {per_page: 50}).catch(() => [] as Item[]);
+  const tokens = await account.list<Item>(account.account + '/access/service_tokens', {per_page: 50}).then(rows => rows.length, () => null);
+  const organization = await account.optional<Item>(account.account + '/access/organizations').catch(() => undefined);
+  return {apps, idps, tokens, team: typeof organization?.auth_domain === 'string' ? organization.auth_domain : null};
+}
+
+/**
+ * Read-only comparison of Cloudflare Access between the two accounts. A hostname that sat behind an Access
+ * application in the source is protected only by its own sign-in until the application exists in the target.
+ * The public log gets hostnames, application types, policy decisions and the kinds of rules with their counts,
+ * never a rule's value: an e-mail address or a domain in a policy is personal data.
+ */
+export async function compareAccess(source: Cloudflare, target: Cloudflare) {
+  const describe = (name: string, side: AccessSide) => {
+    const types = new Map(side.idps.map(idp => [String(idp.id), String(idp.type)]));
+    log(`${name}: ${side.apps.length} Access application(s), ${side.idps.length} identity provider(s) ` +
+      `(${[...new Set(types.values())].sort().join(', ') || 'none'}), ${side.tokens ?? 'unreadable'} service token(s), ` +
+      `team domain ${side.team ? 'set' : 'not set'}.`);
+    for (const app of side.apps) {
+      const policies = Array.isArray(app.policies) ? app.policies as Item[] : [];
+      const allowed = Array.isArray(app.allowed_idps) ? (app.allowed_idps as unknown[]).map(id => types.get(String(id)) ?? 'unknown') : [];
+      log(`  ${app.type} "${app.name}": ${appHosts(app).join(', ') || 'no hostname'}; session ${app.session_duration ?? '-'}; ` +
+        `identity providers ${allowed.length ? allowed.sort().join(', ') : 'all'}; ${policies.length} policy(ies)`);
+      for (const policy of policies) {
+        log(`    ${policy.decision}: include ${ruleKinds(policy.include)}; require ${ruleKinds(policy.require)}; exclude ${ruleKinds(policy.exclude)}`);
+      }
+    }
+  };
+  const [old, fresh] = [await accessSide(source, 'source'), await accessSide(target, 'target')];
+  if (old) describe('source', old);
+  if (fresh) describe('target', fresh);
+  if (!old || !fresh) throw new Error('Access cannot be compared: one account does not let this token read it');
+  const covered = new Set(fresh.apps.flatMap(appHosts));
+  const missing = [...new Set(old.apps.flatMap(appHosts))].filter(host => !covered.has(host)).sort();
+  log(missing.length
+    ? `Hostnames behind Access in the source and not in the target: ${missing.join(', ')}`
+    : 'Every hostname behind Access in the source is behind Access in the target.');
+  return missing;
+}
+
 export const probeQueue = 'al-ummah-now-cf-move-probe-create';
 
 /**
@@ -231,9 +293,9 @@ async function main() {
     confirm: {type: 'string'}, bucket: {type: 'string'}, shards: {type: 'string'}, shard: {type: 'string'}, 'stale-before': {type: 'string'},
   }});
   const job = positionals[0];
-  if (positionals.length !== 1 || !['peek', 'stubs', 'copy', 'queues', 'ensure-queues'].includes(job)) {
+  if (positionals.length !== 1 || !['peek', 'stubs', 'copy', 'queues', 'ensure-queues', 'access'].includes(job)) {
     throw new Error('Usage: side.ts peek [--bucket name] | stubs --confirm "APPLY stubs prod" | queues --bucket text | ' +
-      'ensure-queues --bucket name,name --confirm "APPLY queues" | ' +
+      'ensure-queues --bucket name,name --confirm "APPLY queues" | access | ' +
       'copy --bucket name --shards n --shard i --confirm "APPLY copy <bucket>"');
   }
   if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('Side jobs run in the approved GitHub Actions workflow');
@@ -244,6 +306,23 @@ async function main() {
     if (values.confirm !== 'APPLY queues') throw new Error('Confirm with: APPLY queues');
     await ensureQueues(target, (values.bucket ?? '').split(',').map(name => name.trim()).filter(Boolean));
     return;
+  }
+  if (job === 'access') {
+    // Each source token is tried: the deploy token may lack the Access permission the move's own token holds.
+    const tokens = [...new Set([process.env.CF_MOVE_SOURCE_API_TOKEN, process.env.CLOUDFLARE_API_TOKEN].filter((value): value is string => Boolean(value)))];
+    const sourceId = process.env.CF_MOVE_SOURCE_ACCOUNT_ID || required('CLOUDFLARE_ACCOUNT_ID');
+    if (sourceId === target.id) throw new Error('The source and the target are the same account');
+    let failure: unknown;
+    for (const [index, sourceToken] of tokens.entries()) {
+      try {
+        await compareAccess(new Cloudflare(sourceId, sourceToken, fetch, undefined, true), target.withToken(token, true));
+        return;
+      } catch (error) {
+        failure = error;
+        if (index + 1 < tokens.length) log('Trying the other source token.');
+      }
+    }
+    throw failure ?? new Error('No source token is configured');
   }
   if (job === 'copy' || job === 'queues') {
     const bucket = values.bucket ?? '';

@@ -34,18 +34,23 @@ function zoneBound(label: string, zones: readonly string[]) {
 }
 
 /**
- * A snapshot taken after the registrar move. The zones have left the source account, so the source no longer shows
- * DNS records, rules, Worker custom domains or R2 custom domains; and a frozen source shows cleared cron schedules
- * and paused queues, which the resume must not take for the real settings. So everything the earlier snapshot
- * recorded stays as it is, with its reviewed issues, and the new snapshot only adds what the earlier one lacks: the
- * Workers, queues, buckets and namespaces that joined the configs since. Undefined while the source still holds
- * every zone: the new snapshot then stands on its own.
+ * A snapshot taken of a frozen environment, or after the registrar move. A frozen source shows cleared cron
+ * schedules, paused queues and the bridge Worker as their consumer, which the resume and a thaw must not take for
+ * the real settings; and once the zones have left the source account it no longer shows DNS records, rules, Worker
+ * custom domains or R2 custom domains. So everything the earlier snapshot recorded stays as it is, with its reviewed
+ * issues, and the new snapshot only adds what the earlier one lacks: the Workers, queues, buckets and namespaces
+ * that joined the configs since. Undefined while the environment is not frozen and the source still holds every
+ * zone: the new snapshot then stands on its own.
  */
-export function keepZoneBound(earlier: Dashboard, fresh: Dashboard, zones: readonly string[]): Dashboard | undefined {
+export function keepZoneBound(earlier: Dashboard, fresh: Dashboard, zones: readonly string[], frozen = false): Dashboard | undefined {
   if (earlier.sourceAccount !== fresh.sourceAccount) throw new Error('The earlier snapshot belongs to another source account');
   const listed = Array.isArray(fresh.results.zones) ? (fresh.results.zones as Item[]).map(zone => String(zone.name)) : [];
-  if (zones.every(zone => listed.includes(zone))) return undefined;
-  if (listed.length) throw new Error('The source account holds some of the zones and not others: ' + listed.join(', '));
+  // A moved zone stays listed in the source account for a while, records and all (run 47542686052, 2026-12-05), so
+  // a frozen environment is the surer sign that the source no longer shows the settings production ran with.
+  if (!frozen) {
+    if (zones.every(zone => listed.includes(zone))) return undefined;
+    if (listed.length) throw new Error('The source account holds some of the zones and not others: ' + listed.join(', '));
+  }
   const results: Record<string, unknown> = {...fresh.results, ...earlier.results};
   // Which Workers the configs leave out is a fact about the configs of today.
   if ('unmatchedWorkers' in fresh.results) results.unmatchedWorkers = fresh.results.unmatchedWorkers;
