@@ -15,12 +15,13 @@ const ACCOUNT_SECTIONS = new Set<AccountSettingsSection>([
 
 /**
  * Account-level settings pages get the identity header and PriorityStrip tabs.
- * Channel settings (`channel` and `(move)`) render their own chrome.
+ * Move channel (`(move)`) renders its own chrome; every other channel settings
+ * page is in Studio (lib/studio/redirects.ts).
  */
 export function AccountSettingsChrome({ children }: { children: React.ReactNode }) {
   const segments = useSelectedLayoutSegments();
   const first = segments[0];
-  if (first === 'channel' || first === '(move)') return <>{children}</>;
+  if (first === '(move)') return <>{children}</>;
   const current: AccountSettingsSection = ACCOUNT_SECTIONS.has(first as AccountSettingsSection)
     ? (first as AccountSettingsSection)
     : 'account';

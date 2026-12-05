@@ -5,7 +5,7 @@
  * subscribe button / share & report (visitors) or owner/manager actions.
  * Direction-aware (`dir` from the locale).
  *
- * Settings pages render the same header. `settings` hides subscribe, share,
+ * Studio's Customisation → Profile renders the same header. `settings` hides subscribe, share,
  * report and owner actions; `editing` turns the banner, avatar, name, handle
  * (when allowed for this role) and description into in-place editors.
  */
@@ -39,7 +39,7 @@ import { normalizeImageUrl } from '@/components/media/ProfileImages';
 
 export type ChannelHeaderField = 'name' | 'description' | 'handle';
 
-/** In-place editing controls for the Customize channel settings page */
+/** In-place editing controls for Studio's Customisation → Profile */
 export interface ChannelHeaderEditing {
   /** Edit mode on: pencils and pickers are shown */
   active: boolean;
@@ -79,6 +79,8 @@ interface ChannelHeaderProps {
   /** Settings pages: no subscribe button, share/report, or owner actions */
   settings?: boolean;
   editing?: ChannelHeaderEditing;
+  /** Level of the channel name heading: h2 inside a page that has its own h1 (Studio) */
+  headingLevel?: 'h1' | 'h2';
   /** Shown under the details */
   children?: React.ReactNode;
 }
@@ -90,8 +92,10 @@ export function ChannelHeader({
   role,
   settings = false,
   editing,
+  headingLevel = 'h1',
   children,
 }: ChannelHeaderProps) {
+  const NameHeading = headingLevel;
   // While the session loads `user` is still null: treat that as "checking", not anonymous
   const { user, loading: authLoading } = useMultiAccount();
   // Server-side ownership plus a client fallback (e.g. right after switching accounts)
@@ -255,7 +259,7 @@ export function ChannelHeader({
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 {editing ? (
                   <InlineEditField
-                    as="h1"
+                    as={headingLevel}
                     value={editing.name}
                     onCommit={(v) => editing.onChange('name', v.trim())}
                     label={label(t.channel.channelName)}
@@ -270,9 +274,9 @@ export function ChannelHeader({
                     inputTestId="channel-name-input"
                   />
                 ) : (
-                  <h1 className={cn('text-2xl md:text-3xl font-bold text-foreground', settings ? 'break-words sm:truncate' : 'truncate')}>
+                  <NameHeading className={cn('text-2xl md:text-3xl font-bold text-foreground', settings ? 'break-words sm:truncate' : 'truncate')}>
                     {titleIsHandle ? <span dir="ltr">{displayName}</span> : displayName}
-                  </h1>
+                  </NameHeading>
                 )}
                 {channel.isVerified && <VerifiedBadge size="md" />}
               </div>
@@ -324,7 +328,9 @@ export function ChannelHeader({
             </div>
 
             {editing && handleCanEdit ? (
-              <div className="mb-1" dir="ltr">
+              // Spaced like the other fields (their outlines sit 4px outside each box), and ended at the
+              // content padding; channel-handle-field keeps the tabs above it in view when it takes focus
+              <div className="channel-handle-field mt-3 mb-2 pe-2">
                 <InlineEditField
                   as="p"
                   value={editing.handle}
@@ -333,6 +339,7 @@ export function ChannelHeader({
                   transform={(v) => v.replace(/\s/g, '')}
                   label={t.channel.handle}
                   editable={editMode}
+                  dir="ltr"
                   prefix="@"
                   maxLength={HANDLE_MAX_LENGTH + 1}
                   placeholder={t.channel.handlePlaceholder}
@@ -340,7 +347,6 @@ export function ChannelHeader({
                   status={editing.handleStatus}
                   invalid={editing.handleInvalid}
                   className="text-sm font-medium text-muted-foreground"
-                  wrapperClassName={cn(isRTL && 'justify-end')}
                   dirty={editing.dirty?.handle}
                   testId="channel-handle"
                   inputTestId="channel-handle-input"

@@ -606,20 +606,62 @@ html [role=menu].aun-strip-menu.aun-strip-menu.aun-strip-menu[data-slot] {
   scroll-margin-block: 5rem 9rem;
 }
 
+/* The channel @handle sits under Studio Profile's page tabs. When focus scrolls it up to the top,
+   this margin is too small to bring the tabs into view, so they scroll fully out of sight. When focus
+   scrolls it up from below, its 9rem bottom margin leaves the tabs whole. They are never left
+   half under the sticky header (frames: tabs 98-118px above the viewport on desktop and phone) */
+.channel-handle-field .inline-edit-target,
+.channel-handle-field .inline-edit-target :is(input, textarea) {
+  scroll-margin-top: calc(var(--aun-header-height, 3.5rem) + 22rem);
+}
+
 [data-edit-mode='on'] .inline-edit-target {
   outline-color: var(--inline-edit-hint);
 }
 
-[data-edit-mode='on'] .inline-edit-target:hover,
+/* Hover only where there is a pointer that hovers: after a tap, touch screens keep :hover on the last
+   field, which would look like a second open field */
 .inline-edit-target[data-editing='true'] {
   outline-style: solid;
   outline-color: var(--inline-edit-ring);
   box-shadow: 0 0 0 6px var(--inline-edit-glow);
 }
 
+@media (hover: hover) {
+  [data-edit-mode='on'] .inline-edit-target:hover {
+    outline-style: solid;
+    outline-color: var(--inline-edit-ring);
+    box-shadow: 0 0 0 6px var(--inline-edit-glow);
+  }
+}
+
 .inline-edit-target[data-invalid='true'] {
   outline-style: solid;
   outline-color: var(--inline-edit-error);
+}
+
+/* One field: the outlined target is the box, with the input inside it. The theme's form-input rule
+   (theme/system.css and bridge.css: input:not(...) x4, !important) frames every input; this outranks it,
+   so the input has no border, background or focus ring of its own and the target shows focus */
+.inline-edit-target[data-editing='true'] :is(input, textarea).inline-edit-input.inline-edit-input.inline-edit-input {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: inherit !important;
+}
+
+.inline-edit-target[data-editing='true'] input.inline-edit-input.inline-edit-input.inline-edit-input {
+  min-height: 0;
+}
+
+.inline-edit-target[data-editing='true'] :is(input, textarea).inline-edit-input.inline-edit-input.inline-edit-input:is(:focus, :focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.inline-edit-target[data-editing='true']:focus-within {
+  outline-width: 2px;
 }
 
 @media (prefers-reduced-motion: no-preference) {

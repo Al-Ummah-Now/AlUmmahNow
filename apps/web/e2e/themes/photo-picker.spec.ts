@@ -13,7 +13,7 @@ import { mockApi, waitForApp } from './harness';
  */
 const PAGES = [
   { name: 'profile', path: '/en/profile/edit', photos: ['profile-avatar-upload', 'profile-cover-upload'] },
-  { name: 'channel', path: '/en/settings/channel/c1/edit', photos: ['channel-avatar-upload', 'channel-cover-upload'] },
+  { name: 'channel', path: '/en/studio/c1/customisation/profile', photos: ['channel-avatar-upload', 'channel-cover-upload'] },
 ] as const;
 const PICKER_MS = 500;
 
@@ -122,19 +122,19 @@ test('channel: Change answers while a photo uploads, and the last photo picked i
     open--;
     return route.fulfill({ status: 200, headers: cors, json: { id: 'c1', name: 'Lectures Channel', avatarUrl: `${baseURL}/avatar.png?photo=${sent}`, coverUrl: '' } });
   });
-  await page.goto('/en/settings/channel/c1/edit');
+  await page.goto('/en/studio/c1/customisation/profile');
   await waitForApp(page);
   const preview = page.getByTestId('channel-avatar-image');
   await expect(page.getByTestId('channel-avatar-upload-change')).toBeVisible();
 
-  await pickAndApply(page, '#studio-avatar-input', 'avatar');
+  await pickAndApply(page, '#avatarPhotoInput', 'avatar');
   await expect.poll(() => sent).toBe(1);
   await expect(preview).toHaveAttribute('src', /^blob:/);
   expect(await openPicker(page, 'channel-avatar-upload'), 'press to picker during the upload (ms)').toBeLessThan(PICKER_MS * 2);
 
   // A second photo meanwhile: shown, and sent once the first is done
   const first = await preview.getAttribute('src');
-  await pickAndApply(page, '#studio-avatar-input', 'avatar');
+  await pickAndApply(page, '#avatarPhotoInput', 'avatar');
   await expect(preview).not.toHaveAttribute('src', first!);
   expect(sent).toBe(1);
   answers[0]();

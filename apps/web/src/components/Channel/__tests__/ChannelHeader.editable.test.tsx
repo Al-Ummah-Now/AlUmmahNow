@@ -100,6 +100,15 @@ describe('ChannelHeader', () => {
     expect(screen.getByTestId('channel-handle')).toHaveTextContent('@noor');
   });
 
+  it('renders the name as an h2 when the page has its own h1 (Studio), editing or not', () => {
+    const { unmount } = render(<ChannelHeader channel={channel} locale="en" settings headingLevel="h2" editing={editing()} />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Noor Recitations' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    unmount();
+    render(<ChannelHeader channel={channel} locale="en" settings headingLevel="h2" />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Noor Recitations' })).toBeInTheDocument();
+  });
+
   it('editing with edit mode off looks like the public header', () => {
     render(<ChannelHeader channel={channel} locale="en" editing={editing({ active: false })} />);
     expect(screen.getByTestId('channel-header')).toHaveAttribute('data-edit-mode', 'off');
@@ -128,6 +137,9 @@ describe('ChannelHeader', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /^Edit Handle/i }));
     const input = screen.getByTestId('channel-handle-input');
+    // One left-to-right field with the "@" inline; the status below follows the page
+    expect(input.closest('[data-editing="true"]')).toHaveAttribute('dir', 'ltr');
+    expect(input).toHaveAttribute('dir', 'ltr');
     fireEvent.change(input, { target: { value: 'taken handle' } });
     expect(onHandleDraft).toHaveBeenLastCalledWith('takenhandle');
     expect(screen.getByText('This handle is taken')).toBeInTheDocument();
