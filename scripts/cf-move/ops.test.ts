@@ -129,6 +129,19 @@ test('SaaS creates each host once and reports certificate validation failure for
   assert.equal(created, 1);
 });
 
+test('SaaS leaves a zone alone when its source had no custom hostname', async () => {
+  const paths: string[] = [];
+  const cf = new Cloudflare(dst, 'test', async url => {
+    const path = new URL(String(url)).pathname;
+    paths.push(path);
+    if (path.includes('custom_hostnames')) return Response.json({success: false, errors: [{code: 1404}]}, {status: 403});
+    return respond({name: 'alummahnow.org', account: {id: dst}, status: 'active'});
+  });
+  const snapshot = {collectedAt: '', sourceAccount: src, issues: [], results: {'alummahnow.org/customHostnames': []}};
+  await activateSaas(cf, snapshot, {'old': {name: 'alummahnow.org', id: 'new'}}, async () => {}, 1);
+  assert.ok(paths.every(path => !path.includes('custom_hostnames')), paths.join(', '));
+});
+
 test('freeze drains producers before pausing consumers and verifies durable flush last', async () => {
   const {freeze} = await import('./cutover.ts');
   const effects: string[] = [];

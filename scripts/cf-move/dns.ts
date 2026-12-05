@@ -186,9 +186,11 @@ export async function activateSaas(target: Cloudflare, snapshot: Dashboard, zone
       throw new Error('SaaS target zone is not active: ' + name);
     }
     const path = '/zones/' + segment(id) + '/custom_hostnames';
-    const existing = await target.list<Item>(path, {per_page: 50});
     const wanted = snapshot.results[name + '/customHostnames'] as Item[];
+    // A zone without SSL for SaaS refuses even the listing (HTTP 403, code 1404: run 47531747339), so a zone whose
+    // source had no custom hostname is not asked.
     if (wanted.length === 0) continue;
+    const existing = await target.list<Item>(path, {per_page: 50});
     const origin = await target.get<Item>(path + '/fallback_origin');
     if (origin.status !== 'active') throw new Error('SaaS fallback origin is still pending in ' + name);
     for (const host of wanted) {
