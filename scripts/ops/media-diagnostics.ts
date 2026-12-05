@@ -429,6 +429,22 @@ async function statusReport(env: EnvName): Promise<void> {
 }
 let recordsRead = 0;
 
+async function costInvestigation(env: EnvName): Promise<void> {
+	if (env !== 'production') throw new Error('This report requires production');
+	const queries = {
+  "jobs": "WITH jobs AS (SELECT j.*, EXISTS(SELECT 1 FROM media_backfill_items b WHERE b.job_id=j.job_id) AS backfill FROM media_jobs j WHERE date(queued_at) BETWEEN '2026-11-30' AND '2026-12-05' OR date(COALESCE(ready_at,failed_at,updated_at)) BETWEEN '2026-11-30' AND '2026-12-05') SELECT date(queued_at) AS day, COALESCE(reason,'none') AS reason, backfill, status, attempts>1 AS retried, count(*) AS jobs, sum(container_seconds) AS seconds, count(container_seconds) AS timed, avg(duration_seconds) AS avg_video_s, sum(bytes) AS bytes, sum(objects) AS objects, sum(CASE WHEN json_valid(rungs) THEN json_array_length(rungs) END) AS rungs, avg(CASE WHEN started_at IS NOT NULL AND COALESCE(ready_at,failed_at) IS NOT NULL THEN (julianday(COALESCE(ready_at,failed_at))-julianday(started_at))*86400 END) AS avg_wall_s FROM jobs GROUP BY 1,2,3,4,5 ORDER BY 1,2,3,4,5",
+  "backfill": "SELECT substr(r.id,1,8) AS run, r.status, r.created_at, r.started_at, r.finished_at, r.stop_reason, json_extract(r.settings,'$.concurrency') AS concurrency, json_extract(r.settings,'$.spacingSeconds') AS spacing_s, json_extract(r.settings,'$.budgetUsd') AS budget, b.state, count(b.video_id) AS items, sum(b.est_usd) AS est, sum(b.spent_usd) AS spent, sum(b.container_seconds) AS seconds, sum(b.egress_bytes) AS bunny_read_bytes, sum(b.stored_bytes) AS stored_bytes, sum(b.class_a_ops) AS class_a, sum(b.attempts) AS attempts FROM media_backfill_runs r LEFT JOIN media_backfill_items b ON r.id=b.run_id WHERE date(r.updated_at)>='2026-11-30' GROUP BY r.id,b.state ORDER BY r.started_at,r.id,b.state",
+  "backfill_daily": "SELECT date(started_at) AS day, substr(run_id,1,8) AS run, state, count(*) AS items, count(job_id) AS transcodes, sum(container_seconds) AS seconds, sum(egress_bytes) AS bunny_read_bytes, sum(stored_bytes) AS stored_bytes, sum(class_a_ops) AS class_a, sum(spent_usd) AS spent, sum(attempts>1) AS retried FROM media_backfill_items WHERE date(started_at) BETWEEN '2026-11-30' AND '2026-12-05' GROUP BY 1,2,3 ORDER BY 1,2,3",
+  "outliers": "SELECT video_id, job_id, date(queued_at) AS day, reason, status, attempts, duration_seconds AS video_s, container_seconds AS container_s, objects, CASE WHEN json_valid(rungs) THEN json_array_length(rungs) END AS rungs, CASE WHEN json_valid(rungs) THEN (SELECT group_concat(json_extract(value,'$.state')) FROM json_each(rungs)) END AS rung_states, round(container_seconds/max(1,duration_seconds),2) AS ratio FROM media_jobs WHERE date(queued_at) BETWEEN '2026-11-30' AND '2026-12-05' AND (attempts>=3 OR status IN ('queued','transcoding','failed') OR (container_seconds>=600 AND container_seconds>duration_seconds*3)) ORDER BY attempts DESC, container_seconds DESC LIMIT 25",
+  "captions": "SELECT date(created_at) AS day, kind, status, count(*) AS jobs, sum(attempts>1) AS retried, sum(audio_manifest_key IS NOT NULL) AS with_audio FROM caption_jobs WHERE date(created_at) BETWEEN '2026-11-30' AND '2026-12-05' GROUP BY 1,2,3 ORDER BY 1,2,3",
+  "originals": "SELECT date(completed_at) AS day, COALESCE(keep,'standard') AS kind, count(*) AS originals, sum(bytes) AS bytes, sum(parts) AS parts FROM media_originals WHERE date(completed_at) BETWEEN '2026-11-30' AND '2026-12-05' GROUP BY 1,2 ORDER BY 1,2"
+};
+	for (const [name, sql] of Object.entries(queries)) {
+		const r = await post(`/accounts/${account}/d1/database/${SEARCH_D1[env]}/query`, { sql });
+		p(JSON.stringify({ name, rows: r.ok ? r.body?.result?.[0]?.results : null, error: r.ok ? undefined : errs(r) }));
+	}
+}
+
 async function main(): Promise<void> {
 	if (!token || !account) throw new Error('CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required');
 	const env = arg('env', 'production') as EnvName;
@@ -439,7 +455,8 @@ async function main(): Promise<void> {
 	const since = new Date(until.getTime() - hours * 3600_000);
 	const names = namesFor(env);
 	const statusMode = arg('mode', 'full') === 'status';
-	if (statusMode) await statusReport(env);
+	if (statusMode && search === 'transcoder-cost-investigation') await costInvestigation(env);
+	else if (statusMode) await statusReport(env);
 	else await fullReport(env, names, since, until, search);
 	const sealedPath = arg('sealed', '');
 	if (sealedPath) writeFileSync(sealedPath, JSON.stringify(seal(out.join('\n') + '\n')));
