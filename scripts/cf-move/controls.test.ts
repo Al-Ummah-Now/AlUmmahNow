@@ -325,6 +325,24 @@ test('the adopted OAuth hash has the format Auth verifies', async () => {
   assert.equal(verifyClientSecret('other', hash), false);
 });
 
+test('a Secrets Store consumer of a client secret is rotated into the store, and its Worker is not probed', async () => {
+  const {rotatePlainSecrets} = await import('./plain-secrets.ts');
+  const probed: string[] = [];
+  const cf = new Cloudflare(account, 'fixture', async input => {
+    probed.push(new URL(String(input)).pathname);
+    return Response.json({success: true, result: {}});
+  });
+  const commands: string[][] = [];
+  await rotatePlainSecrets(cf, {env: 'stage', targetDb: 'd'.repeat(36), fresh: [], oauth: [
+    {worker: 'al-ummah-now-mcp-stage', name: 'AGENT_MCP_CLIENT_SECRET', clientId: 'aun-mcp-gateway',
+      store: {id: 's'.repeat(32), name: 'mcp-gateway-client-secret-stage'}},
+  ]}, (_bin, args) => void commands.push(args), () => assert.fail('nothing is generated here'));
+  assert.deepEqual(probed, []);
+  assert.deepEqual(commands[0].slice(-6), ['--client', 'aun-mcp-gateway', '--grace', '0', '--store-secret',
+    's'.repeat(32) + ':mcp-gateway-client-secret-stage']);
+  assert.ok(!commands[0].includes('--worker'));
+});
+
 test('plain rotations fail before generation if a target Worker is missing', async () => {
   const {rotatePlainSecrets} = await import('./plain-secrets.ts');
   const cf = new Cloudflare(account, 'fixture', async () => new Response(null, {status: 404}));

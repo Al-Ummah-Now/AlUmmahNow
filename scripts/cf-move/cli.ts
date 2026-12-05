@@ -562,7 +562,8 @@ async function main() {
       secretRotation(required('CF_MOVE_GH_ORG_ADMIN_TOKEN'))({account: target.id, token: targetToken});
     },
     'rotate-plain-secrets': async () => {
-      const plans = entries.map(({inventory}, index) => rotationPlan(root, inventory, maps[index]));
+      // Fresh: the configs as they are now (the snapshot may predate a Worker), and every client secret is set anew.
+      const plans = entries.map(({inventory: i}, index) => rotationPlan(root, fresh ? inventory(root, i.env) : i, maps[index], {fresh}));
       // Production updates no Actions secret (only QA and stage carry test secrets), so the workflow token is enough there.
       // QA and stage need none either when the workflow hands the values CI holds (CF_MOVE_ADOPT_<NAME>, plain-secrets.ts).
       const adopted = adoptedFromEnv();

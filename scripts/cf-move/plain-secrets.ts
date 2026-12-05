@@ -9,18 +9,24 @@ import type { IdMap } from './provision.ts';
 const appRepo = 'Al-Ummah-Now/AlUmmahNow';
 const authRepo = appRepo + 'Auth';
 type Fresh = {worker: string; name: string; gh?: {repo: string; name: string}[]};
-type OAuth = {worker: string; name: string; clientId: string; gh?: {repo: string; name: string}[]};
+/** `store`: the consumer binds a Secrets Store secret instead of holding a Worker secret. */
+type OAuth = {worker: string; name: string; clientId: string; gh?: {repo: string; name: string}[]; store?: {id: string; name: string}};
 export type RotationPlan = {env: Inventory['env']; targetDb: string; fresh: Fresh[]; oauth: OAuth[]};
 
 function clientId(configs: Map<string, Config>, worker: string, key: string) {
   const value = (configs.get(worker) as Config & {vars?: Record<string, unknown>} | undefined)?.vars?.[key];
-  if (typeof value !== 'string' || !/^[0-9a-f-]{36}$/i.test(value)) {
+  // A UUID, or a named client such as aun-mcp-gateway.
+  if (typeof value !== 'string' || !/^(?:[0-9a-f-]{36}|[a-z][a-z0-9-]{2,63})$/i.test(value)) {
     throw new Error('Missing configured OAuth client ID for ' + worker + '/' + key);
   }
   return value;
 }
 
-export function rotationPlan(root: string, inventory: Inventory, map: IdMap): RotationPlan {
+/**
+ * `fresh` (QA or stage brought up empty): the Auth database holds no client secret hash at all, so every confidential
+ * client a consumer authenticates with is rotated, also the MCP gateway, whose secret a copied database kept.
+ */
+export function rotationPlan(root: string, inventory: Inventory, map: IdMap, {fresh: empty = false} = {}): RotationPlan {
   const env = inventory.env;
   const suffix = env === 'prod' ? '' : '-' + env;
   const planned = new Set(inventory.workers.map(worker => worker.name));
@@ -45,6 +51,15 @@ export function rotationPlan(root: string, inventory: Inventory, map: IdMap): Ro
       gh: env === 'qa' ? [{repo: authRepo, name: 'E2E_ADMIN_CLIENT_SECRET'}] : undefined},
     {worker: adminApi, name: 'AUTH_MODERATION_CLIENT_SECRET', clientId: clientId(configs, adminApi, 'AUTH_MODERATION_CLIENT_ID')},
   ];
+  if (empty) {
+    if (env === 'prod') throw new Error('Production keeps its client secrets: it is never brought up empty');
+    const mcp = 'al-ummah-now-mcp' + suffix;
+    const sourceStore = inventory.resources.find(resource => resource.kind === 'store')?.id;
+    const store = sourceStore && map.ids[sourceStore];
+    if (!store) throw new Error('Missing target Secrets Store for ' + env);
+    oauth.push({worker: mcp, name: 'AGENT_MCP_CLIENT_SECRET', clientId: clientId(configs, mcp, 'AGENT_MCP_CLIENT_ID'),
+      store: {id: store, name: 'mcp-gateway-client-secret' + suffix}});
+  }
   if ([...fresh, ...oauth].some(entry => !planned.has(entry.worker))) {
     throw new Error('Fresh secret plan does not match scoped target Workers for ' + env);
   }
@@ -134,7 +149,8 @@ export async function rotatePlainSecrets(target: Cloudflare, plan: RotationPlan,
   const path = (script: string) => target.account + '/workers/scripts/' + segment(script);
   // Checked before anything is written: an adopted value must cover every mirror of its secret.
   for (const entry of [...plan.fresh, ...plan.oauth]) adoptedFor(entry, adopted);
-  for (const worker of new Set([...plan.fresh, ...plan.oauth].map(entry => entry.worker))) {
+  // A Secrets Store consumer needs no Worker to exist: the secret is bound by name when the Worker deploys.
+  for (const worker of new Set([...plan.fresh, ...plan.oauth.filter(entry => !entry.store)].map(entry => entry.worker))) {
     // Probe every target before creating credentials. A missing script needs
     // the account's route-free bootstrap before its secret can be seeded.
     await target.get(path(worker) + '/settings');
@@ -153,7 +169,7 @@ export async function rotatePlainSecrets(target: Cloudflare, plan: RotationPlan,
     }
     const flags = [
       '--db', plan.targetDb, '--client', entry.clientId, '--grace', '0',
-      '--worker', entry.worker + ':' + entry.name,
+      ...(entry.store ? ['--store-secret', entry.store.id + ':' + entry.store.name] : ['--worker', entry.worker + ':' + entry.name]),
     ];
     for (const gh of entry.gh ?? []) flags.push('--gh-secret', gh.repo + ':' + gh.name);
     run('node', ['--experimental-strip-types', '--no-warnings', 'scripts/release/rotate-client-secret.ts', ...flags]);
