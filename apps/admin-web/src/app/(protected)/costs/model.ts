@@ -6,7 +6,7 @@
  */
 import { CF_METERS, COST_ALERT_KINDS, COST_ALERT_RANGES, dateTimeFormat, parseDigits, RESEND_PLANS, type CfMeterKey, type CostAlertKind, type CostAlertSettings, type CostCredentialView, type CostProvider, type ResendPlan } from '@al-ummah/shared-types';
 import type { MessageKey, TranslateParams } from '@/i18n/translate';
-import type { CapacityRule, CostCollectorState } from '@/lib/api/costs-types';
+import type { CapacityRule, CostCollectorState, CostProductLine } from '@/lib/api/costs-types';
 
 /** Data older than this reads as stale (the collector runs hourly). */
 export const STALE_AFTER_MS = 2 * 3_600_000;
@@ -386,4 +386,8 @@ export function localTrend(days: readonly string[], series: readonly { key: stri
 export function todayHoldsNextUtcDay(t: Pick<LocalTrend, 'days' | 'utcDays'>): boolean {
   const last = t.days.length - 1;
   return last >= 0 && (t.utcDays[last] ?? []).some((d) => d > t.days[last]!);
+}
+
+export function topCostLines(products: readonly CostProductLine[]): CostProductLine[] {
+  return products.filter((line) => line.mtd > 0).sort((a, b) => b.mtd - a.mtd).slice(0, 3);
 }

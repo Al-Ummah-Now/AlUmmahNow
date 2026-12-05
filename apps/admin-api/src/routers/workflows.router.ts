@@ -17,6 +17,7 @@
 import { Hono, type Context } from 'hono';
 import {
   ADMIN_NAMES_MAX,
+  type WorkflowRuleConfig,
   WORKFLOW_ACTIONS,
   WORKFLOW_ACTION_TYPES,
   WORKFLOW_SEEDED_SCOPES,
@@ -63,7 +64,8 @@ import { registerFeatureExecutor } from '../lib/workflows/feature-actions';
 import { registerTierExecutor } from '../lib/workflows/tier-actions';
 import { FEATURE_PRECONDITIONS } from '../lib/feature-preconditions';
 import type { WorkflowCtx, WorkflowEvent } from '../lib/workflows/types';
-import { enqueueWorkflowNotify } from '../lib/workflows/notify';
+import { addAdminNotifications } from '../lib/admin-notifications';
+import { mayReadRequest } from '../lib/workflows/visibility';
 import { mayReadWorkflows, readerSeesMoney } from '../lib/workflows/visibility';
 import type { D1Database } from '../lib/types';
 
@@ -108,16 +110,32 @@ export function auditMirror(reports: D1Database | undefined): (e: WorkflowEvent)
 export function workflowCtx(env: Env['Bindings'], opts: { steppedUp?: boolean; onEvent?: (e: WorkflowEvent) => Promise<void> } = {}): WorkflowCtx {
   const db = env.SEARCH_DB as D1Database;
   const reports = env.REPORTS_DB as D1Database | undefined;
+  const directory = createWorkflowDirectory({ searchDb: db, reportsDb: reports ?? null, ownerIds: ownerIdsFrom(env.PLATFORM_OWNER_USER_IDS) });
   return {
     db,
-    directory: createWorkflowDirectory({ searchDb: db, reportsDb: reports ?? null, ownerIds: ownerIdsFrom(env.PLATFORM_OWNER_USER_IDS) }),
+    directory,
     now: () => new Date(),
     steppedUp: opts.steppedUp,
     onEvent:
       opts.onEvent ??
       (async (e) => {
         await auditMirror(reports)(e);
-        await enqueueWorkflowNotify(env, e);
+        if (!reports) return;
+        const request = await getRequestView({ db, directory, now: () => new Date() }, e.requestId);
+        const row = await db.prepare('SELECT rule FROM workflow_requests WHERE id = ?').bind(e.requestId).first<{ rule: string }>();
+        const { notify } = row ? JSON.parse(row.rule) as WorkflowRuleConfig : {};
+        const extra = notify?.extra?.length ? await directory.candidates(notify.extra) : [];
+        const recipients = [...new Set([...e.recipients, ...extra])].filter((id) => id !== e.actor && id !== 'system');
+        const allowed = await Promise.all(recipients.map(async (recipient) => ({
+          recipient, allowed: mayReadRequest(await directory.facts(recipient), request.domain),
+        })));
+        await addAdminNotifications(env, allowed.filter((item) => item.allowed).map(({ recipient }) => ({
+          key: `approval:${e.requestId}:${e.kind}:${e.actor}:${recipient}`,
+          category: 'approvals',
+          href: `/approvals/${encodeURIComponent(e.requestId)}`,
+          recipient,
+          legacyEmail: notify?.email !== false && e.kind !== 'commented',
+        })));
       }),
     env,
   };

@@ -742,7 +742,7 @@ export async function syncCostAlerts(
   env: CostDbs & { ENVIRONMENT?: string },
   sink: AlertSink,
   now = new Date(),
-  /** Emails the newly opened alerts to the admins who subscribed (lib/cost-alert-mail.ts). */
+  /** Publishes newly opened spend alerts to the admin inbox. */
   notify?: (fresh: CostAlert[]) => Promise<void>,
 ): Promise<{ opened: number; resolved: number }> {
   const db = env.COSTS_DB;
@@ -788,7 +788,7 @@ export async function syncCostAlerts(
     try {
       await notify(fresh);
     } catch (error) {
-      logger.error('[OpsCost] Could not queue the alert emails', { error: error instanceof Error ? error.message : String(error) });
+      logger.error('[OpsCost] Could not publish the notifications', { error: error instanceof Error ? error.message : String(error) });
     }
   }
   if (fresh.length || stale.length) logger.info('[OpsCost] Spend alerts updated', { opened: fresh.length, resolved: stale.length, open: wanted.length });

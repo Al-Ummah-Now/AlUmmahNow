@@ -1,3 +1,4 @@
+import { addAdminNotifications } from './admin-notifications';
 /**
  * Cost alert and weekly digest emails (COST-1, O24: only admins who opted in on the Costs page,
  * at the address on their own account, in the language they chose).
@@ -354,10 +355,16 @@ export async function queueCostEmails(env: QueueEnv, kind: CostAlertKind, finger
   }
 }
 
-/** The alert tick's notify hook: emails each newly opened alert to its kind's subscribers. */
-export function costAlertNotifier(env: QueueEnv): (fresh: CostAlert[]) => Promise<void> {
+/** The alert tick publishes newly opened spend alerts to the staff inbox. */
+export function costAlertNotifier(env: AdminBindings): (fresh: CostAlert[]) => Promise<void> {
   return async (fresh) => {
-    for (const a of fresh) await queueCostEmails(env, a.kind, a.key, a.data);
+    const now = new Date();
+    await addAdminNotifications(env, fresh.map((alert) => ({
+      key: alert.data.type === 'spike' ? `${alert.key}:${alert.data.day}` : alert.key,
+      category: 'costs',
+      detail: alert.key,
+      href: alert.data.type === 'allowance' ? '/costs/cloudflare' : '/costs',
+    })), now);
   };
 }
 

@@ -148,6 +148,7 @@ export interface IngestOutcome {
   spiking: ErrorGroupRow[];
   /** Groups reopened because they recurred in a newer release */
   reopened: string[];
+  openedActions?: { groupId: string; ref: string; app: string }[];
   /** Child safety items that are new or came back (moderation/safetyMail.ts); their groups are never in `created` or `spiking` */
   safety: { groupId: string; key: string; itemUrl: string | null }[];
 }
@@ -255,7 +256,7 @@ const RETIRED_CAPTION_REVIEW_PREFIX = 'caption-translation-review:';
 const DAILY_CAPTION_BUDGET_KEY = /^caption-budget:\d{4}-\d{2}-\d{2}$/;
 
 export async function ingestErrorEvents(db: D1Database, events: ErrorEventInput[], ctx: IngestContext): Promise<IngestOutcome> {
-  const out: IngestOutcome = { accepted: 0, rateLimited: 0, created: [], spiking: [], reopened: [], safety: [] };
+  const out: IngestOutcome = { accepted: 0, rateLimited: 0, created: [], spiking: [], reopened: [], openedActions: [], safety: [] };
   const now = ctx.now;
   const nowIso = now.toISOString();
   const random = ctx.random ?? Math.random;
@@ -389,6 +390,9 @@ export async function ingestErrorEvents(db: D1Database, events: ErrorEventInput[
     const childSafety = !!e.action && isChildSafetyErrorKey(e.action.key);
     if (e.action) {
       const reopenedItem = dailyNoticeKey !== null || await upsertActionItem(db, gid, environment, e, nowIso, ctx.trustedRetry !== false);
+      if (reopenedItem && !childSafety && !e.test && !e.action.key.startsWith('ops-cost:')) {
+        out.openedActions?.push({ groupId: gid, ref: e.ref, app: e.app });
+      }
       if (reopenedItem && childSafety && !e.test) out.safety.push({ groupId: gid, key: e.action.key, itemUrl: e.action.itemUrl ?? null });
       if (reopenedItem && (group.status === 'resolved' || group.status === 'acknowledged') && !e.test) {
         await db.batch([

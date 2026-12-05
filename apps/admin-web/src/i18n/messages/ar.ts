@@ -2,6 +2,20 @@ import type { Messages } from './en';
 
 /** Arabic UI strings for the admin panel. */
 const ar: Messages = {
+  notifications: {
+    title: 'الإشعارات',
+    badge: 'الإشعارات ({count} غير مقروءة)',
+    readAll: 'تحديد الكل كمقروء',
+    read: 'تحديد كمقروء',
+    unread: 'تحديد كغير مقروء',
+    viewAll: 'عرض كل الإشعارات',
+    empty: 'لا توجد إشعارات بعد.',
+    failed: 'تعذّر تحديث الإشعارات.',
+    more: 'عرض الإشعارات الأقدم',
+    email: 'إرسال ملخص بالبريد كل ساعة أيضًا',
+    categories: { costs: 'تنبيه التكاليف', errors: 'خطأ أو إجراء مطلوب', contact: 'رسالة تواصل', reports: 'بلاغ', approvals: 'تحديث الموافقات', tiers: 'طلب ترقية' },
+    cost: { allowance: 'حصة {meter}', budget: 'الميزانية الشهرية', projected: 'الإنفاق المتوقع', spike: 'ارتفاع الإنفاق' },
+  },
   meta: {
     title: 'الأمة الآن - الإدارة',
     description: 'لوحة الإدارة لمنصة الأمة الآن',
@@ -242,6 +256,8 @@ const ar: Messages = {
     notAuthenticated: 'انتهت صلاحية جلستك. يرجى تسجيل الدخول مرة أخرى.',
   },
   dashboard: {
+    topCosts: 'أعلى التكاليف',
+    allowancesNearLimit: 'الحصص المجانية التي تقترب من حدّها',
     title: 'لوحة تحكم الإدارة',
     statsLabel: 'إحصاءات البلاغات',
     totalReports: 'إجمالي البلاغات',
