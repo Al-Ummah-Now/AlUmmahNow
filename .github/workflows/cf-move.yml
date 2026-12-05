@@ -48,6 +48,13 @@ on:
         required: false
         default: false
         type: boolean
+      defer_buckets:
+        description: >-
+          data-copy only. R2 buckets to leave out of this pass (comma-separated), copy and verification both. For huge
+          media buckets that are copied in the background after go-live. Evidence buckets cannot be deferred.
+        required: false
+        default: ''
+        type: string
       allow_freeze:
         description: Allow freeze/drain, thaw and the final data copy for this environment outside the cutover (QA needs none).
         required: false
@@ -232,6 +239,7 @@ jobs:
           USE_RCLONE: ${{ inputs.rclone }}
           INTERIM_MODE: ${{ inputs.interim }}
           GO_LIVE_PHASE: ${{ inputs.phase }}
+          DEFER_BUCKETS: ${{ inputs.defer_buckets }}
           CF_MOVE_SOURCE_R2_KEY: ${{ secrets.CF_MOVE_SOURCE_R2_KEY }}
           CF_MOVE_SOURCE_R2_SECRET: ${{ secrets.CF_MOVE_SOURCE_R2_SECRET }}
           CF_MOVE_TARGET_R2_KEY: ${{ secrets.CF_MOVE_TARGET_R2_KEY }}
@@ -263,6 +271,7 @@ jobs:
           if [[ "$MOVE_STEP" == "data-copy" && "$COPY_MODE" == "final" ]]; then flags+=(--final); fi
           if [[ "$USE_RCLONE" == "true" ]]; then flags+=(--rclone); fi
           if [[ "$MOVE_STEP" == "dns-interim" ]]; then flags+=(--interim "$INTERIM_MODE"); fi
+          if [[ "$MOVE_STEP" == "data-copy" && -n "$DEFER_BUCKETS" ]]; then flags+=(--defer-buckets "$DEFER_BUCKETS"); fi
           if [[ "$MOVE_STEP" == "go-live" ]]; then flags+=(--phase "$GO_LIVE_PHASE"); fi
           node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts \
             "$MOVE_STEP" --env "$MOVE_ENV" --confirm "$MOVE_CONFIRM" "${flags[@]}"
