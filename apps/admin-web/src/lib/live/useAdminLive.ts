@@ -7,7 +7,7 @@
  *
  * `onUpdate` gets each coalesced update of the topics (at most one per second
  * per topic). While any topic is not live (connecting, socket down, role not
- * allowed) `poll` runs every `pollMs`, the behaviour before WebSockets; when
+ * allowed) `poll` runs every `pollMs` in visible tabs. When
  * the socket comes back after being down, `poll` runs once to catch up.
  */
 import { useEffect, useRef, useState } from 'react';
@@ -44,7 +44,7 @@ export function adminLiveClient(): AdminLiveClient {
 }
 
 export interface UseAdminLiveOptions {
-  /** Refetch: runs every `pollMs` while the socket is not live, and once after it comes back. */
+  /** Refetch: runs every `pollMs` in visible tabs while the socket is not live, and once after it comes back. */
   poll?: () => void;
   pollMs?: number;
   /** false: follow nothing and never poll (e.g. no job running). Default true. */
@@ -101,7 +101,9 @@ export function useAdminLive(
 
   useEffect(() => {
     if (!enabled || live || !pollMs) return;
-    const timer = window.setInterval(() => pollRef.current?.(), pollMs);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') pollRef.current?.();
+    }, pollMs);
     return () => window.clearInterval(timer);
   }, [enabled, live, pollMs]);
 

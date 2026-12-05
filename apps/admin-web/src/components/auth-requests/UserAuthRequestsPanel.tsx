@@ -61,8 +61,15 @@ export function UserAuthRequestsPanel({
   const hasOpen = !!requests?.some(isOpenAuthRequest);
   useEffect(() => {
     if (!hasOpen) return;
-    const timer = setInterval(() => void reload(), POLL_MS);
-    return () => clearInterval(timer);
+    const refreshVisible = () => {
+      if (document.visibilityState === 'visible') void reload();
+    };
+    const timer = setInterval(refreshVisible, POLL_MS);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshVisible);
+    };
   }, [hasOpen, reload]);
 
   return (
