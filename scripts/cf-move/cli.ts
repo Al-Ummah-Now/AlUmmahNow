@@ -35,7 +35,7 @@ import { disableScheduledWorkflows, flushCounters, restoreScheduledWorkflows, re
 import { internalKey, rebuildDerived, reportDlq, secretRotation } from './ops.ts';
 import { cleanupProxy, internalAccess, type InternalAccess } from './proxy.ts';
 import { assertDeployIsSource, ensureStateBucket, metaFile, pullState, pushState, resolveSource, sourcePath, stateClient, type SourceRecord } from './state.ts';
-import { keepZoneBound, privateSnapshot } from './snapshot.ts';
+import { droppedFromInventory, keepZoneBound, privateSnapshot } from './snapshot.ts';
 import { dnsReviewReport } from './review.ts';
 import { recordFlip, retireClient } from './flip.ts';
 import { applyInterim, removeInterim, removeInterimBeforeDeploy, sourceResolver } from './interim.ts';
@@ -256,7 +256,10 @@ async function main() {
     const reader = new Cloudflare(source.id, resolved.token, fetch, undefined, true);
     const fresh = await discover(reader, i);
     const earlierPath = join(current, 'dashboard.private.json');
-    const merged = existsSync(earlierPath) ? keepZoneBound(readJson<Entry>(earlierPath).dashboard, fresh, i.zones) : undefined;
+    const earlier = existsSync(earlierPath) ? readJson<Entry>(earlierPath) : undefined;
+    const merged = earlier ? keepZoneBound(earlier.dashboard, fresh, i.zones) : undefined;
+    const dropped = merged ? droppedFromInventory(earlier!.inventory, i) : [];
+    if (dropped.length) throw new Error('The configs no longer hold what the earlier snapshot moved: ' + dropped.join(', '));
     if (merged) log(`The zones have left the source account: the earlier ${env} snapshot stays as recorded, and only what it lacks is added.`);
     const dashboard = merged ?? fresh;
     const summary = dashboardSummary(i, dashboard);

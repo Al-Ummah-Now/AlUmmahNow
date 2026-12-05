@@ -57,6 +57,15 @@ export function keepZoneBound(earlier: Dashboard, fresh: Dashboard, zones: reado
   return {sourceAccount: fresh.sourceAccount, collectedAt: fresh.collectedAt, results, issues};
 }
 
+/** The resources and Workers an earlier inventory holds and a new one lacks: a refresh must only ever add. */
+export function droppedFromInventory(earlier: Inventory, fresh: Inventory) {
+  const key = (resource: {kind: string; name: string}) => resource.kind + ' ' + resource.name;
+  const have = new Set(fresh.resources.map(key));
+  const workers = new Set(fresh.workers.map(worker => worker.name));
+  return [...earlier.resources.filter(resource => !have.has(key(resource))).map(key),
+    ...earlier.workers.filter(worker => !workers.has(worker.name)).map(worker => 'config of ' + worker.name)];
+}
+
 /** With `merged` the sealed file is left as it is: a merged snapshot carries the earlier snapshot's sealed results as counts only. */
 export function privateSnapshot(directory: string, i: Inventory, dashboard: Dashboard, bound: Set<string | undefined>, merged = false) {
   const {dashboard: readable, sealed} = splitSensitive(dashboard);

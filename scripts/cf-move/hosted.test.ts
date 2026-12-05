@@ -12,7 +12,7 @@ import { pageRuleCandidates } from './review.ts';
 import { applyConfig, plannedChanges } from './rewrite.ts';
 import { S3, S3Error, deriveS3 } from './s3.ts';
 import { assertDeployIsSource, pullState, pushState, readState, resolveSource, stateBucket } from './state.ts';
-import { keepZoneBound, privateSnapshot, splitSensitive } from './snapshot.ts';
+import { droppedFromInventory, keepZoneBound, privateSnapshot, splitSensitive } from './snapshot.ts';
 import { pick, type IdMap } from './provision.ts';
 import { clearKvCheckpoints, copyKv, kvKeyHash } from './copy.ts';
 
@@ -271,6 +271,12 @@ test('a snapshot taken after the zones left the source keeps what the zones took
   } finally {
     rmSync(directory, {recursive: true, force: true});
   }
+
+  // A refresh only ever adds to the inventory.
+  const had = {resources: [{kind: 'queue', name: 'errors'}, {kind: 'r2', name: 'media'}], workers: [{name: 'web'}, {name: 'sites'}]};
+  const has = {resources: [{kind: 'queue', name: 'errors'}, {kind: 'queue', name: 'video-pull'}], workers: [{name: 'web'}, {name: 'mcp'}]};
+  assert.deepEqual(droppedFromInventory(had as never, has as never), ['r2 media', 'config of sites']);
+  assert.deepEqual(droppedFromInventory(had as never, {resources: [...had.resources, ...has.resources], workers: [...had.workers, ...has.workers]} as never), []);
 
   // While the source still holds every zone, the new snapshot stands on its own.
   assert.equal(keepZoneBound(earlier, {...fresh, results: {...fresh.results, zones: earlier.results.zones}}, zoneNames), undefined);
