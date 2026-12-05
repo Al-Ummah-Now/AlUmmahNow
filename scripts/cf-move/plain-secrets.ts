@@ -49,7 +49,9 @@ export function rotationPlan(root: string, inventory: Inventory, map: IdMap, {fr
   const oauth: OAuth[] = [
     {worker: admin, name: 'ADMIN_CLIENT_SECRET', clientId: clientId(configs, admin, 'ADMIN_CLIENT_ID'),
       gh: env === 'qa' ? [{repo: authRepo, name: 'E2E_ADMIN_CLIENT_SECRET'}] : undefined},
-    {worker: adminApi, name: 'AUTH_MODERATION_CLIENT_SECRET', clientId: clientId(configs, adminApi, 'AUTH_MODERATION_CLIENT_ID')},
+    // Auth's QA E2E files moderation requests as admin-api's client (e2e/tests/admin/moderation-requests.spec.ts).
+    {worker: adminApi, name: 'AUTH_MODERATION_CLIENT_SECRET', clientId: clientId(configs, adminApi, 'AUTH_MODERATION_CLIENT_ID'),
+      gh: env === 'qa' ? [{repo: authRepo, name: 'E2E_MODERATION_CLIENT_SECRET'}] : undefined},
   ];
   if (empty) {
     if (env === 'prod') throw new Error('Production keeps its client secrets: it is never brought up empty');

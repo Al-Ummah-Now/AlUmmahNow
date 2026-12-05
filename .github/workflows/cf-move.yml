@@ -264,6 +264,7 @@ jobs:
           CF_MOVE_ADOPT_TEST_PROMOTE_SECRET_QA: ${{ inputs.step == 'go-live' && inputs.env == 'qa' && secrets.TEST_PROMOTE_SECRET_QA || '' }}
           CF_MOVE_ADOPT_TEST_PROMOTE_SECRET_STAGE: ${{ inputs.step == 'go-live' && inputs.env == 'stage' && secrets.TEST_PROMOTE_SECRET_STAGE || '' }}
           CF_MOVE_ADOPT_E2E_ADMIN_CLIENT_SECRET: ${{ inputs.step == 'go-live' && inputs.env == 'qa' && secrets.CF_MOVE_E2E_ADMIN_CLIENT_SECRET_QA || '' }}
+          CF_MOVE_ADOPT_E2E_MODERATION_CLIENT_SECRET: ${{ inputs.step == 'go-live' && inputs.env == 'qa' && secrets.CF_MOVE_E2E_MODERATION_CLIENT_SECRET_QA || '' }}
         run: |
           set -euo pipefail
           if [[ "$DRY_RUN" == "true" ]]; then

@@ -363,3 +363,17 @@ test('supplementary read token stays scoped to restricted inventory reads', asyn
   assert.equal(discoveryReader(base, extra, 'alummahnow.net/dns'), base);
   await assert.rejects(extra.write('POST', '/zones', {}), /only permits/);
 });
+
+test('every GitHub mirror a QA or stage rotation writes can be adopted on a go-live run', async () => {
+  const {readFileSync} = await import('node:fs');
+  const source = readFileSync(new URL('./plain-secrets.ts', import.meta.url), 'utf8');
+  const workflow = readFileSync(new URL('../../.github/workflows/cf-move.yml', import.meta.url), 'utf8');
+  const literal = [...source.matchAll(/\{repo: authRepo, name: '([A-Z0-9_]+)'\}/g)].map(match => match[1]);
+  assert.deepEqual(literal.sort(), ['E2E_ADMIN_CLIENT_SECRET', 'E2E_MODERATION_CLIENT_SECRET']);
+  const mirrors = [...literal, 'TEST_PROMOTE_SECRET_QA', 'TEST_PROMOTE_SECRET_STAGE'];
+  for (const name of mirrors) {
+    const line = workflow.split('\n').find(row => row.trim().startsWith(`CF_MOVE_ADOPT_${name}:`));
+    assert.ok(line, `cf-move.yml hands no CF_MOVE_ADOPT_${name}`);
+    assert.match(line, /inputs\.step == 'go-live'/);
+  }
+});
