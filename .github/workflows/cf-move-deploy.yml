@@ -309,9 +309,13 @@ jobs:
         run: |
           set -euo pipefail
           message="first deploy in the dedicated account (${GITHUB_SHA::7})"
-          for app in cost-monitor status mcp; do
+          for app in cost-monitor status; do
             (cd "apps/$app" && pnpm wrangler deploy -c wrangler.jsonc --message "$message")
           done
+          # The MCP server joined the configs after the production inventory was taken: until the inventory and the
+          # ID map are refreshed its KV namespaces do not exist in the target, and that must not stop the rest.
+          (cd apps/mcp && pnpm wrangler deploy -c wrangler.jsonc --message "$message") ||
+            echo "::warning::MCP server not deployed. Refresh the production inventory and ID map, then run this workflow again."
       # alummahnow.link is its own zone, which may not be active in the target yet: a refusal must not stop the rest.
       - name: Deploy short links
         if: ${{ !inputs.build_only }}

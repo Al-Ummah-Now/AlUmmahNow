@@ -160,7 +160,9 @@ export type BucketCopy = {bucket: string; objects: number; sourceBytes: number; 
 export type CopyWatch = {stallMs?: number; listStallMs?: number; tickMs?: number; now?: () => number; concurrency?: number;
   probe?: (key: string) => void;
   /** Progress lines: one after the listings, then one every `progressMs` (a minute) while objects copy. */
-  log?: Log; progressMs?: number};
+  log?: Log; progressMs?: number;
+  /** Narrows the copy to the stale objects it accepts: one shard of the keys, or keys the target lacks. */
+  select?: (object: S3Object, copy: S3Object | undefined) => boolean};
 
 /**
  * Copies, byte for byte, every source object the target lacks or holds at a different size. Never deletes anything.
@@ -198,7 +200,7 @@ export async function copyBucket(r: Resource, access: Pick<R2Access, 'source' | 
     const objects = await src.list(r.name, '', Infinity, tick);
     listing = false;
     tick();
-    const wanted = objects.filter(object => stale(object, present.get(object.key)));
+    const wanted = objects.filter(object => stale(object, present.get(object.key)) && (watch.select?.(object, present.get(object.key)) ?? true));
     const wantedBytes = wanted.reduce((sum, object) => sum + object.size, 0);
     watch.log?.(`R2 ${r.name}: ${objects.length} objects at the source, ${present.size} in the target; ${wanted.length} to copy (${formatBytes(wantedBytes)}).`);
     if (wanted.length && watch.probe) {

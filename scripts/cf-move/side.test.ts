@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Cloudflare } from './cloudflare.ts';
+import type { R2Access } from './copy.ts';
+import type { S3Object } from './s3.ts';
+import { backgroundSelect, copyShard, shardOf } from './side.ts';
+
+const object = (key: string, lastModified = '2026-12-01T00:00:00.000Z'): S3Object => ({key, size: 1, lastModified, etag: 'a'.repeat(32)});
+const account = (digit: string) => new Cloudflare(digit.repeat(32), 'test', async () => Response.json({success: true, result: {}}));
+
+test('every key belongs to exactly one shard, and the shards share the keys evenly', () => {
+  const keys = Array.from({length: 8000}, (_, index) => `videos/${index}/1080p/segment-${index % 7}.m4s`);
+  const counts = new Array<number>(16).fill(0);
+  for (const key of keys) counts[shardOf(key, 16)]++;
+  assert.equal(counts.reduce((sum, count) => sum + count, 0), keys.length);
+  assert.ok(Math.min(...counts) > 400 && Math.max(...counts) < 600, counts.join(' '));
+  assert.equal(shardOf(keys[0], 16), shardOf(keys[0], 16));
+  for (const key of keys.slice(0, 50)) {
+    assert.equal(Array.from({length: 16}, (_, shard) => backgroundSelect(16, shard)(object(key), undefined)).filter(Boolean).length, 1);
+  }
+});
+
+test('a background copy takes missing keys only and never overwrites what the target wrote', () => {
+  const key = 'videos/1/master.m3u8';
+  const shard = shardOf(key, 4);
+  const missingOnly = backgroundSelect(4, shard);
+  assert.equal(missingOnly(object(key), undefined), true);
+  assert.equal(missingOnly(object(key), object(key, '2026-11-30T20:00:00.000Z')), false, 'an existing key is never replaced');
+  assert.equal(backgroundSelect(4, (shard + 1) % 4)(object(key), undefined), false, 'another shard owns the key');
+  const freeze = Date.parse('2026-12-05T08:19:00.000Z');
+  const repair = backgroundSelect(4, shard, freeze);
+  assert.equal(repair(object(key), object(key, '2026-11-30T20:00:00.000Z')), true, 'an earlier copy of the move may be replaced');
+  assert.equal(repair(object(key), object(key, '2026-12-05T14:00:00.000Z')), false, 'an object written after the freeze is the target\'s own');
+});
+
+test('a shard copy starts again after a stopped pass, releases its keys and refuses evidence buckets', async () => {
+  let released = 0;
+  const access = (async () => ({source: {accessKeyId: 's', secretAccessKey: 's'}, target: {accessKeyId: 't', secretAccessKey: 't'},
+    notes: [], release: async () => void released++})) as unknown as (...args: unknown[]) => Promise<R2Access>;
+  let passes = 0;
+  const copy = (async (resource: {name: string}, _keys: unknown, accounts: {source: string; target: string}, _make: unknown,
+    watch: {select?: unknown}) => {
+    assert.equal(typeof watch.select, 'function');
+    assert.notEqual(accounts.source, accounts.target);
+    if (++passes === 1) throw new Error('R2 copy stalled');
+    return {bucket: resource.name, objects: 10, sourceBytes: 10, present: 7, copied: 3, bytes: 3, vanished: 0, seconds: 1};
+  }) as never;
+  const result = await copyShard(account('1'), 'token', account('2'), {bucket: 'al-ummah-now-media', shards: 4, shard: 1}, copy, access as never);
+  assert.equal(result.copied, 3);
+  assert.equal(passes, 2);
+  assert.equal(released, 1);
+  await assert.rejects(copyShard(account('1'), 'token', account('2'), {bucket: 'al-ummah-now-csam-evidence', shards: 4, shard: 0}, copy, access as never), /Evidence buckets/);
+  await assert.rejects(copyShard(account('1'), 'token', account('1'), {bucket: 'al-ummah-now-media', shards: 4, shard: 0}, copy, access as never), /same account/);
+  await assert.rejects(copyShard(account('1'), 'token', account('2'), {bucket: 'al-ummah-now-media', shards: 4, shard: 4}, copy, access as never), /shard from 0/);
+});
