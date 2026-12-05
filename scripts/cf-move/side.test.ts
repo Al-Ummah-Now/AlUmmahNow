@@ -127,6 +127,6 @@ test('the Access comparison reads only, names the hostnames the target lacks and
   assert.match(output, /allow: include email×2; require none; exclude none/);
   assert.match(output, /not in the target: admin\.alummahnow\.net/);
   assert.match(output, /source: Access applications cannot be read/);
-  assert.equal(output.includes('example.com'), false);
+  assert.doesNotMatch(output, /@|owner|second/);
   assert.ok(calls.every(call => call === 'GET'), calls.join(','));
 });
