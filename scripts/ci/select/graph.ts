@@ -255,6 +255,7 @@ export const NODES: NodeDef[] = [
 export const SPLIT_UNITS: string[] = ['packages/fanous-tokens'];
 
 export const EXTRA_EDGES: EdgeDef[] = [
+  { from: 'api-client', to: 'admin-api', why: 'The admin notifications contract uses the shared API client generator' },
   // fanous-tokens runtime files (nav, street, generated CSS/JS, tokens) that apps load by relative path
   { from: 'fanous-tokens', to: 'web', why: 'apps/web/src/app/globals.css → fanous-tokens/nav/aun-nav.css; tailwind brand.cjs; header and menu-fit JS' },
   { from: 'fanous-tokens', to: 'admin-web', why: 'admin-web globals.css, HeaderParts, site-theme page → fanous-tokens nav, street, generated' },

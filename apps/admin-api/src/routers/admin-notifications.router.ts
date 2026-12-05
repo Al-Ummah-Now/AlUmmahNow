@@ -1,3 +1,4 @@
+import { apiError } from '../lib/api-error';
 import { emailChange, readChange } from './admin-notifications.openapi';
 import { notificationEmailPreferences } from '../lib/admin-notification-email';
 import { Hono, type Context } from 'hono';
@@ -21,7 +22,7 @@ const scope = (c: Context<Env>) => {
 
 app.use('*', async (c, next) => {
   c.header('Cache-Control', 'private, no-store');
-  if (!scope(c)) return c.json({ success: false, error: 'Forbidden' }, 403);
+  if (!scope(c)) return apiError(c, 403, 'forbidden');
   return next();
 });
 
@@ -29,7 +30,7 @@ app.get('/', async (c) => {
   const { userId, categories, filter, bindings } = scope(c)!;
   const db = c.env.REPORTS_DB;
   const before = Number(c.req.query('before') ?? Number.MAX_SAFE_INTEGER);
-  if (!Number.isSafeInteger(before) || before < 1) return c.json({ success: false, error: 'Invalid cursor' }, 400);
+  if (!Number.isSafeInteger(before) || before < 1) return apiError(c, 400, 'bad_request');
   const join = 'FROM admin_notifications n LEFT JOIN admin_notification_state r ON r.notification_id = n.seq AND r.user_id = ?';
   const [items, count] = await db.batch<Record<string, unknown>>([
     db.prepare(`SELECT n.seq AS id, n.category, n.detail, n.href, n.created_at AS createdAt, r.user_id IS NOT NULL AS isRead
@@ -50,7 +51,7 @@ app.get('/', async (c) => {
 app.post('/read', async (c) => {
   const { userId, filter, bindings } = scope(c)!;
   const parsed = readChange.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ success: false, error: 'Invalid read state' }, 400);
+  if (!parsed.success) return apiError(c, 400, 'bad_request');
   const body = parsed.data;
   const ids = 'id' in body ? [body.id] : [];
   const db = c.env.REPORTS_DB;
@@ -67,7 +68,7 @@ app.put('/email', async (c) => {
   const { userId, categories } = scope(c)!;
   const parsed = emailChange.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success || !categories.includes(parsed.data.category)) {
-    return c.json({ success: false, error: 'Invalid email preference' }, 400);
+    return apiError(c, 400, 'bad_request');
   }
   const body = parsed.data;
   await c.env.REPORTS_DB.prepare(`INSERT INTO admin_notification_email (user_id, category, enabled, locale) VALUES (?, ?, ?, ?)
