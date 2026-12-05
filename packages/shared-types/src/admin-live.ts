@@ -31,6 +31,8 @@ export const ADMIN_LIVE_TOPICS = {
   errors: 'admin',
   /** Reports, AI flags, contact and auth requests queues changed. */
   moderation: 'moderator',
+  /** Refresh hint with no notification or recipient data. */
+  notifications: 'moderator',
   /** Live-stream sessions starting and stopping. */
   live: 'admin',
   /** Platform metrics: threshold alerts and new collector data. */

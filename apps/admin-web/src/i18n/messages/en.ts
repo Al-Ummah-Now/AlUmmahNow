@@ -3,6 +3,20 @@
  * `ar.ts` must provide exactly the same keys (enforced by the Messages type).
  */
 const en = {
+  notifications: {
+    title: 'Notifications',
+    badge: 'Notifications ({count} unread)',
+    readAll: 'Mark all as read',
+    read: 'Mark as read',
+    unread: 'Mark as unread',
+    viewAll: 'View all notifications',
+    empty: 'No notifications yet.',
+    failed: 'Could not update notifications.',
+    more: 'Load older notifications',
+    email: 'Also send an hourly email',
+    categories: { costs: 'Cost alert', errors: 'Error or action', contact: 'Contact message', reports: 'Report', approvals: 'Approval update', tiers: 'Tier request' },
+    cost: { allowance: '{meter} allowance', budget: 'Monthly budget', projected: 'Projected spend', spike: 'Spending jump' },
+  },
   meta: {
     title: 'Al Ummah Now - Admin',
     description: 'Admin dashboard for Al Ummah Now platform',
@@ -244,6 +258,8 @@ const en = {
     notAuthenticated: 'Your session has expired. Please log in again.',
   },
   dashboard: {
+    topCosts: 'Top costs',
+    allowancesNearLimit: 'Free allowances near their limit',
     title: 'Admin Dashboard',
     statsLabel: 'Report statistics',
     totalReports: 'Total Reports',

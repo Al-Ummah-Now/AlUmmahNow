@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { PreferencesControls } from '@/components/PreferencesControls';
 import { AccountMenu } from '@/components/AccountMenu';
+import { AdminNotifications } from './AdminNotifications';
 import { Icon } from './icons';
 import { CommandPalette } from './CommandPalette';
 import { useLiveContactBadge } from './useLiveContactBadge';
@@ -223,6 +224,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
           </button>
         </div>
         <div className="aun-header-tools">
+          {!access.reviewOnly && <AdminNotifications />}
           <PreferencesControls />
           {/* The account button and menu (docs/design/NAV.md): avatar + name; sign-out lives in the menu */}
           {userEmail && authIssuer && (

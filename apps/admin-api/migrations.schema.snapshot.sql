@@ -54,8 +54,12 @@
 --   apps/admin-api/migrations/0060_reports_db_indexes.sql
 --   apps/admin-api/migrations/0061_seed_posts_scheduled.sql
 --   apps/admin-api/migrations/0062_error_actions_version.sql
+--   apps/admin-api/migrations/0063_admin_notifications.sql
 
 CREATE TABLE admin_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL, origin TEXT);
+CREATE TABLE admin_notification_email (user_id TEXT NOT NULL, category TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), PRIMARY KEY (user_id, category));
+CREATE TABLE admin_notification_state (user_id TEXT NOT NULL, notification_id INTEGER NOT NULL REFERENCES admin_notifications(seq) ON DELETE CASCADE, PRIMARY KEY (user_id, notification_id));
+CREATE TABLE admin_notifications (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_key TEXT NOT NULL UNIQUE, category TEXT NOT NULL CHECK (category IN ('costs', 'errors', 'contact', 'reports', 'approvals', 'tiers')), detail TEXT, href TEXT NOT NULL, recipient TEXT, legacy_email INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE admin_staff (user_id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK (role IN ('super_admin', 'admin', 'moderator')), name TEXT, email TEXT, active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)), inactive_reason TEXT, last_seen_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE ai_budget_daily (day TEXT NOT NULL, feature TEXT NOT NULL, reserved REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, feature));
 CREATE TABLE ai_rate_minute (scope TEXT NOT NULL, minute INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (scope, minute)) WITHOUT ROWID;
@@ -113,6 +117,8 @@ CREATE TABLE user_warnings (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, reason_c
 CREATE INDEX idx_admin_audit_actor ON admin_audit_log (actor_id, created_at);
 CREATE INDEX idx_admin_audit_created ON admin_audit_log(created_at);
 CREATE INDEX idx_admin_audit_target ON admin_audit_log(target_type, target_id, created_at);
+CREATE INDEX idx_admin_notification_state_id ON admin_notification_state(notification_id);
+CREATE INDEX idx_admin_notifications_created ON admin_notifications(created_at);
 CREATE INDEX idx_admin_staff_active_email ON admin_staff (active, email);
 CREATE INDEX idx_admin_staff_active_role_name ON admin_staff (active, role, name);
 CREATE INDEX idx_auth_modreq_delivery ON auth_moderation_requests(delivery_status, created_at);
@@ -234,5 +240,7 @@ CREATE UNIQUE INDEX idx_subscriptions_live ON subscriptions(subject_type, subjec
 CREATE INDEX idx_subscriptions_plan ON subscriptions(plan_id, plan_version);
 CREATE INDEX idx_theme_packages_deleted ON theme_packages (deleted_at) WHERE deleted_at IS NOT NULL;
 CREATE INDEX idx_user_warnings_user ON user_warnings(user_id, created_at DESC, id DESC);
+CREATE TRIGGER admin_notification_erase_staff AFTER DELETE ON admin_staff BEGIN DELETE FROM admin_notification_state WHERE user_id = OLD.user_id; DELETE FROM admin_notification_email WHERE user_id = OLD.user_id; DELETE FROM admin_notifications WHERE recipient = OLD.user_id; END;
 CREATE TRIGGER csam_access_log_no_delete BEFORE DELETE ON csam_access_log BEGIN SELECT RAISE(ABORT, 'csam_access_log is append-only'); END;
 CREATE TRIGGER csam_access_log_no_update BEFORE UPDATE ON csam_access_log BEGIN SELECT RAISE(ABORT, 'csam_access_log is append-only'); END;
+CREATE TRIGGER admin_notification_report AFTER INSERT ON reports WHEN NEW.reason <> 'child_safety' AND NEW.status = 'pending' BEGIN INSERT OR IGNORE INTO admin_notifications (event_key, category, href, created_at) VALUES ('report:' || NEW.id, 'reports', '/moderation/reports/' || NEW.id, strftime('%Y-%m-%dT%H:%M:%fZ', NEW.created_at)); END;

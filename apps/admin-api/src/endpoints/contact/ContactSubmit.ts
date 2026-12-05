@@ -1,3 +1,4 @@
+import { addAdminNotifications } from '../../lib/admin-notifications';
 /**
  * POST /internal/contact: a Contact us message from the videos site.
  *
@@ -88,8 +89,13 @@ export async function contactSubmit(c: Context<{ Bindings: AdminBindings }>): Pr
     publishAdminLiveInBackground(c, 'moderation', { kind: 'changed', key: 'contact', queue: 'contact' });
     return c.json({ success: true, result: { id } }, 201);
   }
+  await addAdminNotifications(env, [{ key: `contact:${id}`, category: 'contact', href: `/contact/${encodeURIComponent(id)}` }]);
   // Mail is sent by the queue consumer (lib/contact-mail-queue.ts), never on this request
-  const jobs = (['notify', 'ack'] as const).map((kind) => ({ v: 1 as const, kind, messageId: id }));
+  const inbox = env.CONTACT_INBOX?.trim();
+  const staffInbox = inbox && await env.REPORTS_DB.prepare('SELECT 1 FROM admin_staff WHERE active = 1 AND lower(email) = lower(?) AND role IN (?, ?) LIMIT 1')
+    .bind(inbox, 'admin', 'super_admin').first().catch(() => null);
+  const kinds = staffInbox ? ['ack'] as const : ['notify', 'ack'] as const;
+  const jobs = kinds.map((kind) => ({ v: 1 as const, kind, messageId: id }));
   if (!(await enqueueContactMail(env, jobs))) {
     // Stored, but the mail could not be queued: flag it for an admin to retry
     for (const job of jobs) {

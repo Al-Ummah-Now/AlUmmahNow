@@ -8,7 +8,8 @@
     "deploy:qa": "CI=true wrangler deploy --config wrangler.qa.jsonc",
     "deploy:staging": "wrangler deploy --env staging",
     "type-check": "tsc --noEmit",
-    "test": "tsx --conditions=import --test test/*.test.ts",
+    "openapi:generate": "tsx --conditions=import scripts/generate-notifications-contract.ts",
+    "test": "pnpm openapi:generate --check && tsx --conditions=import --test test/*.test.ts",
     "lint": "eslint src",
     "lint:fix": "eslint src --fix"
   },

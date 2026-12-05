@@ -23,7 +23,7 @@ import { ACTION_KEY, ACTION_VERSION, ERROR_LIMITS, USER_ID, buildServerEvent, or
 import type { AdminBindings } from '../../base/types';
 import { hashIp, safeEqual } from '../../lib/contact';
 import { allowClientEvents, ingestErrorEvents, resolveActionItems, type IngestOutcome } from '../../lib/errors-store';
-import { sendErrorAlerts } from '../../lib/errors-alerts';
+import { addAdminNotifications, type NotificationInput } from '../../lib/admin-notifications';
 import { symbolicateFrames } from '../../lib/sourcemaps';
 import { logger } from '../../lib/logger';
 
@@ -136,9 +136,16 @@ export async function processIngestMessage(env: AdminBindings, msg: ErrorIngestM
     trustedRetry: msg.trustedRetry,
   });
   if (msg.resolved.length) await resolveActionItems(env.REPORTS_DB, environment, msg.resolved, now);
-  if (outcome.created.length || outcome.spiking.length) {
-    await sendErrorAlerts(env.REPORTS_DB, env, outcome, now).catch((e) => logger.error('[Errors] Alerts failed', { error: String(e) }));
+  const newGroups = environment === 'production' ? outcome.created.filter((g) => !g.test && g.kind !== 'action') : [];
+  const notifications: NotificationInput[] = newGroups.map((g) => ({
+    key: `error:${g.id}`, category: 'errors', detail: g.app, href: `/errors/${encodeURIComponent(g.id)}`,
+  }));
+  for (const action of outcome.openedActions ?? []) {
+    notifications.push({
+      key: `error-action:${action.ref}`, category: 'errors', detail: action.app, href: `/errors/${encodeURIComponent(action.groupId)}`,
+    });
   }
+  await addAdminNotifications(env, notifications, now);
   if (outcome.safety.length) {
     const { sendSafetyAlerts } = await import('../../lib/moderation/safetyMail');
     await sendSafetyAlerts(env as never, outcome.safety, now);
