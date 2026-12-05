@@ -19,8 +19,25 @@ export type GoLivePhase = typeof goLivePhases[number];
 /** Phases that act on the copied data or open the target to writes: they need the verified final copy. */
 export const afterFinalCopy: readonly GoLivePhase[] = ['rotate-plain-secrets', 'enable-target-writes', 'resume-target', 'bridge-source-queues'];
 
-const stub = "export default {fetch() {return new Response('This service is moving and will be back shortly.', " +
-  "{status: 503, headers: {'retry-after': '120', 'cache-control': 'no-store'}});}};\n";
+// A page for a browser, JSON for everything else (the native apps and API clients then show their offline state
+// instead of a parse error). No binding and no route: it only answers on the hostnames attached to it.
+export const stub = `const en = 'Al Ummah Now is being moved to new servers. It will be back shortly.';
+const ar = 'يجري نقل الأمة الآن إلى خوادم جديدة. ستعود الخدمة بعد قليل.';
+const page = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+  '<meta name="robots" content="noindex"><title>Al Ummah Now</title><style>body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;' +
+  'display:grid;place-items:center;background:#0f172a;color:#f8fafc;text-align:center}main{padding:24px;max-width:36rem}p{font-size:1.15rem;' +
+  'line-height:1.7}</style></head><body><main><h1>Al Ummah Now</h1><p>' + en + '</p><p lang="ar" dir="rtl">' + ar + '</p></main></body></html>';
+export default {
+  fetch(request) {
+    const headers = {'retry-after': '120', 'cache-control': 'no-store'};
+    if ((request.headers.get('accept') ?? '').includes('text/html')) {
+      return new Response(page, {status: 503, headers: {...headers, 'content-type': 'text/html; charset=utf-8'}});
+    }
+    return Response.json({error: 'service_unavailable', code: 'maintenance', message: en, message_ar: ar, retry_after: 120},
+      {status: 503, headers: {...headers, 'access-control-allow-origin': '*'}});
+  },
+};
+`;
 const scriptPath = (target: Cloudflare, name: string) => target.account + '/workers/scripts/' + segment(name);
 
 /**

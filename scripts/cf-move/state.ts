@@ -120,6 +120,26 @@ export async function pullState(s3: S3, directory: string, metaPath: string, who
   return Object.keys(files).length;
 }
 
+/**
+ * Downloads the state into `directory` without the lock, for a read-only side job that runs next to a step holding
+ * it. Nothing read this way may be pushed back.
+ */
+export async function readState(s3: S3, directory: string) {
+  mkdirSync(directory, {recursive: true, mode: 0o700});
+  let count = 0;
+  for (const object of await s3.list(stateBucket, prefix)) {
+    const key = object.key.slice(prefix.length);
+    if (!key || key.split('/').some(part => part === '..' || part === '' || part === '.')) throw new Error('Unexpected state object key');
+    const data = await s3.get(stateBucket, object.key);
+    if (!data) continue;
+    const path = join(directory, ...key.split('/'));
+    mkdirSync(dirname(path), {recursive: true, mode: 0o700});
+    writeText(path, data.body.toString('utf8'));
+    count++;
+  }
+  return count;
+}
+
 /** Uploads new and changed files, deletes files removed locally, then releases the lock. */
 export async function pushState(s3: S3, directory: string, metaPath: string) {
   const meta = readJson<Meta>(metaPath);

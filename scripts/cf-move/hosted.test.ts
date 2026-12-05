@@ -11,7 +11,7 @@ import { generatedHosts, isGenerated, portableReferences } from './dns.ts';
 import { pageRuleCandidates } from './review.ts';
 import { applyConfig, plannedChanges } from './rewrite.ts';
 import { S3, S3Error, deriveS3 } from './s3.ts';
-import { assertDeployIsSource, pullState, pushState, resolveSource, stateBucket } from './state.ts';
+import { assertDeployIsSource, pullState, pushState, readState, resolveSource, stateBucket } from './state.ts';
 import { splitSensitive } from './snapshot.ts';
 import { pick, type IdMap } from './provision.ts';
 import { clearKvCheckpoints, copyKv, kvKeyHash } from './copy.ts';
@@ -84,6 +84,28 @@ test('state pulls under a lock, pushes changes and deletions, and refuses a seco
     rmSync(join(second, 'pending.json'));
     assert.deepEqual(await pushState(r2.client, second, meta), {changed: 0, removed: 1});
     assert.deepEqual([...r2.objects.keys()].sort(), ['state/qa/id-map.json']);
+  } finally {
+    rmSync(base, {recursive: true, force: true});
+  }
+});
+
+test('a side job reads the state while another run holds the lock, and leaves the lock alone', async () => {
+  const r2 = memoryR2();
+  const base = temp('side');
+  try {
+    const first = join(base, 'one');
+    const meta = join(base, 'meta.json');
+    await pullState(r2.client, first, meta, {run: '1-1', step: 'provision', env: 'prod'});
+    mkdirSync(join(first, 'prod'), {recursive: true});
+    writeFileSync(join(first, 'prod', 'id-map.json'), '{"a":1}');
+    await pushState(r2.client, first, meta);
+    await pullState(r2.client, join(base, 'copy'), meta, {run: '2-1', step: 'data-copy', env: 'prod'});
+    const lock = r2.objects.get('lock.json');
+    const side = join(base, 'side');
+    assert.equal(await readState(r2.client, side), 1);
+    assert.equal(readFileSync(join(side, 'prod', 'id-map.json'), 'utf8'), '{"a":1}');
+    assert.equal(r2.objects.get('lock.json'), lock, 'the running step keeps its lock');
+    assert.deepEqual([...r2.objects.keys()].sort(), ['lock.json', 'state/prod/id-map.json']);
   } finally {
     rmSync(base, {recursive: true, force: true});
   }

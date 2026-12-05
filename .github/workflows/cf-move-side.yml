@@ -1,0 +1,58 @@
+name: Cloudflare account move - side job
+
+# Small jobs that run next to a long step of the account move. The final copy holds the move workflow's queue for
+# hours, and a running job's log cannot be read through the API. These jobs use the target account only, never take
+# the state lock and never write the state, so they cannot disturb the running step.
+#   peek   read-only: Super Slurper jobs, target buckets, D1 databases and Workers (names, counts and times only).
+#   stubs  creates the production Workers the target lacks as stubs and attaches their custom domains, so the
+#          hostnames answer 503 "back shortly" with a valid certificate before the first deploy replaces the stubs.
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: peek only reads. stubs creates stub Workers and attaches the production hostnames.
+        required: true
+        default: peek
+        type: choice
+        options: [peek, stubs]
+      confirm:
+        description: 'stubs only. Type: APPLY stubs prod'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-account-move-side
+  cancel-in-progress: false
+
+jobs:
+  side:
+    name: ${{ inputs.job }}
+    if: github.ref == 'refs/heads/main'
+    environment: cloudflare-account-move
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Install Wrangler
+        if: inputs.job == 'stubs'
+        run: |
+          set -euo pipefail
+          # The lockfile's Wrangler, outside the workspace (no private registry needed). No credentials in this step.
+          npm install --prefix "$RUNNER_TEMP/wrangler" --no-audit --no-fund wrangler@4.108.0 >/dev/null
+          echo "CF_MOVE_WRANGLER=$RUNNER_TEMP/wrangler/node_modules/.bin/wrangler" >> "$GITHUB_ENV"
+      - name: Run
+        env:
+          CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+          CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          SIDE_JOB: ${{ inputs.job }}
+          SIDE_CONFIRM: ${{ inputs.confirm }}
+        run: node --experimental-strip-types --no-warnings scripts/cf-move/side.ts "$SIDE_JOB" --confirm "$SIDE_CONFIRM"
