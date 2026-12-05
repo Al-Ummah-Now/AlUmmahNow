@@ -12,8 +12,8 @@ import { Hono } from 'hono';
 import { openCostCredential, type CostCredentialRow } from '@al-ummah/shared-types';
 import costsRouter from '../src/routers/costs.router';
 import { apportionCents, envLines, envsFromRows, lineDayCents, productLines, resourceDayCents, splitDayCents, withCloudflareLines, runWeeklyDigest, testBunny, testCloudflare, testResend, topMovers, CF_API } from '../src/lib/costs';
-import { localTime, processCostAlertMailJob, queueCostEmails, renderCostEmail } from '../src/lib/cost-alert-mail';
-import { allowanceAlerts, findSpikes, loadContainerResourceDays, syncCostAlerts, type AlertSink, type ResourceDay } from '../src/lib/opsCost';
+import { costAlertNotifier, localTime, processCostAlertMailJob, queueCostEmails, renderCostEmail } from '../src/lib/cost-alert-mail';
+import { allowanceAlerts, findSpikes, loadContainerResourceDays, syncCostAlerts, type CostAlert, type AlertSink, type ResourceDay } from '../src/lib/opsCost';
 import { billedCloudflare, meterUsageOf, type MeterUsage } from '../src/lib/cfBilling';
 import { billLine, CF_METERS, type CfMeterKey } from '@al-ummah/shared-types';
 import { analyticsFromRun, costsDashboard } from '../src/lib/costs';
@@ -259,6 +259,27 @@ describe('settings and alerts', () => {
     assert.equal(sent.length, 1, 'already open: not emailed again');
     const row = await db.prepare('SELECT fingerprint, status, kind FROM cost_alert_deliveries').first<{ fingerprint: string; status: string; kind: string }>();
     assert.deepEqual({ ...row }, { fingerprint: 'ops-cost:budget:2026-11:50', status: 'queued', kind: 'budget' });
+  });
+
+  it('groups subscribed alerts in one delivery and deduplicates overlapping ticks', async () => {
+    const db = costsD1();
+    for (const kind of ['budget', 'spike']) {
+      await db.prepare("INSERT INTO cost_alert_subscriptions (user_id, kind, email, locale, created_at) VALUES ('u1', ?, 'owner@example.com', 'en', 'x')").bind(kind).run();
+    }
+    const sent: { body: Parameters<typeof processCostAlertMailJob>[1]['body'] }[] = [];
+    const queue = { sendBatch: async (messages: typeof sent) => void sent.push(...messages) };
+    const notify = costAlertNotifier({ COSTS_DB: db, CONTACT_MAIL_QUEUE: queue } as never);
+    const budget: CostAlert = { key: 'budget', kind: 'budget', title: 'Budget', message: 'Budget', value: 0.8, data: { type: 'budget', month: '2026-11', level: 0.8, mtd: 320, cap: 400, projected: 420 } };
+    const spike: CostAlert = { key: 'spike', kind: 'spike', title: 'Spike', message: 'Spike', value: 9.5, data: { type: 'spike', env: 'qa', name: 'qa total', resource: false, day: '2026-11-14', cost: 9.5, baseline: 1.25 } };
+    await notify([budget, spike]);
+    await notify([spike]);
+    assert.equal(sent.length, 1);
+    const row = await db.prepare('SELECT payload FROM cost_alert_deliveries WHERE fingerprint = ?').bind(sent[0]!.body.fingerprint).first<{ payload: string }>();
+    const payload = JSON.parse(row!.payload);
+    assert.deepEqual(payload.alerts.map((alert: { fingerprint: string }) => alert.fingerprint).sort(), ['budget', 'spike']);
+    const email = renderCostEmail({ to: 'owner@example.com', locale: 'en', payload });
+    assert.match(email.text, /80%/);
+    assert.match(email.text, /\$9\.50/);
   });
 
   it('the mail job sends in the subscriber language, once; unsubscribed means skipped', async () => {
@@ -874,6 +895,23 @@ describe('containers, Workers AI and the whole account on Costs', () => {
     assert.deepEqual(alerts.map((a) => a.key), ['ops-cost:allowance:2026-11:containers_egress_na_eu_gb', 'ops-cost:allowance:2026-11:do_requests']);
     assert.equal(alerts[0]!.kind, 'budget');
     assert.equal(alerts[0]!.data.type, 'allowance');
+  });
+
+  it('uses the account billing window and its measured cutoff for Workers request alerts', async () => {
+    const db = costsD1();
+    const now = new Date('2026-12-05T00:00:00Z');
+    const start = '2026-11-20T00:00:00Z';
+    const bill = {
+      start, end: '2026-12-20T00:00:00Z', through: now.toISOString(), currency: 'USD',
+      lines: [{ id: 'requests', name: 'Workers Standard Requests', meter: 'workers_requests', used: 7_000_000, unit: 'Requests', billable: 0, pricingUnit: 'Requests', cost: 0 }],
+    };
+    await db.prepare("INSERT INTO cost_settings (key, value, updated_at) VALUES ('account_usage', ?, ?)").bind(JSON.stringify({ access: 'ok', at: now.toISOString(), bill }), now.toISOString()).run();
+    const sink: AlertSink = { report: async () => undefined, resolve: async () => undefined };
+    const fresh: CostAlert[] = [];
+    await syncCostAlerts({ COSTS_DB: db, ENVIRONMENT: 'production' }, sink, now, async (alerts) => { fresh.push(...alerts); });
+    assert.equal(fresh.length, 1);
+    assert.equal(fresh[0]!.key, 'ops-cost:allowance:2026-11-20:workers_requests');
+    assert.deepEqual(fresh[0]!.data, { type: 'allowance', month: '2026-11-20', meter: 'workers_requests', used: 7_000_000, included: 10_000_000, share: 0.7, projectedCost: 1.2, account: true });
   });
 
   it('the allowance email names the line in each language, Arabic numbers never grouped', () => {

@@ -1,4 +1,6 @@
-// Both endpoints are read-only. Never print raw API responses or request URLs.
+import { createHash } from 'node:crypto';
+
+// These endpoints are read-only. Never print raw API responses or request URLs.
 const token = process.env.CLOUDFLARE_API_TOKEN;
 const account = process.env.CLOUDFLARE_ACCOUNT_ID;
 const api = 'https://api.cloudflare.com/client/v4';
@@ -27,7 +29,10 @@ async function report(label, start, end) {
   console.log(`Total invocations: ${rows.reduce((sum, row) => sum + row.sum.requests, 0)}\n`);
   console.log('| Script | Requests |\n|---|---:|');
   for (const row of rows.sort((a, b) => b.sum.requests - a.sum.requests).slice(0, 40)) {
-    const name = (row.dimensions.scriptName || '(unattributed)').split(account).join('[redacted]').replace(/[^a-zA-Z0-9_.()/ -]/g, '?');
+    const script = row.dimensions.scriptName;
+    const name = !script ? '(unattributed)' : /^(al-ummah|videos(?:-|$))/.test(script)
+      ? script.split(account).join('[redacted]').replace(/[^a-zA-Z0-9_.()/ -]/g, '?')
+      : `Other project ${createHash('sha256').update(account).update(script).digest('hex').slice(0, 10)}`;
     console.log(`| ${name} | ${row.sum.requests} |`);
   }
   console.log();

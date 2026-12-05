@@ -3,7 +3,7 @@
  * src/lib/costs.ts). The credential and settings shapes come from @al-ummah/shared-types
  * (cost-credentials.ts), the same module admin-api validates with.
  */
-import type { CfMeterKey, CostAlertKind, CostAlertSettings, CostCredentialView, CostProduct, CostProvider, FixedCost, FixedCostInput, FixedCostPeriod } from '@al-ummah/shared-types';
+import type { CfAccountBill, CfMeterKey, CostAlertKind, CostAlertSettings, CostCredentialView, CostProduct, CostProvider, FixedCost, FixedCostInput, FixedCostPeriod } from '@al-ummah/shared-types';
 
 export type { CfMeterKey, CostAlertKind, CostAlertSettings, CostCredentialView, CostProduct, CostProvider, FixedCost, FixedCostInput, FixedCostPeriod };
 
@@ -136,6 +136,8 @@ export interface CostCloudflareAccount {
   /** ok: the token reads billing; no_billing_read: it needs Account > Billing > Read; unavailable: Cloudflare does not serve it to the account; unknown: not tried yet. */
   access: 'ok' | 'no_billing_read' | 'unavailable' | 'unknown';
   at: string | null;
+  bill?: CfAccountBill;
+  allowances?: { key: CfMeterKey; used: number; included: number; projectedCost: number }[];
   /** Per-UTC-day totals for per-day meters (Workers AI). Missing from an older admin-api. */
   daily?: Partial<Record<CfMeterKey, number[]>>;
   /** Billed lines of other products on the account, as Cloudflare states them. */

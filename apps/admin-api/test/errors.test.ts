@@ -342,6 +342,14 @@ describe('needs-action items', () => {
       action: { key, source: 'dlq', title: 'Queue message dead-lettered', itemType: 'dead-letter', itemId: key.slice(4), retry: { kind: 'service', service: 'processor', path: '/dlq/replay', body: { id: key.slice(4) } }, retryLabel: 'Replay', ...over },
     })!;
 
+  it('keeps ops-cost actions visible without nominating them for error email', async () => {
+    const cost = action('ops-cost:allowance:workers_requests', { source: 'ops', itemType: 'ops-cost', title: 'Cloudflare allowance' });
+    const outcome = await ingestErrorEvents(db, [cost], ctx());
+    assert.equal(outcome.created.length, 0);
+    assert.equal(outcome.spiking.length, 0);
+    assert.equal(await openActionCount(db), 1);
+  });
+
   it('one item per key under one group per source + title; repeats update it', async () => {
     await ingestErrorEvents(db, [action('dlq:m1'), action('dlq:m2'), action('dlq:m1')], ctx());
     const { groups } = await listErrorGroups(db, { needsAction: true, limit: 10, offset: 0 });

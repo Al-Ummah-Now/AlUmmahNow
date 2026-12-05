@@ -440,7 +440,7 @@ export async function ingestErrorEvents(db: D1Database, events: ErrorEventInput[
     }
 
     // Super admins alone are told of these (moderation/safetyMail.ts), whatever became of the item
-    if (childSafety) continue;
+    if (childSafety || (e.kind === 'action' && e.action?.itemType === 'ops-cost')) continue;
     if (isNew) out.created.push(group);
     else if (!e.test && (await isSpiking(db, gid, hour))) out.spiking.push(group);
   }
