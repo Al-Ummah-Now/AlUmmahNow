@@ -158,7 +158,9 @@ export function stale(object: S3Object, copy: S3Object | undefined) {
 export type BucketCopy = {bucket: string; objects: number; sourceBytes: number; present: number; copied: number; bytes: number; vanished: number;
   seconds: number};
 export type CopyWatch = {stallMs?: number; listStallMs?: number; tickMs?: number; now?: () => number; concurrency?: number;
-  probe?: (key: string) => void};
+  probe?: (key: string) => void;
+  /** Progress lines: one after the listings, then one every `progressMs` (a minute) while objects copy. */
+  log?: Log; progressMs?: number};
 
 /**
  * Copies, byte for byte, every source object the target lacks or holds at a different size. Never deletes anything.
@@ -181,6 +183,7 @@ export async function copyBucket(r: Resource, access: Pick<R2Access, 'source' | 
   let stopped: Error | undefined;
   const tick = () => void (last = now());
   let timer: ReturnType<typeof setInterval> | undefined;
+  let progress: ReturnType<typeof setInterval> | undefined;
   const watchdog = new Promise<never>((_, reject) => {
     timer = setInterval(() => {
       const limit = listing ? listStallMs : stallMs;
@@ -196,6 +199,8 @@ export async function copyBucket(r: Resource, access: Pick<R2Access, 'source' | 
     listing = false;
     tick();
     const wanted = objects.filter(object => stale(object, present.get(object.key)));
+    const wantedBytes = wanted.reduce((sum, object) => sum + object.size, 0);
+    watch.log?.(`R2 ${r.name}: ${objects.length} objects at the source, ${present.size} in the target; ${wanted.length} to copy (${formatBytes(wantedBytes)}).`);
     if (wanted.length && watch.probe) {
       last = Infinity;
       try {
@@ -207,12 +212,21 @@ export async function copyBucket(r: Resource, access: Pick<R2Access, 'source' | 
     let bytes = 0;
     let copied = 0;
     let vanished = 0;
+    // Bytes streamed so far, including objects still in flight: a bucket of a few huge objects shows movement too.
+    let streamed = 0;
+    const onBytes = (count: number) => {
+      streamed += count;
+      tick();
+    };
+    const copyStarted = now();
+    progress = wanted.length && watch.log ? setInterval(() => watch.log!(`R2 ${r.name}: copying, ${copied} of ${wanted.length} objects done, ` +
+      `${formatBytes(streamed)} of ${formatBytes(wantedBytes)} streamed, ${perHour(streamed, (now() - copyStarted) / 1000)}.`), watch.progressMs ?? 60_000) : undefined;
     await pool(wanted, watch.concurrency ?? 64, async object => {
       if (stopped) return;
       sample = object.key;
       try {
         // Read the result before adding: `bytes += await …` would add to a stale total under concurrency.
-        const written = await src.copyTo(dst, r.name, object.key, tick);
+        const written = await src.copyTo(dst, r.name, object.key, onBytes);
         bytes += written;
       } catch (error) {
         // The source is live in the initial pass: an object deleted after the listing is gone, not a copy failure.
@@ -237,6 +251,7 @@ export async function copyBucket(r: Resource, access: Pick<R2Access, 'source' | 
     return await Promise.race([work, watchdog]);
   } finally {
     clearInterval(timer);
+    clearInterval(progress);
     stopped ??= new Error('stopped');
   }
 }
@@ -909,6 +924,11 @@ async function slurpWithMigrationGroup(target: Cloudflare, access: R2Access, sou
 export type MakeS3 = (endpoint: string, credentials: S3Credentials) => S3;
 const defaultS3: MakeS3 = (endpoint, credentials) => new S3(endpoint, credentials);
 export type CopyOptions = {final: boolean; fallback: boolean; run: string; log?: Log; deadlineMinutes?: number; makeS3?: MakeS3;
+  /**
+   * Buckets this pass leaves out, copy and verification both: huge media buckets that are copied in the background
+   * after the target is live. They are named in the report. Evidence buckets can never be deferred.
+   */
+  defer?: string[];
   /** Runs one diagnostic rclone copy (rcloneProbe) before the runner copies. */
   probe?: typeof rcloneProbe};
 
@@ -917,7 +937,15 @@ export async function dataCopy(source: Cloudflare, target: Cloudflare, tokens: {
   const log = options.log ?? (line => void process.stdout.write(line + '\n'));
   const make = options.makeS3 ?? defaultS3;
   const deadline = Date.now() + (options.deadlineMinutes ?? 300) * 60_000;
-  const buckets = i.resources.filter(r => r.kind === 'r2');
+  const all = i.resources.filter(r => r.kind === 'r2');
+  const deferred = [...new Set(options.defer ?? [])];
+  for (const name of deferred) {
+    const bucket = all.find(r => r.name === name);
+    if (!bucket) throw new Error('Cannot defer ' + name + ': it is not an R2 bucket of ' + i.env);
+    if (bucket.policy === 'preserve') throw new Error('Cannot defer ' + name + ': evidence buckets are always copied and verified');
+  }
+  const buckets = all.filter(r => !deferred.includes(r.name));
+  if (deferred.length) log(`R2: deferred, neither copied nor verified in this pass: ${deferred.join(', ')}.`);
   const verify: unknown[] = [];
   const accounts = {source: source.id, target: target.id};
   if (buckets.length) {
@@ -942,6 +970,7 @@ export async function dataCopy(source: Cloudflare, target: Cloudflare, tokens: {
             const result = await copyBucket(r, access, accounts, make, {
               // One rclone -vv probe per run, on the first object that still needs copying: evidence for why rclone fails.
               probe: options.probe && !probed ? key => { probed = true; options.probe!(r, key, access, accounts, log); } : undefined,
+              log,
             });
             totalBytes += result.bytes;
             log(`R2 ${r.name}: ${result.objects} objects (${formatBytes(result.sourceBytes)}); copied ${result.copied}` +
@@ -991,7 +1020,8 @@ export async function dataCopy(source: Cloudflare, target: Cloudflare, tokens: {
       log(`KV ${r.name}: ${keys} keys verified.`);
     }
   }
-  const report = {sourceAccount: source.id, targetAccount: target.id, env: i.env, final: options.final, verify};
+  const report = {sourceAccount: source.id, targetAccount: target.id, env: i.env, final: options.final, verify,
+    ...(deferred.length ? {deferredBuckets: deferred} : {})};
   writeJson(join(directory, 'verified-data.json'), report);
   return report;
 }
