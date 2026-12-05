@@ -39,7 +39,7 @@ async function sampleQa() {
     const to = Date.parse(now);
     const response = await fetch(`${api}/accounts/${account}/workers/observability/telemetry/query`, {
       method: 'POST', headers, body: JSON.stringify({
-        queryId: `account-workers-${script}`, timeframe: { from: to - 5 * 60_000, to },
+        queryId: `account-workers-${script}`, timeframe: { from: to - 30 * 60_000, to },
         view: 'events', limit: 1000,
         parameters: { datasets: ['cloudflare-workers'], filters: [{ key: '$workers.scriptName', operation: 'eq', type: 'string', value: script }] },
       }),
@@ -53,20 +53,21 @@ async function sampleQa() {
     const counts = new Map();
     const seen = new Set();
     for (const event of events) {
-      const worker = event.$workers;
-      const request = worker?.event?.request;
-      const status = Number(worker?.event?.response?.status ?? 0);
-      if (!request?.url || !status || seen.has(worker.requestId)) continue;
-      if (worker.requestId) seen.add(worker.requestId);
+      const worker = event.$workers ?? event.source?.$workers;
+      const request = worker?.event?.request ?? event.source?.request;
+      const status = Number(worker?.event?.response?.status ?? event.source?.response?.status ?? 0);
+      if (!request?.url || seen.has(worker?.requestId)) continue;
+      if (worker?.requestId) seen.add(worker.requestId);
       const path = new URL(request.url).pathname;
       const route = known.has(path) ? path : path.startsWith('/presence/') ? '/presence/:userId' : '(other)';
       const agent = String(request.headers?.['user-agent'] ?? '');
       const client = /playwright|headless/i.test(agent) ? 'headless' : /Mozilla/i.test(agent) ? 'browser' : agent ? 'other' : 'no user agent';
-      const key = `${route} | ${status} | ${client}`;
+      const key = `${route} | ${status || 'unknown'} | ${client}`;
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     console.log(`## ${script}, recent request sample\n\n| Path | Status | Client | Sample count |\n|---|---:|---|---:|`);
     for (const [key, value] of [...counts].sort((a, b) => b[1] - a[1])) console.log(`| ${key} | ${value} |`);
+    if (!counts.size) console.log('No request metadata in the sampled events.');
     console.log();
   }
 }
@@ -77,6 +78,16 @@ async function main() {
   if (!token || !account) throw new ReportError('Missing Cloudflare credentials');
   await report('Account Workers invocations, calendar month', month, now);
   await sampleQa().catch(() => console.log('QA telemetry unavailable'));
+  const { BILLING_START: suppliedStart, BILLING_END: suppliedEnd } = process.env;
+  if (suppliedStart || suppliedEnd) {
+    if (![suppliedStart, suppliedEnd].every((value) => /^\d{4}-\d{2}-\d{2}$/.test(value ?? '') && Number.isFinite(Date.parse(value)))) {
+      throw new ReportError('Provide both billing dates in YYYY-MM-DD format');
+    }
+    const start = new Date(suppliedStart).toISOString();
+    const end = new Date(suppliedEnd).toISOString();
+    if (start >= end || start >= now) throw new ReportError('Billing dates are out of order or in the future');
+    await report(`Account Workers invocations, supplied billing period ending ${end}`, start, end < now ? end : now);
+  }
   const response = await fetch(`${api}/accounts/${account}/billable/usage?from=${lookback}&to=${now.slice(0, 10)}`, { headers });
   if (!response.ok) throw new ReportError(`Billable Usage unavailable (HTTP ${response.status})`);
   const body = await response.json();
