@@ -12,7 +12,7 @@ import { pageRuleCandidates } from './review.ts';
 import { applyConfig, plannedChanges } from './rewrite.ts';
 import { S3, S3Error, deriveS3 } from './s3.ts';
 import { assertDeployIsSource, pullState, pushState, readState, resolveSource, stateBucket } from './state.ts';
-import { splitSensitive } from './snapshot.ts';
+import { keepZoneBound, privateSnapshot, splitSensitive } from './snapshot.ts';
 import { pick, type IdMap } from './provision.ts';
 import { clearKvCheckpoints, copyKv, kvKeyHash } from './copy.ts';
 
@@ -212,6 +212,60 @@ test('the private snapshot seals personal data the steps never read', () => {
   const {dashboard: readable, sealed} = splitSensitive(data);
   assert.equal(JSON.stringify(readable).includes('owner@example.com'), false);
   assert.ok(JSON.stringify(sealed).includes('owner@example.com'));
+});
+
+test('a snapshot taken after the zones left the source keeps what the zones took with them', () => {
+  const zoneNames = ['alummahnow.net', 'alummahnow.org'];
+  const earlier: Dashboard = {sourceAccount: source, collectedAt: '2026-11-29T00:00:00.000Z', issues: [
+    {label: 'alummahnow.net/pageRules', error: 'reviewed'}, {label: 'queue/old', error: 'gone since'},
+  ], results: {
+    zones: zoneNames.map(name => ({name, id: name})),
+    'alummahnow.net/dns': [{id: 'r1', type: 'MX', name: 'alummahnow.net'}],
+    'alummahnow.net/emailRules': [{id: 'e1', enabled: true, priority: 0, sealed: true}],
+    access: [{id: 'app', sealed: true}],
+    workerDomains: [{hostname: 'alummahnow.net', service: 'web'}],
+    'r2/media/domains/custom': {domains: [{domain: 'media.alummahnow.net'}]},
+    'r2/media/cors': {rules: ['old']},
+    queues: [{queue_name: 'errors'}],
+  }};
+  const fresh: Dashboard = {sourceAccount: source, collectedAt: '2026-12-05T16:00:00.000Z', issues: [
+    {label: 'alummahnow.net', error: 'Zone missing from source account listing'}, {label: 'queueConsumers/video-pull', error: 'new'},
+  ], results: {
+    zones: [], access: [{id: 'app', name: 'Admin', policies: [{include: [{email: {email: 'owner@example.com'}}]}]}], workerDomains: [],
+    'r2/media/domains/custom': {domains: []}, 'r2/media/cors': {rules: ['new']},
+    'r2/lake/domains/custom': {domains: []},
+    queues: [{queue_name: 'errors'}, {queue_name: 'video-pull'}],
+  }};
+  const merged = keepZoneBound(earlier, fresh, zoneNames)!;
+  assert.deepEqual(merged.results.zones, earlier.results.zones);
+  assert.deepEqual(merged.results['alummahnow.net/dns'], earlier.results['alummahnow.net/dns']);
+  assert.deepEqual(merged.results.workerDomains, earlier.results.workerDomains);
+  assert.deepEqual(merged.results['r2/media/domains/custom'], earlier.results['r2/media/domains/custom']);
+  assert.deepEqual(merged.results.access, earlier.results.access);
+  // Account resources come from the new snapshot.
+  assert.deepEqual(merged.results['r2/media/cors'], {rules: ['new']});
+  assert.deepEqual(merged.results['r2/lake/domains/custom'], {domains: []});
+  assert.equal((merged.results.queues as Item[]).length, 2);
+  assert.deepEqual(merged.issues.map(issue => issue.label), ['alummahnow.net/pageRules', 'queueConsumers/video-pull']);
+  assert.equal(merged.collectedAt, fresh.collectedAt);
+
+  // The sealed file of the earlier snapshot is not replaced by the counts a merged snapshot carries.
+  const directory = temp('merged');
+  try {
+    writeFileSync(join(directory, 'dashboard.sealed.json'), 'earlier');
+    privateSnapshot(directory, {env: 'prod', resources: [], workers: [], zones: zoneNames} as never, merged, new Set(), true);
+    assert.equal(readFileSync(join(directory, 'dashboard.sealed.json'), 'utf8'), 'earlier');
+    const written = JSON.parse(readFileSync(join(directory, 'dashboard.private.json'), 'utf8')) as {dashboard: Dashboard};
+    assert.deepEqual(written.dashboard.results.access, earlier.results.access);
+    assert.equal(JSON.stringify(written).includes('owner@example.com'), false);
+  } finally {
+    rmSync(directory, {recursive: true, force: true});
+  }
+
+  // While the source still holds every zone, the new snapshot stands on its own.
+  assert.equal(keepZoneBound(earlier, {...fresh, results: {...fresh.results, zones: earlier.results.zones}}, zoneNames), undefined);
+  assert.throws(() => keepZoneBound(earlier, {...fresh, results: {...fresh.results, zones: [{name: 'alummahnow.org'}]}}, zoneNames), /some of the zones/);
+  assert.throws(() => keepZoneBound({...earlier, sourceAccount: target}, fresh, zoneNames), /another source account/);
 });
 
 test('config rewrite replaces every known source ID in tracked files and keeps formatting', () => {

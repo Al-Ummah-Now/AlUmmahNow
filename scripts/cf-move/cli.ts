@@ -35,7 +35,7 @@ import { disableScheduledWorkflows, flushCounters, restoreScheduledWorkflows, re
 import { internalKey, rebuildDerived, reportDlq, secretRotation } from './ops.ts';
 import { cleanupProxy, internalAccess, type InternalAccess } from './proxy.ts';
 import { assertDeployIsSource, ensureStateBucket, metaFile, pullState, pushState, resolveSource, sourcePath, stateClient, type SourceRecord } from './state.ts';
-import { privateSnapshot } from './snapshot.ts';
+import { keepZoneBound, privateSnapshot } from './snapshot.ts';
 import { dnsReviewReport } from './review.ts';
 import { recordFlip, retireClient } from './flip.ts';
 import { applyInterim, removeInterim, removeInterimBeforeDeploy, sourceResolver } from './interim.ts';
@@ -254,7 +254,11 @@ async function main() {
   if (step === 'inventory') {
     const i = inventory(root, env);
     const reader = new Cloudflare(source.id, resolved.token, fetch, undefined, true);
-    const dashboard = await discover(reader, i);
+    const fresh = await discover(reader, i);
+    const earlierPath = join(current, 'dashboard.private.json');
+    const merged = existsSync(earlierPath) ? keepZoneBound(readJson<Entry>(earlierPath).dashboard, fresh, i.zones) : undefined;
+    if (merged) log(`The zones have left the source account: DNS, rules and custom domains stay as the earlier ${env} snapshot recorded them.`);
+    const dashboard = merged ?? fresh;
     const summary = dashboardSummary(i, dashboard);
     const review = optionalReview(directory, root);
     const classified = classifyIssues(dashboard, review?.resolutions);
@@ -265,7 +269,7 @@ async function main() {
       }});
     writeText(join(out, env, 'checklist.md'), checklist(i, summary));
     const bound = new Set(environments.flatMap(selected => inventory(root, selected).workers.flatMap(worker => worker.storeSecrets)));
-    privateSnapshot(current, i, dashboard, bound);
+    privateSnapshot(current, i, dashboard, bound, Boolean(merged));
     log(`Wrote ${env} inventory. Discovery issues: ${dashboard.issues.length} (${classified.resolved.length} resolved, ` +
       `${classified.open.length} open, ${classified.blocking.length} blocking).`);
     for (const issue of classified.open) log(`  open: ${issue.label}`);
