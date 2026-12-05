@@ -30,7 +30,7 @@ import {
 } from './cutover.ts';
 import { assertBridgeDrained, bridgeRecords, cleanupProbe, closeBridge, openBridge, probeBridge } from './bridge.ts';
 import { readJson, writeText, writeJson } from './files.ts';
-import { rotatePlainSecrets, rotationCommand, rotationPlan } from './plain-secrets.ts';
+import { adoptedFromEnv, rotatePlainSecrets, rotationCommand, rotationPlan, writesActionsSecrets } from './plain-secrets.ts';
 import { disableScheduledWorkflows, flushCounters, restoreScheduledWorkflows, reviewedAuthRelease, setFreeze, verifyFreeze } from './controls.ts';
 import { internalKey, rebuildDerived, reportDlq, secretRotation } from './ops.ts';
 import { cleanupProxy, internalAccess, type InternalAccess } from './proxy.ts';
@@ -564,10 +564,12 @@ async function main() {
     'rotate-plain-secrets': async () => {
       const plans = entries.map(({inventory}, index) => rotationPlan(root, inventory, maps[index]));
       // Production updates no Actions secret (only QA and stage carry test secrets), so the workflow token is enough there.
-      const updatesActions = plans.some(plan => [...plan.fresh, ...plan.oauth].some(entry => entry.gh?.length));
+      // QA and stage need none either when the workflow hands the values CI holds (CF_MOVE_ADOPT_<NAME>, plain-secrets.ts).
+      const adopted = adoptedFromEnv();
+      const updatesActions = writesActionsSecrets(plans, adopted);
       const rotate = rotationCommand(root, target, targetToken,
         updatesActions ? required('CF_MOVE_GH_TOKEN') : process.env.CF_MOVE_GH_TOKEN || required('GH_TOKEN'));
-      for (const plan of plans) await rotatePlainSecrets(target, plan, rotate);
+      for (const plan of plans) await rotatePlainSecrets(target, plan, rotate, undefined, adopted);
     },
     // Release smoke and E2E need to make writes. Source stays frozen after
     // registrar activation; only the verified target copy is unlocked.

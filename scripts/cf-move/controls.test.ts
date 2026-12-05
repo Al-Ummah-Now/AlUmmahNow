@@ -255,6 +255,76 @@ test('plain secrets use fresh in-memory values, sync QA CI consumers, and delega
   assert.doesNotMatch(JSON.stringify(commands.map(command => command.args)), /fixture-fresh/);
 });
 
+test('plain secrets adopt the values CI holds: no GitHub write, the OAuth hash is set in the copied database', async () => {
+  const {rotatePlainSecrets, verifyClientSecret, writesActionsSecrets} = await import('./plain-secrets.ts');
+  const writes: Record<string, unknown>[] = [];
+  const queries: {sql: string; params: unknown[]}[] = [];
+  let stored: string | null = 'copied-hash';
+  const cf = new Cloudflare(account, 'fixture', async (input, options) => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith('/query')) {
+      const {sql, params} = JSON.parse(String(options?.body)) as {sql: string; params: unknown[]};
+      queries.push({sql, params});
+      if (sql.startsWith('UPDATE')) stored = String(params[0]);
+      const row = sql.includes('enabled') ? {id: 'oauth-id', enabled: 1, client_secret_hash: stored} : {client_secret_hash: stored};
+      return Response.json({success: true, result: [{success: true, results: sql.startsWith('UPDATE') ? [] : [row]}]});
+    }
+    if (options?.method === 'PUT') writes.push(JSON.parse(String(options.body)));
+    return Response.json({success: true, result: {}});
+  });
+  const promote = 'p'.repeat(64);
+  const admin = 'a'.repeat(43);
+  const plan = {
+    env: 'qa' as const, targetDb: 'd'.repeat(36),
+    fresh: [
+      {worker: 'auth-qa', name: 'SESSION_SECRET'},
+      {worker: 'auth-qa', name: 'TEST_PROMOTE_SECRET', gh: [
+        {repo: 'Al-Ummah-Now/AlUmmahNow', name: 'TEST_PROMOTE_SECRET_QA'},
+        {repo: 'Al-Ummah-Now/AlUmmahNowAuth', name: 'TEST_PROMOTE_SECRET_QA'},
+      ]},
+    ],
+    oauth: [{worker: 'admin-qa', name: 'ADMIN_CLIENT_SECRET', clientId: 'oauth-id', gh: [
+      {repo: 'Al-Ummah-Now/AlUmmahNowAuth', name: 'E2E_ADMIN_CLIENT_SECRET'},
+    ]}],
+  };
+  const adopted = {TEST_PROMOTE_SECRET_QA: promote, E2E_ADMIN_CLIENT_SECRET: admin};
+  assert.equal(writesActionsSecrets([plan], adopted), false);
+  assert.equal(writesActionsSecrets([plan], {TEST_PROMOTE_SECRET_QA: promote}), true);
+  await rotatePlainSecrets(cf, plan, () => assert.fail('no command: nothing is written to GitHub'), () => 'fixture-fresh', adopted);
+  assert.deepEqual(writes, [
+    {name: 'SESSION_SECRET', text: 'fixture-fresh', type: 'secret_text'},
+    {name: 'TEST_PROMOTE_SECRET', text: promote, type: 'secret_text'},
+    {name: 'ADMIN_CLIENT_SECRET', text: admin, type: 'secret_text'},
+  ]);
+  const update = queries.find(query => query.sql.startsWith('UPDATE'))!;
+  assert.ok(verifyClientSecret(admin, String(update.params[0])));
+  assert.equal(update.params[1], 'copied-hash');
+  assert.deepEqual(update.params.slice(-2), ['oauth-id', 'copied-hash']);
+  assert.doesNotMatch(JSON.stringify(queries), new RegExp(admin));
+});
+
+test('an adopted value must cover every GitHub mirror of its secret, and is checked before anything is written', async () => {
+  const {adoptedFromEnv, rotatePlainSecrets} = await import('./plain-secrets.ts');
+  const cf = new Cloudflare(account, 'fixture', async () => assert.fail('nothing is read or written'));
+  const plan = {env: 'stage' as const, targetDb: 'd'.repeat(36), oauth: [], fresh: [{worker: 'auth-stage', name: 'TEST_PROMOTE_SECRET', gh: [
+    {repo: 'Al-Ummah-Now/AlUmmahNow', name: 'TEST_PROMOTE_SECRET_STAGE'},
+    {repo: 'Al-Ummah-Now/AlUmmahNowAuth', name: 'TEST_PROMOTE_STAGE_OTHER'},
+  ]}]};
+  await assert.rejects(rotatePlainSecrets(cf, plan, () => assert.fail('unexpected command'), undefined,
+    {TEST_PROMOTE_SECRET_STAGE: 's'.repeat(64)}), /every GitHub mirror/);
+  assert.deepEqual(adoptedFromEnv({CF_MOVE_ADOPT_TEST_PROMOTE_SECRET_QA: 'q'.repeat(64), CF_MOVE_ADOPT_EMPTY: '', OTHER: 'x'}),
+    {TEST_PROMOTE_SECRET_QA: 'q'.repeat(64)});
+  assert.throws(() => adoptedFromEnv({CF_MOVE_ADOPT_TEST_PROMOTE_SECRET_QA: 'unset'}), /too short/);
+});
+
+test('the adopted OAuth hash has the format Auth verifies', async () => {
+  const {hashClientSecret, verifyClientSecret} = await import('./plain-secrets.ts');
+  const hash = hashClientSecret('secret-value', Buffer.alloc(16, 7));
+  assert.match(hash, /^\$pbkdf2-sha256\$100000\$[\w-]{22}\$[\w-]{43}$/);
+  assert.ok(verifyClientSecret('secret-value', hash));
+  assert.equal(verifyClientSecret('other', hash), false);
+});
+
 test('plain rotations fail before generation if a target Worker is missing', async () => {
   const {rotatePlainSecrets} = await import('./plain-secrets.ts');
   const cf = new Cloudflare(account, 'fixture', async () => new Response(null, {status: 404}));
