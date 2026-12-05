@@ -16,6 +16,11 @@ type Query = Record<string, string | number>;
  */
 const describedWrites = /\/(d1\/database|queues(\/[^/]+)?|r2\/buckets(\/[^/]+(\/(cors|lifecycle|lock))?)?|storage\/kv\/namespaces|challenges\/widgets|dns_records|pagerules|rulesets\/phases\/[^/]+\/entrypoint|zones)$/;
 function errorDetail(method: string, path: string, payload: Envelope<unknown> | null) {
+  // Access names its refusals (access.api.error.not_enabled, for an account without a Zero Trust organization).
+  // A failed Access read shows that identifier and nothing else of the message.
+  if (method === 'GET' && /\/access\/[a-z_]+$/.test(path)) {
+    return [...new Set((payload?.errors ?? []).flatMap(error => String(error.message ?? '').match(/access\.api\.error\.[a-z_]+/g) ?? []))].join(', ');
+  }
   if (method === 'GET' || !describedWrites.test(path)) return '';
   return (payload?.errors ?? []).map(error => String(error.message ?? '')).join('; ').replace(/[\r\n]+/g, ' ').slice(0, 200);
 }
