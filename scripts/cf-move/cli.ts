@@ -137,7 +137,7 @@ async function main() {
       env: {type: 'string'}, 'dry-run': {type: 'boolean'}, confirm: {type: 'string'}, help: {type: 'boolean'},
       'repos-dir': {type: 'string'}, 'state-dir': {type: 'string'}, 'out-dir': {type: 'string'}, maps: {type: 'string'},
       final: {type: 'boolean'}, rclone: {type: 'boolean'}, step: {type: 'string'}, interim: {type: 'string'},
-      phase: {type: 'string'},
+      phase: {type: 'string'}, 'defer-buckets': {type: 'string'},
     },
   });
   if (values.help) {
@@ -418,8 +418,14 @@ async function main() {
       const state = readJson<{env: string; sourceAccount: string}>(join(current, 'frozen.json'));
       if (state.sourceAccount !== source.id || state.env !== env) throw new Error('Final copy requires a matching source freeze');
     }
+    // A final pass repairs and prunes the target from the source. Once the target takes writes that would undo them.
+    const live = join(current, 'go-live.json');
+    if (values.final && existsSync(live) && readJson<{phase: string}[]>(live).some(row => row.phase === 'enable-target-writes')) {
+      throw new Error('The target of ' + env + ' already takes writes: a final copy would overwrite and delete what it wrote. Copy deferred buckets with the side job instead.');
+    }
+    const defer = (values['defer-buckets'] ?? '').split(',').map(name => name.trim()).filter(Boolean);
     const report = await dataCopy(source, target, tokens, entries[0].inventory, maps[0], join(current, values.final ? 'final' : 'initial'),
-      {final: Boolean(values.final), fallback: Boolean(values.rclone), run: runId(), probe: values.final ? undefined : rcloneProbe});
+      {final: Boolean(values.final), fallback: Boolean(values.rclone), run: runId(), probe: values.final ? undefined : rcloneProbe, defer});
     writeJson(join(out, env, 'data-copy.json'), report);
     // Before any target Worker runs: the unfinished admin jobs that get one delivery when the target resumes.
     if (values.final) await captureUnfinishedJobs(target, entries[0].inventory, maps[0], join(current, 'final'), log);
