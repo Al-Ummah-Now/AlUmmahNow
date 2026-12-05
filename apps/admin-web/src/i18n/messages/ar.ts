@@ -5299,10 +5299,11 @@ const ar: Messages = {
       jumpsOpen: 'قفزات الإنفاق: {count}',
     },
     cloudflare: {
+      billingAnalytics: 'تقدير Workers من تحليلات Cloudflare، ويشمل الطلبات غير المنسوبة. كميات الفوترة وتكاليف الاستخدام غير متاحة.',
       projectTitle: 'تفاصيل الأمة الآن للشهر الميلادي',
       billingShare: 'استُخدم {share} من الحصة، والتكلفة المتوقعة للدورة {cost}',
       billingTitle: 'فوترة حساب Cloudflare',
-      billingPeriod: 'دورة الفوترة من {start} إلى ما قبل {end}',
+      billingPeriod: 'دورة الفوترة من {start} إلى {end}',
       billingBillable: 'الاستخدام الخاضع للفوترة',
       billingCost: 'تكلفة الاستخدام',
       billingIncluded: '{value} مشمول',
@@ -5527,6 +5528,9 @@ const ar: Messages = {
       gauge: { title: 'سعة قواعد البيانات', worst: 'الأكثر امتلاءً: {name} بنسبة {share}', soonest: 'الأقرب إلى {pct}: {name} خلال {days} يومًا', none: 'كل قواعد البيانات ضمن حدودها بفارق كبير.', open: 'التفاصيل في العمليات › D1' },
     },
     thresholds: {
+      billingCycleStartDay: 'يوم بداية دورة فوترة Cloudflare',
+      billingCycleStartDayHelp: 'يُستخدم عند تعذّر الحصول على بيانات فوترة Cloudflare. أدخل يومًا من الشهر.',
+      billingCycleWholeDay: 'أدخل يومًا من الشهر برقم صحيح.',
       title: 'إعدادات التنبيه',
       note: 'تسري على الجميع: متى تُفتح تنبيهات الميزانية والقفزات ومتى يُرسل الملخّص الأسبوعي. لا يغيّرها إلا المشرفون العامّون.',
       budgetTitle: 'الميزانية',

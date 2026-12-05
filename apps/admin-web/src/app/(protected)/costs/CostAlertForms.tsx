@@ -196,6 +196,7 @@ export function CostThresholds({ settings }: { settings: CostAlertSettings }) {
           <p aria-hidden="true" className={groupTitle}>{t('costs.thresholds.budgetTitle')}</p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <ThresholdField ids={ids} field="budgetUsd" label={t('costs.thresholds.budgetUsd')} help={t('costs.thresholds.budgetUsdHelp')} placeholder={t('costs.budget.notSet')} value={form.budgetUsd} error={err('budgetUsd')} onChange={(v) => set('budgetUsd', v)} step="1" />
+            <ThresholdField ids={ids} field="billingCycleStartDay" label={t('costs.thresholds.billingCycleStartDay')} help={t('costs.thresholds.billingCycleStartDayHelp')} value={form.billingCycleStartDay} error={err('billingCycleStartDay')} onChange={(v) => set('billingCycleStartDay', v)} step="1" />
             <ThresholdField ids={ids} field="budgetLevels" label={t('costs.thresholds.budgetLevels')} help={t('costs.thresholds.budgetLevelsHelp')} value={form.budgetLevels} error={err('budgetLevels')} onChange={(v) => set('budgetLevels', v)} step="1" list />
           </div>
           <label className="flex items-start gap-3 text-sm text-fg">

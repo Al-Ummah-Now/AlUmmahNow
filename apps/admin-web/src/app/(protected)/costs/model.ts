@@ -4,7 +4,7 @@
  * alert settings form with the same limits as admin-api (shared-types mergeCostAlertSettings).
  * Pure: server and client safe.
  */
-import { CF_METERS, COST_ALERT_KINDS, COST_ALERT_RANGES, dateTimeFormat, parseDigits, RESEND_PLANS, type CfMeterKey, type CostAlertKind, type CostAlertSettings, type CostCredentialView, type CostProvider, type ResendPlan } from '@al-ummah/shared-types';
+import { CF_METERS, COST_ALERT_DEFAULTS, COST_ALERT_KINDS, COST_ALERT_RANGES, dateTimeFormat, parseDigits, RESEND_PLANS, type CfMeterKey, type CostAlertKind, type CostAlertSettings, type CostCredentialView, type CostProvider, type ResendPlan } from '@al-ummah/shared-types';
 import type { MessageKey, TranslateParams } from '@/i18n/translate';
 import type { CapacityRule, CostCollectorState, CostProductLine } from '@/lib/api/costs-types';
 
@@ -160,6 +160,7 @@ export function toggleKind(kinds: readonly CostAlertKind[], kind: CostAlertKind,
 // ---------------------------------------------------------------------------------------------
 
 export interface SettingsForm {
+  billingCycleStartDay: string;
   budgetUsd: string;
   /** Percentages, comma separated: "50, 80, 100". */
   budgetLevels: string;
@@ -173,10 +174,11 @@ export interface SettingsForm {
   resendPlan: ResendPlan;
 }
 
-export type SettingsField = 'budgetUsd' | 'budgetLevels' | 'spikeFactor' | 'spikeMinUsd' | 'spikeTotalMinUsd';
+export type SettingsField = 'billingCycleStartDay' | 'budgetUsd' | 'budgetLevels' | 'spikeFactor' | 'spikeMinUsd' | 'spikeTotalMinUsd';
 
 /** The limits mergeCostAlertSettings applies (budget levels in percent here). */
 export const SETTINGS_LIMITS = {
+  billingCycleStartDay: COST_ALERT_RANGES.billingCycleStartDay,
   budgetUsd: COST_ALERT_RANGES.budgetUsd,
   spikeFactor: COST_ALERT_RANGES.spikeFactor,
   spikeMinUsd: COST_ALERT_RANGES.spikeMinUsd,
@@ -189,6 +191,7 @@ const trimNumber = (v: number) => String(Math.round(v * 100) / 100);
 
 export function settingsToForm(s: CostAlertSettings): SettingsForm {
   return {
+    billingCycleStartDay: trimNumber(s.billingCycleStartDay ?? COST_ALERT_DEFAULTS.billingCycleStartDay),
     budgetUsd: s.budgetUsd === null ? '' : trimNumber(s.budgetUsd),
     budgetLevels: s.budgetLevels.map((l) => trimNumber(l * 100)).join(', '),
     projectedAlert: s.projectedAlert,
@@ -236,6 +239,8 @@ export function validateSettingsForm(form: SettingsForm): { errors: Partial<Reco
     if (n === null || n < min || n > max) errors[field] = { key: 'costs.thresholds.errors.range', params: { min, max } };
     return n ?? 0;
   };
+  const billingCycleStartDay = num('billingCycleStartDay');
+  if (!Number.isInteger(billingCycleStartDay)) errors.billingCycleStartDay = { key: 'costs.thresholds.billingCycleWholeDay' };
   const budgetUsd = form.budgetUsd.trim() === '' ? null : num('budgetUsd');
   const spikeFactor = num('spikeFactor');
   const spikeMinUsd = num('spikeMinUsd');
@@ -250,6 +255,7 @@ export function validateSettingsForm(form: SettingsForm): { errors: Partial<Reco
   return {
     errors,
     value: {
+      billingCycleStartDay,
       budgetUsd,
       budgetLevels: shares,
       projectedAlert: form.projectedAlert,
