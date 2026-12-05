@@ -654,27 +654,40 @@ export class Transcoder extends Container<Env> {
 		return result;
 	}
 
-	private studioRenderStep?: Promise<'running' | 'ready' | 'failed'>;
-
-	/** One container per Studio render run. Coalesce duplicate queue deliveries. */
-	async renderStudioExport(job: StudioRenderJob): Promise<'running' | 'ready' | 'failed'> {
-		this.studioRenderStep ??= this.pollStudioExport(job).finally(() => { this.studioRenderStep = undefined; });
-		return this.studioRenderStep;
-	}
-
+	// A cancelled RPC can leave a marker behind, so each operation has an expiry.
+	private studioRenderUntil = 0;
+	private studioCancelUntil = 0;
 	private studioExportCancelled = false;
-	private studioCancelStep?: Promise<void>;
+	private studioExportDestroyed = false;
+
+	/** One container per Studio render run. Duplicate queue deliveries try again on their next poll. */
+	async renderStudioExport(job: StudioRenderJob): Promise<'running' | 'ready' | 'failed'> {
+		if (this.studioExportCancelled) return 'ready';
+		const now = Date.now();
+		if (this.studioRenderUntil > now) return 'running';
+		const until = now + 60_000;
+		this.studioRenderUntil = until;
+		try {
+			return await this.pollStudioExport(job);
+		} finally {
+			if (this.studioRenderUntil === until) this.studioRenderUntil = 0;
+		}
+	}
 
 	async cancelStudioExport() {
 		this.studioExportCancelled = true;
-		this.studioCancelStep ??= (async () => {
-			await this.studioRenderStep?.catch(() => undefined);
+		while (Math.max(this.studioRenderUntil, this.studioCancelUntil) > Date.now()) {
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+		if (this.studioExportDestroyed) return;
+		const until = Date.now() + 60_000;
+		this.studioCancelUntil = until;
+		try {
 			await this.destroy();
-		})().catch((error) => {
-			this.studioCancelStep = undefined;
-			throw error;
-		});
-		await this.studioCancelStep;
+			this.studioExportDestroyed = true;
+		} finally {
+			if (this.studioCancelUntil === until) this.studioCancelUntil = 0;
+		}
 	}
 
 	private async pollStudioExport({ videoId, exportId, runId }: StudioRenderJob): Promise<'running' | 'ready' | 'failed'> {
@@ -684,8 +697,9 @@ export class Transcoder extends Container<Env> {
 		const object = await this.env.MEDIA_PRIVATE.get(studioExportSpecKey(videoId, exportId));
 		if (!object) return 'failed';
 		const spec = studioExportSpecSchema.parse(await object.json());
-		if (spec.runId !== runId) return 'ready';
+		if (spec.runId !== runId || this.studioExportCancelled) return 'ready';
 		await this.startAndWaitForPorts();
+		if (this.studioExportCancelled) return 'ready';
 		const status = await this.containerFetch('http://container/studio-export');
 		if (!status.ok) throw new Error('Could not read the Studio render state');
 		const state = await status.json() as { status: string };
@@ -717,7 +731,9 @@ export class Transcoder extends Container<Env> {
 		});
 
 		// Durable storage survives a container stop and queue resends. Polling a live render spends no start.
+		if (this.studioExportCancelled) return 'ready';
 		await this.ctx.storage.put(counterKey, starts + 1);
+		if (this.studioExportCancelled) return 'ready';
 		const res = await this.containerFetch('http://container/studio-export', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },

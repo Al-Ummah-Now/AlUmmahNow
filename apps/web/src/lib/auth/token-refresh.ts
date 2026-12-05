@@ -204,7 +204,9 @@ export function mergeSessionTokens(latest: SessionData | null | undefined, mine:
 // ---------------------------------------------------------------------------
 
 const rotations = new Map<string, { userId: string; tokens: RotatedTokens; at: number }>();
-const inflight = new Map<string, Promise<RefreshOutcome>>();
+const inflight = new Map<string, { until: number; outcome?: RefreshOutcome }>();
+const ROTATION_LEASE_MS = 10_000;
+const ROTATION_WAIT_MS = 1_000;
 
 function rotationKey(userId: string, refreshToken: string): string {
   return `${userId}\u0000${refreshToken}`;
@@ -326,30 +328,32 @@ export async function requestTokenRefresh(refreshToken: string, options: Refresh
   };
 }
 
-/**
- * Spend `refreshToken` at most once per isolate: concurrent callers share one
- * request, and a token this isolate rotated recently resolves to its successor
- * without asking the issuer again.
- */
-export function refreshTokensOnce(userId: string, refreshToken: string, options: RefreshOptions = {}): Promise<RefreshOutcome> {
+/** Concurrent callers reuse a settled rotation or retry after a bounded wait. */
+export async function refreshTokensOnce(userId: string, refreshToken: string, options: RefreshOptions = {}): Promise<RefreshOutcome> {
   const now = options.now ?? Date.now;
   const known = latestRotation(userId, refreshToken, now());
-  if (known) return Promise.resolve({ ok: true, tokens: known });
+  if (known) return { ok: true, tokens: known };
 
   const key = rotationKey(userId, refreshToken);
   const running = inflight.get(key);
-  if (running) return running;
+  if (running && running.until > Date.now()) {
+    const deadline = Math.min(running.until, Date.now() + ROTATION_WAIT_MS);
+    while (!running.outcome && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return running.outcome ?? { ok: false, definitive: false, reason: 'refresh_in_progress' };
+  }
 
-  const request = requestTokenRefresh(refreshToken, options)
-    .then((outcome) => {
-      if (outcome.ok) rememberRotation(userId, refreshToken, outcome.tokens, now());
-      return outcome;
-    })
-    .finally(() => {
-      inflight.delete(key);
-    });
-  inflight.set(key, request);
-  return request;
+  const lease: { until: number; outcome?: RefreshOutcome } = { until: Date.now() + ROTATION_LEASE_MS };
+  inflight.set(key, lease);
+  try {
+    const outcome = await requestTokenRefresh(refreshToken, options);
+    if (outcome.ok) rememberRotation(userId, refreshToken, outcome.tokens, now());
+    lease.outcome = outcome;
+    return outcome;
+  } finally {
+    if (inflight.get(key) === lease) inflight.delete(key);
+  }
 }
 
 export type AccountRefreshResult =

@@ -77,7 +77,7 @@ export class WebSocketDurableObject extends DurableObject {
   private postViewCounter?: PostViewCounter;
   private ticketStore?: TicketStore;
   /** Directory joins in flight, shared by sockets subscribing to the same channel meanwhile. */
-  private joining: Map<string, Promise<boolean>> = new Map();
+  private joining = new Map<string, number>();
   /** Bumped on every failed join, so a readiness probe running meanwhile does not vouch for it. */
   private joinFailures = 0;
 
@@ -843,24 +843,21 @@ export class WebSocketDurableObject extends DurableObject {
   }
 
   /**
-   * Adds this shard to the channel's directory. Sockets subscribing while a
-   * join is in flight wait for the same one. The subscription stands even if
-   * the join fails: the shard then stops vouching for the directories, so
-   * broadcasts reach every shard until the next readiness probe has joined
-   * all its channels again.
+   * Adds this shard to the channel's directory. Joining is idempotent, so
+   * overlapping subscribers can each join in their own event. A failed join
+   * clears readiness so broadcasts fall back to every shard.
    */
   private async joinTopic(channel: string, shard: string | undefined): Promise<void> {
     const env = this.env as SocketEnv;
     if (!env.WEBSOCKET_DO) return; // no router (a lone object)
-    let join = this.joining.get(channel);
-    if (!join) {
-      join = shard ? this.postJoin(channel, shard) : Promise.resolve(false);
-      this.joining.set(channel, join);
-      void join.finally(() => {
-        if (this.joining.get(channel) === join) this.joining.delete(channel);
-      });
+    this.joining.set(channel, (this.joining.get(channel) ?? 0) + 1);
+    try {
+      if (shard && await this.postJoin(channel, shard)) return;
+    } finally {
+      const remaining = (this.joining.get(channel) ?? 1) - 1;
+      if (remaining) this.joining.set(channel, remaining);
+      else this.joining.delete(channel);
     }
-    if (await join) return;
     this.joinFailures++;
     try {
       await this.ctx.storage.delete(TOPICS_JOINED_KEY);

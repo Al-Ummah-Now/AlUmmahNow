@@ -120,14 +120,15 @@ export interface SessionState {
 const CLOSED: SessionState = { access: 'none', reviewIds: [] };
 type Entry = { at: number; state: SessionState };
 const entries = new Map<string, Entry>();
-const reading = new Map<string, Promise<SessionState>>();
+const readingUntil = new Map<string, number>();
+const READ_LEASE_MS = 200;
 /** A session's stream never changes. */
 const streamOf = new Map<string, string>();
 
 /** For tests: every isolate starts empty. */
 export function forgetLiveAccess(): void {
 	entries.clear();
-	reading.clear();
+	readingUntil.clear();
 	streamOf.clear();
 }
 
@@ -148,21 +149,29 @@ async function readState(env: LiveEnv, sessionId: string): Promise<SessionState>
 
 /** The session's state now. Throws when it cannot be read and nothing recent is known: the edge then refuses. */
 export async function sessionState(env: LiveEnv, sessionId: string, now = Date.now()): Promise<SessionState> {
-	const known = entries.get(sessionId);
+	let known = entries.get(sessionId);
 	if (known && now - known.at < ACCESS_TTL_MS) return known.state;
-	let pending = reading.get(sessionId);
-	if (!pending) {
-		pending = readState(env, sessionId).finally(() => reading.delete(sessionId));
-		reading.set(sessionId, pending);
+	// Concurrent HLS segment requests can reuse the settled state after a short
+	// wait. If the owner disappears, the next request can take over.
+	while ((readingUntil.get(sessionId) ?? 0) > performance.now()) {
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		known = entries.get(sessionId);
+		if (known && now - known.at < ACCESS_TTL_MS) return known.state;
 	}
+	const until = performance.now() + READ_LEASE_MS;
+	readingUntil.set(sessionId, until);
 	try {
-		const state = await pending;
-		if (entries.size > 1000) entries.delete(entries.keys().next().value!);
-		entries.set(sessionId, { at: now, state });
+		const state = await readState(env, sessionId);
+		if (readingUntil.get(sessionId) === until) {
+			if (entries.size > 1000) entries.delete(entries.keys().next().value!);
+			entries.set(sessionId, { at: now, state });
+		}
 		return state;
 	} catch (error) {
 		if (known && now - known.at < ACCESS_STALE_MS) return known.state;
 		throw error;
+	} finally {
+		if (readingUntil.get(sessionId) === until) readingUntil.delete(sessionId);
 	}
 }
 

@@ -20,7 +20,7 @@ interface Keys {
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 const unb64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
-const cache = new Map<string, Promise<Keys>>();
+const cache = new Map<string, Keys>();
 
 export async function parseSocialKeys(secret: string | null | undefined): Promise<Keys> {
 	const byVersion = new Map<number, CryptoKey>();
@@ -44,8 +44,7 @@ async function keys(env: SocialCryptoEnv): Promise<Keys> {
 	const secret = env.SOCIAL_TOKEN_KEK ? await getSecret(env.SOCIAL_TOKEN_KEK, 'SOCIAL_TOKEN_KEK') : '';
 	let k = cache.get(secret);
 	if (!k) {
-		k = parseSocialKeys(secret);
-		k.catch(() => cache.delete(secret));
+		k = await parseSocialKeys(secret);
 		cache.set(secret, k);
 	}
 	return k;

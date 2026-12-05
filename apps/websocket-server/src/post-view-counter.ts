@@ -80,7 +80,6 @@ const UPSERT = `INSERT INTO analytics_daily (entity_type, entity_id, day, metric
 
 export class PostViewCounter {
 	private state: PostViewCounterState | null | undefined;
-	private loading?: Promise<void>;
 
 	constructor(
 		private readonly storage: PostCounterStorage,
@@ -92,13 +91,11 @@ export class PostViewCounter {
 		return this.opts.now ? this.opts.now() : Date.now();
 	}
 
-	/** Loads the state once, however many requests arrive while it loads (they must share one state object). */
+	/** Concurrent loads adopt the first settled state so increments share one object. */
 	private async load(): Promise<PostViewCounterState | null> {
 		if (this.state === undefined) {
-			this.loading ??= this.storage.get<PostViewCounterState>(POST_STATE_KEY).then((stored) => {
-				if (this.state === undefined) this.state = stored ?? null;
-			});
-			await this.loading;
+			const stored = await this.storage.get<PostViewCounterState>(POST_STATE_KEY);
+			if (this.state === undefined) this.state = stored ?? null;
 		}
 		return this.state ?? null;
 	}

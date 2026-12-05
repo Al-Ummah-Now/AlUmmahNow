@@ -136,7 +136,7 @@ export async function readAllShards<T>(
 
 const READY_TTL_MS = 30_000;
 const NOT_READY_TTL_MS = 10_000;
-const readiness = new WeakMap<ShardNamespace, { shards: number; ready: boolean; until: number; probe?: Promise<boolean> }>();
+const readiness = new WeakMap<ShardNamespace, { shards: number; ready: boolean; until: number }>();
 
 /**
  * True when every shard says all its channels are in the directories, so a
@@ -154,19 +154,22 @@ export async function topicRoutingReady(
 	if (!ns || typeof ns !== 'object') return false;
 	const shards = socketShardCount(env);
 	const cached = readiness.get(ns);
-	if (cached && cached.shards === shards) {
-		if (now < cached.until) return cached.ready;
-		if (cached.probe) return cached.probe;
+	if (cached && cached.shards === shards && now < cached.until) return cached.ready;
+	// While another request probes, use the every-shard fallback. The marker
+	// expires even if that request ends before its probe settles.
+	const probe = { shards, ready: false, until: now + NOT_READY_TTL_MS };
+	readiness.set(ns, probe);
+	let ready = false;
+	try {
+		const { bodies, failed } = await readAllShards<{ ready?: boolean }>(ns, env, '/topic/ready');
+		ready = failed === 0 && bodies.length === shards && bodies.every((body) => body.ready === true);
+	} catch {
+		// A failed probe leaves every-shard routing enabled.
 	}
-	const probe = readAllShards<{ ready?: boolean }>(ns, env, '/topic/ready')
-		.then(({ bodies, failed }) => failed === 0 && bodies.length === shards && bodies.every((b) => b.ready === true))
-		.catch(() => false)
-		.then((ready) => {
-			readiness.set(ns, { shards, ready, until: Date.now() + (ready ? READY_TTL_MS : NOT_READY_TTL_MS) });
-			return ready;
-		});
-	readiness.set(ns, { shards, ready: cached?.ready ?? false, until: 0, probe });
-	return probe;
+	if (readiness.get(ns) === probe) {
+		readiness.set(ns, { shards, ready, until: Date.now() + (ready ? READY_TTL_MS : NOT_READY_TTL_MS) });
+	}
+	return ready;
 }
 
 /**

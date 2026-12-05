@@ -165,6 +165,21 @@ describe('lake events', () => {
 });
 
 describe('daily viewer keys', () => {
+	it('loads a key independently of another request whose R2 read fails', async () => {
+		const bucket = new MemoryLakeBucket();
+		const get = bucket.get.bind(bucket);
+		let fail!: (error: Error) => void;
+		const pending = new Promise<never>((_, reject) => { fail = reject; });
+		bucket.get = jest.fn().mockReturnValueOnce(pending).mockImplementation(get);
+		clearViewerKeyCache();
+		const first = hashViewer(bucket, 'u:1', '2026-12-03', NOW);
+		const failure = expect(first).rejects.toThrow('request that has since ended');
+		const second = hashViewer(bucket, 'u:1', '2026-12-03', NOW);
+		fail(new Error('This promise was created by a request that has since ended, so it can never settle.'));
+		await failure;
+		expect(await second).toMatch(/^[0-9a-f]{32}$/);
+	});
+
 	it('gives a viewer one hash per day, the same in every isolate, and another the next day', async () => {
 		const bucket = new MemoryLakeBucket();
 		const a = await hashViewer(bucket, 'u:1', '2026-12-03', NOW);

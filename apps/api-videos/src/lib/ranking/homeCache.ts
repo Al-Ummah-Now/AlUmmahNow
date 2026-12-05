@@ -121,16 +121,26 @@ export interface HomeCacheEnv {
 }
 
 let snapshotMemByBucket = new WeakMap<object, { snapshot: HomeSnapshot; readAt: number }>();
-const inFlightSnapshotReads = new Map<string, Promise<HomeSnapshot | null>>();
-const inFlightSnapshotBuilds = new Map<string, Promise<BuildResult>>();
-const inFlightRequestBuilds = new Map<string, Promise<BuildResponseResult>>();
+// A cancelled request may never run its finally block.
+const BUILD_LEASE_MS = 15_000;
+const buildingByOrigin = new Map<string, { until: number }>();
 const d1BackoffByOrigin = new Map<string, number>();
+
+function claimHomeBuild(requestUrl: string): (() => void) | null {
+	const origin = originOfUrl(requestUrl);
+	const now = Date.now();
+	const active = buildingByOrigin.get(origin);
+	if (active && active.until > now) return null;
+	const lease = { until: now + BUILD_LEASE_MS };
+	buildingByOrigin.set(origin, lease);
+	return () => {
+		if (buildingByOrigin.get(origin) === lease) buildingByOrigin.delete(origin);
+	};
+}
 
 export function resetHomeCacheForTests(): void {
 	snapshotMemByBucket = new WeakMap<object, { snapshot: HomeSnapshot; readAt: number }>();
-	inFlightSnapshotReads.clear();
-	inFlightSnapshotBuilds.clear();
-	inFlightRequestBuilds.clear();
+	buildingByOrigin.clear();
 	d1BackoffByOrigin.clear();
 }
 
@@ -627,66 +637,60 @@ export async function buildAndStoreHomeSnapshot(env: HomeCacheEnv, now = Date.no
 async function readSharedSnapshot(bucket: R2Bucket, now = Date.now()): Promise<HomeSnapshot | null> {
 	const mem = snapshotMemByBucket.get(bucket);
 	if (mem && now - mem.readAt < HOME_MEMORY_TTL_MS) return mem.snapshot;
-	const inflightKey = 'snapshot-read';
-	const existing = inFlightSnapshotReads.get(inflightKey);
-	if (existing) return existing;
-	const work = (async () => {
-		try {
-			const obj = await bucket.get(HOME_SNAPSHOT_KEY);
-			if (!obj) return null;
-			const parsed = JSON.parse(await obj.text()) as HomeSnapshot;
-			if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.rails) || !Array.isArray(parsed.order)) return null;
-			snapshotMemByBucket.set(bucket, { snapshot: parsed, readAt: Date.now() });
-			return parsed;
-		} catch (error) {
-			logger.warn('[Discovery] Failed to read home snapshot from R2', { error: error instanceof Error ? error.message : String(error) });
-			return null;
-		} finally {
-			inFlightSnapshotReads.delete(inflightKey);
+	try {
+		const obj = await bucket.get(HOME_SNAPSHOT_KEY);
+		if (!obj) {
+			const latest = snapshotMemByBucket.get(bucket);
+			return latest && latest !== mem ? latest.snapshot : null;
 		}
-	})();
-	inFlightSnapshotReads.set(inflightKey, work);
-	return work;
+		const parsed = JSON.parse(await obj.text()) as HomeSnapshot;
+		if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.rails) || !Array.isArray(parsed.order)) return null;
+		const latest = snapshotMemByBucket.get(bucket);
+		if (latest && latest !== mem && latest.snapshot.generatedAt > parsed.generatedAt) return latest.snapshot;
+		snapshotMemByBucket.set(bucket, { snapshot: parsed, readAt: Date.now() });
+		return parsed;
+	} catch (error) {
+		logger.warn('[Discovery] Failed to read home snapshot from R2', { error: error instanceof Error ? error.message : String(error) });
+		return null;
+	}
 }
 
-async function coalescedSnapshotBuild(env: HomeCacheEnv, requestUrl: string, waitUntil: WaitUntil): Promise<BuildResult> {
-	const key = originOfUrl(requestUrl);
-	const existing = inFlightSnapshotBuilds.get(key);
-	if (existing) return existing;
-	const work = (async (): Promise<BuildResult> => {
-		try {
-			const built = await readHomeRailsFromD1(env, {
-				scopes: ['', 'lang:en', 'lang:ar'],
-				readLimit: SNAPSHOT_READ_LIMIT,
-			});
-			if (built.d1Failed) {
-				tripD1Backoff(requestUrl, waitUntil);
-				return built;
-			}
-			// A build with nothing to persist (all video reads failing, everything hidden) also backs off,
-			// so requests never rebuild from D1 one after another
-			if (!built.snapshot || !hasPersistableRails(built.snapshot)) tripD1Backoff(requestUrl, waitUntil);
-			if (built.snapshot && hasPersistableRails(built.snapshot) && env.global_settings) {
-				const putPromise = env.global_settings
-					.put(HOME_SNAPSHOT_KEY, JSON.stringify(built.snapshot), {
-						httpMetadata: { contentType: 'application/json' },
-					})
-					.then(() => {
-						if (env.global_settings) snapshotMemByBucket.set(env.global_settings, { snapshot: built.snapshot!, readAt: Date.now() });
-					})
-					.catch((error) => {
-						logger.warn('[Discovery] Failed to write home snapshot', { error: error instanceof Error ? error.message : String(error) });
-					});
-				if (waitUntil) waitUntil(putPromise);
-				else await putPromise;
-			}
+async function trySnapshotBuild(env: HomeCacheEnv, requestUrl: string, waitUntil: WaitUntil): Promise<BuildResult | null> {
+	const release = claimHomeBuild(requestUrl);
+	if (!release) return null;
+	let writingInBackground = false;
+	try {
+		const built = await readHomeRailsFromD1(env, {
+			scopes: ['', 'lang:en', 'lang:ar'],
+			readLimit: SNAPSHOT_READ_LIMIT,
+		});
+		if (built.d1Failed) {
+			tripD1Backoff(requestUrl, waitUntil);
 			return built;
-		} finally {
-			inFlightSnapshotBuilds.delete(key);
 		}
-	})();
-	inFlightSnapshotBuilds.set(key, work);
-	return work;
+		// A build with nothing to persist (all video reads failing, everything hidden) also backs off,
+		// so requests never rebuild from D1 one after another
+		if (!built.snapshot || !hasPersistableRails(built.snapshot)) tripD1Backoff(requestUrl, waitUntil);
+		if (built.snapshot && hasPersistableRails(built.snapshot) && env.global_settings) {
+			const putPromise = env.global_settings
+				.put(HOME_SNAPSHOT_KEY, JSON.stringify(built.snapshot), {
+					httpMetadata: { contentType: 'application/json' },
+				})
+				.then(() => {
+					if (env.global_settings) snapshotMemByBucket.set(env.global_settings, { snapshot: built.snapshot!, readAt: Date.now() });
+				})
+				.catch((error) => {
+					logger.warn('[Discovery] Failed to write home snapshot', { error: error instanceof Error ? error.message : String(error) });
+				});
+			if (waitUntil) {
+				waitUntil(putPromise.finally(release));
+				writingInBackground = true;
+			} else await putPromise;
+		}
+		return built;
+	} finally {
+		if (!writingInBackground) release();
+	}
 }
 
 function createCachedVideoReader(requestUrl: string, bucket: R2Bucket, waitUntil: WaitUntil, onR2Failure: () => void) {
@@ -888,6 +892,7 @@ async function respondD1Failure(
 	waitUntil: WaitUntil,
 	r2Failed: boolean,
 	now: number,
+	cacheStale = true,
 ): Promise<{ body: HomeApiResponse; cacheControl: string; d1Failed: boolean; r2Failed: boolean }> {
 	if (partialBody && partialBody.data.rails.length > 0) {
 		return { body: partialBody, cacheControl: 'no-store', d1Failed: true, r2Failed };
@@ -896,12 +901,12 @@ async function respondD1Failure(
 	if (stale && stale.data.rails.length > 0) {
 		const revalidated = await revalidateStaleBody(env, stale, requestUrl, waitUntil);
 		if (revalidated.body.data.rails.length > 0) {
-			if (revalidated.clean) {
+			if (revalidated.clean && cacheStale) {
 				writeHomeEdgeCache(cacheUrl, revalidated.body, D1_FAILURE_BACKOFF_SECONDS, waitUntil, now);
 			}
 			return {
 				body: revalidated.body,
-				cacheControl: revalidated.clean ? `public, max-age=${D1_FAILURE_BACKOFF_SECONDS}` : 'no-store',
+				cacheControl: revalidated.clean && cacheStale ? `public, max-age=${D1_FAILURE_BACKOFF_SECONDS}` : 'no-store',
 				d1Failed: true,
 				r2Failed: r2Failed || revalidated.r2Failed,
 			};
@@ -984,7 +989,7 @@ export async function serveDiscoveryHome(
 				const { body, r2Failed } = await revalidateSnapshotForRequest(env, snapshot, language, limit, requestUrl, waitUntil);
 				const isStale = age >= HOME_SNAPSHOT_TTL_MS;
 				if (isStale && !(await checkD1Backoff(requestUrl, now))) {
-					const refresh = coalescedSnapshotBuild(env, requestUrl, waitUntil).catch((error) => {
+					const refresh = trySnapshotBuild(env, requestUrl, waitUntil).catch((error) => {
 						logger.warn('[Discovery] Background snapshot refresh failed', { error: error instanceof Error ? error.message : String(error) });
 					});
 					if (waitUntil) waitUntil(refresh);
@@ -1005,8 +1010,8 @@ export async function serveDiscoveryHome(
 			// Snapshot exceeded HOME_SNAPSHOT_MAX_AGE_MS: attempt a D1 rebuild if backoff is inactive,
 			// otherwise (or if D1 rebuild fails) serve the snapshot revalidated through R2 with no-store.
 			if (!(await checkD1Backoff(requestUrl, now))) {
-				const built = await coalescedSnapshotBuild(env, requestUrl, waitUntil);
-				if (!built.d1Failed && built.snapshot) {
+				const built = await trySnapshotBuild(env, requestUrl, waitUntil);
+				if (built && !built.d1Failed && built.snapshot) {
 					const body = materializeHomeResponse(built.snapshot, language, limit);
 					if (body.data.rails.length > 0 && !built.r2Failed) {
 						writeHomeEdgeCache(cacheUrl, body, HOME_TTL, waitUntil, now);
@@ -1023,8 +1028,8 @@ export async function serveDiscoveryHome(
 				return {
 					body,
 					cacheControl: 'no-store',
-					d1Failed: built.d1Failed,
-					r2Failed: built.r2Failed || r2Failed,
+					d1Failed: built?.d1Failed ?? false,
+					r2Failed: (built?.r2Failed ?? false) || r2Failed,
 				};
 			}
 
@@ -1038,9 +1043,10 @@ export async function serveDiscoveryHome(
 		return respondD1Failure(env, requestUrl, cacheUrl, staleUrl, null, waitUntil, false, now);
 	}
 
-	// L3: Cold build from D1 (coalesced per isolate)
+	// L3: Cold build from D1 (one admitted per origin in this isolate)
 	if (env.global_settings) {
-		const built = await coalescedSnapshotBuild(env, requestUrl, waitUntil);
+		const built = await trySnapshotBuild(env, requestUrl, waitUntil);
+		if (!built) return respondD1Failure(env, requestUrl, cacheUrl, staleUrl, null, waitUntil, false, now, false);
 		if (built.d1Failed) {
 			const partialBody = built.snapshot ? materializeHomeResponse(built.snapshot, language, limit) : null;
 			return respondD1Failure(env, requestUrl, cacheUrl, staleUrl, partialBody, waitUntil, built.r2Failed, now);
@@ -1063,54 +1069,50 @@ export async function serveDiscoveryHome(
 		};
 	}
 
-	// Fallback when global_settings is not bound (local dev / unit tests): still coalesce and cache video cards + back off on D1 failure
-	const reqKey = `${originOfUrl(requestUrl)}|${language ?? ''}|${limit}`;
-	let pending = inFlightRequestBuilds.get(reqKey);
-	if (!pending) {
-		pending = (async (): Promise<BuildResponseResult> => {
-			try {
-				if (!env.videos) return { body: emptyBody, d1Failed: false, r2Failed: false };
-				let r2Failed = false;
-				const readVideo = createCachedVideoReader(requestUrl, env.videos, waitUntil, () => {
+	// Local fallback uses the same D1 admission guard as snapshot builds.
+	const release = claimHomeBuild(requestUrl);
+	if (!release) return respondD1Failure(env, requestUrl, cacheUrl, staleUrl, null, waitUntil, false, now, false);
+	const res = await (async (): Promise<BuildResponseResult> => {
+		try {
+			if (!env.videos) return { body: emptyBody, d1Failed: false, r2Failed: false };
+			let r2Failed = false;
+			const readVideo = createCachedVideoReader(requestUrl, env.videos, waitUntil, () => {
+				r2Failed = true;
+			});
+			const built = await readHomeRailsFromD1(env, {
+				scopes: [scope],
+				readLimit: limit + HOME_OVERFETCH,
+				readVideo,
+				resolveChannels: false,
+				onR2Failure: () => {
 					r2Failed = true;
-				});
-				const built = await readHomeRailsFromD1(env, {
-					scopes: [scope],
-					readLimit: limit + HOME_OVERFETCH,
-					readVideo,
-					resolveChannels: false,
-					onR2Failure: () => {
-						r2Failed = true;
-					},
-				});
-				if (built.d1Failed) {
-					tripD1Backoff(requestUrl, waitUntil);
-					if (built.snapshot && built.snapshot.rails.length > 0) {
-						const partialPre = materializeHomeResponse(built.snapshot, language, limit);
-						const partialBody =
-							partialPre.data.rails.length > 0
-								? await resolveChannelNamesOnBody(env, partialPre, () => {
-										r2Failed = true;
-									})
-								: null;
-						return { body: partialBody, d1Failed: true, r2Failed: built.r2Failed || r2Failed };
-					}
-					return { body: null, d1Failed: true, r2Failed: built.r2Failed || r2Failed };
+				},
+			});
+			if (built.d1Failed) {
+				tripD1Backoff(requestUrl, waitUntil);
+				if (built.snapshot && built.snapshot.rails.length > 0) {
+					const partialPre = materializeHomeResponse(built.snapshot, language, limit);
+					const partialBody =
+						partialPre.data.rails.length > 0
+							? await resolveChannelNamesOnBody(env, partialPre, () => {
+									r2Failed = true;
+								})
+							: null;
+					return { body: partialBody, d1Failed: true, r2Failed: built.r2Failed || r2Failed };
 				}
-				if (!built.snapshot) return { body: emptyBody, d1Failed: false, r2Failed: built.r2Failed || r2Failed };
-				const preBody = materializeHomeResponse(built.snapshot, language, limit);
-				const body = await resolveChannelNamesOnBody(env, preBody, () => {
-					r2Failed = true;
-				});
-				return { body, d1Failed: false, r2Failed: built.r2Failed || r2Failed };
-			} finally {
-				inFlightRequestBuilds.delete(reqKey);
+				return { body: null, d1Failed: true, r2Failed: built.r2Failed || r2Failed };
 			}
-		})();
-		inFlightRequestBuilds.set(reqKey, pending);
-	}
+			if (!built.snapshot) return { body: emptyBody, d1Failed: false, r2Failed: built.r2Failed || r2Failed };
+			const preBody = materializeHomeResponse(built.snapshot, language, limit);
+			const body = await resolveChannelNamesOnBody(env, preBody, () => {
+				r2Failed = true;
+			});
+			return { body, d1Failed: false, r2Failed: built.r2Failed || r2Failed };
+		} finally {
+			release();
+		}
+	})();
 
-	const res = await pending;
 	if (res.d1Failed) {
 		return respondD1Failure(env, requestUrl, cacheUrl, staleUrl, res.body, waitUntil, res.r2Failed, now);
 	}

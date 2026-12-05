@@ -48,7 +48,7 @@ export interface LibraryHints {
 	thumbnailUrl?: string | null;
 }
 
-const cache = new WeakMap<object, Promise<BunnyLibrary[]>>();
+const cache = new WeakMap<object, BunnyLibrary[]>();
 
 async function load(env: BunnyLibrariesEnv): Promise<BunnyLibrary[]> {
 	const sign = env.BUNNY_SIGN_URLS === 'true';
@@ -78,14 +78,12 @@ async function load(env: BunnyLibrariesEnv): Promise<BunnyLibrary[]> {
 }
 
 /** Every configured library, primary first. Cached per env object. */
-export function bunnyLibraries(env: BunnyLibrariesEnv): Promise<BunnyLibrary[]> {
-	let entry = cache.get(env as object);
-	if (!entry) {
-		entry = load(env);
-		cache.set(env as object, entry);
-		entry.catch(() => cache.delete(env as object));
-	}
-	return entry;
+export async function bunnyLibraries(env: BunnyLibrariesEnv): Promise<BunnyLibrary[]> {
+	const cached = cache.get(env);
+	if (cached) return cached;
+	const libraries = await load(env);
+	cache.set(env, libraries);
+	return libraries;
 }
 
 /** The library new uploads and live streams go to */
