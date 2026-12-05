@@ -82,7 +82,7 @@
 	"migrations": [
 		{
 			"tag": "v1",
-			"new_classes": ["SchedulerLock"]
+			"new_sqlite_classes": ["SchedulerLock"]
 		}
 	],
 
