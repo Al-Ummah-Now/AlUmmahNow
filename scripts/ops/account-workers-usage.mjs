@@ -6,7 +6,8 @@ const account = process.env.CLOUDFLARE_ACCOUNT_ID;
 const api = 'https://api.cloudflare.com/client/v4';
 const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 const now = new Date().toISOString();
-const lookback = new Date(Date.parse(now) - 40 * 86400_000).toISOString().slice(0, 10);
+const lookback = new Date(Date.parse(now) - 30 * 86400_000).toISOString().slice(0, 10);
+const tomorrow = new Date(Date.parse(now) + 86400_000).toISOString().slice(0, 10);
 const month = now.slice(0, 7) + '-01T00:00:00.000Z';
 
 async function report(label, start, end) {
@@ -93,7 +94,11 @@ async function main() {
     if (start >= end || start >= now) throw new ReportError('Billing dates are out of order or in the future');
     await report(`Account Workers invocations, supplied billing period ending ${end}`, start, end < now ? end : now);
   }
-  const response = await fetch(`${api}/accounts/${account}/billable/usage?from=${lookback}&to=${now.slice(0, 10)}`, { headers });
+  const response = await fetch(`${api}/accounts/${account}/billable/usage`, {
+    method: 'POST', headers, body: JSON.stringify({
+      Metric: 'cost', Granularity: 'DAILY', TimePeriod: { From: `${lookback}T00:00:00Z`, To: `${tomorrow}T00:00:00Z` },
+    }),
+  });
   if (!response.ok) throw new ReportError(`Billable Usage unavailable (HTTP ${response.status})`);
   const body = await response.json();
   const rows = Array.isArray(body) ? body : body.result;

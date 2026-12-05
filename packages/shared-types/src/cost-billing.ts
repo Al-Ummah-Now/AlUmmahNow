@@ -271,7 +271,7 @@ export interface CfAccountBill {
   start: string;
   end: string;
   through: string;
-  currency: string;
+  currency: string | null;
   lines: {
     id: string;
     name: string;
