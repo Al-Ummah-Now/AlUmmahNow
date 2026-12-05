@@ -228,8 +228,10 @@ test('the proxy Worker forwards only allowlisted internal calls and adds the key
     return Response.json({pending: 0});
   }) as typeof fetch;
   try {
+    // The same rules without their service bindings: the call goes out through fetch.
+    const {proxyAllow} = await import('./proxy.ts');
     const env = {RELAY_AUTH: bearer, INTERNAL_KEY: {get: async () => 'internal-key'},
-      PROXY_ALLOW: JSON.stringify([{host: 'realtime.qa.alummahnow.net', path: '^/internal/counter-drain/[a-f0-9]{64}$', methods: ['GET', 'POST']}])};
+      PROXY_ALLOW: JSON.stringify(proxyAllow('qa').map(rule => ({host: rule.host, path: rule.path, methods: rule.methods})))};
     const call = (body: unknown, auth = bearer) => worker.fetch(new Request('https://proxy.example/forward', {
       method: 'POST', headers: {authorization: 'Bearer ' + auth}, body: JSON.stringify(body)}), env);
     assert.equal((await call({url: 'https://realtime.qa.alummahnow.net/internal/counter-drain/' + 'a'.repeat(64)}, 'wrong')).status, 401);
