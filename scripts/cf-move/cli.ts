@@ -304,7 +304,8 @@ async function main() {
   };
   const entries = envs.map(loadEntry);
   if (step === 'provision') {
-    const map = await provision(target, entries[0].inventory, entries[0].dashboard);
+    // Fresh: the configs as they are now, so a resource newer than the snapshot is provisioned too.
+    const map = await provision(target, fresh ? inventory(root, env) : entries[0].inventory, entries[0].dashboard, {fresh});
     writeJson(join(current, 'id-map.json'), map);
     writeJson(join(out, 'id-maps', env + '.json'), map);
     log(`Provisioned ${env}: ${Object.keys(map.ids).length} IDs, ${Object.keys(map.queues).length} queues, ${Object.keys(map.widgets).length} widgets.`);

@@ -34,7 +34,11 @@ export function requireId(row: Item, key: string) {
   return value;
 }
 
-export async function provision(target: Cloudflare, i: Inventory, dashboard: Dashboard): Promise<IdMap> {
+/**
+ * `fresh` (QA and stage brought up empty, cli.ts): the inventory is the configs as they are now, so a resource that
+ * joined them after the snapshot has no source settings; it is created with Cloudflare's defaults instead of failing.
+ */
+export async function provision(target: Cloudflare, i: Inventory, dashboard: Dashboard, {fresh = false} = {}): Promise<IdMap> {
   if (target.id === dashboard.sourceAccount) throw new Error('Target must be a separate account');
   // Permission-gated reads (rulesets, page rules, email routing, Access) do not affect provisioning; dns-prepare and the
   // cutover preflight hold on those. Any other discovery failure blocks.
@@ -51,7 +55,7 @@ export async function provision(target: Cloudflare, i: Inventory, dashboard: Das
   for (const r of i.resources) {
     if (r.kind === 'd1') {
       const path = a + '/d1/database';
-      const settings = dashboard.results['d1/' + r.name] as Item;
+      const settings = (dashboard.results['d1/' + r.name] ?? (fresh ? {} : undefined)) as Item;
       const row = await ensureNamed(d1, 'name', r.name, () =>
         target.write('POST', path, {name: r.name, ...pick(settings, ['jurisdiction'])}));
       map.ids[r.id!] = requireId(row, 'uuid');
@@ -67,7 +71,7 @@ export async function provision(target: Cloudflare, i: Inventory, dashboard: Das
       const row = await ensureNamed(queues, 'queue_name', r.name, () => target.write('POST', path, {queue_name: r.name}));
       const id = requireId(row, 'queue_id');
       map.queues[r.name] = id;
-      const sourceQueue = sourceQueues.find(q => q.queue_name === r.name);
+      const sourceQueue = sourceQueues.find(q => q.queue_name === r.name) ?? (fresh ? {} : undefined);
       if (!sourceQueue) throw new Error('Missing source queue metadata for ' + r.name);
       const settings = pick((sourceQueue.settings ?? {}) as Item, ['message_retention_period', 'delivery_delay']);
       const current = (row.settings ?? {}) as Item;

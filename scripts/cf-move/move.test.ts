@@ -95,6 +95,27 @@ test('provision creates once and reuses the four resource IDs on retry', async (
   await assert.rejects(provision(cf, i, {...d, sourceAccount: target}), /separate account/);
 });
 
+test('a fresh provision creates a resource newer than the snapshot with the defaults; otherwise it needs source settings', async () => {
+  const listed: Record<string, Item[]> = {};
+  const cf = mocked(({url, method, body}) => {
+    const path = url.pathname.split(target)[1];
+    if (method === 'GET') return ok(listed[path] ?? []);
+    assert.equal(method, 'POST', 'no settings are patched without source settings');
+    const row = {...body as Item, id: 'c'.repeat(32), uuid: 'd1-id', queue_id: 'queue-id'};
+    (listed[path] ??= []).push(row);
+    return ok(row);
+  });
+  const i: Inventory = {...emptyInventory, resources: [
+    {kind: 'd1', name: 'new-db-qa', id: 'old-d1', bindings: [], refs: []},
+    {kind: 'queue', name: 'al-ummah-now-video-pull-qa', bindings: [], refs: []},
+  ]};
+  const d: Dashboard = {sourceAccount: source, collectedAt: 'now', issues: [], results: {queues: [], turnstile: []}};
+  await assert.rejects(provision(cf, {...i, resources: i.resources.slice(1)}, d), /Missing source queue metadata/);
+  const map = await provision(cf, i, d, {fresh: true});
+  assert.equal(map.queues['al-ummah-now-video-pull-qa'], 'queue-id');
+  assert.equal(map.ids['old-d1'], 'd1-id');
+});
+
 test('public inventory never exports DNS TXT content or secret values', () => {
   const d: Dashboard = {sourceAccount: source, collectedAt: 'now', issues: [], results: {
     'alummahnow.app/dns': [{type: 'TXT', content: 'private-token'}],
