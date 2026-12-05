@@ -61,11 +61,12 @@ on:
         type: choice
         options: [open, closed]
       phase:
-        description: go-live only. One phase per run, in this order; the deploy workflow runs between attach-domains/rotate-plain-secrets and enable-target-writes.
+        description: >-
+          go-live only. One phase, or several separated by commas (run in that order): bootstrap-workers, attach-domains,
+          rotate-plain-secrets, enable-target-writes, recreate-hostnames, resume-target, bridge-source-queues, restore-workflows.
         required: false
         default: bootstrap-workers
-        type: choice
-        options: [bootstrap-workers, attach-domains, rotate-plain-secrets, enable-target-writes, recreate-hostnames, resume-target, bridge-source-queues, restore-workflows]
+        type: string
       interim:
         description: dns-interim only. status tests one hostname, all covers every proxied source hostname, remove deletes them.
         required: false

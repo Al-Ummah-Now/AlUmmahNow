@@ -8,7 +8,7 @@ import { envOfHost } from './interim.ts';
 import type { Inventory } from './inventory.ts';
 import type { Side } from './relay.ts';
 
-// Going live in the target one environment at a time, outside the account-wide cutover. The registrar move happened
+// Going live in the target one environment at a time, outside the account-wide cutover (`go-live --phase a,b`). The registrar move happened
 // before the cutover, so production is brought up first: its Workers are created as stubs, its hostnames are attached
 // to them, the plain secrets are generated, and the deploy workflow (cf-move-deploy.yml) then replaces each stub with
 // the real Worker.

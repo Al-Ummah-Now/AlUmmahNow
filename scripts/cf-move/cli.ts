@@ -585,12 +585,15 @@ async function main() {
     'verify-live': async () => hook('verify-live'),
   };
   if (step === 'go-live') {
-    const phase = values.phase as GoLivePhase;
-    if (!goLivePhases.includes(phase)) throw new Error('Unknown --phase. Use one of: ' + goLivePhases.join(', '));
-    if (afterFinalCopy.includes(phase)) {
+    // One phase, or several separated by commas: they run in the order given and stop at the first failure.
+    const selected = (values.phase ?? '').split(',').map(name => name.trim()).filter(Boolean) as GoLivePhase[];
+    if (!selected.length || selected.some(phase => !goLivePhases.includes(phase))) {
+      throw new Error('Unknown --phase. Use one or more of: ' + goLivePhases.join(', '));
+    }
+    if (selected.some(phase => afterFinalCopy.includes(phase))) {
       const copied = join(current, 'final', 'verified-data.json');
       if (!existsSync(copied) || !readJson<{final?: boolean}>(copied).final) {
-        throw new Error(phase + ' needs the verified final copy of ' + env + '. Run freeze/drain and data-copy (final) first.');
+        throw new Error('This phase needs the verified final copy of ' + env + '. Run freeze/drain and data-copy (final) first.');
       }
     }
     const work: Record<GoLivePhase, () => Promise<unknown>> = {
@@ -626,11 +629,13 @@ async function main() {
       'bridge-source-queues': tasks['bridge-source-queues'],
       'restore-workflows': () => restoreScheduledWorkflows(directory, wfEnv, undefined, log),
     };
-    await work[phase]();
     const journal = join(current, 'go-live.json');
-    const done = existsSync(journal) ? readJson<{phase: string; at: string; run: string}[]>(journal) : [];
-    writeJson(journal, [...done, {phase, at: new Date().toISOString(), run: runId()}]);
-    log(`go-live ${env}: ${phase} done.`);
+    for (const phase of selected) {
+      await work[phase]();
+      const done = existsSync(journal) ? readJson<{phase: string; at: string; run: string}[]>(journal) : [];
+      writeJson(journal, [...done, {phase, at: new Date().toISOString(), run: runId()}]);
+      log(`go-live ${env}: ${phase} done.`);
+    }
     return;
   }
   // Interim records of an early registrar move go before the environment they stand in for deploys.
