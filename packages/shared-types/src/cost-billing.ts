@@ -204,7 +204,7 @@ export function cfMeterOfBillingName(name: string | null | undefined): CfMeterKe
     .replace(/[^a-z0-9+ ]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!n) return null;
+  if (!n || /workers? (for )?platforms?/.test(n)) return null;
   const rules: [RegExp, CfMeterKey][] = [
     [/container.*egress.*(north america|europe)/, 'containers_egress_na_eu_gb'],
     [/container.*egress.*(oceania|korea|taiwan)/, 'containers_egress_oc_kr_tw_gb'],
