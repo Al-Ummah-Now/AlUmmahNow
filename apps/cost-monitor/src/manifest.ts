@@ -79,22 +79,22 @@ const SLICES = [{ bucket: 'al-ummah-now-media', objectLike: '%/video.mp4', label
 
 const D1: Record<OpsEnv, Record<string, string>> = {
   production: {
-    'al-ummah-now-search': '41064871-cf1f-46e9-b102-7b913240ad89',
-    'al-ummah-now-reports': '7bee932d-c6b1-47c2-ab70-7dba349104af',
-    'al-ummah-now-notifications': '2479ad9b-76f6-41e6-ac77-69e46faa5e69',
-    'al-ummah-now-costs': 'af54e39e-6faa-4923-bba3-8dd7b3e58cf7',
+    'al-ummah-now-search': 'f99c7679-5587-4941-adf0-888aaf8af539',
+    'al-ummah-now-reports': '2fe2689c-3728-4838-955c-1cbea4656514',
+    'al-ummah-now-notifications': '83a9e792-230b-47bb-9185-a401ccbdf1b9',
+    'al-ummah-now-costs': 'c5b83896-a02c-4d72-b9d6-8103874e8f2b',
   },
   stage: {
-    'al-ummah-now-search-stage': '956a3550-bd20-4cfc-9bf2-b1c2265b33dd',
-    'al-ummah-now-reports-stage': '2b2c07fc-2823-46e0-958f-acfc401544ff',
-    'al-ummah-now-notifications-stage': '8626a5a5-0291-4150-ac9e-6083b606a140',
-    'al-ummah-now-costs-stage': 'd4c4d007-c691-4f92-a728-b2ecd706a3ae',
+    'al-ummah-now-search-stage': 'f5640ddc-f35e-4b96-9abd-bfa5c541777b',
+    'al-ummah-now-reports-stage': '22941095-7728-4d99-9612-a353007584f4',
+    'al-ummah-now-notifications-stage': '8794ff18-c370-4032-9eb2-a9c2ba367e27',
+    'al-ummah-now-costs-stage': '5e8e148e-f445-44f7-bcc2-f66d846603fb',
   },
   qa: {
-    'al-ummah-now-search-qa': '0282bac3-5b70-4343-a991-937c732d981a',
-    'al-ummah-now-reports-qa': 'eed66c4a-af26-4e07-9f9a-36f1e4ada555',
-    'al-ummah-now-notifications-qa': '61a2966a-66c2-4ae2-a98f-6e2e8cf6b880',
-    'al-ummah-now-costs-qa': 'a83d0ca5-6186-43df-8bc0-90b36561f42d',
+    'al-ummah-now-search-qa': '170ebcdf-7304-4495-be30-4900b66d2892',
+    'al-ummah-now-reports-qa': 'b00c1a91-4351-48ff-b9f0-2dc75a7928bc',
+    'al-ummah-now-notifications-qa': 'de4e655b-2a4d-4d27-aa99-7161a357ed92',
+    'al-ummah-now-costs-qa': 'e7a54c33-2f1b-4125-8d0b-30db4ea47ecf',
   },
 };
 

@@ -18,7 +18,7 @@ import { runJob } from '../src/index';
 
 const fixture = (name: string) => readFileSync(join(process.cwd(), 'test', 'fixtures', name), 'utf8');
 const INTERNAL = 'qa-internal-api-key-0123456789';
-const ACCOUNT = '0e4b6e7f9faf280c3c9bf95995edc64f';
+const ACCOUNT = 'a07e4399d69a72b0953f1c71eee97359';
 
 async function store(db: D1Database, provider: CostProvider, value: string, key = INTERNAL) {
   const s = await sealCostCredential(provider, value, { INTERNAL_API_KEY: key });

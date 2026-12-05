@@ -12,14 +12,14 @@
 	"routes": [{ "pattern": "mcp.qa.alummahnow.net", "custom_domain": true }],
 	"services": [{ "binding": "API_VIDEOS", "service": "videos-qa" }],
 	"kv_namespaces": [
-		{ "binding": "TOKEN_REVOCATIONS", "id": "e6e662fc9cd9420797ddfa8060eb6956" },
+		{ "binding": "TOKEN_REVOCATIONS", "id": "d38fca051cbe4bbc9b0601dbade72ec0" },
 		{ "binding": "MCP_SESSIONS_KV", "id": "5f924d79be32447b8d14ba0b0da7b7aa" },
 		{ "binding": "IDEMPOTENCY_KV", "id": "ec72db84d6314c19afc554c37fe0a611" }
 	],
 	"secrets_store_secrets": [
-		{ "binding": "INTERNAL_API_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "internal-api-key-qa" },
-		{ "binding": "AGENT_MCP_CLIENT_SECRET", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "mcp-gateway-client-secret-qa" },
-		{ "binding": "MCP_STATE_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "mcp-state-key-qa" }
+		{ "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key-qa" },
+		{ "binding": "AGENT_MCP_CLIENT_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "mcp-gateway-client-secret-qa" },
+		{ "binding": "MCP_STATE_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "mcp-state-key-qa" }
 	],
 	"vars": {
 		"ENVIRONMENT": "qa",

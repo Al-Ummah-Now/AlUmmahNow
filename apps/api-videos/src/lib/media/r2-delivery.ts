@@ -228,7 +228,7 @@ export function isMediaRenditionMessage(body: unknown): body is MediaMoveMessage
 }
 
 export { SETTINGS_KEY } from './settings';
-const ZONE_ID = 'fada86a0f215bda23dbe19de7226b49f';
+const ZONE_ID = 'c4bb47f0b975e752345d0f3700998e09';
 
 // ---------------------------------------------------------------------------
 // Settings: provider settings (./settings.ts). These two keep the legacy delivery-switch shape for

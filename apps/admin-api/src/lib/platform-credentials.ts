@@ -71,8 +71,8 @@ export class CredentialError extends Error {
 }
 
 const CF_API = 'https://api.cloudflare.com/client/v4';
-const ACCOUNT_ID = '0e4b6e7f9faf280c3c9bf95995edc64f';
-const SECRETS_STORE_ID = 'f8eddc9944d041919ed8dc7d08d32308';
+const ACCOUNT_ID = 'a07e4399d69a72b0953f1c71eee97359';
+const SECRETS_STORE_ID = '985716794e4f441c9fea0474e9601aa1';
 /**
  * A value that is not shaped like a Cloudflare API token counts as none: the release's placeholder
  * `unset` for an entry whose real value is not known yet, and the local stack's dummies.

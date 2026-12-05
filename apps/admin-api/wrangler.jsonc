@@ -21,7 +21,7 @@
 		{
 			"binding": "REPORTS_DB",
 			"database_name": "al-ummah-now-reports",
-			"database_id": "7bee932d-c6b1-47c2-ab70-7dba349104af",
+			"database_id": "2fe2689c-3728-4838-955c-1cbea4656514",
 			"preview_database_id": "2d6a536c-6546-48c2-840a-40f9ddc21ab8",
 			"migrations_dir": "migrations",
 			"remote": true
@@ -31,13 +31,13 @@
 			// Migrations live in apps/api-videos.
 			"binding": "SEARCH_DB",
 			"database_name": "al-ummah-now-search",
-			"database_id": "41064871-cf1f-46e9-b102-7b913240ad89"
+			"database_id": "f99c7679-5587-4941-adf0-888aaf8af539"
 		},
 		{
 			// Platform analytics rollups (read; writes only ops_thresholds). Migrations in apps/cost-monitor.
 			"binding": "COSTS_DB",
 			"database_name": "al-ummah-now-costs",
-			"database_id": "af54e39e-6faa-4923-bba3-8dd7b3e58cf7",
+			"database_id": "c5b83896-a02c-4d72-b9d6-8103874e8f2b",
 			// Read only by the local stack (scripts/local-stack boot migrates it); releases migrate this
 			// database from apps/cost-monitor (scripts/release/d1-migrate.ts)
 			"migrations_dir": "../cost-monitor/migrations"
@@ -46,13 +46,13 @@
 			// Public status page incidents (migrations in apps/status)
 			"binding": "STATUS_DB",
 			"database_name": "al-ummah-now-status",
-			"database_id": "46186741-c3d2-44c0-ad11-9ade9e797df9"
+			"database_id": "ea0d171e-ebed-4598-baf9-48f5cc8bb0a5"
 		}
 	],
 
 	// R2 buckets for content access (read/update for moderation)
 	// Token revocation list written by the auth worker (#437)
-	"kv_namespaces": [ { "binding": "APP_CONFIG", "id": "47795bc1c41f4ab18807ed4630e10607" },{ "binding": "TOKEN_REVOCATIONS", "id": "2afbb5f5d5414c9ea1a7d54013cfe724", "preview_id": "e6e662fc9cd9420797ddfa8060eb6956" }],
+	"kv_namespaces": [ { "binding": "APP_CONFIG", "id": "b9e26416f1674359900df373afeda45a" },{ "binding": "TOKEN_REVOCATIONS", "id": "5a4d659a51ea492e9a9b26d55aeeff80", "preview_id": "d38fca051cbe4bbc9b0601dbade72ec0" }],
 	"r2_buckets": [
 		{
 			"binding": "videos",
@@ -196,11 +196,11 @@
 		"ENVIRONMENT": "production",
 		// Bot protection (lib/bot-guard.ts): Turnstile on Contact us; off | monitor | enforce
 		"TURNSTILE_MODE": "monitor",
-		"TURNSTILE_SITE_KEY": "0x4AAAAAAF_3KPNkPlEGf_dP",
+		"TURNSTILE_SITE_KEY": "0x4AAAAAAGYo3M-KEXkp9iCk",
 		// Abuse panel (/api/abuse): Analytics Engine SQL API account
-		"CLOUDFLARE_ACCOUNT_ID": "0e4b6e7f9faf280c3c9bf95995edc64f",
+		"CLOUDFLARE_ACCOUNT_ID": "a07e4399d69a72b0953f1c71eee97359",
 		// Payments credentials are written here from the admin (lib/billing-secrets.ts)
-		"PAYMENTS_SECRETS_STORE_ID": "f8eddc9944d041919ed8dc7d08d32308",
+		"PAYMENTS_SECRETS_STORE_ID": "985716794e4f441c9fea0474e9601aa1",
 		// Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
 		"LOG_LEVEL": "warn",
 		"WEBSOCKET_URL": "https://realtime.alummahnow.net",
@@ -221,20 +221,20 @@
 	"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse" }],
 	// Secrets Store
 	"secrets_store_secrets": [
-		{ "binding": "TURNSTILE_SECRET", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "turnstile-secret" },
+		{ "binding": "TURNSTILE_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "turnstile-secret" },
 		// Account Analytics Read (shared with apps/cost-monitor): the Abuse panel reads Analytics Engine
-		{ "binding": "CF_ANALYTICS_TOKEN", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "media-cdn-api-token" },
-		{ "binding": "CF_TOKEN_MANAGER", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "cloudflare-token-manager" },
-		{ "binding": "SITES_SAAS_TOKEN", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "sites-saas-token" },
+		{ "binding": "CF_ANALYTICS_TOKEN", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "media-cdn-api-token" },
+		{ "binding": "CF_TOKEN_MANAGER", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "cloudflare-token-manager" },
+		{ "binding": "SITES_SAAS_TOKEN", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "sites-saas-token" },
 		{
 			"binding": "INTERNAL_API_KEY",
-			"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+			"store_id": "985716794e4f441c9fea0474e9601aa1",
 			"secret_name": "internal-api-key"
 		},
 		{
 			// Contact us mail (lib/contact-email.ts); the auth server's Resend key
 			"binding": "RESEND_API_KEY",
-			"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+			"store_id": "985716794e4f441c9fea0474e9601aa1",
 			"secret_name": "RESEND_API_KEY"
 		}
 	],
@@ -260,30 +260,30 @@
 				{
 					"binding": "REPORTS_DB",
 					"database_name": "al-ummah-now-reports-stage",
-					"database_id": "2b2c07fc-2823-46e0-958f-acfc401544ff",
+					"database_id": "22941095-7728-4d99-9612-a353007584f4",
 					"migrations_dir": "migrations"
 				},
 				{
 					// Search index (read only; migrations in apps/api-videos)
 					"binding": "SEARCH_DB",
 					"database_name": "al-ummah-now-search-stage",
-					"database_id": "956a3550-bd20-4cfc-9bf2-b1c2265b33dd"
+					"database_id": "f5640ddc-f35e-4b96-9abd-bfa5c541777b"
 				},
 				{
 					// Platform analytics rollups (migrations in apps/cost-monitor)
 					"binding": "COSTS_DB",
 					"database_name": "al-ummah-now-costs-stage",
-					"database_id": "d4c4d007-c691-4f92-a728-b2ecd706a3ae"
+					"database_id": "5e8e148e-f445-44f7-bcc2-f66d846603fb"
 				},
 				{
 					// Public status page incidents (migrations in apps/status)
 					"binding": "STATUS_DB",
 					"database_name": "al-ummah-now-status-stage",
-					"database_id": "270a4c91-5cbb-4489-bfd0-0e7f5f66ee36"
+					"database_id": "56dd808d-1815-4fd9-b16c-13fcae87b05a"
 				}
 			],
 			// Token revocation list written by the auth worker (#437)
-	"kv_namespaces": [ { "binding": "APP_CONFIG", "id": "d8ffc8e11e3f418c8745a899745a8245" },{ "binding": "TOKEN_REVOCATIONS", "id": "0831520b71144a6e848ed62918602c13" }],
+	"kv_namespaces": [ { "binding": "APP_CONFIG", "id": "20ccb829d4b940b5a71f10cc1e16f30d" },{ "binding": "TOKEN_REVOCATIONS", "id": "b1fe8c07bb6b422babfeb1b822523621" }],
 	"r2_buckets": [
 				{
 					"binding": "videos",
@@ -402,9 +402,9 @@
 				"TURNSTILE_MODE": "enforce",
 				"TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
 				// Abuse panel (/api/abuse): Analytics Engine SQL API account
-				"CLOUDFLARE_ACCOUNT_ID": "0e4b6e7f9faf280c3c9bf95995edc64f",
+				"CLOUDFLARE_ACCOUNT_ID": "a07e4399d69a72b0953f1c71eee97359",
 				// Payments credentials are written here from the admin (lib/billing-secrets.ts)
-				"PAYMENTS_SECRETS_STORE_ID": "f8eddc9944d041919ed8dc7d08d32308",
+				"PAYMENTS_SECRETS_STORE_ID": "985716794e4f441c9fea0474e9601aa1",
 				// Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
 				"LOG_LEVEL": "warn",
 				"WEBSOCKET_URL": "https://realtime.stage.alummahnow.net",
@@ -419,19 +419,19 @@
 			// Abuse counters (Turnstile outcomes on Contact us, rate-limit hits; no personal data)
 			"analytics_engine_datasets": [{ "binding": "ABUSE_EVENTS", "dataset": "al_ummah_now_abuse_stage" }],
 			"secrets_store_secrets": [
-				{ "binding": "TURNSTILE_SECRET", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "turnstile-secret-test" },
+				{ "binding": "TURNSTILE_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "turnstile-secret-test" },
 				// Account Analytics Read (shared with apps/cost-monitor): the Abuse panel reads Analytics Engine
-				{ "binding": "CF_ANALYTICS_TOKEN", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "media-cdn-api-token" },
-				{ "binding": "CF_TOKEN_MANAGER", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "cloudflare-token-manager" },
-				{ "binding": "SITES_SAAS_TOKEN", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "sites-saas-token" },
+				{ "binding": "CF_ANALYTICS_TOKEN", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "media-cdn-api-token" },
+				{ "binding": "CF_TOKEN_MANAGER", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "cloudflare-token-manager" },
+				{ "binding": "SITES_SAAS_TOKEN", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "sites-saas-token" },
 				{
 					"binding": "INTERNAL_API_KEY",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "internal-api-key-stage"
 				},
 				{
 					"binding": "RESEND_API_KEY",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "RESEND_API_KEY"
 				}
 			]

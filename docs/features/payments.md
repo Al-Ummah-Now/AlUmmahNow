@@ -113,7 +113,7 @@ payloads and deletes customer links and checkouts
    Then add this binding to `apps/admin-api/wrangler.jsonc`, in production and stage (and
    `wrangler.qa.jsonc` with `payments-secrets-token-qa` if QA should save credentials):
    ```jsonc
-   { "binding": "PAYMENTS_SECRETS_TOKEN", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "payments-secrets-token" }
+   { "binding": "PAYMENTS_SECRETS_TOKEN", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "payments-secrets-token" }
    ```
    Until then the Payments page says credentials can't be saved there.
 2. **Enter credentials.** A super admin enters the provider's credentials on the Payments
@@ -123,8 +123,8 @@ payloads and deletes customer links and checkouts
    (and stage/QA with their suffixed names). A binding to a secret that doesn't exist fails the
    deploy, which is why this comes after step 2:
    ```jsonc
-   { "binding": "PAY_PAYGOOD_API_KEY_LIVE", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "pay-paygood-api-key-live" },
-   { "binding": "PAY_PAYGOOD_WEBHOOK_SECRET_LIVE", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "pay-paygood-webhook-secret-live" }
+   { "binding": "PAY_PAYGOOD_API_KEY_LIVE", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "pay-paygood-api-key-live" },
+   { "binding": "PAY_PAYGOOD_WEBHOOK_SECRET_LIVE", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "pay-paygood-webhook-secret-live" }
    ```
 4. **Set up the webhook.** In the provider's dashboard, add the webhook URL shown on the
    Payments page (`https://videos.api.alummahnow.net/webhooks/billing/<provider>`).

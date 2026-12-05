@@ -13,9 +13,9 @@ export type EnvName = 'production' | 'qa' | 'stage';
 
 /** Auth D1 (oauth_clients, in AlUmmahNowAuth) for each env. */
 export const AUTH_DBS: Record<EnvName, string> = {
-	production: 'af76f007-e21e-43aa-88de-ebfefe46fb56', // al-ummah-now-d1
-	qa: '28590f3c-dd92-4c26-a803-d73a9bbe2b58', // al-ummah-now-d1-qa
-	stage: 'c7886ef6-c70b-4b7f-a65b-3df9f9aba9e2', // al-ummah-now-d1-stage
+	production: 'f7da94a4-bf66-4ec4-9796-886b44ba9119', // al-ummah-now-d1
+	qa: '1773bd02-84a8-4e07-9c6f-ebdf1f573afa', // al-ummah-now-d1-qa
+	stage: '7652453b-c44d-4e6a-876f-7d772b02f3db', // al-ummah-now-d1-stage
 };
 
 export interface RequiredSecret {
@@ -214,7 +214,7 @@ export const BUILD_SECRETS: BuildSecret[] = [
 ];
 
 /** The account's Secrets Store (al-ummah secrets of every env). */
-export const SECRETS_STORE_ID = 'f8eddc9944d041919ed8dc7d08d32308';
+export const SECRETS_STORE_ID = '985716794e4f441c9fea0474e9601aa1';
 
 /** Name suffix of a Secrets Store secret per env (production has none). */
 export const STORE_SUFFIX: Record<EnvName, string> = { production: '', stage: '-stage', qa: '-qa' };

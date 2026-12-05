@@ -35,11 +35,11 @@
   "kv_namespaces": [
     {
       "binding": "SCHEDULER_LOCKS",
-      "id": "880e2243aeb0438bac571f51fc2a4e6f"
+      "id": "a7053cf84531446faad355211a731a9f"
     },
     {
       "binding": "SCHEDULER_METRICS",
-      "id": "e5e932fe2da74e4a9192a93ee95937e7"
+      "id": "22b21d4fc8064dc7bbe1f140ad96e485"
     }
   ],
   "durable_objects": {
@@ -59,7 +59,7 @@
   "secrets_store_secrets": [
     {
       "binding": "INTERNAL_API_KEY",
-      "store_id": "f8eddc9944d041919ed8dc7d08d32308",
+      "store_id": "985716794e4f441c9fea0474e9601aa1",
       "secret_name": "internal-api-key-qa"
     }
   ],

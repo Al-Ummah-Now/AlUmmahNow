@@ -25,7 +25,7 @@ export const isPlatformCredentialId = (v: unknown): v is PlatformCredentialId =>
   typeof v === 'string' && (PLATFORM_CREDENTIAL_IDS as readonly string[]).includes(v);
 
 /** The Cloudflare zone of alummahnow.net (media hosts of every environment live on it). */
-export const ALUMMAHNOW_ZONE_ID = 'fada86a0f215bda23dbe19de7226b49f';
+export const ALUMMAHNOW_ZONE_ID = 'c4bb47f0b975e752345d0f3700998e09';
 export const ALUMMAHNOW_ZONE_NAME = 'alummahnow.net';
 
 /** Where a credential is read today, for the admin page and the audit. */

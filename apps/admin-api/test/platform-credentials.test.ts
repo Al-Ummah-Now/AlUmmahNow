@@ -284,7 +284,7 @@ describe('Create / Rotate with the token manager', () => {
     assert.match(name, /^al-ummah-now admin-minted cloudflare-media /);
     assert.deepEqual(policies.map((p: any) => [Object.keys(p.resources)[0], p.permission_groups.map((g: any) => g.id)]), [
       ['com.cloudflare.api.account.acct', ['g-acct']],
-      ['com.cloudflare.api.account.zone.fada86a0f215bda23dbe19de7226b49f', ['g-zone', 'g-purge']],
+      ['com.cloudflare.api.account.zone.c4bb47f0b975e752345d0f3700998e09', ['g-zone', 'g-purge']],
     ]);
     // In the Secrets Store, where every Worker reads it; the page says so without the value
     assert.match(cfAccount.store.get('media-cdn-api-token')!, /^Minted0/);

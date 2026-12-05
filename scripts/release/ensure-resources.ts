@@ -42,7 +42,7 @@ export interface Resources {
 }
 
 /** The account's Secrets Store (every app's secrets_store_secrets bindings). */
-export const SECRETS_STORE_ID = 'f8eddc9944d041919ed8dc7d08d32308';
+export const SECRETS_STORE_ID = '985716794e4f441c9fea0474e9601aa1';
 /** What a placeholder holds; lib/youtube-import/settings.ts UNSET_SECRET reads it as no secret. */
 export const PLACEHOLDER_SECRET_VALUE = 'unset';
 
@@ -85,7 +85,7 @@ export interface PrefixExpiry {
 }
 
 /** The production Turnstile widget "al-ummah-now-production" (docs/features/bot-protection.md). */
-export const TURNSTILE_SITEKEY = '0x4AAAAAAF_3KPNkPlEGf_dP';
+export const TURNSTILE_SITEKEY = '0x4AAAAAAGYo3M-KEXkp9iCk';
 /** www's custom domains per env (AlUmmahNowUI apps/www/wrangler.jsonc routes): the newsletter form. */
 export const WWW_HOSTNAMES: Record<ResourceEnv, string[]> = {
 	production: ['alummahnow.net', 'www.alummahnow.net'],

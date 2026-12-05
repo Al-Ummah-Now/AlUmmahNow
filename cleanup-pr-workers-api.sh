@@ -14,7 +14,7 @@ NC='\033[0m' # No Color
 echo -e "${YELLOW}🧹 Cleaning up PR preview deployments using Cloudflare API...${NC}\n"
 
 # Cloudflare Account ID
-ACCOUNT_ID="0e4b6e7f9faf280c3c9bf95995edc64f"
+ACCOUNT_ID="a07e4399d69a72b0953f1c71eee97359"
 
 # Get API token from wrangler config
 echo "Getting Cloudflare API credentials..."

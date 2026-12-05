@@ -57,13 +57,13 @@
 	"kv_namespaces": [
 		{
 			"binding": "SCHEDULER_LOCKS",
-			"id": "d254593e8a0e4fc48598e95936780a70",
+			"id": "714dcdb7612c463ea37aaca7c18fb2dc",
 			"preview_id": "b8f39eddc46f4613831fcfdc514d5eb0",
 			"remote": true
 		},
 		{
 			"binding": "SCHEDULER_METRICS",
-			"id": "9ccbc2f12cb5497c9fcc64ecf9de7b96",
+			"id": "326dea6a220f4fd8819ec2cf42d5573c",
 			"preview_id": "fb45dee7ba9a423aa7c5645fb9545c0f",
 			"remote": true
 		}
@@ -91,7 +91,7 @@
 	"secrets_store_secrets": [
 		{
 			"binding": "INTERNAL_API_KEY",
-			"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+			"store_id": "985716794e4f441c9fea0474e9601aa1",
 			"secret_name": "internal-api-key"
 		}
 	],
@@ -149,11 +149,11 @@
 			"kv_namespaces": [
 				{
 					"binding": "SCHEDULER_LOCKS",
-					"id": "900ce7c520d34c39a0c5dd6fe3db1357"
+					"id": "e061b555fbd14450aa25894bc4b1dfe7"
 				},
 				{
 					"binding": "SCHEDULER_METRICS",
-					"id": "ca609f05ff684939ab6595e40cbc5090"
+					"id": "f0fc99ebcc494da49d37ef1d7b819204"
 				}
 			],
 			"durable_objects": {
@@ -167,7 +167,7 @@
 			"secrets_store_secrets": [
 				{
 					"binding": "INTERNAL_API_KEY",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "internal-api-key-stage"
 				}
 			],
