@@ -16,7 +16,7 @@
 import { parseCostAlertSettings, reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
 import { cloudflareToken, recordCollectorState, storedCredential, type CredentialEnv } from './credentials';
 import { parseEnvs } from './manifest';
-import { bunnyDayRow, countResendEmails, fetchAccountUsage, fetchBunnyMonthCharges, fetchContainers, monthBefore, ProductFetchError, resendDayRow, upsertAccountUsage, upsertContainerDays, upsertProductRows } from './products';
+import { bunnyDayRow, countResendEmails, fetchAccountUsage, fetchAnalyticsBill, fetchBunnyMonthCharges, fetchContainers, monthBefore, ProductFetchError, resendDayRow, upsertAccountUsage, upsertContainerDays, upsertProductRows } from './products';
 import { logger } from './logger';
 
 export const COST_JOB_VERSION = 1;
@@ -136,14 +136,18 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
       if (!token || !env.CLOUDFLARE_ACCOUNT_ID) return { status: 'skipped', detail: 'no Cloudflare token' };
       const from = dayOf(new Date(+now - 30 * 86400_000));
       const usage = await fetchAccountUsage(token, env.CLOUDFLARE_ACCOUNT_ID, from, dayOf(new Date(+now + 86400_000)), fetchImpl, now);
-      // Optional: a token without Billing Read (or an account Cloudflare does not serve the endpoint
-      // to) keeps the page on our own usage, never a failure on the Errors page
-      if (usage === 'no_access' || usage === 'unavailable') {
-        await recordAccountUsageAccess(env.COSTS_DB, usage === 'no_access' ? 'no_billing_read' : 'unavailable', now);
+      const access = usage === 'no_access' ? 'no_billing_read' : usage === 'unavailable' ? 'unavailable' : 'ok';
+      let bill = typeof usage === 'object' ? usage.bill : null;
+      if (!bill) {
+        const settings = parseCostAlertSettings((await env.COSTS_DB.prepare("SELECT value FROM cost_settings WHERE key = 'alerts'").first<{ value: string }>())?.value);
+        bill = await fetchAnalyticsBill(token, env.CLOUDFLARE_ACCOUNT_ID, now, settings.billingCycleStartDay, fetchImpl);
+      }
+      if (typeof usage !== 'object') {
+        await recordAccountUsageAccess(env.COSTS_DB, access, now, bill);
         return { status: 'skipped', detail: usage === 'no_access' ? ACCOUNT_USAGE_NO_ACCESS : ACCOUNT_USAGE_UNAVAILABLE };
       }
       await upsertAccountUsage(env.COSTS_DB, usage.rows, now);
-      await recordAccountUsageAccess(env.COSTS_DB, 'ok', now, usage.bill);
+      await recordAccountUsageAccess(env.COSTS_DB, access, now, bill);
       return { status: 'ok', rows: usage.rows.length };
     }
     if (job.job === 'bunny') {

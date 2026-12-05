@@ -10,7 +10,7 @@
  * invoice also carries the other projects' usage (Browser Run hours, for one, are not ours) and
  * runs on Cloudflare's billing cycle, not the calendar month used here.
  */
-import { billLine, billMonth, toMeterUnit, type CfAccountBill, CF_METERS, CF_PRODUCT_METERS, CONTAINER_METERS, LOG_EVENTS_PER_REQUEST, type BillOptions, type CfBill, type CfMeterKey } from '@al-ummah/shared-types';
+import { billLine, billMonth, toMeterUnit, type CfAccountBill, COST_ALERT_DEFAULTS, CF_METERS, CF_PRODUCT_METERS, CONTAINER_METERS, LOG_EVENTS_PER_REQUEST, type BillOptions, type CfBill, type CfMeterKey } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import type { D1Database } from './types';
 
@@ -293,7 +293,7 @@ export interface AccountUsage {
 }
 
 /** The account's billable usage this month (cost-monitor cf_account_usage_daily, Billing Read). */
-export async function loadAccountUsage(db: D1Database | undefined, month: string, now = new Date()): Promise<AccountUsage> {
+export async function loadAccountUsage(db: D1Database | undefined, month: string, now = new Date(), cycleDay = COST_ALERT_DEFAULTS.billingCycleStartDay): Promise<AccountUsage> {
   const out: AccountUsage = { access: 'unknown', at: null, byMeter: {}, daily: {}, other: [] };
   if (!db) return out;
   try {
@@ -301,7 +301,8 @@ export async function loadAccountUsage(db: D1Database | undefined, month: string
     const parsed = state ? (JSON.parse(state.value) as { access?: string; at?: string; bill?: CfAccountBill }) : null;
     if (parsed?.access === 'ok' || parsed?.access === 'no_billing_read' || parsed?.access === 'unavailable') out.access = parsed.access;
     out.at = typeof parsed?.at === 'string' ? parsed.at : null;
-    if (out.access === 'ok' && parsed?.bill && Date.parse(parsed.bill.start) <= +now && +now < Date.parse(parsed.bill.end)) {
+    if (parsed?.bill && Date.parse(parsed.bill.start) <= +now && +now < Date.parse(parsed.bill.end) &&
+        (parsed.bill.analyticsCycleDay === undefined ? out.access === 'ok' : parsed.bill.analyticsCycleDay === cycleDay)) {
       out.bill = parsed.bill;
     }
     const rows = (await db
@@ -402,6 +403,7 @@ export function accountAllowanceLines(bill: CfAccountBill) {
     included: CF_METERS[key].included,
     projectedCost: billLine(key, total.used * scale, { daysInMonth: duration / 86400_000 }).cost,
     account: true,
+    analytics: bill.analyticsCycleDay !== undefined,
     billed: (CF_METERS[key] as { billed?: boolean }).billed !== false && total.cost === 0,
   }));
 }

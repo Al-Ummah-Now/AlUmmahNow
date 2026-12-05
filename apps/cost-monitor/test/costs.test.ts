@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { sealCostCredential, openCostCredential, type CostProvider } from '@al-ummah/shared-types';
+import { sealCostCredential, openCostCredential, cloudflareBillingPeriod, type CostProvider } from '@al-ummah/shared-types';
 import { sqliteD1 } from './d1-sqlite';
 import { cloudflareToken, storedCredential } from '../src/credentials';
 import { accountUsageRows, bunnyDayRow, containerAppDays, countResendEmails, fetchAccountUsage, fetchContainers, priceContainers, resendDayRow, BUNNY_BILLING_URL, RESEND_EMAILS_URL } from '../src/products';
@@ -209,6 +209,35 @@ describe('products', () => {
     const stored = (await env.COSTS_DB.prepare('SELECT meter, quantity FROM cf_account_usage_daily ORDER BY metric_id').all<{ meter: string | null; quantity: number }>()).results;
     assert.equal(stored.length, 6);
     assert.equal(JSON.parse((await env.COSTS_DB.prepare("SELECT value FROM cost_settings WHERE key = 'account_usage'").first<{ value: string }>())!.value).access, 'ok');
+  });
+
+  it('uses account Workers Analytics and the configured cycle when billing is refused', async () => {
+    const env = jobsEnv();
+    await store(env.COSTS_DB, 'cloudflare', 'cf-admin-token-abcdefghijklmnop');
+    await env.COSTS_DB.prepare("INSERT INTO cost_settings (key, value, updated_at) VALUES ('alerts', ?, 'x')")
+      .bind(JSON.stringify({ billingCycleStartDay: 23 })).run();
+    const now = new Date('2026-12-05T07:10:00Z');
+    const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
+      if (String(input) !== GRAPHQL_URL) return new Response('{}', { status: 403 });
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.variables.s, '2026-11-23T00:00:00.000Z');
+      assert.equal(body.variables.e, now.toISOString());
+      assert.doesNotMatch(body.query, /scriptName/);
+      return Response.json({ data: { viewer: { accounts: [{ workersInvocationsAdaptive: [{ sum: { requests: 8_292_697, cpuTimeUs: 20_000 } }] }] } } });
+    }) as typeof fetch;
+    await runProductJob({ v: 1, job: 'account', at: now.toISOString(), day: '2026-12-05' }, env, fetchImpl, now);
+    const row = await env.COSTS_DB.prepare("SELECT value FROM cost_settings WHERE key = 'account_usage'").first<{ value: string }>();
+    const state = JSON.parse(row!.value);
+    assert.equal(state.access, 'no_billing_read');
+    assert.equal(state.bill.start, '2026-11-23T00:00:00.000Z');
+    assert.equal(state.bill.end, '2026-12-23T00:00:00.000Z');
+    assert.equal(state.bill.analyticsCycleDay, 23);
+    assert.equal(state.bill.lines[0].used, 8_292_697);
+    assert.equal(state.bill.lines[0].cost, null);
+    assert.equal(state.bill.lines[1].used, 20);
+    assert.deepEqual(cloudflareBillingPeriod(new Date('2027-02-28T00:00:00Z'), 31), {
+      start: '2027-02-28T00:00:00.000Z', end: '2027-03-31T00:00:00.000Z',
+    });
   });
 
   it("splits Bunny's month-to-date charges into days that add up to Bunny's figure", () => {
