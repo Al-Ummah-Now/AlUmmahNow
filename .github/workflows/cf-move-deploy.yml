@@ -1,7 +1,11 @@
 name: Cloudflare account move - first deploy
 
-# Deploys production into the dedicated (target) Cloudflare account for the first time, with the target credentials
-# the account move already holds (CF_MOVE_TARGET_*). No GitHub token beyond the workflow's own is needed.
+# Deploys production or stage into the dedicated (target) Cloudflare account for the first time, with the target
+# credentials the account move already holds (CF_MOVE_TARGET_*). No GitHub token beyond the workflow's own is needed.
+#
+# Stage (env=stage) comes up fresh: its release pipelines gate each promote on a secrets check of the DEPLOYED Worker,
+# and Auth's promote needs a version already serving, so a stage that holds only the go-live stubs cannot release.
+# This deploys every stage Worker once, outright, the way the release does (same bundles, same --env stage configs).
 #
 # Why this exists: the registrar move happened before the cutover, so the target zones are active with no Workers
 # behind them. The release pipelines cannot do this deploy: they promote a version next to the one serving, gate
@@ -16,6 +20,12 @@ name: Cloudflare account move - first deploy
 on:
   workflow_dispatch:
     inputs:
+      env:
+        description: Environment to deploy (stage comes up fresh after go-live bootstrap-workers on a fresh provision)
+        required: true
+        default: prod
+        type: choice
+        options: [prod, stage]
       only:
         description: Which repository to deploy (all runs Auth, the videos apps, CMS, then the sites)
         required: true
@@ -43,7 +53,7 @@ on:
         default: false
         type: boolean
       confirm:
-        description: Type DEPLOY prod
+        description: Type DEPLOY <env> (DEPLOY prod or DEPLOY stage)
         required: true
         type: string
 
@@ -56,11 +66,13 @@ concurrency:
 
 env:
   WRANGLER_SEND_METRICS: 'false'
+  # The Wrangler and release-script name of the environment.
+  WENV: ${{ inputs.env == 'stage' && 'stage' || 'production' }}
 
 jobs:
   auth:
-    name: Auth (production)
-    if: github.ref == 'refs/heads/main' && inputs.confirm == 'DEPLOY prod' && (inputs.only == 'all' || inputs.only == 'auth')
+    name: Auth (${{ inputs.env }})
+    if: github.ref == 'refs/heads/main' && inputs.confirm == format('DEPLOY {0}', inputs.env) && (inputs.only == 'all' || inputs.only == 'auth')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: cloudflare-account-move
@@ -102,20 +114,25 @@ jobs:
           (cd apps/profile && npx wrangler deploy --dry-run -c wrangler.json --outdir ../../dist/profile)
           (cd apps/audit-consumer && npx wrangler deploy --dry-run -c wrangler.jsonc --outdir ../../dist/audit-consumer)
           pnpm --filter admin run build
-      - name: Migrate the production database
+          # Stage deploys the same admin build with its env block (apps/admin/build/server/wrangler.stage.json).
+          if [ "$WENV" = stage ]; then node --experimental-strip-types --no-warnings scripts/release/admin-config.ts stage; fi
+      # Stage: the release's own seed (openauth and app migrations, roles, client tenant, stage redirect URIs).
+      - name: Migrate the database
         if: ${{ !inputs.build_only }}
         working-directory: AlUmmahNowAuth
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
-        run: node --experimental-strip-types --no-warnings scripts/release/d1-migrate.ts --env production
+        run: |
+          if [ "$WENV" = stage ]; then pnpm run stage:seed
+          else node --experimental-strip-types --no-warnings scripts/release/d1-migrate.ts --env production; fi
       - name: Queues
         if: ${{ !inputs.build_only }}
         working-directory: AlUmmahNowAuth
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
-        run: node --experimental-strip-types --no-warnings scripts/release/queue-consumers.ts --create-queues --config apps/auth/wrangler.json --env production
+        run: node --experimental-strip-types --no-warnings scripts/release/queue-consumers.ts --create-queues --config apps/auth/wrangler.json --env "$WENV"
       - name: Deploy audit consumer, auth, profile and admin
         if: ${{ !inputs.build_only }}
         working-directory: AlUmmahNowAuth
@@ -126,17 +143,20 @@ jobs:
         run: |
           set -euo pipefail
           message="first deploy in the dedicated account ($(git rev-parse --short HEAD))"
-          (cd apps/audit-consumer && npx wrangler deploy ../../dist/audit-consumer/index.js --no-bundle -c wrangler.jsonc --message "$message")
-          (cd apps/auth && npx wrangler deploy -c wrangler.json --env production --no-bundle ../../dist/auth/index.js --message "$message")
-          (cd apps/profile && npx wrangler deploy -c wrangler.json --no-bundle ../../dist/profile/index.js --message "$message")
-          (cd apps/admin && npx wrangler deploy -c build/server/wrangler.json --message "$message")
+          # Production is each config's top level (Auth's own env.production); stage is env.stage everywhere.
+          stage=(); admin=build/server/wrangler.json
+          if [ "$WENV" = stage ]; then stage=(--env stage); admin=build/server/wrangler.stage.json; fi
+          (cd apps/audit-consumer && npx wrangler deploy ../../dist/audit-consumer/index.js --no-bundle -c wrangler.jsonc "${stage[@]}" --message "$message")
+          (cd apps/auth && npx wrangler deploy -c wrangler.json --env "$WENV" --no-bundle ../../dist/auth/index.js --message "$message")
+          (cd apps/profile && npx wrangler deploy -c wrangler.json "${stage[@]}" --no-bundle ../../dist/profile/index.js --message "$message")
+          (cd apps/admin && npx wrangler deploy -c "$admin" --message "$message")
       - name: Queue consumers
         if: ${{ !inputs.build_only }}
         working-directory: AlUmmahNowAuth
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
-        run: node --experimental-strip-types --no-warnings scripts/release/queue-consumers.ts --config apps/auth/wrangler.json --env production
+        run: node --experimental-strip-types --no-warnings scripts/release/queue-consumers.ts --config apps/auth/wrangler.json --env "$WENV"
       # Names only. A warning, not a failure: this workflow deploys, the checks after it decide what is still missing.
       - name: Secrets check
         if: ${{ !inputs.build_only }}
@@ -145,12 +165,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
         run: |
-          node --experimental-strip-types --no-warnings scripts/release/check-secrets.ts --env production \
+          node --experimental-strip-types --no-warnings scripts/release/check-secrets.ts --env "$WENV" \
             || echo "::warning title=Secrets check::Auth reported a missing secret or binding; see the log above"
 
   app-build:
     name: Videos apps, build (${{ matrix.part }})
-    if: github.ref == 'refs/heads/main' && inputs.confirm == 'DEPLOY prod' && (inputs.only == 'all' || inputs.only == 'app')
+    if: github.ref == 'refs/heads/main' && inputs.confirm == format('DEPLOY {0}', inputs.env) && (inputs.only == 'all' || inputs.only == 'app')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -216,7 +236,7 @@ jobs:
           retention-days: 7
 
   app:
-    name: Videos apps (production)
+    name: Videos apps (${{ inputs.env }})
     needs: [auth, app-build]
     if: always() && needs.app-build.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-24.04
@@ -265,32 +285,32 @@ jobs:
         with:
           name: first-deploy-admin-web
           path: AlUmmahNow/apps/admin-web/.open-next/
-      - name: Ensure production resources
+      - name: Ensure resources
         if: ${{ !inputs.build_only }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
-        run: node --experimental-strip-types --no-warnings scripts/release/ensure-resources.ts --env production
+        run: node --experimental-strip-types --no-warnings scripts/release/ensure-resources.ts --env "$WENV"
       - name: Upload private source maps
         if: ${{ !inputs.build_only }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
         run: |
-          node --experimental-strip-types --no-warnings scripts/release/upload-sourcemaps.ts --env production --app web --release "${GITHUB_SHA::12}"
-          node --experimental-strip-types --no-warnings scripts/release/upload-sourcemaps.ts --env production --app admin-web --release "${GITHUB_SHA::12}"
-      - name: Migrate production databases
+          node --experimental-strip-types --no-warnings scripts/release/upload-sourcemaps.ts --env "$WENV" --app web --release "${GITHUB_SHA::12}"
+          node --experimental-strip-types --no-warnings scripts/release/upload-sourcemaps.ts --env "$WENV" --app admin-web --release "${GITHUB_SHA::12}"
+      - name: Migrate the databases
         if: ${{ !inputs.build_only }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
-        run: pnpm release:migrate --env production
+        run: pnpm release:migrate --env "$WENV"
       - name: Deploy the release Workers
         if: ${{ !inputs.build_only }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
-        run: node --experimental-strip-types --no-warnings scripts/cf-move/first-deploy.ts
+        run: node --experimental-strip-types --no-warnings scripts/cf-move/first-deploy.ts --env "$WENV"
       # The transcoder image is built here with Docker and pushed to the target account's registry.
       - name: Deploy media
         if: ${{ !inputs.build_only }}
@@ -300,7 +320,8 @@ jobs:
         run: |
           set -euo pipefail
           cd apps/media
-          pnpm wrangler deploy -c wrangler.jsonc --message "first deploy in the dedicated account (${GITHUB_SHA::7})"
+          stage=(); if [ "$WENV" = stage ]; then stage=(--env stage); fi
+          pnpm wrangler deploy -c wrangler.jsonc "${stage[@]}" --message "first deploy in the dedicated account (${GITHUB_SHA::7})"
       - name: Deploy cost monitor, status page and MCP server
         if: ${{ !inputs.build_only }}
         env:
@@ -309,12 +330,13 @@ jobs:
         run: |
           set -euo pipefail
           message="first deploy in the dedicated account (${GITHUB_SHA::7})"
+          stage=(); if [ "$WENV" = stage ]; then stage=(--env stage); fi
           for app in cost-monitor status; do
-            (cd "apps/$app" && pnpm wrangler deploy -c wrangler.jsonc --message "$message")
+            (cd "apps/$app" && pnpm wrangler deploy -c wrangler.jsonc "${stage[@]}" --message "$message")
           done
           # The MCP server joined the configs after the production inventory was taken: until the inventory and the
           # ID map are refreshed its KV namespaces do not exist in the target, and that must not stop the rest.
-          (cd apps/mcp && pnpm wrangler deploy -c wrangler.jsonc --message "$message") ||
+          (cd apps/mcp && pnpm wrangler deploy -c wrangler.jsonc "${stage[@]}" --message "$message") ||
             echo "::warning::MCP server not deployed. Refresh the production inventory and ID map, then run this workflow again."
       # alummahnow.link is its own zone, which may not be active in the target yet: a refusal must not stop the rest.
       - name: Deploy short links
@@ -324,7 +346,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
         run: |
           cd apps/short-links
-          pnpm wrangler deploy -c wrangler.jsonc --message "first deploy in the dedicated account (${GITHUB_SHA::7})" \
+          stage=(); if [ "$WENV" = stage ]; then stage=(--env stage); fi
+          pnpm wrangler deploy -c wrangler.jsonc "${stage[@]}" --message "first deploy in the dedicated account (${GITHUB_SHA::7})" \
             || echo "::warning title=Short links::not deployed (is the alummahnow.link zone active in the target yet?); run this workflow again with only=app"
       - name: Media CDN settings
         if: ${{ !inputs.build_only }}
@@ -332,30 +355,30 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
         run: |
-          node --experimental-strip-types --no-warnings scripts/media-cdn/apply.ts --env production --apply \
-            || echo "::warning title=Media CDN settings::scripts/media-cdn/apply.ts --env production did not finish; see the log above"
+          node --experimental-strip-types --no-warnings scripts/media-cdn/apply.ts --env "$WENV" --apply \
+            || echo "::warning title=Media CDN settings::scripts/media-cdn/apply.ts --env $WENV did not finish; see the log above"
       - name: Sync translations with the repo
         if: ${{ !inputs.build_only }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
         run: |
-          pnpm exec tsx scripts/release/sync-translations.ts --env production \
-            || echo "::warning title=Translations::sync-translations.ts --env production did not finish; see the log above"
+          pnpm exec tsx scripts/release/sync-translations.ts --env "$WENV" \
+            || echo "::warning title=Translations::sync-translations.ts --env $WENV did not finish; see the log above"
       - name: Secrets check
         if: ${{ !inputs.build_only }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
         run: |
-          node --experimental-strip-types --no-warnings scripts/release/check-secrets.ts --env production \
+          node --experimental-strip-types --no-warnings scripts/release/check-secrets.ts --env "$WENV" \
             || echo "::warning title=Secrets check::the videos apps reported a missing secret or binding; see the log above"
 
   cms:
-    name: CMS (production)
+    name: CMS (${{ inputs.env }})
     needs: [auth, app-build, app]
     if: >-
-      always() && github.ref == 'refs/heads/main' && inputs.confirm == 'DEPLOY prod' &&
+      always() && github.ref == 'refs/heads/main' && inputs.confirm == format('DEPLOY {0}', inputs.env) &&
       (inputs.only == 'all' || inputs.only == 'cms') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -382,49 +405,50 @@ jobs:
         working-directory: .
         run: node --experimental-strip-types --no-warnings AlUmmahNow/scripts/cf-move/apply-config.ts --repos-dir . --repo AlUmmahNowCMS
       - run: npm ci
+      # CMS production is the config's top level (--env=), stage its env.stage.
       - name: Bundle
-        run: npx wrangler deploy --dry-run --env= --outdir dist/production
-      - name: Migrate production D1 (expand-only)
+        run: npx wrangler deploy --dry-run --env="${WENV/production/}" --outdir "dist/$WENV"
+      - name: Migrate D1 (expand-only)
         if: ${{ !inputs.build_only }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
-        run: npx wrangler d1 migrations apply DB --remote --env=""
+        run: npx wrangler d1 migrations apply DB --remote --env="${WENV/production/}"
       - name: Deploy
         if: ${{ !inputs.build_only }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
           CI: 'true'
-        run: npx wrangler deploy --env= --no-bundle dist/production/index.js --message "first deploy in the dedicated account ($(git rev-parse --short HEAD))"
+        run: npx wrangler deploy --env="${WENV/production/}" --no-bundle "dist/$WENV/index.js" --message "first deploy in the dedicated account ($(git rev-parse --short HEAD))"
       - name: Queue consumers
         if: ${{ !inputs.build_only }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
-        run: node --experimental-strip-types --no-warnings scripts/release/queue-consumers.ts --env production
+        run: node --experimental-strip-types --no-warnings scripts/release/queue-consumers.ts --env "$WENV"
       - name: Home timeline format
         if: ${{ !inputs.build_only }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
         run: |
-          node --experimental-strip-types --no-warnings scripts/release/feed-format.ts --env production \
-            || echo "::warning title=Home timeline::feed-format.ts --env production did not finish; see the log above"
+          node --experimental-strip-types --no-warnings scripts/release/feed-format.ts --env "$WENV" \
+            || echo "::warning title=Home timeline::feed-format.ts --env $WENV did not finish; see the log above"
       - name: Secrets check
         if: ${{ !inputs.build_only }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
         run: |
-          node --experimental-strip-types --no-warnings scripts/check-secrets.ts --env production \
+          node --experimental-strip-types --no-warnings scripts/check-secrets.ts --env "$WENV" \
             || echo "::warning title=Secrets check::CMS reported a missing secret or binding; see the log above"
 
   ui:
-    name: Sites (production)
+    name: Sites (${{ inputs.env }})
     needs: [auth, app-build, app, cms]
     if: >-
-      always() && github.ref == 'refs/heads/main' && inputs.confirm == 'DEPLOY prod' &&
+      always() && github.ref == 'refs/heads/main' && inputs.confirm == format('DEPLOY {0}', inputs.env) &&
       (inputs.only == 'all' || inputs.only == 'ui') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -459,7 +483,7 @@ jobs:
           ref=$(git ls-remote https://github.com/Al-Ummah-Now/AlUmmahNowWiki.git refs/heads/main | cut -f1)
           [ -n "$ref" ] || { echo "::error::could not read the wiki's main"; exit 1; }
           export REGISTRY_REF=$ref
-          (cd apps/dev && npm run registry && npm run build && npm run env-files -- --env production)
+          (cd apps/dev && npm run registry && npm run build && npm run env-files -- --env "$WENV")
       - name: Deploy www, sites and the dev site
         if: ${{ !inputs.build_only }}
         env:
@@ -469,14 +493,18 @@ jobs:
         run: |
           set -euo pipefail
           message="first deploy in the dedicated account ($(git rev-parse --short HEAD))"
-          (cd apps/www && npx wrangler deploy -c wrangler.jsonc --message "$message")
+          stage=(); if [ "$WENV" = stage ]; then stage=(--env stage); fi
+          (cd apps/www && npx wrangler deploy -c wrangler.jsonc "${stage[@]}" --message "$message")
           # alummahnow.org and alummahnow.dev are their own zones, which may not be active in the target yet.
-          (cd apps/dev && npx wrangler deploy -c wrangler.jsonc --message "$message") \
+          (cd apps/dev && npx wrangler deploy -c wrangler.jsonc "${stage[@]}" --message "$message") \
             || echo "::warning title=dev::not deployed (is its zone active in the target yet?); run this workflow again with only=ui"
           # The sites Worker's own-domain route (*/*) needs Cloudflare for SaaS on alummahnow.org. Wrangler sends the
           # routes as one set, so a zone without it refuses them all (code 10022) and every site answers 522. The
           # second try leaves that one route out: the alummahnow.org sites serve, and own domains wait for SaaS.
-          if ! (cd apps/sites && npx wrangler deploy -c wrangler.jsonc --message "$message"); then
+          if [ "$WENV" = stage ]; then
+            (cd apps/sites && npx wrangler deploy -c wrangler.jsonc --env stage --message "$message") \
+              || echo "::warning title=sites::stage not deployed; see the log above"
+          elif ! (cd apps/sites && npx wrangler deploy -c wrangler.jsonc --message "$message"); then
             node -e '
               const fs = require("node:fs");
               const config = fs.readFileSync("apps/sites/wrangler.jsonc", "utf8");
@@ -498,8 +526,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
         run: |
-          npm run check:secrets -- --env production --ensure \
-            || echo "::warning title=Sites secrets::check:secrets --env production --ensure reported a problem; see the log above"
+          npm run check:secrets -- --env "$WENV" --ensure \
+            || echo "::warning title=Sites secrets::check:secrets --env $WENV --ensure reported a problem; see the log above"
       - name: Secrets check (www)
         if: ${{ !inputs.build_only }}
         working-directory: AlUmmahNowUI/apps/www
@@ -507,5 +535,5 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
         run: |
-          npm run --silent check:secrets -- --env production \
+          npm run --silent check:secrets -- --env "$WENV" \
             || echo "::warning title=Secrets check::www reported a missing secret or binding; see the log above"
