@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Cloudflare } from './cloudflare.ts';
 import type { R2Access } from './copy.ts';
 import type { S3Object } from './s3.ts';
-import { backgroundSelect, copyShard, shardOf, sourceQueues } from './side.ts';
+import { backgroundSelect, copyShard, ensureQueues, probeQueue, shardOf, sourceQueues } from './side.ts';
 
 const object = (key: string, lastModified = '2026-12-01T00:00:00.000Z'): S3Object => ({key, size: 1, lastModified, etag: 'a'.repeat(32)});
 const account = (digit: string) => new Cloudflare(digit.repeat(32), 'test', async () => Response.json({success: true, result: {}}));
@@ -68,4 +68,32 @@ test('the source queue check reads only, and reports the queues whose name match
   assert.equal(await sourceQueues(source, 'video-pull'), 2);
   assert.ok(calls.every(call => call.startsWith('GET ')), calls.join(', '));
   assert.equal(calls.filter(call => call.endsWith('/metrics')).length, 2);
+});
+
+test('missing target queues are created, and a refused name is told from an account that creates none', async () => {
+  const queues = ['al-ummah-now-errors'];
+  const calls: string[] = [];
+  const target = new Cloudflare('2'.repeat(32), 'test', async (url, init) => {
+    const body = init?.body ? JSON.parse(String(init.body)) as {queue_name: string} : undefined;
+    calls.push(`${init?.method} ${body?.queue_name ?? ''}`.trim());
+    if (init?.method === 'GET') {
+      return Response.json({success: true, result: queues.map(queue_name => ({queue_id: 'a'.repeat(32), queue_name})),
+        result_info: {page: 1, per_page: 100, total_pages: 1, count: queues.length, total_count: queues.length}});
+    }
+    if (init?.method === 'DELETE') return Response.json({success: true, result: null});
+    if (body?.queue_name === 'refused') return Response.json({success: false, errors: [{code: 10013, message: 'An unknown error'}]}, {status: 500});
+    if (body?.queue_name === 'made-anyway') {
+      queues.push('made-anyway');
+      return Response.json({success: false, errors: [{code: 10013, message: 'An unknown error'}]}, {status: 500});
+    }
+    queues.push(body!.queue_name);
+    return Response.json({success: true, result: {queue_id: 'b'.repeat(32), queue_name: body!.queue_name}});
+  });
+  await ensureQueues(target, ['al-ummah-now-errors', 'al-ummah-now-video-pull', 'made-anyway'], async () => {});
+  assert.deepEqual(calls.filter(call => call.startsWith('POST')), ['POST al-ummah-now-video-pull', 'POST made-anyway']);
+  calls.length = 0;
+  await assert.rejects(ensureQueues(target, ['refused'], async () => {}), /Queues not created: refused/);
+  assert.equal(calls.filter(call => call === 'POST refused').length, 3);
+  assert.ok(calls.includes('POST ' + probeQueue) && calls.includes('DELETE'), calls.join(', '));
+  await assert.rejects(ensureQueues(target, ['Bad Name']), /lower-case/);
 });

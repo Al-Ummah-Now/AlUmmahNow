@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { Cloudflare, segment } from './cloudflare.ts';
+import { Cloudflare, segment, sleep } from './cloudflare.ts';
 import { actionsMask, copyBucket, formatBytes, perHour, r2Access, required } from './copy.ts';
 import type { Dashboard, Item } from './discovery.ts';
 import type { ZoneMap } from './dns.ts';
@@ -20,6 +20,7 @@ import { readState, stateBucket, stateClient } from './state.ts';
 // the target account only and never take the state lock or write the state, so they cannot disturb the running step.
 //   peek   read-only: what the copy has reached (Super Slurper jobs, target buckets, D1 databases, Workers).
 //   stubs  creates the production Workers the target lacks as stubs and attaches their custom domains.
+//   ensure-queues  target account: creates the named queues the target lacks and says what Cloudflare answers.
 //   queues read-only, source account: backlog, consumers and paused state of the source queues whose name holds a
 //          given text. For a queue that joined the configs after the inventory and so was never frozen or bridged.
 //   copy   one shard of a bucket's keys from the source to the target, for a bucket the final copy deferred. Many
@@ -126,6 +127,58 @@ export async function sourceQueues(source: Cloudflare, match: string) {
   return queues.length;
 }
 
+export const probeQueue = 'al-ummah-now-cf-move-probe-create';
+
+/**
+ * Creates the queues the target lacks (a queue that joined the configs after the inventory was never provisioned, and
+ * the first deploy needs it). Says what Cloudflare answers for each name. When a name is refused it tries a throwaway
+ * probe queue, which tells a refused name from an account that cannot create any queue, and deletes the probe.
+ */
+export async function ensureQueues(target: Cloudflare, names: string[], delay = sleep) {
+  if (!names.length || names.some(name => !/^[a-z0-9-]{1,63}$/.test(name))) throw new Error('queue names: lower-case letters, digits and dashes');
+  const path = target.account + '/queues';
+  const list = () => target.list<Item>(path, {per_page: 100});
+  const reason = (error: unknown) => error instanceof Error ? error.message.replaceAll(target.id, '<account>') : 'unknown failure';
+  const existing = await list();
+  log(`${existing.length} queue(s) in the target: ${existing.map(queue => String(queue.queue_name)).sort().join(', ')}`);
+  const refused: string[] = [];
+  for (const name of names) {
+    if (existing.some(queue => queue.queue_name === name)) {
+      log(`${name}: exists.`);
+      continue;
+    }
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await target.write('POST', path, {queue_name: name});
+        log(`${name}: created.`);
+        break;
+      } catch (error) {
+        // A failed answer does not prove the queue was not made.
+        if ((await list()).some(queue => queue.queue_name === name)) {
+          log(`${name}: created (the create call answered: ${reason(error)}).`);
+          break;
+        }
+        log(`${name}: attempt ${attempt} refused: ${reason(error)}`);
+        if (attempt === 3) {
+          refused.push(name);
+          break;
+        }
+        await delay(10_000);
+      }
+    }
+  }
+  if (refused.length) {
+    try {
+      const probe = await target.write<Item>('POST', path, {queue_name: probeQueue});
+      await target.write('DELETE', path + '/' + segment(String(probe.queue_id)));
+      log('A probe queue was created and deleted: the account creates queues, and only the names above are refused.');
+    } catch (error) {
+      log(`A probe queue is refused too: ${reason(error)}`);
+    }
+    throw new Error('Queues not created: ' + refused.join(', '));
+  }
+}
+
 /** The shard a key belongs to: stable, and independent of how the keys are laid out. */
 export const shardOf = (key: string, shards: number) => createHash('sha256').update(key).digest().readUInt32BE(0) % shards;
 
@@ -178,14 +231,20 @@ async function main() {
     confirm: {type: 'string'}, bucket: {type: 'string'}, shards: {type: 'string'}, shard: {type: 'string'}, 'stale-before': {type: 'string'},
   }});
   const job = positionals[0];
-  if (positionals.length !== 1 || !['peek', 'stubs', 'copy', 'queues'].includes(job)) {
+  if (positionals.length !== 1 || !['peek', 'stubs', 'copy', 'queues', 'ensure-queues'].includes(job)) {
     throw new Error('Usage: side.ts peek [--bucket name] | stubs --confirm "APPLY stubs prod" | queues --bucket text | ' +
+      'ensure-queues --bucket name,name --confirm "APPLY queues" | ' +
       'copy --bucket name --shards n --shard i --confirm "APPLY copy <bucket>"');
   }
   if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('Side jobs run in the approved GitHub Actions workflow');
   if (job === 'stubs' && values.confirm !== 'APPLY stubs prod') throw new Error('Confirm with: APPLY stubs prod');
   const token = required('CF_MOVE_TARGET_API_TOKEN');
   const target = new Cloudflare(required('CF_MOVE_TARGET_ACCOUNT_ID'), token);
+  if (job === 'ensure-queues') {
+    if (values.confirm !== 'APPLY queues') throw new Error('Confirm with: APPLY queues');
+    await ensureQueues(target, (values.bucket ?? '').split(',').map(name => name.trim()).filter(Boolean));
+    return;
+  }
   if (job === 'copy' || job === 'queues') {
     const bucket = values.bucket ?? '';
     // Until the CI credentials flip, CLOUDFLARE_* are the source account. CF_MOVE_SOURCE_* override them afterwards.
