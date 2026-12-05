@@ -124,5 +124,5 @@ test('a pending zone gets an activation check; an active one is left alone; a re
 });
 
 test('phases that touch copied data or open writes need the final copy; the two before them do not', () => {
-  assert.deepEqual(goLivePhases.filter(phase => !afterFinalCopy.includes(phase)), ['bootstrap-workers', 'attach-domains', 'recreate-hostnames']);
+  assert.deepEqual(goLivePhases.filter(phase => !afterFinalCopy.includes(phase)), ['bootstrap-workers', 'attach-domains', 'recreate-hostnames', 'restore-workflows']);
 });

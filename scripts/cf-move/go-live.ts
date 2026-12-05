@@ -14,7 +14,7 @@ import type { Side } from './relay.ts';
 // the real Worker.
 
 export const goLivePhases = ['bootstrap-workers', 'attach-domains', 'rotate-plain-secrets', 'enable-target-writes',
-  'recreate-hostnames', 'resume-target', 'bridge-source-queues'] as const;
+  'recreate-hostnames', 'resume-target', 'bridge-source-queues', 'restore-workflows'] as const;
 export type GoLivePhase = typeof goLivePhases[number];
 /** Phases that act on the copied data or open the target to writes: they need the verified final copy. */
 export const afterFinalCopy: readonly GoLivePhase[] = ['rotate-plain-secrets', 'enable-target-writes', 'resume-target', 'bridge-source-queues'];

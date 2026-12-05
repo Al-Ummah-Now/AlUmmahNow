@@ -610,8 +610,21 @@ async function main() {
         if ((await checkZones(target, zoneMap, log)).length) log('SaaS hostnames are checked once every zone is active: run recreate-hostnames again then.');
         else await activateSaas(target, entries[0].dashboard, zoneMap);
       },
-      'resume-target': tasks['resume-target'],
+      // The cutover's resume without two things. The GitHub-scheduled workflows the freeze disabled stay off: until
+      // the CI credentials point at the target they would read and clean the frozen source (restore-workflows turns
+      // them back on). And a hostname in a zone that is not active yet cannot answer, so only hostnames that do
+      // answer must report maintenance off.
+      'resume-target': async () => {
+        await restoreCrons(target, entries);
+        const pending = await checkZones(target, zoneMap, log);
+        await verifyFreeze(entries, false, undefined, undefined, undefined, pending.length > 0);
+        for (const [index, entry] of entries.entries()) {
+          await requeueJobs(target, entry.inventory, maps[index], join(directory, entry.inventory.env, 'final'), log);
+        }
+        log('GitHub-scheduled workflows stay disabled. Run restore-workflows once the CI credentials point at the target.');
+      },
       'bridge-source-queues': tasks['bridge-source-queues'],
+      'restore-workflows': () => restoreScheduledWorkflows(directory, wfEnv, undefined, log),
     };
     await work[phase]();
     const journal = join(current, 'go-live.json');
