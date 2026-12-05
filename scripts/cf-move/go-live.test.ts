@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { Cloudflare } from './cloudflare.ts';
 import type { Dashboard } from './discovery.ts';
-import { afterFinalCopy, attachDomains, bootstrapWorkers, checkZones, goLivePhases } from './go-live.ts';
+import { afterFinalCopy, attachDomains, bootstrapWorkers, checkZones, goLivePhases, stub } from './go-live.ts';
 import type { Inventory } from './inventory.ts';
 
 const dst = '2'.repeat(32);
@@ -34,6 +34,27 @@ test('bootstrap creates only the Workers the target lacks, as stubs with no rout
     assert.equal(config.workers_dev, false);
   }
   assert.match(lines.at(-1)!, /2 Worker\(s\) created, 1 already in the target/);
+});
+
+test('the stub answers 503 with a bilingual page for a browser and JSON for every other client', async () => {
+  const worker = (await import('data:text/javascript,' + encodeURIComponent(stub))).default as {fetch(request: Request): Response};
+  const page = worker.fetch(new Request('https://alummahnow.net/', {headers: {accept: 'text/html,application/xhtml+xml'}}));
+  assert.equal(page.status, 503);
+  assert.equal(page.headers.get('retry-after'), '120');
+  assert.match(page.headers.get('content-type') ?? '', /^text\/html/);
+  const html = await page.text();
+  assert.match(html, /back shortly/);
+  assert.match(html, /<p lang="ar" dir="rtl">/);
+  for (const accept of ['application/json', '*/*', undefined]) {
+    const api = worker.fetch(new Request('https://videos.api.alummahnow.net/v1/feed', {headers: accept ? {accept} : {}}));
+    assert.equal(api.status, 503);
+    assert.equal(api.headers.get('retry-after'), '120');
+    const body = await api.json() as Record<string, unknown>;
+    assert.equal(body.code, 'maintenance');
+    assert.ok(body.message && body.message_ar);
+    // The freeze check reads `active` on hostnames that answer: a stub must never look like an application.
+    assert.equal('active' in body, false);
+  }
 });
 
 test('the stub config is removed after each deploy', async () => {
