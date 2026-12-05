@@ -471,10 +471,25 @@ jobs:
           message="first deploy in the dedicated account ($(git rev-parse --short HEAD))"
           (cd apps/www && npx wrangler deploy -c wrangler.jsonc --message "$message")
           # alummahnow.org and alummahnow.dev are their own zones, which may not be active in the target yet.
-          for app in sites dev; do
-            (cd "apps/$app" && npx wrangler deploy -c wrangler.jsonc --message "$message") \
-              || echo "::warning title=$app::not deployed (is its zone active in the target yet?); run this workflow again with only=ui"
-          done
+          (cd apps/dev && npx wrangler deploy -c wrangler.jsonc --message "$message") \
+            || echo "::warning title=dev::not deployed (is its zone active in the target yet?); run this workflow again with only=ui"
+          # The sites Worker's own-domain route (*/*) needs Cloudflare for SaaS on alummahnow.org. Wrangler sends the
+          # routes as one set, so a zone without it refuses them all (code 10022) and every site answers 522. The
+          # second try leaves that one route out: the alummahnow.org sites serve, and own domains wait for SaaS.
+          if ! (cd apps/sites && npx wrangler deploy -c wrangler.jsonc --message "$message"); then
+            node -e '
+              const fs = require("node:fs");
+              const config = fs.readFileSync("apps/sites/wrangler.jsonc", "utf8");
+              const without = config.replace(/,(\s*\/\/[^\n]*\n)*\s*\{\s*"pattern":\s*"\*\/\*"[^}]*\}/, "");
+              if (without === config) throw new Error("the own-domain route is not where it was");
+              fs.writeFileSync("apps/sites/wrangler.no-own-domains.jsonc", without);
+            '
+            if (cd apps/sites && npx wrangler deploy -c wrangler.no-own-domains.jsonc --message "$message"); then
+              echo "::warning title=sites::deployed without the own-domain route (*/*): enable Cloudflare for SaaS on alummahnow.org in the target, then run this workflow again with only=ui"
+            else
+              echo "::warning title=sites::not deployed (is its zone active in the target yet?); run this workflow again with only=ui"
+            fi
+          fi
       # Generates a secret the sites Worker needs and does not have yet (names only in the log).
       - name: Sites secrets
         if: ${{ !inputs.build_only }}
