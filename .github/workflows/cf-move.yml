@@ -21,6 +21,7 @@ on:
           - thaw
           - rehearsal
           - cutover
+          - go-live
           - retire
       env:
         description: Environment (account-wide steps use prod)
@@ -59,6 +60,13 @@ on:
         default: open
         type: choice
         options: [open, closed]
+      phase:
+        description: >-
+          go-live only. One phase, or several separated by commas (run in that order): bootstrap-workers, attach-domains,
+          rotate-plain-secrets, enable-target-writes, recreate-hostnames, resume-target, bridge-source-queues, restore-workflows.
+        required: false
+        default: bootstrap-workers
+        type: string
       interim:
         description: dns-interim only. status tests one hostname, all covers every proxied source hostname, remove deletes them.
         required: false
@@ -191,7 +199,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install Wrangler and rclone
-        if: contains(fromJSON('["secrets-relay","data-copy","freeze/drain","rehearsal","cutover","retire"]'), inputs.step) && !inputs.dry_run
+        if: contains(fromJSON('["secrets-relay","data-copy","freeze/drain","rehearsal","cutover","go-live","retire"]'), inputs.step) && !inputs.dry_run
         run: |
           set -euo pipefail
           # The lockfile's Wrangler, outside the workspace (no private registry needed). No credentials in this step.
@@ -223,6 +231,7 @@ jobs:
           COPY_MODE: ${{ inputs.copy_mode }}
           USE_RCLONE: ${{ inputs.rclone }}
           INTERIM_MODE: ${{ inputs.interim }}
+          GO_LIVE_PHASE: ${{ inputs.phase }}
           CF_MOVE_SOURCE_R2_KEY: ${{ secrets.CF_MOVE_SOURCE_R2_KEY }}
           CF_MOVE_SOURCE_R2_SECRET: ${{ secrets.CF_MOVE_SOURCE_R2_SECRET }}
           CF_MOVE_TARGET_R2_KEY: ${{ secrets.CF_MOVE_TARGET_R2_KEY }}
@@ -254,6 +263,7 @@ jobs:
           if [[ "$MOVE_STEP" == "data-copy" && "$COPY_MODE" == "final" ]]; then flags+=(--final); fi
           if [[ "$USE_RCLONE" == "true" ]]; then flags+=(--rclone); fi
           if [[ "$MOVE_STEP" == "dns-interim" ]]; then flags+=(--interim "$INTERIM_MODE"); fi
+          if [[ "$MOVE_STEP" == "go-live" ]]; then flags+=(--phase "$GO_LIVE_PHASE"); fi
           node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts \
             "$MOVE_STEP" --env "$MOVE_ENV" --confirm "$MOVE_CONFIRM" "${flags[@]}"
       - name: Clean up temporary Workers and tokens

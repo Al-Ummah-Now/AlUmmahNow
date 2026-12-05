@@ -9,7 +9,7 @@ import { Cloudflare } from './cloudflare.ts';
 import { classifyIssues, type Dashboard, type Item } from './discovery.ts';
 import { generatedHosts, isGenerated, portableReferences } from './dns.ts';
 import { pageRuleCandidates } from './review.ts';
-import { plannedChanges } from './rewrite.ts';
+import { applyConfig, plannedChanges } from './rewrite.ts';
 import { S3, S3Error, deriveS3 } from './s3.ts';
 import { assertDeployIsSource, pullState, pushState, resolveSource, stateBucket } from './state.ts';
 import { splitSensitive } from './snapshot.ts';
@@ -213,6 +213,15 @@ test('config rewrite replaces every known source ID in tracked files and keeps f
     assert.ok(app.files.find(file => file.file === 'wrangler.jsonc')!.text.includes('66666666-7777-8888-9999-000000000000'));
     assert.deepEqual(plan.flatMap(row => row.leftovers), []);
     assert.equal(existsSync(join(root, 'AlUmmahNow', 'scripts', 'cf-move', 'map.json')), true);
+    // The first deploy rewrites one checkout in place: no branch, no commit, the other repositories untouched.
+    const zoneIds = {['9'.repeat(32)]: '8'.repeat(32)};
+    assert.deepEqual(applyConfig(root, 'AlUmmahNowCMS', [map('qa'), map('stage'), map('prod')], zoneIds).sort(),
+      ['scripts/cf-move/map.json', 'wrangler.jsonc', 'zone.ts']);
+    assert.match(readFileSync(join(root, 'AlUmmahNowCMS', 'wrangler.jsonc'), 'utf8'), /"account_id": "b{32}"/);
+    assert.ok(readFileSync(join(root, 'AlUmmahNowUI', 'wrangler.jsonc'), 'utf8').includes(source));
+    assert.equal(readFileSync(join(root, 'AlUmmahNow', 'scripts', 'cf-move', 'map.json'), 'utf8'), `"${source}"`);
+    assert.deepEqual(applyConfig(root, 'AlUmmahNowCMS', [map('qa'), map('stage'), map('prod')], zoneIds), []);
+    assert.throws(() => applyConfig(root, 'SomethingElse', [map('qa'), map('stage'), map('prod')], zoneIds), /Unknown repository/);
   } finally {
     rmSync(root, {recursive: true, force: true});
   }

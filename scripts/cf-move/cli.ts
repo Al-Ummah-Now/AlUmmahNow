@@ -40,6 +40,7 @@ import { dnsReviewReport } from './review.ts';
 import { recordFlip, retireClient } from './flip.ts';
 import { applyInterim, removeInterim, removeInterimBeforeDeploy, sourceResolver } from './interim.ts';
 import { captureUnfinishedJobs, requeueJobs } from './requeue.ts';
+import { afterFinalCopy, attachDomains, bootstrapWorkers, checkZones, goLivePhases, type GoLivePhase } from './go-live.ts';
 
 const descriptions = {
   inventory: 'Enumerate tracked Wrangler bindings, read the source dashboard, save the private snapshot to the state bucket and publish a redacted summary.',
@@ -55,6 +56,7 @@ const descriptions = {
   thaw: 'QA only: undo freeze/drain on the source (resume queue delivery, restore crons, turn off maintenance, verify, and re-enable scheduled workflows).',
   rehearsal: 'QA only: check the cutover bridge on throwaway queues, freeze QA in the source, run the final QA copy into the target, verify, then thaw QA and empty the target D1 and KV copies.',
   cutover: 'Run one account-wide cutover with checkpoints, an owner registrar pause and staged deployment.',
+  'go-live': 'Bring one environment up in the target outside the cutover, one phase per run (--phase): stub Workers, custom domains, plain secrets, writes on, hostnames, resume, queue bridge.',
   retire: 'After a verified cutover and 30 days, and once the cutover bridge has drained every source queue, remove only inventory-matched workers, D1, KV, queues and non-evidence R2.',
 } as const;
 type Step = keyof typeof descriptions;
@@ -81,6 +83,7 @@ function configPlan(step: Step, entries: Inventory[], options: {final?: boolean;
     thaw: ['Resume queue delivery', 'Restore source schedules', 'Turn off and verify maintenance', 'Restore GitHub-scheduled workflows'],
     rehearsal: ['Check the cutover bridge on throwaway probe queues', 'Freeze QA in the source', 'Final QA copy: R2, D1, KV', 'Verify counts and checksums', 'Thaw QA in the source', 'Empty target D1 and KV copies'],
     cutover: phases.map(phase => phase === 'final-data-copy' ? phase + ' using ' + r2 : phase),
+    'go-live': goLivePhases.map(phase => phase + (afterFinalCopy.includes(phase) ? ' (needs the verified final copy)' : '')),
     retire: ['Validate matching completed cutover and 30-day wait', 'Check the cutover bridge ran 13 h and every bridged source queue is empty', 'Delete only approved workers, D1, KV, queues and non-evidence R2', 'Remove the bridge Worker and revoke its target token'],
   }[step];
   return {
@@ -134,6 +137,7 @@ async function main() {
       env: {type: 'string'}, 'dry-run': {type: 'boolean'}, confirm: {type: 'string'}, help: {type: 'boolean'},
       'repos-dir': {type: 'string'}, 'state-dir': {type: 'string'}, 'out-dir': {type: 'string'}, maps: {type: 'string'},
       final: {type: 'boolean'}, rclone: {type: 'boolean'}, step: {type: 'string'}, interim: {type: 'string'},
+      phase: {type: 'string'},
     },
   });
   if (values.help) {
@@ -490,7 +494,7 @@ async function main() {
   // Hooks get only the GitHub token. The held PRs are pinned in the committed id-maps/config-prs.json.
   const hook = (name: Parameters<typeof runHook>[0]) => runHook(name, {GH_TOKEN: required('GH_TOKEN')});
   const identity = accountIdentity(entries, source, target);
-  const result = await runCutover(directory, identity, removeInterimBeforeDeploy({
+  const tasks = {
     preflight: async () => {
       for (const item of entries) {
         const {open} = classifyIssues(item.dashboard, review?.resolutions);
@@ -531,7 +535,10 @@ async function main() {
     },
     'rotate-plain-secrets': async () => {
       const plans = entries.map(({inventory}, index) => rotationPlan(root, inventory, maps[index]));
-      const rotate = rotationCommand(root, target, targetToken, required('CF_MOVE_GH_TOKEN'));
+      // Production updates no Actions secret (only QA and stage carry test secrets), so the workflow token is enough there.
+      const updatesActions = plans.some(plan => [...plan.fresh, ...plan.oauth].some(entry => entry.gh?.length));
+      const rotate = rotationCommand(root, target, targetToken,
+        updatesActions ? required('CF_MOVE_GH_TOKEN') : process.env.CF_MOVE_GH_TOKEN || required('GH_TOKEN'));
       for (const plan of plans) await rotatePlainSecrets(target, plan, rotate);
     },
     // Release smoke and E2E need to make writes. Source stays frozen after
@@ -555,7 +562,7 @@ async function main() {
     },
     'resume-target': async () => {
       await restoreCrons(target, entries);
-      await restoreScheduledWorkflows(directory, 'prod', undefined, log);
+      await restoreScheduledWorkflows(directory, wfEnv, undefined, log);
       await verifyFreeze(entries, false);
       // Delayed admin-job messages stayed in the paused source queues: each unfinished job gets one delivery here.
       for (const [index, entry] of entries.entries()) {
@@ -576,8 +583,64 @@ async function main() {
       }
     },
     'verify-live': async () => hook('verify-live'),
+  };
+  if (step === 'go-live') {
+    // One phase, or several separated by commas: they run in the order given and stop at the first failure.
+    const selected = (values.phase ?? '').split(',').map(name => name.trim()).filter(Boolean) as GoLivePhase[];
+    if (!selected.length || selected.some(phase => !goLivePhases.includes(phase))) {
+      throw new Error('Unknown --phase. Use one or more of: ' + goLivePhases.join(', '));
+    }
+    if (selected.some(phase => afterFinalCopy.includes(phase))) {
+      const copied = join(current, 'final', 'verified-data.json');
+      if (!existsSync(copied) || !readJson<{final?: boolean}>(copied).final) {
+        throw new Error('This phase needs the verified final copy of ' + env + '. Run freeze/drain and data-copy (final) first.');
+      }
+    }
+    const work: Record<GoLivePhase, () => Promise<unknown>> = {
+      'bootstrap-workers': async () => {
+        await removeInterim(target, directory, [env], log);
+        await bootstrapWorkers(target, entries[0].inventory, sourceWrangler(), log);
+      },
+      'attach-domains': async () => {
+        await checkZones(target, zoneMap, log);
+        await attachDomains(target, entries[0].inventory, entries[0].dashboard, zoneMap, log);
+      },
+      'rotate-plain-secrets': tasks['rotate-plain-secrets'],
+      'enable-target-writes': tasks['enable-target-writes'],
+      // R2 custom domains first: they serve media. The SaaS check wants every zone active and comes last.
+      'recreate-hostnames': async () => {
+        await activateR2(target, entries, maps, zoneMap);
+        if ((await checkZones(target, zoneMap, log)).length) log('SaaS hostnames are checked once every zone is active: run recreate-hostnames again then.');
+        else await activateSaas(target, entries[0].dashboard, zoneMap);
+      },
+      // The cutover's resume without two things. The GitHub-scheduled workflows the freeze disabled stay off: until
+      // the CI credentials point at the target they would read and clean the frozen source (restore-workflows turns
+      // them back on). And a hostname in a zone that is not active yet cannot answer, so only hostnames that do
+      // answer must report maintenance off.
+      'resume-target': async () => {
+        await restoreCrons(target, entries);
+        const pending = await checkZones(target, zoneMap, log);
+        await verifyFreeze(entries, false, undefined, undefined, undefined, pending.length > 0);
+        for (const [index, entry] of entries.entries()) {
+          await requeueJobs(target, entry.inventory, maps[index], join(directory, entry.inventory.env, 'final'), log);
+        }
+        log('GitHub-scheduled workflows stay disabled. Run restore-workflows once the CI credentials point at the target.');
+      },
+      'bridge-source-queues': tasks['bridge-source-queues'],
+      'restore-workflows': () => restoreScheduledWorkflows(directory, wfEnv, undefined, log),
+    };
+    const journal = join(current, 'go-live.json');
+    for (const phase of selected) {
+      await work[phase]();
+      const done = existsSync(journal) ? readJson<{phase: string; at: string; run: string}[]>(journal) : [];
+      writeJson(journal, [...done, {phase, at: new Date().toISOString(), run: runId()}]);
+      log(`go-live ${env}: ${phase} done.`);
+    }
+    return;
+  }
   // Interim records of an early registrar move go before the environment they stand in for deploys.
-  }, selected => removeInterim(target, directory, [selected], log)), env);
+  const result = await runCutover(directory, identity, removeInterimBeforeDeploy(tasks,
+    selected => removeInterim(target, directory, [selected], log)), env);
   process.stdout.write(result === 'paused'
     ? 'Cutover paused at a checkpoint. Check cutover.jsonl for the registrar or Auth release gate, then resume with the same state.\n'
     : 'Verified cutover completed.\n');

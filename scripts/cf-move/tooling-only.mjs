@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 
 const [before, head] = process.argv.slice(2);
-const toolingFiles = new Set(['.github/workflows/cf-move.yml', '.github/workflows/cf-move-tests.yml']);
+const toolingFiles = new Set(['.github/workflows/cf-move.yml', '.github/workflows/cf-move-tests.yml', '.github/workflows/cf-move-deploy.yml']);
 const toolingSpecial = new Set(['package.json', '.gitignore', '.github/workflows/deploy.yml', 'scripts/ci/select/graph.ts']);
 const git = (...args) => execFileSync('git', args, {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']});
 
