@@ -4,6 +4,8 @@
 // internal API key in the Secrets Store, so the key never leaves Cloudflare and never reaches the runner. It
 // forwards only the allowlisted internal calls the freeze needs (comms counter drain, Admin Errors report)
 // and adds the X-API-Key header itself. Responses carry the upstream status and JSON body only. Nothing logs.
+// A rule that names a service binding is sent to that Worker directly, so the call does not depend on the public
+// hostname (it stops answering when a registrar move takes the source zone off the edge).
 
 const encoder = new TextEncoder();
 
@@ -21,7 +23,7 @@ function sameText(left, right) {
 
 function allowed(env, url, method) {
   const rules = JSON.parse(env.PROXY_ALLOW ?? '[]');
-  return rules.some(rule => rule.host === url.host && rule.methods.includes(method) && new RegExp(rule.path).test(url.pathname) && !url.search);
+  return rules.find(rule => rule.host === url.host && rule.methods.includes(method) && new RegExp(rule.path).test(url.pathname) && !url.search);
 }
 
 export default {
@@ -43,7 +45,8 @@ export default {
       return json({error: 'bad request'}, 400);
     }
     const method = String(input.method ?? 'GET');
-    if (url.protocol !== 'https:' || !allowed(env, url, method)) return json({error: 'forbidden'}, 403);
+    const rule = url.protocol === 'https:' ? allowed(env, url, method) : undefined;
+    if (!rule) return json({error: 'forbidden'}, 403);
     let key;
     try {
       key = await env.INTERNAL_KEY.get();
@@ -52,7 +55,9 @@ export default {
     }
     const headers = {'X-API-Key': key};
     if (typeof input.body === 'string') headers['Content-Type'] = 'application/json';
-    const upstream = await fetch(url, {method, headers, body: typeof input.body === 'string' ? input.body : undefined, redirect: 'manual'});
+    const bound = rule.service ? env[rule.service] : undefined;
+    const init = {method, headers, body: typeof input.body === 'string' ? input.body : undefined, redirect: 'manual'};
+    const upstream = bound ? await bound.fetch(url.href, init) : await fetch(url, init);
     const text = await upstream.text();
     let body = null;
     try {

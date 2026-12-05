@@ -236,7 +236,7 @@ async function main() {
       const frozenEntries = [readJson<Entry>(join(directory, selected, 'dashboard.private.json'))];
       await thaw(writer, frozenEntries, {
         deactivate: () => setFreeze(writer, frozenEntries, false),
-        verify: () => verifyFreeze(frozenEntries, false),
+        verify: () => verifyFreeze(frozenEntries, false, undefined, undefined, undefined, process.env.CF_MOVE_SOURCE_INGRESS === 'closed'),
         restoreWorkflows: () => restoreScheduledWorkflows(directory, selected, undefined, log),
       });
     }, log);
@@ -326,11 +326,16 @@ async function main() {
     }
   };
   const wfEnv = allEnvironments.has(step) ? 'prod' : env;
+  // After an early registrar move the source zones are off Cloudflare's edge: nothing reaches the source Workers
+  // through their hostnames, so a host that no longer answers as the application counts as closed.
+  const sourceClosed = process.env.CF_MOVE_SOURCE_INGRESS === 'closed';
+  if (sourceClosed) log('Source ingress is treated as closed: a hostname that no longer answers as the application passes the maintenance check.');
+  const sourceState = (active: boolean) => verifyFreeze(entries, active, undefined, undefined, undefined, sourceClosed);
   const controlsFor = (access: Map<Environment, InternalAccess>) => ({
     activate: () => setFreeze(source, entries, true),
     seal: () => setFreeze(source, entries, 'sealed'),
     deactivate: () => setFreeze(source, entries, false),
-    verify: () => verifyFreeze(entries, true),
+    verify: () => sourceState(true),
     disableWorkflows: () => disableScheduledWorkflows(directory, wfEnv, envs, undefined, undefined, log),
     restoreWorkflows: () => restoreScheduledWorkflows(directory, wfEnv, undefined, log),
     flush: async () => {
@@ -359,7 +364,7 @@ async function main() {
     assertThawEligible(directory, env);
     await thaw(source, entries, {
       deactivate: () => setFreeze(source, entries, false),
-      verify: () => verifyFreeze(entries, false),
+      verify: () => sourceState(false),
       restoreWorkflows: () => restoreScheduledWorkflows(directory, wfEnv, undefined, log),
     });
     rmSync(freezeMarker(directory, env), {force: true});
@@ -412,6 +417,8 @@ async function main() {
     const report = await dataCopy(source, target, tokens, entries[0].inventory, maps[0], join(current, values.final ? 'final' : 'initial'),
       {final: Boolean(values.final), fallback: Boolean(values.rclone), run: runId(), probe: values.final ? undefined : rcloneProbe});
     writeJson(join(out, env, 'data-copy.json'), report);
+    // Before any target Worker runs: the unfinished admin jobs that get one delivery when the target resumes.
+    if (values.final) await captureUnfinishedJobs(target, entries[0].inventory, maps[0], join(current, 'final'), log);
     return;
   }
   if (step === 'rehearsal') {
@@ -490,7 +497,7 @@ async function main() {
         if (open.length) throw new Error('Unresolved discovery issues for ' + item.inventory.env + ': ' + open.map(i => i.label).join(', '));
       }
       secretRotation(required('CF_MOVE_GH_ORG_ADMIN_TOKEN'));
-      await verifyFreeze(entries, false);
+      await sourceState(false);
       for (const [index, item] of entries.entries()) await verifyStoreNames(target, item.inventory, item.dashboard, maps[index]);
       // Names alone cannot prove the values. The relay report must show every store name byte-identical.
       assertRelayVerified(directory, relayPlan(entries, maps[0]), target.id);
@@ -508,7 +515,7 @@ async function main() {
       }
     },
     'verify-copy': async () => {
-      await verifyFreeze(entries, true);
+      await sourceState(true);
       for (const entry of entries) {
         const report = readJson<{final: boolean; sourceAccount: string; targetAccount: string; env: Environment; verify: unknown[]}>(
           join(directory, entry.inventory.env, 'final', 'verified-data.json'));

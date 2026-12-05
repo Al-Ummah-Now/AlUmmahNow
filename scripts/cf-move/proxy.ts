@@ -29,9 +29,21 @@ function hostFor(prefix: string, env: Environment) {
 
 export function proxyAllow(env: Environment) {
   return [
-    {host: hostFor('realtime', env), path: '^/internal/counter-drain/[a-f0-9]{64}$', methods: ['GET', 'POST']},
-    {host: hostFor('admin.api', env), path: '^/internal/errors$', methods: ['POST']},
+    {host: hostFor('realtime', env), path: '^/internal/counter-drain/[a-f0-9]{64}$', methods: ['GET', 'POST'], service: 'COMMS'},
+    {host: hostFor('admin.api', env), path: '^/internal/errors$', methods: ['POST'], service: 'ADMIN_API'},
   ];
+}
+
+/**
+ * The source Workers behind the two allowlisted hosts. The proxy calls them through service bindings, not their
+ * public hostnames, which stop answering once the registrar move takes the source zone off the edge.
+ */
+export function proxyServices(inventory: Inventory) {
+  const find = (binding: string, pattern: RegExp) => {
+    const worker = inventory.workers.find(item => pattern.test(item.name));
+    return worker ? [{binding, service: worker.name}] : [];
+  };
+  return [...find('COMMS', /^al-ummah-now-comms(?:-qa|-stage)?$/), ...find('ADMIN_API', /^al-ummah-admin-api(?:-qa|-stage)?$/)];
 }
 
 export type InternalAccess = {request: typeof fetch; key: string; close(): Promise<void>};
@@ -62,6 +74,7 @@ export async function internalAccess(directory: string, source: Cloudflare, inve
       name: script, main: 'proxy-worker.mjs', compatibility_date: '2025-04-12', account_id: source.id,
       workers_dev: true, preview_urls: false, logpush: false, observability: {enabled: false},
       secrets_store_secrets: [{binding: 'INTERNAL_KEY', store_id: store, secret_name: name}],
+      services: proxyServices(inventory),
       vars: {PROXY_ALLOW: JSON.stringify(proxyAllow(inventory.env))},
     }), {mode: 0o600});
     copyFileSync(workerModule, join(work, 'proxy-worker.mjs'));
