@@ -377,3 +377,14 @@ test('every GitHub mirror a QA or stage rotation writes can be adopted on a go-l
     assert.match(line, /inputs\.step == 'go-live'/);
   }
 });
+
+test('a fresh rotation resolves repository IDs before and after the config PRs merge', async () => {
+  const {targetId} = await import('./plain-secrets.ts');
+  const map = {version: 1, env: 'qa', sourceAccount: 'a'.repeat(32), targetAccount: 'b'.repeat(32),
+    ids: {'source-store': 'target-store', 'source-db': 'target-db'}} as unknown as Parameters<typeof targetId>[0];
+  assert.equal(targetId(map, 'source-store'), 'target-store');
+  assert.equal(targetId(map, 'target-store'), 'target-store');
+  assert.equal(targetId(map, 'unknown'), undefined);
+  assert.equal(targetId(map, undefined), undefined);
+  assert.equal(targetId(map, 'toString'), undefined);
+});
