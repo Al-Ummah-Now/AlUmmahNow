@@ -102,10 +102,14 @@ test('the Access comparison reads only, names the hostnames the target lacks and
   const written: string[] = [];
   const write = process.stdout.write.bind(process.stdout);
   const calls: string[] = [];
-  const account = (id: string, apps: unknown[] | null) => new Cloudflare(id.repeat(32), 'test', async (url, init) => {
+  const account = (id: string, apps: unknown[] | null | 'off') => new Cloudflare(id.repeat(32), 'test', async (url, init) => {
     const path = new URL(String(url)).pathname;
     calls.push(String(init?.method));
     if (path.endsWith('/access/apps')) {
+      if (apps === 'off') {
+        return Response.json({success: false, errors: [{code: 9999,
+          message: 'access.api.error.not_enabled: Access is not enabled. Ask owner@example.com to click Enable Access.'}]}, {status: 403});
+      }
       return apps ? Response.json({success: true, result: apps}) : Response.json({success: false, errors: [{code: 10000}]}, {status: 403});
     }
     if (path.endsWith('/identity_providers')) return Response.json({success: true, result: [{id: 'idp1', type: 'onetimepin'}]});
@@ -119,6 +123,9 @@ test('the Access comparison reads only, names the hostnames the target lacks and
     assert.deepEqual(await compareAccess(account('1', [admin, {type: 'self_hosted', name: 'Status', domain: 'status.alummahnow.net'}]),
       account('2', [{type: 'self_hosted', name: 'Status', self_hosted_domains: ['status.alummahnow.net']}])), ['admin.alummahnow.net']);
     assert.deepEqual(await compareAccess(account('1', []), account('2', [])), []);
+    // An account without a Zero Trust organization has no application: that is an answer, not a failed read.
+    assert.deepEqual(await compareAccess(account('1', 'off'), account('2', 'off')), []);
+    assert.deepEqual(await compareAccess(account('1', [admin]), account('2', 'off')), ['admin.alummahnow.net']);
     await assert.rejects(compareAccess(account('1', null), account('2', [])), /cannot be compared/);
   } finally {
     process.stdout.write = write;
@@ -127,6 +134,7 @@ test('the Access comparison reads only, names the hostnames the target lacks and
   assert.match(output, /allow: include email×2; require none; exclude none/);
   assert.match(output, /not in the target: admin\.alummahnow\.net/);
   assert.match(output, /source: Access applications cannot be read/);
+  assert.match(output, /target: Cloudflare Access is not enabled in this account/);
   assert.doesNotMatch(output, /@|owner|second/);
   assert.ok(calls.every(call => call === 'GET'), calls.join(','));
 });

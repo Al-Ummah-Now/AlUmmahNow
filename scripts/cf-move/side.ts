@@ -146,6 +146,10 @@ async function accessSide(account: Cloudflare, name: string): Promise<AccessSide
   try {
     apps = await account.list<Item>(account.account + '/access/apps', {per_page: 50});
   } catch (error) {
+    if (reason(error).includes('access.api.error.not_enabled')) {
+      log(`${name}: Cloudflare Access is not enabled in this account (it has no Zero Trust organization), so no hostname is behind Access.`);
+      return {apps: [], idps: [], tokens: 0, team: null};
+    }
     log(`${name}: Access applications cannot be read: ${reason(error)}`);
     return undefined;
   }
