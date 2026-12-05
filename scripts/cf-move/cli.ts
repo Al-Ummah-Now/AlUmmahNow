@@ -38,6 +38,7 @@ import { assertDeployIsSource, ensureStateBucket, metaFile, pullState, pushState
 import { privateSnapshot } from './snapshot.ts';
 import { dnsReviewReport } from './review.ts';
 import { recordFlip, retireClient } from './flip.ts';
+import { applyInterim, removeInterim, removeInterimBeforeDeploy, sourceResolver } from './interim.ts';
 import { captureUnfinishedJobs, requeueJobs } from './requeue.ts';
 
 const descriptions = {
@@ -48,7 +49,8 @@ const descriptions = {
   'secrets-relay': 'Copy every Secrets Store value byte for byte through temporary relay Workers and verify HMAC digests. Cutover generates the plain Worker secrets afresh.',
   'data-copy': 'Copy R2 with Super Slurper or on the runner and verify sizes and SHA-256. In the final pass, also import D1 and copy expiring KV.',
   'dns-review': 'Print the DNS, ruleset, Page Rules inference and discovery-issue review from the private snapshot. Read-only.',
-  'dns-prepare': 'Create or reuse the six pending target zones. Copy eligible DNS records, page rules, rulesets and SaaS fallback origins.',
+  'dns-prepare': 'Create or reuse the six target zones (pending or active). Copy eligible DNS records, page rules, rulesets and SaaS fallback origins.',
+  'dns-interim': 'After an early registrar move: point Worker-served hostnames in the target zones at the source edge (DNS only) until the cutover deploys them. --interim status|all|remove.',
   'freeze/drain': 'Enable maintenance, stop source crons, drain work queues, record DLQs, pause queue delivery and flush durable counters.',
   thaw: 'QA only: undo freeze/drain on the source (resume queue delivery, restore crons, turn off maintenance, verify, and re-enable scheduled workflows).',
   rehearsal: 'QA only: check the cutover bridge on throwaway queues, freeze QA in the source, run the final QA copy into the target, verify, then thaw QA and empty the target D1 and KV copies.',
@@ -56,7 +58,7 @@ const descriptions = {
   retire: 'After a verified cutover and 30 days, and once the cutover bridge has drained every source queue, remove only inventory-matched workers, D1, KV, queues and non-evidence R2.',
 } as const;
 type Step = keyof typeof descriptions;
-const allEnvironments = new Set<Step>(['config-rewrite', 'dns-prepare', 'dns-review', 'zones', 'cutover']);
+const allEnvironments = new Set<Step>(['config-rewrite', 'dns-prepare', 'dns-interim', 'dns-review', 'zones', 'cutover']);
 const internal = new Set(['state-pull', 'state-push', 'cleanup']);
 
 function configPlan(step: Step, entries: Inventory[], options: {final?: boolean; rclone?: boolean}) {
@@ -73,7 +75,8 @@ function configPlan(step: Step, entries: Inventory[], options: {final?: boolean;
     'secrets-relay': ['Relay and verify every Secrets Store entry through temporary source and target Workers'],
     'data-copy': ['Mint short-lived R2 tokens and derive S3 keys', r2, r2Scope, 'Compare object sizes and streamed SHA-256', ...(options.final ? ['Import every D1 snapshot (databases with FTS tables read row by row) and compare per-table counts', 'Record unfinished admin jobs for the re-queue', 'Copy designated KV including metadata and expiration'] : [])],
     'dns-review': ['Summarise records, proxied flags, coverage, rulesets and discovery issues'],
-    'dns-prepare': zones.map(zone => `Prepare ${zone}: pending zone, reviewed DNS and rules, SaaS fallback`),
+    'dns-prepare': zones.map(zone => `Prepare ${zone}: pending or active zone, reviewed DNS and rules, SaaS fallback`),
+    'dns-interim': ['status: DNS-only A and AAAA for status.alummahnow.net at the source edge addresses', 'all: the same for every proxied source hostname', 'remove: delete the interim records and restore the placeholders they replaced', 'Record every interim record id in the private state'],
     'freeze/drain': ['Enable and verify maintenance', 'Disable GitHub-scheduled workflows and cancel active runs', 'Clear source schedules', 'Drain work queues and record DLQ backlog', 'Seal error ingest', 'Pause deliveries', 'Flush durable counters'],
     thaw: ['Resume queue delivery', 'Restore source schedules', 'Turn off and verify maintenance', 'Restore GitHub-scheduled workflows'],
     rehearsal: ['Check the cutover bridge on throwaway probe queues', 'Freeze QA in the source', 'Final QA copy: R2, D1, KV', 'Verify counts and checksums', 'Thaw QA in the source', 'Empty target D1 and KV copies'],
@@ -130,7 +133,7 @@ async function main() {
     options: {
       env: {type: 'string'}, 'dry-run': {type: 'boolean'}, confirm: {type: 'string'}, help: {type: 'boolean'},
       'repos-dir': {type: 'string'}, 'state-dir': {type: 'string'}, 'out-dir': {type: 'string'}, maps: {type: 'string'},
-      final: {type: 'boolean'}, rclone: {type: 'boolean'}, step: {type: 'string'},
+      final: {type: 'boolean'}, rclone: {type: 'boolean'}, step: {type: 'string'}, interim: {type: 'string'},
     },
   });
   if (values.help) {
@@ -291,9 +294,18 @@ async function main() {
     return;
   }
   if (step === 'dns-prepare') {
-    const zoneMap = await prepareDns(target, entries.map(entry => entry.dashboard), loadReview(directory, root));
+    const zoneMap = await prepareDns(target, entries.map(entry => entry.dashboard), loadReview(directory, root), log);
     writeJson(join(directory, 'zone-map.json'), zoneMap);
     writeJson(join(out, 'id-maps', 'zone-map.json'), zoneMap);
+    return;
+  }
+  if (step === 'dns-interim') {
+    const mode = values.interim ?? 'status';
+    if (mode === 'remove') await removeInterim(target, directory, environments, log);
+    else if (mode === 'status' || mode === 'all') {
+      await applyInterim(target, entries[0].dashboard, directory, sourceResolver(entries[0].dashboard),
+        {only: mode === 'status' ? ['status.alummahnow.net'] : undefined, log});
+    } else throw new Error('Unknown --interim mode. Use status, all or remove.');
     return;
   }
   const sourceWrangler = () => wranglerRunner({source: {account: source.id, token: resolved.token}, target: {account: target.id, token: targetToken}});
@@ -471,7 +483,7 @@ async function main() {
   // Hooks get only the GitHub token. The held PRs are pinned in the committed id-maps/config-prs.json.
   const hook = (name: Parameters<typeof runHook>[0]) => runHook(name, {GH_TOKEN: required('GH_TOKEN')});
   const identity = accountIdentity(entries, source, target);
-  const result = await runCutover(directory, identity, {
+  const result = await runCutover(directory, identity, removeInterimBeforeDeploy({
     preflight: async () => {
       for (const item of entries) {
         const {open} = classifyIssues(item.dashboard, review?.resolutions);
@@ -557,7 +569,8 @@ async function main() {
       }
     },
     'verify-live': async () => hook('verify-live'),
-  }, env);
+  // Interim records of an early registrar move go before the environment they stand in for deploys.
+  }, selected => removeInterim(target, directory, [selected], log)), env);
   process.stdout.write(result === 'paused'
     ? 'Cutover paused at a checkpoint. Check cutover.jsonl for the registrar or Auth release gate, then resume with the same state.\n'
     : 'Verified cutover completed.\n');

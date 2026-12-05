@@ -15,6 +15,7 @@ on:
           - data-copy
           - dns-review
           - dns-prepare
+          - dns-interim
           - config-rewrite
           - freeze/drain
           - thaw
@@ -46,6 +47,12 @@ on:
         required: false
         default: false
         type: boolean
+      interim:
+        description: dns-interim only. status tests one hostname, all covers every proxied source hostname, remove deletes them.
+        required: false
+        default: status
+        type: choice
+        options: [status, all, remove]
 
 permissions:
   contents: read
@@ -200,6 +207,7 @@ jobs:
           MOVE_CONFIRM: ${{ inputs.confirm }}
           COPY_MODE: ${{ inputs.copy_mode }}
           USE_RCLONE: ${{ inputs.rclone }}
+          INTERIM_MODE: ${{ inputs.interim }}
           CF_MOVE_SOURCE_R2_KEY: ${{ secrets.CF_MOVE_SOURCE_R2_KEY }}
           CF_MOVE_SOURCE_R2_SECRET: ${{ secrets.CF_MOVE_SOURCE_R2_SECRET }}
           CF_MOVE_TARGET_R2_KEY: ${{ secrets.CF_MOVE_TARGET_R2_KEY }}
@@ -230,6 +238,7 @@ jobs:
           flags=()
           if [[ "$MOVE_STEP" == "data-copy" && "$COPY_MODE" == "final" ]]; then flags+=(--final); fi
           if [[ "$USE_RCLONE" == "true" ]]; then flags+=(--rclone); fi
+          if [[ "$MOVE_STEP" == "dns-interim" ]]; then flags+=(--interim "$INTERIM_MODE"); fi
           node --experimental-strip-types --no-warnings scripts/cf-move/cli.ts \
             "$MOVE_STEP" --env "$MOVE_ENV" --confirm "$MOVE_CONFIRM" "${flags[@]}"
       - name: Clean up temporary Workers and tokens
