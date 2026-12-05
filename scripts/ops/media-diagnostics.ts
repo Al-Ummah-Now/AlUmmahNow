@@ -431,15 +431,20 @@ let recordsRead = 0;
 
 async function costInvestigation(env: EnvName): Promise<void> {
 	if (env !== 'production') throw new Error('This report requires production');
-	const queries = {
-  "renditions": "SELECT date(queued_at) AS day,status,attempts>1 AS retried,COUNT(*) AS jobs,SUM(CASE WHEN length(rungs)>0 THEN 1+length(rungs)-length(replace(rungs,',','')) END) AS renditions,SUM(objects) AS objects FROM media_jobs WHERE date(queued_at) BETWEEN '2026-11-30' AND '2026-12-05' GROUP BY 1,2,3 ORDER BY 1,2,3",
-  "source_values": "SELECT date(queued_at) AS day,CASE WHEN json_valid(source_facts) THEN json_extract(source_facts,'$.source') END AS source,COUNT(*) AS jobs FROM media_jobs WHERE date(queued_at) BETWEEN '2026-11-30' AND '2026-12-05' GROUP BY 1,2",
-  "outlier_max": "SELECT substr(video_id,1,8) AS video,substr(job_id,1,8) AS job,date(queued_at) AS day,status,attempts,duration_seconds,container_seconds,rungs FROM media_jobs WHERE date(queued_at) BETWEEN '2026-11-30' AND '2026-12-05' AND duration_seconds>0 ORDER BY container_seconds*1.0/duration_seconds DESC LIMIT 8"
-};
-	for (const [name, sql] of Object.entries(queries)) {
-		const r = await post(`/accounts/${account}/d1/database/${SEARCH_D1[env]}/query`, { sql });
-		p(JSON.stringify({ name, rows: r.ok ? r.body?.result?.[0]?.results : null, error: r.ok ? undefined : errs(r) }));
-	}
+	const apps = await get(`/accounts/${account}/containers/applications`);
+	const app = apps.body?.result?.find((a: { name: string }) => a.name === 'al-ummah-now-media-transcoder');
+	if (!app) throw new Error('Production transcoder is unavailable');
+	const query = `query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){
+		c: containersUsageAdaptiveGroups(limit:10000, filter:{datetime_geq:$s, datetime_lt:$e}){
+			dimensions{applicationId date} sum{cpuTimeSec allocatedMemory allocatedDisk}
+		}
+	}}}`;
+	const sums = await post('/graphql', { query, variables: { a: account, s: '2026-11-30T00:00:00Z', e: new Date().toISOString() } });
+	const rows = (sums.body?.data?.viewer?.accounts?.[0]?.c ?? [])
+		.filter((r: { dimensions: { applicationId: string } }) => r.dimensions.applicationId === app.id)
+		.map((r: { dimensions: { date: string }; sum: unknown }) => ({ day: r.dimensions.date, sum: r.sum }))
+		.filter((r: { day: string }) => r.day <= '2026-12-05');
+	p(JSON.stringify({ name: 'daily_cloudflare', rows, error: !sums.ok || Boolean(sums.body?.errors?.length) }));
 }
 
 async function main(): Promise<void> {
