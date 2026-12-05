@@ -74,6 +74,13 @@ on:
         required: false
         default: bootstrap-workers
         type: string
+      fresh:
+        description: >-
+          QA and stage only, provision and go-live only. Bring the environment up empty in the target (its data is
+          disposable test data): the old account is never read, nothing is copied, frozen or bridged.
+        required: false
+        default: false
+        type: boolean
       interim:
         description: dns-interim only. status tests one hostname, all covers every proxied source hostname, remove deletes them.
         required: false
@@ -162,6 +169,7 @@ jobs:
       # Read by the step and by the cleanup backstop, which thaws an interrupted freeze.
       CF_MOVE_ALLOW_FREEZE: ${{ inputs.allow_freeze }}
       CF_MOVE_SOURCE_INGRESS: ${{ inputs.source_ingress }}
+      CF_MOVE_FRESH: ${{ inputs.fresh }}
     steps:
       - name: Check credentials
         env:

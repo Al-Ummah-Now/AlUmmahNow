@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { Cloudflare } from './cloudflare.ts';
 import type { Dashboard } from './discovery.ts';
-import { afterFinalCopy, attachDomains, bootstrapWorkers, checkZones, goLivePhases, stub } from './go-live.ts';
+import { afterFinalCopy, assertFresh, attachDomains, bootstrapWorkers, checkZones, goLivePhases, stub } from './go-live.ts';
 import type { Inventory } from './inventory.ts';
 
 const dst = '2'.repeat(32);
@@ -146,4 +146,14 @@ test('a pending zone gets an activation check; an active one is left alone; a re
 
 test('phases that touch copied data or open writes need the final copy; the two before them do not', () => {
   assert.deepEqual(goLivePhases.filter(phase => !afterFinalCopy.includes(phase)), ['bootstrap-workers', 'attach-domains', 'recreate-hostnames', 'restore-workflows']);
+});
+
+test('fresh mode runs only target-side steps, for QA and stage only, and never bridges', () => {
+  assertFresh('qa', 'provision', ['']);
+  assertFresh('stage', 'go-live', ['bootstrap-workers', 'attach-domains', 'rotate-plain-secrets', 'enable-target-writes', 'resume-target']);
+  assert.throws(() => assertFresh('prod', 'provision', ['']), /QA and stage only/);
+  for (const step of ['inventory', 'secrets-relay', 'freeze/drain', 'data-copy', 'thaw', 'rehearsal', 'retire']) {
+    assert.throws(() => assertFresh('qa', step, ['']), /old account/);
+  }
+  assert.throws(() => assertFresh('qa', 'go-live', ['resume-target', 'bridge-source-queues']), /no source queues/);
 });

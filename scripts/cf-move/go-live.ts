@@ -19,6 +19,18 @@ export type GoLivePhase = typeof goLivePhases[number];
 /** Phases that act on the copied data or open the target to writes: they need the verified final copy. */
 export const afterFinalCopy: readonly GoLivePhase[] = ['rotate-plain-secrets', 'enable-target-writes', 'resume-target', 'bridge-source-queues'];
 
+/**
+ * Fresh mode brings QA or stage up empty in the target, its data being disposable test data: no freeze, no copy and
+ * no bridge, so nothing reads the old account. Only steps that act on the target alone run; the phases that would
+ * otherwise wait for the verified final copy run without it, and the bridge, which lives in the old account, never.
+ */
+export const freshSteps = ['provision', 'go-live'] as const;
+export function assertFresh(env: string, step: string, phases: string[]) {
+  if (env !== 'qa' && env !== 'stage') throw new Error('Fresh mode is for QA and stage only: production keeps its data');
+  if (!(freshSteps as readonly string[]).includes(step)) throw new Error(step + ' reads or changes the old account: fresh mode runs only ' + freshSteps.join(' and '));
+  if (step === 'go-live' && phases.includes('bridge-source-queues')) throw new Error('A fresh environment has no source queues to bridge');
+}
+
 // A page for a browser, JSON for everything else (the native apps and API clients then show their offline state
 // instead of a parse error). No binding and no route: it only answers on the hostnames attached to it.
 export const stub = `const en = 'Al Ummah Now is being moved to new servers. It will be back shortly.';

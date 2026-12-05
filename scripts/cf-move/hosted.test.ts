@@ -11,7 +11,7 @@ import { generatedHosts, isGenerated, portableReferences } from './dns.ts';
 import { pageRuleCandidates } from './review.ts';
 import { applyConfig, plannedChanges } from './rewrite.ts';
 import { S3, S3Error, deriveS3 } from './s3.ts';
-import { assertDeployIsSource, pullState, pushState, readState, resolveSource, stateBucket } from './state.ts';
+import { assertDeployIsSource, deployAccount, pullState, pushState, readState, resolveSource, stateBucket } from './state.ts';
 import { droppedFromInventory, keepZoneBound, privateSnapshot, splitSensitive } from './snapshot.ts';
 import { pick, type IdMap } from './provision.ts';
 import { clearKvCheckpoints, copyKv, kvKeyHash } from './copy.ts';
@@ -148,6 +148,42 @@ test('the first state write records the source from CI credentials; after the fl
     const later = await resolveSource(dir, target, {CLOUDFLARE_ACCOUNT_ID: target, CF_MOVE_SOURCE_API_TOKEN: 'minted'}, make);
     assert.equal(later.token, 'minted');
     await assert.rejects(resolveSource(temp('same'), target, {CLOUDFLARE_ACCOUNT_ID: target, CLOUDFLARE_API_TOKEN: 'x'}, make), /same/);
+  } finally {
+    rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test('after the CI switch a CI token covering both accounts serves the source named by CF_MOVE_SOURCE_ACCOUNT_ID', async () => {
+  const dir = temp('source-pair');
+  try {
+    const reads: string[] = [];
+    const reaching = (allowed: boolean) => (account: string, token: string) => new Cloudflare(account, token, (async (input: string | URL | Request) => {
+      const url = String(input);
+      reads.push(new URL(url).pathname);
+      if (url.endsWith('/tokens/verify')) return Response.json({success: true, result: {id: 'tok-1', status: 'active'}});
+      if (url.includes('/workers/scripts') && url.includes(source)) {
+        return allowed ? Response.json({success: true, result: []}) : Response.json({success: false, errors: [{code: 10000}]}, {status: 403});
+      }
+      return Response.json({success: false, errors: [{code: 1000}]}, {status: 401});
+    }) as typeof fetch, async () => {});
+    await resolveSource(dir, target, {CLOUDFLARE_ACCOUNT_ID: source, CLOUDFLARE_API_TOKEN: 'old'}, reaching(true));
+    const flipped = {CLOUDFLARE_ACCOUNT_ID: target, CLOUDFLARE_API_TOKEN: 'both', CF_MOVE_SOURCE_ACCOUNT_ID: source};
+    const both = await resolveSource(dir, target, flipped, reaching(true));
+    assert.equal(both.token, 'both');
+    assert.equal(both.account, source);
+    assert.ok(reads.some(path => path === `/client/v4/accounts/${source}/workers/scripts`));
+    // A CI token that verifies but was never given the source account fails here, naming what is missing.
+    await assert.rejects(resolveSource(dir, target, flipped, reaching(false)), /cannot read the source account .*account resources/);
+    // An explicit source token still wins, and is not probed.
+    reads.length = 0;
+    const override = await resolveSource(dir, target, {...flipped, CF_MOVE_SOURCE_API_TOKEN: 'minted'}, reaching(false));
+    assert.equal(override.token, 'minted');
+    assert.ok(!reads.some(path => path.includes('/workers/scripts')));
+    // The relay's deploy account follows the same pair.
+    assert.equal(deployAccount(flipped), source);
+    assertDeployIsSource(dir, deployAccount(flipped));
+    assert.throws(() => assertDeployIsSource(dir, deployAccount({CLOUDFLARE_ACCOUNT_ID: target})), /CF_MOVE_SOURCE_ACCOUNT_ID/);
+    await assert.rejects(resolveSource(dir, target, {...flipped, CF_MOVE_SOURCE_ACCOUNT_ID: target}, reaching(true)), /differs/);
   } finally {
     rmSync(dir, {recursive: true, force: true});
   }
@@ -1052,6 +1088,21 @@ test('copyKv checkpoints verified namespaces, re-copies if source changed, and c
       Date.now() + 60_000, dir, async () => {});
     assert.equal(third, 3);
     assert.equal(client.stats().bulkCalls, 4);
+  } finally {
+    rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test('a fresh source keeps the recorded account for the snapshot checks and refuses every call to it', async () => {
+  const {freshSource} = await import('./state.ts');
+  const dir = temp('fresh');
+  try {
+    assert.throws(() => freshSource(dir), /recorded/);
+    writeFileSync(join(dir, 'source.json'), JSON.stringify({version: 1, account: source, tokenId: 'tok-1', recordedAt: ''}));
+    const fresh = freshSource(dir);
+    assert.equal(fresh.account, source);
+    assert.equal(fresh.client.id, source);
+    await assert.rejects(fresh.client.get(fresh.client.account + '/workers/scripts'), /Fresh mode/);
   } finally {
     rmSync(dir, {recursive: true, force: true});
   }
