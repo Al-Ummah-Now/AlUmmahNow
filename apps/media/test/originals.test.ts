@@ -74,6 +74,25 @@ describe('serving a kept original', () => {
 		assert.equal(res!.headers.get('x-media-source'), 'original');
 		assert.equal(await res!.text(), 'efghijkl');
 	});
+	it('reads verified parts from the manifest without listing R2', async () => {
+		const v = '6b3c2a1e-1111-2222-3333-444455556666';
+		const key = originalPartKey(v, 'up1', 0);
+		const store = {
+			[originalManifestKey(v)]: JSON.stringify({
+				uploadId: 'up1', size: 6, parts: 1, completedAt: 'x',
+				partIndex: [{ key, size: 6 }],
+			}),
+			[key]: 'hello!',
+		};
+		let listCalls = 0;
+		const env = { MEDIA_ORIGINALS: {
+			...bucket(store),
+			async list() { listCalls++; throw new Error('unexpected list'); },
+		} as never };
+		const res = await serveOriginal(env, v, 'bytes=1-4');
+		assert.equal(await res!.text(), 'ello');
+		assert.equal(listCalls, 0);
+	});
 	it('serves the re-upload as soon as its manifest names it', async () => {
 		const v = '3b3c2a1e-1111-2222-3333-444455556666';
 		const manifest = (uploadId: string) => JSON.stringify({ uploadId, size: 6, parts: 1, completedAt: 'x' });

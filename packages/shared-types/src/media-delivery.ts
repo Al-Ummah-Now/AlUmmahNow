@@ -982,6 +982,8 @@ export interface OriginalManifest {
 	uploadId: string;
 	size: number;
 	parts: number;
+	/** Verified objects for this upload. Older manifests omit the index. */
+	partIndex?: Pick<OriginalPart, 'key' | 'size'>[];
 	completedAt: string;
 }
 
