@@ -228,8 +228,10 @@ test('the proxy Worker forwards only allowlisted internal calls and adds the key
     return Response.json({pending: 0});
   }) as typeof fetch;
   try {
+    // The same rules without their service bindings: the call goes out through fetch.
+    const {proxyAllow} = await import('./proxy.ts');
     const env = {RELAY_AUTH: bearer, INTERNAL_KEY: {get: async () => 'internal-key'},
-      PROXY_ALLOW: JSON.stringify([{host: 'realtime.qa.alummahnow.net', path: '^/internal/counter-drain/[a-f0-9]{64}$', methods: ['GET', 'POST']}])};
+      PROXY_ALLOW: JSON.stringify(proxyAllow('qa').map(rule => ({host: rule.host, path: rule.path, methods: rule.methods})))};
     const call = (body: unknown, auth = bearer) => worker.fetch(new Request('https://proxy.example/forward', {
       method: 'POST', headers: {authorization: 'Bearer ' + auth}, body: JSON.stringify(body)}), env);
     assert.equal((await call({url: 'https://realtime.qa.alummahnow.net/internal/counter-drain/' + 'a'.repeat(64)}, 'wrong')).status, 401);
@@ -241,6 +243,37 @@ test('the proxy Worker forwards only allowlisted internal calls and adds the key
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test('the proxy Worker calls a bound source Worker directly, never its public hostname', async () => {
+  const {proxyAllow, proxyServices} = await import('./proxy.ts');
+  const worker = (await import('./proxy-worker.mjs')).default as {fetch(request: Request, env: Record<string, unknown>): Promise<Response>};
+  const bearer = 'f'.repeat(64);
+  const bound: {service: string; url: string; key: string | null; method: string}[] = [];
+  const service = (name: string) => ({fetch: async (url: string, init: RequestInit = {}) => {
+    bound.push({service: name, url, key: new Headers(init.headers).get('x-api-key'), method: String(init.method)});
+    return Response.json({pending: 0});
+  }});
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => { throw new Error('the public hostname must not be called'); }) as typeof fetch;
+  try {
+    const env = {RELAY_AUTH: bearer, INTERNAL_KEY: {get: async () => 'internal-key'}, PROXY_ALLOW: JSON.stringify(proxyAllow('prod')),
+      COMMS: service('COMMS'), ADMIN_API: service('ADMIN_API')};
+    const call = (body: unknown) => worker.fetch(new Request('https://proxy.example/forward', {
+      method: 'POST', headers: {authorization: 'Bearer ' + bearer}, body: JSON.stringify(body)}), env);
+    const drain = 'https://realtime.alummahnow.net/internal/counter-drain/' + 'a'.repeat(64);
+    assert.deepEqual(await (await call({url: drain, method: 'POST'})).json(), {status: 200, body: {pending: 0}});
+    assert.equal((await call({url: 'https://admin.api.alummahnow.net/internal/errors', method: 'POST', body: '{}'})).status, 200);
+    assert.equal((await call({url: 'https://admin.api.alummahnow.net/internal/other', method: 'POST'})).status, 403);
+    assert.deepEqual(bound, [{service: 'COMMS', url: drain, key: 'internal-key', method: 'POST'},
+      {service: 'ADMIN_API', url: 'https://admin.api.alummahnow.net/internal/errors', key: 'internal-key', method: 'POST'}]);
+  } finally {
+    globalThis.fetch = original;
+  }
+  const workers = ['al-ummah-now-comms', 'al-ummah-admin-api', 'al-ummah-now-web'].map(name => ({name, storeSecrets: []}));
+  assert.deepEqual(proxyServices({env: 'prod', workers} as never),
+    [{binding: 'COMMS', service: 'al-ummah-now-comms'}, {binding: 'ADMIN_API', service: 'al-ummah-admin-api'}]);
+  assert.deepEqual(proxyServices({env: 'qa', workers: [{name: 'al-ummah-now-comms-qa'}]} as never), [{binding: 'COMMS', service: 'al-ummah-now-comms-qa'}]);
 });
 
 test('hooks come only from the repository and run with a minimal environment', async () => {

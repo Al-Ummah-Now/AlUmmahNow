@@ -37,7 +37,12 @@ export async function setFreeze(account: Cloudflare, entries: Entry[], active: b
   }
 }
 
-export async function verifyFreeze(entries: Entry[], active: boolean, request = fetch, delay = sleep, attempts = 12) {
+/**
+ * Checks every ingress host answers with the requested maintenance state. `closedOk` is for a source whose zones the
+ * registrar move already took off Cloudflare's edge: a host that no longer answers as the application (a Cloudflare
+ * error page, a DNS or TLS failure) takes no requests, so it counts as closed. A host that still answers must match.
+ */
+export async function verifyFreeze(entries: Entry[], active: boolean, request = fetch, delay = sleep, attempts = 12, closedOk = false) {
   const hosts = entries.flatMap(({inventory}) => controlHosts(inventory.env));
   let failing: string[] = [];
   for (let attempt = 0; attempt < attempts; attempt++) {
@@ -48,6 +53,7 @@ export async function verifyFreeze(entries: Entry[], active: boolean, request = 
         redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10_000),
       }).catch(() => null);
       const data = status?.ok ? await status.json().catch(() => null) as {active?: boolean} | null : null;
+      if (closedOk && typeof data?.active !== 'boolean') continue;
       if (data?.active !== active) healthy = false;
       if (active && data?.active) {
         const probes = [{path: '/public/maintenance-probe', method: 'POST'}];

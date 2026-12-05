@@ -37,6 +37,24 @@ test('uses the existing namespace and verifies harmless probes on every ingress 
     ? Promise.reject(new Error('tls')) : Response.json({active: false}), async () => {}, 1), /state: cms\.qa\.alummahnow\.net$/);
 });
 
+test('a closed source ingress passes the maintenance check; a hostname that still answers must match', async () => {
+  const edgeError = async () => new Response('error code: 1016', {status: 530});
+  const quiet = async () => {};
+  // Without the option an unreachable hostname fails both states.
+  await assert.rejects(verifyFreeze([{inventory}], true, edgeError, quiet, 1), /did not converge/);
+  await verifyFreeze([{inventory}], true, edgeError, quiet, 1, true);
+  await verifyFreeze([{inventory}], false, async () => Promise.reject(new Error('dns')), quiet, 1, true);
+  // One hostname is still served by the source and has not taken the freeze: it fails, the dead ones do not.
+  const mixed = async (input: string | URL | Request) => new URL(String(input)).hostname.startsWith('cms.')
+    ? Response.json({active: false}) : new Response('error code: 1016', {status: 530});
+  await assert.rejects(verifyFreeze([{inventory}], true, mixed, quiet, 1, true), /state: cms\.qa\.alummahnow\.net$/);
+  await verifyFreeze([{inventory}], false, mixed, quiet, 1, true);
+  // A hostname that answers "active" must still refuse the write probes.
+  const open = async (_input: string | URL | Request, options?: RequestInit) => options?.method
+    ? Response.json({ok: true}) : Response.json({active: true});
+  await assert.rejects(verifyFreeze([{inventory}], true, open, quiet, 1, true), /did not converge/);
+});
+
 test('control hosts: the sites Worker is probed in production only, where it has an HTTPS host', () => {
   assert.deepEqual(controlHosts('prod'), ['videos.api.alummahnow.net', 'admin.api.alummahnow.net', 'auth.alummahnow.net', 'cms.alummahnow.net',
     'www.alummahnow.net', 'profile.auth.alummahnow.net', 'sites.alummahnow.org']);

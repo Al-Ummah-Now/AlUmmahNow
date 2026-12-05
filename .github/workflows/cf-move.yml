@@ -47,6 +47,18 @@ on:
         required: false
         default: false
         type: boolean
+      allow_freeze:
+        description: Allow freeze/drain, thaw and the final data copy for this environment outside the cutover (QA needs none).
+        required: false
+        default: none
+        type: choice
+        options: [none, stage, prod]
+      source_ingress:
+        description: closed when the registrar move already took the source zones off the edge (unreachable hostnames count as frozen).
+        required: false
+        default: open
+        type: choice
+        options: [open, closed]
       interim:
         description: dns-interim only. status tests one hostname, all covers every proxied source hostname, remove deletes them.
         required: false
@@ -132,6 +144,9 @@ jobs:
       CF_MOVE_REPOS_DIR: ${{ github.workspace }}
       MOVE_STEP: ${{ inputs.step }}
       MOVE_ENV: ${{ inputs.env }}
+      # Read by the step and by the cleanup backstop, which thaws an interrupted freeze.
+      CF_MOVE_ALLOW_FREEZE: ${{ inputs.allow_freeze }}
+      CF_MOVE_SOURCE_INGRESS: ${{ inputs.source_ingress }}
     steps:
       - name: Check credentials
         env:
