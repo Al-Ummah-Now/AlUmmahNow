@@ -33,11 +33,50 @@ async function report(label, start, end) {
   console.log();
 }
 
+async function sampleQa() {
+  const known = new Set(['/health', '/ws', '/broadcast', '/stats', '/internal/ws-ticket', '/api/auth/session', '/session', '/authorize', '/token', '/.well-known/oauth-authorization-server', '/']);
+  for (const script of ['al-ummah-now-comms-qa', 'al-ummah-now-auth-qa']) {
+    const to = Date.parse(now);
+    const response = await fetch(`${api}/accounts/${account}/workers/observability/telemetry/query`, {
+      method: 'POST', headers, body: JSON.stringify({
+        queryId: `account-workers-${script}`, timeframe: { from: to - 5 * 60_000, to },
+        view: 'events', limit: 1000,
+        parameters: { datasets: ['cloudflare-workers'], filters: [{ key: '$workers.scriptName', operation: 'eq', type: 'string', value: script }] },
+      }),
+    });
+    if (!response.ok) {
+      console.log(`QA telemetry for ${script} unavailable (HTTP ${response.status})`);
+      continue;
+    }
+    const body = await response.json();
+    const events = body.result?.events?.events ?? [];
+    const counts = new Map();
+    const seen = new Set();
+    for (const event of events) {
+      const worker = event.$workers;
+      const request = worker?.event?.request;
+      const status = Number(worker?.event?.response?.status ?? 0);
+      if (!request?.url || !status || seen.has(worker.requestId)) continue;
+      if (worker.requestId) seen.add(worker.requestId);
+      const path = new URL(request.url).pathname;
+      const route = known.has(path) ? path : path.startsWith('/presence/') ? '/presence/:userId' : '(other)';
+      const agent = String(request.headers?.['user-agent'] ?? '');
+      const client = /playwright|headless/i.test(agent) ? 'headless' : /Mozilla/i.test(agent) ? 'browser' : agent ? 'other' : 'no user agent';
+      const key = `${route} | ${status} | ${client}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    console.log(`## ${script}, recent request sample\n\n| Path | Status | Client | Sample count |\n|---|---:|---|---:|`);
+    for (const [key, value] of [...counts].sort((a, b) => b[1] - a[1])) console.log(`| ${key} | ${value} |`);
+    console.log();
+  }
+}
+
 class ReportError extends Error {}
 
 async function main() {
   if (!token || !account) throw new ReportError('Missing Cloudflare credentials');
   await report('Account Workers invocations, calendar month', month, now);
+  await sampleQa().catch(() => console.log('QA telemetry unavailable'));
   const response = await fetch(`${api}/accounts/${account}/billable/usage?from=${lookback}&to=${now.slice(0, 10)}`, { headers });
   if (!response.ok) throw new ReportError(`Billable Usage unavailable (HTTP ${response.status})`);
   const body = await response.json();
