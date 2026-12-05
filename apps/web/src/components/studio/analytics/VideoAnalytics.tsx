@@ -11,7 +11,7 @@ import { logger } from '@/lib/logger-client';
 import { formatCompact, formatCountNoun, formatDuration, formatWatchTime, watchTimeUnit, dateTimeFormat, numberFormat, fillTemplate } from '@al-ummah/shared-types';
 import { RANGE_PRESETS, rangeDates, type RangePreset } from '@/lib/studio/analytics';
 import { LineChart } from './LineChart';
-import { StatCard, TrafficSources, ViewerOrigins } from './parts';
+import { StatCard, TotalsUpdated, TrafficSources, ViewerOrigins } from './parts';
 
 interface Props {
   locale: string;
@@ -79,6 +79,7 @@ export function VideoAnalytics({ locale, channelId, videoId, title, duration, ba
           {RANGE_PRESETS.map((preset) => <option key={preset} value={preset}>{fillTemplate(locale, text.ranges[preset], { days: Number(preset) })}</option>)}
         </select>
       </div>
+      {!loading && <TotalsUpdated at={data?.totalsUpdatedAt} locale={locale} />}
 
       {loading ? (
         <Skeleton className="h-48 w-full" aria-busy="true" />

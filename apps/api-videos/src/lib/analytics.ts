@@ -67,6 +67,11 @@ export interface DailyRollupEntry {
 
 export interface MonthlyRollup {
   days: Record<string, DailyRollupEntry>;
+  /**
+   * Set on the document that carries the analytics lake's totals (ANALYTICS_SOURCE=lake): when
+   * the hourly rebuild last replaced them (wiki AUN-ANALYTICS-LAKE, L3).
+   */
+  totalsUpdatedAt?: string;
 }
 
 export interface DailyMetric {
@@ -418,6 +423,81 @@ export interface RollupSources {
   NOTIFICATIONS_DB?: D1Database;
   /** Legacy monthly documents, until the processor has imported them into D1 */
   analytics_rollups?: R2Bucket;
+  /**
+   * `lake`: views and watch time come from the analytics lake's hourly totals (lake_totals) for
+   * every day the lake has rebuilt; other days and every breakdown stay on the counters. Anything
+   * else (the default): the counters only. Wiki AUN-ANALYTICS-LAKE L3; switched once the
+   * reconcile has been clean for 14 final days (decision AL-D3).
+   */
+  ANALYTICS_SOURCE?: string;
+}
+
+/** When the lake totals in `rollups` were last rebuilt, or null when they all come from the counters. */
+export function totalsUpdatedAt(rollups: MonthlyRollup[]): string | null {
+  let latest: string | null = null;
+  for (const rollup of rollups) {
+    if (rollup?.totalsUpdatedAt && (!latest || rollup.totalsUpdatedAt > latest)) latest = rollup.totalsUpdatedAt;
+  }
+  return latest;
+}
+
+/**
+ * Replaces the counters' views and watch time with the lake's for the days the lake has rebuilt.
+ * Reads lake_days by its key (one row per day) and lake_totals of each day's active generation through idx_lake_totals_entity.
+ * Any failure keeps the counters' numbers.
+ */
+async function applyLakeTotals(
+  db: D1Database,
+  out: MonthlyRollup[],
+  entityType: 'video' | 'channel',
+  entityIds: string[],
+  fromDay: string,
+  toDay: string
+): Promise<void> {
+  try {
+    const dayRows = await db
+      .prepare('SELECT day, checked_at FROM lake_days WHERE day >= ? AND day <= ?')
+      .bind(fromDay, toDay)
+      .all<{ day: string; checked_at: string }>();
+    const covered = new Set<string>();
+    let updatedAt = '';
+    for (const row of dayRows.results ?? []) {
+      covered.add(row.day);
+      if (row.checked_at > updatedAt) updatedAt = row.checked_at;
+    }
+    if (covered.size === 0) return;
+    const days = [...covered].sort();
+    const lake: MonthlyRollup = { days: {}, totalsUpdatedAt: updatedAt };
+    for (let i = 0; i < entityIds.length; i += 50) {
+      const ids = entityIds.slice(i, i + 50);
+      const result = await db
+        .prepare(
+          // Each day's active generation only (lake_days.gen): one statement, so a day switching
+          // meanwhile is read whole from one generation or the other, never a mix
+          `SELECT t.day, t.metric, t.value FROM lake_totals AS t
+           JOIN lake_days AS d ON d.day = t.day AND d.gen = t.gen
+           WHERE t.entity_type = ? AND t.entity_id IN (${ids.map(() => '?').join(', ')}) AND t.day >= ? AND t.day <= ? AND t.metric IN ('views', 'watch_time')`
+        )
+        .bind(entityType, ...ids, days[0], days[days.length - 1])
+        .all<{ day: string; metric: string; value: number }>();
+      for (const row of result.results ?? []) {
+        if (!covered.has(row.day)) continue;
+        const entry = (lake.days[row.day] ??= { views: 0, watchTime: 0 });
+        if (row.metric === 'views') entry.views += row.value;
+        else entry.watchTime += row.value;
+      }
+    }
+    for (const doc of out) {
+      for (const [day, entry] of Object.entries(doc.days || {})) {
+        if (!covered.has(day)) continue;
+        entry.views = 0;
+        entry.watchTime = 0;
+      }
+    }
+    out.push(lake);
+  } catch (error) {
+    logger.warn('[analytics] lake totals unavailable, using the counters', { entityType, error: String(error) });
+  }
 }
 
 interface CounterRow {
@@ -504,6 +584,7 @@ export async function loadRollups(
     const docs = await Promise.all(keys.filter(key => !imported.has(key)).map(key => readJson<MonthlyRollup>(bucket, key)));
     out.push(...docs.filter((doc): doc is MonthlyRollup => !!doc));
   }
+  if (db && sources.ANALYTICS_SOURCE === 'lake') await applyLakeTotals(db, out, entityType, entityIds, fromDay, toDay);
   return out;
 }
 

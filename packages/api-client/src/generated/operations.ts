@@ -1153,6 +1153,7 @@ export interface Operations {
 				countries: Record<string, number>;
 				campaigns: Record<string, number>;
 			};
+			totalsUpdatedAt: string | null;
 		};
 	};
 	/** GET /api/v1/analytics — Get Analytics Data */
@@ -1330,6 +1331,7 @@ export interface Operations {
 				countries: Record<string, number>;
 				campaigns: Record<string, number>;
 			};
+			totalsUpdatedAt: string | null;
 		};
 	};
 	/** GET /api/v1/app-config — App configuration, update notice and minimum supported version */

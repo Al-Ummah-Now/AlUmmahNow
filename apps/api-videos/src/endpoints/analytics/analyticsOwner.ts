@@ -25,6 +25,7 @@ import {
   rankTopVideos,
   sumSeries,
   videoAnalytics,
+  totalsUpdatedAt,
 } from "../../lib/analytics";
 import { isInternalVideoKey } from '@al-ummah/shared-types';
 
@@ -210,6 +211,7 @@ export class AnalyticsChannelGet extends AuthenticatedRoute {
               topPerformingVideos: z.array(VideoAnalyticsSchema),
               recentMetrics: z.array(MetricSchema),
               traffic: TrafficSchema,
+              totalsUpdatedAt: z.string().nullable().describe("When the hourly analytics rebuild last refreshed views and watch time (ISO time); null while they come from the live counters"),
             }),
           },
         },
@@ -240,6 +242,7 @@ export class AnalyticsChannelGet extends AuthenticatedRoute {
         topPerformingVideos: rankTopVideos(scope.videos, 10),
         recentMetrics: buildDailySeries(range, scope.videos, scope.channels, rollups),
         traffic: buildTraffic(rollups, range),
+        totalsUpdatedAt: totalsUpdatedAt(rollups),
       });
     } catch (error) {
       logger.error("[Analytics] Channel analytics failed", { userId, channelId: params.channelId, error });
@@ -267,6 +270,7 @@ export class AnalyticsVideoGet extends AuthenticatedRoute {
         rangeComments: z.number().describe("Comments posted in the requested range"),
         recentMetrics: z.array(MetricSchema).describe("One entry per UTC day of the range, zero-filled"),
         traffic: TrafficSchema,
+        totalsUpdatedAt: z.string().nullable().describe("When the hourly analytics rebuild last refreshed views and watch time (ISO time); null while they come from the live counters"),
       }) } } },
       ...errorResponses,
     },
@@ -293,6 +297,7 @@ export class AnalyticsVideoGet extends AuthenticatedRoute {
         rangeComments: inRange.comments,
         recentMetrics: daily,
         traffic: buildTraffic(rollups, range),
+        totalsUpdatedAt: totalsUpdatedAt(rollups),
       });
     } catch (error) {
       logger.error("[Analytics] Video analytics failed", { userId, videoId: params.videoId, error });
