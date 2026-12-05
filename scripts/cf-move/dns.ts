@@ -1,4 +1,4 @@
-import { Cloudflare, segment, sleep } from './cloudflare.ts';
+import { ApiError, Cloudflare, segment, sleep } from './cloudflare.ts';
 import { classifyIssues, managedRulesetIds, type Dashboard, type Item, type Resolutions } from './discovery.ts';
 import { ensureNamed, pick, requireId } from './provision.ts';
 import { zones } from './inventory.ts';
@@ -34,7 +34,13 @@ function identical(a: Item, b: Item) {
   return Object.keys(a).every(key => stable(a[key]) === stable(b[key]));
 }
 
-/** Creates or reuses the six target zones as pending (a pending zone does not affect the live source zone). */
+/** A hand-made address record that stands in until the target serves the hostname (see interim.ts). */
+export const interimComment = 'cf-move interim: source edge address';
+
+/**
+ * Creates or reuses the six target zones. A new zone starts pending (a pending zone does not affect the live source
+ * zone). Once the registrar move has happened the zones are active, and they are reused as they are.
+ */
 export async function ensureZones(target: Cloudflare, snapshot: Dashboard): Promise<ZoneMap> {
   if (snapshot.sourceAccount === target.id) throw new Error('Zones must be prepared in a distinct target account');
   const records = await selectedZones(target);
@@ -42,7 +48,7 @@ export async function ensureZones(target: Cloudflare, snapshot: Dashboard): Prom
   for (const name of zones) {
     const row = await ensureNamed(records, 'name', name, () =>
       target.write('POST', '/zones', {name, account: {id: target.id}, type: 'full'}));
-    if (row.status !== 'pending' && row.status !== 'initializing') throw new Error('Expected pending target zone: ' + name);
+    if (!['pending', 'initializing', 'active'].includes(String(row.status))) throw new Error('Target zone is neither pending nor active: ' + name);
     const source = (snapshot.results.zones as Item[]).find(zone => zone.name === name);
     if (!source) throw new Error('Missing source zone ' + name);
     map[requireId(source, 'id')] = {name, id: requireId(row, 'id')};
@@ -72,7 +78,8 @@ export function isGenerated(record: Item, hosts: Set<string>) {
   return ['A', 'AAAA', 'CNAME'].includes(String(record.type)) && hosts.has(String(record.name));
 }
 
-export async function prepareDns(target: Cloudflare, snapshots: Dashboard[], review: DnsReview): Promise<ZoneMap> {
+export async function prepareDns(target: Cloudflare, snapshots: Dashboard[], review: DnsReview,
+  log: (line: string) => void = line => void process.stdout.write(line + '\n')): Promise<ZoneMap> {
   if (snapshots.some(d => d.sourceAccount === target.id)) throw new Error('DNS preparation requires a distinct source account');
   const open = snapshots.flatMap(d => classifyIssues(d, review.resolutions).open.map(issue => issue.label));
   if (open.length) throw new Error('DNS preparation requires every discovery issue resolved. Open: ' + [...new Set(open)].join(', '));
@@ -96,6 +103,8 @@ export async function prepareDns(target: Cloudflare, snapshots: Dashboard[], rev
         throw new Error('Proxied placeholder DNS record requires explicit review in ' + name);
       }
       const data = stripDns(record);
+      // The hostname holds interim records. Removing them restores the reviewed record they replaced.
+      if (dns.some(row => row.name === data.name && row.comment === interimComment)) continue;
       const candidates = dns.filter(row => row.type === data.type && row.name === data.name);
       if (candidates.some(row => identical(data, row))) continue;
       if (candidates.some(row => row.content === data.content) || (candidates.length && record.type === 'CNAME')) {
@@ -138,9 +147,19 @@ export async function prepareDns(target: Cloudflare, snapshots: Dashboard[], rev
     const fallback = results[name + '/fallbackOrigin'] as Item | undefined;
     if (fallback?.origin) {
       const endpoint = path + '/custom_hostnames/fallback_origin';
-      const existing = await target.optional<Item>(endpoint);
-      if (existing?.origin !== fallback.origin) await target.write('PUT', endpoint, {origin: fallback.origin});
+      const hostnames = results[name + '/customHostnames'];
+      const unused = Array.isArray(hostnames) && hostnames.length === 0;
+      try {
+        const existing = await target.optional<Item>(endpoint);
+        if (existing?.origin !== fallback.origin) await target.write('PUT', endpoint, {origin: fallback.origin});
+      } catch (error) {
+        // A target zone without SSL for SaaS refuses the read (HTTP 401, code 1456: runs 46526172080 and 46533162449).
+        // Only custom hostnames use a fallback origin, so it is left out when the source zone has none.
+        if (!unused || !(error instanceof ApiError) || ![401, 403].includes(error.status)) throw error;
+        log(`${name}: SaaS fallback origin not copied (the target zone has no SSL for SaaS, and the source zone has no custom hostnames).`);
+      }
     }
+    log(`${name}: reviewed DNS records and rules are in place.`);
   }
   return map;
 }
