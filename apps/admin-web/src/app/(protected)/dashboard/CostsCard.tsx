@@ -16,6 +16,8 @@ export async function CostsCard() {
 
 export function CostsSummary({ d, f, t }: { d: Pick<CostsDashboard, 'budget' | 'products' | 'cloudflare'>; f: OpsFormats; t: Translator }) {
   const { budget } = d;
+  const products = topCostLines(d.products);
+  const rowClass = `${linkClass} inline-flex max-w-full flex-wrap items-baseline gap-x-3 gap-y-0.5 text-start`;
   const allowances = d.cloudflare.lines.flatMap((line) => {
     const use = allowanceUse(line);
     return use && use.share >= 0.7 && line.billed ? [{ line, share: use.share }] : [];
@@ -38,29 +40,32 @@ export function CostsSummary({ d, f, t }: { d: Pick<CostsDashboard, 'budget' | '
           </div>
         ))}
       </dl>
-      <div className="grid gap-5 border-t border-border pt-4 sm:grid-cols-2">
-        <div>
+      <div className="grid items-start gap-5 border-t border-border pt-4 md:grid-cols-2">
+        <div className="min-w-0">
           <h3 className="mb-2 text-sm font-semibold text-fg">{t('dashboard.topCosts')}</h3>
           <ul className="space-y-1">
-            {topCostLines(d.products).map((line) => (
+            {products.map((line) => (
               <li key={line.product}>
-                <Link href="/costs" className={`${linkClass} flex justify-between gap-2`}>
-                  <bdi>{t(`costs.products.${line.product}`)}</bdi><bdi>{f.usd(line.mtd)}</bdi>
+                <Link href="/costs" className={rowClass}>
+                  <bdi className="min-w-0">{t(`costs.products.${line.product}`)}</bdi>
+                  <bdi className="tabular-nums">{f.usd(line.mtd)}</bdi>
                 </Link>
               </li>
             ))}
           </ul>
         </div>
         {allowances.length > 0 && (
-          <div>
+          <div className="min-w-0">
             <h3 className="mb-2 text-sm font-semibold text-fg">{t('dashboard.allowancesNearLimit')}</h3>
             <ul className="space-y-1">
               {allowances.map(({ line, share }) => (
                 <li key={line.key}>
-                  <Link href="/costs/cloudflare" className={`${linkClass} flex flex-wrap justify-between gap-x-2`}>
-                    <span>{t(`costs.cloudflare.meters.${line.key}`)}</span>
-                    <span><bdi>{usage(line, line.account ?? line.used, t, f)} / {usage(line, line.included, t, f)}</bdi>
-                      {t('common.sep')}<bdi>{f.percent(share)}</bdi></span>
+                  <Link href="/costs/cloudflare" className={rowClass}>
+                    <bdi className="min-w-0">{t(`costs.cloudflare.meters.${line.key}`)}</bdi>
+                    <span className="min-w-0 tabular-nums">
+                      <bdi>{usage(line, line.account ?? line.used, t, f)}</bdi> / <bdi>{usage(line, line.included, t, f)}</bdi>
+                      {t('common.sep')}<bdi>{f.percent(share)}</bdi>
+                    </span>
                   </Link>
                 </li>
               ))}

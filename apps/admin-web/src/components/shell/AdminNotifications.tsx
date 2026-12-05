@@ -113,7 +113,7 @@ export function AdminNotifications({ full = false, initialPage }: { full?: boole
   );
   if (full) return <section className={`${cardClass} space-y-4`}>{content}</section>;
   return (
-    <details ref={panel} className="relative" onKeyDown={(event) => {
+    <details ref={panel} className="sm:relative" onKeyDown={(event) => {
       if (event.key === 'Escape' && panel.current?.open) {
         panel.current.open = false;
         button.current?.focus();
@@ -124,7 +124,7 @@ export function AdminNotifications({ full = false, initialPage }: { full?: boole
         <Icon name="bell" />
         {!!page?.unread && <span aria-hidden="true" className="absolute -end-1 -top-1 rounded-full bg-chip-pending-bg px-1 text-xs text-chip-pending-fg">{formatStat(page.unread, locale)}</span>}
       </summary>
-      <div className="absolute end-0 z-40 mt-2 max-h-[75vh] w-80 max-w-[calc(100vw-2rem)] space-y-3 overflow-auto rounded-lg border border-border bg-surface p-4 text-fg shadow-lg">
+      <div className="absolute inset-x-3 top-full z-40 mt-2 max-h-[75dvh] sm:inset-x-auto sm:end-0 sm:w-80 space-y-3 overflow-auto rounded-lg border border-border bg-surface p-4 text-fg shadow-lg">
         {content}
       </div>
     </details>
