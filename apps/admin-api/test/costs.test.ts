@@ -280,6 +280,20 @@ describe('settings and alerts', () => {
     const email = renderCostEmail({ to: 'owner@example.com', locale: 'en', payload });
     assert.match(email.text, /80%/);
     assert.match(email.text, /\$9\.50/);
+
+    const requests: { key: string | null; body: string }[] = [];
+    globalThis.fetch = (async (_url: string | URL, init?: RequestInit) => {
+      requests.push({ key: new Headers(init?.headers).get('Idempotency-Key'), body: String(init?.body) });
+      return requests.length === 1 ? new Response('{}', { status: 503 }) : json({ id: 'email-1' });
+    }) as typeof fetch;
+    const mailEnv = { COSTS_DB: db, REPORTS_DB: sqliteD1(), RESEND_API_KEY: 're_test_key_0123456789', ENVIRONMENT: 'qa' };
+    const job = { id: 'm1', body: sent[0]!.body, ack() {}, retry() {} };
+    assert.equal(await processCostAlertMailJob(mailEnv as never, { ...job, attempts: 1 }), 'retry');
+    assert.equal(await processCostAlertMailJob(mailEnv as never, { ...job, attempts: 2 }), 'done');
+    assert.equal(await processCostAlertMailJob(mailEnv as never, { ...job, attempts: 3 }), 'done');
+    assert.equal(requests.length, 2);
+    assert.ok(requests[0]!.key);
+    assert.deepEqual(requests[0], requests[1]);
   });
 
   it('the mail job sends in the subscriber language, once; unsubscribed means skipped', async () => {
