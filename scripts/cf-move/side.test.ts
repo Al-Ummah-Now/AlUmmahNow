@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Cloudflare } from './cloudflare.ts';
 import type { R2Access } from './copy.ts';
 import type { S3Object } from './s3.ts';
-import { backgroundSelect, copyShard, ensureQueues, probeQueue, shardOf, sourceQueues } from './side.ts';
+import { backgroundSelect, compareAccess, copyShard, ensureQueues, probeQueue, shardOf, sourceQueues } from './side.ts';
 
 const object = (key: string, lastModified = '2026-12-01T00:00:00.000Z'): S3Object => ({key, size: 1, lastModified, etag: 'a'.repeat(32)});
 const account = (digit: string) => new Cloudflare(digit.repeat(32), 'test', async () => Response.json({success: true, result: {}}));
@@ -96,4 +96,37 @@ test('missing target queues are created, and a refused name is told from an acco
   assert.equal(calls.filter(call => call === 'POST refused').length, 3);
   assert.ok(calls.includes('POST ' + probeQueue) && calls.includes('DELETE'), calls.join(', '));
   await assert.rejects(ensureQueues(target, ['Bad Name']), /lower-case/);
+});
+
+test('the Access comparison reads only, names the hostnames the target lacks and never prints a rule value', async () => {
+  const written: string[] = [];
+  const write = process.stdout.write.bind(process.stdout);
+  const calls: string[] = [];
+  const account = (id: string, apps: unknown[] | null) => new Cloudflare(id.repeat(32), 'test', async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    calls.push(String(init?.method));
+    if (path.endsWith('/access/apps')) {
+      return apps ? Response.json({success: true, result: apps}) : Response.json({success: false, errors: [{code: 10000}]}, {status: 403});
+    }
+    if (path.endsWith('/identity_providers')) return Response.json({success: true, result: [{id: 'idp1', type: 'onetimepin'}]});
+    if (path.endsWith('/service_tokens')) return Response.json({success: true, result: []});
+    return Response.json({success: true, result: {auth_domain: 'team.example'}});
+  }, undefined, true);
+  const admin = {type: 'self_hosted', name: 'Admin', domain: 'admin.alummahnow.net', session_duration: '24h', allowed_idps: ['idp1'],
+    policies: [{decision: 'allow', include: [{email: {email: 'owner@example.com'}}, {email: {email: 'second@example.com'}}], require: [], exclude: []}]};
+  process.stdout.write = ((chunk: string) => (written.push(String(chunk)), true)) as typeof process.stdout.write;
+  try {
+    assert.deepEqual(await compareAccess(account('1', [admin, {type: 'self_hosted', name: 'Status', domain: 'status.alummahnow.net'}]),
+      account('2', [{type: 'self_hosted', name: 'Status', self_hosted_domains: ['status.alummahnow.net']}])), ['admin.alummahnow.net']);
+    assert.deepEqual(await compareAccess(account('1', []), account('2', [])), []);
+    await assert.rejects(compareAccess(account('1', null), account('2', [])), /cannot be compared/);
+  } finally {
+    process.stdout.write = write;
+  }
+  const output = written.join('');
+  assert.match(output, /allow: include email×2; require none; exclude none/);
+  assert.match(output, /not in the target: admin\.alummahnow\.net/);
+  assert.match(output, /source: Access applications cannot be read/);
+  assert.doesNotMatch(output, /@|owner|second/);
+  assert.ok(calls.every(call => call === 'GET'), calls.join(','));
 });

@@ -9,6 +9,8 @@ name: Cloudflare account move - side job
 #   queues read-only, source account: backlog and state of the source queues whose name holds the given text.
 #   ensure-queues  creates the named queues the target lacks (a queue newer than the inventory) and says what
 #          Cloudflare answers for each.
+#   access read-only, both accounts: Cloudflare Access applications by hostname, policy decisions and rule kinds
+#          (never a rule's value), and the hostnames behind Access in the source that the target lacks.
 #   copy   copies a bucket the final copy deferred (the media buckets, about 2 TB) from the source to the target on
 #          several runners at once, each taking one shard of the keys. It copies keys the target lacks and never
 #          overwrites, so it is safe after go-live, next to Super Slurper, and to repeat.
@@ -21,7 +23,7 @@ on:
         required: true
         default: peek
         type: choice
-        options: [peek, stubs, copy, queues, ensure-queues]
+        options: [peek, stubs, copy, queues, ensure-queues, access]
       confirm:
         description: 'stubs: APPLY stubs prod. copy: APPLY copy <bucket>. ensure-queues: APPLY queues'
         required: false
@@ -75,11 +77,11 @@ jobs:
         env:
           CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
           CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
-          # Read by queues only (the source account, until the CI credentials flip).
-          CLOUDFLARE_ACCOUNT_ID: ${{ inputs.job == 'queues' && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
-          CLOUDFLARE_API_TOKEN: ${{ inputs.job == 'queues' && secrets.CLOUDFLARE_API_TOKEN || '' }}
-          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ inputs.job == 'queues' && secrets.CF_MOVE_SOURCE_ACCOUNT_ID || '' }}
-          CF_MOVE_SOURCE_API_TOKEN: ${{ inputs.job == 'queues' && secrets.CF_MOVE_SOURCE_API_TOKEN || '' }}
+          # Read by queues and access only (the source account, until the CI credentials flip).
+          CLOUDFLARE_ACCOUNT_ID: ${{ (inputs.job == 'queues' || inputs.job == 'access') && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
+          CLOUDFLARE_API_TOKEN: ${{ (inputs.job == 'queues' || inputs.job == 'access') && secrets.CLOUDFLARE_API_TOKEN || '' }}
+          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ (inputs.job == 'queues' || inputs.job == 'access') && secrets.CF_MOVE_SOURCE_ACCOUNT_ID || '' }}
+          CF_MOVE_SOURCE_API_TOKEN: ${{ (inputs.job == 'queues' || inputs.job == 'access') && secrets.CF_MOVE_SOURCE_API_TOKEN || '' }}
           SIDE_JOB: ${{ inputs.job }}
           SIDE_CONFIRM: ${{ inputs.confirm }}
           SIDE_BUCKET: ${{ inputs.bucket }}

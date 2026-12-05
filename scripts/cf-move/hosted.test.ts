@@ -278,8 +278,11 @@ test('a snapshot taken after the zones left the source keeps what the zones took
   assert.deepEqual(droppedFromInventory(had as never, has as never), ['r2 media', 'config of sites']);
   assert.deepEqual(droppedFromInventory(had as never, {resources: [...had.resources, ...has.resources], workers: [...had.workers, ...has.workers]} as never), []);
 
-  // While the source still holds every zone, the new snapshot stands on its own.
-  assert.equal(keepZoneBound(earlier, {...fresh, results: {...fresh.results, zones: earlier.results.zones}}, zoneNames), undefined);
+  // While the source still holds every zone, the new snapshot stands on its own, unless the environment is frozen:
+  // a moved zone stays listed for a while, and the frozen source shows cleared crons and paused queues.
+  const listedStill = {...fresh, results: {...fresh.results, zones: earlier.results.zones}};
+  assert.equal(keepZoneBound(earlier, listedStill, zoneNames), undefined);
+  assert.deepEqual(keepZoneBound(earlier, listedStill, zoneNames, true)!.results['schedules/processor'], {schedules: [{cron: '17 * * * *'}]});
   assert.throws(() => keepZoneBound(earlier, {...fresh, results: {...fresh.results, zones: [{name: 'alummahnow.org'}]}}, zoneNames), /some of the zones/);
   assert.throws(() => keepZoneBound({...earlier, sourceAccount: target}, fresh, zoneNames), /another source account/);
 });
