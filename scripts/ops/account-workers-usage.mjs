@@ -29,13 +29,15 @@ async function report(label, start, end) {
   }
   console.log(`## ${label} (${start} to ${end})\n`);
   const total = rows.reduce((sum, row) => sum + row.sum.requests, 0);
+  const unattributed = rows.filter((row) => !row.dimensions.scriptName || row.dimensions.scriptName === '__unknown__')
+    .reduce((sum, row) => sum + row.sum.requests, 0);
   const project = rows.filter((row) => isAlUmmah(row.dimensions.scriptName ?? ''))
     .reduce((sum, row) => sum + row.sum.requests, 0);
-  console.log(`Total invocations: ${total}. Al Ummah Now script names: ${project}. Other or unattributed: ${total - project}.\n`);
+  console.log(`Total invocations: ${total}. Al Ummah Now script names: ${project}. Other projects: ${total - project - unattributed}. Unattributed: ${unattributed}.\n`);
   console.log('| Script | Requests |\n|---|---:|');
   for (const row of rows.sort((a, b) => b.sum.requests - a.sum.requests).slice(0, 40)) {
     const script = row.dimensions.scriptName;
-    const name = !script ? '(unattributed)' : isAlUmmah(script)
+    const name = !script || script === '__unknown__' ? '(unattributed)' : isAlUmmah(script)
       ? script.split(account).join('[redacted]').replace(/[^a-zA-Z0-9_.()/ -]/g, '?')
       : `Other project ${createHash('sha256').update(account).update(script).digest('hex').slice(0, 10)}`;
     console.log(`| ${name} | ${row.sum.requests} |`);
@@ -108,7 +110,8 @@ async function main() {
   const rows = Array.isArray(body) ? body : body.result;
   if (!Array.isArray(rows)) throw new ReportError('Unexpected Billable Usage response');
   const workers = rows.filter((row) => /workers?/i.test(row.x_ProductFamilyName ?? row.x_BillableMetricName ?? '') && row.BillingPeriodStart && row.BillingPeriodEnd);
-  const periods = new Map(workers.map((row) => [row.BillingPeriodStart, row.BillingPeriodEnd]));
+  const periods = new Map(workers.filter((row) => /^workers (standard )?requests$/i.test(row.x_BillableMetricName ?? ''))
+    .map((row) => [row.BillingPeriodStart, row.BillingPeriodEnd]));
   const current = [...periods].find(([start, end]) => Date.parse(start) <= Date.parse(now) && Date.parse(end) > Date.parse(now));
   if (!current) throw new ReportError('No active Workers billing period in Billable Usage');
   const [start, end] = current.map((date) => new Date(date).toISOString());
