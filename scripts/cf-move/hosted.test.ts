@@ -838,6 +838,8 @@ function kvClients(initialSource: Record<string, KvEntry>, hooks: {
         if (sourceListCalls === 2) hooks.onSecondSourceList?.(srcMap, dstMap);
       }
       const limit = Number(url.searchParams.get('limit') ?? '1000');
+      // The real API refuses a limit under 10 (code 10028).
+      if (limit < 10) return Response.json({success: false, errors: [{code: 10028}], result: null}, {status: 400});
       const result = [...map.entries()].slice(0, limit).map(([name, entry]) => ({
         name,
         expiration: entry.expiration,

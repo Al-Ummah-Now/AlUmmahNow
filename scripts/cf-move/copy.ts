@@ -567,7 +567,8 @@ export async function copyKv(
     const fingerprint = kvListingFingerprint(initialWanted);
     if (saved.sourceId === sourceId && saved.targetId === targetId) {
       if (saved.fingerprint && saved.fingerprint === fingerprint) {
-        const present = saved.keys === 0 || (await target.get<KvKey[]>(dst + '/keys', {limit: 1})).length > 0;
+        // KV refuses a list limit under 10 (HTTP 400, code 10028: final copy 47530639932 failed here on its second pass).
+        const present = saved.keys === 0 || (await target.get<KvKey[]>(dst + '/keys', {limit: 10})).length > 0;
         if (present) {
           log(`KV ${name}: already verified (${saved.keys} keys, fingerprint matched), skipping.`);
           return saved.keys;
