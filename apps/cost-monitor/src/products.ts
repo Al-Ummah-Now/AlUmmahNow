@@ -191,7 +191,7 @@ export async function upsertContainerDays(db: D1Database, days: ContainerAppDay[
 // Account billable usage (every project on the shared account)
 // ---------------------------------------------------------------------------------------------
 
-/** One record of GET /accounts/{id}/billable/usage (FinOps FOCUS fields; only the ones we read). */
+/** Cloudflare billable usage record, limited to the FOCUS fields we read. */
 interface BillableUsageRecord {
   BillingPeriodStart?: string;
   BillingPeriodEnd?: string;
@@ -240,7 +240,7 @@ export function accountBill(records: BillableUsageRecord[], now: Date): CfAccoun
   const workers = records.find((r) => r.BillingPeriodStart && r.BillingPeriodEnd &&
     cfMeterOfBillingName(r.x_BillableMetricName ?? '') === 'workers_requests' &&
     Date.parse(r.BillingPeriodStart) <= +now && +now < Date.parse(r.BillingPeriodEnd));
-  if (!workers?.BillingPeriodStart || !workers.BillingPeriodEnd || !workers.BillingCurrency) return null;
+  if (!workers?.BillingPeriodStart || !workers.BillingPeriodEnd) return null;
   const start = new Date(workers.BillingPeriodStart).toISOString();
   const end = new Date(workers.BillingPeriodEnd).toISOString();
   const lines = new Map<string, CfAccountBill['lines'][number]>();
@@ -264,7 +264,7 @@ export function accountBill(records: BillableUsageRecord[], now: Date): CfAccoun
     const chargeEnd = Date.parse(r.ChargePeriodEnd ?? '');
     if (Number.isFinite(chargeEnd)) through = Math.max(through, Math.min(+now, chargeEnd));
   }
-  return { start, end, through: new Date(through).toISOString(), currency: workers.BillingCurrency, lines: [...lines.values()] };
+  return { start, end, through: new Date(through).toISOString(), currency: workers.BillingCurrency ?? null, lines: [...lines.values()] };
 }
 
 /**
@@ -274,13 +274,33 @@ export function accountBill(records: BillableUsageRecord[], now: Date): CfAccoun
  * endpoint to this account (404: it is an alpha, restricted API), so neither flags the Errors page.
  */
 export async function fetchAccountUsage(token: string, accountId: string, from: string, to: string, fetchImpl: typeof fetch, now: Date): Promise<{ rows: AccountUsageRow[]; bill: CfAccountBill | null } | 'no_access' | 'unavailable'> {
-  const res = await fetchImpl(`${CF_API}/accounts/${accountId}/billable/usage?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
-  if (res.status === 401 || res.status === 403) return 'no_access';
-  if (res.status === 404) return 'unavailable';
-  if (!res.ok) throw httpError('Cloudflare billable usage', res.status);
-  const body = (await res.json().catch(() => ({}))) as { result?: BillableUsageRecord[] | null; success?: boolean };
-  if (!Array.isArray(body.result)) throw new ProductFetchError('Cloudflare billable usage had no result list', false);
-  return { rows: accountUsageRows(body.result), bill: accountBill(body.result, now) };
+  const url = `${CF_API}/accounts/${accountId}/billable/usage`;
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+  // GET only returns consumption. The read-only POST returns Cloudflare's rated pricing and costs.
+  const rated = await fetchImpl(url, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      Metric: 'cost',
+      Granularity: 'DAILY',
+      TimePeriod: { From: `${from}T00:00:00Z`, To: `${to}T00:00:00Z` },
+    }),
+  });
+  const read = async (res: Response): Promise<BillableUsageRecord[] | 'no_access' | 'unavailable'> => {
+    if (res.status === 401 || res.status === 403) return 'no_access';
+    if (res.status === 404) return 'unavailable';
+    if (!res.ok) throw httpError('Cloudflare billable usage', res.status);
+    const body = (await res.json().catch(() => ({}))) as { result?: BillableUsageRecord[] | null; success?: boolean };
+    if (body.success === false || !Array.isArray(body.result)) throw new ProductFetchError('Cloudflare billable usage had no result list', false);
+    return body.result;
+  };
+  let records = await read(rated);
+  if (Array.isArray(records) && !accountBill(records, now)) {
+    // Cloudflare can return an empty rated result when the account's data source only supports usage.
+    records = await read(await fetchImpl(`${url}?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { headers }));
+  }
+  if (!Array.isArray(records)) return records;
+  return { rows: accountUsageRows(records), bill: accountBill(records, now) };
 }
 
 export async function upsertAccountUsage(db: D1Database, rows: AccountUsageRow[], now: Date): Promise<number> {

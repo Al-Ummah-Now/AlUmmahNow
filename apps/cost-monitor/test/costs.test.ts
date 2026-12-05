@@ -57,7 +57,12 @@ function apiFetch(env: { posted: Record<string, unknown>[] }, opts: { bunnyStatu
       bodies.push(String(init?.body));
       return new Response(fixture('containers-usage.json'), { status: 200 });
     }
-    if (url.startsWith(`${CF_API}/accounts/${ACCOUNT}/billable/usage?`)) {
+    if (url === `${CF_API}/accounts/${ACCOUNT}/billable/usage`) {
+      assert.equal(init?.method, 'POST');
+      const { TimePeriod, Metric, Granularity } = JSON.parse(String(init?.body));
+      assert.equal(Metric, 'cost');
+      assert.equal(Granularity, 'DAILY');
+      assert.ok(Date.parse(TimePeriod.To) - Date.parse(TimePeriod.From) <= 31 * 86400_000);
       return new Response(opts.billingStatus && opts.billingStatus !== 200 ? '{"success":false}' : fixture('billable-usage.json'), { status: opts.billingStatus ?? 200 });
     }
     if (url === BUNNY_BILLING_URL) {
@@ -161,7 +166,7 @@ describe('products', () => {
   });
 
   it("reads the whole account's billable usage per day and metric, in the meters' units", async () => {
-    const usage = await fetchAccountUsage('cf-admin-token-abcdefghijklmnop', ACCOUNT, '2026-10-04', '2026-11-13', apiFetch(jobsEnv()), new Date('2026-11-13T15:00:00Z'));
+    const usage = await fetchAccountUsage('cf-admin-token-abcdefghijklmnop', ACCOUNT, '2026-10-14', '2026-11-14', apiFetch(jobsEnv()), new Date('2026-11-13T15:00:00Z'));
     assert.ok(typeof usage === 'object');
     const { rows, bill } = usage;
     assert.equal(bill?.start, '2026-10-21T00:00:00.000Z');
