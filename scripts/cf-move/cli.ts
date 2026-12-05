@@ -280,6 +280,14 @@ async function main() {
     }
     const {blocking} = classifyIssues(entry.dashboard, review?.resolutions);
     if (blocking.length) throw new Error('Source dashboard snapshot has blocking discovery issues for ' + selected + ': ' + blocking.map(i => i.label).join(', '));
+    // Every D1 database is copied (inventory.ts). A snapshot taken before that rule marks the search DB "rebuild":
+    // the production one did, and the final copy of 2026-12-05 (run 47528231249) left it out.
+    for (const resource of entry.inventory.resources) {
+      if (resource.kind === 'd1' && resource.policy !== 'copy') {
+        log(`The ${selected} snapshot marks D1 ${resource.name} "${resource.policy}": it is copied like every D1 database.`);
+        resource.policy = 'copy';
+      }
+    }
     return entry;
   };
   const entries = envs.map(loadEntry);
