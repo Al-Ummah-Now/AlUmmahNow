@@ -20,6 +20,8 @@ import { readState, stateBucket, stateClient } from './state.ts';
 // the target account only and never take the state lock or write the state, so they cannot disturb the running step.
 //   peek   read-only: what the copy has reached (Super Slurper jobs, target buckets, D1 databases, Workers).
 //   stubs  creates the production Workers the target lacks as stubs and attaches their custom domains.
+//   queues read-only, source account: backlog, consumers and paused state of the source queues whose name holds a
+//          given text. For a queue that joined the configs after the inventory and so was never frozen or bridged.
 //   copy   one shard of a bucket's keys from the source to the target, for a bucket the final copy deferred. Many
 //          shards run at once on separate runners. It copies keys the target lacks and never overwrites.
 // Logs are public: names, counts, states and times only. No ids.
@@ -108,6 +110,22 @@ export async function stubs(target: Cloudflare, token: string, s3: S3, env: 'pro
   }
 }
 
+/** Cloudflare's backlog count leaves delayed messages out (bridge.ts): an empty backlog is not proof of an idle queue. */
+export async function sourceQueues(source: Cloudflare, match: string) {
+  const queues = (await source.list<Item>(source.account + '/queues', {per_page: 100}))
+    .filter(queue => String(queue.queue_name).includes(match)).sort((a, b) => String(a.queue_name).localeCompare(String(b.queue_name)));
+  for (const queue of queues) {
+    const metrics = await source.optional<{backlog_count?: number; oldest_message_timestamp_ms?: number}>(
+      source.account + '/queues/' + segment(String(queue.queue_id)) + '/metrics');
+    const oldest = metrics?.oldest_message_timestamp_ms ? new Date(metrics.oldest_message_timestamp_ms).toISOString() : '-';
+    const consumers = Array.isArray(queue.consumers) ? queue.consumers.length : queue.consumers_total_count ?? '?';
+    log(`${queue.queue_name}: backlog ${metrics?.backlog_count ?? 'unreadable'}, oldest message ${oldest}, ${consumers} consumer(s), ` +
+      `delivery ${(queue.settings as Item | undefined)?.delivery_paused ? 'paused' : 'running'}`);
+  }
+  log(`${queues.length} source queue(s) match "${match}".`);
+  return queues.length;
+}
+
 /** The shard a key belongs to: stable, and independent of how the keys are laid out. */
 export const shardOf = (key: string, shards: number) => createHash('sha256').update(key).digest().readUInt32BE(0) % shards;
 
@@ -160,19 +178,27 @@ async function main() {
     confirm: {type: 'string'}, bucket: {type: 'string'}, shards: {type: 'string'}, shard: {type: 'string'}, 'stale-before': {type: 'string'},
   }});
   const job = positionals[0];
-  if (positionals.length !== 1 || !['peek', 'stubs', 'copy'].includes(job)) {
-    throw new Error('Usage: side.ts peek [--bucket name] | stubs --confirm "APPLY stubs prod" | copy --bucket name --shards n --shard i --confirm "APPLY copy <bucket>"');
+  if (positionals.length !== 1 || !['peek', 'stubs', 'copy', 'queues'].includes(job)) {
+    throw new Error('Usage: side.ts peek [--bucket name] | stubs --confirm "APPLY stubs prod" | queues --bucket text | ' +
+      'copy --bucket name --shards n --shard i --confirm "APPLY copy <bucket>"');
   }
   if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('Side jobs run in the approved GitHub Actions workflow');
   if (job === 'stubs' && values.confirm !== 'APPLY stubs prod') throw new Error('Confirm with: APPLY stubs prod');
   const token = required('CF_MOVE_TARGET_API_TOKEN');
   const target = new Cloudflare(required('CF_MOVE_TARGET_ACCOUNT_ID'), token);
-  if (job === 'copy') {
+  if (job === 'copy' || job === 'queues') {
     const bucket = values.bucket ?? '';
-    if (!bucket || values.confirm !== 'APPLY copy ' + bucket) throw new Error('Confirm with: APPLY copy <bucket>');
     // Until the CI credentials flip, CLOUDFLARE_* are the source account. CF_MOVE_SOURCE_* override them afterwards.
     const sourceToken = process.env.CF_MOVE_SOURCE_API_TOKEN || required('CLOUDFLARE_API_TOKEN');
-    const source = new Cloudflare(process.env.CF_MOVE_SOURCE_ACCOUNT_ID || required('CLOUDFLARE_ACCOUNT_ID'), sourceToken);
+    const source = new Cloudflare(process.env.CF_MOVE_SOURCE_ACCOUNT_ID || required('CLOUDFLARE_ACCOUNT_ID'), sourceToken,
+      fetch, undefined, job === 'queues');
+    if (source.id === target.id) throw new Error('The source and the target are the same account');
+    if (job === 'queues') {
+      if (!bucket) throw new Error('queues needs --bucket <part of the queue name>');
+      await sourceQueues(source, bucket);
+      return;
+    }
+    if (!bucket || values.confirm !== 'APPLY copy ' + bucket) throw new Error('Confirm with: APPLY copy <bucket>');
     const staleBefore = values['stale-before'] ? Date.parse(values['stale-before']) : undefined;
     if (staleBefore !== undefined && !Number.isFinite(staleBefore)) throw new Error('--stale-before must be an ISO time');
     await copyShard(source, sourceToken, target, {bucket, shards: Number(values.shards), shard: Number(values.shard), staleBefore});

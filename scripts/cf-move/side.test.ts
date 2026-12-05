@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Cloudflare } from './cloudflare.ts';
 import type { R2Access } from './copy.ts';
 import type { S3Object } from './s3.ts';
-import { backgroundSelect, copyShard, shardOf } from './side.ts';
+import { backgroundSelect, copyShard, shardOf, sourceQueues } from './side.ts';
 
 const object = (key: string, lastModified = '2026-12-01T00:00:00.000Z'): S3Object => ({key, size: 1, lastModified, etag: 'a'.repeat(32)});
 const account = (digit: string) => new Cloudflare(digit.repeat(32), 'test', async () => Response.json({success: true, result: {}}));
@@ -52,4 +52,20 @@ test('a shard copy starts again after a stopped pass, releases its keys and refu
   await assert.rejects(copyShard(account('1'), 'token', account('2'), {bucket: 'al-ummah-now-csam-evidence', shards: 4, shard: 0}, copy, access as never), /Evidence buckets/);
   await assert.rejects(copyShard(account('1'), 'token', account('1'), {bucket: 'al-ummah-now-media', shards: 4, shard: 0}, copy, access as never), /same account/);
   await assert.rejects(copyShard(account('1'), 'token', account('2'), {bucket: 'al-ummah-now-media', shards: 4, shard: 4}, copy, access as never), /shard from 0/);
+});
+
+test('the source queue check reads only, and reports the queues whose name matches', async () => {
+  const calls: string[] = [];
+  const source = new Cloudflare('1'.repeat(32), 'test', async (url, init) => {
+    calls.push(`${init?.method} ${new URL(String(url)).pathname.replace(/^.*\/queues/, '/queues')}`);
+    if (String(url).includes('/metrics')) return Response.json({success: true, result: {backlog_count: 3}});
+    return Response.json({success: true, result: [
+      {queue_id: 'a'.repeat(32), queue_name: 'al-ummah-now-video-pull', consumers: [{}], settings: {delivery_paused: false}},
+      {queue_id: 'b'.repeat(32), queue_name: 'al-ummah-now-video-pull-dlq', consumers: []},
+      {queue_id: 'c'.repeat(32), queue_name: 'al-ummah-now-errors', consumers: [{}]},
+    ], result_info: {page: 1, per_page: 100, total_pages: 1, count: 3, total_count: 3}});
+  }, undefined, true);
+  assert.equal(await sourceQueues(source, 'video-pull'), 2);
+  assert.ok(calls.every(call => call.startsWith('GET ')), calls.join(', '));
+  assert.equal(calls.filter(call => call.endsWith('/metrics')).length, 2);
 });
