@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
-import { Cloudflare, segment, sleep } from './cloudflare.ts';
+import { ApiError, Cloudflare, segment, sleep } from './cloudflare.ts';
 import { readJson, writeJson, writeText } from './files.ts';
 import { S3, S3Error, deriveS3, r2Endpoint } from './s3.ts';
 import { hours, mintAccountToken, r2Write, revokeToken, verifyToken } from './tokens.ts';
@@ -184,10 +184,12 @@ export async function resolveSource(directory: string, targetAccount: string, en
   if (recorded) {
     account = recorded.account;
     if (overrideAccount && overrideAccount !== account) throw new Error('CF_MOVE_SOURCE_ACCOUNT_ID differs from the recorded source account');
-    token = overrideToken || (ciAccount === account ? ciToken : undefined);
+    // After the CI switch CF_MOVE_SOURCE_ACCOUNT_ID names the source, and the CI token serves it too when it covers both
+    // accounts (the source added to its account resources). CF_MOVE_SOURCE_API_TOKEN still wins.
+    token = overrideToken || (ciAccount === account || overrideAccount === account ? ciToken : undefined);
     if (!token) {
       throw new Error('CLOUDFLARE_ACCOUNT_ID no longer points at the recorded source account (the CI credentials were switched). ' +
-        'Set CF_MOVE_SOURCE_API_TOKEN to a token for the source account.');
+        'Set CF_MOVE_SOURCE_ACCOUNT_ID to the source account and give the CI token access to it, or set CF_MOVE_SOURCE_API_TOKEN.');
     }
   } else {
     account = overrideAccount || ciAccount || '';
@@ -197,17 +199,56 @@ export async function resolveSource(directory: string, targetAccount: string, en
   if (account === targetAccount) throw new Error('Source and target accounts are the same; the source cannot be resolved from CI credentials');
   const client = make(account, token);
   const info = await verifyToken(client);
+  if (recorded && !overrideToken && ciAccount !== account) {
+    // The CI token now belongs to the target. A token that verifies but cannot read the source would fail every step
+    // later with a bare 403; say what is missing here instead.
+    await client.get(client.account + '/workers/scripts').catch(error => {
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        throw new Error('The CI token cannot read the source account ' + account + ': add that account to its account resources ' +
+          '(the token must cover both accounts), or set CF_MOVE_SOURCE_API_TOKEN.');
+      }
+      throw error;
+    });
+  }
   if (!recorded) {
     writeJson(sourcePath(directory), {version: 1, account, tokenId: info.id, recordedAt: new Date().toISOString()} satisfies SourceRecord);
   }
   return {account, token, tokenId: info.id, client, recorded: Boolean(recorded)};
 }
 
-/** The deploy credentials (CLOUDFLARE_*) must still be the recorded source account, e.g. for the relay. */
-export function assertDeployIsSource(directory: string, deployAccount: string | undefined) {
+/**
+ * Fresh mode (QA and stage only, `CF_MOVE_FRESH`): the environment comes up empty in the target and the old account
+ * is never read. The recorded source account id still ties the snapshot to its account; any call to it fails.
+ */
+export function freshSource(directory: string) {
+  if (!existsSync(sourcePath(directory))) throw new Error('Fresh mode needs the source account recorded in the state');
+  const {account, tokenId} = readJson<SourceRecord>(sourcePath(directory));
+  return {account, token: 'fresh-mode-no-source', tokenId, client: new NoSource(account, 'fresh-mode-no-source'), recorded: true};
+}
+
+/** The source client of fresh mode: every call fails before anything is sent. */
+class NoSource extends Cloudflare {
+  override async call<T>(method: string, path: string): Promise<T> {
+    throw new Error(`Fresh mode: ${method} ${path} would call the old account, which a fresh QA or stage never reads`);
+  }
+  override async kvValue(path: string): Promise<never> {
+    return this.call('GET', path);
+  }
+}
+
+/**
+ * The account the relay deploys into: CF_MOVE_SOURCE_ACCOUNT_ID after the CI credential switch, CLOUDFLARE_ACCOUNT_ID
+ * before it. It must be the recorded source account.
+ */
+export function deployAccount(env: Env = process.env) {
+  return env.CF_MOVE_SOURCE_ACCOUNT_ID || env.CLOUDFLARE_ACCOUNT_ID;
+}
+
+/** The deploy account (deployAccount) must be the recorded source account, e.g. for the relay. */
+export function assertDeployIsSource(directory: string, account: string | undefined) {
   const recorded = readJson<SourceRecord>(sourcePath(directory));
-  if (!deployAccount || deployAccount !== recorded.account) {
-    throw new Error('CLOUDFLARE_ACCOUNT_ID must be the recorded source account. Run this step before the CI credential switch.');
+  if (!account || account !== recorded.account) {
+    throw new Error('The deploy account must be the recorded source account: set CF_MOVE_SOURCE_ACCOUNT_ID to it after the CI credential switch.');
   }
 }
 

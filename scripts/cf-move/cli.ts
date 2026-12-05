@@ -34,13 +34,13 @@ import { rotatePlainSecrets, rotationCommand, rotationPlan } from './plain-secre
 import { disableScheduledWorkflows, flushCounters, restoreScheduledWorkflows, reviewedAuthRelease, setFreeze, verifyFreeze } from './controls.ts';
 import { internalKey, rebuildDerived, reportDlq, secretRotation } from './ops.ts';
 import { cleanupProxy, internalAccess, type InternalAccess } from './proxy.ts';
-import { assertDeployIsSource, ensureStateBucket, metaFile, pullState, pushState, resolveSource, sourcePath, stateClient, type SourceRecord } from './state.ts';
+import { assertDeployIsSource, deployAccount, ensureStateBucket, freshSource, metaFile, pullState, pushState, resolveSource, sourcePath, stateClient, type SourceRecord } from './state.ts';
 import { droppedFromInventory, keepZoneBound, privateSnapshot } from './snapshot.ts';
 import { dnsReviewReport } from './review.ts';
 import { recordFlip, retireClient } from './flip.ts';
 import { applyInterim, removeInterim, removeInterimBeforeDeploy, sourceResolver } from './interim.ts';
 import { captureUnfinishedJobs, requeueJobs } from './requeue.ts';
-import { afterFinalCopy, attachDomains, bootstrapWorkers, checkZones, goLivePhases, type GoLivePhase } from './go-live.ts';
+import { afterFinalCopy, assertFresh, attachDomains, bootstrapWorkers, checkZones, goLivePhases, type GoLivePhase } from './go-live.ts';
 
 const descriptions = {
   inventory: 'Enumerate tracked Wrangler bindings, read the source dashboard, save the private snapshot to the state bucket and publish a redacted summary.',
@@ -246,7 +246,11 @@ async function main() {
     }, log);
     return;
   }
-  const resolved = await resolveSource(directory, target.id);
+  // Fresh mode: QA or stage comes up empty, and the old account is never read (go-live.ts assertFresh).
+  const fresh = process.env.CF_MOVE_FRESH === 'true';
+  if (fresh) assertFresh(env, step, (values.phase ?? '').split(',').map(name => name.trim()));
+  const resolved = fresh ? freshSource(directory) : await resolveSource(directory, target.id);
+  if (fresh) log(`Fresh ${env}: the old account is not read; nothing is copied, frozen or bridged.`);
   if (!resolved.recorded) log(`Recorded source account and token id ${resolved.tokenId} in state.`);
   const source = resolved.client;
   const current = join(directory, env);
@@ -415,9 +419,10 @@ async function main() {
   const maps = loadMaps(directory, entries, target);
   const tokens = {source: resolved.token, target: targetToken};
   if (step === 'secrets-relay') {
-    // The relay deploys into the source with the CI deploy credentials, which must still be the recorded source.
-    assertDeployIsSource(directory, process.env.CLOUDFLARE_ACCOUNT_ID);
-    const deployToken = required('CLOUDFLARE_API_TOKEN');
+    // The relay deploys into the recorded source: with the CI credentials before their switch, afterwards with
+    // CF_MOVE_SOURCE_ACCOUNT_ID and the source token resolved above (CF_MOVE_SOURCE_API_TOKEN, or a CI token covering both).
+    assertDeployIsSource(directory, deployAccount());
+    const deployToken = resolved.token;
     const relaySource = new Cloudflare(source.id, deployToken, fetch, undefined, true);
     const wrangler = wranglerRunner({source: {account: source.id, token: deployToken}, target: {account: target.id, token: targetToken}});
     // The relay Worker gets only a token minted for this run (Secrets Store writes on the target, 2 hours),
@@ -612,7 +617,7 @@ async function main() {
     if (!selected.length || selected.some(phase => !goLivePhases.includes(phase))) {
       throw new Error('Unknown --phase. Use one or more of: ' + goLivePhases.join(', '));
     }
-    if (selected.some(phase => afterFinalCopy.includes(phase))) {
+    if (!fresh && selected.some(phase => afterFinalCopy.includes(phase))) {
       const copied = join(current, 'final', 'verified-data.json');
       if (!existsSync(copied) || !readJson<{final?: boolean}>(copied).final) {
         throw new Error('This phase needs the verified final copy of ' + env + '. Run freeze/drain and data-copy (final) first.');
@@ -644,8 +649,11 @@ async function main() {
         const pending = await checkZones(target, zoneMap, log);
         const absent = await verifyFreeze(entries, false, undefined, undefined, undefined, pending.length > 0, true);
         if (absent.length) log(`No maintenance endpoint, so no write freeze to lift (a release older than it): ${absent.join(', ')}`);
-        for (const [index, entry] of entries.entries()) {
-          await requeueJobs(target, entry.inventory, maps[index], join(directory, entry.inventory.env, 'final'), log);
+        // A fresh environment copied no admin job, so there is none to give a delivery.
+        if (!fresh) {
+          for (const [index, entry] of entries.entries()) {
+            await requeueJobs(target, entry.inventory, maps[index], join(directory, entry.inventory.env, 'final'), log);
+          }
         }
         log('GitHub-scheduled workflows stay disabled. Run restore-workflows once the CI credentials point at the target.');
       },
