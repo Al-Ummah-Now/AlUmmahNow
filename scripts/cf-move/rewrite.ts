@@ -68,7 +68,7 @@ export function rewriteText(text: string, ids: Record<string, string>, widgets: 
  * zones, D1, KV, the store and Turnstile sitekeys. Text replacement keeps formatting and comments. Afterwards no
  * source ID may remain outside scripts/cf-move/.
  */
-export function plannedChanges(root: string, maps: IdMap[], zoneIds: Record<string, string>) {
+export function plannedChanges(root: string, maps: IdMap[], zoneIds: Record<string, string>, repos: readonly string[] = repositories) {
   if (environments.some(env => maps.filter(map => map.env === env).length !== 1) ||
       maps.some(map => map.version !== 1 || map.targetAccount !== maps[0].targetAccount ||
         map.sourceAccount !== maps[0].sourceAccount || map.targetAccount === map.sourceAccount)) {
@@ -88,7 +88,7 @@ export function plannedChanges(root: string, maps: IdMap[], zoneIds: Record<stri
   }
   const lower = Object.fromEntries(Object.entries(ids).map(([from, to]) => [from.toLowerCase(), to]));
   const lookup = new Proxy(lower, {get: (rows, key) => typeof key === 'string' ? rows[key.toLowerCase()] : undefined});
-  return repositories.map(repo => {
+  return repos.map(repo => {
     const cwd = join(root, repo);
     const tracked = execFileSync('git', ['ls-files', '-z'], {cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024}).split('\0').filter(Boolean);
     const files: {file: string; text: string}[] = [];
@@ -112,6 +112,18 @@ export function plannedChanges(root: string, maps: IdMap[], zoneIds: Record<stri
     }
     return {repo, files, leftovers};
   });
+}
+
+/**
+ * Applies the rewrite to one checkout in place, with no branch, commit or PR: the first deploy into the target builds
+ * from the released commit of a repository before its held config PR is merged. Fails when a source ID would remain.
+ */
+export function applyConfig(root: string, repo: string, maps: IdMap[], zoneIds: Record<string, string>) {
+  if (!repositories.includes(repo)) throw new Error('Unknown repository ' + repo);
+  const [{files, leftovers}] = plannedChanges(root, maps, zoneIds, [repo]);
+  if (leftovers.length) throw new Error('Source IDs remain after the rewrite in: ' + leftovers.map(file => repo + '/' + file).join(', '));
+  for (const {file, text} of files) writeText(join(root, repo, file), text);
+  return files.map(file => file.file);
 }
 
 export function rewrite(root: string, maps: IdMap[], zoneIds: Record<string, string>, publish: boolean) {

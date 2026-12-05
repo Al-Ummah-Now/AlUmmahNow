@@ -1,0 +1,391 @@
+name: Cloudflare account move - first deploy
+
+# Deploys production into the dedicated (target) Cloudflare account for the first time, with the target credentials
+# the account move already holds (CF_MOVE_TARGET_*). No GitHub token beyond the workflow's own is needed.
+#
+# Why this exists: the registrar move happened before the cutover, so the target zones are active with no Workers
+# behind them. The release pipelines cannot do this deploy: they promote a version next to the one serving, gate
+# production on stage, and still hold the source credentials.
+#
+# Each repository is built from the given ref with the committed ID maps applied in the runner
+# (scripts/cf-move/apply-config.ts), so nothing here depends on the held config PRs being merged.
+# Order of the whole go-live (scripts/cf-move/README.md, `go-live`): freeze and final copy, bootstrap-workers,
+# attach-domains, rotate-plain-secrets, this workflow, enable-target-writes, recreate-hostnames, resume-target,
+# bridge-source-queues. Nothing here smoke-tests or rolls back; the release pipelines take over afterwards.
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Which repository to deploy (all runs Auth, the videos apps, CMS, then the sites)
+        required: true
+        default: all
+        type: choice
+        options: [all, auth, app, cms, ui]
+      auth_ref:
+        description: AlUmmahNowAuth commit, tag or branch (what production runs)
+        required: true
+        default: main
+        type: string
+      cms_ref:
+        description: AlUmmahNowCMS commit, tag or branch (what production runs)
+        required: true
+        default: v2026.11.28.3
+        type: string
+      ui_ref:
+        description: AlUmmahNowUI commit, tag or branch (what production runs)
+        required: true
+        default: main
+        type: string
+      confirm:
+        description: Type DEPLOY prod
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-account-move-deploy
+  cancel-in-progress: false
+
+env:
+  WRANGLER_SEND_METRICS: 'false'
+
+jobs:
+  auth:
+    name: Auth (production)
+    if: github.ref == 'refs/heads/main' && inputs.confirm == 'DEPLOY prod' && (inputs.only == 'all' || inputs.only == 'auth')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: cloudflare-account-move
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: AlUmmahNow
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Al-Ummah-Now/AlUmmahNowAuth
+          ref: ${{ inputs.auth_ref }}
+          token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
+          path: AlUmmahNowAuth
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Point the checkout at the dedicated account
+        run: node --experimental-strip-types --no-warnings AlUmmahNow/scripts/cf-move/apply-config.ts --repos-dir . --repo AlUmmahNowAuth
+      - name: Install
+        working-directory: AlUmmahNowAuth
+        env:
+          PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          npm install -g pnpm@9.0.0 >/dev/null
+          echo "@al-ummah-now:registry=https://npm.pkg.github.com" >> .npmrc
+          echo "//npm.pkg.github.com/:_authToken=${PACKAGES_TOKEN}" >> .npmrc
+          pnpm install --frozen-lockfile
+      - name: Bundle auth, profile and audit consumer; build admin
+        working-directory: AlUmmahNowAuth
+        run: |
+          set -euo pipefail
+          (cd apps/auth && npx wrangler deploy --dry-run -c wrangler.json --env production --outdir ../../dist/auth)
+          (cd apps/profile && npx wrangler deploy --dry-run -c wrangler.json --outdir ../../dist/profile)
+          (cd apps/audit-consumer && npx wrangler deploy --dry-run -c wrangler.jsonc --outdir ../../dist/audit-consumer)
+          pnpm --filter admin run build
+      - name: Migrate the production database
+        working-directory: AlUmmahNowAuth
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+        run: node --experimental-strip-types --no-warnings scripts/release/d1-migrate.ts --env production
+      - name: Queues
+        working-directory: AlUmmahNowAuth
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+        run: node --experimental-strip-types --no-warnings scripts/release/queue-consumers.ts --create-queues --config apps/auth/wrangler.json --env production
+      - name: Deploy audit consumer, auth, profile and admin
+        working-directory: AlUmmahNowAuth
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+          CI: 'true'
+        run: |
+          set -euo pipefail
+          message="first deploy in the dedicated account ($(git rev-parse --short HEAD))"
+          (cd apps/audit-consumer && npx wrangler deploy ../../dist/audit-consumer/index.js --no-bundle -c wrangler.jsonc --message "$message")
+          (cd apps/auth && npx wrangler deploy -c wrangler.json --env production --no-bundle ../../dist/auth/index.js --message "$message")
+          (cd apps/profile && npx wrangler deploy -c wrangler.json --no-bundle ../../dist/profile/index.js --message "$message")
+          (cd apps/admin && npx wrangler deploy -c build/server/wrangler.json --message "$message")
+      - name: Queue consumers
+        working-directory: AlUmmahNowAuth
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+        run: node --experimental-strip-types --no-warnings scripts/release/queue-consumers.ts --config apps/auth/wrangler.json --env production
+
+  app-build:
+    name: Videos apps, build (${{ matrix.part }})
+    if: github.ref == 'refs/heads/main' && inputs.confirm == 'DEPLOY prod' && (inputs.only == 'all' || inputs.only == 'app')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        part: [workers, web, admin-web]
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: AlUmmahNow
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Point the checkout at the dedicated account
+        run: node --experimental-strip-types --no-warnings AlUmmahNow/scripts/cf-move/apply-config.ts --repos-dir . --repo AlUmmahNow
+      - name: Install dependencies
+        working-directory: AlUmmahNow
+        run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build shared packages
+        working-directory: AlUmmahNow
+        run: |
+          pnpm --filter @al-ummah/shared-types build
+          pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/theme-packages build
+      - name: Bundle the plain workers
+        if: matrix.part == 'workers'
+        working-directory: AlUmmahNow
+        run: |
+          set -euo pipefail
+          for app in api-videos processor websocket-server scheduler admin-api; do
+            (cd "apps/$app" && pnpm wrangler deploy --dry-run -c wrangler.jsonc --outdir "../../dist/$app")
+            test -f "dist/$app/index.js"
+          done
+      # Same build as release.yml: one deployment id per build, the stable Server Actions key.
+      - name: Build ${{ matrix.part }} (OpenNext)
+        if: matrix.part != 'workers'
+        working-directory: AlUmmahNow
+        env:
+          NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          export NEXT_DEPLOYMENT_ID="${GITHUB_SHA::12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [ -z "$NEXT_SERVER_ACTIONS_ENCRYPTION_KEY" ]; then
+            echo "::error::NEXT_SERVER_ACTIONS_ENCRYPTION_KEY is not set: every release would rename every Server Action"
+            exit 1
+          fi
+          pnpm --filter "@al-ummah/$PART" build
+          cd "apps/$PART" && pnpm opennextjs-cloudflare build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: first-deploy-${{ matrix.part }}
+          path: ${{ matrix.part == 'workers' && 'AlUmmahNow/dist/' || format('AlUmmahNow/apps/{0}/.open-next/', matrix.part) }}
+          include-hidden-files: true
+          retention-days: 7
+
+  app:
+    name: Videos apps (production)
+    needs: [auth, app-build]
+    if: always() && needs.app-build.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: cloudflare-account-move
+    permissions:
+      contents: read
+      packages: read
+    defaults:
+      run:
+        working-directory: AlUmmahNow
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: AlUmmahNow
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Point the checkout at the dedicated account
+        working-directory: .
+        run: node --experimental-strip-types --no-warnings AlUmmahNow/scripts/cf-move/apply-config.ts --repos-dir . --repo AlUmmahNow
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build shared packages
+        run: |
+          pnpm --filter @al-ummah/shared-types build
+          pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/theme-packages build
+          pnpm --filter @al-ummah/api-client build
+      - uses: actions/download-artifact@v4
+        with:
+          name: first-deploy-workers
+          path: AlUmmahNow/dist/
+      - uses: actions/download-artifact@v4
+        with:
+          name: first-deploy-web
+          path: AlUmmahNow/apps/web/.open-next/
+      - uses: actions/download-artifact@v4
+        with:
+          name: first-deploy-admin-web
+          path: AlUmmahNow/apps/admin-web/.open-next/
+      - name: Ensure production resources
+        run: node --experimental-strip-types --no-warnings scripts/release/ensure-resources.ts --env production
+      - name: Upload private source maps
+        run: |
+          node --experimental-strip-types --no-warnings scripts/release/upload-sourcemaps.ts --env production --app web --release "${GITHUB_SHA::12}"
+          node --experimental-strip-types --no-warnings scripts/release/upload-sourcemaps.ts --env production --app admin-web --release "${GITHUB_SHA::12}"
+      - name: Migrate production databases
+        run: pnpm release:migrate --env production
+      - name: Deploy the release Workers
+        run: node --experimental-strip-types --no-warnings scripts/cf-move/first-deploy.ts
+      - name: Deploy cost monitor, status page, short links and MCP server
+        run: |
+          set -euo pipefail
+          message="first deploy in the dedicated account (${GITHUB_SHA::7})"
+          for app in cost-monitor status short-links mcp; do
+            (cd "apps/$app" && pnpm wrangler deploy -c wrangler.jsonc --message "$message")
+          done
+      # The transcoder image is built here with Docker and pushed to the target account's registry.
+      - name: Deploy media
+        run: |
+          set -euo pipefail
+          cd apps/media
+          pnpm wrangler deploy -c wrangler.jsonc --message "first deploy in the dedicated account (${GITHUB_SHA::7})"
+      - name: Media CDN settings
+        run: |
+          node --experimental-strip-types --no-warnings scripts/media-cdn/apply.ts --env production --apply \
+            || echo "::warning title=Media CDN settings::scripts/media-cdn/apply.ts --env production did not finish; see the log above"
+      - name: Sync translations with the repo
+        run: |
+          pnpm exec tsx scripts/release/sync-translations.ts --env production \
+            || echo "::warning title=Translations::sync-translations.ts --env production did not finish; see the log above"
+
+  cms:
+    name: CMS (production)
+    needs: [auth, app-build, app]
+    if: >-
+      always() && github.ref == 'refs/heads/main' && inputs.confirm == 'DEPLOY prod' &&
+      (inputs.only == 'all' || inputs.only == 'cms') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: cloudflare-account-move
+    defaults:
+      run:
+        working-directory: AlUmmahNowCMS
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: AlUmmahNow
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Al-Ummah-Now/AlUmmahNowCMS
+          ref: ${{ inputs.cms_ref }}
+          token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
+          path: AlUmmahNowCMS
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Point the checkout at the dedicated account
+        working-directory: .
+        run: node --experimental-strip-types --no-warnings AlUmmahNow/scripts/cf-move/apply-config.ts --repos-dir . --repo AlUmmahNowCMS
+      - run: npm ci
+      - name: Bundle
+        run: npx wrangler deploy --dry-run --env= --outdir dist/production
+      - name: Migrate production D1 (expand-only)
+        run: npx wrangler d1 migrations apply DB --remote --env=""
+      - name: Deploy
+        env:
+          CI: 'true'
+        run: npx wrangler deploy --env= --no-bundle dist/production/index.js --message "first deploy in the dedicated account ($(git rev-parse --short HEAD))"
+      - name: Queue consumers
+        run: node --experimental-strip-types --no-warnings scripts/release/queue-consumers.ts --env production
+      - name: Home timeline format
+        run: |
+          node --experimental-strip-types --no-warnings scripts/release/feed-format.ts --env production \
+            || echo "::warning title=Home timeline::feed-format.ts --env production did not finish; see the log above"
+
+  ui:
+    name: Sites (production)
+    needs: [auth, app-build, app, cms]
+    if: >-
+      always() && github.ref == 'refs/heads/main' && inputs.confirm == 'DEPLOY prod' &&
+      (inputs.only == 'all' || inputs.only == 'ui') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: cloudflare-account-move
+    defaults:
+      run:
+        working-directory: AlUmmahNowUI
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: AlUmmahNow
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Al-Ummah-Now/AlUmmahNowUI
+          ref: ${{ inputs.ui_ref }}
+          token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
+          path: AlUmmahNowUI
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Point the checkout at the dedicated account
+        working-directory: .
+        run: node --experimental-strip-types --no-warnings AlUmmahNow/scripts/cf-move/apply-config.ts --repos-dir . --repo AlUmmahNowUI
+      - run: npm ci
+      - name: Build www, sites and the dev site
+        run: |
+          set -euo pipefail
+          (cd apps/www && npm run build)
+          (cd apps/sites && npm run build)
+          ref=$(git ls-remote https://github.com/Al-Ummah-Now/AlUmmahNowWiki.git refs/heads/main | cut -f1)
+          [ -n "$ref" ] || { echo "::error::could not read the wiki's main"; exit 1; }
+          export REGISTRY_REF=$ref
+          (cd apps/dev && npm run registry && npm run build && npm run env-files -- --env production)
+      - name: Deploy www, sites and the dev site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+          CI: 'true'
+        run: |
+          set -euo pipefail
+          message="first deploy in the dedicated account ($(git rev-parse --short HEAD))"
+          for app in www sites dev; do
+            (cd "apps/$app" && npx wrangler deploy -c wrangler.jsonc --message "$message")
+          done
+      # Generates a secret the sites Worker needs and does not have yet (names only in the log).
+      - name: Sites secrets
+        working-directory: AlUmmahNowUI/apps/sites
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+        run: |
+          npm run check:secrets -- --env production --ensure \
+            || echo "::warning title=Sites secrets::check:secrets --env production --ensure reported a problem; see the log above"
