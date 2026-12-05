@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isAlUmmah } from './usage-report.ts';
 
 // These endpoints are read-only. Never print raw API responses or request URLs.
 const token = process.env.CLOUDFLARE_API_TOKEN;
@@ -27,11 +28,14 @@ async function report(label, start, end) {
     throw new ReportError(`Incomplete Workers analytics (HTTP ${response.status})`);
   }
   console.log(`## ${label} (${start} to ${end})\n`);
-  console.log(`Total invocations: ${rows.reduce((sum, row) => sum + row.sum.requests, 0)}\n`);
+  const total = rows.reduce((sum, row) => sum + row.sum.requests, 0);
+  const project = rows.filter((row) => isAlUmmah(row.dimensions.scriptName ?? ''))
+    .reduce((sum, row) => sum + row.sum.requests, 0);
+  console.log(`Total invocations: ${total}. Al Ummah Now script names: ${project}. Other or unattributed: ${total - project}.\n`);
   console.log('| Script | Requests |\n|---|---:|');
   for (const row of rows.sort((a, b) => b.sum.requests - a.sum.requests).slice(0, 40)) {
     const script = row.dimensions.scriptName;
-    const name = !script ? '(unattributed)' : /^(al-ummah|videos(?:-|$))/.test(script)
+    const name = !script ? '(unattributed)' : isAlUmmah(script)
       ? script.split(account).join('[redacted]').replace(/[^a-zA-Z0-9_.()/ -]/g, '?')
       : `Other project ${createHash('sha256').update(account).update(script).digest('hex').slice(0, 10)}`;
     console.log(`| ${name} | ${row.sum.requests} |`);
@@ -112,7 +116,7 @@ async function main() {
   await report('Account Workers invocations, billing period to date', start, now);
   const usage = new Map();
   for (const row of workers.filter((row) => new Date(row.BillingPeriodStart).toISOString() === start)) {
-    const name = String(row.x_BillableMetricName ?? '').replace(/[^a-zA-Z0-9_.()/ -]/g, '?');
+    const name = String(row.x_BillableMetricName ?? '').split(account).join('[redacted]').replace(/[^a-zA-Z0-9_.()/ -]/g, '?');
     usage.set(name, (usage.get(name) ?? 0) + Number(row.ConsumedQuantity));
   }
   console.log('| Billing metric | Consumed |\n|---|---:|');
