@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from '@/components/AppLink';
 import { useLanguage } from '@/i18n/I18nProvider';
-import { formatDate, formatStat } from '@/i18n/translate';
-import { readNotifications, saveNotificationEmail, setNotificationsRead } from '@/lib/api/admin-notifications';
+import { formatDate, formatNumber } from '@/i18n/translate';
+import { saveNotificationEmail, setNotificationsRead } from '@/lib/api/admin-notifications';
 import { mergeNotificationPages, type NotificationCategory, type NotificationPage } from '@/lib/admin-notifications/model';
 import { useAdminLive } from '@/lib/live/useAdminLive';
 import { parseAlertKey } from '@/app/(protected)/costs/model';
@@ -17,16 +17,23 @@ export function AdminNotifications({ full = false, initialPage }: { full?: boole
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const request = useRef(0);
-  const panel = useRef<HTMLDetailsElement>(null);
-  const button = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   const refresh = useCallback(async (before?: number) => {
     const version = ++request.current;
-    const result = await readNotifications(before);
+    const query = before === undefined ? '' : `?before=${before}`;
+    const data = await fetch(`/api/notifications${query}`, { cache: 'no-store' }).then(async (response) => {
+      if (!response.ok) return null;
+      const result = await response.json() as { ok: true; data: NotificationPage };
+      return result.data;
+    }).catch(() => null);
     if (version !== request.current) return;
-    setFailed(!result.ok);
-    if (result.ok) setPage((previous) => before && previous
-      ? { ...result.data, items: mergeNotificationPages(previous.items, result.data.items) }
-      : result.data);
+    setFailed(!data);
+    if (data) setPage((previous) => before && previous
+      ? { ...data, items: mergeNotificationPages(previous.items, data.items) }
+      : data);
   }, []);
 
   useEffect(() => { if (!initialPage) void refresh(); }, [initialPage, refresh]);
@@ -36,7 +43,7 @@ export function AdminNotifications({ full = false, initialPage }: { full?: boole
     if (full) return;
     const closeOutside = (event: PointerEvent) => {
       if (event.target instanceof Node && !panel.current?.contains(event.target)) {
-        panel.current?.removeAttribute('open');
+        setOpen(false);
       }
     };
     document.addEventListener('pointerdown', closeOutside);
@@ -60,6 +67,7 @@ export function AdminNotifications({ full = false, initialPage }: { full?: boole
     if (alert.type === 'allowance') return t('notifications.cost.allowance', { meter: t(`costs.cloudflare.meters.${alert.meter}`) });
     return t(`notifications.cost.${alert.type}`);
   };
+  const unread = page?.unread ? formatNumber(page.unread, locale) : null;
   const title = t('notifications.title');
   const content = (
     <>
@@ -78,7 +86,7 @@ export function AdminNotifications({ full = false, initialPage }: { full?: boole
           {page.items.slice(0, full ? undefined : 6).map((item) => (
             <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
               <div className="min-w-0">
-                <Link href={item.href} onClick={() => panel.current?.removeAttribute('open')} className={`${linkClass} ${item.isRead ? '' : 'font-bold'}`}>
+                <Link href={item.href} onClick={() => setOpen(false)} className={`${linkClass} ${item.isRead ? '' : 'font-bold'}`}>
                   {t(`notifications.categories.${item.category}`)}
                   {item.detail && <>{t('common.sep')}<bdi>{item.category === 'costs'
                     ? costDetail(item.detail)
@@ -108,25 +116,33 @@ export function AdminNotifications({ full = false, initialPage }: { full?: boole
           ))}
         </fieldset>
       )}
-      {!full && <Link className={linkClass} href="/notifications" onClick={() => panel.current?.removeAttribute('open')}>{t('notifications.viewAll')}</Link>}
+      {!full && <Link className={linkClass} href="/notifications" onClick={() => setOpen(false)}>{t('notifications.viewAll')}</Link>}
     </>
   );
   if (full) return <section className={`${cardClass} space-y-4`}>{content}</section>;
   return (
-    <details ref={panel} className="sm:relative" onKeyDown={(event) => {
-      if (event.key === 'Escape' && panel.current?.open) {
-        panel.current.open = false;
+    <div ref={panel} className="sm:relative" onKeyDown={(event) => {
+      if (event.key === 'Escape' && open) {
+        setOpen(false);
         button.current?.focus();
         event.stopPropagation();
       }
     }}>
-      <summary ref={button} className="aun-icon-btn relative cursor-pointer list-none" aria-label={page?.unread ? t('notifications.badge', { count: page.unread }) : title}>
+      <button
+        type="button"
+        ref={button}
+        className="aun-icon-btn relative cursor-pointer"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((previous) => !previous)}
+      >
         <Icon name="bell" />
-        {!!page?.unread && <span aria-hidden="true" className="absolute -end-1 -top-1 rounded-full bg-chip-pending-bg px-1 text-xs text-chip-pending-fg">{formatStat(page.unread, locale)}</span>}
-      </summary>
-      <div className="absolute inset-x-3 top-full z-40 mt-2 max-h-[75dvh] sm:inset-x-auto sm:end-0 sm:w-80 space-y-3 overflow-auto rounded-lg border border-border bg-surface p-4 text-fg shadow-lg">
+        <span className="sr-only">{unread ? t('notifications.badge', { count: unread }) : title}</span>
+        {unread && <span aria-hidden="true" className="absolute -end-1 -top-1 rounded-full bg-chip-pending-bg px-1 text-xs text-chip-pending-fg">{unread}</span>}
+      </button>
+      <div id={panelId} hidden={!open} className="absolute inset-x-3 top-full z-40 mt-2 max-h-[75dvh] sm:inset-x-auto sm:end-0 sm:w-80 space-y-3 overflow-auto rounded-lg border border-border bg-surface p-4 text-fg shadow-lg">
         {content}
       </div>
-    </details>
+    </div>
   );
 }
