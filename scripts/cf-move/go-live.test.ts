@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { Cloudflare } from './cloudflare.ts';
+import type { Dashboard } from './discovery.ts';
+import { afterFinalCopy, attachDomains, bootstrapWorkers, goLivePhases } from './go-live.ts';
+import type { Inventory } from './inventory.ts';
+
+const dst = '2'.repeat(32);
+const respond = (result: unknown, status = 200) => Response.json({success: status < 400, result, errors: status < 400 ? [] : [{code: 10007}]}, {status});
+const inventory = (names: string[]) => ({env: 'prod', workers: names.map(name => ({name}))}) as unknown as Inventory;
+
+test('bootstrap creates only the Workers the target lacks, as stubs with no route and no binding', async () => {
+  const existing = new Set(['videos']);
+  const cf = new Cloudflare(dst, 'test', async url => {
+    const name = new URL(String(url)).pathname.match(/\/workers\/scripts\/([^/]+)\/settings$/)?.[1];
+    return name && existing.has(name) ? respond({}) : respond(null, 404);
+  });
+  const deployed: Record<string, unknown>[] = [];
+  const lines: string[] = [];
+  const missing = await bootstrapWorkers(cf, inventory(['videos', 'al-ummah-now-media', 'al-ummah-now-processor']), (side, args) => {
+    assert.equal(side, 'target');
+    assert.deepEqual(args.slice(0, 2), ['deploy', '--config']);
+    const config = JSON.parse(readFileSync(args[2], 'utf8'));
+    assert.match(readFileSync(join(dirname(args[2]), config.main), 'utf8'), /status: 503/);
+    deployed.push(config);
+  }, line => lines.push(line));
+  assert.deepEqual(missing, ['al-ummah-now-media', 'al-ummah-now-processor']);
+  assert.deepEqual(deployed.map(config => config.name), missing);
+  for (const config of deployed) {
+    assert.deepEqual(Object.keys(config).sort(), ['account_id', 'compatibility_date', 'main', 'name', 'observability', 'preview_urls', 'workers_dev']);
+    assert.equal(config.account_id, dst);
+    assert.equal(config.workers_dev, false);
+  }
+  assert.match(lines.at(-1)!, /2 Worker\(s\) created, 1 already in the target/);
+});
+
+test('the stub config is removed after each deploy', async () => {
+  const cf = new Cloudflare(dst, 'test', async () => respond(null, 404));
+  const paths: string[] = [];
+  await bootstrapWorkers(cf, inventory(['videos']), (_side, args) => void paths.push(args[2]), () => {});
+  assert.equal(existsSync(paths[0]), false);
+});
+
+test('custom domains of the environment go to the same Worker in the target zone; repeat runs change nothing', async () => {
+  const dashboard = {results: {workerDomains: [
+    {hostname: 'videos.api.alummahnow.net', service: 'videos', zone_id: 'src-net'},
+    {hostname: 'alummahnow.link', service: 'al-ummah-now-short-links', zone_id: 'src-link'},
+    {hostname: 'videos.api.qa.alummahnow.net', service: 'videos-qa', zone_id: 'src-net'},
+    // A production-looking hostname on a Worker outside this environment is not ours to attach.
+    {hostname: 'preview.alummahnow.net', service: 'pr-1234-web', zone_id: 'src-net'},
+  ]}} as unknown as Dashboard;
+  const zoneMap = {'src-net': {name: 'alummahnow.net', id: 'dst-net'}, 'src-link': {name: 'alummahnow.link', id: 'dst-link'}};
+  const held: {hostname: string; service: string}[] = [{hostname: 'alummahnow.link', service: 'al-ummah-now-short-links'}];
+  const puts: unknown[] = [];
+  const cf = new Cloudflare(dst, 'test', async (url, request) => {
+    const {pathname} = new URL(String(url));
+    if (pathname.endsWith('/workers/domains') && request?.method === 'PUT') {
+      const body = JSON.parse(String(request.body));
+      puts.push(body);
+      held.push(body);
+      return respond(body);
+    }
+    if (pathname.endsWith('/workers/domains')) return respond(held);
+    return respond({});
+  });
+  const workers = inventory(['videos', 'al-ummah-now-short-links']);
+  assert.equal(await attachDomains(cf, workers, dashboard, zoneMap, () => {}), 1);
+  assert.deepEqual(puts, [{hostname: 'videos.api.alummahnow.net', service: 'videos', environment: 'production', zone_id: 'dst-net'}]);
+  assert.equal(await attachDomains(cf, workers, dashboard, zoneMap, () => {}), 0);
+  held[0].service = 'someone-else';
+  await assert.rejects(attachDomains(cf, workers, dashboard, zoneMap, () => {}), /alummahnow\.link is attached to another target Worker/);
+});
+
+test('a custom domain is not attached before its Worker exists or without a target zone', async () => {
+  const dashboard = {results: {workerDomains: [{hostname: 'videos.api.alummahnow.net', service: 'videos', zone_id: 'src-net'}]}} as unknown as Dashboard;
+  const cf = new Cloudflare(dst, 'test', async url => new URL(String(url)).pathname.endsWith('/workers/domains') ? respond([]) : respond(null, 404));
+  await assert.rejects(attachDomains(cf, inventory(['videos']), dashboard, {'src-net': {name: 'alummahnow.net', id: 'dst-net'}}, () => {}),
+    /videos does not exist in the target/);
+  await assert.rejects(attachDomains(cf, inventory(['videos']), dashboard, {}, () => {}), /No target zone/);
+});
+
+test('phases that touch copied data or open writes need the final copy; the two before them do not', () => {
+  assert.deepEqual(goLivePhases.filter(phase => !afterFinalCopy.includes(phase)), ['bootstrap-workers', 'attach-domains', 'recreate-hostnames']);
+});
