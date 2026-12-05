@@ -161,8 +161,15 @@ describe('products', () => {
   });
 
   it("reads the whole account's billable usage per day and metric, in the meters' units", async () => {
-    const rows = await fetchAccountUsage('cf-admin-token-abcdefghijklmnop', ACCOUNT, '2026-11-01', '2026-11-13', apiFetch(jobsEnv()));
-    assert.ok(Array.isArray(rows));
+    const usage = await fetchAccountUsage('cf-admin-token-abcdefghijklmnop', ACCOUNT, '2026-10-04', '2026-11-13', apiFetch(jobsEnv()), new Date('2026-11-13T15:00:00Z'));
+    assert.ok(typeof usage === 'object');
+    const { rows, bill } = usage;
+    assert.equal(bill?.start, '2026-10-21T00:00:00.000Z');
+    assert.equal(bill?.end, '2026-11-21T00:00:00.000Z');
+    const requests = bill?.lines.find((line) => line.meter === 'workers_requests');
+    assert.equal(requests?.used, 150_000);
+    assert.equal(requests?.billable, 0);
+    assert.equal(requests?.cost, 0);
     const by = Object.fromEntries(rows.map((r) => [r.metricName, r]));
     assert.equal(by['Container vCPU']!.meter, 'containers_vcpu_s');
     assert.equal(by['Container vCPU']!.quantity, 56000);

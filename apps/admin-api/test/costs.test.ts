@@ -13,7 +13,7 @@ import { openCostCredential, type CostCredentialRow } from '@al-ummah/shared-typ
 import costsRouter from '../src/routers/costs.router';
 import { apportionCents, envLines, envsFromRows, lineDayCents, productLines, resourceDayCents, splitDayCents, withCloudflareLines, runWeeklyDigest, testBunny, testCloudflare, testResend, topMovers, CF_API } from '../src/lib/costs';
 import { localTime, processCostAlertMailJob, queueCostEmails, renderCostEmail } from '../src/lib/cost-alert-mail';
-import { allowanceAlerts, findSpikes, loadContainerResourceDays, syncCostAlerts, type AlertSink, type ResourceDay } from '../src/lib/opsCost';
+import { allowanceAlerts, findSpikes, loadContainerResourceDays, syncCostAlerts, type CostAlert, type AlertSink, type ResourceDay } from '../src/lib/opsCost';
 import { billedCloudflare, meterUsageOf, type MeterUsage } from '../src/lib/cfBilling';
 import { billLine, CF_METERS, type CfMeterKey } from '@al-ummah/shared-types';
 import { analyticsFromRun, costsDashboard } from '../src/lib/costs';
@@ -874,6 +874,23 @@ describe('containers, Workers AI and the whole account on Costs', () => {
     assert.deepEqual(alerts.map((a) => a.key), ['ops-cost:allowance:2026-11:containers_egress_na_eu_gb', 'ops-cost:allowance:2026-11:do_requests']);
     assert.equal(alerts[0]!.kind, 'budget');
     assert.equal(alerts[0]!.data.type, 'allowance');
+  });
+
+  it('uses the account billing window and its measured cutoff for Workers request alerts', async () => {
+    const db = costsD1();
+    const now = new Date('2026-12-05T00:00:00Z');
+    const start = '2026-11-20T00:00:00Z';
+    const bill = {
+      start, end: '2026-12-20T00:00:00Z', through: now.toISOString(), currency: 'USD',
+      lines: [{ id: 'requests', name: 'Workers Standard Requests', meter: 'workers_requests', used: 7_000_000, unit: 'Requests', billable: 0, pricingUnit: 'Requests', cost: 0 }],
+    };
+    await db.prepare("INSERT INTO cost_settings (key, value, updated_at) VALUES ('account_usage', ?, ?)").bind(JSON.stringify({ access: 'ok', at: now.toISOString(), bill }), now.toISOString()).run();
+    const sink: AlertSink = { report: async () => undefined, resolve: async () => undefined };
+    const fresh: CostAlert[] = [];
+    await syncCostAlerts({ COSTS_DB: db, ENVIRONMENT: 'production' }, sink, now, async (alerts) => { fresh.push(...alerts); });
+    assert.equal(fresh.length, 1);
+    assert.equal(fresh[0]!.key, 'ops-cost:allowance:2026-11-20:workers_requests');
+    assert.deepEqual(fresh[0]!.data, { type: 'allowance', month: '2026-11-20', meter: 'workers_requests', used: 7_000_000, included: 10_000_000, share: 0.7, projectedCost: 1.2, account: true });
   });
 
   it('the allowance email names the line in each language, Arabic numbers never grouped', () => {

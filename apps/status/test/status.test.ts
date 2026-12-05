@@ -7,7 +7,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { PUBLIC_STATUS_COMPONENT_IDS, STATUS_COMPONENT_IDS } from '@al-ummah/shared-types';
-import { classify, componentChecks, host, httpProbe, playbackProbes, statuspageProbe, wsProbe, type ProbeResult } from '../src/checks';
+import { classify, componentChecks, host, httpProbe, playbackProbes, runChecks, statuspageProbe, wsProbe, type ProbeResult } from '../src/checks';
 import { advance, dayLevel, effectiveState, formatUptime, lastDays, overallState, uptime, type StoredState } from '../src/state';
 import { runOnce, type StatusEnv } from '../src/run';
 import { buildSummary, toJson } from '../src/model';
@@ -192,6 +192,21 @@ describe('probes', () => {
     assert.deepEqual(probes.map((p) => [p.name, p.ok]), [['R2 media manifest', true], ['Bunny CDN manifest', true]]);
     const down = await playbackProbes({ fetch: fakeFetch({}) }, 'qa');
     assert.equal(classify('playback', down).raw, 'unknown');
+  });
+
+  it('shares one video list request across API and playback checks in a run', async () => {
+    const calls: string[] = [];
+    const fetch = fakeFetch({
+      'https://videos.api.qa.alummahnow.net/health': () => json({ status: 'healthy' }),
+      'https://videos.api.qa.alummahnow.net/api/videos': () => json({ data: [
+        { playUrl: 'https://vz-cb79844a-c5d.b-cdn.net/tok/v1/playlist.m3u8' },
+      ] }),
+      'https://vz-cb79844a-c5d.b-cdn.net/': () => new Response('#EXTM3U\n'),
+    }, calls);
+    const results = await runChecks('qa', { fetch });
+    assert.equal(results.find((item) => item.component === 'api')?.raw, 'operational');
+    assert.equal(results.find((item) => item.component === 'playback')?.raw, 'operational');
+    assert.equal(calls.filter((call) => call.includes('/api/videos?')).length, 1);
   });
 
   it('does not probe URLs outside the media delivery hosts', async () => {

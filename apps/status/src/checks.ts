@@ -146,7 +146,7 @@ interface ListedVideo {
  * Bunny (its signed playUrl). The API gives the URLs, so when the API is down
  * these are skipped (the API component already shows it).
  */
-export async function playbackProbes(deps: CheckDeps, env: StatusEnvName): Promise<ProbeResult[]> {
+async function latestVideos(deps: CheckDeps, env: StatusEnvName) {
   let videos: ListedVideo[] = [];
   const list = await httpProbe(deps, 'latest public video', `${host(env, 'videos.api')}/api/videos?limit=5`, {
     status: [200],
@@ -157,6 +157,11 @@ export async function playbackProbes(deps: CheckDeps, env: StatusEnvName): Promi
       return true;
     },
   });
+  return { list, videos };
+}
+
+export async function playbackProbes(deps: CheckDeps, env: StatusEnvName, latest = latestVideos(deps, env)): Promise<ProbeResult[]> {
+  const { list, videos } = await latest;
   if (!list.ok) return [{ ...list, ok: false, skipped: true, detail: `videos API unavailable (${list.detail})` }];
   const out: ProbeResult[] = [];
   const r2 = videos.find((v) => typeof v.id === 'string' && isMediaVideoId(v.id)
@@ -182,7 +187,7 @@ const healthy = (b: unknown) => (b as { status?: string })?.status === 'healthy'
 const isJson = (b: unknown) => typeof b === 'object' && b !== null;
 
 /** Each component's probes, run in parallel per component. */
-export function componentChecks(env: StatusEnvName): Record<StatusComponentId, (deps: CheckDeps) => Promise<ProbeResult[]>> {
+export function componentChecks(env: StatusEnvName, list = (deps: CheckDeps) => latestVideos(deps, env)): Record<StatusComponentId, (deps: CheckDeps) => Promise<ProbeResult[]>> {
   const api = host(env, 'videos.api');
   const auth = host(env, 'auth');
   const all = (...ps: ((d: CheckDeps) => Promise<ProbeResult>)[]) => (d: CheckDeps) => Promise.all(ps.map((p) => p(d)));
@@ -194,7 +199,7 @@ export function componentChecks(env: StatusEnvName): Record<StatusComponentId, (
     videos: all((d) => httpProbe(d, 'videos home', `${host(env, 'videos')}/en`, { status: [200] })),
     api: all(
       (d) => httpProbe(d, 'API health', `${api}/health`, { status: [200], body: healthy }),
-      (d) => httpProbe(d, 'video list', `${api}/api/videos?limit=1`, { status: [200], body: isJson }),
+      async (d) => ({ ...(await list(d)).list, name: 'video list' }),
     ),
     signin: all(
       (d) => httpProbe(d, 'auth health', `${auth}/health`, { status: [200], body: (b) => (b as { status?: string })?.status === 'ok' }),
@@ -210,7 +215,7 @@ export function componentChecks(env: StatusEnvName): Record<StatusComponentId, (
       (d) => httpProbe(d, 'TUS initiate (signed out → 401)', `${api}/api/videos/tus`, { status: [401] }, { method: 'POST', headers: { 'tus-resumable': '1.0.0', 'upload-length': '1' } }),
       (d) => statuspageProbe(d, 'bunny.net', 'https://status.bunny.net/api/v2/status.json'),
     ),
-    playback: (d) => playbackProbes(d, env),
+    playback: (d) => playbackProbes(d, env, list(d)),
     live: all(
       (d) => httpProbe(d, 'live streams API', `${api}/api/live-streams?limit=1`, { status: [200], body: (b) => (b as { success?: boolean })?.success === true }),
       // The live edge answers unknown paths with its own 404 (CORS headers): the Worker is up
@@ -244,7 +249,8 @@ export function classify(component: StatusComponentId, probes: ProbeResult[]): C
 }
 
 export async function runChecks(env: StatusEnvName, deps: CheckDeps): Promise<ComponentResult[]> {
-  const checks = componentChecks(env);
+  let latest: ReturnType<typeof latestVideos> | undefined;
+  const checks = componentChecks(env, () => latest ??= latestVideos(deps, env));
   return Promise.all(
     (Object.keys(checks) as StatusComponentId[]).map(async (id) => {
       try {

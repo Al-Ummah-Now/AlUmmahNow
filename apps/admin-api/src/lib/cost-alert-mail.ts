@@ -104,9 +104,10 @@ const COPY = {
     spikeHeading: 'Daily spending jumped',
     allowanceSubject: (pct: string, what: string) => `Costs: ${pct} of the free ${what} used`,
     allowanceHeading: 'A free allowance is running out',
-    allowanceUsed: 'Used this month',
-    allowanceIncluded: 'Included each month',
-    allowanceProjected: 'Projected to bill this month',
+    billingPeriod: 'Billing period start',
+    allowanceUsed: 'Used this billing period',
+    allowanceIncluded: 'Included per billing period',
+    allowanceProjected: 'Projected usage cost for the period',
     allowanceWhole: 'Usage of the whole Cloudflare account (other projects included): the allowance is account-wide.',
     allowanceOurs: 'Al Ummah Now usage only: other projects on the account use the same allowance.',
     digestSubject: (week: string) => `Costs: weekly digest (week of ${week})`,
@@ -158,9 +159,10 @@ const COPY = {
     spikeHeading: 'قفز الإنفاق اليومي',
     allowanceSubject: (pct: string, what: string) => `التكاليف: استُخدم ${pct} من المجاني في ${what}`,
     allowanceHeading: 'حصة مجانية توشك أن تنفد',
-    allowanceUsed: 'المستخدم هذا الشهر',
-    allowanceIncluded: 'المجاني كل شهر',
-    allowanceProjected: 'المتوقع دفعه هذا الشهر',
+    billingPeriod: 'بداية دورة الفوترة',
+    allowanceUsed: 'المستخدم خلال دورة الفوترة',
+    allowanceIncluded: 'المشمول في دورة الفوترة',
+    allowanceProjected: 'تكلفة الاستخدام المتوقعة للدورة',
     allowanceWhole: 'استخدام حساب Cloudflare كله (ومنه مشاريع أخرى): الحصة المجانية للحساب كله.',
     allowanceOurs: 'استخدام الأمة الآن وحدها: تستهلك المشاريع الأخرى في الحساب الحصة نفسها.',
     digestSubject: (week: string) => `التكاليف: الملخص الأسبوعي (أسبوع ${week})`,
@@ -265,7 +267,7 @@ export function renderCostEmail(input: CostEmailInput): RenderedEmail {
     const amount = (v: number) => formatNumber(l, Math.round(v * 100) / 100);
     subject = s.allowanceSubject(formatPercent(l, Math.floor(p.share * 100) / 100), what);
     heading = s.allowanceHeading;
-    blocks.push({ kind: 'facts', rows: [[s.what, what], [s.month, isoLabel(p.month, l)], [s.allowanceUsed, amount(p.used)], [s.allowanceIncluded, amount(p.included)], [s.allowanceProjected, money(p.projectedCost, l)]] });
+    blocks.push({ kind: 'facts', rows: [[s.what, what], [s.billingPeriod, isoLabel(p.month, l)], [s.allowanceUsed, amount(p.used)], [s.allowanceIncluded, amount(p.included)], [s.allowanceProjected, money(p.projectedCost, l)]] });
     blocks.push({ kind: 'p', text: p.account ? s.allowanceWhole : s.allowanceOurs });
   } else if (p.type === 'capacity') {
     const what = p.name || s.capacityAccount;
