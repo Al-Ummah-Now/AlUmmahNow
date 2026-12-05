@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { Cloudflare } from './cloudflare.ts';
 import type { Dashboard } from './discovery.ts';
-import { afterFinalCopy, attachDomains, bootstrapWorkers, goLivePhases } from './go-live.ts';
+import { afterFinalCopy, attachDomains, bootstrapWorkers, checkZones, goLivePhases } from './go-live.ts';
 import type { Inventory } from './inventory.ts';
 
 const dst = '2'.repeat(32);
@@ -79,6 +79,48 @@ test('a custom domain is not attached before its Worker exists or without a targ
   await assert.rejects(attachDomains(cf, inventory(['videos']), dashboard, {'src-net': {name: 'alummahnow.net', id: 'dst-net'}}, () => {}),
     /videos does not exist in the target/);
   await assert.rejects(attachDomains(cf, inventory(['videos']), dashboard, {}, () => {}), /No target zone/);
+});
+
+test('a hostname in a zone that is not active yet is refused without stopping the others, and the step then fails', async () => {
+  const dashboard = {results: {workerDomains: [
+    {hostname: 'alummahnow.link', service: 'al-ummah-now-short-links', zone_id: 'src-link'},
+    {hostname: 'videos.api.alummahnow.net', service: 'videos', zone_id: 'src-net'},
+  ]}} as unknown as Dashboard;
+  const zoneMap = {'src-net': {name: 'alummahnow.net', id: 'dst-net'}, 'src-link': {name: 'alummahnow.link', id: 'dst-link'}};
+  const puts: string[] = [];
+  const cf = new Cloudflare(dst, 'test', async (url, request) => {
+    const {pathname} = new URL(String(url));
+    if (pathname.endsWith('/workers/domains') && request?.method === 'PUT') {
+      const body = JSON.parse(String(request.body));
+      puts.push(body.hostname);
+      return body.zone_id === 'dst-link' ? respond(null, 400) : respond(body);
+    }
+    return pathname.endsWith('/workers/domains') ? respond([]) : respond({});
+  });
+  const lines: string[] = [];
+  await assert.rejects(attachDomains(cf, inventory(['videos', 'al-ummah-now-short-links']), dashboard, zoneMap, line => lines.push(line)),
+    /not attached yet: alummahnow\.link\./);
+  assert.deepEqual(puts, ['alummahnow.link', 'videos.api.alummahnow.net']);
+  assert.match(lines.at(-1)!, /1 attached, 0 already in place, 1 refused/);
+});
+
+test('a pending zone gets an activation check; an active one is left alone; a refused check is not fatal', async () => {
+  const checks: string[] = [];
+  const cf = new Cloudflare(dst, 'test', async (url, request) => {
+    const {pathname} = new URL(String(url));
+    if (request?.method === 'PUT') {
+      checks.push(pathname);
+      return pathname.includes('dst-org') ? respond(null, 429) : respond({id: 'x'});
+    }
+    return respond({status: pathname.endsWith('dst-net') ? 'active' : 'pending'});
+  });
+  const zoneMap = {a: {name: 'alummahnow.net', id: 'dst-net'}, b: {name: 'alummahnow.org', id: 'dst-org'}, c: {name: 'alummahnow.link', id: 'dst-link'}};
+  const lines: string[] = [];
+  assert.deepEqual(await checkZones(cf, zoneMap, line => lines.push(line)), ['alummahnow.org', 'alummahnow.link']);
+  assert.deepEqual(checks.map(path => path.split('/zones/')[1]), ['dst-org/activation_check', 'dst-link/activation_check']);
+  assert.match(lines[0], /alummahnow\.org is pending; activation check not accepted/);
+  assert.match(lines[1], /alummahnow\.link is pending; activation check requested/);
+  assert.match(lines[2], /1 active, 2 not yet active/);
 });
 
 test('phases that touch copied data or open writes need the final copy; the two before them do not', () => {

@@ -40,7 +40,7 @@ import { dnsReviewReport } from './review.ts';
 import { recordFlip, retireClient } from './flip.ts';
 import { applyInterim, removeInterim, removeInterimBeforeDeploy, sourceResolver } from './interim.ts';
 import { captureUnfinishedJobs, requeueJobs } from './requeue.ts';
-import { afterFinalCopy, attachDomains, bootstrapWorkers, goLivePhases, type GoLivePhase } from './go-live.ts';
+import { afterFinalCopy, attachDomains, bootstrapWorkers, checkZones, goLivePhases, type GoLivePhase } from './go-live.ts';
 
 const descriptions = {
   inventory: 'Enumerate tracked Wrangler bindings, read the source dashboard, save the private snapshot to the state bucket and publish a redacted summary.',
@@ -598,13 +598,17 @@ async function main() {
         await removeInterim(target, directory, [env], log);
         await bootstrapWorkers(target, entries[0].inventory, sourceWrangler(), log);
       },
-      'attach-domains': () => attachDomains(target, entries[0].inventory, entries[0].dashboard, zoneMap, log),
+      'attach-domains': async () => {
+        await checkZones(target, zoneMap, log);
+        await attachDomains(target, entries[0].inventory, entries[0].dashboard, zoneMap, log);
+      },
       'rotate-plain-secrets': tasks['rotate-plain-secrets'],
       'enable-target-writes': tasks['enable-target-writes'],
       // R2 custom domains first: they serve media. The SaaS check wants every zone active and comes last.
       'recreate-hostnames': async () => {
         await activateR2(target, entries, maps, zoneMap);
-        await activateSaas(target, entries[0].dashboard, zoneMap);
+        if ((await checkZones(target, zoneMap, log)).length) log('SaaS hostnames are checked once every zone is active: run recreate-hostnames again then.');
+        else await activateSaas(target, entries[0].dashboard, zoneMap);
       },
       'resume-target': tasks['resume-target'],
       'bridge-source-queues': tasks['bridge-source-queues'],

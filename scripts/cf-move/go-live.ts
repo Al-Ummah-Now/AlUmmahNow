@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Cloudflare, segment } from './cloudflare.ts';
+import { ApiError, Cloudflare, segment } from './cloudflare.ts';
 import type { Dashboard, Item } from './discovery.ts';
 import type { ZoneMap } from './dns.ts';
 import { envOfHost } from './interim.ts';
@@ -52,12 +52,32 @@ export async function bootstrapWorkers(target: Cloudflare, inventory: Inventory,
   return missing;
 }
 
+/**
+ * Logs each target zone's status and asks Cloudflare to re-check the nameservers of a zone that is still pending:
+ * after a registrar move a zone activates on Cloudflare's own schedule, and a pending zone serves nothing through the
+ * proxy. Never fatal: the check is rate limited, and a zone activates without it too.
+ */
+export async function checkZones(target: Cloudflare, zoneMap: ZoneMap, log: (line: string) => void) {
+  const pending: string[] = [];
+  for (const {name, id} of Object.values(zoneMap)) {
+    const zone = await target.get<Item>('/zones/' + segment(id));
+    if (zone.status === 'active') continue;
+    pending.push(name);
+    const asked = await target.write('PUT', '/zones/' + segment(id) + '/activation_check').then(() => true, () => false);
+    log(`zones: ${name} is ${zone.status}; activation check ${asked ? 'requested' : 'not accepted (rate limited or already queued)'}.`);
+  }
+  log(`zones: ${Object.keys(zoneMap).length - pending.length} active, ${pending.length} not yet active.`);
+  return pending;
+}
+
 type Domain = {id?: string; hostname: string; service: string; zone_id?: string; environment?: string};
 
 /**
  * Attaches every custom domain the source Workers of this environment hold to the Worker of the same name in the
  * target. Many production hostnames were attached in the dashboard, not in a Wrangler config, so a deploy alone does
- * not bring them back. A hostname another target Worker holds is an error. Safe to repeat.
+ * not bring them back. A hostname another target Worker holds is never moved. One refused hostname (a zone that is
+ * not active yet) does not stop the others: every hostname is tried, then the step fails naming the ones left.
+ * Safe to repeat.
  */
 export async function attachDomains(target: Cloudflare, inventory: Inventory, dashboard: Dashboard, zoneMap: ZoneMap,
   log: (line: string) => void) {
@@ -67,19 +87,31 @@ export async function attachDomains(target: Cloudflare, inventory: Inventory, da
   })).filter(row => workers.has(row.service) && envOfHost(row.hostname) === inventory.env);
   const path = target.account + '/workers/domains';
   const held = await target.list<Domain>(path, {per_page: 100});
+  const exists = new Map<string, boolean>();
+  const failed: string[] = [];
   let attached = 0;
+  let kept = 0;
   for (const row of wanted) {
     if (!row.zone) throw new Error('No target zone for the custom domain ' + row.hostname);
     const current = held.find(item => item.hostname === row.hostname);
-    if (current?.service === row.service) continue;
-    if (current) throw new Error(`${row.hostname} is attached to another target Worker (${current.service})`);
-    if (!(await target.optional(scriptPath(target, row.service) + '/settings'))) {
-      throw new Error(`${row.service} does not exist in the target. Run bootstrap-workers first.`);
+    if (current?.service === row.service) {
+      kept++;
+      continue;
     }
-    await target.write('PUT', path, {hostname: row.hostname, service: row.service, environment: 'production', zone_id: row.zone.id});
-    log(`domains: ${row.hostname} attached to ${row.service}.`);
-    attached++;
+    if (current) throw new Error(`${row.hostname} is attached to another target Worker (${current.service})`);
+    if (!exists.has(row.service)) exists.set(row.service, Boolean(await target.optional(scriptPath(target, row.service) + '/settings')));
+    if (!exists.get(row.service)) throw new Error(`${row.service} does not exist in the target. Run bootstrap-workers first.`);
+    try {
+      await target.write('PUT', path, {hostname: row.hostname, service: row.service, environment: 'production', zone_id: row.zone.id});
+      log(`domains: ${row.hostname} attached to ${row.service}.`);
+      attached++;
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      failed.push(row.hostname);
+      log(`domains: ${row.hostname} was refused (HTTP ${error.status}, zone ${row.zone.name}).`);
+    }
   }
-  log(`domains: ${attached} attached, ${wanted.length - attached} already in place.`);
+  log(`domains: ${attached} attached, ${kept} already in place, ${failed.length} refused.`);
+  if (failed.length) throw new Error('Custom domains not attached yet: ' + failed.join(', ') + '. Run attach-domains again once their zone is active.');
   return attached;
 }
