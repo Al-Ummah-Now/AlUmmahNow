@@ -1,3 +1,4 @@
+import { sendHourlyAdminNotifications } from './lib/admin-notification-email';
 import { errorIngestSealed, writeFreezeResponse } from './lib/write-freeze';
 import { fromHono } from "chanfana";
 import { batchJob, idsFromRoute } from '@al-ummah/shared-types';
@@ -30,6 +31,9 @@ import { errorsPipelineSink, syncCostAlerts } from './lib/opsCost';
 import { costAlertNotifier } from './lib/cost-alert-mail';
 import { queueCapacityEmails } from './lib/d1Capacity';
 import { runWeeklyDigest } from './lib/costs';
+import { registerAdminNotificationContract } from './routers/admin-notifications.openapi';
+import notificationsRouter from './routers/admin-notifications.router';
+import { collectTierNotifications, purgeAdminNotifications } from './lib/admin-notifications';
 import costsRouter from './routers/costs.router';
 import invitesRouter from './routers/invites.router';
 import sitesRouter from './routers/sites.router';
@@ -280,6 +284,7 @@ const openapi = fromHono(app, {
 // ==========================================
 
 registerAllRouters(openapi);
+registerAdminNotificationContract(openapi);
 
 // Theme builder (zip and file bodies, so plain Hono): /api/themes
 app.route('/api/themes', themesRouter as never);
@@ -337,6 +342,7 @@ app.route('/api/app-config', appConfigRouter);
 app.route('/api/ops', opsRouter);
 // Costs page (COST-1): connections, alert settings, opt-in alert emails, the cost dashboard
 app.route('/api/costs', costsRouter);
+app.route('/api/notifications', notificationsRouter);
 // Abuse panel: Turnstile and rate-limit counters from Analytics Engine (routers/abuse.router.ts); ops:read
 app.route('/api/abuse', abuseRouter);
 app.route('/api/vitals', vitalsRouter);
@@ -393,6 +399,7 @@ app.get('/health', (c) => {
  */
 async function scheduled(controller: ScheduledController, env: AdminBindings, ctx: ExecutionContext): Promise<void> {
   if (controller.cron === '17 3 * * *') {
+    ctx.waitUntil(purgeAdminNotifications(env, controller.scheduledTime).catch((error) => logger.error('[AdminNotifications] Retention failed', { error: String(error) })));
     ctx.waitUntil(runErrorRetention(env as never));
     if (env.SEARCH_DB) {
       ctx.waitUntil(
@@ -409,6 +416,7 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
     );
     return;
   }
+  ctx.waitUntil(collectTierNotifications(env, new Date(controller.scheduledTime)).catch((error) => logger.error('[AdminNotifications] Tier collection failed', { error: String(error) })));
   ctx.waitUntil(scheduleSyncs(env).catch((error) => logger.error('[AuthRequests] scheduled status reads failed', { error: String(error) })));
   // Approval workflows (wiki AUN-WORKFLOWS §5): expire pending requests (every 5 minutes; approved changes apply at once, WF-D6)
   // and close requests opened under a money floor that is gone (creatorSupport, owner 2026-11-24)
@@ -420,6 +428,7 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
     );
   }
   if (isHourlyTick(controller.scheduledTime)) {
+    ctx.waitUntil(sendHourlyAdminNotifications(env, controller.scheduledTime).catch((error) => logger.error('[AdminNotifications] Hourly email failed', { error: String(error) })));
     ctx.waitUntil(runTrashCleanup(env as never).then(() => undefined));
     // Needs-action items whose work is done or superseded close themselves; quiet groups resolve (#2198)
     ctx.waitUntil(sweepNeedsAction(env as never, new Date(controller.scheduledTime)).then(() => undefined).catch((error) => logger.error('[Errors] Needs-action sweep failed', { error: String(error) })));

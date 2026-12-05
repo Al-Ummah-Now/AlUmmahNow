@@ -406,6 +406,9 @@ jobs:
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
+      - name: Check Admin Notifications OpenAPI contract
+        run: pnpm --filter @al-ummah/admin-api openapi:generate --check
+
       - name: Type check Admin API
         run: pnpm --filter @al-ummah/admin-api type-check
         timeout-minutes: 3

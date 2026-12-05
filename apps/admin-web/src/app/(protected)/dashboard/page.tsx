@@ -1,3 +1,5 @@
+import { Suspense } from 'react';
+import { CostsCard } from './CostsCard';
 import Link from '@/components/AppLink';
 import type { ReportStats } from '@al-ummah/shared-types';
 import { getStats } from '@/lib/api/admin';
@@ -77,6 +79,7 @@ export default async function AdminDashboard() {
           <p className="text-fg-muted">{t('dashboard.indicesDescription')}</p>
         </Link>
       </div>
+      <Suspense fallback={null}><CostsCard /></Suspense>
     </div>
   );
 }

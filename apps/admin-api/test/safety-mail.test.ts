@@ -91,7 +91,7 @@ describe('child safety alerts by email', () => {
     assert.equal(t.queue.length, 3);
   });
 
-  it('no generic alert, spike or live notice is about them, and others are still mailed to the error address', async () => {
+  it('keeps safety items out of the generic feed and adds ordinary actions without immediate email', async () => {
     const t = setup();
     const sent: Json[] = [];
     const real = globalThis.fetch;
@@ -106,7 +106,11 @@ describe('child safety alerts by email', () => {
     } finally {
       globalThis.fetch = real;
     }
-    assert.deepEqual(sent.map((m) => m.to), [['errors@example.org']]);
+    assert.equal(sent.length, 0);
+    const { results: notifications } = await t.db.prepare('SELECT event_key, category FROM admin_notifications').all<{ event_key: string; category: string }>();
+    assert.equal(notifications.length, 1);
+    assert.equal(notifications[0].category, 'errors');
+    assert.match(notifications[0].event_key, /^error-action:/);
     const out = await ingestErrorEvents(t.db as never, [ev('csam:case-2', { title: 'Another kind' })], { now: new Date(), environment: 'production' });
     assert.deepEqual([out.accepted, out.created.length, out.safety.length], [1, 0, 1]);
     // An open item under another title starts a group: that is no news to anyone
