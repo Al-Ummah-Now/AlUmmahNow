@@ -1,24 +1,27 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Cloudflare, segment } from './cloudflare.ts';
-import { actionsMask, required } from './copy.ts';
+import { actionsMask, copyBucket, formatBytes, perHour, r2Access, required } from './copy.ts';
 import type { Dashboard, Item } from './discovery.ts';
 import type { ZoneMap } from './dns.ts';
 import { readJson } from './files.ts';
 import { attachDomains, bootstrapWorkers, checkZones } from './go-live.ts';
 import { loadInterim } from './interim.ts';
-import type { Inventory } from './inventory.ts';
+import type { Inventory, Resource } from './inventory.ts';
 import { wranglerRunner } from './relay.ts';
-import type { S3 } from './s3.ts';
+import type { S3, S3Object } from './s3.ts';
 import { readState, stateBucket, stateClient } from './state.ts';
 
 // Side jobs that run next to a long step of the move (the final copy holds the workflow's queue for hours). They use
 // the target account only and never take the state lock or write the state, so they cannot disturb the running step.
 //   peek   read-only: what the copy has reached (Super Slurper jobs, target buckets, D1 databases, Workers).
 //   stubs  creates the production Workers the target lacks as stubs and attaches their custom domains.
+//   copy   one shard of a bucket's keys from the source to the target, for a bucket the final copy deferred. Many
+//          shards run at once on separate runners. It copies keys the target lacks and never overwrites.
 // Logs are public: names, counts, states and times only. No ids.
 
 const log = (line: string) => void process.stdout.write(line + '\n');
@@ -36,7 +39,7 @@ async function section(title: string, work: () => Promise<void>) {
   }
 }
 
-export async function peek(target: Cloudflare, s3: S3) {
+export async function peek(target: Cloudflare, s3: S3, only?: string) {
   await section('State lock', async () => {
     const lock = await s3.get(stateBucket, 'lock.json');
     if (!lock) return log('free');
@@ -59,7 +62,7 @@ export async function peek(target: Cloudflare, s3: S3) {
     const listed = await target.get<{buckets?: Item[]}>(target.account + '/r2/buckets', {per_page: 1000});
     for (const bucket of listed?.buckets ?? []) {
       const name = String(bucket.name);
-      if (name === stateBucket) continue;
+      if (name === stateBucket || (only && name !== only)) continue;
       try {
         const objects = await s3.list(name);
         const newest = objects.reduce((latest, object) => object.lastModified > latest ? object.lastModified : latest, '');
@@ -105,17 +108,79 @@ export async function stubs(target: Cloudflare, token: string, s3: S3, env: 'pro
   }
 }
 
+/** The shard a key belongs to: stable, and independent of how the keys are laid out. */
+export const shardOf = (key: string, shards: number) => createHash('sha256').update(key).digest().readUInt32BE(0) % shards;
+
+/**
+ * What a background copy may write once the target is live. A key the target lacks is copied. A key the target holds
+ * is left alone, unless `staleBefore` is given and the target's copy is older than it: then it is one of the move's
+ * own earlier copies, which the application has not written since.
+ */
+export function backgroundSelect(shards: number, shard: number, staleBefore?: number) {
+  return (object: S3Object, copy: S3Object | undefined) => shardOf(object.key, shards) === shard &&
+    (!copy || (staleBefore !== undefined && Date.parse(copy.lastModified) < staleBefore));
+}
+
+type ShardOptions = {bucket: string; shards: number; shard: number; staleBefore?: number; attempts?: number};
+
+/** Copies one shard of a deferred bucket. Safe to repeat and to run next to other shards and next to Super Slurper. */
+export async function copyShard(source: Cloudflare, sourceToken: string, target: Cloudflare, options: ShardOptions,
+  copy: typeof copyBucket = copyBucket, access: typeof r2Access = r2Access) {
+  const {bucket, shards, shard} = options;
+  if (source.id === target.id) throw new Error('The source and the target are the same account');
+  if (!Number.isInteger(shards) || shards < 1 || shards > 64 || !Number.isInteger(shard) || shard < 0 || shard >= shards) {
+    throw new Error('Use 1 to 64 shards and a shard from 0 to shards - 1');
+  }
+  if (/evidence/.test(bucket)) throw new Error('Evidence buckets are copied and verified by the final copy only');
+  const resource: Resource = {kind: 'r2', name: bucket, policy: 'copy', bindings: [], refs: []};
+  const keys = await access(source, sourceToken, target, run() + '-' + shard, {source: resource, target: resource});
+  for (const note of keys.notes) log(note);
+  try {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const result = await copy(resource, keys, {source: source.id, target: target.id}, undefined,
+          {log, select: backgroundSelect(shards, shard, options.staleBefore)});
+        log(`R2 ${bucket} shard ${shard + 1} of ${shards}: copied ${result.copied} objects (${formatBytes(result.bytes)}) in ` +
+          `${result.seconds.toFixed(0)} s, ${perHour(result.bytes, result.seconds)}` +
+          (result.vanished ? `; ${result.vanished} no longer at the source` : '') + '.');
+        return result;
+      } catch (error) {
+        // A stalled or refused object fails the pass. The next pass lists again and copies what is still missing.
+        if (attempt === (options.attempts ?? 4)) throw error;
+        log(`Pass ${attempt} stopped: ${error instanceof Error ? error.message : 'unknown failure'}. Starting again.`);
+      }
+    }
+  } finally {
+    await keys.release();
+  }
+}
+
 async function main() {
-  const {values, positionals} = parseArgs({allowPositionals: true, options: {confirm: {type: 'string'}}});
+  const {values, positionals} = parseArgs({allowPositionals: true, options: {
+    confirm: {type: 'string'}, bucket: {type: 'string'}, shards: {type: 'string'}, shard: {type: 'string'}, 'stale-before': {type: 'string'},
+  }});
   const job = positionals[0];
-  if (positionals.length !== 1 || !['peek', 'stubs'].includes(job)) throw new Error('Usage: side.ts peek | stubs --confirm "APPLY stubs prod"');
+  if (positionals.length !== 1 || !['peek', 'stubs', 'copy'].includes(job)) {
+    throw new Error('Usage: side.ts peek [--bucket name] | stubs --confirm "APPLY stubs prod" | copy --bucket name --shards n --shard i --confirm "APPLY copy <bucket>"');
+  }
   if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('Side jobs run in the approved GitHub Actions workflow');
   if (job === 'stubs' && values.confirm !== 'APPLY stubs prod') throw new Error('Confirm with: APPLY stubs prod');
   const token = required('CF_MOVE_TARGET_API_TOKEN');
   const target = new Cloudflare(required('CF_MOVE_TARGET_ACCOUNT_ID'), token);
+  if (job === 'copy') {
+    const bucket = values.bucket ?? '';
+    if (!bucket || values.confirm !== 'APPLY copy ' + bucket) throw new Error('Confirm with: APPLY copy <bucket>');
+    // Until the CI credentials flip, CLOUDFLARE_* are the source account. CF_MOVE_SOURCE_* override them afterwards.
+    const sourceToken = process.env.CF_MOVE_SOURCE_API_TOKEN || required('CLOUDFLARE_API_TOKEN');
+    const source = new Cloudflare(process.env.CF_MOVE_SOURCE_ACCOUNT_ID || required('CLOUDFLARE_ACCOUNT_ID'), sourceToken);
+    const staleBefore = values['stale-before'] ? Date.parse(values['stale-before']) : undefined;
+    if (staleBefore !== undefined && !Number.isFinite(staleBefore)) throw new Error('--stale-before must be an ISO time');
+    await copyShard(source, sourceToken, target, {bucket, shards: Number(values.shards), shard: Number(values.shard), staleBefore});
+    return;
+  }
   const {s3, close} = await stateClient(target, token, run(), actionsMask);
   try {
-    if (job === 'peek') await peek(target, s3);
+    if (job === 'peek') await peek(target, s3, values.bucket || undefined);
     else await stubs(target, token, s3, 'prod');
   } finally {
     await close();

@@ -6,6 +6,9 @@ name: Cloudflare account move - side job
 #   peek   read-only: Super Slurper jobs, target buckets, D1 databases and Workers (names, counts and times only).
 #   stubs  creates the production Workers the target lacks as stubs and attaches their custom domains, so the
 #          hostnames answer 503 "back shortly" with a valid certificate before the first deploy replaces the stubs.
+#   copy   copies a bucket the final copy deferred (the media buckets, about 2 TB) from the source to the target on
+#          several runners at once, each taking one shard of the keys. It copies keys the target lacks and never
+#          overwrites, so it is safe after go-live, next to Super Slurper, and to repeat.
 
 on:
   workflow_dispatch:
@@ -15,23 +18,39 @@ on:
         required: true
         default: peek
         type: choice
-        options: [peek, stubs]
+        options: [peek, stubs, copy]
       confirm:
-        description: 'stubs only. Type: APPLY stubs prod'
+        description: 'stubs: APPLY stubs prod. copy: APPLY copy <bucket>'
         required: false
+        type: string
+      bucket:
+        description: copy needs the bucket name. peek lists only this bucket when given.
+        required: false
+        type: string
+      shards:
+        description: copy only. How many runners share the bucket's keys (1 to 64).
+        required: false
+        default: '16'
+        type: string
+      stale_before:
+        description: >-
+          copy only, optional ISO time. Also replaces a stale target copy older than this time (one of the move's own
+          earlier copies). Empty copies missing keys only.
+        required: false
+        default: ''
         type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: cloudflare-account-move-side
+  group: cloudflare-account-move-side-${{ inputs.job }}-${{ inputs.bucket }}
   cancel-in-progress: false
 
 jobs:
   side:
     name: ${{ inputs.job }}
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.job != 'copy'
     environment: cloudflare-account-move
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -55,4 +74,63 @@ jobs:
           CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           SIDE_JOB: ${{ inputs.job }}
           SIDE_CONFIRM: ${{ inputs.confirm }}
-        run: node --experimental-strip-types --no-warnings scripts/cf-move/side.ts "$SIDE_JOB" --confirm "$SIDE_CONFIRM"
+          SIDE_BUCKET: ${{ inputs.bucket }}
+        run: node --experimental-strip-types --no-warnings scripts/cf-move/side.ts "$SIDE_JOB" --confirm "$SIDE_CONFIRM" --bucket "$SIDE_BUCKET"
+
+  shards:
+    name: Shard list
+    if: github.ref == 'refs/heads/main' && inputs.job == 'copy' && inputs.confirm == format('APPLY copy {0}', inputs.bucket)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - id: list
+        env:
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          set -euo pipefail
+          [[ "$SHARDS" =~ ^[0-9]+$ ]] && (( SHARDS >= 1 && SHARDS <= 64 )) || { echo "shards must be 1 to 64" >&2; exit 1; }
+          echo "list=$(jq -cn --argjson n "$SHARDS" '[range($n)]')" >> "$GITHUB_OUTPUT"
+
+  copy:
+    name: ${{ inputs.bucket }} shard ${{ matrix.shard }}
+    needs: shards
+    environment: cloudflare-account-move
+    runs-on: ubuntu-latest
+    # A shard that runs out of time is simply run again: it copies what is still missing.
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.shards.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Copy
+        env:
+          CF_MOVE_TARGET_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+          CF_MOVE_TARGET_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ secrets.CF_MOVE_SOURCE_ACCOUNT_ID }}
+          CF_MOVE_SOURCE_API_TOKEN: ${{ secrets.CF_MOVE_SOURCE_API_TOKEN }}
+          CF_MOVE_SOURCE_R2_KEY: ${{ secrets.CF_MOVE_SOURCE_R2_KEY }}
+          CF_MOVE_SOURCE_R2_SECRET: ${{ secrets.CF_MOVE_SOURCE_R2_SECRET }}
+          # The listings of a bucket with millions of keys are held in memory.
+          NODE_OPTIONS: --max-old-space-size=8192
+          SIDE_CONFIRM: ${{ inputs.confirm }}
+          SIDE_BUCKET: ${{ inputs.bucket }}
+          SIDE_SHARDS: ${{ inputs.shards }}
+          SIDE_SHARD: ${{ matrix.shard }}
+          SIDE_STALE_BEFORE: ${{ inputs.stale_before }}
+        run: |
+          set -euo pipefail
+          flags=()
+          if [[ -n "$SIDE_STALE_BEFORE" ]]; then flags+=(--stale-before "$SIDE_STALE_BEFORE"); fi
+          node --experimental-strip-types --no-warnings scripts/cf-move/side.ts copy --confirm "$SIDE_CONFIRM" \
+            --bucket "$SIDE_BUCKET" --shards "$SIDE_SHARDS" --shard "$SIDE_SHARD" "${flags[@]}"
