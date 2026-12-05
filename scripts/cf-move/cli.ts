@@ -257,7 +257,7 @@ async function main() {
     const fresh = await discover(reader, i);
     const earlierPath = join(current, 'dashboard.private.json');
     const merged = existsSync(earlierPath) ? keepZoneBound(readJson<Entry>(earlierPath).dashboard, fresh, i.zones) : undefined;
-    if (merged) log(`The zones have left the source account: DNS, rules and custom domains stay as the earlier ${env} snapshot recorded them.`);
+    if (merged) log(`The zones have left the source account: the earlier ${env} snapshot stays as recorded, and only what it lacks is added.`);
     const dashboard = merged ?? fresh;
     const summary = dashboardSummary(i, dashboard);
     const review = optionalReview(directory, root);

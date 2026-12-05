@@ -27,17 +27,18 @@ export function splitSensitive(dashboard: Dashboard) {
   return {dashboard: {...dashboard, results: readable}, sealed};
 }
 
-/** Results that left the source account with its zones, or that only exist in sealed form: a later snapshot cannot read them again. */
-function keptFromEarlier(label: string, zones: readonly string[]) {
+/** Labels a zone's absence makes unreadable: a new snapshot's issue on one of them says nothing new. */
+function zoneBound(label: string, zones: readonly string[]) {
   return label === 'zones' || label === 'workerDomains' || zones.some(zone => label === zone || label.startsWith(zone + '/')) ||
-    /^r2\/.+\/domains\/(?:custom|managed)$/.test(label) || sensitive.test(label);
+    /^r2\/.+\/domains\/(?:custom|managed)$/.test(label);
 }
 
 /**
- * A snapshot taken after the registrar move: the zones have left the source account, so the source no longer shows
- * DNS records, rules, Worker custom domains or R2 custom domains. The new snapshot brings the account's resources up
- * to date (Workers, queues, buckets and namespaces that joined the configs since), and everything the zones took with
- * them stays as the earlier snapshot recorded it, with its reviewed issues. Undefined while the source still holds
+ * A snapshot taken after the registrar move. The zones have left the source account, so the source no longer shows
+ * DNS records, rules, Worker custom domains or R2 custom domains; and a frozen source shows cleared cron schedules
+ * and paused queues, which the resume must not take for the real settings. So everything the earlier snapshot
+ * recorded stays as it is, with its reviewed issues, and the new snapshot only adds what the earlier one lacks: the
+ * Workers, queues, buckets and namespaces that joined the configs since. Undefined while the source still holds
  * every zone: the new snapshot then stands on its own.
  */
 export function keepZoneBound(earlier: Dashboard, fresh: Dashboard, zones: readonly string[]): Dashboard | undefined {
@@ -45,14 +46,14 @@ export function keepZoneBound(earlier: Dashboard, fresh: Dashboard, zones: reado
   const listed = Array.isArray(fresh.results.zones) ? (fresh.results.zones as Item[]).map(zone => String(zone.name)) : [];
   if (zones.every(zone => listed.includes(zone))) return undefined;
   if (listed.length) throw new Error('The source account holds some of the zones and not others: ' + listed.join(', '));
-  const results = {...fresh.results};
-  for (const [label, value] of Object.entries(earlier.results)) {
-    if (keptFromEarlier(label, zones)) results[label] = value;
-  }
-  const issues = [
-    ...earlier.issues.filter(issue => keptFromEarlier(issue.label, zones)),
-    ...fresh.issues.filter(issue => !keptFromEarlier(issue.label, zones)),
-  ];
+  const results: Record<string, unknown> = {...fresh.results, ...earlier.results};
+  // Which Workers the configs leave out is a fact about the configs of today.
+  if ('unmatchedWorkers' in fresh.results) results.unmatchedWorkers = fresh.results.unmatchedWorkers;
+  const before = Array.isArray(earlier.results.queues) ? earlier.results.queues as Item[] : [];
+  const now = Array.isArray(fresh.results.queues) ? fresh.results.queues as Item[] : [];
+  results.queues = [...before, ...now.filter(queue => !before.some(row => row.queue_name === queue.queue_name))];
+  const known = new Set([...Object.keys(earlier.results), ...earlier.issues.map(issue => issue.label)]);
+  const issues = [...earlier.issues, ...fresh.issues.filter(issue => !known.has(issue.label) && !zoneBound(issue.label, zones))];
   return {sourceAccount: fresh.sourceAccount, collectedAt: fresh.collectedAt, results, issues};
 }
 

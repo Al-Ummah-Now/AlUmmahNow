@@ -226,15 +226,20 @@ test('a snapshot taken after the zones left the source keeps what the zones took
     workerDomains: [{hostname: 'alummahnow.net', service: 'web'}],
     'r2/media/domains/custom': {domains: [{domain: 'media.alummahnow.net'}]},
     'r2/media/cors': {rules: ['old']},
-    queues: [{queue_name: 'errors'}],
+    'schedules/processor': {schedules: [{cron: '17 * * * *'}]},
+    unmatchedWorkers: ['al-ummah-now-mcp'],
+    queues: [{queue_name: 'errors', settings: {delivery_paused: false}}],
   }};
   const fresh: Dashboard = {sourceAccount: source, collectedAt: '2026-12-05T16:00:00.000Z', issues: [
     {label: 'alummahnow.net', error: 'Zone missing from source account listing'}, {label: 'queueConsumers/video-pull', error: 'new'},
   ], results: {
     zones: [], access: [{id: 'app', name: 'Admin', policies: [{include: [{email: {email: 'owner@example.com'}}]}]}], workerDomains: [],
     'r2/media/domains/custom': {domains: []}, 'r2/media/cors': {rules: ['new']},
-    'r2/lake/domains/custom': {domains: []},
-    queues: [{queue_name: 'errors'}, {queue_name: 'video-pull'}],
+    'r2/lake/domains/custom': {domains: []}, 'r2/lake/cors': null,
+    // The freeze cleared the crons and paused the queues at the source.
+    'schedules/processor': {schedules: []}, 'schedules/mcp': {schedules: []},
+    unmatchedWorkers: [],
+    queues: [{queue_name: 'errors', settings: {delivery_paused: true}}, {queue_name: 'video-pull'}],
   }};
   const merged = keepZoneBound(earlier, fresh, zoneNames)!;
   assert.deepEqual(merged.results.zones, earlier.results.zones);
@@ -242,11 +247,16 @@ test('a snapshot taken after the zones left the source keeps what the zones took
   assert.deepEqual(merged.results.workerDomains, earlier.results.workerDomains);
   assert.deepEqual(merged.results['r2/media/domains/custom'], earlier.results['r2/media/domains/custom']);
   assert.deepEqual(merged.results.access, earlier.results.access);
-  // Account resources come from the new snapshot.
-  assert.deepEqual(merged.results['r2/media/cors'], {rules: ['new']});
+  // What the earlier snapshot recorded stays, the settings the freeze changed at the source included.
+  assert.deepEqual(merged.results['r2/media/cors'], {rules: ['old']});
+  assert.deepEqual(merged.results['schedules/processor'], {schedules: [{cron: '17 * * * *'}]});
+  // Only what the earlier snapshot lacks is added.
+  assert.deepEqual(merged.results['schedules/mcp'], {schedules: []});
   assert.deepEqual(merged.results['r2/lake/domains/custom'], {domains: []});
-  assert.equal((merged.results.queues as Item[]).length, 2);
-  assert.deepEqual(merged.issues.map(issue => issue.label), ['alummahnow.net/pageRules', 'queueConsumers/video-pull']);
+  assert.equal('r2/lake/cors' in merged.results, true);
+  assert.deepEqual(merged.results.queues, [{queue_name: 'errors', settings: {delivery_paused: false}}, {queue_name: 'video-pull'}]);
+  assert.deepEqual(merged.results.unmatchedWorkers, []);
+  assert.deepEqual(merged.issues.map(issue => issue.label), ['alummahnow.net/pageRules', 'queue/old', 'queueConsumers/video-pull']);
   assert.equal(merged.collectedAt, fresh.collectedAt);
 
   // The sealed file of the earlier snapshot is not replaced by the counts a merged snapshot carries.
