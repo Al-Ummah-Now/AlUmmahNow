@@ -7,6 +7,8 @@ name: Cloudflare account move - side job
 #   stubs  creates the production Workers the target lacks as stubs and attaches their custom domains, so the
 #          hostnames answer 503 "back shortly" with a valid certificate before the first deploy replaces the stubs.
 #   queues read-only, source account: backlog and state of the source queues whose name holds the given text.
+#   ensure-queues  creates the named queues the target lacks (a queue newer than the inventory) and says what
+#          Cloudflare answers for each.
 #   copy   copies a bucket the final copy deferred (the media buckets, about 2 TB) from the source to the target on
 #          several runners at once, each taking one shard of the keys. It copies keys the target lacks and never
 #          overwrites, so it is safe after go-live, next to Super Slurper, and to repeat.
@@ -19,13 +21,13 @@ on:
         required: true
         default: peek
         type: choice
-        options: [peek, stubs, copy, queues]
+        options: [peek, stubs, copy, queues, ensure-queues]
       confirm:
-        description: 'stubs: APPLY stubs prod. copy: APPLY copy <bucket>'
+        description: 'stubs: APPLY stubs prod. copy: APPLY copy <bucket>. ensure-queues: APPLY queues'
         required: false
         type: string
       bucket:
-        description: copy needs the bucket name. peek lists only this bucket when given. queues takes part of a queue name here.
+        description: copy needs the bucket name. peek lists only this bucket when given. queues takes part of a queue name here. ensure-queues takes queue names separated by commas.
         required: false
         type: string
       shards:
