@@ -29,7 +29,9 @@ test('the first-deploy workflow runs only for the environment its confirmation n
   // Every deploying job (auth, app-build, cms, ui; app needs app-build) checks the confirmation against the environment.
   assert.equal(workflow.match(/inputs\.confirm ==/g)?.length, 4);
   assert.equal(workflow.match(/inputs\.confirm == format\('DEPLOY \{0\}', inputs\.env\)/g)?.length, 4);
-  assert.match(workflow, /WENV: \$\{\{ inputs\.env == 'stage' && 'stage' \|\| 'production' \}\}/);
+  assert.match(workflow, /WENV: \$\{\{ inputs\.env == 'prod' && 'production' \|\| inputs\.env \}\}/);
+  // QA deploys Auth only: every other deploying job refuses it.
+  assert.equal(workflow.match(/inputs\.env != 'qa' && inputs\.confirm/g)?.length, 3);
   // Outside Auth's bundle step (one build for every environment, as in the release) and the production migration,
   // every command takes the environment from WENV.
   const literal = workflow.split('\n').filter(line => !line.trim().startsWith('#') && /--env production/.test(line));

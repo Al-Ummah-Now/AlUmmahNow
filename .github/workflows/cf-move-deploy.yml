@@ -21,11 +21,13 @@ on:
   workflow_dispatch:
     inputs:
       env:
-        description: Environment to deploy (stage comes up fresh after go-live bootstrap-workers on a fresh provision)
+        description: >-
+          Environment to deploy. stage and qa come up fresh after go-live bootstrap-workers on a fresh provision; qa
+          deploys Auth only (the other repositories' QA pipelines deploy outright).
         required: true
         default: prod
         type: choice
-        options: [prod, stage]
+        options: [prod, stage, qa]
       only:
         description: Which repository to deploy (all runs Auth, the videos apps, CMS, then the sites)
         required: true
@@ -53,7 +55,7 @@ on:
         default: false
         type: boolean
       confirm:
-        description: Type DEPLOY <env> (DEPLOY prod or DEPLOY stage)
+        description: Type DEPLOY <env> (DEPLOY prod, DEPLOY stage or DEPLOY qa)
         required: true
         type: string
 
@@ -67,7 +69,7 @@ concurrency:
 env:
   WRANGLER_SEND_METRICS: 'false'
   # The Wrangler and release-script name of the environment.
-  WENV: ${{ inputs.env == 'stage' && 'stage' || 'production' }}
+  WENV: ${{ inputs.env == 'prod' && 'production' || inputs.env }}
 
 jobs:
   auth:
@@ -115,8 +117,11 @@ jobs:
           (cd apps/audit-consumer && npx wrangler deploy --dry-run -c wrangler.jsonc --outdir ../../dist/audit-consumer)
           pnpm --filter admin run build
           # Stage deploys the same admin build with its env block (apps/admin/build/server/wrangler.stage.json).
-          if [ "$WENV" = stage ]; then node --experimental-strip-types --no-warnings scripts/release/admin-config.ts stage; fi
+          # QA from apps/admin/wrangler.qa.json (build/server/wrangler.qa.json), as Auth's deploy:qa does.
+          if [ "$WENV" != production ]; then node --experimental-strip-types --no-warnings scripts/release/admin-config.ts "$WENV"; fi
       # Stage: the release's own seed (openauth and app migrations, roles, client tenant, stage redirect URIs).
+      # QA: the steps of Auth's QA pipeline (qa-e2e.yml) without bootstrap-secrets: the client secrets that consumers
+      # hold are set by go-live rotate-plain-secrets.
       - name: Migrate the database
         if: ${{ !inputs.build_only }}
         working-directory: AlUmmahNowAuth
@@ -124,7 +129,14 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
         run: |
+          set -euo pipefail
           if [ "$WENV" = stage ]; then pnpm run stage:seed
+          elif [ "$WENV" = qa ]; then
+            cd apps/auth
+            pnpm run migrations:qa:openauth
+            pnpm run migrations:qa:app
+            pnpm run seed:roles:qa
+            pnpm run fix:tenant:qa
           else node --experimental-strip-types --no-warnings scripts/release/d1-migrate.ts --env production; fi
       - name: Queues
         if: ${{ !inputs.build_only }}
@@ -132,7 +144,12 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
-        run: node --experimental-strip-types --no-warnings scripts/release/queue-consumers.ts --create-queues --config apps/auth/wrangler.json --env "$WENV"
+        run: |
+          set -euo pipefail
+          queues() { node --experimental-strip-types --no-warnings scripts/release/queue-consumers.ts "$@"; }
+          if [ "$WENV" = qa ]; then
+            queues --create-queues --config apps/auth/wrangler.qa.json
+          else queues --create-queues --config apps/auth/wrangler.json --env "$WENV"; fi
       - name: Deploy audit consumer, auth, profile and admin
         if: ${{ !inputs.build_only }}
         working-directory: AlUmmahNowAuth
@@ -144,6 +161,14 @@ jobs:
           set -euo pipefail
           message="first deploy in the dedicated account ($(git rev-parse --short HEAD))"
           # Production is each config's top level (Auth's own env.production); stage is env.stage everywhere.
+          if [ "$WENV" = qa ]; then
+            # Auth's QA configs are their own files; Wrangler bundles each, as deploy:qa does.
+            (cd apps/audit-consumer && npx wrangler deploy --config wrangler.qa.jsonc --message "$message")
+            (cd apps/auth && npx wrangler deploy --config wrangler.qa.json --message "$message")
+            (cd apps/profile && npx wrangler deploy --config wrangler.qa.json --message "$message")
+            (cd apps/admin && npx wrangler deploy --config build/server/wrangler.qa.json --message "$message")
+            exit 0
+          fi
           stage=(); admin=build/server/wrangler.json
           if [ "$WENV" = stage ]; then stage=(--env stage); admin=build/server/wrangler.stage.json; fi
           (cd apps/audit-consumer && npx wrangler deploy ../../dist/audit-consumer/index.js --no-bundle -c wrangler.jsonc "${stage[@]}" --message "$message")
@@ -156,7 +181,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
-        run: node --experimental-strip-types --no-warnings scripts/release/queue-consumers.ts --config apps/auth/wrangler.json --env "$WENV"
+        run: |
+          if [ "$WENV" = qa ]; then node --experimental-strip-types --no-warnings scripts/release/queue-consumers.ts --config apps/auth/wrangler.qa.json
+          else node --experimental-strip-types --no-warnings scripts/release/queue-consumers.ts --config apps/auth/wrangler.json --env "$WENV"; fi
       # Names only. A warning, not a failure: this workflow deploys, the checks after it decide what is still missing.
       - name: Secrets check
         if: ${{ !inputs.build_only }}
@@ -170,7 +197,8 @@ jobs:
 
   app-build:
     name: Videos apps, build (${{ matrix.part }})
-    if: github.ref == 'refs/heads/main' && inputs.confirm == format('DEPLOY {0}', inputs.env) && (inputs.only == 'all' || inputs.only == 'app')
+    # QA: the videos apps, CMS and the sites deploy through their own QA pipelines, which need no serving version.
+    if: github.ref == 'refs/heads/main' && inputs.env != 'qa' && inputs.confirm == format('DEPLOY {0}', inputs.env) && (inputs.only == 'all' || inputs.only == 'app')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -378,7 +406,7 @@ jobs:
     name: CMS (${{ inputs.env }})
     needs: [auth, app-build, app]
     if: >-
-      always() && github.ref == 'refs/heads/main' && inputs.confirm == format('DEPLOY {0}', inputs.env) &&
+      always() && github.ref == 'refs/heads/main' && inputs.env != 'qa' && inputs.confirm == format('DEPLOY {0}', inputs.env) &&
       (inputs.only == 'all' || inputs.only == 'cms') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -448,7 +476,7 @@ jobs:
     name: Sites (${{ inputs.env }})
     needs: [auth, app-build, app, cms]
     if: >-
-      always() && github.ref == 'refs/heads/main' && inputs.confirm == format('DEPLOY {0}', inputs.env) &&
+      always() && github.ref == 'refs/heads/main' && inputs.env != 'qa' && inputs.confirm == format('DEPLOY {0}', inputs.env) &&
       (inputs.only == 'all' || inputs.only == 'ui') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
