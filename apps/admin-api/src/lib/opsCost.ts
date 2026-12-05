@@ -538,7 +538,7 @@ export function costWindowStart(now: Date): string {
 /** What an alert email says, in data (rendered per subscriber language by lib/cost-alert-mail.ts). */
 export type CostAlertData =
   | { type: 'budget'; month: string; level: number; mtd: number; cap: number; projected: number }
-  | { type: 'allowance'; month: string; meter: CfMeterKey; used: number; included: number; share: number; projectedCost: number; account: boolean }
+  | { type: 'allowance'; month: string; meter: CfMeterKey; used: number; included: number; share: number; projectedCost: number; account: boolean; analytics?: boolean }
   | { type: 'projected'; month: string; mtd: number; cap: number; projected: number }
   | { type: 'spike'; env: string; name: string; resource: boolean; day: string; cost: number; baseline: number };
 
@@ -551,8 +551,6 @@ export interface CostAlert {
   data: CostAlertData;
 }
 
-/** Whether Cloudflare bills a meter at all (Analytics Engine does not yet). */
-
 /** A free allowance this far used (of the month's included amount) opens an alert before it bills. */
 export const ALLOWANCE_ALERT_SHARE = 0.8;
 
@@ -564,6 +562,7 @@ export interface AllowanceUse {
   /** What the line is projected to bill by the end of the month. */
   projectedCost: number;
   account: boolean;
+  analytics?: boolean;
   billed: boolean;
 }
 
@@ -582,10 +581,10 @@ export function allowanceAlerts(lines: AllowanceUse[], month: string): CostAlert
     out.push({
       key: `ops-cost:allowance:${month}:${l.key}`,
       title: `Free allowance ${pct}% used: ${l.key}`,
-      message: `${l.key}: ${l.used} of ${l.included} included used in ${month}${l.account ? ' (whole account)' : ' (Al Ummah Now only)'}; projected to bill ${usd(l.projectedCost)} by the end of the billing period`,
+      message: `${l.key}: ${l.used} of ${l.included} included used in ${month}${l.analytics ? ' (whole-account Analytics estimate)' : l.account ? ' (whole account)' : ' (Al Ummah Now only)'}; projected to bill ${usd(l.projectedCost)} by the end of the billing period`,
       value: round2(share),
       kind: 'budget',
-      data: { type: 'allowance', month, meter: l.key, used: l.used, included: l.included, share: Math.round(share * 1e4) / 1e4, projectedCost: l.projectedCost, account: l.account },
+      data: { type: 'allowance', month, meter: l.key, used: l.used, included: l.included, share: Math.round(share * 1e4) / 1e4, projectedCost: l.projectedCost, account: l.account, ...(l.analytics ? { analytics: true } : {}) },
     });
   }
   return out;
@@ -755,7 +754,7 @@ export async function syncCostAlerts(
   let billingAvailable = false;
   if (loaded) {
     const { accountAllowanceLines, loadAccountUsage } = await import('./cfBilling');
-    const account = await loadAccountUsage(db, now.toISOString().slice(0, 7), now);
+    const account = await loadAccountUsage(db, now.toISOString().slice(0, 7), now, settings.billingCycleStartDay);
     if (account.bill) {
       billingAvailable = true;
       wanted.push(...allowanceAlerts(accountAllowanceLines(account.bill), account.bill.start.slice(0, 10)));

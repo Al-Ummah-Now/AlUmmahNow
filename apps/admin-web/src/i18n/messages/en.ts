@@ -5291,10 +5291,11 @@ const en = {
       jumpsOpen: 'Spend jumps: {count}',
     },
     cloudflare: {
+      billingAnalytics: 'Cloudflare Analytics estimate for Workers. Includes unattributed invocations. Billing quantities and usage costs are unavailable.',
       projectTitle: 'Al Ummah Now calendar-month breakdown',
       billingShare: '{share} of allowance used, {cost} projected for the period',
       billingTitle: 'Cloudflare account billing',
-      billingPeriod: 'Billing period {start} to {end}, end date excluded',
+      billingPeriod: 'Billing period {start} through {end}',
       billingBillable: 'Billable usage',
       billingCost: 'Usage cost',
       billingIncluded: '{value} included',
@@ -5519,6 +5520,9 @@ const en = {
       gauge: { title: 'Database capacity', worst: 'Fullest: {name} at {share}', soonest: 'Soonest to {pct}: {name} in {days} days', none: 'Every database is well inside its limits.', open: 'Details on Operations › D1' },
     },
     thresholds: {
+      billingCycleStartDay: 'Cloudflare billing cycle start day',
+      billingCycleStartDayHelp: 'Used when Cloudflare Billing is unavailable. Enter the day of the month.',
+      billingCycleWholeDay: 'Enter the day of the month as an integer.',
       title: 'Alert settings',
       note: 'For everyone: when budget and jump alerts open and when the weekly digest goes out. Only super admins change them.',
       budgetTitle: 'Budget',

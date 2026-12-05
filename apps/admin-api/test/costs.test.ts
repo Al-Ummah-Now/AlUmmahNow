@@ -928,6 +928,26 @@ describe('containers, Workers AI and the whole account on Costs', () => {
     assert.deepEqual(fresh[0]!.data, { type: 'allowance', month: '2026-11-20', meter: 'workers_requests', used: 7_000_000, included: 10_000_000, share: 0.7, projectedCost: 1.2, account: true });
   });
 
+  it('uses the fallback snapshot for allowance alerts only while its cycle setting matches', async () => {
+    const db = costsD1();
+    const now = new Date('2026-12-05T00:00:00Z');
+    const bill = {
+      start: '2026-11-23T00:00:00Z', end: '2026-12-23T00:00:00Z', through: now.toISOString(),
+      currency: null, analyticsCycleDay: 23,
+      lines: [{ id: 'workers_requests', name: 'Workers requests', meter: 'workers_requests', used: 8_000_000, unit: 'Requests', billable: null, pricingUnit: null, cost: null }],
+    };
+    await db.prepare("INSERT INTO cost_settings (key, value, updated_at) VALUES ('account_usage', ?, ?)").bind(JSON.stringify({ access: 'no_billing_read', at: now.toISOString(), bill }), now.toISOString()).run();
+    const edited = costsD1();
+    await edited.prepare("INSERT INTO cost_settings (key, value, updated_at) VALUES ('account_usage', ?, ?), ('alerts', ?, ?)")
+      .bind(JSON.stringify({ access: 'no_billing_read', bill }), now.toISOString(), JSON.stringify({ billingCycleStartDay: 25 }), now.toISOString()).run();
+    const sink: AlertSink = { report: async () => undefined, resolve: async () => undefined };
+    const fresh: CostAlert[] = [];
+    await syncCostAlerts({ COSTS_DB: db, ENVIRONMENT: 'production' }, sink, now, async (alerts) => { fresh.push(...alerts); });
+    assert.equal(fresh[0]?.key, 'ops-cost:allowance:2026-11-23:workers_requests');
+    assert.equal(fresh[0]?.data.type === 'allowance' && fresh[0].data.analytics, true);
+    assert.equal((await syncCostAlerts({ COSTS_DB: edited, ENVIRONMENT: 'production' }, sink, now)).opened, 0);
+  });
+
   it('the allowance email names the line in each language, Arabic numbers never grouped', () => {
     const payload = { type: 'allowance' as const, month: '2026-11', meter: 'containers_egress_na_eu_gb' as const, used: 1234.5, included: 1000 * 2, share: 0.6172, projectedCost: 0, account: true };
     const en = renderCostEmail({ to: 'a@example.com', locale: 'en', payload });

@@ -268,6 +268,7 @@ export function toMeterUnit(key: CfMeterKey, quantity: number, unit: string | nu
 
 /** Cloudflare's metered usage for the current Workers billing period. */
 export interface CfAccountBill {
+  analyticsCycleDay?: number;
   start: string;
   end: string;
   through: string;
@@ -282,4 +283,13 @@ export interface CfAccountBill {
     pricingUnit: string | null;
     cost: number | null;
   }[];
+}
+
+/** Monthly UTC billing dates, clamping the configured day to the end of short months. */
+export function cloudflareBillingPeriod(now: Date, day: number): { start: string; end: string } {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth();
+  const anchor = (offset: number) => new Date(Date.UTC(year, month + offset, Math.min(day, new Date(Date.UTC(year, month + offset + 1, 0)).getUTCDate())));
+  const offset = +now < +anchor(0) ? -1 : 0;
+  return { start: anchor(offset).toISOString(), end: anchor(offset + 1).toISOString() };
 }

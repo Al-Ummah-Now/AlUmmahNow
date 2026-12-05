@@ -727,7 +727,7 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
   // Every meter of the bill, the $0.00 ones too, with the whole account's usage where Cloudflare
   // gives it (Billing Read): the account is shared, so ours, the account's and the gap between them
   const month = now.toISOString().slice(0, 7);
-  const [account, containerApps] = await Promise.all([loadAccountUsage(env.COSTS_DB, month, now), loadContainerApps(env.COSTS_DB, month)]);
+  const [account, containerApps] = await Promise.all([loadAccountUsage(env.COSTS_DB, month, now, settings.billingCycleStartDay), loadContainerApps(env.COSTS_DB, month)]);
   const accountHas = account.access === 'ok' && Object.keys(account.byMeter).length > 0;
   const cfLines = billed.mtd.lines.map((l) => ({
     key: l.key,

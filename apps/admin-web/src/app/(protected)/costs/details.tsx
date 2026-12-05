@@ -164,7 +164,8 @@ function AccountBillingTable({ d, t, f }: Common & { d: CostsDashboard }) {
   return (
     <section className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-billing-title">
       <h2 id="costs-billing-title" className={sectionTitle}>{t('costs.cloudflare.billingTitle')}</h2>
-      <p className={sectionNote}>{t('costs.cloudflare.billingPeriod', { start: f.day(bill.start), end: f.day(bill.end) })}</p>
+      <p className={sectionNote}>{t('costs.cloudflare.billingPeriod', { start: f.day(bill.start), end: f.day(new Date(Date.parse(bill.end) - 1).toISOString()) })}</p>
+      {bill.analyticsCycleDay !== undefined && <p className={sectionNote}>{t('costs.cloudflare.billingAnalytics')}</p>}
       <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-labelledby="costs-billing-title">
         <table className="w-full text-start text-sm">
           <thead className="text-fg-muted">

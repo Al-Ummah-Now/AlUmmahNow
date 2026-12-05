@@ -13,7 +13,7 @@
  * Every function takes fetchImpl so the tests run on recorded fixtures. Keys stay in memory; only
  * counts and HTTP statuses are logged or stored.
  */
-import { CF_METERS, cfMeterOfBillingName, containerEgressGroup, RESEND_PLANS, toMeterUnit, type CfAccountBill, type CfMeterKey, type ContainerEgressGroup, type CostEnv, type ResendPlan } from '@al-ummah/shared-types';
+import { cloudflareBillingPeriod, CF_METERS, cfMeterOfBillingName, containerEgressGroup, RESEND_PLANS, toMeterUnit, type CfAccountBill, type CfMeterKey, type ContainerEgressGroup, type CostEnv, type ResendPlan } from '@al-ummah/shared-types';
 import { CF_API } from './discover';
 import { GRAPHQL_URL } from './graphql';
 import { envOfName, isAlUmmahName } from './manifest';
@@ -302,6 +302,36 @@ export async function fetchAccountUsage(token: string, accountId: string, from: 
   if (!Array.isArray(records)) return records;
   return { rows: accountUsageRows(records), bill: accountBill(records, now) };
 }
+
+/** Whole-account Workers Analytics, including invocations without script attribution. */
+export async function fetchAnalyticsBill(token: string, accountId: string, now: Date, cycleDay: number, fetchImpl: typeof fetch): Promise<CfAccountBill | null> {
+  const { start, end } = cloudflareBillingPeriod(now, cycleDay);
+  const through = now.toISOString();
+  const query = `query($a:String!,$s:Time!,$e:Time!) {
+    viewer { accounts(filter:{accountTag:$a}) {
+      workersInvocationsAdaptive(limit:1, filter:{datetime_geq:$s,datetime_lt:$e}) { sum { requests cpuTimeUs } }
+    } }
+  }`;
+  const res = await fetchImpl(GRAPHQL_URL, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, variables: { a: accountId, s: start, e: through } }),
+  });
+  if (!res.ok) return null;
+  const result = await res.json().catch(() => null) as { errors?: unknown[]; data?: { viewer?: { accounts?: { workersInvocationsAdaptive?: { sum: { requests?: number; cpuTimeUs?: number } }[] }[] } } } | null;
+  const totals = result?.data?.viewer?.accounts?.[0]?.workersInvocationsAdaptive;
+  if (result?.errors?.length || !Array.isArray(totals)) return null;
+  const requests = totals[0]?.sum?.requests ?? (totals.length === 0 ? 0 : null);
+  if (requests === null || !Number.isFinite(requests)) return null;
+  const lines: CfAccountBill['lines'] = [
+    { id: 'workers_requests', name: 'Workers requests', meter: 'workers_requests', used: requests, unit: 'Requests', billable: null, pricingUnit: null, cost: null },
+  ];
+  const cpu = totals[0]?.sum?.cpuTimeUs;
+  if (typeof cpu === 'number' && Number.isFinite(cpu)) {
+    lines.push({ id: 'workers_cpu_ms', name: 'Workers CPU time', meter: 'workers_cpu_ms', used: cpu / 1000, unit: 'Milliseconds', billable: null, pricingUnit: null, cost: null });
+  }
+  return { start, end, through, currency: null, analyticsCycleDay: cycleDay, lines };
+}
+
 
 export async function upsertAccountUsage(db: D1Database, rows: AccountUsageRow[], now: Date): Promise<number> {
   if (!rows.length) return 0;
