@@ -35,14 +35,14 @@ export type EnvName = 'production' | 'stage';
 
 /** admin-api's reports D1 (error tables), from apps/admin-api/wrangler.jsonc. */
 export const REPORTS_D1: Record<EnvName, string> = {
-	production: '7bee932d-c6b1-47c2-ab70-7dba349104af',
-	stage: '2b2c07fc-2823-46e0-958f-acfc401544ff',
+	production: '2fe2689c-3728-4838-955c-1cbea4656514',
+	stage: '22941095-7728-4d99-9612-a353007584f4',
 };
 
 /** cost-monitor's D1 (collector runs, cost jobs), from apps/cost-monitor/wrangler.jsonc. */
 export const COSTS_D1: Record<EnvName, string> = {
-  production: 'af54e39e-6faa-4923-bba3-8dd7b3e58cf7',
-  stage: 'd4c4d007-c691-4f92-a728-b2ecd706a3ae',
+  production: 'c5b83896-a02c-4d72-b9d6-8103874e8f2b',
+  stage: '5e8e148e-f445-44f7-bcc2-f66d846603fb',
 };
 
 /** Failed or partial collector runs (idx_collector_runs_started); detail holds counts and error text only. */

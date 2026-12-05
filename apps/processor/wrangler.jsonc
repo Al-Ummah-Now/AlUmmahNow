@@ -12,20 +12,20 @@
 		{
 			"binding": "REPORTS_DB",
 			"database_name": "al-ummah-now-reports",
-			"database_id": "7bee932d-c6b1-47c2-ab70-7dba349104af"
+			"database_id": "2fe2689c-3728-4838-955c-1cbea4656514"
 		},
 		{
 			// Notification center + library indexes (Epic 29). Shared with api-videos.
 			"binding": "NOTIFICATIONS_DB",
 			"database_name": "al-ummah-now-notifications",
-			"database_id": "2479ad9b-76f6-41e6-ac77-69e46faa5e69",
+			"database_id": "83a9e792-230b-47bb-9185-a401ccbdf1b9",
 			"migrations_dir": "migrations-notifications"
 		},
 		{
 			// Search index shared with api-videos (schema: apps/api-videos/migrations/search).
 			"binding": "SEARCH_DB",
 			"database_name": "al-ummah-now-search",
-			"database_id": "41064871-cf1f-46e9-b102-7b913240ad89"
+			"database_id": "f99c7679-5587-4941-adf0-888aaf8af539"
 		}
 	],
 
@@ -148,31 +148,31 @@
 	"secrets_store_secrets": [
 		{
 			"binding": "INTERNAL_API_KEY",
-			"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+			"store_id": "985716794e4f441c9fea0474e9601aa1",
 			"secret_name": "internal-api-key"
 		},
 		{
 			// Quran Foundation Content API (AUN-CAPTIONS Content Sync): the production client in every env (owner 2026-11-13)
 			"binding": "QF_CLIENT_ID",
-			"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+			"store_id": "985716794e4f441c9fea0474e9601aa1",
 			"secret_name": "quran-foundation-prod-client-id"
 		},
 		{
 			"binding": "QF_CLIENT_SECRET",
-			"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+			"store_id": "985716794e4f441c9fea0474e9601aa1",
 			"secret_name": "quran-foundation-prod-client-secret"
 		},
 		// Push senders (#414, src/push/senders): a placeholder value keeps that provider log-only
-		{ "binding": "APNS_KEY_P8", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "apns-key-p8" },
-		{ "binding": "APNS_KEY_ID", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "apns-key-id" },
-		{ "binding": "APPLE_TEAM_ID", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "apple-team-id" },
-		{ "binding": "APNS_BUNDLE_IDS", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "apns-bundle-ids" },
-		{ "binding": "FCM_SERVICE_ACCOUNT", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "fcm-service-account" },
-		{ "binding": "FCM_PROJECT_ID", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "fcm-project-id" },
-		{ "binding": "WNS_PACKAGE_SID", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "wns-package-sid" },
-		{ "binding": "WNS_CLIENT_SECRET", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "wns-client-secret" },
-		{ "binding": "VAPID_PUBLIC_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "vapid-public-key" },
-		{ "binding": "VAPID_PRIVATE_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "vapid-private-key" }
+		{ "binding": "APNS_KEY_P8", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "apns-key-p8" },
+		{ "binding": "APNS_KEY_ID", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "apns-key-id" },
+		{ "binding": "APPLE_TEAM_ID", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "apple-team-id" },
+		{ "binding": "APNS_BUNDLE_IDS", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "apns-bundle-ids" },
+		{ "binding": "FCM_SERVICE_ACCOUNT", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "fcm-service-account" },
+		{ "binding": "FCM_PROJECT_ID", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "fcm-project-id" },
+		{ "binding": "WNS_PACKAGE_SID", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "wns-package-sid" },
+		{ "binding": "WNS_CLIENT_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "wns-client-secret" },
+		{ "binding": "VAPID_PUBLIC_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "vapid-public-key" },
+		{ "binding": "VAPID_PRIVATE_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "vapid-private-key" }
 	],
 
 	// Environment-specific configurations
@@ -189,18 +189,18 @@
 				{
 					"binding": "REPORTS_DB",
 					"database_name": "al-ummah-now-reports-stage",
-					"database_id": "2b2c07fc-2823-46e0-958f-acfc401544ff"
+					"database_id": "22941095-7728-4d99-9612-a353007584f4"
 				},
 				{
 					"binding": "NOTIFICATIONS_DB",
 					"database_name": "al-ummah-now-notifications-stage",
-					"database_id": "8626a5a5-0291-4150-ac9e-6083b606a140",
+					"database_id": "8794ff18-c370-4032-9eb2-a9c2ba367e27",
 					"migrations_dir": "migrations-notifications"
 				},
 				{
 					"binding": "SEARCH_DB",
 					"database_name": "al-ummah-now-search-stage",
-					"database_id": "956a3550-bd20-4cfc-9bf2-b1c2265b33dd"
+					"database_id": "f5640ddc-f35e-4b96-9abd-bfa5c541777b"
 				}
 			],
 			"r2_buckets": [
@@ -292,31 +292,31 @@
 			"secrets_store_secrets": [
 				{
 					"binding": "INTERNAL_API_KEY",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "internal-api-key-stage"
 				},
 				{
 					// Quran Foundation Content API (AUN-CAPTIONS Content Sync): the production client in every env (owner 2026-11-13)
 					"binding": "QF_CLIENT_ID",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "quran-foundation-prod-client-id"
 				},
 				{
 					"binding": "QF_CLIENT_SECRET",
-					"store_id": "f8eddc9944d041919ed8dc7d08d32308",
+					"store_id": "985716794e4f441c9fea0474e9601aa1",
 					"secret_name": "quran-foundation-prod-client-secret"
 				},
 				// Push senders (#414, src/push/senders): a placeholder value keeps that provider log-only
-				{ "binding": "APNS_KEY_P8", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "apns-key-p8-stage" },
-				{ "binding": "APNS_KEY_ID", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "apns-key-id-stage" },
-				{ "binding": "APPLE_TEAM_ID", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "apple-team-id-stage" },
-				{ "binding": "APNS_BUNDLE_IDS", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "apns-bundle-ids-stage" },
-				{ "binding": "FCM_SERVICE_ACCOUNT", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "fcm-service-account-stage" },
-				{ "binding": "FCM_PROJECT_ID", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "fcm-project-id-stage" },
-				{ "binding": "WNS_PACKAGE_SID", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "wns-package-sid-stage" },
-				{ "binding": "WNS_CLIENT_SECRET", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "wns-client-secret-stage" },
-				{ "binding": "VAPID_PUBLIC_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "vapid-public-key-stage" },
-				{ "binding": "VAPID_PRIVATE_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "vapid-private-key-stage" }
+				{ "binding": "APNS_KEY_P8", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "apns-key-p8-stage" },
+				{ "binding": "APNS_KEY_ID", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "apns-key-id-stage" },
+				{ "binding": "APPLE_TEAM_ID", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "apple-team-id-stage" },
+				{ "binding": "APNS_BUNDLE_IDS", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "apns-bundle-ids-stage" },
+				{ "binding": "FCM_SERVICE_ACCOUNT", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "fcm-service-account-stage" },
+				{ "binding": "FCM_PROJECT_ID", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "fcm-project-id-stage" },
+				{ "binding": "WNS_PACKAGE_SID", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "wns-package-sid-stage" },
+				{ "binding": "WNS_CLIENT_SECRET", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "wns-client-secret-stage" },
+				{ "binding": "VAPID_PUBLIC_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "vapid-public-key-stage" },
+				{ "binding": "VAPID_PRIVATE_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "vapid-private-key-stage" }
 			]
 		},
 		// Development environment

@@ -124,7 +124,7 @@ fallback; CSP3 loads it through `'strict-dynamic'`) and `frame-src`.
 | --- | --- | --- | --- |
 | local stack, unit tests, CI | `off` (the production config's value) or test keys | — | — |
 | QA, stage | `enforce` | Cloudflare test key `1x00000000000000000000AA` | `turnstile-secret-test` (the public always-pass test secret) |
-| production | `off`, then `monitor`, then `enforce` | `0x4AAAAAAF_3KPNkPlEGf_dP` (widget "al-ummah-now-production": alummahnow.net/.org/.com/.app) | `turnstile-secret` |
+| production | `off`, then `monitor`, then `enforce` | `0x4AAAAAAGYo3M-KEXkp9iCk` (widget "al-ummah-now-production": alummahnow.net/.org/.com/.app) | `turnstile-secret` |
 
 The widget's allowed domains are managed by `scripts/release/ensure-resources.ts`, never by hand:
 each env's run appends that env's www hostnames (the www newsletter form) when no listed domain

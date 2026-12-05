@@ -53,7 +53,7 @@ import type { D1Limits } from '@al-ummah/shared-types';
 import { localTime, queueCostEmails, type CostDigest } from './cost-alert-mail';
 import { auditOriginJson } from './request-origin';
 
-export const CF_ACCOUNT_ID = '0e4b6e7f9faf280c3c9bf95995edc64f';
+export const CF_ACCOUNT_ID = 'a07e4399d69a72b0953f1c71eee97359';
 export const CF_API = 'https://api.cloudflare.com/client/v4';
 export const CREDENTIAL_AUDIT_PREFIX = 'costs:credential:';
 export const SETTINGS_AUDIT_KEY = 'costs:settings';

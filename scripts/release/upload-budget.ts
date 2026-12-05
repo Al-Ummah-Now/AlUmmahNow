@@ -34,8 +34,8 @@ export type UploadEnv = 'qa' | 'stage';
 
 /** D1 database ids (apps/api-videos/wrangler.qa.jsonc and the stage env of wrangler.jsonc). Never production. */
 export const DATABASES: Record<UploadEnv, { auth: string; search: string }> = {
-	qa: { auth: '28590f3c-dd92-4c26-a803-d73a9bbe2b58', search: '0282bac3-5b70-4343-a991-937c732d981a' },
-	stage: { auth: 'c7886ef6-c70b-4b7f-a65b-3df9f9aba9e2', search: '956a3550-bd20-4cfc-9bf2-b1c2265b33dd' },
+	qa: { auth: '1773bd02-84a8-4e07-9c6f-ebdf1f573afa', search: '170ebcdf-7304-4495-be30-4900b66d2892' },
+	stage: { auth: '7652453b-c44d-4e6a-876f-7d772b02f3db', search: 'f5640ddc-f35e-4b96-9abd-bfa5c541777b' },
 };
 
 export const OPERATIONS = ['video_upload_session', 'video_upload_continue'] as const;

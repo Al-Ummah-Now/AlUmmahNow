@@ -80,9 +80,9 @@ const authConfig: AuthConfig = {
 };
 const API_URL = (process.env.API_URL || 'https://videos.api.qa.alummahnow.net').replace(/\/$/, '');
 const D1_NAME = process.env.D1_DATABASE_NAME || 'al-ummah-now-d1-qa';
-const D1_ID = process.env.D1_DATABASE_ID || '28590f3c-dd92-4c26-a803-d73a9bbe2b58';
+const D1_ID = process.env.D1_DATABASE_ID || '1773bd02-84a8-4e07-9c6f-ebdf1f573afa';
 const SEARCH_D1_NAME = process.env.SEARCH_D1_DATABASE_NAME || 'al-ummah-now-search-qa';
-const SEARCH_D1_ID = process.env.SEARCH_D1_DATABASE_ID || '0282bac3-5b70-4343-a991-937c732d981a';
+const SEARCH_D1_ID = process.env.SEARCH_D1_DATABASE_ID || '170ebcdf-7304-4495-be30-4900b66d2892';
 
 const api = new ApiClient(API_URL);
 

@@ -6,7 +6,7 @@
  */
 import { SITE_SAAS_TARGET, type SiteDnsRecord, type SiteDomainStatus } from '@al-ummah/shared-types';
 
-export const SITES_ZONE_ID = 'c3cbc1b54070d957cdcef91444b746a9';
+export const SITES_ZONE_ID = 'bf6f04be29651e2d846448a392dc3bd7';
 const API = 'https://api.cloudflare.com/client/v4';
 
 /** Cloudflare's "no quota" / not-entitled answers: Cloudflare for SaaS is not enabled on the zone. */

@@ -411,8 +411,8 @@ jobs:
               { "binding": "MEDIA_ORIGINALS", "bucket_name": "al-ummah-now-media-originals-qa" }
             ],
             "secrets_store_secrets": [
-              { "binding": "BUNNY_KEY", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "bunny-stream-key-qa" },
-              { "binding": "BUNNY_LIBRARY_ID", "store_id": "f8eddc9944d041919ed8dc7d08d32308", "secret_name": "bunny-stream-library-id-qa" }
+              { "binding": "BUNNY_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "bunny-stream-key-qa" },
+              { "binding": "BUNNY_LIBRARY_ID", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "bunny-stream-library-id-qa" }
             ]
           }
           JSON

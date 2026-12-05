@@ -48,8 +48,8 @@ export interface CostEnv {
 export type Metric = { provider: 'r2' | 'bunny'; metric: string; value: number };
 
 const GB = 1024 ** 3;
-const ACCOUNT_ID = '0e4b6e7f9faf280c3c9bf95995edc64f';
-const ZONE_ID = 'fada86a0f215bda23dbe19de7226b49f';
+const ACCOUNT_ID = 'a07e4399d69a72b0953f1c71eee97359';
+const ZONE_ID = 'c4bb47f0b975e752345d0f3700998e09';
 
 /** Pure: our own day's numbers → metrics with estimated cost (tested). */
 export function metricsFromRecords(input: {

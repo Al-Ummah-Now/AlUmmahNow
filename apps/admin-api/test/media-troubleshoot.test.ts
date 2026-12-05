@@ -18,7 +18,7 @@ const VIDEO = '912859ed-e618-4d04-8438-874a74a251dd';
 const DO_ID = 'a'.repeat(64);
 const TOKEN = 'cf-read-only-token-0123456789-WXYZ';
 const KEY = 'internal-key-of-at-least-16';
-const ACCOUNT = '0e4b6e7f9faf280c3c9bf95995edc64f';
+const ACCOUNT = 'a07e4399d69a72b0953f1c71eee97359';
 const APP_ID = 'app-123';
 
 const JOBS = {

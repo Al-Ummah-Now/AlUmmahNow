@@ -25,7 +25,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const DEFAULT_ACCOUNT_ID = '0e4b6e7f9faf280c3c9bf95995edc64f';
+const DEFAULT_ACCOUNT_ID = 'a07e4399d69a72b0953f1c71eee97359';
 
 /** CLOUDFLARE_API_TOKEN, or locally the `wrangler login` OAuth token (as scripts/release/cf-api.ts). */
 function cfToken(): string | undefined {
