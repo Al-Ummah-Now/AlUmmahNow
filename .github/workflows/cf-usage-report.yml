@@ -61,7 +61,7 @@ jobs:
           BILLING_END: ${{ inputs.billing_end }}
         run: |
           set -o pipefail
-          node scripts/ops/account-workers-usage.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+          node --experimental-strip-types --no-warnings scripts/ops/account-workers-usage.mjs | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Usage report
         if: '!inputs.account_workers'
         env:
