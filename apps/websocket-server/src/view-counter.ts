@@ -177,18 +177,12 @@ export class ViewCounter {
 		return this.opts.now ? this.opts.now() : Date.now();
 	}
 
-	private loading?: Promise<void>;
 
-	/**
-	 * Loads the state once, however many requests arrive while it loads (all of
-	 * them must then share one state object, or their increments are lost).
-	 */
+	/** Concurrent loads adopt the first settled state so increments share one object. */
 	private async load(): Promise<ViewCounterState | null> {
 		if (this.state === undefined) {
-			this.loading ??= this.storage.get<ViewCounterState>(STATE_KEY).then((stored) => {
-				if (this.state === undefined) this.state = stored ?? null;
-			});
-			await this.loading;
+			const stored = await this.storage.get<ViewCounterState>(STATE_KEY);
+			if (this.state === undefined) this.state = stored ?? null;
 		}
 		return this.state ?? null;
 	}

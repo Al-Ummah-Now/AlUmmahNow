@@ -442,3 +442,26 @@ describe('the CDN purge', () => {
 		assert.ok(purges.every((p) => p.length <= 30));
 	});
 });
+
+it('reads live access in the current request when an earlier read fails cross-request', async () => {
+	const { raw } = await setup();
+	const read = raw.videos.get.bind(raw.videos);
+	let started!: () => void;
+	let fail!: (error: Error) => void;
+	const reading = new Promise<void>((resolve) => { started = resolve; });
+	const pending = new Promise<never>((_, reject) => { fail = reject; });
+	let firstRead = true;
+	raw.videos.get = async (key: string) => {
+		if (!firstRead) return read(key);
+		firstRead = false;
+		started();
+		return pending;
+	};
+	const first = sessionState(raw as never, A);
+	const failure = assert.rejects(first, /request that has since ended/);
+	await reading;
+	const second = sessionState(raw as never, A);
+	fail(new Error('This promise was created by a request that has since ended, so it can never settle.'));
+	await failure;
+	assert.equal((await second).access, 'public');
+});

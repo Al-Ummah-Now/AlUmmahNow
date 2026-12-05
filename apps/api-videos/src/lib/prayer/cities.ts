@@ -7,9 +7,9 @@
  * entry does not evaluate it on every cold start: only isolates that serve a prayer request
  * pay for it, once. A lookup scans the packed text for one id instead of parsing every city.
  */
-let table: Promise<string> | null = null;
-function citiesTable(): Promise<string> {
-	table ??= import('./cities.data').then((m) => m.PRAYER_CITIES_TSV);
+let table: string | null = null;
+async function citiesTable(): Promise<string> {
+	table ??= (await import('./cities.data')).PRAYER_CITIES_TSV;
 	return table;
 }
 

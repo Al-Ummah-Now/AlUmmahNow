@@ -200,6 +200,25 @@ describe('talking to the issuer', () => {
     expect(issuer.calls).toHaveLength(1);
   });
 
+  it('returns a retryable result when the owner request never settles', async () => {
+    jest.useFakeTimers();
+    try {
+      const stalledFetch = jest.fn(() => new Promise<Response>(() => {}));
+      const options = { issuer: ISSUER, fetchImpl: stalledFetch as typeof fetch, now: () => NOW };
+      void refreshTokensOnce('u1', 'r1', options);
+      const concurrent = refreshTokensOnce('u1', 'r1', options);
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(await concurrent).toMatchObject({ ok: false, definitive: false, reason: 'refresh_in_progress' });
+      expect(stalledFetch).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(10_000);
+      const issuer = fakeIssuer({ r1: { access: jwt('u1', NOW, 15 * MINUTE), refresh: 'r2' } });
+      expect(await refreshTokensOnce('u1', 'r1', { ...options, fetchImpl: issuer.fetchImpl })).toMatchObject({ ok: true });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('lets a stale cookie pick up a rotation this isolate already made', async () => {
     const access = jwt('u1', NOW, 15 * MINUTE);
     const issuer = fakeIssuer({ r1: { access, refresh: 'r2' } });

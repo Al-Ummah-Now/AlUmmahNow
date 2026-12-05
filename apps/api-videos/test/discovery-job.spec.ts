@@ -372,6 +372,79 @@ describe('serving ranked rails', () => {
 });
 
 describe('home rails', () => {
+	it('reads R2 in the current request when an earlier snapshot read cannot settle', { timeout: 5_000 }, async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { env } = await library(40);
+		env.global_settings = new MemoryBucket();
+		await runDiscoveryRank(env, Date.now());
+		resetHomeCacheForTests();
+		const get = env.global_settings.get.bind(env.global_settings);
+		let started!: () => void;
+		let fail!: (error: Error) => void;
+		const reading = new Promise<void>((resolve) => { started = resolve; });
+		const pending = new Promise<never>((_, reject) => { fail = reject; });
+		let firstRead = true;
+		env.global_settings.get = async (key: string) => {
+			if (key !== HOME_SNAPSHOT_KEY || !firstRead) return get(key);
+			firstRead = false;
+			started();
+			return pending;
+		};
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const first = app.request('/api/discovery/home', {}, env);
+		try {
+			await reading;
+			const second = await Promise.race([
+				app.request('/api/discovery/home', {}, env),
+				new Promise<never>((_, reject) => {
+					const timeout = setTimeout(() => reject(new Error('Second request waited on the first R2 read')), 500);
+					t.after(() => clearTimeout(timeout));
+				}),
+			]);
+			const body = (await second.json()) as any;
+			assert.ok(body.data.rails.length > 0);
+		} finally {
+			fail(new Error('This promise was created by a request that has since ended, so it can never settle.'));
+			await first;
+		}
+	});
+
+	it('serves a concurrent cold request while the first D1 build is still pending', { timeout: 5_000 }, async (t) => {
+		resetHomeCacheForTests();
+		t.after(resetHomeCacheForTests);
+		const { env } = await library(40);
+		await runDiscoveryRank(env, NOW);
+		env.global_settings = new MemoryBucket();
+		const readVideo = env.videos.get.bind(env.videos);
+		let started!: () => void;
+		let release!: () => void;
+		const reading = new Promise<void>((resolve) => { started = resolve; });
+		const paused = new Promise<void>((resolve) => { release = resolve; });
+		env.videos.get = async (id: string) => {
+			started();
+			await paused;
+			return readVideo(id);
+		};
+		const app = buildApp((r: any) => r.get('/api/discovery/home', DiscoveryHome));
+		const first = app.request('/api/discovery/home', {}, env);
+		try {
+			await reading;
+			const second = await Promise.race([
+				app.request('/api/discovery/home', {}, env),
+				new Promise<never>((_, reject) => {
+					const timeout = setTimeout(() => reject(new Error('Second request waited on the first build')), 500);
+					t.after(() => clearTimeout(timeout));
+				}),
+			]);
+			assert.equal(second.status, 200);
+			assert.equal(second.headers.get('Cache-Control'), 'no-store');
+		} finally {
+			release();
+			assert.equal((await first).status, 200);
+		}
+	});
+
 	it('with no viewers the home page has no repeated videos or headings', async () => {
 		const { env } = await library(80);
 		await runDiscoveryRank(env, NOW);

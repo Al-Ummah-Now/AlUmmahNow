@@ -27,7 +27,7 @@ const fromBase64 = (text: string) => Uint8Array.from(atob(text.trim()), (c) => c
 export type Clock = () => number;
 
 /** Per-isolate cache of imported keys (a key never changes once stored); expired days are dropped. */
-const cache = new Map<string, Promise<CryptoKey | null>>();
+const cache = new Map<string, CryptoKey>();
 
 /** For tests: forget the cached keys. */
 export function clearViewerKeyCache(): void {
@@ -74,17 +74,16 @@ export function clockFrom(now: number): Clock {
 }
 
 /** The day's HMAC key, or null when its window has closed (the key is gone on purpose). */
-export function viewerKeyFor(bucket: LakeBucket, day: string, clock: Clock = Date.now): Promise<CryptoKey | null> {
+export async function viewerKeyFor(bucket: LakeBucket, day: string, clock: Clock = Date.now): Promise<CryptoKey | null> {
 	const at = clock();
 	for (const cached of cache.keys()) if (!viewerKeyUsable(cached, at)) cache.delete(cached);
-	if (!viewerKeyUsable(day, at)) return Promise.resolve(null);
-	let pending = cache.get(day);
-	if (!pending) {
-		pending = loadKey(bucket, day, clock);
-		cache.set(day, pending);
-		pending.then((key) => { if (!key) cache.delete(day); }, () => cache.delete(day));
-	}
-	return pending;
+	if (!viewerKeyUsable(day, at)) return null;
+	const cached = cache.get(day);
+	if (cached) return cached;
+	const key = await loadKey(bucket, day, clock);
+	if (!key || !viewerKeyUsable(day, clock())) return null;
+	cache.set(day, key);
+	return key;
 }
 
 /**

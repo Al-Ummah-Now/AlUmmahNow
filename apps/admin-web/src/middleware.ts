@@ -9,11 +9,11 @@ import { refreshSessionMiddleware } from './lib/session-middleware';
 import { isAdminTokenRevoked } from './lib/token-revocation';
 import type { VerifyToken } from './lib/verified-refresh';
 
-let verifier: Promise<VerifyToken> | null = null;
+let verifier: VerifyToken | null = null;
 /** The auth client is loaded when the first refreshed token is verified. */
 const verify: VerifyToken = async (accessToken) => {
-  verifier ??= import('./lib/auth-client').then(({ adminAuth }) => adminAuth((message, fields) => console.warn(message, fields)).verifyAccessToken);
-  return (await verifier)(accessToken);
+  verifier ??= (await import('./lib/auth-client')).adminAuth((message, fields) => console.warn(message, fields)).verifyAccessToken;
+  return verifier(accessToken);
 };
 
 export function middleware(request: NextRequest) {

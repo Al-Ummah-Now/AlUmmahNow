@@ -14,16 +14,24 @@ export const UPLOAD_RETRY_AFTER_SECONDS = 1;
 /** How long a failed write waits for the body copy to stop before it answers. */
 const COPY_GRACE_MS = 5_000;
 
-const inFlight = new Map<string, Promise<unknown>>();
+const inFlight = new Map<string, { until: number }>();
+class UploadBusy extends Error {}
 
 async function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
-	const before = inFlight.get(key);
-	const run = (before ? before.catch(() => undefined) : Promise.resolve()).then(fn);
-	inFlight.set(key, run);
+	const deadline = Date.now() + COPY_GRACE_MS;
+	let active = inFlight.get(key);
+	while (active && active.until > Date.now()) {
+		if (Date.now() >= deadline) throw new UploadBusy();
+		await new Promise((resolve) => setTimeout(resolve, 25));
+		active = inFlight.get(key);
+	}
+	// Expire markers left behind by cancelled requests.
+	const lease = { until: Date.now() + 5 * 60_000 };
+	inFlight.set(key, lease);
 	try {
-		return await run;
+		return await fn();
 	} finally {
-		if (inFlight.get(key) === run) inFlight.delete(key);
+		if (inFlight.get(key) === lease) inFlight.delete(key);
 	}
 }
 
@@ -74,6 +82,9 @@ export async function answerUpload(bucket: R2Bucket, key: string, req: Request):
 		await storeUpload(bucket, key, req);
 		return new Response(null, { status: 201 });
 	} catch (error) {
+		if (error instanceof UploadBusy) {
+			return new Response('storage_busy', { status: 503, headers: { 'Retry-After': String(UPLOAD_RETRY_AFTER_SECONDS) } });
+		}
 		if (!isTransientStorageError(error)) throw error;
 		log.warn('[Transcoder] R2 write failed; the container retries', { key, code: storageErrorCode(error) ?? 'network', error: errorText(error) });
 		return new Response('storage_busy', { status: 503, headers: { 'Retry-After': String(UPLOAD_RETRY_AFTER_SECONDS) } });

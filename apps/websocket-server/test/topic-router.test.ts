@@ -7,7 +7,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { __setJwksForTests } from '../src/auth.ts';
 import { WebSocketDurableObject } from '../src/websocket.ts';
-import { SHARD_HEADER, socketShardName, topicName } from '../src/shards.ts';
+import { SHARD_HEADER, socketShardName, topicName, topicRoutingReady } from '../src/shards.ts';
 import app from '../src/index.ts';
 import { adminLiveItem } from '@al-ummah/shared-types';
 import { ISSUER, WEB_CLIENT, makeSigner, type Signer } from './helpers.ts';
@@ -264,4 +264,18 @@ test('a malformed admin update is refused', async () => {
 	const t = setup();
 	const r = await t.post({ channel: 'admin:jobs', message: { type: 'notification', data: {} } });
 	assert.equal(r.status, 400);
+});
+
+test('uses every-shard routing until the first readiness probe settles', async () => {
+	let complete!: (response: Response) => void;
+	const pending = new Promise<Response>((resolve) => { complete = resolve; });
+	const ns = new FakeNamespace(() => ({ fetch: () => pending }));
+	const env = { SOCKET_SHARDS: 1 };
+	const first = topicRoutingReady(ns, env);
+	const second = topicRoutingReady(ns, env);
+	const concurrent = await Promise.race([second, Promise.resolve().then(() => 'pending')]);
+	complete(Response.json({ ready: true }));
+	assert.equal(concurrent, false);
+	assert.equal(await first, true);
+	assert.equal(await topicRoutingReady(ns, env), true);
 });
