@@ -265,3 +265,21 @@ export function toMeterUnit(key: CfMeterKey, quantity: number, unit: string | nu
   }
   return q;
 }
+
+/** Cloudflare's metered usage for the current Workers billing period. */
+export interface CfAccountBill {
+  start: string;
+  end: string;
+  through: string;
+  currency: string;
+  lines: {
+    id: string;
+    name: string;
+    meter: CfMeterKey | null;
+    used: number;
+    unit: string | null;
+    billable: number | null;
+    pricingUnit: string | null;
+    cost: number | null;
+  }[];
+}

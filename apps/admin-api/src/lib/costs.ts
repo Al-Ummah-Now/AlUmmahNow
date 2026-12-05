@@ -45,7 +45,7 @@ import {
 } from './opsCost';
 import { apportionCents } from './opsCost';
 export { apportionCents };
-import { hasAiUsage, hasContainerUsage, idleBilledCloudflare, loadAccountUsage, loadContainerApps, OWN_PART_METERS, STORAGE_METERS, type MeterUsage } from './cfBilling';
+import { accountAllowanceLines, hasAiUsage, hasContainerUsage, idleBilledCloudflare, loadAccountUsage, loadContainerApps, OWN_PART_METERS, STORAGE_METERS, type MeterUsage } from './cfBilling';
 import { billLine, centsByDay, CF_METERS, CF_PRODUCT_METERS, fixedCostsDay, type CfMeterKey } from '@al-ummah/shared-types';
 import type { D1Database } from './types';
 import { loadD1Limits, parseD1LimitsInput } from './d1Capacity';
@@ -727,7 +727,7 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
   // Every meter of the bill, the $0.00 ones too, with the whole account's usage where Cloudflare
   // gives it (Billing Read): the account is shared, so ours, the account's and the gap between them
   const month = now.toISOString().slice(0, 7);
-  const [account, containerApps] = await Promise.all([loadAccountUsage(env.COSTS_DB, month), loadContainerApps(env.COSTS_DB, month)]);
+  const [account, containerApps] = await Promise.all([loadAccountUsage(env.COSTS_DB, month, now), loadContainerApps(env.COSTS_DB, month)]);
   const accountHas = account.access === 'ok' && Object.keys(account.byMeter).length > 0;
   const cfLines = billed.mtd.lines.map((l) => ({
     key: l.key,
@@ -792,7 +792,7 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
       listMtd: round2(cfLines.reduce((sum, l) => sum + l.listCost, 0)),
       lines: cfLines,
       // The whole account's figures: whether the token may read them, and lines of other products
-      account: { access: account.access, at: account.at, daily: account.daily, other: account.other.slice(0, 20) },
+      account: { access: account.access, at: account.at, bill: account.bill, allowances: account.bill ? accountAllowanceLines(account.bill) : [], daily: account.daily, other: account.other.slice(0, 20) },
     },
     // Our container applications this month, per env (list price; the billed lines are above)
     containers: { apps: appsAtLineCents(containerApps, cfLines) },

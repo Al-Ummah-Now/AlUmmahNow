@@ -20,7 +20,7 @@
   },
   // The media Worker (apps/media): the Transcoder's job view and the admin's Cancel / Retry now (lib/media/troubleshoot.ts);
   // inline title/description translation runs in the processor (AUN-CAPTIONS §5.8)
-  "services": [{ "binding": "MEDIA_WORKER", "service": "al-ummah-now-media-qa" }, { "binding": "PROCESSOR", "service": "al-ummah-now-processor-qa" }],
+  "services": [{ "binding": "MEDIA_WORKER", "service": "al-ummah-now-media-qa" }, { "binding": "PROCESSOR", "service": "al-ummah-now-processor-qa" }, { "binding": "COMMS", "service": "al-ummah-now-comms-qa" }],
   // Per-video view counter (realtime worker, apps/websocket-server/src/view-counter.ts). Cross-script binding: the class lives in the comms worker of the same environment.
   "migrations": [{ "tag": "tus-upload-gate-v1", "new_sqlite_classes": ["TusUploadGate"] }],
   "durable_objects": {
