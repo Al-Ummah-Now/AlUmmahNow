@@ -692,6 +692,19 @@ jobs:
           node --experimental-strip-types --no-warnings scripts/release/upload-sourcemaps.ts --env qa --app web --release "${GITHUB_SHA::12}"
           node --experimental-strip-types --no-warnings scripts/release/upload-sourcemaps.ts --env qa --app admin-web --release "${GITHUB_SHA::12}"
 
+      # Before the API: videos-qa binds the WebSocketDurableObject class in al-ummah-now-comms-qa
+      # (VIEW_COUNTER), and Cloudflare refuses that binding until the class's script exports it (code
+      # 10061). A fresh QA (the account move's stubs) has no such script yet. Same order as the release
+      # (scripts/release/promote.ts RELEASE_ORDER).
+      - name: Deploy WebSocket Server to QA
+        if: steps.head.outputs.current == 'true'
+        run: |
+          cd apps/websocket-server
+          pnpm wrangler deploy --config wrangler.qa.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
       - name: Deploy API to QA
         if: steps.head.outputs.current == 'true'
         run: |
@@ -725,15 +738,6 @@ jobs:
         run: |
           cd apps/processor
           pnpm wrangler d1 migrations apply al-ummah-now-notifications-qa --remote --config wrangler.qa.jsonc
-          pnpm wrangler deploy --config wrangler.qa.jsonc
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
-      - name: Deploy WebSocket Server to QA
-        if: steps.head.outputs.current == 'true'
-        run: |
-          cd apps/websocket-server
           pnpm wrangler deploy --config wrangler.qa.jsonc
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
