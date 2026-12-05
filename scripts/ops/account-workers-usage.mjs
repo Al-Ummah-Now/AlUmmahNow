@@ -4,6 +4,7 @@ const account = process.env.CLOUDFLARE_ACCOUNT_ID;
 const api = 'https://api.cloudflare.com/client/v4';
 const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 const now = new Date().toISOString();
+const lookback = new Date(Date.parse(now) - 40 * 86400_000).toISOString().slice(0, 10);
 const month = now.slice(0, 7) + '-01T00:00:00.000Z';
 
 async function report(label, start, end) {
@@ -20,49 +21,48 @@ async function report(label, start, end) {
   const body = await response.json();
   const rows = body.data?.viewer?.accounts?.[0]?.workersInvocationsAdaptive;
   if (!response.ok || body.errors?.length || !Array.isArray(rows) || rows.length >= 10000) {
-    throw new Error(`Incomplete Workers analytics (HTTP ${response.status})`);
+    throw new ReportError(`Incomplete Workers analytics (HTTP ${response.status})`);
   }
   console.log(`## ${label} (${start} to ${end})\n`);
   console.log(`Total invocations: ${rows.reduce((sum, row) => sum + row.sum.requests, 0)}\n`);
   console.log('| Script | Requests |\n|---|---:|');
   for (const row of rows.sort((a, b) => b.sum.requests - a.sum.requests).slice(0, 40)) {
-    const name = (row.dimensions.scriptName || '(unattributed)').replace(/[^a-zA-Z0-9_.()/ -]/g, '?');
+    const name = (row.dimensions.scriptName || '(unattributed)').split(account).join('[redacted]').replace(/[^a-zA-Z0-9_.()/ -]/g, '?');
     console.log(`| ${name} | ${row.sum.requests} |`);
   }
   console.log();
 }
 
+class ReportError extends Error {}
+
 async function main() {
-  if (!token || !account) throw new Error('Missing Cloudflare credentials');
+  if (!token || !account) throw new ReportError('Missing Cloudflare credentials');
   await report('Account Workers invocations, calendar month', month, now);
-  const response = await fetch(`${api}/accounts/${account}/billable-usage`, { headers });
-  if (!response.ok) throw new Error(`Billable Usage unavailable (HTTP ${response.status})`);
+  const response = await fetch(`${api}/accounts/${account}/billable/usage?from=${lookback}&to=${now.slice(0, 10)}`, { headers });
+  if (!response.ok) throw new ReportError(`Billable Usage unavailable (HTTP ${response.status})`);
   const body = await response.json();
   const rows = Array.isArray(body) ? body : body.result;
-  if (!Array.isArray(rows)) throw new Error('Unexpected Billable Usage response');
-  const workers = rows.filter((row) => /workers/i.test(row.ServiceFamilyName ?? '') && row.BillingPeriodStart && row.BillingPeriodEnd);
+  if (!Array.isArray(rows)) throw new ReportError('Unexpected Billable Usage response');
+  const workers = rows.filter((row) => /workers?/i.test(row.x_ProductFamilyName ?? row.x_BillableMetricName ?? '') && row.BillingPeriodStart && row.BillingPeriodEnd);
   const periods = new Map(workers.map((row) => [row.BillingPeriodStart, row.BillingPeriodEnd]));
   const current = [...periods].find(([start, end]) => Date.parse(start) <= Date.parse(now) && Date.parse(end) > Date.parse(now));
-  if (!current) throw new Error('No active Workers billing period in Billable Usage');
+  if (!current) throw new ReportError('No active Workers billing period in Billable Usage');
   const [start, end] = current.map((date) => new Date(date).toISOString());
   console.log(`Workers billing period: ${start} to ${end}\n`);
   await report('Account Workers invocations, billing period to date', start, now);
-  console.log('| Billable Usage service | Unit | Consumed | Pricing quantity |\n|---|---|---:|---:|');
-  const latest = new Map();
+  const usage = new Map();
   for (const row of workers.filter((row) => new Date(row.BillingPeriodStart).toISOString() === start)) {
-    const key = JSON.stringify([row.ServiceName, row.ConsumedUnit, row.ZoneId, row.SkuId]);
-    if (!latest.has(key) || latest.get(key).ChargePeriodEnd < row.ChargePeriodEnd) latest.set(key, row);
+    const name = String(row.x_BillableMetricName ?? '').replace(/[^a-zA-Z0-9_.()/ -]/g, '?');
+    usage.set(name, (usage.get(name) ?? 0) + Number(row.ConsumedQuantity));
   }
-  for (const row of latest.values()) {
-    const safe = (value) => String(value ?? '').replace(/[^a-zA-Z0-9_.()/ -]/g, '?');
-    console.log(`| ${safe(row.ServiceName)} | ${safe(row.ConsumedUnit)} | ${Number(row.ConsumedQuantity)} | ${Number(row.CumulatedPricingQuantity)} |`);
-  }
+  console.log('| Billing metric | Consumed |\n|---|---:|');
+  for (const [name, quantity] of usage) console.log(`| ${name} | ${quantity} |`);
 }
 
 try {
   await main();
 } catch (error) {
   // Fetch/JSON errors can include request details or response contents.
-  console.error(error.constructor === Error ? error.message : 'Cloudflare request could not be completed');
+  console.error(error instanceof ReportError ? error.message : 'Cloudflare request could not be completed');
   process.exitCode = 1;
 }
