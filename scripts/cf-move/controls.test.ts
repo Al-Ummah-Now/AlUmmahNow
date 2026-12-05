@@ -37,6 +37,19 @@ test('uses the existing namespace and verifies harmless probes on every ingress 
     ? Promise.reject(new Error('tls')) : Response.json({active: false}), async () => {}, 1), /state: cms\.qa\.alummahnow\.net$/);
 });
 
+test('a release without the maintenance endpoint passes the check that maintenance is off, and only that one', async () => {
+  const quiet = async () => {};
+  const old = async (input: string | URL | Request) => new URL(String(input)).hostname.startsWith('cms.')
+    ? new Response('Page not found', {status: 404}) : Response.json({active: false});
+  await assert.rejects(verifyFreeze([{inventory}], false, old, quiet, 1), /state: cms\.qa\.alummahnow\.net$/);
+  assert.deepEqual(await verifyFreeze([{inventory}], false, old, quiet, 1, false, true), ['cms.qa.alummahnow.net']);
+  // An edge error is not an application without a freeze, and a freeze is never taken on trust.
+  const down = async (input: string | URL | Request) => new URL(String(input)).hostname.startsWith('cms.')
+    ? new Response('error code: 522', {status: 522}) : Response.json({active: false});
+  await assert.rejects(verifyFreeze([{inventory}], false, down, quiet, 1, false, true), /state: cms\.qa\.alummahnow\.net$/);
+  await assert.rejects(verifyFreeze([{inventory}], true, async () => new Response('Page not found', {status: 404}), quiet, 1, false, true), /did not converge/);
+});
+
 test('a closed source ingress passes the maintenance check; a hostname that still answers must match', async () => {
   const edgeError = async () => new Response('error code: 1016', {status: 530});
   const quiet = async () => {};

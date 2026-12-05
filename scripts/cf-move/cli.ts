@@ -634,7 +634,8 @@ async function main() {
       'resume-target': async () => {
         await restoreCrons(target, entries);
         const pending = await checkZones(target, zoneMap, log);
-        await verifyFreeze(entries, false, undefined, undefined, undefined, pending.length > 0);
+        const absent = await verifyFreeze(entries, false, undefined, undefined, undefined, pending.length > 0, true);
+        if (absent.length) log(`No maintenance endpoint, so no write freeze to lift (a release older than it): ${absent.join(', ')}`);
         for (const [index, entry] of entries.entries()) {
           await requeueJobs(target, entry.inventory, maps[index], join(directory, entry.inventory.env, 'final'), log);
         }

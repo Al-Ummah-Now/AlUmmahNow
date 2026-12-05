@@ -41,12 +41,17 @@ export async function setFreeze(account: Cloudflare, entries: Entry[], active: b
  * Checks every ingress host answers with the requested maintenance state. `closedOk` is for a source whose zones the
  * registrar move already took off Cloudflare's edge: a host that no longer answers as the application (a Cloudflare
  * error page, a DNS or TLS failure) takes no requests, so it counts as closed. A host that still answers must match.
+ * `absentOk` is for the check that maintenance is off after a first deploy of what production ran: a release older
+ * than the write freeze answers 404 for the maintenance endpoint (production CMS v2026.11.28.3, run 47539744563),
+ * and an application without a freeze cannot be left frozen. Returns the hosts passed that way.
  */
-export async function verifyFreeze(entries: Entry[], active: boolean, request = fetch, delay = sleep, attempts = 12, closedOk = false) {
+export async function verifyFreeze(entries: Entry[], active: boolean, request = fetch, delay = sleep, attempts = 12, closedOk = false,
+  absentOk = false) {
   const hosts = entries.flatMap(({inventory}) => controlHosts(inventory.env));
   let failing: string[] = [];
   for (let attempt = 0; attempt < attempts; attempt++) {
     failing = [];
+    const absent: string[] = [];
     for (const host of hosts) {
       let healthy = true;
       const status = await request('https://' + host + '/public/maintenance', {
@@ -54,6 +59,10 @@ export async function verifyFreeze(entries: Entry[], active: boolean, request = 
       }).catch(() => null);
       const data = status?.ok ? await status.json().catch(() => null) as {active?: boolean} | null : null;
       if (closedOk && typeof data?.active !== 'boolean') continue;
+      if (absentOk && !active && status?.status === 404) {
+        absent.push(host);
+        continue;
+      }
       if (data?.active !== active) healthy = false;
       if (active && data?.active) {
         const probes = [{path: '/public/maintenance-probe', method: 'POST'}];
@@ -73,7 +82,7 @@ export async function verifyFreeze(entries: Entry[], active: boolean, request = 
       }
       if (!healthy) failing.push(host);
     }
-    if (!failing.length) return;
+    if (!failing.length) return absent;
     if (attempt + 1 < attempts) await delay(15_000);
   }
   throw new Error('Application ingress did not converge to the requested maintenance state: ' + failing.join(', '));
