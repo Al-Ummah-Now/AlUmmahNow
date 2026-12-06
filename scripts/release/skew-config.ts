@@ -16,11 +16,11 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseJsonc } from './jsonc.ts';
-import { RETENTION } from './skew-mapping.ts';
+import { PREVIEW_DOMAIN, RETENTION } from './skew-mapping.ts';
 import { resolveEnv, type WranglerConfig } from './wrangler-config.ts';
 
 export const SKEW_APP_DIRS = ['apps/web', 'apps/admin-web'];
-export const PREVIEW_DOMAIN = 'al-ummah-now';
+export { PREVIEW_DOMAIN };
 export const RUN_WORKER_FIRST = ['/_next/static/*'];
 export const STRICTLY_PUBLIC = 'global_fetch_strictly_public';
 /** Configs that serve a custom domain (the others are dev, PR previews or retired) */

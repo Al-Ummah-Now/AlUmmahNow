@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, cpSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { CfApiError, type CfClient } from '../cf-api.ts';
-import { computeMapping, mappingVarArgs, nextMapping, readDeploymentId, retainedVersions, RETENTION } from '../skew-mapping.ts';
+import { computeMapping, mappingVarArgs, nextMapping, PREVIEW_DOMAIN, readDeploymentId, retainedVersions, RETENTION, strandedPreviewDomain } from '../skew-mapping.ts';
 import { checkSkewConfig } from '../skew-config.ts';
 
 const ROOT = resolve(import.meta.dirname, '../../..');
@@ -77,10 +77,62 @@ describe('computeMapping', () => {
 		assert.deepEqual(await computeMapping(cf, 'w', 'b3', undefined, NOW), { b3: 'current', b2: 'v2', b1: 'v1' });
 	});
 
+	it('keeps the old builds of a version deployed under this preview domain', async () => {
+		const cf = fakeCf({
+			'/workers/scripts/w/versions/v2': {
+				resources: {
+					bindings: [
+						{ name: 'CF_DEPLOYMENT_MAPPING', type: 'plain_text', text: '{"b2":"current"}' },
+						{ name: 'CF_PREVIEW_DOMAIN', type: 'plain_text', text: PREVIEW_DOMAIN },
+					],
+				},
+			},
+			'/workers/scripts/w/versions?': { items: [{ id: 'v2', metadata: { created_on: new Date(NOW - DAY).toISOString() } }] },
+		});
+		assert.deepEqual(await computeMapping(cf, 'w', 'b3', 'v2', NOW), { b3: 'current', b2: 'v2' });
+	});
+
+	it('drops every old build of a version deployed under another preview domain (before an account move)', async () => {
+		const cf = fakeCf({
+			'/workers/scripts/w/versions/v2': {
+				resources: {
+					bindings: [
+						{ name: 'CF_DEPLOYMENT_MAPPING', type: 'plain_text', text: '{"b2":"current","b1":"v1"}' },
+						{ name: 'CF_PREVIEW_DOMAIN', type: 'plain_text', text: 'old-account' },
+					],
+				},
+			},
+			'/workers/scripts/w/versions?': {
+				items: [
+					{ id: 'v2', metadata: { created_on: new Date(NOW - DAY).toISOString() } },
+					{ id: 'v1', metadata: { created_on: new Date(NOW - 2 * DAY).toISOString() } },
+				],
+			},
+		});
+		assert.deepEqual(await computeMapping(cf, 'w', 'b3', 'v2', NOW), { b3: 'current' });
+	});
+
 	it('uses the serving version it is given and starts fresh for a new worker', async () => {
 		const cf = fakeCf({});
 		assert.deepEqual(await computeMapping(cf, 'w', 'b1', undefined, NOW), { b1: 'current' });
 		assert.deepEqual(await computeMapping(cf, 'w', 'b1', null, NOW), { b1: 'current' });
+	});
+});
+
+describe('strandedPreviewDomain', () => {
+	const binding = (domain?: string) => ({ resources: { bindings: domain ? [{ name: 'CF_PREVIEW_DOMAIN', type: 'plain_text', text: domain }] : [] } });
+	const serving = { deployments: [{ versions: [{ version_id: 'v2', percentage: 100 }] }] };
+
+	it('names the old domain of a serving version deployed under another one', async () => {
+		const cf = fakeCf({ '/workers/scripts/w/deployments': serving, '/workers/scripts/w/versions/v2': binding('old-account') });
+		assert.equal(await strandedPreviewDomain(cf, 'w'), 'old-account');
+	});
+
+	it('is null when the domain matches, is unset, nothing serves, or the worker is new', async () => {
+		assert.equal(await strandedPreviewDomain(fakeCf({ '/workers/scripts/w/deployments': serving, '/workers/scripts/w/versions/v2': binding(PREVIEW_DOMAIN) }), 'w'), null);
+		assert.equal(await strandedPreviewDomain(fakeCf({ '/workers/scripts/w/deployments': serving, '/workers/scripts/w/versions/v2': binding() }), 'w'), null);
+		assert.equal(await strandedPreviewDomain(fakeCf({ '/workers/scripts/w/deployments': { deployments: [] } }), 'w'), null);
+		assert.equal(await strandedPreviewDomain(fakeCf({}), 'w'), null);
 	});
 });
 
