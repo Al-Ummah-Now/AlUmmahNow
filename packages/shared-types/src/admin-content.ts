@@ -717,6 +717,11 @@ export const ADMIN_JOB_KINDS = [
    * Target 'video' / 'discovery-rails'.
    */
   'card.publish',
+  /**
+   * Publishes a channel's design draft (wiki AUN-CHANNEL-DESIGN §14; api-videos lib/channel-design/publish.ts):
+   * derives the clamped colours, writes the version and the channel's design. Idempotent per job. Target 'channel'.
+   */
+  'channel.design-publish',
   'discovery.rank',
   /**
    * Analytics lake rebuild (wiki AUN-ANALYTICS-LAKE; api-videos lib/analytics/lake-rebuild.ts):
@@ -870,6 +875,7 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'billing.refund': ['billing:refund'],
   'billing.reconcile': ['billing:manage'],
   'card.publish': ['videos:manage'],
+  'channel.design-publish': ['channels:manage'],
   'discovery.rank': ['videos:manage'],
   'analytics.lake-rebuild': ['videos:manage'],
   'search.repair-objects': ['videos:manage'],

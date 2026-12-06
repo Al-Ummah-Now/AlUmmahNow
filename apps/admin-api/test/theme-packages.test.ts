@@ -150,6 +150,10 @@ describe('theme builder API', () => {
 
     // A second publish is the next version; the first stays
     assert.equal(((await (await call('/api/themes/eid-lights/publish', { method: 'POST' })).json()) as { result: { version: string } }).result.version, '1.1.0');
+    // Channels may choose it (wiki AUN-CHANNEL-DESIGN CD-D2): the public list has it at its latest version, and no built-in
+    const list = (await (await call('/public/themes', { roles: '' })).json()) as { themes: { id: string; version: string; css: string }[] };
+    assert.deepEqual(list.themes.map((t) => `${t.id}@${t.version}`), ['eid-lights@1.1.0']);
+    assert.match(list.themes[0].css, /\/public\/themes\/eid-lights\/1\.1\.0\/theme\.css$/);
     assert.ok(bucket.objects.has('themes/eid-lights/1.0.0/theme.css'));
 
     // Set as the site theme, with its audit row
@@ -173,6 +177,7 @@ describe('theme builder API', () => {
     assert.equal((await call('/api/themes/eid-lights')).status, 404);
     assert.equal((await call('/api/themes/eid-lights/export')).status, 404);
     assert.equal((await call('/public/themes/eid-lights/1.0.0/theme.css', { roles: '' })).status, 404);
+    assert.deepEqual(((await (await call('/public/themes', { roles: '' })).json()) as { themes: unknown[] }).themes, []);
     assert.equal((await call('/api/site-settings/theme', { method: 'PUT', body: JSON.stringify({ theme: 'eid-lights', version: '1.0.0' }), headers: { 'content-type': 'application/json' } })).status, 404);
     assert.equal((await call('/api/themes/eid-lights', { method: 'DELETE' })).status, 404);
     assert.equal((await importCopy(call)).status, 409, 'its id stays taken while it can be restored');

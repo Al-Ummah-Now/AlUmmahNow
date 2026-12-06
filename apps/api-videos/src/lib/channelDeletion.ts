@@ -14,6 +14,7 @@
  * runs after the response (waitUntil).
  */
 
+import { channelDesignKeys } from '@al-ummah/shared-types';
 import { sectionOrderKey } from './channelSectionOrder';
 import { NonVideoRepository } from './r2Repo';
 import { logger } from './logger';
@@ -121,7 +122,7 @@ async function hardDeleteIfOwned(bucket: R2Bucket, key: string, channelId: strin
 	return true;
 }
 
-/** Posts, sections and the section order of a deleted channel (prefix deletes, no scan). */
+/** Posts, sections, the section order and the design (draft and versions) of a deleted channel (prefix deletes, no scan). */
 export async function removeChannelPostsAndSections(
 	env: Pick<ContentBuckets, 'community_posts' | 'channel_sections'>,
 	channelId: string,
@@ -129,6 +130,8 @@ export async function removeChannelPostsAndSections(
 	const posts = await deletePrefix(env.community_posts, `posts/${channelId}/`);
 	const sections = await deletePrefix(env.channel_sections, `${channelId}/`);
 	await env.channel_sections?.delete(sectionOrderKey(channelId));
+	// Channel design (wiki AUN-CHANNEL-DESIGN §4): it belongs to the channel
+	await deletePrefix(env.channel_sections, channelDesignKeys.prefix(channelId));
 	return { posts, sections };
 }
 

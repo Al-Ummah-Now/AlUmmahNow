@@ -1,0 +1,167 @@
+/**
+ * Channel design API (wiki AUN-CHANNEL-DESIGN §3, §4, §14): Studio's draft (etag), publish as an
+ * admin job (idempotent, versioned, clamped colours), Undo/Restore, the public read, the entitlement
+ * (owner's tier; 403 channel_design_not_in_tier) and the channel capability.
+ */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { channelDesignKeys, type PublishedChannelDesign } from '@al-ummah/shared-types';
+import { assignTier, saveTier } from '../src/lib/creatorTiers';
+import { removeChannelPostsAndSections } from '../src/lib/channelDeletion';
+import {
+	ChannelDesignDraftSave, ChannelDesignFetch, ChannelDesignJobFetch, ChannelDesignPublish, ChannelDesignRestore, ChannelDesignStudioFetch,
+} from '../src/endpoints/channel/channelDesign';
+import { MemoryBucket, JobsQueue, buildApp, drainJobs } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
+
+const register = (r: any) => {
+	r.get('/api/channels/:id/design', ChannelDesignFetch);
+	r.get('/api/channels/:id/design/draft', ChannelDesignStudioFetch);
+	r.put('/api/channels/:id/design/draft', ChannelDesignDraftSave);
+	r.post('/api/channels/:id/design/publish', ChannelDesignPublish);
+	r.post('/api/channels/:id/design/restore', ChannelDesignRestore);
+	r.get('/api/channels/:id/design/jobs/:jobId', ChannelDesignJobFetch);
+};
+const as = (userId: string | null) => buildApp(register, userId ? { userId } : null);
+
+async function setup(ownerTier = 'unlimited') {
+	const db = new SqliteD1() as unknown as D1Database;
+	if (ownerTier === 'small') await saveTier(db, 'small', { name: 'Small', perHour: 5, perDay: 10, maxConcurrent: 2, maxChannels: 1 }, 'admin-1', { create: true });
+	await assignTier(db, 'owner', ownerTier, 'admin-1');
+	const env = {
+		SEARCH_DB: db,
+		ADMIN_JOBS_QUEUE: new JobsQueue(),
+		channels: new MemoryBucket({
+			ch1: {
+				id: 'ch1', userId: 'owner', name: 'Noor', handle: 'noor', dateCreated: '2026-01-01T00:00:00.000Z', dateModified: '2026-01-01T00:00:00.000Z',
+				members: [{ userId: 'admin-member', role: 'admin' }, { userId: 'editor-member', role: 'editor' }],
+			},
+		}),
+		channel_sections: new MemoryBucket({ 'ch1/sec-videos': { id: 'sec-videos', channelId: 'ch1', type: 'videos' } }),
+	};
+	return env;
+}
+
+const json = (body: unknown) => ({ method: 'PUT', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+const post = (body: unknown) => ({ ...json(body), method: 'POST' });
+
+describe('channel design API', () => {
+	it('saves a draft with etags, publishes it as a job, and serves the clamped design', async () => {
+		const env = await setup();
+		const owner = as('owner');
+
+		const view = await (await owner.request('/api/channels/ch1/design/draft', {}, env)).json() as any;
+		assert.equal(view.result.entitled, true);
+		assert.equal(view.result.draftEtag, null);
+		assert.equal(view.result.draft.themeRef, null);
+		assert.ok(view.result.themes.some((t: any) => t.ref === 'nahas@1.0.0' && t.builtIn));
+
+		const draft = { themeRef: 'nahas@1.0.0', modes: 'dark', accent: '#2E7D32', font: 'naskh', layout: [{ kind: 'section', id: 's-1', sectionId: 'sec-videos' }] };
+		const saved = await owner.request('/api/channels/ch1/design/draft', json({ draft, etag: null }), env);
+		assert.equal(saved.status, 200);
+		const { etag } = ((await saved.json()) as any).result;
+		// A second "first draft" (another tab) is stale
+		assert.equal((await owner.request('/api/channels/ch1/design/draft', json({ draft, etag: null }), env)).status, 409);
+		// Publishing a draft other than the one shown is refused
+		assert.equal((await owner.request('/api/channels/ch1/design/publish', post({ etag: 'v999', idempotencyKey: 'click-0001' }), env)).status, 409);
+
+		const queued = await owner.request('/api/channels/ch1/design/publish', post({ etag, idempotencyKey: 'click-0001' }), env);
+		assert.equal(queued.status, 202);
+		const job = ((await queued.json()) as any).result.job;
+		// The same click again: the same job, nothing new queued
+		const again = ((await (await owner.request('/api/channels/ch1/design/publish', post({ etag, idempotencyKey: 'click-0001' }), env)).json()) as any).result.job;
+		assert.equal(again.id, job.id);
+
+		await drainJobs(env as never);
+		const done = ((await (await owner.request(`/api/channels/ch1/design/jobs/${job.id}`, {}, env)).json()) as any).result.job;
+		assert.equal(done.status, 'succeeded');
+		assert.equal(done.version, 1);
+
+		const record = env.channels.read('ch1') as { design: PublishedChannelDesign; dateModified: string };
+		assert.equal(record.design.version, 1);
+		assert.equal(record.design.accent, '#2e7d32');
+		assert.equal(record.design.derivedFor, 'nahas@1.0.0');
+		assert.deepEqual(Object.keys(record.design.tokens), ['dark'], 'dark only: no light tokens');
+		assert.ok(Object.keys(record.design.vars.dark ?? {}).length > 0);
+		assert.ok(record.design.checks.dark!.every((c) => c.ratio >= c.min - 0.01), 'every check passes');
+		assert.notEqual(record.dateModified, '2026-01-01T00:00:00.000Z', 'cached views refresh');
+		assert.ok(env.channel_sections.read(channelDesignKeys.version('ch1', 1)));
+
+		const pub = await as(null).request('/api/channels/ch1/design', {}, env);
+		assert.equal(pub.status, 200);
+		const body = (await pub.json()) as any;
+		assert.equal(body.result.design.version, 1);
+		assert.equal(body.result.summary.themeId, 'nahas');
+		assert.equal(body.result.themeCss, null, 'built-ins ship with every app');
+	});
+
+	it('restores a past version as the next one (Undo publish)', async () => {
+		const env = await setup();
+		const owner = as('owner');
+		let etag: string | null = null;
+		for (const [i, accent] of ['#1565c0', '#c62828'].entries()) {
+			etag = ((await (await owner.request('/api/channels/ch1/design/draft', json({ draft: { accent }, etag }), env)).json()) as any).result.etag;
+			await owner.request('/api/channels/ch1/design/publish', post({ etag, idempotencyKey: `publish-${i}-key` }), env);
+			await drainJobs(env as never);
+		}
+		assert.equal((env.channels.read('ch1') as any).design.accent, '#c62828');
+		const restored = await owner.request('/api/channels/ch1/design/restore', post({ version: 1, idempotencyKey: 'undo-0001' }), env);
+		assert.equal(restored.status, 202);
+		await drainJobs(env as never);
+		const design = (env.channels.read('ch1') as any).design as PublishedChannelDesign;
+		assert.equal(design.version, 3);
+		assert.equal(design.accent, '#1565c0');
+		const view = ((await (await owner.request('/api/channels/ch1/design/draft', {}, env)).json()) as any).result;
+		assert.deepEqual(view.history.map((h: any) => h.version), [3, 2, 1]);
+		assert.equal((await owner.request('/api/channels/ch1/design/restore', post({ version: 9, idempotencyKey: 'undo-0002' }), env)).status, 404);
+	});
+
+	it('names the field of an invalid draft', async () => {
+		const env = await setup();
+		const owner = as('owner');
+		const bad = async (draft: unknown) => ((await (await owner.request('/api/channels/ch1/design/draft', json({ draft, etag: null }), env)).json()) as any);
+		assert.equal((await bad({ accent: 'red' })).field, 'accent');
+		assert.equal((await bad({ themeRef: 'nope@1.0.0' })).detail, 'not_installed');
+		assert.equal((await bad({ layout: [{ kind: 'section', id: 's-1', sectionId: 'not-mine' }] })).field, 'layout');
+		assert.equal((await bad({ font: 'comic' })).field, 'font');
+	});
+
+	it('lets the owner and channel admins design; editors and others may not', async () => {
+		const env = await setup();
+		assert.equal((await as('admin-member').request('/api/channels/ch1/design/draft', {}, env)).status, 200);
+		assert.equal((await as('editor-member').request('/api/channels/ch1/design/draft', {}, env)).status, 403);
+		assert.equal((await as('stranger').request('/api/channels/ch1/design/draft', {}, env)).status, 403);
+		assert.equal((await as('stranger').request('/api/channels/nope/design/draft', {}, env)).status, 404);
+	});
+
+	it('without the entitlement: Studio shows the upgrade state, edits are refused, pages use the platform default', async () => {
+		const env = await setup();
+		const owner = as('owner');
+		const etag = ((await (await owner.request('/api/channels/ch1/design/draft', json({ draft: { accent: '#2e7d32' }, etag: null }), env)).json()) as any).result.etag;
+		await owner.request('/api/channels/ch1/design/publish', post({ etag, idempotencyKey: 'publish-key-1' }), env);
+		await drainJobs(env as never);
+		// The owner moves to a tier without channel design
+		await saveTier(env.SEARCH_DB, 'small', { name: 'Small', perHour: 5, perDay: 10, maxConcurrent: 2, maxChannels: 1 }, 'admin-1', { create: true });
+		await assignTier(env.SEARCH_DB, 'owner', 'small', 'admin-1');
+
+		const view = ((await (await owner.request('/api/channels/ch1/design/draft', {}, env)).json()) as any).result;
+		assert.equal(view.entitled, false);
+		assert.ok(['pay', 'request', 'closed'].includes(view.upgrade));
+		const refused = await owner.request('/api/channels/ch1/design/draft', json({ draft: { accent: '#000000' }, etag: view.draftEtag }), env);
+		assert.equal(refused.status, 403);
+		assert.equal(((await refused.json()) as any).error, 'channel_design_not_in_tier');
+		const pub = ((await (await as(null).request('/api/channels/ch1/design', {}, env)).json()) as any).result;
+		assert.equal(pub.design, null);
+		// The stored design stays for when the tier comes back
+		assert.equal((env.channels.read('ch1') as any).design.version, 1);
+	});
+
+	it('channel deletion removes the draft and the versions', async () => {
+		const env = await setup();
+		await env.channel_sections.put(channelDesignKeys.draft('ch1'), '{}');
+		await env.channel_sections.put(channelDesignKeys.version('ch1', 1), '{}');
+		await env.channel_sections.put(channelDesignKeys.draft('ch2'), '{}');
+		await removeChannelPostsAndSections({ community_posts: new MemoryBucket() as never, channel_sections: env.channel_sections as never }, 'ch1');
+		assert.deepEqual([...env.channel_sections.store.keys()], [channelDesignKeys.draft('ch2')]);
+	});
+});

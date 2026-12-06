@@ -1440,6 +1440,7 @@ const ar: Messages = {
       billingRefund: 'استرداد دفعة',
       billingReconcile: 'مطابقة الاشتراكات مع المزوّد',
       cardPublish: 'نشر بطاقة مجتمع',
+      channelDesignPublish: 'نشر تصميم القناة',
       discoveryRank: 'ترتيب المرئيات للاستكشاف',
       analyticsLakeRebuild: 'إعادة بناء مجاميع الإحصاءات',
       jobsRetryFailed: 'إعادة محاولة كل المهام الفاشلة',
