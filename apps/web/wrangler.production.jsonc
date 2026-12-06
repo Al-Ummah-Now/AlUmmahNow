@@ -47,7 +47,7 @@
     // Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
     "LOG_LEVEL": "warn",
     "CF_WORKER_NAME": "al-ummah-now-production",
-    "CF_PREVIEW_DOMAIN": "mahmoud-s-darwish",
+    "CF_PREVIEW_DOMAIN": "al-ummah-now",
     "Issuer": "https://auth.alummahnow.net",
     "OPENAUTH_ISSUER": "https://auth.alummahnow.net",
     "NEXTJS_ENV": "production",
@@ -96,7 +96,7 @@
         // Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
         "LOG_LEVEL": "warn",
         "CF_WORKER_NAME": "al-ummah-now-stage",
-        "CF_PREVIEW_DOMAIN": "mahmoud-s-darwish",
+        "CF_PREVIEW_DOMAIN": "al-ummah-now",
         "Issuer": "https://auth.stage.alummahnow.net",
         "OPENAUTH_ISSUER": "https://auth.stage.alummahnow.net",
         "NEXTJS_ENV": "stage",
