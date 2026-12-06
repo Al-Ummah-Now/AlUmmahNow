@@ -57,6 +57,10 @@ export interface ChannelDesignInput {
   layout: ChannelLayoutEntry[] | null;
 }
 
+/** Studio › Design › Colour: where the colour picker starts with no colour chosen (a neutral grey), and the hex field's example. Values, not styling. */
+export const CHANNEL_DESIGN_PICKER_START = '#888888';
+export const CHANNEL_DESIGN_HEX_EXAMPLE = '#1F8A70';
+
 export const DEFAULT_CHANNEL_DESIGN: ChannelDesignInput = { v: 1, themeRef: null, modes: 'both', accent: null, font: 'theme', layout: null };
 
 type ByMode<T> = Partial<Record<'light' | 'dark', T>>;
