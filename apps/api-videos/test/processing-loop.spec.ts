@@ -14,6 +14,7 @@ import {
 	stallVideo,
 	sweepProcessingVideos,
 	syncVideoFromBunny,
+	syncBunnyRefStatus,
 	SWEEP_MAX_OBJECTS,
 } from '../src/lib/processing/loop';
 import {
@@ -1259,4 +1260,33 @@ it('acknowledges malformed queue records without reading processing state or ret
 		get videos() { return rejectAccess(); },
 	} as never);
 	assert.equal(acknowledged, messages.length);
+});
+
+describe('Bunny thumbnail count (2026-12-06: a 20 s short has 2 frames, the picker asked for 5)', () => {
+	const now = new Date('2026-12-06T05:00:00.000Z');
+	const record = (bunny: Record<string, unknown> = {}) => ({ media: { providers: { bunny: { ref: 'g', addedAt: 'x', status: 'processing', ...bunny } } } }) as any;
+
+	it('stores Bunny\'s thumbnailCount when the copy is ready', () => {
+		const video = record();
+		assert.equal(syncBunnyRefStatus(video, { phase: 'ready' } as never, now, { status: 4, thumbnailCount: 2 }), true);
+		assert.equal(video.media.providers.bunny.status, 'ready');
+		assert.equal(video.media.providers.bunny.thumbnailCount, 2);
+	});
+
+	it('fills the count on an already-ready record (a later sync) and keeps it while unchanged', () => {
+		const video = record({ status: 'ready', readyAt: 'y' });
+		assert.equal(syncBunnyRefStatus(video, { phase: 'ready' } as never, now, { status: 4, thumbnailCount: 5 }), true);
+		assert.equal(video.media.providers.bunny.thumbnailCount, 5);
+		assert.equal(syncBunnyRefStatus(video, { phase: 'ready' } as never, now, { status: 4, thumbnailCount: 5 }), false);
+		assert.equal(video.media.providers.bunny.readyAt, 'y');
+	});
+
+	it('ignores the count while Bunny still encodes, or when Bunny sends none', () => {
+		const playable = record();
+		syncBunnyRefStatus(playable, { phase: 'playable' } as never, now, { status: 3, thumbnailCount: 1 });
+		assert.equal(playable.media.providers.bunny.thumbnailCount, undefined);
+		const none = record({ status: 'ready' });
+		assert.equal(syncBunnyRefStatus(none, { phase: 'ready' } as never, now, { status: 4 }), false);
+		assert.equal(none.media.providers.bunny.thumbnailCount, undefined);
+	});
 });

@@ -62,6 +62,11 @@ export interface StoredProviderRef {
 	addedAt: string;
 	readyAt?: string;
 	error?: string;
+	/**
+	 * Bunny: how many thumbnail_N.jpg frames Bunny made (its thumbnailCount), stored when a sync sees it.
+	 * Short clips have fewer than THUMBNAIL_CHOICE_COUNT (a 20 s short: 2), so the picker offers only these.
+	 */
+	thumbnailCount?: number;
 }
 
 // ---------------------------------------------------------------------------

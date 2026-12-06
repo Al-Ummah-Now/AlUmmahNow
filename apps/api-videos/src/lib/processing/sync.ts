@@ -23,6 +23,8 @@ export interface BunnyVideoState {
 	width?: number;
 	height?: number;
 	thumbnailFileName?: string | null;
+	/** How many thumbnail_N.jpg frames Bunny made (short clips: fewer than 5) */
+	thumbnailCount?: number;
 	/** Bunny collection the video is in ('' or null: the library root) */
 	collectionId?: string | null;
 	transcodingMessages?: { message?: string; value?: string; level?: number }[] | null;
