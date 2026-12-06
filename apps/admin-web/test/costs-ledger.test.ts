@@ -60,6 +60,27 @@ const ledger: CostLedger = {
   bursts: [{ day: '2026-12-01', usd: 104.2, usualUsd: 3.4, lines: ['containers', 'workers_ai'], imports: 876 }],
 };
 
+/** The text a reader sees: outside tags, and not inside <time> (LocalTime rewrites it in the browser). A scan, not a regex strip. */
+function visibleText(html: string): string {
+  let out = '';
+  let inTag = false;
+  let tag = '';
+  let inTime = 0;
+  for (const ch of html) {
+    if (inTag) {
+      if (ch === '>') {
+        inTag = false;
+        if (/^time[\s>]?/.test(tag) || tag === 'time') inTime++;
+        else if (tag === '/time') inTime = Math.max(0, inTime - 1);
+      } else tag += ch;
+    } else if (ch === '<') {
+      inTag = true;
+      tag = '';
+    } else if (!inTime) out += ch;
+  }
+  return out;
+}
+
 const render = (el: React.ReactElement) => renderToStaticMarkup(el as never);
 const page = (locale: 'en' | 'ar', filter: { vendor: null | 'cloudflare' | 'deepl'; product: null | 'workers_ai' }, manage = false) =>
   render(React.createElement(LedgerSection, { d: { ledger } as CostsDashboard, t: createTranslator(locale), f: opsFormats(locale), locale, filter, access: { manage, content: true }, related: React.createElement('nav', { 'data-testid': 'related-slot' }) }));
@@ -79,7 +100,7 @@ describe('Costs ledger section', () => {
       assert.ok(html.includes('data-testid="costs-plan-workers_paid"'));
       assert.ok(html.includes('data-source="unknown"'));
       // Arabic amounts and counts in Arabic digits (LocalTime's <time> is rewritten in the browser; R2 and the account id are names)
-      if (locale === 'ar') assert.ok(!/[0-9]/.test(html.replace(/<time[^>]*>.*?<\/time>/g, '').replace(/<[^>]+>/g, '').replace(/R2|0e4b6e7f…edc64f/g, '')), 'Arabic text uses Arabic digits');
+      if (locale === 'ar') assert.ok(!/[0-9]/.test(visibleText(html).replace(/R2|0e4b6e7f…edc64f/g, '')), 'Arabic text uses Arabic digits');
     });
   }
 
