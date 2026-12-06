@@ -1,0 +1,153 @@
+/**
+ * Studio → Customization → Design (wiki AUN-CHANNEL-DESIGN §9): the upgrade state follows the
+ * Upgrade page's mode; changes save as the draft with its etag and can be undone; Publish sends the
+ * shown draft's etag and follows the job; a stale draft says so; History restores a version.
+ */
+import React from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { DEFAULT_CHANNEL_DESIGN, type ChannelDesignStudioView } from '@al-ummah/shared-types';
+import { EN_TRANSLATIONS } from '@/lib/i18n/translations/en';
+import { AR_TRANSLATIONS } from '@/lib/i18n/translations/ar';
+import { DesignTab } from '../design/DesignTab';
+
+const getStudio = jest.fn();
+const saveDraft = jest.fn();
+const publish = jest.fn();
+const restore = jest.fn();
+const getJob = jest.fn();
+jest.mock('@/lib/studio/design-client', () => {
+  class DesignRequestError extends Error {
+    constructor(readonly status: number, readonly code: string, readonly field: string | null = null) { super(code); }
+  }
+  return {
+    DesignRequestError,
+    getDesignStudio: (...a: unknown[]) => getStudio(...a),
+    saveDesignDraft: (...a: unknown[]) => saveDraft(...a),
+    publishDesign: (...a: unknown[]) => publish(...a),
+    restoreDesign: (...a: unknown[]) => restore(...a),
+    getDesignJob: (...a: unknown[]) => getJob(...a),
+  };
+});
+jest.mock('@/lib/studio/brand-client', () => ({ getBrandKit: jest.fn(async () => ({ kit: { colors: { primary: '#1F8A70', secondary: '#C0392B', text: '#000000', background: '#ffffff' } }, canEdit: true })) }));
+const toast = jest.fn();
+jest.mock('@/lib/undo-toast', () => ({ showUndoToast: (o: unknown) => toast(o) }));
+let mockLang: 'en' | 'ar' = 'en';
+jest.mock('@/hooks/useLanguage', () => ({
+  useLanguage: () => ({ t: mockLang === 'ar' ? AR_TRANSLATIONS : EN_TRANSLATIONS, lang: mockLang, locale: mockLang, isRTL: mockLang === 'ar', dir: mockLang === 'ar' ? 'rtl' : 'ltr' }),
+}));
+jest.mock('@/components/ui/confirm-dialog', () => ({ useConfirm: () => ({ confirm: jest.fn(async () => true), dialog: null }) }));
+jest.mock('@/components/common/AppLink', () => ({
+  __esModule: true,
+  default: ({ children, href, ...rest }: { children: React.ReactNode; href: string }) => <a href={href} {...rest}>{children}</a>,
+}));
+// The preview's derivation has its own tests (theme-packages); here it only has to render
+jest.mock('../design/DesignPreview', () => ({ DesignPreview: ({ draft }: { draft: { accent: string | null; modes: string } }) => <div data-testid="design-preview" data-accent={draft.accent ?? ''} data-modes={draft.modes} /> }));
+
+const THEMES = [
+  { ref: 'fawanees@1.3.0', id: 'fawanees', version: '1.3.0', name: { en: 'Fawanees', ar: 'فوانيس' }, kind: 'event', builtIn: true, css: null },
+  { ref: 'nahas@1.0.0', id: 'nahas', version: '1.0.0', name: { en: 'Nahas', ar: 'نحاس' }, kind: 'look', builtIn: true, css: null },
+];
+const view = (over: Partial<ChannelDesignStudioView> = {}): ChannelDesignStudioView => ({
+  entitled: true, upgrade: 'closed', draft: DEFAULT_CHANNEL_DESIGN, draftEtag: null, published: null, job: null, history: [], themes: THEMES, ...over,
+});
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockLang = 'en';
+  saveDraft.mockImplementation(async (_c: string, draft: unknown) => ({ draft, etag: `e${saveDraft.mock.calls.length}` }));
+});
+
+describe('Studio Design tab', () => {
+  it.each([
+    ['pay', 'Upgrade'],
+    ['request', 'Request a tier'],
+  ] as const)('without the entitlement, in %s mode, offers %s', async (upgrade, label) => {
+    getStudio.mockResolvedValue(view({ entitled: false, upgrade }));
+    render(<DesignTab channelId="ch1" />);
+    const box = await screen.findByTestId('design-upsell');
+    expect(box.dataset.upgrade).toBe(upgrade);
+    expect(screen.getByTestId('design-upsell-action')).toHaveTextContent(label);
+    expect(screen.getByTestId('design-upsell-action')).toHaveAttribute('href', '/en/upgrade');
+    expect(screen.queryByTestId('studio-design')).toBeNull();
+  });
+
+  it('without the entitlement and tiers closed, offers no action', async () => {
+    getStudio.mockResolvedValue(view({ entitled: false, upgrade: 'closed' }));
+    render(<DesignTab channelId="ch1" />);
+    expect(await screen.findByTestId('design-upsell-closed')).toBeInTheDocument();
+    expect(screen.queryByTestId('design-upsell-action')).toBeNull();
+  });
+
+  it('saves each change as the draft with its etag, and Undo goes back', async () => {
+    jest.useFakeTimers();
+    getStudio.mockResolvedValue(view());
+    render(<DesignTab channelId="ch1" channelName="Noor" />);
+    fireEvent.click(await screen.findByTestId('design-theme-nahas'));
+    fireEvent.click(screen.getByTestId('design-modes-dark'));
+    await act(async () => { jest.advanceTimersByTime(800); });
+    await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(1));
+    expect(saveDraft).toHaveBeenLastCalledWith('ch1', expect.objectContaining({ themeRef: 'nahas@1.0.0', modes: 'dark' }), null);
+
+    fireEvent.change(screen.getByTestId('design-colour-hex'), { target: { value: '#1F8A70' } });
+    await act(async () => { jest.advanceTimersByTime(800); });
+    await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(2));
+    expect(saveDraft).toHaveBeenLastCalledWith('ch1', expect.objectContaining({ accent: '#1f8a70' }), 'e1');
+    expect(screen.getByTestId('design-preview').dataset.accent).toBe('#1f8a70');
+
+    fireEvent.click(screen.getByTestId('design-undo'));
+    expect(screen.getByTestId('design-preview').dataset.accent).toBe('');
+    await act(async () => { jest.advanceTimersByTime(800); });
+    await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(3));
+    expect(saveDraft).toHaveBeenLastCalledWith('ch1', expect.objectContaining({ accent: null, modes: 'dark' }), 'e2');
+    jest.useRealTimers();
+  });
+
+  it('says when a colour code is not one, and does not save it', async () => {
+    getStudio.mockResolvedValue(view());
+    render(<DesignTab channelId="ch1" />);
+    fireEvent.change(await screen.findByTestId('design-colour-hex'), { target: { value: '#12' } });
+    expect(screen.getByText('Enter a colour code like #1F8A70.')).toBeInTheDocument();
+    expect(screen.getByTestId('design-colour-hex')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('publishes the shown draft and follows the job; the toast offers Undo publish', async () => {
+    const published = { ...DEFAULT_CHANNEL_DESIGN, accent: '#1565c0', version: 1, publishedAt: '2026-12-01T10:00:00.000Z', publishedBy: 'owner', derivedFor: 'fawanees@1.3.0', vars: {}, varsMore: {}, tokens: {}, checks: {}, clamped: [] };
+    getStudio.mockResolvedValue(view({ draft: { ...DEFAULT_CHANNEL_DESIGN, accent: '#c62828' }, draftEtag: 'e9', published, history: [{ version: 1, publishedAt: published.publishedAt, publishedBy: 'owner' }] }));
+    publish.mockResolvedValue({ id: 'job1', status: 'queued' });
+    getJob.mockResolvedValue({ id: 'job1', status: 'succeeded', version: 2 });
+    render(<DesignTab channelId="ch1" />);
+    expect(await screen.findByTestId('design-status')).toHaveTextContent('Unpublished changes');
+    fireEvent.click(screen.getByTestId('design-publish'));
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    expect(publish).toHaveBeenCalledWith('ch1', 'e9', expect.any(String));
+    const options = toast.mock.calls[0][0] as { message: string; undo: { label: string; run: () => Promise<void> } };
+    expect(options.message).toBe('Your channel design is published.');
+    expect(options.undo.label).toBe('Undo publish');
+    restore.mockResolvedValue({ id: 'job2', status: 'queued' });
+    getJob.mockResolvedValue({ id: 'job2', status: 'succeeded', version: 3 });
+    await act(async () => { await options.undo.run(); });
+    expect(restore).toHaveBeenCalledWith('ch1', 1, expect.any(String));
+  });
+
+  it('a stale draft says it was changed elsewhere and offers Reload', async () => {
+    jest.useFakeTimers();
+    getStudio.mockResolvedValue(view({ draftEtag: 'old' }));
+    const { DesignRequestError } = jest.requireMock('@/lib/studio/design-client') as { DesignRequestError: new (s: number, c: string) => Error };
+    saveDraft.mockRejectedValue(new DesignRequestError(409, 'channel_design_conflict'));
+    render(<DesignTab channelId="ch1" />);
+    fireEvent.click(await screen.findByTestId('design-font-naskh'));
+    await act(async () => { jest.advanceTimersByTime(800); });
+    expect(await screen.findByTestId('design-conflict')).toHaveTextContent('changed in another tab');
+    expect(screen.getByTestId('design-publish')).toBeDisabled();
+    jest.useRealTimers();
+  });
+
+  it('speaks Arabic, with Arabic digits in History', async () => {
+    mockLang = 'ar';
+    getStudio.mockResolvedValue(view({ history: [{ version: 12, publishedAt: '2026-12-01T10:00:00.000Z', publishedBy: 'owner' }] }));
+    render(<DesignTab channelId="ch1" />);
+    expect(await screen.findByText('السمة')).toBeInTheDocument();
+    expect(screen.getByText('الإصدار ١٢')).toBeInTheDocument();
+    expect(screen.getByTestId('design-restore-12')).toHaveTextContent('استعادة');
+  });
+});

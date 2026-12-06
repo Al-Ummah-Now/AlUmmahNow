@@ -1,0 +1,419 @@
+'use client';
+
+/**
+ * Studio › Customization › Design (wiki AUN-CHANNEL-DESIGN §9).
+ *
+ * - Without the entitlement: what the Upgrade page offers (Upgrade, Request a tier, or nothing).
+ * - Theme, light and dark, theme colour and fonts. Every change is saved as the draft (debounced,
+ *   with the draft's etag; a stale write says so) and kept on an undo stack (Undo, Ctrl+Z / ⌘Z).
+ * - The preview shows each enabled mode, painted by the same derivation the publish job runs.
+ * - Publish queues the job and follows it; the toast offers Undo publish for 10 seconds.
+ * - History lists the published versions with Restore.
+ */
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Undo2 } from 'lucide-react';
+import {
+  CHANNEL_DESIGN_FONT_IDS, formatInteger, type ChannelDesignFont, type ChannelDesignInput, type ChannelDesignModes, type ChannelDesignStudioView,
+  type ChannelDesignThemeOption,
+} from '@al-ummah/shared-types';
+import Link from '@/components/common/AppLink';
+import { OptionCard } from '@/components/ui/OptionCard';
+import { Button } from '@/components/ui/button';
+import { useConfirm } from '@/components/ui/confirm-dialog';
+import { useLanguage } from '@/hooks/useLanguage';
+import { getBrandKit } from '@/lib/studio/brand-client';
+import { DesignRequestError, getDesignJob, getDesignStudio, publishDesign, restoreDesign, saveDesignDraft } from '@/lib/studio/design-client';
+import { showUndoToast } from '@/lib/undo-toast';
+import { DesignPreview } from './DesignPreview';
+
+const SAVE_DELAY_MS = 700;
+const JOB_POLL_MS = 1500;
+const JOB_POLL_LIMIT = 60;
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+type SaveState = 'idle' | 'saving' | 'saved' | 'failed' | 'conflict';
+const fill = (template: string, values: Record<string, string>) => template.replace(/\{(\w+)\}/g, (m, k: string) => values[k] ?? m);
+const sameDesign = (a: ChannelDesignInput | null | undefined, b: ChannelDesignInput | null | undefined) =>
+  !!a && !!b && a.themeRef === b.themeRef && a.modes === b.modes && a.accent === b.accent && a.font === b.font && JSON.stringify(a.layout) === JSON.stringify(b.layout);
+
+export function DesignTab({ channelId, channelName = '' }: { channelId: string; channelName?: string }) {
+  const { t, lang } = useLanguage();
+  const text = t.studio.design;
+  const locale = lang === 'ar' ? 'ar' : 'en';
+  const { confirm, dialog: confirmDialog } = useConfirm();
+
+  const [view, setView] = useState<ChannelDesignStudioView | null>(null);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [draft, setDraft] = useState<ChannelDesignInput | null>(null);
+  const [saveState, setSaveState] = useState<SaveState>('idle');
+  const [invalid, setInvalid] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [brand, setBrand] = useState<{ primary: string; secondary: string } | null>(null);
+  const [hexInput, setHexInput] = useState('');
+  const [undoStack, setUndoStack] = useState<ChannelDesignInput[]>([]);
+
+  const etag = useRef<string | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  const pendingSave = useRef(false);
+
+  const load = useCallback(async () => {
+    setLoadState('loading');
+    try {
+      const next = await getDesignStudio(channelId);
+      setView(next);
+      setDraft(next.draft);
+      setHexInput(next.draft.accent ?? '');
+      etag.current = next.draftEtag;
+      setSaveState('idle');
+      setUndoStack([]);
+      setLoadState('ready');
+    } catch {
+      setLoadState('error');
+    }
+  }, [channelId]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!view?.entitled) return;
+    const controller = new AbortController();
+    getBrandKit(channelId, controller.signal)
+      .then(({ kit }) => setBrand({ primary: kit.colors.primary, secondary: kit.colors.secondary }))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [channelId, view?.entitled]);
+
+  const save = useCallback((next: ChannelDesignInput) => {
+    pendingSave.current = true;
+    saving.current = saving.current.then(async () => {
+      setSaveState('saving');
+      try {
+        const out = await saveDesignDraft(channelId, next, etag.current);
+        etag.current = out.etag;
+        setInvalid(null);
+        setSaveState('saved');
+      } catch (error) {
+        if (error instanceof DesignRequestError && error.status === 409) setSaveState('conflict');
+        else if (error instanceof DesignRequestError && error.status === 400) { setInvalid(error.field ?? error.code); setSaveState('failed'); }
+        else if (error instanceof DesignRequestError && error.code === 'channel_design_not_in_tier') void load();
+        else setSaveState('failed');
+      } finally {
+        pendingSave.current = false;
+      }
+    });
+  }, [channelId, load]);
+
+  const change = useCallback((patch: Partial<ChannelDesignInput>, opts: { undo?: boolean } = {}) => {
+    setDraft((current) => {
+      if (!current) return current;
+      const next = { ...current, ...patch };
+      if (sameDesign(current, next)) return current;
+      if (opts.undo !== false) setUndoStack((stack) => [...stack.slice(-49), current]);
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => save(next), SAVE_DELAY_MS);
+      return next;
+    });
+  }, [save]);
+
+  const undo = useCallback(() => {
+    setUndoStack((stack) => {
+      const previous = stack[stack.length - 1];
+      if (!previous) return stack;
+      change(previous, { undo: false });
+      setHexInput(previous.accent ?? '');
+      return stack.slice(0, -1);
+    });
+  }, [change]);
+
+  // Ctrl+Z / ⌘Z outside text fields (a text field keeps its own undo)
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.key.toLowerCase() !== 'z') return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' && (target as HTMLInputElement).type === 'text' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      event.preventDefault();
+      undo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo]);
+
+  useEffect(() => () => { if (saveTimer.current) clearTimeout(saveTimer.current); }, []);
+
+  /** Waits for the pending save (debounced or running), so Publish sends the draft on screen. */
+  const flush = useCallback(async () => {
+    if (saveTimer.current && draft) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+      save(draft);
+    }
+    await saving.current;
+  }, [draft, save]);
+
+  const followJob = useCallback(async (jobId: string) => {
+    for (let i = 0; i < JOB_POLL_LIMIT; i++) {
+      const job = await getDesignJob(channelId, jobId);
+      if (job.status === 'succeeded') return job;
+      if (job.status === 'failed' || job.status === 'cancelled') throw new Error(job.error ?? 'failed');
+      await new Promise((r) => setTimeout(r, JOB_POLL_MS));
+    }
+    throw new Error('timeout');
+  }, [channelId]);
+
+  const runRestore = useCallback(async (version: number) => {
+    const job = await restoreDesign(channelId, version, crypto.randomUUID());
+    await followJob(job.id);
+    await load();
+  }, [channelId, followJob, load]);
+
+  const publish = useCallback(async () => {
+    setPublishing(true);
+    setPublishError(null);
+    const before = view?.published?.version ?? null;
+    try {
+      await flush();
+      // Nothing saved yet (the default, or the published design as it is): save it first, so the job has a draft
+      if (!etag.current && draft) {
+        save(draft);
+        await saving.current;
+      }
+      if (!etag.current) throw new Error('no_draft');
+      const job = await publishDesign(channelId, etag.current, crypto.randomUUID());
+      await followJob(job.id);
+      await load();
+      showUndoToast({
+        message: text.published,
+        dismissLabel: text.dismiss,
+        testId: 'design-published-toast',
+        ...(before !== null ? { undo: { label: text.undoPublish, busyLabel: text.undoing, failedMessage: text.undoFailed, run: () => runRestore(before) } } : {}),
+      });
+    } catch (error) {
+      if (error instanceof DesignRequestError && error.status === 409) setSaveState('conflict');
+      else setPublishError(error instanceof DesignRequestError && error.code === 'channel_design_not_in_tier' ? text.notInTier : text.publishFailed);
+    } finally {
+      setPublishing(false);
+    }
+  }, [channelId, draft, flush, followJob, load, runRestore, save, text, view?.published?.version]);
+
+  const restore = useCallback(async (version: number) => {
+    const versionText = formatInteger(locale, version);
+    const ok = await confirm({ title: fill(text.restoreTitle, { version: versionText }), description: text.restoreBody, confirmLabel: text.restore, danger: false, testId: 'design-restore-confirm' });
+    if (!ok) return;
+    setPublishing(true);
+    setPublishError(null);
+    try {
+      await runRestore(version);
+    } catch {
+      setPublishError(text.publishFailed);
+    } finally {
+      setPublishing(false);
+    }
+  }, [confirm, locale, runRestore, text]);
+
+  const themes = view?.themes ?? [];
+  const derivedTheme: ChannelDesignThemeOption | null = useMemo(() => {
+    if (!draft) return null;
+    if (draft.themeRef) return themes.find((o) => o.ref === draft.themeRef) ?? null;
+    // The site's theme: the published design records it; otherwise the default built-in stands in
+    const site = view?.published?.themeRef === null ? view.published.derivedFor : null;
+    return themes.find((o) => o.ref === site) ?? themes.find((o) => o.builtIn) ?? null;
+  }, [draft, themes, view?.published]);
+
+  if (loadState === 'loading' && !view) return <div className="h-64 animate-pulse rounded-xl bg-muted" data-testid="design-loading" aria-busy="true" />;
+  if (loadState === 'error' || !view || !draft) {
+    return (
+      <div className="space-y-3" role="alert" data-testid="design-load-failed">
+        <p className="text-sm text-foreground">{text.loadFailed}</p>
+        <Button variant="outline" onClick={() => void load()}>{text.retry}</Button>
+      </div>
+    );
+  }
+
+  if (!view.entitled) {
+    return (
+      <section className="max-w-2xl space-y-4 rounded-xl border border-border bg-card p-6" data-testid="design-upsell" data-upgrade={view.upgrade}>
+        <h2 className="text-lg font-semibold text-foreground">{text.upsellTitle}</h2>
+        <p className="text-sm text-muted-foreground">{text.upsellBody}</p>
+        {view.upgrade === 'closed' ? (
+          <p className="text-sm text-muted-foreground" data-testid="design-upsell-closed">{text.upsellClosed}</p>
+        ) : (
+          <Button asChild>
+            <Link href={`/${locale}/upgrade`} data-testid="design-upsell-action">{view.upgrade === 'pay' ? text.upsellPay : text.upsellRequest}</Link>
+          </Button>
+        )}
+      </section>
+    );
+  }
+
+  const published = view.published;
+  const dirty = !published ? true : !sameDesign(published, draft);
+  const status = saveState === 'saving' ? text.saving : saveState === 'failed' ? (invalid ? fill(text.invalid, { field: invalid }) : text.saveFailed) : !published ? text.neverPublished : dirty ? text.unpublished : text.upToDate;
+  const hexValid = HEX.test(hexInput);
+  const brandColours = brand ? [{ label: text.colourBrandPrimary, value: brand.primary }, { label: text.colourBrandSecondary, value: brand.secondary }].filter((b) => HEX.test(b.value)) : [];
+  const fontLabel: Record<ChannelDesignFont, { title: string; help?: string }> = {
+    theme: { title: text.fontTheme },
+    kufi: { title: text.fontKufi, help: text.fontKufiHelp },
+    naskh: { title: text.fontNaskh, help: text.fontNaskhHelp },
+  };
+  const modeOptions: { id: ChannelDesignModes; title: string; help?: string }[] = [
+    { id: 'both', title: text.modesBoth, help: text.modesBothHelp },
+    { id: 'light', title: text.modesLight },
+    { id: 'dark', title: text.modesDark },
+  ];
+
+  return (
+    <div className="max-w-5xl space-y-8 pb-24" data-testid="studio-design">
+      {confirmDialog}
+      <header className="space-y-1">
+        <h2 className="text-lg font-semibold text-foreground">{text.heading}</h2>
+        <p className="text-sm text-muted-foreground">{text.intro}</p>
+      </header>
+
+      {saveState === 'conflict' && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-4 text-sm" data-testid="design-conflict">
+          <span>{text.conflict}</span>
+          <Button variant="outline" onClick={() => void load()}>{text.reload}</Button>
+        </div>
+      )}
+
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-8">
+          <fieldset className="space-y-3" data-testid="design-theme">
+            <legend className="text-base font-semibold text-foreground">{text.themeHeading}</legend>
+            <p className="text-sm text-muted-foreground">{text.themeHelp}</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <OptionCard name="design-theme" value="" checked={draft.themeRef === null} onSelect={() => change({ themeRef: null })} title={text.themePlatform} help={text.themePlatformHelp} inputTestId="design-theme-platform" />
+              {themes.map((o) => (
+                <OptionCard key={o.ref} name="design-theme" value={o.ref} checked={draft.themeRef === o.ref} onSelect={() => change({ themeRef: o.ref })} title={o.name[locale]} help={o.builtIn ? undefined : text.themeInstalled} inputTestId={`design-theme-${o.id}`} />
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="space-y-3" data-testid="design-modes">
+            <legend className="text-base font-semibold text-foreground">{text.modesHeading}</legend>
+            <p className="text-sm text-muted-foreground">{text.modesHelp}</p>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {modeOptions.map((m) => (
+                <OptionCard key={m.id} name="design-modes" value={m.id} checked={draft.modes === m.id} onSelect={() => change({ modes: m.id })} title={m.title} help={m.help} inputTestId={`design-modes-${m.id}`} />
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="space-y-3" data-testid="design-colour">
+            <legend className="text-base font-semibold text-foreground">{text.colourHeading}</legend>
+            <p className="text-sm text-muted-foreground">{text.colourHelp}</p>
+            {brandColours.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-sm font-medium text-foreground">{text.colourFromBrand}</p>
+                <div className="flex flex-wrap gap-2">
+                  {brandColours.map((b) => (
+                    <button
+                      key={b.label}
+                      type="button"
+                      onClick={() => { change({ accent: b.value.toLowerCase() }); setHexInput(b.value.toLowerCase()); }}
+                      aria-pressed={draft.accent === b.value.toLowerCase()}
+                      className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-[var(--fanous-color-primary-edge)]"
+                      data-testid="design-brand-colour"
+                    >
+                      <span className="h-5 w-5 rounded-full border border-border" style={{ background: b.value }} aria-hidden="true" />
+                      {b.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
+                {text.colourCustom}
+                <input
+                  type="color"
+                  value={HEX.test(draft.accent ?? '') ? draft.accent! : '#888888'}
+                  onChange={(e) => { change({ accent: e.target.value.toLowerCase() }); setHexInput(e.target.value.toLowerCase()); }}
+                  className="h-11 w-16 cursor-pointer rounded-lg border border-border bg-background p-1"
+                  data-testid="design-colour-picker"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
+                {text.colourHex}
+                <input
+                  type="text"
+                  dir="ltr"
+                  inputMode="text"
+                  value={hexInput}
+                  placeholder="#1F8A70"
+                  maxLength={7}
+                  aria-invalid={hexInput !== '' && !hexValid}
+                  aria-describedby={hexInput !== '' && !hexValid ? 'design-hex-error' : undefined}
+                  onChange={(e) => {
+                    const value = e.target.value.trim();
+                    setHexInput(value);
+                    if (HEX.test(value)) change({ accent: value.toLowerCase() });
+                  }}
+                  className="h-11 w-32 rounded-lg border border-border bg-background px-3 font-mono text-sm"
+                  data-testid="design-colour-hex"
+                />
+              </label>
+              <Button variant="ghost" onClick={() => { change({ accent: null }); setHexInput(''); }} disabled={draft.accent === null} data-testid="design-colour-none">{text.colourNone}</Button>
+            </div>
+            {hexInput !== '' && !hexValid && <p id="design-hex-error" className="text-sm text-[var(--fanous-color-error-text)]">{text.colourHexInvalid}</p>}
+          </fieldset>
+
+          <fieldset className="space-y-3" data-testid="design-font">
+            <legend className="text-base font-semibold text-foreground">{text.fontHeading}</legend>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {CHANNEL_DESIGN_FONT_IDS.map((id) => (
+                <OptionCard key={id} name="design-font" value={id} checked={draft.font === id} onSelect={() => change({ font: id })} title={fontLabel[id].title} help={fontLabel[id].help} inputTestId={`design-font-${id}`} />
+              ))}
+            </div>
+          </fieldset>
+
+          <p className="text-xs text-muted-foreground">{text.accessibilityNote}</p>
+        </div>
+
+        <div className="min-w-0 space-y-8">
+          <DesignPreview draft={draft} theme={derivedTheme} channelName={channelName} text={text} lang={locale} />
+
+          <section aria-labelledby="design-history-heading" className="space-y-3" data-testid="design-history">
+            <h2 id="design-history-heading" className="text-base font-semibold text-foreground">{text.historyHeading}</h2>
+            {view.history.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{text.historyEmpty}</p>
+            ) : (
+              <ul className="divide-y divide-border rounded-lg border border-border">
+                {view.history.map((h) => (
+                  <li key={h.version} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                    <span className="min-w-0">
+                      <span className="font-medium text-foreground">{fill(text.historyVersion, { version: formatInteger(locale, h.version) })}</span>{' '}
+                      <time dateTime={h.publishedAt} className="text-muted-foreground">{new Intl.DateTimeFormat(locale === 'ar' ? 'ar-u-nu-arab' : 'en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(h.publishedAt))}</time>
+                    </span>
+                    {h.version === published?.version ? (
+                      <span className="text-xs font-medium text-muted-foreground">{text.historyCurrent}</span>
+                    ) : (
+                      <Button variant="outline" size="sm" className="min-h-11" disabled={publishing} onClick={() => void restore(h.version)} data-testid={`design-restore-${h.version}`}>{text.restore}</Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background/95 px-4 py-3 backdrop-blur" data-testid="design-bar">
+        <p className="min-w-0 text-sm text-muted-foreground" role="status" aria-live="polite" data-testid="design-status">{publishing ? text.publishing : status}</p>
+        {publishError && <p role="alert" className="w-full text-sm text-[var(--fanous-color-error-text)] sm:w-auto" data-testid="design-publish-error">{publishError}</p>}
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" onClick={undo} disabled={undoStack.length === 0 || publishing} aria-label={text.undoChange} data-testid="design-undo">
+            <Undo2 aria-hidden="true" className="h-4 w-4" />
+            <span>{text.undo}</span>
+          </Button>
+          <Button onClick={() => void publish()} disabled={publishing || saveState === 'conflict' || (!dirty && !pendingSave.current)} data-testid="design-publish">
+            {publishing ? text.publishing : text.publish}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
