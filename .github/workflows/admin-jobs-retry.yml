@@ -1,0 +1,70 @@
+name: Admin jobs - retry failed
+
+# Retries every failed admin job of one kind on QA or stage through the app's own "Retry all failed"
+# (admin-api POST /api/content/jobs/retry-failed, the Jobs page's button), signed in as the env's seeded
+# super admin. No database row is edited by hand. Without the confirm it only counts them.
+# Script: scripts/ops/retry-failed-jobs.ts. Production is not offered: its admins use the Jobs page.
+
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        description: Environment
+        type: choice
+        options: [stage, qa]
+        default: stage
+      kind:
+        description: Admin job kind, e.g. user.erase-media
+        required: true
+        type: string
+      confirm:
+        description: 'APPLY retry <env> <kind> to retry; empty only counts'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: admin-jobs-retry-${{ inputs.env }}-${{ inputs.kind }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Retry failed ${{ inputs.kind }} (${{ inputs.env }})
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      # Each env has its own seed password; never fall back to the other env's
+      - name: Seed password
+        env:
+          TARGET: ${{ inputs.env }}
+          STAGE_SEED_PASSWORD: ${{ secrets.STAGE_SEED_PASSWORD }}
+          QA_SEED_PASSWORD: ${{ secrets.QA_SEED_PASSWORD }}
+        run: |
+          if [ "$TARGET" = stage ]; then pw="$STAGE_SEED_PASSWORD"; else pw="$QA_SEED_PASSWORD"; fi
+          [ -n "$pw" ] || { echo "::error::seed password for $TARGET is not set"; exit 1; }
+          echo "::add-mask::$pw"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Retry
+        env:
+          TARGET: ${{ inputs.env }}
+          KIND: ${{ inputs.kind }}
+          CONFIRM: ${{ inputs.confirm }}
+          STAGE_SEED_PASSWORD: ${{ secrets.STAGE_SEED_PASSWORD }}
+          QA_SEED_PASSWORD_QA: ${{ secrets.QA_SEED_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ "$TARGET" = stage ]; then export SEED_PASSWORD="$STAGE_SEED_PASSWORD"; else export SEED_PASSWORD="$QA_SEED_PASSWORD_QA"; fi
+          args=(--env "$TARGET" --kind "$KIND")
+          if [ -n "$CONFIRM" ]; then
+            [ "$CONFIRM" = "APPLY retry $TARGET $KIND" ] || { echo "::error::confirm must be: APPLY retry $TARGET $KIND"; exit 1; }
+            args+=(--apply --request-id "ops-${{ github.run_id }}-${{ github.run_attempt }}")
+          fi
+          npx --yes tsx@4.20.6 scripts/ops/retry-failed-jobs.ts "${args[@]}"
