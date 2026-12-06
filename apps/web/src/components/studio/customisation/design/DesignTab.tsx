@@ -14,7 +14,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Undo2 } from 'lucide-react';
 import {
-  CHANNEL_DESIGN_FONT_IDS, dateTimeFormat, formatInteger, type ChannelDesignFont, type ChannelDesignInput, type ChannelDesignModes, type ChannelDesignStudioView,
+  CHANNEL_DESIGN_FONT_IDS, CHANNEL_DESIGN_HEX_EXAMPLE, CHANNEL_DESIGN_PICKER_START, dateTimeFormat, formatInteger, type ChannelDesignFont, type ChannelDesignInput, type ChannelDesignModes, type ChannelDesignStudioView,
   type ChannelDesignThemeOption,
 } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
@@ -330,7 +330,7 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
                 {text.colourCustom}
                 <input
                   type="color"
-                  value={HEX.test(draft.accent ?? '') ? draft.accent! : '#888888'}
+                  value={HEX.test(draft.accent ?? '') ? draft.accent! : CHANNEL_DESIGN_PICKER_START}
                   onChange={(e) => { change({ accent: e.target.value.toLowerCase() }); setHexInput(e.target.value.toLowerCase()); }}
                   className="h-11 w-16 cursor-pointer rounded-lg border border-border bg-background p-1"
                   data-testid="design-colour-picker"
@@ -343,7 +343,7 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
                   dir="ltr"
                   inputMode="text"
                   value={hexInput}
-                  placeholder="#1F8A70"
+                  placeholder={CHANNEL_DESIGN_HEX_EXAMPLE}
                   maxLength={7}
                   aria-invalid={hexInput !== '' && !hexValid}
                   aria-describedby={hexInput !== '' && !hexValid ? 'design-hex-error' : undefined}
