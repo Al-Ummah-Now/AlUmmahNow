@@ -50,8 +50,10 @@ every action once, like the old behaviour did on every deploy, so rotate only wi
   - `promote.ts`, for stage and production (the version serving 100% before the candidate upload)
   - `deploy.yml`, for QA and for the manual production job
 - **Routing.** When a request's deployment id is not current, OpenNext fetches it from that version's preview URL,
-  `<version>-<worker>.mahmoud-s-darwish.workers.dev`. That needs `preview_urls: true`, plus `CF_WORKER_NAME` and
-  `CF_PREVIEW_DOMAIN` vars, in every serving config.
+  `<version>-<worker>.al-ummah-now.workers.dev`. That needs `preview_urls: true`, plus `CF_WORKER_NAME` and
+  `CF_PREVIEW_DOMAIN` vars, in every serving config. `CF_PREVIEW_DOMAIN` is the account's workers.dev subdomain
+  (`PREVIEW_DOMAIN` in `scripts/release/skew-config.ts`). Moving to another account changes it: `cf-move-side.yml`
+  `peek` prints the account's subdomain and whether it matches.
 - **Fetching the old version.** A Worker's `fetch()` to a workers.dev URL of its own account is refused (`error code: 1042`). On the custom domain that shows as a **522**. The `global_fetch_strictly_public` compatibility flag lifts this, so every web and admin-web config sets it. Release v2026.11.10.4 failed at stage without it: it was the first release with an older skew-protected build to route to.
 - **Chunks.** `assets.run_worker_first: ["/_next/static/*"]` sends chunk requests through the Worker, so `?dpl=<old>`
   reaches the old version's assets. Other static files are served directly as before. The OpenNext build reads this

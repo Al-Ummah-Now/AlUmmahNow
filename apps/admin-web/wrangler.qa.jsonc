@@ -48,7 +48,7 @@
     // Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally
     "LOG_LEVEL": "warn",
     "CF_WORKER_NAME": "al-ummah-admin-web-qa",
-    "CF_PREVIEW_DOMAIN": "mahmoud-s-darwish",
+    "CF_PREVIEW_DOMAIN": "al-ummah-now",
     "Issuer": "https://auth.qa.alummahnow.net",
     "OPENAUTH_ISSUER": "https://auth.qa.alummahnow.net",
     "NEXTJS_ENV": "qa",

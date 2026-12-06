@@ -12,7 +12,7 @@ describe('withPublicHost', () => {
   });
 
   it('on an old version reached through its preview URL, puts the public host back', async () => {
-    const req = new Request('https://1a2b3c4d-al-ummah-now-production.mahmoud-s-darwish.workers.dev/en/upload?x=1', {
+    const req = new Request('https://1a2b3c4d-al-ummah-now-production.al-ummah-now.workers.dev/en/upload?x=1', {
       method: 'POST',
       headers: { [SKEW_HOST_HEADER]: 'videos.alummahnow.net', 'next-action': 'abc' },
       body: '["a"]',
@@ -27,7 +27,7 @@ describe('withPublicHost', () => {
   });
 
   it('ignores a forged host on a preview URL', () => {
-    const req = new Request('https://1a2b3c4d-al-ummah-now-production.mahmoud-s-darwish.workers.dev/', { headers: { [SKEW_HOST_HEADER]: 'evil.example' } });
+    const req = new Request('https://1a2b3c4d-al-ummah-now-production.al-ummah-now.workers.dev/', { headers: { [SKEW_HOST_HEADER]: 'evil.example' } });
     expect(withPublicHost(req)).toBe(req);
     const lookalike = new Request('https://x.workers.dev/', { headers: { [SKEW_HOST_HEADER]: 'alummahnow.net.evil.example' } });
     expect(withPublicHost(lookalike)).toBe(lookalike);
