@@ -19,6 +19,7 @@ import {
   formatNumber,
 } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
+import Link from '@/components/common/AppLink';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -167,6 +168,12 @@ export function SiteSettingsEditor({ locale, channelId, channelName, initial }: 
 
       <section aria-labelledby="site-theme-h" className="space-y-3">
         <h2 id="site-theme-h" className="text-lg font-medium">{s.theme}</h2>
+        {saved.usesChannelDesign && (
+          <div className="space-y-2 rounded-md border border-border bg-muted p-3 text-sm" data-testid="studio-site-uses-channel-design">
+            <p>{s.usesChannelDesign}</p>
+            <Link href={`/${locale}/studio/${encodeURIComponent(channelId)}/customisation/design`} className="font-medium text-[var(--fanous-color-link)] underline underline-offset-2">{s.editChannelDesign}</Link>
+          </div>
+        )}
         <p className="text-muted-foreground text-sm">{s.themeHint}</p>
         <div role="radiogroup" aria-labelledby="site-theme-h" className="grid gap-3 sm:grid-cols-2">
           {saved.themes.map((theme) => {

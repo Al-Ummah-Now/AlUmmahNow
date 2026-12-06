@@ -10,6 +10,8 @@ import { BUILT_IN_THEMES } from '../../../packages/theme-packages/src/builtins.g
 import { adminUpdateSite, grantSite, publicSiteForHost, restoreSite, revokeSite, slugAvailability, updateSiteSettings } from '../src/lib/sites/service';
 import { sitesInternalRouter, sitesRouter } from '../src/routers/sites.router';
 import { MemoryBucket } from './helpers';
+import { assignTier } from '../src/lib/creatorTiers';
+import { SqliteD1 } from './search-sqlite-d1';
 
 const CH = 'ch_scholar';
 const OWNER = 'usr_owner';
@@ -130,6 +132,27 @@ describe('host lookup (sites Worker)', () => {
 		assert.equal((await publicSiteForHost(e, 'nobody.qa.alummahnow.org', null)).kind, 'not_found');
 		assert.equal((await publicSiteForHost(e, 'www.alummahnow.net', null)).kind, 'not_found');
 		assert.equal((await publicSiteForHost(e, 'not a host', null)).kind, 'not_found');
+	});
+
+	it('carries the channel design while the owner\'s tier includes it (wiki AUN-CHANNEL-DESIGN §11)', async () => {
+		const design = { v: 1, themeRef: 'nahas@1.0.0', modes: 'dark', accent: '#1f8a70', font: 'kufi', layout: null, version: 2, publishedAt: '2026-12-05T09:30:00.000Z', publishedBy: OWNER, derivedFor: 'nahas@1.0.0', vars: {}, varsMore: {}, tokens: {}, checks: {}, clamped: [] };
+		const lookup = async (tier: string | null) => {
+			const db = new SqliteD1() as unknown as D1Database;
+			if (tier) await assignTier(db, OWNER, tier, 'admin-1');
+			const e = env({ SEARCH_DB: db });
+			const record = await (await e.channels.get(CH))!.json<Record<string, unknown>>();
+			await e.channels.put(CH, JSON.stringify({ ...record, design }));
+			await grantSite(e, CH, { slug: 'mustafa-elbadry', tier: 'white-label', actor: 'a' });
+			await adminUpdateSite(e, CH, { status: 'live', actor: 'a' });
+			const found = await publicSiteForHost(e, 'mustafa-elbadry.qa.alummahnow.org', null);
+			assert.equal(found.kind, 'site');
+			return found.kind === 'site' ? found.site : null;
+		};
+		const entitled = await lookup('unlimited');
+		assert.deepEqual(entitled?.channelDesign, { design, themeCss: null });
+		// The site keeps its own theme setting; the Worker prefers the channel's design
+		assert.equal(entitled?.site.themeRef, 'fawanees@1.3.0');
+		assert.equal((await lookup(null))?.channelDesign, null);
 	});
 
 	it('redirects an old subdomain to the new one for 12 months after a rename', async () => {

@@ -23,6 +23,7 @@ import {
 	validateSiteSlug,
 	type PublicSite,
 	type PublicSiteChannel,
+	type PublishedChannelDesign,
 	type SiteLimits,
 	type SiteLocale,
 	type SiteSettings,
@@ -32,6 +33,7 @@ import {
 } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import { repairSiteCanonical } from './canonical';
+import { publicDesign, type DesignEnv } from '../channel-design/service';
 import { CHANNEL_ID, SiteError, claimHost, readHost, readPreview, readSettings, releaseHost, siteEnvironment, writeSettings, type SitesEnv } from './store';
 
 /** A renamed subdomain keeps redirecting for 12 months (SS12, recommended). */
@@ -48,6 +50,8 @@ interface ChannelRecord {
 	links?: { title?: string; url: string }[];
 	isDeleted?: boolean;
 	isSuspended?: boolean;
+	userId?: string;
+	design?: PublishedChannelDesign | null;
 }
 
 async function loadChannel(env: SitesEnv, channelId: string): Promise<ChannelRecord | null> {
@@ -368,6 +372,7 @@ export async function publicSiteForHost(env: SitesEnv & { VIDEOS_WEB_URL?: strin
 
 	const channel = await loadChannel(env, s.channelId);
 	if (!channel) return { kind: 'not_found' };
+	const channelDesign = await siteChannelDesign(env, channel);
 	const merged: SiteSettings = preview && !validateSiteSettingsUpdate(preview, s.limits) ? { ...s, ...pickUpdate(preview) } : s;
 	return {
 		kind: 'site',
@@ -396,6 +401,29 @@ export async function publicSiteForHost(env: SitesEnv & { VIDEOS_WEB_URL?: strin
 				configVersion: s.configVersion,
 			},
 			channel: publicChannel(channel),
+			channelDesign,
 		},
 	};
+}
+
+/** Studio's site settings: whether the site shows the channel's design instead of its own theme. */
+export async function siteUsesChannelDesign(env: SitesEnv, channelId: string): Promise<boolean> {
+	const channel = await loadChannel(env, channelId);
+	return !!channel && !!(await siteChannelDesign(env, channel));
+}
+
+/**
+ * The channel's published design for its site (wiki AUN-CHANNEL-DESIGN §11), by the same rule as the
+ * channel page (the owner's tier includes it; an installed theme needs its stylesheet). A failed
+ * read leaves the site in its own theme rather than failing the site.
+ */
+async function siteChannelDesign(env: SitesEnv, channel: ChannelRecord): Promise<PublicSite['channelDesign']> {
+	if (!channel.design || !channel.userId) return null;
+	try {
+		const out = await publicDesign(env as unknown as DesignEnv, channel as never);
+		return out.design ? { design: out.design, themeCss: out.themeCss } : null;
+	} catch (error) {
+		logger.warn('[Sites] channel design not read', { channelId: channel.id, error: error instanceof Error ? error.message : String(error) });
+		return null;
+	}
 }

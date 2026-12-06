@@ -34,6 +34,15 @@ const site = {
 } as never;
 
 describe('SiteSettingsEditor', () => {
+  it('says when the site shows the channel design, with a link to edit it (wiki AUN-CHANNEL-DESIGN §11)', () => {
+    const { rerender } = render(<SiteSettingsEditor locale="en" channelId="ch1" channelName="Scholar" initial={{ site, etag: 'e1', primaryHost: 'scholar.alummahnow.org', themes: [] }} />);
+    expect(screen.queryByTestId('studio-site-uses-channel-design')).toBeNull();
+    rerender(<SiteSettingsEditor key="b" locale="en" channelId="ch1" channelName="Scholar" initial={{ site, etag: 'e1', primaryHost: 'scholar.alummahnow.org', themes: [], usesChannelDesign: true }} />);
+    const note = screen.getByTestId('studio-site-uses-channel-design');
+    expect(note).toHaveTextContent('Your site uses your channel design');
+    expect(note.querySelector('a')).toHaveAttribute('href', '/en/studio/ch1/customisation/design');
+  });
+
   it('shows the checklist, offers pages for the home and the menu, and explains a bad title template', () => {
     render(<SiteSettingsEditor locale="en" channelId="ch1" channelName="Scholar" initial={{ site, etag: 'e1', primaryHost: 'scholar.alummahnow.org', themes: [] }} />);
     const items = screen.getByTestId('studio-site-overview').querySelectorAll('li');

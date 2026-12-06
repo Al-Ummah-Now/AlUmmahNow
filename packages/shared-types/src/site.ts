@@ -10,6 +10,7 @@
  */
 
 import { metaSeparator } from './locale-format';
+import type { PublishedChannelDesign } from './channel-design';
 
 export type SiteLocale = 'en' | 'ar';
 export const SITE_LOCALES: readonly SiteLocale[] = ['en', 'ar'];
@@ -385,6 +386,12 @@ export interface PublicSite {
     configVersion: number;
   };
   channel: PublicSiteChannel;
+  /**
+   * The channel's published design (wiki AUN-CHANNEL-DESIGN §11) while its owner's tier includes it:
+   * the site renders in it (theme, modes, colour, fonts, Home layout) instead of its own theme. The
+   * site keeps its own name, logo and favicon. `design.version` belongs in the edge cache key.
+   */
+  channelDesign?: { design: PublishedChannelDesign; themeCss: string | null } | null;
   /** A Studio preview (unsaved settings): never cached, always noindex. */
   preview: boolean;
 }
