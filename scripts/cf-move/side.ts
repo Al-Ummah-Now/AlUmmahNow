@@ -16,6 +16,7 @@ import { wranglerRunner } from './relay.ts';
 import type { S3, S3Object } from './s3.ts';
 import { readState, stateBucket, stateClient } from './state.ts';
 import { PREVIEW_DOMAIN } from '../release/skew-config.ts';
+import { emptyEnv } from './empty.ts';
 
 // Side jobs that run next to a long step of the move (the final copy holds the workflow's queue for hours). They use
 // the target account only and never take the state lock or write the state, so they cannot disturb the running step.
@@ -28,6 +29,8 @@ import { PREVIEW_DOMAIN } from '../release/skew-config.ts';
 //          given text. For a queue that joined the configs after the inventory and so was never frozen or bridged.
 //   copy   one shard of a bucket's keys from the source to the target, for a bucket the final copy deferred. Many
 //          shards run at once on separate runners. It copies keys the target lacks and never overwrites.
+//   empty  stage or QA only (empty.ts): empties the objects and rows of an allowlist of the env's user-data buckets and
+//          databases, so the env starts fresh for the seed. A dry run (names and counts) unless confirmed.
 // Logs are public: names, counts, states and times only. No ids.
 
 const log = (line: string) => void process.stdout.write(line + '\n');
@@ -310,16 +313,18 @@ export async function copyShard(source: Cloudflare, sourceToken: string, target:
 
 async function main() {
   const {values, positionals} = parseArgs({allowPositionals: true, options: {
-    confirm: {type: 'string'}, bucket: {type: 'string'}, shards: {type: 'string'}, shard: {type: 'string'}, 'stale-before': {type: 'string'},
+    confirm: {type: 'string'}, bucket: {type: 'string'}, env: {type: 'string'}, shards: {type: 'string'}, shard: {type: 'string'}, 'stale-before': {type: 'string'},
   }});
   const job = positionals[0];
-  if (positionals.length !== 1 || !['peek', 'stubs', 'copy', 'queues', 'ensure-queues', 'access'].includes(job)) {
+  if (positionals.length !== 1 || !['peek', 'stubs', 'copy', 'queues', 'ensure-queues', 'access', 'empty'].includes(job)) {
     throw new Error('Usage: side.ts peek [--bucket name] | stubs --confirm "APPLY stubs prod" | queues --bucket text | ' +
       'ensure-queues --bucket name,name --confirm "APPLY queues" | access | ' +
-      'copy --bucket name --shards n --shard i --confirm "APPLY copy <bucket>"');
+      'copy --bucket name --shards n --shard i --confirm "APPLY copy <bucket>" | empty --env stage|qa [--confirm "APPLY empty <env>"]');
   }
   if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('Side jobs run in the approved GitHub Actions workflow');
   if (job === 'stubs' && values.confirm !== 'APPLY stubs prod') throw new Error('Confirm with: APPLY stubs prod');
+  // empty: no confirm is a dry run; any other text is refused rather than read as one
+  if (job === 'empty' && values.confirm && values.confirm !== 'APPLY empty ' + values.env) throw new Error('Confirm with: APPLY empty <env>, or leave it empty for a dry run');
   const token = required('CF_MOVE_TARGET_API_TOKEN');
   const target = new Cloudflare(required('CF_MOVE_TARGET_ACCOUNT_ID'), token);
   if (job === 'ensure-queues') {
@@ -365,6 +370,7 @@ async function main() {
   const {s3, close} = await stateClient(target, token, run(), actionsMask);
   try {
     if (job === 'peek') await peek(target, s3, values.bucket || undefined);
+    else if (job === 'empty') await emptyEnv(target, s3, values.env ?? '', values.confirm === 'APPLY empty ' + values.env);
     else await stubs(target, token, s3, 'prod');
   } finally {
     await close();

@@ -14,6 +14,11 @@ name: Cloudflare account move - side job
 #   copy   copies a bucket the final copy deferred (the media buckets, about 2 TB) from the source to the target on
 #          several runners at once, each taking one shard of the keys. It copies keys the target lacks and never
 #          overwrites, so it is safe after go-live, next to Super Slurper, and to repeat.
+#   empty  stage or QA only (scripts/cf-move/empty.ts): empties the objects of an allowlist of the env's user-data
+#          buckets and the rows of its search and notifications databases, so the env starts fresh for seed-qa.yml.
+#          Buckets, databases, bindings and lifecycle rules stay. Evidence, reports, backups, sourcemaps and the
+#          analytics lake are never touched. A dry run (names and counts in the job summary) unless confirmed with
+#          "APPLY empty <env>". Runs queue one after another per env, and a run that stops partway is run again.
 
 on:
   workflow_dispatch:
@@ -23,14 +28,19 @@ on:
         required: true
         default: peek
         type: choice
-        options: [peek, stubs, copy, queues, ensure-queues, access]
+        options: [peek, stubs, copy, queues, ensure-queues, access, empty]
       confirm:
-        description: 'stubs: APPLY stubs prod. copy: APPLY copy <bucket>. ensure-queues: APPLY queues'
+        description: 'stubs: APPLY stubs prod. copy: APPLY copy <bucket>. ensure-queues: APPLY queues. empty: APPLY empty <env> (empty is a dry run)'
         required: false
         type: string
       bucket:
         description: copy needs the bucket name. peek lists only this bucket when given. queues takes part of a queue name here. ensure-queues takes queue names separated by commas.
         required: false
+        type: string
+      env:
+        description: empty only. stage or qa.
+        required: false
+        default: ''
         type: string
       shards:
         description: copy only. How many runners share the bucket's keys (1 to 64).
@@ -49,7 +59,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cloudflare-account-move-side-${{ inputs.job }}-${{ inputs.bucket }}
+  group: cloudflare-account-move-side-${{ inputs.job }}-${{ inputs.bucket }}-${{ inputs.env }}
   cancel-in-progress: false
 
 jobs:
@@ -58,7 +68,8 @@ jobs:
     if: github.ref == 'refs/heads/main' && inputs.job != 'copy'
     environment: cloudflare-account-move
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # empty deletes up to millions of keys (QA); it stops itself after 5 hours to report, and is then run again
+    timeout-minutes: ${{ inputs.job == 'empty' && 340 || 30 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -85,7 +96,8 @@ jobs:
           SIDE_JOB: ${{ inputs.job }}
           SIDE_CONFIRM: ${{ inputs.confirm }}
           SIDE_BUCKET: ${{ inputs.bucket }}
-        run: node --experimental-strip-types --no-warnings scripts/cf-move/side.ts "$SIDE_JOB" --confirm "$SIDE_CONFIRM" --bucket "$SIDE_BUCKET"
+          SIDE_ENV: ${{ inputs.env }}
+        run: node --experimental-strip-types --no-warnings scripts/cf-move/side.ts "$SIDE_JOB" --confirm "$SIDE_CONFIRM" --bucket "$SIDE_BUCKET" --env "$SIDE_ENV"
 
   shards:
     name: Shard list
