@@ -45,12 +45,41 @@ export const EMPTY_BUCKETS: Record<EmptyEnv, readonly string[]> = {
  * config store (tiers, categories, feature switches, rails, support rules, some rows written by migrations), so a
  * database is never emptied whole: every other table keeps its rows, and the summary lists the ones that hold some.
  */
-const SEARCH_TABLES = ['content_ownership', 'channel_access', 'creator_tier_assignments'];
+const SEARCH_TABLES = ['content_ownership', 'channel_access', 'creator_tier_assignments',
+  // The search index of the emptied content, so search shows no ghosts. The FTS shadow tables follow their table.
+  'search_videos', 'search_videos_fts', 'search_channels', 'search_channels_fts', 'search_playlists', 'search_playlists_fts',
+  'search_posts', 'search_posts_fts', 'search_transcripts', 'search_transcripts_fts', 'search_tombstones', 'index_repairs'];
+/**
+ * search_meta keeps its other rows (admin counts, ranking salts, privacy passes, cleanup runs). The reconcile pass
+ * cursor (`sweep:<entity>`, lib/search/backfill.ts) and drift flag (`search:drift:<entity>`) describe the old
+ * index: a cursor left mid-pass would skip the keys before it. Deleting them is the code's own reset (writeState(null)
+ * and a clean pass do the same), so the next pass starts from the first key.
+ */
+const SEARCH_META_RESET = ['sweep:', 'search:drift:'];
 const NOTIFICATION_TABLES = ['channel_subscriptions', 'channel_subscribers', 'channel_subscriber_counts',
   'channel_subscription_imports', 'channel_subscription_import_state', 'analytics_daily', 'analytics_dedupe'];
-export const EMPTY_D1: Record<EmptyEnv, readonly {name: string; tables: readonly string[]}[]> = {
-  stage: [{name: 'al-ummah-now-search-stage', tables: SEARCH_TABLES}, {name: 'al-ummah-now-notifications-stage', tables: NOTIFICATION_TABLES}],
-  qa: [{name: 'al-ummah-now-search-qa', tables: SEARCH_TABLES}, {name: 'al-ummah-now-notifications-qa', tables: NOTIFICATION_TABLES}],
+export const EMPTY_D1: Record<EmptyEnv, readonly {name: string; tables: readonly string[]; metaReset?: readonly string[]}[]> = {
+  stage: [{name: 'al-ummah-now-search-stage', tables: SEARCH_TABLES, metaReset: SEARCH_META_RESET}, {name: 'al-ummah-now-notifications-stage', tables: NOTIFICATION_TABLES}],
+  qa: [{name: 'al-ummah-now-search-qa', tables: SEARCH_TABLES, metaReset: SEARCH_META_RESET}, {name: 'al-ummah-now-notifications-qa', tables: NOTIFICATION_TABLES}],
+};
+
+/**
+ * Every KV namespace of the env, by the part of its title after `al-ummah-now-<env>-`, with why it stays. None is a
+ * cache or index of the emptied data, so none is emptied; a namespace not listed here is reported as unclassified.
+ */
+export const KV_CLASSES: Record<string, string> = {
+  'auth-storage': 'Auth-owned (OpenAuth storage): keep',
+  'auth-themes': 'Auth-owned (login themes): keep',
+  'token-revocations': 'Auth-written token revocation list: keep',
+  'app-config': 'config and flags for the native apps: keep',
+  'content-snapshot': 'UI: snapshot of the CMS site content, not user data: keep',
+  feed: 'CMS: news feed heads, not user data: keep',
+  'tus-sessions': 'upload sessions: keep',
+  'mcp-sessions-kv': 'MCP sessions: keep',
+  'human-verified': 'Turnstile passes (rate limiting): keep',
+  'idempotency-kv': 'idempotency keys: keep',
+  'scheduler-locks': 'scheduler locks: keep',
+  'scheduler-metrics': 'scheduler metrics: keep',
 };
 
 /** Shown in every summary, so what was left alone is on record with the reason. */
@@ -76,7 +105,7 @@ const NEVER = /csam|evidence|report|backup|sourcemap|analytics-lake|diagnostic|g
 export function emptyPlan(env: string) {
   if (env !== 'stage' && env !== 'qa') throw new Error('empty runs on stage or qa only');
   const buckets = [...EMPTY_BUCKETS[env]];
-  const databases = EMPTY_D1[env].map(database => ({name: database.name, tables: [...database.tables]}));
+  const databases = EMPTY_D1[env].map(database => ({name: database.name, tables: [...database.tables], metaReset: [...database.metaReset ?? []]}));
   for (const name of [...buckets, ...databases.map(database => database.name)]) {
     if (!name.endsWith('-' + env)) throw new Error(`${name} is not a ${env} name`);
     if (NEVER.test(name)) throw new Error(`${name} is never emptied`);
@@ -188,13 +217,53 @@ async function emptyTables(target: Cloudflare, id: string, tables: string[]) {
 
 const gb = (bytes: number) => (bytes / 1e9).toFixed(2) + ' GB';
 
+const prefixed = (column: string, prefixes: string[]) => '(' + prefixes.map(() => `substr(${column}, 1, ?) = ?`).join(' OR ') + ')';
+const prefixArgs = (prefixes: string[]) => prefixes.flatMap(prefix => [prefix.length, prefix]);
+
+/** The search_meta keys of index state (names like sweep:video, never ids). */
+async function metaState(target: Cloudflare, id: string, prefixes: string[]) {
+  const rows = await d1Read(target, id, `SELECT key FROM search_meta WHERE ${prefixed('key', prefixes)} ORDER BY key`, prefixArgs(prefixes)) as {key: string}[];
+  return rows.map(row => row.key);
+}
+
+async function resetMeta(target: Cloudflare, id: string, prefixes: string[]) {
+  if (!prefixes.length) return true;
+  await d1Query(target, id, `DELETE FROM search_meta WHERE ${prefixed('key', prefixes)}`, prefixArgs(prefixes));
+  return (await metaState(target, id, prefixes)).length === 0;
+}
+
+/**
+ * Read-only: what wrote the admin jobs and deletions (stage purged old data by itself after it went live). Kinds,
+ * statuses, system actors and times only; a user id shows as "a user".
+ */
+async function adminActivity(target: Cloudflare, id: string, out: (line: string) => void) {
+  const actor = (column: string) => `CASE WHEN ${column} LIKE 'system%' OR ${column} LIKE 'webhook:%' OR ${column} LIKE 'cron%' OR ${column} LIKE 'scheduler%' THEN ${column} ELSE 'a user' END`;
+  const jobs = await d1Read(target, id, `SELECT kind, target_kind, status, ${actor('actor_id')} AS actor, COUNT(*) AS n, MIN(created_at) AS first, MAX(created_at) AS last
+    FROM admin_jobs GROUP BY 1, 2, 3, 4 ORDER BY n DESC LIMIT 40`);
+  out('');
+  out('Admin jobs (read-only, kept):');
+  out('');
+  out('| Kind | Target | Status | Actor | Jobs | First | Last |');
+  out('| --- | --- | --- | --- | --- | --- | --- |');
+  for (const row of jobs) out(`| ${row.kind} | ${row.target_kind} | ${row.status} | ${row.actor} | ${row.n} | ${row.first} | ${row.last} |`);
+  const deletions = await d1Read(target, id, `SELECT kind, ${actor('deleted_by')} AS actor, CASE WHEN purged_at IS NULL THEN 'pending' ELSE 'purged' END AS state,
+    COUNT(*) AS n, MIN(deleted_at) AS first, MAX(deleted_at) AS last FROM admin_deletions GROUP BY 1, 2, 3 ORDER BY n DESC LIMIT 40`);
+  out('');
+  out('Admin deletions (read-only, kept):');
+  out('');
+  out('| Kind | Deleted by | State | Rows | First | Last |');
+  out('| --- | --- | --- | --- | --- | --- |');
+  for (const row of deletions) out(`| ${row.kind} | ${row.actor} | ${row.state} | ${row.n} | ${row.first} | ${row.last} |`);
+}
+
 /** Read-only: the env's KV namespaces (by title) and Durable Object namespaces, with what they hold. */
 async function listOtherState(target: Cloudflare, env: EmptyEnv, out: (line: string) => void) {
   const namespaces = await target.list<Item>(target.account + '/storage/kv/namespaces', {per_page: 100});
   for (const namespace of namespaces.filter(row => String(row.title).split(/[-_ ]/).includes(env))) {
     const keys = await target.list<Item>(target.account + '/storage/kv/namespaces/' + segment(String(namespace.id)) + '/keys',
       {limit: 1000}, undefined, true).then(rows => String(rows.length)).catch(() => 'unreadable');
-    out(`| KV ${namespace.title} | ${keys} keys | listed, not emptied |`);
+    const kind = String(namespace.title).replace(new RegExp(`^al-ummah-now-${env}-`), '');
+    out(`| KV ${namespace.title} | ${keys} keys | ${KV_CLASSES[kind] ?? 'unclassified: not emptied'} |`);
   }
   const objects = await target.list<Item>(target.account + '/workers/durable_objects/namespaces', {per_page: 100}).catch(() => []);
   for (const namespace of objects.filter(row => String(row.script ?? '').endsWith('-' + env))) {
@@ -238,7 +307,7 @@ export async function emptyEnv(target: Cloudflare, s3: S3, env: string, apply: b
     out(`| R2 ${bucket} | ${before.objects} objects, ${gb(before.bytes)} | ${result.deleted} deleted` +
       (result.failed ? `, ${result.failed} failed` : '') + (result.done ? ', empty' : ', NOT empty: run again') + ' |');
   }
-  for (const {name, tables} of plan.databases) {
+  for (const {name, tables, metaReset} of plan.databases) {
     const id = await databaseId(target, name);
     if (!id) {
       out(`| D1 ${name} | missing | nothing to do |`);
@@ -250,14 +319,21 @@ export async function emptyEnv(target: Cloudflare, s3: S3, env: string, apply: b
     const kept = Object.keys(counts).filter(table => !tables.includes(table));
     const rows = emptied.reduce((sum, table) => sum + counts[table], 0);
     const keeps = `; keeps ${list(kept)}`;
-    if (!apply || rows === 0) {
-      out(`| D1 ${name} | ${rows} rows to delete: ${list(emptied)}${keeps} | ${rows ? 'delete those rows, keep every other table, the schema and migrations' : 'already empty'} |`);
+    const meta = 'search_meta' in counts && metaReset.length ? await metaState(target, id, metaReset) : [];
+    const resets = meta.length ? `; search_meta index state ${meta.join(', ')}` : '';
+    if (!apply || (rows === 0 && !meta.length)) {
+      out(`| D1 ${name} | ${rows} rows to delete: ${list(emptied)}${resets}${keeps} | ${rows || meta.length ? 'delete those rows' + (meta.length ? ' and reset that index state' : '') + ', keep every other table, the schema and migrations' : 'already empty'} |`);
       continue;
     }
-    const done = await emptyTables(target, id, emptied);
+    const done = await emptyTables(target, id, emptied) && await resetMeta(target, id, metaReset);
     if (!done) unfinished++;
-    out(`| D1 ${name} | ${rows} rows: ${list(emptied)}${keeps} | ${done ? 'those rows deleted' : 'NOT empty: run again'} |`);
+    out(`| D1 ${name} | ${rows} rows: ${list(emptied)}${resets}${keeps} | ${done ? 'those rows deleted' + (meta.length ? ', index state reset' : '') : 'NOT empty: run again'} |`);
   }
+  const searchId = await databaseId(target, 'al-ummah-now-search-' + plan.env);
+  if (searchId) await adminActivity(target, searchId, out).catch(error => out(`Admin activity unreadable: ${error instanceof Error ? error.message : 'unknown'}`));
+  out('');
+  out('| Name | Holds | Class |');
+  out('| --- | --- | --- |');
   await listOtherState(target, plan.env, out).catch(error => out(`| KV and Durable Objects | unreadable: ${error instanceof Error ? error.message : 'unknown'} | - |`));
   out('');
   out('Left alone:');
