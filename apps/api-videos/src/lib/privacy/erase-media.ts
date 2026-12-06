@@ -36,7 +36,7 @@ import { imagePathOf, isUploadRow } from '../csam/imageOwners';
 import { logger } from '../logger';
 import { deleteImageFile, imageStorageConfigured, listImageFolder } from '../media/imageFiles';
 import { bunnyRef } from '../media/providers/bunny';
-import { forgetVideoMedia, purgeCdnOrThrow, purgeVideoCdn } from '../media/r2-delivery';
+import { CdnPurgeFailed, forgetVideoMedia, purgeCdnOrThrow, purgeVideoCdn } from '../media/r2-delivery';
 import { PLAYLIST_ADD_PREFIX } from '../playlistUploadAdds';
 import Queue from '../queue';
 import { isOwnershipComplete } from '../search/ownership';
@@ -109,6 +109,14 @@ const FINISH_CALLS = 60;
 const OTHER_DELIVERY_SECONDS = 600;
 /** Between tries of what failed or must wait: 5 min, 15 min, 1 h, 3 h, 8 h, 12 h. */
 export const RETRY_DELAYS = [300, 900, 3600, 10_800, 28_800, 43_200];
+/**
+ * A round whose only failures were the zone's cache purge rate limit (429): tried again after a minute or two (spread, so
+ * jobs that hit the limit together do not come back together), without using up one of its tries. A burst of erasures
+ * (a run-account sweep, a Retry all failed) can spend the zone's purge budget for minutes; at most this many such rounds.
+ */
+export const RATE_LIMITED_ROUNDS = 60;
+export const RATE_LIMITED_DELAY = 60;
+const RATE_LIMITED_SPREAD = 60;
 /** The last look, for what an encode or upload under way wrote after the first. */
 export const SWEEP_DELAY = 6 * 3600;
 
@@ -849,12 +857,20 @@ async function finishVideo(s: Step, item: Extract<MediaItem, { t: 'video' }>, do
 		problem = error ?? new Error('not finished');
 	}
 	// Public renditions are served with no Worker: the CDN is told even when R2 holds nothing any more
-	await purgeVideoCdn(env as never, id, { strict: true });
-	if (env.MEDIA && env.MEDIA_PUBLIC_HOST) {
-		const purged = await purgeCdnOrThrow(env as never, { prefixes: [`${env.MEDIA_PUBLIC_HOST}/${r2ThumbnailPrefix(id)}`] });
-		if (purged === 'not_configured') noteCache(counts, 'cloudflare');
+	let purgeProblem: unknown;
+	try {
+		await purgeVideoCdn(env as never, id, { strict: true });
+		if (env.MEDIA && env.MEDIA_PUBLIC_HOST) {
+			const purged = await purgeCdnOrThrow(env as never, { prefixes: [`${env.MEDIA_PUBLIC_HOST}/${r2ThumbnailPrefix(id)}`] });
+			if (purged === 'not_configured') noteCache(counts, 'cloudflare');
+		}
+	} catch (error) {
+		purgeProblem = error ?? new Error('the cache purge failed');
 	}
+	// Both said: a purge put off by the rate limit must not hide what failed in storage (that one uses a try)
+	if (problem && purgeProblem) throw new Error(`${problem instanceof Error ? problem.message : String(problem)}; ${purgeProblem instanceof Error ? purgeProblem.message : String(purgeProblem)}`);
 	if (problem) throw problem;
+	if (purgeProblem) throw purgeProblem;
 }
 
 /** Sessions one query reads. */
@@ -938,11 +954,13 @@ interface JobParams {
 	unfinished?: MediaItem[];
 	/** The job has run: its list takes no more (Outbox) */
 	started?: true;
-	/** Waiting or failed, with why, until the current round is over */
-	left?: Array<{ item: MediaItem; why: string }>;
+	/** Waiting or failed, with why, until the current round is over; `limited`: only the cache purge rate limit stopped it */
+	left?: Array<{ item: MediaItem; why: string; limited?: true }>;
 	/** Done in the first round: looked at once more */
 	again?: MediaItem[];
 	tries?: number;
+	/** Rounds put off by the cache purge rate limit (RATE_LIMITED_ROUNDS) */
+	limitedRounds?: number;
 	swept?: boolean;
 	counts?: EraseMediaCounts;
 }
@@ -970,6 +988,7 @@ export async function runEraseMedia(rawEnv: unknown, job: AdminJob): Promise<Job
 	const calls = new Calls();
 	const step: Step = { env, db: dbOf(env)!, jobId: job.id, token, delay: Number(p.delay) || 0, counts: tally, calls, unfinished: [] };
 	const more: MediaItem[] = [];
+	let limitedStep = false;
 	while (next < items.length && (next === 0 || calls.has(FINISH_CALLS))) {
 		// Its own copy: what it has done so far goes back into the list with it
 		const item = structuredClone(items[next++]);
@@ -982,14 +1001,17 @@ export async function runEraseMedia(rawEnv: unknown, job: AdminJob): Promise<Job
 			} else left.push({ item, why: outcome === 'record' ? 'its record still exists' : 'a takedown case is open' });
 		} catch (error) {
 			const why = error instanceof Error ? error.message : String(error);
+			const limited = error instanceof CdnPurgeFailed && error.rateLimited;
+			if (limited) limitedStep = true;
 			logger.warn('[EraseMedia] Item not erased yet', { jobId: job.id, item: nameOf(item), error: why });
-			left.push({ item, why: why.slice(0, 300) });
+			left.push({ item, why: why.slice(0, 300), ...(limited ? { limited: true as const } : {}) });
 		}
 	}
 	// What a part was deleting when it failed: an item of its own, so nothing else has to find it again
 	const listed = new Set(left.filter((l) => l.item.t === 'files').map((l) => JSON.stringify(l.item)));
 	for (const files of step.unfinished) {
-		if (!listed.has(JSON.stringify(files))) left.push({ item: files, why: 'a try stopped while deleting them' });
+		// Stopped by the rate limit too when that is what this step ran into
+		if (!listed.has(JSON.stringify(files))) left.push({ item: files, why: 'a try stopped while deleting them', ...(limitedStep ? { limited: true as const } : {}) });
 		listed.add(JSON.stringify(files));
 	}
 	if (p.swept) counts.files += tally.files;
@@ -1000,6 +1022,12 @@ export async function runEraseMedia(rawEnv: unknown, job: AdminJob): Promise<Job
 	// The round is over
 	const tries = p.tries ?? 0;
 	const retries = p.run ? RUN_ACCOUNT_RETRIES : RETRY_DELAYS;
+	// Only the purge rate limit stood in the way: not a failure of the item, so not one of its tries
+	const limitedRounds = p.limitedRounds ?? 0;
+	const onlyLimited = left.some((l) => l.limited) && left.every((l) => l.limited || l.why === 'its record still exists');
+	if (onlyLimited && limitedRounds < RATE_LIMITED_ROUNDS) {
+		return { done: false, params: { ...p, unfinished: undefined, started: true, items: [...left.map((l) => l.item), ...waits], left: [], waits: [], again, counts, limitedRounds: limitedRounds + 1 } as Record<string, unknown>, result, delaySeconds: RATE_LIMITED_DELAY + Math.floor(Math.random() * RATE_LIMITED_SPREAD), note: `the cache purge rate limit: tried again shortly (${left.length} item(s))` };
+	}
 	if (left.length && tries < retries.length) {
 		return { done: false, params: { ...p, unfinished: undefined, started: true, items: [...left.map((l) => l.item), ...waits], left: [], waits: [], again, counts, tries: tries + 1 } as Record<string, unknown>, result, delaySeconds: retries[tries], note: left.map((l) => `${nameOf(l.item)}: ${l.why}`).join('; ').slice(0, 1000) };
 	}

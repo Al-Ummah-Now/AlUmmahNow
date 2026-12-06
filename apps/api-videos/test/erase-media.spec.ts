@@ -13,7 +13,7 @@ import { privacyRouter } from '../src/routers/privacy.router';
 import { ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
 import { recordDeletion } from '../src/lib/admin/deletions';
 import { createJob, getJob } from '../src/lib/admin/jobs';
-import { ERASE_DELAY, ERASE_MEDIA_JOB, RETRY_DELAYS, RUN_ACCOUNT_DELAY, SWEEP_DELAY, eraseMediaHooks, onEraseMediaFailed, runEraseMedia } from '../src/lib/privacy/erase-media';
+import { ERASE_DELAY, ERASE_MEDIA_JOB, RATE_LIMITED_DELAY, RATE_LIMITED_ROUNDS, RETRY_DELAYS, RUN_ACCOUNT_DELAY, SWEEP_DELAY, eraseMediaHooks, onEraseMediaFailed, runEraseMedia } from '../src/lib/privacy/erase-media';
 import { ownershipCompleteKey } from '@al-ummah/shared-types';
 import { runOwnershipPass } from '../src/lib/search/ownership';
 import { endParts, erasedRecord, erasedTargets, holdTargets, takePart, uploadersUnderTakedown, writeTarget } from '../src/lib/privacy/erase-targets';
@@ -1414,6 +1414,46 @@ describe('the day before anything is deleted', () => {
 		env.SEARCH_DB.db.prepare("UPDATE admin_jobs SET params = json_set(params, '$.run', json('true')) WHERE id = ?").run(id);
 		for (const delay of [5, 5, 10, 15, 20, 30]) assert.equal((await step(env, id)).delaySeconds, delay);
 		await assert.rejects(step(env, id), /Not erased/);
+	});
+
+	it('the cache purge rate limit (429) puts a round off without using a try, also after its tries ran out', async () => {
+		const env = await setup();
+		env.videos.store.clear();
+		Object.assign(out, { failCdn: true, cdnStatus: 429 });
+		const id = await start(env, [video('v-mine'), video('v-member')]);
+		env.SEARCH_DB.db.prepare("UPDATE admin_jobs SET params = json_set(params, '$.run', json('true'), '$.tries', 6) WHERE id = ?").run(id);
+		for (let i = 0; i < 3; i++) {
+			const outcome = await step(env, id);
+			assert.equal(outcome.done, false);
+			assert.ok(outcome.delaySeconds >= RATE_LIMITED_DELAY && outcome.delaySeconds < RATE_LIMITED_DELAY * 2, `${outcome.delaySeconds}`);
+			assert.match(outcome.note, /cache purge rate limit/);
+			assert.deepEqual([outcome.params.tries, outcome.params.limitedRounds], [6, i + 1]);
+		}
+		for (const v of ['v-mine', 'v-member']) assert.equal(out.bunny.has(v), false, 'what is stored does not wait for the CDN');
+		out.failCdn = false;
+		for (let last: Json = { done: false }; !last.done; ) last = await step(env, id);
+		for (const v of ['v-mine', 'v-member']) {
+			assert.deepEqual(left(env, v), []);
+			assert.ok(out.purged.includes(`media.test/pub/${v}/`), v);
+		}
+	});
+
+	it('the rate limit is waited out at most RATE_LIMITED_ROUNDS times; a failure beside it uses a try', async () => {
+		const env = await setup();
+		env.videos.store.clear();
+		Object.assign(out, { failCdn: true, cdnStatus: 429 });
+		const id = await start(env, [video('v-mine')]);
+		env.SEARCH_DB.db.prepare("UPDATE admin_jobs SET params = json_set(params, '$.limitedRounds', ?) WHERE id = ?").run(RATE_LIMITED_ROUNDS, id);
+		const outcome = await step(env, id);
+		assert.deepEqual([outcome.delaySeconds, outcome.params.tries], [RETRY_DELAYS[0], 1]);
+
+		const mixed = await setup();
+		mixed.videos.store.clear();
+		Object.assign(out, { failCdn: true, cdnStatus: 429, failBunny: true });
+		const other = await start(mixed, [video('v-mine')]);
+		const both = await step(mixed, other);
+		assert.deepEqual([both.delaySeconds, both.params.tries, both.params.limitedRounds], [RETRY_DELAYS[0], 1, undefined]);
+		Object.assign(out, { failCdn: false, failBunny: false });
 	});
 
 	it('a thumbnail folder that cannot be listed keeps the item, not the rest of the video', async () => {
