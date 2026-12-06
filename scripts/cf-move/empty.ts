@@ -8,6 +8,7 @@
 //   - Never: CSAM evidence, reports (moderation preservation), backups, sourcemaps, the analytics lake, diagnostics,
 //     global settings, theme packages, the CMS bucket, the Auth D1 (the rotated clients and the seeded accounts).
 //   - Objects and rows only. Buckets, databases, bindings, CORS, lifecycle rules and migrations stay as they are.
+//     In D1 only the listed tables of old users' rows are emptied: the search database also holds the app's config.
 //   - The target account of the env's id map only, never its source account.
 //   - Dry run unless confirmed: it lists names and counts only (in the log and the job summary).
 //   - Idempotent: each pass lists what is left and deletes it, so a run that stops partway is simply run again.
@@ -39,10 +40,17 @@ export const EMPTY_BUCKETS: Record<EmptyEnv, readonly string[]> = {
   ],
 };
 
-/** D1 databases whose rows are emptied (migrations kept): the search index and notifications of the old users. */
-export const EMPTY_D1: Record<EmptyEnv, readonly string[]> = {
-  stage: ['al-ummah-now-search-stage', 'al-ummah-now-notifications-stage'],
-  qa: ['al-ummah-now-search-qa', 'al-ummah-now-notifications-qa'],
+/**
+ * D1 tables whose rows are emptied, per database: the old users' rows only. The search database is also the app's
+ * config store (tiers, categories, feature switches, rails, support rules, some rows written by migrations), so a
+ * database is never emptied whole: every other table keeps its rows, and the summary lists the ones that hold some.
+ */
+const SEARCH_TABLES = ['content_ownership', 'channel_access', 'creator_tier_assignments'];
+const NOTIFICATION_TABLES = ['channel_subscriptions', 'channel_subscribers', 'channel_subscriber_counts',
+  'channel_subscription_imports', 'channel_subscription_import_state', 'analytics_daily', 'analytics_dedupe'];
+export const EMPTY_D1: Record<EmptyEnv, readonly {name: string; tables: readonly string[]}[]> = {
+  stage: [{name: 'al-ummah-now-search-stage', tables: SEARCH_TABLES}, {name: 'al-ummah-now-notifications-stage', tables: NOTIFICATION_TABLES}],
+  qa: [{name: 'al-ummah-now-search-qa', tables: SEARCH_TABLES}, {name: 'al-ummah-now-notifications-qa', tables: NOTIFICATION_TABLES}],
 };
 
 /** Shown in every summary, so what was left alone is on record with the reason. */
@@ -56,6 +64,7 @@ export const KEPT: readonly {name: string; reason: string}[] = [
   {name: 'global-settings-<env>, theme-packages-<env>, al-ummah-now-cms-<env>', reason: 'site settings and content, not user data'},
   {name: 'al-ummah-now-d1-<env> (Auth D1)', reason: 'fresh: the rotated OAuth clients and the seeded accounts'},
   {name: 'al-ummah-now-costs-<env>, al-ummah-now-status-<env> (D1)', reason: 'operations, not user data'},
+  {name: 'every other table of the search and notifications D1', reason: 'config (tiers, categories, switches, rails), admin jobs and comments, lake bookkeeping'},
   {name: 'KV namespaces', reason: 'token revocations, Turnstile passes, app config, upload sessions: listed, not emptied'},
   {name: 'Durable Objects', reason: 'state lives inside each object, keyed by old ids the new data never addresses: listed, not emptied'},
 ];
@@ -67,12 +76,17 @@ const NEVER = /csam|evidence|report|backup|sourcemap|analytics-lake|diagnostic|g
 export function emptyPlan(env: string) {
   if (env !== 'stage' && env !== 'qa') throw new Error('empty runs on stage or qa only');
   const buckets = [...EMPTY_BUCKETS[env]];
-  const databases = [...EMPTY_D1[env]];
-  for (const name of [...buckets, ...databases]) {
+  const databases = EMPTY_D1[env].map(database => ({name: database.name, tables: [...database.tables]}));
+  for (const name of [...buckets, ...databases.map(database => database.name)]) {
     if (!name.endsWith('-' + env)) throw new Error(`${name} is not a ${env} name`);
     if (NEVER.test(name)) throw new Error(`${name} is never emptied`);
   }
-  if (new Set(buckets).size !== buckets.length || new Set(databases).size !== databases.length) throw new Error('duplicate name');
+  for (const table of databases.flatMap(database => database.tables)) {
+    if (/^(sqlite_|_cf_|d1_migrations$)/.test(table) || /setting|config|tier(s|_settings)$|switch|categor|rail|support|admin|lake/.test(table)) {
+      throw new Error(`${table} is never emptied`);
+    }
+  }
+  if (new Set(buckets).size !== buckets.length || new Set(databases.map(database => database.name)).size !== databases.length) throw new Error('duplicate name');
   return {env: env as EmptyEnv, buckets, databases};
 }
 
@@ -161,14 +175,15 @@ async function tableCounts(target: Cloudflare, id: string) {
   return counts;
 }
 
-/** Deletes the rows of every data table, a table at a time; repeats while a foreign key holds some back. */
-async function emptyDatabase(target: Cloudflare, id: string) {
+/** Deletes the rows of the allowlisted tables, a table at a time; repeats while a foreign key holds some back. */
+async function emptyTables(target: Cloudflare, id: string, tables: string[]) {
+  const left = async () => Object.entries(await tableCounts(target, id)).filter(([table, n]) => tables.includes(table) && n > 0);
   for (let pass = 0; pass < 5; pass++) {
-    const left = Object.entries(await tableCounts(target, id)).filter(([, n]) => n > 0);
-    if (!left.length) return true;
-    for (const [table] of left) await d1Query(target, id, `DELETE FROM ${quote(table)}`).catch(() => undefined);
+    const rows = await left();
+    if (!rows.length) return true;
+    for (const [table] of rows) await d1Query(target, id, `DELETE FROM ${quote(table)}`).catch(() => undefined);
   }
-  return Object.values(await tableCounts(target, id)).every(n => n === 0);
+  return (await left()).length === 0;
 }
 
 const gb = (bytes: number) => (bytes / 1e9).toFixed(2) + ' GB';
@@ -223,22 +238,25 @@ export async function emptyEnv(target: Cloudflare, s3: S3, env: string, apply: b
     out(`| R2 ${bucket} | ${before.objects} objects, ${gb(before.bytes)} | ${result.deleted} deleted` +
       (result.failed ? `, ${result.failed} failed` : '') + (result.done ? ', empty' : ', NOT empty: run again') + ' |');
   }
-  for (const name of plan.databases) {
+  for (const {name, tables} of plan.databases) {
     const id = await databaseId(target, name);
     if (!id) {
       out(`| D1 ${name} | missing | nothing to do |`);
       continue;
     }
     const counts = await tableCounts(target, id);
-    const rows = Object.values(counts).reduce((sum, n) => sum + n, 0);
-    const held = Object.entries(counts).filter(([, n]) => n > 0).map(([table, n]) => `${table} ${n}`).join(', ') || 'no rows';
+    const list = (names: string[]) => names.filter(table => counts[table] > 0).map(table => `${table} ${counts[table]}`).join(', ') || 'no rows';
+    const emptied = tables.filter(table => table in counts);
+    const kept = Object.keys(counts).filter(table => !tables.includes(table));
+    const rows = emptied.reduce((sum, table) => sum + counts[table], 0);
+    const keeps = `; keeps ${list(kept)}`;
     if (!apply || rows === 0) {
-      out(`| D1 ${name} | ${rows} rows: ${held} | ${rows ? 'delete the rows, keep tables and migrations' : 'already empty'} |`);
+      out(`| D1 ${name} | ${rows} rows to delete: ${list(emptied)}${keeps} | ${rows ? 'delete those rows, keep every other table, the schema and migrations' : 'already empty'} |`);
       continue;
     }
-    const done = await emptyDatabase(target, id);
+    const done = await emptyTables(target, id, emptied);
     if (!done) unfinished++;
-    out(`| D1 ${name} | ${rows} rows: ${held} | ${done ? 'rows deleted' : 'NOT empty: run again'} |`);
+    out(`| D1 ${name} | ${rows} rows: ${list(emptied)}${keeps} | ${done ? 'those rows deleted' : 'NOT empty: run again'} |`);
   }
   await listOtherState(target, plan.env, out).catch(error => out(`| KV and Durable Objects | unreadable: ${error instanceof Error ? error.message : 'unknown'} | - |`));
   out('');

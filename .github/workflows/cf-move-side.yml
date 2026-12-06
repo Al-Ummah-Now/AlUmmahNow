@@ -15,7 +15,8 @@ name: Cloudflare account move - side job
 #          several runners at once, each taking one shard of the keys. It copies keys the target lacks and never
 #          overwrites, so it is safe after go-live, next to Super Slurper, and to repeat.
 #   empty  stage or QA only (scripts/cf-move/empty.ts): empties the objects of an allowlist of the env's user-data
-#          buckets and the rows of its search and notifications databases, so the env starts fresh for seed-qa.yml.
+#          buckets and the rows of an allowlist of D1 tables (old users' rows; config tables keep theirs), so the env
+#          starts fresh for seed-qa.yml.
 #          Buckets, databases, bindings and lifecycle rules stay. Evidence, reports, backups, sourcemaps and the
 #          analytics lake are never touched. A dry run (names and counts in the job summary) unless confirmed with
 #          "APPLY empty <env>". Runs queue one after another per env, and a run that stops partway is run again.
