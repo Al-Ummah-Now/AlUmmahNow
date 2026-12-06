@@ -46,8 +46,9 @@ export interface CaptionBudgetBacklog {
 
 /** The next reset as UTC and US Eastern wall time ("00:00 UTC (7:00 PM ET)"). */
 export function describeReset(resetMs: number): string {
-  const et = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).format(resetMs);
-  return `00:00 UTC (${et} ET)`;
+  // locale-format: machine (time-zone maths: the reset's hour in US Eastern, 19 or 20; the text is built below)
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(resetMs));
+  return `00:00 UTC (${hour % 12 || 12}:00 ${hour < 12 ? 'AM' : 'PM'} ET)`;
 }
 
 export async function countCaptionBudgetBacklog(db: D1Database, now: number): Promise<CaptionBudgetBacklog> {
