@@ -150,6 +150,8 @@ interface VideoRecord {
   tags?: string[];
   language?: string;
   duration?: number;
+  /** As the list serves it (signed when the CDN needs it) */
+  thumbnailUrl?: string;
   scheduledPublishStatus?: string;
   scheduledPublishDate?: string;
   likes?: Array<{ channelId?: string; userId?: string }>;
@@ -418,6 +420,25 @@ async function getUploadStatus(session: SessionTokens, video: { id: string; chan
   return res.data.result?.status || 'unknown';
 }
 
+/**
+ * A ready seed video whose served thumbnail is gone (404/410): its media was deleted behind the
+ * record's back, so the record still says ready (2026-12-06: a stale deployment's test-library
+ * purge deleted the stage seed's Bunny copies; the list kept serving their 404 thumbnails and the
+ * release's thumbnail check failed). Undefined when it cannot tell (no URL, network error, other
+ * status): never replace on a guess.
+ */
+async function servedMediaGone(video: VideoRecord): Promise<string | undefined> {
+  const url = video.thumbnailUrl;
+  if (!url || !/^https:\/\//.test(url)) return undefined;
+  try {
+    const res = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(15_000) });
+    await res.body?.cancel().catch(() => undefined);
+    return res.status === 404 || res.status === 410 ? `served thumbnail answers HTTP ${res.status}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function uploadVideo(session: SessionTokens, channelId: string, def: SeedVideo): Promise<VideoRecord> {
   const filePath = generateVideo(def, MEDIA_DIR);
   const fileSize = fs.statSync(filePath).size;
@@ -489,7 +510,8 @@ async function ensureVideos(session: SessionTokens, channelId: string, defs: See
     if (video) {
       const age = Date.now() - new Date(video.dateCreated || 0).getTime();
       const status = await getUploadStatus(session, video);
-      const stale = status === 'failed' || status === 'deleted' || (status === 'uploading' && age > STALE_UPLOAD_MS);
+      const gone = status === 'ready' ? await servedMediaGone(video) : undefined;
+      const stale = status === 'failed' || status === 'deleted' || (status === 'uploading' && age > STALE_UPLOAD_MS) || !!gone;
       if (!stale) {
         record('video', def.title, 'exists', `id=${video.id} status=${status}`);
         seeded.push({ def, video, channelId, fresh: false });
@@ -497,10 +519,10 @@ async function ensureVideos(session: SessionTokens, channelId: string, defs: See
         continue;
       }
       if (MODE === 'check') {
-        record('video', def.title, 'missing', `stale upload id=${video.id} status=${status}`);
+        record('video', def.title, 'missing', `stale upload id=${video.id} status=${status}${gone ? ` (${gone})` : ''}`);
         continue;
       }
-      log.warn('Replacing stale seed upload', { title: def.title, videoId: video.id, status });
+      log.warn('Replacing stale seed upload', { title: def.title, videoId: video.id, status, ...(gone ? { gone } : {}) });
       await api.request(`/api/videos/${video.id}/permanent`, { method: 'DELETE', token: session.accessToken, channelId });
     } else if (MODE === 'check') {
       record('video', def.title, 'missing');
