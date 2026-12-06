@@ -77,13 +77,19 @@ function fakeTarget(buckets: string[], tables: Record<string, number>, writes: s
 test('the allowlists hold -<env> user-data names only, never a kept kind, and refuse any other env', () => {
   for (const env of ['stage', 'qa'] as const) {
     const plan = emptyPlan(env);
-    for (const name of [...plan.buckets, ...plan.databases]) {
+    for (const name of [...plan.buckets, ...plan.databases.map(database => database.name)]) {
       assert.ok(name.endsWith('-' + env), name);
       assert.doesNotMatch(name, /csam|evidence|report|backup|sourcemap|analytics-lake|diagnostic|global-settings|theme|cms|-d1-/, name);
     }
   }
   assert.deepEqual(EMPTY_BUCKETS.qa, EMPTY_BUCKETS.stage.map(name => name.replace(/-stage$/, '-qa')), 'QA mirrors stage');
-  assert.deepEqual(EMPTY_D1.qa, EMPTY_D1.stage.map(name => name.replace(/-stage$/, '-qa')));
+  assert.deepEqual(EMPTY_D1.qa, EMPTY_D1.stage.map(database => ({...database, name: database.name.replace(/-stage$/, '-qa')})));
+  const tables = EMPTY_D1.stage.flatMap(database => database.tables);
+  assert.ok(tables.includes('content_ownership'), 'the D1 copy of the handles is emptied');
+  for (const config of ['creator_tiers', 'creator_tier_settings', 'video_categories', 'feature_switches', 'discovery_rails', 'qaf_settings',
+    'support_country_rules', 'search_meta', 'admin_jobs', 'admin_comments', 'lake_days', 'd1_migrations']) {
+    assert.ok(!tables.includes(config), config + ' is config or history: never emptied');
+  }
   assert.ok(EMPTY_BUCKETS.stage.includes('channel-tabs-stage'), 'the handle index is emptied');
   for (const env of ['prod', 'production', '', 'stage ', 'dev']) assert.throws(() => emptyPlan(env), /stage or qa only/);
 });
@@ -131,23 +137,23 @@ test('a dry run counts and deletes nothing; a confirmed run empties the allowlis
   const dryS3 = fakeS3(buckets());
   const dryWrites: string[] = [];
   let drySummary = '';
-  await emptyEnv(fakeTarget(names, {search_index: 7}, dryWrites), dryS3, 'stage', false, {root, log: () => {}, summary: text => void (drySummary = text)});
+  await emptyEnv(fakeTarget(names, {content_ownership: 7, creator_tiers: 3}, dryWrites), dryS3, 'stage', false, {root, log: () => {}, summary: text => void (drySummary = text)});
   assert.deepEqual(dryS3.deleted, []);
   assert.deepEqual(dryWrites, []);
   assert.match(drySummary, /\| R2 channel-tabs-stage \| 3 objects, 0\.00 GB \| empty the objects, keep the bucket \|/);
   assert.match(drySummary, /\| R2 videos-stage \| missing \| nothing to do \|/);
-  assert.match(drySummary, /\| D1 al-ummah-now-search-stage \| 7 rows: search_index 7 \| delete the rows/);
+  assert.match(drySummary, /\| D1 al-ummah-now-search-stage \| 7 rows to delete: content_ownership 7; keeps creator_tiers 3 \| delete those rows/);
   assert.match(drySummary, /al-ummah-now-csam-evidence-stage: CSAM evidence/);
   assert.doesNotMatch(drySummary, new RegExp(TARGET), 'no account id in the summary');
 
   const s3 = fakeS3(buckets());
   const writes: string[] = [];
   let summary = '';
-  await emptyEnv(fakeTarget(names, {search_index: 7}, writes), s3, 'stage', true, {root, log: () => {}, summary: text => void (summary = text)});
+  await emptyEnv(fakeTarget(names, {content_ownership: 7, creator_tiers: 3}, writes), s3, 'stage', true, {root, log: () => {}, summary: text => void (summary = text)});
   assert.deepEqual(s3.deleted.sort(), ['channel-tabs-stage/handles/a', 'channel-tabs-stage/handles/b', 'channel-tabs-stage/handles/c']);
-  assert.deepEqual(writes, ['DELETE FROM "search_index"']);
+  assert.deepEqual(writes, ['DELETE FROM "content_ownership"'], 'config tables keep their rows');
   assert.match(summary, /\| R2 channel-tabs-stage \| 3 objects, 0\.00 GB \| 3 deleted, empty \|/);
-  assert.match(summary, /\| D1 al-ummah-now-search-stage \| 7 rows: search_index 7 \| rows deleted \|/);
+  assert.match(summary, /\| D1 al-ummah-now-search-stage \| 7 rows: content_ownership 7; keeps creator_tiers 3 \| those rows deleted \|/);
 
   await assert.rejects(emptyEnv(fakeTarget(names, {}, []), fakeS3(buckets()), 'prod', true, {root, log: () => {}, summary: () => {}}), /stage or qa only/);
 });
