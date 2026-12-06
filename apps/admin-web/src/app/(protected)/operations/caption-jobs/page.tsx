@@ -1,0 +1,77 @@
+import { PriorityTabs } from '@/components/PriorityTabs';
+import { formatNumber } from '@/i18n/translate';
+import { ADMIN_CAPTION_JOB_FILTERS, type AdminCaptionJobFilter } from '@al-ummah/shared-types';
+import { getContentPermissions } from '@/lib/api/content';
+import { listCaptionJobs, type CaptionJobsView } from '@/lib/api/caption-jobs';
+import type { AdminContentPermission } from '@/lib/api/content-types';
+import { getI18n } from '@/i18n/server';
+import { requireTab } from '@/lib/area-access';
+import { ErrorAlert } from '@/components/ui';
+import { EmptyState, PageHeader } from '@/components/content/parts';
+import { pickParams, type SearchParams } from '@/components/content/query';
+import { logger } from '@/lib/logger';
+import { CaptionJobsSummary, CaptionJobsTable, CaptionJobsPager } from '@/components/content/caption-jobs';
+
+export const dynamic = 'force-dynamic';
+
+/** Which tab shows a count: the ones that ask for an admin (and Active, the page's own view). */
+const COUNTED: Partial<Record<AdminCaptionJobFilter, (counts: CaptionJobsView['counts']) => number>> = {
+  active: (c) => (c.queued ?? 0) + (c.waiting_budget ?? 0) + (c.extracting ?? 0) + (c.transcribing ?? 0) + (c.translating ?? 0) + (c.postprocessing ?? 0),
+  waiting_budget: (c) => c.waiting_budget ?? 0,
+  failed: (c) => c.failed ?? 0,
+};
+
+/**
+ * Captions jobs (Operations): every transcription and translation job by state, newest first, a
+ * page of 50 at a time (keyset). The header shows today's caption spend against the day's share
+ * of the monthly budget, when the day resets (00:00 UTC) and how many jobs wait for it. Retry
+ * (failed), Cancel (active) and "Cancel duplicates" need creators:manage; admin-api audits them.
+ */
+export default async function CaptionJobsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  if (!(await requireTab('/operations', 'caption-jobs'))) return null;
+  const raw = await searchParams;
+  const params = pickParams(raw, { filter: [...ADMIN_CAPTION_JOB_FILTERS], cursor: 'text' });
+  const filter = (params.filter as AdminCaptionJobFilter | undefined) ?? 'active';
+  const cursor = params.cursor?.slice(0, 400);
+  const { t, locale } = await getI18n();
+
+  let view: CaptionJobsView | null = null;
+  let permissions: AdminContentPermission[] = [];
+  try {
+    [view, permissions] = await Promise.all([listCaptionJobs({ filter, cursor, limit: 50 }), getContentPermissions()]);
+  } catch (e) {
+    logger.error('[caption-jobs] Failed to load', { error: e instanceof Error ? e.message : String(e) });
+  }
+  const canManage = permissions.includes('creators:manage');
+
+  return (
+    <div>
+      <PageHeader locale={locale} title={t('captionJobs.title')} subtitle={t('captionJobs.subtitle')} t={t} inArea />
+      {view && <CaptionJobsSummary view={view} canManage={canManage} />}
+      <PriorityTabs
+        label={t('captionJobs.statusFilter')}
+        testId="caption-jobs-filters"
+        className="mb-6 border-b border-border"
+        rowClassName="gap-1"
+        tabClassName="inline-flex items-center gap-2 whitespace-nowrap px-3 py-2 -mb-px border-b-2 text-sm font-medium rounded-t focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        currentClassName="border-accent text-fg"
+        idleClassName="border-transparent text-fg-muted hover:text-fg hover:border-border"
+        tabs={ADMIN_CAPTION_JOB_FILTERS.map((f) => {
+          const count = view ? COUNTED[f]?.(view.counts) : undefined;
+          return {
+            id: f,
+            label: t(`captionJobs.filters.${f}`),
+            href: `/operations/caption-jobs?filter=${f}`,
+            current: f === filter,
+            extra: count ? <span className="tabular-nums" data-testid={`caption-jobs-count-${f}`}>{formatNumber(count, locale)}</span> : undefined,
+            extraKey: String(count ?? ''),
+          };
+        })}
+      />
+      {!view && <ErrorAlert testId="caption-jobs-error">{t('content.loadFailed')}</ErrorAlert>}
+      {view && view.jobs.length === 0 && <EmptyState>{t('captionJobs.empty')}</EmptyState>}
+      {view && view.jobs.length > 0 && <CaptionJobsTable jobs={view.jobs} resetsAt={view.resetsAt} canManage={canManage} />}
+      {view && <CaptionJobsPager filter={filter} cursor={cursor ?? null} nextCursor={view.nextCursor} />}
+    </div>
+  );
+}

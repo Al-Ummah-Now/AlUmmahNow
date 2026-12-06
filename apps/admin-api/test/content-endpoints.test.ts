@@ -1133,3 +1133,74 @@ describe('content endpoints: caption and translation settings', () => {
     ]);
   });
 });
+
+describe('captions jobs view', () => {
+  /** fakeDb plus today's caption spend rows (ai_usage_daily, ai_budget_daily). */
+  function withSpend(base: ReturnType<typeof fakeDb>, spend: { usd: number; reserved: number | null }) {
+    const prepare = (sql: string) => {
+      if (sql.includes('ai_usage_daily') || sql.includes('ai_budget_daily')) {
+        const stmt = {
+          bind: (..._args: unknown[]) => stmt,
+          async first() {
+            if (sql.includes('ai_usage_daily')) return { usd: spend.usd };
+            return spend.reserved === null ? null : { reserved: spend.reserved };
+          },
+        };
+        return stmt;
+      }
+      return (base.db as unknown as { prepare(sql: string): unknown }).prepare(sql);
+    };
+    return { prepare } as unknown as D1Database;
+  }
+  const page = { jobs: [{ id: 'job_1', status: 'waiting_budget' }], nextCursor: null, counts: { waiting_budget: 1 }, duplicates: 0, dailyCapUsd: 3.33, monthlyBudgetUsd: 100, resetsAt: '2026-12-06T00:00:00.000Z' };
+
+  it('every admin reads the jobs with today\'s spend (charged plus running) against the daily cap; the tab and cursor pass on', async () => {
+    const base = fakeDb();
+    const { fetcher, calls } = fakeVideos({ 'GET /captions/jobs': () => ({ body: { success: true, result: page } }) });
+    // 200,000 reserved neurons = $2.20; $1.50 charged so far
+    const call = appFor({ REPORTS_DB: withSpend(base, { usd: 1.5, reserved: 200_000 }), VIDEOS: fetcher });
+    const res = await call('/api/content/captions/jobs?filter=failed&limit=25&cursor=abc', { roles: 'moderator' });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { result: typeof page & { spentTodayUsd: number; chargedTodayUsd: number } };
+    assert.equal(body.result.dailyCapUsd, 3.33);
+    assert.ok(Math.abs(body.result.spentTodayUsd - 2.2) < 1e-9);
+    assert.equal(body.result.chargedTodayUsd, 1.5);
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(calls[0].search)), { filter: 'failed', limit: '25', cursor: 'abc' });
+
+    // No budget row yet today: the charged spend; the reports database unreadable: no spend, still the jobs
+    const none = appFor({ REPORTS_DB: withSpend(base, { usd: 0.4, reserved: null }), VIDEOS: fetcher });
+    assert.equal(((await (await none('/api/content/captions/jobs', { roles: 'admin' })).json()) as { result: { spentTodayUsd: number } }).result.spentTodayUsd, 0.4);
+    const broken = appFor({ REPORTS_DB: base.db, VIDEOS: fetcher });
+    const read = (await (await broken('/api/content/captions/jobs', { roles: 'admin' })).json()) as { result: { spentTodayUsd: number | null; jobs: unknown[] } };
+    assert.equal(read.result.spentTodayUsd, null);
+    assert.equal(read.result.jobs.length, 1);
+  });
+
+  it('Retry, Cancel and Cancel duplicates need creators:manage and are audited; a refusal drops the audit row', async () => {
+    const { db, log } = fakeDb();
+    const { fetcher, calls } = fakeVideos({
+      'POST /captions/jobs/job_1/cancel': () => ({ body: { success: true, result: { job: { id: 'job_1', status: 'cancelled' } } } }),
+      'POST /captions/jobs/job_2/retry': () => ({ status: 409, body: { success: false, code: 'job_not_failed', error: 'job_not_failed' } }),
+      'POST /captions/jobs/cancel-duplicates': () => ({ body: { success: true, result: { cancelled: 3, skipped: 0, remaining: 0, jobIds: ['a', 'b', 'c'] } } }),
+    });
+    const call = appFor({ REPORTS_DB: db, VIDEOS: fetcher });
+    for (const path of ['/api/content/captions/jobs/job_1/cancel', '/api/content/captions/jobs/job_1/retry', '/api/content/captions/jobs/cancel-duplicates']) {
+      assert.equal((await call(path, { method: 'POST', roles: 'moderator' })).status, 403, path);
+    }
+    assert.equal(calls.length, 0, 'a moderator action never reaches api-videos');
+
+    assert.equal((await call('/api/content/captions/jobs/job_1/cancel', { method: 'POST', roles: 'admin', user: 'admin-7' })).status, 200);
+    assert.equal(log.at(-1)!.key, 'content:caption-job:job_1');
+    assert.deepEqual(JSON.parse(log.at(-1)!.new_value), { action: 'cancel' });
+    assert.equal(calls.at(-1)!.actor, 'admin-7');
+
+    assert.equal((await call('/api/content/captions/jobs/job_2/retry', { method: 'POST', roles: 'admin' })).status, 409);
+    assert.equal(log.length, 1, 'the refused retry leaves no audit row');
+
+    const dup = await call('/api/content/captions/jobs/cancel-duplicates', { method: 'POST', roles: 'admin' });
+    assert.equal(((await dup.json()) as { result: { cancelled: number } }).result.cancelled, 3);
+    assert.equal(log.at(-1)!.key, 'content:caption-job:duplicates');
+
+    assert.equal((await call('/api/content/captions/jobs/bad%20id/cancel', { method: 'POST', roles: 'admin' })).status, 400);
+  });
+});

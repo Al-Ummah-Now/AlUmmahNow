@@ -64,6 +64,7 @@ import { loadQuranIndex } from '../quran/review-matcher';
 import { isBudgetSpent, reserveBudget, settleBudget } from '../moderation/budget';
 import { USD_PER_NEURON, neuronsFor } from '../moderation/pricing';
 import { recordUsage } from '../moderation/usage';
+import { reportJobCost } from './cost-report';
 import { ProviderError, type Usage } from '../review/provider';
 import { CAPTIONS_FEATURE, CAPTION_JOB_LAST_ATTEMPT, budgetWaitSeconds, jobRetryDelaySeconds, captionJobNeedsActionKey } from './job';
 import { takeModelSlot } from './model-pace';
@@ -520,6 +521,7 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
         spent += await recordUsage(env.REPORTS_DB, logger, { model: u.model, inputTokens: u.inputUnits, outputTokens: u.outputUnits, surface: 'caption-translate', feature: CAPTIONS_FEATURE }, now);
       }
       await settleBudget(env.REPORTS_DB, estimate, spent, now, CAPTIONS_FEATURE);
+      await reportJobCost(env, p.jobId, spent, logger);
     }
     const saveValidated = async () => {
       if (result.validatedTexts.size === 0) return;

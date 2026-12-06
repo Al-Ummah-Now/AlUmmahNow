@@ -117,6 +117,7 @@ function setup(videosStatus: (path: string) => number = () => 200) {
   const subtitles = new Bucket();
   subtitles.set(captionDraftKey('v1', 'ar'), JSON.stringify(source()));
   const calls: Array<{ path: string; body: Record<string, unknown> }> = [];
+  const costs: Array<{ path: string; body: Record<string, unknown> }> = [];
   const sent: Array<{ message: { type: number; payload: CaptionTranslatePayload }; options?: { delaySeconds?: number } }> = [];
   const env = {
     REPORTS_DB: {} as never,
@@ -125,7 +126,7 @@ function setup(videosStatus: (path: string) => number = () => 200) {
     VIDEOS: {
       fetch: async (url: RequestInfo, init?: RequestInit) => {
         const path = new URL(String(url)).pathname;
-        calls.push({ path, body: JSON.parse(String(init?.body)) });
+        (path.endsWith('/cost') ? costs : calls).push({ path, body: JSON.parse(String(init?.body)) });
         return new Response('{}', { status: videosStatus(path) });
       },
     },
@@ -133,7 +134,7 @@ function setup(videosStatus: (path: string) => number = () => 200) {
     INTERNAL_API_KEY: 'internal',
     ERRORS_INGEST_URL: 'https://admin.example/internal/errors',
   };
-  return { env, calls, sent, subtitles, media: env.REVIEW_MEDIA };
+  return { env, calls, costs, sent, subtitles, media: env.REVIEW_MEDIA };
 }
 
 const payload = (over: Partial<CaptionTranslatePayload> = {}): CaptionTranslatePayload => ({
@@ -201,6 +202,24 @@ describe('caption translate consumer', () => {
     expect(calls.at(-1)).toEqual({ path: `/internal/captions/jobs/${JOB}/finish`, body: { outcome: 'ready', minutesUsed: 0 } });
     expect(calls.map((c) => c.body.status).filter(Boolean)).toEqual(['translating', 'postprocessing']);
     expect(media.read(captionTranslateWorkKey(JOB))).toBeNull();
+  });
+
+  it('reports each batch\'s real spend to api-videos; a fixture costs nothing and sends nothing', async () => {
+    const paid = setup();
+    await drain(paid.env, paid.sent, scripted([good]));
+    expect(paid.costs.length).toBeGreaterThan(0);
+    for (const c of paid.costs) expect(c).toEqual({ path: `/internal/captions/jobs/${JOB}/cost`, body: { costUsd: expect.closeTo(0.00011, 10) } });
+    expect(paid.calls.at(-1)?.body).toMatchObject({ outcome: 'ready' });
+
+    const free = setup();
+    await drain(free.env, free.sent, new FixtureTranslator());
+    expect(free.costs).toEqual([]);
+  });
+
+  it('a lost cost report never stops the translation', async () => {
+    const { env, calls, sent } = setup((path) => (path.endsWith('/cost') ? 503 : 200));
+    await drain(env, sent, scripted([good]));
+    expect(calls.at(-1)?.body).toMatchObject({ outcome: 'ready' });
   });
 
   it('a failed check retries the model, then the fallback model', async () => {

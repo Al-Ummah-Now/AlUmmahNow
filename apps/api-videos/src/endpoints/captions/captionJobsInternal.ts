@@ -4,6 +4,8 @@
  *
  *   POST /internal/captions/jobs/:jobId/audio     the media worker extracted the audio (CaptionAudioReport)
  *   POST /internal/captions/jobs/:jobId/progress  the processor's progress { status, done?, total? }; 409 when no longer active
+ *   POST /internal/captions/jobs/:jobId/cost      the processor's spend of one step { costUsd }, added to the job
+ *                                                 whatever its state (admin Captions jobs view); 404 when gone
  *   POST /internal/captions/jobs/:jobId/finish    { outcome: 'ready', minutesUsed, linesNeedingReview? } | { outcome: 'failed', error }
  *   POST /internal/captions/jobs/retry            { jobId } the admin Errors page's Retry (free of charge);
  *                                                 404 when the video is gone or a newer job of it runs
@@ -16,7 +18,7 @@ import { RecordId, SubtitleLanguage } from '../../validation/identifiers';
 import { Hono } from 'hono';
 import { CAPTION_JOB_ERRORS, captionWorkPrefix, type VideoObject } from '@al-ummah/shared-types';
 import R2Repository from '../../lib/r2Repo';
-import { CaptionJobHttpError, finishJob, onAudioReport, onProgress, readJob, retryJob, type CaptionJobsEnv } from '../../lib/captions/jobs';
+import { CaptionJobHttpError, finishJob, onAudioReport, onCost, onProgress, readJob, retryJob, type CaptionJobsEnv } from '../../lib/captions/jobs';
 import { logger } from '../../lib/logger';
 import { apiError } from '../../lib/api-error';
 import { isVideoPubliclyVisible } from '../../lib/visibility';
@@ -47,6 +49,8 @@ const Progress = z.object({
 	status: z.enum(['waiting_budget', 'transcribing', 'translating', 'postprocessing']),
 	done: z.number().int().nonnegative().optional(), total: z.number().int().nonnegative().optional(),
 });
+/** One step's spend: a few cents at most; the ceiling only refuses nonsense. */
+const Cost = z.object({ costUsd: z.number().nonnegative().max(100) });
 const Finish = z.discriminatedUnion('outcome', [
 	z.object({ outcome: z.literal('ready'), minutesUsed: z.number().int().nonnegative(), linesNeedingReview: z.number().int().nonnegative().optional() }),
 	z.object({ outcome: z.literal('failed'), error: z.enum(CAPTION_JOB_ERRORS).default('failed') }),
@@ -122,6 +126,14 @@ export function createCaptionJobsInternalRouter() {
 		if (!parsed.success || !RecordId.safeParse(jobId).success) return c.json({ success: false, error: 'invalid_status' }, 400);
 		const active = await onProgress(c.env, jobId, parsed.data);
 		if (!active) return c.json({ success: false, error: 'job_not_active' }, 409);
+		return c.json({ success: true });
+	});
+
+	app.post('/jobs/:jobId/cost', async (c) => {
+		const parsed = Cost.safeParse(await c.req.json().catch(() => null));
+		const jobId = c.req.param('jobId');
+		if (!parsed.success || !RecordId.safeParse(jobId).success) return apiError(c, 400, 'invalid_cost');
+		if (!(await onCost(c.env, jobId, parsed.data.costUsd))) return apiError(c, 404, 'job_not_found');
 		return c.json({ success: true });
 	});
 

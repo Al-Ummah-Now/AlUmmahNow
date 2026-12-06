@@ -39,6 +39,7 @@ import {
 import { reserveBudget, settleBudget } from '../moderation/budget';
 import { USD_PER_NEURON, neuronsFor } from '../moderation/pricing';
 import { recordUsage } from '../moderation/usage';
+import { reportJobCost } from './cost-report';
 import { loadQuranIndex } from '../quran/review-matcher';
 import { ProviderError, assertRealAiAllowed, type AiRunner, type TranscriptSegment, type Usage } from '../review/provider';
 import { writeTranscriptDraft, type DraftBucket } from './draft';
@@ -370,6 +371,7 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
         spent += await recordUsage(env.REPORTS_DB, logger, { model: u.model, inputTokens: u.inputUnits, outputTokens: u.outputUnits, surface: 'captions', feature: CAPTIONS_FEATURE }, now);
       }
       await settleBudget(env.REPORTS_DB, estimate, spent, now, CAPTIONS_FEATURE);
+      await reportJobCost(env, p.jobId, spent, logger);
     }
     const next: PartialTranscript = { jobId: p.jobId, chunksDone: done + 1, segments: [...segments, ...heard] };
     // Only over the copy this delivery read: a duplicate that lost the race stops here
