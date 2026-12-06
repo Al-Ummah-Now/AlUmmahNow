@@ -166,7 +166,14 @@ test.beforeAll(async ({ browser }) => {
   [channelId] = creator.channelIds;
   const user = creator.user;
   const json = (body: unknown, channel?: string) => ({ method: 'PUT', headers: { 'Content-Type': 'application/json', ...(channel ? { channelId: channel } : {}) }, body: JSON.stringify(body) });
-  expect((await apiFetch(user, '/api/profile', json({ displayName: NAMES.user.en, displayNameLocalized: NAMES.user, firstName: 'Amina', lastName: 'Yusuf' }))).status).toBeLessThan(300);
+  expect((await apiFetch(user, '/api/profile', json({
+    displayName: NAMES.user.en,
+    displayNameLocalized: NAMES.user,
+    firstName: 'Amina',
+    firstNameLocalized: { en: 'Amina', ar: 'أمينة' },
+    lastName: 'Yusuf',
+    lastNameLocalized: { en: 'Yusuf', ar: 'يوسف' },
+  }))).status).toBeLessThan(300);
   const about = { en: 'Short videos about our neighbourhood and the people in it.', ar: 'مرئيات قصيرة عن حيّنا وأهله.' };
   for (const [id, name, art] of [[creator.channelIds[0], NAMES.channel, 'cms.webp'], [creator.channelIds[1], NAMES.second, 'tools.webp']] as const) {
     // A real @handle at the source (the run's @E2Ehelp<run>… showed in the clips, which no text pass reaches)
@@ -267,6 +274,10 @@ async function open(browser: Browser, lang: Lang, device: Device, mode: Mode, op
     }, [NAMES.comment.en, NAMES.comment.ar]);
   }
   const page = await context.newPage();
+  // Cap action waits so a missing locator records a real failure in `problems` instead of hanging
+  // for the 12-minute scene timeout and aborting the rest of the run with `Test ended`
+  page.setDefaultTimeout(30_000);
+  page.setDefaultNavigationTimeout(60_000);
   return { context, page };
 }
 
@@ -2429,9 +2440,12 @@ const SCENES: Scene[] = [
     id: 'start-profile',
     run: async (page, lang) => {
       await settle(page, '/profile/edit', lang);
-      const field = page.locator('#profile-displayName');
-      await field.scrollIntoViewIfNeeded();
-      return [[field], [field.locator('xpath=ancestor::section[1]')]];
+      // In-place profile header (#444): the display name value and its edit pencil share one control
+      const field = page.getByTestId('profile-display-name');
+      await expect(field).toBeVisible({ timeout: 30_000 });
+      const control = field.locator('xpath=..');
+      await control.scrollIntoViewIfNeeded();
+      return [[control], [page.getByTestId('profile-header')]];
     },
   },
   {
