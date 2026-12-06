@@ -135,6 +135,8 @@ function answer(path) {
     { text: 'Tafsir', type: 'category', count: 12 },
   ] };
   if (path === '/api/channels/c1/design' || path === '/api/channels/c2/design') return { success: true, result: { design: DESIGN, themeCss: null, summary: designSummary(DESIGN) } };
+  // The channel page's Home sections: none yet (its empty state, not an error)
+  if (/^\/api\/channels\/c[12]\/sections(\/populated)?$/.test(path)) return { success: true, result: { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } } };
   if (path === '/api/channels/c2' || path === `/api/channels/by-handle/${LONG_CHANNEL.handle}`) return withDesign(LONG_CHANNEL);
   if (path === '/api/channels/by-handle/lectures') return withDesign(CHANNEL);
   if (/^\/api\/channels\/c1(\/owner)?$/.test(path)) return withDesign(CHANNEL);
