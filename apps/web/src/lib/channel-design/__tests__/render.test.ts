@@ -85,7 +85,6 @@ describe('channelDesignRender', () => {
 describe('forcedModeScript', () => {
   it('remembers the viewer mode, then sets the channel one', () => {
     document.documentElement.className = 'dark';
-    // eslint-disable-next-line no-new-func
     new Function(forcedModeScript('light'))();
     expect(document.documentElement.dataset.viewerMode).toBe('dark');
     expect(document.documentElement.classList.contains('light')).toBe(true);
