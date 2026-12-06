@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { BUILT_IN_PACKAGES, deriveChannelAccent } from '@al-ummah/theme-packages';
+import { join } from 'node:path';
 import { LANGS, mockApi, signIn, waitForApp } from './harness';
 import { MOCK_API } from '../../playwright.themes.config';
 
@@ -10,13 +10,24 @@ import { MOCK_API } from '../../playwright.themes.config';
  *   SHOTS_DIR=... pnpm exec playwright test -c playwright.themes.config.ts channel-design-render
  */
 const SHOTS = process.env.SHOTS_DIR;
+// The theme package is ESM (built by the workflow first): loaded at run time, as builder-preview.spec.ts does. A static
+// import would be require()d by Playwright's loader and break that spec's own import in the same worker.
+type ByMode = Partial<Record<'light' | 'dark', unknown>>;
+interface ThemePackages {
+  BUILT_IN_PACKAGES: Record<string, unknown>;
+  deriveChannelAccent: (pkg: unknown, accent: string, modes: Modes, opts?: { highContrast?: boolean }) => { vars: ByMode; tokens: ByMode; checks: ByMode; clamped: string[] };
+}
+let tp: ThemePackages;
+test.beforeAll(async () => {
+  tp = await import(join(__dirname, '../../../../packages/theme-packages/dist/index.js'));
+});
 const VERSIONS: Record<string, string> = { lantern: '1.0.0', zujaj: '1.0.0', nahas: '1.0.0', fawanees: '1.3.0' };
 
 type Modes = 'both' | 'light' | 'dark';
 function design(theme: string, modes: Modes, accent: string | null, font: 'theme' | 'kufi' | 'naskh') {
-  const pkg = BUILT_IN_PACKAGES[theme];
-  const normal = deriveChannelAccent(pkg, accent ?? '#1f8a70', modes);
-  const more = deriveChannelAccent(pkg, accent ?? '#1f8a70', modes, { highContrast: true });
+  const pkg = tp.BUILT_IN_PACKAGES[theme];
+  const normal = tp.deriveChannelAccent(pkg, accent ?? '#1f8a70', modes);
+  const more = tp.deriveChannelAccent(pkg, accent ?? '#1f8a70', modes, { highContrast: true });
   const ref = `${theme}@${VERSIONS[theme]}`;
   return {
     v: 1, themeRef: ref, modes, accent, font, layout: null, version: 4, publishedAt: '2026-12-05T09:30:00.000Z', publishedBy: 'theme-sweep-user',
@@ -84,7 +95,7 @@ for (const lang of LANGS) {
         await publish(page, design(theme, 'both', '#1f8a70', 'kufi'));
         for (const mode of theme === 'fawanees' ? (['dark', 'light'] as const) : (['dark'] as const)) {
           await viewerMode(page, mode);
-          await open(page, `/${lang}/@lectures`);
+          await open(page, `/${lang}/@lectures-design`);
           expect(await html(page)).toEqual({ theme, dark: mode === 'dark', accent: true, mode: 'both' });
           await reviewChecks(page, lang);
           await shoot(page, `channel-design-${theme}-both-${lang}-${info.project.name}-${mode}.png`, info);
@@ -101,7 +112,7 @@ for (const lang of LANGS) {
           (window as unknown as { firstMode: string }).firstMode = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
         });
       });
-      await open(page, `/${lang}/@lectures`);
+      await open(page, `/${lang}/@lectures-design`);
       expect(await page.evaluate(() => (window as unknown as { firstMode: string }).firstMode)).toBe('light');
       expect(await html(page)).toEqual({ theme: 'nahas', dark: false, accent: true, mode: 'light' });
       // The viewer's stored choice is theirs still, and the header's control says why it does not toggle
@@ -132,7 +143,7 @@ for (const lang of LANGS) {
     test('no design (the tier does not include it): the site design', async ({ page }, info) => {
       await publish(page, null);
       await viewerMode(page, 'dark');
-      await open(page, `/${lang}/@lectures`);
+      await open(page, `/${lang}/@lectures-design`);
       expect(await html(page)).toEqual({ theme: 'fawanees', dark: true, accent: false, mode: null });
       await reviewChecks(page, lang);
       await shoot(page, `channel-design-none-${lang}-${info.project.name}-fawanees-dark.png`, info);
