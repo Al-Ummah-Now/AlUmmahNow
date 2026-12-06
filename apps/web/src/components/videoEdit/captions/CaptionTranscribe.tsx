@@ -22,6 +22,14 @@ import { metaSeparator } from '@/lib/i18n/meta-separator';
 export interface CaptionMinutes {
   usage: CaptionMinutesUsage;
   minutesNeeded: number | null;
+  /** The admin's translation languages (in order), the per-video cap and the languages the video already has; absent from an older API */
+  translation?: CaptionTranslationLimits;
+}
+
+export interface CaptionTranslationLimits {
+  languages: string[];
+  maxLanguages: number;
+  existing: string[];
 }
 
 export interface CaptionTranscribeProps {

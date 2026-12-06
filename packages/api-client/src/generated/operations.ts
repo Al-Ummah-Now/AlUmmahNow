@@ -1662,6 +1662,11 @@ export interface Operations {
 					warning: boolean;
 				};
 				minutesNeeded: number | null;
+				translation: {
+					languages: string[];
+					maxLanguages: number;
+					existing: string[];
+				};
 			};
 		};
 	};

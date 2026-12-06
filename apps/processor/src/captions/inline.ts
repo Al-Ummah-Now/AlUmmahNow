@@ -41,6 +41,8 @@ import {
   type MaskedCue,
   type MetadataTranslatePayload,
   type QuranIndex,
+  isCaptionBudgetDailyShare,
+  type CaptionBudgetSpec,
 } from '@al-ummah/shared-types';
 import { reserveBudget, settleBudget } from '../moderation/budget';
 import { USD_PER_NEURON, neuronsFor } from '../moderation/pricing';
@@ -49,6 +51,7 @@ import { loadQuranIndex } from '../quran/review-matcher';
 import { assertRealAiAllowed, chatText, tokenUsage, ProviderError, type Usage } from '../review/provider';
 import { translatorFor, type Translator, type TranslatorEnv } from './translator';
 import { translateAdminFieldsWithBudget } from './admin-fields';
+import { budgetSpentText, liveBudget } from './budget-settings';
 import { checkGeneratedTitle, readTitleAnswer } from './title-answer';
 
 export const INLINE_FEATURE = 'inline_translate';
@@ -56,6 +59,8 @@ const LANGUAGE = /^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/;
 
 export interface InlineTranslateEnv extends ErrorReporterEnv, TranslatorEnv {
   REPORTS_DB: D1Database;
+  /** caption_settings: the live inline budget (budget-settings.ts) */
+  SEARCH_DB?: D1Database;
   /** The CMS (its translation glossary, for staff-set fields: admin-fields.ts) */
   CMS_INTERNAL_URL?: string;
   REVIEW_MEDIA?: { get(key: string): Promise<{ text(): Promise<string> } | null> };
@@ -156,7 +161,7 @@ export async function translateItems(
 /** Reserves, runs and records one translation against the inline budget. */
 export async function translateWithBudget(
   env: InlineTranslateEnv,
-  req: Pick<InternalTranslateRequest, 'items' | 'from' | 'to' | 'provider' | 'context' | 'dailyBudgetUsd'>,
+  req: Pick<InternalTranslateRequest, 'items' | 'from' | 'to' | 'provider' | 'context' | 'dailyBudgetUsd' | 'budget'>,
   logger: Logger,
   ctx: ExecutionContextLike | undefined,
   deps: { translator?: Translator; index?: QuranIndex | null; now?: number } = {},
@@ -164,14 +169,16 @@ export async function translateWithBudget(
   const now = deps.now ?? Date.now();
   const chars = req.items.reduce((s, i) => s + i.text.length, 0);
   const estimate = req.provider === 'deepl' ? neuronsFor('deepl-pro', chars, 0) * 2 : neuronsFor(INLINE_TRANSLATE_MODELS.fallback, Math.ceil(chars / 2) + 700, Math.ceil(chars / 1.5) + 200) * 2;
-  if (!(await reserveBudget(env.REPORTS_DB, req.dailyBudgetUsd / USD_PER_NEURON, estimate, now, INLINE_FEATURE))) {
-    const day = new Date(now).toISOString().slice(0, 10);
+  // The budget as the admin set it now; the request's is the fallback (budget-settings.ts)
+  const budget = await liveBudget(env, 'inline', { dailyBudgetUsd: req.dailyBudgetUsd, budget: req.budget }, now, logger);
+  if (!(await reserveBudget(env.REPORTS_DB, budget.capNeurons, estimate, now, INLINE_FEATURE, budget.period))) {
+    const day = new Date(now).toISOString().slice(0, budget.period === 'month' ? 7 : 10);
     reportNeedsAction('processor', env, ctx, {
       key: `inline-translate-budget:${day}`,
       source: 'queue',
-      title: "Today's translation budget is spent",
-      message: `Title and description translation is refused until tomorrow ($${req.dailyBudgetUsd}/day). Raise the monthly translation budget to allow more.`,
-      extra: { dailyBudgetUsd: req.dailyBudgetUsd },
+      title: budget.period === 'month' ? "This month's translation budget is spent" : "Today's translation budget is spent",
+      message: `Title and description translation is refused: ${budgetSpentText(budget)}. Raise the monthly translation budget to allow more.`,
+      extra: { dailyBudgetUsd: budget.dailyUsd, monthlyBudgetUsd: budget.monthlyUsd, dailyShare: budget.dailyShare },
     });
     throw new BudgetSpent('inline translation budget spent');
   }
@@ -189,6 +196,15 @@ export async function translateWithBudget(
   }
 }
 
+/** A request's budget when well formed (api-videos sends it); otherwise only dailyBudgetUsd applies. */
+export function validBudget(v: unknown): CaptionBudgetSpec | undefined {
+  const b = v as Partial<CaptionBudgetSpec> | null | undefined;
+  if (!b || typeof b !== 'object') return undefined;
+  if (typeof b.monthlyBudgetUsd !== 'number' || !Number.isFinite(b.monthlyBudgetUsd) || b.monthlyBudgetUsd < 0) return undefined;
+  if (!isCaptionBudgetDailyShare(b.dailyShare)) return undefined;
+  return { monthlyBudgetUsd: b.monthlyBudgetUsd, dailyShare: b.dailyShare };
+}
+
 export function parseInternalTranslate(body: unknown): InternalTranslateRequest | null {
   const b = body as Partial<InternalTranslateRequest> | null;
   if (!b || !Array.isArray(b.items) || !b.items.length || b.items.length > INLINE_TRANSLATE_LIMITS.texts) return null;
@@ -201,6 +217,7 @@ export function parseInternalTranslate(body: unknown): InternalTranslateRequest 
   if (chars > INLINE_TRANSLATE_LIMITS.chars) return null;
   if (b.provider !== 'workers-ai' && b.provider !== 'deepl') return null;
   if (typeof b.dailyBudgetUsd !== 'number' || b.dailyBudgetUsd < 0) return null;
+  const budget = validBudget(b.budget);
   if (b.mode !== undefined && b.mode !== 'admin_field' && b.mode !== 'title_suggestion') return null;
   if (b.mode === 'title_suggestion' && (b.items.length !== 2 || b.items[0]?.id !== 'ar' ||
     b.items[1]?.id !== 'en' || b.items[1].text !== '')) return null;
@@ -213,6 +230,7 @@ export function parseInternalTranslate(body: unknown): InternalTranslateRequest 
     field: (b.field ?? 'title') as InternalTranslateRequest['field'],
     provider: b.mode === 'admin_field' ? 'workers-ai' : b.provider,
     dailyBudgetUsd: b.dailyBudgetUsd,
+    ...(budget ? { budget } : {}),
     feature: 'inline_translate',
     ...(b.context && b.mode !== 'admin_field' ? { context: b.context } : {}),
     ...(b.mode ? { mode: b.mode } : {}),
@@ -273,7 +291,8 @@ async function suggestTitleWithBudget(
     const inputLimit = new TextEncoder().encode(prompt + content).length + 128;
     const reserve = neuronsFor(model, inputLimit, outputTokens);
     const now = Date.now();
-    if (!(await reserveBudget(env.REPORTS_DB, req.dailyBudgetUsd / USD_PER_NEURON, reserve, now, INLINE_FEATURE))) {
+    const budget = await liveBudget(env, 'inline', { dailyBudgetUsd: req.dailyBudgetUsd, budget: req.budget }, now, logger);
+    if (!(await reserveBudget(env.REPORTS_DB, budget.capNeurons, reserve, now, INLINE_FEATURE, budget.period))) {
       fail('budget_spent', attempt);
       throw new BudgetSpent();
     }
@@ -324,7 +343,7 @@ async function suggestTitleWithBudget(
     const to = ar ? 'en' : 'ar';
     try {
       const translated = await translateWithBudget(env, {
-        from, to, provider: req.provider, dailyBudgetUsd: req.dailyBudgetUsd, items: [{ id: to, text: title }],
+        from, to, provider: req.provider, dailyBudgetUsd: req.dailyBudgetUsd, ...(req.budget ? { budget: req.budget } : {}), items: [{ id: to, text: title }],
       }, logger, ctx);
       const translatedTitle = checkGeneratedTitle(translated.items[0]?.text, to);
       if (translatedTitle.text) return response(ar ? { ar, en: translatedTitle.text } : { ar: translatedTitle.text, en: en! });
@@ -424,7 +443,7 @@ export async function processMetadataTranslateMessages(messages: MetadataTransla
     const attempts = message.attempts ?? 1;
     try {
       const items = [{ id: 'title', text: p.title }, ...(p.description?.trim() ? [{ id: 'description', text: p.description }] : [])];
-      const result = await translateWithBudget(env, { items, from: p.from, to: p.lang, provider: 'workers-ai', dailyBudgetUsd: p.dailyBudgetUsd }, logger, ctx, deps);
+      const result = await translateWithBudget(env, { items, from: p.from, to: p.lang, provider: 'workers-ai', dailyBudgetUsd: p.dailyBudgetUsd, ...(validBudget(p.budget) ? { budget: validBudget(p.budget)! } : {}) }, logger, ctx, deps);
       if (!env.VIDEOS) throw new Error('VIDEOS service binding missing');
       const res = await env.VIDEOS.fetch('https://videos.internal/internal/captions/metadata-translations', {
         method: 'POST',

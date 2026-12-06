@@ -36,8 +36,9 @@ import {
   type QuranIndex,
   type ReviewTranscriptFile,
 } from '@al-ummah/shared-types';
-import { reserveBudget, settleBudget } from '../moderation/budget';
-import { USD_PER_NEURON, neuronsFor } from '../moderation/pricing';
+import { reserveBudget, settleBudget, type BudgetPeriod } from '../moderation/budget';
+import { liveBudget } from './budget-settings';
+import { neuronsFor } from '../moderation/pricing';
 import { recordUsage } from '../moderation/usage';
 import { reportJobCost } from './cost-report';
 import { loadQuranIndex } from '../quran/review-matcher';
@@ -54,11 +55,14 @@ export const BUDGET_RESET_SPREAD_SECONDS = 3600;
 const DAY_MS = 86_400_000;
 
 /**
- * How long a job waits for the caption budget (a UTC day, moderation/usage.ts utcDay): until the next
- * reset plus a random part of the spread, capped at the queue's longest delay.
+ * How long a job waits for the caption budget (a UTC day, moderation/usage.ts utcDay; or the UTC
+ * month when the admin chose no daily limit): until the next reset plus a random part of the
+ * spread, capped at the queue's longest delay (a month-long wait re-checks every 12 hours).
  */
-export function budgetWaitSeconds(now: number, random: () => number = Math.random): number {
-  const untilReset = Math.ceil(((Math.floor(now / DAY_MS) + 1) * DAY_MS - now) / 1000);
+export function budgetWaitSeconds(now: number, random: () => number = Math.random, period: BudgetPeriod = 'day'): number {
+  const d = new Date(now);
+  const resetAt = period === 'month' ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) : (Math.floor(now / DAY_MS) + 1) * DAY_MS;
+  const untilReset = Math.ceil((resetAt - now) / 1000);
   return Math.min(MAX_QUEUE_DELAY_SECONDS, untilReset + 60 + Math.floor(random() * BUDGET_RESET_SPREAD_SECONDS));
 }
 export const jobRetryDelaySeconds = (attempts: number) => Math.min(1800, 60 * 2 ** Math.max(0, attempts - 1));
@@ -78,6 +82,8 @@ interface MediaBucket {
 
 export interface CaptionJobEnv extends ErrorReporterEnv {
   REPORTS_DB: D1Database;
+  /** caption_settings: the live caption budget (budget-settings.ts) */
+  SEARCH_DB?: D1Database;
   AI?: AiRunner;
   /** MEDIA_PRIVATE: review/ and captions-work/ audio, the partial transcript, the Quran copy */
   REVIEW_MEDIA?: MediaBucket;
@@ -104,10 +110,19 @@ export interface CaptionJobQueueMessage {
 // Speech to text
 // ---------------------------------------------------------------------------
 
+/** What one chunk said; `language` is Whisper's detection when no language was given. */
+export interface CaptionAsrResult {
+  segments: TranscriptSegment[];
+  language?: string;
+}
+
 export interface CaptionAsr {
   readonly provider: string;
-  transcribe(audio: { base64: string; startMs: number; durationMs: number }, language: string, prompt: string | undefined, usage: Usage[]): Promise<TranscriptSegment[]>;
+  /** `language` undefined: Whisper detects it (automatic transcription's "auto-detect") */
+  transcribe(audio: { base64: string; startMs: number; durationMs: number }, language: string | undefined, prompt: string | undefined, usage: Usage[]): Promise<CaptionAsrResult>;
 }
+
+const DETECTED_LANGUAGE = /^[a-z]{2,3}$/;
 
 export class WhisperCaptionAsr implements CaptionAsr {
   readonly provider = 'workers-ai';
@@ -120,14 +135,14 @@ export class WhisperCaptionAsr implements CaptionAsr {
     assertRealAiAllowed(env);
   }
 
-  async transcribe(audio: { base64: string; startMs: number; durationMs: number }, language: string, prompt: string | undefined, usage: Usage[]): Promise<TranscriptSegment[]> {
-    let result: { segments?: Array<{ start?: number; end?: number; text?: string }>; text?: string };
+  async transcribe(audio: { base64: string; startMs: number; durationMs: number }, language: string | undefined, prompt: string | undefined, usage: Usage[]): Promise<CaptionAsrResult> {
+    let result: { segments?: Array<{ start?: number; end?: number; text?: string }>; text?: string; transcription_info?: { language?: string } };
     try {
       // VAD off: it deleted whole recitations in the AUN-CAPTIONS measurements; no conditioning on
       // the previous text: it limits runaway repetition (§5.3)
       result = (await this.ai.run(
         this.model,
-        { audio: audio.base64, task: 'transcribe', vad_filter: false, condition_on_previous_text: false, language, ...(prompt ? { initial_prompt: prompt } : {}) },
+        { audio: audio.base64, task: 'transcribe', vad_filter: false, condition_on_previous_text: false, ...(language ? { language } : {}), ...(prompt ? { initial_prompt: prompt } : {}) },
         this.gatewayId ? { gateway: { id: this.gatewayId } } : undefined,
       )) as typeof result;
     } catch (error) {
@@ -135,22 +150,27 @@ export class WhisperCaptionAsr implements CaptionAsr {
       throw new ProviderError(`${this.model}: ${message}`, !/invalid|too large|unsupported|400/i.test(message));
     }
     usage.push({ model: this.model, inputUnits: Math.ceil(audio.durationMs / 1000), outputUnits: 0 });
+    const detected = typeof result?.transcription_info?.language === 'string' ? result.transcription_info.language.toLowerCase() : undefined;
+    const lang = !language && detected && DETECTED_LANGUAGE.test(detected) ? { language: detected } : {};
     const segments = (result?.segments ?? []).filter((s) => typeof s.text === 'string' && s.text.trim());
-    if (!segments.length && result?.text?.trim()) return [{ startMs: audio.startMs, endMs: audio.startMs + audio.durationMs, text: result.text.trim() }];
-    return segments.map((s) => ({ startMs: audio.startMs + Math.round((s.start ?? 0) * 1000), endMs: audio.startMs + Math.round((s.end ?? 0) * 1000), text: String(s.text).trim() }));
+    if (!segments.length && result?.text?.trim()) return { segments: [{ startMs: audio.startMs, endMs: audio.startMs + audio.durationMs, text: result.text.trim() }], ...lang };
+    return { segments: segments.map((s) => ({ startMs: audio.startMs + Math.round((s.start ?? 0) * 1000), endMs: audio.startMs + Math.round((s.end ?? 0) * 1000), text: String(s.text).trim() })), ...lang };
   }
 }
 
 /** Deterministic speech for the local stack and E2E: a sentence and Al-Ikhlas per chunk. */
 export class FixtureCaptionAsr implements CaptionAsr {
   readonly provider = 'fixture';
-  async transcribe(audio: { base64: string; startMs: number; durationMs: number }, _language: string, _prompt: string | undefined, usage: Usage[]): Promise<TranscriptSegment[]> {
+  async transcribe(audio: { base64: string; startMs: number; durationMs: number }, language: string | undefined, _prompt: string | undefined, usage: Usage[]): Promise<CaptionAsrResult> {
     usage.push({ model: 'fixture/transcribe', inputUnits: Math.ceil(audio.durationMs / 1000), outputUnits: 0 });
     const at = audio.startMs;
-    return [
-      { startMs: at, endMs: at + 3000, text: 'بسم الله نبدأ الدرس' },
-      { startMs: at + 3000, endMs: at + 9000, text: 'قل هو الله احد الله الصمد لم يلد ولم يولد ولم يكن له كفوا احد' },
-    ];
+    return {
+      segments: [
+        { startMs: at, endMs: at + 3000, text: 'بسم الله نبدأ الدرس' },
+        { startMs: at + 3000, endMs: at + 9000, text: 'قل هو الله احد الله الصمد لم يلد ولم يولد ولم يكن له كفوا احد' },
+      ],
+      ...(language ? {} : { language: 'ar' }),
+    };
   }
 }
 
@@ -259,7 +279,8 @@ export function isCaptionJobPayload(p: unknown): p is CaptionJobPayload {
     /^@cf\/[a-z0-9._-]+\/[a-z0-9._-]+$/i.test(x.model) &&
     typeof x.dailyBudgetUsd === 'number' &&
     x.dailyBudgetUsd >= 0 &&
-    (x.prompt === undefined || typeof x.prompt === 'string')
+    (x.prompt === undefined || typeof x.prompt === 'string') &&
+    (x.detectLanguage === undefined || typeof x.detectLanguage === 'boolean')
   );
 }
 
@@ -275,6 +296,8 @@ interface PartialTranscript {
   jobId: string;
   chunksDone: number;
   segments: TranscriptSegment[];
+  /** The language Whisper detected on chunk 0 (auto-detect), which api-videos adopted */
+  language?: string;
 }
 
 /** Retryable: the step may succeed later. */
@@ -298,8 +321,8 @@ async function videos(env: CaptionJobEnv, jobId: string, step: 'progress' | 'fin
   if (!res.ok) throw new JobRetryableError(`api-videos ${step} answered ${res.status}`);
 }
 
-const progress = (env: CaptionJobEnv, jobId: string, status: CaptionJobStatus, done?: number, total?: number) =>
-  videos(env, jobId, 'progress', { status, ...(done !== undefined ? { done } : {}), ...(total !== undefined ? { total } : {}) });
+const progress = (env: CaptionJobEnv, jobId: string, status: CaptionJobStatus, done?: number, total?: number, language?: string) =>
+  videos(env, jobId, 'progress', { status, ...(done !== undefined ? { done } : {}), ...(total !== undefined ? { total } : {}), ...(language ? { language } : {}) });
 
 function toBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -315,7 +338,8 @@ export interface CaptionJobDeps {
 }
 
 type StepOutcome =
-  | { status: 'next' }
+  /** `language`: the detected language later deliveries use */
+  | { status: 'next'; language?: string }
   | { status: 'waiting_budget'; delaySeconds: number }
   | { status: 'stale' }
   | { status: 'ready'; cues: number; quran: number; minutes: number }
@@ -345,25 +369,34 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
   // A duplicate of a delivery that already moved the job on
   if (p.nextChunk < done) return { status: 'stale' };
   const segments = partial?.value.jobId === p.jobId ? partial.value.segments : [];
+  // A language detected on chunk 0 wins over the payload (a redelivery may still carry the first guess)
+  const language = (partial?.value.jobId === p.jobId ? partial.value.language : undefined) ?? p.language;
 
   if (done < chunks.length) {
     const chunk = chunks[done]!;
     const seconds = Math.max(1, Math.ceil((chunk.endMs - chunk.startMs) / 1000));
     const estimate = neuronsFor(p.model, seconds, 0);
-    const reserved = await reserveBudget(env.REPORTS_DB, p.dailyBudgetUsd / USD_PER_NEURON, estimate, now, CAPTIONS_FEATURE);
+    // The budget as the admin set it now; the payload's is the fallback (budget-settings.ts)
+    const budget = await liveBudget(env, 'captions', { dailyBudgetUsd: p.dailyBudgetUsd, budget: p.budget }, now, logger);
+    const reserved = await reserveBudget(env.REPORTS_DB, budget.capNeurons, estimate, now, CAPTIONS_FEATURE, budget.period);
     if (!reserved) {
       // Expected: the job waits for the reset. The admin's one notice a day comes from budget-notice.ts.
       await progress(env, p.jobId, 'waiting_budget', done, chunks.length);
-      return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now) };
+      return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now, Math.random, budget.period) };
     }
     await progress(env, p.jobId, 'transcribing', done, chunks.length);
     const usage: Usage[] = [];
     let heard: TranscriptSegment[];
+    // Auto-detect: chunk 0 runs without a language and Whisper's answer becomes the job's
+    const detect = p.detectLanguage === true && done === 0;
+    let detected: string | undefined;
     try {
       const audio = await media.get(chunk.key);
       if (!audio) throw new ProviderError(`audio chunk missing: ${chunk.key}`, false);
       const asr = deps.asr ?? asrFor(env, p.model);
-      heard = await asr.transcribe({ base64: toBase64(await audio.arrayBuffer()), startMs: chunk.startMs, durationMs: chunk.endMs - chunk.startMs }, p.language, p.prompt, usage);
+      const result = await asr.transcribe({ base64: toBase64(await audio.arrayBuffer()), startMs: chunk.startMs, durationMs: chunk.endMs - chunk.startMs }, detect ? undefined : language, p.prompt, usage);
+      heard = result.segments;
+      detected = detect ? result.language : undefined;
     } finally {
       let spent = 0;
       for (const u of usage) {
@@ -373,14 +406,24 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
       await settleBudget(env.REPORTS_DB, estimate, spent, now, CAPTIONS_FEATURE);
       await reportJobCost(env, p.jobId, spent, logger);
     }
-    const next: PartialTranscript = { jobId: p.jobId, chunksDone: done + 1, segments: [...segments, ...heard] };
+    if (detect) {
+      if (detected) {
+        // api-videos adopts it (200) or stops the job (409: e.g. a draft in that language exists)
+        await progress(env, p.jobId, 'transcribing', done, chunks.length, detected);
+        logger.info('[Captions] Language detected', { jobId: p.jobId, language: detected, guessed: p.language });
+      } else {
+        logger.info('[Captions] No language detected; keeping the job language', { jobId: p.jobId, language: p.language });
+      }
+    }
+    const adopted = detected ?? (partial?.value.jobId === p.jobId ? partial.value.language : undefined);
+    const next: PartialTranscript = { jobId: p.jobId, chunksDone: done + 1, segments: [...segments, ...heard], ...(adopted ? { language: adopted } : {}) };
     // Only over the copy this delivery read: a duplicate that lost the race stops here
     const written = await media.put(partialKey, JSON.stringify(next), {
       httpMetadata: { contentType: 'application/json' },
       onlyIf: partial?.etag ? { etagMatches: partial.etag } : { etagDoesNotMatch: '*' },
     });
     if (!written) return { status: 'stale' };
-    return { status: 'next' };
+    return { status: 'next', ...(adopted ? { language: adopted } : {}) };
   }
 
   // Every chunk is heard: the draft
@@ -395,7 +438,7 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
     index,
     {
       videoId: p.videoId,
-      language: p.language,
+      language,
       replace: p.replace,
       requestedBy: p.requestedBy,
       origin: 'transcription',
@@ -449,7 +492,7 @@ export async function processCaptionJobMessages(messages: CaptionJobQueueMessage
       const outcome = await runCaptionJobStep(env, p, deps, logger);
       if (outcome.status === 'next') {
         if (!env.MESSAGE_QUEUE) throw new JobRetryableError('MESSAGE_QUEUE binding missing');
-        await env.MESSAGE_QUEUE.send(captionJobMessage({ ...p, nextChunk: p.nextChunk + 1 }));
+        await env.MESSAGE_QUEUE.send(captionJobMessage({ ...p, nextChunk: p.nextChunk + 1, ...(outcome.language ? { language: outcome.language, detectLanguage: false } : {}) }));
       } else if (outcome.status === 'waiting_budget') {
         if (!env.MESSAGE_QUEUE) throw new JobRetryableError('MESSAGE_QUEUE binding missing');
         await env.MESSAGE_QUEUE.send(captionJobMessage(p), { delaySeconds: outcome.delaySeconds });

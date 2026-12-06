@@ -206,6 +206,10 @@ export interface CaptionsTranslations {
     languagesLabel: string;
     /** {count}: the most languages one request may ask for */
     limit: string;
+    /** 409 language_cap: the video already has the most translation languages the admin allows ({max}) */
+    languageCap: string;
+    /** 400 language_not_offered: the admin does not offer this target language ({language}) */
+    languageNotOffered: string;
     /** {minutes} {remaining} */
     cost: string;
     /** {minutes} */
@@ -451,7 +455,9 @@ export const CAPTIONS_EN: CaptionsTranslations = {
     title: 'Translate this transcript',
     body: 'Machine-translate your {language} draft into other languages. Each translation is a draft you check before publishing.',
     languagesLabel: 'Languages',
-    limit: 'Up to {count} languages at a time.',
+    limit: 'This video can have up to {count} translation languages.',
+    languageCap: 'This video already has the most translation languages allowed ({max}).',
+    languageNotOffered: 'Captions can’t be translated into {language}.',
     cost: 'Uses {minutes} caption minutes. {remaining} left this month.',
     costUnlimited: 'Uses {minutes} caption minutes (no monthly limit).',
     costOver: 'Uses {minutes} caption minutes, {over} more than the {remaining} you have left. The extra comes off next month.',
@@ -683,7 +689,9 @@ export const CAPTIONS_AR: CaptionsTranslations = {
     title: 'ترجمة هذا النص',
     body: 'ترجم مسودة {language} آليًا إلى لغات أخرى. كل ترجمة مسودة تراجعها قبل النشر.',
     languagesLabel: 'اللغات',
-    limit: 'حتى {count} لغات في المرة الواحدة.',
+    limit: 'يمكن ترجمة هذا المرئي إلى {count} من اللغات كحد أقصى.',
+    languageCap: 'بلغ هذا المرئي الحد الأقصى المسموح به من لغات الترجمة ({max}).',
+    languageNotOffered: 'لا تتوفر ترجمة النص إلى {language}.',
     cost: 'تستهلك {minutes} من دقائق التفريغ. يتبقى {remaining} هذا الشهر.',
     costUnlimited: 'تستهلك {minutes} من دقائق التفريغ (بلا حد شهري).',
     costOver: 'تستهلك {minutes} من دقائق التفريغ، أي {over} أكثر من {remaining} المتبقية لك. يُخصم الفرق من الشهر القادم.',

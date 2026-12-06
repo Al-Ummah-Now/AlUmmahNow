@@ -16,12 +16,19 @@
  * the reset time. Yesterday's item is resolved when today's appears or when nothing waits at all, so
  * the backlog stays on the Errors page through the wake-up hour after midnight.
  *
+ * With "no daily limit" (caption settings budgetDailyShare null) the budget is the whole month's:
+ * the same counts run against the UTC month (`caption-budget:<YYYY-MM>`, reset on the 1st). The
+ * period and the budget are read live (budget-settings.ts), so an admin's change applies to the
+ * waiting jobs at their next attempt.
+ *
  * Retry ("Check again", POST /internal/captions/budget/check) counts again: resolved when nothing
  * waits, otherwise left open with the current backlog. It never starts a waiting job early. Each job's
  * delayed message is already queued, and a second message would run a second chain of the same job.
  */
 import type { Logger } from '@al-ummah/logger';
 import { reportNeedsAction, resolveNeedsAction, type D1Database, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
+import { utcMonthStart, utcNextMonthStart, type BudgetPeriod } from '../moderation/budget';
+import { liveBudget } from './budget-settings';
 
 export interface CaptionBudgetNoticeEnv extends ErrorReporterEnv {
   SEARCH_DB?: D1Database;
@@ -32,27 +39,53 @@ export const captionBudgetNoticeKey = (day: string) => `caption-budget:${day}`;
 export const CAPTION_BUDGET_CHECK_PATH = '/internal/captions/budget/check';
 const DAY_MS = 86_400_000;
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const utcMonth = (ms: number) => new Date(ms).toISOString().slice(0, 7);
+const previousUtcMonth = (ms: number) => utcMonth(Date.parse(`${utcMonthStart(ms)}T00:00:00.000Z`) - DAY_MS);
+
+/** The notice's item key for `now`'s budget period, and the previous period's. */
+function noticeKeys(period: BudgetPeriod, now: number): { key: string; previous: string; stale: string[] } {
+  const day = { key: captionBudgetNoticeKey(utcDay(now)), previous: captionBudgetNoticeKey(utcDay(now - DAY_MS)) };
+  const month = { key: captionBudgetNoticeKey(utcMonth(now)), previous: captionBudgetNoticeKey(previousUtcMonth(now)) };
+  // The admin may switch between the two: the other mode's open items are stale
+  return period === 'month' ? { ...month, stale: [day.key, day.previous] } : { ...day, stale: [month.key, month.previous] };
+}
+
+/** The caption budget's period now (the admin's daily share, or the month when there is no daily limit). */
+async function budgetPeriod(env: CaptionBudgetNoticeEnv, now: number, logger: Logger): Promise<BudgetPeriod> {
+  return (await liveBudget(env, 'captions', { dailyBudgetUsd: 0 }, now, logger)).period;
+}
 
 export interface CaptionBudgetBacklog {
   /** Every caption job in waiting_budget */
   waiting: number;
   translate: number;
   transcribe: number;
-  /** Jobs that entered or refreshed the wait since today's reset (today's budget is spent) */
+  /** Jobs that entered or refreshed the wait since the period's reset (its budget is spent) */
   today: number;
-  /** The next budget reset (00:00 UTC) */
+  /** The next budget reset (00:00 UTC; on the 1st when the budget is monthly only) */
   resetAt: string;
+  period: BudgetPeriod;
 }
 
-/** The next reset as UTC and US Eastern wall time ("00:00 UTC (7:00 PM ET)"). */
-export function describeReset(resetMs: number): string {
-  // locale-format: machine (time-zone maths: the reset's hour in US Eastern, 19 or 20; the text is built below)
-  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(resetMs));
-  return `00:00 UTC (${hour % 12 || 12}:00 ${hour < 12 ? 'AM' : 'PM'} ET)`;
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/**
+ * The next reset as UTC and US Eastern wall time ("00:00 UTC (7:00 PM ET)"); with `withDate`, the
+ * day too ("00:00 UTC on 1 January (7:00 PM ET on 31 December)").
+ */
+export function describeReset(resetMs: number, withDate = false): string {
+  // locale-format: machine (time-zone maths: the reset's hour and day in US Eastern; the text is built below)
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23', day: 'numeric', month: 'numeric' }).formatToParts(resetMs);
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const hour = part('hour');
+  const et = `${hour % 12 || 12}:00 ${hour < 12 ? 'AM' : 'PM'} ET`;
+  if (!withDate) return `00:00 UTC (${et})`;
+  const utc = new Date(resetMs);
+  return `00:00 UTC on ${utc.getUTCDate()} ${MONTHS[utc.getUTCMonth()]} (${et} on ${part('day')} ${MONTHS[part('month') - 1]})`;
 }
 
-export async function countCaptionBudgetBacklog(db: D1Database, now: number): Promise<CaptionBudgetBacklog> {
-  const midnight = `${utcDay(now)}T00:00:00.000Z`;
+export async function countCaptionBudgetBacklog(db: D1Database, now: number, period: BudgetPeriod = 'day'): Promise<CaptionBudgetBacklog> {
+  const midnight = period === 'month' ? `${utcMonthStart(now)}T00:00:00.000Z` : `${utcDay(now)}T00:00:00.000Z`;
   const row = await db
     .prepare(
       "SELECT COUNT(*) AS n, SUM(kind = 'translate') AS translate, SUM(updated_at >= ?) AS today FROM caption_jobs WHERE status = 'waiting_budget'",
@@ -66,7 +99,8 @@ export async function countCaptionBudgetBacklog(db: D1Database, now: number): Pr
     translate,
     transcribe: waiting - translate,
     today: Number(row?.today ?? 0),
-    resetAt: new Date((Math.floor(now / DAY_MS) + 1) * DAY_MS).toISOString(),
+    resetAt: period === 'month' ? `${utcNextMonthStart(now)}T00:00:00.000Z` : new Date((Math.floor(now / DAY_MS) + 1) * DAY_MS).toISOString(),
+    period,
   };
 }
 
@@ -74,17 +108,17 @@ export async function countCaptionBudgetBacklog(db: D1Database, now: number): Pr
 export function captionBudgetMessage(b: CaptionBudgetBacklog): string {
   const jobs = b.waiting === 1 ? '1 caption job waits' : `${b.waiting} caption jobs wait`;
   return `${jobs} for the caption budget (${b.translate} translation, ${b.transcribe} transcription). `
-    + `The budget resets at ${describeReset(Date.parse(b.resetAt))}; waiting jobs resume on their own within the hour after it, as many as the daily budget allows. `
-    + 'A job keeps the daily budget it was queued with; a higher monthly budget applies to jobs queued after the change.';
+    + `The budget resets at ${describeReset(Date.parse(b.resetAt), b.period === 'month')}; waiting jobs resume on their own within the hour after it, as many as the ${b.period === 'month' ? 'monthly' : 'daily'} budget allows. `
+    + 'A change to the caption budget in Captions & translation applies to the waiting jobs at their next attempt.';
 }
 
 export async function runCaptionBudgetNotice(env: CaptionBudgetNoticeEnv, ctx: ExecutionContextLike | undefined, logger: Logger, now = Date.now()): Promise<{ waiting: number; today: number } | null> {
   if (!env.SEARCH_DB) return null;
-  const key = captionBudgetNoticeKey(utcDay(now));
-  const yesterdayKey = captionBudgetNoticeKey(utcDay(now - DAY_MS));
+  const period = await budgetPeriod(env, now, logger);
+  const { key, previous: yesterdayKey, stale } = noticeKeys(period, now);
   let backlog: CaptionBudgetBacklog;
   try {
-    backlog = await countCaptionBudgetBacklog(env.SEARCH_DB, now);
+    backlog = await countCaptionBudgetBacklog(env.SEARCH_DB, now, period);
   } catch (error) {
     logger.error('[Captions] Could not count jobs waiting for the caption budget', error);
     return null;
@@ -94,9 +128,9 @@ export async function runCaptionBudgetNotice(env: CaptionBudgetNoticeEnv, ctx: E
     resolveNeedsAction(env, ctx, [key, yesterdayKey]);
     return { waiting: 0, today: 0 };
   }
-  // After the reset, yesterday's jobs are waking: keep yesterday's item until today's budget is spent too
+  // After the reset, the last period's jobs are waking: keep its item until this period's budget is spent too
   if (!today) return { waiting, today };
-  resolveNeedsAction(env, ctx, yesterdayKey);
+  resolveNeedsAction(env, ctx, [yesterdayKey, ...stale]);
   try {
     const existing = await env.REPORTS_DB?.prepare('SELECT 1 FROM error_actions WHERE environment = ? AND item_key = ?')
       .bind(env.ENVIRONMENT ?? 'development', key).first();
@@ -108,10 +142,10 @@ export async function runCaptionBudgetNotice(env: CaptionBudgetNoticeEnv, ctx: E
   reportNeedsAction('processor', env, ctx, {
     key,
     source: 'queue',
-    title: "Today's caption budget is spent",
+    title: period === 'month' ? "This month's caption budget is spent" : "Today's caption budget is spent",
     message: captionBudgetMessage(backlog),
     extra: { waiting, translate: backlog.translate, transcribe: backlog.transcribe, waitingSinceReset: today, resetAt: backlog.resetAt },
-    retry: { kind: 'service', service: 'processor', path: CAPTION_BUDGET_CHECK_PATH, body: { day: utcDay(now) } },
+    retry: { kind: 'service', service: 'processor', path: CAPTION_BUDGET_CHECK_PATH, body: period === 'month' ? { month: utcMonth(now) } : { day: utcDay(now) } },
     retryLabel: 'Check again',
   });
   return { waiting, today };
@@ -123,17 +157,19 @@ export async function runCaptionBudgetNotice(env: CaptionBudgetNoticeEnv, ctx: E
  */
 export async function checkCaptionBudget(env: CaptionBudgetNoticeEnv, ctx: ExecutionContextLike | undefined, logger: Logger, now = Date.now()): Promise<Response> {
   if (!env.SEARCH_DB) return Response.json({ error: 'SEARCH_DB not bound' }, { status: 503 });
+  const period = await budgetPeriod(env, now, logger);
   let backlog: CaptionBudgetBacklog;
   try {
-    backlog = await countCaptionBudgetBacklog(env.SEARCH_DB, now);
+    backlog = await countCaptionBudgetBacklog(env.SEARCH_DB, now, period);
   } catch (error) {
     logger.error('[Captions] Could not count jobs waiting for the caption budget', error);
     return Response.json({ error: 'Could not count the waiting jobs' }, { status: 503 });
   }
   if (!backlog.waiting) {
-    resolveNeedsAction(env, ctx, [captionBudgetNoticeKey(utcDay(now)), captionBudgetNoticeKey(utcDay(now - DAY_MS))]);
+    const keys = noticeKeys(period, now);
+    resolveNeedsAction(env, ctx, [keys.key, keys.previous]);
     return Response.json({ waiting: 0 });
   }
   const jobs = backlog.waiting === 1 ? '1 caption job' : `${backlog.waiting} caption jobs`;
-  return new Response(`Still waiting: ${jobs}; they resume after the reset at ${describeReset(Date.parse(backlog.resetAt))}`, { status: 409, headers: { 'Content-Type': 'text/plain' } });
+  return new Response(`Still waiting: ${jobs}; they resume after the reset at ${describeReset(Date.parse(backlog.resetAt), period === 'month')}`, { status: 409, headers: { 'Content-Type': 'text/plain' } });
 }

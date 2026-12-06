@@ -1,0 +1,221 @@
+/**
+ * Captions & translation settings (shared-types caption-settings.ts; search migration 0149): one D1
+ * row per setting with who and when, each value's source, strict checks, the old settings file as a
+ * fallback, the per-video language cap and offered languages on every path, the budget's daily
+ * share in the payloads, automatic transcription (with language detection) and automatic
+ * translation. No AI: queues are fakes.
+ */
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { MessageType, captionDraftKey, type CaptionDraft, type VideoObject } from '@al-ummah/shared-types';
+import { assignTier, saveTier } from '../src/lib/creatorTiers';
+import {
+	AUTO_CAPTIONS_REQUESTER,
+	CaptionJobHttpError,
+	adoptDetectedLanguage,
+	onAudioReport,
+	readCaptionSettingsWithSources,
+	requestTranslationJob,
+	writeCaptionSettings,
+	type CaptionJobsEnv,
+} from '../src/lib/captions/jobs';
+import { autoTranscribe, autoTranslate } from '../src/lib/captions/auto';
+import { SqliteD1 } from './search-sqlite-d1';
+
+const NOV = new Date('2026-11-14T12:00:00.000Z');
+
+function bucket(objects: Record<string, string> = {}) {
+	return {
+		objects,
+		async get(key: string) {
+			return key in objects ? { text: async () => objects[key], uploaded: NOV } : null;
+		},
+		async put(key: string, value: string) {
+			objects[key] = value;
+		},
+		async head(key: string) {
+			return key in objects ? {} : null;
+		},
+		async list({ prefix }: { prefix: string }) {
+			return { objects: Object.keys(objects).filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false };
+		},
+		async delete(keys: string | string[]) {
+			for (const k of [keys].flat()) delete objects[k];
+		},
+	};
+}
+function queue() {
+	const sent: Array<{ type: MessageType; payload: Record<string, unknown> }> = [];
+	return { sent, async send(m: never) { sent.push(m); } };
+}
+
+const video = (over: Partial<VideoObject> = {}): VideoObject =>
+	({ id: 'v1', userId: 'alice', channelId: 'c1', title: 'A talk', duration: 125, uploadStatus: 'ready', ...over }) as VideoObject;
+
+const source = (language = 'ar'): CaptionDraft => ({
+	v: 1, videoId: 'v1', language, version: 1, kind: 'source', origin: 'transcription', edited: false,
+	cues: [{ id: 'c1', startMs: 0, endMs: 4000, segments: [{ type: 'speech', text: 'بسم الله' }] }],
+	createdAt: NOV.toISOString(), updatedAt: NOV.toISOString(), updatedBy: 'alice',
+});
+
+const realFetch = globalThis.fetch;
+let reports: Array<{ events?: Array<{ action?: { key?: string } }> }> = [];
+beforeEach(() => {
+	reports = [];
+	globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+		reports.push(JSON.parse(String(init?.body ?? '{}')));
+		return new Response('{}');
+	}) as typeof fetch;
+});
+afterEach(() => {
+	globalThis.fetch = realFetch;
+});
+
+async function setup(drafts: Record<string, string> = {}) {
+	const d1 = new SqliteD1() as unknown as D1Database;
+	await saveTier(d1, 'captions', { name: 'Captions', perHour: 5, perDay: 10, maxConcurrent: 2, maxChannels: 1, captionMinutesMonth: 100 }, 'admin-1', { create: true });
+	await assignTier(d1, 'alice', 'captions', 'admin-1');
+	const env = {
+		SEARCH_DB: d1,
+		MEDIA_PRIVATE: bucket(),
+		subtitles: bucket(drafts),
+		global_settings: bucket(),
+		queue: queue(),
+		TRANSCODE_QUEUE: queue(),
+		ERRORS_INGEST_URL: 'https://admin.example/internal/errors',
+		INTERNAL_API_KEY: 'k',
+	};
+	return { env, d1, asEnv: env as unknown as CaptionJobsEnv };
+}
+
+describe('caption settings store', () => {
+	it('defaults everywhere, then one row per changed setting with who and when; untouched fields stay default', async () => {
+		const { asEnv, d1 } = await setup();
+		const before = await readCaptionSettingsWithSources(asEnv);
+		assert.equal(before.settings.model, '@cf/openai/whisper-large-v3-turbo');
+		assert.equal(before.settings.budgetDailyShare, 30);
+		assert.equal(before.settings.translation.maxLanguagesPerVideo, 10);
+		assert.equal(before.settings.transcription.autoTranscribe, false);
+		assert.deepEqual(before.sources.monthlyBudgetUsd, { kind: 'default' });
+
+		// The page sends the whole form: only what changed is stored
+		await writeCaptionSettings(asEnv, { ...before.settings, monthlyBudgetUsd: 50, budgetDailyShare: null }, 'usr_admin1', NOV);
+		const rows = await d1.prepare('SELECT path, value, updated_by FROM caption_settings ORDER BY path').all<{ path: string; value: string; updated_by: string }>();
+		assert.deepEqual(rows.results.map((r) => [r.path, r.value, r.updated_by]), [['budgetDailyShare', 'null', 'usr_admin1'], ['monthlyBudgetUsd', '50', 'usr_admin1']]);
+		const after = await readCaptionSettingsWithSources(asEnv);
+		assert.equal(after.settings.monthlyBudgetUsd, 50);
+		assert.equal(after.settings.budgetDailyShare, null);
+		assert.deepEqual(after.sources.monthlyBudgetUsd, { kind: 'admin', by: 'usr_admin1', at: NOV.toISOString() });
+		assert.deepEqual(after.sources['translation.model'], { kind: 'default' });
+	});
+
+	it('refuses an invalid value with the field and the reason, and saves nothing', async () => {
+		const { asEnv, d1 } = await setup();
+		for (const [patch, field] of [
+			[{ model: '@cf/meta/llama-3' }, 'model'],
+			[{ budgetDailyShare: 0 }, 'budgetDailyShare'],
+			[{ translation: { maxLanguagesPerVideo: 99 } }, 'translation.maxLanguagesPerVideo'],
+			[{ translation: { languages: [{ code: 'xx', auto: true }] } }, 'translation.languages'],
+			[{ translation: { languages: [{ code: 'en', auto: true }, { code: 'en', auto: false }] } }, 'translation.languages'],
+			[{ transcription: { sourceLanguage: 'klingon' } }, 'transcription.sourceLanguage'],
+			[{ monthlyBudgetUsd: 1, translation: { fallbackModel: '@cf/deepseek-ai/deepseek-v4.1-flash-1017' } }, 'translation.fallbackModel'],
+		] as const) {
+			await assert.rejects(writeCaptionSettings(asEnv, patch, 'usr_admin1'), (e: unknown) => e instanceof CaptionJobHttpError && e.status === 400 && e.extra.field === field, JSON.stringify(patch));
+		}
+		assert.equal((await d1.prepare('SELECT COUNT(*) AS n FROM caption_settings').first<{ n: number }>())?.n, 0);
+	});
+
+	it('still reads the old settings file (shown as such) until an admin saves the value here', async () => {
+		const { env, asEnv, d1 } = await setup();
+		env.global_settings.objects['captions/settings.json'] = JSON.stringify({ monthlyBudgetUsd: 70, translation: { deepl: true } });
+		const read = await readCaptionSettingsWithSources(asEnv);
+		assert.equal(read.settings.monthlyBudgetUsd, 70);
+		assert.deepEqual(read.sources.monthlyBudgetUsd, { kind: 'legacy', at: NOV.toISOString() });
+		// Saving the same value moves it here, with who saved it
+		await writeCaptionSettings(asEnv, { monthlyBudgetUsd: 70 }, 'usr_admin2', NOV);
+		assert.equal((await d1.prepare("SELECT updated_by FROM caption_settings WHERE path = 'monthlyBudgetUsd'").first<{ updated_by: string }>())?.updated_by, 'usr_admin2');
+	});
+
+	it('a job carries the budget spec; with no daily limit its day allowance is the month', async () => {
+		const { env, asEnv } = await setup({ [captionDraftKey('v1', 'ar')]: JSON.stringify(source()) });
+		await writeCaptionSettings(asEnv, { monthlyBudgetUsd: 60 }, 'usr_admin1');
+		await requestTranslationJob(asEnv, { video: video(), userId: 'alice', sourceLanguage: 'ar', language: 'en', replace: false }, NOV);
+		assert.equal(env.queue.sent[0]!.payload.dailyBudgetUsd, 2);
+		assert.deepEqual(env.queue.sent[0]!.payload.budget, { monthlyBudgetUsd: 60, dailyShare: 30 });
+		await writeCaptionSettings(asEnv, { budgetDailyShare: null }, 'usr_admin1');
+		await requestTranslationJob(asEnv, { video: video(), userId: 'alice', sourceLanguage: 'ar', language: 'fr', replace: false }, NOV);
+		assert.equal(env.queue.sent[1]!.payload.dailyBudgetUsd, 60);
+		assert.deepEqual(env.queue.sent[1]!.payload.budget, { monthlyBudgetUsd: 60, dailyShare: null });
+	});
+});
+
+describe('translation languages and the per-video cap', () => {
+	it('refuses a language the admin does not offer, and a language past the cap', async () => {
+		const { asEnv } = await setup({ [captionDraftKey('v1', 'ar')]: JSON.stringify(source()) });
+		await writeCaptionSettings(asEnv, { translation: { languages: [{ code: 'en', auto: false }, { code: 'fr', auto: false }, { code: 'ur', auto: false }], maxLanguagesPerVideo: 2 } }, 'usr_admin1');
+		const ask = (language: string) => requestTranslationJob(asEnv, { video: video(), userId: 'alice', sourceLanguage: 'ar', language, replace: false }, NOV);
+		await assert.rejects(ask('de'), (e: unknown) => e instanceof CaptionJobHttpError && e.code === 'language_not_offered');
+		assert.ok('job' in (await ask('en')));
+		assert.ok('job' in (await ask('fr')));
+		await assert.rejects(ask('ur'), (e: unknown) => e instanceof CaptionJobHttpError && e.status === 409 && e.code === 'language_cap' && e.extra.max === 2);
+		// A language the video already has is not a new one
+		assert.ok('job' in (await ask('en')));
+	});
+});
+
+describe('automatic captions', () => {
+	it('off by default: nothing starts when a video is ready', async () => {
+		const { env, asEnv } = await setup();
+		assert.equal(await autoTranscribe(asEnv, video(), undefined), 'off');
+		assert.equal(env.TRANSCODE_QUEUE.sent.length, 0);
+	});
+
+	it('on: a platform-paid job, auto-detect on the first chunk, skipped when too long or captioned', async () => {
+		const { env, asEnv, d1 } = await setup();
+		await writeCaptionSettings(asEnv, { transcription: { autoTranscribe: true, maxVideoMinutes: 10 } }, 'usr_admin1');
+		assert.equal(await autoTranscribe(asEnv, video({ duration: 11 * 60 }), undefined), 'skipped', 'longer than the limit');
+		assert.equal(await autoTranscribe(asEnv, video({ id: 'v2', hasSubtitles: true }), undefined), 'skipped', 'has captions');
+		assert.equal(await autoTranscribe(asEnv, video({ language: 'en' }), undefined), 'started');
+		const row = await d1.prepare('SELECT id, requested_by, waived, language FROM caption_jobs').first<{ id: string; requested_by: string; waived: number; language: string }>();
+		assert.equal(row?.requested_by, AUTO_CAPTIONS_REQUESTER);
+		assert.equal(row?.waived, 1, 'no caption minutes');
+		assert.equal(row?.language, 'en', 'starts from the creator’s language');
+		// The audio is extracted, then the job runs with detection on its first chunk
+		await onAudioReport(asEnv, row!.id, { ok: true, manifestKey: `captions-work/${row!.id}/manifest.json` }, 'A talk', undefined, NOV);
+		const msg = env.queue.sent.find((m) => m.type === MessageType.CaptionJob)!;
+		assert.equal(msg.payload.detectLanguage, true);
+
+		// Whisper heard Arabic: the job takes it
+		assert.equal(await adoptDetectedLanguage(asEnv, row!.id, 'ar', NOV), true);
+		assert.equal((await d1.prepare('SELECT language FROM caption_jobs WHERE id = ?').bind(row!.id).first<{ language: string }>())?.language, 'ar');
+	});
+
+	it('a fixed language never asks Whisper to detect; an unsupported detected language cancels the job', async () => {
+		const { env, asEnv, d1 } = await setup();
+		await writeCaptionSettings(asEnv, { transcription: { autoTranscribe: true, sourceLanguage: 'ur' } }, 'usr_admin1');
+		assert.equal(await autoTranscribe(asEnv, video(), undefined), 'started');
+		const row = await d1.prepare('SELECT id, language FROM caption_jobs').first<{ id: string; language: string }>();
+		assert.equal(row?.language, 'ur');
+		await onAudioReport(asEnv, row!.id, { ok: true, manifestKey: `captions-work/${row!.id}/manifest.json` }, 'A talk', undefined, NOV);
+		assert.equal(env.queue.sent.find((m) => m.type === MessageType.CaptionJob)!.payload.detectLanguage, undefined);
+		assert.equal(await adoptDetectedLanguage(asEnv, row!.id, 'xx', NOV), false);
+		assert.equal((await d1.prepare('SELECT status FROM caption_jobs WHERE id = ?').bind(row!.id).first<{ status: string }>())?.status, 'cancelled');
+	});
+
+	it('a ready transcript is translated into the automatic languages only, within the cap', async () => {
+		const { env, asEnv, d1 } = await setup({ [captionDraftKey('v1', 'ar')]: JSON.stringify(source()) });
+		await writeCaptionSettings(
+			asEnv,
+			{ translation: { languages: [{ code: 'en', auto: true }, { code: 'fr', auto: false }, { code: 'ur', auto: true }, { code: 'de', auto: true }], maxLanguagesPerVideo: 2 } },
+			'usr_admin1',
+		);
+		const started = await autoTranslate(asEnv, video(), 'ar', undefined);
+		assert.deepEqual(started, ['en', 'ur']);
+		const rows = await d1.prepare("SELECT language, waived, requested_by FROM caption_jobs WHERE kind = 'translate' ORDER BY language").all<{ language: string; waived: number; requested_by: string }>();
+		assert.deepEqual(rows.results.map((r) => [r.language, r.waived, r.requested_by]), [['en', 1, AUTO_CAPTIONS_REQUESTER], ['ur', 1, AUTO_CAPTIONS_REQUESTER]]);
+		assert.equal(env.queue.sent.filter((m) => m.type === MessageType.CaptionTranslate).length, 2);
+		// Nothing more fits: no failure is flagged
+		assert.deepEqual(await autoTranslate(asEnv, video(), 'ar', undefined), []);
+		assert.equal(reports.flatMap((r) => r.events ?? []).length, 0, 'resolves only, never a needs-action event');
+	});
+});

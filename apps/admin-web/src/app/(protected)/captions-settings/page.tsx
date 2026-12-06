@@ -10,8 +10,10 @@ import { featureStates, type FeatureStates } from '@/lib/features/states';
 export const dynamic = 'force-dynamic';
 
 /**
- * Captions & translation (AUN-CAPTIONS §10): budgets, translation models and DeepL, inline
- * translation's kill switch and fair use, viewer-side titles and the Quran translation editions.
+ * Captions & translation (AUN-CAPTIONS §10): every caption setting with where its value comes
+ * from: the budget and its daily share, transcription (model, automatic, language, length),
+ * translation (languages, per-video cap, models, DeepL), inline translation, viewer-side titles and
+ * the Quran translation editions, with links to the related settings elsewhere.
  * Every admin reads it; creators:manage changes it (audited in admin-api).
  */
 export default async function CaptionSettingsPage() {

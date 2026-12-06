@@ -62,7 +62,8 @@ import {
 } from '@al-ummah/shared-types';
 import { loadQuranIndex } from '../quran/review-matcher';
 import { isBudgetSpent, reserveBudget, settleBudget } from '../moderation/budget';
-import { USD_PER_NEURON, neuronsFor } from '../moderation/pricing';
+import { neuronsFor } from '../moderation/pricing';
+import { liveBudget } from './budget-settings';
 import { recordUsage } from '../moderation/usage';
 import { reportJobCost } from './cost-report';
 import { ProviderError, type Usage } from '../review/provider';
@@ -100,6 +101,8 @@ interface Bucket {
 
 export interface CaptionTranslateEnv extends ErrorReporterEnv, TranslatorEnv {
   REPORTS_DB: D1Database;
+  /** caption_settings: the live caption budget (budget-settings.ts) */
+  SEARCH_DB?: D1Database;
   REVIEW_MEDIA?: Bucket;
   subtitles?: unknown;
   VIDEOS?: { fetch(input: RequestInfo, init?: RequestInit): Promise<Response> };
@@ -473,11 +476,13 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
     const primaryCost = p.provider === 'deepl' ? neuronsFor('deepl-pro', chars, 0) : neuronsFor(p.model, tok.input, tok.output);
     const fallbackCost = neuronsFor(p.fallbackModel, tok.input, tok.output);
     const estimate = Math.max(primaryCost * 2, primaryCost + fallbackCost);
-    const cap = p.dailyBudgetUsd / USD_PER_NEURON;
-    if (await isBudgetSpent(env.REPORTS_DB, cap, now, CAPTIONS_FEATURE)) {
+    // The budget as the admin set it now; the payload's is the fallback (budget-settings.ts)
+    const budget = await liveBudget(env, 'captions', { dailyBudgetUsd: p.dailyBudgetUsd, budget: p.budget }, now, logger);
+    const cap = budget.capNeurons;
+    if (await isBudgetSpent(env.REPORTS_DB, cap, now, CAPTIONS_FEATURE, budget.period)) {
       // Budget already spent: go straight to waiting_budget without taking a model pace slot
       await progress(env, p.jobId, 'waiting_budget', done, batches.length);
-      return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now) };
+      return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now, Math.random, budget.period) };
     }
     let workersAiSlotTaken = false;
     const ensureWorkersAiSlot = async (): Promise<{ ok: true } | { ok: false; delaySeconds: number }> => {
@@ -491,10 +496,10 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
       const slot = await ensureWorkersAiSlot();
       if (!slot.ok) return { status: 'paced', delaySeconds: slot.delaySeconds };
     }
-    if (!(await reserveBudget(env.REPORTS_DB, cap, estimate, now, CAPTIONS_FEATURE))) {
+    if (!(await reserveBudget(env.REPORTS_DB, cap, estimate, now, CAPTIONS_FEATURE, budget.period))) {
       // Expected: the job waits for the reset. The admin's one notice a day comes from budget-notice.ts.
       await progress(env, p.jobId, 'waiting_budget', done, batches.length);
-      return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now) };
+      return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now, Math.random, budget.period) };
     }
     await progress(env, p.jobId, 'translating', done, batches.length);
     const usage: Usage[] = [];

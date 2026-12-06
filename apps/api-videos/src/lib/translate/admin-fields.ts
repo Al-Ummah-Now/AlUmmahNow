@@ -32,7 +32,7 @@ import {
 	cacheKey,
 	callProcessor,
 	cached,
-	dailyInlineBudgetUsd,
+	inlineBudgetOf,
 	db,
 	giveBackFairUse,
 	nextUtcMidnight,
@@ -115,7 +115,7 @@ export async function translateAdminFields(env: InlineTranslateEnv, input: Admin
 				to: input.to,
 				field: 'title',
 				provider: 'workers-ai',
-				dailyBudgetUsd: dailyInlineBudgetUsd(settings),
+				...inlineBudgetOf(settings),
 				mode: 'admin_field',
 			});
 		} catch (error) {

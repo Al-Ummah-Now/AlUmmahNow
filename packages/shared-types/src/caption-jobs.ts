@@ -17,8 +17,7 @@
  * retry of a platform failure is free.
  */
 
-/** Technical upper bound for the admin-configured monthly caption budget (USD). */
-export const CAPTION_MONTHLY_BUDGET_MAX_USD = 10_000;
+import type { CaptionBudgetSpec } from './caption-settings';
 
 export const CAPTION_JOB_STATUSES = ['queued', 'waiting_budget', 'extracting', 'transcribing', 'translating', 'postprocessing', 'ready', 'failed', 'cancelled'] as const;
 export type CaptionJobStatus = (typeof CAPTION_JOB_STATUSES)[number];
@@ -120,8 +119,15 @@ export interface CaptionJobPayload {
   /** Whisper's initial prompt: the video title (and later the glossary) */
   prompt?: string;
   model: string;
-  /** The day's speech-to-text budget (the admin's monthly caption budget / 30), shared by all jobs */
+  /** The day's speech-to-text budget when the job was queued (monthly / daily share), shared by all jobs */
   dailyBudgetUsd: number;
+  /** The caption budget when the job was queued; the processor prefers the live settings (caption-settings.ts) */
+  budget?: CaptionBudgetSpec;
+  /**
+   * Automatic transcription with "auto-detect": the first chunk runs without a language, Whisper's
+   * detected language becomes the job's (reported with the progress), and later chunks use it.
+   */
+  detectLanguage?: boolean;
   requestedAt: string;
 }
 

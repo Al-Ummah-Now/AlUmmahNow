@@ -3,6 +3,7 @@ import { getI18nMetadata } from '@/lib/api/i18n';
 import { getI18n } from '@/i18n/server';
 import { formatNumber } from '@/i18n/translate';
 import { ErrorAlert, cardClass } from '@/components/ui';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +27,7 @@ export default async function TranslationsPage() {
             <dt className="text-fg-muted text-sm font-medium">{t('translations.version')}</dt>
             <dd className="text-2xl font-bold text-fg mt-2" dir="ltr">{metadata.version}</dd>
           </div>
-          <div className={cardClass} data-testid="metadata-locales">
+          <div id={settingAnchorId('translations-languages')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} data-testid="metadata-locales">
             <dt className="text-fg-muted text-sm font-medium">{t('translations.languages')}</dt>
             <dd className="text-2xl font-bold text-fg mt-2" dir="ltr">{metadata.locales.join(', ').toUpperCase()}</dd>
           </div>
@@ -36,6 +37,8 @@ export default async function TranslationsPage() {
           </div>
         </dl>
       )}
+
+      <RelatedSettings settingId="translations-languages" className="mb-8" />
 
       <TranslationEditor availableLocales={metadata?.locales || ['en', 'ar']} />
     </div>

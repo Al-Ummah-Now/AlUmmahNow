@@ -16,8 +16,22 @@ import { cancelCaptionJob, startCaptionTranslation, type CaptionJobView } from '
 import type { ConfirmOptions } from '@/components/ui/confirm-dialog';
 import { jobStepText, visibleJobs, type CaptionMinutes } from './CaptionTranscribe';
 
-/** The most target languages one request may ask for (api-videos MAX_TRANSLATION_TARGETS). */
-export const MAX_TRANSLATION_LANGUAGES = 6;
+/**
+ * The languages offered (the admin's list and order; every supported language from an older API)
+ * and how many more this video may take: the admin's per-video cap less the languages it already
+ * has. A language it already has never counts again.
+ */
+export function translationChoices(minutes: Pick<CaptionMinutes, 'translation'>, sourceLanguage: string) {
+  const limits = minutes.translation;
+  const offered = limits ? limits.languages : SUPPORTED_LANGUAGES.map((l) => l.code);
+  const targets = offered
+    .filter((code) => code !== sourceLanguage)
+    .map((code) => SUPPORTED_LANGUAGES.find((l) => l.code === code))
+    .filter((l): l is (typeof SUPPORTED_LANGUAGES)[number] => !!l);
+  const existing = new Set(limits?.existing ?? []);
+  const max = limits?.maxLanguages ?? targets.length;
+  return { targets, existing, max, room: Math.max(0, max - existing.size) };
+}
 
 export interface CaptionTranslateProps {
   videoId: string;
@@ -116,7 +130,9 @@ export default function CaptionTranslate({ videoId, sourceLanguage, jobs, minute
   const [refusal, setRefusal] = useState<CaptionMinutes | null>(null);
   const { usage, minutesNeeded } = refusal ?? minutes;
   const running = new Set(jobs.filter((j) => j.kind === 'translate' && isCaptionJobActive(j.status)).map((j) => j.language));
-  const targets = SUPPORTED_LANGUAGES.filter((l) => l.code !== sourceLanguage);
+  const { targets, existing: already, max, room } = translationChoices(minutes, sourceLanguage);
+  const newCount = (list: string[]) => list.filter((c) => !already.has(c)).length;
+  const full = (list: string[], code: string) => !already.has(code) && newCount(list) >= room;
   const total = minutesNeeded === null ? null : minutesNeeded * Math.max(1, chosen.length);
   const canStart = captionMinutesCanStart(usage);
 
@@ -126,7 +142,7 @@ export default function CaptionTranslate({ videoId, sourceLanguage, jobs, minute
     return needed > remaining ? fill(tt.costOver, { minutes: needed, remaining, over: needed - remaining }) : fill(tt.cost, { minutes: needed, remaining });
   };
 
-  const toggle = (code: string, on: boolean) => setChosen((list) => (on ? (list.length >= MAX_TRANSLATION_LANGUAGES ? list : [...list, code]) : list.filter((c) => c !== code)));
+  const toggle = (code: string, on: boolean) => setChosen((list) => (on ? (full(list, code) ? list : [...list, code]) : list.filter((c) => c !== code)));
 
   const start = async (replace = false) => {
     if (!chosen.length || total === null) return;
@@ -156,7 +172,9 @@ export default function CaptionTranslate({ videoId, sourceLanguage, jobs, minute
         const yes = await confirm({ title: fill(tt.replaceTitle, { language }), description: fill(tt.replaceBody, { language }), confirmLabel: tt.replace, cancelLabel: tt.cancel, danger: true });
         if (yes) await start(true);
       } else {
-        setNotice(res.error === 'video_not_ready' ? tt.notReady : tt.requestFailed);
+        if (res.error === 'language_cap') setNotice(fill(tt.languageCap, { max: typeof res.details?.max === 'number' ? res.details.max : max }));
+        else if (res.error === 'language_not_offered') setNotice(fill(tt.languageNotOffered, { language: typeof res.details?.language === 'string' ? label(res.details.language) : '' }));
+        else setNotice(res.error === 'video_not_ready' ? tt.notReady : tt.requestFailed);
         if (res.status >= 500 || res.status === 0) reportError(new Error(`caption translation failed: ${res.error}`), { shown: true, status: res.status, extra: { videoId, sourceLanguage } });
       }
       return;
@@ -183,12 +201,12 @@ export default function CaptionTranslate({ videoId, sourceLanguage, jobs, minute
       <fieldset disabled={busy}>
         <legend className="text-xs font-medium text-foreground">{tt.languagesLabel}</legend>
         <p id={`${ids}-limit`} className="text-xs text-muted-foreground">
-          {fill(tt.limit, { count: MAX_TRANSLATION_LANGUAGES })}
+          {fill(tt.limit, { count: max })}
         </p>
         <div className="mt-2 flex flex-wrap gap-2" aria-describedby={`${ids}-limit`}>
           {targets.map((l) => {
             const on = chosen.includes(l.code);
-            const disabled = running.has(l.code) || (!on && chosen.length >= MAX_TRANSLATION_LANGUAGES);
+            const disabled = running.has(l.code) || (!on && full(chosen, l.code));
             return (
               <label
                 key={l.code}

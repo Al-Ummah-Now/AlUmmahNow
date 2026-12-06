@@ -85,6 +85,10 @@ export const SETTING_IDS = [
   'caption-transcription',
   'caption-translation',
   'caption-deepl',
+  'caption-inline',
+
+  // Site languages (/translations)
+  'translations-languages',
 
   // Costs (/costs, /costs/settings, /costs/fixed — COSTS-ACCURACY agent)
   'costs-workers-ai',
@@ -243,6 +247,25 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     pageLabelKey: 'nav.captionSettings',
     access: 'any_admin',
     externalOwner: 'caption-settings',
+  },
+  'caption-inline': {
+    id: 'caption-inline',
+    route: '/captions-settings',
+    anchor: 'caption-inline',
+    labelKey: 'relatedSettings.items.captionInline',
+    pageLabelKey: 'nav.captionSettings',
+    access: 'any_admin',
+    externalOwner: 'caption-settings',
+  },
+
+  // --- Site languages (/translations) ---------------------------------------
+  'translations-languages': {
+    id: 'translations-languages',
+    route: '/translations',
+    anchor: 'translations-languages',
+    labelKey: 'relatedSettings.items.translationsLanguages',
+    pageLabelKey: 'nav.translations',
+    access: 'any_admin',
   },
 
   // --- Costs (/costs, /costs/settings, /costs/fixed) ------------------------
@@ -826,6 +849,11 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
   { from: 'caption-translation', to: 'caption-budget', kind: 'depends_on' },
   { from: 'caption-translation', to: 'caption-deepl', kind: 'depends_on' },
   { from: 'caption-translation', to: 'costs-workers-ai', kind: 'shared_budget' },
+
+  { from: 'caption-translation', to: 'translations-languages', kind: 'affects' },
+  { from: 'caption-inline', to: 'features-inline-translate', kind: 'depends_on' },
+  { from: 'caption-inline', to: 'caption-budget', kind: 'shared_budget' },
+  { from: 'caption-inline', to: 'translations-languages', kind: 'affects' },
 
   { from: 'caption-deepl', to: 'costs-deepl', kind: 'shared_budget' },
   { from: 'caption-deepl', to: 'costs-connections', kind: 'shared_credential' },

@@ -48,8 +48,10 @@ export interface InternalTranslateRequest {
   to: string;
   field: InlineTranslateField;
   provider: 'workers-ai' | 'deepl';
-  /** The day's inline-translation budget (the monthly budget / 30) */
+  /** The day's inline-translation budget (the monthly budget / the daily share) */
   dailyBudgetUsd: number;
+  /** The inline budget the request was sent with; the processor prefers the live settings */
+  budget?: import('./caption-settings').CaptionBudgetSpec;
   /** Budget/usage feature: inline or viewer-side */
   feature: 'inline_translate';
   context?: { title?: string; channel?: string };
@@ -77,6 +79,7 @@ export interface MetadataTranslatePayload {
   title: string;
   description?: string;
   dailyBudgetUsd: number;
+  budget?: import('./caption-settings').CaptionBudgetSpec;
   requestedAt: string;
 }
 

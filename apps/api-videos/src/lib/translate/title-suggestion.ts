@@ -7,7 +7,7 @@ import { listDrafts, readTracks } from '../captions/drafts';
 import R2Repository from '../r2Repo';
 import { logger } from '../logger';
 import { readCaptionSettings } from '../captions/jobs';
-import { cacheKey, cached, callProcessor, dailyInlineBudgetUsd, edgeCache, remember, takeFairUse, TranslateHttpError, type InlineTranslateEnv } from './inline';
+import { cacheKey, cached, callProcessor, inlineBudgetOf, edgeCache, remember, takeFairUse, TranslateHttpError, type InlineTranslateEnv } from './inline';
 
 export const TITLE_REQUEST_BYTES = 20_000;
 
@@ -80,7 +80,7 @@ export async function suggestCaptionTitle(
 	const result = await callProcessor(env, {
 		from: 'und', to: 'en', field: 'title', provider: 'workers-ai',
 		items: [{ id: 'ar', text }, { id: 'en', text: '' }],
-		mode: 'title_suggestion', dailyBudgetUsd: dailyInlineBudgetUsd(settings),
+		mode: 'title_suggestion', ...inlineBudgetOf(settings),
 	});
 	const pair = parseTitleSuggestion(Object.fromEntries(result.items.map(({ id, text }) => [id, text])));
 	if (!pair) {

@@ -187,7 +187,7 @@ test('featureOffMessage names the feature in the asked language', () => {
 
 test('setup links point at admin pages and confirm values are valid', () => {
   for (const d of r.FEATURE_REGISTRY) {
-    if (d.setupHref) assert.match(d.setupHref, /^\/[a-z-]+$/);
+    if (d.setupHref) assert.match(d.setupHref, /^\/[a-z-]+(#[a-z-]+)?$/);
     assert.ok(['never', 'off', 'on', 'both'].includes(d.confirm));
     assert.ok((r.FEATURE_GROUPS as readonly string[]).includes(d.group));
   }

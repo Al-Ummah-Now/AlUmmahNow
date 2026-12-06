@@ -7,7 +7,7 @@
  * the same entity is harmless.
  */
 
-import { isShort, MessageType, newVideoFanout, type VideoFormatInput } from '@al-ummah/shared-types';
+import { isShort, MessageType, newVideoFanout, type VideoFormatInput, type VideoObject } from '@al-ummah/shared-types';
 import R2Repository from './r2Repo';
 import { logger } from './logger';
 import { enqueueFanout, NotificationsEnv } from './notifications';
@@ -166,4 +166,10 @@ export async function announceAndRecordProcessingResult(
 		return true;
 	});
 	logger.info('[notification-events] Processing result announced', { videoId: video.id, status });
+	if (status === 'ready') {
+		// Automatic transcription (admin › Captions & translation); never fails the announcement
+		const { autoTranscribe } = await import('./captions/auto');
+		const fresh = await new R2Repository<VideoObject>(env.videos).getObject(video.id).catch(() => null);
+		if (fresh) await autoTranscribe(env as never, fresh, undefined);
+	}
 }

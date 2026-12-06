@@ -11,9 +11,21 @@
 import {
 	CAPTION_JOB_ERRORS,
 	CAPTION_JOB_STATUSES,
-	CAPTION_MONTHLY_BUDGET_MAX_USD,
-	CAPTION_TRANSLATE_MODELS,
-	INLINE_TRANSLATE_DEFAULT_DAILY_ITEMS,
+	CAPTION_SETTING_PATHS,
+	captionSettingAt,
+	captionSettingsPatchPaths,
+	checkCaptionSetting,
+	dailyAllowanceUsd,
+	defaultCaptionSettings as sharedDefaultCaptionSettings,
+	readCaptionSettingValue,
+	withCaptionSetting,
+	isOfferedTargetLanguage,
+	CAPTION_LANGUAGE_CODES,
+	autoTranslateLanguages,
+	type CaptionBudgetSpec,
+	type CaptionSettingPath,
+	type CaptionSettingSource,
+	type CaptionSettings as SharedCaptionSettings,
 	MessageType,
 	withStorageRetry,
 	type CaptionDraft,
@@ -86,116 +98,142 @@ const db = (env: CaptionJobsEnv) => {
 	return env.SEARCH_DB as D1Database;
 };
 
-/** Caption settings (admin-editable file in global_settings; defaults per environment, AUN-CAPTIONS O4). */
-export interface CaptionSettings {
-	monthlyBudgetUsd: number;
-	model: string;
-	/** Transcript translation (§5.7, §10): Workers AI models; DeepL only when an admin turned it on (O2) */
-	translation: {
-		enabled: boolean;
-		model: string;
-		fallbackModel: string;
-		deepl: boolean;
-		/** Target languages DeepL is used for; empty = every language it supports */
-		deeplLanguages: string[];
-	};
-	/** Inline title/description translation (§5.8): free on every tier, fair use per day (O5), budget backstop */
-	inline: {
-		/** The admin kill switch */
-		enabled: boolean;
-		/** Texts one user may translate per UTC day (cache hits don't count) */
-		dailyItems: number;
-		/** The month's budget for inline and viewer-side translation; a day may spend 1/30 of it */
-		monthlyBudgetUsd: number;
-	};
-	/** Viewer-side translated titles (§5.9, O6 / P4): an admin setting, on by default; the owner's answer is a toggle */
-	viewerTitles: { enabled: boolean };
-	/**
-	 * Viewers download captions from the player (QF 2026-11-22 allows it). Off by default: the owner
-	 * decided 2026-11-22 not to offer it yet; owners, caption editors and admins still download in Studio.
-	 */
-	viewerDownload: { enabled: boolean };
-}
-
-const MODEL_ID = /^@cf\/[a-z0-9._-]+\/[a-z0-9._-]+$/i;
-const LANG = /^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/;
+/** Caption settings (shared-types caption-settings.ts): code defaults, the old settings file, then the admin's rows in SEARCH_DB. */
+export type CaptionSettings = SharedCaptionSettings;
+export type CaptionSettingSources = Record<CaptionSettingPath, CaptionSettingSource>;
 
 export function defaultCaptionSettings(env: Pick<CaptionJobsEnv, 'ENVIRONMENT'>): CaptionSettings {
-	return {
-		monthlyBudgetUsd: env.ENVIRONMENT === 'production' ? 100 : 5,
-		model: CAPTION_MODEL,
-		translation: { enabled: true, model: CAPTION_TRANSLATE_MODELS.primary, fallbackModel: CAPTION_TRANSLATE_MODELS.fallback, deepl: false, deeplLanguages: [] },
-		inline: { enabled: true, dailyItems: INLINE_TRANSLATE_DEFAULT_DAILY_ITEMS, monthlyBudgetUsd: env.ENVIRONMENT === 'production' ? 20 : 2 },
-		// P4/O6 pending the owner: on by default, labelled, each channel can opt out; the admin setting turns it off site-wide
-		viewerTitles: { enabled: true },
-		viewerDownload: { enabled: false },
-	};
+	return sharedDefaultCaptionSettings(env);
 }
 
-/** Cleans stored or submitted settings over `base`: unknown or invalid values keep `base`. */
+/** Cleans stored or submitted settings over `base`: unknown or invalid values keep `base` (the old settings file's reader). */
 export function cleanCaptionSettings(raw: unknown, base: CaptionSettings): CaptionSettings {
-	const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<CaptionSettings> & { translation?: Partial<CaptionSettings['translation']> };
-	const tr = (r.translation && typeof r.translation === 'object' ? r.translation : {}) as Partial<CaptionSettings['translation']>;
-	const inl = (r.inline && typeof r.inline === 'object' ? r.inline : {}) as Partial<CaptionSettings['inline']>;
-	const vt = (r.viewerTitles && typeof r.viewerTitles === 'object' ? r.viewerTitles : {}) as Partial<CaptionSettings['viewerTitles']>;
-	const vd = (r.viewerDownload && typeof r.viewerDownload === 'object' ? r.viewerDownload : {}) as Partial<CaptionSettings['viewerDownload']>;
-	return {
-		monthlyBudgetUsd: typeof r.monthlyBudgetUsd === 'number' && r.monthlyBudgetUsd >= 0 && r.monthlyBudgetUsd <= CAPTION_MONTHLY_BUDGET_MAX_USD ? r.monthlyBudgetUsd : base.monthlyBudgetUsd,
-		model: typeof r.model === 'string' && MODEL_ID.test(r.model) ? r.model : base.model,
-		translation: {
-			enabled: typeof tr.enabled === 'boolean' ? tr.enabled : base.translation.enabled,
-			model: typeof tr.model === 'string' && MODEL_ID.test(tr.model) ? tr.model : base.translation.model,
-			fallbackModel: typeof tr.fallbackModel === 'string' && MODEL_ID.test(tr.fallbackModel) ? tr.fallbackModel : base.translation.fallbackModel,
-			deepl: typeof tr.deepl === 'boolean' ? tr.deepl : base.translation.deepl,
-			deeplLanguages: Array.isArray(tr.deeplLanguages) ? [...new Set(tr.deeplLanguages.filter((l): l is string => typeof l === 'string' && LANG.test(l)).map((l) => l.toLowerCase()))].slice(0, 40) : base.translation.deeplLanguages,
-		},
-		inline: {
-			enabled: typeof inl.enabled === 'boolean' ? inl.enabled : base.inline.enabled,
-			dailyItems: Number.isInteger(inl.dailyItems) && (inl.dailyItems as number) >= 0 && (inl.dailyItems as number) <= 10_000 ? (inl.dailyItems as number) : base.inline.dailyItems,
-			monthlyBudgetUsd: typeof inl.monthlyBudgetUsd === 'number' && inl.monthlyBudgetUsd >= 0 && inl.monthlyBudgetUsd <= 200 ? inl.monthlyBudgetUsd : base.inline.monthlyBudgetUsd,
-		},
-		viewerTitles: { enabled: typeof vt.enabled === 'boolean' ? vt.enabled : base.viewerTitles.enabled },
-		viewerDownload: { enabled: typeof vd.enabled === 'boolean' ? vd.enabled : base.viewerDownload.enabled },
-	};
+	let out = base;
+	for (const [path, value] of captionSettingsPatchPaths(raw)) {
+		const checked = readCaptionSettingValue(path, value);
+		if (checked.ok) out = withCaptionSetting(out, path, checked.value);
+	}
+	return out;
 }
+
+/** The Features page switches that decide an `enabled` field once set (lib/features/switches.ts). */
+const FEATURE_FIELDS: ReadonlyArray<{ path: CaptionSettingPath; key: Parameters<typeof overlaySwitch>[1] }> = [
+	{ path: 'translation.enabled', key: 'captionsTranslate' },
+	{ path: 'inline.enabled', key: 'inlineTranslate' },
+	{ path: 'viewerTitles.enabled', key: 'viewerTranslatedTitles' },
+	{ path: 'viewerDownload.enabled', key: 'viewerCaptionDownload' },
+];
 
 export async function readCaptionSettings(env: CaptionJobsEnv, opts: { raw?: boolean } = {}): Promise<CaptionSettings> {
-	const settings = await readStoredCaptionSettings(env);
-	if (opts.raw) return settings;
-	// The Features page switches decide the four `enabled` fields once set (lib/features/switches.ts)
-	const [translation, inline, viewerTitles, viewerDownload] = await Promise.all([
-		overlaySwitch(env, 'captionsTranslate', settings.translation.enabled),
-		overlaySwitch(env, 'inlineTranslate', settings.inline.enabled),
-		overlaySwitch(env, 'viewerTranslatedTitles', settings.viewerTitles.enabled),
-		overlaySwitch(env, 'viewerCaptionDownload', settings.viewerDownload.enabled),
-	]);
-	return {
-		...settings,
-		translation: { ...settings.translation, enabled: translation },
-		inline: { ...settings.inline, enabled: inline },
-		viewerTitles: { ...settings.viewerTitles, enabled: viewerTitles },
-		viewerDownload: { ...settings.viewerDownload, enabled: viewerDownload },
-	};
+	return (await readCaptionSettingsWithSources(env, opts)).settings;
 }
 
-async function readStoredCaptionSettings(env: CaptionJobsEnv): Promise<CaptionSettings> {
-	const fallback = defaultCaptionSettings(env);
+/** The settings and where each value comes from (the admin page shows it beside every field). */
+export async function readCaptionSettingsWithSources(env: CaptionJobsEnv, opts: { raw?: boolean } = {}): Promise<{ settings: CaptionSettings; sources: CaptionSettingSources }> {
+	const stored = await readStoredCaptionSettings(env);
+	if (opts.raw) return stored;
+	let { settings } = stored;
+	const sources = { ...stored.sources };
+	const switched = await Promise.all(FEATURE_FIELDS.map((f) => overlaySwitch(env, f.key, captionSettingAt(settings, f.path) as boolean)));
+	FEATURE_FIELDS.forEach((f, i) => {
+		if (switched[i] !== captionSettingAt(settings, f.path)) sources[f.path] = { kind: 'feature', key: f.key };
+		settings = withCaptionSetting(settings, f.path, switched[i]);
+	});
+	return { settings, sources };
+}
+
+interface SettingRow {
+	path: string;
+	value: string;
+	updated_by: string | null;
+	updated_at: string;
+}
+
+async function readStoredCaptionSettings(env: CaptionJobsEnv): Promise<{ settings: CaptionSettings; sources: CaptionSettingSources }> {
+	let settings = defaultCaptionSettings(env);
+	const sources = Object.fromEntries(CAPTION_SETTING_PATHS.map((p) => [p, { kind: 'default' } as CaptionSettingSource])) as CaptionSettingSources;
+	// The old settings file: still read for a setting an admin has not saved since (no row yet)
 	try {
-		const stored = await env.global_settings?.get(SETTINGS_KEY);
-		if (!stored) return fallback;
-		return cleanCaptionSettings(JSON.parse(await stored.text()), fallback);
+		const legacy = (await env.global_settings?.get(SETTINGS_KEY)) as ({ text(): Promise<string>; uploaded?: Date } | null | undefined);
+		if (legacy) {
+			const at = legacy.uploaded instanceof Date ? legacy.uploaded.toISOString() : null;
+			for (const [path, value] of captionSettingsPatchPaths(JSON.parse(await legacy.text()))) {
+				const checked = readCaptionSettingValue(path, value);
+				if (!checked.ok) continue;
+				settings = withCaptionSetting(settings, path, checked.value);
+				sources[path] = { kind: 'legacy', at };
+			}
+		}
 	} catch (error) {
-		logger.warn('[CaptionJobs] Settings unreadable; using defaults', { error: error instanceof Error ? error.message : String(error) });
-		return fallback;
+		logger.warn('[CaptionJobs] Old settings file unreadable; ignored', { error: error instanceof Error ? error.message : String(error) });
 	}
+	if (env.SEARCH_DB) {
+		try {
+			const rows = await (env.SEARCH_DB as D1Database).prepare('SELECT path, value, updated_by, updated_at FROM caption_settings').all<SettingRow>();
+			for (const row of rows.results ?? []) {
+				if (!(CAPTION_SETTING_PATHS as readonly string[]).includes(row.path)) continue;
+				const path = row.path as CaptionSettingPath;
+				let raw: unknown;
+				try {
+					raw = JSON.parse(row.value);
+				} catch {
+					continue;
+				}
+				const checked = readCaptionSettingValue(path, raw);
+				if (!checked.ok) {
+					logger.warn('[CaptionJobs] Stored setting invalid; default used', { path });
+					continue;
+				}
+				settings = withCaptionSetting(settings, path, checked.value);
+				sources[path] = { kind: 'admin', by: row.updated_by, at: row.updated_at };
+			}
+		} catch (error) {
+			logger.warn('[CaptionJobs] Settings rows unreadable; defaults used', { error: error instanceof Error ? error.message : String(error) });
+		}
+	}
+	return { settings, sources };
 }
 
-/** Saves the admin's settings (admin-api audits the change). */
-export async function writeCaptionSettings(env: CaptionJobsEnv & { global_settings?: Bucket & { put(key: string, value: string, opts?: unknown): Promise<unknown> } }, patch: unknown): Promise<CaptionSettings> {
-	const next = cleanCaptionSettings(patch, await readCaptionSettings(env, { raw: true }));
-	if (!env.global_settings) throw new CaptionJobHttpError(503, 'unavailable');
-	await (env.global_settings as unknown as { put(key: string, value: string, opts?: unknown): Promise<unknown> }).put(SETTINGS_KEY, JSON.stringify(next), { httpMetadata: { contentType: 'application/json' } });
+/**
+ * Saves the admin's settings: every submitted value is checked (400 `invalid_setting` with the
+ * field and why, nothing saved), and only values that change are written, one row each with who
+ * and when, so an untouched field keeps showing its default. admin-api audits the change.
+ */
+export async function writeCaptionSettings(env: CaptionJobsEnv, patch: unknown, actorId: string | null, now = new Date()): Promise<CaptionSettings> {
+	const entries = captionSettingsPatchPaths(patch);
+	const checked: Array<[CaptionSettingPath, unknown]> = [];
+	for (const [path, value] of entries) {
+		const result = checkCaptionSetting(path, value);
+		if (result.ok === false) throw new CaptionJobHttpError(400, 'invalid_setting', { field: path, reason: result.error });
+		checked.push([path, result.value]);
+	}
+	const current = await readStoredCaptionSettings(env);
+	const next = checked.reduce((s, [path, value]) => withCaptionSetting(s, path, value), current.settings);
+	if (next.translation.fallbackModel === next.translation.model && checked.some(([p]) => p === 'translation.model' || p === 'translation.fallbackModel')) {
+		throw new CaptionJobHttpError(400, 'invalid_setting', { field: 'translation.fallbackModel', reason: 'same_as_primary' });
+	}
+	const changed = checked.filter(([path, value]) => JSON.stringify(value) !== JSON.stringify(captionSettingAt(current.settings, path)) || current.sources[path].kind === 'legacy');
+	if (!changed.length) return next;
+	if (!env.SEARCH_DB) throw new CaptionJobHttpError(503, 'unavailable');
+	const d1 = env.SEARCH_DB as D1Database;
+	const at = now.toISOString();
+	await d1.batch(
+		changed.map(([path, value]) =>
+			d1
+				.prepare(
+					`INSERT INTO caption_settings (path, value, updated_by, updated_at) VALUES (?, ?, ?, ?)
+					 ON CONFLICT (path) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+				)
+				.bind(path, JSON.stringify(value), actorId, at),
+		),
+	);
+	logger.info('[CaptionJobs] Settings saved', { paths: changed.map(([p]) => p), actorId });
 	return next;
+}
+
+/** The caption budget a job carries: today's allowance and the spec the processor enforces (it prefers the live rows). */
+export function captionBudgetOf(settings: CaptionSettings): { dailyBudgetUsd: number; budget: CaptionBudgetSpec } {
+	return { dailyBudgetUsd: dailyAllowanceUsd(settings.monthlyBudgetUsd, settings.budgetDailyShare), budget: { monthlyBudgetUsd: settings.monthlyBudgetUsd, dailyShare: settings.budgetDailyShare } };
 }
 
 /** The provider of a translate job: DeepL when an admin turned it on for the language and its key is bound. */
@@ -296,11 +334,16 @@ const videoDurationSeconds = (video: VideoObject): number | null => {
 	return typeof d === 'number' && d > 0 ? d : null;
 };
 
+/** Who requests an automatic transcription or translation (no person; the platform pays). */
+export const AUTO_CAPTIONS_REQUESTER = 'system:auto-captions';
+
 function jobMessage(job: CaptionJob, manifestKey: string, prompt: string | undefined, settings: CaptionSettings, now: Date): { id: string; type: MessageType; payload: CaptionJobPayload; timestamp: number } {
+	// Automatic transcription with "auto-detect": Whisper names the language on the first chunk (processor job.ts)
+	const detectLanguage = job.requestedBy === AUTO_CAPTIONS_REQUESTER && settings.transcription.sourceLanguage === 'auto';
 	return {
 		id: crypto.randomUUID(),
 		type: MessageType.CaptionJob,
-		payload: { jobId: job.id, videoId: job.videoId, language: job.language, replace: job.replace, requestedBy: job.requestedBy, audioManifestKey: manifestKey, nextChunk: 0, prompt, model: job.model, dailyBudgetUsd: dailyCaptionBudgetUsd(settings), requestedAt: now.toISOString() },
+		payload: { jobId: job.id, videoId: job.videoId, language: job.language, replace: job.replace, requestedBy: job.requestedBy, audioManifestKey: manifestKey, nextChunk: 0, prompt, model: job.model, ...captionBudgetOf(settings), ...(detectLanguage ? { detectLanguage: true } : {}), requestedAt: now.toISOString() },
 		timestamp: now.getTime(),
 	};
 }
@@ -350,7 +393,7 @@ function translateMessage(job: CaptionJob, video: VideoObject, settings: Caption
 			provider: job.provider === 'deepl' ? 'deepl' : 'workers-ai',
 			model: job.model,
 			fallbackModel: settings.translation.fallbackModel,
-			dailyBudgetUsd: dailyCaptionBudgetUsd(settings),
+			...captionBudgetOf(settings),
 			context: { ...(video.title ? { title: video.title.slice(0, 200) } : {}), ...(video.channelName ? { channel: String(video.channelName).slice(0, 120) } : {}) },
 			requestedAt: now.toISOString(),
 		},
@@ -399,7 +442,15 @@ export type RequestOutcome = { job: CaptionJob; existing: boolean } | { refused:
  */
 export async function requestCaptionJob(
 	env: CaptionJobsEnv,
-	input: { video: VideoObject; userId: string; roles?: readonly string[] | null; language: string; replace: boolean },
+	input: {
+		video: VideoObject;
+		userId: string;
+		roles?: readonly string[] | null;
+		language: string;
+		replace: boolean;
+		/** Automatic transcription (AUTO_CAPTIONS_REQUESTER): no caption minutes; the platform's caption budget pays */
+		waive?: boolean;
+	},
 	now = new Date(),
 ): Promise<RequestOutcome> {
 	const { video } = input;
@@ -416,19 +467,21 @@ export async function requestCaptionJob(
 	if (!duration) throw new CaptionJobHttpError(409, 'video_not_ready');
 	if (!input.replace && (await subtitleObject(env, captionDraftKey(video.id, input.language)))) throw new CaptionJobHttpError(409, 'draft_exists');
 
-	const subject = await captionSubject(db(env), { userId: input.userId, roles: input.roles, channelOwnerId: video.userId });
+	const subject = input.waive ? null : await captionSubject(db(env), { userId: input.userId, roles: input.roles, channelOwnerId: video.userId });
 	const minutes = captionMinutesFor(duration, 1);
 	const jobId = crypto.randomUUID();
-	const reserved = await reserveMinutes(db(env), subject, jobId, minutes, now);
-	if ('usage' in reserved) return { refused: 'upgrade_required', usage: reserved.usage, minutes };
+	if (subject) {
+		const reserved = await reserveMinutes(db(env), subject, jobId, minutes, now);
+		if ('usage' in reserved) return { refused: 'upgrade_required', usage: reserved.usage, minutes };
+	}
 
 	const at = now.toISOString();
 	const inserted = await db(env)
 		.prepare(
 			`INSERT OR IGNORE INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, replace_draft, provider, model, status, minutes_reserved, waived, attempts, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, 'transcribe', ?, ?, ?, ?, 'queued', ?, 0, 1, ?, ?)`,
+			 VALUES (?, ?, ?, ?, ?, ?, 'transcribe', ?, ?, ?, ?, 'queued', ?, ?, 1, ?, ?)`,
 		)
-		.bind(jobId, key, video.id, video.channelId ?? null, subject.subjectId, input.userId, input.language, input.replace ? 1 : 0, CAPTION_PROVIDER, settings.model, minutes, at, at)
+		.bind(jobId, key, video.id, video.channelId ?? null, subject?.subjectId ?? video.userId ?? input.userId, input.userId, input.language, input.replace ? 1 : 0, CAPTION_PROVIDER, settings.model, minutes, input.waive ? 1 : 0, at, at)
 		.run();
 	if ((inserted.meta?.changes ?? 0) === 0) {
 		// A double click won the race: give these minutes back and answer with that job
@@ -474,6 +527,8 @@ export async function requestTranslationJob(
 	if (input.sourceLanguage === input.language) throw new CaptionJobHttpError(400, 'same_language');
 	const settings = await readCaptionSettings(env);
 	if (!settings.translation.enabled) throw new CaptionJobHttpError(503, 'translation_paused');
+	if (!isOfferedTargetLanguage(settings, input.language)) throw new CaptionJobHttpError(400, 'language_not_offered', { language: input.language });
+	await checkLanguageCap(env, video.id, [input.language], settings.translation.maxLanguagesPerVideo);
 	const source = await resolveTranslationSource(env, video.id, input.sourceLanguage);
 	const provider = translationProviderFor(settings, input.language, !!env.AI_KEY_DEEPL);
 	const key = await sha256(`${video.id}|translate|${input.language}|${provider}|${input.sourceLanguage}`);
@@ -544,6 +599,26 @@ export async function requestTranslationJob(
 		logger.error('[CaptionJobs] Could not send the translate job', { jobId, videoId: video.id, error: error instanceof Error ? error.message : String(error) });
 		throw error instanceof CaptionJobHttpError ? error : new CaptionJobHttpError(503, 'queue_unavailable');
 	}
+}
+
+/** The languages a video is (being) machine-translated into: its translate jobs that did not fail or get cancelled. */
+export async function translatedLanguages(env: CaptionJobsEnv, videoId: string): Promise<string[]> {
+	const rows = await db(env)
+		.prepare("SELECT DISTINCT language FROM caption_jobs WHERE video_id = ? AND kind = 'translate' AND status NOT IN ('failed', 'cancelled')")
+		.bind(videoId)
+		.all<{ language: string }>();
+	return (rows.results ?? []).map((r) => r.language);
+}
+
+/**
+ * The per-video language cap (admin setting `translation.maxLanguagesPerVideo`), the same on every
+ * path: Studio, the importer and automatic translation. 409 `language_cap` with the cap and the
+ * languages the video already has when `languages` would take it over.
+ */
+export async function checkLanguageCap(env: CaptionJobsEnv, videoId: string, languages: string[], max: number): Promise<void> {
+	const existing = await translatedLanguages(env, videoId);
+	const total = new Set([...existing, ...languages]).size;
+	if (total > max) throw new CaptionJobHttpError(409, 'language_cap', { max, existing });
 }
 
 /** What a translate job of `language` reads (TA-20); `version` is the draft's, or the published track's (1 when it has none). */
@@ -693,7 +768,39 @@ export async function onAudioReport(env: CaptionJobsEnv, jobId: string, report: 
 }
 
 /** The processor's progress; 409 once the job is no longer active (cancelled: the processor stops). */
-export async function onProgress(env: CaptionJobsEnv, jobId: string, p: { status: CaptionJobStatus; done?: number; total?: number }, now = new Date()): Promise<boolean> {
+/**
+ * An automatic transcription's detected language (the processor reports it with the first chunk's
+ * progress). The job takes it when captions are offered in it and the video has no draft or other
+ * job in it; otherwise the job is cancelled (false: the processor stops). Nobody paid for it.
+ */
+export async function adoptDetectedLanguage(env: CaptionJobsEnv, jobId: string, language: string, now = new Date()): Promise<boolean> {
+	const row = await readRow(env, jobId);
+	if (!row || !isCaptionJobActive(row.status) || row.kind !== 'transcribe') return false;
+	if (row.language === language) return true;
+	const stop = async (why: string) => {
+		logger.info('[CaptionJobs] Automatic transcription stopped after language detection', { jobId, videoId: row.video_id, detected: language, why });
+		await cancelJob(env, row.video_id, jobId, now).catch(() => undefined);
+		return false;
+	};
+	if (row.requested_by !== AUTO_CAPTIONS_REQUESTER) return stop('not_automatic');
+	if (!CAPTION_LANGUAGE_CODES.includes(language)) return stop('unsupported_language');
+	if (!Number(row.replace_draft) && (await subtitleObject(env, captionDraftKey(row.video_id, language)))) return stop('draft_exists');
+	const key = await sha256(`${row.video_id}|transcribe|${language}|${row.provider}`);
+	try {
+		const changed = await db(env)
+			.prepare("UPDATE caption_jobs SET language = ?, idempotency_key = ?, updated_at = ? WHERE id = ? AND status NOT IN ('ready', 'failed', 'cancelled')")
+			.bind(language, key, now.toISOString(), jobId)
+			.run();
+		if ((changed.meta?.changes ?? 0) === 0) return false;
+	} catch {
+		// Another job already transcribes that language (the active-key unique index)
+		return stop('duplicate');
+	}
+	logger.info('[CaptionJobs] Detected language adopted', { jobId, videoId: row.video_id, from: row.language, to: language });
+	return true;
+}
+
+export async function onProgress(env: CaptionJobsEnv, jobId: string, p: { status: CaptionJobStatus; done?: number; total?: number; language?: string }, now = new Date()): Promise<boolean> {
 	if (!['waiting_budget', 'transcribing', 'translating', 'postprocessing'].includes(p.status)) throw new CaptionJobHttpError(400, 'invalid_status');
 	const changed = await db(env)
 		.prepare(
@@ -706,8 +813,9 @@ export async function onProgress(env: CaptionJobsEnv, jobId: string, p: { status
 	return (changed.meta?.changes ?? 0) > 0;
 }
 
-/** The day's share of the monthly caption budget, in cents (what each job message carries). */
-export const dailyCaptionBudgetUsd = (settings: Pick<CaptionSettings, 'monthlyBudgetUsd'>): number => Math.round((settings.monthlyBudgetUsd / 30) * 100) / 100;
+/** Today's allowance in cents for the admin Captions jobs view: the daily share, or the whole month with no daily limit. */
+export const dailyCaptionBudgetUsd = (settings: Pick<CaptionSettings, 'monthlyBudgetUsd' | 'budgetDailyShare'>): number =>
+	Math.round(dailyAllowanceUsd(settings.monthlyBudgetUsd, settings.budgetDailyShare) * 100) / 100;
 
 /**
  * The processor's spend of one step (admin Captions jobs view). Added whatever the job's state:
