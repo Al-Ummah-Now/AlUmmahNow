@@ -65,7 +65,7 @@ export function ChannelDesignPanel({ channelId, view, canReset, reset: resetDesi
           {published.clamped.length > 0 && <p className="text-xs text-fg-muted">{t('channels.design.adjusted')}</p>}
           {(['light', 'dark'] as const).filter((mode) => (published.checks[mode] ?? []).length > 0).map((mode) => (
             <details key={mode} className="text-sm" data-testid={`channel-design-checks-${mode}`}>
-              <summary className="cursor-pointer">{t('channels.design.checks', { mode: t(`channels.design.mode.${mode}` as MessageKey) })}</summary>
+              <summary className="cursor-pointer">{t('channels.design.checks', { mode: t(`channels.design.checkMode.${mode}` as MessageKey) })}</summary>
               <table className="mt-2 w-full text-xs">
                 <thead>
                   <tr className="text-fg-muted text-start">
