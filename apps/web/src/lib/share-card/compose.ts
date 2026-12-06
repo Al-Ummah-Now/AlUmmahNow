@@ -46,27 +46,28 @@ async function roundLogo(images: ImagesLike, avatar: ArrayBuffer, size: number):
   return streamOf(await encodePng(size, size, circleMask(size, pixels)));
 }
 
-const pageCanvas = async (images: ImagesLike) =>
-  images.input(streamOf(await encodePng(CARD_WIDTH, CARD_HEIGHT, solid(CARD_WIDTH, CARD_HEIGHT, CHANNEL_PAGE_COLOUR))));
+const pageCanvas = async (images: ImagesLike, colour = CHANNEL_PAGE_COLOUR) =>
+  images.input(streamOf(await encodePng(CARD_WIDTH, CARD_HEIGHT, solid(CARD_WIDTH, CARD_HEIGHT, colour))));
 
 /**
  * A channel (owner's pick, V3): its banner covering the whole card (a centred crop, never stretched)
  * with its logo (avatar, cut into a circle like the site's avatars, otherwise as supplied) on top at
  * the bottom-start corner, mirrored for Arabic (layout.ts channelLayout). Without a banner the logo
  * sits centred on the page colour; without a logo the banner alone. Nothing else is drawn: the
- * channel's name is the preview's title under the image.
+ * channel's name is the preview's title under the image. The page colour is the channel design's
+ * theme page colour when it has one (lib/channel-design/card-colour.ts).
  */
-export async function composeChannelCard(images: ImagesLike, avatar: ArrayBuffer | null, cover: ArrayBuffer | null, rtl = false): Promise<ArrayBuffer> {
+export async function composeChannelCard(images: ImagesLike, avatar: ArrayBuffer | null, cover: ArrayBuffer | null, rtl = false, pageColour: string = CHANNEL_PAGE_COLOUR): Promise<ArrayBuffer> {
   if (!avatar && !cover) throw new Error('A channel card needs an avatar or a banner');
   if (!cover) {
     const layout = avatarLayout();
-    return toJpeg((await pageCanvas(images)).draw(await roundLogo(images, avatar as ArrayBuffer, layout.size), { top: layout.top, left: layout.left }));
+    return toJpeg((await pageCanvas(images, pageColour)).draw(await roundLogo(images, avatar as ArrayBuffer, layout.size), { top: layout.top, left: layout.left }));
   }
   const info = await images.info(streamOf(cover));
   const { banner, logo } = channelLayout(info.width ?? 0, info.height ?? 0, rtl);
   // cover: the banner's centred crop that fills its box (never stretched)
   const bannerImage = images.input(streamOf(cover)).transform({ width: banner.width, height: banner.height, fit: 'cover', gravity: 'center' });
-  let card = (await pageCanvas(images)).draw(bannerImage, { top: banner.top, left: banner.left });
+  let card = (await pageCanvas(images, pageColour)).draw(bannerImage, { top: banner.top, left: banner.left });
   if (avatar) card = card.draw(await roundLogo(images, avatar, logo.width), { top: logo.top, left: logo.left });
   return toJpeg(card);
 }

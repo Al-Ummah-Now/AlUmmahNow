@@ -6,6 +6,7 @@ import { notFound } from 'next/navigation';
 import { isLocaleSupported } from '@/lib/i18n/utils';
 import { getCurrentUserId } from '@/lib/channel-utils';
 import { ChannelPageShell } from '@/components/Channel/ChannelPageShell';
+import { ChannelDesign } from '@/components/Channel/ChannelDesign';
 import { buildChannelJsonLd, buildChannelMetadata } from '@/lib/channel-metadata';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { notFoundMetadata } from '@/lib/seo/not-found-metadata';
@@ -52,9 +53,11 @@ export default async function ChannelLayout({
   }
 
   return (
-    <ChannelPageShell channel={channel} locale={locale} isOwner={!!userId && channel.userId === userId}>
-      <JsonLd data={await buildChannelJsonLd(channel, locale)} />
-      {children}
-    </ChannelPageShell>
+    <ChannelDesign channel={channel}>
+      <ChannelPageShell channel={channel} locale={locale} isOwner={!!userId && channel.userId === userId}>
+        <JsonLd data={await buildChannelJsonLd(channel, locale)} />
+        {children}
+      </ChannelPageShell>
+    </ChannelDesign>
   );
 }

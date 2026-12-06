@@ -686,3 +686,14 @@ html [role=menu].aun-strip-menu.aun-strip-menu.aun-strip-menu[data-slot] {
   from { transform: translateY(100%); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
 }
+
+/* Channel design (wiki AUN-CHANNEL-DESIGN §6, components/Channel/ChannelDesignScope.tsx): the channel
+   theme's backdrop replaces the site's while its page is shown, under the page's content; switching
+   into or out of a channel cross-fades its colours (never with reduced motion, set in the scope). */
+html[data-channel-backdrop] .theme-bg:not(.channel-backdrop) { display: none; }
+.theme-bg.channel-backdrop { z-index: -1; }
+html[data-channel-swap],
+html[data-channel-swap] body,
+html[data-channel-swap] body * {
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease !important;
+}

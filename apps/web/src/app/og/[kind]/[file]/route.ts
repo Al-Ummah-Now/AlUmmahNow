@@ -100,7 +100,7 @@ async function sha(text: string): Promise<string> {
 }
 
 /** What a card is made from: one image, or a channel's avatar and cover. null: not public. */
-type Plan = { kind: 'image'; source: string } | { kind: 'channel'; avatar: string | undefined; cover: string | undefined } | { kind: 'site' };
+type Plan = { kind: 'image'; source: string } | { kind: 'channel'; avatar: string | undefined; cover: string | undefined; pageColour: string | undefined } | { kind: 'site' };
 
 async function plan(kind: 'v' | 'c' | 'i', id: string): Promise<Plan | null> {
   if (kind === 'v') {
@@ -118,7 +118,7 @@ async function plan(kind: 'v' | 'c' | 'i', id: string): Promise<Plan | null> {
     const avatar = ok(channel.avatarUrl);
     const cover = ok(channel.coverUrl);
     if (!avatar && !cover) return { kind: 'site' };
-    return { kind: 'channel', avatar, cover };
+    return { kind: 'channel', avatar, cover, pageColour: channel.pageColour };
   }
   const source = fromBase64Url(id);
   // Our own public image hosts only, never a signed (expiring) URL: this is not an open proxy
@@ -143,7 +143,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
   const env = await cardEnv();
   if (what.kind === 'site' || !env.IMAGES) return siteCard(request, env);
 
-  const sources = what.kind === 'image' ? [what.source] : [what.avatar as string, what.cover ?? ''];
+  // A channel's design colour is part of what the card is made from: a new design makes a new card
+  const sources = what.kind === 'image' ? [what.source] : [what.avatar as string, what.cover ?? '', ...(what.pageColour ? [what.pageColour] : [])];
   const key = `${R2_PREFIX}/${parsed.kind}/${await sha(`${parsed.kind}:${parsed.id}`)}/${await sha(sources.map(stableSourceKey).join('|'))}${rtl ? '-ar' : ''}.jpg`;
   // A card made from an /og/i URL never changes (the URL is the source): browsers keep it a week
   const maxAge = parsed.kind === 'i' ? 604800 : EDGE_SECONDS;
@@ -165,7 +166,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
       // The logo in front of the banner; either alone when the other does not load
       const [avatar, cover] = await Promise.all([fetchImage(what.avatar as string), what.cover ? fetchImage(what.cover) : Promise.resolve(null)]);
       if (!avatar && !cover) return siteCard(request, env);
-      card = await composeChannelCard(env.IMAGES, avatar, cover, rtl);
+      card = await composeChannelCard(env.IMAGES, avatar, cover, rtl, what.pageColour);
     }
   } catch (error) {
     logger.warn('[og] Share card failed', { kind: parsed.kind, id: parsed.id.slice(0, 64), error: error instanceof Error ? error.message : String(error) });

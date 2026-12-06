@@ -40,6 +40,8 @@ export interface ActiveSiteTheme {
   id: string;
   /** Compiled CSS of a custom package (built-in themes ship in the site's stylesheet) */
   css: string | null;
+  /** A package's version (built-ins: their own, from theme-packages); channel designs check colours against it */
+  version?: string;
 }
 
 const fallback: ActiveSiteTheme = { id: DEFAULT_SITE_THEME, css: null };
@@ -293,7 +295,7 @@ async function readKept(cache: EdgeCache, adminApi: string): Promise<KeptTheme |
     if (typeof at !== 'number' || !Number.isFinite(at)) return null;
     const age = Date.now() - at;
     if (age >= KEEP_MS || age < -CLOCK_SKEW_MS || !validTheme(kept?.theme)) return null;
-    return { theme: { id: kept.theme.id, css: kept.theme.css }, at };
+    return { theme: { id: kept.theme.id, css: kept.theme.css, ...(typeof kept.theme.version === 'string' ? { version: kept.theme.version } : {}) }, at };
   } catch {
     return null;
   }
@@ -320,7 +322,7 @@ function unanswered(what: string, detail: unknown): ActiveSiteTheme {
 }
 
 /** A custom package's compiled CSS; null when it is not safe to use, undefined when it could not be read. */
-async function packageCss(url: string, id: string): Promise<string | null | undefined> {
+export async function packageCss(url: string, id: string): Promise<string | null | undefined> {
   const kept = packages.get(url);
   if (kept) return kept;
   let css: string;
@@ -409,5 +411,5 @@ async function readTheme(adminApi: string, timeoutMs: number): Promise<ActiveSit
   const css = await packageCss(pkg.css, pkg.id);
   if (css === undefined) return unanswered('package', pkg.css);
   if (css === null) return unanswered('package', 'CSS not safe to use');
-  return rendered({ id: pkg.id, css });
+  return rendered({ id: pkg.id, css, ...(typeof pkg.version === 'string' ? { version: pkg.version } : {}) });
 }

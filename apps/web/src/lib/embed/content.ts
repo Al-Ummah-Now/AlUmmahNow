@@ -11,7 +11,8 @@
 import { cache } from 'react';
 import { logger } from '@/lib/logger-server';
 import { playbackSourcesOf } from '@/lib/video/delivery';
-import { getLocalizedValue, isVideoOpenToAnyone } from '@al-ummah/shared-types';
+import { getLocalizedValue, isVideoOpenToAnyone, type ChannelDesignSummary, type PublicChannelDesign } from '@al-ummah/shared-types';
+import { channelCardColour } from '@/lib/channel-design/card-colour';
 import { shareImagePath } from './share-image';
 import { audioTracksOf } from '@/lib/video/audio-tracks';
 
@@ -382,11 +383,25 @@ export interface PublicChannelImages {
   id: string;
   avatarUrl?: string;
   coverUrl?: string;
+  /** The card's page colour from the channel's design (lib/channel-design/card-colour.ts) */
+  pageColour?: string;
+  /** The channel design's summary while its owner's tier includes it */
+  design?: ChannelDesignSummary | null;
 }
 
 export const loadPublicChannelImages = cache(async (channelId: string): Promise<PublicChannelImages | null> => {
-  const data = await anonymousGet<{ id?: string; avatarUrl?: unknown; coverUrl?: unknown; isDeleted?: unknown }>(`/api/channels/${encodeURIComponent(channelId)}`);
+  const data = await anonymousGet<{ id?: string; avatarUrl?: unknown; coverUrl?: unknown; isDeleted?: unknown; design?: ChannelDesignSummary | null }>(`/api/channels/${encodeURIComponent(channelId)}`);
   if (!data?.id || data.isDeleted === true) return null;
   const https = (v: unknown) => (typeof v === 'string' && /^https:\/\//.test(v) ? v : undefined);
-  return { id: data.id, avatarUrl: https(data.avatarUrl), coverUrl: https(data.coverUrl) };
+  const pageColour = channelCardColour(data.design) ?? undefined;
+  return { id: data.id, avatarUrl: https(data.avatarUrl), coverUrl: https(data.coverUrl), ...(pageColour ? { pageColour } : {}), design: data.design ?? null };
+});
+
+/**
+ * A channel's published design (GET /api/channels/:id/design, public, wiki AUN-CHANNEL-DESIGN §10),
+ * read anonymously: it is the same for every viewer, and an embed never acts as the viewer.
+ */
+export const loadPublicChannelDesign = cache(async (channelId: string): Promise<PublicChannelDesign | null> => {
+  const body = await anonymousGet<{ success?: boolean; result?: PublicChannelDesign | null }>(`/api/channels/${encodeURIComponent(channelId)}/design`);
+  return body?.success === true && body.result ? body.result : null;
 });
