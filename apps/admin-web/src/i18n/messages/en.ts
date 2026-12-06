@@ -5177,6 +5177,7 @@ const en = {
         account: 'Account {id}.',
         at: 'Last tried {time}.',
         fix: 'Set the {credential} in Connections',
+        fixPermission: 'Add {permission} to the {credential} in Connections',
         superAdmin: 'a\u00a0super admin sets it',
         deeplKey: 'DeepL on Caption settings (the key itself is a\u00a0server secret)',
         adminOnly: 'admins only',
