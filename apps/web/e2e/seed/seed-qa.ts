@@ -21,6 +21,9 @@
  *                          whose codes come from the auth server's E2E sink, needs E2E_CODE_SINK_SECRET)
  *   SEED_MODE              "apply" (default) or "check" (read-only: logins, D1 lookups, API reads)
  *   SEED_SKIP_ROLES        "true" to skip the D1 role assignment
+ *   SEED_REPLACE_TITLES    apply only: seed video titles (separated by "|") to delete permanently and upload
+ *                          again even though they look fine, e.g. when their media was deleted behind the
+ *                          record and a CDN edge still serves cached copies, so the 404 check cannot see it
  *   SEED_STRICT            "true" to fail the run on soft failures too
  *   SEED_MEDIA_DIR         where generated mp4s are cached (default: $TMPDIR/seed-qa-media)
  *   SEED_PROCESSING_TIMEOUT_SECONDS  max wait for Bunny encoding (default 900)
@@ -65,6 +68,7 @@ import { seedLogger as log, maskSecret } from './seed-logger';
 // ---------------------------------------------------------------------------
 
 const MODE = (process.env.SEED_MODE || 'apply').toLowerCase() === 'check' ? 'check' : 'apply';
+const REPLACE_TITLES = new Set((process.env.SEED_REPLACE_TITLES || '').split('|').map((t) => t.trim()).filter(Boolean));
 const STRICT = process.env.SEED_STRICT === 'true';
 const SKIP_ROLES = process.env.SEED_SKIP_ROLES === 'true';
 const PASSWORD = process.env.QA_SEED_PASSWORD || '';
@@ -528,7 +532,7 @@ async function ensureVideos(session: SessionTokens, channelId: string, defs: See
     if (video) {
       const age = Date.now() - new Date(video.dateCreated || 0).getTime();
       const status = await getUploadStatus(session, video);
-      const gone = status === 'ready' ? await servedMediaGone(session, video) : undefined;
+      const gone = MODE === 'apply' && REPLACE_TITLES.has(def.title) ? 'asked to replace (SEED_REPLACE_TITLES)' : status === 'ready' ? await servedMediaGone(session, video) : undefined;
       const stale = status === 'failed' || status === 'deleted' || (status === 'uploading' && age > STALE_UPLOAD_MS) || !!gone;
       if (!stale) {
         record('video', def.title, 'exists', `id=${video.id} status=${status}`);
