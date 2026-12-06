@@ -150,7 +150,7 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
                   ))}
                 </Select>
                 <span className={hint}>{t('captionSettings.dailyShareHint')}</span>
-                {src('budgetDailyShare', defaults ? shareLabel(defaults.budgetDailyShare) : undefined)}
+                {src('budgetDailyShare', defaults ? (defaults.budgetDailyShare === null ? t('captionSettings.shareNone') : t('captionSettings.shareN', { n: defaults.budgetDailyShare })) : undefined)}
                 {fieldError('budgetDailyShare')}
               </div>
             </div>

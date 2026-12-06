@@ -58,6 +58,7 @@ describe('Captions & translation page', () => {
     assert.equal(defaults.monthlyBudgetUsd, 100);
     assert.equal(text(html, 'source-monthlyBudgetUsd'), 'Default ($100 a month), not set');
     assert.match(text(html, 'source-budgetDailyShare')!, /^Default \(.*30.*\), not set$/);
+    assert.equal(text(html, 'source-budgetDailyShare')!.match(/default/gi)!.length, 1, 'says “default” once');
     assert.equal(text(html, 'source-model'), en.captionSettings.sourceDefault);
     assert.match(html, /data-testid="source-monthlyBudgetUsd"[^>]*data-source="default"/);
   });
