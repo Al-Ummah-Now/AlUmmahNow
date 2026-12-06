@@ -302,6 +302,26 @@ describe('EditableImage', () => {
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 
+  it('switching directly from one image menu to another keeps the second menu open', async () => {
+    render(
+      <>
+        <EditableImage kind="cover" editable label="Change cover" onUpload={jest.fn()} onRemove={jest.fn()} removeLabel="Remove cover" testId="cover">
+          <span />
+        </EditableImage>
+        <EditableImage kind="avatar" editable label="Change photo" onUpload={jest.fn()} onRemove={jest.fn()} removeLabel="Remove photo" testId="avatar">
+          <span />
+        </EditableImage>
+      </>
+    );
+
+    fireEvent.click(screen.getByTestId('avatar-change'));
+    expect(screen.getByTestId('avatar-menu')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByTestId('avatar-menu'), { key: 'Escape' });
+    fireEvent.click(screen.getByTestId('cover-change'));
+    expect(screen.getByTestId('cover-menu')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('cover-remove')).toBeInTheDocument());
+  });
+
   it('does not upload when the crop is cancelled, keeps Change clickable while busy, and disables Remove while busy', () => {
     const onUpload = jest.fn();
     const onRemove = jest.fn();
