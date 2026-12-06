@@ -149,7 +149,7 @@ for (const lang of LANGS) {
       ];
       await publish(page, { ...design('nahas', 'both', '#1f8a70', 'naskh'), layout });
       await viewerMode(page, 'dark');
-      await open(page, `/${lang}/@lectures`);
+      await open(page, `/${lang}/@lectures-design`);
       const blocks = page.getByTestId('channel-layout-blocks');
       // A run of blocks is one chunk; the missing section between them splits it and is left out
       await expect(blocks).toHaveCount(2);
