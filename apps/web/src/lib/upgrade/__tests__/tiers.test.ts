@@ -14,16 +14,18 @@ const unlimited: PublicTier = { ...creator, id: 'unlimited', name: 'Unlimited', 
 const pending = (tierId: string) => ({ status: 'pending', tierId }) as TierRequest;
 
 describe('tier cards', () => {
-  it('lists the same five rows on every card, from the flags, never a price', () => {
+  it('lists the same rows on every card, from the flags, never a price', () => {
     const rows = (tier: PublicTier) => tierFeatures(tier, EN_TRANSLATIONS.upgrade, 'en').map((f) => [f.key, f.included, f.text]);
     expect(rows(member)).toEqual([
       ['watch', true, 'Watch, save, comment and subscribe'],
       ['uploads', false, 'No uploads'],
       ['channels', false, 'No channel creation'],
       ['captions', false, 'No caption minutes'],
+      ['design', false, 'No channel design'],
     ]);
-    expect(rows(creator).map((r) => r[2])).toEqual(['Watch, save, comment and subscribe', 'Upload up to 2,000 videos a day', 'Create up to 3 channels', '120 caption minutes a month']);
-    expect(rows(unlimited).map((r) => r[2])).toEqual(['Watch, save, comment and subscribe', 'Upload with no daily limit', 'Create any number of channels', 'Captions with no monthly limit']);
+    expect(rows(creator).map((r) => r[2])).toEqual(['Watch, save, comment and subscribe', 'Upload up to 2,000 videos a day', 'Create up to 3 channels', '120 caption minutes a month', 'No channel design']);
+    expect(rows(unlimited).map((r) => r[2])).toEqual(['Watch, save, comment and subscribe', 'Upload with no daily limit', 'Create any number of channels', 'Captions with no monthly limit', 'No channel design']);
+    expect(rows({ ...unlimited, channelDesign: true })[4]).toEqual(['design', true, 'Channel design: your channel’s own theme, colour, layout and fonts']);
     expect(tierFeatures({ ...creator, maxChannels: 1 }, EN_TRANSLATIONS.upgrade, 'en')[2].text).toBe('Create 1 channel');
     expect(JSON.stringify(rows(creator))).not.toMatch(/\$|price|month\b.*\d+\.\d/i);
   });

@@ -37,6 +37,7 @@ export type TierLimits = Pick<CreatorTier, 'unlimited' | 'perHour' | 'perDay' | 
       | 'channels'
       | 'importCountsAgainstLimits'
       | 'agentAccess'
+      | 'channelDesign'
       | 'agentRequestsPerMinute'
       | 'agentWritesPerDay'
     >
@@ -59,6 +60,11 @@ function liveEffect(tier: TierLimits, t: Translator, n: (value: number) => strin
   return [limits, ...without].join(' ');
 }
 
+/** The channel design sentence of a tier's effect (wiki AUN-CHANNEL-DESIGN CD-D1). Unlimited implies it. */
+function designEffect(tier: TierLimits, t: Translator): string {
+  return tier.unlimited || tier.channelDesign ? t('creators.effectChannelDesign') : '';
+}
+
 /** What holding `tier` lets a user do; null = no tier. Missing flags read as allowed (tiers before the flags). */
 /** The agent access sentence of a tier's effect (wiki AUN-AGENTS §6.4): its own limits, or the defaults. */
 function agentEffect(tier: TierLimits, t: Translator, n: (value: number) => string): string {
@@ -72,7 +78,7 @@ function agentEffect(tier: TierLimits, t: Translator, n: (value: number) => stri
 export function tierEffect(tier: TierLimits | null, t: Translator, locale: Locale): string {
   if (!tier) return t('creators.effectNone');
   const n = (value: number) => formatNumber(value, locale);
-  if (tier.unlimited) return [t('creators.effectUnlimited'), agentEffect(tier, t, n)].filter(Boolean).join(' ');
+  if (tier.unlimited) return [t('creators.effectUnlimited'), designEffect(tier, t), agentEffect(tier, t, n)].filter(Boolean).join(' ');
   const uploads = tier.uploads !== false;
   const channels = tier.channels !== false;
   // Plural: one channel / two (Arabic dual) / more
@@ -93,6 +99,7 @@ export function tierEffect(tier: TierLimits | null, t: Translator, locale: Local
   if (tier.audioTracksPerVideo) parts.push(t('creators.effectAudioTracks', { count: n(tier.audioTracksPerVideo) }));
   // Imports from YouTube skip the upload limits on this tier (only said where it can upload)
   if (uploads && tier.importCountsAgainstLimits === false) parts.push(t('creators.effectImportsFree'));
+  if (channels) parts.push(designEffect(tier, t));
   parts.push(agentEffect(tier, t, n));
   return parts.filter(Boolean).join(' ');
 }
@@ -163,6 +170,8 @@ export interface TierFormValues {
   importCountsAgainstLimits: boolean;
   /** AI assistants (MCP) and the `aun` CLI (wiki AUN-AGENTS §6.4); also on unlimited tiers, never implied */
   agentAccess: boolean;
+  /** Channel design (wiki AUN-CHANNEL-DESIGN CD-D1): implied by unlimited; Unlimited ships with it on */
+  channelDesign: boolean;
   /** Empty (null): AGENT_DEFAULT_LIMITS */
   agentRequestsPerMinute: number | null;
   agentWritesPerDay: number | null;
@@ -245,6 +254,8 @@ export function tierToForm(tier?: CreatorTier): TierFormValues {
     liveEvents: tier?.liveEvents ?? true,
     // Imports count against the upload limits unless an admin turns that off (wiki AUN-YT-IMPORT)
     importCountsAgainstLimits: tier?.importCountsAgainstLimits ?? true,
+    // Channel design is off until an admin turns it on for the tier (Unlimited ships with it on)
+    channelDesign: tier?.channelDesign ?? false,
     // Agent access is off until an admin turns it on for the tier
     agentAccess: tier?.agentAccess ?? false,
     agentRequestsPerMinute: tier?.agentRequestsPerMinute ?? null,

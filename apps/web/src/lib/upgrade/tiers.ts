@@ -20,7 +20,7 @@ export const tierDescription = (tier: Pick<PublicTier, 'description' | 'descript
   (lang === 'ar' ? tier.descriptionAr || tier.description : tier.description) || null;
 
 export interface TierFeature {
-  key: 'watch' | 'uploads' | 'channels' | 'captions';
+  key: 'watch' | 'uploads' | 'channels' | 'captions' | 'design';
   included: boolean;
   text: string;
 }
@@ -47,6 +47,8 @@ export function tierFeatures(tier: PublicTier, t: UpgradeCopy, lang: Lang): Tier
     { key: 'uploads', included: tier.uploads, text: uploads },
     { key: 'channels', included: tier.channels, text: channels },
     { key: 'captions', included: tier.unlimited || tier.captionMinutesMonth > 0, text: captions },
+    // Channel design (wiki AUN-CHANNEL-DESIGN CD-D1): a server before it sends no flag, read as not included
+    { key: 'design', included: tier.channelDesign === true, text: tier.channelDesign === true ? t.channelDesign : t.noChannelDesign },
   ];
 }
 

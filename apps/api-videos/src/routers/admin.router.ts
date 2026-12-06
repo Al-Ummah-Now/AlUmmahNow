@@ -822,6 +822,8 @@ const TierBody = z
 		supportReceive: z.boolean().optional(),
 		// Agent access (AUN-AGENTS §6.4): empty limits use AGENT_DEFAULT_LIMITS
 		agentAccess: z.boolean().optional(),
+		// Channel design (AUN-CHANNEL-DESIGN CD-D1)
+		channelDesign: z.boolean().optional(),
 		agentRequestsPerMinute: z.coerce.number().nullable().optional(),
 		agentWritesPerDay: z.coerce.number().nullable().optional(),
 		live: z.boolean().optional(),

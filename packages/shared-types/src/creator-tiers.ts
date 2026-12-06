@@ -153,6 +153,12 @@ export interface CreatorTier {
    * channel owner's), and a per-user override (creator_agent_overrides) beats it. Absent = no.
    */
   agentAccess?: boolean;
+  /**
+   * Channel design (wiki AUN-CHANNEL-DESIGN CD-D1): owners on this tier may give their channel its
+   * own theme, modes, colour, layout and fonts. The channel OWNER's tier decides. Absent = no;
+   * `unlimited` implies it. On by default for Unlimited only (owner, 2026-12-05).
+   */
+  channelDesign?: boolean;
   /** Agent requests per minute for one holder (all their agents); null = AGENT_DEFAULT_LIMITS */
   agentRequestsPerMinute?: number | null;
   /** Agent writes per day (UTC) for one holder, across every channel; null = AGENT_DEFAULT_LIMITS */
@@ -252,6 +258,7 @@ export const DEFAULT_UNLIMITED_TIER: Omit<CreatorTier, 'updatedAt' | 'updatedBy'
   liveMaxConcurrent: 0,
   liveMaxStreamMinutes: 0,
   notesMax: null,
+  channelDesign: true,
 };
 
 /** Bounds an admin may set on a tier (validation, not a policy). */
@@ -319,6 +326,8 @@ export const tierAllowsUploads = (tier: Pick<CreatorTier, 'unlimited' | 'uploads
 export const tierAllowsChannels = (tier: Pick<CreatorTier, 'unlimited' | 'channels'> | null | undefined): boolean => !!tier && (tier.unlimited || tier.channels);
 
 /** Whether a tier lets its holder go live (unlimited implies it). */
+/** Channel design (wiki AUN-CHANNEL-DESIGN CD-D1): the channel owner's tier must allow it. */
+export const tierAllowsChannelDesign = (tier: Pick<CreatorTier, 'unlimited' | 'channelDesign'> | null | undefined): boolean => !!tier && (tier.unlimited || tier.channelDesign === true);
 export const tierAllowsLive = (tier: Pick<CreatorTier, 'unlimited' | 'live'> | null | undefined): boolean => !!tier && (tier.unlimited || tier.live);
 
 /** Error codes for offline download requests (wiki E14, E14-D1 & E14-D2). */

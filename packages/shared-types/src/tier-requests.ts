@@ -10,7 +10,7 @@
  *
  * Videos-side data (search D1 `tier_requests`), never Auth RBAC.
  */
-import type { CreatorTier } from './creator-tiers';
+import { tierAllowsChannelDesign, type CreatorTier } from './creator-tiers';
 
 export const TIER_REQUEST_STATUSES = ['pending', 'approved', 'declined', 'withdrawn'] as const;
 export type TierRequestStatus = (typeof TIER_REQUEST_STATUSES)[number];
@@ -60,6 +60,8 @@ export interface PublicTier {
   captionMinutesMonth: number;
   /** Upload sessions per day; null = no limit (unlimited) */
   uploadsPerDay: number | null;
+  /** Channel design (wiki AUN-CHANNEL-DESIGN CD-D1): the owner can give a channel its own theme, colour, layout and fonts. Absent from servers before it: read as false. */
+  channelDesign?: boolean;
   requestable: boolean;
 }
 
@@ -76,6 +78,7 @@ export function toPublicTier(tier: CreatorTier): PublicTier {
     maxChannels: tier.unlimited ? null : tier.maxChannels,
     captionMinutesMonth: tier.unlimited ? 0 : tier.captionMinutesMonth,
     uploadsPerDay: tier.unlimited ? null : tier.perDay,
+    channelDesign: (tier.unlimited || tier.channels) && tierAllowsChannelDesign(tier),
     requestable: tier.requestable,
   };
 }

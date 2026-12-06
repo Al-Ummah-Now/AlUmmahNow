@@ -219,6 +219,8 @@ export interface AppTranslations {
     captionMinutes: string;
     captionsUnlimited: string;
     noCaptionMinutes: string;
+    channelDesign: string;
+    noChannelDesign: string;
     howTitle: string;
     step1Title: string;
     step1Body: string;

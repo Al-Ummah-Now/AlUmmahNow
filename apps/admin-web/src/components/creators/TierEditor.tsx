@@ -401,6 +401,25 @@ function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, cre
           </>
         )}
       </fieldset>
+      {/* Channel design (wiki AUN-CHANNEL-DESIGN CD-D1): implied on unlimited tiers */}
+      <fieldset className="flex flex-col gap-3 border-t border-border pt-4" data-testid={`tier-${key}-channel-design`}>
+        <legend className="pe-3 text-fg font-medium text-sm">{t('creators.tierChannelDesign')}</legend>
+        <div className="flex flex-col gap-1 text-sm">
+          <label className="flex items-center gap-2 text-fg">
+            <input
+              type="checkbox"
+              checked={form.unlimited || form.channelDesign}
+              disabled={!canManage || form.unlimited}
+              aria-describedby={`${ids}-design-help`}
+              onChange={(e) => set('channelDesign', e.target.checked)}
+              className="h-4 w-4 accent-accent"
+              data-testid={`tier-${key}-channelDesign`}
+            />
+            {t('creators.tierChannelDesignAllowed')}
+          </label>
+          <span id={`${ids}-design-help`} className="text-xs text-fg-muted">{t('creators.helpChannelDesign')}</span>
+        </div>
+      </fieldset>
       {/* Agent access (wiki AUN-AGENTS §6.4): on unlimited tiers too, never implied; empty limits take the defaults */}
       <fieldset className="flex flex-col gap-3 border-t border-border pt-4" data-testid={`tier-${key}-agents`}>
         <legend className="pe-3 text-fg font-medium text-sm">{t('creators.tierAgents')}</legend>

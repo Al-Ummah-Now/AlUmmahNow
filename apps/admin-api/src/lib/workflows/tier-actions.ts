@@ -429,6 +429,8 @@ const FIELD_LABELS: Record<string, WorkflowLocalized> = {
   liveChat: { en: 'Live chat', ar: 'محادثة البث المباشر' },
   livePremieres: { en: 'Premieres', ar: 'العروض الأولى' },
   liveEvents: { en: 'Event tags', ar: 'وسوم المناسبات' },
+  // Channel design (wiki AUN-CHANNEL-DESIGN CD-D1)
+  channelDesign: { en: 'Channel design', ar: 'تصميم القناة' },
   // Agent access (wiki AUN-AGENTS §6.4)
   agentAccess: { en: 'Agent access (MCP and CLI)', ar: 'وصول الوكلاء (المساعدات وسطر الأوامر)' },
   agentRequestsPerMinute: { en: 'Agent requests per minute', ar: 'طلبات الوكلاء في الدقيقة' },

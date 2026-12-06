@@ -53,6 +53,8 @@ export const AR_TRANSLATIONS: AppTranslations = {
     captionMinutes: '{count, plural, one {دقيقة واحدة} two {دقيقتان} few {# دقائق} many {# دقيقة} other {# دقيقة}} من الترجمة النصية شهريًا',
     captionsUnlimited: 'الترجمة النصية دون حد شهري',
     noCaptionMinutes: 'لا دقائق للترجمة النصية',
+    channelDesign: 'تصميم القناة: سمة ولون وتخطيط وخطوط خاصة بقناتك',
+    noChannelDesign: 'لا تصميم للقناة',
     howTitle: 'كيف تعمل الطلبات',
     step1Title: 'اختر فئة',
     step1Body: 'قارن ما تتضمنه كل فئة واختر ما تحتاجه.',
