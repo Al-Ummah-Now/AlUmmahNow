@@ -51,6 +51,7 @@ import { optionalJson } from '../validation/legacy-request';
 import { DomainBody, DomainUpdateBody, SitePageBody, SiteSettingsBody } from '../validation/site-requests';
 import { publicSiteLink } from '../lib/sites/canonical';
 import { removeDomain, reserveDomain, setPrimaryHost, updateDomain } from '../lib/sites/domains';
+import { apiError } from '../lib/api-error';
 import { forwardDomainsCall, hostBody, upstreamDomainsPath, type DomainCall } from '../lib/sites/studio-domains';
 import { createPage, deletePage, listPages, publicPage, publicPageById, readPage, restorePageRevision, updatePage } from '../lib/sites/pages';
 import { adminUpdateSite, grantSite, pickUpdate, publicSiteForHost, restoreSite, revokeSite, siteUsesChannelDesign, slugAvailability, updateSiteSettings } from '../lib/sites/service';
@@ -440,11 +441,11 @@ async function domainsCall(c: Context<Env>, call: DomainCall, method: 'GET' | 'P
 	const denied = await requireSiteEditor(c, channelId);
 	if (denied) return denied;
 	const path = upstreamDomainsPath(channelId, call);
-	if (!path) return c.json({ success: false, code: 'bad_request' }, 400);
+	if (!path) return apiError(c, 400, 'bad_request');
 	let body: string | undefined;
 	if (withHost) {
 		const checked = hostBody(await c.req.text().catch(() => ''));
-		if (!checked) return c.json({ success: false, code: 'invalid_host' }, 400);
+		if (!checked) return apiError(c, 400, 'invalid_host');
 		body = checked;
 	} else if (method === 'POST') {
 		body = '{}';
