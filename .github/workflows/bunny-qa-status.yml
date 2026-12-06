@@ -9,11 +9,12 @@
 # Test library only (553336, QA + stage by name prefix): the bindings name the QA secrets and the QA and stage videos buckets, and the
 # worker refuses to delete in any library other than QA_LIBRARY_ID.
 #
-# sweep: pages through the library (newest first, 100 a call) and deletes every
-# QA video (no "[env] " name prefix, so never stage's) that no live QA record
-# refers to: no record, or a record soft-deleted over 30 min ago. Kept: the
-# theme-demo / pinned content (scripts/qa/theme-demo-keep.ts), anything younger
-# than 1 h, live-stream references, unreadable records.
+# sweep (dry-run only): pages through the library (newest first, 100 a call) and
+# counts the videos no record of their env seems to refer to. Report only since
+# 2026-12-06: the probe reads records by GUID, but a new video's record is under
+# our own id with the GUID in that env's media_provider_refs (D1), so it cannot
+# tell a live video from a leak. The QA / stage workers' hourly purge deletes
+# (apps/api-videos lib/uploads/testLibraryPurge.ts: refs, and its store must vouch).
 # timed_upload: apps/web/e2e/seed/timed-upload.ts.
 name: Bunny QA Status
 
@@ -25,9 +26,9 @@ on:
   workflow_dispatch:
     inputs:
       sweep:
-        description: 'Delete QA and stage test-library videos no live record of their env refers to (theme-demo keep list, other env, < 1 h and live streams kept). apply needs QA_LIBRARY_ID.'
+        description: 'Count QA and stage test-library videos no record of their env seems to refer to (report only: the workers purge)'
         type: choice
-        options: [none, dry-run, apply]
+        options: [none, dry-run]
         default: none
       timed_upload:
         description: 'Upload one 10 s clip as qa-creator through the QA API and time it until ready (deleted after)'
@@ -47,7 +48,7 @@ env:
   PROBE: bunny-qa-status-probe
   # The QA (and stage, by name prefix) Bunny Stream library. Never any other.
   QA_LIBRARY_ID: '553336'
-  # Above this many videos the scheduled run warns and sweeps (apply)
+  # Above this many videos the scheduled run warns and counts (dry-run)
   GUARD_MAX: '500'
 
 jobs:
@@ -178,13 +179,9 @@ jobs:
           sweep="$SWEEP_INPUT"
           if [ "$total" -gt "$GUARD_MAX" ]; then
             echo "::warning title=Bunny test library over ${GUARD_MAX}::library $QA_LIBRARY_ID holds $total videos: test uploads are leaking (#929)"
-            # The scheduled run sweeps at once; a manual run keeps the mode it was given (dry-run stays dry)
-            if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-              echo "- **guard: $total videos > $GUARD_MAX: sweeping (apply)**" >> "$GITHUB_STEP_SUMMARY"
-              sweep=apply
-            else
-              echo "- **guard: $total videos > $GUARD_MAX**" >> "$GITHUB_STEP_SUMMARY"
-            fi
+            # Report only (2026-12-06): count what a sweep would find; the workers' purge deletes
+            echo "- **guard: $total videos > $GUARD_MAX: counting (dry-run); check the workers' test-library purge**" >> "$GITHUB_STEP_SUMMARY"
+            [ "$sweep" = none ] && sweep=dry-run
           fi
           echo "sweep=$sweep" >> "$GITHUB_OUTPUT"
 
@@ -194,7 +191,7 @@ jobs:
           SWEEP: ${{ steps.guard.outputs.sweep }}
         run: |
           set -euo pipefail
-          apply=0; [ "$SWEEP" = apply ] && apply=1
+          apply=0
           page=1; calls=0; total_deleted=0; total_candidates=0
           : > "$RUNNER_TEMP/sweep.jsonl"
           while [ $calls -lt 400 ]; do

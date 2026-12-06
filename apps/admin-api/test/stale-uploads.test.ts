@@ -56,7 +56,7 @@ describe('/api/uploads/stale', () => {
   /** api-videos' answers: the lists, and each action's per id */
   const answer = (path: string, body: any) => {
     if (path.endsWith('/stale')) return { status: 200, json: { success: true, result: { items: [{ videoId: ID }, { videoId: OTHER }], audit: [{ videoId: ID }, { videoId: OTHER }], deadLetters: [{ videoId: ID }, { videoId: OTHER }, {}], counts: {} } } };
-    if (path.endsWith('/test-library-purge')) return { status: 200, json: { success: true, result: { allowed: true, state: { recent: [{ videoId: ID }, { videoId: OTHER }], deleteFailed: [{ videoId: ID }, { videoId: OTHER }] } } } };
+    if (path.endsWith('/test-library-purge')) return { status: 200, json: { success: true, result: { allowed: true, state: { recent: [{ videoId: ID }, { videoId: OTHER }], deleteFailed: [{ videoId: ID }, { videoId: OTHER }] }, audit: [{ videoId: ID }, { videoId: OTHER }] } } };
     if (path.endsWith('/keep')) return { status: 200, json: { success: true, result: { results: body.ids.map((videoId: string) => ({ videoId, kept: true })) } } };
     return { status: 200, json: { success: true, result: { results: (body?.ids ?? []).map((videoId: string) => ({ videoId, started: true })) } } };
   };
@@ -72,6 +72,9 @@ describe('/api/uploads/stale', () => {
       for (const purge of [((await (await req('/api/uploads/stale/test-library-purge')).json()) as any).result, ((await (await req('/api/uploads/stale/test-library-purge', post({ action: 'stop' }))).json()) as any).result]) {
         assert.deepEqual([purge.state.recent.map((i: any) => i.videoId), purge.state.deleteFailed.map((i: any) => i.videoId)], [shown, shown]);
       }
+      // The purge's audit rows (one per deleted Bunny video) are filtered the same way
+      const purged = ((await (await req('/api/uploads/stale/test-library-purge')).json()) as any).result;
+      assert.deepEqual(purged.audit.map((i: any) => i.videoId), shown, roles.join());
       // The actions log: rows written directly, one about the hidden video and one about no video (the mode)
       const log = (key: string, at: string) => db.prepare('INSERT INTO site_settings_log (id, key, old_value, new_value, actor_id, created_at, origin) VALUES (?, ?, NULL, ?, ?, ?, NULL)').bind(crypto.randomUUID(), key, JSON.stringify({ action: 'keep' }), 'a', at).run();
       await log(`${STALE_UPLOAD_AUDIT_PREFIX}${ID}`, '2026-11-25T01');

@@ -10,7 +10,7 @@
  *   POST /internal/uploads/keep    { ids, actor } never pick these again (until Retry)
  *   POST /internal/uploads/retry   { ids, actor } restart the check loop (a failed item, a kept one)
  *   POST /internal/uploads/mode    { mode, actor } dry-run | live
- *   GET  /internal/uploads/test-library-purge      QA/stage purge state (lib/uploads/testLibraryPurge.ts)
+ *   GET  /internal/uploads/test-library-purge      QA/stage purge state and its audit rows (lib/uploads/testLibraryPurge.ts)
  *   POST /internal/uploads/test-library-purge      { action: start|stop, dryRun?, resume?, minAgeMinutes? (10-1440), concurrency? (1-50), pageSize? (10-100), statuses? (Bunny statuses to delete, e.g. [0,1,2,3,7]), actor }
  *
  * See lib/uploads/reaper.ts for the loop and its rules.
@@ -35,7 +35,7 @@ import {
 	sweepStaleUploads,
 	writeReaperConfig,
 } from '../../lib/uploads/reaper';
-import { purgeAllowed, readPurgeState, startPurge, stopPurge, type PurgeEnv } from '../../lib/uploads/testLibraryPurge';
+import { listPurgeAudit, purgeAllowed, readPurgeState, startPurge, stopPurge, type PurgeEnv } from '../../lib/uploads/testLibraryPurge';
 
 const MAX_IDS = 100;
 const STATUSES = ['checking', 'would_delete', 'deleted', 'kept', 'skipped', 'failed'] as const;
@@ -169,7 +169,7 @@ export function createUploadsInternalRouter() {
 
 	// QA/stage only: removes every Bunny video of this environment without a record
 	app.get('/test-library-purge', async (c) =>
-		c.json({ success: true, result: { allowed: purgeAllowed(c.env), state: await readPurgeState(c.env) } }),
+		c.json({ success: true, result: { allowed: purgeAllowed(c.env), state: await readPurgeState(c.env), audit: await listPurgeAudit(c.env) } }),
 	);
 
 	app.post('/test-library-purge', async (c) => {

@@ -280,9 +280,12 @@ export default {
 			}
 			if (url.pathname === '/status') return Response.json(await status(key, libraryId, env.videos));
 			if (url.pathname === '/sweep') {
-				const apply = url.searchParams.get('apply') === '1';
-				// Deleting needs the pinned QA library id: never another library
-				if (apply && (!env.QA_LIBRARY_ID || libraryId !== env.QA_LIBRARY_ID)) return Response.json({ error: 'apply needs QA_LIBRARY_ID pinned to this library' }, { status: 403 });
+				// Report only (2026-12-06): this probe looks records up by GUID alone, but a new video's record is
+				// under our own id with its GUID in the env's media_provider_refs (D1), which the probe cannot read,
+				// so every live QA/stage video would look recordless. Deleting is the workers' own purge
+				// (apps/api-videos lib/uploads/testLibraryPurge.ts), which checks refs and needs its store to vouch.
+				if (url.searchParams.get('apply') === '1') return Response.json({ error: 'the sweep is report only; the QA / stage workers purge the library themselves' }, { status: 403 });
+				const apply = false;
 				const page = Math.max(1, Number(url.searchParams.get('page') || 1));
 				return Response.json(await sweep(key, libraryId, { qa: env.videos, stage: env.videos_stage }, page, apply));
 			}
