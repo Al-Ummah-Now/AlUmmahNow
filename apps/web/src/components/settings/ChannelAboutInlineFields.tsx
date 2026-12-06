@@ -243,7 +243,7 @@ export function ChannelAboutInlineFields({ value, onChange, editable, dirty }: C
                       <button
                         type="button"
                         onClick={() => openExistingRow(index)}
-                        className="inline-edit-target text-start px-1 -mx-1 text-[var(--fanous-color-accent)] break-all"
+                        className="inline-edit-target min-w-0 text-start px-1 -mx-1 text-[var(--fanous-color-accent)] break-words"
                       >
                         {link.title}
                       </button>
@@ -252,7 +252,7 @@ export function ChannelAboutInlineFields({ value, onChange, editable, dirty }: C
                         href={link.url}
                         target="_blank"
                         rel="nofollow noopener noreferrer ugc"
-                        className="text-[var(--fanous-color-accent)] hover:underline break-all"
+                        className="min-w-0 text-[var(--fanous-color-accent)] hover:underline break-words"
                       >
                         {link.title}
                       </a>
@@ -265,7 +265,7 @@ export function ChannelAboutInlineFields({ value, onChange, editable, dirty }: C
                         type="button"
                         onClick={() => openExistingRow(index)}
                         aria-label={t.inlineEdit.editField.replace('{field}', link.title || `${t.channel.linkTitle} ${n}`)}
-                        className="shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-full text-[var(--inline-edit-ring)] hover:bg-muted"
+                        className="inline-edit-pencil shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-full text-[var(--inline-edit-ring)] hover:bg-muted"
                       >
                         <Pencil className="w-4 h-4" aria-hidden="true" />
                       </button>

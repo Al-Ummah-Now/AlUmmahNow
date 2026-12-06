@@ -17,6 +17,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { can, type Channel, type ChannelRole } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
 import { ChannelHeader, type ChannelHeaderField } from '@/components/Channel/ChannelHeader';
@@ -49,8 +50,14 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
   const { t, dir, lang } = useLanguage();
   const text = t.studio.profile;
   const { confirm, dialog: confirmDialog } = useConfirm();
-  // Session channels feed the navigation avatar and the rail; refresh them after changes
+  // Session channels feed the navigation avatar; the Studio rail (channel switcher) is server-rendered,
+  // so it is refreshed too. Both after every saved change
   const { reloadChannels } = useMultiAccount();
+  const router = useRouter();
+  const refreshChannels = useCallback(() => {
+    void reloadChannels();
+    router.refresh();
+  }, [reloadChannels, router]);
   const handleLocked = !can(role, 'channel.handle');
   const { features } = useFeatures(channelId);
   const offlineDownloadsOn = !!features.offlineDownloads;
@@ -108,7 +115,7 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
       setSaved((s) => (s ? { ...s, [key]: url } : s));
       setDraft((d) => (d ? { ...d, [key]: url } : d));
       setChannel((c) => (c ? { ...c, [key]: url } : c));
-      void reloadChannels();
+      refreshChannels();
     } catch (error) {
       logger.error('[Studio] Channel image upload failed', { channelId, kind, error });
       setImageError(t.inlineEdit.imageFailed);
@@ -132,7 +139,7 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
         setSaved((s) => (s ? { ...s, [key]: '' } : s));
         setDraft((d) => (d ? { ...d, [key]: '' } : d));
         setChannel((c) => (c ? { ...c, [key]: '' } : c));
-        void reloadChannels();
+        refreshChannels();
       } catch (error) {
         logger.error('[Studio] Channel image not removed', { channelId, kind, error });
         setImageError(t.channel.saveFailed);
@@ -206,7 +213,7 @@ export function ProfileTab({ channelId, role }: { channelId: string; role: Chann
       setHandleTyping(null);
       setJustSaved(true);
       logger.info('[Studio] Channel profile saved', { channelId, fields: changed });
-      void reloadChannels();
+      refreshChannels();
     } catch (error) {
       logger.error('[Studio] Channel profile save failed', { channelId, error });
       setSaveError(t.inlineEdit.saveFailed);

@@ -329,7 +329,7 @@ export function InlineEditField({
         type="button"
         onClick={open}
         aria-label={t.inlineEdit.editField.replace('{field}', label)}
-        className="shrink-0 inline-flex items-center justify-center w-9 h-9 -my-1 rounded-full text-[var(--inline-edit-ring)] hover:bg-muted"
+        className="inline-edit-pencil shrink-0 inline-flex items-center justify-center w-9 h-9 -my-1 rounded-full text-[var(--inline-edit-ring)] hover:bg-muted"
         data-testid={testId ? `${testId}-edit` : undefined}
       >
         <Pencil className="w-4 h-4" aria-hidden="true" />
