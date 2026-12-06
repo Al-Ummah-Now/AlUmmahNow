@@ -184,7 +184,7 @@ export function AccessNotices({ lines, t, f, locale, access }: Common & { lines:
             </p>
             <p className="mt-0.5 text-fg">
               {fillNodes(t(g.days.length ? 'costs.ledger.access.what' : 'costs.ledger.access.whatNoDays'), { lines: g.lines.join(t('costs.ledger.listSep')), days: dayRange(g.days, f, t, locale) })}
-              {g.accountId && <> {fillNodes(t('costs.ledger.access.account'), { id: <span dir="ltr" className="font-mono text-xs">{g.accountId.length > 14 ? `${g.accountId.slice(0, 8)}…${g.accountId.slice(-6)}` : g.accountId}</span> })}</>}
+              {g.accountId && <> {fillNodes(t('costs.ledger.access.account'), { id: <span dir="ltr" className="whitespace-nowrap font-mono text-xs">{g.accountId.length > 14 ? `${g.accountId.slice(0, 8)}…${g.accountId.slice(-6)}` : g.accountId}</span> })}</>}
               {g.at && <> {fillNodes(t('costs.ledger.access.at'), { time: <LocalTime value={g.at} withTime /> })}</>}
             </p>
             {target && (
