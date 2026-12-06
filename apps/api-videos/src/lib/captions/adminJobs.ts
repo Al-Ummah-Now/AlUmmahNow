@@ -60,6 +60,11 @@ export function nextUtcMidnight(now: Date): string {
 	return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString();
 }
 
+/** 00:00 UTC on the 1st of the month after `now` (the caption budget's period with no daily limit). */
+export function nextUtcMonth(now: Date): string {
+	return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
+}
+
 async function videoTitles(env: CaptionJobsEnv, ids: string[]): Promise<Map<string, string>> {
 	const unique = [...new Set(ids)];
 	if (!unique.length) return new Map();
@@ -130,7 +135,8 @@ export async function listAdminCaptionJobs(
 		duplicates: groups.reduce((sum, g) => sum + Number(g.n) - 1, 0),
 		dailyCapUsd: dailyCaptionBudgetUsd(settings),
 		monthlyBudgetUsd: settings.monthlyBudgetUsd,
-		resetsAt: nextUtcMidnight(now),
+		dailyShare: settings.budgetDailyShare,
+		resetsAt: settings.budgetDailyShare === null ? nextUtcMonth(now) : nextUtcMidnight(now),
 	};
 }
 

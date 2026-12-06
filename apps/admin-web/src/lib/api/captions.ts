@@ -26,26 +26,15 @@ export interface CaptionSettingsView {
   environment?: { deeplKey: 'bound' | 'missing'; environment: string };
   /** Caption jobs waiting for the caption budget */
   waitingBudget?: { total: number; translate: number; oldest: string | null };
+  /** Failed caption jobs (Retry in Operations › Captions jobs) */
+  failedJobs?: { total: number };
+  /** The code defaults for this environment (what a value is while no admin has set it) */
+  defaults?: CaptionSettings;
   /** What the caption and inline budgets spent today and this month (UTC); null when unreadable */
   spend?: { day: string; month: string; captions: { todayUsd: number; monthUsd: number }; inline: { todayUsd: number; monthUsd: number } } | null;
   editions: QuranEdition[];
   translations30d: Array<{ kind: 'inline' | 'caption' | 'viewer'; requests: number; items: number; cached: number }>;
   audit: AdminAuditEntry[];
-}
-
-export interface CaptionJobRow {
-  id: string;
-  videoId: string;
-  channelId: string | null;
-  requestedBy: string;
-  automatic: boolean;
-  kind: 'transcribe' | 'translate';
-  language: string;
-  sourceLanguage: string | null;
-  status: string;
-  waived: boolean;
-  createdAt: string;
-  updatedAt: string;
 }
 
 async function fetchAdmin<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -83,8 +72,4 @@ export async function setQuranEdition(language: string, id: number): Promise<Act
 
 export async function resetQuranEdition(language: string): Promise<ActionResult<{ editions: QuranEdition[] }>> {
   return mutate(`/api/content/captions/quran-translations/${encodeURIComponent(language)}`, 'DELETE');
-}
-
-export async function listCaptionJobs(status?: string): Promise<{ items: CaptionJobRow[] }> {
-  return fetchAdmin<{ items: CaptionJobRow[] }>(`/api/content/captions/settings/jobs?limit=200${status ? `&status=${encodeURIComponent(status)}` : ''}`);
 }

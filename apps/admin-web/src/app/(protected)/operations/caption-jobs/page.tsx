@@ -46,7 +46,7 @@ export default async function CaptionJobsPage({ searchParams }: { searchParams: 
 
   return (
     <div>
-      <PageHeader locale={locale} title={t('captionJobs.title')} subtitle={t('captionJobs.subtitle')} t={t} inArea />
+      <PageHeader locale={locale} title={t('captionJobs.title')} subtitle={t(view?.dailyShare === null ? 'captionJobs.subtitleMonth' : 'captionJobs.subtitle')} t={t} inArea />
       {view && <CaptionJobsSummary view={view} canManage={canManage} />}
       <PriorityTabs
         label={t('captionJobs.statusFilter')}

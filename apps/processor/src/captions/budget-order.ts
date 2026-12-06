@@ -1,0 +1,97 @@
+/**
+ * Oldest first: who may spend the caption budget now.
+ *
+ * Without an order, every waiting job wakes after the reset and takes one step, so the day's
+ * budget is spread over hundreds of jobs and no video finishes (an import of 1,178 translations:
+ * 585 waiting, about 74 done a day, each a little further along). Here only the jobs of the
+ * oldest videos in the queue spend, CAPTION_BUDGET_LANES at a time, so whole videos finish in the
+ * order they were asked for.
+ *
+ * Fair cap: one job may take at most CAPTION_JOB_FAIR_SHARE of the period's cap; past that it goes
+ * to the back of the line until the next period, so one very long video cannot hold the budget.
+ * Its spend is counted in `ai_budget_daily` under `captions-job:<jobId>` (per UTC day, summed over
+ * the month with no daily limit), next to the shared `captions` row.
+ *
+ * A job whose turn has not come waits CAPTION_TURN_WAIT_SECONDS (plus a spread) and asks again
+ * while the budget lasts; once it is spent every job waits for the reset as before. The order is
+ * best effort: when it cannot be read the job spends, it never stalls.
+ */
+import type { Logger } from '@al-ummah/logger';
+import type { D1Database } from '@al-ummah/shared-types';
+import type { BudgetPeriod } from '../moderation/budget';
+
+/** Jobs that may spend at once, oldest videos first */
+export const CAPTION_BUDGET_LANES = 4;
+/** The most of one period's cap a single job takes before the next in line goes ahead */
+export const CAPTION_JOB_FAIR_SHARE = 0.25;
+export const CAPTION_TURN_WAIT_SECONDS = 600;
+export const CAPTION_TURN_WAIT_SPREAD_SECONDS = 600;
+/** Statuses of jobs that will spend the budget (extracting and postprocessing do not) */
+const SPENDING = ['queued', 'waiting_budget', 'transcribing', 'translating'] as const;
+const JOB_FEATURE_PREFIX = 'captions-job:';
+
+export const captionJobBudgetFeature = (jobId: string) => `${JOB_FEATURE_PREFIX}${jobId}`;
+
+export const captionTurnWaitSeconds = (random: () => number = Math.random) => CAPTION_TURN_WAIT_SECONDS + Math.floor(random() * CAPTION_TURN_WAIT_SPREAD_SECONDS);
+
+const DAY_MS = 86_400_000;
+const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+/** The UTC days of the budget's period, as ai_budget_daily keys them: [from, to) */
+function periodRange(now: number, period: BudgetPeriod): [string, string] {
+  if (period === 'day') return [day(now), day(now + DAY_MS)];
+  const d = new Date(now);
+  return [day(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)), day(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))];
+}
+
+/** Whether this job may spend the caption budget now (see the file comment). */
+export async function hasCaptionBudgetTurn(
+  env: { SEARCH_DB?: D1Database; REPORTS_DB: D1Database },
+  jobId: string,
+  capNeurons: number | null,
+  now: number,
+  period: BudgetPeriod,
+  logger: Pick<Logger, 'warn'>,
+): Promise<boolean> {
+  if (capNeurons === null || !env.SEARCH_DB) return true;
+  try {
+    const [from, to] = periodRange(now, period);
+    const spentShare = await env.REPORTS_DB.prepare(
+      `SELECT feature FROM ai_budget_daily WHERE day >= ?1 AND day < ?2 AND feature LIKE '${JOB_FEATURE_PREFIX}%'
+       GROUP BY feature HAVING SUM(reserved) >= ?3`,
+    )
+      .bind(from, to, capNeurons * CAPTION_JOB_FAIR_SHARE)
+      .all<{ feature: string }>();
+    const yielded = new Set((spentShare.results ?? []).map((r) => r.feature.slice(JOB_FEATURE_PREFIX.length)));
+    // Queue order: the video's first caption job (its translations come after its transcription),
+    // then the job's own age
+    const ahead = await env.SEARCH_DB.prepare(
+      `SELECT j.id FROM caption_jobs j WHERE j.status IN (${SPENDING.map(() => '?').join(', ')})
+       ORDER BY (SELECT MIN(f.created_at) FROM caption_jobs f WHERE f.video_id = j.video_id), j.created_at, j.id
+       LIMIT ?`,
+    )
+      .bind(...SPENDING, CAPTION_BUDGET_LANES + yielded.size)
+      .all<{ id: string }>();
+    const ids = (ahead.results ?? []).map((r) => r.id);
+    const lanes = [...ids.filter((id) => !yielded.has(id)), ...ids.filter((id) => yielded.has(id))].slice(0, CAPTION_BUDGET_LANES);
+    if (lanes.includes(jobId)) return true;
+    if (ids.includes(jobId)) return false;
+    // Not near the front: behind the others, unless its row is not (or no longer) a spending one
+    const own = await env.SEARCH_DB.prepare('SELECT status FROM caption_jobs WHERE id = ?').bind(jobId).first<{ status: string }>();
+    return !own || !(SPENDING as readonly string[]).includes(own.status);
+  } catch (error) {
+    logger.warn('[Captions] Could not read the caption queue order; the job spends without it', { jobId, error: error instanceof Error ? error.message : String(error) });
+    return true;
+  }
+}
+
+/** Counts a step's reserved cost against the job's fair share (never refused; the shared cap refuses). */
+export async function recordCaptionJobSpend(db: D1Database, jobId: string, neurons: number, now: number, logger: Pick<Logger, 'warn'>): Promise<void> {
+  try {
+    await db
+      .prepare('INSERT INTO ai_budget_daily (day, feature, reserved) VALUES (?1, ?2, ?3) ON CONFLICT (day, feature) DO UPDATE SET reserved = reserved + excluded.reserved')
+      .bind(day(now), captionJobBudgetFeature(jobId), neurons)
+      .run();
+  } catch (error) {
+    logger.warn('[Captions] Could not count a job step against its fair share', { jobId, error: error instanceof Error ? error.message : String(error) });
+  }
+}

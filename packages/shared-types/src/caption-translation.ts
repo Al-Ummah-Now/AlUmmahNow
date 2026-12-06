@@ -65,6 +65,8 @@ export interface CaptionTranslatePayload {
    * (processor only; absent on the first try and reset on every new batch).
    */
   rateLimitWaits?: number;
+  /** Already reported waiting for its budget turn, oldest videos first (processor only; see budget-order.ts) */
+  budgetTurnWait?: boolean;
 }
 
 /** The private-media key of a translate job's partial output, so a retry resumes at the failed batch. */

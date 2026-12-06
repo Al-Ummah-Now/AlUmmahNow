@@ -1168,13 +1168,6 @@ app.get('/captions/settings', async (c) => {
   return ok(c, { ...current, audit, spend });
 });
 
-/** Caption jobs (Captions & translation › Waiting jobs): every admin reads. */
-app.get('/captions/settings/jobs', async (c) => {
-  const status = c.req.query('status');
-  const limit = c.req.query('limit');
-  return ok(c, await videos(c, '/captions/settings/jobs', { query: { ...(status ? { status } : {}), ...(limit ? { limit } : {}) } }));
-});
-
 /** The settings an edit changes, each with its old and new value (the audit row; the page sends the whole form). */
 function captionSettingChanges(before: Record<string, unknown>, patch: unknown): Array<{ path: string; from: unknown; to: unknown }> {
   return captionSettingsPatchPaths(patch)

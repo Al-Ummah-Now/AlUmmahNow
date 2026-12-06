@@ -61,7 +61,7 @@ import { readStream, streamEnd, type LiveStreamRecord } from '../lib/live/stream
 import { bulkAssignTier, limitHitsSince, listCreators, tierCounts, withCreatorInfo } from '../lib/admin/creators';
 import { createChannelFor, lookupAccount, provisionProfile } from '../lib/admin/invites';
 import { invalidateQuranCreditsCache } from '../endpoints/quran/quranCredits';
-import { AUTO_CAPTIONS_REQUESTER, readCaptionSettings, readCaptionSettingsWithSources, writeCaptionSettings } from '../lib/captions/jobs';
+import { readCaptionSettings, readCaptionSettingsWithSources, writeCaptionSettings } from '../lib/captions/jobs';
 import { listTranslationEditions } from '../lib/quran/translations';
 import { readQuranIndex } from '../lib/quran/copy';
 import { platformEditions } from '../endpoints/quran/quranTranslations';
@@ -84,7 +84,7 @@ import { OnDeviceSegmentSchema, submitOnDeviceTranscript } from '../endpoints/ca
 import { CaptionJobHttpError, requestTranslationJob } from '../lib/captions/jobs';
 import { adminCancelCaptionJob, adminRetryCaptionJob, cancelDuplicateCaptionJobs, listAdminCaptionJobs } from '../lib/captions/adminJobs';
 import { SubtitleService } from '../lib/subtitles';
-import { ADMIN_CAPTION_JOB_FILTERS, ADMIN_CAPTION_JOBS_PAGE_MAX, CAPTION_JOB_STATUSES, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS, PREBUILT_LIMITS, autoTranslateLanguages, ingestTargets, type VideoMediaProviders, type VideoObject } from '@al-ummah/shared-types';
+import { ADMIN_CAPTION_JOB_FILTERS, ADMIN_CAPTION_JOBS_PAGE_MAX, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS, PREBUILT_LIMITS, autoTranslateLanguages, defaultCaptionSettings, ingestTargets, type VideoMediaProviders, type VideoObject } from '@al-ummah/shared-types';
 import { cancelRenditions, completeRenditions, putRenditionFile, stageRenditions, type PrebuiltEnv, type PrebuiltOutcome, type StagePlan, type WithPrebuilt } from '../lib/media/prebuiltUploads';
 import { readMediaSettings } from '../lib/media/settings';
 import { featureSwitchState, forgetFeatureSettings } from '../lib/features';
@@ -1054,7 +1054,14 @@ app.get('/captions/settings', async (c) => {
 		readCaptionSettingsWithSources(c.env as never),
 		platformEditions(searchDb(c)),
 		searchDb(c).prepare('SELECT kind, COUNT(*) AS requests, SUM(items) AS items, SUM(cached) AS cached FROM translation_audit WHERE at >= ? GROUP BY kind').bind(since).all<{ kind: string; requests: number; items: number; cached: number }>(),
-		searchDb(c).prepare("SELECT COUNT(*) AS n, SUM(kind = 'translate') AS translate, MIN(updated_at) AS oldest FROM caption_jobs WHERE status = 'waiting_budget'").first<{ n: number; translate: number | null; oldest: string | null }>(),
+		// Jobs waiting for the budget, and failed ones (the page links both to Operations › Captions jobs, where Retry is)
+		searchDb(c)
+			.prepare(
+				`SELECT SUM(status = 'waiting_budget') AS n, SUM(status = 'waiting_budget' AND kind = 'translate') AS translate,
+				 MIN(CASE WHEN status = 'waiting_budget' THEN updated_at END) AS oldest, SUM(status = 'failed') AS failed
+				 FROM caption_jobs WHERE status IN ('waiting_budget', 'failed')`,
+			)
+			.first<{ n: number | null; translate: number | null; oldest: string | null; failed: number | null }>(),
 	]);
 	const deepl = await deeplKeyBound(c);
 	return ok(c, {
@@ -1064,6 +1071,9 @@ app.get('/captions/settings', async (c) => {
 		// Values the admin cannot change here: read from the environment or fixed in code (the page says which)
 		environment: { deeplKey: deepl ? 'bound' : 'missing', environment: (c.env as { ENVIRONMENT?: string }).ENVIRONMENT ?? 'development' },
 		waitingBudget: { total: Number(waiting?.n ?? 0), translate: Number(waiting?.translate ?? 0), oldest: waiting?.oldest ?? null },
+		failedJobs: { total: Number(waiting?.failed ?? 0) },
+		// The code defaults for this environment, so the page can say "Default ($100 a month), not set"
+		defaults: defaultCaptionSettings(c.env as { ENVIRONMENT?: string }),
 		editions,
 		translations30d: translations.results ?? [],
 	});
@@ -1100,23 +1110,6 @@ app.post('/captions/jobs/:jobId/retry', async (c) => {
 	const videos = new R2Repository<VideoObject>(c.env.videos as R2Bucket);
 	const job = await adminRetryCaptionJob(c.env as never, parse(CaptionJobId, c.req.param('jobId')), (id) => videos.getObject(id));
 	return ok(c, { job });
-});
-// Caption jobs for the admin (Captions & translation › Waiting jobs): newest first, by status
-const CaptionSettingsJobsQuery = z.object({ status: z.enum(CAPTION_JOB_STATUSES).optional(), limit: z.coerce.number().int().min(1).max(200).optional() });
-app.get('/captions/settings/jobs', async (c) => {
-	const q = parse(CaptionSettingsJobsQuery, c.req.query());
-	const rows = await searchDb(c)
-		.prepare(
-			`SELECT id, video_id, channel_id, requested_by, kind, language, source_language, status, waived, created_at, updated_at FROM caption_jobs
-			 ${q.status ? 'WHERE status = ?' : ''} ORDER BY updated_at DESC LIMIT ?`,
-		)
-		.bind(...(q.status ? [q.status, q.limit ?? 100] : [q.limit ?? 100]))
-		.all<Record<string, unknown>>();
-	const items = (rows.results ?? []).map((r) => ({
-		id: r.id, videoId: r.video_id, channelId: r.channel_id, requestedBy: r.requested_by, automatic: r.requested_by === AUTO_CAPTIONS_REQUESTER,
-		kind: r.kind, language: r.language, sourceLanguage: r.source_language, status: r.status, waived: Number(r.waived) === 1, createdAt: r.created_at, updatedAt: r.updated_at,
-	}));
-	return ok(c, { items });
 });
 app.get('/captions/quran-translations/editions', async (c) => {
 	const lang = (c.req.query('language') ?? '').toLowerCase();

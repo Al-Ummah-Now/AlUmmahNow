@@ -12,7 +12,7 @@ import { settingHref } from '@/components/settings';
  * Where a setting's value comes from, beside the field: the code default, the admin who set it
  * and when, the old settings file, the Features page switch, or the environment (read-only).
  */
-export function SettingSource({ source, testId }: { source: CaptionSettingSource | undefined; testId?: string }) {
+export function SettingSource({ source, testId, defaultValue }: { source: CaptionSettingSource | undefined; testId?: string; defaultValue?: React.ReactNode }) {
   const { t } = useLanguage();
   const s = source ?? { kind: 'default' as const };
   let body: React.ReactNode;
@@ -36,7 +36,7 @@ export function SettingSource({ source, testId }: { source: CaptionSettingSource
       body = fillNodes(t('captionSettings.sourceEnvironment'), { name: <code dir="ltr">{s.name}</code> });
       break;
     default:
-      body = t('captionSettings.sourceDefault');
+      body = defaultValue !== undefined ? fillNodes(t('captionSettings.sourceDefaultValue'), { value: defaultValue }) : t('captionSettings.sourceDefault');
   }
   return (
     <span className="mt-1 block text-xs text-fg-muted" data-testid={testId} data-source={s.kind}>
