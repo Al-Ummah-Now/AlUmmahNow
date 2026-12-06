@@ -109,7 +109,7 @@ for (const lang of LANGS) {
       const toggle = page.getByTestId('theme-toggle');
       await expect(toggle).toHaveAttribute('aria-disabled', 'true');
       await expect(toggle).toHaveAttribute('aria-label', lang === 'ar' ? 'تُعرض هذه القناة بالوضع الفاتح فقط' : 'This channel is shown in light only');
-      await toggle.click();
+      await toggle.click({ force: true });
       expect((await html(page)).dark).toBe(false);
       await reviewChecks(page, lang);
       await shoot(page, `channel-design-nahas-light-only-${lang}-${info.project.name}.png`, info);
