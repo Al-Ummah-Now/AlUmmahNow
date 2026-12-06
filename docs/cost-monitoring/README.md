@@ -242,7 +242,7 @@ Owner: "costs should have values total and daily, should say estimate when its e
   - On days the collector did not read, it uses our records (REPORTS_DB `ai_usage_daily`, DeepL left out).
   - The estimate is kept beside the measured figure ("estimate was X, measured Y").
   - The budget's `ai` part uses the same Neurons.
-- **DeepL** is a vendor of its own (budget part `deepl`, trend series `deepl`), from `ai_usage_daily` model `deepl-pro`.
+- **DeepL** is a vendor of its own in the ledger, from `ai_usage_daily` model `deepl-pro`. The budget's `ai` part and the chart's AI series hold Workers AI and DeepL together, because the tested colour-blind-safe chart palette (`packages/fanous-tokens/charts/aun-charts.css`) has nine hues.
 - **Plans** (`cost_settings`):
   - `plans` is a super admin's setting, audited as `costs:plans` via `PUT /api/costs/plans`.
   - `plans_detected` is the collector's read of `GET /accounts/{id}/subscriptions`, which needs Billing Read.
@@ -254,21 +254,23 @@ Owner: "costs should have values total and daily, should say estimate when its e
   - Storage shows the size now against the allowance.
 - **No access**: `cost_source_days` rows in state `no_access` carry the credential, the reason (`no_token`, `invalid`, `wrong_account`, `missing_permission`), the missing permission and the account.
   - The page groups them into "No access: <credential>, <reason>". Each notice links to that credential's card under Connections (`/costs/settings?focus=connection-<p>#connection-<p>`), or shows plain text for an admin who may not open it.
-  - Days before the 2026-12-05 account move need the old account's token (`cloudflare_old` under Connections: Account Analytics Read and Containers Read). Without it they say "No access".
+  - A missing permission reads "No access: <permission> missing on the <credential>", for example "Billing Read missing on the Cloudflare token". The fix it links to reads "Add <permission> to the <credential> in Connections".
+  - Account move (2026-12-05): a day whose usage the collector stored before the move stays **Measured** even when the old account now refuses. Only days with nothing collected say "No access". Reading them needs the old account's token (`cloudflare_old` under Connections: Account Analytics Read and Containers Read).
+- **Projection without bursts** (`apps/admin-api/src/lib/steady.ts`):
+  - Month end = month so far + the last 7 full days' mean daily usage × days left, without that window's one-time burst. This applies to every Cloudflare meter (`billedCloudflare`), the budget parts (`projectMonth`) and the ledger lines.
+  - A burst is the window's largest day when it is more than 3× every other day. Only one day is ever left out, and only when another day has usage, so a cost that has just started is never hidden.
+  - `ledger.bursts` gives the reason: the videos bulk imported that day (REPORTS_DB `import_items` with an `import.attach` job).
+  - Example: the 2026-12-01 bulk import, about $104 of Containers in one day, had projected the month at $583.
+- **Containers**:
+  - The chart's Containers and Workers AI series for this month are the ledger's billed days, with the included egress (1 TB NA/EU), vCPU and Neurons applied. `container_usage_daily.cost_usd` is list price.
+  - The Containers line has `perUse`: its billed month to date per upload that finished transcoding this month, and per media hour (SEARCH_DB `media_jobs`, status `ready`).
 - **Filter**:
   - `/costs?vendor=cloudflare|bunny|deepl|resend|fixed&product=<cloudflare product>`.
   - The totals, daily bars and table, lines, quotas, badges, notices and related settings all follow it.
   - With a filter the budget and the environment breakdown (whole-platform views) are hidden.
 - **Related settings**:
-  - From the Costs page:
-    - Workers AI → caption budget, AI moderation and categorize Neuron caps.
-    - DeepL → the DeepL toggle (the key is a server secret).
-    - Containers → transcode troubleshooting.
-    - Plan → the Plans card.
-    - Bunny and Resend → their connections.
-    - Every view → alert settings.
-  - Back links from each of those pages lead to the right Costs filter.
-  - Links carry `?focus=<id>` as well as `#<id>`, because the sign-in redirect keeps the query, not the hash. `FocusTarget` (mounted in the protected layout) scrolls to and highlights the setting.
+  - Related settings come from the shared registry (`apps/admin-web/src/lib/settings-relations.ts`, `<RelatedSettings settingId>`). The Costs page shows the filter's setting: costs-workers-ai, costs-containers, costs-r2, costs-bunny, costs-deepl, costs-resend or costs-fixed, else costs-thresholds. The registry's other side links each settings page back to its Costs filter.
+  - Links carry `?focus=<id>` as well as `#<id>`, because the sign-in redirect keeps the query, not the hash. `SettingAnchorFocus` (in AdminShell) scrolls to and highlights the setting.
 
 ### 2.3 Bunny.net
 
