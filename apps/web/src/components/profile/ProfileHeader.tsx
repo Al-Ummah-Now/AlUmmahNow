@@ -76,12 +76,14 @@ export function ProfileHeader({ heading, coverUrl, avatarUrl, editing, action, c
           kind="cover"
           editable={editMode}
           label={normalizedCover ? t.inlineEdit.changeCover : t.inlineEdit.addBanner}
+          changeLabel={t.channel.changeCover}
           uploadingLabel={t.inlineEdit.uploading}
           uploading={!!editing?.uploading?.cover}
           onUpload={(file) => editing?.onImage('cover', file)}
           onRemove={normalizedCover && editing?.onRemoveImage ? () => editing.onRemoveImage?.('cover') : undefined}
           removeLabel={t.channel.removeCover}
           removeTestId="profile-cover-upload-remove"
+          dir={dir}
           inputId="coverPhotoInput"
           inputTestId="profile-cover-input"
           changeTestId="profile-cover-upload-change"
@@ -102,11 +104,13 @@ export function ProfileHeader({ heading, coverUrl, avatarUrl, editing, action, c
           kind="avatar"
           editable={editMode}
           label={t.inlineEdit.changeProfilePhoto}
+          changeLabel={t.channel.changeAvatar}
           uploading={!!editing?.uploading?.avatar}
           onUpload={(file) => editing?.onImage('avatar', file)}
           onRemove={normalizedAvatar && editing?.onRemoveImage ? () => editing.onRemoveImage?.('avatar') : undefined}
           removeLabel={t.channel.removeAvatar}
           removeTestId="profile-avatar-upload-remove"
+          dir={dir}
           inputId="profilePhotoInput"
           inputTestId="profile-photo-input"
           changeTestId="profile-avatar-upload-change"

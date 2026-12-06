@@ -3,7 +3,7 @@
  * UnsavedChangesBar and EditModeToggle.
  */
 import React, { useState } from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { EN_TRANSLATIONS } from '@/lib/i18n/translations/en';
 import { InlineEditField } from '../InlineEditField';
 import { EditableImage } from '../EditableImage';
@@ -204,28 +204,118 @@ describe('EditableImage', () => {
     expect(screen.queryByRole('button', { name: 'Change banner' })).not.toBeInTheDocument();
   });
 
-  it('picks a file, opens the crop step and uploads the cropped image', () => {
+  it('without an image, opens the file picker directly, crops and uploads', () => {
     const onUpload = jest.fn();
     render(
-      <EditableImage kind="cover" editable label="Change banner" onUpload={onUpload} testId="banner">
+      <EditableImage kind="cover" editable label="Add a banner" onUpload={onUpload} testId="banner">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img alt="cover" src="/c.jpg" />
       </EditableImage>
     );
-    expect(screen.getByRole('button', { name: 'Change banner' })).toBeInTheDocument();
+    const trigger = screen.getByRole('button', { name: 'Add a banner' });
+    expect(trigger).not.toHaveAttribute('aria-haspopup', 'menu');
+    const input = screen.getByTestId('banner-input') as HTMLInputElement;
+    expect(trigger).toHaveAttribute('for', input.id);
+    const clickSpy = jest.spyOn(input, 'click').mockImplementation(() => undefined);
+    fireEvent.click(trigger);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    clickSpy.mockRestore();
+
     const file = new File(['x'], 'banner.png', { type: 'image/png' });
-    fireEvent.change(screen.getByTestId('banner-input'), { target: { files: [file] } });
+    fireEvent.change(input, { target: { files: [file] } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply crop' }));
     expect(onUpload).toHaveBeenCalledTimes(1);
     expect((onUpload.mock.calls[0][0] as File).name).toBe('cropped.jpg');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('with an image, uses one button that opens a Change / Remove menu (no separate trash badge)', () => {
+    const onUpload = jest.fn();
+    const onRemove = jest.fn();
+    render(
+      <EditableImage
+        kind="avatar"
+        editable
+        label="Change channel picture"
+        changeLabel="Change picture"
+        onUpload={onUpload}
+        onRemove={onRemove}
+        removeLabel="Remove picture"
+        testId="avatar"
+      >
+        <span />
+      </EditableImage>
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Change channel picture' });
+    const input = screen.getByTestId('avatar-input') as HTMLInputElement;
+    // Still a label for the file input so pre-hydration clicks open the picker
+    expect(trigger.tagName).toBe('LABEL');
+    expect(trigger).toHaveAttribute('for', input.id);
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    expect(screen.queryByRole('button', { name: 'Remove picture' })).not.toBeInTheDocument();
+
+    const clickSpy = jest.spyOn(input, 'click').mockImplementation(() => undefined);
+    fireEvent.click(trigger);
+    expect(clickSpy).not.toHaveBeenCalled();
+
+    const menu = screen.getByTestId('avatar-menu');
+    expect(menu).toBeInTheDocument();
+    const changeItem = screen.getByRole('menuitem', { name: 'Change picture' });
+    const removeItem = screen.getByRole('menuitem', { name: 'Remove picture' });
+    expect(changeItem).toBeInTheDocument();
+    expect(removeItem).toHaveAttribute('data-variant', 'destructive');
+
+    fireEvent.click(changeItem);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    clickSpy.mockRestore();
+
+    // Open again and pick Remove
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove picture' }));
+    expect(onRemove).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the menu from the keyboard, closes on Escape, and returns focus to the button', async () => {
+    render(
+      <EditableImage
+        kind="avatar"
+        editable
+        label="Change channel picture"
+        changeLabel="Change picture"
+        onUpload={jest.fn()}
+        onRemove={jest.fn()}
+        removeLabel="Remove picture"
+        testId="avatar"
+      >
+        <span />
+      </EditableImage>
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Change channel picture' });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    const menu = screen.getByTestId('avatar-menu');
+    expect(menu).toBeInTheDocument();
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.queryByTestId('avatar-menu')).not.toBeInTheDocument();
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
   it('does not upload when the crop is cancelled, keeps Change clickable while busy, and disables Remove while busy', () => {
     const onUpload = jest.fn();
     const onRemove = jest.fn();
     const { rerender } = render(
-      <EditableImage kind="avatar" editable label="Change channel picture" onUpload={onUpload} onRemove={onRemove} removeLabel="Remove avatar" testId="avatar">
+      <EditableImage
+        kind="avatar"
+        editable
+        label="Change channel picture"
+        changeLabel="Change picture"
+        onUpload={onUpload}
+        onRemove={onRemove}
+        removeLabel="Remove picture"
+        testId="avatar"
+      >
         <span />
       </EditableImage>
     );
@@ -234,14 +324,31 @@ describe('EditableImage', () => {
     expect(onUpload).not.toHaveBeenCalled();
 
     rerender(
-      <EditableImage kind="avatar" editable uploading label="Change channel picture" onUpload={onUpload} onRemove={onRemove} removeLabel="Remove avatar" testId="avatar">
+      <EditableImage
+        kind="avatar"
+        editable
+        uploading
+        label="Change channel picture"
+        changeLabel="Change picture"
+        onUpload={onUpload}
+        onRemove={onRemove}
+        removeLabel="Remove picture"
+        testId="avatar"
+      >
         <span />
       </EditableImage>
     );
     const button = screen.getByRole('button', { name: 'Change channel picture' });
     expect(button).toBeEnabled();
     expect(button).toHaveAttribute('aria-busy', 'true');
-    expect(screen.getByRole('button', { name: 'Remove avatar' })).toBeDisabled();
+
+    fireEvent.click(button);
+    const changeItem = screen.getByRole('menuitem', { name: 'Change picture' });
+    const removeItem = screen.getByRole('menuitem', { name: 'Remove picture' });
+    expect(changeItem).not.toHaveAttribute('aria-disabled', 'true');
+    expect(removeItem).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(removeItem);
+    expect(onRemove).not.toHaveBeenCalled();
   });
 });
 

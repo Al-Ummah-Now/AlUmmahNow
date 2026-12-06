@@ -56,11 +56,16 @@ test.describe('Release: profile and channel images', () => {
       await page.goto(`${target().web}/${locale}/profile/edit`);
       expect(await expectLoadedImage(page.getByTestId('profile-cover-image'), `${locale} edit form cover preview`, 200)).toBe(cover);
       expect(await expectLoadedImage(page.getByTestId('profile-avatar-image'), `${locale} edit form avatar preview`, 40)).toBe(avatar);
+      await page.getByTestId('profile-cover-upload-change').click();
       await expect(page.getByTestId('profile-cover-upload-remove')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await page.getByTestId('profile-avatar-upload-change').click();
       await expect(page.getByTestId('profile-avatar-upload-remove')).toBeVisible();
+      await page.keyboard.press('Escape');
     }
 
     // Remove clears the stored cover and the preview
+    await page.getByTestId('profile-cover-upload-change').click();
     await page.getByTestId('profile-cover-upload-remove').click();
     await confirmInApp(page, webConfirm('profile-image-remove-dialog'));
     await expect(page.getByTestId('profile-cover-image')).toHaveCount(0);
@@ -93,8 +98,12 @@ test.describe('Release: profile and channel images', () => {
       await page.goto(`${target().web}/${locale}/studio/${channelId}/customisation/profile`);
       expect(await expectLoadedImage(page.getByTestId('channel-cover-image'), `${locale} channel edit cover preview`, 200)).toBe(cover);
       expect(await expectLoadedImage(page.getByTestId('channel-avatar-image'), `${locale} channel edit avatar preview`, 40)).toBe(avatar);
+      await page.getByTestId('channel-cover-upload-change').click();
       await expect(page.getByTestId('channel-cover-upload-remove')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await page.getByTestId('channel-avatar-upload-change').click();
       await expect(page.getByTestId('channel-avatar-upload-remove')).toBeVisible();
+      await page.keyboard.press('Escape');
     }
 
     // Owner view of the channel page (no shared cache in front of it for the owner)

@@ -157,7 +157,37 @@ describe('ChannelHeader', () => {
 
   it('offers "Add a banner" in edit mode when the channel has none', () => {
     render(<ChannelHeader channel={{ ...channel, coverUrl: undefined } as Channel} locale="en" editing={editing({ coverUrl: undefined })} />);
-    expect(screen.getByRole('button', { name: 'Add a banner' })).toBeInTheDocument();
+    const bannerBtn = screen.getByRole('button', { name: 'Add a banner' });
+    expect(bannerBtn).toBeInTheDocument();
+    expect(bannerBtn).not.toHaveAttribute('aria-haspopup', 'menu');
+  });
+
+  it('opens one menu for avatar and one for banner when images exist, and removes through the menu', () => {
+    const onRemoveImage = jest.fn();
+    render(<ChannelHeader channel={channel} locale="en" editing={editing({ onRemoveImage })} />);
+
+    // No separate trash buttons outside the menus
+    expect(screen.queryByTestId('channel-avatar-upload-remove')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('channel-cover-upload-remove')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('channel-avatar-upload-change'));
+    expect(screen.getByRole('menuitem', { name: 'Change picture' })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('channel-avatar-upload-remove'));
+    expect(onRemoveImage).toHaveBeenCalledWith('avatar');
+
+    fireEvent.click(screen.getByTestId('channel-cover-upload-change'));
+    expect(screen.getByRole('menuitem', { name: 'Change banner' })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('channel-cover-upload-remove'));
+    expect(onRemoveImage).toHaveBeenCalledWith('cover');
+  });
+
+  it('renders RTL menus with Arabic labels when editing in Arabic', () => {
+    render(<ChannelHeader channel={channel} locale="ar" editing={editing({ onRemoveImage: jest.fn() })} />);
+    fireEvent.click(screen.getByTestId('channel-avatar-upload-change'));
+    const menu = screen.getByTestId('channel-avatar-upload-menu');
+    expect(menu).toHaveAttribute('dir', 'rtl');
+    expect(screen.getByRole('menuitem', { name: 'تغيير الصورة' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'إزالة الصورة' })).toBeInTheDocument();
   });
 
   it('keeps the avatar a fixed square next to long names (#300)', () => {

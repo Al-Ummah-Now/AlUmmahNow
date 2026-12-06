@@ -228,10 +228,27 @@ test.describe('Profile - edit', () => {
     await expect(page.locator('#profilePhotoInput')).toHaveAttribute('accept', 'image/*');
     await expect(page.locator('#coverPhotoInput')).toHaveAttribute('accept', 'image/*');
 
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), coverBtn.click()]);
+    const coverHasMenu = (await coverBtn.getAttribute('aria-haspopup')) === 'menu';
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      (async () => {
+        await coverBtn.click();
+        if (coverHasMenu) await page.getByTestId('profile-cover-upload-menu-change').click();
+      })(),
+    ]);
     expect(chooser.isMultiple()).toBe(false);
+    const avatarHasMenu = (await avatarBtn.getAttribute('aria-haspopup')) === 'menu';
     await avatarBtn.focus();
-    const [keyboardChooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
+    const [keyboardChooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      (async () => {
+        await page.keyboard.press('Enter');
+        if (avatarHasMenu) {
+          await expect(page.getByTestId('profile-avatar-upload-menu')).toBeVisible();
+          await page.keyboard.press('Enter');
+        }
+      })(),
+    ]);
     expect(keyboardChooser).toBeTruthy();
   });
 
