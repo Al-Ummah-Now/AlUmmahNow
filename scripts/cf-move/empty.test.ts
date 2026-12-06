@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Cloudflare } from './cloudflare.ts';
-import { checkTargetAccount, dataTables, EMPTY_BUCKETS, EMPTY_D1, emptyBucket, emptyEnv, emptyPlan } from './empty.ts';
+import { checkTargetAccount, dataTables, EMPTY_BUCKETS, EMPTY_D1, emptyBucket, emptyEnv, emptyPlan, KV_CLASSES } from './empty.ts';
 import type { S3, S3Object } from './s3.ts';
 
 const TARGET = 'b'.repeat(32);
@@ -43,8 +43,9 @@ function fakeS3(buckets: Record<string, string[]>, failing = new Set<string>()) 
 }
 
 /** A Cloudflare API with the env's buckets, one D1 database and no KV or Durable Objects. */
-function fakeTarget(buckets: string[], tables: Record<string, number>, writes: string[]) {
+function fakeTarget(buckets: string[], tables: Record<string, number>, writes: string[], meta: string[] = []) {
   const rows = {...tables};
+  let metaKeys = [...meta];
   return new Cloudflare(TARGET, 'test', async (input, init) => {
     const url = new URL(String(input));
     const path = url.pathname.replace('/client/v4/accounts/' + TARGET, '');
@@ -60,6 +61,20 @@ function fakeTarget(buckets: string[], tables: Record<string, number>, writes: s
         return ok([{success: true, results: [...Object.keys(rows).map(name => ({name, sql: 'CREATE TABLE'})),
           {name: 'd1_migrations', sql: 'CREATE TABLE'}, {name: '_cf_KV', sql: 'CREATE TABLE'}]}]);
       }
+      if (sql.startsWith('SELECT key FROM search_meta')) {
+        const {params} = JSON.parse(String(init?.body)) as {params: (string | number)[]};
+        const prefixes = params.filter((_, index) => index % 2 === 1) as string[];
+        return ok([{success: true, results: metaKeys.filter(key => prefixes.some(prefix => key.startsWith(prefix))).map(key => ({key}))}]);
+      }
+      if (sql.startsWith('DELETE FROM search_meta')) {
+        writes.push('DELETE FROM search_meta (index state)');
+        metaKeys = metaKeys.filter(key => !key.startsWith('sweep:') && !key.startsWith('search:drift:'));
+        return ok([{success: true, results: []}]);
+      }
+      if (sql.startsWith('SELECT kind, target_kind')) {
+        return ok([{success: true, results: [{kind: 'user.erase', target_kind: 'user', status: 'succeeded', actor: 'system', n: 840, first: 't1', last: 't2'}]}]);
+      }
+      if (sql.startsWith('SELECT kind, CASE')) return ok([{success: true, results: [{kind: 'channel', actor: 'system', state: 'pending', n: 300, first: 't1', last: 't2'}]}]);
       const count = sql.match(/^SELECT COUNT\(\*\) AS n FROM "(.+)"$/);
       if (count) return ok([{success: true, results: [{n: rows[count[1]]}]}]);
       const remove = sql.match(/^DELETE FROM "(.+)"$/);
@@ -69,7 +84,9 @@ function fakeTarget(buckets: string[], tables: Record<string, number>, writes: s
         return ok([{success: true, results: []}]);
       }
     }
-    if (path === '/storage/kv/namespaces' || path === '/workers/durable_objects/namespaces') return ok([]);
+    if (path === '/storage/kv/namespaces') return ok([{id: 'kv1', title: 'al-ummah-now-stage-auth-storage'}, {id: 'kv2', title: 'al-ummah-now-stage-new-thing'}]);
+    if (path.startsWith('/storage/kv/namespaces/')) return ok([{name: 'k'}]);
+    if (path === '/workers/durable_objects/namespaces') return ok([]);
     return Response.json({success: false, errors: [{code: 404}]}, {status: 404});
   });
 }
@@ -91,6 +108,11 @@ test('the allowlists hold -<env> user-data names only, never a kept kind, and re
     assert.ok(!tables.includes(config), config + ' is config or history: never emptied');
   }
   assert.ok(EMPTY_BUCKETS.stage.includes('channel-tabs-stage'), 'the handle index is emptied');
+  for (const index of ['search_videos', 'search_videos_fts', 'search_channels', 'search_channels_fts', 'search_tombstones']) {
+    assert.ok(EMPTY_D1.stage[0].tables.includes(index), index + ': the search index of the emptied content');
+  }
+  assert.deepEqual(EMPTY_D1.stage[0].metaReset, ['sweep:', 'search:drift:'], 'only the index cursor and drift flag are reset');
+  for (const kind of ['auth-storage', 'app-config', 'tus-sessions', 'idempotency-kv', 'token-revocations']) assert.match(KV_CLASSES[kind], /keep$/);
   for (const env of ['prod', 'production', '', 'stage ', 'dev']) assert.throws(() => emptyPlan(env), /stage or qa only/);
 });
 
@@ -149,11 +171,15 @@ test('a dry run counts and deletes nothing; a confirmed run empties the allowlis
   const s3 = fakeS3(buckets());
   const writes: string[] = [];
   let summary = '';
-  await emptyEnv(fakeTarget(names, {content_ownership: 7, creator_tiers: 3}, writes), s3, 'stage', true, {root, log: () => {}, summary: text => void (summary = text)});
+  await emptyEnv(fakeTarget(names, {content_ownership: 7, creator_tiers: 3, search_meta: 3}, writes, ['sweep:video', 'search:drift:channel', 'discovery:last-run']), s3, 'stage', true, {root, log: () => {}, summary: text => void (summary = text)});
   assert.deepEqual(s3.deleted.sort(), ['channel-tabs-stage/handles/a', 'channel-tabs-stage/handles/b', 'channel-tabs-stage/handles/c']);
-  assert.deepEqual(writes, ['DELETE FROM "content_ownership"'], 'config tables keep their rows');
+  assert.deepEqual(writes, ['DELETE FROM "content_ownership"', 'DELETE FROM search_meta (index state)'], 'config tables keep their rows');
   assert.match(summary, /\| R2 channel-tabs-stage \| 3 objects, 0\.00 GB \| 3 deleted, empty \|/);
-  assert.match(summary, /\| D1 al-ummah-now-search-stage \| 7 rows: content_ownership 7; keeps creator_tiers 3 \| those rows deleted \|/);
+  assert.match(summary, /\| D1 al-ummah-now-search-stage \| 7 rows: content_ownership 7; search_meta index state sweep:video, search:drift:channel; keeps creator_tiers 3, search_meta 3 \| those rows deleted, index state reset \|/);
+  assert.match(summary, /\| user\.erase \| user \| succeeded \| system \| 840 \| t1 \| t2 \|/);
+  assert.match(summary, /\| channel \| system \| pending \| 300 \|/);
+  assert.match(summary, /\| KV al-ummah-now-stage-auth-storage \| 1 keys \| Auth-owned \(OpenAuth storage\): keep \|/);
+  assert.match(summary, /\| KV al-ummah-now-stage-new-thing \| 1 keys \| unclassified: not emptied \|/);
 
   await assert.rejects(emptyEnv(fakeTarget(names, {}, []), fakeS3(buckets()), 'prod', true, {root, log: () => {}, summary: () => {}}), /stage or qa only/);
 });
