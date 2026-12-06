@@ -40,6 +40,7 @@ import { AccountNoticeBody, accountEmailContact, accountEmailSettings, accountNo
 import { cleanLookup, lookup } from '../lib/admin/lookup';
 import { videoThumbnailFolder } from '../lib/admin/purgeCopies';
 import * as admin from '../lib/admin/service';
+import { ChannelDesignAdminError, designPanel, resetDesign } from '../lib/channel-design/admin';
 import { checkImage, checkThumbnailShapeFor, storeImage } from '../lib/admin/images';
 import { canCancel, canRetry, cancelJob, cancellableKind, countJobs, getJob, getJobWithLog, listJobs, retryJob } from '../lib/admin/jobs';
 import { countRetryableFailed, retryFailedProgress, startRetryFailed } from '../lib/admin/retryFailed';
@@ -355,6 +356,9 @@ app.post('/channels/:id/images/:kind', async (c) => {
 	const url = await storeImage(c.env, checkImage(form.photo), kind);
 	return ok(c, await admin.updateChannel(c.env, c.req.param('id'), kind === 'avatar' ? { avatarUrl: url } : { coverUrl: url }));
 });
+// Channel design (wiki AUN-CHANNEL-DESIGN §14.4): the Design panel and the reset to the platform default
+app.get('/channels/:id/design', async (c) => designAnswer(c, () => designPanel(c.env as never, c.req.param('id'))));
+app.post('/channels/:id/design/reset', async (c) => designAnswer(c, async () => resetDesign(c.env as never, c.req.param('id'), actor(c), ((await body(c)) as { reason?: unknown })?.reason)));
 app.post('/channels/:id/suspend', async (c) => ok(c, await admin.suspendChannel(c.env, c.req.param('id'), actor(c), parse(Reason, await body(c)).reason)));
 app.post('/channels/:id/unsuspend', async (c) => ok(c, await admin.unsuspendChannel(c.env, c.req.param('id'), actor(c))));
 app.post('/channels/:id/transfer', async (c) => {
@@ -1308,3 +1312,12 @@ app.post('/live/sessions/:id/end', async (c) => {
 });
 
 export default app;
+
+async function designAnswer(c: Context<Env>, run: () => Promise<unknown>) {
+	try {
+		return ok(c, await run());
+	} catch (error) {
+		if (error instanceof ChannelDesignAdminError) return apiError(c, error.status, error.code);
+		throw error;
+	}
+}

@@ -99,6 +99,7 @@ export type RealtimeNotificationKey =
   | 'channelMovedOutByTeam'
   | 'channelMovedOutByTeamWithReason'
   | 'channelHandleChangedByTeam'
+  | 'channelDesignResetByTeam'
   | 'channelMoveOffered'
   | 'channelMoveAccepted'
   | 'channelMoveDeclined'

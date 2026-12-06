@@ -82,6 +82,7 @@ function KindIcon({ kind }: { kind: string }) {
     case 'channelMovedOutByTeam':
     case 'channelMovedOutByTeamWithReason':
     case 'channelHandleChangedByTeam':
+    case 'channelDesignResetByTeam':
     case 'channelMoveOffered':
     case 'channelMoveAccepted':
     case 'channelMoveDeclined':

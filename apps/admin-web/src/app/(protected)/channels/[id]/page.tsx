@@ -1,6 +1,8 @@
 import Link from '@/components/AppLink';
 import { notFound } from 'next/navigation';
-import { getChannel, getChannelLabelHistory, getChannelMoveOffers, getContentPermissions, type ChannelLabelEvent } from '@/lib/api/content';
+import { getChannel, getChannelDesign, getChannelLabelHistory, getChannelMoveOffers, getContentPermissions, type ChannelLabelEvent } from '@/lib/api/content';
+import type { ChannelDesignAdminView } from '@al-ummah/shared-types';
+import { ChannelDesignCard } from './ChannelDesignCard';
 import type { AdminChannelMoveOffer } from '@al-ummah/shared-types';
 import type { AdminContentPermission, ChannelDetailView } from '@/lib/api/content-types';
 import { AdminApiError } from '@/lib/api/errors';
@@ -27,12 +29,18 @@ export default async function ChannelPage({ params }: { params: Promise<{ id: st
   let permissions: AdminContentPermission[] = [];
   let labelHistory: ChannelLabelEvent[] = [];
   let moveOffers: AdminChannelMoveOffer[] | null = [];
+  let design: ChannelDesignAdminView | null = null;
   try {
     [channel, permissions] = await Promise.all([getChannel(id), getContentPermissions()]);
     // The label history is extra: a failure leaves it out, never the page
     labelHistory = await getChannelLabelHistory(id).catch((e: unknown) => {
       logger.warn('[channels] Label history not loaded', { id, error: e instanceof Error ? e.message : String(e) });
       return [];
+    });
+    // The design panel too: it says so when it can't be read
+    design = channel.isDeleted ? null : await getChannelDesign(id).catch((e: unknown) => {
+      logger.warn('[channels] Channel design not loaded', { id, error: e instanceof Error ? e.message : String(e) });
+      return null;
     });
     // So is the owner's open offer: its card says so when it can't be read
     if (permissions.includes('channels:transfer') && !channel.isDeleted) {
@@ -174,6 +182,7 @@ export default async function ChannelPage({ params }: { params: Promise<{ id: st
             labelHistory={labelHistory}
             moveOffers={moveOffers}
           />
+          {!ch.isDeleted && <ChannelDesignCard channelId={ch.id} view={design} canReset={permissions.includes('channels:manage')} />}
         </div>
 
         <div className="space-y-6">

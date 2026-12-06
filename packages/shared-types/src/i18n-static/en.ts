@@ -1840,6 +1840,8 @@ export const EN_TRANSLATIONS: AppTranslations = {
       channelMovedOutByTeamWithReasonMessage: 'The Al Ummah Now team moved your channel \u2068{channel}\u2069 to another account. Reason: \u2068{reason}\u2069',
       channelHandleChangedByTeamTitle: 'Your channel handle changed',
       channelHandleChangedByTeamMessage: 'The Al Ummah Now team changed the handle of \u2068{channel}\u2069 to \u2068@{handle}\u2069.',
+      channelDesignResetByTeamTitle: 'Your channel design was reset',
+      channelDesignResetByTeamMessage: 'The Al Ummah Now team reset the design of \u2068{channel}\u2069 to the site design. Reason: \u2068{reason}\u2069. Your draft and history are kept in Studio.',
       // Names are isolated: a Latin name in Arabic, or an Arabic one in English, keeps its own order and punctuation
       channelMoveOfferedTitle: 'A channel was offered to you',
       channelMoveOfferedMessage: '\u2068{owner}\u2069 wants to hand \u2068{channel}\u2069 over to you. Open it to accept or decline.',

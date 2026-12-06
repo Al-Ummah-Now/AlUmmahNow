@@ -95,6 +95,7 @@ export const NOTIFICATION_KEYS = [
   'channelMovedOutByTeamWithReason',
   /** The team changed the channel's @handle (params: channel, handle); always on */
   'channelHandleChangedByTeam',
+  'channelDesignResetByTeam',
   /** Channel moves by owners (wiki AUN-CHANNEL-CLAIM §5). To a channel admin: the owner offers them the channel. params: channel, owner; always on */
   'channelMoveOffered',
   /** Channel moves by owners (wiki AUN-CHANNEL-CLAIM §5). To the owner: their admin accepted and the channel moved. params: channel, member; always on */
@@ -138,6 +139,7 @@ export const NOTIFICATION_KEY_CATEGORY: Record<NotificationKey, NotificationCate
   channelMovedOutByTeam: 'account',
   channelMovedOutByTeamWithReason: 'account',
   channelHandleChangedByTeam: 'account',
+  channelDesignResetByTeam: 'account',
   channelMoveOffered: 'account',
   channelMoveAccepted: 'account',
   channelMoveDeclined: 'account',
@@ -177,6 +179,7 @@ export const NOTIFICATION_KEY_TYPE: Record<NotificationKey, RealtimeNotification
   channelMovedOutByTeam: 'system',
   channelMovedOutByTeamWithReason: 'system',
   channelHandleChangedByTeam: 'system',
+  channelDesignResetByTeam: 'system',
   channelMoveOffered: 'system',
   channelMoveAccepted: 'system',
   channelMoveDeclined: 'system',

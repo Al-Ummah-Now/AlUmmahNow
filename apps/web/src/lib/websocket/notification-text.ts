@@ -32,6 +32,7 @@ const KEY_TO_TEXT: Record<Exclude<RealtimeNotificationKey, 'accountWarning'>, { 
   channelMovedOutByTeam: { title: 'channelMovedOutByTeamTitle', message: 'channelMovedOutByTeamMessage' },
   channelMovedOutByTeamWithReason: { title: 'channelMovedOutByTeamTitle', message: 'channelMovedOutByTeamWithReasonMessage' },
   channelHandleChangedByTeam: { title: 'channelHandleChangedByTeamTitle', message: 'channelHandleChangedByTeamMessage' },
+  channelDesignResetByTeam: { title: 'channelDesignResetByTeamTitle', message: 'channelDesignResetByTeamMessage' },
   channelMoveOffered: { title: 'channelMoveOfferedTitle', message: 'channelMoveOfferedMessage' },
   channelMoveAccepted: { title: 'channelMoveAcceptedTitle', message: 'channelMoveAcceptedMessage' },
   channelMoveDeclined: { title: 'channelMoveDeclinedTitle', message: 'channelMoveDeclinedMessage' },

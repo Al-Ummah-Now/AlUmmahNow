@@ -1839,6 +1839,8 @@ export const AR_TRANSLATIONS: AppTranslations = {
       channelMovedOutByTeamWithReasonMessage: 'نقل فريق الأمة الآن قناتك \u2068{channel}\u2069 إلى حساب آخر. السبب: \u2068{reason}\u2069',
       channelHandleChangedByTeamTitle: 'تغيّر معرّف قناتك',
       channelHandleChangedByTeamMessage: 'غيّر فريق الأمة الآن معرّف القناة \u2068{channel}\u2069 إلى \u2068@{handle}\u2069.',
+      channelDesignResetByTeamTitle: 'أُعيد تصميم قناتك إلى تصميم الموقع',
+      channelDesignResetByTeamMessage: 'أعاد فريق الأمة الآن تصميم القناة \u2068{channel}\u2069 إلى تصميم الموقع. السبب: \u2068{reason}\u2069. مسودتك وسجلّك محفوظان في الاستوديو.',
       // Names are isolated: a Latin name in Arabic, or an Arabic one in English, keeps its own order and punctuation
       channelMoveOfferedTitle: 'عُرضت عليك قناة',
       channelMoveOfferedMessage: 'وصلك عرض من \u2068{owner}\u2069 لنقل القناة \u2068{channel}\u2069 إليك. يمكنك قبول العرض أو رفضه.',

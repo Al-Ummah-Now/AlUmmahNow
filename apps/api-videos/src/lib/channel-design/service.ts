@@ -14,6 +14,7 @@ import {
 	CHANNEL_DESIGN_HISTORY_KEEP, DEFAULT_CHANNEL_DESIGN, THEME_REF, can, channelDesignKeys, channelRoleOf, normalizeChannelDesign,
 	tierAllowsChannelDesign, type AdminJob, type Channel, type ChannelDesignInput, type ChannelDesignJobView, type ChannelDesignStudioView,
 	type ChannelDesignThemeOption, type ChannelDesignUpgrade, type PublishedChannelDesign,
+	type ChannelDesignAdminView, type ChannelDesignReset,
 } from '@al-ummah/shared-types';
 import { createJob, getJob, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { channelOwnerTier } from '../creatorTiers';
@@ -235,6 +236,9 @@ export async function runChannelDesignPublish(env: DesignEnv, job: AdminJob, fet
 	const found = await readChannel(env, channelId);
 	if (!found) return { done: true, result: { skipped: 'channel_gone' } };
 	if (!(await channelEntitled(env, found.channel))) throw new Error('channel_design_not_in_tier: the owner’s tier no longer includes channel design');
+	// An admin reset the design after this publish was asked for: it must not bring it back
+	const reset = (found.channel as ChannelWithDesign).designReset;
+	if (reset && Date.parse(job.createdAt) <= Date.parse(reset.at)) return { done: true, result: { skipped: 'reset_by_admin' } };
 
 	// A replay: this job already wrote its version
 	const already = typeof job.result?.version === 'number' ? await readVersion(env, channelId, job.result.version) : null;
@@ -337,4 +341,53 @@ export async function publicDesign(env: DesignEnv, channel: Channel & { design?:
 		if (!themeCss) return { design: null, themeCss: null };
 	}
 	return { design, themeCss };
+}
+
+// ── Admin (wiki AUN-CHANNEL-DESIGN §14.4) ─────────────────────────────────
+
+type ChannelWithDesign = Channel & { design?: PublishedChannelDesign | null; designReset?: ChannelDesignReset };
+
+async function historyOf(env: Pick<DesignEnv, 'channel_sections'>, channelId: string): Promise<ChannelDesignAdminView['history']> {
+	const versions = await listVersions(env, channelId);
+	return (await Promise.all(versions.slice(0, CHANNEL_DESIGN_HISTORY_KEEP).map((v) => readVersion(env, channelId, v))))
+		.filter((v): v is PublishedChannelDesign => !!v)
+		.map((v) => ({ version: v.version, publishedAt: v.publishedAt, publishedBy: v.publishedBy }));
+}
+
+/** The Design panel: the published design, its history, the latest publish job and the last reset. */
+export async function adminDesignView(env: DesignEnv, channelId: string): Promise<ChannelDesignAdminView | null> {
+	const found = await readChannel(env, channelId);
+	if (!found) return null;
+	const channel = found.channel as ChannelWithDesign;
+	const [entitled, history, job] = await Promise.all([
+		channelEntitled(env, channel),
+		historyOf(env, channelId),
+		latestJob(env, channelId).catch(() => null),
+	]);
+	return { entitled, published: channel.design ?? null, history, job: job ? jobView(job) : null, reset: channel.designReset ?? null };
+}
+
+/**
+ * Reset to the platform default: the published design is removed; the draft and the history stay,
+ * so the owner can publish again. Publishes asked for before the reset are skipped when they run.
+ * Idempotent: a second reset of a channel without a design records nothing new.
+ */
+export async function resetChannelDesign(env: Pick<DesignEnv, 'channels'>, channelId: string, actorId: string, reason: string): Promise<{ reset: ChannelDesignReset | null; channel: Channel }> {
+	for (let attempt = 1; attempt <= 5; attempt++) {
+		const object = await env.channels.get(channelId);
+		if (!object) throw new ChannelDesignAccessError(404, 'channel_not_found');
+		const channel = await object.json<ChannelWithDesign>();
+		if (!channel.design) return { reset: null, channel };
+		const now = new Date().toISOString();
+		const reset: ChannelDesignReset = { at: now, by: actorId, reason, version: channel.design.version };
+		const next: ChannelWithDesign = { ...channel, designReset: reset, dateModified: now };
+		delete next.design;
+		const written = await env.channels.put(channelId, JSON.stringify(next), { httpMetadata: { contentType: 'application/json' }, onlyIf: { etagMatches: object.etag } });
+		if (written) {
+			logger.info('[ChannelDesign] Reset to the platform default', { channelId, actorId, version: reset.version });
+			return { reset, channel: next };
+		}
+		await new Promise((r) => setTimeout(r, 50 * attempt));
+	}
+	throw new Error('The channel kept changing; try the reset again');
 }

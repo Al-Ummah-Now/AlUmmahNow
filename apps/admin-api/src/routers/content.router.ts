@@ -66,6 +66,7 @@ import {
   parseDenyTarget,
   type AgentDenyEntry,
   captionSettingsPatchPaths,
+  CHANNEL_DESIGN_RESET_REASON,
 } from '@al-ummah/shared-types';
 import {
   countWarnings,
@@ -272,6 +273,23 @@ app.post('/channels/:id/images/:kind', async (c) => {
   const form = await c.req.formData();
   return ok(c, await audited(c, { kind: 'channel', id, action: `image:${kind}` }, () =>
     videos(c, `/channels/${encodeURIComponent(id)}/images/${encodeURIComponent(kind)}`, { method: 'POST', form })));
+});
+
+// Channel design (wiki AUN-CHANNEL-DESIGN §14.4): the Design panel, and the reset to the platform
+// default with a required reason (audited; api-videos tells the owner)
+app.get('/channels/:id/design', async (c) => ok(c, await videos(c, `/channels/${encodeURIComponent(c.req.param('id'))}/design`)));
+
+app.post('/channels/:id/design/reset', async (c) => {
+  need(c, 'channels:manage');
+  const id = c.req.param('id');
+  const input = await body(c);
+  const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+  if (reason.length < CHANNEL_DESIGN_RESET_REASON.min || reason.length > CHANNEL_DESIGN_RESET_REASON.max) {
+    return c.json({ success: false, code: 'invalid_reason', error: `A reason of ${CHANNEL_DESIGN_RESET_REASON.min}-${CHANNEL_DESIGN_RESET_REASON.max} characters is required` }, 400);
+  }
+  return ok(c, await audited(c, { kind: 'channel', id, action: 'channel-design:reset', details: { reason } }, () =>
+    videos<{ reset: { version: number | null } | null }>(c, `/channels/${encodeURIComponent(id)}/design/reset`, { method: 'POST', json: { reason } }),
+    (result) => ({ designVersion: result?.reset?.version ?? null })));
 });
 
 app.post('/channels/:id/suspend', async (c) => {

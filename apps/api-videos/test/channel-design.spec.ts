@@ -11,7 +11,8 @@ import { removeChannelPostsAndSections } from '../src/lib/channelDeletion';
 import {
 	ChannelDesignDraftSave, ChannelDesignFetch, ChannelDesignJobFetch, ChannelDesignPublish, ChannelDesignRestore, ChannelDesignStudioFetch,
 } from '../src/endpoints/channel/channelDesign';
-import { MemoryBucket, JobsQueue, buildApp, drainJobs } from './helpers';
+import { MemoryBucket, MemoryQueue, JobsQueue, buildApp, drainJobs } from './helpers';
+import { designPanel, resetDesign } from '../src/lib/channel-design/admin';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const register = (r: any) => {
@@ -114,6 +115,51 @@ describe('channel design API', () => {
 		const view = ((await (await owner.request('/api/channels/ch1/design/draft', {}, env)).json()) as any).result;
 		assert.deepEqual(view.history.map((h: any) => h.version), [3, 2, 1]);
 		assert.equal((await owner.request('/api/channels/ch1/design/restore', post({ version: 9, idempotencyKey: 'undo-0002' }), env)).status, 404);
+	});
+
+	it('an admin reset removes the published design, keeps the draft and history, tells the owner, and outlasts publishes asked for before it', async () => {
+		const env = { ...(await setup()), queue: new MemoryQueue() };
+		const owner = as('owner');
+		let etag = ((await (await owner.request('/api/channels/ch1/design/draft', json({ draft: { accent: '#1565c0' }, etag: null }), env)).json()) as any).result.etag;
+		await owner.request('/api/channels/ch1/design/publish', post({ etag, idempotencyKey: 'publish-a-key' }), env);
+		await drainJobs(env as never);
+		// A second publish is asked for, and not yet run, when the admin resets
+		etag = ((await (await owner.request('/api/channels/ch1/design/draft', json({ draft: { accent: '#c62828' }, etag }), env)).json()) as any).result.etag;
+		const pending = ((await (await owner.request('/api/channels/ch1/design/publish', post({ etag, idempotencyKey: 'publish-b-key' }), env)).json()) as any).result.job;
+
+		await assert.rejects(resetDesign(env as never, 'ch1', 'admin-1', 'short'), { code: 'invalid_reason' });
+		await new Promise((r) => setTimeout(r, 5));
+		const { reset } = await resetDesign(env as never, 'ch1', 'admin-1', 'Colours imitate an official body');
+		assert.equal(reset?.version, 1);
+		assert.equal(reset?.reason, 'Colours imitate an official body');
+		await drainJobs(env as never);
+
+		const record = env.channels.read('ch1') as any;
+		assert.equal(record.design, undefined, 'the platform default');
+		assert.equal(record.designReset.by, 'admin-1');
+		const skipped = ((await (await owner.request(`/api/channels/ch1/design/jobs/${pending.id}`, {}, env)).json()) as any).result.job;
+		assert.equal(skipped.status, 'succeeded');
+		assert.equal(skipped.version, null, 'the earlier publish did not bring it back');
+		assert.equal(((await (await as(null).request('/api/channels/ch1/design', {}, env)).json()) as any).result.design, null);
+
+		const panel = await designPanel(env as never, 'ch1');
+		assert.equal(panel.published, null);
+		assert.deepEqual(panel.history.map((h) => h.version), [1]);
+		assert.equal(panel.reset?.reason, 'Colours imitate an official body');
+		const studio = ((await (await owner.request('/api/channels/ch1/design/draft', {}, env)).json()) as any).result;
+		assert.equal(studio.draft.accent, '#c62828', 'the draft is kept');
+
+		const notice = env.queue.messages.map((m: any) => m.payload).find((p: any) => p?.notificationKey === 'channelDesignResetByTeam');
+		assert.deepEqual([notice?.recipientUserId, notice?.params?.reason], ['owner', 'Colours imitate an official body']);
+		// Again: nothing to reset, nothing new told
+		assert.equal((await resetDesign(env as never, 'ch1', 'admin-1', 'Colours imitate an official body')).reset, null);
+		assert.equal(env.queue.messages.filter((m: any) => m.payload?.notificationKey === 'channelDesignResetByTeam').length, 1);
+		await assert.rejects(designPanel(env as never, 'nope'), { code: 'channel_not_found' });
+
+		// The owner may publish again after the reset
+		await owner.request('/api/channels/ch1/design/publish', post({ etag, idempotencyKey: 'publish-c-key' }), env);
+		await drainJobs(env as never);
+		assert.equal((env.channels.read('ch1') as any).design.accent, '#c62828');
 	});
 
 	it('names the field of an invalid draft', async () => {

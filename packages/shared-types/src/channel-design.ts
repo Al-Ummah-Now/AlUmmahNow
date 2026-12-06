@@ -294,6 +294,27 @@ export interface PublicChannelDesign {
   themeCss: string | null;
 }
 
+/** An admin reset to the platform default (wiki AUN-CHANNEL-DESIGN §14.4), kept on the channel record. */
+export interface ChannelDesignReset {
+  at: string;
+  by: string;
+  reason: string;
+  /** The version that was live when it was reset */
+  version: number | null;
+}
+
+/** The videos admin's Design panel: GET (admin) /channels/:id/design. */
+export interface ChannelDesignAdminView {
+  entitled: boolean;
+  published: PublishedChannelDesign | null;
+  history: { version: number; publishedAt: string; publishedBy: string }[];
+  job: ChannelDesignJobView | null;
+  reset: ChannelDesignReset | null;
+}
+
+/** An admin's reason for a reset: required, kept in the audit log and shown to the owner. */
+export const CHANNEL_DESIGN_RESET_REASON = { min: 10, max: 500 } as const;
+
 /** Published versions kept per channel; older ones are deleted by the publish job. */
 export const CHANNEL_DESIGN_HISTORY_KEEP = 20;
 
