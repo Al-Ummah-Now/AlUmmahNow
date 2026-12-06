@@ -11,6 +11,7 @@ Owner decision SS16 and wiki AUN-SCHOLAR-SITES §4.2, issue #1212. A white-label
 | Domain state, host index, permissions | api-videos `src/lib/sites/domains.ts`; `/internal/sites/:channelId/domains…`, `/primary`, `/editor` |
 | Staff screen | admin-web Scholar sites → a site → Own domains (`SiteDomainsPanel`), needs creators:manage to change |
 | Owner screen | Studio → Site → Domains (`SiteDomains`), for the channel owner and admins (`channel.edit`), through `/api/studio/site-domains/*` on the videos site, which forwards to admin-api `/internal/site-domains` with the internal key and the user's token |
+| Owner screen in the apps | Windows and Linux Studio → Site → Domains, through api-videos `/api/sites/channel/:channelId/domains…` and `/primary` (`src/lib/sites/studio-domains.ts`). api-videos checks `channel.edit`, then forwards to the same admin-api routes with the internal key and the app's own access token. |
 
 ## Flow
 
@@ -33,4 +34,5 @@ Until the owner enables Cloudflare for SaaS on `alummahnow.org`, Cloudflare answ
 
 - api-videos `test/site-domains.spec.ts`: rules, host index, limit, live → hosts, main address, fallbacks and internal routes.
 - admin-api `test/site-domains.test.ts`: a mocked Cloudflare covering records, status mapping, 1404, the cron, permissions and the Studio key + token + `channel.edit` check.
+- api-videos `test/studio-site-domains.spec.ts`: the apps' routes: role check, host and body checks, the key and token sent on, and admin-api's answer passed back.
 - web `SiteDomains.test.tsx`: the screen, errors in words, the in-app remove dialog and the proxy's route map.

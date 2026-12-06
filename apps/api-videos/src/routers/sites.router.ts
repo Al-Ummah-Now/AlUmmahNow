@@ -32,6 +32,10 @@
  *   PUT    /api/sites/channel/:channelId/pages/:pageId               SitePageUpdate, If-Match → { page, etag }
  *   POST   /api/sites/channel/:channelId/pages/:pageId/restore       { index } → { page, etag }
  *   DELETE /api/sites/channel/:channelId/pages/:pageId               → { pages }
+ *
+ * Own domains for apps that sign in with a token (owner and admins; passed to admin-api, lib/sites/studio-domains.ts):
+ *   GET    /api/sites/channel/:channelId/domains   POST …/domains { host }   POST …/domains/:host/refresh
+ *   DELETE /api/sites/channel/:channelId/domains/:host   PUT …/primary { host }
  * For the sites Worker:
  *   GET /api/sites/by-host/:host/pages/:slug[?preview=]  → { page } | 404   (drafts only in a preview)
  *   GET /api/sites/by-host/:host/home[?preview=]         → { page | null }
@@ -47,6 +51,7 @@ import { optionalJson } from '../validation/legacy-request';
 import { DomainBody, DomainUpdateBody, SitePageBody, SiteSettingsBody } from '../validation/site-requests';
 import { publicSiteLink } from '../lib/sites/canonical';
 import { removeDomain, reserveDomain, setPrimaryHost, updateDomain } from '../lib/sites/domains';
+import { forwardDomainsCall, hostBody, upstreamDomainsPath, type DomainCall } from '../lib/sites/studio-domains';
 import { createPage, deletePage, listPages, publicPage, publicPageById, readPage, restorePageRevision, updatePage } from '../lib/sites/pages';
 import { adminUpdateSite, grantSite, pickUpdate, publicSiteForHost, restoreSite, revokeSite, siteUsesChannelDesign, slugAvailability, updateSiteSettings } from '../lib/sites/service';
 
@@ -428,3 +433,29 @@ sitesRouter.delete('/channel/:channelId/pages/:pageId', async (c) => {
 		return fail(c, error);
 	}
 });
+
+/** Own domains (§4.2) for Windows and Linux Studio: the caller's token goes on to admin-api, which checks it again. */
+async function domainsCall(c: Context<Env>, call: DomainCall, method: 'GET' | 'POST' | 'PUT' | 'DELETE', withHost: boolean) {
+	const channelId = c.req.param('channelId');
+	const denied = await requireSiteEditor(c, channelId);
+	if (denied) return denied;
+	const path = upstreamDomainsPath(channelId, call);
+	if (!path) return c.json({ success: false, code: 'bad_request' }, 400);
+	let body: string | undefined;
+	if (withHost) {
+		const checked = hostBody(await c.req.text().catch(() => ''));
+		if (!checked) return c.json({ success: false, code: 'invalid_host' }, 400);
+		body = checked;
+	} else if (method === 'POST') {
+		body = '{}';
+	}
+	const answer = await forwardDomainsCall(c.env as never, method, path, c.req.header('Authorization') ?? '', body);
+	c.header('Cache-Control', 'no-store');
+	return c.json(answer.body as object, answer.status as 200);
+}
+
+sitesRouter.get('/channel/:channelId/domains', (c) => domainsCall(c, { kind: 'list' }, 'GET', false));
+sitesRouter.post('/channel/:channelId/domains', (c) => domainsCall(c, { kind: 'add' }, 'POST', true));
+sitesRouter.post('/channel/:channelId/domains/:host/refresh', (c) => domainsCall(c, { kind: 'refresh', host: c.req.param('host') }, 'POST', false));
+sitesRouter.delete('/channel/:channelId/domains/:host', (c) => domainsCall(c, { kind: 'remove', host: c.req.param('host') }, 'DELETE', false));
+sitesRouter.put('/channel/:channelId/primary', (c) => domainsCall(c, { kind: 'primary' }, 'PUT', true));
