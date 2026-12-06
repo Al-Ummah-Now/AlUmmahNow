@@ -285,7 +285,7 @@ app.post('/channels/:id/design/reset', async (c) => {
   const input = await body(c);
   const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
   if (reason.length < CHANNEL_DESIGN_RESET_REASON.min || reason.length > CHANNEL_DESIGN_RESET_REASON.max) {
-    return c.json({ success: false, code: 'invalid_reason', error: `A reason of ${CHANNEL_DESIGN_RESET_REASON.min}-${CHANNEL_DESIGN_RESET_REASON.max} characters is required` }, 400);
+    return apiError(c, 400, 'invalid_reason', { error: `A reason of ${CHANNEL_DESIGN_RESET_REASON.min}-${CHANNEL_DESIGN_RESET_REASON.max} characters is required` });
   }
   return ok(c, await audited(c, { kind: 'channel', id, action: 'channel-design:reset', details: { reason } }, () =>
     videos<{ reset: { version: number | null } | null }>(c, `/channels/${encodeURIComponent(id)}/design/reset`, { method: 'POST', json: { reason } }),
