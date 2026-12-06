@@ -169,6 +169,10 @@ function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminC
       </td>
       <td {...stackTable.cell(t('captionJobs.colStatus'))} className={`${tdClass} text-sm`}>
         <StatusCell job={job} resetsAt={resetsAt} />
+        {/* A phone has no times column: when it last changed, under the state */}
+        <span className="md:hidden mt-1 block text-xs text-fg-muted" data-testid="caption-job-updated-narrow">
+          {fillNodes(t('captionJobs.updated'), { when: <LocalTime value={job.updatedAt} withTime /> })}
+        </span>
       </td>
       <td {...stackTable.cell(t('captionJobs.colAttempts'))} className={`${tdClass} text-sm tabular-nums`}>
         {formatNumber(job.attempts ?? 1, locale)}
