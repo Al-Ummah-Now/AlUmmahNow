@@ -132,6 +132,7 @@ describe('content endpoints: permissions', () => {
     ['PATCH', '/api/content/channels/ch_1', { name: 'New' }],
     ['POST', '/api/content/channels/ch_1/suspend', { reason: 'spam' }],
     ['POST', '/api/content/channels/ch_1/unsuspend'],
+    ['POST', '/api/content/channels/ch_1/design/reset', { reason: 'Colours imitate an official body' }],
     ['POST', '/api/content/channels/ch_1/transfer', { newOwnerId: 'usr_2' }],
     ['DELETE', '/api/content/channels/ch_1'],
     ['PATCH', '/api/content/videos/v_1', { title: 'T' }],
@@ -1218,5 +1219,42 @@ describe('captions jobs view', () => {
     assert.equal(log.at(-1)!.key, 'content:caption-job:duplicates');
 
     assert.equal((await call('/api/content/captions/jobs/bad%20id/cancel', { method: 'POST', roles: 'admin' })).status, 400);
+  });
+});
+
+describe('channel design reset (wiki AUN-CHANNEL-DESIGN §14.4)', () => {
+  it('needs a reason, is audited with the version it removed, and passes the reason to api-videos', async () => {
+    const { db, log } = fakeDb();
+    let answer: { status?: number; body: unknown } = { body: { success: true, result: { reset: { at: '2026-12-06T00:00:00.000Z', by: 'admin-1', reason: 'r', version: 3 } } } };
+    const { fetcher, calls } = fakeVideos({
+      'GET /channels/ch_1/design': () => ({ body: { success: true, result: { entitled: true, published: null, history: [], job: null, reset: null } } }),
+      'POST /channels/ch_1/design/reset': () => answer,
+    });
+    const call = appFor({ REPORTS_DB: db, VIDEOS: fetcher });
+
+    assert.equal((await call('/api/content/channels/ch_1/design', { roles: 'moderator' })).status, 200, 'anyone in the admin reads the panel');
+    for (const reason of [undefined, '   short  ', 'x'.repeat(501)]) {
+      const res = await call('/api/content/channels/ch_1/design/reset', { method: 'POST', roles: 'admin', json: { reason } });
+      assert.equal(res.status, 400);
+      assert.equal(((await res.json()) as { code: string }).code, 'invalid_reason');
+    }
+    assert.equal(calls.filter((c) => c.method === 'POST').length, 0);
+    assert.equal(log.length, 0);
+
+    const res = await call('/api/content/channels/ch_1/design/reset', { method: 'POST', roles: 'admin', json: { reason: '  Colours imitate an official body ' } });
+    assert.equal(res.status, 200);
+    const reset = calls.find((c) => c.path === '/channels/ch_1/design/reset')!;
+    assert.deepEqual(reset.body, { reason: 'Colours imitate an official body' });
+    assert.equal(reset.actor, 'admin-1');
+    assert.equal(log.length, 1);
+    const row = JSON.parse(log[0].new_value);
+    assert.equal(row.action, 'channel-design:reset');
+    assert.deepEqual(row.details, { reason: 'Colours imitate an official body' });
+    assert.deepEqual(JSON.parse(log[0].old_value!), { designVersion: 3 });
+
+    // api-videos refuses: no audit row is left
+    answer = { status: 404, body: { success: false, code: 'channel_not_found' } };
+    assert.equal((await call('/api/content/channels/ch_1/design/reset', { method: 'POST', roles: 'admin', json: { reason: 'Colours imitate an official body' } })).status, 404);
+    assert.equal(log.length, 1);
   });
 });

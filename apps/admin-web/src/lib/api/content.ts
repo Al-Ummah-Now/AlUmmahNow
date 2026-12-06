@@ -6,6 +6,7 @@
  * Reads throw (the pages show an error); changes return an ActionResult so the
  * client can show what went wrong.
  */
+import type { ChannelDesignAdminView, ChannelDesignReset } from '@al-ummah/shared-types';
 import type { ActionResult } from './errors';
 import { fetchAdmin, toResult } from './request';
 import type { AdminChannelMoveOffer, AdminUsersPage, RetryFailedProgress } from '@al-ummah/shared-types';
@@ -126,6 +127,16 @@ export async function setChannelVerified(id: string, verified: boolean, reason: 
 
 export async function suspendChannel(id: string, reason: string): Promise<ActionResult<JobResult>> {
   return toResult(() => fetchAdmin<JobResult>(`${BASE}/channels/${enc(id)}/suspend`, json('POST', { reason: reason || undefined })));
+}
+
+/** The channel's design (wiki AUN-CHANNEL-DESIGN §14.4): what is published, its history and the last publish job */
+export async function getChannelDesign(id: string): Promise<ChannelDesignAdminView> {
+  return fetchAdmin<ChannelDesignAdminView>(`${BASE}/channels/${enc(id)}/design`);
+}
+
+/** Back to the platform default, with a reason the owner sees; the draft and history stay */
+export async function resetChannelDesign(id: string, reason: string): Promise<ActionResult<{ reset: ChannelDesignReset | null }>> {
+  return toResult(() => fetchAdmin<{ reset: ChannelDesignReset | null }>(`${BASE}/channels/${enc(id)}/design/reset`, json('POST', { reason })));
 }
 
 export async function unsuspendChannel(id: string): Promise<ActionResult<JobResult>> {

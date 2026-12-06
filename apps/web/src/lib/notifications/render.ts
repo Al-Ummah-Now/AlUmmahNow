@@ -39,6 +39,7 @@ export const NOTIFICATION_CENTER_KEYS: readonly RealtimeNotificationKey[] = [
   'channelMovedOutByTeam',
   'channelMovedOutByTeamWithReason',
   'channelHandleChangedByTeam',
+  'channelDesignResetByTeam',
   'channelMoveOffered',
   'channelMoveAccepted',
   'channelMoveDeclined',

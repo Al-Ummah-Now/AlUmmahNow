@@ -49,6 +49,7 @@ function Icon({ item }: { item: NotificationItem }) {
     case 'channelMovedOutByTeam':
     case 'channelMovedOutByTeamWithReason':
     case 'channelHandleChangedByTeam':
+    case 'channelDesignResetByTeam':
     case 'channelMoveOffered':
     case 'channelMoveAccepted':
     case 'channelMoveDeclined':

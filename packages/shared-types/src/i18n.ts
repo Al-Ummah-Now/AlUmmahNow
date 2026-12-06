@@ -1969,6 +1969,8 @@ export interface AppTranslations {
       channelMovedOutByTeamWithReasonMessage: string;
       channelHandleChangedByTeamTitle: string;
       channelHandleChangedByTeamMessage: string;
+      channelDesignResetByTeamTitle: string;
+      channelDesignResetByTeamMessage: string;
       channelMoveOfferedTitle: string;
       channelMoveOfferedMessage: string;
       channelMoveAcceptedTitle: string;
