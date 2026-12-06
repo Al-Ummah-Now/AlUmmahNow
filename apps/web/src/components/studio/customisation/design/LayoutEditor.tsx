@@ -83,6 +83,16 @@ export function useEntryNames(sections: readonly PopulatedChannelSection[] | nul
   };
 }
 
+/** A block's own words, for its line in the list */
+function snippetOf(block: PageBlock): string {
+  const b = block as unknown as Record<string, unknown>;
+  for (const k of ['title', 'heading', 'text', 'label', 'caption', 'ref_id']) {
+    const v = b[k];
+    if (typeof v === 'string' && v.trim()) return v.replace(/[#*_>`]/g, '').trim().slice(0, 120);
+  }
+  return '';
+}
+
 const httpsOk = (url: string) => url === '' || /^https:\/\/[^\s/$.?#].[^\s]*$/i.test(url);
 
 interface Props {
@@ -250,8 +260,8 @@ function EntryCard({ entry, index, total, name, open, onToggle, onMove, onDuplic
         </button>
         <div className="min-w-0 flex-1 basis-40 px-1">
           <p className="truncate text-sm font-medium text-foreground" dir="auto">{name}</p>
-          <p className="truncate text-xs text-muted-foreground">
-            {entry.kind === 'section' ? text.layoutSectionHelp : incomplete ? text.layoutIncomplete : text[BLOCK_NAME[block!.type as ChannelLayoutBlockType]] as string}
+          <p className="truncate text-xs text-muted-foreground" dir="auto">
+            {entry.kind === 'section' ? text.layoutSectionHelp : incomplete ? text.layoutIncomplete : snippetOf(block!)}
           </p>
         </div>
         <div className="ms-auto flex items-center">
