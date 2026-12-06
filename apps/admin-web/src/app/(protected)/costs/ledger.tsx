@@ -69,7 +69,9 @@ const counted = (v: number, noun: 'message' | 'character' | 'day', key: MessageK
 
 const PROV_TONE: Record<CostProvenance, 'good' | 'warn' | 'bad' | undefined> = { final: 'good', measured: undefined, estimate: 'warn', no_access: 'bad' };
 /** Bar and legend colours: four hues that stay apart in every theme (accent and warning are both gold in Fawanees). */
-const PROV_COLOR: Record<CostProvenance, string> = { final: 'var(--success-fg)', measured: 'var(--info-fg)', estimate: 'var(--warning-fg)', no_access: 'var(--danger-fg)' };
+// The chart palette's tested colour-blind-safe hues (aun-charts.css), not the theme's status colours: in
+// Fawanees the link/info colour is gold like the warning, so Measured and Estimate read the same
+const PROV_COLOR: Record<CostProvenance, string> = { final: 'var(--fanous-chart-fixed)', measured: 'var(--fanous-chart-containers)', estimate: 'var(--fanous-chart-plan)', no_access: 'var(--fanous-chart-ai)' };
 /** Credentials with a card under Connections; the rest (DeepL) live elsewhere. */
 const CONNECTION_CREDENTIALS = new Set(['cloudflare', 'cloudflare_old', 'bunny', 'resend']);
 const th = 'px-3 py-2 font-medium whitespace-nowrap';
@@ -168,7 +170,7 @@ export function AccessNotices({ lines, t, f, locale, access }: Common & { lines:
         const linkable = g.credential !== null && CONNECTION_CREDENTIALS.has(g.credential);
         // The exact credential card (?focus= survives the sign-in redirect), or the DeepL key on Caption settings
         const target: FixTarget | null = linkable
-          ? { href: settingHref({ route: '/costs/settings', anchor: `connection-${g.credential}` }), label: t('costs.ledger.access.fix', { credential }), allowed: access.manage, why: access.manage ? undefined : t('costs.ledger.access.superAdmin') }
+          ? { href: settingHref({ route: '/costs/settings', anchor: `connection-${g.credential}` }), label: g.reason === 'missing_permission' && permission ? t('costs.ledger.access.fixPermission', { credential, permission }) : t('costs.ledger.access.fix', { credential }), allowed: access.manage, why: access.manage ? undefined : t('costs.ledger.access.superAdmin') }
           : g.credential === 'deepl'
             ? { href: settingHref('caption-deepl'), label: t('costs.ledger.access.deeplKey'), allowed: access.content, why: access.content ? undefined : t('costs.ledger.access.adminOnly') }
             : null;
@@ -277,10 +279,14 @@ function LinesTable({ lines, t, f, locale }: Common & { lines: CostLedgerLine[] 
               <span className="font-medium text-fg">{lineName(l, t)}</span>
               <ProvenanceBadge p={l.provenance} t={t} />
             </div>
-            <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
-              <div className="min-w-0"><dt className="text-xs text-fg-muted">{t('costs.ledger.mtd')}</dt><dd className="tabular-nums text-fg [overflow-wrap:anywhere]">{f.usd(l.mtd)}</dd></div>
-              <div className="min-w-0"><dt className="text-xs text-fg-muted">{t('costs.ledger.today')}</dt><dd className="tabular-nums text-fg [overflow-wrap:anywhere]">{f.usd(l.today)}</dd></div>
-              <div className="min-w-0"><dt className="text-xs text-fg-muted">{t('costs.ledger.projected')}</dt><dd className="tabular-nums text-fg [overflow-wrap:anywhere]">{f.usd(l.projected)}</dd></div>
+            {/* One row per figure: three columns split «دولار أمريكي» mid-word at 390px */}
+            <dl className="mt-2 space-y-1 text-sm">
+              {([['costs.ledger.mtd', l.mtd], ['costs.ledger.today', l.today], ['costs.ledger.projected', l.projected]] as const).map(([k, v]) => (
+                <div key={k} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
+                  <dt className="text-xs text-fg-muted">{t(k)}</dt>
+                  <dd className="tabular-nums text-fg">{f.usd(v)}</dd>
+                </div>
+              ))}
             </dl>
             <p className="mt-1 text-xs text-fg-muted">{t(`costs.ledger.sources.${l.source}` as MessageKey)}</p>
             {estimateNote(l)}
