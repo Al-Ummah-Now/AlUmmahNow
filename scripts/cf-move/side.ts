@@ -18,6 +18,7 @@ import { readState, stateBucket, stateClient } from './state.ts';
 import { PREVIEW_DOMAIN } from '../release/skew-config.ts';
 import { emptyEnv } from './empty.ts';
 import { auditSecrets, storeTurnstile } from './credentials.ts';
+import { aiReport, containerReport, costTables } from './containers.ts';
 
 // Side jobs that run next to a long step of the move (the final copy holds the workflow's queue for hours). They use
 // the target account only and never take the state lock or write the state, so they cannot disturb the running step.
@@ -34,6 +35,8 @@ import { auditSecrets, storeTurnstile } from './credentials.ts';
 //          databases, so the env starts fresh for the seed. A dry run (names and counts) unless confirmed.
 //   audit-secrets  read-only (credentials.ts): checks the account-bound credentials in the shared Secrets Store from a
 //          temporary probe Worker in the target, so no value reaches the runner. Fails when one is invalid.
+//   costs  read-only, both accounts (containers.ts): al-ummah's container applications per day and hour, Workers AI
+//          neurons per day and model, and our own cost tables (SELECTs only), to check the Costs page against them.
 //   store-turnstile  copies the target Turnstile widget's secret into Secrets Store turnstile-secret after siteverify
 //          from inside Cloudflare accepts it. A check only unless confirmed with "APPLY store turnstile-secret".
 // Logs are public: names, counts, states and times only. No ids.
@@ -321,9 +324,9 @@ async function main() {
     confirm: {type: 'string'}, bucket: {type: 'string'}, env: {type: 'string'}, shards: {type: 'string'}, shard: {type: 'string'}, 'stale-before': {type: 'string'},
   }});
   const job = positionals[0];
-  if (positionals.length !== 1 || !['peek', 'stubs', 'copy', 'queues', 'ensure-queues', 'access', 'empty', 'audit-secrets', 'store-turnstile'].includes(job)) {
+  if (positionals.length !== 1 || !['peek', 'stubs', 'copy', 'queues', 'ensure-queues', 'access', 'empty', 'audit-secrets', 'store-turnstile', 'costs'].includes(job)) {
     throw new Error('Usage: side.ts peek [--bucket name] | stubs --confirm "APPLY stubs prod" | queues --bucket text | ' +
-      'ensure-queues --bucket name,name --confirm "APPLY queues" | access | ' +
+      'ensure-queues --bucket name,name --confirm "APPLY queues" | access | costs | ' +
       'copy --bucket name --shards n --shard i --confirm "APPLY copy <bucket>" | empty --env stage|qa [--confirm "APPLY empty <env>"] | audit-secrets | store-turnstile [--confirm "APPLY store turnstile-secret"]');
   }
   if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('Side jobs run in the approved GitHub Actions workflow');
@@ -349,6 +352,21 @@ async function main() {
   if (job === 'ensure-queues') {
     if (values.confirm !== 'APPLY queues') throw new Error('Confirm with: APPLY queues');
     await ensureQueues(target, (values.bucket ?? '').split(',').map(name => name.trim()).filter(Boolean));
+    return;
+  }
+  if (job === 'costs') {
+    // Read-only on both accounts. The source is the account production ran on until the move (CF_MOVE_SOURCE_*).
+    const sourceId = process.env.CF_MOVE_SOURCE_ACCOUNT_ID;
+    const sourceToken = process.env.CF_MOVE_SOURCE_API_TOKEN;
+    const reader = target.withToken(token, true);
+    if (sourceId && sourceToken && sourceId !== target.id) {
+      const source = new Cloudflare(sourceId, sourceToken, fetch, undefined, true);
+      await containerReport(source, 'source (before the move)', log);
+      await aiReport(source, 'source (before the move)', log);
+    } else log('No source account credentials: the source account is not read.');
+    await containerReport(reader, 'target (production since the move)', log);
+    await aiReport(reader, 'target (production since the move)', log);
+    await costTables(target, log);
     return;
   }
   if (job === 'access') {
