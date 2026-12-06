@@ -15,10 +15,12 @@ import type { Inventory, Resource } from './inventory.ts';
 import { wranglerRunner } from './relay.ts';
 import type { S3, S3Object } from './s3.ts';
 import { readState, stateBucket, stateClient } from './state.ts';
+import { PREVIEW_DOMAIN } from '../release/skew-config.ts';
 
 // Side jobs that run next to a long step of the move (the final copy holds the workflow's queue for hours). They use
 // the target account only and never take the state lock or write the state, so they cannot disturb the running step.
-//   peek   read-only: what the copy has reached (Super Slurper jobs, target buckets, D1 databases, Workers).
+//   peek   read-only: what the copy has reached (Super Slurper jobs, target buckets, D1 databases, Workers), and the
+//          target's workers.dev subdomain against the one skew protection fetches old versions from.
 //   stubs  creates the production Workers the target lacks as stubs and attaches their custom domains.
 //   ensure-queues  target account: creates the named queues the target lacks and says what Cloudflare answers.
 //   access read-only, both accounts: Access applications by hostname, and the hostnames the target lacks.
@@ -43,6 +45,19 @@ async function section(title: string, work: () => Promise<void>) {
   }
 }
 
+/**
+ * The target's workers.dev subdomain, against CF_PREVIEW_DOMAIN (scripts/release/skew-config.ts): skew protection
+ * fetches an old version at <version>-<worker>.<subdomain>.workers.dev, so a mismatch sends open pages to the other
+ * account. A name, not an id: it is public in the Worker configs.
+ */
+export async function workersSubdomain(target: Cloudflare) {
+  const {subdomain} = await target.get<{subdomain?: string}>(target.account + '/workers/subdomain');
+  if (!subdomain) return 'none: the account has no workers.dev subdomain';
+  return subdomain === PREVIEW_DOMAIN
+    ? `${subdomain}: matches CF_PREVIEW_DOMAIN`
+    : `${subdomain}: CF_PREVIEW_DOMAIN is ${PREVIEW_DOMAIN}, so skew protection reads old versions from another account`;
+}
+
 export async function peek(target: Cloudflare, s3: S3, only?: string) {
   await section('State lock', async () => {
     const lock = await s3.get(stateBucket, 'lock.json');
@@ -50,6 +65,7 @@ export async function peek(target: Cloudflare, s3: S3, only?: string) {
     const owner = JSON.parse(lock.body.toString('utf8')) as {step?: string; env?: string; acquiredAt?: string};
     log(`held by ${owner.step} ${owner.env} since ${owner.acquiredAt}`);
   });
+  await section('workers.dev subdomain', async () => log(await workersSubdomain(target)));
   await section('Super Slurper jobs (newest first)', async () => {
     const path = target.account + '/slurper/jobs';
     // The list's paging parameters are undocumented: ask for more, and take the default page if that is refused.

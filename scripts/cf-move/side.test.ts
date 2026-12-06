@@ -138,3 +138,15 @@ test('the Access comparison reads only, names the hostnames the target lacks and
   assert.doesNotMatch(output, /@|owner|second/);
   assert.ok(calls.every(call => call === 'GET'), calls.join(','));
 });
+
+test('peek names the workers.dev subdomain and says when skew protection points at another account', async () => {
+  const {workersSubdomain} = await import('./side.ts');
+  const {PREVIEW_DOMAIN} = await import('../release/skew-config.ts');
+  const answering = (subdomain?: string) => new Cloudflare('a'.repeat(32), 'test', async input => {
+    assert.match(new URL(String(input)).pathname, /\/accounts\/a{32}\/workers\/subdomain$/);
+    return Response.json({success: true, result: subdomain ? {subdomain} : {}});
+  });
+  assert.equal(await workersSubdomain(answering(PREVIEW_DOMAIN)), `${PREVIEW_DOMAIN}: matches CF_PREVIEW_DOMAIN`);
+  assert.match(await workersSubdomain(answering('other-name')), /^other-name: CF_PREVIEW_DOMAIN is .+ another account$/);
+  assert.match(await workersSubdomain(answering()), /^none:/);
+});
