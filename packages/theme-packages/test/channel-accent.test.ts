@@ -2,13 +2,14 @@
 // mode, comes out as readable as the theme itself (the builder's own contrast gate).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { loadPackageDir, BUILT_IN } from '../scripts/load.ts';
 import {
   accentPackage, channelAccentCss, clampContrast, contrastIssues, contrastRatio, deriveChannelAccent, hexToOklch, modesOf, oklchToHex,
   resolvedColors, type ThemePackage,
 } from '../src/index.ts';
 
-const themes: ThemePackage[] = BUILT_IN.ids.map((id) => loadPackageDir(new URL(`../themes/${id}`, import.meta.url).pathname).theme);
+const themes: ThemePackage[] = BUILT_IN.ids.map((id) => loadPackageDir(fileURLToPath(new URL(`../themes/${id}`, import.meta.url))).theme);
 
 /** A sweep of hues at several lightness and chroma levels, plus the extremes. */
 function sweep(): string[] {
