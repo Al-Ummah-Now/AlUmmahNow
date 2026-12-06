@@ -23,6 +23,9 @@ name: Cloudflare account move - side job
 #   audit-secrets  read-only (scripts/cf-move/credentials.ts): checks the account-bound credentials in the shared
 #          Secrets Store (Cloudflare tokens, the Turnstile secret) from a temporary probe Worker in the target account,
 #          so no value reaches the runner, and lists admin-set overrides. Fails when one is invalid in the target.
+#   store-turnstile  copies the target Turnstile widget's secret (sitekey in the id maps) into Secrets Store
+#          turnstile-secret, production's TURNSTILE_SECRET. Siteverify from a temporary probe Worker must accept it
+#          first, or nothing is written. A check only unless confirmed with "APPLY store turnstile-secret".
 
 on:
   workflow_dispatch:
@@ -32,9 +35,9 @@ on:
         required: true
         default: peek
         type: choice
-        options: [peek, stubs, copy, queues, ensure-queues, access, empty, audit-secrets]
+        options: [peek, stubs, copy, queues, ensure-queues, access, empty, audit-secrets, store-turnstile]
       confirm:
-        description: 'stubs: APPLY stubs prod. copy: APPLY copy <bucket>. ensure-queues: APPLY queues. empty: APPLY empty <env> (empty is a dry run)'
+        description: 'stubs: APPLY stubs prod. copy: APPLY copy <bucket>. ensure-queues: APPLY queues. empty: APPLY empty <env> (empty is a dry run). store-turnstile: APPLY store turnstile-secret'
         required: false
         type: string
       bucket:
@@ -82,7 +85,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install Wrangler
-        if: inputs.job == 'stubs' || inputs.job == 'audit-secrets'
+        if: inputs.job == 'stubs' || inputs.job == 'audit-secrets' || inputs.job == 'store-turnstile'
         run: |
           set -euo pipefail
           # The lockfile's Wrangler, outside the workspace (no private registry needed). No credentials in this step.
@@ -102,13 +105,13 @@ jobs:
           SIDE_BUCKET: ${{ inputs.bucket }}
           SIDE_ENV: ${{ inputs.env }}
         run: node --experimental-strip-types --no-warnings scripts/cf-move/side.ts "$SIDE_JOB" --confirm "$SIDE_CONFIRM" --bucket "$SIDE_BUCKET" --env "$SIDE_ENV"
-      - name: Delete the audit probe Worker
+      - name: Delete the probe Worker
         # The job deletes it itself; this catches a run that died before its finally block.
-        if: always() && inputs.job == 'audit-secrets'
+        if: always() && (inputs.job == 'audit-secrets' || inputs.job == 'store-turnstile')
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
-          SCRIPT: al-ummah-cf-move-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          SCRIPT: al-ummah-cf-move-${{ inputs.job == 'audit-secrets' && 'audit' || 'turnstile' }}-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$SCRIPT?force=true")

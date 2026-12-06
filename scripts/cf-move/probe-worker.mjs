@@ -116,12 +116,32 @@ async function head(bucket, key) {
   }
 }
 
+/**
+ * store-turnstile: siteverify of a token that can never be valid, with the candidate secret (a Worker secret of this
+ * run). Turnstile's fixed error codes only. A working secret answers invalid-input-response.
+ */
+async function turnstile(candidate) {
+  if (typeof candidate !== 'string' || !candidate) return {codes: ['missing-input-secret']};
+  try {
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST', body: new URLSearchParams({secret: candidate, response: 'al-ummah-cf-move-probe-invalid-token'}),
+    });
+    const data = await res.json().catch(() => null);
+    const codes = Array.isArray(data?.['error-codes']) ? data['error-codes'].map(String).filter(code => /^[a-z-]{1,40}$/.test(code)).slice(0, 5) : [];
+    return {codes: data?.success === true ? ['unexpected-success'] : codes};
+  } catch {
+    return {codes: ['siteverify-unreachable']};
+  }
+}
+
 export default {
   async fetch(request, env) {
     const expected = env.PROBE_AUTH;
     if (typeof expected !== 'string' || expected.length < 32 ||
         !sameText(request.headers.get('authorization') ?? '', 'Bearer ' + expected)) return json({error: 'unauthorized'}, 401);
-    if (request.method !== 'POST' || new URL(request.url).pathname !== '/probe') return json({error: 'not found'}, 404);
+    const path = new URL(request.url).pathname;
+    if (request.method === 'POST' && path === '/turnstile') return json(await turnstile(env.CANDIDATE));
+    if (request.method !== 'POST' || path !== '/probe') return json({error: 'not found'}, 404);
     let input;
     try {
       input = await request.json();
