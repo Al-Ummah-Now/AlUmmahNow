@@ -59,11 +59,18 @@ async function count(page: Page) {
   });
 }
 
-/** Clicks Change and returns how long the picker took, from the press. */
+/** Clicks Change (through the menu when an image exists) and returns how long the picker took, from the press. */
 async function openPicker(page: Page, photo: string, timeout = 5_000): Promise<number> {
   const button = page.getByTestId(`${photo}-change`);
   await button.scrollIntoViewIfNeeded();
-  const box = (await button.boundingBox())!;
+  const hasMenu = (await button.getAttribute('aria-haspopup')) === 'menu';
+  let target = button;
+  if (hasMenu) {
+    await button.click();
+    target = page.getByTestId(`${photo}-menu-change`);
+    await expect(target).toBeVisible({ timeout });
+  }
+  const box = (await target.boundingBox())!;
   const chooser = page.waitForEvent('filechooser', { timeout }).then(() => Date.now());
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   const pressed = Date.now();

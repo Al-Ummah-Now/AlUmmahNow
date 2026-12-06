@@ -161,12 +161,14 @@ export function ChannelHeader({
           kind="cover"
           editable={editMode}
           label={t.inlineEdit.changeBanner}
+          changeLabel={t.inlineEdit.changeBanner}
           uploadingLabel={t.inlineEdit.uploading}
           uploading={!!editing?.uploading?.cover}
           onUpload={(file) => editing?.onImage('cover', file)}
           onRemove={editing?.onRemoveImage ? () => editing.onRemoveImage?.('cover') : undefined}
-          removeLabel={t.channel.removeCover}
+          removeLabel={t.inlineEdit.removeBanner}
           removeTestId="channel-cover-upload-remove"
+          dir={dir}
           inputId="coverPhotoInput"
           inputTestId="channel-banner-input"
           changeTestId="channel-cover-upload-change"
@@ -192,6 +194,7 @@ export function ChannelHeader({
             uploadingLabel={t.inlineEdit.uploading}
             uploading={!!editing?.uploading?.cover}
             onUpload={(file) => editing?.onImage('cover', file)}
+            dir={dir}
             inputId="coverPhotoInput"
             inputTestId="channel-banner-input"
             changeTestId="channel-cover-upload-change"
@@ -213,11 +216,13 @@ export function ChannelHeader({
             kind="avatar"
             editable={editMode}
             label={t.inlineEdit.changeChannelPicture}
+            changeLabel={t.inlineEdit.changePicture}
             uploading={!!editing?.uploading?.avatar}
             onUpload={(file) => editing?.onImage('avatar', file)}
             onRemove={avatarUrl && editing?.onRemoveImage ? () => editing.onRemoveImage?.('avatar') : undefined}
-            removeLabel={t.channel.removeAvatar}
+            removeLabel={t.inlineEdit.removePicture}
             removeTestId="channel-avatar-upload-remove"
+            dir={dir}
             inputId="avatarPhotoInput"
             inputTestId="channel-avatar-input"
             changeTestId="channel-avatar-upload-change"

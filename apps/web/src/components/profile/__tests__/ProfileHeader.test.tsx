@@ -106,6 +106,30 @@ describe('ProfileHeader', () => {
     expect(screen.getByRole('button', { name: 'Add a banner' })).toBeInTheDocument();
     expect(screen.getByTestId('profile-avatar-upload').className).toMatch(/aspect-square/);
   });
+
+  it('uses one menu button per existing image instead of separate remove buttons', () => {
+    const onRemoveImage = jest.fn();
+    render(
+      <ProfileHeader
+        heading="Maryam"
+        avatarUrl="https://cdn.example/a.jpg"
+        coverUrl="https://cdn.example/c.jpg"
+        editing={editing({ onRemoveImage })}
+      />
+    );
+    expect(screen.queryByTestId('profile-avatar-upload-remove')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('profile-cover-upload-remove')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('profile-avatar-upload-change'));
+    expect(screen.getByRole('menuitem', { name: 'Change photo' })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('profile-avatar-upload-remove'));
+    expect(onRemoveImage).toHaveBeenCalledWith('avatar');
+
+    fireEvent.click(screen.getByTestId('profile-cover-upload-change'));
+    expect(screen.getByRole('menuitem', { name: 'Change cover' })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('profile-cover-upload-remove'));
+    expect(onRemoveImage).toHaveBeenCalledWith('cover');
+  });
 });
 
 describe('AccountSettingsHeader', () => {

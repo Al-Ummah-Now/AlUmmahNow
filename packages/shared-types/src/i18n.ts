@@ -2950,8 +2950,11 @@ export interface AppTranslations {
     fixErrors: string;
     leaveWarning: string;
     changeBanner: string;
+    removeBanner: string;
     addBanner: string;
     changeChannelPicture: string;
+    changePicture: string;
+    removePicture: string;
     changeProfilePhoto: string;
     changeCover: string;
     uploading: string;
