@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Cloudflare } from './cloudflare.ts';
-import { adminStores, auditReport, auditSecrets, moveTargets, probeConfig, TURNSTILE_TEST_SECRET, zoneId, type ProbeReply } from './credentials.ts';
+import { adminStores, auditReport, auditSecrets, moveTargets, probeConfig, storeTurnstile, TURNSTILE_SITEKEY, TURNSTILE_TEST_SECRET, turnstileVerdict, zoneId, type ProbeReply } from './credentials.ts';
 
 const TARGET = 'a07e4399d69a72b0953f1c71eee97359';
 const STORE = '985716794e4f441c9fea0474e9601aa1';
@@ -122,4 +122,59 @@ test('the probe is deleted when the probe call fails for good', async () => {
   await assert.rejects(auditSecrets(target, (_side, args) => void calls.push(args), '8-1', () => {},
     (async () => new Response('', {status: 400})) as typeof fetch, async () => {}), /Probe call failed \(HTTP 400\)/);
   assert.equal(calls.at(-1)?.[0], 'delete');
+});
+
+test('siteverify of an impossible token tells a working secret from a refused one', () => {
+  assert.equal(turnstileVerdict(['invalid-input-response']), undefined);
+  assert.match(turnstileVerdict(['invalid-input-secret']) ?? '', /refused/);
+  assert.match(turnstileVerdict(['invalid-input-response', 'missing-input-secret']) ?? '', /refused/);
+  assert.match(turnstileVerdict(['unexpected-success']) ?? '', /unexpected answer/);
+  assert.match(turnstileVerdict([]) ?? '', /no error codes/);
+});
+
+/** A target account with the shared store, the production widget and one turnstile-secret entry; records writes. */
+function turnstileTarget(writes: {method: string; path: string; body: unknown}[], secrets = [{id: 'sec-1', name: 'turnstile-secret'}, {id: 'sec-2', name: 'turnstile-secret-test'}]) {
+  return new Cloudflare(TARGET, 'move-token', (async (url: string | URL, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    const method = init?.method ?? 'GET';
+    if (method !== 'GET') {
+      writes.push({method, path, body: JSON.parse(String(init?.body))});
+      return new Response(JSON.stringify({success: true, result: {}}));
+    }
+    const result = path.endsWith('/secrets_store/stores') ? [{id: STORE}]
+      : path.endsWith('/challenges/widgets/' + TURNSTILE_SITEKEY) ? {secret: 'widget-secret'}
+      : path.endsWith('/workers/subdomain') ? {subdomain: 's'}
+      : path.endsWith('/secrets') ? secrets : null;
+    return new Response(JSON.stringify({success: true, result, result_info: {total_pages: 1}}));
+  }) as typeof fetch, async () => {});
+}
+
+const turnstileProbe = (codes: string[]) => (async (url: string | URL) => {
+  assert.match(String(url), /\/turnstile$/);
+  return new Response(JSON.stringify({codes}));
+}) as typeof fetch;
+
+test('store-turnstile writes the widget secret only after siteverify accepts it, and deletes its probe', async () => {
+  const writes: {method: string; path: string; body: unknown}[] = [];
+  const calls: string[][] = [];
+  const lines: string[] = [];
+  const done = await storeTurnstile(turnstileTarget(writes), (_side, args) => void calls.push(args), '9-1', true, line => lines.push(line),
+    turnstileProbe(['invalid-input-response']), async () => {});
+  assert.equal(done, true);
+  assert.deepEqual(writes, [{method: 'PATCH', path: `/client/v4/accounts/${TARGET}/secrets_store/stores/${STORE}/secrets/sec-1`,
+    body: {value: 'widget-secret', scopes: ['workers'], comment: 'Turnstile widget secret (target account), set by cf-move store-turnstile'}}]);
+  assert.deepEqual(calls.map(args => args[0]), ['deploy', 'secret', 'delete']);
+  assert.doesNotMatch(lines.join('\n'), /widget-secret/);
+});
+
+test('store-turnstile refuses to write when siteverify refuses the secret, and a check run writes nothing', async () => {
+  const writes: {method: string; path: string; body: unknown}[] = [];
+  const calls: string[][] = [];
+  await assert.rejects(storeTurnstile(turnstileTarget(writes), (_side, args) => void calls.push(args), '9-2', true, () => {},
+    turnstileProbe(['invalid-input-secret']), async () => {}), /secret is refused\. Nothing was written/);
+  assert.equal(calls.at(-1)?.[0], 'delete');
+  assert.equal(await storeTurnstile(turnstileTarget(writes), () => {}, '9-3', false, () => {}, turnstileProbe(['invalid-input-response']), async () => {}), false);
+  await assert.rejects(storeTurnstile(turnstileTarget(writes, []), () => {}, '9-4', true, () => {}, turnstileProbe(['invalid-input-response']), async () => {}),
+    /found 0\. Nothing was written/);
+  assert.deepEqual(writes, []);
 });
