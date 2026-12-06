@@ -154,7 +154,7 @@ export function LayoutEditor({ layout, sections, onChange, text, locale }: Props
   const full = entries.length >= MAX_CHANNEL_LAYOUT;
 
   return (
-    <fieldset className="space-y-3" data-testid="design-layout">
+    <fieldset className="min-w-0 space-y-3" data-testid="design-layout">
       <legend className="text-base font-semibold text-foreground">{text.layoutHeading}</legend>
       <p className="text-sm text-muted-foreground">{text.layoutHelp}</p>
       {!layout && <p className="text-sm text-muted-foreground" data-testid="design-layout-as-sections">{text.layoutAsSections}</p>}
@@ -235,7 +235,7 @@ function EntryCard({ entry, index, total, name, open, onToggle, onMove, onDuplic
 
   return (
     <li ref={setNodeRef} style={style} className="rounded-lg border border-border bg-card text-card-foreground" data-entry={id} data-kind={entry.kind} data-testid="design-layout-entry">
-      <div className="flex items-center gap-1 p-2">
+      <div className="flex flex-wrap items-center gap-1 p-2">
         <button
           type="button"
           className="flex min-h-11 min-w-11 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -248,12 +248,13 @@ function EntryCard({ entry, index, total, name, open, onToggle, onMove, onDuplic
         >
           <GripVertical aria-hidden="true" className="h-5 w-5" />
         </button>
-        <div className="min-w-0 flex-1 px-1">
+        <div className="min-w-0 flex-1 basis-40 px-1">
           <p className="truncate text-sm font-medium text-foreground" dir="auto">{name}</p>
           <p className="truncate text-xs text-muted-foreground">
             {entry.kind === 'section' ? text.layoutSectionHelp : incomplete ? text.layoutIncomplete : text[BLOCK_NAME[block!.type as ChannelLayoutBlockType]] as string}
           </p>
         </div>
+        <div className="ms-auto flex items-center">
         <IconButton label={text.layoutMoveUp} onClick={() => onMove(index - 1)} disabled={index === 0} testId="design-layout-up"><ArrowUp className="h-4 w-4" aria-hidden="true" /></IconButton>
         <IconButton label={text.layoutMoveDown} onClick={() => onMove(index + 1)} disabled={index === total - 1} testId="design-layout-down"><ArrowDown className="h-4 w-4" aria-hidden="true" /></IconButton>
         {block && (
@@ -263,6 +264,7 @@ function EntryCard({ entry, index, total, name, open, onToggle, onMove, onDuplic
             <IconButton label={text.layoutRemove} onClick={onRemove} testId="design-layout-remove"><Trash2 className="h-4 w-4" aria-hidden="true" /></IconButton>
           </>
         )}
+        </div>
       </div>
       {block && open && (
         <div id={panel} className="space-y-3 border-t border-border p-3" data-testid="design-layout-fields">
