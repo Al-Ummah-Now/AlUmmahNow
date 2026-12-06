@@ -1228,7 +1228,7 @@ export async function sweepPublicRenditionRevocations(env: MediaEnv): Promise<vo
 export async function purgeVideoCdn(env: MediaEnv, videoId: string, opts: { strict?: boolean } = {}): Promise<void> {
 	let status: number | null = null;
 	const purged = await purgeCdnPrefix(env, `${videoId}/`, (s) => (status = s));
-	if (opts.strict && purged === 'failed') throw new Error(cdnPurgeProblem(status));
+	if (opts.strict && purged === 'failed') throw new CdnPurgeFailed(status);
 }
 
 /** What D1 holds of a video's R2 media: its original's row is closed, its backfill rows go (docs/media-delivery/BACKFILL.md). */
@@ -1282,6 +1282,20 @@ export type CdnPurge = 'purged' | 'not_configured' | 'failed';
 /** Told when a purge failed: Cloudflare's status, or null when it did not answer. */
 export type PurgeFailed = (status: number | null) => void;
 
+/**
+ * A cache purge that failed, with Cloudflare's status (null: it did not answer). 429 is the zone's purge rate limit
+ * (purges by prefix have a small budget that refills by the second): the purge was not refused, only put off.
+ */
+export class CdnPurgeFailed extends Error {
+	constructor(readonly status: number | null) {
+		super(cdnPurgeProblem(status));
+		this.name = 'CdnPurgeFailed';
+	}
+	get rateLimited(): boolean {
+		return this.status === 429;
+	}
+}
+
 /** What to say, and do, about a purge that failed. A refusal is the token's: trying again does not help. */
 export function cdnPurgeProblem(status: number | null): string {
 	if (status === 401 || status === 403) {
@@ -1292,7 +1306,7 @@ export function cdnPurgeProblem(status: number | null): string {
 
 async function purgeRenditionCdn(env: MediaEnv, videoId: string, rev: string): Promise<void> {
 	let status: number | null = null;
-	if (await purgeCdnPrefix(env, `${videoId}/${rev}/`, (s) => (status = s)) === 'failed') throw new Error(cdnPurgeProblem(status));
+	if (await purgeCdnPrefix(env, `${videoId}/${rev}/`, (s) => (status = s)) === 'failed') throw new CdnPurgeFailed(status);
 }
 
 /** Drops cached copies of pub/<rest> from the CDN when a zone token with Cache Purge is set. */
@@ -1337,7 +1351,7 @@ export async function purgeCdn(env: Pick<MediaEnv, 'MEDIA_CDN_API_TOKEN'> & Cred
 export async function purgeCdnOrThrow(env: Pick<MediaEnv, 'MEDIA_CDN_API_TOKEN'>, body: { files: string[] } | { prefixes: string[] }): Promise<Exclude<CdnPurge, 'failed'>> {
 	let status: number | null = null;
 	const purged = await purgeCdn(env, body, (s) => (status = s));
-	if (purged === 'failed') throw new Error(cdnPurgeProblem(status));
+	if (purged === 'failed') throw new CdnPurgeFailed(status);
 	return purged;
 }
 
