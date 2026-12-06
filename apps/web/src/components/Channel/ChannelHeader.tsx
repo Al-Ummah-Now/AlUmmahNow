@@ -172,7 +172,7 @@ export function ChannelHeader({
           inputId="coverPhotoInput"
           inputTestId="channel-banner-input"
           changeTestId="channel-cover-upload-change"
-          className="relative w-full h-32 sm:h-48 md:h-64 lg:h-80 bg-muted"
+          className="channel-banner relative w-full h-32 sm:h-48 md:h-64 lg:h-80 bg-muted"
           testId="channel-cover-upload"
         >
           <Image

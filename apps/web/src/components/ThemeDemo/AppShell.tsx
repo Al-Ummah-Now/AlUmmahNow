@@ -1,6 +1,7 @@
 'use client';
 // The application shell: the shared header (docs/design/NAV.md "Header"), the side rail / drawer and the
 // phone tab bar. One component for both directions.
+import { useChannelForcedMode } from '@/lib/channel-design/use-channel-mode';
 import { HeaderSearch } from '@/components/Header/HeaderSearch';
 import { useEffect, useState, type MouseEvent } from 'react';
 import Link from '@/components/common/AppLink';
@@ -40,6 +41,8 @@ export function AppShell() {
   const router = useRouter();
   const params = useSearchParams();
   const { resolvedTheme, setTheme } = useTheme();
+  // A channel shown in one mode only: the header's control says so (wiki AUN-CHANNEL-DESIGN §6)
+  const channelMode = useChannelForcedMode();
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
   // Credits (Quran Foundation's attribution and editions) only while Quran text from QF is shown here
@@ -137,7 +140,7 @@ export function AppShell() {
           {!focusedVideoEdit && <UploadAction />}
           <NotificationBell dir={rtl ? 'rtl' : 'ltr'} />
           <HeaderLangButton lang={lang} href={langHref} onClick={switchLanguage} />
-          <HeaderModeButton lang={lang} dark={dark} onClick={() => setTheme(dark ? 'light' : 'dark')} />
+          <HeaderModeButton lang={lang} dark={dark} locked={channelMode} onClick={() => setTheme(dark ? 'light' : 'dark')} />
           <UnifiedNavigation />
         </div>
       </header>

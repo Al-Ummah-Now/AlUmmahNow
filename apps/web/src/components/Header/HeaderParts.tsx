@@ -111,8 +111,15 @@ export function HeaderMenuButton({
 }
 
 /** Light / dark: the sun in dark mode, the moon in light, named for the mode it switches to. */
-export function HeaderModeButton({ lang, dark, onClick }: { lang: string; dark: boolean; onClick?: MouseEventHandler<HTMLButtonElement> }) {
-  const label = modeToggleLabel(lang === 'ar' ? 'ar' : 'en', dark);
+/** On a channel shown in one mode only (wiki AUN-CHANNEL-DESIGN §6): the control says so instead of toggling */
+const CHANNEL_MODE_LABEL = {
+  en: { light: 'This channel is shown in light only', dark: 'This channel is shown in dark only' },
+  ar: { light: 'تُعرض هذه القناة بالوضع الفاتح فقط', dark: 'تُعرض هذه القناة بالوضع الداكن فقط' },
+} as const;
+
+export function HeaderModeButton({ lang, dark, onClick, locked = null }: { lang: string; dark: boolean; onClick?: MouseEventHandler<HTMLButtonElement>; locked?: 'light' | 'dark' | null }) {
+  const l = lang === 'ar' ? 'ar' : 'en';
+  const label = locked ? CHANNEL_MODE_LABEL[l][locked] : modeToggleLabel(l, dark);
   return (
     <button
       type="button"
@@ -120,10 +127,12 @@ export function HeaderModeButton({ lang, dark, onClick }: { lang: string; dark: 
       id="mode-toggle"
       data-testid="theme-toggle"
       aria-label={label}
+      aria-disabled={locked ? true : undefined}
+      data-locked={locked ?? undefined}
       title={label}
-      onClick={onClick}
+      onClick={locked ? undefined : onClick}
       suppressHydrationWarning
-      dangerouslySetInnerHTML={{ __html: modeIconSvg(dark ? 'sun' : 'moon') }}
+      dangerouslySetInnerHTML={{ __html: modeIconSvg((locked ? locked === 'dark' : dark) ? 'sun' : 'moon') }}
     />
   );
 }

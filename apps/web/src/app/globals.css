@@ -697,3 +697,6 @@ html[data-channel-swap] body,
 html[data-channel-swap] body * {
   transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease !important;
 }
+/* A channel with its own colour: the banner's lower edge in the derived indicator (wiki AUN-CHANNEL-DESIGN §10) */
+html[data-channel-accent] [data-channel-design] .channel-banner { border-block-end: 3px solid var(--fanous-c-tabs-indicator); }
+@media (forced-colors: active) { html[data-channel-accent] [data-channel-design] .channel-banner { border-block-end-color: CanvasText; } }

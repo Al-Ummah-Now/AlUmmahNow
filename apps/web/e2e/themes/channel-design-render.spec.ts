@@ -104,14 +104,20 @@ for (const lang of LANGS) {
       await open(page, `/${lang}/@lectures`);
       expect(await page.evaluate(() => (window as unknown as { firstMode: string }).firstMode)).toBe('light');
       expect(await html(page)).toEqual({ theme: 'nahas', dark: false, accent: true, mode: 'light' });
-      // The viewer's stored choice is theirs still
+      // The viewer's stored choice is theirs still, and the header's control says why it does not toggle
       expect(await page.evaluate(() => localStorage.getItem('theme'))).toBe('dark');
+      const toggle = page.getByTestId('theme-toggle');
+      await expect(toggle).toHaveAttribute('aria-disabled', 'true');
+      await expect(toggle).toHaveAttribute('aria-label', lang === 'ar' ? 'تُعرض هذه القناة بالوضع الفاتح فقط' : 'This channel is shown in light only');
+      await toggle.click();
+      expect((await html(page)).dark).toBe(false);
       await reviewChecks(page, lang);
       await shoot(page, `channel-design-nahas-light-only-${lang}-${info.project.name}.png`, info);
 
       // Leaving the channel: the site's theme and the viewer's own mode again
       await page.locator('a[href$="/' + lang + '"], a[href="/' + lang + '/"]').first().click();
       await expect.poll(() => html(page)).toEqual({ theme: 'fawanees', dark: true, accent: false, mode: null });
+      await expect(page.getByTestId('theme-toggle')).not.toHaveAttribute('aria-disabled', 'true');
     });
 
     test('dark only, a long name and handle', async ({ page }, info) => {
