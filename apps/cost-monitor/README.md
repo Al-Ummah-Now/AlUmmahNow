@@ -59,6 +59,18 @@ Scheduled collector of platform analytics for the videos admin's Operations and 
   or on an account Cloudflare does not serve that alpha endpoint to (404), the job is skipped, not
   failed (`cost_settings` key `account_usage`: `no_billing_read` or `unavailable`). See `docs/cost-monitoring/README.md`
   §2.2.3.
+- **Accuracy (COSTS-ACCURACY, migration 0008):** the `ai` job reads Workers AI as Cloudflare measures it
+  (GraphQL `aiInferenceAdaptiveGroups`, Neurons per UTC day and model, account-wide: inferences are not
+  tagged per Worker) into `cf_ai_usage_daily`; admin-api uses it in place of our own list-price records
+  (`REPORTS_DB ai_usage_daily`) for every day Cloudflare has. The `plans` job reads the account's
+  subscriptions (Billing Read; rate plan ids only) into `cost_settings` `plans_detected`. Every source
+  records per account and day in `cost_source_days` whether it was **measured**, **final** (read after the
+  day closed: the daily pass) or **no access**, with the credential, the reason (no token, invalid, wrong
+  account, missing permission) and the permission; the Costs page labels each figure from these rows.
+  `CF_MOVED_FROM` (`<old account id>@<first day on the new one>`) sends the days before the account move
+  (2026-12-05) to the old account with the `cloudflare_old` token from Costs → Connections; without it
+  those days are recorded as no access to the old account. The daily passes re-read the month's no-access
+  and pre-move days (at most 10 a run), so setting a token fills them in the next morning.
 - **Fixed and other costs:** `cost_fixed_items` (migration 0006) is written only by admin-api
   (super admins on the Costs page, audited); the collector never reads it.
 - **Deployments:** production collects production, stage and QA (`COLLECT_ENVS`), so the

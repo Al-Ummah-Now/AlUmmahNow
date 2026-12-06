@@ -110,6 +110,8 @@ export async function prune(db: D1Database, now: Date, days = RETENTION_DAYS): P
     ['DELETE FROM d1_account_storage WHERE hour IN (SELECT hour FROM d1_account_storage WHERE hour < ? LIMIT ?)', cutoffHour],
     ['DELETE FROM container_usage_daily WHERE rowid IN (SELECT rowid FROM container_usage_daily WHERE day < ? LIMIT ?)', cutoffDay],
     ['DELETE FROM cf_account_usage_daily WHERE rowid IN (SELECT rowid FROM cf_account_usage_daily WHERE day < ? LIMIT ?)', cutoffDay],
+    ['DELETE FROM cf_ai_usage_daily WHERE rowid IN (SELECT rowid FROM cf_ai_usage_daily WHERE day < ? LIMIT ?)', cutoffDay],
+    ['DELETE FROM cost_source_days WHERE rowid IN (SELECT rowid FROM cost_source_days WHERE day < ? LIMIT ?)', cutoffDay],
   ] as const) {
     for (let round = 0; round < 20; round++) {
       const r = await db.prepare(sql).bind(arg, PRUNE_BATCH).run();

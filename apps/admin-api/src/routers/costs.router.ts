@@ -114,7 +114,7 @@ app.get('/credentials', async (c) => {
 app.put('/credentials/:provider', async (c) => {
   if (!canManage(c)) return forbidden(c);
   const provider = c.req.param('provider');
-  if (!isCostProvider(provider)) return bad(c, 'provider must be cloudflare, bunny or resend');
+  if (!isCostProvider(provider)) return bad(c, 'provider must be cloudflare, cloudflare_old, bunny or resend');
   const body = (await c.req.json().catch(() => null)) as { value?: unknown } | null;
   const invalid = validateCostCredential(provider, body?.value);
   if (invalid) return bad(c, invalid, 'invalid_key');
@@ -125,7 +125,7 @@ app.put('/credentials/:provider', async (c) => {
 app.post('/credentials/:provider/test', async (c) => {
   if (!canManage(c)) return forbidden(c);
   const provider = c.req.param('provider');
-  if (!isCostProvider(provider)) return bad(c, 'provider must be cloudflare, bunny or resend');
+  if (!isCostProvider(provider)) return bad(c, 'provider must be cloudflare, cloudflare_old, bunny or resend');
   const out = await retestCredential(c.env as never, provider, actorOf(c.get('auth')));
   if (!out) return c.json({ success: false, code: 'not_set', error: 'No key is set for this provider' }, 404);
   return c.json({ success: true, result: out });
@@ -142,7 +142,7 @@ app.post('/collector/check', async (c) => {
 app.delete('/credentials/:provider', async (c) => {
   if (!canManage(c)) return forbidden(c);
   const provider = c.req.param('provider');
-  if (!isCostProvider(provider)) return bad(c, 'provider must be cloudflare, bunny or resend');
+  if (!isCostProvider(provider)) return bad(c, 'provider must be cloudflare, cloudflare_old, bunny or resend');
   const removed = await removeCredential(c.env as never, provider, actorOf(c.get('auth')));
   if (!removed) return c.json({ success: false, code: 'not_set', error: 'No key is set for this provider' }, 404);
   return c.json({ success: true, result: { provider, set: false } });

@@ -16,7 +16,7 @@ import { localTime, processCostAlertMailJob, queueCostEmails, renderCostEmail } 
 import { allowanceAlerts, findSpikes, loadContainerResourceDays, syncCostAlerts, type CostAlert, type AlertSink, type ResourceDay } from '../src/lib/opsCost';
 import { billedCloudflare, meterUsageOf, type MeterUsage } from '../src/lib/cfBilling';
 import { billLine, CF_METERS, type CfMeterKey } from '@al-ummah/shared-types';
-import { analyticsFromRun, costsDashboard } from '../src/lib/costs';
+import { analyticsFromRun, costsDashboard, testValue } from '../src/lib/costs';
 import { sqliteD1 } from './d1-sqlite';
 
 const INTERNAL = 'qa-internal-api-key-0123456789';
@@ -92,7 +92,7 @@ describe('costs permissions', () => {
     assert.equal(res.headers.get('Cache-Control'), 'private, no-store');
     const body = (await res.json()) as { result: { canManage: boolean; connections: { set: boolean }[] } };
     assert.equal(body.result.canManage, false);
-    assert.deepEqual(body.result.connections.map((c) => c.set), [false, false, false]);
+    assert.deepEqual(body.result.connections.map((c) => c.set), [false, false, false, false]);
     assert.equal((await admin.req('/api/costs/credentials/cloudflare', send('PUT', { value: CF_TOKEN }))).status, 403);
     assert.equal((await admin.req('/api/costs/settings', send('PUT', { budgetUsd: 100 }))).status, 403);
     assert.equal((await admin.req('/api/costs/credentials')).status, 403);
@@ -941,5 +941,22 @@ describe('containers, Workers AI and the whole account on Costs', () => {
     const days = await loadContainerResourceDays({ COSTS_DB: db }, '2026-11-01');
     const spikes = findSpikes(days, NOW);
     assert.ok(spikes.some((s) => s.key === 'ops-cost:spike:production:container:al-ummah-media-transcoder' && s.cost === 25), JSON.stringify(spikes));
+  });
+});
+
+describe('the old account\'s token (cloudflare_old)', () => {
+  it('is tested against Cloudflare for the old account only, never sent to another provider', async () => {
+    const hosts: string[] = [];
+    const f = (async (input: string | URL) => {
+      const url = String(input);
+      hosts.push(new URL(url).host);
+      if (url.endsWith('/tokens/verify')) return Response.json({ success: true, result: { status: 'active' } });
+      if (url.endsWith('/graphql')) return Response.json({ data: { viewer: { accounts: [{ w: [] }] } } });
+      assert.ok(url.includes('/accounts/0e4b6e7f9faf280c3c9bf95995edc64f/'), url);
+      return Response.json({ success: true, result: [] });
+    }) as typeof fetch;
+    const r = await testValue({ REPORTS_DB: {} as never, CLOUDFLARE_ACCOUNT_ID: 'a07e4399d69a72b0953f1c71eee97359' }, 'cloudflare_old', 'cf-old-account-token-abcdefghijkl', f);
+    assert.equal(r.ok, true);
+    assert.deepEqual([...new Set(hosts)], ['api.cloudflare.com']);
   });
 });

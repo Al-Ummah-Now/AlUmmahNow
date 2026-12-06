@@ -37,6 +37,8 @@
 		"LOG_LEVEL": "warn",
 		"CLOUDFLARE_ACCOUNT_ID": "a07e4399d69a72b0953f1c71eee97359",
 		"COLLECT_ENVS": "production,stage,qa",
+		// The account moved on 2026-12-05: earlier days are read from the old one with the Costs page's old-account token
+		"CF_MOVED_FROM": "0e4b6e7f9faf280c3c9bf95995edc64f@2026-12-05",
 		// Threshold alerts become needs-action items on the admin Errors page
 		"ERRORS_INGEST_URL": "https://admin.api.alummahnow.net/internal/errors"
 	},
@@ -70,6 +72,7 @@
 				"LOG_LEVEL": "warn",
 				"CLOUDFLARE_ACCOUNT_ID": "a07e4399d69a72b0953f1c71eee97359",
 				"COLLECT_ENVS": "stage",
+				"CF_MOVED_FROM": "0e4b6e7f9faf280c3c9bf95995edc64f@2026-12-05",
 				"ERRORS_INGEST_URL": "https://admin.api.stage.alummahnow.net/internal/errors"
 			}
 		}

@@ -14,7 +14,8 @@
  * - The admin only ever sees `last4`, who set it and when, and the last connection test.
  */
 
-export const COST_PROVIDERS = ['cloudflare', 'bunny', 'resend'] as const;
+/** cloudflare_old: a read-only token of the account used before the move (2026-12-05), for the days that ran there. */
+export const COST_PROVIDERS = ['cloudflare', 'cloudflare_old', 'bunny', 'resend'] as const;
 export type CostProvider = (typeof COST_PROVIDERS)[number];
 
 export const isCostProvider = (v: unknown): v is CostProvider => typeof v === 'string' && (COST_PROVIDERS as readonly string[]).includes(v);

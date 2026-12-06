@@ -5574,11 +5574,13 @@ const ar: Messages = {
     connections: {
       title: 'الاتصالات',
       note: 'المفاتيح التي يقرأ بها جامع البيانات التكاليف. تُشفَّر عند الحفظ ولا تُعرض مرة أخرى: يظهر فقط آخر أربعة أحرف منها، ومن أضافها ومتى.',
-      providers: { cloudflare: 'Cloudflare', bunny: 'Bunny', resend: 'Resend' },
+      providers: { cloudflare: 'Cloudflare', cloudflare_old: 'Cloudflare، الحساب قبل النقل', bunny: 'Bunny', resend: 'Resend' },
+      account: 'الحساب \u2066{id}\u2069',
       required: 'مطلوب',
       optional: 'اختياري',
       about: {
         cloudflare: 'رمز \u2066API\u2069 للقراءة فقط. يحتاج إلى صلاحية \u2066Account\u00a0Analytics:\u00a0Read\u2069، وللتغطية الكاملة أيضًا صلاحية القراءة \u2066(Read)\u2069 لكلٍّ من \u2066Workers Scripts\u2069 و\u2066D1\u2069 و\u2066Workers KV Storage\u2069 و\u2066Workers R2 Storage\u2069 و\u2066Queues\u2069 و\u2066Containers\u2069.',
+        cloudflare_old: 'رمز للقراءة فقط لحساب Cloudflare المستخدَم حتى ٤\u00a0ديسمبر ٢٠٢٦ (صلاحية القراءة لـ\u00a0\u2066Account\u00a0Analytics\u2069 و\u2066Containers\u2069). تُقرأ منه أيام ديسمبر التي سبقت النقل؛ ومن دونه تبقى تقديرًا موسومًا «لا وصول إلى الحساب القديم».',
         bunny: 'مفتاح API الخاص بالحساب، ويُقرأ به الفوترة. من دونه تُقدَّر تكلفة Bunny من البثّ.',
         resend: 'مفتاح API بصلاحيات كاملة، يُعدّ به ما أُرسل من رسائل (مفتاح الإرسال وحده لا يستطيع ذلك). من دونه لا تظهر أي تكلفة لـ\u00a0Resend.',
       },

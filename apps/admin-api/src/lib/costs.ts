@@ -8,6 +8,7 @@
  * it. Nothing here ever returns, logs or audits a key: only its last four characters.
  */
 import {
+  CF_ACCOUNTS,
   COST_ALERT_KINDS,
   COST_PROVIDERS,
   mergeCostAlertSettings,
@@ -219,9 +220,21 @@ export async function testResend(key: string, fetchImpl: typeof fetch = fetch): 
 
 export async function testValue(env: CostsEnv, provider: CostProvider, value: string, fetchImpl: typeof fetch = fetch): Promise<TestResult> {
   try {
-    if (provider === 'cloudflare') return await testCloudflare(value, env.CLOUDFLARE_ACCOUNT_ID || CF_ACCOUNT_ID, fetchImpl);
-    if (provider === 'bunny') return await testBunny(value, fetchImpl);
-    return await testResend(value, fetchImpl);
+    // Exhaustive: a key is only ever sent to its own provider (an unknown one is refused, never tried elsewhere)
+    switch (provider) {
+      case 'cloudflare':
+        return await testCloudflare(value, env.CLOUDFLARE_ACCOUNT_ID || CF_ACCOUNT_ID, fetchImpl);
+      case 'cloudflare_old':
+        return await testCloudflare(value, CF_ACCOUNTS.old, fetchImpl);
+      case 'bunny':
+        return await testBunny(value, fetchImpl);
+      case 'resend':
+        return await testResend(value, fetchImpl);
+      default: {
+        const never: never = provider;
+        return { ok: false, code: 'unreachable', message: `Unknown provider ${String(never)}` };
+      }
+    }
   } catch (error) {
     logger.warn('[Costs] Connection test errored', { provider, error: error instanceof Error ? error.name : 'error' });
     return { ok: false, code: 'unreachable', message: 'Could not reach the provider' };

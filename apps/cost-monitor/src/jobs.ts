@@ -18,9 +18,11 @@ import { cloudflareToken, recordCollectorState, storedCredential, type Credentia
 import { parseEnvs } from './manifest';
 import { bunnyDayRow, countResendEmails, fetchAccountUsage, fetchAnalyticsBill, fetchBunnyMonthCharges, fetchContainers, monthBefore, ProductFetchError, resendDayRow, upsertAccountUsage, upsertContainerDays, upsertProductRows } from './products';
 import { logger } from './logger';
+import { type DayToken, daysToFinalize, movedFrom, fetchAiUsage, fetchPlans, recordPlansDetected, recordSourceDay, refusalOf, tokenForDay, upsertAiUsage } from './accuracy';
+import type { CostSource } from '@al-ummah/shared-types';
 
 export const COST_JOB_VERSION = 1;
-export const COST_JOB_KINDS = ['hourly', 'daily', 'containers', 'bunny', 'resend', 'account'] as const;
+export const COST_JOB_KINDS = ['hourly', 'daily', 'containers', 'bunny', 'resend', 'account', 'ai', 'plans'] as const;
 export type CostJobKind = (typeof COST_JOB_KINDS)[number];
 
 export interface CostJob {
@@ -79,14 +81,26 @@ const daysBefore = (d: Date, n: number) => dayOf(new Date(d.getTime() - n * 86_4
 export function plannedJobs(cron: 'hourly' | 'daily', at: Date): CostJob[] {
   const iso = at.toISOString();
   const job = (kind: CostJobKind, day?: string): CostJob => ({ v: COST_JOB_VERSION, job: kind, at: iso, ...(day ? { day } : {}) });
-  if (cron === 'hourly') return [job('hourly'), job('containers', dayOf(at)), job('bunny', dayOf(at)), job('account', dayOf(at))];
-  return [job('daily'), job('containers', daysBefore(at, 1)), job('bunny', daysBefore(at, 1)), job('resend', daysBefore(at, 1)), job('resend', dayOf(at)), job('account', daysBefore(at, 1))];
+  if (cron === 'hourly') return [job('hourly'), job('containers', dayOf(at)), job('bunny', dayOf(at)), job('account', dayOf(at)), job('ai', dayOf(at))];
+  return [
+    job('daily'),
+    job('containers', daysBefore(at, 1)),
+    job('bunny', daysBefore(at, 1)),
+    job('resend', daysBefore(at, 1)),
+    job('resend', dayOf(at)),
+    job('account', daysBefore(at, 1)),
+    // Yesterday's final Workers AI figure, and the month's earlier days not final yet (both accounts)
+    job('ai', daysBefore(at, 1)),
+    job('plans', dayOf(at)),
+  ];
 }
 
 export interface JobsEnv extends CredentialEnv, ErrorReporterEnv {
   COST_JOBS_QUEUE?: { sendBatch(messages: { body: CostJob; contentType?: 'json' }[]): Promise<void> };
   CLOUDFLARE_ACCOUNT_ID?: string;
   COLLECT_ENVS?: string;
+  /** "<old account id>@<first day on this account>": December days before the move are read from the old account (COSTS-ACCURACY). */
+  CF_MOVED_FROM?: string;
 }
 
 export interface JobOutcome {
@@ -104,12 +118,19 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
   const day = job.day ?? dayOf(now);
   try {
     if (job.job === 'containers') {
-      const { token, source } = await cloudflareToken(env);
-      if (!token || !env.CLOUDFLARE_ACCOUNT_ID) return { status: 'skipped', detail: 'no Cloudflare token' };
+      if (!env.CLOUDFLARE_ACCOUNT_ID) return { status: 'skipped', detail: 'no Cloudflare account configured' };
+      const { source } = await cloudflareToken(env);
+      const t = await tokenForDay(env, day);
+      if (!t.token) {
+        await recordSourceDay(env.COSTS_DB, { source: 'containers', accountId: t.accountId, day, state: 'no_access', credential: t.credential, reason: 'no_token' }, now);
+        return { status: 'skipped', detail: t.credential === 'cloudflare_old' ? 'no token for the account before the move' : 'no Cloudflare token' };
+      }
       let rows;
       try {
-        rows = await fetchContainers(token, env.CLOUDFLARE_ACCOUNT_ID, day, parseEnvs(env.COLLECT_ENVS), fetchImpl);
+        rows = await fetchContainers(t.token, t.accountId, day, parseEnvs(env.COLLECT_ENVS), fetchImpl);
       } catch (error) {
+        const refused = refusalOf(error, 'containers');
+        if (refused) await recordSourceDay(env.COSTS_DB, { source: 'containers', accountId: t.accountId, day, state: 'no_access', credential: t.credential, ...refused }, now);
         // Today's running total is refreshed every hour and yesterday's final pass runs daily: a
         // rate-limited hour is skipped, not retried into the same limit and flagged (prod
         // 2026-11-18: 23 flags for one day). The daily pass still retries and flags.
@@ -118,16 +139,26 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
       }
       await upsertContainerDays(env.COSTS_DB, rows.apps, now);
       await upsertProductRows(env.COSTS_DB, rows.rows, now);
+      await recordSourceDay(env.COSTS_DB, { source: 'containers', accountId: t.accountId, day, state: day < dayOf(now) ? 'final' : 'measured', credential: t.credential }, now);
       // Days of the month collected before per-app rows existed: fetched once, so the month's
       // Containers lines (and their allowances) count the whole month, not just the days since
       let backfilled = 0;
       // (the daily pass only: a day Cloudflare no longer has is asked for at most once a day)
       for (const earlier of day === dayOf(now) ? [] : await containerDaysToBackfill(env.COSTS_DB, day)) {
-        const more = await fetchContainers(token, env.CLOUDFLARE_ACCOUNT_ID, earlier, parseEnvs(env.COLLECT_ENVS), fetchImpl);
+        const et = await tokenForDay(env, earlier);
+        if (!et.token) continue;
+        const more = await fetchContainers(et.token, et.accountId, earlier, parseEnvs(env.COLLECT_ENVS), fetchImpl);
         await upsertContainerDays(env.COSTS_DB, more.apps, now);
         await upsertProductRows(env.COSTS_DB, more.rows, now);
+        await recordSourceDay(env.COSTS_DB, { source: 'containers', accountId: et.accountId, day: earlier, state: 'final', credential: et.credential }, now);
         backfilled++;
       }
+      // The month's closed days not read as final yet (the old account's before the move, once its token is set)
+      if (day !== dayOf(now)) backfilled += await finalizeEarlier(env, 'containers', day, now, async (et, earlier) => {
+        const more = await fetchContainers(et.token, et.accountId, earlier, parseEnvs(env.COLLECT_ENVS), fetchImpl);
+        await upsertContainerDays(env.COSTS_DB, more.apps, now);
+        await upsertProductRows(env.COSTS_DB, more.rows, now);
+      });
       return { status: 'ok', rows: rows.apps.length + rows.rows.length, detail: `token ${source}${backfilled ? `; backfilled ${backfilled} day(s)` : ''}` };
     }
     if (job.job === 'account') {
@@ -152,22 +183,72 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
     }
     if (job.job === 'bunny') {
       const key = await storedCredential(env, 'bunny');
-      if (!key) return { status: 'skipped', detail: 'no Bunny key' };
-      const charges = await fetchBunnyMonthCharges(key, fetchImpl);
+      if (!key) {
+        await recordSourceDay(env.COSTS_DB, { source: 'bunny', accountId: '', day, state: 'no_access', credential: 'bunny', reason: 'no_token' }, now);
+        return { status: 'skipped', detail: 'no Bunny key' };
+      }
+      let charges: number;
+      try {
+        charges = await fetchBunnyMonthCharges(key, fetchImpl);
+      } catch (error) {
+        if (isCredentialRefusal(error instanceof Error ? error.message : '')) await recordSourceDay(env.COSTS_DB, { source: 'bunny', accountId: '', day, state: 'no_access', credential: 'bunny', reason: 'invalid', detail: (error as Error).message }, now);
+        throw error;
+      }
       // A day before this month's start (the daily pass of the 1st for the 31st) cannot be split from one figure
       if (day.slice(0, 7) !== dayOf(now).slice(0, 7)) return { status: 'skipped', detail: 'previous month is closed' };
       const earlier = await monthBefore(env.COSTS_DB, 'bunny', day, 'cost_usd');
       await upsertProductRows(env.COSTS_DB, [bunnyDayRow(day, charges, earlier)], now);
+      // Bunny's figure is the month so far: a day is final only once the month is closed
+      await recordSourceDay(env.COSTS_DB, { source: 'bunny', accountId: '', day, state: 'measured', credential: 'bunny' }, now);
       return { status: 'ok', rows: 1 };
     }
     if (job.job === 'resend') {
       const key = await storedCredential(env, 'resend');
-      if (!key) return { status: 'skipped', detail: 'no Resend key' };
-      const { count, complete } = await countResendEmails(key, day, fetchImpl);
+      if (!key) {
+        await recordSourceDay(env.COSTS_DB, { source: 'resend', accountId: '', day, state: 'no_access', credential: 'resend', reason: 'no_token' }, now);
+        return { status: 'skipped', detail: 'no Resend key' };
+      }
+      let counted: { count: number; complete: boolean };
+      try {
+        counted = await countResendEmails(key, day, fetchImpl);
+      } catch (error) {
+        if (isCredentialRefusal(error instanceof Error ? error.message : '')) await recordSourceDay(env.COSTS_DB, { source: 'resend', accountId: '', day, state: 'no_access', credential: 'resend', reason: 'missing_permission', detail: (error as Error).message }, now);
+        throw error;
+      }
+      const { count, complete } = counted;
       const settings = parseCostAlertSettings((await env.COSTS_DB.prepare("SELECT value FROM cost_settings WHERE key = 'alerts'").first<{ value: string }>())?.value);
       const earlier = await monthBefore(env.COSTS_DB, 'resend', day, 'quantity');
       await upsertProductRows(env.COSTS_DB, [resendDayRow(day, count, earlier, settings.resendPlan)], now);
+      await recordSourceDay(env.COSTS_DB, { source: 'resend', accountId: '', day, state: complete && day < dayOf(now) ? 'final' : 'measured', credential: 'resend' }, now);
       return { status: 'ok', rows: 1, detail: complete ? undefined : 'count capped at the page limit' };
+    }
+    if (job.job === 'ai') {
+      if (!env.CLOUDFLARE_ACCOUNT_ID) return { status: 'skipped', detail: 'no Cloudflare account configured' };
+      const read = async (t: DayToken, d: string) => upsertAiUsage(env.COSTS_DB, t.accountId, d, await fetchAiUsage(t.token, t.accountId, d, fetchImpl), now);
+      const t = await tokenForDay(env, day);
+      let rows = 0;
+      if (!t.token) {
+        await recordSourceDay(env.COSTS_DB, { source: 'workers_ai', accountId: t.accountId, day, state: 'no_access', credential: t.credential, reason: 'no_token' }, now);
+      } else {
+        try {
+          rows = await read(t, day);
+        } catch (error) {
+          const refused = refusalOf(error, 'analytics');
+          if (refused) await recordSourceDay(env.COSTS_DB, { source: 'workers_ai', accountId: t.accountId, day, state: 'no_access', credential: t.credential, ...refused }, now);
+          throw error;
+        }
+        await recordSourceDay(env.COSTS_DB, { source: 'workers_ai', accountId: t.accountId, day, state: day < dayOf(now) ? 'final' : 'measured', credential: t.credential }, now);
+      }
+      const more = day === dayOf(now) ? 0 : await finalizeEarlier(env, 'workers_ai', day, now, async (et, d) => void (await read(et, d)));
+      return { status: t.token ? 'ok' : 'skipped', rows, detail: t.token ? (more ? `finalized ${more} earlier day(s)` : undefined) : 'no token for the account that ran this day' };
+    }
+    if (job.job === 'plans') {
+      const { token } = await cloudflareToken(env);
+      if (!token || !env.CLOUDFLARE_ACCOUNT_ID) return { status: 'skipped', detail: 'no Cloudflare token' };
+      const detected = await fetchPlans(token, env.CLOUDFLARE_ACCOUNT_ID, fetchImpl, now);
+      await recordPlansDetected(env.COSTS_DB, detected, now);
+      // Optional like the account totals: without Billing Read the admin sets the plan on the Costs page
+      return detected.access === 'ok' ? { status: 'ok', rows: detected.ratePlans.length } : { status: 'skipped', detail: detected.access === 'no_billing_read' ? ACCOUNT_USAGE_NO_ACCESS : 'Cloudflare does not list subscriptions for this account (HTTP 404)' };
     }
     return { status: 'failed', detail: `not a product job: ${job.job}`, permanent: true };
   } catch (error) {
@@ -201,6 +282,36 @@ export async function containerDaysToBackfill(db: D1Database, day: string): Prom
   return rows.map((r) => r.day);
 }
 
+/**
+ * Reads the month's closed days of a source that are not final yet (at most MAX_FINALIZE per run,
+ * oldest first), each with the token of the account that ran it. A day without that account's
+ * token is recorded as no access (the page says so) and skipped; a refused one too. Returns the
+ * days read.
+ */
+export const MAX_FINALIZE = 10;
+
+async function finalizeEarlier(env: JobsEnv, source: CostSource, day: string, now: Date, read: (t: DayToken, earlier: string) => Promise<void>): Promise<number> {
+  let read_ = 0;
+  for (const earlier of (await daysToFinalize(env.COSTS_DB, source, day, movedFrom(env)?.day ?? null)).slice(0, MAX_FINALIZE)) {
+    const t = await tokenForDay(env, earlier);
+    if (!t.token) {
+      await recordSourceDay(env.COSTS_DB, { source, accountId: t.accountId, day: earlier, state: 'no_access', credential: t.credential, reason: 'no_token' }, now);
+      continue;
+    }
+    try {
+      await read(t, earlier);
+    } catch (error) {
+      const refused = refusalOf(error, source === 'containers' ? 'containers' : 'analytics');
+      if (!refused) throw error;
+      await recordSourceDay(env.COSTS_DB, { source, accountId: t.accountId, day: earlier, state: 'no_access', credential: t.credential, ...refused }, now);
+      continue;
+    }
+    await recordSourceDay(env.COSTS_DB, { source, accountId: t.accountId, day: earlier, state: 'final', credential: t.credential }, now);
+    read_++;
+  }
+  return read_;
+}
+
 /** Why the account totals are missing, as the job run and the Costs page say it. */
 export const ACCOUNT_USAGE_NO_ACCESS = 'the token cannot read billing (needs Account > Billing > Read)';
 export const ACCOUNT_USAGE_UNAVAILABLE = 'Cloudflare does not serve billable usage to this account (HTTP 404)';
@@ -220,6 +331,8 @@ const TITLES: Record<CostJobKind, string> = {
   bunny: 'Bunny costs could not be collected',
   resend: 'Resend usage could not be collected',
   account: 'Cloudflare account usage could not be collected',
+  ai: 'Workers AI usage could not be collected',
+  plans: 'Cloudflare plans could not be read',
 };
 
 /** Flags a job that gave up on the Errors page, with Retry (admin-api builtin "cost-job"). */

@@ -8,7 +8,7 @@
  * and the last test, translated by its code.
  */
 import { useId, useState } from 'react';
-import type { CostCredentialView, CostProvider } from '@al-ummah/shared-types';
+import { CF_ACCOUNTS, shortAccountId, type CostCredentialView, type CostProvider } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { ConfirmButton } from '@/components/content/actions';
 import { smallButtonClass } from '@/components/content/parts';
@@ -21,13 +21,15 @@ import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
 
-const PROVIDERS: CostProvider[] = ['cloudflare', 'bunny', 'resend'];
+const PROVIDERS: CostProvider[] = ['cloudflare', 'cloudflare_old', 'bunny', 'resend'];
+/** The Cloudflare account each Cloudflare token is for (the old one ran everything until the move, 2026-12-05). */
+const ACCOUNT_OF: Partial<Record<CostProvider, string>> = { cloudflare: CF_ACCOUNTS.current, cloudflare_old: CF_ACCOUNTS.old };
 const STATE_TONE: Record<CredentialState, 'good' | 'warn' | 'bad'> = { set: 'good', unset: 'warn', unreadable: 'bad' };
 const STATE_DOT: Record<CredentialState, string> = { set: 'text-success-fg', unset: 'text-fg-muted', unreadable: 'text-danger-fg' };
 
 function ProviderMark({ provider }: { provider: CostProvider }) {
   const path =
-    provider === 'cloudflare'
+    provider === 'cloudflare' || provider === 'cloudflare_old'
       ? 'M6.5 17h11a3.5 3.5 0 0 0 .4-6.98A5.5 5.5 0 0 0 7.3 9.2 4 4 0 0 0 6.5 17z'
       : provider === 'bunny'
         ? 'M5 4h14v16H5zM5 9h14M5 15h14M9 4v16M15 4v16'
@@ -99,6 +101,11 @@ function ConnectionCard({ view, releaseInUse = false }: { view: CostCredentialVi
       </div>
 
       <p className="mt-3 text-sm text-fg-muted">{t(`costs.connections.about.${p}`)}</p>
+      {ACCOUNT_OF[p] && (
+        <p className="mt-1 text-xs text-fg-muted" data-testid={`costs-connection-${p}-account`}>
+          <span title={ACCOUNT_OF[p]}>{t('costs.connections.account', { id: shortAccountId(ACCOUNT_OF[p]!) })}</span>
+        </p>
+      )}
 
       {((view.set && view.updatedAt) || testLine) && (
         <div className="cost-tile mt-3 space-y-1.5 p-3 text-xs">
@@ -199,7 +206,7 @@ export function CostConnections({ connections, releaseInUse = false }: { connect
     <section id="connections" className="scroll-mt-24" aria-labelledby="costs-connections-title" data-testid="costs-connections">
       <h2 id="costs-connections-title" className="text-lg font-semibold text-fg">{t('costs.connections.title')}</h2>
       <p className="mb-4 mt-1 max-w-3xl text-sm text-fg-muted">{t('costs.connections.note')}</p>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 min-[1800px]:grid-cols-4">
         {views.map((v) => <ConnectionCard key={v.provider} view={v} releaseInUse={releaseInUse} />)}
       </div>
     </section>
