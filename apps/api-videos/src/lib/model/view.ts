@@ -251,6 +251,16 @@ export const PublicChannelView = z.object({
     /** Set only on the owner's own suspended channel (admin suspension). */
     isSuspended: z.boolean().optional(),
     suspension: z.object({ at: z.string(), reason: z.string().optional() }).optional(),
+    /** Channel design (wiki AUN-CHANNEL-DESIGN §12): set on GET /api/channels/:id while the owner's tier includes it; the full design is GET …/design */
+    design: z.object({
+        version: z.number(),
+        themeId: z.string().nullable(),
+        modes: z.enum(['both', 'light', 'dark']),
+        accent: z.string().nullable(),
+        font: z.enum(['theme', 'kufi', 'naskh']),
+        derivedFor: z.string(),
+        tokens: z.record(z.string(), z.record(z.string(), z.string())),
+    }).nullable().optional(),
     userId: Str(),
     name: Str(),
     nameLocalized: z.record(z.string(), z.string()).optional(),

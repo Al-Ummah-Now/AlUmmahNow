@@ -2913,6 +2913,66 @@
                               "at"
                             ]
                           },
+                          "design": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "version": {
+                                "type": "number"
+                              },
+                              "themeId": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "modes": {
+                                "type": "string",
+                                "enum": [
+                                  "both",
+                                  "light",
+                                  "dark"
+                                ]
+                              },
+                              "accent": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "font": {
+                                "type": "string",
+                                "enum": [
+                                  "theme",
+                                  "kufi",
+                                  "naskh"
+                                ]
+                              },
+                              "derivedFor": {
+                                "type": "string"
+                              },
+                              "tokens": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "required": [
+                              "version",
+                              "themeId",
+                              "modes",
+                              "accent",
+                              "font",
+                              "derivedFor",
+                              "tokens"
+                            ]
+                          },
                           "userId": {
                             "type": "string"
                           },
@@ -3546,6 +3606,66 @@
                       },
                       "required": [
                         "at"
+                      ]
+                    },
+                    "design": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "version": {
+                          "type": "number"
+                        },
+                        "themeId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "modes": {
+                          "type": "string",
+                          "enum": [
+                            "both",
+                            "light",
+                            "dark"
+                          ]
+                        },
+                        "accent": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "font": {
+                          "type": "string",
+                          "enum": [
+                            "theme",
+                            "kufi",
+                            "naskh"
+                          ]
+                        },
+                        "derivedFor": {
+                          "type": "string"
+                        },
+                        "tokens": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "themeId",
+                        "modes",
+                        "accent",
+                        "font",
+                        "derivedFor",
+                        "tokens"
                       ]
                     },
                     "userId": {
@@ -6081,6 +6201,66 @@
                       },
                       "required": [
                         "at"
+                      ]
+                    },
+                    "design": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "version": {
+                          "type": "number"
+                        },
+                        "themeId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "modes": {
+                          "type": "string",
+                          "enum": [
+                            "both",
+                            "light",
+                            "dark"
+                          ]
+                        },
+                        "accent": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "font": {
+                          "type": "string",
+                          "enum": [
+                            "theme",
+                            "kufi",
+                            "naskh"
+                          ]
+                        },
+                        "derivedFor": {
+                          "type": "string"
+                        },
+                        "tokens": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "themeId",
+                        "modes",
+                        "accent",
+                        "font",
+                        "derivedFor",
+                        "tokens"
                       ]
                     },
                     "userId": {
@@ -10375,6 +10555,857 @@
                     "code": {
                       "type": "string",
                       "description": "video_not_found | forbidden | not_deleted | deleted_by_admin | restore_window_expired | trash_unavailable"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{id}/design": {
+      "get": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Read a channel’s published design",
+        "description": "The published design (theme, modes, colour tokens per mode, fonts, Home layout) while the owner’s tier includes channel design; otherwise design is null and pages use the platform default.",
+        "operationId": "get_ChannelDesignFetch",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Channel ID"
+            },
+            "required": true,
+            "description": "Channel ID",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The design",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "design": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "additionalProperties": {}
+                        },
+                        "themeCss": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "summary": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "design",
+                        "themeCss",
+                        "summary"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Channel not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{id}/design/draft": {
+      "get": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Read a channel’s design for Studio",
+        "description": "The draft (or the published design, or the default), its etag, the published design, history, the newest publish job, the themes a channel may choose, and whether the owner’s tier includes channel design (with the Upgrade page’s mode).",
+        "operationId": "get_ChannelDesignStudioFetch",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Channel ID"
+            },
+            "required": true,
+            "description": "Channel ID",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Studio view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: not a designer of this channel, or channel_design_not_in_tier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Channel not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Save a channel’s design draft",
+        "description": "Validates and stores the draft. Send the etag it was read at (null for the first draft); a stale etag is 409 channel_design_conflict.",
+        "operationId": "put_ChannelDesignDraftSave",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Channel ID"
+            },
+            "required": true,
+            "description": "Channel ID",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "draft": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  },
+                  "etag": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "draft",
+                  "etag"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "draft": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "etag": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "draft",
+                        "etag"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid design",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: not a designer of this channel, or channel_design_not_in_tier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Channel not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft changed meanwhile (channel_design_conflict)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{id}/design/jobs/{jobId}": {
+      "get": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Read one publish of a channel’s design",
+        "operationId": "get_ChannelDesignJobFetch",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Channel ID"
+            },
+            "required": true,
+            "description": "Channel ID",
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Job ID"
+            },
+            "required": true,
+            "description": "Job ID",
+            "name": "jobId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The job",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "job": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "job"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: not a designer of this channel, or channel_design_not_in_tier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Channel not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{id}/design/publish": {
+      "post": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Publish a channel’s design draft",
+        "description": "Queues a publish of the stored draft at the given etag (409 if it changed). Idempotent on idempotencyKey. Answers 202 with the job; Studio follows it with GET …/design/jobs/:jobId.",
+        "operationId": "post_ChannelDesignPublish",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Channel ID"
+            },
+            "required": true,
+            "description": "Channel ID",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "etag": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "etag",
+                  "idempotencyKey"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "job": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "job"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid design",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: not a designer of this channel, or channel_design_not_in_tier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Channel not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft changed meanwhile (channel_design_conflict)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{id}/design/restore": {
+      "post": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Publish a past version of a channel’s design again",
+        "description": "Undo publish and History › Restore: queues a publish of that version as the next version. 202 with the job.",
+        "operationId": "post_ChannelDesignRestore",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Channel ID"
+            },
+            "required": true,
+            "description": "Channel ID",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "version",
+                  "idempotencyKey"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "job": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "job"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid design",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: not a designer of this channel, or channel_design_not_in_tier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Channel not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft changed meanwhile (channel_design_conflict)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -36818,6 +37849,66 @@
                             },
                             "required": [
                               "at"
+                            ]
+                          },
+                          "design": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "version": {
+                                "type": "number"
+                              },
+                              "themeId": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "modes": {
+                                "type": "string",
+                                "enum": [
+                                  "both",
+                                  "light",
+                                  "dark"
+                                ]
+                              },
+                              "accent": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "font": {
+                                "type": "string",
+                                "enum": [
+                                  "theme",
+                                  "kufi",
+                                  "naskh"
+                                ]
+                              },
+                              "derivedFor": {
+                                "type": "string"
+                              },
+                              "tokens": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "required": [
+                              "version",
+                              "themeId",
+                              "modes",
+                              "accent",
+                              "font",
+                              "derivedFor",
+                              "tokens"
                             ]
                           },
                           "userId": {

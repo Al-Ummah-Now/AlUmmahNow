@@ -37,6 +37,7 @@ import { SubscriptionStatus } from '../endpoints/channel/SubscriptionStatus';
 // Channel tabs
 import { ChannelTabsFetch } from '../endpoints/channel/channelTabsFetch';
 import { ChannelTabsUpdate } from '../endpoints/channel/channelTabsUpdate';
+import { ChannelDesignDraftSave, ChannelDesignFetch, ChannelDesignJobFetch, ChannelDesignPublish, ChannelDesignRestore, ChannelDesignStudioFetch } from '../endpoints/channel/channelDesign';
 
 // Channel sections
 import { ChannelSectionsList } from '../endpoints/channel-section/channelSectionList';
@@ -162,6 +163,17 @@ channelRouter.get('/:id/tabs', ChannelTabsFetch);
 
 // Update channel tabs (auth required)
 channelRouter.put('/:id/tabs', ChannelTabsUpdate);
+
+// ============================================================================
+// DESIGN (wiki AUN-CHANNEL-DESIGN): public read, then Studio's draft, publish, restore and job
+// ============================================================================
+
+channelRouter.get('/:id/design', ChannelDesignFetch);
+channelRouter.get('/:id/design/draft', ChannelDesignStudioFetch);
+channelRouter.put('/:id/design/draft', ChannelDesignDraftSave);
+channelRouter.post('/:id/design/publish', ChannelDesignPublish);
+channelRouter.post('/:id/design/restore', ChannelDesignRestore);
+channelRouter.get('/:id/design/jobs/:jobId', ChannelDesignJobFetch);
 
 // ============================================================================
 // SECTIONS

@@ -1,4 +1,6 @@
 import { Str } from "../../lib/chanfana-params";
+import { channelDesignSummary, type ChannelDesignSummary, type PublishedChannelDesign } from '@al-ummah/shared-types';
+import { channelEntitled } from '../../lib/channel-design/service';
 import { z } from "zod";
 import { Channel as BusinessChannel, ResponseError } from "../../lib/types";
 import { PublicChannelView } from "../../lib/model/view";
@@ -138,6 +140,11 @@ export class ChannelFetch extends OptionalAuthRoute {
 
 			// Transform to view model for response
 			const [channelView] = await toPublicChannels(c.env.NOTIFICATIONS_DB, [channel], c.env as never);
+			// Channel design (wiki AUN-CHANNEL-DESIGN §12): the short form for the apps' first paint, while the owner's tier includes it
+			const stored = (channel as { design?: PublishedChannelDesign | null }).design;
+			if (channelView && stored && (await channelEntitled(c.env as never, channel as never).catch(() => false))) {
+				(channelView as { design?: ChannelDesignSummary | null }).design = channelDesignSummary(stored);
+			}
 
 			// videosCount comes from the ownership index (toPublicChannels): uploads
 			// don't append to channel.videos.

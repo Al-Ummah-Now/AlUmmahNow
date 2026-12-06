@@ -2,7 +2,7 @@
 // API's auth: moderators may read, only admins (the same role that sets the site theme) may change.
 // Binary bodies (zip, asset files) are plain Hono routes rather than OpenAPI schemas.
 import { Hono, type Context } from 'hono';
-import { BUILT_IN_THEMES, DEFAULT_THEME, readThemeUpload, validatePackage, type ThemePackage } from '@al-ummah/theme-packages';
+import { BUILT_IN_IDS, BUILT_IN_THEMES, DEFAULT_THEME, readThemeUpload, validatePackage, type ThemePackage } from '@al-ummah/theme-packages';
 import { cleanTrashReason, parseSiteThemeValue, SITE_THEME_SETTING_KEY } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import type { AuthContext } from '../middleware/auth';
@@ -198,6 +198,25 @@ export default app;
 /** Public, immutable files of published versions: theme.css, theme.json, assets and the art files. */
 export const publicThemes = new Hono<Env>();
 const IMMUTABLE = 'public, max-age=31536000, immutable';
+/**
+ * Published installed themes a channel may choose (wiki AUN-CHANNEL-DESIGN CD-D2): each live, published,
+ * non-built-in package at its latest version. Built-ins ship with every app and are not listed.
+ */
+publicThemes.get('/', async (c) => {
+  try {
+    const { results } = await c.env.REPORTS_DB
+      .prepare('SELECT id, name_en, name_ar, latest_version FROM theme_packages WHERE deleted_at IS NULL AND latest_version IS NOT NULL ORDER BY created_at, id')
+      .all<{ id: string; name_en: string; name_ar: string; latest_version: string }>();
+    const origin = new URL(c.req.url).origin;
+    const themes = results
+      .filter((t) => !BUILT_IN_IDS.includes(t.id))
+      .map((t) => ({ id: t.id, version: t.latest_version, name: { en: t.name_en, ar: t.name_ar }, css: `${origin}/public/themes/${t.id}/${t.latest_version}/theme.css` }));
+    return c.json({ themes }, 200, { 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*' });
+  } catch (error) {
+    logger.error('[Themes] Public list failed', { error: error instanceof Error ? error.message : String(error) });
+    return c.json({ themes: [], error: 'unavailable' }, 503, { 'Cache-Control': 'no-store' });
+  }
+});
 publicThemes.get('/:id/:version/*', async (c) => {
   const { id, version } = c.req.param();
   if (!/^[a-z][a-z0-9-]{1,39}$/.test(id) || !/^\d+\.\d+\.\d+$/.test(version)) return c.text('Not found', 404);

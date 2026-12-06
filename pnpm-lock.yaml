@@ -201,6 +201,9 @@ importers:
       '@al-ummah/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@al-ummah/theme-packages':
+        specifier: workspace:*
+        version: link:../../packages/theme-packages
       '@bunny.net/storage-sdk':
         specifier: 0.3.0
         version: 0.3.0

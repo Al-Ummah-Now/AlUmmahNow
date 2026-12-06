@@ -78,6 +78,12 @@ export interface PublishedChannelDesign extends ChannelDesignInput {
   version: number;
   publishedAt: string;
   publishedBy: string;
+  /**
+   * The theme the colours were derived against ('<id>@<version>'). With themeRef null it is the site's
+   * theme at publish time: a surface applies the colours only while that theme is the one shown, and
+   * otherwise keeps the theme's own colours (never an unchecked pairing).
+   */
+  derivedFor: string;
   /** Custom properties for the channel's content, per enabled mode (normal and prefers-contrast: more) */
   vars: ByMode<Record<string, string>>;
   varsMore: ByMode<Record<string, string>>;
@@ -94,12 +100,14 @@ export interface ChannelDesignSummary {
   modes: ChannelDesignModes;
   accent: string | null;
   font: ChannelDesignFont;
+  /** The theme the tokens were derived against ('<id>@<version>') */
+  derivedFor: string;
   tokens: ByMode<ChannelDesignTokens>;
 }
 
 export function channelDesignSummary(d: PublishedChannelDesign | null | undefined): ChannelDesignSummary | null {
   if (!d) return null;
-  return { version: d.version, themeId: themeIdOf(d.themeRef), modes: d.modes, accent: d.accent, font: d.font, tokens: d.tokens };
+  return { version: d.version, themeId: themeIdOf(d.themeRef), modes: d.modes, accent: d.accent, font: d.font, derivedFor: d.derivedFor, tokens: d.tokens };
 }
 
 export const THEME_REF = /^([a-z][a-z0-9-]{1,39})@(\d+\.\d+\.\d+)$/;
@@ -235,6 +243,19 @@ export const layoutSectionIds = (layout: readonly ChannelLayoutEntry[]): string[
 /** What Studio's Design area shows without the entitlement, from the Upgrade page's mode (CD-D12). */
 export type ChannelDesignUpgrade = 'pay' | 'request' | 'closed';
 
+/** A theme a channel may choose: the built-ins and the published installed packages. */
+export interface ChannelDesignThemeOption {
+  /** '<id>@<version>' */
+  ref: string;
+  id: string;
+  version: string;
+  name: { en: string; ar: string };
+  kind: string;
+  builtIn: boolean;
+  /** Installed packages: their stylesheet (built-ins ship with every app) */
+  css: string | null;
+}
+
 /** The Studio read: GET /api/channels/:id/design/draft. */
 export interface ChannelDesignStudioView {
   entitled: boolean;
@@ -246,27 +267,27 @@ export interface ChannelDesignStudioView {
   /** The newest publish job, if any */
   job: ChannelDesignJobView | null;
   history: { version: number; publishedAt: string; publishedBy: string }[];
+  themes: ChannelDesignThemeOption[];
 }
 
-export const CHANNEL_DESIGN_JOB_STATUSES = ['queued', 'running', 'done', 'failed'] as const;
-export type ChannelDesignJobStatus = (typeof CHANNEL_DESIGN_JOB_STATUSES)[number];
-
+/** A publish, as Studio shows it: the admin job of kind 'channel.design-publish'. */
 export interface ChannelDesignJobView {
   id: string;
   channelId: string;
-  version: number;
-  status: ChannelDesignJobStatus;
+  status: 'queued' | 'running' | 'retrying' | 'succeeded' | 'failed' | 'cancelled';
   attempts: number;
   error: string | null;
+  /** The version it wrote, once it succeeded */
+  version: number | null;
   createdAt: string;
   updatedAt: string;
 }
 
-/** The queue message (processor), idempotent on jobId. */
-export interface ChannelDesignPublishMessage {
-  kind: 'channel-design-publish';
-  jobId: string;
-  channelId: string;
+/** The public read: GET /api/channels/:id/design. null when the channel has no design or its owner's tier no longer includes it. */
+export interface PublicChannelDesign {
+  design: PublishedChannelDesign | null;
+  /** The theme's stylesheet when it is an installed package (built-ins ship with every app) */
+  themeCss: string | null;
 }
 
 /** Published versions kept per channel; older ones are deleted by the publish job. */

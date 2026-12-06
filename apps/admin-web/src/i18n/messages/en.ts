@@ -1442,6 +1442,7 @@ const en = {
       billingRefund: 'Refund a payment',
       billingReconcile: 'Check subscriptions with the provider',
       cardPublish: 'Publish community card',
+      channelDesignPublish: 'Publish channel design',
       discoveryRank: 'Rank videos for discovery',
       analyticsLakeRebuild: 'Rebuild analytics totals',
       jobsRetryFailed: 'Retry all failed jobs',

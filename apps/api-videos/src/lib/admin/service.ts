@@ -1,4 +1,5 @@
 import { runRetryFailedStep } from './retryFailed';
+import { runChannelDesignPublish, type DesignEnv } from '../channel-design/service';
 import { CAPTION_TITLE_JOB, runBulkCaptionTitles, type BulkCaptionTitleEnv } from '../translate/bulk-caption-titles';
 import { hasOnlyPlaceholderTitles, placeholderTitleSnapshot } from '@al-ummah/shared-types';
 /**
@@ -2816,6 +2817,8 @@ export async function startLegacyRestore(env: AdminServiceEnv, requested: Approv
 
 /** The admin-jobs queue consumer's handlers, one per job kind (lib/admin/jobs.ts). */
 export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, JobHandler> = {
+	// Channel design publish (wiki AUN-CHANNEL-DESIGN §14): failures get the generic Errors item with Retry
+	'channel.design-publish': (env, job) => runChannelDesignPublish(env as DesignEnv, job),
 	'channel.sync-holds': (env, job) => syncChannelHolds(env as AdminServiceEnv, job),
 	'channel.purge': (env, job) => purgeChannel(env as AdminServiceEnv, job),
 	'channel.transfer': (env, job) => runTransfer(env as AdminServiceEnv, job),
