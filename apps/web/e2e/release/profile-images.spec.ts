@@ -59,9 +59,11 @@ test.describe('Release: profile and channel images', () => {
       await page.getByTestId('profile-cover-upload-change').click();
       await expect(page.getByTestId('profile-cover-upload-remove')).toBeVisible();
       await page.keyboard.press('Escape');
+      await expect(page.getByTestId('profile-cover-upload-remove')).toBeHidden();
       await page.getByTestId('profile-avatar-upload-change').click();
       await expect(page.getByTestId('profile-avatar-upload-remove')).toBeVisible();
       await page.keyboard.press('Escape');
+      await expect(page.getByTestId('profile-avatar-upload-remove')).toBeHidden();
     }
 
     // Remove clears the stored cover and the preview
@@ -101,9 +103,11 @@ test.describe('Release: profile and channel images', () => {
       await page.getByTestId('channel-cover-upload-change').click();
       await expect(page.getByTestId('channel-cover-upload-remove')).toBeVisible();
       await page.keyboard.press('Escape');
+      await expect(page.getByTestId('channel-cover-upload-remove')).toBeHidden();
       await page.getByTestId('channel-avatar-upload-change').click();
       await expect(page.getByTestId('channel-avatar-upload-remove')).toBeVisible();
       await page.keyboard.press('Escape');
+      await expect(page.getByTestId('channel-avatar-upload-remove')).toBeHidden();
     }
 
     // Owner view of the channel page (no shared cache in front of it for the owner)

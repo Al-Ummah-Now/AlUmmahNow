@@ -72,6 +72,7 @@ export function EditableImage({
   changeTestId,
 }: EditableImageProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const pointerHandledRef = useRef(false);
   const suppressCloseFocusRef = useRef(false);
   const generatedId = useId();
@@ -154,6 +155,7 @@ export function EditableImage({
             </label>
           </DropdownMenuTrigger>
           <DropdownMenuContent
+            ref={menuRef}
             side="bottom"
             align={kind === 'avatar' ? 'start' : 'end'}
             sideOffset={6}
@@ -163,6 +165,16 @@ export function EditableImage({
             onCloseAutoFocus={(e) => {
               if (suppressCloseFocusRef.current) {
                 suppressCloseFocusRef.current = false;
+                e.preventDefault();
+                return;
+              }
+              // When another menu or dialog has already opened (or focus already moved outside this
+              // menu while its close animation finishes), don't yank focus back and dismiss it.
+              const active = document.activeElement;
+              const anotherLayerOpen = Boolean(
+                document.querySelector('[data-slot="dropdown-menu-content"][data-state="open"], [data-slot="alert-dialog-content"]')
+              );
+              if (anotherLayerOpen || (active && active !== document.body && !menuRef.current?.contains(active))) {
                 e.preventDefault();
               }
             }}
