@@ -3,7 +3,7 @@
  * the one-a-day budget notice and Workers AI's rate-limit answer. Fakes only: no AI, no D1.
  */
 import type { Logger } from '@al-ummah/logger';
-import { captionBudgetNoticeKey, runCaptionBudgetNotice } from '../captions/budget-notice';
+import { CAPTION_BUDGET_CHECK_PATH, captionBudgetNoticeKey, checkCaptionBudget, describeReset, runCaptionBudgetNotice } from '../captions/budget-notice';
 import { purgeModelSlots, takeModelSlot } from '../captions/model-pace';
 import { WorkersAiTranslator } from '../captions/translator';
 import * as reviewProvider from '../review/provider';
@@ -65,11 +65,16 @@ describe('model pacing', () => {
 
 describe('caption budget notice (hourly cron)', () => {
   const searchDb = (jobs: { kind: string; updatedAt: string }[]) => ({
-    prepare: jest.fn(() => ({
+    prepare: jest.fn((sql: string) => ({
       bind: (midnight: string) => ({
         first: async () => {
-          const waiting = jobs.filter((job) => job.updatedAt >= midnight);
-          return { n: waiting.length, translate: waiting.filter((job) => job.kind === 'translate').length };
+          // Every job in the list is in waiting_budget; the query counts the whole backlog
+          expect(sql).toContain("WHERE status = 'waiting_budget'");
+          return {
+            n: jobs.length,
+            translate: jobs.filter((job) => job.kind === 'translate').length,
+            today: jobs.filter((job) => job.updatedAt >= midnight).length,
+          };
         },
       }),
     })),
@@ -94,38 +99,75 @@ describe('caption budget notice (hourly cron)', () => {
     }) as never;
   });
   const bodies = () => (globalThis.fetch as jest.Mock).mock.calls.map((c) => JSON.parse(String(c[1].body)));
+  const events = () => bodies().flatMap((b) => b.events ?? []);
+  const resolved = () => bodies().flatMap((b) => b.resolved ?? []);
 
-  it('reports only the first wait per UTC budget day, across repeated hourly wakes', async () => {
+  it('reports once per UTC budget day with the whole backlog, the reset time and a Check again retry', async () => {
     const jobs = [
       { kind: 'translate', updatedAt: '2026-12-01T13:10:00.000Z' },
       { kind: 'transcribe', updatedAt: '2026-12-01T13:11:00.000Z' },
+      // Waiting since yesterday: part of the backlog
+      { kind: 'translate', updatedAt: '2026-11-30T20:00:00.000Z' },
     ];
     const db = env(searchDb(jobs));
     const now = Date.UTC(2026, 11, 1, 13, 17);
-    expect(await runCaptionBudgetNotice(db, undefined, logger, now)).toEqual({ waiting: 2 });
-    expect(await runCaptionBudgetNotice(db, undefined, logger, now + 3_600_000)).toEqual({ waiting: 2 });
-    const dayTwo = Date.UTC(2026, 11, 2, 0, 17);
-    // Yesterday's delayed jobs can still be waiting at the first wake after midnight.
-    expect(await runCaptionBudgetNotice(db, undefined, logger, dayTwo)).toEqual({ waiting: 0 });
-    const events = () => bodies().flatMap((b) => b.events ?? []);
+    expect(await runCaptionBudgetNotice(db, undefined, logger, now)).toEqual({ waiting: 3, today: 2 });
+    expect(await runCaptionBudgetNotice(db, undefined, logger, now + 3_600_000)).toEqual({ waiting: 3, today: 2 });
     expect(events()).toHaveLength(1);
-    expect(events()[0].action).toMatchObject({
+    const [event] = events();
+    expect(event.action).toMatchObject({
       key: captionBudgetNoticeKey('2026-12-01'),
+      source: 'queue',
       title: "Today's caption budget is spent",
+      retry: { kind: 'service', service: 'processor', path: CAPTION_BUDGET_CHECK_PATH, body: { day: '2026-12-01' } },
+      retryLabel: 'Check again',
     });
-    expect(events()[0].message).toMatch(/^2 caption jobs wait for the caption budget to reset at 00:00 UTC \(1 translation, 1 transcription\)/);
-    expect(bodies().flatMap((b) => b.resolved ?? [])).toContainEqual({ key: captionBudgetNoticeKey('2026-12-01') });
+    expect(event.message).toMatch(/^3 caption jobs wait for the caption budget \(2 translation, 1 transcription\)\. The budget resets at 00:00 UTC \(7:00 PM ET\)/);
+    expect(event.extra).toMatchObject({ waiting: 3, translate: 2, transcribe: 1, waitingSinceReset: 2, resetAt: '2026-12-02T00:00:00.000Z' });
+  });
 
-    jobs[0].updatedAt = '2026-12-02T01:15:00.000Z';
-    expect(await runCaptionBudgetNotice(db, undefined, logger, dayTwo + 3_600_000)).toEqual({ waiting: 1 });
+  it('keeps yesterday\'s item through the wake-up hour, then moves to today\'s', async () => {
+    const jobs = [
+      { kind: 'translate', updatedAt: '2026-12-01T13:10:00.000Z' },
+      { kind: 'translate', updatedAt: '2026-12-01T13:11:00.000Z' },
+    ];
+    const db = env(searchDb(jobs));
+    await runCaptionBudgetNotice(db, undefined, logger, Date.UTC(2026, 11, 1, 13, 17));
+    // 00:17 UTC: the jobs still carry yesterday's wait and are about to wake; today's budget isn't spent yet
+    expect(await runCaptionBudgetNotice(db, undefined, logger, Date.UTC(2026, 11, 2, 0, 17))).toEqual({ waiting: 2, today: 0 });
+    expect(events()).toHaveLength(1);
+    expect(resolved()).not.toContainEqual({ key: captionBudgetNoticeKey('2026-12-01') });
+
+    // One woke and ran; the other found today's budget spent and waits again
+    jobs.splice(0, 1);
+    jobs[0].updatedAt = '2026-12-02T00:40:00.000Z';
+    expect(await runCaptionBudgetNotice(db, undefined, logger, Date.UTC(2026, 11, 2, 1, 17))).toEqual({ waiting: 1, today: 1 });
     expect(events().map((e) => e.action.key)).toEqual([captionBudgetNoticeKey('2026-12-01'), captionBudgetNoticeKey('2026-12-02')]);
+    expect(events()[1].message).toMatch(/^1 caption job waits for the caption budget \(1 translation, 0 transcription\)/);
+    expect(resolved()).toContainEqual({ key: captionBudgetNoticeKey('2026-12-01') });
   });
 
   it('reports nothing when no job waits, and resolves the open items', async () => {
     const now = Date.UTC(2026, 11, 2, 1, 17);
-    expect(await runCaptionBudgetNotice(env(searchDb([])), undefined, logger, now)).toEqual({ waiting: 0 });
-    expect(bodies().flatMap((b) => b.events ?? [])).toHaveLength(0);
-    expect(bodies().flatMap((b) => b.resolved ?? [])).toEqual([{ key: captionBudgetNoticeKey('2026-12-02') }, { key: captionBudgetNoticeKey('2026-12-01') }]);
+    expect(await runCaptionBudgetNotice(env(searchDb([])), undefined, logger, now)).toEqual({ waiting: 0, today: 0 });
+    expect(events()).toHaveLength(0);
+    expect(resolved()).toEqual([{ key: captionBudgetNoticeKey('2026-12-02') }, { key: captionBudgetNoticeKey('2026-12-01') }]);
+  });
+
+  it('says the reset in Eastern summer time too', () => {
+    expect(describeReset(Date.UTC(2026, 6, 2))).toBe('00:00 UTC (8:00 PM ET)');
+  });
+
+  it('Check again keeps the item open with the backlog, and resolves it once nothing waits', async () => {
+    const now = Date.UTC(2026, 11, 2, 14, 0);
+    const busy = await checkCaptionBudget(env(searchDb([{ kind: 'translate', updatedAt: '2026-12-02T01:00:00.000Z' }, { kind: 'translate', updatedAt: '2026-12-02T01:01:00.000Z' }])), undefined, logger, now);
+    expect(busy.status).toBe(409);
+    expect(await busy.text()).toBe('Still waiting: 2 caption jobs; they resume after the reset at 00:00 UTC (7:00 PM ET)');
+    expect(resolved()).toHaveLength(0);
+
+    const empty = await checkCaptionBudget(env(searchDb([])), undefined, logger, now);
+    expect(empty.status).toBe(200);
+    expect(resolved()).toEqual([{ key: captionBudgetNoticeKey('2026-12-02') }, { key: captionBudgetNoticeKey('2026-12-01') }]);
   });
 });
 

@@ -39,7 +39,7 @@ import { processReviewAlertBatch } from './review-alerts/consumer';
 import { handleReviewAlertsInternal } from './review-alerts/internal';
 import { purgeExpiredReviewAlerts } from './review-alerts/store';
 import { resolvePushProviders } from './push/provider';
-import { runCaptionBudgetNotice, type CaptionBudgetNoticeEnv } from './captions/budget-notice';
+import { CAPTION_BUDGET_CHECK_PATH, checkCaptionBudget, runCaptionBudgetNotice, type CaptionBudgetNoticeEnv } from './captions/budget-notice';
 import { purgeModelSlots } from './captions/model-pace';
 
 interface QueueMessage<T> {
@@ -685,6 +685,13 @@ async function handleFetch(request: Request, env: QueueEnvironment, ctx?: Execut
   // A caption claim that gave up, queued again (the Errors page's "Try again")
   if (url.pathname === '/internal/captions/claim') {
     return handleCaptionClaimRequest(request, env, logger);
+  }
+
+  // The daily caption budget item's "Check again": counts the backlog again, never starts a job early
+  if (url.pathname === CAPTION_BUDGET_CHECK_PATH) {
+    if (!(await isInternalCaller(request, env))) return json({ error: 'Unauthorized' }, 401);
+    if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+    return checkCaptionBudget(env as unknown as CaptionBudgetNoticeEnv, ctx, logger);
   }
 
   if (url.pathname === '/internal/search/transcript') {
