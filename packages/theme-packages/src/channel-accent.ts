@@ -215,9 +215,50 @@ function deriveRoles(pkg: ThemePackage, mode: Mode, accent: string, opts: Accent
 
 type Slot = { kind: 'role'; mode: Mode; name: string } | { kind: 'part'; mode: Mode; section: string; part: string };
 
+/** Keys that would reach Object.prototype if a package named a section or part after them. */
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function setSlot(pkg: ThemePackage, slot: Slot, value: string) {
+  if (UNSAFE_KEYS.has(slot.kind === 'role' ? slot.name : slot.section) || (slot.kind === 'part' && UNSAFE_KEYS.has(slot.part))) return;
   if (slot.kind === 'role') pkg.tokens.color[slot.mode][slot.name] = value;
   else pkg.components[slot.section].colors![slot.mode][slot.part] = value;
+}
+
+/**
+ * Compiled CSS without comments and without @media blocks (reduced motion and the like), in one
+ * linear pass: no backtracking regex over library input.
+ */
+function stripCommentsAndMedia(css: string): string {
+  let out = '';
+  let i = 0;
+  while (i < css.length) {
+    if (css.startsWith('/*', i)) {
+      const end = css.indexOf('*/', i + 2);
+      i = end < 0 ? css.length : end + 2;
+      continue;
+    }
+    if (css.startsWith('@media', i)) {
+      const open = css.indexOf('{', i);
+      if (open < 0) break;
+      let depth = 1;
+      let j = open + 1;
+      while (j < css.length && depth > 0) {
+        if (css.startsWith('/*', j)) {
+          const end = css.indexOf('*/', j + 2);
+          j = end < 0 ? css.length : end + 2;
+          continue;
+        }
+        if (css[j] === '{') depth++;
+        else if (css[j] === '}') depth--;
+        j++;
+      }
+      i = j;
+      continue;
+    }
+    out += css[i];
+    i++;
+  }
+  return out;
 }
 
 /**
@@ -230,6 +271,7 @@ export function accentPackage(pkg: ThemePackage, accent: string, modes: Mode[], 
   const repainted: Slot[] = [];
   const original = resolvedColors(pkg);
   for (const mode of modes) {
+    if (mode !== 'light' && mode !== 'dark') continue;
     const derived = deriveRoles(pkg, mode, accent, opts);
     for (const role of ACCENT_ROLES) {
       out.tokens.color[mode][role] = derived[role];
@@ -238,10 +280,11 @@ export function accentPackage(pkg: ThemePackage, accent: string, modes: Mode[], 
     const byColor = new Map<string, AccentRole>();
     for (const role of ACCENT_ROLES) if (!byColor.has(original[mode].roles[role])) byColor.set(original[mode].roles[role], role);
     for (const [section, body] of Object.entries(out.components)) {
-      if (CHROME_SECTIONS.has(section)) continue;
+      if (CHROME_SECTIONS.has(section) || UNSAFE_KEYS.has(section)) continue;
       const colors = body.colors?.[mode];
       if (!colors) continue;
       for (const [part, raw] of Object.entries(colors)) {
+        if (UNSAFE_KEYS.has(part)) continue;
         const named = ACCENT_PARTS[section]?.[part];
         if (named) {
           colors[part] = `{color.${named}}`;
@@ -310,7 +353,7 @@ function declarationsByMode(css: string): ByMode<Map<string, string>> {
   const out: ByMode<Map<string, string>> = { light: new Map(), dark: new Map() };
   const shared = new Map<string, string>();
   // Comments and media-conditioned rules (reduced motion) are not the theme's tokens
-  const plain = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
+  const plain = stripCommentsAndMedia(css);
   const block = /([^{}]+)\{([^{}]*)\}/g;
   for (let m = block.exec(plain); m; m = block.exec(plain)) {
     const selector = m[1].trim();
