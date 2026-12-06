@@ -60,6 +60,8 @@ const counted = (v: number, noun: 'message' | 'character' | 'day', key: MessageK
   locale.startsWith('ar') ? formatCount(Math.round(v), noun, locale as Locale, { compact: true }) : t(key, { value: f.countNoun(v) });
 
 const PROV_TONE: Record<CostProvenance, 'good' | 'warn' | 'bad' | undefined> = { final: 'good', measured: undefined, estimate: 'warn', no_access: 'bad' };
+/** Bar and legend colours: four hues that stay apart in every theme (accent and warning are both gold in Fawanees). */
+const PROV_COLOR: Record<CostProvenance, string> = { final: 'var(--success-fg)', measured: 'var(--info-fg)', estimate: 'var(--warning-fg)', no_access: 'var(--danger-fg)' };
 /** Credentials with a card under Connections; the rest (DeepL) live elsewhere. */
 const CONNECTION_CREDENTIALS = new Set(['cloudflare', 'cloudflare_old', 'bunny', 'resend']);
 const th = 'px-3 py-2 font-medium whitespace-nowrap';
@@ -211,7 +213,7 @@ function DailyBars({ days, t, f }: Omit<Common, 'locale'> & { days: ReturnType<t
     <div className="flex h-28 items-end gap-0.5 sm:gap-1" role="img" aria-label={t('costs.ledger.daily.chartLabel', { count: days.length })} data-testid="costs-ledger-bars">
       {days.map((d) => {
         const h = max > 0 && d.usd > 0 ? Math.max(6, (d.usd / max) * 100) : 3;
-        const color = d.provenance === 'no_access' ? 'var(--danger-fg)' : d.provenance === 'estimate' ? 'var(--warning-fg)' : d.provenance === 'final' ? 'var(--success-fg)' : 'var(--accent)';
+        const color = PROV_COLOR[d.provenance];
         return (
           <span
             key={d.day}
@@ -455,7 +457,7 @@ export function LedgerSection({ d, t, f, locale, filter, access, plansForm }: Co
           <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted" data-testid="costs-ledger-legend">
             {(['final', 'measured', 'estimate', 'no_access'] as const).map((p) => (
               <span key={p} className="inline-flex items-center gap-1">
-                <span aria-hidden="true" className="inline-block h-2 w-2 rounded-sm" style={{ background: p === 'no_access' ? 'var(--danger-fg)' : p === 'estimate' ? 'var(--warning-fg)' : p === 'final' ? 'var(--success-fg)' : 'var(--accent)' }} />
+                <span aria-hidden="true" className="inline-block h-2 w-2 rounded-sm" style={{ background: PROV_COLOR[p] }} />
                 {t(`costs.ledger.prov.${p}`)}
               </span>
             ))}

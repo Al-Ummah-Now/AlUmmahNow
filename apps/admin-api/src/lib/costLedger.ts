@@ -225,10 +225,11 @@ function provOfState(state: CostSourceDayRow['state'] | null, fallback: CostProv
 }
 
 /** The access notices of some sources this month: one per credential, reason and permission, with its days. */
-function accessOf(sourceDays: CostSourceDayRow[], sources: CostSource[], month: string): CostAccess[] {
+function accessOf(sourceDays: CostSourceDayRow[], sources: CostSource[], month: string, read: (day: string) => boolean = () => false): CostAccess[] {
   const groups = new Map<string, CostAccess>();
   for (const r of sourceDays) {
-    if (r.state !== 'no_access' || !sources.includes(r.source) || !r.day.startsWith(month)) continue;
+    // A day whose figures were collected before the refusal (copied with the account move, or an earlier run) is not missing
+    if (r.state !== 'no_access' || !sources.includes(r.source) || !r.day.startsWith(month) || read(r.day)) continue;
     const key = `${r.credential}|${r.reason}|${r.permission}|${r.account_id}`;
     const g = groups.get(key) ?? { reason: r.reason ?? 'no_token', credential: r.credential, permission: r.permission, days: [], accountId: r.account_id || null, at: null };
     if (!g.days.includes(r.day)) g.days.push(r.day);
@@ -352,13 +353,19 @@ export function buildLedger(input: LedgerInput): CostLedger {
     const isAi = p === 'workers_ai';
     // Workers AI on a day the collector did not read is our estimate; other products without a
     // row are days collected before cost_source_days existed (Cloudflare's figures, not final)
-    const prov = (day: string) => (isAi ? (ai.measured.has(day) ? provOfState(dayState(byDay, source, day), 'measured', true) : 'estimate') : provOfState(dayState(byDay, source, day), 'measured', false));
+    // A day with Cloudflare's figures in the tables was read (by an earlier run, or before the account move) whatever a later refusal says
+    const collected = (day: string) => !isAi && keys.some((k) => num(meterDays.get(day)?.[k]) > 0);
+    const prov = (day: string): CostProvenance => {
+      if (isAi) return ai.measured.has(day) ? provOfState(dayState(byDay, source, day), 'measured', true) : 'estimate';
+      const state = dayState(byDay, source, day);
+      return state === 'no_access' && collected(day) ? 'measured' : provOfState(state, 'measured', false);
+    };
     const aiEstimate = isAi && plans.workersPaid ? new Map(days.map((day, i) => [day, bills[i]!.aiEstimate - (i ? bills[i - 1]!.aiEstimate : 0)] as const).filter(([day]) => ai.measured.has(day))) : undefined;
     const ds = daysOf(amounts, prov, today, aiEstimate);
     const mprov = weakestProvenance(ds.map((d) => d.provenance));
     const anyMeasured = isAi && days.some((d) => ai.measured.has(d));
     lines.push(
-      line(p, 'cloudflare', ds, planCost(billed.projected, keys, plans.workersPaid), cfQuotas(keys, input, mprov, isAi && anyMeasured), accessOf(sourceDays, [source], month), isAi ? (anyMeasured ? 'cf_ai_graphql' : 'ai_usage_estimate') : p === 'containers' ? 'cf_containers_graphql' : 'cf_graphql', {
+      line(p, 'cloudflare', ds, planCost(billed.projected, keys, plans.workersPaid), cfQuotas(keys, input, mprov, isAi && anyMeasured), accessOf(sourceDays, [source], month, collected), isAi ? (anyMeasured ? 'cf_ai_graphql' : 'ai_usage_estimate') : p === 'containers' ? 'cf_containers_graphql' : 'cf_graphql', {
         ...(anyMeasured && plans.workersPaid ? { estimateMtd: r2(bills[bills.length - 1]!.aiEstimate) } : {}),
       }),
     );

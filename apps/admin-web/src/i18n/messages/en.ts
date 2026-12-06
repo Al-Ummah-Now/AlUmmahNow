@@ -5232,7 +5232,7 @@ const en = {
       reasons: { ok: 'working', no_token: 'none is set', invalid: 'the key is invalid or expired', wrong_account: 'it is for another account', missing_permission: '{permission} permission missing' },
       access: {
         title: 'No access: {credential}, {reason}',
-        what: '{lines}: no figures for {days}.',
+        what: '{lines}: the provider’s figures for {days} could not be read.',
         whatNoDays: '{lines}: not known.',
         range: '{from} to {to}, {count}',
         account: 'Account {id}.',

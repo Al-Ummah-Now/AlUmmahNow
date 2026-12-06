@@ -5224,7 +5224,7 @@ const ar: Messages = {
       reasons: { ok: 'يعمل', no_token: 'لم يُضبط', invalid: 'المفتاح غير صالح أو منتهٍ', wrong_account: 'المفتاح لحساب آخر', missing_permission: 'تنقصه صلاحية {permission}' },
       access: {
         title: 'لا وصول: {credential}، {reason}',
-        what: '{lines}: لا أرقام عن {days}.',
+        what: '{lines}: تعذّرت قراءة أرقام المزوّد عن {days}.',
         whatNoDays: '{lines}: غير معروف.',
         range: 'من {from} إلى {to}، {count}',
         account: 'الحساب {id}.',
