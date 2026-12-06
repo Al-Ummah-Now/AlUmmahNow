@@ -30,6 +30,10 @@ on:
         description: 'Skip D1 role assignment (admin / moderator)'
         type: boolean
         default: false
+      replace_titles:
+        description: 'apply only: seed video titles to delete and upload again, separated by | (media deleted behind the record while a CDN edge still serves cached copies)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -124,6 +128,7 @@ jobs:
           SEED_MODE: ${{ inputs.mode }}
           SEED_STRICT: ${{ inputs.strict }}
           SEED_SKIP_ROLES: ${{ inputs.skip_roles }}
+          SEED_REPLACE_TITLES: ${{ inputs.replace_titles }}
           SEED_MEDIA_DIR: ${{ runner.temp }}/seed-qa-media
           TARGET: ${{ inputs.target }}
           STAGE_SEED_PASSWORD: ${{ secrets.STAGE_SEED_PASSWORD }}
