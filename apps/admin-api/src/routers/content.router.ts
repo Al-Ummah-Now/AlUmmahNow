@@ -65,6 +65,7 @@ import {
   denyDomainKey,
   parseDenyTarget,
   type AgentDenyEntry,
+  captionSettingsPatchPaths,
 } from '@al-ummah/shared-types';
 import {
   countWarnings,
@@ -1140,13 +1141,46 @@ app.post('/users/:id/caption-minutes/grants/:grantId/revoke', async (c) => {
 const CAPTION_LANG = /^[a-z]{2,3}$/;
 type CaptionSettingsView = { settings: Record<string, unknown>; editions: Array<{ language: string; id: number; name: string }> };
 
+/** What the caption and inline budgets spent today and this month (UTC), from the AI usage the processor records. */
+async function captionBudgetSpend(db: Parameters<typeof readAudit>[0], now = new Date()) {
+  const day = now.toISOString().slice(0, 10);
+  const month = `${day.slice(0, 7)}-01`;
+  const rows = await db
+    .prepare("SELECT feature, SUM(CASE WHEN day = ? THEN usd ELSE 0 END) AS today, SUM(usd) AS month FROM ai_usage_daily WHERE day >= ? AND feature IN ('captions', 'inline_translate') GROUP BY feature")
+    .bind(day, month)
+    .all<{ feature: string; today: number | null; month: number | null }>();
+  const of = (feature: string) => {
+    const r = (rows.results ?? []).find((x) => x.feature === feature);
+    return { todayUsd: Number(r?.today ?? 0), monthUsd: Number(r?.month ?? 0) };
+  };
+  return { day, month, captions: of('captions'), inline: of('inline_translate') };
+}
+
 app.get('/captions/settings', async (c) => {
-  const [current, audit] = await Promise.all([
+  const [current, audit, spend] = await Promise.all([
     videos<CaptionSettingsView>(c, '/captions/settings'),
     readAudit(c.env.REPORTS_DB, { kind: 'captions-settings', id: 'settings', limit: 20 }),
+    captionBudgetSpend(c.env.REPORTS_DB).catch((error) => {
+      logger.warn('[Captions] Budget spend unreadable', { error: error instanceof Error ? error.message : String(error) });
+      return null;
+    }),
   ]);
-  return ok(c, { ...current, audit });
+  return ok(c, { ...current, audit, spend });
 });
+
+/** Caption jobs (Captions & translation › Waiting jobs): every admin reads. */
+app.get('/captions/settings/jobs', async (c) => {
+  const status = c.req.query('status');
+  const limit = c.req.query('limit');
+  return ok(c, await videos(c, '/captions/settings/jobs', { query: { ...(status ? { status } : {}), ...(limit ? { limit } : {}) } }));
+});
+
+/** The settings an edit changes, each with its old and new value (the audit row; the page sends the whole form). */
+function captionSettingChanges(before: Record<string, unknown>, patch: unknown): Array<{ path: string; from: unknown; to: unknown }> {
+  return captionSettingsPatchPaths(patch)
+    .map(([path, to]) => ({ path, from: fieldAt(before, path.split('.')), to }))
+    .filter((ch) => JSON.stringify(ch.from) !== JSON.stringify(ch.to));
+}
 
 /**
  * Caption settings fields that are also super-admin-only Features page switches (their registry
@@ -1176,7 +1210,9 @@ app.put('/captions/settings', async (c) => {
       return apiError(c, 403, 'forbidden', { feature: changed.key, error: 'Only a super admin can change this' });
     }
   }
-  return ok(c, await audited(c, { kind: 'captions-settings', id: 'settings', action: 'edit', details: patch, previous: current.settings }, () =>
+  const changes = captionSettingChanges(current.settings, patch);
+  if (!changes.length) return ok(c, { settings: current.settings, unchanged: true });
+  return ok(c, await audited(c, { kind: 'captions-settings', id: 'settings', action: 'edit', details: { changes }, previous: current.settings }, () =>
     videos(c, '/captions/settings', { method: 'PUT', json: patch })));
 });
 

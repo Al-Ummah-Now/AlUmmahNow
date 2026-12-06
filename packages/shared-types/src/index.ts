@@ -12,6 +12,7 @@ export * from './caption-minutes';
 export * from './caption-jobs';
 export * from './audio-tracks';
 export * from './caption-translation';
+export * from './caption-settings';
 export * from './inline-translation';
 export * from './channel-name';
 export * from './channel-handles';

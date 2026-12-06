@@ -53,8 +53,10 @@ export interface CaptionTranslatePayload {
   provider: TranslationProvider;
   model: string;
   fallbackModel: string;
-  /** The day's caption budget (shared with transcription) */
+  /** The day's caption budget (shared with transcription) when the job was queued */
   dailyBudgetUsd: number;
+  /** The caption budget when the job was queued; the processor prefers the live settings */
+  budget?: import('./caption-settings').CaptionBudgetSpec;
   /** Read-only context for names: the video title and the channel name */
   context?: { title?: string; channel?: string };
   requestedAt: string;

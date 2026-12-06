@@ -19,6 +19,8 @@ import {
 	type InternalTranslateResponse,
 	type MetadataTranslatePayload,
 	type VideoObject,
+	dailyAllowanceUsd,
+	type CaptionBudgetSpec,
 } from '@al-ummah/shared-types';
 import { z } from 'zod';
 import { logger } from '../logger';
@@ -58,8 +60,13 @@ export async function sha256Hex(text: string): Promise<string> {
 	return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** The day's share of the monthly inline budget (the processor refuses past it). */
-export const dailyInlineBudgetUsd = (settings: CaptionSettings) => Math.round((settings.inline.monthlyBudgetUsd / 30) * 10_000) / 10_000;
+/** The day's share of the monthly inline budget under the admin's daily share (the processor refuses past it). */
+export const dailyInlineBudgetUsd = (settings: CaptionSettings) => dailyAllowanceUsd(settings.inline.monthlyBudgetUsd, settings.budgetDailyShare);
+/** What a request carries: today's allowance and the spec the processor enforces (it prefers the live settings). */
+export const inlineBudgetOf = (settings: CaptionSettings): { dailyBudgetUsd: number; budget: CaptionBudgetSpec } => ({
+	dailyBudgetUsd: dailyInlineBudgetUsd(settings),
+	budget: { monthlyBudgetUsd: settings.inline.monthlyBudgetUsd, dailyShare: settings.budgetDailyShare },
+});
 
 async function deeplBound(env: CaptionJobsEnv): Promise<boolean> {
 	const v = env.AI_KEY_DEEPL as string | { get(): Promise<string> } | undefined;
@@ -188,7 +195,7 @@ const TranslateAnswer = z.object({
 
 export async function callProcessor(
 	env: InlineTranslateEnv,
-	body: { items: InlineTranslateItem[]; from: string; to: string; field: InlineTranslateField; provider: 'workers-ai' | 'deepl'; dailyBudgetUsd: number; context?: { title?: string; channel?: string }; mode?: 'admin_field' | 'title_suggestion' },
+	body: { items: InlineTranslateItem[]; from: string; to: string; field: InlineTranslateField; provider: 'workers-ai' | 'deepl'; dailyBudgetUsd: number; budget?: CaptionBudgetSpec; context?: { title?: string; channel?: string }; mode?: 'admin_field' | 'title_suggestion' },
 ): Promise<InternalTranslateResponse> {
 	if (!env.PROCESSOR) throw new TranslateHttpError(503, 'unavailable');
 	const res = await env.PROCESSOR.fetch('https://processor.internal/internal/translate', {
@@ -285,7 +292,7 @@ export async function translateInline(env: InlineTranslateEnv, input: InlineTran
 				to: input.to,
 				field: input.field,
 				provider,
-				dailyBudgetUsd: dailyInlineBudgetUsd(settings),
+				...inlineBudgetOf(settings),
 				...(input.context ? { context: input.context } : {}),
 			});
 		} catch (error) {
@@ -404,7 +411,7 @@ export async function viewerTranslation(env: ViewerTranslationEnv, video: VideoO
 		sourceHash: hash,
 		title: video.title.slice(0, 1000),
 		...(video.description?.trim() ? { description: video.description.slice(0, INLINE_TRANSLATE_LIMITS.textChars) } : {}),
-		dailyBudgetUsd: dailyInlineBudgetUsd(settings),
+		...inlineBudgetOf(settings),
 		requestedAt: now.toISOString(),
 	};
 	await env.queue.send({ id: crypto.randomUUID(), type: MessageType.MetadataTranslate, payload, timestamp: now.getTime() });

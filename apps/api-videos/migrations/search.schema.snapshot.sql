@@ -100,6 +100,7 @@
 --   apps/api-videos/migrations/search/0146_channel_design.sql
 --   apps/api-videos/migrations/search/0147_test_library_purge_log.sql
 --   apps/api-videos/migrations/search/0148_caption_jobs_cost.sql
+--   apps/api-videos/migrations/search/0149_caption_settings.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -128,6 +129,7 @@ CREATE TABLE caption_minute_holds (hold_id TEXT PRIMARY KEY, user_id TEXT NOT NU
 CREATE TABLE caption_minute_ledger (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, hold_id TEXT, kind TEXT NOT NULL CHECK (kind IN ('start', 'settle', 'cancel', 'refund', 'paydown')), minutes INTEGER NOT NULL, balance_after INTEGER, period TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE caption_minute_overdraft (user_id TEXT PRIMARY KEY, minutes INTEGER NOT NULL DEFAULT 0 CHECK (minutes >= 0), updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE caption_minute_usage (user_id TEXT NOT NULL, period TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0 CHECK (minutes >= 0), updated_at TEXT NOT NULL, PRIMARY KEY (user_id, period)) WITHOUT ROWID;
+CREATE TABLE caption_settings (path TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE category_suggestions (subject_id TEXT PRIMARY KEY, subject_type TEXT NOT NULL, user_id TEXT, channel_id TEXT, reason TEXT NOT NULL, status TEXT NOT NULL, input_hash TEXT, category TEXT, confidence REAL, options_json TEXT, model TEXT, prompt_version TEXT, threshold REAL, applied INTEGER NOT NULL DEFAULT 0, previous_category TEXT, previous_source TEXT, outcome TEXT NOT NULL DEFAULT 'pending', final_category TEXT, reviewed_by TEXT, reviewed_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE channel_access (channel_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, source_version INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (channel_id, user_id));
 CREATE TABLE channel_audit (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL, target_user_id TEXT, old_role TEXT, new_role TEXT, created_at TEXT NOT NULL);

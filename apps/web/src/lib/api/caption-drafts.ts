@@ -147,7 +147,7 @@ export async function startCaptionTranslation(videoId: string, sourceLanguage: s
 }
 
 /** The caller's caption minutes and what transcribing this video takes (null until its length is known). */
-export async function getCaptionMinutes(videoId: string): Promise<ActionResult<{ usage: CaptionMinutesUsage; minutesNeeded: number | null }>> {
+export async function getCaptionMinutes(videoId: string): Promise<ActionResult<{ usage: CaptionMinutesUsage; minutesNeeded: number | null; translation?: { languages: string[]; maxLanguages: number; existing: string[] } }>> {
   return call(`/api/videos/${encodeURIComponent(videoId)}/captions/minutes`);
 }
 

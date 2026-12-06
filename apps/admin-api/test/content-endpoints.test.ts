@@ -1076,11 +1076,31 @@ describe('content endpoints: caption and translation settings', () => {
     assert.equal((await call('/api/content/captions/settings', { method: 'PUT', roles: 'admin', user: 'admin-7', json: pause })).status, 200);
     assert.equal(log.length, 1);
     assert.equal(log[0].key, 'content:captions-settings:settings');
-    assert.deepEqual(JSON.parse(log[0].new_value), { action: 'edit', details: pause });
+    // Only what changed is audited, old and new value per setting (the page sends the whole form)
+    assert.deepEqual(JSON.parse(log[0].new_value), { action: 'edit', details: { changes: [{ path: 'inline.enabled', from: true, to: false }] } });
     assert.deepEqual(JSON.parse(log[0].old_value!), { inline: { enabled: true, dailyItems: 100, monthlyBudgetUsd: 20 }, viewerTitles: { enabled: false } });
     const page = (await (await call('/api/content/captions/settings', { roles: 'moderator' })).json()) as { result: { settings: { inline: { enabled: boolean } }; audit: unknown[] } };
     assert.equal(page.result.settings.inline.enabled, false);
     assert.equal(page.result.audit.length, 1);
+    // Saving the same form again changes nothing: no audit row, no write
+    const writes = calls.filter((c) => c.method === 'PUT').length;
+    assert.equal((await call('/api/content/captions/settings', { method: 'PUT', roles: 'admin', user: 'admin-7', json: pause })).status, 200);
+    assert.equal(log.length, 1);
+    assert.equal(calls.filter((c) => c.method === 'PUT').length, writes);
+  });
+
+  it('the page reads the budget spend today and this month, and the waiting jobs list for every admin', async () => {
+    const { db } = fakeDb();
+    const { fetcher, calls } = fakeVideos({
+      'GET /captions/settings': () => ({ body: { success: true, result: view({ monthlyBudgetUsd: 30 }) } }),
+      'GET /captions/settings/jobs': () => ({ body: { success: true, result: { items: [{ id: 'j1', status: 'waiting_budget' }] } } }),
+    });
+    const call = appFor({ REPORTS_DB: db, VIDEOS: fetcher });
+    const page = (await (await call('/api/content/captions/settings', { roles: 'moderator' })).json()) as { result: { spend: unknown } };
+    assert.ok('spend' in page.result);
+    const jobs = await call('/api/content/captions/settings/jobs?status=waiting_budget', { roles: 'moderator' });
+    assert.equal(jobs.status, 200);
+    assert.ok(calls.some((c) => c.method === 'GET' && c.path === '/captions/settings/jobs' && c.search.includes('status=waiting_budget')));
   });
 
   it('viewer caption download is super-admin-only here too, as on the Features page; unchanged values pass', async () => {

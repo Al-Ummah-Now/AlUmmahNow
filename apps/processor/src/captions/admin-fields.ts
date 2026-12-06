@@ -31,7 +31,8 @@ import {
   type QuranIndex,
 } from '@al-ummah/shared-types';
 import { reserveBudget, settleBudget } from '../moderation/budget';
-import { USD_PER_NEURON, neuronsFor } from '../moderation/pricing';
+import { budgetSpentText, liveBudget } from './budget-settings';
+import { neuronsFor } from '../moderation/pricing';
 import { recordUsage } from '../moderation/usage';
 import { loadQuranIndex } from '../quran/review-matcher';
 import { getApiKey } from '../lib/websocket-notify';
@@ -207,7 +208,7 @@ export async function translateAdminFieldItems(
 /** Reserves, runs and records one staff-field translation against the inline budget. */
 export async function translateAdminFieldsWithBudget(
   env: AdminFieldEnv,
-  req: Pick<InternalTranslateRequest, 'items' | 'from' | 'to' | 'dailyBudgetUsd'>,
+  req: Pick<InternalTranslateRequest, 'items' | 'from' | 'to' | 'dailyBudgetUsd' | 'budget'>,
   logger: Logger,
   ctx: ExecutionContextLike | undefined,
   deps: { translator?: Translator; index?: QuranIndex | null; now?: number; fetcher?: typeof fetch } = {},
@@ -215,14 +216,16 @@ export async function translateAdminFieldsWithBudget(
   const now = deps.now ?? Date.now();
   const chars = req.items.reduce((s, i) => s + i.text.length, 0);
   const estimate = neuronsFor(INLINE_TRANSLATE_MODELS.fallback, Math.ceil(chars / 2) + 900, Math.ceil(chars / 1.5) + 200) * 2;
-  if (!(await reserveBudget(env.REPORTS_DB, req.dailyBudgetUsd / USD_PER_NEURON, estimate, now, INLINE_FEATURE))) {
-    const day = new Date(now).toISOString().slice(0, 10);
+  // The budget as the admin set it now; the request's is the fallback (budget-settings.ts)
+  const budget = await liveBudget(env, 'inline', { dailyBudgetUsd: req.dailyBudgetUsd, budget: req.budget }, now, logger);
+  if (!(await reserveBudget(env.REPORTS_DB, budget.capNeurons, estimate, now, INLINE_FEATURE, budget.period))) {
+    const day = new Date(now).toISOString().slice(0, budget.period === 'month' ? 7 : 10);
     reportNeedsAction('processor', env, ctx, {
       key: `inline-translate-budget:${day}`,
       source: 'queue',
-      title: "Today's translation budget is spent",
-      message: `Translation is refused until tomorrow ($${req.dailyBudgetUsd}/day). Raise the monthly translation budget to allow more.`,
-      extra: { dailyBudgetUsd: req.dailyBudgetUsd },
+      title: budget.period === 'month' ? "This month's translation budget is spent" : "Today's translation budget is spent",
+      message: `Translation is refused: ${budgetSpentText(budget)}. Raise the monthly translation budget to allow more.`,
+      extra: { dailyBudgetUsd: budget.dailyUsd, monthlyBudgetUsd: budget.monthlyUsd, dailyShare: budget.dailyShare },
     });
     throw new BudgetSpent('inline translation budget spent');
   }

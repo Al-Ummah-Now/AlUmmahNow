@@ -62,7 +62,7 @@ export interface FeatureDefinition {
   userFeatureKeys: readonly UserFeatureKey[];
   /** `GET /public/features` (www) keys this switch turns off */
   publicFeatureKeys?: readonly ('newsletter' | 'appDownloads')[];
-  /** The admin page where the feature is set up (keys, budgets, networks), if any */
+  /** The admin page where the feature is set up (keys, budgets, networks), if any; may end in a #section anchor */
   setupHref?: string;
   legacy?: LegacySwitchSource;
   jobs?: readonly FeatureJob[];
@@ -321,7 +321,7 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     confirm: 'off',
     requires: [],
     userFeatureKeys: ['captionsTranscribe'],
-    setupHref: '/captions-settings',
+    setupHref: '/captions-settings#caption-transcription',
     jobs: ['caption_transcribe'],
     offline: 'lastKnownElseHidden',
   },
@@ -338,7 +338,7 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     confirm: 'never',
     requires: [],
     userFeatureKeys: ['captionsTranslate'],
-    setupHref: '/captions-settings',
+    setupHref: '/captions-settings#caption-translation',
     legacy: 'captions.translation.enabled',
     jobs: ['caption_translate'],
     offline: 'lastKnownElseHidden',
@@ -356,7 +356,7 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     confirm: 'never',
     requires: [],
     userFeatureKeys: ['inlineTranslate'],
-    setupHref: '/captions-settings',
+    setupHref: '/captions-settings#inline',
     legacy: 'captions.inline.enabled',
     offline: 'lastKnownElseHidden',
   },
@@ -373,7 +373,7 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     confirm: 'never',
     requires: [],
     userFeatureKeys: ['viewerTranslatedTitles'],
-    setupHref: '/captions-settings',
+    setupHref: '/captions-settings#inline',
     legacy: 'captions.viewerTitles.enabled',
     offline: 'lastKnownElseHidden',
   },
@@ -390,7 +390,7 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     confirm: 'never',
     requires: [],
     userFeatureKeys: ['quranEditions'],
-    setupHref: '/captions-settings',
+    setupHref: '/captions-settings#quran',
     offline: 'lastKnownElseHidden',
   },
   {

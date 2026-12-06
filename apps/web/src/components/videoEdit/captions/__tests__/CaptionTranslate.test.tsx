@@ -10,7 +10,7 @@ jest.mock('@/lib/api/caption-drafts', () => ({
   cancelCaptionJob: (...a: unknown[]) => cancelCaptionJob(...a),
 }));
 
-import CaptionTranslate, { MAX_TRANSLATION_LANGUAGES, TranslationJobs } from '../CaptionTranslate';
+import CaptionTranslate, { TranslationJobs } from '../CaptionTranslate';
 
 const usage = (over: Record<string, unknown> = {}) => ({
   period: '2026-11', resetsAt: '2026-12-01T00:00:00.000Z', unlimited: false, via: 'tier', tierMinutes: 120, monthGranted: 0, monthLimit: 120,
@@ -54,11 +54,39 @@ describe('CaptionTranslate', () => {
     expect(cost).not.toMatch(/[0-9]/);
   });
 
-  it(`allows at most ${MAX_TRANSLATION_LANGUAGES} languages at a time`, () => {
+  it('offers only the admin’s languages, in the admin’s order, never the source', () => {
+    setup({ minutes: { usage: usage() as never, minutesNeeded: 12, translation: { languages: ['ur', 'en', 'fr'], maxLanguages: 10, existing: [] } } });
+    const codes = screen.getAllByRole('checkbox').map((b) => b.getAttribute('data-testid'));
+    expect(codes).toEqual(['caption-translate-lang-ur', 'caption-translate-lang-fr']);
+  });
+
+  it('allows up to the per-video cap; languages the video already has don’t count again', () => {
+    setup({ minutes: { usage: usage() as never, minutesNeeded: 12, translation: { languages: ['ar', 'fr', 'ur', 'de'], maxLanguages: 3, existing: ['ar'] } } });
+    expect(screen.getByText('This video can have up to 3 translation languages.')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('caption-translate-lang-fr'));
+    fireEvent.click(screen.getByTestId('caption-translate-lang-ur'));
+    expect(screen.getByTestId('caption-translate-lang-de')).toBeDisabled();
+    expect(screen.getByTestId('caption-translate-lang-ar')).not.toBeDisabled();
+  });
+
+  it('without limits from the API, every supported language is offered', () => {
     setup();
-    const boxes = screen.getAllByRole('checkbox');
-    boxes.slice(0, MAX_TRANSLATION_LANGUAGES).forEach((b) => fireEvent.click(b));
-    expect(boxes[MAX_TRANSLATION_LANGUAGES]).toBeDisabled();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(9);
+  });
+
+  it('explains the cap and an unoffered language', async () => {
+    setup();
+    fireEvent.click(screen.getByTestId('caption-translate-lang-ar'));
+    startCaptionTranslation.mockResolvedValueOnce({ ok: false, status: 409, error: 'language_cap', details: { max: 4, existing: ['fr'] } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('caption-translate-action'));
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('This video already has the most translation languages allowed (4).');
+    startCaptionTranslation.mockResolvedValueOnce({ ok: false, status: 400, error: 'language_not_offered', details: { language: 'ur' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('caption-translate-action'));
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Captions can’t be translated into Urdu.');
   });
 
   it('asks first, then starts one job per language (never automatic)', async () => {

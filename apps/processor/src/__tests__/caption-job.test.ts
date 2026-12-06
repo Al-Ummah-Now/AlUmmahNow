@@ -110,7 +110,7 @@ const speech = (byChunk: (startMs: number) => Array<{ offset: number; text: stri
     async transcribe(audio, _language, prompt, usage) {
       prompts.push(prompt);
       usage.push({ model: '@cf/openai/whisper-large-v3-turbo', inputUnits: 600, outputUnits: 0 });
-      return byChunk(audio.startMs).map((s, i) => ({ startMs: audio.startMs + s.offset, endMs: audio.startMs + s.offset + 4000 + i, text: s.text }));
+      return { segments: byChunk(audio.startMs).map((s, i) => ({ startMs: audio.startMs + s.offset, endMs: audio.startMs + s.offset + 4000 + i, text: s.text })) };
     },
   };
 };

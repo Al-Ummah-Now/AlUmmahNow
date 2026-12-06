@@ -16,16 +16,17 @@
  */
 import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
-import { CAPTION_JOB_ERRORS, CAPTION_JOB_KINDS, CAPTION_JOB_STATUSES, CAPTION_TRANSLATION_SOURCES, CAPTION_MINUTES_ENTITLEMENT, captionMinutesCanStart, captionMinutesFor } from '@al-ummah/shared-types';
+import { CAPTION_JOB_ERRORS, CAPTION_JOB_KINDS, CAPTION_JOB_STATUSES, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS, CAPTION_TRANSLATION_SOURCES, CAPTION_MINUTES_ENTITLEMENT, captionMinutesCanStart, captionMinutesFor, isOfferedTargetLanguage } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { SubtitleService } from '../../lib/subtitles';
 import { featureOff } from '../../lib/features/off';
 import { captionFeatureFor } from '../../lib/features';
-import { CaptionJobHttpError, cancelJob, listJobs, minutesForVideo, requestCaptionJob, requestTranslationJob } from '../../lib/captions/jobs';
+import { CaptionJobHttpError, cancelJob, checkLanguageCap, listJobs, minutesForVideo, readCaptionSettings, requestCaptionJob, requestTranslationJob, translatedLanguages } from '../../lib/captions/jobs';
 import { CaptionMinutesError } from '../../lib/captions/minutes';
 import { logger } from '../../lib/logger';
 import { editableVideo } from './captionDrafts';
+import { apiError } from '../../lib/api-error';
 
 const Job = z.object({
 	id: z.string(),
@@ -207,7 +208,22 @@ export class CaptionMinutesGet extends AuthenticatedRoute {
 			responses: {
 				'200': {
 					description: 'Usage',
-					content: { 'application/json': { schema: z.object({ success: z.literal(true), data: z.object({ usage: Usage, minutesNeeded: z.number().nullable() }) }) } },
+					content: {
+						'application/json': {
+							schema: z.object({
+								success: z.literal(true),
+								data: z.object({
+									usage: Usage,
+									minutesNeeded: z.number().nullable(),
+									translation: z.object({
+										languages: z.array(z.string()).describe("The languages captions may be translated into, in the admin's order"),
+										maxLanguages: z.number().int().describe('Most translation languages one video may have'),
+										existing: z.array(z.string()).describe('The languages this video is already (being) translated into'),
+									}),
+								}),
+							}),
+						},
+					},
 				},
 				'403': { description: 'Not allowed', content: Err },
 				'404': { description: 'Video not found', content: Err },
@@ -225,15 +241,17 @@ export class CaptionMinutesGet extends AuthenticatedRoute {
 			if (!(await captionFeatureFor(c.env as never, 'translate', { userId, roles: rolesOf(c), channelOwnerId: access.video.userId }))) return featureOff(c, 'captionsTranslate');
 			const usage = await minutesForVideo(c.env as never, access.video, userId, rolesOf(c));
 			const duration = access.video.duration;
-			return c.json({ success: true, data: { usage, minutesNeeded: typeof duration === 'number' && duration > 0 ? captionMinutesFor(duration, 1) : null } });
+			const [settings, existing] = await Promise.all([readCaptionSettings(c.env as never), translatedLanguages(c.env as never, access.video.id)]);
+			const translation = { languages: settings.translation.languages.map((l) => l.code), maxLanguages: settings.translation.maxLanguagesPerVideo, existing };
+			return c.json({ success: true, data: { usage, minutesNeeded: typeof duration === 'number' && duration > 0 ? captionMinutesFor(duration, 1) : null, translation } });
 		} catch (error) {
 			return failure(c, error);
 		}
 	}
 }
 
-/** Most target languages in one request (the dialog's chips). */
-export const MAX_TRANSLATION_TARGETS = 6;
+/** Upper bound of one request's target languages; the admin's per-video cap (caption settings) is the real limit. */
+export const MAX_TRANSLATION_TARGETS = CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS.max;
 
 export class CaptionTranslateCreate extends AuthenticatedRoute {
 	schema = addAuthToSchema(
@@ -246,6 +264,7 @@ export class CaptionTranslateCreate extends AuthenticatedRoute {
 				'The result is always a machine-translated draft the creator reviews and publishes. ' +
 				'Quran is never machine-translated: Quran spans stay references and the player shows the official translation of the channel\'s edition. ' +
 				'Each language reserves `ceil(duration in minutes)` caption minutes; 402 `upgrade_required` refuses the whole request (nothing starts). ' +
+				'400 `language_not_offered` when the admin does not offer that language; 409 `language_cap` (with `max`) when the video would have more translation languages than the admin allows. ' +
 				'409 `draft_exists` (with `language`) unless `replace`; 404 `source_missing` when the language has neither a draft nor a published track; 503 `translation_paused` while an admin has it switched off.',
 			request: {
 				params: videoParams,
@@ -291,6 +310,16 @@ export class CaptionTranslateCreate extends AuthenticatedRoute {
 			const each = typeof duration === 'number' && duration > 0 ? captionMinutesFor(duration, 1) : 1;
 			if (!captionMinutesCanStart(usage)) {
 				return c.json({ success: false, error: 'upgrade_required', entitlement: CAPTION_MINUTES_ENTITLEMENT, minutesNeeded: each * languages.length, usage }, 402);
+			}
+			// The admin's language list and per-video cap, checked for the whole request before anything starts
+			const settings = await readCaptionSettings(c.env as never);
+			const unoffered = languages.find((l) => !isOfferedTargetLanguage(settings, l));
+			if (unoffered) return apiError(c, 400, 'language_not_offered', { language: unoffered });
+			try {
+				await checkLanguageCap(c.env as never, params.videoId, languages, settings.translation.maxLanguagesPerVideo);
+			} catch (error) {
+				if (error instanceof CaptionJobHttpError && error.code === 'language_cap') return apiError(c, 409, 'language_cap', error.extra);
+				throw error;
 			}
 			const started: Awaited<ReturnType<typeof requestTranslationJob>>[] = [];
 			for (const language of languages) {

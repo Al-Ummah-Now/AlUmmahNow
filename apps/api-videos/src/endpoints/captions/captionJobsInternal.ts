@@ -3,10 +3,12 @@
  * `/internal/*` guard in index.ts). Not part of the public contract.
  *
  *   POST /internal/captions/jobs/:jobId/audio     the media worker extracted the audio (CaptionAudioReport)
- *   POST /internal/captions/jobs/:jobId/progress  the processor's progress { status, done?, total? }; 409 when no longer active
+ *   POST /internal/captions/jobs/:jobId/progress  the processor's progress { status, done?, total?, language? }; 409 when no longer active
  *   POST /internal/captions/jobs/:jobId/cost      the processor's spend of one step { costUsd }, added to the job
  *                                                 whatever its state (admin Captions jobs view); 404 when gone
  *   POST /internal/captions/jobs/:jobId/finish    { outcome: 'ready', minutesUsed, linesNeedingReview? } | { outcome: 'failed', error }
+ *   POST /internal/captions/auto                  { videoId, step, sourceLanguage? } Retry of an automatic transcription
+ *                                                 or translation that could not start (lib/captions/auto.ts)
  *   POST /internal/captions/jobs/retry            { jobId } the admin Errors page's Retry (free of charge);
  *                                                 404 when the video is gone or a newer job of it runs
  *   POST /internal/captions/metadata-translations { videoId, lang, sourceHash, title, description, provider, model }
@@ -18,8 +20,9 @@ import { RecordId, SubtitleLanguage } from '../../validation/identifiers';
 import { Hono } from 'hono';
 import { CAPTION_JOB_ERRORS, captionWorkPrefix, type VideoObject } from '@al-ummah/shared-types';
 import R2Repository from '../../lib/r2Repo';
-import { CaptionJobHttpError, finishJob, onAudioReport, onCost, onProgress, readJob, retryJob, type CaptionJobsEnv } from '../../lib/captions/jobs';
+import { CaptionJobHttpError, adoptDetectedLanguage, finishJob, onAudioReport, onCost, onProgress, readJob, retryJob, type CaptionJobsEnv } from '../../lib/captions/jobs';
 import { logger } from '../../lib/logger';
+import { autoTranscribe, autoTranslate } from '../../lib/captions/auto';
 import { apiError } from '../../lib/api-error';
 import { isVideoPubliclyVisible } from '../../lib/visibility';
 import { saveViewerTranslation, TranslateHttpError } from '../../lib/translate/inline';
@@ -36,6 +39,7 @@ const ctxOf = (c: { executionCtx: Ctx }): Ctx => {
 };
 
 const Retry = z.object({ jobId: RecordId });
+const AutoRetry = z.object({ videoId: RecordId, step: z.enum(['transcribe', 'translate']), sourceLanguage: SubtitleLanguage.optional() });
 const Metadata = z.object({
 	videoId: RecordId, lang: SubtitleLanguage, sourceHash: z.string().regex(/^[a-f0-9]{64}$/),
 	title: z.string().min(1).max(4000), description: z.string().max(20_000).nullish(),
@@ -48,6 +52,8 @@ const Audio = z.discriminatedUnion('ok', [
 const Progress = z.object({
 	status: z.enum(['waiting_budget', 'transcribing', 'translating', 'postprocessing']),
 	done: z.number().int().nonnegative().optional(), total: z.number().int().nonnegative().optional(),
+	/** Automatic transcription with auto-detect: the language Whisper heard on the first chunk */
+	language: z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/).optional(),
 });
 /** One step's spend: a few cents at most; the ceiling only refuses nonsense. */
 const Cost = z.object({ costUsd: z.number().nonnegative().max(100) });
@@ -124,6 +130,7 @@ export function createCaptionJobsInternalRouter() {
 		const parsed = Progress.safeParse(await c.req.json().catch(() => null));
 		const jobId = c.req.param('jobId');
 		if (!parsed.success || !RecordId.safeParse(jobId).success) return c.json({ success: false, error: 'invalid_status' }, 400);
+		if (parsed.data.language && !(await adoptDetectedLanguage(c.env, jobId, parsed.data.language))) return apiError(c, 409, 'job_not_active');
 		const active = await onProgress(c.env, jobId, parsed.data);
 		if (!active) return c.json({ success: false, error: 'job_not_active' }, 409);
 		return c.json({ success: true });
@@ -142,7 +149,27 @@ export function createCaptionJobsInternalRouter() {
 		const jobId = c.req.param('jobId');
 		if (!parsed.success || !RecordId.safeParse(jobId).success) return c.json({ success: false, error: 'invalid_outcome' }, 400);
 		const job = await finishJob(c.env, jobId, parsed.data, ctxOf(c as never));
+		// A machine transcript is ready: the admin's automatic languages are translated (auto.ts; never fails the report)
+		if (job.kind === 'transcribe' && job.status === 'ready' && parsed.data.outcome === 'ready') {
+			const v = await video(c.env, job.videoId);
+			if (v) await autoTranslate(c.env, v, job.language, ctxOf(c as never));
+		}
 		return c.json({ success: true, result: { status: job.status } });
+	});
+
+	// The Errors page's Retry of an automatic transcription or translation that could not start (auto.ts)
+	app.post('/auto', async (c) => {
+		const parsed = AutoRetry.safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'invalid_request');
+		const v = await video(c.env, parsed.data.videoId);
+		if (!v) return apiError(c, 404, 'video_not_found');
+		try {
+			if (parsed.data.step === 'transcribe') return c.json({ success: true, result: { outcome: await autoTranscribe(c.env, v, ctxOf(c as never), { throwOnFailure: true }) } });
+			if (!parsed.data.sourceLanguage) return apiError(c, 400, 'invalid_request');
+			return c.json({ success: true, result: { started: await autoTranslate(c.env, v, parsed.data.sourceLanguage, ctxOf(c as never), { throwOnFailure: true }) } });
+		} catch (error) {
+			return apiError(c, 503, 'service_unavailable', { detail: error instanceof Error ? error.message : String(error) });
+		}
 	});
 
 	return app;

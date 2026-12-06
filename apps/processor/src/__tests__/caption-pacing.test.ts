@@ -6,6 +6,7 @@ import type { Logger } from '@al-ummah/logger';
 import { CAPTION_BUDGET_CHECK_PATH, captionBudgetNoticeKey, checkCaptionBudget, describeReset, runCaptionBudgetNotice } from '../captions/budget-notice';
 import { purgeModelSlots, takeModelSlot } from '../captions/model-pace';
 import { WorkersAiTranslator } from '../captions/translator';
+import { resetLiveBudgetCache } from '../captions/budget-settings';
 import * as reviewProvider from '../review/provider';
 
 const logger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), job: jest.fn() } as unknown as Logger;
@@ -152,6 +153,34 @@ describe('caption budget notice (hourly cron)', () => {
     expect(await runCaptionBudgetNotice(env(searchDb([])), undefined, logger, now)).toEqual({ waiting: 0, today: 0 });
     expect(events()).toHaveLength(0);
     expect(resolved()).toEqual([{ key: captionBudgetNoticeKey('2026-12-02') }, { key: captionBudgetNoticeKey('2026-12-01') }]);
+  });
+
+  it('with no daily limit, counts and reports per UTC month with the 1st as the reset', async () => {
+    resetLiveBudgetCache();
+    const jobs = [
+      { kind: 'translate', updatedAt: '2026-12-03T10:00:00.000Z' },
+      // Waiting since last month: part of the backlog, not of this month's spend
+      { kind: 'transcribe', updatedAt: '2026-11-29T10:00:00.000Z' },
+    ];
+    const base = searchDb(jobs);
+    let since = '';
+    const db = {
+      prepare: (sql: string) =>
+        sql.includes('caption_settings')
+          ? { bind: () => ({ all: async () => ({ results: [{ path: 'budgetDailyShare', value: 'null' }, { path: 'monthlyBudgetUsd', value: '60' }] }) }) }
+          : { bind: (start: string) => { since = start; return base.prepare(sql).bind(start); } },
+    };
+    const now = Date.UTC(2026, 11, 6, 15, 0);
+    expect(await runCaptionBudgetNotice(env(db), undefined, logger, now)).toEqual({ waiting: 2, today: 1 });
+    expect(since).toBe('2026-12-01T00:00:00.000Z');
+    const [event] = events();
+    expect(event.action).toMatchObject({ key: captionBudgetNoticeKey('2026-12'), title: "This month's caption budget is spent", retry: { body: { month: '2026-12' } } });
+    expect(event.message).toContain('The budget resets at 00:00 UTC on 1 January (7:00 PM ET on 31 December)');
+    expect(event.message).toContain('as many as the monthly budget allows');
+    expect(event.extra).toMatchObject({ resetAt: '2027-01-01T00:00:00.000Z' });
+    // The daily items of the other mode are stale
+    expect(resolved()).toEqual(expect.arrayContaining([{ key: captionBudgetNoticeKey('2026-11') }, { key: captionBudgetNoticeKey('2026-12-06') }]));
+    resetLiveBudgetCache();
   });
 
   it('says the reset in Eastern summer time too', () => {

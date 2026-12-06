@@ -98,6 +98,11 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   forbidden: { action: 'none', en: 'You don’t have permission to do this.', ar: 'ليست لديك صلاحية للقيام بهذا.' },
   not_found: { action: 'none', en: 'We couldn’t find what you were looking for.', ar: 'لم نعثر على ما تبحث عنه.' },
   video_not_found: { action: 'none', en: 'This video isn’t available.', ar: 'هذا المرئي غير متاح.' },
+  // Captions & translation settings (admin) and the per-video language rules they set
+  language_cap: { action: 'none', en: 'This video already has the most translated languages allowed.', ar: 'بلغ هذا المرئي أقصى عدد مسموح به من لغات الترجمة.' },
+  language_not_offered: { action: 'none', en: 'Captions aren’t translated into this language.', ar: 'لا تُترجم النصوص إلى هذه اللغة.' },
+  invalid_setting: { action: 'none', en: 'A setting isn’t valid. Check the highlighted field.', ar: 'أحد الإعدادات غير صحيح. راجع الحقل المُعلَّم.' },
+  job_not_active: { action: 'none', en: 'This caption job has already finished or stopped.', ar: 'انتهت مهمة الترجمة النصية هذه أو توقفت.' },
   import_reupload: { action: 'none', en: 'The team imported this video and will upload its file again.', ar: 'استورد الفريق هذا المرئي، وسيعيد رفع ملفه.' },
   channel_not_found: { action: 'none', en: 'This channel isn’t available.', ar: 'هذه القناة غير متاحة.' },
   playlist_not_found: { action: 'none', en: 'This playlist isn’t available.', ar: 'قائمة التشغيل هذه غير متاحة.' },
