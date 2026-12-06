@@ -241,7 +241,7 @@ export function layoutFromSections(sections: readonly { id: string; position?: n
     .map(({ s }, i) => ({ kind: 'section' as const, id: `s-${i + 1}`, sectionId: s.id }));
 }
 
-/** Section ids in the order the layout shows them (sections the layout leaves out are not shown). */
+/** Section ids in the order the layout names them (a section it does not name, one added since, follows in its stored order). */
 export const layoutSectionIds = (layout: readonly ChannelLayoutEntry[]): string[] => layout.flatMap((e) => (e.kind === 'section' ? [e.sectionId] : []));
 
 /** What Studio's Design area shows without the entitlement, from the Upgrade page's mode (CD-D12). */

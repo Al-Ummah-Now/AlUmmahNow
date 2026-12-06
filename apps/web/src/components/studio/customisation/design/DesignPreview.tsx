@@ -23,6 +23,8 @@ interface Props {
   channelName: string;
   text: DesignStudioTranslations;
   lang: 'en' | 'ar';
+  /** The Home tab's entries, top to bottom (the layout's names) */
+  home?: string[];
 }
 
 const fill = (template: string, values: Record<string, string>) => template.replace(/\{(\w+)\}/g, (m, k: string) => values[k] ?? m);
@@ -55,7 +57,7 @@ function usePackage(lib: ThemeLib | null, theme: ChannelDesignThemeOption | null
   return installed && theme && installed.ref === theme.ref ? installed.pkg : null;
 }
 
-export function DesignPreview({ draft, theme, channelName, text, lang }: Props) {
+export function DesignPreview({ draft, theme, channelName, text, lang, home = [] }: Props) {
   const lib = useThemeLib();
   const pkg = usePackage(lib, theme);
   const modes: Mode[] = draft.modes === 'both' ? ['light', 'dark'] : [draft.modes];
@@ -72,7 +74,7 @@ export function DesignPreview({ draft, theme, channelName, text, lang }: Props) 
       ) : (
         <div className={cn('grid gap-4', modes.length === 2 && 'lg:grid-cols-2')}>
           {modes.map((mode) => (
-            <ModePreview key={mode} mode={mode} draft={draft} derived={derived} channelName={channelName} text={text} lang={lang} />
+            <ModePreview key={mode} mode={mode} draft={draft} derived={derived} channelName={channelName} text={text} lang={lang} home={home} />
           ))}
         </div>
       )}
@@ -83,13 +85,14 @@ export function DesignPreview({ draft, theme, channelName, text, lang }: Props) 
   );
 }
 
-function ModePreview({ mode, draft, derived, channelName, text, lang }: {
+function ModePreview({ mode, draft, derived, channelName, text, lang, home }: {
   mode: Mode;
   draft: ChannelDesignInput;
   derived: { colors: ReturnType<ThemeLib['resolvedColors']>; accent: ChannelAccent };
   channelName: string;
   text: DesignStudioTranslations;
   lang: 'en' | 'ar';
+  home: string[];
 }) {
   const roles = derived.colors[mode].roles;
   const tokens = derived.accent.tokens[mode];
@@ -126,6 +129,13 @@ function ModePreview({ mode, draft, derived, channelName, text, lang }: {
           <p className="text-sm" style={{ color: roles.textSecondary }}>
             <span style={{ color: link, textDecoration: 'underline' }}>{text.previewLink}</span>
           </p>
+          {home.length > 0 && (
+            <ol className="m-0 list-none space-y-1.5 p-0" data-testid={`design-preview-home-${mode}`}>
+              {home.slice(0, 6).map((name, i) => (
+                <li key={i} className="truncate rounded-md border px-3 py-1.5 text-xs" dir="auto" style={{ background: roles.surfaceRaised ?? roles.background, borderColor: roles.divider, color: roles.textSecondary }}>{name}</li>
+              ))}
+            </ol>
+          )}
         </div>
       </div>
       {fellBack ? (
