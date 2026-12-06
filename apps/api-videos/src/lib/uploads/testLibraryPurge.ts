@@ -92,8 +92,12 @@ export const PURGE_MAX_LAPS = 5;
 export const SOFT_DELETED_MIN_AGE_MS = 30 * 60 * 1000;
 /** Actor of the runs the hourly cron starts. */
 export const SCHEDULED_PURGE_ACTOR = 'cron:hourly';
-/** Newest Bunny refs tried when looking for one whose record still exists (storeVouchedAt). */
-export const PURGE_VOUCH_REFS = 5;
+/**
+ * Newest Bunny refs tried when looking for one whose record still exists (storeVouchedAt). Refs
+ * rows outlive a permanent delete, so after an E2E run the newest few may all be gone; the scan
+ * stops at the first ref with a record (normally the first).
+ */
+export const PURGE_VOUCH_REFS = 50;
 /** Audit rows returned to the admin panel, and how long they are kept. */
 export const PURGE_AUDIT_LIMIT = 50;
 export const PURGE_AUDIT_RETENTION_DAYS = 90;

@@ -626,5 +626,16 @@ describe('test-library purge: the record store must vouch (2026-12-06 stale depl
 		env.videos.store.delete('544f863c-93fd-4397-b250-c30dca111c27');
 		assert.equal(await storeVouchedAt(env), Date.parse('2026-12-06T04:38:51.707Z'));
 	});
+
+	it('storeVouchedAt: an E2E run\'s permanently deleted uploads (refs left, records gone) do not hide a live store', async () => {
+		const env = rawEnv();
+		vouch(env, '2026-12-06T04:38:51.707Z', 'a29426a3-73f5-49bc-bf40-0622918e4d2e', uuid(901));
+		for (let i = 0; i < 20; i++) {
+			const id = `e2e00000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+			vouch(env, new Date(Date.parse('2026-12-06T05:02:00.000Z') + i * 1000).toISOString(), id, uuid(1000 + i));
+			env.videos.store.delete(id);
+		}
+		assert.equal(await storeVouchedAt(env), Date.parse('2026-12-06T04:38:51.707Z'));
+	});
 });
 
