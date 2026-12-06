@@ -11,8 +11,33 @@ import { languageName } from './TargetLanguages';
 export function CaptionJobsTable({ items }: { items: CaptionJobRow[] }) {
   const { t, locale } = useLanguage();
   if (!items.length) return <p className="text-sm text-fg-muted" data-testid="caption-jobs-empty">{t('captionWaitingJobs.empty')}</p>;
+  const job = (j: CaptionJobRow) =>
+    j.kind === 'translate'
+      ? t('captionWaitingJobs.kindTranslate', { from: languageName(j.sourceLanguage ?? '', locale), to: languageName(j.language, locale) })
+      : t('captionWaitingJobs.kindTranscribe', { language: languageName(j.language, locale) });
+  const who = (j: CaptionJobRow) => (j.automatic ? t('captionWaitingJobs.automatic') : <UserName id={j.requestedBy} showEmail={false} />);
+  const video = (j: CaptionJobRow) => (
+    <Link href={`/videos/${encodeURIComponent(j.videoId)}`} className="font-mono text-xs text-accent underline underline-offset-2" dir="ltr">{j.videoId}</Link>
+  );
   return (
-    <div className="overflow-x-auto">
+    <>
+    {/* Phone: one block per job, so the status is never cut off */}
+    <ul className="divide-y divide-border sm:hidden" data-testid="caption-jobs-list">
+      {items.map((j) => (
+        <li key={j.id} className="py-3 text-sm" data-testid="caption-job-item" data-status={j.status}>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <span className="font-medium text-fg">{job(j)}</span>
+            <span className="text-fg">{t(`captionWaitingJobs.status_${j.status}` as never)}</span>
+          </div>
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-fg-muted">
+            {video(j)}
+            <span>{who(j)}</span>
+            <LocalTime value={j.updatedAt} withTime />
+          </div>
+        </li>
+      ))}
+    </ul>
+    <div className="hidden overflow-x-auto sm:block">
       <table className="w-full text-sm" data-testid="caption-jobs">
         <thead>
           <tr className="text-fg-muted">
@@ -27,14 +52,12 @@ export function CaptionJobsTable({ items }: { items: CaptionJobRow[] }) {
           {items.map((j) => (
             <tr key={j.id} className="border-t border-border" data-testid="caption-job-row" data-status={j.status}>
               <td className="py-2 pe-4">
-                <Link href={`/videos/${encodeURIComponent(j.videoId)}`} className="font-mono text-xs text-accent underline underline-offset-2" dir="ltr">{j.videoId}</Link>
+                {video(j)}
               </td>
               <td className="py-2 pe-4 text-fg">
-                {j.kind === 'translate'
-                  ? t('captionWaitingJobs.kindTranslate', { from: languageName(j.sourceLanguage ?? '', locale), to: languageName(j.language, locale) })
-                  : t('captionWaitingJobs.kindTranscribe', { language: languageName(j.language, locale) })}
+                {job(j)}
               </td>
-              <td className="py-2 pe-4 text-fg">{j.automatic ? t('captionWaitingJobs.automatic') : <UserName id={j.requestedBy} showEmail={false} />}</td>
+              <td className="py-2 pe-4 text-fg">{who(j)}</td>
               <td className="py-2 pe-4 text-fg">{t(`captionWaitingJobs.status_${j.status}` as never)}</td>
               <td className="py-2 text-fg-muted"><LocalTime value={j.updatedAt} withTime /></td>
             </tr>
@@ -42,5 +65,6 @@ export function CaptionJobsTable({ items }: { items: CaptionJobRow[] }) {
         </tbody>
       </table>
     </div>
+    </>
   );
 }
