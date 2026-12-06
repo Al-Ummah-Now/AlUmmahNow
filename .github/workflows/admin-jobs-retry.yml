@@ -21,6 +21,16 @@ on:
         description: 'APPLY retry <env> <kind> to retry; empty only counts'
         required: false
         type: string
+      batch:
+        description: 'Optional, 1-10: retry that many at a time, each through its own Retry (for work that spends a shared budget, e.g. the cache purge rate limit). Empty: all at once'
+        required: false
+        default: ''
+        type: string
+      gap:
+        description: 'Seconds between batches (0-900)'
+        required: false
+        default: '120'
+        type: string
 
 permissions:
   contents: read
@@ -34,7 +44,7 @@ jobs:
     name: Retry failed ${{ inputs.kind }} (${{ inputs.env }})
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 120
     steps:
       # Each env has its own seed password; never fall back to the other env's
       - name: Seed password
@@ -57,6 +67,8 @@ jobs:
           TARGET: ${{ inputs.env }}
           KIND: ${{ inputs.kind }}
           CONFIRM: ${{ inputs.confirm }}
+          BATCH: ${{ inputs.batch }}
+          GAP: ${{ inputs.gap }}
           STAGE_SEED_PASSWORD: ${{ secrets.STAGE_SEED_PASSWORD }}
           QA_SEED_PASSWORD_QA: ${{ secrets.QA_SEED_PASSWORD }}
         run: |
@@ -66,5 +78,6 @@ jobs:
           if [ -n "$CONFIRM" ]; then
             [ "$CONFIRM" = "APPLY retry $TARGET $KIND" ] || { echo "::error::confirm must be: APPLY retry $TARGET $KIND"; exit 1; }
             args+=(--apply --request-id "ops-${{ github.run_id }}-${{ github.run_attempt }}")
+            if [ -n "$BATCH" ]; then args+=(--batch "$BATCH" --gap "${GAP:-120}"); fi
           fi
           npx --yes tsx@4.20.6 scripts/ops/retry-failed-jobs.ts "${args[@]}"
