@@ -421,7 +421,13 @@ describe('Cloudflare billed estimate (COST-GAPS)', () => {
     assert.ok(d.products.some((p) => p.product === 'fixed'));
     assert.equal(d.idle.parts.fixed, 8.25);
     assert.equal(d.drivers[0]!.id, 'worker:al-ummah-now-production');
-    assert.deepEqual(d.trend.series.map((x) => x.key), ['production', 'stage', 'qa', 'bunny', 'containers', 'ai', 'resend', 'plan', 'fixed']);
+    assert.deepEqual(d.trend.series.map((x) => x.key), ['production', 'stage', 'qa', 'bunny', 'containers', 'ai', 'deepl', 'resend', 'plan', 'fixed']);
+    // COSTS-ACCURACY: the ledger's Workers line is the same billed figure, its days adding up to it
+    const workers = d.ledger.lines.find((l) => l.id === 'workers')!;
+    assert.equal(workers.mtd, 62.7);
+    assert.equal(workers.days.length, 21);
+    assert.equal(Math.round(workers.days.reduce((s, x) => s + x.usd, 0) * 100), 6270);
+    assert.ok(Math.abs(d.ledger.lines.reduce((s, l) => s + l.mtd, 0) - d.budget.mtd) <= 0.02);
     // A day is its $0.275 share at the cent without drift (27¢ or 28¢); today (12:00 UTC) carries half.
     // The month's days add up to the fixed month to date exactly
     const fixedSeries = d.trend.series.find((x) => x.key === 'fixed')!;

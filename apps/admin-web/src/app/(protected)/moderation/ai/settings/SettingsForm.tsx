@@ -84,7 +84,7 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
       <section id={settingAnchorId('ai-moderation-caps')} className={`${cardClass} ${SETTING_SECTION_CLASS} space-y-4`}>
         {toggle('ai-enabled-toggle', t('ai.killSwitch'), t('ai.killSwitchHint'), enabled, setEnabled)}
         {toggle('ai-extensions-toggle', t('ai.extensions'), t('ai.extensionsHint'), extensions, setExtensions)}
-        <label className="block">
+        <label id="ai-neuron-cap" className="block scroll-mt-24">
           <span className="block font-medium text-fg">{t('ai.dailyCap')}</span>
           <NumberField min={0} max={10000000} step={1000} value={cap} disabled={readOnly} onChange={(e) => { setCap(e.target.value); setSaved(false); }} className={`${fieldClass} mt-1 w-48`} dir="ltr" data-testid="ai-cap" />
           <span className="block text-sm text-fg-muted mt-1">{t('ai.dailyCapHint')}</span>

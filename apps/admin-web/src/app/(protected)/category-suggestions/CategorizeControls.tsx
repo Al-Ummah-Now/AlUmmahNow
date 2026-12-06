@@ -57,7 +57,7 @@ export function CategorizeSettings({ initial, feature }: { initial: CategorizeCo
       {error && <ErrorAlert testId="categorize-settings-error">{error}</ErrorAlert>}
       <FeatureStatusLine featureKey="aiCategorySuggest" item={feature} />
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-sm">
+        <label id="categorize-neuron-cap" className="flex scroll-mt-24 flex-col gap-1 text-sm">
           <span className="font-medium text-fg">{t('categorySuggestions.cap')}</span>
           <NumberField min={0} step={1000} value={cap} onChange={(e) => { setCap(e.target.value); setSaved(false); }} className={fieldClass} data-testid="categorize-cap" />
           <span className="text-fg-muted">{t('categorySuggestions.capHint')}</span>

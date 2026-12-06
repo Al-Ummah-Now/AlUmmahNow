@@ -13,6 +13,7 @@
  *   GET    /subscriptions/me         my alert emails
  *   PUT    /subscriptions/me         { kinds: ['budget'|'spike'|'digest'|'capacity'], locale }
  *   GET    /databases                D1 capacity: every database's size, trend, days to 70%, activity, open alerts; the account total; the capacity rules
+ *   PUT    /plans                    { workers_paid?, r2_paid?: boolean | null } the paid plans the account is on (ops:manage)
  *   PUT    /d1-limits                { maxDbGb, accountGb } the limits the capacity alerts judge against (ops:manage)
  *   GET    /fixed                    fixed and other costs (COST-GAPS)
  *   POST   /fixed                    { name, amountUsd, period: monthly|yearly, startDate, endDate?, note? } (ops:manage)
@@ -37,6 +38,7 @@ import {
   checkCollectorAgain,
   saveCredential,
   saveD1Limits,
+  savePlans,
   saveSettings,
   setMySubscription,
   type Actor,
@@ -151,6 +153,13 @@ app.delete('/credentials/:provider', async (c) => {
 app.put('/settings', async (c) => {
   if (!canManage(c)) return forbidden(c);
   const out = await saveSettings(c.env as never, await c.req.json().catch(() => null), actorOf(c.get('auth')));
+  if (typeof out === 'string') return bad(c, out);
+  return c.json({ success: true, result: out });
+});
+
+app.put('/plans', async (c) => {
+  if (!canManage(c)) return forbidden(c);
+  const out = await savePlans(c.env as never, await c.req.json().catch(() => null), actorOf(c.get('auth')));
   if (typeof out === 'string') return bad(c, out);
   return c.json({ success: true, result: out });
 });

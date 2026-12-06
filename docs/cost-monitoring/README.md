@@ -225,6 +225,51 @@ The owner's bill of 2026-12-01 ($56.99: Container vCPU $33.10, Container Memory 
 
 Costs with no API we can read without a new token (Apple Developer $99/yr, domains, GitHub, Linear, AI subscriptions, DeepL, ElevenLabs) are entered by a super admin on the Costs page: name, amount, monthly or yearly, start date, optional end date and note (`cost_fixed_items` in the costs D1; admin-api `/api/costs/fixed`, `ops:manage`; every change audited in `site_settings_log`, key `costs:fixed:<id>`). A yearly amount counts as a twelfth a month, prorated by the active days (`packages/shared-types/src/cost-fixed.ts`). The budget, its projection, the idle cost and the alerts include them. GitHub's billing API would need an `admin:org`/billing token, so it stays a manual line.
 
+#### 2.2.4 Accuracy: provenance, plans, quotas and access (COSTS-ACCURACY, 2026-12-06)
+
+Owner: "costs should have values total and daily, should say estimate when its estimate and say its full when its full, should know if we have a plan or not, show exact usage numbers again daily and monthly quotas, should correct estimates when actual data is available in cloudflare, should say when no access".
+
+- **Ledger** (`apps/admin-api/src/lib/costLedger.ts`, types in `packages/shared-types/src/cost-ledger.ts`). This is the `ledger` field of `GET /api/costs`. It has one line per vendor and Cloudflare product: Workers, D1, KV, R2, Queues, Durable Objects, Containers, Workers AI, the Workers Paid plan, Bunny, DeepL, Resend, and fixed costs. Each line has its month to date, today, a per-day series and the projection.
+  - A Cloudflare product's day is the month's bill through that day less the bill through the day before (whole units after the allowance). Its days therefore add up to its month to date to the cent.
+- **Provenance** on every day and line:
+  - **Final**: the collector read the day after it closed (`cost_source_days.state = 'final'`).
+  - **Measured**: the provider's figure so far.
+  - **Estimate**: our own records at list price. That covers Workers AI on days Cloudflare was not read, and DeepL.
+  - **No access**: nothing could be read.
+  - A total is as sure as its least sure part.
+- **Workers AI**
+  - Measured from `aiInferenceAdaptiveGroups` (`cf_ai_usage_daily`, `@cf/` models, the whole account), billed per day past 10,000 Neurons.
+  - On days the collector did not read, it uses our records (REPORTS_DB `ai_usage_daily`, DeepL left out).
+  - The estimate is kept beside the measured figure ("estimate was X, measured Y").
+  - The budget's `ai` part uses the same Neurons.
+- **DeepL** is a vendor of its own (budget part `deepl`, trend series `deepl`), from `ai_usage_daily` model `deepl-pro`.
+- **Plans** (`cost_settings`):
+  - `plans` is a super admin's setting, audited as `costs:plans` via `PUT /api/costs/plans`.
+  - `plans_detected` is the collector's read of `GET /accounts/{id}/subscriptions`, which needs Billing Read.
+  - The admin's setting wins. An unknown plan counts as Workers Paid and is labelled an estimate.
+  - Without Workers Paid there is no $5 fee, and nothing bills but R2. The quotas then show the free plan's daily limits (`CF_FREE_DAILY`).
+- **Quotas**:
+  - Every meter shows used, included, left and over.
+  - Workers AI's allowance is per day, with today's usage against the day's limit. The rest are per month.
+  - Storage shows the size now against the allowance.
+- **No access**: `cost_source_days` rows in state `no_access` carry the credential, the reason (`no_token`, `invalid`, `wrong_account`, `missing_permission`), the missing permission and the account.
+  - The page groups them into "No access: <credential>, <reason>". Each notice links to that credential's card under Connections (`/costs/settings?focus=connection-<p>#connection-<p>`), or shows plain text for an admin who may not open it.
+  - Days before the 2026-12-05 account move need the old account's token (`cloudflare_old` under Connections: Account Analytics Read and Containers Read). Without it they say "No access".
+- **Filter**:
+  - `/costs?vendor=cloudflare|bunny|deepl|resend|fixed&product=<cloudflare product>`.
+  - The totals, daily bars and table, lines, quotas, badges, notices and related settings all follow it.
+  - With a filter the budget and the environment breakdown (whole-platform views) are hidden.
+- **Related settings**:
+  - From the Costs page:
+    - Workers AI → caption budget, AI moderation and categorize Neuron caps.
+    - DeepL → the DeepL toggle (the key is a server secret).
+    - Containers → transcode troubleshooting.
+    - Plan → the Plans card.
+    - Bunny and Resend → their connections.
+    - Every view → alert settings.
+  - Back links from each of those pages lead to the right Costs filter.
+  - Links carry `?focus=<id>` as well as `#<id>`, because the sign-in redirect keeps the query, not the hash. `FocusTarget` (mounted in the protected layout) scrolls to and highlights the setting.
+
 ### 2.3 Bunny.net
 
 The platform uses **Bunny Stream** (`apps/api-videos/src/lib/bunny/stream.ts`): a library per environment with collections inside it. **Stage shares QA's library** and marks its titles with `BUNNY_NAME_PREFIX = "[stage] "`.
