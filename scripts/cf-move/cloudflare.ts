@@ -21,6 +21,8 @@ function errorDetail(method: string, path: string, payload: Envelope<unknown> | 
   if (method === 'GET' && /\/access\/[a-z_]+$/.test(path)) {
     return [...new Set((payload?.errors ?? []).flatMap(error => String(error.message ?? '').match(/access\.api\.error\.[a-z_]+/g) ?? []))].join(', ');
   }
+  // A refused analytics query says why in errors[].message (a span too long, a field the dataset lacks)
+  if (path === '/graphql') return (payload?.errors ?? []).map(error => String(error.message ?? '')).join('; ').replace(/[\r\n]+/g, ' ').slice(0, 200);
   if (method === 'GET' || !describedWrites.test(path)) return '';
   return (payload?.errors ?? []).map(error => String(error.message ?? '')).join('; ').replace(/[\r\n]+/g, ' ').slice(0, 200);
 }
