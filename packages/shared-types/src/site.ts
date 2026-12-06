@@ -388,7 +388,7 @@ export interface PublicSite {
   channel: PublicSiteChannel;
   /**
    * The channel's published design (wiki AUN-CHANNEL-DESIGN §11) while its owner's tier includes it:
-   * the site renders in it (theme, modes, colour, fonts, Home layout) instead of its own theme. The
+   * the site renders in it (theme, modes, colour, fonts; not the Home layout, the site keeps its own home) instead of its own theme. The
    * site keeps its own name, logo and favicon. `design.version` belongs in the edge cache key.
    */
   channelDesign?: { design: PublishedChannelDesign; themeCss: string | null } | null;
