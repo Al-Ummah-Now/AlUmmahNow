@@ -10,8 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { CostLedger, CostLedgerLine } from '@al-ummah/shared-types';
 import { createTranslator } from '../src/i18n/translate';
 import { opsFormats } from '../src/app/(protected)/operations/model';
-import { LedgerSection, relatedFor } from '../src/app/(protected)/costs/ledger';
-import { costsLinks, relatedHref } from '../src/components/costs/related';
+import { LedgerSection, relatedSettingFor } from '../src/app/(protected)/costs/ledger';
 import type { CostsDashboard } from '../src/lib/api/costs-types';
 
 // The app compiles JSX with Next's runtime; under tsx shared components (fill.tsx) need React as a global
@@ -49,6 +48,8 @@ const ledger: CostLedger = {
     }),
     line('deepl', 'deepl', { provenance: 'estimate', todayProvenance: 'estimate', source: 'deepl_estimate', meters: [{ key: 'deepl_chars', unit: 'chars', used: 40_000, included: null, period: 'month', remaining: null, overage: 0, provenance: 'estimate' }] }),
     line('bunny', 'bunny', { source: 'bunny_billing' }),
+    line('containers', 'cloudflare', { source: 'cf_containers_graphql', perUse: { uploads: 1200, mediaHours: 310.4, perUpload: 0.087, perMediaHour: 0.19 } }),
+    line('plan', 'cloudflare', { access: [{ reason: 'missing_permission', credential: 'cloudflare', permission: 'billing', days: [], accountId: null, at: '2026-12-06T06:07:00Z' }] }),
   ],
   plans: {
     workers_paid: { on: null, source: 'unknown', by: null, byName: null, at: null },
@@ -56,11 +57,12 @@ const ledger: CostLedger = {
     detectedAccess: 'no_billing_read',
     ratePlans: [],
   },
+  bursts: [{ day: '2026-12-01', usd: 104.2, usualUsd: 3.4, lines: ['containers', 'workers_ai'], imports: 876 }],
 };
 
 const render = (el: React.ReactElement) => renderToStaticMarkup(el as never);
 const page = (locale: 'en' | 'ar', filter: { vendor: null | 'cloudflare' | 'deepl'; product: null | 'workers_ai' }, manage = false) =>
-  render(React.createElement(LedgerSection, { d: { ledger } as CostsDashboard, t: createTranslator(locale), f: opsFormats(locale), locale, filter, access: { manage, content: true, media: false } }));
+  render(React.createElement(LedgerSection, { d: { ledger } as CostsDashboard, t: createTranslator(locale), f: opsFormats(locale), locale, filter, access: { manage, content: true }, related: React.createElement('nav', { 'data-testid': 'related-slot' }) }));
 
 describe('Costs ledger section', () => {
   for (const locale of ['en', 'ar'] as const) {
@@ -81,6 +83,22 @@ describe('Costs ledger section', () => {
     });
   }
 
+  it('the projection names its one-time burst and the imports behind it; Containers says its cost per upload; a missing permission is named on its token', () => {
+    const html = page('en', { vendor: null, product: null });
+    assert.match(html, /data-testid="costs-burst-2026-12-01"[^>]*data-imports="876"/);
+    assert.ok(html.includes('Leaves out a\u00a0one-time burst'));
+    assert.ok(html.includes('bulk imported that day'));
+    assert.ok(html.includes('data-testid="costs-line-containers-per-use"'));
+    assert.ok(html.includes('Per upload $0.09, per hour of media $0.19'));
+    assert.ok(html.includes('No access: <bdi>Billing Read</bdi> missing on the <bdi>Cloudflare token</bdi>'));
+    // Filtered to DeepL: no burst of other lines is said
+    assert.ok(!page('en', { vendor: 'deepl', product: null }).includes('costs-burst-'));
+    // Arabic: the burst in Arabic digits and «مرئيات», never «فيديو»
+    const ar = page('ar', { vendor: null, product: null });
+    assert.ok(ar.includes('costs-burst-2026-12-01'));
+    assert.ok(!ar.includes('فيديو'));
+  });
+
   it('a super admin gets the link to the exact credential, with ?focus= so it survives sign-in', () => {
     const html = page('en', { vendor: null, product: null }, true);
     assert.ok(html.includes('href="/costs/settings?focus=connection-cloudflare_old#connection-cloudflare_old"'));
@@ -95,23 +113,16 @@ describe('Costs ledger section', () => {
     assert.ok(html.includes('data-testid="costs-quota-workers_ai_neurons"'));
     assert.ok(html.includes('data-period="day"'));
     assert.ok(html.includes('Estimate was'));
-    assert.ok(html.includes('href="/captions-settings?focus=caption-budget#caption-budget"'));
-    assert.ok(html.includes('href="/moderation/ai/settings?focus=ai-neuron-cap#ai-neuron-cap"'));
-    assert.ok(html.includes('href="/category-suggestions?focus=categorize-neuron-cap#categorize-neuron-cap"'));
+    assert.ok(html.includes('data-testid="related-slot"'));
     // Not shown with a product filter: the plans card (plan is its own product)
     assert.ok(!html.includes('data-testid="costs-plans"'));
   });
 
-  it('related settings an admin may not open are text with the reason; links back from settings pages keep the filter', () => {
-    const t = createTranslator('en');
-    const items = relatedFor({ vendor: 'cloudflare', product: 'containers' }, [line('containers', 'cloudflare')], { manage: false, content: true, media: false }, t);
-    const transcode = items.find((i) => i.id === 'transcode-troubleshooting')!;
-    assert.equal(transcode.allowed, false);
-    assert.ok(transcode.why);
-    assert.equal(items.find((i) => i.id === 'thresholds')!.allowed, false);
-    assert.equal(relatedHref('/costs?vendor=cloudflare&product=workers_ai', 'costs-ledger'), '/costs?vendor=cloudflare&product=workers_ai&focus=costs-ledger#costs-ledger');
-    assert.equal(relatedHref('/costs/fixed'), '/costs/fixed');
-    const back = costsLinks(['workers_ai', 'deepl'], false, t);
-    assert.deepEqual(back.map((b) => [b.path, b.allowed]), [['/costs?vendor=cloudflare&product=workers_ai', false], ['/costs?vendor=deepl', false]]);
+  it('the related settings are the shared registry’s for the filter: product, vendor, else the budget thresholds', () => {
+    assert.equal(relatedSettingFor({ vendor: 'cloudflare', product: 'workers_ai' }), 'costs-workers-ai');
+    assert.equal(relatedSettingFor({ vendor: 'cloudflare', product: 'containers' }), 'costs-containers');
+    assert.equal(relatedSettingFor({ vendor: 'deepl', product: null }), 'costs-deepl');
+    assert.equal(relatedSettingFor({ vendor: 'cloudflare', product: 'kv' }), 'costs-thresholds');
+    assert.equal(relatedSettingFor({ vendor: null, product: null }), 'costs-thresholds');
   });
 });

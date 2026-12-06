@@ -1,7 +1,6 @@
 import { getCaptionSettings, type CaptionSettingsView as View } from '@/lib/api/captions';
 import { getAdminSession } from '@/lib/auth';
-import { canManageCreators, canReadOps } from '@/lib/roles';
-import { RelatedSettings, costsLinks } from '@/components/costs/related';
+import { canManageCreators } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
 import { ErrorAlert } from '@/components/ui';
 import { CaptionSettingsView } from '@/components/captions/CaptionSettingsView';
@@ -30,7 +29,6 @@ export default async function CaptionSettingsPage() {
       <div className="mb-6 max-w-3xl">
         <h1 className="text-3xl font-bold text-fg">{t('captionSettings.title')}</h1>
         <p className="text-fg-muted mt-1">{t('captionSettings.subtitle')}</p>
-        <div className="mt-3"><RelatedSettings items={costsLinks(['workers_ai', 'deepl'], canReadOps(session?.user.role), t)} t={t} testId="caption-costs-links" /></div>
       </div>
       {view ? <CaptionSettingsView view={view} canManage={canManageCreators(session?.user.role)} features={features} /> : <ErrorAlert testId="caption-settings-load-error">{t('captionSettings.loadFailed')}</ErrorAlert>}
     </div>

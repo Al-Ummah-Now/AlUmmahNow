@@ -421,7 +421,7 @@ describe('Cloudflare billed estimate (COST-GAPS)', () => {
     assert.ok(d.products.some((p) => p.product === 'fixed'));
     assert.equal(d.idle.parts.fixed, 8.25);
     assert.equal(d.drivers[0]!.id, 'worker:al-ummah-now-production');
-    assert.deepEqual(d.trend.series.map((x) => x.key), ['production', 'stage', 'qa', 'bunny', 'containers', 'ai', 'deepl', 'resend', 'plan', 'fixed']);
+    assert.deepEqual(d.trend.series.map((x) => x.key), ['production', 'stage', 'qa', 'bunny', 'containers', 'ai', 'resend', 'plan', 'fixed']);
     // COSTS-ACCURACY: the ledger's Workers line is the same billed figure, its days adding up to it
     const workers = d.ledger.lines.find((l) => l.id === 'workers')!;
     assert.equal(workers.mtd, 62.7);

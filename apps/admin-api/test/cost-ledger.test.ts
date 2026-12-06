@@ -12,6 +12,7 @@ import { ledgerLinesFor, parseCostFilter, sumLedgerLines } from '@al-ummah/share
 import costsRouter from '../src/routers/costs.router';
 import { costsDashboard } from '../src/lib/costs';
 import { mergePlansSetting, plansOf } from '../src/lib/costLedger';
+import { burstIndex, steadyMean } from '../src/lib/steady';
 import { sqliteD1 } from './d1-sqlite';
 import type { D1Database } from '../src/lib/types';
 
@@ -109,6 +110,67 @@ describe('Costs ledger (COSTS-ACCURACY)', () => {
     assert.equal(w.provenance, 'measured');
   });
 
+  it('a one-time burst (a bulk import day) is left out of the projection and said with its imports', async () => {
+    const db = costsD1();
+    const reports = sqliteD1();
+    await seedWorkers(db);
+    // The 1st: 60M requests (a bulk import), 20× a usual day; two videos imported with their attach jobs that day
+    await db.prepare("UPDATE ops_daily SET requests = 60000000 WHERE day = '2026-12-01'").run();
+    for (const [id, sha] of [['i1', 'a'], ['i2', 'b'], ['i3', 'c']] as const) {
+      await reports.prepare("INSERT INTO import_items (id, batch_id, channel_id, sha256, file_name, file_size, video_id, state, created_by, created_at, updated_at, attach_job_id) VALUES (?, 'b1', 'ch', ?, 'f.mp4', 1, 'v', 'uploaded', 'admin-1', ?, 'x', ?)")
+        .bind(id, sha, id === 'i3' ? '2026-12-02T10:00:00Z' : '2026-12-01T10:00:00Z', id === 'i3' ? null : `job-${id}`)
+        .run();
+    }
+    const d = await costsDashboard({ COSTS_DB: db, REPORTS_DB: reports } as never, NOW);
+    const w = d.ledger.lines.find((l) => l.id === 'workers')!;
+    // Month so far: 72M by the 5th + 3M today = 75M; carried forward at 3M a day (not the 14.4M mean with the
+    // burst, $108) for the 25.5 days left: 151.5M, 141.5M past the 10M allowance → 142 whole millions × $0.30
+    assert.equal(w.projected, 42.6);
+    assert.equal(d.ledger.bursts.length, 1);
+    assert.deepEqual({ ...d.ledger.bursts[0]!, usd: undefined, usualUsd: undefined }, { day: '2026-12-01', lines: ['workers'], imports: 2, usd: undefined, usualUsd: undefined });
+    assert.ok(d.ledger.bursts[0]!.usd > 3 * d.ledger.bursts[0]!.usualUsd);
+  });
+
+  it('Containers: billed with the included egress, drawn as billed in the chart, with the cost per upload and per media hour', async () => {
+    const db = costsD1();
+    const search = sqliteD1([]);
+    await search.prepare('CREATE TABLE media_jobs (video_id TEXT, status TEXT, ready_at TEXT, duration_seconds REAL)').run();
+    await search.prepare("INSERT INTO media_jobs VALUES ('v1', 'ready', '2026-12-01T10:00:00Z', 3600), ('v2', 'ready', '2026-12-02T10:00:00Z', 1800), ('v3', 'ready', '2026-12-03T10:00:00Z', 1800), ('v4', 'failed', NULL, 900), ('v5', 'ready', '2026-11-30T10:00:00Z', 3600)").run();
+    // The 1st: the bulk import, 1,100 GB of egress (list $27.50; 1,000 GB are included) and a day of vCPU; then quiet days
+    for (let d = 1; d <= 6; d++) {
+      const day = `2026-12-0${d}`;
+      const burst = d === 1;
+      await db.prepare("INSERT INTO container_usage_daily (day, app, env, vcpu_s, memory_gib_s, disk_gb_s, egress_na_eu_gb, cost_usd, updated_at) VALUES (?, 'transcoder', 'production', ?, ?, 0, ?, ?, 'x')")
+        .bind(day, burst ? 2_000_000 : 50_000, burst ? 8_000_000 : 200_000, burst ? 1100 : 2, burst ? 100 : 2)
+        .run();
+    }
+    const d = await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1(), SEARCH_DB: search } as never, NOW);
+    const c = d.ledger.lines.find((l) => l.id === 'containers')!;
+    const egress = c.meters.find((m) => m.key === 'containers_egress_na_eu_gb')!;
+    assert.deepEqual({ used: egress.used, included: egress.included, overage: egress.overage }, { used: 1110, included: 1000, overage: 110 });
+    // Billed is below the list price the collector stored (container_usage_daily cost_usd)
+    assert.ok(c.mtd < 110, `billed ${c.mtd}`);
+    // The chart draws this month's Containers as billed: the same cents as the ledger's days
+    const series = d.trend.series.find((x) => x.key === 'containers')!;
+    const at = (day: string) => series.values[d.trend.days.indexOf(day)];
+    for (const x of c.days) assert.equal(at(x.day), x.usd, x.day);
+    // Three uploads finished in December (the failed one and November's are not counted), 2 media hours
+    assert.deepEqual({ ...c.perUse!, perUpload: undefined, perMediaHour: undefined }, { uploads: 3, mediaHours: 2, perUpload: undefined, perMediaHour: undefined });
+    assert.equal(c.perUse!.perUpload, Math.round((c.mtd / 3) * 1000) / 1000);
+    assert.equal(c.perUse!.perMediaHour, Math.round((c.mtd / 2) * 1000) / 1000);
+    // The bulk import day is a burst of the Containers line, left out of its projection
+    assert.ok(d.ledger.bursts.some((b) => b.day === '2026-12-01' && b.lines.includes('containers')));
+  });
+
+  it('burstIndex: one day more than 3× every other day; never a just-started cost or two busy days', () => {
+    assert.equal(burstIndex([104, 4, 5, 3, 6]), 0);
+    assert.equal(burstIndex([0, 0, 0, 300_000]), -1);
+    assert.equal(burstIndex([20, 18, 2, 3]), -1);
+    assert.equal(burstIndex([5, 5]), -1);
+    assert.equal(steadyMean([104, 4, 5, 3, 6]), 4.5);
+    assert.equal(steadyMean([2, 4]), 3);
+  });
+
   it('without Workers Paid charges no plan fee and nothing but R2, and shows the free plan’s daily limits', async () => {
     const db = costsD1();
     await seedWorkers(db);
@@ -149,14 +211,13 @@ describe('Costs ledger (COSTS-ACCURACY)', () => {
     assert.equal(neurons.period, 'day');
     assert.equal(neurons.account, true);
     assert.deepEqual(neurons.today, { used: 30000, included: 10000, remaining: 0, overage: 20000 });
-    // The budget's ai part is the same billed figure; DeepL is not in it
-    assert.equal(d.budget.parts.ai.mtd, 0.66);
+    // The budget's ai part is the same billed figure plus DeepL (one AI series in the charts)
+    assert.equal(d.budget.parts.ai.mtd, 1.76);
     const deepl = d.ledger.lines.find((l) => l.id === 'deepl')!;
     assert.equal(deepl.vendor, 'deepl');
     assert.equal(deepl.mtd, 1.1);
     assert.equal(deepl.provenance, 'estimate');
     assert.equal(deepl.meters[0]!.used, 40000);
-    assert.equal(d.budget.parts.deepl.mtd, 1.1);
   });
 
   it('a filter keeps one vendor or one Cloudflare product, and the totals follow it', async () => {

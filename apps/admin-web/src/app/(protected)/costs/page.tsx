@@ -1,9 +1,10 @@
 import { parseCostFilter } from '@al-ummah/shared-types';
-import { canManageCreators, canManageMedia } from '@/lib/roles';
+import { canManageCreators } from '@/lib/roles';
+import { RelatedSettings } from '@/components/settings';
 import { BudgetSection, CollectorFailures, EnvsPanel, ProductsPanel } from './sections';
 import { CostsLoadError, loadCosts } from './frame';
 import { CostsHashRedirect } from './HashRedirect';
-import { LedgerSection } from './ledger';
+import { LedgerSection, relatedSettingFor } from './ledger';
 import { PlansForm } from './PlansForm';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +22,7 @@ export default async function CostsPage({ searchParams }: { searchParams: Promis
   const { d, t, f, locale, session } = ctx;
   const filter = parseCostFilter(await searchParams);
   const role = session?.user.role;
-  const access = { manage: d?.canManage === true, content: canManageCreators(role), media: canManageMedia(role) };
+  const access = { manage: d?.canManage === true, content: canManageCreators(role) };
   const filtered = filter.vendor !== null;
   return (
     <>
@@ -31,7 +32,7 @@ export default async function CostsPage({ searchParams }: { searchParams: Promis
         <>
           <CollectorFailures d={d} t={t} f={f} />
           {!filtered && <BudgetSection d={d} t={t} f={f} />}
-          <LedgerSection d={d} t={t} f={f} locale={locale} filter={filter} access={access} plansForm={d.ledger && access.manage ? <PlansForm plans={{ workers_paid: d.ledger.plans.workers_paid, r2_paid: d.ledger.plans.r2_paid }} /> : null} />
+          <LedgerSection d={d} t={t} f={f} locale={locale} filter={filter} access={access} plansForm={d.ledger && access.manage ? <PlansForm plans={{ workers_paid: d.ledger.plans.workers_paid, r2_paid: d.ledger.plans.r2_paid }} /> : null} related={<RelatedSettings settingId={relatedSettingFor(filter)} />} />
           {!filtered && (
             /* Side by side only on very wide screens: at 1280-1440 px the product table's last column was cut off */
             <div className="grid grid-cols-1 gap-6 min-[1800px]:grid-cols-5">

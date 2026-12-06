@@ -6,9 +6,6 @@ import { listVideoCategoriesAdmin } from '@/lib/api/categories';
 import { getCategorySuggestionStats, listCategorySuggestions } from '@/lib/api/admin';
 import type { CategorySuggestionList, CategorySuggestionQueue, CategorySuggestionStats } from '@/lib/api/types';
 import { getI18n } from '@/i18n/server';
-import { getAdminSession } from '@/lib/auth';
-import { canReadOps } from '@/lib/roles';
-import { RelatedSettings, costsLinks } from '@/components/costs/related';
 import { formatNumber } from '@/i18n/translate';
 import { CategorySuggestionsReview } from '@/components/CategorySuggestionsReview';
 import { categoryLabel, type CategoryOption } from '@/lib/category-label';
@@ -30,7 +27,6 @@ interface PageProps {
 export default async function CategorySuggestionsPage({ searchParams }: PageProps) {
   const raw = await searchParams;
   const { t, locale } = await getI18n();
-  const session = await getAdminSession();
   // The admin-managed list (Categories page); the built-in list if it cannot be read
   const categories: CategoryOption[] = await listVideoCategoriesAdmin()
     .then((r) => r.categories)
@@ -73,7 +69,6 @@ export default async function CategorySuggestionsPage({ searchParams }: PageProp
       <div>
         <h1 className="text-3xl font-bold text-fg">{t('categorySuggestions.title')}</h1>
         <p className="text-fg-muted mt-1 max-w-3xl">{t('categorySuggestions.subtitle')}</p>
-        <div className="mt-3"><RelatedSettings items={costsLinks(['workers_ai'], canReadOps(session?.user.role), t)} t={t} testId="categorize-costs-links" /></div>
       </div>
 
       {!list && <ErrorAlert testId="category-load-error">{t('categorySuggestions.loadError')}</ErrorAlert>}

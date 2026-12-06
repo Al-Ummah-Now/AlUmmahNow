@@ -258,6 +258,8 @@ export interface CostLedgerLine {
   access: CostAccess[];
   /** The month's own estimate where measured days replaced it (Workers AI), for "estimate was X". */
   estimateMtd?: number;
+  /** Containers: the month's billed cost per production upload transcoded and per hour of media (media_jobs ready this month). */
+  perUse?: CostPerUse;
   /** Where the figures come from, as a key the page translates. */
   source: string;
 }
@@ -268,6 +270,29 @@ export interface CostLedger {
   /** Lines by id; vendor totals and the overall total are sums of these. */
   lines: CostLedgerLine[];
   plans: Record<CostPlanKey, CostPlanState> & { detectedAccess: CostPlansDetected['access'] | 'unknown'; ratePlans: string[] };
+  /** One-time bursts the projection leaves out (a day more than 3× every other day of the last 7), newest first. */
+  bursts: CostBurst[];
+}
+
+/** What the transcoder cost per use this month: billed month to date over the uploads it finished. */
+export interface CostPerUse {
+  uploads: number;
+  mediaHours: number;
+  /** null with no upload finished this month. */
+  perUpload: number | null;
+  perMediaHour: number | null;
+}
+
+/** A day the month-end projection does not carry forward, and why it was that big. */
+export interface CostBurst {
+  day: string;
+  /** What the burst lines cost that day. */
+  usd: number;
+  /** Their usual day (the mean of the other days), for "about N× a usual day". */
+  usualUsd: number;
+  lines: CostLineId[];
+  /** Videos bulk imported that day (import items with their import.attach job): the usual cause. */
+  imports: number;
 }
 
 /** The lines a filter keeps: every line, one vendor's, or one Cloudflare product. */
