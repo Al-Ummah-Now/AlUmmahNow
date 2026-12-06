@@ -82,3 +82,22 @@ export function localHandleProblem(input: string): LocalHandleProblem | null {
   if (!HANDLE_FORMAT.test(handle)) return 'invalid_characters';
   return null;
 }
+
+/** Middleware → root layout: this request renders a channel page ('id:<id>' or 'handle:<handle>'). */
+export const CHANNEL_ROUTE_HEADER = 'x-aun-channel-route';
+
+const CHANNEL_PAGE = /^\/[a-z]{2}\/(c|channels)\/([A-Za-z0-9._-]{1,64})(?:\/|$)/;
+const VIDEO_EMBED = /^\/embed\/v\/([A-Za-z0-9_-]{1,64})\/?$/;
+
+/**
+ * The channel a page path renders, for the root layout's first paint in the channel's design
+ * ('handle:<handle>' for /{locale}/c/{handle}, 'id:<id>' for /{locale}/channels/{id}, 'video:<id>' for
+ * a video embed, in its channel's design); null otherwise.
+ */
+export function channelRouteOf(pathname: string): string | null {
+  const embed = pathname.match(VIDEO_EMBED);
+  if (embed) return `video:${embed[1]}`;
+  const match = pathname.match(CHANNEL_PAGE);
+  if (!match) return null;
+  return `${match[1] === 'c' ? 'handle' : 'id'}:${match[2]}`;
+}

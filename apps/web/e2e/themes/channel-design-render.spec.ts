@@ -1,0 +1,135 @@
+import { expect, test, type Page } from '@playwright/test';
+import { BUILT_IN_PACKAGES, deriveChannelAccent } from '@al-ummah/theme-packages';
+import { LANGS, mockApi, signIn, waitForApp } from './harness';
+import { MOCK_API } from '../../playwright.themes.config';
+
+/**
+ * A channel page in its published design (wiki AUN-CHANNEL-DESIGN §6): the channel's theme prevails
+ * over the site's, a single mode over the viewer's, its colour on html, its fonts on its content;
+ * the site's design again on the way out. Review shots in en and ar, desktop and 390 px, signed in.
+ *   SHOTS_DIR=... pnpm exec playwright test -c playwright.themes.config.ts channel-design-render
+ */
+const SHOTS = process.env.SHOTS_DIR;
+const VERSIONS: Record<string, string> = { lantern: '1.0.0', zujaj: '1.0.0', nahas: '1.0.0', fawanees: '1.3.0' };
+
+type Modes = 'both' | 'light' | 'dark';
+function design(theme: string, modes: Modes, accent: string | null, font: 'theme' | 'kufi' | 'naskh') {
+  const pkg = BUILT_IN_PACKAGES[theme];
+  const normal = deriveChannelAccent(pkg, accent ?? '#1f8a70', modes);
+  const more = deriveChannelAccent(pkg, accent ?? '#1f8a70', modes, { highContrast: true });
+  const ref = `${theme}@${VERSIONS[theme]}`;
+  return {
+    v: 1, themeRef: ref, modes, accent, font, layout: null, version: 4, publishedAt: '2026-12-05T09:30:00.000Z', publishedBy: 'theme-sweep-user',
+    derivedFor: ref, vars: normal.vars, varsMore: more.vars, tokens: normal.tokens, checks: normal.checks, clamped: normal.clamped,
+  };
+}
+
+async function publish(page: Page, value: unknown) {
+  const res = await page.request.post(`${MOCK_API}/__fixtures/design`, { data: value ?? '', headers: { connection: 'close' } });
+  expect(res.status()).toBe(204);
+}
+
+/** The whole page at its natural layout: the viewport is made as tall as the content. */
+async function shoot(page: Page, file: string, info: { outputPath(name: string): string }) {
+  const original = page.viewportSize()!;
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  await page.setViewportSize({ width: original.width, height: Math.min(Math.ceil(height), 4000) });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: SHOTS ? `${SHOTS}/${file}` : info.outputPath(file), animations: 'disabled', scale: 'css' });
+  await page.setViewportSize(original);
+}
+
+/** The viewer's own stored mode, as next-themes keeps it */
+async function viewerMode(page: Page, mode: 'light' | 'dark') {
+  await page.addInitScript((m) => { try { localStorage.setItem('theme', m); } catch { /* blocked */ } }, mode);
+}
+
+async function open(page: Page, path: string) {
+  await page.goto(path, { timeout: 90_000 });
+  await waitForApp(page);
+  await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+async function reviewChecks(page: Page, lang: string) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'sideways scroll').toBe(true);
+  await expect(page.getByRole('link', { name: /^(Sign in|تسجيل الدخول)$/ })).toHaveCount(0);
+  if (lang === 'ar') {
+    expect(await page.locator('main').innerText()).not.toMatch(/فيديو/);
+    expect(await page.getByTestId('channel-header').innerText()).not.toMatch(/[0-9]/);
+  }
+}
+
+const html = (page: Page) => page.evaluate(() => {
+  const h = document.documentElement;
+  return { theme: h.dataset.theme, dark: h.classList.contains('dark'), accent: h.hasAttribute('data-channel-accent'), mode: h.dataset.channelMode ?? null };
+});
+
+test.describe.configure({ mode: 'serial' });
+
+for (const lang of LANGS) {
+  test.describe(`channel design in ${lang}`, () => {
+    test.beforeEach(async ({ context, page, baseURL }, info) => {
+      if (info.project.name === 'phone') await page.setViewportSize({ width: 390, height: 844 });
+      await signIn(context, baseURL!, { channel: true });
+      await mockApi(page);
+      await page.route('**/api/session/cookie-size', (route) => route.fulfill({ status: 204 }));
+    });
+    test.afterAll(async ({ request }) => {
+      await request.post(`${MOCK_API}/__fixtures/reset`, { headers: { connection: 'close' } });
+    });
+
+    test('each theme, both modes: the viewer picks the mode', async ({ page }, info) => {
+      for (const theme of Object.keys(VERSIONS)) {
+        await publish(page, design(theme, 'both', '#1f8a70', 'kufi'));
+        for (const mode of theme === 'fawanees' ? (['dark', 'light'] as const) : (['dark'] as const)) {
+          await viewerMode(page, mode);
+          await open(page, `/${lang}/@lectures`);
+          expect(await html(page)).toEqual({ theme, dark: mode === 'dark', accent: true, mode: 'both' });
+          await reviewChecks(page, lang);
+          await shoot(page, `channel-design-${theme}-both-${lang}-${info.project.name}-${mode}.png`, info);
+        }
+      }
+    });
+
+    test('light only prevails over a viewer in dark, with no flash on load', async ({ page }, info) => {
+      await publish(page, design('nahas', 'light', '#c0392b', 'naskh'));
+      await viewerMode(page, 'dark');
+      // Before any script of ours runs after load: the first paint is already light
+      await page.addInitScript(() => {
+        document.addEventListener('DOMContentLoaded', () => {
+          (window as unknown as { firstMode: string }).firstMode = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+        });
+      });
+      await open(page, `/${lang}/@lectures`);
+      expect(await page.evaluate(() => (window as unknown as { firstMode: string }).firstMode)).toBe('light');
+      expect(await html(page)).toEqual({ theme: 'nahas', dark: false, accent: true, mode: 'light' });
+      // The viewer's stored choice is theirs still
+      expect(await page.evaluate(() => localStorage.getItem('theme'))).toBe('dark');
+      await reviewChecks(page, lang);
+      await shoot(page, `channel-design-nahas-light-only-${lang}-${info.project.name}.png`, info);
+
+      // Leaving the channel: the site's theme and the viewer's own mode again
+      await page.locator('a[href$="/' + lang + '"], a[href="/' + lang + '/"]').first().click();
+      await expect.poll(() => html(page)).toEqual({ theme: 'fawanees', dark: true, accent: false, mode: null });
+    });
+
+    test('dark only, a long name and handle', async ({ page }, info) => {
+      await publish(page, design('zujaj', 'dark', '#ffd400', 'naskh'));
+      await viewerMode(page, 'light');
+      await open(page, `/${lang}/@classical-islamic-studies-centre-west`);
+      expect(await html(page)).toEqual({ theme: 'zujaj', dark: true, accent: true, mode: 'dark' });
+      await reviewChecks(page, lang);
+      await shoot(page, `channel-design-zujaj-dark-only-long-${lang}-${info.project.name}.png`, info);
+    });
+
+    test('no design (the tier does not include it): the site design', async ({ page }, info) => {
+      await publish(page, null);
+      await viewerMode(page, 'dark');
+      await open(page, `/${lang}/@lectures`);
+      expect(await html(page)).toEqual({ theme: 'fawanees', dark: true, accent: false, mode: null });
+      await reviewChecks(page, lang);
+      await shoot(page, `channel-design-none-${lang}-${info.project.name}-fawanees-dark.png`, info);
+    });
+  });
+}

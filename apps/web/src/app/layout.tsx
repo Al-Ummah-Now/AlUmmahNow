@@ -46,6 +46,9 @@ import SkipLinks from "@/components/SkipLinks";
 import { FanousStreet } from "@/components/FanousStreet";
 import { EMBED_REQUEST_HEADER } from "@/lib/embed/routes";
 import { defaultSiteTheme, getSiteTheme } from "@/lib/theme/site-theme";
+import { CHANNEL_ROUTE_HEADER } from "@/lib/channel-url";
+import { channelBackdrop, channelDesignForRoute, type ChannelDesignForPage } from "@/lib/channel-design/server";
+import { forcedModeScript } from "@/lib/channel-design/render";
 import { STATIC_FILE_HEADER } from "@/lib/http/static-file";
 import { MODE_MIGRATE_SCRIPT } from "@/lib/theme/color-mode";
 // The lantern street's tile variant, picked per request on the server (shared street module)
@@ -202,18 +205,29 @@ function ThemePackageStyle({ css, nonce }: { css: string | null; nonce?: string 
   return css ? <style id="theme-package" nonce={nonce} dangerouslySetInnerHTML={{ __html: css }} /> : null;
 }
 
-function EmbedDocument({ locale, nonce, theme, themeCss, children }: { locale: string; nonce?: string; theme: string; themeCss: string | null; children: React.ReactNode }) {
+function EmbedDocument({ locale, nonce, theme, themeCss, design, children }: { locale: string; nonce?: string; theme: string; themeCss: string | null; design: ChannelDesignForPage | null; children: React.ReactNode }) {
+  // A video embed in its channel's design (wiki AUN-CHANNEL-DESIGN §6): the theme, its single mode and
+  // its colours, in the server HTML (an embed never changes page, so nothing is applied later)
   return (
-    <html lang={locale} dir={getTextDirection(locale)} data-theme={theme} data-aun-explicit-mode="" suppressHydrationWarning>
+    <html
+      lang={locale}
+      dir={getTextDirection(locale)}
+      className={design?.forcedMode ?? undefined}
+      data-theme={design?.themeId ?? theme}
+      data-channel-accent={design?.accent ? '' : undefined}
+      data-aun-explicit-mode=""
+      suppressHydrationWarning>
       <head>
         <ThemePackageStyle css={themeCss} nonce={nonce} />
+        {design?.themeCss && <style nonce={nonce} data-channel-theme={design.themeId} dangerouslySetInnerHTML={{ __html: design.themeCss }} />}
+        {design?.css && <style nonce={nonce} data-channel-design-style="" dangerouslySetInnerHTML={{ __html: design.css }} />}
         <RuntimeConfigScript nonce={nonce} />
       </head>
       <body className="font-inter">
         {/* Embed errors are reported too, never as the viewer (no user id) */}
         <ErrorReportingProvider />
         <VersionSkewProvider />
-        <QueryProvider>{children}</QueryProvider>
+        <QueryProvider>{design ? <div data-channel-design="" className="contents">{children}</div> : children}</QueryProvider>
       </body>
     </html>
   );
@@ -226,10 +240,12 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
   // Per-request CSP nonce set by middleware (production only).
   const nonce = requestHeaders.get(NONCE_HEADER) ?? undefined;
 
-  const { id: theme, css: themeCss } = requestHeaders.has(STATIC_FILE_HEADER) ? defaultSiteTheme : await getSiteTheme();
+  const site = requestHeaders.has(STATIC_FILE_HEADER) ? defaultSiteTheme : await getSiteTheme();
+  const { id: theme, css: themeCss } = site;
 
   if (requestHeaders.get(EMBED_REQUEST_HEADER) === '1') {
-    return <EmbedDocument locale={locale} nonce={nonce} theme={theme} themeCss={themeCss}>{children}</EmbedDocument>;
+    const embedDesign = await channelDesignForRoute(requestHeaders.get(CHANNEL_ROUTE_HEADER), site);
+    return <EmbedDocument locale={locale} nonce={nonce} theme={theme} themeCss={themeCss} design={embedDesign}>{children}</EmbedDocument>;
   }
 
   const subject = await authenticated()
@@ -240,9 +256,23 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
   // Lantern street: one of the theme's tile variants at random per request, in the server HTML so it
   // never swaps after paint (the aun_street_variant cookie pins it for visual tests)
   const streetVariant = pickStreetVariant(requestHeaders.get('cookie'));
+  // A channel page in its published design from the first paint (wiki AUN-CHANNEL-DESIGN §6): its theme
+  // and, with one mode, that mode; the channel's layout renders the rest (components/Channel/ChannelDesign)
+  const channelDesign = await channelDesignForRoute(requestHeaders.get(CHANNEL_ROUTE_HEADER), site);
+  const channelHasBackdrop = channelDesign ? channelBackdrop(channelDesign, site) !== null : false;
 
   return (
-    <html lang={locale} dir={getTextDirection(locale)} data-theme={theme} data-aun-explicit-mode="" data-fanous-street-variant={streetVariant} suppressHydrationWarning>
+    <html
+      lang={locale}
+      dir={getTextDirection(locale)}
+      data-theme={channelDesign?.themeId ?? theme}
+      data-site-theme={theme}
+      data-channel-mode={channelDesign ? channelDesign.forcedMode ?? 'both' : undefined}
+      data-channel-accent={channelDesign?.accent ? '' : undefined}
+      data-channel-backdrop={channelHasBackdrop ? '' : undefined}
+      data-aun-explicit-mode=""
+      data-fanous-street-variant={streetVariant}
+      suppressHydrationWarning>
       <head>
         {/* Light / Dark: an old saved "system" becomes the device's mode once (src/lib/theme/color-mode.ts) */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: MODE_MIGRATE_SCRIPT }} />
@@ -278,6 +308,8 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
               enableSystem
               nonce={nonce}
               disableTransitionOnChange>
+              {/* After next-themes' own script: a channel with one mode shows in it before first paint */}
+              {channelDesign?.forcedMode && <script nonce={nonce} dangerouslySetInnerHTML={{ __html: forcedModeScript(channelDesign.forcedMode) }} />}
               <MultiAccountProvider>
                 <AuthProvider>
                   <ActiveChannelWrapper>

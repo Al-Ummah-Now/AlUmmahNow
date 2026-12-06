@@ -79,15 +79,15 @@ describe('getSiteTheme', () => {
     for (const partial of [null, {}, [], 'x', { theme: null }, { theme: 5 }, { theme: 'eid-lights' }, { theme: 'eid-lights', package: null }, { theme: 'eid-lights', package: { id: 'eid-lights' } }, { theme: 'a', package: pkg.package }, { theme: 'eid-lights', package: { ...pkg.package, css: 'javascript:1' } }]) {
       resetSiteThemeCache();
       answers(pkg, css);
-      await expect(getSiteTheme()).resolves.toEqual({ id: 'eid-lights', css });
+      await expect(getSiteTheme()).resolves.toMatchObject({ id: 'eid-lights', css });
       answer(partial);
-      await expect(getSiteTheme()).resolves.toEqual({ id: 'eid-lights', css });
+      await expect(getSiteTheme()).resolves.toMatchObject({ id: 'eid-lights', css });
     }
   });
 
-  it('renders a published theme package with its compiled CSS', async () => {
+  it('renders a published theme package with its compiled CSS and its version (channel designs check colours against it)', async () => {
     const spy = answers(pkg, css);
-    await expect(getSiteTheme()).resolves.toEqual({ id: 'eid-lights', css });
+    await expect(getSiteTheme()).resolves.toEqual({ id: 'eid-lights', css, version: '1.0.0' });
     expect(spy.mock.calls[1][0]).toBe(pkg.package.css);
   });
 
@@ -130,17 +130,17 @@ describe('getSiteTheme', () => {
   it('allows valid package CSS with child combinators and allowlisted url() assets', async () => {
     const rich = `${css} html[data-theme='eid-lights'] .sib > h2{background:url('/api/theme-packages/eid-lights/1.0.0/assets/bg.webp');mask-image:url("https://cdn.alummahnow.net/mask.webp")}`;
     answers(pkg, rich);
-    await expect(getSiteTheme()).resolves.toEqual({ id: 'eid-lights', css: rich });
+    await expect(getSiteTheme()).resolves.toMatchObject({ id: 'eid-lights', css: rich });
   });
 
   it('keeps rendering the last theme when a read does not answer, not the default', async () => {
     answers(pkg, css);
-    await expect(getSiteTheme()).resolves.toEqual({ id: 'eid-lights', css });
+    await expect(getSiteTheme()).resolves.toMatchObject({ id: 'eid-lights', css });
     // The setting read times out or fails
     jest.spyOn(global, 'fetch').mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'));
-    await expect(getSiteTheme()).resolves.toEqual({ id: 'eid-lights', css });
+    await expect(getSiteTheme()).resolves.toMatchObject({ id: 'eid-lights', css });
     answer({}, false);
-    await expect(getSiteTheme()).resolves.toEqual({ id: 'eid-lights', css });
+    await expect(getSiteTheme()).resolves.toMatchObject({ id: 'eid-lights', css });
     // A definite answer still wins
     answer({ theme: 'nahas' });
     await expect(getSiteTheme()).resolves.toEqual({ id: 'nahas', css: null });
@@ -170,10 +170,10 @@ describe('getSiteTheme', () => {
 
   it('reads a package version\'s CSS once', async () => {
     answers(pkg, css);
-    await expect(getSiteTheme()).resolves.toEqual({ id: 'eid-lights', css });
+    await expect(getSiteTheme()).resolves.toMatchObject({ id: 'eid-lights', css });
     const spy = answer(pkg);
     spy.mockClear();
-    await expect(getSiteTheme()).resolves.toEqual({ id: 'eid-lights', css });
+    await expect(getSiteTheme()).resolves.toMatchObject({ id: 'eid-lights', css });
     // The setting only
     expect(spy).toHaveBeenCalledTimes(1);
   });
@@ -252,7 +252,7 @@ describe('getSiteTheme', () => {
       await getSiteTheme();
       await settled();
       answer({ theme: 'fawanees' });
-      await expect(getSiteTheme()).resolves.toEqual({ id: 'eid-lights', css });
+      await expect(getSiteTheme()).resolves.toMatchObject({ id: 'eid-lights', css });
       await settled();
       newIsolate();
       await expect(getSiteTheme()).resolves.toEqual(fawanees);

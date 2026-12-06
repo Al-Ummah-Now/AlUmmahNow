@@ -34,7 +34,7 @@ import {
 import { EMBED_REQUEST_HEADER, isEmbedPath, isFeedPath, isOEmbedPath, isShareImagePath, isStudioDownloadPath } from '@/lib/embed/routes';
 import { parseEmbedLang } from '@/lib/embed/params';
 import { NONCE_HEADER } from '@/lib/security/nonce-header';
-import { handleRewritePath, legacyHandlePath } from '@/lib/channel-url';
+import { CHANNEL_ROUTE_HEADER, channelRouteOf, handleRewritePath, legacyHandlePath } from '@/lib/channel-url';
 import { PROFILE_X_ROBOTS, legacyUserProfilePath, userProfileRewritePath } from '@/lib/user-url';
 import { refreshSessionCookie } from '@/lib/auth/middleware-refresh';
 import { presentSessionCookieNames, sessionCookieOptions, writeSessionValue } from '@/lib/auth/session-cookie';
@@ -78,6 +78,10 @@ function nextWithSecurityHeaders(request: NextRequest, isDevelopment: boolean, l
   else requestHeaders.delete(EMBED_REQUEST_HEADER);
   // Forward the locale so the root layout can render <html lang dir> for it
   if (locale) requestHeaders.set(LOCALE_REQUEST_HEADER, locale);
+  // The channel this page renders, so the first HTML is in the channel's design (never from the client)
+  const channelRoute = channelRouteOf((rewriteTo ?? request.nextUrl).pathname);
+  if (channelRoute) requestHeaders.set(CHANNEL_ROUTE_HEADER, channelRoute);
+  else requestHeaders.delete(CHANNEL_ROUTE_HEADER);
 
   const response = rewriteTo
     ? NextResponse.rewrite(rewriteTo, { request: { headers: requestHeaders } })
