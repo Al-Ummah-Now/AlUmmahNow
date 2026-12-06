@@ -141,7 +141,7 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
               </div>
               <div>
                 <label className={label} htmlFor={`${ids}-share`}>{t('captionSettings.dailyShare')}</label>
-                <Select id={`${ids}-share`} className={`${fieldClass} mt-1 w-full sm:w-72`} value={share === null ? 'none' : String(share)} onChange={(e) => setForm((f) => ({ ...f, budgetDailyShare: e.target.value === 'none' ? null : Number(e.target.value) }))} data-testid="caption-daily-share">
+                <Select id={`${ids}-share`} className={`${fieldClass} mt-1 w-full sm:max-w-md`} value={share === null ? 'none' : String(share)} onChange={(e) => setForm((f) => ({ ...f, budgetDailyShare: e.target.value === 'none' ? null : Number(e.target.value) }))} data-testid="caption-daily-share">
                   {[...new Set([...CAPTION_BUDGET_DAILY_SHARES, share])].map((s) => (
                     <option key={String(s)} value={s === null ? 'none' : String(s)}>{shareLabel(s)}</option>
                   ))}
