@@ -4,6 +4,7 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import { ChannelTabContent } from '@/components/ChannelTabs/ChannelTabContent';
 import { loadChannelFirstTab } from '@/lib/channels/first-tab';
 import { channelRedirectTarget } from '@/lib/channel-url';
+import { homeLayoutFor } from '@/lib/channel-design/home-layout';
 
 interface ChannelPageProps {
   params: Promise<{
@@ -38,5 +39,6 @@ export default async function ChannelPage({ params, searchParams }: ChannelPageP
   const canonical = channelRedirectTarget(locale, channel, null, query);
   if (canonical) permanentRedirect(canonical);
 
-  return <ChannelTabContent channelId={id} defaultTab={first.defaultTab} initial={first.initial} />;
+  const homeLayout = await homeLayoutFor(channel, locale);
+  return <ChannelTabContent channelId={id} defaultTab={first.defaultTab} initial={first.initial} homeLayout={homeLayout} />;
 }
