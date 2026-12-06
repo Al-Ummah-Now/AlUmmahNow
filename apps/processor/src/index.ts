@@ -41,6 +41,7 @@ import { purgeExpiredReviewAlerts } from './review-alerts/store';
 import { resolvePushProviders } from './push/provider';
 import { CAPTION_BUDGET_CHECK_PATH, checkCaptionBudget, runCaptionBudgetNotice, type CaptionBudgetNoticeEnv } from './captions/budget-notice';
 import { purgeModelSlots } from './captions/model-pace';
+import { purgeCaptionJobSpendRows } from './captions/budget-order';
 
 interface QueueMessage<T> {
   /** Queue message id (Cloudflare Queues). */
@@ -357,6 +358,25 @@ export async function runCaptionHourly(env: QueueEnvironment, ctx: ExecutionCont
   return runCaptionBudgetNotice(env as unknown as CaptionBudgetNoticeEnv, ctx, logger, now);
 }
 
+/**
+ * Daily: the caption budget's per-job fair-share rows (captions/budget-order.ts) older than 35 days
+ * are deleted, a bounded number a run. A failure goes to the admin Errors page; the next day's run
+ * tries again (the purge is idempotent).
+ */
+export async function runCaptionSpendRetention(env: QueueEnvironment, ctx: ExecutionContextLike | undefined, now = Date.now()) {
+  const logger = loggerFor(env);
+  try {
+    const result = await purgeCaptionJobSpendRows(env.REPORTS_DB, now);
+    if (!result.caughtUp) logger.warn('[Retention] Caption job spend purge hit its run cap; the rest goes tomorrow', { ...result });
+    else if (result.deleted > 0) logger.info('[Retention] Old caption job spend rows deleted', { ...result });
+    return result;
+  } catch (error) {
+    logger.error('[Retention] Caption job spend retention failed', error);
+    reportServerError('processor', env, ctx, error, { route: 'cron:caption-spend-retention', extra: { retriesAt: 'next daily run (03:41 UTC)' } });
+    return null;
+  }
+}
+
 /** AI category suggestions: hourly re-send of stale pending rows; daily re-send of budget-skipped rows + draft purge. */
 export async function runCategorizeSweep(env: QueueEnvironment, budget: boolean, now = Date.now()) {
   const logger = loggerFor(env);
@@ -446,6 +466,7 @@ export default {
     }
     ctx.waitUntil(runScheduled(env));
     ctx.waitUntil(runCategorizeSweep(env, true));
+    ctx.waitUntil(runCaptionSpendRetention(env, ctx as ExecutionContextLike));
     // Quran Foundation Content Sync (AUN-CAPTIONS): the 7-day rule, then a queued sync
     ctx.waitUntil(runQuranDaily(env as unknown as QuranSyncEnv, ctx as ExecutionContextLike, loggerFor(env)).catch((error) => loggerFor(env).error('[Quran] Daily sync not queued', error)));
   },

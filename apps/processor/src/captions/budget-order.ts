@@ -95,3 +95,42 @@ export async function recordCaptionJobSpend(db: D1Database, jobId: string, neuro
     logger.warn('[Captions] Could not count a job step against its fair share', { jobId, error: error instanceof Error ? error.message : String(error) });
   }
 }
+
+/** Days a job's fair-share row is kept: longer than any budget period (a month), so no live count loses a row */
+export const CAPTION_JOB_SPEND_RETENTION_DAYS = 35;
+const PURGE_BATCH = 500;
+const PURGE_MAX_ROUNDS = 20;
+
+/**
+ * Daily (processor cron): deletes the per-job fair-share rows (`captions-job:<jobId>`) older than
+ * CAPTION_JOB_SPEND_RETENTION_DAYS, PURGE_BATCH rows a statement and at most PURGE_MAX_ROUNDS a run,
+ * by the primary key (day first), never the shared `captions` rows or other features. Idempotent:
+ * a backlog left by the cap is taken on the next run. Throws on a failed statement (the cron reports it).
+ */
+export async function purgeCaptionJobSpendRows(
+  db: D1Database,
+  now: number,
+  opts: { batchSize?: number; maxRounds?: number } = {},
+): Promise<{ deleted: number; rounds: number; caughtUp: boolean; before: string }> {
+  const batchSize = opts.batchSize ?? PURGE_BATCH;
+  const maxRounds = opts.maxRounds ?? PURGE_MAX_ROUNDS;
+  const before = day(now - CAPTION_JOB_SPEND_RETENTION_DAYS * DAY_MS);
+  let deleted = 0;
+  let rounds = 0;
+  while (rounds < maxRounds) {
+    rounds++;
+    const result = await db
+      .prepare(
+        `DELETE FROM ai_budget_daily WHERE (day, feature) IN (
+           SELECT day, feature FROM ai_budget_daily WHERE day < ?1 AND feature LIKE '${JOB_FEATURE_PREFIX}%' ORDER BY day, feature LIMIT ?2
+         )`,
+      )
+      .bind(before, batchSize)
+      .run();
+    if (result.success === false) throw new Error(result.error ?? 'caption job spend purge failed');
+    const n = Number((result.meta as { changes?: number } | undefined)?.changes ?? 0);
+    deleted += n;
+    if (n < batchSize) return { deleted, rounds, caughtUp: true, before };
+  }
+  return { deleted, rounds, caughtUp: false, before };
+}

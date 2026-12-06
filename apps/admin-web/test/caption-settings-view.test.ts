@@ -78,6 +78,16 @@ describe('Captions & translation page', () => {
     assert.doesNotMatch(await render(view({ failedJobs: { total: 0 } })), /caption-budget-failed/);
   });
 
+  it('the daily limit choices are short enough for the closed control at 390 px (never cut off)', async () => {
+    for (const [locale, html] of [['en', await render(view())], ['ar', await render(view(), 'ar')]] as const) {
+      // The admin Select: a button with each label stacked (truncated when too wide) and a listbox of the same labels
+      const labels = [...new JSDOM(html).window.document.querySelectorAll('[data-testid="caption-daily-share-list"] [role="option"]')].map((o) => o.textContent ?? '');
+      assert.ok(labels.length >= 4, locale);
+      // About 300 px of text fits beside the chevron at 390 px: at most 26 characters at the field's size
+      for (const label of labels) assert.ok(label.length <= 26, `${locale}: "${label}" is ${label.length} characters`);
+    }
+  });
+
   it('in Arabic: the default with its value, Arabic digits, and no «فيديو»', async () => {
     const html = await render(view(), 'ar');
     assert.match(text(html, 'source-monthlyBudgetUsd')!, /^افتراضي \(.+\)، لم يُحدَّد$/);

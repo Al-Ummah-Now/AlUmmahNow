@@ -13,8 +13,12 @@ import {
   captionJobBudgetFeature,
   captionTurnWaitSeconds,
   hasCaptionBudgetTurn,
+  CAPTION_JOB_SPEND_RETENTION_DAYS,
+  purgeCaptionJobSpendRows,
   recordCaptionJobSpend,
 } from '../captions/budget-order';
+import { runCaptionSpendRetention } from '../index';
+import type { QueueEnvironment } from '../types';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
 
 const logger = createLogger('processor-test', { logLevel: 'error' });
@@ -105,3 +109,61 @@ describe('caption budget order', () => {
     expect(CAPTION_TURN_WAIT_SECONDS).toBe(600);
   });
 });
+
+describe('caption job spend retention (daily cron)', () => {
+  const rows = (db: ReturnType<typeof createSqliteD1>) => db.raw.prepare('SELECT day, feature FROM ai_budget_daily ORDER BY day, feature').all() as Array<{ day: string; feature: string }>;
+  function seed(db: ReturnType<typeof createSqliteD1>) {
+    const put = db.raw.prepare('INSERT INTO ai_budget_daily (day, feature, reserved) VALUES (?, ?, 1)');
+    for (let i = 0; i < 5; i++) put.run('2026-10-01', captionJobBudgetFeature(`old${i}`));
+    put.run('2026-10-31', captionJobBudgetFeature('edge')); // 36 days before NOW: deleted
+    put.run('2026-11-01', captionJobBudgetFeature('kept')); // 35 days before NOW: kept
+    put.run('2026-10-01', 'captions'); // the shared cap's row: never touched here
+    put.run('2026-10-01', 'moderation');
+  }
+
+  it('deletes job rows older than 35 days in bounded rounds, never the shared rows, and is idempotent', async () => {
+    const db = createSqliteD1(REPORTS_MIGRATIONS_DIR);
+    seed(db);
+    expect(CAPTION_JOB_SPEND_RETENTION_DAYS).toBe(35);
+    const capped = await purgeCaptionJobSpendRows(db, NOW, { batchSize: 2, maxRounds: 2 });
+    expect(capped).toEqual({ deleted: 4, rounds: 2, caughtUp: false, before: '2026-11-01' });
+    const rest = await purgeCaptionJobSpendRows(db, NOW, { batchSize: 2, maxRounds: 2 });
+    expect(rest).toMatchObject({ deleted: 2, caughtUp: true });
+    expect(rows(db)).toEqual([
+      { day: '2026-10-01', feature: 'captions' },
+      { day: '2026-10-01', feature: 'moderation' },
+      { day: '2026-11-01', feature: captionJobBudgetFeature('kept') },
+    ]);
+    // Again: nothing left to do
+    expect(await purgeCaptionJobSpendRows(db, NOW)).toEqual({ deleted: 0, rounds: 1, caughtUp: true, before: '2026-11-01' });
+  });
+
+  it('the cron runs it, and a failure goes to the admin Errors page (retried by the next daily run)', async () => {
+    const db = createSqliteD1(REPORTS_MIGRATIONS_DIR);
+    seed(db);
+    const env = { REPORTS_DB: db } as unknown as QueueEnvironment;
+    expect(await runCaptionSpendRetention(env, undefined, NOW)).toMatchObject({ deleted: 6, caughtUp: true });
+
+    const posted: Array<{ url: string; body: string }> = [];
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      posted.push({ url: String(url), body: String(init?.body) });
+      return new Response('{}');
+    });
+    try {
+      const work: Promise<unknown>[] = [];
+      const broken = {
+        REPORTS_DB: { prepare: () => ({ bind: () => ({ run: async () => { throw new Error('D1 unavailable'); } }) }) },
+        ERRORS_INGEST_URL: 'https://admin.example/internal/errors',
+        INTERNAL_API_KEY: 'k',
+      } as unknown as QueueEnvironment;
+      expect(await runCaptionSpendRetention(broken, { waitUntil: (p) => void work.push(p) }, NOW)).toBeNull();
+      await Promise.all(work);
+      expect(posted).toHaveLength(1);
+      expect(posted[0]!.url).toBe('https://admin.example/internal/errors');
+      expect(JSON.parse(posted[0]!.body).events[0]).toMatchObject({ app: 'processor', route: 'caption-spend-retention', message: 'D1 unavailable' });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});
+
