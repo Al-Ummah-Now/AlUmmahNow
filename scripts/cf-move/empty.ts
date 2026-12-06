@@ -48,7 +48,9 @@ export const EMPTY_BUCKETS: Record<EmptyEnv, readonly string[]> = {
 const SEARCH_TABLES = ['content_ownership', 'channel_access', 'creator_tier_assignments',
   // The search index of the emptied content, so search shows no ghosts. The FTS shadow tables follow their table.
   'search_videos', 'search_videos_fts', 'search_channels', 'search_channels_fts', 'search_playlists', 'search_playlists_fts',
-  'search_posts', 'search_posts_fts', 'search_transcripts', 'search_transcripts_fts', 'search_tombstones', 'index_repairs'];
+  'search_posts', 'search_posts_fts', 'search_transcripts', 'search_transcripts_fts', 'search_tombstones', 'index_repairs',
+  // Comments, live streams and media records of the old users' videos (empty on stage, a few rows on QA)
+  'channel_comments', 'channel_comment_sigs', 'live_stream_metadata', 'media_jobs', 'media_originals', 'media_provider_refs'];
 /**
  * search_meta keeps its other rows (admin counts, ranking salts, privacy passes, cleanup runs). The reconcile pass
  * cursor (`sweep:<entity>`, lib/search/backfill.ts) and drift flag (`search:drift:<entity>`) describe the old
@@ -57,7 +59,7 @@ const SEARCH_TABLES = ['content_ownership', 'channel_access', 'creator_tier_assi
  */
 const SEARCH_META_RESET = ['sweep:', 'search:drift:'];
 const NOTIFICATION_TABLES = ['channel_subscriptions', 'channel_subscribers', 'channel_subscriber_counts',
-  'channel_subscription_imports', 'channel_subscription_import_state', 'analytics_daily', 'analytics_dedupe'];
+  'channel_subscription_imports', 'channel_subscription_import_state', 'analytics_daily', 'analytics_dedupe', 'notifications', 'liked_videos'];
 export const EMPTY_D1: Record<EmptyEnv, readonly {name: string; tables: readonly string[]; metaReset?: readonly string[]}[]> = {
   stage: [{name: 'al-ummah-now-search-stage', tables: SEARCH_TABLES, metaReset: SEARCH_META_RESET}, {name: 'al-ummah-now-notifications-stage', tables: NOTIFICATION_TABLES}],
   qa: [{name: 'al-ummah-now-search-qa', tables: SEARCH_TABLES, metaReset: SEARCH_META_RESET}, {name: 'al-ummah-now-notifications-qa', tables: NOTIFICATION_TABLES}],
