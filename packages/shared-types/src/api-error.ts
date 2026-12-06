@@ -185,6 +185,12 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   support_wrong_status: { action: 'retry', en: 'This changed while you were looking at it. Reload and try again.', ar: 'تغيّر هذا أثناء اطلاعك عليه. أعد التحميل وحاول مرة أخرى.' },
   support_exists: { action: 'none', en: 'A payout batch for this period already exists.', ar: 'توجد دفعة تحويلات لهذه الفترة بالفعل.' },
   support_not_built: { action: 'none', en: 'This option isn’t available yet.', ar: 'هذا الخيار غير متاح بعد.' },
+  // Channel design (wiki AUN-CHANNEL-DESIGN §9)
+  channel_design_forbidden: { action: 'none', en: 'Only the channel’s owner and admins can change its design.', ar: 'لا يغيّر تصميم القناة إلا مالكها ومشرفوها.' },
+  channel_design_not_in_tier: { action: 'none', en: 'Channel design isn’t included in this channel’s plan.', ar: 'تصميم القناة غير مشمول في خطة هذه القناة.' },
+  channel_design_conflict: { action: 'retry', en: 'The design changed somewhere else. Reload and try again.', ar: 'تغيّر التصميم في مكان آخر. أعد التحميل وحاول مرة أخرى.' },
+  invalid_channel_design: { action: 'none', en: 'Something in this design isn’t right. Check it and try again.', ar: 'في هذا التصميم ما لا يصح. راجعه وحاول مرة أخرى.' },
+  channel_design_version_not_found: { action: 'none', en: 'This version of the design isn’t available.', ar: 'هذا الإصدار من التصميم غير متاح.' },
   // Social import sources (wiki TOOLS-ADMIN TA-9, super admins)
   invalid_address: { action: 'none', en: 'We can’t import from this address. Check it and try again.', ar: 'لا يمكن الاستيراد من هذا العنوان. راجعه وحاول مرة أخرى.' },
   not_connected: { action: 'none', en: 'The channel’s owner hasn’t connected this account.', ar: 'لم يربط صاحب القناة هذا الحساب.' },
