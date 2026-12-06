@@ -202,16 +202,29 @@ function summary(video: LoopVideo) {
 	};
 }
 
-/** Bunny's copy state on a new-style record (media.providers.bunny), from the sync's phase. */
-function syncBunnyRefStatus(video: { media?: VideoMediaProviders }, plan: SyncPlan, now: Date): boolean {
+/**
+ * Bunny's copy state on a new-style record (media.providers.bunny), from the sync's phase, and
+ * how many thumbnail frames Bunny made once it is ready (the Studio picker offers only those:
+ * a 20 s short has 2, and asking for thumbnail_3..5 showed 404 frames).
+ */
+export function syncBunnyRefStatus(video: { media?: VideoMediaProviders }, plan: SyncPlan, now: Date, bunny?: BunnyVideoState | null): boolean {
 	const ref = video.media?.providers.bunny;
 	if (!ref) return false;
 	const status = plan.phase === 'ready' || plan.phase === 'playable' ? 'ready' : plan.phase === 'failed' || plan.phase === 'missing' || (plan.outcome === 'failed' || plan.outcome === 'needs_reupload') ? 'failed' : plan.phase === 'encoding' ? 'processing' : 'pending';
-	if (ref.status === status) return false;
-	ref.status = status;
-	if (status === 'ready') ref.readyAt ??= now.toISOString();
-	if (status === 'failed' && plan.reason) ref.error = plan.reason.slice(0, 300);
-	return true;
+	let changed = false;
+	if (ref.status !== status) {
+		ref.status = status;
+		if (status === 'ready') ref.readyAt ??= now.toISOString();
+		if (status === 'failed' && plan.reason) ref.error = plan.reason.slice(0, 300);
+		changed = true;
+	}
+	const count = bunny?.thumbnailCount;
+	// Only a finished encode's count is final (Bunny adds frames while it encodes)
+	if (plan.phase === 'ready' && typeof count === 'number' && Number.isInteger(count) && count >= 0 && ref.thumbnailCount !== count) {
+		ref.thumbnailCount = count;
+		changed = true;
+	}
+	return changed;
 }
 
 /**
@@ -265,7 +278,7 @@ export async function syncVideoFromBunny(
 		if (bunnyCopyRefused(fresh)) return false;
 		const freshPlan = planSync(fresh, bunny, syncOpts);
 		transition = freshPlan.terminalTransition;
-		const statusChanged = syncBunnyRefStatus(fresh as never, freshPlan, now);
+		const statusChanged = syncBunnyRefStatus(fresh as never, freshPlan, now, bunny);
 		if (!applyPlan(fresh, freshPlan) && !statusChanged) return false;
 		fresh.dateModified = now.toISOString();
 		return true;

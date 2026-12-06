@@ -26,14 +26,33 @@ export async function selectedThumbnailChoice(video: ProviderVideo): Promise<num
 
 type Env = BunnyLibrariesEnv & Pick<MediaEnv, 'MEDIA_PUBLIC_HOST' | 'MEDIA_SIGN_KEY'>;
 
+/**
+ * How many Bunny frames (thumbnail_1..N.jpg) the picker may offer: Bunny's own thumbnailCount when
+ * a sync stored it (never more than THUMBNAIL_CHOICE_COUNT), else null (a record synced before the
+ * count was kept): the caller then offers R2's choices, or only thumbnail_1, which every ready
+ * Bunny video has. Never a frame Bunny may not have made (a 20 s short has 2).
+ */
+export function bunnyChoiceCount(video: ProviderVideo): number | null {
+	const count = storedRef(video, 'bunny')?.thumbnailCount;
+	return typeof count === 'number' && Number.isInteger(count) && count >= 0 ? Math.min(THUMBNAIL_CHOICE_COUNT, count) : null;
+}
+
 /** Available after the video read's visibility check. Never issue folder tokens for stills. */
 export async function thumbnailChoicesFor(env: Env, video: ProviderVideo, nowSeconds?: number): Promise<string[]> {
+	const r2Choices = () => r2ThumbnailChoices(env, video, nowSeconds);
 	const bunny = bunnyProvider.record(video);
 	if (bunny?.status === 'ready') {
 		const library = await bunnyLibraryForVideo(env, { ...video, bunnyLibraryId: storedRef(video, 'bunny')?.libraryId ?? video.bunnyLibraryId });
-		if (library.host) {
+		let count = bunnyChoiceCount(video);
+		if (count === null) {
+			// Count unknown: R2's own choices are files we know exist; else the one frame Bunny always makes
+			const fromR2 = await r2Choices();
+			if (fromR2.length) return fromR2;
+			count = 1;
+		}
+		if (library.host && count > 0) {
 			const expires = tokenExpiry(nowSeconds);
-			return Promise.all(Array.from({ length: THUMBNAIL_CHOICE_COUNT }, async (_, i) => {
+			return Promise.all(Array.from({ length: count }, async (_, i) => {
 				const path = `/${bunny.ref}/thumbnail_${i + 1}.jpg`;
 				const url = `https://${library.host}${path}`;
 				if (env.BUNNY_SIGN_URLS !== 'true' || !library.tokenKey) return url;
@@ -41,7 +60,10 @@ export async function thumbnailChoicesFor(env: Env, video: ProviderVideo, nowSec
 			}));
 		}
 	}
+	return r2Choices();
+}
 
+async function r2ThumbnailChoices(env: Env, video: ProviderVideo, nowSeconds?: number): Promise<string[]> {
 	const rendition = shownR2(video);
 	const host = env.MEDIA_PUBLIC_HOST;
 	const files = rendition?.result?.thumbnailChoices?.filter((file) => THUMBNAIL_CHOICE_FILE.test(file));
