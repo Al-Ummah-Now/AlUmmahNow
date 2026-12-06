@@ -17,6 +17,7 @@ import { AuthenticatedRoute, OptionalAuthRoute, type AppContext } from '../../ba
 import { Str } from '../../lib/chanfana-params';
 import { ResponseError } from '../../lib/types';
 import { logger } from '../../lib/logger';
+import { apiError } from '../../lib/api-error';
 import { getJob } from '../../lib/admin/jobs';
 import {
 	CHANNEL_DESIGN_JOB, ChannelDesignAccessError, channelEntitled, enqueuePublish, jobView, publicDesign, readChannel, readDraft, readVersion,
@@ -37,8 +38,8 @@ const errors = {
 type DesignChannel = Channel & { design?: PublishedChannelDesign | null };
 
 function fail(c: AppContext, error: unknown) {
-	if (error instanceof ChannelDesignAccessError) return c.json({ success: false, error: error.code }, error.status, NO_STORE);
-	if (error instanceof ChannelDesignError) return c.json({ success: false, error: 'invalid_channel_design', field: error.field, detail: error.detail ?? null }, 400, NO_STORE);
+	if (error instanceof ChannelDesignAccessError) return apiError(c, error.status, error.code, { error: error.code }, NO_STORE);
+	if (error instanceof ChannelDesignError) return apiError(c, 400, 'invalid_channel_design', { error: 'invalid_channel_design', field: error.field, detail: error.detail ?? null }, NO_STORE);
 	throw error;
 }
 
@@ -60,7 +61,7 @@ export class ChannelDesignFetch extends OptionalAuthRoute {
 		const found = await readChannel(c.env as never, p.id);
 		const channel = found?.channel as DesignChannel | undefined;
 		if (!channel || channel.isHidden || (channel.isPrivate && channel.userId !== this.getUserId(c))) {
-			return c.json({ success: false, error: 'Channel not found' }, 404);
+			return apiError(c, 404, 'channel_not_found', { error: 'Channel not found' });
 		}
 		const out = await publicDesign(c.env as never, channel);
 		// Short: a publish or a tier change shows within a minute
@@ -171,7 +172,7 @@ export class ChannelDesignRestore extends AuthenticatedRoute {
 			const { channel } = await requireDesigner(env, p.id, userId);
 			await requireEntitled(env, channel);
 			const past = await readVersion(env, channel.id, body.version);
-			if (!past) return c.json({ success: false, error: 'channel_design_version_not_found' }, 404, NO_STORE);
+			if (!past) return apiError(c, 404, 'channel_design_version_not_found', { error: 'channel_design_version_not_found' }, NO_STORE);
 			const job = await enqueuePublish(env, channel.id, userId, toInput(past), body.idempotencyKey);
 			return c.json({ success: true, result: { job: jobView(job) } }, 202, NO_STORE);
 		} catch (error) {
@@ -194,7 +195,7 @@ export class ChannelDesignJobFetch extends AuthenticatedRoute {
 			const env = c.env as unknown as DesignEnv;
 			await requireDesigner(env, p.id, this.getUserId(c));
 			const job = await getJob(env, p.jobId);
-			if (!job || job.kind !== CHANNEL_DESIGN_JOB || job.targetId !== p.id) return c.json({ success: false, error: 'Job not found' }, 404, NO_STORE);
+			if (!job || job.kind !== CHANNEL_DESIGN_JOB || job.targetId !== p.id) return apiError(c, 404, 'job_not_found', { error: 'Job not found' }, NO_STORE);
 			return c.json({ success: true, result: { job: jobView(job) } }, 200, NO_STORE);
 		} catch (error) {
 			return fail(c, error);
