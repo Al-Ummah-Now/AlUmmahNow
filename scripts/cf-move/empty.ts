@@ -237,7 +237,7 @@ async function resetMeta(target: Cloudflare, id: string, prefixes: string[]) {
  * statuses, system actors and times only; a user id shows as "a user".
  */
 async function adminActivity(target: Cloudflare, id: string, out: (line: string) => void) {
-  const actor = (column: string) => `CASE WHEN ${column} LIKE 'system%' OR ${column} LIKE 'webhook:%' OR ${column} LIKE 'cron%' OR ${column} LIKE 'scheduler%' THEN ${column} ELSE 'a user' END`;
+  const actor = (column: string) => `CASE WHEN ${column} LIKE 'system%' OR ${column} LIKE 'webhook:%' OR ${column} LIKE 'cron%' OR ${column} LIKE 'scheduler%' OR ${column} = 'e2e-run-sweep' THEN ${column} ELSE 'a user' END`;
   const jobs = await d1Read(target, id, `SELECT kind, target_kind, status, ${actor('actor_id')} AS actor, COUNT(*) AS n, MIN(created_at) AS first, MAX(created_at) AS last
     FROM admin_jobs GROUP BY 1, 2, 3, 4 ORDER BY n DESC LIMIT 40`);
   out('');
@@ -254,6 +254,27 @@ async function adminActivity(target: Cloudflare, id: string, out: (line: string)
   out('| Kind | Deleted by | State | Rows | First | Last |');
   out('| --- | --- | --- | --- | --- | --- |');
   for (const row of deletions) out(`| ${row.kind} | ${row.actor} | ${row.state} | ${row.n} | ${row.first} | ${row.last} |`);
+  const errors = await d1Read(target, id, `SELECT kind, status, last_error AS error, COUNT(*) AS n, MAX(updated_at) AS last FROM admin_jobs
+    WHERE status NOT IN ('succeeded', 'queued', 'running') GROUP BY 1, 2, 3 ORDER BY n DESC LIMIT 40`);
+  out('');
+  out('Admin jobs not succeeded, by error (read-only; ids masked):');
+  out('');
+  out('| Kind | Status | Error | Jobs | Last |');
+  out('| --- | --- | --- | --- | --- |');
+  for (const row of errors) out(`| ${row.kind} | ${row.status} | ${maskError(row.error)} | ${row.n} | ${row.last} |`);
+}
+
+/** A job error for a public log: ids, hex, emails and long numbers masked, one line, at most 160 characters. */
+export function maskError(error: unknown) {
+  if (error === null || error === undefined || error === '') return '-';
+  return String(error)
+    .replace(/[\w.+-]+@[\w.-]+/g, '<email>')
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<id>')
+    .replace(/\b[0-9a-f]{16,}\b/gi, '<id>')
+    .replace(/\b[A-Za-z0-9_-]{20,}\b/g, '<id>')
+    .replace(/\d{6,}/g, '<n>')
+    .replace(/[|\r\n]+/g, ' ')
+    .slice(0, 160);
 }
 
 /** Read-only: the env's KV namespaces (by title) and Durable Object namespaces, with what they hold. */

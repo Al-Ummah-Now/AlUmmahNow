@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Cloudflare } from './cloudflare.ts';
-import { checkTargetAccount, dataTables, EMPTY_BUCKETS, EMPTY_D1, emptyBucket, emptyEnv, emptyPlan, KV_CLASSES } from './empty.ts';
+import { checkTargetAccount, dataTables, EMPTY_BUCKETS, EMPTY_D1, emptyBucket, emptyEnv, emptyPlan, KV_CLASSES, maskError } from './empty.ts';
 import type { S3, S3Object } from './s3.ts';
 
 const TARGET = 'b'.repeat(32);
@@ -75,6 +75,7 @@ function fakeTarget(buckets: string[], tables: Record<string, number>, writes: s
         return ok([{success: true, results: [{kind: 'user.erase', target_kind: 'user', status: 'succeeded', actor: 'system', n: 840, first: 't1', last: 't2'}]}]);
       }
       if (sql.startsWith('SELECT kind, CASE')) return ok([{success: true, results: [{kind: 'channel', actor: 'system', state: 'pending', n: 300, first: 't1', last: 't2'}]}]);
+      if (sql.startsWith('SELECT kind, status, last_error')) return ok([{success: true, results: [{kind: 'user.erase-media', status: 'failed', error: 'Bunny 404 for 3f2a9c1e-1b2c-4d5e-8f90-123456789abc', n: 42, last: 't3'}]}]);
       const count = sql.match(/^SELECT COUNT\(\*\) AS n FROM "(.+)"$/);
       if (count) return ok([{success: true, results: [{n: rows[count[1]]}]}]);
       const remove = sql.match(/^DELETE FROM "(.+)"$/);
@@ -178,8 +179,17 @@ test('a dry run counts and deletes nothing; a confirmed run empties the allowlis
   assert.match(summary, /\| D1 al-ummah-now-search-stage \| 7 rows: content_ownership 7; search_meta index state sweep:video, search:drift:channel; keeps creator_tiers 3, search_meta 3 \| those rows deleted, index state reset \|/);
   assert.match(summary, /\| user\.erase \| user \| succeeded \| system \| 840 \| t1 \| t2 \|/);
   assert.match(summary, /\| channel \| system \| pending \| 300 \|/);
+  assert.match(summary, /\| user\.erase-media \| failed \| Bunny 404 for <id> \| 42 \| t3 \|/);
   assert.match(summary, /\| KV al-ummah-now-stage-auth-storage \| 1 keys \| Auth-owned \(OpenAuth storage\): keep \|/);
   assert.match(summary, /\| KV al-ummah-now-stage-new-thing \| 1 keys \| unclassified: not emptied \|/);
 
   await assert.rejects(emptyEnv(fakeTarget(names, {}, []), fakeS3(buckets()), 'prod', true, {root, log: () => {}, summary: () => {}}), /stage or qa only/);
+});
+
+test('a job error in the public summary masks ids, emails and long numbers', () => {
+  assert.equal(maskError(null), '-');
+  assert.equal(maskError('R2 delete failed for videos/3f2a9c1e-1b2c-4d5e-8f90-123456789abc/master.m3u8 | retry'),
+    'R2 delete failed for videos/<id>/master.m3u8 retry');
+  assert.equal(maskError('Bunny 404 for library 1234567 owner e2e+run-1-a@e2e.alummahnow.net'), 'Bunny 404 for library <n> owner <email>');
+  assert.equal(maskError('x'.repeat(400)).length <= 160, true);
 });
