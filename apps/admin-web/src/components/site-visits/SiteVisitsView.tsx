@@ -37,7 +37,7 @@ const STALE_MS = 60_000;
 function Bar({ share }: { share: number }) {
   return (
     <span className="block h-2 w-full overflow-hidden rounded bg-border" aria-hidden="true">
-      <span className="block h-full rounded bg-accent" style={{ width: `${(share * 100).toFixed(1)}%` }} />
+      <span className="block h-full rounded bg-chart-1" style={{ width: `${(share * 100).toFixed(1)}%` }} />
     </span>
   );
 }

@@ -1,0 +1,54 @@
+/*
+ * Al Ummah Now categorical chart palette: nine high-chroma, hue-consistent series colours
+ * (seven spend parts plus production and stage environments; QA shares Cloudflare's orange,
+ * and two-series charts pair --fanous-chart-1 [cerulean] with --fanous-chart-2 [orange]).
+ *
+ * Design invariants (enforced by apps/admin-web/test/chart-palette-contrast.test.ts):
+ * - >= 3:1 WCAG 2.1 contrast against every built-in theme's card surface, raised surface, and
+ *   tile background, in both light and dark modes.
+ * - Distinct in normal vision as well as deuteranopia and protanopia (CIEDE2000).
+ * - Never neutral greys or white (OKLCH chroma >= 0.09 for every series).
+ * - Each series holds one OKLCH hue across every theme and mode, varying only lightness.
+ */
+
+:root {
+  /* Light mode (all built-in themes: fawanees, lantern, zujaj, nahas) */
+  --fanous-chart-cloudflare: #8f4200; /* H≈51°  burnt tangerine  */
+  --fanous-chart-bunny: #ad2b7f;      /* H≈346° berry magenta    */
+  --fanous-chart-containers: #007e9e; /* H≈224° cerulean blue    */
+  --fanous-chart-ai: #7c001c;         /* H≈20°  deep crimson     */
+  --fanous-chart-resend: #0721a8;     /* H≈265° royal cobalt     */
+  --fanous-chart-plan: #8d7600;       /* H≈95°  warm ochre gold  */
+  --fanous-chart-fixed: #007250;      /* H≈164° deep emerald     */
+  --fanous-chart-production: #2b5e00; /* H≈136° forest green     */
+  --fanous-chart-stage: #7536b0;      /* H≈304° deep amethyst    */
+
+  --fanous-chart-1: var(--fanous-chart-containers);
+  --fanous-chart-2: var(--fanous-chart-cloudflare);
+}
+
+html.dark {
+  /* Dark mode (fawanees, lantern, nahas, and custom dark themes) */
+  --fanous-chart-cloudflare: #ff7e17; /* H≈51°  tangerine orange */
+  --fanous-chart-bunny: #ff90cf;      /* H≈346° orchid rose      */
+  --fanous-chart-containers: #60d5fd; /* H≈224° sky cerulean     */
+  --fanous-chart-ai: #ff626b;         /* H≈20°  coral crimson    */
+  --fanous-chart-resend: #6593fe;     /* H≈265° royal periwinkle */
+  --fanous-chart-plan: #ffdc4f;       /* H≈95°  warm gold        */
+  --fanous-chart-fixed: #77e8b8;      /* H≈164° seafoam emerald  */
+  --fanous-chart-production: #79d245; /* H≈136° leaf green       */
+  --fanous-chart-stage: #c697ff;      /* H≈304° bright amethyst  */
+}
+
+/* Zujaj dark has lighter teal card surfaces (#0c5560 / #106270): lift lightness, keep exact hues. */
+html[data-theme='zujaj'].dark {
+  --fanous-chart-cloudflare: #ff9552; /* H≈51°  */
+  --fanous-chart-bunny: #ffa8d7;      /* H≈346° */
+  --fanous-chart-containers: #89dfff; /* H≈224° */
+  --fanous-chart-ai: #ff898b;         /* H≈20°  */
+  --fanous-chart-resend: #86acff;     /* H≈265° */
+  --fanous-chart-plan: #ffe88f;       /* H≈95°  */
+  --fanous-chart-fixed: #95f5cb;      /* H≈164° */
+  --fanous-chart-production: #8edd64; /* H≈136° */
+  --fanous-chart-stage: #d1aeff;      /* H≈304° */
+}

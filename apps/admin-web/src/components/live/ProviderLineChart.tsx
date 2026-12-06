@@ -10,9 +10,9 @@
 import { labelIndices, niceScale, metaSeparator } from '@al-ummah/shared-types';
 import type { ChartSeries } from '@/lib/live-streaming';
 
-const STYLE: Record<ChartSeries['provider'], { stroke: string; dash?: string; dot: string }> = {
-  bunny: { stroke: 'stroke-accent', dot: 'fill-accent' },
-  selfhosted: { stroke: 'stroke-info-fg', dash: '6 4', dot: 'fill-info-fg' },
+const STYLE: Record<ChartSeries['provider'], { stroke: string; dash?: string; dot: string; bg: string }> = {
+  bunny: { stroke: 'stroke-chart-1', dot: 'fill-chart-1', bg: 'bg-chart-1' },
+  selfhosted: { stroke: 'stroke-chart-2', dash: '6 4', dot: 'fill-chart-2', bg: 'bg-chart-2' },
 };
 
 export interface ProviderLineChartProps {
@@ -95,7 +95,7 @@ export function ProviderLineChart({ days, series, label, format, dayLabel, provi
                   v === null ? null : (
                     <span
                       key={`${s.provider}-${days[i]}`}
-                      className={`absolute h-2 w-2 -translate-y-1/2 rounded-full rtl:translate-x-1/2 ltr:-translate-x-1/2 ${s.provider === 'bunny' ? 'bg-accent' : 'bg-info-fg'}`}
+                      className={`absolute h-2 w-2 -translate-y-1/2 rounded-full rtl:translate-x-1/2 ltr:-translate-x-1/2 ${STYLE[s.provider].bg}`}
                       style={{ insetInlineStart: `${x(i)}%`, top: `${y(v)}%` }}
                       title={`${providerLabel(s.provider)}${metaSeparator(rtl ? 'ar' : 'en')}${dayLabel(days[i])}: ${format(v)}`}
                       data-testid={`${testId}-point`}
