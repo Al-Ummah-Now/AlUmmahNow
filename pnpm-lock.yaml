@@ -549,6 +549,9 @@ importers:
       '@al-ummah/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@al-ummah/theme-packages':
+        specifier: workspace:*
+        version: link:../../packages/theme-packages
       '@dnd-kit/core':
         specifier: ^6.3.1
         version: 6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

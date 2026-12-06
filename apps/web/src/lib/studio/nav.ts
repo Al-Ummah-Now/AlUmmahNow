@@ -86,6 +86,8 @@ export const STUDIO_NAV: readonly StudioNavItem[] = [
     tabs: [
       { id: 'profile', requires: ['channel.edit'] },
       { id: 'layout', requires: ['channel.edit'] },
+      // Channel design (wiki AUN-CHANNEL-DESIGN §9): owner and channel admins; without the tier it shows the upgrade state
+      { id: 'design', requires: ['channel.design'] },
     ],
   },
   // Social auto-post, feeds and webhooks for scheduler tools (wiki AUN-SOCIAL): owner and channel admins

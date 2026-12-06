@@ -2,12 +2,14 @@
 import { SOCIAL_STUDIO_AR, SOCIAL_STUDIO_EN } from './i18n-social';
 import type { VideoFailureReason } from './video-failure';
 import { YT_IMPORT_AR, YT_IMPORT_EN } from './i18n-youtube-import';
+import { DESIGN_STUDIO_AR, DESIGN_STUDIO_EN, type DesignStudioTranslations } from './i18n-channel-design';
 
 /** The Studio duration filter's bounds in minutes (api-videos search: under 4, 4–20, over 20). */
 export const DURATION_FILTER_MINUTES = { medium: 4, long: 20 } as const;
 
 export const STUDIO_EN = {
   social: SOCIAL_STUDIO_EN,
+  design: DESIGN_STUDIO_EN as DesignStudioTranslations,
   title: 'Studio',
   navLabel: 'Studio',
   openMenu: 'Open Studio menu',
@@ -35,6 +37,7 @@ export const STUDIO_EN = {
     posts: 'Posts',
     profile: 'Profile',
     layout: 'Layout',
+    design: 'Design',
     general: 'General',
     permissions: 'Permissions',
     brand: 'Brand kit',
@@ -928,6 +931,7 @@ export type StudioTranslations = typeof STUDIO_EN;
 
 export const STUDIO_AR: StudioTranslations = {
   social: SOCIAL_STUDIO_AR,
+  design: DESIGN_STUDIO_AR,
   title: 'الاستوديو',
   navLabel: 'الاستوديو',
   openMenu: 'فتح قائمة الاستوديو',
@@ -958,6 +962,7 @@ export const STUDIO_AR: StudioTranslations = {
     posts: 'المنشورات',
     profile: 'الملف الشخصي',
     layout: 'التخطيط',
+    design: 'التصميم',
     general: 'عام',
     permissions: 'الأذونات',
     brand: 'هوية العلامة',

@@ -193,6 +193,7 @@ export * from './channel-design';
 // Admin-editable system emails (Settings › Emails): fields, placeholders, versions
 export * from './email-templates';
 export * from './i18n-youtube-import';
+export * from './i18n-channel-design';
 export * from './feature-registry';
 export * from './api-error';
 export * from './agent-copy';
