@@ -13,6 +13,13 @@ export const INSTANCE_GIB: Record<string, number> = { lite: 0.25, basic: 1, 'sta
 
 const GIB = 1024 ** 3;
 
+/** Cloudflare keeps these datasets 4 weeks and 4 days: start at last month's 1st, or 31 days back when that is older. */
+export const analyticsSince = (now: Date) => {
+  const lastMonth = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1);
+  const kept = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 31 * 86_400_000;
+  return new Date(Math.max(lastMonth, kept));
+};
+
 export const isOurs = (name: string) => /^(al-?ummah|alummah)/i.test(name);
 export const envOf = (name: string) => /(-|_)qa($|-|_)/i.test(name) ? 'qa' : /(-|_)(stage|staging)($|-|_)/i.test(name) ? 'stage'
   : /(^|-)(pr-?\d+|preview|dev|local)($|-)/i.test(name) ? 'preview' : 'production';
@@ -121,7 +128,7 @@ export async function containerReport(account: Cloudflare, label: string, log: (
   }
 
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const since = analyticsSince(now);
   let mtd = 0;
   try {
     const days = buckets(await usage(account, DAILY, [...names.keys()], since, now, 1), names, (r) => r.dimensions.date);
@@ -183,7 +190,7 @@ type AiRow = { dimensions: { date: string; modelId: string }; sum: { totalNeuron
 /** One account's Workers AI per day and model. Returns the month's billed total (after each day's allowance). */
 export async function aiReport(account: Cloudflare, label: string, log: (line: string) => void, now = new Date()): Promise<number> {
   const reason = (error: unknown) => (error instanceof Error ? error.message : 'unknown failure').replaceAll(account.id, '<account>');
-  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const since = analyticsSince(now);
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
   log('');
   log(`# Workers AI on the ${label} account (Cloudflare's count, every project on the account)`);
