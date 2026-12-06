@@ -217,10 +217,10 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
   const derivedTheme: ChannelDesignThemeOption | null = useMemo(() => {
     if (!draft) return null;
     if (draft.themeRef) return themes.find((o) => o.ref === draft.themeRef) ?? null;
-    // The site's theme: the published design records it; otherwise the default built-in stands in
-    const site = view?.published?.themeRef === null ? view.published.derivedFor : null;
-    return themes.find((o) => o.ref === site) ?? themes.find((o) => o.builtIn) ?? null;
-  }, [draft, themes, view?.published]);
+    // The site's theme: what Studio itself is shown in (html[data-theme])
+    const siteId = typeof document === 'undefined' ? null : document.documentElement.dataset.siteTheme || document.documentElement.dataset.theme || null;
+    return themes.find((o) => o.id === siteId) ?? themes.find((o) => o.builtIn) ?? null;
+  }, [draft, themes]);
 
   if (loadState === 'loading' && !view) return <div className="h-64 animate-pulse rounded-xl bg-muted" data-testid="design-loading" aria-busy="true" />;
   if (loadState === 'error' || !view || !draft) {
@@ -295,7 +295,7 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
           <fieldset className="space-y-3" data-testid="design-modes">
             <legend className="text-base font-semibold text-foreground">{text.modesHeading}</legend>
             <p className="text-sm text-muted-foreground">{text.modesHelp}</p>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-1 2xl:grid-cols-3">
               {modeOptions.map((m) => (
                 <OptionCard key={m.id} name="design-modes" value={m.id} checked={draft.modes === m.id} onSelect={() => change({ modes: m.id })} title={m.title} help={m.help} inputTestId={`design-modes-${m.id}`} />
               ))}
@@ -363,7 +363,7 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
 
           <fieldset className="space-y-3" data-testid="design-font">
             <legend className="text-base font-semibold text-foreground">{text.fontHeading}</legend>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-1 2xl:grid-cols-3">
               {CHANNEL_DESIGN_FONT_IDS.map((id) => (
                 <OptionCard key={id} name="design-font" value={id} checked={draft.font === id} onSelect={() => change({ font: id })} title={fontLabel[id].title} help={fontLabel[id].help} inputTestId={`design-font-${id}`} />
               ))}
@@ -401,7 +401,7 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
         </div>
       </div>
 
-      <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background/95 px-4 py-3 backdrop-blur" data-testid="design-bar">
+      <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-40 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background/95 px-4 py-3 backdrop-blur lg:bottom-0" data-testid="design-bar">
         <p className="min-w-0 text-sm text-muted-foreground" role="status" aria-live="polite" data-testid="design-status">{publishing ? text.publishing : status}</p>
         {publishError && <p role="alert" className="w-full text-sm text-[var(--fanous-color-error-text)] sm:w-auto" data-testid="design-publish-error">{publishError}</p>}
         <div className="flex items-center gap-2">
