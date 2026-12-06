@@ -53,6 +53,8 @@ export const EN_TRANSLATIONS: AppTranslations = {
     captionMinutes: '{count, plural, one {# caption minute} other {# caption minutes}} a month',
     captionsUnlimited: 'Captions with no monthly limit',
     noCaptionMinutes: 'No caption minutes',
+    channelDesign: 'Channel design: your channel’s own theme, colour, layout and fonts',
+    noChannelDesign: 'No channel design',
     howTitle: 'How requests work',
     step1Title: 'Choose a tier',
     step1Body: 'Compare what each tier includes and pick the one you need.',
