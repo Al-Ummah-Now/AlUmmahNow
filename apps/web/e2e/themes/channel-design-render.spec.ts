@@ -55,7 +55,7 @@ async function reviewChecks(page: Page, lang: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'sideways scroll').toBe(true);
   await expect(page.getByRole('link', { name: /^(Sign in|تسجيل الدخول)$/ })).toHaveCount(0);
   if (lang === 'ar') {
-    expect(await page.locator('main').innerText()).not.toMatch(/فيديو/);
+    expect(await page.locator('#page-content').innerText()).not.toMatch(/فيديو/);
     expect(await page.getByTestId('channel-header').innerText()).not.toMatch(/[0-9]/);
   }
 }
