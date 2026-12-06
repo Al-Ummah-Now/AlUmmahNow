@@ -66,6 +66,7 @@ function setup(chunks = 2, videosStatus: (path: string) => number = () => 200) {
   );
   for (let i = 0; i < chunks; i++) REVIEW_MEDIA.set(`captions-work/${JOB}/a${i}.mp3`, `audio-${i}`);
   const calls: Array<{ path: string; body: Record<string, unknown> }> = [];
+  const costs: Array<{ path: string; body: Record<string, unknown> }> = [];
   const sent: Array<{ message: { type: number; payload: CaptionJobPayload }; options?: { delaySeconds?: number } }> = [];
   const env = {
     REPORTS_DB: {} as never,
@@ -74,7 +75,7 @@ function setup(chunks = 2, videosStatus: (path: string) => number = () => 200) {
     VIDEOS: {
       fetch: async (url: RequestInfo, init?: RequestInit) => {
         const path = new URL(String(url)).pathname;
-        calls.push({ path, body: JSON.parse(String(init?.body)) });
+        (path.endsWith('/cost') ? costs : calls).push({ path, body: JSON.parse(String(init?.body)) });
         return new Response('{}', { status: videosStatus(path) });
       },
     },
@@ -82,7 +83,7 @@ function setup(chunks = 2, videosStatus: (path: string) => number = () => 200) {
     INTERNAL_API_KEY: 'internal',
     ERRORS_INGEST_URL: 'https://admin.example/internal/errors',
   };
-  return { env, calls, sent, REVIEW_MEDIA, subtitles: env.subtitles };
+  return { env, calls, costs, sent, REVIEW_MEDIA, subtitles: env.subtitles };
 }
 
 const payload = (over: Partial<CaptionJobPayload> = {}): CaptionJobPayload => ({
@@ -152,6 +153,21 @@ describe('caption job consumer', () => {
       { path: `/internal/captions/jobs/${JOB}/progress`, body: { status: 'postprocessing', done: 2, total: 2 } },
       { path: `/internal/captions/jobs/${JOB}/finish`, body: { outcome: 'ready', minutesUsed: 20 } },
     ]);
+  });
+
+  it('reports each step\'s real spend to api-videos after settling the budget, and never fails the job when that report fails', async () => {
+    const ok = setup(1);
+    const asr = speech(() => [{ offset: 0, text: 'كلام' }]);
+    await processCaptionJobMessages([message()], ok.env, undefined, logger, deps(asr));
+    // recordUsage answers 10 neurons: 10 * $0.011 / 1000
+    expect(ok.costs).toEqual([{ path: `/internal/captions/jobs/${JOB}/cost`, body: { costUsd: expect.closeTo(0.00011, 10) } }]);
+
+    const failing = setup(1, (path) => (path.endsWith('/cost') ? 500 : 200));
+    const m = message();
+    await processCaptionJobMessages([m], failing.env, undefined, logger, deps(asr));
+    expect(m.ack).toHaveBeenCalled();
+    expect(m.retry).not.toHaveBeenCalled();
+    expect(failing.sent.map((s) => s.message.payload.nextChunk)).toEqual([1]);
   });
 
   it('a duplicate delivery never forks the job', async () => {

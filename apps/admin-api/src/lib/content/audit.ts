@@ -36,6 +36,8 @@ export type ContentKind =
   | 'category'
   /** Captions & translation settings (id 'settings') and the platform Quran editions (id = language; AUN-CAPTIONS). */
   | 'captions-settings'
+  /** A transcription or translation job (id = job id; 'duplicates' for the bulk Cancel duplicates). */
+  | 'caption-job'
   /** Payments (wiki AUN-SUBS): a provider's settings or credentials (id = provider; never the value). */
   | 'billing-provider'
   /** Payments: tax and seller details (id 'tax'). */

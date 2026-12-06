@@ -1,0 +1,207 @@
+/**
+ * Operations › Captions jobs (components/content/caption-jobs): each state in words (waiting for
+ * budget until the reset, running with its step and progress, failed with why), the cost so far,
+ * Retry only on failed jobs and Cancel only on active ones (both only with creators:manage),
+ * "Cancel duplicates" behind a confirm, and Arabic digits throughout the Arabic page.
+ */
+import { routerCalls } from './support/next-navigation-stub';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import Module from 'node:module';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { JSDOM } from 'jsdom';
+import * as React from 'react';
+import type { AdminCaptionJob, CaptionJobStatus } from '@al-ummah/shared-types';
+import en from '../src/i18n/messages/en';
+import ar from '../src/i18n/messages/ar';
+
+(globalThis as unknown as { React: unknown }).React = React;
+
+const calls: { cancel: string[]; retry: string[]; duplicates: number } = { cancel: [], retry: [], duplicates: 0 };
+
+// The server actions and the live socket, stubbed in the require cache before the component loads
+const require = Module.createRequire(__filename);
+function stub(path: string, exports: unknown) {
+  const id = require.resolve(path);
+  const m = new Module(id);
+  m.filename = id;
+  m.loaded = true;
+  m.exports = exports;
+  require.cache[id] = m;
+}
+stub('../src/lib/api/caption-jobs', {
+  cancelCaptionJob: async (id: string) => (calls.cancel.push(id), { ok: true, data: { job: { id, status: 'cancelled' } } }),
+  retryCaptionJob: async (id: string) => (calls.retry.push(id), { ok: true, data: { job: { id, status: 'queued' } } }),
+  cancelDuplicateCaptionJobs: async () => (calls.duplicates++, { ok: true, data: { cancelled: 12, skipped: 0, remaining: 3 } }),
+});
+
+const RESET = '2026-12-06T00:00:00.000Z';
+const job = (id: string, status: CaptionJobStatus, over: Partial<AdminCaptionJob> = {}): AdminCaptionJob => ({
+  id,
+  videoId: `vid_${id}`,
+  channelId: 'ch_1',
+  subjectId: 'u1',
+  requestedBy: 'u1',
+  kind: 'translate',
+  language: 'en',
+  sourceLanguage: 'ar',
+  sourceVersion: 1,
+  source: 'draft',
+  replace: false,
+  provider: 'workers-ai',
+  model: '@cf/deepseek-ai/deepseek-v4.1-flash-1017',
+  status,
+  progress: null,
+  minutesReserved: 3,
+  minutesCharged: null,
+  waived: false,
+  error: null,
+  costUsd: 0,
+  attempts: 1,
+  createdAt: '2026-12-05T08:00:00.000Z',
+  updatedAt: '2026-12-05T09:00:00.000Z',
+  finishedAt: null,
+  videoTitle: 'Friday khutbah',
+  ...over,
+});
+const JOBS = [
+  job('q', 'queued'),
+  job('w', 'waiting_budget', { progress: { done: 2, total: 9 } }),
+  job('t', 'transcribing', { kind: 'transcribe', language: 'ar', sourceLanguage: null, model: '@cf/openai/whisper-large-v3-turbo', progress: { done: 3, total: 7 }, costUsd: 0.0021 }),
+  job('r', 'ready', { costUsd: 0.0123, attempts: 2 }),
+  job('f', 'failed', { error: 'translation_failed', videoTitle: null }),
+  job('c', 'cancelled'),
+];
+const VIEW = {
+  jobs: JOBS,
+  nextCursor: null,
+  counts: { waiting_budget: 732, failed: 4 },
+  duplicates: 15,
+  dailyCapUsd: 3.33,
+  monthlyBudgetUsd: 100,
+  resetsAt: RESET,
+  spentTodayUsd: 3.41,
+  chargedTodayUsd: 3.2,
+};
+
+describe('Captions jobs view', () => {
+  let dom: JSDOM;
+  before(() => {
+    dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
+    const g = globalThis as Record<string, unknown>;
+    for (const k of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLDialogElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'SubmitEvent', 'HTMLInputElement', 'getComputedStyle'])
+      Object.defineProperty(g, k, { value: (dom.window as unknown as Record<string, unknown>)[k], configurable: true, writable: true });
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+    const proto = dom.window.HTMLDialogElement.prototype as unknown as { showModal(): void; close(): void };
+    proto.showModal = function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
+    proto.close = function (this: HTMLDialogElement) { this.removeAttribute('open'); };
+  });
+  after(() => dom.window.close());
+  beforeEach(() => {
+    calls.cancel.length = 0;
+    calls.retry.length = 0;
+    calls.duplicates = 0;
+    routerCalls.length = 0;
+  });
+
+  async function mount(canManage: boolean, locale: 'en' | 'ar' = 'en') {
+    const { createRoot } = await import('react-dom/client');
+    const { I18nProvider } = await import('../src/i18n/I18nProvider');
+    const { CaptionJobsSummary, CaptionJobsTable } = await import('../src/components/content/caption-jobs');
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await React.act(async () =>
+      root.render(
+        React.createElement(
+          I18nProvider as unknown as React.FC<Record<string, unknown>>,
+          { locale, theme: 'dark' },
+          React.createElement(CaptionJobsSummary, { view: VIEW, canManage }),
+          React.createElement(CaptionJobsTable, { jobs: JOBS, resetsAt: RESET, canManage }),
+        ),
+      ),
+    );
+    const q = (id: string, root: ParentNode = container) => root.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    const row = (id: string) => container.querySelector<HTMLElement>(`[data-testid="caption-job-row"][data-job-id="${id}"]`)!;
+    const click = (el: HTMLElement) => React.act(async () => void el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })));
+    const submit = (form: HTMLFormElement) => React.act(async () => void form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })));
+    return { q, row, click, submit, container, unmount: () => React.act(async () => root.unmount()) };
+  }
+
+  it('says each state in words, with the wait, the step and progress, why it failed, and the cost so far', async () => {
+    const r = await mount(true);
+    const status = (id: string) => r.q('caption-job-status', r.row(id))!.textContent;
+    assert.equal(status('q'), en.captionJobs.statuses.queued);
+    assert.equal(status('w'), en.captionJobs.statuses.waiting_budget);
+    assert.ok(r.q('caption-job-waiting-until', r.row('w')), 'a waiting job says until when');
+    assert.equal(status('t'), en.captionJobs.statuses.running);
+    assert.equal(r.q('caption-job-step', r.row('t'))!.textContent, `${en.captionJobs.steps.transcribing} · 3 of 7`);
+    assert.equal(status('r'), en.captionJobs.statuses.ready);
+    assert.equal(status('f'), en.captionJobs.statuses.failed);
+    assert.equal(r.q('caption-job-error', r.row('f'))!.textContent, en.imports.captionErrors.translation_failed);
+    assert.equal(status('c'), en.captionJobs.statuses.cancelled);
+    assert.equal(r.q('caption-job-cost', r.row('r'))!.textContent, '$0.0123');
+    assert.equal(r.q('caption-job-video', r.row('f'))!.getAttribute('href'), '/videos/vid_f');
+    assert.match(r.q('caption-jobs-spent')!.textContent!, /\$3\.41 of \$3\.33/);
+    assert.match(r.q('caption-jobs-waiting')!.textContent!, /732/);
+    assert.match(r.q('caption-jobs-duplicates-count')!.textContent!, /15/);
+    await r.unmount();
+  });
+
+  it('Retry only on failed jobs, Cancel only on active ones; neither without creators:manage', async () => {
+    const r = await mount(true);
+    for (const id of ['q', 'w', 't']) {
+      assert.ok(r.q('caption-job-cancel', r.row(id)), `cancel on ${id}`);
+      assert.equal(r.q('caption-job-retry', r.row(id)), null);
+    }
+    for (const id of ['r', 'c']) assert.equal(r.row(id).querySelector('button'), null, `no action on ${id}`);
+    assert.ok(r.q('caption-job-retry', r.row('f')));
+    await r.click(r.q('caption-job-retry', r.row('f'))!);
+    assert.deepEqual(calls.retry, ['f']);
+
+    await r.click(r.q('caption-job-cancel', r.row('w'))!);
+    const dialog = r.q('caption-job-cancel-dialog')!;
+    assert.ok(dialog.hasAttribute('open'));
+    await r.submit(dialog.querySelector('form')!);
+    assert.deepEqual(calls.cancel, ['w']);
+    assert.ok(routerCalls.includes('refresh'));
+    await r.unmount();
+
+    const reader = await mount(false);
+    assert.equal(reader.container.querySelectorAll('[data-testid="caption-jobs-table"] button').length, 0);
+    assert.equal(reader.q('caption-jobs-cancel-duplicates'), null);
+    await reader.unmount();
+  });
+
+  it('Cancel duplicates asks first, then says how many and how many are left', async () => {
+    const r = await mount(true);
+    await r.click(r.q('caption-jobs-cancel-duplicates')!);
+    assert.equal(calls.duplicates, 0, 'nothing before the confirm');
+    await r.submit(r.q('caption-jobs-cancel-duplicates-dialog')!.querySelector('form')!);
+    assert.equal(calls.duplicates, 1);
+    assert.equal(r.q('content-action-message')!.textContent, 'Duplicate jobs cancelled: 12. Still left: 3. Run it again.');
+    await r.unmount();
+  });
+
+  it('the Arabic page writes Arabic digits, says مرئي and never فيديو', async () => {
+    const r = await mount(true, 'ar');
+    // Ids and model names stay as they are (left to right, monospace)
+    const clone = r.container.cloneNode(true) as HTMLElement;
+    for (const el of clone.querySelectorAll('[dir="ltr"]')) el.remove();
+    assert.doesNotMatch(clone.textContent!, /[0-9]/);
+    assert.match(clone.textContent!, /٣ من ٧/);
+    assert.equal(r.q('caption-job-status', r.row('w'))!.textContent, ar.captionJobs.statuses.waiting_budget);
+    await r.unmount();
+    const messages = JSON.stringify(ar.captionJobs) + JSON.stringify(ar.subPages.operations);
+    assert.doesNotMatch(messages, /فيديو/);
+  });
+
+  it('the page reads the status tabs, keeps every query on a tab, and is an Operations tab open to every admin', () => {
+    const page = readFileSync(join(__dirname, '../src/app/(protected)/operations/caption-jobs/page.tsx'), 'utf8');
+    assert.match(page, /requireTab\('\/operations', 'caption-jobs'\)/);
+    assert.match(page, /ADMIN_CAPTION_JOB_FILTERS\.map/);
+    const nav = readFileSync(join(__dirname, '../src/components/shell/nav-model.ts'), 'utf8');
+    assert.match(nav, /\{ id: 'caption-jobs', href: '\/operations\/caption-jobs', label: 'subPages\.operations\.captionJobs' \}/);
+  });
+});

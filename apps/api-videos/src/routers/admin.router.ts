@@ -82,8 +82,9 @@ import { ERRORS_RETRY_SUPER_ADMIN_KINDS, getJob as getAdminJob, retryJob as retr
 import { importStatus, type ImportStatusEnv } from '../lib/admin/importStatus';
 import { OnDeviceSegmentSchema, submitOnDeviceTranscript } from '../endpoints/captions/captionDrafts';
 import { CaptionJobHttpError, requestTranslationJob } from '../lib/captions/jobs';
+import { adminCancelCaptionJob, adminRetryCaptionJob, cancelDuplicateCaptionJobs, listAdminCaptionJobs } from '../lib/captions/adminJobs';
 import { SubtitleService } from '../lib/subtitles';
-import { PREBUILT_LIMITS, ingestTargets, type VideoMediaProviders, type VideoObject } from '@al-ummah/shared-types';
+import { ADMIN_CAPTION_JOB_FILTERS, ADMIN_CAPTION_JOBS_PAGE_MAX, PREBUILT_LIMITS, ingestTargets, type VideoMediaProviders, type VideoObject } from '@al-ummah/shared-types';
 import { cancelRenditions, completeRenditions, putRenditionFile, stageRenditions, type PrebuiltEnv, type PrebuiltOutcome, type StagePlan, type WithPrebuilt } from '../lib/media/prebuiltUploads';
 import { readMediaSettings } from '../lib/media/settings';
 import { featureSwitchState, forgetFeatureSettings } from '../lib/features';
@@ -241,6 +242,7 @@ const ok = (c: Context<Env>, result: unknown) => c.json({ success: true, result 
 
 app.onError((error, c) => {
 	if (error instanceof TranslateHttpError) return apiError(c, error.status as 400, error.code);
+	if (error instanceof CaptionJobHttpError) return apiError(c, error.status as 400, error.code);
 	if (error instanceof CaptionMinutesError) {
 		return c.json({ success: false, code: error.code, error: error.message }, error.status as 400);
 	}
@@ -1050,6 +1052,25 @@ app.put('/captions/settings', async (c) => {
 	const settings = await writeCaptionSettings(c.env as never, await body(c));
 	forgetFeatureSettings();
 	return ok(c, { settings, deeplKeyBound: await deeplKeyBound(c) });
+});
+// Captions jobs view (videos admin): transcription and translation jobs by state; admin-api checks
+// creators:manage for the actions and audits each one
+const CaptionJobsQuery = z.object({
+	filter: z.enum(ADMIN_CAPTION_JOB_FILTERS).default('active'),
+	limit: z.coerce.number().int().min(1).max(ADMIN_CAPTION_JOBS_PAGE_MAX).default(50),
+	cursor: z.string().max(400).optional(),
+});
+const CaptionJobId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+app.get('/captions/jobs', async (c) => ok(c, await listAdminCaptionJobs(c.env as never, parse(CaptionJobsQuery, c.req.query()))));
+app.post('/captions/jobs/cancel-duplicates', async (c) => ok(c, await cancelDuplicateCaptionJobs(c.env as never)));
+app.post('/captions/jobs/:jobId/cancel', async (c) => {
+	const job = await adminCancelCaptionJob(c.env as never, parse(CaptionJobId, c.req.param('jobId')));
+	return ok(c, { job });
+});
+app.post('/captions/jobs/:jobId/retry', async (c) => {
+	const videos = new R2Repository<VideoObject>(c.env.videos as R2Bucket);
+	const job = await adminRetryCaptionJob(c.env as never, parse(CaptionJobId, c.req.param('jobId')), (id) => videos.getObject(id));
+	return ok(c, { job });
 });
 app.get('/captions/quran-translations/editions', async (c) => {
 	const lang = (c.req.query('language') ?? '').toLowerCase();

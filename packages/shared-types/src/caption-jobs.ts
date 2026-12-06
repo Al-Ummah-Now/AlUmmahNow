@@ -70,9 +70,40 @@ export interface CaptionJob {
   /** An admin's retry of a platform failure: nothing is charged */
   waived: boolean;
   error: CaptionJobError | null;
+  /** What the job's model calls cost so far, in USD (search migration 0146; the processor reports each step) */
+  costUsd?: number;
+  /** How many times it ran (an admin's Retry adds one) */
+  attempts?: number;
   createdAt: string;
   updatedAt: string;
   finishedAt: string | null;
+}
+
+/** The videos admin's Captions jobs view (admin-api /admin/content/captions/jobs): its status tabs. */
+export const ADMIN_CAPTION_JOB_FILTERS = ['active', 'waiting_budget', 'failed', 'ready', 'cancelled', 'all'] as const;
+export type AdminCaptionJobFilter = (typeof ADMIN_CAPTION_JOB_FILTERS)[number];
+export const ADMIN_CAPTION_JOBS_PAGE_MAX = 100;
+
+/** One row of the admin's Captions jobs view. */
+export interface AdminCaptionJob extends CaptionJob {
+  /** From the search index when the video is listed there; null otherwise */
+  videoTitle: string | null;
+}
+
+export interface AdminCaptionJobsPage {
+  jobs: AdminCaptionJob[];
+  nextCursor: string | null;
+  /** Jobs per status (every status, from idx_caption_jobs_status) */
+  counts: Partial<Record<CaptionJobStatus, number>>;
+  /** Active jobs beyond the oldest of each video, language and kind */
+  duplicates: number;
+  /** The day's share of the monthly caption budget (monthly / 30, in cents) */
+  dailyCapUsd: number;
+  monthlyBudgetUsd: number;
+  /** Today's caption spend (charged plus reserved), filled in by admin-api from the reports database */
+  spentTodayUsd?: number | null;
+  /** Next 00:00 UTC, when waiting jobs may run again */
+  resetsAt: string;
 }
 
 /** Payload of MessageType.CaptionJob (videos queue). */

@@ -120,11 +120,11 @@ describe('permissions', () => {
     assert.equal(visibleItems(navAccessFor('user')).find((i) => i.href === '/media'), undefined);
   });
 
-  it('a moderator reads the live transcodes, Site visits, Jobs and Indices, nothing else of these areas', () => {
+  it('a moderator reads the live transcodes, Site visits, Jobs, Captions jobs and Indices, nothing else of these areas', () => {
     const m = navAccessFor('moderator');
     assert.deepEqual(visibleSubPages('/media', m).map((p) => p.id), ['overview']);
     assert.deepEqual(visibleSubPages('/analytics', m).map((p) => p.id), ['visits']);
-    assert.deepEqual(visibleSubPages('/operations', m).map((p) => p.id), ['jobs', 'indices']);
+    assert.deepEqual(visibleSubPages('/operations', m).map((p) => p.id), ['jobs', 'caption-jobs', 'indices']);
   });
 
   it('every tab page checks its own tab, with the id the registry gives it', () => {

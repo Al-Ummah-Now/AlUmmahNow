@@ -205,7 +205,7 @@ export function translationProviderFor(settings: CaptionSettings, language: stri
 	return !t.deeplLanguages.length || t.deeplLanguages.includes(language.split('-')[0]!.toLowerCase()) ? 'deepl' : 'workers-ai';
 }
 
-interface JobRow {
+export interface JobRow {
 	id: string;
 	video_id: string;
 	channel_id: string | null;
@@ -230,12 +230,14 @@ interface JobRow {
 	error: string | null;
 	audio_manifest_key: string | null;
 	attempts: number;
+	/** USD the job's model calls cost so far (search migration 0146) */
+	cost_usd?: number | null;
 	created_at: string;
 	updated_at: string;
 	finished_at: string | null;
 }
 
-const toJob = (r: JobRow): CaptionJob => ({
+export const toJob = (r: JobRow): CaptionJob => ({
 	id: r.id,
 	videoId: r.video_id,
 	channelId: r.channel_id,
@@ -298,7 +300,7 @@ function jobMessage(job: CaptionJob, manifestKey: string, prompt: string | undef
 	return {
 		id: crypto.randomUUID(),
 		type: MessageType.CaptionJob,
-		payload: { jobId: job.id, videoId: job.videoId, language: job.language, replace: job.replace, requestedBy: job.requestedBy, audioManifestKey: manifestKey, nextChunk: 0, prompt, model: job.model, dailyBudgetUsd: Math.round((settings.monthlyBudgetUsd / 30) * 100) / 100, requestedAt: now.toISOString() },
+		payload: { jobId: job.id, videoId: job.videoId, language: job.language, replace: job.replace, requestedBy: job.requestedBy, audioManifestKey: manifestKey, nextChunk: 0, prompt, model: job.model, dailyBudgetUsd: dailyCaptionBudgetUsd(settings), requestedAt: now.toISOString() },
 		timestamp: now.getTime(),
 	};
 }
@@ -348,7 +350,7 @@ function translateMessage(job: CaptionJob, video: VideoObject, settings: Caption
 			provider: job.provider === 'deepl' ? 'deepl' : 'workers-ai',
 			model: job.model,
 			fallbackModel: settings.translation.fallbackModel,
-			dailyBudgetUsd: Math.round((settings.monthlyBudgetUsd / 30) * 100) / 100,
+			dailyBudgetUsd: dailyCaptionBudgetUsd(settings),
 			context: { ...(video.title ? { title: video.title.slice(0, 200) } : {}), ...(video.channelName ? { channel: String(video.channelName).slice(0, 120) } : {}) },
 			requestedAt: now.toISOString(),
 		},
@@ -701,6 +703,19 @@ export async function onProgress(env: CaptionJobsEnv, jobId: string, p: { status
 		)
 		.bind(p.status, p.done ?? null, p.total ?? null, now.toISOString(), jobId, p.status)
 		.run();
+	return (changed.meta?.changes ?? 0) > 0;
+}
+
+/** The day's share of the monthly caption budget, in cents (what each job message carries). */
+export const dailyCaptionBudgetUsd = (settings: Pick<CaptionSettings, 'monthlyBudgetUsd'>): number => Math.round((settings.monthlyBudgetUsd / 30) * 100) / 100;
+
+/**
+ * The processor's spend of one step (admin Captions jobs view). Added whatever the job's state:
+ * the money was spent even when the job was cancelled meanwhile. False when there is no such job.
+ */
+export async function onCost(env: CaptionJobsEnv, jobId: string, costUsd: number): Promise<boolean> {
+	if (!(costUsd >= 0) || !Number.isFinite(costUsd)) throw new CaptionJobHttpError(400, 'invalid_cost');
+	const changed = await db(env).prepare('UPDATE caption_jobs SET cost_usd = cost_usd + ? WHERE id = ?').bind(costUsd, jobId).run();
 	return (changed.meta?.changes ?? 0) > 0;
 }
 

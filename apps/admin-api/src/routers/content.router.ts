@@ -82,6 +82,7 @@ import {
 import { enqueueWarningMail, flagWarningMailFailure } from '../lib/warning-mail';
 import { enqueueTierRequestMail, flagTierRequestFailure, tierRequestMailJob } from '../lib/tier-request-mail';
 import { callVideos, VideosError, type VideosCall, type VideosClientEnv } from '../lib/content/videosClient';
+import { captionSpendToday } from '../lib/content/captionSpend';
 import { dropAudit, readAudit, setAuditPrevious, writeAudit, type AuditAction, type ContentKind } from '../lib/content/audit';
 import { banVideosUser } from '../lib/content/userBan';
 import { openReportCounts, recentReports, reportedIds, type ReportEntity } from '../lib/content/reports';
@@ -1178,6 +1179,49 @@ app.put('/captions/settings', async (c) => {
   return ok(c, await audited(c, { kind: 'captions-settings', id: 'settings', action: 'edit', details: patch, previous: current.settings }, () =>
     videos(c, '/captions/settings', { method: 'PUT', json: patch })));
 });
+
+/**
+ * Captions jobs view (Operations): every transcription and translation job by state, with
+ * today's caption spend against the day's share of the monthly budget. Reads for every admin;
+ * Retry, Cancel and Cancel duplicates need creators:manage and are audited.
+ */
+type CaptionJobsPage = { jobs: unknown[]; dailyCapUsd: number; spentTodayUsd?: number | null } & Record<string, unknown>;
+const CAPTION_JOB_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const captionJobId = (c: C) => {
+  const id = c.req.param('jobId') ?? '';
+  if (!CAPTION_JOB_ID.test(id)) throw new VideosError(400, 'invalid_request', 'Invalid job id');
+  return id;
+};
+
+app.get('/captions/jobs', async (c) => {
+  const query: Record<string, string> = {};
+  for (const key of ['filter', 'limit', 'cursor']) {
+    const v = c.req.query(key);
+    if (v) query[key] = v.slice(0, 400);
+  }
+  const [page, spend] = await Promise.all([
+    videos<CaptionJobsPage>(c, '/captions/jobs', { query }),
+    captionSpendToday(c.env.REPORTS_DB).catch((error) => {
+      logger.warn('[Content] Caption spend unreadable', { error: error instanceof Error ? error.message : String(error) });
+      return null;
+    }),
+  ]);
+  return ok(c, { ...page, spentTodayUsd: spend ? spend.reservedUsd : null, chargedTodayUsd: spend ? spend.chargedUsd : null });
+});
+
+app.post('/captions/jobs/cancel-duplicates', async (c) => {
+  need(c, 'creators:manage');
+  return ok(c, await audited(c, { kind: 'caption-job', id: 'duplicates', action: 'cancel-duplicates' }, () =>
+    videos<{ cancelled: number; skipped: number; remaining: number; jobIds: string[] }>(c, '/captions/jobs/cancel-duplicates', { method: 'POST' })));
+});
+
+for (const action of ['cancel', 'retry'] as const) {
+  app.post(`/captions/jobs/:jobId/${action}`, async (c) => {
+    need(c, 'creators:manage');
+    const id = captionJobId(c);
+    return ok(c, await audited(c, { kind: 'caption-job', id, action }, () => videos(c, `/captions/jobs/${encodeURIComponent(id)}/${action}`, { method: 'POST' })));
+  });
+}
 
 app.get('/captions/quran-translations/editions', async (c) => {
   const language = c.req.query('language') ?? '';
