@@ -24,10 +24,22 @@ const PUBLISHED = {
 };
 const HISTORY = [3, 2, 1].map((version) => ({ version, publishedAt: `2026-12-0${version + 1}T09:30:00.000Z`, publishedBy: 'theme-sweep-user' }));
 
+
+/** A Home layout of the channel's own blocks (CD-6), with long text */
+const style = (align: string, width: string, tone: string, space: string) => ({ align, width, tone, space });
+const LAYOUT = [
+  { kind: 'block', block: { id: 'hero-1', type: 'hero', appearance: style('center', 'full', 'night', 'l'), eyebrow: 'Weekly circle', title: 'Classical Islamic Studies Centre West: tajweed, fiqh and seerah for every level', subtitle: 'Live lessons every Thursday after Maghrib.', background: 'gradient', media_id: null, alt: '', height: 'm', buttons: [{ label: 'Join the next lesson', url: 'https://example.org/join', variant: 'primary' }] } },
+  { kind: 'block', block: { id: 'quote-1', type: 'quote', appearance: style('start', 'content', 'none', 'm'), variant: 'quote', text: 'Seek knowledge from the cradle to the grave.', cite: 'A saying of the scholars' } },
+  { kind: 'block', block: { id: 'faq-1', type: 'faq', appearance: style('start', 'content', 'none', 'm'), heading: 'Questions and answers', items: [{ q: 'Are the lessons free?', a: 'Yes, every lesson is free and recorded.' }, { q: 'Which language are they in?', a: 'English, with Arabic texts read and explained.' }] } },
+  { kind: 'block', block: { id: 'stats-1', type: 'stats', appearance: style('center', 'wide', 'soft', 'm'), heading: '', variant: 'stats', items: [{ value: '120', label: 'Lessons', text: '', icon: '' }, { value: '8', label: 'Courses', text: '', icon: '' }, { value: '4', label: 'Teachers', text: '', icon: '' }] } },
+  { kind: 'block', block: { id: 'cta-1', type: 'cta', appearance: style('start', 'content', 'accent', 'm'), heading: 'Support the centre', text: 'Your support keeps every lesson free.', label: 'Donate', url: 'https://example.org/donate', tone: 'primary' } },
+];
+
 type Scene = { name: string; view: Record<string, unknown> };
 const SCENES: Scene[] = [
   { name: 'editor', view: { entitled: true, upgrade: 'closed', draft: DRAFT, draftEtag: 'e1', published: PUBLISHED, job: null, history: HISTORY, themes: THEME_LIST } },
   { name: 'dark-only-long-names', view: { entitled: true, upgrade: 'closed', draft: { ...DRAFT, themeRef: null, modes: 'dark', accent: '#ffd400', font: 'naskh' }, draftEtag: 'e1', published: null, job: null, history: [], themes: [...THEME_LIST, LONG_THEME] } },
+  { name: 'layout', view: { entitled: true, upgrade: 'closed', draft: { ...DRAFT, layout: LAYOUT }, draftEtag: 'e1', published: PUBLISHED, job: null, history: HISTORY, themes: THEME_LIST } },
   { name: 'upsell-request', view: { entitled: false, upgrade: 'request', draft: DRAFT, draftEtag: null, published: null, job: null, history: [], themes: THEME_LIST } },
 ];
 
@@ -76,6 +88,13 @@ for (const lang of LANGS) {
       }
       await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
       await page.evaluate(() => document.fonts.ready);
+      if (scene.name === 'layout') {
+        // The list, the hero open for editing, the preview's Home entries
+        await expect(page.getByTestId('design-layout-entry')).toHaveCount(LAYOUT.length);
+        await page.getByTestId('design-layout-edit').first().click();
+        await expect(page.getByTestId('design-layout-fields')).toBeVisible();
+        await expect(page.getByTestId('design-preview-home-dark')).toBeVisible();
+      }
       const themes = scene.name === 'editor' ? THEMES : (['fawanees'] as const);
       for (const theme of themes) {
         await applyTheme(page, theme, 'dark');

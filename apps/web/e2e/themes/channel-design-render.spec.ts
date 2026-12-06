@@ -140,6 +140,27 @@ for (const lang of LANGS) {
       await shoot(page, `channel-design-zujaj-dark-only-long-${lang}-${info.project.name}.png`, info);
     });
 
+    test('a published Home layout: the channel’s blocks in its theme', async ({ page }, info) => {
+      const layout = [
+        { kind: 'block', block: { id: 'hero-1', type: 'hero', appearance: { align: 'center', width: 'full', tone: 'night', space: 'l' }, eyebrow: lang === 'ar' ? 'حلقة أسبوعية' : 'Weekly circle', title: lang === 'ar' ? 'مركز الدراسات الإسلامية الكلاسيكية: التجويد والفقه والسيرة لكل المستويات' : 'Classical Islamic Studies Centre West: tajweed, fiqh and seerah for every level', subtitle: lang === 'ar' ? 'دروس مباشرة كل خميس بعد المغرب.' : 'Live lessons every Thursday after Maghrib.', background: 'gradient', media_id: null, alt: '', height: 'm', buttons: [{ label: lang === 'ar' ? 'انضم إلى الدرس القادم' : 'Join the next lesson', url: 'https://example.org/join', variant: 'primary' }] } },
+        { kind: 'section', id: 's-1', sectionId: 'sec_gone' },
+        { kind: 'block', block: { id: 'faq-1', type: 'faq', appearance: { align: 'start', width: 'content', tone: 'none', space: 'm' }, heading: lang === 'ar' ? 'أسئلة وأجوبة' : 'Questions and answers', items: [{ q: lang === 'ar' ? 'هل الدروس مجانية؟' : 'Are the lessons free?', a: lang === 'ar' ? 'نعم، كل الدروس مجانية ومسجلة.' : 'Yes, every lesson is free and recorded.' }] } },
+        { kind: 'block', block: { id: 'cta-1', type: 'cta', appearance: { align: 'start', width: 'content', tone: 'accent', space: 'm' }, heading: lang === 'ar' ? 'ادعم المركز' : 'Support the centre', text: '', label: lang === 'ar' ? 'تبرع' : 'Donate', url: 'https://example.org/donate', tone: 'primary' } },
+      ];
+      await publish(page, { ...design('nahas', 'both', '#1f8a70', 'naskh'), layout });
+      await viewerMode(page, 'dark');
+      await open(page, `/${lang}/@lectures`);
+      const blocks = page.getByTestId('channel-layout-blocks');
+      // A run of blocks is one chunk; the missing section between them splits it and is left out
+      await expect(blocks).toHaveCount(2);
+      await expect(blocks.first().locator('.pb').first()).toBeVisible();
+      await expect(page.getByRole('link', { name: lang === 'ar' ? 'تبرع' : 'Donate' })).toHaveAttribute('href', 'https://example.org/donate');
+      // The channel header keeps the page's only h1
+      await expect(page.locator('h1')).toHaveCount(1);
+      await reviewChecks(page, lang);
+      await shoot(page, `channel-design-layout-${lang}-${info.project.name}-nahas-dark.png`, info);
+    });
+
     test('no design (the tier does not include it): the site design', async ({ page }, info) => {
       await publish(page, null);
       await viewerMode(page, 'dark');
