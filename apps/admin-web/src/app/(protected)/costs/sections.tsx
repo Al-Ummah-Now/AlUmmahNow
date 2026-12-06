@@ -441,12 +441,15 @@ export function BudgetSection({ d, t, f }: Common & { d: CostsDashboard }) {
 function PartsBar({ d, t, f }: Common & { d: CostsDashboard }) {
   const parts = d.budget.parts;
   const total = PARTS.reduce((s, p) => s + (parts[p]?.mtd ?? 0), 0);
+  const active = PARTS.filter((p) => (parts[p]?.mtd ?? 0) > 0);
   return (
     <div className="mt-6" data-testid="costs-parts">
       <h3 className="mb-2 text-sm font-semibold text-fg">{t('costs.budget.partsTitle')}</h3>
       {total > 0 && (
-        <div className="cost-bar-track mb-3 flex h-2.5 w-full overflow-hidden" aria-hidden="true">
-          {PARTS.map((p) => <span key={p} style={{ width: `${shareOf(parts[p]?.mtd ?? 0, total) * 100}%`, background: PART_COLOR[p] }} />)}
+        <div className="cost-bar-track cost-bar-segmented mb-3 flex h-2.5 w-full overflow-hidden" aria-hidden="true" data-testid="costs-parts-bar">
+          {active.map((p) => (
+            <span key={p} className="min-w-[3px]" style={{ width: `${shareOf(parts[p]?.mtd ?? 0, total) * 100}%`, background: PART_COLOR[p] }} />
+          ))}
         </div>
       )}
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4 xl:grid-cols-7">
@@ -579,12 +582,13 @@ export function ProductsPanel({ d, t, f, locale }: Common & { d: CostsDashboard;
 export function EnvsPanel({ d, t, f }: Common & { d: CostsDashboard }) {
   const values = ENV_KEYS.map((e) => ({ env: e, value: d.envs[e] ?? 0 }));
   const total = values.reduce((s, v) => s + v.value, 0);
+  const active = values.filter((v) => v.value > 0);
   return (
     <section className="cost-panel min-w-0 p-5 sm:p-6" aria-labelledby="costs-envs-title" data-testid="costs-envs">
       <h2 id="costs-envs-title" className={sectionTitle}>{t('costs.breakdown.envsTitle')}</h2>
       <p className={`${sectionNote} mb-4`}>{t('costs.breakdown.envsNote')}</p>
-      <div className="cost-bar-track mb-4 flex h-3 w-full overflow-hidden" aria-hidden="true">
-        {total > 0 && values.map((v) => <span key={v.env} style={{ width: `${shareOf(v.value, total) * 100}%`, background: ENV_COLOR[v.env] }} />)}
+      <div className={`cost-bar-track mb-4 flex h-3 w-full overflow-hidden ${total > 0 ? 'cost-bar-segmented' : ''}`} aria-hidden="true" data-testid="costs-envs-bar">
+        {total > 0 && active.map((v) => <span key={v.env} className="min-w-[3px]" style={{ width: `${shareOf(v.value, total) * 100}%`, background: ENV_COLOR[v.env] }} />)}
       </div>
       {/* Four across while the panel is full width; two once it sits beside By product (1800 px, page.tsx).
           A range, because Tailwind emits min-[1800px] before lg, so lg:grid-cols-4 would win over it. */}
@@ -619,7 +623,7 @@ export function TrendPanel({ d, t, f, locale, now = Date.now() }: Common & { d: 
       <TrendChart
         title={t('costs.breakdown.trendTitle')}
         days={d.trend.days}
-        series={series.length ? series : [{ key: 'total', label: t('costs.breakdown.total'), color: 'var(--accent)', values: d.trend.values }]}
+        series={series.length ? series : [{ key: 'total', label: t('costs.breakdown.total'), color: 'var(--chart-1)', values: d.trend.values }]}
         now={now}
         locale={locale}
         axisUnit={t('costs.breakdown.axisUnit')}

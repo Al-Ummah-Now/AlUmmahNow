@@ -90,7 +90,7 @@ export function Sparkline({ values, label, width = 112, height = 28, rtl = false
   const step = values.length > 1 ? width / (values.length - 1) : width;
   const points = values.map((v, i) => `${(rtl ? width - i * step : i * step).toFixed(1)},${(height - 2 - (v / max) * (height - 4)).toFixed(1)}`).join(' ');
   return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} className="text-accent overflow-visible" style={{ direction: 'ltr' }} data-testid="error-sparkline">
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} className="text-chart-1 overflow-visible" style={{ direction: 'ltr' }} data-testid="error-sparkline">
       <line x1="0" y1={height - 1} x2={width} y2={height - 1} className="stroke-border" strokeWidth="1" />
       {values.length > 0 && <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />}
     </svg>
@@ -165,7 +165,7 @@ export function HourlyChart({
             <div className="absolute inset-0 flex items-end gap-px">
               {hours.map((h) => (
                 <div key={h.hour} className="group relative flex h-full flex-1 items-end">
-                  <div className="w-full rounded-t-sm bg-accent group-hover:opacity-80" style={{ height: h.occurrences ? `max(2px, ${(h.occurrences / scale.top) * 100}%)` : 0 }} />
+                  <div className="w-full rounded-t-sm bg-chart-1 group-hover:opacity-80" style={{ height: h.occurrences ? `max(2px, ${(h.occurrences / scale.top) * 100}%)` : 0 }} />
                   <span
                     className="pointer-events-none absolute bottom-full start-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded border border-border bg-surface px-2 py-1 text-xs text-fg shadow group-hover:block rtl:translate-x-1/2"
                     aria-hidden="true"
