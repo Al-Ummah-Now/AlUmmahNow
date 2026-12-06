@@ -79,7 +79,9 @@ describe('Costs ledger (COSTS-ACCURACY)', () => {
 
   it('marks a day final once the collector closed it, and says No access with the credential and permission when it was refused', async () => {
     const db = costsD1();
+    // Usage collected on the 5th and 6th only: the 1st–4th were refused and nothing was ever read
     await seedWorkers(db);
+    await db.prepare("DELETE FROM ops_daily WHERE day < '2026-12-05'").run();
     for (const day of ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04']) await source(db, 'cloudflare_ops', OLD, day, 'no_access', { credential: 'cloudflare_old', reason: 'no_token' });
     await source(db, 'cloudflare_ops', NEW, '2026-12-05', 'final', { credential: 'cloudflare' });
     await source(db, 'cloudflare_ops', NEW, '2026-12-06', 'measured', { credential: 'cloudflare' });
@@ -93,6 +95,18 @@ describe('Costs ledger (COSTS-ACCURACY)', () => {
     const c = d.ledger.lines.find((l) => l.id === 'containers')!;
     assert.equal(c.access[0]!.permission, 'containers');
     assert.equal(c.todayProvenance, 'no_access');
+  });
+
+  it('days collected before the account move stay measured although the old account now refuses (no No access for them)', async () => {
+    const db = costsD1();
+    await seedWorkers(db);
+    for (const day of ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04']) await source(db, 'cloudflare_ops', OLD, day, 'no_access', { credential: 'cloudflare_old', reason: 'no_token' });
+    await source(db, 'cloudflare_ops', NEW, '2026-12-05', 'final', { credential: 'cloudflare' });
+    const d = await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1() } as never, NOW);
+    const w = d.ledger.lines.find((l) => l.id === 'workers')!;
+    assert.deepEqual(w.days.map((x) => x.provenance), ['measured', 'measured', 'measured', 'measured', 'final', 'measured']);
+    assert.deepEqual(w.access, []);
+    assert.equal(w.provenance, 'measured');
   });
 
   it('without Workers Paid charges no plan fee and nothing but R2, and shows the free plan’s daily limits', async () => {
