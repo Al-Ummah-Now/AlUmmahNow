@@ -109,3 +109,13 @@ test('the status mode prints its known list names and counts only', () => {
 	assert.match(text, /- counts not read/);
 	assert.doesNotMatch(text, /video_0123456789abcdef/);
 });
+
+test('the captions mode prints its known list names and counts only', () => {
+	const lines = publicMedia({ env: 'production', since: new Date(0), until: new Date(0), deployments: null, backlog: { queue: null, dlq: null }, containers: null, starts: null, logs: [], captions: { jobs: 12, usage: null, 'video_0123456789abcdef': 9 } as never });
+	const text = lines.join('\n');
+	assert.match(text, /^# Media diagnostics \(captions\)/);
+	assert.match(text, /- jobs 12/);
+	assert.match(text, /- usage not readable/);
+	assert.match(text, /- budget not read/);
+	assert.doesNotMatch(text, /video_0123456789abcdef/);
+});

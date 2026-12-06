@@ -402,6 +402,89 @@ async function readRecord(env: EnvName, id: string): Promise<Record<string, unkn
 	return recordFacts(await res.json().catch(() => undefined));
 }
 
+/** Processor's REPORTS D1 (ai_budget_daily, ai_usage_daily) per environment, from apps/processor/wrangler*.jsonc. */
+export const REPORTS_D1: Record<EnvName, string> = {
+	production: '2fe2689c-3728-4838-955c-1cbea4656514',
+	stage: '22941095-7728-4d99-9612-a353007584f4',
+	qa: 'b00c1a91-4351-48ff-b9f0-2dc75a7928bc',
+};
+/** api-videos' global settings bucket (captions/settings.json), read by key only. */
+export const SETTINGS_BUCKET: Record<EnvName, string> = { production: 'global-settings', stage: 'global-settings-stage', qa: 'global-settings-qa' };
+const CAPTION_STATUSES = "('queued', 'extracting', 'transcribing', 'translating', 'postprocessing', 'waiting_budget', 'ready', 'failed', 'cancelled')";
+
+/**
+ * --mode captions: why caption jobs wait for the caption budget (read-only SELECTs; every caption_jobs query
+ * goes through idx_caption_jobs_status, every budget/usage query through its (day, …) primary key).
+ * Who created the jobs (kind, waived = an Admin Tools import), duplicates per video and language, attempts,
+ * and the budget: what was reserved and what was really charged per UTC day, next to the configured cap.
+ */
+export const CAPTIONS_SQL = {
+	jobs: `SELECT kind, status, provider, model, waived, source_kind, COUNT(*) AS n, COUNT(DISTINCT video_id) AS videos, COUNT(DISTINCT language) AS languages,
+		COUNT(DISTINCT requested_by) AS requesters, MIN(created_at) AS first_created, MAX(created_at) AS last_created, MAX(attempts) AS max_attempts
+		FROM caption_jobs WHERE status IN ${CAPTION_STATUSES} GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY n DESC`,
+	createdPerDay: `SELECT substr(created_at, 1, 10) AS day, kind, waived, status, COUNT(*) AS n FROM caption_jobs WHERE status IN ${CAPTION_STATUSES}
+		AND created_at >= datetime('now', '-21 days') GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4`,
+	finishedPerDay: `SELECT substr(finished_at, 1, 10) AS day, kind, status, COUNT(*) AS n FROM caption_jobs WHERE status IN ('ready', 'failed', 'cancelled')
+		AND finished_at >= datetime('now', '-21 days') GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`,
+	activeDuplicates: `SELECT video_id, language, kind, COUNT(*) AS n FROM caption_jobs WHERE status NOT IN ('ready', 'failed', 'cancelled')
+		GROUP BY 1, 2, 3 HAVING COUNT(*) > 1 ORDER BY n DESC LIMIT 50`,
+	allDuplicates: `SELECT kind, n AS jobs_per_video_language, COUNT(*) AS pairs FROM (SELECT video_id, language, kind, COUNT(*) AS n FROM caption_jobs
+		WHERE status IN ${CAPTION_STATUSES} GROUP BY 1, 2, 3) GROUP BY 1, 2 ORDER BY 1, 2`,
+	waitingPerVideo: `SELECT n AS languages_waiting, COUNT(*) AS videos FROM (SELECT video_id, COUNT(*) AS n FROM caption_jobs WHERE status = 'waiting_budget'
+		GROUP BY 1) GROUP BY 1 ORDER BY 1`,
+	waitingProgress: `SELECT kind, progress_done, progress_total, attempts, COUNT(*) AS n FROM caption_jobs WHERE status = 'waiting_budget'
+		GROUP BY 1, 2, 3, 4 ORDER BY n DESC LIMIT 60`,
+	waitingErrors: `SELECT kind, substr(COALESCE(error, ''), 1, 60) AS error, COUNT(*) AS n FROM caption_jobs WHERE status IN ('failed', 'waiting_budget')
+		GROUP BY 1, 2 ORDER BY n DESC LIMIT 30`,
+} as const;
+export const BUDGET_SQL = {
+	budget: `SELECT day, feature, reserved, reserved * 0.011 / 1000 AS reserved_usd FROM ai_budget_daily
+		WHERE day >= date('now', '-21 days') AND feature IN ('captions', 'inline_translate') ORDER BY day, feature`,
+	usage: `SELECT day, feature, model, calls, input_tokens, output_tokens, neurons, usd FROM ai_usage_daily
+		WHERE day >= date('now', '-21 days') AND feature IN ('captions', 'inline_translate') ORDER BY day, feature, model`,
+	features: `SELECT feature, COUNT(*) AS days, SUM(reserved) AS reserved FROM ai_budget_daily WHERE day >= date('now', '-21 days') GROUP BY 1 ORDER BY 1`,
+} as const;
+
+/** The caption settings that decide the cap (monthlyBudgetUsd / 30 a day) and the provider: numbers and switches only. */
+export function captionSettingFacts(v: any): Record<string, unknown> {
+	if (!v || typeof v !== 'object') return { settings: v === null ? 'missing (defaults: production 100 USD a month)' : 'unreadable' };
+	const t = v.translation && typeof v.translation === 'object' ? v.translation : {};
+	return {
+		monthlyBudgetUsd: v.monthlyBudgetUsd,
+		dailyBudgetUsd: typeof v.monthlyBudgetUsd === 'number' ? Math.round((v.monthlyBudgetUsd / 30) * 100) / 100 : undefined,
+		translation: { enabled: t.enabled, provider: t.provider, model: t.model, deeplLanguages: Array.isArray(t.deeplLanguages) ? t.deeplLanguages.length : undefined },
+		inlineMonthlyBudgetUsd: v.inline?.monthlyBudgetUsd,
+	};
+}
+
+const captionCounts: Partial<Record<string, number | null>> = {};
+
+async function captionsReport(env: EnvName): Promise<void> {
+	p('# Caption jobs and the caption budget (read-only)');
+	const lists: [string, string, string][] = [
+		...Object.entries(CAPTIONS_SQL).map(([n, sql]) => [n, SEARCH_D1[env], sql] as [string, string, string]),
+		...Object.entries(BUDGET_SQL).map(([n, sql]) => [n, REPORTS_D1[env], sql] as [string, string, string]),
+	];
+	for (const [name, db, sql] of lists) {
+		const r = await post(`/accounts/${account}/d1/database/${db}/query`, { sql });
+		p(`## ${name}`);
+		if (!r.ok) {
+			captionCounts[name] = null;
+			p(`- not readable: ${errs(r)}`);
+			continue;
+		}
+		const rows: Record<string, unknown>[] = r.body?.result?.[0]?.results ?? [];
+		captionCounts[name] = rows.length;
+		for (const row of rows) p(`- ${JSON.stringify(row)}`);
+		p();
+	}
+	p('## settings');
+	const res = await fetch(`${API}/accounts/${account}/r2/buckets/${SETTINGS_BUCKET[env]}/objects/${encodeURIComponent('captions/settings.json')}`, { headers: { authorization: `Bearer ${token}` } });
+	if (res.status === 404) p(`- ${JSON.stringify(captionSettingFacts(null))}`);
+	else if (!res.ok) p(`- not readable: HTTP ${res.status}`);
+	else p(`- ${JSON.stringify(captionSettingFacts(await res.json().catch(() => undefined)))}`);
+}
+
 /** The public part of the status mode: how many rows each list has. */
 const statusCounts: Partial<Record<keyof typeof STATUS_SQL, number | null>> = {};
 
@@ -438,12 +521,15 @@ async function main(): Promise<void> {
 	const until = new Date();
 	const since = new Date(until.getTime() - hours * 3600_000);
 	const names = namesFor(env);
-	const statusMode = arg('mode', 'full') === 'status';
+	const mode = arg('mode', 'full');
+	const statusMode = mode === 'status';
+	const captionsMode = mode === 'captions';
 	if (statusMode) await statusReport(env);
+	else if (captionsMode) await captionsReport(env);
 	else await fullReport(env, names, since, until, search);
 	const sealedPath = arg('sealed', '');
 	if (sealedPath) writeFileSync(sealedPath, JSON.stringify(seal(out.join('\n') + '\n')));
-	process.stdout.write(publicMedia({ env, since, until, ...data, ...(statusMode ? { status: statusCounts } : {}) }).join('\n') + '\n');
+	process.stdout.write(publicMedia({ env, since, until, ...data, ...(statusMode ? { status: statusCounts } : {}), ...(captionsMode ? { captions: captionCounts } : {}) }).join('\n') + '\n');
 }
 
 async function fullReport(env: EnvName, names: Names, since: Date, until: Date, search: string): Promise<void> {
