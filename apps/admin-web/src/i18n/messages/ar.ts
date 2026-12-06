@@ -2910,6 +2910,7 @@ const ar: Messages = {
       retryInJobs: 'أعد المحاولة من «المهام» في هذه الصفحة.',
       history: 'الإصدارات',
       versionLine: 'الإصدار {version}، {date}',
+      versionAt: '{version}، {date}',
       live: 'المنشور',
       resetOn: 'أُعيد إلى تصميم الموقع في {date}',
       reset: 'إعادة إلى تصميم الموقع',

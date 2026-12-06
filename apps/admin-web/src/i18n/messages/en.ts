@@ -2916,6 +2916,7 @@ const en = {
       retryInJobs: 'Retry it from Jobs on this page.',
       history: 'Versions',
       versionLine: 'Version {version}, {date}',
+      versionAt: '{version}, {date}',
       live: 'Live',
       resetOn: 'Reset to the site design on {date}',
       reset: 'Reset to the site design',

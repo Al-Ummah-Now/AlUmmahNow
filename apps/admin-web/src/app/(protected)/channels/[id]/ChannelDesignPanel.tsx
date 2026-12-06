@@ -45,7 +45,7 @@ export function ChannelDesignPanel({ channelId, view, canReset, reset: resetDesi
         <div className="space-y-3">
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm" data-testid="channel-design-summary">
             <dt className="text-fg-muted">{t('channels.design.version')}</dt>
-            <dd>{formatNumber(published.version, locale)} · {formatDate(published.publishedAt, locale, true)}</dd>
+            <dd>{t('channels.design.versionAt', { version: formatNumber(published.version, locale), date: formatDate(published.publishedAt, locale, true) })}</dd>
             <dt className="text-fg-muted">{t('channels.design.theme')}</dt>
             <dd>{themeOf(published.themeRef) ?? t('channels.design.siteTheme')}</dd>
             <dt className="text-fg-muted">{t('channels.design.modes')}</dt>
@@ -112,7 +112,7 @@ export function ChannelDesignPanel({ channelId, view, canReset, reset: resetDesi
             {history.map((h) => (
               <li key={h.version}>
                 {t('channels.design.versionLine', { version: formatNumber(h.version, locale), date: formatDate(h.publishedAt, locale, true) })}
-                {published?.version === h.version && <> · <Chip tone="good">{t('channels.design.live')}</Chip></>}
+                {published?.version === h.version && <span className="ms-2"><Chip tone="good">{t('channels.design.live')}</Chip></span>}
               </li>
             ))}
           </ul>
