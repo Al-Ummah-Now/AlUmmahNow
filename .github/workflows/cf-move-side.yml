@@ -23,6 +23,8 @@ name: Cloudflare account move - side job
 #   audit-secrets  read-only (scripts/cf-move/credentials.ts): checks the account-bound credentials in the shared
 #          Secrets Store (Cloudflare tokens, the Turnstile secret) from a temporary probe Worker in the target account,
 #          so no value reaches the runner, and lists admin-set overrides. Fails when one is invalid in the target.
+#   costs  read-only, both accounts (scripts/cf-move/containers.ts): al-ummah's container applications per day and
+#          hour, Workers AI neurons per day and model, and SELECTs of our own cost tables, to check the Costs page.
 #   store-turnstile  copies the target Turnstile widget's secret (sitekey in the id maps) into Secrets Store
 #          turnstile-secret, production's TURNSTILE_SECRET. Siteverify from a temporary probe Worker must accept it
 #          first, or nothing is written. A check only unless confirmed with "APPLY store turnstile-secret".
@@ -35,7 +37,7 @@ on:
         required: true
         default: peek
         type: choice
-        options: [peek, stubs, copy, queues, ensure-queues, access, empty, audit-secrets, store-turnstile]
+        options: [peek, stubs, copy, queues, ensure-queues, access, empty, audit-secrets, store-turnstile, costs]
       confirm:
         description: 'stubs: APPLY stubs prod. copy: APPLY copy <bucket>. ensure-queues: APPLY queues. empty: APPLY empty <env> (empty is a dry run). store-turnstile: APPLY store turnstile-secret'
         required: false
@@ -98,8 +100,8 @@ jobs:
           # Read by queues and access only (the source account, until the CI credentials flip).
           CLOUDFLARE_ACCOUNT_ID: ${{ (inputs.job == 'queues' || inputs.job == 'access') && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
           CLOUDFLARE_API_TOKEN: ${{ (inputs.job == 'queues' || inputs.job == 'access') && secrets.CLOUDFLARE_API_TOKEN || '' }}
-          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ (inputs.job == 'queues' || inputs.job == 'access') && secrets.CF_MOVE_SOURCE_ACCOUNT_ID || '' }}
-          CF_MOVE_SOURCE_API_TOKEN: ${{ (inputs.job == 'queues' || inputs.job == 'access') && secrets.CF_MOVE_SOURCE_API_TOKEN || '' }}
+          CF_MOVE_SOURCE_ACCOUNT_ID: ${{ (inputs.job == 'queues' || inputs.job == 'access' || inputs.job == 'costs') && secrets.CF_MOVE_SOURCE_ACCOUNT_ID || '' }}
+          CF_MOVE_SOURCE_API_TOKEN: ${{ (inputs.job == 'queues' || inputs.job == 'access' || inputs.job == 'costs') && secrets.CF_MOVE_SOURCE_API_TOKEN || '' }}
           SIDE_JOB: ${{ inputs.job }}
           SIDE_CONFIRM: ${{ inputs.confirm }}
           SIDE_BUCKET: ${{ inputs.bucket }}
