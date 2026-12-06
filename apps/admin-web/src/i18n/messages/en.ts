@@ -5320,7 +5320,7 @@ const en = {
     loadFailed: 'Could not load the costs. Try again in a\u00a0minute.',
     notConfigured: 'Costs are not set up in this environment.',
     notReady: 'The cost tables are not ready yet: the next deploy migrates them.',
-    estimated: 'Estimates. The budget counts Cloudflare as billed, after the account’s included usage; the breakdowns, trend and drivers show Cloudflare at list price.',
+    estimated: 'Every figure below is labelled Final, Measured or Estimate. The budget counts Cloudflare as billed, after the account’s included usage; the breakdowns, trend and drivers show Cloudflare at list price.',
     dataAsOf: 'Data as of {time}',
     dataRefused: 'Cloudflare figures as of {time}: later collections were refused',
     dataStale: 'Data as of {time}: more than two hours old',
