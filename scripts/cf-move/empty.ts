@@ -274,6 +274,7 @@ export function maskError(error: unknown) {
     .replace(/\b[A-Za-z0-9_-]{20,}\b/g, '<id>')
     .replace(/\d{6,}/g, '<n>')
     .replace(/[|\r\n]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
     .slice(0, 160);
 }
 
