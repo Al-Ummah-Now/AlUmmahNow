@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COST_INPUT_SQL, namesFor, percentile, SEARCH_D1, SLOWEST_STARTS_SQL, START_TIMES_SQL, startTimeSummary, STATUS_SQL, recordFacts } from '../media-diagnostics.ts';
+import { BUDGET_SQL, CAPTIONS_SQL, captionSettingFacts, REPORTS_D1, SETTINGS_BUCKET, COST_INPUT_SQL, namesFor, percentile, SEARCH_D1, SLOWEST_STARTS_SQL, START_TIMES_SQL, startTimeSummary, STATUS_SQL, recordFacts } from '../media-diagnostics.ts';
 import { readFileSync } from 'node:fs';
 
 test('production names are the al-ummah media resources only', () => {
@@ -59,4 +59,28 @@ test('a record is read for its processing state only', () => {
 	for (const hidden of ['Secret title', 'u1', 'c1', 'a.mp4', '"ref"', 'loopId']) assert.ok(!text.includes(hidden), hidden);
 	assert.equal((facts.r2 as { status: string }).status, 'queued');
 	assert.deepEqual(recordFacts(null), { record: 'missing' });
+});
+
+test('captions mode is read only: SELECTs through the status index and the day keys, on the right databases', () => {
+	for (const sql of [...Object.values(CAPTIONS_SQL), ...Object.values(BUDGET_SQL)]) {
+		assert.match(sql, /^SELECT /);
+		assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|DROP|ALTER|REPLACE|PRAGMA|title|email)\b/i);
+	}
+	// No full scan of caption_jobs: every query filters on status (idx_caption_jobs_status)
+	for (const sql of Object.values(CAPTIONS_SQL)) assert.match(sql, /WHERE status (IN|NOT IN|=) /);
+	for (const sql of Object.values(BUDGET_SQL)) assert.match(sql, /WHERE day >= date\('now', '-21 days'\)/);
+	const root = new URL('../../../apps/', import.meta.url);
+	const prod = readFileSync(new URL('processor/wrangler.jsonc', root), 'utf8');
+	assert.ok(prod.includes(REPORTS_D1.production) && prod.includes(REPORTS_D1.stage));
+	assert.ok(readFileSync(new URL('processor/wrangler.qa.jsonc', root), 'utf8').includes(REPORTS_D1.qa));
+	const api = readFileSync(new URL('api-videos/wrangler.jsonc', root), 'utf8');
+	assert.ok(api.includes(`"${SETTINGS_BUCKET.production}"`) && api.includes(`"${SETTINGS_BUCKET.stage}"`));
+	assert.ok(readFileSync(new URL('api-videos/wrangler.qa.jsonc', root), 'utf8').includes(`"${SETTINGS_BUCKET.qa}"`));
+});
+
+test('caption settings facts: the budget numbers and switches only', () => {
+	assert.deepEqual(captionSettingFacts({ monthlyBudgetUsd: 100, translation: { enabled: true, provider: 'deepl', model: 'm', deeplLanguages: ['en', 'fr'], secret: 'x' }, inline: { monthlyBudgetUsd: 20 } }), {
+		monthlyBudgetUsd: 100, dailyBudgetUsd: 3.33, translation: { enabled: true, provider: 'deepl', model: 'm', deeplLanguages: 2 }, inlineMonthlyBudgetUsd: 20,
+	});
+	assert.match(String(captionSettingFacts(null).settings), /^missing/);
 });

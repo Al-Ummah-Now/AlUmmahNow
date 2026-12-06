@@ -125,14 +125,26 @@ export interface MediaData {
 	logs: LogCount[];
 	/** --mode status: rows per list (media-diagnostics STATUS_SQL) */
 	status?: Partial<Record<string, number | null>>;
+	/** --mode captions: rows per list (media-diagnostics CAPTIONS_SQL, BUDGET_SQL) */
+	captions?: Partial<Record<string, number | null>>;
 }
 
 /** The status mode's lists, by name: nothing else is printed */
 const STATUS_LISTS = ['counts', 'errors', 'r2FailedShownOtherwise', 'jobsStuck', 'noJob', 'uploadFailedShownOtherwise', 'active', 'failed', 'processingDayOld'];
 
+/** The captions mode's lists, by name: row counts only */
+const CAPTION_LISTS = ['jobs', 'createdPerDay', 'finishedPerDay', 'activeDuplicates', 'allDuplicates', 'waitingPerVideo', 'waitingProgress', 'waitingErrors', 'budget', 'usage', 'features'];
+
 /** The public lines of media-diagnostics. */
 export function publicMedia(d: MediaData): string[] {
 	const n = (v: number | null) => (v === null ? 'not readable' : publicCount(Math.round(v)));
+	if (d.captions) {
+		return [
+			`# Media diagnostics (captions): ${publicEnv(d.env)}, ${publicTime(d.until)}`,
+			'',
+			...CAPTION_LISTS.map((name) => `- ${name} ${name in d.captions! ? n(d.captions![name] ?? null) : 'not read'}`),
+		];
+	}
 	if (d.status) {
 		return [
 			`# Media diagnostics (status): ${publicEnv(d.env)}, ${publicTime(d.until)}`,
