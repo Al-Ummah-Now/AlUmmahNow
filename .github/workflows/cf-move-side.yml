@@ -20,6 +20,9 @@ name: Cloudflare account move - side job
 #          Buckets, databases, bindings and lifecycle rules stay. Evidence, reports, backups, sourcemaps and the
 #          analytics lake are never touched. A dry run (names and counts in the job summary) unless confirmed with
 #          "APPLY empty <env>". Runs queue one after another per env, and a run that stops partway is run again.
+#   audit-secrets  read-only (scripts/cf-move/credentials.ts): checks the account-bound credentials in the shared
+#          Secrets Store (Cloudflare tokens, the Turnstile secret) from a temporary probe Worker in the target account,
+#          so no value reaches the runner, and lists admin-set overrides. Fails when one is invalid in the target.
 
 on:
   workflow_dispatch:
@@ -29,7 +32,7 @@ on:
         required: true
         default: peek
         type: choice
-        options: [peek, stubs, copy, queues, ensure-queues, access, empty]
+        options: [peek, stubs, copy, queues, ensure-queues, access, empty, audit-secrets]
       confirm:
         description: 'stubs: APPLY stubs prod. copy: APPLY copy <bucket>. ensure-queues: APPLY queues. empty: APPLY empty <env> (empty is a dry run)'
         required: false
@@ -79,7 +82,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install Wrangler
-        if: inputs.job == 'stubs'
+        if: inputs.job == 'stubs' || inputs.job == 'audit-secrets'
         run: |
           set -euo pipefail
           # The lockfile's Wrangler, outside the workspace (no private registry needed). No credentials in this step.
@@ -99,6 +102,17 @@ jobs:
           SIDE_BUCKET: ${{ inputs.bucket }}
           SIDE_ENV: ${{ inputs.env }}
         run: node --experimental-strip-types --no-warnings scripts/cf-move/side.ts "$SIDE_JOB" --confirm "$SIDE_CONFIRM" --bucket "$SIDE_BUCKET" --env "$SIDE_ENV"
+      - name: Delete the audit probe Worker
+        # The job deletes it itself; this catches a run that died before its finally block.
+        if: always() && inputs.job == 'audit-secrets'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_MOVE_TARGET_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_MOVE_TARGET_API_TOKEN }}
+          SCRIPT: al-ummah-cf-move-audit-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$SCRIPT?force=true")
+          echo "probe Worker delete: HTTP $code (404 = already gone)"
 
   shards:
     name: Shard list
