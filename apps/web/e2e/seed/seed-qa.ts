@@ -421,22 +421,40 @@ async function getUploadStatus(session: SessionTokens, video: { id: string; chan
 }
 
 /**
- * A ready seed video whose served thumbnail is gone (404/410): its media was deleted behind the
- * record's back, so the record still says ready (2026-12-06: a stale deployment's test-library
- * purge deleted the stage seed's Bunny copies; the list kept serving their 404 thumbnails and the
- * release's thumbnail check failed). Undefined when it cannot tell (no URL, network error, other
+ * A ready seed video whose served media is gone (404/410): deleted behind the record's back, so the
+ * record still says ready (2026-12-06: a stale deployment's test-library purge deleted the stage
+ * seed's Bunny copies; lists kept serving their 404 thumbnails and the release's thumbnail check
+ * failed). Checked: the owner's served thumbnail and the first picker frame (Bunny's thumbnail_1,
+ * which every ready Bunny copy has). Undefined when it cannot tell (no URL, network error, other
  * status): never replace on a guess.
  */
-async function servedMediaGone(video: VideoRecord): Promise<string | undefined> {
-  const url = video.thumbnailUrl;
-  if (!url || !/^https:\/\//.test(url)) return undefined;
+async function servedMediaGone(session: SessionTokens, video: VideoRecord): Promise<string | undefined> {
+  let detail: { thumbnailUrl?: string; thumbnailChoices?: string[] } | undefined;
   try {
-    const res = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(15_000) });
-    await res.body?.cancel().catch(() => undefined);
-    return res.status === 404 || res.status === 410 ? `served thumbnail answers HTTP ${res.status}` : undefined;
+    const res = await api.get<{ thumbnailUrl?: string; thumbnailChoices?: string[] }>(`/api/videos/${encodeURIComponent(video.id)}?for=edit`, {
+      token: session.accessToken,
+      channelId: video.channelId,
+      allowStatus: [404],
+    });
+    detail = res.status === 404 ? undefined : res.data;
   } catch {
-    return undefined;
+    detail = undefined;
   }
+  const urls: [string, string | undefined][] = [
+    ['thumbnail', detail?.thumbnailUrl ?? video.thumbnailUrl],
+    ['first picker frame', detail?.thumbnailChoices?.[0]],
+  ];
+  for (const [what, url] of urls) {
+    if (!url || !/^https:\/\//.test(url)) continue;
+    try {
+      const res = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(15_000) });
+      await res.body?.cancel().catch(() => undefined);
+      if (res.status === 404 || res.status === 410) return `served ${what} answers HTTP ${res.status}`;
+    } catch {
+      // Cannot tell: keep
+    }
+  }
+  return undefined;
 }
 
 async function uploadVideo(session: SessionTokens, channelId: string, def: SeedVideo): Promise<VideoRecord> {
@@ -510,7 +528,7 @@ async function ensureVideos(session: SessionTokens, channelId: string, defs: See
     if (video) {
       const age = Date.now() - new Date(video.dateCreated || 0).getTime();
       const status = await getUploadStatus(session, video);
-      const gone = status === 'ready' ? await servedMediaGone(video) : undefined;
+      const gone = status === 'ready' ? await servedMediaGone(session, video) : undefined;
       const stale = status === 'failed' || status === 'deleted' || (status === 'uploading' && age > STALE_UPLOAD_MS) || !!gone;
       if (!stale) {
         record('video', def.title, 'exists', `id=${video.id} status=${status}`);
