@@ -91,6 +91,8 @@ for (const lang of LANGS) {
       if (scene.name === 'layout') {
         // The list, the hero open for editing, the preview's Home entries
         await expect(page.getByTestId('design-layout-entry')).toHaveCount(LAYOUT.length);
+        // Studio scrolls in its own frame: the layout group itself must fit the screen
+        expect(await page.getByTestId('design-layout').evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth + 1 && el.getBoundingClientRect().left >= -1)).toBe(true);
         await page.getByTestId('design-layout-edit').first().click();
         await expect(page.getByTestId('design-layout-fields')).toBeVisible();
         await expect(page.getByTestId('design-preview-home-dark')).toBeVisible();
