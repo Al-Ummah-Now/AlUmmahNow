@@ -13,7 +13,7 @@
  *
  * admin-api's answer is passed on as it is, so a hidden feature stays 404 feature_off ("Hidden when off").
  */
-import { FEATURE_OFF_BODY, normalizeSiteHost } from '@al-ummah/shared-types';
+import { apiErrorBody, FEATURE_OFF_BODY, normalizeSiteHost } from '@al-ummah/shared-types';
 import { getCachedSecret } from '../env-helpers';
 import { logger } from '../logger';
 import { CHANNEL_ID } from './store';
@@ -87,10 +87,10 @@ export async function forwardDomainsCall(
 			headers: { 'X-API-Key': key, Authorization: authorization, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
 			body,
 		});
-		const payload = await res.json().catch(() => ({ success: false, code: 'unavailable' }));
+		const payload = await res.json().catch(() => (apiErrorBody('unavailable')));
 		return { status: res.status, body: payload };
 	} catch (error) {
 		logger.error('[SiteDomains] admin-api unreachable', { error: error instanceof Error ? error.message : String(error) });
-		return { status: 503, body: { success: false, code: 'unavailable' } };
+		return { status: 503, body: apiErrorBody('unavailable') };
 	}
 }
