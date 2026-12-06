@@ -307,7 +307,7 @@ test.describe('Post manager', () => {
       await expect(page.getByRole('img', { name: 'GIF preview' })).toBeVisible();
       // The upload is a server action (the browser never calls the API itself): the stored post shows it
       await page.getByRole('button', { name: 'Publish' }).click();
-      await expect(page).toHaveURL(new RegExp(`/en/settings/channel/${channelId()}/community$`), { timeout: 30000 });
+      await expect(page).toHaveURL(new RegExp(`/en/studio/${channelId()}/content/posts$`), { timeout: 30000 });
 
       // The stored post carries the upload's URL on our media host, with the GIF's size
       let gifPost: (PostRow & { gif?: { url?: string; width?: number; height?: number } }) | undefined;
