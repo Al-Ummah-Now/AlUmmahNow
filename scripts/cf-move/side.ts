@@ -17,6 +17,7 @@ import type { S3, S3Object } from './s3.ts';
 import { readState, stateBucket, stateClient } from './state.ts';
 import { PREVIEW_DOMAIN } from '../release/skew-config.ts';
 import { emptyEnv } from './empty.ts';
+import { auditSecrets } from './credentials.ts';
 
 // Side jobs that run next to a long step of the move (the final copy holds the workflow's queue for hours). They use
 // the target account only and never take the state lock or write the state, so they cannot disturb the running step.
@@ -31,6 +32,8 @@ import { emptyEnv } from './empty.ts';
 //          shards run at once on separate runners. It copies keys the target lacks and never overwrites.
 //   empty  stage or QA only (empty.ts): empties the objects and rows of an allowlist of the env's user-data buckets and
 //          databases, so the env starts fresh for the seed. A dry run (names and counts) unless confirmed.
+//   audit-secrets  read-only (credentials.ts): checks the account-bound credentials in the shared Secrets Store from a
+//          temporary probe Worker in the target, so no value reaches the runner. Fails when one is invalid.
 // Logs are public: names, counts, states and times only. No ids.
 
 const log = (line: string) => void process.stdout.write(line + '\n');
@@ -316,10 +319,10 @@ async function main() {
     confirm: {type: 'string'}, bucket: {type: 'string'}, env: {type: 'string'}, shards: {type: 'string'}, shard: {type: 'string'}, 'stale-before': {type: 'string'},
   }});
   const job = positionals[0];
-  if (positionals.length !== 1 || !['peek', 'stubs', 'copy', 'queues', 'ensure-queues', 'access', 'empty'].includes(job)) {
+  if (positionals.length !== 1 || !['peek', 'stubs', 'copy', 'queues', 'ensure-queues', 'access', 'empty', 'audit-secrets'].includes(job)) {
     throw new Error('Usage: side.ts peek [--bucket name] | stubs --confirm "APPLY stubs prod" | queues --bucket text | ' +
       'ensure-queues --bucket name,name --confirm "APPLY queues" | access | ' +
-      'copy --bucket name --shards n --shard i --confirm "APPLY copy <bucket>" | empty --env stage|qa [--confirm "APPLY empty <env>"]');
+      'copy --bucket name --shards n --shard i --confirm "APPLY copy <bucket>" | empty --env stage|qa [--confirm "APPLY empty <env>"] | audit-secrets');
   }
   if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('Side jobs run in the approved GitHub Actions workflow');
   if (job === 'stubs' && values.confirm !== 'APPLY stubs prod') throw new Error('Confirm with: APPLY stubs prod');
@@ -327,6 +330,12 @@ async function main() {
   if (job === 'empty' && values.confirm && values.confirm !== 'APPLY empty ' + values.env) throw new Error('Confirm with: APPLY empty <env>, or leave it empty for a dry run');
   const token = required('CF_MOVE_TARGET_API_TOKEN');
   const target = new Cloudflare(required('CF_MOVE_TARGET_ACCOUNT_ID'), token);
+  if (job === 'audit-secrets') {
+    const credentials = {account: target.id, token};
+    const failed = await auditSecrets(target, wranglerRunner({source: credentials, target: credentials}), run(), log);
+    if (failed) process.exitCode = 1;
+    return;
+  }
   if (job === 'ensure-queues') {
     if (values.confirm !== 'APPLY queues') throw new Error('Confirm with: APPLY queues');
     await ensureQueues(target, (values.bucket ?? '').split(',').map(name => name.trim()).filter(Boolean));

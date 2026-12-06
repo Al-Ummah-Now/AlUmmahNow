@@ -26,7 +26,7 @@ Expected on a fresh QA or stage (not a fault):
 | `provision` | Creates or reuses target resources and writes the environment's ID map (also published as an artifact for committing). |
 | `zones` | Creates the six target zones as pending, with no records, and writes the zone map. |
 | `config-rewrite` | Runs locally: replaces every source ID in the four repos with its target ID from `id-maps/` and opens four held draft PRs with the local `gh`. |
-| `secrets-relay` | Copies every Secrets Store value through temporary relay Workers and verifies HMAC digests name by name. |
+| `secrets-relay` | Copies every Secrets Store value through temporary relay Workers and verifies HMAC digests name by name. Account-bound credentials still need re-minting afterwards ("Account-bound credentials" below). |
 | `data-copy` | Starts or resumes Super Slurper jobs (or copies byte for byte on the runner, failing a bucket after 10 s without progress, or 60 s while listing, where a list page R2 is retrying counts as progress) and verifies size and streamed SHA-256. `--final` adds every D1 database and selected KV after a freeze. Every D1 database is read row by row through the query API into a SQL file and imported with `wrangler d1 execute --file`. `wrangler d1 export` is not used: it refuses databases with virtual tables (the search DB's FTS5 index next to admin jobs, billing, tiers, channel access and the caption ledger), and it writes a long row as one statement, which the import refuses over 100 KB. The dump splits such rows and carries `sqlite_sequence`, so AUTOINCREMENT ids are never reused. Per-table row counts are compared, with FTS shadow tables left out. A failed import names only known error codes (`SQLITE_*`, `D1_*`), never Wrangler's text, which can quote row data. The drain log names each queue that still holds messages. KV keys that expire during the copy are left to expire. A value that reads as missing right after it was written is read again for about a minute before it fails the copy. `--defer-buckets a,b` (workflow input `defer_buckets`) leaves those buckets out of the pass, copy and verification both, and names them in the report: the production media buckets hold about 2 TB and are copied in the background by the side job `copy`. Evidence buckets cannot be deferred. A final pass refuses once the target takes writes, because it repairs and prunes the target from the source. The runner copy prints what it has to copy after the listings and one progress line a minute. |
 | `dns-review` | Read-only (`--dry-run`): prints records, proxied flags, coverage, rulesets, the Page Rules inference and the open discovery issues. |
 | `dns-prepare` | Applies reviewed DNS, rules and fallback origins to the target zones, pending or already active. Needs every discovery issue resolved. A SaaS fallback origin the target refuses is left out when the source zone has no custom hostnames. |
@@ -39,6 +39,25 @@ Expected on a fresh QA or stage (not a fault):
 | `rehearsal` | QA only: empty the target D1 and KV copies (a failed rehearsal can leave them partly filled), check the cutover bridge on a pair of throwaway probe queues (three messages, one delayed 30 s, must reach the target probe queue unchanged; everything is removed after), freeze QA, final QA copy and verification, the admin-job re-queue list read from the copy (logged, nothing sent), then thaw QA and empty the target D1 and KV copies. |
 | `cutover` | Checkpoints account-wide stages and pauses until the owner moves the six zones. |
 | `retire` | Requires an exact confirmation, a verified cutover 30 days earlier and a drained cutover bridge (13 h old, every bridged source queue empty). Removes the bridge Worker and revokes its target token last. |
+
+## Account-bound credentials: re-mint, never relay
+
+The secrets relay copies every Secrets Store value faithfully, but some values only work in the account that issued them. A copied value is then a broken value that looks fine: the binding resolves, and each call is refused. On 2026-12-05, after the move, every media cache purge failed with 401 ("the token in the Secrets Store secret media-cdn-api-token may not purge the alummahnow.net zone"). The cost collector and `[MediaCosts]` failed with "not authorized for that account", because `media-cdn-api-token` still held the old account's token.
+
+The rule: **re-mint relayed account-bound credentials, never copy them.** After a move, set each one from its real source in the target account:
+
+| Secrets Store secret | Bound as | Source in the target | How to set it |
+| --- | --- | --- | --- |
+| `media-cdn-api-token` | api-videos `MEDIA_CDN_API_TOKEN`, `MEDIA_ANALYTICS_TOKEN`; admin-api and cost-monitor `CF_ANALYTICS_TOKEN` | org secret `CLOUDFLARE_API_TOKEN` (the release token: Zone Cache Purge and Zone Analytics Read on alummahnow.net, Account Analytics Read) | **Media CDN settings** workflow (`media-cdn.yml`) with `apply` and `store_secret`. It checks purge and analytics before it writes. The store is shared, so `env=qa` from main sets it for every env. |
+| `sites-saas-token` | admin-api `SITES_SAAS_TOKEN` | a new token with Zone SSL and Certificates Edit on the new alummahnow.org zone | Secrets Store, by the owner |
+| `cloudflare-token-manager` | admin-api `CF_TOKEN_MANAGER` | a new account-owned token in the target with API Tokens Edit and Secrets Store Edit | videos admin → Platform settings → Credentials |
+| `turnstile-secret` | admin-api, api-videos and Auth `TURNSTILE_SECRET` (production) | the secret of the widget provision created in the target (`widgets` in the id maps) | Secrets Store |
+
+Admin-set overrides also stay with the old account, because they sit in the copied D1 and R2 data: Platform settings → Credentials, Costs → Connections, and Delivery → troubleshoot token. Each one wins over its store binding. Press its **Test** in the admin, and set it again when the test fails.
+
+Values that no account issued travel fine: generated keys, Bunny, Quran Foundation, APNs, FCM, WNS, Resend and Google, and the `turnstile-secret-test` constant.
+
+**Check:** the side job `audit-secrets` (Cloudflare account move - side job) deploys a temporary probe Worker into the target account. The Worker is bound to these entries and runs each token's verify, purge, analytics and read checks inside Cloudflare. It compares the Turnstile secrets by keyed digest and lists the admin overrides. It prints names, statuses and Cloudflare codes only, and it deletes the probe when it finishes. Run it after every relay, and again after re-minting.
 
 ## Cutover bridge: no queued work is lost
 
