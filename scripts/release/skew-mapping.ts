@@ -10,6 +10,10 @@
  *   - the new build's deployment id -> "current"
  *   - every entry of the version serving now ("current" becomes its version id)
  *   - minus versions outside the retention window (open-next.config.ts SKEW_RETENTION)
+ *   - none at all when the serving version was deployed under another workers.dev
+ *     subdomain (CF_PREVIEW_DOMAIN, the account before a move): an old version
+ *     accepts a hop only on its own preview domain (skew-hop.ts), so its builds
+ *     can't be reached from here and open pages reload once instead
  *
  * The serving version is the one deployed at 100% (not the newest upload: a
  * candidate that was rolled back must not be remembered as "current").
@@ -23,6 +27,13 @@ import { fileURLToPath } from 'node:url';
 import { CfApiError, createCfClient, type CfClient } from './cf-api.ts';
 
 export const MAPPING_VAR = 'CF_DEPLOYMENT_MAPPING';
+export const PREVIEW_DOMAIN_VAR = 'CF_PREVIEW_DOMAIN';
+/**
+ * The workers.dev subdomain of the account the serving configs deploy to (each
+ * wrangler config sets CF_PREVIEW_DOMAIN to it; skew-config.ts checks they match).
+ * The account's subdomain: `cf-move-side.yml job=peek` prints it.
+ */
+export const PREVIEW_DOMAIN = 'al-ummah-now';
 export const CURRENT = 'current';
 /** Same values as SKEW_RETENTION in apps/{web,admin-web}/open-next.config.ts (a test keeps them equal) */
 export const RETENTION = { maxNumberOfVersions: 20, maxVersionAgeDays: 7 };
@@ -100,25 +111,60 @@ async function servingVersion(cf: CfClient, worker: string): Promise<string | nu
 	return latest ? ([...latest.versions].sort((a, b) => b.percentage - a.percentage)[0]?.version_id ?? null) : null;
 }
 
-async function versionMapping(cf: CfClient, worker: string, version: string): Promise<Mapping> {
+interface VersionVars {
+	mapping: Mapping;
+	/** CF_PREVIEW_DOMAIN the version was deployed with (null when it has none) */
+	previewDomain: string | null;
+}
+
+async function versionVars(cf: CfClient, worker: string, version: string): Promise<VersionVars> {
 	const detail = await cf.request<{ resources?: { bindings?: { name: string; type: string; text?: string }[] } }>(
 		'GET',
 		`/workers/scripts/${worker}/versions/${version}`
 	);
-	const binding = detail.resources?.bindings?.find((b) => b.name === MAPPING_VAR && b.type === 'plain_text');
-	if (!binding?.text) return {};
+	const text = (name: string) => detail.resources?.bindings?.find((b) => b.name === name && b.type === 'plain_text')?.text;
+	const previewDomain = text(PREVIEW_DOMAIN_VAR) ?? null;
+	const raw = text(MAPPING_VAR);
+	if (!raw) return { mapping: {}, previewDomain };
 	try {
-		return JSON.parse(binding.text) as Mapping;
+		return { mapping: JSON.parse(raw) as Mapping, previewDomain };
 	} catch {
-		return {};
+		return { mapping: {}, previewDomain };
 	}
+}
+
+/**
+ * The preview domain the version serving now was deployed with, when it is not
+ * `expected`; null when it matches, has none, or nothing serves. Such a version's
+ * build can't be reached through skew protection from this account (skew-hop.ts
+ * accepts a hop only on the old version's own domain), so promote.ts does not
+ * check it and the mapping leaves it out: open pages of it reload once.
+ */
+export async function strandedPreviewDomain(cf: CfClient, worker: string, expected = PREVIEW_DOMAIN, serving?: string | null): Promise<string | null> {
+	let current: string | null;
+	try {
+		current = serving === undefined ? await servingVersion(cf, worker) : serving;
+	} catch (error) {
+		if (error instanceof CfApiError && error.status === 404) return null; // new worker
+		throw error;
+	}
+	if (!current) return null;
+	const { previewDomain } = await versionVars(cf, worker, current);
+	return previewDomain && previewDomain !== expected ? previewDomain : null;
 }
 
 /**
  * The mapping for a new upload of `worker` whose build is `deploymentId`.
  * `serving` may be passed when the caller already knows it (promote.ts).
  */
-export async function computeMapping(cf: CfClient, worker: string, deploymentId: string, serving?: string | null, nowMs = Date.now()): Promise<Mapping> {
+export async function computeMapping(
+	cf: CfClient,
+	worker: string,
+	deploymentId: string,
+	serving?: string | null,
+	nowMs = Date.now(),
+	previewDomain = PREVIEW_DOMAIN
+): Promise<Mapping> {
 	let current: string | null;
 	try {
 		current = serving === undefined ? await servingVersion(cf, worker) : serving;
@@ -127,7 +173,11 @@ export async function computeMapping(cf: CfClient, worker: string, deploymentId:
 		throw error;
 	}
 	if (!current) return { [deploymentId]: CURRENT };
-	const [existing, versions] = await Promise.all([versionMapping(cf, worker, current), listVersions(cf, worker)]);
+	const [vars, versions] = await Promise.all([versionVars(cf, worker, current), listVersions(cf, worker)]);
+	// Deployed under another account's workers.dev: none of its builds can be reached from
+	// here. Every mapping after this one is computed by this check too, so it holds for them.
+	if (vars.previewDomain && vars.previewDomain !== previewDomain) return { [deploymentId]: CURRENT };
+	const existing = vars.mapping;
 	return nextMapping({ existing, serving: current, retained: retainedVersions(versions, nowMs), deploymentId });
 }
 

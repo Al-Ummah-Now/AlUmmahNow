@@ -34,7 +34,7 @@ import { parseJsonc } from './jsonc.ts';
 import { resolveEnv, type WranglerConfig } from './wrangler-config.ts';
 import { attachWhenMissing, ensureCustomDomains, expectedDomains } from './custom-domains.ts';
 import { REQUEST_TIMEOUT_MS, runSmoke, HOSTS, VERSIONED_HEALTH, WORKERS, type CheckResult, type SmokeEnv } from './smoke.ts';
-import { computeMapping, mappingVarArgs, readDeploymentId, SKEW_APPS } from './skew-mapping.ts';
+import { computeMapping, mappingVarArgs, readDeploymentId, SKEW_APPS, strandedPreviewDomain } from './skew-mapping.ts';
 import { RELEASE_CHECK_HEADER } from '../../packages/shared-types/src/release-check.ts';
 import { captureBuild, checkOldBuildServed, OLD_BUILD_RETRY, type BuildSnapshot } from './skew-check.ts';
 
@@ -409,8 +409,21 @@ if (isMain) {
 			addressSetting: (worker) => createCfClient().request('GET', `/workers/scripts/${worker}/subdomain`),
 			ensureDomains: async (e, list) => void (await ensureCustomDomains(createCfClient(), expectedDomains(e, list), log, attachWhenMissing(e))),
 			skewArgs: (a, previous) => skewArgsFor(a, previous, log),
-			captureBuilds: async (e, list) =>
-				Promise.all(Object.entries(SKEW_PAGES).filter(([app]) => list.includes(app)).map(([app, page]) => captureBuild(app, `${HOSTS[e][page.host]}${page.path}`))),
+			captureBuilds: async (e, list) => {
+				const pages = Object.entries(SKEW_PAGES).filter(([app]) => list.includes(app));
+				const reachable: [string, (typeof SKEW_PAGES)[string]][] = [];
+				for (const [app, page] of pages) {
+					const worker = WORKERS[e][app];
+					const stranded = await strandedPreviewDomain(createCfClient(), worker);
+					if (stranded) {
+						// First release after an account move: the old build lives on the old account's workers.dev
+						log(`${worker}: the serving version was deployed under ${stranded}.workers.dev (before the account move); its open pages reload once, so its build is not checked`);
+						continue;
+					}
+					reachable.push([app, page]);
+				}
+				return Promise.all(reachable.map(([app, page]) => captureBuild(app, `${HOSTS[e][page.host]}${page.path}`)));
+			},
 			checkSkew: async (e, snapshots, overrides) =>
 				Promise.all(
 					snapshots.map((s) => {
