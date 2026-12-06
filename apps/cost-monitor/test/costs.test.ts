@@ -260,8 +260,8 @@ describe('products', () => {
 describe('jobs', () => {
   it('the hourly cron plans collection, containers, Bunny and the account usage; the daily one the final pass and Resend', () => {
     const at = new Date('2026-11-14T03:30:00Z');
-    assert.deepEqual(plannedJobs('hourly', at).map((j) => `${j.job}:${j.day ?? ''}`), ['hourly:', 'containers:2026-11-14', 'bunny:2026-11-14', 'account:2026-11-14']);
-    assert.deepEqual(plannedJobs('daily', at).map((j) => `${j.job}:${j.day ?? ''}`), ['daily:', 'containers:2026-11-13', 'bunny:2026-11-13', 'resend:2026-11-13', 'resend:2026-11-14', 'account:2026-11-13']);
+    assert.deepEqual(plannedJobs('hourly', at).map((j) => `${j.job}:${j.day ?? ''}`), ['hourly:', 'containers:2026-11-14', 'bunny:2026-11-14', 'account:2026-11-14', 'ai:2026-11-14']);
+    assert.deepEqual(plannedJobs('daily', at).map((j) => `${j.job}:${j.day ?? ''}`), ['daily:', 'containers:2026-11-13', 'bunny:2026-11-13', 'resend:2026-11-13', 'resend:2026-11-14', 'account:2026-11-13', 'ai:2026-11-13', 'plans:2026-11-14']);
     for (const j of plannedJobs('daily', at)) assert.ok(isCostJob(j));
     assert.equal(isCostJob({ v: 1, job: 'rm -rf', at: 'x' }), false);
     assert.equal(isCostJob({ v: 1, job: ['hourly'], at: at.toISOString() }), false);
@@ -273,7 +273,7 @@ describe('jobs', () => {
     const sent: unknown[] = [];
     const env = jobsEnv({ COST_JOBS_QUEUE: { sendBatch: async (m) => void sent.push(...m) } });
     await planJobs('hourly', new Date('2026-11-14T05:10:00Z'), env, undefined, async () => assert.fail('must not run inline'));
-    assert.equal(sent.length, 4);
+    assert.equal(sent.length, 5);
   });
 
   it('with no keys at all every job is skipped, nothing is flagged', async () => {

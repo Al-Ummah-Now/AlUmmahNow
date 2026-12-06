@@ -7,17 +7,20 @@
 --   apps/cost-monitor/migrations/0005_capacity_indexes.sql
 --   apps/cost-monitor/migrations/0006_billing_meters_fixed_costs.sql
 --   apps/cost-monitor/migrations/0007_containers_account_usage.sql
+--   apps/cost-monitor/migrations/0008_costs_accuracy.sql
 
 CREATE TABLE cf_account_usage_daily (day TEXT NOT NULL, metric_id TEXT NOT NULL, metric_name TEXT NOT NULL, meter TEXT, quantity REAL NOT NULL, unit TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (day, metric_id));
+CREATE TABLE cf_ai_usage_daily (day TEXT NOT NULL, account_id TEXT NOT NULL, model TEXT NOT NULL, neurons REAL NOT NULL DEFAULT 0, requests REAL NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY (day, account_id, model));
 CREATE TABLE collector_runs (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('hourly', 'daily')), started_at TEXT NOT NULL, finished_at TEXT, status TEXT NOT NULL CHECK (status IN ('running', 'ok', 'partial', 'failed')), queries INTEGER NOT NULL DEFAULT 0, rows_written INTEGER NOT NULL DEFAULT 0, detail TEXT);
 CREATE TABLE container_usage_daily (day TEXT NOT NULL, app TEXT NOT NULL, env TEXT NOT NULL CHECK (env IN ('production', 'stage', 'qa')), vcpu_s REAL NOT NULL DEFAULT 0, memory_gib_s REAL NOT NULL DEFAULT 0, disk_gb_s REAL NOT NULL DEFAULT 0, egress_na_eu_gb REAL NOT NULL DEFAULT 0, egress_oc_kr_tw_gb REAL NOT NULL DEFAULT 0, egress_other_gb REAL NOT NULL DEFAULT 0, cost_usd REAL NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY (day, app));
 CREATE TABLE cost_alert_deliveries (fingerprint TEXT NOT NULL, user_id TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('queued', 'sent', 'sunk', 'skipped', 'failed')), kind TEXT NOT NULL, payload TEXT NOT NULL, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (fingerprint, user_id));
 CREATE TABLE "cost_alert_subscriptions" (user_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('budget', 'spike', 'digest', 'capacity')), email TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), created_at TEXT NOT NULL, PRIMARY KEY (user_id, kind));
-CREATE TABLE cost_credentials (provider TEXT PRIMARY KEY CHECK (provider IN ('cloudflare', 'bunny', 'resend')), ciphertext TEXT NOT NULL, iv TEXT NOT NULL, key_id TEXT NOT NULL, last4 TEXT NOT NULL, updated_by TEXT NOT NULL, updated_by_name TEXT, updated_at TEXT NOT NULL, test_ok INTEGER, test_message TEXT, test_at TEXT, test_detail TEXT);
+CREATE TABLE "cost_credentials" (provider TEXT PRIMARY KEY CHECK (provider IN ('cloudflare', 'cloudflare_old', 'bunny', 'resend')), ciphertext TEXT NOT NULL, iv TEXT NOT NULL, key_id TEXT NOT NULL, last4 TEXT NOT NULL, updated_by TEXT NOT NULL, updated_by_name TEXT, updated_at TEXT NOT NULL, test_ok INTEGER, test_message TEXT, test_at TEXT, test_detail TEXT);
 CREATE TABLE cost_fixed_items (id TEXT PRIMARY KEY, name TEXT NOT NULL, amount_usd REAL NOT NULL CHECK (amount_usd > 0), period TEXT NOT NULL CHECK (period IN ('monthly', 'yearly')), start_date TEXT NOT NULL, end_date TEXT, note TEXT, created_by TEXT, created_at TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL);
 CREATE TABLE cost_job_runs (id TEXT PRIMARY KEY, job TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT, status TEXT NOT NULL CHECK (status IN ('running', 'ok', 'skipped', 'failed')), attempts INTEGER NOT NULL DEFAULT 1, detail TEXT);
 CREATE TABLE cost_product_daily (day TEXT NOT NULL, env TEXT NOT NULL CHECK (env IN ('production', 'stage', 'qa', 'account')), product TEXT NOT NULL, quantity REAL, unit TEXT, cost_usd REAL NOT NULL, source TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (day, env, product));
 CREATE TABLE cost_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL);
+CREATE TABLE cost_source_days (source TEXT NOT NULL, account_id TEXT NOT NULL DEFAULT '', day TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('measured', 'final', 'no_access')), credential TEXT, reason TEXT, permission TEXT, detail TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (source, account_id, day));
 CREATE TABLE d1_account_storage (hour TEXT PRIMARY KEY, bytes REAL NOT NULL, databases INTEGER NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE ops_alerts (key TEXT PRIMARY KEY, rule_id TEXT NOT NULL, resource_id TEXT NOT NULL, env TEXT NOT NULL, value REAL, opened_at TEXT NOT NULL, last_seen_at TEXT NOT NULL);
 CREATE TABLE ops_cost_alerts (key TEXT PRIMARY KEY, value REAL, opened_at TEXT NOT NULL, last_seen_at TEXT NOT NULL);
@@ -31,6 +34,7 @@ CREATE INDEX idx_container_usage_daily_env_day ON container_usage_daily (env, da
 CREATE INDEX idx_cost_alert_subscriptions_kind ON cost_alert_subscriptions (kind);
 CREATE INDEX idx_cost_job_runs_started ON cost_job_runs (started_at);
 CREATE INDEX idx_cost_product_daily_product_day ON cost_product_daily (product, day);
+CREATE INDEX idx_cost_source_days_day ON cost_source_days (day);
 CREATE INDEX idx_ops_alerts_rule ON ops_alerts (rule_id);
 CREATE INDEX idx_ops_daily_env_kind_day ON ops_daily (env, kind, day);
 CREATE INDEX idx_ops_hourly_env_kind_hour ON ops_hourly (env, kind, hour);

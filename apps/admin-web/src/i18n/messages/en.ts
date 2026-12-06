@@ -5578,11 +5578,13 @@ const en = {
     connections: {
       title: 'Connections',
       note: 'The keys the collector reads costs with. They are encrypted when saved and never shown again: only their last four characters, who set them and when.',
-      providers: { cloudflare: 'Cloudflare', bunny: 'Bunny', resend: 'Resend' },
+      providers: { cloudflare: 'Cloudflare', cloudflare_old: 'Cloudflare, account before the move', bunny: 'Bunny', resend: 'Resend' },
+      account: 'Account {id}',
       required: 'Required',
       optional: 'Optional',
       about: {
         cloudflare: 'A\u00a0read-only API token. It needs Account\u00a0Analytics:\u00a0Read. For full coverage also Workers Scripts, D1, Workers KV Storage, Workers R2 Storage, Queues and Containers: Read.',
+        cloudflare_old: 'A\u00a0read-only token of the Cloudflare account used until 4\u00a0December 2026 (Account\u00a0Analytics and Containers:\u00a0Read). December’s days before the move are read from it; without it they stay estimates, marked “no access to the old account”.',
         bunny: 'The account API key, which reads billing. Without it, Bunny is estimated from delivery.',
         resend: 'A\u00a0full-access API key, which counts the emails sent (a\u00a0sending-only key cannot). Without it, Resend shows no cost.',
       },

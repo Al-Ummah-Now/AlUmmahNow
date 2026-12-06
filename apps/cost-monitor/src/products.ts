@@ -42,6 +42,8 @@ export class ProductFetchError extends Error {
     readonly retryable: boolean,
     /** HTTP status of the refused call, when there was one */
     readonly status?: number,
+    /** Refused without a 401/403 (GraphQL "not authorized", or an account the token cannot see) */
+    readonly refusal = false,
   ) {
     super(message);
   }
