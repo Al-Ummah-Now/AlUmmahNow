@@ -43,9 +43,10 @@ function fakeS3(buckets: Record<string, string[]>, failing = new Set<string>()) 
 }
 
 /** A Cloudflare API with the env's buckets, one D1 database and no KV or Durable Objects. */
-function fakeTarget(buckets: string[], tables: Record<string, number>, writes: string[], meta: string[] = []) {
+function fakeTarget(buckets: string[], tables: Record<string, number>, writes: string[], meta: string[] = [], leases: string[] = []) {
   const rows = {...tables};
   let metaKeys = [...meta];
+  let leaseOps = [...leases];
   return new Cloudflare(TARGET, 'test', async (input, init) => {
     const url = new URL(String(input));
     const path = url.pathname.replace('/client/v4/accounts/' + TARGET, '');
@@ -76,6 +77,18 @@ function fakeTarget(buckets: string[], tables: Record<string, number>, writes: s
       }
       if (sql.startsWith('SELECT kind, CASE')) return ok([{success: true, results: [{kind: 'channel', actor: 'system', state: 'pending', n: 300, first: 't1', last: 't2'}]}]);
       if (sql.startsWith('SELECT kind, status, last_error')) return ok([{success: true, results: [{kind: 'user.erase-media', status: 'failed', error: 'Bunny 404 for 3f2a9c1e-1b2c-4d5e-8f90-123456789abc', n: 42, last: 't3'}]}]);
+      // upload_rate_leases by operation (the row resets)
+      const where = sql.match(/^(SELECT COUNT\(\*\) AS n FROM|DELETE FROM) "upload_rate_leases" WHERE "operation" = \?$/);
+      if (where) {
+        const {params} = JSON.parse(String(init?.body)) as {params: string[]};
+        if (where[1] === 'DELETE FROM') {
+          writes.push(`${sql} [${params}]`);
+          leaseOps = leaseOps.filter(op => op !== params[0]);
+          rows.upload_rate_leases = leaseOps.length;
+          return ok([{success: true, results: []}]);
+        }
+        return ok([{success: true, results: [{n: leaseOps.filter(op => op === params[0]).length}]}]);
+      }
       const count = sql.match(/^SELECT COUNT\(\*\) AS n FROM "(.+)"$/);
       if (count) return ok([{success: true, results: [{n: rows[count[1]]}]}]);
       const remove = sql.match(/^DELETE FROM "(.+)"$/);
@@ -120,6 +133,7 @@ test('the allowlists hold -<env> user-data names only, never a kept kind, and re
     assert.ok(EMPTY_D1.stage[0].tables.includes(index), index + ': the search index of the emptied content');
   }
   assert.deepEqual(EMPTY_D1.stage[0].metaReset, ['sweep:', 'search:drift:'], 'only the index cursor and drift flag are reset');
+  assert.deepEqual(EMPTY_D1.stage[0].rowResets, [{table: 'upload_rate_leases', column: 'operation', value: 'channel_create'}], 'only the channel reservations of the rate leases');
   for (const kind of ['auth-storage', 'app-config', 'tus-sessions', 'idempotency-kv', 'token-revocations']) assert.match(KV_CLASSES[kind], /keep$/);
   for (const env of ['prod', 'production', '', 'stage ', 'dev']) assert.throws(() => emptyPlan(env), /stage or qa only/);
 });
@@ -191,6 +205,29 @@ test('a dry run counts and deletes nothing; a confirmed run empties the allowlis
   assert.match(summary, /\| KV al-ummah-now-stage-new-thing \| 1 keys \| unclassified: not emptied \|/);
 
   await assert.rejects(emptyEnv(fakeTarget(names, {}, []), fakeS3(buckets()), 'prod', true, {root, log: () => {}, summary: () => {}}), /stage or qa only/);
+});
+
+test('a channel_create reservation goes with the channels it stood for; upload leases and the rate windows stay', async () => {
+  const root = idMaps('stage');
+  const tables = {content_ownership: 2, upload_rate_leases: 4, upload_rate_windows: 6};
+  const leases = ['channel_create', 'channel_create', 'video_upload', 'video_upload'];
+
+  const dryWrites: string[] = [];
+  let drySummary = '';
+  await emptyEnv(fakeTarget([], tables, dryWrites, [], leases), fakeS3({}), 'stage', false, {root, log: () => {}, summary: text => void (drySummary = text)});
+  assert.deepEqual(dryWrites, []);
+  assert.match(drySummary, /\| D1 al-ummah-now-search-stage \| 2 rows to delete: content_ownership 2; of kept tables upload_rate_leases operation=channel_create 2; keeps upload_rate_leases 4, upload_rate_windows 6 \| delete those rows, keep every other table and row/);
+
+  const writes: string[] = [];
+  let summary = '';
+  await emptyEnv(fakeTarget([], tables, writes, [], leases), fakeS3({}), 'stage', true, {root, log: () => {}, summary: text => void (summary = text)});
+  assert.deepEqual(writes, ['DELETE FROM "content_ownership"', 'DELETE FROM search_meta (index state)', 'DELETE FROM "upload_rate_leases" WHERE "operation" = ? [channel_create]'], 'the upload leases and the windows keep their rows');
+  assert.match(summary, /\| D1 al-ummah-now-search-stage \| 2 rows: content_ownership 2; of kept tables upload_rate_leases operation=channel_create 2; .* \| those rows deleted \|/);
+
+  // Nothing left to reset: an empty that already ran says so
+  let again = '';
+  await emptyEnv(fakeTarget([], {content_ownership: 0, upload_rate_leases: 2}, [], [], ['video_upload', 'video_upload']), fakeS3({}), 'stage', false, {root, log: () => {}, summary: text => void (again = text)});
+  assert.match(again, /\| D1 al-ummah-now-search-stage \| 0 rows to delete: no rows; keeps upload_rate_leases 2 \| already empty \|/);
 });
 
 test('a job error in the public summary masks ids, emails and long numbers', () => {

@@ -58,11 +58,20 @@ const SEARCH_TABLES = ['content_ownership', 'channel_access', 'creator_tier_assi
  * and a clean pass do the same), so the next pass starts from the first key.
  */
 const SEARCH_META_RESET = ['sweep:', 'search:drift:'];
+/**
+ * Rows of a kept table that stand for the emptied data, deleted by an exact match; the rest of the table stays.
+ * upload_rate_leases: a `channel_create` reservation counts toward its owner's channel limit while its channel is neither
+ * in content_ownership nor tombstoned (api-videos lib/creatorTiers.ts countChannelSlots, 24 h). Once those tables are
+ * emptied, every earlier create reads as one still in flight and the reseed hits `channel_limit` (QA, 2026-12-06).
+ * Upload leases and the rate windows stay.
+ */
+export interface RowReset {table: string; column: string; value: string}
+const SEARCH_ROW_RESETS: readonly RowReset[] = [{table: 'upload_rate_leases', column: 'operation', value: 'channel_create'}];
 const NOTIFICATION_TABLES = ['channel_subscriptions', 'channel_subscribers', 'channel_subscriber_counts',
   'channel_subscription_imports', 'channel_subscription_import_state', 'analytics_daily', 'analytics_dedupe', 'notifications', 'liked_videos'];
-export const EMPTY_D1: Record<EmptyEnv, readonly {name: string; tables: readonly string[]; metaReset?: readonly string[]}[]> = {
-  stage: [{name: 'al-ummah-now-search-stage', tables: SEARCH_TABLES, metaReset: SEARCH_META_RESET}, {name: 'al-ummah-now-notifications-stage', tables: NOTIFICATION_TABLES}],
-  qa: [{name: 'al-ummah-now-search-qa', tables: SEARCH_TABLES, metaReset: SEARCH_META_RESET}, {name: 'al-ummah-now-notifications-qa', tables: NOTIFICATION_TABLES}],
+export const EMPTY_D1: Record<EmptyEnv, readonly {name: string; tables: readonly string[]; metaReset?: readonly string[]; rowResets?: readonly RowReset[]}[]> = {
+  stage: [{name: 'al-ummah-now-search-stage', tables: SEARCH_TABLES, metaReset: SEARCH_META_RESET, rowResets: SEARCH_ROW_RESETS}, {name: 'al-ummah-now-notifications-stage', tables: NOTIFICATION_TABLES}],
+  qa: [{name: 'al-ummah-now-search-qa', tables: SEARCH_TABLES, metaReset: SEARCH_META_RESET, rowResets: SEARCH_ROW_RESETS}, {name: 'al-ummah-now-notifications-qa', tables: NOTIFICATION_TABLES}],
 };
 
 /**
@@ -107,7 +116,7 @@ const NEVER = /csam|evidence|report|backup|sourcemap|analytics-lake|diagnostic|g
 export function emptyPlan(env: string) {
   if (env !== 'stage' && env !== 'qa') throw new Error('empty runs on stage or qa only');
   const buckets = [...EMPTY_BUCKETS[env]];
-  const databases = EMPTY_D1[env].map(database => ({name: database.name, tables: [...database.tables], metaReset: [...database.metaReset ?? []]}));
+  const databases = EMPTY_D1[env].map(database => ({name: database.name, tables: [...database.tables], metaReset: [...database.metaReset ?? []], rowResets: [...database.rowResets ?? []]}));
   for (const name of [...buckets, ...databases.map(database => database.name)]) {
     if (!name.endsWith('-' + env)) throw new Error(`${name} is not a ${env} name`);
     if (NEVER.test(name)) throw new Error(`${name} is never emptied`);
@@ -116,6 +125,10 @@ export function emptyPlan(env: string) {
     if (/^(sqlite_|_cf_|d1_migrations$)/.test(table) || /setting|config|tier(s|_settings)$|switch|categor|rail|support|admin|lake/.test(table)) {
       throw new Error(`${table} is never emptied`);
     }
+  }
+  for (const reset of databases.flatMap(database => database.rowResets)) {
+    if (![reset.table, reset.column].every(name => /^[a-z_]+$/.test(name)) || !reset.value) throw new Error(`${reset.table}: not a row reset`);
+    if (databases.some(database => database.tables.includes(reset.table))) throw new Error(`${reset.table} is emptied whole: no row reset`);
   }
   if (new Set(buckets).size !== buckets.length || new Set(databases.map(database => database.name)).size !== databases.length) throw new Error('duplicate name');
   return {env: env as EmptyEnv, buckets, databases};
@@ -228,6 +241,23 @@ async function metaState(target: Cloudflare, id: string, prefixes: string[]) {
   return rows.map(row => row.key);
 }
 
+/** Rows each reset matches, by `table.column=value`; a table the database lacks counts none. */
+async function rowResetCounts(target: Cloudflare, id: string, resets: RowReset[], present: Record<string, number>) {
+  const out: {reset: RowReset; n: number}[] = [];
+  for (const reset of resets) {
+    const n = reset.table in present ? Number((await d1Read(target, id, `SELECT COUNT(*) AS n FROM ${quote(reset.table)} WHERE ${quote(reset.column)} = ?`, [reset.value]))[0]?.n ?? 0) : 0;
+    out.push({reset, n});
+  }
+  return out;
+}
+
+async function applyRowResets(target: Cloudflare, id: string, resets: RowReset[], present: Record<string, number>) {
+  for (const reset of resets) {
+    if (reset.table in present) await d1Query(target, id, `DELETE FROM ${quote(reset.table)} WHERE ${quote(reset.column)} = ?`, [reset.value]);
+  }
+  return (await rowResetCounts(target, id, resets, present)).every(row => row.n === 0);
+}
+
 async function resetMeta(target: Cloudflare, id: string, prefixes: string[]) {
   if (!prefixes.length) return true;
   await d1Query(target, id, `DELETE FROM search_meta WHERE ${prefixed('key', prefixes)}`, prefixArgs(prefixes));
@@ -331,7 +361,7 @@ export async function emptyEnv(target: Cloudflare, s3: S3, env: string, apply: b
     out(`| R2 ${bucket} | ${before.objects} objects, ${gb(before.bytes)} | ${result.deleted} deleted` +
       (result.failed ? `, ${result.failed} failed` : '') + (result.done ? ', empty' : ', NOT empty: run again') + ' |');
   }
-  for (const {name, tables, metaReset} of plan.databases) {
+  for (const {name, tables, metaReset, rowResets} of plan.databases) {
     const id = await databaseId(target, name);
     if (!id) {
       out(`| D1 ${name} | missing | nothing to do |`);
@@ -345,13 +375,16 @@ export async function emptyEnv(target: Cloudflare, s3: S3, env: string, apply: b
     const keeps = `; keeps ${list(kept)}`;
     const meta = 'search_meta' in counts && metaReset.length ? await metaState(target, id, metaReset) : [];
     const resets = meta.length ? `; search_meta index state ${meta.join(', ')}` : '';
-    if (!apply || (rows === 0 && !meta.length)) {
-      out(`| D1 ${name} | ${rows} rows to delete: ${list(emptied)}${resets}${keeps} | ${rows || meta.length ? 'delete those rows' + (meta.length ? ' and reset that index state' : '') + ', keep every other table, the schema and migrations' : 'already empty'} |`);
+    const matched = (await rowResetCounts(target, id, rowResets, counts)).filter(row => row.n > 0);
+    const rowsOf = matched.length ? `; of kept tables ${matched.map(row => `${row.reset.table} ${row.reset.column}=${row.reset.value} ${row.n}`).join(', ')}` : '';
+    const more = meta.length || matched.length;
+    if (!apply || (rows === 0 && !more)) {
+      out(`| D1 ${name} | ${rows} rows to delete: ${list(emptied)}${resets}${rowsOf}${keeps} | ${rows || more ? 'delete those rows' + (meta.length ? ' and reset that index state' : '') + ', keep every other table and row, the schema and migrations' : 'already empty'} |`);
       continue;
     }
-    const done = await emptyTables(target, id, emptied) && await resetMeta(target, id, metaReset);
+    const done = await emptyTables(target, id, emptied) && await resetMeta(target, id, metaReset) && await applyRowResets(target, id, rowResets, counts);
     if (!done) unfinished++;
-    out(`| D1 ${name} | ${rows} rows: ${list(emptied)}${resets}${keeps} | ${done ? 'those rows deleted' + (meta.length ? ', index state reset' : '') : 'NOT empty: run again'} |`);
+    out(`| D1 ${name} | ${rows} rows: ${list(emptied)}${resets}${rowsOf}${keeps} | ${done ? 'those rows deleted' + (meta.length ? ', index state reset' : '') : 'NOT empty: run again'} |`);
   }
   const searchId = await databaseId(target, 'al-ummah-now-search-' + plan.env);
   if (searchId) await adminActivity(target, searchId, out).catch(error => out(`Admin activity unreadable: ${error instanceof Error ? error.message : 'unknown'}`));
