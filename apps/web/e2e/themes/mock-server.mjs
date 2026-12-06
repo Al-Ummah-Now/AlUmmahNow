@@ -45,6 +45,9 @@ const LONG_CHANNEL = {
   name: 'The Centre for Classical Islamic Studies and Quranic Sciences of the Western Province',
   nameLocalized: { ar: 'مركز الدراسات الإسلامية الكلاسيكية وعلوم القرآن في المنطقة الغربية' },
 };
+// channel-design-render.spec.ts's own copy of CHANNEL: only c2 and c3 carry the design, so specs running beside it
+// (pages.spec.ts on c1) never see it
+const DESIGN_CHANNEL = { ...CHANNEL, id: 'c3', handle: 'lectures-design' };
 // The channels' published design (channel-design-render.spec.ts sets it; null: none)
 let DESIGN = null;
 const designSummary = (d) => d && { version: d.version, themeId: d.themeRef ? d.themeRef.split('@')[0] : null, modes: d.modes, accent: d.accent, font: d.font, layout: d.layout ?? null, derivedFor: d.derivedFor, tokens: d.tokens };
@@ -134,12 +137,12 @@ function answer(path) {
     ...VIDEOS.slice(0, 4).map((v) => ({ text: v.title, type: 'video', id: v.id, subtitle: v.channelName, thumbnailUrl: v.thumbnailUrl })),
     { text: 'Tafsir', type: 'category', count: 12 },
   ] };
-  if (path === '/api/channels/c1/design' || path === '/api/channels/c2/design') return { success: true, result: { design: DESIGN, themeCss: null, summary: designSummary(DESIGN) } };
+  if (path === '/api/channels/c2/design' || path === '/api/channels/c3/design') return { success: true, result: { design: DESIGN, themeCss: null, summary: designSummary(DESIGN) } };
   // The channel page's Home sections: none yet (its empty state, not an error)
-  if (/^\/api\/channels\/c[12]\/sections(\/populated)?$/.test(path)) return { success: true, result: { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } } };
+  if (/^\/api\/channels\/c[23]\/sections(\/populated)?$/.test(path)) return { success: true, result: { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } } };
   if (path === '/api/channels/c2' || path === `/api/channels/by-handle/${LONG_CHANNEL.handle}`) return withDesign(LONG_CHANNEL);
-  if (path === '/api/channels/by-handle/lectures') return withDesign(CHANNEL);
-  if (/^\/api\/channels\/c1(\/owner)?$/.test(path)) return withDesign(CHANNEL);
+  if (path === '/api/channels/c3' || path === `/api/channels/by-handle/${DESIGN_CHANNEL.handle}`) return withDesign(DESIGN_CHANNEL);
+  if (/^\/api\/channels\/c1(\/owner)?$/.test(path)) return CHANNEL;
   // Studio Content > Videos: one row per status, and the tab counts
   if (path === '/api/channels/c1/content') return { success: true, result: { items: STUDIO_ROWS, cursor: null } };
   if (path === '/api/channels/c1/content/summary') return { success: true, result: { counts: { published: 9, scheduled: 1, drafts: 1, processing: 1, failed: 0 } } };

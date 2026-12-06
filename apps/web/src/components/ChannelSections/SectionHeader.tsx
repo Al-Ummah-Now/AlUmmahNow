@@ -25,7 +25,7 @@ export function SectionHeader({ title, viewAllHref, viewAllLabel }: SectionHeade
       {viewAllHref && (
         <Link
           href={viewAllHref}
-          className="flex shrink-0 items-center gap-1 rounded-sm text-sm font-medium text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex shrink-0 items-center gap-1 rounded-sm text-sm font-medium text-brand-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {viewAllLabel ?? t.channel.seeAll}
           <ChevronRight className="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
