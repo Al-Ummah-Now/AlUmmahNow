@@ -12,6 +12,7 @@ import {
   type CfMeterKey,
   type CostAccess,
   type CostLedger,
+  type CostBurst,
   type CostLedgerLine,
   type CostMeterQuota,
   type CostProvenance,
@@ -22,7 +23,8 @@ import type { Locale } from '@/i18n/config';
 import type { CostsDashboard } from '@/lib/api/costs-types';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
-import { RelatedSettings, relatedHref, type RelatedSetting } from '@/components/costs/related';
+import { settingHref } from '@/components/settings/anchor';
+import type { SettingId } from '@/lib/settings-relations';
 import type { OpsFormats } from '../operations/model';
 import { usage } from './details';
 import { sectionNote, sectionTitle } from './sections';
@@ -39,14 +41,20 @@ export interface CostFilter {
   product: CfLedgerProduct | null;
 }
 
-/** What the signed-in admin may open, for the related-settings links. */
+/** What the signed-in admin may open, for the No access notices' links. */
 export interface LedgerAccess {
-  /** ops:manage: Connections, alert settings, plans */
+  /** ops:manage: Connections and plans */
   manage: boolean;
-  /** Admin content settings: captions, AI moderation, categorize */
+  /** Admin content settings: the DeepL key on Caption settings */
   content: boolean;
-  /** media:manage: transcode troubleshooting */
-  media: boolean;
+}
+
+/** A notice's way to the fix: a link when the admin may open it, else plain text with who can. */
+interface FixTarget {
+  href: string;
+  label: string;
+  allowed: boolean;
+  why?: string;
 }
 
 interface Common {
@@ -158,15 +166,19 @@ export function AccessNotices({ lines, t, f, locale, access }: Common & { lines:
         const permission = g.permission ? CF_PERMISSIONS[g.permission] : '';
         const reason = t(`costs.ledger.reasons.${g.reason}`, { permission });
         const linkable = g.credential !== null && CONNECTION_CREDENTIALS.has(g.credential);
-        const target: RelatedSetting | null = linkable
-          ? { id: `connection-${g.credential}`, path: '/costs/settings', anchor: `connection-${g.credential}`, label: t('costs.ledger.access.fix', { credential }), allowed: access.manage, why: access.manage ? undefined : t('costs.ledger.access.superAdmin') }
+        // The exact credential card (?focus= survives the sign-in redirect), or the DeepL key on Caption settings
+        const target: FixTarget | null = linkable
+          ? { href: settingHref({ route: '/costs/settings', anchor: `connection-${g.credential}` }), label: t('costs.ledger.access.fix', { credential }), allowed: access.manage, why: access.manage ? undefined : t('costs.ledger.access.superAdmin') }
           : g.credential === 'deepl'
-            ? { id: 'deepl-key', path: '/captions-settings', anchor: 'translation-deepl', label: t('costs.ledger.related.deeplToggle'), allowed: access.content, why: t('costs.ledger.related.deeplKeyWhere') }
+            ? { href: settingHref('caption-deepl'), label: t('costs.ledger.access.deeplKey'), allowed: access.content, why: access.content ? undefined : t('costs.ledger.access.adminOnly') }
             : null;
         return (
           <li key={`${g.credential}-${g.reason}-${g.permission}`} role="alert" className="rounded border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg" data-testid={`costs-access-${g.credential ?? 'unknown'}`} data-reason={g.reason}>
             <p className="font-medium">
-              {fillNodes(t('costs.ledger.access.title'), { credential: <bdi>{credential}</bdi>, reason: <bdi>{reason}</bdi> })}
+              {/* A missing permission names it on its token: "No access: Billing Read missing on the Cloudflare token" */}
+              {g.reason === 'missing_permission' && permission
+                ? fillNodes(t('costs.ledger.access.titlePermission'), { credential, permission })
+                : fillNodes(t('costs.ledger.access.title'), { credential, reason })}
             </p>
             <p className="mt-0.5 text-fg">
               {fillNodes(t(g.days.length ? 'costs.ledger.access.what' : 'costs.ledger.access.whatNoDays'), { lines: g.lines.join(t('costs.ledger.listSep')), days: dayRange(g.days, f, t, locale) })}
@@ -176,7 +188,7 @@ export function AccessNotices({ lines, t, f, locale, access }: Common & { lines:
             {target && (
               <p className="mt-1">
                 {target.allowed ? (
-                  <Link href={relatedHref(target.path, target.anchor)} className="font-medium text-accent underline underline-offset-2" data-testid={`costs-access-${g.credential}-link`}>{target.label}</Link>
+                  <Link href={target.href} className="font-medium text-accent underline underline-offset-2" data-testid={`costs-access-${g.credential}-link`}>{target.label}</Link>
                 ) : (
                   <span className="text-fg" data-testid={`costs-access-${g.credential}-text`}>{target.label}</span>
                 )}
@@ -248,9 +260,13 @@ function DailyTable({ days, t, f }: Omit<Common, 'locale'> & { days: ReturnType<
   );
 }
 
-function LinesTable({ lines, t, f }: Omit<Common, 'locale'> & { lines: CostLedgerLine[] }) {
-  const estimateNote = (l: CostLedgerLine) =>
-    l.estimateMtd !== undefined ? <span className="block text-xs text-fg-muted" data-testid={`costs-line-${l.id}-estimate`}>{t('costs.ledger.estimateWas', { estimate: f.usd(l.estimateMtd), actual: f.usd(l.mtd) })}</span> : null;
+function LinesTable({ lines, t, f, locale }: Common & { lines: CostLedgerLine[] }) {
+  const estimateNote = (l: CostLedgerLine) => (
+    <>
+      {l.estimateMtd !== undefined && <span className="block text-xs text-fg-muted" data-testid={`costs-line-${l.id}-estimate`}>{t('costs.ledger.estimateWas', { estimate: f.usd(l.estimateMtd), actual: f.usd(l.mtd) })}</span>}
+      {l.perUse && <PerUseNote id={l.id} u={l.perUse} t={t} f={f} locale={locale} />}
+    </>
+  );
   return (
     <>
       {/* Phone: one card per line, nothing scrolls sideways */}
@@ -316,8 +332,25 @@ function allowanceText(m: CostMeterQuota, t: Translator, f: OpsFormats, locale: 
 function QuotaRows({ lines, t, f, locale }: Common & { lines: CostLedgerLine[] }) {
   const rows = lines.flatMap((l) => l.meters.map((m) => ({ l, m })));
   if (!rows.length) return <p className={sectionNote}>{t('costs.ledger.quota.empty')}</p>;
+  // Meters with no usage this month fold away (a dozen empty cards made the section a page long)
+  const used = rows.filter(({ m }) => m.used > 0 || m.overage > 0 || (m.today?.used ?? 0) > 0);
+  const idle = rows.filter((r) => !used.includes(r));
   return (
-    <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2" data-testid="costs-quotas">
+    <>
+      {used.length ? <QuotaList rows={used} t={t} f={f} locale={locale} testId="costs-quotas" /> : <p className={sectionNote}>{t('costs.ledger.quota.noneUsed')}</p>}
+      {idle.length > 0 && (
+        <details className="mt-2" data-testid="costs-quotas-idle">
+          <summary className="cursor-pointer text-sm text-fg-muted">{t('costs.ledger.quota.idle', { count: f.count(idle.length) })}</summary>
+          <div className="mt-2"><QuotaList rows={idle} t={t} f={f} locale={locale} testId="costs-quotas-idle-list" /></div>
+        </details>
+      )}
+    </>
+  );
+}
+
+function QuotaList({ rows, t, f, locale, testId }: Common & { rows: { l: CostLedgerLine; m: CostMeterQuota }[]; testId: string }) {
+  return (
+    <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2" data-testid={testId}>
       {rows.map(({ l, m }) => {
         const over = m.today ? m.today.overage > 0 : m.overage > 0;
         const share = m.included ? Math.min(1, (m.today ? m.today.used : m.used) / m.included) : null;
@@ -398,36 +431,67 @@ function PlansCard({ ledger, t, f, form }: Omit<Common, 'locale'> & { ledger: Co
   );
 }
 
+/** The transcoder's cost per upload and per media hour this month (Containers billed over media_jobs ready). */
+function PerUseNote({ id, u, t, f, locale }: Common & { id: string; u: NonNullable<CostLedgerLine['perUse']> }) {
+  return (
+    <span className="block text-xs text-fg-muted" data-testid={`costs-line-${id}-per-use`}>
+      {u.perUpload === null || u.perMediaHour === null
+        ? t('costs.ledger.perUseNone')
+        : t('costs.ledger.perUse', {
+            perUpload: f.usd(u.perUpload),
+            perHour: f.usd(u.perMediaHour),
+            uploads: formatCount(u.uploads, 'video', locale as Locale, { compact: true }),
+            hours: formatCount(Math.round(u.mediaHours), 'hour', locale as Locale, { compact: true }),
+          })}
+    </span>
+  );
+}
+
+/** The one-time bursts of the shown lines the projection leaves out, each with its reason (videos bulk imported that day). */
+function BurstNotes({ bursts, lines, t, f, locale }: Common & { bursts: CostBurst[]; lines: CostLedgerLine[] }) {
+  const shown = new Set(lines.map((l) => l.id));
+  const kept = bursts.map((b) => ({ ...b, lines: b.lines.filter((id) => shown.has(id)) })).filter((b) => b.lines.length);
+  if (!kept.length) return null;
+  return (
+    <>
+      {kept.map((b) => (
+        <span key={b.day} className="mt-1 block" data-testid={`costs-burst-${b.day}`} data-imports={b.imports}>
+          {t('costs.ledger.burst', {
+            day: f.day(b.day),
+            usd: f.usd(b.usd),
+            lines: b.lines.map((id) => lineName({ id }, t)).join(t('costs.ledger.listSep')),
+            times: f.count(b.usualUsd > 0 ? Math.round(b.usd / b.usualUsd) : 0),
+          })}
+          {b.imports > 0 && <> {t('costs.ledger.burstImports', { count: formatCount(b.imports, 'video', locale as Locale, { compact: true }) })}</>}
+        </span>
+      ))}
+    </>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
-// Related settings for the filter
+// Related settings for the filter (the shared registry: lib/settings-relations.ts)
 // ---------------------------------------------------------------------------------------------
 
-export function relatedFor(filter: CostFilter, lines: CostLedgerLine[], access: LedgerAccess, t: Translator): RelatedSetting[] {
-  const ids = new Set(lines.map((l) => l.id));
-  const out: RelatedSetting[] = [];
-  const content = (s: Omit<RelatedSetting, 'allowed'>) => out.push({ ...s, allowed: access.content, why: access.content ? s.why : t('costs.ledger.related.adminOnly') });
-  if (ids.has('workers_ai')) {
-    content({ id: 'caption-budget', path: '/captions-settings', anchor: 'caption-budget', label: t('costs.ledger.related.captionBudget') });
-    content({ id: 'ai-neuron-cap', path: '/moderation/ai/settings', anchor: 'ai-neuron-cap', label: t('costs.ledger.related.moderationCap') });
-    content({ id: 'categorize-neuron-cap', path: '/category-suggestions', anchor: 'categorize-neuron-cap', label: t('costs.ledger.related.categorizeCap') });
-  }
-  if (ids.has('deepl')) content({ id: 'translation-deepl', path: '/captions-settings', anchor: 'translation-deepl', label: t('costs.ledger.related.deeplToggle'), why: t('costs.ledger.related.deeplKeyWhere') });
-  if (ids.has('containers')) out.push({ id: 'transcode-troubleshooting', path: '/media/troubleshooting', anchor: 'transcode-troubleshooting', label: t('costs.ledger.related.transcode'), allowed: access.media, why: access.media ? undefined : t('costs.ledger.related.mediaOnly') });
-  if (ids.has('plan') || !filter.vendor || filter.vendor === 'cloudflare') out.push({ id: 'costs-plans', path: `/costs${costFilterQuery(filter.vendor, filter.product)}`, anchor: 'costs-plans', label: t('costs.ledger.related.plans'), allowed: true });
-  if (ids.has('bunny') || ids.has('resend')) {
-    for (const c of ['bunny', 'resend'] as const) if (ids.has(c)) out.push({ id: `connection-${c}`, path: '/costs/settings', anchor: `connection-${c}`, label: t('costs.ledger.related.connection', { credential: t(`costs.ledger.credentials.${c}`) }), allowed: access.manage, why: access.manage ? undefined : t('costs.ledger.access.superAdmin') });
-  }
-  if (ids.has('fixed')) out.push({ id: 'fixed-costs', path: '/costs/fixed', label: t('costs.ledger.related.fixed'), allowed: true });
-  out.push({ id: 'thresholds', path: '/costs/settings', anchor: 'thresholds', label: t('costs.ledger.related.budgetAlert'), allowed: access.manage, why: access.manage ? undefined : t('costs.ledger.access.superAdmin') });
-  return out;
+const PRODUCT_SETTING: Partial<Record<CfLedgerProduct, SettingId>> = { workers_ai: 'costs-workers-ai', containers: 'costs-containers', r2: 'costs-r2' };
+const VENDOR_SETTING: Partial<Record<CostVendor, SettingId>> = { bunny: 'costs-bunny', deepl: 'costs-deepl', resend: 'costs-resend', fixed: 'costs-fixed' };
+
+/** The registered setting whose related settings the filtered ledger shows: the product's, the vendor's, else the budget's alert thresholds. */
+export function relatedSettingFor(filter: CostFilter): SettingId {
+  if (filter.product) return PRODUCT_SETTING[filter.product] ?? 'costs-thresholds';
+  if (filter.vendor) return VENDOR_SETTING[filter.vendor] ?? 'costs-thresholds';
+  return 'costs-thresholds';
 }
 
 // ---------------------------------------------------------------------------------------------
 // The section
 // ---------------------------------------------------------------------------------------------
 
-/** `plansForm`: the super admin's plan form (PlansForm, a client component the page passes in), none for the rest. */
-export function LedgerSection({ d, t, f, locale, filter, access, plansForm }: Common & { d: CostsDashboard; filter: CostFilter; access: LedgerAccess; plansForm?: React.ReactNode }) {
+/**
+ * `plansForm`: the super admin's plan form (PlansForm, a client component the page passes in), none for the rest.
+ * `related`: the shared RelatedSettings for relatedSettingFor(filter) (a client component the page passes in).
+ */
+export function LedgerSection({ d, t, f, locale, filter, access, plansForm, related }: Common & { d: CostsDashboard; filter: CostFilter; access: LedgerAccess; plansForm?: React.ReactNode; related?: React.ReactNode }) {
   const ledger = d.ledger;
   if (!ledger) return null;
   const lines = ledgerLinesFor(ledger.lines, filter.vendor, filter.product);
@@ -449,7 +513,7 @@ export function LedgerSection({ d, t, f, locale, filter, access, plansForm }: Co
           <Tile label={t('costs.ledger.mtd')} value={f.usd(total.mtd)} badge={<ProvenanceBadge p={total.provenance} t={t} />} testId="costs-ledger-mtd"
             note={estimated.length ? estimated.map((l) => t('costs.ledger.estimateWasLine', { line: lineName(l, t), estimate: f.usd(l.estimateMtd!), actual: f.usd(l.mtd) })).join(t('costs.ledger.listSep')) : undefined} />
           <Tile label={t('costs.ledger.todaySoFar')} value={f.usd(total.today)} badge={<ProvenanceBadge p={total.todayProvenance} t={t} />} testId="costs-ledger-today" />
-          <Tile label={t('costs.ledger.projected')} value={f.usd(total.projected)} badge={<ProvenanceBadge p={total.provenance === 'final' ? 'measured' : total.provenance} t={t} />} testId="costs-ledger-projected" note={t('costs.ledger.projectedNote')} />
+          <Tile label={t('costs.ledger.projected')} value={f.usd(total.projected)} badge={<ProvenanceBadge p={total.provenance === 'final' ? 'measured' : total.provenance} t={t} />} testId="costs-ledger-projected" note={<>{t('costs.ledger.projectedNote')}<BurstNotes bursts={ledger.bursts ?? []} lines={lines} t={t} f={f} locale={locale} /></>} />
         </div>
         <div>
           <h3 className="mb-2 text-sm font-semibold text-fg">{t('costs.ledger.daily.title')}</h3>
@@ -467,14 +531,14 @@ export function LedgerSection({ d, t, f, locale, filter, access, plansForm }: Co
         </div>
         <div>
           <h3 className="mb-2 text-sm font-semibold text-fg">{t('costs.ledger.linesTitle')}</h3>
-          <LinesTable lines={lines} t={t} f={f} />
+          <LinesTable lines={lines} t={t} f={f} locale={locale} />
         </div>
         <div>
           <h3 className="mb-1 text-sm font-semibold text-fg">{t('costs.ledger.quota.title')}</h3>
           <p className={`${sectionNote} mb-2`}>{t('costs.ledger.quota.note')}</p>
           <QuotaRows lines={lines} t={t} f={f} locale={locale} />
         </div>
-        <RelatedSettings items={relatedFor(filter, lines, access, t)} t={t} testId="costs-related" />
+        {related}
       </section>
       {showPlans && <PlansCard ledger={ledger} t={t} f={f} form={access.manage ? plansForm : null} />}
     </>

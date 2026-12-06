@@ -34,20 +34,16 @@ export const TREND_COLOR: Record<CostTrendKey, string> = {
   bunny: 'var(--spend-bunny)',
   containers: 'var(--spend-containers)',
   ai: 'var(--spend-ai)',
-  // COSTS-ACCURACY: DeepL beside Workers AI (translation), a step towards Bunny's hue so the two read apart
-  deepl: 'color-mix(in oklab, var(--spend-ai) 50%, var(--spend-bunny))',
   resend: 'var(--spend-resend)',
   plan: 'var(--spend-plan)',
   fixed: 'var(--spend-fixed)',
 };
-const PARTS: CostBudgetPart[] = ['cloudflare', 'bunny', 'containers', 'ai', 'deepl', 'resend', 'plan', 'fixed'];
+const PARTS: CostBudgetPart[] = ['cloudflare', 'bunny', 'containers', 'ai', 'resend', 'plan', 'fixed'];
 const PART_COLOR: Record<CostBudgetPart, string> = {
   cloudflare: 'var(--spend-cloudflare)',
   bunny: 'var(--spend-bunny)',
   containers: 'var(--spend-containers)',
   ai: 'var(--spend-ai)',
-  // COSTS-ACCURACY: DeepL beside Workers AI (translation), a step towards Bunny's hue so the two read apart
-  deepl: 'color-mix(in oklab, var(--spend-ai) 50%, var(--spend-bunny))',
   resend: 'var(--spend-resend)',
   plan: 'var(--spend-plan)',
   fixed: 'var(--spend-fixed)',
@@ -298,7 +294,7 @@ export function BudgetSection({ d, t, f }: Common & { d: CostsDashboard }) {
     // Each name stays on the line of its amount
     .map((e) => `${t(`costs.envs.${e}`)} ${f.usd(d.idle.byEnv[e] ?? 0)}`.replace(/ /g, '\u00a0'));
   return (
-    <section id="costs-budget" className="cost-panel scroll-mt-24 p-5 sm:p-6" aria-labelledby="costs-budget-title" data-testid="costs-budget">
+    <section className="cost-panel p-5 sm:p-6" aria-labelledby="costs-budget-title" data-testid="costs-budget">
       <h2 id="costs-budget-title" className={sectionTitle}>{t('costs.budget.title')}</h2>
       <p className={sectionNote}>{t('costs.budget.note')}</p>
 
@@ -466,7 +462,7 @@ function PartsBar({ d, t, f }: Common & { d: CostsDashboard }) {
             <dd className="text-sm font-medium text-fg tabular-nums">{f.usd(parts[p]?.mtd ?? 0)}</dd>
             <dd className="text-xs text-fg-muted tabular-nums">{t('costs.budget.partProjected', { value: f.usd(parts[p]?.projected ?? 0) })}</dd>
             {/* The idle month by source: these add up to the idle tile */}
-            <dd className="text-xs text-fg-muted tabular-nums" data-testid={`costs-part-${p}-idle`}>{t('costs.budget.partIdle', { value: f.usd(p === 'resend' || p === 'deepl' ? 0 : (d.idle.parts[p] ?? 0)) })}</dd>
+            <dd className="text-xs text-fg-muted tabular-nums" data-testid={`costs-part-${p}-idle`}>{t('costs.budget.partIdle', { value: f.usd(p === 'resend' ? 0 : (d.idle.parts[p] ?? 0)) })}</dd>
           </div>
         ))}
       </dl>

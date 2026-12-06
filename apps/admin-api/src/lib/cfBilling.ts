@@ -12,6 +12,7 @@
  */
 import { billLine, billMonth, toMeterUnit, type CfAccountBill, COST_ALERT_DEFAULTS, CF_METERS, CF_PRODUCT_METERS, CONTAINER_METERS, LOG_EVENTS_PER_REQUEST, type BillOptions, type CfBill, type CfMeterKey } from '@al-ummah/shared-types';
 import { logger } from './logger';
+import { steadyMean } from './steady';
 import type { D1Database } from './types';
 
 export type MeterUsage = Partial<Record<CfMeterKey, number>>;
@@ -228,7 +229,7 @@ export interface CloudflareBilled {
   month: string;
   /** Month so far: usage, the invoice lines and the billed total after the included usage. */
   mtd: CfBill;
-  /** End of month: the month so far plus the last 7 full days' average for the days left. */
+  /** End of month: the month so far plus the last 7 full days' average (without a one-time burst) for the days left. */
   projected: CfBill;
   /** End of month at the month so far's daily rate (the forecast's "linear" figure). */
   linear: CfBill;
@@ -276,10 +277,11 @@ export function billedCloudflare(days: Map<string, MeterUsage>, now: Date, cover
     if (day !== today) addInto(mtd, u);
     else for (const [k, v] of Object.entries(u) as [CfMeterKey, number][]) mtd[k] = (mtd[k] ?? 0) + (STORAGE_METERS.includes(k) ? v * todayShare : v);
   }
-  // The last 7 full days carried forward (the same rule as the rest of the budget's projection)
+  // The last 7 full days carried forward (the same rule as the rest of the budget's projection),
+  // each meter without its one-time burst (lib/steady.ts: a bulk import's day is not every day)
   const full = [...days.keys()].filter((d) => d < today).sort().slice(-7);
   const avg: MeterUsage = {};
-  for (const d of full) addInto(avg, days.get(d)!, 1 / full.length);
+  for (const k of new Set(full.flatMap((d) => Object.keys(days.get(d)!) as CfMeterKey[]))) avg[k] = steadyMean(full.map((d) => days.get(d)![k] ?? 0));
   const projected: MeterUsage = { ...mtd };
   addInto(projected, avg, daysLeft);
   const linear: MeterUsage = {};

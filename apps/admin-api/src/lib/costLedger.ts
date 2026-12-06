@@ -35,6 +35,8 @@ import {
   type CfLedgerProduct,
   type CfMeterKey,
   type CostAccess,
+  type CostBurst,
+  type CostPerUse,
   type CostLedger,
   type CostLedgerDay,
   type CostLedgerLine,
@@ -53,6 +55,7 @@ import {
 } from '@al-ummah/shared-types';
 import { aiNeuronsOf, STORAGE_METERS, type AiNeuronDays, type CloudflareBilled, type MeterUsage } from './cfBilling';
 import { logger } from './logger';
+import { burstIndex, steadyMean } from './steady';
 import type { D1Database } from './types';
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -183,6 +186,10 @@ export interface LedgerInput {
   sourceDays: CostSourceDayRow[];
   plans: PlansLoaded;
   resendPlan: ResendPlan;
+  /** Videos bulk imported per day (loadImportsByDay), the reason a burst gives. */
+  importsByDay?: Map<string, number>;
+  /** Uploads the transcoder finished this month (loadTranscodes), for the Containers line's cost per use. */
+  transcodes?: { uploads: number; mediaHours: number };
 }
 
 /** Cloudflare's products by the sources that measure them. */
@@ -249,12 +256,12 @@ function daysOf(amounts: [string, number][], prov: (day: string) => CostProvenan
   });
 }
 
-/** The 7-day trailing projection of a line from its days: the month so far plus the average of the last 7 full days for the days left. */
+/** The 7-day trailing projection of a line from its days: the month so far plus the average of the last 7 full days (without a one-time burst) for the days left. */
 function trailing(days: CostLedgerDay[], now: Date): number {
   const today = now.toISOString().slice(0, 10);
   const mtd = days.reduce((s, d) => s + d.usd, 0);
   const full = days.filter((d) => d.day < today).slice(-7);
-  const avg = full.length ? full.reduce((s, d) => s + d.usd, 0) / full.length : 0;
+  const avg = steadyMean(full.map((d) => d.usd));
   const dim = daysInMonthOf(now);
   const elapsed = now.getUTCDate() - 1 + (now.getTime() - Date.parse(`${today}T00:00:00Z`)) / DAY;
   return r2(mtd + avg * Math.max(0, dim - elapsed));
@@ -367,6 +374,7 @@ export function buildLedger(input: LedgerInput): CostLedger {
     lines.push(
       line(p, 'cloudflare', ds, planCost(billed.projected, keys, plans.workersPaid), cfQuotas(keys, input, mprov, isAi && anyMeasured), accessOf(sourceDays, [source], month, collected), isAi ? (anyMeasured ? 'cf_ai_graphql' : 'ai_usage_estimate') : p === 'containers' ? 'cf_containers_graphql' : 'cf_graphql', {
         ...(anyMeasured && plans.workersPaid ? { estimateMtd: r2(bills[bills.length - 1]!.aiEstimate) } : {}),
+        ...(p === 'containers' && input.transcodes ? { perUse: perUseOf(ds, input.transcodes) } : {}),
       }),
     );
   }
@@ -430,7 +438,75 @@ export function buildLedger(input: LedgerInput): CostLedger {
     today,
     lines,
     plans: { ...plans.plans, detectedAccess: plans.detected?.access ?? 'unknown', ratePlans: plans.detected?.ratePlans ?? [] },
+    bursts: burstsOf(lines, today, input.importsByDay),
   };
+}
+
+/** The Containers line's cost per upload and per media hour: its billed month to date over what the transcoder finished. */
+function perUseOf(days: CostLedgerDay[], t: { uploads: number; mediaHours: number }): CostPerUse {
+  const mtd = days.reduce((s, d) => s + d.usd, 0);
+  return {
+    uploads: t.uploads,
+    mediaHours: Math.round(t.mediaHours * 10) / 10,
+    perUpload: t.uploads > 0 ? Math.round((mtd / t.uploads) * 1000) / 1000 : null,
+    perMediaHour: t.mediaHours > 0 ? Math.round((mtd / t.mediaHours) * 1000) / 1000 : null,
+  };
+}
+
+/** Uploads the transcoder finished this month and their media hours (SEARCH_DB media_jobs, one row per video). */
+export async function loadTranscodes(db: D1Database | undefined, month: string): Promise<{ uploads: number; mediaHours: number } | undefined> {
+  if (!db) return undefined;
+  try {
+    const row = await db
+      .prepare("SELECT COUNT(*) AS n, SUM(duration_seconds) AS s FROM media_jobs WHERE status = 'ready' AND ready_at >= ? AND ready_at < ?")
+      .bind(`${month}-01`, `${month}-32`)
+      .first<{ n: number; s: number | null }>();
+    return { uploads: num(row?.n), mediaHours: num(row?.s) / 3600 };
+  } catch (error) {
+    logger.warn('[CostLedger] Transcodes unavailable', { error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
+    return undefined;
+  }
+}
+
+/** A burst must be at least this much over a usual day to be worth saying (cents of noise are not a burst). */
+const BURST_MIN_USD = 1;
+
+/**
+ * The one-time bursts the projections leave out (lib/steady.ts), by day: each line's last 7 full
+ * days, its burst day when it is at least BURST_MIN_USD over the line's usual day, with the videos
+ * bulk imported that day as the reason.
+ */
+export function burstsOf(lines: CostLedgerLine[], today: string, importsByDay: Map<string, number> = new Map()): CostBurst[] {
+  const byDay = new Map<string, CostBurst>();
+  for (const l of lines) {
+    if (l.id === 'plan' || l.id === 'fixed') continue;
+    const full = l.days.filter((d) => d.day < today).slice(-7);
+    const i = burstIndex(full.map((d) => d.usd));
+    if (i < 0) continue;
+    const day = full[i]!;
+    const usual = steadyMean(full.map((d) => d.usd));
+    if (day.usd - usual < BURST_MIN_USD) continue;
+    const b = byDay.get(day.day) ?? { day: day.day, usd: 0, usualUsd: 0, lines: [], imports: importsByDay.get(day.day) ?? 0 };
+    b.usd = r2(b.usd + day.usd);
+    b.usualUsd = r2(b.usualUsd + usual);
+    b.lines.push(l.id);
+    byDay.set(day.day, b);
+  }
+  return [...byDay.values()].sort((a, b) => (a.day < b.day ? 1 : -1));
+}
+
+/** Videos bulk imported per UTC day since `since` (REPORTS_DB import_items with an import.attach job). */
+export async function loadImportsByDay(db: D1Database | undefined, since: string): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (!db) return out;
+  try {
+    const rows = (await db.prepare("SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM import_items WHERE attach_job_id IS NOT NULL AND created_at >= ? GROUP BY day").bind(since).all<{ day: string; n: number }>()).results ?? [];
+    for (const r of rows) out.set(r.day, num(r.n));
+  } catch (error) {
+    // Before migration 0047 (no attach_job_id) a burst still shows, without its reason
+    logger.warn('[CostLedger] Imports per day unavailable', { error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
+  }
+  return out;
 }
 
 /** The ledger's overall total (every line), for the budget comparison and tests. */

@@ -47,8 +47,8 @@ import {
 import { apportionCents } from './opsCost';
 export { apportionCents };
 import { accountAllowanceLines, hasAiUsage, hasContainerUsage, idleBilledCloudflare, loadAccountUsage, loadAiNeuronDays, loadContainerApps, OWN_PART_METERS, STORAGE_METERS, type MeterUsage } from './cfBilling';
-import { buildLedger, loadDeeplDays, loadPlans, loadSourceDays, mergePlansSetting, planCost, planFee } from './costLedger';
-import { billLine, centsByDay, CF_METERS, CF_PRODUCT_METERS, fixedCostsDay, type CfMeterKey } from '@al-ummah/shared-types';
+import { buildLedger, loadDeeplDays, loadImportsByDay, loadPlans, loadTranscodes, loadSourceDays, mergePlansSetting, planCost, planFee } from './costLedger';
+import { billLine, centsByDay, CF_METERS, CF_PRODUCT_METERS, fixedCostsDay, type CfMeterKey, type CostLineId } from '@al-ummah/shared-types';
 import type { D1Database } from './types';
 import { loadD1Limits, parseD1LimitsInput } from './d1Capacity';
 import type { D1Limits } from '@al-ummah/shared-types';
@@ -798,7 +798,27 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
     m.set(day, (m.get(day) ?? 0) + c);
     chartEnvDays.set('production', m);
   }
-  const trend = trendBySource(resourceDays, extras, fixedDaily, now, chartEnvDays, fee.projected);
+  // COSTS-ACCURACY: every vendor and product with its days, provenance, quotas and access
+  const [aiDays, deeplDays, sourceDays, importsByDay, transcodes] = await Promise.all([
+    loadAiNeuronDays(env.COSTS_DB, env.REPORTS_DB, `${month}-01`),
+    loadDeeplDays(env.REPORTS_DB, `${month}-01`),
+    loadSourceDays(env.COSTS_DB, month),
+    loadImportsByDay(env.REPORTS_DB, `${month}-01`),
+    loadTranscodes(env.SEARCH_DB, month),
+  ]);
+  const ledger = buildLedger({ now, coveredUntil, meterDays, billed, ai: aiDays, deepl: deeplDays, productDays, fixedItems: fixed.items, sourceDays, plans, resendPlan: settings.resendPlan, importsByDay, transcodes });
+  // The chart's Containers and Workers AI this month as billed (the ledger: included egress, Neurons and
+  // vCPU applied), not container_usage_daily's list price; earlier months keep their own figures
+  const billedDays = (id: CostLineId, list: DayCost[]) => {
+    const l = ledger.lines.find((x) => x.id === id);
+    return l ? [...list.filter((d) => !d.day.startsWith(month)), ...l.days.map((d) => ({ day: d.day, cost: d.usd }))] : list;
+  };
+  const chartExtras = {
+    ...extras,
+    containers: hasContainerUsage(billed.usage.mtd) ? billedDays('containers', extras.containers) : extras.containers,
+    ai: hasAiUsage(billed.usage.mtd) ? billedDays('workers_ai', extras.ai) : extras.ai,
+  };
+  const trend = trendBySource(resourceDays, chartExtras, fixedDaily, now, chartEnvDays, fee.projected);
   const openAlerts = (await env.COSTS_DB!.prepare('SELECT key, value, opened_at FROM ops_cost_alerts ORDER BY opened_at DESC').all<{ key: string; value: number; opened_at: string }>().catch(() => ({ results: [] }))).results ?? [];
   // Data as of the last collection that brought Cloudflare's figures: a run Cloudflare refused
   // (even one that finished "partial" with the other sources) adds none, so it doesn't move the date
@@ -809,9 +829,6 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
   const lastRun = recentRuns.find((r) => analyticsFromRun(r).state !== 'refused') ?? null;
   // Containers and Workers AI are in billed.linear once their usage is collected per meter: their list-price days are then not added again
   const nonCloudflareLinear = projectMonth(sumByDay([...extras.bunny, ...(hasContainerUsage(billed.usage.mtd) ? [] : extras.containers), ...(hasAiUsage(billed.usage.mtd) ? [] : extras.ai), ...extras.deepl, ...extras.resend]), now).linear;
-  // COSTS-ACCURACY: every vendor and product with its days, provenance, quotas and access
-  const [aiDays, deeplDays, sourceDays] = await Promise.all([loadAiNeuronDays(env.COSTS_DB, env.REPORTS_DB, `${month}-01`), loadDeeplDays(env.REPORTS_DB, `${month}-01`), loadSourceDays(env.COSTS_DB, month)]);
-  const ledger = buildLedger({ now, coveredUntil, meterDays, billed, ai: aiDays, deepl: deeplDays, productDays, fixedItems: fixed.items, sourceDays, plans, resendPlan: settings.resendPlan });
   return {
     budget,
     // Linear: the month so far scaled to the whole month; trailing: the last 7 full days carried forward (drives alerts)

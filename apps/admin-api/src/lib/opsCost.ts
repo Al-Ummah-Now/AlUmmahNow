@@ -14,6 +14,7 @@
  */
 import { accruedMonthCents, centsByDay, COST_ALERT_DEFAULTS, type CfMeterKey, dayElapsed, newErrorRef, parseCostAlertSettings, scrubEvent, type CostAlertSettings, type ErrorEventInput } from '@al-ummah/shared-types';
 import { logger } from './logger';
+import { steadyMean } from './steady';
 import type { D1Database } from './types';
 
 /** The idle target the projected idle cost is shown against. */
@@ -45,7 +46,7 @@ export interface Projection {
 const round2 = (v: number) => Math.round(v * 100) / 100;
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
-/** Month-end projections (cost spec §4.4): linear over the month so far, and trailing 7 full days. */
+/** Month-end projections (cost spec §4.4): linear over the month so far, and trailing 7 full days (without a one-time burst). */
 export function projectMonth(daily: DayCost[], now: Date): Projection {
   const monthStart = `${now.toISOString().slice(0, 7)}-01`;
   const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
@@ -53,7 +54,8 @@ export function projectMonth(daily: DayCost[], now: Date): Projection {
   const daysElapsed = now.getUTCDate() - 1 + (now.getUTCHours() * 60 + now.getUTCMinutes()) / 1440;
   const mtd = daily.filter((d) => d.day >= monthStart).reduce((s, d) => s + d.cost, 0);
   const full = daily.filter((d) => d.day < today).sort((a, b) => (a.day < b.day ? 1 : -1)).slice(0, 7);
-  const avg = full.length ? full.reduce((s, d) => s + d.cost, 0) / full.length : 0;
+  // Without a one-time burst (lib/steady.ts): a bulk import's day is not carried into every day left
+  const avg = steadyMean(full.map((d) => d.cost));
   const daysLeft = Math.max(0, daysInMonth - daysElapsed);
   return {
     mtd: round2(mtd),
@@ -64,7 +66,7 @@ export function projectMonth(daily: DayCost[], now: Date): Projection {
   };
 }
 
-export type BudgetPart = 'cloudflare' | 'bunny' | 'containers' | 'ai' | 'deepl' | 'resend' | 'plan' | 'fixed';
+export type BudgetPart = 'cloudflare' | 'bunny' | 'containers' | 'ai' | 'resend' | 'plan' | 'fixed';
 export type BudgetLevel = 'ok' | 'warn50' | 'warn80' | 'over';
 
 export interface BudgetStatus {
@@ -91,7 +93,8 @@ export function levelOf(share: number): BudgetLevel {
 
 /** The month's spend against the budget, per source and in total. */
 export function budgetStatus(
-  sources: Omit<Record<BudgetPart, DayCost[]>, 'plan' | 'resend' | 'fixed' | 'deepl'> & { resend?: DayCost[]; deepl?: DayCost[] },
+  /** `deepl`: DeepL from our records, counted in the ai part (translation, beside Workers AI). */
+  sources: Omit<Record<BudgetPart, DayCost[]>, 'plan' | 'resend' | 'fixed'> & { resend?: DayCost[]; deepl?: DayCost[] },
   now: Date,
   /** The admin-set budget (loadCostSettings); null until a super admin sets one (#1427). */
   capUsd: number | null = COST_ALERT_DEFAULTS.budgetUsd,
@@ -104,7 +107,7 @@ export function budgetStatus(
   overrides: { cloudflare?: { mtd: number; projected: number }; fixed?: { mtd: number; projected: number }; containers?: { mtd: number; projected: number }; ai?: { mtd: number; projected: number }; plan?: { mtd: number; projected: number } } = {},
 ): BudgetStatus {
   const parts = {} as BudgetStatus['parts'];
-  for (const key of ['cloudflare', 'bunny', 'containers', 'ai', 'deepl', 'resend'] as const) {
+  for (const key of ['cloudflare', 'bunny', 'containers', 'ai', 'resend'] as const) {
     const p = projectMonth(sources[key] ?? [], now);
     parts[key] = { mtd: p.mtd, projected: p.trailing };
   }
@@ -112,6 +115,9 @@ export function budgetStatus(
     const o = overrides[key];
     if (o) parts[key] = { mtd: round2(o.mtd), projected: round2(o.projected) };
   }
+  // DeepL is in the ai part (the charts' nine colours hold no tenth series); the ledger shows it as its own vendor
+  const deepl = projectMonth(sources.deepl ?? [], now);
+  parts.ai = { mtd: round2(parts.ai.mtd + deepl.mtd), projected: round2(parts.ai.projected + deepl.trailing) };
   parts.fixed = { mtd: round2(overrides.fixed?.mtd ?? 0), projected: round2(overrides.fixed?.projected ?? 0) };
   // COSTS-ACCURACY: the Workers Paid fee only when the account is on Workers Paid (costLedger planFee)
   parts.plan = overrides.plan ? { mtd: round2(overrides.plan.mtd), projected: round2(overrides.plan.projected) } : { mtd: planMtd(now), projected: PLAN_BASE_USD };
@@ -325,7 +331,7 @@ export function findSpikes(rows: ResourceDay[], now: Date, rule: SpikeRule = DEF
 // Spend views (moved from the Operations page to the Costs page, owner 2026-11-21)
 // ---------------------------------------------------------------------------------------------
 
-export const COST_TREND_KEYS = ['production', 'stage', 'qa', 'bunny', 'containers', 'ai', 'deepl', 'resend', 'plan', 'fixed'] as const;
+export const COST_TREND_KEYS = ['production', 'stage', 'qa', 'bunny', 'containers', 'ai', 'resend', 'plan', 'fixed'] as const;
 export type CostTrendKey = (typeof COST_TREND_KEYS)[number];
 
 /**
@@ -379,8 +385,8 @@ export function trendBySource(
       }),
       { key: 'bunny' as const, values: series(fromList(extras.bunny)) },
       { key: 'containers' as const, values: series(fromList(extras.containers)) },
-      { key: 'ai' as const, values: series(fromList(extras.ai)) },
-      { key: 'deepl' as const, values: series(fromList(extras.deepl ?? [])) },
+      // Workers AI and DeepL: one AI series (DeepL is its own vendor in the ledger)
+      { key: 'ai' as const, values: series(fromList(sumByDay([...extras.ai, ...(extras.deepl ?? [])]))) },
       { key: 'resend' as const, values: series(fromList(extras.resend)) },
       { key: 'plan' as const, values: accrued((d) => (planUsd ?? PLAN_BASE_USD) / daysIn(d)) },
       { key: 'fixed' as const, values: accrued(fixedDaily) },
