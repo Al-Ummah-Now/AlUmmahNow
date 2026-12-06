@@ -56,6 +56,7 @@ export function buckets(rows: UsageRow[], names: Map<string, string>, keyOf: (ro
 export const avgInstances = (memoryGibS: number, instanceType: string, seconds: number) =>
   memoryGibS / ((INSTANCE_GIB[instanceType] ?? 12) * seconds);
 
+/** The applications' days, one query per UTC day: the dataset refuses longer spans. */
 const DAILY = `query($a: String!, $s: Time!, $e: Time!, $apps: [String!]) { viewer { accounts(filter: {accountTag: $a}) {
   c: containersUsageAdaptiveGroups(limit: 10000, filter: {datetime_geq: $s, datetime_lt: $e, applicationId_in: $apps}) {
     dimensions { applicationId date } sum { cpuTimeSec allocatedMemory allocatedDisk txBytes } } } } }`;
@@ -107,7 +108,8 @@ export async function containerReport(account: Cloudflare, label: string, log: (
       const list = Array.isArray(inst) ? inst : inst?.instances ?? [];
       const states = new Map<string, number>();
       for (const i of list) {
-        const state = String(i.state ?? i.status ?? (i.current_placement as Item | undefined)?.status ?? 'unknown');
+        const raw = i.state ?? i.status ?? (i.current_placement as Item | undefined)?.status ?? 'unknown';
+        const state = typeof raw === 'object' && raw !== null ? String((raw as Item).current ?? (raw as Item).status ?? JSON.stringify(raw).slice(0, 60)) : String(raw);
         states.set(state, (states.get(state) ?? 0) + 1);
       }
       now = `${list.length}` + (states.size ? ' (' + [...states].map(([s, n]) => `${s} ${n}`).join(', ') + ')' : '');
@@ -122,7 +124,7 @@ export async function containerReport(account: Cloudflare, label: string, log: (
   const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
   let mtd = 0;
   try {
-    const days = buckets(await usage(account, DAILY, [...names.keys()], since, now, 7), names, (r) => r.dimensions.date);
+    const days = buckets(await usage(account, DAILY, [...names.keys()], since, now, 1), names, (r) => r.dimensions.date);
     log('');
     log(`## Per day (UTC), ${since.toISOString().slice(0, 10)} → now, list price before allowances`);
     log('');
@@ -187,8 +189,8 @@ export async function aiReport(account: Cloudflare, label: string, log: (line: s
   log(`# Workers AI on the ${label} account (Cloudflare's count, every project on the account)`);
   const rows: AiRow[] = [];
   try {
-    for (let s = since.getTime(); s < now.getTime(); s += 7 * 86_400_000) {
-      const e = Math.min(now.getTime(), s + 7 * 86_400_000);
+    for (let s = since.getTime(); s < now.getTime(); s += 86_400_000) {
+      const e = Math.min(now.getTime(), s + 86_400_000);
       const { result } = await account.call<{ viewer?: { accounts?: { ai?: AiRow[] }[] } }>('POST', '/graphql', {
         query: AI_DAILY, variables: { a: account.id, s: new Date(s).toISOString(), e: new Date(e).toISOString() },
       });
@@ -235,7 +237,7 @@ const redact = (text: string) => text.replace(/\b[a-f0-9]{32}\b/gi, '<id>');
 
 export async function costTables(account: Cloudflare, log: (line: string) => void, now = new Date()) {
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
-  const from = new Date(Date.parse(monthStart) - 10 * 86_400_000).toISOString().slice(0, 10);
+  const from = new Date(Date.parse(monthStart) - 14 * 86_400_000).toISOString().slice(0, 10);
   const databases = await account.list<Item>(account.account + '/d1/database', { per_page: 100 });
   const idOf = (name: string) => databases.find((d) => d.name === name)?.uuid as string | undefined;
   const select = async (db: string, sql: string) => {
@@ -266,11 +268,33 @@ export async function costTables(account: Cloudflare, log: (line: string) => voi
     await select(db, `SELECT day, app, env, ROUND(cost_usd, 2) AS usd, ROUND(vcpu_s / 3600, 2) AS vcpu_h, ROUND(memory_gib_s / 3600, 1) AS mem_gib_h, updated_at FROM container_usage_daily WHERE day >= '${from}' ORDER BY day, app`);
     log('');
     log(`## ${db}: cost_product_daily this month`);
-    await select(db, `SELECT day, env, product, ROUND(quantity, 1) AS quantity, unit, ROUND(cost, 2) AS usd, source FROM cost_product_daily WHERE day >= '${monthStart}' ORDER BY product, day, env`);
+    await select(db, `SELECT day, env, product, ROUND(quantity, 1) AS quantity, unit, ROUND(cost_usd, 2) AS usd, source FROM cost_product_daily WHERE day >= '${monthStart}' ORDER BY product, day, env`);
     log('');
     log(`## ${db}: Cloudflare credential tests and the last collector runs`);
     await select(db, `SELECT provider, test_at, SUBSTR(test_message, 1, 120) AS test_message FROM cost_credentials`);
     await select(db, `SELECT kind, status, started_at, SUBSTR(detail, 1, 300) AS detail FROM collector_runs ORDER BY started_at DESC LIMIT 8`);
+  }
+  // What the transcoder did per day, as our own records say (prod first): R2 container time, jobs, backfills
+  for (const suffix of ['', '-stage', '-qa']) {
+    const db = 'al-ummah-now-search' + suffix;
+    log('');
+    log(`## ${db}: R2 container time per day (delivery_cost_daily, written by api-videos)`);
+    await select(db, `SELECT day, metric, ROUND(value / 3600.0, 1) AS hours FROM delivery_cost_daily WHERE provider = 'r2' AND day >= '${from}' ORDER BY day, metric`);
+    log('');
+    log(`## ${db}: media_jobs by start day (one row per video: its latest attempt)`);
+    await select(db, `SELECT substr(COALESCE(started_at, queued_at), 1, 10) AS day, status, COALESCE(reason, '') AS reason, COUNT(*) AS videos, SUM(attempts) AS attempts, ROUND(SUM(container_seconds) / 3600.0, 1) AS container_h, ROUND(SUM(duration_seconds) / 3600.0, 1) AS media_h, MAX(attempts) AS max_attempts FROM media_jobs WHERE COALESCE(started_at, queued_at) >= '${from}' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`);
+    log('');
+    log(`## ${db}: media_jobs most attempts`);
+    await select(db, `SELECT status, attempts, queued_at, started_at, ready_at, failed_at, container_seconds, ROUND(duration_seconds) AS duration_s, substr(COALESCE(error, ''), 1, 80) AS error FROM media_jobs WHERE updated_at >= '${from}' ORDER BY attempts DESC, container_seconds DESC LIMIT 15`);
+    log('');
+    log(`## ${db}: admin_jobs per day and kind`);
+    await select(db, `SELECT substr(created_at, 1, 10) AS day, kind, status, COUNT(*) AS jobs, SUM(attempts) AS attempts FROM admin_jobs WHERE created_at >= '${from}' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`);
+    log('');
+    log(`## ${db}: R2 verification runs per day (media_r2_verified)`);
+    await select(db, `SELECT substr(verified_at, 1, 10) AS day, COUNT(*) AS videos, COUNT(DISTINCT run_id) AS runs FROM media_r2_verified WHERE verified_at >= '${from}' GROUP BY 1 ORDER BY 1`);
+    log('');
+    log(`## ${db}: videos created per day`);
+    await select(db, `SELECT date(created_at / 1000, 'unixepoch') AS day, COUNT(*) AS videos, SUM(is_deleted) AS deleted FROM content_ownership WHERE kind = 'video' AND created_at >= (strftime('%s', '${from}') * 1000) GROUP BY 1 ORDER BY 1`);
   }
   for (const suffix of ['', '-stage', '-qa']) {
     const db = 'al-ummah-now-reports' + suffix;

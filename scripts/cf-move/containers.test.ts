@@ -70,3 +70,9 @@ test('the report asks usage for our applications only, reads nothing else and wr
   assert.doesNotMatch(out, /someone-elses-app/);
   assert.doesNotMatch(out, /a{32}/, 'no account id in the public log');
 });
+
+test('a refused analytics query says why', async () => {
+  const fake = (async () => Response.json({ data: null, errors: [{ message: 'time range is too large' }] })) as unknown as typeof fetch;
+  const account = new Cloudflare('b'.repeat(32), 'test', fake, async () => undefined, true);
+  await assert.rejects(account.call('POST', '/graphql', { query: 'query { viewer { zones { x } } }' }), /time range is too large/);
+});
