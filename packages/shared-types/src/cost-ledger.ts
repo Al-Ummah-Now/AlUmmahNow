@@ -114,7 +114,9 @@ export interface CostAccess {
  */
 export function accessOfRefusal(status: number | null, message: string, permission: CfPermission | null): { reason: CostAccessReason; permission: CfPermission | null } {
   const m = message.toLowerCase();
-  if (/account.*(not (found|authori[sz]ed))|no such account|empty accounts|wrong account/.test(m)) return { reason: 'wrong_account', permission: null };
+  // Plain substring checks, no backtracking (an attacker-shaped message cannot make this slow)
+  const notThere = m.includes('not found') || m.includes('not authorized') || m.includes('not authorised');
+  if ((m.includes('account') && notThere) || m.includes('no such account') || m.includes('empty accounts') || m.includes('wrong account')) return { reason: 'wrong_account', permission: null };
   if (status === 401 || /invalid (api )?token|authentication/.test(m)) return { reason: 'invalid', permission: null };
   return { reason: 'missing_permission', permission };
 }
