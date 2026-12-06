@@ -346,7 +346,8 @@ export function ChannelHeader({
                   emptyText={t.channel.handle}
                   status={editing.handleStatus}
                   invalid={editing.handleInvalid}
-                  className="text-sm font-medium text-muted-foreground"
+                  // A 30-character handle has no break points (underscores, dots): it wraps anywhere instead of running under the pencil
+                  className="text-sm font-medium text-muted-foreground [overflow-wrap:anywhere]"
                   dirty={editing.dirty?.handle}
                   testId="channel-handle"
                   inputTestId="channel-handle-input"
@@ -354,7 +355,7 @@ export function ChannelHeader({
               </div>
             ) : (
               handle && !titleIsHandle && (
-                <p className="text-sm font-medium text-muted-foreground mb-1" dir="ltr" data-testid="channel-handle">
+                <p className="text-sm font-medium text-muted-foreground mb-1 [overflow-wrap:anywhere]" dir="ltr" data-testid="channel-handle">
                   {formatHandle(handle)}
                 </p>
               )
