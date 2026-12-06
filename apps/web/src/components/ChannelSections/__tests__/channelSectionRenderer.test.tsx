@@ -270,6 +270,24 @@ describe('ChannelSections (Home tab)', () => {
   });
 });
 
+describe('ChannelSections with a published layout (channel design)', () => {
+  const blocks = (key: string) => ({ kind: 'blocks' as const, key, html: `<section class="pb" data-k="${key}"><h2>${key}</h2></section>` });
+
+  it('draws blocks and sections in the layout order, then a section the layout does not name', () => {
+    const sections = [section('recent_uploads', FILLED.recent_uploads), section('community_posts', FILLED.community_posts), section('shorts', FILLED.shorts)];
+    const layout = { entries: [blocks('hero'), { kind: 'section' as const, sectionId: 's-community_posts' }, blocks('faq'), { kind: 'section' as const, sectionId: 's-recent_uploads' }, { kind: 'section' as const, sectionId: 's-gone' }] };
+    const { container } = render(<ChannelSections channelId={CHANNEL} initialSections={sections} layout={layout} />);
+    const order = [...container.querySelectorAll('[data-testid="channel-sections"] > *')].map((el) => el.querySelector('[data-k]')?.getAttribute('data-k') ?? el.getAttribute('data-section-type') ?? el.querySelector('section[data-section-type]')?.getAttribute('data-section-type'));
+    expect(order).toEqual(['hero', 'community_posts', 'faq', 'recent_uploads', 'shorts']);
+  });
+
+  it('a layout with blocks needs no uploads fallback, even with no section content', () => {
+    render(<ChannelSections channelId={CHANNEL} initialSections={[]} layout={{ entries: [blocks('about')] }} />);
+    expect(screen.getByTestId('channel-layout-blocks')).toHaveTextContent('about');
+    expect(screen.getByTestId('channel-sections')).not.toHaveAttribute('data-fallback');
+  });
+});
+
 describe('sectionData helpers', () => {
   it('treats generated titles as unset', () => {
     expect(resolveSectionTitle('recent_uploads section', 'Latest videos')).toBe('Latest videos');

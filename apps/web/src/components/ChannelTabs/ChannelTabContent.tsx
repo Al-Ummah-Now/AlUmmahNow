@@ -14,18 +14,22 @@ import { AboutTabContent } from './AboutTabContent';
 import { TabManageLink } from './TabManageLink';
 import { ChannelUpcomingEvents } from '@/components/events/ChannelUpcomingEvents';
 import type { ChannelTabInitial } from './initial';
+import type { ChannelHomeLayout } from '@/lib/channel-design/home-layout';
 
 interface ChannelTabContentProps {
   channelId: string;
   defaultTab?: ChannelTab;
   /** The active tab's first data, read on the server (page.tsx): used only while that tab shows */
   initial?: ChannelTabInitial;
+  /** The Home tab's published layout (channel design); null: the sections as they are */
+  homeLayout?: ChannelHomeLayout | null;
 }
 
 export function ChannelTabContent({
   channelId,
   defaultTab = 'home',
   initial,
+  homeLayout = null,
 }: ChannelTabContentProps) {
   const searchParams = useSearchParams();
 
@@ -43,7 +47,7 @@ export function ChannelTabContent({
       {(activeTab === 'home' || activeTab === 'live') && <ChannelUpcomingEvents channelId={channelId} />}
 
       {/* Home Tab */}
-      {activeTab === 'home' && <HomeTabContent channelId={channelId} initialSections={seed?.sections} initialFallback={seed?.fallback} initialPartial={seed?.partial} />}
+      {activeTab === 'home' && <HomeTabContent channelId={channelId} initialSections={seed?.sections} initialFallback={seed?.fallback} initialPartial={seed?.partial} layout={homeLayout} />}
 
       {/* Videos Tab */}
       {activeTab === 'videos' && <VideosTabContent channelId={channelId} initialPage={seed?.page} />}

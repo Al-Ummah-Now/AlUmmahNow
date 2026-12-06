@@ -8,6 +8,7 @@ import { logger } from '@/lib/logger-client';
 import { ChannelSectionRenderer } from './ChannelSectionRenderer';
 import { fallbackSections, sectionHasContent, type ChannelHomeFallback, type PopulatedChannelSection } from './sectionData';
 import { loadChannelHomeFallback, loadFallbackPlaylists } from './fallback';
+import type { ChannelHomeLayout } from '@/lib/channel-design/home-layout';
 
 interface ChannelSectionsProps {
   channelId: string;
@@ -20,6 +21,12 @@ interface ChannelSectionsProps {
   initialPartial?: boolean;
   /** The server's fallback (latest uploads) for a channel without sections to show (#1206) */
   initialFallback?: ChannelHomeFallback;
+  /**
+   * The published layout (channel design, wiki AUN-CHANNEL-DESIGN §7): page-builder blocks (drawn on
+   * the server) and sections, in the owner's order. A section the layout doesn't name (one added since)
+   * follows, in its stored order. null: the sections as they are.
+   */
+  layout?: ChannelHomeLayout | null;
 }
 
 type LoadState =
@@ -32,7 +39,7 @@ type LoadState =
  * one populated by a single API call. If that call fails, visitors see
  * nothing; people who can edit the channel get a retry.
  */
-export function ChannelSections({ channelId, initialSections, initialPartial = false, initialFallback }: ChannelSectionsProps) {
+export function ChannelSections({ channelId, initialSections, initialPartial = false, initialFallback, layout = null }: ChannelSectionsProps) {
   const { t } = useLanguage();
   const { canEditLayout } = useChannelViewer();
   const [state, setState] = useState<LoadState>(() => (initialSections ? { status: 'ready', sections: initialSections } : { status: 'loading' }));
@@ -69,7 +76,8 @@ export function ChannelSections({ channelId, initialSections, initialPartial = f
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   // No section has anything to show (none made yet, or all empty): the latest uploads instead, YouTube style (#1206)
-  const needsFallback = state.status === 'ready' && !state.sections.some(sectionHasContent);
+  const hasBlocks = !!layout?.entries.some((e) => e.kind === 'blocks');
+  const needsFallback = state.status === 'ready' && !hasBlocks && !state.sections.some(sectionHasContent);
   const [fallback, setFallback] = useState<{ channelId: string; data: ChannelHomeFallback } | null>(
     initialFallback ? { channelId, data: initialFallback } : null,
   );
@@ -132,11 +140,40 @@ export function ChannelSections({ channelId, initialSections, initialPartial = f
     );
   }
 
+  if (layout) return <LayoutSections channelId={channelId} layout={layout} sections={state.sections} />;
+
   return (
     <div className="space-y-8" data-testid="channel-sections">
       {state.sections.map((section, index) => (
         <ChannelSectionRenderer key={section.id} section={section} channelId={channelId} leading={index === 0} />
       ))}
+    </div>
+  );
+}
+
+/** The published layout's entries in order, then any section it doesn't name. */
+function LayoutSections({ channelId, layout, sections }: { channelId: string; layout: ChannelHomeLayout; sections: PopulatedChannelSection[] }) {
+  const byId = new Map(sections.map((s) => [s.id, s]));
+  const named = new Set(layout.entries.flatMap((e) => (e.kind === 'section' ? [e.sectionId] : [])));
+  type Shown = { kind: 'blocks'; key: string; html: string } | { kind: 'section'; section: PopulatedChannelSection };
+  const shown: Shown[] = [
+    ...layout.entries.flatMap((e): Shown[] => {
+      if (e.kind === 'blocks') return [e];
+      const section = byId.get(e.sectionId);
+      return section ? [{ kind: 'section' as const, section }] : [];
+    }),
+    ...sections.filter((s) => !named.has(s.id)).map((section) => ({ kind: 'section' as const, section })),
+  ];
+  return (
+    <div className="space-y-8" data-testid="channel-sections" data-layout="">
+      {shown.map((entry, index) =>
+        entry.kind === 'blocks' ? (
+          // Trusted HTML: renderPageBlocks escapes every text and writes only checked links
+          <div key={`b-${entry.key}`} data-testid="channel-layout-blocks" dangerouslySetInnerHTML={{ __html: entry.html }} />
+        ) : (
+          <ChannelSectionRenderer key={entry.section.id} section={entry.section} channelId={channelId} leading={index === 0} />
+        ),
+      )}
     </div>
   );
 }

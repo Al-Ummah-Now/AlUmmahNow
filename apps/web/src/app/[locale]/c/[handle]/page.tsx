@@ -3,6 +3,7 @@ import { decodeHandleSegment, loadChannelByHandle } from '@/lib/channel-loaders'
 import { ChannelTabContent } from '@/components/ChannelTabs/ChannelTabContent';
 import { loadChannelFirstTab } from '@/lib/channels/first-tab';
 import { channelRedirectTarget } from '@/lib/channel-url';
+import { homeLayoutFor } from '@/lib/channel-design/home-layout';
 
 interface ChannelHandlePageProps {
   params: Promise<{
@@ -24,7 +25,10 @@ export default async function ChannelHandlePage({ params, searchParams }: Channe
   // An old handle (handle history): 301 to the channel's current @handle
   const moved = channelRedirectTarget(locale, channel, requested, query);
   if (moved) permanentRedirect(moved);
-  const first = await loadChannelFirstTab(channel.id, typeof query.tab === 'string' ? query.tab : undefined);
+  const [first, homeLayout] = await Promise.all([
+    loadChannelFirstTab(channel.id, typeof query.tab === 'string' ? query.tab : undefined),
+    homeLayoutFor(channel, locale),
+  ]);
 
-  return <ChannelTabContent channelId={channel.id} defaultTab={first.defaultTab} initial={first.initial} />;
+  return <ChannelTabContent channelId={channel.id} defaultTab={first.defaultTab} initial={first.initial} homeLayout={homeLayout} />;
 }
