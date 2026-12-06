@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import Module from 'node:module';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as React from 'react';
+import { JSDOM } from 'jsdom';
 import { CAPTION_SETTING_PATHS, defaultCaptionSettings, type CaptionSettingSource } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
@@ -47,10 +48,8 @@ async function render(v: View, locale: 'en' | 'ar' = 'en'): Promise<string> {
   const Provider = I18nProvider as unknown as React.FC<{ locale: string; theme: string; children?: React.ReactNode }>;
   return renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'dark' }, React.createElement(CaptionSettingsView, { view: v, canManage: true })) as never);
 }
-const text = (html: string, testId: string) => {
-  const m = html.match(new RegExp(`data-testid="${testId}"[^>]*>(.*?)</span>`));
-  return m ? m[1]!.replace(/<[^>]+>/g, '').replace(/&#x27;/g, '’') : null;
-};
+/** The text of one element of the rendered page, read by a DOM parser */
+const text = (html: string, testId: string) => new JSDOM(html).window.document.querySelector(`[data-testid="${testId}"]`)?.textContent ?? null;
 
 describe('Captions & translation page', () => {
   it('a budget no admin has set says "Default ($100 a month), not set"; other unset values say "Default, not set"', async () => {
