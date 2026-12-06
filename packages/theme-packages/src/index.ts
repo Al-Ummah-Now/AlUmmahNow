@@ -11,3 +11,4 @@ export { createZip, crc32, packageToZip, readThemeUpload, readZip, zipToPackage 
 export { brandFor, brandUsage, colorSlots, linkBrandColors, unlinkedBrandColors } from './brand-links.ts';
 export { duplicatePackage, nextVersion, ID_PATTERN } from './edit.ts';
 export { BUILT_IN_THEMES, BUILT_IN_IDS, DEFAULT_THEME } from './builtins.generated.ts';
+export { ACCENT_ROLES, CHANNEL_MODES, CHROME_SECTIONS, accentPackage, channelAccentCss, clampContrast, deriveChannelAccent, hexToOklch, modesOf, oklchToHex, type AccentOptions, type AccentTokens, type ChannelAccent, type ChannelModes, type ContrastCheck, type Oklch } from './channel-accent.ts';

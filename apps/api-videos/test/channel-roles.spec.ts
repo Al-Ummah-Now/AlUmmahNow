@@ -34,7 +34,7 @@ import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const ALL_CAPABILITIES: ChannelCapability[] = [
-	'channel.view_private', 'channel.edit', 'channel.handle', 'channel.delete', 'channel.speak',
+	'channel.view_private', 'channel.edit', 'channel.design', 'channel.handle', 'channel.delete', 'channel.speak',
 	'video.upload', 'video.view_private', 'video.edit', 'video.delete', 'video.schedule', 'post.manage', 'playlist.manage',
 	'comment.moderate', 'live.manage', 'live.moderate', 'analytics.view',
 	'members.view', 'members.manage', 'members.manage_admins',
@@ -44,6 +44,7 @@ const ALL_CAPABILITIES: ChannelCapability[] = [
 const MATRIX: Record<ChannelCapability, [boolean, boolean, boolean, boolean]> = {
 	'channel.view_private': [true, true, false, false],
 	'channel.edit': [true, true, false, false],
+	'channel.design': [true, true, false, false],
 	'channel.handle': [true, false, false, false],
 	'channel.delete': [true, false, false, false],
 	'channel.speak': [true, true, true, true],

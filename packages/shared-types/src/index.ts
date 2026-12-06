@@ -188,6 +188,7 @@ export * from './cost-credentials';
 export * from './transcode-limit';
 export * from './page-blocks';
 export * from './page-blocks.sample';
+export * from './channel-design';
 // Admin-editable system emails (Settings › Emails): fields, placeholders, versions
 export * from './email-templates';
 export * from './i18n-youtube-import';
