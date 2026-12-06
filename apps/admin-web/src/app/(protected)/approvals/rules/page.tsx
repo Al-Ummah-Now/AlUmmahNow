@@ -11,6 +11,7 @@ import { getWorkflowActions, getWorkflowRuleHistory, proposeWorkflowRule, search
 import { logger } from '@/lib/logger';
 import { getNames } from '@/lib/api/audit';
 import { permissionLabel, ruleSummary, scopeName } from '@/lib/workflows';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,7 +63,8 @@ export default async function ApprovalRulesPage({ searchParams }: { searchParams
         </Link>
       </div>
       {!actions && <ErrorAlert testId="approval-rules-error">{t('workflows.rules.loadFailed')}</ErrorAlert>}
-      <div className="space-y-6">
+      <div id={settingAnchorId('approvals-rules')} className={`space-y-6 ${SETTING_SECTION_CLASS}`}>
+        <RelatedSettings settingId="approvals-rules" className="rounded-lg border border-border bg-surface p-4" />
         {WORKFLOW_DOMAINS.filter((d) => byDomain.has(d)).map((domain) => (
           <section key={domain} className={cardClass} aria-labelledby={`rules-${domain}`} data-testid={`approval-rules-${domain}`}>
             <h2 id={`rules-${domain}`} className="text-lg font-semibold text-fg">{translateDynamic(t, 'workflows.domain', domain)}</h2>

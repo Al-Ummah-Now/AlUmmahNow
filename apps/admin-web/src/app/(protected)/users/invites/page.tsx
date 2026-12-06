@@ -17,6 +17,7 @@ import { logger } from '@/lib/logger';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 export const dynamic = 'force-dynamic';
 
 const DAY = 86_400_000;
@@ -127,6 +128,9 @@ export default async function InvitesPage({ searchParams }: { searchParams: Prom
           </Link>
         </nav>
       )}
+      <div id={settingAnchorId('users-invites')} className={`${SETTING_SECTION_CLASS} mt-6`}>
+        <RelatedSettings settingId="users-invites" className="rounded-lg border border-border bg-surface p-4" />
+      </div>
     </UsersFrame>
   );
 }

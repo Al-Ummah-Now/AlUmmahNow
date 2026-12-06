@@ -18,6 +18,7 @@ import { LimitHitsNotice } from '@/components/creators/LimitHitsNotice';
 import { UsersTable } from '@/components/users/UsersTable';
 import { UsersFrame } from './frame';
 import { logger } from '@/lib/logger';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 export const dynamic = 'force-dynamic';
 
@@ -99,6 +100,9 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
           <Pager page={page} pageSize={PAGE_SIZE} total={data.total} t={t} href={(p) => hrefWith('/users', params, { page: p > 1 ? String(p) : undefined })} />
         </>
       )}
+      <div id={settingAnchorId('users-directory')} className={`${SETTING_SECTION_CLASS} mt-6`}>
+        <RelatedSettings settingId="users-directory" className="rounded-lg border border-border bg-surface p-4" />
+      </div>
     </UsersFrame>
   );
 }

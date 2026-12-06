@@ -13,6 +13,7 @@ import { slugOfTemplate } from './templates';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { Sep } from '@/components/Sep';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -39,7 +40,7 @@ export default async function EmailsPage() {
   };
 
   return (
-    <div className="flex flex-col gap-6 max-w-4xl" data-testid="emails-page">
+    <div id={settingAnchorId('email-templates')} className={`flex flex-col gap-6 max-w-4xl ${SETTING_SECTION_CLASS}`} data-testid="emails-page">
       <header className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold text-fg">{t('emailTemplates.title')}</h1>
         <p className="text-fg-muted">{t('emailTemplates.intro')}</p>
@@ -66,6 +67,7 @@ export default async function EmailsPage() {
           </li>
         ))}
       </ul>
+      <RelatedSettings settingId="email-templates" className="rounded-lg border border-border bg-surface p-4" />
     </div>
   );
 }

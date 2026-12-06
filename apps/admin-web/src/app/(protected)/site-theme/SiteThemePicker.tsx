@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { setSiteTheme } from '@/lib/api/admin';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { ErrorAlert, cardClass } from '@/components/ui';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 export interface ThemePreview {
   id: string;
@@ -35,7 +36,7 @@ export function SiteThemePicker({ initial, previews, canEdit }: { initial: { the
       }
     });
   return (
-    <>
+    <div id={settingAnchorId('site-theme-picker')} className={SETTING_SECTION_CLASS}>
       {failed && <ErrorAlert testId="site-theme-failed">{t('siteTheme.failed')}</ErrorAlert>}
       {!canEdit && <p className="text-fg-muted mb-4" data-testid="site-theme-admin-only">{t('siteTheme.adminOnly')}</p>}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6" data-testid="site-theme-options">
@@ -54,6 +55,7 @@ export function SiteThemePicker({ initial, previews, canEdit }: { initial: { the
           );
         })}
       </div>
-    </>
+      <RelatedSettings settingId="site-theme-picker" className="mt-4 rounded-lg border border-border bg-surface p-4" />
+    </div>
   );
 }

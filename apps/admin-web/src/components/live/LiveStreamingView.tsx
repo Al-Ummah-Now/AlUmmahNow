@@ -60,6 +60,7 @@ import { NumberField } from '@/components/forms/NumberField';
 import { Select } from '@/components/select/Select';
 
 import { LocalTime } from '@/components/LocalTime';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 interface Initial {
   view: LiveSettingsView | null;
   active: LiveSessionItem[];
@@ -327,7 +328,7 @@ function ModeSection({ settings, canManage, busy, onChange }: { settings: LiveRo
   };
   const splitDirty = clampSplit(split) !== settings.bunnyPercent;
   return (
-    <section className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-mode">
+    <section id={settingAnchorId('live-streaming-routing')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${id}-heading`} data-testid="live-mode">
       <h2 id={`${id}-heading`} className={sectionTitle}>{t('live.mode.heading')}</h2>
       <fieldset className="mt-3" disabled={!canManage || busy !== null}>
         <legend className="text-sm text-fg-muted">{t('live.mode.legend')}</legend>
@@ -372,6 +373,7 @@ function ModeSection({ settings, canManage, busy, onChange }: { settings: LiveRo
           </div>
         )}
       </fieldset>
+      <RelatedSettings settingId="live-streaming-routing" />
     </section>
   );
 }

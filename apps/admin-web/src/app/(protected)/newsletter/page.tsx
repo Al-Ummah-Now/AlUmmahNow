@@ -13,6 +13,7 @@ import type { IssueList, NewsletterIssue, SubscriberCounts } from '@/lib/api/new
 import { IssueEditor } from './NewsletterAdmin';
 import { numberFormat } from '@al-ummah/shared-types';
 import { LocalTime } from '@/components/LocalTime';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { Sep } from '@/components/Sep';
 import { NewsletterCounts, PAGE_SIZE, Pager, one, pageOf } from './shared';
 
@@ -69,7 +70,7 @@ export default async function NewsletterPage({ searchParams }: PageProps) {
       {!issueId && issues && (
         <>
           <IssueEditor issue={null} confirmed={issues.subscribers.confirmed} />
-          <section aria-labelledby="newsletter-issues-title" data-testid="newsletter-issues">
+          <section id={settingAnchorId('newsletter-issues')} className={SETTING_SECTION_CLASS} aria-labelledby="newsletter-issues-title" data-testid="newsletter-issues">
             <h2 id="newsletter-issues-title" className="text-xl font-semibold text-fg mb-3">{t('newsletter.issuesTitle')}</h2>
             {issues.items.length === 0 ? (
               <p className="text-fg-muted" data-testid="newsletter-issues-empty">{t('newsletter.issuesEmpty')}</p>
@@ -102,6 +103,7 @@ export default async function NewsletterPage({ searchParams }: PageProps) {
               </div>
             )}
             <Pager total={issues.total} page={page} base="/newsletter" t={t} locale={locale} />
+            <RelatedSettings settingId="newsletter-issues" className="mt-6 rounded-lg border border-border bg-surface p-4" />
           </section>
         </>
       )}

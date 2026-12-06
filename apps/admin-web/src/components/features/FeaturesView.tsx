@@ -41,6 +41,8 @@ import { logger } from '@/lib/logger-client';
 import { FeatureSwitch } from './FeatureSwitch';
 import { FeatureConfirmDialog } from './FeatureConfirmDialog';
 import { FeatureHistorySheet } from './FeatureHistorySheet';
+import { RelatedSettings, SETTING_SECTION_CLASS, readFocusAnchor, settingAnchorId } from '@/components/settings';
+import { featureSettingId } from '@/lib/settings-relations';
 
 export const FEATURES_UNDO_MS = 10_000;
 /** How often a page with a change waiting for approval looks again */
@@ -84,9 +86,9 @@ export function FeaturesView({ initial, canManage, me, actions, now }: { initial
   const groups = useMemo(() => groupFeatures(items, query, locale), [items, query, locale]);
   const off = offCount(items);
 
-  // /features#captionsTranscribe (from the old pages' status lines): bring that row into view
+  // /features?focus=captionsTranscribe#captionsTranscribe (from related settings & status lines): bring that row into view
   useEffect(() => {
-    const read = () => setTarget(decodeURIComponent(window.location.hash.slice(1)) || null);
+    const read = () => setTarget(readFocusAnchor(window.location.search, window.location.hash));
     read();
     window.addEventListener('hashchange', read);
     return () => window.removeEventListener('hashchange', read);
@@ -215,7 +217,8 @@ export function FeaturesView({ initial, canManage, me, actions, now }: { initial
         </div>
       )}
 
-      <div className="space-y-6">
+      <div id={settingAnchorId('features-catalog')} className={`space-y-6 ${SETTING_SECTION_CLASS}`}>
+        <RelatedSettings settingId="features-catalog" className="rounded-lg border border-border bg-surface p-4" />
         {groups.map((group) => {
           const all = items.filter((i) => featureDefinition(i.key).group === group.id);
           const onInGroup = all.filter((i) => i.effective).length;
@@ -356,6 +359,10 @@ function FeatureRowView({
           {t('features.history')}
         </button>
       </div>
+      {(() => {
+        const settingId = featureSettingId(item.key);
+        return settingId ? <RelatedSettings settingId={settingId} compact /> : null;
+      })()}
     </li>
   );
 }

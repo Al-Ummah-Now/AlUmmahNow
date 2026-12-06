@@ -20,6 +20,7 @@ import { NumberField } from '@/components/forms/NumberField';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 export function TaxPanel({ tax, canManage, onRefresh }: { tax: BillingTaxSettings; canManage: boolean; onRefresh: () => Promise<void> }) {
   const { t } = useLanguage();
   const ids = useId();
@@ -31,7 +32,7 @@ export function TaxPanel({ tax, canManage, onRefresh }: { tax: BillingTaxSetting
   const field = (name: keyof TaxDraft) => `${ids}-${name}`;
 
   return (
-    <section className={cardClass} aria-label={t('payments.tabs.tax')} data-testid="payments-tax">
+    <section id={settingAnchorId('payments-tax')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-label={t('payments.tabs.tax')} data-testid="payments-tax">
       <p className="text-sm text-fg-muted mb-1 max-w-prose">{t('payments.tax.hint')}</p>
       {!canManage && <p className="text-sm text-fg-muted mb-1">{t('payments.tax.readOnly')}</p>}
       {tax.updatedAt && <p className="text-xs text-fg-muted mb-4">{fillNodes(t('payments.tax.changed'), { date: <LocalTime value={tax.updatedAt} withTime /> })}</p>}
@@ -135,6 +136,7 @@ export function TaxPanel({ tax, canManage, onRefresh }: { tax: BillingTaxSetting
           )}
         </fieldset>
       </form>
+      <RelatedSettings settingId="payments-tax" />
     </section>
   );
 }

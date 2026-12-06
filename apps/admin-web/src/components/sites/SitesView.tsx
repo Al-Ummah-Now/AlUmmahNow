@@ -14,6 +14,7 @@ import type { MessageKey } from '@/i18n/translate';
 import { Autocomplete } from '@/components/search/Autocomplete';
 import { TierChangeDialog } from '@/components/creators/TierChangeDialog';
 import { SiteDomainsPanel } from './SiteDomainsPanel';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { Chip, EmptyState, Notice, PageHeader, SectionCard, smallButtonClass, tableWrapClass, tdClass, thClass } from '@/components/content/parts';
 import { fieldClass, primaryButtonClass } from '@/components/ui';
 import { checkSiteSlug, getSite, grantSite, restoreSite, revokeSite, updateSite, type SiteDetail, type SiteListItem } from '@/lib/api/sites';
@@ -335,7 +336,7 @@ export function SitesView({ sites, q, canManage, title }: { sites: SiteListItem[
   const status = (s: SiteSettings | null): SiteStatus => s?.status ?? 'revoked';
 
   return (
-    <div ref={top}>
+    <div id={settingAnchorId('scholar-sites')} ref={top} className={SETTING_SECTION_CLASS}>
       <PageHeader locale={locale} title={title} subtitle={t('scholarSites.intro')} t={t} />
       {notice && <Notice testId="sites-notice">{notice}</Notice>}
       {canManage && (
@@ -390,6 +391,7 @@ export function SitesView({ sites, q, canManage, title }: { sites: SiteListItem[
           </div>
         )}
       </SectionCard>
+      <RelatedSettings settingId="scholar-sites" className="mt-6 rounded-lg border border-border bg-surface p-4" />
     </div>
   );
 }

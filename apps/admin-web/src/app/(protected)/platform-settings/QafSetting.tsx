@@ -4,6 +4,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { QAF_LIMITS, localizeDigits, parseDigits, type QafLimits, type QafSettings } from '@al-ummah/shared-types';
 import { cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { LocalTime } from '@/components/LocalTime';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber } from '@/i18n/translate';
 import type { ActionResult } from '@/lib/api/errors';
@@ -59,7 +60,7 @@ export function QafSetting({ initial, save }: { initial: QafSettings; save: (inp
   }
 
   return (
-    <section className={`${cardClass} mb-6`} aria-labelledby={id} data-testid="qaf-settings">
+    <section id={settingAnchorId('platform-qaf')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={id} data-testid="qaf-settings">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id={id} className="text-lg font-semibold text-fg">{t('qafSettings.title')}</h2>
@@ -98,6 +99,7 @@ export function QafSetting({ initial, save }: { initial: QafSettings; save: (inp
           {settings.connected && <button type="button" disabled={busy} className={secondaryButtonClass} onClick={() => void update({ key: null })}>{t('qafSettings.clear')}</button>}
         </div>
       </form>
+      <RelatedSettings settingId="platform-qaf" />
     </section>
   );
 }

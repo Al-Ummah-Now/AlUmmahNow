@@ -23,6 +23,7 @@ import { fillNodes } from '@/components/audit/fill';
 import { Select } from '@/components/select/Select';
 
 import { LocalTime } from '@/components/LocalTime';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 const ROLE_LABEL: Record<MobileAppRole, MessageKey> = {
   viewer: 'mobileApps.roleViewer',
   studio: 'mobileApps.roleStudio',
@@ -177,7 +178,7 @@ export function MobileAppsForm({
   return (
     <form onSubmit={save} noValidate className="space-y-6" data-testid="mobile-apps-form" data-default={state.isDefault}>
       {/* Apple */}
-      <section className={cardClass} aria-labelledby={`${ids}-apple`}>
+      <section id={settingAnchorId('mobile-apps-apple')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-apple`}>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 id={`${ids}-apple`} className="text-lg font-semibold text-fg">{t('mobileApps.appleTitle')}</h2>
           {served(!!aasa, 'mobile-apps-aasa-status')}
@@ -288,10 +289,11 @@ export function MobileAppsForm({
             </fieldset>
           </div>
         </fieldset>
+        <RelatedSettings settingId="mobile-apps-apple" />
       </section>
 
       {/* Android */}
-      <section className={cardClass} aria-labelledby={`${ids}-android`}>
+      <section id={settingAnchorId('mobile-apps-android')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-android`}>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 id={`${ids}-android`} className="text-lg font-semibold text-fg">{t('mobileApps.androidTitle')}</h2>
           {served(!!links, 'mobile-apps-assetlinks-status')}
@@ -373,10 +375,11 @@ export function MobileAppsForm({
             </div>
           </div>
         </fieldset>
+        <RelatedSettings settingId="mobile-apps-android" />
       </section>
 
       {/* Requiring a proof */}
-      <section className={cardClass} aria-labelledby={`${ids}-enforce`}>
+      <section id={settingAnchorId('mobile-apps-enforce')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-enforce`}>
         <h2 id={`${ids}-enforce`} className="text-lg font-semibold text-fg mb-2">{t('mobileApps.enforceTitle')}</h2>
         <p className="text-sm text-fg-muted mb-3">{t('mobileApps.enforceHint')}</p>
         <fieldset disabled={disabled}>
@@ -398,6 +401,7 @@ export function MobileAppsForm({
             android: attestation.android.enabled ? t('mobileApps.on') : t('mobileApps.off'),
           })}
         </p>
+        <RelatedSettings settingId="mobile-apps-enforce" />
       </section>
 
       {/* What the site serves */}

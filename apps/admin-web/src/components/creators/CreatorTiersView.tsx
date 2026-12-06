@@ -14,6 +14,7 @@ import { fillNodes } from '@/components/audit/fill';
 import { tierLabel } from '@/lib/creator-tiers';
 
 import { LocalTime } from '@/components/LocalTime';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 const FIELD_LABEL: Record<string, MessageKey> = {
   name: 'creators.tierName',
   unlimited: 'creators.tierUnlimited',
@@ -82,7 +83,7 @@ export function CreatorTiersView({ list, audit, canManage, t, locale, actions, p
       </div>
       {list && <LimitHitsNotice count={list.limitHits7d} t={t} locale={locale} showWho />}
       {list && (
-        <section className={`${cardClass} mb-6`} aria-labelledby="tiers-default-title" data-testid="tiers-default" data-default-tier={list.defaultTierId}>
+        <section id={settingAnchorId('tiers-default')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby="tiers-default-title" data-testid="tiers-default" data-default-tier={list.defaultTierId}>
           <h2 id="tiers-default-title" className="text-lg font-semibold text-fg mb-1">{t('creators.tiersDefaultTitle')}</h2>
           <p className="text-sm text-fg" data-testid="tiers-default-current">{t('creators.tiersDefaultCurrent', { tier: defaultTierName(list.defaultTierId, list.items, t, locale) })}</p>
           <p className="mt-1 text-sm text-fg-muted max-w-3xl">{t('creators.tiersDefaultBody')}</p>
@@ -93,11 +94,15 @@ export function CreatorTiersView({ list, audit, canManage, t, locale, actions, p
               <Link href="/users?tier=none" className={`${linkClass} underline`}>{t('creators.noticeNeedsTierLink')}</Link>
             </p>
           )}
+          <RelatedSettings settingId="tiers-default" />
         </section>
       )}
       {list && <TierRankList tiers={list.items} defaultTierId={list.defaultTierId} canManage={canManage} reorder={actions.reorder} pendingRequest={pendingFor(pending, 'creator-tiers:reorder')} />}
       {!canManage && <p className="mb-4 text-sm text-fg-muted">{t('creators.noAccess')}</p>}
-      {list ? <TierEditor tiers={list.items} counts={memberCounts(list)} invites={list.pendingInvites} defaultTierId={list.defaultTierId} canManage={canManage} actions={actions} pending={pending} /> : <ErrorAlert testId="tiers-load-failed">{t('creators.loadFailed')}</ErrorAlert>}
+      <div id={settingAnchorId('tiers-limits')} className={SETTING_SECTION_CLASS}>
+        {list ? <TierEditor tiers={list.items} counts={memberCounts(list)} invites={list.pendingInvites} defaultTierId={list.defaultTierId} canManage={canManage} actions={actions} pending={pending} /> : <ErrorAlert testId="tiers-load-failed">{t('creators.loadFailed')}</ErrorAlert>}
+        <RelatedSettings settingId="tiers-limits" className="mt-4 rounded-lg border border-border bg-surface p-4" />
+      </div>
       <section className={`${cardClass} mt-8`} aria-labelledby="tiers-audit" data-testid="tiers-audit">
         <h2 id="tiers-audit" className="text-lg font-semibold text-fg mb-3">{t('creators.tiersAudit')}</h2>
         {audit.length === 0 ? (

@@ -13,6 +13,7 @@ import { parseDigits } from '@al-ummah/shared-types';
 import { NumberField } from '@/components/forms/NumberField';
 import { FeatureStatusLine } from '@/components/features/FeatureStatusLine';
 import type { FeatureItem } from '@/lib/api/features';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 export function CategorizeSettings({ initial, feature }: { initial: CategorizeConfigView; feature?: Pick<FeatureItem, 'effective'> | null }) {
   const router = useRouter();
@@ -51,7 +52,7 @@ export function CategorizeSettings({ initial, feature }: { initial: CategorizeCo
   }
 
   return (
-    <section className={`${cardClass} space-y-4`} aria-labelledby="categorize-settings-title" data-testid="categorize-settings">
+    <section id={settingAnchorId('categorize-settings')} className={`${cardClass} ${SETTING_SECTION_CLASS} space-y-4`} aria-labelledby="categorize-settings-title" data-testid="categorize-settings">
       <h2 id="categorize-settings-title" className="font-semibold text-fg">{t('categorySuggestions.settingsTitle')}</h2>
       {error && <ErrorAlert testId="categorize-settings-error">{error}</ErrorAlert>}
       <FeatureStatusLine featureKey="aiCategorySuggest" item={feature} />
@@ -73,6 +74,7 @@ export function CategorizeSettings({ initial, feature }: { initial: CategorizeCo
         </button>
         {saved && <span role="status" className="text-fg-muted text-sm">{t('categorySuggestions.saved')}</span>}
       </div>
+      <RelatedSettings settingId="categorize-settings" />
     </section>
   );
 }

@@ -33,6 +33,7 @@ import { FeatureStatusLine } from '@/components/features/FeatureStatusLine';
 import type { FeatureItem } from '@/lib/api/features';
 
 import { LocalTime } from '@/components/LocalTime';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 const BADGE: Record<YoutubeImportReadiness, { tone: ChipTone; label: MessageKey }> = {
   ready: { tone: 'good', label: 'youtubeImport.badgeReady' },
   off: { tone: 'neutral', label: 'youtubeImport.badgeOff' },
@@ -183,7 +184,7 @@ export function YoutubeImportSetting({
   const detail = 'text-sm text-fg-muted';
 
   return (
-    <section className={`${cardClass} mb-6`} aria-labelledby={`${ids}-title`} data-testid="youtube-import-setting" data-state={state}>
+    <section id={settingAnchorId('platform-youtube-import')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={`${ids}-title`} data-testid="youtube-import-setting" data-state={state}>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
         <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg">{t('youtubeImport.title')}</h2>
         <Chip tone={BADGE[state].tone} large testId="youtube-import-badge">{t(BADGE[state].label)}</Chip>
@@ -366,6 +367,7 @@ export function YoutubeImportSetting({
         </ol>
         <p className="mt-3 text-sm text-fg-muted">{t('youtubeImport.quota')}</p>
       </details>
+      <RelatedSettings settingId="platform-youtube-import" />
     </section>
   );
 }

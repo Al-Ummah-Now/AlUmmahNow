@@ -11,6 +11,7 @@ import { LocalizedFieldPair } from '@/components/localized/LocalizedFieldPair';
 import { trashHref } from '@/lib/trash';
 import { ThemeApiError, duplicate, exportUrl, importZip, removeTheme } from './api';
 import { Sep } from '@/components/Sep';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 const action = 'text-sm font-medium underline text-fg disabled:opacity-50';
 
@@ -52,7 +53,7 @@ export function ThemeLibrary({ themes, canEdit, author }: { themes: ThemeListIte
   };
 
   return (
-    <section className={`${cardClass} mt-8`} aria-labelledby="theme-builder-title" data-testid="theme-library">
+    <section id={settingAnchorId('site-theme-library')} className={`${cardClass} ${SETTING_SECTION_CLASS} mt-8`} aria-labelledby="theme-builder-title" data-testid="theme-library">
       <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
         <div>
           <h2 id="theme-builder-title" className="text-lg font-semibold text-fg">{t('themeBuilder.title')}</h2>
@@ -112,6 +113,7 @@ export function ThemeLibrary({ themes, canEdit, author }: { themes: ThemeListIte
           </form>
         </div>
       )}
+      <RelatedSettings settingId="site-theme-library" />
     </section>
   );
 }

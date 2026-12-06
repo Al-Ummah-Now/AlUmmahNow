@@ -13,6 +13,7 @@ import { logger } from '@/lib/logger-client';
 import { reportError } from '@/lib/errors/reporter';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 type Change = { view: PlatformCredentialView; test: PlatformCredentialTest };
 type ReplaceAction = (id: string, value: string) => Promise<ActionResult<Change>>;
@@ -47,7 +48,7 @@ export function PlatformCredentialsSetting({ views, replace, test, create }: { v
   const { t } = useLanguage();
   const ids = useId();
   return (
-    <section className={`${cardClass} mb-6`} aria-labelledby={`${ids}-title`} data-testid="platform-credentials">
+    <section id={settingAnchorId('platform-credentials')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={`${ids}-title`} data-testid="platform-credentials">
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-2">{t('platformCredentials.title')}</h2>
       <p className="text-sm text-fg-muted mb-5 max-w-3xl">{t('platformCredentials.intro')}</p>
       <div className="space-y-4">
@@ -55,6 +56,7 @@ export function PlatformCredentialsSetting({ views, replace, test, create }: { v
           <CredentialItem key={view.id} initial={view} replace={replace} test={test} create={create} />
         ))}
       </div>
+      <RelatedSettings settingId="platform-credentials" />
     </section>
   );
 }

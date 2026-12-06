@@ -23,6 +23,7 @@ import { missingItems } from '@/lib/localized';
 
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 type Fields = Partial<Record<'value' | 'labelEn' | 'labelAr' | 'hint', string>>;
 type Result = { ok: true } | { ok: false; status: number; error: string; code?: string; fields?: Record<string, string> };
 
@@ -137,7 +138,7 @@ export function CategoriesAdmin({ initial, history }: { initial: VideoCategoryAd
 
       {canManage && <AddCategory limits={initial.limits} existing={categories.map((c) => c.value)} onAdded={(c) => setCategories((list) => [...list, c])} />}
 
-      <section className={cardClass} aria-labelledby="categories-list-title">
+      <section id={settingAnchorId('categories-list')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby="categories-list-title">
         <h2 id="categories-list-title" className="text-xl font-semibold text-fg">{t('videoCategories.listTitle')}</h2>
         <p className="text-sm text-fg-muted mt-1">{t('videoCategories.listHint')}</p>
         {canManage && missing.length > 0 && (
@@ -213,6 +214,7 @@ export function CategoriesAdmin({ initial, history }: { initial: VideoCategoryAd
             </li>
           ))}
         </ol>
+        <RelatedSettings settingId="categories-list" />
       </section>
 
       <History entries={history} categories={categories} />

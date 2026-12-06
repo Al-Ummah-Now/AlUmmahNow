@@ -10,6 +10,7 @@ import { DailyChart, SeriesSwatch } from './DailyChart';
 import { formatDate } from '@al-ummah/shared-types';
 import { deliveryFormats } from './format';
 import { stackTable } from '@/components/stack-table';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 import {
   PROVIDERS,
@@ -188,7 +189,7 @@ export function CostSection({ summary, t, locale, budgetUsd }: SectionProps & { 
     { key: 'delivery', label: t('mediaDelivery.unitDelivery'), value: f.decimal(unit.gbPerViewerHour) },
   ];
   return (
-    <section className={`${cardClass} mb-6`} aria-labelledby="delivery-cost-title" data-testid="delivery-cost">
+    <section id={settingAnchorId('media-delivery')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby="delivery-cost-title" data-testid="delivery-cost">
       <h2 id="delivery-cost-title" className="text-lg font-semibold text-fg mb-1">{t('mediaDelivery.costTitle')}</h2>
       <p className="text-fg-muted text-sm mb-4">{t('mediaDelivery.costIntro')}</p>
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 mb-6">
@@ -247,6 +248,7 @@ export function CostSection({ summary, t, locale, budgetUsd }: SectionProps & { 
           ))}
         </ul>
       </details>
+      <RelatedSettings settingId="media-delivery" />
     </section>
   );
 }

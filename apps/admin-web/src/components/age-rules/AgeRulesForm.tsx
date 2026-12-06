@@ -14,6 +14,7 @@ import { personView } from '@/components/audit/audit-model';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
 import { logger } from '@/lib/logger-client';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 const LABELS = {
   liveChat: 'ageRules.keyLiveChat',
@@ -81,7 +82,7 @@ export function AgeRulesForm({
   }
 
   return (
-    <section className={cardClass} aria-labelledby={`${ids}-title`} data-testid="age-rules-form" data-version={view.version}>
+    <section id={settingAnchorId('age-rules-form')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-title`} data-testid="age-rules-form" data-version={view.version}>
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1">{t('ageRules.agesTitle')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t('ageRules.agesSubtitle', groups)}</p>
       <form onSubmit={submit} noValidate>
@@ -138,6 +139,7 @@ export function AgeRulesForm({
           ))}
         </ul>
       )}
+      <RelatedSettings settingId="age-rules-form" />
     </section>
   );
 }

@@ -11,6 +11,7 @@ import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/compone
 import { logger } from '@/lib/logger-client';
 import { NumberField } from '@/components/forms/NumberField';
 import { Select } from '@/components/select/Select';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 const CATEGORIES = [...Object.keys(LLAMA_GUARD_CATEGORIES), ...MODERATION_EXTENSION_CATEGORIES];
 type Policy = Partial<ModerationCategoryPolicy>;
@@ -80,7 +81,7 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
       {readOnly && <p className="text-fg-muted" data-testid="ai-config-readonly">{t('ai.readOnly')}</p>}
       {error && <ErrorAlert testId="ai-config-save-error">{error}</ErrorAlert>}
 
-      <section className={`${cardClass} space-y-4`}>
+      <section id={settingAnchorId('ai-moderation-caps')} className={`${cardClass} ${SETTING_SECTION_CLASS} space-y-4`}>
         {toggle('ai-enabled-toggle', t('ai.killSwitch'), t('ai.killSwitchHint'), enabled, setEnabled)}
         {toggle('ai-extensions-toggle', t('ai.extensions'), t('ai.extensionsHint'), extensions, setExtensions)}
         <label className="block">
@@ -93,9 +94,10 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
           <NumberField min={0} max={100} step={5} value={share} disabled={readOnly} onChange={(e) => { setShare(e.target.value); setSaved(false); }} className={`${fieldClass} mt-1 w-48`} dir="ltr" data-testid="ai-live-chat-share" />
           <span className="block text-sm text-fg-muted mt-1">{t('ai.liveChatShareHint')}</span>
         </label>
+        <RelatedSettings settingId="ai-moderation-caps" />
       </section>
 
-      <section className={cardClass}>
+      <section id={settingAnchorId('ai-moderation-policies')} className={`${cardClass} ${SETTING_SECTION_CLASS}`}>
         <h2 className="font-semibold text-fg mb-1">{t('ai.policiesTitle')}</h2>
         <p className="text-sm text-fg-muted mb-4">{t('ai.enforceWarning')}</p>
         {/* A table from xl; below it each category is its own block, so no control is cut or scrolled away.
@@ -150,6 +152,7 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
             })}
           </tbody>
         </table>
+        <RelatedSettings settingId="ai-moderation-policies" />
       </section>
 
       {!readOnly && (
