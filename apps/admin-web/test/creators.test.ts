@@ -92,7 +92,10 @@ describe('tier effect (stated in every confirmation)', () => {
     // Caption minutes join the sentence only when the tier gives some
     assert.equal(tierEffect({ ...CREATOR, captionMinutesMonth: 600 }, tEn, 'en').includes('Caption minutes: 600 a month.'), true);
     assert.equal(tierEffect({ ...CREATOR, audioTracksPerVideo: 3 }, tEn, 'en').includes('Audio tracks per video: 3.'), true);
-    assert.equal(tierEffect(UNLIMITED, tEn, 'en'), 'They can upload and create channels with no limits.');
+    assert.equal(tierEffect(UNLIMITED, tEn, 'en'), 'They can upload and create channels with no limits. Channel design: their channel can have its own theme, colour, layout and fonts.');
+    // Channel design (wiki AUN-CHANNEL-DESIGN CD-D1): said only where the tier includes it
+    assert.equal(tierEffect(CREATOR, tEn, 'en').includes('Channel design'), false);
+    assert.equal(tierEffect({ ...CREATOR, channelDesign: true }, tEn, 'en').includes('Channel design: their channel'), true);
     assert.equal(tierEffect(null, tEn, 'en'), 'They will not be able to upload or create channels.');
     const arabic = tierEffect(CREATOR, tAr, 'ar');
     assert.match(arabic, ARABIC);
