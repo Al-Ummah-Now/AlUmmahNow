@@ -40,6 +40,7 @@ import { NumberField } from '@/components/forms/NumberField';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 const check = 'mt-1 h-4 w-4 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 // A checkbox row tall enough to tap (44 px)
 const checkRow = 'flex min-h-11 items-start gap-2 py-1';
@@ -167,7 +168,7 @@ function RotaSettings({ view }: { view: ReviewAlertsView }) {
   };
 
   return (
-    <section className={cardClass} aria-labelledby={`${ids}-title`} data-testid="review-alerts-settings">
+    <section id={settingAnchorId('review-alerts-rota')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-title`} data-testid="review-alerts-settings">
       <h2 id={`${ids}-title`} className="sr-only">{t('reviewAlerts.title')}</h2>
       <form onSubmit={save} className="space-y-6" noValidate>
         <fieldset disabled={!editable} className="min-w-0 space-y-6">
@@ -313,6 +314,7 @@ function RotaSettings({ view }: { view: ReviewAlertsView }) {
         )}
         {error && <ErrorAlert testId="review-alerts-save-error">{error}</ErrorAlert>}
       </form>
+      <RelatedSettings settingId="review-alerts-rota" />
     </section>
   );
 }

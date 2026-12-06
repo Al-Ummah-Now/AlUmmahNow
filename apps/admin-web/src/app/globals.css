@@ -615,3 +615,18 @@ html.fanous-street #main-content :is(h1, h1 ~ p, h1 ~ span, :is(a, p, span, nav)
   min-height: 0;
   padding-block: 24px;
 }
+
+/* Targeted setting section highlight (JS-driven via ?focus= or #hash so it survives sign-in redirects) */
+[data-setting-highlight='true'],
+.setting-anchor-highlight {
+  box-shadow: 0 0 0 2px var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  transition: box-shadow 350ms ease, background-color 500ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-setting-highlight='true'],
+  .setting-anchor-highlight {
+    transition: none;
+  }
+}

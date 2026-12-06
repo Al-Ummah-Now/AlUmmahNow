@@ -9,6 +9,7 @@ import { translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { NumberField } from '@/components/forms/NumberField';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 const THRESHOLDS: Array<keyof VideoReviewThresholds> = ['autoApproveRisk', 'nsfwClear', 'nsfwScreen', 'nsfwHit', 'escalate', 'textFlag'];
 
@@ -37,7 +38,7 @@ export function ReviewSettingsForm({ initial, canEdit }: { initial: VideoReviewS
   };
 
   return (
-    <form className={`${cardClass} max-w-2xl space-y-5`} onSubmit={(e) => { e.preventDefault(); void save(); }} data-testid="review-settings">
+    <form id={settingAnchorId('review-settings')} className={`${cardClass} ${SETTING_SECTION_CLASS} max-w-2xl space-y-5`} onSubmit={(e) => { e.preventDefault(); void save(); }} data-testid="review-settings">
       {message && (message.ok ? <p role="status" className="text-fg">{message.text}</p> : <ErrorAlert>{message.text}</ErrorAlert>)}
       {/* Read-only for moderators and reviewers: a disabled fieldset disables every control in it */}
       <fieldset disabled={!canEdit} className="min-w-0 space-y-5">
@@ -77,6 +78,7 @@ export function ReviewSettingsForm({ initial, canEdit }: { initial: VideoReviewS
       </fieldset>
       </fieldset>
       {canEdit && <button type="submit" disabled={busy} className={primaryButtonClass} data-testid="review-settings-save">{t('review.settings.save')}</button>}
+      <RelatedSettings settingId="review-settings" />
     </form>
   );
 }

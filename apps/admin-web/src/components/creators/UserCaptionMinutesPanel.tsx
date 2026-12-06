@@ -4,6 +4,8 @@ import { getI18n } from '@/i18n/server';
 import { ErrorAlert, cardClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
 import { CaptionGrantControls } from './CaptionGrantControls';
+import { RelatedSettings, SETTING_SECTION_CLASS } from '@/components/settings';
+import { SETTINGS_REGISTRY } from '@/lib/settings-relations';
 
 /**
  * The user page's caption minutes (AUN-CAPTIONS §6, owner decision 2026-11-14):
@@ -19,7 +21,7 @@ export async function UserCaptionMinutesPanel({ userId, canManage }: { userId: s
     logger.error('[captionMinutes] Failed to load', { userId, error: e instanceof Error ? e.message : String(e) });
   }
   return (
-    <section id="caption-minutes" className={`${cardClass} mb-6`} aria-labelledby="caption-minutes-title" data-testid="user-caption-minutes">
+    <section id="caption-minutes" className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby="caption-minutes-title" data-testid="user-caption-minutes">
       <h2 id="caption-minutes-title" className="text-lg font-semibold text-fg mb-1">{t('captionMinutes.title')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t('captionMinutes.hint')}</p>
       {!data ? (
@@ -27,6 +29,13 @@ export async function UserCaptionMinutesPanel({ userId, canManage }: { userId: s
       ) : (
         <CaptionGrantControls userId={userId} usage={data.usage} grants={data.grants} ledger={data.ledger ?? []} canManage={canManage} grant={grantCaptionMinutes} revoke={revokeCaptionGrant} />
       )}
+      <RelatedSettings
+        items={[
+          { target: SETTINGS_REGISTRY['tiers-limits'], kind: 'shared_limit' },
+          { target: SETTINGS_REGISTRY['caption-budget'], kind: 'shared_budget' },
+          { target: SETTINGS_REGISTRY['caption-transcription'], kind: 'affects' },
+        ]}
+      />
     </section>
   );
 }

@@ -11,6 +11,7 @@ import { UserName } from '@/components/audit/UserName';
 import { LocalTime } from '@/components/LocalTime';
 import { useAgentBlock, type SetAgentBlock } from './useAgentBlock';
 import { appLabel } from './app-label';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 const TH = 'text-start px-3 sm:px-4 py-3 text-fg-muted font-medium whitespace-nowrap text-sm';
 const TD = 'px-3 sm:px-4 py-3 align-top text-sm';
@@ -43,7 +44,7 @@ export function AgentBlocksView({ blocks, canManage, setBlock }: { blocks: Agent
   }
 
   return (
-    <section className={cardClass} aria-labelledby={`${ids}-title`} data-testid="agent-blocks">
+    <section id={settingAnchorId('operations-agents')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-title`} data-testid="agent-blocks">
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1">{t('agents.blocksTitle')}</h2>
       <p className="text-sm text-fg-muted mb-4 max-w-prose">{t('agents.blocksHint')}</p>
       {error && <ErrorAlert testId="agent-blocks-error">{error}</ErrorAlert>}
@@ -141,6 +142,7 @@ export function AgentBlocksView({ blocks, canManage, setBlock }: { blocks: Agent
           </div>
         </form>
       )}
+      <RelatedSettings settingId="operations-agents" />
     </section>
   );
 }

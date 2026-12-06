@@ -36,6 +36,7 @@ import type { AppReleasesView } from '@/lib/api/appConfig';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 const KEYS: AppConfigDocumentKey[] = ['flags', 'config', 'versions'];
 /** The Releases tab comes first (wiki AUN-APP-UPDATES §4.2); it edits no document */
 type Tab = AppConfigDocumentKey | 'releases';
@@ -180,7 +181,7 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
   const readOnly = doc === 'versions' && !canEditVersions;
 
   return (
-    <div className={`grid grid-cols-[minmax(0,1fr)] gap-6 ${tab === 'releases' ? '' : 'xl:grid-cols-[minmax(0,1fr)_22rem]'}`}>
+    <div id={settingAnchorId('app-config-docs')} className={`grid grid-cols-[minmax(0,1fr)] gap-6 ${SETTING_SECTION_CLASS} ${tab === 'releases' ? '' : 'xl:grid-cols-[minmax(0,1fr)_22rem]'}`}>
       <div className="min-w-0 space-y-4 [&_input]:scroll-mb-40 [&_input]:scroll-mt-24 [&_select]:scroll-mb-40 [&_select]:scroll-mt-24 [&_textarea]:scroll-mb-40 [&_textarea]:scroll-mt-24">
         {/* One row: the documents that fit, the rest under "More" (#1669: never a tab cut at the edge or wrapped) */}
         <PriorityTabs
@@ -287,6 +288,7 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
             )}
           </section>
           )}
+          <RelatedSettings settingId="app-config-docs" className="rounded-lg border border-border bg-surface p-4" />
         </div>
       </div>
 

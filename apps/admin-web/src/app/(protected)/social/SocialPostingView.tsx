@@ -16,6 +16,7 @@ import type { FeatureStates } from '@/lib/features/states';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 const STATUSES = ['sent', 'queued', 'sending', 'failed', 'blocked', 'cancelled'] as const;
 const ACCOUNT_STATUSES = ['active', 'needs_reconnect', 'revoked', 'suspended'] as const;
 
@@ -171,7 +172,7 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
       {error ? <ErrorAlert testId="social-posting-save-error">{error}</ErrorAlert> : null}
       <p role="status" className="text-sm text-fg" data-testid="social-posting-saved">{notice}</p>
 
-      <section className={cardClass} aria-labelledby={`${ids}-switches`}>
+      <section id={settingAnchorId('social-switches')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-switches`}>
         <h2 id={`${ids}-switches`} className="text-lg font-semibold text-fg mb-4">{t('socialPosting.switchesTitle')}</h2>
         <form onSubmit={saveSettings} className="space-y-5" noValidate>
           <fieldset disabled={!canEdit || busy === 'settings'} className="space-y-4">
@@ -227,9 +228,10 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
             <p className="text-sm text-fg-muted" data-testid="social-read-only">{t('socialPosting.readOnly')}</p>
           )}
         </form>
+        <RelatedSettings settingId="social-switches" />
       </section>
 
-      <section className={cardClass} aria-labelledby={`${ids}-setup`}>
+      <section id={settingAnchorId('social-credentials')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-setup`}>
         <h2 id={`${ids}-setup`} className="text-lg font-semibold text-fg mb-4">{t('socialPosting.credentialsTitle')}</h2>
         <div className="grid gap-6 lg:grid-cols-2">
           <form onSubmit={(e) => void saveCredentials('x', e)} className="space-y-3" noValidate data-testid="social-x-app">
@@ -289,6 +291,7 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
             ) : null}
           </form>
         </div>
+        <RelatedSettings settingId="social-credentials" />
       </section>
 
       <div className="grid gap-6 lg:grid-cols-2">

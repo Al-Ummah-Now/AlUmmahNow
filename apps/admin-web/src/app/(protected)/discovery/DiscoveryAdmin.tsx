@@ -31,6 +31,7 @@ import { Select } from '@/components/select/Select';
 import { NumberField } from '@/components/forms/NumberField';
 import { UserName } from '@/components/audit/UserName';
 import { FeaturedSection } from './FeaturedSection';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { reportError } from '@/lib/errors/reporter';
 import {
   addDiscoveryExclusion,
@@ -264,7 +265,7 @@ function HomeRails({ initial, canManage, onError, onNotice }: SectionProps & { i
   }
 
   return (
-    <section className={cardClass} aria-labelledby="discovery-home-title">
+    <section id={settingAnchorId('discovery-home-rails')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby="discovery-home-title">
       <h2 id="discovery-home-title" className="text-xl font-semibold text-fg">{t('discovery.home.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.home.hint')}</p>
       <ol className="mt-4 space-y-2" data-testid="home-rails">
@@ -307,6 +308,7 @@ function HomeRails({ initial, canManage, onError, onNotice }: SectionProps & { i
           </li>
         ))}
       </ol>
+      <RelatedSettings settingId="discovery-home-rails" />
     </section>
   );
 }

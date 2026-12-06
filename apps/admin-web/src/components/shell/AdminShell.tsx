@@ -2,7 +2,7 @@
 
 import Link from '@/components/AppLink';
 import { usePathname } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { PreferencesControls } from '@/components/PreferencesControls';
 import { AccountMenu } from '@/components/AccountMenu';
@@ -24,6 +24,7 @@ import {
 import { REVIEW_ONLY_HOME } from '@/lib/roles';
 import { HeaderBrand, HeaderEnvBadge, HeaderMenuButton } from './HeaderParts';
 import { NavAccessContext } from './nav-access';
+import { SettingAnchorFocus } from '@/components/settings/SettingAnchorFocus';
 
 interface AdminShellProps {
   userEmail?: string;
@@ -298,7 +299,12 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
       <div className="flex min-w-0 flex-col">
 
         <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-7xl px-4 pb-24 pt-6 focus:outline-none sm:px-6 md:pb-10 lg:px-8">
-          <NavAccessContext.Provider value={access}>{children}</NavAccessContext.Provider>
+          <NavAccessContext.Provider value={access}>
+            <Suspense fallback={null}>
+              <SettingAnchorFocus />
+            </Suspense>
+            {children}
+          </NavAccessContext.Provider>
         </main>
       </div>
       </div>

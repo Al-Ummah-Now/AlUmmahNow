@@ -33,6 +33,7 @@ import { NumberField } from '@/components/forms/NumberField';
 import { Select } from '@/components/select/Select';
 
 import { LocalTime } from '@/components/LocalTime';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 type HealthKey = Exclude<keyof ProviderHealthSettings, 'enabled'>;
 const HEALTH_FIELDS: { key: HealthKey; label: MessageKey; hint?: MessageKey; min: number; max: number }[] = [
   { key: 'failureThreshold', label: 'mediaProviders.failureThreshold', hint: 'mediaProviders.failureThresholdHint', min: 1, max: 10_000 },
@@ -246,7 +247,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
   const channelNames = useNames([...channelIds, ...(editing && !form.channels[editing] ? [editing] : [])].map((id) => ({ kind: 'channel', id })));
 
   return (
-    <section className={`${cardClass} mb-6`} aria-labelledby={labelledBy} data-testid="providers-settings">
+    <section id={settingAnchorId('media-providers')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={labelledBy} data-testid="providers-settings">
       {dialog}
       <form onSubmit={save} className="space-y-7" noValidate>
         {/* Providers: on/off and health */}
@@ -520,6 +521,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
           {saved.updatedAt ? fillNodes(t('mediaProviders.updated'), { date: <LocalTime value={saved.updatedAt} withTime />, user: saved.updatedBy ? <UserName id={saved.updatedBy} showEmail={false} /> : '—' }) : t('mediaProviders.neverChanged')}
         </p>
       </form>
+      <RelatedSettings settingId="media-providers" />
     </section>
   );
 }

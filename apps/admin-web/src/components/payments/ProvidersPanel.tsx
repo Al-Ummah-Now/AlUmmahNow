@@ -24,6 +24,7 @@ import { Select } from '@/components/select/Select';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { Sep } from '@/components/Sep';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 interface Props {
   providers: PaymentProviderConfig[];
   credentialStorage: boolean;
@@ -35,7 +36,7 @@ interface Props {
 export function ProvidersPanel({ providers, credentialStorage, canManage, onRefresh }: Props) {
   const { t } = useLanguage();
   return (
-    <div className="space-y-6" data-testid="payments-providers">
+    <div id={settingAnchorId('payments-providers')} className={`space-y-6 ${SETTING_SECTION_CLASS}`} data-testid="payments-providers">
       {!canManage && (
         <p className="text-sm text-fg-muted" data-testid="payments-providers-read-only">
           {t('payments.provider.readOnly')}
@@ -44,6 +45,7 @@ export function ProvidersPanel({ providers, credentialStorage, canManage, onRefr
       {providers.map((p) => (
         <ProviderCard key={p.id} provider={p} credentialStorage={credentialStorage} canManage={canManage} onRefresh={onRefresh} />
       ))}
+      <RelatedSettings settingId="payments-providers" className="rounded-lg border border-border bg-surface p-4" />
     </div>
   );
 }

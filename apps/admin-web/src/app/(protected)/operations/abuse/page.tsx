@@ -12,6 +12,7 @@ import { Select } from '@/components/select/Select';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { stackTable } from '@/components/stack-table';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -97,7 +98,7 @@ export default async function AbusePage({ searchParams }: PageProps) {
       )}
       {summary && (
         <>
-          <section className="mb-6" aria-labelledby="abuse-totals-title" data-testid="abuse-totals">
+          <section id={settingAnchorId('operations-abuse')} className={`mb-6 ${SETTING_SECTION_CLASS}`} aria-labelledby="abuse-totals-title" data-testid="abuse-totals">
             <h2 id="abuse-totals-title" className="text-xl font-semibold text-fg mb-3">{t('abusePage.totals')}</h2>
             <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {ABUSE_KINDS.map((kind) => (
@@ -141,6 +142,7 @@ export default async function AbusePage({ searchParams }: PageProps) {
           </section>
         </>
       )}
+      <RelatedSettings settingId="operations-abuse" className="mt-6 rounded-lg border border-border bg-surface p-4" />
     </div>
   );
 }

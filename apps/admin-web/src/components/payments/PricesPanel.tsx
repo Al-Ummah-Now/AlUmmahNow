@@ -31,6 +31,7 @@ import { LINK_TONE, linkFor, linkState, pricesByTier } from '@/lib/payments';
 import { ToneChip, hintClass, labelClass, providerName, sectionTitle, useBillingAction } from './shared';
 import { NumberField } from '@/components/forms/NumberField';
 import { Select } from '@/components/select/Select';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 export interface TierOption {
   id: string;
@@ -119,7 +120,7 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
   };
 
   return (
-    <div className="space-y-6" data-testid="payments-prices">
+    <div id={settingAnchorId('payments-prices')} className={`space-y-6 ${SETTING_SECTION_CLASS}`} data-testid="payments-prices">
       <p className="text-sm text-fg-muted max-w-prose">{t('payments.prices.hint')}</p>
       {!canManage && <p className="text-sm text-fg-muted">{t('payments.prices.readOnly')}</p>}
       <ActionFeedback error={error} message={notice} testId="payments-prices-feedback" />
@@ -357,6 +358,7 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
           )}
         </section>
       ))}
+      <RelatedSettings settingId="payments-prices" className="rounded-lg border border-border bg-surface p-4" />
     </div>
   );
 }

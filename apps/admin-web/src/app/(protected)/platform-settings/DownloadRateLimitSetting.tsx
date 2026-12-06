@@ -18,6 +18,7 @@ import { logger } from '@/lib/logger-client';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 interface HistoryEntry {
   id: string;
@@ -124,7 +125,8 @@ export function DownloadRateLimitSetting({
 
   return (
     <section
-      className={`${cardClass} mb-6`}
+      id={settingAnchorId('platform-download-rate-limit')}
+      className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`}
       aria-labelledby={`${ids}-title`}
       data-testid="download-rate-limit-setting"
       data-per-day={settings.perDay}
@@ -237,6 +239,7 @@ export function DownloadRateLimitSetting({
           ))}
         </ul>
       )}
+      <RelatedSettings settingId="platform-download-rate-limit" />
     </section>
   );
 }

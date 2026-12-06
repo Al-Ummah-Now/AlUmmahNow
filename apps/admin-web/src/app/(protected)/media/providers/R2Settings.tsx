@@ -14,6 +14,7 @@ import { checkRangeInput, R2_SETTINGS_ID, type RangeInputError } from './limit-f
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { RelatedSettings } from '@/components/settings';
 const ERROR_KEY: Record<Exclude<RangeInputError, 'unchanged'>, MessageKey> = {
   min_range: 'mediaDelivery.limitErrorMin',
   max_range: 'mediaDelivery.limitErrorMax',
@@ -52,6 +53,7 @@ export function R2Settings({ initial }: { initial: TranscodeLimitView | null }) 
       <section id={R2_SETTINGS_ID} className={`${cardClass} mb-6 scroll-mt-24`} aria-labelledby={`${R2_SETTINGS_ID}-title`} data-testid="r2-settings">
         {heading}
         <ErrorAlert testId="delivery-limit-unavailable">{t('mediaDelivery.limitUnavailable')}</ErrorAlert>
+        <RelatedSettings settingId="media-r2-transcode" />
       </section>
     );
   }
@@ -157,6 +159,7 @@ export function R2Settings({ initial }: { initial: TranscodeLimitView | null }) 
         </p>
         <p id={ids.cost} className="mt-1 text-sm text-fg-muted" data-testid="delivery-limit-cost">{cost}</p>
       </div>
+      <RelatedSettings settingId="media-r2-transcode" />
     </section>
   );
 }
