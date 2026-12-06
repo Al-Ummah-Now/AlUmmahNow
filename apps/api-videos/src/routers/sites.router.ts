@@ -48,7 +48,7 @@ import { DomainBody, DomainUpdateBody, SitePageBody, SiteSettingsBody } from '..
 import { publicSiteLink } from '../lib/sites/canonical';
 import { removeDomain, reserveDomain, setPrimaryHost, updateDomain } from '../lib/sites/domains';
 import { createPage, deletePage, listPages, publicPage, publicPageById, readPage, restorePageRevision, updatePage } from '../lib/sites/pages';
-import { adminUpdateSite, grantSite, pickUpdate, publicSiteForHost, restoreSite, revokeSite, slugAvailability, updateSiteSettings } from '../lib/sites/service';
+import { adminUpdateSite, grantSite, pickUpdate, publicSiteForHost, restoreSite, revokeSite, siteUsesChannelDesign, slugAvailability, updateSiteSettings } from '../lib/sites/service';
 
 type Env = { Bindings: SitesEnv & { VIDEOS_WEB_URL?: string }; Variables: { userId?: string } };
 
@@ -289,6 +289,8 @@ sitesRouter.get('/channel/:channelId', async (c) => {
 			etag: current.etag,
 			primaryHost: primarySiteHost(current.settings, env).host,
 			themes: SITE_THEME_CHOICES.map((t) => ({ ...t, ref: `${t.id}@${t.version}` })),
+			// The channel's published design prevails on the site (wiki AUN-CHANNEL-DESIGN §11)
+			usesChannelDesign: await siteUsesChannelDesign(c.env, channelId),
 		});
 	} catch (error) {
 		return fail(c, error);

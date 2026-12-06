@@ -13,6 +13,8 @@ export interface StudioSite {
   etag: string;
   primaryHost: string;
   themes: { id: string; version: string; ref: string; name: { en: string; ar: string } }[];
+  /** The channel's published design prevails on the site (wiki AUN-CHANNEL-DESIGN §11) */
+  usesChannelDesign?: boolean;
 }
 
 /** null: no site (or not allowed). One R2 read per request, shared by the layout and the page. */
