@@ -67,7 +67,8 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
 
   const usd = (value: number, digits = 2) => moneyFormat(locale, 'USD', { minimumFractionDigits: 0, maximumFractionDigits: digits }).format(value);
   const n = (value: number) => formatNumber(value, locale);
-  const src = (path: CaptionSettingPath) => <SettingSource source={view.sources?.[path]} testId={`source-${path}`} />;
+  const src = (path: CaptionSettingPath, defaultValue?: React.ReactNode) => <SettingSource source={view.sources?.[path]} testId={`source-${path}`} defaultValue={defaultValue} />;
+  const defaults = view.defaults;
   const fieldError = (path: CaptionSettingPath) =>
     fieldErrors[path] ? (
       <span className="mt-1 block text-sm text-danger-fg" role="alert" data-testid={`error-${path}`}>
@@ -118,7 +119,9 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
   const inlineAllowance = dailyAllowanceUsd(view.settings.inline.monthlyBudgetUsd, view.settings.budgetDailyShare);
   const spend = view.spend;
   const waiting = view.waitingBudget;
-  const waitingHref = '/captions-settings/jobs?status=waiting_budget';
+  const waitingHref = '/operations/caption-jobs?filter=waiting_budget';
+  const failed = view.failedJobs?.total ?? 0;
+  const failedHref = '/operations/caption-jobs?filter=failed';
   const asr = CAPTION_ASR_MODELS.find((m) => m.id === form.model);
   const autoCount = form.translation.languages.filter((l) => l.auto).length;
   const deeplBound = view.environment ? view.environment.deeplKey === 'bound' : view.deeplKeyBound;
@@ -136,7 +139,7 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
               <div>
                 <label className={label} htmlFor={`${ids}-budget-usd`}>{t('captionSettings.monthlyBudget')}</label>
                 <NumberField decimal id={`${ids}-budget-usd`} min={0} max={CAPTION_MONTHLY_BUDGET_MAX_USD} step={1} className={`${fieldClass} mt-1 w-40`} value={form.monthlyBudgetUsd} onChange={(e) => setForm((f) => ({ ...f, monthlyBudgetUsd: Number(parseDigits(e.target.value)) }))} data-testid="caption-budget" />
-                {src('monthlyBudgetUsd')}
+                {src('monthlyBudgetUsd', defaults ? t('captionSettings.amountPerMonth', { amount: usd(defaults.monthlyBudgetUsd, 0) }) : undefined)}
                 {fieldError('monthlyBudgetUsd')}
               </div>
               <div>
@@ -147,7 +150,7 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
                   ))}
                 </Select>
                 <span className={hint}>{t('captionSettings.dailyShareHint')}</span>
-                {src('budgetDailyShare')}
+                {src('budgetDailyShare', defaults ? shareLabel(defaults.budgetDailyShare) : undefined)}
                 {fieldError('budgetDailyShare')}
               </div>
             </div>
@@ -188,6 +191,13 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
                 </>
               )}
             </p>
+            <p className="mt-1 text-sm text-fg-muted">{t('captionSettings.budgetOrder')}</p>
+            {failed > 0 && (
+              <p className="mt-3 text-sm text-fg" data-testid="caption-budget-failed" data-count={failed}>
+                {t('captionSettings.failedSome', { count: failed })}{' '}
+                <Link href={failedHref} className="text-accent underline underline-offset-2 hover:no-underline" data-testid="caption-budget-failed-link">{t('captionSettings.failedOpen')}</Link>
+              </p>
+            )}
             <RelatedSettings settingId="caption-budget" className="mt-5 border-t border-border pt-4" />
           </section>
 
@@ -351,7 +361,7 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
                     month: spend ? usd(spend.inline.monthUsd, 2) : '—',
                   })}
                 </span>
-                {src('inline.monthlyBudgetUsd')}
+                {src('inline.monthlyBudgetUsd', defaults ? t('captionSettings.amountPerMonth', { amount: usd(defaults.inline.monthlyBudgetUsd, 0) }) : undefined)}
                 {fieldError('inline.monthlyBudgetUsd')}
               </div>
             </div>

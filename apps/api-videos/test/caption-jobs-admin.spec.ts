@@ -7,7 +7,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { VideoObject } from '@al-ummah/shared-types';
-import { adminCancelCaptionJob, adminRetryCaptionJob, cancelDuplicateCaptionJobs, decodeCursor, listAdminCaptionJobs, nextUtcMidnight, statusesFor } from '../src/lib/captions/adminJobs';
+import { adminCancelCaptionJob, adminRetryCaptionJob, cancelDuplicateCaptionJobs, decodeCursor, listAdminCaptionJobs, nextUtcMidnight, nextUtcMonth, statusesFor } from '../src/lib/captions/adminJobs';
 import { onCost, readJob, type CaptionJobsEnv } from '../src/lib/captions/jobs';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -97,6 +97,7 @@ describe('admin captions jobs view', () => {
 		assert.deepEqual(first.counts, { waiting_budget: 5, failed: 1, ready: 1, translating: 1 });
 		assert.equal(first.dailyCapUsd, 3.33, '$100 a month: $3.33 a day');
 		assert.equal(first.monthlyBudgetUsd, 100);
+		assert.equal(first.dailyShare, 30);
 		assert.equal(first.resetsAt, '2026-12-06T00:00:00.000Z');
 
 		const active = await listAdminCaptionJobs(asEnv, { filter: 'active' }, NOW);
@@ -106,6 +107,16 @@ describe('admin captions jobs view', () => {
 		assert.equal(ready.jobs[0]!.attempts, 1);
 		assert.equal((await listAdminCaptionJobs(asEnv, { filter: 'all' }, NOW)).jobs.length, 8);
 		assert.equal((await listAdminCaptionJobs(asEnv, { filter: 'all', limit: 1000 }, NOW)).jobs.length, 8, 'a page is at most 100');
+	});
+
+	it('with no daily limit (Captions & translation › Budget), the cap is the month and waiting jobs resume on the 1st', async () => {
+		const { db, asEnv } = setup();
+		db.db.prepare(`INSERT INTO caption_settings (path, value, updated_by, updated_at) VALUES ('budgetDailyShare', 'null', 'usr_admin1', '2026-12-01T00:00:00.000Z')`).run();
+		const page = await listAdminCaptionJobs(asEnv, { filter: 'waiting_budget' }, NOW);
+		assert.equal(page.dailyShare, null);
+		assert.equal(page.dailyCapUsd, 100, 'the whole month');
+		assert.equal(page.resetsAt, nextUtcMonth(NOW));
+		assert.equal(nextUtcMonth(new Date('2026-12-31T23:59:00.000Z')), '2027-01-01T00:00:00.000Z');
 	});
 
 	it('a bad cursor starts from the top', async () => {

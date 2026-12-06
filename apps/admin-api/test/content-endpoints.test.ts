@@ -1089,18 +1089,14 @@ describe('content endpoints: caption and translation settings', () => {
     assert.equal(calls.filter((c) => c.method === 'PUT').length, writes);
   });
 
-  it('the page reads the budget spend today and this month, and the waiting jobs list for every admin', async () => {
+  it('the page reads the budget spend today and this month, for every admin', async () => {
     const { db } = fakeDb();
-    const { fetcher, calls } = fakeVideos({
+    const { fetcher } = fakeVideos({
       'GET /captions/settings': () => ({ body: { success: true, result: view({ monthlyBudgetUsd: 30 }) } }),
-      'GET /captions/settings/jobs': () => ({ body: { success: true, result: { items: [{ id: 'j1', status: 'waiting_budget' }] } } }),
     });
     const call = appFor({ REPORTS_DB: db, VIDEOS: fetcher });
     const page = (await (await call('/api/content/captions/settings', { roles: 'moderator' })).json()) as { result: { spend: unknown } };
     assert.ok('spend' in page.result);
-    const jobs = await call('/api/content/captions/settings/jobs?status=waiting_budget', { roles: 'moderator' });
-    assert.equal(jobs.status, 200);
-    assert.ok(calls.some((c) => c.method === 'GET' && c.path === '/captions/settings/jobs' && c.search.includes('status=waiting_budget')));
   });
 
   it('viewer caption download is super-admin-only here too, as on the Features page; unchanged values pass', async () => {

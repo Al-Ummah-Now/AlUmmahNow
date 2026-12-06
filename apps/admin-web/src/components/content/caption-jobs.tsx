@@ -48,6 +48,8 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
   const { t, locale } = useLanguage();
   const action = useContentAction();
   const [asking, setAsking] = useState(false);
+  // Captions & translation › Budget may drop the daily limit: then the cap is the month's and it resets on the 1st
+  const monthOnly = view.dailyShare === null;
   const over = view.spentTodayUsd !== null && view.spentTodayUsd >= view.dailyCapUsd && view.dailyCapUsd > 0;
   const cancelDuplicates = async () => {
     setAsking(false);
@@ -76,10 +78,14 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
             </span>
           )}
         </Tile>
-        <Tile label={t('captionJobs.dailyCap')} help={t('captionJobs.dailyCapHelp', { monthly: money(locale, view.monthlyBudgetUsd), days: formatNumber(30, locale) })} testId="caption-jobs-cap">
+        <Tile
+          label={t(monthOnly ? 'captionJobs.monthlyCap' : 'captionJobs.dailyCap')}
+          help={monthOnly ? t('captionJobs.monthlyCapHelp') : t('captionJobs.dailyCapHelp', { monthly: money(locale, view.monthlyBudgetUsd), days: formatNumber(view.dailyShare ?? 30, locale) })}
+          testId="caption-jobs-cap"
+        >
           {money(locale, view.dailyCapUsd)}
         </Tile>
-        <Tile label={t('captionJobs.resets')} help={t('captionJobs.resetsHelp')} testId="caption-jobs-reset">
+        <Tile label={t('captionJobs.resets')} help={t(monthOnly ? 'captionJobs.resetsMonthHelp' : 'captionJobs.resetsHelp')} testId="caption-jobs-reset">
           <LocalTime value={view.resetsAt} withTime />
         </Tile>
         <Tile label={t('captionJobs.waiting')} testId="caption-jobs-waiting">

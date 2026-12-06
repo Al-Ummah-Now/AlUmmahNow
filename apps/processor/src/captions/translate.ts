@@ -64,6 +64,7 @@ import { loadQuranIndex } from '../quran/review-matcher';
 import { isBudgetSpent, reserveBudget, settleBudget } from '../moderation/budget';
 import { neuronsFor } from '../moderation/pricing';
 import { liveBudget } from './budget-settings';
+import { captionTurnWaitSeconds, hasCaptionBudgetTurn, recordCaptionJobSpend } from './budget-order';
 import { recordUsage } from '../moderation/usage';
 import { reportJobCost } from './cost-report';
 import { ProviderError, type Usage } from '../review/provider';
@@ -158,6 +159,7 @@ export function isCaptionTranslatePayload(p: unknown): p is CaptionTranslatePayl
 const withoutWaits = (p: CaptionTranslatePayload): CaptionTranslatePayload => {
   const rest = { ...p };
   delete rest.rateLimitWaits;
+  delete rest.budgetTurnWait;
   return rest;
 };
 
@@ -269,7 +271,8 @@ export interface TranslateDeps {
 
 type Outcome =
   | { status: 'next'; nextBatch: number }
-  | { status: 'waiting_budget'; delaySeconds: number }
+  /** `turn`: budget left, but older videos spend it first (budget-order.ts) */
+  | { status: 'waiting_budget'; delaySeconds: number; turn?: boolean }
   | { status: 'paced'; delaySeconds: number }
   | { status: 'stale' }
   | { status: 'ready'; cues: number; linesNeedingReview: number }
@@ -484,6 +487,11 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
       await progress(env, p.jobId, 'waiting_budget', done, batches.length);
       return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now, Math.random, budget.period) };
     }
+    // Oldest videos first, while the budget lasts (budget-order.ts)
+    if (!(await hasCaptionBudgetTurn(env, p.jobId, cap, now, budget.period, logger))) {
+      if (!p.budgetTurnWait) await progress(env, p.jobId, 'waiting_budget', done, batches.length);
+      return { status: 'waiting_budget', delaySeconds: captionTurnWaitSeconds(), turn: true };
+    }
     let workersAiSlotTaken = false;
     const ensureWorkersAiSlot = async (): Promise<{ ok: true } | { ok: false; delaySeconds: number }> => {
       if (workersAiSlotTaken) return { ok: true };
@@ -501,6 +509,7 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
       await progress(env, p.jobId, 'waiting_budget', done, batches.length);
       return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now, Math.random, budget.period) };
     }
+    await recordCaptionJobSpend(env.REPORTS_DB, p.jobId, estimate, now, logger);
     await progress(env, p.jobId, 'translating', done, batches.length);
     const usage: Usage[] = [];
     let result: Awaited<ReturnType<typeof translateBatch>>;
@@ -646,7 +655,10 @@ export async function processCaptionTranslateMessages(messages: CaptionTranslate
         // A new batch starts with its own rate-limit allowance
         if (outcome.status === 'next') await env.MESSAGE_QUEUE.send(captionTranslateMessage({ ...withoutWaits(p), nextBatch: outcome.nextBatch }));
         else if (outcome.status === 'paced') await env.MESSAGE_QUEUE.send(captionTranslateMessage(p), { delaySeconds: outcome.delaySeconds });
-        else {
+        else if (outcome.turn) {
+          await env.MESSAGE_QUEUE.send(captionTranslateMessage({ ...withoutWaits(p), budgetTurnWait: true }), { delaySeconds: outcome.delaySeconds });
+          logger.info('[Captions] Older videos spend the caption budget first; the translation waits its turn', { jobId: p.jobId, videoId: p.videoId, delaySeconds: outcome.delaySeconds });
+        } else {
           await env.MESSAGE_QUEUE.send(captionTranslateMessage(withoutWaits(p)), { delaySeconds: outcome.delaySeconds });
           logger.info('[Captions] Caption budget spent; the translation waits for the reset', { jobId: p.jobId, videoId: p.videoId, delaySeconds: outcome.delaySeconds });
         }

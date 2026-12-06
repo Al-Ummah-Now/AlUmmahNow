@@ -96,12 +96,14 @@ export interface AdminCaptionJobsPage {
   counts: Partial<Record<CaptionJobStatus, number>>;
   /** Active jobs beyond the oldest of each video, language and kind */
   duplicates: number;
-  /** The day's share of the monthly caption budget (monthly / 30, in cents) */
+  /** Today's allowance in cents: the day's share of the monthly budget, or the whole month with no daily limit */
   dailyCapUsd: number;
   monthlyBudgetUsd: number;
+  /** 1/n of the month per UTC day (Captions & translation › Budget); null = monthly cap only. Absent from older api-videos: 30 */
+  dailyShare?: number | null;
   /** Today's caption spend (charged plus reserved), filled in by admin-api from the reports database */
   spentTodayUsd?: number | null;
-  /** Next 00:00 UTC, when waiting jobs may run again */
+  /** When waiting jobs may run again: next 00:00 UTC, or 00:00 UTC on the 1st of next month with no daily limit */
   resetsAt: string;
 }
 
@@ -128,6 +130,8 @@ export interface CaptionJobPayload {
    * detected language becomes the job's (reported with the progress), and later chunks use it.
    */
   detectLanguage?: boolean;
+  /** Already reported waiting for its budget turn, oldest videos first (processor only; see budget-order.ts) */
+  budgetTurnWait?: boolean;
   requestedAt: string;
 }
 

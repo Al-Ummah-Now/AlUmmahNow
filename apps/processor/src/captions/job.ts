@@ -36,7 +36,8 @@ import {
   type QuranIndex,
   type ReviewTranscriptFile,
 } from '@al-ummah/shared-types';
-import { reserveBudget, settleBudget, type BudgetPeriod } from '../moderation/budget';
+import { isBudgetSpent, reserveBudget, settleBudget, type BudgetPeriod } from '../moderation/budget';
+import { captionTurnWaitSeconds, hasCaptionBudgetTurn, recordCaptionJobSpend } from './budget-order';
 import { liveBudget } from './budget-settings';
 import { neuronsFor } from '../moderation/pricing';
 import { recordUsage } from '../moderation/usage';
@@ -340,7 +341,8 @@ export interface CaptionJobDeps {
 type StepOutcome =
   /** `language`: the detected language later deliveries use */
   | { status: 'next'; language?: string }
-  | { status: 'waiting_budget'; delaySeconds: number }
+  /** `turn`: budget left, but older videos spend it first (budget-order.ts) */
+  | { status: 'waiting_budget'; delaySeconds: number; turn?: boolean }
   | { status: 'stale' }
   | { status: 'ready'; cues: number; quran: number; minutes: number }
   | { status: 'failed'; error: CaptionJobError };
@@ -350,6 +352,12 @@ async function readJson<T>(bucket: MediaBucket, key: string): Promise<{ value: T
   if (!object) return null;
   return { value: JSON.parse(await object.text()) as T, ...(object.etag ? { etag: object.etag } : {}) };
 }
+
+const withoutTurnWait = (p: CaptionJobPayload): CaptionJobPayload => {
+  const rest = { ...p };
+  delete rest.budgetTurnWait;
+  return rest;
+};
 
 /** One delivery's step of the job. Throws to retry (JobStopped: stop). */
 export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload, deps: CaptionJobDeps, logger: Logger): Promise<StepOutcome> {
@@ -378,7 +386,13 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
     const estimate = neuronsFor(p.model, seconds, 0);
     // The budget as the admin set it now; the payload's is the fallback (budget-settings.ts)
     const budget = await liveBudget(env, 'captions', { dailyBudgetUsd: p.dailyBudgetUsd, budget: p.budget }, now, logger);
+    // Oldest videos first, while the budget lasts (budget-order.ts)
+    if (!(await hasCaptionBudgetTurn(env, p.jobId, budget.capNeurons, now, budget.period, logger)) && !(await isBudgetSpent(env.REPORTS_DB, budget.capNeurons, now, CAPTIONS_FEATURE, budget.period))) {
+      if (!p.budgetTurnWait) await progress(env, p.jobId, 'waiting_budget', done, chunks.length);
+      return { status: 'waiting_budget', delaySeconds: captionTurnWaitSeconds(), turn: true };
+    }
     const reserved = await reserveBudget(env.REPORTS_DB, budget.capNeurons, estimate, now, CAPTIONS_FEATURE, budget.period);
+    if (reserved) await recordCaptionJobSpend(env.REPORTS_DB, p.jobId, estimate, now, logger);
     if (!reserved) {
       // Expected: the job waits for the reset. The admin's one notice a day comes from budget-notice.ts.
       await progress(env, p.jobId, 'waiting_budget', done, chunks.length);
@@ -492,11 +506,12 @@ export async function processCaptionJobMessages(messages: CaptionJobQueueMessage
       const outcome = await runCaptionJobStep(env, p, deps, logger);
       if (outcome.status === 'next') {
         if (!env.MESSAGE_QUEUE) throw new JobRetryableError('MESSAGE_QUEUE binding missing');
-        await env.MESSAGE_QUEUE.send(captionJobMessage({ ...p, nextChunk: p.nextChunk + 1, ...(outcome.language ? { language: outcome.language, detectLanguage: false } : {}) }));
+        await env.MESSAGE_QUEUE.send(captionJobMessage({ ...withoutTurnWait(p), nextChunk: p.nextChunk + 1, ...(outcome.language ? { language: outcome.language, detectLanguage: false } : {}) }));
       } else if (outcome.status === 'waiting_budget') {
         if (!env.MESSAGE_QUEUE) throw new JobRetryableError('MESSAGE_QUEUE binding missing');
-        await env.MESSAGE_QUEUE.send(captionJobMessage(p), { delaySeconds: outcome.delaySeconds });
-        logger.info('[Captions] Caption budget spent; the job waits for the reset', { jobId: p.jobId, videoId: p.videoId, delaySeconds: outcome.delaySeconds });
+        await env.MESSAGE_QUEUE.send(captionJobMessage(outcome.turn ? { ...p, budgetTurnWait: true } : withoutTurnWait(p)), { delaySeconds: outcome.delaySeconds });
+        if (outcome.turn) logger.info('[Captions] Older videos spend the caption budget first; the job waits its turn', { jobId: p.jobId, videoId: p.videoId, delaySeconds: outcome.delaySeconds });
+        else logger.info('[Captions] Caption budget spent; the job waits for the reset', { jobId: p.jobId, videoId: p.videoId, delaySeconds: outcome.delaySeconds });
       } else if (outcome.status === 'ready') {
         await videos(env, p.jobId, 'finish', { outcome: 'ready', minutesUsed: outcome.minutes });
         logger.job({ job: 'caption-transcribe', outcome: 'ok', jobId: p.jobId, videoId: p.videoId, language: p.language, cues: outcome.cues, quran: outcome.quran, minutes: outcome.minutes, durationMs: Date.now() - startedAt });

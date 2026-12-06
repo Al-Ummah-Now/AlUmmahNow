@@ -223,7 +223,8 @@ describe('language detection (automatic transcription, auto-detect)', () => {
     const a = asr('ar');
     await processCaptionJobMessages([message(payload({ detectLanguage: true }))], env as never, undefined, logger, deps(a));
     expect(a.languages).toEqual([undefined]);
-    expect(calls.map((c) => c.body)).toEqual([{ status: 'transcribing', done: 0, total: 2 }, { status: 'transcribing', done: 0, total: 2, language: 'ar' }]);
+    // The progress reports (the step's spend goes to /cost, admin Captions jobs view)
+    expect(calls.map((c) => c.body).filter((b) => 'status' in (b as object))).toEqual([{ status: 'transcribing', done: 0, total: 2 }, { status: 'transcribing', done: 0, total: 2, language: 'ar' }]);
     const next = sent[0]!.message.payload;
     expect(next).toMatchObject({ nextChunk: 1, language: 'ar', detectLanguage: false });
 

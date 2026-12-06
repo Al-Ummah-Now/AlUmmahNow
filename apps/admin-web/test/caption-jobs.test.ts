@@ -105,7 +105,7 @@ describe('Captions jobs view', () => {
     routerCalls.length = 0;
   });
 
-  async function mount(canManage: boolean, locale: 'en' | 'ar' = 'en') {
+  async function mount(canManage: boolean, locale: 'en' | 'ar' = 'en', view: typeof VIEW & { dailyShare?: number | null } = VIEW) {
     const { createRoot } = await import('react-dom/client');
     const { I18nProvider } = await import('../src/i18n/I18nProvider');
     const { CaptionJobsSummary, CaptionJobsTable } = await import('../src/components/content/caption-jobs');
@@ -117,7 +117,7 @@ describe('Captions jobs view', () => {
         React.createElement(
           I18nProvider as unknown as React.FC<Record<string, unknown>>,
           { locale, theme: 'dark' },
-          React.createElement(CaptionJobsSummary, { view: VIEW, canManage }),
+          React.createElement(CaptionJobsSummary, { view, canManage }),
           React.createElement(CaptionJobsTable, { jobs: JOBS, resetsAt: RESET, canManage }),
         ),
       ),
@@ -147,6 +147,17 @@ describe('Captions jobs view', () => {
     assert.match(r.q('caption-jobs-waiting')!.textContent!, /732/);
     assert.match(r.q('caption-jobs-duplicates-count')!.textContent!, /15/);
     await r.unmount();
+  });
+
+  it('with no daily limit (Captions & translation › Budget) the header shows the monthly cap and the reset on the first', async () => {
+    const r = await mount(false, 'en', { ...VIEW, dailyShare: null, dailyCapUsd: 100 });
+    assert.match(r.q('caption-jobs-cap')!.textContent!, new RegExp(en.captionJobs.monthlyCap));
+    assert.match(r.q('caption-jobs-cap')!.textContent!, /\$100/);
+    assert.ok(r.container.textContent!.includes(en.captionJobs.resetsMonthHelp));
+    await r.unmount();
+    const daily = await mount(false, 'en', { ...VIEW, dailyShare: 20 });
+    assert.ok(daily.container.textContent!.includes('$100.00 a month, divided by 20') || daily.container.textContent!.includes('$100 a month, divided by 20'));
+    await daily.unmount();
   });
 
   it('Retry only on failed jobs, Cancel only on active ones; neither without creators:manage', async () => {
