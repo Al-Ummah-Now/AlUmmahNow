@@ -4,6 +4,8 @@ import { tryVideoFailures } from '@/lib/api/failures';
 import { failureIds } from '@/lib/video-failure';
 import { TranscodeTroubleshooting } from '../TranscodeTroubleshooting';
 import { requireTab } from '@/lib/area-access';
+import { getI18n } from '@/i18n/server';
+import { RelatedSettings, costsLinks } from '@/components/costs/related';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,5 +38,11 @@ export default async function MediaTroubleshootingPage({ searchParams }: PagePro
       ...(troubleshoot?.jobs?.items ?? []).map((j) => ({ id: j.videoId, failed: j.state === 'failed' })),
     ]),
   );
-  return <TranscodeTroubleshooting initial={troubleshoot} canSetToken={access.superAdmin === true} focusVideo={focusVideo} failures={known} />;
+  const { t } = await getI18n();
+  return (
+    <>
+      <div className="mb-4"><RelatedSettings items={costsLinks(['containers'], access.ops, t)} t={t} testId="transcode-costs-links" /></div>
+      <TranscodeTroubleshooting initial={troubleshoot} canSetToken={access.superAdmin === true} focusVideo={focusVideo} failures={known} />
+    </>
+  );
 }

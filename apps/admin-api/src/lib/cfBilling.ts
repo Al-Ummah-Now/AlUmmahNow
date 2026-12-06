@@ -106,11 +106,49 @@ export function containerMeterUsage(c: Omit<ContainerDayTotals, 'day'>): MeterUs
   };
 }
 
+async function rowsOf<T>(db: D1Database | undefined, sql: string, ...binds: unknown[]): Promise<T[]> {
+  if (!db) return [];
+  try {
+    return (await db.prepare(sql).bind(...binds).all<T>()).results ?? [];
+  } catch (error) {
+    logger.warn('[CfBilling] Workers AI usage unavailable', { error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
+    return [];
+  }
+}
+
+export interface AiNeuronDays {
+  /** Neurons Cloudflare measured (@cf/ models, the whole account), on the days the collector read them. */
+  measured: Map<string, number>;
+  /** Neurons our code recorded (ai_usage_daily, DeepL left out), every day. */
+  estimate: Map<string, number>;
+}
+
+/**
+ * Workers AI Neurons per day: measured where cost_source_days says the collector read the day
+ * (a measured day with no rows is a day without inference, 0), our own records elsewhere.
+ */
+export async function loadAiNeuronDays(costsDb: D1Database | undefined, reportsDb: D1Database | undefined, since: string): Promise<AiNeuronDays> {
+  const [measured, estimate] = await Promise.all([
+    rowsOf<{ day: string; neurons: number | null }>(
+      costsDb,
+      `SELECT d.day AS day, SUM(a.neurons) AS neurons FROM cost_source_days d
+         LEFT JOIN cf_ai_usage_daily a ON a.day = d.day AND a.account_id = d.account_id AND a.model LIKE '@cf/%'
+       WHERE d.source = 'workers_ai' AND d.state IN ('measured', 'final') AND d.day >= ? GROUP BY d.day`,
+      since,
+    ),
+    rowsOf<{ day: string; neurons: number | null }>(reportsDb, "SELECT day, SUM(neurons) AS neurons FROM ai_usage_daily WHERE day >= ? AND model <> 'deepl-pro' GROUP BY day", since),
+  ]);
+  return { measured: new Map(measured.map((r) => [r.day, num(r.neurons)])), estimate: new Map(estimate.map((r) => [r.day, num(r.neurons)])) };
+}
+
+/** The Neurons the bill uses for a day: Cloudflare's when measured, else ours. */
+export const aiNeuronsOf = (ai: AiNeuronDays, day: string) => (ai.measured.has(day) ? ai.measured.get(day)! : (ai.estimate.get(day) ?? 0));
+
 /**
  * Per-day meter usage since `since` (every env: the allowances are the account's): Workers, D1,
  * R2, KV, Queues and Durable Objects from ops_daily, Containers from container_usage_daily and
- * Workers AI Neurons from REPORTS_DB ai_usage_daily (what our code ran: captions, titles,
- * moderation, review). A missing table or database is no usage, never an error.
+ * Workers AI Neurons measured by Cloudflare (cf_ai_usage_daily) where read, else from REPORTS_DB
+ * ai_usage_daily (what our code ran: captions, titles, moderation, review; DeepL is its own vendor). A missing table or database is no usage, never an error.
  */
 export async function loadMeterDays(db: D1Database | undefined, since: string, reportsDb?: D1Database): Promise<Map<string, MeterUsage>> {
   const out = new Map<string, MeterUsage>();
@@ -133,14 +171,9 @@ export async function loadMeterDays(db: D1Database | undefined, since: string, r
   } catch (error) {
     logger.warn('[CfBilling] Container usage unavailable', { error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
   }
-  if (reportsDb) {
-    try {
-      const ai = (await reportsDb.prepare('SELECT day, SUM(neurons) AS neurons FROM ai_usage_daily WHERE day >= ? GROUP BY day').bind(since).all<{ day: string; neurons: number | null }>()).results ?? [];
-      for (const a of ai) into(a.day, { workers_ai_neurons: num(a.neurons) });
-    } catch (error) {
-      logger.warn('[CfBilling] Workers AI usage unavailable', { error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
-    }
-  }
+  // Workers AI: Cloudflare's measured Neurons on the days the collector read them, our records elsewhere (DeepL left out)
+  const ai = await loadAiNeuronDays(db, reportsDb, since);
+  for (const day of new Set([...ai.measured.keys(), ...ai.estimate.keys()])) into(day, { workers_ai_neurons: aiNeuronsOf(ai, day) });
   let rows: KindDay[] = [];
   try {
     rows =

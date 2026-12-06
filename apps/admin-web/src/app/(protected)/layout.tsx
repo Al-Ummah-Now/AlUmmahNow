@@ -15,6 +15,8 @@ import { UndoToastProvider } from '@/components/undo/UndoToast';
 import { PasskeyGraceBanner } from '@/components/PasskeyGraceBanner';
 import { adminSetupUrl } from '@/lib/passkeys';
 import { PATH_HEADER } from '@/lib/login-flow';
+import { Suspense } from 'react';
+import { FocusTarget } from '@/components/costs/FocusTarget';
 
 export const dynamic = 'force-dynamic';
 
@@ -104,6 +106,8 @@ export default async function ProtectedLayout({
         badges={{ contact: contactNew, errors: errorsBadge, tierRequests: await tierRequestsPending, approvals: await approvalsWaiting }}
       >
         {graceBanner}
+        {/* Related-settings links (?focus=, #anchor): scroll to and highlight the setting on any page */}
+        <Suspense fallback={null}><FocusTarget /></Suspense>
         {children}
       </AdminShell>
     </UndoToastProvider>

@@ -265,7 +265,7 @@ function freshDashboard(overrides: Partial<CostsDashboard> = {}): CostsDashboard
   return {
     budget: {
       capUsd: null, month: '2026-11', mtd: 2.17, projected: 5, share: null, projectedShare: null, level: 'ok', projectedLevel: 'ok',
-      parts: { cloudflare: zeros, bunny: zeros, containers: zeros, ai: zeros, resend: zeros, plan: { mtd: 2.17, projected: 5 }, fixed: zeros }, levels: [0.5, 0.8, 1],
+      parts: { cloudflare: zeros, bunny: zeros, containers: zeros, ai: zeros, deepl: zeros, resend: zeros, plan: { mtd: 2.17, projected: 5 }, fixed: zeros }, levels: [0.5, 0.8, 1],
     },
     forecast: { linear: 5, trailing: 5 },
     products: [{ product: 'plan', mtd: 2.17, projected: 5, last7: 1.17, prev7: 1.17 }],

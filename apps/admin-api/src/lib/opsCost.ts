@@ -64,7 +64,7 @@ export function projectMonth(daily: DayCost[], now: Date): Projection {
   };
 }
 
-export type BudgetPart = 'cloudflare' | 'bunny' | 'containers' | 'ai' | 'resend' | 'plan' | 'fixed';
+export type BudgetPart = 'cloudflare' | 'bunny' | 'containers' | 'ai' | 'deepl' | 'resend' | 'plan' | 'fixed';
 export type BudgetLevel = 'ok' | 'warn50' | 'warn80' | 'over';
 
 export interface BudgetStatus {
@@ -91,7 +91,7 @@ export function levelOf(share: number): BudgetLevel {
 
 /** The month's spend against the budget, per source and in total. */
 export function budgetStatus(
-  sources: Omit<Record<BudgetPart, DayCost[]>, 'plan' | 'resend' | 'fixed'> & { resend?: DayCost[] },
+  sources: Omit<Record<BudgetPart, DayCost[]>, 'plan' | 'resend' | 'fixed' | 'deepl'> & { resend?: DayCost[]; deepl?: DayCost[] },
   now: Date,
   /** The admin-set budget (loadCostSettings); null until a super admin sets one (#1427). */
   capUsd: number | null = COST_ALERT_DEFAULTS.budgetUsd,
@@ -101,10 +101,10 @@ export function budgetStatus(
    * COST-GAPS: Cloudflare as billed (after the account's included usage, lib/cfBilling.ts) in place
    * of the list-price days, and the fixed and other costs from the Costs page.
    */
-  overrides: { cloudflare?: { mtd: number; projected: number }; fixed?: { mtd: number; projected: number }; containers?: { mtd: number; projected: number }; ai?: { mtd: number; projected: number } } = {},
+  overrides: { cloudflare?: { mtd: number; projected: number }; fixed?: { mtd: number; projected: number }; containers?: { mtd: number; projected: number }; ai?: { mtd: number; projected: number }; plan?: { mtd: number; projected: number } } = {},
 ): BudgetStatus {
   const parts = {} as BudgetStatus['parts'];
-  for (const key of ['cloudflare', 'bunny', 'containers', 'ai', 'resend'] as const) {
+  for (const key of ['cloudflare', 'bunny', 'containers', 'ai', 'deepl', 'resend'] as const) {
     const p = projectMonth(sources[key] ?? [], now);
     parts[key] = { mtd: p.mtd, projected: p.trailing };
   }
@@ -113,7 +113,8 @@ export function budgetStatus(
     if (o) parts[key] = { mtd: round2(o.mtd), projected: round2(o.projected) };
   }
   parts.fixed = { mtd: round2(overrides.fixed?.mtd ?? 0), projected: round2(overrides.fixed?.projected ?? 0) };
-  parts.plan = { mtd: planMtd(now), projected: PLAN_BASE_USD };
+  // COSTS-ACCURACY: the Workers Paid fee only when the account is on Workers Paid (costLedger planFee)
+  parts.plan = overrides.plan ? { mtd: round2(overrides.plan.mtd), projected: round2(overrides.plan.projected) } : { mtd: planMtd(now), projected: PLAN_BASE_USD };
   const mtd = round2(Object.values(parts).reduce((s, x) => s + x.mtd, 0));
   const projected = round2(Object.values(parts).reduce((s, x) => s + x.projected, 0));
   const hasCap = capUsd !== null && Number.isFinite(capUsd) && capUsd > 0;
@@ -324,7 +325,7 @@ export function findSpikes(rows: ResourceDay[], now: Date, rule: SpikeRule = DEF
 // Spend views (moved from the Operations page to the Costs page, owner 2026-11-21)
 // ---------------------------------------------------------------------------------------------
 
-export const COST_TREND_KEYS = ['production', 'stage', 'qa', 'bunny', 'containers', 'ai', 'resend', 'plan', 'fixed'] as const;
+export const COST_TREND_KEYS = ['production', 'stage', 'qa', 'bunny', 'containers', 'ai', 'deepl', 'resend', 'plan', 'fixed'] as const;
 export type CostTrendKey = (typeof COST_TREND_KEYS)[number];
 
 /**
@@ -336,11 +337,13 @@ export const TREND_DAYS = 30;
 
 export function trendBySource(
   resourceDays: ResourceDay[],
-  extras: { bunny: DayCost[]; containers: DayCost[]; ai: DayCost[]; resend: DayCost[] },
+  extras: { bunny: DayCost[]; containers: DayCost[]; ai: DayCost[]; resend: DayCost[]; deepl?: DayCost[] },
   fixedDaily: (day: string) => number,
   now: Date,
   /** This month's environment days as the page shows them, in cents (costs.ts resourceDayCents); other days from the raw rows. */
   envDayCents?: Map<string, Map<string, number>>,
+  /** The plan's monthly fee (0 without Workers Paid); PLAN_BASE_USD by default. */
+  planUsd?: number,
 ): { days: string[]; series: { key: CostTrendKey; values: number[] }[] } {
   // 30 UTC days to today, plus the one before: the page draws the last 30 days on the viewer's
   // calendar, and in the Americas' evening its window starts a UTC day earlier (admin-web localTrend)
@@ -377,8 +380,9 @@ export function trendBySource(
       { key: 'bunny' as const, values: series(fromList(extras.bunny)) },
       { key: 'containers' as const, values: series(fromList(extras.containers)) },
       { key: 'ai' as const, values: series(fromList(extras.ai)) },
+      { key: 'deepl' as const, values: series(fromList(extras.deepl ?? [])) },
       { key: 'resend' as const, values: series(fromList(extras.resend)) },
-      { key: 'plan' as const, values: accrued((d) => PLAN_BASE_USD / daysIn(d)) },
+      { key: 'plan' as const, values: accrued((d) => (planUsd ?? PLAN_BASE_USD) / daysIn(d)) },
       { key: 'fixed' as const, values: accrued(fixedDaily) },
     ],
   };
@@ -469,7 +473,10 @@ export async function loadContainerResourceDays(env: CostDbs, since: string): Pr
 export interface ExtraDays {
   bunny: DayCost[];
   containers: DayCost[];
+  /** Workers AI at list price from our records (DeepL left out). */
   ai: DayCost[];
+  /** DeepL from our records (ai_usage_daily 'deepl-pro'), a vendor of its own. */
+  deepl: DayCost[];
   resend: DayCost[];
   /** Where each came from: the collector's billing pulls (COST-1) or the older per-app estimates. */
   sources: { bunny: 'billing' | 'estimate' | 'none'; containers: 'billing' | 'estimate' | 'none'; resend: 'emails' | 'none' };
@@ -491,13 +498,14 @@ export async function loadProductDays(env: CostDbs, since: string): Promise<Prod
 
 export async function loadExtraDays(env: CostDbs, since: string, productDays?: ProductDay[]): Promise<ExtraDays> {
   const products = productDays ?? (await loadProductDays(env, since));
-  const [delivery, ai] = await Promise.all([
+  const [delivery, ai, deepl] = await Promise.all([
     rows<{ day: string; provider: string; metric: string; value: number }>(
       env.SEARCH_DB,
       "SELECT day, provider, metric, value FROM delivery_cost_daily WHERE day >= ? AND ((provider = 'bunny' AND metric = 'cost_usd') OR (provider = 'r2' AND metric = 'container_seconds'))",
       since,
     ),
-    rows<DayCost>(env.REPORTS_DB, 'SELECT day, SUM(usd) AS cost FROM ai_usage_daily WHERE day >= ? GROUP BY day', since),
+    rows<DayCost>(env.REPORTS_DB, "SELECT day, SUM(usd) AS cost FROM ai_usage_daily WHERE day >= ? AND model <> 'deepl-pro' GROUP BY day", since),
+    rows<DayCost>(env.REPORTS_DB, "SELECT day, SUM(usd) AS cost FROM ai_usage_daily WHERE day >= ? AND model = 'deepl-pro' GROUP BY day", since),
   ]);
   const of = (product: string) => sumByDay(products.filter((p) => p.product === product));
   const bunnyBilling = of('bunny');
@@ -509,6 +517,7 @@ export async function loadExtraDays(env: CostDbs, since: string, productDays?: P
     bunny: bunnyBilling.length ? bunnyBilling : bunnyEstimate,
     containers: containersBilling.length ? containersBilling : containersEstimate,
     ai: ai.map((d) => ({ day: d.day, cost: num(d.cost) })),
+    deepl: deepl.map((d) => ({ day: d.day, cost: num(d.cost) })),
     resend,
     sources: {
       bunny: bunnyBilling.length ? 'billing' : bunnyEstimate.length ? 'estimate' : 'none',
@@ -657,14 +666,16 @@ export async function dataReachesUntil(db: D1Database | undefined, now: Date): P
  * The Costs page, the alert tick and the Operations page's spend line all use it.
  */
 export async function loadBudget(env: CostDbs, now: Date, settings: CostAlertSettings, since = costWindowStart(now), pre?: { resourceDays?: ResourceDay[]; productDays?: ProductDay[] }) {
-  const { loadMeterDays, billedCloudflare, productBilled, hasContainerUsage } = await import('./cfBilling');
+  const { loadMeterDays, billedCloudflare, hasContainerUsage } = await import('./cfBilling');
   const { CF_PRODUCT_METERS } = await import('@al-ummah/shared-types');
   const { fixedCostsBudget } = await import('./fixedCosts');
-  const [resourceDays, productDays, meterDays, fixed] = await Promise.all([
+  const { loadPlans, planCost, planFee } = await import('./costLedger');
+  const [resourceDays, productDays, meterDays, fixed, plans] = await Promise.all([
     pre?.resourceDays ?? loadResourceDays(env, since),
     pre?.productDays ?? loadProductDays(env, since),
     loadMeterDays(env.COSTS_DB, since, env.REPORTS_DB),
     fixedCostsBudget(env.COSTS_DB, now),
+    loadPlans(env.COSTS_DB),
   ]);
   const extras = await loadExtraDays(env, since, productDays);
   const coveredUntil = await dataReachesUntil(env.COSTS_DB, now);
@@ -672,20 +683,23 @@ export async function loadBudget(env: CostDbs, now: Date, settings: CostAlertSet
   // Containers and Workers AI are lines of the same Cloudflare invoice: billed after the account's
   // included usage like the rest, but kept as their own budget parts. Without per-app container rows
   // yet (days collected before container_usage_daily) the containers part stays the list estimate.
-  const split = (keys: readonly CfMeterKey[]) => ({ mtd: productBilled(billed.mtd, keys), projected: productBilled(billed.projected, keys) });
+  // Without Workers Paid only R2 bills (costLedger chargeable): the rest stops at the free limits
+  const paid = plans.workersPaid;
+  const split = (keys: readonly CfMeterKey[]) => ({ mtd: planCost(billed.mtd, keys, paid), projected: planCost(billed.projected, keys, paid) });
   const containersBilled = hasContainerUsage(billed.usage.mtd) ? split(CF_PRODUCT_METERS.containers) : undefined;
   const aiBilled = (billed.usage.mtd.workers_ai_neurons ?? 0) > 0 ? split(CF_PRODUCT_METERS.workers_ai) : undefined;
-  const cloudflare = {
-    mtd: billed.mtd.total - productBilled(billed.mtd, CF_PRODUCT_METERS.containers) - productBilled(billed.mtd, CF_PRODUCT_METERS.workers_ai),
-    projected: billed.projected.total - productBilled(billed.projected, CF_PRODUCT_METERS.containers) - productBilled(billed.projected, CF_PRODUCT_METERS.workers_ai),
-  };
+  const others = (Object.keys(CF_PRODUCT_METERS) as (keyof typeof CF_PRODUCT_METERS)[]).filter((p) => p !== 'containers' && p !== 'workers_ai').flatMap((p) => [...CF_PRODUCT_METERS[p]]);
+  // Meters no product lists (Analytics Engine, Browser Run, Artifacts) stay in the Cloudflare part as before
+  const unlisted = billed.mtd.lines.map((l) => l.key).filter((k) => !(Object.values(CF_PRODUCT_METERS) as readonly (readonly CfMeterKey[])[]).some((ks) => ks.includes(k)));
+  const cloudflare = { mtd: planCost(billed.mtd, [...others, ...unlisted], paid), projected: planCost(billed.projected, [...others, ...unlisted], paid) };
   const budget = budgetStatus({ cloudflare: sumByDay(resourceDays), ...extras }, now, settings.budgetUsd, settings.budgetLevels, {
     cloudflare,
     fixed: { mtd: fixed.mtd, projected: fixed.projected },
     ...(containersBilled ? { containers: containersBilled } : {}),
     ...(aiBilled ? { ai: aiBilled } : {}),
+    plan: planFee(now, paid),
   });
-  return { budget, billed, fixed, resourceDays, productDays, extras, meterDays, coveredUntil };
+  return { budget, billed, fixed, resourceDays, productDays, extras, meterDays, coveredUntil, plans };
 }
 
 /** The alert settings (COSTS_DB cost_settings 'alerts'), defaults when unset or not migrated. */

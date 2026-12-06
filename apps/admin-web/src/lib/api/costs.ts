@@ -8,7 +8,7 @@
  */
 import type { ActionResult } from './errors';
 import { fetchAdmin, toResult } from './request';
-import type { CostAlertKind, CostAlertSettings, CostCredentialResult, CostDatabases, CostProvider, CostSubscription, CostsDashboard, FixedCost, FixedCostInput } from './costs-types';
+import type { CostAlertKind, CostAlertSettings, CostCredentialResult, CostDatabases, CostPlanKey, CostPlanState, CostProvider, CostSubscription, CostsDashboard, FixedCost, FixedCostInput } from './costs-types';
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
 const credentialPath = (provider: CostProvider, test = false) => `/api/costs/credentials/${encodeURIComponent(provider)}${test ? '/test' : ''}`;
@@ -42,6 +42,11 @@ export async function removeCostCredential(provider: CostProvider): Promise<Acti
 
 export async function saveCostSettings(settings: CostAlertSettings): Promise<ActionResult<CostAlertSettings>> {
   return toResult(() => fetchAdmin<CostAlertSettings>('/api/costs/settings', json('PUT', settings)));
+}
+
+/** Which paid plans the account is on (super admins); null hands a plan back to what the collector read. */
+export async function saveCostPlans(plans: Partial<Record<CostPlanKey, boolean | null>>): Promise<ActionResult<Record<CostPlanKey, CostPlanState>>> {
+  return toResult(() => fetchAdmin<Record<CostPlanKey, CostPlanState>>('/api/costs/plans', json('PUT', plans)));
 }
 
 export async function saveMyCostAlerts(kinds: CostAlertKind[], locale: 'en' | 'ar'): Promise<ActionResult<CostSubscription>> {

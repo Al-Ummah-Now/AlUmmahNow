@@ -1,0 +1,117 @@
+/**
+ * COSTS-ACCURACY on the Costs page: the vendor/product filter, provenance badges, "No access" notices
+ * (a link to the exact credential, plain text when the admin may not open it), quotas, and the
+ * related-settings links that survive the sign-in redirect (?focus= beside #anchor).
+ */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import * as React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { CostLedger, CostLedgerLine } from '@al-ummah/shared-types';
+import { createTranslator } from '../src/i18n/translate';
+import { opsFormats } from '../src/app/(protected)/operations/model';
+import { LedgerSection, relatedFor } from '../src/app/(protected)/costs/ledger';
+import { costsLinks, relatedHref } from '../src/components/costs/related';
+import type { CostsDashboard } from '../src/lib/api/costs-types';
+
+// The app compiles JSX with Next's runtime; under tsx shared components (fill.tsx) need React as a global
+Object.assign(globalThis, { React });
+
+const days = ['2026-12-01', '2026-12-02'];
+const line = (id: CostLedgerLine['id'], vendor: CostLedgerLine['vendor'], extra: Partial<CostLedgerLine> = {}): CostLedgerLine => ({
+  id,
+  vendor,
+  mtd: 1.5,
+  today: 0.5,
+  projected: 20,
+  provenance: 'measured',
+  todayProvenance: 'measured',
+  days: days.map((day, i) => ({ day, usd: i ? 0.5 : 1, provenance: i ? 'measured' : 'final', complete: !i })),
+  meters: [],
+  access: [],
+  source: 'cf_graphql',
+  ...extra,
+});
+
+const ledger: CostLedger = {
+  month: '2026-12',
+  today: '2026-12-02',
+  lines: [
+    line('workers', 'cloudflare', {
+      provenance: 'no_access',
+      access: [{ reason: 'no_token', credential: 'cloudflare_old', permission: null, days: ['2026-12-01'], accountId: '0e4b6e7f9faf280c3c9bf95995edc64f', at: '2026-12-01T23:00:00Z' }],
+      meters: [{ key: 'workers_requests', unit: 'count', used: 18_000_000, included: 10_000_000, period: 'month', remaining: 0, overage: 8_000_000, provenance: 'measured' }],
+    }),
+    line('workers_ai', 'cloudflare', {
+      source: 'cf_ai_graphql',
+      estimateMtd: 0.44,
+      meters: [{ key: 'workers_ai_neurons', unit: 'neurons', used: 60_000, included: 10_000, period: 'day', remaining: 0, overage: 40_000, today: { used: 30_000, included: 10_000, remaining: 0, overage: 20_000 }, provenance: 'final', account: true }],
+    }),
+    line('deepl', 'deepl', { provenance: 'estimate', todayProvenance: 'estimate', source: 'deepl_estimate', meters: [{ key: 'deepl_chars', unit: 'chars', used: 40_000, included: null, period: 'month', remaining: null, overage: 0, provenance: 'estimate' }] }),
+    line('bunny', 'bunny', { source: 'bunny_billing' }),
+  ],
+  plans: {
+    workers_paid: { on: null, source: 'unknown', by: null, byName: null, at: null },
+    r2_paid: { on: null, source: 'unknown', by: null, byName: null, at: null },
+    detectedAccess: 'no_billing_read',
+    ratePlans: [],
+  },
+};
+
+const render = (el: React.ReactElement) => renderToStaticMarkup(el as never);
+const page = (locale: 'en' | 'ar', filter: { vendor: null | 'cloudflare' | 'deepl'; product: null | 'workers_ai' }, manage = false) =>
+  render(React.createElement(LedgerSection, { d: { ledger } as CostsDashboard, t: createTranslator(locale), f: opsFormats(locale), locale, filter, access: { manage, content: true, media: false } }));
+
+describe('Costs ledger section', () => {
+  for (const locale of ['en', 'ar'] as const) {
+    it(`shows every line with its badge, the filter and a plain-text No access notice for an admin (${locale})`, () => {
+      const html = page(locale, { vendor: null, product: null });
+      assert.match(html, /data-testid="costs-filter-all"[^>]*aria-current="page"|aria-current="page"[^>]*data-testid="costs-filter-all"/);
+      for (const id of ['workers', 'workers_ai', 'deepl', 'bunny']) assert.ok(html.includes(`costs-line-${id}-row`), id);
+      assert.ok(html.includes('data-provenance="no_access"'));
+      assert.ok(html.includes('data-testid="costs-access-cloudflare_old"'));
+      // Not a super admin: the credential is named as text, never a dead link
+      assert.ok(html.includes('costs-access-cloudflare_old-text'));
+      assert.ok(!html.includes('costs-access-cloudflare_old-link'));
+      // Plans: unknown because the token lacks Billing Read, said plainly
+      assert.ok(html.includes('data-testid="costs-plan-workers_paid"'));
+      assert.ok(html.includes('data-source="unknown"'));
+      // Arabic amounts and counts in Arabic digits (LocalTime's <time> is rewritten in the browser; R2 and the account id are names)
+      if (locale === 'ar') assert.ok(!/[0-9]/.test(html.replace(/<time[^>]*>.*?<\/time>/g, '').replace(/<[^>]+>/g, '').replace(/R2|0e4b6e7f…edc64f/g, '')), 'Arabic text uses Arabic digits');
+    });
+  }
+
+  it('a super admin gets the link to the exact credential, with ?focus= so it survives sign-in', () => {
+    const html = page('en', { vendor: null, product: null }, true);
+    assert.ok(html.includes('href="/costs/settings?focus=connection-cloudflare_old#connection-cloudflare_old"'));
+  });
+
+  it('the filter keeps one product: totals, lines and quotas follow it; the related settings are its own', () => {
+    const html = page('en', { vendor: 'cloudflare', product: 'workers_ai' });
+    assert.ok(html.includes('data-product="workers_ai"'));
+    assert.ok(html.includes('costs-line-workers_ai-row'));
+    assert.ok(!html.includes('costs-line-workers-row'));
+    assert.ok(!html.includes('costs-access-cloudflare_old'));
+    assert.ok(html.includes('data-testid="costs-quota-workers_ai_neurons"'));
+    assert.ok(html.includes('data-period="day"'));
+    assert.ok(html.includes('Estimate was'));
+    assert.ok(html.includes('href="/captions-settings?focus=caption-budget#caption-budget"'));
+    assert.ok(html.includes('href="/moderation/ai/settings?focus=ai-neuron-cap#ai-neuron-cap"'));
+    assert.ok(html.includes('href="/category-suggestions?focus=categorize-neuron-cap#categorize-neuron-cap"'));
+    // Not shown with a product filter: the plans card (plan is its own product)
+    assert.ok(!html.includes('data-testid="costs-plans"'));
+  });
+
+  it('related settings an admin may not open are text with the reason; links back from settings pages keep the filter', () => {
+    const t = createTranslator('en');
+    const items = relatedFor({ vendor: 'cloudflare', product: 'containers' }, [line('containers', 'cloudflare')], { manage: false, content: true, media: false }, t);
+    const transcode = items.find((i) => i.id === 'transcode-troubleshooting')!;
+    assert.equal(transcode.allowed, false);
+    assert.ok(transcode.why);
+    assert.equal(items.find((i) => i.id === 'thresholds')!.allowed, false);
+    assert.equal(relatedHref('/costs?vendor=cloudflare&product=workers_ai', 'costs-ledger'), '/costs?vendor=cloudflare&product=workers_ai&focus=costs-ledger#costs-ledger');
+    assert.equal(relatedHref('/costs/fixed'), '/costs/fixed');
+    const back = costsLinks(['workers_ai', 'deepl'], false, t);
+    assert.deepEqual(back.map((b) => [b.path, b.allowed]), [['/costs?vendor=cloudflare&product=workers_ai', false], ['/costs?vendor=deepl', false]]);
+  });
+});

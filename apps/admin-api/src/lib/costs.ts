@@ -46,7 +46,8 @@ import {
 } from './opsCost';
 import { apportionCents } from './opsCost';
 export { apportionCents };
-import { accountAllowanceLines, hasAiUsage, hasContainerUsage, idleBilledCloudflare, loadAccountUsage, loadContainerApps, OWN_PART_METERS, STORAGE_METERS, type MeterUsage } from './cfBilling';
+import { accountAllowanceLines, hasAiUsage, hasContainerUsage, idleBilledCloudflare, loadAccountUsage, loadAiNeuronDays, loadContainerApps, OWN_PART_METERS, STORAGE_METERS, type MeterUsage } from './cfBilling';
+import { buildLedger, loadDeeplDays, loadPlans, loadSourceDays, mergePlansSetting, planCost, planFee } from './costLedger';
 import { billLine, centsByDay, CF_METERS, CF_PRODUCT_METERS, fixedCostsDay, type CfMeterKey } from '@al-ummah/shared-types';
 import type { D1Database } from './types';
 import { loadD1Limits, parseD1LimitsInput } from './d1Capacity';
@@ -59,6 +60,7 @@ export const CF_API = 'https://api.cloudflare.com/client/v4';
 export const CREDENTIAL_AUDIT_PREFIX = 'costs:credential:';
 export const SETTINGS_AUDIT_KEY = 'costs:settings';
 export const D1_LIMITS_AUDIT_KEY = 'costs:d1-limits';
+export const PLANS_AUDIT_KEY = 'costs:plans';
 export const SUBSCRIPTION_AUDIT_PREFIX = 'costs:subscription:';
 
 type SecretBinding = string | { get(): Promise<string> } | undefined;
@@ -313,6 +315,21 @@ export async function saveD1Limits(env: CostsEnv, input: unknown, actor: Actor, 
   return parsed;
 }
 
+/**
+ * Sets which paid plans the account is on (cost_settings 'plans'), audited: the admin's word wins
+ * over the collector's subscriptions read; null hands a plan back to it.
+ */
+export async function savePlans(env: CostsEnv, input: unknown, actor: Actor, now = new Date()) {
+  const current = await loadPlans(env.COSTS_DB);
+  const next = mergePlansSetting(current.setting, input, actor, now);
+  if (typeof next === 'string') return next;
+  await audit(env, PLANS_AUDIT_KEY, current.setting, next, actor, now);
+  await env.COSTS_DB!.prepare('INSERT INTO cost_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at')
+    .bind('plans', JSON.stringify(next), actor.id, now.toISOString())
+    .run();
+  return (await loadPlans(env.COSTS_DB)).plans;
+}
+
 export interface MySubscription {
   kinds: CostAlertKind[];
   locale: 'en' | 'ar';
@@ -374,7 +391,7 @@ export interface Mover {
 const sumDays = (list: DayCost[], days: string[]) => list.filter((d) => days.includes(d.day)).reduce((s, d) => s + num(d.cost), 0);
 
 /** Per-product month to date, projection and the last 7 full days against the 7 before. */
-export function productLines(resourceDays: ResourceDay[], extras: { bunny: DayCost[]; containers: DayCost[]; ai: DayCost[]; resend: DayCost[] }, now: Date, fixed: { mtd: number; projected: number } = { mtd: 0, projected: 0 }): ProductLine[] {
+export function productLines(resourceDays: ResourceDay[], extras: { bunny: DayCost[]; containers: DayCost[]; ai: DayCost[]; resend: DayCost[] }, now: Date, fixed: { mtd: number; projected: number } = { mtd: 0, projected: 0 }, plan: { mtd: number; projected: number } = { mtd: planMtd(now), projected: PLAN_BASE_USD }): ProductLine[] {
   const last = fullDays(now, BASELINE_DAYS);
   const prev = fullDays(new Date(Date.parse(`${last[0]}T12:00:00Z`)), BASELINE_DAYS);
   const series = new Map<CostProduct, DayCost[]>();
@@ -409,10 +426,10 @@ export function productLines(resourceDays: ResourceDay[], extras: { bunny: DayCo
     line.last7 = round2(mine.reduce((sum, w) => sum + round2(w.last7), 0));
     line.prev7 = round2(mine.reduce((sum, w) => sum + round2(w.prev7), 0));
   }
-  const plan = projectMonth([], now);
-  out.push({ product: 'plan', mtd: planMtd(now), projected: PLAN_BASE_USD, last7: round2((PLAN_BASE_USD * 7) / plan.daysInMonth), prev7: round2((PLAN_BASE_USD * 7) / plan.daysInMonth) });
+  const month = projectMonth([], now);
+  out.push({ product: 'plan', mtd: plan.mtd, projected: plan.projected, last7: round2((plan.projected * 7) / month.daysInMonth), prev7: round2((plan.projected * 7) / month.daysInMonth) });
   // Fixed and other costs: flat over the month, like the plan
-  if (fixed.projected > 0) out.push({ product: 'fixed', mtd: round2(fixed.mtd), projected: round2(fixed.projected), last7: round2((fixed.projected * 7) / plan.daysInMonth), prev7: round2((fixed.projected * 7) / plan.daysInMonth) });
+  if (fixed.projected > 0) out.push({ product: 'fixed', mtd: round2(fixed.mtd), projected: round2(fixed.projected), last7: round2((fixed.projected * 7) / month.daysInMonth), prev7: round2((fixed.projected * 7) / month.daysInMonth) });
   return out.filter((l) => l.mtd > 0 || l.projected > 0 || l.last7 > 0 || l.prev7 > 0 || l.product === 'plan').sort((a, b) => b.mtd - a.mtd);
 }
 
@@ -731,7 +748,8 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
   const back14 = new Date(now.getTime() - 15 * 86_400_000).toISOString().slice(0, 10);
   const from = back14 < since ? back14 : since;
   const [resourceDays, productDays] = await Promise.all([loadResourceDays(env, from), loadProductDays(env, from)]);
-  const { budget, billed, fixed, extras, meterDays, coveredUntil } = await loadBudget(env, now, settings, from, { resourceDays, productDays });
+  const { budget, billed, fixed, extras, meterDays, coveredUntil, plans } = await loadBudget(env, now, settings, from, { resourceDays, productDays });
+  const fee = planFee(now, plans.workersPaid);
   // Cloudflare at list, one rounding per invoice line and UTC day: every list figure below sums these
   const dayCents = lineDayCents(meterDays, now, coveredUntil);
   const lineCents = (key: CfMeterKey) => [...(dayCents.get(key)?.values() ?? [])].reduce((a, b) => a + b, 0);
@@ -756,7 +774,7 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
     source: CF_METERS[l.key].source,
     billed: (CF_METERS[l.key] as { billed?: boolean }).billed !== false,
   }));
-  const products = withCloudflareLines(productLines(resourceDays, extras, now, fixed), cfLines);
+  const products = withCloudflareLines(productLines(resourceDays, extras, now, fixed, fee), cfLines);
   // Each resource's month to date as shown: its product's total split over the product's resources
   const { rows, envDays } = resourceDayCents(resourceDays, dayCents, now);
   const spikes = findSpikes(resourceDays, now, spikeRuleOf(settings));
@@ -764,10 +782,13 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
   // part leaves their lines out, and once their usage is collected per meter their parts are billed
   // the same way (after the allowance), like their budget parts, not at list price
   const ownPart = (k: CfMeterKey) => OWN_PART_METERS.includes(k);
-  const idle = billOwnIdle(billIdle(idleProjection(resourceDays, extras, now, fixed.projected), idleBilledCloudflare(meterDays, now, (k) => !ownPart(k))), {
+  const idleRaw = billOwnIdle(billIdle(idleProjection(resourceDays, extras, now, fixed.projected), idleBilledCloudflare(meterDays, now, (k) => !ownPart(k))), {
     containers: hasContainerUsage(billed.usage.mtd) ? idleBilledCloudflare(meterDays, now, (k) => (CF_PRODUCT_METERS.containers as readonly string[]).includes(k)) : undefined,
     ai: hasAiUsage(billed.usage.mtd) ? idleBilledCloudflare(meterDays, now, (k) => (CF_PRODUCT_METERS.workers_ai as readonly string[]).includes(k)) : undefined,
   });
+  // The idle month pays the plan's fee only on Workers Paid
+  const idleParts = { ...idleRaw.parts, plan: fee.projected };
+  const idle = { ...idleRaw, parts: idleParts, monthlyUsd: round2(Object.values(idleParts).reduce((s, x) => s + x, 0)) };
   // A fixed cost's day: its month's share for that one day, when it is active then
   const fixedDaily = (day: string) => fixedCostsDay(fixed.items, day);
   // A day with no resource of ours (account-wide Cloudflare cents) is drawn with production
@@ -777,7 +798,7 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
     m.set(day, (m.get(day) ?? 0) + c);
     chartEnvDays.set('production', m);
   }
-  const trend = trendBySource(resourceDays, extras, fixedDaily, now, chartEnvDays);
+  const trend = trendBySource(resourceDays, extras, fixedDaily, now, chartEnvDays, fee.projected);
   const openAlerts = (await env.COSTS_DB!.prepare('SELECT key, value, opened_at FROM ops_cost_alerts ORDER BY opened_at DESC').all<{ key: string; value: number; opened_at: string }>().catch(() => ({ results: [] }))).results ?? [];
   // Data as of the last collection that brought Cloudflare's figures: a run Cloudflare refused
   // (even one that finished "partial" with the other sources) adds none, so it doesn't move the date
@@ -787,11 +808,15 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
     .catch(() => ({ results: [] }))).results ?? [];
   const lastRun = recentRuns.find((r) => analyticsFromRun(r).state !== 'refused') ?? null;
   // Containers and Workers AI are in billed.linear once their usage is collected per meter: their list-price days are then not added again
-  const nonCloudflareLinear = projectMonth(sumByDay([...extras.bunny, ...(hasContainerUsage(billed.usage.mtd) ? [] : extras.containers), ...(hasAiUsage(billed.usage.mtd) ? [] : extras.ai), ...extras.resend]), now).linear;
+  const nonCloudflareLinear = projectMonth(sumByDay([...extras.bunny, ...(hasContainerUsage(billed.usage.mtd) ? [] : extras.containers), ...(hasAiUsage(billed.usage.mtd) ? [] : extras.ai), ...extras.deepl, ...extras.resend]), now).linear;
+  // COSTS-ACCURACY: every vendor and product with its days, provenance, quotas and access
+  const [aiDays, deeplDays, sourceDays] = await Promise.all([loadAiNeuronDays(env.COSTS_DB, env.REPORTS_DB, `${month}-01`), loadDeeplDays(env.REPORTS_DB, `${month}-01`), loadSourceDays(env.COSTS_DB, month)]);
+  const ledger = buildLedger({ now, coveredUntil, meterDays, billed, ai: aiDays, deepl: deeplDays, productDays, fixedItems: fixed.items, sourceDays, plans, resendPlan: settings.resendPlan });
   return {
     budget,
     // Linear: the month so far scaled to the whole month; trailing: the last 7 full days carried forward (drives alerts)
-    forecast: { linear: round2(nonCloudflareLinear + billed.linear.total + PLAN_BASE_USD + fixed.projected), trailing: budget.projected },
+    forecast: { linear: round2(nonCloudflareLinear + planCost(billed.linear, billed.linear.lines.map((l) => l.key), plans.workersPaid) + fee.projected + fixed.projected), trailing: budget.projected },
+    ledger,
     products,
     envs: envsFromRows(rows, products, productDays, extras.sources.containers, now),
     movers: topMovers(resourceDays, products, now),

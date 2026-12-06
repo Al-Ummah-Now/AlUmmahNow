@@ -75,7 +75,7 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
     <div className="space-y-6" data-testid="caption-settings">
       <form onSubmit={save} className="space-y-6" noValidate>
         <fieldset disabled={!canManage || busy} className="space-y-6">
-          <section className={cardClass} aria-labelledby={`${ids}-budget`}>
+          <section id="caption-budget" className={`${cardClass} scroll-mt-24`} aria-labelledby={`${ids}-budget`}>
             <h2 id={`${ids}-budget`} className="text-lg font-semibold text-fg mb-1">{t('captionSettings.budgetTitle')}</h2>
             <p className="text-sm text-fg-muted mb-4">{t('captionSettings.budgetHint')}</p>
             <label className="block text-sm font-medium text-fg" htmlFor={`${ids}-budget-usd`}>{t('captionSettings.monthlyBudget')}</label>
@@ -107,7 +107,7 @@ export function CaptionSettingsView({ view, canManage, features = {} }: { view: 
                 </div>
               ))}
             </div>
-            <div className="mt-6 border-t border-border pt-4">
+            <div id="translation-deepl" className="mt-6 scroll-mt-24 border-t border-border pt-4">
               <label className="flex items-start gap-2">
                 <input
                   type="checkbox"
