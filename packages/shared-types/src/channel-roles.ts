@@ -27,6 +27,8 @@ export const MAX_CHANNEL_MEMBERS = 50;
 export type ChannelCapability =
   | 'channel.view_private'
   | 'channel.edit'
+  /** Channel design (wiki AUN-CHANNEL-DESIGN CD-D2): theme, colour, layout, fonts */
+  | 'channel.design'
   | 'channel.handle'
   | 'channel.delete'
   | 'channel.speak'
@@ -51,13 +53,13 @@ export type ChannelCapability =
  */
 const MATRIX: Readonly<Record<ChannelRole, ReadonlySet<ChannelCapability>>> = {
   owner: new Set<ChannelCapability>([
-    'channel.view_private', 'channel.edit', 'channel.handle', 'channel.delete', 'channel.speak',
+    'channel.view_private', 'channel.edit', 'channel.design', 'channel.handle', 'channel.delete', 'channel.speak',
     'video.upload', 'video.view_private', 'video.edit', 'video.delete', 'video.schedule', 'post.manage', 'playlist.manage',
     'comment.moderate', 'live.manage', 'live.moderate', 'analytics.view',
     'members.view', 'members.manage', 'members.manage_admins',
   ]),
   admin: new Set<ChannelCapability>([
-    'channel.view_private', 'channel.edit', 'channel.speak',
+    'channel.view_private', 'channel.edit', 'channel.design', 'channel.speak',
     'video.upload', 'video.view_private', 'video.edit', 'video.delete', 'video.schedule', 'post.manage', 'playlist.manage',
     'comment.moderate', 'live.manage', 'live.moderate', 'analytics.view',
     'members.view', 'members.manage',
