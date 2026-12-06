@@ -76,3 +76,10 @@ test('a refused analytics query says why', async () => {
   const account = new Cloudflare('b'.repeat(32), 'test', fake, async () => undefined, true);
   await assert.rejects(account.call('POST', '/graphql', { query: 'query { viewer { zones { x } } }' }), /time range is too large/);
 });
+
+test('usage is asked for no further back than Cloudflare keeps it (4 weeks 4 days)', async () => {
+  const { analyticsSince } = await import('./containers.ts');
+  assert.equal(analyticsSince(new Date('2026-12-06T06:00:00Z')).toISOString().slice(0, 10), '2026-11-05');
+  assert.equal(analyticsSince(new Date('2026-12-31T06:00:00Z')).toISOString().slice(0, 10), '2026-11-30');
+  assert.equal(analyticsSince(new Date('2026-12-01T06:00:00Z')).toISOString().slice(0, 10), '2026-11-01');
+});
