@@ -31,6 +31,17 @@ const SCENES: Scene[] = [
   { name: 'upsell-request', view: { entitled: false, upgrade: 'request', draft: DRAFT, draftEtag: null, published: null, job: null, history: [], themes: THEME_LIST } },
 ];
 
+/** The whole page at its natural layout: the viewport is made as tall as the content (sticky bars stay at the bottom). */
+async function shoot(page: Page, path: string) {
+  const original = page.viewportSize()!;
+  const width = original.width;
+  const height = await page.evaluate(() => Math.max(document.documentElement.scrollHeight, ...[...document.querySelectorAll('main, [data-studio-scroll], .overflow-y-auto')].map((e) => (e as HTMLElement).scrollHeight + (e as HTMLElement).getBoundingClientRect().top)));
+  await page.setViewportSize({ width, height: Math.min(Math.ceil(height), 6000) });
+  await page.waitForTimeout(100);
+  await page.screenshot({ path, animations: 'disabled', scale: 'css' });
+  await page.setViewportSize(original);
+}
+
 async function answerDesign(page: Page, baseURL: string, view: Record<string, unknown>) {
   const headers = { 'access-control-allow-origin': baseURL, 'access-control-allow-headers': 'authorization, channelid, content-type', 'access-control-allow-methods': 'GET, PUT, POST, OPTIONS' };
   await page.route('**/api/auth/token', (route) => route.fulfill({ json: { accessToken: 'c1-owner', channelId: 'c1' } }));
@@ -45,6 +56,8 @@ async function answerDesign(page: Page, baseURL: string, view: Record<string, un
 for (const lang of LANGS) {
   for (const scene of SCENES) {
     test(`Studio design ${scene.name} in ${lang}`, async ({ context, page, baseURL }, info) => {
+      // The review width for phones is 390 px
+      if (info.project.name === 'phone') await page.setViewportSize({ width: 390, height: 844 });
       await signIn(context, baseURL!, { channel: true });
       const cookie = (await context.cookies()).find(({ name }) => name === 'al_ummah_session')!;
       await context.addCookies([{ ...cookie, value: cookie.value.replace('local-sweep-token', 'c1-owner') }]);
@@ -67,12 +80,12 @@ for (const lang of LANGS) {
       for (const theme of themes) {
         await applyTheme(page, theme, 'dark');
         const file = `studio-design-${scene.name}-${lang}-${info.project.name}-${theme}-dark.png`;
-        await page.screenshot({ path: SHOTS ? `${SHOTS}/${file}` : info.outputPath(file), fullPage: true, animations: 'disabled', scale: 'css' });
+        await shoot(page, SHOTS ? `${SHOTS}/${file}` : info.outputPath(file));
       }
       if (scene.name === 'editor') {
         await applyTheme(page, 'fawanees', 'light');
         const file = `studio-design-${scene.name}-${lang}-${info.project.name}-fawanees-light.png`;
-        await page.screenshot({ path: SHOTS ? `${SHOTS}/${file}` : info.outputPath(file), fullPage: true, animations: 'disabled', scale: 'css' });
+        await shoot(page, SHOTS ? `${SHOTS}/${file}` : info.outputPath(file));
       }
     });
   }
