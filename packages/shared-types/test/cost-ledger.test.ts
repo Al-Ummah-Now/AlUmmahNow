@@ -22,6 +22,8 @@ test('refusals read as a reason and the missing permission', () => {
   assert.deepEqual(accessOfRefusal(403, 'Containers list answered HTTP 403', 'containers'), { reason: 'missing_permission', permission: 'containers' });
   assert.deepEqual(accessOfRefusal(401, 'answered HTTP 401', 'analytics'), { reason: 'invalid', permission: null });
   assert.deepEqual(accessOfRefusal(null, 'Cloudflare GraphQL returned empty accounts (wrong account for this token)', 'analytics'), { reason: 'wrong_account', permission: null });
+  assert.deepEqual(accessOfRefusal(null, 'not authorized for that account', 'analytics'), { reason: 'wrong_account', permission: null });
+  assert.deepEqual(accessOfRefusal(403, 'account '.repeat(5000) + 'x', 'analytics'), { reason: 'missing_permission', permission: 'analytics' });
 });
 
 test('plans: the admin setting wins, then the API, else unknown', () => {
