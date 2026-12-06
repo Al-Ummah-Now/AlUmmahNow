@@ -109,6 +109,13 @@ test('the allowlists hold -<env> user-data names only, never a kept kind, and re
     assert.ok(!tables.includes(config), config + ' is config or history: never emptied');
   }
   assert.ok(EMPTY_BUCKETS.stage.includes('channel-tabs-stage'), 'the handle index is emptied');
+  for (const table of ['channel_comments', 'channel_comment_sigs', 'live_stream_metadata', 'media_jobs', 'media_originals', 'media_provider_refs']) {
+    assert.ok(EMPTY_D1.stage[0].tables.includes(table), table + ': old users\' rows');
+  }
+  for (const table of ['notifications', 'liked_videos']) assert.ok(EMPTY_D1.stage[1].tables.includes(table), table);
+  for (const kept of ['privacy_footprints', 'privacy_footprint_sigs', 'upload_rate_leases', 'upload_rate_windows', 'category_suggestions', 'notification_trim_state']) {
+    assert.ok(!EMPTY_D1.stage.some(database => database.tables.includes(kept)), kept + ' stays');
+  }
   for (const index of ['search_videos', 'search_videos_fts', 'search_channels', 'search_channels_fts', 'search_tombstones']) {
     assert.ok(EMPTY_D1.stage[0].tables.includes(index), index + ': the search index of the emptied content');
   }
