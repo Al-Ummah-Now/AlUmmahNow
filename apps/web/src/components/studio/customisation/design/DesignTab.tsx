@@ -26,8 +26,13 @@ import { getBrandKit } from '@/lib/studio/brand-client';
 import { DesignRequestError, getDesignJob, getDesignStudio, publishDesign, restoreDesign, saveDesignDraft } from '@/lib/studio/design-client';
 import { showUndoToast } from '@/lib/undo-toast';
 import { DesignPreview } from './DesignPreview';
+import { LayoutEditor, shownLayout, useEntryNames } from './LayoutEditor';
+import { listChannelSectionsPopulated } from '@/lib/api/channel-sections';
+import type { PopulatedChannelSection } from '@/components/ChannelSections/sectionData';
 
 const SAVE_DELAY_MS = 700;
+/** Typing in one field within this long is one undo step */
+const COALESCE_MS = 1500;
 const JOB_POLL_MS = 1500;
 const JOB_POLL_LIMIT = 60;
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -53,6 +58,9 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
   const [brand, setBrand] = useState<{ primary: string; secondary: string } | null>(null);
   const [hexInput, setHexInput] = useState('');
   const [undoStack, setUndoStack] = useState<ChannelDesignInput[]>([]);
+  const [sections, setSections] = useState<PopulatedChannelSection[] | null>(null);
+  const lastEdit = useRef<{ key: string; at: number } | null>(null);
+  const entryName = useEntryNames(sections, text, locale);
 
   const etag = useRef<string | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -86,6 +94,16 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
     return () => controller.abort();
   }, [channelId, view?.entitled]);
 
+  // The channel's sections, for the layout (their names, and the order without a layout)
+  useEffect(() => {
+    if (!view?.entitled) return;
+    let cancelled = false;
+    listChannelSectionsPopulated(channelId)
+      .then((list) => { if (!cancelled) setSections((list as PopulatedChannelSection[] | null) ?? []); })
+      .catch(() => { if (!cancelled) setSections([]); });
+    return () => { cancelled = true; };
+  }, [channelId, view?.entitled]);
+
   const save = useCallback((next: ChannelDesignInput) => {
     pendingSave.current = true;
     saving.current = saving.current.then(async () => {
@@ -106,12 +124,15 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
     });
   }, [channelId, load]);
 
-  const change = useCallback((patch: Partial<ChannelDesignInput>, opts: { undo?: boolean } = {}) => {
+  const change = useCallback((patch: Partial<ChannelDesignInput>, opts: { undo?: boolean; coalesce?: string } = {}) => {
+    const now = Date.now();
+    const same = !!opts.coalesce && lastEdit.current?.key === opts.coalesce && now - lastEdit.current.at < COALESCE_MS;
+    lastEdit.current = opts.coalesce ? { key: opts.coalesce, at: now } : null;
     setDraft((current) => {
       if (!current) return current;
       const next = { ...current, ...patch };
       if (sameDesign(current, next)) return current;
-      if (opts.undo !== false) setUndoStack((stack) => [...stack.slice(-49), current]);
+      if (opts.undo !== false && !same) setUndoStack((stack) => [...stack.slice(-49), current]);
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => save(next), SAVE_DELAY_MS);
       return next;
@@ -361,6 +382,8 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
             {hexInput !== '' && !hexValid && <p id="design-hex-error" className="text-sm text-[var(--fanous-color-error-text)]">{text.colourHexInvalid}</p>}
           </fieldset>
 
+          <LayoutEditor layout={draft.layout} sections={sections} onChange={(layout, coalesce) => change({ layout }, { coalesce })} text={text} locale={locale} />
+
           <fieldset className="space-y-3" data-testid="design-font">
             <legend className="text-base font-semibold text-foreground">{text.fontHeading}</legend>
             <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-1 2xl:grid-cols-3">
@@ -374,7 +397,7 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
         </div>
 
         <div className="min-w-0 space-y-8">
-          <DesignPreview draft={draft} theme={derivedTheme} channelName={channelName} text={text} lang={locale} />
+          <DesignPreview draft={draft} theme={derivedTheme} channelName={channelName} text={text} lang={locale} home={shownLayout(draft.layout, sections ?? []).map(entryName)} />
 
           <section aria-labelledby="design-history-heading" className="space-y-3" data-testid="design-history">
             <h2 id="design-history-heading" className="text-base font-semibold text-foreground">{text.historyHeading}</h2>
