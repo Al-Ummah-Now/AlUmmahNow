@@ -29,6 +29,25 @@
  * than SOFT_DELETED_MIN_AGE_MS ago is deleted too: a restore after that
  * brings back the record without its video, which only QA / stage accept.
  *
+ * The record store must vouch (2026-12-06 incident): after the Cloudflare account
+ * move the OLD account's stage worker kept its hourly cron. Its record store
+ * held only the Nov 29-30 copy, so at 05:47Z it found "no record" for the 8
+ * videos the new stage seed had made an hour earlier and deleted them from the
+ * shared library (the new stage's records still pointed at them; the release's
+ * stage thumbnail check failed). A worker cannot tell "never ours" from "ours,
+ * written somewhere it cannot see", so a video without a record is deleted only
+ * when this worker's own store proves it was live after the video was made:
+ * the newest Bunny ref in media_provider_refs whose record still exists
+ * (storeVouchedAt) must be newer than the video. An empty or freshly emptied
+ * store, a stale copy in another deployment, or an unreadable one vouches for
+ * nothing, and the run deletes no recordless video (kept 'store-unverified' or
+ * 'newer-than-store'; state.storeUnverified, warn log). Leaks wait until the
+ * env writes its next record, which in a test library is minutes.
+ *
+ * Every deletion logs at warn ([TestLibraryPurge] Deleted, with the GUIDs) and
+ * writes a row to test_library_purge_log (search D1), so Media diagnostics and
+ * the admin purge panel show who deleted what and why.
+ *
  * Scheduled: the hourly cron starts a live run (startScheduledPurge) when none
  * is running, so a leak can never pile up for more than an hour or so.
  * Idempotent: deleting a video already gone (404) is fine; a stopped or
@@ -73,6 +92,11 @@ export const PURGE_MAX_LAPS = 5;
 export const SOFT_DELETED_MIN_AGE_MS = 30 * 60 * 1000;
 /** Actor of the runs the hourly cron starts. */
 export const SCHEDULED_PURGE_ACTOR = 'cron:hourly';
+/** Newest Bunny refs tried when looking for one whose record still exists (storeVouchedAt). */
+export const PURGE_VOUCH_REFS = 5;
+/** Audit rows returned to the admin panel, and how long they are kept. */
+export const PURGE_AUDIT_LIMIT = 50;
+export const PURGE_AUDIT_RETENTION_DAYS = 90;
 
 export type PurgeStatus = 'running' | 'stopped' | 'finished' | 'failed';
 
@@ -93,7 +117,11 @@ export interface PurgeState {
 	/** Dry run: what a live run would delete */
 	wouldDelete: number;
 	kept: Record<string, number>;
-	recent: { videoId: string; title?: string; status?: number; at: string }[];
+	recent: { videoId: string; title?: string; status?: number; at: string; reason?: string }[];
+	/** The last page found no record store able to vouch for recordless videos (none deleted) */
+	storeUnverified?: boolean;
+	/** When the store was last proven live (newest ref with a record), as seen by the last page */
+	storeVouchedAt?: string | null;
 	lastError?: string;
 	attempts?: number;
 	/** Start options (absent on runs started before them: the defaults) */
@@ -139,7 +167,10 @@ export function purgeAllowed(env: Pick<PurgeEnv, 'BUNNY_TEST_LIBRARY' | 'ENVIRON
 
 export type PurgeDecision =
 	| { action: 'delete'; reason: string }
-	| { action: 'keep'; reason: 'other-env' | 'young' | 'has-record' | 'recently-deleted' | 'live-stream' | 'no-id' | 'status-later' };
+	| {
+			action: 'keep';
+			reason: 'other-env' | 'young' | 'has-record' | 'recently-deleted' | 'live-stream' | 'no-id' | 'status-later' | 'store-unverified' | 'newer-than-store';
+	  };
 
 /** What the purge needs from a video record: whether it is soft-deleted, and since when. */
 export type RecordView = { isDeleted?: unknown; deletedAt?: unknown; ownerDeletion?: { at?: unknown } } | null;
@@ -169,6 +200,11 @@ export function decidePurge(input: {
 	/** The record's soft delete time (ms) when it is soft-deleted (softDeletedAt) */
 	deletedAt?: number | null;
 	liveStreamRef: boolean;
+	/**
+	 * When this env's record store was last proven live (storeVouchedAt, ms), or null when it
+	 * cannot vouch at all. A video without a record is deleted only when it is older than this.
+	 */
+	vouchedAt: number | null;
 	minAgeMs?: number;
 	statuses?: readonly number[];
 }): PurgeDecision {
@@ -184,6 +220,10 @@ export function decidePurge(input: {
 		if (deletedAt === null || deletedAt === undefined) return { action: 'keep', reason: 'has-record' };
 		if (!Number.isFinite(deletedAt) || input.now - deletedAt < SOFT_DELETED_MIN_AGE_MS) return { action: 'keep', reason: 'recently-deleted' };
 		reason = 'Record soft-deleted';
+	} else {
+		// "No record" is only trusted from a store that was demonstrably live after the video was made
+		if (input.vouchedAt === null || !Number.isFinite(input.vouchedAt)) return { action: 'keep', reason: 'store-unverified' };
+		if (created >= input.vouchedAt) return { action: 'keep', reason: 'newer-than-store' };
 	}
 	if (input.liveStreamRef) return { action: 'keep', reason: 'live-stream' };
 	if (input.statuses && !input.statuses.includes(video.status ?? -1)) return { action: 'keep', reason: 'status-later' };
@@ -286,6 +326,74 @@ export async function stopPurge(env: PurgeEnv, actor: string, now = new Date()):
 	return out;
 }
 
+/**
+ * When this env's record store was last proven live: the creation time (ms) of the newest
+ * Bunny ref in media_provider_refs whose record still exists in the videos bucket, or null
+ * (no D1, no refs, or none of the newest PURGE_VOUCH_REFS has a record: an emptied or stale
+ * store). Throws when D1 or R2 fails, so the page retries instead of guessing.
+ */
+export async function storeVouchedAt(env: Pick<PurgeEnv, 'videos' | 'SEARCH_DB'>): Promise<number | null> {
+	if (!env.SEARCH_DB) return null;
+	const { results } = await env.SEARCH_DB.prepare(
+		"SELECT video_id, created_at FROM media_provider_refs WHERE provider = 'bunny' ORDER BY created_at DESC LIMIT ?1",
+	)
+		.bind(PURGE_VOUCH_REFS)
+		.all<{ video_id: string; created_at: string }>();
+	for (const row of results ?? []) {
+		const at = Date.parse(row.created_at);
+		if (!Number.isFinite(at)) continue;
+		if (await env.videos.head(row.video_id)) return at;
+	}
+	return null;
+}
+
+export interface PurgeAuditRow {
+	runId: string;
+	at: string;
+	videoId: string;
+	title: string | null;
+	status: number | null;
+	reason: string;
+	actor: string;
+}
+
+/** Audit rows of the deletions (search D1 test_library_purge_log), newest first. Best effort: [] without D1. */
+export async function listPurgeAudit(env: Pick<PurgeEnv, 'SEARCH_DB'>, limit = PURGE_AUDIT_LIMIT): Promise<PurgeAuditRow[]> {
+	if (!env.SEARCH_DB) return [];
+	try {
+		const { results } = await env.SEARCH_DB.prepare(
+			'SELECT run_id, at, bunny_guid, title, bunny_status, reason, actor FROM test_library_purge_log ORDER BY id DESC LIMIT ?1',
+		)
+			.bind(limit)
+			.all<{ run_id: string; at: string; bunny_guid: string; title: string | null; bunny_status: number | null; reason: string; actor: string }>();
+		return (results ?? []).map((r) => ({ runId: r.run_id, at: r.at, videoId: r.bunny_guid, title: r.title, status: r.bunny_status, reason: r.reason, actor: r.actor }));
+	} catch (error) {
+		logger.warn('[TestLibraryPurge] Could not read the audit log', { error: error instanceof Error ? error.message : String(error) });
+		return [];
+	}
+}
+
+async function writePurgeAudit(env: PurgeEnv, rows: PurgeAuditRow[], now: Date): Promise<void> {
+	if (!rows.length) return;
+	if (!env.SEARCH_DB) {
+		logger.error('[TestLibraryPurge] Deletions not audited: SEARCH_DB is not bound', { count: rows.length });
+		return;
+	}
+	const insert = env.SEARCH_DB.prepare(
+		'INSERT INTO test_library_purge_log (run_id, at, bunny_guid, title, bunny_status, reason, actor) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)',
+	);
+	const cutoff = new Date(now.getTime() - PURGE_AUDIT_RETENTION_DAYS * 86400 * 1000).toISOString();
+	try {
+		await env.SEARCH_DB.batch([
+			...rows.map((r) => insert.bind(r.runId, r.at, r.videoId, r.title, r.status, r.reason, r.actor)),
+			env.SEARCH_DB.prepare('DELETE FROM test_library_purge_log WHERE at < ?1').bind(cutoff),
+		]);
+	} catch (error) {
+		// The warn line above still names every GUID; a missing audit row must be visible
+		logger.error('[TestLibraryPurge] Could not write the audit rows', { count: rows.length, error: error instanceof Error ? error.message : String(error) });
+	}
+}
+
 /** Text of every live stream record, read once per page. */
 async function liveStreamTexts(env: Pick<PurgeEnv, 'videos'>): Promise<string[]> {
 	const texts: string[] = [];
@@ -371,6 +479,8 @@ export async function runPurgePage(env: PurgeEnv, message: PurgeMessage, now = n
 	const failedNow: NonNullable<PurgeState['deleteFailed']> = [];
 	const listed = await listBunnyVideos(env, message.page, pageSize);
 	const lives = listed.items.length ? await liveStreamTexts(env) : [];
+	// Read once per page: a store that cannot vouch keeps every recordless video
+	const vouchedAt = listed.items.length ? await storeVouchedAt(env) : null;
 	const kept: Record<string, number> = {};
 	const removed: PurgeState['recent'] = [];
 	let candidates = 0;
@@ -388,6 +498,7 @@ export async function runPurgePage(env: PurgeEnv, message: PurgeMessage, now = n
 			hasRecord: record !== undefined,
 			deletedAt: record === undefined ? null : softDeletedAt(record),
 			liveStreamRef: !!id && lives.some((t) => t.includes(id)),
+			vouchedAt,
 			minAgeMs,
 			statuses: state.statuses,
 		});
@@ -428,7 +539,7 @@ export async function runPurgePage(env: PurgeEnv, message: PurgeMessage, now = n
 			}
 		}
 		byStatus[String(video.status)] = (byStatus[String(video.status)] ?? 0) + 1;
-		removed.push({ videoId: id, title: video.title, status: video.status, at: now.toISOString() });
+		removed.push({ videoId: id, title: video.title, status: video.status, at: now.toISOString(), reason: decision.reason });
 	};
 	let cursor = 0;
 	await Promise.all(
@@ -437,6 +548,30 @@ export async function runPurgePage(env: PurgeEnv, message: PurgeMessage, now = n
 		}),
 	);
 	const deleted = state.dryRun ? 0 : removed.length;
+	const unverified = (kept['store-unverified'] ?? 0) > 0;
+	if (removed.length) {
+		logger.warn('[TestLibraryPurge] Deleted', {
+			runId: message.runId,
+			page: message.page,
+			actor: state.startedBy,
+			prefix,
+			storeVouchedAt: vouchedAt === null ? null : new Date(vouchedAt).toISOString(),
+			deleted: removed.map((r) => ({ id: r.videoId, status: r.status, reason: r.reason })),
+		});
+		await writePurgeAudit(
+			env,
+			removed.map((r) => ({ runId: message.runId, at: r.at, videoId: r.videoId, title: r.title ?? null, status: r.status ?? null, reason: r.reason ?? '', actor: state.startedBy })),
+			now,
+		);
+	}
+	if (unverified) {
+		logger.warn('[TestLibraryPurge] Record store cannot vouch: recordless videos kept', {
+			runId: message.runId,
+			page: message.page,
+			kept: kept['store-unverified'],
+			hint: 'No Bunny ref in media_provider_refs has a record (empty, freshly emptied or stale store); nothing recordless is deleted until this env writes a record',
+		});
+	}
 	let next = nextPurgePage({ page: message.page, listed: listed.items.length, deleted, total: listed.totalItems, dryRun: state.dryRun, pageSize });
 	// End of the library: another lap catches what moving on skipped, while laps still find enough
 	let lap = state.lap ?? 1;
@@ -459,6 +594,8 @@ export async function runPurgePage(env: PurgeEnv, message: PurgeMessage, now = n
 		for (const [reason, n] of Object.entries(kept)) fresh.kept[reason] = (fresh.kept[reason] ?? 0) + n;
 		fresh.recent = [...removed, ...fresh.recent].slice(0, RECENT_LIMIT);
 		fresh.bunnyTotal = listed.totalItems;
+		fresh.storeUnverified = unverified || undefined;
+		fresh.storeVouchedAt = vouchedAt === null ? null : new Date(vouchedAt).toISOString();
 		fresh.page = next ?? message.page;
 		fresh.lap = lap;
 		fresh.lapDeleted = lapDeleted;

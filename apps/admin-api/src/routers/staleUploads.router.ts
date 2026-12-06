@@ -196,8 +196,10 @@ async function shownPurgeState(c: C, state: PurgeStateView | null | undefined): 
  * environment that has no record. api-videos refuses it on production.
  */
 app.get('/test-library-purge', async (c) => {
-  const result = await callUploads<{ state?: PurgeStateView | null }>(c.env, '/test-library-purge');
-  return c.json({ success: true, result: { ...result, state: await shownPurgeState(c, result?.state) } });
+  const result = await callUploads<{ state?: PurgeStateView | null; audit?: { videoId: string }[] }>(c.env, '/test-library-purge');
+  // Audit rows (one per deleted Bunny video) name videos too: only those the reader's lists show
+  const audit = result?.audit ? await withoutHiddenVideos(c.env.REPORTS_DB, c.get('auth')?.roles, result.audit, (r) => r.videoId) : undefined;
+  return c.json({ success: true, result: { ...result, state: await shownPurgeState(c, result?.state), ...(audit ? { audit } : {}) } });
 });
 
 /** Start (dry run unless dryRun is false; resume continues a stopped / failed run) or stop the purge. */

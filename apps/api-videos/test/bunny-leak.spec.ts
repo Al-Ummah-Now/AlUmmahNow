@@ -34,6 +34,8 @@ import {
 	softDeletedAt,
 	startScheduledPurge,
 	runPurgePage,
+	listPurgeAudit,
+	storeVouchedAt,
 	startPurge,
 	stopPurge,
 } from '../src/lib/uploads/testLibraryPurge';
@@ -103,8 +105,27 @@ function bunnyStub() {
 	return s;
 }
 
+const VOUCH_ID = '7a0c8f7e-0000-4000-8000-00000000beef';
+const VOUCH_GUID = '7a0c8f7e-0000-4000-8000-0000000b0000';
+
+/**
+ * A record store that vouches (testLibraryPurge storeVouchedAt): a Bunny ref written `at`
+ * (default: a minute from now, newer than every listed video) whose record exists.
+ */
+function vouch(env: any, at = new Date(Date.now() + 60_000).toISOString(), id = VOUCH_ID, guid = VOUCH_GUID) {
+	env.SEARCH_DB.prepare('INSERT INTO media_provider_refs (provider, ref, video_id, created_at) VALUES (?1, ?2, ?3, ?4)').bind('bunny', guid, id, at).execute();
+	env.videos.store.set(id, JSON.stringify(videoFixture({ id } as never)));
+	return env;
+}
+
 function makeEnv(overrides: Record<string, unknown> = {}) {
+	const env = rawEnv(overrides);
+	return 'SEARCH_DB' in overrides ? env : vouch(env);
+}
+
+function rawEnv(overrides: Record<string, unknown> = {}) {
 	return {
+		SEARCH_DB: new SqliteD1(),
 		videos: new MemoryBucket(),
 		channels: new MemoryBucket(),
 		global_settings: new MemoryBucket(),
@@ -223,7 +244,7 @@ describe('bunny-delete consumer', () => {
 });
 
 describe('test-library purge rules', () => {
-	const base = { prefix: '', now: NOW.getTime(), hasRecord: false, liveStreamRef: false };
+	const base = { prefix: '', now: NOW.getTime(), hasRecord: false, liveStreamRef: false, vouchedAt: NOW.getTime() };
 	const video = (o: Record<string, unknown> = {}) => ({ guid: uuid(1), title: 'E2E video', status: 4, dateUploaded: ago(2 * H), ...o });
 
 	it('deletes a recordless video of this environment in any status, older than the minimum age', () => {
@@ -456,6 +477,7 @@ describe('test-library purge run', () => {
 		bunny.videos.push({ guid: uuid(2), title: 'E2E', status: 4, dateUploaded: new Date(Date.now() - 3 * H).toISOString() });
 		await env.videos.put(ourId, JSON.stringify(videoFixture({ id: ourId, media: { providers: { bunny: { ref: guid, status: 'ready', addedAt: 'x' } } } } as never)));
 		await env.SEARCH_DB.prepare('INSERT INTO media_provider_refs (provider, ref, video_id, created_at) VALUES (?1, ?2, ?3, ?4)').bind('bunny', guid, ourId, 'x').run();
+		vouch(env);
 		await startPurge(env, { actor: 'a', dryRun: false });
 		await drain(env);
 		assert.deepEqual(bunny.deleted, [uuid(2)], 'only the recordless one');
@@ -514,3 +536,95 @@ describe('test-library purge run', () => {
 		assert.equal(PURGE_PAGE_SIZE, 50);
 	});
 });
+
+describe('test-library purge: the record store must vouch (2026-12-06 stale deployment)', () => {
+	const base = { prefix: '[stage] ', now: NOW.getTime(), hasRecord: false, liveStreamRef: false };
+	const video = (o: Record<string, unknown> = {}) => ({ guid: uuid(1), title: '[stage] QA Lecture 1', status: 4, dateUploaded: ago(2 * H), ...o });
+
+	it('keeps a recordless video when the store cannot vouch, or vouches only for older times', () => {
+		assert.deepEqual(decidePurge({ ...base, vouchedAt: null, video: video() }), { action: 'keep', reason: 'store-unverified' });
+		assert.deepEqual(decidePurge({ ...base, vouchedAt: Number.NaN, video: video() }), { action: 'keep', reason: 'store-unverified' });
+		// The old account's store: last written days before the new seed
+		assert.deepEqual(decidePurge({ ...base, vouchedAt: NOW.getTime() - 6 * 24 * H, video: video() }), { action: 'keep', reason: 'newer-than-store' });
+		assert.deepEqual(decidePurge({ ...base, vouchedAt: Date.parse(ago(2 * H)), video: video() }), { action: 'keep', reason: 'newer-than-store' });
+		assert.equal(decidePurge({ ...base, vouchedAt: Date.parse(ago(H)), video: video() }).action, 'delete');
+	});
+
+	it('a soft-deleted record needs no vouch: the record itself proves the video is this env\'s', () => {
+		assert.equal(decidePurge({ ...base, vouchedAt: null, hasRecord: true, deletedAt: NOW.getTime() - H, video: video() }).action, 'delete');
+	});
+
+	async function drain(env: any) {
+		const q: DelayQueue = env.PROCESSING_CHECK_QUEUE;
+		for (let guard = 0; guard < 100 && q.sent.length; guard++) {
+			const m = msg(q.sent.shift()!.body);
+			await handlePurgeBatch({ messages: [m] }, env);
+			assert.ok(m.acked);
+		}
+	}
+
+	const seedLibrary = () => {
+		const bunny = bunnyStub();
+		for (let i = 1; i <= 8; i++) bunny.videos.push({ guid: uuid(i), title: `[stage] QA Lecture ${i}`, status: 4, dateUploaded: new Date(Date.now() - 70 * 60 * 1000 - i * 1000).toISOString() });
+		return bunny;
+	};
+
+	it('a stale deployment (its newest record predates the videos) deletes nothing', async () => {
+		const bunny = seedLibrary();
+		const env = vouch(rawEnv({ BUNNY_NAME_PREFIX: '[stage] ' }), new Date(Date.now() - 6 * 24 * H).toISOString());
+		await startPurge(env, { actor: 'cron:hourly', dryRun: false });
+		await drain(env);
+		assert.deepEqual(bunny.deleted, []);
+		const state = await readPurgeState(env);
+		assert.equal(state?.status, 'finished');
+		assert.equal(state?.kept['newer-than-store'], 8);
+	});
+
+	it('an empty store (no refs) deletes nothing and says so', async () => {
+		const bunny = seedLibrary();
+		const env = rawEnv({ BUNNY_NAME_PREFIX: '[stage] ' });
+		await startPurge(env, { actor: 'cron:hourly', dryRun: false });
+		await drain(env);
+		assert.deepEqual(bunny.deleted, []);
+		const state = await readPurgeState(env);
+		assert.equal(state?.kept['store-unverified'], 8);
+		assert.equal(state?.storeUnverified, true);
+		assert.equal(state?.storeVouchedAt, null);
+	});
+
+	it('a freshly emptied store (refs left, records gone) deletes nothing', async () => {
+		const bunny = seedLibrary();
+		const env = vouch(rawEnv({ BUNNY_NAME_PREFIX: '[stage] ' }));
+		env.videos.store.delete(VOUCH_ID);
+		await startPurge(env, { actor: 'cron:hourly', dryRun: false });
+		await drain(env);
+		assert.deepEqual(bunny.deleted, []);
+		assert.equal((await readPurgeState(env))?.kept['store-unverified'], 8);
+	});
+
+	it('a live store deletes the leaks, writes an audit row per video and returns them to the admin panel', async () => {
+		const bunny = seedLibrary();
+		const env = makeEnv({ BUNNY_NAME_PREFIX: '[stage] ', SEARCH_DB: new SqliteD1() });
+		vouch(env);
+		await startPurge(env, { actor: 'cron:hourly', dryRun: false });
+		await drain(env);
+		assert.equal(bunny.deleted.length, 8);
+		const audit = await listPurgeAudit(env);
+		assert.equal(audit.length, 8);
+		assert.deepEqual(new Set(audit.map((r) => r.videoId)), new Set(bunny.deleted));
+		assert.ok(audit.every((r) => r.actor === 'cron:hourly' && /No record/.test(r.reason) && r.title?.startsWith('[stage] ')));
+		const state = await readPurgeState(env);
+		assert.equal(state?.storeUnverified, undefined);
+		assert.ok(state?.recent.every((r) => /No record/.test(r.reason ?? '')));
+	});
+
+	it('storeVouchedAt: the newest ref whose record exists; skips refs whose record is gone', async () => {
+		const env = rawEnv();
+		assert.equal(await storeVouchedAt(env), null);
+		vouch(env, '2026-12-06T04:38:51.707Z', 'a29426a3-73f5-49bc-bf40-0622918e4d2e', uuid(901));
+		vouch(env, '2026-12-06T05:05:40.025Z', '544f863c-93fd-4397-b250-c30dca111c27', uuid(902));
+		env.videos.store.delete('544f863c-93fd-4397-b250-c30dca111c27');
+		assert.equal(await storeVouchedAt(env), Date.parse('2026-12-06T04:38:51.707Z'));
+	});
+});
+
