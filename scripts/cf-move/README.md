@@ -10,6 +10,14 @@ Credentials: `CF_MOVE_TARGET_API_TOKEN` and `CF_MOVE_TARGET_ACCOUNT_ID` for the 
 
 Fresh mode (workflow input `fresh`, `CF_MOVE_FRESH=true`) is for QA and stage, whose data is disposable test data: `provision` and `go-live` run without reading the old account at all, nothing is frozen, copied or bridged, and the go-live phases that otherwise wait for the verified final copy run without it (`resume-target` then re-queues nothing). Every other step refuses it, and so does production.
 
+Expected on a fresh QA or stage (not a fault):
+
+- **A fresh Auth DB makes the E2E run-account sweep erase that env's old run accounts.**
+  - **The sweep:** `apps/api-videos/src/lib/e2e/runUserSweep.ts` runs on the `*/10` cron. It erases the videos data (profile, channels, handle index, videos) of each `e2e+…@e2e.alummahnow.net` profile whose Auth D1 has no live `users` row, up to 100 per run.
+  - **Why it fires:** after a fresh move the old run accounts don't exist in the new Auth DB, so the sweep removes their copied data. This is the sweep's normal deletion signal: Auth soft-deletes a run account and then hard-deletes its row.
+  - **Not on production:** `runUserSweepAllowed` needs `BUNNY_TEST_LIBRARY === 'true'` and an `ENVIRONMENT` other than `production`. Production sets `"production"` and `"false"` (`apps/api-videos/wrangler.jsonc:464`, `:491`), and the job checks run accounts again (`lib/admin/service.ts:2602`). A failed Auth DB query erases nothing.
+- **The copied data is stale.** The side job `empty` clears it before `seed-qa.yml` reseeds the env. Without that, the handle index still claims the seed's handles for user ids that no longer exist (`409 taken`).
+
 `go-live` `rotate-plain-secrets` for QA and stage also writes the test secrets CI holds (`TEST_PROMOTE_SECRET_QA|STAGE` in AlUmmahNow and Auth, Auth's `E2E_ADMIN_CLIENT_SECRET` and `E2E_MODERATION_CLIENT_SECRET`), which needs `CF_MOVE_GH_TOKEN`. Without it the workflow hands the values CI holds instead (`CF_MOVE_ADOPT_<NAME>`, set on go-live runs only): the target Worker gets that value, the admin OAuth client's hash is set in the target Auth database (what `rotate-client-secret.ts --grace 0` does), and GitHub is left as it is. AlUmmahNow cannot read Auth's `E2E_ADMIN_CLIENT_SECRET` or `E2E_MODERATION_CLIENT_SECRET`, so each value is also kept as a `cloudflare-account-move` environment secret (`CF_MOVE_E2E_ADMIN_CLIENT_SECRET_QA`, `CF_MOVE_E2E_MODERATION_CLIENT_SECRET_QA`); set each pair from one generated value. R2 S3 keys are derived from short-lived minted tokens (key = token id, secret = SHA-256 of the value) and revoked when the step ends. The internal API key the freeze needs is used through a temporary proxy Worker bound to the Secrets Store entry, so no copy of it is needed.
 
 | Step | Behavior |
