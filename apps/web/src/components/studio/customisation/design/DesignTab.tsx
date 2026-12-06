@@ -14,7 +14,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Undo2 } from 'lucide-react';
 import {
-  CHANNEL_DESIGN_FONT_IDS, formatInteger, type ChannelDesignFont, type ChannelDesignInput, type ChannelDesignModes, type ChannelDesignStudioView,
+  CHANNEL_DESIGN_FONT_IDS, dateTimeFormat, formatInteger, type ChannelDesignFont, type ChannelDesignInput, type ChannelDesignModes, type ChannelDesignStudioView,
   type ChannelDesignThemeOption,
 } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
@@ -386,7 +386,7 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
                   <li key={h.version} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
                     <span className="min-w-0">
                       <span className="font-medium text-foreground">{fill(text.historyVersion, { version: formatInteger(locale, h.version) })}</span>{' '}
-                      <time dateTime={h.publishedAt} className="text-muted-foreground">{new Intl.DateTimeFormat(locale === 'ar' ? 'ar-u-nu-arab' : 'en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(h.publishedAt))}</time>
+                      <time dateTime={h.publishedAt} className="text-muted-foreground">{dateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(h.publishedAt))}</time>
                     </span>
                     {h.version === published?.version ? (
                       <span className="text-xs font-medium text-muted-foreground">{text.historyCurrent}</span>
