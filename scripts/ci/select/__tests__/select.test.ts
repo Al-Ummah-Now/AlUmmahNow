@@ -49,7 +49,7 @@ describe('golden cases', () => {
     ['the shared header', ['packages/fanous-tokens/nav/header.js'], 'admin,player,release,web'],
     ['the player theme CSS', ['packages/fanous-tokens/generated-player/fawanees.css'], 'admin,player,release,web'],
     ['the token model theme-packages builds from', ['packages/fanous-tokens/src/themes.ts'], 'admin,player,release,web'],
-    ['theme-packages', ['packages/theme-packages/src/index.ts'], 'admin,release'],
+    ['theme-packages', ['packages/theme-packages/src/index.ts'], 'admin,release,web'],
     ['the VideoPlayer component', ['apps/web/src/components/VideoPlayer/CustomVideoPlayer.tsx'], 'admin,player,release,web'],
     ['the player harness page', ['apps/web/src/app/[locale]/dev/player/page.tsx'], 'admin,player,release,web'],
     ['a player unit test', ['apps/web/src/components/VideoPagePlayer/__tests__/ChapterNav.test.tsx'], 'none'],

@@ -87,6 +87,9 @@ export const OPERATIONS = {
 	get_ChannelContentSummary: { method: "GET", path: "/api/v1/channels/{id}/content/summary" },
 	get_ChannelDeletedVideos: { method: "GET", path: "/api/v1/channels/{id}/content/deleted" },
 	get_ChannelDeletedVideosList: { method: "GET", path: "/api/v1/channels/{id}/deleted-videos" },
+	get_ChannelDesignFetch: { method: "GET", path: "/api/v1/channels/{id}/design" },
+	get_ChannelDesignJobFetch: { method: "GET", path: "/api/v1/channels/{id}/design/jobs/{jobId}" },
+	get_ChannelDesignStudioFetch: { method: "GET", path: "/api/v1/channels/{id}/design/draft" },
 	get_ChannelEventsCalendarIcs: { method: "GET", path: "/api/v1/channels/{channelId}/events.ics" },
 	get_ChannelFetch: { method: "GET", path: "/api/v1/channels/{id}" },
 	get_ChannelHandleAvailability: { method: "GET", path: "/api/v1/channels/handles/{handle}/availability" },
@@ -248,6 +251,8 @@ export const OPERATIONS = {
 	post_ChannelBlockAdd: { method: "POST", path: "/api/v1/channels/{id}/blocks" },
 	post_ChannelCommentsBulk: { method: "POST", path: "/api/v1/channels/{id}/comments/bulk" },
 	post_ChannelCreate: { method: "POST", path: "/api/v1/channels" },
+	post_ChannelDesignPublish: { method: "POST", path: "/api/v1/channels/{id}/design/publish" },
+	post_ChannelDesignRestore: { method: "POST", path: "/api/v1/channels/{id}/design/restore" },
 	post_ChannelInviteAccept: { method: "POST", path: "/api/v1/channel-invites/{id}/accept" },
 	post_ChannelInviteCreate: { method: "POST", path: "/api/v1/channels/{id}/invites" },
 	post_ChannelInviteDecline: { method: "POST", path: "/api/v1/channel-invites/{id}/decline" },
@@ -353,6 +358,7 @@ export const OPERATIONS = {
 	put_CaptionDraftSave: { method: "PUT", path: "/api/v1/videos/{videoId}/captions/drafts/{language}" },
 	put_CaptionTitleApply: { method: "PUT", path: "/api/v1/videos/{videoId}/captions/title-suggestion" },
 	put_ChannelBellUpdate: { method: "PUT", path: "/api/v1/notifications/channels/{channelId}/bell" },
+	put_ChannelDesignDraftSave: { method: "PUT", path: "/api/v1/channels/{id}/design/draft" },
 	put_ChannelMemberUpdate: { method: "PUT", path: "/api/v1/channels/{id}/members/{userId}" },
 	put_ChannelQuranTranslationSet: { method: "PUT", path: "/api/v1/channels/{channelId}/quran-translations/{language}" },
 	put_ChannelSectionUpdate: { method: "PUT", path: "/api/v1/channels/{channelId}/sections/{sectionId}" },
@@ -1925,6 +1931,15 @@ export interface Operations {
 				at: string;
 				reason?: string;
 			};
+			design?: ({
+				version: number;
+				themeId: string | null;
+				modes: "both" | "light" | "dark";
+				accent: string | null;
+				font: "theme" | "kufi" | "naskh";
+				derivedFor: string;
+				tokens: Record<string, Record<string, string>>;
+			}) | null;
 			userId: string;
 			name: string;
 			nameLocalized?: Record<string, string>;
@@ -2240,6 +2255,52 @@ export interface Operations {
 			};
 		};
 	};
+	/** GET /api/v1/channels/{id}/design — Read a channel’s published design */
+	get_ChannelDesignFetch: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			result: {
+				design: Record<string, unknown> | null;
+				themeCss: string | null;
+				summary: Record<string, unknown> | null;
+			};
+		};
+	};
+	/** GET /api/v1/channels/{id}/design/jobs/{jobId} — Read one publish of a channel’s design */
+	get_ChannelDesignJobFetch: {
+		path: {
+			id: string;
+			jobId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			result: {
+				job: Record<string, unknown>;
+			};
+		};
+	};
+	/** GET /api/v1/channels/{id}/design/draft — Read a channel’s design for Studio */
+	get_ChannelDesignStudioFetch: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			result: Record<string, unknown>;
+		};
+	};
 	/** GET /api/v1/channels/{channelId}/events.ics — RFC 5545 iCalendar (.ics) feed of upcoming online events for one channel */
 	get_ChannelEventsCalendarIcs: {
 		path: {
@@ -2269,6 +2330,15 @@ export interface Operations {
 				at: string;
 				reason?: string;
 			};
+			design?: ({
+				version: number;
+				themeId: string | null;
+				modes: "both" | "light" | "dark";
+				accent: string | null;
+				font: "theme" | "kufi" | "naskh";
+				derivedFor: string;
+				tokens: Record<string, Record<string, string>>;
+			}) | null;
 			userId: string;
 			name: string;
 			nameLocalized?: Record<string, string>;
@@ -3048,6 +3118,15 @@ export interface Operations {
 					at: string;
 					reason?: string;
 				};
+				design?: ({
+					version: number;
+					themeId: string | null;
+					modes: "both" | "light" | "dark";
+					accent: string | null;
+					font: "theme" | "kufi" | "naskh";
+					derivedFor: string;
+					tokens: Record<string, Record<string, string>>;
+				}) | null;
 				userId: string;
 				name: string;
 				nameLocalized?: Record<string, string>;
@@ -5460,6 +5539,15 @@ export interface Operations {
 					at: string;
 					reason?: string;
 				};
+				design?: ({
+					version: number;
+					themeId: string | null;
+					modes: "both" | "light" | "dark";
+					accent: string | null;
+					font: "theme" | "kufi" | "naskh";
+					derivedFor: string;
+					tokens: Record<string, Record<string, string>>;
+				}) | null;
 				userId: string;
 				name: string;
 				nameLocalized?: Record<string, string>;
@@ -7464,6 +7552,42 @@ export interface Operations {
 					hiddenByUserId?: string;
 					hiddenReason?: string;
 				};
+			};
+		};
+	};
+	/** POST /api/v1/channels/{id}/design/publish — Publish a channel’s design draft */
+	post_ChannelDesignPublish: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			etag: string;
+			idempotencyKey: string;
+		};
+		response: {
+			success: boolean;
+			result: {
+				job: Record<string, unknown>;
+			};
+		};
+	};
+	/** POST /api/v1/channels/{id}/design/restore — Publish a past version of a channel’s design again */
+	post_ChannelDesignRestore: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			version: number;
+			idempotencyKey: string;
+		};
+		response: {
+			success: boolean;
+			result: {
+				job: Record<string, unknown>;
 			};
 		};
 	};
@@ -10170,6 +10294,25 @@ export interface Operations {
 			bell: "all" | "highlights" | "none";
 		};
 		response: undefined;
+	};
+	/** PUT /api/v1/channels/{id}/design/draft — Save a channel’s design draft */
+	put_ChannelDesignDraftSave: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			draft: Record<string, unknown>;
+			etag: string | null;
+		};
+		response: {
+			success: boolean;
+			result: {
+				draft: Record<string, unknown>;
+				etag: string;
+			};
+		};
 	};
 	/** PUT /api/v1/channels/{id}/members/{userId} — Change a member's role on a channel */
 	put_ChannelMemberUpdate: {
