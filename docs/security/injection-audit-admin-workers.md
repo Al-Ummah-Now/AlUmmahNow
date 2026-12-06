@@ -1206,6 +1206,7 @@ The inventory records 485 Hono registrations, 2 Worker-level robots entries, 29 
 | Processor worker | `POST /internal/translate` | Provider request | OK | Internal key and typed text/language parser. Provider receives JSON. [index.ts](../../apps/processor/src/index.ts) |
 | Processor worker | `POST /internal/captions/claim` | Queue and R2 | OK | Internal key and caption-claim retry parser before scheduling. [index.ts](../../apps/processor/src/index.ts) |
 | Processor worker | `POST /internal/search/transcript` | Queue and index | OK | Internal key and retry parser before transcript indexing. [index.ts](../../apps/processor/src/index.ts) |
+| Processor worker | `POST /internal/captions/budget/check` | Count only | OK | Internal key; no body is read, it only counts the caption jobs waiting for the budget. [budget-notice.ts](../../apps/processor/src/captions/budget-notice.ts) |
 | Processor worker | `GET /health` | JSON | OK | Publishes health results only. [index.ts](../../apps/processor/src/index.ts) |
 | Processor worker | `POST /internal/qa/analytics-dedupe/purge` | D1 | OK | QA-only with internal key using fixed purge statements. [index.ts](../../apps/processor/src/index.ts) |
 | Processor worker | `GET /queue/status` | JSON and service binding | OK | Health and queue information from configured bindings, no URL selected from request input. [index.ts](../../apps/processor/src/index.ts) |
