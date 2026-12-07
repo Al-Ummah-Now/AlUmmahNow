@@ -214,8 +214,8 @@ importers:
         specifier: ^4.13.19
         version: 4.13.19
       jose:
-        specifier: 5.9.6
-        version: 5.9.6
+        specifier: 6.2.19
+        version: 6.2.19
       sanitize-html:
         specifier: ^2.18.2
         version: 2.18.2
@@ -767,8 +767,8 @@ importers:
         specifier: ^4.13.19
         version: 4.13.19
       jose:
-        specifier: 5.9.6
-        version: 5.9.6
+        specifier: 6.2.19
+        version: 6.2.19
       ws:
         specifier: ^8.23.0
         version: 8.23.0
@@ -806,7 +806,7 @@ importers:
     devDependencies:
       sharp:
         specifier: 0.35.5
-        version: 0.35.5(@types/node@24.10.0)
+        version: 0.35.5(@types/node@20.19.25)
 
   packages/cli:
     dependencies:
@@ -894,7 +894,7 @@ packages:
     resolution: {integrity: sha512-Elp+iwUx5rN5+Y8xLt5/GRoG20WGoDCQ/1Fb+1LiGtvwbDavuSk0jhD/eZdckHAuzcDzccnkv+rEjyWfRx18gg==}
 
   '@al-ummah-now/openauth@1.2.4':
-    resolution: {integrity: sha1-K0etdJY4AIe+hE8ABolQdpDuQnc=, tarball: https://npm.pkg.github.com/download/@al-ummah-now/openauth/1.2.4/2b47ad7496380087be844f000689507690ee4277}
+    resolution: {integrity: sha512-qusFFekL7aJuQZwIDo54YRM8cnhiEh9K4UQkHn0MyVnfiQ9ZIVTrrUJwePvGH1Ykkbu3NDFG3fVIvNpVHgPrGg==, tarball: https://npm.pkg.github.com/download/@al-ummah-now/openauth/1.2.4/2b47ad7496380087be844f000689507690ee4277}
     hasBin: true
     peerDependencies:
       arctic: ^2.2.2
@@ -4888,8 +4888,8 @@ packages:
   jose@5.9.6:
     resolution: {integrity: sha512-AMlnetc9+CV9asI19zHmrgS/WYsWUwCn2R7RzlbJWD7F9eWYUTGyBmU9o6PxngtLGOiDGPRu+Uc4fhKzbpteZQ==}
 
-  jose@6.1.3:
-    resolution: {integrity: sha512-0TpaTfihd4QMNwrz/ob2Bp7X04yuxJkjRGi4aKmOqwhov54i6u79oCv7T+C7lo70MKH6BesI3vscD1yb/yzKXQ==}
+  jose@6.2.19:
+    resolution: {integrity: sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q==}
 
   js-base64@3.7.8:
     resolution: {integrity: sha512-hNngCeKxIUQiEUN3GPJOkz4wF/YvdUdbNL9hsBcMQTkKzboD7T/q3OYOuuPZLUE6dBxSGpwhk5mwuDud7JVAow==}
@@ -8011,7 +8011,7 @@ snapshots:
       express: 5.2.1
       express-rate-limit: 8.7.5(express@5.2.1)
       hono: 4.13.19
-      jose: 6.1.3
+      jose: 6.2.19
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
       raw-body: 3.0.1
@@ -11522,7 +11522,7 @@ snapshots:
 
   jose@5.9.6: {}
 
-  jose@6.1.3: {}
+  jose@6.2.19: {}
 
   js-base64@3.7.8: {}
 
@@ -11791,7 +11791,7 @@ snapshots:
   miniflare@4.20260706.0(patch_hash=4rsnn7e6tml6ujv3dc44iagez4):
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
-      sharp: 0.35.5(@types/node@24.10.0)
+      sharp: 0.35.5(@types/node@20.19.25)
       undici: 7.30.2
       workerd: 1.20260706.1
       ws: 8.21.0
