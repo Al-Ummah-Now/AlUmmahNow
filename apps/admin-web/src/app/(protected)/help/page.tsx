@@ -26,7 +26,7 @@ export default async function AdminHelpPage({ searchParams }: { searchParams: Pr
       <HelpSearch items={items} defaultValue={q} />
 
       {q && (
-        <section className="aun-glass aun-card-pad mt-6 rounded-[var(--aun-radius-card)]" aria-labelledby="help-results-title" data-testid="help-results">
+        <section className="aun-card-pad bg-surface border border-border mt-6 rounded-[var(--aun-radius-card)]" aria-labelledby="help-results-title" data-testid="help-results">
           <h2 id="help-results-title" className="text-lg font-semibold text-fg">
             {matches.length ? t('adminHelp.matches', { count: matches.length }) : t('adminHelp.noMatches', { query: q })}
           </h2>
@@ -46,12 +46,12 @@ export default async function AdminHelpPage({ searchParams }: { searchParams: Pr
 
       <ul className="mt-6 grid gap-4 md:grid-cols-2" data-testid="help-areas">
         {areas.map((a) => (
-          <li key={a.area} className="aun-glass aun-card-pad flex flex-col rounded-[var(--aun-radius-card)]" data-testid="help-area-card" data-area={a.area}>
+          <li key={a.area} className="aun-card-pad bg-surface border border-border flex flex-col rounded-[var(--aun-radius-card)]" data-testid="help-area-card" data-area={a.area}>
             <h2 className="text-lg font-semibold text-fg">{a.title}</h2>
             <p className="mt-1 text-sm text-fg-muted">{t('adminHelp.areaCount', { count: a.settings.length })}</p>
             <p className="mt-3 text-sm text-fg">{a.intro}</p>
             <div className="aun-actions mt-auto pt-4">
-              <Link href={`/help/${a.area}`} className="aun-btn aun-btn-tonal" aria-label={`${t('adminHelp.openArea')}: ${a.title}`}>
+              <Link href={`/help/${a.area}`} className="aun-btn aun-btn-filled" aria-label={`${t('adminHelp.openArea')}: ${a.title}`}>
                 {t('adminHelp.openArea')}
               </Link>
             </div>

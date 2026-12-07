@@ -7334,6 +7334,7 @@ const ar: Messages = {
   },
   adminHelp: {
     buttonLabel: 'مساعدة: {label}',
+    buttonLabelFor: 'مساعدة: {label}، {context}',
     cautionLabel: 'تنبيه:',
     learnMore: 'المزيد في دليل الإدارة',
     title: 'دليل الإدارة',

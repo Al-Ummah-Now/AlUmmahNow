@@ -90,7 +90,7 @@ export function QafSetting({ initial, save }: { initial: QafSettings; save: (inp
             <span className="text-xs text-fg-muted">{t('qafSettings.keyHint')}</span>
           </div>
           {fields.map((field) => <div className="grid gap-1 text-sm text-fg" key={field}>
-            <SettingLabel htmlFor={`${id}-${field}`} helpId="platform.qaf.limits" className="font-medium">
+            <SettingLabel htmlFor={`${id}-${field}`} helpId="platform.qaf.limits" context={t(`qafSettings.${field}`)} className="font-medium">
               {t(`qafSettings.${field}`)}
             </SettingLabel>
             <input id={`${id}-${field}`} data-help="platform.qaf.limits" dir="ltr" className={`${fieldClass} text-left`} inputMode="numeric" maxLength={8} value={limits[field]} onChange={(event) => setLimits((previous) => ({ ...previous, [field]: event.target.value }))} />

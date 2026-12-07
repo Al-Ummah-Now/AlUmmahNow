@@ -311,6 +311,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
 
       <nav
         aria-label={t('nav.quick')}
+        data-aun-bottom-bar
         className="shell-header fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-nav-border pb-[env(safe-area-inset-bottom)] text-nav-text md:hidden"
       >
         {(access.reviewOnly ? [items.find((i) => i.href === REVIEW_ONLY_HOME)] : [items.find((i) => i.href === '/dashboard'), items.find((i) => i.href === '/moderation')]).filter(Boolean).map((item) => {

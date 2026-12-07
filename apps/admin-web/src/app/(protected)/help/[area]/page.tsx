@@ -6,7 +6,7 @@ import { HelpSearch } from '@/components/help/HelpSearch';
 import type { HelpSearchItem } from '@/lib/help/search';
 import { HelpEntryCard, HelpFooterNote } from '@/components/help/HelpGuide';
 
-/** One settings area of the admin guide: a frosted card per setting, at its anchor (wiki AUN-ADMIN-HELP). */
+/** One settings area of the admin guide: a solid card per setting (as Platform settings), at its anchor (wiki AUN-ADMIN-HELP). */
 export default async function AdminHelpAreaPage({ params }: { params: Promise<{ area: string }> }) {
   const { area: slug } = await params;
   if (!helpAreaSlugs().includes(slug)) notFound();
@@ -28,7 +28,7 @@ export default async function AdminHelpAreaPage({ params }: { params: Promise<{ 
       </div>
       <HelpSearch items={items} />
 
-      <nav aria-labelledby="help-toc-title" className="aun-glass aun-card-pad mt-6 rounded-[var(--aun-radius-card)]" data-testid="help-toc">
+      <nav aria-labelledby="help-toc-title" className="aun-card-pad bg-surface border border-border mt-6 rounded-[var(--aun-radius-card)]" data-testid="help-toc">
         <h2 id="help-toc-title" className="text-sm font-semibold text-fg">
           {t('adminHelp.onThisPage')}
         </h2>

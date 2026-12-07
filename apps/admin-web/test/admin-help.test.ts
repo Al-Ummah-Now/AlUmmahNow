@@ -18,9 +18,9 @@ import { helpArea, helpAreas, tipsFor } from '../src/lib/help/content';
 import { NAV_ITEMS, visibleItems } from '../src/components/shell/nav-model';
 import { hrefFor } from '../src/components/search/autocomplete-model';
 
-function render(locale: 'en' | 'ar', id: string): string {
+function render(locale: 'en' | 'ar', id: string, context?: string): string {
   const Provider = I18nProvider as unknown as React.FC<{ locale: string; theme: string; children?: React.ReactNode }>;
-  const tree = React.createElement(Provider, { locale, theme: 'dark' }, React.createElement(HelpTips as unknown as React.FC<{ tips: unknown; children?: React.ReactNode }>, { tips: tipsFor(locale, 'platform-settings') }, React.createElement(HelpTip, { id })));
+  const tree = React.createElement(Provider, { locale, theme: 'dark' }, React.createElement(HelpTips as unknown as React.FC<{ tips: unknown; children?: React.ReactNode }>, { tips: tipsFor(locale, 'platform-settings') }, React.createElement(HelpTip, { id, context })));
   return renderToStaticMarkup(tree as never);
 }
 
@@ -40,6 +40,15 @@ describe('HelpTip', () => {
   it('shows the one-line caution only when the entry has one', () => {
     assert.match(render('en', 'platform.downloads.perDay'), /help-tip-caution/);
     assert.ok(!render('en', 'platform.downloads.burstPerMinute').includes('help-tip-caution'));
+  });
+
+  it('names each "?" apart when several fields share one entry (the four Qaf limits)', () => {
+    assert.match(render('en', 'platform.qaf.limits', 'Per creator per minute'), /aria-label="Help: Qaf search limits, Per creator per minute"/);
+    assert.match(render('ar', 'platform.qaf.limits', 'لكل صانع محتوى في الدقيقة'), /aria-label="مساعدة: حدود البحث عبر قاف، لكل صانع محتوى في الدقيقة"/);
+  });
+
+  it('is a solid popover, never the see-through glass panel (PR #1900 audit D2)', () => {
+    assert.ok(!render('en', 'platform.downloads.perDay').includes('aun-glass'));
   });
 
   it('is Arabic in Arabic', () => {

@@ -1,7 +1,7 @@
 /**
- * The admin guide's pieces (wiki AUN-ADMIN-HELP), server-rendered: one frosted-glass card per
- * setting with its whole entry, buttons in the card footer at the end edge (owner rule for info
- * pages), and the "not legal advice" note.
+ * The admin guide's pieces (wiki AUN-ADMIN-HELP), server-rendered: one solid card per setting (the
+ * Platform settings cards' surface) with its whole entry, buttons in the card footer at the end edge
+ * (owner rule for info pages), and the "not legal advice" note.
  */
 import Link from '@/components/AppLink';
 import { getI18n } from '@/i18n/server';
@@ -17,7 +17,7 @@ export async function HelpEntryCard({ entry, settingHref }: { entry: LocalizedEn
     <section
       id={entry.anchor}
       aria-labelledby={titleId}
-      className="aun-glass aun-card-pad scroll-mt-24 rounded-[var(--aun-radius-card)] target:outline target:outline-2 target:outline-offset-4 target:outline-[var(--fanous-color-primary)]"
+      className="aun-card-pad bg-surface border border-border scroll-mt-24 rounded-[var(--aun-radius-card)] target:outline target:outline-2 target:outline-offset-4 target:outline-[var(--fanous-color-primary)]"
       data-testid="help-entry"
       data-help-id={entry.id}
     >
@@ -104,7 +104,7 @@ export async function HelpEntryCard({ entry, settingHref }: { entry: LocalizedEn
         {entry.approval && <p className="text-sm text-fg-muted">{t('adminHelp.approval')}</p>}
       </dl>
       <div className="aun-actions">
-        <Link href={settingHref} className="aun-btn aun-btn-tonal" data-testid="help-entry-go">
+        <Link href={settingHref} className="aun-btn aun-btn-filled" data-testid="help-entry-go">
           {t('adminHelp.goToSetting')}
         </Link>
       </div>

@@ -12,7 +12,8 @@
  *    height: a floor is what pushed a picker past a landscape phone's bottom (WebKit, 844×390);
  *  - hangs a fixed sheet (the phone account menu) 4px under its `.aun-header`, wherever the bar is
  *    (a banner above it pushes it down);
- *  - measures against the visual viewport where there is one (an on-screen keyboard shrinks it).
+ *  - measures against the visual viewport where there is one (an on-screen keyboard shrinks it), less
+ *    any fixed bottom bar marked `data-aun-bottom-bar` (the admin's phone tab bar);
  * coverBar() places the other kind of sheet, the header search below 1024px, over its bar.
  * While a popup is fitted it is re-fitted when its own size changes (results arriving after it opened:
  * measuring only at open let a picker grow past the edge) and on resize or orientation change.
@@ -45,11 +46,25 @@ function observe(el) {
   observers.set(el, ro);
 }
 
+/**
+ * The top of a fixed bar along the bottom of the screen (the videos admin's phone tab bar), marked
+ * `data-aun-bottom-bar`, or Infinity when there is none showing. A popup stays above it: the bar sits
+ * over the page, and a popup that ran under it lost its last link behind the tab icons (PR #1900 audit).
+ */
+function bottomBarTop() {
+  let top = Infinity;
+  document.querySelectorAll?.('[data-aun-bottom-bar]').forEach((bar) => {
+    if (bar.getClientRects().length === 0) return; // display: none (desktop)
+    top = Math.min(top, bar.getBoundingClientRect().top);
+  });
+  return top;
+}
+
 /** The visible area in layout-viewport coordinates (getBoundingClientRect's). */
 function viewport() {
   const vv = typeof window !== 'undefined' ? window.visualViewport : null;
   const width = document.documentElement.clientWidth;
-  const height = window.innerHeight;
+  const height = Math.min(window.innerHeight, bottomBarTop());
   if (!vv) return { left: 0, top: 0, right: width, bottom: height };
   return {
     left: Math.max(0, vv.offsetLeft),

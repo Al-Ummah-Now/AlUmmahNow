@@ -2,7 +2,7 @@
 
 /**
  * The "?" next to a setting's label (wiki AUN-ADMIN-HELP): a real button that opens a brief
- * frosted-glass popover (never the browser's title tooltip) with what the setting does, a one-line
+ * solid popover (never the browser's title tooltip) with what the setting does, a one-line
  * caution when there is a real risk, and "Learn more" into the admin help guide.
  *
  * - Opens on click, tap, Enter or Space; focus moves into the popover (a non-modal dialog named by
@@ -49,7 +49,7 @@ export function placement(wrap: HTMLElement | null): { left: number; width: numb
 const GUTTER = 8;
 const HANG = 12;
 
-export function HelpTip({ id, className = '' }: { id: string; className?: string }) {
+export function HelpTip({ id, className = '', context }: { id: string; className?: string; context?: string }) {
   const tip = useHelpTip(id);
   const { t } = useLanguage();
   const uid = useId();
@@ -158,7 +158,11 @@ export function HelpTip({ id, className = '' }: { id: string; className?: string
         role="button"
         tabIndex={0}
         className="aun-help-btn"
-        aria-label={t('adminHelp.buttonLabel', { label: plainText(tip.label) })}
+        aria-label={
+          context
+            ? t('adminHelp.buttonLabelFor', { label: plainText(tip.label), context })
+            : t('adminHelp.buttonLabel', { label: plainText(tip.label) })
+        }
         aria-expanded={mode !== 'closed'}
         aria-controls={popId}
         data-testid="help-tip-button"
@@ -185,8 +189,12 @@ export function HelpTip({ id, className = '' }: { id: string; className?: string
         aria-describedby={textId}
         tabIndex={-1}
         hidden={mode === 'closed'}
-        className="aun-help-pop aun-glass-panel"
-        style={place ? { left: place.left, right: 'auto', insetInlineStart: 'auto', inlineSize: place.width } : undefined}
+        className="aun-help-pop"
+        // Physical left/right only: an inset-inline-start here would map to `left` in LTR and, coming
+        // later, reset it to auto, so the box sat at its static spot past the edge and widened an
+        // English phone page by 187px (PR #1900 audit D1). The stylesheet's inset-inline-start is
+        // beaten by these inline values in both directions.
+        style={place ? { left: place.left, right: 'auto', inlineSize: place.width } : undefined}
         data-testid="help-tip-popover"
       >
         <p className="aun-help-title" id={titleId}>
@@ -228,6 +236,7 @@ export function SettingLabel({
   children,
   className = 'text-sm font-medium text-fg',
   as = 'label',
+  context,
 }: {
   htmlFor?: string;
   helpId: string;
@@ -235,6 +244,8 @@ export function SettingLabel({
   className?: string;
   /** 'span' for a label that wraps its own control elsewhere, 'legend' text inside a fieldset */
   as?: 'label' | 'span';
+  /** Names this "?" apart when several fields share one help entry (the four Qaf limits) */
+  context?: string;
 }) {
   const Tag = as;
   return (
@@ -242,7 +253,7 @@ export function SettingLabel({
       <Tag {...(as === 'label' ? { htmlFor } : {})} className={className}>
         {children}
       </Tag>
-      <HelpTip id={helpId} />
+      <HelpTip id={helpId} context={context} />
     </span>
   );
 }
