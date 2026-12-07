@@ -6,8 +6,8 @@
     "ar": "إعدادات المنصة"
   },
   "intro": {
-    "en": "Site-wide behavior for every user of the videos site and apps: what opening the notification menu does, how many download requests a viewer can make, and the Google connection creators use to move their channel from YouTube. Admins and super admins can change them; every change is in the audit log.",
-    "ar": "سلوك عامّ يشمل كل مستخدمي موقع المرئيات وتطبيقاته: ما يحدث عند فتح قائمة الإشعارات، وعدد طلبات التنزيل المسموح بها لكل مشاهد، واتصال Google الذي يستخدمه صنّاع المحتوى لنقل قنواتهم من يوتيوب. يغيّرها المشرفون والمشرفون العامّون، وكل تغيير يُسجَّل في سجل التدقيق."
+    "en": "Site-wide behavior for every user of the videos site and apps: what opening the notification menu does, how many download requests a viewer can make, the Google connection creators use to move their channel from YouTube, Qaf source search for creators, and the platform's Cloudflare credentials. Admins and super admins can change the notification, download and Google settings; Qaf search and the platform credentials are for super admins only. Every change is in the audit log.",
+    "ar": "سلوك عامّ يشمل كل مستخدمي موقع المرئيات وتطبيقاته: ما يحدث عند فتح قائمة الإشعارات، وعدد طلبات التنزيل المسموح بها لكل مشاهد، واتصال Google الذي يستخدمه صنّاع المحتوى لنقل قنواتهم من يوتيوب، والبحث في المصادر عبر قاف لصنّاع المحتوى، وبيانات اعتماد Cloudflare للمنصة. يغيّر المشرفون والمشرفون العامّون إعدادات الإشعارات والتنزيل وGoogle، أما البحث عبر قاف وبيانات اعتماد المنصة فللمشرفين العامّين وحدهم. وكل تغيير يُسجَّل في سجل التدقيق."
   },
   "settings": [
     {
@@ -341,8 +341,8 @@
         "ar": "يستبدل رمز Cloudflare API للمنصة يدويًا. يُخزَّن مشفّرًا ويُختبر أمام الصلاحيات المطلوبة ولا يُعرض مرة أخرى."
       },
       "tipCaution": {
-        "en": "A token missing required permissions interrupts media or token-rotation operations until fixed.",
-        "ar": "الرمز الذي تنقصه الصلاحيات المطلوبة يعطّل عمليات الوسائط أو تدوير الرموز حتى يُصلح."
+        "en": "For a Secrets Store token, Replace updates the entry shared by QA, stage and production. Missing permissions break media jobs.",
+        "ar": "مع مخزن الأسرار يحدّث الاستبدال الإدخال المشترك للاختبار والتجهيز والإنتاج. والصلاحيات الناقصة تعطّل عمليات الوسائط."
       },
       "what": {
         "en": "A write-only replacement value for a super-admin platform credential (such as Cloudflare media or token manager). Saving stores the token encrypted and runs permission checks immediately.",
@@ -360,6 +360,14 @@
         {
           "en": "Paste tokens directly from Cloudflare and never into chat or tickets. Prefer Rotate when a token manager is configured.",
           "ar": "ألصق الرموز مباشرة من Cloudflare ولا تضعها في المحادثات أو التذاكر، وفضّل التدوير التلقائي عند تهيئة مدير الرموز."
+        },
+        {
+          "en": "A token missing required permissions interrupts media or token-rotation operations until it is fixed.",
+          "ar": "الرمز الذي تنقصه الصلاحيات المطلوبة يعطّل عمليات الوسائط أو تدوير الرموز حتى يُصلح."
+        },
+        {
+          "en": "When the credential is managed through the Secrets Store, Replace writes the shared Secrets Store entry used by QA, stage and production: the new token takes effect in all three, not only here.",
+          "ar": "إذا كان الاعتماد يُدار عبر مخزن الأسرار، فإن الاستبدال يكتب إدخال مخزن الأسرار المشترك بين بيئات الاختبار والتجهيز والإنتاج، فيسري الرمز الجديد فيها جميعًا لا هنا وحدها."
         }
       ],
       "rules": [],

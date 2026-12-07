@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 type Box = { left: number; top: number; width: number; height: number };
 const rect = (b: Box) => ({ ...b, right: b.left + b.width, bottom: b.top + b.height });
 
-function stubPopup(box: Box, opts: { vw?: number; vh?: number; anchor?: Box; position?: string; visual?: { offsetTop: number; height: number }; bar?: Box } = {}) {
+function stubPopup(box: Box, opts: { vw?: number; vh?: number; anchor?: Box; position?: string; visual?: { offsetTop: number; height: number }; bar?: Box; bottomBar?: Box } = {}) {
   const style: Record<string, string> = {};
   const vw = opts.vw ?? 375;
   const vh = opts.vh ?? 667;
@@ -30,7 +30,12 @@ function stubPopup(box: Box, opts: { vw?: number; vh?: number; anchor?: Box; pos
     },
   };
   Object.assign(globalThis, {
-    document: { documentElement: { clientWidth: vw }, body: {} },
+    document: {
+      documentElement: { clientWidth: vw },
+      body: {},
+      querySelectorAll: (sel: string) =>
+        sel === '[data-aun-bottom-bar]' && opts.bottomBar ? [{ getClientRects: () => [opts.bottomBar], getBoundingClientRect: () => rect(opts.bottomBar!) }] : [],
+    },
     window: {
       innerHeight: vh,
       addEventListener: () => {},
@@ -95,6 +100,18 @@ test('an on-screen keyboard (smaller visual viewport) counts as the bottom', () 
   const { el, style } = stubPopup({ left: 10, top: 100, width: 290, height: 300 }, { position: 'fixed', visual: { offsetTop: 0, height: 300 } });
   fitToViewport(el);
   assert.equal(style['max-block-size'], '192px');
+});
+
+test('a fixed bottom tab bar counts as the bottom: a popup stays above it (PR #1900 audit)', () => {
+  // the admin's phone tab bar covers 611..667; the popup wants 300px from 400
+  const { el, style } = stubPopup({ left: 10, top: 400, width: 290, height: 300 }, { position: 'fixed', bottomBar: { left: 0, top: 611, width: 375, height: 56 } });
+  fitToViewport(el);
+  assert.equal(style['max-block-size'], `${611 - 8 - 400}px`);
+  // with more room above its "?", it opens upwards instead, clear of the bar
+  const up = stubPopup({ left: 10, top: 430, width: 290, height: 300 }, { anchor: { left: 10, top: 400, width: 22, height: 22 }, bottomBar: { left: 0, top: 611, width: 375, height: 56 } });
+  fitToViewport(up.el);
+  assert.equal(up.style['max-block-size'], undefined);
+  assert.equal(up.style.translate, `0px ${400 - 8 - 300 - 430}px`);
 });
 
 test('a phone sheet hangs 4px under its bar when a banner pushes the bar down (AUDIT-2, CMS #154)', () => {

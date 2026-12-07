@@ -7342,6 +7342,7 @@ const en = {
   },
   adminHelp: {
     buttonLabel: 'Help: {label}',
+    buttonLabelFor: 'Help: {label}, {context}',
     cautionLabel: 'Caution:',
     learnMore: 'Learn more in the admin guide',
     title: 'Admin guide',
