@@ -301,15 +301,15 @@ jobs:
           pnpm --filter @al-ummah/logger build
           pnpm --filter @al-ummah/theme-packages build
           pnpm --filter @al-ummah/api-client build
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: first-deploy-workers
           path: AlUmmahNow/dist/
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: first-deploy-web
           path: AlUmmahNow/apps/web/.open-next/
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: first-deploy-admin-web
           path: AlUmmahNow/apps/admin-web/.open-next/
