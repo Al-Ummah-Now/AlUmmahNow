@@ -118,6 +118,8 @@ describe('packageMaster', () => {
 		assert.ok(lines[i].includes('FRAME-RATE=30.000'));
 		assert.equal(lines[i + 1], 'a/v/720p/index.m3u8');
 	});
+	// A shared-audio rendition's master (publishedMaster) already counts the audio in every rung's
+	// BANDWIDTH; the package adds nothing on top
 	it('points a shared-audio rendition\'s package at its own video-only rungs, its BANDWIDTH as it is', () => {
 		const m = packageMaster({ variants: masterVariants(RENDITION_MASTER), tracks: TRACKS, shared: true });
 		const lines = m.split('\n');

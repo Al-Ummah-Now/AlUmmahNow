@@ -28,7 +28,7 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { openOriginalInput, originalBytes } from './original-input.mjs';
 import { colourOf, colourPlan, cubeText, hasHdrData, toSdrFilters } from './colour.mjs';
-import { AUDIO_RENDITION, bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, publishedMaster, segmentCount, stillsArgs, stillWithFallbacks } from './ladder.mjs';
+import { AUDIO_RENDITION, bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, publishedMaster, segmentCount, singleFileFits, stillsArgs, stillWithFallbacks } from './ladder.mjs';
 import { noVideoStreamError, SourceFacts, sourceChanged, streamFacts } from './source-facts.mjs';
 import { RungTracker, uploadByPlan, uploadPlan } from './rungs.mjs';
 import { ENVELOPE_RATE, MATCH_FRAME_SIZE, avcCodec, contentMatches, envelope, frameDistance, masterPlaylist, matchFilters, matchTimes, mediaPlaylist, offeredRungs, parseMediaPlaylist, stagedPathAllowed, verifyRenditions } from './prebuilt.mjs';
@@ -336,13 +336,17 @@ async function put(key, file, host = 'media.internal') {
 	return size;
 }
 
-/** GET one object of the ready rendition (rendition.internal, read only, this job's prefix) into a file. */
+/**
+ * GET one object of the ready rendition (rendition.internal, read only, this job's prefix) into a
+ * file, streamed to disk: a single-file rung of a long video is gigabytes, more than the container's memory.
+ */
 async function fetchRendition(rel, dest) {
 	await retrying(`get ${rel}`, async () => {
 		const res = await fetch(`http://rendition.internal/${rel}`);
 		if (res.status === 404) throw Object.assign(new Error(`rendition_missing ${rel}`), { fatal: true });
 		if (!res.ok) throw new Error(`get ${rel} HTTP ${res.status}`);
-		await writeFile(dest, Buffer.from(await res.arrayBuffer()));
+		if (!res.body) return writeFile(dest, Buffer.alloc(0));
+		await pipeline(Readable.fromWeb(res.body), createWriteStream(dest));
 	});
 }
 
@@ -650,7 +654,10 @@ async function runTranscode(job, openRemote) {
 		// One pass encodes every rung: all 'encoding' with the shared %
 		tracker.setAll('encoding', 0);
 		if (tracker.due(Date.now())) await progressEvent();
-		await run('ffmpeg', ffmpegArgs({ input: src, out, rungs, hasAudio: info.hasAudio, fps: info.fps, plan: info.plan, cube: info.cube }), (line) => {
+		// One file per rendition while each surely fits in one R2 PUT; a very long video gets segment files
+		const singleFile = singleFileFits(info.durationSeconds, rungs);
+		log('packaging', { singleFile, durationSeconds: info.durationSeconds });
+		await run('ffmpeg', ffmpegArgs({ input: src, out, rungs, hasAudio: info.hasAudio, singleFile, fps: info.fps, plan: info.plan, cube: info.cube }), (line) => {
 			const s = progressSeconds(line);
 			if (s === null || !(info.durationSeconds > 0)) return;
 			current.progress = Math.min(0.99, s / info.durationSeconds);
