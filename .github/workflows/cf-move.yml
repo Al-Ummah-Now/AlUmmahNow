@@ -128,7 +128,7 @@ jobs:
           token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
           path: AlUmmahNowUI
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Print plan
@@ -210,7 +210,7 @@ jobs:
           token: ${{ secrets.CF_MOVE_REPOS_READ_TOKEN || github.token }}
           path: AlUmmahNowUI
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Install Wrangler and rclone
