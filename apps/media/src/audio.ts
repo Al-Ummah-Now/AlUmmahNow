@@ -71,8 +71,9 @@ export function packageKeyAllowed(prefix: string, key: string): boolean {
 	const parts = rest.split('/');
 	if (parts[0] !== 'a') return false;
 	const file = parts[parts.length - 1]!;
-	// stream.mp4: a single-file (byte-range) rendition; init.mp4 + seg_*.m4s: the older layout
-	if (!/^(index\.m3u8|stream\.mp4|init\.mp4|seg_[0-9]{5}\.m4s)$/.test(file)) return false;
+	// stream.mp4: a single-file (byte-range) rendition. init.mp4 + seg_*.m4s: the older layout, and
+	// the segment-file layout of a long video, whose init FFmpeg names init_<variant>.mp4
+	if (!/^(index\.m3u8|stream\.mp4|init(_[0-9]{1,3})?\.mp4|seg_[0-9]{5}\.m4s)$/.test(file)) return false;
 	if (parts.length === 4) return parts[1] === 'v' && /^[0-9]{2,4}p$/.test(parts[2]!);
 	if (parts.length === 3) return isAudioTrackId(parts[1]);
 	return false;

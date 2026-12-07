@@ -35,15 +35,18 @@ function track(dir: string, store: Map<string, Buffer>) {
 	store.set(`audio/vid1/${TRACK}/track.m4a`, readFileSync(file));
 }
 
-/** A rendition as the transcoder writes it now: video-only single-file rungs and one shared audio rendition. */
-function sharedFixtures(dir: string): Map<string, Buffer> {
+/**
+ * A rendition as the transcoder writes it now: video-only rungs and one shared audio rendition, each
+ * one byte-range file, or (`singleFile: false`, a long video) init_<n>.mp4 + segment files.
+ */
+function sharedFixtures(dir: string, singleFile = true): Map<string, Buffer> {
 	const store = new Map<string, Buffer>();
 	const src = join(dir, 'src.mp4');
 	ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=24', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '8', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', src]);
 	const out = join(dir, 'rendition');
 	const rungs = ladderFor({ width: 1280, height: 720 });
 	for (const n of [...rungs.map((r) => r.name), 'audio']) mkdirSync(join(out, n), { recursive: true });
-	execFileSync('ffmpeg', ffmpegArgs({ input: src, out, rungs, hasAudio: true, preset: 'ultrafast' }).filter((a, i, all) => a !== '-progress' && all[i - 1] !== '-progress' && a !== '-stats_period' && all[i - 1] !== '-stats_period'));
+	execFileSync('ffmpeg', ffmpegArgs({ input: src, out, rungs, hasAudio: true, singleFile, preset: 'ultrafast' }).filter((a, i, all) => a !== '-progress' && all[i - 1] !== '-progress' && a !== '-stats_period' && all[i - 1] !== '-stats_period'));
 	store.set(`${PREFIX}/master.m3u8`, Buffer.from(publishedMaster(readFileSync(join(out, 'master.m3u8'), 'utf8'), { hasAudio: true })));
 	for (const n of [...rungs.map((r) => r.name), 'audio']) for (const f of readdirSync(join(out, n))) store.set(`${PREFIX}/${n}/${f}`, readFileSync(join(out, n, f)));
 	track(dir, store);
@@ -195,30 +198,35 @@ it('builds the audio package of an older muxed rendition through the container s
 	assert.equal(store.get(`${PREFIX}/a/v/360p/index.m3u8`), written, 'the finished video folder was rebuilt instead of reused');
 });
 
-it('packages a shared-audio rendition without splitting: the rungs are the video, the shared audio is the original', { timeout: 120_000 }, async (t) => {
-	if (!haveFfmpeg(t)) return;
-	const dir = mkdtempSync(join(tmpdir(), 'media-audio-pkg-shared-'));
-	t.after(() => rmSync(dir, { recursive: true, force: true }));
-	const store = sharedFixtures(dir);
-	const { build, refused } = await packager(t, dir, store);
-	const first = await build(1);
-	assert.equal(first.status, 200, `${JSON.stringify(first.body)}, refused by pkg.internal: ${refused.join('; ') || 'none'}`);
-	assert.deepEqual(refused, []);
-	assert.deepEqual(first.body, { master: 'master_a1.m3u8', trackIds: ['orig', TRACK] });
-	assert.ok(![...store.keys()].some((k) => k.startsWith(`${PREFIX}/a/v/`)), 'video-only rungs were copied again');
-	// The original audio is the shared rendition, byte for byte
-	assert.deepEqual(store.get(`${PREFIX}/a/orig/stream.mp4`), store.get(`${PREFIX}/audio/stream.mp4`));
-	assert.deepEqual(store.get(`${PREFIX}/a/orig/index.m3u8`), store.get(`${PREFIX}/audio/index.m3u8`));
-	const master = store.get(`${PREFIX}/master_a1.m3u8`)!.toString();
-	assert.match(master, /URI="a\/orig\/index\.m3u8"/);
-	assert.match(master, /\n360p\/index\.m3u8\n/);
-	assert.match(master, /\n720p\/index\.m3u8\n/);
-	assert.doesNotMatch(master, /a\/v\//);
-	// The rendition's own BANDWIDTH already counts its audio: nothing is added on top
-	const rungBw = (text: string, rung: string) => Number(new RegExp(`BANDWIDTH=(\\d+)[^\\n]*\\n${rung}/index`).exec(text)?.[1]);
-	assert.equal(rungBw(master, '720p'), rungBw(store.get(`${PREFIX}/master.m3u8`)!.toString(), '720p'));
-	// A rebuild reuses a/orig
-	const second = await build(2);
-	assert.equal(second.status, 200, JSON.stringify(second.body));
-	assert.deepEqual(refused, []);
-});
+for (const singleFile of [true, false]) {
+	const layout = singleFile ? 'single files' : 'segment files (a long video)';
+	it(`packages a shared-audio rendition in ${layout} without splitting: the rungs are the video, the shared audio is the original`, { timeout: 120_000 }, async (t) => {
+		if (!haveFfmpeg(t)) return;
+		const dir = mkdtempSync(join(tmpdir(), 'media-audio-pkg-shared-'));
+		t.after(() => rmSync(dir, { recursive: true, force: true }));
+		const store = sharedFixtures(dir, singleFile);
+		const audioFiles = [...store.keys()].filter((k) => k.startsWith(`${PREFIX}/audio/`)).map((k) => k.slice(`${PREFIX}/audio/`.length)).sort();
+		if (singleFile) assert.deepEqual(audioFiles, ['index.m3u8', 'stream.mp4']);
+		else assert.ok(audioFiles.includes('init_0.mp4') && audioFiles.includes('seg_00000.m4s') && !audioFiles.includes('stream.mp4'), audioFiles.join(','));
+		const { build, refused } = await packager(t, dir, store);
+		const first = await build(1);
+		assert.equal(first.status, 200, `${JSON.stringify(first.body)}, refused by pkg.internal: ${refused.join('; ') || 'none'}`);
+		assert.deepEqual(refused, []);
+		assert.deepEqual(first.body, { master: 'master_a1.m3u8', trackIds: ['orig', TRACK] });
+		assert.ok(![...store.keys()].some((k) => k.startsWith(`${PREFIX}/a/v/`)), 'video-only rungs were copied again');
+		// The original audio is the shared rendition, every file byte for byte
+		for (const f of audioFiles) assert.deepEqual(store.get(`${PREFIX}/a/orig/${f}`), store.get(`${PREFIX}/audio/${f}`), f);
+		const master = store.get(`${PREFIX}/master_a1.m3u8`)!.toString();
+		assert.match(master, /URI="a\/orig\/index\.m3u8"/);
+		assert.match(master, /\n360p\/index\.m3u8\n/);
+		assert.match(master, /\n720p\/index\.m3u8\n/);
+		assert.doesNotMatch(master, /a\/v\//);
+		// The rendition's own BANDWIDTH already counts its audio: nothing is added on top
+		const rungBw = (text: string, rung: string) => Number(new RegExp(`BANDWIDTH=(\\d+)[^\\n]*\\n${rung}/index`).exec(text)?.[1]);
+		assert.equal(rungBw(master, '720p'), rungBw(store.get(`${PREFIX}/master.m3u8`)!.toString(), '720p'));
+		// A rebuild reuses a/orig
+		const second = await build(2);
+		assert.equal(second.status, 200, JSON.stringify(second.body));
+		assert.deepEqual(refused, []);
+	});
+}
