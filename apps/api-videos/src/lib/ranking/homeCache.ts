@@ -51,8 +51,16 @@ const OVERFETCH_ITEMS = 8;
 export const VIDEO_TTL = 30;
 export const HOME_TTL = 60;
 export const HOME_SNAPSHOT_KEY = 'discovery/home/v1/snapshot.json';
-export const HOME_SNAPSHOT_TTL_MS = 5 * 60 * 1000;
-export const HOME_SNAPSHOT_MAX_AGE_MS = 45 * 60 * 1000;
+/**
+ * A snapshot older than this is served and rebuilt in the background. The hourly discovery.rank
+ * run rewrites it anyway, and the rails it reads change only then, so a rebuild mostly refreshes
+ * card details. Every rebuild reads each listed video from R2: at 5 minutes, idle production read
+ * the videos bucket ~8,500 times an hour. Visibility never waits for it: every served entry is
+ * re-checked against the per-video record (revalidateSnapshotForRequest).
+ */
+export const HOME_SNAPSHOT_TTL_MS = 30 * 60 * 1000;
+/** Past this a snapshot is not served from L2 while D1 is healthy (a missed hourly run plus margin). */
+export const HOME_SNAPSHOT_MAX_AGE_MS = 90 * 60 * 1000;
 export const HOME_MEMORY_TTL_MS = 60 * 1000;
 export const D1_FAILURE_BACKOFF_MS = 60 * 1000;
 export const D1_FAILURE_BACKOFF_SECONDS = Math.ceil(D1_FAILURE_BACKOFF_MS / 1000);

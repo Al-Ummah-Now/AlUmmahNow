@@ -109,6 +109,25 @@ describe('discovery ranking job', () => {
 		assert.ok(rails(search).length > 0);
 	});
 
+	it('an idle library rewrites no rail on the next hourly runs (freshness ages by the day, not the hour)', async () => {
+		// Production on 2026-12-07: a bulk import about a day old, mixed completeness, no viewers.
+		// Freshness against the exact hour reordered 53 of 66 rails every run (~15k D1 writes an hour).
+		const { env } = await library(60, (i) => ({
+			dateCreated: new Date(NOW - DAY - i * 17 * 60_000).toISOString(),
+			publishedAt: new Date(NOW - (30 + i * 11) * DAY).toISOString(),
+			description: i % 2 ? `About ${i}` : '',
+			hasCaptions: i % 3 === 0,
+			titleLocalized: i % 4 === 0 ? { en: `Video ${i}` } : { en: `Video ${i}`, ar: `مرئي ${i}` },
+		}));
+		const first = await runDiscoveryRank(env, NOW);
+		assert.ok(first.written > 0);
+		for (const hours of [1, 2, 3]) {
+			const next = await runDiscoveryRank(env, NOW + hours * 60 * 60 * 1000);
+			assert.equal(next.written, 0, `${next.written} of ${next.rails} rails rewritten ${hours}h later`);
+			assert.equal(next.removed, 0);
+		}
+	});
+
 	it('test and E2E accounts never reach a rail', async () => {
 		const { search, env } = await library(24);
 		assert.equal(isTestOwnerEmail('e2e+123-1-alice@e2e.alummahnow.net'), true);
@@ -642,7 +661,7 @@ describe('home rails', () => {
 		const firstRail = initial.data.rails[0];
 		const hiddenId = firstRail.data[0].id as string;
 
-		// Make the snapshot stale (> 5 min) so SWR tries D1 and hits overload backoff,
+		// Make the snapshot stale (> HOME_SNAPSHOT_TTL_MS) so SWR tries D1 and hits overload backoff,
 		// AND make hiddenId private, AND clear per-colo / 30s video cache (<= 90s expiry)
 		const snap = JSON.parse(env.global_settings.store.get(HOME_SNAPSHOT_KEY)!);
 		snap.generatedAt = Date.now() - HOME_SNAPSHOT_TTL_MS - 10_000;
