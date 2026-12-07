@@ -30,6 +30,28 @@ export const GOP_SECONDS = 2;
  * EXT-X-BYTERANGE (`-hls_flags single_file`). Two objects per rendition instead of one per segment.
  */
 export const STREAM_FILE = 'stream.mp4';
+/**
+ * A single-file rendition goes to R2 in one PUT, and one PUT holds at most 5 GiB. Single files are
+ * used only while the largest one is surely below this; a longer video gets a file per segment.
+ */
+export const SINGLE_FILE_MAX_BYTES = 4 * 1024 ** 3;
+/** fMP4 boxes (moof, trun, sidx) on top of the coded bits, generously. */
+const MUX_OVERHEAD = 1.05;
+
+/**
+ * Whether every rendition of this ladder fits in one file of at most SINGLE_FILE_MAX_BYTES. The bound
+ * is the top rung's VBV limit: no stretch of a CRF encode capped at maxrate with bufsize = 2 × maxrate
+ * carries more than maxrate × t + bufsize bits. An unknown duration never takes the risk.
+ * @param {number} durationSeconds
+ * @param {{ maxrate: number }[]} rungs
+ */
+export function singleFileFits(durationSeconds, rungs) {
+	if (!(durationSeconds > 0) || !rungs.length) return false;
+	const top = Math.max(...rungs.map((r) => r.maxrate), SHARED_AUDIO_BITRATE);
+	const bound = ((top * durationSeconds + top * 2) / 8) * MUX_OVERHEAD;
+	return bound <= SINGLE_FILE_MAX_BYTES;
+}
+
 /** The audio rendition every rung shares (EXT-X-MEDIA TYPE=AUDIO): `<out>/audio/index.m3u8`. */
 export const AUDIO_RENDITION = 'audio';
 export const AUDIO_GROUP = 'aud';
@@ -73,11 +95,14 @@ export function ladderFor(src) {
  *   <out>/<rung>/index.m3u8 + stream.mp4     video only, byte ranges into one file
  *   <out>/audio/index.m3u8 + stream.mp4      the audio, encoded once (when the source has sound)
  *   <out>/master.m3u8                        FFmpeg's; replaced by publishedMaster() before upload
+ * Without `singleFile` (a video too long for one file per rendition, singleFileFits) each rendition
+ * is init.mp4 + seg_00001.m4s … instead; the rungs are video only and share the audio all the same.
  * Every rung is SDR BT.709 and tagged so (colour.mjs); `plan` says what the source needs for that, `cube`
  * is the tone-mapping table of an HDR one.
- * @param {{ input: string, out: string, rungs: ReturnType<typeof ladderFor>, hasAudio: boolean, fps?: number, preset?: string, plan?: SdrPlan, cube?: string }} o
+ * @param {{ input: string, out: string, rungs: ReturnType<typeof ladderFor>, hasAudio: boolean, singleFile?: boolean, fps?: number, preset?: string, plan?: SdrPlan, cube?: string }} o
  */
 export function ffmpegArgs(o) {
+	const single = o.singleFile !== false;
 	const n = o.rungs.length;
 	const top = o.rungs[n - 1];
 	const sdr = o.plan ? toSdrFilters(o.plan, { cube: o.cube, size: { width: top.width, height: top.height } }) : '';
@@ -104,8 +129,9 @@ export function ffmpegArgs(o) {
 		'-hls_time', String(SEGMENT_SECONDS),
 		'-hls_playlist_type', 'vod',
 		'-hls_segment_type', 'fmp4',
-		'-hls_flags', 'single_file+independent_segments',
-		'-hls_segment_filename', `${o.out}/%v/${STREAM_FILE}`,
+		...(single
+			? ['-hls_flags', 'single_file+independent_segments', '-hls_segment_filename', `${o.out}/%v/${STREAM_FILE}`]
+			: ['-hls_fmp4_init_filename', 'init.mp4', '-hls_flags', 'independent_segments', '-hls_segment_filename', `${o.out}/%v/seg_%05d.m4s`]),
 		'-master_pl_name', 'master.m3u8',
 		'-var_stream_map', streams.join(' '),
 		'-progress', 'pipe:1',
@@ -166,13 +192,16 @@ export function hasSharedAudio(text) {
  * The master we publish over FFmpeg's: the rungs lowest first, each pointing at the shared audio
  * group when there is sound. FFmpeg's own also lists the audio rendition as a variant of its own,
  * which a player could switch down to and lose the picture; that variant is left out here.
- * BANDWIDTH stays FFmpeg's (it already counts the group's audio).
+ * FFmpeg's BANDWIDTH of a video-only rung leaves the group's audio out (measured, FFmpeg 8.1), and
+ * HLS wants the peak of everything a variant plays: the audio rendition's own measured BANDWIDTH
+ * (SHARED_AUDIO_BITRATE when FFmpeg wrote none) is added to every rung.
  * @param {string} text FFmpeg's master.m3u8
  * @param {{ hasAudio: boolean }} o
  */
 export function publishedMaster(text, o) {
 	const variants = masterVariants(text);
 	if (!variants.length) throw new Error('ffmpeg wrote no rung variants');
+	const audio = o.hasAudio ? audioVariant(text) : { peak: 0, average: 0 };
 	const lines = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-INDEPENDENT-SEGMENTS'];
 	if (o.hasAudio) {
 		lines.push(`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="${AUDIO_GROUP}",NAME="Original",DEFAULT=YES,AUTOSELECT=YES,CHANNELS="2",URI="${AUDIO_RENDITION}/index.m3u8"`);
@@ -183,8 +212,8 @@ export function publishedMaster(text, o) {
 	};
 	for (const v of [...variants].sort((a, b) => short(a) - short(b))) {
 		const a = v.attrs;
-		const parts = [`BANDWIDTH=${Number(a.BANDWIDTH) || 0}`];
-		if (a['AVERAGE-BANDWIDTH']) parts.push(`AVERAGE-BANDWIDTH=${Number(a['AVERAGE-BANDWIDTH']) || 0}`);
+		const parts = [`BANDWIDTH=${(Number(a.BANDWIDTH) || 0) + audio.peak}`];
+		if (a['AVERAGE-BANDWIDTH']) parts.push(`AVERAGE-BANDWIDTH=${(Number(a['AVERAGE-BANDWIDTH']) || 0) + audio.average}`);
 		if (a.RESOLUTION) parts.push(`RESOLUTION=${a.RESOLUTION}`);
 		if (a['FRAME-RATE']) parts.push(`FRAME-RATE=${a['FRAME-RATE']}`);
 		const video = String(a.CODECS || '').split(',').map((c) => c.trim()).filter((c) => c && !/^mp4a\./.test(c));
@@ -194,6 +223,20 @@ export function publishedMaster(text, o) {
 		lines.push(`#EXT-X-STREAM-INF:${parts.join(',')}`, `${v.rung}/index.m3u8`);
 	}
 	return `${lines.join('\n')}\n`;
+}
+
+/** The shared audio's bitrate as FFmpeg measured it (its audio-only variant), else the encode's target. */
+function audioVariant(text) {
+	const lines = String(text).split(/\r?\n/).map((l) => l.trim());
+	for (let i = 0; i < lines.length; i++) {
+		if (!lines[i].startsWith('#EXT-X-STREAM-INF:')) continue;
+		const uri = lines.slice(i + 1).find((l) => l && !l.startsWith('#'));
+		if (uri !== `${AUDIO_RENDITION}/index.m3u8`) continue;
+		const a = parseAttributes(lines[i].slice('#EXT-X-STREAM-INF:'.length));
+		const peak = Number(a.BANDWIDTH) || SHARED_AUDIO_BITRATE;
+		return { peak, average: Number(a['AVERAGE-BANDWIDTH']) || peak };
+	}
+	return { peak: SHARED_AUDIO_BITRATE, average: SHARED_AUDIO_BITRATE };
 }
 
 /** The number of segments a media playlist lists (byte-range or file per segment). */

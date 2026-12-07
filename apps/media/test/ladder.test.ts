@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, isNoFrameFailure, playlistFiles, posterTime, progressSeconds, publishedMaster, RUNGS, segmentCount, stillWithFallbacks, stillsArgs } from '../container/ladder.mjs';
+import { bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, isNoFrameFailure, playlistFiles, posterTime, progressSeconds, publishedMaster, RUNGS, segmentCount, SINGLE_FILE_MAX_BYTES, singleFileFits, stillWithFallbacks, stillsArgs } from '../container/ladder.mjs';
 
 describe('ladderFor', () => {
 	it('gives a 1080p landscape source all three rungs at 16:9', () => {
@@ -68,6 +68,13 @@ describe('ffmpegArgs', () => {
 		assert.equal(args[args.indexOf('-var_stream_map') + 1], 'v:0,name:360p v:1,name:720p');
 		assert.equal(args[args.indexOf('-r:v:0') + 1], '30');
 	});
+	it('falls back to init + segment files when asked (a video too long for one file per rendition)', () => {
+		const args: string[] = ffmpegArgs({ input: '/w/src', out: '/w/out', rungs, hasAudio: true, singleFile: false });
+		assert.equal(args[args.indexOf('-hls_flags') + 1], 'independent_segments');
+		assert.equal(args[args.indexOf('-hls_fmp4_init_filename') + 1], 'init.mp4');
+		assert.equal(args[args.indexOf('-hls_segment_filename') + 1], '/w/out/%v/seg_%05d.m4s');
+		assert.equal(args[args.indexOf('-var_stream_map') + 1], 'a:0,agroup:aud,name:audio v:0,agroup:aud,name:360p v:1,agroup:aud,name:720p', 'the audio is still shared');
+	});
 	it('forces a keyframe every 2 s so 6 s segments cut cleanly', () => {
 		const args: string[] = ffmpegArgs({ input: 'i', out: 'o', rungs, hasAudio: true });
 		assert.equal(args[args.indexOf('-force_key_frames') + 1], 'expr:gte(t,n_forced*2)');
@@ -94,6 +101,35 @@ describe('stills and progress', () => {
 	it('computes bandwidth', () => {
 		assert.equal(bandwidthOf(1_000_000, 8), 1_000_000);
 		assert.equal(bandwidthOf(5, 0), 0);
+	});
+});
+
+describe('singleFileFits (one R2 PUT holds at most 5 GiB)', () => {
+	const full = ladderFor({ width: 1920, height: 1080 });
+	it('keeps every rendition of a lecture in one file well below the limit', () => {
+		assert.equal(singleFileFits(3600, full), true);
+		assert.equal(singleFileFits(6000, full), true);
+		assert.ok(SINGLE_FILE_MAX_BYTES < 5 * 1024 ** 3);
+	});
+	it('falls back for a video whose top rung could reach the limit, and for an unknown length', () => {
+		// 1080p at 5 Mbit/s: (5e6 × (d + 2) / 8) × 1.05 > 4 GiB past about 1 h 49 min
+		assert.equal(singleFileFits(6600, full), false);
+		assert.equal(singleFileFits(6 * 3600, full), false);
+		assert.equal(singleFileFits(0, full), false);
+		assert.equal(singleFileFits(Number.NaN, full), false);
+		assert.equal(singleFileFits(3600, []), false);
+	});
+	it('lets a smaller ladder stay single-file for longer', () => {
+		const small = ladderFor({ width: 640, height: 360 });
+		assert.equal(singleFileFits(6 * 3600, small), true);
+		assert.equal(singleFileFits(3 * 3600, ladderFor({ width: 1280, height: 720 })), true);
+		assert.equal(singleFileFits(4 * 3600, ladderFor({ width: 1280, height: 720 })), false);
+	});
+	it('bounds the bytes by the VBV limit with room to spare', () => {
+		for (const d of [60, 3600, 6500]) {
+			const bound = ((5_000_000 * (d + 2)) / 8) * 1.05;
+			assert.equal(singleFileFits(d, full), bound <= SINGLE_FILE_MAX_BYTES, `${d} s`);
+		}
 	});
 });
 
@@ -138,7 +174,7 @@ audio/index.m3u8
 `;
 
 describe('published master (shared audio)', () => {
-	it('lists the rungs lowest first with the shared audio group, and never the audio-only variant', () => {
+	it('lists the rungs lowest first with the shared audio group and its bitrate, and never the audio-only variant', () => {
 		const text = publishedMaster(FFMPEG_MASTER, { hasAudio: true });
 		assert.equal(
 			text,
@@ -147,19 +183,25 @@ describe('published master (shared audio)', () => {
 				'#EXT-X-VERSION:7',
 				'#EXT-X-INDEPENDENT-SEGMENTS',
 				'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Original",DEFAULT=YES,AUTOSELECT=YES,CHANNELS="2",URI="audio/index.m3u8"',
-				'#EXT-X-STREAM-INF:BANDWIDTH=406579,AVERAGE-BANDWIDTH=378617,RESOLUTION=640x360,CODECS="avc1.64001e,mp4a.40.2",AUDIO="aud"',
+				// FFmpeg's video-only BANDWIDTH plus the audio rendition's (113297 peak, 97322 average)
+				'#EXT-X-STREAM-INF:BANDWIDTH=519876,AVERAGE-BANDWIDTH=475939,RESOLUTION=640x360,CODECS="avc1.64001e,mp4a.40.2",AUDIO="aud"',
 				'360p/index.m3u8',
-				'#EXT-X-STREAM-INF:BANDWIDTH=2810091,AVERAGE-BANDWIDTH=2684809,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2",AUDIO="aud"',
+				'#EXT-X-STREAM-INF:BANDWIDTH=2923388,AVERAGE-BANDWIDTH=2782131,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2",AUDIO="aud"',
 				'720p/index.m3u8',
 				'',
 			].join('\n'),
 		);
 		assert.equal(hasSharedAudio(text), true);
 	});
+	it('adds the target audio bitrate when FFmpeg listed no audio variant', () => {
+		const noAudioVariant = FFMPEG_MASTER.replace(/#EXT-X-STREAM-INF:[^\n]*\naudio\/index\.m3u8\n/, '');
+		assert.match(publishedMaster(noAudioVariant, { hasAudio: true }), /BANDWIDTH=534579,AVERAGE-BANDWIDTH=506617,RESOLUTION=640x360/);
+	});
 	it('writes a silent source\'s master without audio', () => {
 		const silent = '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=640x360,CODECS="avc1.64001e"\n360p/index.m3u8\n';
 		const text = publishedMaster(silent, { hasAudio: false });
 		assert.ok(!text.includes('EXT-X-MEDIA') && !text.includes('mp4a') && !text.includes('AUDIO='));
+		assert.match(text, /BANDWIDTH=300000,/, 'nothing added without sound');
 		assert.equal(hasSharedAudio(text), false);
 	});
 	it('tells an older muxed master from a shared-audio one', () => {
@@ -338,6 +380,40 @@ describe('the encode with real ffmpeg: single-file rungs and one shared audio re
 			assert.deepEqual(streams(join(out, MP4_FILE)).sort(), ['audio', 'video']);
 			const duration = Number(String(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', join(out, MP4_FILE)]).stdout));
 			assert.ok(Math.abs(duration - 14) < 0.5, `MP4 lasts ${duration} s`);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('the encode with real ffmpeg: the segment-file fallback of a long video', () => {
+	const haveFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
+	it('writes init + segments per rendition, still shares the audio, and remuxes an MP4 with sound', { skip: !haveFfmpeg && 'ffmpeg is not installed' }, () => {
+		const dir = mkdtempSync(join(tmpdir(), 'ladder-segments-'));
+		try {
+			const src = join(dir, 'src.mp4');
+			const made = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '14', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', src]);
+			assert.equal(made.status, 0, String(made.stderr));
+			const out = join(dir, 'out');
+			const rungs = ladderFor({ width: 640, height: 360 });
+			for (const n of ['360p', 'audio']) mkdirSync(join(out, n), { recursive: true });
+			const args: string[] = ffmpegArgs({ input: src, out, rungs, hasAudio: true, singleFile: false, preset: 'ultrafast' });
+			const enc = spawnSync('ffmpeg', args.filter((a, i) => !['-progress', '-stats_period'].includes(a) && !['-progress', '-stats_period'].includes(args[i - 1]!)));
+			assert.equal(enc.status, 0, String(enc.stderr).slice(-800));
+			writeFileSync(join(out, 'master.m3u8'), publishedMaster(readFileSync(join(out, 'master.m3u8'), 'utf8'), { hasAudio: true }));
+			// FFmpeg names each variant's init init_<n>.mp4 beside the playlist that points at it
+			for (const n of ['360p', 'audio']) {
+				const files = readdirSync(join(out, n)).sort();
+				assert.equal(files.filter((f) => /^init(_\d+)?\.mp4$/.test(f)).length, 1, `${n}: ${files}`);
+				assert.equal(files.filter((f) => /^seg_\d{5}\.m4s$/.test(f)).length, 3, `${n}: ${files}`);
+				assert.ok(!files.includes('stream.mp4'), n);
+				assert.deepEqual(playlistFiles(readFileSync(join(out, n, 'index.m3u8'), 'utf8'))!.sort(), files.filter((f) => f !== 'index.m3u8'));
+			}
+			assert.ok(hasSharedAudio(readFileSync(join(out, 'master.m3u8'), 'utf8')));
+			const mp4 = spawnSync('ffmpeg', mp4Args({ out, rung: '360p', audio: 'audio' }));
+			assert.equal(mp4.status, 0, String(mp4.stderr).slice(-800));
+			const streams = JSON.parse(String(spawnSync('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', join(out, MP4_FILE)]).stdout)).streams.map((x: { codec_type: string }) => x.codec_type);
+			assert.deepEqual(streams.sort(), ['audio', 'video']);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
