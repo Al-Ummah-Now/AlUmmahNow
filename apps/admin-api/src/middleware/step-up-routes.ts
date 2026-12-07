@@ -5,12 +5,11 @@
  * check runs before the handler.
  *
  * Not here because admin-api has no such action: granting or removing staff
- * roles (done in the auth admin; invites can only add "Scholar"), revealing a
- * minor item and approving an escalated item (AUN-VIDEO-REVIEW, not built yet:
- * add them here when they are).
+ * roles (done in the auth admin; invites can only add "Scholar").
  */
 import type { Context, Hono } from 'hono';
 import { stepUp } from './passkeys';
+import { approveNeedsStepUp, revealNeedsStepUp } from '../routers/review.router';
 import { featureProposalNeedsStepUp, requestNeedsStepUp, tierProposalNeedsStepUp } from '../routers/workflows.router';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -35,6 +34,10 @@ export const STEP_UP_ROUTES: readonly { method: Method; path: string; what: stri
   { method: 'POST', path: '/api/content/profile-emails/jobs', what: 'Check or repair profile emails' },
   { method: 'POST', path: '/api/content/users/:id/delete-data', what: "Delete a user's data" },
   { method: 'POST', path: '/api/moderation/reports/:reportId/action', what: "Report outcome \"banned\" (bans the owner)", when: reportActionBans },
+  // Video review (AUN-VIDEO-REVIEW, docs/specs/VIDEO-REVIEW.md): revealing an item with a minor flagged,
+  // approving an escalated item (minors, extremism)
+  { method: 'POST', path: '/api/review/:id/reveal', what: 'Reveal a review item with a minor flagged', when: revealNeedsStepUp },
+  { method: 'POST', path: '/api/review/:id/decision', what: 'Approve an escalated review item', when: approveNeedsStepUp },
   // Permanent deletes ("Delete permanently now")
   { method: 'POST', path: '/api/content/deletions/:kind/:id/purge', what: 'Delete permanently: videos content' },
   { method: 'POST', path: '/api/trash/:kind/:id/purge', what: 'Delete permanently: contact messages, themes, creator tiers' },

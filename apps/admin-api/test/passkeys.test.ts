@@ -12,6 +12,9 @@ import {
 } from '@al-ummah/shared-types';
 import { passkeyMiddleware, stepUp, setupUrlFor } from '../src/middleware/passkeys';
 import { registerStepUpRoutes, STEP_UP_ROUTES } from '../src/middleware/step-up-routes';
+import reviewRouter from '../src/routers/review.router';
+import { sqliteD1 } from './d1-sqlite';
+import { MemoryR2 } from './r2-fake';
 
 const NOW = 1_800_000_000;
 const staff = { roles: ['Admin'] };
@@ -182,6 +185,8 @@ describe('step-up routes', () => {
       'POST /api/trash/:kind/:id/purge',
       'POST /api/status/incidents/:id/purge',
       'POST /api/invites/:id/purge',
+      'POST /api/review/:id/reveal',
+      'POST /api/review/:id/decision',
     ]) assert.ok(paths.includes(p), p);
   });
 
@@ -190,6 +195,116 @@ describe('step-up routes', () => {
     app.use('*', async (c, next) => { c.set('auth' as never, { roles: ['Admin'], payload: {} } as never); await next(); });
     app.post('/x', stepUp(), (c) => c.text('ran'));
     assert.equal((await app.request('/x', { method: 'POST' })).status, 401);
+  });
+});
+
+/**
+ * The review router behind the passkey middleware and the step-up routes, on the real reports schema
+ * (node:sqlite) with a fake api-videos: r_minor has a minor_present finding, r_esc is escalated,
+ * r_plain neither.
+ */
+function reviewApp() {
+  const db = sqliteD1();
+  const stamp = new Date().toISOString();
+  const insert = (id: string, escalate = 0) =>
+    db.prepare("INSERT INTO content_reviews (id, subject_type, subject_id, channel_id, owner_id, status, mode, timing, created_at, updated_at, sla_due_at, nsfw, escalate) VALUES (?, 'video', 'v1', 'ch1', 'u1', 'in_review', 'enforce', 'pre', ?, ?, ?, 1, ?)").bind(id, stamp, stamp, stamp, escalate).run();
+  insert('r_plain');
+  insert('r_minor');
+  insert('r_esc', 1);
+  db.prepare("INSERT INTO content_review_findings (id, review_id, source, category, score, model, created_at) VALUES ('f1', 'r_minor', 'frame', 'minor_present', 0.9, 'm', ?)").bind(stamp).run();
+  db.prepare("INSERT INTO content_review_findings (id, review_id, source, category, score, model, created_at) VALUES ('f2', 'r_plain', 'frame', 'sexual', 0.9, 'm', ?)").bind(stamp).run();
+  const videos = new MemoryR2();
+  videos.set('v1', { id: 'v1', title: 'Talk', userId: 'u1', channelId: 'ch1', review: { status: 'in_review' } });
+  const reviewEnv = {
+    ...env,
+    REPORTS_DB: db,
+    global_settings: new MemoryR2(),
+    videos,
+    VIDEOS: { fetch: async () => new Response('{"success":true}') },
+    INTERNAL_API_KEY: 'k',
+  };
+  const app = makeApp();
+  app.route('/api/review', reviewRouter as never);
+  const call = async (path: string, body: unknown, opts: { fresh?: boolean; roles?: string; raw?: string; headers?: Record<string, string> } = {}) => {
+    const res = await app.request(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-roles': opts.roles ?? 'senior_reviewer', 'x-auth-time': String(now() - (opts.fresh ? 60 : 3600)), ...opts.headers },
+      body: opts.raw ?? JSON.stringify(body),
+    }, reviewEnv);
+    return { status: res.status, body: (await res.json().catch(() => null)) as Record<string, any> | null };
+  };
+  return { db, call };
+}
+
+describe('step-up on the video review (AUN-VIDEO-REVIEW)', () => {
+  it('revealing an item with a minor flagged needs a fresh sign-in', async () => {
+    const t = reviewApp();
+    const stale = await t.call('/api/review/r_minor/reveal', { target: 'player' });
+    assert.equal(stale.status, 401);
+    assert.equal(stale.body?.error, 'step_up_required');
+    const fresh = await t.call('/api/review/r_minor/reveal', { target: 'player' }, { fresh: true });
+    assert.equal(fresh.status, 200);
+    assert.equal(fresh.body?.result.recorded, true);
+  });
+
+  it('a fresh password sign-in in the grace period gets passkey_required on a minor reveal', async () => {
+    const t = reviewApp();
+    const res = await t.call('/api/review/r_minor/reveal', { target: 'player' }, { fresh: true, headers: { 'x-amr': 'pwd', 'x-deadline': String(now() + 3600) } });
+    assert.equal(res.status, 403);
+    assert.equal(res.body?.error, 'passkey_required');
+    assert.equal(res.body?.reason, 'step_up');
+  });
+
+  it('revealing an item without a minor flagged is not stepped up', async () => {
+    const t = reviewApp();
+    assert.equal((await t.call('/api/review/r_plain/reveal', { target: 'player' })).status, 200);
+    assert.equal((await t.call('/api/review/r_esc/reveal', { target: 'player' })).status, 200);
+  });
+
+  it('a reveal the caller may not make answers as the handler does, not with a step-up', async () => {
+    const t = reviewApp();
+    // Missing review: 404, not a step-up that would tell it apart from a minor item
+    assert.equal((await t.call('/api/review/nope/reveal', { target: 'player' })).status, 404);
+    // A content reviewer on an escalated item: the handler's 403 senior_only
+    const plain = await t.call('/api/review/r_esc/reveal', { target: 'player' }, { roles: 'content_reviewer' });
+    assert.equal(plain.status, 403);
+    assert.equal(plain.body?.code, 'senior_only');
+    // A body that is not JSON does not break the check
+    assert.equal((await t.call('/api/review/r_minor/reveal', null, { raw: '{oops' })).status, 401);
+    assert.equal((await t.call('/api/review/r_plain/reveal', null, { raw: '{oops' })).status, 200);
+  });
+
+  it('approving an escalated item needs a fresh sign-in', async () => {
+    const t = reviewApp();
+    const stale = await t.call('/api/review/r_esc/decision', { decision: 'approve' });
+    assert.equal(stale.status, 401);
+    assert.equal(stale.body?.error, 'step_up_required');
+    const fresh = await t.call('/api/review/r_esc/decision', { decision: 'approve' }, { fresh: true });
+    assert.equal(fresh.status, 200);
+    assert.equal(fresh.body?.result.review.status, 'approved');
+  });
+
+  it('approving a non-escalated item, and reject, escalate and undo, are not stepped up', async () => {
+    const t = reviewApp();
+    assert.equal((await t.call('/api/review/r_plain/decision', { decision: 'approve' })).status, 200);
+    assert.equal((await t.call('/api/review/r_minor/decision', { decision: 'approve' })).status, 200);
+    const escalate = await t.call('/api/review/r_esc/decision', { decision: 'escalate' });
+    assert.equal(escalate.status, 200);
+    const undo = await t.call('/api/review/r_esc/decision', { decision: 'undo' });
+    assert.equal(undo.status, 409);
+    assert.equal(undo.body?.code, 'nothing_to_undo');
+    const reject = await t.call('/api/review/r_esc/decision', { decision: 'reject', reasonCode: 'sexual' });
+    assert.ok(reject.status !== 401 && reject.status !== 403, `reject answered ${reject.status}`);
+    // Not JSON: the handler's 400, no step-up
+    assert.equal((await t.call('/api/review/r_esc/decision', null, { raw: 'nope' })).status, 400);
+  });
+
+  it('an approve the caller may not make answers as the handler does, not with a step-up', async () => {
+    const t = reviewApp();
+    assert.equal((await t.call('/api/review/nope/decision', { decision: 'approve' })).status, 404);
+    const plain = await t.call('/api/review/r_esc/decision', { decision: 'approve' }, { roles: 'content_reviewer' });
+    assert.equal(plain.status, 403);
+    assert.equal(plain.body?.code, 'senior_only');
   });
 });
 

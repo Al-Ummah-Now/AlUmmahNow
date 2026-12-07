@@ -79,11 +79,24 @@ export function ReviewWorkspace({ detail, media }: Props) {
     return () => window.removeEventListener('keydown', onKey);
   }, [timed, seek]);
 
-  const reveal = async (key: string, target: string) => {
-    setRevealed((s) => new Set(s).add(key));
+  /**
+   * Reveal after admin-api answers: a review with a minor flagged needs a fresh sign-in (step-up),
+   * which toResult sends the browser through; a refusal (401/403) leaves the item blurred. Other
+   * failures still reveal (logged: the audit row was not written).
+   */
+  const revealAfterAudit = async (target: string, show: () => void) => {
     const r = await revealReviewItem(review.id, target);
-    if (!r.ok) logger.warn('[review] Reveal not audited', { reviewId: review.id, status: r.status });
+    if (!r.ok) {
+      logger.warn('[review] Reveal not audited', { reviewId: review.id, status: r.status });
+      if (r.status === 401 || r.status === 403) {
+        setMessage({ kind: 'error', text: r.error || t('review.failed') });
+        return;
+      }
+    }
+    show();
   };
+
+  const reveal = (key: string, target: string) => revealAfterAudit(target, () => setRevealed((s) => new Set(s).add(key)));
 
   const decide = async (decision: 'approve' | 'reject' | 'escalate' | 'undo') => {
     setBusy(true);
@@ -151,7 +164,7 @@ export function ReviewWorkspace({ detail, media }: Props) {
           ) : (
             <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded bg-surface-2" data-testid="review-player-blurred">
               <p className="text-fg-muted">{t('review.blurred')}</p>
-              <button type="button" className={secondaryButtonClass} onClick={() => { setPlayerShown(true); void revealReviewItem(review.id, 'player'); }}>{t('review.reveal')}</button>
+              <button type="button" className={secondaryButtonClass} onClick={() => { void revealAfterAudit('player', () => setPlayerShown(true)); }}>{t('review.reveal')}</button>
             </div>
           )}
           {timed.length > 0 && (
