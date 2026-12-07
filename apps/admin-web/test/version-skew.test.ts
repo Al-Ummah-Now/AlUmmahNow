@@ -54,7 +54,11 @@ describe('admin version-skew recovery', () => {
     assert.match(read('src/app/layout.tsx'), /\(await headers\(\)\)\.has\(STATIC_FILE_HEADER\) \? defaultSiteTheme : getSiteTheme\(\)/);
   });
 
-  it('worker.ts is identical to the web one', () => {
+  it('worker.ts and malformed-request.ts are identical to the web copies', () => {
     assert.equal(readFileSync(join(__dirname, '../worker.ts'), 'utf8'), readFileSync(join(__dirname, '../../web/worker.ts'), 'utf8'));
+    assert.equal(
+      readFileSync(join(__dirname, '../src/lib/http/malformed-request.ts'), 'utf8'),
+      readFileSync(join(__dirname, '../../web/src/lib/http/malformed-request.ts'), 'utf8'),
+    );
   });
 });
