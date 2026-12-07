@@ -46,6 +46,11 @@ export interface EncodeLadder {
 	 * the server, which refuses HDR rungs anyway.
 	 */
 	colour: { output: 'bt709'; range: 'tv'; version: number; cubes: { hlg: string; pq: string } };
+	/**
+	 * How a pre-encoded rung is packaged for upload: init and segment files, audio muxed into every
+	 * rung (what the media container accepts and checks). The server's own encode writes a single
+	 * byte-range file per rung and one shared audio rendition instead; players take either.
+	 */
 	hls: {
 		segmentType: 'fmp4';
 		playlistType: 'vod';
@@ -59,10 +64,9 @@ export interface EncodeLadder {
 }
 
 export const ENCODE_LADDER: EncodeLadder = {
-	version: 2,
+	version: 3,
 	rungs: [
 		{ name: '360p', short: 360, maxrate: 800_000, audio: 96_000 },
-		{ name: '480p', short: 480, maxrate: 1_400_000, audio: 128_000 },
 		{ name: '720p', short: 720, maxrate: 2_800_000, audio: 128_000 },
 		{ name: '1080p', short: 1080, maxrate: 5_000_000, audio: 128_000 },
 	],

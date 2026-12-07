@@ -16,7 +16,7 @@ import { handleSourceRequest } from './source-handler';
 import { THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, thumbnailChoicesBackfillRev, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
 import type { TranscodeStartFailure, TranscoderJobView } from '@al-ummah/shared-types';
 import { bucketFor, errorText, log, type Env } from './env';
-import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState } from './jobs';
+import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject } from './jobs';
 import { reportAudioPackage, reportAudioProbe, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
 import { answerUpload } from './uploads';
 import { packageKeyAllowed, serveAudioUpload } from './audio';
@@ -122,14 +122,15 @@ export class Transcoder extends Container<Env> {
 			if (!ctx.params.prefix || !key.startsWith(ctx.params.prefix) || key.includes('..')) return new Response('key outside the job', { status: 403 });
 			return answerUpload(env.MEDIA_PRIVATE, key, req);
 		},
-		/** GET http://rendition.internal/<rel> → an object of this job's ready rendition (remux-only jobs; read only) */
+		/**
+		 * GET http://rendition.internal/<rel> → an object of this job's ready rendition (remux-only jobs; read only).
+		 * A Range header reads only that part (a segment of a single-file rendition) and answers 206.
+		 */
 		async rendition(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {
 			if (req.method !== 'GET') return new Response('method', { status: 405 });
 			const key = `${ctx.params.prefix}/${decodeURIComponent(new URL(req.url).pathname.slice(1))}`;
 			if (!keyAllowed(ctx.params.prefix, key)) return new Response('key outside the job', { status: 403 });
-			const obj = await bucketFor(env, key).get(key);
-			if (!obj) return new Response('missing', { status: 404 });
-			return new Response(obj.body, { headers: { 'content-length': String(obj.size) } });
+			return renditionObject(bucketFor(env, key), key, req.headers.get('range'));
 		},
 		/** GET http://staging.internal/<rung>/<file> → the creator's pre-encoded rendition files (D11; read only, this job's staging prefix) */
 		async staging(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string; rungs: string }>): Promise<Response> {

@@ -349,6 +349,31 @@ export function keyAllowed(prefix: string, key: string): boolean {
 	return /^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)?$/.test(rest) && !rest.split('/').some((p) => p === '.' || p === '..');
 }
 
+/**
+ * One rendition object, whole or (a single `bytes=` range) in part: 206 with Content-Range. A range
+ * R2 cannot read (past the end) is 416.
+ */
+export async function renditionObject(bucket: R2Bucket, key: string, range: string | null): Promise<Response> {
+	if (!range) {
+		const obj = await bucket.get(key);
+		if (!obj) return new Response('missing', { status: 404 });
+		return new Response(obj.body, { headers: { 'content-length': String(obj.size) } });
+	}
+	const m = /^bytes=(\d+)-(\d+)$/.exec(range.trim());
+	if (!m || Number(m[2]) < Number(m[1])) return new Response('range', { status: 416 });
+	const offset = Number(m[1]);
+	const head = await bucket.head(key);
+	if (!head) return new Response('missing', { status: 404 });
+	if (offset >= head.size) return new Response('range', { status: 416, headers: { 'content-range': `bytes */${head.size}` } });
+	const length = Math.min(Number(m[2]), head.size - 1) - offset + 1;
+	const obj = await bucket.get(key, { range: { offset, length } });
+	if (!obj) return new Response('missing', { status: 404 });
+	return new Response(obj.body, {
+		status: 206,
+		headers: { 'content-length': String(length), 'content-range': `bytes ${offset}-${offset + length - 1}/${head.size}` },
+	});
+}
+
 /** Progress reports to api-videos: at most one per this interval, except when a rung changes state. */
 export const PROGRESS_REPORT_MS = 10_000;
 

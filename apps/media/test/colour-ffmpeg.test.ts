@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { colourOf, colourPlan, cubeText, hasHdrData, toneMap, toSdrFilters } from '../container/colour.mjs';
-import { ffmpegArgs, ladderFor, mp4Args, stillsArgs } from '../container/ladder.mjs';
+import { ffmpegArgs, ladderFor, mp4Args, mp4Rung, stillsArgs } from '../container/ladder.mjs';
 import { FRAME_DIFF_MEDIAN_MAX, MATCH_FRAME_SIZE, frameDistance, matchFilters } from '../container/prebuilt.mjs';
 import { framesArgs } from '../container/review.mjs';
 
@@ -159,7 +159,7 @@ describe('the colours viewers get (real ffmpeg)', { skip: !have && 'ffmpeg is no
 			const rungs = ladderFor({ width: W, height: H });
 			for (const r of rungs) mkdirSync(join(out, r.name), { recursive: true });
 			run(FFMPEG, ffmpegArgs({ input: src, out, rungs, hasAudio: false, fps: 25, plan, cube }));
-			run(FFMPEG, mp4Args({ out, rung: '480p' }));
+			run(FFMPEG, mp4Args({ out, rung: mp4Rung(rungs)!.name }));
 			const files = [...rungs.map((r) => join(out, r.name, 'index.m3u8')), join(out, 'video.mp4')];
 			for (const f of files) {
 				const j = probe(f, ['-show_frames', '-read_intervals', '%+#1']);
@@ -253,10 +253,10 @@ describe('the colours viewers get (real ffmpeg)', { skip: !have && 'ffmpeg is no
 		const graph = (args: string[]) => args[args.indexOf('-filter_complex') + 1]!;
 		const now = graph(ffmpegArgs({ input: src, out: dir, rungs, hasAudio: false, fps: 25, plan }));
 		// What the server encoded before it tagged anything
-		const before = `[0:v]split=3[v0][v1][v2];${rungs.map((r, i) => `[v${i}]scale=w=${r.width}:h=${r.height}:flags=bicubic,format=yuv420p[v${i}o]`).join(';')}`;
+		const before = `[0:v]split=${rungs.length}${rungs.map((_, i) => `[v${i}]`).join('')};${rungs.map((r, i) => `[v${i}]scale=w=${r.width}:h=${r.height}:flags=bicubic,format=yuv420p[v${i}o]`).join(';')}`;
 		const md5 = (g: string) => String(run(FFMPEG, ['-v', 'error', '-i', src, '-filter_complex', g, ...rungs.flatMap((_, i) => ['-map', `[v${i}o]`]), '-f', 'framemd5', '-']));
 		const sums = (text: string) => text.split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split(',').at(-1)!.trim());
-		assert.equal(sums(md5(now)).length, 75);
+		assert.equal(sums(md5(now)).length, 25 * rungs.length);
 		assert.deepEqual(sums(md5(now)), sums(md5(before)));
 	});
 });

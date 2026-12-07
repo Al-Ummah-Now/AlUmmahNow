@@ -9,6 +9,7 @@ import { ENCODE_LADDER } from '@al-ummah/shared-types';
 import { createHash } from 'node:crypto';
 import { colourPlan, cubeText } from '../container/colour.mjs';
 import { RUNGS, SEGMENT_SECONDS, GOP_SECONDS, ffmpegArgs, ladderFor } from '../container/ladder.mjs';
+import { parseMediaPlaylist } from '../container/prebuilt.mjs';
 
 describe('ENCODE_LADDER matches the container', () => {
 	it('has the same rungs, segment and GOP lengths', () => {
@@ -34,10 +35,19 @@ describe('ENCODE_LADDER matches the container', () => {
 		const h = ENCODE_LADDER.hls;
 		assert.match(args, new RegExp(`-hls_segment_type ${h.segmentType}`));
 		assert.match(args, new RegExp(`-hls_playlist_type ${h.playlistType}`));
-		assert.match(args, new RegExp(`-hls_fmp4_init_filename ${h.init}`));
 		assert.match(args, new RegExp(`-master_pl_name ${h.master}`));
-		assert.ok(args.includes(`%v/${h.segment}`));
 		assert.ok(args.includes(`%v/${h.rungPlaylist}`));
+	});
+
+	it('packages a pre-encoded rung the way the container accepts it (init + segment files)', () => {
+		// The server's own encode writes one byte-range file per rung; an upload keeps the
+		// file-per-segment layout ENCODE_LADDER.hls describes, which prebuilt.mjs checks
+		const h = ENCODE_LADDER.hls;
+		const seg = (n: number) => h.segment.replace('%05d', String(n).padStart(5, '0'));
+		const playlist = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-TARGETDURATION:6', '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-INDEPENDENT-SEGMENTS', `#EXT-X-MAP:URI="${h.init}"`, '#EXTINF:6.0,', seg(1), '#EXTINF:2.0,', seg(2), '#EXT-X-ENDLIST'].join('\n');
+		const parsed = parseMediaPlaylist(playlist);
+		assert.ok(parsed.ok, JSON.stringify(parsed));
+		assert.equal(parsed.ok && parsed.init, h.init);
 	});
 
 	it('tags every rung as ENCODE_LADDER.colour says, and tone maps through its tables', () => {

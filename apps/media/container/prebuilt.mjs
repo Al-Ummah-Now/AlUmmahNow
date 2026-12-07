@@ -8,7 +8,7 @@
 // Pure (unit-tested in apps/media/test/prebuilt.test.ts); server.mjs does the I/O and ffprobe.
 
 import { isHdrColour, WIDE } from './colour.mjs';
-import { GOP_SECONDS, SEGMENT_SECONDS, playlistFiles } from './ladder.mjs';
+import { GOP_SECONDS, LEGACY_RUNGS, SEGMENT_SECONDS, playlistFiles } from './ladder.mjs';
 
 /** A segment may run this much past SEGMENT_SECONDS (keyframes land on GOP boundaries). */
 export const SEGMENT_SLACK_SECONDS = 1;
@@ -24,24 +24,33 @@ const ALLOWED_TAGS = new Set(['#EXTM3U', '#EXT-X-VERSION', '#EXT-X-TARGETDURATIO
 /**
  * Parse a media playlist we can accept: VOD, fMP4 with one EXT-X-MAP, EXTINF per segment, and no
  * tag outside ALLOWED_TAGS. The upload is only read: what gets published is mediaPlaylist(), written here.
+ * `byteRange` also reads our own single-file renditions (EXT-X-BYTERANGE into one stream.mp4); a
+ * creator's upload is never read with it.
  * @param {string} text
- * @returns {{ ok: true, init: string, segments: { file: string, seconds: number }[], targetDuration: number } | { ok: false, reason: string }}
+ * @param {{ byteRange?: boolean }} [opts]
+ * @returns {{ ok: true, init: string, initRange?: ByteRange, segments: { file: string, seconds: number, range?: ByteRange }[], targetDuration: number } | { ok: false, reason: string }}
  */
-export function parseMediaPlaylist(text) {
+export function parseMediaPlaylist(text, { byteRange = false } = {}) {
 	const files = playlistFiles(text);
 	if (!files) return { ok: false, reason: 'playlist_names' };
 	const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 	if (lines[0] !== '#EXTM3U') return { ok: false, reason: 'playlist_header' };
-	if (lines.some((l) => l.startsWith('#') && !ALLOWED_TAGS.has(l.split(':')[0]))) return { ok: false, reason: 'playlist_features' };
+	const allowed = (tag) => ALLOWED_TAGS.has(tag) || (byteRange && tag === '#EXT-X-BYTERANGE');
+	if (lines.some((l) => l.startsWith('#') && !allowed(l.split(':')[0]))) return { ok: false, reason: 'playlist_features' };
 	if (lines.filter((l) => l === '#EXT-X-ENDLIST').length !== 1 || lines.at(-1) !== '#EXT-X-ENDLIST') return { ok: false, reason: 'playlist_not_vod' };
 	const type = lines.find((l) => l.startsWith('#EXT-X-PLAYLIST-TYPE:'));
 	if (type && type !== '#EXT-X-PLAYLIST-TYPE:VOD') return { ok: false, reason: 'playlist_not_vod' };
 	const maps = lines.filter((l) => l.startsWith('#EXT-X-MAP:'));
 	if (maps.length !== 1) return { ok: false, reason: 'playlist_init' };
-	const init = /^#EXT-X-MAP:URI="([^"]+)"$/.exec(maps[0])?.[1];
+	const map = (byteRange ? /^#EXT-X-MAP:URI="([^"]+)"(?:,BYTERANGE="(\d+)@(\d+)")?$/ : /^#EXT-X-MAP:URI="([^"]+)"$/).exec(maps[0]);
+	const init = map?.[1];
+	const initRange = map?.[2] ? { offset: Number(map[3]), length: Number(map[2]) } : undefined;
 	const target = Number(/^#EXT-X-TARGETDURATION:(\d+)$/.exec(lines.find((l) => l.startsWith('#EXT-X-TARGETDURATION:')) || '')?.[1]);
 	const segments = [];
 	let pending = null;
+	let range = null;
+	/** Where an EXT-X-BYTERANGE without @offset starts: right after the previous range of that file */
+	const ends = new Map();
 	for (const l of lines) {
 		if (l.startsWith('#EXTINF:')) {
 			const inf = /^#EXTINF:([0-9]+(?:\.[0-9]+)?),?$/.exec(l);
@@ -49,16 +58,35 @@ export function parseMediaPlaylist(text) {
 			pending = Number(inf[1]);
 			continue;
 		}
+		if (l.startsWith('#EXT-X-BYTERANGE:')) {
+			const m = /^#EXT-X-BYTERANGE:(\d+)(?:@(\d+))?$/.exec(l);
+			if (!m || range !== null) return { ok: false, reason: 'playlist_byterange' };
+			range = { length: Number(m[1]), offset: m[2] === undefined ? null : Number(m[2]) };
+			continue;
+		}
 		if (l.startsWith('#')) continue;
 		if (pending === null || !Number.isFinite(pending) || pending <= 0) return { ok: false, reason: 'playlist_extinf' };
-		segments.push({ file: l, seconds: pending });
+		if (range) {
+			const offset = range.offset ?? ends.get(l);
+			if (offset === undefined || !(range.length > 0)) return { ok: false, reason: 'playlist_byterange' };
+			segments.push({ file: l, seconds: pending, range: { offset, length: range.length } });
+			ends.set(l, offset + range.length);
+		} else {
+			segments.push({ file: l, seconds: pending });
+		}
 		pending = null;
+		range = null;
 	}
-	if (pending !== null) return { ok: false, reason: 'playlist_extinf' };
+	if (pending !== null || range !== null) return { ok: false, reason: 'playlist_extinf' };
 	if (!init || segments.length === 0) return { ok: false, reason: 'playlist_empty' };
-	if (new Set(segments.map((s) => s.file)).size !== segments.length || segments.some((s) => s.file === init)) return { ok: false, reason: 'playlist_duplicates' };
-	return { ok: true, init, segments, targetDuration: Number.isFinite(target) ? target : 0 };
+	const key = (file, r) => (r ? `${file}@${r.offset}` : file);
+	const keys = segments.map((x) => key(x.file, x.range));
+	if (new Set(keys).size !== segments.length || keys.includes(key(init, initRange))) return { ok: false, reason: 'playlist_duplicates' };
+	if (segments.some((x) => !x.range && x.file === init)) return { ok: false, reason: 'playlist_duplicates' };
+	return { ok: true, init, ...(initRange ? { initRange } : {}), segments, targetDuration: Number.isFinite(target) ? target : 0 };
 }
+
+/** @typedef {{ offset: number, length: number }} ByteRange */
 
 /**
  * The media playlist we publish for a verified rung, written from the parsed upload (the uploaded
@@ -227,6 +255,19 @@ export function renditionColour(c, plan) {
 	if (!c || !c.matrix) return c?.full || (c?.primaries && WIDE.includes(c.primaries)) || !untouched ? 'colour' : null;
 	if (c.matrix !== 'bt709' || c.full || (c.primaries && WIDE.includes(c.primaries))) return 'colour';
 	return null;
+}
+
+/**
+ * The uploaded rungs to check, or null when one is not on this ladder. An encoder on an older ladder
+ * also sends 480p (LEGACY_RUNGS): that rung is left out and the others are still checked and used.
+ * @param {unknown} uploaded the rung names the upload declared
+ * @param {string[]} names this source's ladder
+ * @returns {string[] | null}
+ */
+export function offeredRungs(uploaded, names) {
+	if (!Array.isArray(uploaded)) return null;
+	const offered = uploaded.filter((n) => names.includes(n) || !LEGACY_RUNGS.includes(n));
+	return offered.some((n) => !names.includes(n)) ? null : offered;
 }
 
 /**

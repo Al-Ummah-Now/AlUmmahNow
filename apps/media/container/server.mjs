@@ -28,10 +28,10 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { openOriginalInput, originalBytes } from './original-input.mjs';
 import { colourOf, colourPlan, cubeText, hasHdrData, toSdrFilters } from './colour.mjs';
-import { bandwidthOf, displaySize, ffmpegArgs, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, stillsArgs, stillWithFallbacks } from './ladder.mjs';
+import { AUDIO_RENDITION, bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, publishedMaster, segmentCount, stillsArgs, stillWithFallbacks } from './ladder.mjs';
 import { noVideoStreamError, SourceFacts, sourceChanged, streamFacts } from './source-facts.mjs';
 import { RungTracker, uploadByPlan, uploadPlan } from './rungs.mjs';
-import { ENVELOPE_RATE, MATCH_FRAME_SIZE, avcCodec, contentMatches, envelope, frameDistance, masterPlaylist, matchFilters, matchTimes, mediaPlaylist, parseMediaPlaylist, stagedPathAllowed, verifyRenditions } from './prebuilt.mjs';
+import { ENVELOPE_RATE, MATCH_FRAME_SIZE, avcCodec, contentMatches, envelope, frameDistance, masterPlaylist, matchFilters, matchTimes, mediaPlaylist, offeredRungs, parseMediaPlaylist, stagedPathAllowed, verifyRenditions } from './prebuilt.mjs';
 import { audioFailure, audioStreams, folderUploadOrder, masterVariants, normaliseArgs, packageMaster, splitRungArgs, TRACK_FILE, trackHlsArgs } from './audio.mjs';
 import { writeThumbnailChoices } from './thumbnail-choices.mjs';
 import { audioArgs, captionAudioManifestFor, frameInterval, frameTimes, framesArgs, manifestFor, reviewVariant, thinFrames } from './review.mjs';
@@ -480,9 +480,11 @@ async function usePrebuilt(job, src, info, rungs, out) {
 		await rm(join(out, 'master.m3u8'), { force: true }).catch(() => undefined);
 	};
 	try {
-		if (!Array.isArray(job.prebuilt.rungs) || job.prebuilt.rungs.some((n) => !names.includes(n))) return { used: false, reason: 'rungs_mismatch' };
+		// An encoder on an older ladder also sends 480p: left in staging, the other rungs still count
+		const offered = offeredRungs(job.prebuilt.rungs, names);
+		if (!offered) return { used: false, reason: 'rungs_mismatch' };
 		const checks = [];
-		for (const name of job.prebuilt.rungs) {
+		for (const name of offered) {
 			const dir = join(out, name);
 			await mkdir(dir, { recursive: true });
 			if (!(await fetchStaged(`${name}/index.m3u8`, join(dir, 'index.m3u8')))) {
@@ -543,25 +545,34 @@ async function usePrebuilt(job, src, info, rungs, out) {
 	}
 }
 
+/** One rendition folder of the ready rendition (its playlist and every file it names) into `dir`. */
+async function fetchFolder(folder, dir) {
+	await mkdir(dir, { recursive: true });
+	await fetchRendition(`${folder}/index.m3u8`, join(dir, 'index.m3u8'));
+	const files = playlistFiles(await readFile(join(dir, 'index.m3u8'), 'utf8'));
+	if (!files) throw Object.assign(new Error('bad_playlist'), { fatal: true });
+	for (let i = 0; i < files.length; i += UPLOAD_CONCURRENCY) {
+		await Promise.all(files.slice(i, i + UPLOAD_CONCURRENCY).map((f) => fetchRendition(`${folder}/${f}`, join(dir, f))));
+	}
+}
+
 /**
  * Remux-only job (the public MP4 backfill, #1182): the progressive MP4 of a rendition that is
- * already ready, from its own rung's init and segments in R2. Same rung choice and same stream
- * copy as a transcode (ladder.mjs), so no encode. Returns the result's `mp4`.
+ * already ready, from its own rung's files in R2 (and the shared audio rendition's, when the rungs
+ * are video only). Same rung choice and same stream copy as a transcode (ladder.mjs), so no
+ * encode. Returns the result's `mp4`.
  */
 async function runRemux(job) {
 	const out = join(WORK, 'remux');
 	await rm(WORK, { recursive: true, force: true });
 	const rung = mp4Rung(job.rungs);
 	if (!rung) throw Object.assign(new Error('no_rung'), { fatal: true });
-	const dir = join(out, rung.name);
-	await mkdir(dir, { recursive: true });
-	await fetchRendition(`${rung.name}/index.m3u8`, join(dir, 'index.m3u8'));
-	const files = playlistFiles(await readFile(join(dir, 'index.m3u8'), 'utf8'));
-	if (!files) throw Object.assign(new Error('bad_playlist'), { fatal: true });
-	for (let i = 0; i < files.length; i += UPLOAD_CONCURRENCY) {
-		await Promise.all(files.slice(i, i + UPLOAD_CONCURRENCY).map((f) => fetchRendition(`${rung.name}/${f}`, join(dir, f))));
-	}
-	await run('ffmpeg', mp4Args({ out, rung: rung.name }));
+	await mkdir(out, { recursive: true });
+	await fetchRendition('master.m3u8', join(out, 'master.m3u8'));
+	// A rendition with video-only rungs gets its sound from the shared audio rendition
+	const shared = hasSharedAudio(await readFile(join(out, 'master.m3u8'), 'utf8'));
+	for (const folder of shared ? [rung.name, AUDIO_RENDITION] : [rung.name]) await fetchFolder(folder, join(out, folder));
+	await run('ffmpeg', mp4Args({ out, rung: rung.name, ...(shared ? { audio: AUDIO_RENDITION } : {}) }));
 	const bytes = await put(`${job.prefix}/${MP4_FILE}`, join(out, MP4_FILE), 'mp4.internal');
 	await rm(WORK, { recursive: true, force: true });
 	return { file: MP4_FILE, rung: rung.name, width: rung.width, height: rung.height, bytes };
@@ -635,6 +646,7 @@ async function runTranscode(job, openRemote) {
 		current.status = 'transcoding';
 		setStage('encode', rungs.map((r) => r.name).join(','));
 		for (const r of rungs) await mkdir(join(out, r.name), { recursive: true });
+		if (info.hasAudio) await mkdir(join(out, AUDIO_RENDITION), { recursive: true });
 		// One pass encodes every rung: all 'encoding' with the shared %
 		tracker.setAll('encoding', 0);
 		if (tracker.due(Date.now())) await progressEvent();
@@ -645,7 +657,13 @@ async function runTranscode(job, openRemote) {
 			tracker.setAll('encoding', current.progress);
 			if (tracker.due(Date.now())) progressEvent();
 		});
+		// Our own master over FFmpeg's: rungs only, each with the shared audio group
+		const master = join(out, 'master.m3u8');
+		await writeFile(master, publishedMaster(await readFile(master, 'utf8'), { hasAudio: info.hasAudio }));
 	}
+	// The server's own encode has video-only rungs and one shared audio rendition; a creator's
+	// pre-encoded rungs carry their audio inside
+	const sharedAudio = !prebuilt?.used && info.hasAudio;
 	// Stills and review come from what viewers will get: the creator's top rung when it is used
 	const published = prebuilt?.used ? prebuilt.top : src;
 	// The creator's rung is SDR already; the source needs its plan
@@ -671,13 +689,13 @@ async function runTranscode(job, openRemote) {
 	} catch (error) {
 		log('preview skipped', { error: String(error.message) }); // optional: never fails the job
 	}
-	// One progressive MP4 (D-SEO-11): a remux of the 480p rung, never a second encode. Optional: a
-	// failure leaves the video without it and never fails the job
+	// One progressive MP4 (D-SEO-11): a remux of one rung (mp4Rung) with its sound, never a second
+	// encode. Optional: a failure leaves the video without it and never fails the job
 	let mp4;
 	const mp4From = mp4Rung(rungs);
 	if (mp4From) {
 		try {
-			await run('ffmpeg', mp4Args({ out, rung: mp4From.name }));
+			await run('ffmpeg', mp4Args({ out, rung: mp4From.name, ...(sharedAudio ? { audio: AUDIO_RENDITION } : {}) }));
 			mp4 = { file: MP4_FILE, rung: mp4From.name, width: mp4From.width, height: mp4From.height, bytes: (await stat(join(out, MP4_FILE))).size };
 		} catch (error) {
 			log('mp4 skipped', { error: String(error.message) });
@@ -711,7 +729,8 @@ async function runTranscode(job, openRemote) {
 		const rf = files.filter((f) => relative(out, f).startsWith(`${r.name}/`));
 		let rb = 0;
 		for (const f of rf) rb += (await stat(f)).size;
-		rungStats.push({ ...r, bytes: rb, segments: rf.filter((f) => f.endsWith('.m4s')).length, bandwidth: bandwidthOf(rb, info.durationSeconds) });
+		const segments = segmentCount(await readFile(join(out, r.name, 'index.m3u8'), 'utf8').catch(() => ''));
+		rungStats.push({ ...r, bytes: rb, segments, bandwidth: bandwidthOf(rb, info.durationSeconds) });
 	}
 	const tUpload = Date.now();
 	const result = {
@@ -805,7 +824,9 @@ async function hasAudioStream(file) {
 /**
  * The demuxed package (MA2/MA3) of the ready rendition at job.prefix: each rung split into a
  * video-only copy (once; reused by later builds), the original audio from the top rung, each
- * extra track from its track.m4a, then master_a<version>.m3u8 last. Stream copy only.
+ * extra track from its track.m4a, then master_a<version>.m3u8 last. Stream copy only. A rendition
+ * whose rungs are video only already (shared audio) is not split: its audio rendition is copied
+ * to a/orig and the package master points at the rungs themselves.
  * Returns { master, trackIds } (the original is left out when the video has no sound).
  */
 async function runAudioPackage(job) {
@@ -813,13 +834,24 @@ async function runAudioPackage(job) {
 	await rm(dir, { recursive: true, force: true });
 	await mkdir(dir, { recursive: true });
 	await fetchRendition('master.m3u8', join(dir, 'master.m3u8'));
-	const variants = masterVariants(await readFile(join(dir, 'master.m3u8'), 'utf8'));
+	const masterText = await readFile(join(dir, 'master.m3u8'), 'utf8');
+	const variants = masterVariants(masterText);
 	if (!variants.length) throw Object.assign(new Error('bad_master'), { fatal: true });
+	const shared = hasSharedAudio(masterText);
 	const top = variants.reduce((a, b) => ((Number(b.attrs.BANDWIDTH) || 0) > (Number(a.attrs.BANDWIDTH) || 0) ? b : a));
 	let origReady = await pkgHas(job.prefix, 'a/orig/index.m3u8');
 	let origSilent = false;
-	// The top rung first: it also gives the original audio
-	for (const v of [top, ...variants.filter((x) => x !== top)]) {
+	if (shared && !origReady) {
+		// Video-only rungs and a shared audio rendition: nothing to split. The original audio is that
+		// rendition, copied as is to a/orig (where every package keeps it and listen mode finds it)
+		const audioDir = join(dir, 'in', AUDIO_RENDITION);
+		await fetchFolder(AUDIO_RENDITION, audioDir);
+		await putFolder(audioDir, `${job.prefix}/a/orig`);
+		await rm(audioDir, { recursive: true, force: true });
+		origReady = true;
+	}
+	// Older renditions carry the audio in every rung: the top rung first, it also gives the original audio
+	for (const v of shared ? [] : [top, ...variants.filter((x) => x !== top)]) {
 		const wantAudio = v === top && !origReady;
 		if (!wantAudio && (await pkgHas(job.prefix, `a/v/${v.rung}/index.m3u8`))) continue;
 		const rungDir = join(dir, 'in', v.rung);
@@ -865,7 +897,7 @@ async function runAudioPackage(job) {
 	const tracks = job.tracks.filter((t) => t.id !== 'orig' || (origReady && !origSilent));
 	if (!tracks.length) throw Object.assign(new Error('no_tracks'), { fatal: true });
 	const master = `master_a${job.version}.m3u8`;
-	await writeFile(join(dir, master), packageMaster({ variants, tracks }));
+	await writeFile(join(dir, master), packageMaster({ variants, tracks, ...(shared ? { shared: true } : {}) }));
 	await put(`${job.prefix}/${master}`, join(dir, master), 'pkg.internal');
 	return { master, trackIds: tracks.map((t) => t.id) };
 }
