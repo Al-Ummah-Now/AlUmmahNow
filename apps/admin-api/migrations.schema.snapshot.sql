@@ -55,6 +55,7 @@
 --   apps/admin-api/migrations/0061_seed_posts_scheduled.sql
 --   apps/admin-api/migrations/0062_error_actions_version.sql
 --   apps/admin-api/migrations/0063_admin_notifications.sql
+--   apps/admin-api/migrations/0064_erasure_and_release_indexes.sql
 
 CREATE TABLE admin_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL, origin TEXT);
 CREATE TABLE admin_notification_email (user_id TEXT NOT NULL, category TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), PRIMARY KEY (user_id, category));
@@ -169,6 +170,7 @@ CREATE INDEX idx_error_actions_retry_run ON error_actions (retry_run, status);
 CREATE INDEX idx_error_actions_status ON error_actions (status, updated_at DESC);
 CREATE INDEX idx_error_actions_status_key ON error_actions (status, item_key, updated_at DESC);
 CREATE INDEX idx_error_diagnostics_created ON error_diagnostics (created_at);
+CREATE INDEX idx_error_diagnostics_user ON error_diagnostics (user_id) WHERE user_id IS NOT NULL;
 CREATE INDEX idx_error_events_group ON error_events (group_id, occurred_at DESC);
 CREATE INDEX idx_error_events_origin ON error_events (origin_surface, received_at);
 CREATE INDEX idx_error_events_received ON error_events (received_at);
@@ -185,6 +187,8 @@ CREATE INDEX idx_error_hourly_hour ON error_hourly (hour);
 CREATE INDEX idx_error_rate_expires ON error_rate (expires_at);
 CREATE INDEX idx_error_refs_created ON error_refs (created_at);
 CREATE INDEX idx_error_refs_group ON error_refs (group_id);
+CREATE INDEX idx_error_refs_user ON error_refs (user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX idx_error_releases_first_seen ON error_releases (environment, app, first_seen);
 CREATE INDEX idx_guest_report_limits_expires ON guest_report_limits(expires_at);
 CREATE INDEX idx_import_batches_channel ON import_batches (channel_id, created_at);
 CREATE INDEX idx_import_batches_created ON import_batches (created_at);

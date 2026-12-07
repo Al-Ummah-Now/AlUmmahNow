@@ -499,6 +499,19 @@ describe('quiet groups', () => {
     assert.equal(await autoResolveQuietGroups(db, NOW), 0);
   });
 
+  // QA D1 cost audit (2026-12, #2289): the release lookup walked every release of the app per group
+  it('finds the newer release by index seek on first_seen, not by walking every release of the app', async () => {
+    const db = sqliteD1();
+    const seen: string[] = [];
+    const spy = { ...db, prepare: (sql: string) => (seen.push(sql), db.prepare(sql)), batch: db.batch } as unknown as D1Database;
+    await autoResolveQuietGroups(spy, NOW);
+    const sweep = seen.find((sql) => sql.includes('FROM error_releases r'));
+    assert.ok(sweep, 'the sweep query ran');
+    const plan = (await db.prepare(`EXPLAIN QUERY PLAN ${sweep}`).bind(NOW.toISOString(), 500).all<{ detail: string }>()).results.map((r) => r.detail);
+    assert.ok(plan.some((d) => /idx_error_releases_first_seen \(environment=\? AND app=\? AND first_seen>\?\)/.test(d)), plan.join(' | '));
+    assert.ok(!plan.some((d) => /TEMP B-TREE/.test(d)), 'ordered by the index, no sort');
+  });
+
   it('uses indexes (no full table scan) for cron sweeps, invite sync, retention prune, queue tab, and errors list', async () => {
     const base = sqliteD1();
     const recorded: { sql: string; args: unknown[] }[] = [];
