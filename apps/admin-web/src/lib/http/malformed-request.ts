@@ -80,7 +80,7 @@ export function hasMultipartBoundary(contentType: string): boolean {
  * Read up to `maxBytes` from a cloned request body so missing or spoofed `Content-Length` headers
  * cannot cause unbounded buffering in the Worker isolate. Returns `null` if the stream exceeds `maxBytes`.
  */
-async function readBoundedClone(request: Request, maxBytes: number): Promise<Uint8Array | null> {
+async function readBoundedClone(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
   const cloned = request.clone();
   const body = cloned.body;
   if (!body) return new Uint8Array(0);
