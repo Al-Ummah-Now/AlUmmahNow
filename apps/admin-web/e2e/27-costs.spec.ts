@@ -368,6 +368,33 @@ test.describe('costs (super admin)', () => {
     await expectNoAxeViolations(page, '/costs');
   });
 
+  test('COSTS-10 Trend and drivers: the environment filter and the views apply to the whole tab', async ({ page }) => {
+    await skipUnlessReady();
+    await page.goto('/costs/trend');
+    const toolbar = page.getByTestId('costs-trend-toolbar');
+    await expect(toolbar).toHaveAttribute('data-env', 'all');
+    await expect(toolbar).toHaveAttribute('data-view', 'resource');
+    await expect(page.getByTestId('costs-trend-env-all')).toHaveAttribute('aria-current', 'page');
+    // By type keeps the environment; switching the environment keeps By type
+    await page.getByTestId('costs-trend-view-type').click();
+    await expect(page).toHaveURL(/\/costs\/trend\?view=type$/);
+    await page.getByTestId('costs-trend-env-qa').click();
+    await expect(page).toHaveURL(/env=qa&view=type/);
+    await expect(page.getByTestId('costs-trend-env-qa')).toHaveAttribute('aria-current', 'page');
+    for (const id of ['costs-trend-panel', 'costs-drivers']) await expect(page.getByTestId(id)).toHaveAttribute('data-env', 'qa');
+    await expect(page.getByTestId('costs-trend-view-env')).toHaveCount(0);
+    // By environment on one environment, or nonsense, never strands the page
+    await page.goto('/costs/trend?env=stage&view=env');
+    await expect(toolbar).toHaveAttribute('data-view', 'type');
+    await page.goto('/costs/trend?env=nope&view=nope');
+    await expect(toolbar).toHaveAttribute('data-env', 'all');
+    await expect(toolbar).toHaveAttribute('data-view', 'resource');
+    await page.goto('/costs/trend?view=env');
+    await expect(page.getByTestId('costs-drivers')).toHaveAttribute('data-view', 'env');
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    await expectNoAxeViolations(page, '/costs/trend?view=env');
+  });
+
   test('COSTS-09 Fawanees street plate never covers the header subtitle or pill inside cost-hero', async ({ page }) => {
     await skipUnlessReady();
     await page.goto('/costs');

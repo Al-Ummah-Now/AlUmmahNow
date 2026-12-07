@@ -953,3 +953,183 @@ describe('every bill line, the whole account and the transcoder (AUN cost-contai
     assert.match(workersGroup, /data-meter="images_transformations"/);
   });
 });
+
+describe('Trend and drivers: environment filter and views (owner, 2026-12-06, "similar to azure cost views")', () => {
+  type Views = typeof import('../src/app/(protected)/costs/trendViews');
+  let v: Views;
+  let toolbar: typeof import('../src/app/(protected)/costs/TrendToolbar');
+  before(async () => {
+    v = await import('../src/app/(protected)/costs/trendViews');
+    toolbar = await import('../src/app/(protected)/costs/TrendToolbar');
+  });
+  const render = (el: React.ReactElement) => renderToStaticMarkup(el as never);
+  const h = (c: unknown, props: object) => React.createElement(c as React.FC, props as never);
+  const spark = Array.from({ length: 14 }, (_, i) => `2026-11-${String(i + 7).padStart(2, '0')}`);
+  const drv = (id: string, env: 'production' | 'stage' | 'qa', kind: CostsDashboard['drivers'][number]['kind'], mtdUsd: number, idle: number, perDay: number, spike = false): CostsDashboard['drivers'][number] => ({
+    id, env, kind, name: id.split(':')[1]!, mtdUsd, idleMonthlyUsd: idle,
+    spike: spike ? { key: `ops-cost:spike:${env}:${id}`, env, resourceId: id, name: id, day: '2026-11-19', cost: 4, baseline: 1 } : null,
+    daily: { days: spark, values: spark.map(() => perDay) },
+  });
+  const drivers = [
+    drv('worker:web', 'production', 'worker', 40.1, 10.05, 1.5, true),
+    drv('worker:web-qa', 'qa', 'worker', 12.2, 3.1, 0.5),
+    drv('d1:reports', 'production', 'd1', 20.3, 5, 0.75),
+    drv('kv:cache-stage', 'stage', 'kv', 0.07, 0.01, 0.005),
+  ];
+  const mover = (id: string, env: string, change: number) => ({ id, label: id, product: 'workers' as const, env, last7: 0, prev7: 0, change, monthlyImpact: change * 4 });
+  const trendDays = Array.from({ length: 31 }, (_, i) => (i === 30 ? '2026-11-21' : `2026-${i < 10 ? '10' : '11'}-${String(i < 10 ? 22 + i : i - 9).padStart(2, '0')}`));
+  const kindSeries = (scale: number) => (['worker', 'd1', 'r2', 'queue', 'kv', 'do'] as const).map((key, k) => ({ key, values: trendDays.map(() => (k < 2 ? scale * (k + 1) : 0)) }));
+  const full = (over: Partial<CostsDashboard> = {}) =>
+    freshDashboard({
+      envs: { production: 64.4, stage: 0.07, qa: 12.2, account: 30.33 },
+      drivers,
+      spikes: [{ key: 'ops-cost:spike:production:worker:web', env: 'production', resourceId: 'worker:web', name: 'web', day: '2026-11-19', cost: 4, baseline: 1 }],
+      idle: { monthlyUsd: 25, targetUsd: 50, byEnv: { production: 15.05, stage: 0.01, qa: 3.1 }, parts: { cloudflare: 18.16, bunny: 0, containers: 0, ai: 0, plan: 5, fixed: 1.84 }, top: [], days: [] },
+      movers: { up: [mover('worker:web', 'production', 9), mover('worker:web-qa', 'qa', 2)], down: [mover('d1:reports', 'production', -1)] },
+      trend: {
+        days: trendDays,
+        values: trendDays.map(() => 4.5),
+        series: [
+          { key: 'production', values: trendDays.map(() => 2) },
+          { key: 'stage', values: trendDays.map(() => 0.5) },
+          { key: 'qa', values: trendDays.map(() => 0.5) },
+          { key: 'bunny', values: trendDays.map(() => 1.25) },
+          { key: 'plan', values: trendDays.map(() => 0.25) },
+        ],
+      },
+      ...over,
+    });
+
+  it('reads the env and the view from the URL, unknown values falling back to All and By resource', () => {
+    assert.equal(v.parseTrendEnv(undefined), 'all');
+    assert.equal(v.parseTrendEnv('qa'), 'qa');
+    assert.equal(v.parseTrendEnv(['stage', 'qa']), 'stage');
+    assert.equal(v.parseTrendEnv('prod'), 'all');
+    assert.equal(v.parseTrendView(undefined), 'resource');
+    assert.equal(v.parseTrendView('type'), 'type');
+    assert.equal(v.parseTrendView('env', 'all'), 'env');
+    assert.equal(v.parseTrendView('nonsense', 'qa'), 'resource');
+    // One environment grouped by environment would be a single group: By type instead
+    assert.equal(v.parseTrendView('env', 'production'), 'type');
+    assert.deepEqual(v.viewsFor('stage'), ['resource', 'type']);
+    assert.deepEqual(v.viewsFor('all'), ['resource', 'type', 'env']);
+  });
+
+  it('links keep the other choice, leave the defaults out, and never land on By environment for one env', () => {
+    assert.equal(v.trendHref('all', 'resource'), '/costs/trend');
+    assert.equal(v.trendHref('qa', 'type'), '/costs/trend?env=qa&view=type');
+    assert.equal(v.trendHref('production', 'env'), '/costs/trend?env=production&view=type');
+    assert.equal(v.trendHref('all', 'env'), '/costs/trend?view=env');
+  });
+
+  it('filters drivers, jumps and the scope figures to the environment', () => {
+    const d = full();
+    assert.deepEqual(v.driversFor(d, 'qa').map((r) => r.id), ['worker:web-qa']);
+    assert.equal(v.driversFor(d, 'all').length, 4);
+    assert.equal(v.spikesFor(d, 'qa').length, 0);
+    assert.equal(v.spikesFor(d, 'production').length, 1);
+    assert.deepEqual(v.scopeSummary(d, 'all'), { mtd: 107, resources: 4, idle: 25, jumps: 1 });
+    assert.deepEqual(v.scopeSummary(d, 'production'), { mtd: 64.4, resources: 2, idle: 15.05, jumps: 1 });
+    assert.deepEqual(v.scopeSummary(d, 'stage'), { mtd: 0.07, resources: 1, idle: 0.01, jumps: 0 });
+  });
+
+  it('groups by type and by environment: counts, cents-exact sums, jumps and the summed 14 days', () => {
+    const byKind = v.groupByKind(drivers);
+    assert.deepEqual(byKind.map((g) => g.key), ['worker', 'd1', 'kv'], 'costliest first, empty kinds left out');
+    const workers = byKind[0]!;
+    assert.equal(workers.rows.length, 2);
+    assert.equal(workers.mtdUsd, 52.3);
+    assert.equal(workers.idleMonthlyUsd, 13.15);
+    assert.equal(workers.jumps, 1);
+    assert.deepEqual(workers.daily.days, spark);
+    assert.ok(workers.daily.values.every((x) => x === 2));
+    const byEnv = v.groupByEnv(drivers);
+    assert.deepEqual(byEnv.map((g) => g.key), ['production', 'qa', 'stage']);
+    assert.equal(byEnv[0]!.mtdUsd, 60.4);
+    assert.equal(byEnv[0]!.daily.values[0], 2.25);
+    // Days that don't line up still sum by date
+    const sum = v.sumDaily([{ daily: { days: ['2026-11-01', '2026-11-02'], values: [0.1, 0.2] } }, { daily: { days: ['2026-11-02', '2026-11-03'], values: [0.2, 0.3] } }]);
+    assert.deepEqual(sum, { days: ['2026-11-01', '2026-11-02', '2026-11-03'], values: [0.1, 0.4, 0.3] });
+  });
+
+  it('movers per env come from admin-api, or the account-wide lists filtered when an older admin-api has none', () => {
+    const d = full();
+    assert.deepEqual(v.moversFor(d, 'qa').up.map((m) => m.id), ['worker:web-qa'], 'older admin-api: filtered');
+    assert.deepEqual(v.moversFor(d, 'production').down.map((m) => m.id), ['d1:reports']);
+    assert.equal(v.moversFor(d, 'all'), d.movers);
+    const own = { up: [mover('worker:only-stage', 'stage', 0.5)], down: [] };
+    const newer = full({ moversByEnv: { production: { up: [], down: [] }, stage: own, qa: { up: [], down: [] } } });
+    assert.equal(v.moversFor(newer, 'stage'), own);
+  });
+
+  for (const locale of ['en', 'ar'] as const) {
+    it(`renders the toolbar, the filtered sections and the grouped views (${locale})`, () => {
+      const t = createTranslator(locale);
+      const f = opsFormats(locale);
+      const d = full();
+      const bar = render(h(toolbar.TrendToolbar, { d, t, f, env: 'qa', view: 'type' }));
+      assert.match(bar, /data-testid="costs-trend-env"/);
+      assert.match(bar, /aria-current="page"[^>]*data-testid="costs-trend-env-qa" href="\/costs\/trend\?env=qa&amp;view=type"/);
+      assert.match(bar, /href="\/costs\/trend\?view=type"/, 'All keeps the view');
+      assert.match(bar, /data-testid="costs-trend-view-resource" href="\/costs\/trend\?env=qa"/, 'the view keeps the env');
+      assert.ok(!bar.includes('costs-trend-view-env'), 'no By environment on one environment');
+      assert.ok(bar.includes(`data-testid="costs-trend-scope-mtd">${f.usd(12.2)}<`), 'QA this month');
+      assert.ok(bar.includes(t('costs.trendViews.envs.all')));
+
+      const drivers = render(h(details.DriversSection, { d, t, f, env: 'qa', view: 'resource' }));
+      assert.equal((drivers.match(/data-testid="costs-driver-row"/g) ?? []).length, 1);
+      assert.ok(!drivers.includes('costs-drivers-jumps'), 'QA has no open jump');
+      const empty = render(h(details.DriversSection, { d: full({ drivers: [] }), t, f, env: 'stage' }));
+      assert.ok(empty.includes(t('costs.trendViews.driversEmptyEnv', { env: t('costs.envs.stage') })));
+
+      const byType = render(h(details.DriversSection, { d, t, f, env: 'all', view: 'type' }));
+      assert.match(byType, /data-testid="costs-driver-groups" data-group-by="type"/);
+      assert.equal((byType.match(/<details /g) ?? []).length, 3);
+      assert.match(byType, /data-group="worker"/);
+      assert.ok(byType.includes(t('costs.trendViews.count', { count: 2 })));
+      assert.match(byType, /data-testid="costs-driver-group-jumps"/);
+      assert.match(byType, /data-testid="costs-driver-group-worker-table"/, 'a group opens onto its resources table');
+      assert.match(byType, /data-testid="costs-driver-group-worker-cards"/, 'and onto cards on phones');
+      const byEnv = render(h(details.DriversSection, { d, t, f, env: 'all', view: 'env' }));
+      assert.match(byEnv, /data-group-by="env"/);
+      assert.match(byEnv, /data-group="production"/);
+
+      const movers = render(h(sections.MoversSection, { d, t, locale, env: 'qa' }));
+      assert.equal((movers.match(/data-testid="costs-mover-row"/g) ?? []).length, 1);
+      assert.match(movers, /data-testid="costs-movers-down-empty"/);
+    });
+  }
+
+  it('the chart: one env drops the account-wide budget line and says why; By type stacks by kind', () => {
+    const t = createTranslator('en');
+    const d = full();
+    const all = sections.trendSeries(d, t, 'all', 'resource');
+    assert.equal(all.budget, true);
+    assert.deepEqual(all.series.map((s) => s.key), ['production', 'stage', 'qa', 'bunny', 'plan']);
+    const qa = sections.trendSeries(d, t, 'qa', 'resource');
+    assert.equal(qa.budget, false);
+    assert.deepEqual(qa.series.map((s) => s.key), ['qa']);
+    assert.ok(qa.note.includes('account-wide'));
+    assert.ok(qa.title.includes('QA'));
+    // An older admin-api without trendByKind: the usual series, saying why
+    const old = sections.trendSeries(d, t, 'all', 'type');
+    assert.equal(old.byType, false);
+    assert.ok(old.note.includes(t('costs.trendViews.typeMissing')));
+    const nd = full({ trendByKind: { days: trendDays, all: kindSeries(1), production: kindSeries(0.75), stage: kindSeries(0), qa: kindSeries(0.25) } });
+    const typed = sections.trendSeries(nd, t, 'all', 'type');
+    assert.equal(typed.byType, true);
+    assert.deepEqual(typed.series.map((s) => s.key), ['worker', 'd1', 'other']);
+    assert.equal(typed.series.find((s) => s.key === 'other')!.values[0], 1.5, 'Bunny and the plan as other sources, so the bars keep their total');
+    assert.ok(typed.series.every((s) => s.color.startsWith('var(--spend-')), 'validated palette colours');
+    assert.equal(new Set(typed.series.map((s) => s.color)).size, typed.series.length);
+    const qaTyped = sections.trendSeries(nd, t, 'qa', 'type');
+    assert.deepEqual(qaTyped.series.map((s) => s.key), ['worker', 'd1']);
+    assert.equal(qaTyped.budget, false);
+    const stageTyped = sections.trendSeries(nd, t, 'stage', 'type');
+    assert.deepEqual(stageTyped.series.map((s) => s.key), ['total'], 'nothing spent: an empty chart, not a crash');
+    const html = renderToStaticMarkup(React.createElement(sections.TrendPanel as React.FC, { d: { ...nd, settings: { ...nd.settings, budgetUsd: 300 } }, t, f: opsFormats('en'), locale: 'en', env: 'qa', view: 'type' } as never));
+    assert.match(html, /data-by-type="true"/);
+    assert.match(html, /data-testid="costs-trend-scope-note"/);
+    assert.ok(!html.includes('Daily budget'), 'no account-wide budget line over one env');
+  });
+});

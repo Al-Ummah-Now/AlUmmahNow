@@ -11,7 +11,9 @@ import { TruncatedName } from '@/components/TruncatedName';
 import type { Translator } from '@/i18n/translate';
 import { linkClass } from '@/components/ui';
 import { TrendChart } from './TrendChart';
-import { COST_TREND_KEYS, type CostBudgetPart, type CostEnvKey, type CostMover, type CostsDashboard, type CostTrendKey } from '@/lib/api/costs-types';
+import type { StackedSeries } from '@/components/charts/StackedBarChart';
+import { COST_TREND_KEYS, type CostBudgetPart, type CostEnvKey, type CostMover, type CostResourceKind, type CostsDashboard, type CostTrendKey } from '@/lib/api/costs-types';
+import { moversFor, type TrendEnv, type TrendView } from './trendViews';
 import { budgetMeter, dailyBudget, idleStatus, type MeterTone, type OpsFormats } from '../operations/model';
 import { dataAge, listJoin, parseAlertKey, shareOf, tokenNotice, weekDelta, type Direction } from './model';
 import { moneyFormat } from '@al-ummah/shared-types';
@@ -38,6 +40,19 @@ export const TREND_COLOR: Record<CostTrendKey, string> = {
   plan: 'var(--spend-plan)',
   fixed: 'var(--spend-fixed)',
 };
+/**
+ * The chart and the groups By type: six of the validated spend colours (chart-palette-contrast.test.ts
+ * checks each against the others in every theme), with fixed's for the sources that have no type.
+ */
+export const KIND_COLOR: Record<CostResourceKind, string> = {
+  worker: 'var(--spend-cloudflare)',
+  d1: 'var(--spend-containers)',
+  r2: 'var(--spend-bunny)',
+  queue: 'var(--spend-resend)',
+  kv: 'var(--spend-plan)',
+  do: 'var(--spend-ai)',
+};
+export const OTHER_SOURCES_COLOR = 'var(--spend-fixed)';
 const PARTS: CostBudgetPart[] = ['cloudflare', 'bunny', 'containers', 'ai', 'resend', 'plan', 'fixed'];
 const PART_COLOR: Record<CostBudgetPart, string> = {
   cloudflare: 'var(--spend-cloudflare)',
@@ -608,27 +623,71 @@ export function EnvsPanel({ d, t, f }: Common & { d: CostsDashboard }) {
   );
 }
 
-export function TrendPanel({ d, t, f, locale, now = Date.now() }: Common & { d: CostsDashboard; locale: string; now?: number }) {
-  const cap = d.settings.budgetUsd ?? d.budget.capUsd;
-  const daily = cap !== null ? dailyBudget(cap, d.budget.month) : null;
+/** The chart's series for the tab's environment and view, its title, and whether it draws the daily budget. */
+export function trendSeries(d: CostsDashboard, t: Translator, env: TrendEnv = 'all', view: TrendView = 'resource') {
+  const zero = () => d.trend.days.map(() => 0);
+  const envName = env === 'all' ? '' : t(`costs.envs.${env}`);
+  const kinds = view === 'type' ? d.trendByKind?.[env] : undefined;
+  if (kinds) {
+    const series: StackedSeries[] = kinds.map((k) => ({ key: k.key, label: t(`costs.trendViews.kinds.${k.key}`), color: KIND_COLOR[k.key], values: k.values }));
+    if (env === 'all') {
+      // Azure's "grouped by service": the sources with no resource type in one series, so the bars keep their total
+      const others = d.trend.series.filter((x) => !['production', 'stage', 'qa'].includes(x.key));
+      series.push({ key: 'other', label: t('costs.trendViews.other'), color: OTHER_SOURCES_COLOR, values: d.trend.days.map((_, i) => Math.round(others.reduce((sum, x) => sum + (x.values[i] ?? 0) * 100, 0)) / 100) });
+    }
+    const shown = series.filter((x) => x.values.some((v) => v > 0));
+    return {
+      series: shown.length ? shown : [{ key: 'total', label: t('costs.breakdown.total'), color: 'var(--chart-1)', values: zero() }],
+      title: env === 'all' ? t('costs.trendViews.trendTitleType') : t('costs.trendViews.trendTitleTypeEnv', { env: envName }),
+      budget: env === 'all',
+      note: env === 'all' ? t('costs.trendViews.typeNote') : `${t('costs.trendViews.typeNote')} ${t('costs.trendViews.envNote', { env: envName })}`,
+      byType: true,
+    };
+  }
+  // Without admin-api's trendByKind (an older deploy), By type keeps the usual series and says why
+  const missing = view === 'type' ? t('costs.trendViews.typeMissing') : '';
+  if (env !== 'all') {
+    const values = d.trend.series?.find((x) => x.key === env)?.values ?? zero();
+    return {
+      series: [{ key: env, label: t(`costs.breakdown.trendKeys.${env}`), color: TREND_COLOR[env], values }],
+      title: t('costs.trendViews.trendTitleEnv', { env: envName }),
+      budget: false,
+      note: [missing, t('costs.trendViews.envNote', { env: envName })].filter(Boolean).join(' '),
+      byType: false,
+    };
+  }
   const series = COST_TREND_KEYS.map((key) => ({
     key,
     label: t(`costs.breakdown.trendKeys.${key}`),
     color: TREND_COLOR[key],
-    values: d.trend.series?.find((x) => x.key === key)?.values ?? d.trend.days.map(() => 0),
+    values: d.trend.series?.find((x) => x.key === key)?.values ?? zero(),
   })).filter((x) => x.values.some((v) => v > 0));
+  return {
+    series: series.length ? series : [{ key: 'total', label: t('costs.breakdown.total'), color: 'var(--chart-1)', values: d.trend.values }],
+    title: t('costs.breakdown.trendTitle'),
+    budget: true,
+    note: missing,
+    byType: false,
+  };
+}
+
+export function TrendPanel({ d, t, f, locale, now = Date.now(), env = 'all', view = 'resource' }: Common & { d: CostsDashboard; locale: string; now?: number; env?: TrendEnv; view?: TrendView }) {
+  const cap = d.settings.budgetUsd ?? d.budget.capUsd;
+  // The daily budget is the whole account's: drawn on All only, not over one environment's slice
+  const view0 = trendSeries(d, t, env, view);
+  const daily = cap !== null && view0.budget ? dailyBudget(cap, d.budget.month) : null;
   return (
-    <section className="cost-panel p-5 sm:p-6" aria-label={t('costs.breakdown.trendTitle')} data-testid="costs-trend-panel">
+    <section className="cost-panel p-5 sm:p-6" aria-label={view0.title} data-testid="costs-trend-panel" data-env={env} data-view={view} data-by-type={view0.byType ? 'true' : 'false'}>
       {/* Days on the viewer's calendar: drawn in UTC on the server, local straight after hydration */}
       <TrendChart
-        title={t('costs.breakdown.trendTitle')}
+        title={view0.title}
         days={d.trend.days}
-        series={series.length ? series : [{ key: 'total', label: t('costs.breakdown.total'), color: 'var(--chart-1)', values: d.trend.values }]}
+        series={view0.series}
         now={now}
         locale={locale}
         axisUnit={t('costs.breakdown.axisUnit')}
         reference={daily !== null ? { value: daily, label: t('costs.breakdown.dailyBudget', { value: f.usd(daily) }) } : undefined}
-        labels={{ chart: t('costs.breakdown.trendTitle'), table: t('costs.breakdown.table'), day: t('costs.breakdown.day'), total: t('costs.breakdown.total'), empty: t('costs.breakdown.empty30'), tableUnit: t('costs.breakdown.tableUnit') }}
+        labels={{ chart: view0.title, table: t('costs.breakdown.table'), day: t('costs.breakdown.day'), total: t('costs.breakdown.total'), empty: t('costs.breakdown.empty30'), tableUnit: t('costs.breakdown.tableUnit') }}
         text={{
           note: t('costs.breakdown.trendNote'),
           noteToday: t('costs.breakdown.trendNoteToday'),
@@ -642,6 +701,7 @@ export function TrendPanel({ d, t, f, locale, now = Date.now() }: Common & { d: 
         }}
         testId="costs-trend"
       />
+      {view0.note && <p className="mt-2 text-xs text-fg-muted" data-testid="costs-trend-scope-note">{view0.note}</p>}
     </section>
   );
 }
@@ -696,14 +756,15 @@ function MoversTable({ title, rows, empty, testId, t, locale }: { t: Translator;
   );
 }
 
-export function MoversSection({ d, t, locale }: { t: Translator; d: CostsDashboard; locale: string }) {
+export function MoversSection({ d, t, locale, env = 'all' }: { t: Translator; d: CostsDashboard; locale: string; env?: TrendEnv }) {
+  const movers = moversFor(d, env);
   return (
     <section className="cost-panel p-5 sm:p-6" aria-labelledby="costs-movers-title" data-testid="costs-movers">
       <h2 id="costs-movers-title" className={sectionTitle}>{t('costs.movers.title')}</h2>
-      <p className={`${sectionNote} mb-4`}>{t('costs.movers.note')}</p>
+      <p className={`${sectionNote} mb-4`} data-env={env}>{env === 'all' ? t('costs.movers.note') : t('costs.trendViews.moversNoteEnv', { env: t(`costs.envs.${env}`) })}</p>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <MoversTable title={t('costs.movers.up')} rows={d.movers.up} empty={t('costs.movers.emptyUp')} testId="costs-movers-up" t={t} locale={locale} />
-        <MoversTable title={t('costs.movers.down')} rows={d.movers.down} empty={t('costs.movers.emptyDown')} testId="costs-movers-down" t={t} locale={locale} />
+        <MoversTable title={t('costs.movers.up')} rows={movers.up} empty={t('costs.movers.emptyUp')} testId="costs-movers-up" t={t} locale={locale} />
+        <MoversTable title={t('costs.movers.down')} rows={movers.down} empty={t('costs.movers.emptyDown')} testId="costs-movers-down" t={t} locale={locale} />
       </div>
     </section>
   );

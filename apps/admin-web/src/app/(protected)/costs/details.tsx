@@ -14,9 +14,10 @@ import { TruncatedName } from '@/components/TruncatedName';
 import type { Translator } from '@/i18n/translate';
 import { linkClass } from '@/components/ui';
 import { billLine, toMeterUnit, CF_METERS, CF_PRODUCT_METERS, type CfMeterKey } from '@al-ummah/shared-types';
-import type { CostCloudflareLine, CostContainerApp, CostsDashboard } from '@/lib/api/costs-types';
+import type { CostCloudflareLine, CostContainerApp, CostDriver, CostsDashboard } from '@/lib/api/costs-types';
 import type { OpsFormats } from '../operations/model';
-import { sectionNote, sectionTitle, TREND_COLOR } from './sections';
+import { KIND_COLOR, sectionNote, sectionTitle, TREND_COLOR } from './sections';
+import { driversFor, groupByEnv, groupByKind, spikesFor, type DriverGroup, type TrendEnv, type TrendView } from './trendViews';
 
 interface Common {
   t: Translator;
@@ -453,25 +454,41 @@ export function ContainersPanel({ d, t, f }: Common & { d: CostsDashboard }) {
   );
 }
 
-export function DriversSection({ d, t, f }: Common & { d: CostsDashboard }) {
+export function DriversSection({ d, t, f, env = 'all', view = 'resource' }: Common & { d: CostsDashboard; env?: TrendEnv; view?: TrendView }) {
+  const rows = driversFor(d, env);
+  const spikes = spikesFor(d, env);
+  const envName = env === 'all' ? '' : t(`costs.envs.${env}`);
   return (
-    <section id="drivers" className="cost-panel min-w-0 scroll-mt-6 p-5 sm:p-6" aria-labelledby="costs-drivers-title" data-testid="costs-drivers">
+    <section id="drivers" className="cost-panel min-w-0 scroll-mt-6 p-5 sm:p-6" aria-labelledby="costs-drivers-title" data-testid="costs-drivers" data-env={env} data-view={view}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="max-w-3xl">
           <h2 id="costs-drivers-title" className={sectionTitle}>{t('costs.drivers.title')}</h2>
           <p className={sectionNote}>{t('costs.drivers.note')}</p>
         </div>
-        {d.spikes.length > 0 && (
-          <Link href="/errors" className={`${linkClass} text-sm`} data-testid="costs-drivers-jumps">{t('costs.drivers.jumpsOpen', { count: d.spikes.length })}</Link>
+        {spikes.length > 0 && (
+          <Link href="/errors" className={`${linkClass} text-sm`} data-testid="costs-drivers-jumps">{t('costs.drivers.jumpsOpen', { count: spikes.length })}</Link>
         )}
       </div>
-      {d.drivers.length === 0 ? (
-        <p className="cost-tile mt-4 px-3 py-4 text-sm text-fg-muted" data-testid="costs-drivers-empty">{t('costs.drivers.empty')}</p>
+      {rows.length === 0 ? (
+        <p className="cost-tile mt-4 px-3 py-4 text-sm text-fg-muted" data-testid="costs-drivers-empty">{env === 'all' ? t('costs.drivers.empty') : t('costs.trendViews.driversEmptyEnv', { env: envName })}</p>
+      ) : view === 'type' ? (
+        <DriverGroups groups={groupByKind(rows)} by="type" label={(k) => t(`costs.trendViews.kinds.${k}`)} color={(k) => KIND_COLOR[k]} t={t} f={f} />
+      ) : view === 'env' ? (
+        <DriverGroups groups={groupByEnv(rows)} by="env" label={(k) => t(`costs.envs.${k}`)} color={(k) => TREND_COLOR[k]} t={t} f={f} />
       ) : (
+        <DriverList rows={rows} label={t('costs.drivers.title')} testId="costs-drivers" t={t} f={f} />
+      )}
+    </section>
+  );
+}
+
+/** Each resource: a labelled card on phones, a row of the five-column table from sm up. */
+function DriverList({ rows, label, testId, nested = false, t, f }: Common & { rows: CostDriver[]; label: string; testId: string; nested?: boolean }) {
+  return (
         <>
         {/* Phones: one card per resource, every figure labelled; the five-column table needs ~40rem */}
-        <ul className="mt-4 space-y-3 sm:hidden" data-testid="costs-drivers-cards">
-          {d.drivers.map((r) => (
+        <ul className="mt-4 space-y-3 sm:hidden" data-testid={`${testId}-cards`}>
+          {rows.map((r) => (
             <li key={r.id} className="cost-tile p-3 text-sm" data-testid="costs-driver-card" data-env={r.env}>
               {/* The name on one line, never broken at its hyphens; too long, it ends in an ellipsis (full on tap) */}
               <p className="flex min-w-0 items-baseline gap-2 font-medium text-fg">
@@ -500,15 +517,15 @@ export function DriversSection({ d, t, f }: Common & { d: CostsDashboard }) {
                 </div>
                 <div className="col-span-2">
                   <dt className="text-xs text-fg-muted">{t('costs.drivers.last14')}</dt>
-                  <dd><Spark r={r} f={f} sep={t('common.sep')} /></dd>
+                  <dd><Spark daily={r.daily} color={TREND_COLOR[r.env]} f={f} sep={t('common.sep')} /></dd>
                 </div>
               </dl>
             </li>
           ))}
         </ul>
-        <div className="relative -mx-3 mt-4 hidden overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:block" tabIndex={0} role="region" aria-label={t('costs.drivers.title')}>
-          <table className="w-full min-w-[40rem] text-sm" data-testid="costs-drivers-table">
-            <caption className="sr-only">{t('costs.drivers.title')}</caption>
+        <div className={`relative mt-4 hidden overflow-x-auto ${nested ? '' : '-mx-3 '} focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:block`} tabIndex={0} role="region" aria-label={label}>
+          <table className="w-full min-w-[40rem] text-sm" data-testid={`${testId}-table`}>
+            <caption className="sr-only">{label}</caption>
             <thead>
               <tr className="text-fg-muted">
                 <th scope="col" className={`${th} text-start`}>{t('costs.drivers.name')}</th>
@@ -519,7 +536,7 @@ export function DriversSection({ d, t, f }: Common & { d: CostsDashboard }) {
               </tr>
             </thead>
             <tbody>
-              {d.drivers.map((r) => {
+              {rows.map((r) => {
                 return (
                   <tr key={r.id} className="border-t border-border" data-testid="costs-driver-row" data-env={r.env}>
                     {/* The name takes the row's spare width on one line (w-full max-w-0), never broken at its hyphens;
@@ -544,7 +561,7 @@ export function DriversSection({ d, t, f }: Common & { d: CostsDashboard }) {
                     <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{f.usd(r.mtdUsd)}</td>
                     <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg-muted">{t('costs.drivers.perMonth', { value: f.usd(r.idleMonthlyUsd) })}</td>
                     <td className="px-3 py-2.5 text-end">
-                      <Spark r={r} f={f} sep={t('common.sep')} />
+                      <Spark daily={r.daily} color={TREND_COLOR[r.env]} f={f} sep={t('common.sep')} />
                     </td>
                   </tr>
                 );
@@ -553,19 +570,65 @@ export function DriversSection({ d, t, f }: Common & { d: CostsDashboard }) {
           </table>
         </div>
         </>
-      )}
-    </section>
   );
 }
 
-/** A driver's last 14 days as bars in its environment's colour, each day in the label. */
-function Spark({ r, f, sep }: { r: CostsDashboard['drivers'][number]; f: OpsFormats; sep: string }) {
-  const max = Math.max(0, ...r.daily.values);
-  const label = r.daily.values.map((v, i) => `${f.day(r.daily.days[i]!)}: ${f.usd(v)}`).join(sep);
+/**
+ * Resources grouped (by type or by environment), Azure's "group by": each group a disclosure whose
+ * summary carries its count, month so far, idle floor, open jumps and its 14 days summed; opened, it
+ * lists the group's resources as By resource does (cards on phones, the table from sm up).
+ */
+function DriverGroups<K extends string>({ groups, by, label, color, t, f }: Common & { groups: DriverGroup<K>[]; by: 'type' | 'env'; label: (k: K) => string; color: (k: K) => string }) {
+  return (
+    <ul className="mt-4 space-y-3" data-testid="costs-driver-groups" data-group-by={by}>
+      {groups.map((g) => (
+        <li key={g.key}>
+          <details className="cost-tile group" data-testid="costs-driver-group" data-group={g.key}>
+            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-5 gap-y-2 rounded p-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus [&::-webkit-details-marker]:hidden" data-testid="costs-driver-group-summary">
+              <span className="flex min-w-0 flex-1 basis-56 items-center gap-2">
+                <span aria-hidden="true" className="inline-block text-fg-muted transition-transform group-open:rotate-90 rtl:-scale-x-100">▸</span>
+                <span aria-hidden="true" className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color(g.key) }} />
+                <span className="min-w-0">
+                  <span className="block font-medium text-fg"><bdi>{label(g.key)}</bdi></span>
+                  <span className="block text-xs text-fg-muted" data-testid="costs-driver-group-count">
+                    {t('costs.trendViews.count', { count: g.rows.length })}
+                    {g.jumps > 0 && <span className="ms-2 text-danger-fg" data-testid="costs-driver-group-jumps">{t('costs.trendViews.groupJumps', { count: g.jumps })}</span>}
+                  </span>
+                </span>
+              </span>
+              <span className="grid grid-cols-2 gap-x-5 gap-y-1 sm:flex sm:items-center">
+                <span className="block min-w-0">
+                  <span className="block text-xs text-fg-muted">{t('costs.drivers.mtd')}</span>
+                  <span className="block tabular-nums whitespace-nowrap font-medium text-fg" data-testid="costs-driver-group-mtd">{f.usd(g.mtdUsd)}</span>
+                </span>
+                <span className="block min-w-0">
+                  <span className="block text-xs text-fg-muted">{t('costs.drivers.idle')}</span>
+                  <span className="block tabular-nums whitespace-nowrap text-fg-muted" data-testid="costs-driver-group-idle">{t('costs.drivers.perMonth', { value: f.usd(g.idleMonthlyUsd) })}</span>
+                </span>
+                <span className="col-span-2 block">
+                  <span className="block text-xs text-fg-muted">{t('costs.drivers.last14')}</span>
+                  <Spark daily={g.daily} color={color(g.key)} f={f} sep={t('common.sep')} />
+                </span>
+              </span>
+            </summary>
+            <div className="border-t border-border px-3 pb-3">
+              <DriverList rows={g.rows} label={label(g.key)} testId={`costs-driver-group-${g.key}`} nested t={t} f={f} />
+            </div>
+          </details>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A driver's (or a group's) last 14 days as bars in its colour, each day in the label. */
+function Spark({ daily, color, f, sep }: { daily: CostDriver['daily']; color: string; f: OpsFormats; sep: string }) {
+  const max = Math.max(0, ...daily.values);
+  const label = daily.values.map((v, i) => `${f.day(daily.days[i]!)}: ${f.usd(v)}`).join(sep);
   return (
     <span className="inline-flex h-6 items-end gap-0.5" role="img" aria-label={label}>
-      {r.daily.values.map((v, i) => (
-        <span key={r.daily.days[i]} className="w-1.5 rounded-t-sm" style={{ height: `${max > 0 && v > 0 ? Math.max(8, (v / max) * 100) : 4}%`, background: TREND_COLOR[r.env], opacity: v > 0 ? 1 : 0.3 }} />
+      {daily.values.map((v, i) => (
+        <span key={daily.days[i]} className="w-1.5 rounded-t-sm" style={{ height: `${max > 0 && v > 0 ? Math.max(8, (v / max) * 100) : 4}%`, background: color, opacity: v > 0 ? 1 : 0.3 }} />
       ))}
     </span>
   );
