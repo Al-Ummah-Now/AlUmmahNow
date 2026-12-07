@@ -171,4 +171,34 @@ describe('eraseUserTraces (#1059)', () => {
     expect(await eraseUserTraces(reports, search, USER, ERASED)).toEqual({ invites: 0, errorUsers: 0, errorEvents: 0, errorRefs: 0, errorDiagnostics: 0, categorySuggestions: 0, rateLimits: 0, creatorTier: 0, creatorTerms: 0, captionMinutes: 0, tierRequests: 0, billing: 0, support: 0, adminDeletions: 0, adminJobs: 0 });
     expect((await eraseUserTraces(reports, undefined, OTHER, ERASED)).categorySuggestions).toBe(0);
   });
+
+  // QA D1 cost audit (2026-12): erasure runs once per deleted account, and the E2E suites delete
+  // hundreds of run accounts a day. An unindexed `WHERE user_id = ?` read the whole error_refs table
+  // each time (about 90,000 rows per erasure on QA, the reports database's largest reader that week).
+  it('reads only index-backed rows: no statement scans a whole table', async () => {
+    const { reports, search } = seed();
+    const recorded: { db: typeof reports; sql: string; args: unknown[] }[] = [];
+    const recording = (db: typeof reports) =>
+      ({
+        ...db,
+        prepare: (sql: string) => {
+          const statement = db.prepare(sql);
+          const bind = statement.bind.bind(statement);
+          statement.bind = (...args: unknown[]) => {
+            recorded.push({ db, sql, args });
+            return bind(...args);
+          };
+          return statement;
+        },
+        batch: db.batch,
+      }) as typeof reports;
+    await eraseUserTraces(recording(reports), recording(search), USER, ERASED);
+    expect(recorded.length).toBeGreaterThan(30);
+    const scans = recorded.flatMap(({ db, sql, args }) => {
+      const plan = db.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args).map((r) => String(r.detail));
+      // "SCAN t" without an index is a full table read; json_each is the bound id list itself
+      return plan.filter((detail) => /^SCAN (?!json_each)\S+$/.test(detail)).map((detail) => `${detail}: ${sql.replace(/\s+/g, ' ').slice(0, 120)}`);
+    });
+    expect(scans).toEqual([]);
+  });
 });

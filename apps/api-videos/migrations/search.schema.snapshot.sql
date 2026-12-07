@@ -101,6 +101,7 @@
 --   apps/api-videos/migrations/search/0147_test_library_purge_log.sql
 --   apps/api-videos/migrations/search/0148_caption_jobs_cost.sql
 --   apps/api-videos/migrations/search/0149_caption_settings.sql
+--   apps/api-videos/migrations/search/0150_tier_requests_decided_by.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -526,6 +527,7 @@ CREATE INDEX idx_support_reports_reporter ON support_reports (reporter_user_id);
 CREATE INDEX idx_support_reports_status ON support_reports (status, created_at);
 CREATE INDEX idx_telemetry_dedupe_expires ON telemetry_dedupe (expires_at);
 CREATE INDEX idx_test_library_purge_log_at ON test_library_purge_log (at);
+CREATE INDEX idx_tier_requests_decided_by ON tier_requests (decided_by) WHERE decided_by IS NOT NULL;
 CREATE UNIQUE INDEX idx_tier_requests_one_pending ON tier_requests (user_id) WHERE status = 'pending';
 CREATE INDEX idx_tier_requests_status ON tier_requests (status, created_at, id);
 CREATE INDEX idx_tier_requests_user ON tier_requests (user_id, created_at);
