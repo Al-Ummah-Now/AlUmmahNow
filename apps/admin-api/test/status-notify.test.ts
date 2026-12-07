@@ -322,6 +322,82 @@ describe('admin endpoints', () => {
     assert.ok(!JSON.stringify(audit).includes('a@example.com'), 'no address in the audit log');
   });
 
+  it('deleting a webhook is a soft delete: listed as deleted, restore and purge (only after delete), audited', async () => {
+    const s = setup();
+    const db = s.env.STATUS_DB;
+    type List = { result: { webhooks: { id: string }[]; deletedWebhooks: { id: string; name: string; url: string; deletedAt: string; deletedBy: string; purgeAfter: string }[] } };
+    const list = async () => ((await (await s.req('/api/status/subscriptions')).json()) as List).result;
+    const created = await (await s.req('/api/status/webhooks', send('POST', { name: 'Ops', url: 'https://hooks.example.com/soft' }))).json() as { result: { id: string } };
+    const id = created.result.id;
+    assert.equal((await s.req(`/api/status/webhooks/${id}/purge`, { method: 'POST' })).status, 404, 'purge needs a delete first');
+    assert.equal((await s.req(`/api/status/webhooks/${id}/restore`, { method: 'POST' })).status, 404, 'nothing to restore');
+    await db.prepare("INSERT INTO deliveries (notification_id, subscriber_id, status, updated_at) VALUES ('n-old', ?, 'sent', ?)").bind(id, NOW.toISOString()).run();
+
+    const del = await (await s.req(`/api/status/webhooks/${id}`, { method: 'DELETE' })).json() as { result: { deletedAt: string; purgeAfter: string } };
+    assert.ok(del.result.purgeAfter > del.result.deletedAt);
+    assert.equal(Date.parse(del.result.purgeAfter) - Date.parse(del.result.deletedAt), 30 * 86_400_000);
+    let l = await list();
+    assert.deepEqual(l.webhooks, []);
+    assert.deepEqual(l.deletedWebhooks.map((w) => [w.id, w.name, w.url, w.deletedBy]), [[id, 'Ops', 'https://hooks.example.com/soft', 'admin-1']]);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM deliveries WHERE subscriber_id = ?').bind(id).first<{ n: number }>())!.n, 1, 'deliveries kept until purge');
+    // One row per URL: adding the deleted URL again points at Restore
+    const again = await s.req('/api/status/webhooks', send('POST', { name: 'Ops 2', url: 'https://hooks.example.com/soft' }));
+    assert.equal(again.status, 409);
+    assert.equal(((await again.json()) as { code: string }).code, 'webhook_deleted');
+
+    assert.equal((await s.req(`/api/status/webhooks/${id}/restore`, { method: 'POST' })).status, 200);
+    l = await list();
+    assert.deepEqual(l.webhooks.map((w) => w.id), [id]);
+    assert.deepEqual(l.deletedWebhooks, []);
+
+    await s.req(`/api/status/webhooks/${id}`, { method: 'DELETE' });
+    assert.equal((await s.req(`/api/status/webhooks/${id}/purge`, { method: 'POST' })).status, 200);
+    assert.equal(await db.prepare('SELECT id FROM subscribers WHERE id = ?').bind(id).first(), null);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM deliveries WHERE subscriber_id = ?').bind(id).first<{ n: number }>())!.n, 0);
+    assert.deepEqual((await list()).deletedWebhooks, []);
+    // The URL is free again once purged
+    assert.equal((await s.req('/api/status/webhooks', send('POST', { name: 'Ops', url: 'https://hooks.example.com/soft' }))).status, 201);
+
+    const actions = ((await s.env.REPORTS_DB.prepare('SELECT action FROM admin_audit_log').all<{ action: string }>()).results ?? []).map((a) => a.action);
+    for (const a of ['status.webhook.delete', 'status.webhook.restore', 'status.webhook.purge']) assert.ok(actions.includes(a), a);
+  });
+
+  it('deleted webhooks do not count against the limit; restore does', async () => {
+    const s = setup();
+    const ids: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      const r = await s.req('/api/status/webhooks', send('POST', { name: `Hook ${i}`, url: `https://hooks.example.com/${i}` }));
+      assert.equal(r.status, 201);
+      ids.push(((await r.json()) as { result: { id: string } }).result.id);
+    }
+    assert.equal((await s.req('/api/status/webhooks', send('POST', { name: 'Over', url: 'https://hooks.example.com/over' }))).status, 400);
+    await s.req(`/api/status/webhooks/${ids[0]}`, { method: 'DELETE' });
+    assert.equal((await s.req('/api/status/webhooks', send('POST', { name: 'Over', url: 'https://hooks.example.com/over' }))).status, 201);
+    const restore = await s.req(`/api/status/webhooks/${ids[0]}/restore`, { method: 'POST' });
+    assert.equal(restore.status, 400, 'restoring would go over the limit');
+    assert.match(((await restore.json()) as { error: string }).error, /at most 20/);
+  });
+
+  it('fan-out and delivery skip deleted webhooks', async () => {
+    const s = setup();
+    const kept = await (await s.req('/api/status/webhooks', send('POST', { name: 'Kept', url: 'https://hooks.example.com/kept' }))).json() as { result: { id: string } };
+    const gone = await (await s.req('/api/status/webhooks', send('POST', { name: 'Gone', url: 'https://hooks.example.com/deleted' }))).json() as { result: { id: string } };
+    const late = await (await s.req('/api/status/webhooks', send('POST', { name: 'Late', url: 'https://hooks.example.com/late' }))).json() as { result: { id: string } };
+    await s.req(`/api/status/webhooks/${gone.result.id}`, { method: 'DELETE' });
+    await s.req('/api/status/incidents', send('POST', incident));
+    // Fan out only: 'late' is deleted after its delivery was queued and before it is sent
+    await processStatusNotifyJob(s.env as never, msg(s.queued.shift()!), NOW, fakeFetch().f);
+    await s.req(`/api/status/webhooks/${late.result.id}`, { method: 'DELETE' });
+    const { f, calls } = fakeFetch();
+    await drain(s, f);
+    assert.deepEqual(calls.map((c) => c.url), ['https://hooks.example.com/kept']);
+    const rows = (await s.env.STATUS_DB.prepare('SELECT subscriber_id, status FROM deliveries').all<{ subscriber_id: string; status: string }>()).results ?? [];
+    const by = Object.fromEntries(rows.map((r) => [r.subscriber_id, r.status]));
+    assert.equal(by[kept.result.id], 'sent');
+    assert.equal(by[gone.result.id], undefined, 'no delivery row for a webhook deleted before the fan-out');
+    assert.equal(by[late.result.id], 'skipped');
+  });
+
   it('moderators cannot reach the subscription endpoints', async () => {
     const app = new Hono();
     app.use('*', async (c, next) => {

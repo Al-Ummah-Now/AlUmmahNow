@@ -17,9 +17,11 @@
  *
  * Subscriptions (lib/status-notify.ts): posting an incident or an update with a public component
  * queues its announcement to every active subscriber.
- *   GET    /subscriptions                 email counts (no addresses), webhooks, the last 20 notifications with delivery counts
+ *   GET    /subscriptions                 email counts (no addresses), webhooks, deleted webhooks, the last 20 notifications with delivery counts
  *   POST   /webhooks                      { name, url } → 201 with the signing secret (shown once)
- *   DELETE /webhooks/:id
+ *   DELETE /webhooks/:id                  soft delete (stops at once, restorable for 30 days)
+ *   POST   /webhooks/:id/restore
+ *   POST   /webhooks/:id/purge            delete permanently now (with its delivery records)
  *   POST   /subscribers/remove            { email } removes that email subscriber (a support erasure request)
  *   POST   /notifications/:id/retry       queues its failed deliveries again
  */
@@ -47,7 +49,7 @@ type C = Context<Env>;
 const app = new Hono<Env>();
 const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
-/** Deleted incidents are purged by the status Worker after this many days. */
+/** Deleted incidents and webhooks are purged by the status Worker after this many days. */
 export const STATUS_RESTORE_DAYS = 30;
 
 app.use('*', async (c, next) => {
@@ -349,11 +351,38 @@ app.post('/incidents/:id/purge', async (c) => {
 const WEBHOOK_NAME_MAX = 80;
 const MAX_WEBHOOKS = 20;
 
+interface WebhookRow {
+  id: string;
+  name: string | null;
+  address: string;
+  created_at: string;
+  created_by: string | null;
+  deleted_at: string | null;
+  deleted_by: string | null;
+}
+
+const purgeAfterOf = (deletedAt: string) => new Date(Date.parse(deletedAt) + STATUS_RESTORE_DAYS * 86_400_000).toISOString();
+const webhookNotFound = (c: C) => c.json({ success: false, code: 'not_found', error: 'No such webhook' }, 404);
+const loadWebhook = (db: D1Database, id: string) =>
+  db.prepare("SELECT id, name, address, created_at, created_by, deleted_at, deleted_by FROM subscribers WHERE id = ? AND kind = 'webhook'").bind(id).first<WebhookRow>();
+const activeWebhookCount = async (db: D1Database) =>
+  Number((await db.prepare("SELECT COUNT(*) AS n FROM subscribers WHERE kind = 'webhook' AND deleted_at IS NULL").first<{ n: number }>())?.n ?? 0);
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
+}
+
 app.get('/subscriptions', async (c) => {
   const db = c.env.STATUS_DB!;
-  const [counts, webhooks, notes] = await Promise.all([
+  const purgeBefore = new Date(Date.now() - STATUS_RESTORE_DAYS * 86_400_000).toISOString();
+  const [counts, webhooks, deleted, notes] = await Promise.all([
     db.prepare("SELECT status, COUNT(*) AS n FROM subscribers WHERE kind = 'email' GROUP BY status").all<{ status: string; n: number }>(),
-    db.prepare("SELECT id, name, address, created_at, created_by FROM subscribers WHERE kind = 'webhook' ORDER BY created_at").all<{ id: string; name: string | null; address: string; created_at: string; created_by: string | null }>(),
+    db.prepare("SELECT id, name, address, created_at, created_by, deleted_at, deleted_by FROM subscribers WHERE kind = 'webhook' AND deleted_at IS NULL ORDER BY created_at").all<WebhookRow>(),
+    // Deleted webhooks still in their restore window (the daily prune deletes older ones)
+    db.prepare("SELECT id, name, address, created_at, created_by, deleted_at, deleted_by FROM subscribers WHERE kind = 'webhook' AND deleted_at IS NOT NULL AND deleted_at >= ? ORDER BY deleted_at DESC LIMIT 50").bind(purgeBefore).all<WebhookRow>(),
     db
       .prepare(
         `SELECT n.id, n.incident_id, n.event, n.created_at, n.fanned_out_at, n.recipients, i.title_en, i.title_ar, i.kind,
@@ -376,6 +405,16 @@ app.get('/subscriptions', async (c) => {
     result: {
       email: { active: count('active'), pending: count('pending') },
       webhooks: (webhooks.results ?? []).map((w) => ({ id: w.id, name: w.name ?? '', url: w.address, createdAt: w.created_at, createdBy: w.created_by, last: lastByHook.get(w.id) ?? null })),
+      deletedWebhooks: (deleted.results ?? []).map((w) => ({
+        id: w.id,
+        name: w.name ?? '',
+        url: w.address,
+        createdAt: w.created_at,
+        createdBy: w.created_by,
+        deletedAt: w.deleted_at!,
+        deletedBy: w.deleted_by,
+        purgeAfter: purgeAfterOf(w.deleted_at!),
+      })),
       notifications: (notes.results ?? []).map((n) => ({
         id: n.id as string,
         incidentId: n.incident_id as string,
@@ -401,9 +440,14 @@ app.post('/webhooks', async (c) => {
   const checked = validateWebhookUrl(b.url, c.env.ENVIRONMENT);
   if ('error' in checked) return bad(c, checked.error);
   const db = c.env.STATUS_DB!;
-  const total = await db.prepare("SELECT COUNT(*) AS n FROM subscribers WHERE kind = 'webhook'").first<{ n: number }>();
-  if (Number(total?.n ?? 0) >= MAX_WEBHOOKS) return bad(c, `at most ${MAX_WEBHOOKS} webhooks`);
-  if (await db.prepare("SELECT id FROM subscribers WHERE kind = 'webhook' AND address = ?").bind(checked.url).first()) return c.json({ success: false, code: 'conflict', error: 'This URL is already registered' }, 409);
+  // Deleted webhooks waiting in their restore window do not count against the limit
+  if ((await activeWebhookCount(db)) >= MAX_WEBHOOKS) return bad(c, `at most ${MAX_WEBHOOKS} webhooks`);
+  const existing = await db.prepare("SELECT id, deleted_at FROM subscribers WHERE kind = 'webhook' AND address = ?").bind(checked.url).first<{ id: string; deleted_at: string | null }>();
+  if (existing?.deleted_at) {
+    // One row per URL (UNIQUE (kind, address)): restore the deleted one, or delete it permanently first
+    return c.json({ success: false, code: 'webhook_deleted', error: 'This URL belongs to a recently deleted webhook: restore it or delete it permanently first' }, 409);
+  }
+  if (existing) return c.json({ success: false, code: 'conflict', error: 'This URL is already registered' }, 409);
   const id = crypto.randomUUID();
   const secret = newWebhookSecret();
   const now = new Date().toISOString();
@@ -415,14 +459,42 @@ app.post('/webhooks', async (c) => {
   return c.json({ success: true, result: { id, name, url: checked.url, createdAt: now, secret } }, 201);
 });
 
+/** Soft delete: fan-out and delivery skip it at once; restorable for 30 days, then the status Worker's prune deletes it. */
 app.delete('/webhooks/:id', async (c) => {
   const id = c.req.param('id');
-  if (!ID.test(id)) return c.json({ success: false, code: 'not_found', error: 'No such webhook' }, 404);
+  if (!ID.test(id)) return webhookNotFound(c);
   const db = c.env.STATUS_DB!;
-  const row = await db.prepare("SELECT id, name, address FROM subscribers WHERE id = ? AND kind = 'webhook'").bind(id).first<{ id: string; name: string | null; address: string }>();
-  if (!row) return c.json({ success: false, code: 'not_found', error: 'No such webhook' }, 404);
-  await db.batch([db.prepare('DELETE FROM deliveries WHERE subscriber_id = ?').bind(id), db.prepare('DELETE FROM subscribers WHERE id = ?').bind(id)]);
-  await audit(c.env.REPORTS_DB, { actorId: actorOf(c), action: 'status.webhook.delete', targetType: 'status_webhook', targetId: id, metadata: { name: row.name, host: new URL(row.address).host } });
+  const row = await loadWebhook(db, id);
+  if (!row || row.deleted_at) return webhookNotFound(c);
+  const now = new Date().toISOString();
+  await db.prepare("UPDATE subscribers SET deleted_at = ?, deleted_by = ? WHERE id = ? AND kind = 'webhook' AND deleted_at IS NULL").bind(now, actorOf(c), id).run();
+  await audit(c.env.REPORTS_DB, { actorId: actorOf(c), action: 'status.webhook.delete', targetType: 'status_webhook', targetId: id, metadata: { name: row.name, host: hostOf(row.address) } });
+  return c.json({ success: true, result: { id, deletedAt: now, purgeAfter: purgeAfterOf(now) } });
+});
+
+app.post('/webhooks/:id/restore', async (c) => {
+  const id = c.req.param('id');
+  if (!ID.test(id)) return webhookNotFound(c);
+  const db = c.env.STATUS_DB!;
+  const row = await loadWebhook(db, id);
+  if (!row || !row.deleted_at) return webhookNotFound(c);
+  if ((await activeWebhookCount(db)) >= MAX_WEBHOOKS) return bad(c, `at most ${MAX_WEBHOOKS} webhooks`);
+  await db.prepare("UPDATE subscribers SET deleted_at = NULL, deleted_by = NULL WHERE id = ? AND kind = 'webhook'").bind(id).run();
+  await audit(c.env.REPORTS_DB, { actorId: actorOf(c), action: 'status.webhook.restore', targetType: 'status_webhook', targetId: id, metadata: { name: row.name, host: hostOf(row.address) } });
+  return c.json({ success: true, result: { id, name: row.name ?? '', url: row.address, createdAt: row.created_at } });
+});
+
+app.post('/webhooks/:id/purge', async (c) => {
+  const id = c.req.param('id');
+  if (!ID.test(id)) return webhookNotFound(c);
+  const db = c.env.STATUS_DB!;
+  const row = await loadWebhook(db, id);
+  // Only a deleted webhook can be purged: deleting first keeps the 30-day restore window the default
+  if (!row || !row.deleted_at) return webhookNotFound(c);
+  const del = await db.prepare("DELETE FROM subscribers WHERE id = ? AND kind = 'webhook' AND deleted_at IS NOT NULL").bind(id).run();
+  if (!((del.meta as { changes?: number } | undefined)?.changes ?? 0)) return webhookNotFound(c);
+  await db.prepare('DELETE FROM deliveries WHERE subscriber_id = ?').bind(id).run();
+  await audit(c.env.REPORTS_DB, { actorId: actorOf(c), action: 'status.webhook.purge', targetType: 'status_webhook', targetId: id, metadata: { name: row.name, host: hostOf(row.address) } });
   return c.json({ success: true, result: { id } });
 });
 

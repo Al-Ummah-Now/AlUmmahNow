@@ -184,6 +184,7 @@ describe('step-up routes', () => {
       'POST /api/content/deletions/:kind/:id/purge',
       'POST /api/trash/:kind/:id/purge',
       'POST /api/status/incidents/:id/purge',
+      'POST /api/status/webhooks/:id/purge',
       'POST /api/invites/:id/purge',
       'POST /api/review/:id/reveal',
       'POST /api/review/:id/decision',
