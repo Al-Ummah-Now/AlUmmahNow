@@ -7,16 +7,34 @@ import { SDR_END, toJpegFilters, toSdrFilters, toWebpFilters } from './colour.mj
 
 /** @typedef {import('./colour.mjs').SdrPlan} SdrPlan */
 
-/** Short side → peak bitrate cap (bits/s). CRF 23 keeps lectures well under it. */
+/**
+ * Short side → peak bitrate cap (bits/s). CRF 23 keeps lectures well under it. Three rungs: 480p sat
+ * between 360p and 720p on every screen it would serve; older renditions that have it keep it.
+ * `audio` is the per-rung AAC budget a pre-encoded (muxed) rung is checked against (prebuilt.mjs);
+ * the server's own encode writes one shared audio rendition instead (SHARED_AUDIO_BITRATE).
+ */
 export const RUNGS = [
 	{ name: '360p', short: 360, maxrate: 800_000, audio: 96_000 },
-	{ name: '480p', short: 480, maxrate: 1_400_000, audio: 128_000 },
 	{ name: '720p', short: 720, maxrate: 2_800_000, audio: 128_000 },
 	{ name: '1080p', short: 1080, maxrate: 5_000_000, audio: 128_000 },
 ];
 
+/** Rungs older renditions (and pre-encoders on an older ladder) may still carry. */
+export const LEGACY_RUNGS = ['480p'];
+
 export const SEGMENT_SECONDS = 6;
 export const GOP_SECONDS = 2;
+
+/**
+ * Each rendition is one fMP4 file: the init at byte 0, then every segment, addressed by
+ * EXT-X-BYTERANGE (`-hls_flags single_file`). Two objects per rendition instead of one per segment.
+ */
+export const STREAM_FILE = 'stream.mp4';
+/** The audio rendition every rung shares (EXT-X-MEDIA TYPE=AUDIO): `<out>/audio/index.m3u8`. */
+export const AUDIO_RENDITION = 'audio';
+export const AUDIO_GROUP = 'aud';
+/** The shared audio: AAC stereo, encoded once for every rung. */
+export const SHARED_AUDIO_BITRATE = 128_000;
 
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 const evenDown = (n) => Math.max(2, Math.floor(n / 2) * 2);
@@ -51,8 +69,10 @@ export function ladderFor(src) {
 }
 
 /**
- * FFmpeg arguments for one pass: decode once, split, scale per rung, fMP4 HLS
- * with a master playlist. Output: <out>/<rung>/index.m3u8, init.mp4, seg_00001.m4s …
+ * FFmpeg arguments for one pass: decode once, split, scale per rung, fMP4 HLS. Output:
+ *   <out>/<rung>/index.m3u8 + stream.mp4     video only, byte ranges into one file
+ *   <out>/audio/index.m3u8 + stream.mp4      the audio, encoded once (when the source has sound)
+ *   <out>/master.m3u8                        FFmpeg's; replaced by publishedMaster() before upload
  * Every rung is SDR BT.709 and tagged so (colour.mjs); `plan` says what the source needs for that, `cube`
  * is the tone-mapping table of an HDR one.
  * @param {{ input: string, out: string, rungs: ReturnType<typeof ladderFor>, hasAudio: boolean, fps?: number, preset?: string, plan?: SdrPlan, cube?: string }} o
@@ -72,12 +92,10 @@ export function ffmpegArgs(o) {
 		args.push(`-crf:v:${i}`, '23', `-maxrate:v:${i}`, String(r.maxrate), `-bufsize:v:${i}`, String(r.maxrate * 2));
 		if (fps) args.push(`-r:v:${i}`, String(fps));
 	});
-	if (o.hasAudio) {
-		o.rungs.forEach((r, i) => {
-			args.push('-map', 'a:0');
-			args.push(`-c:a:${i}`, 'aac', `-b:a:${i}`, String(r.audio), `-ac:a:${i}`, '2');
-		});
-	}
+	// One audio encode for every rung (it used to be encoded once per rung, muxed into each)
+	if (o.hasAudio) args.push('-map', 'a:0', '-c:a:0', 'aac', '-b:a:0', String(SHARED_AUDIO_BITRATE), '-ac:a:0', '2');
+	const streams = o.rungs.map((r, i) => (o.hasAudio ? `v:${i},agroup:${AUDIO_GROUP},name:${r.name}` : `v:${i},name:${r.name}`));
+	if (o.hasAudio) streams.unshift(`a:0,agroup:${AUDIO_GROUP},name:${AUDIO_RENDITION}`);
 	args.push(
 		'-preset', o.preset || 'veryfast',
 		'-sc_threshold', '0',
@@ -86,11 +104,10 @@ export function ffmpegArgs(o) {
 		'-hls_time', String(SEGMENT_SECONDS),
 		'-hls_playlist_type', 'vod',
 		'-hls_segment_type', 'fmp4',
-		'-hls_fmp4_init_filename', 'init.mp4',
-		'-hls_flags', 'independent_segments',
-		'-hls_segment_filename', `${o.out}/%v/seg_%05d.m4s`,
+		'-hls_flags', 'single_file+independent_segments',
+		'-hls_segment_filename', `${o.out}/%v/${STREAM_FILE}`,
 		'-master_pl_name', 'master.m3u8',
-		'-var_stream_map', o.rungs.map((r, i) => (o.hasAudio ? `v:${i},a:${i},name:${r.name}` : `v:${i},name:${r.name}`)).join(' '),
+		'-var_stream_map', streams.join(' '),
 		'-progress', 'pipe:1',
 		'-stats_period', '5',
 		`${o.out}/%v/index.m3u8`,
@@ -98,12 +115,99 @@ export function ffmpegArgs(o) {
 	return args;
 }
 
+/**
+ * Attribute list of an #EXT-X-STREAM-INF / #EXT-X-MEDIA line (quoted values may hold commas).
+ * @param {string} text
+ * @returns {Record<string, string>}
+ */
+export function parseAttributes(text) {
+	/** @type {Record<string, string>} */
+	const out = {};
+	const re = /([A-Z0-9-]+)=("[^"]*"|[^,]*)/g;
+	let m;
+	while ((m = re.exec(text))) out[m[1]] = m[2].startsWith('"') ? m[2].slice(1, -1) : m[2];
+	return out;
+}
+
+/**
+ * A master playlist's rung variants: rung name (the URI's folder), attributes. Only our own layout
+ * (`<rung>/index.m3u8`) is accepted; anything else (FFmpeg's audio-only variant) is left out.
+ * @returns {{ rung: string, attrs: Record<string, string> }[]}
+ */
+export function masterVariants(text) {
+	const lines = String(text).split(/\r?\n/).map((l) => l.trim());
+	const out = [];
+	for (let i = 0; i < lines.length; i++) {
+		if (!lines[i].startsWith('#EXT-X-STREAM-INF:')) continue;
+		const uri = lines.slice(i + 1).find((l) => l && !l.startsWith('#'));
+		const m = /^([0-9]{2,4}p)\/index\.m3u8$/.exec(uri || '');
+		if (!m) continue;
+		out.push({ rung: m[1], attrs: parseAttributes(lines[i].slice('#EXT-X-STREAM-INF:'.length)) });
+	}
+	return out;
+}
+
+/**
+ * Whether a master's rungs are video only and share the audio rendition (`audio/index.m3u8`).
+ * Older renditions carry their audio inside every rung, and this is false for them.
+ */
+export function hasSharedAudio(text) {
+	return String(text)
+		.split(/\r?\n/)
+		.some((l) => {
+			const line = l.trim();
+			if (!line.startsWith('#EXT-X-MEDIA:')) return false;
+			const a = parseAttributes(line.slice('#EXT-X-MEDIA:'.length));
+			return a.TYPE === 'AUDIO' && a.URI === `${AUDIO_RENDITION}/index.m3u8`;
+		});
+}
+
+/**
+ * The master we publish over FFmpeg's: the rungs lowest first, each pointing at the shared audio
+ * group when there is sound. FFmpeg's own also lists the audio rendition as a variant of its own,
+ * which a player could switch down to and lose the picture; that variant is left out here.
+ * BANDWIDTH stays FFmpeg's (it already counts the group's audio).
+ * @param {string} text FFmpeg's master.m3u8
+ * @param {{ hasAudio: boolean }} o
+ */
+export function publishedMaster(text, o) {
+	const variants = masterVariants(text);
+	if (!variants.length) throw new Error('ffmpeg wrote no rung variants');
+	const lines = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-INDEPENDENT-SEGMENTS'];
+	if (o.hasAudio) {
+		lines.push(`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="${AUDIO_GROUP}",NAME="Original",DEFAULT=YES,AUTOSELECT=YES,CHANNELS="2",URI="${AUDIO_RENDITION}/index.m3u8"`);
+	}
+	const short = (v) => {
+		const [w, h] = String(v.attrs.RESOLUTION || '').split('x').map(Number);
+		return Math.min(w || 0, h || 0);
+	};
+	for (const v of [...variants].sort((a, b) => short(a) - short(b))) {
+		const a = v.attrs;
+		const parts = [`BANDWIDTH=${Number(a.BANDWIDTH) || 0}`];
+		if (a['AVERAGE-BANDWIDTH']) parts.push(`AVERAGE-BANDWIDTH=${Number(a['AVERAGE-BANDWIDTH']) || 0}`);
+		if (a.RESOLUTION) parts.push(`RESOLUTION=${a.RESOLUTION}`);
+		if (a['FRAME-RATE']) parts.push(`FRAME-RATE=${a['FRAME-RATE']}`);
+		const video = String(a.CODECS || '').split(',').map((c) => c.trim()).filter((c) => c && !/^mp4a\./.test(c));
+		const codecs = [...(video.length ? video : ['avc1.640028']), ...(o.hasAudio ? ['mp4a.40.2'] : [])];
+		parts.push(`CODECS="${codecs.join(',')}"`);
+		if (o.hasAudio) parts.push(`AUDIO="${AUDIO_GROUP}"`);
+		lines.push(`#EXT-X-STREAM-INF:${parts.join(',')}`, `${v.rung}/index.m3u8`);
+	}
+	return `${lines.join('\n')}\n`;
+}
+
+/** The number of segments a media playlist lists (byte-range or file per segment). */
+export function segmentCount(playlist) {
+	return String(playlist).split(/\r?\n/).filter((l) => l.trim().startsWith('#EXTINF:')).length;
+}
+
 /** The progressive MP4's file name (D-SEO-11: search engines' contentUrl for public videos). */
 export const MP4_FILE = 'video.mp4';
 
 /**
- * The rung the progressive MP4 copies: 480p (good enough to index and preview, about 0.45 GB an hour),
- * else the highest rung below it for a smaller source.
+ * The rung the progressive MP4 copies: 360p, the smallest full rung (search engines' contentUrl,
+ * previews and offline saves). A rendition from before the three-rung ladder still has 480p and
+ * keeps using it, so a remux of an older video gives the same file as its transcode did.
  * @param {{ name: string, width: number, height: number }[]} rungs
  */
 export function mp4Rung(rungs) {
@@ -116,32 +220,38 @@ export function mp4Rung(rungs) {
 }
 
 /**
- * FFmpeg arguments that remux a rung's fMP4 HLS (init.mp4 + segments) into one progressive MP4,
- * moov first (+faststart). Stream copy: no second encode.
- * @param {{ out: string, rung: string }} o
+ * FFmpeg arguments that remux a rung's fMP4 HLS into one progressive MP4, moov first (+faststart).
+ * Stream copy: no second encode. With `audio` (a rendition whose rungs are video only), the shared
+ * audio rendition is muxed in beside the rung's video.
+ * @param {{ out: string, rung: string, audio?: string }} o
  */
 export function mp4Args(o) {
-	return ['-hide_banner', '-nostdin', '-y', '-allowed_extensions', 'ALL', '-i', `${o.out}/${o.rung}/index.m3u8`, '-map', '0', '-c', 'copy', '-movflags', '+faststart', `${o.out}/${MP4_FILE}`];
+	const input = (dir) => ['-allowed_extensions', 'ALL', '-i', `${o.out}/${dir}/index.m3u8`];
+	const maps = o.audio ? ['-map', '0:v:0', '-map', '1:a:0'] : ['-map', '0'];
+	return ['-hide_banner', '-nostdin', '-y', ...input(o.rung), ...(o.audio ? input(o.audio) : []), ...maps, '-c', 'copy', '-movflags', '+faststart', `${o.out}/${MP4_FILE}`];
 }
 
 /**
  * Files a rung's media playlist needs beside it (the EXT-X-MAP init, then every segment), or null
  * when the playlist is not one of ours: any name outside [A-Za-z0-9._-] (a path, a URL) is refused.
+ * A single-file rendition (byte ranges) needs just the one file.
  * @param {string} playlist
  * @returns {string[] | null}
  */
 export function playlistFiles(playlist) {
 	const files = [];
+	let media = 0;
 	for (const raw of playlist.split(/\r?\n/)) {
 		const line = raw.trim();
 		if (!line) continue;
 		const map = /^#EXT-X-MAP:.*URI="([^"]+)"/.exec(line);
 		const name = map ? map[1] : line.startsWith('#') ? null : line;
 		if (name === null) continue;
+		if (!map) media++;
 		if (!/^[A-Za-z0-9._-]{1,64}$/.test(name) || name === '.' || name === '..') return null;
 		if (!files.includes(name)) files.push(name);
 	}
-	return files.length > 1 ? files : null;
+	return media > 0 && (files.length > 1 || /#EXT-X-BYTERANGE:/.test(playlist)) ? files : null;
 }
 
 /** Where the poster frame is taken: 10% in, at most 30 s, at least 0. */

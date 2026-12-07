@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ladderFor } from '../container/ladder.mjs';
-import { avcCodec, bestCorrelation, contentMatches, correlation, envelope, frameDistance, masterPlaylist, matchTimes, mediaPlaylist, parseMediaPlaylist, stagedPathAllowed, verifyRenditions } from '../container/prebuilt.mjs';
+import { avcCodec, bestCorrelation, contentMatches, correlation, envelope, frameDistance, masterPlaylist, matchTimes, mediaPlaylist, offeredRungs, parseMediaPlaylist, stagedPathAllowed, verifyRenditions } from '../container/prebuilt.mjs';
 
 function playlist(segs: number[], extra = '') {
 	return ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-TARGETDURATION:6', '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-MAP:URI="init.mp4"', ...segs.flatMap((s, i) => [`#EXTINF:${s},`, `seg_${String(i + 1).padStart(5, '0')}.m4s`]), extra, '#EXT-X-ENDLIST'].filter(Boolean).join('\n');
@@ -47,6 +47,38 @@ describe('parseMediaPlaylist', () => {
 		assert.equal((parseMediaPlaylist(`${playlist([6])}\nseg_00009.m4s`) as any).reason, 'playlist_not_vod');
 		assert.equal((parseMediaPlaylist(playlist([6]).replace('#EXTINF:6,', '#EXTINF:6,\n#EXTINF:6,')) as any).reason, 'playlist_extinf');
 		assert.equal((parseMediaPlaylist(playlist([6]).replace('#EXTINF:6,', '#EXTINF:6,title')) as any).reason, 'playlist_extinf');
+	});
+});
+
+describe('parseMediaPlaylist (single-file byte ranges)', () => {
+	const single = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-TARGETDURATION:6', '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-INDEPENDENT-SEGMENTS', '#EXT-X-MAP:URI="stream.mp4",BYTERANGE="826@0"', '#EXTINF:6.000000,', '#EXT-X-BYTERANGE:280403@826', 'stream.mp4', '#EXTINF:2.000000,', '#EXT-X-BYTERANGE:101645', 'stream.mp4', '#EXT-X-ENDLIST', ''].join('\n');
+	it('reads our own single-file rendition when asked to', () => {
+		const pl = parseMediaPlaylist(single, { byteRange: true });
+		assert.ok(pl.ok, JSON.stringify(pl));
+		assert.equal(pl.init, 'stream.mp4');
+		assert.deepEqual(pl.initRange, { offset: 0, length: 826 });
+		// A range without @offset starts where the previous one of the file ended
+		assert.deepEqual(pl.segments, [{ file: 'stream.mp4', seconds: 6, range: { offset: 826, length: 280403 } }, { file: 'stream.mp4', seconds: 2, range: { offset: 281229, length: 101645 } }]);
+	});
+	it('never takes byte ranges in a creator\'s upload', () => {
+		assert.deepEqual(parseMediaPlaylist(single), { ok: false, reason: 'playlist_features' });
+	});
+	it('refuses a range twice over the same bytes or without its segment', () => {
+		assert.equal((parseMediaPlaylist(single.replace('#EXT-X-BYTERANGE:101645\n', '#EXT-X-BYTERANGE:280403@826\n'), { byteRange: true }) as { reason: string }).reason, 'playlist_duplicates');
+		assert.equal((parseMediaPlaylist(single.replace('#EXT-X-BYTERANGE:101645\nstream.mp4\n', '#EXT-X-BYTERANGE:101645\n'), { byteRange: true }) as { reason: string }).reason, 'playlist_extinf');
+	});
+});
+
+describe('offeredRungs (an encoder on an older ladder)', () => {
+	const names = ['360p', '720p', '1080p'];
+	it('leaves out 480p and keeps the rungs this ladder has', () => {
+		assert.deepEqual(offeredRungs(['360p', '480p', '720p', '1080p'], names), ['360p', '720p', '1080p']);
+		assert.deepEqual(offeredRungs(['360p', '720p'], names), ['360p', '720p']);
+	});
+	it('refuses any other rung, and 480p when it is all there is beside an unknown one', () => {
+		assert.equal(offeredRungs(['360p', '2160p'], names), null);
+		assert.equal(offeredRungs('360p', names), null);
+		assert.deepEqual(offeredRungs(['480p'], ['360p', '480p']), ['480p']);
 	});
 });
 

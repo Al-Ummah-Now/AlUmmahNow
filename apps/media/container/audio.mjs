@@ -2,16 +2,23 @@
 // test/audio-tracks.test.ts; server.mjs runs them.
 //
 // A video with extra tracks plays a demuxed package of its ready rendition (MA1/MA2):
-//   <prefix>/a/v/<rung>/…   video only, stream copy of the rung
-//   <prefix>/a/orig/…       the original audio, stream copy of the top rung's audio
+//   <prefix>/a/v/<rung>/…   video only, stream copy of the rung (older, muxed renditions only)
+//   <prefix>/a/orig/…       the original audio: stream copy of the top rung's audio (muxed), or a
+//                           copy of the shared audio rendition's two files (audio/…, newer renditions)
 //   <prefix>/a/<trackId>/…  each extra track, stream copy of its normalised track.m4a
 //   <prefix>/master_a<n>.m3u8
+// A rendition with a shared audio rendition (ladder.mjs hasSharedAudio) has video-only rungs
+// already: its package master points at <rung>/index.m3u8 itself and nothing is split. Every
+// rendition the package writes is a single byte-range file (stream.mp4); folders written earlier
+// as init.mp4 + seg_*.m4s stay as they are and keep playing.
 // Measured 2026-11-14 (VHS 3.17): alternate audio beside muxed rungs never switched; a fully
 // demuxed package switches in under a second both ways, so the original is its own rendition too.
 
-import { SEGMENT_SECONDS } from './ladder.mjs';
+import { SEGMENT_SECONDS, STREAM_FILE, masterVariants, parseAttributes } from './ladder.mjs';
 
-/** Normalised track bitrate (the rendition's own audio is 128k from 480p up). */
+export { masterVariants, parseAttributes };
+
+/** Normalised track bitrate (the same as the rendition's shared audio). */
 export const TRACK_BITRATE = 128_000;
 export const TRACK_FILE = 'track.m4a';
 
@@ -33,16 +40,18 @@ export function normaliseArgs(o) {
 	];
 }
 
-/** fMP4 HLS of one stream copy, 6 s segments (the ladder's), playlist last in `<dir>/index.m3u8`. */
+/**
+ * fMP4 HLS of one stream copy, 6 s segments (the ladder's), as one byte-range file
+ * (`<dir>/stream.mp4`) and its playlist `<dir>/index.m3u8`.
+ */
 function hlsOut(dir) {
 	return [
 		'-f', 'hls',
 		'-hls_time', String(SEGMENT_SECONDS),
 		'-hls_playlist_type', 'vod',
 		'-hls_segment_type', 'fmp4',
-		'-hls_fmp4_init_filename', 'init.mp4',
-		'-hls_flags', 'independent_segments',
-		'-hls_segment_filename', `${dir}/seg_%05d.m4s`,
+		'-hls_flags', 'single_file+independent_segments',
+		'-hls_segment_filename', `${dir}/${STREAM_FILE}`,
 		`${dir}/index.m3u8`,
 	];
 }
@@ -63,38 +72,6 @@ export function splitRungArgs(o) {
 /** A normalised track as an audio-only rendition (stream copy). */
 export function trackHlsArgs(o) {
 	return ['-hide_banner', '-nostdin', '-y', '-i', o.input, '-map', '0:a:0', '-c', 'copy', ...hlsOut(o.dir)];
-}
-
-/**
- * Attribute list of an #EXT-X-STREAM-INF / #EXT-X-MEDIA line (quoted values may hold commas).
- * @param {string} text
- * @returns {Record<string, string>}
- */
-export function parseAttributes(text) {
-	/** @type {Record<string, string>} */
-	const out = {};
-	const re = /([A-Z0-9-]+)=("[^"]*"|[^,]*)/g;
-	let m;
-	while ((m = re.exec(text))) out[m[1]] = m[2].startsWith('"') ? m[2].slice(1, -1) : m[2];
-	return out;
-}
-
-/**
- * The rendition master's variants: rung name (the URI's folder), attributes. Only our own layout
- * (`<rung>/index.m3u8`) is accepted.
- * @returns {{ rung: string, attrs: Record<string, string> }[]}
- */
-export function masterVariants(text) {
-	const lines = String(text).split(/\r?\n/).map((l) => l.trim());
-	const out = [];
-	for (let i = 0; i < lines.length; i++) {
-		if (!lines[i].startsWith('#EXT-X-STREAM-INF:')) continue;
-		const uri = lines.slice(i + 1).find((l) => l && !l.startsWith('#'));
-		const m = /^([0-9]{2,4}p)\/index\.m3u8$/.exec(uri || '');
-		if (!m) continue;
-		out.push({ rung: m[1], attrs: parseAttributes(lines[i].slice('#EXT-X-STREAM-INF:'.length)) });
-	}
-	return out;
 }
 
 /** The video codec of a variant's CODECS (its audio codec goes: audio is a rendition now). */
@@ -123,8 +100,10 @@ export function uniqueNames(tracks) {
 /**
  * The package master (MA3): every track an EXT-X-MEDIA rendition in group "aud", one DEFAULT=YES
  * (the creator's default, else the first), audio description marked for assistive selection, and
- * every rung pointing at its video-only copy with AUDIO="aud".
- * @param {{ variants: { rung: string, attrs: Record<string, string> }[], tracks: { id: string, language: string, label: string, kind: string, isDefault: boolean }[], audioBandwidth?: number }} o
+ * every rung pointing at its video-only copy with AUDIO="aud". With `shared` (the rendition's rungs
+ * are video only already) the rungs themselves are the video, and their BANDWIDTH already counts
+ * the audio.
+ * @param {{ variants: { rung: string, attrs: Record<string, string> }[], tracks: { id: string, language: string, label: string, kind: string, isDefault: boolean }[], audioBandwidth?: number, shared?: boolean }} o
  */
 export function packageMaster(o) {
 	if (!o.tracks.length) throw new Error('no tracks');
@@ -147,7 +126,7 @@ export function packageMaster(o) {
 		];
 		lines.push(`#EXT-X-MEDIA:${attrs.join(',')}`);
 	});
-	const audio = o.audioBandwidth ?? TRACK_BITRATE;
+	const audio = o.audioBandwidth ?? (o.shared ? 0 : TRACK_BITRATE);
 	for (const v of o.variants) {
 		const a = v.attrs;
 		const bw = (Number(a.BANDWIDTH) || 0) + audio;
@@ -158,7 +137,7 @@ export function packageMaster(o) {
 		parts.push(`CODECS="${videoCodecs(a.CODECS)},mp4a.40.2"`);
 		parts.push('AUDIO="aud"');
 		lines.push(`#EXT-X-STREAM-INF:${parts.join(',')}`);
-		lines.push(`a/v/${v.rung}/index.m3u8`);
+		lines.push(o.shared ? `${v.rung}/index.m3u8` : `a/v/${v.rung}/index.m3u8`);
 	}
 	return lines.join('\n') + '\n';
 }
@@ -178,7 +157,7 @@ export function audioStreams(probe) {
 }
 
 /**
- * Upload order of one rendition folder: init and segments first, the playlist last, so a playlist
+ * Upload order of one rendition folder: the media (stream.mp4, or init and segments) first, the playlist last, so a playlist
  * that exists always has its files (the next package build skips a folder whose playlist exists).
  * @param {string[]} files names in the folder
  */

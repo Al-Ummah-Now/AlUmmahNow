@@ -62,7 +62,7 @@ export class RungTracker {
 
 /**
  * The upload order, as groups uploaded one after the other:
- *   1. stills and anything outside a rung folder (no playlists),
+ *   1. stills and anything outside a rung folder (no playlists; the shared audio's stream.mp4),
  *   2. per rung, lowest first: its segments and init, then its playlist,
  *   3. the master playlist last.
  * A player can never fetch a playlist whose segments are not in R2 yet.
@@ -79,7 +79,7 @@ export function uploadPlan(files, rungs) {
 		const mine = files.filter((f) => f.startsWith(`${r.name}/`));
 		plan.push({ rung: r.name, files: mine.filter((f) => !isPlaylist(f)), playlists: mine.filter(isPlaylist) });
 	}
-	// Any other playlist (none today), then the master
+	// Any other playlist (the shared audio rendition's), then the master
 	plan.push({ rung: null, files: files.filter((f) => isPlaylist(f) && !inRung(f) && f !== 'master.m3u8') });
 	plan.push({ rung: null, files: files.filter((f) => f === 'master.m3u8') });
 	return plan;

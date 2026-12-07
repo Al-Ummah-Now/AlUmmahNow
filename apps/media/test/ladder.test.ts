@@ -1,26 +1,30 @@
 import { describe, it } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { bandwidthOf, displaySize, ffmpegArgs, ladderFor, MP4_FILE, mp4Args, mp4Rung, isNoFrameFailure, posterTime, progressSeconds, stillWithFallbacks, stillsArgs } from '../container/ladder.mjs';
+import { bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, isNoFrameFailure, playlistFiles, posterTime, progressSeconds, publishedMaster, RUNGS, segmentCount, stillWithFallbacks, stillsArgs } from '../container/ladder.mjs';
 
 describe('ladderFor', () => {
-	it('gives a 1080p landscape source all four rungs at 16:9', () => {
+	it('gives a 1080p landscape source all three rungs at 16:9', () => {
 		const rungs = ladderFor({ width: 1920, height: 1080 });
-		assert.deepEqual(rungs.map((r: { name: string }) => r.name), ['360p', '480p', '720p', '1080p']);
-		assert.deepEqual(rungs.map((r: { width: number; height: number }) => [r.width, r.height]), [[640, 360], [854, 480], [1280, 720], [1920, 1080]]);
+		assert.deepEqual(rungs.map((r: { name: string }) => r.name), ['360p', '720p', '1080p']);
+		assert.deepEqual(rungs.map((r: { width: number; height: number }) => [r.width, r.height]), [[640, 360], [1280, 720], [1920, 1080]]);
+	});
+	it('has no 480p rung any more', () => {
+		assert.deepEqual(RUNGS.map((r: { name: string }) => r.name), ['360p', '720p', '1080p']);
+		assert.deepEqual(ladderFor({ width: 854, height: 480 }).map((r: { name: string }) => r.name), ['360p']);
 	});
 	it('never goes above the source', () => {
-		assert.deepEqual(ladderFor({ width: 1280, height: 720 }).map((r: { name: string }) => r.name), ['360p', '480p', '720p']);
+		assert.deepEqual(ladderFor({ width: 1280, height: 720 }).map((r: { name: string }) => r.name), ['360p', '720p']);
 	});
 	it('names portrait (Shorts) rungs by the short side', () => {
 		const rungs = ladderFor({ width: 1080, height: 1920 });
-		assert.deepEqual(rungs.map((r: { width: number; height: number }) => [r.width, r.height]), [[360, 640], [480, 854], [720, 1280], [1080, 1920]]);
+		assert.deepEqual(rungs.map((r: { width: number; height: number }) => [r.width, r.height]), [[360, 640], [720, 1280], [1080, 1920]]);
 	});
 	it('tolerates a few pixels short of a rung', () => {
-		assert.equal(ladderFor({ width: 1916, height: 1076 }).length, 4);
+		assert.equal(ladderFor({ width: 1916, height: 1076 }).length, 3);
 	});
 	it('keeps one even-sized rung for a tiny source', () => {
 		const [r, ...rest] = ladderFor({ width: 321, height: 241 });
@@ -43,19 +47,25 @@ describe('displaySize', () => {
 
 describe('ffmpegArgs', () => {
 	const rungs = ladderFor({ width: 1280, height: 720 });
-	it('maps one video and one audio stream per rung into fMP4 HLS with a master playlist', () => {
+	it('maps one video stream per rung and one shared audio stream into single-file fMP4 HLS with a master playlist', () => {
 		const args: string[] = ffmpegArgs({ input: '/w/src', out: '/w/out', rungs, hasAudio: true, fps: 25 });
-		assert.equal(args.filter((a) => a === '-map').length, 6);
+		assert.equal(args.filter((a) => a === '-map').length, 3);
+		assert.equal(args.filter((a) => a === 'aac').length, 1, 'the audio is encoded once');
+		assert.equal(args[args.indexOf('-b:a:0') + 1], '128000');
 		assert.ok(args.includes('fmp4'));
-		assert.equal(args[args.indexOf('-var_stream_map') + 1], 'v:0,a:0,name:360p v:1,a:1,name:480p v:2,a:2,name:720p');
+		assert.equal(args[args.indexOf('-hls_flags') + 1], 'single_file+independent_segments');
+		assert.equal(args[args.indexOf('-hls_segment_filename') + 1], '/w/out/%v/stream.mp4');
+		assert.ok(!args.includes('-hls_fmp4_init_filename'), 'the init sits at the start of stream.mp4');
+		assert.equal(args[args.indexOf('-var_stream_map') + 1], 'a:0,agroup:aud,name:audio v:0,agroup:aud,name:360p v:1,agroup:aud,name:720p');
 		assert.equal(args[args.indexOf('-master_pl_name') + 1], 'master.m3u8');
 		assert.equal(args.at(-1), '/w/out/%v/index.m3u8');
 		assert.ok(!args.includes('-r:v:0'), '25 fps is kept');
 	});
 	it('drops audio maps for a silent source and caps 60 fps at 30', () => {
 		const args: string[] = ffmpegArgs({ input: 'i', out: 'o', rungs, hasAudio: false, fps: 59.94 });
-		assert.equal(args.filter((a) => a === '-map').length, 3);
-		assert.equal(args[args.indexOf('-var_stream_map') + 1], 'v:0,name:360p v:1,name:480p v:2,name:720p');
+		assert.equal(args.filter((a) => a === '-map').length, 2);
+		assert.ok(!args.includes('aac'));
+		assert.equal(args[args.indexOf('-var_stream_map') + 1], 'v:0,name:360p v:1,name:720p');
 		assert.equal(args[args.indexOf('-r:v:0') + 1], '30');
 	});
 	it('forces a keyframe every 2 s so 6 s segments cut cleanly', () => {
@@ -88,19 +98,89 @@ describe('stills and progress', () => {
 });
 
 describe('progressive MP4 (D-SEO-11)', () => {
-	it('copies the 480p rung, else the best smaller one', () => {
-		assert.equal(mp4Rung(ladderFor({ width: 1920, height: 1080 })).name, '480p');
-		assert.equal(mp4Rung(ladderFor({ width: 1080, height: 1920 })).name, '480p');
+	it('copies the 360p rung of a new rendition, and an older rendition\'s 480p as before', () => {
+		assert.equal(mp4Rung(ladderFor({ width: 1920, height: 1080 })).name, '360p');
+		assert.equal(mp4Rung(ladderFor({ width: 1080, height: 1920 })).name, '360p');
 		assert.equal(mp4Rung(ladderFor({ width: 640, height: 360 })).name, '360p');
 		assert.equal(mp4Rung(ladderFor({ width: 321, height: 241 })).name, '360p');
+		const legacy = ['360p', '480p', '720p', '1080p'].map((name) => ({ name, width: 0, height: 0 }));
+		assert.equal(mp4Rung(legacy).name, '480p');
 		assert.equal(mp4Rung([]), null);
 	});
 	it('remuxes with stream copy and faststart, never re-encoding', () => {
 		const args = mp4Args({ out: '/tmp/out', rung: '480p' });
 		assert.deepEqual(args.slice(args.indexOf('-i'), args.indexOf('-i') + 2), ['-i', '/tmp/out/480p/index.m3u8']);
+		assert.deepEqual(args.slice(args.indexOf('-map'), args.indexOf('-map') + 2), ['-map', '0']);
 		assert.ok(args.includes('copy'));
 		assert.ok(!args.includes('libx264'));
 		assert.deepEqual(args.slice(-3), ['-movflags', '+faststart', `/tmp/out/${MP4_FILE}`]);
+	});
+	it('muxes the shared audio rendition in beside a video-only rung', () => {
+		const args = mp4Args({ out: '/tmp/out', rung: '360p', audio: 'audio' });
+		assert.deepEqual(args.filter((_a, i) => args[i - 1] === '-i'), ['/tmp/out/360p/index.m3u8', '/tmp/out/audio/index.m3u8']);
+		assert.deepEqual(args.filter((_a, i) => args[i - 1] === '-map'), ['0:v:0', '1:a:0']);
+		assert.ok(args.includes('copy'));
+	});
+});
+
+/** FFmpeg 8's master for a shared audio group: the audio rendition is also listed as a variant. */
+const FFMPEG_MASTER = `#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_aud",NAME="audio_0",DEFAULT=YES,CHANNELS="2",URI="audio/index.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=113297,AVERAGE-BANDWIDTH=97322,CODECS="mp4a.40.2",AUDIO="group_aud"
+audio/index.m3u8
+
+#EXT-X-STREAM-INF:BANDWIDTH=2810091,AVERAGE-BANDWIDTH=2684809,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2",AUDIO="group_aud"
+720p/index.m3u8
+
+#EXT-X-STREAM-INF:BANDWIDTH=406579,AVERAGE-BANDWIDTH=378617,RESOLUTION=640x360,CODECS="avc1.64001e,mp4a.40.2",AUDIO="group_aud"
+360p/index.m3u8
+`;
+
+describe('published master (shared audio)', () => {
+	it('lists the rungs lowest first with the shared audio group, and never the audio-only variant', () => {
+		const text = publishedMaster(FFMPEG_MASTER, { hasAudio: true });
+		assert.equal(
+			text,
+			[
+				'#EXTM3U',
+				'#EXT-X-VERSION:7',
+				'#EXT-X-INDEPENDENT-SEGMENTS',
+				'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Original",DEFAULT=YES,AUTOSELECT=YES,CHANNELS="2",URI="audio/index.m3u8"',
+				'#EXT-X-STREAM-INF:BANDWIDTH=406579,AVERAGE-BANDWIDTH=378617,RESOLUTION=640x360,CODECS="avc1.64001e,mp4a.40.2",AUDIO="aud"',
+				'360p/index.m3u8',
+				'#EXT-X-STREAM-INF:BANDWIDTH=2810091,AVERAGE-BANDWIDTH=2684809,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2",AUDIO="aud"',
+				'720p/index.m3u8',
+				'',
+			].join('\n'),
+		);
+		assert.equal(hasSharedAudio(text), true);
+	});
+	it('writes a silent source\'s master without audio', () => {
+		const silent = '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=640x360,CODECS="avc1.64001e"\n360p/index.m3u8\n';
+		const text = publishedMaster(silent, { hasAudio: false });
+		assert.ok(!text.includes('EXT-X-MEDIA') && !text.includes('mp4a') && !text.includes('AUDIO='));
+		assert.equal(hasSharedAudio(text), false);
+	});
+	it('tells an older muxed master from a shared-audio one', () => {
+		const muxed = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=640x360,CODECS="avc1.64001e,mp4a.40.2"\n360p/index.m3u8\n';
+		assert.equal(hasSharedAudio(muxed), false);
+		assert.throws(() => publishedMaster('#EXTM3U\n', { hasAudio: true }));
+	});
+});
+
+describe('playlistFiles', () => {
+	it('lists an older rendition\'s init and segments', () => {
+		assert.deepEqual(playlistFiles('#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:6,\nseg_00001.m4s\n#EXTINF:2,\nseg_00002.m4s\n#EXT-X-ENDLIST\n'), ['init.mp4', 'seg_00001.m4s', 'seg_00002.m4s']);
+	});
+	it('lists the one file of a single-file (byte-range) rendition', () => {
+		const pl = '#EXTM3U\n#EXT-X-MAP:URI="stream.mp4",BYTERANGE="826@0"\n#EXTINF:6.0,\n#EXT-X-BYTERANGE:280403@826\nstream.mp4\n#EXTINF:2.0,\n#EXT-X-BYTERANGE:101645@281229\nstream.mp4\n#EXT-X-ENDLIST\n';
+		assert.deepEqual(playlistFiles(pl), ['stream.mp4']);
+		assert.equal(segmentCount(pl), 2);
+	});
+	it('refuses a playlist with no media, or names outside the folder', () => {
+		assert.equal(playlistFiles('#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n#EXT-X-ENDLIST\n'), null);
+		assert.equal(playlistFiles('#EXTM3U\n#EXT-X-MAP:URI="stream.mp4",BYTERANGE="1@0"\n#EXTINF:6,\n#EXT-X-BYTERANGE:5@1\n../x.mp4\n'), null);
 	});
 });
 
@@ -217,6 +297,47 @@ describe('stillWithFallbacks (#1946)', () => {
 			// A file that is not media is not a "no frame" case: it fails at once, with ffmpeg's own error
 			const bad = stillsArgs({ input: join(dir, 'missing.ts'), out: dir, durationSeconds: 5 });
 			await assert.rejects(() => stillWithFallbacks({ run, log: () => undefined, timeoutMs: 60_000 }, bad.thumb, bad.thumbFallbacks), (e: { exitCode?: number }) => typeof e.exitCode === 'number');
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('the encode with real ffmpeg: single-file rungs and one shared audio rendition', () => {
+	const haveFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
+	it('writes two objects per rendition, video-only rungs, one audio encode, and an MP4 with sound', { skip: !haveFfmpeg && 'ffmpeg is not installed' }, () => {
+		const dir = mkdtempSync(join(tmpdir(), 'ladder-e2e-'));
+		try {
+			const src = join(dir, 'src.mp4');
+			const made = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '14', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', src]);
+			assert.equal(made.status, 0, String(made.stderr));
+			const out = join(dir, 'out');
+			const rungs = ladderFor({ width: 1280, height: 720 });
+			for (const n of [...rungs.map((r: { name: string }) => r.name), 'audio']) mkdirSync(join(out, n), { recursive: true });
+			const args: string[] = ffmpegArgs({ input: src, out, rungs, hasAudio: true, fps: 25, preset: 'ultrafast' });
+			const enc = spawnSync('ffmpeg', args.filter((a, i) => !['-progress', '-stats_period'].includes(a) && !['-progress', '-stats_period'].includes(args[i - 1]!)));
+			assert.equal(enc.status, 0, String(enc.stderr).slice(-800));
+			writeFileSync(join(out, 'master.m3u8'), publishedMaster(readFileSync(join(out, 'master.m3u8'), 'utf8'), { hasAudio: true }));
+			// Two objects per rendition, whatever the length: no segment files
+			for (const n of ['360p', '720p', 'audio']) assert.deepEqual(readdirSync(join(out, n)).sort(), ['index.m3u8', 'stream.mp4'], n);
+			const streams = (file: string) =>
+				JSON.parse(String(spawnSync('ffprobe', ['-v', 'error', '-allowed_extensions', 'ALL', '-print_format', 'json', '-show_streams', file]).stdout)).streams.map((s: { codec_type: string }) => s.codec_type);
+			assert.deepEqual(streams(join(out, '360p', 'index.m3u8')), ['video'], 'a rung is video only');
+			assert.deepEqual(streams(join(out, '720p', 'index.m3u8')), ['video']);
+			assert.deepEqual(streams(join(out, 'audio', 'index.m3u8')), ['audio']);
+			assert.equal(segmentCount(readFileSync(join(out, '720p', 'index.m3u8'), 'utf8')), 3);
+			// The master a player reads: every rung with the audio group, and the audio rendition itself
+			const master = readFileSync(join(out, 'master.m3u8'), 'utf8');
+			assert.ok(hasSharedAudio(master));
+			assert.equal(master.match(/#EXT-X-STREAM-INF:/g)?.length, 2);
+			assert.ok(streams(join(out, 'master.m3u8')).includes('audio'));
+			// The progressive MP4: the rung's video and the shared audio, stream copied
+			const rung = mp4Rung(rungs)!.name;
+			const mp4 = spawnSync('ffmpeg', mp4Args({ out, rung, audio: 'audio' }));
+			assert.equal(mp4.status, 0, String(mp4.stderr).slice(-800));
+			assert.deepEqual(streams(join(out, MP4_FILE)).sort(), ['audio', 'video']);
+			const duration = Number(String(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', join(out, MP4_FILE)]).stdout));
+			assert.ok(Math.abs(duration - 14) < 0.5, `MP4 lasts ${duration} s`);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

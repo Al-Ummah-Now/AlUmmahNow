@@ -61,6 +61,15 @@ describe('splitRungArgs / trackHlsArgs', () => {
 		assert.equal(args[args.indexOf('-c') + 1], 'copy');
 		assert.equal(args.at(-1), '/w/out/t1/index.m3u8');
 	});
+	it('writes every package rendition as one byte-range file', () => {
+		for (const args of [trackHlsArgs({ input: '/w/t.m4a', dir: '/w/out/t1' }), splitRungArgs({ input: '/w/in/720p/index.m3u8', videoDir: '/w/out/v/720p', audioDir: '/w/out/orig' })]) {
+			assert.ok(args.every((a: string, i: number) => args[i - 1] !== '-hls_flags' || a === 'single_file+independent_segments'));
+			assert.ok(!args.some((a: string) => a.endsWith('.m4s')));
+			assert.ok(!args.includes('-hls_fmp4_init_filename'));
+		}
+		const args = splitRungArgs({ input: '/w/in/720p/index.m3u8', videoDir: '/w/out/v/720p', audioDir: '/w/out/orig' });
+		assert.deepEqual(args.filter((_a: string, i: number) => args[i - 1] === '-hls_segment_filename'), ['/w/out/v/720p/stream.mp4', '/w/out/orig/stream.mp4']);
+	});
 });
 
 describe('masterVariants / parseAttributes', () => {
@@ -109,6 +118,16 @@ describe('packageMaster', () => {
 		assert.ok(lines[i].includes('FRAME-RATE=30.000'));
 		assert.equal(lines[i + 1], 'a/v/720p/index.m3u8');
 	});
+	it('points a shared-audio rendition\'s package at its own video-only rungs, its BANDWIDTH as it is', () => {
+		const m = packageMaster({ variants: masterVariants(RENDITION_MASTER), tracks: TRACKS, shared: true });
+		const lines = m.split('\n');
+		const i = lines.findIndex((l: string) => l.includes('RESOLUTION=1280x720'));
+		assert.equal(lines[i + 1], '720p/index.m3u8');
+		assert.ok(lines[i].includes('BANDWIDTH=3080800,'), lines[i]);
+		assert.ok(lines[i].includes('AUDIO="aud"'));
+		assert.ok(!m.includes('a/v/'));
+		assert.ok(m.includes('URI="a/orig/index.m3u8"'), 'the original audio is still at a/orig');
+	});
 	it('defaults to the first track when none is marked', () => {
 		const m = packageMaster({ variants: masterVariants(RENDITION_MASTER), tracks: TRACKS.map((t) => ({ ...t, isDefault: false })) });
 		assert.ok(m.split('\n').find((l: string) => l.includes('DEFAULT=YES'))!.includes('a/orig/'));
@@ -138,6 +157,7 @@ describe('audioStreams', () => {
 describe('folderUploadOrder', () => {
 	it('puts the playlist last', () => {
 		assert.deepEqual(folderUploadOrder(['index.m3u8', 'seg_00002.m4s', 'init.mp4', 'seg_00001.m4s']), ['init.mp4', 'seg_00001.m4s', 'seg_00002.m4s', 'index.m3u8']);
+		assert.deepEqual(folderUploadOrder(['index.m3u8', 'stream.mp4']), ['stream.mp4', 'index.m3u8']);
 	});
 });
 
@@ -145,9 +165,11 @@ describe('packageKeyAllowed', () => {
 	const prefix = 'priv/vid1/r1';
 	it('allows the package folders and the versioned master', () => {
 		for (const k of ['a/v/720p/index.m3u8', 'a/v/360p/seg_00001.m4s', 'a/orig/init.mp4', 'a/tabc123def456/seg_00010.m4s', 'master_a3.m3u8']) assert.ok(packageKeyAllowed(prefix, `${prefix}/${k}`), k);
+		// Single-file (byte-range) renditions
+		for (const k of ['a/v/720p/stream.mp4', 'a/orig/stream.mp4', 'a/tabc123def456/stream.mp4']) assert.ok(packageKeyAllowed(prefix, `${prefix}/${k}`), k);
 	});
 	it('refuses the rendition itself, other prefixes and odd names', () => {
-		for (const k of ['master.m3u8', '720p/index.m3u8', 'video.mp4', 'a/v/../720p/index.m3u8', 'a/x/index.m3u8', 'a/orig/evil.js', 'a/v/720p/x/index.m3u8']) assert.ok(!packageKeyAllowed(prefix, `${prefix}/${k}`), k);
+		for (const k of ['master.m3u8', '720p/index.m3u8', '720p/stream.mp4', 'audio/stream.mp4', 'a/orig/other.mp4', 'video.mp4', 'a/v/../720p/index.m3u8', 'a/x/index.m3u8', 'a/orig/evil.js', 'a/v/720p/x/index.m3u8']) assert.ok(!packageKeyAllowed(prefix, `${prefix}/${k}`), k);
 		assert.ok(!packageKeyAllowed(prefix, 'priv/other/r1/a/orig/index.m3u8'));
 	});
 });

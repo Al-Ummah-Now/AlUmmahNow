@@ -106,7 +106,7 @@ export function isMp4BackfillMessage(body: unknown): body is Mp4BackfillMessage 
 	return Mp4BackfillBody.safeParse(body).success;
 }
 
-/** The rung the transcoder remuxes (apps/media/container/ladder.mjs mp4Rung): 480p, else 360p, else the first. */
+/** The rung the transcoder remuxes (apps/media/container/ladder.mjs mp4Rung): 480p (renditions from before the three-rung ladder), else 360p, else the first. */
 export function mp4RungOf(names: string[]): string | null {
 	for (const name of ['480p', '360p']) if (names.includes(name)) return name;
 	return names[0] ?? null;

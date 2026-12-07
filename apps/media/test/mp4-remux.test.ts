@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isMp4JobMessage, sanitizeMp4 } from '@al-ummah/shared-types';
 import { playlistFiles } from '../container/ladder.mjs';
-import { MP4_MAX_ATTEMPTS, mp4QueueAction } from '../src/jobs';
+import { MP4_MAX_ATTEMPTS, mp4QueueAction, renditionObject } from '../src/jobs';
 import { answerUpload, storeUpload, UPLOAD_RETRY_AFTER_SECONDS } from '../src/uploads';
 
 const job = (over: Record<string, unknown> = {}) => ({
@@ -209,3 +209,40 @@ describe('storeUpload', () => {
 		assert.equal(putSettled, true);
 	});
 });
+
+describe('renditionObject (rendition.internal)', () => {
+	const data = new TextEncoder().encode('0123456789');
+	/** Just what renditionObject uses of an R2 bucket */
+	const bucket = {
+		async head(key: string) {
+			return key === 'k' ? { size: data.length } : null;
+		},
+		async get(key: string, opts?: { range?: { offset: number; length: number } }) {
+			if (key !== 'k') return null;
+			const r = opts?.range;
+			const part = r ? data.slice(r.offset, r.offset + r.length) : data;
+			return { size: data.length, body: new Blob([part]).stream() };
+		},
+	} as unknown as R2Bucket;
+	it('answers the whole object without a Range', async () => {
+		const res = await renditionObject(bucket, 'k', null);
+		assert.equal(res.status, 200);
+		assert.equal(await res.text(), '0123456789');
+	});
+	it('answers 206 with only the asked bytes (a segment of a single-file rendition)', async () => {
+		const res = await renditionObject(bucket, 'k', 'bytes=2-5');
+		assert.equal(res.status, 206);
+		assert.equal(res.headers.get('content-range'), 'bytes 2-5/10');
+		assert.equal(res.headers.get('content-length'), '4');
+		assert.equal(await res.text(), '2345');
+		assert.equal(await (await renditionObject(bucket, 'k', 'bytes=8-99')).text(), '89', 'an end past the object is cut to it');
+	});
+	it('refuses ranges it cannot read, and a missing object is 404', async () => {
+		assert.equal((await renditionObject(bucket, 'k', 'bytes=10-12')).status, 416);
+		assert.equal((await renditionObject(bucket, 'k', 'bytes=5-2')).status, 416);
+		assert.equal((await renditionObject(bucket, 'k', 'bytes=-3')).status, 416);
+		assert.equal((await renditionObject(bucket, 'missing', 'bytes=0-1')).status, 404);
+		assert.equal((await renditionObject(bucket, 'missing', null)).status, 404);
+	});
+});
+

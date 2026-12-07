@@ -1,4 +1,4 @@
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { open, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { isNoFrameFailure } from './ladder.mjs';
 import { toJpegFilters } from './colour.mjs';
@@ -11,8 +11,8 @@ const LIT = 'signalstats,metadata=mode=select:key=lavfi.signalstats.YAVG:value=3
 
 /**
  * Sample short windows at the center of five equal slices of an SDR rendition.
- * Read just the HLS fragments that overlap each window. A dark-only
- * window tries its midpoint again without the luma filter.
+ * Read just the HLS fragments that overlap each window (a file each, or a byte range of a
+ * single-file rendition). A dark-only window tries its midpoint again without the luma filter.
  */
 export async function writeThumbnailChoices({ input, out, durationSeconds, run }) {
 	const deadline = Date.now() + TIMEOUT_MS;
@@ -24,28 +24,47 @@ export async function writeThumbnailChoices({ input, out, durationSeconds, run }
 		return left;
 	};
 
-	async function read(name) {
-		if (!input.startsWith('http://rendition.internal/')) return readFile(join(dirname(input), name));
-		const result = await fetch(new URL(name, input), { signal: globalThis.AbortSignal.timeout(remaining()), redirect: 'error' });
+	/** A file of the rendition, or only `range` of it. */
+	async function read(name, range) {
+		if (!input.startsWith('http://rendition.internal/')) {
+			const path = join(dirname(input), name);
+			if (!range) return readFile(path);
+			const file = await open(path, 'r');
+			try {
+				const buf = Buffer.alloc(range.length);
+				const { bytesRead } = await file.read(buf, 0, range.length, range.offset);
+				if (bytesRead !== range.length) throw new Error('Thumbnail choice input ended early');
+				return buf;
+			} finally {
+				await file.close();
+			}
+		}
+		const headers = range ? { range: `bytes=${range.offset}-${range.offset + range.length - 1}` } : {};
+		const result = await fetch(new URL(name, input), { headers, signal: globalThis.AbortSignal.timeout(remaining()), redirect: 'error' });
 		if (!result.ok) throw new Error(`Thumbnail choice input HTTP ${result.status}`);
-		return Buffer.from(await result.arrayBuffer());
+		const body = Buffer.from(await result.arrayBuffer());
+		if (!range) return body;
+		// A server that ignored Range sent the whole file: cut the range out of it
+		const part = result.status === 206 ? body : body.subarray(range.offset, range.offset + range.length);
+		if (part.length !== range.length) throw new Error('Thumbnail choice input ended early');
+		return part;
 	}
 
-	const playlist = parseMediaPlaylist((await read('index.m3u8')).toString());
+	const playlist = parseMediaPlaylist((await read('index.m3u8')).toString(), { byteRange: true });
 	if (!playlist.ok) throw new Error(`Invalid thumbnail choice playlist: ${playlist.reason}`);
 	let elapsed = 0;
-	const fragments = playlist.segments.map(({ file, seconds }) => {
+	const fragments = playlist.segments.map(({ file, seconds, range }) => {
 		const start = elapsed;
 		elapsed += seconds;
-		return { file, start, end: elapsed };
+		return { file, range, key: range ? `${file}@${range.offset}` : file, start, end: elapsed };
 	});
-	const init = await read(playlist.init);
+	const init = await read(playlist.init, playlist.initRange);
 	let recent = new Map();
 	const sample = async (file, at, window, filter) => {
 		const covering = fragments.filter(({ start, end }) => end > at && start < at + window);
 		if (!covering.length) throw new Error('No fragment for thumbnail choice');
 		const next = new Map();
-		for (const fragment of covering) next.set(fragment.file, recent.get(fragment.file) ?? await read(fragment.file));
+		for (const fragment of covering) next.set(fragment.key, recent.get(fragment.key) ?? await read(fragment.file, fragment.range));
 		recent = next;
 		await writeFile(sampleInput, Buffer.concat([init, ...next.values()]));
 		const seek = at - covering[0].start;
