@@ -5,6 +5,7 @@ import { QAF_LIMITS, localizeDigits, parseDigits, type QafLimits, type QafSettin
 import { cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { SettingLabel } from '@/components/help/HelpTip';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber } from '@/i18n/translate';
 import type { ActionResult } from '@/lib/api/errors';
@@ -81,16 +82,20 @@ export function QafSetting({ initial, save }: { initial: QafSettings; save: (inp
       </p>}
       <form onSubmit={submit} className="space-y-4">
         <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
-          <label className="grid gap-1 text-sm text-fg sm:col-span-2">
-            <span className="font-medium">{t('qafSettings.key')}</span>
-            <input type="password" dir="ltr" autoComplete="new-password" spellCheck={false} maxLength={256} className={`${fieldClass} w-full max-w-lg`} value={key} onChange={(event) => setKey(event.target.value)} />
+          <div className="grid gap-1 text-sm text-fg sm:col-span-2">
+            <SettingLabel htmlFor={`${id}-key`} helpId="platform.qaf.apiKey" className="font-medium">
+              {t('qafSettings.key')}
+            </SettingLabel>
+            <input id={`${id}-key`} data-help="platform.qaf.apiKey" type="password" dir="ltr" autoComplete="new-password" spellCheck={false} maxLength={256} className={`${fieldClass} w-full max-w-lg`} value={key} onChange={(event) => setKey(event.target.value)} />
             <span className="text-xs text-fg-muted">{t('qafSettings.keyHint')}</span>
-          </label>
-          {fields.map((field) => <label className="grid gap-1 text-sm text-fg" key={field}>
-            <span className="font-medium">{t(`qafSettings.${field}`)}</span>
-            <input dir="ltr" className={`${fieldClass} text-left`} inputMode="numeric" maxLength={8} value={limits[field]} onChange={(event) => setLimits((previous) => ({ ...previous, [field]: event.target.value }))} />
+          </div>
+          {fields.map((field) => <div className="grid gap-1 text-sm text-fg" key={field}>
+            <SettingLabel htmlFor={`${id}-${field}`} helpId="platform.qaf.limits" className="font-medium">
+              {t(`qafSettings.${field}`)}
+            </SettingLabel>
+            <input id={`${id}-${field}`} data-help="platform.qaf.limits" dir="ltr" className={`${fieldClass} text-left`} inputMode="numeric" maxLength={8} value={limits[field]} onChange={(event) => setLimits((previous) => ({ ...previous, [field]: event.target.value }))} />
             <span className="text-xs text-fg-muted">{t('qafSettings.range', { min: 1, max: QAF_LIMITS[field].max })}</span>
-          </label>)}
+          </div>)}
         </fieldset>
         {error && <p role="alert" className="text-sm text-danger-fg">{t(invalid ? 'qafSettings.invalid' : 'qafSettings.saveFailed')}</p>}
         {saved && <p role="status" className="text-sm text-fg-muted">{t('qafSettings.saved')}</p>}

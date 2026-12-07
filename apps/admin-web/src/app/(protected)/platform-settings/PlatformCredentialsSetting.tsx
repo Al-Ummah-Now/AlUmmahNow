@@ -14,6 +14,7 @@ import { reportError } from '@/lib/errors/reporter';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { SettingLabel } from '@/components/help/HelpTip';
 
 type Change = { view: PlatformCredentialView; test: PlatformCredentialTest };
 type ReplaceAction = (id: string, value: string) => Promise<ActionResult<Change>>;
@@ -278,9 +279,13 @@ function CredentialItem({ initial, replace, test: runTest, create }: { initial: 
 
       {editing && (
         <div className="mt-4 space-y-2" data-testid={`credential-${view.id}-editor`}>
-          <label className="flex flex-col gap-1 max-w-xl">
-            <span className={term}>{t('platformCredentials.newValue')}</span>
+          <div className="flex flex-col gap-1 max-w-xl">
+            <SettingLabel htmlFor={`${ids}-input`} helpId="platform.credentials.token" className={term}>
+              {t('platformCredentials.newValue')}
+            </SettingLabel>
             <input
+              id={`${ids}-input`}
+              data-help="platform.credentials.token"
               type="password"
               // Uncontrolled: React would mirror a controlled value into the value attribute (page markup)
               defaultValue=""
@@ -307,7 +312,7 @@ function CredentialItem({ initial, replace, test: runTest, create }: { initial: 
             {fieldError && (
               <span id={`${ids}-error`} className="text-xs text-danger-fg" data-testid={`credential-${view.id}-error`}>{t(fieldError)}</span>
             )}
-          </label>
+          </div>
           <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
             <button type="button" onClick={() => void save()} className={`${primaryButtonClass} !py-1 !px-3 text-sm`} disabled={!!busy} data-testid={`credential-${view.id}-save`}>
               {busy === 'save' ? t('platformCredentials.saving') : t('platformCredentials.save')}

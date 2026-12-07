@@ -248,6 +248,124 @@
       "sources": [
         "apps/admin-web/src/app/(protected)/platform-settings/YoutubeImportSetting.tsx"
       ]
+    },
+    {
+      "id": "platform.qaf.apiKey",
+      "anchor": "qaf-api-key",
+      "label": {
+        "en": "Qaf API key",
+        "ar": "مفتاح واجهة برمجة التطبيقات لقاف"
+      },
+      "summary": {
+        "en": "Connects creator source search to Qaf for citing classical Islamic books in posts. Stored encrypted and never shown again.",
+        "ar": "يربط بحث المصادر لصنّاع المحتوى بخدمة قاف لتوثيق النصوص من كتب التراث في المنشورات. يُخزَّن مشفّرًا ولا يُعرض مرة أخرى."
+      },
+      "tipCaution": {
+        "en": "Removing or breaking the key stops creator source search across the site until a working key is saved.",
+        "ar": "إزالة المفتاح أو إدخال مفتاح غير صالح يوقف بحث المصادر على الموقع حتى يُحفظ مفتاح يعمل."
+      },
+      "what": {
+        "en": "The API key for Qaf source search, used by creators when searching and citing passages from classical Islamic books in community posts. Leave the field blank when saving rate limits to keep the current key.",
+        "ar": "مفتاح واجهة برمجة التطبيقات لخدمة البحث عبر قاف، ويستخدمه صنّاع المحتوى للبحث عن نصوص من كتب التراث الإسلامي وتوثيقها في منشوراتهم. اترك الحقل فارغًا عند حفظ حدود الطلبات للإبقاء على المفتاح الحالي."
+      },
+      "changes": {
+        "en": "Takes effect at once for new creator searches. Removing the key disconnects Qaf source search immediately. The change is recorded in the audit log without the key.",
+        "ar": "يسري فورًا على عمليات البحث الجديدة لصنّاع المحتوى، وإزالة المفتاح توقف البحث عبر قاف مباشرة. يُسجَّل التغيير في سجل التدقيق دون المفتاح."
+      },
+      "default": {
+        "en": "Not set: Qaf source search is unavailable",
+        "ar": "غير مضبوط: البحث عبر قاف غير متاح"
+      },
+      "range": {
+        "en": "Up to {#256} characters",
+        "ar": "حتى {#256} حرفًا"
+      },
+      "cautions": [
+        {
+          "en": "Never share the key in chat, tickets, or email. Replace it here if it leaks.",
+          "ar": "لا تشارك المفتاح في المحادثات أو التذاكر أو البريد، واستبدله من هنا إذا تسرّب."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/QafSetting.tsx"
+      ]
+    },
+    {
+      "id": "platform.qaf.limits",
+      "anchor": "qaf-rate-limits",
+      "label": {
+        "en": "Qaf search limits",
+        "ar": "حدود البحث عبر قاف"
+      },
+      "summary": {
+        "en": "Caps how many Qaf searches one creator and the whole site can run per minute and per week.",
+        "ar": "تقيّد عدد عمليات البحث عبر قاف التي يجريها صانع محتوى واحد أو الموقع كاملًا في الدقيقة وفي الأسبوع."
+      },
+      "what": {
+        "en": "Four rate limits protecting the shared Qaf account quota: per-creator per-minute, site-wide per-minute, per-creator per-week, and site-wide per-week.",
+        "ar": "أربعة حدود تحمي حصة حساب قاف المشترك: حدّ لكل صانع محتوى في الدقيقة، وحدّ للموقع كاملًا في الدقيقة، وحدّ لكل صانع محتوى في الأسبوع، وحدّ للموقع كاملًا في الأسبوع."
+      },
+      "changes": {
+        "en": "Takes effect at once on new Qaf searches. Searches over a limit are refused until the minute or seven-day window resets.",
+        "ar": "تسري فورًا على عمليات البحث الجديدة عبر قاف، وتُرفض الطلبات الزائدة حتى تتجدد نافذة الدقيقة أو الأيام السبعة."
+      },
+      "default": {
+        "en": "{#6}/min per creator, {#30}/min site-wide, {#25}/week per creator, {#1000}/week site-wide",
+        "ar": "{#6} في الدقيقة لكل صانع محتوى، و{#30} للموقع في الدقيقة، و{#25} أسبوعيًا لكل صانع محتوى، و{#1000} للموقع أسبوعيًا"
+      },
+      "range": {
+        "en": "Per minute {#1} to {#60}; per creator/week {#1} to {#250}; site-wide/week {#1} to {#2500}",
+        "ar": "في الدقيقة من {#1} إلى {#60}؛ ولكل صانع محتوى أسبوعيًا من {#1} إلى {#250}؛ وللموقع أسبوعيًا من {#1} إلى {#2500}"
+      },
+      "cautions": [
+        {
+          "en": "Other apps using the same Qaf account share its weekly allowance, so setting the site-wide weekly limit too high can exhaust the shared quota.",
+          "ar": "تشترك التطبيقات الأخرى التي تستخدم حساب قاف نفسه في حصته الأسبوعية، لذا قد يؤدي رفع الحدّ الأسبوعي للموقع كثيرًا إلى نفاد الحصة المشتركة."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/QafSetting.tsx"
+      ]
+    },
+    {
+      "id": "platform.credentials.token",
+      "anchor": "platform-credentials-token",
+      "label": {
+        "en": "Platform credential token",
+        "ar": "رمز اعتماد المنصة"
+      },
+      "summary": {
+        "en": "Replaces a platform Cloudflare API token manually. Stored encrypted, tested against required permissions, and never shown again.",
+        "ar": "يستبدل رمز Cloudflare API للمنصة يدويًا. يُخزَّن مشفّرًا ويُختبر أمام الصلاحيات المطلوبة ولا يُعرض مرة أخرى."
+      },
+      "tipCaution": {
+        "en": "A token missing required permissions interrupts media or token-rotation operations until fixed.",
+        "ar": "الرمز الذي تنقصه الصلاحيات المطلوبة يعطّل عمليات الوسائط أو تدوير الرموز حتى يُصلح."
+      },
+      "what": {
+        "en": "A write-only replacement value for a super-admin platform credential (such as Cloudflare media or token manager). Saving stores the token encrypted and runs permission checks immediately.",
+        "ar": "قيمة بديلة للكتابة فقط لبيانات اعتماد المنصة الخاصة بالمشرف العام (مثل وسائط Cloudflare أو مدير الرموز). يحفظ الإدخال الرمز مشفّرًا ويشغّل فحوصات الصلاحيات فورًا."
+      },
+      "changes": {
+        "en": "Takes effect at once for admin-api calls using that credential and supersedes any deployment binding value. The change is audited without storing the token in logs.",
+        "ar": "يسري فورًا على نداءات واجهة الإدارة التي تستخدم هذا الاعتماد ويحلّ محل قيمة بيئة النشر. يُسجَّل التغيير في سجل التدقيق دون حفظ الرمز في السجلات."
+      },
+      "default": {
+        "en": "The deployment secret binding, if present",
+        "ar": "السرّ المرتبط ببيئة النشر، إن وُجد"
+      },
+      "cautions": [
+        {
+          "en": "Paste tokens directly from Cloudflare and never into chat or tickets. Prefer Rotate when a token manager is configured.",
+          "ar": "ألصق الرموز مباشرة من Cloudflare ولا تضعها في المحادثات أو التذاكر، وفضّل التدوير التلقائي عند تهيئة مدير الرموز."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/PlatformCredentialsSetting.tsx"
+      ]
     }
   ]
 }
