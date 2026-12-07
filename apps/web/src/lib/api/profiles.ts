@@ -132,6 +132,19 @@ export async function getProfileById(userId: string): Promise<Profile | null> {
 }
 
 /**
+ * A site path such as the default '/avatar.png' is a placeholder, never an upload: the API refuses
+ * any image this account did not upload (400 on the field), so a create leaves it out.
+ */
+function withoutPlaceholderImages<T extends { avatarUrl?: string; coverUrl?: string }>(data: T): T {
+  const out = { ...data };
+  for (const field of ['avatarUrl', 'coverUrl'] as const) {
+    const value = out[field];
+    if (typeof value === 'string' && value.trim().startsWith('/')) delete out[field];
+  }
+  return out;
+}
+
+/**
  * Create a new profile for the current authenticated user
  * POST /api/profiles
  * Server action that properly handles HttpOnly cookies
@@ -163,7 +176,7 @@ export async function createProfileAPI(
     tokenLength: authContext.accessToken?.length
   });
 
-  const requestBody = { ...data, id: authContext.userId };
+  const requestBody = { ...withoutPlaceholderImages(data), id: authContext.userId };
   logger.debug(`[${fnName}] Request body:`, { ...requestBody, email: '***' });
 
   const answer = await apiRequestServerResult<ApiResponse<{ profile: Profile }>>(

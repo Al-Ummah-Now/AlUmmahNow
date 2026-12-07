@@ -86,8 +86,8 @@ const ProfileCreatePage = () => {
         bio: primaryText(bios),
         bioLocalized: bios,
         timezone: timezone || getBrowserTimezone(),
-        avatarUrl: profile.avatarUrl,
-        coverUrl: profile.coverUrl,
+        // No images: this form has no picker, and the API only takes images this account uploaded
+        // (a placeholder like /avatar.png was refused with a 400 on avatarUrl)
         email: profile.email,
       });
 
