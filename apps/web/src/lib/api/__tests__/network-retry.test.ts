@@ -66,6 +66,15 @@ describe('profile create', () => {
     expect(mockReport).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ route: 'profile:create' }));
   });
 
+  it('leaves out a placeholder avatar (a site path the API refuses as not uploaded)', async () => {
+    const fetchMock = answers(ok({ success: true, result: { profile: { id: 'u1' } } }));
+    const uploaded = 'https://images.example/avatars/u1.webp';
+    await createProfileAPI({ ...form, avatarUrl: '/avatar.png', coverUrl: uploaded } as never);
+    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body).not.toHaveProperty('avatarUrl');
+    expect(body.coverUrl).toBe(uploaded);
+  });
+
   it('an API error answer is not reported as a lost connection', async () => {
     answers(new Response('{"error":"invalid_request"}', { status: 400 }));
     expect(await createProfileAPI(form as never)).toBeNull();
