@@ -199,12 +199,12 @@ UI: `/{en|ar}/settings/privacy` (`apps/web/src/components/privacySettings`, LTR 
 | Restriction / objection (Art. 18, 21) | Consent withdrawal, watch-history clear/remove, comment and post deletion. |
 
 Each request is bounded by an operation budget (`PRIVACY_OP_BUDGET`, default 900 R2
-operations, under the Workers subrequest limit). Export scans R2 list pages of 100 objects.
+operations, under the Workers subrequest limit). Where it has to scan, export reads R2 list pages of 100 objects.
 Interrupted pages are redone on resume. The client carries the progress between passes as a sealed `resumeToken` (`lib/privacy/resume-state.ts`), which continues the run it came from for 24 hours; any other token starts over (an export then says `restarted: true`). A run that needs another pass and cannot make a token answers 503 `resume_unavailable`. What is on a channel counts as its owner's, read from the live channel record: a record on someone else's channel that still names the erased account goes to the channel's owner. A channel record that cannot be read is left out (export, `unreadableChannels`) or left in place (erase, `errors`) and flagged on the admin Errors page. Export rolls back partial pages, so merged exports
 contain no duplicates.
 
-Erasure finds the user's records through indexes, so its cost follows the user, not the
-environment (#1073):
+Erasure (#1073) and export (#184) find the user's records through indexes, so their cost
+follows the user, not the environment:
 
 | Data | Found through |
 |---|---|
@@ -218,6 +218,9 @@ one-time backfill pass per bucket records older data (`POST /internal/privacy/fo
 dry run by default). A bucket's footprints are trusted only after a complete pass and while no
 footprint write has failed since. Until then that bucket is scanned as before, so nothing is
 skipped. The erased user's footprint rows are deleted with the profile.
+The export decides once per run which buckets it reads through their index, and keeps that
+in its `resumeToken`: a run never mixes both ways for one bucket. If an index the run relied on
+stops being trusted, the next pass starts the run over (`restarted: true`) and scans that bucket.
 
 Known follow-ups:
 - Cached post like counters and poll results are recomputed the next time someone likes or votes on that post.

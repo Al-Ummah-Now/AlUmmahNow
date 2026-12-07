@@ -204,9 +204,10 @@ test.describe('Privacy settings - signed in', () => {
   });
 
   test('PRIV-012 exports the account data as a JSON download', async ({ page }) => {
-    // The export scans every shared R2 object in resumable passes, so a full export grows
-    // with all of QA's data (issue #184: ~2 min in Nov 2026, now past 5 min). This test
-    // checks the flow, not export speed: the first pass goes to the real API (auth,
+    // The export used to scan every shared R2 object in resumable passes (issue #184: ~2 min
+    // in Nov 2026, then past 5 min); it now reads the privacy indexes once they are backfilled,
+    // and scans only where they are not. This test checks the flow, not export speed:
+    // the first pass goes to the real API (auth,
     // status, attachment header, JSON body), then is marked complete so the page builds
     // and downloads the file. Following resume tokens is covered by privacy.service.test.ts.
     test.setTimeout(150_000);
