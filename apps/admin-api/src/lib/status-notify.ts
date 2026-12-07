@@ -105,6 +105,8 @@ interface SubscriberRow {
   token: string | null;
   secret: string | null;
   confirm_sent_at: string | null;
+  /** Webhooks: soft-deleted (restorable for 30 days); never sent to */
+  deleted_at: string | null;
 }
 
 export function publicComponents(json: string): StatusComponentId[] {
@@ -120,7 +122,7 @@ const loadIncident = (db: D1Database, id: string) =>
   db.prepare('SELECT id, kind, title_en, title_ar, status, impact, components, starts_at, ends_at, resolved_at, deleted_at FROM incidents WHERE id = ?').bind(id).first<IncidentRow>();
 const loadUpdate = (db: D1Database, id: string) => db.prepare('SELECT id, incident_id, status, body_en, body_ar, created_at FROM incident_updates WHERE id = ?').bind(id).first<UpdateRow>();
 const loadSubscriber = (db: D1Database, id: string) =>
-  db.prepare('SELECT id, kind, address, locale, name, status, token, secret, confirm_sent_at FROM subscribers WHERE id = ?').bind(id).first<SubscriberRow>();
+  db.prepare('SELECT id, kind, address, locale, name, status, token, secret, confirm_sent_at, deleted_at FROM subscribers WHERE id = ?').bind(id).first<SubscriberRow>();
 const loadNotification = (db: D1Database, id: string) => db.prepare('SELECT * FROM notifications WHERE id = ?').bind(id).first<NotificationRow>();
 
 async function enqueue(env: StatusNotifyEnv, jobs: StatusNotifyJob[]): Promise<boolean> {
@@ -222,7 +224,8 @@ async function fanout(env: StatusNotifyEnv, job: Extract<StatusNotifyJob, { kind
     await db.prepare('UPDATE notifications SET fanned_out_at = ?, recipients = 0 WHERE id = ?').bind(at, n.id).run();
     return 'done';
   }
-  const subs = (await db.prepare("SELECT id FROM subscribers WHERE status = 'active' ORDER BY created_at").all<{ id: string }>()).results ?? [];
+  // Deleted webhooks (restorable for 30 days) get nothing while deleted
+  const subs = (await db.prepare("SELECT id FROM subscribers WHERE status = 'active' AND deleted_at IS NULL ORDER BY created_at").all<{ id: string }>()).results ?? [];
   for (let i = 0; i < subs.length; i += 50) {
     await db.batch(
       subs.slice(i, i + 50).map((s) => db.prepare("INSERT OR IGNORE INTO deliveries (notification_id, subscriber_id, status, attempts, updated_at) VALUES (?, ?, 'queued', 0, ?)").bind(n.id, s.id, at)),
@@ -439,8 +442,8 @@ async function deliver(env: StatusNotifyEnv, msg: QueueMessageLike<Extract<Statu
 
   const [sub, n] = await Promise.all([loadSubscriber(db, subscriberId), loadNotification(db, notificationId)]);
   const [incident, update] = n ? await Promise.all([loadIncident(db, n.incident_id), loadUpdate(db, notificationId)]) : [null, null];
-  // Unsubscribed, or the incident was deleted since: nothing to send
-  if (!sub || sub.status !== 'active' || !n || !incident || incident.deleted_at || !update || !publicComponents(incident.components).length) {
+  // Unsubscribed, a webhook deleted (even if restorable), or the incident was deleted since: nothing to send
+  if (!sub || sub.status !== 'active' || sub.deleted_at || !n || !incident || incident.deleted_at || !update || !publicComponents(incident.components).length) {
     await mark('skipped');
     return 'done';
   }

@@ -4,7 +4,8 @@
  * email (the stack's Resend fake), confirms with the button; an admin adds a webhook on the admin
  * Status page (the secret is shown once); a posted incident reaches the subscriber in Arabic with
  * the unsubscribe headers and reaches the webhook signed; the admin sees the deliveries; the
- * visitor unsubscribes from the email's link; the admin deletes the webhook. axe on every public
+ * visitor unsubscribes from the email's link; the admin deletes the webhook (a soft delete: Undo
+ * brings it back, Recently deleted offers Restore and Delete permanently). axe on every public
  * page, en and ar. Its own address, webhook and incident only, all removed afterwards.
  */
 import { createHmac } from 'node:crypto';
@@ -47,8 +48,11 @@ async function cleanup() {
       await adminApi(`/api/status/incidents/${i.id}/purge`, { method: 'POST' });
     }
   }
-  const subs = await adminApi<{ webhooks: { id: string; name: string }[] }>('/api/status/subscriptions');
+  const subs = await adminApi<{ webhooks: { id: string; name: string }[]; deletedWebhooks?: { id: string; name: string }[] }>('/api/status/subscriptions');
   for (const w of subs.body.result?.webhooks.filter((x) => x.name === HOOK_NAME) ?? []) await adminApi(`/api/status/webhooks/${w.id}`, { method: 'DELETE' });
+  // Deleting is a soft delete: purge this run's webhook so nothing of it is left behind
+  const after = await adminApi<{ deletedWebhooks?: { id: string; name: string }[] }>('/api/status/subscriptions');
+  for (const w of after.body.result?.deletedWebhooks?.filter((x) => x.name === HOOK_NAME) ?? []) await adminApi(`/api/status/webhooks/${w.id}/purge`, { method: 'POST' });
   await adminApi('/api/status/subscribers/remove', { method: 'POST', body: JSON.stringify({ email: ADDRESS }) });
 }
 
@@ -156,12 +160,41 @@ test.describe('status page subscriptions', () => {
     await expect(pub.getByRole('heading', { level: 1 })).toHaveText('انتهت صلاحية هذا الرابط');
     await pub.close();
 
-    // Delete the webhook through the in-app dialog
-    const row = page.getByTestId('status-webhook-row').filter({ hasText: HOOK_NAME });
-    const id = await row.getAttribute('data-id');
+    // Delete the webhook through the in-app dialog: a soft delete, so the dialog says it can be restored
+    const activeRow = page.getByTestId('status-webhook-row').filter({ hasText: HOOK_NAME });
+    const id = await activeRow.getAttribute('data-id');
+    const deletedRow = page.getByTestId('status-webhook-deleted-row').filter({ hasText: HOOK_NAME });
+    await page.getByTestId(`status-webhook-delete-${id}`).click();
+    const dialog = page.getByTestId(`status-webhook-delete-${id}-dialog`);
+    await expect(dialog).toContainText('You can restore it for 30 days.');
+    await expect(dialog).not.toContainText('cannot be undone');
+    await page.getByTestId(`status-webhook-delete-${id}-confirm`).click();
+    await expect(activeRow).toHaveCount(0);
+    await expect(deletedRow).toBeVisible();
+
+    // Undo in the toast restores it
+    const toast = page.getByTestId('undo-toast').filter({ hasText: 'Webhook deleted.' });
+    await toast.getByTestId('undo-toast-undo').click();
+    await expect(activeRow).toBeVisible();
+    await expect(deletedRow).toHaveCount(0);
+
+    // Delete again; Restore from Recently deleted brings it back too
     await page.getByTestId(`status-webhook-delete-${id}`).click();
     await page.getByTestId(`status-webhook-delete-${id}-confirm`).click();
-    await expect(page.getByTestId('status-webhook-row').filter({ hasText: HOOK_NAME })).toHaveCount(0);
+    await expect(deletedRow).toBeVisible();
+    await expect(deletedRow).toContainText('Deleted for good on');
+    await page.getByTestId(`status-webhook-restore-${id}`).click();
+    await page.getByTestId(`status-webhook-restore-${id}-confirm`).click();
+    await expect(activeRow).toBeVisible();
+    await expect(deletedRow).toHaveCount(0);
+
+    // A deleted webhook gets nothing: delete it (afterEach purges it) and check the API lists it as deleted
+    await page.getByTestId(`status-webhook-delete-${id}`).click();
+    await page.getByTestId(`status-webhook-delete-${id}-confirm`).click();
+    await expect(deletedRow).toBeVisible();
+    const listed = await adminApi<{ webhooks: { id: string }[]; deletedWebhooks: { id: string; purgeAfter: string }[] }>('/api/status/subscriptions');
+    expect(listed.body.result!.webhooks.map((w) => w.id)).not.toContain(id);
+    expect(listed.body.result!.deletedWebhooks.map((w) => w.id)).toContain(id);
   });
 
   test('STATUS-SUB-02 the main page links to email updates; a cross-site post is refused', async ({ page }) => {

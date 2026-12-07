@@ -148,18 +148,25 @@ export async function unsubscribe(db: D1Database, token: unknown): Promise<boole
   return true;
 }
 
+/** A deleted webhook stays restorable this many days (admin-api STATUS_RESTORE_DAYS). */
+export const WEBHOOK_RESTORE_DAYS = 30;
+
 /**
- * Daily: drop confirmations nobody clicked within STATUS_CONFIRM_DAYS, old rate-limit rows and
- * notification records older than 30 days (with their deliveries).
+ * Daily: drop confirmations nobody clicked within STATUS_CONFIRM_DAYS, old rate-limit rows,
+ * notification records older than 30 days (with their deliveries) and webhooks deleted 30+ days
+ * ago (with their deliveries; admin-api restores them until then).
  */
 export function pruneSubscriptionStatements(db: D1Database, now: Date): D1PreparedStatement[] {
   const pendingBefore = new Date(now.getTime() - STATUS_CONFIRM_DAYS * 86_400_000).toISOString();
   const limitsBefore = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 13);
   const notesBefore = new Date(now.getTime() - 30 * 86_400_000).toISOString();
+  const webhooksBefore = new Date(now.getTime() - WEBHOOK_RESTORE_DAYS * 86_400_000).toISOString();
   return [
     db.prepare("DELETE FROM subscribers WHERE kind = 'email' AND status = 'pending' AND created_at < ?").bind(pendingBefore),
     db.prepare('DELETE FROM subscribe_limits WHERE hour < ?').bind(limitsBefore),
     db.prepare('DELETE FROM deliveries WHERE notification_id IN (SELECT id FROM notifications WHERE created_at < ?)').bind(notesBefore),
     db.prepare('DELETE FROM notifications WHERE created_at < ?').bind(notesBefore),
+    db.prepare("DELETE FROM deliveries WHERE subscriber_id IN (SELECT id FROM subscribers WHERE kind = 'webhook' AND deleted_at IS NOT NULL AND deleted_at < ?)").bind(webhooksBefore),
+    db.prepare("DELETE FROM subscribers WHERE kind = 'webhook' AND deleted_at IS NOT NULL AND deleted_at < ?").bind(webhooksBefore),
   ];
 }

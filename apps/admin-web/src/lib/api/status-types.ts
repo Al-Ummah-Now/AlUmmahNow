@@ -67,10 +67,12 @@ export interface IncidentUpdateInput {
   impact?: string;
 }
 
-/** GET /api/status/subscriptions: email counts (never addresses), webhooks (no secrets), recent notifications. */
+/** GET /api/status/subscriptions: email counts (never addresses), webhooks (no secrets), deleted webhooks, recent notifications. */
 export interface StatusSubscriptions {
   email: { active: number; pending: number };
   webhooks: StatusWebhook[];
+  /** Deleted in the last 30 days, newest first: restorable until purgeAfter */
+  deletedWebhooks?: DeletedStatusWebhook[];
   notifications: StatusNotification[];
 }
 
@@ -82,6 +84,18 @@ export interface StatusWebhook {
   createdBy?: string | null;
   /** The newest delivery to it */
   last: { status: string; error: string | null; at: string } | null;
+}
+
+export interface DeletedStatusWebhook {
+  id: string;
+  name: string;
+  url: string;
+  createdAt: string;
+  createdBy?: string | null;
+  deletedAt: string;
+  deletedBy?: string | null;
+  /** When the status Worker's daily prune deletes it for good */
+  purgeAfter: string;
 }
 
 /** POST /api/status/webhooks: the signing secret is returned once, here only. */

@@ -44,8 +44,20 @@ export async function addStatusWebhook(input: { name: string; url: string }): Pr
   return toResult(() => fetchAdmin<NewStatusWebhook>('/api/status/webhooks', json('POST', input)));
 }
 
-export async function deleteStatusWebhook(id: string): Promise<ActionResult<{ id: string }>> {
-  return toResult(() => fetchAdmin<{ id: string }>(`/api/status/webhooks/${encodeURIComponent(id)}`, { method: 'DELETE' }));
+const webhookPath = (id: string, action?: 'restore' | 'purge') => `/api/status/webhooks/${encodeURIComponent(id)}${action ? `/${action}` : ''}`;
+
+/** Soft delete: restorable for 30 days (Recently deleted under Webhooks). */
+export async function deleteStatusWebhook(id: string): Promise<ActionResult<{ id: string; deletedAt: string; purgeAfter: string }>> {
+  return toResult(() => fetchAdmin<{ id: string; deletedAt: string; purgeAfter: string }>(webhookPath(id), { method: 'DELETE' }));
+}
+
+export async function restoreStatusWebhook(id: string): Promise<ActionResult<{ id: string }>> {
+  return toResult(() => fetchAdmin<{ id: string }>(webhookPath(id, 'restore'), { method: 'POST' }));
+}
+
+/** Delete permanently now (staff passkey step-up: toResult navigates for it). */
+export async function purgeStatusWebhook(id: string): Promise<ActionResult<{ id: string }>> {
+  return toResult(() => fetchAdmin<{ id: string }>(webhookPath(id, 'purge'), { method: 'POST' }));
 }
 
 export async function removeStatusSubscriber(email: string): Promise<ActionResult<{ removed: boolean }>> {

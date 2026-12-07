@@ -166,7 +166,13 @@ bottom of the page and the footer. The visitor gives an address and the one lang
 
 **Webhooks (admins).** Admins add and delete them on the videos admin's Status page
 (**Subscriptions** card): a name and an `https` URL with a public host name (no IP literals,
-localhost, internal names or credentials; at most 20). A signing secret (`whsec_…`) is shown once
+localhost, internal names or credentials; at most 20 active). Deleting is a soft delete: the
+webhook stops getting updates at once (fan-out leaves it out, a queued delivery to it is
+`skipped`), the toast offers **Undo**, and **Recently deleted** under Webhooks offers **Restore**
+(same URL and signing secret) and **Delete permanently now** (staff passkey) for 30 days; then the
+daily prune deletes it and its delivery records. Deleted webhooks do not count against the 20;
+re-adding a deleted webhook's URL asks to restore it or delete it permanently first. Email
+subscribers are never soft deleted: unsubscribing and a removal request delete at once. A signing secret (`whsec_…`) is shown once
 when it is added. Each delivery is a `POST` of JSON (`StatusWebhookPayload` in
 `packages/shared-types/src/status-page.ts`):
 
@@ -200,14 +206,16 @@ admin **Errors** page (`status-notify:<id>`, Retry "Send again" queues every fai
 (confirmed, waiting; never addresses), each webhook's last delivery, and the last 20 notifications
 with recipients, delivered and failed counts and **Send failed again**. An admin can remove one
 email address on request (a deletion request); the audit log records that one was removed, never
-the address. Every admin change is in `admin_audit_log` (`status.webhook.create|delete`,
+the address. Every admin change is in `admin_audit_log` (`status.webhook.create|delete|restore|purge`,
 `status.subscriber.remove`, `status.notification.retry`).
 
-Tables (`migrations/0002_subscriptions.sql`): `subscribers`, `notifications`, `deliveries`,
-`subscribe_limits`. The daily prune also deletes notification and delivery records older than 30 days.
+Tables (`migrations/0002_subscriptions.sql`, `0003_webhook_soft_delete.sql`): `subscribers`,
+`notifications`, `deliveries`, `subscribe_limits`. The daily prune also deletes notification and
+delivery records older than 30 days and webhooks deleted 30+ days ago.
 
 Admin endpoints (admin-api `/api/status`, `status:manage`): `GET /subscriptions`,
-`POST /webhooks`, `DELETE /webhooks/:id`, `POST /subscribers/remove`, `POST /notifications/:id/retry`.
+`POST /webhooks`, `DELETE /webhooks/:id` (soft), `POST /webhooks/:id/restore`, `POST /webhooks/:id/purge`,
+`POST /subscribers/remove`, `POST /notifications/:id/retry`.
 
 **Cost.** Resend volume is the only real cost: one email per subscriber per incident post or
 update. Queue operations (about 3 per delivery) and D1 writes stay inside the included usage at any

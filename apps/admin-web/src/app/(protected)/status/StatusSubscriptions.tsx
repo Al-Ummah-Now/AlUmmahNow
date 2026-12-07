@@ -3,16 +3,21 @@
 /**
  * The Status page's Subscriptions card (docs/status-page/README.md "Subscriptions"): email
  * subscriber counts (never addresses) with removal of one address on request, webhooks (add with
- * a signing secret shown once, delete) and the recent notifications with their delivery counts and
- * "Send failed again". Every change goes through admin-api /api/status (status:manage, audited).
+ * a signing secret shown once; delete is a soft delete with Undo, then Recently deleted offers
+ * Restore and Delete permanently for 30 days) and the recent notifications with their delivery
+ * counts and "Send failed again". Every change goes through admin-api /api/status (status:manage,
+ * audited).
  */
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber, type MessageKey } from '@/i18n/translate';
 import { ActionFeedback, ConfirmButton, useContentAction } from '@/components/content/actions';
 import { cardClass, fieldClass, primaryButtonClass } from '@/components/ui';
 import { smallButtonClass } from '@/components/content/parts';
-import { addStatusWebhook, deleteStatusWebhook, removeStatusSubscriber, retryStatusNotification } from '@/lib/api/status';
+import { addStatusWebhook, deleteStatusWebhook, purgeStatusWebhook, removeStatusSubscriber, restoreStatusWebhook, retryStatusNotification } from '@/lib/api/status';
+import { useUndoableAction } from '@/components/undo/UndoToast';
+import { fillNodes } from '@/components/audit/fill';
 import type { StatusSubscriptions as Subs } from '@/lib/api/status-types';
 import { deliveryErrorKey } from './model';
 
@@ -54,9 +59,11 @@ function SecretBox({ secret }: { secret: string }) {
   );
 }
 
-function Webhooks({ items }: { items: Subs['webhooks'] }) {
+function Webhooks({ items, deleted }: { items: Subs['webhooks']; deleted: NonNullable<Subs['deletedWebhooks']> }) {
   const { t } = useLanguage();
+  const router = useRouter();
   const { run, busy, error, message } = useContentAction();
+  const undoable = useUndoableAction();
   const [secret, setSecret] = useState<string | null>(null);
   const deliveryErrorText = (error: string) => {
     const e = deliveryErrorKey(error);
@@ -72,6 +79,29 @@ function Webhooks({ items }: { items: Subs['webhooks'] }) {
     if (created) {
       setSecret(created.secret);
       form.reset();
+    }
+  }
+
+  /** Soft delete, then an Undo toast (restore); also restorable from Recently deleted for 30 days. */
+  async function remove(id: string) {
+    try {
+      await undoable.run({
+        action: async () => {
+          const done = await run(`del:${id}`, () => deleteStatusWebhook(id));
+          // The error is already shown; no Undo offer for a delete that did not happen
+          if (!done) throw new Error('delete failed');
+          return done;
+        },
+        undo: async () => {
+          const result = await restoreStatusWebhook(id);
+          router.refresh();
+          if (!result.ok) throw new Error(`restore ${result.status}`);
+        },
+        message: t('statusPage.subs.webhookDeleted'),
+        undoneMessage: t('statusPage.subs.webhookRestored'),
+      });
+    } catch {
+      // shown by run()
     }
   }
 
@@ -110,7 +140,7 @@ function Webhooks({ items }: { items: Subs['webhooks'] }) {
                 busy={busy === `del:${w.id}`}
                 disabled={busy !== null}
                 testId={`status-webhook-delete-${w.id}`}
-                onConfirm={() => run(`del:${w.id}`, () => deleteStatusWebhook(w.id), { success: t('statusPage.subs.webhookDeleted') })}
+                onConfirm={() => remove(w.id)}
               />
               </div>
             </li>
@@ -132,7 +162,62 @@ function Webhooks({ items }: { items: Subs['webhooks'] }) {
       </form>
       <ActionFeedback error={error} message={message} testId="status-webhook-feedback" />
       {secret && <SecretBox secret={secret} />}
+      {deleted.length > 0 && <DeletedWebhooks items={deleted} busy={busy} run={run} />}
     </div>
+  );
+}
+
+/** Webhooks deleted in the last 30 days: Restore, or Delete permanently now (staff passkey). */
+function DeletedWebhooks({
+  items,
+  busy,
+  run,
+}: {
+  items: NonNullable<Subs['deletedWebhooks']>;
+  busy: string | null;
+  run: ReturnType<typeof useContentAction>['run'];
+}) {
+  const { t } = useLanguage();
+  return (
+    <details className="mt-4 rounded-lg border border-border" open data-testid="status-webhooks-deleted">
+      <summary className="cursor-pointer select-none px-3 py-2 font-medium text-fg">
+        {t('statusPage.subs.deletedWebhooksTitle')} <span className="text-fg-muted tabular-nums">({items.length})</span>
+      </summary>
+      <ul className="divide-y divide-border border-t border-border">
+        {items.map((w) => (
+          <li key={w.id} className="flex flex-wrap items-start justify-between gap-3 p-3" data-testid="status-webhook-deleted-row" data-id={w.id}>
+            <div className="min-w-0 flex-1">
+              <p className="font-medium text-fg" dir="auto">{w.name}</p>
+              <p className="text-sm text-fg-muted break-all" dir="ltr">{w.url}</p>
+              <p className="text-sm text-fg-muted">{fillNodes(t('statusPage.purgeAfter'), { date: <LocalTime value={w.purgeAfter} /> })}</p>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <ConfirmButton
+                label={t('statusPage.restore')}
+                title={t('statusPage.subs.restoreWebhookTitle', { name: w.name })}
+                body={t('statusPage.subs.restoreWebhookBody')}
+                confirmLabel={t('statusPage.restore')}
+                busy={busy === `restore:${w.id}`}
+                disabled={busy !== null}
+                testId={`status-webhook-restore-${w.id}`}
+                onConfirm={() => run(`restore:${w.id}`, () => restoreStatusWebhook(w.id), { success: t('statusPage.subs.webhookRestored') })}
+              />
+              <ConfirmButton
+                label={t('statusPage.purge')}
+                title={t('statusPage.subs.purgeWebhookTitle', { name: w.name })}
+                body={t('statusPage.subs.purgeWebhookBody')}
+                confirmLabel={t('statusPage.purge')}
+                danger
+                busy={busy === `purge:${w.id}`}
+                disabled={busy !== null}
+                testId={`status-webhook-purge-${w.id}`}
+                onConfirm={() => run(`purge:${w.id}`, () => purgeStatusWebhook(w.id), { success: t('statusPage.subs.webhookPurged') })}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -254,7 +339,7 @@ export function StatusSubscriptions({ data }: { data: Subs }) {
           </div>
           <RemoveEmail />
         </div>
-        <Webhooks items={data.webhooks} />
+        <Webhooks items={data.webhooks} deleted={data.deletedWebhooks ?? []} />
       </div>
       <h3 className="font-semibold text-fg mt-6 mb-2">{t('statusPage.subs.historyTitle')}</h3>
       <History items={data.notifications} />

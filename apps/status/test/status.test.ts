@@ -435,6 +435,26 @@ describe('public model, page and feeds', () => {
     assert.equal((await db.prepare(`SELECT COUNT(*) AS n FROM incidents WHERE id = 'gone'`).first<{ n: number }>())!.n, 0);
     assert.equal((await db.prepare(`SELECT COUNT(*) AS n FROM incidents WHERE id = 'i1'`).first<{ n: number }>())!.n, 1);
   });
+
+  it('prune deletes webhooks deleted 30+ days ago with their deliveries; keeps newer deleted ones and email subscribers', async () => {
+    const { db, now } = await seeded();
+    const hook = (id: string, deletedAt: string | null) =>
+      db.prepare(`INSERT INTO subscribers (id, kind, address, name, status, secret, created_at, deleted_at, deleted_by) VALUES (?, 'webhook', ?, 'Hook', 'active', 's', '2026-09-01T00:00:00Z', ?, ?)`)
+        .bind(id, `https://hooks.example.com/${id}`, deletedAt, deletedAt ? 'admin-1' : null).run();
+    await hook('old', '2026-10-13T12:59:00Z'); // 30 days and a minute before now
+    await hook('recent', '2026-10-20T00:00:00Z');
+    await hook('live', null);
+    await db.prepare(`INSERT INTO subscribers (id, kind, address, status, token, created_at) VALUES ('mail', 'email', 'a@example.com', 'active', 'tok', '2026-09-01T00:00:00Z')`).run();
+    await db.prepare(`INSERT INTO notifications (id, incident_id, event, created_at) VALUES ('n1', 'i1', 'created', ?)`).bind(AT(0)).run();
+    for (const sub of ['old', 'recent', 'live', 'mail']) {
+      await db.prepare(`INSERT INTO deliveries (notification_id, subscriber_id, status, updated_at) VALUES ('n1', ?, 'sent', ?)`).bind(sub, AT(0)).run();
+    }
+    await prune(db, now);
+    const ids = ((await db.prepare(`SELECT id FROM subscribers ORDER BY id`).all<{ id: string }>()).results ?? []).map((r) => r.id);
+    assert.deepEqual(ids, ['live', 'mail', 'recent']);
+    const delivered = ((await db.prepare(`SELECT subscriber_id FROM deliveries ORDER BY subscriber_id`).all<{ subscriber_id: string }>()).results ?? []).map((r) => r.subscriber_id);
+    assert.deepEqual(delivered, ['live', 'mail', 'recent']);
+  });
 });
 
 describe('header: the shared builders, the way back and the Light / Dark control', () => {
