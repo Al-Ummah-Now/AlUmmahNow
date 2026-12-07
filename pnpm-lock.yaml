@@ -661,8 +661,8 @@ importers:
         specifier: ^2.2.4
         version: 2.2.4
       web-vitals:
-        specifier: ^5.1.0
-        version: 5.1.0
+        specifier: ^6.2.3
+        version: 6.2.3
     devDependencies:
       '@axe-core/playwright':
         specifier: ^4.11.0
@@ -806,7 +806,7 @@ importers:
     devDependencies:
       sharp:
         specifier: 0.35.5
-        version: 0.35.5(@types/node@24.10.0)
+        version: 0.35.5(@types/node@20.19.25)
 
   packages/cli:
     dependencies:
@@ -894,7 +894,7 @@ packages:
     resolution: {integrity: sha512-Elp+iwUx5rN5+Y8xLt5/GRoG20WGoDCQ/1Fb+1LiGtvwbDavuSk0jhD/eZdckHAuzcDzccnkv+rEjyWfRx18gg==}
 
   '@al-ummah-now/openauth@1.2.4':
-    resolution: {integrity: sha1-K0etdJY4AIe+hE8ABolQdpDuQnc=, tarball: https://npm.pkg.github.com/download/@al-ummah-now/openauth/1.2.4/2b47ad7496380087be844f000689507690ee4277}
+    resolution: {integrity: sha512-qusFFekL7aJuQZwIDo54YRM8cnhiEh9K4UQkHn0MyVnfiQ9ZIVTrrUJwePvGH1Ykkbu3NDFG3fVIvNpVHgPrGg==, tarball: https://npm.pkg.github.com/download/@al-ummah-now/openauth/1.2.4/2b47ad7496380087be844f000689507690ee4277}
     hasBin: true
     peerDependencies:
       arctic: ^2.2.2
@@ -6388,8 +6388,8 @@ packages:
     resolution: {integrity: sha512-QW95TCTaHmsYfHDybGMwO5IJIM93I/6vTRk+daHTWFPhwh+C8Cg7j7XyKrwrj8Ib6vYXe0ocYNrmzY4xAAN6ug==}
     engines: {node: '>= 14'}
 
-  web-vitals@5.1.0:
-    resolution: {integrity: sha512-ArI3kx5jI0atlTtmV0fWU3fjpLmq/nD3Zr1iFFlJLaqa5wLBkUSzINwBPySCX/8jRyjlmy1Volw1kz1g9XE4Jg==}
+  web-vitals@6.2.3:
+    resolution: {integrity: sha512-Dmy+vdO1UPMqXiAtZSNayhl4f794Bxfd94W4HIj2HlYtczEQfEOon969memlcpcHrTuOKLa5baFjX7WbgmOq+A==}
 
   webidl-conversions@3.0.1:
     resolution: {integrity: sha512-2JAn3z8AR6rjK8Sm8orRC0h/bcl/DqL7tRPdGZ4I1CjdF+EaMLmYxBHyXuKL849eucPFhvBoxMsflfOb8kxaeQ==}
@@ -11791,7 +11791,7 @@ snapshots:
   miniflare@4.20260706.0(patch_hash=4rsnn7e6tml6ujv3dc44iagez4):
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
-      sharp: 0.35.5(@types/node@24.10.0)
+      sharp: 0.35.5(@types/node@20.19.25)
       undici: 7.30.2
       workerd: 1.20260706.1
       ws: 8.21.0
@@ -13218,7 +13218,7 @@ snapshots:
 
   web-streams-polyfill@4.0.0-beta.3: {}
 
-  web-vitals@5.1.0: {}
+  web-vitals@6.2.3: {}
 
   webidl-conversions@3.0.1: {}
 
