@@ -13,7 +13,18 @@ export type CostBudgetPart = 'cloudflare' | 'bunny' | 'containers' | 'ai' | 'res
 /** Series of the daily spend chart: the three envs' Cloudflare spend (list price) and every other source. */
 export const COST_TREND_KEYS = ['production', 'stage', 'qa', 'bunny', 'containers', 'ai', 'resend', 'plan', 'fixed'] as const;
 export type CostTrendKey = (typeof COST_TREND_KEYS)[number];
-export type CostResourceKind = 'worker' | 'd1' | 'r2' | 'queue' | 'kv' | 'do';
+/** Cloudflare resource kinds, in the order Costs › Trend and drivers groups them. */
+export const COST_RESOURCE_KINDS = ['worker', 'd1', 'r2', 'queue', 'kv', 'do'] as const;
+export type CostResourceKind = (typeof COST_RESOURCE_KINDS)[number];
+/** The daily chart's Cloudflare spend by resource kind (admin-api costs.ts trendByKind), the same days as `trend`. */
+export type CostKindSeries = { key: CostResourceKind; values: number[] }[];
+export interface CostTrendByKind {
+  days: string[];
+  all: CostKindSeries;
+  production: CostKindSeries;
+  stage: CostKindSeries;
+  qa: CostKindSeries;
+}
 
 export interface CostBudget {
   capUsd: number | null;
@@ -172,8 +183,12 @@ export interface CostsDashboard {
   products: CostProductLine[];
   envs: Partial<Record<CostEnvKey, number>>;
   movers: { up: CostMover[]; down: CostMover[] };
+  /** Top movers within each environment. Missing from an older admin-api: `movers` filtered instead. */
+  moversByEnv?: Record<'production' | 'stage' | 'qa', { up: CostMover[]; down: CostMover[] }>;
   spikes: CostSpike[];
   trend: { days: string[]; values: number[]; series: { key: CostTrendKey; values: number[] }[] };
+  /** The daily chart grouped by resource kind. Missing from an older admin-api: the chart keeps its sources. */
+  trendByKind?: CostTrendByKind;
   cloudflare: CostCloudflare;
   /** Missing from an admin-api older than the containers lines. */
   containers?: { apps: CostContainerApp[] };

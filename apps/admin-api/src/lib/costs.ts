@@ -515,10 +515,11 @@ export function splitDayCents(totalCents: number, weights: Map<string, number>, 
  * resources, every day and so every month to date; past days are fixed, so nothing steps back.
  * Cents of a day with no resource of ours stay account-wide.
  */
-export function resourceDayCents(resourceDays: ResourceDay[], lineCents: Map<CfMeterKey, Map<string, number>>, now: Date): { rows: Map<string, { env: string; product: CostProduct; usd: number }>; envDays: Map<string, Map<string, number>> } {
+export function resourceDayCents(resourceDays: ResourceDay[], lineCents: Map<CfMeterKey, Map<string, number>>, now: Date): { rows: Map<string, { env: string; product: CostProduct; usd: number }>; envDays: Map<string, Map<string, number>>; kindDays: Map<string, Map<string, number>> } {
   const monthStart = `${now.toISOString().slice(0, 7)}-01`;
   const weights = new Map<string, Map<string, number>>();
   const meta = new Map<string, { env: string; product: CostProduct }>();
+  const kindOf = new Map<string, string>();
   for (const r of resourceDays) {
     const product = KIND_PRODUCT[r.kind];
     if (!product || r.day < monthStart) continue;
@@ -527,6 +528,7 @@ export function resourceDayCents(resourceDays: ResourceDay[], lineCents: Map<CfM
     w.set(r.resource_id, (w.get(r.resource_id) ?? 0) + num(r.cost));
     weights.set(key, w);
     meta.set(r.resource_id, { env: r.env, product });
+    kindOf.set(r.resource_id, r.kind);
   }
   const totals = new Map<string, number>();
   for (const [product, keys] of Object.entries(RESOURCE_PRODUCT_METERS) as [CostProduct, readonly string[]][]) {
@@ -539,6 +541,14 @@ export function resourceDayCents(resourceDays: ResourceDay[], lineCents: Map<CfM
     m.set(day, (m.get(day) ?? 0) + c);
     envDays.set(env, m);
   };
+  // The same cents per environment and resource kind (`env|kind`): the daily chart grouped by type (trendByKind)
+  const kindDays = new Map<string, Map<string, number>>();
+  const addKind = (env: string, kind: string, day: string, c: number) => {
+    const key = `${env}|${kind}`;
+    const m = kindDays.get(key) ?? new Map<string, number>();
+    m.set(day, (m.get(day) ?? 0) + c);
+    kindDays.set(key, m);
+  };
   // Each resource's own cents per day, without drift (its month to date is its own exact cost rounded once)
   const rawByResource = new Map<string, [string, number][]>();
   for (const [key, w] of weights) for (const [id, usd] of w) (rawByResource.get(id) ?? rawByResource.set(id, []).get(id)!).push([key.split('|')[1]!, usd]);
@@ -550,19 +560,84 @@ export function resourceDayCents(resourceDays: ResourceDay[], lineCents: Map<CfM
     if (!w?.size) {
       if (total) unattributed.set(product, (unattributed.get(product) ?? 0) + total);
       if (total) add('account', day, total);
+      if (total) addKind('account', PRODUCT_KIND[product] ?? 'worker', day, total);
       continue;
     }
     const day0 = key.split('|')[1]!;
     for (const [id, c] of splitDayCents(total, w, new Map([...w.keys()].map((id) => [id, ownByResource.get(id)?.get(day0) ?? 0])))) {
       cents.set(id, (cents.get(id) ?? 0) + c);
       add(meta.get(id)!.env, day, c);
+      addKind(meta.get(id)!.env, kindOf.get(id)!, day, c);
     }
   }
   const rows = new Map<string, { env: string; product: CostProduct; usd: number }>();
   for (const [id, c] of cents) rows.set(id, { ...meta.get(id)!, usd: c / 100 });
   // Account-wide cents of a product: a row with no resource, under 'account' (envsFromRows)
   for (const [product, c] of unattributed) rows.set(`account:${product}`, { env: 'account', product, usd: c / 100 });
-  return { rows, envDays };
+  return { rows, envDays, kindDays };
+}
+
+/** Cloudflare resource kinds, in the order the page groups them (admin-web CostResourceKind). */
+export const RESOURCE_KINDS = ['worker', 'd1', 'r2', 'queue', 'kv', 'do'] as const;
+export type ResourceKind = (typeof RESOURCE_KINDS)[number];
+const PRODUCT_KIND: Partial<Record<CostProduct, string>> = Object.fromEntries(Object.entries(KIND_PRODUCT).map(([k, p]) => [p, k]));
+export type KindSeries = { key: ResourceKind; values: number[] }[];
+export interface TrendByKind {
+  days: string[];
+  all: KindSeries;
+  production: KindSeries;
+  stage: KindSeries;
+  qa: KindSeries;
+}
+
+/**
+ * The daily chart's Cloudflare spend grouped by resource kind, for every environment and all of them
+ * (Azure's "daily costs grouped by service"). This month's days are the cents resourceDayCents splits
+ * (`kindDays`), so an env's kinds add up to its bar in the env chart to the cent; earlier days come
+ * from the raw rows, each env, kind and day rounded once. Account-wide cents (a day with no resource
+ * of ours) go with production, as the env chart draws them. `all` is the sum of the three envs.
+ */
+export function trendByKind(resourceDays: ResourceDay[], days: string[], kindDays?: Map<string, Map<string, number>>): TrendByKind {
+  const month = (days[days.length - 1] ?? '').slice(0, 7);
+  const envs = ['production', 'stage', 'qa'] as const;
+  const raw = new Map<string, number>();
+  for (const r of resourceDays) {
+    if (kindDays && r.day.startsWith(month)) continue;
+    if (!(RESOURCE_KINDS as readonly string[]).includes(r.kind) || !(envs as readonly string[]).includes(r.env)) continue;
+    const key = `${r.env}|${r.kind}|${r.day}`;
+    raw.set(key, (raw.get(key) ?? 0) + num(r.cost));
+  }
+  const cents = new Map<string, number>();
+  for (const [k, v] of raw) cents.set(k, Math.round(v * 100));
+  for (const [ek, m] of kindDays ?? []) {
+    const [env0, kind] = ek.split('|') as [string, string];
+    const env = env0 === 'account' ? 'production' : env0;
+    if (!(envs as readonly string[]).includes(env)) continue;
+    for (const [day, c] of m) {
+      if (!day.startsWith(month)) continue;
+      const key = `${env}|${kind}|${day}`;
+      cents.set(key, (cents.get(key) ?? 0) + c);
+    }
+  }
+  const of = (env: string, kind: string, day: string) => cents.get(`${env}|${kind}|${day}`) ?? 0;
+  const byEnv = (env: string): KindSeries => RESOURCE_KINDS.map((kind) => ({ key: kind, values: days.map((d) => of(env, kind, d) / 100) }));
+  return {
+    days,
+    all: RESOURCE_KINDS.map((kind) => ({ key: kind, values: days.map((d) => envs.reduce((s, e) => s + of(e, kind, d), 0) / 100) })),
+    production: byEnv('production'),
+    stage: byEnv('stage'),
+    qa: byEnv('qa'),
+  };
+}
+
+/**
+ * Top movers within each environment, so stage's and QA's never fall off a list production fills.
+ * Containers (billed to production when billing does not split it) count with production;
+ * account-wide products (Bunny, Workers AI, Resend) belong to no environment.
+ */
+export function moversByEnv(resourceDays: ResourceDay[], products: ProductLine[], now: Date, limit = 8): Record<'production' | 'stage' | 'qa', { up: Mover[]; down: Mover[] }> {
+  const of = (env: string) => topMovers(resourceDays.filter((r) => r.env === env), env === 'production' ? products.filter((p) => p.product === 'containers') : [], now, limit);
+  return { production: of('production'), stage: of('stage'), qa: of('qa') };
 }
 
 /**
@@ -776,7 +851,7 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
   }));
   const products = withCloudflareLines(productLines(resourceDays, extras, now, fixed, fee), cfLines);
   // Each resource's month to date as shown: its product's total split over the product's resources
-  const { rows, envDays } = resourceDayCents(resourceDays, dayCents, now);
+  const { rows, envDays, kindDays } = resourceDayCents(resourceDays, dayCents, now);
   const spikes = findSpikes(resourceDays, now, spikeRuleOf(settings));
   // The idle month at billed rates. Containers and Workers AI are parts of their own: the Cloudflare
   // part leaves their lines out, and once their usage is collected per meter their parts are billed
@@ -837,9 +912,13 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
     products,
     envs: envsFromRows(rows, products, productDays, extras.sources.containers, now),
     movers: topMovers(resourceDays, products, now),
+    // The same per environment (Costs › Trend and drivers' environment filter)
+    moversByEnv: moversByEnv(resourceDays, products, now),
     spikes: spikes.slice(0, 10),
     // The daily total (every source), and the same days per env and source for the stacked chart
     trend: { days: trend.days, values: trend.days.map((_, i) => round2(trend.series.reduce((s, x) => s + x.values[i]!, 0))), series: trend.series },
+    // The same days' Cloudflare spend grouped by resource kind, per environment and for all of them
+    trendByKind: trendByKind(resourceDays, trend.days, kindDays),
     // Cloudflare at list price against what it bills after the account's included usage
     cloudflare: {
       billedMtd: round2(cfLines.reduce((sum, l) => sum + l.cost, 0)),

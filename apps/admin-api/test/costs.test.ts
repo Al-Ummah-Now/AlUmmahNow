@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import { openCostCredential, type CostCredentialRow } from '@al-ummah/shared-types';
 import costsRouter from '../src/routers/costs.router';
-import { apportionCents, envLines, envsFromRows, lineDayCents, productLines, resourceDayCents, splitDayCents, withCloudflareLines, runWeeklyDigest, testBunny, testCloudflare, testResend, topMovers, CF_API } from '../src/lib/costs';
+import { apportionCents, envLines, envsFromRows, lineDayCents, moversByEnv, productLines, resourceDayCents, splitDayCents, trendByKind, withCloudflareLines, runWeeklyDigest, testBunny, testCloudflare, testResend, topMovers, CF_API } from '../src/lib/costs';
 import { localTime, processCostAlertMailJob, queueCostEmails, renderCostEmail } from '../src/lib/cost-alert-mail';
 import { allowanceAlerts, findSpikes, loadContainerResourceDays, syncCostAlerts, type CostAlert, type AlertSink, type ResourceDay } from '../src/lib/opsCost';
 import { billedCloudflare, meterUsageOf, type MeterUsage } from '../src/lib/cfBilling';
@@ -355,6 +355,35 @@ describe('dashboard maths', () => {
     assert.equal(m.down[0]!.id, 'd1:al-ummah-now-reports');
   });
 
+  it('movers per environment: stage and QA keep their own lists however big production moves', () => {
+    const big: ResourceDay[] = [...rows];
+    // Eight production resources jumping far more than anything in QA or stage
+    for (let i = 0; i < 8; i++) for (let n = 1; n <= 14; n++) big.push({ day: day(n), env: 'production', resource_id: `worker:p${i}`, name: `p${i}`, kind: 'worker', cost: n <= 7 ? 50 : 1 });
+    for (let n = 1; n <= 14; n++) big.push({ day: day(n), env: 'stage', resource_id: 'kv:s', name: 's', kind: 'kv', cost: n <= 7 ? 0.2 : 0.1 });
+    const products = productLines(big, extras, now);
+    const all = topMovers(big, products, now);
+    assert.ok(!all.up.some((m) => m.env === 'qa' || m.env === 'stage'), 'production crowds the account-wide list');
+    const by = moversByEnv(big, products, now);
+    assert.equal(by.qa.up[0]!.id, 'worker:al-ummah-web-qa');
+    assert.equal(by.qa.up[0]!.change, 14);
+    assert.equal(by.stage.up[0]!.id, 'kv:s');
+    assert.equal(by.stage.up[0]!.change, 0.7);
+    assert.equal(by.production.up.length, 8);
+    assert.equal(by.production.down[0]!.id, 'd1:al-ummah-now-reports');
+    for (const e of ['production', 'stage', 'qa'] as const) for (const m of [...by[e].up, ...by[e].down]) assert.equal(m.env, e);
+  });
+
+  it('daily spend by resource kind: per env and all, from the raw rows before this month', () => {
+    const days = [day(3), day(2), day(1)];
+    const k = trendByKind(rows, days);
+    assert.deepEqual(k.all.map((s) => s.key), ['worker', 'd1', 'r2', 'queue', 'kv', 'do']);
+    assert.deepEqual(k.qa.find((s) => s.key === 'worker')!.values, [3, 3, 3]);
+    assert.deepEqual(k.production.find((s) => s.key === 'd1')!.values, [0.5, 0.5, 0.5]);
+    assert.deepEqual(k.stage.flatMap((s) => s.values), Array(18).fill(0));
+    assert.deepEqual(k.all.find((s) => s.key === 'worker')!.values, [3, 3, 3]);
+    assert.deepEqual(k.all.find((s) => s.key === 'd1')!.values, [0.5, 0.5, 0.5]);
+  });
+
   it('environments: Cloudflare by env, account-wide costs and the plan under account', () => {
     const e = envLines(rows, [], { ...extras, sources: { containers: 'none' } }, now);
     assert.ok(e.qa! > e.production!);
@@ -580,6 +609,20 @@ describe('every Costs tile equals the sum of its rows', () => {
     near(d.envs.qa, sum(d.trend.series.find((s) => s.key === 'qa')!.values.filter((_, i) => d.trend.days[i]!.startsWith('2026-11'))), 0.03, 'QA tile = QA bars this month');
     const trendMonth = sum(d.trend.series.flatMap((s) => s.values.filter((_, i) => d.trend.days[i]!.startsWith('2026-11'))));
     near(trendMonth, productsTotal, 0.2, 'daily chart this month = By product (per-day cents)');
+    // Grouped by resource kind: every env's kinds are its Cloudflare bars to the cent, every day; all is their sum
+    assert.equal(d.trendByKind.days.length, d.trend.days.length);
+    for (const e of ['production', 'stage', 'qa'] as const) {
+      const bars = d.trend.series.find((s) => s.key === e)!.values;
+      d.trend.days.forEach((day, i) => {
+        if (!day.startsWith('2026-11')) return;
+        assert.equal(cents(sum(d.trendByKind[e].map((s) => s.values[i]!))), cents(bars[i]!), `${e} kinds on ${day}`);
+      });
+    }
+    for (const k of d.trendByKind.all) k.values.forEach((v, i) => assert.equal(cents(v), cents(sum((['production', 'stage', 'qa'] as const).map((e) => d.trendByKind[e].find((x) => x.key === k.key)!.values[i]!)))));
+    const qaMonth = sum(d.trendByKind.qa.flatMap((s) => s.values.filter((_, i) => d.trend.days[i]!.startsWith('2026-11'))));
+    near(qaMonth, d.envs.qa!, 0.03, 'QA by kind this month = QA tile');
+    // Movers per env never mix environments
+    for (const e of ['production', 'stage', 'qa'] as const) for (const m of [...d.moversByEnv[e].up, ...d.moversByEnv[e].down]) assert.equal(m.env, e);
 
     near(d.budget.parts.fixed.projected, d.fixed.projected, 0.015, 'fixed part = fixed month end');
     // Apple $99/yr, Linear $10, ElevenLabs $22 (active Aug 15 – Dec 14, so all of November)
@@ -636,6 +679,17 @@ describe('rounding: lines are the source, totals are built from the parts shown'
     assert.equal(rows.get('w:s')!.usd, 0.55, 'a small resource keeps its own rounding');
     assert.equal(rows.get('account:kv')!.usd, 0.07);
     assert.equal(envDays.get('stage')!.get('2026-11-05'), 55);
+    // By kind: the same cents, so an env's kinds add up to its day exactly; account-wide KV goes with production
+    const { kindDays } = resourceDayCents(days, lines, now);
+    const k = trendByKind(days, ['2026-10-31', '2026-11-05'], kindDays);
+    for (const e of ['production', 'stage', 'qa'] as const) {
+      const shown = (envDays.get(e)?.get('2026-11-05') ?? 0) + (e === 'production' ? envDays.get('account')?.get('2026-11-05') ?? 0 : 0);
+      assert.equal(Math.round(k[e].reduce((sum, x) => sum + x.values[1]! * 100, 0)), shown, `${e} kinds = ${e} day`);
+    }
+    assert.equal(k.production.find((x) => x.key === 'r2')!.values[1], 26);
+    assert.equal(k.production.find((x) => x.key === 'kv')!.values[1], 0.07);
+    assert.equal(k.production.find((x) => x.key === 'worker')!.values[0], 9, 'last month from the raw rows');
+    assert.equal(Math.round(k.all.reduce((sum, x) => sum + x.values[1]! * 100, 0)), 2600 + 4055 + 7);
     const products = [{ product: 'r2', mtd: 26, projected: 0, last7: 0, prev7: 0 }, { product: 'workers', mtd: 40.55, projected: 0, last7: 0, prev7: 0 }, { product: 'kv', mtd: 0.07, projected: 0, last7: 0, prev7: 0 }, { product: 'containers', mtd: 8.7, projected: 0, last7: 0, prev7: 0 }, { product: 'bunny', mtd: 30, projected: 0, last7: 0, prev7: 0 }] as never[];
     const envs = envsFromRows(rows, products as never, [], 'none', now);
     assert.equal(Math.round((envs.production! - rows.get('r2:videos')!.usd - rows.get('w:p')!.usd - 8.7) * 100), 0, 'production = its rows + Containers');
