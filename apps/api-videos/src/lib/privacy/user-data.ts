@@ -10,9 +10,11 @@
  * The sign-in account (email, password, sessions) lives in the separate
  * AlUmmahNowAuth service and is not touched here.
  *
- * The export scans whole buckets. The erase finds the user's records through
- * the ownership index and the privacy footprints (./footprints.ts, #1073) when
- * those are complete, and scans a bucket only when its index is not.
+ * Both find the user's records through the ownership index and the privacy
+ * footprints (./footprints.ts, #1073) when those are complete, and scan a
+ * bucket only when its index is not. The erase picks per phase and pass (it is
+ * idempotent); the export picks once per run, keeps that choice in its progress,
+ * and starts over if an index it relied on stops being trusted (#184).
  * Both run as a fixed sequence of phases over R2 list pages and stop when the
  * per-request operation budget is spent, returning a `resumeToken`; calling
  * again with that token continues from the same phase and page. Work inside a
@@ -57,10 +59,10 @@ import type { ReportStatusEnv } from '../channelReportStatus';
 import { ResumeUnavailableError, openResume, sealResume, type ResumeEnv, type ResumeScope } from './resume-state';
 import { isOwnershipComplete } from '../search/ownership';
 import { logger } from '../logger';
-import type { SearchDb } from '@al-ummah/shared-types';
+import { isInternalVideoKey, type SearchDb } from '@al-ummah/shared-types';
 import { postLocationKey } from '../community-posts';
 import { eraseChannelHandleHistory } from './handle-history';
-import { footprintTargets, footprintsComplete, forgetFootprints } from './footprints';
+import { footprintTargets, footprintsComplete, footprintsOf, forgetFootprints } from './footprints';
 import { eraseCaptionMinutes } from '../captions/minutes';
 import { eraseYoutubeImports } from '../youtube-import/erase';
 import { eraseLiveSessionOwner } from '../live/store';
@@ -81,10 +83,18 @@ export const DELETED_CHANNEL_ID = 'deleted-channel';
 
 export const EXPORT_FORMAT_VERSION = 1;
 
-/** Format of the export's progress: raise it when its phase list changes (2: move offers). */
-const EXPORT_STATE_VERSION = 2;
+/** Format of the export's progress: raise it when its phase list changes (2: move offers, 3: indexes, #184). */
+const EXPORT_STATE_VERSION = 3;
 /** The export's channels phase in its phase list, and where a further round of channels begins. */
 const EXPORT_CHANNELS_PHASE = 4;
+/** The indexes an export run reads instead of scanning, as kept in its progress (`i`). */
+const INDEX_BITS: Record<keyof EraseIndexes, number> = { channels: 1, videos: 2, community: 4, playlists: 8, reports: 16 };
+const indexBitsOf = (ix: EraseIndexes): number =>
+	(Object.keys(INDEX_BITS) as Array<keyof EraseIndexes>).reduce((bits, which) => (ix[which] ? bits | INDEX_BITS[which] : bits), 0);
+/** D1 reads of eraseIndexes. */
+const INDEX_CHECK_OPERATIONS = 7;
+/** Live stream records (videos bucket): no index names their owner, so this prefix is listed instead. */
+const LIVE_STREAM_PREFIX = 'livestream:';
 
 /** Objects per list page. Small enough that one page's work fits in a request budget. */
 export const DEFAULT_PAGE_SIZE = 100;
@@ -147,6 +157,8 @@ interface Checkpoint {
 	y?: string;
 	/** How the current phase finds its records: 'i' indexes, 's' bucket scan. */
 	m?: 'i' | 's';
+	/** Export: the indexes this run reads instead of scanning (INDEX_BITS), chosen once for the whole run. */
+	i?: number;
 }
 
 const freshCheckpoint = (): Checkpoint => ({ p: 0, t: Date.now(), o: [] });
@@ -210,6 +222,8 @@ async function runPhases(
 	pageSize: number,
 	env: ResumeEnv,
 	scope: ResumeScope,
+	/** Prepares each pass's checkpoint; false: a resumed run cannot go on and starts over. May spend from the budget. */
+	begin?: (checkpoint: Checkpoint, budget: OperationBudget) => Promise<boolean>,
 ): Promise<{ complete: boolean; resumeToken?: string; restarted: boolean; unavailable?: ResumeUnavailableError }> {
 	let checkpoint: Checkpoint | null = null;
 	if (resumeToken) {
@@ -219,10 +233,16 @@ async function runPhases(
 		// Expired is ordinary; a state this server did not make for this run is worth a line
 		if (!checkpoint) logger[reason === 'expired' ? 'debug' : 'warn']('[Privacy] Run starts over', { purpose: scope.purpose, userId: scope.userId, reason });
 	}
-	const restarted = !!resumeToken && !checkpoint;
+	let restarted = !!resumeToken && !checkpoint;
 	checkpoint ??= freshCheckpoint();
 	const ctx: PhaseContext = { budget, checkpoint, pageSize };
 	try {
+		if (begin && !(await begin(checkpoint, budget))) {
+			logger.info('[Privacy] Run starts over', { purpose: scope.purpose, userId: scope.userId, reason: 'indexes' });
+			checkpoint = ctx.checkpoint = freshCheckpoint();
+			restarted = true;
+			await begin(checkpoint, budget);
+		}
 		while (checkpoint.p < phases.length) {
 			await phases[checkpoint.p](ctx);
 			checkpoint.p++;
@@ -515,6 +535,16 @@ function summariseOwnedVideo(video: Json): Json {
  * budget runs out the result has `complete: false` and a `resumeToken`. Throws
  * ResumeUnavailableError when it needs another pass and cannot make the token:
  * a part is never returned as if it were all.
+ *
+ * The shared buckets (channels, videos, community posts, playlists, reports)
+ * are read through the indexes the erase uses (#184, #1073) when they are
+ * complete: content_ownership for owned channels and videos, privacy_footprints
+ * for the user's data in other people's records. Each record found is judged by
+ * the same code as in a scan, so both return the same export. Which buckets use
+ * their index is decided once per run and kept in its progress: a run never mixes
+ * the two ways for one bucket (which could repeat or miss records), and a resumed
+ * run whose index is no longer trusted starts over (`restarted`), scanning.
+ * Live stream records have no owner index: their `livestream:` prefix is listed.
  */
 export async function collectUserData(
 	env: PrivacyBuckets,
@@ -575,6 +605,139 @@ export async function collectUserData(
 		}
 	};
 
+	// --- Indexes (#184): the same records the scans find, read by key ---
+
+	const db = env.SEARCH_DB as SearchDb | undefined;
+	let trusted: Promise<number> | undefined;
+	/** The indexes trusted right now (INDEX_BITS), read once per pass. */
+	const trustedIndexes = (spend: OperationBudget): Promise<number> => {
+		if (!db) return Promise.resolve(0);
+		if (!trusted) {
+			spend.spend(INDEX_CHECK_OPERATIONS);
+			trusted = eraseIndexes(db).then(indexBitsOf);
+		}
+		return trusted;
+	};
+	/**
+	 * Which indexes the run reads, chosen at its start and then fixed. A budget too small for the check scans (always
+	 * complete). A resumed run goes on only while every index it relied on is still trusted (otherwise it would miss records).
+	 */
+	const begin = async (cp: Checkpoint, spend: OperationBudget): Promise<boolean> => {
+		if (cp.i === undefined) {
+			cp.i = db && spend.remaining >= INDEX_CHECK_OPERATIONS ? await trustedIndexes(spend) : 0;
+			return true;
+		}
+		return !cp.i || (cp.i & ~(await trustedIndexes(spend))) === 0;
+	};
+	/** Whether this run finds the bucket's records through its index. */
+	const byIndex = (ctx: PhaseContext, which: keyof EraseIndexes): boolean => ((ctx.checkpoint.i ?? 0) & INDEX_BITS[which]) !== 0;
+	/** Posts the user commented on, liked, voted on or liked a comment of. */
+	const touchedPosts = (ctx: PhaseContext) => {
+		ctx.budget.spend();
+		return footprintTargets(db!, userId, 'post');
+	};
+	/** One record read by key; a key the index names that is gone (or not JSON) is skipped. */
+	const readOne = (bucket: BucketLike, key: string, ctx: PhaseContext, onItem: (item: Json, key: string, ctx: PhaseContext) => void | Promise<void>) =>
+		atomically(async () => {
+			const item = await readJson<Json>(bucket, key, ctx.budget);
+			if (item) await onItem(item, key, ctx);
+		});
+
+	// --- Per-record work, the same whichever way the record was found ---
+
+	/** One channel: the user's with their sections and tabs, their roles and subscriptions on others. True when the batch is full. */
+	const exportChannel = async (ctx: PhaseContext, key: string): Promise<boolean> => {
+		let full = false;
+		await atomically(async () => {
+			const channel = await own.readChannel(ctx, key);
+			if (channel === 'absent') return;
+			if (channel === 'unreadable') return own.reportIfMine(ctx, key);
+			const channelId = channel.id ?? key;
+			if (own.isOwned(ctx, channel)) {
+				if (!own.remember(ctx, channelId, key)) {
+					full = true;
+					return;
+				}
+				const { subscriptions, ...rest } = withoutMoveMark(channel);
+				out.channels.push({ ...rest, subscribersCount: Array.isArray(subscriptions) ? subscriptions.length : 0 });
+				const sections = asBucket(env.channel_sections);
+				for (const sectionKey of await allKeys(sections, `${channelId}/`, ctx.budget)) {
+					const section = await readJson<Json>(sections, sectionKey, ctx.budget);
+					if (section) out.channelSections.push(section);
+				}
+				const tabs = await readJson<Json>(asBucket(env.channel_tabs), `channel-tabs/${channelId}`, ctx.budget);
+				if (tabs) out.channelTabs.push(tabs);
+			}
+			for (const member of Array.isArray(channel.members) ? (channel.members as Json[]) : []) {
+				if (member?.userId === userId) out.channelMemberships.push({ channelId, channelName: channel.name, role: member.role, addedAt: member.addedAt ?? null });
+			}
+			for (const sub of (channel.subscriptions as Reaction[] | undefined) ?? []) {
+				// A member's own subscription is stored under a `user:` key, not a channel id
+				if (sub?.userId === userId) out.subscriptions.push({ ...sub, channelId: subscriberChannelOf(sub.channelId as string | undefined), subscribedToChannelId: channelId });
+			}
+		});
+		return full;
+	};
+
+	const exportVideo = async (video: Json, key: string, c: PhaseContext) => {
+		const videoId = video.id ?? key;
+		// Later rounds: only what others put on that round's channels (the rest came with the first)
+		const again = !!c.checkpoint.r;
+		if ((!again || video.userId !== userId) && (await own.isMine(c, video))) out.videos.push(summariseOwnedVideo(video));
+		if (again) return;
+		for (const kind of ['likes', 'dislikes'] as const) {
+			for (const reaction of (video[kind] as Reaction[] | undefined) ?? []) {
+				if (reaction?.userId === userId) out.videoReactions.push({ ...reaction, videoId, kind });
+			}
+		}
+		forEachComment(video.comments, (comment, parentId) => {
+			if (comment.userId === userId) {
+				const { replies, likes, dislikes, ...rest } = comment;
+				out.videoComments.push({ ...rest, videoId, parentCommentId: parentId });
+			}
+			for (const kind of ['likes', 'dislikes'] as const) {
+				for (const reaction of (comment[kind] as Reaction[] | undefined) ?? []) {
+					if (reaction?.userId === userId) out.commentReactions.push({ ...reaction, videoId, commentId: comment.id, kind });
+				}
+			}
+		});
+	};
+
+	const isPost = (key: string) => !key.endsWith('/index.json');
+	const exportPost = async (post: Json, _key: string, c: PhaseContext) => {
+		if ((!c.checkpoint.r || post.userId !== userId) && (await own.isMine(c, post))) out.communityPosts.push(post);
+	};
+	const isComment = (key: string) => !key.endsWith('/index.json') && !key.endsWith('/pinned.json') && !key.includes('/reply-parents/');
+	const exportComment = (comment: Json) => {
+		if (comment.userId === userId) out.communityComments.push(comment);
+	};
+	const isMineKey = (key: string) => key.endsWith(userSuffix);
+	const exportPlaylist = async (playlist: Json, _key: string, c: PhaseContext) => {
+		if (playlist.userId === userId && (await own.isMine(c, playlist))) out.playlists.push(playlist);
+	};
+
+	/** Reports as filed among one list page's keys, with what became of them (lib/reportOutcomes.ts); asked for once per page. */
+	const reports = asBucket(env.reports);
+	const exportReportPage = (ctx: PhaseContext, objects: Array<{ key: string }>, entityId?: string) =>
+		atomically(async () => {
+			const filed: Json[] = [];
+			for (const { key } of objects) {
+				if (!key.endsWith(`:${userId}`)) continue;
+				// Listed under one entity's prefix: only that entity's (an id that begins another's is its own item)
+				if (entityId !== undefined && footprintsOf('reports', key)[0]?.targetId !== entityId) continue;
+				const report = await readJson<Json>(reports, key, ctx.budget);
+				if (report) filed.push(report);
+			}
+			for (let i = 0; i < filed.length; i += OUTCOMES_PER_REQUEST) {
+				const batch = filed.slice(i, i + OUTCOMES_PER_REQUEST);
+				ctx.budget.spend();
+				const outcomes = await reportOutcomes(env, userId, batch.map((r) => String(r.id)));
+				out.reportsFiled.push(...batch.map((r) => filedReport(r, outcomes)));
+			}
+		});
+
+	const videos = asBucket(env.videos);
+
 	const phases: Phase[] = [
 		async (ctx) => {
 			const profile = await readJson<Json>(asBucket(env.profiles), userId, ctx.budget);
@@ -600,13 +763,31 @@ export async function collectUserData(
 			const { assets } = await readAssets(env.MEDIA_PRIVATE, userId);
 			if (kit || assets.length) out.studioBrandKit.push({ brandKit: kit, assets });
 		},
-		// Channels, one at a time: the user's with their sections and tabs, their roles and subscriptions on others.
-		// A round ends when its batch is full; the next one goes on from there (the `posts` phase)
+		// Channels, one at a time (in key order, `x` the last one done). A round ends when its batch is full;
+		// the next one goes on from there (the `posts` phase)
 		async (ctx) => {
 			const cp = ctx.checkpoint;
 			if (cp.q) {
 				({ c: cp.c, x: cp.x } = cp.q);
 				cp.q = undefined;
+			}
+			if (byIndex(ctx, 'channels')) {
+				// Owned (deleted ones included), just brought by a move the index has not followed yet, or naming the user
+				const owned = await selectColumn(ctx, db!, `SELECT id FROM content_ownership WHERE kind = 'channel' AND owner_id = ?`, [userId]);
+				ctx.budget.spend();
+				const { results: received } = await (db as unknown as D1Database).prepare(RECEIVED_OFFERS_SQL).bind(userId).all<{ channel_id: string }>();
+				ctx.budget.spend();
+				const named = await footprintTargets(db!, userId, 'channel');
+				cp.c = undefined;
+				for (const key of [...new Set([...owned, ...(received ?? []).map((r) => r.channel_id), ...named])].sort()) {
+					if (cp.x !== undefined && key <= cp.x) continue;
+					if (await exportChannel(ctx, key)) {
+						cp.q = { x: cp.x };
+						return;
+					}
+					cp.x = key;
+				}
+				return;
 			}
 			const bucket = asBucket(env.channels);
 			do {
@@ -614,36 +795,7 @@ export async function collectUserData(
 				const page = await bucket.list({ cursor: cp.c, limit: ctx.pageSize });
 				for (const { key } of page.objects) {
 					if (cp.x !== undefined && key <= cp.x) continue;
-					let full = false;
-					await atomically(async () => {
-						const channel = await own.readChannel(ctx, key);
-						if (channel === 'absent') return;
-						if (channel === 'unreadable') return own.reportIfMine(ctx, key);
-						const channelId = channel.id ?? key;
-						if (own.isOwned(ctx, channel)) {
-							if (!own.remember(ctx, channelId, key)) {
-								full = true;
-								return;
-							}
-							const { subscriptions, ...rest } = withoutMoveMark(channel);
-							out.channels.push({ ...rest, subscribersCount: Array.isArray(subscriptions) ? subscriptions.length : 0 });
-							const sections = asBucket(env.channel_sections);
-							for (const sectionKey of await allKeys(sections, `${channelId}/`, ctx.budget)) {
-								const section = await readJson<Json>(sections, sectionKey, ctx.budget);
-								if (section) out.channelSections.push(section);
-							}
-							const tabs = await readJson<Json>(asBucket(env.channel_tabs), `channel-tabs/${channelId}`, ctx.budget);
-							if (tabs) out.channelTabs.push(tabs);
-						}
-						for (const member of Array.isArray(channel.members) ? (channel.members as Json[]) : []) {
-							if (member?.userId === userId) out.channelMemberships.push({ channelId, channelName: channel.name, role: member.role, addedAt: member.addedAt ?? null });
-						}
-						for (const sub of (channel.subscriptions as Reaction[] | undefined) ?? []) {
-							// A member's own subscription is stored under a `user:` key, not a channel id
-							if (sub?.userId === userId) out.subscriptions.push({ ...sub, channelId: subscriberChannelOf(sub.channelId as string | undefined), subscribedToChannelId: channelId });
-						}
-					});
-					if (full) {
+					if (await exportChannel(ctx, key)) {
 						cp.q = { c: cp.c, x: cp.x };
 						return;
 					}
@@ -652,69 +804,72 @@ export async function collectUserData(
 				cp.c = page.truncated ? page.cursor : undefined;
 			} while (cp.c);
 		},
-		(ctx) =>
-			readEach(asBucket(env.videos), isVideoKey, async (video, key, c) => {
-				const videoId = video.id ?? key;
-				// Later rounds: only what others put on that round's channels (the rest came with the first)
-				const again = !!c.checkpoint.r;
-				if ((!again || video.userId !== userId) && (await own.isMine(c, video))) out.videos.push(summariseOwnedVideo(video));
-				if (again) return;
-				for (const kind of ['likes', 'dislikes'] as const) {
-					for (const reaction of (video[kind] as Reaction[] | undefined) ?? []) {
-						if (reaction?.userId === userId) out.videoReactions.push({ ...reaction, videoId, kind });
-					}
-				}
-				forEachComment(video.comments, (comment, parentId) => {
-					if (comment.userId === userId) {
-						const { replies, likes, dislikes, ...rest } = comment;
-						out.videoComments.push({ ...rest, videoId, parentCommentId: parentId });
-					}
-					for (const kind of ['likes', 'dislikes'] as const) {
-						for (const reaction of (comment[kind] as Reaction[] | undefined) ?? []) {
-							if (reaction?.userId === userId) out.commentReactions.push({ ...reaction, videoId, commentId: comment.id, kind });
-						}
-					}
-				});
-			})(ctx),
 		async (ctx) => {
-			await readEach(community, (key) => !key.endsWith('/index.json'), async (post, _key, c) => {
-				if ((!c.checkpoint.r || post.userId !== userId) && (await own.isMine(c, post))) out.communityPosts.push(post);
-			})(ctx, 'posts/');
+			if (!(byIndex(ctx, 'videos'))) return readEach(videos, isVideoKey, exportVideo)(ctx);
+			// Owned or on this round's channels (deleted ones included), or naming the user; live streams have no
+			// index naming their owner, so their prefix is listed
+			const cp = ctx.checkpoint;
+			const ids = cp.r ? [] : await selectColumn(ctx, db!, `SELECT id FROM content_ownership WHERE kind = 'video' AND owner_id = ?`, [userId]);
+			const batch = ownedIds(cp);
+			for (let i = 0; i < batch.length; i += IN_CHUNK) {
+				const chunk = batch.slice(i, i + IN_CHUNK);
+				ids.push(...(await selectColumn(ctx, db!, `SELECT id FROM content_ownership WHERE kind = 'video' AND channel_id IN (${chunk.map(() => '?').join(', ')})`, chunk)));
+			}
+			if (!cp.r) {
+				ctx.budget.spend();
+				ids.push(...(await footprintTargets(db!, userId, 'video')));
+			}
+			await eachItem(ctx, [...ids.filter((key) => !isInternalVideoKey(key)), LIVE_STREAM_PREFIX], (item) =>
+				item === LIVE_STREAM_PREFIX ? readEach(videos, isVideoKey, exportVideo)(ctx, LIVE_STREAM_PREFIX) : readOne(videos, item, ctx, exportVideo),
+			);
+		},
+		async (ctx) => {
+			if (byIndex(ctx, 'community')) {
+				// This round's channels' posts, and (first round) posts the user wrote elsewhere
+				const owned = ownedIds(ctx.checkpoint);
+				let authored: string[] = [];
+				if (!ctx.checkpoint.r) {
+					ctx.budget.spend();
+					authored = (await footprintTargets(db!, userId, 'post-author')).filter((key) => !owned.includes(key.split('/')[1]));
+				}
+				await eachItem(ctx, [...owned.map((channelId) => `c:${channelId}`), ...authored.map((key) => `a:${key}`)], (item) =>
+					item.startsWith('a:') ? readOne(community, item.slice(2), ctx, exportPost) : readEach(community, isPost, exportPost)(ctx, `posts/${item.slice(2)}/`),
+				);
+			} else {
+				await readEach(community, isPost, exportPost)(ctx, 'posts/');
+			}
 			// The next batch of channels, if the last one was full
 			if (!ctx.checkpoint.q) return;
 			ctx.checkpoint.o = [];
 			ctx.checkpoint.r = (ctx.checkpoint.r ?? 0) + 1;
 			ctx.checkpoint.p = EXPORT_CHANNELS_PHASE - 1;
 		},
-		(ctx) =>
-			readEach(community, (key) => !key.endsWith('/index.json') && !key.endsWith('/pinned.json') && !key.includes('/reply-parents/'), (comment) => {
-				if (comment.userId === userId) out.communityComments.push(comment);
-			})(ctx, 'comments/'),
-		(ctx) => readEach(community, (key) => key.endsWith(userSuffix), (r) => void out.communityLikes.push(r))(ctx, 'likes/'),
-		(ctx) => readEach(community, (key) => key.endsWith(userSuffix), (r) => void out.pollVotes.push(r))(ctx, 'votes/'),
-		(ctx) => readEach(community, (key) => key.endsWith(userSuffix), (r) => void out.communityCommentLikes.push(r))(ctx, 'comment-likes/'),
-		(ctx) =>
-			readEach(asBucket(env.playlists), () => true, async (playlist, _key, c) => {
-				if (playlist.userId === userId && (await own.isMine(c, playlist))) out.playlists.push(playlist);
-			})(ctx),
-		// Reports as filed, with what became of them (lib/reportOutcomes.ts); asked for once per page of the bucket
-		(ctx) => {
-			const bucket = asBucket(env.reports);
-			return scanPages(bucket, undefined, ctx, (objects) =>
-				atomically(async () => {
-					const filed: Json[] = [];
-					for (const { key } of objects) {
-						if (!key.endsWith(`:${userId}`)) continue;
-						const report = await readJson<Json>(bucket, key, ctx.budget);
-						if (report) filed.push(report);
-					}
-					for (let i = 0; i < filed.length; i += OUTCOMES_PER_REQUEST) {
-						const batch = filed.slice(i, i + OUTCOMES_PER_REQUEST);
-						ctx.budget.spend();
-						const outcomes = await reportOutcomes(env, userId, batch.map((r) => String(r.id)));
-						out.reportsFiled.push(...batch.map((r) => filedReport(r, outcomes)));
-					}
-				}),
+		async (ctx) => {
+			if (!(byIndex(ctx, 'community'))) return readEach(community, isComment, exportComment)(ctx, 'comments/');
+			await eachItem(ctx, await touchedPosts(ctx), (postId) => readEach(community, isComment, exportComment)(ctx, `comments/${postId}/`));
+		},
+		// Post likes and poll votes: one key per post and user
+		...([['likes', 'communityLikes'], ['votes', 'pollVotes']] as const).map(([tree, field]): Phase => async (ctx) => {
+			const add = (record: Json) => void out[field].push(record);
+			if (!(byIndex(ctx, 'community'))) return readEach(community, isMineKey, add)(ctx, `${tree}/`);
+			await eachItem(ctx, await touchedPosts(ctx), (postId) => readOne(community, `${tree}/${postId}${userSuffix}`, ctx, add));
+		}),
+		async (ctx) => {
+			const add = (record: Json) => void out.communityCommentLikes.push(record);
+			if (!(byIndex(ctx, 'community'))) return readEach(community, isMineKey, add)(ctx, 'comment-likes/');
+			await eachItem(ctx, await touchedPosts(ctx), (postId) => readEach(community, isMineKey, add)(ctx, `comment-likes/${postId}/`));
+		},
+		async (ctx) => {
+			const playlists = asBucket(env.playlists);
+			if (!(byIndex(ctx, 'playlists'))) return readEach(playlists, () => true, exportPlaylist)(ctx);
+			ctx.budget.spend();
+			await eachItem(ctx, await footprintTargets(db!, userId, 'playlist'), (key) => readOne(playlists, key, ctx, exportPlaylist));
+		},
+		async (ctx) => {
+			if (!(byIndex(ctx, 'reports'))) return scanPages(reports, undefined, ctx, (objects) => exportReportPage(ctx, objects));
+			ctx.budget.spend();
+			await eachItem(ctx, await footprintTargets(db!, userId, 'report'), (entityId) =>
+				scanPages(reports, `report:${entityId}:`, ctx, (objects) => exportReportPage(ctx, objects, entityId)),
 			);
 		},
 		// Subscriptions stored in D1 (SCALABILITY-AUDIT AV-4)
@@ -805,7 +960,7 @@ export async function collectUserData(
 			}),
 	];
 
-	const result = await runPhases(phases, budget, options.resumeToken, options.pageSize ?? DEFAULT_PAGE_SIZE, env, { purpose: 'export', userId, version: EXPORT_STATE_VERSION });
+	const result = await runPhases(phases, budget, options.resumeToken, options.pageSize ?? DEFAULT_PAGE_SIZE, env, { purpose: 'export', userId, version: EXPORT_STATE_VERSION }, begin);
 	if (result.unavailable) throw result.unavailable;
 	out.complete = result.complete;
 	if (result.restarted) out.restarted = true;
