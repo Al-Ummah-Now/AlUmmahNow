@@ -50,7 +50,7 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
 
     - name: Restore builds
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v8
       with:
         name: local-stack-build
         path: .
