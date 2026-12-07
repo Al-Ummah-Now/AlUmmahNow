@@ -169,9 +169,11 @@ describe('packageKeyAllowed', () => {
 		for (const k of ['a/v/720p/index.m3u8', 'a/v/360p/seg_00001.m4s', 'a/orig/init.mp4', 'a/tabc123def456/seg_00010.m4s', 'master_a3.m3u8']) assert.ok(packageKeyAllowed(prefix, `${prefix}/${k}`), k);
 		// Single-file (byte-range) renditions
 		for (const k of ['a/v/720p/stream.mp4', 'a/orig/stream.mp4', 'a/tabc123def456/stream.mp4']) assert.ok(packageKeyAllowed(prefix, `${prefix}/${k}`), k);
+		// The segment-file layout of a long video: FFmpeg's init_<variant>.mp4, segments from 00000
+		for (const k of ['a/orig/init_0.mp4', 'a/orig/seg_00000.m4s', 'a/v/720p/init_12.mp4']) assert.ok(packageKeyAllowed(prefix, `${prefix}/${k}`), k);
 	});
 	it('refuses the rendition itself, other prefixes and odd names', () => {
-		for (const k of ['master.m3u8', '720p/index.m3u8', '720p/stream.mp4', 'audio/stream.mp4', 'a/orig/other.mp4', 'video.mp4', 'a/v/../720p/index.m3u8', 'a/x/index.m3u8', 'a/orig/evil.js', 'a/v/720p/x/index.m3u8']) assert.ok(!packageKeyAllowed(prefix, `${prefix}/${k}`), k);
+		for (const k of ['master.m3u8', '720p/index.m3u8', '720p/stream.mp4', 'audio/stream.mp4', 'a/orig/other.mp4', 'a/orig/init_.mp4', 'a/orig/init_1234.mp4', 'a/orig/init_x.mp4', 'video.mp4', 'a/v/../720p/index.m3u8', 'a/x/index.m3u8', 'a/orig/evil.js', 'a/v/720p/x/index.m3u8']) assert.ok(!packageKeyAllowed(prefix, `${prefix}/${k}`), k);
 		assert.ok(!packageKeyAllowed(prefix, 'priv/other/r1/a/orig/index.m3u8'));
 	});
 });

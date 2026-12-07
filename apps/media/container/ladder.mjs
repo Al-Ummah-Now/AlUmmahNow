@@ -96,7 +96,8 @@ export function ladderFor(src) {
  *   <out>/audio/index.m3u8 + stream.mp4      the audio, encoded once (when the source has sound)
  *   <out>/master.m3u8                        FFmpeg's; replaced by publishedMaster() before upload
  * Without `singleFile` (a video too long for one file per rendition, singleFileFits) each rendition
- * is init.mp4 + seg_00001.m4s … instead; the rungs are video only and share the audio all the same.
+ * is init_<n>.mp4 + seg_00000.m4s … instead (FFmpeg suffixes the init with the variant's index and
+ * numbers segments from 0); the rungs are video only and share the audio all the same.
  * Every rung is SDR BT.709 and tagged so (colour.mjs); `plan` says what the source needs for that, `cube`
  * is the tone-mapping table of an HDR one.
  * @param {{ input: string, out: string, rungs: ReturnType<typeof ladderFor>, hasAudio: boolean, singleFile?: boolean, fps?: number, preset?: string, plan?: SdrPlan, cube?: string }} o
