@@ -151,6 +151,63 @@ describe('malformed-request worker guard', () => {
       expect(res?.status).toBe(413);
     });
 
+    it('rejects oversized streamed non-action multipart POST without Content-Length with 413', async () => {
+      let chunksEmitted = 0;
+      let cancelled = false;
+      const chunk = new Uint8Array(256 * 1024);
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          chunksEmitted += 1;
+          if (chunksEmitted <= 40) controller.enqueue(chunk);
+          else controller.close();
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+      const req = new Request(`${ORIGIN}/en/some-page`, {
+        method: 'POST',
+        headers: { 'content-type': 'multipart/form-data; boundary=----probe' },
+        body: stream,
+        duplex: 'half',
+      } as RequestInit);
+      const res = await rejectMalformedRequest(req);
+      expect(res?.status).toBe(413);
+      // Stopped well before the full 10 MiB (40 chunks) stream — bounded near the 1 MiB cap.
+      expect(chunksEmitted).toBeLessThanOrEqual(8);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(cancelled).toBe(true);
+    });
+
+    it('rejects oversized non-action multipart POST with spoofed small Content-Length with 413', async () => {
+      const oversized = 'a'.repeat(MAX_NON_ACTION_MULTIPART_BYTES + 1024);
+      const res = await rejectMalformedRequest(
+        new Request(`${ORIGIN}/en/some-page`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'multipart/form-data; boundary=----probe',
+            'content-length': '10',
+          },
+          body: oversized,
+        }),
+      );
+      expect(res?.status).toBe(413);
+    });
+
+    it.each(['/%61pi/contact', '/API/contact'])(
+      'does not exempt percent-encoded or uppercase %s from the malformed multipart guard',
+      async (path) => {
+        const res = await rejectMalformedRequest(
+          new Request(`${ORIGIN}${path}`, {
+            method: 'POST',
+            headers: { 'content-type': 'multipart/form-data; boundary=----probe' },
+            body: MALFORMED_MULTIPART_MISSING_NAME,
+          }),
+        );
+        expect(res?.status).toBe(400);
+      },
+    );
+
     it('rejects Next-Action multipart POST when Content-Type has no boundary', async () => {
       const res = await rejectMalformedRequest(
         new Request(`${ORIGIN}/en/profile/edit`, {
@@ -172,6 +229,7 @@ describe('malformed-request worker guard', () => {
       '/en',
       '/ar/video/abc123',
       '/en/@some.handle',
+      '/en/@wp-admin',
       '/en/%40some.handle',
       '/en/@handle.php',
       '/en/c/channel.php',
