@@ -153,6 +153,62 @@ describe('WebSocketManager subscriptions', () => {
     expect(subscribes(sent).map(m => m.channel)).toEqual(['channel:c1', 'channel:c1']);
   });
 
+  it('reference-counts multiple subscribers to the same channel on the wire (#379)', () => {
+    const manager = new WebSocketManager({ url: 'wss://example/ws', reconnectInterval: 1000, maxReconnectAttempts: 1, heartbeatInterval: 30000 });
+    const sent = attachSocket(manager);
+    deliver(manager, { type: 'authenticated', data: { userId: 'u1' } });
+
+    const first = jest.fn();
+    const second = jest.fn();
+    const unsubFirst = manager.subscribe('video:v1', first);
+    const unsubSecond = manager.subscribe('video:v1', second);
+
+    // Only one subscribe frame goes over the wire for the shared channel
+    expect(subscribes(sent).map(m => m.channel)).toEqual(['video:v1']);
+
+    deliver(manager, {
+      type: 'view_count_updated',
+      channel: 'video:v1',
+      timestamp: 1,
+      data: { type: 'view_count_updated', videoId: 'v1', viewCount: 10 },
+    });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+
+    // Unsubscribing the first keeps the second active and does not send unsubscribe
+    unsubFirst();
+    expect(sent.filter(m => m.type === 'unsubscribe')).toHaveLength(0);
+
+    deliver(manager, {
+      type: 'view_count_updated',
+      channel: 'video:v1',
+      timestamp: 2,
+      data: { type: 'view_count_updated', videoId: 'v1', viewCount: 11 },
+    });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(2);
+
+    // Unsubscribing the last sends unsubscribe on the wire
+    unsubSecond();
+    expect(sent.filter(m => m.type === 'unsubscribe').map(m => m.channel)).toEqual(['video:v1']);
+  });
+
+  it('notifies a second subscriber to an already-joined live chat without re-subscribing', () => {
+    const manager = new WebSocketManager({ url: 'wss://example/ws', reconnectInterval: 1000, maxReconnectAttempts: 1, heartbeatInterval: 30000 });
+    const sent = attachSocket(manager);
+    deliver(manager, { type: 'authenticated', data: { userId: 'u1' } });
+
+    const first = jest.fn();
+    const second = jest.fn();
+    manager.subscribe('live:s1', first);
+    deliver(manager, { type: 'subscribed', channel: 'live:s1' });
+    manager.subscribe('live:s1', second);
+
+    expect(subscribes(sent).map(m => m.channel)).toEqual(['live:s1']);
+    expect(first.mock.calls).toEqual([[{ type: 'realtime_joined' }]]);
+    expect(second.mock.calls).toEqual([[{ type: 'realtime_joined' }]]);
+  });
+
   describe('live chats (wiki E17 §5.3)', () => {
     const make = (config = {}) => new WebSocketManager({ url: 'wss://example/ws', reconnectInterval: 1000, maxReconnectAttempts: 1, heartbeatInterval: 30000, ...config });
 

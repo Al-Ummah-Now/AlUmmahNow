@@ -7,7 +7,7 @@ import { WebSocketConnectionState, WebSocketConfig, WebSocketEventType } from '@
 import { User } from '@/interfaces';
 import { fetchRealtimeToken } from '@/lib/auth/client-token';
 
-interface WebSocketContextType {
+export interface WebSocketContextType {
   wsManager: WebSocketManager | null;
   connectionState: WebSocketConnectionState;
   subscribe: (channel: string, callback: (data: unknown) => void) => (() => void) | null;
@@ -183,6 +183,14 @@ export function useWebSocketSubscription(
   }, [channel, subscribe, ...deps]);
 
   return isConnected;
+}
+
+/**
+ * Access the shared WebSocket context when rendered inside a WebSocketProvider,
+ * or undefined when rendered outside one (e.g. isolated widgets and tests).
+ */
+export function useOptionalWebSocket(): WebSocketContextType | undefined {
+  return useContext(WebSocketContext);
 }
 
 /**

@@ -1,17 +1,17 @@
 /**
  * Video WebSocket Hook
  *
- * Connects to WebSocket server to provide real-time video metrics:
+ * Subscribes to a video's realtime channel (`video:<id>`) on the shared
+ * WebSocketProvider connection to provide real-time video metrics:
  * - Live viewer count updates
- * - Viewing heartbeat reporting (every 30s)
- * - Automatic reconnection on disconnect
- * - Graceful degradation if WebSocket unavailable
+ * - Live engagement counters (views, likes, comments)
+ * - Viewing heartbeat reporting (every 30s while playing)
+ * - Graceful degradation if rendered outside WebSocketProvider
  *
  * Usage:
  * ```tsx
  * const { viewerCount, isConnected, sendViewingHeartbeat } = useVideoWebSocket({
  *   videoId: 'abc123',
- *   
  *   isPlaying: true
  * });
  * ```
@@ -20,12 +20,9 @@
 'use client';
 
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { WebSocketManager } from '@/lib/websocket/WebSocketManager';
+import { useOptionalWebSocket } from '@/lib/websocket/WebSocketProvider';
 import { PresenceEvent } from '@/interfaces/websocket';
-import { getWebSocketUrl } from '@/lib/runtime-config';
 import { logger } from '@/lib/logger-client';
-import { fetchRealtimeToken } from '@/lib/auth/client-token';
-
 
 export interface VideoWebSocketOptions {
   videoId: string;
@@ -54,7 +51,7 @@ export interface VideoWebSocketReturn {
 }
 
 /**
- * Hook to manage WebSocket connection for video real-time metrics
+ * Hook to subscribe to video real-time metrics over the shared WebSocket connection
  */
 export function useVideoWebSocket({
   videoId,
@@ -63,28 +60,75 @@ export function useVideoWebSocket({
   isPlaying = false,
   onError
 }: VideoWebSocketOptions): VideoWebSocketReturn {
+  const ws = useOptionalWebSocket();
+  const subscribe = ws?.subscribe;
+  const sendMessage = ws?.sendMessage;
+  const providerConnected = ws?.isConnected ?? false;
+  const connectionStatus = ws?.connectionState.status;
+
   const [viewerCount, setViewerCount] = useState<number>(0);
   const [liveCounts, setLiveCounts] = useState<VideoLiveCounts>({});
-  const [isConnected, setIsConnected] = useState(false);
-  const wsManager = useRef<WebSocketManager | null>(null);
+  // Tracks manual disconnect() for the current (videoId, autoConnect) tuple so
+  // switching videos or toggling autoConnect cleanly re-enables subscription.
+  const subscriptionKey = `${videoId}:${autoConnect}`;
+  const [disconnectedKey, setDisconnectedKey] = useState<string | null>(null);
+  const isDisconnected = disconnectedKey === subscriptionKey;
+
+  const isSubscribed = Boolean(subscribe && autoConnect && videoId && !isDisconnected);
+  const isConnected = isSubscribed && providerConnected;
+
+  const unsubscribeRef = useRef<(() => void) | null>(null);
   const heartbeatInterval = useRef<ReturnType<typeof setInterval> | null>(null);
   const initialHeartbeatTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastHeartbeatRef = useRef<number>(0);
+  const prevVideoIdRef = useRef<string>(videoId);
+  const videoIdRef = useRef<string>(videoId);
+  const subscriptionKeyRef = useRef<string>(subscriptionKey);
   const isPlayingRef = useRef<boolean>(isPlaying);
+  const isConnectedRef = useRef<boolean>(isConnected);
+  const sendMessageRef = useRef(sendMessage);
   const onErrorRef = useRef(onError);
+  const prevStatusRef = useRef<string | undefined>(undefined);
 
-  // Keep refs in sync with props
+  // Keep refs in sync with props/context before effects that read them
   useEffect(() => {
+    videoIdRef.current = videoId;
+    subscriptionKeyRef.current = subscriptionKey;
     isPlayingRef.current = isPlaying;
+    isConnectedRef.current = isConnected;
+    sendMessageRef.current = sendMessage;
     onErrorRef.current = onError;
-  }, [isPlaying, onError]);
+  }, [videoId, subscriptionKey, isPlaying, isConnected, sendMessage, onError]);
+
+  // Reset per-video state when switching to a different video
+  useEffect(() => {
+    if (prevVideoIdRef.current !== videoId) {
+      prevVideoIdRef.current = videoId;
+      lastHeartbeatRef.current = 0;
+      setViewerCount(0);
+      setLiveCounts({});
+    }
+  }, [videoId]);
+
+  // Surface shared connection errors to onError once per error transition
+  useEffect(() => {
+    if (!isSubscribed) {
+      prevStatusRef.current = undefined;
+      return;
+    }
+
+    if (connectionStatus === 'error' && prevStatusRef.current !== 'error' && onErrorRef.current) {
+      onErrorRef.current(new Error('WebSocket connection error'));
+    }
+    prevStatusRef.current = connectionStatus;
+  }, [isSubscribed, connectionStatus]);
 
   /**
    * Send viewing heartbeat to report active viewing
-   * Only sends if connected and playing
+   * Only sends if subscribed, connected, and playing
    */
   const sendViewingHeartbeat = useCallback(() => {
-    if (!wsManager.current?.isConnected() || !isPlayingRef.current) {
+    if (!isConnectedRef.current || !isPlayingRef.current || !sendMessageRef.current) {
       return;
     }
 
@@ -96,7 +140,7 @@ export function useVideoWebSocket({
     }
 
     try {
-      wsManager.current.sendMessage('viewing', {
+      sendMessageRef.current('viewing', {
         videoId,
         userId,
         timestamp: now,
@@ -116,11 +160,20 @@ export function useVideoWebSocket({
 
   /**
    * Handle incoming messages from video channel
-   * Wrapped in useCallback with no dependencies to prevent re-creation
+   * Wrapped in useCallback with no dependencies to prevent re-subscription
    */
   const handleVideoUpdate = useCallback((eventData: unknown) => {
     // Type guard to ensure eventData is a valid object
     if (!eventData || typeof eventData !== 'object' || !('type' in eventData)) {
+      return;
+    }
+
+    // Ignore events explicitly addressed to another video (e.g. broadcast presence_update)
+    if (
+      'videoId' in eventData &&
+      typeof (eventData as { videoId?: unknown }).videoId === 'string' &&
+      (eventData as { videoId: string }).videoId !== videoIdRef.current
+    ) {
       return;
     }
 
@@ -150,10 +203,11 @@ export function useVideoWebSocket({
         setLiveCounts(prev => ({ ...prev, commentsAdded: (prev.commentsAdded || 0) + 1 }));
       }
     }
-  }, []); // Empty deps - state setters are stable
+  }, []); // Empty deps - state setters and refs are stable
 
   /**
-   * Disconnect WebSocket and cleanup all timers
+   * Unsubscribe THIS hook from the video channel and stop its heartbeat timers.
+   * Does not disconnect the shared WebSocketProvider connection.
    */
   const disconnect = useCallback(() => {
     if (heartbeatInterval.current) {
@@ -166,129 +220,57 @@ export function useVideoWebSocket({
       initialHeartbeatTimeout.current = null;
     }
 
-    if (wsManager.current) {
-      wsManager.current.disconnect();
-      wsManager.current = null;
+    if (unsubscribeRef.current) {
+      unsubscribeRef.current();
+      unsubscribeRef.current = null;
     }
 
-    setIsConnected(false);
+    isConnectedRef.current = false;
+    setDisconnectedKey(subscriptionKeyRef.current);
   }, []);
 
+  // Subscribe to `video:<id>` on the shared WebSocketProvider connection
   useEffect(() => {
-    if (!autoConnect || !videoId) {
+    if (!isSubscribed || !subscribe) {
       return undefined;
     }
-
-    // Get WebSocket URL from runtime config
-    const wsUrl = getWebSocketUrl();
-
-    if (!wsUrl) {
-      logger.warn('[useVideoWebSocket] WEBSOCKET_URL not configured, WebSocket disabled');
-      return undefined;
-    }
-
-    // Signed-in viewers mint a fresh ticket for each authentication. Anonymous viewers
-    // connect directly to public feeds.
-    const getAuthToken = userId ? fetchRealtimeToken : undefined;
 
     if (process.env.NODE_ENV !== 'production') {
-      logger.debug('[useVideoWebSocket] Initializing WebSocket for video:', videoId);
+      logger.debug('[useVideoWebSocket] Subscribing to video channel:', videoId);
     }
 
-    try {
-      // Initialize WebSocketManager
-      wsManager.current = new WebSocketManager({
-        url: wsUrl,
-        userId,
-        getAuthToken,
-        reconnectInterval: 1000,
-        maxReconnectAttempts: 5,
-        heartbeatInterval: 30000
-      });
+    const unsubscribe = subscribe(`video:${videoId}`, handleVideoUpdate);
+    unsubscribeRef.current = unsubscribe;
 
-      // Listen for connection state changes
-      // Use a ref to track the last status to prevent unnecessary state updates
-      let lastStatus: string | null = null;
-      const unsubscribeState = wsManager.current.onStateChange((state) => {
-        if (process.env.NODE_ENV !== 'production') {
-          logger.debug('[useVideoWebSocket] State changed:', state.status);
-        }
-
-        // Only update state if status actually changed
-        const isNowConnected = state.status === 'connected';
-        if (state.status !== lastStatus) {
-          lastStatus = state.status;
-          setIsConnected(isNowConnected);
-        }
-
-        if (state.status === 'error' && onErrorRef.current) {
-          onErrorRef.current(new Error('WebSocket connection error'));
-        }
-      });
-
-      // Connect to WebSocket
-      wsManager.current.connect(userId).catch((error) => {
-        logger.error('[useVideoWebSocket] Connection failed:', error);
-        if (onErrorRef.current) {
-          onErrorRef.current(error instanceof Error ? error : new Error('Failed to connect to WebSocket'));
-        }
-      });
-
-      // Subscribe to video channel
-      const unsubscribe = wsManager.current.subscribe(
-        `video:${videoId}`,
-        handleVideoUpdate
-      );
-
-      // Cleanup on unmount
-      return () => {
-        if (process.env.NODE_ENV !== 'production') {
-          logger.debug('[useVideoWebSocket] Cleaning up');
-        }
-
-        // Clear heartbeat interval
-        if (heartbeatInterval.current) {
-          clearInterval(heartbeatInterval.current);
-          heartbeatInterval.current = null;
-        }
-
-        // Clear initial heartbeat timeout
-        if (initialHeartbeatTimeout.current) {
-          clearTimeout(initialHeartbeatTimeout.current);
-          initialHeartbeatTimeout.current = null;
-        }
-
-        // Unsubscribe from channels
-        unsubscribe();
-        unsubscribeState();
-
-        // Disconnect WebSocket
-        if (wsManager.current) {
-          wsManager.current.disconnect();
-          wsManager.current = null;
-        }
-
-        setIsConnected(false);
-      };
-    } catch (error) {
-      logger.error('[useVideoWebSocket] Initialization error:', error);
-      if (onErrorRef.current) {
-        onErrorRef.current(error instanceof Error ? error : new Error('Failed to initialize WebSocket'));
+    return () => {
+      if (process.env.NODE_ENV !== 'production') {
+        logger.debug('[useVideoWebSocket] Cleaning up');
       }
-      return undefined;
-    }
-    // handleVideoUpdate is stable (empty deps), but included for completeness
-  }, [videoId, userId, autoConnect, handleVideoUpdate]);
+
+      if (heartbeatInterval.current) {
+        clearInterval(heartbeatInterval.current);
+        heartbeatInterval.current = null;
+      }
+
+      if (initialHeartbeatTimeout.current) {
+        clearTimeout(initialHeartbeatTimeout.current);
+        initialHeartbeatTimeout.current = null;
+      }
+
+      if (unsubscribeRef.current === unsubscribe) {
+        unsubscribeRef.current = null;
+        unsubscribe?.();
+      }
+    };
+  }, [isSubscribed, subscribe, videoId, handleVideoUpdate]);
 
   // Manage heartbeat interval - only run when playing and connected
   useEffect(() => {
-    // Clear any existing interval
     if (heartbeatInterval.current) {
       clearInterval(heartbeatInterval.current);
       heartbeatInterval.current = null;
     }
 
-    // Clear any existing initial timeout
     if (initialHeartbeatTimeout.current) {
       clearTimeout(initialHeartbeatTimeout.current);
       initialHeartbeatTimeout.current = null;
