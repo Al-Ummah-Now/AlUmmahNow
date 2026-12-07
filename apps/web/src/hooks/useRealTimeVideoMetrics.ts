@@ -39,7 +39,7 @@ export function useRealTimeVideoMetrics(
     ...initialMetrics
   });
 
-  // Use the anonymous video WebSocket (works without authentication)
+  // Subscribe to video updates on the shared realtime connection
   const { viewerCount, liveCounts, isConnected } = useVideoWebSocket({
     videoId,
     userId, // Optional - can be undefined for anonymous users
@@ -123,7 +123,7 @@ export function useRealTimeVideoMetrics(
 
 // Hook for tracking presence in a video/channel
 export function useRealTimePresence(channelId: string) {
-  // Use the anonymous video WebSocket for presence tracking
+  // Subscribe to presence updates on the shared realtime connection
   const { viewerCount, isConnected } = useVideoWebSocket({
     videoId: channelId,
     autoConnect: true

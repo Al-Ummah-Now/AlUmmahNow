@@ -9,8 +9,15 @@ const src = (file: string) => fs.readFileSync(path.join(process.cwd(), 'src', fi
  * without flight data (prod 2026-11-25: "can't access property map, e is undefined").
  */
 describe('the realtime token on (re)connect', () => {
-  it.each(['lib/websocket/WebSocketProvider.tsx', 'hooks/useVideoWebSocket.ts'])('%s reads it from the route handler, not a server action', (file) => {
-    expect(src(file)).toContain("import { fetchRealtimeToken } from '@/lib/auth/client-token'");
-    expect(src(file)).not.toContain('@/lib/actions');
+  it('WebSocketProvider reads it from the route handler, not a server action', () => {
+    const provider = src('lib/websocket/WebSocketProvider.tsx');
+    expect(provider).toContain("import { fetchRealtimeToken } from '@/lib/auth/client-token'");
+    expect(provider).not.toContain('@/lib/actions');
+  });
+
+  it('useVideoWebSocket shares the provider socket instead of opening its own (#379)', () => {
+    const hook = src('hooks/useVideoWebSocket.ts');
+    expect(hook).not.toContain('new WebSocketManager');
+    expect(hook).not.toContain('@/lib/actions');
   });
 });

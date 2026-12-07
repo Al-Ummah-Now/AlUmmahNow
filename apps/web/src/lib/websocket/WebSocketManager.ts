@@ -177,31 +177,41 @@ export class WebSocketManager {
    * Subscribe to a channel for real-time updates
    */
   subscribe(channel: string, callback: (data: unknown) => void): () => void {
-    if (!this.subscriptions.has(channel)) {
-      this.subscriptions.set(channel, []);
+    let channelSubs = this.subscriptions.get(channel);
+    const isFirst = !channelSubs;
+    if (!channelSubs) {
+      channelSubs = [];
+      this.subscriptions.set(channel, channelSubs);
     }
 
     const subscription: WebSocketSubscription = { channel, callback };
-    this.subscriptions.get(channel)!.push(subscription);
+    channelSubs.push(subscription);
 
     // The server only accepts subscriptions from an authenticated socket. Before
     // that, the channel is kept and sent by resubscribeAll() once authenticated.
-    if (this.canSendSubscribe(channel)) {
+    // Only send a subscribe frame for the first local subscriber on this channel.
+    if (isFirst && this.canSendSubscribe(channel)) {
       this.sendChannelMessage('subscribe', channel);
+    } else if (!isFirst && this.joined.has(channel)) {
+      try {
+        subscription.callback({ type: REALTIME_JOINED });
+      } catch (error) {
+        logger.error('❌ Error in subscription callback:', error);
+      }
     }
 
     logger.debug(`📡 Subscribed to channel: ${channel}`);
 
     // Return unsubscribe function
     return () => {
-      const channelSubs = this.subscriptions.get(channel);
-      if (channelSubs) {
-        const index = channelSubs.findIndex(sub => sub === subscription);
+      const subs = this.subscriptions.get(channel);
+      if (subs) {
+        const index = subs.findIndex(sub => sub === subscription);
         if (index !== -1) {
-          channelSubs.splice(index, 1);
+          subs.splice(index, 1);
           logger.debug(`📡 Unsubscribed from channel: ${channel}`);
 
-          if (channelSubs.length === 0) {
+          if (subs.length === 0) {
             this.subscriptions.delete(channel);
             this.joined.delete(channel);
             if (this.canSendSubscribe(channel)) {
