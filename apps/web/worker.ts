@@ -24,6 +24,7 @@ import { withOneRobotsMeta } from './src/lib/seo/error-robots';
 import { rootLocaleRedirect } from './src/lib/seo/root-locale';
 import { appAssociationResponse } from './src/lib/well-known/app-association';
 import { markStaticFile } from './src/lib/http/static-file';
+import { rejectMalformedRequest } from './src/lib/http/malformed-request';
 import { withWholeBody } from './src/lib/http/whole-body';
 
 interface Handler {
@@ -38,6 +39,9 @@ const worker: Handler = {
     // A preview URL answers only the hop the current version signed (src/lib/version-skew/skew-hop.ts)
     const request = await skewRequest(incoming, env as SkewHopEnv);
     if (!request) return new Response('Misdirected Request', { status: 421 });
+    // Malformed URIs, scanner probes, and broken non-API multipart POSTs before Next runs
+    const rejected = await rejectMalformedRequest(request);
+    if (rejected) return rejected;
     // `/` → `/en` or `/ar` before Next runs (no middleware, session refresh or render): the cheapest hop
     const root = rootLocaleRedirect(request);
     if (root) return root;
