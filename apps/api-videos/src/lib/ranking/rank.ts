@@ -177,6 +177,17 @@ export function qualityScore(v: RankVideo): number {
 	);
 }
 
+/**
+ * The clock rails score freshness against: the end of the current UTC day. Freshness against
+ * the exact hour reorders videos of different ages and completeness a little every hour, so an
+ * idle library rewrote most rails on every hourly run (53 of 66 in production, ~15k D1 writes an
+ * hour). Against the day's end, an idle library's order changes once a day; newer still ranks
+ * fresher within the day. Window membership (New today / this week) still uses the exact time.
+ */
+export function freshnessClock(now: number): number {
+	return Math.ceil(now / DAY_MS) * DAY_MS;
+}
+
 /** 0..1: arrival on the platform weighs most; an old import still counts as new this week. */
 export function freshnessScore(v: RankVideo, now: number): number {
 	const added = v.addedAt ?? v.publishedAt;
@@ -189,7 +200,7 @@ export function freshnessScore(v: RankVideo, now: number): number {
 /** 0..1: the engagement-free score every rail starts from. */
 export function priorScore(v: RankVideo, ctx: RankContext): number {
 	const featured = v.channelId && ctx.featuredChannels.has(v.channelId) ? 1 : 0;
-	return round(0.5 * qualityScore(v) + 0.35 * freshnessScore(v, ctx.now) + 0.15 * featured);
+	return round(0.5 * qualityScore(v) + 0.35 * freshnessScore(v, freshnessClock(ctx.now)) + 0.15 * featured);
 }
 
 export interface WindowSignal {
@@ -377,7 +388,7 @@ const WINDOW_DAYS: Readonly<Record<TrendingWindow, number>> = { day: 1, week: 7,
 
 /** Score for "new" lists: arrival order, nudged by quality. */
 function freshScore(v: RankVideo, ctx: RankContext): number {
-	return 0.75 * freshnessScore(v, ctx.now) + 0.25 * qualityScore(v);
+	return 0.75 * freshnessScore(v, freshnessClock(ctx.now)) + 0.25 * qualityScore(v);
 }
 
 /**
@@ -458,7 +469,7 @@ export function buildFeatured(inputs: RankInputs, options: BuildOptions): Rail {
 	const pool = candidates(inputs, options);
 	const scored = pool.map((v) => {
 		const featured = v.channelId && inputs.ctx.featuredChannels.has(v.channelId) ? 1 : 0;
-		const score = (0.6 * qualityScore(v) + 0.25 * featured + 0.15 * freshnessScore(v, inputs.ctx.now)) * languageFactor(v, options.language);
+		const score = (0.6 * qualityScore(v) + 0.25 * featured + 0.15 * freshnessScore(v, freshnessClock(inputs.ctx.now))) * languageFactor(v, options.language);
 		return { v, score, reason: 'quality' as const };
 	});
 	return { mode: 'featured', label: 'featured', signalItems: 0, items: finish(scored, options, pool) };

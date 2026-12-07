@@ -12,6 +12,7 @@ import {
 	buildTop,
 	buildTrending,
 	diversify,
+	freshnessClock,
 	freshnessScore,
 	isRailEligible,
 	priorScore,
@@ -259,6 +260,39 @@ describe('admin pins', () => {
 	it('Featured puts admin-featured channels first', () => {
 		const rail = buildFeatured(inputs([video('x', { channelId: 'x' }), video('y', { channelId: 'y' })], {}, ['y']), { limit: 2 });
 		assert.equal(rail.items[0].id, 'y');
+	});
+});
+
+describe('idle hourly runs', () => {
+	// A day-old import with mixed completeness and no viewers (production, 2026-12-07)
+	const library = Array.from({ length: 120 }, (_, i) =>
+		video(`v${i}`, {
+			channelId: `c${i % 5}`,
+			addedAt: NOW - DAY_MS - i * 11 * 60_000,
+			publishedAt: NOW - (20 + i * 9) * DAY_MS,
+			hasCaptions: i % 3 === 0,
+			hasDescription: i % 2 === 1,
+			bilingualTitle: i % 4 !== 0,
+			channelVerified: i % 5 === 0,
+		}),
+	);
+	const at = (now: number): RankInputs => ({ videos: library, engagement: new Map(), ctx: { now, featuredChannels: new Set() } });
+	const hashes = (now: number) =>
+		[buildNew, buildFeatured, buildTop, buildPopular].map((build) => railHash(build(at(now), { limit: 240 })))
+			.concat((['day', 'week', 'month'] as const).map((w) => railHash(buildTrending(at(now), w, { limit: 240 }))));
+
+	it('keeps every rail the same from hour to hour within a UTC day', () => {
+		const first = hashes(NOW);
+		for (let h = 1; h <= 11; h++) assert.deepEqual(hashes(NOW + h * 3_600_000), first, `${h}h later`);
+	});
+
+	it('scores freshness against the end of the UTC day, so newer still ranks fresher', () => {
+		assert.equal(freshnessClock(NOW), Date.parse('2026-11-22T00:00:00Z'));
+		assert.equal(freshnessClock(Date.parse('2026-11-22T00:00:00Z')), Date.parse('2026-11-22T00:00:00Z'));
+		const newer = video('newer', { addedAt: NOW - 3_600_000 });
+		const older = video('older', { addedAt: NOW - 5 * 3_600_000 });
+		assert.ok(priorScore(newer, ctx) > priorScore(older, ctx));
+		assert.equal(priorScore(newer, ctx), priorScore(newer, { ...ctx, now: NOW + 6 * 3_600_000 }));
 	});
 });
 
