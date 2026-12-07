@@ -22,9 +22,13 @@ Staff roles: Super Admin, Admin, Moderator, Writer, Content Reviewer, Senior Rev
 | Moderation request to Auth (suspend, delete, revoke sessions, password reset) | `POST /api/auth-requests` |
 | Ban / unban a user, delete a user's data | `POST /api/content/users/:id/ban`, `/unban`, `/delete-data` |
 | Report outcome "banned" (bans the owner) | `POST /api/moderation/reports/:reportId/action` with `action: "banned"` |
+| Reveal a review item with a minor flagged (a `minor_present` finding) | `POST /api/review/:id/reveal` |
+| Approve an escalated review item (`escalate = 1`) | `POST /api/review/:id/decision` with `decision: "approve"` |
 | Delete permanently | `POST /api/content/deletions/:kind/:id/purge`, `/api/trash/:kind/:id/purge`, `/api/status/incidents/:id/purge`, `/api/invites/:id/purge` |
 
-admin-api has no route that grants or removes staff roles (the auth admin does; invites can only add Scholar). Revealing a minor item and approving an escalated item (AUN-VIDEO-REVIEW) go in `STEP_UP_ROUTES` when they are built.
+admin-api has no route that grants or removes staff roles (the auth admin does; invites can only add Scholar).
+
+The review checks (`revealNeedsStepUp`, `approveNeedsStepUp` in `routers/review.router.ts`) read the review in `REPORTS_DB`. A review the caller may not open (missing, under a takedown, escalated for a non-senior reviewer) is not stepped up, so the handler's own 403 or 404 answers and the step-up never tells more about an item. Without `REPORTS_DB` or on a failed read the step-up is asked for. In admin-web the review page reveals an item only after admin-api answers, so the step-up sign-in comes first.
 
 The local stack sets `STEP_UP_MAX_AGE_S=86400` for admin-api (the admin E2E run signs in once and cleans up later than 15 minutes); it is ignored on production and stage.
 

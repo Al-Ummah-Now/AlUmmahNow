@@ -523,6 +523,26 @@ export async function recordReveal(db: D1Database, reviewer: Reviewer, id: strin
   return { recorded: true };
 }
 
+/**
+ * What makes an action on this review high-risk (step-up, middleware/step-up-routes.ts): a minor
+ * flagged in it (a `minor_present` finding: the pipeline stores one only above the escalate
+ * threshold) and whether it is escalated. null when this reviewer may not open it (missing, under a
+ * takedown, escalated for a non-senior): the handler then answers 404 or 403 as usual, so the
+ * step-up answer never tells anyone more about an item than the handler would.
+ */
+export async function reviewRisk(db: D1Database, roles: readonly string[], id: string): Promise<{ minor: boolean; escalated: boolean } | null> {
+  const row = await db
+    .prepare(
+      `SELECT r.escalate AS escalate, EXISTS (SELECT 1 FROM content_review_findings f WHERE f.review_id = r.id AND f.category = 'minor_present') AS minor
+       FROM content_reviews r WHERE r.id = ?${withheldFrom({ id: '', roles }) ? ` AND ${noCaseAboutReviewSql('r')}` : ''}`,
+    )
+    .bind(id)
+    .first<{ escalate: number | null; minor: number | null }>();
+  if (!row) return null;
+  if (row.escalate && !isSeniorReviewer(roles)) return null;
+  return { minor: !!row.minor, escalated: !!row.escalate };
+}
+
 // ---------- alerts, stats, retention ----------
 
 export async function setAlerts(db: D1Database, reviewer: Reviewer, on: boolean, now = new Date()) {

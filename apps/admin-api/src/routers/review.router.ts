@@ -13,12 +13,15 @@
  *   POST /:id/claim                                  assign to me
  *   POST /:id/decision {decision, reasonCode?, note?} approve | reject | escalate | undo
  *
+ * Step-up (middleware/step-up-routes.ts): revealing an item with a minor flagged and approving an
+ * escalated item need a fresh sign-in (revealNeedsStepUp, approveNeedsStepUp below).
+ *
  * Who: content reviewers, senior reviewers, moderators and admins (isReviewer). Escalations and
  * appeals of escalated items are senior only (VR7). Settings and trust: admins.
  */
 import { Hono, type Context } from 'hono';
 import { isAdmin, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, type ReviewSettingsBucket } from '@al-ummah/shared-types';
-import { alertsOn, claimReview, decideReview, getReview, listQueue, recordReveal, reviewAudio, reviewMedia, reviewStats, ReviewError, setAlerts, type QueueQuery, type Reviewer, type ReviewEnv } from '../lib/review/queue';
+import { alertsOn, claimReview, decideReview, getReview, listQueue, recordReveal, reviewAudio, reviewMedia, reviewRisk, reviewStats, ReviewError, setAlerts, type QueueQuery, type Reviewer, type ReviewEnv } from '../lib/review/queue';
 import { logger } from '../lib/logger';
 import type { AuthContext } from '../base/types';
 
@@ -159,5 +162,47 @@ app.post('/:id/decision', async (c) => {
   logger.info('[Review] Decision', { reviewId: c.req.param('id'), decision, reviewerId: reviewer.id });
   return c.json({ success: true, result });
 });
+
+/**
+ * The review's risk for a step-up `when`: null when the caller is no reviewer or may not open the
+ * review (the handler answers 403/404 as usual). No REPORTS_DB, or a failed read: ask for the
+ * step-up (fail closed), like the workflows' requestNeedsStepUp.
+ */
+async function riskFor(c: Context): Promise<{ minor: boolean; escalated: boolean } | null | 'unknown'> {
+  const id = c.req.param('id');
+  const roles = (c.get('auth') as AuthContext | undefined)?.roles ?? [];
+  if (!id || !isReviewer(roles)) return null;
+  const db = (c.env as ReviewEnv | undefined)?.REPORTS_DB;
+  if (!db) return 'unknown';
+  try {
+    return await reviewRisk(db, roles, id);
+  } catch (error) {
+    logger.warn('[Review] Step-up check could not read the review', { reviewId: id, error: error instanceof Error ? error.message : String(error) });
+    return 'unknown';
+  }
+}
+
+/** Step-up `when` for POST /:id/reveal: the review has a minor flagged (AUN-VIDEO-REVIEW, AUTH-PASSKEYS). */
+export async function revealNeedsStepUp(c: Context): Promise<boolean> {
+  const risk = await riskFor(c);
+  return risk === 'unknown' || !!risk?.minor;
+}
+
+/**
+ * Step-up `when` for POST /:id/decision: approving an escalated review. Reject, escalate and undo,
+ * and a body that is not JSON (the handler answers 400), never step up. The body is read from a
+ * clone: the handler reads it again.
+ */
+export async function approveNeedsStepUp(c: Context): Promise<boolean> {
+  let decision: unknown;
+  try {
+    decision = ((await c.req.raw.clone().json()) as { decision?: unknown } | null)?.decision;
+  } catch {
+    return false;
+  }
+  if (decision !== 'approve') return false;
+  const risk = await riskFor(c);
+  return risk === 'unknown' || !!risk?.escalated;
+}
 
 export default app;
