@@ -263,15 +263,15 @@ jobs:
           pnpm --filter @al-ummah/theme-packages build
           pnpm --filter @al-ummah/api-client build
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-workers
           path: dist/
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-web
           path: apps/web/.open-next/
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-admin-web
           path: apps/admin-web/.open-next/
@@ -706,15 +706,15 @@ jobs:
           pnpm --filter @al-ummah/theme-packages build
           pnpm --filter @al-ummah/api-client build
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-workers
           path: dist/
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-web
           path: apps/web/.open-next/
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-admin-web
           path: apps/admin-web/.open-next/

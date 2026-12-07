@@ -526,7 +526,7 @@ jobs:
           pnpm --filter @al-ummah/logger build
 
       - name: Download web build artifacts
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@v8
         with:
           name: web-build-artifacts
           path: apps/web/
@@ -664,14 +664,14 @@ jobs:
 
       - name: Download web build artifacts
         if: steps.head.outputs.current == 'true'
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@v8
         with:
           name: web-build-artifacts
           path: apps/web/
 
       - name: Download admin-web build artifacts
         if: steps.head.outputs.current == 'true'
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@v8
         with:
           name: admin-web-build-artifacts
           path: apps/admin-web/
@@ -981,13 +981,13 @@ jobs:
         timeout-minutes: 2
 
       - name: Download web build artifacts
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@v8
         with:
           name: web-build-artifacts
           path: apps/web/
 
       - name: Download admin-web build artifacts
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@v8
         with:
           name: admin-web-build-artifacts
           path: apps/admin-web/
