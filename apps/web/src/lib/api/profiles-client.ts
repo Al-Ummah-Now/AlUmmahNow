@@ -2,6 +2,7 @@ import { Profile } from "@/interfaces";
 import { User } from "@/interfaces";
 import { getProfileCurrent, getProfileById, createProfileAPI, updateProfileAPI } from "./profiles";
 import { uploadFileDirect } from "./direct-upload";
+import { invalidateProfile, primeProfile, readProfileShared } from "./profile-cache";
 import { logger } from '@/lib/logger-client';
 
 
@@ -31,8 +32,9 @@ export const fetchProfile = async (user: User | null | undefined, setProfile: (p
     try {
         logger.debug('[fetchProfile] Step 1: Calling server action getProfileById()...');
         logger.debug('[fetchProfile] Target userId:', user.id);
-        // Call the server action to fetch the specific user's profile
-        const profile = await getProfileById(user.id);
+        // One read per user shared by every caller in this tab (#303): the header, ProfileGuard and
+        // settings asked for it separately, and Server Actions run one at a time
+        const profile = await readProfileShared(user.id, getProfileById);
 
         logger.debug('[fetchProfile] Step 2: Server action returned:', {
             hasProfile: !!profile,
@@ -104,8 +106,11 @@ export const checkProfileExists = async (user: User | null | undefined): Promise
 
     try {
         logger.debug('[checkProfileExists] Calling getProfileCurrent()...');
-        // Call the server action (uses auth session automatically)
-        const profile = await getProfileCurrent();
+        // In the browser: the same shared read as the header's (#303); on the server (sign-in
+        // callback, account switch) the session's own profile, never cached across requests
+        const profile = typeof window === 'undefined'
+            ? await getProfileCurrent()
+            : await readProfileShared(user.id, getProfileById);
 
         logger.debug('[checkProfileExists] getProfileCurrent() returned:', {
             isNull: profile === null,
@@ -142,6 +147,21 @@ export const checkProfileExists = async (user: User | null | undefined): Promise
 function profileFrom(res: unknown): Profile | undefined {
     const r = res as { result?: { profile?: Profile }; data?: { profile?: Profile } } | null | undefined;
     return r?.result?.profile ?? r?.data?.profile;
+}
+
+/**
+ * A change this tab just made: the shared copy becomes the saved profile, or is dropped (read again
+ * on next use) when the answer is not a whole profile
+ */
+function savedProfile(userId: string | undefined, saved: Profile | null | undefined): void {
+    if (saved?.id) primeProfile(saved);
+    // Whose it is unknown: drop every copy rather than keep a stale one
+    else invalidateProfile(userId);
+}
+
+/** After a create or update made outside these helpers (the create form): the shared copy follows */
+export function rememberSavedProfile(userId: string | undefined, response: unknown): void {
+    savedProfile(userId, profileFrom(response));
 }
 
 export const updateProfile = async (profile: Profile, setProfile: (profile: Profile) => void) => {
@@ -201,6 +221,7 @@ export const updateProfile = async (profile: Profile, setProfile: (profile: Prof
             if (profileFrom(createResult)) {
                 logger.debug('[updateProfile] ✅ Profile created successfully');
                 logger.debug('[updateProfile] Step 4: Setting created profile in React state...');
+                savedProfile(profile.id, profileFrom(createResult));
                 setProfile(profileFrom(createResult)!);
                 logger.debug('[updateProfile] ========== END (CREATED) ==========');
                 return true;
@@ -219,6 +240,7 @@ export const updateProfile = async (profile: Profile, setProfile: (profile: Prof
             if (profileFrom(updateResult)) {
                 logger.debug('[updateProfile] ✅ Profile updated successfully');
                 logger.debug('[updateProfile] Step 4: Setting updated profile in React state...');
+                savedProfile(profile.id, profileFrom(updateResult));
                 setProfile(profileFrom(updateResult)!);
                 logger.debug('[updateProfile] ========== END (UPDATED) ==========');
                 return true;
@@ -252,6 +274,7 @@ export const updateProfilePhoto = async (profile: Profile, file: File, setProfil
         const updatedProfile = await uploadFileDirect<Profile>('/api/profile/avatar', file);
 
         if (updatedProfile) {
+            savedProfile(profile.id, updatedProfile);
             setProfile(updatedProfile);
             return true;
         }
@@ -275,6 +298,7 @@ export const updateCoverPhoto = async (profile: Profile, file: File, setProfile:
         const updatedProfile = await uploadFileDirect<Profile>('/api/profile/cover', file);
 
         if (updatedProfile) {
+            savedProfile(profile.id, updatedProfile);
             setProfile(updatedProfile);
             return true;
         }
@@ -295,6 +319,7 @@ export const removeProfileImage = async (kind: 'avatar' | 'cover', setProfile: (
         const result = await updateProfileAPI(kind === 'avatar' ? { avatarUrl: '' } : { coverUrl: '' });
         const updated = profileFrom(result);
         if (updated) {
+            savedProfile(undefined, updated);
             setProfile(updated);
             return true;
         }

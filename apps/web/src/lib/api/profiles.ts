@@ -1,5 +1,6 @@
 'use server';
 
+import { cache } from 'react';
 import { Profile } from "@/interfaces";
 import { ApiResponse, ProfileUpdateRequest } from "./types";
 import { unwrapProfile } from "./profiles-utils";
@@ -15,6 +16,26 @@ import {
 } from "./logger";
 import { logger } from '@/lib/logger-server';
 import { VIDEOS_ACCOUNT_PENDING_DELETION_CODE, VIDEOS_BANNED_CODE } from '@al-ummah/shared-types';
+
+/**
+ * GET /api/profile once per server request and signed-in session (#277): layouts, pages and the
+ * components under them that ask for the signed-in user's profile in one render share one read.
+ * React's `cache` lives for one request only, so nothing is shared between requests or users;
+ * the key is the user and their access token, so a session change mid-request reads again.
+ */
+const readOwnProfile = cache((_userId: string, _accessToken: string) =>
+  apiRequestServer<unknown>(
+    {
+      method: 'GET',
+      url: buildApiUrl('/api/profile'),
+      functionName: 'getProfileCurrent',
+      // No profile yet: a first sign-in
+      expectedStatuses: [404]
+    },
+    getServerAuthContext,
+    true // require auth
+  )
+);
 
 /**
  * Get the current authenticated user's profile
@@ -38,17 +59,7 @@ export async function getProfileCurrent(): Promise<Profile | null> {
     tokenLength: authContext.accessToken?.length
   });
 
-  const result = await apiRequestServer<unknown>(
-    {
-      method: 'GET',
-      url: buildApiUrl('/api/profile'),
-      functionName: fnName,
-      // No profile yet: a first sign-in
-      expectedStatuses: [404]
-    },
-    getServerAuthContext,
-    true // require auth
-  );
+  const result = await readOwnProfile(authContext.userId ?? '', authContext.accessToken ?? '');
 
   if (!result) {
     return null;
@@ -95,18 +106,18 @@ export async function getProfileById(userId: string): Promise<Profile | null> {
   logger.debug(`[${fnName}]   Has Token: true`);
   logger.debug(`[${fnName}]   Token Length: ${authContext.accessToken?.length} chars`);
 
-  const result = await apiRequestServer<unknown>(
-    {
-      method: 'GET',
-      // Account details come only from the authenticated self route
-      url: buildApiUrl(userId === authContext.userId ? '/api/profile' : `/api/profiles/${apiSegment(userId)}`),
-      functionName: fnName,
-      // One's own: no profile yet, a first sign-in. Another user's missing profile is still an error
-      ...(userId === authContext.userId ? { expectedStatuses: [404] } : {})
-    },
-    getServerAuthContext,
-    true // require auth
-  );
+  const result = userId === authContext.userId
+    // Account details come only from the authenticated self route
+    ? await readOwnProfile(authContext.userId, authContext.accessToken ?? '')
+    : await apiRequestServer<unknown>(
+        {
+          method: 'GET',
+          url: buildApiUrl(`/api/profiles/${apiSegment(userId)}`),
+          functionName: fnName,
+        },
+        getServerAuthContext,
+        true // require auth
+      );
 
   if (!result) {
     return null;

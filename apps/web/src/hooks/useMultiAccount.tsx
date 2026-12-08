@@ -20,6 +20,7 @@ import {
   logoutAllAccounts,
 } from '@/lib/actions/multi-account';
 import { clearClientAuthToken } from '@/lib/auth/client-token';
+import { invalidateProfile } from '@/lib/api/profile-cache';
 import { stopWebPushOnSignOut } from '@/lib/push/web-push';
 import { CREATOR_ERROR_CODES, type AccessibleChannel, type Channel, type ChannelCreateRequest, type ChannelRole } from '@al-ummah/shared-types';
 import { markCreatorTermsRequired } from '@/hooks/useCreatorAccess';
@@ -501,6 +502,8 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
       // The cached access token is the previous account's: API calls from here
       // on (creator access, the Upload button) must use this one's
       clearClientAuthToken();
+      // Profiles read as the previous account are read again as this one
+      invalidateProfile();
 
       logger.debug('[MultiAccountProvider] Account switched successfully');
       logger.debug('[MultiAccountProvider] Current path:', currentPath);
@@ -554,6 +557,7 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
       }
       // Signs that account out of the browser (every app), not only here
       await removeAuthAccount(getAuthUrl(), userId);
+      invalidateProfile();
       await loadSessionData();
 
       // Refresh the page to update server components
@@ -667,6 +671,8 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
       }
       // Sign this account out of the browser (every app)
       if (signingOut) await removeAuthAccount(authOrigin, signingOut);
+      // No profile read while signed in outlives the sign-out
+      invalidateProfile();
       applySessionUser(null);
       setAccounts([]);
 
@@ -713,6 +719,7 @@ export function MultiAccountProvider({ children }: { children: ReactNode }) {
         setError(t.errors.signOutMaintenance);
         return false;
       }
+      invalidateProfile();
       applySessionUser(null);
       setAccounts([]);
       logger.debug('[MultiAccountProvider] All accounts logged out, starting single sign-out');
