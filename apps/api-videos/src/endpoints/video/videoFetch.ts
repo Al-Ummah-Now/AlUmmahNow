@@ -16,6 +16,7 @@ import { GONE_BODY, isPurged } from '../../lib/gone';
 import { isVideoRemoved } from '../../lib/visibility';
 import type { MediaVideo } from '../../lib/media/r2-delivery';
 import { studioProcessingFailures } from '../../lib/media/studio-reprocess';
+import { resolveSourceVideoAttribution } from '../../lib/studio/shorts';
 import { videoReadAccess } from '../../lib/videoReadAccess';
 
 const EditableVideoView = VideoView.extend({
@@ -228,6 +229,13 @@ export class VideoFetch extends OptionalAuthRoute {
 
 		// The watch page shows no comments or composer on a video made for kids (wiki E20 §5.5); the editor keeps the stored choice
 		if (!forEdit && (await kidsRulesApply(c.env, video))) Object.assign(videoView, { commentSettings: 'off' as const, comments: [], commentsCount: 0 });
+
+		// Viewer attribution ("From: full video", wiki AUN-SHORTS-EXTRACT SE10):
+		// exposed only when includeSourceLink !== false and the source is public or unlisted and not deleted/held
+		if (video.extractedFrom) {
+			const sourceVideo = await resolveSourceVideoAttribution(c.env.videos, video.extractedFrom);
+			if (sourceVideo) videoView.sourceVideo = sourceVideo;
+		}
 
 		// No queue message: a fetch is not a view (POST /videos/:id/view records views),
 		// and per-read messages only cost queue operations and processor invocations.

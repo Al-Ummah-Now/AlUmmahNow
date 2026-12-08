@@ -101,6 +101,13 @@ export const Video = z.object({
     originalFormat: z.string().optional(),
     // Uploader / admin choice of Short or video; absent = detected (shared-types video-format.ts)
     format: z.enum(['short', 'video']).optional(),
+    // Provenance when this Short was extracted from one of the channel's videos (wiki AUN-SHORTS-EXTRACT)
+    extractedFrom: z.object({
+        videoId: Str(),
+        startSec: z.number(),
+        endSec: z.number(),
+        includeSourceLink: z.boolean().optional(),
+    }).optional(),
     // Who chose the format by hand, and why detection could not decide (video-format-ops.ts)
     formatSetBy: z.object({ by: z.enum(['owner', 'admin']), userId: z.string(), at: z.string() }).optional(),
     formatIssue: z.object({ reason: z.string(), missing: z.array(z.enum(['duration', 'dimensions'])), at: z.string() }).optional(),

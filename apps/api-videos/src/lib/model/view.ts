@@ -126,6 +126,12 @@ export const VideoView = z.object({
     }).optional().describe("Processing failure details (returned only to the owner and channel members who may upload)"),
     format: z.enum(['short', 'video']).optional().describe("Uploader's choice of Short or video; absent = detected"),
     isShort: z.boolean().optional().describe("Short (≤ 3 min and vertical or square, or chosen by the uploader); shared rule"),
+    sourceVideo: z.object({
+        id: Str(),
+        title: Str(),
+        startSec: z.number(),
+        endSec: z.number(),
+    }).optional().describe("Source video this Short was extracted from, exposed only when linked and public or unlisted"),
     audioTracks: z.array(z.object({
         id: Str().describe("Track id ('orig' is the original audio)"),
         language: Str().describe("BCP 47 language code"),

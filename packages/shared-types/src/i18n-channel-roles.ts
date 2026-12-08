@@ -55,6 +55,8 @@ export interface ChannelRolesTranslations {
     stream_key_rotated: string;
     comment_removed: string;
     post_deleted: string;
+    short_extracted: string;
+    short_extract_cancelled: string;
   };
   someone: string;
   deletedAccount: string;
@@ -152,6 +154,8 @@ export const CHANNEL_ROLES_EN: ChannelRolesTranslations = {
     stream_key_rotated: 'The live stream key was replaced after {target} lost access',
     comment_removed: '{actor} removed a comment',
     post_deleted: '{actor} deleted a post',
+    short_extracted: '{actor} created a Short from a video',
+    short_extract_cancelled: '{actor} canceled a Short extraction',
   },
   someone: 'someone',
   deletedAccount: 'a deleted account',
@@ -248,6 +252,8 @@ export const CHANNEL_ROLES_AR: ChannelRolesTranslations = {
     stream_key_rotated: 'استُبدل مفتاح البث المباشر بعد أن فقد {target} الوصول',
     comment_removed: 'أزال {actor} تعليقًا',
     post_deleted: 'حذف {actor} منشورًا',
+    short_extracted: 'صنع {actor} مقطعًا قصيرًا من مرئي',
+    short_extract_cancelled: 'ألغى {actor} استخراج مقطع قصير',
   },
   someone: 'شخص',
   deletedAccount: 'حساب محذوف',

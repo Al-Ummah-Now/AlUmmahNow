@@ -223,6 +223,18 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   age_restricted_locked: { action: 'none', en: 'Our team set this age restriction, so it can’t be removed here.', ar: 'وضع فريقنا هذا التقييد العمري، لذلك لا يمكن إزالته من هنا.' },
   query_too_short: { action: 'none', en: 'Type at least two characters to search.', ar: 'اكتب حرفين على الأقل للبحث.' },
   age_rules_changed: { action: 'none', en: 'Someone else changed the ages a moment ago. Reload to see them.', ar: 'غيّر شخص آخر الأعمار قبل لحظات. أعد التحميل لرؤيتها.' },
+  // Shorts extraction (wiki AUN-SHORTS-EXTRACT §5.3)
+  too_many_running: { action: 'retry', en: 'Too many Shorts are being made on this channel right now. Wait for one to finish and try again.', ar: 'يجري صنع عدد كبير من المقاطع القصيرة في هذه القناة الآن. انتظر انتهاء أحدها ثم حاول مرة أخرى.' },
+  range_invalid: { action: 'none', en: 'Choose a start and end time inside this video.', ar: 'اختر وقت بداية ونهاية ضمن مدة هذا المرئي.' },
+  range_too_short: { action: 'none', en: 'A Short must be at least 5 seconds long.', ar: 'يجب ألا تقل مدة المقطع القصير عن ٥ ثوانٍ.' },
+  range_too_long: { action: 'none', en: 'A Short can be up to 3 minutes long.', ar: 'يمكن أن يصل طول المقطع القصير إلى ٣ دقائق.' },
+  framing_not_allowed: { action: 'none', en: 'Keep original framing is only available for vertical or square videos.', ar: 'الإبقاء على الإطار الأصلي متاح للمرئيات الرأسية أو المربعة فقط.' },
+  source_not_ready: { action: 'retry', en: 'This video isn’t ready yet. Wait until processing finishes and try again.', ar: 'هذا المرئي ليس جاهزًا بعد. انتظر حتى تنتهي المعالجة ثم حاول مرة أخرى.' },
+  source_blocked: { action: 'none', en: 'A Short can’t be made from this video right now.', ar: 'لا يمكن صنع مقطع قصير من هذا المرئي الآن.' },
+  extraction_not_found: { action: 'none', en: 'We couldn’t find this Short extraction.', ar: 'لم نعثر على عملية استخراج المقطع القصير هذه.' },
+  extraction_not_retryable: { action: 'none', en: 'Only a failed Short extraction can be retried.', ar: 'لا يمكن إعادة المحاولة إلا لعملية استخراج فاشلة.' },
+  extraction_not_cancellable: { action: 'none', en: 'This Short extraction has already finished.', ar: 'انتهت عملية استخراج المقطع القصير هذه بالفعل.' },
+  upgrade_required: { action: 'none', en: 'You’ve reached this plan’s limit for now.', ar: 'بلغت الحد المسموح به في خطتك حاليًا.' },
   // 500 family
   server_error: { action: 'retry', en: 'Something on our side failed. We’ve been told, so please try again in a moment.', ar: 'حدث خطأ من جهتنا وأُبلغنا به. يُرجى المحاولة بعد قليل.' },
   internal_error: { action: 'retry', en: 'Something on our side failed. We’ve been told, so please try again in a moment.', ar: 'حدث خطأ من جهتنا وأُبلغنا به. يُرجى المحاولة بعد قليل.' },

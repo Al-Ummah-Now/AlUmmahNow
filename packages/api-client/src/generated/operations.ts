@@ -44,6 +44,7 @@ export const OPERATIONS = {
 	delete_SavedPostRemove: { method: "DELETE", path: "/api/v1/library/saved-posts/{postId}" },
 	delete_StudioAssetDelete: { method: "DELETE", path: "/api/v1/studio/assets/{assetId}" },
 	delete_StudioCaptionReviewDismiss: { method: "DELETE", path: "/api/v1/studio/projects/{videoId}/caption-timing-review" },
+	delete_StudioShortDelete: { method: "DELETE", path: "/api/v1/studio/projects/{videoId}/shorts/{extractId}" },
 	delete_SubscriptionDelete: { method: "DELETE", path: "/api/v1/channels/{id}/subscriptions" },
 	delete_SubtitlesDelete: { method: "DELETE", path: "/api/v1/videos/{videoId}/subtitles/{language}" },
 	delete_UnheartPostComment: { method: "DELETE", path: "/api/v1/community/channels/{channelId}/posts/{postId}/comments/{commentId}/heart" },
@@ -191,6 +192,8 @@ export const OPERATIONS = {
 	get_StudioOriginalPreview: { method: "GET", path: "/api/v1/studio/projects/{videoId}/original-preview" },
 	get_StudioProjectGet: { method: "GET", path: "/api/v1/studio/projects/{videoId}" },
 	get_StudioPublicationGet: { method: "GET", path: "/api/v1/studio/projects/{videoId}/exports/{exportId}/publish" },
+	get_StudioShortGet: { method: "GET", path: "/api/v1/studio/projects/{videoId}/shorts/{extractId}" },
+	get_StudioShortsList: { method: "GET", path: "/api/v1/studio/projects/{videoId}/shorts" },
 	get_StudioSourceGet: { method: "GET", path: "/api/v1/studio/projects/{videoId}/sources/{sourceId}" },
 	get_SubscriptionFeed: { method: "GET", path: "/api/v1/profile/subscriptions/feed" },
 	get_SubscriptionStatus: { method: "GET", path: "/api/v1/channels/{id}/subscriptions/status" },
@@ -314,6 +317,8 @@ export const OPERATIONS = {
 	post_StudioAssetCreate: { method: "POST", path: "/api/v1/studio/assets" },
 	post_StudioExportCreate: { method: "POST", path: "/api/v1/studio/projects/{videoId}/exports" },
 	post_StudioPublicationCreate: { method: "POST", path: "/api/v1/studio/projects/{videoId}/exports/{exportId}/publish" },
+	post_StudioShortCreate: { method: "POST", path: "/api/v1/studio/projects/{videoId}/shorts" },
+	post_StudioShortRetry: { method: "POST", path: "/api/v1/studio/projects/{videoId}/shorts/{extractId}/retry" },
 	post_SubscriptionCreate: { method: "POST", path: "/api/v1/channels/{id}/subscriptions" },
 	post_SubtitlesUpload: { method: "POST", path: "/api/v1/videos/{videoId}/subtitles" },
 	post_TelemetryBatchesCreate: { method: "POST", path: "/api/v1/telemetry/batches" },
@@ -930,6 +935,46 @@ export interface Operations {
 		response: {
 			success: true;
 			data: true;
+		};
+	};
+	/** DELETE /api/v1/studio/projects/{videoId}/shorts/{extractId} — Cancel an active Short extraction or dismiss a failed one */
+	delete_StudioShortDelete: {
+		path: {
+			videoId: string;
+			extractId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				id: string;
+				channelId: string;
+				sourceVideoId: string;
+				targetVideoId: string | null;
+				startSec: number;
+				endSec: number;
+				framing: ({
+					mode: "crop";
+					aspect?: ("9:16") | ("1:1");
+					cropX?: number;
+				}) | ({
+					mode: "blur_fit";
+					aspect?: ("9:16") | ("1:1");
+				}) | ({
+					mode: "original";
+				});
+				title: string;
+				visibility: "draft" | "unlisted" | "public";
+				includeSourceLink: boolean;
+				suggestionId: string | null;
+				status: "queued" | "rendering" | "processing" | "ready" | "failed" | "cancelled";
+				progress: number;
+				error: string | null;
+				createdAt: string;
+				updatedAt: string;
+			};
 		};
 	};
 	/** DELETE /api/v1/channels/{id}/subscriptions — Unsubscribe from a channel */
@@ -2222,6 +2267,12 @@ export interface Operations {
 					};
 					format?: "short" | "video";
 					isShort?: boolean;
+					sourceVideo?: {
+						id: string;
+						title: string;
+						startSec: number;
+						endSec: number;
+					};
 					audioTracks?: ({
 						id: string;
 						language: string;
@@ -2476,6 +2527,12 @@ export interface Operations {
 				};
 				format?: "short" | "video";
 				isShort?: boolean;
+				sourceVideo?: {
+					id: string;
+					title: string;
+					startSec: number;
+					endSec: number;
+				};
 				audioTracks?: ({
 					id: string;
 					language: string;
@@ -2872,6 +2929,12 @@ export interface Operations {
 				};
 				format?: "short" | "video";
 				isShort?: boolean;
+				sourceVideo?: {
+					id: string;
+					title: string;
+					startSec: number;
+					endSec: number;
+				};
 				audioTracks?: ({
 					id: string;
 					language: string;
@@ -3067,6 +3130,12 @@ export interface Operations {
 				};
 				format?: "short" | "video";
 				isShort?: boolean;
+				sourceVideo?: {
+					id: string;
+					title: string;
+					startSec: number;
+					endSec: number;
+				};
 				audioTracks?: ({
 					id: string;
 					language: string;
@@ -5481,6 +5550,87 @@ export interface Operations {
 			};
 		};
 	};
+	/** GET /api/v1/studio/projects/{videoId}/shorts/{extractId} — Read the status of a Short extraction (publishes once the render is ready) */
+	get_StudioShortGet: {
+		path: {
+			videoId: string;
+			extractId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				id: string;
+				channelId: string;
+				sourceVideoId: string;
+				targetVideoId: string | null;
+				startSec: number;
+				endSec: number;
+				framing: ({
+					mode: "crop";
+					aspect?: ("9:16") | ("1:1");
+					cropX?: number;
+				}) | ({
+					mode: "blur_fit";
+					aspect?: ("9:16") | ("1:1");
+				}) | ({
+					mode: "original";
+				});
+				title: string;
+				visibility: "draft" | "unlisted" | "public";
+				includeSourceLink: boolean;
+				suggestionId: string | null;
+				status: "queued" | "rendering" | "processing" | "ready" | "failed" | "cancelled";
+				progress: number;
+				error: string | null;
+				createdAt: string;
+				updatedAt: string;
+			};
+		};
+	};
+	/** GET /api/v1/studio/projects/{videoId}/shorts — List Short extractions for a source video */
+	get_StudioShortsList: {
+		path: {
+			videoId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				items: ({
+					id: string;
+					channelId: string;
+					sourceVideoId: string;
+					targetVideoId: string | null;
+					startSec: number;
+					endSec: number;
+					framing: ({
+						mode: "crop";
+						aspect?: ("9:16") | ("1:1");
+						cropX?: number;
+					}) | ({
+						mode: "blur_fit";
+						aspect?: ("9:16") | ("1:1");
+					}) | ({
+						mode: "original";
+					});
+					title: string;
+					visibility: "draft" | "unlisted" | "public";
+					includeSourceLink: boolean;
+					suggestionId: string | null;
+					status: "queued" | "rendering" | "processing" | "ready" | "failed" | "cancelled";
+					progress: number;
+					error: string | null;
+					createdAt: string;
+					updatedAt: string;
+				})[];
+			};
+		};
+	};
 	/** GET /api/v1/studio/projects/{videoId}/sources/{sourceId} — Resolve an authorized video source from this channel */
 	get_StudioSourceGet: {
 		path: {
@@ -6052,6 +6202,12 @@ export interface Operations {
 			};
 			format?: "short" | "video";
 			isShort?: boolean;
+			sourceVideo?: {
+				id: string;
+				title: string;
+				startSec: number;
+				endSec: number;
+			};
 			audioTracks?: ({
 				id: string;
 				language: string;
@@ -6329,6 +6485,12 @@ export interface Operations {
 				};
 				format?: "short" | "video";
 				isShort?: boolean;
+				sourceVideo?: {
+					id: string;
+					title: string;
+					startSec: number;
+					endSec: number;
+				};
 				audioTracks?: ({
 					id: string;
 					language: string;
@@ -6525,6 +6687,12 @@ export interface Operations {
 				};
 				format?: "short" | "video";
 				isShort?: boolean;
+				sourceVideo?: {
+					id: string;
+					title: string;
+					startSec: number;
+					endSec: number;
+				};
 				audioTracks?: ({
 					id: string;
 					language: string;
@@ -9099,6 +9267,104 @@ export interface Operations {
 			};
 		};
 	};
+	/** POST /api/v1/studio/projects/{videoId}/shorts — Create and queue a Short extraction from a channel video */
+	post_StudioShortCreate: {
+		path: {
+			videoId: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			startSec: number;
+			endSec: number;
+			framing?: ({
+				mode: "crop";
+				aspect?: ("9:16") | ("1:1");
+				cropX?: number;
+			}) | ({
+				mode: "blur_fit";
+				aspect?: ("9:16") | ("1:1");
+			}) | ({
+				mode: "original";
+			});
+			title: string;
+			description?: string;
+			visibility?: "draft" | "unlisted" | "public";
+			includeSourceLink?: boolean;
+			copyCaptions?: boolean;
+			suggestionId?: string;
+		};
+		response: {
+			success: true;
+			data: {
+				id: string;
+				channelId: string;
+				sourceVideoId: string;
+				targetVideoId: string | null;
+				startSec: number;
+				endSec: number;
+				framing: ({
+					mode: "crop";
+					aspect?: ("9:16") | ("1:1");
+					cropX?: number;
+				}) | ({
+					mode: "blur_fit";
+					aspect?: ("9:16") | ("1:1");
+				}) | ({
+					mode: "original";
+				});
+				title: string;
+				visibility: "draft" | "unlisted" | "public";
+				includeSourceLink: boolean;
+				suggestionId: string | null;
+				status: "queued" | "rendering" | "processing" | "ready" | "failed" | "cancelled";
+				progress: number;
+				error: string | null;
+				createdAt: string;
+				updatedAt: string;
+			};
+		};
+	};
+	/** POST /api/v1/studio/projects/{videoId}/shorts/{extractId}/retry — Retry a failed Short extraction */
+	post_StudioShortRetry: {
+		path: {
+			videoId: string;
+			extractId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				id: string;
+				channelId: string;
+				sourceVideoId: string;
+				targetVideoId: string | null;
+				startSec: number;
+				endSec: number;
+				framing: ({
+					mode: "crop";
+					aspect?: ("9:16") | ("1:1");
+					cropX?: number;
+				}) | ({
+					mode: "blur_fit";
+					aspect?: ("9:16") | ("1:1");
+				}) | ({
+					mode: "original";
+				});
+				title: string;
+				visibility: "draft" | "unlisted" | "public";
+				includeSourceLink: boolean;
+				suggestionId: string | null;
+				status: "queued" | "rendering" | "processing" | "ready" | "failed" | "cancelled";
+				progress: number;
+				error: string | null;
+				createdAt: string;
+				updatedAt: string;
+			};
+		};
+	};
 	/** POST /api/v1/channels/{id}/subscriptions — Subscribe to a channel */
 	post_SubscriptionCreate: {
 		path: {
@@ -9744,6 +10010,12 @@ export interface Operations {
 					};
 					format?: "short" | "video";
 					isShort?: boolean;
+					sourceVideo?: {
+						id: string;
+						title: string;
+						startSec: number;
+						endSec: number;
+					};
 					audioTracks?: ({
 						id: string;
 						language: string;
@@ -11450,6 +11722,12 @@ export interface Operations {
 					};
 					format?: "short" | "video";
 					isShort?: boolean;
+					sourceVideo?: {
+						id: string;
+						title: string;
+						startSec: number;
+						endSec: number;
+					};
 					audioTracks?: ({
 						id: string;
 						language: string;

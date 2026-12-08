@@ -277,6 +277,8 @@ export const CHANNEL_AUDIT_ACTIONS = [
   'stream_key_rotated',
   'comment_removed',
   'post_deleted',
+  'short_extracted',
+  'short_extract_cancelled',
 ] as const;
 export type ChannelAuditAction = (typeof CHANNEL_AUDIT_ACTIONS)[number];
 
