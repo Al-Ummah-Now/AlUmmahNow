@@ -536,6 +536,8 @@ export const AR_TRANSLATIONS: AppTranslations = {
       fromSourceShort: 'نُشر أولًا على {network}',
       sourceNetworks: { rss: 'موقعه', bluesky: 'بلوسكاي', mastodon: 'ماستودون', telegram: 'تيليجرام' },
     },
+    shortSource: 'من {title} عند {time}',
+    shortSourceAria: 'شاهد المرئي كاملًا {title} من {time}',
     videos: 'المرئيات',
     videoSingular: "مرئي",
     uploadVideo: 'رفع مرئي',

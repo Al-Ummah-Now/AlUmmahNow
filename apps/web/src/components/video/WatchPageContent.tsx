@@ -33,6 +33,7 @@ import { fetchVideoById } from "@/lib/api/videos";
 import { useRelatedVideos } from "@/hooks/useRelatedVideos";
 import { useAuth } from "@/components/AuthProvider/authContext";
 import { WatchSources } from "./WatchSources";
+import { ShortSourceAttribution } from "./ShortSourceAttribution";
 import { useFeatures } from "@/hooks/useFeatures";
 import { useLanguage } from "@/hooks/useLanguage";
 import { getLocalizedValue } from "@al-ummah/shared-types";
@@ -409,6 +410,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
                   contentTitle={getLocalizedValue(videoDetails.titleLocalized, videoDetails.title, lang)}
                 />
               )}
+              <ShortSourceAttribution source={videoDetails.sourceVideo} />
               <details className="watch-desc aun-start-text" open={false}>
                 {/* Like the cards (YouTube style): views • relative time; the exact count and what the date
                     is on hover or focus, and in full when expanded */}

@@ -16,6 +16,8 @@ export interface PlayerOptions {
   publishedAt?: string;
   /** Moved from YouTube (wiki AUN-YT-IMPORT): the watch page says when it first came out there */
   importedFrom?: { platform?: string; publishedAt?: string | null; postedAt?: string | null; url?: string | null } | null;
+  /** A Short cut from a longer video (wiki AUN-SHORTS-EXTRACT SE-10): served only while that video is open to viewers */
+  sourceVideo?: import('@al-ummah/shared-types').VideoSourceAttribution;
   isLive?: boolean;
   isPublic?: boolean;
   isUnlisted?: boolean;

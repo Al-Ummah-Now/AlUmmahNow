@@ -27,6 +27,12 @@ export interface StudioFeatures {
   siteDomains?: boolean;
   /** Move from YouTube (wiki AUN-YT-IMPORT): on, configured, and this account may import here */
   youtubeImport?: boolean;
+  /** Make a Short from part of a video (wiki AUN-SHORTS-EXTRACT): the extractor page and its links */
+  shortsExtract?: boolean;
+  /** Suggested Shorts on a video (wiki AUN-SHORTS-SUGGEST) */
+  shortsSuggest?: boolean;
+  /** Suggested Shorts made for new videos without a press (wiki AUN-SHORTS-SUGGEST) */
+  shortsSuggestAuto?: boolean;
 }
 export type StudioFeature = keyof StudioFeatures;
 
@@ -177,6 +183,12 @@ export function checkPath(role: StudioRole, segments: readonly string[], feature
   if (item.id !== 'content' && segments.length > 2) return { status: 'unknown' };
 
   // Per-video pages under the Videos tab have their own capability
+  if (item.id === 'content' && tab.id === 'videos' && action === 'extract-short') {
+    // Make a Short (wiki AUN-SHORTS-EXTRACT): unknown while the switch is off, so it leaves no trace
+    if (segments.length !== 4 || features.shortsExtract !== true) return { status: 'unknown' };
+    if (!can(role, 'video.edit') || !can(role, 'video.upload')) return { status: 'forbidden' };
+    return { status: 'ok' };
+  }
   if (item.id === 'content' && tab.id === 'videos' && action) {
     const needed: StudioCapability | undefined = (action === 'edit' || action === 'titles') ? 'video.edit' : action === 'analytics' ? 'analytics.view' : undefined;
     if (!needed || segments.length !== 4) return { status: 'unknown' };

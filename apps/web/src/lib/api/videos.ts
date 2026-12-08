@@ -1062,6 +1062,7 @@ export async function fetchVideoById(vid: string): Promise<PlayerOptions | undef
             channelNameLocalized: video.channelNameLocalized,
             publishedAt: video.publishedAt,
             importedFrom: (video as { importedFrom?: PlayerOptions['importedFrom'] }).importedFrom ?? null,
+            sourceVideo: (video as { sourceVideo?: PlayerOptions['sourceVideo'] }).sourceVideo ?? undefined,
             isLive: video.isLive === true,
             isPublic: video.isPublic,
             isUnlisted: video.isUnlisted === true,

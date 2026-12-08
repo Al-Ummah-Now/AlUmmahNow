@@ -538,6 +538,8 @@ export const EN_TRANSLATIONS: AppTranslations = {
       fromSourceShort: 'Originally on {network}',
       sourceNetworks: { rss: 'their website', bluesky: 'Bluesky', mastodon: 'Mastodon', telegram: 'Telegram' },
     },
+    shortSource: 'From {title} at {time}',
+    shortSourceAria: 'Watch the full video {title} from {time}',
     videoSingular: "Video",
     uploadVideo: 'Upload video',
     editVideo: 'Edit Video',

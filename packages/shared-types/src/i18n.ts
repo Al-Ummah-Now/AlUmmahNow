@@ -760,6 +760,10 @@ export interface AppTranslations {
       /** The source's name in those lines (rss: the creator's own site) */
       sourceNetworks: { rss: string; bluesky: string; mastodon: string; telegram: string };
     };
+    /** A Short cut from a longer video (wiki AUN-SHORTS-EXTRACT SE-10): "From {title} at {time}" links to that moment */
+    shortSource: string;
+    /** Its accessible name: "Watch the full video {title} from {time}" */
+    shortSourceAria: string;
     videoSingular: string;
     uploadVideo: string;
     editVideo: string;
