@@ -43,6 +43,7 @@ import {
 	inviteAuditTarget,
 	inviteRateUse,
 	invitesFor,
+	auditRowVia,
 	listTeamActivity,
 	notifyTeam,
 	overInviteRate,
@@ -211,6 +212,12 @@ const AuditEntryView = z.object({
 	oldRole: MemberRoleEnum.optional(),
 	newRole: MemberRoleEnum.optional(),
 	createdAt: Str(),
+	via: z.object({
+		clientId: Str().optional(),
+		clientName: Str().optional(),
+		agentName: Str().optional(),
+		agentReported: z.boolean().optional(),
+	}).optional().describe("How the change was made when an agent made it: the agent token's app, or Studio's sign-in and the assistant its marker names (shown as \"via …\")"),
 });
 
 export class ChannelAuditList extends AuthenticatedRoute {
@@ -248,6 +255,7 @@ export class ChannelAuditList extends AuthenticatedRoute {
 		for (const row of rows) {
 			const actorName = await nameOf(row.actor_id);
 			const targetName = await nameOf(row.target_user_id);
+			const via = auditRowVia(row);
 			entries.push({
 				id: row.id,
 				action: row.action,
@@ -258,6 +266,7 @@ export class ChannelAuditList extends AuthenticatedRoute {
 				...(row.old_role ? { oldRole: row.old_role as ChannelMemberRole } : {}),
 				...(row.new_role ? { newRole: row.new_role as ChannelMemberRole } : {}),
 				createdAt: row.created_at,
+				...(via ? { via } : {}),
 			});
 		}
 		return c.json({ success: true, data: { entries, nextCursor } }, 200, NO_STORE);

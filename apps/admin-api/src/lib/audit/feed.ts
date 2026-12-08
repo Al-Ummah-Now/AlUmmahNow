@@ -12,6 +12,7 @@ import {
   ADMIN_AUDIT_ITEM_KINDS,
   REVIEW_ALERT_SETTINGS_KEY,
   SITE_THEME_SETTING_KEY,
+  auditViaFromJson,
   type AdminAuditArea,
   type AdminAuditFeedEntry,
   type AdminAuditItemKind,
@@ -34,6 +35,8 @@ interface FeedRow {
   actor_email: string | null;
   created_at: string;
   action: string | null;
+  /** The row's stored origin JSON (migration 0041); null for older rows and rows outside a request */
+  origin?: string | null;
 }
 
 function parseJson(value: string | null): Record<string, unknown> | null {
@@ -86,6 +89,9 @@ export function areaOfAdminAction(action: string): AdminAuditArea {
 }
 
 export function toFeedEntry(row: FeedRow): AdminAuditFeedEntry {
+  // How an agent made the change (#2411); absent for a person's own action and older rows
+  const via = auditViaFromJson(row.origin);
+  const viaField = via ? { via } : {};
   if (row.src === 'a') {
     return {
       id: `admin:${row.id}`,
@@ -99,6 +105,7 @@ export function toFeedEntry(row: FeedRow): AdminAuditFeedEntry {
       actorId: row.actor_id,
       actorEmail: row.actor_email,
       createdAt: row.created_at,
+      ...viaField,
     };
   }
   const { area, target, setting } = describeKey(row.target);
@@ -120,6 +127,7 @@ export function toFeedEntry(row: FeedRow): AdminAuditFeedEntry {
     actorId: row.actor_id,
     actorEmail: null,
     createdAt: row.created_at,
+    ...viaField,
   };
 }
 
@@ -269,14 +277,14 @@ export async function readAuditFeed(db: D1Database, query: AdminAuditQuery): Pro
   // Each side is limited on its own first, so neither table is read past one page
   if (useContent) {
     parts.push(
-      `SELECT * FROM (SELECT 'c' AS src, id, key AS target, NULL AS target_type, old_value, new_value, actor_id, NULL AS actor_email, created_at, ${CONTENT_ACTION} AS action, 'content:' || id AS sort_key
+      `SELECT * FROM (SELECT 'c' AS src, id, key AS target, NULL AS target_type, old_value, new_value, actor_id, NULL AS actor_email, created_at, ${CONTENT_ACTION} AS action, origin, 'content:' || id AS sort_key
        FROM site_settings_log ${content.length ? `WHERE ${content.join(' AND ')}` : ''} ORDER BY created_at DESC, id DESC LIMIT ?)`,
     );
     args.push(...contentArgs, limit + 1);
   }
   if (useAdmin) {
     parts.push(
-      `SELECT * FROM (SELECT 'a' AS src, id, target_id AS target, target_type, NULL AS old_value, metadata AS new_value, actor_id, actor_email, created_at, action, 'admin:' || id AS sort_key
+      `SELECT * FROM (SELECT 'a' AS src, id, target_id AS target, target_type, NULL AS old_value, metadata AS new_value, actor_id, actor_email, created_at, action, origin, 'admin:' || id AS sort_key
        FROM admin_audit_log WHERE ${admin.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?)`,
     );
     args.push(...adminArgs, limit + 1);

@@ -94,6 +94,28 @@ describe('ChannelTeam', () => {
     expect(await screen.findByTestId('team-activity-entry')).toHaveTextContent('Amina invited someone by email as Channel moderator');
   });
 
+  it('the Activity tab says how an agent made a change, in en and ar; nothing for a person or an older row (#2411)', async () => {
+    const at = new Date().toISOString();
+    const entries = [
+      { id: 'a1', action: 'role_changed', actorId: 'owner', actorName: 'Amina', targetUserId: 'ed', targetName: 'Ed', oldRole: 'editor', newRole: 'moderator', createdAt: at, via: { clientId: 'aun-studio-desktop', agentName: 'Claude', agentReported: true } },
+      { id: 'a2', action: 'invite_sent', actorId: 'owner', actorName: 'Amina', newRole: 'editor', createdAt: at, via: { clientId: 'c1', clientName: 'Cursor' } },
+      { id: 'a3', action: 'invite_sent', actorId: 'owner', actorName: 'Amina', newRole: 'admin', createdAt: at },
+    ];
+    for (const [l, tab, studio, token] of [['en', 'Activity', 'via Claude in Studio', 'via Cursor'], ['ar', 'النشاط', 'عبر Claude في الاستوديو', 'عبر Cursor']] as const) {
+      lang = l;
+      api.loadTeamActivity.mockResolvedValueOnce({ entries, nextCursor: null } as never);
+      const { unmount } = render(<ChannelTeam channelId="team" role="admin" locale={l} />);
+      await screen.findByTestId('team-list');
+      await userEvent.click(screen.getByRole('tab', { name: tab }));
+      const rows = await screen.findAllByTestId('team-activity-entry');
+      expect(rows).toHaveLength(3);
+      expect(rows[0].querySelector('[data-testid="team-activity-via"]')).toHaveTextContent(studio);
+      expect(rows[1].querySelector('[data-testid="team-activity-via"]')).toHaveTextContent(token);
+      expect(rows[2].querySelector('[data-testid="team-activity-via"]')).toBeNull();
+      unmount();
+    }
+  });
+
   it('a channel admin can only invite editors and moderators', async () => {
     render(<ChannelTeam channelId="team" role="admin" locale="en" />);
     await screen.findByTestId('team-list');

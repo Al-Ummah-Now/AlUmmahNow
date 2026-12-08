@@ -3,7 +3,7 @@
  * beside it, linking to their user page), the item and every id-valued detail by name, and the
  * stored record one click away. Used by the item pages' Admin history and by the /audit page.
  */
-import type { AdminNames } from '@al-ummah/shared-types';
+import { auditViaLabel, type AdminNames, type AuditViaOrigin } from '@al-ummah/shared-types';
 import type { Locale } from '@/i18n/config';
 import { type MessageKey, type Translator } from '@/i18n/translate';
 import { MonoId } from '@/components/content/parts';
@@ -23,6 +23,23 @@ export interface AuditEntryLike {
   area?: string;
   target?: { kind: string; id: string } | null;
   setting?: string | null;
+  /** How an agent made the change (#2411): the agent token's app, or Studio and the assistant it names */
+  via?: AuditViaOrigin | null;
+}
+
+/**
+ * "via Claude in Studio" / «عبر Claude في الاستوديو», or "via <app>" for an agent token (#2411).
+ * Nothing for a person's own action or an older row. The names are the app's or the assistant's
+ * own (any script), so they are isolated from the surrounding text.
+ */
+export function AuditVia({ via, locale }: { via: AuditViaOrigin | null | undefined; locale: Locale }) {
+  const label = auditViaLabel(via, locale);
+  if (!label) return null;
+  return (
+    <span className="text-fg-muted" data-testid="audit-via" data-agent-reported={via?.agentReported ? 'true' : undefined}>
+      <bdi>{label}</bdi>
+    </span>
+  );
 }
 
 function Details({ entry, names, t }: { entry: AuditEntryLike; names: AdminNames | null; t: Translator }) {
@@ -121,6 +138,12 @@ export function AuditEntryList({ entries, names, t, locale, showTarget = false, 
           <p className="text-fg-subtle text-xs mt-0.5 flex flex-wrap gap-x-1 items-baseline">
             <span>{t('auditLog.by')}</span>
             <PersonName person={personView(e.actorId, names, t, e.actorEmail ?? null)} testId="audit-actor" />
+            {auditViaLabel(e.via, locale) && (
+              <>
+                <Sep gap="0.25rem" />
+                <AuditVia via={e.via} locale={locale} />
+              </>
+            )}
             <Sep gap="0.25rem" />
             <LocalTime value={e.createdAt} withTime />
           </p>

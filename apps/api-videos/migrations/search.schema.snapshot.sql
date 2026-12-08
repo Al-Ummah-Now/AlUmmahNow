@@ -102,6 +102,7 @@
 --   apps/api-videos/migrations/search/0148_caption_jobs_cost.sql
 --   apps/api-videos/migrations/search/0149_caption_settings.sql
 --   apps/api-videos/migrations/search/0150_tier_requests_decided_by.sql
+--   apps/api-videos/migrations/search/0151_channel_audit_origin.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -133,7 +134,7 @@ CREATE TABLE caption_minute_usage (user_id TEXT NOT NULL, period TEXT NOT NULL, 
 CREATE TABLE caption_settings (path TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE category_suggestions (subject_id TEXT PRIMARY KEY, subject_type TEXT NOT NULL, user_id TEXT, channel_id TEXT, reason TEXT NOT NULL, status TEXT NOT NULL, input_hash TEXT, category TEXT, confidence REAL, options_json TEXT, model TEXT, prompt_version TEXT, threshold REAL, applied INTEGER NOT NULL DEFAULT 0, previous_category TEXT, previous_source TEXT, outcome TEXT NOT NULL DEFAULT 'pending', final_category TEXT, reviewed_by TEXT, reviewed_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE channel_access (channel_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, source_version INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (channel_id, user_id));
-CREATE TABLE channel_audit (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL, target_user_id TEXT, old_role TEXT, new_role TEXT, created_at TEXT NOT NULL);
+CREATE TABLE channel_audit (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL, target_user_id TEXT, old_role TEXT, new_role TEXT, created_at TEXT NOT NULL, origin TEXT);
 CREATE TABLE channel_blocks (channel_id TEXT NOT NULL, user_id TEXT NOT NULL, blocked_by TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (channel_id, user_id)) WITHOUT ROWID;
 CREATE TABLE channel_comment_sigs (target_kind TEXT NOT NULL, target_id TEXT NOT NULL, sig TEXT NOT NULL, PRIMARY KEY (target_kind, target_id)) WITHOUT ROWID;
 CREATE TABLE channel_comments (comment_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, target_kind TEXT NOT NULL CHECK (target_kind IN ('video', 'post')), target_id TEXT NOT NULL, parent_id TEXT, author_user_id TEXT NOT NULL, author_channel_id TEXT, status TEXT NOT NULL CHECK (status IN ('published', 'held', 'removed')), held_by TEXT CHECK (held_by IS NULL OR held_by IN ('moderation', 'channel_block')), removed_by_user_id TEXT, removed_at TEXT, has_link INTEGER NOT NULL DEFAULT 0, has_channel_reply INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;

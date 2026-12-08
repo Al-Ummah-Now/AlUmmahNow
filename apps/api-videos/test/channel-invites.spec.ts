@@ -5,10 +5,11 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHANNEL_INVITE_RATE, MAX_PENDING_CHANNEL_INVITES, MAX_SHARED_CHANNELS, channelRoleOf, normalizeInviteEmail } from '@al-ummah/shared-types';
+import { CHANNEL_INVITE_RATE, MAX_PENDING_CHANNEL_INVITES, MAX_SHARED_CHANNELS, auditViaLabel, channelRoleOf, normalizeInviteEmail } from '@al-ummah/shared-types';
+import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { ChannelAuditList, ChannelInviteAccept, ChannelInviteCancel, ChannelInviteCreate, ChannelInviteDecline, MyChannelInvites } from '../src/endpoints/channel/channelInvites';
 import { ChannelMemberRemove, ChannelMemberUpdate, ChannelMembersList } from '../src/endpoints/channel/channelMembers';
-import { STALE_CLAIM_MS, anonymizeTeamActivity, cancelInvitesOfUser, expireInvites, pruneTeamActivity, resolveStaleClaims, teamSeatLimit } from '../src/lib/channelTeam';
+import { STALE_CLAIM_MS, anonymizeTeamActivity, recordTeamActivity, cancelInvitesOfUser, expireInvites, pruneTeamActivity, resolveStaleClaims, teamSeatLimit } from '../src/lib/channelTeam';
 import { memberMayActAs, roleOnChannel } from '../src/lib/channelAccess';
 import { transformChannelToView } from '../src/lib/transformations';
 import { runOwnershipPass } from '../src/lib/search/ownership';
@@ -444,6 +445,39 @@ describe('change, remove, leave (§4.3, §9, §10)', () => {
 		const page2 = ((await (await as('admin1').request(`/api/channels/team/audit?limit=1&cursor=${encodeURIComponent(page1.nextCursor)}`, {}, env as never)).json()) as any).data;
 		assert.equal(page2.entries[0].action, 'invite_sent');
 		assert.equal(page2.entries[0].targetName, 'Sara');
+	});
+
+	it('activity rows keep how an agent made the change (#2411): agent token app, Studio marker; none for a person or older rows', async () => {
+		const { env, db } = teamEnv();
+		const base = { source: 'direct', device: 'desktop' as const, country: 'EG', referrerHost: 'x.example', entry: '/api/x' };
+		// An agent token's call: the app, with nothing else of the origin kept
+		await runWithErrorTrail({ origin: { ...base, surface: 'api', clientId: 'https://claude.ai/oauth/client', clientName: 'Claude\u202E\n' } }, () => invite(env, 'owner', { handle: 'SaraTalks', role: 'editor' }));
+		// Studio's marked call
+		await runWithErrorTrail({ origin: { ...base, surface: 'windows', clientId: 'aun-studio-desktop', agentName: 'Claude', agentReported: true } }, () =>
+			as('owner').request('/api/channels/team/members/ed', { method: 'PUT', ...json({ role: 'moderator' }) }, env as never));
+		// A person's own call (a web origin with no client) and a call outside any request
+		await runWithErrorTrail({ origin: { ...base, surface: 'web' } }, () => as('owner').request('/api/channels/team/members/ed', { method: 'PUT', ...json({ role: 'editor' }) }, env as never));
+		await recordTeamActivity(env as never, undefined, [{ channelId: 'team', actorId: 'owner', action: 'channel_edited' }]);
+		// A row from before migration 0151, and one whose origin is unreadable
+		db.db.prepare(`INSERT INTO channel_audit (id, channel_id, actor_id, action, created_at) VALUES ('0legacy', 'team', 'owner', 'channel_edited', '2020-01-01T00:00:00.000Z')`).run();
+		db.db.prepare(`INSERT INTO channel_audit (id, channel_id, actor_id, action, created_at, origin) VALUES ('0junk', 'team', 'owner', 'channel_edited', '2020-01-02T00:00:00.000Z', '{oops')`).run();
+
+		const stored = (db.db.prepare("SELECT action, new_role, origin FROM channel_audit WHERE id NOT IN ('0legacy', '0junk') ORDER BY created_at, rowid").all() as any[]);
+		assert.deepEqual(JSON.parse(stored[0].origin), { clientId: 'https://claude.ai/oauth/client', clientName: 'Claude' });
+		assert.deepEqual(JSON.parse(stored[1].origin), { clientId: 'aun-studio-desktop', agentName: 'Claude', agentReported: true });
+		assert.equal(stored[2].origin, null, "a person's own action keeps no origin");
+		assert.equal(stored[3].origin, null, 'outside a request, null');
+
+		const entries = ((await (await as('owner').request('/api/channels/team/audit', {}, env as never)).json()) as any).data.entries as any[];
+		const byRole = (action: string, role?: string) => entries.find((e) => e.action === action && (role === undefined || e.newRole === role));
+		assert.deepEqual(byRole('invite_sent').via, { clientId: 'https://claude.ai/oauth/client', clientName: 'Claude' });
+		assert.deepEqual(byRole('role_changed', 'moderator').via, { clientId: 'aun-studio-desktop', agentName: 'Claude', agentReported: true });
+		assert.equal(auditViaLabel(byRole('role_changed', 'moderator').via, 'en'), 'via Claude in Studio');
+		assert.equal(auditViaLabel(byRole('role_changed', 'moderator').via, 'ar'), 'عبر Claude في الاستوديو');
+		assert.equal(auditViaLabel(byRole('invite_sent').via, 'ar'), 'عبر Claude');
+		assert.equal('via' in byRole('role_changed', 'editor'), false);
+		for (const e of entries.filter((x) => x.action === 'channel_edited')) assert.equal('via' in e, false, e.id);
+		assert.equal(entries.filter((x) => x.action === 'channel_edited').length, 3);
 	});
 });
 

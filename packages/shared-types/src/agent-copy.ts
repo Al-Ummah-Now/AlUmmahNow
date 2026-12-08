@@ -125,3 +125,54 @@ export function auditViaLabel(origin: AuditViaOrigin | null | undefined, lang: A
   const clientName = origin.clientName || origin.clientId;
   return clientName ? agentCopy('audit_via_label', lang, { clientName }) : undefined;
 }
+
+/** At most this many characters of an audit row's client id are kept */
+export const AUDIT_CLIENT_ID_MAX = 200;
+/** At most this many characters of an audit row's client (app) name are kept */
+export const AUDIT_CLIENT_NAME_MAX = 100;
+/** At most this many characters of an audit row's agent name are kept (request-origin AGENT_NAME_MAX) */
+export const AUDIT_AGENT_NAME_MAX = 64;
+
+/** Control characters and line/paragraph separators (become a space) */
+const VIA_CONTROL_CHARS = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
+/** Format characters: bidi overrides and isolates, zero-width characters, BOM (removed) */
+const VIA_FORMAT_CHARS = /\p{Cf}/gu;
+
+function cleanViaText(value: unknown, max: number): string | undefined {
+  if (typeof value !== 'string' || !value) return undefined;
+  const cleaned = value.slice(0, max * 4).replace(VIA_FORMAT_CHARS, '').replace(VIA_CONTROL_CHARS, ' ').replace(/\s+/g, ' ').trim();
+  const text = Array.from(cleaned).slice(0, max).join('').trim();
+  return text || undefined;
+}
+
+/**
+ * The "via" part of a request origin as an audit row keeps it (channel_audit.origin, admin-api
+ * audit `origin`): clientId, clientName, agentName and agentReported only, each cleaned (control,
+ * bidi and zero-width characters removed, whitespace collapsed) and cut to its bound.
+ * `agentReported` is kept only as `true` and only with an agentName. Undefined when nothing is
+ * left (a person's own action, a legacy row, anything that is not an object).
+ */
+export function auditViaOf(origin: unknown): AuditViaOrigin | undefined {
+  if (!origin || typeof origin !== 'object' || Array.isArray(origin)) return undefined;
+  const o = origin as Record<string, unknown>;
+  const clientId = cleanViaText(o.clientId, AUDIT_CLIENT_ID_MAX);
+  const clientName = cleanViaText(o.clientName, AUDIT_CLIENT_NAME_MAX);
+  const agentName = cleanViaText(o.agentName, AUDIT_AGENT_NAME_MAX);
+  const via: AuditViaOrigin = {
+    ...(clientId ? { clientId } : {}),
+    ...(clientName ? { clientName } : {}),
+    ...(agentName ? { agentName } : {}),
+    ...(agentName && o.agentReported === true ? { agentReported: true } : {}),
+  };
+  return Object.keys(via).length ? via : undefined;
+}
+
+/** An audit row's stored origin JSON (or null) as its "via" part; undefined for legacy or unreadable rows. */
+export function auditViaFromJson(json: string | null | undefined): AuditViaOrigin | undefined {
+  if (typeof json !== 'string' || !json) return undefined;
+  try {
+    return auditViaOf(JSON.parse(json));
+  } catch {
+    return undefined;
+  }
+}

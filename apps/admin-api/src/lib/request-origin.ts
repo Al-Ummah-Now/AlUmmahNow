@@ -5,7 +5,7 @@
  * request. Only authenticated staff reach admin-api, so a forged hint can only mislabel one's own
  * actions. No IP, UA text or URL is kept.
  */
-import { requestOriginFor, type RequestOrigin } from '@al-ummah/shared-types';
+import { auditViaOf, requestOriginFor, type RequestOrigin } from '@al-ummah/shared-types';
 import { currentRequestOrigin } from '@al-ummah/shared-types/error-trail';
 import { browserOrigin } from '../endpoints/errors/ErrorsIngest';
 
@@ -24,12 +24,14 @@ export function adminRequestOrigin(request: Request, env: unknown): RequestOrigi
 
 /**
  * The acting request's origin for an audit row's `origin` column (admin-api migration 0041):
- * surface, app, version, device and country only. Null outside a request (crons, queue jobs that
+ * surface, app, version, device and country, and for an agent's call how it was made (#2411):
+ * clientId, clientName, agentName and agentReported, cleaned and bounded (shared-types
+ * auditViaOf), shown as "via …" (auditViaLabel). Null outside a request (crons, queue jobs that
  * carry none).
  */
 export function auditOriginJson(): string | null {
   const o = currentRequestOrigin();
   if (!o) return null;
   const kept = Object.fromEntries(Object.entries({ surface: o.surface, app: o.app, appVersion: o.appVersion, device: o.device, country: o.country }).filter(([, v]) => v));
-  return JSON.stringify(kept);
+  return JSON.stringify({ ...kept, ...auditViaOf(o) });
 }
