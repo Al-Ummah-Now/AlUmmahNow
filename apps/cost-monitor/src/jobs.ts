@@ -18,6 +18,7 @@ import { cloudflareToken, recordCollectorState, storedCredential, type Credentia
 import { parseEnvs } from './manifest';
 import { bunnyDayRow, countResendEmails, fetchAccountUsage, fetchAnalyticsBill, fetchBunnyMonthCharges, fetchContainers, monthBefore, ProductFetchError, resendDayRow, upsertAccountUsage, upsertContainerDays, upsertProductRows } from './products';
 import { logger } from './logger';
+import { loadRatesSetting } from './pricing';
 import { type DayToken, daysToFinalize, movedFrom, fetchAiUsage, fetchPlans, recordPlansDetected, recordSourceDay, refusalOf, tokenForDay, upsertAiUsage } from './accuracy';
 import type { CostSource } from '@al-ummah/shared-types';
 
@@ -120,6 +121,8 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
     if (job.job === 'containers') {
       if (!env.CLOUDFLARE_ACCOUNT_ID) return { status: 'skipped', detail: 'no Cloudflare account configured' };
       const { source } = await cloudflareToken(env);
+      // The admin-managed rates (Costs → Settings → Rates), read once for the run; built-in when unset
+      const rates = await loadRatesSetting(env.COSTS_DB);
       const t = await tokenForDay(env, day);
       if (!t.token) {
         await recordSourceDay(env.COSTS_DB, { source: 'containers', accountId: t.accountId, day, state: 'no_access', credential: t.credential, reason: 'no_token' }, now);
@@ -127,7 +130,7 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
       }
       let rows;
       try {
-        rows = await fetchContainers(t.token, t.accountId, day, parseEnvs(env.COLLECT_ENVS), fetchImpl);
+        rows = await fetchContainers(t.token, t.accountId, day, parseEnvs(env.COLLECT_ENVS), fetchImpl, rates);
       } catch (error) {
         const refused = refusalOf(error, 'containers');
         if (refused) await recordSourceDay(env.COSTS_DB, { source: 'containers', accountId: t.accountId, day, state: 'no_access', credential: t.credential, ...refused }, now);
@@ -147,7 +150,7 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
       for (const earlier of day === dayOf(now) ? [] : await containerDaysToBackfill(env.COSTS_DB, day)) {
         const et = await tokenForDay(env, earlier);
         if (!et.token) continue;
-        const more = await fetchContainers(et.token, et.accountId, earlier, parseEnvs(env.COLLECT_ENVS), fetchImpl);
+        const more = await fetchContainers(et.token, et.accountId, earlier, parseEnvs(env.COLLECT_ENVS), fetchImpl, rates);
         await upsertContainerDays(env.COSTS_DB, more.apps, now);
         await upsertProductRows(env.COSTS_DB, more.rows, now);
         await recordSourceDay(env.COSTS_DB, { source: 'containers', accountId: et.accountId, day: earlier, state: 'final', credential: et.credential }, now);
@@ -155,7 +158,7 @@ export async function runProductJob(job: CostJob, env: JobsEnv, fetchImpl: typeo
       }
       // The month's closed days not read as final yet (the old account's before the move, once its token is set)
       if (day !== dayOf(now)) backfilled += await finalizeEarlier(env, 'containers', day, now, async (et, earlier) => {
-        const more = await fetchContainers(et.token, et.accountId, earlier, parseEnvs(env.COLLECT_ENVS), fetchImpl);
+        const more = await fetchContainers(et.token, et.accountId, earlier, parseEnvs(env.COLLECT_ENVS), fetchImpl, rates);
         await upsertContainerDays(env.COSTS_DB, more.apps, now);
         await upsertProductRows(env.COSTS_DB, more.rows, now);
       });

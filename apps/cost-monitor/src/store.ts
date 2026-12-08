@@ -3,7 +3,8 @@
  * the daily rollup with estimated cost, run records and 13-month retention.
  */
 import { METRICS, type OpsRow } from './normalize';
-import { dayCost } from './pricing';
+import { resolveCostRates, type CostRatesSetting } from '@al-ummah/shared-types';
+import { dayCost, loadRatesSetting } from './pricing';
 import type { ResourceKind } from './manifest';
 
 /** ops_hourly and ops_daily are kept for 13 months (docs/admin/LIVE_OPS.md §A.2). */
@@ -54,8 +55,13 @@ interface DailyAgg {
   image_transforms: number | null;
 }
 
-/** Recomputes one UTC day of ops_daily from ops_hourly (idempotent). Returns the rows written. */
-export async function rollupDay(db: D1Database, day: string, now: Date): Promise<number> {
+/**
+ * Recomputes one UTC day of ops_daily from ops_hourly (idempotent), priced at that day's rates
+ * (`rates`: the cost_settings 'rates' setting the run loaded once; read here when not given).
+ * Returns the rows written.
+ */
+export async function rollupDay(db: D1Database, day: string, now: Date, rates?: CostRatesSetting | null): Promise<number> {
+  const dayRates = resolveCostRates(day, rates === undefined ? await loadRatesSetting(db) : rates);
   const { results } = await db
     .prepare(
       `SELECT resource_id, kind, env, name,
@@ -74,7 +80,7 @@ export async function rollupDay(db: D1Database, day: string, now: Date): Promise
   const stamp = now.toISOString();
   const statements = (results ?? []).map((a) => {
     const cpuP50 = a.cpu_weighted === null ? null : Math.round(a.cpu_weighted);
-    const cost = dayCost(a.kind, { requests: a.requests, cpu_p50: cpuP50, reads: a.reads, writes: a.writes, stored_bytes: a.stored_bytes, gb_seconds: a.gb_seconds, cpu_ms: a.cpu_ms, log_events: a.log_events, logpush_requests: a.logpush_requests, rows_read: a.rows_read, rows_written: a.rows_written, deletes: a.deletes, sql_stored_bytes: a.sql_stored_bytes, image_transforms: a.image_transforms });
+    const cost = dayCost(a.kind, { requests: a.requests, cpu_p50: cpuP50, reads: a.reads, writes: a.writes, stored_bytes: a.stored_bytes, gb_seconds: a.gb_seconds, cpu_ms: a.cpu_ms, log_events: a.log_events, logpush_requests: a.logpush_requests, rows_read: a.rows_read, rows_written: a.rows_written, deletes: a.deletes, sql_stored_bytes: a.sql_stored_bytes, image_transforms: a.image_transforms }, dayRates);
     return db
       .prepare(
         `INSERT INTO ops_daily (day, resource_id, kind, env, name, requests, errors, cpu_p50, cpu_p99, latency_p50, latency_p99,

@@ -19,6 +19,8 @@
  *   POST   /fixed                    { name, amountUsd, period: monthly|yearly, startDate, endDate?, note? } (ops:manage)
  *   PUT    /fixed/:id                same body (ops:manage)
  *   DELETE /fixed/:id                (ops:manage)
+ *   GET    /rates                    the vendor and Cloudflare rates: setting, effective today, built-in (ops:read or media:manage)
+ *   PUT    /rates                    { overrides, scheduled } the admin-managed rates, mirrored to global_settings (ops:manage)
  */
 import { Hono, type Context } from 'hono';
 import { isCostProvider, parseFixedCostInput, validateCostCredential } from '@al-ummah/shared-types';
@@ -36,6 +38,8 @@ import {
   removeCredential,
   retestCredential,
   checkCollectorAgain,
+  costRates,
+  saveCostRates,
   saveCredential,
   saveD1Limits,
   savePlans,
@@ -71,8 +75,20 @@ app.get('/budget', async (c) => {
   return c.json({ success: true, result: { budgetUsd } });
 });
 
+/**
+ * The rates every estimate uses (Costs → Settings → Rates), also for the Delivery page's projection
+ * (media managers), like /budget. Built-in rates when COSTS_DB is missing or nothing is set.
+ */
+app.get('/rates', async (c) => {
+  c.header('Cache-Control', 'private, no-store');
+  if (!hasPermission(roles(c), 'ops:read') && !hasPermission(roles(c), 'media:manage')) {
+    return apiError(c, 403, 'forbidden');
+  }
+  return c.json({ success: true, result: await costRates(c.env as never) });
+});
+
 app.use('*', async (c, next) => {
-  if (c.req.method === 'GET' && c.req.path.endsWith('/costs/budget')) return next();
+  if (c.req.method === 'GET' && (c.req.path.endsWith('/costs/budget') || c.req.path.endsWith('/costs/rates'))) return next();
   c.header('Cache-Control', 'private, no-store');
   if (!hasPermission(roles(c), 'ops:read')) {
     logger.warn('[Costs] Permission denied', { userId: c.get('auth')?.userId, path: c.req.path });
@@ -160,6 +176,13 @@ app.put('/settings', async (c) => {
 app.put('/plans', async (c) => {
   if (!canManage(c)) return forbidden(c);
   const out = await savePlans(c.env as never, await c.req.json().catch(() => null), actorOf(c.get('auth')));
+  if (typeof out === 'string') return bad(c, out);
+  return c.json({ success: true, result: out });
+});
+
+app.put('/rates', async (c) => {
+  if (!canManage(c)) return forbidden(c);
+  const out = await saveCostRates(c.env as never, await c.req.json().catch(() => null), actorOf(c.get('auth')));
   if (typeof out === 'string') return bad(c, out);
   return c.json({ success: true, result: out });
 });

@@ -11,6 +11,7 @@ import { normalize } from './normalize';
 import { finishRun, prune, rollupDay, startRun, upsertAccountStorage, upsertHourly } from './store';
 import { CAPACITY_METRICS, alertTitle, evaluateThresholds, formatValue, type ThresholdChange } from './thresholds';
 import { logger } from './logger';
+import { loadRatesSetting } from './pricing';
 import { cloudflareToken, type CredentialEnv } from './credentials';
 import type { JobsEnv } from './jobs';
 
@@ -140,9 +141,11 @@ export async function runHourly(env: CollectorEnv, ctx: ExecutionContextLike | u
       detail.accountD1Error = e instanceof Error ? e.message.slice(0, 200) : String(e).slice(0, 200);
     }
     const today = end.toISOString().slice(0, 10);
-    await rollupDay(env.COSTS_DB, today, now);
+    // The admin-managed rates (Costs → Settings → Rates), read once for the run
+    const rates = await loadRatesSetting(env.COSTS_DB);
+    await rollupDay(env.COSTS_DB, today, now, rates);
     const firstHour = start.toISOString().slice(0, 10);
-    if (firstHour !== today) await rollupDay(env.COSTS_DB, firstHour, now);
+    if (firstHour !== today) await rollupDay(env.COSTS_DB, firstHour, now, rates);
 
     const changes = await evaluateThresholds(env.COSTS_DB, end, now);
     outcome.changes = changes.length;
@@ -176,7 +179,7 @@ export async function runDaily(env: CollectorEnv, now = new Date(), fetchImpl: t
       discovered = scope.discovered;
     }
     const yesterday = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
-    rolled = await rollupDay(env.COSTS_DB, yesterday, now);
+    rolled = await rollupDay(env.COSTS_DB, yesterday, now, await loadRatesSetting(env.COSTS_DB));
     pruned = await prune(env.COSTS_DB, now);
   } catch (error) {
     status = 'failed';

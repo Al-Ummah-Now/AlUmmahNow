@@ -13,18 +13,24 @@
  * Every function takes fetchImpl so the tests run on recorded fixtures. Keys stay in memory; only
  * counts and HTTP statuses are logged or stored.
  */
-import { cloudflareBillingPeriod, CF_METERS, cfMeterOfBillingName, containerEgressGroup, RESEND_PLANS, toMeterUnit, type CfAccountBill, type CfMeterKey, type ContainerEgressGroup, type CostEnv, type ResendPlan } from '@al-ummah/shared-types';
+import { cloudflareBillingPeriod, resolveCostRates, type CostRateKey, type CostRatesSetting, cfMeterOfBillingName, containerEgressGroup, RESEND_PLANS, toMeterUnit, type CfAccountBill, type CfMeterKey, type ContainerEgressGroup, type CostEnv, type ResendPlan } from '@al-ummah/shared-types';
 import { CF_API } from './discover';
 import { GRAPHQL_URL } from './graphql';
 import { envOfName, isAlUmmahName } from './manifest';
 
-/** Containers list prices (Workers Paid, 2026-12), USD per unit; the same as packages/shared-types CF_METERS. */
-export const CONTAINER_PRICES = {
-  gibSecond: CF_METERS.containers_memory_gib_s.price,
-  vcpuSecond: CF_METERS.containers_vcpu_s.price,
-  gbSecond: CF_METERS.containers_disk_gb_s.price,
-  egressGb: { na_eu: CF_METERS.containers_egress_na_eu_gb.price, oc_kr_tw: CF_METERS.containers_egress_oc_kr_tw_gb.price, other: CF_METERS.containers_egress_other_gb.price },
-} as const;
+/** Containers prices of a rate map (the admin-managed rates of the day; cost-rates.ts), USD per unit. */
+export function containerPricesOf(r: Record<CostRateKey, number>) {
+  return {
+    gibSecond: r.containers_memory_gib_s,
+    vcpuSecond: r.containers_vcpu_s,
+    gbSecond: r.containers_disk_gb_s,
+    egressGb: { na_eu: r.containers_egress_na_eu_gb, oc_kr_tw: r.containers_egress_oc_kr_tw_gb, other: r.containers_egress_other_gb },
+  };
+}
+export type ContainerPrices = ReturnType<typeof containerPricesOf>;
+
+/** The built-in Containers list prices of today (before any admin change). */
+export const CONTAINER_PRICES: ContainerPrices = containerPricesOf(resolveCostRates(new Date().toISOString()));
 
 export interface ProductRow {
   day: string;
@@ -94,20 +100,21 @@ export interface ContainerAppDay {
 
 const GIB = 1024 ** 3;
 
-/** The list price of a container usage (no allowance: admin-api applies those to the month). */
-export function containerCost(u: Pick<ContainerAppDay, 'vcpuS' | 'memoryGibS' | 'diskGbS' | 'egressGb'>): number {
+/** The list price of a container usage (no allowance: admin-api applies those to the month), at `prices` (default: built-in). */
+export function containerCost(u: Pick<ContainerAppDay, 'vcpuS' | 'memoryGibS' | 'diskGbS' | 'egressGb'>, prices: ContainerPrices = CONTAINER_PRICES): number {
   return round6(
-    u.vcpuS * CONTAINER_PRICES.vcpuSecond +
-      u.memoryGibS * CONTAINER_PRICES.gibSecond +
-      u.diskGbS * CONTAINER_PRICES.gbSecond +
-      u.egressGb.na_eu * CONTAINER_PRICES.egressGb.na_eu +
-      u.egressGb.oc_kr_tw * CONTAINER_PRICES.egressGb.oc_kr_tw +
-      u.egressGb.other * CONTAINER_PRICES.egressGb.other,
+    u.vcpuS * prices.vcpuSecond +
+      u.memoryGibS * prices.gibSecond +
+      u.diskGbS * prices.gbSecond +
+      u.egressGb.na_eu * prices.egressGb.na_eu +
+      u.egressGb.oc_kr_tw * prices.egressGb.oc_kr_tw +
+      u.egressGb.other * prices.egressGb.other,
   );
 }
 
-/** One day of container usage per application; rows of applications that are not ours are dropped. */
-export function containerAppDays(day: string, rows: ContainerUsage[], apps: Map<string, string>): ContainerAppDay[] {
+/** One day of container usage per application, at that day's rates; rows of applications that are not ours are dropped. */
+export function containerAppDays(day: string, rows: ContainerUsage[], apps: Map<string, string>, rates?: CostRatesSetting | null): ContainerAppDay[] {
+  const prices = containerPricesOf(resolveCostRates(day, rates));
   const byApp = new Map<string, ContainerAppDay>();
   for (const r of rows) {
     const name = apps.get(String(r.dimensions.applicationId));
@@ -126,18 +133,22 @@ export function containerAppDays(day: string, rows: ContainerUsage[], apps: Map<
     memoryGibS: round6(a.memoryGibS),
     diskGbS: round6(a.diskGbS),
     egressGb: { na_eu: round6(a.egressGb.na_eu), oc_kr_tw: round6(a.egressGb.oc_kr_tw), other: round6(a.egressGb.other) },
-    cost: containerCost(a),
+    cost: containerCost(a, prices),
   }));
 }
 
-/** The env totals (cost_product_daily, list price; quantity is vCPU-seconds) from the per-app days. */
-export function priceContainers(day: string, appDays: ContainerAppDay[]): ProductRow[] {
+/**
+ * The env totals (cost_product_daily, list price; quantity is vCPU-seconds) from the per-app days,
+ * each app's usage priced at the day's rates (`rates`: cost_settings 'rates'; built-in when absent).
+ */
+export function priceContainers(day: string, appDays: ContainerAppDay[], rates?: CostRatesSetting | null): ProductRow[] {
+  const prices = containerPricesOf(resolveCostRates(day, rates));
   const byEnv = new Map<CostEnv, { vcpu: number; cost: number }>();
   for (const a of appDays) {
     if (a.day !== day) continue;
     const e = byEnv.get(a.env) ?? { vcpu: 0, cost: 0 };
     e.vcpu += a.vcpuS;
-    e.cost += a.cost;
+    e.cost += containerCost(a, prices);
     byEnv.set(a.env, e);
   }
   return [...byEnv].map(([env, e]) => ({ day, env, product: 'containers', quantity: round6(e.vcpu), unit: 'vCPU-s', cost: round6(e.cost), source: 'cloudflare-graphql' }));
@@ -153,7 +164,7 @@ export interface ContainersResult {
  * Account Analytics Read: a refused listing is a ProductFetchError with its status (403), so the
  * job flags the missing permission instead of showing $0 for the biggest line of the bill.
  */
-export async function fetchContainers(token: string, accountId: string, day: string, envs: readonly string[], fetchImpl: typeof fetch): Promise<ContainersResult> {
+export async function fetchContainers(token: string, accountId: string, day: string, envs: readonly string[], fetchImpl: typeof fetch, rates?: CostRatesSetting | null): Promise<ContainersResult> {
   const auth = { Authorization: `Bearer ${token}` };
   const list = await fetchImpl(`${CF_API}/accounts/${accountId}/containers/applications`, { headers: auth });
   if (list.status === 404) throw new ProductFetchError('Containers list answered HTTP 404 (no Containers on the account, or the listing moved)', false, 404);
@@ -175,8 +186,8 @@ export async function fetchContainers(token: string, accountId: string, day: str
   if (!res.ok) throw httpError('Cloudflare GraphQL', res.status);
   const body = (await res.json().catch(() => ({}))) as { data?: { viewer?: { accounts?: { c?: ContainerUsage[] }[] } } | null; errors?: { message?: string }[] | null };
   if (!body.data && body.errors?.length) throw new ProductFetchError(`Cloudflare GraphQL: ${String(body.errors[0]?.message ?? 'error').slice(0, 160)}`, false);
-  const appDays = containerAppDays(day, body.data?.viewer?.accounts?.[0]?.c ?? [], apps);
-  return { apps: appDays, rows: priceContainers(day, appDays) };
+  const appDays = containerAppDays(day, body.data?.viewer?.accounts?.[0]?.c ?? [], apps, rates);
+  return { apps: appDays, rows: priceContainers(day, appDays, rates) };
 }
 
 export async function upsertContainerDays(db: D1Database, days: ContainerAppDay[], now: Date): Promise<number> {

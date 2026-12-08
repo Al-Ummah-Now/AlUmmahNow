@@ -125,19 +125,24 @@ export interface BillOptions {
   daysInMonth?: number;
   /** Per-day usage of perDay meters: the billable part is each day's usage past that day's allowance. */
   daily?: Partial<Record<CfMeterKey, number[]>>;
+  /**
+   * The meters with their prices as they stand on the billed day (cost-rates.ts effectiveCfMeters:
+   * the admin-managed rates). Default CF_METERS, the built-in list prices.
+   */
+  meters?: Record<CfMeterKey, CfMeter>;
 }
 
 /** The month's allowance of a meter (a per-day allowance times the month's days). */
-export function includedInMonth(key: CfMeterKey, daysInMonth = 30): number {
-  const m: CfMeter = CF_METERS[key];
+export function includedInMonth(key: CfMeterKey, daysInMonth = 30, meters?: Record<CfMeterKey, CfMeter>): number {
+  const m: CfMeter = meters?.[key] ?? CF_METERS[key];
   return m.perDay ? m.included * daysInMonth : m.included;
 }
 
 /** One meter's invoice line for a month of usage. */
 export function billLine(key: CfMeterKey, used: number, opts: BillOptions = {}): CfBillLine {
-  const m: CfMeter = CF_METERS[key];
+  const m: CfMeter = opts.meters?.[key] ?? CF_METERS[key];
   const u = Number.isFinite(used) && used > 0 ? used : 0;
-  const included = includedInMonth(key, opts.daysInMonth);
+  const included = includedInMonth(key, opts.daysInMonth, opts.meters);
   const days = m.perDay ? opts.daily?.[key] : undefined;
   const billable = days ? days.reduce((sum, d) => sum + Math.max(0, (Number.isFinite(d) ? d : 0) - m.included), 0) : Math.max(0, u - included);
   // Whole units, with a hair of slack so 60.000000001M (float noise) is not billed as 61

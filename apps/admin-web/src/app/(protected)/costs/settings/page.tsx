@@ -1,5 +1,6 @@
 import { CostThresholds, MyCostAlerts } from '../CostAlertForms';
 import { CostConnections } from '../CostConnections';
+import { CostRatesForm } from '../CostRatesForm';
 import { CostsLoadError, loadCosts } from '../frame';
 import { RelatedSettings } from '@/components/settings';
 
@@ -7,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Costs › Alerts and connections: the admin's own alert emails and, for super admins (ops:manage), the alert
- * settings (budget, thresholds) and the collector's connections.
+ * settings (budget, thresholds), the vendor and Cloudflare rates every estimate uses, and the collector's connections.
  */
 export default async function CostsSettingsPage() {
   const ctx = await loadCosts();
@@ -30,6 +31,11 @@ export default async function CostsSettingsPage() {
               </div>
             )}
           </div>
+          {d.canManage && d.rates && (
+            <div className="min-w-0">
+              <CostRatesForm view={d.rates} />
+            </div>
+          )}
           {d.canManage && (
             <div className="min-w-0">
               <CostConnections connections={d.connections} releaseInUse={d.collector.tokenSource === 'release'} />

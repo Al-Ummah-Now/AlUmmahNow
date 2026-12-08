@@ -1,46 +1,73 @@
 /**
- * List prices (Workers Paid, 2026-12), USD; packages/shared-types cost-billing.ts holds the same
- * prices with the account's allowances for the billed estimate. Estimates only: the account-level
- * included allowances are not subtracted per resource (the account is shared
- * with other projects; cost spec §3.4 covers "our share"), so these numbers
- * are an upper bound and are labelled "estimated" in the admin.
+ * List prices, USD, from the admin-managed rates (packages/shared-types cost-rates.ts: the built-in
+ * baseline and schedule, then Costs → Settings → Rates in cost_settings 'rates'), never written here.
+ * Estimates only: the account-level included allowances are not subtracted per resource (the
+ * account is shared with other projects; cost spec §3.4 covers "our share"), so these numbers are
+ * an upper bound and are labelled "estimated" in the admin. admin-api applies the allowances.
  */
+import { COST_RATES_SETTING_KEY, parseCostRatesSetting, resolveCostRates, type CostRateKey, type CostRatesSetting } from '@al-ummah/shared-types';
 import type { ResourceKind } from './manifest';
+import { logger } from './logger';
 
-export const PRICES = {
-  workerRequestPerMillion: 0.3,
-  workerCpuMsPerMillion: 0.02,
-  d1RowsReadPerMillion: 0.001,
-  d1RowsWrittenPerMillion: 1,
-  d1GbMonth: 0.75,
-  r2GbMonth: 0.015,
-  r2ClassAPerMillion: 4.5,
-  r2ClassBPerMillion: 0.36,
-  /** A delivered message is a write, a read and a delete: three billable operations. */
-  queueOperationsPerMillion: 0.4,
-  kvReadsPerMillion: 0.5,
-  /** Writes, deletes and lists are all billed at this price. */
-  kvWritesPerMillion: 5,
-  kvGbMonth: 0.5,
-  doRequestsPerMillion: 0.15,
-  doGbSecondsPerMillion: 12.5,
-  doStorageReadUnitsPerMillion: 0.2,
-  doStorageWriteUnitsPerMillion: 1,
-  doStorageDeletesPerMillion: 1,
-  doRowsReadPerMillion: 0.001,
-  doRowsWrittenPerMillion: 1,
-  doStorageGbMonth: 0.2,
-  doSqlStorageGbMonth: 0.2,
-  /** Images binding transformations (unique, billable). */
-  imageTransformsPerThousand: 0.5,
-  /** Workers Logs events (an invocation log plus each console line). */
-  logEventsPerMillion: 0.6,
-  /** Requests of Workers with Logpush on (Workers Trace Events Logpush). */
-  logpushRequestsPerMillion: 0.05,
-} as const;
+export type CostRates = Record<CostRateKey, number>;
 
-/** Workers Paid: the monthly subscription every account pays, whatever the usage. */
-export const PLAN_BASE_USD = 5;
+/** The per-resource price list from one rate map (each Cloudflare rate is per its meter's unit). */
+export function pricesFromRates(r: CostRates) {
+  return {
+    workerRequestPerMillion: r.workers_requests,
+    workerCpuMsPerMillion: r.workers_cpu_ms,
+    d1RowsReadPerMillion: r.d1_rows_read,
+    d1RowsWrittenPerMillion: r.d1_rows_written,
+    d1GbMonth: r.d1_storage_gb,
+    r2GbMonth: r.r2_storage_gb,
+    r2ClassAPerMillion: r.r2_class_a,
+    r2ClassBPerMillion: r.r2_class_b,
+    /** A delivered message is a write, a read and a delete: three billable operations. */
+    queueOperationsPerMillion: r.queues_operations,
+    kvReadsPerMillion: r.kv_reads,
+    /** Writes, deletes and lists are all billed at this price. */
+    kvWritesPerMillion: r.kv_writes,
+    kvGbMonth: r.kv_storage_gb,
+    doRequestsPerMillion: r.do_requests,
+    doGbSecondsPerMillion: r.do_gb_seconds,
+    doStorageReadUnitsPerMillion: r.do_storage_reads,
+    doStorageWriteUnitsPerMillion: r.do_storage_writes,
+    doStorageDeletesPerMillion: r.do_storage_deletes,
+    doRowsReadPerMillion: r.do_rows_read,
+    doRowsWrittenPerMillion: r.do_rows_written,
+    doStorageGbMonth: r.do_storage_gb,
+    doSqlStorageGbMonth: r.do_sql_storage_gb,
+    /** Images binding transformations (unique, billable), per thousand. */
+    imageTransformsPerThousand: r.images_transformations,
+    /** Workers Logs events (an invocation log plus each console line). */
+    logEventsPerMillion: r.logs_events,
+    /** Requests of Workers with Logpush on (Workers Trace Events Logpush). */
+    logpushRequestsPerMillion: r.logpush_requests,
+  };
+}
+export type Prices = ReturnType<typeof pricesFromRates>;
+
+/** The built-in prices of today, before any admin change (tests and callers without the setting). */
+export const PRICES: Prices = pricesFromRates(resolveCostRates(new Date().toISOString()));
+const DEFAULT_PRICES = PRICES;
+
+/** Workers Paid: the monthly subscription every account pays, whatever the usage (built-in default). */
+export const PLAN_BASE_USD = resolveCostRates(new Date().toISOString()).workers_paid_base_usd;
+
+/**
+ * cost_settings 'rates' (Costs → Settings → Rates), read once per collection run. Unset, unreadable
+ * or not migrated is the built-in defaults: a cost estimate never fails on it.
+ */
+export async function loadRatesSetting(db: D1Database | undefined): Promise<CostRatesSetting | null> {
+  if (!db) return null;
+  try {
+    const row = await db.prepare('SELECT value FROM cost_settings WHERE key = ?').bind(COST_RATES_SETTING_KEY).first<{ value: string }>();
+    return row?.value ? parseCostRatesSetting(row.value) : null;
+  } catch (error) {
+    logger.debug('[ops] Cost rates not read; built-in rates', { error: error instanceof Error ? error.message : String(error) });
+    return null;
+  }
+}
 
 const GB = 1024 ** 3;
 const DAYS_PER_MONTH = 30;
@@ -66,7 +93,8 @@ export interface DayUsage {
 }
 
 /** Estimated cost of one resource for one day. */
-export function dayCost(kind: ResourceKind, u: DayUsage): number {
+export function dayCost(kind: ResourceKind, u: DayUsage, rates?: CostRates): number {
+  const PRICES = rates ? pricesFromRates(rates) : DEFAULT_PRICES;
   const n = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
   let usd = 0;
   switch (kind) {

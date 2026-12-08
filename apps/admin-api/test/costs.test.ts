@@ -1020,3 +1020,94 @@ describe('the old account\'s token (cloudflare_old)', () => {
     assert.deepEqual([...new Set(hosts)], ['api.cloudflare.com']);
   });
 });
+
+describe('vendor and Cloudflare rates (Costs → Settings → Rates)', () => {
+  const NOW = new Date('2026-11-30T21:40:00Z');
+  const body = async <T>(res: Response) => ((await res.json()) as { result: T }).result;
+
+  it('admins (ops:read, media:manage) read the rates; only super admins change them; moderators get nothing', async () => {
+    assert.equal((await setup(['Moderator']).req('/api/costs/rates')).status, 403);
+    const admin = setup(['Admin']);
+    const res = await admin.req('/api/costs/rates');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('Cache-Control'), 'private, no-store');
+    const view = await body<{ effective: Record<string, number>; defaults: Record<string, number>; defaultScheduled: { effectiveDate: string; rates: Record<string, number> }[]; setting: { overrides: object } }>(res);
+    assert.equal(view.effective.workers_requests, 0.3);
+    assert.equal(view.defaults.workers_paid_base_usd, 5);
+    assert.deepEqual(view.defaultScheduled, [{ effectiveDate: '2027-03-15', rates: { r2_storage_gb: 0.0185 }, note: 'Cloudflare R2 Standard storage list price update' }]);
+    assert.deepEqual(view.setting.overrides, {});
+    assert.equal((await admin.req('/api/costs/rates', send('PUT', { overrides: { workers_requests: 1 } }))).status, 403);
+  });
+
+  it('a super admin\'s change is validated, stored, audited and mirrored to global_settings for api-videos', async () => {
+    const owner = setup(['Super Admin']);
+    const puts: { key: string; value: string }[] = [];
+    (owner.env as Record<string, unknown>).global_settings = { put: async (key: string, value: string) => void puts.push({ key, value }) };
+    const bad = await owner.req('/api/costs/rates', send('PUT', { overrides: { r2_storage_gb: -1 } }));
+    assert.equal(bad.status, 400);
+    assert.equal(((await bad.json()) as { code: string }).code, 'bad_request');
+    assert.equal((await owner.req('/api/costs/rates', send('PUT', { overrides: { nope: 1 } }))).status, 400);
+    assert.equal((await owner.req('/api/costs/rates', send('PUT', { scheduled: [{ effectiveDate: '2027-02-30', rates: { kv_reads: 1 } }] }))).status, 400);
+    assert.equal(puts.length, 0);
+
+    const input = { overrides: { workers_requests: 0.6 }, scheduled: [{ effectiveDate: '2027-01-01', rates: { r2_class_a: 5 }, note: 'Cloudflare notice' }] };
+    const res = await owner.req('/api/costs/rates', send('PUT', input));
+    assert.equal(res.status, 200);
+    const view = await body<{ effective: Record<string, number>; setting: { overrides: object; updatedBy: string; updatedByName: string } }>(res);
+    assert.equal(view.effective.workers_requests, 0.6);
+    assert.equal(view.setting.updatedBy, 'admin-1');
+    assert.equal(view.setting.updatedByName, 'Owner');
+    const stored = await owner.env.COSTS_DB.prepare("SELECT value, updated_by FROM cost_settings WHERE key = 'rates'").first<{ value: string; updated_by: string }>();
+    assert.deepEqual(JSON.parse(stored!.value).overrides, { workers_requests: 0.6 });
+    assert.equal(stored!.updated_by, 'admin-1');
+    const log = await owner.env.REPORTS_DB.prepare("SELECT key, old_value, new_value, actor_id FROM site_settings_log WHERE key = 'costs:rates'").all<{ key: string; old_value: string | null; new_value: string; actor_id: string }>();
+    assert.equal(log.results?.length, 1);
+    assert.equal(log.results![0]!.old_value, null);
+    assert.deepEqual(JSON.parse(log.results![0]!.new_value).scheduled, input.scheduled);
+    assert.equal(puts.length, 1);
+    assert.equal(puts[0]!.key, 'ops/cost-rates.json');
+    assert.deepEqual(JSON.parse(puts[0]!.value).overrides, { workers_requests: 0.6 });
+    // GET reads the saved setting back
+    assert.equal((await body<{ effective: Record<string, number> }>(await owner.req('/api/costs/rates'))).effective.workers_requests, 0.6);
+  });
+
+  it('a failed mirror never fails the save', async () => {
+    const owner = setup(['Super Admin']);
+    (owner.env as Record<string, unknown>).global_settings = { put: async () => { throw new Error('R2 down'); } };
+    assert.equal((await owner.req('/api/costs/rates', send('PUT', { overrides: { kv_reads: 1 } }))).status, 200);
+  });
+
+  it('a rate change re-prices the billed estimate at once', async () => {
+    const db = costsD1();
+    await db.prepare("INSERT INTO ops_daily (day, resource_id, kind, env, name, requests, cost_usd, updated_at) VALUES ('2026-11-29', 'worker:al-ummah-now-production', 'worker', 'production', 'al-ummah-now-production', 30000000, 9, 'x')").run();
+    const before = await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1() } as never, NOW);
+    const line = (d: typeof before) => d.cloudflare.lines.find((l) => l.key === 'workers_requests')!;
+    // 30M requests, 10M included: 20 × $0.30
+    assert.equal(line(before).cost, 6);
+    assert.equal(before.rates.effective.workers_requests, 0.3);
+    await db.prepare("INSERT INTO cost_settings (key, value, updated_by, updated_at) VALUES ('rates', ?, 'admin-1', 'x')").bind(JSON.stringify({ overrides: { workers_requests: 0.5, workers_paid_base_usd: 7 }, scheduled: [] })).run();
+    const after = await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1() } as never, NOW);
+    assert.equal(line(after).cost, 10);
+    assert.ok(Math.abs(line(after).listCost - 15) < 0.01, 'the list price follows too');
+    assert.equal(after.cloudflare.billedMtd - before.cloudflare.billedMtd, 4);
+    assert.equal(after.rates.effective.workers_requests, 0.5);
+    assert.equal(after.rates.setting.overrides.workers_requests, 0.5);
+  });
+
+  it('the dashboard lists AI spend per feature, Short suggestions included; [] without records', async () => {
+    const reports = sqliteD1();
+    assert.deepEqual((await costsDashboard({ COSTS_DB: costsD1(), REPORTS_DB: reports } as never, NOW)).aiByFeature, []);
+    await reports
+      .prepare(
+        "INSERT INTO ai_usage_daily (day, model, feature, calls, neurons, usd) VALUES ('2026-11-29', '@cf/meta/llama', 'shorts_suggest', 4, 20000, 0.22), ('2026-11-30', '@cf/meta/llama', 'shorts_suggest', 2, 10000, 0.11), ('2026-11-30', '@cf/openai/whisper', 'captions', 1, 3000, 0.033), ('2026-10-31', '@cf/meta/llama', 'shorts_suggest', 9, 90000, 0.99)",
+      )
+      .run();
+    const d = await costsDashboard({ COSTS_DB: costsD1(), REPORTS_DB: reports } as never, NOW);
+    assert.deepEqual(d.aiByFeature, [
+      { feature: 'shorts_suggest', todayUsd: 0.11, mtdUsd: 0.33, todayNeurons: 10000, mtdNeurons: 30000, mtdCalls: 6 },
+      { feature: 'captions', todayUsd: 0.033, mtdUsd: 0.033, todayNeurons: 3000, mtdNeurons: 3000, mtdCalls: 1 },
+    ]);
+    // No REPORTS_DB at all: none, never an error
+    assert.deepEqual((await costsDashboard({ COSTS_DB: costsD1() } as never, NOW)).aiByFeature, []);
+  });
+});

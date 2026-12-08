@@ -10,7 +10,7 @@
  * invoice also carries the other projects' usage (Browser Run hours, for one, are not ours) and
  * runs on Cloudflare's billing cycle, not the calendar month used here.
  */
-import { billLine, billMonth, toMeterUnit, type CfAccountBill, COST_ALERT_DEFAULTS, CF_METERS, CF_PRODUCT_METERS, CONTAINER_METERS, LOG_EVENTS_PER_REQUEST, type BillOptions, type CfBill, type CfMeterKey } from '@al-ummah/shared-types';
+import { billLine, billMonth, toMeterUnit, type CfAccountBill, COST_ALERT_DEFAULTS, CF_METERS, CF_PRODUCT_METERS, CONTAINER_METERS, LOG_EVENTS_PER_REQUEST, type BillOptions, type CfBill, type CfMeter, type CfMeterKey } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import { steadyMean } from './steady';
 import type { D1Database } from './types';
@@ -243,7 +243,7 @@ export interface CloudflareBilled {
  * `include` picks the meters: the Cloudflare part leaves out containers and Workers AI, which are
  * the idle month's containers and ai parts (billed the same way), so nothing is counted twice.
  */
-export function idleBilledCloudflare(days: Map<string, MeterUsage>, now: Date, include: (key: CfMeterKey) => boolean = () => true): number {
+export function idleBilledCloudflare(days: Map<string, MeterUsage>, now: Date, include: (key: CfMeterKey) => boolean = () => true, meters?: Record<CfMeterKey, CfMeter>): number {
   const today = now.toISOString().slice(0, 10);
   const full = [...days.keys()].filter((d) => d < today).sort().slice(-7);
   if (!full.length) return 0;
@@ -253,7 +253,7 @@ export function idleBilledCloudflare(days: Map<string, MeterUsage>, now: Date, i
     usage[k] = STORAGE_METERS.includes(k) ? (days.get(full[full.length - 1]!)![k] ?? 0) : Math.min(...full.map((d) => days.get(d)![k] ?? 0)) * 30;
   }
   // Per-day meters: the quietest day, every day of the month
-  return billMonth(usage, { daysInMonth: 30, daily: Object.fromEntries(PER_DAY_METERS.filter((k) => keys.has(k)).map((k) => [k, Array.from({ length: 30 }, () => Math.min(...full.map((d) => days.get(d)![k] ?? 0)))])) }).total;
+  return billMonth(usage, { daysInMonth: 30, meters, daily: Object.fromEntries(PER_DAY_METERS.filter((k) => keys.has(k)).map((k) => [k, Array.from({ length: 30 }, () => Math.min(...full.map((d) => days.get(d)![k] ?? 0)))])) }).total;
 }
 
 /**
@@ -262,7 +262,7 @@ export function idleBilledCloudflare(days: Map<string, MeterUsage>, now: Date, i
  * storage accrues by time, so today's size counts only for that part of the day, and a collection
  * that stopped earlier (a refused token) shows fewer GB-months, not the same.
  */
-export function billedCloudflare(days: Map<string, MeterUsage>, now: Date, coveredUntil: Date = now): CloudflareBilled {
+export function billedCloudflare(days: Map<string, MeterUsage>, now: Date, coveredUntil: Date = now, meters?: Record<CfMeterKey, CfMeter>): CloudflareBilled {
   const month = now.toISOString().slice(0, 7);
   const today = now.toISOString().slice(0, 10);
   const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
@@ -296,7 +296,7 @@ export function billedCloudflare(days: Map<string, MeterUsage>, now: Date, cover
   }
   // Per-day allowances (Workers AI): the month's days so far, then the 7-day average for each day left
   const left = Math.max(0, Math.round(daysLeft));
-  const opts = (extra: MeterUsage[]): BillOptions => ({ daysInMonth, daily: dailyOf(days, month, extra) });
+  const opts = (extra: MeterUsage[]): BillOptions => ({ daysInMonth, meters, daily: dailyOf(days, month, extra) });
   const avgDays = Array.from({ length: left }, () => avg);
   const linearDay: MeterUsage = {};
   addInto(linearDay, mtd, daysElapsed > 0 ? 1 / daysElapsed : 0);
@@ -420,7 +420,8 @@ export async function loadContainerApps(db: D1Database | undefined, month: strin
 }
 
 /** Allowance and forecast share the billing API's scope and reporting cutoff. */
-export function accountAllowanceLines(bill: CfAccountBill) {
+/** `meters`: the meters at the admin-managed rates of the period (default: built-in). */
+export function accountAllowanceLines(bill: CfAccountBill, meters?: Record<CfMeterKey, CfMeter>) {
   const totals = new Map<CfMeterKey, { used: number; cost: number }>();
   for (const line of bill.lines) {
     if (!line.meter || PER_DAY_METERS.includes(line.meter)) continue;
@@ -436,7 +437,7 @@ export function accountAllowanceLines(bill: CfAccountBill) {
     key,
     used: total.used,
     included: CF_METERS[key].included,
-    projectedCost: billLine(key, total.used * scale, { daysInMonth: duration / 86400_000 }).cost,
+    projectedCost: billLine(key, total.used * scale, { daysInMonth: duration / 86400_000, meters }).cost,
     account: true,
     analytics: bill.analyticsCycleDay !== undefined,
     billed: (CF_METERS[key] as { billed?: boolean }).billed !== false && total.cost === 0,

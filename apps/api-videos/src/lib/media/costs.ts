@@ -16,20 +16,33 @@
  * Every part is best effort: a missing input leaves its metric out, never fails the run.
  */
 import { originalsStoredBytes } from './originals';
-import { resolvePlatformCredential } from '@al-ummah/shared-types';
+import { COST_RATES_R2_KEY, mediaPricesFromRates, parseCostRatesSetting, resolveCostRates, resolvePlatformCredential, type CostRatesSetting, type MediaPrices } from '@al-ummah/shared-types';
 import { bunnyApi, bunnyLibraries, type BunnyLibrariesEnv } from '../bunny/libraries';
 import { logger } from '../logger';
 
-/** List prices (2026-11), USD. Kept here so the page and the collector agree. */
-export const PRICES = {
-	containerInstanceSecond: 4 * 0.00002 + 12 * 0.0000025 + 20 * 0.00000007, // standard-4: vCPU + GiB + GB disk
-	r2GbMonth: 0.015,
-	r2ClassAPerMillion: 4.5,
-	r2ClassBPerMillion: 0.36,
-	bunnyStorageGbMonthPerRegion: 0.01,
-	bunnyRegions: 2,
-	bunnyEgressGb: 0.01,
-} as const;
+/**
+ * The media prices on a day, USD: the admin-managed rates (Costs → Settings → Rates, mirrored by
+ * admin-api to global_settings at COST_RATES_R2_KEY) over the built-in rates and schedule
+ * (packages/shared-types cost-rates.ts). Never written here, so the Delivery page and the collector agree.
+ */
+export function mediaPricesOn(day: string | Date, rates?: CostRatesSetting | null): MediaPrices {
+	return mediaPricesFromRates(resolveCostRates(typeof day === 'string' ? day : day.toISOString(), rates));
+}
+
+/** The built-in media prices of today (no admin change); standard-4 container = vCPU + GiB + GB disk. */
+export const PRICES: MediaPrices = mediaPricesOn(new Date());
+
+/** The admin-managed rates from the global_settings mirror; null (built-in rates) when absent or unreadable. */
+export async function loadMirroredRates(env: Pick<CostEnv, 'global_settings'>): Promise<CostRatesSetting | null> {
+	if (!env.global_settings) return null;
+	try {
+		const obj = await env.global_settings.get(COST_RATES_R2_KEY);
+		return obj ? parseCostRatesSetting(await obj.text()) : null;
+	} catch (error) {
+		logger.warn('[MediaCosts] Cost rates unavailable; built-in rates', { error: error instanceof Error ? error.message : String(error) });
+		return null;
+	}
+}
 
 export interface CostEnv {
 	SEARCH_DB?: D1Database;
@@ -63,7 +76,8 @@ export function metricsFromRecords(input: {
 	r2ClassB?: number;
 	/** Class B reads of the originals bucket: real spend, but not per viewer (transcoder source, backfill verify) */
 	r2ClassBOriginals?: number;
-}): Metric[] {
+}, prices: MediaPrices = PRICES): Metric[] {
+	const PRICES = prices;
 	const out: Metric[] = [];
 	const add = (provider: Metric['provider'], metric: string, value: number | undefined) => {
 		if (value !== undefined && Number.isFinite(value)) out.push({ provider, metric, value: Math.round(value * 1e6) / 1e6 });
@@ -259,7 +273,7 @@ export async function collectDeliveryCosts(env: CostEnv, now = new Date()): Prom
 			.prepare('SELECT provider, SUM(watch_ms) AS watchMs, SUM(kbps_watch_s) AS kbpsWatchS FROM playback_qoe_daily WHERE day = ?1 GROUP BY provider')
 			.bind(day)
 			.all<{ provider: string; watchMs: number; kbpsWatchS: number }>();
-		const [bunnyBytes, cf] = await Promise.all([bunnyStoredBytes(env), cloudflareDay(env, day)]);
+		const [bunnyBytes, cf, rates] = await Promise.all([bunnyStoredBytes(env), cloudflareDay(env, day), loadMirroredRates(env)]);
 		const metrics = [
 			...metricsFromRecords({
 				jobs: { containerSeconds: jobs?.cs ?? 0, bytes: jobs?.b ?? 0, objects: jobs?.o ?? 0, videoSeconds: jobs?.vs ?? 0, storedBytes: stored?.b ?? 0 },
@@ -269,7 +283,7 @@ export async function collectDeliveryCosts(env: CostEnv, now = new Date()): Prom
 				originalsStoredBytes: await originalsStoredBytes(env as never),
 				r2ClassB: cf.r2ClassB,
 				r2ClassBOriginals: cf.r2ClassBOriginals,
-			}),
+			}, mediaPricesOn(day, rates)),
 			...cf.extra,
 		];
 		const at = new Date().toISOString();
