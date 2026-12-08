@@ -42,7 +42,7 @@ export function audioProfileArgs(o) {
 		'ametadata=mode=print:key=lavfi.r128.M',
 		`silencedetect=noise=${SILENCE_DB}dB:d=${MIN_PAUSE_SECONDS}`,
 	].join(',');
-	return ['-hide_banner', '-nostdin', '-nostats', '-v', 'info', ...input, '-map', 'a:0', '-vn', '-sn', '-dn', '-af', filters, '-f', 'null', '-'];
+	return ['-hide_banner', '-nostdin', '-nostats', '-xerror', '-v', 'info', ...input, '-map', 'a:0', '-vn', '-sn', '-dn', '-af', filters, '-f', 'null', '-'];
 }
 
 /** The ffconcat list for several chunk URLs (they come from the Worker, but are quoted all the same). */
@@ -233,8 +233,11 @@ export function buildAudioProfile({ collected, videoId, rev, source, durationSec
 	const speechFloorDb = speechFloor(rmsDbPerSec);
 	let pauses = normalizePauses(collected.silences, duration, { openStart: collected.openSilence });
 	const paused = pauses.reduce((total, p) => total + p.durationSec, 0);
-	// A quiet recording (a mosque PA, a phone at the back) sits under -35 dB nearly all the time: its own floor finds the real pauses
-	if (duration > 0 && paused / duration > 0.5 && speechFloorDb < SILENCE_DB && rmsDbPerSec.some((db) => db > speechFloorDb + 3)) {
+	// A quiet recording (a mosque PA, a phone at the back) has even its speech under -35 dB:
+	// require the upper speech level (p80) to sit below SILENCE_DB too so a normal-level recording
+	// with long real pauses and a low noise floor never has its pauses erased.
+	const speechTopDb = percentile(rmsDbPerSec.filter((db) => db > RMS_FLOOR), 0.8);
+	if (duration > 0 && paused / duration > 0.5 && speechTopDb !== null && speechTopDb < SILENCE_DB && speechFloorDb < SILENCE_DB && rmsDbPerSec.some((db) => db > speechFloorDb + 3)) {
 		pauses = rmsPauses(collected.rms, speechFloorDb, duration);
 	}
 	const speech = rmsDbPerSec.map((db, i) => db > speechFloorDb && !pauses.some((p) => p.startSec <= i && p.endSec >= i + 1));

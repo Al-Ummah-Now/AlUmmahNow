@@ -634,6 +634,7 @@ export class Transcoder extends Container<Env> {
 	 */
 	async extractAudioProfile(msg: AudioProfileJobMessage): Promise<Mp4Outcome> {
 		let result: Mp4Outcome;
+		let busy = false;
 		try {
 			const keys = await reviewAudioKeys(this.env.MEDIA_PRIVATE, msg.videoId, msg.rev);
 			const job = audioProfileRequest(msg, keys);
@@ -650,14 +651,17 @@ export class Transcoder extends Container<Env> {
 				body: JSON.stringify(job),
 			});
 			const body = (await res.json().catch(() => ({}))) as { profileKey?: unknown; durationSec?: unknown; ms?: unknown; error?: string; fatal?: boolean };
-			if (res.status === 409) return { outcome: 'busy' };
+			if (res.status === 409) {
+				busy = true;
+				return { outcome: 'busy' };
+			}
 			if (!res.ok || body.profileKey !== job.key) throw Object.assign(new Error(body.error || `audio profile HTTP ${res.status}`), { fatal: !!body.fatal });
 			await reportAudioProfile(this.env, msg.jobId, { ok: true, profileKey: job.key, source: job.source, durationSec: Number(body.durationSec) || 0, ms: Number(body.ms) || 0 });
 			result = { outcome: 'ready' };
 		} catch (error) {
 			result = { outcome: 'failed', error: errorText(error).slice(0, 300), fatal: !!(error as { fatal?: boolean })?.fatal };
 		} finally {
-			await this.stop().catch(() => undefined);
+			if (!busy) await this.stop().catch(() => undefined);
 		}
 		return result;
 	}

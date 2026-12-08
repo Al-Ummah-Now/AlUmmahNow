@@ -305,6 +305,10 @@ async function runAudioProfile(job) {
 		const collector = createProfileCollector();
 		await runStderrLines('ffmpeg', audioProfileArgs({ inputs: job.inputs, list }), collector.line, AUDIO_PROFILE_TIMEOUT_MS);
 		const collected = collector.result();
+		if (job.source === 'original' && durationSec > 5) {
+			const got = profileDuration(collected);
+			if (got < durationSec - 5) throw new Error(`audio profile truncated (${got}s of ${durationSec.toFixed(1)}s)`);
+		}
 		const profile = buildAudioProfile({
 			collected, videoId: job.videoId, rev: job.rev, source: job.source, now: new Date().toISOString(),
 			// The frames end where the audio ends; the container's duration only covers a stream cut short

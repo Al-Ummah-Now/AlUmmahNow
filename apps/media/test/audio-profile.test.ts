@@ -187,7 +187,7 @@ describe('the FFmpeg pass', () => {
 	it('is one audio-only decode with the three filters, chunks through a concat list', () => {
 		const one = audioProfileArgs({ inputs: ['http://source.internal/src'] });
 		assert.deepEqual(one.slice(one.indexOf('-i'), one.indexOf('-i') + 2), ['-i', 'http://source.internal/src']);
-		assert.ok(one.includes('-vn') && one.includes('-nostats'));
+		assert.ok(one.includes('-vn') && one.includes('-nostats') && one.includes('-xerror'));
 		const af = one[one.indexOf('-af') + 1]!;
 		assert.match(af, /^aresample=16000,aformat=sample_fmts=fltp:channel_layouts=mono,asetnsamples=n=1600:p=0,astats=/);
 		assert.match(af, /ebur128=metadata=1:framelog=quiet,ametadata=mode=print:key=lavfi\.r128\.M,silencedetect=noise=-35dB:d=0\.35$/);
@@ -227,6 +227,40 @@ describe('the FFmpeg pass', () => {
 		assert.equal(p.pauses.length, 1);
 		assert.ok(Math.abs(p.pauses[0]!.startSec - 3) < 0.1 && Math.abs(p.pauses[0]!.endSec - 5) < 0.1, JSON.stringify(p.pauses));
 		assert.ok(p.loudnessPerSec[5]! > p.loudnessPerSec[1]! + 10, 'the loud second is louder');
+	});
+
+	it('fails non-zero when a concatenated chunk is missing (-xerror)', { skip: !toolsPresent }, async (t) => {
+		const dir = await mkdtemp(join(tmpdir(), 'audio-profile-missing-'));
+		t.after(() => rm(dir, { recursive: true, force: true }));
+		const a = join(dir, '000.mp3');
+		const missing = join(dir, '001.mp3');
+		await new Promise<void>((resolve, reject) => {
+			const p = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', "aevalsrc='0.2*sin(2*PI*300*t)':s=16000:d=2", '-ac', '1', '-c:a', 'libmp3lame', '-b:a', '32k', a]);
+			p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg ${code}`))));
+		});
+		const list = join(dir, 'inputs.ffconcat');
+		await writeFile(list, concatList([a, missing]));
+		const code = await new Promise<number | null>((resolve) => {
+			const p = spawn('ffmpeg', audioProfileArgs({ inputs: [a, missing], list }), { stdio: 'ignore' });
+			p.on('close', resolve);
+		});
+		assert.notEqual(code, 0, 'missing chunk must fail ffmpeg rather than truncating silently');
+	});
+
+	it('keeps real pauses on a normal-level recording with >50% quiet room silence and parses FFmpeg 6.x log tags', () => {
+		const c = createProfileCollector();
+		c.line('[silencedetect @ 0x55a1] silence_start: 10.000');
+		c.line('[silencedetect @ 0x55a1] silence_end: 40.000 | silence_duration: 30.000');
+		c.line('[silencedetect @ 0x55a1] silence_start: 60.000');
+		c.line('[silencedetect @ 0x55a1] silence_end: 100.000 | silence_duration: 40.000');
+		c.line('[silencedetect @ 0x55a1] silence_start: 140.000');
+		c.line('[silencedetect @ 0x55a1] silence_end: 190.000 | silence_duration: 50.000');
+		const inPause = (sec: number) => (sec >= 10 && sec < 40) || (sec >= 60 && sec < 100) || (sec >= 140 && sec < 190);
+		const rms = Array.from({ length: 2000 }, (_, i) => ({ t: i / 10, db: inPause(i / 10) ? -58 : -22 }));
+		const lufs = rms.map(({ t, db }) => ({ t, db }));
+		const p = buildAudioProfile({ collected: { ...c.result(), rms, lufs }, videoId: VIDEO, rev: REV, source: 'review', now: 'x' });
+		assert.equal(p.pauses.length, 3, JSON.stringify(p.pauses));
+		assert.ok(p.stats.speechRatio < 0.5, `expected speechRatio < 0.5, got ${p.stats.speechRatio}`);
 	});
 });
 
