@@ -12,6 +12,7 @@ import { renderStudioTitles } from './studio-export.mjs';
 //   PUT  http://audioout.internal/<key>    the normalised track.m4a (audio-track jobs)
 //   GET  http://trackin.internal/<trackId> a normalised track.m4a (package jobs)
 //   GET|PUT http://pkg.internal/<key>      the demuxed package under <prefix>/a/ and its master_a<n>.m3u8
+//   GET  http://profilein.internal/<n>     the n-th review audio chunk of an audio profile job (read only)
 //
 // API (from the Worker): POST /jobs { jobId, prefix, attempt }, GET /status, GET /health.
 import { createServer } from 'node:http';
@@ -34,6 +35,7 @@ import { RungTracker, uploadByPlan, uploadPlan } from './rungs.mjs';
 import { ENVELOPE_RATE, MATCH_FRAME_SIZE, avcCodec, contentMatches, envelope, frameDistance, masterPlaylist, matchFilters, matchTimes, mediaPlaylist, offeredRungs, parseMediaPlaylist, stagedPathAllowed, verifyRenditions } from './prebuilt.mjs';
 import { audioFailure, audioStreams, folderUploadOrder, masterVariants, normaliseArgs, packageMaster, splitRungArgs, TRACK_FILE, trackHlsArgs } from './audio.mjs';
 import { writeThumbnailChoices } from './thumbnail-choices.mjs';
+import { audioProfileArgs, buildAudioProfile, concatList, createProfileCollector } from './audio-profile.mjs';
 import { audioArgs, captionAudioManifestFor, frameInterval, frameTimes, framesArgs, manifestFor, reviewVariant, thinFrames } from './review.mjs';
 
 const PORT = Number(process.env.TRANSCODER_PORT ?? 8080);
@@ -159,7 +161,14 @@ async function download(dest, url = 'http://source.internal/src', reader = null,
  * Originals large enough to compete with the outputs for the container's 20 GB of disk.
  * @param {{ fetchFn?: typeof fetch, backoffMs?: number | null }} [opts]
  */
-async function largeOriginal({ fetchFn = fetch, backoffMs = null } = {}) {
+const largeOriginal = (opts = {}) => keptOriginal({ ...opts, minBytes: 5 * 1024 ** 3 });
+
+/**
+ * The kept R2 original behind source.internal (size and pinned upload id), when the source is one and
+ * is at least `minBytes`; null for Bunny or Studio sources, which FFmpeg can read by range directly.
+ * @param {{ fetchFn?: typeof fetch, backoffMs?: number | null, minBytes?: number }} [opts]
+ */
+async function keptOriginal({ fetchFn = fetch, backoffMs = null, minBytes = 0 } = {}) {
 	const res = await retrying('source probe', async () => {
 		const r = await fetchFn('http://source.internal/src', { headers: { range: 'bytes=0-0' } });
 		if (r.status >= 500) {
@@ -172,7 +181,7 @@ async function largeOriginal({ fetchFn = fetch, backoffMs = null } = {}) {
 	const size = Number(/^bytes 0-0\/(\d+)$/.exec(res.headers.get('content-range') || '')?.[1]);
 	const uploadId = res.headers.get('x-original-upload');
 	return res.status === 206 && res.headers.get('x-media-source') === 'original'
-		&& uploadId && Number.isSafeInteger(size) && size >= 5 * 1024 ** 3 ? { size, uploadId } : null;
+		&& uploadId && Number.isSafeInteger(size) && size > 0 && size >= minBytes ? { size, uploadId } : null;
 }
 
 
@@ -242,6 +251,80 @@ function runCollectingStderr(cmd, args) {
 		p.on('error', reject);
 		p.on('close', (code) => (code === 0 ? resolve(lines) : reject(Object.assign(new Error(`${cmd} exited ${code}`), { exitCode: code }))));
 	});
+}
+
+/** ffmpeg whose every stderr line goes to `onLine` as it comes (the audio profile's numbers), killed after `timeoutMs`. */
+function runStderrLines(cmd, args, onLine, timeoutMs) {
+	return new Promise((resolve, reject) => {
+		const p = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+		const timer = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
+		let partial = '';
+		let tail = [];
+		p.stderr.on('data', (d) => {
+			const parts = (partial + d.toString()).split('\n');
+			partial = parts.pop() ?? '';
+			for (const l of parts) {
+				onLine(l);
+				if (!l.startsWith('[Parsed_')) tail = [...tail.slice(-19), l];
+			}
+		});
+		p.on('error', (e) => {
+			clearTimeout(timer);
+			reject(e);
+		});
+		p.on('close', (code, signal) => {
+			clearTimeout(timer);
+			if (partial) onLine(partial);
+			if (code === 0) resolve();
+			else reject(Object.assign(new Error(signal ? `${cmd} killed by ${signal}` : `${cmd} exited ${code}`), { exitCode: code, stderrTail: tail }));
+		});
+	});
+}
+
+/** An hour of audio decodes in seconds; a source read over HTTP is the slow case. */
+const AUDIO_PROFILE_TIMEOUT_MS = 45 * 60_000;
+
+/**
+ * Shorts suggestions (AUN-SHORTS-SUGGEST §6): profile.v1.json for one revision, from the review audio
+ * chunks (profilein.internal) or the source itself (source.internal), uploaded under the job's prefix.
+ * @returns {Promise<{ profileKey: string, source: 'review' | 'original', durationSec: number }>}
+ */
+async function runAudioProfile(job) {
+	const dir = join(WORK, 'audio-profile');
+	await rm(dir, { recursive: true, force: true });
+	await mkdir(dir, { recursive: true });
+	try {
+		let durationSec = 0;
+		if (job.source === 'original') {
+			const meta = JSON.parse(await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', job.inputs[0]]));
+			if (!(meta.streams || []).some((s) => s.codec_type === 'audio')) throw Object.assign(new Error('no_audio'), { fatal: true, status: 422 });
+			durationSec = Number(meta.format?.duration) || 0;
+		}
+		const list = join(dir, 'inputs.ffconcat');
+		if (job.inputs.length > 1) await writeFile(list, concatList(job.inputs));
+		const collector = createProfileCollector();
+		await runStderrLines('ffmpeg', audioProfileArgs({ inputs: job.inputs, list }), collector.line, AUDIO_PROFILE_TIMEOUT_MS);
+		const collected = collector.result();
+		const profile = buildAudioProfile({
+			collected, videoId: job.videoId, rev: job.rev, source: job.source, now: new Date().toISOString(),
+			// The frames end where the audio ends; the container's duration only covers a stream cut short
+			...(collected.rms.length ? {} : { durationSec }),
+		});
+		const file = join(dir, 'profile.json');
+		await writeFile(file, JSON.stringify(profile));
+		await put(job.key, file, 'review.internal');
+		return { profileKey: job.key, source: job.source, durationSec: profile.durationSec };
+	} finally {
+		await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+	}
+}
+
+/** What POST /audio-profile accepts: exact inputs and an exact key, nothing else (the Worker binds the hosts). */
+function audioProfileJobOk(job) {
+	if (!job || !SAFE_JOB.test(job.jobId || '') || !SAFE_VIDEO.test(job.videoId || '') || !/^[a-z0-9]{8,32}$/.test(job.rev || '')) return false;
+	if (job.key !== `shorts-audio/${job.videoId}/${job.rev}/profile.v1.json` || !Array.isArray(job.inputs) || !job.inputs.length) return false;
+	if (job.source === 'original') return job.inputs.length === 1 && job.inputs[0] === 'http://source.internal/src';
+	return job.source === 'review' && job.inputs.length <= 64 && job.inputs.every((url, i) => url === `http://profilein.internal/${i}`);
 }
 
 /**
@@ -919,24 +1002,42 @@ async function runStudioExport(spec, keepOriginal) {
 	const dir = join(WORK, 'studio-export');
 	await rm(dir, { recursive: true, force: true });
 	await mkdir(dir, { recursive: true });
+	let remote;
 	try {
 		const source = join(dir, 'source');
 		const logoPath = spec.decor.logo ? join(dir, 'logo-source') : undefined;
 		const output = join(dir, 'export.mp4');
 		const referenced = new Set(spec.clips?.map(({ source: index }) => index) ?? [0]);
-		if (keepOriginal || referenced.has(0)) await download(source);
+		let main = source;
+		if (spec.reframe && !keepOriginal && referenced.has(0)) {
+			// A Short from a long video (AUN-SHORTS-EXTRACT SE2): FFmpeg seeks into the source by range instead of
+			// downloading all of it. A kept original goes through the pinned loopback reader (original-input.mjs)
+			const original = await keptOriginal();
+			if (original) {
+				const retryBackoffMs = process.env.TRANSCODER_ORIGINAL_BACKOFF_MS ? Number(process.env.TRANSCODER_ORIGINAL_BACKOFF_MS) : undefined;
+				remote = await openOriginalInput(original, retryBackoffMs !== undefined ? { backoffMs: retryBackoffMs } : undefined);
+				main = remote.url;
+			} else {
+				main = 'http://source.internal/src';
+			}
+		} else if (keepOriginal || referenced.has(0)) {
+			await download(source);
+		}
 		if (keepOriginal) await put('original', source, 'studio.internal');
 		if (logoPath) await download(logoPath, 'http://studio.internal/logo');
-		const inputs = [source];
+		const inputs = [main];
 		for (const index of referenced) {
 			if (index === 0) continue;
 			const path = join(dir, `source-${index}`);
 			await download(path, `http://studio.internal/sources/${index}`);
 			inputs[index] = path;
 		}
-		await renderStudioTitles(run, spec, { dir, source, inputs, logoPath, output });
+		await renderStudioTitles(run, spec, { dir, source: main, inputs, logoPath, output });
+		const readError = remote?.hadReadError();
+		if (readError) throw new Error(`source_read_failed: ${errorReason(readError)}`);
 		await put('video.mp4', output, 'studio.internal');
 	} finally {
+		remote?.close();
 		await rm(dir, { recursive: true, force: true }).catch(() => undefined);
 	}
 }
@@ -1116,6 +1217,25 @@ const server = createServer(async (req, res) => {
 			await rm(dir, { recursive: true, force: true }).catch(() => undefined);
 		}
 	}
+	// Shorts suggestions (AUN-SHORTS-SUGGEST §6): one audio-only pass, profile.v1.json under shorts-audio/<videoId>/<rev>/
+	if (req.url === '/audio-profile' && req.method === 'POST') {
+		const job = await readJobJson(req);
+		if (!audioProfileJobOk(job)) return send(400, { error: 'bad job' });
+		if (busy()) return send(409, { error: 'busy' });
+		reviewing = true;
+		const t0 = Date.now();
+		try {
+			const out = await runAudioProfile(job);
+			const ms = Date.now() - t0;
+			log('audio profile', { jobId: job.jobId, source: out.source, durationSec: out.durationSec, ms });
+			return send(200, { ...out, ms });
+		} catch (error) {
+			log('audio profile failed', { jobId: job.jobId, error: String(error?.message || error) });
+			return send(error?.status === 422 ? 422 : 500, { error: errorReason(error), fatal: !!error?.fatal });
+		} finally {
+			reviewing = false;
+		}
+	}
 	// Audio tracks (AUN-MULTI-AUDIO): normalise one track, list the source's streams, write the package
 	if (req.url === '/audio-track' && req.method === 'POST') {
 		const job = await readJobJson(req);
@@ -1176,4 +1296,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 	server.listen(PORT, () => log('listening', { port: server.address().port }));
 }
 
-export { download, largeOriginal, probe };
+export { audioProfileJobOk, download, keptOriginal, largeOriginal, probe };

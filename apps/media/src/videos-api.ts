@@ -6,11 +6,12 @@
  *   POST /internal/media/mp4               Mp4JobEvent (remux-only job) → the video record
  *   POST /internal/review/livestream/:id/media  a live recording's review media (VR9)
  *   POST /internal/captions/jobs/:jobId/audio    a caption job's extracted audio (AUN-CAPTIONS §5.2)
+ *   POST /internal/shorts/jobs/:jobId/audio-profile  a video's audio profile for Shorts suggestions (AUN-SHORTS-SUGGEST §6)
  *   POST /internal/audio-tracks/:videoId/:trackId/prepared   a normalised audio track (AUN-MULTI-AUDIO)
  *   POST /internal/audio-tracks/:videoId/package             the demuxed multi-audio package
  *   POST /internal/audio-tracks/:videoId/detected            the source file's audio streams
  */
-import type { AudioPackageReport, AudioProbeReport, AudioTrackReport, CaptionAudioReport, LiveVodReviewMediaRequest, Mp4JobEvent, ThumbnailChoicesJob, ThumbnailChoicesReport, TranscodeJobEvent } from '@al-ummah/shared-types';
+import type { AudioPackageReport, AudioProbeReport, AudioProfileReport, AudioTrackReport, CaptionAudioReport, LiveVodReviewMediaRequest, Mp4JobEvent, ThumbnailChoicesJob, ThumbnailChoicesReport, TranscodeJobEvent } from '@al-ummah/shared-types';
 import { secret, type Env } from './env';
 
 const ORIGIN = 'https://videos.internal';
@@ -91,6 +92,17 @@ export async function reportCaptionAudio(env: Env, jobId: string, body: CaptionA
 	});
 	// 409: the job was cancelled or already finished; nothing to do
 	if (!res.ok && res.status !== 409) throw new Error(`api-videos caption audio for ${jobId}: HTTP ${res.status}`);
+}
+
+/** A video's audio profile was written (or could not be): api-videos moves the suggestion run on. */
+export async function reportAudioProfile(env: Env, jobId: string, body: AudioProfileReport): Promise<void> {
+	const res = await call(env, `/internal/shorts/jobs/${encodeURIComponent(jobId)}/audio-profile`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify(body),
+	});
+	// 409: the run was cancelled or already finished; nothing to do
+	if (!res.ok && res.status !== 409) throw new Error(`api-videos audio profile for ${jobId}: HTTP ${res.status}`);
 }
 
 async function post(env: Env, path: string, body: unknown, what: string): Promise<void> {

@@ -27,6 +27,25 @@ const renderClip = z.strictObject({
   volume: z.number().min(0).max(4),
 });
 
+/**
+ * How a Short reframes its source (AUN-SHORTS-EXTRACT SE4/SE5). Omitted: the export letterboxes
+ * into width × height as before.
+ * - `crop`: a window of `aspect` panned across the source by `cropX` (0 = left edge, 1 = right edge)
+ * - `blur_fit`: the whole frame fitted over a blurred, dimmed, zoomed copy of itself
+ * - `original`: the source's own framing, only resized down to fit
+ * The output is never upscaled above the source: a smaller source gives a smaller frame of the same aspect.
+ */
+export const STUDIO_REFRAME_MODES = ['crop', 'blur_fit', 'original'] as const;
+export const STUDIO_REFRAME_ASPECTS = ['9:16', '1:1'] as const;
+export const studioReframeSchema = z.strictObject({
+  mode: z.enum(STUDIO_REFRAME_MODES),
+  aspect: z.enum(STUDIO_REFRAME_ASPECTS).optional(),
+  cropX: z.number().min(0).max(1).optional(),
+});
+export type StudioReframe = z.infer<typeof studioReframeSchema>;
+/** Where `crop` sits when `cropX` is not given: the middle of the source. */
+export const STUDIO_REFRAME_DEFAULT_CROP_X = 0.5;
+
 export const studioExportSpecSchema = z.strictObject({
   width: z.number().int().positive().max(3840),
   height: z.number().int().positive().max(3840),
@@ -44,6 +63,7 @@ export const studioExportSpecSchema = z.strictObject({
     accent: color,
     logo: z.boolean(),
   }),
+  reframe: studioReframeSchema.optional(),
 });
 export type StudioExportSpec = z.infer<typeof studioExportSpecSchema>;
 

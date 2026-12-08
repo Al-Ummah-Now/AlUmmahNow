@@ -10,18 +10,19 @@ import {
  * start to this job's video, prefix and id.
  */
 import { Container, type OutboundHandlerContext } from '@cloudflare/containers';
-import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioTrackJobMessage, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts } from '@al-ummah/shared-types';
+import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioProfileJobMessage, type AudioTrackJobMessage, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts } from '@al-ummah/shared-types';
 import { parseRange } from './originals';
 import { handleSourceRequest } from './source-handler';
 import { THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, thumbnailChoicesBackfillRev, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
 import type { TranscodeStartFailure, TranscoderJobView } from '@al-ummah/shared-types';
 import { bucketFor, errorText, log, type Env } from './env';
 import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject } from './jobs';
-import { reportAudioPackage, reportAudioProbe, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
+import { reportAudioPackage, reportAudioProbe, reportAudioProfile, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
 import { answerUpload } from './uploads';
 import { packageKeyAllowed, serveAudioUpload } from './audio';
 import { LEASE_MS, slotsOf } from './slot-state';
 import { studioClipSource, studioRenderDecision } from './studio-render';
+import { audioProfileRequest, reviewAudioKeys, serveProfileChunk } from './audio-profile';
 
 /** Source URL that answered, per video (isolate memory; a miss just re-probes). */
 const chosenSource = new Map<string, string>();
@@ -196,6 +197,10 @@ export class Transcoder extends Container<Env> {
 			}
 			if (req.method !== 'PUT') return new Response('method', { status: 405 });
 			return answerUpload(bucketFor(env, key), key, req);
+		},
+		/** GET http://profilein.internal/<n> → the n-th review audio chunk of an audio profile job (read only) */
+		async profilein(req: Request, env: Env, ctx: OutboundHandlerContext<{ keys: string[] }>): Promise<Response> {
+			return serveProfileChunk(req, env.MEDIA_PRIVATE, ctx.params.keys);
 		},
 		/** POST http://control.internal/event → this job's Durable Object */
 		async control(req: Request, env: Env, ctx: OutboundHandlerContext<{ videoId: string; jobId: string }>): Promise<Response> {
@@ -623,6 +628,41 @@ export class Transcoder extends Container<Env> {
 	}
 
 	/**
+	 * Shorts suggestions (AUN-SHORTS-SUGGEST §6): profile.v1.json for one revision, from its review audio
+	 * chunks when they are still there (a fraction of the bytes), else from the kept original or Bunny's
+	 * source. The DO is named `shorts-audio:<videoId>`, so it never holds a video's transcode state.
+	 */
+	async extractAudioProfile(msg: AudioProfileJobMessage): Promise<Mp4Outcome> {
+		let result: Mp4Outcome;
+		try {
+			const keys = await reviewAudioKeys(this.env.MEDIA_PRIVATE, msg.videoId, msg.rev);
+			const job = audioProfileRequest(msg, keys);
+			await this.setOutboundByHosts({
+				...(keys.length
+					? { 'profilein.internal': { method: 'profilein', params: { keys } } }
+					: { 'source.internal': { method: 'source', params: { videoId: msg.videoId } } }),
+				'review.internal': { method: 'review', params: { prefix: msg.out } },
+			});
+			await this.startAndWaitForPorts();
+			const res = await this.containerFetch('http://container/audio-profile', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(job),
+			});
+			const body = (await res.json().catch(() => ({}))) as { profileKey?: unknown; durationSec?: unknown; ms?: unknown; error?: string; fatal?: boolean };
+			if (res.status === 409) return { outcome: 'busy' };
+			if (!res.ok || body.profileKey !== job.key) throw Object.assign(new Error(body.error || `audio profile HTTP ${res.status}`), { fatal: !!body.fatal });
+			await reportAudioProfile(this.env, msg.jobId, { ok: true, profileKey: job.key, source: job.source, durationSec: Number(body.durationSec) || 0, ms: Number(body.ms) || 0 });
+			result = { outcome: 'ready' };
+		} catch (error) {
+			result = { outcome: 'failed', error: errorText(error).slice(0, 300), fatal: !!(error as { fatal?: boolean })?.fatal };
+		} finally {
+			await this.stop().catch(() => undefined);
+		}
+		return result;
+	}
+
+	/**
 	 * Release smoke (GET /priv/_selftest on the DO `selftest`): one real container start, timed, then
 	 * stopped. Limited per deployed version by selfTestDue (the route is public); never touches a job's state.
 	 */
@@ -738,7 +778,8 @@ export class Transcoder extends Container<Env> {
 		const res = await this.containerFetch('http://container/studio-export', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ exportId, keepOriginal: !originalKept, spec: { ...spec, titles } }),
+			// A reframed Short reads only its range of the source (AUN-SHORTS-EXTRACT SE2): no full copy is kept for it
+			body: JSON.stringify({ exportId, keepOriginal: !originalKept && !spec.reframe, spec: { ...spec, titles } }),
 		});
 		if (!res.ok) throw new Error('Could not start the Studio render');
 		return 'running';
