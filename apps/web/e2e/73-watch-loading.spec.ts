@@ -124,6 +124,25 @@ async function skeletonStats(page: Page): Promise<{ created: number; maxAtOnce: 
   });
 }
 
+/**
+ * Refuses the viewer-translation Server Action (getTranslatedMetadata(video, lang)), so no
+ * machine-translation notice arrives after the page has settled. The video's title is English,
+ * so /ar asks for one and the notice used to land between the title and the channel row at a
+ * moment that depended on timing (#2290). Refused, the action settles to { ok: false } and the
+ * page shows the original title. Other Server Actions pass through.
+ */
+async function noViewerTranslation(page: Page, video: string, lang: string): Promise<void> {
+  await page.route(/\/video(\/|\?|$)/, async (route) => {
+    const request = route.request();
+    if (request.method() === 'POST' && (await request.headerValue('next-action'))) {
+      let args: unknown;
+      try { args = JSON.parse(request.postData() ?? ''); } catch { args = null; }
+      if (Array.isArray(args) && args.length === 2 && args[0] === video && args[1] === lang) return route.abort();
+    }
+    await route.fallback();
+  });
+}
+
 /** Top and height of the player (with its chapter bar), title, channel row, actions (which hold the metrics) and comments. */
 async function blocks(page: Page): Promise<Record<string, number[]>> {
   return page.evaluate(() => {
@@ -142,7 +161,8 @@ async function blocks(page: Page): Promise<Record<string, number[]>> {
       // The player with the chapter bar under it (a video with chapters, as this file's own video has)
       player: pick('.wsk-player-frame', '#video-player > div:first-child'),
       title: pick('.wsk-title', '.wsk-title-b', 'h1'),
-      channel: pick('.wsk-channel', '#video-player h1 + div'),
+      // By test id, not position: the machine-translation notice may sit between the title and the row (#2290)
+      channel: pick('.wsk-channel', '[data-testid="watch-channel"]'),
       actions: pick('.wsk-actions', '[data-testid="share-button"]'),
       comments: pick('#comments').slice(0, 1),
     };
@@ -213,6 +233,8 @@ for (const lang of ['en', 'ar'] as const) {
             if (request.method() === 'POST' && (await request.headerValue('next-action'))) await answered;
             await route.continue();
           });
+          // Registered last, so it sees the translation request first
+          await noViewerTranslation(page, VIDEO, lang);
           await page.goto(`/${lang}/video/${VIDEO}`, { waitUntil: 'load' });
           await expect(page.getByTestId('watch-skeleton').first()).toBeVisible();
           await page.evaluate(() => document.fonts.ready);
@@ -220,6 +242,7 @@ for (const lang of ['en', 'ar'] as const) {
           release();
           await expectComments(page, VIDEO);
           await expect(page.getByTestId('watch-skeleton')).toHaveCount(0);
+          await expect(page.getByTestId('watch-machine-translation')).toHaveCount(0);
           await page.evaluate(() => document.fonts.ready);
           const after = await blocks(page);
           for (const key of Object.keys(before)) {
