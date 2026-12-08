@@ -78,10 +78,13 @@ test('every /api/me/features key is switched or listed as automatic', () => {
   assert.equal(new Set(all).size, all.length, 'a /api/me/features key belongs to one switch at most');
 });
 
-test('defaults keep today’s behaviour (the live app features, creator terms gate, caption download, creator support, offline/listen, event calendar, quiet hours, E21, app update notices, channel moves and agent access start off)', () => {
+test('defaults keep today’s behaviour (the live app features, creator terms gate, Shorts from videos and their suggestions, caption download, creator support, offline/listen, event calendar, quiet hours, E21, app update notices, channel moves and agent access start off)', () => {
   const off = r.FEATURE_KEYS.filter((k) => !r.DEFAULT_FEATURE_SWITCHES[k]);
   assert.deepEqual(off, [
     'creatorTerms',
+    'shortsExtract',
+    'shortsSuggest',
+    'shortsSuggestAuto',
     'liveChat',
     'livePremieres',
     'liveReminders',
@@ -135,7 +138,10 @@ test('a required feature that is off turns its dependants off without changing t
   assert.equal(effective.bulkSchedule, true);
   assert.deepEqual(r.blockedBy('youtubeImport', stored), ['upload']);
   assert.deepEqual(r.blockedBy('youtubeImport', r.DEFAULT_FEATURE_SWITCHES), []);
-  assert.deepEqual(r.dependantsOf('upload'), ['youtubeImport', 'audioTracks']);
+  assert.deepEqual(r.dependantsOf('upload'), ['youtubeImport', 'audioTracks', 'shortsExtract', 'shortsSuggest', 'shortsSuggestAuto']);
+  // Shorts (AUN-SHORTS-EXTRACT, AUN-SHORTS-SUGGEST): suggestions need extraction, automatic ones need on-demand ones
+  assert.deepEqual(r.dependantsOf('shortsExtract'), ['shortsSuggest', 'shortsSuggestAuto']);
+  assert.deepEqual(r.blockedBy('shortsSuggestAuto', r.withDefaults({ shortsSuggestAuto: true, shortsSuggest: true })), ['shortsExtract']);
   assert.deepEqual(r.dependantsOf('live'), []);
   assert.deepEqual(r.dependantsOf('creatorSupport'), ['charityDonations', 'supportDormantTransfer']);
   const support = r.effectiveSwitches(r.withDefaults({ charityDonations: true }));

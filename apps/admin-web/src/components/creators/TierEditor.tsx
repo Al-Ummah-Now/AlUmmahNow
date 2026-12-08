@@ -37,7 +37,8 @@ type Pending = 'save' | 'delete' | null;
 const SHIPPED = new Set<string>(Object.values(CREATOR_TIER_IDS));
 
 
-type NumberField = 'perHour' | 'perDay' | 'maxConcurrent' | 'captionMinutesMonth' | 'liveHoursMonth' | 'liveMaxConcurrent' | 'liveMaxStreamMinutes' | 'audioTracksPerVideo';
+type NumberField = 'perHour' | 'perDay' | 'maxConcurrent' | 'captionMinutesMonth' | 'liveHoursMonth' | 'liveMaxConcurrent' | 'liveMaxStreamMinutes' | 'audioTracksPerVideo'
+  | 'shortsExtractPerMonth' | 'shortsSuggestHoursPerMonth' | 'shortsSuggestAutoHoursPerMonth';
 
 const HELP: Record<NumberField | 'maxChannels', MessageKey> = {
   perHour: 'creators.helpPerHour',
@@ -46,6 +47,9 @@ const HELP: Record<NumberField | 'maxChannels', MessageKey> = {
   maxChannels: 'creators.helpChannels',
   captionMinutesMonth: 'creators.helpCaptions',
   audioTracksPerVideo: 'creators.helpAudioTracks',
+  shortsExtractPerMonth: 'creators.helpShortsExtract',
+  shortsSuggestHoursPerMonth: 'creators.helpShortsSuggest',
+  shortsSuggestAutoHoursPerMonth: 'creators.helpShortsSuggestAuto',
   liveHoursMonth: 'creators.helpLiveHours',
   liveMaxConcurrent: 'creators.helpLiveConcurrent',
   liveMaxStreamMinutes: 'creators.helpLiveMaxMinutes',
@@ -353,6 +357,9 @@ function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, cre
           </label>
           {number('captionMinutesMonth', t('creators.tierCaptions'))}
           {number('audioTracksPerVideo', t('creators.tierAudioTracks'))}
+          {number('shortsExtractPerMonth', t('creators.tierShortsExtract'))}
+          {number('shortsSuggestHoursPerMonth', t('creators.tierShortsSuggest'))}
+          {number('shortsSuggestAutoHoursPerMonth', t('creators.tierShortsSuggestAuto'))}
         </div>
       )}
       <fieldset className="flex flex-col gap-3 border-t border-border pt-4" data-testid={`tier-${key}-live`}>

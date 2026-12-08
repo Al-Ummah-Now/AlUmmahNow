@@ -55,6 +55,22 @@ export const USER_FEATURE_KEYS = [
   'playerCredits',
   /** The (channel owner's) tier allows extra audio tracks */
   'audioTracks',
+  /**
+   * Make a Short from part of a video (switch shortsExtract, wiki AUN-SHORTS-EXTRACT): the media
+   * pipeline is set up, the channel owner's tier has a monthly Shorts allowance, and the caller may
+   * edit and upload on the channel
+   */
+  'shortsExtract',
+  /**
+   * Suggest Shorts on a video (switch shortsSuggest, wiki AUN-SHORTS-SUGGEST Phase 1): the channel
+   * owner's tier has suggestion hours and the caller may edit videos
+   */
+  'shortsSuggest',
+  /**
+   * Suggested Shorts from new videos without a press (switch shortsSuggestAuto, AUN-SHORTS-SUGGEST
+   * Phase 2): the channel owner's tier has automatic suggestion hours and the caller may edit videos
+   */
+  'shortsSuggestAuto',
   /** Own domains: Cloudflare for SaaS is set up, and the channel's site allows at least one */
   'siteDomains',
   /** Social auto-post: switched on and at least one network configured and on */

@@ -28,6 +28,9 @@ export type TierLimits = Pick<CreatorTier, 'unlimited' | 'perHour' | 'perDay' | 
       CreatorTier,
       | 'captionMinutesMonth'
       | 'audioTracksPerVideo'
+      | 'shortsExtractPerMonth'
+      | 'shortsSuggestHoursPerMonth'
+      | 'shortsSuggestAutoHoursPerMonth'
       | 'live'
       | 'liveHoursMonth'
       | 'liveMaxConcurrent'
@@ -97,6 +100,10 @@ export function tierEffect(tier: TierLimits | null, t: Translator, locale: Local
   if (uploads || channels) parts.push(liveEffect(tier, t, n));
   if (tier.captionMinutesMonth) parts.push(t('creators.effectCaptions', { minutes: n(tier.captionMinutesMonth) }));
   if (tier.audioTracksPerVideo) parts.push(t('creators.effectAudioTracks', { count: n(tier.audioTracksPerVideo) }));
+  // Shorts (wiki AUN-SHORTS-EXTRACT §9, AUN-SHORTS-SUGGEST §10): a Short is an upload, so only where it can upload
+  if (uploads && tier.shortsExtractPerMonth) parts.push(t('creators.effectShortsExtract', { count: n(tier.shortsExtractPerMonth) }));
+  if (tier.shortsSuggestHoursPerMonth) parts.push(t('creators.effectShortsSuggest', { hours: n(tier.shortsSuggestHoursPerMonth) }));
+  if (tier.shortsSuggestAutoHoursPerMonth) parts.push(t('creators.effectShortsSuggestAuto', { hours: n(tier.shortsSuggestAutoHoursPerMonth) }));
   // Imports from YouTube skip the upload limits on this tier (only said where it can upload)
   if (uploads && tier.importCountsAgainstLimits === false) parts.push(t('creators.effectImportsFree'));
   if (channels) parts.push(designEffect(tier, t));
@@ -158,6 +165,11 @@ export interface TierFormValues {
   captionMinutesMonth: number;
   /** Extra audio tracks a creator may add to one video (wiki AUN-MULTI-AUDIO MA9) */
   audioTracksPerVideo: number;
+  /** Shorts made from videos per month (wiki AUN-SHORTS-EXTRACT §9); 0 hides the feature */
+  shortsExtractPerMonth: number;
+  /** Hours analysed for Short suggestions per month, on demand and automatically (AUN-SHORTS-SUGGEST §10); 0 hides each */
+  shortsSuggestHoursPerMonth: number;
+  shortsSuggestAutoHoursPerMonth: number;
   live: boolean;
   liveHoursMonth: number;
   liveMaxConcurrent: number;
@@ -177,7 +189,7 @@ export interface TierFormValues {
   agentWritesPerDay: number | null;
 }
 
-export type TierField = 'name' | 'nameAr' | 'description' | 'descriptionAr' | 'sortOrder' | 'perHour' | 'perDay' | 'maxConcurrent' | 'maxChannels' | 'captionMinutesMonth' | 'liveHoursMonth' | 'liveMaxConcurrent' | 'liveMaxStreamMinutes' | 'audioTracksPerVideo' | 'notesMax' | 'agentRequestsPerMinute' | 'agentWritesPerDay';
+export type TierField = 'name' | 'nameAr' | 'description' | 'descriptionAr' | 'sortOrder' | 'perHour' | 'perDay' | 'maxConcurrent' | 'maxChannels' | 'captionMinutesMonth' | 'liveHoursMonth' | 'liveMaxConcurrent' | 'liveMaxStreamMinutes' | 'audioTracksPerVideo' | 'shortsExtractPerMonth' | 'shortsSuggestHoursPerMonth' | 'shortsSuggestAutoHoursPerMonth' | 'notesMax' | 'agentRequestsPerMinute' | 'agentWritesPerDay';
 export type TierFormErrors = Partial<Record<TierField, { key: MessageKey; params?: Record<string, string | number> }>>;
 
 /** Field errors for a tier form (empty: valid). Mirrors validateTier in api-videos. No id: api-videos makes it from the name. */
@@ -213,6 +225,9 @@ export function validateTierForm(form: TierFormValues, _opts: { create?: boolean
   if (form.maxChannels !== null) inRange('maxChannels', form.maxChannels);
   inRange('captionMinutesMonth', form.captionMinutesMonth);
   inRange('audioTracksPerVideo', form.audioTracksPerVideo);
+  inRange('shortsExtractPerMonth', form.shortsExtractPerMonth);
+  inRange('shortsSuggestHoursPerMonth', form.shortsSuggestHoursPerMonth);
+  inRange('shortsSuggestAutoHoursPerMonth', form.shortsSuggestAutoHoursPerMonth);
   if (form.live) {
     inRange('liveHoursMonth', form.liveHoursMonth);
     inRange('liveMaxConcurrent', form.liveMaxConcurrent);
@@ -243,6 +258,10 @@ export function tierToForm(tier?: CreatorTier): TierFormValues {
     maxChannels: tier ? tier.maxChannels : 3,
     captionMinutesMonth: tier?.captionMinutesMonth ?? 0,
     audioTracksPerVideo: tier?.audioTracksPerVideo ?? 0,
+    // Shorts allowances start at 0: the features stay hidden until an admin gives the tier some
+    shortsExtractPerMonth: tier?.shortsExtractPerMonth ?? 0,
+    shortsSuggestHoursPerMonth: tier?.shortsSuggestHoursPerMonth ?? 0,
+    shortsSuggestAutoHoursPerMonth: tier?.shortsSuggestAutoHoursPerMonth ?? 0,
     // A new tier starts without live; its limits start from the Creator tier's
     live: tier?.live ?? false,
     liveHoursMonth: tier?.liveHoursMonth || DEFAULT_CREATOR_TIER.liveHoursMonth,

@@ -60,6 +60,7 @@ const TIER_BODY = [
   'recitationMetadata', 'notesMax', 'supportReceive', 'live', 'liveHoursMonth', 'liveMaxConcurrent', 'liveMaxStreamMinutes', 'liveChat', 'livePremieres', 'liveEvents',
   'uploads', 'channels', 'pages', 'requestable', 'hidden', 'sortOrder', 'nameAr', 'description', 'descriptionAr',
   'agentAccess', 'agentRequestsPerMinute', 'agentWritesPerDay', 'channelDesign',
+  'shortsExtractPerMonth', 'shortsSuggestHoursPerMonth', 'shortsSuggestAutoHoursPerMonth',
 ];
 
 type Assignment = { tierId: string; source: string; assignedBy?: string; assignedAt?: string };

@@ -419,6 +419,10 @@ const FIELD_LABELS: Record<string, WorkflowLocalized> = {
   captionMinutesMonth: { en: 'Caption minutes per month', ar: 'دقائق الترجمة في الشهر' },
   importCountsAgainstLimits: { en: 'YouTube imports count against upload limits', ar: 'تُحتسب المرئيات المنقولة من يوتيوب ضمن حدود الرفع' },
   audioTracksPerVideo: { en: 'Audio tracks per video', ar: 'المسارات الصوتية لكل مرئي' },
+  // Shorts from videos and suggested Shorts (wiki AUN-SHORTS-EXTRACT §9, AUN-SHORTS-SUGGEST §10)
+  shortsExtractPerMonth: { en: 'Shorts made from videos each month', ar: 'المقاطع القصيرة المصنوعة من المرئيات شهريًا' },
+  shortsSuggestHoursPerMonth: { en: 'Hours analysed for Short suggestions each month', ar: 'ساعات التحليل لاقتراح المقاطع القصيرة شهريًا' },
+  shortsSuggestAutoHoursPerMonth: { en: 'Hours analysed automatically for Short suggestions each month', ar: 'ساعات التحليل التلقائي لاقتراح المقاطع القصيرة شهريًا' },
   recitationMetadata: { en: 'Recitation details', ar: 'تفاصيل التلاوة' },
   notesMax: { en: 'Notes they may keep', ar: 'الملاحظات التي يمكنه حفظها' },
   supportReceive: { en: 'Can receive creator support', ar: 'يمكنه تلقّي دعم صنّاع المحتوى' },

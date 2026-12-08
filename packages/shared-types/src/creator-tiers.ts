@@ -159,6 +159,22 @@ export interface CreatorTier {
    * `unlimited` implies it. On by default for Unlimited only (owner, 2026-12-05).
    */
   channelDesign?: boolean;
+  /**
+   * Shorts the channel owner's channels may make from their videos per calendar month (UTC; wiki
+   * AUN-SHORTS-EXTRACT §9). 0 = none (the feature is hidden); ignored when `unlimited`. Absent (a
+   * tier stored before the field existed) means 0.
+   */
+  shortsExtractPerMonth?: number;
+  /**
+   * Hours of video the owner's channels may have analysed for suggested Shorts on demand per
+   * calendar month (UTC; wiki AUN-SHORTS-SUGGEST §10). 0 = none (hidden); ignored when `unlimited`.
+   */
+  shortsSuggestHoursPerMonth?: number;
+  /**
+   * Hours of new video analysed for suggested Shorts automatically per calendar month (UTC;
+   * AUN-SHORTS-SUGGEST Phase 2). 0 = none (hidden); ignored when `unlimited`.
+   */
+  shortsSuggestAutoHoursPerMonth?: number;
   /** Agent requests per minute for one holder (all their agents); null = AGENT_DEFAULT_LIMITS */
   agentRequestsPerMinute?: number | null;
   /** Agent writes per day (UTC) for one holder, across every channel; null = AGENT_DEFAULT_LIMITS */
@@ -193,6 +209,10 @@ export const DEFAULT_MEMBER_TIER: Omit<CreatorTier, 'updatedAt' | 'updatedBy'> =
   maxChannels: 1,
   captionMinutesMonth: 0,
   audioTracksPerVideo: 0,
+  // Shorts from videos and their suggestions ship dark (migration 0152): an admin gives a tier an allowance
+  shortsExtractPerMonth: 0,
+  shortsSuggestHoursPerMonth: 0,
+  shortsSuggestAutoHoursPerMonth: 0,
   recitationMetadata: true,
   // No live: Member has no channels to stream on (migration 0060's column defaults)
   live: false,
@@ -222,6 +242,10 @@ export const DEFAULT_CREATOR_TIER: Omit<CreatorTier, 'updatedAt' | 'updatedBy'> 
   captionMinutesMonth: 0,
   importCountsAgainstLimits: true,
   audioTracksPerVideo: 0,
+  // Shorts from videos and their suggestions ship dark (migration 0152): an admin gives a tier an allowance
+  shortsExtractPerMonth: 0,
+  shortsSuggestHoursPerMonth: 0,
+  shortsSuggestAutoHoursPerMonth: 0,
   recitationMetadata: true,
   // Live (owner 2026-11-14): on, 20 h a month, one stream at a time, 4 h per stream.
   // Self-hosted live costs Workers requests + R2 (no egress): about $0.01 per stream-hour
@@ -252,6 +276,10 @@ export const DEFAULT_UNLIMITED_TIER: Omit<CreatorTier, 'updatedAt' | 'updatedBy'
   captionMinutesMonth: 0,
   importCountsAgainstLimits: true,
   audioTracksPerVideo: 0,
+  // Shorts from videos and their suggestions ship dark (migration 0152): an admin gives a tier an allowance
+  shortsExtractPerMonth: 0,
+  shortsSuggestHoursPerMonth: 0,
+  shortsSuggestAutoHoursPerMonth: 0,
   recitationMetadata: true,
   live: true,
   liveHoursMonth: 0,
@@ -269,6 +297,9 @@ export const CREATOR_TIER_BOUNDS = {
   maxChannels: { min: 1, max: 1000 },
   captionMinutesMonth: { min: 0, max: 1_000_000 },
   audioTracksPerVideo: { min: 0, max: 16 },
+  shortsExtractPerMonth: { min: 0, max: 10_000 },
+  shortsSuggestHoursPerMonth: { min: 0, max: 10_000 },
+  shortsSuggestAutoHoursPerMonth: { min: 0, max: 10_000 },
   liveHoursMonth: { min: 1, max: 10_000 },
   liveMaxConcurrent: { min: 1, max: 100 },
   liveMaxStreamMinutes: { min: 10, max: 1440 },
@@ -326,6 +357,15 @@ export const tierAllowsUploads = (tier: Pick<CreatorTier, 'unlimited' | 'uploads
 export const tierAllowsChannels = (tier: Pick<CreatorTier, 'unlimited' | 'channels'> | null | undefined): boolean => !!tier && (tier.unlimited || tier.channels);
 
 /** Whether a tier lets its holder go live (unlimited implies it). */
+/** Shorts from videos (wiki AUN-SHORTS-EXTRACT §9): the channel owner's tier has a monthly allowance (unlimited implies it). */
+export const tierAllowsShortsExtract = (tier: Pick<CreatorTier, 'unlimited' | 'shortsExtractPerMonth'> | null | undefined): boolean =>
+  !!tier && (tier.unlimited || (tier.shortsExtractPerMonth ?? 0) > 0);
+/** Suggested Shorts on demand (wiki AUN-SHORTS-SUGGEST §10): the channel owner's tier has hours (unlimited implies it). */
+export const tierAllowsShortsSuggest = (tier: Pick<CreatorTier, 'unlimited' | 'shortsSuggestHoursPerMonth'> | null | undefined): boolean =>
+  !!tier && (tier.unlimited || (tier.shortsSuggestHoursPerMonth ?? 0) > 0);
+/** Automatic suggested Shorts (AUN-SHORTS-SUGGEST Phase 2): the channel owner's tier has hours (unlimited implies it). */
+export const tierAllowsShortsSuggestAuto = (tier: Pick<CreatorTier, 'unlimited' | 'shortsSuggestAutoHoursPerMonth'> | null | undefined): boolean =>
+  !!tier && (tier.unlimited || (tier.shortsSuggestAutoHoursPerMonth ?? 0) > 0);
 /** Channel design (wiki AUN-CHANNEL-DESIGN CD-D1): the channel owner's tier must allow it. */
 export const tierAllowsChannelDesign = (tier: Pick<CreatorTier, 'unlimited' | 'channelDesign'> | null | undefined): boolean => !!tier && (tier.unlimited || tier.channelDesign === true);
 export const tierAllowsLive = (tier: Pick<CreatorTier, 'unlimited' | 'live'> | null | undefined): boolean => !!tier && (tier.unlimited || tier.live);
