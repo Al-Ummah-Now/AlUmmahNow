@@ -19,12 +19,22 @@
  * gets the full answer and a second read-only tool (`aun_list_channels`) runs, then puts the switch
  * back as it was. The override is cleared and the account erased afterwards. Deployed only: it
  * needs the real gateway.
+ *
+ * The connect relay (`mcp.<env>/connect`, AUN-AGENTS §5.4; #2279 + Auth #585): every run checks
+ * the deployed pages that need no link (unknown or missing link: 410, the mismatch and sign-in
+ * notices in en and ar, a stray callback), so a broken relay never shows 503. When agents are on
+ * and a tool can mint a link (`aun_manage_youtube_import` connect: the token has import:write, the
+ * run account a channel, YouTube import is configured), one link for account A is opened three
+ * ways: signed out (Auth's sign-in, never a 503), signed in as another run account B (403
+ * identity_mismatch, nothing to continue) and as A (the Continue page: B used nothing up). A then
+ * cancels it, so it ends without anyone going to Google. Where no link can be minted the run says
+ * why and keeps the page checks.
  */
 import { createHash, randomBytes } from 'crypto';
 import { createServer } from 'http';
 import type { AddressInfo } from 'net';
 import { chromium, expect, type Page } from '@playwright/test';
-import { test } from './builders';
+import { test, type DataScope } from './builders';
 import { workerAdminPage } from './admin-session';
 import { releaseEnv, target } from './targets';
 import { submitPasswordSignIn, type WebUser } from './web-session';
@@ -52,6 +62,8 @@ interface ToolAnswer {
       user?: { id?: string };
       app?: { clientId?: string };
       channels?: unknown;
+      status?: string;
+      url?: string;
       error?: { code?: string; status?: number; feature?: string };
     };
   };
@@ -116,8 +128,50 @@ async function adminApi(token: string, path: string, init: RequestInit = {}): Pr
   return fetch(`${target().adminApi}${path}`, { ...init, headers });
 }
 
+/**
+ * Whether the site's agentAccess switch is on for this run. A manual QA run with the seeded super
+ * admin turns it on, then back as it was in cleanup.
+ */
+async function agentAccessForRun(token: string, ownData: DataScope): Promise<{ switchOn: boolean; superAdmin: { token: string } | null }> {
+  if ((await agentSwitch(token))?.effective === true) return { switchOn: true, superAdmin: null };
+  const superAdmin = await superAdminSession();
+  if (!superAdmin) return { switchOn: false, superAdmin: null };
+  ownData.onCleanup('super admin session', () => superAdmin.close());
+  const before = await agentSwitch(superAdmin.token);
+  expect(before, 'the agentAccess switch is listed').toBeTruthy();
+  const on = await adminApi(superAdmin.token, '/api/features/agentAccess', {
+    method: 'PUT',
+    body: JSON.stringify({ enabled: true, expectedVersion: before!.version, reason: 'Release E2E: agent connects through the MCP gateway' }),
+  });
+  expect(on.status, `turning agentAccess on: ${await on.clone().text()}`).toBe(200);
+  ownData.onCleanup('agentAccess switch back as it was', async () => {
+    const now = await agentSwitch(superAdmin.token);
+    if (!now || now.enabled === before!.enabled) return;
+    const back = await adminApi(superAdmin.token, '/api/features/agentAccess', {
+      method: 'PUT',
+      body: JSON.stringify({ enabled: before!.enabled, expectedVersion: now.version, reason: 'Release E2E: back as it was' }),
+    });
+    expect(back.status, `agentAccess back to ${before!.enabled}: ${await back.clone().text()}`).toBe(200);
+    console.log(`[agent-mcp] ${releaseEnv()}: agentAccess switch back to ${before!.enabled ? 'on' : 'off'}`);
+  });
+  await expect.poll(async () => (await agentSwitch(superAdmin.token))?.effective, { message: 'agentAccess is in effect', timeout: 30_000 }).toBe(true);
+  return { switchOn: true, superAdmin };
+}
+
+/** Lets the run account use agents (Admin → user → Agent access: Allow); the override is cleared afterwards. */
+async function allowAgents(token: string, user: WebUser, ownData: DataScope): Promise<void> {
+  const allow = await adminApi(token, `/api/content/users/${encodeURIComponent(user.userId)}/agent-access`, {
+    method: 'PUT',
+    body: JSON.stringify({ override: 'allow', reason: 'Release E2E: agent connects through the MCP gateway' }),
+  });
+  expect(allow.status, `allowing agents for the run account: ${await allow.clone().text()}`).toBe(200);
+  ownData.onCleanup('agent access override', () =>
+    adminApi(token, `/api/content/users/${encodeURIComponent(user.userId)}/agent-access`, { method: 'PUT', body: JSON.stringify({ override: null }) }),
+  );
+}
+
 /** One stateless tools/call (MCP 2025-11-25, no session; what ChatGPT and `aun mcp` send). */
-async function callTool(token: string, name: string): Promise<{ status: number; body: ToolAnswer }> {
+async function callTool(token: string, name: string, args: Record<string, unknown> = {}): Promise<{ status: number; body: ToolAnswer }> {
   const res = await fetch(MCP[releaseEnv()], {
     method: 'POST',
     headers: {
@@ -126,7 +180,7 @@ async function callTool(token: string, name: string): Promise<{ status: number; 
       'MCP-Protocol-Version': '2025-11-25',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name, arguments: {} } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name, arguments: args } }),
   });
   const text = await res.text();
   // A Streamable HTTP answer may come as one SSE event
@@ -135,7 +189,16 @@ async function callTool(token: string, name: string): Promise<{ status: number; 
 }
 
 /** The sign-in an agent makes: authorize for the gateway's resource, allow on the consent screen, the code for tokens. */
-async function agentSignIn(page: Page, user: WebUser): Promise<{ access_token: string; refresh_token?: string; scope?: string }> {
+async function agentSignIn(page: Page, user: WebUser, scopes = SCOPES): Promise<AgentTokens> {
+  const tokens = await agentSignInOrRefusal(page, user, scopes);
+  expect(typeof tokens === 'string' ? tokens : null, 'the sign-in was refused').toBeNull();
+  return tokens as AgentTokens;
+}
+
+type AgentTokens = { access_token: string; refresh_token?: string; scope?: string };
+
+/** agentSignIn, but Auth refusing the scopes (invalid_scope, access_denied) comes back as its error code. */
+async function agentSignInOrRefusal(page: Page, user: WebUser, scopes: string): Promise<AgentTokens | string> {
   // The loopback listener an agent opens (RFC 8252 §7.3): any free port; the client is registered
   // with http://127.0.0.1/callback and Auth sends the browser to the port it was given
   let callback: URL | null = null;
@@ -146,7 +209,7 @@ async function agentSignIn(page: Page, user: WebUser): Promise<{ access_token: s
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const redirect = `http://127.0.0.1:${(server.address() as AddressInfo).port}/callback`;
   try {
-    return await authorizeAndRedeem(page, user, redirect, () => callback);
+    return await authorizeAndRedeem(page, user, redirect, () => callback, scopes);
   } finally {
     server.closeAllConnections();
     server.close();
@@ -154,7 +217,7 @@ async function agentSignIn(page: Page, user: WebUser): Promise<{ access_token: s
 }
 
 /** Authorize in the browser, allow on the consent screen, then redeem the code the listener received. */
-async function authorizeAndRedeem(page: Page, user: WebUser, redirect: string, received: () => URL | null): Promise<{ access_token: string; refresh_token?: string; scope?: string }> {
+async function authorizeAndRedeem(page: Page, user: WebUser, redirect: string, received: () => URL | null, scopes: string): Promise<AgentTokens | string> {
   const verifier = b64url(randomBytes(32));
   const challenge = b64url(createHash('sha256').update(verifier).digest());
   const state = b64url(randomBytes(16));
@@ -166,7 +229,7 @@ async function authorizeAndRedeem(page: Page, user: WebUser, redirect: string, r
     state,
     code_challenge: challenge,
     code_challenge_method: 'S256',
-    scope: SCOPES,
+    scope: scopes,
     resource: MCP[releaseEnv()],
     ui_locales: 'en',
   }).toString();
@@ -191,15 +254,21 @@ async function authorizeAndRedeem(page: Page, user: WebUser, redirect: string, r
   });
 
   await page.goto(url.toString());
-  // The browser is signed in already (sign-up); Auth may still ask for the password
+  // The browser is signed in already (sign-up); Auth may still ask for the password, or refuse the scopes outright
   const consent = page.locator('form[action*="consent"] button[value="allow"]');
   const password = page.locator('input[type="password"]');
-  await expect(consent.or(password).first(), 'the consent screen (or the password form)').toBeVisible({ timeout: 45_000 });
-  if (await password.isVisible()) {
-    await submitPasswordSignIn(page, user.email);
-    await expect(consent, 'the consent screen').toBeVisible({ timeout: 45_000 });
+  await expect
+    .poll(async () => received() !== null || (await consent.or(password).first().isVisible()), { message: 'the consent screen (or the password form)', timeout: 45_000 })
+    .toBe(true);
+  const early = received()?.searchParams.get('error');
+  if (early === 'invalid_scope' || early === 'access_denied') return early;
+  if (!received()) {
+    if (await password.isVisible()) {
+      await submitPasswordSignIn(page, user.email);
+      await expect(consent, 'the consent screen').toBeVisible({ timeout: 45_000 });
+    }
+    await consent.click();
   }
-  await consent.click();
   await expect
     .poll(received, { message: `the code reaches the loopback redirect; the browser went: ${hops.join(' | ')}`, timeout: 45_000 })
     .not.toBeNull();
@@ -226,7 +295,7 @@ async function authorizeAndRedeem(page: Page, user: WebUser, redirect: string, r
   expect(tokens.access_token, 'an access token').toBeTruthy();
   const claims = JSON.parse(Buffer.from(tokens.access_token!.split('.')[1], 'base64url').toString('utf8')) as { aud?: unknown };
   expect([claims.aud].flat(), 'the token is for the gateway only').toEqual([MCP[releaseEnv()]]);
-  return tokens as { access_token: string; refresh_token?: string; scope?: string };
+  return tokens as AgentTokens;
 }
 
 test.describe('Release: agent connects through the MCP gateway', () => {
@@ -238,46 +307,14 @@ test.describe('Release: agent connects through the MCP gateway', () => {
     test.setTimeout(6 * 60_000);
     const admin = await workerAdminPage();
     const token = await adminToken(admin);
-
-    let switchOn = (await agentSwitch(token))?.effective === true;
-    // A manual QA run with the seeded super admin turns the switch on for this run, then back as it was
-    const superAdmin = switchOn ? null : await superAdminSession();
-    if (superAdmin) {
-      ownData.onCleanup('super admin session', () => superAdmin.close());
-      const before = await agentSwitch(superAdmin.token);
-      expect(before, 'the agentAccess switch is listed').toBeTruthy();
-      const on = await adminApi(superAdmin.token, '/api/features/agentAccess', {
-        method: 'PUT',
-        body: JSON.stringify({ enabled: true, expectedVersion: before!.version, reason: 'Release E2E: agent connects through the MCP gateway' }),
-      });
-      expect(on.status, `turning agentAccess on: ${await on.clone().text()}`).toBe(200);
-      ownData.onCleanup('agentAccess switch back as it was', async () => {
-        const now = await agentSwitch(superAdmin.token);
-        if (!now || now.enabled === before!.enabled) return;
-        const back = await adminApi(superAdmin.token, '/api/features/agentAccess', {
-          method: 'PUT',
-          body: JSON.stringify({ enabled: before!.enabled, expectedVersion: now.version, reason: 'Release E2E: back as it was' }),
-        });
-        expect(back.status, `agentAccess back to ${before!.enabled}: ${await back.clone().text()}`).toBe(200);
-        console.log(`[agent-mcp] ${releaseEnv()}: agentAccess switch back to ${before!.enabled ? 'on' : 'off'}`);
-      });
-      await expect.poll(async () => (await agentSwitch(superAdmin.token))?.effective, { message: 'agentAccess is in effect', timeout: 30_000 }).toBe(true);
-      switchOn = true;
-    }
+    const { switchOn, superAdmin } = await agentAccessForRun(token, ownData);
     const path = switchOn ? `on${superAdmin ? ' (turned on for this run by the QA super admin)' : ''}: the full call` : 'off: the call stops at the videos API gate (feature_off)';
     test.info().annotations.push({ type: 'agentAccess', description: path });
     // In the run log too, so a report can say which path ran
     console.log(`[agent-mcp] ${releaseEnv()}: agentAccess switch ${path}`);
 
     const user = await ownData.createUser(page, 'rel-agent-mcp');
-    const allow = await adminApi(token, `/api/content/users/${encodeURIComponent(user.userId)}/agent-access`, {
-      method: 'PUT',
-      body: JSON.stringify({ override: 'allow', reason: 'Release E2E: agent connects through the MCP gateway' }),
-    });
-    expect(allow.status, `allowing agents for the run account: ${await allow.clone().text()}`).toBe(200);
-    ownData.onCleanup('agent access override', () =>
-      adminApi(token, `/api/content/users/${encodeURIComponent(user.userId)}/agent-access`, { method: 'PUT', body: JSON.stringify({ override: null }) }),
-    );
+    await allowAgents(token, user, ownData);
 
     const tokens = await agentSignIn(page, user);
 
@@ -340,5 +377,140 @@ test.describe('Release: agent connects through the MCP gateway', () => {
       });
       expect(refresh.ok, 'the refresh token no longer works').toBe(false);
     }
+  });
+  test('connect relay: the pages that need no link answer, never 503', async () => {
+    const origin = new URL(MCP[releaseEnv()]).origin;
+    const get = async (path: string, lang?: 'ar') => {
+      const res = await fetch(`${origin}${path}`, { redirect: 'manual', headers: lang ? { 'Accept-Language': 'ar' } : {} });
+      return { status: res.status, html: await res.text() };
+    };
+    const kindOf = (html: string) => html.match(/<main[^>]*\sdata-kind="([a-z]+)"/)?.[1];
+
+    // No link, an unknown link and a callback with no check in flight: the "link has ended" page
+    for (const path of ['/connect', `/connect?e=${b64url(randomBytes(24))}`, `/connect/callback?state=${b64url(randomBytes(24))}`]) {
+      const page = await get(path);
+      expect([page.status, kindOf(page.html)], `GET ${path.split('?')[0]}`).toEqual([410, 'gone']);
+    }
+
+    // The mismatch notice (what another account sees), in Arabic from its language button: 403 identity_mismatch
+    const nonce = b64url(randomBytes(24));
+    const mismatch = await get(`/connect/notice?k=mismatch&e=${nonce}&lang=ar`);
+    expect(mismatch.status, 'the mismatch notice').toBe(403);
+    expect(mismatch.html, 'the mismatch notice names identity_mismatch').toMatch(/<main[^>]*data-kind="mismatch"[^>]*data-error="identity_mismatch"/);
+    expect(mismatch.html, 'in Arabic, right to left').toMatch(/<html lang="ar" dir="rtl"/);
+    expect(mismatch.html, '"Sign in as someone else" opens Auth\'s account chooser for the same link').toContain(`href="/connect?e=${nonce}&amp;switch=1&amp;lang=ar"`);
+    expect(mismatch.html, 'nothing to continue').not.toContain('data-testid="connect-continue"');
+
+    // The sign-in notice in English (the language button back): 403 login_required, a way to sign in
+    const signin = await get(`/connect/notice?k=signin&e=${nonce}&lang=en`);
+    expect(signin.status, 'the sign-in notice').toBe(403);
+    expect(signin.html).toMatch(/<main[^>]*data-kind="signin"[^>]*data-error="login_required"/);
+    expect(signin.html).toMatch(/<html lang="en" dir="ltr"/);
+    expect(signin.html).toContain('data-testid="connect-signin"');
+
+    // The page's own files (CSP: self only)
+    const css = await fetch(`${origin}/connect.css`);
+    expect(css.status, 'the connect page stylesheet').toBe(200);
+  });
+
+  test('connect link: signed out signs in, another account is refused (403), its own account continues', async ({ page, browser, ownData }) => {
+    test.setTimeout(8 * 60_000);
+    const origin = new URL(MCP[releaseEnv()]).origin;
+    const skipLink = (why: string) => {
+      test.info().annotations.push({ type: 'connect link', description: `not minted: ${why}` });
+      console.log(`[agent-mcp] ${releaseEnv()}: connect link not minted (${why}); the relay pages are checked by the test above`);
+    };
+
+    const token = await adminToken(await workerAdminPage());
+    const { switchOn } = await agentAccessForRun(token, ownData);
+    if (!switchOn) return skipLink('the agentAccess switch is off');
+
+    // Account A: a creator with a channel, agents allowed, signed in for the gateway with import:write
+    const owner = await ownData.createUser(page, 'rel-agent-connect');
+    await ownData.grantCreator(owner);
+    const channelId = await ownData.createChannel(owner);
+    await allowAgents(token, owner, ownData);
+    const tokens = await agentSignInOrRefusal(page, owner, `${SCOPES} import:write`);
+    if (typeof tokens === 'string') return skipLink(`Auth refused import:write for ${CLIENT_ID} (${tokens})`);
+    if (!(tokens.scope ?? '').split(' ').includes('import:write')) return skipLink(`the token was not given import:write (${tokens.scope ?? 'no scope'})`);
+
+    // The tool mints the relay link (Google's own link stays behind it). The videos API may still read a
+    // just-turned-on switch as off for a few seconds
+    let minted = await callTool(tokens.access_token, 'aun_manage_youtube_import', { action: 'connect', channel_id: channelId });
+    await expect
+      .poll(
+        async () => {
+          if (minted.body.result?.structuredContent?.error?.code !== 'feature_off') return 'answered';
+          minted = await callTool(tokens.access_token, 'aun_manage_youtube_import', { action: 'connect', channel_id: channelId });
+          return minted.body.result?.structuredContent?.error?.code ?? 'answered';
+        },
+        { message: 'the videos API sees agentAccess on', timeout: 90_000, intervals: [5_000] },
+      )
+      .toBe('answered');
+    const answer = minted.body.result?.structuredContent;
+    const link = answer?.url;
+    if (minted.status !== 200 || minted.body.result?.isError || answer?.status !== 'open_link' || typeof link !== 'string') {
+      // YouTube import off or not configured here (no Google client): no link to open
+      return skipLink(`aun_manage_youtube_import connect: ${JSON.stringify(answer?.error ?? minted.body.error ?? answer ?? {}).slice(0, 200)}`);
+    }
+    expect(link, 'the agent gets the relay link, never Google\'s').toMatch(new RegExp(`^${origin.replace(/\./g, '\\.')}/connect\\?e=[A-Za-z0-9_-]{32}$`));
+    test.info().annotations.push({ type: 'connect link', description: 'minted by aun_manage_youtube_import: signed out, another account and the owner checked' });
+
+    const main = (p: Page) => p.locator('main#main');
+    /** The relay's own answers on the way (Auth's hops are not ours to judge): none may be a 5xx */
+    const relayErrors = (p: Page) => {
+      const seen: string[] = [];
+      p.on('response', (r) => {
+        if (r.url().startsWith(origin) && r.request().isNavigationRequest() && r.status() >= 500) seen.push(`${r.status()} ${new URL(r.url()).pathname}`);
+      });
+      return seen;
+    };
+
+    // 1. Signed out: the silent check finds no one and goes to Auth's sign-in form (or the sign-in notice), never 503
+    const outContext = await browser.newContext();
+    try {
+      const out = await outContext.newPage();
+      const outErrors = relayErrors(out);
+      await out.goto(link);
+      const authForm = out.locator('input[type="email"], input[name="email"], input[type="password"]').first();
+      await expect(authForm.or(out.locator('main#main[data-kind="signin"]')), 'signed out: Auth\'s sign-in (or the sign-in notice)').toBeVisible({ timeout: 45_000 });
+      if (await authForm.isVisible()) expect(out.url(), 'the sign-in form is Auth\'s').toMatch(new RegExp(`^${target().auth.replace(/\./g, '\\.')}`));
+      expect(outErrors, 'the relay never answered 5xx').toEqual([]);
+    } finally {
+      await outContext.close();
+    }
+
+    // 2. Signed in as another person (B, a run account of its own, erased afterwards): 403 identity_mismatch
+    const otherContext = await browser.newContext();
+    try {
+      const other = await otherContext.newPage();
+      await ownData.createUser(other, 'rel-agent-connect-b');
+      const otherErrors = relayErrors(other);
+      const refused = await other.goto(link);
+      await expect(main(other), 'another account sees the mismatch notice').toHaveAttribute('data-kind', 'mismatch', { timeout: 45_000 });
+      expect(refused?.status(), 'another account: 403').toBe(403);
+      await expect(main(other)).toHaveAttribute('data-error', 'identity_mismatch');
+      await expect(other.getByTestId('connect-continue'), 'nothing to continue').toHaveCount(0);
+      await expect(other.getByTestId('connect-switch'), '"Sign in as someone else"').toBeVisible();
+      expect(otherErrors, 'the relay never answered 5xx').toEqual([]);
+    } finally {
+      await otherContext.close();
+    }
+
+    // 3. Its own person: the silent check passes and the Continue page names YouTube. B used nothing up
+    const ownErrors = relayErrors(page);
+    const shown = await page.goto(link);
+    await expect(main(page), 'the owner sees the Continue page').toHaveAttribute('data-kind', 'continue', { timeout: 45_000 });
+    expect(shown?.status(), 'the Continue page').toBe(200);
+    await expect(page.getByTestId('connect-continue')).toBeVisible();
+    await expect(page.locator('#ep-title')).toContainText('YouTube');
+    expect(ownErrors, 'the relay never answered 5xx').toEqual([]);
+
+    // Cancel: the link ends without going to Google, and is gone afterwards
+    await page.getByTestId('connect-cancel').click();
+    await expect(main(page), 'cancelled').toHaveAttribute('data-kind', 'cancelled', { timeout: 30_000 });
+    const after = await page.goto(link);
+    expect(after?.status(), 'a cancelled link has ended').toBe(410);
+    await expect(main(page)).toHaveAttribute('data-kind', 'gone');
   });
 });
