@@ -74,6 +74,8 @@ export const FEATURE_ROUTES: readonly FeatureRoute[] = Object.freeze([
   r('api-videos', 'POST', '/api/studio/short-suggestions/bulk-dismiss', 'shortsSuggest'),
   r('api-videos', 'POST', '/api/studio/short-suggestions/:id/dismiss', 'shortsSuggest'),
   r('api-videos', 'POST', '/api/studio/short-suggestions/:id/extracted', 'shortsSuggest'),
+  r('api-videos', 'GET', '/api/studio/short-suggest-settings', 'shortsSuggestAuto'),
+  r('api-videos', 'PUT', '/api/studio/short-suggest-settings', 'shortsSuggestAuto'),
   // Live: new streams and sessions; streams on air continue
   r('api-videos', 'POST', '/api/live-streams', 'live'),
   // Starts a stream (live) or a premiere (livePremieres, wiki E17): the handler knows which
@@ -179,6 +181,7 @@ export const FEATURE_AREAS: readonly FeatureArea[] = Object.freeze([
   { app: 'api-videos', prefix: '/api/videos/:videoId/audio-tracks', key: 'audioTracks' },
   { app: 'api-videos', prefix: '/api/studio/short-suggestions', key: 'shortsSuggest' },
   { app: 'api-videos', prefix: '/api/studio/projects/:videoId/short-suggestions', key: 'shortsSuggest' },
+  { app: 'api-videos', prefix: '/api/studio/short-suggest-settings', key: 'shortsSuggestAuto' },
   { app: 'api-videos', prefix: '/api/live-streams', key: 'live' },
   { app: 'api-videos', prefix: '/api/videos/:videoId/captions/jobs', key: 'captionsTranscribe' },
   { app: 'api-videos', prefix: '/api/videos/:videoId/captions/translations', key: 'captionsTranslate' },
@@ -333,7 +336,6 @@ export const FEATURE_ROUTE_EXEMPTIONS: readonly FeatureRouteExemption[] = Object
 export const FEATURE_KEYS_WITHOUT_ROUTES: Readonly<Partial<Record<FeatureKey, string>>> = Object.freeze({
   liveEvents: 'E17 enforces event stream tags in the live stream handlers',
   charityDonations: 'MEMBERS adds its routes and maps them here',
-  shortsSuggestAuto: 'AUN-SHORTS-SUGGEST Phase 2 adds its feed and channel setting routes and maps them here',
   supportDormantTransfer: 'no route: the monthly support.dormant job reads it',
   playerCredits: 'Video and subtitle handlers apply the switch to caption content and attribution while keeping playback routes available',
   qibla: 'E21.1 calculates locally; any preference routes arrive with that story',

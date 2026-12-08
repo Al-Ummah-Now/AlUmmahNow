@@ -242,3 +242,35 @@ describe('Make a Short page (wiki AUN-SHORTS-EXTRACT)', () => {
     expect(checkPath('owner', [...path, 'more'], ON)).toEqual({ status: 'unknown' });
   });
 });
+
+describe('Short suggestions tab (wiki AUN-SHORTS-SUGGEST §9.3)', () => {
+  const path = ['content', 'shorts-suggestions'];
+  const ON = { shortsSuggest: true };
+  const content = (role: StudioRole, features: Record<string, boolean>) => visibleTabs(role, STUDIO_NAV.find((item) => item.id === 'content')!, features).map((tab) => tab.id);
+
+  it('is hidden and unknown (404) for every role while the switch is off or missing', () => {
+    for (const role of ['owner', 'admin', 'editor', 'moderator'] as const) {
+      expect(content(role, {})).not.toContain('shorts-suggestions');
+      expect(content(role, { shortsSuggest: false })).not.toContain('shorts-suggestions');
+      expect(checkPath(role, path)).toEqual({ status: 'unknown' });
+      expect(checkPath(role, path, { shortsSuggest: false, shortsSuggestAuto: true })).toEqual({ status: 'unknown' });
+    }
+  });
+
+  it('shows and opens for roles that edit videos when on', () => {
+    for (const role of ['owner', 'admin', 'editor'] as const) {
+      expect(content(role, ON)).toContain('shorts-suggestions');
+      expect(checkPath(role, path, ON)).toEqual({ status: 'ok' });
+    }
+  });
+
+  it('is no access for a moderator when on', () => {
+    expect(can('moderator', 'video.edit')).toBe(false);
+    expect(content('moderator', ON)).not.toContain('shorts-suggestions');
+    expect(checkPath('moderator', path, ON)).toEqual({ status: 'forbidden' });
+  });
+
+  it('has no deeper pages', () => {
+    expect(checkPath('owner', [...path, 'x'], ON)).toEqual({ status: 'unknown' });
+  });
+});

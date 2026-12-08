@@ -80,6 +80,8 @@ export const STUDIO_NAV: readonly StudioNavItem[] = [
       { id: 'live', requires: ['live.manage', 'live.moderate'], feature: 'live' },
       // Move from YouTube (wiki AUN-YT-IMPORT): whoever can upload to the channel
       { id: 'youtube', requires: ['video.upload'], feature: 'youtubeImport' },
+      // Short suggestions across the channel's videos (wiki AUN-SHORTS-SUGGEST §9.3): whoever edits videos
+      { id: 'shorts-suggestions', requires: ['video.edit'], feature: 'shortsSuggest' },
       { id: 'posts', requires: ['post.manage'] },
     ],
   },
@@ -169,6 +171,11 @@ export function checkPath(role: StudioRole, segments: readonly string[], feature
     if (segments.length !== 4 || features.shortsExtract !== true) return { status: 'unknown' };
     if (!meets(role, tab.requires) || !can(role, 'video.edit') || !can(role, 'video.upload')) return { status: 'forbidden' };
     return { status: 'ok' };
+  }
+  // Short suggestions (wiki AUN-SHORTS-SUGGEST): unknown (404) for every role while the switch is off
+  if (item.id === 'content' && tab.id === 'shorts-suggestions') {
+    if (segments.length !== 2 || !featureOn(features, tab.feature)) return { status: 'unknown' };
+    return meets(role, tab.requires) ? { status: 'ok' } : { status: 'forbidden' };
   }
   if (!meets(role, tab.requires)) return { status: 'forbidden' };
   if (!featureOn(features, tab.feature)) return { status: 'unknown' };

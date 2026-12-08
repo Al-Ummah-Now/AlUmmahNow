@@ -25,6 +25,9 @@ export interface Channel extends Timestamps, SoftDelete, Moderation {
   isSuspended?: boolean;
   suspension?: { at: string; reason?: string };
 
+  /** Suggested Shorts Phase 2 (AUN-SHORTS-SUGGEST §9.4): analyse new videos automatically; default off */
+  shortSuggestSettings?: { auto: boolean; includePrivate: boolean };
+
   // Privacy (user-controlled - owner + admins can access)
   isPrivate?: boolean;
 

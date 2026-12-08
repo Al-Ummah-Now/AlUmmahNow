@@ -9,12 +9,13 @@ import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { MessageType, captionDraftKey, shortsAudioProfileKey, shortsMonthKey, type CaptionDraft } from '@al-ummah/shared-types';
 import { assignTier, saveTier } from '../src/lib/creatorTiers';
-import { ShortSuggestionDismiss, ShortSuggestionExtracted, ShortSuggestionsBulkDismiss, ShortSuggestionsCreate, ShortSuggestionsGet, ShortSuggestionsList } from '../src/endpoints/shorts/suggestions';
+import { ShortSuggestSettingsGet, ShortSuggestSettingsPut, ShortSuggestionDismiss, ShortSuggestionExtracted, ShortSuggestionsBulkDismiss, ShortSuggestionsCreate, ShortSuggestionsGet, ShortSuggestionsList } from '../src/endpoints/shorts/suggestions';
 import { createShortsInternalRouter } from '../src/endpoints/shorts/suggestionsInternal';
-import { resumeShortSuggestionRuns } from '../src/lib/shorts/suggestions';
+import { AUTO_SUGGEST_REQUESTER, maybeAutoSuggestShorts, resumeShortSuggestionRuns } from '../src/lib/shorts/suggestions';
+import { memberMayActAs } from '../src/lib/channelAccess';
 import worker from '../src/index';
 import { SqliteD1 } from './search-sqlite-d1';
-import { buildApp } from './helpers';
+import { MemoryBucket, buildApp } from './helpers';
 
 const NOW = new Date();
 const MONTH = NOW.toISOString().slice(0, 7);
@@ -359,5 +360,186 @@ describe('suggested Shorts API', () => {
 		assert.equal(staleRow?.status, 'failed');
 		assert.equal(staleRow?.counted_minutes, 0, 'refunded held minutes on stuck run');
 		assert.equal((await runs()).length, 1);
+	});
+});
+
+// --- Phase 2: the channel's automatic setting and automatic runs ------------------------------------
+
+/** Switch on shortsSuggestAuto and the switches it needs (shortsSuggest → shortsExtract → upload). */
+const AUTO_ON = (d1: D1Database) => {
+	for (const key of ['upload', 'shortsExtract', 'shortsSuggest', 'shortsSuggestAuto']) {
+		(d1 as unknown as SqliteD1).db
+			.prepare("INSERT OR REPLACE INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES (?, 1, 1, 'test', '2026-12-08T00:00:00Z')")
+			.run(key);
+	}
+};
+
+async function autoSetup(opts: { autoHours?: number; unlimited?: boolean; settings?: { auto: boolean; includePrivate?: boolean } | null; video?: Record<string, unknown>; draft?: boolean; switchOn?: boolean } = {}) {
+	const d1 = new SqliteD1() as unknown as D1Database;
+	if (opts.switchOn !== false) AUTO_ON(d1);
+	await saveTier(d1, 'auto', { name: 'Auto', perHour: 5, perDay: 10, maxConcurrent: 2, maxChannels: 1, shortsSuggestHoursPerMonth: 0, shortsSuggestAutoHoursPerMonth: opts.autoHours ?? 10, ...(opts.unlimited ? { unlimited: true } : {}) } as never, 'admin-1', { create: true });
+	await assignTier(d1, 'owner', 'auto', 'admin-1');
+	const settings = opts.settings === undefined ? { auto: true, includePrivate: false } : opts.settings;
+	const channels = new MemoryBucket({
+		ch1: { id: 'ch1', userId: 'owner', members: [{ userId: 'editor', role: 'editor' }, { userId: 'mod', role: 'moderator' }, { userId: 'chadmin', role: 'admin' }], ...(settings ? { shortSuggestSettings: settings } : {}) },
+	});
+	const video = { ...lecture({ isPublic: true }), ...opts.video } as any;
+	const subtitles = new Bucket(opts.draft === false ? {} : { [captionDraftKey('v1', 'ar')]: JSON.stringify(draft()) });
+	const env = { SEARCH_DB: d1, channels, videos: new Bucket({ v1: JSON.stringify(video) }), subtitles, MEDIA_PRIVATE: new Bucket({ [shortsAudioProfileKey('v1', REV)]: '{}' }), queue: queue(), TRANSCODE_QUEUE: queue() };
+	const runs = async () => (await d1.prepare('SELECT * FROM short_suggestion_runs ORDER BY created_at').all<any>()).results;
+	return { env, d1, channels, video, runs };
+}
+
+const settingsApp = (userId: string) =>
+	buildApp((router) => {
+		router.get('/api/studio/short-suggest-settings', ShortSuggestSettingsGet);
+		router.put('/api/studio/short-suggest-settings', ShortSuggestSettingsPut);
+	}, { userId });
+
+const put = (app: Hono, path: string, env: unknown, body: unknown) =>
+	app.request(path, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, env as never);
+
+describe('suggested Shorts Phase 2: channel setting', () => {
+	it('both routes answer 404 feature_off while shortsSuggestAuto is off', async () => {
+		const ctx = { waitUntil() {}, passThroughOnException() {} };
+		for (const off of ['shortsSuggestAuto', 'shortsSuggest']) {
+			for (const method of ['GET', 'PUT']) {
+				const res = await worker.fetch(new Request('https://videos.api.example/api/studio/short-suggest-settings?channelId=ch1', { method }), { FEATURES_FORCE_OFF: off, ENVIRONMENT: 'test' } as never, ctx as never);
+				assert.equal(res.status, 404, `${method} with ${off} off`);
+				assert.equal((await json(res)).code, 'feature_off');
+			}
+		}
+	});
+
+	it('owners and channel admins only (channel.edit): 403 for an editor, a moderator and a stranger', async () => {
+		const { env } = await autoSetup({ settings: null });
+		for (const who of ['editor', 'mod', 'stranger']) {
+			assert.equal((await settingsApp(who).request('/api/studio/short-suggest-settings?channelId=ch1', {}, env as never)).status, 403, `GET as ${who}`);
+			assert.equal((await put(settingsApp(who), '/api/studio/short-suggest-settings?channelId=ch1', env, { auto: true })).status, 403, `PUT as ${who}`);
+		}
+		assert.equal((await settingsApp('owner').request('/api/studio/short-suggest-settings', {}, env as never)).status, 400, 'a channel is needed');
+		// The channelId header path: the member middleware lets only channel.edit write it
+		assert.equal(memberMayActAs('editor', 'PUT', '/api/studio/short-suggest-settings'), false);
+		assert.equal(memberMayActAs('moderator', 'PUT', '/api/studio/short-suggest-settings'), false);
+		assert.equal(memberMayActAs('admin', 'PUT', '/api/studio/short-suggest-settings'), true);
+	});
+
+	it('defaults off, persists auto and includePrivate on the channel record, and reports the automatic month', async () => {
+		const { env, channels, d1 } = await autoSetup({ settings: null, autoHours: 40 });
+		const first = await json(await settingsApp('owner').request('/api/studio/short-suggest-settings?channelId=ch1', {}, env as never));
+		assert.deepEqual(first.data, { auto: false, includePrivate: false, usedMinutes: 0, limitMinutes: 2400 });
+
+		const saved = await put(settingsApp('owner'), '/api/studio/short-suggest-settings?channelId=ch1', env, { auto: true, includePrivate: true });
+		assert.equal(saved.status, 200);
+		assert.deepEqual((await json(saved)).data, { auto: true, includePrivate: true, usedMinutes: 0, limitMinutes: 2400 });
+		assert.deepEqual(JSON.parse(channels.store.get('ch1')!).shortSuggestSettings, { auto: true, includePrivate: true });
+		assert.equal(JSON.parse(channels.store.get('ch1')!).userId, 'owner', 'the rest of the record is kept');
+
+		// A channel admin may change it; leaving includePrivate out keeps it
+		const byAdmin = await put(settingsApp('chadmin'), '/api/studio/short-suggest-settings?channelId=ch1', env, { auto: false });
+		assert.equal(byAdmin.status, 200);
+		assert.deepEqual(JSON.parse(channels.store.get('ch1')!).shortSuggestSettings, { auto: false, includePrivate: true });
+
+		// Only automatic runs count against the automatic month
+		await d1.prepare("INSERT INTO short_suggestion_runs (id, channel_id, owner_id, video_id, requested_by, trigger, status, counted_minutes, counted_month, created_at, updated_at) VALUES ('a', 'ch1', 'owner', 'v2', 'x', 'auto', 'ready', 90, ?, ?, ?), ('m', 'ch1', 'owner', 'v3', 'x', 'manual', 'ready', 30, ?, ?, ?)")
+			.bind(MONTH, NOW.toISOString(), NOW.toISOString(), MONTH, NOW.toISOString(), NOW.toISOString())
+			.run();
+		assert.equal((await json(await settingsApp('chadmin').request('/api/studio/short-suggest-settings?channelId=ch1', {}, env as never))).data.usedMinutes, 90);
+	});
+
+	it('refuses a malformed body (strict schema)', async () => {
+		const { env } = await autoSetup();
+		for (const body of [{}, { auto: 'yes' }, { auto: true, extra: 1 }]) {
+			assert.equal((await put(settingsApp('owner'), '/api/studio/short-suggest-settings?channelId=ch1', env, body)).status, 400, JSON.stringify(body));
+		}
+	});
+});
+
+describe('suggested Shorts Phase 2: maybeAutoSuggestShorts', () => {
+	it('starts an automatic run when everything allows it, counted against the automatic hours', async () => {
+		const { env, video, runs } = await autoSetup();
+		const out = await maybeAutoSuggestShorts(env as never, video);
+		assert.deepEqual(out, { started: true, state: 'started' });
+		const [run] = await runs();
+		assert.equal(run.trigger, 'auto');
+		assert.equal(run.requested_by, AUTO_SUGGEST_REQUESTER);
+		assert.equal(run.counted_minutes, 60);
+		assert.equal(env.queue.sent.length, 1, 'analysis queued (the audio profile was cached)');
+		assert.equal(env.queue.sent[0].payload.trigger, 'auto');
+	});
+
+	it('skips when the switch, the channel setting or the visibility say no', async () => {
+		const off = await autoSetup({ switchOn: false });
+		assert.deepEqual(await maybeAutoSuggestShorts(off.env as never, off.video), { started: false, reason: 'switch_off' });
+		const forced = await autoSetup();
+		assert.deepEqual(await maybeAutoSuggestShorts({ ...forced.env, FEATURES_FORCE_OFF: 'shortsSuggestAuto' } as never, forced.video), { started: false, reason: 'switch_off' });
+
+		const notSet = await autoSetup({ settings: null });
+		assert.deepEqual(await maybeAutoSuggestShorts(notSet.env as never, notSet.video), { started: false, reason: 'auto_off' });
+		const autoOff = await autoSetup({ settings: { auto: false, includePrivate: true } });
+		assert.deepEqual(await maybeAutoSuggestShorts(autoOff.env as never, autoOff.video), { started: false, reason: 'auto_off' });
+
+		for (const visibility of [{ isPublic: false }, { isPublic: false, isUnlisted: true }, { isDraft: true }]) {
+			const h = await autoSetup({ video: visibility });
+			assert.deepEqual(await maybeAutoSuggestShorts(h.env as never, h.video), { started: false, reason: 'not_public' }, JSON.stringify(visibility));
+			assert.equal((await h.runs()).length, 0);
+		}
+		for (const visibility of [{ isPublic: false }, { isPublic: false, isUnlisted: true }]) {
+			const h = await autoSetup({ video: visibility, settings: { auto: true, includePrivate: true } });
+			assert.equal((await maybeAutoSuggestShorts(h.env as never, h.video)).started, true, `included: ${JSON.stringify(visibility)}`);
+		}
+		const draftIncluded = await autoSetup({ video: { isDraft: true }, settings: { auto: true, includePrivate: true } });
+		assert.deepEqual(await maybeAutoSuggestShorts(draftIncluded.env as never, draftIncluded.video), { started: false, reason: 'not_public' }, 'drafts never, even when private videos are included');
+	});
+
+	it('skips Short-length, live, unready videos and videos without subtitles (never transcribes)', async () => {
+		for (const video of [{ duration: 180 }, { duration: 90 }, { isLive: true }, { uploadStatus: 'processing' }, { isDeleted: true }]) {
+			const h = await autoSetup({ video });
+			assert.deepEqual(await maybeAutoSuggestShorts(h.env as never, h.video), { started: false, reason: 'not_eligible' }, JSON.stringify(video));
+		}
+		const bare = await autoSetup({ draft: false });
+		assert.deepEqual(await maybeAutoSuggestShorts(bare.env as never, bare.video), { started: false, reason: 'no_transcript' });
+		assert.equal((await bare.runs()).length, 0);
+		assert.equal(bare.env.TRANSCODE_QUEUE.sent.length + bare.env.queue.sent.length, 0);
+	});
+
+	it('enforces the tier and shortsSuggestAutoHoursPerMonth (manual minutes do not count)', async () => {
+		const noTier = await autoSetup({ autoHours: 0 });
+		assert.deepEqual(await maybeAutoSuggestShorts(noTier.env as never, noTier.video), { started: false, reason: 'tier' });
+
+		const h = await autoSetup({ autoHours: 2 });
+		await h.d1.prepare("INSERT INTO short_suggestion_runs (id, channel_id, owner_id, video_id, requested_by, trigger, status, counted_minutes, counted_month, created_at, updated_at) VALUES ('m', 'ch1', 'owner', 'v9', 'x', 'manual', 'ready', 600, ?, ?, ?)").bind(MONTH, NOW.toISOString(), NOW.toISOString()).run();
+		assert.equal((await maybeAutoSuggestShorts(h.env as never, h.video)).started, true, 'manual minutes are another allowance');
+
+		const full = await autoSetup({ autoHours: 2 });
+		await full.d1.prepare("INSERT INTO short_suggestion_runs (id, channel_id, owner_id, video_id, requested_by, trigger, status, counted_minutes, counted_month, created_at, updated_at) VALUES ('a', 'ch1', 'owner', 'v9', 'x', 'auto', 'ready', 61, ?, ?, ?)").bind(MONTH, NOW.toISOString(), NOW.toISOString()).run();
+		assert.deepEqual(await maybeAutoSuggestShorts(full.env as never, full.video), { started: false, reason: 'allowance' }, '61 + 60 > 120');
+
+		const unlimited = await autoSetup({ autoHours: 0, unlimited: true });
+		await unlimited.d1.prepare("INSERT INTO short_suggestion_runs (id, channel_id, owner_id, video_id, requested_by, trigger, status, counted_minutes, counted_month, created_at, updated_at) VALUES ('a', 'ch1', 'owner', 'v9', 'x', 'auto', 'ready', 99999, ?, ?, ?)").bind(MONTH, NOW.toISOString(), NOW.toISOString()).run();
+		assert.equal((await maybeAutoSuggestShorts(unlimited.env as never, unlimited.video)).started, true);
+	});
+
+	it('is idempotent: the same inputs return the stored answer and an active run is joined', async () => {
+		const h = await autoSetup();
+		assert.deepEqual(await maybeAutoSuggestShorts(h.env as never, h.video), { started: true, state: 'started' });
+		assert.deepEqual(await maybeAutoSuggestShorts(h.env as never, h.video), { started: true, state: 'existing' });
+		await h.d1.prepare("UPDATE short_suggestion_runs SET status = 'ready'").run();
+		assert.deepEqual(await maybeAutoSuggestShorts(h.env as never, h.video), { started: true, state: 'cached' });
+		assert.equal((await h.runs()).length, 1);
+		assert.equal(h.env.queue.sent.length, 1);
+	});
+
+	it('never throws: a broken database is a skip', async () => {
+		const h = await autoSetup();
+		const broken = { ...h.env, SEARCH_DB: { prepare() { throw new Error('down'); } } };
+		const out = await maybeAutoSuggestShorts(broken as never, h.video);
+		assert.equal(out.started, false);
+	});
+
+	it('a press still counts only manual minutes (automatic runs do not eat the press allowance)', async () => {
+		const { env, d1 } = await setup({ hours: 1, video: { duration: 3600 } });
+		await d1.prepare("INSERT INTO short_suggestion_runs (id, channel_id, owner_id, video_id, requested_by, trigger, status, counted_minutes, counted_month, created_at, updated_at) VALUES ('a', 'ch1', 'owner', 'v2', 'x', 'auto', 'ready', 500, ?, ?, ?)").bind(MONTH, NOW.toISOString(), NOW.toISOString()).run();
+		assert.equal((await post(studio('owner'), '/api/studio/projects/v1/short-suggestions', env)).status, 201);
 	});
 });

@@ -23,8 +23,12 @@ import {
 	shortSuggestMinutes,
 	shortsAudioPrefix,
 	shortsAudioProfileKey,
+	featureGate,
+	shortSuggestSettingsOf,
 	shortsMonthKey,
 	tierAllowsShortsSuggest,
+	tierAllowsShortsSuggestAuto,
+	videoVisibility,
 	type AudioProfileJobMessage,
 	type AudioProfileReport,
 	type CaptionDraft,
@@ -37,9 +41,11 @@ import {
 	type ShortSuggestionView,
 	type ShortsSuggestPayload,
 	type SubtitleMetadata,
+	type SwitchesEnv,
 	type VideoObject,
 } from '@al-ummah/shared-types';
 import { reviewTranscriptKey } from '../captions/claim';
+import { channelOwnerTier } from '../creatorTiers';
 import { logger } from '../logger';
 
 type Bucket = {
@@ -255,20 +261,31 @@ const mediaRevOf = (video: VideoObject): string | null => {
 
 // --- Allowance -----------------------------------------------------------------------------------
 
-/** Minutes of the owner's runs this month (held by active runs and charged by finished ones). */
-export async function usedMinutes(env: ShortSuggestionsEnv, ownerId: string, month: string): Promise<number> {
+/**
+ * Minutes of the owner's runs this month (held by active runs and charged by finished ones), per
+ * allowance: presses count against `shortsSuggestHoursPerMonth`, automatic runs against
+ * `shortsSuggestAutoHoursPerMonth` (§10), so one never eats the other.
+ */
+export async function usedMinutes(env: ShortSuggestionsEnv, ownerId: string, month: string, trigger: ShortSuggestionRunView['trigger'] = 'manual'): Promise<number> {
 	const row = await db(env)
-		.prepare('SELECT COALESCE(SUM(counted_minutes), 0) AS used FROM short_suggestion_runs WHERE owner_id = ? AND counted_month = ?')
-		.bind(ownerId, month)
+		.prepare('SELECT COALESCE(SUM(counted_minutes), 0) AS used FROM short_suggestion_runs WHERE owner_id = ? AND counted_month = ? AND trigger = ?')
+		.bind(ownerId, month, trigger)
 		.first<{ used: number }>();
 	return Number(row?.used ?? 0);
 }
 
+/** The monthly minutes a tier allows for presses or automatic runs (null: unlimited). */
+export function allowanceMinutes(tier: CreatorTier | null, trigger: ShortSuggestionRunView['trigger']): number | null {
+	if (tier?.unlimited) return null;
+	if (trigger === 'auto') return tierAllowsShortsSuggestAuto(tier) ? (tier?.shortsSuggestAutoHoursPerMonth ?? 0) * 60 : 0;
+	return tierAllowsShortsSuggest(tier) ? (tier?.shortsSuggestHoursPerMonth ?? 0) * 60 : 0;
+}
+
 /** 402 when the analysis would pass the owner's monthly hours (a plain fact with the reset date, no upsell). */
-export async function checkAllowance(env: ShortSuggestionsEnv, ownerId: string, tier: CreatorTier | null, minutes: number, now: Date): Promise<void> {
-	if (tier?.unlimited) return;
-	const limitMinutes = tierAllowsShortsSuggest(tier) ? (tier?.shortsSuggestHoursPerMonth ?? 0) * 60 : 0;
-	const used = await usedMinutes(env, ownerId, shortsMonthKey(now));
+export async function checkAllowance(env: ShortSuggestionsEnv, ownerId: string, tier: CreatorTier | null, minutes: number, now: Date, trigger: ShortSuggestionRunView['trigger'] = 'manual'): Promise<void> {
+	const limitMinutes = allowanceMinutes(tier, trigger);
+	if (limitMinutes === null) return;
+	const used = await usedMinutes(env, ownerId, shortsMonthKey(now), trigger);
 	if (used + minutes > limitMinutes) {
 		const resetsAt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
 		throw new ShortSuggestionHttpError(402, 'shorts_suggest_quota', { limitMinutes, usedMinutes: used, neededMinutes: minutes, resetsAt });
@@ -401,7 +418,7 @@ export async function requestShortSuggestions(
 	}
 
 	const minutes = shortSuggestMinutes(duration);
-	await checkAllowance(env, input.ownerId, input.tier, minutes, now);
+	await checkAllowance(env, input.ownerId, input.tier, minutes, now, input.trigger ?? 'manual');
 
 	let captionJobId: string | null = null;
 	if (!transcript) {
@@ -435,6 +452,78 @@ export async function requestShortSuggestions(
 	const run = transcript ? await startAnalysis(env, id, now) : (await readRun(env, id))!;
 	logger.info('[ShortSuggestions] Run started', { runId: id, videoId: video.id, status: run.status, transcript: transcript?.source ?? null, rev, minutes, force: input.force });
 	return { state: 'started', run: toRunView(run), suggestions: [] };
+}
+
+// --- Phase 2: automatic suggestions --------------------------------------------------------------
+
+/** Who requested an automatic run (`requested_by`). */
+export const AUTO_SUGGEST_REQUESTER = 'system:shorts-suggest-auto';
+
+export interface AutoSuggestEnv extends ShortSuggestionsEnv, SwitchesEnv {
+	SEARCH_DB?: unknown;
+	/** Channel records (R2) */
+	channels?: unknown;
+}
+
+export type AutoSuggestOutcome =
+	| { started: true; state: 'cached' | 'existing' | 'started' }
+	| {
+			started: false;
+			reason: 'switch_off' | 'not_eligible' | 'not_public' | 'channel_unavailable' | 'auto_off' | 'tier' | 'allowance' | 'no_transcript' | 'needs_captions' | 'error';
+	  };
+
+/**
+ * A video finished processing or got its subtitles (Phase 2, §3.2): suggest Shorts from it without
+ * a press when the switch, the channel's setting and the owner's tier allow, within the automatic
+ * monthly hours. Never starts a transcription (§5.2) and never throws: callers run it best-effort.
+ * A video already analysed for the same revision and transcript costs nothing (the stored answer).
+ */
+export async function maybeAutoSuggestShorts(env: AutoSuggestEnv, video: VideoObject | null | undefined, now = new Date()): Promise<AutoSuggestOutcome> {
+	try {
+		if (!video || !env.SEARCH_DB || !env.queue) return { started: false, reason: 'not_eligible' };
+		const duration = videoDurationSeconds(video);
+		if (video.uploadStatus !== 'ready' || video.isLive || video.isDeleted || !video.channelId || duration === null || duration <= SHORT_MAX_SECONDS) {
+			return { started: false, reason: 'not_eligible' };
+		}
+		if (!(await featureGate(env, 'shortsSuggestAuto')).on) return { started: false, reason: 'switch_off' };
+
+		const object = env.channels ? await (env.channels as Bucket).get(video.channelId) : null;
+		const channel = object ? ((object.json ? await object.json() : JSON.parse(await object.text())) as { userId?: string; isDeleted?: boolean; isSuspended?: boolean; shortSuggestSettings?: unknown }) : null;
+		if (!channel?.userId || channel.isDeleted || channel.isSuspended) return { started: false, reason: 'channel_unavailable' };
+		const settings = shortSuggestSettingsOf(channel);
+		if (!settings.auto) return { started: false, reason: 'auto_off' };
+		// Drafts never; unlisted and private only when the channel includes them
+		if (video.isDraft || (videoVisibility(video) !== 'public' && !settings.includePrivate)) return { started: false, reason: 'not_public' };
+
+		const tier = await channelOwnerTier(env.SEARCH_DB as D1Database, channel.userId);
+		if (!tierAllowsShortsSuggestAuto(tier)) return { started: false, reason: 'tier' };
+		const limit = allowanceMinutes(tier, 'auto');
+		if (limit !== null && (await usedMinutes(env, channel.userId, shortsMonthKey(now), 'auto')) + shortSuggestMinutes(duration) > limit) {
+			return { started: false, reason: 'allowance' };
+		}
+		// Only videos that already have subtitles: Phase 2 never transcribes
+		if (!(await resolveSuggestTranscript(env, video))) return { started: false, reason: 'no_transcript' };
+
+		const out = await requestShortSuggestions(env, { video, userId: AUTO_SUGGEST_REQUESTER, ownerId: channel.userId, tier, force: false, trigger: 'auto' }, now);
+		if (out.state === 'needs_captions') return { started: false, reason: 'needs_captions' };
+		if (out.state === 'started') logger.info('[ShortSuggestions] Automatic run started', { videoId: video.id, channelId: video.channelId });
+		return { started: true, state: out.state };
+	} catch (error) {
+		if (error instanceof ShortSuggestionHttpError && error.code === 'shorts_suggest_quota') return { started: false, reason: 'allowance' };
+		logger.warn('[ShortSuggestions] Automatic suggestions skipped', { videoId: video?.id, error: error instanceof Error ? error.message : String(error) });
+		return { started: false, reason: 'error' };
+	}
+}
+
+/** Load the video and run `maybeAutoSuggestShorts` (for callers holding only its id). Never throws. */
+export async function maybeAutoSuggestShortsById(env: AutoSuggestEnv & { videos?: unknown }, videoId: string, now = new Date()): Promise<AutoSuggestOutcome> {
+	try {
+		const video = await readJson<VideoObject>(env.videos as Bucket | undefined, videoId);
+		return await maybeAutoSuggestShorts(env, video ? { ...video, id: video.id ?? videoId } : null, now);
+	} catch (error) {
+		logger.warn('[ShortSuggestions] Automatic suggestions skipped', { videoId, error: error instanceof Error ? error.message : String(error) });
+		return { started: false, reason: 'error' };
+	}
 }
 
 /** The media worker's audio-profile report: the analysis goes ahead (on subtitles alone when the profile failed). */

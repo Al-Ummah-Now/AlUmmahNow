@@ -182,6 +182,7 @@ export const OPERATIONS = {
 	get_SavedPostsList: { method: "GET", path: "/api/v1/library/saved-posts" },
 	get_SearchGet: { method: "GET", path: "/api/v1/search" },
 	get_SearchSuggestionsGet: { method: "GET", path: "/api/v1/search/suggestions" },
+	get_ShortSuggestSettingsGet: { method: "GET", path: "/api/v1/studio/short-suggest-settings" },
 	get_ShortSuggestionsGet: { method: "GET", path: "/api/v1/studio/projects/{videoId}/short-suggestions" },
 	get_ShortSuggestionsList: { method: "GET", path: "/api/v1/studio/short-suggestions" },
 	get_ShortsPublicFeed: { method: "GET", path: "/api/v1/shorts" },
@@ -391,6 +392,7 @@ export const OPERATIONS = {
 	put_PublicProfileSettingsUpdate: { method: "PUT", path: "/api/v1/profile/public" },
 	put_RenditionFilePut: { method: "PUT", path: "/api/v1/videos/{videoId}/renditions/{stagingId}/files/{rung}/{file}" },
 	put_SetDefaultTemplateEndpoint: { method: "PUT", path: "/api/v1/upload-defaults/{id}/default" },
+	put_ShortSuggestSettingsPut: { method: "PUT", path: "/api/v1/studio/short-suggest-settings" },
 	put_StudioProjectPut: { method: "PUT", path: "/api/v1/studio/projects/{videoId}" },
 	put_SubtitlesSetDefault: { method: "PUT", path: "/api/v1/videos/{videoId}/subtitles/{language}/default" },
 	put_UpdateCommunityPost: { method: "PUT", path: "/api/v1/community/channels/{channelId}/posts/{postId}" },
@@ -5272,6 +5274,24 @@ export interface Operations {
 			count?: number;
 			metadata?: Record<string, unknown>;
 		})[];
+	};
+	/** GET /api/v1/studio/short-suggest-settings — The channel's automatic Short suggestions setting and this month's automatic minutes */
+	get_ShortSuggestSettingsGet: {
+		path: never;
+		query: {
+			channelId?: string;
+		};
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				auto: boolean;
+				includePrivate: boolean;
+				usedMinutes: number;
+				limitMinutes: number | null;
+			};
+		};
 	};
 	/** GET /api/v1/studio/projects/{videoId}/short-suggestions — A video's latest Short suggestions run and its suggestions */
 	get_ShortSuggestionsGet: {
@@ -11433,6 +11453,27 @@ export interface Operations {
 		body: never;
 		response: {
 			success: boolean;
+		};
+	};
+	/** PUT /api/v1/studio/short-suggest-settings — Change the channel's automatic Short suggestions setting */
+	put_ShortSuggestSettingsPut: {
+		path: never;
+		query: {
+			channelId?: string;
+		};
+		headers: never;
+		body: {
+			auto: boolean;
+			includePrivate?: boolean;
+		};
+		response: {
+			success: true;
+			data: {
+				auto: boolean;
+				includePrivate: boolean;
+				usedMinutes: number;
+				limitMinutes: number | null;
+			};
 		};
 	};
 	/** PUT /api/v1/studio/projects/{videoId} — Save a Core EDL v1 project against its last revision */

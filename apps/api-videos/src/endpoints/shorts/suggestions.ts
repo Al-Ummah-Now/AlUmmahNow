@@ -8,12 +8,22 @@
  *   POST /api/studio/short-suggestions/:id/dismiss
  *   POST /api/studio/short-suggestions/:id/extracted              { shortVideoId } (AUN-SHORTS-EXTRACT)
  *   POST /api/studio/short-suggestions/bulk-dismiss               { ids ≤ 100 }
+ *
+ * Phase 2 (switch `shortsSuggestAuto`; owners and channel admins, `channel.edit`):
+ *   GET  /api/studio/short-suggest-settings                       the channel's automatic setting and its month
+ *   PUT  /api/studio/short-suggest-settings                       { auto, includePrivate? }
  */
 import { z } from 'zod';
 import {
 	can,
 	channelRoleOf,
 	shortSuggestRequestSchema,
+	shortSuggestSettingsOf,
+	shortSuggestSettingsSchema,
+	shortSuggestSettingsViewSchema,
+	shortsMonthKey,
+	type ShortSuggestSettings,
+	type ShortSuggestSettingsView,
 	shortSuggestionBulkDismissSchema,
 	shortSuggestionExtractedSchema,
 	shortSuggestionListQuerySchema,
@@ -31,6 +41,7 @@ import { logger } from '../../lib/logger';
 import { RecordId } from '../../validation/identifiers';
 import {
 	ShortSuggestionHttpError,
+	allowanceMinutes,
 	dismissSuggestions,
 	getVideoSuggestions,
 	listChannelSuggestions,
@@ -39,6 +50,7 @@ import {
 	readSuggestions,
 	requestShortSuggestions,
 	toSuggestionView,
+	usedMinutes,
 } from '../../lib/shorts/suggestions';
 
 const ID = z.object({ videoId: RecordId });
@@ -211,6 +223,87 @@ export class ShortSuggestionsBulkDismiss extends AuthenticatedRoute {
 			let dismissed = 0;
 			for (const [channelId, chIds] of byChannel) dismissed += await dismissSuggestions(c.env as never, chIds, channelId);
 			return c.json({ success: true, data: { dismissed } });
+		});
+	}
+}
+
+// --- Phase 2: the channel's automatic setting ---------------------------------------------------
+
+const CHANNEL_QUERY = z.object({ channelId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/).optional() });
+
+type ChannelRecord = { userId?: string; isDeleted?: boolean; isSuspended?: boolean; shortSuggestSettings?: unknown };
+
+/** The channel the Studio acts as (header), or `?channelId=` when it names the same one; owners and channel admins only. */
+async function requireChannelManager(c: AppContext, userId: string): Promise<{ channelId: string; channel: ChannelRecord & { userId: string } }> {
+	const header = c.get('channelId');
+	const query = c.req.query('channelId');
+	if (header && query && header !== query) throw new ShortSuggestionHttpError(404, 'not_found');
+	const channelId = header || query;
+	if (!channelId || !/^[A-Za-z0-9_-]{1,80}$/.test(channelId)) throw new ShortSuggestionHttpError(400, 'channel_required');
+	const channel = (await loadChannelRecord({ channels: c.env.channels }, channelId)) as (ChannelRecord & Parameters<typeof channelRoleOf>[0]) | null;
+	if (!channel?.userId || channel.isDeleted || channel.isSuspended || !can(channelRoleOf(channel, userId), 'channel.edit')) throw new ShortSuggestionHttpError(403, 'forbidden');
+	return { channelId, channel: channel as ChannelRecord & { userId: string } };
+}
+
+async function settingsView(c: AppContext, channel: ChannelRecord & { userId: string }, settings: ShortSuggestSettings): Promise<ShortSuggestSettingsView> {
+	const db = c.env.SEARCH_DB as D1Database | undefined;
+	const tier = db ? await channelOwnerTier(db as never, channel.userId).catch(() => null) : null;
+	const used = db ? await usedMinutes(c.env as never, channel.userId, shortsMonthKey(new Date()), 'auto').catch(() => 0) : 0;
+	return { ...settings, usedMinutes: used, limitMinutes: allowanceMinutes(tier, 'auto') };
+}
+
+/** Writes the channel record's `shortSuggestSettings` with an etag check (a concurrent edit is retried). */
+async function writeSettings(c: AppContext, channelId: string, settings: ShortSuggestSettings): Promise<ChannelRecord & { userId: string }> {
+	const bucket = c.env.channels as R2Bucket;
+	for (let attempt = 1; attempt <= 5; attempt++) {
+		const object = await bucket.get(channelId);
+		if (!object) throw new ShortSuggestionHttpError(404, 'channel_not_found');
+		const channel = await object.json<ChannelRecord & { userId: string }>();
+		const next = { ...channel, shortSuggestSettings: settings, dateModified: new Date().toISOString() };
+		const written = await bucket.put(channelId, JSON.stringify(next), { httpMetadata: { contentType: 'application/json' }, onlyIf: { etagMatches: object.etag } });
+		if (written) return next;
+		await new Promise((r) => setTimeout(r, 25 * attempt));
+	}
+	throw new ShortSuggestionHttpError(409, 'conflict');
+}
+
+export class ShortSuggestSettingsGet extends AuthenticatedRoute {
+	schema = addAuthToSchema({
+		tags: ['Studio'],
+		summary: "The channel's automatic Short suggestions setting and this month's automatic minutes",
+		request: { query: CHANNEL_QUERY },
+		responses: { '200': response(shortSuggestSettingsViewSchema), '400': errorResponse, '403': errorResponse },
+	}, 'required');
+
+	async handle(c: AppContext) {
+		const userId = this.getUserId(c);
+		return handled(c, async () => {
+			const { channel } = await requireChannelManager(c, userId);
+			return c.json({ success: true, data: await settingsView(c, channel, shortSuggestSettingsOf(channel)) });
+		});
+	}
+}
+
+export class ShortSuggestSettingsPut extends AuthenticatedRoute {
+	schema = addAuthToSchema({
+		tags: ['Studio'],
+		summary: "Change the channel's automatic Short suggestions setting",
+		request: { query: CHANNEL_QUERY, body: bodyJson(shortSuggestSettingsSchema) },
+		responses: { '200': response(shortSuggestSettingsViewSchema), '400': errorResponse, '403': errorResponse, '409': errorResponse },
+	}, 'required');
+
+	async handle(c: AppContext) {
+		const raw = await c.req.json().catch(() => null);
+		const body = shortSuggestSettingsSchema.safeParse(raw);
+		if (!body.success) return apiError(c, 400, 'invalid_request');
+		const userId = this.getUserId(c);
+		return handled(c, async () => {
+			const { channelId, channel } = await requireChannelManager(c, userId);
+			const current = shortSuggestSettingsOf(channel);
+			const settings: ShortSuggestSettings = { auto: body.data.auto, includePrivate: body.data.includePrivate ?? current.includePrivate };
+			const saved = await writeSettings(c, channelId, settings);
+			logger.info('[ShortSuggestions] Automatic setting changed', { channelId, by: userId, ...settings });
+			return c.json({ success: true, data: await settingsView(c, saved, settings) });
 		});
 	}
 }

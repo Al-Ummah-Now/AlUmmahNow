@@ -187,6 +187,31 @@ export const shortSuggestionExtractedSchema = z.strictObject({ shortVideoId: z.s
 /** `POST /api/studio/short-suggestions/bulk-dismiss` */
 export const shortSuggestionBulkDismissSchema = z.strictObject({ ids: z.array(z.string().regex(SAFE_ID)).min(1).max(100) });
 
+/**
+ * The channel's Phase 2 setting (`PUT /api/studio/short-suggest-settings`, switch `shortsSuggestAuto`):
+ * analyse new videos without a press, and whether unlisted and private videos count too.
+ */
+export const shortSuggestSettingsSchema = z.strictObject({ auto: z.boolean(), includePrivate: z.boolean().optional() });
+export type ShortSuggestSettingsInput = z.output<typeof shortSuggestSettingsSchema>;
+export interface ShortSuggestSettings {
+  auto: boolean;
+  includePrivate: boolean;
+}
+export const DEFAULT_SHORT_SUGGEST_SETTINGS: Readonly<ShortSuggestSettings> = Object.freeze({ auto: false, includePrivate: false });
+/** The stored setting of a channel record, with the defaults for anything missing or malformed. */
+export function shortSuggestSettingsOf(channel: { shortSuggestSettings?: unknown } | null | undefined): ShortSuggestSettings {
+  const raw = channel?.shortSuggestSettings as Partial<ShortSuggestSettings> | undefined;
+  return { auto: raw?.auto === true, includePrivate: raw?.includePrivate === true };
+}
+/** `GET /api/studio/short-suggest-settings`: the setting and this month's automatic minutes (limit null = unlimited). */
+export const shortSuggestSettingsViewSchema = z.strictObject({
+  auto: z.boolean(),
+  includePrivate: z.boolean(),
+  usedMinutes: z.number().int().nonnegative(),
+  limitMinutes: z.number().int().nonnegative().nullable(),
+});
+export type ShortSuggestSettingsView = z.output<typeof shortSuggestSettingsViewSchema>;
+
 // --- Model output --------------------------------------------------------------------------------
 
 /** `12:31.4`, `1:02:03`, `75.5` or a number → seconds; null when it is not a time. */

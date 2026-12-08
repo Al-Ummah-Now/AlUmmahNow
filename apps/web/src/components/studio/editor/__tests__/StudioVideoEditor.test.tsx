@@ -25,6 +25,11 @@ jest.mock('@/components/videoEdit/index', () => ({
 jest.mock('@/components/studio/social/ShareKit', () => ({
   ShareKit: ({ videoId }: { videoId: string }) => <span data-testid="share-kit">{videoId}</span>,
 }));
+jest.mock('@/components/studio/shorts/ShortSuggestionsDrawer', () => ({
+  ShortSuggestionsDrawer: ({ videoId, canTranscribe, defaultOpen }: { videoId: string; canTranscribe: boolean; defaultOpen?: boolean }) => (
+    <button data-testid="studio-suggest-shorts-button" data-transcribe={String(canTranscribe)} data-open={String(!!defaultOpen)}>{videoId}</button>
+  ),
+}));
 jest.mock('@/components/SaveToPlaylist', () => ({
   __esModule: true,
   default: () => null,
@@ -142,5 +147,17 @@ describe('StudioVideoEditor "Make a Short" link (wiki AUN-SHORTS-EXTRACT)', () =
   ])('renders nothing when %s', (_, allowed, over) => {
     show(allowed, over);
     expect(screen.queryByTestId('studio-extract-short-link')).toBeNull();
+  });
+
+  it('shows Suggest Shorts only when canSuggestShorts is true', () => {
+    const client = new QueryClient();
+    const { unmount } = editor();
+    expect(screen.queryByTestId('studio-suggest-shorts-button')).toBeNull();
+    unmount();
+    render(<QueryClientProvider client={client}><StudioVideoEditor locale="en" channelId="c1" userId="u1" video={video} titleStatus={undefined} canViewAnalytics canSuggestShorts canTranscribe openSuggestShorts /></QueryClientProvider>);
+    const button = screen.getByTestId('studio-suggest-shorts-button');
+    expect(button).toHaveTextContent('v1');
+    expect(button).toHaveAttribute('data-transcribe', 'true');
+    expect(button).toHaveAttribute('data-open', 'true');
   });
 });

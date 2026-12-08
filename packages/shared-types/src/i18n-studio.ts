@@ -3,6 +3,7 @@ import { SOCIAL_STUDIO_AR, SOCIAL_STUDIO_EN } from './i18n-social';
 import type { VideoFailureReason } from './video-failure';
 import { YT_IMPORT_AR, YT_IMPORT_EN } from './i18n-youtube-import';
 import { SHORTS_EXTRACT_AR, SHORTS_EXTRACT_EN } from './i18n-shorts-extract';
+import { SHORTS_SUGGEST_AR, SHORTS_SUGGEST_EN } from './i18n-shorts-suggest';
 import { DESIGN_STUDIO_AR, DESIGN_STUDIO_EN, type DesignStudioTranslations } from './i18n-channel-design';
 
 /** The Studio duration filter's bounds in minutes (api-videos search: under 4, 4–20, over 20). */
@@ -35,6 +36,7 @@ export const STUDIO_EN = {
     videos: 'Videos',
     live: 'Live',
     youtube: 'Move from YouTube',
+    'shorts-suggestions': 'Short suggestions',
     posts: 'Posts',
     profile: 'Profile',
     layout: 'Layout',
@@ -925,6 +927,7 @@ export const STUDIO_EN = {
   },
   youtube: YT_IMPORT_EN,
   shorts: SHORTS_EXTRACT_EN,
+  shortSuggest: SHORTS_SUGGEST_EN,
   signIn: {
     title: 'Sign in to use Studio',
     body: 'You’ll come back to this page after signing in.',
@@ -963,6 +966,7 @@ export const STUDIO_AR: StudioTranslations = {
     // Short like the other tabs, so the phone shows all four as English does («الانتقال من يوتيوب» folded
     // into «المزيد»); the import page keeps its full title
     youtube: 'من يوتيوب',
+    'shorts-suggestions': 'مقاطع مقترحة',
     posts: 'المنشورات',
     profile: 'الملف الشخصي',
     layout: 'التخطيط',
@@ -1853,6 +1857,7 @@ export const STUDIO_AR: StudioTranslations = {
   },
   youtube: YT_IMPORT_AR,
   shorts: SHORTS_EXTRACT_AR,
+  shortSuggest: SHORTS_SUGGEST_AR,
   signIn: {
     title: 'سجّل الدخول لاستخدام الاستوديو',
     body: 'ستعود إلى هذه الصفحة بعد تسجيل الدخول.',
