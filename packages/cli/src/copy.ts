@@ -9,6 +9,12 @@ const EN = {
 	signed_in: 'Signed in to {env} as {who} (profile {profile}).',
 	signed_in_mcp: 'Signed in for agents (aun mcp) to {env} as {who} (profile {profile}).',
 	open_browser: 'Opening your browser to sign in. If it does not open, go to:\n{url}',
+	device_prompt: 'Open this link in any browser:\n{uri}\n\nThen enter this code: {code}',
+	device_prompt_complete: 'Open this link in any browser:\n{uri}\n\nThen enter this code: {code}\n\nOr open directly:\n{complete}',
+	device_unsupported: 'Device sign-in is not available for {env}.',
+	device_expired: 'The sign-in code expired. Run the command again.',
+	device_denied: 'Sign-in was denied.',
+	device_cancelled: 'Sign-in cancelled.',
 	waiting_sign_in: 'Waiting for you to finish signing in…',
 	sign_in_timeout: 'Sign-in timed out. Run the command again.',
 	sign_in_refused: 'Sign-in did not finish: {reason}',
@@ -129,7 +135,7 @@ const EN = {
 	help: `aun: Al Ummah Now Studio from your terminal or an AI agent.
 
 Sign-in
-  aun auth login [--mcp] [--env production|stage|qa] [--scope "<scopes>"]
+  aun auth login [--device] [--mcp] [--env production|stage|qa] [--scope "<scopes>"]
   aun auth logout [--mcp]
   aun auth whoami
 
@@ -243,6 +249,12 @@ const AR: Record<CopyKey, string> = {
 	signed_in: 'تم تسجيل الدخول إلى {env} باسم {who} (الملف الشخصي {profile}).',
 	signed_in_mcp: 'تم تسجيل الدخول للوكلاء (aun mcp) إلى {env} باسم {who} (الملف الشخصي {profile}).',
 	open_browser: 'يُفتح المتصفح لتسجيل الدخول. إن لم يُفتح، اذهب إلى:\n{url}',
+	device_prompt: 'افتح هذا الرابط في أي متصفح:\n{uri}\n\nثم أدخل هذا الرمز: {code}',
+	device_prompt_complete: 'افتح هذا الرابط في أي متصفح:\n{uri}\n\nثم أدخل هذا الرمز: {code}\n\nأو افتح مباشرة:\n{complete}',
+	device_unsupported: 'تسجيل الدخول عبر الجهاز غير متاح للبيئة {env}.',
+	device_expired: 'انتهت صلاحية رمز تسجيل الدخول. شغّل الأمر مرة أخرى.',
+	device_denied: 'رُفض تسجيل الدخول.',
+	device_cancelled: 'أُلغي تسجيل الدخول.',
 	waiting_sign_in: 'بانتظار إكمالك تسجيل الدخول…',
 	sign_in_timeout: 'انتهت مهلة تسجيل الدخول. شغّل الأمر مرة أخرى.',
 	sign_in_refused: 'لم يكتمل تسجيل الدخول: {reason}',
@@ -363,7 +375,7 @@ const AR: Record<CopyKey, string> = {
 	help: `aun: استوديو الأمة الآن من الطرفية أو من وكيل ذكاء اصطناعي.
 
 تسجيل الدخول
-  aun auth login [--mcp] [--env production|stage|qa] [--scope "<الصلاحيات>"]
+  aun auth login [--device] [--mcp] [--env production|stage|qa] [--scope "<الصلاحيات>"]
   aun auth logout [--mcp]
   aun auth whoami
 

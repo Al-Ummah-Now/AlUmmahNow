@@ -29,6 +29,7 @@ export function fakeIo(options: {
 	run?: (command: string, args: readonly string[], input?: string) => RunResult | Promise<RunResult>;
 	openUrl?: (url: string) => Promise<boolean>;
 	now?: () => number;
+	sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 	lines?: string[];
 }): FakeIo {
 	const stdout: string[] = [];
@@ -57,6 +58,7 @@ export function fakeIo(options: {
 			return options.fetch(new Request(input as string | URL | Request, init));
 		},
 		now: options.now ?? (() => Date.now()),
+		...(options.sleep ? { sleep: options.sleep } : {}),
 		run: async (command, args, input) => {
 			runs.push({ command, args, input });
 			return options.run ? options.run(command, args, input) : { code: 127, stdout: '', stderr: 'not found' };

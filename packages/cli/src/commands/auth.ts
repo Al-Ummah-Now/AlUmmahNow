@@ -3,7 +3,7 @@
  * command or flag that shows one.
  */
 import { UsageError } from '../args';
-import { browserLogin, LoginError } from '../auth/login';
+import { browserLogin, deviceLogin, LoginError } from '../auth/login';
 import { claimsOf, parseSession, TokenEndpointError } from '../auth/session';
 import { writeConfig } from '../config';
 import { CliError, describeError, type Context } from '../context';
@@ -14,6 +14,7 @@ const KINDS: readonly ResourceKind[] = ['api', 'mcp'];
 
 export async function login(ctx: Context): Promise<void> {
 	const kind: ResourceKind = ctx.args.bool('mcp') ? 'mcp' : 'api';
+	const device = ctx.args.bool('device');
 	const envArg = ctx.args.str('env') ?? ctx.io.env.AUN_ENV;
 	const env = envArg === undefined ? ctx.envName : envNamed(envArg);
 	if (!env) throw new UsageError(ctx.t('bad_env', { env: envArg ?? '' }));
@@ -24,11 +25,29 @@ export async function login(ctx: Context): Promise<void> {
 	const store = await ctx.store();
 	let session;
 	try {
-		session = await browserLogin(ctx.io, { env, kind, scope, lang: ctx.lang });
+		if (device) {
+			const ac = new AbortController();
+			const onSignal = () => ac.abort();
+			process.on('SIGINT', onSignal);
+			process.on('SIGTERM', onSignal);
+			try {
+				session = await deviceLogin(ctx.io, { env, kind, scope, lang: ctx.lang, signal: ac.signal });
+			} finally {
+				process.off('SIGINT', onSignal);
+				process.off('SIGTERM', onSignal);
+			}
+		} else {
+			session = await browserLogin(ctx.io, { env, kind, scope, lang: ctx.lang });
+		}
 	} catch (error) {
 		if (error instanceof LoginError) {
 			if (error.kind === 'timeout') throw new CliError(1, ctx.t('sign_in_timeout'));
 			if (error.kind === 'state') throw new CliError(1, ctx.t('sign_in_state'));
+			if (error.kind === 'unsupported') throw new CliError(1, ctx.t('device_unsupported', { env }));
+			if (error.kind === 'expired') throw new CliError(1, ctx.t('device_expired'));
+			if (error.kind === 'denied') throw new CliError(1, ctx.t('device_denied'));
+			if (error.kind === 'cancelled') throw new CliError(1, ctx.t('device_cancelled'));
+			if (error.kind === 'network') throw new CliError(1, ctx.t('network_error'));
 			throw new CliError(1, ctx.t('sign_in_refused', { reason: error.detail || error.kind }));
 		}
 		throw error;

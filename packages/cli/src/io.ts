@@ -29,6 +29,8 @@ export interface Io {
 	homedir: string;
 	fetch: typeof fetch;
 	now(): number;
+	/** Optional abortable wait (tests inject a fast clock) */
+	sleep?(ms: number, signal?: AbortSignal): Promise<void>;
 	/** Runs a program with `input` on its stdin (secrets never go in argv) */
 	run(command: string, args: readonly string[], input?: string): Promise<RunResult>;
 	/** Opens a URL in the person's browser; false when no browser could be started */

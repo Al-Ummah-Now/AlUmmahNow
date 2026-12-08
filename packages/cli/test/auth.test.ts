@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
-import { authorizeUrl, browserLogin, LoginError, resultPage } from '../src/auth/login';
+import { abortableSleep, authorizeUrl, browserLogin, DEFAULT_SCOPES, DEVICE_CODE_GRANT, deviceLogin, discoverDeviceEndpoints, LoginError, resultPage } from '../src/auth/login';
 import { openSession, pkcePair, SignInNeeded, type StoredSession } from '../src/auth/session';
 import { accountFor, openStore } from '../src/store/index';
 import { fakeIo, json, jwt } from './helpers';
@@ -148,5 +148,275 @@ describe('openSession', () => {
 		const io = fakeIo({});
 		const store = await openStore(io);
 		await assert.rejects(openSession(io, store, 'default', 'api'), (e: unknown) => e instanceof SignInNeeded && e.reason === 'missing');
+	});
+});
+
+describe('deviceLogin', () => {
+	function clock(start = NOW) {
+		let current = start;
+		const sleeps: number[] = [];
+		return {
+			now: () => current,
+			sleeps,
+			sleep: async (ms: number, signal?: AbortSignal) => {
+				if (signal?.aborted) throw new LoginError('cancelled');
+				sleeps.push(ms);
+				current += ms;
+			},
+		};
+	}
+
+	it('discovers endpoints, sends resource on /device_authorization and /token, handles authorization_pending -> slow_down (+5s) -> success', async () => {
+		const clk = clock();
+		let authForm: URLSearchParams | null = null;
+		const tokenForms: URLSearchParams[] = [];
+		let pollCount = 0;
+
+		const io = fakeIo({
+			now: clk.now,
+			sleep: clk.sleep,
+			fetch: async (req) => {
+				const url = new URL(req.url);
+				if (req.method === 'GET' && url.pathname === '/.well-known/oauth-authorization-server') {
+					return json({
+						issuer: 'https://auth.qa.alummahnow.net',
+						device_authorization_endpoint: 'https://auth.qa.alummahnow.net/device_authorization',
+						token_endpoint: 'https://auth.qa.alummahnow.net/token',
+					});
+				}
+				if (req.method === 'POST' && url.pathname === '/device_authorization') {
+					authForm = new URLSearchParams(await req.text());
+					return json({
+						device_code: 'secret-device-code-123',
+						user_code: 'BCDF-GHJK',
+						verification_uri: 'https://auth.qa.alummahnow.net/activate',
+						verification_uri_complete: 'https://auth.qa.alummahnow.net/activate?user_code=BCDF-GHJK',
+						expires_in: 600,
+						interval: 5,
+					});
+				}
+				if (req.method === 'POST' && url.pathname === '/token') {
+					tokenForms.push(new URLSearchParams(await req.text()));
+					pollCount++;
+					if (pollCount === 1) return json({ error: 'authorization_pending' }, 400);
+					if (pollCount === 2) return json({ error: 'slow_down' }, 400);
+					return json({
+						access_token: jwt({ properties: { id: 'u1', email: 'creator@example.com' }, scope: DEFAULT_SCOPES }),
+						refresh_token: 'refresh-device-1',
+						expires_in: 900,
+					});
+				}
+				return json({ error: 'not_found' }, 404);
+			},
+		});
+
+		const session = await deviceLogin(io, { env: 'qa', kind: 'api', lang: 'en' });
+		assert.ok(authForm);
+		const sentAuth = authForm as URLSearchParams;
+		assert.equal(sentAuth.get('client_id'), 'aun-cli');
+		assert.equal(sentAuth.get('resource'), 'https://videos.api.qa.alummahnow.net');
+		assert.equal(sentAuth.get('scope'), DEFAULT_SCOPES);
+
+		assert.equal(tokenForms.length, 3);
+		for (const f of tokenForms) {
+			assert.equal(f.get('grant_type'), DEVICE_CODE_GRANT);
+			assert.equal(f.get('device_code'), 'secret-device-code-123');
+			assert.equal(f.get('client_id'), 'aun-cli');
+			assert.equal(f.get('resource'), 'https://videos.api.qa.alummahnow.net');
+		}
+
+		// 5s initial -> pending -> 5s -> slow_down (+5s => 10s) -> 10s -> success
+		assert.deepEqual(clk.sleeps, [5_000, 5_000, 10_000]);
+
+		assert.equal(session.env, 'qa');
+		assert.equal(session.resource, 'https://videos.api.qa.alummahnow.net');
+		assert.equal(session.refresh_token, 'refresh-device-1');
+		assert.equal(session.user?.email, 'creator@example.com');
+		assert.equal(session.expires_at, clk.now() + 900_000);
+
+		// Prompt went to stderr only; stdout untouched; no secrets leaked
+		assert.deepEqual(io.stdout, []);
+		const errText = io.stderr.join('\n');
+		assert.match(errText, /https:\/\/auth\.qa\.alummahnow\.net\/activate/);
+		assert.match(errText, /BCDF-GHJK/);
+		assert.match(errText, /user_code=BCDF-GHJK/);
+		assert.ok(!errText.includes('secret-device-code-123'));
+		assert.ok(!errText.includes('refresh-device-1'));
+	});
+
+	it('sends MCP resource and custom scope on both /device_authorization and /token for --mcp', async () => {
+		const clk = clock();
+		let authForm: URLSearchParams | null = null;
+		let tokenForm: URLSearchParams | null = null;
+
+		const io = fakeIo({
+			now: clk.now,
+			sleep: clk.sleep,
+			fetch: async (req) => {
+				const url = new URL(req.url);
+				if (url.pathname === '/.well-known/oauth-authorization-server') {
+					return json({
+						device_authorization_endpoint: 'https://auth.qa.alummahnow.net/device_authorization',
+						token_endpoint: 'https://auth.qa.alummahnow.net/token',
+					});
+				}
+				if (url.pathname === '/device_authorization') {
+					authForm = new URLSearchParams(await req.text());
+					return json({
+						device_code: 'dc-mcp',
+						user_code: 'LMNP-QRST',
+						verification_uri: 'https://auth.qa.alummahnow.net/activate',
+						expires_in: 600,
+					});
+				}
+				if (url.pathname === '/token') {
+					tokenForm = new URLSearchParams(await req.text());
+					return json({
+						access_token: jwt({ properties: { id: 'u2', email: 'agent@example.com' }, scope: 'videos:read channels:read' }),
+						refresh_token: 'rmcp',
+						expires_in: 900,
+					});
+				}
+				return json({ error: 'not_found' }, 404);
+			},
+		});
+
+		const session = await deviceLogin(io, { env: 'qa', kind: 'mcp', scope: 'videos:read channels:read', lang: 'ar' });
+		assert.equal((authForm as unknown as URLSearchParams).get('resource'), 'https://mcp.qa.alummahnow.net/mcp');
+		assert.equal((authForm as unknown as URLSearchParams).get('scope'), 'videos:read channels:read');
+		assert.equal((tokenForm as unknown as URLSearchParams).get('resource'), 'https://mcp.qa.alummahnow.net/mcp');
+		assert.equal(session.resource, 'https://mcp.qa.alummahnow.net/mcp');
+		// Default interval is 5s when server omits interval
+		assert.deepEqual(clk.sleeps, [5_000]);
+		// Arabic prompt on stderr without verification_uri_complete
+		const errText = io.stderr.join('\n');
+		assert.match(errText, /افتح هذا الرابط/);
+		assert.match(errText, /LMNP-QRST/);
+		assert.ok(!errText.includes('أو افتح مباشرة'));
+	});
+
+	it('fails cleanly on access_denied', async () => {
+		const clk = clock();
+		const io = fakeIo({
+			now: clk.now,
+			sleep: clk.sleep,
+			fetch: async (req) => {
+				const url = new URL(req.url);
+				if (url.pathname === '/.well-known/oauth-authorization-server') {
+					return json({
+						device_authorization_endpoint: 'https://auth.qa.alummahnow.net/device_authorization',
+						token_endpoint: 'https://auth.qa.alummahnow.net/token',
+					});
+				}
+				if (url.pathname === '/device_authorization') {
+					return json({ device_code: 'dc1', user_code: 'WXYZ-1234', verification_uri: 'https://auth.qa.alummahnow.net/activate', expires_in: 600, interval: 5 });
+				}
+				return json({ error: 'access_denied', error_description: 'The user denied the request' }, 400);
+			},
+		});
+		await assert.rejects(deviceLogin(io, { env: 'qa', kind: 'api', lang: 'en' }), (e: unknown) => e instanceof LoginError && e.kind === 'denied');
+	});
+
+	it('fails cleanly on expired_token and when exceeding expires_in locally', async () => {
+		const clk1 = clock();
+		const io1 = fakeIo({
+			now: clk1.now,
+			sleep: clk1.sleep,
+			fetch: async (req) => {
+				const url = new URL(req.url);
+				if (url.pathname === '/.well-known/oauth-authorization-server') {
+					return json({
+						device_authorization_endpoint: 'https://auth.qa.alummahnow.net/device_authorization',
+						token_endpoint: 'https://auth.qa.alummahnow.net/token',
+					});
+				}
+				if (url.pathname === '/device_authorization') {
+					return json({ device_code: 'dc1', user_code: 'WXYZ-1234', verification_uri: 'https://auth.qa.alummahnow.net/activate', expires_in: 600, interval: 5 });
+				}
+				return json({ error: 'expired_token' }, 400);
+			},
+		});
+		await assert.rejects(deviceLogin(io1, { env: 'qa', kind: 'api', lang: 'en' }), (e: unknown) => e instanceof LoginError && e.kind === 'expired');
+
+		// Local deadline expiry after pending polls
+		const clk2 = clock();
+		let polls = 0;
+		const io2 = fakeIo({
+			now: clk2.now,
+			sleep: clk2.sleep,
+			fetch: async (req) => {
+				const url = new URL(req.url);
+				if (url.pathname === '/.well-known/oauth-authorization-server') {
+					return json({
+						device_authorization_endpoint: 'https://auth.qa.alummahnow.net/device_authorization',
+						token_endpoint: 'https://auth.qa.alummahnow.net/token',
+					});
+				}
+				if (url.pathname === '/device_authorization') {
+					return json({ device_code: 'dc2', user_code: 'WXYZ-5678', verification_uri: 'https://auth.qa.alummahnow.net/activate', expires_in: 12, interval: 5 });
+				}
+				polls++;
+				return json({ error: 'authorization_pending' }, 400);
+			},
+		});
+		await assert.rejects(deviceLogin(io2, { env: 'qa', kind: 'api', lang: 'en' }), (e: unknown) => e instanceof LoginError && e.kind === 'expired');
+		assert.equal(polls, 2);
+		assert.deepEqual(clk2.sleeps, [5_000, 5_000, 2_000]);
+	});
+
+	it('discovers via OIDC fallback and errors cleanly when device_authorization_endpoint is missing', async () => {
+		const ioFallback = fakeIo({
+			fetch: async (req) => {
+				const url = new URL(req.url);
+				if (url.pathname === '/.well-known/oauth-authorization-server') return new Response(null, { status: 404 });
+				if (url.pathname === '/.well-known/openid-configuration') {
+					return json({ device_authorization_endpoint: 'https://auth.qa.alummahnow.net/device_authorization' });
+				}
+				return new Response(null, { status: 404 });
+			},
+		});
+		const endpoints = await discoverDeviceEndpoints(ioFallback, 'https://auth.qa.alummahnow.net');
+		assert.equal(endpoints.deviceAuthorizationEndpoint, 'https://auth.qa.alummahnow.net/device_authorization');
+		assert.equal(endpoints.tokenEndpoint, 'https://auth.qa.alummahnow.net/token');
+
+		const ioMissing = fakeIo({
+			fetch: async () => json({ issuer: 'https://auth.qa.alummahnow.net', token_endpoint: 'https://auth.qa.alummahnow.net/token' }),
+		});
+		await assert.rejects(
+			discoverDeviceEndpoints(ioMissing, 'https://auth.qa.alummahnow.net'),
+			(e: unknown) => e instanceof LoginError && e.kind === 'unsupported',
+		);
+	});
+
+	it('respects AbortSignal immediately while sleeping', async () => {
+		const ac = new AbortController();
+		const io = fakeIo({
+			now: () => NOW,
+			fetch: async (req) => {
+				const url = new URL(req.url);
+				if (url.pathname === '/.well-known/oauth-authorization-server') {
+					return json({
+						device_authorization_endpoint: 'https://auth.qa.alummahnow.net/device_authorization',
+						token_endpoint: 'https://auth.qa.alummahnow.net/token',
+					});
+				}
+				if (url.pathname === '/device_authorization') {
+					return json({ device_code: 'dc-abort', user_code: 'BCDF-GHJK', verification_uri: 'https://auth.qa.alummahnow.net/activate', expires_in: 600, interval: 60 });
+				}
+				return json({ error: 'authorization_pending' }, 400);
+			},
+		});
+
+		const promise = deviceLogin(io, {
+			env: 'qa',
+			kind: 'api',
+			lang: 'en',
+			signal: ac.signal,
+			sleep: (ms, signal) => {
+				queueMicrotask(() => ac.abort());
+				return abortableSleep(ms, signal);
+			},
+		});
+		await assert.rejects(promise, (e: unknown) => e instanceof LoginError && e.kind === 'cancelled');
 	});
 });
