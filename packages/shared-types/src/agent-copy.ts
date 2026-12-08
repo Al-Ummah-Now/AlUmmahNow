@@ -92,6 +92,8 @@ export const AGENT_COPY = Object.freeze({
     ar: 'إيقاف هذا الاستيراد من يوتيوب؟ تبقى المرئيات المستوردة على قناتك.',
   },
   audit_via_label: { en: 'via {clientName}', ar: 'عبر {clientName}' },
+  /** Studio's own sign-in, marked by an assistant (AUN-AGENTS-LOCAL §4.3, AGT-D17) */
+  audit_via_agent_in_studio: { en: 'via {agentName} in Studio', ar: 'عبر {agentName} في الاستوديو' },
 } as const satisfies Record<string, Record<AgentCopyLang, string>>);
 
 export type AgentCopyKey = keyof typeof AGENT_COPY;
@@ -103,4 +105,23 @@ export function agentCopy(key: AgentCopyKey, lang: AgentCopyLang, values: Record
     if (value === undefined) return whole;
     return typeof value === 'number' ? formatNumber(lang, value, { useGrouping: false }) : value;
   });
+}
+
+/** The parts of a request origin (request-origin.ts) an audit label reads. */
+export interface AuditViaOrigin {
+  clientId?: string;
+  clientName?: string;
+  agentName?: string;
+  agentReported?: boolean;
+}
+
+/**
+ * The "via …" label of an audit row: "via Claude in Studio" for a call Studio marked for an
+ * assistant, "via <clientName>" for an agent token, else undefined (a person's own action).
+ */
+export function auditViaLabel(origin: AuditViaOrigin | null | undefined, lang: AgentCopyLang): string | undefined {
+  if (!origin) return undefined;
+  if (origin.agentReported === true && origin.agentName) return agentCopy('audit_via_agent_in_studio', lang, { agentName: origin.agentName });
+  const clientName = origin.clientName || origin.clientId;
+  return clientName ? agentCopy('audit_via_label', lang, { clientName }) : undefined;
 }

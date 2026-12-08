@@ -30,6 +30,48 @@ export type DeviceClass = (typeof DEVICE_CLASSES)[number];
 /** The header native clients send (AlUmmahNowCore's HTTP client). */
 export const CLIENT_HEADER = 'X-AUN-Client';
 
+/** The marker Studio adds to a call an assistant asked for (wiki AUN-AGENTS-LOCAL §4.3). */
+export const AGENT_HEADER = 'X-AUN-Agent';
+
+/** At most this many characters of an agent name are kept. */
+export const AGENT_NAME_MAX = 64;
+
+/** Percent-decodes UTF-8; an invalid sequence is kept as it was (never throws). */
+function percentDecode(value: string): string {
+  if (!value.includes('%')) return value;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    // Decode each valid run of %XX bytes on its own; anything else stays literal
+    return value.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run;
+      }
+    });
+  }
+}
+
+/** Control characters and line/paragraph separators (become a space) */
+const CONTROL_CHARS = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
+/** Format characters: bidi overrides and isolates, zero-width characters, BOM (removed) */
+const FORMAT_CHARS = /\p{Cf}/gu;
+
+/**
+ * An `X-AUN-Agent` value as a display name: percent-decoded (AlUmmahNowCore encodes non-ASCII
+ * bytes), control and format characters removed, whitespace collapsed, trimmed and cut to
+ * AGENT_NAME_MAX characters. Undefined when nothing is left.
+ */
+export function sanitizeAgentName(raw: string | null | undefined): string | undefined {
+  if (typeof raw !== 'string' || !raw) return undefined;
+  // Bounded work on an untrusted header: 64 characters encode to at most 64 × 12 bytes
+  const decoded = percentDecode(raw.slice(0, AGENT_NAME_MAX * 12));
+  const cleaned = decoded.replace(FORMAT_CHARS, '').replace(CONTROL_CHARS, ' ').replace(/\s+/g, ' ').trim();
+  const name = Array.from(cleaned).slice(0, AGENT_NAME_MAX).join('').trim();
+  return name || undefined;
+}
+
 export interface RequestOrigin {
   surface: ClientSurface;
   /** Native app id from X-AUN-Client (e.g. "aun-ios", "aun-studio-android") */
@@ -50,6 +92,15 @@ export interface RequestOrigin {
   clientId?: string;
   /** Display name of `clientId` (registered name or metadata document `client_name`) */
   clientName?: string;
+  /**
+   * The assistant Studio says asked for this call (wiki AUN-AGENTS-LOCAL §4.3, AGT-D17): the
+   * sanitised `X-AUN-Agent` marker, honoured only on a verified Studio sign-in (`clientId` is then
+   * that Studio client). Reported by Studio, not provable. Audit rows show it as
+   * "via <agentName> in Studio".
+   */
+  agentName?: string;
+  /** True when `agentName` came from Studio's marker (set only together with `agentName`) */
+  agentReported?: boolean;
 }
 
 export interface ParsedClientHeader {
@@ -250,5 +301,11 @@ export function scrubOrigin(raw: unknown): RequestOrigin | undefined {
     entry: typeof o.entry === 'string' && /^\/[A-Za-z0-9/:@._-]{0,200}$/.test(o.entry) ? o.entry : undefined,
     country: countryOf(o.country),
     device,
+    ...agentFieldsOf(o),
   });
+}
+
+function agentFieldsOf(o: Record<string, unknown>): Pick<RequestOrigin, 'agentName' | 'agentReported'> {
+  const agentName = o.agentReported === true && typeof o.agentName === 'string' ? sanitizeAgentName(o.agentName) : undefined;
+  return agentName ? { agentName, agentReported: true } : {};
 }

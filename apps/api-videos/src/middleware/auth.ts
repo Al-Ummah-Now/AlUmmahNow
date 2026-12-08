@@ -11,6 +11,7 @@ import { decodeVerifiedClaims, isLegacyLongLivedToken, isTokenRevoked } from '..
 import { apiError } from '../lib/api-error';
 import { agentClaimsOf, agentResourceFor, type AgentClaims } from '../lib/agents/token';
 import { gateAgentCall } from '../lib/agents/gate';
+import { agentCallerOf } from '../lib/agents/studio';
 
 // Type for the decoded JWT payload from OpenAuth
 interface AuthPayload {
@@ -25,6 +26,8 @@ interface AuthPayload {
   authTime?: number;
   /** An agent token (aud = this API's resource, wiki AUN-AGENTS §4.2): the app and its granted scopes */
   agent?: AgentClaims;
+  /** A first-party token's client (its verified `aud`); unset on agent tokens */
+  clientId?: string;
 }
 
 // Type for the auth context that will be available in handlers
@@ -35,21 +38,16 @@ export interface AuthContext {
 }
 
 /**
- * An agent token's request goes through the agent gate once (lib/agents/gate.ts), whichever auth
+ * An agent's request goes through the agent gate once (lib/agents/gate.ts), whichever auth
  * middleware sees it first. Returns the refusal, or null to carry on.
  */
 async function gateAgentToken(c: Context, payload: AuthPayload): Promise<Response | null> {
-  if (!payload.agent || c.get('agentGated')) return null;
+  if (c.get('agentGated')) return null;
+  const caller = agentCallerOf(c, payload);
+  if (!caller) return null;
   c.set('agentGated', true);
   try {
-    return await gateAgentCall(c, {
-      userId: payload.sub,
-      roles: payload.roles ?? [],
-      clientId: payload.agent.clientId,
-      ...(payload.agent.clientName ? { clientName: payload.agent.clientName } : {}),
-      scopes: payload.agent.scopes,
-      via: 'token',
-    });
+    return await gateAgentCall(c, caller);
   } catch (error) {
     // Never let an agent through a gate that failed (optionalAuthMiddleware would carry on signed in)
     logger.error('[Agents] Gate failed', { error: error instanceof Error ? error.message : String(error) });
@@ -127,7 +125,9 @@ async function validateJWTWithSignature(token: string, env?: any, route?: string
     if ('subject' in result && result.subject) {
       // Successfully validated - convert OpenAuth payload to our AuthPayload format
       // aud = the client the token was issued to: only this service's clients (AUD_MODE log|enforce|off)
-      const audience = checkAudience({ service: 'api-videos', aud: (result as { aud?: unknown }).aud, issuer: authConfig.JWT.ISSUER, mode: audienceMode(env.AUD_MODE), route, resource: agentResourceFor(env) });
+      const rawAud = (result as { aud?: unknown }).aud;
+      const verifiedAud = Array.isArray(rawAud) ? (rawAud.length === 1 ? rawAud[0] : undefined) : rawAud;
+      const audience = checkAudience({ service: 'api-videos', aud: rawAud, issuer: authConfig.JWT.ISSUER, mode: audienceMode(env.AUD_MODE), route, resource: agentResourceFor(env) });
       if (audience.log) logger.warn('Access token audience is not one of this service\'s clients', audience.log);
       if (!audience.ok) return null;
       // An agent token names the app it was granted to; without one it can't be gated
@@ -162,6 +162,8 @@ async function validateJWTWithSignature(token: string, env?: any, route?: string
         // Never iat: a refresh renews it without a sign-in
         authTime: claims.auth_time ?? 0,
         ...(agent ? { agent } : {}),
+        // The client a first-party token was issued to (Studio's agent marker reads it)
+        ...(!agent && typeof verifiedAud === 'string' ? { clientId: verifiedAud } : {}),
       };
 
       // Additional validation with environment config
