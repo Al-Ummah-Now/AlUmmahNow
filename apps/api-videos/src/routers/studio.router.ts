@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 import { BrandKitGet, BrandKitPut, StudioAssetCreate, StudioAssetDelete, StudioAssetGet, StudioAssetsList } from '../endpoints/studio/brandKit';
 
+import { ShortSuggestionDismiss, ShortSuggestionExtracted, ShortSuggestionsBulkDismiss, ShortSuggestionsCreate, ShortSuggestionsGet, ShortSuggestionsList } from '../endpoints/shorts/suggestions';
 import { StudioCaptionReviewDismiss, StudioExportCreate, StudioExportDownload, StudioExportGet, StudioOriginalPreview, StudioProjectGet, StudioProjectPut, StudioPublicationGet, StudioPublicationCreate, StudioSourceGet } from '../endpoints/studio/projects';
 import { StudioShortCreate, StudioShortDelete, StudioShortGet, StudioShortRetry, StudioShortsList } from '../endpoints/studio/shorts';
 
@@ -37,5 +38,13 @@ studioRouter.delete('/projects/:videoId/shorts/:extractId', StudioShortDelete);
 studioRouter.get('/projects/:videoId/sources/:sourceId', StudioSourceGet);
 studioRouter.get('/projects/:videoId/original-preview', StudioOriginalPreview);
 studioRouter.delete('/projects/:videoId/caption-timing-review', StudioCaptionReviewDismiss);
+
+// Suggested Shorts (AUN-SHORTS-SUGGEST; switch shortsSuggest)
+studioRouter.post('/projects/:videoId/short-suggestions', ShortSuggestionsCreate);
+studioRouter.get('/projects/:videoId/short-suggestions', ShortSuggestionsGet);
+studioRouter.get('/short-suggestions', ShortSuggestionsList);
+studioRouter.post('/short-suggestions/bulk-dismiss', ShortSuggestionsBulkDismiss);
+studioRouter.post('/short-suggestions/:id/dismiss', ShortSuggestionDismiss);
+studioRouter.post('/short-suggestions/:id/extracted', ShortSuggestionExtracted);
 
 export default studioRouter;

@@ -43,6 +43,7 @@ import { createPlaylistAddsInternalRouter } from './endpoints/playlist/playlistA
 import { createAudioUploadRouter } from './endpoints/audio/upload';
 import { createAudioTracksInternalRouter } from './endpoints/audio/audioTracksInternal';
 import { createCaptionJobsInternalRouter } from './endpoints/captions/captionJobsInternal';
+import { createShortsInternalRouter } from './endpoints/shorts/suggestionsInternal';
 import qafInternalRouter from './endpoints/community/qaf-internal';
 import { createTranslateInternalRouter } from './endpoints/translate/translateInternal';
 
@@ -469,6 +470,8 @@ app.route('/internal/playlist-adds', createPlaylistAddsInternalRouter() as never
 app.route('/internal/channel-comments', createChannelCommentsInternalRouter() as never);
 // Caption jobs: media audio reports, processor progress/finish, admin retry (AUN-CAPTIONS §5.1)
 app.route('/internal/captions', createCaptionJobsInternalRouter() as never);
+// Suggested Shorts: the media worker's audio profile report (AUN-SHORTS-SUGGEST §6)
+app.route('/internal/shorts', createShortsInternalRouter() as never);
 // Staff-set field translation from admin-api (L10N rule; lib/translate/admin-fields.ts)
 app.route('/internal/qaf', qafInternalRouter as never);
 app.route('/internal/translate', createTranslateInternalRouter() as never);

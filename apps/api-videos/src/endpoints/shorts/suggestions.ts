@@ -1,0 +1,208 @@
+/**
+ * Suggested Shorts in Studio (wiki AUN-SHORTS-SUGGEST; switch `shortsSuggest`, 404 `feature_off`
+ * while off, applied from FEATURE_ROUTES). Every route needs `video.edit` on the video's channel.
+ *
+ *   POST /api/studio/projects/:videoId/short-suggestions          { force? } start (or join, or reuse) a run
+ *   GET  /api/studio/projects/:videoId/short-suggestions          the latest run and its suggestions
+ *   GET  /api/studio/short-suggestions                            the channel's suggestions across its videos
+ *   POST /api/studio/short-suggestions/:id/dismiss
+ *   POST /api/studio/short-suggestions/:id/extracted              { shortVideoId } (AUN-SHORTS-EXTRACT)
+ *   POST /api/studio/short-suggestions/bulk-dismiss               { ids ≤ 100 }
+ */
+import { z } from 'zod';
+import {
+	can,
+	channelRoleOf,
+	shortSuggestRequestSchema,
+	shortSuggestionBulkDismissSchema,
+	shortSuggestionExtractedSchema,
+	shortSuggestionListQuerySchema,
+	shortSuggestionRunViewSchema,
+	shortSuggestionViewSchema,
+	type VideoObject,
+} from '@al-ummah/shared-types';
+import { AuthenticatedRoute, type AppContext } from '../../base';
+import { addAuthToSchema } from '../../lib/openapi-auth';
+import { loadChannelRecord } from '../../lib/channelAccess';
+import { channelOwnerTier } from '../../lib/creatorTiers';
+import R2Repository from '../../lib/r2Repo';
+import { apiError } from '../../lib/api-error';
+import { logger } from '../../lib/logger';
+import { RecordId } from '../../validation/identifiers';
+import {
+	ShortSuggestionHttpError,
+	dismissSuggestions,
+	getVideoSuggestions,
+	listChannelSuggestions,
+	markSuggestionExtracted,
+	readSuggestion,
+	readSuggestions,
+	requestShortSuggestions,
+	toSuggestionView,
+} from '../../lib/shorts/suggestions';
+
+const ID = z.object({ videoId: RecordId });
+const SUGGESTION = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/) });
+const bodyJson = <S extends z.ZodType>(schema: S) => ({ content: { 'application/json': { schema } } });
+const errorResponse = { description: 'Request failed', ...bodyJson(z.object({ success: z.literal(false), error: z.string() })) };
+const response = <S extends z.ZodType>(schema: S) => ({ description: 'Success', ...bodyJson(z.object({ success: z.literal(true), data: schema })) });
+const runResult = z.object({
+	state: z.enum(['cached', 'existing', 'started', 'needs_captions']),
+	run: shortSuggestionRunViewSchema.nullable(),
+	suggestions: z.array(shortSuggestionViewSchema),
+});
+
+async function handled(c: AppContext, task: () => Promise<Response>): Promise<Response> {
+	try {
+		return await task();
+	} catch (error) {
+		if (error instanceof ShortSuggestionHttpError) return apiError(c, error.status as 400, error.code, error.extra);
+		logger.error('[ShortSuggestions] Request failed', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
+		return apiError(c, 500, 'internal_error');
+	}
+}
+
+/** The caller may edit videos on this channel (`video.edit`); returns the channel's owner. */
+async function requireChannelEditor(c: AppContext, channelId: string, userId: string): Promise<string> {
+	// The Studio acts as one channel at a time: a suggestion of another channel does not exist here
+	if (c.get('channelId') && c.get('channelId') !== channelId) throw new ShortSuggestionHttpError(404, 'not_found');
+	const channel = await loadChannelRecord({ channels: c.env.channels }, channelId);
+	const role = channelRoleOf(channel, userId);
+	if (!channel?.userId || channel.isDeleted || channel.isSuspended || !can(role, 'video.edit')) throw new ShortSuggestionHttpError(403, 'forbidden');
+	return channel.userId;
+}
+
+async function requireVideo(c: AppContext, videoId: string, userId: string): Promise<{ video: VideoObject; ownerId: string }> {
+	const video = await new R2Repository<VideoObject>(c.env.videos).getObject(videoId);
+	if (!video || video.isDeleted || !video.channelId) throw new ShortSuggestionHttpError(404, 'video_not_found');
+	return { video, ownerId: await requireChannelEditor(c, video.channelId, userId) };
+}
+
+export class ShortSuggestionsCreate extends AuthenticatedRoute {
+	schema = addAuthToSchema({
+		tags: ['Studio'],
+		summary: 'Suggest Shorts from a video (or return its running or stored suggestions)',
+		description: 'Body (optional): { force?: boolean }. 201 when a run starts; 200 with state cached, existing or needs_captions.',
+		request: { params: ID },
+		responses: { '200': response(runResult), '201': response(runResult), '402': errorResponse, '403': errorResponse, '404': errorResponse, '422': errorResponse, '503': errorResponse },
+	}, 'required');
+
+	async handle(c: AppContext) {
+		const { params } = await this.getValidatedData<typeof this.schema>();
+		const raw = await c.req.json().catch(() => ({}));
+		const body = shortSuggestRequestSchema.safeParse(raw ?? {});
+		if (!body.success) return apiError(c, 400, 'invalid_request');
+		const userId = this.getUserId(c);
+		return handled(c, async () => {
+			const { video, ownerId } = await requireVideo(c, params.videoId, userId);
+			const tier = c.env.SEARCH_DB ? await channelOwnerTier(c.env.SEARCH_DB as never, ownerId) : null;
+			const out = await requestShortSuggestions(c.env as never, { video, userId, ownerId, tier, force: body.data.force });
+			return c.json({ success: true, data: out }, out.state === 'started' ? 201 : 200);
+		});
+	}
+}
+
+export class ShortSuggestionsGet extends AuthenticatedRoute {
+	schema = addAuthToSchema({
+		tags: ['Studio'],
+		summary: "A video's latest Short suggestions run and its suggestions",
+		request: { params: ID, query: z.object({ includeDismissed: z.enum(['0', '1']).optional() }) },
+		responses: { '200': response(z.object({ run: shortSuggestionRunViewSchema.nullable(), suggestions: z.array(shortSuggestionViewSchema) })), '403': errorResponse, '404': errorResponse },
+	}, 'required');
+
+	async handle(c: AppContext) {
+		const { params, query } = await this.getValidatedData<typeof this.schema>();
+		const userId = this.getUserId(c);
+		return handled(c, async () => {
+			await requireVideo(c, params.videoId, userId);
+			return c.json({ success: true, data: await getVideoSuggestions(c.env as never, params.videoId, query.includeDismissed === '1') });
+		});
+	}
+}
+
+export class ShortSuggestionsList extends AuthenticatedRoute {
+	schema = addAuthToSchema({
+		tags: ['Studio'],
+		summary: "The channel's Short suggestions across all its analysed videos",
+		request: { query: shortSuggestionListQuerySchema },
+		responses: { '200': response(z.object({ items: z.array(shortSuggestionViewSchema), nextCursor: z.string().nullable() })), '400': errorResponse, '403': errorResponse },
+	}, 'required');
+
+	async handle(c: AppContext) {
+		const parsed = shortSuggestionListQuerySchema.safeParse(c.req.query());
+		if (!parsed.success) return apiError(c, 400, 'invalid_request');
+		const userId = this.getUserId(c);
+		return handled(c, async () => {
+			const channelId = parsed.data.channelId ?? c.get('channelId');
+			if (!channelId) throw new ShortSuggestionHttpError(400, 'channel_required');
+			await requireChannelEditor(c, channelId, userId);
+			return c.json({ success: true, data: await listChannelSuggestions(c.env as never, channelId, parsed.data) });
+		});
+	}
+}
+
+export class ShortSuggestionDismiss extends AuthenticatedRoute {
+	schema = addAuthToSchema({
+		tags: ['Studio'],
+		summary: 'Dismiss a Short suggestion',
+		request: { params: SUGGESTION },
+		responses: { '200': response(shortSuggestionViewSchema), '403': errorResponse, '404': errorResponse },
+	}, 'required');
+
+	async handle(c: AppContext) {
+		const { params } = await this.getValidatedData<typeof this.schema>();
+		const userId = this.getUserId(c);
+		return handled(c, async () => {
+			const row = await readSuggestion(c.env as never, params.id);
+			if (!row) throw new ShortSuggestionHttpError(404, 'suggestion_not_found');
+			await requireChannelEditor(c, row.channel_id, userId);
+			await dismissSuggestions(c.env as never, [row.id]);
+			return c.json({ success: true, data: toSuggestionView((await readSuggestion(c.env as never, row.id))!) });
+		});
+	}
+}
+
+export class ShortSuggestionExtracted extends AuthenticatedRoute {
+	schema = addAuthToSchema({
+		tags: ['Studio'],
+		summary: 'Record the Short made from a suggestion',
+		request: { params: SUGGESTION, body: bodyJson(shortSuggestionExtractedSchema) },
+		responses: { '200': response(shortSuggestionViewSchema), '403': errorResponse, '404': errorResponse, '409': errorResponse, '422': errorResponse },
+	}, 'required');
+
+	async handle(c: AppContext) {
+		const { params, body } = await this.getValidatedData<typeof this.schema>();
+		const userId = this.getUserId(c);
+		return handled(c, async () => {
+			const row = await readSuggestion(c.env as never, params.id);
+			if (!row) throw new ShortSuggestionHttpError(404, 'suggestion_not_found');
+			await requireChannelEditor(c, row.channel_id, userId);
+			// The Short must exist on the same channel
+			const short = await new R2Repository<VideoObject>(c.env.videos).getObject(body.shortVideoId);
+			if (!short || short.isDeleted || short.channelId !== row.channel_id) throw new ShortSuggestionHttpError(422, 'short_not_found');
+			return c.json({ success: true, data: toSuggestionView(await markSuggestionExtracted(c.env as never, row.id, body.shortVideoId)) });
+		});
+	}
+}
+
+export class ShortSuggestionsBulkDismiss extends AuthenticatedRoute {
+	schema = addAuthToSchema({
+		tags: ['Studio'],
+		summary: 'Dismiss several Short suggestions',
+		request: { body: bodyJson(shortSuggestionBulkDismissSchema) },
+		responses: { '200': response(z.object({ dismissed: z.number().int() })), '403': errorResponse, '404': errorResponse },
+	}, 'required');
+
+	async handle(c: AppContext) {
+		const { body } = await this.getValidatedData<typeof this.schema>();
+		const userId = this.getUserId(c);
+		return handled(c, async () => {
+			const ids = [...new Set(body.ids as string[])];
+			const rows = await readSuggestions(c.env as never, ids);
+			if (rows.length !== ids.length) throw new ShortSuggestionHttpError(404, 'suggestion_not_found');
+			// Every channel involved must be one the caller edits
+			for (const channelId of new Set(rows.map((r) => r.channel_id))) await requireChannelEditor(c, channelId, userId);
+			return c.json({ success: true, data: { dismissed: await dismissSuggestions(c.env as never, ids) } });
+		});
+	}
+}

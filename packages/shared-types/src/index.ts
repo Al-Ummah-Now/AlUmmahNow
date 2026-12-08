@@ -228,4 +228,5 @@ export * from './studio-title-placement';
 export * from './studio-edl';
 export * from './studio-export';
 export * from './shorts-audio-profile';
+export * from './short-suggestions';
 export * from './studio-timeline.ts';
