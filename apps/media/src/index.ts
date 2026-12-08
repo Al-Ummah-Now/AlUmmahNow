@@ -1,20 +1,23 @@
 import { studioRenderJobSchema, studioSourceChoice } from '@al-ummah/shared-types';
 import { handleStudioRender } from './studio-render';
+import { handleAudioProfileJob } from './audio-profile';
 /**
  * al-ummah-now-media[-env]: R2 video delivery beside Bunny (epic #687,
  * docs/media-delivery/R2-DELIVERY-PLAN.md).
  *
  * - queue  al-ummah-now-transcode[-env]: one FFmpeg container per video (Transcoder); also
  *          remux-only jobs (kind 'mp4', the public MP4 backfill #1182) and the audio-track jobs
- *          (kinds 'audio_track', 'audio_package', 'audio_probe'; wiki AUN-MULTI-AUDIO)
+ *          (kinds 'audio_track', 'audio_package', 'audio_probe'; wiki AUN-MULTI-AUDIO), caption audio
+ *          ('caption_audio'), Studio exports ('studio_export', also reframed Shorts) and the Shorts
+ *          suggestions' audio profile ('audio_profile', audio-profile.ts; AUN-SHORTS-SUGGEST)
  * - fetch  media.<env>.alummahnow.net/priv/*: token-checked private renditions (edge.ts)
  * - fetch  /internal/jobs/:videoId[/cancel|/retry-now] (X-API-Key): the job as the container sees it,
  *          and the admin's Cancel / Retry now (handleInternalJob)
  */
 import { isThumbnailChoicesJob, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
 import { activeThumbnailChoicesJob, reportThumbnailChoices } from './videos-api';
-import type { AudioPackageJobMessage, AudioProbeJobMessage, AudioTrackJobMessage, CaptionAudioJobMessage, LiveReviewJobMessage, Mp4JobMessage, TranscodeJobMessage } from '@al-ummah/shared-types';
-import { isAudioPackageJobMessage, isAudioProbeJobMessage, isAudioTrackJobMessage, isCaptionAudioJobMessage, isLiveReviewJobMessage, isMediaRev, isMediaVideoId, SOURCE_SHA256, isMp4JobMessage, isPrebuiltRef } from '@al-ummah/shared-types';
+import type { AudioPackageJobMessage, AudioProbeJobMessage, AudioProfileJobMessage, AudioTrackJobMessage, CaptionAudioJobMessage, LiveReviewJobMessage, Mp4JobMessage, TranscodeJobMessage } from '@al-ummah/shared-types';
+import { isAudioPackageJobMessage, isAudioProbeJobMessage, isAudioProfileJobMessage, isAudioTrackJobMessage, isCaptionAudioJobMessage, isLiveReviewJobMessage, isMediaRev, isMediaVideoId, SOURCE_SHA256, isMp4JobMessage, isPrebuiltRef } from '@al-ummah/shared-types';
 import { liveReviewQueueAction, mp4QueueAction, startFailureReason, startRetry } from './jobs';
 import { reportAudioPackage, reportAudioProbe, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
 import { audioQueueAction } from './audio';
@@ -302,6 +305,10 @@ export default {
 			}
 			if (isCaptionAudioJobMessage(msg.body)) {
 				await handleCaptionAudioJob(msg as Message<CaptionAudioJobMessage>, env);
+				continue;
+			}
+			if (isAudioProfileJobMessage(msg.body)) {
+				await handleAudioProfileJob(msg as Message<AudioProfileJobMessage>, env);
 				continue;
 			}
 			if (isLiveReviewJobMessage(msg.body)) {

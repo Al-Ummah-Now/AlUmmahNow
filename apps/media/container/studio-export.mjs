@@ -1,5 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { colourOf, colourPlan, cubeText, toSdrFilters } from './colour.mjs';
+import { displaySize } from './ladder.mjs';
 
 const frameSize = (width, height) => `${width}x${height}`;
 const px = (value) => Math.round(value);
@@ -148,7 +150,7 @@ async function timelineFilters(run, spec, inputs, normalize) {
 		}
 		const index = pairs.length;
 		const length = seconds(clip.durationMs);
-		filters.push(`[${inputIndex}:v:0]setpts=PTS/${clip.speed},${normalize}:start_time=0,tpad=stop_mode=clone:stop_duration=${length},trim=duration=${length}[v${index}]`);
+		filters.push(`[${inputIndex}:v:0]setpts=PTS/${clip.speed},${normalize(clip.source, inputIndex)}:start_time=0,tpad=stop_mode=clone:stop_duration=${length},trim=duration=${length}[v${index}]`);
 		filters.push(audioStreams.get(clip.source)
 			? `[${inputIndex}:a:0]aresample=48000:async=1:first_pts=0,${tempo(clip.speed)},volume=${clip.volume},aformat=channel_layouts=stereo,apad,atrim=duration=${length}[a${index}]`
 			: `anullsrc=r=48000:cl=stereo:d=${length}[a${index}]`);
@@ -159,7 +161,132 @@ async function timelineFilters(run, spec, inputs, normalize) {
 	return filters;
 }
 
-/** Render one EDL video lane and its timed title layers into an MP4. Older saved title exports use the full source. */
+/** Where `crop` sits without a `cropX` (shared-types STUDIO_REFRAME_DEFAULT_CROP_X). */
+const DEFAULT_CROP_X = 0.5;
+const ASPECTS = { '9:16': [9, 16], '1:1': [1, 1] };
+const evenDown = (n) => Math.max(2, Math.floor(n / 2) * 2);
+const clamp01 = (n) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : DEFAULT_CROP_X);
+
+/** The letterbox every export used before reframing (and still uses without `spec.reframe`). */
+export const letterboxFilter = ({ width, height, fps }) =>
+	`scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}`;
+
+/**
+ * The largest box of the reframe's aspect inside the spec's width × height (no aspect: the spec's own
+ * size). 1080 × 1920 with `1:1` is 1080 × 1080.
+ */
+export function reframeTarget(spec) {
+	const aspect = spec.reframe?.mode !== 'original' && ASPECTS[spec.reframe?.aspect];
+	if (!aspect) return { width: spec.width, height: spec.height };
+	const [aw, ah] = aspect;
+	const k = Math.min(spec.width / aw, spec.height / ah);
+	return { width: evenDown(aw * k), height: evenDown(ah * k) };
+}
+
+/** The crop window of the target's aspect inside the source: even, never larger than it, panned by `cropX`. */
+export function cropBox(src, target, cropX = DEFAULT_CROP_X) {
+	const aspect = target.width / target.height;
+	const wide = src.width / src.height > aspect;
+	const width = Math.min(evenDown(src.width), evenDown(wide ? src.height * aspect : src.width));
+	const height = Math.min(evenDown(src.height), evenDown(wide ? src.height : src.width / aspect));
+	return {
+		width,
+		height,
+		x: Math.floor(((src.width - width) * clamp01(cropX)) / 2) * 2,
+		y: Math.floor((src.height - height) / 4) * 2,
+	};
+}
+
+/** How much this source's picture would be enlarged to fill `out` (above 1 is an upscale). */
+function enlargement(mode, out, src, target) {
+	// The crop keeps the target's aspect to within a pixel of rounding: its height decides
+	if (mode === 'crop') return out.height / cropBox(src, target).height;
+	// blur_fit's foreground and original are fitted inside the frame
+	return Math.min(out.width / src.width, out.height / src.height);
+}
+
+/**
+ * The size every clip of a reframed export is drawn at (titles too), AUN-SHORTS-EXTRACT SE5: the target
+ * (for `original`, the first source fitted inside the spec's size), shrunk until no source is upscaled.
+ * Without `reframe`, the spec's own size (the letterbox).
+ * @param {{ width: number, height: number, reframe?: { mode: string, aspect?: string, cropX?: number } }} spec
+ * @param {{ width: number, height: number }[]} sources display sizes (rotation applied)
+ */
+export function reframeOutputSize(spec, sources) {
+	if (!spec.reframe || !sources.length) return { width: spec.width, height: spec.height };
+	const { mode } = spec.reframe;
+	const target = reframeTarget(spec);
+	const [first] = sources;
+	const fit = Math.min(1, spec.width / first.width, spec.height / first.height);
+	const base = mode === 'original' ? { width: first.width * fit, height: first.height * fit } : target;
+	const shrink = Math.min(1, ...sources.map((src) => 1 / enlargement(mode, base, src, target)));
+	const width = evenDown(base.width * shrink);
+	const height = evenDown(base.height * shrink);
+	// Never wider than the narrowest crop window (rounding must not upscale it by a pixel)
+	return mode === 'crop' ? { width: Math.min(width, ...sources.map((src) => cropBox(src, target).width)), height } : { width, height };
+}
+
+/**
+ * The filters that turn one decoded source frame into the export's frame (pure; ends in `fps=<fps>` so
+ * the timeline can add `:start_time=0`). Without `spec.reframe`, exactly the letterbox exports always
+ * had. `out` is reframeOutputSize (default: this source alone); `tag` keeps blur_fit's pad labels
+ * unique when several clips are in one graph.
+ * @param {{ width: number, height: number, fps: number, reframe?: { mode: 'crop' | 'blur_fit' | 'original', aspect?: '9:16' | '1:1', cropX?: number } }} spec
+ * @param {{ width: number, height: number }} src the source's display size
+ * @param {{ out?: { width: number, height: number }, tag?: string | number }} [o]
+ */
+export function buildReframeFilter(spec, src, o = {}) {
+	if (!spec.reframe) return letterboxFilter(spec);
+	const { width, height } = o.out ?? reframeOutputSize(spec, [src]);
+	const end = `setsar=1,fps=${spec.fps}`;
+	if (spec.reframe.mode === 'crop') {
+		const box = cropBox(src, reframeTarget(spec), spec.reframe.cropX);
+		return `crop=${box.width}:${box.height}:${box.x}:${box.y},scale=${width}:${height}:flags=lanczos,${end}`;
+	}
+	if (spec.reframe.mode === 'blur_fit') {
+		const t = o.tag ?? '';
+		// The background only needs to be a soft wash: a box blur after the cover crop, darkened so the picture reads
+		return [
+			`split=2[rfbg${t}][rffg${t}]`,
+			`[rfbg${t}]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},boxblur=luma_radius=min(h\\,w)/20:luma_power=2,eq=brightness=-0.08[rfb${t}]`,
+			`[rffg${t}]scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos[rff${t}]`,
+			`[rfb${t}][rff${t}]overlay=(W-w)/2:(H-h)/2,${end}`,
+		].join(';');
+	}
+	// original: its own framing, only resized down (never distorted: out keeps the source's aspect)
+	return `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,${end}`;
+}
+
+/**
+ * What the reframe needs to know about each source: its display size and how it becomes SDR BT.709
+ * (colour.mjs; an HDR source is tone mapped before it is framed). Throws (fatal) for a source no
+ * player shows right.
+ */
+export async function probeReframeSources(run, inputs, dir) {
+	const facts = [];
+	for (const input of inputs) {
+		const json = JSON.parse(await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-print_format', 'json', '-show_streams', input]) || '{}');
+		const v = (json.streams || [])[0];
+		if (!v) throw Object.assign(new Error('no_video'), { fatal: true });
+		const rotation = Number(v.tags?.rotate ?? (v.side_data_list || []).find((d) => d.rotation !== undefined)?.rotation ?? 0);
+		const plan = colourPlan(colourOf(v));
+		if (plan.kind === 'unsupported') throw Object.assign(new Error(plan.reason), { fatal: true });
+		let cube;
+		if (plan.kind === 'hlg' || plan.kind === 'pq') {
+			cube = join(dir, `${plan.kind}.cube`);
+			await writeFile(cube, cubeText(plan.kind));
+		}
+		facts.push({ size: displaySize({ width: v.width, height: v.height, rotation }), sdr: toSdrFilters(plan, { cube }) });
+	}
+	return facts;
+}
+
+/**
+ * Render one EDL video lane and its timed title layers into an MP4. Older saved title exports use the full source.
+ * Every clip is its own input seeked with -ss before -i, so a source given as a URL (a kept original through
+ * openOriginalInput, a Studio export or Bunny's MP4) is read only around the clip's range.
+ * With `spec.reframe` the frame is the reframed size (reframeOutputSize), not spec.width × spec.height.
+ */
 export async function renderStudioTitles(run, spec, { dir, source, inputs = [source], logoPath, output }) {
 	let logo;
 	if (logoPath) {
@@ -168,11 +295,24 @@ export async function renderStudioTitles(run, spec, { dir, source, inputs = [sou
 			'-vf', "scale='min(512,iw)':-1", '-frames:v', '1', '-update', '1', thumbnail]);
 		logo = { file: thumbnail, ...await pngSize(thumbnail) };
 	}
-	const overlay = await buildOverlay(run, spec, dir, logo);
-	const { width, height, fps } = spec;
-	const normalize = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}`;
 	const clipTimeline = !!spec.clips?.length;
-	const filters = clipTimeline ? await timelineFilters(run, spec, inputs, normalize) : [`[0:v]${normalize}[base]`];
+	let normalize = () => letterboxFilter(spec);
+	if (spec.reframe) {
+		// A Short (AUN-SHORTS-EXTRACT): every source framed into one portrait size, tone mapped first when HDR
+		const used = clipTimeline ? [...new Set(spec.clips.map(({ source: index }) => index))] : [0];
+		const facts = await probeReframeSources(run, used.map((index) => clipTimeline ? inputs[index] : source), dir);
+		const bySource = new Map(used.map((index, i) => [index, facts[i]]));
+		const out = reframeOutputSize(spec, facts.map(({ size }) => size));
+		const asked = spec;
+		normalize = (index = 0, tag = 0) => {
+			const { size, sdr } = bySource.get(index);
+			return `${sdr ? `${sdr},` : ''}${buildReframeFilter(asked, size, { out, tag })}`;
+		};
+		// Titles, gaps and the overlay are drawn at the reframed size
+		spec = { ...spec, width: out.width, height: out.height };
+	}
+	const overlay = await buildOverlay(run, spec, dir, logo);
+	const filters = clipTimeline ? await timelineFilters(run, spec, inputs, normalize) : [`[0:v]${normalize()}[base]`];
 	// Independent, seekable demuxers let concat consume each clip in timeline order without buffering other ranges.
 	const clipInputs = clipTimeline ? spec.clips.flatMap((clip) => [
 		'-threads', '1', '-ss', seconds(clip.inMs), '-to', seconds(clip.outMs), '-i', inputs[clip.source],
