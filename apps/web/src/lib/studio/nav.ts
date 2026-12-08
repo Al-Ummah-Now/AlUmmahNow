@@ -164,6 +164,12 @@ export function checkPath(role: StudioRole, segments: readonly string[], feature
   }
   const tab = item.tabs.find((candidate) => candidate.id === tabId);
   if (!tab || tab.available === false) return { status: 'unknown' };
+  // Make a Short (wiki AUN-SHORTS-EXTRACT): unknown (404) for every role while the switch is off
+  if (item.id === 'content' && tab.id === 'videos' && action === 'extract-short') {
+    if (segments.length !== 4 || features.shortsExtract !== true) return { status: 'unknown' };
+    if (!meets(role, tab.requires) || !can(role, 'video.edit') || !can(role, 'video.upload')) return { status: 'forbidden' };
+    return { status: 'ok' };
+  }
   if (!meets(role, tab.requires)) return { status: 'forbidden' };
   if (!featureOn(features, tab.feature)) return { status: 'unknown' };
 
@@ -183,12 +189,6 @@ export function checkPath(role: StudioRole, segments: readonly string[], feature
   if (item.id !== 'content' && segments.length > 2) return { status: 'unknown' };
 
   // Per-video pages under the Videos tab have their own capability
-  if (item.id === 'content' && tab.id === 'videos' && action === 'extract-short') {
-    // Make a Short (wiki AUN-SHORTS-EXTRACT): unknown while the switch is off, so it leaves no trace
-    if (segments.length !== 4 || features.shortsExtract !== true) return { status: 'unknown' };
-    if (!can(role, 'video.edit') || !can(role, 'video.upload')) return { status: 'forbidden' };
-    return { status: 'ok' };
-  }
   if (item.id === 'content' && tab.id === 'videos' && action) {
     const needed: StudioCapability | undefined = (action === 'edit' || action === 'titles') ? 'video.edit' : action === 'analytics' ? 'analytics.view' : undefined;
     if (!needed || segments.length !== 4) return { status: 'unknown' };

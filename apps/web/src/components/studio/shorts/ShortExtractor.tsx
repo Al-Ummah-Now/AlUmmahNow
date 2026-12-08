@@ -94,7 +94,7 @@ export function ShortExtractor({ locale, channelId, video }: Props) {
 
   const errorText = useCallback((err: unknown) => {
     const code = err instanceof ShortsRequestError ? err.code : '';
-    if (code in text.errors) return text.errors[code as ErrorKey];
+    if (Object.hasOwn(text.errors, code)) return text.errors[code as ErrorKey];
     reportError(err, { shown: true, status: err instanceof ShortsRequestError ? err.status : undefined, extra: { area: 'studio-shorts', videoId: video.id } });
     return text.errors.generic;
   }, [text.errors, video.id]);

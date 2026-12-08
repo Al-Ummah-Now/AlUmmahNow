@@ -48,7 +48,8 @@ export function clampRange(range: ShortRange, durationSec: number, moved: 'start
     if (end - start > longest) start = end - longest;
   }
   start = Math.max(0, snapTenth(start));
-  end = snapTenth(Math.min(duration, end));
+  const snappedEnd = snapTenth(Math.min(duration, end));
+  end = snappedEnd > duration ? Math.floor(duration * 10) / 10 : snappedEnd;
   // Snapping may leave the range a tenth short of the minimum against the end of the source
   if (end - start < shortest) start = Math.max(0, snapTenth(end - shortest));
   return { startSec: start, endSec: end };

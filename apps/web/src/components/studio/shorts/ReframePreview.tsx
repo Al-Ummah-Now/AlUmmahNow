@@ -144,7 +144,7 @@ export function ReframePreview({ src, poster, width, height, framing, onFramingC
         <span className="self-start text-xs font-medium uppercase tracking-wide text-muted-foreground">{text.preview}</span>
         <div
           data-testid="short-frame"
-          className="relative w-full max-w-[18rem] overflow-hidden rounded-lg border border-border bg-black"
+          className="relative w-full max-w-[18rem] overflow-hidden rounded-lg border border-border bg-[var(--fanous-color-surface)]"
           style={{ aspectRatio: frameAspect }}
         >
           {framing.mode === 'blur_fit' && src && (
@@ -188,9 +188,9 @@ export function ReframePreview({ src, poster, width, height, framing, onFramingC
           ) : null}
           {safeZones && (
             <div aria-hidden="true" data-testid="short-safe-zones" className="pointer-events-none absolute inset-0">
-              <div className="absolute inset-x-0 top-0 border-b border-dashed border-white/70 bg-black/25" style={{ height: `${SHORTS_SAFE_AREA.top * 100}%` }} />
-              <div className="absolute inset-x-0 bottom-0 border-t border-dashed border-white/70 bg-black/25" style={{ height: `${SHORTS_SAFE_AREA.bottom * 100}%` }} />
-              <div className="absolute end-0 border-s border-dashed border-white/70 bg-black/25" style={{ top: `${SHORTS_SAFE_AREA.top * 100}%`, bottom: `${SHORTS_SAFE_AREA.bottom * 100}%`, width: `${SHORTS_SAFE_AREA.end * 100}%` }} />
+              <div className="absolute inset-x-0 top-0 border-b border-dashed border-[var(--fanous-color-outline)] bg-[color-mix(in_srgb,var(--fanous-color-text-primary)_20%,transparent)]" style={{ height: `${SHORTS_SAFE_AREA.top * 100}%` }} />
+              <div className="absolute inset-x-0 bottom-0 border-t border-dashed border-[var(--fanous-color-outline)] bg-[color-mix(in_srgb,var(--fanous-color-text-primary)_20%,transparent)]" style={{ height: `${SHORTS_SAFE_AREA.bottom * 100}%` }} />
+              <div className="absolute end-0 border-s border-dashed border-[var(--fanous-color-outline)] bg-[color-mix(in_srgb,var(--fanous-color-text-primary)_20%,transparent)]" style={{ top: `${SHORTS_SAFE_AREA.top * 100}%`, bottom: `${SHORTS_SAFE_AREA.bottom * 100}%`, width: `${SHORTS_SAFE_AREA.end * 100}%` }} />
             </div>
           )}
         </div>
