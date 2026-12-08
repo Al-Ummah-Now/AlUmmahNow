@@ -15,6 +15,7 @@
  *   instances: Cloudflare bills a container only while it runs (nothing once it sleeps).
  * - Readers cache it TRANSCODE_LIMIT_CACHE_MS, so a change applies within a minute.
  */
+import { COST_RATE_BASELINE, mediaPricesFromRates } from './cost-rates.ts';
 
 export const TRANSCODE_LIMIT_KEY = 'ops/media-transcode-limit.json';
 export const TRANSCODE_LIMIT_DEFAULT_MIN = 4;
@@ -26,11 +27,11 @@ export const TRANSCODE_LIMIT_CACHE_MS = 30_000;
 export const TRANSCODE_LIMIT_AUDIT_KEY = 'media:transcode-limit';
 
 /**
- * Containers standard-4 list price (2026-11), USD per instance-second: 4 vCPU + 12 GiB + 20 GB disk.
- * The same figure as api-videos' cost collector (lib/media/costs.ts PRICES.containerInstanceSecond).
+ * Containers standard-4 at the built-in rates, USD per instance-second: 4 vCPU + 12 GiB + 20 GB disk
+ * (cost-rates.ts; the same figure as api-videos' cost collector, lib/media/costs.ts PRICES).
  * CPU is billed only while active, so this is an upper bound.
  */
-export const TRANSCODER_USD_PER_SECOND = 4 * 0.00002 + 12 * 0.0000025 + 20 * 0.00000007;
+export const TRANSCODER_USD_PER_SECOND = mediaPricesFromRates(COST_RATE_BASELINE).containerInstanceSecond;
 
 /** The admin's range. */
 export interface TranscodeRange {

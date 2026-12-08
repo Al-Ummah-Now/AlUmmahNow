@@ -33,7 +33,9 @@ import {
   findSpikes,
   fullDays,
   idleProjection,
+  loadAiByFeature,
   loadBudget,
+  loadCostRates,
   loadCostSettings,
   loadProductDays,
   loadResourceDays,
@@ -48,7 +50,7 @@ import { apportionCents } from './opsCost';
 export { apportionCents };
 import { accountAllowanceLines, hasAiUsage, hasContainerUsage, idleBilledCloudflare, loadAccountUsage, loadAiNeuronDays, loadContainerApps, OWN_PART_METERS, STORAGE_METERS, type MeterUsage } from './cfBilling';
 import { buildLedger, loadDeeplDays, loadImportsByDay, loadPlans, loadTranscodes, loadSourceDays, mergePlansSetting, planCost, planFee } from './costLedger';
-import { billLine, centsByDay, CF_METERS, CF_PRODUCT_METERS, fixedCostsDay, type CfMeterKey, type CostLineId } from '@al-ummah/shared-types';
+import { billLine, centsByDay, CF_METERS, CF_PRODUCT_METERS, COST_RATES_R2_KEY, COST_RATES_SETTING_KEY, costRatesView, fixedCostsDay, validateCostRatesInput, type CfMeter, type CfMeterKey, type CostLineId, type CostRatesSetting, type CostRatesView } from '@al-ummah/shared-types';
 import type { D1Database } from './types';
 import { loadD1Limits, parseD1LimitsInput } from './d1Capacity';
 import type { D1Limits } from '@al-ummah/shared-types';
@@ -61,6 +63,7 @@ export const CREDENTIAL_AUDIT_PREFIX = 'costs:credential:';
 export const SETTINGS_AUDIT_KEY = 'costs:settings';
 export const D1_LIMITS_AUDIT_KEY = 'costs:d1-limits';
 export const PLANS_AUDIT_KEY = 'costs:plans';
+export const RATES_AUDIT_KEY = 'costs:rates';
 export const SUBSCRIPTION_AUDIT_PREFIX = 'costs:subscription:';
 
 type SecretBinding = string | { get(): Promise<string> } | undefined;
@@ -72,6 +75,8 @@ export interface CostsEnv {
   INTERNAL_API_KEY?: SecretBinding;
   COST_CREDENTIALS_KEY?: SecretBinding;
   CLOUDFLARE_ACCOUNT_ID?: string;
+  /** Mirror of the admin-managed rates for api-videos (COST_RATES_R2_KEY), which has no COSTS_DB */
+  global_settings?: { put(key: string, value: string, opts?: { httpMetadata?: { contentType?: string } }): Promise<unknown> };
   /** cost-monitor's job queue: "Check again" queues an hourly collection */
   COST_JOBS_QUEUE?: { send(body: unknown, opts?: { contentType?: string }): Promise<void> };
 }
@@ -330,6 +335,37 @@ export async function savePlans(env: CostsEnv, input: unknown, actor: Actor, now
   return (await loadPlans(env.COSTS_DB)).plans;
 }
 
+/** GET /api/costs/rates: the setting, today's effective and built-in rates, the built-in schedule. */
+export async function costRates(env: CostsEnv, now = new Date()): Promise<CostRatesView> {
+  return costRatesView(await loadCostRates(env.COSTS_DB), now);
+}
+
+/**
+ * Replaces the admin-managed rates (cost_settings 'rates'), audited, and mirrors them to the
+ * global_settings bucket for api-videos (best effort: the Costs page and the collector read D1).
+ * The next dashboard read and the next collection price with them.
+ */
+export async function saveCostRates(env: CostsEnv, input: unknown, actor: Actor, now = new Date()): Promise<CostRatesView | string> {
+  const parsed = validateCostRatesInput(input);
+  if (typeof parsed === 'string') return parsed;
+  const current = await loadCostRates(env.COSTS_DB);
+  const next: CostRatesSetting = { ...parsed, updatedAt: now.toISOString(), updatedBy: actor.id, updatedByName: actor.name };
+  await audit(env, RATES_AUDIT_KEY, current, next, actor, now);
+  const value = JSON.stringify(next);
+  await env.COSTS_DB!.prepare('INSERT INTO cost_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at')
+    .bind(COST_RATES_SETTING_KEY, value, actor.id, now.toISOString())
+    .run();
+  if (env.global_settings) {
+    try {
+      await env.global_settings.put(COST_RATES_R2_KEY, value, { httpMetadata: { contentType: 'application/json' } });
+    } catch (error) {
+      logger.warn('[Costs] Rates not mirrored to global_settings; api-videos keeps the previous rates', { error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
+    }
+  }
+  logger.info('[Costs] Rates saved', { actorId: actor.id, overrides: Object.keys(next.overrides).length, scheduled: next.scheduled.length });
+  return costRatesView(next, now);
+}
+
 export interface MySubscription {
   kinds: CostAlertKind[];
   locale: 'en' | 'ar';
@@ -468,7 +504,7 @@ export function withCloudflareLines(products: ProductLine[], lines: { key: strin
  * usage at list. A past day never changes and today's only grows, so every month-to-date
  * figure built from these cents (lines, products, resources, environments, the chart) only grows.
  */
-export function lineDayCents(meterDays: Map<string, MeterUsage>, now: Date, coveredUntil: Date = now): Map<CfMeterKey, Map<string, number>> {
+export function lineDayCents(meterDays: Map<string, MeterUsage>, now: Date, coveredUntil: Date = now, meters?: Record<CfMeterKey, CfMeter>): Map<CfMeterKey, Map<string, number>> {
   const month = now.toISOString().slice(0, 7);
   const today = now.toISOString().slice(0, 10);
   const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
@@ -481,7 +517,7 @@ export function lineDayCents(meterDays: Map<string, MeterUsage>, now: Date, cove
       if (!(k in CF_METERS)) continue;
       const used = STORAGE_METERS.includes(k) ? (num(v) * (day === today ? todayShare : 1)) / daysInMonth : num(v);
       const list = usd.get(k) ?? [];
-      list.push([day, billLine(k, used).listCost]);
+      list.push([day, billLine(k, used, { meters }).listCost]);
       usd.set(k, list);
     }
   }
@@ -823,10 +859,10 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
   const back14 = new Date(now.getTime() - 15 * 86_400_000).toISOString().slice(0, 10);
   const from = back14 < since ? back14 : since;
   const [resourceDays, productDays] = await Promise.all([loadResourceDays(env, from), loadProductDays(env, from)]);
-  const { budget, billed, fixed, extras, meterDays, coveredUntil, plans } = await loadBudget(env, now, settings, from, { resourceDays, productDays });
-  const fee = planFee(now, plans.workersPaid);
+  const { budget, billed, fixed, extras, meterDays, coveredUntil, plans, rates, meters, planUsd } = await loadBudget(env, now, settings, from, { resourceDays, productDays });
+  const fee = planFee(now, plans.workersPaid, planUsd);
   // Cloudflare at list, one rounding per invoice line and UTC day: every list figure below sums these
-  const dayCents = lineDayCents(meterDays, now, coveredUntil);
+  const dayCents = lineDayCents(meterDays, now, coveredUntil, meters);
   const lineCents = (key: CfMeterKey) => [...(dayCents.get(key)?.values() ?? [])].reduce((a, b) => a + b, 0);
   // Cloudflare as the page shows it: each invoice line at cents. The list tile and each Cloudflare
   // product are sums of these same rounded lines, so every displayed total adds up to the cent
@@ -857,9 +893,9 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
   // part leaves their lines out, and once their usage is collected per meter their parts are billed
   // the same way (after the allowance), like their budget parts, not at list price
   const ownPart = (k: CfMeterKey) => OWN_PART_METERS.includes(k);
-  const idleRaw = billOwnIdle(billIdle(idleProjection(resourceDays, extras, now, fixed.projected), idleBilledCloudflare(meterDays, now, (k) => !ownPart(k))), {
-    containers: hasContainerUsage(billed.usage.mtd) ? idleBilledCloudflare(meterDays, now, (k) => (CF_PRODUCT_METERS.containers as readonly string[]).includes(k)) : undefined,
-    ai: hasAiUsage(billed.usage.mtd) ? idleBilledCloudflare(meterDays, now, (k) => (CF_PRODUCT_METERS.workers_ai as readonly string[]).includes(k)) : undefined,
+  const idleRaw = billOwnIdle(billIdle(idleProjection(resourceDays, extras, now, fixed.projected), idleBilledCloudflare(meterDays, now, (k) => !ownPart(k), meters)), {
+    containers: hasContainerUsage(billed.usage.mtd) ? idleBilledCloudflare(meterDays, now, (k) => (CF_PRODUCT_METERS.containers as readonly string[]).includes(k), meters) : undefined,
+    ai: hasAiUsage(billed.usage.mtd) ? idleBilledCloudflare(meterDays, now, (k) => (CF_PRODUCT_METERS.workers_ai as readonly string[]).includes(k), meters) : undefined,
   });
   // The idle month pays the plan's fee only on Workers Paid
   const idleParts = { ...idleRaw.parts, plan: fee.projected };
@@ -874,14 +910,15 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
     chartEnvDays.set('production', m);
   }
   // COSTS-ACCURACY: every vendor and product with its days, provenance, quotas and access
-  const [aiDays, deeplDays, sourceDays, importsByDay, transcodes] = await Promise.all([
+  const [aiDays, deeplDays, sourceDays, importsByDay, transcodes, aiByFeature] = await Promise.all([
     loadAiNeuronDays(env.COSTS_DB, env.REPORTS_DB, `${month}-01`),
     loadDeeplDays(env.REPORTS_DB, `${month}-01`),
     loadSourceDays(env.COSTS_DB, month),
     loadImportsByDay(env.REPORTS_DB, `${month}-01`),
     loadTranscodes(env.SEARCH_DB, month),
+    loadAiByFeature(env.REPORTS_DB, now),
   ]);
-  const ledger = buildLedger({ now, coveredUntil, meterDays, billed, ai: aiDays, deepl: deeplDays, productDays, fixedItems: fixed.items, sourceDays, plans, resendPlan: settings.resendPlan, importsByDay, transcodes });
+  const ledger = buildLedger({ now, coveredUntil, meterDays, billed, ai: aiDays, deepl: deeplDays, productDays, fixedItems: fixed.items, sourceDays, plans, resendPlan: settings.resendPlan, importsByDay, transcodes, meters, planUsd });
   // The chart's Containers and Workers AI this month as billed (the ledger: included egress, Neurons and
   // vCPU applied), not container_usage_daily's list price; earlier months keep their own figures
   const billedDays = (id: CostLineId, list: DayCost[]) => {
@@ -926,7 +963,7 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
       listMtd: round2(cfLines.reduce((sum, l) => sum + l.listCost, 0)),
       lines: cfLines,
       // The whole account's figures: whether the token may read them, and lines of other products
-      account: { access: account.access, at: account.at, bill: account.bill, allowances: account.bill ? accountAllowanceLines(account.bill) : [], daily: account.daily, other: account.other.slice(0, 20) },
+      account: { access: account.access, at: account.at, bill: account.bill, allowances: account.bill ? accountAllowanceLines(account.bill, meters) : [], daily: account.daily, other: account.other.slice(0, 20) },
     },
     // Our container applications this month, per env (list price; the billed lines are above)
     containers: { apps: appsAtLineCents(containerApps, cfLines) },
@@ -936,6 +973,10 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
     sources: extras.sources,
     alerts: openAlerts,
     settings,
+    // The rates every estimate above used (Costs → Settings → Rates)
+    rates: costRatesView(rates, now),
+    // AI spend per feature this month (captions, moderation, Short suggestions…), from our records
+    aiByFeature,
     collector: await collectorState(env),
     dataAsOf: lastRun?.finished_at ?? null,
     estimated: true,

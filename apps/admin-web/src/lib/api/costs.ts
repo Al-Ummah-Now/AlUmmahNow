@@ -6,6 +6,7 @@
  * manages their own alert emails. A key passes through here once, to admin-api, which seals it:
  * it is never logged, returned or kept.
  */
+import type { CostRateKey, CostRatesView, ScheduledRateChange } from '@al-ummah/shared-types';
 import type { ActionResult } from './errors';
 import { fetchAdmin, toResult } from './request';
 import type { CostAlertKind, CostAlertSettings, CostCredentialResult, CostDatabases, CostPlanKey, CostPlanState, CostProvider, CostSubscription, CostsDashboard, FixedCost, FixedCostInput } from './costs-types';
@@ -16,6 +17,16 @@ const credentialPath = (provider: CostProvider, test = false) => `/api/costs/cre
 /** The one admin-set monthly budget (Costs → Alert settings, #1427); null while unset. */
 export async function getMonthlyBudget(): Promise<number | null> {
   return (await fetchAdmin<{ budgetUsd: number | null }>('/api/costs/budget')).budgetUsd;
+}
+
+/** The vendor and Cloudflare rates every estimate uses (ops:read or media:manage). */
+export async function getCostRates(): Promise<CostRatesView> {
+  return fetchAdmin<CostRatesView>('/api/costs/rates');
+}
+
+/** Replaces the admin-managed rates: immediate overrides and scheduled changes (ops:manage; audited by admin-api). */
+export async function saveCostRates(input: { overrides: Partial<Record<CostRateKey, number>>; scheduled: ScheduledRateChange[] }): Promise<ActionResult<CostRatesView>> {
+  return toResult(() => fetchAdmin<CostRatesView>('/api/costs/rates', json('PUT', input)));
 }
 
 export async function getCostsDashboard(): Promise<CostsDashboard> {

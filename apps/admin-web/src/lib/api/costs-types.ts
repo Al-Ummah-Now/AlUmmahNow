@@ -3,7 +3,7 @@
  * src/lib/costs.ts). The credential and settings shapes come from @al-ummah/shared-types
  * (cost-credentials.ts), the same module admin-api validates with.
  */
-import type { CfAccountBill, CfMeterKey, CostLedger, CostPlanKey, CostPlanState, CostAlertKind, CostAlertSettings, CostCredentialView, CostProduct, CostProvider, FixedCost, FixedCostInput, FixedCostPeriod } from '@al-ummah/shared-types';
+import type { CfAccountBill, CfMeterKey, CostLedger, CostRatesView, CostPlanKey, CostPlanState, CostAlertKind, CostAlertSettings, CostCredentialView, CostProduct, CostProvider, FixedCost, FixedCostInput, FixedCostPeriod } from '@al-ummah/shared-types';
 
 export type { CfMeterKey, CostLedger, CostPlanKey, CostPlanState, CostAlertKind, CostAlertSettings, CostCredentialView, CostProduct, CostProvider, FixedCost, FixedCostInput, FixedCostPeriod };
 
@@ -175,6 +175,16 @@ export interface CostContainerApp {
   listUsd: number;
 }
 
+/** One AI feature's spend (admin-api lib/opsCost.ts AiFeatureSpend). */
+export interface CostAiFeatureSpend {
+  feature: string;
+  todayUsd: number;
+  mtdUsd: number;
+  todayNeurons: number;
+  mtdNeurons: number;
+  mtdCalls: number;
+}
+
 export interface CostsDashboard {
   budget: CostBudget;
   forecast: { linear: number; trailing: number };
@@ -199,6 +209,10 @@ export interface CostsDashboard {
   alerts: CostAlertRow[];
   settings: CostAlertSettings;
   collector: CostCollectorState;
+  /** The rates every estimate used (Costs → Settings → Rates). Missing from an older admin-api. */
+  rates?: CostRatesView;
+  /** AI spend per feature this month from our records (captions, moderation, shorts_suggest…). Missing from an older admin-api. */
+  aiByFeature?: CostAiFeatureSpend[];
   /** When the hourly collector last finished; null when it never has. */
   dataAsOf: string | null;
   estimated?: boolean;

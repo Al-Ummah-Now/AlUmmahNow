@@ -21,7 +21,7 @@ import {
 	type BackfillSettings,
 	type BackfillSkipReason,
 } from '@al-ummah/shared-types';
-import { PRICES } from '../costs';
+import { mediaPricesOn } from '../costs';
 
 export type Db = D1Database;
 
@@ -74,12 +74,14 @@ export interface ItemRow {
 	updated_at: string;
 }
 
-export const BACKFILL_PRICES = {
-	containerInstanceSecond: PRICES.containerInstanceSecond,
-	r2GbMonth: PRICES.r2GbMonth,
-	r2ClassAPerMillion: PRICES.r2ClassAPerMillion,
-	bunnyEgressGb: PRICES.bunnyEgressGb,
-};
+/** The backfill's prices on a day (built-in rates and schedule; cost-rates.ts). */
+export function backfillPricesOn(day: Date | string = new Date()) {
+	const p = mediaPricesOn(day);
+	return { containerInstanceSecond: p.containerInstanceSecond, r2GbMonth: p.r2GbMonth, r2ClassAPerMillion: p.r2ClassAPerMillion, bunnyEgressGb: p.bunnyEgressGb };
+}
+
+/** Today's built-in backfill prices (kept for callers that price outside a request). */
+export const BACKFILL_PRICES = backfillPricesOn(new Date());
 
 const parse = <T>(text: string | null, fallback: T): T => {
 	if (!text) return fallback;
@@ -113,7 +115,7 @@ export async function spentOf(db: Db, runId: string): Promise<BackfillCost> {
 		.bind(runId)
 		.first<{ e: number; c: number; s: number; o: number }>();
 	if (!row) return emptyCost();
-	return backfillCost(BACKFILL_PRICES, { egressBytes: Number(row.e), transcodeSeconds: Number(row.c), storageBytes: Number(row.s), classAOps: Number(row.o) });
+	return backfillCost(backfillPricesOn(), { egressBytes: Number(row.e), transcodeSeconds: Number(row.c), storageBytes: Number(row.s), classAOps: Number(row.o) });
 }
 
 export async function readRun(db: Db, id: string): Promise<BackfillRun | null> {
@@ -214,7 +216,7 @@ export async function updateItem(db: Db, runId: string, videoId: string, fields:
 	if ('egress_bytes' in fields || 'container_seconds' in fields || 'stored_bytes' in fields || 'class_a_ops' in fields) {
 		const row = await getItem(db, runId, videoId);
 		if (row) {
-			const cost = backfillCost(BACKFILL_PRICES, { egressBytes: row.egress_bytes, transcodeSeconds: row.container_seconds, storageBytes: row.stored_bytes, classAOps: row.class_a_ops });
+			const cost = backfillCost(backfillPricesOn(now), { egressBytes: row.egress_bytes, transcodeSeconds: row.container_seconds, storageBytes: row.stored_bytes, classAOps: row.class_a_ops });
 			await db.prepare('UPDATE media_backfill_items SET spent_usd = ?3 WHERE run_id = ?1 AND video_id = ?2').bind(runId, videoId, cost.totalUsd).run();
 		}
 	}
@@ -282,8 +284,9 @@ export async function summariseEstimate(db: Db, runId: string, basis: BackfillEs
 		transcodeVideoSeconds: Number(parts?.secs) || 0,
 		assumedRenditionBytes: Number(parts?.assumedBytes) || 0,
 	};
-	const cost = backfillCostAt(BACKFILL_PRICES, basis, input);
-	const ceiling = backfillCostAt(BACKFILL_PRICES, ceilingBasis(basis), input);
+	const prices = backfillPricesOn(now);
+	const cost = backfillCostAt(prices, basis, input);
+	const ceiling = backfillCostAt(prices, ceilingBasis(basis), input);
 	return { ...cost, videos, skipped, videoSeconds: Math.round(videoSeconds), basis, ceiling, at: now.toISOString() };
 }
 

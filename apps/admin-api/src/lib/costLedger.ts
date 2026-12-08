@@ -33,6 +33,7 @@ import {
   CF_PRODUCT_METERS,
   COST_PLAN_KEYS,
   type CfLedgerProduct,
+  type CfMeter,
   type CfMeterKey,
   type CostAccess,
   type CostBurst,
@@ -133,11 +134,11 @@ export function planCost(bill: { lines: { key: CfMeterKey; cost: number }[] }, k
 }
 
 /** The plan's fee so far this month and for the whole month (0 without Workers Paid). */
-export function planFee(now: Date, workersPaid: boolean): { mtd: number; projected: number } {
+export function planFee(now: Date, workersPaid: boolean, feeUsd: number = WORKERS_PAID_USD): { mtd: number; projected: number } {
   if (!workersPaid) return { mtd: 0, projected: 0 };
   const dim = daysInMonthOf(now);
   const elapsed = now.getUTCDate() - 1 + (now.getTime() - Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00Z`)) / DAY;
-  return { mtd: r2((WORKERS_PAID_USD * elapsed) / dim), projected: WORKERS_PAID_USD };
+  return { mtd: r2((feeUsd * elapsed) / dim), projected: feeUsd };
 }
 
 /** Saves the admin's plan settings (null clears one: the collector's reading then counts). */
@@ -190,6 +191,10 @@ export interface LedgerInput {
   importsByDay?: Map<string, number>;
   /** Uploads the transcoder finished this month (loadTranscodes), for the Containers line's cost per use. */
   transcodes?: { uploads: number; mediaHours: number };
+  /** The meters at the admin-managed rates (cost-rates.ts effectiveCfMeters); built-in prices when absent. */
+  meters?: Record<CfMeterKey, CfMeter>;
+  /** The Workers Paid fee, USD a month, at the admin-managed rate; WORKERS_PAID_USD when absent. */
+  planUsd?: number;
 }
 
 /** Cloudflare's products by the sources that measure them. */
@@ -324,6 +329,8 @@ function cfQuotas(keys: readonly CfMeterKey[], input: LedgerInput, prov: CostPro
 /** The ledger: every line of the month, with provenance, quotas and access, from loaded data (pure). */
 export function buildLedger(input: LedgerInput): CostLedger {
   const { now, meterDays, billed, ai, plans, sourceDays } = input;
+  // The Workers Paid fee at the admin-managed rate (Costs → Settings → Rates), else the built-in one
+  const planUsd = input.planUsd ?? WORKERS_PAID_USD;
   const today = now.toISOString().slice(0, 10);
   const month = today.slice(0, 7);
   const dim = daysInMonthOf(now);
@@ -350,7 +357,7 @@ export function buildLedger(input: LedgerInput): CostLedger {
     }
     daily.workers_ai_neurons!.push(aiNeuronsOf(ai, day));
     estDaily.push(ai.estimate.get(day) ?? 0);
-    return { bill: billMonth(cum, { daysInMonth: dim, daily: { workers_ai_neurons: [...daily.workers_ai_neurons!] } }), aiEstimate: billLine('workers_ai_neurons', 0, { daysInMonth: dim, daily: { workers_ai_neurons: [...estDaily] } }).cost };
+    return { bill: billMonth(cum, { daysInMonth: dim, meters: input.meters, daily: { workers_ai_neurons: [...daily.workers_ai_neurons!] } }), aiEstimate: billLine('workers_ai_neurons', 0, { daysInMonth: dim, meters: input.meters, daily: { workers_ai_neurons: [...estDaily] } }).cost };
   });
   const products = Object.keys(CF_PRODUCT_METERS) as (keyof typeof CF_PRODUCT_METERS)[];
   for (const p of products) {
@@ -381,7 +388,7 @@ export function buildLedger(input: LedgerInput): CostLedger {
 
   // The Workers Paid fee, spread over the month's days like the fixed costs
   const planDays = daysOf(
-    days.map((d) => [d, plans.workersPaid ? (WORKERS_PAID_USD / dim) * dayElapsed(d, now) : 0]),
+    days.map((d) => [d, plans.workersPaid ? (planUsd / dim) * dayElapsed(d, now) : 0]),
     (d) => (plans.plans.workers_paid.source === 'unknown' ? 'estimate' : d < today ? 'final' : 'measured'),
     today,
   );
@@ -389,7 +396,7 @@ export function buildLedger(input: LedgerInput): CostLedger {
     plans.detected?.access === 'no_billing_read' && plans.plans.workers_paid.source !== 'admin'
       ? [{ reason: 'missing_permission', credential: 'cloudflare', permission: 'billing', days: [], accountId: null, at: plans.detected.at }]
       : [];
-  lines.push(line('plan', 'cloudflare', planDays, plans.workersPaid ? WORKERS_PAID_USD : 0, [], planAccess, `plan_${plans.plans.workers_paid.source}`));
+  lines.push(line('plan', 'cloudflare', planDays, plans.workersPaid ? planUsd : 0, [], planAccess, `plan_${plans.plans.workers_paid.source}`));
 
   // Bunny and Resend: the collector's billing pulls (cost_product_daily)
   const productOf = (product: string) => {

@@ -12,21 +12,22 @@
  *   Plan        the Workers Paid subscription, PLAN_BASE_USD a month whatever the usage
  * The pure functions below are what the tests cover; loaders and the alert job follow them.
  */
-import { accruedMonthCents, centsByDay, COST_ALERT_DEFAULTS, type CfMeterKey, dayElapsed, newErrorRef, parseCostAlertSettings, scrubEvent, type CostAlertSettings, type ErrorEventInput } from '@al-ummah/shared-types';
+import { accruedMonthCents, centsByDay, COST_ALERT_DEFAULTS, COST_RATE_BASELINE, COST_RATES_SETTING_KEY, effectiveCfMeters, mediaPricesFromRates, parseCostRatesSetting, resolveCostRates, type CostRatesSetting, type CfMeterKey, dayElapsed, newErrorRef, parseCostAlertSettings, scrubEvent, type CostAlertSettings, type ErrorEventInput } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import { steadyMean } from './steady';
 import type { D1Database } from './types';
 
 /** The idle target the projected idle cost is shown against. */
 export const IDLE_TARGET_USD = 50;
-export const PLAN_BASE_USD = 5;
+/** The Workers Paid fee, built-in (admins change it in Costs → Settings → Rates; loadBudget uses theirs). */
+export const PLAN_BASE_USD = COST_RATE_BASELINE.workers_paid_base_usd;
 
 /** The plan's month to date: its fee spread per UTC day, each day at the cent, as the daily chart draws it. */
 export function planMtd(now: Date): number {
   return accruedMonthCents((day) => PLAN_BASE_USD / new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0)).getUTCDate(), now) / 100;
 }
-/** Containers standard-4: vCPU + GiB + GB disk per instance-second (same as api-videos media costs). */
-export const CONTAINER_USD_PER_SECOND = 4 * 0.00002 + 12 * 0.0000025 + 20 * 0.00000007;
+/** Containers standard-4: vCPU + GiB + GB disk per instance-second at the built-in rates (same as api-videos media costs). */
+export const CONTAINER_USD_PER_SECOND = mediaPricesFromRates(COST_RATE_BASELINE).containerInstanceSecond;
 /** Days of history the idle projection and the spike baseline look at. */
 export const BASELINE_DAYS = 7;
 
@@ -502,7 +503,7 @@ export async function loadProductDays(env: CostDbs, since: string): Promise<Prod
   return rows<ProductDay>(env.COSTS_DB, 'SELECT day, env, product, quantity, unit, cost_usd AS cost FROM cost_product_daily WHERE day >= ?', since);
 }
 
-export async function loadExtraDays(env: CostDbs, since: string, productDays?: ProductDay[]): Promise<ExtraDays> {
+export async function loadExtraDays(env: CostDbs, since: string, productDays?: ProductDay[], rates?: CostRatesSetting | null): Promise<ExtraDays> {
   const products = productDays ?? (await loadProductDays(env, since));
   const [delivery, ai, deepl] = await Promise.all([
     rows<{ day: string; provider: string; metric: string; value: number }>(
@@ -517,7 +518,8 @@ export async function loadExtraDays(env: CostDbs, since: string, productDays?: P
   const bunnyBilling = of('bunny');
   const containersBilling = of('containers');
   const bunnyEstimate = delivery.filter((d) => d.provider === 'bunny').map((d) => ({ day: d.day, cost: num(d.value) }));
-  const containersEstimate = delivery.filter((d) => d.provider === 'r2').map((d) => ({ day: d.day, cost: num(d.value) * CONTAINER_USD_PER_SECOND }));
+  // Each day's container seconds at that day's rates (Costs → Settings → Rates)
+  const containersEstimate = delivery.filter((d) => d.provider === 'r2').map((d) => ({ day: d.day, cost: num(d.value) * mediaPricesFromRates(resolveCostRates(d.day, rates)).containerInstanceSecond }));
   const resend = of('resend');
   return {
     bunny: bunnyBilling.length ? bunnyBilling : bunnyEstimate,
@@ -676,16 +678,21 @@ export async function loadBudget(env: CostDbs, now: Date, settings: CostAlertSet
   const { CF_PRODUCT_METERS } = await import('@al-ummah/shared-types');
   const { fixedCostsBudget } = await import('./fixedCosts');
   const { loadPlans, planCost, planFee } = await import('./costLedger');
-  const [resourceDays, productDays, meterDays, fixed, plans] = await Promise.all([
+  const [resourceDays, productDays, meterDays, fixed, plans, rates] = await Promise.all([
     pre?.resourceDays ?? loadResourceDays(env, since),
     pre?.productDays ?? loadProductDays(env, since),
     loadMeterDays(env.COSTS_DB, since, env.REPORTS_DB),
     fixedCostsBudget(env.COSTS_DB, now),
     loadPlans(env.COSTS_DB),
+    loadCostRates(env.COSTS_DB),
   ]);
-  const extras = await loadExtraDays(env, since, productDays);
+  // The admin-managed rates as they stand today: a rate edit re-prices the month's estimate at once
+  const today = now.toISOString().slice(0, 10);
+  const meters = effectiveCfMeters(today, rates);
+  const planUsd = resolveCostRates(today, rates).workers_paid_base_usd;
+  const extras = await loadExtraDays(env, since, productDays, rates);
   const coveredUntil = await dataReachesUntil(env.COSTS_DB, now);
-  const billed = billedCloudflare(meterDays, now, coveredUntil);
+  const billed = billedCloudflare(meterDays, now, coveredUntil, meters);
   // Containers and Workers AI are lines of the same Cloudflare invoice: billed after the account's
   // included usage like the rest, but kept as their own budget parts. Without per-app container rows
   // yet (days collected before container_usage_daily) the containers part stays the list estimate.
@@ -703,9 +710,54 @@ export async function loadBudget(env: CostDbs, now: Date, settings: CostAlertSet
     fixed: { mtd: fixed.mtd, projected: fixed.projected },
     ...(containersBilled ? { containers: containersBilled } : {}),
     ...(aiBilled ? { ai: aiBilled } : {}),
-    plan: planFee(now, paid),
+    plan: planFee(now, paid, planUsd),
   });
-  return { budget, billed, fixed, resourceDays, productDays, extras, meterDays, coveredUntil, plans };
+  return { budget, billed, fixed, resourceDays, productDays, extras, meterDays, coveredUntil, plans, rates, meters, planUsd };
+}
+
+/** The admin-managed rates (COSTS_DB cost_settings 'rates'); null (built-in rates) when unset, unreadable or not migrated. */
+export async function loadCostRates(db: D1Database | undefined): Promise<CostRatesSetting | null> {
+  if (!db) return null;
+  try {
+    const row = await db.prepare('SELECT value FROM cost_settings WHERE key = ?').bind(COST_RATES_SETTING_KEY).first<{ value: string }>();
+    return row?.value ? parseCostRatesSetting(row.value) : null;
+  } catch (error) {
+    logger.debug('[OpsCost] Cost rates not read; built-in rates', { error: error instanceof Error ? error.message.slice(0, 200) : String(error) });
+    return null;
+  }
+}
+
+/** Workers AI and DeepL spend per feature (captions, moderation, shorts_suggest…), today and this month. */
+export interface AiFeatureSpend {
+  feature: string;
+  todayUsd: number;
+  mtdUsd: number;
+  todayNeurons: number;
+  mtdNeurons: number;
+  mtdCalls: number;
+}
+
+/**
+ * The month's AI spend per feature from REPORTS_DB ai_usage_daily (what our code ran, at the prices
+ * it recorded), biggest first. [] when REPORTS_DB or the table is missing: never an error.
+ */
+export async function loadAiByFeature(reportsDb: D1Database | undefined, now: Date): Promise<AiFeatureSpend[]> {
+  const today = now.toISOString().slice(0, 10);
+  const list = await rows<{ feature: string | null; today_usd: number | null; mtd_usd: number | null; today_neurons: number | null; mtd_neurons: number | null; mtd_calls: number | null }>(
+    reportsDb,
+    `SELECT feature,
+       SUM(CASE WHEN day = ? THEN usd ELSE 0 END) AS today_usd, SUM(usd) AS mtd_usd,
+       SUM(CASE WHEN day = ? THEN neurons ELSE 0 END) AS today_neurons, SUM(neurons) AS mtd_neurons, SUM(calls) AS mtd_calls
+     FROM ai_usage_daily WHERE day >= ? AND day <= ? GROUP BY feature`,
+    today,
+    today,
+    `${today.slice(0, 7)}-01`,
+    today,
+  );
+  const r6 = (v: number | null) => Math.round(num(v) * 1e6) / 1e6;
+  return list
+    .map((r) => ({ feature: String(r.feature || 'moderation'), todayUsd: r6(r.today_usd), mtdUsd: r6(r.mtd_usd), todayNeurons: Math.round(num(r.today_neurons)), mtdNeurons: Math.round(num(r.mtd_neurons)), mtdCalls: Math.round(num(r.mtd_calls)) }))
+    .sort((a, b) => b.mtdUsd - a.mtdUsd || b.mtdNeurons - a.mtdNeurons || (a.feature < b.feature ? -1 : 1));
 }
 
 /** The alert settings (COSTS_DB cost_settings 'alerts'), defaults when unset or not migrated. */
@@ -777,7 +829,7 @@ export async function syncCostAlerts(
     const account = await loadAccountUsage(db, now.toISOString().slice(0, 7), now, settings.billingCycleStartDay);
     if (account.bill) {
       billingAvailable = true;
-      wanted.push(...allowanceAlerts(accountAllowanceLines(account.bill), account.bill.start.slice(0, 10)));
+      wanted.push(...allowanceAlerts(accountAllowanceLines(account.bill, loaded.meters), account.bill.start.slice(0, 10)));
     }
   }
   const openKeys = new Set(((await db.prepare('SELECT key FROM ops_cost_alerts').all<{ key: string }>()).results ?? []).map((o) => o.key));

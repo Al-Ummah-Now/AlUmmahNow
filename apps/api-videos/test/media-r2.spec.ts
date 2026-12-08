@@ -1392,3 +1392,40 @@ describe('lost transcode', () => {
 		assert.equal(await recoverLostTranscode(env as never, videos.read(ID), now + 1000), null);
 	});
 });
+
+describe('media prices from the admin-managed rates', () => {
+	it('collectDeliveryCosts prices the day with global_settings/ops/cost-rates.json when present, the built-in rates otherwise', async (t) => {
+		const { collectDeliveryCosts, mediaPricesOn, PRICES } = await import('../src/lib/media/costs');
+		const { COST_RATES_R2_KEY } = await import('@al-ummah/shared-types');
+		t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { viewer: {} } }));
+		const now = new Date('2026-12-08T03:00:00Z');
+		const day = '2026-12-07';
+		const seed = (search: SqliteD1) => {
+			search.db.prepare("INSERT INTO media_jobs (job_id, video_id, status, access, queued_at, ready_at, updated_at, container_seconds, bytes, objects, duration_seconds) VALUES ('j1', 'v1', 'ready', 'pub', ?, ?, ?, 1000, 0, 0, 60)").run(`${day}T01:00:00.000Z`, `${day}T02:00:00.000Z`, `${day}T02:00:00.000Z`);
+		};
+		const costOf = (search: SqliteD1) => (search.db.prepare("SELECT value FROM delivery_cost_daily WHERE provider = 'r2' AND metric = 'cost_usd'").get() as { value: number }).value;
+
+		const plain = new SqliteD1();
+		seed(plain);
+		await collectDeliveryCosts({ SEARCH_DB: plain as never }, now);
+		assert.ok(Math.abs(costOf(plain) - 1000 * PRICES.containerInstanceSecond) < 1e-6);
+
+		const keys: string[] = [];
+		const bucket = { get: async (key: string) => (keys.push(key), { text: async () => JSON.stringify({ overrides: { containers_vcpu_s: 0.00004 }, scheduled: [] }) }) };
+		const managed = new SqliteD1();
+		seed(managed);
+		await collectDeliveryCosts({ SEARCH_DB: managed as never, global_settings: bucket as never }, now);
+		assert.deepEqual(keys, [COST_RATES_R2_KEY]);
+		assert.ok(Math.abs(costOf(managed) - 1000 * (4 * 0.00004 + 12 * 0.0000025 + 20 * 0.00000007)) < 1e-6);
+
+		// An unreadable mirror is the built-in rates, never a failed run
+		const broken = new SqliteD1();
+		seed(broken);
+		await collectDeliveryCosts({ SEARCH_DB: broken as never, global_settings: { get: async () => { throw new Error('R2 down'); } } as never }, now);
+		assert.ok(Math.abs(costOf(broken) - 1000 * PRICES.containerInstanceSecond) < 1e-6);
+
+		// The built-in schedule: R2 storage $0.0185 from 2027-03-15
+		assert.equal(mediaPricesOn('2027-03-14').r2GbMonth, 0.015);
+		assert.equal(mediaPricesOn('2027-03-15').r2GbMonth, 0.0185);
+	});
+});

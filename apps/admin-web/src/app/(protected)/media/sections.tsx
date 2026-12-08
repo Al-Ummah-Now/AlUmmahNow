@@ -7,12 +7,13 @@ import type { MediaSummary } from '@/lib/api/types';
 import type { Translator } from '@/i18n/translate';
 import { cardClass, linkClass } from '@/components/ui';
 import { DailyChart, SeriesSwatch } from './DailyChart';
-import { formatDate } from '@al-ummah/shared-types';
+import { formatDate, type MediaPrices } from '@al-ummah/shared-types';
 import { deliveryFormats } from './format';
 import { stackTable } from '@/components/stack-table';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 import {
+  PRICES,
   PROVIDERS,
   SCALES,
   dailySeries,
@@ -163,11 +164,16 @@ function CapBadge({ fits, t }: { fits: boolean; t: Translator }) {
   );
 }
 
-export function CostSection({ summary, t, locale, budgetUsd }: SectionProps & { budgetUsd: number | null }) {
+/**
+ * `prices`: the media prices from the admin-managed rates (Costs → Settings → Rates) with the date
+ * they stand on; the built-in rates when admin-api did not answer.
+ */
+export function CostSection({ summary, t, locale, budgetUsd, prices, pricesAsOf }: SectionProps & { budgetUsd: number | null; prices?: MediaPrices; pricesAsOf?: string | null }) {
   const f = deliveryFormats(locale);
-  const used = transcodeCost(summary.jobs);
+  const p = prices ?? PRICES;
+  const used = transcodeCost(summary.jobs, p);
   const unit = unitCosts(summary.jobs, summary.costs, playbackTotals(summary.qoe));
-  const projections = SCALES.map((scale) => projectMonthlyCost(scale, unit, budgetUsd));
+  const projections = SCALES.map((scale) => projectMonthlyCost(scale, unit, budgetUsd, p));
   const none = t('mediaDelivery.noValue');
   const range = (low: number, high: number) => t('mediaDelivery.range', { low: f.usd(low), high: f.usd(high) });
   const scaleName = { small: t('mediaDelivery.scaleSmall'), medium: t('mediaDelivery.scaleMedium'), large: t('mediaDelivery.scaleLarge') };
@@ -201,7 +207,7 @@ export function CostSection({ summary, t, locale, budgetUsd }: SectionProps & { 
 
       <h3 className="font-semibold text-fg mb-1">{budgetUsd !== null ? t('mediaDelivery.projectionTitle', { cap: f.usd(budgetUsd) }) : t('mediaDelivery.projectionTitleUnset')}</h3>
       <p className="text-fg-muted text-sm mb-3">
-        {t('mediaDelivery.projectionIntro', { asOf: formatDate(locale, PLAN_PRICES_AS_OF, { month: 'long', year: 'numeric', timeZone: 'UTC' }) })}
+        {t('mediaDelivery.projectionIntro', { asOf: formatDate(locale, pricesAsOf ? `${pricesAsOf}T00:00:00Z` : PLAN_PRICES_AS_OF, pricesAsOf ? { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' } : { month: 'long', year: 'numeric', timeZone: 'UTC' }) })}
         {budgetUsd === null && (
           <>
             {' '}

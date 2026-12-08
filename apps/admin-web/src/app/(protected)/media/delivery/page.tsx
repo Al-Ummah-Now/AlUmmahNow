@@ -1,13 +1,13 @@
 import Link from '@/components/AppLink';
 import { getMediaSummary } from '@/lib/api/admin';
-import { getMonthlyBudget } from '@/lib/api/costs';
+import { getCostRates, getMonthlyBudget } from '@/lib/api/costs';
 import { requireTab } from '@/lib/area-access';
 import { getI18n } from '@/i18n/server';
 import type { MessageKey } from '@/i18n/translate';
 import { SectionLoadError } from '@/components/SectionLoadError';
 import { logger } from '@/lib/logger';
 import { CostSection, SpeedSection } from '../sections';
-import { PERIODS, parsePeriod } from '../metrics';
+import { PERIODS, parsePeriod, pricesOf } from '../metrics';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,13 +28,17 @@ export default async function MediaDeliveryPage({ searchParams }: PageProps) {
 
   const days = parsePeriod(params.days);
   const { t, locale } = await getI18n();
-  const [summaryResult, budgetResult] = await Promise.allSettled([getMediaSummary(days), getMonthlyBudget()]);
+  const [summaryResult, budgetResult, ratesResult] = await Promise.allSettled([getMediaSummary(days), getMonthlyBudget(), getCostRates()]);
   const fail = (what: string, reason: unknown) => logger.error(`[delivery] Failed to load ${what}`, { error: reason instanceof Error ? reason.message : String(reason) });
   if (summaryResult.status === 'rejected') fail('summary', summaryResult.reason);
   if (budgetResult.status === 'rejected') fail('budget', budgetResult.reason);
+  if (ratesResult.status === 'rejected') fail('rates', ratesResult.reason);
   const summary = summaryResult.status === 'fulfilled' ? summaryResult.value : null;
   // The one admin-set budget (Costs → Alerts); null while unset or unavailable
   const budgetUsd = budgetResult.status === 'fulfilled' ? budgetResult.value : null;
+  // The admin-managed rates (Costs → Settings → Rates): a rate change there moves this projection too
+  const rates = ratesResult.status === 'fulfilled' ? ratesResult.value : null;
+  const prices = pricesOf(rates?.effective);
 
   return (
     <div>
@@ -67,7 +71,7 @@ export default async function MediaDeliveryPage({ searchParams }: PageProps) {
       {summary ? (
         <>
           <SpeedSection summary={summary} t={t} locale={locale} />
-          <CostSection summary={summary} t={t} locale={locale} budgetUsd={budgetUsd} />
+          <CostSection summary={summary} t={t} locale={locale} budgetUsd={budgetUsd} prices={prices} pricesAsOf={rates?.effectiveDate ?? null} />
         </>
       ) : (
         <SectionLoadError testId="delivery-summary-error" message={t('mediaDelivery.summaryFailed')} retry={t('common.retry')} />

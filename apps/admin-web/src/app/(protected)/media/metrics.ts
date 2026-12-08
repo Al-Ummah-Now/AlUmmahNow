@@ -2,6 +2,7 @@
  * Delivery comparison arithmetic (epic #687, docs/media-delivery/R2-DELIVERY-PLAN.md
  * "Phase 3" and "Cost model"). Pure: no DOM, no React, no I/O.
  */
+import { mediaPricesFromRates, resolveCostRates, type CostRateKey, type MediaPrices } from '@al-ummah/shared-types';
 import type { MediaCostRow, MediaJobsSummary, MediaQoeRow } from '@/lib/api/types';
 import type { MessageKey } from '@/i18n/translate';
 
@@ -100,20 +101,17 @@ export function dailySeries(rows: readonly MediaQoeRow[], days: readonly string[
 // Cost
 // ---------------------------------------------------------------------------
 
-/** List prices (2026-11) and the plan's assumptions until measured numbers replace them. */
-export const PRICES = {
-  /** Containers standard-4, per instance-second (CPU billed only while active: an upper bound) */
-  containerSecond: 0.0001114,
-  r2GbMonth: 0.015,
-  r2ClassAPerMillion: 4.5,
-  r2ClassBPerMillion: 0.36,
-  r2EgressGb: 0,
-  /** Per region; the library replicates to 2 */
-  bunnyStorageGbMonthPerRegion: 0.01,
-  bunnyRegions: 2,
-  bunnyDeliveryGbLow: 0.005,
-  bunnyDeliveryGbHigh: 0.01,
-} as const;
+/**
+ * The prices the projection uses: the admin-managed rates (Costs → Settings → Rates, admin-api
+ * GET /api/costs/rates `effective`) when given, else the built-in rates of today (cost-rates.ts).
+ * Containers standard-4 is per instance-second (CPU billed only while active: an upper bound).
+ */
+export function pricesOf(effective?: Partial<Record<CostRateKey, number>> | null, now: Date = new Date()): MediaPrices {
+  return mediaPricesFromRates({ ...resolveCostRates(now.toISOString()), ...(effective ?? {}) });
+}
+
+/** The built-in prices of today. */
+export const PRICES: MediaPrices = pricesOf();
 
 export const ASSUMED = {
   /** standard-4 transcodes at about 0.75x real time */
@@ -217,7 +215,8 @@ export interface Projection {
 
 /** Monthly cost of one scale, US dollars. Storage is the month after `ASSUMED.storageMonths` of uploads. */
 /** `cap` is the admin-set monthly budget (admin-api /api/costs/budget, #1427), or null while unset. */
-export function projectMonthlyCost(scale: Scale, unit: UnitCosts, cap: number | null): Projection {
+export function projectMonthlyCost(scale: Scale, unit: UnitCosts, cap: number | null, prices: MediaPrices = PRICES): Projection {
+  const PRICES = prices;
   const videoMinutes = scale.uploadHours * 60;
   const storedGb = videoMinutes * unit.storedGbPerVideoMinute * ASSUMED.storageMonths;
   const transcode = videoMinutes * unit.containerSecondsPerVideoMinute * PRICES.containerSecond;
@@ -243,14 +242,14 @@ export function projectMonthlyCost(scale: Scale, unit: UnitCosts, cap: number | 
 }
 
 /** Container seconds per video-minute and the transcode cost per video-minute, measured. */
-export function transcodeCost(jobs: MediaJobsSummary | null): { containerSeconds: number; perVideoMinute: number | null; usdPerVideoMinute: number | null; storedGb: number } {
+export function transcodeCost(jobs: MediaJobsSummary | null, prices: MediaPrices = PRICES): { containerSeconds: number; perVideoMinute: number | null; usdPerVideoMinute: number | null; storedGb: number } {
   const videoMinutes = num(jobs?.video_seconds) / 60;
   const containerSeconds = num(jobs?.container_seconds);
   const perVideoMinute = videoMinutes > 0 && containerSeconds > 0 ? containerSeconds / videoMinutes : null;
   return {
     containerSeconds,
     perVideoMinute,
-    usdPerVideoMinute: perVideoMinute === null ? null : perVideoMinute * PRICES.containerSecond,
+    usdPerVideoMinute: perVideoMinute === null ? null : perVideoMinute * prices.containerSecond,
     storedGb: num(jobs?.bytes) / 1e9,
   };
 }

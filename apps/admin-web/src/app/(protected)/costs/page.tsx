@@ -6,6 +6,7 @@ import { CostsLoadError, loadCosts } from './frame';
 import { CostsHashRedirect } from './HashRedirect';
 import { LedgerSection, relatedSettingFor } from './ledger';
 import { PlansForm } from './PlansForm';
+import { AiSpendPanel } from './AiSpend';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,6 +41,7 @@ export default async function CostsPage({ searchParams }: { searchParams: Promis
               <div className="min-w-0 min-[1800px]:col-span-2"><EnvsPanel d={d} t={t} f={f} /></div>
             </div>
           )}
+          {!filtered && <AiSpendPanel d={d} t={t} f={f} locale={locale} />}
         </>
       )}
     </>

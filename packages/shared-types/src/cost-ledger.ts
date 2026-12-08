@@ -14,6 +14,7 @@
  * cost_source_days; admin-api (lib/costLedger.ts) builds the ledger; admin-web shows it.
  */
 import type { CfMeterKey } from './cost-billing';
+import { COST_RATE_BASELINE } from './cost-rates.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Accounts (the Cloudflare account moved on 2026-12-05)
@@ -174,8 +175,8 @@ export function resolvePlan(key: CostPlanKey, setting: CostPlansSetting, detecte
   return { on: null, source: 'unknown', by: null, byName: null, at: null };
 }
 
-/** The Workers Paid subscription, USD a month. */
-export const WORKERS_PAID_USD = 5;
+/** The Workers Paid subscription, USD a month: the built-in rate (admins change it in Costs → Settings → Rates, workers_paid_base_usd). */
+export const WORKERS_PAID_USD = COST_RATE_BASELINE.workers_paid_base_usd;
 
 /**
  * The Workers Free plan's allowances (Cloudflare pricing pages, 2026-12): per UTC day, and the
