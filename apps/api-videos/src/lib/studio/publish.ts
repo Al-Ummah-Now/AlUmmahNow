@@ -33,7 +33,7 @@ const DRAFT_CLAIM_MS = 30 * 60 * 1000;
 const draftClaimKey = (videoId: string, exportId: string) => `${studioExportPrefix(videoId, exportId)}publish-draft.json`;
 const privateJson = { contentType: 'application/json', cacheControl: 'private, no-store' };
 const draftPublication = {
-	admit: uploadSessionLimitMiddleware(),
+	admit: uploadSessionLimitMiddleware({ anyMethod: true }),
 	checkDraftAllowed,
 	completeOriginal,
 	markUploadComplete,
