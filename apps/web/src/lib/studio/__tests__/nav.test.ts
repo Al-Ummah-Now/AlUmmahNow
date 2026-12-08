@@ -221,7 +221,7 @@ describe('Make a Short page (wiki AUN-SHORTS-EXTRACT)', () => {
   const ON = { shortsExtract: true };
 
   it('is unknown (404) while the switch is off or missing, for every role', () => {
-    for (const role of ['owner', 'admin', 'editor'] as const) {
+    for (const role of ['owner', 'admin', 'editor', 'moderator'] as const) {
       expect(checkPath(role, path)).toEqual({ status: 'unknown' });
       expect(checkPath(role, path, { shortsExtract: false })).toEqual({ status: 'unknown' });
     }

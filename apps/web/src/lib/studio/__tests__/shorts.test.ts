@@ -32,6 +32,9 @@ describe('clampRange', () => {
 
   it('never asks for more than a short source has', () => {
     expect(clampRange({ startSec: 0, endSec: 60 }, 40)).toEqual({ startSec: 0, endSec: 40 });
+    // Sub-tenth source duration never rounds end past duration (S2)
+    expect(clampRange({ startSec: 0, endSec: 10.05 }, 10.05)).toEqual({ startSec: 0, endSec: 10 });
+    expect(parseShortQuery(q('start=5&end=10.05'), 10.05).range).toEqual({ startSec: 5, endSec: 10 });
     expect(SHORT_EXTRACT_MIN_SECONDS).toBe(5);
   });
 });

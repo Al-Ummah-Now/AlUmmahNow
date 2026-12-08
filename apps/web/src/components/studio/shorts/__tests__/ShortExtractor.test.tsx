@@ -83,8 +83,8 @@ describe('ShortExtractor', () => {
 
     const [url, init] = calls('POST', '/projects/v1/shorts')[0]!;
     expect(url).toBe('https://api.test/api/studio/projects/v1/shorts');
-    expect((init.headers as Record<string, string>).channelId).toBe('c1');
-    expect(JSON.parse(String(init.body))).toEqual({
+    expect((init?.headers as Record<string, string>).channelId).toBe('c1');
+    expect(JSON.parse(String(init?.body))).toEqual({
       startSec: 754.5, endSec: 842, framing: { mode: 'crop', aspect: '9:16', cropX: 0.42 }, title: 'On patience',
       visibility: 'draft', includeSourceLink: true, copyCaptions: true, suggestionId: UUID,
     });
@@ -92,12 +92,12 @@ describe('ShortExtractor', () => {
 
     await act(async () => { jest.advanceTimersByTime(SHORT_POLL_MS); });
     await waitFor(() => expect(screen.getByTestId('short-list-status')).toHaveTextContent('Cutting your Short… 40%'));
-    expect((calls('GET', '/shorts/e1')[0]![1].headers as Record<string, string>).channelId).toBe('c1');
+    expect((calls('GET', '/shorts/e1')[0]?.[1]?.headers as Record<string, string>).channelId).toBe('c1');
 
     await act(async () => { jest.advanceTimersByTime(SHORT_POLL_MS); });
     await waitFor(() => expect(screen.getByTestId('short-open')).toHaveAttribute('href', '/en/studio/c1/content/videos/short9/edit'));
     await waitFor(() => expect(calls('POST', `/short-suggestions/${UUID}/extracted`)).toHaveLength(1));
-    expect(JSON.parse(String(calls('POST', `/short-suggestions/${UUID}/extracted`)[0]![1].body))).toEqual({ shortVideoId: 'short9' });
+    expect(JSON.parse(String(calls('POST', `/short-suggestions/${UUID}/extracted`)[0]?.[1]?.body))).toEqual({ shortVideoId: 'short9' });
 
     await act(async () => { jest.advanceTimersByTime(SHORT_POLL_MS); });
     await waitFor(() => expect(calls('GET', '/shorts/e1').length).toBeGreaterThanOrEqual(3));
@@ -147,5 +147,35 @@ describe('ShortExtractor', () => {
     renderPage();
     fireEvent.click(await screen.findByTestId('short-delete'));
     await waitFor(() => expect(screen.queryByTestId('short-list-item')).toBeNull());
+  });
+
+  it('stops polling once an extraction reaches ready and cleans up polling on unmount (S3)', async () => {
+    let poll = 0;
+    routes = [
+      (u, i) => ((i.method ?? 'GET') === 'GET' && u.endsWith('/projects/v1/shorts') ? ok({ items: [view({ status: 'queued' })] }) : undefined),
+      (u, i) => ((i.method ?? 'GET') === 'GET' && u.endsWith('/shorts/e1') ? ok(view(poll++ === 0 ? { status: 'ready', targetVideoId: 'short9' } : { status: 'ready', targetVideoId: 'short9' })) : undefined),
+    ];
+    jest.useFakeTimers();
+    const { unmount } = renderPage();
+    await waitFor(() => expect(screen.getByTestId('short-list-status')).toHaveTextContent('Waiting to start'));
+    await act(async () => { jest.advanceTimersByTime(SHORT_POLL_MS); });
+    await waitFor(() => expect(screen.getByTestId('short-open')).toHaveAttribute('href', '/en/studio/c1/content/videos/short9/edit'));
+    const countAfterReady = calls('GET', '/shorts/e1').length;
+    await act(async () => { jest.advanceTimersByTime(SHORT_POLL_MS * 3); });
+    expect(calls('GET', '/shorts/e1')).toHaveLength(countAfterReady);
+    unmount();
+
+    // Unmounting while active stops any subsequent poll ticks
+    routes = [
+      (u, i) => ((i.method ?? 'GET') === 'GET' && u.endsWith('/projects/v1/shorts') ? ok({ items: [view({ status: 'rendering', progress: 25 })] }) : undefined),
+      (u, i) => ((i.method ?? 'GET') === 'GET' && u.endsWith('/shorts/e1') ? ok(view({ status: 'rendering', progress: 50 })) : undefined),
+    ];
+    const second = renderPage();
+    await waitFor(() => expect(screen.getByTestId('short-list-status')).toHaveTextContent('Cutting your Short… 25%'));
+    const beforeUnmount = calls('GET', '/shorts/e1').length;
+    second.unmount();
+    await act(async () => { jest.advanceTimersByTime(SHORT_POLL_MS * 3); });
+    expect(calls('GET', '/shorts/e1')).toHaveLength(beforeUnmount);
+    jest.useRealTimers();
   });
 });

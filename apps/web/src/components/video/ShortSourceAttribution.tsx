@@ -20,7 +20,7 @@ export function ShortSourceAttribution({ source }: { source?: VideoSourceAttribu
   const { t, lang } = useLanguage();
   if (!source?.id) return null;
   const time = formatClock(lang, source.startSec);
-  const fill = (template: string) => template.replace('{title}', source.title).replace('{time}', time);
+  const fill = (template: string) => template.replace('{title}', () => source.title).replace('{time}', () => time);
   return (
     <Link
       href={shortSourceHref(lang, source)}
