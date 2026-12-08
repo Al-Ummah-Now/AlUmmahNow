@@ -185,6 +185,20 @@ function validEndpointUrl(raw: unknown, issuer: string): string | null {
 	try {
 		const url = new URL(raw);
 		const iss = new URL(issuer);
+		if (url.origin !== iss.origin) return null;
+		if (url.protocol === 'https:') return url.toString();
+		if (url.protocol === 'http:' && iss.protocol === 'http:') return url.toString();
+		return null;
+	} catch {
+		return null;
+	}
+}
+
+function validVerificationUri(raw: unknown, issuer: string): string | null {
+	if (typeof raw !== 'string' || !raw.trim()) return null;
+	try {
+		const url = new URL(raw);
+		const iss = new URL(issuer);
 		if (url.protocol === 'https:') return url.toString();
 		if (url.protocol === 'http:' && iss.protocol === 'http:') return url.toString();
 		return null;
@@ -237,7 +251,16 @@ export async function discoverDeviceEndpoints(
 	if (!res.ok) throw new LoginError('token', `discovery HTTP ${res.status}`);
 
 	const meta = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+	if (signal?.aborted) throw new LoginError('cancelled');
 	if (!meta || typeof meta !== 'object') throw new LoginError('unsupported');
+	if (typeof meta.issuer === 'string' && meta.issuer.trim()) {
+		try {
+			if (new URL(meta.issuer).origin !== new URL(issuer).origin) throw new LoginError('unsupported');
+		} catch (error) {
+			if (error instanceof LoginError) throw error;
+			throw new LoginError('unsupported');
+		}
+	}
 
 	const deviceAuthorizationEndpoint = validEndpointUrl(meta.device_authorization_endpoint, issuer);
 	if (!deviceAuthorizationEndpoint) throw new LoginError('unsupported');
@@ -279,17 +302,18 @@ export async function deviceLogin(io: Io, options: DeviceLoginOptions): Promise<
 	const authBody = (await authRes.json().catch(() => null)) as
 		| (Partial<DeviceAuthorizationResponse> & { error?: string; error_description?: string })
 		| null;
+	if (options.signal?.aborted) throw new LoginError('cancelled');
 	if (!authRes.ok) {
 		throw new LoginError('refused', authBody?.error_description || authBody?.error || `HTTP ${authRes.status}`);
 	}
+	const verificationUri = validVerificationUri(authBody?.verification_uri, issuer);
 	if (
 		!authBody ||
 		typeof authBody.device_code !== 'string' ||
 		!authBody.device_code ||
 		typeof authBody.user_code !== 'string' ||
 		!authBody.user_code ||
-		typeof authBody.verification_uri !== 'string' ||
-		!authBody.verification_uri ||
+		!verificationUri ||
 		typeof authBody.expires_in !== 'number' ||
 		!Number.isFinite(authBody.expires_in) ||
 		authBody.expires_in <= 0
@@ -297,14 +321,11 @@ export async function deviceLogin(io: Io, options: DeviceLoginOptions): Promise<
 		throw new LoginError('token', 'invalid_device_authorization_response');
 	}
 
-	const complete =
-		typeof authBody.verification_uri_complete === 'string' && authBody.verification_uri_complete
-			? authBody.verification_uri_complete
-			: undefined;
+	const complete = validVerificationUri(authBody.verification_uri_complete, issuer) ?? undefined;
 	io.err(
 		complete
-			? t(options.lang, 'device_prompt_complete', { uri: authBody.verification_uri, code: authBody.user_code, complete })
-			: t(options.lang, 'device_prompt', { uri: authBody.verification_uri, code: authBody.user_code }),
+			? t(options.lang, 'device_prompt_complete', { uri: verificationUri, code: authBody.user_code, complete })
+			: t(options.lang, 'device_prompt', { uri: verificationUri, code: authBody.user_code }),
 	);
 	io.err(t(options.lang, 'waiting_sign_in'));
 
@@ -348,7 +369,8 @@ export async function deviceLogin(io: Io, options: DeviceLoginOptions): Promise<
 			});
 		} catch (error) {
 			if (options.signal?.aborted || isAbortError(error)) throw new LoginError('cancelled');
-			throw new LoginError('network');
+			// Keep polling on transient network hiccups until the device code expires
+			continue;
 		}
 
 		const pollJson = (await pollRes.json().catch(() => ({}))) as Partial<TokenResponse> & {
@@ -356,6 +378,7 @@ export async function deviceLogin(io: Io, options: DeviceLoginOptions): Promise<
 			error_description?: string;
 			interval?: number;
 		};
+		if (options.signal?.aborted) throw new LoginError('cancelled');
 
 		if (pollRes.ok && typeof pollJson.access_token === 'string') {
 			return sessionFrom(options.env, options.kind, pollJson as TokenResponse, io.now());
@@ -368,6 +391,7 @@ export async function deviceLogin(io: Io, options: DeviceLoginOptions): Promise<
 		}
 		if (pollJson.error === 'expired_token') throw new LoginError('expired');
 		if (pollJson.error === 'access_denied') throw new LoginError('denied', pollJson.error_description || '');
+		if (pollRes.status === 429 || pollRes.status >= 500) continue;
 		throw new LoginError('token', pollJson.error_description || pollJson.error || `HTTP ${pollRes.status}`);
 	}
 }
