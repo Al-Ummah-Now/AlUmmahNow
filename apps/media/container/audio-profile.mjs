@@ -69,7 +69,8 @@ export function createProfileCollector() {
 	let open = null;
 	return {
 		line(text) {
-			const tag = /^\[(Parsed_[a-z0-9]+_\d+) @ [^\]]+\]\s*(.*)$/.exec(text);
+			// FFmpeg 7+ logs [Parsed_silencedetect_7 @ 0x...], while FFmpeg 6.x (Ubuntu/container) logs [silencedetect @ 0x...]
+			const tag = /^\[([A-Za-z0-9_]+) @ [^\]]+\]\s*(.*)$/.exec(text);
 			if (!tag) return;
 			const [, filter, rest] = tag;
 			const frame = /\bpts_time:\s*(-?[0-9.]+)/.exec(rest);
