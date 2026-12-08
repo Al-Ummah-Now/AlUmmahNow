@@ -7,7 +7,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { MessageType, captionDraftKey, shortsAudioProfileKey, type CaptionDraft } from '@al-ummah/shared-types';
+import { MessageType, captionDraftKey, shortsAudioProfileKey, shortsMonthKey, type CaptionDraft } from '@al-ummah/shared-types';
 import { assignTier, saveTier } from '../src/lib/creatorTiers';
 import { ShortSuggestionDismiss, ShortSuggestionExtracted, ShortSuggestionsBulkDismiss, ShortSuggestionsCreate, ShortSuggestionsGet, ShortSuggestionsList } from '../src/endpoints/shorts/suggestions';
 import { createShortsInternalRouter } from '../src/endpoints/shorts/suggestionsInternal';
@@ -162,9 +162,11 @@ describe('suggested Shorts API', () => {
 
 		const internal = new Hono().route('/internal/shorts', createShortsInternalRouter() as never);
 		const report = (body: unknown, jobId = out.run.id) => internal.request(`/internal/shorts/jobs/${jobId}/audio-profile`, { method: 'POST', body: JSON.stringify(body) }, env as never);
-		assert.equal((await report({ ok: true, profileKey: 'shorts-audio/v2/x/profile.v1.json', source: 'review', durationSec: 3600, ms: 900 })).status, 400, 'another video\'s profile is refused');
+		assert.equal((await report({ ok: true, profileKey: 'shorts-audio/v2/x/profile.v1.json', source: 'review', durationSec: 3600, ms: 900 })).status, 409, 'another video\'s profile is refused with 409 so media stops retrying');
 		assert.equal((await report({ ok: true }, 'not-a-run-1')).status, 400);
-		assert.equal((await report({ ok: false, error: 'x' }, '00000000-0000-4000-8000-000000000000')).status, 404);
+		const unknownRes = await report({ ok: false, error: 'x' }, '00000000-0000-4000-8000-000000000000');
+		assert.equal(unknownRes.status, 200, 'stale/unknown run acks 200 so media does not retry');
+		assert.equal((await json(unknownRes)).result.status, 'ignored');
 		const ok = await report({ ok: true, profileKey: shortsAudioProfileKey('v1', REV), source: 'review', durationSec: 3600, ms: 900 });
 		assert.equal(ok.status, 200);
 		assert.equal((await json(ok)).result.status, 'analyzing');
@@ -322,5 +324,40 @@ describe('suggested Shorts API', () => {
 		assert.equal((await json(bulk)).data.dismissed, 1, 'only s3 was still new: s1 was dismissed, s2 extracted');
 		const statuses = (await d1.prepare("SELECT id, status FROM short_suggestions WHERE channel_id = 'ch1' ORDER BY id").all<any>()).results.map((r: any) => `${r.id}:${r.status}`);
 		assert.deepEqual(statuses, ['s1:dismissed', 's2:extracted', 's3:dismissed', 's9:extracted']);
+	});
+
+	it('B4 & S5: queue failure on audio report acks 200 with failed status; stuck active run >2h is recovered on next request', async () => {
+		const { env, d1, runs } = await setup();
+		const run = (await json(await post(studio('owner'), '/api/studio/projects/v1/short-suggestions', env))).data.run;
+		// Simulate queue failure when the audio profile report arrives (B4)
+		env.queue.send = async () => { throw new Error('queue_down'); };
+		const internal = new Hono().route('/internal/shorts', createShortsInternalRouter() as never);
+		const res = await internal.request(
+			`/internal/shorts/jobs/${run.id}/audio-profile`,
+			{ method: 'POST', body: JSON.stringify({ ok: true, profileKey: shortsAudioProfileKey('v1', REV), source: 'review', durationSec: 3600, ms: 500 }) },
+			env as never,
+		);
+		assert.equal(res.status, 200, 'failed run acks 200 so media worker stops retrying');
+		assert.equal((await json(res)).result.status, 'failed');
+
+		// Simulate a stranded waiting_audio run older than 2 hours (S5)
+		const h2 = await setup({ profile: true });
+		const staleAt = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+		await h2.d1
+			.prepare(
+				`INSERT INTO short_suggestion_runs (id, channel_id, owner_id, video_id, requested_by, source_rev, caption_hash, trigger, status, duration_sec, counted_minutes, counted_month, created_at, updated_at)
+				 VALUES ('stale-run', 'ch1', 'owner', 'v1', 'owner', ?, 'h', 'manual', 'waiting_audio', 3600, 60, ?, ?, ?)`,
+			)
+			.bind(REV, shortsMonthKey(new Date()), staleAt, staleAt)
+			.run();
+		const recovered = await post(studio('owner'), '/api/studio/projects/v1/short-suggestions', h2.env);
+		assert.equal(recovered.status, 201);
+		const recoveredData = (await json(recovered)).data;
+		assert.equal(recoveredData.state, 'started');
+		assert.notEqual(recoveredData.run.id, 'stale-run');
+		const staleRow = await h2.d1.prepare("SELECT status, counted_minutes FROM short_suggestion_runs WHERE id = 'stale-run'").first<{ status: string; counted_minutes: number }>();
+		assert.equal(staleRow?.status, 'failed');
+		assert.equal(staleRow?.counted_minutes, 0, 'refunded held minutes on stuck run');
+		assert.equal((await runs()).length, 1);
 	});
 });

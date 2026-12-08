@@ -16,6 +16,7 @@
 import {
 	MessageType,
 	SHORT_MAX_SECONDS,
+	SHORT_SUGGEST_PROMPT_VERSION,
 	captionDraftKey,
 	isMediaRev,
 	isShortSuggestionRunActive,
@@ -166,7 +167,7 @@ export async function readRun(env: ShortSuggestionsEnv, runId: string): Promise<
 }
 
 async function latestRun(env: ShortSuggestionsEnv, videoId: string): Promise<RunRow | null> {
-	return db(env).prepare('SELECT * FROM short_suggestion_runs WHERE video_id = ? ORDER BY created_at DESC LIMIT 1').bind(videoId).first<RunRow>();
+	return db(env).prepare('SELECT * FROM short_suggestion_runs WHERE video_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(videoId).first<RunRow>();
 }
 
 async function activeRun(env: ShortSuggestionsEnv, videoId: string): Promise<RunRow | null> {
@@ -223,7 +224,7 @@ export async function resolveSuggestTranscript(env: ShortSuggestionsEnv, video: 
 	for (const language of languages) {
 		const draft = await readJson<CaptionDraft>(subtitles, captionDraftKey(video.id, language)).catch(() => null);
 		if (draft && draft.kind === 'source' && draft.cues?.length) {
-			return { source: 'draft', language, key: captionDraftKey(video.id, language), hash: await sha256(`draft|${language}|${draft.version}|${draft.updatedAt}`) };
+			return { source: 'draft', language, key: captionDraftKey(video.id, language), hash: await sha256(`draft|${language}|${draft.version}|${draft.updatedAt}|v${SHORT_SUGGEST_PROMPT_VERSION}`) };
 		}
 	}
 	for (const language of languages) {
@@ -231,12 +232,12 @@ export async function resolveSuggestTranscript(env: ShortSuggestionsEnv, video: 
 		if (!track) continue;
 		const key = `${video.id}/${language}.vtt`;
 		const exists = subtitles?.head ? await subtitles.head(key) : await subtitles?.get(key);
-		if (exists) return { source: 'published', language, key, hash: await sha256(`published|${language}|${track.version ?? ''}|${track.uploadedAt}|${track.fileSize}`) };
+		if (exists) return { source: 'published', language, key, hash: await sha256(`published|${language}|${track.version ?? ''}|${track.uploadedAt}|${track.fileSize}|v${SHORT_SUGGEST_PROMPT_VERSION}`) };
 	}
 	const review = reviewTranscriptKey(video as never);
 	const media = env.MEDIA_PRIVATE as Bucket | undefined;
 	if (review && media && (media.head ? await media.head(review) : await media.get(review))) {
-		return { source: 'review', language: preferred[0] ?? 'ar', key: review, hash: await sha256(`review|${review}`) };
+		return { source: 'review', language: preferred[0] ?? 'ar', key: review, hash: await sha256(`review|${review}|v${SHORT_SUGGEST_PROMPT_VERSION}`) };
 	}
 	return null;
 }
@@ -362,6 +363,7 @@ async function activeCaptionJob(env: ShortSuggestionsEnv, videoId: string): Prom
 	return row?.id ?? null;
 }
 
+const STUCK_RUN_MS = 2 * 60 * 60 * 1000;
 const isUniqueViolation = (error: unknown) => /UNIQUE constraint failed|SQLITE_CONSTRAINT/i.test(error instanceof Error ? error.message : String(error));
 
 /** The "Suggest Shorts" press (see the file comment). The caller checked the switch and `video.edit`. */
@@ -377,14 +379,22 @@ export async function requestShortSuggestions(
 		throw new ShortSuggestionHttpError(422, 'not_eligible');
 	}
 	const active = await activeRun(env, video.id);
-	if (active) return { state: 'existing', run: toRunView(active), suggestions: [] };
+	if (active) {
+		const updatedMs = Date.parse(active.updated_at);
+		if (Number.isFinite(updatedMs) && now.getTime() - updatedMs > STUCK_RUN_MS) {
+			// Recover a stranded run (lost media report or dead-lettered queue message) and refund its held minutes
+			await failRun(env, active.id, 'failed', now);
+		} else {
+			return { state: 'existing', run: toRunView(active), suggestions: [] };
+		}
+	}
 
 	const transcript = await resolveSuggestTranscript(env, video);
 	const rev = mediaRevOf(video);
 	if (transcript && !input.force) {
 		// Same revision and same transcript: the stored answer, at no cost
 		const cached = await db(env)
-			.prepare("SELECT * FROM short_suggestion_runs WHERE video_id = ? AND source_rev IS ? AND caption_hash = ? AND status = 'ready' ORDER BY created_at DESC LIMIT 1")
+			.prepare("SELECT * FROM short_suggestion_runs WHERE video_id = ? AND source_rev IS ? AND caption_hash = ? AND status = 'ready' ORDER BY created_at DESC, rowid DESC LIMIT 1")
 			.bind(video.id, rev, transcript.hash)
 			.first<RunRow>();
 		if (cached) return { state: 'cached', run: toRunView(cached), suggestions: await runSuggestions(env, cached.id, false) };
@@ -428,18 +438,30 @@ export async function requestShortSuggestions(
 }
 
 /** The media worker's audio-profile report: the analysis goes ahead (on subtitles alone when the profile failed). */
-export async function onAudioProfileReport(env: ShortSuggestionsEnv, runId: string, report: AudioProfileReport, now = new Date()): Promise<RunRow> {
+export async function onAudioProfileReport(env: ShortSuggestionsEnv, runId: string, report: AudioProfileReport, now = new Date()): Promise<RunRow | null> {
 	const run = await readRun(env, runId);
-	if (!run) throw new ShortSuggestionHttpError(404, 'run_not_found');
-	if (run.status !== 'waiting_audio') return run; // a repeated report
+	if (!run) return null; // stale/unknown run: ack 200 so the media worker does not retry
+	if (run.status !== 'waiting_audio') return run; // a repeated or stale report
+	let profileKey: string | null = null;
 	if (report.ok) {
-		const { profileKey } = report as Extract<AudioProfileReport, { ok: true }>;
-		if (!run.source_rev || profileKey !== shortsAudioProfileKey(run.video_id, run.source_rev)) throw new ShortSuggestionHttpError(400, 'invalid_report');
-		return analyseNow(env, runId, profileKey, now);
+		const okReport = report as Extract<AudioProfileReport, { ok: true }>;
+		if (!run.source_rev || okReport.profileKey !== shortsAudioProfileKey(run.video_id, run.source_rev)) {
+			throw new ShortSuggestionHttpError(409, 'profile_mismatch');
+		}
+		profileKey = okReport.profileKey;
+	} else {
+		const failure = report as Extract<AudioProfileReport, { ok: false }>;
+		logger.warn('[ShortSuggestions] Audio profile failed; analysing on subtitles only', { runId, error: failure.error, retryable: failure.retryable });
 	}
-	const failure = report as Extract<AudioProfileReport, { ok: false }>;
-	logger.warn('[ShortSuggestions] Audio profile failed; analysing on subtitles only', { runId, error: failure.error, retryable: failure.retryable });
-	return analyseNow(env, runId, null, now);
+	try {
+		return await analyseNow(env, runId, profileKey, now);
+	} catch (error) {
+		// queueAnalysis already marked the run failed; return it with 200 so the media worker does not retry a dead run
+		if (error instanceof ShortSuggestionHttpError && error.status === 503) {
+			return (await readRun(env, runId)) ?? run;
+		}
+		throw error;
+	}
 }
 
 /**
@@ -463,7 +485,7 @@ export async function resumeShortSuggestionRuns(env: ShortSuggestionsEnv, job: {
 		const at = now.toISOString();
 		await db(env)
 			.prepare("UPDATE short_suggestion_runs SET transcript_source = 'draft', transcript_language = ?, transcript_key = ?, caption_hash = ?, counted_minutes = ?, counted_month = ?, updated_at = ? WHERE id = ? AND status = 'waiting_captions'")
-			.bind(job.language, key, await sha256(`draft|${job.language}|${draft.version}|${draft.updatedAt}`), shortSuggestMinutes(Number(run.duration_sec)), shortsMonthKey(now), at, run.id)
+			.bind(job.language, key, await sha256(`draft|${job.language}|${draft.version}|${draft.updatedAt}|v${SHORT_SUGGEST_PROMPT_VERSION}`), shortSuggestMinutes(Number(run.duration_sec)), shortsMonthKey(now), at, run.id)
 			.run();
 		try {
 			await startAnalysis(env, run.id, now);
@@ -480,7 +502,7 @@ export async function getVideoSuggestions(env: ShortSuggestionsEnv, videoId: str
 	if (!run) return { run: null, suggestions: [] };
 	// While a new run works, the last finished one's suggestions stay visible
 	const shown = isShortSuggestionRunActive(run.status) || run.status === 'failed'
-		? await db(env).prepare("SELECT * FROM short_suggestion_runs WHERE video_id = ? AND status = 'ready' ORDER BY created_at DESC LIMIT 1").bind(videoId).first<RunRow>()
+		? await db(env).prepare("SELECT * FROM short_suggestion_runs WHERE video_id = ? AND status = 'ready' ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(videoId).first<RunRow>()
 		: run;
 	return { run: toRunView(run), suggestions: shown ? await runSuggestions(env, shown.id, includeDismissed) : [] };
 }
@@ -549,22 +571,26 @@ export async function readSuggestions(env: ShortSuggestionsEnv, ids: string[]): 
 }
 
 /** Dismiss suggestions that are still new (dismissed ones stay; extracted ones are kept as made). Returns how many changed. */
-export async function dismissSuggestions(env: ShortSuggestionsEnv, ids: string[], now = new Date()): Promise<number> {
+export async function dismissSuggestions(env: ShortSuggestionsEnv, ids: string[], channelId?: string, now = new Date()): Promise<number> {
 	if (!ids.length) return 0;
 	const at = now.toISOString();
+	const channelClause = channelId ? ' AND channel_id = ?' : '';
+	const params = channelId ? [at, ...ids, channelId] : [at, ...ids];
 	const result = await db(env)
-		.prepare(`UPDATE short_suggestions SET status = 'dismissed', updated_at = ? WHERE id IN (${ids.map(() => '?').join(', ')}) AND status = 'new'`)
-		.bind(at, ...ids)
+		.prepare(`UPDATE short_suggestions SET status = 'dismissed', updated_at = ? WHERE id IN (${ids.map(() => '?').join(', ')}) AND status = 'new'${channelClause}`)
+		.bind(...params)
 		.run();
 	return Number(result.meta?.changes ?? 0);
 }
 
 /** A Short was made from the suggestion (AUN-SHORTS-EXTRACT). The caller checked the Short is the channel's. */
-export async function markSuggestionExtracted(env: ShortSuggestionsEnv, id: string, shortVideoId: string, now = new Date()): Promise<SuggestionRow> {
+export async function markSuggestionExtracted(env: ShortSuggestionsEnv, id: string, shortVideoId: string, channelId?: string, now = new Date()): Promise<SuggestionRow> {
 	const at = now.toISOString();
+	const channelClause = channelId ? ' AND channel_id = ?' : '';
+	const params = channelId ? [shortVideoId, at, id, shortVideoId, channelId] : [shortVideoId, at, id, shortVideoId];
 	await db(env)
-		.prepare("UPDATE short_suggestions SET status = 'extracted', extracted_video_id = ?, updated_at = ? WHERE id = ? AND (status <> 'extracted' OR extracted_video_id = ?)")
-		.bind(shortVideoId, at, id, shortVideoId)
+		.prepare(`UPDATE short_suggestions SET status = 'extracted', extracted_video_id = ?, updated_at = ? WHERE id = ? AND (status <> 'extracted' OR extracted_video_id = ?)${channelClause}`)
+		.bind(...params)
 		.run();
 	const row = await readSuggestion(env, id);
 	if (!row) throw new ShortSuggestionHttpError(404, 'suggestion_not_found');
