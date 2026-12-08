@@ -6,6 +6,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { Profile } from '@/interfaces';
 import { createProfile } from "@/lib/api/profiles";
+import { rememberSavedProfile } from "@/lib/api/profiles-client";
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { login } from '@/lib/actions';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -97,6 +98,8 @@ const ProfileCreatePage = () => {
       }
 
       logger.debug('Profile created successfully:', result);
+      // The header and ProfileGuard read the shared copy: the new profile, not the "none yet" of before
+      rememberSavedProfile(profile.id, result);
       setSaveState('success');
       // Redirect to home page after successful profile creation with a slight delay
       setTimeout(() => {

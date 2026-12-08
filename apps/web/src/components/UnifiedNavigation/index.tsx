@@ -21,6 +21,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import Link from '@/components/common/AppLink';
 import { login } from '@/lib/actions';
 import { fetchProfile } from '@/lib/api/profiles-client';
+import { useProfileUpdates } from '@/hooks/useProfileUpdates';
 import type { Profile } from '@/interfaces';
 import {
   ChevronDown,
@@ -113,6 +114,11 @@ export function UnifiedNavigation() {
       setProfile(null);
     }
   }, [userId, userEmail]);
+  // A profile saved in this tab (name, photo) shows here at once, without another read
+  useProfileUpdates(userId, (saved) => {
+    setProfile(saved);
+    setAccountProfiles((current) => (current.has(saved.id) ? new Map(current).set(saved.id, saved) : current));
+  });
 
   // Fetch profiles for all accounts
   useEffect(() => {

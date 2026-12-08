@@ -13,6 +13,7 @@ import { publicProfileTranslations } from '@al-ummah/shared-types';
 import type { Profile } from '@/interfaces';
 import Link from '@/components/common/AppLink';
 import { fetchProfile } from '@/lib/api/profiles-client';
+import { useProfileUpdates } from '@/hooks/useProfileUpdates';
 import { signedInDisplayName } from '@/lib/display-name';
 import { normalizeImageUrl } from '@/components/media/ProfileImages';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
@@ -76,6 +77,7 @@ function useSignedInProfile(userId?: string, email?: string): Profile | null {
       live = false;
     };
   }, [userId, email]);
+  useProfileUpdates(userId, setProfile);
   return profile;
 }
 
