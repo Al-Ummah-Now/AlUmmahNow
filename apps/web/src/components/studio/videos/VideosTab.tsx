@@ -554,7 +554,8 @@ export function VideosTab({ locale, channelId, role }: Props) {
         />
       ) : (
         <>
-          <table className="block w-full md:table">
+          {/* A long title wraps and clamps instead of widening the table past the page (#2260, like #2259) */}
+          <table className="block w-full md:table" data-testid="studio-videos-table">
             <thead className="sr-only md:not-sr-only md:table-header-group">
               <tr className="border-b border-border text-start text-xs text-foreground">
                 <th className="p-2">
@@ -595,13 +596,13 @@ export function VideosTab({ locale, channelId, role }: Props) {
                         <div className="relative h-14 w-24 shrink-0 overflow-hidden rounded bg-muted">
                           {video.thumbnailUrl?.trim() ? <Image src={video.thumbnailUrl} alt="" fill sizes="96px" className="object-cover" unoptimized /> : null}
                         </div>
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           {edit && actions.includes('edit') ? (
-                            <Link href={edit} onClick={() => rememberListUrl(channelId, edit)} onMouseEnter={() => router.prefetch(edit)} onFocus={() => router.prefetch(edit)} dir="auto" className="block w-fit max-w-full truncate font-medium text-foreground hover:underline" data-testid="studio-video-title">{studioVideoTitle(video, locale)}</Link>
+                            <Link href={edit} onClick={() => rememberListUrl(channelId, edit)} onMouseEnter={() => router.prefetch(edit)} onFocus={() => router.prefetch(edit)} dir="auto" className="line-clamp-2 w-fit max-w-full font-medium text-foreground [overflow-wrap:anywhere] hover:underline" data-testid="studio-video-title">{studioVideoTitle(video, locale)}</Link>
                           ) : (
-                            <span dir="auto" className="block w-fit max-w-full truncate font-medium text-foreground" data-testid="studio-video-title">{studioVideoTitle(video, locale)}</span>
+                            <span dir="auto" className="line-clamp-2 w-fit max-w-full font-medium text-foreground [overflow-wrap:anywhere]" data-testid="studio-video-title">{studioVideoTitle(video, locale)}</span>
                           )}
-                          <span className="mt-1 flex gap-1 text-xs text-muted-foreground">
+                          <span className="mt-1 flex flex-wrap gap-1 text-xs text-muted-foreground">
                             {video.premiere && <Link href={studioLiveHref(locale, channelId, video.premiere.streamId)} className="rounded bg-muted px-1 underline" data-testid="studio-video-premiere">{video.premiere.startsAt ? t.studio.live.apps.premiereOn.replace('{date}', dateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(video.premiere.startsAt))) : t.studio.live.apps.premiere}</Link>}
                             {!video.premiere && video.isPublic === false && <span className="rounded bg-muted px-1" data-testid="studio-video-visibility">{video.isUnlisted ? text.badges.unlisted : text.badges.private}</span>}
                             {video.isLive && <span className="rounded bg-muted px-1">{text.badges.live}</span>}

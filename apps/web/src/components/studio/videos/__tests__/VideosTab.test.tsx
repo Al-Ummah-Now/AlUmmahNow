@@ -212,6 +212,22 @@ describe('VideosTab', () => {
     expect(rows[0]).not.toHaveTextContent(STUDIO_EN.videos.badges.private);
   });
 
+  it('wraps and clamps a long title so the table cannot scroll sideways (#2260)', async () => {
+    const long = 'Questions from our first tafsir circle and notes on the revised Friday timetable';
+    const unspaced = 'Q'.repeat(200);
+    list.mockResolvedValue({ items: [video('a', { title: long }), video('b', { title: unspaced })], cursor: null });
+    renderTab();
+    const titles = await screen.findAllByTestId('studio-video-title');
+    expect(titles.map((title) => title.textContent)).toEqual([long, unspaced]);
+    for (const title of titles) {
+      expect(title).toHaveClass('line-clamp-2', '[overflow-wrap:anywhere]', 'max-w-full');
+      expect(title).not.toHaveClass('truncate');
+      expect(title.parentElement).toHaveClass('min-w-0', 'flex-1');
+    }
+    expect(screen.getByRole('link', { name: long })).toHaveAttribute('href', '/en/studio/c1/content/videos/a/edit');
+    expect(screen.getByTestId('studio-videos-table')).toHaveClass('w-full');
+  });
+
   it('offers list and calendar only on Scheduled', async () => {
     renderTab();
     await screen.findAllByTestId('studio-video-row');
