@@ -448,7 +448,7 @@ export async function getShortExtraction(
 					row = await readExtractionRow(db, extractId, video.id, video.channelId);
 				}
 			}
-		} else if (renderStatus === 'ready' && !row.target_video_id) {
+		} else if (renderStatus === 'ready' && !row.target_video_id && c.get('channelId') === video.channelId) {
 			const options = parseStoredOptions(row.options);
 			let publishRes: Response;
 			try {
@@ -475,6 +475,14 @@ export async function getShortExtraction(
 					publishSteps,
 				);
 			} catch (error) {
+				if (error instanceof StudioProjectError && error.status >= 400 && error.status < 500) {
+					await db
+						.prepare(`UPDATE short_extractions SET status = 'failed', error = ?, updated_at = ?, finished_at = ? WHERE id = ? AND status IN ('queued', 'rendering')`)
+						.bind(error.code, nowIso, nowIso, extractId)
+						.run();
+					row = await readExtractionRow(db, extractId, video.id, video.channelId);
+					return rowToShortExtractionView(row);
+				}
 				logger.warn('[Studio shorts] Handoff to publishRenderedDraft failed; will retry on next poll', {
 					videoId: video.id, extractId, error: error instanceof Error ? error.message : String(error),
 				});
@@ -500,10 +508,28 @@ export async function getShortExtraction(
 					.bind(nextStatus, targetVideoId, errCode, month, month, nowIso, finishedAt, extractId)
 					.run();
 				row = await readExtractionRow(db, extractId, video.id, video.channelId);
+				// If a concurrent DELETE cancelled the extraction while handoff ran, soft-delete the orphaned Short draft
+				if (row.status === 'cancelled') {
+					await new R2Repository<VideoObject>(c.env.videos)
+						.updateObject(targetVideoId, (draft) => {
+							if (draft.isDeleted) return false;
+							draft.isDeleted = true;
+							return true;
+						})
+						.catch((err) => logger.warn('[Studio shorts] Failed to clean up cancelled Short draft', { targetVideoId, extractId, err }));
+				}
 			} else if (publishRes.status === 402) {
 				await db
 					.prepare(`UPDATE short_extractions SET status = 'failed', error = 'draft_limit_reached', updated_at = ?, finished_at = ? WHERE id = ? AND status IN ('queued', 'rendering')`)
 					.bind(nowIso, nowIso, extractId)
+					.run();
+				row = await readExtractionRow(db, extractId, video.id, video.channelId);
+			} else if (publishRes.status >= 400 && publishRes.status < 500 && publishRes.status !== 429) {
+				const errBody = (await publishRes.json().catch(() => null)) as { code?: string; error?: string } | null;
+				const code = typeof errBody?.code === 'string' && errBody.code ? errBody.code : 'publish_failed';
+				await db
+					.prepare(`UPDATE short_extractions SET status = 'failed', error = ?, updated_at = ?, finished_at = ? WHERE id = ? AND status IN ('queued', 'rendering')`)
+					.bind(code, nowIso, nowIso, extractId)
 					.run();
 				row = await readExtractionRow(db, extractId, video.id, video.channelId);
 			}
@@ -633,6 +659,17 @@ export async function cancelShortExtraction(
 		}
 		await recordTeamActivity(c.env, safeCtx(c), [{ channelId: video.channelId, actorId: userId, action: 'short_extract_cancelled' }], now);
 		const cancelled = await readExtractionRow(db, extractId, video.id, video.channelId);
+		const orphanId = cancelled.target_video_id ?? extractId;
+		if (c.env.videos) {
+			await new R2Repository<VideoObject>(c.env.videos)
+				.updateObject(orphanId, (draft) => {
+					const copiedFrom = (draft as VideoObject & { studioCopiedFrom?: string }).studioCopiedFrom;
+					if (draft.isDeleted || draft.channelId !== video.channelId || copiedFrom !== video.id) return false;
+					draft.isDeleted = true;
+					return true;
+				})
+				.catch((err) => logger.warn('[Studio shorts] Failed to clean up cancelled Short draft', { orphanId, extractId, err }));
+		}
 		return rowToShortExtractionView(cancelled);
 	}
 

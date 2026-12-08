@@ -25,6 +25,7 @@ import { logger } from '../../lib/logger';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import R2Repository from '../../lib/r2Repo';
 import { StudioProjectError } from '../../lib/studio/projects';
+import { enforceCreatorTerms } from '../../middleware/upload-limits';
 import {
 	ShortExtractError,
 	cancelShortExtraction,
@@ -108,6 +109,8 @@ export class StudioShortCreate extends AuthenticatedRoute {
 		const { params, body } = await this.getValidatedData<typeof this.schema>();
 		const userId = this.getUserId(c);
 		return withShortsProject(c, params.videoId, userId, async (bucket, video, ownerId) => {
+			const termsRefused = await enforceCreatorTerms(c, userId);
+			if (termsRefused) return termsRefused;
 			const data = await createShortExtraction(c, bucket, video, ownerId, userId, body);
 			return c.json({ success: true, data }, 201);
 		});
@@ -196,6 +199,8 @@ export class StudioShortRetry extends AuthenticatedRoute {
 		const { params } = await this.getValidatedData<typeof this.schema>();
 		const userId = this.getUserId(c);
 		return withShortsProject(c, params.videoId, userId, async (bucket, video, ownerId) => {
+			const termsRefused = await enforceCreatorTerms(c, userId);
+			if (termsRefused) return termsRefused;
 			const data = await retryShortExtraction(c, bucket, video, ownerId, userId, params.extractId);
 			return c.json({ success: true, data });
 		});

@@ -283,11 +283,13 @@ interface GateOptions {
   limitsOf: (tier: CreatorTier) => RateLimitConfig;
   /** Session routes weigh a batch per video, may start part of it, and give back what created nothing */
   sessions: boolean;
+  /** Run even when invoked from a non-POST handler (e.g. Short extraction auto-publish handoff). */
+  anyMethod?: boolean;
 }
 
 function creatorUploadMiddleware(options: GateOptions) {
   return async (c: Context, next: () => Promise<void>) => {
-    if (c.req.method !== 'POST') return next();
+    if (!options.anyMethod && c.req.method !== 'POST') return next();
     const userId = c.get('userId') as string | undefined;
     // No user: the route's own auth answers 401
     if (!userId) return next();
@@ -325,7 +327,7 @@ function creatorUploadMiddleware(options: GateOptions) {
 
     const limits = options.limitsOf(creator.tier);
     const subject = creator.subjectId;
-    const requested = options.sessions ? await uploadSessionWeight(c) : 1;
+    const requested = options.sessions && c.req.method === 'POST' ? await uploadSessionWeight(c) : 1;
     let counted = requested;
     let result = await checkRateLimit(db, subject, options.operation, limits, requested);
 
@@ -386,8 +388,8 @@ function creatorUploadMiddleware(options: GateOptions) {
 }
 
 /** Mounted on UPLOAD_SESSION_PATHS in index.ts */
-export function uploadSessionLimitMiddleware() {
-  return creatorUploadMiddleware({ operation: UPLOAD_SESSION_OPERATION, limitsOf: sessionLimitsOf, sessions: true });
+export function uploadSessionLimitMiddleware(opts?: { anyMethod?: boolean }) {
+  return creatorUploadMiddleware({ operation: UPLOAD_SESSION_OPERATION, limitsOf: sessionLimitsOf, sessions: true, anyMethod: opts?.anyMethod });
 }
 
 /** Mounted on UPLOAD_CONTINUE_PATHS (TUS create, complete) in index.ts */
