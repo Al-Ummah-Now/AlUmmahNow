@@ -135,6 +135,8 @@ export interface QueueEnvironment extends PushSenderEnv {
   AI_CATEGORIZE_ENABLED?: string;
   /** Default daily neuron cap for category suggestions (D1 moderation_config 'categorize' overrides). */
   AI_CATEGORIZE_DAILY_NEURON_CAP?: string;
+  /** Suggested Shorts (shorts/suggest.ts): neurons per UTC day; automatic runs use at most 60% of it */
+  SHORTS_SUGGEST_DAILY_NEURON_CAP?: string;
   /** "true" on QA/stage only: E2E texts with [e2e-category:<value>] are answered without a model call. */
   CATEGORY_AI_TEST_HOOK?: string;
 }

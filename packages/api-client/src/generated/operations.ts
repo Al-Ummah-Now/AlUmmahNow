@@ -182,6 +182,8 @@ export const OPERATIONS = {
 	get_SavedPostsList: { method: "GET", path: "/api/v1/library/saved-posts" },
 	get_SearchGet: { method: "GET", path: "/api/v1/search" },
 	get_SearchSuggestionsGet: { method: "GET", path: "/api/v1/search/suggestions" },
+	get_ShortSuggestionsGet: { method: "GET", path: "/api/v1/studio/projects/{videoId}/short-suggestions" },
+	get_ShortSuggestionsList: { method: "GET", path: "/api/v1/studio/short-suggestions" },
 	get_ShortsPublicFeed: { method: "GET", path: "/api/v1/shorts" },
 	get_SitemapPageGet: { method: "GET", path: "/api/v1/sitemap/{kind}" },
 	get_SitemapSummaryGet: { method: "GET", path: "/api/v1/sitemap" },
@@ -314,6 +316,10 @@ export const OPERATIONS = {
 	post_RestoreCommunityPost: { method: "POST", path: "/api/v1/community/channels/{channelId}/posts/{postId}/restore" },
 	post_ReviewTranscriptClaim: { method: "POST", path: "/api/v1/videos/{videoId}/review/transcript/claim" },
 	post_SavedPostAdd: { method: "POST", path: "/api/v1/library/saved-posts" },
+	post_ShortSuggestionDismiss: { method: "POST", path: "/api/v1/studio/short-suggestions/{id}/dismiss" },
+	post_ShortSuggestionExtracted: { method: "POST", path: "/api/v1/studio/short-suggestions/{id}/extracted" },
+	post_ShortSuggestionsBulkDismiss: { method: "POST", path: "/api/v1/studio/short-suggestions/bulk-dismiss" },
+	post_ShortSuggestionsCreate: { method: "POST", path: "/api/v1/studio/projects/{videoId}/short-suggestions" },
 	post_StudioAssetCreate: { method: "POST", path: "/api/v1/studio/assets" },
 	post_StudioExportCreate: { method: "POST", path: "/api/v1/studio/projects/{videoId}/exports" },
 	post_StudioPublicationCreate: { method: "POST", path: "/api/v1/studio/projects/{videoId}/exports/{exportId}/publish" },
@@ -5267,6 +5273,105 @@ export interface Operations {
 			metadata?: Record<string, unknown>;
 		})[];
 	};
+	/** GET /api/v1/studio/projects/{videoId}/short-suggestions — A video's latest Short suggestions run and its suggestions */
+	get_ShortSuggestionsGet: {
+		path: {
+			videoId: string;
+		};
+		query: {
+			includeDismissed?: "0" | "1";
+		};
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				run: ({
+					id: string;
+					videoId: string;
+					channelId: string;
+					trigger: "manual" | "auto";
+					status: "waiting_captions" | "waiting_audio" | "analyzing" | "ready" | "failed";
+					error: string | null;
+					transcriptSource: "draft" | "published" | "review" | null;
+					transcriptLanguage: string | null;
+					model: string | null;
+					countedMinutes: number;
+					createdAt: string;
+					updatedAt: string;
+					completedAt: string | null;
+				}) | null;
+				suggestions: ({
+					id: string;
+					runId: string;
+					videoId: string;
+					channelId: string;
+					startSec: number;
+					endSec: number;
+					durationSec: number;
+					titleEn: string;
+					titleAr: string;
+					hookQuote: string;
+					reason: string;
+					score: number;
+					audioSignals: ({
+						kind: "emphasis" | "pause_before" | "pause_after";
+						atSec: number;
+						value: number;
+					})[];
+					status: "new" | "extracted" | "dismissed";
+					extractedVideoId: string | null;
+					createdAt: string;
+					updatedAt: string;
+				})[];
+			};
+		};
+	};
+	/** GET /api/v1/studio/short-suggestions — The channel's Short suggestions across all its analysed videos */
+	get_ShortSuggestionsList: {
+		path: never;
+		query: {
+			channelId?: string;
+			status?: "new" | "extracted" | "dismissed";
+			videoId?: string;
+			minSec?: number | null;
+			maxSec?: number | null;
+			sort?: "score" | "recent";
+			cursor?: string;
+			limit?: number;
+		};
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				items: ({
+					id: string;
+					runId: string;
+					videoId: string;
+					channelId: string;
+					startSec: number;
+					endSec: number;
+					durationSec: number;
+					titleEn: string;
+					titleAr: string;
+					hookQuote: string;
+					reason: string;
+					score: number;
+					audioSignals: ({
+						kind: "emphasis" | "pause_before" | "pause_after";
+						atSec: number;
+						value: number;
+					})[];
+					status: "new" | "extracted" | "dismissed";
+					extractedVideoId: string | null;
+					createdAt: string;
+					updatedAt: string;
+				})[];
+				nextCursor: string | null;
+			};
+		};
+	};
 	/** GET /api/v1/shorts — Public Shorts after a Short */
 	get_ShortsPublicFeed: {
 		path: never;
@@ -9208,6 +9313,146 @@ export interface Operations {
 			channelId: string;
 		};
 		response: undefined;
+	};
+	/** POST /api/v1/studio/short-suggestions/{id}/dismiss — Dismiss a Short suggestion */
+	post_ShortSuggestionDismiss: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				id: string;
+				runId: string;
+				videoId: string;
+				channelId: string;
+				startSec: number;
+				endSec: number;
+				durationSec: number;
+				titleEn: string;
+				titleAr: string;
+				hookQuote: string;
+				reason: string;
+				score: number;
+				audioSignals: ({
+					kind: "emphasis" | "pause_before" | "pause_after";
+					atSec: number;
+					value: number;
+				})[];
+				status: "new" | "extracted" | "dismissed";
+				extractedVideoId: string | null;
+				createdAt: string;
+				updatedAt: string;
+			};
+		};
+	};
+	/** POST /api/v1/studio/short-suggestions/{id}/extracted — Record the Short made from a suggestion */
+	post_ShortSuggestionExtracted: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			shortVideoId: string;
+		};
+		response: {
+			success: true;
+			data: {
+				id: string;
+				runId: string;
+				videoId: string;
+				channelId: string;
+				startSec: number;
+				endSec: number;
+				durationSec: number;
+				titleEn: string;
+				titleAr: string;
+				hookQuote: string;
+				reason: string;
+				score: number;
+				audioSignals: ({
+					kind: "emphasis" | "pause_before" | "pause_after";
+					atSec: number;
+					value: number;
+				})[];
+				status: "new" | "extracted" | "dismissed";
+				extractedVideoId: string | null;
+				createdAt: string;
+				updatedAt: string;
+			};
+		};
+	};
+	/** POST /api/v1/studio/short-suggestions/bulk-dismiss — Dismiss several Short suggestions */
+	post_ShortSuggestionsBulkDismiss: {
+		path: never;
+		query: never;
+		headers: never;
+		body: {
+			ids: string[];
+		};
+		response: {
+			success: true;
+			data: {
+				dismissed: number;
+			};
+		};
+	};
+	/** POST /api/v1/studio/projects/{videoId}/short-suggestions — Suggest Shorts from a video (or return its running or stored suggestions) */
+	post_ShortSuggestionsCreate: {
+		path: {
+			videoId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				state: "cached" | "existing" | "started" | "needs_captions";
+				run: ({
+					id: string;
+					videoId: string;
+					channelId: string;
+					trigger: "manual" | "auto";
+					status: "waiting_captions" | "waiting_audio" | "analyzing" | "ready" | "failed";
+					error: string | null;
+					transcriptSource: "draft" | "published" | "review" | null;
+					transcriptLanguage: string | null;
+					model: string | null;
+					countedMinutes: number;
+					createdAt: string;
+					updatedAt: string;
+					completedAt: string | null;
+				}) | null;
+				suggestions: ({
+					id: string;
+					runId: string;
+					videoId: string;
+					channelId: string;
+					startSec: number;
+					endSec: number;
+					durationSec: number;
+					titleEn: string;
+					titleAr: string;
+					hookQuote: string;
+					reason: string;
+					score: number;
+					audioSignals: ({
+						kind: "emphasis" | "pause_before" | "pause_after";
+						atSec: number;
+						value: number;
+					})[];
+					status: "new" | "extracted" | "dismissed";
+					extractedVideoId: string | null;
+					createdAt: string;
+					updatedAt: string;
+				})[];
+			};
+		};
 	};
 	/** POST /api/v1/studio/assets — Add a shared asset */
 	post_StudioAssetCreate: {

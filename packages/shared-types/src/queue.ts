@@ -199,6 +199,13 @@ export enum MessageType {
   // index text of the videos and channels that have it, one page per delivery (retry with backoff,
   // then the DLQ and the admin Errors page). Payload: CategoryRelabelPayload.
   CategoryRelabel = 290,
+
+  // Shorts (AUN-SHORTS-SUGGEST). Explicit values in their own reserved range (300-309).
+  // Suggested Shorts for one video (processor shorts/suggest.ts): reads the transcript and the audio
+  // profile, asks the model for clips window by window, keeps the ones that pass the guardrails and
+  // writes the ranked suggestions. Videos queue, retry with backoff, the last attempt fails the run.
+  // Payload: ShortsSuggestPayload (short-suggestions.ts).
+  ShortsSuggest = 300,
 }
 
 /** Payload of MessageType.QuranContentSync. */

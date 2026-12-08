@@ -104,6 +104,7 @@
 --   apps/api-videos/migrations/search/0150_tier_requests_decided_by.sql
 --   apps/api-videos/migrations/search/0151_channel_audit_origin.sql
 --   apps/api-videos/migrations/search/0152_shorts_tiers_and_extracts.sql
+--   apps/api-videos/migrations/search/0153_short_suggestions.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -240,6 +241,8 @@ CREATE TABLE 'search_videos_fts_data'(id INTEGER PRIMARY KEY, block BLOB);
 CREATE TABLE 'search_videos_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB);
 CREATE TABLE 'search_videos_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID;
 CREATE TABLE short_extractions (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, source_video_id TEXT NOT NULL, target_video_id TEXT, created_by TEXT NOT NULL, owner_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, framing TEXT NOT NULL, output_width INTEGER, output_height INTEGER, options TEXT NOT NULL, suggestion_id TEXT, status TEXT NOT NULL DEFAULT 'queued', progress INTEGER NOT NULL DEFAULT 0, error TEXT, run_id TEXT, attempts INTEGER NOT NULL DEFAULT 0, counted_month TEXT, origin TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT);
+CREATE TABLE short_suggestion_runs (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, owner_id TEXT NOT NULL, video_id TEXT NOT NULL, requested_by TEXT NOT NULL, source_rev TEXT, caption_hash TEXT, transcript_source TEXT CHECK (transcript_source IS NULL OR transcript_source IN ('draft', 'published', 'review')), transcript_language TEXT, transcript_key TEXT, caption_job_id TEXT, trigger TEXT NOT NULL CHECK (trigger IN ('manual', 'auto')), status TEXT NOT NULL CHECK (status IN ('waiting_captions', 'waiting_audio', 'analyzing', 'ready', 'failed')), audio_profile_key TEXT, duration_sec REAL NOT NULL DEFAULT 0, model TEXT, neurons_used REAL NOT NULL DEFAULT 0, counted_minutes INTEGER NOT NULL DEFAULT 0, counted_month TEXT, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, completed_at TEXT);
+CREATE TABLE short_suggestions (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, channel_id TEXT NOT NULL, video_id TEXT NOT NULL, start_sec REAL NOT NULL, end_sec REAL NOT NULL, duration_sec REAL NOT NULL, title_en TEXT NOT NULL, title_ar TEXT NOT NULL, hook_quote TEXT NOT NULL, reason TEXT NOT NULL, score INTEGER NOT NULL CHECK (score BETWEEN 0 AND 100), audio_signals_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'extracted', 'dismissed')), extracted_video_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE social_accounts (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, network TEXT NOT NULL, remote_id TEXT NOT NULL, handle TEXT NOT NULL DEFAULT '', display_name TEXT NOT NULL DEFAULT '', instance TEXT, language TEXT NOT NULL DEFAULT 'en', status TEXT NOT NULL DEFAULT 'active', status_reason TEXT, token_ciphertext TEXT, token_expires_at INTEGER, refresh_lease_until INTEGER, connected_by TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (channel_id, network, remote_id));
 CREATE TABLE social_audit (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT, created_at INTEGER NOT NULL);
 CREATE TABLE social_deliveries (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, account_id TEXT NOT NULL, network TEXT NOT NULL, event TEXT NOT NULL, entity_id TEXT NOT NULL, entity_title TEXT, format TEXT NOT NULL, include_link INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, remote_id TEXT, remote_url TEXT, cost_micros INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, sent_at INTEGER, UNIQUE (account_id, event, entity_id));
@@ -477,6 +480,15 @@ CREATE INDEX idx_short_extractions_channel ON short_extractions (channel_id, cre
 CREATE INDEX idx_short_extractions_owner_month ON short_extractions (owner_id, counted_month);
 CREATE INDEX idx_short_extractions_source ON short_extractions (source_video_id, created_at);
 CREATE INDEX idx_short_extractions_target ON short_extractions (target_video_id);
+CREATE UNIQUE INDEX idx_short_suggestion_runs_active ON short_suggestion_runs (video_id) WHERE status IN ('waiting_captions', 'waiting_audio', 'analyzing');
+CREATE INDEX idx_short_suggestion_runs_caption_job ON short_suggestion_runs (caption_job_id) WHERE caption_job_id IS NOT NULL;
+CREATE INDEX idx_short_suggestion_runs_inputs ON short_suggestion_runs (video_id, source_rev, caption_hash);
+CREATE INDEX idx_short_suggestion_runs_owner_month ON short_suggestion_runs (owner_id, counted_month);
+CREATE INDEX idx_short_suggestion_runs_video ON short_suggestion_runs (video_id, created_at DESC);
+CREATE INDEX idx_short_suggestions_channel_recent ON short_suggestions (channel_id, status, created_at DESC, id);
+CREATE INDEX idx_short_suggestions_channel_score ON short_suggestions (channel_id, status, score DESC, id);
+CREATE INDEX idx_short_suggestions_run ON short_suggestions (run_id, score DESC);
+CREATE INDEX idx_short_suggestions_video ON short_suggestions (video_id, created_at DESC);
 CREATE INDEX idx_social_accounts_channel ON social_accounts (channel_id);
 CREATE INDEX idx_social_audit_channel ON social_audit (channel_id, created_at DESC);
 CREATE INDEX idx_social_deliveries_channel ON social_deliveries (channel_id, created_at DESC);

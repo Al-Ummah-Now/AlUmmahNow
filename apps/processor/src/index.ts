@@ -26,6 +26,8 @@ import { purgeExpiredAnalyticsDedupe } from './lib/analytics-counters';
 import { resumeStalledImports } from './lib/post-counters';
 import { isCategorizeMessage, processCategorizeMessages, sweepCategorySuggestions, type CategorizeQueueMessage } from './categorize/queue';
 import type { CategorizeEnv } from './categorize/job';
+import { isShortsSuggestMessage, processShortsSuggestMessages, type ShortsSuggestQueueMessage } from './shorts/queue';
+import type { ShortsSuggestEnv } from './shorts/suggest';
 import { isQuranSyncMessage, processQuranSyncMessages, quranSyncMessage, runQuranDaily, type QuranQueueMessage, type QuranSyncEnv } from './quran/sync';
 import { isCaptionJobMessage, processCaptionJobMessages, type CaptionJobEnv, type CaptionJobQueueMessage } from './captions/job';
 import { isSocialMessage, processSocialMessages, type SocialQueueEnv, type SocialQueueMessage } from './social/consumer';
@@ -507,6 +509,13 @@ async function handleQueue(batch: MessageBatch<AlUmmahMessage>, env: QueueEnviro
   if (categorize.length) {
     await processCategorizeMessages(categorize as unknown as CategorizeQueueMessage[], env as unknown as CategorizeEnv, logger);
     batch = { ...batch, messages: batch.messages.filter((m) => !isCategorizeMessage(m)) };
+    if (batch.messages.length === 0) return;
+  }
+  // Suggested Shorts (AUN-SHORTS-SUGGEST) ride on the videos queue: the run row records the outcome
+  const shorts = batch.messages.filter(isShortsSuggestMessage);
+  if (shorts.length) {
+    await processShortsSuggestMessages(shorts as unknown as ShortsSuggestQueueMessage[], env as unknown as ShortsSuggestEnv, logger);
+    batch = { ...batch, messages: batch.messages.filter((m) => !isShortsSuggestMessage(m)) };
     if (batch.messages.length === 0) return;
   }
   // Quran Content Sync (AUN-CAPTIONS) rides on the videos queue: its own backoff, then the DLQ

@@ -55,6 +55,7 @@ import {
 import { logger } from '../logger';
 import { cancelMinutes, captionSubject, commitMinutes, readUsage, releaseMinutes, reserveMinutes } from './minutes';
 import { overlaySwitch } from '../features/switches';
+import { resumeShortSuggestionRuns } from '../shorts/suggestions';
 
 export const CAPTION_PROVIDER = 'workers-ai';
 export const CAPTION_MODEL = '@cf/openai/whisper-large-v3-turbo';
@@ -864,6 +865,12 @@ export async function finishJob(
 			.run();
 	}
 	await clearJobWork(env, jobId);
+	if (row.kind === 'transcribe') {
+		// Suggested Shorts waiting for these subtitles go ahead, or fail (AUN-SHORTS-SUGGEST §5.2)
+		await resumeShortSuggestionRuns(env, { id: jobId, videoId: row.video_id, language: row.language, ok: end.outcome === 'ready' }, now).catch((error) =>
+			logger.error('[CaptionJobs] Could not resume the Short suggestions waiting on this job', { jobId, error: error instanceof Error ? error.message : String(error) }),
+		);
+	}
 	return (await readJob(env, jobId))!;
 }
 
