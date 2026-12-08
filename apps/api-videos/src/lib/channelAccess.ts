@@ -255,6 +255,8 @@ const MEMBER_WRITE_ROUTES: ReadonlyArray<{ methods: ReadonlyArray<string>; path:
 	{ methods: ['POST'], path: /^\/api\/studio\/projects\/[^/]+\/exports\/[^/]+\/publish$/, capability: 'video.upload' },
 	{ methods: ['POST'], path: /^\/api\/studio\/projects\/[^/]+\/shorts(?:\/[^/]+\/retry)?$/, capability: 'video.upload' },
 	{ methods: ['DELETE'], path: /^\/api\/studio\/projects\/[^/]+\/shorts\/[^/]+$/, capability: 'video.edit' },
+	{ methods: ['POST'], path: /^\/api\/studio\/projects\/[^/]+\/short-suggestions$/, capability: 'video.edit' },
+	{ methods: ['POST'], path: /^\/api\/studio\/short-suggestions\/(?:bulk-dismiss|[^/]+\/(?:dismiss|extracted))$/, capability: 'video.edit' },
 	{ methods: ['PUT', 'POST'], path: /^\/api\/studio\/projects\/[^/]+(?:\/exports)?$/, capability: 'video.edit' },
 	{ methods: ['DELETE'], path: /^\/api\/studio\/projects\/[^/]+\/caption-timing-review$/, capability: 'video.edit' },
 	// Acting as the channel: reactions, comments, views, subscriptions, the member's own lists
