@@ -317,6 +317,9 @@ export const FEATURE_ROUTE_EXEMPTIONS: readonly FeatureRouteExemption[] = Object
 export const FEATURE_KEYS_WITHOUT_ROUTES: Readonly<Partial<Record<FeatureKey, string>>> = Object.freeze({
   liveEvents: 'E17 enforces event stream tags in the live stream handlers',
   charityDonations: 'MEMBERS adds its routes and maps them here',
+  shortsExtract: 'AUN-SHORTS-EXTRACT adds its Studio routes (/api/studio/projects/:videoId/shorts) and maps them here',
+  shortsSuggest: 'AUN-SHORTS-SUGGEST adds its run routes (/api/videos/:videoId/short-suggestions) and maps them here',
+  shortsSuggestAuto: 'AUN-SHORTS-SUGGEST Phase 2 adds its feed and channel setting routes and maps them here',
   supportDormantTransfer: 'no route: the monthly support.dormant job reads it',
   playerCredits: 'Video and subtitle handlers apply the switch to caption content and attribution while keeping playback routes available',
   qibla: 'E21.1 calculates locally; any preference routes arrive with that story',

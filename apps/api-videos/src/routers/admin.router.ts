@@ -839,6 +839,10 @@ const TierBody = z
 		agentAccess: z.boolean().optional(),
 		// Channel design (AUN-CHANNEL-DESIGN CD-D1)
 		channelDesign: z.boolean().optional(),
+		// Shorts from videos and suggested Shorts (AUN-SHORTS-EXTRACT §9, AUN-SHORTS-SUGGEST §10): monthly allowances
+		shortsExtractPerMonth: z.coerce.number().optional(),
+		shortsSuggestHoursPerMonth: z.coerce.number().optional(),
+		shortsSuggestAutoHoursPerMonth: z.coerce.number().optional(),
 		agentRequestsPerMinute: z.coerce.number().nullable().optional(),
 		agentWritesPerDay: z.coerce.number().nullable().optional(),
 		live: z.boolean().optional(),

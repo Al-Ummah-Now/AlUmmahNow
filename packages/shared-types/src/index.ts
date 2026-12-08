@@ -18,6 +18,7 @@ export * from './channel-name';
 export * from './channel-handles';
 export * from './video-format';
 export * from './video-format-ops';
+export * from './short-extract';
 export * from './channel';
 export * from './channel-section';
 export * from './channel-tabs';

@@ -232,3 +232,55 @@ describe('featureGate', () => {
 		assert.equal(await captionFeatureFor(env, 'translate', { userId: 'alice' }), true);
 	});
 });
+
+describe('Shorts from videos and suggested Shorts (AUN-SHORTS-EXTRACT, AUN-SHORTS-SUGGEST): off and hidden by default', () => {
+	const allowances = { shortsExtractPerMonth: 30, shortsSuggestHoursPerMonth: 10, shortsSuggestAutoHoursPerMonth: 5 };
+	const shortsOf = (f: Awaited<ReturnType<typeof computeFeatures>>) => [f.shortsExtract, f.shortsSuggest, f.shortsSuggestAuto];
+
+	it('hidden while the switches are off, even with the pipeline set up and a tier allowance', async () => {
+		const { env, d1 } = await setup({ MEDIA_PRIVATE: new MemoryBucket() });
+		await saveTier(d1, 'full', allowances, 'admin-1');
+		assert.deepEqual(shortsOf(await computeFeatures(env, { userId: 'alice', roles: [] })), [false, false, false]);
+	});
+
+	it('on only with the switch, the media pipeline and an allowance; suggestions need extraction, automatic ones need suggestions', async () => {
+		const { env, d1, set } = await setup({ MEDIA_PRIVATE: new MemoryBucket() });
+		await set('shortsExtract', true);
+		await set('shortsSuggest', true);
+		await set('shortsSuggestAuto', true);
+		assert.deepEqual(shortsOf(await computeFeatures(env, { userId: 'alice', roles: [] })), [false, false, false], 'a tier at 0 hides all three');
+		await saveTier(d1, 'full', allowances, 'admin-1');
+		forgetFeatureCaches();
+		assert.deepEqual(shortsOf(await computeFeatures(env, { userId: 'alice', roles: [] })), [true, true, true]);
+		await set('shortsExtract', false);
+		assert.deepEqual(shortsOf(await computeFeatures(env, { userId: 'alice', roles: [] })), [false, false, false], 'both suggestion switches require shortsExtract');
+		await set('shortsExtract', true);
+		await set('shortsSuggest', false);
+		assert.deepEqual(shortsOf(await computeFeatures(env, { userId: 'alice', roles: [] })), [true, false, false]);
+	});
+
+	it('the Features page reports the media pipeline as set up only with the private bucket', async () => {
+		const without = await setup();
+		const off = (await featureSwitchState(without.env)).ready;
+		assert.equal(off.shortsExtract, false);
+		assert.equal(off.shortsSuggest, false);
+		const withBucket = await setup({ MEDIA_PRIVATE: new MemoryBucket() });
+		const on = (await featureSwitchState(withBucket.env)).ready;
+		assert.equal(on.shortsExtract, true);
+		assert.equal(on.shortsSuggestAuto, true);
+	});
+
+	it('the tier keeps its allowances, within bounds; unlimited ignores them', async () => {
+		const { d1 } = await setup();
+		const { tier } = await saveTier(d1, 'full', allowances, 'admin-1');
+		assert.equal(tier.shortsExtractPerMonth, 30);
+		assert.equal(tier.shortsSuggestHoursPerMonth, 10);
+		assert.equal(tier.shortsSuggestAutoHoursPerMonth, 5);
+		const { tier: kept } = await saveTier(d1, 'full', { perHour: 6 }, 'admin-1');
+		assert.equal(kept.shortsExtractPerMonth, 30, 'a save without the fields keeps them');
+		await assert.rejects(saveTier(d1, 'full', { shortsExtractPerMonth: 10_001 }, 'admin-1'), /shortsExtractPerMonth/);
+		await assert.rejects(saveTier(d1, 'full', { shortsSuggestHoursPerMonth: -1 }, 'admin-1'), /shortsSuggestHoursPerMonth/);
+		const { tier: unlimited } = await saveTier(d1, 'full', { unlimited: true, ...allowances }, 'admin-1');
+		assert.equal(unlimited.shortsExtractPerMonth, 0);
+	});
+});

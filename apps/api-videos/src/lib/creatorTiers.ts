@@ -76,6 +76,9 @@ interface TierRow {
 	support_receive?: number | null;
 	agent_access?: number | null;
 	channel_design?: number | null;
+	shorts_extract_per_month?: number | null;
+	shorts_suggest_hours_per_month?: number | null;
+	shorts_suggest_auto_hours_per_month?: number | null;
 	agent_requests_per_minute?: number | null;
 	agent_writes_per_day?: number | null;
 	live?: number | null;
@@ -157,6 +160,10 @@ function toTier(row: TierRow): CreatorTier {
 		agentAccess: flag(row.agent_access, false),
 		// Migration 0146 (AUN-CHANNEL-DESIGN CD-D1): off unless the tier says so (Unlimited implies it)
 		channelDesign: flag(row.channel_design, false),
+		// Migration 0152 (AUN-SHORTS-EXTRACT §9, AUN-SHORTS-SUGGEST §10): 0 (hidden) unless the tier says otherwise
+		shortsExtractPerMonth: Number(row.shorts_extract_per_month ?? 0) || 0,
+		shortsSuggestHoursPerMonth: Number(row.shorts_suggest_hours_per_month ?? 0) || 0,
+		shortsSuggestAutoHoursPerMonth: Number(row.shorts_suggest_auto_hours_per_month ?? 0) || 0,
 		agentRequestsPerMinute: row.agent_requests_per_minute === null || row.agent_requests_per_minute === undefined ? null : Number(row.agent_requests_per_minute),
 		agentWritesPerDay: row.agent_writes_per_day === null || row.agent_writes_per_day === undefined ? null : Number(row.agent_writes_per_day),
 		updatedAt: row.updated_at ?? null,
@@ -459,6 +466,9 @@ export interface TierInput {
 	supportReceive?: unknown;
 	agentAccess?: unknown;
 	channelDesign?: unknown;
+	shortsExtractPerMonth?: unknown;
+	shortsSuggestHoursPerMonth?: unknown;
+	shortsSuggestAutoHoursPerMonth?: unknown;
 	agentRequestsPerMinute?: unknown;
 	agentWritesPerDay?: unknown;
 	live?: unknown;
@@ -539,6 +549,8 @@ export function validateTier(id: string, input: TierInput, current?: CreatorTier
 		return {
 			id, name, ...text, unlimited, uploads: true, channels: true, requestable, hidden, sortOrder, perHour: 0, perDay: 0, maxConcurrent: 0, maxChannels: null, captionMinutesMonth: 0,
 			importCountsAgainstLimits, audioTracksPerVideo: 0, recitationMetadata: true, live: true, liveHoursMonth: 0, liveMaxConcurrent: 0, liveMaxStreamMinutes: 0,
+			// Shorts allowances are ignored on unlimited tiers (tierAllowsShorts*), like the other counts
+			shortsExtractPerMonth: 0, shortsSuggestHoursPerMonth: 0, shortsSuggestAutoHoursPerMonth: 0,
 			notesMax: null, supportReceive, ...agent,
 		};
 	}
@@ -553,6 +565,12 @@ export function validateTier(id: string, input: TierInput, current?: CreatorTier
 	const maxChannels = rawChannels === null || rawChannels === '' ? null : intIn(rawChannels, 'maxChannels');
 	const captionMinutesMonth = intIn(input.captionMinutesMonth ?? current?.captionMinutesMonth ?? 0, 'captionMinutesMonth');
 	const audioTracksPerVideo = intIn(input.audioTracksPerVideo ?? current?.audioTracksPerVideo ?? 0, 'audioTracksPerVideo');
+	// Shorts from videos and suggested Shorts (migration 0152): monthly allowances, 0 = hidden
+	const shorts = {
+		shortsExtractPerMonth: intIn(input.shortsExtractPerMonth ?? current?.shortsExtractPerMonth ?? 0, 'shortsExtractPerMonth'),
+		shortsSuggestHoursPerMonth: intIn(input.shortsSuggestHoursPerMonth ?? current?.shortsSuggestHoursPerMonth ?? 0, 'shortsSuggestHoursPerMonth'),
+		shortsSuggestAutoHoursPerMonth: intIn(input.shortsSuggestAutoHoursPerMonth ?? current?.shortsSuggestAutoHoursPerMonth ?? 0, 'shortsSuggestAutoHoursPerMonth'),
+	};
 	const recitationMetadata = bool(input.recitationMetadata, current?.recitationMetadata, true);
 	// Live: a boolean, and its limits are kept (validated) even while live is off, so turning it back on restores them
 	if (input.live !== undefined && typeof input.live !== 'boolean') throw new CreatorTierError(400, 'invalid_tier', 'live must be true or false');
@@ -574,6 +592,7 @@ export function validateTier(id: string, input: TierInput, current?: CreatorTier
 		id, name, ...text, unlimited, uploads, channels, requestable, hidden, sortOrder, perHour, perDay, maxConcurrent: pick('maxConcurrent'), maxChannels, captionMinutesMonth, importCountsAgainstLimits, audioTracksPerVideo, recitationMetadata,
 		live, liveHoursMonth: liveLimit('liveHoursMonth'), liveMaxConcurrent: liveLimit('liveMaxConcurrent'), liveMaxStreamMinutes: liveLimit('liveMaxStreamMinutes'),
 		...liveCapabilities,
+		...shorts,
 		notesMax, supportReceive, ...agent,
 	};
 }
@@ -659,8 +678,9 @@ export async function saveTier(
 			`INSERT INTO creator_tiers (id, name, name_ar, description, description_ar, unlimited, uploads, channels, requestable, hidden, sort_order,
 			   per_hour, per_day, max_concurrent, max_channels, caption_minutes_month, import_counts_limits, audio_tracks_per_video, recitation_metadata,
 			   live, live_hours_month, live_max_concurrent, live_max_stream_minutes, live_chat, live_premieres, live_events,
-			   notes_max, support_receive, agent_access, agent_requests_per_minute, agent_writes_per_day, channel_design, updated_at, updated_by)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			   notes_max, support_receive, agent_access, agent_requests_per_minute, agent_writes_per_day, channel_design,
+			   shorts_extract_per_month, shorts_suggest_hours_per_month, shorts_suggest_auto_hours_per_month, updated_at, updated_by)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT (id) DO UPDATE SET name = excluded.name, name_ar = excluded.name_ar, description = excluded.description,
 			   description_ar = excluded.description_ar, unlimited = excluded.unlimited, uploads = excluded.uploads, channels = excluded.channels,
 			   requestable = excluded.requestable, hidden = excluded.hidden, sort_order = excluded.sort_order, per_hour = excluded.per_hour,
@@ -672,6 +692,8 @@ export async function saveTier(
 			   notes_max = excluded.notes_max, support_receive = excluded.support_receive,
 			   agent_access = excluded.agent_access, agent_requests_per_minute = excluded.agent_requests_per_minute, agent_writes_per_day = excluded.agent_writes_per_day,
 			   channel_design = excluded.channel_design,
+			   shorts_extract_per_month = excluded.shorts_extract_per_month, shorts_suggest_hours_per_month = excluded.shorts_suggest_hours_per_month,
+			   shorts_suggest_auto_hours_per_month = excluded.shorts_suggest_auto_hours_per_month,
 			   updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
 		)
 		.bind(
@@ -683,6 +705,7 @@ export async function saveTier(
 			tier.supportReceive ? 1 : 0,
 			tier.agentAccess ? 1 : 0, tier.agentRequestsPerMinute ?? null, tier.agentWritesPerDay ?? null,
 			tier.channelDesign ? 1 : 0,
+			tier.shortsExtractPerMonth ?? 0, tier.shortsSuggestHoursPerMonth ?? 0, tier.shortsSuggestAutoHoursPerMonth ?? 0,
 			now, actorId,
 		)
 		.run();

@@ -33,6 +33,9 @@ import {
 	tierAllowsLive,
 	tierAllowsLiveCapability,
 	tierAllowsUploads,
+	tierAllowsShortsExtract,
+	tierAllowsShortsSuggest,
+	tierAllowsShortsSuggestAuto,
 	type ChannelCapability,
 	type ChannelRole,
 	type CreatorTier,
@@ -530,6 +533,14 @@ async function computeConfiguredFeatures(
 	features.inlineTranslate = inlineTranslateConfigured(env, settings);
 	features.audioTracks = !!env.MEDIA_ORIGINALS && !!env.TRANSCODE_QUEUE && roleMay(scope, 'video.edit') && (unlimited || (tier?.audioTracksPerVideo ?? 0) > 0);
 	features.recitationMetadata = (unlimited || tier?.recitationMetadata === true) && roleMay(scope, 'video.edit');
+	// Shorts (AUN-SHORTS-EXTRACT §8, AUN-SHORTS-SUGGEST §10): the media pipeline, the channel owner's
+	// allowance and the caller's role; the switches (off by default) and their requires apply on top
+	const shortsReady = shortsExtractConfigured(env);
+	// A Short is a new upload: the owner's tier must allow uploads as well as have an allowance
+	features.shortsExtract = !pending && shortsReady && roleMay(scope, 'video.edit') && roleMay(scope, 'video.upload') &&
+		(unlimited || (tierAllowsUploads(tier) && tierAllowsShortsExtract(tier)));
+	features.shortsSuggest = !pending && shortsReady && !!env.queue && roleMay(scope, 'video.edit') && (unlimited || tierAllowsShortsSuggest(tier));
+	features.shortsSuggestAuto = !pending && shortsReady && !!env.queue && roleMay(scope, 'video.edit') && (unlimited || tierAllowsShortsSuggestAuto(tier));
 	features.siteDomains = siteDomains;
 	features.socialAutopost = config.social.ready && enabled('socialAutopost', config.social.enabled) && roleMay(scope, 'channel.edit');
 	features.youtubeImport = youtube;
@@ -544,6 +555,9 @@ async function computeConfiguredFeatures(
 	features.agentAccess = !pending && agents;
 	return features;
 }
+
+/** Shorts from videos need the private media bucket (the cut and its spec), the originals and the transcode queue. */
+export const shortsExtractConfigured = (env: FeaturesEnv): boolean => !!env.MEDIA_PRIVATE && !!env.MEDIA_ORIGINALS && !!env.TRANSCODE_QUEUE;
 
 /** Own domains on a channel's site: the site allows at least one and SaaS is set up. */
 export async function siteDomainsFor(env: FeaturesEnv, channelId: string): Promise<boolean> {
@@ -616,6 +630,9 @@ export async function featureSwitchState(env: FeaturesEnv): Promise<FeatureState
 		ready: {
 			youtubeImport: !!yt?.clientId && ytSecret,
 			audioTracks: !!env.MEDIA_ORIGINALS && !!env.TRANSCODE_QUEUE,
+			shortsExtract: shortsExtractConfigured(env),
+			shortsSuggest: shortsExtractConfigured(env) && !!env.queue,
+			shortsSuggestAuto: shortsExtractConfigured(env) && !!env.queue,
 			live,
 			captionsTranscribe: transcribeConfigured(env, raw),
 			captionsTranslate: captionTranslateConfigured(env, on),
