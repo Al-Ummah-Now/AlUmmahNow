@@ -118,3 +118,29 @@ describe('StudioVideoEditor', () => {
     }
   });
 });
+
+describe('StudioVideoEditor "Make a Short" link (wiki AUN-SHORTS-EXTRACT)', () => {
+  const ready = { id: 'v1', title: 'My video', uploadStatus: 'ready', width: 1920, height: 1080, duration: 600 };
+  const show = (canExtractShort: boolean, over: Record<string, unknown> = {}) => render(
+    <QueryClientProvider client={new QueryClient()}>
+      <StudioVideoEditor locale="en" channelId="c1" userId="u1" video={{ ...ready, ...over } as never} titleStatus={undefined} canViewAnalytics canExtractShort={canExtractShort} />
+    </QueryClientProvider>,
+  );
+
+  it('links to the extractor when allowed and the video is ready', () => {
+    show(true);
+    expect(screen.getByTestId('studio-extract-short-link')).toHaveAttribute('href', `${LIST}/v1/extract-short`);
+    expect(screen.getByTestId('studio-extract-short-link')).toHaveTextContent(STUDIO_EN.shorts.open);
+  });
+
+  it.each<[string, boolean, Record<string, unknown>]>([
+    ['the switch is off or the role cannot', false, {}],
+    ['the video is still processing', true, { uploadStatus: 'processing' }],
+    ['the video is live', true, { isLive: true }],
+    ['the video is already a Short', true, { format: 'short' }],
+    ['the video is shorter than 5 s', true, { duration: 3 }],
+  ])('renders nothing when %s', (_, allowed, over) => {
+    show(allowed, over);
+    expect(screen.queryByTestId('studio-extract-short-link')).toBeNull();
+  });
+});

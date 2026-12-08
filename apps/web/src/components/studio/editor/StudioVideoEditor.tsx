@@ -12,7 +12,7 @@ import VideoEdit from '@/components/videoEdit/index';
 import { StudioProcessingNotice } from './StudioProcessingNotice';
 import { ShareKit } from '@/components/studio/social/ShareKit';
 import { useLanguage } from '@/hooks/useLanguage';
-import type { CaptionTitleStatus } from '@al-ummah/shared-types';
+import { isShortOrFlag, SHORT_EXTRACT_MIN_SECONDS, type CaptionTitleStatus } from '@al-ummah/shared-types';
 import type { VideoObject } from '@/interfaces';
 
 interface Props {
@@ -22,11 +22,13 @@ interface Props {
   video: VideoObject;
   canViewAnalytics: boolean;
   canReprocess?: boolean;
+  /** Make a Short (wiki AUN-SHORTS-EXTRACT): the switch is on and the role may edit and upload */
+  canExtractShort?: boolean;
   titleStatus: CaptionTitleStatus | undefined;
 }
 
 /** The video editor inside Studio (spec §4.5). */
-export function StudioVideoEditor({ locale, channelId, userId, video, canViewAnalytics, canReprocess = false, titleStatus }: Props) {
+export function StudioVideoEditor({ locale, channelId, userId, video, canViewAnalytics, canReprocess = false, canExtractShort = false, titleStatus }: Props) {
   const { t } = useLanguage();
   const text = t.studio.editor;
   const router = useRouter();
@@ -84,6 +86,15 @@ export function StudioVideoEditor({ locale, channelId, userId, video, canViewAna
         {(!video.uploadStatus || video.uploadStatus === 'ready') && !video.isLive && (
           <Link href={`${listBase}/${encodeURIComponent(video.id)}/titles`} className="mb-4 me-4 inline-flex min-h-11 items-center text-sm font-medium text-foreground hover:underline">
             {t.studio.timeline.open}
+          </Link>
+        )}
+        {canExtractShort && video.uploadStatus === 'ready' && !video.isLive && !isShortOrFlag(video as never) && !((video.duration ?? Infinity) < SHORT_EXTRACT_MIN_SECONDS) && (
+          <Link
+            href={`${listBase}/${encodeURIComponent(video.id)}/extract-short`}
+            data-testid="studio-extract-short-link"
+            className="mb-4 me-4 inline-flex min-h-11 items-center text-sm font-medium text-foreground hover:underline"
+          >
+            {t.studio.shorts.open}
           </Link>
         )}
         {canViewAnalytics && (

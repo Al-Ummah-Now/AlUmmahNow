@@ -215,3 +215,30 @@ describe('Site item (white-label scholar sites)', () => {
     expect(switchedPath(['site'], 'owner', { site: true })).toBe('site');
   });
 });
+
+describe('Make a Short page (wiki AUN-SHORTS-EXTRACT)', () => {
+  const path = ['content', 'videos', 'v1', 'extract-short'];
+  const ON = { shortsExtract: true };
+
+  it('is unknown (404) while the switch is off or missing, for every role', () => {
+    for (const role of ['owner', 'admin', 'editor'] as const) {
+      expect(checkPath(role, path)).toEqual({ status: 'unknown' });
+      expect(checkPath(role, path, { shortsExtract: false })).toEqual({ status: 'unknown' });
+    }
+  });
+
+  it('opens for roles that can edit and upload when on', () => {
+    expect(checkPath('owner', path, ON)).toEqual({ status: 'ok' });
+    expect(checkPath('admin', path, ON)).toEqual({ status: 'ok' });
+    expect(checkPath('editor', path, ON)).toEqual({ status: 'ok' });
+  });
+
+  it('is no access for a moderator', () => {
+    expect(can('moderator', 'video.upload')).toBe(false);
+    expect(checkPath('moderator', path, ON)).toEqual({ status: 'forbidden' });
+  });
+
+  it('has no deeper pages', () => {
+    expect(checkPath('owner', [...path, 'more'], ON)).toEqual({ status: 'unknown' });
+  });
+});
