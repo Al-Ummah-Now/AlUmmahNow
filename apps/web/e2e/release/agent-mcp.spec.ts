@@ -465,7 +465,10 @@ test.describe('Release: agent connects through the MCP gateway', () => {
     expect(minted.body.result?.isError, `aun_manage_youtube_import connect error: ${JSON.stringify(answer?.error ?? minted.body.error ?? {}).slice(0, 200)}`).not.toBe(true);
     expect(answer?.status, `aun_manage_youtube_import connect status: ${JSON.stringify(answer ?? {}).slice(0, 200)}`).toBe('open_link');
     expect(typeof link, 'aun_manage_youtube_import returned a relay URL').toBe('string');
-    expect(link as string, 'the agent gets the relay link, never Google\'s').toMatch(new RegExp(`^${origin.replace(/\./g, '\\.')}/connect\\?e=[A-Za-z0-9_-]{32}$`));
+    const parsedLink = new URL(link as string);
+    expect(parsedLink.origin, 'the agent gets the relay link, never Google\'s').toBe(origin);
+    expect(parsedLink.pathname, 'the relay link path').toBe('/connect');
+    expect(parsedLink.searchParams.get('e'), 'the relay link nonce').toMatch(/^[A-Za-z0-9_-]{32}$/);
     test.info().annotations.push({ type: 'connect link', description: 'minted by aun_manage_youtube_import: signed out, another account and the owner checked' });
 
     const main = (p: Page) => p.locator('main#main');
@@ -486,7 +489,7 @@ test.describe('Release: agent connects through the MCP gateway', () => {
       await out.goto(link);
       const authForm = out.locator('input[type="email"], input[name="email"], input[type="password"]').first();
       await expect(authForm.or(out.locator('main#main[data-kind="signin"]')), 'signed out: Auth\'s sign-in (or the sign-in notice)').toBeVisible({ timeout: 45_000 });
-      if (await authForm.isVisible()) expect(out.url(), 'the sign-in form is Auth\'s').toMatch(new RegExp(`^${target().auth.replace(/\./g, '\\.')}`));
+      if (await authForm.isVisible()) expect(new URL(out.url()).origin, 'the sign-in form is Auth\'s').toBe(new URL(target().auth).origin);
       expect(outErrors, 'the relay never answered 5xx').toEqual([]);
     } finally {
       await outContext.close();
