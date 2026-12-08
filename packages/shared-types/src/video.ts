@@ -155,10 +155,31 @@ export interface VideoObject extends Timestamps, SoftDelete, Moderation {
   /** Brought from YouTube by its creator (wiki AUN-YT-IMPORT): the watch page says "Originally published on YouTube" */
   importedFrom?: import('./youtube-import').ImportedFrom | import('./import-sources').SourceImportedFrom;
 
+  /** Provenance stored on a Short extracted from one of the channel's videos (wiki AUN-SHORTS-EXTRACT). */
+  extractedFrom?: VideoExtractedFrom;
+  /** Public attribution resolved on read when the source video is linked and public or unlisted. */
+  sourceVideo?: VideoSourceAttribution;
+
   // Premiere fields (future enhancement)
   isPremiered?: boolean;
   premiereDate?: string;
   premiereCountdownStarted?: boolean;
+}
+
+/** Provenance stored on a Short extracted from a channel video (AUN-SHORTS-EXTRACT SE10). */
+export interface VideoExtractedFrom {
+  videoId: string;
+  startSec: number;
+  endSec: number;
+  includeSourceLink?: boolean;
+}
+
+/** Clean attribution exposed on public video reads when the source is open to viewers. */
+export interface VideoSourceAttribution {
+  id: string;
+  title: string;
+  startSec: number;
+  endSec: number;
 }
 
 /** Why a video waits: the premiere it will be shown in. */

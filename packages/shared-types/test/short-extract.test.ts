@@ -12,6 +12,7 @@ import {
   sliceCaptionCueList,
   sliceCaptionCues,
 } from '../src/short-extract.ts';
+import { studioReframeSchema } from '../src/studio-export.ts';
 
 const base = { startSec: 60, endSec: 90, title: 'Patience' };
 
@@ -213,4 +214,23 @@ test('tier allowances: 0 or absent hides each feature, unlimited implies all thr
     assert.equal(tier.shortsSuggestAutoHoursPerMonth, 0, tier.id);
   }
   assert.deepEqual(CREATOR_TIER_BOUNDS.shortsExtractPerMonth, { min: 0, max: 10_000 });
+});
+
+test('contract: every shortFramingSchema output is accepted by studioReframeSchema', () => {
+  const inputs = [
+    { mode: 'crop' },
+    { mode: 'crop', aspect: '9:16', cropX: 0 },
+    { mode: 'crop', aspect: '9:16', cropX: 0.5 },
+    { mode: 'crop', aspect: '1:1', cropX: 0.25 },
+    { mode: 'crop', aspect: '1:1', cropX: 1 },
+    { mode: 'blur_fit' },
+    { mode: 'blur_fit', aspect: '9:16' },
+    { mode: 'blur_fit', aspect: '1:1' },
+    { mode: 'original' },
+  ] as const;
+  for (const input of inputs) {
+    const framing = shortFramingSchema.parse(input);
+    const reframe = studioReframeSchema.parse(framing);
+    assert.deepEqual(reframe, framing);
+  }
 });

@@ -154,6 +154,12 @@ export const FEATURE_ROUTES: readonly FeatureRoute[] = Object.freeze([
   r('api-videos', 'GET', '/api/events.ics', 'eventCalendar'),
   r('api-videos', 'GET', '/api/channels/:channelId/events.ics', 'eventCalendar'),
   r('api-videos', 'GET', '/api/app-config/downloads', 'appDownloads'),
+  // Studio Shorts extractor (wiki AUN-SHORTS-EXTRACT)
+  r('api-videos', 'POST', '/api/studio/projects/:videoId/shorts', 'shortsExtract'),
+  r('api-videos', 'GET', '/api/studio/projects/:videoId/shorts', 'shortsExtract'),
+  r('api-videos', 'GET', '/api/studio/projects/:videoId/shorts/:extractId', 'shortsExtract'),
+  r('api-videos', 'POST', '/api/studio/projects/:videoId/shorts/:extractId/retry', 'shortsExtract'),
+  r('api-videos', 'DELETE', '/api/studio/projects/:videoId/shorts/:extractId', 'shortsExtract'),
 ]);
 
 export const FEATURE_AREAS: readonly FeatureArea[] = Object.freeze([
@@ -191,6 +197,7 @@ export const FEATURE_AREAS: readonly FeatureArea[] = Object.freeze([
   { app: 'api-videos', prefix: '/api/downloads', key: 'offlineDownloads' },
   { app: 'api-videos', prefix: '/api/events', key: 'eventCalendar' },
   { app: 'api-videos', prefix: '/api/channels/:channelId/events.ics', key: 'eventCalendar' },
+  { app: 'api-videos', prefix: '/api/studio/projects/:videoId/shorts', key: 'shortsExtract' },
 ]);
 
 const FINISH = 'finishes work already started';
@@ -317,7 +324,6 @@ export const FEATURE_ROUTE_EXEMPTIONS: readonly FeatureRouteExemption[] = Object
 export const FEATURE_KEYS_WITHOUT_ROUTES: Readonly<Partial<Record<FeatureKey, string>>> = Object.freeze({
   liveEvents: 'E17 enforces event stream tags in the live stream handlers',
   charityDonations: 'MEMBERS adds its routes and maps them here',
-  shortsExtract: 'AUN-SHORTS-EXTRACT adds its Studio routes (/api/studio/projects/:videoId/shorts) and maps them here',
   shortsSuggest: 'AUN-SHORTS-SUGGEST adds its run routes (/api/videos/:videoId/short-suggestions) and maps them here',
   shortsSuggestAuto: 'AUN-SHORTS-SUGGEST Phase 2 adds its feed and channel setting routes and maps them here',
   supportDormantTransfer: 'no route: the monthly support.dormant job reads it',

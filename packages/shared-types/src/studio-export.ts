@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { studioTitleSchema } from './studio-edl';
+import { studioTitleSchema } from './studio-edl.ts';
 
 const recordId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);

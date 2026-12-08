@@ -253,6 +253,8 @@ export function uploadIdentity(c: { get: (key: string) => unknown }, userId: str
  */
 const MEMBER_WRITE_ROUTES: ReadonlyArray<{ methods: ReadonlyArray<string>; path: RegExp; capability: ChannelCapability }> = [
 	{ methods: ['POST'], path: /^\/api\/studio\/projects\/[^/]+\/exports\/[^/]+\/publish$/, capability: 'video.upload' },
+	{ methods: ['POST'], path: /^\/api\/studio\/projects\/[^/]+\/shorts(?:\/[^/]+\/retry)?$/, capability: 'video.upload' },
+	{ methods: ['DELETE'], path: /^\/api\/studio\/projects\/[^/]+\/shorts\/[^/]+$/, capability: 'video.edit' },
 	{ methods: ['PUT', 'POST'], path: /^\/api\/studio\/projects\/[^/]+(?:\/exports)?$/, capability: 'video.edit' },
 	{ methods: ['DELETE'], path: /^\/api\/studio\/projects\/[^/]+\/caption-timing-review$/, capability: 'video.edit' },
 	// Acting as the channel: reactions, comments, views, subscriptions, the member's own lists
