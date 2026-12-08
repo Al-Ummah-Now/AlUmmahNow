@@ -55,7 +55,7 @@ import {
 import { logger } from '../logger';
 import { cancelMinutes, captionSubject, commitMinutes, readUsage, releaseMinutes, reserveMinutes } from './minutes';
 import { overlaySwitch } from '../features/switches';
-import { resumeShortSuggestionRuns } from '../shorts/suggestions';
+import { maybeAutoSuggestShortsById, resumeShortSuggestionRuns } from '../shorts/suggestions';
 
 export const CAPTION_PROVIDER = 'workers-ai';
 export const CAPTION_MODEL = '@cf/openai/whisper-large-v3-turbo';
@@ -870,6 +870,10 @@ export async function finishJob(
 		await resumeShortSuggestionRuns(env, { id: jobId, videoId: row.video_id, language: row.language, ok: end.outcome === 'ready' }, now).catch((error) =>
 			logger.error('[CaptionJobs] Could not resume the Short suggestions waiting on this job', { jobId, error: error instanceof Error ? error.message : String(error) }),
 		);
+		// Phase 2: a video that now has subtitles may be suggested from automatically (best-effort, never fails the job)
+		if (end.outcome === 'ready') {
+			await maybeAutoSuggestShortsById(env as never, row.video_id, now).catch(() => undefined);
+		}
 	}
 	return (await readJob(env, jobId))!;
 }

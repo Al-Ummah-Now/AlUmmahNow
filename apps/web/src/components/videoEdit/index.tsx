@@ -693,14 +693,16 @@ export default function VideoEdit({
           }}
         />}
 
-        {/* Subtitles/Captions Section */}
-        <SubtitleUploadSection
-          videoId={video.id}
-          channelId={channelId}
-          videoUrl={video.videoUrl}
-          posterUrl={video.thumbnailUrl}
-          spokenLanguage={formData.language === 'both' ? undefined : formData.language}
-        />
+        {/* Subtitles/Captions Section (Studio's Suggest Shorts panel links here: #video-edit-subtitles) */}
+        <div id="video-edit-subtitles" className="scroll-mt-32">
+          <SubtitleUploadSection
+            videoId={video.id}
+            channelId={channelId}
+            videoUrl={video.videoUrl}
+            posterUrl={video.thumbnailUrl}
+            spokenLanguage={formData.language === 'both' ? undefined : formData.language}
+          />
+        </div>
 
         {/* Audio tracks: dubs, commentary, audio description (AUN-MULTI-AUDIO) */}
         <AudioTracksPanel videoId={video.id} channelId={video.channelId || channelId} spokenLanguage={formData.language === 'both' ? undefined : formData.language} />

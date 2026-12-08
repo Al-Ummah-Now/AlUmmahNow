@@ -869,6 +869,11 @@ export async function applyJobEvent(
 		// Same downstream path as Bunny's: uploader notification, subscriber fan-out (lib/notification-events.ts)
 		const { announceAndRecordProcessingResult } = await import('../notification-events');
 		await announceAndRecordProcessingResult(env as never, { ...(saved as object), id: ev.videoId } as never, transition);
+		// Suggested Shorts Phase 2: a ready video that already has subtitles may be analysed now (best-effort)
+		if (transition === 'ready') {
+			const { maybeAutoSuggestShorts } = await import('../shorts/suggestions');
+			await maybeAutoSuggestShorts(env as never, { ...(saved as object), id: ev.videoId } as never).catch(() => undefined);
+		}
 	}
 	// Live admin view (admin:media, docs/admin/LIVE_OPS.md): this job, then the transcoder figures
 	pushMediaLive(env, ctx, saved);

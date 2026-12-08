@@ -5,7 +5,7 @@ import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 import { BrandKitGet, BrandKitPut, StudioAssetCreate, StudioAssetDelete, StudioAssetGet, StudioAssetsList } from '../endpoints/studio/brandKit';
 
-import { ShortSuggestionDismiss, ShortSuggestionExtracted, ShortSuggestionsBulkDismiss, ShortSuggestionsCreate, ShortSuggestionsGet, ShortSuggestionsList } from '../endpoints/shorts/suggestions';
+import { ShortSuggestSettingsGet, ShortSuggestSettingsPut, ShortSuggestionDismiss, ShortSuggestionExtracted, ShortSuggestionsBulkDismiss, ShortSuggestionsCreate, ShortSuggestionsGet, ShortSuggestionsList } from '../endpoints/shorts/suggestions';
 import { StudioCaptionReviewDismiss, StudioExportCreate, StudioExportDownload, StudioExportGet, StudioOriginalPreview, StudioProjectGet, StudioProjectPut, StudioPublicationGet, StudioPublicationCreate, StudioSourceGet } from '../endpoints/studio/projects';
 import { StudioShortCreate, StudioShortDelete, StudioShortGet, StudioShortRetry, StudioShortsList } from '../endpoints/studio/shorts';
 
@@ -46,5 +46,8 @@ studioRouter.get('/short-suggestions', ShortSuggestionsList);
 studioRouter.post('/short-suggestions/bulk-dismiss', ShortSuggestionsBulkDismiss);
 studioRouter.post('/short-suggestions/:id/dismiss', ShortSuggestionDismiss);
 studioRouter.post('/short-suggestions/:id/extracted', ShortSuggestionExtracted);
+// Phase 2: the channel's automatic setting (switch shortsSuggestAuto; channel.edit)
+studioRouter.get('/short-suggest-settings', ShortSuggestSettingsGet);
+studioRouter.put('/short-suggest-settings', ShortSuggestSettingsPut);
 
 export default studioRouter;

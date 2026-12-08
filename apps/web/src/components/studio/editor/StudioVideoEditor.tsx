@@ -11,6 +11,7 @@ import SaveToPlaylist from '@/components/SaveToPlaylist';
 import VideoEdit from '@/components/videoEdit/index';
 import { StudioProcessingNotice } from './StudioProcessingNotice';
 import { ShareKit } from '@/components/studio/social/ShareKit';
+import { ShortSuggestionsDrawer } from '@/components/studio/shorts/ShortSuggestionsDrawer';
 import { useLanguage } from '@/hooks/useLanguage';
 import { isShortOrFlag, SHORT_EXTRACT_MIN_SECONDS, type CaptionTitleStatus } from '@al-ummah/shared-types';
 import type { VideoObject } from '@/interfaces';
@@ -24,11 +25,20 @@ interface Props {
   canReprocess?: boolean;
   /** Make a Short (wiki AUN-SHORTS-EXTRACT): the switch is on and the role may edit and upload */
   canExtractShort?: boolean;
+  /**
+   * Suggest Shorts (wiki AUN-SHORTS-SUGGEST): the switch is on, the role may edit videos and this
+   * video can be suggested from (ready, not live, longer than a Short). Off: nothing is rendered.
+   */
+  canSuggestShorts?: boolean;
+  /** The role may transcribe here (captionsTranscribe): the panel's no-subtitles notice says so */
+  canTranscribe?: boolean;
+  /** Open the Suggest Shorts panel on arrival (`?suggestShorts=1` from Content → Short suggestions) */
+  openSuggestShorts?: boolean;
   titleStatus: CaptionTitleStatus | undefined;
 }
 
 /** The video editor inside Studio (spec §4.5). */
-export function StudioVideoEditor({ locale, channelId, userId, video, canViewAnalytics, canReprocess = false, canExtractShort = false, titleStatus }: Props) {
+export function StudioVideoEditor({ locale, channelId, userId, video, canViewAnalytics, canReprocess = false, canExtractShort = false, canSuggestShorts = false, canTranscribe = false, openSuggestShorts = false, titleStatus }: Props) {
   const { t } = useLanguage();
   const text = t.studio.editor;
   const router = useRouter();
@@ -96,6 +106,16 @@ export function StudioVideoEditor({ locale, channelId, userId, video, canViewAna
           >
             {t.studio.shorts.open}
           </Link>
+        )}
+        {canSuggestShorts && (
+          <ShortSuggestionsDrawer
+            locale={locale}
+            channelId={channelId}
+            videoId={video.id}
+            canExtractShort={canExtractShort}
+            canTranscribe={canTranscribe}
+            defaultOpen={openSuggestShorts}
+          />
         )}
         {canViewAnalytics && (
           <Link href={`${listBase}/${encodeURIComponent(video.id)}/analytics`} className="mb-4 inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground">

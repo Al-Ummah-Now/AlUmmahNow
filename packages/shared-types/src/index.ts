@@ -195,6 +195,7 @@ export * from './channel-design';
 export * from './email-templates';
 export * from './i18n-youtube-import';
 export * from './i18n-shorts-extract';
+export * from './i18n-shorts-suggest';
 export * from './i18n-channel-design';
 export * from './feature-registry';
 export * from './api-error';
