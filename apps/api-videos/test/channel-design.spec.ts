@@ -14,6 +14,12 @@ import {
 import { MemoryBucket, MemoryQueue, JobsQueue, buildApp, drainJobs } from './helpers';
 import { designPanel, resetDesign } from '../src/lib/channel-design/admin';
 import { SqliteD1 } from './search-sqlite-d1';
+import { Hono } from 'hono';
+import { fromHono } from 'chanfana';
+import { ChannelByHandleFetch } from '../src/endpoints/channel/channelHandle';
+import { ChannelFetch } from '../src/endpoints/channel/channelFetch';
+import { handleKey } from '../src/lib/channelHandles';
+import { channelIdMiddleware } from '../src/middleware/auth';
 
 const register = (r: any) => {
 	r.get('/api/channels/:id/design', ChannelDesignFetch);
@@ -24,6 +30,20 @@ const register = (r: any) => {
 	r.get('/api/channels/:id/design/jobs/:jobId', ChannelDesignJobFetch);
 };
 const as = (userId: string | null) => buildApp(register, userId ? { userId } : null);
+
+/** Mirrors index.ts: the auth context, then channelIdMiddleware on /api/* (Studio sends the `channelId` header). */
+function asMember(userId: string) {
+	const app = new Hono();
+	app.use('*', async (c, next) => {
+		c.set('auth' as never, { userId, email: `${userId}@test.local`, payload: {} } as never);
+		c.set('userId' as never, userId as never);
+		await next();
+	});
+	app.use('/api/*', channelIdMiddleware);
+	register(fromHono(app));
+	return app;
+}
+const withChannel = (init: RequestInit) => ({ ...init, headers: { ...(init.headers as Record<string, string>), channelId: 'ch1' } });
 
 async function setup(ownerTier = 'unlimited') {
 	const db = new SqliteD1() as unknown as D1Database;
@@ -39,6 +59,7 @@ async function setup(ownerTier = 'unlimited') {
 			},
 		}),
 		channel_sections: new MemoryBucket({ 'ch1/sec-videos': { id: 'sec-videos', channelId: 'ch1', type: 'videos' } }),
+		channel_tabs: new MemoryBucket({ [handleKey('noor')]: { handle: 'noor', channelId: 'ch1', userId: 'owner', dateClaimed: '2026-01-01T00:00:00.000Z' } }),
 	};
 	return env;
 }
@@ -209,5 +230,58 @@ describe('channel design API', () => {
 		await env.channel_sections.put(channelDesignKeys.draft('ch2'), '{}');
 		await removeChannelPostsAndSections({ community_posts: new MemoryBucket() as never, channel_sections: env.channel_sections as never }, 'ch1');
 		assert.deepEqual([...env.channel_sections.store.keys()], [channelDesignKeys.draft('ch2')]);
+	});
+
+	it('the @handle read carries the design summary while the owner is entitled, like the read by id', async () => {
+		const env = await setup();
+		const owner = as('owner');
+		const etag = ((await (await owner.request('/api/channels/ch1/design/draft', json({ draft: { themeRef: 'nahas@1.0.0', modes: 'dark', accent: '#2e7d32' }, etag: null }), env)).json()) as any).result.etag;
+		await owner.request('/api/channels/ch1/design/publish', post({ etag, idempotencyKey: 'publish-handle-1' }), env);
+		await drainJobs(env as never);
+
+		const reads = buildApp((r: any) => {
+			r.get('/api/channels/by-handle/:handle', ChannelByHandleFetch);
+			r.get('/api/channels/:id', ChannelFetch);
+		}, { userId: 'viewer' });
+		const byHandle = await reads.request('/api/channels/by-handle/noor', {}, env);
+		assert.equal(byHandle.status, 200);
+		const summary = ((await byHandle.json()) as any).design;
+		assert.equal(summary?.version, 1);
+		assert.equal(summary.themeId, 'nahas');
+		assert.equal(summary.modes, 'dark', 'dark only reaches the @handle page');
+		assert.equal(summary.accent, '#2e7d32');
+		const byId = (await (await reads.request('/api/channels/ch1', {}, env)).json()) as any;
+		assert.deepEqual(summary, byId.design, 'both reads give the same summary');
+
+		// The owner's tier drops channel design: the page renders the platform default
+		await saveTier(env.SEARCH_DB, 'small', { name: 'Small', perHour: 5, perDay: 10, maxConcurrent: 2, maxChannels: 1 }, 'admin-1', { create: true });
+		await assignTier(env.SEARCH_DB, 'owner', 'small', 'admin-1');
+		const dropped = (await (await reads.request('/api/channels/by-handle/noor', {}, env)).json()) as any;
+		assert.equal(dropped.id, 'ch1');
+		assert.equal(dropped.design, undefined);
+	});
+
+	it('a channel admin acting as the channel (channelId header) saves, publishes and restores; an editor is refused', async () => {
+		const env = await setup();
+		const admin = asMember('admin-member');
+		const saved = await admin.request('/api/channels/ch1/design/draft', withChannel(json({ draft: { accent: '#1565c0' }, etag: null })), env);
+		assert.equal(saved.status, 200, await saved.clone().text());
+		const { etag } = ((await saved.json()) as any).result;
+		const published = await admin.request('/api/channels/ch1/design/publish', withChannel(post({ etag, idempotencyKey: 'admin-publish-1' })), env);
+		assert.equal(published.status, 202, await published.clone().text());
+		await drainJobs(env as never);
+		assert.equal((env.channels.read('ch1') as any).design.version, 1);
+		const restored = await admin.request('/api/channels/ch1/design/restore', withChannel(post({ version: 1, idempotencyKey: 'admin-restore-1' })), env);
+		assert.equal(restored.status, 202, await restored.clone().text());
+
+		const editor = asMember('editor-member');
+		for (const [path, init] of [
+			['/api/channels/ch1/design/draft', json({ draft: { accent: '#000000' }, etag: null })],
+			['/api/channels/ch1/design/publish', post({ etag, idempotencyKey: 'editor-publish-1' })],
+			['/api/channels/ch1/design/restore', post({ version: 1, idempotencyKey: 'editor-restore-1' })],
+		] as const) {
+			const res = await editor.request(path, withChannel(init), env);
+			assert.equal(res.status, 403, `${path}: ${await res.clone().text()}`);
+		}
 	});
 });

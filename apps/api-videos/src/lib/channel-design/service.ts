@@ -11,10 +11,10 @@ import {
 	BUILT_IN_PACKAGES, BUILT_IN_THEMES, DEFAULT_THEME, deriveChannelAccent, type ThemePackage,
 } from '@al-ummah/theme-packages';
 import {
-	CHANNEL_DESIGN_HISTORY_KEEP, DEFAULT_CHANNEL_DESIGN, THEME_REF, can, channelDesignKeys, channelRoleOf, normalizeChannelDesign,
+	CHANNEL_DESIGN_HISTORY_KEEP, DEFAULT_CHANNEL_DESIGN, THEME_REF, can, channelDesignKeys, channelDesignSummary, channelRoleOf, normalizeChannelDesign,
 	tierAllowsChannelDesign, type AdminJob, type Channel, type ChannelDesignInput, type ChannelDesignJobView, type ChannelDesignStudioView,
 	type ChannelDesignThemeOption, type ChannelDesignUpgrade, type PublishedChannelDesign,
-	type ChannelDesignAdminView, type ChannelDesignReset,
+	type ChannelDesignAdminView, type ChannelDesignReset, type ChannelDesignSummary,
 } from '@al-ummah/shared-types';
 import { createJob, getJob, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { channelOwnerTier } from '../creatorTiers';
@@ -58,6 +58,19 @@ export async function readChannel(env: Pick<DesignEnv, 'channels'>, channelId: s
 export async function channelEntitled(env: Pick<DesignEnv, 'SEARCH_DB'>, channel: Pick<Channel, 'userId'>): Promise<boolean> {
 	if (!env.SEARCH_DB) return false;
 	return tierAllowsChannelDesign(await channelOwnerTier(env.SEARCH_DB, channel.userId));
+}
+
+/**
+ * Puts the design's short form on a public channel view (wiki AUN-CHANNEL-DESIGN §12) while the owner's
+ * tier includes it: the apps' first paint, and the web channel pages' cue to read the full design.
+ * Every public channel read (by id and by @handle) goes through here, so neither drops it.
+ */
+export async function attachDesignSummary<V extends object>(env: Pick<DesignEnv, 'SEARCH_DB'>, channel: Pick<Channel, 'userId'>, view: V | undefined): Promise<V | undefined> {
+	const stored = (channel as { design?: PublishedChannelDesign | null }).design;
+	if (view && stored && (await channelEntitled(env, channel).catch(() => false))) {
+		(view as { design?: ChannelDesignSummary | null }).design = channelDesignSummary(stored);
+	}
+	return view;
 }
 
 /** Who may edit the design: the owner and channel roles with 'channel.design' (channel roles live in videos). */
