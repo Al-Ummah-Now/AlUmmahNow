@@ -5,6 +5,7 @@ import { audit } from '../src/lib/authModeration';
 import { auditViaLabel } from '@al-ummah/shared-types';
 import { adminRequestOrigin, auditOriginJson } from '../src/lib/request-origin';
 import { readAuditFeed } from '../src/lib/audit/feed';
+import { readAudit, writeAudit } from '../src/lib/content/audit';
 import { sqliteD1 } from './d1-sqlite';
 
 describe('audit rows record where the admin acted from', () => {
@@ -55,5 +56,13 @@ describe('audit rows record where the admin acted from', () => {
     assert.equal(auditViaLabel(by('token_action').via, 'en'), 'via Cursor App');
     assert.equal(auditViaLabel(by('token_action').via, 'ar'), 'عبر Cursor App');
     for (const action of ['person_action', 'legacy_action', 'legacy_null']) assert.equal('via' in by(action), false, action);
+
+    // Per-item history (readAudit -> AuditCard / AuditEntryList) also surfaces via (#2411)
+    await runWithErrorTrail({ origin: studio }, () => writeAudit(db as never, { kind: 'video', id: 'vid_1', action: 'video.suspend', actorId: 'usr_admin1' }));
+    await runWithErrorTrail({ origin: { ...base, surface: 'admin' as const } }, () => writeAudit(db as never, { kind: 'video', id: 'vid_1', action: 'video.restore', actorId: 'usr_admin1' }));
+    const history = await readAudit(db as never, { kind: 'video', id: 'vid_1', limit: 10 });
+    assert.equal(auditViaLabel(history.find((e) => e.action === 'video.suspend')!.via, 'en'), 'via Claude in Studio');
+    assert.equal(auditViaLabel(history.find((e) => e.action === 'video.suspend')!.via, 'ar'), 'عبر Claude في الاستوديو');
+    assert.equal('via' in history.find((e) => e.action === 'video.restore')!, false);
   });
 });

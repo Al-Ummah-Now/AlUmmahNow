@@ -61,20 +61,23 @@ export default function TeamActivity({ channelId }: { channelId: string }) {
       <h2 id="team-activity-title" className="mb-4 text-lg font-semibold text-[var(--fanous-color-text-primary)]">{tr.tabActivity}</h2>
       {entries && entries.length > 0 && (
         <ol className="divide-y divide-[var(--fanous-color-divider)]" data-testid="team-activity-list">
-          {entries.map((entry) => (
-            <li key={entry.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3" data-testid="team-activity-entry" data-action={entry.action}>
-              <span className="min-w-0 text-sm text-[var(--fanous-color-text-primary)]" dir="auto">
-                {activityLine(entry, t)}
-                {/* How an agent made the change (#2411): "via Claude in Studio", "via <app>"; nothing for a person's own action */}
-                {auditViaLabel(entry.via, lang === 'ar' ? 'ar' : 'en') && (
-                  <span className="ms-2 text-xs text-[var(--fanous-color-text-muted)]" data-testid="team-activity-via">
-                    <bdi>{auditViaLabel(entry.via, lang === 'ar' ? 'ar' : 'en')}</bdi>
-                  </span>
-                )}
-              </span>
-              <time dateTime={entry.createdAt} className="shrink-0 text-xs text-[var(--fanous-color-text-muted)]">{relativeTime(entry.createdAt, t, lang)}</time>
-            </li>
-          ))}
+          {entries.map((entry) => {
+            const viaLabel = auditViaLabel(entry.via, lang === 'ar' ? 'ar' : 'en');
+            return (
+              <li key={entry.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3" data-testid="team-activity-entry" data-action={entry.action}>
+                <span className="min-w-0 text-sm text-[var(--fanous-color-text-primary)]" dir="auto">
+                  {activityLine(entry, t)}
+                  {/* How an agent made the change (#2411): "via Claude in Studio", "via <app>"; nothing for a person's own action */}
+                  {viaLabel && (
+                    <span className="ms-2 text-xs text-[var(--fanous-color-text-muted)]" data-testid="team-activity-via">
+                      <bdi>{viaLabel}</bdi>
+                    </span>
+                  )}
+                </span>
+                <time dateTime={entry.createdAt} className="shrink-0 text-xs text-[var(--fanous-color-text-muted)]">{relativeTime(entry.createdAt, t, lang)}</time>
+              </li>
+            );
+          })}
         </ol>
       )}
       {entries && entries.length === 0 && !loading && <p className="text-sm text-[var(--fanous-color-text-secondary)]">{tr.noActivity}</p>}
