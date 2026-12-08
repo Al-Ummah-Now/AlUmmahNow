@@ -299,6 +299,8 @@ async function authorizeAndRedeem(page: Page, user: WebUser, redirect: string, r
 }
 
 test.describe('Release: agent connects through the MCP gateway', () => {
+  test.describe.configure({ mode: 'serial' });
+
   test.beforeAll(() => {
     test.skip(!(releaseEnv() in MCP), 'QA and stage only: the gateway is deployed there and Auth has agent access on');
   });
@@ -416,9 +418,11 @@ test.describe('Release: agent connects through the MCP gateway', () => {
   test('connect link: signed out signs in, another account is refused (403), its own account continues', async ({ page, browser, ownData }) => {
     test.setTimeout(8 * 60_000);
     const origin = new URL(MCP[releaseEnv()]).origin;
-    const skipLink = (why: string) => {
+    const skipLink = (why: string): never => {
       test.info().annotations.push({ type: 'connect link', description: `not minted: ${why}` });
       console.log(`[agent-mcp] ${releaseEnv()}: connect link not minted (${why}); the relay pages are checked by the test above`);
+      test.skip(true, why);
+      throw new Error(`unreachable: skipped (${why})`);
     };
 
     const token = await adminToken(await workerAdminPage());
@@ -435,25 +439,33 @@ test.describe('Release: agent connects through the MCP gateway', () => {
     if (!(tokens.scope ?? '').split(' ').includes('import:write')) return skipLink(`the token was not given import:write (${tokens.scope ?? 'no scope'})`);
 
     // The tool mints the relay link (Google's own link stays behind it). The videos API may still read a
-    // just-turned-on switch as off for a few seconds
+    // just-turned-on agentAccess switch as off for a few seconds; only poll for that gate, never for a
+    // permanent youtubeImport feature_off.
     let minted = await callTool(tokens.access_token, 'aun_manage_youtube_import', { action: 'connect', channel_id: channelId });
     await expect
       .poll(
         async () => {
-          if (minted.body.result?.structuredContent?.error?.code !== 'feature_off') return 'answered';
+          const err = minted.body.result?.structuredContent?.error;
+          if (err?.code !== 'feature_off' || err.feature !== 'agentAccess') return 'answered';
           minted = await callTool(tokens.access_token, 'aun_manage_youtube_import', { action: 'connect', channel_id: channelId });
-          return minted.body.result?.structuredContent?.error?.code ?? 'answered';
+          const nextErr = minted.body.result?.structuredContent?.error;
+          return nextErr?.code === 'feature_off' && nextErr.feature === 'agentAccess' ? 'agentAccess_off' : 'answered';
         },
         { message: 'the videos API sees agentAccess on', timeout: 90_000, intervals: [5_000] },
       )
       .toBe('answered');
     const answer = minted.body.result?.structuredContent;
+    const errCode = answer?.error?.code;
     const link = answer?.url;
-    if (minted.status !== 200 || minted.body.result?.isError || answer?.status !== 'open_link' || typeof link !== 'string') {
-      // YouTube import off or not configured here (no Google client): no link to open
-      return skipLink(`aun_manage_youtube_import connect: ${JSON.stringify(answer?.error ?? minted.body.error ?? answer ?? {}).slice(0, 200)}`);
+    if (errCode === 'feature_off' || errCode === 'connect_unavailable' || errCode === 'insufficient_scope') {
+      // YouTube import off or not configured here (no Google client), or scope unavailable: no link to open
+      return skipLink(`aun_manage_youtube_import connect: ${JSON.stringify(answer?.error ?? {}).slice(0, 200)}`);
     }
-    expect(link, 'the agent gets the relay link, never Google\'s').toMatch(new RegExp(`^${origin.replace(/\./g, '\\.')}/connect\\?e=[A-Za-z0-9_-]{32}$`));
+    expect(minted.status, `aun_manage_youtube_import connect HTTP status: ${JSON.stringify(minted.body).slice(0, 200)}`).toBe(200);
+    expect(minted.body.result?.isError, `aun_manage_youtube_import connect error: ${JSON.stringify(answer?.error ?? minted.body.error ?? {}).slice(0, 200)}`).not.toBe(true);
+    expect(answer?.status, `aun_manage_youtube_import connect status: ${JSON.stringify(answer ?? {}).slice(0, 200)}`).toBe('open_link');
+    expect(typeof link, 'aun_manage_youtube_import returned a relay URL').toBe('string');
+    expect(link as string, 'the agent gets the relay link, never Google\'s').toMatch(new RegExp(`^${origin.replace(/\./g, '\\.')}/connect\\?e=[A-Za-z0-9_-]{32}$`));
     test.info().annotations.push({ type: 'connect link', description: 'minted by aun_manage_youtube_import: signed out, another account and the owner checked' });
 
     const main = (p: Page) => p.locator('main#main');
