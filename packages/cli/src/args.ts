@@ -11,6 +11,7 @@ export const SWITCHES = new Set([
 	'verbose',
 	'help',
 	'mcp',
+	'device',
 	'draft',
 	'short',
 	'resume',

@@ -22,17 +22,22 @@ node packages/cli/dist/aun.mjs help
 
 ```bash
 aun auth login                       # browser sign-in, tokens for the videos API
+aun auth login --device              # device code sign-in for headless machines (SSH, CI)
 aun auth login --mcp                 # a separate sign-in for agents (aun mcp)
+aun auth login --device --mcp        # device code sign-in for agents
 aun auth login --env qa --profile qa # another environment under its own profile
 aun auth whoami
 aun auth logout [--mcp]
 ```
 
 Sign-in is OAuth 2.1 with PKCE (S256) in your browser; the answer comes back to
-`http://127.0.0.1:<free port>/callback` (RFC 8252). Each sign-in names one resource (RFC 8707):
-the videos API, or with `--mcp` the agent connector. You see the consent screen and can narrow
-what `aun` may do. By default it asks for `videos:read videos:write channels:read`; `--scope`
-asks for others.
+`http://127.0.0.1:<free port>/callback` (RFC 8252). On a machine with no browser, `--device` uses
+the OAuth 2.0 device authorization grant (RFC 8628): `aun` discovers the issuer's
+`device_authorization_endpoint`, prints the code and verification link to `stderr` (keeping
+`stdout` clean for `--json`), and polls `/token` until approved. Each sign-in names one resource
+(RFC 8707): the videos API, or with `--mcp` the agent connector. You see the consent screen and can
+narrow what `aun` may do. By default it asks for `videos:read videos:write channels:read`;
+`--scope` asks for others.
 
 Tokens are never printed. They are kept per profile in the OS credential store, one entry each for
 the API and for agents (`aun:<profile>:api`, `aun:<profile>:mcp`, service `alummahnow-aun`):

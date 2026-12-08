@@ -1,9 +1,13 @@
 /**
- * `aun auth login`: OAuth 2.1 authorization code + PKCE (S256) in the system browser, with the code
- * returned to a loopback listener on 127.0.0.1 and any free port (RFC 8252 §7.3; the client
- * `aun-cli` is registered with http://127.0.0.1/callback). The authorization names one resource
- * (RFC 8707): the videos API, or with --mcp the agent connector. The person sees Al Ummah Now's
- * consent screen and can narrow the scopes there.
+ * `aun auth login`:
+ * - Browser sign-in (default): OAuth 2.1 authorization code + PKCE (S256) in the system browser,
+ *   returning to a loopback listener on 127.0.0.1 and any free port (RFC 8252 §7.3; `aun-cli` is
+ *   registered with http://127.0.0.1/callback).
+ * - Device sign-in (`--device`): RFC 8628 device authorization for headless machines (SSH, CI),
+ *   printing the code and verification link to stderr and polling /token until approved.
+ *
+ * Both flows name one resource (RFC 8707): the videos API, or with --mcp the agent connector.
+ * The person sees Al Ummah Now's consent screen and can narrow the scopes there.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -11,15 +15,18 @@ import { randomBytes } from 'node:crypto';
 import { t, type Lang } from '../copy';
 import { CLI_CLIENT_ID, ENVS, resourceOf, type EnvName, type ResourceKind } from '../envs';
 import type { Io } from '../io';
-import { pkcePair, postToken, sessionFrom, type StoredSession } from './session';
+import { pkcePair, postToken, sessionFrom, type StoredSession, type TokenResponse } from './session';
 
 /** What `aun` asks for unless --scope says otherwise: enough to list channels and upload. */
 export const DEFAULT_SCOPES = 'videos:read videos:write channels:read';
 export const LOGIN_TIMEOUT_MS = 5 * 60_000;
+export const DEVICE_CODE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
+const DEFAULT_DEVICE_INTERVAL_SEC = 5;
+const SLOW_DOWN_INCREMENT_SEC = 5;
 
 export class LoginError extends Error {
 	constructor(
-		readonly kind: 'timeout' | 'refused' | 'state' | 'token',
+		readonly kind: 'timeout' | 'refused' | 'state' | 'token' | 'unsupported' | 'expired' | 'denied' | 'cancelled' | 'network',
 		readonly detail = '',
 	) {
 		super(`sign-in ${kind}${detail ? `: ${detail}` : ''}`);
@@ -145,5 +152,222 @@ export async function browserLogin(io: Io, options: LoginOptions): Promise<Store
 		return sessionFrom(options.env, options.kind, tokens, io.now());
 	} finally {
 		server.close();
+	}
+}
+
+export interface DiscoveredDeviceEndpoints {
+	deviceAuthorizationEndpoint: string;
+	tokenEndpoint: string;
+}
+
+export interface DeviceLoginOptions extends LoginOptions {
+	signal?: AbortSignal;
+	sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+	/** Overrides ENVS[env].issuer (used by tests talking to a local mock server). */
+	issuer?: string;
+}
+
+interface DeviceAuthorizationResponse {
+	device_code: string;
+	user_code: string;
+	verification_uri: string;
+	verification_uri_complete?: string;
+	expires_in: number;
+	interval?: number;
+}
+
+function isAbortError(error: unknown): boolean {
+	return error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
+}
+
+function validEndpointUrl(raw: unknown, issuer: string): string | null {
+	if (typeof raw !== 'string' || !raw.trim()) return null;
+	try {
+		const url = new URL(raw);
+		const iss = new URL(issuer);
+		if (url.protocol === 'https:') return url.toString();
+		if (url.protocol === 'http:' && iss.protocol === 'http:') return url.toString();
+		return null;
+	} catch {
+		return null;
+	}
+}
+
+export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+	if (signal?.aborted) return Promise.reject(new LoginError('cancelled'));
+	return new Promise<void>((resolve, reject) => {
+		const onAbort = () => {
+			clearTimeout(timer);
+			reject(new LoginError('cancelled'));
+		};
+		const timer = setTimeout(() => {
+			signal?.removeEventListener('abort', onAbort);
+			resolve();
+		}, ms);
+		signal?.addEventListener('abort', onAbort, { once: true });
+	});
+}
+
+/**
+ * Discovers the RFC 8628 device authorization and token endpoints from the issuer's OAuth 2.0
+ * authorization server metadata (RFC 8414), falling back to OIDC discovery on 404.
+ */
+export async function discoverDeviceEndpoints(
+	io: Pick<Io, 'fetch'>,
+	issuer: string,
+	signal?: AbortSignal,
+): Promise<DiscoveredDeviceEndpoints> {
+	const fetchMetadata = async (path: string): Promise<Response> => {
+		if (signal?.aborted) throw new LoginError('cancelled');
+		try {
+			return await io.fetch(new URL(path, issuer), {
+				method: 'GET',
+				headers: { Accept: 'application/json' },
+				signal,
+			});
+		} catch (error) {
+			if (signal?.aborted || isAbortError(error)) throw new LoginError('cancelled');
+			throw new LoginError('network');
+		}
+	};
+
+	let res = await fetchMetadata('/.well-known/oauth-authorization-server');
+	if (res.status === 404) res = await fetchMetadata('/.well-known/openid-configuration');
+	if (res.status === 404) throw new LoginError('unsupported');
+	if (!res.ok) throw new LoginError('token', `discovery HTTP ${res.status}`);
+
+	const meta = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+	if (!meta || typeof meta !== 'object') throw new LoginError('unsupported');
+
+	const deviceAuthorizationEndpoint = validEndpointUrl(meta.device_authorization_endpoint, issuer);
+	if (!deviceAuthorizationEndpoint) throw new LoginError('unsupported');
+
+	const tokenEndpoint = validEndpointUrl(meta.token_endpoint, issuer) ?? new URL('/token', issuer).toString();
+	return { deviceAuthorizationEndpoint, tokenEndpoint };
+}
+
+/**
+ * RFC 8628 device authorization flow carrying the RFC 8707 `resource` on both
+ * `/device_authorization` and `/token`. Instructions go strictly to stderr so stdout stays clean
+ * for `--json` callers.
+ */
+export async function deviceLogin(io: Io, options: DeviceLoginOptions): Promise<StoredSession> {
+	if (options.signal?.aborted) throw new LoginError('cancelled');
+
+	const issuer = options.issuer ?? ENVS[options.env].issuer;
+	const resource = resourceOf(ENVS[options.env], options.kind);
+	const scope = options.scope?.trim() || DEFAULT_SCOPES;
+	const endpoints = await discoverDeviceEndpoints(io, issuer, options.signal);
+
+	let authRes: Response;
+	try {
+		authRes = await io.fetch(endpoints.deviceAuthorizationEndpoint, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+			body: new URLSearchParams({
+				client_id: CLI_CLIENT_ID,
+				resource,
+				scope,
+			}).toString(),
+			signal: options.signal,
+		});
+	} catch (error) {
+		if (options.signal?.aborted || isAbortError(error)) throw new LoginError('cancelled');
+		throw new LoginError('network');
+	}
+
+	const authBody = (await authRes.json().catch(() => null)) as
+		| (Partial<DeviceAuthorizationResponse> & { error?: string; error_description?: string })
+		| null;
+	if (!authRes.ok) {
+		throw new LoginError('refused', authBody?.error_description || authBody?.error || `HTTP ${authRes.status}`);
+	}
+	if (
+		!authBody ||
+		typeof authBody.device_code !== 'string' ||
+		!authBody.device_code ||
+		typeof authBody.user_code !== 'string' ||
+		!authBody.user_code ||
+		typeof authBody.verification_uri !== 'string' ||
+		!authBody.verification_uri ||
+		typeof authBody.expires_in !== 'number' ||
+		!Number.isFinite(authBody.expires_in) ||
+		authBody.expires_in <= 0
+	) {
+		throw new LoginError('token', 'invalid_device_authorization_response');
+	}
+
+	const complete =
+		typeof authBody.verification_uri_complete === 'string' && authBody.verification_uri_complete
+			? authBody.verification_uri_complete
+			: undefined;
+	io.err(
+		complete
+			? t(options.lang, 'device_prompt_complete', { uri: authBody.verification_uri, code: authBody.user_code, complete })
+			: t(options.lang, 'device_prompt', { uri: authBody.verification_uri, code: authBody.user_code }),
+	);
+	io.err(t(options.lang, 'waiting_sign_in'));
+
+	const now0 = io.now();
+	const expiresAt = now0 + authBody.expires_in * 1000;
+	const deadline = options.timeoutMs !== undefined ? Math.min(expiresAt, now0 + options.timeoutMs) : expiresAt;
+	let intervalSec =
+		typeof authBody.interval === 'number' && Number.isFinite(authBody.interval) && authBody.interval > 0
+			? authBody.interval
+			: DEFAULT_DEVICE_INTERVAL_SEC;
+	const sleep = options.sleep ?? io.sleep ?? abortableSleep;
+	const pollBody = new URLSearchParams({
+		grant_type: DEVICE_CODE_GRANT,
+		device_code: authBody.device_code,
+		client_id: CLI_CLIENT_ID,
+		resource,
+	}).toString();
+
+	for (;;) {
+		if (options.signal?.aborted) throw new LoginError('cancelled');
+		const remainingMs = deadline - io.now();
+		if (remainingMs <= 0) throw new LoginError('expired');
+		const waitMs = Math.min(intervalSec * 1000, remainingMs);
+		try {
+			await sleep(waitMs, options.signal);
+		} catch (error) {
+			if (error instanceof LoginError) throw error;
+			if (options.signal?.aborted || isAbortError(error)) throw new LoginError('cancelled');
+			throw error;
+		}
+		if (options.signal?.aborted) throw new LoginError('cancelled');
+		if (io.now() >= deadline) throw new LoginError('expired');
+
+		let pollRes: Response;
+		try {
+			pollRes = await io.fetch(endpoints.tokenEndpoint, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+				body: pollBody,
+				signal: options.signal,
+			});
+		} catch (error) {
+			if (options.signal?.aborted || isAbortError(error)) throw new LoginError('cancelled');
+			throw new LoginError('network');
+		}
+
+		const pollJson = (await pollRes.json().catch(() => ({}))) as Partial<TokenResponse> & {
+			error?: string;
+			error_description?: string;
+			interval?: number;
+		};
+
+		if (pollRes.ok && typeof pollJson.access_token === 'string') {
+			return sessionFrom(options.env, options.kind, pollJson as TokenResponse, io.now());
+		}
+		if (pollJson.error === 'authorization_pending') continue;
+		if (pollJson.error === 'slow_down') {
+			const returned = typeof pollJson.interval === 'number' && Number.isFinite(pollJson.interval) ? pollJson.interval : 0;
+			intervalSec = Math.max(intervalSec + SLOW_DOWN_INCREMENT_SEC, returned);
+			continue;
+		}
+		if (pollJson.error === 'expired_token') throw new LoginError('expired');
+		if (pollJson.error === 'access_denied') throw new LoginError('denied', pollJson.error_description || '');
+		throw new LoginError('token', pollJson.error_description || pollJson.error || `HTTP ${pollRes.status}`);
 	}
 }
