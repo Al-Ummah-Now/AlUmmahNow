@@ -239,9 +239,10 @@ export const shortSuggestionRankSchema = z.object({
 export function jsonFromAnswer(answer: unknown): unknown {
   if (answer && typeof answer === 'object') return answer;
   if (typeof answer !== 'string') throw new Error('The answer is not JSON');
-  const match = answer.match(/\{[\s\S]*\}/);
-  if (!match) throw new Error('The answer has no JSON object');
-  return JSON.parse(match[0]);
+  const start = answer.indexOf('{');
+  const end = answer.lastIndexOf('}');
+  if (start === -1 || end <= start) throw new Error('The answer has no JSON object');
+  return JSON.parse(answer.slice(start, end + 1));
 }
 
 const ARABIC_LETTER = /[ء-ي]/;
