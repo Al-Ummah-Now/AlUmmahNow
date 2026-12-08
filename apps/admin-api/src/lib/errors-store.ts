@@ -44,6 +44,21 @@ export const ERROR_RATE_LIMITS = {
 
 export const ERROR_RETENTION_DAYS = 30;
 
+/** An ISO date or date-time version (NeedsActionInput.version), the only kind with an age. */
+const ISO_VERSION = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/**
+ * True when a versioned update is older than the error retention (#2288): the resolve watermarks
+ * that order it (error_action_versions) are pruned after ERROR_RETENTION_DAYS, so it could no
+ * longer be told apart from a newer update and is ignored instead. Unversioned and non-ISO
+ * versions have no age and are never stale.
+ */
+export function isStaleActionVersion(version: string | null | undefined, now: Date, days = ERROR_RETENTION_DAYS): boolean {
+  if (!version || !ISO_VERSION.test(version)) return false;
+  const at = Date.parse(version);
+  return Number.isFinite(at) && at < now.getTime() - days * 86400_000;
+}
+
 export interface ErrorGroupRow {
   id: string;
   fingerprint: string;
@@ -503,6 +518,8 @@ export function causeKeyFor(groupId: string, reason: string | null | undefined):
  */
 async function upsertActionItem(db: D1Database, gid: string, environment: string, e: ErrorEventInput, nowIso: string, trustedRetry: boolean): Promise<boolean> {
   const a = e.action!;
+  // Older than the retention: a newer resolve's watermark may already be pruned, so it can't reopen anything
+  if (isStaleActionVersion(a.version, new Date(nowIso))) return false;
   const before = await db
     .prepare('SELECT status, version FROM error_actions WHERE environment = ? AND item_key = ?')
     .bind(environment, a.key)
@@ -575,6 +592,8 @@ export async function resolveActionItems(db: D1Database, environment: string, ke
   for (const entry of keys.slice(0, 50)) {
     const key = typeof entry === 'string' ? entry : entry.key;
     const version = typeof entry === 'string' ? null : entry.version ?? null;
+    // Older than the retention: as stale as a report of that age (isStaleActionVersion), so ignored
+    if (isStaleActionVersion(version, now)) continue;
     const resolve = db
       .prepare(
         `UPDATE error_actions SET status = 'resolved', resolved_at = ?1, updated_at = ?1, version = COALESCE(?4, version)

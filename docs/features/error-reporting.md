@@ -68,6 +68,21 @@ not. A needs-action item that fails again reopens its group too.
 counts and user keys after 30 days; groups not seen for 90 days; E2E test
 groups after a day; source maps in R2 after 90 days.
 
+**Versioned needs-action updates** (`NeedsActionInput.version`, migration
+`0062`) order the reports and resolves of one item, which can arrive out of
+order through the retrying errors queue: an update older than the item's
+version is ignored, and a versioned resolve leaves its version as the key's
+watermark (`error_action_versions`) even when it found no open item, so a
+late, older report can't reopen it. Watermarks are pruned with the rest of
+the error data after 30 days (`ERROR_RETENTION_DAYS`). So that a report
+older than a pruned watermark is never applied again, ingest ignores a
+versioned report or resolve whose version is an ISO date or time older than
+that same window (`isStaleActionVersion`, `lib/errors-store.ts`, #2288): the
+occurrence still counts on its group, but the item is neither created,
+updated, reopened nor resolved, and no watermark is written. Unversioned
+updates, versions that are not ISO dates (any other fixed-width text) and
+future versions are applied as before.
+
 **Alerts**: production only, to `ERRORS_ALERT_TO` (else `CONTACT_INBOX`), for
 new groups and spikes (this hour ≥ 50 and ≥ 10× the previous 24 h average),
 at most one per group per 6 hours and 10 mails an hour in all. Never for
