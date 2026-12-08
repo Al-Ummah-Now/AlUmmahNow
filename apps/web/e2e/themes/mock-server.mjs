@@ -106,7 +106,10 @@ const FIXTURE_START = JSON.stringify(CHANNEL_FIXTURES);
 function resetFixtures() {
   const start = JSON.parse(FIXTURE_START);
   for (const key of Object.keys(CHANNEL_FIXTURES)) CHANNEL_FIXTURES[key] = start[key];
-  DESIGN = null;
+  // Do NOT clear DESIGN here: DESIGN only serves c2/c3 (owned exclusively by
+  // channel-design-render.spec.ts, which resets it via POST /__fixtures/design).
+  // Parallel workers in composer-shots / channel-layer call /__fixtures/reset in
+  // beforeEach and were wiping DESIGN mid-test.
 }
 
 function fixtureAnswer(path, token, method) {

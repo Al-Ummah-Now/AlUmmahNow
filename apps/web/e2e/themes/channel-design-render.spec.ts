@@ -76,7 +76,12 @@ const html = (page: Page) => page.evaluate(() => {
   return { theme: h.dataset.theme, dark: h.classList.contains('dark'), accent: h.hasAttribute('data-channel-accent'), mode: h.dataset.channelMode ?? null };
 });
 
-test.describe.configure({ mode: 'serial' });
+// Single serial suite across both languages: all tests share mock-server's global DESIGN
+// state for c2/c3, so en and ar must never run in parallel workers.
+test.describe.serial('channel design', () => {
+  test.afterAll(async ({ request }) => {
+    await request.post(`${MOCK_API}/__fixtures/design`, { data: '', headers: { connection: 'close' } });
+  });
 
 for (const lang of LANGS) {
   test.describe(`channel design in ${lang}`, () => {
@@ -85,9 +90,6 @@ for (const lang of LANGS) {
       await signIn(context, baseURL!, { channel: true });
       await mockApi(page);
       await page.route('**/api/session/cookie-size', (route) => route.fulfill({ status: 204 }));
-    });
-    test.afterAll(async ({ request }) => {
-      await request.post(`${MOCK_API}/__fixtures/reset`, { headers: { connection: 'close' } });
     });
 
     test('each theme, both modes: the viewer picks the mode', async ({ page }, info) => {
@@ -171,3 +173,4 @@ for (const lang of LANGS) {
     });
   });
 }
+});
