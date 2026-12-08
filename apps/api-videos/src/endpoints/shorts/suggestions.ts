@@ -156,7 +156,7 @@ export class ShortSuggestionDismiss extends AuthenticatedRoute {
 			const row = await readSuggestion(c.env as never, params.id);
 			if (!row) throw new ShortSuggestionHttpError(404, 'suggestion_not_found');
 			await requireChannelEditor(c, row.channel_id, userId);
-			await dismissSuggestions(c.env as never, [row.id]);
+			await dismissSuggestions(c.env as never, [row.id], row.channel_id);
 			return c.json({ success: true, data: toSuggestionView((await readSuggestion(c.env as never, row.id))!) });
 		});
 	}
@@ -180,7 +180,7 @@ export class ShortSuggestionExtracted extends AuthenticatedRoute {
 			// The Short must exist on the same channel
 			const short = await new R2Repository<VideoObject>(c.env.videos).getObject(body.shortVideoId);
 			if (!short || short.isDeleted || short.channelId !== row.channel_id) throw new ShortSuggestionHttpError(422, 'short_not_found');
-			return c.json({ success: true, data: toSuggestionView(await markSuggestionExtracted(c.env as never, row.id, body.shortVideoId)) });
+			return c.json({ success: true, data: toSuggestionView(await markSuggestionExtracted(c.env as never, row.id, body.shortVideoId, row.channel_id)) });
 		});
 	}
 }
@@ -201,8 +201,16 @@ export class ShortSuggestionsBulkDismiss extends AuthenticatedRoute {
 			const rows = await readSuggestions(c.env as never, ids);
 			if (rows.length !== ids.length) throw new ShortSuggestionHttpError(404, 'suggestion_not_found');
 			// Every channel involved must be one the caller edits
-			for (const channelId of new Set(rows.map((r) => r.channel_id))) await requireChannelEditor(c, channelId, userId);
-			return c.json({ success: true, data: { dismissed: await dismissSuggestions(c.env as never, ids) } });
+			const byChannel = new Map<string, string[]>();
+			for (const row of rows) {
+				const list = byChannel.get(row.channel_id) ?? [];
+				list.push(row.id);
+				byChannel.set(row.channel_id, list);
+			}
+			for (const channelId of byChannel.keys()) await requireChannelEditor(c, channelId, userId);
+			let dismissed = 0;
+			for (const [channelId, chIds] of byChannel) dismissed += await dismissSuggestions(c.env as never, chIds, channelId);
+			return c.json({ success: true, data: { dismissed } });
 		});
 	}
 }

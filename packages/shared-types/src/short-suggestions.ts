@@ -208,11 +208,15 @@ export function formatTimestamp(sec: number): string {
   const m = Math.floor((tenths % 36_000) / 600);
   const s = (tenths % 600) / 10;
   const ss = s.toFixed(1).padStart(4, '0');
+  // locale-format: machine
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${String(m).padStart(2, '0')}:${ss}`;
 }
 
 const time = z.preprocess((v) => parseTimestamp(v) ?? v, z.number().nonnegative());
-const text = (max: number) => z.string().trim().min(1).max(max);
+const CONTROL_AND_BIDI = /[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g;
+const cleanText = (v: unknown) =>
+  typeof v === 'string' ? v.replace(CONTROL_AND_BIDI, ' ').replace(/\s+/g, ' ').trim() : v;
+const text = (max: number) => z.preprocess(cleanText, z.string().min(1).max(max));
 
 /** One candidate as the model writes it (window pass). Times are seconds of the video. */
 export const shortSuggestionCandidateSchema = z.object({
@@ -343,8 +347,8 @@ export function snapToPause(sec: number, pauses: readonly AudioProfilePause[], m
   for (const p of pauses) {
     if (!(p.endSec > p.startSec)) continue;
     if (sec >= p.startSec && sec <= p.endSec) {
-      // Already silent: keep the point, but never closer to the speech than the lead-in or tail
-      return round3(edge === 'start' ? Math.min(sec, Math.max(p.startSec, p.endSec - PAUSE_LEAD_SECONDS)) : Math.max(sec, Math.min(p.endSec, p.startSec + PAUSE_TAIL_SECONDS)));
+      // Already silent: place the cut at the clean lead-in or tail so a long pause does not leave dead air
+      return round3(edge === 'start' ? Math.max(p.startSec, p.endSec - PAUSE_LEAD_SECONDS) : Math.min(p.endSec, p.startSec + PAUSE_TAIL_SECONDS));
     }
     const target = edge === 'start' ? Math.max(p.startSec, p.endSec - PAUSE_LEAD_SECONDS) : Math.min(p.endSec, p.startSec + PAUSE_TAIL_SECONDS);
     const distance = Math.abs(target - sec);
@@ -404,8 +408,8 @@ export function protectQuranSpans(startSec: number, endSec: number, quranSpans: 
 // Exception and condition words (Arabic and English) that tie the next sentence to a ruling.
 // Arabic is matched after removing diacritics and tatweel and writing إ/آ as ا (hamza-above أ stays:
 // «ألا» opens a sentence, it is not «إلا»). An optional و/ف prefix is allowed.
-const ARABIC_CONTINUATION = /(?:^|\s)[وف]?(?:الا|لكن\S*|بشرط\S*|غير [اأ]ن\S*|ما لم)(?=\s|$)/;
-const ENGLISH_CONTINUATION = /\b(?:unless|except|however|provided that|on condition|but only if)\b/;
+const ARABIC_CONTINUATION = /^[وف]?(?:الا|لكن\S*|بشرط\S*|غير [اأ]ن\S*|ما لم)(?=\s|$)/;
+const ENGLISH_CONTINUATION = /^(?:unless|except|however|provided that|on condition|but only if)\b/;
 const CONTINUATION_WORDS = 6;
 
 function normaliseArabic(value: string): string {
@@ -597,6 +601,10 @@ export function applyShortGuardrails(candidate: SuggestSpan, ctx: GuardrailConte
     }
   }
   const finalStart = range.startSec;
+  if (range.endSec > duration + 1e-6) {
+    if (widened.includes('ruling')) return { ok: false, reason: 'ruling_too_long' };
+    if (widened.includes('quran')) return { ok: false, reason: 'quran_too_long' };
+  }
   const finalEnd = Math.min(range.endSec, duration);
   const length = Math.round(finalEnd * 1000) - Math.round(finalStart * 1000);
   if (length < minSec * 1000) return { ok: false, reason: 'too_short' };

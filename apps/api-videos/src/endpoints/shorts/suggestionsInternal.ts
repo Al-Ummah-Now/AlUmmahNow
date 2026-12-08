@@ -23,7 +23,7 @@ export function createShortsInternalRouter() {
 	const app = new Hono<{ Bindings: ShortSuggestionsEnv }>();
 
 	app.onError((error, c) => {
-		if (error instanceof ShortSuggestionHttpError) return apiError(c, error.status as 400, error.code);
+		if (error instanceof ShortSuggestionHttpError) return apiError(c, error.status as 400, error.code, error.extra);
 		logger.error('[ShortSuggestions] Internal call failed', { path: c.req.path, error: error.message });
 		return apiError(c, 500, 'internal_error');
 	});
@@ -35,7 +35,7 @@ export function createShortsInternalRouter() {
 		const data = parsed.data as { ok: boolean; ms?: number };
 		const report = (data.ok ? { ...data, ms: data.ms ?? 0 } : data) as AudioProfileReport;
 		const run = await onAudioProfileReport(c.env, jobId, report);
-		return c.json({ success: true, result: { status: run.status } });
+		return c.json({ success: true, result: { status: run ? run.status : 'ignored' } });
 	});
 
 	return app;

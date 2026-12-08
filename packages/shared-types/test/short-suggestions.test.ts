@@ -54,7 +54,9 @@ test('snapToPause: a start lands just before speech resumes, an end just after i
   const pauses = [pause(10, 11), pause(30, 30.5), pause(60, 62)];
   assert.equal(snapToPause(12, pauses, 4, 'start'), 10.75, 'lead-in of 0.25 s before the speech');
   assert.equal(snapToPause(12, pauses, 4, 'end'), 10.4, 'tail of 0.4 s after the speech stops');
-  assert.equal(snapToPause(30.2, pauses, 4, 'start'), 30.2, 'already in a pause: unchanged');
+  assert.equal(snapToPause(30.2, pauses, 4, 'start'), 30.25, 'already in a pause: moves to clean lead-in');
+  assert.equal(snapToPause(12, [pause(10, 30)], 4, 'start'), 29.75, 'long pause start trims dead air');
+  assert.equal(snapToPause(28, [pause(10, 30)], 4, 'end'), 10.4, 'long pause end trims dead air');
   assert.equal(snapToPause(29, pauses, 4, 'start'), 30.25, 'short pause: the lead is clamped into it');
   assert.equal(snapToPause(45, pauses, 4, 'start'), null, 'no pause within reach');
   assert.equal(snapToPause(57, pauses, 4, 'end'), 60.4, 'the nearest pause wins');
@@ -100,7 +102,7 @@ test('exception and condition words are found at the start of the next sentence 
     'Unless he is travelling', 'except when it is fard', 'However, the scholars differ', 'provided that the intention is there', 'on condition that he repays it']) {
     assert.equal(opensWithContinuation(s), true, s);
   }
-  for (const s of ['ألا إن أولياء الله', 'والصلاة عماد الدين', 'The prayer is the pillar of the religion', 'He went to the masjid and prayed']) {
+  for (const s of ['ألا إن أولياء الله', 'والصلاة عماد الدين', 'لا إله إلا الله', 'The words إلا are discussed here', 'He said except the one who', 'The prayer is the pillar of the religion', 'He went to the masjid and prayed']) {
     assert.equal(opensWithContinuation(s), false, s);
   }
 });
@@ -200,6 +202,17 @@ test('applyShortGuardrails: snaps to pauses, widens around Quran and rulings, en
   assert.deepEqual(applyShortGuardrails({ startSec: 50, endSec: 20 }, ctx), { ok: false, reason: 'range_invalid' });
   const long = applyShortGuardrails({ startSec: 0.5, endSec: 199 }, ctx);
   assert.deepEqual(long, { ok: false, reason: 'too_long' });
+  // S2: ruling widening past durationSec must reject instead of silently cutting the exception
+  const clippedRuling = applyShortGuardrails(
+    { startSec: 100, endSec: 150 },
+    {
+      durationSec: 170,
+      lines: [line(100, 150, 'Ruling statement.'), line(150.5, 185, 'Unless he is ill.')],
+      pauses: [],
+      quranSpans: [],
+    },
+  );
+  assert.deepEqual(clippedRuling, { ok: false, reason: 'ruling_too_long' });
 });
 
 test('applyShortGuardrails drops a clip whose Quran widening would pass 180 s', () => {
@@ -232,6 +245,14 @@ test('parseShortCandidates takes fenced JSON, mm:ss times, and drops items that 
   assert.equal(out[0]!.startSec, 751.4);
   assert.equal(out[0]!.endSec, 842);
   assert.equal(out[0]!.score, 92);
+  // S6: control chars, newlines, and bidi overrides are stripped/collapsed from reason & hookQuote
+  const sanitized = parseShortCandidates({
+    candidates: [
+      { startSec: 10, endSec: 70, titleEn: 'Clean title', titleAr: 'عنوان نظيف', hookQuote: 'Line one\n\u202Eline two', reason: 'Good\r\n\u200Breason', score: 80 },
+    ],
+  });
+  assert.equal(sanitized[0]!.hookQuote, 'Line one line two');
+  assert.equal(sanitized[0]!.reason, 'Good reason');
   assert.throws(() => parseShortCandidates('I cannot help with that'));
   assert.throws(() => parseShortCandidates({ suggestions: [] }));
 });
