@@ -196,18 +196,16 @@ describe('how an agent made a change (#2411)', () => {
     renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'light' }, element) as never);
   (globalThis as unknown as { React: unknown }).React = React;
   const Via = AuditVia as unknown as React.FC<{ via: unknown; locale: 'en' | 'ar' }>;
-  const text = (html: string) => html.replace(/<[^>]+>/g, '');
 
   it('says "via Claude in Studio" or "via <app>" in en and ar, isolated; nothing for a person or an older row', () => {
     const studio = { clientId: 'aun-studio-desktop', agentName: 'Claude', agentReported: true };
     const en_ = render(React.createElement(Via, { via: studio, locale: 'en' }));
-    assert.equal(text(en_), 'via Claude in Studio');
     assert.match(en_, /data-testid="audit-via"/);
-    assert.match(en_, /<bdi>/);
     assert.match(en_, /data-agent-reported="true"/);
-    assert.equal(text(render(React.createElement(Via, { via: studio, locale: 'ar' }), 'ar')), 'عبر Claude في الاستوديو');
-    assert.equal(text(render(React.createElement(Via, { via: { clientId: 'c1', clientName: 'Cursor' }, locale: 'en' }))), 'via Cursor');
-    assert.equal(text(render(React.createElement(Via, { via: { clientId: 'c1', clientName: 'Cursor' }, locale: 'ar' }), 'ar')), 'عبر Cursor');
+    assert.ok(en_.includes('<bdi>via Claude in Studio</bdi>'), en_);
+    assert.ok(render(React.createElement(Via, { via: studio, locale: 'ar' }), 'ar').includes('<bdi>عبر Claude في الاستوديو</bdi>'));
+    assert.ok(render(React.createElement(Via, { via: { clientId: 'c1', clientName: 'Cursor' }, locale: 'en' })).includes('<bdi>via Cursor</bdi>'));
+    assert.ok(render(React.createElement(Via, { via: { clientId: 'c1', clientName: 'Cursor' }, locale: 'ar' }), 'ar').includes('<bdi>عبر Cursor</bdi>'));
     for (const via of [undefined, null, {}]) assert.equal(render(React.createElement(Via, { via, locale: 'en' })), '');
   });
 
@@ -220,7 +218,7 @@ describe('how an agent made a change (#2411)', () => {
     for (const [locale, tr, said] of [['en', t, 'via Claude'], ['ar', tAr, 'عبر Claude']] as const) {
       const html = render(React.createElement(List, { entries, names: null, t: tr, locale }), locale);
       assert.equal((html.match(/data-testid="audit-via"/g) ?? []).length, 1, 'only the agent\'s row');
-      assert.ok(text(html).includes(said), `${said} in ${locale}`);
+      assert.ok(html.includes(`<bdi>${said}</bdi>`), `${said} in ${locale}`);
     }
   });
 });
