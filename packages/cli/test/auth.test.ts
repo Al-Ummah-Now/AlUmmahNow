@@ -419,4 +419,74 @@ describe('deviceLogin', () => {
 		});
 		await assert.rejects(promise, (e: unknown) => e instanceof LoginError && e.kind === 'cancelled');
 	});
+
+	it('rejects cross-origin discovered endpoints and mismatched metadata issuer', async () => {
+		const ioCross = fakeIo({
+			fetch: async () =>
+				json({
+					issuer: 'https://auth.qa.alummahnow.net',
+					device_authorization_endpoint: 'https://evil.example/device_authorization',
+					token_endpoint: 'https://auth.qa.alummahnow.net/token',
+				}),
+		});
+		await assert.rejects(
+			discoverDeviceEndpoints(ioCross, 'https://auth.qa.alummahnow.net'),
+			(e: unknown) => e instanceof LoginError && e.kind === 'unsupported',
+		);
+
+		const ioBadIss = fakeIo({
+			fetch: async () =>
+				json({
+					issuer: 'https://other.example',
+					device_authorization_endpoint: 'https://auth.qa.alummahnow.net/device_authorization',
+					token_endpoint: 'https://auth.qa.alummahnow.net/token',
+				}),
+		});
+		await assert.rejects(
+			discoverDeviceEndpoints(ioBadIss, 'https://auth.qa.alummahnow.net'),
+			(e: unknown) => e instanceof LoginError && e.kind === 'unsupported',
+		);
+	});
+
+	it('keeps polling across transient network errors and 5xx responses', async () => {
+		let now = NOW;
+		let tokenPolls = 0;
+		const io = fakeIo({
+			now: () => now,
+			fetch: async (req) => {
+				const url = new URL(req.url);
+				if (url.pathname === '/.well-known/oauth-authorization-server') {
+					return json({
+						issuer: 'https://auth.qa.alummahnow.net',
+						device_authorization_endpoint: 'https://auth.qa.alummahnow.net/device_authorization',
+						token_endpoint: 'https://auth.qa.alummahnow.net/token',
+					});
+				}
+				if (url.pathname === '/device_authorization') {
+					return json({
+						device_code: 'dc-retry',
+						user_code: 'WXYZ-2345',
+						verification_uri: 'https://auth.qa.alummahnow.net/activate',
+						expires_in: 600,
+						interval: 5,
+					});
+				}
+				tokenPolls++;
+				if (tokenPolls === 1) throw new TypeError('temporary disconnect');
+				if (tokenPolls === 2) return new Response('Bad Gateway', { status: 502 });
+				return json({ access_token: 'tok-ok', refresh_token: 'ref-ok', expires_in: 3600, scope: 'videos:read' });
+			},
+		});
+
+		const session = await deviceLogin(io, {
+			env: 'qa',
+			kind: 'api',
+			lang: 'en',
+			sleep: async (ms) => {
+				now += ms;
+			},
+		});
+		assert.equal(tokenPolls, 3);
+		assert.equal(session.access_token, 'tok-ok');
+	});
 });
