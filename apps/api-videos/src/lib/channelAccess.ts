@@ -312,6 +312,8 @@ const MEMBER_WRITE_ROUTES: ReadonlyArray<{ methods: ReadonlyArray<string>; path:
 	{ methods: ['PUT'], path: /^\/api\/channels\/(?!handles|by-handle|access)[^/]+\/?$/, capability: 'channel.edit' },
 	{ methods: ['PUT'], path: /^\/api\/channels\/[^/]+\/(?:avatar|cover|tabs)\/?$/, capability: 'channel.edit' },
 	{ methods: ['POST', 'PUT', 'PATCH', 'DELETE'], path: /^\/api\/channels\/[^/]+\/sections(?:\/|$)/, capability: 'channel.edit' },
+	// Channel design (wiki AUN-CHANNEL-DESIGN): the draft, publishing and restoring a version (owner and channel admins)
+	{ methods: ['PUT', 'POST'], path: /^\/api\/channels\/[^/]+\/design\/(?:draft|publish|restore)\/?$/, capability: 'channel.design' },
 	// Community posts: write, edit, delete, undo a delete, their images and GIFs
 	{ methods: ['POST'], path: /^\/api\/community\/channels\/[^/]+\/posts\/?$/, capability: 'post.manage' },
 	{ methods: ['PUT', 'DELETE'], path: /^\/api\/community\/channels\/[^/]+\/posts\/[^/]+\/?$/, capability: 'post.manage' },

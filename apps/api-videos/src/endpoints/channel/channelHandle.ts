@@ -13,6 +13,7 @@ import { z } from "zod";
 import { Channel as BusinessChannel, ResponseError } from "../../lib/types";
 import { PublicChannelView } from "../../lib/model/view";
 import { toPublicChannels } from "../../lib/public-views";
+import { attachDesignSummary } from "../../lib/channel-design/service";
 import R2Repository from "../../lib/r2Repo";
 import { OptionalAuthRoute, PublicRoute, AppContext } from "../../base";
 import { logger } from "../../lib/logger";
@@ -108,7 +109,8 @@ export class ChannelByHandleFetch extends OptionalAuthRoute {
 			return c.json({ success: false, error: "Object not found" }, 404);
 		}
 		const [view] = await toPublicChannels(c.env.NOTIFICATIONS_DB, [channel], c.env as never);
-		return view;
+		// Channel design (wiki AUN-CHANNEL-DESIGN §12): /channels/:id redirects here, so this read carries it too
+		return attachDesignSummary(c.env as never, channel as never, view);
 	}
 }
 

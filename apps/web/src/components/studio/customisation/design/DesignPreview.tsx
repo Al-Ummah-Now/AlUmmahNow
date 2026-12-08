@@ -40,14 +40,15 @@ function useThemeLib(): ThemeLib | null {
   return lib;
 }
 
-/** The package of a theme option: a built-in from the library, an installed one from its theme.json. */
+/** The package of a theme option: a built-in from the library, an installed one from its theme.json (same-origin proxy). */
 function usePackage(lib: ThemeLib | null, theme: ChannelDesignThemeOption | null): ThemePackage | null {
   const [installed, setInstalled] = useState<{ ref: string; pkg: ThemePackage } | null>(null);
   const builtIn = lib && theme ? lib.BUILT_IN_PACKAGES[theme.id] ?? null : null;
   useEffect(() => {
     if (!theme || theme.builtIn || !theme.css || installed?.ref === theme.ref) return;
     let live = true;
-    fetch(theme.css.replace(/theme\.css$/, 'theme.json'))
+    // Same origin (the page's CSP connect-src has no admin-api): the theme-packages proxy serves it
+    fetch(`/api/theme-packages/${encodeURIComponent(theme.id)}/${encodeURIComponent(theme.version)}/theme.json`)
       .then((r) => (r.ok ? r.json() : null))
       .then((pkg: ThemePackage | null) => { if (live && pkg) setInstalled({ ref: theme.ref, pkg }); })
       .catch(() => undefined);
