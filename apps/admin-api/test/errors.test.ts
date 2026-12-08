@@ -46,6 +46,8 @@ import {
   openActionCount,
   openActionCountSql,
   pruneErrorData,
+  ERROR_RETENTION_DAYS,
+  isStaleActionVersion,
   recordActionAttempt,
   resolveActionItems,
   setErrorAssignee,
@@ -517,6 +519,55 @@ describe('needs-action items', () => {
     // Watermarks are pruned with the rest of the error data
     await pruneErrorData(db, new Date(NOW.getTime() + 31 * 86400_000));
     assert.equal(await watermark(), undefined);
+  });
+
+  it('versioned updates older than the retention window are ignored; newer and unversioned ones apply (#2288)', async () => {
+    const day = 86400_000;
+    const iso = (daysAgo: number) => new Date(NOW.getTime() - daysAgo * day).toISOString();
+    const stale = iso(ERROR_RETENTION_DAYS + 1);
+    const fresh = iso(ERROR_RETENTION_DAYS - 1);
+    // The check: ISO versions past the window only; unversioned and non-ISO versions have no age
+    assert.equal(ERROR_RETENTION_DAYS, 30);
+    assert.equal(isStaleActionVersion(stale, NOW), true);
+    assert.equal(isStaleActionVersion(stale.slice(0, 10), NOW), true);
+    assert.equal(isStaleActionVersion(fresh, NOW), false);
+    assert.equal(isStaleActionVersion(iso(-1), NOW), false);
+    assert.equal(isStaleActionVersion(undefined, NOW), false);
+    assert.equal(isStaleActionVersion(null, NOW), false);
+    assert.equal(isStaleActionVersion('v1.2.3', NOW), false);
+    assert.equal(isStaleActionVersion('000042', NOW), false);
+    assert.equal(isStaleActionVersion('2026-13-45T99:99:00Z', NOW), false);
+    assert.equal(isStaleActionVersion(`${stale}junk`, NOW), false);
+
+    const item = async (key: string) => {
+      const row = await db.prepare('SELECT status, version FROM error_actions WHERE item_key = ?').bind(key).first<{ status: string; version: string | null }>();
+      return row ? { ...row } : null;
+    };
+    // A report older than the window creates no item, and can't reopen a resolved one
+    const out = await ingestErrorEvents(db, [action('lake:stale', { source: 'admin-job', title: 'Lake totals differ', version: stale })], ctx());
+    assert.deepEqual(out.openedActions, []);
+    assert.equal(await item('lake:stale'), null);
+    await ingestErrorEvents(db, [action('lake:old', { source: 'admin-job', title: 'Lake totals differ' })], ctx());
+    assert.equal(await resolveActionItems(db, 'production', ['lake:old'], NOW), 1);
+    const replay = await ingestErrorEvents(db, [action('lake:old', { source: 'admin-job', title: 'Lake totals differ', version: stale })], ctx());
+    assert.deepEqual(replay.reopened, []);
+    assert.deepEqual(await item('lake:old'), { status: 'resolved', version: null });
+    // A resolve older than the window changes nothing and leaves no watermark
+    await ingestErrorEvents(db, [action('lake:open', { source: 'admin-job', title: 'Lake totals differ' })], ctx());
+    assert.equal(await resolveActionItems(db, 'production', [{ key: 'lake:open', version: stale }], NOW), 0);
+    assert.equal((await item('lake:open'))?.status, 'open');
+    assert.equal(await db.prepare('SELECT 1 AS x FROM error_action_versions WHERE item_key = ?').bind('lake:open').first(), null);
+    // Within the window: applied as before
+    assert.equal(await resolveActionItems(db, 'production', [{ key: 'lake:open', version: fresh }], NOW), 1);
+    assert.deepEqual(await item('lake:open'), { status: 'resolved', version: fresh });
+    await ingestErrorEvents(db, [action('lake:fresh', { source: 'admin-job', title: 'Lake totals differ', version: fresh })], ctx());
+    assert.deepEqual(await item('lake:fresh'), { status: 'open', version: fresh });
+    // Unversioned and non-ISO versions are unaffected
+    await ingestErrorEvents(db, [action('lake:plain', { source: 'admin-job', title: 'Lake totals differ' })], ctx());
+    assert.deepEqual(await item('lake:plain'), { status: 'open', version: null });
+    await ingestErrorEvents(db, [action('lake:seq', { source: 'admin-job', title: 'Lake totals differ', version: '000042' })], ctx());
+    assert.deepEqual(await item('lake:seq'), { status: 'open', version: '000042' });
+    assert.equal(await resolveActionItems(db, 'production', ['lake:plain', { key: 'lake:seq', version: '000043' }], NOW), 2);
   });
 
   it('records retry attempts and dismissals in the item and the activity log', async () => {

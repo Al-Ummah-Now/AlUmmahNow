@@ -107,7 +107,9 @@ export interface NeedsActionInput {
   /**
    * Orders updates of one item when they can arrive out of order (the ingest queue retries): the
    * store ignores a report or resolve whose version is older than the one it holds. Compared as
-   * text, so use fixed-width values such as ISO timestamps. Omitted: always applied.
+   * text, so use fixed-width values such as ISO timestamps. An ISO version older than the error
+   * retention (30 days) is ignored, because the watermarks that order it are pruned by then (#2288).
+   * Omitted: always applied.
    */
   version?: string;
 }
