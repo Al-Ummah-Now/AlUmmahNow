@@ -11,9 +11,11 @@
  *      writes), then their tier's requests per      429 agent_quota_daily ({limit})
  *      minute and writes per day (D1 agent_usage); X-RateLimit-* report the minute window
  *
- * Callers: agent tokens (aud = this API's resource, middleware/auth.ts) and, later, Studio's own
- * sign-in marking an assistant's call with X-AUN-Agent (AGT-D17). Studio passes `scopes: 'all'`
- * and no denylist check (its client is ours); routes closed to agents stay closed to it.
+ * Callers: agent tokens (aud = this API's resource, middleware/auth.ts) and Studio's own sign-in
+ * marking an assistant's call with X-AUN-Agent (AGT-D17, wiki AUN-AGENTS-LOCAL §4.3,
+ * lib/agents/studio.ts). Studio passes `scopes: 'all'` and no denylist check (its client is ours);
+ * routes closed to agents stay closed to it. A Studio caller the agent settings don't allow gets
+ * 404 feature_off, as when the switch is off: Studio then won't open agent sessions.
  */
 import type { Context } from 'hono';
 import { currentRequestOrigin, noteOrigin } from '@al-ummah/shared-types/error-trail';
@@ -33,6 +35,8 @@ export interface AgentCaller {
 	/** Granted scopes, or 'all' for Studio's own sign-in (routes closed to agents stay closed) */
 	scopes: readonly string[] | 'all';
 	via: 'token' | 'studio';
+	/** The assistant Studio's marker names (via 'studio' only; reported, not provable) */
+	agentName?: string;
 }
 
 /** What a gated request carries (c.get('agent')): for audit rows and the endpoints. */
@@ -43,6 +47,8 @@ export interface AgentContext {
 	/** Everything the token was granted ('all' for Studio's own sign-in) */
 	scopes: AgentCaller['scopes'];
 	via: AgentCaller['via'];
+	/** The assistant Studio's marker names (via 'studio') */
+	agentName?: string;
 	access: AgentCallerAccess;
 }
 
@@ -166,7 +172,9 @@ export async function gateAgentCall(c: Context, caller: AgentCaller, now = Date.
 		logger.error('[Agents] Access unreadable', { error: error instanceof Error ? error.message : String(error) });
 		return unavailable(c);
 	}
-	if (!access.allowed) return apiError(c, 403, 'agent_access_denied', undefined, { 'Cache-Control': 'no-store' });
+	if (!access.allowed) {
+		return caller.via === 'studio' ? featureOff(c, 'agentAccess') : apiError(c, 403, 'agent_access_denied', undefined, { 'Cache-Control': 'no-store' });
+	}
 
 	const write = isAgentWrite(method);
 	const buckets = usageBuckets(now, caller.clientId);
@@ -197,10 +205,20 @@ export async function gateAgentCall(c: Context, caller: AgentCaller, now = Date.
 		logger.error('[Agents] Usage counters failed', { error: error instanceof Error ? error.message : String(error) });
 	}
 
-	const agent: AgentContext = { clientId: caller.clientId, ...(caller.clientName ? { clientName: caller.clientName } : {}), scope, scopes: caller.scopes, via: caller.via, access };
+	const reported = caller.via === 'studio' && caller.agentName ? { agentName: caller.agentName } : {};
+	const agent: AgentContext = { clientId: caller.clientId, ...(caller.clientName ? { clientName: caller.clientName } : {}), scope, scopes: caller.scopes, via: caller.via, ...reported, access };
 	c.set('agent', agent);
 	const origin = currentRequestOrigin();
-	if (origin) noteOrigin({ ...origin, surface: 'api', clientId: caller.clientId, ...(caller.clientName ? { clientName: caller.clientName } : {}) });
+	if (origin) {
+		noteOrigin({
+			...origin,
+			// Studio's call stays the desktop surface it said it was (X-AUN-Client)
+			...(caller.via === 'token' ? { surface: 'api' as const } : {}),
+			clientId: caller.clientId,
+			...(caller.clientName ? { clientName: caller.clientName } : {}),
+			...(reported.agentName ? { agentName: reported.agentName, agentReported: true } : {}),
+		});
+	}
 	return null;
 }
 
