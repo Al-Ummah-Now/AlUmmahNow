@@ -132,23 +132,28 @@ export function kindLabel(kind: string, t: Translator): string {
 export function AuditEntryList({ entries, names, t, locale, showTarget = false, tiers }: { entries: AuditEntryLike[]; names: AdminNames | null; t: Translator; locale: Locale; showTarget?: boolean; tiers?: AuditTierNames }) {
   return (
     <ol className="space-y-3">
-      {entries.map((e) => (
-        <li key={e.id} className="text-sm" data-testid="audit-entry" data-action={e.action}>
-          <AuditWhat entry={e} names={names} t={t} showTarget={showTarget} locale={locale} tiers={tiers} />
-          <p className="text-fg-subtle text-xs mt-0.5 flex flex-wrap gap-x-1 items-baseline">
-            <span>{t('auditLog.by')}</span>
-            <PersonName person={personView(e.actorId, names, t, e.actorEmail ?? null)} testId="audit-actor" />
-            {auditViaLabel(e.via, locale) && (
-              <>
-                <Sep gap="0.25rem" />
-                <AuditVia via={e.via} locale={locale} />
-              </>
-            )}
-            <Sep gap="0.25rem" />
-            <LocalTime value={e.createdAt} withTime />
-          </p>
-        </li>
-      ))}
+      {entries.map((e) => {
+        const viaLabel = auditViaLabel(e.via, locale);
+        return (
+          <li key={e.id} className="text-sm" data-testid="audit-entry" data-action={e.action}>
+            <AuditWhat entry={e} names={names} t={t} showTarget={showTarget} locale={locale} tiers={tiers} />
+            <p className="text-fg-subtle text-xs mt-0.5 flex flex-wrap gap-x-1 items-baseline">
+              <span>{t('auditLog.by')}</span>
+              <PersonName person={personView(e.actorId, names, t, e.actorEmail ?? null)} testId="audit-actor" />
+              {viaLabel && (
+                <>
+                  <Sep gap="0.25rem" />
+                  <span className="text-fg-muted" data-testid="audit-via" data-agent-reported={e.via?.agentReported ? 'true' : undefined}>
+                    <bdi>{viaLabel}</bdi>
+                  </span>
+                </>
+              )}
+              <Sep gap="0.25rem" />
+              <LocalTime value={e.createdAt} withTime />
+            </p>
+          </li>
+        );
+      })}
     </ol>
   );
 }

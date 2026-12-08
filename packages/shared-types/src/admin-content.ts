@@ -14,6 +14,7 @@ import type { CreatorTierAssignment, CreatorTierOrigin } from './creator-tiers';
 import { normalizeRole } from './roles';
 import type { MediaRung, TranscodeResult, VideoR2State } from './media-delivery';
 import type { MediaOverride, MediaProviderId, PlaybackRules, ProviderMediaStatus } from './media-providers';
+import type { AuditViaOrigin } from './agent-copy';
 
 // ---------------------------------------------------------------------------
 // Permissions
@@ -588,6 +589,8 @@ export interface AdminAuditEntry {
   details: Record<string, unknown> | null;
   actorId: string;
   createdAt: string;
+  /** How an agent or Studio-marked call reached the API (#2411); absent for a person's own action and older rows. */
+  via?: AuditViaOrigin;
 }
 
 // ---------------------------------------------------------------------------

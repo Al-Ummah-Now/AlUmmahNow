@@ -7,7 +7,7 @@
  * old_value. The (key, created_at) index serves both the per-item history and
  * the recent-actions feed (a range over the `content:` prefix).
  */
-import type { AdminAuditEntry } from '@al-ummah/shared-types';
+import { auditViaFromJson, type AdminAuditEntry } from '@al-ummah/shared-types';
 import { auditOriginJson } from '../request-origin';
 
 export type ContentKind =
@@ -132,7 +132,7 @@ export async function dropAudit(db: AuditDb, id: string): Promise<void> {
   await db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(id).run();
 }
 
-interface LogRow { id: string; key: string; old_value: string | null; new_value: string; actor_id: string; created_at: string }
+interface LogRow { id: string; key: string; old_value: string | null; new_value: string; actor_id: string; created_at: string; origin?: string | null }
 
 function parseJson(value: string | null): Record<string, unknown> | null {
   if (!value) return null;
@@ -146,6 +146,7 @@ function parseJson(value: string | null): Record<string, unknown> | null {
 
 export function toAuditEntry(row: LogRow): AdminAuditEntry & { previous: Record<string, unknown> | null } {
   const value = parseJson(row.new_value);
+  const via = auditViaFromJson(row.origin);
   return {
     id: row.id,
     key: row.key,
@@ -154,6 +155,7 @@ export function toAuditEntry(row: LogRow): AdminAuditEntry & { previous: Record<
     previous: parseJson(row.old_value),
     actorId: row.actor_id,
     createdAt: row.created_at,
+    ...(via ? { via } : {}),
   };
 }
 
@@ -163,10 +165,10 @@ export function toAuditEntry(row: LogRow): AdminAuditEntry & { previous: Record<
  */
 export async function readAudit(db: AuditDb, opts: { kind?: ContentKind; id?: string; live?: boolean; limit: number }) {
   const statement = opts.live
-    ? db.prepare('SELECT id, key, old_value, new_value, actor_id, created_at FROM site_settings_log WHERE key >= ? AND key < ? ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(LIVE_AUDIT_PREFIX, LIVE_AUDIT_END, opts.limit)
+    ? db.prepare('SELECT id, key, old_value, new_value, actor_id, created_at, origin FROM site_settings_log WHERE key >= ? AND key < ? ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(LIVE_AUDIT_PREFIX, LIVE_AUDIT_END, opts.limit)
     : opts.kind && opts.id
-    ? db.prepare('SELECT id, key, old_value, new_value, actor_id, created_at FROM site_settings_log WHERE key = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(auditKey(opts.kind, opts.id), opts.limit)
-    : db.prepare('SELECT id, key, old_value, new_value, actor_id, created_at FROM site_settings_log WHERE key >= ? AND key < ? ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(CONTENT_AUDIT_PREFIX, CONTENT_AUDIT_END, opts.limit);
+    ? db.prepare('SELECT id, key, old_value, new_value, actor_id, created_at, origin FROM site_settings_log WHERE key = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(auditKey(opts.kind, opts.id), opts.limit)
+    : db.prepare('SELECT id, key, old_value, new_value, actor_id, created_at, origin FROM site_settings_log WHERE key >= ? AND key < ? ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(CONTENT_AUDIT_PREFIX, CONTENT_AUDIT_END, opts.limit);
   const { results = [] } = await statement.all<LogRow>();
   return results.map(toAuditEntry);
 }
