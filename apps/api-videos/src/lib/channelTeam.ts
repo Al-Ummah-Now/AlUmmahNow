@@ -17,8 +17,12 @@ import {
 	type ChannelInviteStatus,
 	type ChannelMemberRole,
 	type NotificationCreatePayload,
+	auditViaFromJson,
+	auditViaOf,
 	reportServerError,
+	type AuditViaOrigin,
 } from '@al-ummah/shared-types';
+import { currentRequestOrigin } from '@al-ummah/shared-types/error-trail';
 import { FREE_DEFAULTS } from './entitlements';
 import { logger } from './logger';
 import { enqueueNotification, type NotificationsEnv } from './notifications';
@@ -50,6 +54,8 @@ export interface AuditRow {
 	old_role: string | null;
 	new_role: string | null;
 	created_at: string;
+	/** JSON of the acting request's via fields (migration 0151); null for a person's own action and older rows */
+	origin?: string | null;
 }
 
 export interface TeamAuditEntry {
@@ -393,13 +399,28 @@ function auditId(now: Date): string {
 	return `${now.getTime().toString(36).padStart(9, '0')}${auditSeq.toString(36).padStart(4, '0')}-${crypto.randomUUID()}`;
 }
 
-function auditStatement(db: D1Database, entry: TeamAuditEntry, now = new Date()): D1PreparedStatement {
+/**
+ * The acting request's "via" fields for an activity row's `origin` (#2411): the agent token's app,
+ * or Studio's sign-in and the assistant its marker names (lib/agents/gate.ts stamps them). Null
+ * for a person's own action and outside a request (crons, queue jobs).
+ */
+export function teamAuditOriginJson(): string | null {
+	const via = auditViaOf(currentRequestOrigin());
+	return via ? JSON.stringify(via) : null;
+}
+
+/** An activity row's via fields; undefined for a person's own action and for older rows. */
+export function auditRowVia(row: Pick<AuditRow, 'origin'>): AuditViaOrigin | undefined {
+	return auditViaFromJson(row.origin);
+}
+
+function auditStatement(db: D1Database, entry: TeamAuditEntry, now = new Date(), origin: string | null = null): D1PreparedStatement {
 	return db
 		.prepare(
-			`INSERT INTO channel_audit (id, channel_id, actor_id, action, target_user_id, old_role, new_role, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO channel_audit (id, channel_id, actor_id, action, target_user_id, old_role, new_role, created_at, origin)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		)
-		.bind(auditId(now), entry.channelId, entry.actorId, entry.action, entry.targetUserId ?? null, entry.oldRole ?? null, entry.newRole ?? null, now.toISOString());
+		.bind(auditId(now), entry.channelId, entry.actorId, entry.action, entry.targetUserId ?? null, entry.oldRole ?? null, entry.newRole ?? null, now.toISOString(), origin);
 }
 
 /**
@@ -412,7 +433,8 @@ export async function recordTeamActivity(env: { SEARCH_DB?: D1Database }, ctx: C
 	const db = env.SEARCH_DB;
 	try {
 		if (!db) throw new Error('SEARCH_DB is not bound');
-		await db.batch(entries.map((entry) => auditStatement(db, entry, now)));
+		const origin = teamAuditOriginJson();
+		await db.batch(entries.map((entry) => auditStatement(db, entry, now, origin)));
 	} catch (error) {
 		logger.error('[ChannelTeam] Activity log write failed', { channelId: entries[0].channelId, actions: entries.map((e) => e.action), error: error instanceof Error ? error.message : String(error) });
 		reportServerError('api-videos', env as never, ctx, error, { route: 'channel-team:audit', extra: { channelId: entries[0].channelId } });

@@ -31,3 +31,43 @@ test('auditViaLabel: Studio marker, agent token app, or a person’s own action 
   assert.equal(auditViaLabel({}, 'en'), undefined);
   assert.equal(auditViaLabel(undefined, 'en'), undefined);
 });
+
+test('auditViaOf keeps only the via fields, cleaned and bounded (#2411)', async () => {
+  const { auditViaOf, auditViaFromJson, AUDIT_CLIENT_NAME_MAX, AUDIT_AGENT_NAME_MAX, AUDIT_CLIENT_ID_MAX } = await import('../src/agent-copy.ts');
+  // Studio's marked call: the client and the reported agent
+  assert.deepEqual(
+    auditViaOf({ surface: 'windows', device: 'desktop', country: 'EG', clientId: 'aun-studio-desktop', agentName: 'Claude', agentReported: true }),
+    { clientId: 'aun-studio-desktop', agentName: 'Claude', agentReported: true },
+  );
+  // An agent token: client id and name only
+  assert.deepEqual(auditViaOf({ surface: 'api', clientId: 'https://claude.ai/oauth', clientName: 'Claude' }), { clientId: 'https://claude.ai/oauth', clientName: 'Claude' });
+  // A person's own action, legacy rows, junk
+  for (const value of [undefined, null, {}, { surface: 'web', device: 'phone' }, 'x', 42, [], { clientId: 7, clientName: '   ' }]) assert.equal(auditViaOf(value), undefined);
+  // agentReported only as true and only with a name
+  assert.deepEqual(auditViaOf({ clientId: 'c', agentReported: true }), { clientId: 'c' });
+  assert.deepEqual(auditViaOf({ clientId: 'c', agentName: 'Claude', agentReported: 'true' }), { clientId: 'c', agentName: 'Claude' });
+  // Control, bidi and zero-width characters go; whitespace collapses; lengths are bounded
+  assert.deepEqual(auditViaOf({ clientName: ' Evil‮ppa​\nName\t ', agentName: 'Cl\u0000aude' }), { clientName: 'Evilppa Name', agentName: 'Cl aude' });
+  const long = auditViaOf({ clientId: 'i'.repeat(5000), clientName: 'n'.repeat(5000), agentName: 'ع'.repeat(5000) })!;
+  assert.equal(long.clientId!.length, AUDIT_CLIENT_ID_MAX);
+  assert.equal(long.clientName!.length, AUDIT_CLIENT_NAME_MAX);
+  assert.equal(Array.from(long.agentName!).length, AUDIT_AGENT_NAME_MAX);
+  // Stored JSON: legacy rows (null, no via fields, unreadable) give undefined
+  assert.equal(auditViaFromJson(null), undefined);
+  assert.equal(auditViaFromJson('{"surface":"admin","device":"desktop"}'), undefined);
+  assert.equal(auditViaFromJson('{not json'), undefined);
+  assert.deepEqual(auditViaFromJson('{"surface":"api","clientId":"c1","clientName":"Cursor"}'), { clientId: 'c1', clientName: 'Cursor' });
+});
+
+test('auditViaLabel renders stored rows in en and ar, and nothing for legacy rows (#2411)', async () => {
+  const { auditViaFromJson } = await import('../src/agent-copy.ts');
+  const studio = auditViaFromJson('{"clientId":"aun-studio-desktop","agentName":"Claude","agentReported":true}');
+  assert.equal(auditViaLabel(studio, 'en'), 'via Claude in Studio');
+  assert.equal(auditViaLabel(studio, 'ar'), 'عبر Claude في الاستوديو');
+  const token = auditViaFromJson('{"clientId":"c1","clientName":"Cursor"}');
+  assert.equal(auditViaLabel(token, 'en'), 'via Cursor');
+  assert.equal(auditViaLabel(token, 'ar'), 'عبر Cursor');
+  assert.equal(auditViaLabel(auditViaFromJson('{"clientId":"c1"}'), 'en'), 'via c1');
+  assert.equal(auditViaLabel(auditViaFromJson(null), 'en'), undefined);
+  assert.equal(auditViaLabel(auditViaFromJson('{"surface":"web"}'), 'ar'), undefined);
+});

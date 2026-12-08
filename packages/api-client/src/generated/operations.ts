@@ -1886,6 +1886,12 @@ export interface Operations {
 					oldRole?: "admin" | "editor" | "moderator";
 					newRole?: "admin" | "editor" | "moderator";
 					createdAt: string;
+					via?: {
+						clientId?: string;
+						clientName?: string;
+						agentName?: string;
+						agentReported?: boolean;
+					};
 				})[];
 				nextCursor: string | null;
 			};

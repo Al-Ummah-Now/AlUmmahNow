@@ -10,6 +10,7 @@
  * Pure and shared, so api-videos (enforcement) and the web (display only)
  * read the same matrix.
  */
+import type { AuditViaOrigin } from './agent-copy';
 
 export type ChannelRole = 'owner' | 'admin' | 'editor' | 'moderator';
 
@@ -290,4 +291,10 @@ export interface ChannelAuditEntry {
   oldRole?: ChannelMemberRole;
   newRole?: ChannelMemberRole;
   createdAt: string;
+  /**
+   * How the change was made, when an agent made it (#2411): the agent token's app, or Studio's
+   * sign-in and the assistant its marker names. Absent for a person's own action and older rows.
+   * Shown with auditViaLabel(via, lang).
+   */
+  via?: AuditViaOrigin;
 }

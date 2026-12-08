@@ -6,6 +6,7 @@
  * Ids are named for display (#745): `names` carries the users and items a page mentions, so the
  * page never shows a raw id as its main text.
  */
+import type { AuditViaOrigin } from './agent-copy';
 
 /** What part of the admin an entry belongs to (the Area filter). */
 export const ADMIN_AUDIT_AREAS = [
@@ -47,6 +48,11 @@ export interface AdminAuditFeedEntry {
   actorId: string;
   actorEmail: string | null;
   createdAt: string;
+  /**
+   * How the change was made, when an agent made it (#2411): the stored origin's clientId,
+   * clientName, agentName and agentReported. Absent for a person's own action and older rows.
+   */
+  via?: AuditViaOrigin;
 }
 
 export interface AdminAuditQuery {

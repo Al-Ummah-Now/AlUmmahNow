@@ -15,7 +15,7 @@ import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import { PersonName } from '../src/components/audit/Named';
-import { AuditWhat } from '../src/components/audit/AuditEntryList';
+import { AuditEntryList, AuditVia, AuditWhat } from '../src/components/audit/AuditEntryList';
 
 const ARABIC = /[؀-ۿ]/;
 const t = createTranslator('en');
@@ -187,5 +187,40 @@ describe('Payments rows in words (never raw codes)', () => {
     const line = paymentsLine({ action: 'billing-comp', target: { kind: 'user', id: 'usr_1' }, details: { tierId: 'creator' } }, ar_, 'ar', tiers)!;
     assert.match(line.template, /صانع محتوى/);
     assert.doesNotMatch(line.template, /billing|creator/);
+  });
+});
+
+describe('how an agent made a change (#2411)', () => {
+  const Provider = I18nProvider as unknown as React.FC<{ locale: string; theme: string; children?: React.ReactNode }>;
+  const render = (element: React.ReactElement, locale: 'en' | 'ar' = 'en') =>
+    renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'light' }, element) as never);
+  (globalThis as unknown as { React: unknown }).React = React;
+  const Via = AuditVia as unknown as React.FC<{ via: unknown; locale: 'en' | 'ar' }>;
+  const text = (html: string) => html.replace(/<[^>]+>/g, '');
+
+  it('says "via Claude in Studio" or "via <app>" in en and ar, isolated; nothing for a person or an older row', () => {
+    const studio = { clientId: 'aun-studio-desktop', agentName: 'Claude', agentReported: true };
+    const en_ = render(React.createElement(Via, { via: studio, locale: 'en' }));
+    assert.equal(text(en_), 'via Claude in Studio');
+    assert.match(en_, /data-testid="audit-via"/);
+    assert.match(en_, /<bdi>/);
+    assert.match(en_, /data-agent-reported="true"/);
+    assert.equal(text(render(React.createElement(Via, { via: studio, locale: 'ar' }), 'ar')), 'عبر Claude في الاستوديو');
+    assert.equal(text(render(React.createElement(Via, { via: { clientId: 'c1', clientName: 'Cursor' }, locale: 'en' }))), 'via Cursor');
+    assert.equal(text(render(React.createElement(Via, { via: { clientId: 'c1', clientName: 'Cursor' }, locale: 'ar' }), 'ar')), 'عبر Cursor');
+    for (const via of [undefined, null, {}]) assert.equal(render(React.createElement(Via, { via, locale: 'en' })), '');
+  });
+
+  it('the item pages\' history lists it beside who made the change', () => {
+    const List = AuditEntryList as unknown as React.FC<Record<string, unknown>>;
+    const entries = [
+      { id: 'content:1', action: 'delete', actorId: 'usr_agent', details: null, createdAt: '2026-12-01T00:00:00.000Z', via: { clientId: 'c1', clientName: 'Claude' } },
+      { id: 'content:2', action: 'delete', actorId: 'usr_person', details: null, createdAt: '2026-12-01T00:00:00.000Z' },
+    ];
+    for (const [locale, tr, said] of [['en', t, 'via Claude'], ['ar', tAr, 'عبر Claude']] as const) {
+      const html = render(React.createElement(List, { entries, names: null, t: tr, locale }), locale);
+      assert.equal((html.match(/data-testid="audit-via"/g) ?? []).length, 1, 'only the agent\'s row');
+      assert.ok(text(html).includes(said), `${said} in ${locale}`);
+    }
   });
 });

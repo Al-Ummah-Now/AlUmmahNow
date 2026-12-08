@@ -7481,6 +7481,24 @@
                               },
                               "createdAt": {
                                 "type": "string"
+                              },
+                              "via": {
+                                "type": "object",
+                                "properties": {
+                                  "clientId": {
+                                    "type": "string"
+                                  },
+                                  "clientName": {
+                                    "type": "string"
+                                  },
+                                  "agentName": {
+                                    "type": "string"
+                                  },
+                                  "agentReported": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "description": "How the change was made when an agent made it: the agent token's app, or Studio's sign-in and the assistant its marker names (shown as \"via …\")"
                               }
                             },
                             "required": [

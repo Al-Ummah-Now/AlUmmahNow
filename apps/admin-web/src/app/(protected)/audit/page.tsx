@@ -6,7 +6,7 @@ import { getI18n } from '@/i18n/server';
 import { type MessageKey } from '@/i18n/translate';
 import { ErrorAlert } from '@/components/ui';
 import { CursorPager, EmptyState, tableWrapClass, tdClass, thClass } from '@/components/content/parts';
-import { AuditWhat } from '@/components/audit/AuditEntryList';
+import { AuditVia, AuditWhat } from '@/components/audit/AuditEntryList';
 import type { AuditTierNames } from '@/components/audit/audit-model';
 import { listCreatorTierDefinitions } from '@/lib/api/creators';
 import { PersonName } from '@/components/audit/Named';
@@ -113,6 +113,11 @@ export default async function AuditPage({ searchParams }: PageProps) {
                     <td className={`${tdClass} md:min-w-[10rem] max-md:order-2 max-md:p-0`}>
                       <span className="md:hidden text-fg-subtle text-xs">{t('auditLog.by')} </span>
                       <PersonName person={personView(e.actorId, names, t, e.actorEmail)} testId="audit-actor" />
+                      {e.via && (
+                        <span className="block text-xs max-md:inline max-md:ms-1">
+                          <AuditVia via={e.via} locale={locale} />
+                        </span>
+                      )}
                     </td>
                     <td className={`${tdClass} whitespace-nowrap text-fg-muted max-md:order-3 max-md:p-0 max-md:text-xs`}>{t(`auditLog.areas.${e.area}` as MessageKey)}</td>
                     <td className={`${tdClass} md:min-w-[16rem] max-md:order-1 max-md:p-0`}>

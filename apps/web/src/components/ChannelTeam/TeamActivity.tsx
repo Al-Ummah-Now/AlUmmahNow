@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import type { ChannelAuditEntry } from '@al-ummah/shared-types';
+import { auditViaLabel, type ChannelAuditEntry } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { loadTeamActivity } from '@/lib/channels/team';
 import type { AppTranslations } from '@/lib/i18n';
@@ -63,7 +63,15 @@ export default function TeamActivity({ channelId }: { channelId: string }) {
         <ol className="divide-y divide-[var(--fanous-color-divider)]" data-testid="team-activity-list">
           {entries.map((entry) => (
             <li key={entry.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3" data-testid="team-activity-entry" data-action={entry.action}>
-              <span className="min-w-0 text-sm text-[var(--fanous-color-text-primary)]" dir="auto">{activityLine(entry, t)}</span>
+              <span className="min-w-0 text-sm text-[var(--fanous-color-text-primary)]" dir="auto">
+                {activityLine(entry, t)}
+                {/* How an agent made the change (#2411): "via Claude in Studio", "via <app>"; nothing for a person's own action */}
+                {auditViaLabel(entry.via, lang === 'ar' ? 'ar' : 'en') && (
+                  <span className="ms-2 text-xs text-[var(--fanous-color-text-muted)]" data-testid="team-activity-via">
+                    <bdi>{auditViaLabel(entry.via, lang === 'ar' ? 'ar' : 'en')}</bdi>
+                  </span>
+                )}
+              </span>
               <time dateTime={entry.createdAt} className="shrink-0 text-xs text-[var(--fanous-color-text-muted)]">{relativeTime(entry.createdAt, t, lang)}</time>
             </li>
           ))}
