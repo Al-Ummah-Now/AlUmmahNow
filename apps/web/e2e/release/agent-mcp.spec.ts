@@ -465,7 +465,8 @@ test.describe('Release: agent connects through the MCP gateway', () => {
     expect(minted.body.result?.isError, `aun_manage_youtube_import connect error: ${JSON.stringify(answer?.error ?? minted.body.error ?? {}).slice(0, 200)}`).not.toBe(true);
     expect(answer?.status, `aun_manage_youtube_import connect status: ${JSON.stringify(answer ?? {}).slice(0, 200)}`).toBe('open_link');
     expect(typeof link, 'aun_manage_youtube_import returned a relay URL').toBe('string');
-    const parsedLink = new URL(link as string);
+    if (typeof link !== 'string') throw new Error('aun_manage_youtube_import did not return a relay URL');
+    const parsedLink = new URL(link);
     expect(parsedLink.origin, 'the agent gets the relay link, never Google\'s').toBe(origin);
     expect(parsedLink.pathname, 'the relay link path').toBe('/connect');
     expect(parsedLink.searchParams.get('e'), 'the relay link nonce').toMatch(/^[A-Za-z0-9_-]{32}$/);
