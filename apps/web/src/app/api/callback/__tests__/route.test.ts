@@ -19,7 +19,6 @@ jest.mock('next/server', () => ({
 }));
 jest.mock('@/lib/actions', () => ({ getClient: async () => ({ exchange }) }));
 jest.mock('@/lib/auth', () => ({ setTokens: jest.fn() }));
-jest.mock('@/lib/profile-helpers', () => ({ getProfileCreationPath: (l: string) => `/${l}/profile/create` }));
 const addAccount = jest.fn();
 jest.mock('@/lib/auth/session-manager', () => ({ SessionManager: { addAccount: (...a: unknown[]) => addAccount(...a) } }));
 const checkProfileExists = jest.fn();

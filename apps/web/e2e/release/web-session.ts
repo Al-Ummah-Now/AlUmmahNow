@@ -6,8 +6,8 @@ import { appendFileSync } from 'node:fs';
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { fillSecret } from './secret-fill';
 import { fetchRetry } from './net';
-import { formatNavHop, withNavChain } from './nav-hops';
-import { noteProviderNoAnswer, noteProviderResponse } from './provider-retry';
+import { canRetryEmailCode, formatNavHop, formatSlowLeaveWarning, withNavChain } from './nav-hops';
+import { noteProviderNoAnswer, noteProviderResponse, SLOW_MS } from './provider-retry';
 import { readSinkCode } from './sink';
 import { sinkEmail, target, TEST_PASSWORD } from './targets';
 
@@ -154,25 +154,29 @@ export async function expectSignedIn(page: Page, locale: Locale): Promise<void> 
 }
 
 /** Records sanitized main-frame navigation hops for sign-in timeout diagnostics (#1655). */
-function trackNavHops(page: Page): { hops: string[]; stop: () => void } {
+function trackNavHops(page: Page): { hops: string[]; elapsedMs: () => number; postCount: () => number; stop: () => void } {
   const hops: string[] = [];
+  let posts = 0;
   const t0 = Date.now();
   const onRequest = (r: { isNavigationRequest(): boolean; frame(): unknown; method(): string; url(): string }) => {
     if (r.isNavigationRequest() && r.frame() === page.mainFrame()) {
+      if (r.method().toUpperCase() === 'POST') posts++;
       hops.push(formatNavHop(Date.now() - t0, r.method(), r.url()));
     }
   };
   page.on('request', onRequest);
-  return { hops, stop: () => page.off('request', onRequest) };
+  return { hops, elapsedMs: () => Date.now() - t0, postCount: () => posts, stop: () => page.off('request', onRequest) };
 }
 
 /**
  * Submits the auth server's email-code form and waits until the browser has left
  * it. The forms are plain HTML (openauth ui/password.tsx): Enter in the field
  * submits with `noWaitAfter: true` so the 15 s actionTimeout never owns the
- * cross-site callback/redirect chain (#1655); the explicit poll waits up to 30 s.
- * A code page that comes back (the POST was lost) is filled and submitted again,
- * at most twice.
+ * cross-site callback/redirect chain (#1655); the explicit poll waits up to 30 s
+ * and warns if leaving Auth took longer than SLOW_MS (15 s). If Enter was dropped
+ * before any POST left the browser, the code is submitted again (at most twice);
+ * once a POST hop has been sent in an attempt, the one-time code is never
+ * re-submitted.
  */
 export async function submitEmailCode(page: Page, email: string, sentAfter: number): Promise<void> {
   const code = page.locator('input[name="code"]');
@@ -182,14 +186,19 @@ export async function submitEmailCode(page: Page, email: string, sentAfter: numb
   const nav = trackNavHops(page);
   try {
     for (let attempt = 1; ; attempt++) {
+      const postsBefore = nav.postCount();
       await fillSecret(code, value);
       // Do not let Playwright's 15 s actionTimeout own the cross-site redirect chain (#1655)
       await code.press('Enter', { noWaitAfter: true });
       try {
         await expect.poll(() => new URL(page.url()).origin, { timeout: 30000 }).not.toBe(auth);
+        const warning = formatSlowLeaveWarning('email code submit left auth slowly', nav.elapsedMs(), page.url(), nav.hops, SLOW_MS);
+        if (warning) console.warn(warning);
         return;
       } catch (e) {
-        if (attempt >= 3 || !(await code.isVisible().catch(() => false))) {
+        const postSent = nav.postCount() > postsBefore;
+        const codeVisible = await code.isVisible().catch(() => false);
+        if (!canRetryEmailCode({ attempt, maxAttempts: 3, codeVisible, postSent })) {
           throw withNavChain('email code submit did not leave auth', page.url(), nav.hops, e);
         }
       }
@@ -220,6 +229,8 @@ export async function submitPasswordSignIn(page: Page, email: string, password: 
       await passwordField.press('Enter', { noWaitAfter: true });
       try {
         await expect.poll(() => new URL(page.url()).origin, { timeout: 30000 }).not.toBe(auth);
+        const warning = formatSlowLeaveWarning('password sign-in left auth slowly', nav.elapsedMs(), page.url(), nav.hops, SLOW_MS);
+        if (warning) console.warn(warning);
         return;
       } catch (e) {
         const error = await page.locator('[data-component="form-alert"]').filter({ hasText: /\S/ }).first().isVisible().catch(() => false);

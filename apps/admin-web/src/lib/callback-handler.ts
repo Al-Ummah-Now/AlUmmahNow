@@ -93,7 +93,8 @@ export async function handleCallback(request: NextRequest, deps: CallbackDeps): 
     }
 
     // Verify the freshly exchanged access token without passing the refresh token:
-    // a verification hiccup must not trigger a second POST /token round trip (#1655).
+    // refresh is only used on JWTExpired (JWKS rotation is handled separately), and
+    // a brand-new token must not trigger an extra POST /token round trip (#1655).
     const verified = await client.verify(deps.subjects, exchanged.tokens.access);
     if (verified.err || !verified.subject) {
       const err = verified.err as { name?: string; message?: string } | undefined;
