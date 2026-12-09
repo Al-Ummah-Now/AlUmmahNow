@@ -28,7 +28,7 @@ import {
   saveAlertRecipients,
 } from '@/lib/api/admin';
 import { getAdminSession } from '@/lib/auth';
-import { canManageMedia, canManagePlatformSettings, isSuperAdmin } from '@/lib/roles';
+import { canManageMedia, canManagePlatformSettings, canReadOps, isSuperAdmin } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
 import { ErrorAlert } from '@/components/ui';
 import { logger } from '@/lib/logger';
@@ -58,6 +58,8 @@ export default async function PlatformSettingsPage() {
   const canEditPlatform = canManagePlatformSettings(session?.user.role);
   const showQaf = isSuperAdmin(session?.user.role);
   const showCredentials = showQaf;
+  // Alert recipients: staff and operations addresses, read with ops:read like the other operations pages
+  const showAlertRecipients = canReadOps(session?.user.role);
   const [[settingsResult, historyResult, downloadRateLimitResult, downloadRateLimitHistoryResult, youtubeResult, qafResult, credentialsResult, alertRecipientsResult, alertRecipientsHistoryResult], [rateLimitsResult, rateLimitsHistoryResult, communityResult, communityHistoryResult], features, [retentionResult, retentionHistoryResult, purgesResult]] = await Promise.all([
     Promise.allSettled([
       getNotificationPlatformSettings(),
@@ -67,8 +69,8 @@ export default async function PlatformSettingsPage() {
       showYoutube ? getYoutubeImportSettings() : Promise.resolve(null),
       showQaf ? getQafSettings() : Promise.resolve(null),
       showCredentials ? getPlatformCredentials() : Promise.resolve(null),
-      getAlertRecipients(),
-      getAlertRecipientsHistory(),
+      showAlertRecipients ? getAlertRecipients() : Promise.resolve(null),
+      showAlertRecipients ? getAlertRecipientsHistory() : Promise.resolve({ entries: [] }),
     ]),
     Promise.allSettled([
       getEdgeRateLimits(),
@@ -171,11 +173,11 @@ export default async function PlatformSettingsPage() {
       ) : (
         <ErrorAlert testId="community-uploads-error">{t('platformSettings.communityUploadsLoadFailed')}</ErrorAlert>
       )}
-      {alertRecipients ? (
+      {showAlertRecipients && (alertRecipients ? (
         <AlertRecipientsSetting view={alertRecipients} history={alertRecipientsHistory} save={saveAlertRecipients} />
       ) : (
         <ErrorAlert testId="alert-recipients-load-error">{t('alertRecipients.loadFailed')}</ErrorAlert>
-      )}
+      ))}
       {showQaf && (qafResult.status === 'fulfilled' && qafResult.value ? (
         <QafSetting initial={qafResult.value} save={saveQafSettings} />
       ) : (

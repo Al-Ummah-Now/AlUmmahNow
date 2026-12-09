@@ -8,7 +8,7 @@ import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { COST_ALERT_DEFAULTS, mergeCostAlertSettings, validateCostCredential, type CostAlertSettings } from '@al-ummah/shared-types';
+import { COST_ALERT_DEFAULTS, mergeCostAlertSettings, parseCostAlertSettings, validateCostCredential, type CostAlertSettings } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import { createTranslator } from '../src/i18n/translate';
@@ -153,6 +153,19 @@ describe('costs model: alerts, connections, deltas', () => {
 });
 
 describe('costs model: alert settings form', () => {
+  it('the spike baseline: whole days from 3 to 30, 7 until an admin sets it (#1427)', () => {
+    const form = settingsToForm(COST_ALERT_DEFAULTS);
+    assert.equal(form.spikeBaselineDays, '7');
+    assert.equal(validateSettingsForm({ ...form, spikeBaselineDays: '14' }).value?.spikeBaselineDays, 14);
+    assert.equal(validateSettingsForm({ ...form, spikeBaselineDays: '٣' }).value?.spikeBaselineDays, 3);
+    for (const bad of ['2', '31', '7.5', '', 'week']) assert.ok(validateSettingsForm({ ...form, spikeBaselineDays: bad }).errors.spikeBaselineDays, bad);
+    // The API applies the same range, and a value saved before the setting existed reads as 7
+    assert.equal((mergeCostAlertSettings(COST_ALERT_DEFAULTS, { spikeBaselineDays: 14 }) as CostAlertSettings).spikeBaselineDays, 14);
+    for (const bad of [2, 31, 3.5, '7']) assert.equal(typeof mergeCostAlertSettings(COST_ALERT_DEFAULTS, { spikeBaselineDays: bad }), 'string', String(bad));
+    assert.equal(parseCostAlertSettings(JSON.stringify({ budgetUsd: 100 })).spikeBaselineDays, 7);
+    assert.equal(parseCostAlertSettings(JSON.stringify({ budgetUsd: 100, spikeBaselineDays: 21 })).spikeBaselineDays, 21);
+  });
+
   it('validates the editable fallback billing-cycle day in both locales and on the API', () => {
     const form = settingsToForm(COST_ALERT_DEFAULTS);
     assert.equal(form.billingCycleStartDay, '23');

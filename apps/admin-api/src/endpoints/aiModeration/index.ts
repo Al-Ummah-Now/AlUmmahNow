@@ -25,7 +25,7 @@ import {
   type D1Like,
   type R2Like,
 } from '../../lib/aiModeration';
-import { isSuperAdmin, AI_QUEUE_OUTCOMES, AI_QUEUE_SORTS, MODERATION_EXTENSION_CATEGORIES, LLAMA_GUARD_CATEGORIES, MODERATION_SURFACES } from '@al-ummah/shared-types';
+import { AI_DAILY_NEURON_CAP_RANGE, isSuperAdmin, AI_QUEUE_OUTCOMES, AI_QUEUE_SORTS, MODERATION_EXTENSION_CATEGORIES, LLAMA_GUARD_CATEGORIES, MODERATION_SURFACES } from '@al-ummah/shared-types';
 import { listAiQueue } from '../../lib/queue/ai-queue';
 import { queueQuery, toFilters } from '../../lib/queue/schema';
 
@@ -186,7 +186,7 @@ export class AiConfigUpdate extends AdminRoute {
           'application/json': {
             schema: z.object({
               enabled: z.boolean().optional(),
-              dailyNeuronCap: z.number().int().min(0).max(10_000_000).optional(),
+              dailyNeuronCap: z.number().int().min(AI_DAILY_NEURON_CAP_RANGE.min).max(AI_DAILY_NEURON_CAP_RANGE.max).optional(),
               liveChatShare: z.number().min(0).max(1).optional(),
               extensionsEnabled: z.boolean().optional(),
               policies: z.record(z.string(), policySchema).optional(),

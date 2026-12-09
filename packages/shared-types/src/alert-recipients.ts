@@ -42,10 +42,22 @@ export const DEFAULT_ALERT_RECIPIENTS: Readonly<AlertRecipients> = Object.freeze
   contact: [SUPPORT_INBOX],
 });
 
-const EMAIL = /^[^\s@<>()[\],;:"]+@[^\s@<>()[\],;:"]+\.[^\s@<>()[\],;:"]{2,}$/;
+const EMAIL = /^([^\s@<>()[\]\\,;:"]+)@([^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]{2,})$/;
 
+/** Direction marks, joiners and other unseen characters (often pasted from an Arabic page): an address has none. */
+// eslint-disable-next-line no-control-regex
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
+
+/** No dot at either end of a part, and never two in a row. */
+const dotsOk = (part: string) => !part.startsWith('.') && !part.endsWith('.') && !part.includes('..');
+
+/** A plain address: at most 254 characters, a local part of at most 64, no backslash, no unseen characters. */
 export function isRecipientAddress(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= 254 && EMAIL.test(value);
+  if (typeof value !== 'string' || value.length > 254 || UNSEEN.test(value)) return false;
+  const m = EMAIL.exec(value);
+  if (!m) return false;
+  const [, local, domain] = m as unknown as [string, string, string];
+  return local.length <= 64 && dotsOk(local) && dotsOk(domain);
 }
 
 export type AlertRecipientsProblem =

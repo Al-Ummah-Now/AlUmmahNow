@@ -223,10 +223,24 @@ async function resolveSecret(binding: MailerEnv['RESEND_API_KEY']): Promise<stri
   return '';
 }
 
+/** The addresses to send to: no E2E sink addresses (outside production), each address once (any case). */
+export function sendableRecipients(addresses: string[], environment: string | undefined): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const address of addresses) {
+    const key = address.trim().toLowerCase();
+    if (!key || seen.has(key) || isSinkAddress(address, environment)) continue;
+    seen.add(key);
+    out.push(address);
+  }
+  return out;
+}
+
 /**
  * Sends one email. Outside production, E2E addresses (@e2e.alummahnow.net,
  * which has no mail server) are not sent: the status is "sunk" and the E2E
- * suite reads it back from the message's record. Never throws. `retryable`
+ * suite reads it back from the message's record; with several recipients only the E2E ones are
+ * dropped, whatever their order, and it is "sunk" only when none is left. Never throws. `retryable`
  * marks failures worth another attempt (network, 429, 5xx).
  */
 export async function sendContactEmail(
@@ -234,7 +248,8 @@ export async function sendContactEmail(
   email: RenderedEmail,
   opts: { idempotencyKey?: string; fetchImpl?: typeof fetch } = {},
 ): Promise<{ status: DeliveryStatus; id?: string; error?: string; retryable?: boolean }> {
-  if (isSinkAddress(email.to, env.ENVIRONMENT)) return { status: 'sunk' };
+  const recipients = sendableRecipients([email.to, ...(email.alsoTo ?? [])], env.ENVIRONMENT);
+  if (!recipients.length) return { status: 'sunk' };
   const key = await resolveSecret(env.RESEND_API_KEY);
   if (!key) return { status: 'failed', error: 'RESEND_API_KEY is not bound', retryable: false };
   const doFetch = opts.fetchImpl ?? fetch;
@@ -248,7 +263,7 @@ export async function sendContactEmail(
       },
       body: JSON.stringify({
         from: env.CONTACT_FROM || DEFAULT_CONTACT_FROM,
-        to: [email.to, ...(email.alsoTo ?? []).filter((a) => a !== email.to && !isSinkAddress(a, env.ENVIRONMENT))],
+        to: recipients,
         subject: email.subject,
         text: email.text,
         html: email.html,

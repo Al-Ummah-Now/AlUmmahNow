@@ -5913,7 +5913,7 @@ const en = {
       kinds: { budget: 'Budget alerts', spike: 'Spend jumps', digest: 'Weekly digest', capacity: 'Database capacity' },
       help: {
         budget: 'When spend reaches a\u00a0budget level, or the month end is forecast over the budget.',
-        spike: 'When a\u00a0day’s spend jumps against the week before it.',
+        spike: 'When a\u00a0day’s spend jumps against the days before it (“Days in the average” in Alert settings).',
         digest: 'A\u00a0summary every {day} at {hour}, New\u00a0York time.',
         digestOff: 'The weekly digest is turned off for everyone right now.',
         capacity: 'When a\u00a0database nears its size limit, is forecast to reach {pct} of it within {days} days, or stays busy.',
@@ -7829,9 +7829,11 @@ const en = {
     invalidAddress: '{kind}: “{address}” is not an email address.',
     countError: '{kind}: list {min} to {max} addresses.',
     saved: 'Saved.',
+    statusCopyFailed: 'Saved, but the status page’s copy of the Status outages list could not be updated. Save again to retry.',
     saveFailed: 'The recipients could not be saved. Try again.',
     loadFailed: 'The alert recipients could not be loaded. Reload the page to try again.',
     readOnly: 'Only super admins can change the alert recipients.',
+    retryStatusCopy: 'Retry the status page copy',
     kinds: {
       errors: { title: 'Errors', help: 'Admin accounts listed here get the Errors email unless they turned it off under Notifications.' },
       status: { title: 'Status outages', help: 'Mailed directly when a status check finds an outage while the admin API is down (production).' },
@@ -8004,6 +8006,7 @@ const en = {
     xCapHint: 'X charges for each post: {post} for text only, {link} with a link. At {zero} nothing is posted to X. Posts with a link pause from {pause} of the cap.',
     xCapMax: 'At most {max}.',
     xCapMaxBudget: 'At most {max}, the monthly budget (Costs › Alert settings).',
+    xCapOverBudget: 'The cap can’t be more than the monthly budget, {max}. Lower it, or raise the budget in Costs › Alert settings.',
     xSpend: '{month}: {cost} spent on {posts} posts (cap {cap})',
     save: 'Save',
     saving: 'Saving…',

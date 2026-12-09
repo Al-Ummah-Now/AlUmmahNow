@@ -2,7 +2,7 @@
 
 import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ALERT_RECIPIENT_KINDS, validateAlertRecipients, type AlertRecipientKind, type AlertRecipients } from '@al-ummah/shared-types';
+import { ALERT_RECIPIENT_KINDS, joinMeta, validateAlertRecipients, type AlertRecipientKind, type AlertRecipients } from '@al-ummah/shared-types';
 import type { ActionResult } from '@/lib/api/errors';
 import type { AlertRecipientsView } from '@/lib/api/admin';
 import type { MessageKey } from '@/i18n/translate';
@@ -32,7 +32,8 @@ const fromText = (text: string) => text.split(/[\n,،;]+/).map((s) => s.trim()).
 
 /**
  * Alert recipients (#1433): who gets error, status, cost and contact mail. One list per kind, one
- * address per line. Every admin reads; super admins change it (audited in admin-api).
+ * address per line. Admins and super admins read (the page hides it from moderators); super admins
+ * change it (audited in admin-api).
  */
 export function AlertRecipientsSetting({
   view,
@@ -50,6 +51,8 @@ export function AlertRecipientsSetting({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The last save could not update the status Worker's copy: saving the same list again retries it
+  const [statusCopyFailed, setStatusCopyFailed] = useState(false);
   const n = (value: number) => formatNumber(value, locale);
   const staff = new Set(view.staffAddresses);
 
@@ -69,7 +72,7 @@ export function AlertRecipientsSetting({
     try {
       const v = raw ? (JSON.parse(raw) as Partial<AlertRecipients>) : null;
       if (!v) return '—';
-      return ALERT_RECIPIENT_KINDS.map((k) => `${t(`alertRecipients.kinds.${k}.title` as MessageKey)}: ${(v[k] ?? []).length ? (v[k] ?? []).join(', ') : '—'}`).join(' · ');
+      return joinMeta(locale, ALERT_RECIPIENT_KINDS.map((k) => `${t(`alertRecipients.kinds.${k}.title` as MessageKey)}: ${(v[k] ?? []).length ? (v[k] ?? []).join(', ') : '—'}`), '·');
     } catch {
       return '—';
     }
@@ -83,7 +86,7 @@ export function AlertRecipientsSetting({
       setError(problem);
       return;
     }
-    if (unchanged) return;
+    if (unchanged && !statusCopyFailed) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -94,7 +97,11 @@ export function AlertRecipientsSetting({
         setError(result.status === 401 ? t('errors.notAuthenticated') : t('alertRecipients.saveFailed'));
         return;
       }
-      setNotice(t('alertRecipients.saved'));
+      // Show the list as saved (lower case, one per line, no repeats)
+      setText(Object.fromEntries(ALERT_RECIPIENT_KINDS.map((k) => [k, toText(result.data.recipients[k])])) as Record<AlertRecipientKind, string>);
+      const copyFailed = result.data.statusMirrored === false;
+      setStatusCopyFailed(copyFailed);
+      setNotice(copyFailed ? t('alertRecipients.statusCopyFailed') : t('alertRecipients.saved'));
       router.refresh();
     } catch (e) {
       logger.error('[platform-settings] Alert recipients save request failed', { error: e instanceof Error ? e.message : String(e) });
@@ -116,8 +123,9 @@ export function AlertRecipientsSetting({
         <fieldset disabled={!view.canEdit || busy} className="grid gap-4 md:grid-cols-2">
           {ALERT_RECIPIENT_KINDS.map((kind) => {
             const { min, max } = view.limits[kind];
-            const listed = fromText(text[kind]).map((a) => a.toLowerCase());
+            const listed = [...new Set(fromText(text[kind]).map((a) => a.toLowerCase()))];
             const outside = STAFF_ONLY.includes(kind) ? listed.filter((a) => view.recipients[kind].includes(a) && !staff.has(a)) : [];
+            const invalid = Boolean(error && !validation.ok && validation.error.kind === kind);
             const defaults = view.defaults[kind];
             return (
               <div key={kind} className="flex min-w-0 flex-col gap-1 text-sm text-fg-muted">
@@ -133,7 +141,8 @@ export function AlertRecipientsSetting({
                     setError(null);
                     setNotice(null);
                   }}
-                  aria-describedby={`${ids}-${kind}-what ${ids}-${kind}-range`}
+                  aria-describedby={`${ids}-${kind}-what ${ids}-${kind}-range${outside.length > 0 ? ` ${ids}-${kind}-not-staff` : ''}`}
+                  aria-invalid={invalid || undefined}
                   className={`${fieldClass} min-w-0 font-mono rtl:text-right`}
                   dir="ltr"
                   spellCheck={false}
@@ -144,7 +153,7 @@ export function AlertRecipientsSetting({
                   {t('alertRecipients.range', { min: n(min), max: n(max), defaults: defaults.length ? defaults.join(', ') : t('alertRecipients.none') })}
                 </span>
                 {outside.length > 0 && (
-                  <span className="text-xs text-warning-fg" data-testid={`alert-recipients-${kind}-not-staff`}>
+                  <span id={`${ids}-${kind}-not-staff`} className="text-xs text-warning-fg" data-testid={`alert-recipients-${kind}-not-staff`}>
                     {t('alertRecipients.notStaff', { addresses: outside.join(', ') })}
                   </span>
                 )}
@@ -163,8 +172,8 @@ export function AlertRecipientsSetting({
         </p>
 
         {view.canEdit ? (
-          <button type="submit" className={primaryButtonClass} disabled={busy || unchanged} data-testid="alert-recipients-save">
-            {busy ? t('platformSettings.saving') : t('platformSettings.save')}
+          <button type="submit" className={primaryButtonClass} disabled={busy || (unchanged && !statusCopyFailed)} data-testid="alert-recipients-save">
+            {busy ? t('platformSettings.saving') : unchanged && statusCopyFailed ? t('alertRecipients.retryStatusCopy') : t('platformSettings.save')}
           </button>
         ) : (
           <p className="text-sm text-fg-muted" data-testid="alert-recipients-read-only">{t('alertRecipients.readOnly')}</p>

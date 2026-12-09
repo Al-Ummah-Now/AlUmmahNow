@@ -40,7 +40,6 @@ apps/admin-api/src/routers/review.router.ts 2
 apps/admin-api/src/routers/reviewAlerts.router.ts 9
 apps/admin-api/src/routers/siteDomains.router.ts 15
 apps/admin-api/src/routers/sites.router.ts 2
-apps/admin-api/src/routers/social.router.ts 2
 apps/admin-api/src/routers/staleUploads.router.ts 6
 apps/admin-api/src/routers/status.router.ts 12
 apps/admin-api/src/routers/suggest.router.ts 4
