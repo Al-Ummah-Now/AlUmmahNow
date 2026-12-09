@@ -15,6 +15,7 @@
  */
 import { Hono, type Context } from 'hono';
 import { hasPermission } from '../lib/roles';
+import { apiError } from '../lib/api-error';
 import { logger } from '../lib/logger';
 import type { ProcessingClientEnv } from '../lib/processing/videosProcessing';
 import { lookupMany } from '../lib/moderation/reportMeta';
@@ -40,9 +41,9 @@ const app = new Hono<Env>();
 const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
 
 app.onError((error, c) => {
-  if (error instanceof HttpError) return c.json({ success: false, code: error.code, error: error.message }, error.status as 400);
+  if (error instanceof HttpError) return apiError(c, error.status as 400, error.code, { error: error.message });
   logger.error('[Social] Request failed', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
-  return c.json({ success: false, code: 'internal_error', error: 'Internal error' }, 500);
+  return apiError(c, 500, 'internal_error', { error: 'Internal error' });
 });
 
 /** Calls api-videos /internal/social (service binding, INTERNAL_API_KEY); its error codes pass through. */
@@ -124,9 +125,12 @@ app.put('/settings', async (c) => {
   const cap = (body as { xMonthlyCapUsd?: unknown }).xMonthlyCapUsd;
   if (cap !== undefined) {
     const ceiling = await xCapCeiling(c);
-    if (typeof cap !== 'number' || !Number.isFinite(cap) || cap < 0 || cap > ceiling.maxUsd) {
-      throw new HttpError(400, ceiling.fromBudget ? 'x_cap_over_budget' : 'invalid_x_cap', `xMonthlyCapUsd must be from 0 to ${ceiling.maxUsd}${ceiling.fromBudget ? ' (the monthly budget)' : ''}`);
+    const amount = typeof cap === 'number' && Number.isFinite(cap) && cap >= 0 ? cap : null;
+    // Over the budget only when it really is an amount above it; a negative or a non-number is invalid
+    if (amount !== null && amount > ceiling.maxUsd && ceiling.fromBudget) {
+      throw new HttpError(400, 'x_cap_over_budget', `xMonthlyCapUsd must be from 0 to ${ceiling.maxUsd} (the monthly budget)`);
     }
+    if (amount === null || amount > ceiling.maxUsd) throw new HttpError(400, 'invalid_x_cap', `xMonthlyCapUsd must be from 0 to ${ceiling.maxUsd}`);
   }
   const current = await callSocial<{ settings: unknown }>(c.env, 'GET', '/admin', actorOf(c));
   const out = await audited(c, SOCIAL_SETTINGS_AUDIT_KEY, current.settings, body, () => callSocial<{ before: unknown; settings: unknown }>(c.env, 'PUT', '/admin/settings', actorOf(c), body));

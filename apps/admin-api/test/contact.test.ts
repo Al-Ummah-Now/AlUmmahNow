@@ -12,7 +12,7 @@ import {
   validateContactInput,
 } from '../src/lib/contact';
 import { hasPermission, permissionsFor } from '../src/lib/roles';
-import { renderAcknowledgement, renderInboxNotification, renderReply, sendContactEmail, quoteText } from '../src/lib/contact-email';
+import { renderAcknowledgement, renderInboxNotification, renderReply, sendableRecipients, sendContactEmail, quoteText } from '../src/lib/contact-email';
 import {
   contactCounts,
   getContactMessage,
@@ -208,6 +208,22 @@ describe('contact emails', () => {
     assert.equal((await sendContactEmail({ RESEND_API_KEY: 'k' }, mail, { fetchImpl: down })).retryable, true, '5xx is retried');
     const offline = (async () => { throw new Error('network'); }) as unknown as typeof fetch;
     assert.equal((await sendContactEmail({ RESEND_API_KEY: 'k' }, mail, { fetchImpl: offline })).retryable, true);
+  });
+
+  it('with several recipients drops only the E2E ones, in any order, and each address once', async () => {
+    const calls: RequestInit[] = [];
+    const ok = (async (_url: string, init: RequestInit) => {
+      calls.push(init);
+      return new Response(JSON.stringify({ id: 're_2' }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const mail = renderReply(message, 'Hi', {});
+    const env = { ENVIRONMENT: 'qa', RESEND_API_KEY: 'k' };
+    // The sink address first no longer sinks the real one after it
+    assert.deepEqual(await sendContactEmail(env, { ...mail, to: 'a@e2e.alummahnow.net', alsoTo: ['ops@example.org', 'OPS@example.org', 'b@E2E.alummahnow.net'] }, { fetchImpl: ok }), { status: 'sent', id: 're_2' });
+    assert.deepEqual(JSON.parse(String(calls[0].body)).to, ['ops@example.org']);
+    assert.deepEqual(await sendContactEmail(env, { ...mail, to: 'a@e2e.alummahnow.net', alsoTo: ['b@e2e.alummahnow.net'] }, { fetchImpl: ok }), { status: 'sunk' });
+    assert.equal(calls.length, 1);
+    assert.deepEqual(sendableRecipients(['x@e2e.alummahnow.net', 'Y@example.org', 'y@example.org'], 'production'), ['x@e2e.alummahnow.net', 'Y@example.org']);
   });
 });
 

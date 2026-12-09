@@ -10,8 +10,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import opsRouter, { parseThresholdInput, projectMonth, THRESHOLD_AUDIT_PREFIX } from '../src/routers/ops.router';
-import { alertEvent, billIdle, budgetStatus, costDrivers, findSpikes, idleProjection, trendBySource, levelOf, syncCostAlerts, wantedAlerts, PLAN_BASE_USD, type AlertSink, type ResourceDay } from '../src/lib/opsCost';
+import { alertEvent, billIdle, budgetStatus, costDrivers, DEFAULT_SPIKE_RULE, findSpikes, idleProjection, trendBySource, levelOf, syncCostAlerts, wantedAlerts, PLAN_BASE_USD, type AlertSink, type ResourceDay } from '../src/lib/opsCost';
 import { hasPermission } from '../src/lib/roles';
+import { COST_ALERT_DEFAULTS } from '@al-ummah/shared-types';
 import { sqliteD1 } from './d1-sqlite';
 import { idleBilledCloudflare, type MeterUsage } from '../src/lib/cfBilling';
 
@@ -338,6 +339,24 @@ describe('spend: budget, idle cost, jumps (lib/opsCost.ts)', () => {
     assert.ok(!keys.includes('ops-cost:spike:qa:worker:tiny-qa'));
     assert.equal(spikes[0].key, 'ops-cost:spike:qa:r2:al-ummah-now-messages-qa');
     assert.equal(spikes[0].day, day(0));
+  });
+
+  it('jumps follow the admin baseline (spikeBaselineDays, #1427): the same day is a jump against 14 days, not against 3', () => {
+    // $1 a day for the last 3 days, nothing before; today $1.50
+    const rows = [rd(0, 'worker:videos-qa', 1.5), rd(1, 'worker:videos-qa', 1), rd(2, 'worker:videos-qa', 1), rd(3, 'worker:videos-qa', 1)];
+    const key = 'ops-cost:spike:qa:worker:videos-qa';
+    // Against the 3 days before it ($1 a day) $1.50 is under 2x
+    assert.ok(!findSpikes(rows, now, { ...DEFAULT_SPIKE_RULE, baselineDays: 3 }).some((s) => s.key === key));
+    // Against 14 days ($3 / 14 ≈ $0.21 a day) it is a jump, worse today than yesterday
+    const spike = findSpikes(rows, now, { ...DEFAULT_SPIKE_RULE, baselineDays: 14 }).find((s) => s.key === key);
+    assert.ok(spike);
+    assert.equal(spike.day, day(0));
+    assert.equal(spike.baseline, 0.21);
+    // The alert names the baseline the admin chose
+    const [alert] = wantedAlerts(null, [spike], { ...COST_ALERT_DEFAULTS, spikeBaselineDays: 14 });
+    assert.match(alert!.message, /over the previous 14 days$/);
+    assert.match(wantedAlerts(null, [spike], { ...COST_ALERT_DEFAULTS, spikeBaselineDays: 3 })[0]!.message, /over the previous 3 days$/);
+    assert.match(wantedAlerts(null, [spike])[0]!.message, /over the previous 7 days$/, 'the default stays a week');
   });
 
   it('alerts: budget levels crossed and a projected overrun, keyed by month; jumps keyed by env and driver', () => {

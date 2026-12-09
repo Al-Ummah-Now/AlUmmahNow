@@ -8,7 +8,7 @@
 import { Num, Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { HTTPException } from 'hono/http-exception';
-import { CATEGORY_SLUG_PATTERN, categoryAssignability, loadVideoCategories, type SearchDb } from '@al-ummah/shared-types';
+import { AI_DAILY_NEURON_CAP_RANGE, CATEGORY_SLUG_PATTERN, categoryAssignability, loadVideoCategories, type SearchDb } from '@al-ummah/shared-types';
 import { AdminRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { logger } from '../../lib/logger';
@@ -36,7 +36,6 @@ const searchDb = (c: AppContext): SearchDb => {
 };
 const reports = (c: AppContext) => c.env.REPORTS_DB as unknown as D1Like;
 const videos = (c: AppContext) => c.env.videos as unknown as ListableBucket;
-const envVars = (c: AppContext) => c.env as unknown as Record<string, string | undefined>;
 const ids = z.array(Str()).min(1).max(MAX_BULK);
 
 abstract class EditRoute extends AdminRoute {
@@ -173,7 +172,7 @@ export class CategorizeConfigUpdate extends EditRoute {
       body: {
         content: {
           'application/json': {
-            schema: z.object({ enabled: z.boolean().optional(), dailyNeuronCap: z.number().int().min(0).max(10_000_000).optional(), threshold: z.number().min(0.3).max(0.95).optional() }),
+            schema: z.object({ enabled: z.boolean().optional(), dailyNeuronCap: z.number().int().min(AI_DAILY_NEURON_CAP_RANGE.min).max(AI_DAILY_NEURON_CAP_RANGE.max).optional(), threshold: z.number().min(0.3).max(0.95).optional() }),
           },
         },
       },

@@ -1,9 +1,11 @@
 /**
  * /api/alert-recipients — who gets each kind of operational mail (#1433; videos admin → Platform
- * settings → Alert recipients). Every admin reads; super admins (ops:manage) change it.
+ * settings → Alert recipients). Admins and super admins read (ops:read, like the other operations
+ * pages; the lists are staff and operations addresses); super admins (ops:manage) change it.
+ * Answers are never cached (private, no-store).
  *
  *   GET  /          { recipients, defaults, limits, saved, updatedAt, updatedBy, staffAddresses (listed addresses of admin accounts) }
- *   PUT  /          { recipients }  every kind, 1–10 addresses (cost 0–10); audited in site_settings_log
+ *   PUT  /          { recipients }  → { changed, statusMirrored, result }; every kind, 1–10 addresses (cost 0–10); audited in site_settings_log
  *   GET  /history   the latest changes, newest first
  */
 import { Hono, type Context } from 'hono';
@@ -23,6 +25,15 @@ const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
 app.onError((error, c) => {
   logger.error('[AlertRecipients] Request failed', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
   return apiError(c, 500, 'internal_error', { error: 'Internal error' });
+});
+
+app.use('*', async (c, next) => {
+  c.header('Cache-Control', 'private, no-store');
+  if (!hasPermission(c.get('auth')?.roles, 'ops:read')) {
+    logger.warn('[AlertRecipients] Permission denied', { userId: actorOf(c), method: c.req.method });
+    return apiError(c, 403, 'forbidden', { error: 'Only admins see the alert recipients' });
+  }
+  return next();
 });
 
 async function view(c: C, fresh = false) {
@@ -46,9 +57,9 @@ app.put('/', async (c) => {
   const body = (await c.req.json().catch(() => null)) as { recipients?: unknown } | null;
   const parsed = validateAlertRecipients(body?.recipients);
   if ('error' in parsed) return apiError(c, 400, 'invalid_recipients', { error: alertRecipientsProblemMessage(parsed.error), problem: parsed.error });
-  const changed = await writeAlertRecipients(c.env, parsed.value, actorOf(c));
-  if (changed) logger.info('[AlertRecipients] Recipients changed', { actorId: actorOf(c), counts: Object.fromEntries(Object.entries(parsed.value).map(([k, v]) => [k, v.length])) });
-  return c.json({ success: true, changed, result: await view(c) });
+  const { changed, statusMirrored } = await writeAlertRecipients(c.env, parsed.value, actorOf(c));
+  if (changed) logger.info('[AlertRecipients] Recipients changed', { actorId: actorOf(c), statusMirrored, counts: Object.fromEntries(Object.entries(parsed.value).map(([k, v]) => [k, v.length])) });
+  return c.json({ success: true, changed, statusMirrored, result: { ...(await view(c)), statusMirrored } });
 });
 
 export default app;

@@ -888,7 +888,7 @@ export async function getPlatformLimitsHistory(key: 'rate-limits' | 'community-u
 }
 
 // Platform settings: alert and contact recipients per kind (admin-api /api/alert-recipients, #1433;
-// every admin reads, super admins change; audited)
+// admins and super admins read, super admins change; audited)
 
 export interface AlertRecipientsView {
   recipients: import('@al-ummah/shared-types').AlertRecipients;
@@ -900,6 +900,8 @@ export interface AlertRecipientsView {
   updatedBy: string | null;
   updatedAt: string | null;
   canEdit: boolean;
+  /** After a save: false when the status Worker's copy (STATUS_DB) could not be updated; saving again retries it */
+  statusMirrored?: boolean;
 }
 
 export async function getAlertRecipients(): Promise<AlertRecipientsView> {

@@ -60,7 +60,11 @@ describe('/api/social', () => {
     const over = await req('/api/social/settings', send('PUT', { xMonthlyCapUsd: 150 }));
     assert.equal(over.status, 400);
     assert.equal(((await over.json()) as any).code, 'x_cap_over_budget');
-    assert.equal((await req('/api/social/settings', send('PUT', { xMonthlyCapUsd: -1 }))).status, 400);
+    for (const bad of [-1, 'lots', null]) {
+      const res = await req('/api/social/settings', send('PUT', { xMonthlyCapUsd: bad }));
+      assert.equal(res.status, 400, String(bad));
+      assert.equal(((await res.json()) as any).code, 'invalid_x_cap', 'a negative or a non-number is invalid, not over the budget');
+    }
     assert.equal(calls.filter((c) => c.method !== 'GET').length, 0);
     assert.deepEqual(await audit(), []);
     assert.equal((await req('/api/social/settings', send('PUT', { xMonthlyCapUsd: 120 }))).status, 200);

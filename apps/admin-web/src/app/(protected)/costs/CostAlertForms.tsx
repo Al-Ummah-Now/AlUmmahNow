@@ -130,7 +130,8 @@ function ThresholdField({ field, label, help, placeholder, value, error, onChang
   return (
     <div>
       <label htmlFor={id} className={labelCls}>{label}</label>
-      <NumberField decimal
+      {/* Whole numbers where the step is 1 (days); decimals everywhere else (money, factors) */}
+      <NumberField decimal={step !== '1'}
         id={id}
         dir="ltr"
         autoComplete="off"
@@ -197,7 +198,7 @@ export function CostThresholds({ settings }: { settings: CostAlertSettings }) {
           <legend className="sr-only">{t('costs.thresholds.budgetTitle')}</legend>
           <p aria-hidden="true" className={groupTitle}>{t('costs.thresholds.budgetTitle')}</p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <ThresholdField ids={ids} field="budgetUsd" label={t('costs.thresholds.budgetUsd')} help={t('costs.thresholds.budgetUsdHelp')} placeholder={t('costs.budget.notSet')} value={form.budgetUsd} error={err('budgetUsd')} onChange={(v) => set('budgetUsd', v)} step="1" />
+            <ThresholdField ids={ids} field="budgetUsd" label={t('costs.thresholds.budgetUsd')} help={t('costs.thresholds.budgetUsdHelp')} placeholder={t('costs.budget.notSet')} value={form.budgetUsd} error={err('budgetUsd')} onChange={(v) => set('budgetUsd', v)} step="0.01" />
             <ThresholdField ids={ids} field="billingCycleStartDay" label={t('costs.thresholds.billingCycleStartDay')} help={t('costs.thresholds.billingCycleStartDayHelp')} value={form.billingCycleStartDay} error={err('billingCycleStartDay')} onChange={(v) => set('billingCycleStartDay', v)} step="1" />
             <ThresholdField ids={ids} field="budgetLevels" label={t('costs.thresholds.budgetLevels')} help={t('costs.thresholds.budgetLevelsHelp')} value={form.budgetLevels} error={err('budgetLevels')} onChange={(v) => set('budgetLevels', v)} step="1" list />
           </div>

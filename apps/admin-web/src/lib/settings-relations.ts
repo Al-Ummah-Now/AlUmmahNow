@@ -220,7 +220,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     anchor: 'alert-recipients',
     labelKey: 'relatedSettings.items.platformAlertRecipients',
     pageLabelKey: 'nav.platformSettings',
-    access: 'any_admin',
+    access: 'ops',
   },
   'platform-qaf': {
     id: 'platform-qaf',
@@ -990,6 +990,8 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
   { from: 'social-switches', to: 'features-social-autopost', kind: 'depends_on' },
   { from: 'social-switches', to: 'social-credentials', kind: 'depends_on' },
   { from: 'social-switches', to: 'costs-fixed', kind: 'shared_budget' },
+  // The X spend cap may not pass the monthly budget set in Costs › Alert settings (#1427)
+  { from: 'social-switches', to: 'costs-thresholds', kind: 'depends_on' },
 
   { from: 'app-config-docs', to: 'features-app-updates', kind: 'depends_on' },
   { from: 'app-config-docs', to: 'features-app-downloads', kind: 'depends_on' },
