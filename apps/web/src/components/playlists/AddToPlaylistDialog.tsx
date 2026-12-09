@@ -24,6 +24,7 @@ import { ListPlus, Lock, Plus, Search, X } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import { addVideosToPlaylist, listPlaylists, type PlaylistWithVideos } from '@/lib/api/playlists';
 import { PLAYLIST_PAGE_SIZE, usePlaylistPages } from '@/hooks/usePlaylistPages';
+
 import { reportError } from '@/lib/errors/reporter';
 import { playlistName } from '@/lib/playlists/playlist-names';
 import { Autocomplete, type AutocompleteOption } from '@/components/ui/Autocomplete';
@@ -35,8 +36,11 @@ import type { PickedVideo } from './VideoPicker';
 import { counted, fill } from './text';
 import { FAINT, MUTED, NOTICE, TEXT } from './styles';
 import { formatVideoCount } from '@/lib/format/videoMeta';
-
 import { joinMeta } from '@/lib/i18n/meta-separator';
+
+/** Pages a search follows while they come back empty (each a bounded read on the server). */
+const SEARCH_FOLLOW_PAGES = 5;
+
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -184,9 +188,19 @@ export default function AddToPlaylistDialog({ open, onOpenChange, channelId, vid
 
   // Typing also asks the server: playlists past the loaded pages are found too
   const searchServer = useCallback(async (q: string): Promise<AutocompleteOption[]> => {
-    const page = await listPlaylists({ channelId, q, limit: PLAYLIST_PAGE_SIZE });
-    if (!page) throw new Error('Playlist search failed');
-    const matches = page.data || [];
+    // A page can come back empty with a cursor: the server reads a bounded slice of the channel's
+    // playlists per page (playlists indexed before titles were searchable are checked one by one),
+    // so follow the cursor a few pages before saying nothing matches
+    let matches: PlaylistWithVideos[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < SEARCH_FOLLOW_PAGES && matches.length === 0; i++) {
+      const page = await listPlaylists({ channelId, q, limit: PLAYLIST_PAGE_SIZE, ...(cursor ? { cursor } : {}) });
+      if (!page) throw new Error('Playlist search failed');
+      matches = page.data || [];
+      // The API answers the next cursor at the top level (as usePlaylistPages reads it)
+      cursor = (page as { cursor?: string | null }).cursor || undefined;
+      if (!cursor) break;
+    }
     setFound((prev) => {
       const next = new Map(prev);
       for (const pl of matches) next.set(pl.id, pl);

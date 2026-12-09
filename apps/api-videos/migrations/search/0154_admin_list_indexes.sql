@@ -95,28 +95,54 @@ BEGIN
   UPDATE index_counters SET value = value - 1 WHERE name = 'creators:no_tier' AND OLD.is_creator = 1 AND OLD.tier_id IS NULL;
   UPDATE index_counters SET value = value - 1 WHERE name = 'creators:profiles_no_tier' AND OLD.is_profile = 1 AND OLD.tier_id IS NULL;
   UPDATE index_counters SET value = value - 1 WHERE name = 'creators:tier:' || OLD.tier_id AND OLD.tier_id IS NOT NULL;
+  -- A tier nobody holds keeps no counter (a deleted tier leaves no row; a missing counter reads 0)
+  DELETE FROM index_counters WHERE name = 'creators:tier:' || OLD.tier_id AND OLD.tier_id IS NOT NULL AND value <= 0;
 END;
 
+-- Only when something counted changes (most content changes only move videos/channels of a creator
+-- who stays one), and each count only when its own predicate changes: no write otherwise
 CREATE TRIGGER IF NOT EXISTS creator_totals_counted_changed AFTER UPDATE OF is_profile, channels, videos, tier_id ON creator_totals
+WHEN (OLD.is_creator = 1) IS NOT (NEW.is_creator = 1) OR (OLD.needs_tier = 1) IS NOT (NEW.needs_tier = 1)
+  OR OLD.tier_id IS NOT NEW.tier_id OR (OLD.is_profile = 1) IS NOT (NEW.is_profile = 1)
 BEGIN
-  UPDATE index_counters SET value = value + (NEW.is_creator = 1) - (OLD.is_creator = 1) WHERE name = 'creators:all';
-  UPDATE index_counters SET value = value + (NEW.needs_tier = 1) - (OLD.needs_tier = 1) WHERE name = 'creators:needs_tier';
-  UPDATE index_counters SET value = value + (NEW.tier_id IS NOT NULL) - (OLD.tier_id IS NOT NULL) WHERE name = 'creators:assigned';
-  UPDATE index_counters SET value = value + (NEW.is_creator = 1 AND NEW.tier_id IS NULL) - (OLD.is_creator = 1 AND OLD.tier_id IS NULL) WHERE name = 'creators:no_tier';
-  UPDATE index_counters SET value = value + (NEW.is_profile = 1 AND NEW.tier_id IS NULL) - (OLD.is_profile = 1 AND OLD.tier_id IS NULL) WHERE name = 'creators:profiles_no_tier';
+  UPDATE index_counters SET value = value + (NEW.is_creator = 1) - (OLD.is_creator = 1)
+  WHERE name = 'creators:all' AND (NEW.is_creator = 1) IS NOT (OLD.is_creator = 1);
+  UPDATE index_counters SET value = value + (NEW.needs_tier = 1) - (OLD.needs_tier = 1)
+  WHERE name = 'creators:needs_tier' AND (NEW.needs_tier = 1) IS NOT (OLD.needs_tier = 1);
+  UPDATE index_counters SET value = value + (NEW.tier_id IS NOT NULL) - (OLD.tier_id IS NOT NULL)
+  WHERE name = 'creators:assigned' AND (NEW.tier_id IS NOT NULL) IS NOT (OLD.tier_id IS NOT NULL);
+  UPDATE index_counters SET value = value + (NEW.is_creator = 1 AND NEW.tier_id IS NULL) - (OLD.is_creator = 1 AND OLD.tier_id IS NULL)
+  WHERE name = 'creators:no_tier' AND (NEW.is_creator = 1 AND NEW.tier_id IS NULL) IS NOT (OLD.is_creator = 1 AND OLD.tier_id IS NULL);
+  UPDATE index_counters SET value = value + (NEW.is_profile = 1 AND NEW.tier_id IS NULL) - (OLD.is_profile = 1 AND OLD.tier_id IS NULL)
+  WHERE name = 'creators:profiles_no_tier' AND (NEW.is_profile = 1 AND NEW.tier_id IS NULL) IS NOT (OLD.is_profile = 1 AND OLD.tier_id IS NULL);
   UPDATE index_counters SET value = value - 1 WHERE name = 'creators:tier:' || OLD.tier_id AND OLD.tier_id IS NOT NULL AND OLD.tier_id IS NOT NEW.tier_id;
+  DELETE FROM index_counters WHERE name = 'creators:tier:' || OLD.tier_id AND OLD.tier_id IS NOT NULL AND OLD.tier_id IS NOT NEW.tier_id AND value <= 0;
   INSERT INTO index_counters (name, value) SELECT 'creators:tier:' || NEW.tier_id, 1 WHERE NEW.tier_id IS NOT NULL AND OLD.tier_id IS NOT NEW.tier_id
     ON CONFLICT(name) DO UPDATE SET value = value + 1;
 END;
 
+-- A row with nothing left (no profile, channels, videos, tier or limit hit) is deleted, so an erased
+-- or departed user leaves no row behind (and creator_totals never outgrows its users)
+CREATE TRIGGER IF NOT EXISTS creator_totals_pruned_changed AFTER UPDATE OF is_profile, channels, videos, tier_id, last_hit_at ON creator_totals
+WHEN NEW.is_profile = 0 AND NEW.channels <= 0 AND NEW.videos <= 0 AND NEW.tier_id IS NULL AND NEW.last_hit_at IS NULL
+BEGIN
+  DELETE FROM creator_totals WHERE user_id = NEW.user_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS creator_totals_pruned_added AFTER INSERT ON creator_totals
+WHEN NEW.is_profile = 0 AND NEW.channels <= 0 AND NEW.videos <= 0 AND NEW.tier_id IS NULL AND NEW.last_hit_at IS NULL
+BEGIN
+  DELETE FROM creator_totals WHERE user_id = NEW.user_id;
+END;
+
 -- Feeds. A missing row is created with the user's id as its name; deltas apply to the counts. The
 -- backfill job recomputes every existing user in one statement each, after which the deltas keep
--- the row exact.
+-- the row exact. Each feed writes one statement, and only when its value changes.
 CREATE TRIGGER IF NOT EXISTS creator_totals_content_added AFTER INSERT ON content_ownership
 WHEN NEW.kind IN ('channel', 'video') AND NEW.is_deleted = 0 AND NEW.owner_id IS NOT NULL
 BEGIN
-  INSERT INTO creator_totals (user_id, sort_name) VALUES (NEW.owner_id, lower(NEW.owner_id)) ON CONFLICT(user_id) DO NOTHING;
-  UPDATE creator_totals SET channels = channels + (NEW.kind = 'channel'), videos = videos + (NEW.kind = 'video') WHERE user_id = NEW.owner_id;
+  INSERT INTO creator_totals (user_id, sort_name, channels, videos) VALUES (NEW.owner_id, lower(NEW.owner_id), NEW.kind = 'channel', NEW.kind = 'video')
+  ON CONFLICT(user_id) DO UPDATE SET channels = channels + excluded.channels, videos = videos + excluded.videos;
 END;
 
 CREATE TRIGGER IF NOT EXISTS creator_totals_content_removed AFTER DELETE ON content_ownership
@@ -130,10 +156,9 @@ WHEN NEW.kind IN ('channel', 'video') AND (OLD.owner_id IS NOT NEW.owner_id OR O
 BEGIN
   UPDATE creator_totals SET channels = channels - (OLD.kind = 'channel'), videos = videos - (OLD.kind = 'video')
   WHERE user_id = OLD.owner_id AND OLD.is_deleted = 0;
-  INSERT INTO creator_totals (user_id, sort_name) SELECT NEW.owner_id, lower(NEW.owner_id) WHERE NEW.owner_id IS NOT NULL AND NEW.is_deleted = 0
-    ON CONFLICT(user_id) DO NOTHING;
-  UPDATE creator_totals SET channels = channels + (NEW.kind = 'channel'), videos = videos + (NEW.kind = 'video')
-  WHERE user_id = NEW.owner_id AND NEW.is_deleted = 0;
+  INSERT INTO creator_totals (user_id, sort_name, channels, videos)
+  SELECT NEW.owner_id, lower(NEW.owner_id), NEW.kind = 'channel', NEW.kind = 'video' WHERE NEW.owner_id IS NOT NULL AND NEW.is_deleted = 0
+  ON CONFLICT(user_id) DO UPDATE SET channels = channels + excluded.channels, videos = videos + excluded.videos;
 END;
 
 CREATE TRIGGER IF NOT EXISTS creator_totals_profile_added AFTER INSERT ON content_ownership WHEN NEW.kind = 'profile'
@@ -141,15 +166,23 @@ BEGIN
   INSERT INTO creator_totals (user_id, is_profile, sort_name, name_key, handle_key, email_key)
   VALUES (NEW.id, NEW.is_deleted = 0, lower(COALESCE(NEW.admin_title, NEW.handle, NEW.id)), lower(NEW.admin_title), lower(NEW.handle), lower(NEW.email))
   ON CONFLICT(user_id) DO UPDATE SET is_profile = excluded.is_profile, sort_name = excluded.sort_name,
-    name_key = excluded.name_key, handle_key = excluded.handle_key, email_key = excluded.email_key;
+    name_key = excluded.name_key, handle_key = excluded.handle_key, email_key = excluded.email_key
+  WHERE creator_totals.is_profile IS NOT excluded.is_profile OR creator_totals.sort_name IS NOT excluded.sort_name
+    OR creator_totals.name_key IS NOT excluded.name_key OR creator_totals.handle_key IS NOT excluded.handle_key
+    OR creator_totals.email_key IS NOT excluded.email_key;
 END;
 
-CREATE TRIGGER IF NOT EXISTS creator_totals_profile_changed AFTER UPDATE OF is_deleted, admin_title, handle, email ON content_ownership WHEN NEW.kind = 'profile'
+CREATE TRIGGER IF NOT EXISTS creator_totals_profile_changed AFTER UPDATE OF is_deleted, admin_title, handle, email ON content_ownership
+WHEN NEW.kind = 'profile' AND (OLD.is_deleted IS NOT NEW.is_deleted OR OLD.admin_title IS NOT NEW.admin_title
+  OR OLD.handle IS NOT NEW.handle OR OLD.email IS NOT NEW.email)
 BEGIN
   INSERT INTO creator_totals (user_id, is_profile, sort_name, name_key, handle_key, email_key)
   VALUES (NEW.id, NEW.is_deleted = 0, lower(COALESCE(NEW.admin_title, NEW.handle, NEW.id)), lower(NEW.admin_title), lower(NEW.handle), lower(NEW.email))
   ON CONFLICT(user_id) DO UPDATE SET is_profile = excluded.is_profile, sort_name = excluded.sort_name,
-    name_key = excluded.name_key, handle_key = excluded.handle_key, email_key = excluded.email_key;
+    name_key = excluded.name_key, handle_key = excluded.handle_key, email_key = excluded.email_key
+  WHERE creator_totals.is_profile IS NOT excluded.is_profile OR creator_totals.sort_name IS NOT excluded.sort_name
+    OR creator_totals.name_key IS NOT excluded.name_key OR creator_totals.handle_key IS NOT excluded.handle_key
+    OR creator_totals.email_key IS NOT excluded.email_key;
 END;
 
 CREATE TRIGGER IF NOT EXISTS creator_totals_profile_removed AFTER DELETE ON content_ownership WHEN OLD.kind = 'profile'
@@ -160,25 +193,27 @@ END;
 CREATE TRIGGER IF NOT EXISTS creator_totals_tier_added AFTER INSERT ON creator_tier_assignments
 BEGIN
   INSERT INTO creator_totals (user_id, tier_id, sort_name) VALUES (NEW.user_id, NEW.tier_id, lower(NEW.user_id))
-  ON CONFLICT(user_id) DO UPDATE SET tier_id = excluded.tier_id;
+  ON CONFLICT(user_id) DO UPDATE SET tier_id = excluded.tier_id WHERE creator_totals.tier_id IS NOT excluded.tier_id;
 END;
 
 CREATE TRIGGER IF NOT EXISTS creator_totals_tier_changed AFTER UPDATE OF user_id, tier_id ON creator_tier_assignments
+WHEN OLD.user_id IS NOT NEW.user_id OR OLD.tier_id IS NOT NEW.tier_id
 BEGIN
   UPDATE creator_totals SET tier_id = NULL WHERE user_id = OLD.user_id AND OLD.user_id IS NOT NEW.user_id;
   INSERT INTO creator_totals (user_id, tier_id, sort_name) VALUES (NEW.user_id, NEW.tier_id, lower(NEW.user_id))
-  ON CONFLICT(user_id) DO UPDATE SET tier_id = excluded.tier_id;
+  ON CONFLICT(user_id) DO UPDATE SET tier_id = excluded.tier_id WHERE creator_totals.tier_id IS NOT excluded.tier_id;
 END;
 
 CREATE TRIGGER IF NOT EXISTS creator_totals_tier_removed AFTER DELETE ON creator_tier_assignments
 BEGIN
-  UPDATE creator_totals SET tier_id = NULL WHERE user_id = OLD.user_id;
+  UPDATE creator_totals SET tier_id = NULL WHERE user_id = OLD.user_id AND tier_id IS NOT NULL;
 END;
 
 CREATE TRIGGER IF NOT EXISTS creator_totals_limit_hit AFTER INSERT ON upload_limit_hits
 BEGIN
   INSERT INTO creator_totals (user_id, last_hit_at, sort_name) VALUES (NEW.user_id, NEW.hit_at, lower(NEW.user_id))
-  ON CONFLICT(user_id) DO UPDATE SET last_hit_at = max(COALESCE(creator_totals.last_hit_at, 0), excluded.last_hit_at);
+  ON CONFLICT(user_id) DO UPDATE SET last_hit_at = excluded.last_hit_at
+  WHERE creator_totals.last_hit_at IS NULL OR excluded.last_hit_at > creator_totals.last_hit_at;
 END;
 
 -- ---------------------------------------------------------------------------------------------
@@ -229,7 +264,7 @@ END;
 -- search_text is every name of the playlist (title, name, translations), NFKC and lower-cased,
 -- written by the ownership sync (NULL on rows written before; the playlist ownership rebuild fills it).
 ALTER TABLE content_ownership ADD COLUMN search_text TEXT;
-CREATE INDEX IF NOT EXISTS idx_content_ownership_owner_updated ON content_ownership (kind, owner_id, COALESCE(updated_at, 0), id) WHERE kind = 'playlist';
+CREATE INDEX IF NOT EXISTS idx_content_ownership_owner_updated ON content_ownership (kind, owner_id, COALESCE(updated_at, 0), id) WHERE kind = 'playlist' AND channel_id IS NULL;
 
 -- ---------------------------------------------------------------------------------------------
 -- A new database has nothing to fill: its rows are all written from here on, through the triggers

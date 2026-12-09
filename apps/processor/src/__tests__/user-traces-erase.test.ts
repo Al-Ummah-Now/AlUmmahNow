@@ -51,6 +51,7 @@ function seed() {
   for (const userId of [USER, OTHER]) {
     search.raw.prepare(`INSERT INTO upload_rate_windows (user_id, operation, period, window_start, count) VALUES (?, 'upload', 'day', 1, 3)`).run(userId);
     search.raw.prepare(`INSERT INTO upload_rate_leases (user_id, operation, lease_id, expires_at) VALUES (?, 'upload', 'lease_1', 9999999999999)`).run(userId);
+    search.raw.prepare(`INSERT INTO upload_limit_hits (id, user_id, period, tier_id, hit_at) VALUES (?, ?, 'hour', 'creator', 1)`).run(`hit_${userId}`, userId);
     search.raw.prepare(`INSERT INTO creator_tier_assignments (user_id, tier_id, source, assigned_by, assigned_at) VALUES (?, 'creator', 'admin', 'usr_admin', '2026-11-13')`).run(userId);
     search.raw.prepare(`INSERT INTO creator_terms_acceptances (user_id, terms_version, accepted_at) VALUES (?, ?, ?)`).run(userId, CURRENT_CREATOR_TERMS_VERSION, now);
     search.raw.prepare(`INSERT INTO caption_minute_usage (user_id, period, minutes, updated_at) VALUES (?, '2026-11', 12, ?)`).run(userId, now);
@@ -113,9 +114,12 @@ describe('eraseUserTraces (#1059)', () => {
   it('deletes invites, error-group membership and category suggestions; anonymises error events, keeping the errors', async () => {
     const { reports, search } = seed();
     const result = await eraseUserTraces(reports, search, USER, ERASED);
-    expect(result).toEqual({ invites: 1, errorUsers: 1, errorEvents: 2, errorRefs: 1, errorDiagnostics: 1, categorySuggestions: 1, rateLimits: 2, creatorTier: 1, creatorTerms: 1, captionMinutes: 5, tierRequests: 2, billing: 6, support: 5, adminDeletions: 0, adminJobs: 0 });
+    expect(result).toEqual({ invites: 1, errorUsers: 1, errorEvents: 2, errorRefs: 1, errorDiagnostics: 1, categorySuggestions: 1, rateLimits: 3, creatorTier: 1, creatorTotals: 1, creatorTerms: 1, captionMinutes: 5, tierRequests: 2, billing: 6, support: 5, adminDeletions: 0, adminJobs: 0 });
 
     expect(reports.raw.prepare('SELECT id FROM creator_invites ORDER BY id').all()).toEqual([{ id: 'inv_2' }]);
+    // The admin Creators index keeps no row of the erased user; the other user's row and the counts stay right
+    expect(search.raw.prepare('SELECT user_id FROM creator_totals ORDER BY user_id').all()).toEqual([{ user_id: OTHER }]);
+    expect(search.raw.prepare("SELECT value FROM index_counters WHERE name = 'creators:tier:creator'").get()).toEqual({ value: 1 });
     expect(reports.raw.prepare('SELECT user_key FROM error_group_users').all()).toEqual([{ user_key: OTHER }]);
     const events = reports.raw.prepare('SELECT id, user_id, message, stack, extra_json FROM error_events ORDER BY id').all();
     expect(events).toEqual([
@@ -168,7 +172,7 @@ describe('eraseUserTraces (#1059)', () => {
   it('is idempotent and works without the search database', async () => {
     const { reports, search } = seed();
     await eraseUserTraces(reports, search, USER, ERASED);
-    expect(await eraseUserTraces(reports, search, USER, ERASED)).toEqual({ invites: 0, errorUsers: 0, errorEvents: 0, errorRefs: 0, errorDiagnostics: 0, categorySuggestions: 0, rateLimits: 0, creatorTier: 0, creatorTerms: 0, captionMinutes: 0, tierRequests: 0, billing: 0, support: 0, adminDeletions: 0, adminJobs: 0 });
+    expect(await eraseUserTraces(reports, search, USER, ERASED)).toEqual({ invites: 0, errorUsers: 0, errorEvents: 0, errorRefs: 0, errorDiagnostics: 0, categorySuggestions: 0, rateLimits: 0, creatorTier: 0, creatorTotals: 0, creatorTerms: 0, captionMinutes: 0, tierRequests: 0, billing: 0, support: 0, adminDeletions: 0, adminJobs: 0 });
     expect((await eraseUserTraces(reports, undefined, OTHER, ERASED)).categorySuggestions).toBe(0);
   });
 

@@ -207,10 +207,11 @@ export function normalizeTitleSearch(value: string): string {
 }
 
 /** A playlist's names for the title search: title, name and each translation (see OwnershipRow.searchText). */
-export function playlistSearchText(obj: Raw): string | null {
+export function playlistSearchText(obj: Raw): string {
   const localized = obj.titleLocalized && typeof obj.titleLocalized === 'object' && !Array.isArray(obj.titleLocalized) ? Object.values(obj.titleLocalized as Raw) : [];
   const names = [obj.title, obj.name, ...localized].filter((v): v is string => typeof v === 'string' && !!v.trim()).map(normalizeTitleSearch);
-  return names.length ? [...new Set(names)].join('\n') : null;
+  // '' (not NULL) for an untitled playlist: NULL means "written before search_text" (always a candidate)
+  return [...new Set(names)].join('\n');
 }
 
 /**

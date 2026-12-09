@@ -244,7 +244,7 @@ async function listCreatorsFromIndex(
 /** The creator notices: users who need a tier, and who hit an upload limit in 7 days (each cached a minute). */
 async function creatorNotices(db: D1Database, nowMs: number, unassignedTier: CreatorTier | null): Promise<{ needsTier: number; limitHits7d: number }> {
 	if (await isAdminIndexComplete(db as never, 'creators')) {
-		const n = await creatorNoticesFromIndex(db, nowMs, !tierAllowsUploads(unassignedTier));
+		const n = await creatorNoticesFromIndex(db, nowMs, !tierAllowsUploads(unassignedTier), false);
 		return { needsTier: n.needsTier, limitHits7d: n.limitHits7d };
 	}
 	const weekAgo = Math.floor(nowMs / 1000) - 7 * 86400;

@@ -2677,7 +2677,7 @@ const en = {
     title: 'Video Indices',
     subtitle: 'Freshness of the precomputed video section indices',
     totalVideos: 'Total videos',
-    notCounted: 'Not counted yet: use Rebuild under "Admin list counts not filled yet" on the Errors page',
+    notCounted: 'Not counted yet: use Rebuild under “Admin list counts not filled yet” on the Errors page',
     tableCaption: 'Index status',
     colName: 'Index',
     colCount: 'Entries',

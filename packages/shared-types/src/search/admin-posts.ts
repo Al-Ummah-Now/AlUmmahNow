@@ -8,12 +8,19 @@
  * indexes, and filled for older posts by the 'search.rebuild-admin-lists' admin job.
  */
 
+import { COMMUNITY_POST_KEY } from './documents';
 import { buildIndexText } from './normalize';
 import { NOT_TOMBSTONED, tombstoneStatement, type SearchDb, type SearchStatement } from './store';
 
 export const ADMIN_POSTS_TABLE = 'admin_posts';
 /** Tombstone namespace of this index (the search table uses the bare entity type). */
 export const ADMIN_POSTS_TOMBSTONE = 'admin:post';
+
+/** The channel id in a post's R2 key (posts/<channelId>/<id>.json), or null for any other key. */
+export function postChannelIdFromKey(key: string | null | undefined): string | null {
+  const match = key ? COMMUNITY_POST_KEY.exec(key) : null;
+  return match && match[2] !== 'index' ? match[1] : null;
+}
 
 export interface AdminPostIndexRow {
   id: string;
@@ -75,15 +82,29 @@ export function projectAdminPost(id: string, raw: unknown, channelIdFromKey?: st
 
 /**
  * Statements that bring the post's admin row in line with the stored object (null = deleted).
- * A row is only replaced by an equal or newer version, and never after a later delete.
+ * A row is only replaced by an equal or newer version, and never by one at or before a delete:
+ * - a real delete (null) tombstones at the newer of its version and the row's, then deletes the
+ *   row whatever its version (a skewed clock can't leave it behind);
+ * - a post marked deleted tombstones at its own version and drops an older or equal row, so an
+ *   older snapshot can't bring it back while a newer write (a restore) can.
  */
 export function adminPostStatements(db: SearchDb, id: string, object: unknown, version: number, channelIdFromKey?: string | null): SearchStatement[] {
   const row = object == null ? null : projectAdminPost(id, object, channelIdFromKey);
   if (!row) {
-    const statements = [db.prepare(`DELETE FROM ${ADMIN_POSTS_TABLE} WHERE id = ? AND source_version <= ?`).bind(id, version)];
-    // Only a real delete is final: a post marked deleted can be restored by a newer write
-    if (object == null) statements.unshift(tombstoneStatement(db, ADMIN_POSTS_TOMBSTONE, id, version));
-    return statements;
+    if (object == null) {
+      return [
+        db.prepare(
+          `INSERT INTO search_tombstones (entity, id, version)
+           VALUES (?1, ?2, max(?3, COALESCE((SELECT source_version FROM ${ADMIN_POSTS_TABLE} WHERE id = ?2), 0)))
+           ON CONFLICT(entity, id) DO UPDATE SET version = max(version, excluded.version)`,
+        ).bind(ADMIN_POSTS_TOMBSTONE, id, version),
+        db.prepare(`DELETE FROM ${ADMIN_POSTS_TABLE} WHERE id = ?`).bind(id),
+      ];
+    }
+    return [
+      tombstoneStatement(db, ADMIN_POSTS_TOMBSTONE, id, version),
+      db.prepare(`DELETE FROM ${ADMIN_POSTS_TABLE} WHERE id = ? AND source_version <= ?`).bind(id, version),
+    ];
   }
   return [
     db

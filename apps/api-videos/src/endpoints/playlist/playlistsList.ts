@@ -13,12 +13,6 @@ import { playlistListIds, scheduleOwnershipHeal, waitUntilOf } from "../../lib/s
 import { isIndexPageCursor, pageFromIndex } from "../../lib/search/indexPage";
 import { normalizeTitleQuery } from "../video/videoList";
 
-/** Where a channelId/mine page starts: their cursor is the offset of the next page. */
-export function pageOffset(cursor: string | undefined): number {
-    const n = Number.parseInt(cursor ?? "", 10);
-    return Number.isFinite(n) && n > 0 ? n : 0;
-}
-
 /** Whether the playlist's name (title, name or a translation) contains `query` (normalizeTitleQuery). */
 export function playlistMatches(playlist: { title?: unknown; name?: unknown; titleLocalized?: unknown }, query: string): boolean {
     const localized = playlist.titleLocalized && typeof playlist.titleLocalized === "object" ? Object.values(playlist.titleLocalized as Record<string, unknown>) : [];

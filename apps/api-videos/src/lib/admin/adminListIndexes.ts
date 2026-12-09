@@ -18,7 +18,7 @@
  * retried with backoff by the admin-jobs queue and, after the last retry, listed on the Errors page.
  * Every step is idempotent (recomputes are absolute, the count advance is guarded by `upto`).
  */
-import { adminPostStatements, COMMUNITY_POST_KEY, type AdminJob, type SearchDb, type SearchStatement } from '@al-ummah/shared-types';
+import { adminPostStatements, COMMUNITY_POST_KEY, r2Version, type AdminJob, type SearchDb, type SearchStatement } from '@al-ummah/shared-types';
 import { createJob, listJobs, type JobEnv, type JobOutcome } from './jobs';
 import { logger } from '../logger';
 
@@ -40,8 +40,16 @@ export const VISIBLE_VIDEOS_COUNTER = 'search_videos:visible';
 export type AdminListIndex = 'creators' | 'posts';
 export const adminIndexCompleteKey = (index: AdminListIndex) => `admin-index:complete:${index}`;
 
-export type AdminListsPhase = 'videos-count' | 'profiles' | 'channel-owners' | 'video-owners' | 'tiers' | 'posts' | 'finish';
-const PHASES: AdminListsPhase[] = ['videos-count', 'profiles', 'channel-owners', 'video-owners', 'tiers', 'posts', 'finish'];
+/**
+ * The job's phases, in order. The user phases recompute every user any source names (profiles,
+ * channel and video owners, tier holders, users with limit hits), then every row creator_totals
+ * already has: rows the triggers created before the job (with partial, possibly negative counts)
+ * are made exact, and those with nothing left are dropped.
+ */
+export type AdminListsPhase = 'videos-count' | 'profiles' | 'channel-owners' | 'video-owners' | 'tiers' | 'limit-hitters' | 'existing-rows' | 'posts' | 'finish';
+const PHASES: AdminListsPhase[] = ['videos-count', 'profiles', 'channel-owners', 'video-owners', 'tiers', 'limit-hitters', 'existing-rows', 'posts', 'finish'];
+type UserPhase = 'profiles' | 'channel-owners' | 'video-owners' | 'tiers' | 'limit-hitters' | 'existing-rows';
+const USER_PHASES = new Set<AdminListsPhase>(['profiles', 'channel-owners', 'video-owners', 'tiers', 'limit-hitters', 'existing-rows']);
 
 export interface AdminListsEnv extends JobEnv {
 	community_posts?: R2Bucket;
@@ -108,21 +116,28 @@ export function recomputeCreatorsStatement(db: SearchDb, userIds: string[]): Sea
 			 ON CONFLICT(user_id) DO UPDATE SET
 			   is_profile = excluded.is_profile, channels = excluded.channels, videos = excluded.videos, tier_id = excluded.tier_id,
 			   last_hit_at = excluded.last_hit_at, sort_name = excluded.sort_name, name_key = excluded.name_key,
-			   handle_key = excluded.handle_key, email_key = excluded.email_key`,
+			   handle_key = excluded.handle_key, email_key = excluded.email_key
+			 WHERE creator_totals.is_profile IS NOT excluded.is_profile OR creator_totals.channels IS NOT excluded.channels
+			   OR creator_totals.videos IS NOT excluded.videos OR creator_totals.tier_id IS NOT excluded.tier_id
+			   OR creator_totals.last_hit_at IS NOT excluded.last_hit_at OR creator_totals.sort_name IS NOT excluded.sort_name
+			   OR creator_totals.name_key IS NOT excluded.name_key OR creator_totals.handle_key IS NOT excluded.handle_key
+			   OR creator_totals.email_key IS NOT excluded.email_key`,
 		)
 		.bind(JSON.stringify(userIds));
 }
 
 /** The next batch of user ids of a phase after `after` (each a seek on a key or an index). */
-async function nextUsers(db: SearchDb, phase: AdminListsPhase, after: string): Promise<string[]> {
-	const sql: Partial<Record<AdminListsPhase, string>> = {
+async function nextUsers(db: SearchDb, phase: UserPhase, after: string): Promise<string[]> {
+	const sql: Record<UserPhase, string> = {
 		profiles: `SELECT id AS u FROM content_ownership WHERE kind = 'profile' AND id > ? ORDER BY id LIMIT ?`,
 		'channel-owners': `SELECT DISTINCT owner_id AS u FROM content_ownership WHERE kind = 'channel' AND owner_id > ? ORDER BY owner_id LIMIT ?`,
 		'video-owners': `SELECT DISTINCT owner_id AS u FROM content_ownership WHERE kind = 'video' AND owner_id > ? ORDER BY owner_id LIMIT ?`,
 		tiers: `SELECT user_id AS u FROM creator_tier_assignments WHERE user_id > ? ORDER BY user_id LIMIT ?`,
+		// idx_upload_limit_hits_user (user_id, hit_at)
+		'limit-hitters': `SELECT DISTINCT user_id AS u FROM upload_limit_hits WHERE user_id > ? ORDER BY user_id LIMIT ?`,
+		'existing-rows': `SELECT user_id AS u FROM creator_totals WHERE user_id > ? ORDER BY user_id LIMIT ?`,
 	};
 	const query = sql[phase];
-	if (!query) return [];
 	const { results } = await db.prepare(query).bind(after, USER_BATCH).all<{ u: string }>();
 	return (results ?? []).map((r) => String(r.u));
 }
@@ -146,7 +161,7 @@ export async function advanceVisibleCount(db: SearchDb): Promise<boolean> {
 		.first<{ r: number }>();
 	// No full batch left: count the rest and mark the count complete in the same statement
 	const to = edge ? Number(edge.r) : COUNTED_ALL;
-	await db
+	const result = await db
 		.prepare(
 			`UPDATE index_counters SET
 			   value = value + (SELECT COUNT(*) FROM search_videos WHERE rowid > ?1 AND rowid <= ?2 AND visible = 1),
@@ -155,7 +170,9 @@ export async function advanceVisibleCount(db: SearchDb): Promise<boolean> {
 		)
 		.bind(upto, to, VISIBLE_VIDEOS_COUNTER)
 		.run();
-	return to >= COUNTED_ALL;
+	// Another step moved `upto` first (a redelivered message): not done here; the next call re-reads it
+	const changed = Number((result as { meta?: { changes?: number } } | null)?.meta?.changes ?? 0) > 0;
+	return changed && to >= COUNTED_ALL;
 }
 
 // ---------------------------------------------------------------------------
@@ -174,7 +191,7 @@ async function indexPostsPage(env: AdminListsEnv, db: SearchDb, cursor: string |
 		if (!stored) continue;
 		const record = await stored.json().catch(() => null);
 		if (record === null) continue;
-		const version = stored.uploaded instanceof Date ? stored.uploaded.getTime() : Date.now();
+		const version = r2Version(stored) ?? Date.now();
 		statements.push(...adminPostStatements(db, match[2], record, version, match[1]));
 	}
 	if (statements.length) await db.batch(statements);
@@ -227,9 +244,9 @@ export async function runAdminListsStep(env: AdminListsEnv, job: AdminJob): Prom
 		let done = false;
 		for (let i = 0; i < STATEMENTS_PER_STEP && !done; i++) done = await advanceVisibleCount(db);
 		if (done) next('videos-count');
-	} else if (phase === 'profiles' || phase === 'channel-owners' || phase === 'video-owners' || phase === 'tiers') {
+	} else if (USER_PHASES.has(phase)) {
 		for (let i = 0; i < STATEMENTS_PER_STEP; i++) {
-			const ids = await nextUsers(db, phase, after);
+			const ids = await nextUsers(db, phase as UserPhase, after);
 			if (ids.length) {
 				await recomputeCreatorsStatement(db, ids).run();
 				users += ids.length;
