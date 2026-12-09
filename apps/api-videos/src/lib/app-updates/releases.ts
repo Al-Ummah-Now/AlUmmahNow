@@ -203,7 +203,7 @@ export interface ReleasesDocument {
 	 * Tags in a feed with neither a manifest nor checksums (a draft, a release still being published,
 	 * or a git tag that never got a release), per source: when they are looked at next.
 	 */
-	unpublished?: Record<string, Record<string, { since: string; next: string; checks: number; missing?: string }>>;
+	unpublished?: Record<string, Record<string, { since: string; next: string; checks: number; missing?: string; channel?: AppUpdateChannel }>>;
 	/** Since when GitHub has answered the index with a rate limit, run after run (cleared by a good read) */
 	githubLimitedSince?: string;
 }
@@ -874,9 +874,9 @@ function sourceView(doc: Pick<ReleasesDocument, 'seen' | 'seenBeta' | 'quarantin
 }
 
 /** Whether a tag waiting for its release files is newer than anything its channel read cleanly (looked at hourly) */
-export function waitingIsNew(doc: Pick<ReleasesDocument, 'seen' | 'seenBeta' | 'quarantined' | 'entries'>, sourceId: string, tag: string): boolean {
+export function waitingIsNew(doc: Pick<ReleasesDocument, 'seen' | 'seenBeta' | 'quarantined' | 'entries'>, sourceId: string, tag: string, channel?: AppUpdateChannel): boolean {
 	const v = sourceView(doc, sourceId);
-	return v.newer(tag, v.track(tag));
+	return v.newer(tag, v.track(tag, channel));
 }
 
 /**
@@ -896,7 +896,7 @@ export function behindReason(doc: Pick<ReleasesDocument, 'seen' | 'seenBeta' | '
 			continue;
 		}
 		const waiting = Object.entries(doc.unpublished?.[sourceId] ?? {})
-			.filter(([tag]) => v.track(tag) === t && v.newer(tag, t))
+			.filter(([tag, w]) => v.track(tag, w.channel) === t && v.newer(tag, t))
 			.sort(([a], [b]) => compareAppVersions(v.usable(b) as string, v.usable(a) as string));
 		if (waiting.length) {
 			const [tag, w] = waiting[0];
@@ -1013,7 +1013,17 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			}
 			// A bucket with nothing of this repo: no staff builds, so no key list is demanded either. Once it has an
 			// index, a missing key list fails closed like GitHub's.
-			if (source.present && !(await source.present())) continue;
+			if (source.present) {
+				let present: boolean;
+				try {
+					present = await source.present();
+				} catch (error) {
+					// The bucket can't be read (an R2 error): that source waits for the next run; GitHub's results are kept
+					logger.warn('[AppUpdates] Admin release bucket unreadable; retried next run', { source: source.id, error: error instanceof Error ? error.message : String(error) });
+					continue;
+				}
+				if (!present) continue;
+			}
 			// A root key was configured for the repo, yet none is usable now (the variable emptied or mistyped): the key
 			// list can't be checked, so nothing of the repo is read under the keys accepted before (fail closed)
 			if (!keyless.has(repo) && !roots[repo]?.length) {
@@ -1046,7 +1056,6 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				failed(source, 'key_list_unreadable');
 				continue;
 			}
-			if (opts.recheckUnpublished) requeue((q) => q.source === source.id);
 			// Fail closed: once a root key is configured for a repo, nothing of it is indexed (and no tag is marked
 			// seen) until a key list signed by that root key has been accepted. Unsigned indexing is only for repos
 			// with no root key at all.
@@ -1055,6 +1064,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				failed(source, 'key_list_not_accepted');
 				continue;
 			}
+			if (opts.recheckUnpublished) requeue((q) => q.source === source.id);
 			let tags: string[];
 			let via: SourceHealth['via'] = 'feed';
 			let feedReason: string | undefined;
@@ -1133,23 +1143,36 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					failed(source, 'manifest_unreadable');
 					continue;
 				}
-				// A manifest whose signature isn't there yet: a release still uploading its files one by one. Waits like
-				// a draft (not quarantined for good, so it is read again once the signature is up).
-				const uploading = outcome.kind === 'quarantined' && outcome.reason === 'missing_signature' ? 'app-release.json.sig' : undefined;
+				// A manifest whose signature isn't there yet: a GitHub release still uploading its files one by one. Waits
+				// like a draft (not quarantined for good, so it is read again once the signature is up). The admin bucket
+				// is written by its own tool, not a release upload: a missing signature there is quarantined and reported.
+				const uploading = !source.private && outcome.kind === 'quarantined' && outcome.reason === 'missing_signature' ? 'app-release.json.sig' : undefined;
+				// The channel its (unverified) manifest names: a numeric beta tag waiting must not hold up stable
+				const waitChannel = uploading && outcome.kind === 'quarantined' ? outcome.channel : undefined;
 				// Neither a manifest nor checksums: a draft, still being published, or a tag that never got a
 				// release. Looked at again after an hour, then less and less often (at least daily).
 				if (!published || uploading) {
-					// A Refresh now before the tag's own time leaves its schedule as it was
-					if (wait && Date.parse(wait.next) > now().getTime()) continue;
+					const what = { ...(uploading ? { missing: uploading } : {}), ...(waitChannel ? { channel: waitChannel } : {}) };
+					// An earlier build quarantined it for good: that record no longer holds (it waits now)
+					if (uploading && doc.quarantined.some((q) => q.source === source.id && q.tag === tag)) {
+						doc.quarantined = doc.quarantined.filter((q) => q.source !== source.id || q.tag !== tag);
+						changed = true;
+					}
+					// A Refresh now before the tag's own time leaves its schedule as it was, but what it waits for is current
+					if (wait && Date.parse(wait.next) > now().getTime()) {
+						if (wait.missing !== what.missing || wait.channel !== what.channel) {
+							waiting[tag] = { since: wait.since, next: wait.next, checks: wait.checks, ...what };
+							changed = true;
+						}
+						continue;
+					}
 					const checks = (wait?.checks ?? 0) + 1;
 					// A tag newer than anything its channel read cleanly is a release on its way: looked at hourly. An
 					// older one (a git tag that never got a release) less and less often.
-					const cap = !source.private && waitingIsNew(doc, source.id, tag) ? UNPUBLISHED_FIRST_WAIT_MS : UNPUBLISHED_MAX_WAIT_MS;
+					const cap = !source.private && waitingIsNew(doc, source.id, tag, waitChannel) ? UNPUBLISHED_FIRST_WAIT_MS : UNPUBLISHED_MAX_WAIT_MS;
 					const delay = Math.min(cap, UNPUBLISHED_FIRST_WAIT_MS * 2 ** (checks - 1)) - CRON_SLACK_MS;
-					waiting[tag] = { since: wait?.since ?? now().toISOString(), next: new Date(now().getTime() + delay).toISOString(), checks, ...(uploading ? { missing: uploading } : {}) };
+					waiting[tag] = { since: wait?.since ?? now().toISOString(), next: new Date(now().getTime() + delay).toISOString(), checks, ...what };
 					changed = true;
-					// An earlier build quarantined it for good: that record no longer holds (it waits now)
-					if (uploading) doc.quarantined = doc.quarantined.filter((q) => q.source !== source.id || q.tag !== tag);
 					continue;
 				}
 				if (wait) delete waiting[tag];
