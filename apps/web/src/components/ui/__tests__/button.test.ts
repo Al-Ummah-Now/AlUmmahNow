@@ -45,7 +45,7 @@ describe('Button & control disabled accessibility (#1672)', () => {
   });
 
   it('system.css resets disabled form fields with !important so disabled inputs look disabled (B1)', () => {
-    expect(systemCss).toMatch(/:is\(\.f-input,input:not\(\[type=checkbox\]\)[^\n{]*\):is\(:disabled,\[aria-disabled="true"\]\)\{[^}]*--fanous-c-button-secondary-disabled-bg\)!important[^}]*--fanous-c-button-secondary-disabled-text\)!important/);
+    expect(systemCss).toMatch(/\.f-input:is\(:disabled,\[aria-disabled="true"\]\),input:not\(\[type=checkbox\]\)[^\n{]*\{[^}]*--fanous-c-button-secondary-disabled-bg\)!important[^}]*--fanous-c-button-secondary-disabled-text\)!important/);
   });
 
   it('system.css resets disabled bg-purple/indigo/slate/gray-7/gray-9 buttons and guards hover/active (B2)', () => {
