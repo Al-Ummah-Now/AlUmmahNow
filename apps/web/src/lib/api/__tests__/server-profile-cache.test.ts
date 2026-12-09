@@ -1,8 +1,9 @@
 /** @jest-environment node */
 /**
  * #277: per-isolate short-TTL cache for the signed-in user's own profile in web SSR.
- * Verifies TTL reuse/expiry, strict per-user & per-token isolation, null/error bypass,
- * invalidation on edits, in-flight race safety, and bounded memory.
+ * Verifies TTL reuse/expiry, strict per-user & per-token isolation, no cross-request
+ * Promise sharing (workerd I/O isolation, #2308), null/error bypass, deep cloning,
+ * invalidation on edits, generation retention during active reads, and bounded memory.
  */
 import type { Profile } from '@/interfaces';
 import {
@@ -17,6 +18,7 @@ const profile = (id: string, firstName = 'Amina'): Profile => ({
   id,
   email: `${id}@test.local`,
   firstName,
+  firstNameLocalized: { en: firstName, ar: 'أمينة' },
   lastName: '',
 });
 
@@ -78,18 +80,35 @@ describe('readServerProfile', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it('deduplicates concurrent in-flight reads for the same user and token', async () => {
-    const pending = deferred<Profile | null>();
-    const load = jest.fn(() => pending.promise);
-    const reads = [
-      readServerProfile('u1', 'tok-1', load, now),
-      readServerProfile('u1', 'tok-1', load, now),
-      readServerProfile('u1', 'tok-1', load, now),
-    ];
-    pending.resolve(profile('u1', 'Amina'));
-    const results = await Promise.all(reads);
-    expect(load).toHaveBeenCalledTimes(1);
-    expect(results.every((p) => p?.id === 'u1')).toBe(true);
+  it('does not share fetch-backed Promises across concurrent requests (workerd I/O isolation)', async () => {
+    const first = deferred<Profile | null>();
+    const second = deferred<Profile | null>();
+    let started = 0;
+    let bothStarted!: () => void;
+    const waitBothStarted = new Promise<void>((res) => { bothStarted = res; });
+    const load = jest.fn(() => {
+      started += 1;
+      if (started === 2) bothStarted();
+      return started === 1 ? first.promise : second.promise;
+    });
+
+    const p1 = readServerProfile('u1', 'tok-1', load, now);
+    const p2 = readServerProfile('u1', 'tok-1', load, now);
+
+    // Wait until both concurrent callers have invoked their own loader independently
+    await waitBothStarted;
+    expect(load).toHaveBeenCalledTimes(2);
+
+    first.resolve(profile('u1', 'First'));
+    second.resolve(profile('u1', 'Second'));
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1?.firstName).toBe('First');
+    expect(r2?.firstName).toBe('Second');
+
+    // Subsequent request hits the plain-data cache without calling load again
+    const cached = await readServerProfile('u1', 'tok-1', load, now);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(cached?.id).toBe('u1');
   });
 
   it('never caches null (404), rejected reads, mismatched profile ids, or empty credentials', async () => {
@@ -116,16 +135,18 @@ describe('readServerProfile', () => {
     expect(noTokenLoad).toHaveBeenCalledTimes(2);
   });
 
-  it('returns a copy so caller mutations do not poison the cached entry', async () => {
+  it('deep-clones cached profiles so nested caller mutations do not poison the cache', async () => {
     const load = jest.fn(async () => profile('u1', 'Amina'));
     const first = await readServerProfile('u1', 'tok-1', load, now);
     first!.firstName = 'Tampered';
+    first!.firstNameLocalized!.en = 'TamperedNested';
     const second = await readServerProfile('u1', 'tok-1', load, now);
     expect(second?.firstName).toBe('Amina');
+    expect(second?.firstNameLocalized?.en).toBe('Amina');
     expect(load).toHaveBeenCalledTimes(1);
   });
 
-  it('invalidating one user drops only that user and discards in-flight stale reads', async () => {
+  it('invalidating one user drops only that user and discards in-flight stale reads even under heavy generation churn', async () => {
     const loadOther = jest.fn(async () => profile('u2', 'Omar'));
     await readServerProfile('u2', 'tok-2', loadOther, now);
 
@@ -133,6 +154,13 @@ describe('readServerProfile', () => {
     const loadU1 = jest.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(profile('u1', 'Fresh'));
     const stalePromise = readServerProfile('u1', 'tok-1', loadU1, now);
     invalidateServerProfile('u1');
+
+    // Churn generations past SERVER_PROFILE_MAX_ENTRIES * 2 while u1's read is still active:
+    // u1's bumped generation must not be evicted while its read is active.
+    for (let i = 0; i < SERVER_PROFILE_MAX_ENTRIES * 2 + 25; i++) {
+      invalidateServerProfile(`churn-${i}`);
+    }
+
     pending.resolve(profile('u1', 'Stale'));
     await stalePromise;
 

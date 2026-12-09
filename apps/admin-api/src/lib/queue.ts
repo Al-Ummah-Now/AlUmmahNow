@@ -20,7 +20,10 @@ export default class Queue {
   async send<T>(type: MessageType, payload: T) {
     try {
       if (!this.queue) {
-        logger.warn("Queue binding not provided, skipping send");
+        logger.warn("Queue binding not provided, skipping send", {
+          messageType: type,
+          messageTypeName: messageTypeName(type),
+        });
         return;
       }
       await this.queue.send({

@@ -169,11 +169,35 @@ type SessionLookup =
   | { kind: 'unavailable' };
 
 /**
- * A transient failure (Bunny 5xx/429, a network error, KV or R2 unavailable):
+ * A transient failure (Bunny 5xx/429/408, a network error, KV or R2 unavailable):
  * the client must retry, never start the upload over.
  */
 function isTransientUpstreamStatus(status: number): boolean {
-  return status >= 500 || status === 429 || status === 408 || status === 401 || status === 403;
+  return status >= 500 || status === 429 || status === 408;
+}
+
+/**
+ * Bunny 401/403 are credential/configuration failures, not transient blips:
+ * still answer 503 + Retry-After so in-progress uploads can resume once fixed,
+ * but report immediately to the Errors page rather than suppressing via transientRetry (#868).
+ */
+function isUpstreamAuthFailure(status: number): boolean {
+  return status === 401 || status === 403;
+}
+
+/**
+ * Internal headers carrying error-trail metadata from TusUploadGate (Durable Object,
+ * where the Worker's AsyncLocalStorage trail is absent) back to `callGate()`, which
+ * records them on the Worker trail and strips them before returning to the client (#868).
+ */
+const TUS_INTERNAL_CAUSE_HEADER = 'X-Tus-Retry-Cause';
+const TUS_INTERNAL_UPSTREAM_STATUS_HEADER = 'X-Tus-Upstream-Status';
+const TUS_INTERNAL_DETAIL_HEADER = 'X-Tus-Retry-Detail';
+
+interface RetryTrailMeta {
+  cause: string;
+  upstreamStatus?: number;
+  detail?: string;
 }
 
 /**
@@ -183,10 +207,12 @@ function isTransientUpstreamStatus(status: number): boolean {
 export class TusProxy {
   private env: any;
   private authContext: any;
+  private insideGate: boolean;
 
-  constructor(env: any, authContext: any) {
+  constructor(env: any, authContext: any, insideGate = false) {
     this.env = env;
     this.authContext = authContext;
+    this.insideGate = insideGate;
   }
 
   /**
@@ -212,13 +238,24 @@ export class TusProxy {
   }
 
   /** 503 + Retry-After: tus-js-client retries PATCH/POST on any 5xx. */
-  retryLater(message: string, expected = false): Response {
+  retryLater(message: string, expected = false, trail?: RetryTrailMeta): Response {
+    const internalHeaders: Record<string, string> = {};
+    if (this.insideGate && !expected && trail) {
+      internalHeaders[TUS_INTERNAL_CAUSE_HEADER] = trail.cause;
+      if (trail.upstreamStatus !== undefined) {
+        internalHeaders[TUS_INTERNAL_UPSTREAM_STATUS_HEADER] = String(trail.upstreamStatus);
+      }
+      if (trail.detail) {
+        internalHeaders[TUS_INTERNAL_DETAIL_HEADER] = trail.detail;
+      }
+    }
     return new Response(JSON.stringify({ error: message, retryable: true }), {
       status: 503,
       headers: {
         'Content-Type': 'application/json',
         'Retry-After': String(RETRY_AFTER_SECONDS),
         ...(expected ? { 'X-Error-Expected': 'busy' } : {}),
+        ...internalHeaders,
         'Tus-Resumable': TUS_VERSION,
         'Cache-Control': 'no-store',
       },
@@ -249,8 +286,9 @@ export class TusProxy {
       });
       return this.retryLater(message, true);
     }
+    const crumb = `${cause} (${decision.reason}: ${decision.count}/${decision.globalCount})`;
     noteUpstream(cause, upstreamStatus);
-    breadcrumb('tus_retry', `${cause} (${decision.reason}: ${decision.count}/${decision.globalCount})`);
+    breadcrumb('tus-retry', crumb);
     logger.error('[TUS Proxy] Repeated transient failures; escalating', {
       cause,
       escalationReason: decision.reason,
@@ -258,7 +296,7 @@ export class TusProxy {
       globalRetryCount: decision.globalCount,
       ...detail,
     });
-    return this.retryLater(message, false);
+    return this.retryLater(message, false, { cause, upstreamStatus, detail: crumb });
   }
 
   /**
@@ -637,6 +675,22 @@ export class TusProxy {
               videoId,
             }, bunnyResponse.status);
           }
+          if (isUpstreamAuthFailure(bunnyResponse.status)) {
+            const detail = `bunny_http (auth_failure: ${bunnyResponse.status})`;
+            noteUpstream('bunny_http', bunnyResponse.status);
+            breadcrumb('tus-retry', detail);
+            logger.error('[TUS Proxy] Bunny.net POST rejected credentials', {
+              status: bunnyResponse.status,
+              statusText: bunnyResponse.statusText,
+              responseBody: errorBody,
+              videoId,
+            });
+            return this.retryLater('Upload service unavailable, retry', false, {
+              cause: 'bunny_http',
+              upstreamStatus: bunnyResponse.status,
+              detail,
+            });
+          }
           logger.error('[TUS Proxy] Bunny.net POST failed', {
             status: bunnyResponse.status,
             statusText: bunnyResponse.statusText,
@@ -927,6 +981,22 @@ export class TusProxy {
             statusText: bunnyResponse.statusText,
           }, bunnyResponse.status);
         }
+        if (isUpstreamAuthFailure(bunnyResponse.status)) {
+          const detail = `bunny_http (auth_failure: ${bunnyResponse.status})`;
+          noteUpstream('bunny_http', bunnyResponse.status);
+          breadcrumb('tus-retry', detail);
+          logger.error('[TUS Proxy] Bunny.net PATCH rejected credentials', {
+            uploadId,
+            videoId: session.videoId,
+            status: bunnyResponse.status,
+            statusText: bunnyResponse.statusText,
+          });
+          return this.retryLater('Upload service unavailable, retry', false, {
+            cause: 'bunny_http',
+            upstreamStatus: bunnyResponse.status,
+            detail,
+          });
+        }
         logger.error('[TUS Proxy] Bunny.net PATCH failed', {
           uploadId,
           status: bunnyResponse.status,
@@ -1081,7 +1151,7 @@ export class TusUploadGate {
       this.busy = true;
       try {
         const uploadId = decodeURIComponent(c.req.path.split('/').pop()!);
-        const proxy = new TusProxy(env, { userId });
+        const proxy = new TusProxy(env, { userId }, true);
         switch (c.req.method) {
           case 'HEAD': return await proxy.handleHead(c, uploadId);
           case 'PATCH': return await proxy.handlePatch(c, uploadId);
@@ -1117,6 +1187,32 @@ function gatedUpload(c: Context, uploadId: string, userId: string | undefined): 
 }
 
 /**
+ * Copies error-trail metadata passed back from TusUploadGate onto the Worker's
+ * AsyncLocalStorage trail and strips the internal headers before the client sees the response.
+ */
+function absorbGateTrailHeaders(res: Response): Response {
+  const cause = res.headers.get(TUS_INTERNAL_CAUSE_HEADER);
+  const statusHeader = res.headers.get(TUS_INTERNAL_UPSTREAM_STATUS_HEADER);
+  const detail = res.headers.get(TUS_INTERNAL_DETAIL_HEADER);
+  if (!cause && !statusHeader && !detail) return res;
+
+  if (cause) {
+    const parsedStatus = statusHeader && /^\d+$/.test(statusHeader) ? Number(statusHeader) : undefined;
+    noteUpstream(cause, parsedStatus);
+    breadcrumb('tus-retry', detail || cause);
+  }
+  const cleanHeaders = new Headers(res.headers);
+  cleanHeaders.delete(TUS_INTERNAL_CAUSE_HEADER);
+  cleanHeaders.delete(TUS_INTERNAL_UPSTREAM_STATUS_HEADER);
+  cleanHeaders.delete(TUS_INTERNAL_DETAIL_HEADER);
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: cleanHeaders,
+  });
+}
+
+/**
  * The call into the upload's gate object. When the connection to it is lost ("Network connection
  * lost.", the object reset by a deploy) the call threw out of the route as an unhandled 500 (#2201).
  * A HEAD is asked again once; a PATCH's body is already spent, so it answers 503 + Retry-After and
@@ -1127,7 +1223,8 @@ async function callGate(c: Context, gate: DurableObjectNamespace, uploadKey: str
   const retries = method === 'HEAD' ? GATE_HEAD_RETRY_DELAYS_MS : [];
   for (let attempt = 0; ; attempt++) {
     try {
-      return await gate.get(gate.idFromName(uploadKey)).fetch(new Request(c.req.raw, { headers }));
+      const response = await gate.get(gate.idFromName(uploadKey)).fetch(new Request(c.req.raw, { headers }));
+      return absorbGateTrailHeaders(response);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const transient = isTransientStorageError(error) || (error as { retryable?: unknown } | null)?.retryable === true;
@@ -1152,7 +1249,7 @@ async function callGate(c: Context, gate: DurableObjectNamespace, uploadKey: str
         return proxy.retryLater('Upload service unreachable, retry', true);
       }
       noteUpstream('tus_gate_unreachable');
-      breadcrumb('tus_retry', `tus_gate_unreachable (${decision.reason}: ${decision.count}/${decision.globalCount})`);
+      breadcrumb('tus-retry', `tus_gate_unreachable (${decision.reason}: ${decision.count}/${decision.globalCount})`);
       logger.error('[TUS Proxy] Upload gate repeatedly unreachable; escalating', {
         uploadId,
         method,
