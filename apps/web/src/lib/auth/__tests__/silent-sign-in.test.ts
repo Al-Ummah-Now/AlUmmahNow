@@ -100,11 +100,25 @@ describe('safeReturnPath', () => {
     '/%0a/evil',
     '/%0D%0ALocation:%20https://evil',
     '/\n//evil.com',
+    '/api',
+    '/api?next=1',
     '/api/callback',
     'en',
     '',
   ])('rejects hostile input %j (including ones that only normalise off-site)', (bad) => {
     expect(safeReturnPath(bad)).toBeNull();
+  });
+  it('caps return paths at 2048 characters', () => {
+    const exact = `/en/${'a'.repeat(2044)}`;
+    expect(exact.length).toBe(2048);
+    expect(safeReturnPath(exact)).toBe(exact);
+    expect(safeReturnPath(`/en/${'a'.repeat(2045)}`)).toBeNull();
+    // Unicode characters that expand past 2048 bytes when percent-encoded are also rejected
+    expect(safeReturnPath(`/en/${'م'.repeat(700)}`)).toBeNull();
+  });
+  it('does not reject non-API paths that merely start with /api prefix characters', () => {
+    expect(safeReturnPath('/en/api-docs')).toBe('/en/api-docs');
+    expect(safeReturnPath('/apiculture')).toBe('/apiculture');
   });
   it('rejects null', () => {
     expect(safeReturnPath(null)).toBeNull();
@@ -169,11 +183,16 @@ describe('returnPathFromReferer (the header "Sign in" comes back to the page it 
 });
 
 describe('profile creation return path (#721)', () => {
-  it('identifies profile creation paths', () => {
+  it('identifies profile creation paths (optional locale, repeated slashes, case-insensitive)', () => {
     expect(isProfileCreatePath('/en/profile/create')).toBe(true);
     expect(isProfileCreatePath('/ar/profile/create')).toBe(true);
     expect(isProfileCreatePath('/en/profile/create/')).toBe(true);
+    expect(isProfileCreatePath('/profile/create')).toBe(true);
+    expect(isProfileCreatePath('/EN/Profile/Create')).toBe(true);
+    expect(isProfileCreatePath('/en//profile///create')).toBe(true);
+    expect(isProfileCreatePath('///profile//create/')).toBe(true);
     expect(isProfileCreatePath('/en/profile')).toBe(false);
+    expect(isProfileCreatePath('/en/profile/create-other')).toBe(false);
     expect(isProfileCreatePath('/en/library')).toBe(false);
   });
 
@@ -192,8 +211,13 @@ describe('profile creation return path (#721)', () => {
       '/en',
       '/en/',
       '/en/profile/create',
+      '/profile/create',
+      '/EN/Profile/Create',
+      '/en//profile///create',
       '/en/profile/create?return=%2Fen%2Fstudio',
+      '/api',
       '/api/callback',
+      `/en/${'a'.repeat(2045)}`,
       'https://evil.example/en/studio',
       '//evil.example/en/studio',
       '/.//evil.example',
@@ -212,8 +236,13 @@ describe('profile creation return path (#721)', () => {
       undefined,
       '',
       '/en/profile/create',
+      '/profile/create',
+      '/EN/Profile/Create',
+      '/en//profile///create',
       '/ar/profile/create?return=%2Far%2Fstudio',
+      '/api',
       '/api/auth/logout',
+      `/en/${'a'.repeat(2045)}`,
       'https://evil.example',
       '//evil.example',
       '/\\evil.example',

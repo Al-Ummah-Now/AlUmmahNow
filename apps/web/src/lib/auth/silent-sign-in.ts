@@ -31,6 +31,7 @@ export function parsePrompt(value: string | null | undefined): LoginPrompt | und
 }
 
 const PARSE_BASE = 'https://videos.invalid';
+const MAX_RETURN_PATH_LENGTH = 2048;
 
 /** Backslashes and control characters anywhere: never in a return path. */
 const HOSTILE_CHARS = /[\\\u0000-\u001f\u007f]/;
@@ -49,11 +50,11 @@ function hostile(value: string): boolean {
  * A same-origin path to return to, or null. The NORMALISED output is what
  * gets validated (a parser differential such as `/.//evil.com` or
  * `/%2e//evil.com` normalises to `//evil.com`), so the result is always a
- * path on this origin that cannot be read as another host. Nothing under
- * /api/ (no sign-in loop).
+ * path on this origin that cannot be read as another host. Nothing at /api or
+ * under /api/ (no sign-in loop), and capped at 2048 characters.
  */
 export function safeReturnPath(value: string | null | undefined): string | null {
-  if (!value || typeof value !== 'string') return null;
+  if (!value || typeof value !== 'string' || value.length > MAX_RETURN_PATH_LENGTH) return null;
   if (!value.startsWith('/') || value.startsWith('//') || hostile(value)) return null;
   let url: URL;
   try {
@@ -61,9 +62,10 @@ export function safeReturnPath(value: string | null | undefined): string | null 
   } catch {
     return null;
   }
-  if (url.origin !== PARSE_BASE || url.pathname.startsWith('/api/')) return null;
+  if (url.origin !== PARSE_BASE || url.pathname === '/api' || url.pathname.startsWith('/api/')) return null;
   url.searchParams.delete('session_updated');
   const out = `${url.pathname}${url.search}`;
+  if (out.length > MAX_RETURN_PATH_LENGTH) return null;
   if (!out.startsWith('/') || out.startsWith('//') || out.startsWith('/\\') || hostile(out)) return null;
   if (new URL(out, PARSE_BASE).origin !== PARSE_BASE) return null;
   return out;
@@ -170,9 +172,9 @@ export function successDestination(returnPath: string | null, locale: string): s
   return safeReturnPath(returnPath) ?? `/${locale}`;
 }
 
-/** True when `pathname` is the profile-creation page (`/<locale>/profile/create`). */
+/** True when `pathname` is the profile-creation page (`/[locale]/profile/create`). */
 export function isProfileCreatePath(pathname: string): boolean {
-  return /^\/[a-z]{2}\/profile\/create(\/|$)/.test(pathname);
+  return /^\/(?:[a-z]{2}\/)?profile\/create(\/|$)/i.test(pathname.replace(/\/+/g, '/'));
 }
 
 /**
