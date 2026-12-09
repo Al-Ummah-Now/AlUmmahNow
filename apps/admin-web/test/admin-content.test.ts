@@ -63,7 +63,8 @@ describe('admin content i18n', () => {
         const arValue = lookup(arTree, path);
         assert.ok(arValue, `${section}.${path} missing in Arabic`);
         // Placeholders must survive translation.
-        for (const ph of value.match(/\{\w+\}/g) ?? []) assert.ok(arValue.includes(ph), `${section}.${path} lost ${ph} in Arabic`);
+        // A count before a noun becomes an ICU plural select in Arabic ({days, plural, ...}, #1666): same variable
+        for (const ph of value.match(/\{\w+\}/g) ?? []) assert.ok(arValue.includes(ph) || arValue.includes(`${ph.slice(0, -1)}, plural,`), `${section}.${path} lost ${ph} in Arabic`);
         if (/[a-z]{3}/i.test(value.replace(/\{\w+\}/g, ''))) assert.match(arValue, ARABIC, `${section}.${path} is not Arabic`);
       }
     }
