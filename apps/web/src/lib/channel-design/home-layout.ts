@@ -6,7 +6,9 @@
  * they take the channel's theme and colour tokens by themselves; a run of blocks is one chunk of HTML.
  * Sections stay ids: the Home tab draws them with the existing shelf components, exactly as before.
  *
- * - A channel has no media library: blocks that need one are not offered, and no image is resolved.
+ * - Images are the channel's own (its design image library): a block names one by id, and the published
+ *   design's `media` snapshot resolves it (lib/channel-design/media.ts). An id the snapshot no longer has
+ *   (deleted or rejected since) draws nothing, and a block left with no image is left out.
  * - Links: https only (the channel's own links); videos and playlists open on this site.
  * - A featured video or playlist that is no longer public is left out, like a CMS page's.
  */
@@ -15,12 +17,14 @@ import {
   renderPageBlocks,
   servePageBlocks,
   validBlockUrl,
+  type ChannelDesignMediaEntry,
   type ChannelLayoutEntry,
   type PageBlock,
   type ShelfKind,
   type VideoSnapshot,
 } from '@al-ummah/shared-types';
 import { loadPublicChannelDesign, loadPublicPlaylist, loadPublicVideo } from '@/lib/embed/content';
+import { channelMediaRef } from './media';
 
 export type ChannelHomeEntry =
   | { kind: 'blocks'; key: string; html: string }
@@ -41,14 +45,17 @@ export function channelBlockHref(url: string): string | null {
   return /^https:\/\//i.test(url) && validBlockUrl(url) ? url : null;
 }
 
-/** Pure: the entries, given the featured items' snapshots (undefined = not public: left out). */
-export function channelHomeLayout(layout: readonly ChannelLayoutEntry[], locale: Locale, snapshots: Snapshots): ChannelHomeLayout {
+type Media = Readonly<Record<string, ChannelDesignMediaEntry>> | null | undefined;
+
+/** Pure: the entries, given the featured items' snapshots (undefined = not public: left out) and the design's images. */
+export function channelHomeLayout(layout: readonly ChannelLayoutEntry[], locale: Locale, snapshots: Snapshots, media?: Media): ChannelHomeLayout {
   const entries: ChannelHomeEntry[] = [];
   let run: PageBlock[] = [];
   const flush = () => {
     if (!run.length) return;
     const served = servePageBlocks(run, {
-      media: () => null,
+      // A channel block's media_id is a channel image id (a string): the published snapshot resolves it
+      media: (id) => channelMediaRef(media, id),
       snapshot: (kind, refId) => snapshots.get(snapKey(kind, refId)),
       posts: () => [],
     });
@@ -94,11 +101,12 @@ async function snapshotOf(kind: 'video' | 'playlist', id: string, locale: Locale
 
 /** The Home tab's published layout, or null: the sections as they are (no layout, or not entitled). */
 export const loadChannelHomeLayout = cache(async (channelId: string, locale: Locale): Promise<ChannelHomeLayout | null> => {
-  const layout = (await loadPublicChannelDesign(channelId).catch(() => null))?.design?.layout;
+  const design = (await loadPublicChannelDesign(channelId).catch(() => null))?.design;
+  const layout = design?.layout;
   if (!layout?.length) return null;
   const featured = layout.flatMap((e) => (e.kind === 'block' && e.block.type === 'video' && e.block.ref_id ? [{ kind: e.block.kind, id: e.block.ref_id }] : []));
   const snapshots: Snapshots = new Map(await Promise.all(featured.map(async (f) => [snapKey(f.kind, f.id), await snapshotOf(f.kind, f.id, locale)] as const)));
-  return channelHomeLayout(layout, locale, snapshots);
+  return channelHomeLayout(layout, locale, snapshots, design?.media);
 });
 
 /** For a channel page: only while the owner's tier includes design (the record carries a summary then). */

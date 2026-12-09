@@ -692,6 +692,16 @@ html [role=menu].aun-strip-menu.aun-strip-menu.aun-strip-menu[data-slot] {
    into or out of a channel cross-fades its colours (never with reduced motion, set in the scope). */
 html[data-channel-backdrop] .theme-bg:not(.channel-backdrop) { display: none; }
 .theme-bg.channel-backdrop { z-index: -1; }
+/* The channel's own background image (lib/channel-design/render.ts): hidden until the channel's style shows it
+   in a mode, at the strength its text was checked against (over the page colour, the theme's street hidden).
+   Never under forced colours, where the system's colours win (CD-D6). */
+.channel-image-backdrop { display: none; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: var(--aun-channel-backdrop-opacity, 0); }
+@media (forced-colors: active) { .channel-image-backdrop { display: none !important; } }
+/* The channel's own background image (lib/channel-design/render.ts): hidden until the channel's style shows it
+   in a mode, at the strength its text was checked against (over the page colour, the theme's street hidden).
+   Never under forced colours, where the system's colours win (CD-D6). */
+.channel-image-backdrop { display: none; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: var(--aun-channel-backdrop-opacity, 0); }
+@media (forced-colors: active) { .channel-image-backdrop { display: none !important; } }
 html[data-channel-swap],
 html[data-channel-swap] body,
 html[data-channel-swap] body * {

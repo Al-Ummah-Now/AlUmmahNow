@@ -1,0 +1,187 @@
+import { expect, test, type Page } from '@playwright/test';
+import { AxeBuilder } from '@axe-core/playwright';
+import { join } from 'node:path';
+import { LANGS, THEMES, mockApi, signIn, waitForApp } from './harness';
+import { MOCK_API } from '../../playwright.themes.config';
+
+/**
+ * A channel page in a design v2 (wiki AUN-CHANNEL-DESIGN): its own palette, page look (corners,
+ * glass cards), a background image per mode and Home image blocks, in every built-in theme, light
+ * and dark, en and ar, desktop and phone. The page look and cards stay in the channel's content; the
+ * header keeps the theme's (CD-D7). axe on the channel content. Seeds the design in the mock API and
+ * clears it after.
+ *   SHOTS_DIR=... pnpm exec playwright test -c playwright.themes.config.ts channel-design-v2-render
+ */
+const SHOTS = process.env.SHOTS_DIR;
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+const VERSIONS: Record<string, string> = { lantern: '1.0.0', zujaj: '1.0.0', nahas: '1.0.0', fawanees: '1.3.0' };
+type Mode = 'light' | 'dark';
+type ByMode<T> = Partial<Record<Mode, T>>;
+interface Derived { vars: ByMode<Record<string, string>>; tokens: ByMode<unknown>; checks: ByMode<unknown>; clamped: string[]; backdropOpacity: ByMode<number> }
+interface ThemePackages {
+  BUILT_IN_PACKAGES: Record<string, unknown>;
+  deriveChannelDesign: (pkg: unknown, input: unknown, opts?: { highContrast?: boolean }) => Derived;
+}
+// ESM, built by the workflow first: loaded at run time (as channel-design-render.spec.ts does)
+let tp: ThemePackages;
+test.beforeAll(async () => {
+  tp = await import(join(__dirname, '../../../../packages/theme-packages/dist/index.js'));
+});
+
+// The channel's images: https (the page draws only https), answered here, never from the network
+const IMAGE_HOST = 'https://img.example.test';
+const MEDIA = {
+  img_courtyard01: { url: `${IMAGE_HOST}/channel-design/c3/img_courtyard01.svg`, alt: 'The mosque courtyard at dusk', width: 1600, height: 900 },
+  img_lantern0001: { url: `${IMAGE_HOST}/channel-design/c3/img_lantern0001.svg`, alt: 'A brass lantern', width: 800, height: 800 },
+  img_pattern0001: { url: `${IMAGE_HOST}/channel-design/c3/img_pattern0001.svg`, alt: '', width: 400, height: 400 },
+};
+const svg = (hue: number) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="hsl(${hue} 60% 15%)"/><stop offset="1" stop-color="hsl(${hue + 40} 70% 85%)"/></linearGradient></defs><rect width="400" height="300" fill="url(#g)"/><circle cx="200" cy="150" r="80" fill="hsl(${hue} 80% 50%)"/></svg>`;
+
+const style = (align: string, width: string, tone: string, space: string) => ({ align, width, tone, space });
+function layout(lang: string) {
+  const ar = lang === 'ar';
+  return [
+    { kind: 'block', block: { id: 'hero-1', type: 'hero', appearance: style('center', 'full', 'none', 'l'), eyebrow: '', title: ar ? 'حلقة العلم الأسبوعية' : 'The weekly circle of knowledge', subtitle: ar ? 'دروس كل خميس بعد المغرب.' : 'Lessons every Thursday after Maghrib.', background: 'image', media_id: 'img_courtyard01', alt: '', height: 'm', buttons: [] } },
+    { kind: 'block', block: { id: 'columns-1', type: 'columns', appearance: style('start', 'wide', 'none', 'm'), text: ar ? 'نجتمع في صحن المسجد لنقرأ ونتدارس.' : 'We meet in the mosque courtyard to read and study together.', media_id: 'img_lantern0001', alt: '', caption: '', image_side: 'end' } },
+    { kind: 'block', block: { id: 'gallery-1', type: 'gallery', appearance: style('start', 'wide', 'none', 'm'), columns: 3, items: [{ media_id: 'img_courtyard01', alt: ar ? 'صحن المسجد' : 'The courtyard', caption: '' }, { media_id: 'img_lantern0001', alt: '', caption: ar ? 'فانوس نحاسي' : 'A brass lantern' }, { media_id: 'img_gone000001', alt: 'Gone', caption: '' }] } },
+    { kind: 'block', block: { id: 'image-1', type: 'image', appearance: style('center', 'content', 'none', 'm'), media_id: 'img_pattern0001', alt: ar ? 'نقش هندسي' : 'A geometric pattern', caption: '', size: 'content' } },
+  ];
+}
+
+const PALETTE = {
+  light: { background: '#f4efe6', surface: '#fffdf8', primary: '#1f6f5c', text: '#1d2a33' },
+  dark: { background: '#0e1a22', surface: '#16262f', primary: '#5cc8a8', text: '#e9eef3' },
+};
+
+function design(theme: string, lang: string) {
+  const pkg = tp.BUILT_IN_PACKAGES[theme];
+  const backdrop = { light: { imageId: 'img_courtyard01', fit: 'cover', opacity: 0.3, position: 'center' }, dark: { imageId: 'img_pattern0001', fit: 'tile', opacity: 0.4, position: 'top' } };
+  const input = { modes: 'both', accent: null, palette: PALETTE, style: { corners: 'pill', surfaces: 'glass' }, backdrop: { light: { opacity: 0.3 }, dark: { opacity: 0.4 } } };
+  const normal = tp.deriveChannelDesign(pkg, input);
+  const more = tp.deriveChannelDesign(pkg, input, { highContrast: true });
+  const ref = `${theme}@${VERSIONS[theme]}`;
+  return {
+    v: 1, themeRef: ref, modes: 'both', accent: null, font: 'theme', layout: layout(lang), palette: PALETTE, style: { corners: 'pill', surfaces: 'glass' },
+    // As the publish job stores it: the strength lowered where text needed it
+    backdrop: { light: { ...backdrop.light, opacity: normal.backdropOpacity.light }, dark: { ...backdrop.dark, opacity: normal.backdropOpacity.dark } },
+    media: MEDIA, version: 5, publishedAt: '2026-12-09T09:30:00.000Z', publishedBy: 'theme-sweep-user',
+    derivedFor: ref, vars: normal.vars, varsMore: more.vars, tokens: normal.tokens, checks: normal.checks, clamped: normal.clamped,
+  };
+}
+
+async function publish(page: Page, value: unknown) {
+  const res = await page.request.post(`${MOCK_API}/__fixtures/design`, { data: value ?? '', headers: { connection: 'close' } });
+  expect(res.status()).toBe(204);
+}
+
+async function shoot(page: Page, file: string, info: { outputPath(name: string): string }) {
+  const original = page.viewportSize()!;
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  await page.setViewportSize({ width: original.width, height: Math.min(Math.ceil(height), 4000) });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: SHOTS ? `${SHOTS}/${file}` : info.outputPath(file), animations: 'disabled', scale: 'css' });
+  await page.setViewportSize(original);
+}
+
+/** The viewer's mode, switched as next-themes does (the channel shows both: the viewer picks) */
+async function setMode(page: Page, mode: Mode) {
+  await page.evaluate((m) => {
+    const html = document.documentElement;
+    html.classList.toggle('dark', m === 'dark');
+    html.classList.toggle('light', m === 'light');
+    html.style.colorScheme = m;
+  }, mode);
+  await page.waitForTimeout(50);
+}
+
+const varOf = (page: Page, selector: string, name: string) =>
+  page.locator(selector).first().evaluate((el, n) => getComputedStyle(el).getPropertyValue(n).trim(), name);
+
+test.describe.serial('channel design v2', () => {
+  test.afterAll(async ({ request }) => {
+    await request.post(`${MOCK_API}/__fixtures/design`, { data: '', headers: { connection: 'close' } });
+  });
+
+  for (const lang of LANGS) {
+    test(`palette, page look, background image and image blocks in every theme and mode, in ${lang}`, async ({ context, page, baseURL }, info) => {
+      test.setTimeout(240_000);
+      if (info.project.name === 'phone') await page.setViewportSize({ width: 390, height: 844 });
+      await signIn(context, baseURL!, { channel: true });
+      await mockApi(page);
+      await page.route('**/api/session/cookie-size', (route) => route.fulfill({ status: 204 }));
+      const requested: string[] = [];
+      await page.route(`${IMAGE_HOST}/**`, (route) => {
+        requested.push(route.request().url());
+        return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: svg(requested.length * 47) });
+      });
+
+      for (const theme of THEMES) {
+        const d = design(theme, lang);
+        await publish(page, d);
+        await page.addInitScript(() => { try { localStorage.setItem('theme', 'dark'); } catch { /* blocked */ } });
+        await page.goto(`/${lang}/@lectures-design`, { timeout: 90_000 });
+        await waitForApp(page);
+        await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+        await page.evaluate(() => document.fonts.ready);
+        expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme);
+
+        // Image blocks: the channel's images by id, through the published snapshot; a gone one draws nothing
+        const blocks = page.getByTestId('channel-layout-blocks');
+        await expect(blocks.locator(`img[src="${MEDIA.img_lantern0001.url}"]`).first()).toBeVisible();
+        await expect(blocks.locator(`img[src="${MEDIA.img_pattern0001.url}"]`)).toHaveAttribute('alt', lang === 'ar' ? 'نقش هندسي' : 'A geometric pattern');
+        expect(await blocks.locator('img[src*="img_gone"]').count()).toBe(0);
+        await expect(page.locator('h1')).toHaveCount(1);
+
+        for (const mode of ['dark', 'light'] as const) {
+          await setMode(page, mode);
+          const vars = d.vars[mode]!;
+          // Colours on html: the page's own background
+          const bg = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--fanous-color-background').trim());
+          expect(bg.toLowerCase()).toBe((d.tokens[mode] as { background: string }).background.toLowerCase());
+          // The page look and the cards in the channel's content, never the shared header (CD-D7)
+          expect(await varOf(page, '[data-testid="channel-header"]', '--aun-radius-card')).toBe(vars['--aun-radius-card']);
+          expect(await varOf(page, '[data-testid="channel-header"]', '--aun-glass-surface')).toBe(vars['--aun-glass-surface']);
+          // The shared header's theme control: outside the channel's content, the theme's own
+          expect(await varOf(page, '[data-testid="theme-toggle"]', '--aun-radius-card')).not.toBe(vars['--aun-radius-card']);
+          expect(await varOf(page, '[data-testid="theme-toggle"]', '--aun-glass-surface')).not.toBe(vars['--aun-glass-surface']);
+          // The background image: drawn at the published strength, the theme's street hidden under it
+          const layer = page.getByTestId('channel-image-backdrop');
+          await expect(layer).toBeVisible();
+          const drawn = await layer.evaluate((el) => ({ opacity: Number(getComputedStyle(el).opacity), image: getComputedStyle(el).backgroundImage, size: getComputedStyle(el).backgroundSize }));
+          expect(drawn.opacity).toBeCloseTo(d.backdrop[mode].opacity!, 3);
+          expect(drawn.image).toContain(mode === 'light' ? 'img_courtyard01' : 'img_pattern0001');
+          expect(drawn.size).toBe(mode === 'light' ? 'cover' : 'auto');
+          expect(await page.locator('.theme-bg:not(.channel-image-backdrop)').evaluateAll((els) => els.every((e) => getComputedStyle(e).display === 'none'))).toBe(true);
+
+          // No sideways scroll; Arabic words and digits in the channel's header
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'sideways scroll').toBe(true);
+          if (lang === 'ar') {
+            expect(await page.locator('#page-content').innerText()).not.toMatch(/فيديو/);
+            expect(await page.getByTestId('channel-header').innerText()).not.toMatch(/[0-9]/);
+          }
+          const axe = await new AxeBuilder({ page }).include('[data-channel-design]').withTags(WCAG_TAGS).analyze();
+          expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), `${theme} ${mode}`).toEqual([]);
+          await shoot(page, `channel-design-v2-${theme}-${mode}-${lang}-${info.project.name}.png`, info);
+        }
+      }
+      // Never fetched from anywhere but the published snapshot's URLs
+      expect(requested.every((url) => url.startsWith(`${IMAGE_HOST}/channel-design/c3/`))).toBe(true);
+    });
+  }
+
+  test('leaving the channel: the site’s design again, no image layer', async ({ context, page, baseURL }) => {
+    await signIn(context, baseURL!, { channel: true });
+    await mockApi(page);
+    await page.route('**/api/session/cookie-size', (route) => route.fulfill({ status: 204 }));
+    await page.route(`${IMAGE_HOST}/**`, (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: svg(200) }));
+    await publish(page, design('nahas', 'en'));
+    await page.goto('/en/@lectures-design', { timeout: 90_000 });
+    await waitForApp(page);
+    await expect(page.getByTestId('channel-image-backdrop')).toBeVisible();
+    await page.locator('a[href$="/en"], a[href="/en/"]').first().click();
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('fawanees');
+    await expect(page.getByTestId('channel-image-backdrop')).toHaveCount(0);
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--aun-channel-backdrop-opacity').trim())).toBe('');
+  });
+});

@@ -6,7 +6,7 @@
  * channel_design_conflict, 400 invalid_channel_design with the field).
  */
 
-import type { ChannelDesignInput, ChannelDesignJobView, ChannelDesignStudioView } from '@al-ummah/shared-types';
+import type { ChannelDesignImage, ChannelDesignInput, ChannelDesignJobView, ChannelDesignStudioView } from '@al-ummah/shared-types';
 import { fetchClientAuthToken } from '@/lib/auth/client-token';
 import { getApiUrl } from '@/lib/runtime-config';
 
@@ -30,7 +30,8 @@ async function request<T>(channelId: string, path: string, init: RequestInit = {
     const headers = new Headers(init.headers);
     headers.set('Authorization', `Bearer ${token}`);
     headers.set('channelId', channelId);
-    if (init.body) headers.set('Content-Type', 'application/json');
+    // JSON bodies; a form (an image upload) sets its own multipart boundary
+    if (typeof init.body === 'string') headers.set('Content-Type', 'application/json');
     return fetch(`${getApiUrl().replace(/\/$/, '')}/api/channels/${encodeURIComponent(channelId)}/design${path}`, { ...init, headers, cache: 'no-store' });
   };
   let response: Response;
@@ -59,3 +60,25 @@ export const restoreDesign = async (channelId: string, version: number, idempote
 
 export const getDesignJob = async (channelId: string, jobId: string) =>
   (await request<{ job: ChannelDesignJobView }>(channelId, `/jobs/${encodeURIComponent(jobId)}`)).job;
+
+/** A design image as Studio shows it (the library never sends the internal review id). */
+export type DesignImage = Omit<ChannelDesignImage, 'reviewId'>;
+
+export const listDesignImages = async (channelId: string) =>
+  (await request<{ images: DesignImage[] }>(channelId, '/images')).images ?? [];
+
+/**
+ * Uploads one image to the channel's design library (multipart `photo`, with its alt text and size).
+ * 400 channel_design_image_limit (the library is full), 400 invalid_channel_design_image (type or size).
+ */
+export async function uploadDesignImage(channelId: string, file: File, opts: { alt: string; width?: number | null; height?: number | null }): Promise<DesignImage> {
+  const form = new FormData();
+  form.append('photo', file);
+  form.append('alt', opts.alt);
+  if (opts.width) form.append('width', String(Math.round(opts.width)));
+  if (opts.height) form.append('height', String(Math.round(opts.height)));
+  return (await request<{ image: DesignImage }>(channelId, '/images', { method: 'POST', body: form })).image;
+}
+
+export const deleteDesignImage = (channelId: string, imageId: string) =>
+  request<{ deleted: string }>(channelId, `/images/${encodeURIComponent(imageId)}`, { method: 'DELETE' });

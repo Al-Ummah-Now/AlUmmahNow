@@ -7,6 +7,8 @@
  * - Without a layout the list is the sections in their order; nothing is written until a change.
  *   A section the layout doesn't name (added since) is listed at the end, where the page shows it.
  * - Blocks: add (the channel's block types), edit, duplicate, remove (the tab's Undo brings it back).
+ *   Image, gallery and text-and-image blocks (and a hero with an image) take the channel's own images
+ *   through the library picker (ImagePicker): never a URL or a raw id.
  *   Sections: move only; their content and removal stay in Sections.
  * - Move by drag, the arrow buttons, or Alt+↑/↓ on an entry; every move, add and remove is announced.
  */
@@ -19,7 +21,7 @@ import {
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
-  ALIGNS, BLOCK_REF_ID, CHANNEL_LAYOUT_BLOCK_TYPES, DEFAULT_STYLE, MAX_CARD_ITEMS, MAX_CHANNEL_LAYOUT, MAX_FAQ, MAX_HERO_BUTTONS, MAX_STATS,
+  ALIGNS, BLOCK_REF_ID, CHANNEL_LAYOUT_BLOCK_TYPES, DEFAULT_STYLE, MAX_CARD_ITEMS, MAX_CHANNEL_LAYOUT, MAX_FAQ, MAX_GALLERY, MAX_HERO_BUTTONS, MAX_STATS,
   SPACES, STYLE_OPTIONS, TONES, WIDTHS, emptyPageBlock, formatInteger, getLocalizedValue, isBlockComplete, layoutFromSections, newBlockId,
   type BlockStyle, type ChannelLayoutBlockType, type HeroButton, type StatItem, type ChannelLayoutEntry, type DesignStudioTranslations, type PageBlock, type PageBlockOf,
 } from '@al-ummah/shared-types';
@@ -27,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import { useLanguage } from '@/hooks/useLanguage';
 import { resolveSectionTitle, sectionLabelKey, type PopulatedChannelSection } from '@/components/ChannelSections/sectionData';
+import { ImageField } from './ImagePicker';
 
 type Text = DesignStudioTranslations;
 type Locale = 'en' | 'ar';
@@ -39,9 +42,15 @@ const BLOCK_NAME: Record<ChannelLayoutBlockType, keyof Text> = {
   cta: 'blockCta', quote: 'blockQuote', faq: 'blockFaq', stats: 'blockStats', video: 'blockVideo', divider: 'blockDivider',
 };
 
-/** Image blocks need the channel image picker (Design › Your images); until Studio has it, they aren't offered. */
-const NEEDS_IMAGE_PICKER = new Set<ChannelLayoutBlockType>(['image', 'gallery', 'columns']);
-const OFFERED_BLOCK_TYPES = CHANNEL_LAYOUT_BLOCK_TYPES.filter((type) => !NEEDS_IMAGE_PICKER.has(type));
+/** Every channel block type: image blocks choose from the channel's own images (Design › Your images). */
+const OFFERED_BLOCK_TYPES = CHANNEL_LAYOUT_BLOCK_TYPES;
+
+/**
+ * A channel block's media_id holds a channel image id (a string; lib/channel-design/media.ts): the
+ * page-builder type names it number for the CMS library, so the editor reads and writes it through these.
+ */
+const imageIdOf = (mediaId: unknown): string | null => (typeof mediaId === 'string' && mediaId ? mediaId : null);
+const asMediaId = (id: string | null) => id as unknown as number | null;
 
 /** The entries the editor shows: the layout (or the sections as they are), then any section it doesn't name. */
 export function shownLayout(layout: readonly ChannelLayoutEntry[] | null, sections: readonly { id: string; position?: number | null }[]): ChannelLayoutEntry[] {
@@ -90,7 +99,7 @@ export function useEntryNames(sections: readonly PopulatedChannelSection[] | nul
 /** A block's own words, for its line in the list */
 function snippetOf(block: PageBlock): string {
   const b = block as unknown as Record<string, unknown>;
-  for (const k of ['title', 'heading', 'text', 'label', 'caption', 'ref_id']) {
+  for (const k of ['title', 'heading', 'text', 'label', 'caption', 'alt', 'ref_id']) {
     const v = b[k];
     if (typeof v === 'string' && v.trim()) return v.replace(/[#*_>`]/g, '').trim().slice(0, 120);
   }
@@ -192,6 +201,7 @@ export function LayoutEditor({ layout, sections, onChange, text, locale }: Props
                 onUpdate={(block, coalesce) => update(index, block, coalesce)}
                 canDuplicate={!full}
                 text={text}
+                locale={locale}
               />
             ))}
           </ol>
@@ -232,9 +242,10 @@ interface EntryProps {
   onUpdate: (block: PageBlock, coalesce?: string) => void;
   canDuplicate: boolean;
   text: Text;
+  locale: Locale;
 }
 
-function EntryCard({ entry, index, total, name, open, onToggle, onMove, onDuplicate, onRemove, onUpdate, canDuplicate, text }: EntryProps) {
+function EntryCard({ entry, index, total, name, open, onToggle, onMove, onDuplicate, onRemove, onUpdate, canDuplicate, text, locale }: EntryProps) {
   const id = entryId(entry);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
   const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.6 : 1 };
@@ -282,7 +293,7 @@ function EntryCard({ entry, index, total, name, open, onToggle, onMove, onDuplic
       </div>
       {block && open && (
         <div id={panel} className="space-y-3 border-t border-border p-3" data-testid="design-layout-fields">
-          <BlockFields block={block} onUpdate={onUpdate} text={text} />
+          <BlockFields block={block} onUpdate={onUpdate} text={text} locale={locale} />
           <StyleFields block={block} onUpdate={onUpdate} text={text} />
           <div className="flex justify-end">
             <Button variant="ghost" className="min-h-11" onClick={onToggle}>{text.layoutDone}</Button>
@@ -341,8 +352,8 @@ function Choice<V extends string>({ label, value, options, onChange }: { label: 
 }
 
 /** A list of small items (buttons, links, questions, highlights): add, edit, remove */
-function Items<T>({ items, max, empty, render, onChange, text, label }: {
-  items: T[]; max: number; empty: () => T; render: (item: T, set: (patch: Partial<T>, field: string) => void, n: number) => React.ReactNode; onChange: (items: T[], field?: string) => void; text: Text; label: string;
+function Items<T>({ items, max, empty, render, onChange, text, label, addLabel }: {
+  items: T[]; max: number; empty: () => T; render: (item: T, set: (patch: Partial<T>, field: string) => void, n: number) => React.ReactNode; onChange: (items: T[], field?: string) => void; text: Text; label: string; addLabel?: string;
 }) {
   return (
     <div className="space-y-2">
@@ -353,12 +364,12 @@ function Items<T>({ items, max, empty, render, onChange, text, label }: {
           <Button variant="ghost" className="min-h-11" onClick={() => onChange(items.filter((_, j) => j !== i))}>{text.removeItem}</Button>
         </div>
       ))}
-      {items.length < max && <Button variant="outline" className="min-h-11" onClick={() => onChange([...items, empty()])}>{text.addItem}</Button>}
+      {items.length < max && <Button variant="outline" className="min-h-11" onClick={() => onChange([...items, empty()])}>{addLabel ?? text.addItem}</Button>}
     </div>
   );
 }
 
-function BlockFields({ block, onUpdate, text }: { block: PageBlock; onUpdate: (b: PageBlock, coalesce?: string) => void; text: Text }) {
+function BlockFields({ block, onUpdate, text, locale }: { block: PageBlock; onUpdate: (b: PageBlock, coalesce?: string) => void; text: Text; locale: Locale }) {
   const set = <B extends PageBlock>(b: B, patch: Partial<B>, f?: string) => onUpdate({ ...b, ...patch } as PageBlock, f);
   const url = (u: string) => (httpsOk(u) ? undefined : text.fieldUrlInvalid);
   switch (block.type) {
@@ -372,10 +383,15 @@ function BlockFields({ block, onUpdate, text }: { block: PageBlock; onUpdate: (b
           <Choice
             label={text.fieldBackground}
             value={b.background}
-            // An image hero (set through the API or the coming image picker) is named as one, never as a gradient
-            options={[{ value: 'gradient', label: text.fieldBackgroundGradient }, { value: 'plain', label: text.fieldBackgroundPlain }, ...(b.background === 'image' ? [{ value: 'image' as const, label: text.fieldBackgroundImage }] : [])]}
+            options={[{ value: 'gradient', label: text.fieldBackgroundGradient }, { value: 'plain', label: text.fieldBackgroundPlain }, { value: 'image', label: text.fieldBackgroundImage }]}
             onChange={(v) => set(b, { background: v })}
           />
+          {b.background === 'image' && (
+            <>
+              <ImageField label={text.fieldImage} value={imageIdOf(b.media_id)} onChange={(id) => set(b, { media_id: asMediaId(id) })} clearable={false} testId="design-field-hero-image" />
+              <Text label={text.fieldAlt} value={b.alt} onChange={(v) => set(b, { alt: v }, 'alt')} maxLength={300} help={text.imagesAltHelp} />
+            </>
+          )}
           <Items label={text.fieldButtons} items={b.buttons} max={MAX_HERO_BUTTONS} text={text} empty={(): HeroButton => ({ label: '', url: '', variant: b.buttons.length ? 'secondary' : 'primary' })} onChange={(items, f) => set(b, { buttons: items }, f && `buttons:${f}`)}
             render={(item, setItem) => (
               <>
@@ -383,6 +399,44 @@ function BlockFields({ block, onUpdate, text }: { block: PageBlock; onUpdate: (b
                 <Text label={text.fieldUrl} value={item.url} onChange={(v) => setItem({ url: v.trim() }, 'url')} dir="ltr" invalid={url(item.url)} />
               </>
             )} />
+        </>
+      );
+    }
+    case 'image': {
+      const b = block as PageBlockOf<'image'>;
+      return (
+        <>
+          <ImageField label={text.fieldImage} value={imageIdOf(b.media_id)} onChange={(id) => set(b, { media_id: asMediaId(id) })} clearable={false} testId="design-field-image" />
+          <Text label={text.fieldAlt} value={b.alt} onChange={(v) => set(b, { alt: v }, 'alt')} maxLength={300} help={text.imagesAltHelp} testId="design-field-alt" />
+          <Text label={text.fieldCaption} value={b.caption} onChange={(v) => set(b, { caption: v }, 'caption')} maxLength={300} />
+        </>
+      );
+    }
+    case 'gallery': {
+      const b = block as PageBlockOf<'gallery'>;
+      return (
+        <>
+          <Choice label={text.fieldColumns} value={String(b.columns) as '2' | '3' | '4'} options={(['2', '3', '4'] as const).map((v) => ({ value: v, label: formatInteger(locale, Number(v)) }))} onChange={(v) => set(b, { columns: Number(v) as 2 | 3 | 4 })} />
+          <Items label={text.blockGallery} items={b.items} max={MAX_GALLERY} text={text} addLabel={text.imagesAddItem} empty={() => ({ media_id: null, alt: '', caption: '' })} onChange={(items, f) => set(b, { items }, f && `items:${f}`)}
+            render={(item, setItem, n) => (
+              <>
+                <ImageField label={text.fieldImage} value={imageIdOf(item.media_id)} onChange={(id) => setItem({ media_id: asMediaId(id) }, 'media')} clearable={false} testId={`design-field-gallery-${n}`} />
+                <Text label={text.fieldAlt} value={item.alt} onChange={(v) => setItem({ alt: v }, 'alt')} maxLength={300} />
+                <Text label={text.fieldCaption} value={item.caption} onChange={(v) => setItem({ caption: v }, 'caption')} maxLength={300} />
+              </>
+            )} />
+        </>
+      );
+    }
+    case 'columns': {
+      const b = block as PageBlockOf<'columns'>;
+      return (
+        <>
+          <Text label={text.fieldText} value={b.text} onChange={(v) => set(b, { text: v }, 'text')} multiline maxLength={20000} help={text.fieldTextHelp} />
+          <ImageField label={text.fieldImage} value={imageIdOf(b.media_id)} onChange={(id) => set(b, { media_id: asMediaId(id) })} testId="design-field-columns-image" />
+          <Text label={text.fieldAlt} value={b.alt} onChange={(v) => set(b, { alt: v }, 'alt')} maxLength={300} />
+          <Text label={text.fieldCaption} value={b.caption} onChange={(v) => set(b, { caption: v }, 'caption')} maxLength={300} />
+          <Choice label={text.fieldImageSide} value={b.image_side} options={[{ value: 'start', label: text.fieldImageSideStart }, { value: 'end', label: text.fieldImageSideEnd }]} onChange={(v) => set(b, { image_side: v })} />
         </>
       );
     }
@@ -399,6 +453,7 @@ function BlockFields({ block, onUpdate, text }: { block: PageBlock; onUpdate: (b
           <Items label={text.blockCardgrid} items={b.items} max={MAX_CARD_ITEMS} text={text} empty={() => ({ media_id: null, alt: '', title: '', text: '', label: '', url: '' })} onChange={(items, f) => set(b, { items }, f && `items:${f}`)}
             render={(item, setItem) => (
               <>
+                <ImageField label={text.fieldImage} value={imageIdOf(item.media_id)} onChange={(id) => setItem({ media_id: asMediaId(id) }, 'media')} testId="design-field-card-image" />
                 <Text label={text.fieldCardTitle} value={item.title} onChange={(v) => setItem({ title: v }, 'title')} maxLength={300} />
                 <Text label={text.fieldText} value={item.text} onChange={(v) => setItem({ text: v }, 'text')} multiline maxLength={600} />
                 <Text label={text.fieldLabel} value={item.label} onChange={(v) => setItem({ label: v }, 'label')} maxLength={80} />

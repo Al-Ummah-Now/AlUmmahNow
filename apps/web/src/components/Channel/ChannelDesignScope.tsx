@@ -17,7 +17,7 @@
  */
 
 import React, { useLayoutEffect } from 'react';
-import { CHANNEL_ACCENT_ATTR, CHANNEL_BACKDROP_ATTR as BACKDROP_ATTR } from '@/lib/channel-design/attrs';
+import { CHANNEL_ACCENT_ATTR, CHANNEL_BACKDROP_ATTR as BACKDROP_ATTR, CHANNEL_IMAGE_BACKDROP_CLASS } from '@/lib/channel-design/attrs';
 
 export interface ChannelDesignScopeProps {
   themeId: string;
@@ -25,6 +25,8 @@ export interface ChannelDesignScopeProps {
   css: string;
   /** css sets colours: html[data-channel-accent] while shown */
   accent: boolean;
+  /** css draws the channel's background image (its layer is in the content, where its strength is set) */
+  backdropImage?: boolean;
   /** The channel theme's backdrop when it is not the site's (null: the site's stays) */
   backdrop: string | null;
   /** An installed theme's compiled, checked CSS (scoped to its own data-theme) */
@@ -53,7 +55,7 @@ function fade(html: HTMLElement) {
   window.setTimeout(() => html.removeAttribute(CHANNEL_SWAP_ATTR), FADE_MS + 40);
 }
 
-export function ChannelDesignScope({ themeId, forcedMode, css, accent, backdrop, themeCss, nonce, children }: ChannelDesignScopeProps) {
+export function ChannelDesignScope({ themeId, forcedMode, css, accent, backdropImage = false, backdrop, themeCss, nonce, children }: ChannelDesignScopeProps) {
   useLayoutEffect(() => {
     const html = document.documentElement;
     // The site's theme, for the way back (the root layout renders it; a page without one had it as data-theme)
@@ -93,7 +95,10 @@ export function ChannelDesignScope({ themeId, forcedMode, css, accent, backdrop,
       {themeCss && <style nonce={nonce} data-channel-theme={themeId} dangerouslySetInnerHTML={{ __html: themeCss }} />}
       {backdrop !== null && <div className="theme-bg channel-backdrop" aria-hidden="true" dangerouslySetInnerHTML={{ __html: backdrop }} />}
       {css && <style nonce={nonce} data-channel-design-style="" dangerouslySetInnerHTML={{ __html: css }} />}
-      <div data-channel-design="" className="contents">{children}</div>
+      <div data-channel-design="" className="contents">
+        {backdropImage && <div className={CHANNEL_IMAGE_BACKDROP_CLASS} aria-hidden="true" data-testid="channel-image-backdrop" />}
+        {children}
+      </div>
     </>
   );
 }

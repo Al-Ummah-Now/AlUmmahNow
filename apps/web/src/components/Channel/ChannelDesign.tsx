@@ -13,7 +13,7 @@ export async function ChannelDesign({ channel, children }: { channel: Channel & 
   if (!design) return <>{children}</>;
   const nonce = (await headers()).get(NONCE_HEADER) ?? undefined;
   return (
-    <ChannelDesignScope themeId={design.themeId} forcedMode={design.forcedMode} css={design.css} accent={design.accent} backdrop={channelBackdrop(design, site)} themeCss={design.themeCss} nonce={nonce}>
+    <ChannelDesignScope themeId={design.themeId} forcedMode={design.forcedMode} css={design.css} accent={design.accent} backdropImage={design.backdropImage} backdrop={channelBackdrop(design, site)} themeCss={design.themeCss} nonce={nonce}>
       {children}
     </ChannelDesignScope>
   );

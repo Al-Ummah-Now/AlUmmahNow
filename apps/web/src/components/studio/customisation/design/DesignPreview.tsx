@@ -2,32 +2,30 @@
 
 /**
  * The Design tab's preview (wiki AUN-CHANNEL-DESIGN §5, §9): one card per enabled mode, painted from
- * the chosen theme's own colours and the same derivation the publish job runs (deriveChannelAccent),
- * so what is shown is what ships. Under each card, every checked pair with its ratio, and "Adjusted
- * for readability" where the colour was moved.
+ * the chosen theme's own colours and the same derivation the publish job runs (deriveChannelDesign:
+ * the theme colour, the palette, the page look and the background image's strength), so what is shown
+ * is what ships. Under each card, every checked pair with its ratio, and "Adjusted for readability"
+ * where a colour was moved.
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
-import { CHANNEL_DESIGN_FONTS, formatNumber, type ChannelDesignInput, type ChannelDesignThemeOption, type DesignStudioTranslations } from '@al-ummah/shared-types';
-import type { ChannelAccent, ThemePackage } from '@al-ummah/theme-packages';
+import { CHANNEL_DESIGN_FONTS, formatInteger, formatNumber, type ChannelDesignInput, type ChannelDesignThemeOption, type DesignStudioTranslations } from '@al-ummah/shared-types';
+import type { ChannelDesignDerived, ThemePackage } from '@al-ummah/theme-packages';
 import { cn } from '@/lib/utils';
+import type { DesignImage } from '@/lib/studio/design-client';
 
 type Mode = 'light' | 'dark';
 type ThemeLib = typeof import('@al-ummah/theme-packages');
 
-interface Props {
-  draft: ChannelDesignInput;
-  /** The theme the colours are derived against: the chosen one, or the site's now */
-  theme: ChannelDesignThemeOption | null;
-  channelName: string;
-  text: DesignStudioTranslations;
-  lang: 'en' | 'ar';
-  /** The Home tab's entries, top to bottom (the layout's names) */
-  home?: string[];
+export interface DesignDerivation {
+  lib: ThemeLib;
+  colors: ReturnType<ThemeLib['resolvedColors']>;
+  design: ChannelDesignDerived;
 }
 
 const fill = (template: string, values: Record<string, string>) => template.replace(/\{(\w+)\}/g, (m, k: string) => values[k] ?? m);
+const kebab = (name: string) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 /** Loads the theme library on demand (the built-in packages are ~70 kB): only Studio's Design tab needs it. */
 function useThemeLib(): ThemeLib | null {
@@ -58,15 +56,61 @@ function usePackage(lib: ThemeLib | null, theme: ChannelDesignThemeOption | null
   return installed && theme && installed.ref === theme.ref ? installed.pkg : null;
 }
 
-export function DesignPreview({ draft, theme, channelName, text, lang, home = [] }: Props) {
+/** The draft as the publish job derives it, against the theme it will be shown in (null while loading). */
+export function useDesignDerivation(draft: ChannelDesignInput, theme: ChannelDesignThemeOption | null): DesignDerivation | null {
   const lib = useThemeLib();
   const pkg = usePackage(lib, theme);
-  const modes: Mode[] = draft.modes === 'both' ? ['light', 'dark'] : [draft.modes];
-  const derived = useMemo(() => {
+  const { modes, accent, palette, style, backdrop } = draft;
+  return useMemo(() => {
     if (!lib || !pkg) return null;
-    return { colors: lib.resolvedColors(pkg), accent: lib.deriveChannelAccent(pkg, draft.accent, draft.modes) as ChannelAccent };
-  }, [lib, pkg, draft.accent, draft.modes]);
+    const strength = (m: Mode) => (backdrop?.[m]?.imageId ? { opacity: backdrop[m]!.opacity } : null);
+    return {
+      lib,
+      colors: lib.resolvedColors(pkg),
+      design: lib.deriveChannelDesign(pkg, { modes, accent, palette: palette ?? null, style: style ?? null, backdrop: { light: strength('light'), dark: strength('dark') } }),
+    };
+  }, [lib, pkg, modes, accent, palette, style, backdrop]);
+}
 
+/** What one mode of the page shows: the theme's roles with the design's vars on top. */
+export function shownColours(derived: DesignDerivation, mode: Mode) {
+  const roles = derived.colors[mode].roles as Record<string, string>;
+  const vars = derived.design.vars[mode] ?? {};
+  const tokens = derived.design.tokens[mode];
+  const role = (name: string) => vars[`--fanous-color-${kebab(name)}`] ?? roles[name];
+  return {
+    role,
+    vars,
+    background: tokens?.background ?? role('background'),
+    surface: tokens?.surface ?? role('surface'),
+    text: tokens?.textPrimary ?? role('textPrimary'),
+    primary: tokens?.primary ?? role('primary'),
+    onPrimary: tokens?.onPrimary ?? role('onPrimary'),
+    link: tokens?.link ?? role('link'),
+    indicator: tokens?.indicator ?? role('primaryEdge'),
+    /** The card colour as the page paints it (a colour, or a translucent mix over the page) */
+    card: vars['--aun-glass-surface'] ?? role('surface'),
+    cardRadius: vars['--aun-radius-card'] ?? undefined,
+    buttonRadius: vars['--aun-radius-button'] ?? undefined,
+  };
+}
+
+interface Props {
+  draft: ChannelDesignInput;
+  derived: DesignDerivation | null;
+  /** The theme the colours are derived against: the chosen one, or the site's now */
+  theme: ChannelDesignThemeOption | null;
+  channelName: string;
+  text: DesignStudioTranslations;
+  lang: 'en' | 'ar';
+  /** The Home tab's entries, top to bottom (the layout's names) */
+  home?: string[];
+  /** The channel's images (the background image's thumbnail) */
+  images?: readonly DesignImage[];
+}
+
+export function DesignPreview({ draft, derived, theme, channelName, text, lang, home = [], images = [] }: Props) {
+  const modes: Mode[] = draft.modes === 'both' ? ['light', 'dark'] : [draft.modes];
   return (
     <section aria-labelledby="design-preview-heading" className="space-y-3" data-testid="design-preview">
       <h2 id="design-preview-heading" className="text-base font-semibold text-foreground">{text.previewHeading}</h2>
@@ -75,7 +119,7 @@ export function DesignPreview({ draft, theme, channelName, text, lang, home = []
       ) : (
         <div className={cn('grid gap-4', modes.length === 2 && 'lg:grid-cols-2')}>
           {modes.map((mode) => (
-            <ModePreview key={mode} mode={mode} draft={draft} derived={derived} channelName={channelName} text={text} lang={lang} home={home} />
+            <ModePreview key={mode} mode={mode} draft={draft} derived={derived} channelName={channelName} text={text} lang={lang} home={home} images={images} />
           ))}
         </div>
       )}
@@ -86,59 +130,78 @@ export function DesignPreview({ draft, theme, channelName, text, lang, home = []
   );
 }
 
-function ModePreview({ mode, draft, derived, channelName, text, lang, home }: {
+function ModePreview({ mode, draft, derived, channelName, text, lang, home, images }: {
   mode: Mode;
   draft: ChannelDesignInput;
-  derived: { colors: ReturnType<ThemeLib['resolvedColors']>; accent: ChannelAccent };
+  derived: DesignDerivation;
   channelName: string;
   text: DesignStudioTranslations;
   lang: 'en' | 'ar';
   home: string[];
+  images: readonly DesignImage[];
 }) {
-  const roles = derived.colors[mode].roles;
-  const tokens = derived.accent.tokens[mode];
-  const checks = derived.accent.checks[mode] ?? [];
-  const clamped = derived.accent.clamped.includes(mode);
-  const fellBack = derived.accent.fellBack.includes(mode);
-  const primary = tokens?.primary ?? roles.primary;
-  const onPrimary = tokens?.onPrimary ?? roles.onPrimary;
-  const link = tokens?.link ?? roles.link;
-  const indicator = tokens?.indicator ?? roles.primaryEdge;
+  const c = shownColours(derived, mode);
+  const checks = derived.design.checks[mode] ?? [];
+  const clamped = derived.design.clamped.includes(mode);
+  const fellBack = derived.design.fellBack.includes(mode);
   const font = CHANNEL_DESIGN_FONTS[draft.font];
   const family = font ? [...(lang === 'ar' ? font.arabic : font.latin), ...(lang === 'ar' ? font.latin : font.arabic)].map((f) => (f.includes(' ') ? `"${f}"` : f)).join(', ') : undefined;
   const ratio = (n: number) => formatNumber(lang, Math.floor(n * 10) / 10, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const backdrop = draft.backdrop?.[mode];
+  const image = backdrop ? images.find((i) => i.id === backdrop.imageId && i.status !== 'rejected') : undefined;
+  const strength = derived.design.backdropOpacity[mode] ?? 0;
+  const swatchBg = (bg: string) => (bg === 'card' ? c.card : bg === 'backdrop' ? c.background : c.role(bg) ?? c.surface);
+  const swatchFg = (fg: string) => (fg in (derived.design.tokens[mode] ?? {}) ? (derived.design.tokens[mode] as unknown as Record<string, string>)[fg] : c.role(fg)) ?? c.text;
 
   return (
     <figure className="m-0 space-y-2" data-testid={`design-preview-${mode}`} data-mode={mode}>
       <figcaption className="text-sm font-medium text-foreground">{mode === 'light' ? text.previewLight : text.previewDark}</figcaption>
       <div
-        className="overflow-hidden rounded-xl border"
-        style={{ background: roles.background, color: roles.textPrimary, borderColor: roles.outline, colorScheme: mode, fontFamily: family }}
+        className="relative isolate overflow-hidden rounded-xl border"
+        style={{ background: c.background, color: c.text, borderColor: c.role('outline'), colorScheme: mode, fontFamily: family }}
         aria-hidden="true"
       >
-        <div className="h-16" style={{ background: `linear-gradient(135deg, ${roles.heroStart}, ${roles.heroEnd})`, borderBlockEnd: `3px solid ${indicator}` }} />
-        <div className="space-y-3 p-4" style={{ background: roles.surface }}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="min-w-0 truncate text-base font-semibold">{channelName}</span>
-            <span className="inline-flex min-h-9 items-center rounded-full px-4 text-sm font-semibold" style={{ background: primary, color: onPrimary }}>{text.previewSubscribe}</span>
+        {image && strength > 0 && (
+          <div
+            className="absolute inset-0 -z-10"
+            data-testid={`design-preview-image-${mode}`}
+            style={{
+              backgroundImage: `url("${image.url.replace(/["\\]/g, '')}")`,
+              backgroundSize: backdrop!.fit === 'tile' ? 'auto' : backdrop!.fit,
+              backgroundRepeat: backdrop!.fit === 'tile' ? 'repeat' : 'no-repeat',
+              backgroundPosition: backdrop!.position === 'top' ? 'center top' : 'center',
+              opacity: strength,
+            }}
+          />
+        )}
+        <div className="h-16" style={{ background: `linear-gradient(135deg, ${c.role('heroStart')}, ${c.role('heroEnd')})`, borderBlockEnd: `3px solid ${c.indicator}` }} />
+        <div className="space-y-3 p-4">
+          <div className="space-y-3 border p-3" style={{ background: c.card, borderColor: c.role('divider'), borderRadius: c.cardRadius ?? '0.75rem' }} data-testid={`design-preview-card-${mode}`}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="min-w-0 truncate text-base font-semibold">{channelName}</span>
+              <span className="inline-flex min-h-9 items-center px-4 text-sm font-semibold" style={{ background: c.primary, color: c.onPrimary, borderRadius: c.buttonRadius ?? '9999px' }}>{text.previewSubscribe}</span>
+            </div>
+            <div className="flex gap-4 border-b text-sm" style={{ borderColor: c.role('divider') }}>
+              <span className="pb-2 font-semibold" style={{ color: c.link, borderBlockEnd: `2px solid ${c.indicator}` }}>{text.previewTabHome}</span>
+              <span className="pb-2" style={{ color: c.role('textSecondary') }}>{text.previewTabVideos}</span>
+              <span className="pb-2" style={{ color: c.role('textSecondary') }}>{text.previewTabAbout}</span>
+            </div>
+            <p className="text-sm" style={{ color: c.role('textSecondary') }}>
+              <span style={{ color: c.link, textDecoration: 'underline' }}>{text.previewLink}</span>
+            </p>
           </div>
-          <div className="flex gap-4 border-b text-sm" style={{ borderColor: roles.divider }}>
-            <span className="pb-2 font-semibold" style={{ color: link, borderBlockEnd: `2px solid ${indicator}` }}>{text.previewTabHome}</span>
-            <span className="pb-2" style={{ color: roles.textSecondary }}>{text.previewTabVideos}</span>
-            <span className="pb-2" style={{ color: roles.textSecondary }}>{text.previewTabAbout}</span>
-          </div>
-          <p className="text-sm" style={{ color: roles.textSecondary }}>
-            <span style={{ color: link, textDecoration: 'underline' }}>{text.previewLink}</span>
-          </p>
           {home.length > 0 && (
             <ol className="m-0 list-none space-y-1.5 p-0" data-testid={`design-preview-home-${mode}`}>
               {home.slice(0, 6).map((name, i) => (
-                <li key={i} className="truncate rounded-md border px-3 py-1.5 text-xs" dir="auto" style={{ background: roles.surfaceRaised ?? roles.background, borderColor: roles.divider, color: roles.textSecondary }}>{name}</li>
+                <li key={i} className="truncate border px-3 py-1.5 text-xs" dir="auto" style={{ background: c.card, borderColor: c.role('divider'), color: c.role('textSecondary'), borderRadius: c.cardRadius ?? '0.375rem' }}>{name}</li>
               ))}
             </ol>
           )}
         </div>
       </div>
+      {image && strength > 0 && (
+        <p className="text-xs text-muted-foreground" data-testid={`design-preview-image-note-${mode}`}>{fill(text.previewImageNote, { percent: formatInteger(lang, Math.round(strength * 100)) })}</p>
+      )}
       {fellBack ? (
         <p className="text-xs text-muted-foreground" data-testid={`design-fell-back-${mode}`}>{text.fellBack}</p>
       ) : clamped ? (
@@ -151,11 +214,11 @@ function ModePreview({ mode, draft, derived, channelName, text, lang, home }: {
           <summary className="min-h-11 cursor-pointer py-3 font-medium text-foreground">{text.contrastHeading}</summary>
           <p className="mb-2 text-muted-foreground">{text.contrastHelp}</p>
           <ul className="space-y-1" data-testid={`design-contrast-${mode}`}>
-            {checks.map((c) => (
-              <li key={`${c.fg}-${c.bg}`} className="flex items-center gap-2">
-                <span className="inline-flex h-6 w-10 shrink-0 items-center justify-center rounded border text-[11px] font-semibold" style={{ background: derived.colors[mode].roles[c.bg] ?? roles.surface, color: (c.fg in (tokens ?? {}) ? (tokens as unknown as Record<string, string>)[c.fg] : derived.colors[mode].roles[c.fg]) ?? roles.textPrimary, borderColor: roles.outline }}>Aa</span>
-                <bdi className="min-w-0 flex-1 truncate font-mono" dir="ltr">{c.fg} / {c.bg}</bdi>
-                <span className="shrink-0 text-muted-foreground">{fill(text.contrastRatio, { ratio: ratio(c.ratio), min: ratio(c.min) })}</span>
+            {checks.map((check, i) => (
+              <li key={`${check.fg}-${check.bg}-${i}`} className="flex items-center gap-2">
+                <span className="inline-flex h-6 w-10 shrink-0 items-center justify-center rounded border text-[11px] font-semibold" style={{ background: swatchBg(check.bg), color: swatchFg(check.fg), borderColor: c.role('outline') }}>Aa</span>
+                <bdi className="min-w-0 flex-1 truncate font-mono" dir="ltr">{check.fg} / {check.bg}</bdi>
+                <span className="shrink-0 text-muted-foreground">{fill(text.contrastRatio, { ratio: ratio(check.ratio), min: ratio(check.min) })}</span>
                 <Check aria-label={text.contrastPass} className="h-4 w-4 shrink-0 text-[var(--fanous-color-success-text,currentColor)]" />
               </li>
             ))}
