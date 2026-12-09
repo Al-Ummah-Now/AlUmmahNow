@@ -8007,6 +8007,7 @@ const en = {
     xCapMax: 'At most {max}.',
     xCapMaxBudget: 'At most {max}, the monthly budget (Costs › Alert settings).',
     xCapOverBudget: 'The cap can’t be more than the monthly budget, {max}. Lower it, or raise the budget in Costs › Alert settings.',
+    xCapInvalid: 'Enter an amount from {zero} to {max}.',
     xSpend: '{month}: {cost} spent on {posts} posts (cap {cap})',
     save: 'Save',
     saving: 'Saving…',

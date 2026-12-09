@@ -167,7 +167,7 @@ export type SocialStudioTranslations = typeof SOCIAL_STUDIO_EN;
 export const SOCIAL_STUDIO_AR: SocialStudioTranslations = {
   title: 'التواصل الاجتماعي',
   intro: 'انشر المرئيات والمقاطع القصيرة والبث المباشر والمنشورات الجديدة في حساباتك على مواقع التواصل، أو اربط قناتك بأداة جدولة.',
-  networks: { x: 'X', telegram: 'تيليجرام', bluesky: 'Bluesky', mastodon: 'ماستودون' },
+  networks: { x: 'إكس', telegram: 'تيليجرام', bluesky: 'Bluesky', mastodon: 'ماستودون' },
   events: { video: 'المرئيات الجديدة', short: 'المقاطع القصيرة الجديدة', live: 'البث المباشر', post: 'منشورات المجتمع' },
   languages: { en: 'الإنجليزية', ar: 'العربية' },
   accounts: {
@@ -235,7 +235,7 @@ export const SOCIAL_STUDIO_AR: SocialStudioTranslations = {
     status: { queued: 'في الانتظار', sending: 'جارٍ النشر', sent: 'نُشر', failed: 'فشل', blocked: 'متوقف مؤقتًا', cancelled: 'لم يُنشر' },
     reasons: {
       paused_by_admin: 'أوقف الموقع النشر على هذه الشبكة مؤقتًا.',
-      x_budget_reached: 'نفدت منشورات هذا الشهر على X. يُستأنف النشر الشهر القادم.',
+      x_budget_reached: 'نفدت منشورات هذا الشهر على إكس. يُستأنف النشر الشهر القادم.',
       no_longer_public: 'لم يعد العنصر عامًا.',
       reconnect_needed: 'يحتاج الحساب إلى إعادة الربط.',
       video_too_long: 'المرئي أطول مما تقبله هذه الشبكة. انشره رابطًا بدلًا من ذلك.',
