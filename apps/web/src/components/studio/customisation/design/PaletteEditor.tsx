@@ -96,6 +96,7 @@ export function PaletteEditor({ palette, modes, onChange, brand, derived, text, 
               label={text[LABEL[key].title]}
               help={text[LABEL[key].help]}
               aria={fill(text.paletteColourLabel, { colour: text[LABEL[key].title], mode: modeName(mode) })}
+              hexAria={fill(text.paletteHexLabel, { colour: text[LABEL[key].title], mode: modeName(mode) })}
               value={chosen}
               themeValue={theme?.[LABEL[key].role] ?? null}
               onChange={(v, typing) => set(key, v, typing ? `palette:${mode}:${key}` : undefined)}
@@ -112,20 +113,21 @@ export function PaletteEditor({ palette, modes, onChange, brand, derived, text, 
       <div className="flex flex-wrap gap-2">
         {brandOk && (
           <Button
+            type="button"
             variant="outline"
             className="min-h-11"
             title={text.paletteApplyBrandKitHelp}
-            onClick={() => onChange(cleanPalette(Object.fromEntries(modes.map((m) => [m, { ...palette?.[m], primary: brand!.primary, secondary: brand!.secondary }]))))}
+            onClick={() => onChange(cleanPalette({ ...palette, ...Object.fromEntries(modes.map((m) => [m, { ...palette?.[m], primary: brand!.primary, secondary: brand!.secondary }])) }))}
             data-testid="design-palette-brand"
           >
             {text.paletteApplyBrandKit}
           </Button>
         )}
-        <Button variant="ghost" className="min-h-11" disabled={!palette?.[mode]} onClick={() => onChange(cleanPalette({ ...palette, [mode]: null }))} data-testid="design-palette-reset-mode">
+        <Button type="button" variant="ghost" className="min-h-11" disabled={!palette?.[mode]} onClick={() => onChange(cleanPalette({ ...palette, [mode]: null }))} data-testid="design-palette-reset-mode">
           {fill(text.paletteResetMode, { mode: modeName(mode) })}
         </Button>
         {modes.length > 1 && (
-          <Button variant="ghost" className="min-h-11" disabled={!palette} onClick={() => onChange(null)} data-testid="design-palette-reset-all">{text.paletteResetAll}</Button>
+          <Button type="button" variant="ghost" className="min-h-11" disabled={!palette} onClick={() => onChange(null)} data-testid="design-palette-reset-all">{text.paletteResetAll}</Button>
         )}
       </div>
 
@@ -134,8 +136,8 @@ export function PaletteEditor({ palette, modes, onChange, brand, derived, text, 
   );
 }
 
-function ColourRow({ label, help, aria, value, themeValue, onChange, resetLabel, adjusted, invalidText, themeText, testId }: {
-  label: string; help: string; aria: string; value: string | null; themeValue: string | null; onChange: (value: string | null, typing?: boolean) => void;
+function ColourRow({ label, help, aria, hexAria, value, themeValue, onChange, resetLabel, adjusted, invalidText, themeText, testId }: {
+  label: string; help: string; aria: string; hexAria: string; value: string | null; themeValue: string | null; onChange: (value: string | null, typing?: boolean) => void;
   resetLabel: string; adjusted: string | null; invalidText: string; themeText: string; testId: string;
 }) {
   const id = useId();
@@ -166,7 +168,7 @@ function ColourRow({ label, help, aria, value, themeValue, onChange, resetLabel,
             value={raw}
             maxLength={7}
             placeholder={value ? CHANNEL_DESIGN_HEX_EXAMPLE : themeText}
-            aria-label={aria}
+            aria-label={hexAria}
             aria-invalid={invalid || undefined}
             aria-describedby={invalid ? `${id}-error` : `${id}-help`}
             onChange={(e) => {
@@ -179,7 +181,7 @@ function ColourRow({ label, help, aria, value, themeValue, onChange, resetLabel,
             data-testid={`${testId}-hex`}
           />
           {value && (
-            <Button variant="ghost" className="min-h-11" onClick={() => onChange(null)} aria-label={resetLabel} data-testid={`${testId}-reset`}>{themeText}</Button>
+            <Button type="button" variant="ghost" className="min-h-11" onClick={() => onChange(null)} aria-label={resetLabel} data-testid={`${testId}-reset`}>{themeText}</Button>
           )}
         </div>
       </div>

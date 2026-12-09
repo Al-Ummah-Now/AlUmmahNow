@@ -14,12 +14,15 @@ export class DesignRequestError extends Error {
   readonly status: number;
   readonly code: string;
   readonly field: string | null;
-  constructor(status: number, code: string, field: string | null = null) {
+  /** What was wrong, where the API says (an image: 'type' or 'size') */
+  readonly detail: string | null;
+  constructor(status: number, code: string, field: string | null = null, detail: string | null = null) {
     super(`Channel design request failed (${status} ${code})`);
     this.name = 'DesignRequestError';
     this.status = status;
     this.code = code;
     this.field = field;
+    this.detail = detail;
   }
 }
 
@@ -42,8 +45,15 @@ async function request<T>(channelId: string, path: string, init: RequestInit = {
     if (error instanceof DesignRequestError) throw error;
     throw new DesignRequestError(0, 'network_error');
   }
-  const body = (await response.json().catch(() => null)) as { result?: T; error?: unknown; field?: unknown } | null;
-  if (!response.ok) throw new DesignRequestError(response.status, typeof body?.error === 'string' ? body.error : 'request_failed', typeof body?.field === 'string' ? body.field : null);
+  const body = (await response.json().catch(() => null)) as { result?: T; error?: unknown; field?: unknown; detail?: unknown } | null;
+  if (!response.ok) {
+    throw new DesignRequestError(
+      response.status,
+      typeof body?.error === 'string' ? body.error : 'request_failed',
+      typeof body?.field === 'string' ? body.field : null,
+      typeof body?.detail === 'string' ? body.detail : null,
+    );
+  }
   return (body?.result ?? {}) as T;
 }
 

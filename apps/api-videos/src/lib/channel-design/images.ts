@@ -20,6 +20,7 @@ import { recordImageOwner } from '../csam/imageOwners';
 import { requireEnvVar, requireSecret } from '../env-helpers';
 import { imageGate, queueImageScan, type ImageGate, type ImageReviewEnv } from '../review/images';
 import { logger } from '../logger';
+import { readFileHeader, validateImageMagicBytes } from '../security/magic-bytes';
 
 export const DESIGN_IMAGE_HOST = 'https://images.alummahnow.net';
 /** The image CDN path prefix of design images (what a CSAM match resolves to). */
@@ -132,11 +133,18 @@ export async function uploadDesignImage(
 ): Promise<ChannelDesignImage> {
 	if (!(CHANNEL_DESIGN_IMAGE_TYPES as readonly string[]).includes(file.type)) throw new DesignImageError(400, 'invalid_channel_design_image', 'type');
 	if (file.size <= 0 || file.size > CHANNEL_DESIGN_IMAGE_MAX_BYTES) throw new DesignImageError(400, 'invalid_channel_design_image', 'size');
+	// The file's own bytes decide its type (never the type the browser names): anything else is refused
+	const header = await readFileHeader(file, 16);
+	const sniffed = validateImageMagicBytes(header);
+	// RIFF alone is any RIFF file (audio too): a WebP names itself at byte 8
+	const webp = header.length >= 12 && String.fromCharCode(...header.slice(8, 12)) === 'WEBP';
+	const contentType = sniffed.isValid && (sniffed.detectedMimeType !== 'image/webp' || webp) ? sniffed.detectedMimeType : undefined;
+	if (!contentType || !(CHANNEL_DESIGN_IMAGE_TYPES as readonly string[]).includes(contentType)) throw new DesignImageError(400, 'invalid_channel_design_image', 'type');
 	if ((await listDesignImages(env, channel.id)).length >= CHANNEL_DESIGN_MAX_IMAGES) throw new DesignImageError(400, 'channel_design_image_limit');
 
 	const [storage, gate] = await Promise.all([opts.storage ?? bunnyStorage(env), opts.gate ?? imageGate(env)]);
 	const id = newImageId();
-	const path = designImagePath(channel.id, id, file.type);
+	const path = designImagePath(channel.id, id, contentType);
 	const url = `${DESIGN_IMAGE_HOST}${path}`;
 	if (!(await storage.put(path, file.stream()))) throw new Error(`Image storage rejected the upload for ${path}`);
 
@@ -144,7 +152,7 @@ export async function uploadDesignImage(
 	const image: ChannelDesignImage = {
 		id, url,
 		alt: (opts.alt ?? '').trim().slice(0, CHANNEL_DESIGN_IMAGE_ALT_MAX),
-		contentType: file.type,
+		contentType,
 		bytes: file.size,
 		width: positive(opts.width),
 		height: positive(opts.height),

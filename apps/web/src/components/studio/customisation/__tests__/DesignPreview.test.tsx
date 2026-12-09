@@ -54,13 +54,13 @@ describe('DesignPreview', () => {
       style: { corners: 'sharp' as const, surfaces: 'solid' as const },
       backdrop: { dark: { imageId: 'img_courtyard01', fit: 'cover' as const, opacity: 0.6 } },
     };
-    const images = [{ id: 'img_courtyard01', url: 'https://images.test/a.webp', alt: 'The courtyard', contentType: 'image/webp', bytes: 10, status: 'approved' as const, createdAt: '2026-12-09T00:00:00.000Z' }];
+    const images = [{ id: 'img_courtyard01', url: 'https://images.alummahnow.net/a.webp', alt: 'The courtyard', contentType: 'image/webp', bytes: 10, status: 'approved' as const, createdAt: '2026-12-09T00:00:00.000Z' }];
     const { getByTestId } = await (async () => { let r!: ReturnType<typeof render>; await act(async () => { r = render(<Preview draft={draft} theme={lantern} images={images} />); await new Promise((res) => setTimeout(res, 50)); }); return r; })();
     const card = getByTestId('design-preview-card-dark');
     expect(card.style.background).toMatch(/^(rgb|#)/);
     expect(card.style.borderRadius).not.toBe('0.75rem');
     const image = getByTestId('design-preview-image-dark');
-    expect(image.style.backgroundImage).toContain('https://images.test/a.webp');
+    expect(image.style.backgroundImage).toContain('https://images.alummahnow.net/a.webp');
     // Lowered from 60% where text needed it: the note says the strength shown
     const shown = Number(image.style.opacity);
     expect(shown).toBeGreaterThan(0);

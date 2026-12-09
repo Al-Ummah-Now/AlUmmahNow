@@ -7,6 +7,7 @@
  * same block. A published design resolves the ids through its `media` snapshot (no other read).
  */
 import type { ChannelDesignMediaEntry, MediaRef, PageBlock } from '@al-ummah/shared-types';
+import { isAllowedImageSource } from '@/lib/embed/share-image';
 
 type WithStringMedia<T> = T extends { media_id: number | null } ? Omit<T, 'media_id'> & { media_id: string | null } : T;
 type WithStringItems<T> = T extends { items: (infer I)[] } ? Omit<T, 'items'> & { items: WithStringMedia<I>[] } : T;
@@ -20,15 +21,25 @@ export const asChannelBlock = (block: PageBlock): ChannelPageBlock => block as u
 /** Back to the page-builder type, for the shared helpers (servePageBlocks reads ids only through the media lookup). */
 export const asPageBlock = (block: ChannelPageBlock): PageBlock => block as unknown as PageBlock;
 
-/** An image URL the page may draw: https, from the published snapshot only. */
-const SAFE_URL = /^https:\/\/[^\s"'()<>\\]+$/i;
+/** A URL safe inside url("…") and src: a host, a path and a query of plain characters (no quotes, spaces, parentheses or escapes) */
+const CSS_SAFE_URL = /^https:\/\/[a-z0-9.-]+\/[a-z0-9._~!$&*+,=:@%/-]*(?:\?[a-z0-9._~!$&*+,=:@%/-]*)?$/i;
+
+/**
+ * An image URL a channel page or Studio may draw: only our own image hosts (https, no credentials, no
+ * port: the same rule as the share images), and plain characters only. Anything else is never drawn, so
+ * a design can't make visitors' browsers call another site.
+ */
+export function safeImageUrl(url: unknown): string | null {
+  return typeof url === 'string' && CSS_SAFE_URL.test(url) && isAllowedImageSource(url) ? url : null;
+}
 
 /** A channel image id → the image as servePageBlocks expects it; null when the design no longer has it. */
 export function channelMediaRef(media: Readonly<Record<string, ChannelDesignMediaEntry>> | null | undefined, id: unknown): MediaRef | null {
   if (typeof id !== 'string' || !media || !Object.prototype.hasOwnProperty.call(media, id)) return null;
   const entry = media[id];
-  if (!entry || typeof entry.url !== 'string' || !SAFE_URL.test(entry.url)) return null;
-  return { url: entry.url, alt: entry.alt || null, width: entry.width ?? null, height: entry.height ?? null };
+  const url = safeImageUrl(entry?.url);
+  if (!entry || !url) return null;
+  return { url, alt: entry.alt || null, width: entry.width ?? null, height: entry.height ?? null };
 }
 
 /** Every channel image id a block names (its own, and its items'). */

@@ -143,7 +143,8 @@ describe('channelDesignRender: design v2 (palette, page look, background image)'
     expect(out.css).toContain(`html.dark .channel-image-backdrop{display:block;background-image:url("${MEDIA[IMAGE].url}");background-size:auto;background-repeat:repeat;background-position:center top}`);
     expect(out.css).toContain('html.dark:has(.channel-image-backdrop) .theme-bg:not(.channel-image-backdrop){display:none}');
     expect(out.css).not.toContain('html:not(.dark) .channel-image-backdrop');
-    expect(out.css).toMatch(/@media not \(forced-colors: active\)\{html\.dark \.channel-image-backdrop/);
+    // (with more contrast, only where a strength still keeps text at 7:1)
+    expect(out.css).toMatch(/@media not \(forced-colors: active\)\{(?:@media not \(prefers-contrast: more\)\{)?html\.dark \.channel-image-backdrop/);
     // Its strength is the one the publish job checked, in the content (lowered where text needed it)
     const strength = where(out.css, '--aun-channel-backdrop-opacity');
     expect(strength.every((sel) => sel.endsWith('[data-channel-design][data-channel-design]'))).toBe(true);
@@ -160,6 +161,46 @@ describe('channelDesignRender: design v2 (palette, page look, background image)'
     expect(out.backdropImage).toBe(false);
     expect(out.css).not.toContain('display:none;}');
     expect(backdropCss({ modes: 'both', backdrop, media: { [IMAGE]: { ...MEDIA[IMAGE], url: 'http://insecure.test/a.png' } } })).toBe('');
+  });
+
+  it('draws images from our own image hosts only: never another site, credentials or a port', () => {
+    const backdrop = { light: { imageId: IMAGE, fit: 'cover' as const, opacity: 0.2 } };
+    for (const url of ['https://evil.example/a.png', 'https://user:pw@images.alummahnow.net/a.png', 'https://images.alummahnow.net:8443/a.png', 'https://alummahnow.net.evil.example/a.png']) {
+      expect(backdropCss({ modes: 'both', backdrop, media: { [IMAGE]: { ...MEDIA[IMAGE], url } } })).toBe('');
+    }
+    expect(backdropCss({ modes: 'both', backdrop, media: MEDIA })).toContain(MEDIA[IMAGE].url);
+  });
+
+  it('hides the theme’s backdrop under the image, Fawanees’ lantern street too', () => {
+    const css = backdropCss({ modes: 'both', backdrop: { light: { imageId: IMAGE, fit: 'cover', opacity: 0.2 } }, media: MEDIA });
+    expect(css).toContain('html:not(.dark):has(.channel-image-backdrop) .theme-bg:not(.channel-image-backdrop){display:none}');
+    expect(css).toContain('html:not(.dark):has(.channel-image-backdrop).fanous-street .demo-layer::before,html:not(.dark):has(.channel-image-backdrop).fanous-street .demo-layer::after{content:none}');
+  });
+
+  it('with more contrast and no readable strength, the theme’s backdrop stays (no image, nothing hidden)', () => {
+    const backdrop = { light: { imageId: IMAGE, fit: 'cover' as const, opacity: 0.2 } };
+    const css = backdropCss({ modes: 'both', backdrop, media: MEDIA, varsMore: { light: { '--aun-channel-backdrop-opacity': '0' } } });
+    expect(css.startsWith('@media not (prefers-contrast: more){')).toBe(true);
+  });
+
+  it('never writes a value that could load a resource or break out of its rule', () => {
+    const design = publishedV2({ style: { surfaces: 'glass' } });
+    for (const bad of ['url(https://evil.example/t.png)', 'expression(alert(1))', 'red /* x', '"quoted"', "'q'", '@import x', 'image-set(x 1x)', 'javascript:x']) {
+      design.vars = { light: { '--fanous-color-primary': bad, '--aun-glass-surface': bad } };
+      design.varsMore = {};
+      const css = channelDesignRender(design, { id: 'lantern' })!.css;
+      expect(css).not.toContain(bad);
+    }
+  });
+
+  it('builds the card materials again inside the content where the channel has its own cards', () => {
+    const out = channelDesignRender(publishedV2({ style: { surfaces: 'glass' } }), { id: 'lantern' })!;
+    const content = out.css.split('}').find((rule) => rule.includes('[data-channel-design][data-channel-design]{') && rule.includes('--aun-glass-surface'))!;
+    expect(content).toContain('--m-card:linear-gradient(var(--aun-glass-surface),var(--aun-glass-surface))');
+    expect(content).toContain('--m-raised:linear-gradient(var(--aun-glass-panel-surface),var(--aun-glass-panel-surface))');
+    expect(content).toContain('--m-blur:var(--aun-glass-blur)');
+    // Never on html (the shared header and menus keep the site's)
+    expect(out.css).not.toMatch(/html\[data-channel-accent\]\[data-channel-accent\][^{]*\{[^}]*--m-card/);
   });
 
   it('on another theme than the one it was checked against: no colours, no look, no image', () => {

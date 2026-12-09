@@ -62,7 +62,7 @@ export function BackdropEditor({ backdrop, modes, onChange, images, derived, tex
       {!choosable && (
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-sm text-muted-foreground">{text.backdropNone}</p>
-          <Button variant="outline" className="min-h-11" onClick={onUpload} data-testid="design-backdrop-upload">{text.backdropUpload}</Button>
+          <Button type="button" variant="outline" className="min-h-11" onClick={onUpload} data-testid="design-backdrop-upload">{text.backdropUpload}</Button>
         </div>
       )}
       {modes.map((mode) => {
@@ -104,7 +104,9 @@ function ModeBackdrop({ mode, title, value, onChange, images, shown, text, local
   const id = useId();
   const image = value ? images.find((i) => i.id === value.imageId) : undefined;
   const percent = (n: number) => fill(text.backdropOpacityValue, { percent: formatInteger(locale, Math.round(n * 100)) });
-  const lowered = value && typeof shown === 'number' && shown < value.opacity - 0.005;
+  // 0: no strength keeps text readable, so the image is left out of this mode (publish drops it)
+  const hidden = !!value && shown === 0;
+  const lowered = !!value && typeof shown === 'number' && shown > 0 && shown < value.opacity - 0.005;
   const body = (
     <div className="space-y-3" data-testid={`design-backdrop-${mode}`}>
       <ImageField
@@ -148,6 +150,9 @@ function ModeBackdrop({ mode, title, value, onChange, images, shown, text, local
               className="w-full accent-[var(--fanous-color-primary)]"
               data-testid={`design-backdrop-${mode}-opacity`}
             />
+            {hidden && (
+              <p className="text-xs text-muted-foreground" data-testid={`design-backdrop-${mode}-hidden`}>{text.backdropHidden}</p>
+            )}
             {lowered && (
               <p className="text-xs text-muted-foreground" data-testid={`design-backdrop-${mode}-lowered`}>
                 {fill(text.readoutLowered, { percent: formatInteger(locale, Math.round(shown! * 100)) })}

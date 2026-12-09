@@ -28,8 +28,8 @@ test.beforeAll(async () => {
   tp = await import(join(__dirname, '../../../../packages/theme-packages/dist/index.js'));
 });
 
-// The channel's images: https (the page draws only https), answered here, never from the network
-const IMAGE_HOST = 'https://img.example.test';
+// The channel's images: on our own image host (the page draws no other), answered here, never from the network
+const IMAGE_HOST = 'https://images.alummahnow.net';
 const MEDIA = {
   img_courtyard01: { url: `${IMAGE_HOST}/channel-design/c4/img_courtyard01.svg`, alt: 'The mosque courtyard at dusk', width: 1600, height: 900 },
   img_lantern0001: { url: `${IMAGE_HOST}/channel-design/c4/img_lantern0001.svg`, alt: 'A brass lantern', width: 800, height: 800 },
@@ -49,8 +49,9 @@ function layout(lang: string) {
   ];
 }
 
+// Light: text strong enough for an image under it (publish lowers 30% to about 20%); dark keeps a faint one
 const PALETTE = {
-  light: { background: '#f4efe6', surface: '#fffdf8', primary: '#1f6f5c', text: '#1d2a33' },
+  light: { background: '#ffffff', surface: '#ffffff', primary: '#0f4a3a', text: '#000000' },
   dark: { background: '#0e1a22', surface: '#16262f', primary: '#5cc8a8', text: '#e9eef3' },
 };
 
@@ -122,10 +123,10 @@ test.describe.serial('channel design v2', () => {
         return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: svg(requested.length * 47) });
       });
 
+      await page.addInitScript(() => { try { localStorage.setItem('theme', 'dark'); } catch { /* blocked */ } });
       for (const theme of THEMES) {
         const d = design(theme, lang);
         await publish(page, d);
-        await page.addInitScript(() => { try { localStorage.setItem('theme', 'dark'); } catch { /* blocked */ } });
         await page.goto(`/${lang}/@lectures-designed`, { timeout: 90_000 });
         await waitForApp(page);
         await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
@@ -164,6 +165,13 @@ test.describe.serial('channel design v2', () => {
           expect(drawn.image).toContain(mode === 'light' ? 'img_courtyard01' : 'img_pattern0001');
           expect(drawn.size).toBe(mode === 'light' ? 'cover' : 'auto');
           expect(await page.locator('.theme-bg:not(.channel-image-backdrop)').evaluateAll((els) => els.every((e) => getComputedStyle(e).display === 'none'))).toBe(true);
+          }
+          // Fawanees' lantern street (painted on the page wrapper's ::before/::after): hidden under the image, kept without one
+          if (theme === 'fawanees') {
+            await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('fanous-street'))).toBe(true);
+            const street = await page.locator('.demo-layer').first().evaluate((el) => [getComputedStyle(el, '::before').content, getComputedStyle(el, '::after').content]);
+            if (shown) expect(street, `${mode}: street hidden under the image`).toEqual(['none', 'none']);
+            else expect(street.every((c) => c !== 'none'), `${mode}: street kept`).toBe(true);
           }
 
           // No sideways scroll; Arabic words and digits in the channel's header

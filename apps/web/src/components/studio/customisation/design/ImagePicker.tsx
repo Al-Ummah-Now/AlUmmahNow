@@ -13,6 +13,7 @@ import { formatInteger, type DesignStudioTranslations } from '@al-ummah/shared-t
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { DesignImage } from '@/lib/studio/design-client';
+import { safeImageUrl } from '@/lib/channel-design/media';
 import { cn } from '@/lib/utils';
 
 type Text = DesignStudioTranslations;
@@ -57,7 +58,8 @@ export function StatusBadge({ image, text }: { image: DesignImage; text: Text })
 
 /** A thumbnail that never shows a rejected image (it may be one no one should see). */
 export function Thumb({ image, className }: { image: DesignImage | undefined; className?: string }) {
-  if (!image || image.status === 'rejected') {
+  const src = image ? safeImageUrl(image.url) : null;
+  if (!image || !src || image.status === 'rejected') {
     return (
       <span className={cn('flex items-center justify-center bg-muted text-muted-foreground', className)} aria-hidden="true">
         <ImageIcon className="h-5 w-5" />
@@ -65,7 +67,7 @@ export function Thumb({ image, className }: { image: DesignImage | undefined; cl
     );
   }
   // eslint-disable-next-line @next/next/no-img-element -- the channel's own CDN image, at thumbnail size
-  return <img src={image.url} alt="" className={cn('object-cover', className)} loading="lazy" decoding="async" />;
+  return <img src={src} alt="" className={cn('object-cover', className)} loading="lazy" decoding="async" />;
 }
 
 interface FieldProps {
@@ -88,6 +90,8 @@ export function ImageField({ label, value, onChange, clearable = true, clearLabe
   if (!ctx) return null;
   const { images, text, locale } = ctx;
   const chosen = value ? images.find((i) => i.id === value) : undefined;
+  // An id no longer in the library (deleted, maybe in another tab): it can always be cleared, so the draft saves again
+  const missing = !!value && !chosen;
   return (
     <div className="space-y-1" role="group" aria-labelledby={labelId} data-testid={testId}>
       <p id={labelId} className="text-sm font-medium text-foreground">{label}</p>
@@ -95,16 +99,16 @@ export function ImageField({ label, value, onChange, clearable = true, clearLabe
         <Thumb image={chosen} className="h-14 w-20 shrink-0 rounded-md border border-border" />
         <div className="min-w-0 flex-1 basis-32">
           <p className="truncate text-sm text-foreground" dir="auto" data-testid={`${testId}-name`}>
-            {chosen ? imageName(chosen, images, text, locale) : value ? text.imagesRejected : text.imagesNoneChosen}
+            {chosen ? imageName(chosen, images, text, locale) : missing ? text.imagesMissing : text.imagesNoneChosen}
           </p>
           {chosen && chosen.status !== 'approved' && <StatusBadge image={chosen} text={text} />}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" className="min-h-11" onClick={() => setOpen(true)} data-testid={`${testId}-choose`}>
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(true)} aria-describedby={labelId} data-testid={`${testId}-choose`}>
             {value ? text.imagesChange : text.imagesChoose}
           </Button>
-          {clearable && value && (
-            <Button variant="ghost" className="min-h-11" onClick={() => onChange(null)} data-testid={`${testId}-clear`}>{clearLabel ?? text.imagesClear}</Button>
+          {(clearable || missing) && value && (
+            <Button type="button" variant="ghost" className="min-h-11" onClick={() => onChange(null)} aria-describedby={labelId} data-testid={`${testId}-clear`}>{clearLabel ?? text.imagesClear}</Button>
           )}
         </div>
       </div>
@@ -148,6 +152,8 @@ export function ImagePickerDialog({ open, onOpenChange, value, onChoose }: { ope
                     value={image.id}
                     checked={picked === image.id}
                     onChange={() => setPicked(image.id)}
+                    // Enter on a radio chooses it (browsers don't submit a form from a radio)
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onChoose(image.id); } }}
                     className="sr-only"
                   />
                   <Thumb image={image} className="aspect-[4/3] w-full rounded-md" />
@@ -159,7 +165,7 @@ export function ImagePickerDialog({ open, onOpenChange, value, onChoose }: { ope
           </form>
         )}
         <DialogFooter className="gap-2">
-          <Button variant="ghost" className="min-h-11" onClick={() => onOpenChange(false)}>{text.cancel}</Button>
+          <Button type="button" variant="ghost" className="min-h-11" onClick={() => onOpenChange(false)}>{text.cancel}</Button>
           {choosable.length > 0 && (
             <Button type="submit" form={`${name}-form`} className="min-h-11" disabled={!pickedOk} data-testid="design-image-picker-choose">{text.imagesChoose}</Button>
           )}

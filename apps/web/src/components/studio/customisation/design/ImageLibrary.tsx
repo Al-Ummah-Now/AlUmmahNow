@@ -21,6 +21,15 @@ type Text = DesignStudioTranslations;
 const fill = (template: string, values: Record<string, string>) => template.replace(/\{(\w+)\}/g, (m, k: string) => values[k] ?? m);
 const field = 'w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
+/** What a failed upload says: the limit, the file's size or type (from the API's detail), or try again. */
+function uploadError(error: unknown, text: Text, max: string): string {
+  if (!(error instanceof DesignRequestError)) return text.imagesUploadFailed;
+  if (error.code === 'channel_design_image_limit') return fill(text.imagesLimit, { max });
+  if (error.code !== 'invalid_channel_design_image') return text.imagesUploadFailed;
+  if (error.detail === 'size') return text.imagesTooLarge;
+  return error.detail === 'type' ? text.imagesWrongType : text.imagesUploadFailed;
+}
+
 /** The image's own size (the page reserves its box); null where the browser can't read it. */
 async function sizeOf(file: File): Promise<{ width: number; height: number } | null> {
   try {
@@ -55,6 +64,7 @@ export function ImageLibrary({ channelId, images, onImagesChange, inUse, confirm
   const [deleting, setDeleting] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const altId = useId();
   const full = images.length >= CHANNEL_DESIGN_MAX_IMAGES;
   const max = formatInteger(locale, CHANNEL_DESIGN_MAX_IMAGES);
@@ -62,6 +72,7 @@ export function ImageLibrary({ channelId, images, onImagesChange, inUse, confirm
   const pick = (next: File | null) => {
     setError(null);
     if (next && !(CHANNEL_DESIGN_IMAGE_TYPES as readonly string[]).includes(next.type)) setError(text.imagesWrongType);
+    else if (next && next.size <= 0) setError(text.imagesEmptyFile);
     else if (next && next.size > CHANNEL_DESIGN_IMAGE_MAX_BYTES) setError(text.imagesTooLarge);
     setFile(next);
   };
@@ -79,14 +90,26 @@ export function ImageLibrary({ channelId, images, onImagesChange, inUse, confirm
       if (fileRef.current) fileRef.current.value = '';
       setAnnouncement(text.imagesUploaded);
     } catch (e) {
-      const code = e instanceof DesignRequestError ? e.code : '';
-      setError(code === 'channel_design_image_limit' ? fill(text.imagesLimit, { max }) : code === 'invalid_channel_design_image' ? text.imagesWrongType : text.imagesUploadFailed);
+      setError(uploadError(e, text, max));
     } finally {
       setBusy(false);
     }
   };
 
+  /**
+   * After a delete, the button that opened the dialog is gone: focus moves to the next image's Delete (the
+   * previous one at the end), or to the upload field when none is left, never to the page's start.
+   */
+  const focusAfterDelete = (index: number) => {
+    requestAnimationFrame(() => {
+      const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>('[data-testid="design-image-delete"]');
+      const target = buttons?.length ? buttons[Math.min(index, buttons.length - 1)] : fileRef.current;
+      target?.focus();
+    });
+  };
+
   const remove = async (image: DesignImage) => {
+    const index = images.findIndex((i) => i.id === image.id);
     const ok = await confirm({
       title: text.imagesDeleteTitle,
       description: text.imagesDeleteBody,
@@ -102,10 +125,13 @@ export function ImageLibrary({ channelId, images, onImagesChange, inUse, confirm
       await deleteDesignImage(channelId, image.id);
       onImagesChange((list) => list.filter((i) => i.id !== image.id));
       setAnnouncement(text.imagesDeleted);
+      focusAfterDelete(index);
     } catch (e) {
       // Already gone (another tab): it is gone here too
-      if (e instanceof DesignRequestError && e.status === 404) onImagesChange((list) => list.filter((i) => i.id !== image.id));
-      else setError(text.imagesDeleteFailed);
+      if (e instanceof DesignRequestError && e.status === 404) {
+        onImagesChange((list) => list.filter((i) => i.id !== image.id));
+        focusAfterDelete(index);
+      } else setError(text.imagesDeleteFailed);
     } finally {
       setDeleting(null);
     }
@@ -165,7 +191,7 @@ export function ImageLibrary({ channelId, images, onImagesChange, inUse, confirm
       {images.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="design-images-empty">{text.imagesEmpty}</p>
       ) : (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3" data-testid="design-images-list">
+        <ul ref={listRef} className="grid grid-cols-2 gap-3 sm:grid-cols-3" data-testid="design-images-list">
           {images.map((image) => {
             const name = imageName(image, images, text, locale);
             return (
@@ -178,11 +204,12 @@ export function ImageLibrary({ channelId, images, onImagesChange, inUse, confirm
                 </div>
                 {image.status === 'rejected' && <p className="text-xs text-muted-foreground">{text.imagesRejectedHelp}</p>}
                 <Button
+                  type="button"
                   variant="ghost"
                   className="mt-auto min-h-11 justify-start"
                   onClick={() => void remove(image)}
                   disabled={deleting === image.id}
-                  aria-label={`${text.imagesDelete}: ${name}`}
+                  aria-label={fill(text.imagesDeleteNamed, { name })}
                   data-testid="design-image-delete"
                 >
                   <Trash2 aria-hidden="true" className="h-4 w-4" />

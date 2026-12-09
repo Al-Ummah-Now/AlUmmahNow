@@ -11,7 +11,7 @@ import {
 } from '@al-ummah/shared-types';
 import type { DesignImage } from '@/lib/studio/design-client';
 import { ImageLibrary } from '../design/ImageLibrary';
-import { DesignImagesProvider } from '../design/ImagePicker';
+import { DesignImagesProvider, ImageField } from '../design/ImagePicker';
 import { PaletteEditor } from '../design/PaletteEditor';
 import { BackdropEditor } from '../design/BackdropEditor';
 import { LayoutEditor } from '../design/LayoutEditor';
@@ -22,7 +22,7 @@ const upload = jest.fn();
 const remove = jest.fn();
 jest.mock('@/lib/studio/design-client', () => {
   class DesignRequestError extends Error {
-    constructor(readonly status: number, readonly code: string, readonly field: string | null = null) { super(code); }
+    constructor(readonly status: number, readonly code: string, readonly field: string | null = null, readonly detail: string | null = null) { super(code); }
   }
   return { DesignRequestError, uploadDesignImage: (...a: unknown[]) => upload(...a), deleteDesignImage: (...a: unknown[]) => remove(...a) };
 });
@@ -33,7 +33,7 @@ jest.mock('@/hooks/useLanguage', () => ({
 
 const text = DESIGN_STUDIO_EN;
 const image = (id: string, over: Partial<DesignImage> = {}): DesignImage => ({
-  id, url: `https://images.test/${id}.webp`, alt: `Alt of ${id}`, contentType: 'image/webp', bytes: 1000, status: 'approved', createdAt: '2026-12-09T00:00:00.000Z', ...over,
+  id, url: `https://images.alummahnow.net/${id}.webp`, alt: `Alt of ${id}`, contentType: 'image/webp', bytes: 1000, status: 'approved', createdAt: '2026-12-09T00:00:00.000Z', ...over,
 });
 
 function Library({ initial, confirm = jest.fn(async () => true), inUse = new Set<string>(), lang = 'en' as 'en' | 'ar' }: { initial: DesignImage[]; confirm?: jest.Mock; inUse?: Set<string>; lang?: 'en' | 'ar' }) {
@@ -111,7 +111,33 @@ describe('ImageLibrary', () => {
     expect(remove).not.toHaveBeenCalled();
     expect(screen.getByTestId('design-image')).toBeInTheDocument();
     // The button names its image
-    expect(screen.getByTestId('design-image-delete')).toHaveAccessibleName('Delete: Alt of img_ok_000001');
+    expect(screen.getByTestId('design-image-delete')).toHaveAccessibleName('Delete Alt of img_ok_000001');
+  });
+
+  it('after a delete, focus moves to the next image’s Delete, or to the upload field when none is left', async () => {
+    remove.mockResolvedValue({});
+    render(<Library initial={[image('img_a_0000001'), image('img_b_0000001')]} />);
+    fireEvent.click(screen.getAllByTestId('design-image-delete')[0]);
+    await waitFor(() => expect(screen.getAllByTestId('design-image')).toHaveLength(1));
+    await waitFor(() => expect(screen.getByTestId('design-image-delete')).toHaveFocus());
+    expect(screen.getByTestId('design-image-delete')).toHaveAccessibleName('Delete Alt of img_b_0000001');
+    fireEvent.click(screen.getByTestId('design-image-delete'));
+    await waitFor(() => expect(screen.queryByTestId('design-image')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('design-images-file')).toHaveFocus());
+  });
+
+  it('refuses an empty file, and a size error from the server says size, not type', async () => {
+    render(<Library initial={[]} />);
+    fireEvent.change(screen.getByTestId('design-images-file'), { target: { files: [new File([], 'empty.png', { type: 'image/png' })] } });
+    expect(screen.getByTestId('design-images-error')).toHaveTextContent(text.imagesEmptyFile);
+    expect(screen.getByTestId('design-images-submit')).toBeDisabled();
+    const { DesignRequestError } = jest.requireMock('@/lib/studio/design-client') as { DesignRequestError: new (s: number, c: string, f: string | null, d: string | null) => Error };
+    for (const [detail, message] of [['size', text.imagesTooLarge], ['type', text.imagesWrongType]] as const) {
+      upload.mockRejectedValueOnce(new DesignRequestError(400, 'invalid_channel_design_image', null, detail));
+      fireEvent.change(screen.getByTestId('design-images-file'), { target: { files: [new File(['x'], 'a.png', { type: 'image/png' })] } });
+      fireEvent.click(screen.getByTestId('design-images-submit'));
+      expect(await screen.findByTestId('design-images-error')).toHaveTextContent(message);
+    }
   });
 
   it('a failed delete keeps the image and says so', async () => {
@@ -130,11 +156,11 @@ describe('ImageLibrary', () => {
   });
 });
 
-function Backdrop({ initial = null, images, modes = ['light', 'dark'] as ('light' | 'dark')[] }: { initial?: ChannelDesignBackdrop | null; images: DesignImage[]; modes?: ('light' | 'dark')[] }) {
+function Backdrop({ initial = null, images, modes = ['light', 'dark'] as ('light' | 'dark')[], shown }: { initial?: ChannelDesignBackdrop | null; images: DesignImage[]; modes?: ('light' | 'dark')[]; shown?: Partial<Record<'light' | 'dark', number>> }) {
   const [backdrop, setBackdrop] = React.useState<ChannelDesignBackdrop | null>(initial);
   return (
     <DesignImagesProvider value={{ images, text, locale: 'en' }}>
-      <BackdropEditor backdrop={backdrop} modes={modes} onChange={setBackdrop} images={images} derived={null} text={text} locale="en" onUpload={jest.fn()} />
+      <BackdropEditor backdrop={backdrop} modes={modes} onChange={setBackdrop} images={images} derived={shown ? ({ design: { backdropOpacity: shown } } as unknown as React.ComponentProps<typeof BackdropEditor>['derived']) : null} text={text} locale="en" onUpload={jest.fn()} />
       <output data-testid="value">{JSON.stringify(backdrop)}</output>
     </DesignImagesProvider>
   );
@@ -159,6 +185,40 @@ describe('BackdropEditor and the picker', () => {
     expect(value().light).toEqual({ imageId: 'img_wait_00001', fit: 'tile', opacity: 0.4, position: 'top' });
     expect(screen.getByTestId('design-backdrop-light-opacity-value')).toHaveTextContent('40%');
     expect(screen.getByTestId('design-backdrop-light-opacity')).toHaveAttribute('aria-valuetext', '40%');
+  });
+
+  it('says when the image is lowered, and when a mode can’t show it at all (not “lowered to 0%”)', () => {
+    const initial = { light: { imageId: 'img_ok_000001', fit: 'cover' as const, opacity: 0.3 }, dark: { imageId: 'img_b_0000001', fit: 'cover' as const, opacity: 0.3 } };
+    render(<Backdrop images={[image('img_ok_000001'), image('img_b_0000001')]} initial={initial} shown={{ light: 0.15, dark: 0 }} />);
+    expect(screen.getByTestId('design-backdrop-light-lowered')).toHaveTextContent('lowered to 15%');
+    expect(screen.queryByTestId('design-backdrop-light-hidden')).toBeNull();
+    expect(screen.getByTestId('design-backdrop-dark-hidden')).toHaveTextContent(text.backdropHidden);
+    expect(screen.queryByTestId('design-backdrop-dark-lowered')).toBeNull();
+  });
+
+  it('Enter on an image in the picker chooses it', async () => {
+    render(<Backdrop images={[image('img_ok_000001'), image('img_b_0000001')]} />);
+    fireEvent.click(screen.getByTestId('design-backdrop-light-image-choose'));
+    const dialog = await screen.findByTestId('design-image-picker');
+    fireEvent.keyDown(within(dialog).getByRole('radio', { name: /Alt of img_b_0000001/ }), { key: 'Enter' });
+    expect(value()).toEqual({ light: { imageId: 'img_b_0000001', fit: 'cover', opacity: 0.25, position: 'center' } });
+  });
+
+  it('an image no longer in the library says so and can be cleared, even where an image is required', async () => {
+    const onChange = jest.fn();
+    render(
+      <DesignImagesProvider value={{ images: [], text, locale: 'en' }}>
+        <ImageField label="Image" value="img_gone_00001" onChange={onChange} clearable={false} testId="f" />
+      </DesignImagesProvider>,
+    );
+    expect(screen.getByTestId('f-name')).toHaveTextContent(text.imagesMissing);
+    fireEvent.click(screen.getByTestId('f-clear'));
+    expect(onChange).toHaveBeenCalledWith(null);
+  });
+
+  it('draws only images on our own hosts', () => {
+    render(<Backdrop images={[image('img_ok_000001', { url: 'https://evil.example/a.webp' })]} initial={{ light: { imageId: 'img_ok_000001', fit: 'cover', opacity: 0.3 } }} />);
+    expect(screen.getByTestId('design-backdrop-light').querySelector('img')).toBeNull();
   });
 
   it('one image for both modes, and Remove', () => {
@@ -203,13 +263,25 @@ describe('PaletteEditor', () => {
     fireEvent.change(hex, { target: { value: '#12' } });
     expect(hex).toHaveAttribute('aria-invalid', 'true');
     expect(value()).toBeNull();
-    expect(hex).toHaveAccessibleName('Surface (cards) (Light)');
+    expect(hex).toHaveAccessibleName('Surface (cards) hex code (Light)');
   });
 
   it('applies the brand kit as primary and secondary in every mode', () => {
     render(<Palette brand={{ primary: '#1F8A70', secondary: '#C0392B' }} />);
     fireEvent.click(screen.getByTestId('design-palette-brand'));
     expect(value()).toEqual({ light: { primary: '#1f8a70', secondary: '#c0392b' }, dark: { primary: '#1f8a70', secondary: '#c0392b' } });
+  });
+
+  it('with one mode, the brand kit keeps the other mode’s colours', () => {
+    render(<Palette brand={{ primary: '#1F8A70', secondary: '#C0392B' }} modes={['light']} initial={{ dark: { text: '#e9eef3' } }} />);
+    fireEvent.click(screen.getByTestId('design-palette-brand'));
+    expect(value()).toEqual({ light: { primary: '#1f8a70', secondary: '#c0392b' }, dark: { text: '#e9eef3' } });
+  });
+
+  it('the picker and the code field have different names', () => {
+    render(<Palette />);
+    expect(screen.getByTestId('design-palette-surface-picker')).toHaveAccessibleName('Surface (cards) (Light)');
+    expect(screen.getByTestId('design-palette-surface-hex')).toHaveAccessibleName('Surface (cards) hex code (Light)');
   });
 });
 

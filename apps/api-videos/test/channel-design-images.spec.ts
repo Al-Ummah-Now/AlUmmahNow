@@ -75,9 +75,24 @@ async function setup(opts: { review?: 'enforce'; tier?: string } = {}) {
 	};
 }
 
-function upload(opts: { type?: string; size?: number; alt?: string; width?: string } = {}) {
+/** A file starting with the bytes of a real image of that type (the upload sniffs them) */
+const HEADERS: Record<string, number[]> = {
+	'image/png': [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+	'image/jpeg': [0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46],
+	'image/webp': [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50],
+	'image/gif': [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0, 0],
+};
+
+function imageBytes(type: string, size: number, header = HEADERS[type] ?? []) {
+	const bytes = new Uint8Array(size);
+	bytes.set(header.slice(0, size));
+	return bytes;
+}
+
+function upload(opts: { type?: string; size?: number; alt?: string; width?: string; bytes?: Uint8Array } = {}) {
 	const form = new FormData();
-	form.append('photo', new File([new Uint8Array(opts.size ?? 64)], 'bg.png', { type: opts.type ?? 'image/png' }));
+	const type = opts.type ?? 'image/png';
+	form.append('photo', new File([opts.bytes ?? imageBytes(type, opts.size ?? 64)], 'bg.png', { type }));
 	if (opts.alt !== undefined) form.append('alt', opts.alt);
 	if (opts.width !== undefined) form.append('width', opts.width);
 	return { method: 'POST', body: form };
@@ -132,7 +147,9 @@ describe('channel design images', () => {
 	it('refuses other types, files over 5 MB, a missing file and a 25th image', async () => {
 		const { env } = await setup();
 		const owner = as('owner');
-		for (const [init, detail] of [[upload({ type: 'image/gif' }), 'type'], [upload({ type: 'image/svg+xml' }), 'type'], [upload({ size: 5 * 1024 * 1024 + 1 }), 'size'], [{ method: 'POST', body: new FormData() }, 'photo']] as const) {
+		for (const [init, detail] of [[upload({ type: 'image/gif' }), 'type'], [upload({ type: 'image/svg+xml' }), 'type'], [upload({ size: 5 * 1024 * 1024 + 1 }), 'size'], [upload({ size: 0 }), 'size'], [{ method: 'POST', body: new FormData() }, 'photo'],
+			// The bytes decide, not the name: an HTML page called image/png, a GIF called image/png
+			[upload({ bytes: new TextEncoder().encode('<!doctype html><script>alert(1)</script>') }), 'type'], [upload({ bytes: imageBytes('image/gif', 64) }), 'type']] as const) {
 			const res = await owner.request('/api/channels/ch1/design/images', init, env);
 			assert.equal(res.status, 400);
 			const b = await body(res);

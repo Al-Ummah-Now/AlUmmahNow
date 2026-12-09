@@ -713,9 +713,12 @@ const over = (top: string, under: string, alpha: number) => mixHex(top, under, a
 const pageUnder = (background: string, opacity: number) =>
   opacity > 0 ? [background, over('#000000', background, opacity), over('#ffffff', background, opacity)] : [background];
 
-/** The strongest backdrop (≤ wanted, 2 decimals) that keeps every text colour 4.5:1 on the page; 0 when none does. */
-function readableOpacity(background: string, texts: readonly string[], wanted: number): number {
-  const ok = (o: number) => texts.every((t) => minRatio(t, pageUnder(background, o)) >= AA);
+/**
+ * The strongest backdrop (≤ wanted, 2 decimals) that keeps every text colour at `min` on the page (4.5:1,
+ * 7:1 with prefers-contrast: more); 0 when none does.
+ */
+function readableOpacity(background: string, texts: readonly string[], wanted: number, min = AA): number {
+  const ok = (o: number) => texts.every((t) => minRatio(t, pageUnder(background, o)) >= min);
   if (ok(wanted)) return Math.round(wanted * 100) / 100;
   let lo = 0;
   let hi = wanted;
@@ -859,7 +862,7 @@ export function deriveChannelDesign(pkg: ThemePackage, input: ChannelDesignDeriv
     const wanted = input.backdrop?.[mode]?.opacity;
     let opacity = 0;
     if (typeof wanted === 'number' && wanted > 0) {
-      opacity = readableOpacity(roles.background, texts, Math.min(1, wanted));
+      opacity = readableOpacity(roles.background, texts, Math.min(1, wanted), opts.highContrast ? 7 : AA);
       backdropOpacity[mode] = opacity;
       vars['--aun-channel-backdrop-opacity'] = String(opacity);
       if (Math.abs(opacity - wanted) > 0.005 && !result.clamped.includes(mode)) result.clamped.push(mode);
