@@ -570,6 +570,7 @@ describe('/api/admin/import/items/:id/renditions and /delivery (TA-12)', () => {
   async function harness() {
     const db = sqliteD1();
     const calls: { path: string; method: string; type: string | null; length: string | null; bytes: number | null; json: any }[] = [];
+    const searches: string[] = [];
     let answer: (path: string, method: string) => Response = (path, method) => {
       if (method === 'PUT') return new Response(null, { status: 204 });
       if (path.endsWith('/delivery')) return Response.json({ success: true, result: { takesRenditions: !path.includes('/channels/chB/') } });
@@ -591,6 +592,7 @@ describe('/api/admin/import/items/:id/renditions and /delivery (TA-12)', () => {
             else bytes = buf.byteLength;
           }
           calls.push({ path: url.pathname, method, type: headers.get('Content-Type'), length: headers.get('Content-Length'), bytes, json });
+          searches.push(url.search);
           return answer(url.pathname, method);
         },
       },
@@ -606,7 +608,7 @@ describe('/api/admin/import/items/:id/renditions and /delivery (TA-12)', () => {
     app.route('/api/admin/import', adminImportRouter);
     const req = (path: string, init?: RequestInit) => app.request(`/api/admin/import${path}`, init, env as never);
     const audit = async () => ((await db.prepare('SELECT key, new_value FROM site_settings_log ORDER BY rowid').all<any>()).results ?? []).map((r: any) => ({ key: r.key, ...JSON.parse(r.new_value) }));
-    return { req, calls, audit, setAnswer: (a: typeof answer) => (answer = a) };
+    return { req, calls, searches, audit, setAnswer: (a: typeof answer) => (answer = a) };
   }
   const plan = { rungs: ['360p'], files: [{ path: '360p/index.m3u8', bytes: 4 }], encoder: 'libx264' };
 
@@ -630,6 +632,26 @@ describe('/api/admin/import/items/:id/renditions and /delivery (TA-12)', () => {
     const rows = await h.audit();
     assert.equal(rows.length, 1, 'staging is audited; files, complete and reads are not');
     assert.deepEqual(rows[0], { key: 'content:import:vid-1', action: 'renditions:stage', details: { itemId: 'it1', rungs: ['360p'], files: 1, encoder: 'libx264' } });
+  });
+
+  it('takes the shared audio rendition and forwards a single-file rendition\'s parts', async () => {
+    const h = await harness();
+    const single = { rungs: ['360p', 'audio'], files: [{ path: '360p/index.m3u8', bytes: 4 }, { path: '360p/stream.mp4', bytes: PREBUILT_LIMITS.maxFileBytes + 2 }, { path: 'audio/index.m3u8', bytes: 4 }, { path: 'audio/stream.mp4', bytes: 2 }], encoder: 'libx264' };
+    assert.equal((await h.req('/items/it1/renditions', post(single))).status, 201);
+    assert.deepEqual(h.calls[0]!.json, single);
+    const audio = await h.req(`/items/it1/renditions/${STAGING}/files/audio/stream.mp4`, { method: 'PUT', body: new Uint8Array(2), headers: { 'Content-Type': 'video/mp4', 'Content-Length': '2' } });
+    assert.equal(audio.status, 204);
+    assert.equal(h.calls[1]!.path, `/internal/admin/import/videos/vid-1/renditions/${STAGING}/files/audio/stream.mp4`);
+    assert.equal(h.searches[1], '');
+    const part = await h.req(`/items/it1/renditions/${STAGING}/files/360p/stream.mp4?part=2`, { method: 'PUT', body: new Uint8Array(2), headers: { 'Content-Type': 'video/mp4', 'Content-Length': '2' } });
+    assert.equal(part.status, 204);
+    assert.deepEqual(h.calls[2], { path: `/internal/admin/import/videos/vid-1/renditions/${STAGING}/files/360p/stream.mp4`, method: 'PUT', type: 'video/mp4', length: '2', bytes: 2, json: null });
+    assert.equal(h.searches[2], '?part=2');
+    for (const bad of ['0x1', '-1', '123456', '']) {
+      const refused = await h.req(`/items/it1/renditions/${STAGING}/files/360p/stream.mp4?part=${bad}`, { method: 'PUT', body: new Uint8Array(1), headers: { 'Content-Length': '1' } });
+      assert.equal(refused.status, 400, bad);
+    }
+    assert.equal(h.calls.length, 3);
   });
 
   it('passes files_missing through with its list, and cancel is audited (dropped when refused)', async () => {

@@ -66,7 +66,8 @@ import { bodyLimit } from 'hono/body-limit';
  *
  *   POST   /items/:id/renditions                                { rungs, files: [{ path, bytes }], encoder? } → 201
  *                                                               { stagingId, status, …, maxFileBytes }. Audited per video.
- *   PUT    /items/:id/renditions/:stagingId/files/:rung/:file   raw body, exactly the declared size (≤ 32 MiB) → 204
+ *   PUT    /items/:id/renditions/:stagingId/files/:rung/:file   raw body, exactly the declared size (≤ 32 MiB) → 204;
+ *                                                               a larger stream.mp4 in parts: ?part=1 … (partBytes each)
  *   POST   /items/:id/renditions/:stagingId/complete            → { status: 'ready' } or 409 files_missing { missing[] }
  *   DELETE /items/:id/renditions/:stagingId                     drop them; the server encodes. Audited per video.
  *   GET    /items/:id/delivery                                  { takesRenditions, staging, r2: { status, progress?,
@@ -679,7 +680,8 @@ app.post('/items/:id/translations', async (c) => {
 // Renditions encoded on the admin's computer (TA-12): staged before the file's upload completes, then
 // verified by the first transcode, which encodes itself when they do not match (api-videos prebuilt.ts)
 const STAGING_ID = /^[a-f0-9]{16}$/;
-const RUNG = /^\d{3,4}p$/;
+/** A rung (`720p`) or the shared audio rendition (`audio`). */
+const RUNG = /^(\d{3,4}p|audio)$/;
 const FILE = /^[A-Za-z0-9_.-]{1,64}$/;
 /** The item's video for a renditions call, or the answer when there is none. */
 async function renditionsVideo(c: C) {
@@ -705,8 +707,11 @@ app.put('/items/:id/renditions/:stagingId/files/:rung/:file', async (c) => {
   const length = c.req.header('content-length') ?? '';
   if (!/^\d{1,10}$/.test(length)) return c.json({ success: false, code: 'length_required', error: 'Content-Length is required' }, 411);
   if (Number(length) > PREBUILT_LIMITS.maxFileBytes) return c.json({ success: false, code: 'file_too_large', error: `At most ${PREBUILT_LIMITS.maxFileBytes} bytes per file` }, 413);
+  // A single-file rendition's stream.mp4 above one PUT goes up in parts (api-videos checks each one's size)
+  const part = c.req.query('part');
+  if (part !== undefined && !/^[0-9]{1,5}$/.test(part)) return fail(c, 400, 'invalid_part', 'Not a part number');
   // Streamed through: a segment is up to 32 MiB and the app sends several at once
-  await videos<undefined>(c, `${found.path}/files/${rung}/${file}`, { method: 'PUT', raw: { body: c.req.raw.body, contentType: c.req.header('content-type'), contentLength: length } });
+  await videos<undefined>(c, `${found.path}/files/${rung}/${file}`, { method: 'PUT', ...(part ? { query: { part } } : {}), raw: { body: c.req.raw.body, contentType: c.req.header('content-type'), contentLength: length } });
   return c.body(null, 204);
 });
 app.post('/items/:id/renditions/:stagingId/complete', async (c) => {

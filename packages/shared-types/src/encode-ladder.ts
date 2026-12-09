@@ -47,9 +47,14 @@ export interface EncodeLadder {
 	 */
 	colour: { output: 'bt709'; range: 'tv'; version: number; cubes: { hlg: string; pq: string } };
 	/**
-	 * How a pre-encoded rung is packaged for upload: init and segment files, audio muxed into every
-	 * rung (what the media container accepts and checks). The server's own encode writes a single
-	 * byte-range file per rung and one shared audio rendition instead; players take either.
+	 * How a pre-encoded upload is packaged. The media container takes two layouts and checks either:
+	 * - `singleFile` + `sharedAudio` (what the server's own encode writes, and what an encoder should
+	 *   send): each rung video only, one byte-range fMP4 `<rung>/stream.mp4` (init at byte 0, then
+	 *   every segment, EXT-X-BYTERANGE tiling the file to its last byte), plus the audio encoded once
+	 *   into `audio/index.m3u8` + `audio/stream.mp4`. Two objects per rendition. A rendition whose file
+	 *   would pass `singleFile.maxBytes` uses `init` + `segment` files instead, still video only.
+	 * - the older layout: `init` + `segment` files per rung, audio muxed into every rung (`audio` bitrate
+	 *   per rung). Clients already out there send it; it keeps working.
 	 */
 	hls: {
 		segmentType: 'fmp4';
@@ -60,6 +65,10 @@ export interface EncodeLadder {
 		/** printf pattern of the segment files inside each rung folder */
 		segment: 'seg_%05d.m4s';
 		independentSegments: true;
+		/** One byte-range file per rendition (`-hls_flags single_file`), at most maxBytes (one R2 PUT). */
+		singleFile: { file: 'stream.mp4'; maxBytes: number };
+		/** The audio rendition every video-only rung shares (EXT-X-MEDIA TYPE=AUDIO, GROUP-ID `group`). */
+		sharedAudio: { rendition: 'audio'; group: 'aud'; bitrate: number };
 	};
 }
 
@@ -98,5 +107,7 @@ export const ENCODE_LADDER: EncodeLadder = {
 		init: 'init.mp4',
 		segment: 'seg_%05d.m4s',
 		independentSegments: true,
+		singleFile: { file: 'stream.mp4', maxBytes: 4 * 1024 ** 3 },
+		sharedAudio: { rendition: 'audio', group: 'aud', bitrate: 128_000 },
 	},
 };

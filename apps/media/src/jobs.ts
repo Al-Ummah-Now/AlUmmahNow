@@ -170,7 +170,7 @@ export function newJob(msg: TranscodeJobMessage, now: number): JobState {
 	};
 }
 
-/** A staged pre-encoded file the container may read: <rung>/<file> of this job's rungs, nothing else. */
+/** A staged pre-encoded file the container may read: <rendition>/<file> of this job's renditions (rungs and the shared `audio`), nothing else. */
 export function stagedKey(prebuilt: { rungs: string[]; prefix: string }, rel: string): string | null {
 	const m = /^([A-Za-z0-9_-]{1,16})\/([A-Za-z0-9._-]{1,64})$/.exec(rel);
 	if (!m || !prebuilt.rungs.includes(m[1]!) || m[2] === '.' || m[2] === '..') return null;

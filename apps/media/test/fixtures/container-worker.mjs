@@ -1,7 +1,8 @@
 // Stand in for the Worker's outbound handlers. The job server, its loopback
 // original reader, FFmpeg and FFprobe all run as they do in the container.
 import assert from 'node:assert/strict';
-import { createReadStream, statSync } from 'node:fs';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import process from 'node:process';
 import { Readable } from 'node:stream';
 import { URL } from 'node:url';
@@ -14,6 +15,10 @@ const fetchLoopback = globalThis.fetch;
 let uploadedBytes = 0;
 let remoteReads = 0;
 let localDownloads = 0;
+/** Keys the job PUT (media.internal), and the staged files it read (TEST_STAGING: a folder standing in for staging.internal) */
+const uploadedKeys = [];
+const stagedReads = [];
+const masters = {};
 
 globalThis.fetch = async (input, init) => {
 	const url = new URL(input);
@@ -45,14 +50,26 @@ globalThis.fetch = async (input, init) => {
 				},
 			});
 		}
-		case 'media.internal':
+		case 'media.internal': {
 			assert.equal(init.method, 'PUT');
-			uploadedBytes += (await new Response(init.body).arrayBuffer()).byteLength;
+			const body = await new Response(init.body).arrayBuffer();
+			uploadedBytes += body.byteLength;
+			const key = decodeURIComponent(url.pathname.slice(1));
+			uploadedKeys.push(key);
+			if (key.endsWith('.m3u8')) masters[key] = Buffer.from(body).toString('utf8');
 			return new Response(null, { status: 201 });
+		}
+		case 'staging.internal': {
+			const rel = decodeURIComponent(url.pathname.slice(1));
+			const file = process.env.TEST_STAGING ? join(process.env.TEST_STAGING, rel) : '';
+			stagedReads.push(rel);
+			if (!file || !existsSync(file)) return new Response('missing', { status: 404 });
+			return new Response(Readable.toWeb(createReadStream(file)), { headers: { 'content-length': String(statSync(file).size) } });
+		}
 		case 'control.internal': {
 			const event = JSON.parse(init.body);
 			if (event.type === 'ready' || event.type === 'failed') {
-				process.send({ event, uploadedBytes, remoteReads, localDownloads });
+				process.send({ event, uploadedBytes, remoteReads, localDownloads, uploadedKeys, stagedReads, playlists: masters });
 			}
 			return new Response(null, { status: 204 });
 		}

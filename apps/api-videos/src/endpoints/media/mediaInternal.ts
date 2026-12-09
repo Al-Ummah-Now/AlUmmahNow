@@ -36,7 +36,7 @@ import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
 import { IntegerQuery, ObjectKey } from '../../validation/legacy-request';
 import { Hono } from 'hono';
-import { isMediaRev, isMediaVideoId, isThumbnailChoicesJob, reportNeedsAction, resolveNeedsAction, scrubMediaText, THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, settingsProblems, PREBUILT_REJECTIONS, R2_RUNG_STATES, SOURCE_COLOUR_KINDS, sanitizeSourceFacts, sanitizeStartup, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
+import { isMediaRev, isMediaVideoId, isThumbnailChoicesJob, reportNeedsAction, resolveNeedsAction, scrubMediaText, THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, settingsProblems, PREBUILT_AUDIO_RENDITION, PREBUILT_REJECTIONS, R2_RUNG_STATES, SOURCE_COLOUR_KINDS, sanitizeSourceFacts, sanitizeStartup, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
 import R2Repository from '../../lib/r2Repo';
 import { pushMediaLive, type MediaVideo } from '../../lib/media/r2-delivery';
 import { readQoeLive } from '../../lib/media/qoe-live';
@@ -138,7 +138,8 @@ const Result = z.object({
 	timings: z.object({ downloadMs: Amount, transcodeMs: Amount, uploadMs: Amount, totalMs: Amount }),
 	thumbnail: FileName, thumbnailChoices: z.array(z.string().regex(THUMBNAIL_CHOICE_FILE)).length(THUMBNAIL_CHOICE_COUNT).optional(), preview: FileName.optional(), mp4: Mp4.optional(),
 	review: z.object({ manifestKey: ObjectKey.optional(), failed: z.boolean().optional() }).optional(),
-	prebuilt: z.object({ used: z.boolean(), reason: z.enum(PREBUILT_REJECTIONS).optional(), rung: RungName.optional() }).optional(),
+	// `rung` names the rendition refused: a rung, or the shared audio rendition
+	prebuilt: z.object({ used: z.boolean(), reason: z.enum(PREBUILT_REJECTIONS).optional(), rung: z.union([RungName, z.literal(PREBUILT_AUDIO_RENDITION)]).optional() }).optional(),
 });
 const Failure = z.object({
 	stage: z.enum(['start', 'fetch_source', 'probe', 'encode', 'stills', 'upload', 'container']),

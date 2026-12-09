@@ -76272,7 +76272,7 @@
           "Videos"
         ],
         "summary": "Start uploading renditions encoded on the creator's computer",
-        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nD11 (optional pre-encode in desktop Studio). Declares the HLS rungs (`360p`, `480p`, `720p`, `1080p`) and every file (`<rung>/index.m3u8`, `<rung>/init.mp4`, `<rung>/seg_00001.m4s` …) with its size. Returns a staging id for the uploads. Must happen before the original upload completes: 409 `too_late` once the server transcode has started. Replaces an earlier unfinished pre-encoded upload of the video. The server verifies the renditions before use and encodes itself if they fail.",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nD11 (optional pre-encode in desktop Studio). Declares the renditions and every file with its size. Renditions are the HLS rungs (`360p`, `720p`, `1080p`; `480p` from an older ladder is ignored) and, optionally, `audio`: the shared audio rendition. Preferred layout, as the server encodes: video-only rungs, each `<rung>/index.m3u8` + `<rung>/stream.mp4` (one byte-range file, up to `maxSingleFileBytes`), plus `audio/index.m3u8` + `audio/stream.mp4`. The older layout (`<rung>/index.m3u8`, `<rung>/init.mp4`, `<rung>/seg_00001.m4s` …, audio in every rung) still works. Returns a staging id for the uploads. Must happen before the original upload completes: 409 `too_late` once the server transcode has started. Replaces an earlier unfinished pre-encoded upload of the video. The server verifies the renditions before use and encodes itself if they fail.",
         "operationId": "post_RenditionsCreate",
         "parameters": [
           {
@@ -76377,6 +76377,10 @@
                         },
                         "maxFileBytes": {
                           "type": "number"
+                        },
+                        "partBytes": {
+                          "type": "number",
+                          "description": "A file above maxFileBytes goes up in parts of this size (?part=1 …), the last one shorter"
                         }
                       },
                       "required": [
@@ -76386,7 +76390,8 @@
                         "files",
                         "bytes",
                         "createdAt",
-                        "maxFileBytes"
+                        "maxFileBytes",
+                        "partBytes"
                       ]
                     }
                   },
@@ -76895,7 +76900,7 @@
           "Videos"
         ],
         "summary": "Upload one pre-encoded rendition file",
-        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nRaw body. The path must be one declared in POST /renditions, with exactly the declared size (400 `size_mismatch`). Uploading a file again replaces it.",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nRaw body. The path must be one declared in POST /renditions, with exactly the declared size (400 `size_mismatch`). Uploading a file again replaces it. A file larger than `maxFileBytes` (a single-file `stream.mp4`) goes up in parts: `?part=1` … `?part=n`, each `partBytes` long except the last (400 `part_required` / `invalid_part`).",
         "operationId": "put_RenditionFilePut",
         "parameters": [
           {
@@ -76921,22 +76926,33 @@
           {
             "schema": {
               "type": "string",
-              "description": "Rung, e.g. 720p"
+              "description": "Rendition: a rung, e.g. 720p, or audio"
             },
             "required": true,
-            "description": "Rung, e.g. 720p",
+            "description": "Rendition: a rung, e.g. 720p, or audio",
             "name": "rung",
             "in": "path"
           },
           {
             "schema": {
               "type": "string",
-              "description": "File name, e.g. seg_00001.m4s"
+              "description": "File name, e.g. stream.mp4 or seg_00001.m4s"
             },
             "required": true,
-            "description": "File name, e.g. seg_00001.m4s",
+            "description": "File name, e.g. stream.mp4 or seg_00001.m4s",
             "name": "file",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,5}$",
+              "description": "1-based part of a file above maxFileBytes"
+            },
+            "required": false,
+            "description": "1-based part of a file above maxFileBytes",
+            "name": "part",
+            "in": "query"
           }
         ],
         "responses": {

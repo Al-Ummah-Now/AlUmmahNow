@@ -1,5 +1,9 @@
 // Renditions encoded on the creator's computer (D11: desktop Studio's optional pre-encode).
 //
+// Two layouts are taken (ENCODE_LADDER.hls): the server's own (video-only rungs, each one byte-range
+// stream.mp4, plus one shared `audio` rendition) and the older one (init + segment files per rung,
+// audio muxed into every rung), which clients already out there send.
+//
 // The server never trusts them: the container checks every rung against the ladder it would have
 // encoded itself for this source (ladder.mjs), checks each playlist and file, decodes every segment,
 // checks the frames and audio match the source, and only then uploads them. Anything off → the normal server encode runs instead, in the same attempt.
@@ -8,7 +12,7 @@
 // Pure (unit-tested in apps/media/test/prebuilt.test.ts); server.mjs does the I/O and ffprobe.
 
 import { isHdrColour, WIDE } from './colour.mjs';
-import { GOP_SECONDS, LEGACY_RUNGS, SEGMENT_SECONDS, playlistFiles } from './ladder.mjs';
+import { AUDIO_RENDITION, GOP_SECONDS, LEGACY_RUNGS, SEGMENT_SECONDS, SHARED_AUDIO_BITRATE, SINGLE_FILE_MAX_BYTES, playlistFiles, publishedMaster } from './ladder.mjs';
 
 /** A segment may run this much past SEGMENT_SECONDS (keyframes land on GOP boundaries). */
 export const SEGMENT_SLACK_SECONDS = 1;
@@ -16,7 +20,6 @@ export const SEGMENT_SLACK_SECONDS = 1;
 export const PEAK_FACTOR = 1.5;
 /** Rendition and source durations may differ by this much (or 1%, whichever is larger). */
 export const DURATION_SLACK_SECONDS = 1;
-/** Segments decoded end to end per rung: first, middle and last. */
 
 /** The only tags an uploaded media playlist may carry; anything else is rejected, never passed on. */
 const ALLOWED_TAGS = new Set(['#EXTM3U', '#EXT-X-VERSION', '#EXT-X-TARGETDURATION', '#EXT-X-MEDIA-SEQUENCE', '#EXT-X-PLAYLIST-TYPE', '#EXT-X-INDEPENDENT-SEGMENTS', '#EXT-X-MAP', '#EXTINF', '#EXT-X-ENDLIST']);
@@ -24,8 +27,8 @@ const ALLOWED_TAGS = new Set(['#EXTM3U', '#EXT-X-VERSION', '#EXT-X-TARGETDURATIO
 /**
  * Parse a media playlist we can accept: VOD, fMP4 with one EXT-X-MAP, EXTINF per segment, and no
  * tag outside ALLOWED_TAGS. The upload is only read: what gets published is mediaPlaylist(), written here.
- * `byteRange` also reads our own single-file renditions (EXT-X-BYTERANGE into one stream.mp4); a
- * creator's upload is never read with it.
+ * `byteRange` also reads single-file renditions (EXT-X-BYTERANGE into one stream.mp4): ours, and a
+ * creator's upload in that layout, whose ranges byteRangeProblem() then checks against the file.
  * @param {string} text
  * @param {{ byteRange?: boolean }} [opts]
  * @returns {{ ok: true, init: string, initRange?: ByteRange, segments: { file: string, seconds: number, range?: ByteRange }[], targetDuration: number } | { ok: false, reason: string }}
@@ -89,16 +92,59 @@ export function parseMediaPlaylist(text, { byteRange = false } = {}) {
 /** @typedef {{ offset: number, length: number }} ByteRange */
 
 /**
- * The media playlist we publish for a verified rung, written from the parsed upload (the uploaded
- * text itself is never published).
- * @param {{ init: string, segments: { file: string, seconds: number }[] }} pl
+ * The media playlist we publish for a verified rendition, written from the parsed upload (the uploaded
+ * text itself is never published). Byte ranges are written with their offsets.
+ * @param {{ init: string, initRange?: ByteRange, segments: { file: string, seconds: number, range?: ByteRange }[] }} pl
  */
 export function mediaPlaylist(pl) {
 	const target = Math.ceil(Math.max(...pl.segments.map((s) => s.seconds)));
-	const lines = ['#EXTM3U', '#EXT-X-VERSION:7', `#EXT-X-TARGETDURATION:${target}`, '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-INDEPENDENT-SEGMENTS', `#EXT-X-MAP:URI="${pl.init}"`];
-	for (const s of pl.segments) lines.push(`#EXTINF:${s.seconds.toFixed(6)},`, s.file);
+	const map = pl.initRange ? `#EXT-X-MAP:URI="${pl.init}",BYTERANGE="${pl.initRange.length}@${pl.initRange.offset}"` : `#EXT-X-MAP:URI="${pl.init}"`;
+	const lines = ['#EXTM3U', '#EXT-X-VERSION:7', `#EXT-X-TARGETDURATION:${target}`, '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-INDEPENDENT-SEGMENTS', map];
+	for (const s of pl.segments) {
+		lines.push(`#EXTINF:${s.seconds.toFixed(6)},`);
+		if (s.range) lines.push(`#EXT-X-BYTERANGE:${s.range.length}@${s.range.offset}`);
+		lines.push(s.file);
+	}
 	lines.push('#EXT-X-ENDLIST');
 	return `${lines.join('\n')}\n`;
+}
+
+/**
+ * The files a parsed playlist needs, each once (a single-file rendition is one file).
+ * @param {{ init: string, segments: { file: string }[] }} pl
+ */
+export function renditionFiles(pl) {
+	return [...new Set([pl.init, ...pl.segments.map((s) => s.file)])];
+}
+
+/**
+ * What is wrong with a playlist's byte ranges against the files' sizes, or null. A single-file
+ * rendition is exactly what `-hls_flags single_file` writes: the init at byte 0 of one file, then every
+ * segment in that same file, each starting where the one before ended, the last ending at the file's
+ * last byte (nothing hidden between or after), and the file at most SINGLE_FILE_MAX_BYTES (one R2 PUT).
+ * A playlist without ranges must have none at all.
+ * @param {ReturnType<typeof parseMediaPlaylist> & { ok: true }} pl
+ * @param {Record<string, number>} sizes
+ * @returns {'byte_ranges' | 'file_too_large' | null}
+ */
+export function byteRangeProblem(pl, sizes) {
+	const ranged = pl.segments.filter((s) => s.range).length;
+	if (!pl.initRange) return ranged === 0 ? null : 'byte_ranges';
+	if (ranged !== pl.segments.length || pl.segments.some((s) => s.file !== pl.init)) return 'byte_ranges';
+	const size = sizes[pl.init];
+	if (size > SINGLE_FILE_MAX_BYTES) return 'file_too_large';
+	if (pl.initRange.offset !== 0 || !(pl.initRange.length > 0)) return 'byte_ranges';
+	let at = pl.initRange.length;
+	for (const s of pl.segments) {
+		if (s.range.offset !== at) return 'byte_ranges';
+		at += s.range.length;
+	}
+	return at === size ? null : 'byte_ranges';
+}
+
+/** Bytes of each segment: its byte range, or its whole file. */
+export function segmentBytes(pl, sizes) {
+	return pl.segments.map((s) => (s.range ? s.range.length : sizes[s.file]));
 }
 
 // ---- Same content as the source -------------------------------------------------------------
@@ -215,7 +261,8 @@ export function bestCorrelation(a, b, maxLag = ENVELOPE_MAX_LAG) {
 }
 
 /**
- * Do the renditions carry the source's content?
+ * Do the renditions carry the source's content? Without `sourceEnvelope` only the pictures are
+ * compared (a video-only rung; the shared audio rendition is checked once with audioMatches).
  * @param {{ frameDistances: number[], sourceEnvelope?: number[] | null, renditionEnvelope?: number[] | null }} o
  * @returns {{ ok: true } | { ok: false, reason: 'content_mismatch' | 'audio_mismatch' }}
  */
@@ -224,21 +271,26 @@ export function contentMatches(o) {
 	if (d.length === 0) return { ok: false, reason: 'content_mismatch' };
 	const median = d[Math.floor((d.length - 1) / 2)];
 	if (median > FRAME_DIFF_MEDIAN_MAX || d[d.length - 1] > FRAME_DIFF_MAX) return { ok: false, reason: 'content_mismatch' };
-	if (o.sourceEnvelope) {
-		const src = o.sourceEnvelope;
-		const ren = o.renditionEnvelope ?? [];
-		if (Math.abs(src.length - ren.length) > Math.max(10, src.length * 0.02)) return { ok: false, reason: 'audio_mismatch' };
-		const a = stats(src);
-		const b = stats(ren);
-		if (a.std <= FLAT_CV * a.mean + 1e-4) {
-			// Steady sound (a tone, hum, music bed) or silence: the shape says nothing, the level must match
-			if (b.std > Math.max(FLAT_CV * 4 * b.mean, 0.01) || Math.abs(a.mean - b.mean) > Math.max(0.02, a.mean * 0.15)) return { ok: false, reason: 'audio_mismatch' };
-		} else {
-			const r = bestCorrelation(src, ren);
-			if (r === null || r < ENVELOPE_CORRELATION_MIN) return { ok: false, reason: 'audio_mismatch' };
-		}
-	}
+	if (o.sourceEnvelope && !audioMatches(o.sourceEnvelope, o.renditionEnvelope)) return { ok: false, reason: 'audio_mismatch' };
 	return { ok: true };
+}
+
+/**
+ * Does a rendition's loudness envelope follow the source's?
+ * @param {number[]} src
+ * @param {number[] | null | undefined} renditionEnvelope
+ */
+export function audioMatches(src, renditionEnvelope) {
+	const ren = renditionEnvelope ?? [];
+	if (Math.abs(src.length - ren.length) > Math.max(10, src.length * 0.02)) return false;
+	const a = stats(src);
+	const b = stats(ren);
+	if (a.std <= FLAT_CV * a.mean + 1e-4) {
+		// Steady sound (a tone, hum, music bed) or silence: the shape says nothing, the level must match
+		return !(b.std > Math.max(FLAT_CV * 4 * b.mean, 0.01) || Math.abs(a.mean - b.mean) > Math.max(0.02, a.mean * 0.15));
+	}
+	const r = bestCorrelation(src, ren);
+	return r !== null && r >= ENVELOPE_CORRELATION_MIN;
 }
 
 /**
@@ -260,27 +312,29 @@ export function renditionColour(c, plan) {
 /**
  * The uploaded rungs to check, or null when one is not on this ladder. An encoder on an older ladder
  * also sends 480p (LEGACY_RUNGS): that rung is left out and the others are still checked and used.
- * @param {unknown} uploaded the rung names the upload declared
+ * The shared audio rendition (AUDIO_RENDITION) is not a rung and is left out here too.
+ * @param {unknown} uploaded the rendition names the upload declared
  * @param {string[]} names this source's ladder
  * @returns {string[] | null}
  */
 export function offeredRungs(uploaded, names) {
 	if (!Array.isArray(uploaded)) return null;
-	const offered = uploaded.filter((n) => names.includes(n) || !LEGACY_RUNGS.includes(n));
+	const offered = uploaded.filter((n) => n !== AUDIO_RENDITION && (names.includes(n) || !LEGACY_RUNGS.includes(n)));
 	return offered.some((n) => !names.includes(n)) ? null : offered;
 }
 
 /**
- * Check what the creator uploaded against the ladder for this source.
+ * Check what the creator uploaded against the ladder for this source. With `audio` (the shared audio
+ * rendition) every rung must be video only, like the server's own encode; without it, a source with
+ * sound needs its audio muxed into every rung (the older layout). Each rendition may be one byte-range
+ * file or init + segment files (byteRangeProblem).
+ * @typedef {{ video?: { codec: string, width: number, height: number, pixFmt: string, profile?: string, level?: number, keyframeSeconds?: number[], colour?: import('./colour.mjs').Colour & { hdrData?: boolean } }, audio?: { codec: string, channels: number } } | null} Probe
+ * @typedef {{ name: string, playlist: ReturnType<typeof parseMediaPlaylist>, sizes: Record<string, number>, probe: Probe }} Rendition
  * @param {{
  *   ladder: { name: string, width: number, height: number, maxrate: number, audio: number }[],
  *   source: { durationSeconds: number, hasAudio: boolean, plan?: import('./colour.mjs').SdrPlan },
- *   rungs: {
- *     name: string,
- *     playlist: ReturnType<typeof parseMediaPlaylist>,
- *     sizes: Record<string, number>,
- *     probe: { video?: { codec: string, width: number, height: number, pixFmt: string, profile?: string, level?: number, keyframeSeconds?: number[], colour?: import('./colour.mjs').Colour & { hdrData?: boolean } }, audio?: { codec: string, channels: number } } | null,
- *   }[],
+ *   rungs: Rendition[],
+ *   audio?: Rendition | null,
  * }} o
  * @returns {{ ok: true } | { ok: false, reason: string, rung?: string }}
  */
@@ -289,12 +343,32 @@ export function verifyRenditions(o) {
 	const got = o.rungs.map((r) => r.name).sort();
 	if (expected.join(',') !== got.join(',')) return { ok: false, reason: 'rungs_mismatch' };
 	const slack = Math.max(DURATION_SLACK_SECONDS, o.source.durationSeconds * 0.01);
+	const shared = !!o.audio;
+	// A silent source has silent renditions: an added sound track is never accepted
+	if (shared && !o.source.hasAudio) return { ok: false, reason: 'audio', rung: AUDIO_RENDITION };
+	/** Playlist, files, byte ranges, segment lengths, duration and peak bitrate of one rendition. */
+	const packaging = (r, peakBudget) => {
+		if (!r.playlist.ok) return r.playlist.reason;
+		const pl = r.playlist;
+		for (const f of renditionFiles(pl)) if (!(r.sizes[f] > 0)) return 'file_missing';
+		const ranges = byteRangeProblem(pl, r.sizes);
+		if (ranges) return ranges;
+		const longest = Math.max(...pl.segments.map((s) => s.seconds));
+		if (longest > SEGMENT_SECONDS + SEGMENT_SLACK_SECONDS) return 'segment_length';
+		const total = pl.segments.reduce((n, s) => n + s.seconds, 0);
+		if (Math.abs(total - o.source.durationSeconds) > slack) return 'duration';
+		// Peak bitrate: the largest segment over its duration
+		const bytes = segmentBytes(pl, r.sizes);
+		const peak = Math.max(...pl.segments.map((s, i) => (bytes[i] * 8) / s.seconds));
+		if (peak > peakBudget * PEAK_FACTOR) return 'bitrate';
+		return null;
+	};
 	for (const rung of o.rungs) {
 		const want = o.ladder.find((r) => r.name === rung.name);
 		const fail = (reason) => ({ ok: false, reason, rung: rung.name });
-		if (!rung.playlist.ok) return fail(rung.playlist.reason);
-		const pl = rung.playlist;
-		for (const f of [pl.init, ...pl.segments.map((s) => s.file)]) if (!(rung.sizes[f] > 0)) return fail('file_missing');
+		// A muxed rung's audio counts in its budget; a video-only rung has the video's alone
+		const problem = packaging(rung, want.maxrate + (shared ? 0 : want.audio));
+		if (problem) return fail(problem);
 		const v = rung.probe?.video;
 		if (!v) return fail('no_video');
 		if (v.codec !== 'h264') return fail('video_codec');
@@ -302,25 +376,25 @@ export function verifyRenditions(o) {
 		const colour = renditionColour(v.colour, o.source.plan);
 		if (colour) return fail(colour);
 		if (v.width !== want.width || v.height !== want.height) return fail('size');
-		if (o.source.hasAudio) {
+		if (o.source.hasAudio && !shared) {
 			const a = rung.probe?.audio;
 			if (!a || a.codec !== 'aac' || a.channels !== 2) return fail('audio');
 		} else if (rung.probe?.audio) {
-			// A silent source has silent renditions: an added sound track is never accepted
+			// Video only beside the shared audio; and never a sound track a silent source does not have
 			return fail('audio');
 		}
-		const longest = Math.max(...pl.segments.map((s) => s.seconds));
-		if (longest > SEGMENT_SECONDS + SEGMENT_SLACK_SECONDS) return fail('segment_length');
-		const total = pl.segments.reduce((n, s) => n + s.seconds, 0);
-		if (Math.abs(total - o.source.durationSeconds) > slack) return fail('duration');
 		// Each segment starts on a keyframe (fMP4 segments are independent) and the GOP is short enough to seek
 		if (v.keyframeSeconds && v.keyframeSeconds.length > 1) {
 			const gaps = v.keyframeSeconds.slice(1).map((t, i) => t - v.keyframeSeconds[i]);
 			if (Math.max(...gaps) > GOP_SECONDS * 2 + 0.05) return fail('keyframes');
 		}
-		// Peak bitrate: the largest segment over its duration (audio included in the rung's budget)
-		const peak = Math.max(...pl.segments.map((s) => (rung.sizes[s.file] * 8) / s.seconds));
-		if (peak > (want.maxrate + want.audio) * PEAK_FACTOR) return fail('bitrate');
+	}
+	if (shared) {
+		const fail = (reason) => ({ ok: false, reason, rung: AUDIO_RENDITION });
+		const problem = packaging(o.audio, SHARED_AUDIO_BITRATE);
+		if (problem) return fail(problem);
+		const a = o.audio.probe?.audio;
+		if (o.audio.probe?.video || !a || a.codec !== 'aac' || a.channels !== 2) return fail('audio');
 	}
 	return { ok: true };
 }
@@ -345,7 +419,34 @@ export function masterPlaylist(rungs) {
 	return `${lines.join('\n')}\n`;
 }
 
-/** Staged files the container may fetch: <rung>/<file> with a safe name, no nesting. */
+/**
+ * Our master over verified video-only rungs and the shared audio rendition. It is written as FFmpeg
+ * writes its own (the audio rendition as a variant of its own) and published through publishedMaster,
+ * the same path as the server's encode: the rungs lowest first, each in the audio group, with the
+ * audio's measured bitrate added to BANDWIDTH and AVERAGE-BANDWIDTH.
+ * @param {{ name: string, width: number, height: number, bandwidth: number, average: number, codecs: string }[]} rungs
+ * @param {{ bandwidth: number, average: number }} audio
+ */
+export function sharedAudioMaster(rungs, audio) {
+	const lines = ['#EXTM3U', '#EXT-X-VERSION:7', `#EXT-X-STREAM-INF:BANDWIDTH=${Math.round(audio.bandwidth)},AVERAGE-BANDWIDTH=${Math.round(audio.average)},CODECS="mp4a.40.2"`, `${AUDIO_RENDITION}/index.m3u8`];
+	for (const r of rungs) lines.push(`#EXT-X-STREAM-INF:BANDWIDTH=${Math.round(r.bandwidth)},AVERAGE-BANDWIDTH=${Math.round(r.average)},RESOLUTION=${r.width}x${r.height},CODECS="${r.codecs}"`, `${r.name}/index.m3u8`);
+	return publishedMaster(`${lines.join('\n')}\n`, { hasAudio: true });
+}
+
+/**
+ * Peak (largest segment over its duration) and average bitrate of a verified rendition.
+ * @param {ReturnType<typeof parseMediaPlaylist> & { ok: true }} pl
+ * @param {Record<string, number>} sizes
+ */
+export function renditionBitrates(pl, sizes) {
+	const bytes = segmentBytes(pl, sizes);
+	const seconds = pl.segments.reduce((n, s) => n + s.seconds, 0);
+	const peak = Math.max(...pl.segments.map((s, i) => (bytes[i] * 8) / s.seconds));
+	const average = seconds > 0 ? (bytes.reduce((n, b) => n + b, 0) * 8) / seconds : peak;
+	return { peak, average };
+}
+
+/** Staged files the container may fetch: <rendition>/<file> with a safe name, no nesting. */
 export function stagedPathAllowed(rel, rungNames) {
 	const m = /^([A-Za-z0-9_-]{1,16})\/([A-Za-z0-9._-]{1,64})$/.exec(rel);
 	return !!m && rungNames.includes(m[1]) && m[2] !== '.' && m[2] !== '..';

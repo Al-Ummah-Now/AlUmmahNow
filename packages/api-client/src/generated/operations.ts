@@ -9301,6 +9301,7 @@ export interface Operations {
 				createdAt: string;
 				encoder?: string;
 				maxFileBytes: number;
+				partBytes: number;
 			};
 		};
 	};
@@ -11487,7 +11488,9 @@ export interface Operations {
 			rung: string;
 			file: string;
 		};
-		query: never;
+		query: {
+			part?: string;
+		};
 		headers: never;
 		body: never;
 		response: undefined;
