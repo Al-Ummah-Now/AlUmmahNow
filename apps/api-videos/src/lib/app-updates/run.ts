@@ -6,7 +6,7 @@ import { reportNeedsAction, type ErrorReporterEnv } from '@al-ummah/shared-types
 import { loadMobileAppsSettings, type AttestationEnv } from '../attestation/service';
 import { indexReleases, type IndexResult, type ReleasesEnv } from './releases';
 
-export async function runReleaseIndex(env: ReleasesEnv & ErrorReporterEnv & AttestationEnv, ctx: ExecutionContext | undefined, opts: { force?: boolean; fetchImpl?: typeof fetch } = {}): Promise<IndexResult> {
+export async function runReleaseIndex(env: ReleasesEnv & ErrorReporterEnv & AttestationEnv, ctx: ExecutionContext | undefined, opts: { force?: boolean; recheckUnpublished?: boolean; fetchImpl?: typeof fetch } = {}): Promise<IndexResult> {
 	// No Team ID in Settings → Mobile apps: no app is in the App Store yet
 	const { apple } = await loadMobileAppsSettings(env, opts.fetchImpl as never);
 	return indexReleases(env, {
