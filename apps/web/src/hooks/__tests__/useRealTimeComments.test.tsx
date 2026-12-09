@@ -28,6 +28,7 @@ function makeComment(id: string, text: string): Comments {
     id,
     videoId: 'vid-1',
     userId: 'user-1',
+    channelId: 'ch-1',
     text,
     dateCreated: '2026-12-09T00:00:00.000Z',
     dateModified: '2026-12-09T00:00:00.000Z',
@@ -39,8 +40,8 @@ function makeComment(id: string, text: string): Comments {
     isPinned: false,
     isEdited: false,
     isDeleted: false,
-    author: { name: 'Author' },
-  } as Comments;
+    author: { userId: 'user-1', channelId: 'ch-1', displayName: 'Author' },
+  };
 }
 
 describe('useRealTimeComments — initial load vs realtime race (#1021)', () => {
