@@ -50,7 +50,8 @@ export class AppReleasesRefresh extends PublicRoute {
 
 	async handle(c: AppContext) {
 		if (!c.env.APP_CONFIG) return apiError(c, 503, 'service_unavailable', { error: 'app_config_unbound' });
-		const run = await runReleaseIndex(c.env as never, c.executionCtx as ExecutionContext);
+		// The admin just published a release: look at tags still waiting for their files now
+		const run = await runReleaseIndex(c.env as never, c.executionCtx as ExecutionContext, { recheckUnpublished: true });
 		if (run.skipped === 'running') return apiError(c, 429, 'rate_limited', { error: 'release_index_running' });
 		forgetFeatureCaches();
 		const doc = await readReleases(c.env.APP_CONFIG);

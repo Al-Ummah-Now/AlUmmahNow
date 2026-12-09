@@ -13,7 +13,11 @@
  * page.
  *
  * Before a repo has a root key (wiki §5.5), its published unsigned releases feed a notice only: a version, never a
- * file, a link or the release's own notes. A tag whose release is a draft has no files yet and is looked at again.
+ * file, a link or the release's own notes. A tag whose release is a draft (or that never got a release) has no files
+ * yet and is looked at again: after an hour, then less and less often, at least daily, while it is in the feed.
+ *
+ * GitHub rate limits (HTTP 429) end the run's GitHub reads at once; the next run tries again, and only a
+ * limit that lasts for hours is a warning.
  */
 import {
 	APP_RELEASE_MANIFEST_MAX_BYTES,
@@ -48,6 +52,11 @@ const SIG_MAX_BYTES = 4096;
 const SUMS_MAX_BYTES = 64 * 1024;
 const FEED_MAX_BYTES = 2 * 1024 * 1024;
 const LOOKUP_MAX_BYTES = 256 * 1024;
+/** A rate limit from GitHub this long in a row is a warning (one run's 429 is routine on shared egress) */
+const RATE_LIMIT_WARN_AFTER_MS = 6 * 3600_000;
+/** A tag with no release files yet is looked at again after 1 h, doubling to at most a day */
+const UNPUBLISHED_FIRST_WAIT_MS = 3600_000;
+const UNPUBLISHED_MAX_WAIT_MS = 24 * 3600_000;
 /** Bump to look at every tag again (3: re-index tags so existing entries capture GitHub prerelease metadata) */
 const INDEX_REV = 3;
 /** Repos whose staff-only admin builds are published to the private bucket */
@@ -138,6 +147,13 @@ export interface ReleasesDocument {
 	keys: Partial<Record<AppReleaseRepo, RepoKeys>>;
 	/** Newest first */
 	quarantined: QuarantinedRelease[];
+	/**
+	 * Tags in a feed with neither a manifest nor checksums (a draft, a release still being published,
+	 * or a git tag that never got a release), per source: when they are looked at next.
+	 */
+	unpublished?: Record<string, Record<string, { since: string; next: string; checks: number }>>;
+	/** Since when GitHub has answered the index with a rate limit, run after run (cleared by a good read) */
+	githubLimitedSince?: string;
 }
 
 export interface ReleasesEnv {
@@ -162,6 +178,8 @@ export interface IndexResult {
 	feedErrors: { source: string; status: number | string }[];
 	keyLists: { repo: AppReleaseRepo; serial: number }[];
 	appStoreChecked: number;
+	/** GitHub sources this run left for the next one after GitHub answered with a rate limit */
+	rateLimited: string[];
 	skipped?: 'running' | 'no_kv';
 }
 
@@ -273,10 +291,27 @@ async function body(res: Response, max: number): Promise<Uint8Array | 'too_large
 	return out;
 }
 
+/**
+ * GitHub refused for now (HTTP 429, or 403 with no requests left). The release downloads and the feed
+ * are anonymous, from Cloudflare's shared egress, so this happens now and then; the run stops asking
+ * GitHub at once rather than piling on, and the next run tries again.
+ */
+export class GithubRateLimitedError extends Error {
+	constructor(readonly status: number) {
+		super(`GitHub rate limit (HTTP ${status})`);
+		this.name = 'GithubRateLimitedError';
+	}
+}
+
+function rateLimited(res: Response): boolean {
+	return res.status === 429 || (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0');
+}
+
 function githubSource(fetchImpl: typeof fetch, repo: AppReleaseRepo): Source {
 	const get = async (url: string, max: number) => {
 		const res = await fetchWithTimeout(fetchImpl, url);
 		if (res.status === 404) return null;
+		if (rateLimited(res)) throw new GithubRateLimitedError(res.status);
 		if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
 		return body(res, max);
 	};
@@ -286,6 +321,7 @@ function githubSource(fetchImpl: typeof fetch, repo: AppReleaseRepo): Source {
 		private: false,
 		async tags() {
 			const res = await fetchWithTimeout(fetchImpl, `https://github.com/Al-Ummah-Now/${repo}/releases.atom`);
+			if (rateLimited(res)) throw new GithubRateLimitedError(res.status);
 			if (!res.ok) throw Object.assign(new Error(`feed HTTP ${res.status}`), { status: res.status });
 			const xml = await body(res, FEED_MAX_BYTES);
 			if (xml === 'too_large') throw Object.assign(new Error('feed too large'), { status: 'too_large' });
@@ -480,6 +516,8 @@ export async function readReleases(kv: KVNamespace | undefined): Promise<Release
 		rooted: raw.rooted ?? [],
 		rev: raw.rev,
 		quarantined: raw.quarantined ?? [],
+		...(raw.unpublished && typeof raw.unpublished === 'object' ? { unpublished: raw.unpublished } : {}),
+		...(raw.githubLimitedSince ? { githubLimitedSince: raw.githubLimitedSince } : {}),
 	};
 }
 
@@ -490,6 +528,8 @@ export interface IndexOptions {
 	onProblem?: (p: IndexProblem) => void;
 	/** Skip the "already running" marker */
 	force?: boolean;
+	/** The admin's Refresh now: tags still waiting for their release files are looked at now, not on their schedule */
+	recheckUnpublished?: boolean;
 	/** The bundle ids set in the Mobile apps settings; the App Store is asked about these only (none: not at all) */
 	appStoreBundles?: readonly string[];
 }
@@ -500,7 +540,7 @@ export interface IndexOptions {
  * reported once.
  */
 export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): Promise<IndexResult> {
-	const result: IndexResult = { added: [], problems: [], feedErrors: [], keyLists: [], appStoreChecked: 0 };
+	const result: IndexResult = { added: [], problems: [], feedErrors: [], keyLists: [], appStoreChecked: 0, rateLimited: [] };
 	const kv = env.APP_CONFIG;
 	if (!kv) return { ...result, skipped: 'no_kv' };
 	const fetchImpl = opts.fetchImpl ?? fetch;
@@ -534,8 +574,22 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			...APP_RELEASE_REPOS.map((repo) => githubSource(fetchImpl, repo)),
 			...(env.ADMIN_RELEASES ? ADMIN_RELEASE_REPOS.map((repo) => bucketSource(env.ADMIN_RELEASES as R2Bucket, repo)) : []),
 		];
+		let limitedStatus = null as number | null;
+		let githubRead = false;
+		const limited = (source: Source, error: unknown): boolean => {
+			if (!(error instanceof GithubRateLimitedError)) return false;
+			limitedStatus = error.status;
+			if (!result.rateLimited.includes(source.id)) result.rateLimited.push(source.id);
+			return true;
+		};
+		const unpublished = (doc.unpublished ??= {});
 		for (const source of sources) {
 			const repo = source.repo;
+			// GitHub said "too many": every other GitHub source waits for the next run too
+			if (!source.private && limitedStatus !== null) {
+				result.rateLimited.push(source.id);
+				continue;
+			}
 			// Key list first: a rotation or revocation applies to this run's manifests
 			try {
 				const k = await loadKeyList(source, roots[repo] ?? [], doc.keys[repo], now());
@@ -547,6 +601,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					problem({ source: source.id, repo, tag: 'update-keys', reason: `key_list_${k.problem}` });
 				}
 			} catch (error) {
+				if (limited(source, error)) continue;
 				logger.warn('[AppUpdates] Key list unreadable; retried next run', { source: source.id, error: error instanceof Error ? error.message : String(error) });
 			}
 			// Fail closed: once a root key is configured for a repo, nothing of it is indexed (and no tag is marked
@@ -560,24 +615,45 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			try {
 				tags = await source.tags();
 			} catch (error) {
+				if (limited(source, error)) continue;
 				const status = (error as { status?: number | string }).status;
 				result.feedErrors.push({ source: source.id, status: status ?? (error instanceof Error ? error.message : String(error)) });
 				continue;
 			}
+			if (!source.private) githubRead = true;
 			const seen = doc.seen[source.id] ?? [];
+			const waiting = unpublished[source.id] ?? {};
+			// A tag gone from the feed is not waited for any more
+			for (const tag of Object.keys(waiting)) {
+				if (!tags.includes(tag) || seen.includes(tag)) {
+					delete waiting[tag];
+					changed = true;
+				}
+			}
 			// Oldest first, so a pair's newest release is applied last
 			for (const tag of tags.filter((t) => !seen.includes(t)).reverse()) {
+				const wait = waiting[tag];
+				if (wait && !opts.recheckUnpublished && Date.parse(wait.next) > now().getTime()) continue;
 				let outcome: ManifestOutcome;
 				let published = true;
 				try {
 					outcome = await loadManifest(source, tag, doc.keys[repo]);
 					if (outcome.kind === 'missing' && !source.private) published = (await source.file(tag, 'SHA256SUMS.txt', SUMS_MAX_BYTES)) !== null;
 				} catch (error) {
+					if (limited(source, error)) break;
 					logger.warn('[AppUpdates] Manifest unreadable; retried next run', { source: source.id, tag, error: error instanceof Error ? error.message : String(error) });
 					continue;
 				}
-				// Neither a manifest nor checksums: a draft, or still being published. Looked at again next run.
-				if (!published) continue;
+				// Neither a manifest nor checksums: a draft, still being published, or a tag that never got a
+				// release. Looked at again after an hour, then less and less often (at least daily).
+				if (!published) {
+					const checks = (wait?.checks ?? 0) + 1;
+					const delay = Math.min(UNPUBLISHED_MAX_WAIT_MS, UNPUBLISHED_FIRST_WAIT_MS * 2 ** (checks - 1));
+					waiting[tag] = { since: wait?.since ?? now().toISOString(), next: new Date(now().getTime() + delay).toISOString(), checks };
+					changed = true;
+					continue;
+				}
+				if (wait) delete waiting[tag];
 				seen.unshift(tag);
 				changed = true;
 				if (outcome.kind === 'missing') continue;
@@ -596,6 +672,21 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				result.added.push({ source: source.id, repo, tag, signed: outcome.signed });
 			}
 			doc.seen[source.id] = seen.slice(0, SEEN_PER_SOURCE);
+			if (Object.keys(waiting).length) unpublished[source.id] = waiting;
+			else delete unpublished[source.id];
+		}
+		if (!Object.keys(unpublished).length) delete doc.unpublished;
+		if (limitedStatus !== null) {
+			doc.githubLimitedSince ??= now().toISOString();
+			changed = true;
+			const forMs = now().getTime() - Date.parse(doc.githubLimitedSince);
+			const details = { status: limitedStatus, sources: result.rateLimited, limitedSince: doc.githubLimitedSince };
+			// One line a run. A rate limit that keeps on means no new release or key list gets through.
+			if (forMs >= RATE_LIMIT_WARN_AFTER_MS) logger.warn('[AppUpdates] GitHub keeps rate-limiting the release index; releases and key lists are not being read', details);
+			else logger.info('[AppUpdates] GitHub rate-limited the release index; the rest waits for the next run', details);
+		} else if (githubRead && doc.githubLimitedSince) {
+			delete doc.githubLimitedSince;
+			changed = true;
 		}
 		if (dropYanked(doc)) changed = true;
 		// At most daily, and only for the bundles that are set up: Apple refuses more from a Worker (HTTP 403)

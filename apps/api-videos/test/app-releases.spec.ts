@@ -5,6 +5,7 @@
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { appReleaseKeyId } from '@al-ummah/shared-types';
+import { logger } from '../src/lib/logger';
 import { applyManifest, emptyReleases, entryKey, indexReleases, noKeyRepos, readReleases, rootKeys, tagsFromAtom, RELEASES_KEY } from '../src/lib/app-updates/releases';
 
 class MemoryKV {
@@ -204,8 +205,86 @@ describe('release index', () => {
 		assert.deepEqual((await indexReleases(env(kv), { fetchImpl: fakeFetch(routes) })).added, []);
 		assert.deepEqual((await readReleases(kv as unknown as KVNamespace)).seen[`github:${TOOLS}`], []);
 		const published = { ...routes, ...(await signedRoutes('v2026.11.24', '2026.11.24', release)) };
-		assert.equal((await indexReleases(env(kv), { fetchImpl: fakeFetch(published) })).added.length, 1);
-		assert.equal((await indexReleases(env(kv), { fetchImpl: fakeFetch(published) })).added.length, 0);
+		const later = () => new Date(Date.now() + 2 * 3600_000);
+		assert.equal((await indexReleases(env(kv), { fetchImpl: fakeFetch(published), now: later })).added.length, 1);
+		assert.equal((await indexReleases(env(kv), { fetchImpl: fakeFetch(published), now: later })).added.length, 0);
+		assert.equal((await readReleases(kv as unknown as KVNamespace)).unpublished, undefined);
+	});
+
+	it('a tag with no release files is looked at after 1 h, then less often (at most daily); Refresh now looks at once', async () => {
+		const kv = new MemoryKV();
+		const T0 = Date.parse('2026-12-08T21:00:00Z');
+		const at = (h: number) => () => new Date(T0 + h * 3600_000);
+		// The production case: a git tag (v2026.11.29) that never got a release, among published ones
+		const routes: Routes = { [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.29']) }, ...(await keyRoutes(1, [release])) };
+		const asked = (calls: string[]) => calls.filter((u) => u.includes('/v2026.11.29/')).length;
+		const run = async (h: number, extra: Record<string, unknown> = {}) => {
+			const calls: string[] = [];
+			await indexReleases(env(kv), { fetchImpl: fakeFetch(routes, calls), now: at(h), ...extra });
+			return asked(calls);
+		};
+		assert.equal(await run(0), 2); // manifest + checksums, both 404
+		assert.equal(await run(0.5), 0);
+		assert.equal(await run(1), 2);
+		assert.equal(await run(2), 0); // next after 2 h more
+		assert.equal(await run(3), 2);
+		assert.deepEqual((await readReleases(kv as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.['v2026.11.29'], {
+			since: new Date(T0).toISOString(), next: new Date(T0 + 7 * 3600_000).toISOString(), checks: 3,
+		});
+		// The wait never grows past a day
+		await kv.put(RELEASES_KEY, JSON.stringify({ ...(await readReleases(kv as unknown as KVNamespace)), unpublished: { [`github:${TOOLS}`]: { 'v2026.11.29': { since: new Date(T0).toISOString(), next: new Date(T0 + 3 * 3600_000).toISOString(), checks: 9 } } } }));
+		assert.equal(await run(3), 2);
+		assert.equal((await readReleases(kv as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.['v2026.11.29']?.next, new Date(T0 + 27 * 3600_000).toISOString());
+		// The admin's Refresh now does not wait
+		assert.equal(await run(4, { recheckUnpublished: true }), 2);
+		// Gone from the feed: forgotten
+		routes[feed()] = { status: 200, body: atom(TOOLS, []) };
+		await run(5);
+		assert.equal((await readReleases(kv as unknown as KVNamespace)).unpublished, undefined);
+	});
+
+	it('a GitHub rate limit stops the run’s GitHub reads at once, logs one line, and the next run reads again', async () => {
+		const kv = new MemoryKV();
+		const T0 = Date.parse('2026-12-08T21:47:00Z');
+		const at = (h: number) => () => new Date(T0 + h * 3600_000);
+		const keys = await keyRoutes(1, [release]);
+		const ok: Routes = { [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.7']) }, ...keys, ...(await signedRoutes('v2026.11.30.7', '2026.11.30.7', release)) };
+		const limitedRoutes: Routes = { ...ok, [dl('update-keys', 'update-keys.json')]: { status: 429 } };
+		const calls: string[] = [];
+		const logged: Array<[string, string]> = [];
+		const original = { warn: logger.warn, info: logger.info };
+		logger.warn = (message: string) => void logged.push(['warn', message]);
+		logger.info = (message: string) => void logged.push(['info', message]);
+		try {
+			const first = await indexReleases(env(kv), { fetchImpl: fakeFetch(limitedRoutes, calls), now: at(0) });
+			// Tools' key list hit the limit (Desktop, before it, has no root key and only a missing feed);
+			// every later GitHub source waited, and nothing was reported to the admin
+			assert.deepEqual(calls.filter((u) => u.startsWith('https://github.com/')), [feed('AlUmmahNowDesktop'), dl('update-keys', 'update-keys.json')]);
+			assert.deepEqual(first.rateLimited, ['github:AlUmmahNowTools', 'github:AlUmmahNowApple', 'github:AlUmmahNowAndroid']);
+			assert.deepEqual(first.problems, []);
+			assert.equal((await readReleases(kv as unknown as KVNamespace)).githubLimitedSince, new Date(T0).toISOString());
+			assert.equal(logged.filter(([, e]) => e.includes('AppUpdates')).length, 1);
+			assert.equal(logged.filter(([level, e]) => level === 'warn' && e.includes('AppUpdates')).length, 0);
+
+			// Still limited six hours on: now it is a warning
+			logged.length = 0;
+			await indexReleases(env(kv), { fetchImpl: fakeFetch(limitedRoutes), now: at(6) });
+			assert.equal(logged.filter(([level, e]) => level === 'warn' && e.includes('GitHub keeps rate-limiting')).length, 1);
+
+			// A manifest download limited mid-run: the tag is not marked seen, and is read next run
+			const manifestLimited: Routes = { ...ok, [dl('v2026.11.30.7', 'app-release.json')]: { status: 429 } };
+			const mid = await indexReleases(env(kv), { fetchImpl: fakeFetch(manifestLimited), now: at(7) });
+			assert.ok(mid.rateLimited.includes(`github:${TOOLS}`));
+			assert.equal((await readReleases(kv as unknown as KVNamespace)).seen[`github:${TOOLS}`]?.includes('v2026.11.30.7') ?? false, false);
+
+			const next = await indexReleases(env(kv), { fetchImpl: fakeFetch(ok), now: at(8) });
+			assert.deepEqual(next.rateLimited, []);
+			assert.equal(next.added.length, 1);
+			assert.equal((await readReleases(kv as unknown as KVNamespace)).githubLimitedSince, undefined);
+		} finally {
+			logger.warn = original.warn;
+			logger.info = original.info;
+		}
 	});
 
 	it('a feed or an App Store answer above its limit is refused; what was known stays', async () => {
