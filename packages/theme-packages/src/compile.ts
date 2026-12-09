@@ -3,6 +3,7 @@
 // html[data-theme='<id>'] so several themes can share one stylesheet.
 import { BASE } from './base.generated.ts';
 import { BRAND_NAMES, COMPONENT_PARTS, ELEVATION_NAMES, MATERIAL_VARS, OPTIONAL_MATERIAL_VARS, PLAYER_SHARED, PLAYER_TOKENS, RADIUS_NAMES, get } from './components.ts';
+import { HERO_TEXT_MUTED_VAR, heroTextMuted, type HeroInput } from './hero.ts';
 import { kebab, toCss } from './refs.ts';
 import { MODES, type Mode, type ThemePackage } from './types.ts';
 
@@ -100,6 +101,8 @@ function tokensCss(pkg: ThemePackage, opts: CompileOptions): string {
   });
   const modeBlock = (mode: Mode) => [
     ...BASE.roles.map((r) => `  --fanous-color-${kebab(r.name)}: ${colors[mode].roles[r.name]};`),
+    // Secondary text on the hero (a channel's handle and description): readable on its gradient (hero.ts)
+    `  ${HERO_TEXT_MUTED_VAR}: ${heroTextMuted(heroInput(pkg, mode, colors[mode].roles))};`,
     ...BASE.parts.map(({ part }) => `  --fanous-c-${part.split('.').map(kebab).join('-')}: ${colors[mode].parts[part]};`),
     ...streetTokens(pkg, mode, opts),
   ].join('\n');
@@ -178,6 +181,19 @@ function streetTokens(pkg: ThemePackage, mode: Mode, opts: CompileOptions): stri
 
 /** `components.<name>.lightStyle.<field>` for a `components.<name>.style.<field>` path. */
 export const lightPath = (path: string) => path.replace('.style.', '.lightStyle.');
+
+const HERO_BACKGROUND = 'components.hero.style.background';
+
+/** The hero's background for one mode and how its colour references resolve (hero.ts). */
+export function heroInput(pkg: ThemePackage, mode: Mode, roles: Readonly<Record<string, string>>): HeroInput {
+  const light = mode === 'light' ? get(pkg, lightPath(HERO_BACKGROUND)) : undefined;
+  const value = light !== undefined && light !== '' ? light : get(pkg, HERO_BACKGROUND);
+  const lookup = (ref: string) => {
+    const [kind, name] = ref.split('.');
+    return kind === 'brand' ? pkg.tokens.brand[name]?.toLowerCase() : roles[name];
+  };
+  return { background: typeof value === 'string' ? value : undefined, lookup, roles };
+}
 
 function materialsCss(pkg: ThemePackage, assetUrl: (p: string) => string): string {
   const decls = MATERIAL_VARS.map(([path, prop]) => `${prop}:${toCss(String(get(pkg, path)), assetUrl)}`);

@@ -26,8 +26,11 @@ const ACCENT_ROOT = `html[${CHANNEL_ACCENT_ATTR}][${CHANNEL_ACCENT_ATTR}]`;
 /** The channel's content, above the theme's own root-level picks (aun-surfaces.css, fawanees.css) */
 const CONTENT = CHANNEL_DESIGN_SCOPE.repeat(2);
 
-/** Vars that belong to the channel's content, not html: the page look, the cards, the image's strength (CD-D7) */
-export const isContentVar = (name: string) => /^--(r-|fanous-radius-|aun-radius-|aun-glass-|aun-channel-)/.test(name);
+/**
+ * Vars that belong to the channel's content, not html: the page look, the cards, the image's strength
+ * (CD-D7), and the secondary text on its header's hero (read only inside the channel's header)
+ */
+export const isContentVar = (name: string) => /^--(r-|fanous-radius-|aun-radius-|aun-glass-|aun-channel-|fanous-hero-)/.test(name);
 
 export interface ChannelDesignRender {
   /** The theme the page shows (data-theme) */

@@ -170,6 +170,7 @@ html[data-theme='lantern'].dark {
   --fanous-color-verified-icon: #4ade80;
   --fanous-color-outline: #7f9aa7;
   --fanous-color-divider: #1d5068;
+  --fanous-hero-text-muted: #dbdedb;
   --fanous-c-nav-bg: #07425a;
   --fanous-c-nav-border: #1d5068;
   --fanous-c-nav-text: #f7f1e8;
@@ -348,6 +349,7 @@ html[data-theme='lantern']:not(.dark) {
   --fanous-color-verified-icon: #166534;
   --fanous-color-outline: #7c6b52;
   --fanous-color-divider: #d3c0a0;
+  --fanous-hero-text-muted: #3f5a68;
   --fanous-c-nav-bg: #093041;
   --fanous-c-nav-border: #07425a;
   --fanous-c-nav-text: #f7f1e8;
@@ -660,6 +662,7 @@ html[data-theme='zujaj'].dark {
   --fanous-color-verified-icon: #86efac;
   --fanous-color-outline: #8fc0c6;
   --fanous-color-divider: #237a84;
+  --fanous-hero-text-muted: #f1f9f8;
   --fanous-c-nav-bg: #083d45;
   --fanous-c-nav-border: #237a84;
   --fanous-c-nav-text: #eff8f7;
@@ -838,6 +841,7 @@ html[data-theme='zujaj']:not(.dark) {
   --fanous-color-verified-icon: #166534;
   --fanous-color-outline: #3f7b86;
   --fanous-color-divider: #9fcbd1;
+  --fanous-hero-text-muted: #1d5a68;
   --fanous-c-nav-bg: #0f5a6b;
   --fanous-c-nav-border: #0c4c5b;
   --fanous-c-nav-text: #ffffff;
@@ -1150,6 +1154,7 @@ html[data-theme='nahas'].dark {
   --fanous-color-verified-icon: #4ade80;
   --fanous-color-outline: #a88870;
   --fanous-color-divider: #4a2d1b;
+  --fanous-hero-text-muted: #e2cfbc;
   --fanous-c-nav-bg: #331c0f;
   --fanous-c-nav-border: #4a2d1b;
   --fanous-c-nav-text: #fbf1e4;
@@ -1328,6 +1333,7 @@ html[data-theme='nahas']:not(.dark) {
   --fanous-color-verified-icon: #0f5a2c;
   --fanous-color-outline: #83593a;
   --fanous-color-divider: #dca877;
+  --fanous-hero-text-muted: #663a1f;
   --fanous-c-nav-bg: #572a13;
   --fanous-c-nav-border: #412010;
   --fanous-c-nav-text: #fdf3e3;
@@ -1640,6 +1646,7 @@ html[data-theme='nahas']:not(.dark) {
   --fanous-color-verified-icon: #4ade80;
   --fanous-color-outline: #8ba3ae;
   --fanous-color-divider: #184456;
+  --fanous-hero-text-muted: #e5e5e0;
   --fanous-c-nav-bg: #0b1d2a;
   --fanous-c-nav-border: #184456;
   --fanous-c-nav-text: #f7f1e8;
@@ -1829,6 +1836,7 @@ html:not(.dark), html[data-theme='fawanees']:not(.dark) {
   --fanous-color-verified-icon: #0f5a2c;
   --fanous-color-outline: #7a7468;
   --fanous-color-divider: #e4ded3;
+  --fanous-hero-text-muted: #4b5860;
   --fanous-c-nav-bg: #0e2b3d;
   --fanous-c-nav-border: #184456;
   --fanous-c-nav-text: #fbefd0;
