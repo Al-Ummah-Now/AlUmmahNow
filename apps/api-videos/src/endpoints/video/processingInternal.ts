@@ -752,13 +752,13 @@ export function createProcessingInternalRouter() {
 		// The admin list counts and indexes (migration 0154): filled only when an admin asks
 		if (body.kind === 'admin-lists') {
 			const env = c.env as unknown as AdminListsEnv;
-			if (!env.SEARCH_DB) return c.json({ success: false, error: 'SEARCH_DB is not bound' }, 503);
+			if (!env.SEARCH_DB) return apiError(c, 503, 'service_unavailable', { error: 'SEARCH_DB is not bound' });
 			const { job, existing } = await startAdminListsRebuild(env, body.actorId ?? 'admin');
 			return c.json({ success: true, result: { job, existing } }, existing ? 200 : 202);
 		}
 		const searchEntity = typeof body.kind === 'string' && body.kind.startsWith('search:') ? body.kind.slice('search:'.length) : null;
 		if (!isOwnershipKind(body.kind) && !isSearchEntity(searchEntity)) {
-			return c.json({ success: false, error: 'kind must be video, channel, profile, admin-lists or search:<video|channel|playlist|post>' }, 400);
+			return apiError(c, 400, 'invalid_request', { error: 'kind must be video, channel, profile, admin-lists or search:<video|channel|playlist|post>' });
 		}
 		const env = c.env as unknown as OwnershipRebuildEnv & SearchReconcileEnv;
 		if (!env.SEARCH_DB) return c.json({ success: false, error: 'SEARCH_DB is not bound' }, 503);

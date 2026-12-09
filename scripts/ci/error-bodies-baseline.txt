@@ -170,7 +170,7 @@ apps/api-videos/src/endpoints/video/commentModeration.ts 3
 apps/api-videos/src/endpoints/video/commentReaction.ts 1
 apps/api-videos/src/endpoints/video/commentRepliesList.ts 2
 apps/api-videos/src/endpoints/video/commentUpdate.ts 8
-apps/api-videos/src/endpoints/video/processingInternal.ts 7
+apps/api-videos/src/endpoints/video/processingInternal.ts 6
 apps/api-videos/src/endpoints/video/publicPlay.ts 2
 apps/api-videos/src/endpoints/video/renditions.ts 1
 apps/api-videos/src/endpoints/video/scheduleCreate.ts 6
