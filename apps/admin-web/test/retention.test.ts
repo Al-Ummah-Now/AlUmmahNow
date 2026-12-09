@@ -52,7 +52,9 @@ describe('retention card input', () => {
     for (const msgs of [en, ar]) {
       const p = msgs.platformSettings as Record<string, string>;
       for (const key of ['retentionConfirmTitle', 'retentionConfirmAction', 'retentionUnavailable', 'retentionStatusCopyFailed', 'retentionStatusCopyRetry']) assert.ok(p[key], key);
-      assert.match(p.retentionConfirmBody, /\{date\}/);
+      // One body per case: deletions only, error samples only (they are pruned by age, all alike), or both
+      for (const key of ['retentionConfirmBody', 'retentionConfirmBodyErrors', 'retentionConfirmBodyBoth']) assert.match(p[key], /\{date\}/, key);
+      assert.doesNotMatch(p.retentionConfirmBodyErrors, msgs === en ? /deleted/ : /حُذف/, 'error samples are not deletions');
       for (const key of ['retentionConfirmRestore', 'retentionConfirmErrors']) assert.match(p[key], /\{from, plural,.*\{to, plural,/s, key);
       for (const key of ['retentionTransitionRestore', 'retentionTransitionErrors']) {
         assert.match(p[key], /\{date\}/, key);

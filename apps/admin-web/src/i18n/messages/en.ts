@@ -7558,6 +7558,8 @@ const en = {
     retentionReadOnly: 'Only super admins change retention.',
     retentionConfirmTitle: 'Shorten retention?',
     retentionConfirmBody: 'Items already deleted keep the old window, the last of them until {date}. Items deleted from now on use the new, shorter window.',
+    retentionConfirmBodyErrors: 'Error samples already recorded keep the old window until {date}. After that, the new, shorter window applies.',
+    retentionConfirmBodyBoth: 'What is already deleted or recorded keeps the old windows, the last of them until {date}. From now on, the new, shorter windows apply.',
     retentionConfirmRestore: 'Deleted items: those deleted before now keep {from, plural, one {# day} other {# days}} (until {date} at the latest); items deleted after the change get {to, plural, one {# day} other {# days}}.',
     retentionConfirmErrors: 'Errors page: {from, plural, one {# day} other {# days}} until {date}, then {to, plural, one {# day} other {# days}}.',
     retentionConfirmAction: 'Shorten',

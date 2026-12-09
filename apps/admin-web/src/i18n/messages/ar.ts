@@ -7549,6 +7549,8 @@ const ar: Messages = {
     retentionReadOnly: 'يغيّر مدة الاحتفاظ المشرفون العامّون فقط.',
     retentionConfirmTitle: 'تقصير مدة الاحتفاظ؟',
     retentionConfirmBody: 'تحتفظ العناصر المحذوفة من قبل بالمدة السابقة، وآخرها حتى {date}. أما ما يُحذف من الآن فتسري عليه المدة الجديدة الأقصر.',
+    retentionConfirmBodyErrors: 'تحتفظ عيّنات الأخطاء المسجّلة من قبل بالمدة السابقة حتى {date}، ثم تسري المدة الجديدة الأقصر.',
+    retentionConfirmBodyBoth: 'يحتفظ ما حُذف أو سُجّل من قبل بالمدد السابقة، وآخرها حتى {date}. ومن الآن تسري المدد الجديدة الأقصر.',
     retentionConfirmRestore: 'العناصر المحذوفة: يبقى ما حُذف قبل الآن على {from, plural, few {# أيام} many {# يومًا} other {# يوم}} (حتى {date} على الأكثر)، ويأخذ ما يُحذف بعد التغيير {to, plural, few {# أيام} many {# يومًا} other {# يوم}}.',
     retentionConfirmErrors: 'صفحة الأخطاء: {from, plural, few {# أيام} many {# يومًا} other {# يوم}} حتى {date}، ثم {to, plural, few {# أيام} many {# يومًا} other {# يوم}}.',
     retentionConfirmAction: 'تقصير',

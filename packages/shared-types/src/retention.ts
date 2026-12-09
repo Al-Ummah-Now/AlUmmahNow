@@ -100,7 +100,15 @@ const plainWindow = (days: number): RetentionWindow => ({ days, promises: [] });
 
 /** Promises in order, each longer than the ones after it and than `days` (what nextRetentionWindow keeps). */
 function orderedPromises(days: number, raw: RetentionPromise[]): RetentionPromise[] {
-  const sorted = [...raw].sort((a, b) => Date.parse(a.before) - Date.parse(b.before));
+  // One promise per moment, the longest: two shortenings in the same millisecond (60→30→14) must not
+  // leave two entries, nor let the second (30) take back the first's promise (60)
+  const byTime = new Map<number, RetentionPromise>();
+  for (const p of raw) {
+    const t = Date.parse(p.before);
+    const seen = byTime.get(t);
+    if (!seen || p.days > seen.days) byTime.set(t, p);
+  }
+  const sorted = [...byTime.values()].sort((a, b) => Date.parse(a.before) - Date.parse(b.before));
   const out: RetentionPromise[] = [];
   // From the newest back: an older promise counts only when it is longer than every later one
   let floor = days;
@@ -247,7 +255,9 @@ const defaultWindows = () => ({ softDelete: plainWindow(RETENTION_DEFAULTS.softD
 export function retentionView(doc: RetentionDoc | null, now: number = Date.now()): RetentionView {
   const { softDelete, errors } = doc ?? defaultWindows();
   const errorDaysNow = effectiveDays(errors, now);
-  const errorEnd = Math.max(0, ...livePromises(errors, now).map((p) => Date.parse(p.before) + p.days * DAY_MS));
+  // When the window in force stops applying: the end of the promise that gives it (after two shortenings a
+  // later, shorter promise can end after it, and its end is not this window's)
+  const errorEnd = Math.max(0, ...livePromises(errors, now).filter((p) => p.days === errorDaysNow).map((p) => Date.parse(p.before) + p.days * DAY_MS));
   return {
     softDeleteDays: softDelete.days,
     errorDays: errors.days,
