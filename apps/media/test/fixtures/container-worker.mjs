@@ -1,6 +1,7 @@
 // Stand in for the Worker's outbound handlers. The job server, its loopback
 // original reader, FFmpeg and FFprobe all run as they do in the container.
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
