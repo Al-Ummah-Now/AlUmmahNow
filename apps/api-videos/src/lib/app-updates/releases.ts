@@ -1160,8 +1160,12 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					}
 					// A Refresh now before the tag's own time leaves its schedule as it was, but what it waits for is current
 					if (wait && Date.parse(wait.next) > now().getTime()) {
-						if (wait.missing !== what.missing || wait.channel !== what.channel) {
-							waiting[tag] = { since: wait.since, next: wait.next, checks: wait.checks, ...what };
+						// Its channel changed and it is newer than what that channel read cleanly: back to hourly, so a
+						// backed-off schedule (up to a day) doesn't hold the channel up after the signature arrives
+						const hourly = now().getTime() + UNPUBLISHED_FIRST_WAIT_MS - CRON_SLACK_MS;
+						const next = !source.private && Date.parse(wait.next) > hourly && waitingIsNew(doc, source.id, tag, waitChannel) ? new Date(hourly).toISOString() : wait.next;
+						if (wait.missing !== what.missing || wait.channel !== what.channel || next !== wait.next) {
+							waiting[tag] = { since: wait.since, next, checks: wait.checks, ...what };
 							changed = true;
 						}
 						continue;

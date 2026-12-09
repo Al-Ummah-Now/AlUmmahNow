@@ -1626,4 +1626,42 @@ describe('release index', () => {
 		assert.ok(!kv.ops.includes(`put:${RELEASES_KEY}`));
 		assert.deepEqual((await readReleases(kv as unknown as KVNamespace)).seen[`github:${TOOLS}`], ['v2026.12.09']);
 	});
+
+	it('Refresh now: a waiting tag whose channel changes to one it is newer for goes back to hourly, so it is indexed within the hour', async () => {
+		const kv = new MemoryKV();
+		const T0 = Date.parse('2026-12-09T10:50:00Z');
+		const keys = await keyRoutes(1, [release]);
+		const tag = 'v2026.12.10.1';
+		const asBeta = await signedWith(tag, '2026.12.10.1', { channel: 'beta' }, release);
+		const asStable = await signedRoutes(tag, '2026.12.10.1', release);
+		const base: Routes = {
+			...others,
+			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.20.1', tag, 'v2026.12.08']) },
+			...keys,
+			...(await signedWith('v2026.12.20.1', '2026.12.20.1', { channel: 'beta' }, release)),
+			...(await signedRoutes('v2026.12.08', '2026.12.08', release)),
+		};
+		// Uploaded as a beta, older than the clean beta: not new, so it backs off (made a day here)
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [dl(tag, 'app-release.json')]: asBeta[dl(tag, 'app-release.json')] }), now: () => new Date(T0) });
+		const doc = JSON.parse(kv.values.get(RELEASES_KEY)!);
+		const w = doc.unpublished[`github:${TOOLS}`][tag];
+		assert.equal(w.channel, 'beta');
+		w.next = new Date(T0 + 20 * 3600_000).toISOString();
+		w.checks = 5;
+		kv.values.set(RELEASES_KEY, JSON.stringify(doc));
+		// Re-uploaded as stable (newer than the clean stable), still without its signature: Refresh now
+		const at = T0 + 600_000;
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [dl(tag, 'app-release.json')]: asStable[dl(tag, 'app-release.json')] }), now: () => new Date(at), recheckUnpublished: true });
+		const after = (await readReleases(kv as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.[tag];
+		assert.deepEqual(after, { since: w.since, next: new Date(at + 3600_000 - CRON_SLACK_MS).toISOString(), checks: 5, missing: 'app-release.json.sig', channel: 'stable' });
+		// The signature arrives: the next hourly run indexes it
+		const r = await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, ...asStable }), now: () => new Date(at + 3600_000 - CRON_SLACK_MS) });
+		assert.deepEqual(r.added.map((a) => a.tag), [tag]);
+		// A wait already hourly is left as it was
+		const kv2 = new MemoryKV();
+		await indexReleases(env(kv2), { fetchImpl: fakeFetch({ ...base, [dl(tag, 'app-release.json')]: asStable[dl(tag, 'app-release.json')] }), now: () => new Date(T0) });
+		const first = (await readReleases(kv2 as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.[tag];
+		await indexReleases(env(kv2), { fetchImpl: fakeFetch({ ...base, [dl(tag, 'app-release.json')]: asStable[dl(tag, 'app-release.json')] }), now: () => new Date(T0 + 600_000), recheckUnpublished: true });
+		assert.equal((await readReleases(kv2 as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.[tag]?.next, first?.next);
+	});
 });
