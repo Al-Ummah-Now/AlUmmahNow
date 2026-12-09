@@ -32,7 +32,7 @@ export const socialCredentialsAuditKey = (network: string) => `social:credential
 const CREDENTIAL_NETWORKS = ['x', 'telegram'] as const;
 
 class HttpError extends Error {
-  constructor(readonly status: number, readonly code: string, message?: string) {
+  constructor(readonly status: number, readonly code: string, message?: string, readonly extra?: Record<string, unknown>) {
     super(message ?? code);
   }
 }
@@ -41,7 +41,7 @@ const app = new Hono<Env>();
 const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
 
 app.onError((error, c) => {
-  if (error instanceof HttpError) return apiError(c, error.status as 400, error.code, { error: error.message });
+  if (error instanceof HttpError) return apiError(c, error.status as 400, error.code, { error: error.message, ...error.extra });
   logger.error('[Social] Request failed', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
   return apiError(c, 500, 'internal_error', { error: 'Internal error' });
 });
@@ -128,9 +128,10 @@ app.put('/settings', async (c) => {
     const amount = typeof cap === 'number' && Number.isFinite(cap) && cap >= 0 ? cap : null;
     // Over the budget only when it really is an amount above it; a negative or a non-number is invalid
     if (amount !== null && amount > ceiling.maxUsd && ceiling.fromBudget) {
-      throw new HttpError(400, 'x_cap_over_budget', `xMonthlyCapUsd must be from 0 to ${ceiling.maxUsd} (the monthly budget)`);
+      // The ceiling as it is now, so the page shows it (it may have changed since the page loaded)
+      throw new HttpError(400, 'x_cap_over_budget', `xMonthlyCapUsd must be from 0 to ${ceiling.maxUsd} (the monthly budget)`, { maxUsd: ceiling.maxUsd });
     }
-    if (amount === null || amount > ceiling.maxUsd) throw new HttpError(400, 'invalid_x_cap', `xMonthlyCapUsd must be from 0 to ${ceiling.maxUsd}`);
+    if (amount === null || amount > ceiling.maxUsd) throw new HttpError(400, 'invalid_x_cap', `xMonthlyCapUsd must be from 0 to ${ceiling.maxUsd}`, { maxUsd: ceiling.maxUsd });
   }
   const current = await callSocial<{ settings: unknown }>(c.env, 'GET', '/admin', actorOf(c));
   const out = await audited(c, SOCIAL_SETTINGS_AUDIT_KEY, current.settings, body, () => callSocial<{ before: unknown; settings: unknown }>(c.env, 'PUT', '/admin/settings', actorOf(c), body));
