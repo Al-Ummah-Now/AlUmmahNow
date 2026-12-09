@@ -58,8 +58,8 @@ export function ChannelAnalytics({ locale, channelId, channelCreated }: Props) {
       return null;
     };
     const [current, before, content] = await Promise.all([
-      getStudioChannelAnalytics(channelId, windows.current).catch(failed),
-      windows.previous ? getStudioChannelAnalytics(channelId, windows.previous).catch(failed) : Promise.resolve(null),
+      getStudioChannelAnalytics(channelId, windows.current, { includeLifetime: false }).catch(failed),
+      windows.previous ? getStudioChannelAnalytics(channelId, windows.previous, { includeLifetime: false }).catch(failed) : Promise.resolve(null),
       getTopContent(channelId, windows.current, undefined, sortRef.current).catch(failed),
     ]);
     if (id !== request.current) return;

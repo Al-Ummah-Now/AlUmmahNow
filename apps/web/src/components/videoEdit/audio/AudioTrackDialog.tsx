@@ -184,6 +184,7 @@ export default function AudioTrackDialog({ videoId, track, view, t, lang, spoken
                 data-testid="audio-track-file"
                 aria-describedby={`${ids}-file-hint`}
                 aria-invalid={!!fileError}
+                disabled={busy}
                 tabIndex={-1}
                 onChange={(e) => pickFile(e.target.files?.[0])}
                 className="sr-only"

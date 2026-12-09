@@ -203,7 +203,7 @@ export function backfillErrorCode(error: string | null | undefined, step?: strin
 	if (/under a hold/i.test(error)) return 'video_held';
 	if (/not verified at its current rendition/i.test(error)) return 'not_verified';
 	if (/R2 rendition is /i.test(error)) return 'rendition_missing';
-	if (/^Verification failed:/i.test(error)) return 'verification_failed';
+	if (/^Verification failed\b/i.test(error)) return 'verification_failed';
 	if (step === 'transcode' || /transcod/i.test(error)) return 'transcode_failed';
 	return 'unknown';
 }

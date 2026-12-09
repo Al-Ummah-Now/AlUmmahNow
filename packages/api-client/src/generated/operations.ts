@@ -1181,6 +1181,7 @@ export interface Operations {
 			dateFrom?: string;
 			dateTo?: string;
 			tz?: string;
+			includeLifetime?: boolean;
 		};
 		headers: never;
 		body: never;
@@ -1310,6 +1311,7 @@ export interface Operations {
 			dateFrom?: string;
 			dateTo?: string;
 			tz?: string;
+			includeLifetime?: boolean;
 		};
 		headers: never;
 		body: never;
@@ -1367,6 +1369,7 @@ export interface Operations {
 			dateFrom?: string;
 			dateTo?: string;
 			tz?: string;
+			includeLifetime?: boolean;
 		};
 		headers: never;
 		body: never;

@@ -4,8 +4,9 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { AnalyticsChannelGet, AnalyticsSummaryGet, AnalyticsVideoGet } from '../src/endpoints/analytics/analyticsOwner';
 import { buildDailySeries, buildSummary, buildTraffic, loadLifetimeRollupViews, loadRollups, reconcileLifetimeViews, sumSeries, totalsUpdatedAt } from '../src/lib/analytics';
-import { MemoryBucket } from './helpers';
+import { MemoryBucket, buildApp, videoFixture } from './helpers';
 import { createSqliteD1 } from './sqlite-d1';
 
 const range = { from: new Date('2026-10-30T00:00:00Z'), to: new Date('2026-11-02T23:59:59Z') };
@@ -163,18 +164,104 @@ describe('lifetime views consistency (#788)', () => {
 		assert.ok(50 <= lifetimeViews);
 	});
 
-	it('applies active lake totals on rebuilt days when ANALYTICS_SOURCE=lake', async () => {
+	it('applies active lake totals on rebuilt days and preserves analytics_daily for pruned lake_days (#788)', async () => {
 		const db = createSqliteD1();
+		const now = new Date('2026-11-02T12:00:00Z');
 		const insert = db.raw.prepare('INSERT INTO analytics_daily (entity_type, entity_id, day, metric, dim, value) VALUES (?, ?, ?, ?, ?, ?)');
-		insert.run('channel', 'c1', '2026-10-01', 'views', '', 400); // older day: counters
-		insert.run('channel', 'c1', '2026-11-01', 'views', '', 50);  // rebuilt day: replaced by lake (75)
-		db.raw
-			.prepare("INSERT INTO lake_days (day, final, events, duplicates, bad_lines, objects, gen, fingerprint, viewers_gen, viewers_fingerprint, checked_at) VALUES ('2026-11-01', 1, 75, 0, 0, 1, 'g1', 'fp', 'g1', 'vfp', '2026-11-02T00:00:00Z')")
-			.run();
+		insert.run('channel', 'c1', '2026-09-10', 'views', '', 300); // >35 days old: lake_days still exists, lake_totals pruned
+		insert.run('channel', 'c1', '2026-10-01', 'views', '', 400); // older day without lake_days: counters
+		insert.run('channel', 'c1', '2026-11-01', 'views', '', 50);  // recent rebuilt day: replaced by lake (75)
+		const addDay = db.raw.prepare(
+			"INSERT INTO lake_days (day, final, events, duplicates, bad_lines, objects, gen, fingerprint, viewers_gen, viewers_fingerprint, checked_at) VALUES (?, 1, 75, 0, 0, 1, 'g1', 'fp', 'g1', 'vfp', '2026-11-02T00:00:00Z')",
+		);
+		addDay.run('2026-09-10'); // pruned from lake_totals (53 days before now)
+		addDay.run('2026-11-01'); // retained in lake_totals (1 day before now)
 		db.raw.prepare("INSERT INTO lake_totals (day, gen, entity_type, entity_id, metric, value) VALUES ('2026-11-01', 'g1', 'channel', 'c1', 'views', 75)").run();
 		db.raw.prepare("INSERT INTO lake_totals (day, gen, entity_type, entity_id, metric, value) VALUES ('2026-11-01', 'g-stale', 'channel', 'c1', 'views', 999)").run();
 
-		const lifetime = await loadLifetimeRollupViews({ NOTIFICATIONS_DB: db as never, ANALYTICS_SOURCE: 'lake' }, 'channel', ['c1']);
-		assert.equal(lifetime, 475);
+		const lifetime = await loadLifetimeRollupViews({ NOTIFICATIONS_DB: db as never, ANALYTICS_SOURCE: 'lake' }, 'channel', ['c1'], now);
+		assert.equal(lifetime, 775, '300 (pruned lake_days day kept from analytics_daily) + 400 (uncovered day) + 75 (active lake)');
+	});
+
+	it('bounds lake_days by PK and aggregates lifetime lake views in SQL without table scans', () => {
+		const db = createSqliteD1();
+		const boundsPlan = (
+			db.raw
+				.prepare('EXPLAIN QUERY PLAN SELECT MIN(day) AS minDay, MAX(day) AS maxDay FROM lake_days WHERE day >= ?')
+				.all('2026-09-28') as Array<{ detail: string }>
+		).map((p) => p.detail);
+		assert.ok(!boundsPlan.some((d) => /^SCAN /.test(d)), boundsPlan.join('\n'));
+
+		const counterPlan = (
+			db.raw
+				.prepare(
+					`EXPLAIN QUERY PLAN SELECT COALESCE(SUM(value), 0) AS total FROM analytics_daily
+					 WHERE entity_type = ? AND entity_id IN (?, ?) AND dim = '' AND metric = 'views'
+					   AND NOT EXISTS (SELECT 1 FROM lake_days AS d WHERE d.day = analytics_daily.day AND d.day >= ? AND d.day <= ?)`,
+				)
+				.all('channel', 'c1', 'c2', '2026-09-28', '2026-11-02') as Array<{ detail: string }>
+		).map((p) => p.detail);
+		assert.ok(counterPlan.some((d) => /SEARCH analytics_daily USING COVERING INDEX idx_analytics_daily_entity_views/.test(d)), counterPlan.join('\n'));
+		assert.ok(!counterPlan.some((d) => /^SCAN /.test(d)), counterPlan.join('\n'));
+	});
+
+	it('reconciles AnalyticsSummaryGet with unimported legacy R2 rollups and the range floor', async () => {
+		const db = createSqliteD1();
+		const bucket = new MemoryBucket({
+			'analytics/rollups/channel/c1/2026-11.json': { days: { '2026-11-01': { views: 250, watchTime: 0 } } },
+		});
+		const env = {
+			NOTIFICATIONS_DB: db,
+			analytics_rollups: bucket,
+			videos: new MemoryBucket({ v1: videoFixture({ id: 'v1', userId: 'owner', channelId: 'c1', views: 40 }) }),
+			channels: new MemoryBucket({ c1: { id: 'c1', userId: 'owner', name: 'C' } }),
+		};
+		const app = buildApp((r: any) => r.get('/api/analytics/summary', AnalyticsSummaryGet), { userId: 'owner' });
+		const res = await app.request('/api/analytics/summary?channelId=c1&dateFrom=2026-10-30&dateTo=2026-11-02', {}, env);
+		assert.equal(res.status, 200, await res.clone().text());
+		const body = (await res.json()) as { totalViews: number; avgViewsPerVideo: number };
+		assert.equal(body.totalViews, 250);
+		assert.equal(body.avgViewsPerVideo, 250);
+	});
+
+	it('skips the lifetime D1 rollup lookup when includeLifetime=false on channel and video endpoints', async () => {
+		const db = createSqliteD1();
+		db.raw.prepare("INSERT INTO analytics_daily (entity_type, entity_id, day, metric, dim, value) VALUES ('channel', 'c1', '2026-08-01', 'views', '', 5000)").run();
+		db.raw.prepare("INSERT INTO analytics_daily (entity_type, entity_id, day, metric, dim, value) VALUES ('video', 'v1', '2026-08-01', 'views', '', 5000)").run();
+		const queries: string[] = [];
+		const trackedDb = {
+			prepare(sql: string) {
+				queries.push(sql);
+				return db.prepare(sql);
+			},
+			batch: db.batch.bind(db),
+		};
+		const env = {
+			NOTIFICATIONS_DB: trackedDb,
+			videos: new MemoryBucket({ v1: videoFixture({ id: 'v1', userId: 'owner', channelId: 'c1', views: 20 }) }),
+			channels: new MemoryBucket({ c1: { id: 'c1', userId: 'owner', name: 'C' } }),
+		};
+		const app = buildApp(
+			(r: any) => {
+				r.get('/api/analytics/channels/:channelId', AnalyticsChannelGet);
+				r.get('/api/analytics/videos/:videoId', AnalyticsVideoGet);
+			},
+			{ userId: 'owner' },
+		);
+
+		const chSkip = await app.request('/api/analytics/channels/c1?dateFrom=2026-11-01&dateTo=2026-11-02&includeLifetime=false', {}, env);
+		assert.equal(chSkip.status, 200, await chSkip.clone().text());
+		assert.equal(((await chSkip.json()) as { totalViews: number }).totalViews, 20);
+		assert.ok(!queries.some((q) => /COALESCE\(SUM\(value\), 0\)/.test(q)), 'no lifetime SUM query when includeLifetime=false');
+
+		const vidSkip = await app.request('/api/analytics/videos/v1?dateFrom=2026-11-01&dateTo=2026-11-02&includeLifetime=false', {}, env);
+		assert.equal(vidSkip.status, 200, await vidSkip.clone().text());
+		assert.equal(((await vidSkip.json()) as { views: number }).views, 20);
+		assert.ok(!queries.some((q) => /COALESCE\(SUM\(value\), 0\)/.test(q)), 'no lifetime SUM query on video when includeLifetime=false');
+
+		const chFull = await app.request('/api/analytics/channels/c1?dateFrom=2026-11-01&dateTo=2026-11-02', {}, env);
+		assert.equal(chFull.status, 200);
+		assert.equal(((await chFull.json()) as { totalViews: number }).totalViews, 5000);
+		assert.ok(queries.some((q) => /COALESCE\(SUM\(value\), 0\)/.test(q)), 'lifetime SUM query runs by default');
 	});
 });

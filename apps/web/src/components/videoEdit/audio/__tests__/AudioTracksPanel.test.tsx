@@ -3,7 +3,7 @@
  * checks), the chunked upload loop, and the panel's list, limit, add and delete flows.
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AUDIO_TRACKS_AR, AUDIO_TRACKS_EN } from '@al-ummah/shared-types';
 
 jest.mock('@/hooks/useLanguage', () => ({
@@ -245,7 +245,7 @@ describe('AudioTracksPanel', () => {
     await waitFor(() => expect(updateAudioTrack).toHaveBeenCalledWith('v1', EN.id, { isDefault: true }));
   });
 
-  it('uses a localized file picker button and filename label instead of the native browser picker (#1497)', () => {
+  it('uses a localized file picker button and filename label instead of the native browser picker (#1497)', async () => {
     const { unmount } = render(
       <AudioTrackDialog videoId="v1" track={null} view={view()} t={AUDIO_TRACKS_AR} lang="ar" onDone={jest.fn()} onClose={jest.fn()} onDetect={jest.fn()} />,
     );
@@ -267,5 +267,17 @@ describe('AudioTracksPanel', () => {
     );
     expect(screen.getByTestId('audio-track-file-button')).toHaveTextContent(AUDIO_TRACKS_EN.form.chooseFile);
     expect(screen.getByTestId('audio-track-file-name')).toHaveTextContent(AUDIO_TRACKS_EN.form.noFileChosen);
+
+    let resolveAdd!: (res: unknown) => void;
+    addAudioTrack.mockImplementationOnce(() => new Promise((r) => { resolveAdd = r; }));
+    const enInput = screen.getByTestId('audio-track-file');
+    fireEvent.change(enInput, { target: { files: [new File([new Uint8Array(8)], 'english.mp3', { type: 'audio/mpeg' })] } });
+    fireEvent.click(screen.getByTestId('audio-track-submit'));
+    expect(enInput).toBeDisabled();
+    expect(screen.getByTestId('audio-track-file-button')).toBeDisabled();
+    await act(async () => {
+      resolveAdd({ ok: false, status: 409, error: 'duplicate_track' });
+    });
+    expect(enInput).not.toBeDisabled();
   });
 });

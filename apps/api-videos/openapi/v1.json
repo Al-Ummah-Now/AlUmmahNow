@@ -408,6 +408,16 @@
             "description": "The viewer's IANA time zone (e.g. America/New_York): the default end date and the days likes, comments and subscribers fall on follow it. Unknown or absent = UTC",
             "name": "tz",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "boolean",
+              "description": "Reconcile lifetime views against D1 rollups (default: true). Pass false on range-only requests that do not read totalViews."
+            },
+            "required": false,
+            "description": "Reconcile lifetime views against D1 rollups (default: true). Pass false on range-only requests that do not read totalViews.",
+            "name": "includeLifetime",
+            "in": "query"
           }
         ],
         "responses": {
@@ -1403,6 +1413,16 @@
             "description": "The viewer's IANA time zone (e.g. America/New_York): the default end date and the days likes, comments and subscribers fall on follow it. Unknown or absent = UTC",
             "name": "tz",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "boolean",
+              "description": "Reconcile lifetime views against D1 rollups (default: true). Pass false on range-only requests that do not read lifetime views."
+            },
+            "required": false,
+            "description": "Reconcile lifetime views against D1 rollups (default: true). Pass false on range-only requests that do not read lifetime views.",
+            "name": "includeLifetime",
+            "in": "query"
           }
         ],
         "responses": {
@@ -1772,6 +1792,16 @@
             "required": false,
             "description": "The viewer's IANA time zone (e.g. America/New_York): the default end date and the days likes, comments and subscribers fall on follow it. Unknown or absent = UTC",
             "name": "tz",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "boolean",
+              "description": "Reconcile lifetime views against D1 rollups (default: true). Pass false on range-only requests that do not read lifetime views."
+            },
+            "required": false,
+            "description": "Reconcile lifetime views against D1 rollups (default: true). Pass false on range-only requests that do not read lifetime views.",
+            "name": "includeLifetime",
             "in": "query"
           }
         ],

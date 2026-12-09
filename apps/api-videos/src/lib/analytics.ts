@@ -22,6 +22,7 @@ import { RETENTION_BUCKET_COUNT } from '@al-ummah/shared-types';
 import { subscriberDailyStats } from './subscription-store';
 import { localDayEnd, localDayKey, localDayStart, validTimeZone } from './local-day';
 import { isInternalVideoKey } from '@al-ummah/shared-types';
+import { TOTALS_KEEP_DAYS } from './analytics/lake-rebuild';
 
 export interface AnalyticsVideo {
   id: string;
@@ -597,29 +598,34 @@ export function reconcileLifetimeViews(counterTotal: number, rollupLifetime: num
 
 /**
  * Lifetime tracked views for one or more channels or videos from D1 (analytics_daily, plus
- * lake_totals on days the lake has rebuilt when ANALYTICS_SOURCE=lake). Uses the covering partial
- * index idx_analytics_daily_entity_views (and idx_lake_totals_entity) so dimension breakdown rows
- * are never scanned (issue #788).
+ * lake_totals on days the lake has rebuilt and still retains in lake_totals when
+ * ANALYTICS_SOURCE=lake). Uses the covering partial index idx_analytics_daily_entity_views
+ * (and idx_lake_totals_entity) and aggregates with SUM in SQL so dimension breakdown rows
+ * and per-day rows are never streamed (issue #788).
  */
 export async function loadLifetimeRollupViews(
   sources: RollupSources,
   entityType: 'video' | 'channel',
   entityIds: string[],
+  now: Date = new Date(),
 ): Promise<number> {
   const db = sources.NOTIFICATIONS_DB;
   if (!db || entityIds.length === 0) return 0;
 
-  let covered = new Set<string>();
   let minCovered = '';
   let maxCovered = '';
   if (sources.ANALYTICS_SOURCE === 'lake') {
     try {
-      const dayRows = await db.prepare('SELECT day FROM lake_days').all<{ day: string }>();
-      const days = (dayRows.results ?? []).map((r) => r.day).sort();
-      if (days.length > 0) {
-        covered = new Set(days);
-        minCovered = days[0];
-        maxCovered = days[days.length - 1];
+      // lake_totals is pruned after TOTALS_KEEP_DAYS while lake_days keeps 91 days; bound to
+      // days still retained in lake_totals (using the PK) so pruned days keep reading analytics_daily.
+      const cutoff = new Date(now.getTime() - TOTALS_KEEP_DAYS * DAY_MS).toISOString().slice(0, 10);
+      const bounds = await db
+        .prepare('SELECT MIN(day) AS minDay, MAX(day) AS maxDay FROM lake_days WHERE day >= ?')
+        .bind(cutoff)
+        .first<{ minDay: string | null; maxDay: string | null }>();
+      if (bounds?.minDay && bounds?.maxDay) {
+        minCovered = bounds.minDay;
+        maxCovered = bounds.maxDay;
       }
     } catch (error) {
       logger.warn('[analytics] lake days unavailable for lifetime views, using counters', { entityType, error: String(error) });
@@ -630,38 +636,36 @@ export async function loadLifetimeRollupViews(
   for (let i = 0; i < entityIds.length; i += 50) {
     const ids = entityIds.slice(i, i + 50);
     const placeholders = ids.map(() => '?').join(', ');
-    if (covered.size > 0) {
+    if (minCovered && maxCovered) {
       let lakeSum = 0;
       let lakeOk = true;
       try {
-        const lakeRows = await db
+        const lakeRow = await db
           .prepare(
-            `SELECT t.day, t.value FROM lake_totals AS t
+            `SELECT COALESCE(SUM(t.value), 0) AS total FROM lake_totals AS t
              JOIN lake_days AS d ON d.day = t.day AND d.gen = t.gen
              WHERE t.entity_type = ? AND t.entity_id IN (${placeholders}) AND t.day >= ? AND t.day <= ? AND t.metric = 'views'`,
           )
           .bind(entityType, ...ids, minCovered, maxCovered)
-          .all<{ day: string; value: number }>();
-        for (const row of lakeRows.results ?? []) {
-          if (covered.has(row.day)) lakeSum += row.value || 0;
-        }
+          .first<{ total: number }>();
+        lakeSum = lakeRow?.total || 0;
       } catch (error) {
         lakeOk = false;
         logger.warn('[analytics] lake lifetime views unavailable, using counters', { entityType, error: String(error) });
       }
       if (lakeOk) {
-        const rows = await db
+        const counterRow = await db
           .prepare(
-            `SELECT day, value FROM analytics_daily
-             WHERE entity_type = ? AND entity_id IN (${placeholders}) AND dim = '' AND metric = 'views'`,
+            `SELECT COALESCE(SUM(value), 0) AS total FROM analytics_daily
+             WHERE entity_type = ? AND entity_id IN (${placeholders}) AND dim = '' AND metric = 'views'
+               AND NOT EXISTS (
+                 SELECT 1 FROM lake_days AS d
+                 WHERE d.day = analytics_daily.day AND d.day >= ? AND d.day <= ?
+               )`,
           )
-          .bind(entityType, ...ids)
-          .all<{ day: string; value: number }>();
-        let counterSum = 0;
-        for (const row of rows.results ?? []) {
-          if (!covered.has(row.day)) counterSum += row.value || 0;
-        }
-        total += counterSum + lakeSum;
+          .bind(entityType, ...ids, minCovered, maxCovered)
+          .first<{ total: number }>();
+        total += (counterRow?.total || 0) + lakeSum;
         continue;
       }
     }

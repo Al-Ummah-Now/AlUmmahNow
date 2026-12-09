@@ -80,6 +80,10 @@ describe('ConfirmDialog', () => {
       assert.match(html, /<bdi class="inline-block max-w-full \[overflow-wrap:anywhere\]">\u2068@qa-channel\u2069<\/bdi>/);
       assert.match(html, /<bdi class="inline-block max-w-full \[overflow-wrap:anywhere\]">qa-creator@delivered\.resend\.dev<\/bdi>/);
     }
+
+    const sentence = render({ body: 'Transfer channel to @qa.creator. Also notify @qa-channel.' });
+    assert.match(sentence, /<bdi class="inline-block max-w-full \[overflow-wrap:anywhere\]">@qa\.creator<\/bdi>\./);
+    assert.match(sentence, /<bdi class="inline-block max-w-full \[overflow-wrap:anywhere\]">@qa-channel<\/bdi>\./);
   });
 });
 

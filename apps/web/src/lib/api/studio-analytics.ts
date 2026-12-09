@@ -54,12 +54,19 @@ function get<T>(path: string, functionName: string): Promise<T | null> {
   return apiRequestServer<T>({ method: 'GET', url: buildApiUrl(path), functionName, timeoutMs: TIMEOUT_MS }, getServerAuthContext, true);
 }
 
-export async function getStudioChannelAnalytics(channelId: string, window: DateWindow): Promise<StudioChannelAnalytics | null> {
-  return get(`/api/analytics/channels/${encodeURIComponent(channelId)}${buildQueryParams({ ...window })}`, 'getStudioChannelAnalytics');
+export interface StudioAnalyticsOptions {
+  /** Skip lifetime D1 view-rollup reconciliation on range-only requests (previous-period deltas, watch-time lookups). */
+  includeLifetime?: boolean;
 }
 
-export async function getStudioVideoAnalytics(videoId: string, window: DateWindow): Promise<StudioVideoAnalytics | null> {
-  return get(`/api/analytics/videos/${encodeURIComponent(videoId)}${buildQueryParams({ ...window })}`, 'getStudioVideoAnalytics');
+export async function getStudioChannelAnalytics(channelId: string, window: DateWindow, options?: StudioAnalyticsOptions): Promise<StudioChannelAnalytics | null> {
+  const query = buildQueryParams({ ...window, ...(options?.includeLifetime === false ? { includeLifetime: false } : {}) });
+  return get(`/api/analytics/channels/${encodeURIComponent(channelId)}${query}`, 'getStudioChannelAnalytics');
+}
+
+export async function getStudioVideoAnalytics(videoId: string, window: DateWindow, options?: StudioAnalyticsOptions): Promise<StudioVideoAnalytics | null> {
+  const query = buildQueryParams({ ...window, ...(options?.includeLifetime === false ? { includeLifetime: false } : {}) });
+  return get(`/api/analytics/videos/${encodeURIComponent(videoId)}${query}`, 'getStudioVideoAnalytics');
 }
 
 export async function getVideoRetention(videoId: string, window: DateWindow): Promise<RetentionCurve | null> {
