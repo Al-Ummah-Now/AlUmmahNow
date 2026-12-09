@@ -13,7 +13,7 @@ import { ThemeApiError, duplicate, exportUrl, importZip, removeTheme } from './a
 import { Sep } from '@/components/Sep';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
-const action = 'text-sm font-medium underline text-fg disabled:opacity-50';
+const action = 'text-sm font-medium underline text-fg aun-disabled-ghost';
 
 export function ThemeLibrary({ themes, canEdit, author }: { themes: ThemeListItem[]; canEdit: boolean; author: string }) {
   const { t, locale } = useLanguage();

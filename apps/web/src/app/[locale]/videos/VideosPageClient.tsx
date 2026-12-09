@@ -105,7 +105,7 @@ export function VideosPageClient() {
               type="button"
               onClick={() => loadPage(nextCursor)}
               disabled={loading}
-              className="px-4 py-2 rounded-lg bg-gray-700 hover:bg-gray-800 text-white disabled:opacity-50"
+              className="px-4 py-2 rounded-lg bg-gray-700 hover:bg-gray-800 text-white aun-disabled-primary"
             >
               {loading ? t.common.loading : t.common.loadMore || t.common.viewAll}
             </button>

@@ -6,7 +6,7 @@ import { dangerButtonClass, smallButtonClass } from '@/components/content/parts'
 
 /** The confirm button of a non-destructive change: the accent colour, at the dialog's button size. */
 export const confirmButtonClass =
-  'inline-flex items-center justify-center px-3 py-2 rounded bg-accent hover:bg-accent-hover text-on-accent text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-focus disabled:opacity-60 disabled:cursor-not-allowed';
+  'inline-flex items-center justify-center px-3 py-2 rounded bg-accent hover:bg-accent-hover text-on-accent text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-focus aun-disabled-primary disabled:cursor-not-allowed';
 
 export interface TierChangeDialogProps {
   open: boolean;

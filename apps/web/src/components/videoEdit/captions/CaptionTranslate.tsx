@@ -104,7 +104,7 @@ export function TranslationJobs({ videoId, jobs, t, lang = 'en', label, confirm,
                   data-testid="caption-translation-cancel"
                   onClick={() => void cancel(job)}
                   disabled={!!busy || job.status === 'postprocessing'}
-                  className="inline-flex h-9 items-center gap-1 rounded-md border border-border bg-background px-3 text-sm text-foreground hover:bg-muted disabled:opacity-50"
+                  className="inline-flex h-9 items-center gap-1 rounded-md border border-border bg-background px-3 text-sm text-foreground hover:bg-muted aun-disabled-secondary"
                 >
                   {busy === job.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <X className="h-4 w-4" aria-hidden />}
                   {t.jobs.cancel}
@@ -235,7 +235,7 @@ export default function CaptionTranslate({ videoId, sourceLanguage, jobs, minute
           data-testid="caption-translate-action"
           onClick={() => void start()}
           disabled={busy || !chosen.length || minutesNeeded === null || !canStart}
-          className="inline-flex h-10 items-center gap-1.5 rounded-md bg-brand px-4 text-sm font-medium text-on-brand hover:bg-brand-hover disabled:opacity-50"
+          className="inline-flex h-10 items-center gap-1.5 rounded-md bg-brand px-4 text-sm font-medium text-on-brand hover:bg-brand-hover aun-disabled-primary"
         >
           {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
           {tt.confirm}

@@ -204,7 +204,7 @@ export default function QuranSpanCard({ segment, t, lang, onAccept, onReject, on
               className="h-9 w-40 rounded-md border border-border bg-background px-2 text-sm text-foreground"
             />
           </div>
-          <button type="button" onClick={() => void applyRef()} disabled={checking} className="h-9 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground disabled:opacity-60">
+          <button type="button" onClick={() => void applyRef()} disabled={checking} className="h-9 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground aun-disabled-primary">
             {checking ? t.refChecking : t.applyRef}
           </button>
           <button type="button" onClick={() => setPicking(false)} className="h-9 rounded-md border border-border px-3 text-sm text-foreground">

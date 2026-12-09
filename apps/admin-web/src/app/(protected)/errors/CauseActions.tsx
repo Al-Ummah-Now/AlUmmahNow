@@ -7,9 +7,9 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { logger } from '@/lib/logger-client';
 
 const button =
-  'px-3 py-2 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60';
+  'px-3 py-2 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary';
 const primary =
-  'px-3 py-2 rounded border border-accent bg-accent text-on-accent hover:opacity-90 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60';
+  'px-3 py-2 rounded border border-accent bg-accent text-on-accent hover:opacity-90 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-primary';
 
 /**
  * One cause's buttons (#2198): Retry all queues one run over its items (admin-api runs each item's

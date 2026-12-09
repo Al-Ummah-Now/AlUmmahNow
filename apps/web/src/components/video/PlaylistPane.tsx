@@ -38,7 +38,7 @@ export interface PlaylistPaneProps {
 }
 
 const iconButton =
-  'inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--fanous-color-text-primary)] hover:bg-[var(--fanous-color-surface-raised)] disabled:opacity-40 disabled:hover:bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] aria-pressed:text-[var(--fanous-color-accent)] aria-pressed:bg-[var(--fanous-color-surface-raised)]';
+  'inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--fanous-color-text-primary)] hover:bg-[var(--fanous-color-surface-raised)] aun-disabled-icon disabled:hover:bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] aria-pressed:text-[var(--fanous-color-accent)] aria-pressed:bg-[var(--fanous-color-surface-raised)]';
 
 export function PlaylistPane(props: PlaylistPaneProps) {
   const { queue, listId, loop, shuffle, collapsed } = props;

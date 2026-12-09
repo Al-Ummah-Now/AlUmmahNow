@@ -18,7 +18,7 @@ import { RULE_RANGE, ruleInputOf, ruleValueFromInput } from '../costs/model';
 const labelClass = 'block text-sm font-medium text-fg';
 const helpClass = 'mt-1 block text-xs text-fg-muted';
 const buttonClass =
-  'cost-primary inline-flex min-h-11 items-center justify-center rounded px-5 py-2.5 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60';
+  'cost-primary inline-flex min-h-11 items-center justify-center rounded px-5 py-2.5 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 disabled:cursor-not-allowed';
 const checkClass = 'size-5 shrink-0 accent-[var(--accent)]';
 
 /** Size first (70% then 90%), then the forecast, busy and the account total. */

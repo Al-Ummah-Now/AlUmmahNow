@@ -19,8 +19,8 @@ export function SectionHeader({ title, viewAllHref, viewAllLabel }: SectionHeade
   const { t } = useLanguage();
 
   return (
-    <div className="flex items-center justify-between mb-4">
-      <h2 className="text-xl font-semibold text-foreground" dir="auto">{title}</h2>
+    <div className="flex items-center justify-between gap-3 mb-4">
+      <h2 className="min-w-0 text-xl font-semibold text-foreground" dir="auto">{title}</h2>
 
       {viewAllHref && (
         <Link

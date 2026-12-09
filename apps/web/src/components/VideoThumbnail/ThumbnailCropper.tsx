@@ -157,7 +157,7 @@ export function ThumbnailCropper({ src, image, video, open, onCancel, onConfirm,
           <button type="button" onClick={onCancel} className="rounded-md border border-border px-4 py-2 text-sm" data-testid="thumbnail-crop-cancel">
             {t.video.cropCancel}
           </button>
-          <button type="button" onClick={confirm} disabled={busy} aria-busy={busy} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50" data-testid="thumbnail-crop-confirm">
+          <button type="button" onClick={confirm} disabled={busy} aria-busy={busy} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground aun-disabled-primary" data-testid="thumbnail-crop-confirm">
             {t.video.cropUse}
           </button>
         </DialogFooter>

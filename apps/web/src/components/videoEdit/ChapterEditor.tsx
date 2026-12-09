@@ -389,7 +389,7 @@ export default function ChapterEditor({
                     data-testid="chapter-move-up"
                     onClick={() => moveChapter(index, 'up')}
                     disabled={index === 0}
-                    className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                    className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded aun-disabled-primary disabled:cursor-not-allowed transition-colors"
                     aria-label={t.video.moveChapterUp}
                   >
                     <MoveUp size={16} className="dark:text-white" />
@@ -399,7 +399,7 @@ export default function ChapterEditor({
                     data-testid="chapter-move-down"
                     onClick={() => moveChapter(index, 'down')}
                     disabled={index === chapters.length - 1}
-                    className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                    className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded aun-disabled-primary disabled:cursor-not-allowed transition-colors"
                     aria-label={t.video.moveChapterDown}
                   >
                     <MoveDown size={16} className="dark:text-white" />
@@ -409,7 +409,7 @@ export default function ChapterEditor({
                     data-testid="chapter-remove"
                     onClick={() => removeChapter(chapter.id)}
                     disabled={chapters.length === 1}
-                    className="p-2 hover:bg-red-100 dark:hover:bg-red-900/20 rounded disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                    className="p-2 hover:bg-red-100 dark:hover:bg-red-900/20 rounded aun-disabled-destructive disabled:cursor-not-allowed transition-colors"
                     aria-label={t.video.deleteChapter}
                   >
                     <X size={16} className="text-red-600 dark:text-red-400" />
@@ -434,7 +434,7 @@ export default function ChapterEditor({
             data-testid="chapter-save"
             onClick={handleSave}
             disabled={isSaving || !hasChanges}
-            className="flex items-center gap-2 flex-1 px-6 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-medium"
+            className="flex items-center gap-2 flex-1 px-6 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors aun-disabled-primary disabled:cursor-not-allowed font-medium"
           >
             <Save size={18} />
             {isSaving ? t.video.saving : t.video.saveChanges}

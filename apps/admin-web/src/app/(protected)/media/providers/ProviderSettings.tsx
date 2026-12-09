@@ -300,7 +300,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
               );
             })}
           </ul>
-          <button type="button" onClick={checkNow} disabled={!!busy} aria-busy={busy === 'check'} className={`${secondaryButtonClass} mt-3 !py-2 !px-4 text-sm disabled:opacity-60`} data-testid="providers-check">
+          <button type="button" onClick={checkNow} disabled={!!busy} aria-busy={busy === 'check'} className={`${secondaryButtonClass} mt-3 !py-2 !px-4 text-sm`} data-testid="providers-check">
             {busy === 'check' ? t('mediaProviders.checking') : t('mediaProviders.checkNow')}
           </button>
         </fieldset>
@@ -507,11 +507,11 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
           </ErrorAlert>
         )}
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" className={`${primaryButtonClass} disabled:opacity-60 disabled:cursor-not-allowed`} disabled={!!busy || !dirty || !next || problems.length > 0 || !!editing} data-testid="providers-save">
+          <button type="submit" className={`${primaryButtonClass} disabled:cursor-not-allowed`} disabled={!!busy || !dirty || !next || problems.length > 0 || !!editing} data-testid="providers-save">
             {busy === 'save' ? t('mediaProviders.saving') : t('mediaProviders.save')}
           </button>
           {dirty && (
-            <button type="button" className={`${secondaryButtonClass} disabled:opacity-60`} disabled={!!busy} onClick={() => { setForm(formOf(saved)); setEditing(null); setRefused([]); setError(null); }} data-testid="providers-reset">
+            <button type="button" className={`${secondaryButtonClass}`} disabled={!!busy} onClick={() => { setForm(formOf(saved)); setEditing(null); setRefused([]); setError(null); }} data-testid="providers-reset">
               {t('mediaProviders.reset')}
             </button>
           )}

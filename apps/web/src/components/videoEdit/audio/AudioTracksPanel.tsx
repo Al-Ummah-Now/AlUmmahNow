@@ -218,7 +218,7 @@ export default function AudioTracksPanel({ videoId, spokenLanguage, channelId }:
           onClick={() => setDialogFor('add')}
           disabled={!canAdd || !!busy}
           aria-describedby={!canAdd ? `audio-tracks-why-${videoId}` : undefined}
-          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-brand px-4 text-sm font-medium text-on-brand hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-brand px-4 text-sm font-medium text-on-brand hover:bg-brand-hover disabled:cursor-not-allowed aun-disabled-primary sm:w-auto"
         >
           <Plus className="h-4 w-4" aria-hidden />
           {ta.add}
@@ -345,7 +345,7 @@ export default function AudioTracksPanel({ videoId, spokenLanguage, channelId }:
                       data-testid="audio-track-retry"
                       onClick={() => void retry(track)}
                       disabled={!!busy}
-                      className="inline-flex h-10 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm text-foreground hover:bg-muted disabled:opacity-50"
+                      className="inline-flex h-10 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm text-foreground hover:bg-muted aun-disabled-secondary"
                     >
                       {busy === `retry-${track.id}` ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RotateCcw className="h-4 w-4" aria-hidden />}
                       {ta.retry}
@@ -356,7 +356,7 @@ export default function AudioTracksPanel({ videoId, spokenLanguage, channelId }:
                     data-testid="audio-track-edit"
                     onClick={() => setDialogFor(track)}
                     disabled={!!busy}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm text-foreground hover:bg-muted disabled:opacity-50"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm text-foreground hover:bg-muted aun-disabled-secondary"
                   >
                     <Pencil className="h-4 w-4" aria-hidden />
                     {ta.edit}
@@ -369,7 +369,7 @@ export default function AudioTracksPanel({ videoId, spokenLanguage, channelId }:
                       disabled={!!busy}
                       aria-label={`${ta.delete}: ${track.label}`}
                       title={ta.delete}
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-[var(--fanous-color-error-text)] hover:bg-muted disabled:opacity-50"
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-[var(--fanous-color-error-text)] hover:bg-muted aun-disabled-icon"
                     >
                       {busy === `delete-${track.id}` ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Trash2 className="h-4 w-4" aria-hidden />}
                     </button>

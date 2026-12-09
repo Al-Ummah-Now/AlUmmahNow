@@ -33,7 +33,7 @@ export type TranslateFn = (request: AdminFieldTranslateRequest) => Promise<Actio
 export const translateFields: TranslateFn = (request) => import('@/lib/api/translate').then((m) => m.translateFields(request));
 
 export const smallTranslateButton =
-  'inline-flex items-center gap-1 min-h-11 px-3 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 disabled:cursor-not-allowed';
+  'inline-flex items-center gap-1 min-h-11 px-3 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary disabled:cursor-not-allowed';
 
 type Status =
   | { kind: 'idle' }

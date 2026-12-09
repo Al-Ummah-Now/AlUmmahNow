@@ -29,7 +29,7 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "tab-item disabled:pointer-events-none disabled:opacity-50",
+      "tab-item disabled:pointer-events-none aun-disabled-ghost",
       className
     )}
     {...props}

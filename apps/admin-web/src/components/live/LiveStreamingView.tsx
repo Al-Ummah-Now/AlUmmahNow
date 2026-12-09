@@ -70,11 +70,11 @@ interface Initial {
 }
 
 const smallButton =
-  'rounded border border-border bg-surface-2 px-3 py-1.5 text-sm text-fg hover:bg-surface-hover disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
+  'rounded border border-border bg-surface-2 px-3 py-1.5 text-sm text-fg hover:bg-surface-hover aun-disabled-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 const primarySmall =
-  'rounded bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
+  'rounded bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-hover aun-disabled-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 const dangerSmall =
-  'rounded border border-danger-border bg-danger-bg px-3 py-1.5 text-sm text-danger-fg hover:opacity-90 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
+  'rounded border border-danger-border bg-danger-bg px-3 py-1.5 text-sm text-danger-fg hover:opacity-90 aun-disabled-destructive focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 const sectionTitle = 'text-lg font-semibold text-fg';
 
 type Put = { previous: LiveRoutingSettings; current: LiveRoutingSettings };
@@ -301,7 +301,7 @@ function Switch({ label, help, checked, disabled, onChange, testId }: { label: s
         aria-describedby={help ? `${id}-help` : undefined}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 ${checked ? 'bg-accent' : 'bg-surface-2'}`}
+        className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-primary ${checked ? 'bg-accent' : 'bg-surface-2'}`}
         data-testid={testId}
         data-checked={checked ? 'true' : 'false'}
       >

@@ -171,7 +171,7 @@ function ConnectionCard({ view, releaseInUse = false, jobs = [] }: { view: CostC
           <button
             type="submit"
             form={`${ids}-form`}
-            className="cost-primary inline-flex min-h-10 items-center justify-center rounded px-4 py-2 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+            className="cost-primary inline-flex min-h-10 items-center justify-center rounded px-4 py-2 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 disabled:cursor-not-allowed"
             disabled={busy !== null || value.trim() === ''}
             data-testid={`costs-connection-${p}-save`}
           >

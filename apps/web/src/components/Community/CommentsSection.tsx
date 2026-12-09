@@ -136,7 +136,7 @@ export default function CommentsSection({
       )}
     >
       {/* Header */}
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
           {/* The shared count grammar: «تعليق واحد», «تعليقان», «٣ تعليقات», «١١ تعليقًا» (#1622) */}
           {totalComments > 0 ? formatCountNoun(lang, totalComments, 'comment') : t.comments.title}
@@ -289,7 +289,7 @@ export default function CommentsSection({
                   'px-6 py-2.5 rounded-full text-sm font-medium transition-colors',
                   'border-2 border-blue-600 text-blue-600',
                   'hover:bg-blue-50 dark:hover:bg-blue-900/20',
-                  'disabled:opacity-50 disabled:cursor-not-allowed',
+                  'aun-disabled-primary disabled:cursor-not-allowed',
                   'flex items-center gap-2'
                 )}
               >

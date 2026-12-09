@@ -33,7 +33,7 @@ export function LoadMore({ hasMore, loading, failed, onLoadMore }: LoadMoreProps
         onClick={onLoadMore}
         disabled={loading}
         aria-busy={loading}
-        className="rounded-full border border-border px-5 py-2 text-sm font-semibold text-[var(--fanous-color-text-primary)] hover:bg-[color-mix(in_srgb,var(--fanous-color-primary)_12%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-primary)] disabled:opacity-60"
+        className="rounded-full border border-border px-5 py-2 text-sm font-semibold text-[var(--fanous-color-text-primary)] hover:bg-[color-mix(in_srgb,var(--fanous-color-primary)_12%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-primary)] aun-disabled-secondary"
       >
         {loading ? t.common.loading : failed ? t.common.retry : t.common.loadMore || t.common.viewAll}
       </button>

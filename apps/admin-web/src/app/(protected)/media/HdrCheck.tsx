@@ -16,7 +16,7 @@ import { deliveryFormats } from './format';
 import { HDR_KIND_LABEL, HDR_NOW_LABEL, HDR_REENCODE_MAX, hdrSelectable, notQueued } from './hdr-check-view';
 
 const REFRESH_MS = 10_000;
-const checkClass = 'size-5 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60';
+const checkClass = 'size-5 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-field';
 
 /**
  * Videos published in HDR colors before every rendition became standard color: a read-only check, and

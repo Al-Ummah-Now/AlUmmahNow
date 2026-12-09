@@ -57,8 +57,8 @@ export function VideoSection({
       dir={isRTL ? 'rtl' : 'ltr'}
     >
       {/* Section Header */}
-      <div className="flex items-center justify-between mb-4 px-4 md:px-0">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 px-4 md:px-0">
+        <div className="flex min-w-0 items-center gap-3">
           <button
             onClick={() => setExpanded(!expanded)}
             className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded transition-colors"

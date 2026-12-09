@@ -836,7 +836,7 @@ export default function VideoEdit({
             data-testid="video-edit-save"
             onClick={handleSave}
             disabled={isSaving || !hasUnsavedChanges}
-            className="flex-1 px-6 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-medium"
+            className="flex-1 px-6 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors aun-disabled-primary disabled:cursor-not-allowed font-medium"
           >
             {isSaving ? t.video.saving : t.video.saveChanges}
           </button>

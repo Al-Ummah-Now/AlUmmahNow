@@ -11,7 +11,7 @@ import { Select } from '@/components/select/Select';
 
 export const checkClass = 'mt-1 h-4 w-4 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 const iconButtonClass =
-  'inline-flex h-9 w-9 items-center justify-center rounded border border-border bg-surface-2 text-fg hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
+  'inline-flex h-9 w-9 items-center justify-center rounded border border-border bg-surface-2 text-fg hover:bg-surface-hover aun-disabled-icon disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 
 /**
  * The playback list: every provider, the ones that serve playback first in their order, with

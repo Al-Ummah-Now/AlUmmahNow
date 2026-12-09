@@ -8,7 +8,7 @@ import { ErrorAlert, primaryButtonClass, secondaryButtonClass } from '@/componen
 import { logger } from '@/lib/logger-client';
 
 const smallButton =
-  'px-3 py-1.5 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60';
+  'px-3 py-1.5 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary';
 
 /** Start a dry run or a real backfill (queued; api-videos runs it). */
 export function RunBackfill() {

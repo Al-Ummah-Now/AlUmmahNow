@@ -31,7 +31,7 @@ const LogoutWrapper: React.FC<LogoutWrapperProps> = ({ locale = 'ar' }) => {
             <button
                 type="submit"
                 disabled={pending}
-                className="bg-blue-500 text-white px-4 py-2 rounded disabled:opacity-60"
+                className="bg-blue-500 text-white px-4 py-2 rounded aun-disabled-primary"
             >
                 <span>تأكيد</span>
             </button>

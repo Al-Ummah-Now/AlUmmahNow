@@ -87,7 +87,7 @@ const ProfilePageClient = ({ initialProfile, initialChannels }: ProfilePageClien
 
             {/* Playlists Section */}
             <section id="playlists" className="section mb-8">
-              <div className="flex items-center justify-between mb-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
                 <div>
                   <h2 className="text-2xl font-semibold text-gray-800 dark:text-white">
                     {t.profile.myPlaylists || 'My Playlists'}

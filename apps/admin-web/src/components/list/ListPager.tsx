@@ -7,7 +7,7 @@
 import { useLanguage } from '@/i18n/I18nProvider';
 
 const pagerClass =
-  'px-4 py-2 bg-surface border border-border text-fg rounded hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60 disabled:cursor-not-allowed';
+  'px-4 py-2 bg-surface border border-border text-fg rounded hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary disabled:cursor-not-allowed';
 
 export function ListPager({ page, pageSize, total, onPage, busy = false }: { page: number; pageSize: number; total: number; onPage: (page: number) => void; busy?: boolean }) {
   const { t } = useLanguage();

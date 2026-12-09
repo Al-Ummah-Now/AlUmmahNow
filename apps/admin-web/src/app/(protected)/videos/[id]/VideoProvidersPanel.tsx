@@ -128,7 +128,7 @@ export function VideoProvidersPanel({ videoId, media, canManage }: { videoId: st
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            className={`${secondaryButtonClass} !py-2 !px-3 text-sm disabled:opacity-60`}
+            className={`${secondaryButtonClass} !py-2 !px-3 text-sm`}
             disabled={busy}
             onClick={() => {
               setDraft(view.override ? draftOf(view.override) : { ...draftOf(null), order: [...playing] });
@@ -140,7 +140,7 @@ export function VideoProvidersPanel({ videoId, media, canManage }: { videoId: st
             {view.override ? t('mediaProviders.video.editPin') : t('mediaProviders.video.pin')}
           </button>
           {view.override && (
-            <button type="button" className={`${secondaryButtonClass} !py-2 !px-3 text-sm disabled:opacity-60`} disabled={busy} onClick={clear} data-testid="video-providers-clear">
+            <button type="button" className={`${secondaryButtonClass} !py-2 !px-3 text-sm`} disabled={busy} onClick={clear} data-testid="video-providers-clear">
               {t('mediaProviders.video.clearPin')}
             </button>
           )}
@@ -161,7 +161,7 @@ export function VideoProvidersPanel({ videoId, media, canManage }: { videoId: st
           <div className="mt-4 flex flex-wrap gap-2">
             <button
               type="button"
-              className={`${primaryButtonClass} !py-2 !px-4 text-sm disabled:opacity-60`}
+              className={`${primaryButtonClass} !py-2 !px-4 text-sm`}
               disabled={busy}
               aria-busy={busy}
               onClick={() => send(overrideOf(draft, { ingest: false }), overrideOf(draft, { ingest: false }) ? 'mediaProviders.video.saved' : 'mediaProviders.video.cleared')}

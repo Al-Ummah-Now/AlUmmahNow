@@ -34,7 +34,7 @@
 /* Copy */
 .plc .plc-link .plc-body.plc-body{padding-block:12px 14px;padding-inline:14px;display:flex;flex-direction:column;gap:4px;min-width:0}
 .plc-title{margin:0;font-size:17px;font-weight:600;line-height:1.35;color:var(--fanous-color-text-primary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-html[lang=ar] .plc-title{line-height:1.6}
+html[lang=ar] .plc-title,.plc-title:dir(rtl){line-height:1.65}
 .plc-meta{margin:0;font-size:13px;line-height:1.5;color:var(--fanous-color-text-secondary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .plc-meta strong{font-weight:600;color:var(--fanous-color-text-primary)}
 @media(hover:hover){.plc:hover .plc-title{color:var(--fanous-color-link)}}

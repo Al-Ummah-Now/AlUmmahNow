@@ -159,7 +159,7 @@ export function ThumbnailCropDialog({ src, image, video, filename, onCancel, onC
           <button type="button" className={smallButtonClass} onClick={() => ref.current?.close()} data-testid="video-thumbnail-crop-cancel">
             {t('content.cancel')}
           </button>
-          <button type="button" className={`${primaryButtonClass} disabled:opacity-60`} disabled={busy} onClick={confirm} data-testid="video-thumbnail-crop-confirm">
+          <button type="button" className={`${primaryButtonClass}`} disabled={busy} onClick={confirm} data-testid="video-thumbnail-crop-confirm">
             {t('videos.cropUse')}
           </button>
         </div>

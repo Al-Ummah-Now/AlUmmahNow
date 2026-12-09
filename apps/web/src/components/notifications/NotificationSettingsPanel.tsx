@@ -158,7 +158,7 @@ export function NotificationSettingsPanel() {
   // Until the user picks one, show the language they are using here
   const shownLocale: NotificationEmailLocale = state?.email.locale ?? (lang === 'ar' ? 'ar' : 'en');
   const selectClass =
-    'mt-1 min-h-11 rounded-md border border-[var(--fanous-color-outline)] bg-[var(--fanous-color-surface)] px-2 text-sm text-[var(--fanous-color-text-primary)] disabled:opacity-60';
+    'mt-1 min-h-11 rounded-md border border-[var(--fanous-color-outline)] bg-[var(--fanous-color-surface)] px-2 text-sm text-[var(--fanous-color-text-primary)] aun-disabled-secondary';
 
   return (
     <section

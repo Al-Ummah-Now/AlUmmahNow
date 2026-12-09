@@ -49,7 +49,7 @@ const chevron = (to: 'start' | 'end') => (
 );
 
 const iconButton = 'grid size-10 place-items-center rounded-lg text-fg-muted hover:bg-surface-hover hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
-const textButton = 'rounded-lg px-3 py-2 text-sm font-medium text-link hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 disabled:cursor-not-allowed';
+const textButton = 'rounded-lg px-3 py-2 text-sm font-medium text-link hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary disabled:cursor-not-allowed';
 
 export function CalendarPanel({ id, locale, t, value, time, min, max, required, today = todayIso(), onPickDay, onTime, onClear, onClose }: CalendarPanelProps) {
   const rtl = locale === 'ar';

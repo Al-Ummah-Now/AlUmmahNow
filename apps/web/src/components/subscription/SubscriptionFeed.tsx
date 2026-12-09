@@ -97,8 +97,8 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
 
   return (
     <div className={`max-w-7xl mx-auto p-6 ${className}`} dir={isRTL ? 'rtl' : 'ltr'}>
-      <div className="flex justify-between items-center mb-6">
-        <div>
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
+        <div className="min-w-0">
           <h1 className="text-3xl font-bold">{t.subscriptions.subscriptionFeed}</h1>
           <Link href={`/${lang}/subscriptions/manage`} data-testid="subscriptions-manage-link" className="text-sm font-medium text-blue-700 hover:underline dark:text-blue-300">{t.subscriptions.manage}</Link>
           <p className="text-gray-600 dark:text-gray-400 mt-1">
@@ -106,7 +106,7 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           {lastRefresh && (
             <span className="text-sm text-gray-500 dark:text-gray-400" data-testid="feed-last-updated">
               {t.subscriptions.lastUpdated} {formatTime(lang === 'ar' ? 'ar' : 'en-US', lastRefresh, { timeStyle: 'medium' })}

@@ -19,7 +19,7 @@ import { pluralText } from '@/lib/notifications/toast-queue';
 import { avatarInitial } from '@/lib/avatar-initial';
 
 const CARD = 'c p-4 sm:p-6';
-const BUTTON = 'inline-flex min-h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60';
+const BUTTON = 'inline-flex min-h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed aun-disabled-ghost';
 
 export default function ChannelInvites() {
   const { t, lang } = useLanguage();

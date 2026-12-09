@@ -345,7 +345,7 @@ export default function ChapterUpload({
             data-testid="chapter-file-import"
             onClick={handleImport}
             disabled={parsedChapters.length === 0 || parseErrors.length > 0}
-            className="flex-1 px-6 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-medium"
+            className="flex-1 px-6 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors aun-disabled-primary disabled:cursor-not-allowed font-medium"
           >
             {t.video.parseChapters}
           </button>

@@ -79,7 +79,7 @@ function Toggle({ id, label, checked, disabled, onChange }: { id: string; label:
         disabled={disabled}
         onClick={() => onChange(!checked)}
         data-testid={id}
-        className={cn('relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-border transition-colors disabled:opacity-50', checked ? 'bg-primary' : 'bg-muted')}
+        className={cn('relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-border transition-colors aun-disabled-primary', checked ? 'bg-primary' : 'bg-muted')}
       >
         <span aria-hidden="true" className={cn('inline-block h-5 w-5 rounded-full bg-background shadow-sm transition-transform', checked ? 'translate-x-5 rtl:-translate-x-5' : 'translate-x-0')} />
       </button>

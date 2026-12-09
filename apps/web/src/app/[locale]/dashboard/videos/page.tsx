@@ -544,7 +544,7 @@ export default function VideoDashboardPage() {
                   disabled={selectionChannels.length !== 1}
                   aria-describedby={selectionChannels.length > 1 ? 'dashboard-playlist-hint' : undefined}
                   data-testid="dashboard-add-to-playlist"
-                  className="b b-secondary b-sm disabled:opacity-50"
+                  className="b b-secondary b-sm"
                 >
                   <ListPlus size={16} aria-hidden="true" />
                   {t.playlistTools.addToPlaylist}

@@ -9,7 +9,7 @@ import { primaryButtonClass, secondaryButtonClass } from './ui';
 import { useRefreshWhile } from './content/jobs';
 
 const smallButton =
-  'px-2 py-1 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60';
+  'px-2 py-1 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary';
 
 /** Queues a failed admin job again (admin-api checks the permissions of the action it re-runs). */
 export function JobRetry({ id }: { id: string }) {

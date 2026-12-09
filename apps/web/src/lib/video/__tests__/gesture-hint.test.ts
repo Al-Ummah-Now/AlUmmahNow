@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { showGestureHintOnce, GESTURE_HINT_KEY, GESTURE_HINT_MS } from '../gesture-hint';
 
 const hintIn = (el: HTMLElement) => el.querySelector('.vjs-gesture-hint');
@@ -33,5 +35,14 @@ describe('showGestureHintOnce', () => {
     expect(close.getAttribute('aria-label')).toBe('Dismiss');
     close.click();
     expect(hintIn(el)).toBeNull();
+  });
+
+  it('uses the player theme tokens instead of hard-coded colours (#1663)', () => {
+    const css = readFileSync(join(process.cwd(), 'src/styles/video-player.css'), 'utf8');
+    const block = css.match(/\.vjs-gesture-hint\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(block).toContain('background: var(--fanous-player-menu)');
+    expect(block).toContain('color: var(--fanous-player-icon)');
+    expect(block).toContain('box-shadow: var(--fanous-player-menu-edge)');
+    expect(block).not.toMatch(/rgba\(|#[0-9a-f]{3,8}/i);
   });
 });

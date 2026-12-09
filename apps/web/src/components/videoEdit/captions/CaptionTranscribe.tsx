@@ -236,7 +236,7 @@ export default function CaptionTranscribe({ videoId, spokenLanguage, jobs, minut
                     data-testid="caption-job-cancel"
                     onClick={() => void cancel(job)}
                     disabled={!!busy || job.status === 'postprocessing'}
-                    className="inline-flex h-9 items-center gap-1 rounded-md border border-border bg-background px-3 text-sm text-foreground hover:bg-muted disabled:opacity-50"
+                    className="inline-flex h-9 items-center gap-1 rounded-md border border-border bg-background px-3 text-sm text-foreground hover:bg-muted aun-disabled-secondary"
                   >
                     {busy === `cancel-${job.id}` ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <X className="h-4 w-4" aria-hidden />}
                     {t.cancel}
@@ -273,7 +273,7 @@ export default function CaptionTranscribe({ videoId, spokenLanguage, jobs, minut
               data-testid="caption-transcribe-action"
               onClick={() => void start(language)}
               disabled={!!busy || minutesNeeded === null}
-              className="inline-flex h-10 items-center gap-1.5 rounded-md bg-brand px-4 text-sm font-medium text-on-brand hover:bg-brand-hover disabled:opacity-50"
+              className="inline-flex h-10 items-center gap-1.5 rounded-md bg-brand px-4 text-sm font-medium text-on-brand hover:bg-brand-hover aun-disabled-primary"
             >
               {busy?.startsWith('start-') && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
               {retry ? t.tryAgain : t.action}

@@ -212,7 +212,7 @@ export function ChannelAboutInlineFields({ value, onChange, editable, dirty }: C
                         type="button"
                         onClick={() => closeRow(index)}
                         disabled={incomplete}
-                        className="b b-primary inline-flex items-center gap-1.5 min-h-10 px-3 text-sm disabled:opacity-50"
+                        className="b b-primary inline-flex items-center gap-1.5 min-h-10 px-3 text-sm"
                       >
                         <Check className="w-4 h-4" aria-hidden="true" />
                         <span>{t.inlineEdit.done}</span>

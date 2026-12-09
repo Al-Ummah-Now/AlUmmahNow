@@ -29,7 +29,7 @@ export function activityLine(entry: ChannelAuditEntry, t: AppTranslations): stri
   return fill(tr.activity[key as keyof typeof tr.activity] ?? tr.activity.channel_edited, params);
 }
 
-const BUTTON = 'inline-flex min-h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60';
+const BUTTON = 'inline-flex min-h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed aun-disabled-ghost';
 
 /** The Team page's Activity tab: newest first, "Show more" pages with the cursor. */
 export default function TeamActivity({ channelId }: { channelId: string }) {

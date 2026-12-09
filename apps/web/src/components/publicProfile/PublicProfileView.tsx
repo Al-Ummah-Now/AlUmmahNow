@@ -101,7 +101,7 @@ function ShowMore({ onClick, busy, label, testId }: { onClick: () => void; busy:
         disabled={busy}
         aria-busy={busy}
         data-testid={testId}
-        className="pp-more rounded-full border border-[var(--fanous-color-outline)] px-5 py-2 text-sm font-medium text-[var(--fanous-color-text-primary)] hover:bg-[var(--fanous-color-surface-raised)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] disabled:opacity-60"
+        className="pp-more rounded-full border border-[var(--fanous-color-outline)] px-5 py-2 text-sm font-medium text-[var(--fanous-color-text-primary)] hover:bg-[var(--fanous-color-surface-raised)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] aun-disabled-secondary"
       >
         {label}
       </button>

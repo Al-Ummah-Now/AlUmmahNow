@@ -169,7 +169,7 @@ export function ChannelActions({ channel, permissions, labelHistory = [], moveOf
               testId="channel-edit-description"
               inputTestIds={{ en: 'channel-edit-description', ar: 'channel-edit-description-ar' }}
             />
-            <button type="submit" className={`${primaryButtonClass} disabled:opacity-60`} disabled={!!busy || !hasChanges} data-testid="channel-edit-save">
+            <button type="submit" className={`${primaryButtonClass}`} disabled={!!busy || !hasChanges} data-testid="channel-edit-save">
               {busy === 'edit' ? t('content.working') : t('content.save')}
             </button>
           </form>

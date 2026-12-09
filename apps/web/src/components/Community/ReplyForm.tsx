@@ -209,7 +209,7 @@ export default function ReplyForm({
               'px-3 py-1.5 rounded-full text-sm font-medium transition-colors',
               'text-gray-700 dark:text-gray-300',
               'hover:bg-gray-200 dark:hover:bg-gray-700',
-              'disabled:opacity-50 disabled:cursor-not-allowed'
+              'aun-disabled-primary disabled:cursor-not-allowed'
             )}
           >
             {isRTL ? 'إلغاء' : 'Cancel'}
@@ -222,7 +222,7 @@ export default function ReplyForm({
               'px-3 py-1.5 rounded-full text-sm font-medium transition-colors',
               'bg-blue-600 text-white',
               'hover:bg-blue-700',
-              'disabled:opacity-50 disabled:cursor-not-allowed'
+              'aun-disabled-primary disabled:cursor-not-allowed'
             )}
           >
             {loading ? (isRTL ? 'جارٍ النشر...' : 'Posting...') : isRTL ? 'رد' : 'Reply'}

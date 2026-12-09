@@ -153,7 +153,7 @@ export function LocalizedDatePicker({
         data-invalid={invalid || undefined}
         aria-describedby={describedBy}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-10 w-full items-center gap-2 rounded-md border border-input bg-transparent px-3 text-start text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 data-[invalid=true]:border-[var(--fanous-color-error-text)]"
+        className="flex h-10 w-full items-center gap-2 rounded-md border border-input bg-transparent px-3 text-start text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aun-disabled-field data-[invalid=true]:border-[var(--fanous-color-error-text)]"
         data-testid={`${testId}-button`}
       >
         <Calendar className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -170,12 +170,12 @@ export function LocalizedDatePicker({
         >
           <div className="mb-2 flex items-center justify-between gap-2">
             <button type="button" onClick={() => move(addMonths(focus, -1))} disabled={!canPrev} aria-label={prevMonthLabel}
-              className="grid h-9 w-9 place-items-center rounded-full hover:bg-[var(--fanous-color-surface)] disabled:opacity-40" data-testid={`${testId}-prev`}>
+              className="grid h-9 w-9 place-items-center rounded-full hover:bg-[var(--fanous-color-surface)] aun-disabled-icon" data-testid={`${testId}-prev`}>
               {locale === 'ar' ? <ChevronRight className="h-4 w-4" aria-hidden="true" /> : <ChevronLeft className="h-4 w-4" aria-hidden="true" />}
             </button>
             <h3 aria-live="polite" className="text-sm font-semibold" id={`${id}-month`}>{monthTitle}</h3>
             <button type="button" onClick={() => move(addMonths(focus, 1))} disabled={!canNext} aria-label={nextMonthLabel}
-              className="grid h-9 w-9 place-items-center rounded-full hover:bg-[var(--fanous-color-surface)] disabled:opacity-40" data-testid={`${testId}-next`}>
+              className="grid h-9 w-9 place-items-center rounded-full hover:bg-[var(--fanous-color-surface)] aun-disabled-icon" data-testid={`${testId}-next`}>
               {locale === 'ar' ? <ChevronLeft className="h-4 w-4" aria-hidden="true" /> : <ChevronRight className="h-4 w-4" aria-hidden="true" />}
             </button>
           </div>
@@ -215,7 +215,7 @@ export function LocalizedDatePicker({
                             isSelected
                               ? 'bg-[var(--fanous-color-primary)] font-semibold text-[var(--fanous-color-on-primary)]'
                               : 'hover:bg-[var(--fanous-color-surface)]'
-                          } ${inMonth ? '' : 'text-muted-foreground'} disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--fanous-color-link)]`}
+                          } ${inMonth ? '' : 'text-muted-foreground'} disabled:cursor-not-allowed aun-disabled-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--fanous-color-link)]`}
                         >
                           {dayNumber.format(d.getUTCDate())}
                         </button>

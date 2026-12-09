@@ -16,7 +16,7 @@ export function CheckCollector() {
     <div className="flex flex-col items-start gap-2">
       <button
         type="button"
-        className="cost-primary inline-flex min-h-11 items-center rounded px-5 py-2.5 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 disabled:opacity-60"
+        className="cost-primary inline-flex min-h-11 items-center rounded px-5 py-2.5 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2"
         disabled={busy !== null}
         aria-busy={busy !== null}
         onClick={() => run('check', () => checkCostCollector(), () => t('costs.token.checkQueued'))}

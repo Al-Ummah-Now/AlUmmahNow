@@ -927,7 +927,7 @@ const UploadPage: React.FC = () => {
                     px-4 py-3
                     rounded-md
                     hover:bg-blue-700
-                    disabled:opacity-50 disabled:cursor-not-allowed
+                    aun-disabled-primary disabled:cursor-not-allowed
                     focus:outline-none focus:ring-2 focus:ring-blue-500
                     font-medium
                     text-sm md:text-base
@@ -960,7 +960,7 @@ const UploadPage: React.FC = () => {
                     data-testid="batch-clear-finished"
                     onClick={clearFinished}
                     disabled={isInitiating}
-                    className="flex-1 bg-background text-foreground border border-border px-4 py-3 rounded-md hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-ring font-medium text-sm md:text-base"
+                    className="flex-1 bg-background text-foreground border border-border px-4 py-3 rounded-md hover:bg-muted aun-disabled-secondary disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-ring font-medium text-sm md:text-base"
                   >
                     {t.batch.clearFinished}
                   </button>

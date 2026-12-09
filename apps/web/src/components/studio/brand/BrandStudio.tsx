@@ -40,7 +40,7 @@ function Choose<T extends string>({ value, options, onChange, dir }: {
       <select
         value={value}
         onChange={(event) => onChange(event.target.value as T)}
-        className="min-h-10 w-full appearance-none truncate rounded-md border border-input bg-background ps-3 pe-8 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+        className="min-h-10 w-full appearance-none truncate rounded-md border border-input bg-background ps-3 pe-8 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aun-disabled-field"
       >
         {options.map((option) => <option dir={dir} key={option.value} value={option.value}>{option.label}</option>)}
       </select>

@@ -332,7 +332,7 @@ export default function SaveToPlaylist({ videoId, channelId: channelIdProp, clas
                   <button
                     type="submit"
                     disabled={creating}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg bg-blue-600 hover:bg-blue-700 text-white aun-disabled-primary"
                   >
                     <Plus size={14} />
                     {creating ? t.common.saving : t.playlist.createAndAdd}

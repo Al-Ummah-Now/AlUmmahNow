@@ -17,7 +17,7 @@ export function languageName(code: string, locale: string): string {
 }
 
 const iconButton =
-  'inline-flex h-9 w-9 items-center justify-center rounded border border-border text-fg hover:bg-surface-2 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus';
+  'inline-flex h-9 w-9 items-center justify-center rounded border border-border text-fg hover:bg-surface-2 aun-disabled-icon focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 
 /**
  * The languages captions may be translated into, in Studio's order: each automatic (translated

@@ -354,8 +354,12 @@ body:lang(ar) {
   }
 }
 
+/*
+ * Fill with the contrast-checked drawer.activeBg token so Zujaj dark and every built-in
+ * or custom theme stay >= 4.5:1 while keeping --m-sel-edge / --m-sel-bar (issue 886)
+ */
 .shell-item-active {
-  background: var(--m-sel, var(--fanous-c-drawer-active-bg));
+  background: var(--fanous-c-drawer-active-bg);
   box-shadow: var(--m-sel-edge, none);
 }
 
@@ -568,6 +572,14 @@ html.fanous-street #main-content :is(h1, h1 ~ p, h1 ~ span, :is(a, p, span, nav)
 
 .cost-primary:hover:not(:disabled) {
   background: var(--m-primary-hover, var(--accent-hover));
+}
+
+.cost-primary:disabled {
+  background: var(--fanous-c-button-primary-disabled-bg);
+  color: var(--fanous-c-button-primary-disabled-text);
+  border: 1px solid var(--fanous-c-divider-line);
+  box-shadow: none;
+  cursor: not-allowed;
 }
 
 /* A tab focused after a pointer pick from More (PriorityTabs focusQuietly): no keyboard ring, its

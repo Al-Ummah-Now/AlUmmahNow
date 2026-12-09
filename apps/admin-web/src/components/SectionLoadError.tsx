@@ -4,7 +4,7 @@ import { useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { ErrorAlert } from '@/components/ui';
 
-const retryButtonClass = 'rounded border border-current px-3 py-1 font-medium focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60';
+const retryButtonClass = 'rounded border border-current px-3 py-1 font-medium focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary';
 
 function RetryButton({ label, action }: { label: string; action: () => Promise<void> | void }) {
   const [pending, startTransition] = useTransition();

@@ -197,7 +197,7 @@ export default function PlaylistManager({ channelId }: PlaylistManagerProps) {
                     type="button"
                     onClick={() => void handleDelete(playlist)}
                     disabled={deletingId === playlist.id}
-                    className="b b-ghost b-icon text-[var(--fanous-color-error-text)] disabled:opacity-40"
+                    className="b b-ghost b-icon text-[var(--fanous-color-error-text)]"
                     aria-label={t.playlist.deletePlaylist}
                     title={t.playlist.deletePlaylist}
                     data-testid="playlist-delete"

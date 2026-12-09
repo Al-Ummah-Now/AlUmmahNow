@@ -47,7 +47,7 @@ import {
 } from '@/lib/api/discovery';
 
 const smallButton =
-  'inline-flex items-center justify-center min-h-11 min-w-11 px-3 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 disabled:cursor-not-allowed';
+  'inline-flex items-center justify-center min-h-11 min-w-11 px-3 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary disabled:cursor-not-allowed';
 const chip = 'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium';
 const PREVIEW_RAILS = ['trending:week', 'trending:day', 'trending:month', 'popular', 'new', 'featured', 'top'] as const;
 const MAIN_RAILS = ['trending:week', 'popular', 'new', 'featured', 'top'];

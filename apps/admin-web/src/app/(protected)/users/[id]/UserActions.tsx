@@ -62,7 +62,7 @@ export function UserActions({ user, permissions }: Props) {
               <label htmlFor={`${ids}-bio`} className="text-sm text-fg-muted">{t('users.bio')}</label>
               <textarea id={`${ids}-bio`} value={bio} onChange={(e) => setBio(e.target.value)} rows={3} maxLength={2000} dir="auto" className={`${fieldClass} w-full`} data-testid="user-edit-bio" />
             </div>
-            <button type="submit" className={`${primaryButtonClass} disabled:opacity-60`} disabled={!!busy || Object.keys(edit).length === 0} data-testid="user-edit-save">
+            <button type="submit" className={`${primaryButtonClass}`} disabled={!!busy || Object.keys(edit).length === 0} data-testid="user-edit-save">
               {busy === 'edit' ? t('content.working') : t('content.save')}
             </button>
           </form>

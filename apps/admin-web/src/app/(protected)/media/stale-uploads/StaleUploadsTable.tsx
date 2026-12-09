@@ -99,13 +99,13 @@ export function StaleUploadsTable({ items, locale, now }: { items: StaleUploadIt
       {confirmDialog}
       <div className="flex flex-wrap items-center gap-3" role="toolbar" aria-label={t('staleUploads.tableCaption')}>
         <span className="text-sm text-fg-muted tabular-nums" aria-live="polite">{t('staleUploads.selected', { count: chosen.length })}</span>
-        <button type="button" onClick={deleteNow} disabled={!can.delete || busy !== null} className={`${primaryButtonClass} disabled:opacity-50`} data-testid="stale-delete">
+        <button type="button" onClick={deleteNow} disabled={!can.delete || busy !== null} className={`${primaryButtonClass}`} data-testid="stale-delete">
           {t('staleUploads.deleteNow')}
         </button>
-        <button type="button" onClick={() => run('keep', keepStaleUploads, 'staleUploads.queuedKeep')} disabled={!can.keep || busy !== null} className={`${secondaryButtonClass} disabled:opacity-50`} data-testid="stale-keep">
+        <button type="button" onClick={() => run('keep', keepStaleUploads, 'staleUploads.queuedKeep')} disabled={!can.keep || busy !== null} className={`${secondaryButtonClass}`} data-testid="stale-keep">
           {t('staleUploads.keep')}
         </button>
-        <button type="button" onClick={() => run('retry', retryStaleUploads, 'staleUploads.queuedRetry')} disabled={!can.retry || busy !== null} className={`${secondaryButtonClass} disabled:opacity-50`} data-testid="stale-retry">
+        <button type="button" onClick={() => run('retry', retryStaleUploads, 'staleUploads.queuedRetry')} disabled={!can.retry || busy !== null} className={`${secondaryButtonClass}`} data-testid="stale-retry">
           {t('staleUploads.retry')}
         </button>
       </div>
