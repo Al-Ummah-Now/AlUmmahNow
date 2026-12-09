@@ -61,7 +61,11 @@ const SEEN_PER_SOURCE = 40;
 /** Newest feed entries looked at per run */
 const FEED_ENTRIES = 15;
 const HISTORY = 5;
-const QUARANTINE_KEPT = 20;
+/**
+ * Quarantine records kept per source, highest versions first. More than a feed holds (FEED_ENTRIES), and records of
+ * tags gone from a feed read in full are dropped, so a quarantine that still matters is never cut.
+ */
+const QUARANTINE_PER_SOURCE = 20;
 const FETCH_TIMEOUT_MS = 10_000;
 const KEY_LIST_MAX_BYTES = 16 * 1024;
 const SIG_MAX_BYTES = 4096;
@@ -77,7 +81,7 @@ const UNPUBLISHED_MAX_WAIT_MS = 24 * 3600_000;
  * The hourly cron does not fire on the exact millisecond: waits and thresholds are shortened by this
  * so "after an hour" is the next run, not the one after (as APP_STORE_EVERY_MS does).
  */
-const CRON_SLACK_MS = 5 * 60_000;
+export const CRON_SLACK_MS = 5 * 60_000;
 /**
  * Bump to look at every tag again: the next run clears `seen` and reads every tag in each feed again (accepted key
  * lists, entries and quarantine records stay; a release already quarantined for the same reason isn't reported
@@ -199,7 +203,7 @@ export interface ReleasesDocument {
 	 * Tags in a feed with neither a manifest nor checksums (a draft, a release still being published,
 	 * or a git tag that never got a release), per source: when they are looked at next.
 	 */
-	unpublished?: Record<string, Record<string, { since: string; next: string; checks: number }>>;
+	unpublished?: Record<string, Record<string, { since: string; next: string; checks: number; missing?: string }>>;
 	/** Since when GitHub has answered the index with a rate limit, run after run (cleared by a good read) */
 	githubLimitedSince?: string;
 }
@@ -292,6 +296,16 @@ export const entryKey = (app: string, platform: string, channel: string) => `${a
 function newestFirst(tags: readonly string[]): string[] {
 	const v = (t: string) => parseAppReleaseTag(t)?.version ?? '0.0.0';
 	return [...tags].sort((a, b) => compareAppVersions(v(b), v(a)));
+}
+
+/** At most QUARANTINE_PER_SOURCE records per source, its highest versions; the list keeps its order (newest first) */
+function capQuarantine(list: QuarantinedRelease[]): QuarantinedRelease[] {
+	const bySource = new Map<string, QuarantinedRelease[]>();
+	for (const q of list) bySource.set(q.source, [...(bySource.get(q.source) ?? []), q]);
+	const keep = new Set<QuarantinedRelease>();
+	const v = (q: QuarantinedRelease) => parseAppReleaseTag(q.tag)?.version ?? '0.0.0';
+	for (const qs of bySource.values()) for (const q of [...qs].sort((a, b) => compareAppVersions(v(b), v(a))).slice(0, QUARANTINE_PER_SOURCE)) keep.add(q);
+	return list.filter((q) => keep.has(q));
 }
 
 export function emptyReleases(): ReleasesDocument {
@@ -390,6 +404,8 @@ interface Source {
 	file(tag: string, name: string, max: number): Promise<Uint8Array | null | 'too_large'>;
 	keyFile(name: string, max: number): Promise<Uint8Array | null | 'too_large'>;
 	isPrerelease?(tag: string): Promise<boolean | undefined>;
+	/** Whether the source publishes anything at all (the bucket's `index.json`); none: always */
+	present?(): Promise<boolean>;
 }
 
 /** The tag a `releases/latest` redirect names (`Location: …/releases/tag/<tag>`), or null. */
@@ -513,12 +529,17 @@ function bucketSource(bucket: R2Bucket, repo: AppReleaseRepo): Source {
 		if (obj.size > max) return 'too_large' as const;
 		return new Uint8Array(await obj.arrayBuffer());
 	};
+	// Read once a run: `present` and `tags` both need it
+	let index: Promise<Uint8Array | null | 'too_large'> | undefined;
+	const readIndex = () => (index ??= get(`app-releases/${repo}/index.json`, 64 * 1024));
 	return {
 		id: `admin:${repo}`,
 		repo,
 		private: true,
+		// A repo with no staff builds in the bucket (Apple) has no index and no key list there: nothing to demand
+		present: async () => (await readIndex()) !== null,
 		async tags() {
-			const raw = await get(`app-releases/${repo}/index.json`, 64 * 1024);
+			const raw = await readIndex();
 			if (!raw || raw === 'too_large') return [];
 			const parsed = JSON.parse(new TextDecoder().decode(raw)) as { tags?: unknown };
 			return Array.isArray(parsed.tags) ? parsed.tags.filter((t): t is string => typeof t === 'string' && parseAppReleaseTag(t) !== null).slice(0, FEED_ENTRIES) : [];
@@ -877,7 +898,10 @@ export function behindReason(doc: Pick<ReleasesDocument, 'seen' | 'seenBeta' | '
 		const waiting = Object.entries(doc.unpublished?.[sourceId] ?? {})
 			.filter(([tag]) => v.track(tag) === t && v.newer(tag, t))
 			.sort(([a], [b]) => compareAppVersions(v.usable(b) as string, v.usable(a) as string));
-		if (waiting.length) out[t] = { reason: 'waiting', detail: `${waiting[0][0]} since ${waiting[0][1].since}` };
+		if (waiting.length) {
+			const [tag, w] = waiting[0];
+			out[t] = { reason: 'waiting', detail: `${tag} since ${w.since}${w.missing ? ` (no ${w.missing} yet)` : ''}` };
+		}
 	}
 	return out;
 }
@@ -967,13 +991,14 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			if (!source.private && !outcomes.get(source.repo)?.reason) outcomes.set(source.repo, { reason, ...(detail ? { detail } : {}) });
 		};
 		/**
-		 * Tags quarantined for a key the repo's trust didn't have are read again: after a newer key list is accepted (a
-		 * rotation: signed by the new key before the list arrived) and on Refresh now. Still bad: kept, not reported again.
+		 * Quarantined tags read again (still bad: kept, not reported again). After a newer key list is accepted (a
+		 * rotation: signed by the new key before the list arrived): those quarantined for a key, in every source of the
+		 * repo (`github:` and `admin:` share its key list, the second one sees `not_newer`). On Refresh now: every
+		 * quarantined tag of the source being read, whatever the reason.
 		 */
-		// Every source of the repo (`github:` and `admin:` share its key list: the second one sees `not_newer`)
-		const requeue = (repo: AppReleaseRepo) => {
+		const requeue = (match: (q: QuarantinedRelease) => boolean) => {
 			for (const q of doc.quarantined) {
-				if (q.repo !== repo || !KEY_REASONS.has(q.reason) || !doc.seen[q.source]?.includes(q.tag)) continue;
+				if (!match(q) || !doc.seen[q.source]?.includes(q.tag)) continue;
 				doc.seen[q.source] = doc.seen[q.source].filter((t) => t !== q.tag);
 				changed = true;
 			}
@@ -986,6 +1011,9 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				failed(source, 'rate_limited');
 				continue;
 			}
+			// A bucket with nothing of this repo: no staff builds, so no key list is demanded either. Once it has an
+			// index, a missing key list fails closed like GitHub's.
+			if (source.present && !(await source.present())) continue;
 			// A root key was configured for the repo, yet none is usable now (the variable emptied or mistyped): the key
 			// list can't be checked, so nothing of the repo is read under the keys accepted before (fail closed)
 			if (!keyless.has(repo) && !roots[repo]?.length) {
@@ -1000,7 +1028,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					doc.keys[repo] = k.accepted;
 					result.keyLists.push({ repo, serial: k.accepted.serial });
 					changed = true;
-					requeue(repo);
+					requeue((q) => q.repo === repo && KEY_REASONS.has(q.reason));
 				} else if (k.problem) {
 					problem({ source: source.id, repo, tag: 'update-keys', reason: `key_list_${k.problem}` });
 					// The repo's trust isn't known to be current (a rotation or revocation may be in the refused list):
@@ -1018,7 +1046,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				failed(source, 'key_list_unreadable');
 				continue;
 			}
-			if (opts.recheckUnpublished && doc.keys[repo]) requeue(repo);
+			if (opts.recheckUnpublished) requeue((q) => q.source === source.id);
 			// Fail closed: once a root key is configured for a repo, nothing of it is indexed (and no tag is marked
 			// seen) until a key list signed by that root key has been accepted. Unsigned indexing is only for repos
 			// with no root key at all.
@@ -1105,9 +1133,12 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					failed(source, 'manifest_unreadable');
 					continue;
 				}
+				// A manifest whose signature isn't there yet: a release still uploading its files one by one. Waits like
+				// a draft (not quarantined for good, so it is read again once the signature is up).
+				const uploading = outcome.kind === 'quarantined' && outcome.reason === 'missing_signature' ? 'app-release.json.sig' : undefined;
 				// Neither a manifest nor checksums: a draft, still being published, or a tag that never got a
 				// release. Looked at again after an hour, then less and less often (at least daily).
-				if (!published) {
+				if (!published || uploading) {
 					// A Refresh now before the tag's own time leaves its schedule as it was
 					if (wait && Date.parse(wait.next) > now().getTime()) continue;
 					const checks = (wait?.checks ?? 0) + 1;
@@ -1115,8 +1146,10 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					// older one (a git tag that never got a release) less and less often.
 					const cap = !source.private && waitingIsNew(doc, source.id, tag) ? UNPUBLISHED_FIRST_WAIT_MS : UNPUBLISHED_MAX_WAIT_MS;
 					const delay = Math.min(cap, UNPUBLISHED_FIRST_WAIT_MS * 2 ** (checks - 1)) - CRON_SLACK_MS;
-					waiting[tag] = { since: wait?.since ?? now().toISOString(), next: new Date(now().getTime() + delay).toISOString(), checks };
+					waiting[tag] = { since: wait?.since ?? now().toISOString(), next: new Date(now().getTime() + delay).toISOString(), checks, ...(uploading ? { missing: uploading } : {}) };
 					changed = true;
+					// An earlier build quarantined it for good: that record no longer holds (it waits now)
+					if (uploading) doc.quarantined = doc.quarantined.filter((q) => q.source !== source.id || q.tag !== tag);
 					continue;
 				}
 				if (wait) delete waiting[tag];
@@ -1127,7 +1160,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					const reason = outcome.reason;
 					// Already quarantined for the same reason (a rebuild reads it again): kept, not reported again
 					const known = doc.quarantined.some((q) => q.source === source.id && q.tag === tag && q.reason === reason);
-					doc.quarantined = [{ source: source.id, repo, tag, reason, at: now().toISOString(), ...(outcome.channel ? { channel: outcome.channel } : {}) }, ...doc.quarantined.filter((q) => q.source !== source.id || q.tag !== tag)].slice(0, QUARANTINE_KEPT);
+					doc.quarantined = capQuarantine([{ source: source.id, repo, tag, reason, at: now().toISOString(), ...(outcome.channel ? { channel: outcome.channel } : {}) }, ...doc.quarantined.filter((q) => q.source !== source.id || q.tag !== tag)]);
 					if (!known) problem({ source: source.id, repo, tag, reason: outcome.reason, detail: outcome.detail });
 					continue;
 				}
@@ -1142,8 +1175,11 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				if (outcome.manifest.channel === 'beta') ((doc.seenBeta ??= {})[source.id] ??= []).push(tag);
 				result.added.push({ source: source.id, repo, tag, signed: outcome.signed });
 			}
-			// Newest first, whatever order they were read in
-			doc.seen[source.id] = newestFirst(seen).slice(0, SEEN_PER_SOURCE);
+			// Newest first, whatever order they were read in. Every tag still in the feed stays (an old release edited
+			// back into it must not be read again every run); the rest by version up to the limit.
+			const inFeed = seen.filter((t) => tags.includes(t));
+			const older = newestFirst(seen.filter((t) => !tags.includes(t))).slice(0, Math.max(0, SEEN_PER_SOURCE - inFeed.length));
+			doc.seen[source.id] = newestFirst([...inFeed, ...older]);
 			if (doc.seenBeta?.[source.id]) {
 				const beta = doc.seenBeta[source.id].filter((t, i, all) => doc.seen[source.id].includes(t) && all.indexOf(t) === i);
 				if (beta.length) doc.seenBeta[source.id] = beta;
@@ -1162,6 +1198,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			}
 		}
 		if (!Object.keys(unpublished).length) delete doc.unpublished;
+		if (doc.seenBeta && !Object.keys(doc.seenBeta).length) delete doc.seenBeta;
 		if (limitedStatus !== null) {
 			// Written once when the limit starts, not on every limited run
 			if (!doc.githubLimitedSince) {

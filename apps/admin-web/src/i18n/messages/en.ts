@@ -7235,6 +7235,7 @@ const en = {
         key_list_not_accepted: 'the signing key list wasn’t accepted',
         key_list: 'a newer signing key list was refused',
         key_list_unreadable: 'the signing key list couldn’t be downloaded',
+        key_list_missing: 'the signing key list accepted before is missing',
         quarantined: 'a newer release was quarantined: its signature or files didn’t pass the checks',
         waiting: 'a newer tag still has no release files',
         deferred: 'more releases than one run reads; the rest follow within minutes',

@@ -8,7 +8,7 @@
 import { reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv } from '@al-ummah/shared-types';
 import { loadMobileAppsSettings, type AttestationEnv } from '../attestation/service';
 import { logger } from '../logger';
-import { STALE_AFTER_MS, indexReleases, indexStaleness, readReleasesHealth, type ChannelHealth, type IndexResult, type ReleasesEnv, type ReleasesHealth } from './releases';
+import { CRON_SLACK_MS, STALE_AFTER_MS, indexReleases, indexStaleness, readReleasesHealth, type ChannelHealth, type IndexResult, type ReleasesEnv, type ReleasesHealth } from './releases';
 
 export const STALE_ITEM_KEY = 'app-release-index:stale';
 
@@ -53,7 +53,7 @@ function reportStaleness(env: RunEnv, ctx: ExecutionContext | undefined, result:
 			return;
 		}
 		const health = result.health as ReleasesHealth;
-		const s = indexStaleness(health, new Date(Date.parse(health.runAt) + 5 * 60_000));
+		const s = indexStaleness(health, new Date(Date.parse(health.runAt) + CRON_SLACK_MS));
 		if (!s.stale) return;
 		const hours = Math.floor(STALE_AFTER_MS / 3600_000);
 		const list = s.repos

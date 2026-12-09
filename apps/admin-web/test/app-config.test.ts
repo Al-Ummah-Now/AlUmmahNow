@@ -271,4 +271,16 @@ describe('releases tab', () => {
     assert.equal((src.match(/t\('common\.sep'\)/g) ?? []).length >= 2, true);
     assert.equal(ar.common.sep, '، ');
   });
+
+  it('names every stale reason the index records in English and Arabic, key_list_missing included', () => {
+    const src = readFileSync(join(__dirname, '../src/components/app-config/ReleasesPanel.tsx'), 'utf8');
+    const listed = /const STALE_REASONS = \[([^\]]+)\]/.exec(src)?.[1].match(/'([a-z_]+)'/g)?.map((x) => x.slice(1, -1)) ?? [];
+    assert.ok(listed.includes('key_list_missing'));
+    const reasons = (m: typeof en) => (m.appConfig.releases.staleReasons as Record<string, string>);
+    for (const key of [...listed, 'feed', 'key_list', 'unknown']) {
+      assert.ok(reasons(en)[key], `en ${key}`);
+      assert.ok(reasons(ar)[key], `ar ${key}`);
+    }
+    assert.notEqual(reasons(en).key_list_missing, reasons(en).key_list, 'not “a newer list was refused”');
+  });
 });
