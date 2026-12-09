@@ -11,6 +11,7 @@ describe('siteVisitsReport', () => {
 		const put = d1.db.prepare('INSERT INTO analytics_daily VALUES (?, ?, ?, ?, ?, ?)');
 		put.run('site', 'videos', '2026-11-12', 'visits', '', 3);
 		put.run('site', 'videos', '2026-11-13', 'visits', '', 2);
+		put.run('site', 'videos', '2026-11-13', 'automated', '', 42);
 		put.run('site', 'videos', '2026-11-13', 'landing', 'watch', 4);
 		put.run('site', 'videos', '2026-11-12', 'landing', 'home', 1);
 		put.run('site', 'videos', '2026-11-13', 'source', 'search:google', 3);
@@ -22,6 +23,7 @@ describe('siteVisitsReport', () => {
 		assert.equal(r.from, '2026-11-07');
 		assert.equal(r.to, '2026-11-13');
 		assert.equal(r.visits, 5);
+		assert.equal(r.automated, 42);
 		assert.equal(r.daily.length, 7);
 		assert.deepEqual(r.daily.slice(-2), [{ day: '2026-11-12', visits: 3 }, { day: '2026-11-13', visits: 2 }]);
 		assert.deepEqual(r.landing, [{ kind: 'watch', visits: 4 }, { kind: 'home', visits: 1 }]);

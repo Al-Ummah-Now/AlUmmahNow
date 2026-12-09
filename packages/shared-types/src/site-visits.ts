@@ -94,7 +94,17 @@ export interface SiteVisitEvent {
   device?: string;
   country?: string;
   campaign?: string;
+  /**
+   * Excluded automated traffic (edge pace check, #2434): left out of visits and
+   * breakdowns, counted under the separate daily `automated` counter.
+   */
+  automated?: boolean;
+  /** Coalesced count for automated events only (1..100); human visits always count as 1. */
+  count?: number;
 }
+
+/** Upper bound on coalesced count carried by one automated-traffic event. */
+export const MAX_AUTOMATED_EVENT_COUNT = 100;
 
 // One letter is a real name: X (social:x)
 const SOURCE_PATTERN = /^(direct|site|platform|short_link|embed|email|push|campaign|search:[a-z]{1,20}|social:[a-z]{1,20})$/;
@@ -114,6 +124,8 @@ export function isSiteVisitEvent(value: unknown): value is SiteVisitEvent {
     optional(v.surface, SURFACE_PATTERN) &&
     optional(v.device, DEVICE_PATTERN) &&
     optional(v.country, COUNTRY_PATTERN) &&
-    optional(v.campaign, CAMPAIGN_PATTERN)
+    optional(v.campaign, CAMPAIGN_PATTERN) &&
+    (v.automated === undefined || typeof v.automated === 'boolean') &&
+    (v.count === undefined || (typeof v.count === 'number' && Number.isInteger(v.count) && v.count >= 1 && v.count <= MAX_AUTOMATED_EVENT_COUNT))
   );
 }

@@ -7,6 +7,8 @@ export interface SiteVisitsReport {
   from: string;
   to: string;
   visits: number;
+  /** Excluded automated traffic (pace-flagged at the edge, #2434), left out of `visits` */
+  automated: number;
   /** Per day, oldest first (days without visits included as 0) */
   daily: { day: string; visits: number }[];
   landing: { kind: string; visits: number }[];
@@ -26,7 +28,7 @@ export async function siteVisitsReport(db: D1Database | undefined, days: number,
   const span = Math.min(Math.max(Math.round(days) || 30, 1), 365);
   const to = isoDay(now);
   const from = isoDay(now - (span - 1) * DAY_MS);
-  const empty: SiteVisitsReport = { days: span, from, to, visits: 0, daily: [], landing: [], sources: [], referrers: [], surfaces: [], devices: [], countries: [], campaigns: [] };
+  const empty: SiteVisitsReport = { days: span, from, to, visits: 0, automated: 0, daily: [], landing: [], sources: [], referrers: [], surfaces: [], devices: [], countries: [], campaigns: [] };
   if (!db) return empty;
   const { results } = await db
     .prepare(
@@ -37,6 +39,7 @@ export async function siteVisitsReport(db: D1Database | undefined, days: number,
     .bind(from, to)
     .all<{ day: string; metric: string; dim: string; total: number }>();
   const perDay = new Map<string, number>();
+  let automated = 0;
   const sums = {
     landing: new Map<string, number>(),
     source: new Map<string, number>(),
@@ -49,6 +52,7 @@ export async function siteVisitsReport(db: D1Database | undefined, days: number,
   for (const r of results ?? []) {
     const n = Number(r.total) || 0;
     if (r.metric === 'visits') perDay.set(r.day, (perDay.get(r.day) ?? 0) + n);
+    else if (r.metric === 'automated') automated += n;
     else if (r.metric in sums) {
       const m = sums[r.metric as keyof typeof sums];
       m.set(r.dim, (m.get(r.dim) ?? 0) + n);
@@ -65,6 +69,7 @@ export async function siteVisitsReport(db: D1Database | undefined, days: number,
     from,
     to,
     visits: daily.reduce((s, d) => s + d.visits, 0),
+    automated,
     daily,
     landing: top(sums.landing, 20).map(([kind, visits]) => ({ kind, visits })),
     sources: top(sums.source, 30).map(([source, visits]) => ({ source, visits })),

@@ -122,7 +122,9 @@ Daily views and watch time come from the rollups. Likes, comments and subscriber
 
 ## 5. Admin analytics
 
-The admin side has only moderation report stats (`GET /api/moderation/reports/stats`, plus the dashboard cards). It has no platform metrics: users, uploads, views, watch time, active creators, queue health or DLQ depth. The public `GET /metrics` in api-videos counts at most 1,000 objects per bucket, so it is wrong at scale.
+- **Site visits** (`GET /api/content/analytics/visits`, admin `/analytics`, owner decision D-SEO-9): cookieless daily site counters in D1 `analytics_daily` (`entity_type = 'site'`, `entity_id = 'videos'`), written through `POST /api/analytics/events` (`kind: 'visit'`) → queue → processor `CounterBatch`.
+  - **One visit per source per UTC day & pace check (#2434):** `apps/web/src/lib/analytics/visit-guard.ts` computes a daily-rotating salted HMAC-SHA-256 of `(IP, User-Agent)` at the edge (derived from `INTERNAL_API_KEY + UTC day`, or an ephemeral per-day random key when no secret is bound). Hashes stay only in bounded isolate memory and per-colo Cloudflare Cache API (`caches.default`, TTL strictly < 24 h expiring at 00:00 UTC) and are never written to analytics, queues, R2, or D1. A source exceeding 15 external/direct HTML loads in 60 s is flagged automated for the rest of the UTC day: left out of `visits` and breakdowns, and counted separately under `metric = 'automated'` (coalesced per isolate in batches of 10 after the initial trip).
+- The admin side also exposes moderation report stats (`GET /api/moderation/reports/stats`, plus the dashboard cards), Web vitals, and Playback analytics. The public `GET /metrics` in api-videos counts at most 1,000 objects per bucket, so it is wrong at scale.
 
 ## 6. Plan to complete
 

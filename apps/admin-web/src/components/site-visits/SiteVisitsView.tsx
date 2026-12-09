@@ -117,6 +117,7 @@ export function SiteVisitsPanel({ report, t, locale }: { report: SiteVisitsRepor
   const f = visitFormats(locale);
   const points = dailyPoints(report);
   const total = report.visits;
+  const automated = report.automated ?? 0;
   const average = points.length > 0 ? total / points.length : 0;
   const busiest = points.reduce<{ t: string; value: number } | null>((best, p) => (p.value > 0 && (!best || p.value > best.value) ? p : best), null);
   const periodLabel = visitPeriodLabel(t, report.days);
@@ -160,7 +161,7 @@ export function SiteVisitsPanel({ report, t, locale }: { report: SiteVisitsRepor
 
   return (
     <div className="space-y-6" data-testid="site-visits-panel" data-days={report.days}>
-      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="site-visits-tiles">
+      <dl className={`grid grid-cols-1 gap-3 ${automated > 0 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`} data-testid="site-visits-tiles">
         <Tile label={t('siteVisits.tiles.visits')} value={f.stat(total)} sub={range} testId="site-visits-total" />
         <Tile label={t('siteVisits.tiles.average')} value={f.stat(Math.round(average))} sub={periodLabel} testId="site-visits-average" />
         <Tile
@@ -169,6 +170,14 @@ export function SiteVisitsPanel({ report, t, locale }: { report: SiteVisitsRepor
           sub={busiest ? f.date(busiest.t) : periodLabel}
           testId="site-visits-busiest"
         />
+        {automated > 0 && (
+          <Tile
+            label={t('siteVisits.tiles.automated')}
+            value={f.stat(automated)}
+            sub={t('siteVisits.tiles.automatedSub')}
+            testId="site-visits-automated"
+          />
+        )}
       </dl>
 
       {total === 0 && (

@@ -5,11 +5,15 @@
  * into allow-listed values (shared-types site-visits.ts) and added to daily site counters, so every
  * visit counts without a consent question.
  *
- * A visit is a top-level page load (a document navigation) whose Referer is another site or absent.
- * Moves inside the site (client-side navigations, links, reloads with this site as Referer) are not
- * new visits. Prefetches, framework data requests and known crawlers are never counted.
+ * A visit is a top-level page load (a document navigation) whose Referer is another site or absent,
+ * counted at most once per source per UTC day via a daily-rotating salted hash at the edge
+ * (visit-guard.ts, #2434). Sources loading pages faster than a human pace are excluded from visits
+ * and counted under a separate daily `automated` figure. Moves inside the site (client-side
+ * navigations, links, reloads with this site as Referer), prefetches, framework data requests and
+ * known crawlers are never counted.
  */
 import { isCrawlerUserAgent, landingKindOf, normalizeReferrerHost, originOf, visitSourceOf, type SiteVisitEvent } from '@al-ummah/shared-types';
+import { evaluateVisitGuard, type VisitGuardOptions } from './visit-guard';
 
 /** The visit event for a landing path and a Referer, or a direct visit without one. */
 export function classifyVisit(path: string, referrer: string | null | undefined): SiteVisitEvent {
@@ -85,9 +89,14 @@ export function visitOrigin(request: RequestLike, url: URL): Pick<SiteVisitEvent
 
 /**
  * Sends the visit to api-videos (client analytics kind 'visit' → queue → processor counters) in the
- * background; never delays or fails the page.
+ * background after enforcing one-visit-per-source-per-day dedup and the pace check at the edge;
+ * never delays or fails the page.
  */
-export function recordServerVisit(request: RequestLike, waitUntil: (p: Promise<unknown>) => void): void {
+export function recordServerVisit(
+  request: RequestLike,
+  waitUntil: (p: Promise<unknown>) => void,
+  guardOptions?: VisitGuardOptions,
+): void {
   let visit: SiteVisitEvent | null;
   try {
     visit = visitFromRequest(request);
@@ -98,10 +107,18 @@ export function recordServerVisit(request: RequestLike, waitUntil: (p: Promise<u
   while (api.endsWith('/')) api = api.slice(0, -1);
   if (!visit || !api) return;
   waitUntil(
-    fetch(`${api}/api/analytics/events`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind: 'visit', events: [visit] }),
-    }).then(() => undefined, () => undefined),
+    (async () => {
+      const verdict = await evaluateVisitGuard(request, guardOptions);
+      if (verdict.kind === 'skip') return;
+      const event: SiteVisitEvent =
+        verdict.kind === 'automated'
+          ? { landing: visit.landing, source: visit.source, automated: true, ...(verdict.count > 1 ? { count: verdict.count } : {}) }
+          : visit;
+      await fetch(`${api}/api/analytics/events`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'visit', events: [event] }),
+      });
+    })().then(() => undefined, () => undefined),
   );
 }

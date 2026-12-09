@@ -7783,7 +7783,7 @@ const en = {
   siteVisits: {
     title: 'Site visits',
     subtitle: 'Visits to the videos site: how many, where they came from and which page they started on.',
-    privacy: 'Counted on our servers without cookies and kept as daily totals only: nothing here identifies a visitor. Days are UTC.',
+    privacy: 'Counted on our servers without cookies, at most once per source per UTC day via a daily-rotating salted hash that expires by midnight UTC and is never written to analytics. Known crawlers and rapid automated traffic are excluded. Kept as daily totals only: nothing here identifies a visitor. Days are UTC.',
     periodLabel: 'Period',
     periods: {
       d7: 'Last {#7} days',
@@ -7798,10 +7798,12 @@ const en = {
       visits: 'Visits in the period',
       average: 'Average per day',
       busiest: 'Busiest day',
+      automated: 'Excluded automated traffic',
+      automatedSub: 'Rapid loads left out of visits',
     },
     empty: {
       title: 'No visits counted in this period',
-      body: 'A visit is counted when someone opens the videos site in a new tab. Try a longer period.',
+      body: 'A visit is counted at most once per source per UTC day when someone opens the videos site. Try a longer period.',
     },
     chart: {
       title: 'Visits per day • {period}',

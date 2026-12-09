@@ -18,6 +18,8 @@ export interface SiteVisitsReport {
   to: string;
   /** Visits in the period (the sum of `daily`), not since launch */
   visits: number;
+  /** Excluded automated traffic (pace-flagged at the edge, #2434); older api-videos omits it */
+  automated?: number;
   daily: { day: string; visits: number }[];
   landing: { kind: string; visits: number }[];
   sources: { source: string; visits: number }[];
