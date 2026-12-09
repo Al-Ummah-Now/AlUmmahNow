@@ -29,6 +29,7 @@ import R2Repository from '../r2Repo';
 import Queue from '../queue';
 import { logger } from '../logger';
 import { enqueueNotification, type NotificationsEnv } from '../notifications';
+import { applyDesignImageResult } from '../channel-design/images';
 
 export interface ImageReviewEnv extends NotificationsEnv {
 	global_settings?: unknown;
@@ -37,6 +38,7 @@ export interface ImageReviewEnv extends NotificationsEnv {
 	channels?: R2Bucket;
 	profiles?: R2Bucket;
 	community_posts?: R2Bucket;
+	channel_sections?: R2Bucket;
 }
 
 export interface ImageGate {
@@ -73,7 +75,7 @@ export async function queueImageScan(env: ImageReviewEnv, gate: ImageGate, input
  */
 export function newImagePatch(
 	gate: ImageGate,
-	subject: Exclude<ImageReviewSubject, 'post'>,
+	subject: Exclude<ImageReviewSubject, 'post' | 'channel_design'>,
 	url: string,
 	current: Record<string, PendingImage> | undefined,
 	reviewId = crypto.randomUUID(),
@@ -106,7 +108,7 @@ async function updateRecord(bucket: R2Bucket | undefined, id: string, mutate: (r
 
 /** A channel/profile image: approve swaps it in, hold keeps it pending for a person, reject drops it. */
 async function applyToPendingImage(env: ImageReviewEnv, req: ImageReviewResultRequest): Promise<ImageApply> {
-	const subject = req.subject as Exclude<ImageReviewSubject, 'post'>;
+	const subject = req.subject as Exclude<ImageReviewSubject, 'post' | 'channel_design'>;
 	const field = IMAGE_SUBJECT_FIELD[subject];
 	const bucket = subject === 'avatar' || subject === 'banner' ? env.channels : env.profiles;
 	return updateRecord(bucket, req.subjectId, (r) => {
@@ -169,7 +171,11 @@ async function applyToPost(env: ImageReviewEnv, req: ImageReviewResultRequest): 
 }
 
 export async function applyImageResult(env: ImageReviewEnv, req: ImageReviewResultRequest): Promise<ImageApply> {
-	const res = req.subject === 'post' ? await applyToPost(env, req) : await applyToPendingImage(env, req);
+	const res =
+		req.subject === 'post' ? await applyToPost(env, req)
+		// A channel design image (lib/channel-design/images.ts): subjectId is the channel, the image is found by its review
+		: req.subject === 'channel_design' ? await applyDesignImageResult(env as never, req.subjectId, req.reviewId, req.result)
+		: await applyToPendingImage(env, req);
 	if (res.applied) logger.info('[Review] Image result applied', { subject: req.subject, subjectId: req.subjectId, result: req.result, by: req.reviewerId ? 'reviewer' : 'automated' });
 	return res;
 }

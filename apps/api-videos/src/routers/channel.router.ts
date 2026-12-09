@@ -37,7 +37,10 @@ import { SubscriptionStatus } from '../endpoints/channel/SubscriptionStatus';
 // Channel tabs
 import { ChannelTabsFetch } from '../endpoints/channel/channelTabsFetch';
 import { ChannelTabsUpdate } from '../endpoints/channel/channelTabsUpdate';
-import { ChannelDesignDraftSave, ChannelDesignFetch, ChannelDesignJobFetch, ChannelDesignPublish, ChannelDesignRestore, ChannelDesignStudioFetch } from '../endpoints/channel/channelDesign';
+import {
+	ChannelDesignDraftSave, ChannelDesignFetch, ChannelDesignImageDelete, ChannelDesignImageUpload, ChannelDesignImagesFetch, ChannelDesignJobFetch, ChannelDesignPublish,
+	ChannelDesignRestore, ChannelDesignStudioFetch,
+} from '../endpoints/channel/channelDesign';
 
 // Channel sections
 import { ChannelSectionsList } from '../endpoints/channel-section/channelSectionList';
@@ -174,6 +177,9 @@ channelRouter.put('/:id/design/draft', ChannelDesignDraftSave);
 channelRouter.post('/:id/design/publish', ChannelDesignPublish);
 channelRouter.post('/:id/design/restore', ChannelDesignRestore);
 channelRouter.get('/:id/design/jobs/:jobId', ChannelDesignJobFetch);
+channelRouter.get('/:id/design/images', ChannelDesignImagesFetch);
+channelRouter.post('/:id/design/images', ChannelDesignImageUpload);
+channelRouter.delete('/:id/design/images/:imageId', ChannelDesignImageDelete);
 
 // ============================================================================
 // SECTIONS

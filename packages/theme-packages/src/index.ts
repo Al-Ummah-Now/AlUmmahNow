@@ -12,4 +12,4 @@ export { brandFor, brandUsage, colorSlots, linkBrandColors, unlinkedBrandColors 
 export { duplicatePackage, nextVersion, ID_PATTERN } from './edit.ts';
 export { BUILT_IN_THEMES, BUILT_IN_IDS, DEFAULT_THEME } from './builtins.generated.ts';
 export { BUILT_IN_PACKAGES } from './builtin-packages.generated.ts';
-export { ACCENT_ROLES, CHANNEL_MODES, CHROME_SECTIONS, accentPackage, channelAccentCss, clampContrast, deriveChannelAccent, hexToOklch, modesOf, oklchToHex, type AccentOptions, type AccentTokens, type ChannelAccent, type ChannelModes, type ContrastCheck, type Oklch } from './channel-accent.ts';
+export { ACCENT_ROLES, CHANNEL_MODES, CHROME_SECTIONS, CORNER_VARS, SURFACE_VARS, accentPackage, channelAccentCss, clampContrast, deriveChannelAccent, deriveChannelDesign, hexToOklch, modesOf, oklchToHex, type AccentOptions, type AccentTokens, type ChannelAccent, type ChannelCorners, type ChannelDesignDerived, type ChannelDesignDeriveInput, type ChannelModes, type ChannelPalette, type ChannelSurfaces, type ContrastCheck, type DesignTokens, type Oklch } from './channel-accent.ts';

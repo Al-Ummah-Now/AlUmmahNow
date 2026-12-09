@@ -35,9 +35,13 @@ const fill = (template: string, values: Record<string, string>) => template.repl
 const field = 'w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 const BLOCK_NAME: Record<ChannelLayoutBlockType, keyof Text> = {
-  hero: 'blockHero', markdown: 'blockMarkdown', cardgrid: 'blockCardgrid', cta: 'blockCta', quote: 'blockQuote',
-  faq: 'blockFaq', stats: 'blockStats', video: 'blockVideo', divider: 'blockDivider',
+  hero: 'blockHero', markdown: 'blockMarkdown', image: 'blockImage', gallery: 'blockGallery', columns: 'blockColumns', cardgrid: 'blockCardgrid',
+  cta: 'blockCta', quote: 'blockQuote', faq: 'blockFaq', stats: 'blockStats', video: 'blockVideo', divider: 'blockDivider',
 };
+
+/** Image blocks need the channel image picker (Design › Your images); until Studio has it, they aren't offered. */
+const NEEDS_IMAGE_PICKER = new Set<ChannelLayoutBlockType>(['image', 'gallery', 'columns']);
+const OFFERED_BLOCK_TYPES = CHANNEL_LAYOUT_BLOCK_TYPES.filter((type) => !NEEDS_IMAGE_PICKER.has(type));
 
 /** The entries the editor shows: the layout (or the sections as they are), then any section it doesn't name. */
 export function shownLayout(layout: readonly ChannelLayoutEntry[] | null, sections: readonly { id: string; position?: number | null }[]): ChannelLayoutEntry[] {
@@ -198,7 +202,7 @@ export function LayoutEditor({ layout, sections, onChange, text, locale }: Props
         <label className="flex min-w-0 flex-col gap-1 text-sm font-medium text-foreground">
           {text.layoutAddLabel}
           <ThemedSelectField value={adding} onChange={(e) => setAdding(e.target.value as ChannelLayoutBlockType)} data-testid="design-layout-add-type" disabled={full}>
-            {CHANNEL_LAYOUT_BLOCK_TYPES.map((type) => <option key={type} value={type}>{text[BLOCK_NAME[type]] as string}</option>)}
+            {OFFERED_BLOCK_TYPES.map((type) => <option key={type} value={type}>{text[BLOCK_NAME[type]] as string}</option>)}
           </ThemedSelectField>
         </label>
         <Button variant="outline" className="min-h-11" onClick={add} disabled={full} data-testid="design-layout-add">

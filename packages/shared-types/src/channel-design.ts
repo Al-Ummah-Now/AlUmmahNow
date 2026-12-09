@@ -28,10 +28,12 @@ export type ChannelDesignFont = keyof typeof CHANNEL_DESIGN_FONTS;
 export const CHANNEL_DESIGN_FONT_IDS = Object.keys(CHANNEL_DESIGN_FONTS) as ChannelDesignFont[];
 
 /**
- * Page-builder blocks a channel's Home tab may use. Blocks that need the CMS media library (images,
- * galleries, image columns) or CMS posts are not offered: a channel has no CMS library.
+ * Page-builder blocks a channel's Home tab may use. Images (hero backgrounds, image, gallery, image
+ * columns, card images) come from the channel's own moderated image library (`media_id` is a channel
+ * image id, never a URL and never a CMS library item). CMS posts and the CMS-only `layout` block are
+ * not offered.
  */
-export const CHANNEL_LAYOUT_BLOCK_TYPES = ['hero', 'markdown', 'cardgrid', 'cta', 'quote', 'faq', 'stats', 'video', 'divider'] as const satisfies readonly PageBlockType[];
+export const CHANNEL_LAYOUT_BLOCK_TYPES = ['hero', 'markdown', 'image', 'gallery', 'columns', 'cardgrid', 'cta', 'quote', 'faq', 'stats', 'video', 'divider'] as const satisfies readonly PageBlockType[];
 export type ChannelLayoutBlockType = (typeof CHANNEL_LAYOUT_BLOCK_TYPES)[number];
 
 /** Up to 24 entries on the Home tab (the 12-section limit stays for sections). */
@@ -40,6 +42,11 @@ export const MAX_CHANNEL_LAYOUT = 24;
 /**
  * One entry of the Home tab: a page-builder block, or an existing channel section by id (rendered by
  * the existing shelf components, so it looks and behaves exactly as before).
+ *
+ * On a channel, a block's `media_id` (hero, image, columns, and gallery/cardgrid items) holds a channel
+ * image id (`CHANNEL_DESIGN_IMAGE_ID`, a string) or null: the page-builder type names it `number` for
+ * the CMS library. Read it with `channelBlockMediaIds`; the published design resolves it through
+ * `PublishedChannelDesign.media`.
  */
 export type ChannelLayoutEntry =
   | { kind: 'block'; block: PageBlock }
@@ -55,6 +62,101 @@ export interface ChannelDesignInput {
   font: ChannelDesignFont;
   /** null = the Home tab is the channel's sections, in their stored order (as before) */
   layout: ChannelLayoutEntry[] | null;
+  /** The full colour palette per mode (null or absent = the theme's own colours, with `accent` on top) */
+  palette?: ChannelDesignPalette | null;
+  /** The page's feel: corners and surfaces (null or absent = the theme's own) */
+  style?: ChannelDesignStyle | null;
+  /** A background image behind the channel's pages, per mode (null or absent = none) */
+  backdrop?: ChannelDesignBackdrop | null;
+}
+
+// ── Palette, style and backdrop (all optional: a v1 design without them is unchanged) ──────────────
+
+/** One mode's colours, each '#rrggbb' or null (the theme's own). Every one is clamped for readability on publish. */
+export interface ChannelModePalette {
+  /** The page */
+  background?: string | null;
+  /** Cards and panels */
+  surface?: string | null;
+  /** Buttons, tabs, links and highlights (wins over `accent` in this mode) */
+  primary?: string | null;
+  /** Secondary fills (tonal buttons, chips) */
+  secondary?: string | null;
+  /** Body text */
+  text?: string | null;
+}
+
+export const CHANNEL_PALETTE_KEYS = ['background', 'surface', 'primary', 'secondary', 'text'] as const;
+export type ChannelPaletteKey = (typeof CHANNEL_PALETTE_KEYS)[number];
+
+export interface ChannelDesignPalette {
+  light?: ChannelModePalette | null;
+  dark?: ChannelModePalette | null;
+}
+
+export const CHANNEL_DESIGN_CORNERS = ['sharp', 'rounded', 'pill'] as const;
+export type ChannelDesignCorners = (typeof CHANNEL_DESIGN_CORNERS)[number];
+export const CHANNEL_DESIGN_SURFACES = ['solid', 'tinted', 'glass'] as const;
+export type ChannelDesignSurfaces = (typeof CHANNEL_DESIGN_SURFACES)[number];
+
+/** The page's feel; null fields keep the theme's. */
+export interface ChannelDesignStyle {
+  corners?: ChannelDesignCorners | null;
+  surfaces?: ChannelDesignSurfaces | null;
+}
+
+export const CHANNEL_BACKDROP_FITS = ['cover', 'tile', 'contain'] as const;
+export type ChannelBackdropFit = (typeof CHANNEL_BACKDROP_FITS)[number];
+export const CHANNEL_BACKDROP_POSITIONS = ['center', 'top'] as const;
+export type ChannelBackdropPosition = (typeof CHANNEL_BACKDROP_POSITIONS)[number];
+/** How strongly the image shows through (it sits under the page's colour so text stays readable). */
+export const CHANNEL_BACKDROP_OPACITY = { min: 0.05, max: 0.6, default: 0.25 } as const;
+
+export interface ChannelDesignBackdropImage {
+  /** A channel image id from the design image library */
+  imageId: string;
+  fit: ChannelBackdropFit;
+  opacity: number;
+  position?: ChannelBackdropPosition;
+}
+
+export interface ChannelDesignBackdrop {
+  light?: ChannelDesignBackdropImage | null;
+  dark?: ChannelDesignBackdropImage | null;
+}
+
+// ── The channel's design image library ─────────────────────────────────────────────────────────
+
+export const CHANNEL_DESIGN_MAX_IMAGES = 24;
+export const CHANNEL_DESIGN_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const CHANNEL_DESIGN_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export type ChannelDesignImageType = (typeof CHANNEL_DESIGN_IMAGE_TYPES)[number];
+/** A channel image id: what a backdrop or a block names (never a URL). */
+export const CHANNEL_DESIGN_IMAGE_ID = /^[a-zA-Z0-9_-]{8,64}$/;
+export const CHANNEL_DESIGN_IMAGE_ALT_MAX = 200;
+
+/** One image of the library (`design/{channelId}/images.json`). Moderated like a channel banner (VR16). */
+export interface ChannelDesignImage {
+  id: string;
+  url: string;
+  alt: string;
+  contentType: string;
+  bytes: number;
+  width?: number | null;
+  height?: number | null;
+  /** pending: still being checked (shown to the channel's designers only); rejected: never shown */
+  status: 'approved' | 'pending' | 'rejected';
+  createdAt: string;
+  /** The image check's review id (internal: matches the moderation result to the image) */
+  reviewId?: string | null;
+}
+
+/** A referenced image as a published design serves it (the shape servePageBlocks' media lookup returns). */
+export interface ChannelDesignMediaEntry {
+  url: string;
+  alt: string;
+  width: number | null;
+  height: number | null;
 }
 
 /** Studio › Design › Colour: where the colour picker starts with no colour chosen (a neutral grey), and the hex field's example. Values, not styling. */
@@ -73,6 +175,11 @@ export interface ChannelDesignTokens {
   indicator: string;
   focusRing: string;
   accent: string;
+  /** With a palette: the page, card, text and secondary colours (as derived and clamped) */
+  background?: string;
+  surface?: string;
+  textPrimary?: string;
+  secondary?: string;
 }
 
 export interface ChannelDesignCheck { fg: string; bg: string; ratio: number; min: number }
@@ -95,6 +202,11 @@ export interface PublishedChannelDesign extends ChannelDesignInput {
   checks: ByMode<ChannelDesignCheck[]>;
   /** Modes whose colours were moved for readability ("Adjusted for readability") */
   clamped: ('light' | 'dark')[];
+  /**
+   * The library images the design names (backdrop, blocks), snapshotted at publish: a page needs no
+   * other read to draw them. An image rejected later is removed from it by the moderation result.
+   */
+  media?: Record<string, ChannelDesignMediaEntry>;
 }
 
 /** The short form on the channel object (GET /api/channels/:id), enough for the apps' first paint. */
@@ -107,11 +219,23 @@ export interface ChannelDesignSummary {
   /** The theme the tokens were derived against ('<id>@<version>') */
   derivedFor: string;
   tokens: ByMode<ChannelDesignTokens>;
+  /** The design sets page colours of its own (background, cards, text…) */
+  hasCustomPalette?: boolean;
+  /** The design has a page background image */
+  hasBackdrop?: boolean;
 }
+
+const paletteSet = (p: ChannelDesignPalette | null | undefined): boolean =>
+  !!p && (['light', 'dark'] as const).some((m) => CHANNEL_PALETTE_KEYS.some((k) => typeof p[m]?.[k] === 'string'));
+const backdropSet = (b: ChannelDesignBackdrop | null | undefined): boolean => !!b && !!(b.light?.imageId || b.dark?.imageId);
 
 export function channelDesignSummary(d: PublishedChannelDesign | null | undefined): ChannelDesignSummary | null {
   if (!d) return null;
-  return { version: d.version, themeId: themeIdOf(d.themeRef), modes: d.modes, accent: d.accent, font: d.font, derivedFor: d.derivedFor, tokens: d.tokens };
+  const summary: ChannelDesignSummary = { version: d.version, themeId: themeIdOf(d.themeRef), modes: d.modes, accent: d.accent, font: d.font, derivedFor: d.derivedFor, tokens: d.tokens };
+  // Only when set: a v1 design's summary stays exactly as it was
+  if (paletteSet(d.palette)) summary.hasCustomPalette = true;
+  if (backdropSet(d.backdrop)) summary.hasBackdrop = true;
+  return summary;
 }
 
 export const THEME_REF = /^([a-z][a-z0-9-]{1,39})@(\d+\.\d+\.\d+)$/;
@@ -119,7 +243,7 @@ export const themeIdOf = (ref: string | null | undefined): string | null => (ref
 
 export const channelDesignModesList = (modes: ChannelDesignModes): ('light' | 'dark')[] => (modes === 'both' ? ['light', 'dark'] : [modes]);
 
-export type ChannelDesignErrorField = 'body' | 'v' | 'themeRef' | 'modes' | 'accent' | 'font' | 'layout';
+export type ChannelDesignErrorField = 'body' | 'v' | 'themeRef' | 'modes' | 'accent' | 'font' | 'layout' | 'palette' | 'style' | 'backdrop';
 
 export class ChannelDesignError extends Error {
   readonly field: ChannelDesignErrorField;
@@ -174,7 +298,78 @@ export function normalizeChannelDesign(raw: unknown, opts: NormalizeDesignOption
 
   const layout = input.layout === null || input.layout === undefined ? null : normalizeChannelLayout(input.layout, opts.sectionIds);
 
-  return { v: CHANNEL_DESIGN_VERSION, themeRef, modes: modes as ChannelDesignModes, accent, font: font as ChannelDesignFont, layout };
+  const out: ChannelDesignInput = { v: CHANNEL_DESIGN_VERSION, themeRef, modes: modes as ChannelDesignModes, accent, font: font as ChannelDesignFont, layout };
+  out.palette = normalizePalette(input.palette);
+  out.style = normalizeStyle(input.style);
+  out.backdrop = normalizeBackdrop(input.backdrop);
+  return out;
+}
+
+const isAbsent = (v: unknown) => v === null || v === undefined;
+const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+export function normalizePalette(raw: unknown): ChannelDesignPalette | null {
+  if (isAbsent(raw)) return null;
+  if (!isPlainObject(raw)) throw new ChannelDesignError('palette', 'not_object');
+  const out: ChannelDesignPalette = {};
+  for (const key of Object.keys(raw)) if (key !== 'light' && key !== 'dark') throw new ChannelDesignError('palette', `unknown ${key}`);
+  for (const mode of ['light', 'dark'] as const) {
+    const m = raw[mode];
+    if (isAbsent(m)) continue;
+    if (!isPlainObject(m)) throw new ChannelDesignError('palette', `${mode} not_object`);
+    const colours: ChannelModePalette = {};
+    for (const key of Object.keys(m)) if (!(CHANNEL_PALETTE_KEYS as readonly string[]).includes(key)) throw new ChannelDesignError('palette', `${mode}.${key} unknown`);
+    for (const key of CHANNEL_PALETTE_KEYS) {
+      const v = m[key];
+      if (isAbsent(v) || v === '') continue;
+      if (typeof v !== 'string' || !HEX.test(v)) throw new ChannelDesignError('palette', `${mode}.${key}`);
+      colours[key] = v.toLowerCase();
+    }
+    if (Object.keys(colours).length) out[mode] = colours;
+  }
+  return out.light || out.dark ? out : null;
+}
+
+export function normalizeStyle(raw: unknown): ChannelDesignStyle | null {
+  if (isAbsent(raw)) return null;
+  if (!isPlainObject(raw)) throw new ChannelDesignError('style', 'not_object');
+  for (const key of Object.keys(raw)) if (key !== 'corners' && key !== 'surfaces') throw new ChannelDesignError('style', `unknown ${key}`);
+  const out: ChannelDesignStyle = {};
+  if (!isAbsent(raw.corners)) {
+    if (!(CHANNEL_DESIGN_CORNERS as readonly unknown[]).includes(raw.corners)) throw new ChannelDesignError('style', 'corners');
+    out.corners = raw.corners as ChannelDesignCorners;
+  }
+  if (!isAbsent(raw.surfaces)) {
+    if (!(CHANNEL_DESIGN_SURFACES as readonly unknown[]).includes(raw.surfaces)) throw new ChannelDesignError('style', 'surfaces');
+    out.surfaces = raw.surfaces as ChannelDesignSurfaces;
+  }
+  return out.corners || out.surfaces ? out : null;
+}
+
+export function normalizeBackdrop(raw: unknown): ChannelDesignBackdrop | null {
+  if (isAbsent(raw)) return null;
+  if (!isPlainObject(raw)) throw new ChannelDesignError('backdrop', 'not_object');
+  for (const key of Object.keys(raw)) if (key !== 'light' && key !== 'dark') throw new ChannelDesignError('backdrop', `unknown ${key}`);
+  const out: ChannelDesignBackdrop = {};
+  for (const mode of ['light', 'dark'] as const) {
+    const b = raw[mode];
+    if (isAbsent(b)) continue;
+    if (!isPlainObject(b)) throw new ChannelDesignError('backdrop', `${mode} not_object`);
+    if (typeof b.imageId !== 'string' || !CHANNEL_DESIGN_IMAGE_ID.test(b.imageId)) throw new ChannelDesignError('backdrop', `${mode}.imageId`);
+    const fit = b.fit ?? 'cover';
+    if (!(CHANNEL_BACKDROP_FITS as readonly unknown[]).includes(fit)) throw new ChannelDesignError('backdrop', `${mode}.fit`);
+    const opacity = b.opacity ?? CHANNEL_BACKDROP_OPACITY.default;
+    if (typeof opacity !== 'number' || !Number.isFinite(opacity) || opacity < CHANNEL_BACKDROP_OPACITY.min || opacity > CHANNEL_BACKDROP_OPACITY.max) {
+      throw new ChannelDesignError('backdrop', `${mode}.opacity`);
+    }
+    const image: ChannelDesignBackdropImage = { imageId: b.imageId, fit: fit as ChannelBackdropFit, opacity: Math.round(opacity * 100) / 100 };
+    if (!isAbsent(b.position)) {
+      if (!(CHANNEL_BACKDROP_POSITIONS as readonly unknown[]).includes(b.position)) throw new ChannelDesignError('backdrop', `${mode}.position`);
+      image.position = b.position as ChannelBackdropPosition;
+    }
+    out[mode] = image;
+  }
+  return out.light || out.dark ? out : null;
 }
 
 export function normalizeChannelLayout(raw: unknown, sectionIds?: readonly string[]): ChannelLayoutEntry[] {
@@ -206,26 +401,106 @@ export function normalizeChannelLayout(raw: unknown, sectionIds?: readonly strin
     }
     throw new ChannelDesignError('layout', `entry ${index} kind`);
   });
+  // Channel image ids are taken out before the page builder's checks (its media_id is a CMS library
+  // number) and put back after: a block may name only a channel image id, never a URL or a CMS item
+  const media = blocks.map((b) => takeChannelMedia(b.block, b.index));
   let normalized: PageBlock[];
   try {
-    normalized = normalizePageBlocks(blocks.map((b) => b.block));
+    normalized = normalizePageBlocks(media.map((m) => m.block));
   } catch (error) {
     throw new ChannelDesignError('layout', error instanceof Error ? error.message : 'blocks');
   }
   normalized.forEach((block, i) => {
     if (ids.has(block.id)) throw new ChannelDesignError('layout', `entry ${blocks[i].index} id`);
-    if (hasMedia(block)) throw new ChannelDesignError('layout', `entry ${blocks[i].index} media`);
+    putChannelMedia(block, media[i].ids);
     ids.add(block.id);
     out[blocks[i].index] = { kind: 'block', block };
   });
   return out as ChannelLayoutEntry[];
 }
 
-/** Channel blocks never reference the CMS media library (a hero is gradient or plain). */
-function hasMedia(block: PageBlock): boolean {
-  if (block.type === 'hero') return block.background === 'image' || block.media_id !== null;
-  if (block.type === 'cardgrid') return block.items.some((i) => i.media_id !== null);
-  return false;
+type MediaSlots = { own: string | null; items: (string | null)[] };
+
+/** A channel image id, or null; anything else (a URL, a CMS library number) is refused. */
+function channelMediaId(v: unknown, index: number): string | null {
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v !== 'string' || !CHANNEL_DESIGN_IMAGE_ID.test(v)) throw new ChannelDesignError('layout', `entry ${index} media`);
+  return v;
+}
+
+/** The raw block without its media ids (for normalizePageBlocks), and the ids it named. */
+function takeChannelMedia(raw: unknown, index: number): { block: unknown; ids: MediaSlots } {
+  const ids: MediaSlots = { own: null, items: [] };
+  if (!isPlainObject(raw)) return { block: raw, ids };
+  const block: Record<string, unknown> = { ...raw };
+  if ('media_id' in block) {
+    ids.own = channelMediaId(block.media_id, index);
+    block.media_id = null;
+  }
+  if (Array.isArray(block.items)) {
+    block.items = block.items.map((item) => {
+      if (!isPlainObject(item) || !('media_id' in item)) {
+        ids.items.push(null);
+        return item;
+      }
+      ids.items.push(channelMediaId(item.media_id, index));
+      return { ...item, media_id: null };
+    });
+  }
+  return { block, ids };
+}
+
+const MEDIA_BLOCKS = new Set(['hero', 'image', 'columns']);
+const MEDIA_ITEM_BLOCKS = new Set(['gallery', 'cardgrid']);
+
+function putChannelMedia(block: PageBlock, ids: MediaSlots): void {
+  const b = block as unknown as { type: string; background?: string; media_id: unknown; items?: { media_id: unknown }[] };
+  // A hero shows an image only with background 'image'; any other block type never names one
+  if (MEDIA_BLOCKS.has(b.type) && !(b.type === 'hero' && b.background !== 'image')) b.media_id = ids.own;
+  else if ('media_id' in b) b.media_id = null;
+  if (b.items) b.items.forEach((item, i) => {
+    if ('media_id' in item) item.media_id = MEDIA_ITEM_BLOCKS.has(b.type) ? ids.items[i] ?? null : null;
+  });
+}
+
+/** The channel image ids a block names (hero background, image, columns, gallery and card images). */
+export function channelBlockMediaIds(block: PageBlock): string[] {
+  const b = block as unknown as { type: string; background?: string; media_id?: unknown; items?: { media_id?: unknown }[] };
+  const out: string[] = [];
+  const add = (v: unknown) => {
+    if (typeof v === 'string' && CHANNEL_DESIGN_IMAGE_ID.test(v)) out.push(v);
+  };
+  if (MEDIA_BLOCKS.has(b.type) && !(b.type === 'hero' && b.background !== 'image')) add(b.media_id);
+  if (MEDIA_ITEM_BLOCKS.has(b.type)) for (const item of b.items ?? []) add(item.media_id);
+  return out;
+}
+
+/** Every library image a design names: its backdrops, then its blocks' images (deduplicated, in order). */
+export function collectChannelDesignImageIds(design: Pick<ChannelDesignInput, 'layout'> & Partial<Pick<ChannelDesignInput, 'backdrop'>>): string[] {
+  const ids = new Set<string>();
+  for (const mode of ['light', 'dark'] as const) {
+    const id = design.backdrop?.[mode]?.imageId;
+    if (id) ids.add(id);
+  }
+  for (const entry of design.layout ?? []) if (entry.kind === 'block') for (const id of channelBlockMediaIds(entry.block)) ids.add(id);
+  return [...ids];
+}
+
+export const channelDesignMediaEntry = (image: ChannelDesignImage): ChannelDesignMediaEntry => ({ url: image.url, alt: image.alt, width: image.width ?? null, height: image.height ?? null });
+
+/**
+ * The library images a published design snapshots: every named image that has passed its check. A
+ * named image still pending is added to the published design when it is approved (and a rejected one
+ * removed), so visitors never see an image before it is checked.
+ */
+export function channelDesignMedia(design: Pick<ChannelDesignInput, 'layout'> & Partial<Pick<ChannelDesignInput, 'backdrop'>>, images: readonly ChannelDesignImage[]): Record<string, ChannelDesignMediaEntry> {
+  const byId = new Map(images.map((i) => [i.id, i]));
+  const out: Record<string, ChannelDesignMediaEntry> = {};
+  for (const id of collectChannelDesignImageIds(design)) {
+    const image = byId.get(id);
+    if (image?.status === 'approved') out[id] = channelDesignMediaEntry(image);
+  }
+  return out;
 }
 
 /**
@@ -272,6 +547,8 @@ export interface ChannelDesignStudioView {
   job: ChannelDesignJobView | null;
   history: { version: number; publishedAt: string; publishedBy: string }[];
   themes: ChannelDesignThemeOption[];
+  /** The channel's design image library (empty without the entitlement) */
+  images?: ChannelDesignImage[];
 }
 
 /** A publish, as Studio shows it: the admin job of kind 'channel.design-publish'. */
@@ -323,5 +600,6 @@ export const channelDesignKeys = {
   draft: (channelId: string) => `design/${channelId}/draft.json`,
   version: (channelId: string, version: number) => `design/${channelId}/v/${String(version).padStart(6, '0')}.json`,
   versions: (channelId: string) => `design/${channelId}/v/`,
+  images: (channelId: string) => `design/${channelId}/images.json`,
   prefix: (channelId: string) => `design/${channelId}/`,
 };
