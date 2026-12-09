@@ -826,7 +826,6 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
   { from: 'platform-download-rate-limit', to: 'operations-abuse', kind: 'shared_limit' },
   { from: 'platform-download-rate-limit', to: 'media-providers', kind: 'affects' },
 
-  { from: 'platform-retention', to: 'users-invites', kind: 'affects' },
   { from: 'platform-retention', to: 'scholar-sites', kind: 'affects' },
   { from: 'platform-retention', to: 'site-theme-library', kind: 'affects' },
   { from: 'platform-retention', to: 'tiers-limits', kind: 'affects' },

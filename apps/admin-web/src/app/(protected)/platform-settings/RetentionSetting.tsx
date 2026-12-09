@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { localizeDigits, parseDigits, type RetentionView } from '@al-ummah/shared-types';
+import { localizeDigits, parseDigits, type RetentionSettings, type RetentionView } from '@al-ummah/shared-types';
 import type { ActionResult } from '@/lib/api/errors';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatDate, formatNumber } from '@/i18n/translate';
@@ -51,8 +51,9 @@ export function RetentionSetting({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<Shortening[] | null>(null);
-  // The save landed but the status page's copy did not: saving the same values again retries the copy
-  const [statusCopyFailed, setStatusCopyFailed] = useState(false);
+  // The save landed but the status page's copy did not: the values saved, sent again by Retry. Kept here, not
+  // read from `view`, which still holds the old values until router.refresh() lands (a retry would revert the save)
+  const [statusCopyRetry, setStatusCopyRetry] = useState<RetentionSettings | null>(null);
 
   // A saved value (router.refresh) or a language switch: the fields show it in the page's digits
   useEffect(() => {
@@ -92,7 +93,10 @@ export function RetentionSetting({
       document.getElementById(`${ids}-${check.field === 'softDeleteDays' ? 'restore' : 'errors'}`)?.focus();
       return;
     }
-    if (unchanged) return;
+    if (unchanged) {
+      if (statusCopyRetry) void save(statusCopyRetry);
+      return;
+    }
     if (shortening.length) {
       setConfirming(shortening);
       return;
@@ -114,7 +118,7 @@ export function RetentionSetting({
       }
       setAttempted(false);
       const statusMirrored = (result.data as { statusMirrored?: boolean } | undefined)?.statusMirrored;
-      setStatusCopyFailed(statusMirrored === false);
+      setStatusCopyRetry(statusMirrored === false ? { softDeleteDays: value.softDeleteDays, errorDays: value.errorDays } : null);
       setNotice(statusMirrored === false ? t('platformSettings.retentionStatusCopyFailed') : t('platformSettings.retentionSaved'));
       router.refresh();
     } catch (e) {
@@ -252,12 +256,12 @@ export function RetentionSetting({
         <p role="status" className="text-sm text-fg" data-testid="retention-saved">
           {notice}
         </p>
-        {canEdit && statusCopyFailed && (
+        {canEdit && statusCopyRetry && (
           <button
             type="button"
             className={secondaryButtonClass}
             disabled={busy}
-            onClick={() => void save({ softDeleteDays: view.softDeleteDays, errorDays: view.errorDays })}
+            onClick={() => void save(statusCopyRetry)}
             data-testid="retention-status-copy-retry"
           >
             {t('platformSettings.retentionStatusCopyRetry')}
@@ -287,7 +291,14 @@ export function RetentionSetting({
         <ConfirmDialog
           open
           title={t('platformSettings.retentionConfirmTitle')}
-          body={t('platformSettings.retentionConfirmBody', { date: formatDate(confirming.map((c) => c.until).sort().at(-1) as string, locale, true) })}
+          body={t(
+            confirming.every((c) => c.field === 'errorDays')
+              ? 'platformSettings.retentionConfirmBodyErrors'
+              : confirming.some((c) => c.field === 'errorDays')
+                ? 'platformSettings.retentionConfirmBodyBoth'
+                : 'platformSettings.retentionConfirmBody',
+            { date: formatDate(confirming.map((c) => c.until).sort().at(-1) as string, locale, true) },
+          )}
           bullets={confirming.map((c) =>
             t(c.field === 'softDeleteDays' ? 'platformSettings.retentionConfirmRestore' : 'platformSettings.retentionConfirmErrors', {
               from: c.from,

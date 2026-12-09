@@ -103,6 +103,28 @@ describe('retention window (#1432)', () => {
 		assert.deepEqual(parseRetentionWindow({ days: 7, previousDays: 60, changedAt: at(NOW) }), shortened);
 	});
 
+	it('the Errors window after two shortenings ends when its own promise ends, not a later one (90→60, then →14)', () => {
+		const D0 = NOW;
+		const first = nextRetentionWindow(plain(90), 60, D0);
+		const second = nextRetentionWindow(first, 14, D0 + 50 * DAY);
+		assert.deepEqual(second.promises, [{ before: at(D0), days: 90 }, { before: at(D0 + 50 * DAY), days: 60 }]);
+		// At D60 the 90-day promise holds until D90 (the 60-day one runs to D110, but it is not the window in force)
+		const atD60 = retentionView(doc(plain(30), second), D0 + 60 * DAY);
+		assert.equal(atD60.effectiveErrorDays, 90);
+		assert.deepEqual(atD60.errorOldWindow, { days: 90, until: at(D0 + 90 * DAY) });
+		// After D90 the 60-day promise is the one in force, until D110
+		const atD95 = retentionView(doc(plain(30), second), D0 + 95 * DAY);
+		assert.deepEqual(atD95.errorOldWindow, { days: 60, until: at(D0 + 110 * DAY) });
+		assert.equal(retentionView(doc(plain(30), second), D0 + 111 * DAY).errorOldWindow, null);
+	});
+
+	it('two promises made at the same moment are one, the longer (60→30→14 in one millisecond keeps 60)', () => {
+		const w = parseRetentionWindow({ days: 7, promises: [{ before: at(NOW), days: 60 }, { before: at(NOW), days: 30 }] });
+		assert.deepEqual(w?.promises, [{ before: at(NOW), days: 60 }]);
+		const twice = nextRetentionWindow(nextRetentionWindow(plain(60), 30, NOW), 14, NOW);
+		assert.deepEqual(twice, { days: 14, promises: [{ before: at(NOW), days: 60 }] });
+	});
+
 	it('an item deleted before the change keeps the old window; one deleted after it gets the new one, also across the old end', async () => {
 		const db = new SqliteD1();
 		// Deleted under the 60-day window, 50 days before the change: promised 10 more days
