@@ -13,7 +13,7 @@ import type { AdminSuggestion } from '@al-ummah/shared-types';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
-import { Autocomplete, type AutocompleteProps } from '../src/components/search/Autocomplete';
+import { Autocomplete, PickedCard, PickedChip, type AutocompleteProps } from '../src/components/search/Autocomplete';
 import type { FilterField } from '../src/components/content/FilterForm';
 import {
   MIN_QUERY,
@@ -302,6 +302,38 @@ describe('autocomplete: markup', () => {
     assert.match(html, /Looking up…/);
     assert.match(html, /data-id="usr_1" title="usr_1"/);
     assert.doesNotMatch(html, />usr_1</);
+  });
+
+  it('shows the raw id in bdi dir=ltr when a pasted id does not resolve, even with showIds=false', () => {
+    const chipHtml = render(
+      React.createElement(PickedChip as unknown as React.FC<Parameters<typeof PickedChip>[0]>, {
+        picked: { id: 'vid_missing_1234', item: null, missing: true },
+        kindLabel: 'video',
+        inputId: 'f-input',
+        disabled: false,
+        onChange: () => undefined,
+        onClear: () => undefined,
+        testId: 'f',
+        showIds: false,
+      }),
+    );
+    assert.match(chipHtml, /No video has this ID/);
+    assert.match(chipHtml, /<bdi dir="ltr"[^>]*>vid_missing_1234<\/bdi>/);
+
+    const cardHtml = render(
+      React.createElement(PickedCard as unknown as React.FC<Parameters<typeof PickedCard>[0]>, {
+        picked: { id: 'vid_missing_1234', item: null, missing: true },
+        kind: 'video',
+        label: 'Change',
+        buttonRef: null,
+        disabled: false,
+        onChange: () => undefined,
+        testId: 'f',
+        showIds: false,
+      }),
+    );
+    assert.match(cardHtml, /No video has this ID/);
+    assert.match(cardHtml, /<bdi dir="ltr">vid_missing_1234<\/bdi>/);
   });
 
   it('speaks Arabic in Arabic', () => {

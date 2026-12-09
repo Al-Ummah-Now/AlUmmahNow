@@ -671,7 +671,7 @@ function OptionContent({ option, kind, current, showIds = false }: { option: Aut
 }
 
 /** The chosen item as a card: picture, name, secondary line and facts, and one button to choose again. */
-function PickedCard({
+export function PickedCard({
   picked,
   kind,
   label,
@@ -692,6 +692,7 @@ function PickedCard({
 }) {
   const { t } = useLanguage();
   const { id, item, missing } = picked;
+  const kindLabel = t(KIND_LABEL[kind]);
   return (
     <div data-help-exempt="the field's chosen value, inside its form"
       className="flex flex-wrap items-center justify-between gap-3 rounded border border-border bg-surface-2 p-3"
@@ -704,7 +705,7 @@ function PickedCard({
         <span className="flex min-w-0 flex-col">
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate font-medium text-fg" dir="auto">
-              {item?.label ?? (missing ? id : t('autocomplete.lookingUp'))}
+              {item?.label ?? (missing ? t('autocomplete.notFound', { kind: kindLabel }) : t('autocomplete.lookingUp'))}
             </span>
             {item && <InvitedBadge suggestion={item} />}
           </span>
@@ -713,7 +714,7 @@ function PickedCard({
               <bdi>{item.secondary}</bdi>
             </span>
           )}
-          {showIds && (
+          {(showIds || missing) && (
             <span className="font-mono text-xs text-fg-muted [overflow-wrap:anywhere]">
               <bdi dir="ltr">{id}</bdi>
             </span>
@@ -746,7 +747,7 @@ function InvitedBadge({ suggestion }: { suggestion: Pick<AdminSuggestion, 'badge
   );
 }
 
-function PickedChip({
+export function PickedChip({
   picked,
   kindLabel,
   inputId,
@@ -784,7 +785,7 @@ function PickedChip({
               {item.secondary}
             </span>
           )}
-          {showIds && (
+          {(showIds || missing) && (
             <bdi dir="ltr" className="min-w-0 max-w-full font-mono [overflow-wrap:anywhere]">
               {id}
             </bdi>

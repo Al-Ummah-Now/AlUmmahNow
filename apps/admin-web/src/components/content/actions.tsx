@@ -128,7 +128,7 @@ interface ConfirmDialogProps extends ConfirmDialogContent {
 }
 
 /** Matches emails and @handles (with optional surrounding bidi isolates) so they stay together instead of breaking at a hyphen (#774). */
-const NON_BREAKING_TOKEN = /(\u2068?(?:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|(?<![A-Za-z0-9._%+-])@[A-Za-z0-9][A-Za-z0-9._-]*)\u2069?)/g;
+const NON_BREAKING_TOKEN = /(\u2068?(?:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|(?<![A-Za-z0-9._%+-])@[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?)\u2069?)/g;
 
 /**
  * Renders dialog copy with emails and @handles as atomic inline-blocks: they move to the next line

@@ -1,6 +1,6 @@
 import { can, channelRoleOf } from "@al-ummah/shared-types";
 import { canOnVideo, loadChannelRecord } from "../../lib/channelAccess";
-import { Num, Str } from "../../lib/chanfana-params";
+import { Bool, Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { AuthenticatedRoute, AppContext } from "../../base";
 import { addAuthToSchema } from "../../lib/openapi-auth";
@@ -171,11 +171,17 @@ export class AnalyticsSummaryGet extends AuthenticatedRoute {
     const { query } = await this.getValidatedData<typeof this.schema>();
     const userId = this.getUserId(c);
     try {
-      const scope = await loadScope(c, userId, query.channelId);
+      const range = parseRange(query.dateFrom, query.dateTo, undefined, query.tz);
+      const scope = await loadScope(c, userId, query.channelId, range);
       if (!scope.ok) return c.json({ success: false, error: scope.error }, scope.status);
       const summary = buildSummary(scope.videos, scope.channels);
-      const rollupLifetime = await loadLifetimeRollupViews(c.env, "channel", scope.channels.map(ch => ch.id));
-      const totalViews = reconcileLifetimeViews(summary.totalViews, rollupLifetime);
+      const channelIds = scope.channels.map(ch => ch.id);
+      const [rollups, rollupLifetime] = await Promise.all([
+        loadRollups(c.env, "channel", channelIds, range),
+        loadLifetimeRollupViews(c.env, "channel", channelIds),
+      ]);
+      const rangeViews = sumSeries(buildDailySeries(range, scope.videos, scope.channels, rollups)).views;
+      const totalViews = reconcileLifetimeViews(summary.totalViews, rollupLifetime, rangeViews);
       const reconciled = {
         ...summary,
         totalViews,
@@ -201,7 +207,10 @@ export class AnalyticsChannelGet extends AuthenticatedRoute {
     description: "🔒 Owner only. Lifetime totals, top videos and the daily series for the range.",
     request: {
       params: z.object({ channelId: Str() }),
-      query: z.object(RangeQuery),
+      query: z.object({
+        ...RangeQuery,
+        includeLifetime: Bool({ description: "Reconcile lifetime views against D1 rollups (default: true). Pass false on range-only requests that do not read totalViews." }).optional(),
+      }),
     },
     responses: {
       "200": {
@@ -237,9 +246,10 @@ export class AnalyticsChannelGet extends AuthenticatedRoute {
       const range = parseRange(query.dateFrom, query.dateTo, undefined, query.tz);
       const scope = await loadScope(c, userId, params.channelId, range);
       if (!scope.ok) return c.json({ success: false, error: scope.error }, scope.status);
+      const wantLifetime = query.includeLifetime !== false;
       const [rollups, rollupLifetime] = await Promise.all([
         loadRollups(c.env, "channel", [params.channelId], range),
-        loadLifetimeRollupViews(c.env, "channel", [params.channelId]),
+        wantLifetime ? loadLifetimeRollupViews(c.env, "channel", [params.channelId]) : Promise.resolve(0),
       ]);
       const summary = buildSummary(scope.videos, scope.channels);
       const recentMetrics = buildDailySeries(range, scope.videos, scope.channels, rollups);
@@ -276,7 +286,10 @@ export class AnalyticsVideoGet extends AuthenticatedRoute {
     description: "🔒 Owner only. Lifetime counters; watch time, average view duration, range counts and the daily series for the range.",
     request: {
       params: z.object({ videoId: Str() }),
-      query: z.object(RangeQuery),
+      query: z.object({
+        ...RangeQuery,
+        includeLifetime: Bool({ description: "Reconcile lifetime views against D1 rollups (default: true). Pass false on range-only requests that do not read lifetime views." }).optional(),
+      }),
     },
     responses: {
       "200": { description: "Video analytics", content: { "application/json": { schema: VideoAnalyticsSchema.extend({
@@ -302,9 +315,10 @@ export class AnalyticsVideoGet extends AuthenticatedRoute {
         return c.json({ success: false, error: "You can only view analytics for your own videos" }, 403);
       }
       const range = parseRange(query.dateFrom, query.dateTo, undefined, query.tz);
+      const wantLifetime = query.includeLifetime !== false;
       const [rollups, rollupLifetime] = await Promise.all([
         loadRollups(c.env, "video", [video.id], range),
-        loadLifetimeRollupViews(c.env, "video", [video.id]),
+        wantLifetime ? loadLifetimeRollupViews(c.env, "video", [video.id]) : Promise.resolve(0),
       ]);
       const daily = buildDailySeries(range, [video], [], rollups);
       const inRange = sumSeries(daily);
@@ -338,7 +352,10 @@ export class AnalyticsRetentionGet extends AuthenticatedRoute {
     description: "🔒 Owner only. Share of viewers still watching at each 5% of the video. No curve below the minimum number of starts.",
     request: {
       params: z.object({ videoId: Str() }),
-      query: z.object(RangeQuery),
+      query: z.object({
+        ...RangeQuery,
+        includeLifetime: Bool({ description: "Reconcile lifetime views against D1 rollups (default: true). Pass false on range-only requests that do not read lifetime views." }).optional(),
+      }),
     },
     responses: {
       "200": { description: "Retention curve", content: { "application/json": { schema: RetentionSchema } } },

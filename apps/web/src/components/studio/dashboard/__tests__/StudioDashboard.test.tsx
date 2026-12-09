@@ -99,9 +99,12 @@ describe('StudioDashboard', () => {
     expect(tasks.querySelector('a[href$="status=failed"]')).toHaveTextContent('2');
   });
 
-  it('shows watch time on the latest video with stats access', async () => {
+  it('shows watch time on the latest video with stats access and skips lifetime lookups for range-only calls', async () => {
     show();
     expect(await screen.findByTestId('studio-dash-latest')).toHaveTextContent('1.5 min');
+    expect(channel).toHaveBeenNthCalledWith(1, 'c1', expect.any(Object));
+    expect(channel).toHaveBeenNthCalledWith(2, 'c1', expect.any(Object), { includeLifetime: false });
+    expect(video).toHaveBeenCalledWith('latest', expect.any(Object), { includeLifetime: false });
   });
 
   it('lists recent uploads newest first, each with its processing status', async () => {

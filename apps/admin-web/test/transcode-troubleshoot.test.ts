@@ -5,6 +5,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { ADMIN_JOB_KINDS, TRANSCODE_REASONS, TROUBLESHOOT_STATES, TROUBLESHOOT_TOKEN_CHECKS, type TroubleshootJob, type TroubleshootStatus } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
@@ -151,6 +152,7 @@ describe('backfill errors localized (#1491)', () => {
     assert.equal(backfillErrorCode('The video was deleted; its own purge removes it from Bunny', 'remove'), 'video_deleted');
     assert.equal(backfillErrorCode('The video is under a hold (containment or suspension); its Bunny copy is kept', 'remove'), 'video_held');
     assert.equal(backfillErrorCode('Verification failed: duration', 'verify'), 'verification_failed');
+    assert.equal(backfillErrorCode('Verification failed', 'verify'), 'verification_failed');
 
     for (const [code, key] of Object.entries(ERROR_LABEL)) {
       const enText = lookup(en, key);
@@ -163,5 +165,14 @@ describe('backfill errors localized (#1491)', () => {
 
     assert.equal(backfillErrorText(tEn, 'Bunny answered HTTP 404 for play_720p.mp4'), en.mediaBackfill.errors.bunny_not_found);
     assert.equal(backfillErrorText(tAr, 'Bunny answered HTTP 404 for play_720p.mp4'), ar.mediaBackfill.errors.bunny_not_found);
+    assert.equal(backfillErrorText(tEn, 'Verification failed', null, 'verify'), en.mediaBackfill.errors.verification_failed);
+    assert.equal(backfillErrorText(tAr, 'Verification failed', null, 'verify'), ar.mediaBackfill.errors.verification_failed);
+  });
+
+  it('shows logsFilterInvalid only once in the role=alert paragraph (not duplicated in Autocomplete hint)', () => {
+    const src = readFileSync(new URL('../src/app/(protected)/media/TranscodeTroubleshooting.tsx', import.meta.url), 'utf8');
+    const occurrences = src.match(/transcodeTroubleshoot\.logsFilterInvalid/g) ?? [];
+    assert.equal(occurrences.length, 1, 'logsFilterInvalid should render only once (inside role="alert")');
+    assert.match(src, /hint=\{t\('transcodeTroubleshoot\.logsFilterHint'\)\}/);
   });
 });

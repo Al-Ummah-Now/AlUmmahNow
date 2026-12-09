@@ -473,7 +473,7 @@ function LogsViewer({
             name="q"
             label={t('transcodeTroubleshoot.logsFilter')}
             placeholder={t('autocomplete.videoPlaceholder')}
-            hint={invalid ? t('transcodeTroubleshoot.logsFilterInvalid') : t('transcodeTroubleshoot.logsFilterHint')}
+            hint={t('transcodeTroubleshoot.logsFilterHint')}
             defaultValue={filter}
             defaultItem={filterItem}
             allowIds

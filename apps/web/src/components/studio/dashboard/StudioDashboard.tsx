@@ -131,13 +131,13 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
       list('drafts', DRAFTS_COUNT, 'newest'),
       canModerate ? safe(() => listHeldComments(channelId, HELD_COUNT)) : none,
       canSeeStats ? safe(() => getStudioChannelAnalytics(channelId, windows.current)) : none,
-      canSeeStats && windows.previous ? safe(() => getStudioChannelAnalytics(channelId, windows.previous!)) : none,
+      canSeeStats && windows.previous ? safe(() => getStudioChannelAnalytics(channelId, windows.previous!, { includeLifetime: false })) : none,
       ...UPLOAD_STATES.map((status) => list(status, RECENT_COUNT, 'newest')),
     ]);
     const listedUploads = uploads as Listed[];
     const published = listedUploads[UPLOAD_STATES.indexOf('published')];
     const latest = published?.items[0] ?? null;
-    const latestStats = latest && canSeeStats ? await safe(() => getStudioVideoAnalytics(latest.id, windows.current)) : null;
+    const latestStats = latest && canSeeStats ? await safe(() => getStudioVideoAnalytics(latest.id, windows.current, { includeLifetime: false })) : null;
     if (id !== request.current) return;
     const answered = listedUploads.filter((listed): listed is { items: StudioVideo[] } => listed !== null);
     setData({
