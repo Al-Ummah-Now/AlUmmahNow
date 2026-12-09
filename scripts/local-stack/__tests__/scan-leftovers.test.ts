@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { scanLeftovers } from '../boot.ts';
+import { scanLeftovers } from '../scan-leftovers.ts';
 
 function fakePrepared(config: { r2?: string[]; kv?: string[] }) {
   return [
