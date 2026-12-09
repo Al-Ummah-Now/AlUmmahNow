@@ -8,7 +8,7 @@
 import en, { type Messages } from './messages/en';
 import ar from './messages/ar';
 import type { Locale } from './config';
-import { dateTimeFormat, fillTemplate, formatCompact, formatCountNoun, isArabicLocale, numberFormat, type CountNoun } from '@al-ummah/shared-types';
+import { DEFAULT_ERROR_RETENTION_DAYS, SOFT_DELETE_RETENTION_DAYS, dateTimeFormat, fillTemplate, formatCompact, formatCountNoun, isArabicLocale, numberFormat, type CountNoun } from '@al-ummah/shared-types';
 
 export type { Messages };
 
@@ -40,11 +40,27 @@ function lookup(messages: Messages, key: string): string | undefined {
   return typeof node === 'string' ? node : undefined;
 }
 
-export function createTranslator(locale: Locale): Translator {
+/**
+ * Values every string may use without passing them (Platform settings → Retention, #1432):
+ * `{restoreDays}` (how long deleted items stay restorable) and `{errorDays}` (how long the Errors
+ * page keeps events). These are the defaults; the protected layout and server pages pass the
+ * admin's values (lib/retention-params.ts).
+ */
+export interface TranslatorDefaults {
+  restoreDays: number;
+  errorDays: number;
+}
+export const TRANSLATOR_DEFAULTS: Readonly<TranslatorDefaults> = Object.freeze({
+  restoreDays: SOFT_DELETE_RETENTION_DAYS,
+  errorDays: DEFAULT_ERROR_RETENTION_DAYS,
+});
+
+export function createTranslator(locale: Locale, defaults: Partial<TranslatorDefaults> = {}): Translator {
   const messages = getMessages(locale);
+  const base: TranslateParams = { ...TRANSLATOR_DEFAULTS, ...defaults };
   return (key, params) => {
     const template = lookup(messages, key) ?? lookup(en, key) ?? key;
-    return fillTemplate(locale, template, params ?? {});
+    return fillTemplate(locale, template, params ? { ...base, ...params } : base);
   };
 }
 

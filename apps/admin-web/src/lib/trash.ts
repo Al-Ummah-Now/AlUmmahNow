@@ -3,7 +3,7 @@
  * lives and who may see it. admin-api /api/trash enforces the permission; this only hides links
  * and pages the user cannot use (admins and super admins, never moderators).
  */
-import { isTrashKind, trashDaysLeft, type TrashItem, type TrashKind } from '@al-ummah/shared-types';
+import { daysUntil, isTrashKind, type TrashItem, type TrashKind } from '@al-ummah/shared-types';
 import type { Translator } from '@/i18n/translate';
 import { normalizeRole } from './roles';
 
@@ -33,6 +33,7 @@ export function trashTitle(item: TrashItem, locale: string): string {
 /** "Queued for permanent deletion", "At the next cleanup" or "In N days". */
 export function trashRemaining(item: TrashItem, now: Date, t: Translator): string {
   if (item.purgeRequestedAt) return t('trash.queued');
-  const days = trashDaysLeft(item.deletedAt, now);
+  // purgeAfter comes from admin-api, so it follows the admin's restore window (Platform settings → Retention)
+  const days = daysUntil(item.purgeAfter, now.getTime());
   return days === 0 ? t('trash.dueNow') : t('trash.daysLeft', { count: days });
 }

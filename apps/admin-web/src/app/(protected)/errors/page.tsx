@@ -4,7 +4,6 @@ import { redirect } from 'next/navigation';
 import { findErrorRef, getErrorCounts, getErrorFacets, listErrorGroups, listNeedsActionCauses } from '@/lib/api/admin';
 import { getAdminSession } from '@/lib/auth';
 import { canReadErrors, canReadOps, canUseProcessing } from '@/lib/roles';
-import { getI18n } from '@/i18n/server';
 import { formatNumber, translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, linkClass } from '@/components/ui';
 import { loadErrorsSection } from './load-section';
@@ -18,6 +17,7 @@ import { needsActionTitle } from './needs-action-copy';
 import { LiveRefresh } from '@/components/LiveRefresh';
 
 import { Sep } from '@/components/Sep';
+import { getI18nWithRetention } from '@/lib/retention-params';
 export const dynamic = 'force-dynamic';
 
 /** Public videos site, for items that point at a video (same config as the group page). */
@@ -34,7 +34,7 @@ const tabClass = 'inline-flex items-center gap-2 px-4 py-2 -mb-px border-b-2 foc
 
 export default async function ErrorsPage({ searchParams }: PageProps) {
   const filters = parseErrorFilters(await searchParams);
-  const { t, locale } = await getI18n();
+  const { t, locale } = await getI18nWithRetention();
   const session = await getAdminSession();
 
   const role = session?.user.role;

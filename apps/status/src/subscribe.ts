@@ -10,7 +10,7 @@
  * none. Requests per IP are limited per hour (keyed hash, no IP stored). Mail is sent by
  * admin-api's queue consumer (STATUS_NOTIFY_QUEUE), never on the request path.
  */
-import { STATUS_CONFIRM_DAYS, STATUS_NOTIFY_VERSION, type StatusNotifyJob } from '@al-ummah/shared-types';
+import { softDeleteDays, STATUS_CONFIRM_DAYS, STATUS_NOTIFY_VERSION, type StatusNotifyJob } from '@al-ummah/shared-types';
 import type { Locale } from './i18n';
 import { logger } from './logger';
 
@@ -148,19 +148,17 @@ export async function unsubscribe(db: D1Database, token: unknown): Promise<boole
   return true;
 }
 
-/** A deleted webhook stays restorable this many days (admin-api STATUS_RESTORE_DAYS). */
-export const WEBHOOK_RESTORE_DAYS = 30;
-
 /**
  * Daily: drop confirmations nobody clicked within STATUS_CONFIRM_DAYS, old rate-limit rows,
- * notification records older than 30 days (with their deliveries) and webhooks deleted 30+ days
- * ago (with their deliveries; admin-api restores them until then).
+ * notification records older than 30 days (with their deliveries) and webhooks deleted longer ago
+ * than the restore window (Platform settings → Retention, 30 days by default; admin-api restores
+ * them until then), with their deliveries.
  */
-export function pruneSubscriptionStatements(db: D1Database, now: Date): D1PreparedStatement[] {
+export function pruneSubscriptionStatements(db: D1Database, now: Date, restoreDays = softDeleteDays()): D1PreparedStatement[] {
   const pendingBefore = new Date(now.getTime() - STATUS_CONFIRM_DAYS * 86_400_000).toISOString();
   const limitsBefore = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 13);
   const notesBefore = new Date(now.getTime() - 30 * 86_400_000).toISOString();
-  const webhooksBefore = new Date(now.getTime() - WEBHOOK_RESTORE_DAYS * 86_400_000).toISOString();
+  const webhooksBefore = new Date(now.getTime() - restoreDays * 86_400_000).toISOString();
   return [
     db.prepare("DELETE FROM subscribers WHERE kind = 'email' AND status = 'pending' AND created_at < ?").bind(pendingBefore),
     db.prepare('DELETE FROM subscribe_limits WHERE hour < ?').bind(limitsBefore),

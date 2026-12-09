@@ -1,7 +1,7 @@
 import { sendHourlyAdminNotifications } from './lib/admin-notification-email';
 import { errorIngestSealed, writeFreezeResponse } from './lib/write-freeze';
 import { fromHono } from "chanfana";
-import { batchJob, idsFromRoute } from '@al-ummah/shared-types';
+import { batchJob, idsFromRoute, loadRetention, type RetentionBucket } from '@al-ummah/shared-types';
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { runWithSteps, timedBindings } from '@al-ummah/shared-types/request-steps';
 import { adminRequestOrigin } from './lib/request-origin';
@@ -49,6 +49,7 @@ import adminImportRouter from './routers/adminImport.router';
 import platformCredentialsRouter from './routers/platformCredentials.router';
 import notificationSettingsRouter from './routers/notificationSettings.router';
 import downloadRateLimitRouter from './routers/downloadRateLimit.router';
+import retentionRouter from './routers/retention.router';
 import socialRouter from './routers/social.router';
 import videoCategoriesRouter from './routers/videoCategories.router';
 import qafRouter from './routers/qaf.router';
@@ -115,6 +116,13 @@ app.use('*', async (c, next) => {
   return await writeFreezeResponse(c.req.raw, env.APP_CONFIG) ?? await next();
 });
 app.use('*', errorEnvelope);
+
+// Platform settings → Retention: restore windows and error retention read synchronously below
+// (purgeAfter, cleanups); one R2 read per isolate every 30 s, defaults when it can't be read
+app.use('*', async (c, next) => {
+  await loadRetention((c.env as { global_settings?: RetentionBucket }).global_settings);
+  await next();
+});
 
 // Feature switches (FEAT-2): mapped routes answer 404 feature_off while their switch is off.
 // Registered before every route (the /internal routes come before the auth block below).
@@ -325,6 +333,8 @@ app.route('/api/platform-credentials', platformCredentialsRouter);
 // Platform notification settings (what opening the notification menu does): settings:manage to change, audited proxy to api-videos
 app.route('/api/notification-settings', notificationSettingsRouter);
 app.route('/api/download-rate-limit', downloadRateLimitRouter);
+// Retention (#1432): restore window + error retention in R2 global_settings; every admin reads, super admins change (audited)
+app.route('/api/retention', retentionRouter);
 // Social auto-post (wiki AUN-SOCIAL): kill switches, the X spend cap, network credentials; settings:manage, audited proxy to api-videos
 app.route('/api/social', socialRouter);
 // Video categories (admin-managed list in the search D1): videos:categories to change, audited
@@ -401,6 +411,7 @@ app.get('/health', (c) => {
  *     at 50/80/100% and a projected overrun (production), daily spend jumps per env and driver (lib/opsCost.ts)
  */
 async function scheduled(controller: ScheduledController, env: AdminBindings, ctx: ExecutionContext): Promise<void> {
+  await loadRetention(env.global_settings as RetentionBucket);
   if (controller.cron === '17 3 * * *') {
     ctx.waitUntil(purgeAdminNotifications(env, controller.scheduledTime).catch((error) => logger.error('[AdminNotifications] Retention failed', { error: String(error) })));
     ctx.waitUntil(runErrorRetention(env as never));
@@ -505,6 +516,7 @@ function queue(batch: { queue: string; messages: readonly QueueMessageLike<Conta
 }
 
 async function handleQueueBatch(batch: { queue: string; messages: readonly QueueMessageLike<ContactMailJob>[] }, env: AdminBindings): Promise<void> {
+  await loadRetention(env.global_settings as RetentionBucket); // the error ingest's stale-version rule
   if (/(^|-)contact-mail(-|$)/.test(batch.queue)) return contactMailConsumer(batch, env);
   if (/(^|-)status-notify(-|$)/.test(batch.queue)) return statusNotifyConsumer(batch, env);
   if (/^auth-moderation-requests(-|$)/.test(batch.queue)) return handleAuthRequestBatch(batch as unknown as MessageBatch<AuthRequestMessage>, env);

@@ -15,6 +15,9 @@ jest.mock('@/lib/api/studio-content', () => ({
   purgeVideos: (...args: unknown[]) => purge(...args),
 }));
 jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn() } }));
+// The admin's restore window (Platform settings → Retention, #1432), read from api-videos in the app
+let mockRestoreDays = 30;
+jest.mock('@/lib/studio/retention-client', () => ({ useRestoreDays: () => mockRestoreDays }));
 
 const mockStudio = STUDIO_EN;
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000 + 3_600_000).toISOString();
@@ -67,5 +70,14 @@ describe('DeletedVideos', () => {
     list.mockResolvedValue({ items: [], cursor: null });
     render(<DeletedVideos locale="en" channelId="c1" />);
     expect(await screen.findByTestId('studio-deleted-empty')).toHaveTextContent(STUDIO_EN.videos.trash.empty.replace('{days}', '30'));
+  });
+
+  it('says the admin\'s restore window when one is set', async () => {
+    mockRestoreDays = 45;
+    list.mockResolvedValue({ items: [], cursor: null });
+    render(<DeletedVideos locale="en" channelId="c1" />);
+    expect(await screen.findByTestId('studio-deleted-empty')).toHaveTextContent('Nothing deleted in the last 45 days.');
+    expect(screen.getByText(STUDIO_EN.videos.trash.intro.replace('{days}', '45'))).toBeInTheDocument();
+    mockRestoreDays = 30;
   });
 });

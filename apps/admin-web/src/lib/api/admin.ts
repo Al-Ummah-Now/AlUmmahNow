@@ -4,6 +4,7 @@ import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia,
 import { VIDEO_FAILURES_MAX } from '@al-ummah/shared-types';
 import { AdminApiError, type ActionResult } from './errors';
 import { fetchAdmin, requestAdmin, navigateForPasskey } from './request';
+import { rememberRetention } from '@/lib/retention-params';
 import type { ReportDetail, TranscodeTroubleshoot, TroubleshootTokenTest } from './types';
 import type {
   ListReportsParams,
@@ -803,6 +804,29 @@ export async function getDownloadRateLimitHistory(): Promise<{
   entries: { id: string; oldValue: string | null; newValue: string; actorId: string; createdAt: string }[];
 }> {
   return fetchAdmin('/api/download-rate-limit/history?limit=10');
+}
+
+// Retention (#1432, Platform settings → Retention): every admin role reads it; super admins
+// (ops:manage) change it, audited in admin-api
+
+export async function getRetentionSettings(): Promise<import('@al-ummah/shared-types').RetentionView> {
+  return fetchAdmin('/api/retention');
+}
+
+export async function getRetentionHistory(): Promise<{
+  entries: { id: string; oldValue: string | null; newValue: string; actorId: string; createdAt: string }[];
+}> {
+  return fetchAdmin('/api/retention/history?limit=10');
+}
+
+export async function saveRetentionSettings(input: {
+  softDeleteDays: number;
+  errorDays: number;
+}): Promise<ActionResult<import('@al-ummah/shared-types').RetentionView>> {
+  const result = await mutate<import('@al-ummah/shared-types').RetentionView>('/api/retention', 'PUT', input);
+  // This isolate's copy text follows at once (lib/retention-params.ts)
+  if (result.ok) rememberRetention(result.data);
+  return result;
 }
 
 export async function saveDownloadRateLimitSettings(input: {

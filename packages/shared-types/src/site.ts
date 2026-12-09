@@ -18,11 +18,10 @@ export const SITE_LOCALES: readonly SiteLocale[] = ['en', 'ar'];
 /**
  * `setup`: granted, not yet public (only previews render). `live`: public. `suspended`: a neutral
  * "unavailable" page on every host. `revoked`: the add-on was taken away; hosts stay reserved and
- * redirect to the channel, and an admin can restore it within SITE_RESTORE_DAYS.
+ * redirect to the channel, and an admin can restore it within the restore window (retention.ts).
  */
 export type SiteStatus = 'setup' | 'live' | 'suspended' | 'revoked';
 export const SITE_STATUSES: readonly SiteStatus[] = ['setup', 'live', 'suspended', 'revoked'];
-export const SITE_RESTORE_DAYS = 30;
 
 /** The two add-on tiers (SS1). Values are the seeds; admins may change limits per site. */
 export type SiteTier = 'white-label' | 'white-label-domain';
@@ -249,7 +248,7 @@ export interface SiteSettings {
   redirects?: SiteRedirect[];
   /** Bumped on every save: part of the sites Worker's cache key. */
   configVersion: number;
-  /** Set while `revoked`: when it happened (restore window SITE_RESTORE_DAYS). */
+  /** Set while `revoked`: when it happened (restore window: Platform settings → Retention). */
   revokedAt?: string | null;
   /** The status to go back to on restore. */
   statusBeforeRevoke?: SiteStatus | null;

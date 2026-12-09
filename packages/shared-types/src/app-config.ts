@@ -28,6 +28,42 @@ export const APP_CONFIG_VERSIONS_KEY = /^[a-z]+\/([a-z]+|\*)(#(stable|beta))?$/;
 /** Rules per document. */
 export const APP_CONFIG_MAX_RULES = 500;
 
+/**
+ * Operational values the native apps read from the `config` document (#1434). Each is a number
+ * with a range: a save outside it is refused, and the API clamps what it serves (so the ceiling
+ * holds even for a document written before the range existed). No rule: the app's built-in default.
+ * Only super admins change these keys; admins keep editing the rest of the document.
+ *
+ * - `telemetry.sample_rate`: share of sessions that send playback-quality telemetry, 0 to 1
+ *   (1 = all). Crash reports are never sampled out. Core aun-telemetry `sample_rate`.
+ * - `sync.position_push_seconds`: how often a playing app pushes the watch position, 10 to 300 s.
+ *   Core aun-sync `position_push_interval_ms` (the local save every 5 s stays on the device).
+ */
+export const APP_CONFIG_TYPED_KEYS = {
+  'telemetry.sample_rate': { min: 0, max: 1, default: 1, integer: false },
+  'sync.position_push_seconds': { min: 10, max: 300, default: 30, integer: true },
+} as const;
+export type AppConfigTypedKey = keyof typeof APP_CONFIG_TYPED_KEYS;
+
+export const isAppConfigTypedKey = (key: unknown): key is AppConfigTypedKey =>
+  typeof key === 'string' && Object.prototype.hasOwnProperty.call(APP_CONFIG_TYPED_KEYS, key);
+
+/** Why a typed key's value can't be saved, or null. */
+export function appConfigTypedValueProblem(key: AppConfigTypedKey, value: unknown): 'not_a_number' | 'not_whole' | 'out_of_range' | null {
+  const spec = APP_CONFIG_TYPED_KEYS[key];
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 'not_a_number';
+  if (spec.integer && !Number.isInteger(value)) return 'not_whole';
+  return value < spec.min || value > spec.max ? 'out_of_range' : null;
+}
+
+/** What the API serves for a typed key: the value held to its range, or undefined (not a number: the app's default). */
+export function clampAppConfigTypedValue(key: AppConfigTypedKey, value: unknown): number | undefined {
+  const spec = APP_CONFIG_TYPED_KEYS[key];
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  const held = Math.min(spec.max, Math.max(spec.min, value));
+  return spec.integer ? Math.round(held) : held;
+}
+
 /** One rule of the `flags` or `config` document; the first matching rule of a key decides it. */
 export interface AppConfigRule {
   key: string;

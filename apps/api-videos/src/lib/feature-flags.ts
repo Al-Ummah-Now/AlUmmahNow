@@ -12,7 +12,7 @@
  * matches is left out (clients use their built-in default).
  */
 import { z } from 'zod';
-import { APP_CONFIG_MAX_RULES, APP_CONFIG_RULE_KEY, isAppConfigApp } from '@al-ummah/shared-types';
+import { APP_CONFIG_MAX_RULES, APP_CONFIG_RULE_KEY, APP_CONFIG_TYPED_KEYS, appConfigTypedValueProblem, clampAppConfigTypedValue, isAppConfigApp, isAppConfigTypedKey } from '@al-ummah/shared-types';
 import { APPS, PLATFORMS, SEMVER, compareVersionCores as compareVersions } from './app-config';
 import type { AppName, Platform } from './app-config';
 import { readAppConfigDocument } from './app-config-store';
@@ -44,6 +44,25 @@ export const RulesDocumentSchema = z.array(FlagRuleSchema).max(APP_CONFIG_MAX_RU
 export const ConfigRulesDocumentSchema = z.array(
 	FlagRuleSchema.refine((r) => r.value !== undefined, { message: 'config rules need a value' }),
 ).max(APP_CONFIG_MAX_RULES);
+
+/**
+ * A `config` document as a save (and a dry run of a draft) checks it: also every typed key's value
+ * within its range (#1434, APP_CONFIG_TYPED_KEYS). Stored documents are read with the plain schema
+ * and clamped when served, so an older document never stops the whole config from loading.
+ */
+export const ConfigSaveDocumentSchema = ConfigRulesDocumentSchema.superRefine((rules, ctx) => {
+	rules.forEach((rule, i) => {
+		if (!isAppConfigTypedKey(rule.key)) return;
+		const problem = appConfigTypedValueProblem(rule.key, rule.value);
+		if (!problem) return;
+		const spec = APP_CONFIG_TYPED_KEYS[rule.key];
+		ctx.addIssue({
+			code: 'custom',
+			path: [i, 'value'],
+			message: `${rule.key} must be ${spec.integer ? 'a whole number' : 'a number'} from ${spec.min} to ${spec.max}`,
+		});
+	});
+});
 
 export interface FlagContext {
 	platform: Platform;
@@ -95,6 +114,13 @@ export function evaluateConfig(rules: FlagRule[], ctx: FlagContext): Record<stri
 	for (const rule of rules) {
 		if (rule.key in out || !rule.enabled) continue;
 		if (ruleMatches(rule, ctx)) out[rule.key] = rule.value;
+	}
+	// Typed keys are held to their range; a value that isn't a number is left out (the app's default)
+	for (const key of Object.keys(out)) {
+		if (!isAppConfigTypedKey(key)) continue;
+		const held = clampAppConfigTypedValue(key, out[key]);
+		if (held === undefined) delete out[key];
+		else out[key] = held;
 	}
 	return out;
 }

@@ -15,7 +15,7 @@ import Link from '@/components/common/AppLink';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { MoreVertical, UploadCloud } from 'lucide-react';
 import type { View } from 'react-big-calendar';
-import { BULK_CAPTION_TITLE_LIMIT, hasOnlyPlaceholderTitles, type CreatorReviewView, type StudioReprocessOutcome, type StudioVideoStatus, dateTimeFormat, numberFormat, fillTemplate, SOFT_DELETE_RETENTION_DAYS, DURATION_FILTER_MINUTES, formatNumber } from '@al-ummah/shared-types';
+import { BULK_CAPTION_TITLE_LIMIT, hasOnlyPlaceholderTitles, type CreatorReviewView, type StudioReprocessOutcome, type StudioVideoStatus, dateTimeFormat, numberFormat, fillTemplate, DURATION_FILTER_MINUTES, formatNumber } from '@al-ummah/shared-types';
 import { BulkEditPanel, type BulkPanelVideo } from '@/components/bulkEdit/BulkEditPanel';
 import { useChannelPlaylists } from '@/hooks/useChannelPlaylists';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
@@ -51,6 +51,7 @@ import { uploadIssueText } from '@/lib/dashboard/reupload';
 import { MAX_BULK_EDIT_SELECTION, MAX_BULK_SELECTION, parseVideosQuery, rowActions, studioVideoTitle, videosQueryString, type VideoRowAction, type VideosQuery } from '@/lib/studio/videos';
 import { reprocessErrorText, reprocessNotice } from '@/lib/studio/reprocess';
 import { isShortOrFlag } from '@al-ummah/shared-types';
+import { useRestoreDays } from '@/lib/studio/retention-client';
 
 const ScheduledVideoCalendar = dynamic(
   () => import('@/components/calendar/ScheduledVideoCalendar').then((mod) => ({ default: mod.ScheduledVideoCalendar })),
@@ -72,6 +73,7 @@ type Pending = { ids: string[] } | null;
 
 export function VideosTab({ locale, channelId, role }: Props) {
   const { t } = useLanguage();
+  const restoreDays = useRestoreDays();
   const { all: allCategories } = useVideoCategories();
   const text = t.studio.videos;
   const captionText = bulkCaptionTitleText(locale);
@@ -697,7 +699,7 @@ export function VideosTab({ locale, channelId, role }: Props) {
         open={pendingDelete !== null}
         onResult={(confirmed) => { if (confirmed) void deleteConfirmed(); else setPendingDelete(null); }}
         title={pendingDelete && pendingDelete.ids.length > 1 ? fillTemplate(locale, text.confirmDelete.bulkTitle, { count: pendingDelete.ids.length }) : text.confirmDelete.title}
-        description={fillTemplate(locale, text.confirmDelete.body, { days: SOFT_DELETE_RETENTION_DAYS })}
+        description={fillTemplate(locale, text.confirmDelete.body, { days: restoreDays })}
         confirmLabel={text.confirmDelete.confirm}
         cancelLabel={text.confirmDelete.cancel}
         testId="studio-confirm-delete"

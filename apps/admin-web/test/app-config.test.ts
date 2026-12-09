@@ -58,6 +58,24 @@ describe('app config rules', () => {
     assert.deepEqual(codes(draftToRule({ ...newRule('flags'), key: 'a', minVersion: '1.0' }, 'flags').problems), ['minVersion:versionFormat']);
   });
 
+  it('checks the operational keys against their range before a save (#1434)', () => {
+    const rule = (key: string, value: string) => draftToRule({ ...newRule('config'), key, value }, 'config');
+    assert.deepEqual(codes(rule('telemetry.sample_rate', '1.5').problems), ['value:typedRange']);
+    assert.deepEqual(codes(rule('telemetry.sample_rate', '"half"').problems), ['value:typedRange']);
+    assert.deepEqual(codes(rule('sync.position_push_seconds', '5').problems), ['value:typedRange']);
+    assert.deepEqual(codes(rule('sync.position_push_seconds', '30.5').problems), ['value:typedRange']);
+    assert.deepEqual(rule('telemetry.sample_rate', '0.25').rule?.value, 0.25);
+    assert.deepEqual(rule('sync.position_push_seconds', '120').rule?.value, 120);
+    // A flag with the same name is not checked; other config keys stay free-form
+    assert.deepEqual(draftToRule({ ...newRule('flags'), key: 'telemetry.sample_rate', value: '9' }, 'flags').problems, []);
+    assert.deepEqual(rule('home.rows', '9000').problems, []);
+    for (const msgs of [en, ar]) {
+      assert.ok(msgs.appConfig.problems.typedRange);
+      assert.match(msgs.appConfig.typedKeys.telemetrySampleRate, /\{min\}.*\{max\}.*\{defaultValue\}/);
+      assert.match(msgs.appConfig.typedKeys.syncPositionPushSeconds, /\{min\}.*\{max\}.*\{defaultValue\}/);
+    }
+  });
+
   it('starts a config rule with a value to fill in, and a flag rule without one', () => {
     assert.equal(newRule('config').value, '""');
     assert.equal(newRule('flags').value, '');

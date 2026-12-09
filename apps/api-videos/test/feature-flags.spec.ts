@@ -6,6 +6,7 @@ import { AppConfigDocumentGet, AppConfigDocumentPut, AppConfigEvaluate } from '.
 import { readAppConfigDocument } from '../src/lib/app-config-store';
 import {
 	ConfigRulesDocumentSchema,
+	ConfigSaveDocumentSchema,
 	RulesDocumentSchema,
 	evaluateConfig,
 	evaluateFlags,
@@ -88,6 +89,36 @@ describe('evaluateFlags / evaluateConfig', () => {
 		]);
 		assert.deepEqual(evaluateFlags(rules, ctx), { downloads: true, shorts_tab: false, player: 'v2' });
 		assert.deepEqual(evaluateFlags(rules, { ...ctx, platform: 'tvos' }), { downloads: false, shorts_tab: false, player: 'v2' });
+	});
+
+	it('typed keys (#1434): a save out of range is refused, a stored value is held to its range when served', () => {
+		const ok = ConfigSaveDocumentSchema.safeParse([
+			{ key: 'telemetry.sample_rate', value: 0.25 },
+			{ key: 'sync.position_push_seconds', value: 60 },
+		]);
+		assert.equal(ok.success, true);
+		for (const [key, value, why] of [
+			['telemetry.sample_rate', 1.5, 'above 1'],
+			['telemetry.sample_rate', -0.1, 'below 0'],
+			['telemetry.sample_rate', '0.5', 'not a number'],
+			['sync.position_push_seconds', 5, 'below the 10 s floor'],
+			['sync.position_push_seconds', 301, 'above 300 s'],
+			['sync.position_push_seconds', 30.5, 'not whole seconds'],
+		] as const) {
+			const res = ConfigSaveDocumentSchema.safeParse([{ key: 'home.rows', value: 1 }, { key, value }]);
+			assert.equal(res.success, false, why);
+			assert.deepEqual(res.error!.issues[0].path, [1, 'value'], why);
+		}
+		// Other keys keep free-form values
+		assert.equal(ConfigSaveDocumentSchema.safeParse([{ key: 'home.rows', value: 'anything' }]).success, true);
+		// Served: written before the range existed, held to it; a non-number is left out (the app default)
+		const stored = ConfigRulesDocumentSchema.parse([
+			{ key: 'telemetry.sample_rate', value: 7 },
+			{ key: 'sync.position_push_seconds', value: 2 },
+		]);
+		assert.deepEqual(evaluateConfig(stored, ctx), { 'telemetry.sample_rate': 1, 'sync.position_push_seconds': 10 });
+		const broken = ConfigRulesDocumentSchema.parse([{ key: 'telemetry.sample_rate', value: 'half' }, { key: 'sync.position_push_seconds', value: 45 }]);
+		assert.deepEqual(evaluateConfig(broken, ctx), { 'sync.position_push_seconds': 45 });
 	});
 
 	it('config takes the first matching value and leaves unmatched keys out', () => {
@@ -209,6 +240,15 @@ describe('/internal/app-config/:key', () => {
 		// A minimum no install source can give users yet is refused (AUN-APP-UPDATES §3.4)
 		const stranded = await app.request('/internal/app-config/versions', { method: 'PUT', headers: json, body: JSON.stringify({ 'viewer/ios': { minimumVersion: '1.0.0', latestVersion: '1.2.0' } }) }, { APP_CONFIG: kv });
 		assert.equal(stranded.status, 400);
+	});
+
+	it('a config save with a typed key out of range is refused at the value (#1434)', async () => {
+		const kv = new MemoryKV({ config: [{ key: 'sync.position_push_seconds', value: 30 }] });
+		const res = await admin().request('/internal/app-config/config', { method: 'PUT', headers: json, body: JSON.stringify([{ key: 'sync.position_push_seconds', value: 3 }]) }, { APP_CONFIG: kv });
+		assert.equal(res.status, 400);
+		const body = (await res.json()) as any;
+		assert.deepEqual(body.problems[0].path, [0, 'value']);
+		assert.deepEqual(kv.values.config, [{ key: 'sync.position_push_seconds', value: 30 }]);
 	});
 
 	it('only known keys', async () => {

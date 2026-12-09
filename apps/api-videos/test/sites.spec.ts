@@ -167,7 +167,7 @@ describe('host lookup (sites Worker)', () => {
 		await assert.rejects(grantSite(e, 'ch_other', { slug: 'mustafa-elbadry', tier: 'white-label', actor: 'a' }), /host_taken/);
 	});
 
-	it('revoke redirects to the channel; restore within 30 days brings it back', async () => {
+	it('revoke redirects to the channel; restore within the 30-day default window brings it back', async () => {
 		const e = env();
 		await grantSite(e, CH, { slug: 'mustafa-elbadry', tier: 'white-label', actor: 'a' });
 		await adminUpdateSite(e, CH, { status: 'live', actor: 'a' });

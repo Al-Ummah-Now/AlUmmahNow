@@ -1,8 +1,10 @@
 /**
  * Daily retention for error data (admin-api cron): D1 samples, references
- * and hourly counts older than 30 days (lib/errors-store.ts pruneErrorData),
+ * and hourly counts older than the error retention (Platform settings → Retention, 30 days by
+ * default; lib/errors-store.ts pruneErrorData),
  * and private source maps in R2 older than 90 days.
  */
+import { loadRetention, type RetentionBucket } from '@al-ummah/shared-types';
 import { pruneErrorData, retireCaptionReviewActions } from './errors-store';
 import { logger } from './logger';
 import type { D1Database } from './types';
@@ -33,12 +35,13 @@ export async function pruneSourceMaps(bucket: ListableBucket | undefined, now: D
   return deleted;
 }
 
-export async function runErrorRetention(env: { REPORTS_DB: D1Database; SOURCEMAPS?: ListableBucket }, now = new Date()): Promise<void> {
+export async function runErrorRetention(env: { REPORTS_DB: D1Database; SOURCEMAPS?: ListableBucket; global_settings?: RetentionBucket }, now = new Date()): Promise<void> {
   try {
+    const { errorDays } = await loadRetention(env.global_settings);
     const retiredCaptionReviews = await retireCaptionReviewActions(env.REPORTS_DB, now);
-    const d1 = await pruneErrorData(env.REPORTS_DB, now);
+    const d1 = await pruneErrorData(env.REPORTS_DB, now, errorDays);
     const maps = await pruneSourceMaps(env.SOURCEMAPS, now);
-    logger.info('[Errors] Retention done', { ...d1, sourceMaps: maps, retiredCaptionReviews });
+    logger.info('[Errors] Retention done', { ...d1, errorDays, sourceMaps: maps, retiredCaptionReviews });
   } catch (error) {
     logger.error('[Errors] Retention failed', { error: error instanceof Error ? error.message : String(error) });
   }

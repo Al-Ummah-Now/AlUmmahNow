@@ -49,7 +49,9 @@ describe('permanent deletion column', () => {
 
   it('shows days left, the next cleanup when due, or queued', () => {
     assert.equal(trashRemaining(item({}), NOW, t), 'In 20 days');
-    assert.equal(trashRemaining(item({ deletedAt: '2026-11-01T00:00:00.000Z' }), NOW, t), 'At the next cleanup');
+    assert.equal(trashRemaining(item({ deletedAt: '2026-11-01T00:00:00.000Z', purgeAfter: '2026-12-01T00:00:00.000Z' }), NOW, t), 'At the next cleanup');
+    // The days follow admin-api's purgeAfter, so a longer restore window (Platform settings → Retention) shows more
+    assert.equal(trashRemaining(item({ purgeAfter: '2027-02-08T12:00:00.000Z' }), NOW, t), 'In 50 days');
     assert.equal(trashRemaining(item({ purgeRequestedAt: NOW.toISOString() }), NOW, t), 'Queued for permanent deletion');
   });
 
@@ -76,7 +78,8 @@ describe('Recently deleted labels', () => {
   it('no longer says a delete cannot be undone', () => {
     for (const text of [en.contact.deleteConfirm, en.themeBuilder.confirmDelete, en.creators.tierDeleteBody]) {
       assert.doesNotMatch(text, /cannot be undone/);
-      assert.match(text, /\{#30\} days/);
+      // The window follows the admin setting (Platform settings → Retention)
+      assert.match(text, /\{restoreDays\} days/);
     }
   });
 });

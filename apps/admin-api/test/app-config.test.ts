@@ -148,6 +148,22 @@ describe('app versions and releases (wiki AUN-APP-UPDATES §4.2, #1434)', () => 
     assert.equal((await owner.req('/api/app-config/versions', send('PUT', { value: { 'viewer/ios': { minimumVersion: '0.0.0' } } }))).status, 200);
   });
 
+  it('telemetry sampling and the sync interval are super-admin only; admins still edit the other config rules (#1434)', async () => {
+    const admin = setup(['admin']);
+    admin.store.config = [{ key: 'home.rows', value: 2 }, { key: 'sync.position_push_seconds', value: 30 }];
+    const typed = await admin.req('/api/app-config/config', send('PUT', { value: [{ key: 'home.rows', value: 2 }, { key: 'sync.position_push_seconds', value: 60 }] }));
+    assert.equal(typed.status, 403);
+    const added = await admin.req('/api/app-config/config', send('PUT', { value: [{ key: 'home.rows', value: 2 }, { key: 'telemetry.sample_rate', value: 0.5 }, { key: 'sync.position_push_seconds', value: 30 }] }));
+    assert.equal(added.status, 403, 'adding a typed rule counts too');
+    assert.deepEqual(await admin.audit(), []);
+    const other = await admin.req('/api/app-config/config', send('PUT', { value: [{ key: 'home.rows', value: 3 }, { key: 'sync.position_push_seconds', value: 30 }] }));
+    assert.equal(other.status, 200, 'other rules stay with admins');
+    const owner = setup(['super_admin']);
+    owner.store.config = [{ key: 'sync.position_push_seconds', value: 30 }];
+    assert.equal((await owner.req('/api/app-config/config', send('PUT', { value: [{ key: 'sync.position_push_seconds', value: 60 }] }))).status, 200);
+    assert.equal((await owner.audit()).length, 1);
+  });
+
   it('admins read and refresh the release index through the internal key', async () => {
     const { req, calls } = setup(['admin']);
     assert.equal((await req('/api/app-config/releases')).status, 200);

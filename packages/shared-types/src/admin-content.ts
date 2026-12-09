@@ -10,6 +10,7 @@
  * them (Auth and Videos are separate apps).
  */
 
+import { daysUntil, restorableUntil, softDeleteDays } from './retention';
 import type { CreatorTierAssignment, CreatorTierOrigin } from './creator-tiers';
 import { normalizeRole } from './roles';
 import type { MediaRung, TranscodeResult, VideoR2State } from './media-delivery';
@@ -1027,14 +1028,10 @@ export const ADMIN_SUGGEST_LIMIT = 8;
 export const ADMIN_SUGGEST_INITIAL_LIMIT = 20;
 
 // ---------------------------------------------------------------------------
-// Soft delete (owner rule 2026-11-10): every admin delete is restorable for 30
-// days, then a scheduled cleanup purges it. "Delete permanently now" only
+// Soft delete (owner rule 2026-11-10): every admin delete is restorable for the
+// retention window (retention.ts: 30 days unless an admin set it), then a scheduled cleanup purges it. "Delete permanently now" only
 // queues the item for that same cleanup; the cleanup is the one hard-delete path.
 // ---------------------------------------------------------------------------
-
-/** Days a soft-deleted item stays restorable before the cleanup purges it. */
-export const SOFT_DELETE_RETENTION_DAYS = 30;
-const DAY_MS = 86_400_000;
 
 export const ADMIN_DELETION_KINDS = ['channel', 'video', 'comment', 'playlist', 'post', 'user'] as const;
 export type AdminDeletionKind = (typeof ADMIN_DELETION_KINDS)[number];
@@ -1085,19 +1082,18 @@ export interface AdminDeletionPage {
   lastRun: AdminDeletionCleanupRun | null;
 }
 
-/** deletedAt + 30 days, as an ISO string. */
-export function purgeAfterOf(deletedAt: string): string {
-  const at = Date.parse(deletedAt);
-  return new Date((Number.isFinite(at) ? at : 0) + SOFT_DELETE_RETENTION_DAYS * DAY_MS).toISOString();
+/** deletedAt + the restore window (Platform settings → Retention), as an ISO string. */
+export function purgeAfterOf(deletedAt: string, days = softDeleteDays()): string {
+  return restorableUntil(deletedAt, days);
 }
 
 /** Whole days left before the cleanup purges it (0 when due). */
-export function deletionDaysLeft(deletion: Pick<AdminDeletion, 'deletedAt'>, now: number = Date.now()): number {
-  const left = Date.parse(purgeAfterOf(deletion.deletedAt)) - now;
-  return left <= 0 ? 0 : Math.ceil(left / DAY_MS);
+export function deletionDaysLeft(deletion: Pick<AdminDeletion, 'deletedAt'> & { purgeAfter?: string | null }, now: number = Date.now()): number {
+  // The server's purgeAfter follows the admin's window; a browser only knows the default
+  return daysUntil(deletion.purgeAfter ?? purgeAfterOf(deletion.deletedAt), now);
 }
 
-/** Whether the cleanup should purge it now: 30 days are up, or an admin queued it. */
+/** Whether the cleanup should purge it now: the restore window is over, or an admin queued it. */
 export function isPurgeDue(deletion: Pick<AdminDeletion, 'deletedAt' | 'purgeRequestedAt' | 'purgedAt'>, now: number = Date.now()): boolean {
   if (deletion.purgedAt) return false;
   if (deletion.purgeRequestedAt) return true;

@@ -2,10 +2,10 @@
 
 /**
  * Studio's Recently deleted (creator deletes are soft; api-videos
- * lib/creatorDeletions.ts): restore within 30 days, or queue a video for
+ * lib/creatorDeletions.ts): restore within the restore window (admin Platform settings → Retention, 30 days by default), or queue a video for
  * permanent deletion at the next cleanup. Same bulk bar as the Videos tab.
  */
-import { dateTimeFormat, numberFormat, fillTemplate, SOFT_DELETE_RETENTION_DAYS, formatNumber } from '@al-ummah/shared-types';
+import { dateTimeFormat, numberFormat, fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -15,6 +15,7 @@ import { listDeletedVideos, purgeVideos, restoreVideos, type BulkSummary, type D
 import { isLimitRefusal, type LimitRefusal } from '@/lib/studio/limits';
 import { logger } from '@/lib/logger-client';
 import { MAX_BULK_SELECTION } from '@/lib/studio/videos';
+import { useRestoreDays } from '@/lib/studio/retention-client';
 
 import { metaSeparator } from '@/lib/i18n/meta-separator';
 const DAY_MS = 86_400_000;
@@ -31,6 +32,7 @@ interface Props {
 }
 
 export function DeletedVideos({ locale, channelId, onChanged }: Props) {
+  const restoreDays = useRestoreDays();
   const { t } = useLanguage();
   const text = t.studio.videos.trash;
   const bulk = t.studio.videos.bulk;
@@ -122,7 +124,7 @@ export function DeletedVideos({ locale, channelId, onChanged }: Props) {
 
   return (
     <div data-testid="studio-deleted">
-      <p className="mb-3 text-sm text-muted-foreground">{fillTemplate(locale, text.intro, { days: SOFT_DELETE_RETENTION_DAYS })}</p>
+      <p className="mb-3 text-sm text-muted-foreground">{fillTemplate(locale, text.intro, { days: restoreDays })}</p>
       <p role="status" aria-live="polite" className={notice ? 'mb-3 text-sm text-foreground' : 'sr-only'}>{notice}</p>
 
       {selected.size > 0 && (
@@ -144,7 +146,7 @@ export function DeletedVideos({ locale, channelId, onChanged }: Props) {
           {[0, 1, 2].map((row) => <Skeleton key={row} className="h-14 w-full" />)}
         </div>
       ) : items.length === 0 ? (
-        <p className="py-12 text-center text-muted-foreground" data-testid="studio-deleted-empty">{fillTemplate(locale, text.empty, { days: SOFT_DELETE_RETENTION_DAYS })}</p>
+        <p className="py-12 text-center text-muted-foreground" data-testid="studio-deleted-empty">{fillTemplate(locale, text.empty, { days: restoreDays })}</p>
       ) : (
         <ul className="divide-y divide-border rounded-md border border-border">
           {items.map((video) => (

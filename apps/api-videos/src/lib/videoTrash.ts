@@ -1,7 +1,7 @@
 /**
  * Creator soft deletes of videos: the rules (owner rule 2026-11-10, same as
  * admin deletes). DELETE /api/videos/:id and bulk-delete hide the video at
- * once and keep it restorable for 30 days; then the hourly deletion cleanup
+ * once and keep it restorable for the restore window (Platform settings → Retention, 30 days by default); then the hourly deletion cleanup
  * (lib/admin/deletions.ts runDeletionCleanup) purges it through the admin
  * video.purge job: R2 record, Bunny Stream video, notifications and the
  * VideoDelete message, exactly what the old hard delete did.
@@ -17,7 +17,7 @@
  *
  *   delete    → isDeleted, deletedAt, deletedBy, ownerDeletion, hold owner:deleted; row recorded
  *   restore   → marks removed, hold lifted, row removed. Refused (410) once the
- *               30 days are up or the purge has started; a queued purge
+ *               the restore window is over or the purge has started; a queued purge
  *               ("Delete permanently", bulk-purge) can still be undone
  *   purge     → bulk-purge queues the row for the next run; DELETE …/permanent starts it now
  *
@@ -29,7 +29,7 @@ import {
 	applySuspensionHold,
 	liftSuspensionHold,
 	purgeAfterOf,
-	SOFT_DELETE_RETENTION_DAYS,
+	softDeleteDays,
 	type AdminDeletion,
 	type SearchDb,
 	type SuspendableRecord,
@@ -198,7 +198,7 @@ export async function softDeleteVideo(env: TrashEnv, id: string, actorId: string
 
 /**
  * The creator deletion of `video` if it can still be restored: not deleted
- * (409), an admin delete (403), purge started or 30 days up (410).
+ * (409), an admin delete (403), purge started or the restore window over (410).
  */
 async function restorableDeletion(env: TrashEnv, video: Row, now: number): Promise<AdminDeletion> {
 	if (video.isDeleted !== true) throw new TrashError('not_deleted');
@@ -295,7 +295,7 @@ interface TrashRow {
 }
 
 /**
- * One page of a channel's creator deletes still in their 30 days and not
+ * One page of a channel's creator deletes still in their restore window and not
  * being purged, newest first (admin removals are left out). Cursor =
  * `<deleted_at>|<video id>`. Pages can come back short when rows are
  * filtered; follow the cursor until it is null.
@@ -308,7 +308,7 @@ export async function channelTrashRows(
 ): Promise<{ rows: TrashRow[]; cursor: string | null }> {
 	const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
 	const where = ["kind = 'video'", 'channel_id = ?', 'purged_at IS NULL', 'purge_started_at IS NULL', 'deleted_at > ?'];
-	const args: unknown[] = [channelId, new Date(now - SOFT_DELETE_RETENTION_DAYS * DAY_MS).toISOString()];
+	const args: unknown[] = [channelId, new Date(now - softDeleteDays() * DAY_MS).toISOString()];
 	if (query.cursor) {
 		const split = query.cursor.lastIndexOf('|');
 		if (split > 0) {

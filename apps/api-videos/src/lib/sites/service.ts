@@ -7,7 +7,7 @@
  * - publicSiteForHost: what the sites Worker renders for a Host header.
  */
 import {
-	SITE_RESTORE_DAYS,
+	softDeleteDays,
 	SITE_TIER_SEEDS,
 	SITE_LOCALES,
 	SITE_PLATFORM_MARKS,
@@ -248,7 +248,7 @@ export async function restoreSite(env: SitesEnv, channelId: string, actor: strin
 	if (!current) throw new SiteError(404, 'site_not_found');
 	const s = current.settings;
 	if (s.status !== 'revoked') return s;
-	if (s.revokedAt && now.getTime() - Date.parse(s.revokedAt) > SITE_RESTORE_DAYS * 86_400_000) throw new SiteError(409, 'restore_window_passed');
+	if (s.revokedAt && now.getTime() - Date.parse(s.revokedAt) > softDeleteDays() * 86_400_000) throw new SiteError(409, 'restore_window_passed');
 	const after: SiteSettings = {
 		...s,
 		status: s.statusBeforeRevoke && s.statusBeforeRevoke !== 'revoked' ? s.statusBeforeRevoke : 'setup',
