@@ -106,7 +106,7 @@ export function FlipSection({ globalOrder }: { globalOrder: MediaProviderId[] | 
           <Autocomplete
             kind="channel"
             mode="pick"
-            label={t('mediaBackfill.channelId')}
+            label={t('mediaBackfill.flipChannelPicker')}
             defaultValue={channelId}
             showIds={false}
             disabled={busy}

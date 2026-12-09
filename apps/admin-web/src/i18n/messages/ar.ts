@@ -6684,6 +6684,7 @@ const ar: Messages = {
     flipTitle: 'تشغيل R2 أولًا',
     flipHint: 'يستخدم إعدادات المزوّدين نفسها في صفحة التوصيل. يبقى Bunny احتياطيًا، والمرئي الذي ليست له نسخة جاهزة على R2 يستمر تشغيله من Bunny. لكل مرئي: حدّد المرئيات التي تم التحقق منها في عملية أعلاه.',
     flipChannelTitle: 'قناة واحدة',
+    flipChannelPicker: 'القناة التي تُشغَّل من R2 أولًا',
     channelCheck: 'افحص',
     channelCheckFailed: 'تعذّر فحص القناة.',
     channelVerified: 'تم التحقق على R2: {verified} من {videos} من المرئيات',
