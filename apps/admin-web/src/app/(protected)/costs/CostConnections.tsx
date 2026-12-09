@@ -136,7 +136,7 @@ function ConnectionCard({ view, releaseInUse = false }: { view: CostCredentialVi
       <div className="mt-4 flex flex-1 flex-col gap-3">
         {/* Only the key field is the form: Remove's confirm dialog has a form of its own */}
         <form id={`${ids}-form`} onSubmit={save} noValidate data-testid={`costs-connection-${p}-form`}>
-          <label htmlFor={`${ids}-key`} className="block text-sm font-medium text-fg">{t('costs.connections.keyLabel', { provider: name })}</label>
+          <label htmlFor={`${ids}-key`} className="block text-sm font-medium text-fg">{t('costs.connections.keyLabel')}</label>
           <input
             id={`${ids}-key`}
             type="password"
