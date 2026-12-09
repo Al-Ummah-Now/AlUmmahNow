@@ -6693,6 +6693,7 @@ const en = {
     flipTitle: 'Play R2 first',
     flipHint: 'Uses the same provider settings as the Delivery page. Bunny stays the fallback, and a video without a ready R2 copy keeps playing from Bunny. Per video: select verified videos in a run above.',
     flipChannelTitle: 'One channel',
+    flipChannelPicker: 'Channel to play from R2 first',
     channelCheck: 'Check',
     channelCheckFailed: 'The channel could not be checked.',
     channelVerified: 'Verified on R2: {verified} of {videos} videos',
