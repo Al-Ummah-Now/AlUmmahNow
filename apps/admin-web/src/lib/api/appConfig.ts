@@ -89,15 +89,27 @@ export interface AppReleasesView {
   staleness?: AppReleasesStaleness;
 }
 
+/** One channel's last reads of a GitHub repo (api-videos releases.ts ChannelHealth) */
+export interface AppReleasesChannelHealth {
+  okAt?: string;
+  failedAt?: string;
+  reason?: string;
+  /** Which tag and why, for a quarantined or waiting newer release */
+  detail?: string;
+  failingSince?: string;
+}
+
 export interface AppReleasesHealth {
   runAt: string;
-  sources: Record<string, { okAt?: string; failedAt?: string; reason?: string; failingSince?: string; via?: 'feed' | 'latest' }>;
+  /** `beta`: only while the beta channel alone is behind */
+  sources: Record<string, AppReleasesChannelHealth & { via?: 'feed' | 'latest'; beta?: AppReleasesChannelHealth }>;
 }
 
 export interface AppReleasesStaleness {
   stale: boolean;
   /** `detail`: which tag and why, for a quarantined or waiting newer release */
-  repos: { repo: string; since: string | null; reason: string | null; detail?: string | null }[];
+  /** `channel`: `beta` when only the beta channel is behind */
+  repos: { repo: string; channel?: 'beta' | 'stable' | null; since: string | null; reason: string | null; detail?: string | null }[];
   lastOkAt: string | null;
   afterHours: number;
 }

@@ -99,6 +99,16 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
     );
   };
 
+  /** The last time the index changed (none yet: the epoch the empty index carries) */
+  const changedAt = view?.updatedAt && !view.updatedAt.startsWith('1970') ? view.updatedAt : null;
+  /** A stale repo; `beta`: only its beta channel is behind */
+  const staleRepo = (r: { repo: string; channel?: string | null }) => (
+    <>
+      <bdi dir="ltr">{r.repo}</bdi>
+      {r.channel === 'beta' ? ` (${t('appConfig.releases.staleBeta')})` : null}
+    </>
+  );
+
   const cell = 'flex items-baseline gap-3 px-3 py-1 md:table-cell md:py-2';
   /** The column's name beside its value, on phones only (the table's header names it from md up) */
   const label = (column: 'colPlatform' | 'colChannel' | 'colLatest' | 'colReleased' | 'colSignature' | 'colStores' | 'colMinimum') => (
@@ -240,8 +250,8 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
         </button>
         <span className="text-sm text-fg-muted" data-testid="app-releases-checked">
           {view?.health?.runAt ? fillNodes(t('appConfig.releases.checked'), { date: <LocalTime value={view.health.runAt} withTime /> }) : null}
-          {view?.health?.runAt ? ' · ' : null}
-          {view?.updatedAt && !view.updatedAt.startsWith('1970') ? fillNodes(t('appConfig.releases.updated'), { date: <LocalTime value={view.updatedAt} withTime /> }) : t('appConfig.releases.never')}
+          {view?.health?.runAt && changedAt ? ' · ' : null}
+          {changedAt ? fillNodes(t('appConfig.releases.updated'), { date: <LocalTime value={changedAt} withTime /> }) : view?.health?.runAt ? null : t('appConfig.releases.never')}
         </span>
         <span role="status" aria-live="polite" className="text-sm">
           {notice && <span className={notice.tone === 'ok' ? 'text-success-fg' : 'text-danger-fg'} data-testid="app-releases-notice">{notice.text}</span>}
@@ -254,10 +264,10 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
           <p className="text-sm text-fg-muted">{t('appConfig.releases.stale', { hours: view.staleness.afterHours })}</p>
           <ul className="space-y-0.5 text-sm text-fg">
             {view.staleness.repos.map((r) => (
-              <li key={r.repo}>
+              <li key={`${r.repo}:${r.channel ?? ''}`}>
                 {r.since
-                  ? fillNodes(t('appConfig.releases.staleRow'), { repo: <bdi dir="ltr">{r.repo}</bdi>, date: <LocalTime value={r.since} withTime />, reason: staleReason(r.reason, r.detail) })
-                  : fillNodes(t('appConfig.releases.staleRowNever'), { repo: <bdi dir="ltr">{r.repo}</bdi>, reason: staleReason(r.reason, r.detail) })}
+                  ? fillNodes(t('appConfig.releases.staleRow'), { repo: staleRepo(r), date: <LocalTime value={r.since} withTime />, reason: staleReason(r.reason, r.detail) })
+                  : fillNodes(t('appConfig.releases.staleRowNever'), { repo: staleRepo(r), reason: staleReason(r.reason, r.detail) })}
               </li>
             ))}
           </ul>

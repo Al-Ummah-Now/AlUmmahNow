@@ -92,8 +92,10 @@ export class AppConfigGet extends PublicRoute {
 		const [releases, availability, health] = enabled
 			? await Promise.all([readReleases(kv), kv ? kv.get(AVAILABILITY_KEY, { type: 'json', cacheTtl: 60 }) : Promise.resolve(null), readReleasesHealth(kv, 60)])
 			: [emptyReleases(), null, null];
+		// Only the GitHub repo this build installs from, and its channel (a beta that is behind doesn't hold up stable).
+		// No such repo (the web, TV stores, the admin apps from the private bucket): never stale.
 		const repo = releaseRepoFor(query.app, query.platform);
-		const stale = enabled && indexStaleness(health, new Date(), repo ? [repo] : undefined).stale;
+		const stale = enabled && repo !== null && indexStaleness(health, new Date(), [repo], query.channel ?? 'stable').stale;
 		const ctx = { app: query.app, platform: query.platform, version: query.version, locale: query.locale, installId: query.installId };
 		const body = buildAppConfig(
 			{ ...ctx, channel: query.channel, source: query.source, arch: query.arch },
@@ -102,7 +104,8 @@ export class AppConfigGet extends PublicRoute {
 			{ enabled, releases, availability: (availability ?? {}) as AvailabilityDocument, adminAppsUrl: c.env.ADMIN_APPS_URL, noKeys: noKeyRepos(releases, c.env.UPDATE_ROOT_KEYS), stale },
 		);
 		// "Up to date" would be a guess: say the check couldn't be confirmed (wiki AUN-APP-UPDATES §3.2)
-		if (cannotConfirm(query, body.update)) return apiError(c, 503, 'service_unavailable', { error: 'release_index_stale' }, { 'Retry-After': '600', 'Cache-Control': 'no-store' });
+		// Expected, not an error group: the stale index already has its one Errors item, and apps ask every hour
+		if (cannotConfirm(query, body.update)) return apiError(c, 503, 'service_unavailable', { error: 'release_index_stale' }, { 'Retry-After': '600', 'Cache-Control': 'no-store', 'X-Error-Expected': 'release_index_stale' });
 		c.header('Cache-Control', 'public, max-age=300');
 		return c.json(body);
 	}
