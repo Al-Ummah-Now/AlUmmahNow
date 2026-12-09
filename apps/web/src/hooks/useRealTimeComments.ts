@@ -113,6 +113,8 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
   // Latest state for callbacks that must not be re-created on every change
   const commentsRef = useRef(comments);
   const repliesRef = useRef(replies);
+  // Realtime events that arrive while the initial/sort listComments request is in flight (#1021)
+  const pendingRealtimeRef = useRef<CommentRealtimeEvent[] | null>(null);
   useEffect(() => { commentsRef.current = comments; }, [comments]);
   useEffect(() => { repliesRef.current = replies; }, [replies]);
 
@@ -178,6 +180,7 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
   // Live updates for other viewers
   const handleRealtime = useCallback((data: unknown) => {
     if (!isCommentEvent(data) || data.videoId !== videoId) return;
+    if (pendingRealtimeRef.current) pendingRealtimeRef.current.push(data);
     logger.debug('[useRealTimeComments] Realtime event', { type: data.type, commentId: data.commentId, parentCommentId: data.parentCommentId });
 
     if (data.type === 'comment_added' && data.comment) {
@@ -211,31 +214,94 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
   useEffect(() => {
     if (!loadFromApi || !videoId) return;
     let cancelled = false;
+    pendingRealtimeRef.current = [];
     (async () => {
       setIsLoading(true);
       setLoadError(false);
       try {
         const page = await listComments(videoId, { limit: COMMENTS_PAGE_SIZE, sort });
         if (cancelled) return;
+        const buffered = pendingRealtimeRef.current ?? [];
+        pendingRealtimeRef.current = null;
         if (!page) {
           logger.warn('[useRealTimeComments] Failed to load comments', { videoId, sort });
           setLoadError(true);
           return;
         }
-        setComments(page.comments);
-        setReplies({});
-        setTotal(page.total);
+        // Replay realtime events received while listComments was in flight so a stale
+        // snapshot never wipes out a live comment that arrived first (#1021).
+        let mergedComments = [...page.comments];
+        let mergedTotal = page.total;
+        const mergedReplies: Record<string, ReplyThread> = {};
+        for (const event of buffered) {
+          if (event.type === 'comment_added' && event.comment) {
+            const incoming = event.comment as Comments;
+            if (event.parentCommentId) {
+              const current = mergedReplies[event.parentCommentId] || EMPTY_THREAD;
+              if (!current.items.some((r) => r.id === incoming.id)) {
+                mergedReplies[event.parentCommentId] = { ...current, items: [...current.items, incoming] };
+                mergedComments = mergedComments.map((c) =>
+                  c.id === event.parentCommentId ? { ...c, repliesCount: (c.repliesCount || 0) + 1 } : c,
+                );
+              }
+            } else if (!mergedComments.some((c) => c.id === incoming.id)) {
+              const pinned = mergedComments.filter((c) => c.isPinned);
+              const rest = mergedComments.filter((c) => !c.isPinned);
+              mergedComments = [...pinned, incoming, ...rest];
+              mergedTotal += 1;
+            }
+          } else if (event.type === 'comment_updated' && event.comment) {
+            const update = event.comment;
+            mergedComments = mergedComments.map((c) => (c.id === event.commentId ? { ...c, ...update, author: c.author } : c));
+            for (const [parentId, thread] of Object.entries(mergedReplies)) {
+              if (thread.items.some((r) => r.id === event.commentId)) {
+                mergedReplies[parentId] = {
+                  ...thread,
+                  items: thread.items.map((r) => (r.id === event.commentId ? { ...r, ...update, author: r.author } : r)),
+                };
+              }
+            }
+          } else if (event.type === 'comment_deleted') {
+            const beforeLen = mergedComments.length;
+            mergedComments = mergedComments.filter((c) => c.id !== event.commentId);
+            if (mergedComments.length < beforeLen) {
+              mergedTotal = Math.max(0, mergedTotal - 1);
+              delete mergedReplies[event.commentId];
+            } else {
+              const owningParent = event.parentCommentId
+                || Object.entries(mergedReplies).find(([, thread]) => thread.items.some((r) => r.id === event.commentId))?.[0]
+                || null;
+              if (owningParent && mergedReplies[owningParent]) {
+                const prevItems = mergedReplies[owningParent].items;
+                const nextItems = prevItems.filter((r) => r.id !== event.commentId);
+                if (nextItems.length < prevItems.length) {
+                  mergedReplies[owningParent] = { ...mergedReplies[owningParent], items: nextItems };
+                  mergedComments = mergedComments.map((c) =>
+                    c.id === owningParent ? { ...c, repliesCount: Math.max(0, (c.repliesCount || 0) - 1) } : c,
+                  );
+                }
+              }
+            }
+          }
+        }
+        setComments(mergedComments);
+        setReplies(mergedReplies);
+        setTotal(mergedTotal);
         setNextCursor(page.nextCursor);
         setCommentSettings(page.commentSettings);
       } catch (error) {
         logger.error('[useRealTimeComments] Error loading comments', { videoId, error });
         if (!cancelled) setLoadError(true);
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (!cancelled) {
+          pendingRealtimeRef.current = null;
+          setIsLoading(false);
+        }
       }
     })();
     return () => {
       cancelled = true;
+      pendingRealtimeRef.current = null;
     };
   }, [videoId, loadFromApi, sort]);
 
