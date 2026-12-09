@@ -26,6 +26,7 @@ import R2Repository from '../r2Repo';
 import { logger } from '../logger';
 import { markPublished } from '../published';
 import { announceNewVideo } from '../notification-events';
+import { bumpVideoListGenerationNow } from '../videoListCache';
 import { enqueueNotification, type NotificationsEnv } from '../notifications';
 import { queueReviewScan, type ReviewScanEnv } from './scan';
 
@@ -61,9 +62,12 @@ export const TAKEN = { ok: false, status: 409, why: 'not the current review' } a
 
 const repo = (env: ReviewApplyEnv) => new R2Repository<ReviewedVideo>(env.videos);
 
-/** After a write: publish side effects when the video just became visible to everyone. */
+/** After a write: bust list caches whenever public visibility flips, and announce newly visible videos. */
 async function afterVisibilityChange(env: ReviewApplyEnv, before: ReviewedVideo | null, after: ReviewedVideo): Promise<void> {
-	if (!isVideoPubliclyVisible(after) || (before && isVideoPubliclyVisible(before))) return;
+	const wasVisible = !!before && isVideoPubliclyVisible(before);
+	const nowVisible = isVideoPubliclyVisible(after);
+	if (wasVisible !== nowVisible) await bumpVideoListGenerationNow();
+	if (!nowVisible || wasVisible) return;
 	await announceNewVideo(env as never, after as never).catch((error) =>
 		logger.warn('[Review] Subscriber announcement failed after approval', { videoId: after.id, error: error instanceof Error ? error.message : String(error) }),
 	);

@@ -56,6 +56,7 @@ import { streamKey } from '../live/streams';
 import { coveredBy, deleteBunny, deleteSessionMedia, forgetRemovedRecordings, lateRendition, recordingFiles, recordingInstruction, storedRecordings, type CopiedList, type RecordingEnv, type StoredRecording } from './recordings';
 import { appendDownloadRevocation } from '../downloads/revocations';
 import { DESIGN_IMAGE_PATH_PREFIX, rejectDesignImageByPath } from '../channel-design/images';
+import { bumpVideoListGenerationNow } from '../videoListCache';
 
 export type ContainEnv = AdminServiceEnv & EvidenceEnv & Partial<MediaEnv> & ErrorReporterEnv & Record<string, unknown>;
 
@@ -149,6 +150,7 @@ export async function hideNow(env: ContainEnv, caseId: string, matchedUrl: strin
 		});
 		hidden = !!saved;
 		if (saved) {
+			await bumpVideoListGenerationNow();
 			await queue.send(MessageType.VideoEdit, { videoId: r.videoId, userId: saved.userId, channelId: saved.channelId, action: 'deleted' }).catch(() => undefined);
 			// Public renditions are served with no Worker: start the move to the private bucket now
 			if (accessDrift(saved as never) === 'priv') await queueMediaMove(env as unknown as MediaEnv, r.videoId, 'priv').catch(() => false);
@@ -198,6 +200,7 @@ export async function hideNow(env: ContainEnv, caseId: string, matchedUrl: strin
 		});
 		hidden = !!saved || hidden;
 		if (saved) {
+			if (r.kind === 'channel_image') await bumpVideoListGenerationNow();
 			const type = r.kind === 'channel_image' ? MessageType.ChannelUpdate : MessageType.ProfileUpdate;
 			await queue.send(type, r.kind === 'channel_image' ? { channelId: key, userId: saved.userId, timestamp: now() } : { userId: key!, timestamp: now() }).catch(() => undefined);
 		}

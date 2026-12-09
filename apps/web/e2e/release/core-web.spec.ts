@@ -89,48 +89,54 @@ test.describe('Release: live comments', () => {
     const channelId = ((await channelRes.json()) as { result: { channel: { id: string } } }).result.channel.id;
 
     const viewerContext = await browser.newContext();
-    await answerConsent(viewerContext);
-    const viewer = await viewerContext.newPage();
-    const subscribed = new Promise<void>((resolve) => {
-      viewer.on('websocket', (socket) => {
-        socket.on('framereceived', (frame) => {
-          if (String(frame.payload).includes(`"video:${video!.id}"`) && String(frame.payload).includes('subscribed')) resolve();
+    let commentId: string | undefined;
+    try {
+      await answerConsent(viewerContext);
+      const viewer = await viewerContext.newPage();
+      const subscribed = new Promise<void>((resolve) => {
+        viewer.on('websocket', (socket) => {
+          socket.on('framereceived', (frame) => {
+            if (String(frame.payload).includes(`"video:${video!.id}"`) && String(frame.payload).includes('subscribed')) resolve();
+          });
         });
       });
-    });
-    await viewer.goto(watchUrl(video!.id));
-    await subscribed;
+      await viewer.goto(watchUrl(video!.id));
+      await subscribed;
 
-    const text = `release live comment ${Date.now()}`;
-    // Through the API: commenting needs an active channel, and one created this
-    // way isn't in the web session. Delivery to the other viewer is what's tested.
-    const posted = await apiFetch(author, `/api/videos/${video!.id}/comments`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', channelId },
-      body: JSON.stringify({ text, channelId }),
-    });
-    expect(posted.status, `POST comment: ${await posted.clone().text()}`).toBeLessThan(300);
+      const text = `release live comment ${Date.now()}`;
+      // Through the API: commenting needs an active channel, and one created this
+      // way isn't in the web session. Delivery to the other viewer is what's tested.
+      const posted = await apiFetch(author, `/api/videos/${video!.id}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', channelId },
+        body: JSON.stringify({ text, channelId }),
+      });
+      expect(posted.status, `POST comment: ${await posted.clone().text()}`).toBeLessThan(300);
+      commentId = ((await posted.json().catch(() => null)) as { result?: { comment?: { id?: string } } } | null)?.result?.comment?.id;
 
-    const shown = viewer.getByTestId('comment').filter({ hasText: text }).first();
-    await expect(shown).toBeVisible({ timeout: 20000 });
+      const shown = viewer.getByTestId('comment').filter({ hasText: text }).first();
+      await expect(shown).toBeVisible({ timeout: 20000 });
 
-    const list = await apiFetch(author, `/api/videos/${video!.id}/comments?limit=20`);
-    const body = (await list.json()) as { result?: { comments?: Array<{ id: string; text: string; dislikesCount?: number }> } };
-    const mine = body.result?.comments?.find((c) => c.text === text);
+      const list = await apiFetch(author, `/api/videos/${video!.id}/comments?limit=20`);
+      const body = (await list.json()) as { result?: { comments?: Array<{ id: string; text: string; dislikesCount?: number }> } };
+      const mine = body.result?.comments?.find((c) => c.text === text);
+      if (mine) commentId = mine.id;
 
-    // Comment dislikes are turned off: no control, the route answers 410, nothing counted
-    if (await dislikesTurnedOff(COMMENT_DISLIKES)) {
-      await expect(shown.locator('.lucide-thumbs-down')).toHaveCount(0);
-      expect(mine, 'the new comment is listed').toBeTruthy();
-      const dislike = await apiFetch(author, `/api/videos/${video!.id}/comments/${mine!.id}/dislikes`, { method: 'POST', headers: { channelId } });
-      expect(dislike.status, `POST comment dislike: ${await dislike.clone().text()}`).toBe(410);
-      expect(((await dislike.json()) as { code?: string }).code).toBe('dislikes_disabled');
-      expect(mine!.dislikesCount ?? 0).toBe(0);
-    } else {
-      test.info().annotations.push({ type: 'not-deployed', description: "QA still has comment dislikes (its API predates 2026-11-12); the no-dislike check is skipped" });
+      // Comment dislikes are turned off: no control, the route answers 410, nothing counted
+      if (await dislikesTurnedOff(COMMENT_DISLIKES)) {
+        await expect(shown.locator('.lucide-thumbs-down')).toHaveCount(0);
+        expect(mine, 'the new comment is listed').toBeTruthy();
+        const dislike = await apiFetch(author, `/api/videos/${video!.id}/comments/${mine!.id}/dislikes`, { method: 'POST', headers: { channelId } });
+        expect(dislike.status, `POST comment dislike: ${await dislike.clone().text()}`).toBe(410);
+        expect(((await dislike.json()) as { code?: string }).code).toBe('dislikes_disabled');
+        expect(mine!.dislikesCount ?? 0).toBe(0);
+      } else {
+        test.info().annotations.push({ type: 'not-deployed', description: "QA still has comment dislikes (its API predates 2026-11-12); the no-dislike check is skipped" });
+      }
+    } finally {
+      await viewerContext.close();
+      if (commentId) await apiFetch(author, `/api/videos/${video!.id}/comments/${commentId}`, { method: 'DELETE', headers: { channelId } });
     }
-    await viewerContext.close();
-    if (mine) await apiFetch(author, `/api/videos/${video!.id}/comments/${mine.id}`, { method: 'DELETE', headers: { channelId } });
   });
 });
 

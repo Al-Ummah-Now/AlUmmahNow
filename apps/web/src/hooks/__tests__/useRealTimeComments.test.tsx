@@ -126,4 +126,58 @@ describe('useRealTimeComments — initial load vs realtime race (#1021)', () => 
     expect(result.current.comments).toEqual([]);
     expect(result.current.commentsCount).toBe(0);
   });
+
+  it('does not double-count repliesCount when replaying a reply already counted in listComments', async () => {
+    let resolvePage!: (page: { comments: Comments[]; total: number; nextCursor: string | null; commentSettings: 'on' }) => void;
+    mockListComments.mockReturnValue(new Promise((resolve) => { resolvePage = resolve; }));
+
+    const { result } = renderHook(() => useRealTimeComments({ videoId: 'vid-1', channelId: '' }));
+    const reply = makeComment('r-live', 'live reply');
+
+    act(() => {
+      subscribedHandler!({
+        type: 'comment_added',
+        videoId: 'vid-1',
+        commentId: 'r-live',
+        parentCommentId: 'p-1',
+        comment: reply,
+      });
+    });
+
+    // Snapshot already includes r-live in parent's repliesCount
+    const parent = { ...makeComment('p-1', 'parent'), repliesCount: 1 };
+    await act(async () => {
+      resolvePage({ comments: [parent], total: 1, nextCursor: null, commentSettings: 'on' });
+    });
+
+    expect(result.current.comments[0].repliesCount).toBe(1);
+    expect(result.current.replies['p-1'].items.map((r) => r.id)).toEqual(['r-live']);
+  });
+
+  it('raises repliesCount when replaying a reply onto a stale listComments snapshot with repliesCount 0', async () => {
+    let resolvePage!: (page: { comments: Comments[]; total: number; nextCursor: string | null; commentSettings: 'on' }) => void;
+    mockListComments.mockReturnValue(new Promise((resolve) => { resolvePage = resolve; }));
+
+    const { result } = renderHook(() => useRealTimeComments({ videoId: 'vid-1', channelId: '' }));
+    const reply = makeComment('r-stale', 'live reply before snapshot');
+
+    act(() => {
+      subscribedHandler!({
+        type: 'comment_added',
+        videoId: 'vid-1',
+        commentId: 'r-stale',
+        parentCommentId: 'p-1',
+        comment: reply,
+      });
+    });
+
+    // Stale snapshot has repliesCount: 0
+    const parent = { ...makeComment('p-1', 'parent'), repliesCount: 0 };
+    await act(async () => {
+      resolvePage({ comments: [parent], total: 1, nextCursor: null, commentSettings: 'on' });
+    });
+
+    expect(result.current.comments[0].repliesCount).toBe(1);
+    expect(result.current.replies['p-1'].items.map((r) => r.id)).toEqual(['r-stale']);
+  });
 });

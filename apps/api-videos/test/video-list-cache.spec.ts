@@ -4,8 +4,10 @@ import { syncSearchDocument } from '@al-ummah/shared-types';
 import { TrendingGet } from '../src/endpoints/discovery/discovery';
 import { VideosList } from '../src/endpoints/video/videoList';
 import { announceAndRecordProcessingResult } from '../src/lib/notification-events';
+import { applyReviewDecision, applyReviewOutcome } from '../src/lib/review/apply';
+import { hideNow } from '../src/lib/csam/contain';
 import { changesVideoList, videoListInvalidation } from '../src/lib/videoListCache';
-import { MemoryBucket, buildApp, videoFixture } from './helpers';
+import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
 /**
@@ -133,6 +135,107 @@ describe('GET /api/videos first page: dropped from the cache when the list chang
 		const body = (await res.json()) as { data: Array<{ id: string; channelNameLocalized?: Record<string, string> }> };
 		assert.deepEqual(body.data.map((v) => v.id).sort(), ['new1', 'seed1']);
 		assert.equal(body.data.find((v) => v.id === 'new1')?.channelNameLocalized?.ar, 'قناة اختبار الاسم');
+	});
+
+	it('private, unlisted, draft, and scheduled videos turning ready keep the cached first page warm', async () => {
+		const { videos, env } = setup();
+		const a = app(videos);
+		// Populate the cache with [a1, a2]
+		assert.deepEqual(await listedIds(a, env), ['a1', 'a2']);
+		// Mutate a2 behind the API's back so any cache eviction is immediately observable
+		await videos.put('a2', JSON.stringify(videoFixture({ id: 'a2', isDeleted: true })));
+
+		const nonPublicVariants = [
+			videoFixture({ id: 'priv1', isPublic: false, uploadStatus: 'ready' }),
+			videoFixture({ id: 'unlisted1', isPublic: false, isUnlisted: true, uploadStatus: 'ready' }),
+			videoFixture({ id: 'draft1', isPublic: true, isDraft: true, uploadStatus: 'ready' }),
+			videoFixture({ id: 'sched1', isPublic: false, scheduledPublishStatus: 'scheduled', uploadStatus: 'ready' }),
+			videoFixture({ id: 'review1', isPublic: true, uploadStatus: 'ready', review: { status: 'checking', reviewId: 'r1', timing: 'pre', since: '2026-11-01T00:00:00.000Z' } }),
+		];
+		for (const v of nonPublicVariants) {
+			await videos.put(v.id, JSON.stringify(v));
+			await announceAndRecordProcessingResult(env as never, v as never, 'ready');
+		}
+
+		// Cache must still be warm (serves the pre-mutation [a1, a2] snapshot)
+		assert.deepEqual(await listedIds(a, env), ['a1', 'a2']);
+	});
+
+	it('review approval, NSFW auto-hold, and moderator rejection drop the cached first page immediately', async () => {
+		const checking = videoFixture({
+			id: 'rev1',
+			channelId: 'ch1',
+			dateCreated: '2026-11-03T00:00:00.000Z',
+			review: { status: 'checking', reviewId: 'r-approve', timing: 'pre', since: '2026-11-03T00:00:00.000Z' },
+		});
+		const postReview = videoFixture({
+			id: 'rev2',
+			channelId: 'ch1',
+			dateCreated: '2026-11-04T00:00:00.000Z',
+			review: { status: 'post_review', reviewId: 'r-hold', timing: 'post', since: '2026-11-04T00:00:00.000Z' },
+		});
+		const postReviewReject = videoFixture({
+			id: 'rev3',
+			channelId: 'ch1',
+			dateCreated: '2026-11-05T00:00:00.000Z',
+			review: { status: 'post_review', reviewId: 'r-reject', timing: 'post', since: '2026-11-05T00:00:00.000Z' },
+		});
+		const videos = new MemoryBucket({ rev1: checking, rev2: postReview, rev3: postReviewReject });
+		const channels = new MemoryBucket({ ch1: { id: 'ch1', name: 'Channel 1' } });
+		const env = { videos, channels, queue: new MemoryQueue(), MODERATION_QUEUE: new MemoryQueue() };
+		const a = app(videos);
+
+		// Initially rev2 and rev3 are publicly visible; rev1 is held in checking
+		assert.deepEqual(await listedIds(a, env), ['rev2', 'rev3']);
+
+		// 1. Automated approval makes rev1 public -> cache drops immediately
+		const approved = await applyReviewOutcome(env as never, 'rev1', {
+			reviewId: 'r-approve',
+			mode: 'enforce',
+			timing: 'pre',
+			routing: { route: 'approve', risk: 0.05, nsfw: false, escalate: false },
+			findingsCount: 0,
+			checkedAt: new Date().toISOString(),
+		});
+		assert.equal(approved.applied, true);
+		assert.deepEqual(await listedIds(a, env), ['rev1', 'rev2', 'rev3']);
+
+		// 2. Automated NSFW hold pulls rev2 back from public -> cache drops immediately
+		const held = await applyReviewOutcome(env as never, 'rev2', {
+			reviewId: 'r-hold',
+			mode: 'enforce',
+			timing: 'post',
+			routing: { route: 'hold', risk: 0.9, nsfw: true, escalate: false, holdCause: 'nsfw' },
+			findingsCount: 1,
+			checkedAt: new Date().toISOString(),
+		});
+		assert.equal(held.applied, true);
+		assert.deepEqual(await listedIds(a, env), ['rev1', 'rev3']);
+
+		// 3. Moderator rejection hides rev3 -> cache drops immediately
+		const rejected = await applyReviewDecision(env as never, 'rev3', {
+			reviewId: 'r-reject',
+			decision: 'reject',
+			reviewerId: 'mod1',
+			reasonCode: 'sexual',
+			decidedAt: new Date().toISOString(),
+		});
+		assert.equal(rejected.applied, true);
+		assert.deepEqual(await listedIds(a, env), ['rev1']);
+	});
+
+	it('CSAM takedown hides the video and drops the cached first page immediately', async () => {
+		const { videos, env } = setup();
+		const fullEnv = { ...env, queue: new MemoryQueue() };
+		const a = app(videos);
+		assert.deepEqual(await listedIds(a, fullEnv), ['a1', 'a2']);
+
+		const res = await hideNow(fullEnv as never, 'case-csam-1', 'https://media.alummahnow.net/videos/a2/master.m3u8', {
+			kind: 'video',
+			videoId: 'a2',
+		});
+		assert.equal(res.hidden, true);
+		assert.deepEqual(await listedIds(a, fullEnv), ['a1']);
 	});
 });
 

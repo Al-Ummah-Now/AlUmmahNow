@@ -240,9 +240,6 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
               const current = mergedReplies[event.parentCommentId] || EMPTY_THREAD;
               if (!current.items.some((r) => r.id === incoming.id)) {
                 mergedReplies[event.parentCommentId] = { ...current, items: [...current.items, incoming] };
-                mergedComments = mergedComments.map((c) =>
-                  c.id === event.parentCommentId ? { ...c, repliesCount: (c.repliesCount || 0) + 1 } : c,
-                );
               }
             } else if (!mergedComments.some((c) => c.id === incoming.id)) {
               const pinned = mergedComments.filter((c) => c.isPinned);
@@ -276,13 +273,19 @@ export function useRealTimeComments(options: UseRealTimeCommentsOptions): UseRea
                 const nextItems = prevItems.filter((r) => r.id !== event.commentId);
                 if (nextItems.length < prevItems.length) {
                   mergedReplies[owningParent] = { ...mergedReplies[owningParent], items: nextItems };
-                  mergedComments = mergedComments.map((c) =>
-                    c.id === owningParent ? { ...c, repliesCount: Math.max(0, (c.repliesCount || 0) - 1) } : c,
-                  );
                 }
               }
             }
           }
+        }
+        // The resolved listComments snapshot may already count replayed replies in repliesCount,
+        // so ensure each parent's count is at least the buffered reply items without double-counting.
+        if (Object.keys(mergedReplies).length > 0) {
+          mergedComments = mergedComments.map((c) => {
+            const thread = mergedReplies[c.id];
+            if (!thread) return c;
+            return { ...c, repliesCount: Math.max(c.repliesCount || 0, thread.items.length) };
+          });
         }
         setComments(mergedComments);
         setReplies(mergedReplies);
