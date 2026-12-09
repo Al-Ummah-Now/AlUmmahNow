@@ -69,6 +69,8 @@ export * from './d1';
 // Moderation types
 export * from './moderation';
 export * from './ai-moderation';
+// Alert and contact recipients per kind (#1433; Platform settings → Alert recipients)
+export * from './alert-recipients';
 // Reports queue: Action needed / History tabs (admin-api /api/moderation/queue)
 export * from './report-queue';
 

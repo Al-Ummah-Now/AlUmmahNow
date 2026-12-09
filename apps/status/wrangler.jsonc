@@ -29,8 +29,7 @@
 		"ENVIRONMENT": "production",
 		"LOG_LEVEL": "warn",
 		// Outage alerts become needs-action items on the admin Errors page (emailed in production)
-		"ERRORS_INGEST_URL": "https://admin.api.alummahnow.net/internal/errors",
-		"ALERT_EMAIL_TO": "support@alummahnow.net"
+		"ERRORS_INGEST_URL": "https://admin.api.alummahnow.net/internal/errors"
 	},
 
 	"env": {
@@ -55,8 +54,7 @@
 			"vars": {
 				"ENVIRONMENT": "stage",
 				"LOG_LEVEL": "warn",
-				"ERRORS_INGEST_URL": "https://admin.api.stage.alummahnow.net/internal/errors",
-				"ALERT_EMAIL_TO": "support@alummahnow.net"
+				"ERRORS_INGEST_URL": "https://admin.api.stage.alummahnow.net/internal/errors"
 			}
 		}
 	}

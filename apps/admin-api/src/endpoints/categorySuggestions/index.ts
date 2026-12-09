@@ -76,7 +76,7 @@ export class CategorySuggestionsStats extends AdminRoute {
   async handle(c: AppContext) {
     const [stats, config, usage] = await Promise.all([
       suggestionStats(searchDb(c)),
-      readCategorizeConfig(reports(c), envVars(c)),
+      readCategorizeConfig(reports(c)),
       readCategorizeUsage(reports(c)),
     ]);
     return { success: true, result: { ...stats, config, usage, canEdit: this.isAdmin(c) } };
@@ -187,6 +187,6 @@ export class CategorizeConfigUpdate extends EditRoute {
     const error = await writeCategorizeConfig(reports(c), body, this.getUserId(c), Date.now(), c.env.global_settings);
     if (error) return c.json({ success: false, error }, 400);
     logger.info('[CategorySuggestions] Settings changed', { actorId: this.getUserId(c), keys: Object.keys(body) });
-    return { success: true, result: await readCategorizeConfig(reports(c), envVars(c)) };
+    return { success: true, result: await readCategorizeConfig(reports(c)) };
   }
 }

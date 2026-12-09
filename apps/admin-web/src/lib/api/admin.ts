@@ -887,6 +887,35 @@ export async function getPlatformLimitsHistory(key: 'rate-limits' | 'community-u
   return fetchAdmin(`/api/platform-limits/history?key=${key}&limit=10`);
 }
 
+// Platform settings: alert and contact recipients per kind (admin-api /api/alert-recipients, #1433;
+// every admin reads, super admins change; audited)
+
+export interface AlertRecipientsView {
+  recipients: import('@al-ummah/shared-types').AlertRecipients;
+  defaults: import('@al-ummah/shared-types').AlertRecipients;
+  limits: Record<import('@al-ummah/shared-types').AlertRecipientKind, { min: number; max: number }>;
+  /** Listed addresses that belong to an active admin account (error and cost mail reach only those) */
+  staffAddresses: string[];
+  saved: boolean;
+  updatedBy: string | null;
+  updatedAt: string | null;
+  canEdit: boolean;
+}
+
+export async function getAlertRecipients(): Promise<AlertRecipientsView> {
+  return fetchAdmin('/api/alert-recipients');
+}
+
+export async function getAlertRecipientsHistory(): Promise<{
+  entries: { id: string; oldValue: string | null; newValue: string; actorId: string; createdAt: string }[];
+}> {
+  return fetchAdmin('/api/alert-recipients/history?limit=10');
+}
+
+export async function saveAlertRecipients(recipients: import('@al-ummah/shared-types').AlertRecipients): Promise<ActionResult<AlertRecipientsView>> {
+  return mutate('/api/alert-recipients', 'PUT', { recipients });
+}
+
 // Review alerts for the native Admin app (admin-api /api/review-alerts): the on-call rota and
 // escalation times (every admin role reads, review_alerts:manage changes; audited), the daily
 // timings, and each staff member's push devices with "Sign out this device".
@@ -956,6 +985,8 @@ export interface SocialAdminView {
   telegramBot: string | null;
   callbacks: { x: string };
   spend: { month: string; x: { costUsd: number; posts: number; capUsd: number } };
+  /** The most the X cap may be: the monthly budget once set (#1427), else the hard ceiling. Absent from an older admin-api. */
+  xCapCeiling?: { maxUsd: number; fromBudget: boolean };
   deliveries7d: { network: string; status: string; n: number }[];
   accounts: { network: string; status: string; n: number }[];
   recentFailures: {

@@ -28,7 +28,7 @@ export function planMtd(now: Date): number {
 }
 /** Containers standard-4: vCPU + GiB + GB disk per instance-second at the built-in rates (same as api-videos media costs). */
 export const CONTAINER_USD_PER_SECOND = mediaPricesFromRates(COST_RATE_BASELINE).containerInstanceSecond;
-/** Days of history the idle projection and the spike baseline look at. */
+/** Days of history the idle projection and the 7-day comparisons look at (the spike baseline is the admin's spikeBaselineDays). */
 export const BASELINE_DAYS = 7;
 
 export interface DayCost {
@@ -285,19 +285,21 @@ export interface Spike {
 
 /**
  * Daily spend jumps, per env total and per driver. A day is a jump when it costs at least
- * spikeFactor times the average of the BASELINE_DAYS before it and at least spikeMinUsd
+ * spikeFactor times the average of the spikeBaselineDays before it and at least spikeMinUsd
  * (spikeTotalMinUsd for a total) more, all from the saved alert settings. Yesterday and today so far are both checked, so a
  * runaway loop is flagged the same day; a partial day only counts once it already crossed.
  */
 export interface SpikeRule {
   factor: number;
+  /** Full days before the checked day that make its baseline (admin setting spikeBaselineDays). */
+  baselineDays: number;
   minUsd: number;
   totalMinUsd: number;
 }
 
-export const DEFAULT_SPIKE_RULE: SpikeRule = { factor: COST_ALERT_DEFAULTS.spikeFactor, minUsd: COST_ALERT_DEFAULTS.spikeMinUsd, totalMinUsd: COST_ALERT_DEFAULTS.spikeTotalMinUsd };
+export const DEFAULT_SPIKE_RULE: SpikeRule = { factor: COST_ALERT_DEFAULTS.spikeFactor, baselineDays: COST_ALERT_DEFAULTS.spikeBaselineDays, minUsd: COST_ALERT_DEFAULTS.spikeMinUsd, totalMinUsd: COST_ALERT_DEFAULTS.spikeTotalMinUsd };
 
-export const spikeRuleOf = (s: CostAlertSettings): SpikeRule => ({ factor: s.spikeFactor, minUsd: s.spikeMinUsd, totalMinUsd: s.spikeTotalMinUsd });
+export const spikeRuleOf = (s: CostAlertSettings): SpikeRule => ({ factor: s.spikeFactor, baselineDays: s.spikeBaselineDays, minUsd: s.spikeMinUsd, totalMinUsd: s.spikeTotalMinUsd });
 
 export function findSpikes(rows: ResourceDay[], now: Date, rule: SpikeRule = DEFAULT_SPIKE_RULE): Spike[] {
   const today = now.toISOString().slice(0, 10);
@@ -318,7 +320,7 @@ export function findSpikes(rows: ResourceDay[], now: Date, rule: SpikeRule = DEF
     let worst: Spike | null = null;
     for (const day of [yesterday, today]) {
       const cost = s.costs.get(day) ?? 0;
-      const base = fullDays(new Date(`${day}T12:00:00Z`)).reduce((sum, d) => sum + (s.costs.get(d) ?? 0), 0) / BASELINE_DAYS;
+      const base = fullDays(new Date(`${day}T12:00:00Z`), rule.baselineDays).reduce((sum, d) => sum + (s.costs.get(d) ?? 0), 0) / rule.baselineDays;
       if (cost >= rule.factor * base && cost - base >= minUsd && (!worst || cost - base > worst.cost - worst.baseline)) {
         worst = { key, env: s.env, resourceId: s.resourceId, name: s.name, day, cost: round2(cost), baseline: round2(base) };
       }
@@ -616,7 +618,7 @@ const usd = (v: number) => `$${v.toFixed(2)}`;
 export function wantedAlerts(
   budget: BudgetStatus | null,
   spikes: Spike[],
-  settings: Pick<CostAlertSettings, 'budgetLevels' | 'projectedAlert'> = COST_ALERT_DEFAULTS,
+  settings: Pick<CostAlertSettings, 'budgetLevels' | 'projectedAlert'> & Partial<Pick<CostAlertSettings, 'spikeBaselineDays'>> = COST_ALERT_DEFAULTS,
 ): CostAlert[] {
   const out: CostAlert[] = [];
   if (budget && budget.capUsd !== null && budget.share !== null && budget.projectedShare !== null) {
@@ -647,7 +649,7 @@ export function wantedAlerts(
     out.push({
       key: s.key,
       title: s.resourceId ? 'Spend jump on a resource' : 'Daily spend jumped',
-      message: `${s.name} (${s.env}) cost ${usd(s.cost)} on ${s.day}, against ${usd(s.baseline)} a day over the previous ${BASELINE_DAYS} days`,
+      message: `${s.name} (${s.env}) cost ${usd(s.cost)} on ${s.day}, against ${usd(s.baseline)} a day over the previous ${settings.spikeBaselineDays ?? COST_ALERT_DEFAULTS.spikeBaselineDays} days`,
       value: s.cost,
       kind: 'spike',
       data: { type: 'spike', env: s.env, name: s.name, resource: !!s.resourceId, day: s.day, cost: s.cost, baseline: s.baseline },

@@ -139,8 +139,10 @@ export interface CostAlertSettings {
   budgetLevels: number[];
   /** Alert when the month-end projection goes over the budget. */
   projectedAlert: boolean;
-  /** A day is a spike at this many times the 7-day baseline... */
+  /** A day is a spike at this many times the average of the days before it (spikeBaselineDays)... */
   spikeFactor: number;
+  /** ...counting this many full days back for that average (#1427; 7 by default)... */
+  spikeBaselineDays: number;
   /** ...and at least this many dollars above it for one resource... */
   spikeMinUsd: number;
   /** ...or this many for an environment's total. */
@@ -160,6 +162,7 @@ export const COST_ALERT_RANGES = {
   budgetLevel: { min: 0.1, max: 1.5 },
   levelCount: { min: 1, max: 5 },
   spikeFactor: { min: 1.2, max: 10 },
+  spikeBaselineDays: { min: 3, max: 30 },
   spikeMinUsd: { min: 0, max: 100 },
   spikeTotalMinUsd: { min: 0, max: 100 },
 } as const;
@@ -170,6 +173,7 @@ export const COST_ALERT_DEFAULTS: CostAlertSettings = {
   budgetLevels: [0.5, 0.8, 1],
   projectedAlert: true,
   spikeFactor: 2,
+  spikeBaselineDays: 7,
   spikeMinUsd: 0.5,
   spikeTotalMinUsd: 2,
   digestWeekday: 1,
@@ -217,6 +221,7 @@ export function mergeCostAlertSettings(current: CostAlertSettings, input: unknow
     numIn('spikeFactor', R.spikeFactor.min, R.spikeFactor.max) ??
     numIn('spikeMinUsd', R.spikeMinUsd.min, R.spikeMinUsd.max) ??
     numIn('spikeTotalMinUsd', R.spikeTotalMinUsd.min, R.spikeTotalMinUsd.max) ??
+    intIn('spikeBaselineDays', R.spikeBaselineDays.min, R.spikeBaselineDays.max) ??
     intIn('billingCycleStartDay', R.billingCycleStartDay.min, R.billingCycleStartDay.max) ??
     intIn('digestWeekday', 0, 6) ??
     intIn('digestHour', 0, 23) ??

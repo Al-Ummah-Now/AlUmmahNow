@@ -164,7 +164,7 @@ export class AiConfigGet extends AdminRoute {
   schema = addAuthToSchema({ tags: ['AI Moderation'], summary: 'AI moderation config', responses: ok('Config') });
 
   async handle(c: AppContext) {
-    const config = await readConfig(db(c), (c.env as unknown as Record<string, string | undefined>).AI_MODERATION_DAILY_NEURON_CAP);
+    const config = await readConfig(db(c));
     return { success: true, result: { ...config, canEdit: this.isAdmin(c) } };
   }
 }
@@ -220,7 +220,7 @@ export class AiUsageGet extends AdminRoute {
   async handle(c: AppContext) {
     const { query } = await this.getValidatedData<typeof this.schema>();
     const usage = await readUsage(db(c), query.days ?? 30);
-    const config = await readConfig(db(c), (c.env as unknown as Record<string, string | undefined>).AI_MODERATION_DAILY_NEURON_CAP);
+    const config = await readConfig(db(c));
     return { success: true, result: { ...usage, dailyNeuronCap: config.dailyNeuronCap } };
   }
 }

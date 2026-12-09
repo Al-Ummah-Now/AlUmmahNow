@@ -5,9 +5,14 @@ import type { AdminBindings, AuthContext } from '../src/base/types';
 import notifications from '../src/routers/admin-notifications.router';
 import { addAdminNotifications, purgeAdminNotifications } from '../src/lib/admin-notifications';
 import { sqliteD1 } from './d1-sqlite';
+import { clearAlertRecipientsCache } from '../src/lib/alert-recipients';
 
 async function setup() {
-  const env = { REPORTS_DB: sqliteD1(), ENVIRONMENT: 'production', ERRORS_ALERT_TO: 'legacy@example.test' } as unknown as AdminBindings;
+  const env = { REPORTS_DB: sqliteD1(), ENVIRONMENT: 'production' } as unknown as AdminBindings;
+  // Platform settings → Alert recipients (#1433): the error alert address, one source (was ERRORS_ALERT_TO)
+  clearAlertRecipientsCache();
+  await env.REPORTS_DB.prepare("INSERT INTO site_settings (key, value, updated_by, updated_at) VALUES ('alert-recipients', ?, 'owner', '')")
+    .bind(JSON.stringify({ errors: ['legacy@example.test'], status: ['support@alummahnow.net'], cost: [], contact: ['support@alummahnow.net'] })).run();
   await addAdminNotifications(env, [
     { key: 'cost-1', category: 'costs', href: '/costs' },
     { key: 'report-1', category: 'reports', href: '/moderation/reports/r1' },
@@ -71,6 +76,19 @@ describe('admin notifications', () => {
     assert.equal((await request('/email', { method: 'PUT', body: { category: 'errors', enabled: false, locale: 'ar' } })).status, 200);
     assert.equal((await page({ email: 'legacy@example.test' })).email.errors, false);
     assert.equal((await request('/email', { role: 'moderator', method: 'PUT', body: { category: 'errors', enabled: true, locale: 'en' } })).status, 400);
+  });
+
+  it('a staff address on the cost or contact recipients list gets that email until the admin says otherwise (#1433)', async () => {
+    const { env, request, page } = await setup();
+    assert.equal((await page({ email: 'ops@example.test' })).email.costs, false);
+    await env.REPORTS_DB.prepare("UPDATE site_settings SET value = ? WHERE key = 'alert-recipients'")
+      .bind(JSON.stringify({ errors: ['legacy@example.test'], status: ['support@alummahnow.net'], cost: ['ops@example.test'], contact: ['ops@example.test'] })).run();
+    clearAlertRecipientsCache();
+    const listed = (await page({ email: 'OPS@example.test' })).email;
+    assert.equal(listed.costs, true);
+    assert.equal(listed.contact, true);
+    assert.equal((await request('/email', { method: 'PUT', body: { category: 'costs', enabled: false, locale: 'en' } })).status, 200);
+    assert.equal((await page({ email: 'ops@example.test' })).email.costs, false);
   });
 
   it('expires rows and their read state and excludes child safety from report notifications', async () => {

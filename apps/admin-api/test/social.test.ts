@@ -10,11 +10,13 @@ import router, { SOCIAL_SETTINGS_AUDIT_KEY } from '../src/routers/social.router'
 import { SERVICE_RETRIES } from '../src/lib/errors-actions';
 import { sqliteD1 } from './d1-sqlite';
 
-function setup(roles: string[], status = 200) {
+function setup(roles: string[], status = 200, budgetUsd: number | null = null) {
   const calls: { method: string; path: string; body: any; actor: string | null; key: string | null }[] = [];
   let settings: Record<string, unknown> = { enabled: true, networks: {}, xMonthlyCapUsd: 0 };
   const env = {
     REPORTS_DB: sqliteD1(),
+    // Costs → Alert settings (cost_settings 'alerts'): the monthly budget the X cap may not pass (#1427)
+    COSTS_DB: { prepare: () => ({ first: async () => (budgetUsd === null ? null : { value: JSON.stringify({ budgetUsd }) }) }) },
     INTERNAL_API_KEY: 'k',
     VIDEOS: {
       async fetch(input: string, init?: RequestInit) {
@@ -48,6 +50,22 @@ function setup(roles: string[], status = 200) {
 const send = (method: string, json?: unknown): RequestInit => ({ method, ...(json === undefined ? {} : { body: JSON.stringify(json), headers: { 'Content-Type': 'application/json' } }) });
 
 describe('/api/social', () => {
+  it('the X cap may not pass the monthly budget once one is set (#1427)', async () => {
+    const open = setup(['admin']);
+    assert.deepEqual(((await (await open.req('/api/social')).json()) as any).result.xCapCeiling, { maxUsd: 10_000, fromBudget: false });
+    assert.equal((await open.req('/api/social/settings', send('PUT', { xMonthlyCapUsd: 9000 }))).status, 200);
+
+    const { req, calls, audit } = setup(['admin'], 200, 120);
+    assert.deepEqual(((await (await req('/api/social')).json()) as any).result.xCapCeiling, { maxUsd: 120, fromBudget: true });
+    const over = await req('/api/social/settings', send('PUT', { xMonthlyCapUsd: 150 }));
+    assert.equal(over.status, 400);
+    assert.equal(((await over.json()) as any).code, 'x_cap_over_budget');
+    assert.equal((await req('/api/social/settings', send('PUT', { xMonthlyCapUsd: -1 }))).status, 400);
+    assert.equal(calls.filter((c) => c.method !== 'GET').length, 0);
+    assert.deepEqual(await audit(), []);
+    assert.equal((await req('/api/social/settings', send('PUT', { xMonthlyCapUsd: 120 }))).status, 200);
+  });
+
   it('moderators read the overview but change nothing', async () => {
     const { req, calls, audit } = setup(['moderator']);
     assert.equal((await req('/api/social')).status, 200);

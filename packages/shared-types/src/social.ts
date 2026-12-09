@@ -332,7 +332,17 @@ export const DEFAULT_SOCIAL_SETTINGS: SocialPlatformSettings = {
   xMonthlyCapUsd: 0,
 };
 
+/** The hard ceiling of the X spend cap, whatever the budget (api-videos clamps a stored cap to it). */
 export const X_MONTHLY_CAP_MAX_USD = 10_000;
+
+/**
+ * The most an admin may set the X spend cap to (#1427): the platform's monthly budget (Costs → Alert
+ * settings, one source) once a super admin has set one, never above X_MONTHLY_CAP_MAX_USD.
+ */
+export function xMonthlyCapCeiling(budgetUsd: number | null | undefined): { maxUsd: number; fromBudget: boolean } {
+  if (typeof budgetUsd === 'number' && Number.isFinite(budgetUsd) && budgetUsd >= 0 && budgetUsd < X_MONTHLY_CAP_MAX_USD) return { maxUsd: budgetUsd, fromBudget: true };
+  return { maxUsd: X_MONTHLY_CAP_MAX_USD, fromBudget: false };
+}
 
 /** Merges a stored or submitted settings object onto the defaults; anything malformed is ignored. */
 export function normalizeSocialSettings(input: unknown): SocialPlatformSettings {

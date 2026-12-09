@@ -22,7 +22,6 @@ export interface ModerationConsumerEnv extends LiveChatHoldEnv {
   REPORTS_DB: D1Database;
   AI?: AiBinding | undefined;
   AI_MODERATION_ENABLED?: string | undefined;
-  AI_MODERATION_DAILY_NEURON_CAP?: string | undefined;
   AI_GATEWAY_ID?: string | undefined;
 }
 

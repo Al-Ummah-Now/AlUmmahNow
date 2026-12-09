@@ -6,7 +6,7 @@
  * here against the same limits admin-api applies (model.ts validateSettingsForm).
  */
 import { useId, useState } from 'react';
-import { compactNumber, COST_ALERT_KINDS, numberFormat, RESEND_PLANS, type CostAlertKind, type CostAlertSettings, type ResendPlan } from '@al-ummah/shared-types';
+import { compactNumber, COST_ALERT_DEFAULTS, COST_ALERT_KINDS, numberFormat, RESEND_PLANS, type CostAlertKind, type CostAlertSettings, type ResendPlan } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatCount } from '@/i18n/translate';
 import { EmailLanguageChoice, type EmailLanguage } from '@/components/EmailLanguageChoice';
@@ -14,7 +14,7 @@ import { fieldClass } from '@/components/ui';
 import { saveCostSettings, saveMyCostAlerts } from '@/lib/api/costs';
 import type { CostSubscription } from '@/lib/api/costs-types';
 import { opsFormats } from '../operations/model';
-import { hourName, settingsToForm, toggleKind, validateSettingsForm, weekdayNames, type SettingsField, type SettingsForm } from './model';
+import { hourName, SETTINGS_LIMITS, settingsToForm, toggleKind, validateSettingsForm, weekdayNames, type SettingsField, type SettingsForm } from './model';
 import { FeedbackLine, useCostAction } from './useCostAction';
 import { NumberField } from '@/components/forms/NumberField';
 import { Select } from '@/components/select/Select';
@@ -210,8 +210,9 @@ export function CostThresholds({ settings }: { settings: CostAlertSettings }) {
         <fieldset className={groupClass}>
           <legend className="sr-only">{t('costs.thresholds.spikeTitle')}</legend>
           <p aria-hidden="true" className={groupTitle}>{t('costs.thresholds.spikeTitle')}</p>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <ThresholdField ids={ids} field="spikeFactor" label={t('costs.thresholds.spikeFactor')} help={t('costs.thresholds.spikeFactorHelp')} value={form.spikeFactor} error={err('spikeFactor')} onChange={(v) => set('spikeFactor', v)} step="0.1" />
+            <ThresholdField ids={ids} field="spikeBaselineDays" label={t('costs.thresholds.spikeBaselineDays')} help={t('costs.thresholds.spikeBaselineDaysHelp', { min: SETTINGS_LIMITS.spikeBaselineDays.min, max: SETTINGS_LIMITS.spikeBaselineDays.max, default: COST_ALERT_DEFAULTS.spikeBaselineDays })} value={form.spikeBaselineDays} error={err('spikeBaselineDays')} onChange={(v) => set('spikeBaselineDays', v)} step="1" />
             <ThresholdField ids={ids} field="spikeMinUsd" label={t('costs.thresholds.spikeMinUsd')} help={t('costs.thresholds.spikeMinUsdHelp')} value={form.spikeMinUsd} error={err('spikeMinUsd')} onChange={(v) => set('spikeMinUsd', v)} step="0.1" />
             <ThresholdField ids={ids} field="spikeTotalMinUsd" label={t('costs.thresholds.spikeTotalMinUsd')} help={t('costs.thresholds.spikeTotalMinUsdHelp')} value={form.spikeTotalMinUsd} error={err('spikeTotalMinUsd')} onChange={(v) => set('spikeTotalMinUsd', v)} step="0.1" />
           </div>

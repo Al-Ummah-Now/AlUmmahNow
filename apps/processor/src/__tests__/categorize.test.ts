@@ -96,8 +96,11 @@ describe('thresholds and the write rule', () => {
 
   it('config: on by default, env kill switch, admin cap and threshold override env', () => {
     expect(resolveCategorizeConfig(undefined, {})).toEqual({ enabled: true, dailyNeuronCap: 20000, threshold: 0.6, envEnabled: true });
-    expect(resolveCategorizeConfig({ enabled: false, dailyNeuronCap: 5, threshold: 0.7 }, { enabled: 'false', cap: '99' })).toEqual({ enabled: false, dailyNeuronCap: 5, threshold: 0.7, envEnabled: false });
-    expect(resolveCategorizeConfig({}, { cap: '1234' }).dailyNeuronCap).toBe(1234);
+    expect(resolveCategorizeConfig({ enabled: false, dailyNeuronCap: 5, threshold: 0.7 }, { enabled: 'false' })).toEqual({ enabled: false, dailyNeuronCap: 5, threshold: 0.7, envEnabled: false });
+    // One source (#1427): no deploy-time copy; a stored value past the range is held to it
+    expect(resolveCategorizeConfig({}).dailyNeuronCap).toBe(20000);
+    expect(resolveCategorizeConfig({ dailyNeuronCap: 5_000_000 }).dailyNeuronCap).toBe(1_000_000);
+    expect(resolveCategorizeConfig({ dailyNeuronCap: -3 }).dailyNeuronCap).toBe(20000);
   });
 
   it('builds labelled, clipped, de-duplicated text and strips WebVTT', () => {

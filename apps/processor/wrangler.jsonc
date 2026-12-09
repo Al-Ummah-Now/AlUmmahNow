@@ -130,10 +130,8 @@
 		// Epic 28: env kill switch ("false" = no AI calls) and default daily cap; D1 moderation_config
 		// must ALSO enable it (off until an Admin turns it on in admin-web).
 		"AI_MODERATION_ENABLED": "true",
-		"AI_MODERATION_DAILY_NEURON_CAP": "100000",
-		// AI category suggestions: env kill switch and default daily cap (admin-web overrides the cap)
+		// AI category suggestions: env kill switch (the daily cap is an admin setting, #1427)
 		"AI_CATEGORIZE_ENABLED": "true",
-		"AI_CATEGORIZE_DAILY_NEURON_CAP": "20000",
 		// QA/stage release E2E hook; must stay "false" here (pinned by pnpm check:config)
 		"CATEGORY_AI_TEST_HOOK": "false",
 		// Quran Foundation Content Sync (AUN-CAPTIONS): production QF hosts in every env
@@ -279,9 +277,7 @@
 				"CMS_INTERNAL_URL": "https://cms.stage.alummahnow.net",
 				// Owner 2026-11-13 (VR13, #1242): AI moderation is production-only; never on stage
 				"AI_MODERATION_ENABLED": "false",
-				"AI_MODERATION_DAILY_NEURON_CAP": "10000",
 				"AI_CATEGORIZE_ENABLED": "true",
-				"AI_CATEGORIZE_DAILY_NEURON_CAP": "20000",
 				// Release E2E: [e2e-category:<value>] in a title is answered without a model call. Never in production.
 				"CATEGORY_AI_TEST_HOOK": "true",
 				// Quran Foundation Content Sync (AUN-CAPTIONS): production QF hosts in every env

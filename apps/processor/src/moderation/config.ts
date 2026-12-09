@@ -11,10 +11,11 @@ import type {
   ModerationCategoryPolicy,
   D1Database,
 } from '@al-ummah/shared-types';
-import { AI_HIDEABLE_CATEGORIES, DEFAULT_LIVE_CHAT_SHARE } from '@al-ummah/shared-types';
+import { AI_HIDEABLE_CATEGORIES, DEFAULT_LIVE_CHAT_SHARE, DEFAULT_MODERATION_DAILY_NEURON_CAP, storedNeuronCap } from '@al-ummah/shared-types';
 
 export const PROMPT_VERSION = 'mod-v1';
-export const DEFAULT_DAILY_NEURON_CAP = 10_000;
+/** Until an admin saves a cap (#1427: one source, no deploy-time copy). */
+export const DEFAULT_DAILY_NEURON_CAP = DEFAULT_MODERATION_DAILY_NEURON_CAP;
 
 const flag = (threshold: number): ModerationCategoryPolicy => ({ mode: 'shadow', threshold, action: 'flag', enabled: true });
 
@@ -35,7 +36,6 @@ export const DEFAULT_POLICIES: Record<ModerationCategory, ModerationCategoryPoli
 
 export interface ModerationEnv {
   AI_MODERATION_ENABLED?: string | undefined;
-  AI_MODERATION_DAILY_NEURON_CAP?: string | undefined;
   REPORTS_DB: D1Database;
 }
 
@@ -66,10 +66,7 @@ export async function loadConfig(env: ModerationEnv): Promise<AiModerationConfig
   const envOn = env.AI_MODERATION_ENABLED !== 'false';
   const remoteOn = parseJson<boolean>(map.get('enabled')) === true;
 
-  const envCap = Number(env.AI_MODERATION_DAILY_NEURON_CAP);
-  const remoteCap = parseJson<number>(map.get('daily_neuron_cap'));
-  const dailyNeuronCap =
-    typeof remoteCap === 'number' && remoteCap >= 0 ? remoteCap : Number.isFinite(envCap) && envCap >= 0 && env.AI_MODERATION_DAILY_NEURON_CAP ? envCap : DEFAULT_DAILY_NEURON_CAP;
+  const dailyNeuronCap = storedNeuronCap(parseJson<number>(map.get('daily_neuron_cap'))) ?? DEFAULT_DAILY_NEURON_CAP;
 
   const overrides = parseJson<Record<string, Partial<ModerationCategoryPolicy>>>(map.get('policies')) ?? {};
   const policies = { ...DEFAULT_POLICIES };

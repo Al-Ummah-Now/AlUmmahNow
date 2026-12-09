@@ -9,7 +9,7 @@
  * directly through Resend (production only). Internal components alert the
  * same way; only the public page leaves them out.
  */
-import { reportNeedsAction, resolveNeedsAction, STATUS_PAGE_URLS, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
+import { DEFAULT_ALERT_RECIPIENTS, isRecipientAddress, reportNeedsAction, resolveNeedsAction, STATUS_ALERT_RECIPIENTS_KEY, STATUS_PAGE_URLS, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
 import { runChecks, type CheckDeps, type ComponentResult, type StatusEnvName } from './checks';
 import { componentName } from './i18n';
 import { logger } from './logger';
@@ -21,8 +21,26 @@ export interface StatusEnv extends ErrorReporterEnv {
   ENVIRONMENT: string;
   /** Direct alert mail when the admin API (the Errors ingest) is out (production) */
   RESEND_API_KEY?: string | { get(): Promise<string> };
-  ALERT_EMAIL_TO?: string;
   ALERT_EMAIL_FROM?: string;
+}
+
+/**
+ * Who gets the direct outage mail: the status recipients an admin set on Platform settings → Alert
+ * recipients (#1433; admin-api copies them into status_settings), else the support inbox. Read only
+ * when a mail goes out, never per check. A failed read is the default, so the alert still goes.
+ */
+export async function statusAlertRecipients(db: D1Database): Promise<string[]> {
+  try {
+    const row = await db.prepare('SELECT value FROM status_settings WHERE key = ?').bind(STATUS_ALERT_RECIPIENTS_KEY).first<{ value: string }>();
+    const list = row ? (JSON.parse(row.value) as unknown) : null;
+    if (Array.isArray(list)) {
+      const valid = list.filter(isRecipientAddress).slice(0, 10);
+      if (valid.length) return valid;
+    }
+  } catch (error) {
+    logger.warn('[status] Could not read the alert recipients; using the default', { error: error instanceof Error ? error.message : String(error) });
+  }
+  return [...DEFAULT_ALERT_RECIPIENTS.status];
 }
 
 export function statusEnvName(env: { ENVIRONMENT?: string }): StatusEnvName {
@@ -45,14 +63,15 @@ async function secret(binding: StatusEnv['RESEND_API_KEY']): Promise<string> {
 }
 
 async function mailDirect(env: StatusEnv, subject: string, body: string, fetchImpl: typeof fetch): Promise<void> {
-  if (env.ENVIRONMENT !== 'production' || !env.ALERT_EMAIL_TO) return;
+  if (env.ENVIRONMENT !== 'production') return;
   const key = await secret(env.RESEND_API_KEY);
   if (!key) return;
+  const to = await statusAlertRecipients(env.STATUS_DB);
   try {
     const res = await fetchImpl('https://api.resend.com/emails', {
       method: 'POST',
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from: env.ALERT_EMAIL_FROM || 'Al Ummah Now <support@alummahnow.net>', to: [env.ALERT_EMAIL_TO], subject, text: body }),
+      body: JSON.stringify({ from: env.ALERT_EMAIL_FROM || 'Al Ummah Now <support@alummahnow.net>', to, subject, text: body }),
     });
     if (!res.ok) logger.error('[status] Direct alert mail failed', { status: res.status });
   } catch (error) {

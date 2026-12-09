@@ -3,6 +3,7 @@
 --   apps/status/migrations/0001_status.sql
 --   apps/status/migrations/0002_subscriptions.sql
 --   apps/status/migrations/0003_webhook_soft_delete.sql
+--   apps/status/migrations/0004_status_settings.sql
 --   apps/status/migrations/0005_status_retention.sql
 
 CREATE TABLE component_state (component TEXT PRIMARY KEY, state TEXT NOT NULL CHECK (state IN ('operational', 'degraded', 'partial', 'major')), raw TEXT NOT NULL CHECK (raw IN ('operational', 'degraded', 'partial', 'major', 'unknown')), streak INTEGER NOT NULL DEFAULT 0, since TEXT NOT NULL, checked_at TEXT NOT NULL, latency_ms INTEGER, detail TEXT, alert_open INTEGER NOT NULL DEFAULT 0);

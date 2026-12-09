@@ -31,7 +31,6 @@ async function setup(email = 'amina@example.org', environment = 'production') {
     REPORTS_DB: db,
     ENVIRONMENT: environment,
     RESEND_API_KEY: 'k',
-    CONTACT_INBOX: 'support@alummahnow.net',
     ADMIN_WEB_URL: 'https://admin.alummahnow.net',
     ERRORS_DLQ: { send: async (b: Record<string, unknown>) => { reports.push(b); } },
   } as never;

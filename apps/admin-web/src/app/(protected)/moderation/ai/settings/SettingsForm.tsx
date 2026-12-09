@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AI_HIDEABLE_CATEGORIES, LLAMA_GUARD_CATEGORIES, MODERATION_EXTENSION_CATEGORIES, DEFAULT_LIVE_CHAT_SHARE, parseDigits, type ModerationCategoryPolicy } from '@al-ummah/shared-types';
+import { AI_DAILY_NEURON_CAP_RANGE, AI_HIDEABLE_CATEGORIES, DEFAULT_MODERATION_DAILY_NEURON_CAP, LLAMA_GUARD_CATEGORIES, MODERATION_EXTENSION_CATEGORIES, DEFAULT_LIVE_CHAT_SHARE, parseDigits, type ModerationCategoryPolicy } from '@al-ummah/shared-types';
 import { updateAiConfig } from '@/lib/api/admin';
 import type { AiConfigView } from '@/lib/api/types';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -87,8 +87,9 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
         {toggle('ai-extensions-toggle', t('ai.extensions'), t('ai.extensionsHint'), extensions, setExtensions)}
         <label className="block">
           <span className="block font-medium text-fg">{t('ai.dailyCap')}</span>
-          <NumberField min={0} max={10000000} step={1000} value={cap} disabled={readOnly} onChange={(e) => { setCap(e.target.value); setSaved(false); }} className={`${fieldClass} mt-1 w-48`} dir="ltr" data-testid="ai-cap" />
+          <NumberField min={AI_DAILY_NEURON_CAP_RANGE.min} max={AI_DAILY_NEURON_CAP_RANGE.max} step={1000} value={cap} disabled={readOnly} onChange={(e) => { setCap(e.target.value); setSaved(false); }} className={`${fieldClass} mt-1 w-48`} dir="ltr" data-testid="ai-cap" />
           <span className="block text-sm text-fg-muted mt-1">{t('ai.dailyCapHint')}</span>
+          <span className="block text-sm text-fg-muted mt-1" data-testid="ai-cap-range">{t('ai.dailyCapRange', { min: AI_DAILY_NEURON_CAP_RANGE.min, max: AI_DAILY_NEURON_CAP_RANGE.max, default: DEFAULT_MODERATION_DAILY_NEURON_CAP })}</span>
         </label>
         <label className="block">
           <span className="block font-medium text-fg">{t('ai.liveChatShare')}</span>

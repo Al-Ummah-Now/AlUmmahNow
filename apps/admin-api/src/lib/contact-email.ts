@@ -35,6 +35,8 @@ export interface RenderedEmail {
   text: string;
   html: string;
   replyTo?: string;
+  /** More recipients of the same mail (an alert kind's other addresses, #1433); sink addresses are left out. */
+  alsoTo?: string[];
   /** Extra mail headers (newsletter and status page mail: List-Unsubscribe and List-Unsubscribe-Post) */
   headers?: Record<string, string>;
 }
@@ -246,7 +248,7 @@ export async function sendContactEmail(
       },
       body: JSON.stringify({
         from: env.CONTACT_FROM || DEFAULT_CONTACT_FROM,
-        to: [email.to],
+        to: [email.to, ...(email.alsoTo ?? []).filter((a) => a !== email.to && !isSinkAddress(a, env.ENVIRONMENT))],
         subject: email.subject,
         text: email.text,
         html: email.html,

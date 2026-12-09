@@ -41,7 +41,8 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
   const { confirm, dialog } = useConfirm();
   const net = (n: string) => (SOCIAL_NETWORKS as readonly string[]).includes(n) ? t(`socialPosting.networks.${n}` as MessageKey) : n;
   const capNumber = Number(cap);
-  const capValid = cap.trim() !== '' && Number.isFinite(capNumber) && capNumber >= 0 && capNumber <= X_MONTHLY_CAP_MAX_USD;
+  const capMax = view.xCapCeiling?.maxUsd ?? X_MONTHLY_CAP_MAX_USD;
+  const capValid = cap.trim() !== '' && Number.isFinite(capNumber) && capNumber >= 0 && capNumber <= capMax;
   const dirty = JSON.stringify({ ...settings, xMonthlyCapUsd: capValid ? Math.round(capNumber * 100) / 100 : settings.xMonthlyCapUsd }) !== JSON.stringify(view.settings);
   const tokenKeyMissing = Object.values(view.readiness).some((r) => r.missing === 'token_key');
 
@@ -213,6 +214,8 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
               />
               <p id={`${ids}-cap-hint`} className="text-sm text-fg-muted">
                 {t('socialPosting.xCapHint', { post: usd(X_POST_COST_MICROS / 1_000_000, locale), link: usd(X_LINK_POST_COST_MICROS / 1_000_000, locale), zero: 0, pause: formatPercent(locale, 0.9) })}
+                {' '}
+                <span data-testid="social-x-cap-max">{t(view.xCapCeiling?.fromBudget ? 'socialPosting.xCapMaxBudget' : 'socialPosting.xCapMax', { max: usd(capMax, locale) })}</span>
               </p>
               <p className="text-sm text-fg" data-testid="social-x-spend">
                 {t('socialPosting.xSpend', {

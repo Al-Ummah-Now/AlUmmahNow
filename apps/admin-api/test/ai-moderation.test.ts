@@ -152,13 +152,15 @@ describe('AI moderation review (admin-api)', () => {
   it('config: validation refuses hide outside spam/scam; writes merge and are audited', async () => {
     assert.match(validateConfigPatch({ policies: { S10: { action: 'hide' } } })!, /only spam and charity_scam/);
     assert.match(validateConfigPatch({ policies: { made_up: { mode: 'enforce' } } })!, /Unknown category/);
-    assert.match(validateConfigPatch({ dailyNeuronCap: -1 })!, /dailyNeuronCap/);
+    // One admin value in a range (#1427): 0 to 1,000,000 whole neurons
+    for (const dailyNeuronCap of [-1, 1_000_001, 2.5, Number.NaN]) assert.match(validateConfigPatch({ dailyNeuronCap })!, /dailyNeuronCap/);
+    for (const dailyNeuronCap of [0, 1_000_000]) assert.equal(validateConfigPatch({ dailyNeuronCap }), null);
     for (const liveChatShare of [-0.1, 1.1, Number.NaN]) assert.match(validateConfigPatch({ liveChatShare })!, /liveChatShare/);
     assert.equal(validateConfigPatch({ liveChatShare: 0 }), null);
     assert.equal(validateConfigPatch({ enabled: true, policies: { spam: { action: 'hide', mode: 'enforce', threshold: 0.95 } } }), null);
 
-    assert.equal((await readConfig(db, '100000')).enabled, false); // no row = off
-    assert.equal((await readConfig(db, '100000')).dailyNeuronCap, 100000);
+    assert.equal((await readConfig(db)).enabled, false); // no row = off
+    assert.equal((await readConfig(db)).dailyNeuronCap, 100000); // no row = the code default (no deploy-time copy)
     assert.equal((await readConfig(db)).liveChatShare, 0.25); // no row = the default
     await writeConfig(db, { enabled: true, liveChatShare: 0.4, dailyNeuronCap: 5000, policies: { spam: { mode: 'enforce' } } }, 'admin-1');
     await writeConfig(db, { policies: { spam: { threshold: 0.95 } } }, 'admin-1');
