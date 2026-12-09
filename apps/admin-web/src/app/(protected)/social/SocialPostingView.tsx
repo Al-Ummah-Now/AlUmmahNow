@@ -8,7 +8,7 @@ import { Tip } from '@/components/help/Tip';
 import { formatDate as formatSharedDate, formatMoney, formatPercent, SOCIAL_NETWORKS, X_LINK_POST_COST_MICROS, X_MONTHLY_CAP_MAX_USD, X_POST_COST_MICROS, type SocialNetwork, type SocialPlatformSettings } from '@al-ummah/shared-types';
 import { clearSocialCredentials, saveSocialCredentials, saveSocialSettings, type SocialAdminView, type SocialHistoryEntry } from '@/lib/api/admin';
 import { useConfirm } from '@/components/content/actions';
-import { ErrorAlert, cardClass, fieldClass, linkClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { ErrorAlert, cardClass, fieldClass, fieldInvalidClass, linkClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber, translateDynamic, type MessageKey } from '@/i18n/translate';
 import { logger } from '@/lib/logger-client';
@@ -19,6 +19,7 @@ import type { FeatureStates } from '@/lib/features/states';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { xCapFieldState } from './x-cap';
 const STATUSES = ['sent', 'queued', 'sending', 'failed', 'blocked', 'cancelled'] as const;
 const ACCOUNT_STATUSES = ['active', 'needs_reconnect', 'revoked', 'suspended'] as const;
 
@@ -33,6 +34,8 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
   const ids = useId();
   const [settings, setSettings] = useState<SocialPlatformSettings>(view.settings);
   const [cap, setCap] = useState(String(view.settings.xMonthlyCapUsd));
+  // The server refused this value as over the budget: the ceiling it holds now (until the field changes)
+  const [capRefusedMax, setCapRefusedMax] = useState<number | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -42,7 +45,8 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
   const net = (n: string) => (SOCIAL_NETWORKS as readonly string[]).includes(n) ? t(`socialPosting.networks.${n}` as MessageKey) : n;
   const capNumber = Number(cap);
   const capMax = view.xCapCeiling?.maxUsd ?? X_MONTHLY_CAP_MAX_USD;
-  const capValid = cap.trim() !== '' && Number.isFinite(capNumber) && capNumber >= 0 && capNumber <= capMax;
+  // Shown invalid when out of range, or refused by the server; the message names the ceiling in force
+  const { valid: capValid, invalid: capInvalid, shownMax: capShownMax } = xCapFieldState(cap, capMax, capRefusedMax);
   const dirty = JSON.stringify({ ...settings, xMonthlyCapUsd: capValid ? Math.round(capNumber * 100) / 100 : settings.xMonthlyCapUsd }) !== JSON.stringify(view.settings);
   const tokenKeyMissing = Object.values(view.readiness).some((r) => r.missing === 'token_key');
 
@@ -65,6 +69,9 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
         // now (not the page's), and reload the page so the field's limit follows it
         if (result.code === 'x_cap_over_budget') {
           setError(t('socialPosting.xCapOverBudget', { max: usd(result.maxUsd ?? capMax, locale) }));
+          setCapRefusedMax(result.maxUsd ?? capMax);
+          // Back to the field it is about, its message read with it
+          document.getElementById(`${ids}-cap`)?.focus();
           router.refresh();
         }
         else setError(result.status === 401 ? t('errors.notAuthenticated') : t('socialPosting.saveFailed'));
@@ -211,13 +218,21 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
                 id={`${ids}-cap`}
                 autoComplete="off"
                 dir="ltr"
-                className={`${fieldClass} w-40`}
+                className={`${fieldClass} w-40${capInvalid ? ` ${fieldInvalidClass}` : ''}`}
                 value={cap}
-                onChange={(e) => setCap(e.target.value)}
-                aria-invalid={!capValid}
-                aria-describedby={`${ids}-cap-hint`}
+                onChange={(e) => {
+                  setCap(e.target.value);
+                  setCapRefusedMax(null);
+                }}
+                aria-invalid={capInvalid || undefined}
+                aria-describedby={capInvalid ? `${ids}-cap-error ${ids}-cap-hint` : `${ids}-cap-hint`}
                 data-testid="social-x-cap"
               />
+              {capInvalid && (
+                <p id={`${ids}-cap-error`} className="text-sm text-danger-fg" data-testid="social-x-cap-error">
+                  {t('socialPosting.xCapInvalid', { zero: usd(0, locale), max: usd(capShownMax, locale) })}
+                </p>
+              )}
               <p id={`${ids}-cap-hint`} className="text-sm text-fg-muted">
                 {t('socialPosting.xCapHint', { post: usd(X_POST_COST_MICROS / 1_000_000, locale), link: usd(X_LINK_POST_COST_MICROS / 1_000_000, locale), zero: 0, pause: formatPercent(locale, 0.9) })}
                 {' '}
