@@ -5,7 +5,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTranslator, TRANSLATOR_DEFAULTS } from '../src/i18n/translate';
-import { checkRetentionInput } from '../src/app/(protected)/platform-settings/retention-form';
+import { checkRetentionInput, parseHistoryValue, retentionFieldProblems, retentionShortenings } from '../src/app/(protected)/platform-settings/retention-form';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 
@@ -22,6 +22,41 @@ describe('retention card input', () => {
     assert.deepEqual(checkRetentionInput('30', '91', RANGE), { ok: false, field: 'errorDays' });
     assert.deepEqual(checkRetentionInput('30.5', '30', RANGE), { ok: false, field: 'softDeleteDays' });
     assert.deepEqual(checkRetentionInput('', '30', RANGE), { ok: false, field: 'softDeleteDays' });
+  });
+
+  it('checks each field on its own, so both can be marked invalid', () => {
+    assert.deepEqual(retentionFieldProblems('6', '91', RANGE), { softDeleteDays: true, errorDays: true });
+    assert.deepEqual(retentionFieldProblems('٤٥', 'x', RANGE), { softDeleteDays: false, errorDays: true });
+  });
+
+  it('asks before shortening either window below the one in force, with the date the old one stops', () => {
+    const now = Date.parse('2026-12-20T00:00:00Z');
+    const inForce = { effectiveSoftDeleteDays: 60, effectiveErrorDays: 30 };
+    assert.deepEqual(retentionShortenings({ softDeleteDays: 90, errorDays: 30 }, inForce, now), [], 'lengthening applies at once');
+    assert.deepEqual(retentionShortenings({ softDeleteDays: 7, errorDays: 14 }, inForce, now), [
+      { field: 'softDeleteDays', from: 60, to: 7, until: '2027-02-18T00:00:00.000Z' },
+      { field: 'errorDays', from: 30, to: 14, until: '2027-01-19T00:00:00.000Z' },
+    ]);
+    // Mid-transition (30 set, 60 in force): 45 is still a shortening
+    assert.equal(retentionShortenings({ softDeleteDays: 45, errorDays: 30 }, inForce, now).length, 1);
+  });
+
+  it('reads failed history rows', () => {
+    assert.deepEqual(parseHistoryValue('{"softDeleteDays":7,"errorDays":30,"failed":true}'), { softDeleteDays: 7, errorDays: 30, failed: true });
+    assert.equal(parseHistoryValue('{"softDeleteDays":7,"errorDays":30}')?.failed, false);
+    assert.equal(parseHistoryValue('nonsense'), null);
+  });
+
+  it('has the dialog, transition and failure copy in both languages', () => {
+    for (const msgs of [en, ar]) {
+      const p = msgs.platformSettings as Record<string, string>;
+      for (const key of ['retentionConfirmTitle', 'retentionConfirmAction', 'retentionUnavailable', 'retentionStatusCopyFailed']) assert.ok(p[key], key);
+      assert.match(p.retentionConfirmBody, /\{date\}/);
+      for (const key of ['retentionConfirmRestore', 'retentionConfirmErrors']) assert.match(p[key], /\{from, plural,.*\{to, plural,/s, key);
+      for (const key of ['retentionTransitionRestore', 'retentionTransitionErrors']) assert.match(p[key], /\{date\}.*\{days, plural,/s, key);
+      assert.match(p.retentionHistoryFailed, /\{date\}.*\{from\}.*\{to\}.*\{actor\}/s);
+      assert.ok((msgs.auditLog.settings as Record<string, string>).platform_retention);
+    }
   });
 });
 
@@ -46,7 +81,7 @@ describe('restore and error windows in the copy', () => {
   it('no soft-delete or error-retention string hard-codes 30 days any more', () => {
     const keys = [
       'actions.softDeletedDescription', 'scholarSites.confirmRevokeBody', 'contact.deleteConfirm', 'themeBuilder.confirmDelete',
-      'creators.tierDeleteBody', 'channels.deleteBody', 'videos.bulkDeleteBody', 'videos.deleteBody', 'invites.revokeBody',
+      'creators.tierDeleteBody', 'channels.deleteBody', 'videos.bulkDeleteBody', 'videos.deleteBody',
       'users.deleteDataBody', 'statusPage.deleteBody', 'statusPage.deleted', 'statusPage.deletedEmpty', 'statusPage.subs.deleteBody',
       'deleted.subtitle', 'deleted.empty', 'deleted.softNote', 'deleted.movedToBin', 'trash.subtitle', 'trash.empty',
       'errorsPage.refNotFound', 'errorsPage.noSamples',
@@ -58,6 +93,14 @@ describe('restore and error windows in the copy', () => {
         assert.doesNotMatch(text, /\{#30\}|الثلاثين/, key);
         assert.match(text, /\{(restoreDays|errorDays)/, key);
       }
+    }
+  });
+
+  it('revoked invites stay at a fixed 30 days: Auth deletes them then', () => {
+    for (const msgs of [en, ar]) {
+      assert.match(msgs.invites.revokeBody, /\{#30\}/);
+      assert.doesNotMatch(msgs.invites.revokeBody, /restoreDays/);
+      assert.ok(msgs.trash.subtitleInvite);
     }
   });
 });

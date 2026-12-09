@@ -56,6 +56,8 @@ export const STEP_UP_ROUTES: readonly { method: Method; path: string; what: stri
   { method: 'GET', path: '/api/csam/report-evidence/:type/:itemId', what: 'CSAM evidence download (a reported item)' },
   { method: 'POST', path: '/api/csam/:id/hold', what: 'CSAM legal hold' },
   { method: 'PUT', path: '/api/csam/settings', what: 'CSAM evidence retention' },
+  // Platform settings → Retention (#1432): how long deleted items stay restorable and error data is kept
+  { method: 'PUT', path: '/api/retention', what: 'Retention windows (restore window, error data)' },
   { method: 'POST', path: '/api/csam/settings/webhook-secret', what: 'CSAM webhook secret' },
   // Payments (wiki AUN-SUBS): provider credentials, turning a provider on or off and live/test,
   // money back, ending a paid subscription and granting a tier for free

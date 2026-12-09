@@ -42,9 +42,38 @@ const isKey = (key: string): key is AppConfigDocumentKey => (APP_CONFIG_DOCUMENT
 /** Key order ignored, so a document read back from KV equals the one the editor started from. */
 export const sameDocument = sameAppConfigDocument;
 
-/** The `config` rules of the operational keys (telemetry sampling, sync interval; #1434), in order. */
+/** A list field as stored by any editor: trimmed, deduplicated, sorted; undefined when empty. */
+const sortedList = (v: unknown): string[] | undefined => {
+  const items = Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string').map((x) => x.trim()).filter(Boolean))].sort() : [];
+  return items.length ? items : undefined;
+};
+const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+
+/**
+ * The `config` rules of the operational keys (telemetry sampling, sync interval; #1434), in order,
+ * each in one canonical shape (enabled unless false; lists sorted; empty fields dropped), so a
+ * document the editor saves back unchanged compares equal to the stored one.
+ */
 export function typedConfigRules(doc: unknown): unknown[] {
-  return Array.isArray(doc) ? doc.filter((r) => r && typeof r === 'object' && isAppConfigTypedKey((r as { key?: unknown }).key)) : [];
+  if (!Array.isArray(doc)) return [];
+  return doc
+    .filter((r): r is Record<string, unknown> => !!r && typeof r === 'object' && isAppConfigTypedKey(typeof (r as { key?: unknown }).key === 'string' ? ((r as { key: string }).key).trim() : undefined))
+    .map((r) =>
+      Object.fromEntries(
+        Object.entries({
+          key: (r.key as string).trim(),
+          enabled: r.enabled !== false,
+          platforms: sortedList(r.platforms),
+          apps: sortedList(r.apps),
+          locales: sortedList(r.locales),
+          minVersion: text(r.minVersion),
+          maxVersion: text(r.maxVersion),
+          rollout: typeof r.rollout === 'number' ? r.rollout : undefined,
+          value: r.value,
+          note: text(r.note),
+        }).filter(([, v]) => v !== undefined),
+      ),
+    );
 }
 
 /**
@@ -206,7 +235,7 @@ app.put('/:key', async (c) => {
   // Telemetry sampling and the sync interval drive ingest and D1 write volume: super admins only (#1434).
   // Admins keep editing every other rule of the document.
   if (key === 'config' && !sameDocument(typedConfigRules(current), typedConfigRules(body.value)) && !hasPermission(c.get('auth')?.roles, 'ops:manage')) {
-    return apiError(c, 403, 'forbidden', { error: 'Only super admins change telemetry sampling and the sync interval' });
+    return apiError(c, 403, 'forbidden', { reason: 'typed_keys_super_admin', error: 'Only super admins change telemetry sampling and the sync interval' });
   }
 
   const db = c.env.REPORTS_DB;

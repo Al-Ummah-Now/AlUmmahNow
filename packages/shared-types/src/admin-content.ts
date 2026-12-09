@@ -10,7 +10,7 @@
  * them (Auth and Videos are separate apps).
  */
 
-import { daysUntil, restorableUntil, softDeleteDays } from './retention';
+import { daysUntil, restorableUntil, effectiveSoftDeleteDays } from './retention';
 import type { CreatorTierAssignment, CreatorTierOrigin } from './creator-tiers';
 import { normalizeRole } from './roles';
 import type { MediaRung, TranscodeResult, VideoR2State } from './media-delivery';
@@ -1083,7 +1083,7 @@ export interface AdminDeletionPage {
 }
 
 /** deletedAt + the restore window (Platform settings → Retention), as an ISO string. */
-export function purgeAfterOf(deletedAt: string, days = softDeleteDays()): string {
+export function purgeAfterOf(deletedAt: string, days = effectiveSoftDeleteDays()): string {
   return restorableUntil(deletedAt, days);
 }
 

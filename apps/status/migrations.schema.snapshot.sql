@@ -3,6 +3,7 @@
 --   apps/status/migrations/0001_status.sql
 --   apps/status/migrations/0002_subscriptions.sql
 --   apps/status/migrations/0003_webhook_soft_delete.sql
+--   apps/status/migrations/0005_status_retention.sql
 
 CREATE TABLE component_state (component TEXT PRIMARY KEY, state TEXT NOT NULL CHECK (state IN ('operational', 'degraded', 'partial', 'major')), raw TEXT NOT NULL CHECK (raw IN ('operational', 'degraded', 'partial', 'major', 'unknown')), streak INTEGER NOT NULL DEFAULT 0, since TEXT NOT NULL, checked_at TEXT NOT NULL, latency_ms INTEGER, detail TEXT, alert_open INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE daily (component TEXT NOT NULL, day TEXT NOT NULL, operational INTEGER NOT NULL DEFAULT 0, degraded INTEGER NOT NULL DEFAULT 0, partial INTEGER NOT NULL DEFAULT 0, major INTEGER NOT NULL DEFAULT 0, maintenance INTEGER NOT NULL DEFAULT 0, unknown INTEGER NOT NULL DEFAULT 0, latency_sum INTEGER NOT NULL DEFAULT 0, latency_n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (component, day));
@@ -10,6 +11,7 @@ CREATE TABLE deliveries (notification_id TEXT NOT NULL, subscriber_id TEXT NOT N
 CREATE TABLE incident_updates (id TEXT PRIMARY KEY, incident_id TEXT NOT NULL REFERENCES incidents (id) ON DELETE CASCADE, status TEXT NOT NULL, body_en TEXT NOT NULL, body_ar TEXT NOT NULL, created_at TEXT NOT NULL, created_by TEXT NOT NULL);
 CREATE TABLE incidents (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('incident', 'maintenance')), title_en TEXT NOT NULL, title_ar TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('investigating', 'identified', 'monitoring', 'resolved', 'scheduled', 'in_progress', 'completed')), impact TEXT NOT NULL CHECK (impact IN ('none', 'degraded', 'partial', 'major', 'maintenance')), components TEXT NOT NULL DEFAULT '[]', starts_at TEXT NOT NULL, ends_at TEXT, resolved_at TEXT, created_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT, deleted_by TEXT);
 CREATE TABLE notifications (id TEXT PRIMARY KEY, incident_id TEXT NOT NULL, event TEXT NOT NULL CHECK (event IN ('created', 'updated', 'resolved')), created_at TEXT NOT NULL, fanned_out_at TEXT, recipients INTEGER);
+CREATE TABLE status_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE subscribe_limits (key TEXT PRIMARY KEY, hour TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE subscribers (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('email', 'webhook')), address TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), name TEXT, status TEXT NOT NULL CHECK (status IN ('pending', 'active')), token TEXT UNIQUE, secret TEXT, created_at TEXT NOT NULL, created_by TEXT, confirmed_at TEXT, confirm_sent_at TEXT, deleted_at TEXT, deleted_by TEXT, UNIQUE (kind, address));
 CREATE INDEX daily_day ON daily (day);

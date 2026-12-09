@@ -38,7 +38,8 @@ export default async function RecentlyDeletedPage({ params }: PageProps) {
       </Link>
       <div className="mt-4 mb-6">
         <h1 className="text-3xl font-bold text-fg">{t('trash.kindTitle', { kind: translateDynamic(t, 'trash.kind', kind) })}</h1>
-        <p className="text-fg-muted mt-1 max-w-3xl">{t('trash.subtitle')}</p>
+        {/* Revoked invites keep Auth's fixed 30 days, not the Retention setting */}
+        <p className="text-fg-muted mt-1 max-w-3xl">{kind === 'invite' ? t('trash.subtitleInvite') : t('trash.subtitle')}</p>
       </div>
       {items ? <RecentlyDeleted kind={kind} items={items} /> : <ErrorAlert testId="trash-load-failed">{t('trash.loadFailed')}</ErrorAlert>}
     </div>

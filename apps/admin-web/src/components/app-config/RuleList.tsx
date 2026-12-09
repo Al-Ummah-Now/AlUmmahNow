@@ -21,6 +21,8 @@ interface Props {
   onChange: (drafts: RuleDraft[]) => void;
   problems: Problem[];
   disabled?: boolean;
+  /** Rules shown read-only (the stored operational keys, for admins who are not super admins; #1434) */
+  lockedIds?: ReadonlySet<string>;
 }
 
 /** api-videos' minimum-version problems, in the page's language */
@@ -56,7 +58,7 @@ export function FieldProblems({ problems, id }: { problems: Problem[]; id: strin
   );
 }
 
-export function RuleList({ kind, drafts, onChange, problems, disabled }: Props) {
+export function RuleList({ kind, drafts, onChange, problems, disabled, lockedIds }: Props) {
   const { t } = useLanguage();
   const [open, setOpen] = useState<Set<string>>(() => new Set(drafts.length <= 3 ? drafts.map((d) => d.id) : []));
   const [announce, setAnnounce] = useState('');
@@ -100,7 +102,8 @@ export function RuleList({ kind, drafts, onChange, problems, disabled }: Props) 
             onMove={(by) => move(i, by)}
             onRemove={() => onChange(drafts.filter((x) => x.id !== d.id))}
             problems={problems.filter((p) => p.id === d.id)}
-            disabled={disabled}
+            disabled={disabled || lockedIds?.has(d.id)}
+            locked={lockedIds?.has(d.id)}
           />
         ))}
       </ol>
@@ -126,6 +129,7 @@ function RuleCard({
   onRemove,
   problems,
   disabled,
+  locked,
 }: {
   kind: RulesKind;
   draft: RuleDraft;
@@ -138,6 +142,7 @@ function RuleCard({
   onRemove: () => void;
   problems: Problem[];
   disabled?: boolean;
+  locked?: boolean;
 }) {
   const { t, locale } = useLanguage();
   const ids = useId();
@@ -207,7 +212,7 @@ function RuleCard({
   const typedKey = d.key.trim();
   const typed = kind === 'config' && isAppConfigTypedKey(typedKey) ? typedKey : null;
   return (
-    <li className="rounded-lg border border-border bg-surface" data-testid="app-config-rule" data-key={d.key}>
+    <li className="rounded-lg border border-border bg-surface" data-testid="app-config-rule" data-key={d.key} data-locked={locked ? 'true' : undefined}>
       <div className="flex flex-wrap items-center gap-2 p-3">
         <button
           type="button"
@@ -229,6 +234,7 @@ function RuleCard({
                 </bdi>
               )}
               {!d.enabled && <span className="rounded-full border border-border bg-surface-2 px-2 text-xs text-fg-muted">{t('appConfig.ruleOff')}</span>}
+              {locked && <span className="rounded-full border border-border bg-surface-2 px-2 text-xs text-fg-muted" data-testid="app-config-rule-locked">{t('appConfig.typedKeys.lockedNote')}</span>}
               {problems.length > 0 && <span className="rounded-full border border-danger-border bg-danger-bg px-2 text-xs text-danger-fg">{formatNumber(problems.length, locale)}</span>}
             </span>
             <span className="text-xs text-fg-muted [overflow-wrap:anywhere]">{facts.length ? facts.join(t('common.sep')) : t('appConfig.everywhere')}</span>

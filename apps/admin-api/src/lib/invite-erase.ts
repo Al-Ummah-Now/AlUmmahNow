@@ -27,7 +27,7 @@ import { newErrorRef, purgeCutoff, scrubEvent, type AdminChannelDetail, type Adm
 import type { AdminBindings } from '../base/types';
 import { auditKey, writeAudit } from './content/audit';
 import { callVideos, VideosError, type VideosClientEnv } from './content/videosClient';
-import { AuthInviteClient, type InviteChannel, type InviteQueueEnv, type InviteRow } from './invites';
+import { AuthInviteClient, INVITE_RETENTION_DAYS, type InviteChannel, type InviteQueueEnv, type InviteRow } from './invites';
 import { logger } from './logger';
 import { CLEANUP_ACTOR } from './trash-audit';
 
@@ -228,7 +228,7 @@ export async function settleRevokedInvites(env: InviteEraseEnv, rows: InviteRow[
           out.waiting.push(row.id);
           // Auth's own cleanup runs hourly: an invite it still holds days after the cutoff needs a look
           const revokedAt = Date.parse(row.deleted_at ?? '');
-          if (Number.isFinite(revokedAt) && now - revokedAt > 30 * 24 * 60 * 60 * 1000 + AUTH_GRACE_MS && !row.purge_requested_at) {
+          if (Number.isFinite(revokedAt) && now - revokedAt > INVITE_RETENTION_DAYS * 24 * 60 * 60 * 1000 + AUTH_GRACE_MS && !row.purge_requested_at) {
             await flag(row, 'auth still holds the invite two days after its purge was due');
           }
           continue;

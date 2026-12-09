@@ -161,12 +161,12 @@
         "ar": "المدة التي يبقى فيها أي محذوف في «المحذوفة مؤخرًا» قبل أن يحذفه التنظيف الذي يعمل كل ساعة نهائيًا."
       },
       "what": {
-        "en": "One window for every soft delete: admin deletes of channels, videos, comments, playlists, posts and users; contact messages, themes, creator tiers and invites; revoked scholar sites; status incidents and webhooks; and the videos creators delete in Studio. Until it ends, an admin (or the creator, for their own videos) can restore the item.",
-        "ar": "مدة واحدة لكل حذف قابل للاستعادة: ما يحذفه المشرفون من قنوات ومرئيات وتعليقات وقوائم تشغيل ومنشورات ومستخدمين؛ ورسائل التواصل والمظاهر وفئات صنّاع المحتوى والدعوات؛ ومواقع العلماء الملغاة؛ وحوادث صفحة الحالة وخطافات الويب؛ والمرئيات التي يحذفها صنّاع المحتوى في الاستوديو. قبل انتهائها يمكن للمشرف (أو لصانع المحتوى لمرئياته) استعادة العنصر."
+        "en": "One window for every soft delete: admin deletes of channels, videos, comments, playlists, posts and users; contact messages, themes and creator tiers; revoked scholar sites; Islamic seasons; status incidents and webhooks; and the videos creators delete in Studio. Until it ends, an admin (or the creator, for their own videos) can restore the item. Deleted featured pins are erased after the same window. Revoked invites are not included: Auth deletes them after a fixed {#30} days.",
+        "ar": "مدة واحدة لكل حذف قابل للاستعادة: ما يحذفه المشرفون من قنوات ومرئيات وتعليقات وقوائم تشغيل ومنشورات ومستخدمين؛ ورسائل التواصل والمظاهر وفئات صنّاع المحتوى؛ ومواقع العلماء الملغاة؛ والمواسم الإسلامية؛ وحوادث صفحة الحالة وخطافات الويب؛ والمرئيات التي يحذفها صنّاع المحتوى في الاستوديو. قبل انتهائها يمكن للمشرف (أو لصانع المحتوى لمرئياته) استعادة العنصر. وتُمحى العناصر المثبّتة المحذوفة بعد المدة نفسها. لا تشمل الدعوات الملغاة: تحذفها خدمة الدخول بعد {#30} يومًا ثابتة."
       },
       "changes": {
-        "en": "Every service uses the new window within a minute, for items already deleted too: the restore deadlines shown everywhere move, and the next hourly cleanup permanently deletes whatever is older than a shorter window.",
-        "ar": "تستخدم كل الخدمات المدة الجديدة خلال دقيقة، وتسري على ما حُذف من قبل أيضًا: تتغيّر مواعيد الاستعادة المعروضة في كل مكان، ويحذف التنظيف التالي نهائيًا كل ما هو أقدم من المدة الأقصر."
+        "en": "Lengthening applies at once, everywhere, within a minute. Shortening asks first and never cuts short what is already deleted: the old, longer window keeps applying to everything until it has run out for items deleted before the change (the card shows until when), then the new window applies.",
+        "ar": "تسري الإطالة فورًا في كل مكان خلال دقيقة. أما التقصير فيُطلب تأكيده أولًا ولا يختصر مهلة ما حُذف من قبل: تبقى المدة السابقة الأطول سارية على كل شيء حتى تنتهي مهلة ما حُذف قبل التغيير (تعرض البطاقة حتى متى)، ثم تسري المدة الجديدة."
       },
       "default": {
         "en": "{#30} days",
@@ -178,8 +178,8 @@
       },
       "cautions": [
         {
-          "en": "Shortening it cannot be undone for what the cleanup has already removed. {#90} days is the ceiling, so deleted personal data is never kept longer than that.",
-          "ar": "لا يمكن التراجع عن تقصيرها فيما حذفه التنظيف بالفعل. الحد الأقصى {#90} يومًا، فلا تُحفظ البيانات الشخصية المحذوفة أطول من ذلك."
+          "en": "Once the old window has run out, what the cleanup removes cannot be restored. {#90} days is the ceiling, so deleted personal data is never kept longer than that.",
+          "ar": "بعد انتهاء المدة السابقة لا يمكن استعادة ما يحذفه التنظيف. الحد الأقصى {#90} يومًا، فلا تُحفظ البيانات الشخصية المحذوفة أطول من ذلك."
         }
       ],
       "rules": [],
@@ -196,16 +196,16 @@
         "ar": "تحتفظ صفحة الأخطاء بالأحداث مدة (بالأيام)"
       },
       "summary": {
-        "en": "How long the Errors page keeps events, samples, references and hourly counts.",
-        "ar": "المدة التي تحتفظ فيها صفحة الأخطاء بالأحداث والأمثلة والأرقام المرجعية والأعداد بالساعة."
+        "en": "How long the Errors page keeps events, samples, references, hourly counts and diagnostic bundles.",
+        "ar": "المدة التي تحتفظ فيها صفحة الأخطاء بالأحداث والأمثلة والأرقام المرجعية والأعداد بالساعة وحزم التشخيص."
       },
       "what": {
         "en": "The daily error cleanup deletes everything older than this. A reference a user quotes from an error message can be looked up only while its event is kept, and needs-action updates older than this are ignored.",
         "ar": "يحذف تنظيف الأخطاء اليومي كل ما هو أقدم من هذه المدة. لا يمكن البحث عن رقم مرجعي يذكره مستخدم من رسالة خطأ إلا ما دام حدثه محفوظًا، وتُتجاهل تحديثات «يحتاج إلى إجراء» الأقدم منها."
       },
       "changes": {
-        "en": "Applies at the next daily cleanup. Samples can hold personal details (pages, devices), so keep it as short as investigations allow.",
-        "ar": "يسري عند التنظيف اليومي التالي. قد تحمل الأمثلة تفاصيل شخصية (الصفحات والأجهزة)، فاجعلها أقصر ما تسمح به متابعة الأخطاء."
+        "en": "Lengthening applies at the next daily cleanup. Shortening asks first, and the old window keeps applying until it has run out for what was already recorded. Samples can hold personal details (pages, devices), so keep it as short as investigations allow.",
+        "ar": "تسري الإطالة عند التنظيف اليومي التالي. أما التقصير فيُطلب تأكيده أولًا، وتبقى المدة السابقة سارية حتى تنتهي مهلة ما سُجّل من قبل. قد تحمل الأمثلة تفاصيل شخصية (الصفحات والأجهزة)، فاجعلها أقصر ما تسمح به متابعة الأخطاء."
       },
       "default": {
         "en": "{#30} days",
@@ -215,11 +215,17 @@
         "en": "{#7} to {#90} days",
         "ar": "من {#7} إلى {#90} يومًا"
       },
-      "cautions": [],
+      "cautions": [
+        {
+          "en": "Diagnostic bundles live in storage with a fixed {#30}-day expiry: that is their ceiling whatever this says. A shorter window deletes them earlier.",
+          "ar": "تُحفظ حزم التشخيص في تخزين تنتهي صلاحيته بعد {#30} يومًا ثابتة: هذا حدها الأقصى أيًّا كان هذا الإعداد. والمدة الأقصر تحذفها أبكر."
+        }
+      ],
       "rules": [],
       "sources": [
         "apps/admin-web/src/app/(protected)/platform-settings/RetentionSetting.tsx",
-        "packages/shared-types/src/retention.ts"
+        "packages/shared-types/src/retention.ts",
+        "apps/admin-api/src/lib/errors-retention.ts"
       ]
     },
     {

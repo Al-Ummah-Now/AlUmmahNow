@@ -15,7 +15,7 @@
  * come from public/ (Workers Static Assets).
  */
 import { withLogging } from '@al-ummah/logger';
-import { loadRetention, STATUS_PAGE_URLS, type RetentionBucket } from '@al-ummah/shared-types';
+import { STATUS_PAGE_URLS } from '@al-ummah/shared-types';
 import { atomFeed, rssFeed } from './feed';
 import type { Locale } from './i18n';
 import { logger } from './logger';
@@ -33,7 +33,7 @@ import {
 } from './render';
 import { confirm, subscribe, tokenState, unsubscribe, type SubscribeEnv } from './subscribe';
 import { runOnce, statusEnvName, type StatusEnv } from './run';
-import { loadFeedIncidents, loadIncident, prune, publicIncident, publicIncidents } from './store';
+import { loadFeedIncidents, loadIncident, prune, publicIncident, publicIncidents, restoreDaysNow } from './store';
 
 const PRUNE_CRON = '40 3 * * *';
 /** Edge cache for pages and JSON: short, so a posted incident shows within a minute. */
@@ -41,8 +41,6 @@ const CACHE_SECONDS = 30;
 
 interface Env extends StatusEnv, SubscribeEnv {
   ASSETS?: Fetcher;
-  /** Read only: Platform settings → Retention (ops/retention.json); missing means the defaults */
-  global_settings?: RetentionBucket;
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -127,10 +125,10 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
   const now = new Date(controller.scheduledTime);
   const started = Date.now();
   if (controller.cron === PRUNE_CRON) {
-    // The admin's restore window (falls back to 30 days when the setting can't be read)
+    // The admin's restore window, copied into STATUS_DB by admin-api (30 days when it isn't there)
     ctx.waitUntil(
-      loadRetention(env.global_settings)
-        .then((r) => prune(env.STATUS_DB, now, r.softDeleteDays))
+      restoreDaysNow(env.STATUS_DB, now)
+        .then((days) => prune(env.STATUS_DB, now, days))
         .catch((error) => logger.error('[status] Prune failed', { error })),
     );
     return;

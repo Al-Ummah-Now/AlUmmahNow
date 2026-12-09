@@ -411,7 +411,8 @@ app.get('/health', (c) => {
  *     at 50/80/100% and a projected overrun (production), daily spend jumps per env and driver (lib/opsCost.ts)
  */
 async function scheduled(controller: ScheduledController, env: AdminBindings, ctx: ExecutionContext): Promise<void> {
-  await loadRetention(env.global_settings as RetentionBucket);
+  // Fresh: every cleanup uses the window saved now, not one this isolate read earlier
+  await loadRetention(env.global_settings as RetentionBucket, Date.now(), true);
   if (controller.cron === '17 3 * * *') {
     ctx.waitUntil(purgeAdminNotifications(env, controller.scheduledTime).catch((error) => logger.error('[AdminNotifications] Retention failed', { error: String(error) })));
     ctx.waitUntil(runErrorRetention(env as never));

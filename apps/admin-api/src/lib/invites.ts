@@ -18,7 +18,7 @@ import { logger } from './logger';
 import { resolveEmailCopy } from './email-templates';
 import type { D1Database } from './types';
 import { AuthApiError, AuthModerationClient, audit, cronSyncDue, isPermanentAuthError } from './authModeration';
-import { containsPattern, restorableUntil, shortLinkOriginFor, shortLinkUrl, type AdminVideoDetail } from '@al-ummah/shared-types';
+import { containsPattern, shortLinkOriginFor, shortLinkUrl, type AdminVideoDetail } from '@al-ummah/shared-types';
 import { callVideos, VideosError, type VideosClientEnv } from './content/videosClient';
 
 export type InviteDelivery = 'sending' | 'sent' | 'failed';
@@ -26,6 +26,8 @@ export type InviteAuthStatus = 'invited' | 'active' | 'expired' | 'revoked';
 export type InviteOp = 'create' | 'resend' | 'link' | 'revoke' | 'restore' | 'purge' | 'sync';
 export type InviteMessage = { type: 'invite'; id: string; op: InviteOp; args?: Record<string, unknown> };
 
+/** Days a revoked invite stays restorable: fixed, because Auth deletes revoked invites after 30 days (not the Retention setting). */
+export const INVITE_RETENTION_DAYS = 30;
 /** Auth roles an invite may add (auth's INVITE_GRANTABLE_ROLES). */
 export const INVITE_AUTH_ROLES = ['Scholar'] as const;
 export const DEFAULT_INVITE_DAYS = 14;
@@ -156,7 +158,7 @@ export function statusOf(row: InviteRow, now = Date.now()): InviteListStatus {
 
 export function toView(row: InviteRow, now = Date.now()): InviteView {
   const purgeAfter = row.deleted_at
-    ? row.purge_requested_at ?? restorableUntil(row.deleted_at) // Platform settings → Retention
+    ? row.purge_requested_at ?? new Date(Date.parse(row.deleted_at) + INVITE_RETENTION_DAYS * 86_400_000).toISOString()
     : null;
   return {
     id: row.id,

@@ -12,6 +12,9 @@ import { ActionFeedback, ConfirmButton, useContentAction } from '@/components/co
 import { purgeTrashItem, restoreTrashItem } from '@/lib/api/trash';
 import { UserName } from '@/components/audit/UserName';
 
+
+/** Revoked invites stay 30 days whatever Retention says (admin-api INVITE_RETENTION_DAYS; Auth deletes them then). */
+const INVITE_RESTORE_DAYS = 30;
 import { LocalTime } from '@/components/LocalTime';
 const thClass = 'text-start px-4 py-3 text-fg-muted font-medium whitespace-nowrap';
 const tdClass = 'px-4 py-3 align-top';
@@ -28,7 +31,8 @@ export function RecentlyDeleted({ kind, items }: { kind: TrashKind; items: Trash
       <div>
         <ActionFeedback error={error} message={message} />
         <p className="text-fg-muted" data-testid="trash-empty">
-          {t('trash.empty')}
+          {/* Revoked invites: Auth's fixed 30 days */}
+          {kind === 'invite' ? t('trash.empty', { restoreDays: INVITE_RESTORE_DAYS }) : t('trash.empty')}
         </p>
       </div>
     );

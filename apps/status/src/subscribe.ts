@@ -10,7 +10,7 @@
  * none. Requests per IP are limited per hour (keyed hash, no IP stored). Mail is sent by
  * admin-api's queue consumer (STATUS_NOTIFY_QUEUE), never on the request path.
  */
-import { softDeleteDays, STATUS_CONFIRM_DAYS, STATUS_NOTIFY_VERSION, type StatusNotifyJob } from '@al-ummah/shared-types';
+import { SOFT_DELETE_RETENTION_DAYS, STATUS_CONFIRM_DAYS, STATUS_NOTIFY_VERSION, type StatusNotifyJob } from '@al-ummah/shared-types';
 import type { Locale } from './i18n';
 import { logger } from './logger';
 
@@ -154,7 +154,7 @@ export async function unsubscribe(db: D1Database, token: unknown): Promise<boole
  * than the restore window (Platform settings → Retention, 30 days by default; admin-api restores
  * them until then), with their deliveries.
  */
-export function pruneSubscriptionStatements(db: D1Database, now: Date, restoreDays = softDeleteDays()): D1PreparedStatement[] {
+export function pruneSubscriptionStatements(db: D1Database, now: Date, restoreDays = SOFT_DELETE_RETENTION_DAYS): D1PreparedStatement[] {
   const pendingBefore = new Date(now.getTime() - STATUS_CONFIRM_DAYS * 86_400_000).toISOString();
   const limitsBefore = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 13);
   const notesBefore = new Date(now.getTime() - 30 * 86_400_000).toISOString();

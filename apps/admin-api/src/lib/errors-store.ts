@@ -5,7 +5,7 @@
  * reference → group map, and reopens a resolved group when it recurs in a
  * newer release. The admin Errors page reads and updates groups here.
  */
-import { containsPattern, DEFAULT_ERROR_RETENTION_DAYS, ERASED_USER_ID, eraseTombstoneKey, errorRetentionDays } from '@al-ummah/shared-types';
+import { containsPattern, DEFAULT_ERROR_RETENTION_DAYS, ERASED_USER_ID, eraseTombstoneKey, effectiveErrorDays } from '@al-ummah/shared-types';
 import {
   culprit as culpritOf,
   fingerprint as fingerprintOf,
@@ -42,7 +42,7 @@ export const ERROR_RATE_LIMITS = {
   perGroupMinute: 120,
 } as const;
 
-/** The default Errors page retention; admins change it in Platform settings → Retention (errorRetentionDays()). */
+/** The default Errors page retention; admins change it in Platform settings → Retention (effectiveErrorDays()). */
 export const ERROR_RETENTION_DAYS = DEFAULT_ERROR_RETENTION_DAYS;
 
 /** An ISO date or date-time version (NeedsActionInput.version), the only kind with an age. */
@@ -54,7 +54,7 @@ const ISO_VERSION = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|
  * longer be told apart from a newer update and is ignored instead. Unversioned and non-ISO
  * versions have no age and are never stale.
  */
-export function isStaleActionVersion(version: string | null | undefined, now: Date, days = errorRetentionDays()): boolean {
+export function isStaleActionVersion(version: string | null | undefined, now: Date, days = effectiveErrorDays(now.getTime())): boolean {
   if (!version || !ISO_VERSION.test(version)) return false;
   const at = Date.parse(version);
   return Number.isFinite(at) && at < now.getTime() - days * 86400_000;
@@ -1463,7 +1463,7 @@ async function deleteGroups(db: D1Database, ids: string[]): Promise<void> {
  * older than 30 days; expired rate counters; groups not seen for 90 days and
  * test groups older than a day.
  */
-export async function pruneErrorData(db: D1Database, now: Date, days = errorRetentionDays()): Promise<{ events: number; groups: number }> {
+export async function pruneErrorData(db: D1Database, now: Date, days = effectiveErrorDays(now.getTime())): Promise<{ events: number; groups: number }> {
   const cutoff = new Date(now.getTime() - days * 86400_000).toISOString();
   const results = await db.batch([
     // Prune expired diagnostics by created_at (idx_error_diagnostics_created), then any linked to pruned error_refs (idx_error_refs_created)

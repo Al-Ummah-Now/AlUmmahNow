@@ -10,7 +10,7 @@
  */
 import { useCallback, useId, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { sameAppConfigDocument as sameDocument, type AppConfigDocumentKey, type AppConfigVersionsDocument } from '@al-ummah/shared-types';
+import { isAppConfigTypedKey, sameAppConfigDocument as sameDocument, type AppConfigDocumentKey, type AppConfigVersionsDocument } from '@al-ummah/shared-types';
 import { getAppConfigDocument, saveAppConfigDocument, type AppConfigHistoryEntry } from '@/lib/api/appConfig';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { primaryButtonClass, secondaryButtonClass } from '@/components/ui';
@@ -47,8 +47,16 @@ interface Props {
   /** The release index; null when it couldn't be loaded */
   releases: AppReleasesView | null;
   releasesFailed?: boolean;
-  /** Super admins (app_versions:manage) edit the versions document; admins see it read-only */
+  /**
+   * Super admins (app_versions:manage) edit the versions document, and the config rules for
+   * telemetry sampling and the sync interval; admins see those read-only
+   */
   canEditVersions: boolean;
+}
+
+/** The drafts of the operational keys (#1434). */
+function typedRuleIds(drafts: RuleDraft[]): ReadonlySet<string> {
+  return new Set(drafts.filter((d) => isAppConfigTypedKey(d.key.trim())).map((d) => d.id));
 }
 
 type Notice = { tone: 'ok' | 'error' | 'conflict'; text: string } | null;
@@ -60,6 +68,8 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
   const [tab, setTab] = useState<Tab>('releases');
   const [baseline, setBaseline] = useState(initial);
   const [rules, setRules] = useState<Record<'flags' | 'config', RuleDraft[]>>(() => ({ flags: rulesToDrafts(initial.flags), config: rulesToDrafts(initial.config) }));
+  // The stored rules for telemetry sampling and the sync interval: read-only unless a super admin (#1434)
+  const [lockedIds, setLockedIds] = useState<ReadonlySet<string>>(() => typedRuleIds(rules.config));
   const [versions, setVersions] = useState<VersionDraft[]>(() => versionsToDrafts(initial.versions));
   // Problems show once the admin tried to save or run (not while a new rule is still being typed)
   const [checked, setChecked] = useState<Record<AppConfigDocumentKey, boolean>>({ flags: false, config: false, versions: false });
@@ -83,7 +93,11 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
 
   const replaceDrafts = useCallback((key: AppConfigDocumentKey, value: unknown) => {
     if (key === 'versions') setVersions(versionsToDrafts(value));
-    else setRules((r) => ({ ...r, [key]: rulesToDrafts(value) }));
+    else {
+      const drafts = rulesToDrafts(value);
+      setRules((r) => ({ ...r, [key]: drafts }));
+      if (key === 'config') setLockedIds(typedRuleIds(drafts));
+    }
   }, []);
 
   async function save(key: AppConfigDocumentKey) {
@@ -111,6 +125,8 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
         router.refresh();
       } else if (res.status === 409) {
         setNoticeFor(key, { tone: 'conflict', text: t('appConfig.conflict') });
+      } else if (res.status === 403 && key === 'config') {
+        setNoticeFor(key, { tone: 'error', text: t('appConfig.typedKeys.superAdminOnlyRefused') });
       } else if (res.status === 400 && res.problems?.length) {
         setFromServer((p) => ({ ...p, [key]: serverProblems(res.problems, key === 'versions' ? [] : rules[key], key, versions) }));
         setNoticeFor(key, { tone: 'error', text: t('appConfig.fixFirst', { count: res.problems.length }) });
@@ -235,6 +251,7 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
               }}
               problems={problems}
               disabled={busy === tab}
+              lockedIds={tab === 'config' && !canEditVersions ? lockedIds : undefined}
             />
           )}
 

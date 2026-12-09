@@ -3,14 +3,18 @@
  * Dhul-Hijjah and others. A season is bilingual (title, description, source label), has start and
  * end dates set by an admin (an override of the provider's Hijri calendar, never a claim of a moon
  * sighting) and ordered rails of videos, playlists and live channels. Admin-api audits every change.
- * Deletes are soft and purged after 30 days. Every query reads an index; nothing scans the table.
+ * Deletes are soft and purged after the restore window (Platform settings → Retention, 30 days by
+ * default), fixed at delete time. Every query reads an index; nothing scans the table.
  */
+import { effectiveSoftDeleteDays } from '@al-ummah/shared-types';
+
 export const SEASON_KINDS = ['ramadan', 'dhul_hijjah', 'other'] as const;
 export type SeasonKind = (typeof SEASON_KINDS)[number];
 export const SEASON_ITEM_TYPES = ['video', 'playlist', 'live_channel'] as const;
 export type SeasonItemType = (typeof SEASON_ITEM_TYPES)[number];
 export const SEASON_ITEMS_MAX = 100;
 export const SEASON_DAYS_MAX = 60;
+/** The default restore window; the one in force comes from Retention (effectiveSoftDeleteDays). */
 export const PURGE_DAYS = 30;
 
 export interface SeasonItem {
@@ -164,7 +168,7 @@ export async function updateSeason(db: D1Database, id: string, version: number, 
 }
 
 export async function deleteSeason(db: D1Database, id: string, actor: string, now = new Date()) {
-	const purge = new Date(now.getTime() + PURGE_DAYS * 86_400_000).toISOString();
+	const purge = new Date(now.getTime() + effectiveSoftDeleteDays(now.getTime()) * 86_400_000).toISOString();
 	const r = await db
 		.prepare('UPDATE islamic_seasons SET deleted_at = ?, purge_after = ?, updated_at = ?, updated_by = ?, version = version + 1 WHERE id = ? AND deleted_at IS NULL')
 		.bind(now.toISOString(), purge, now.toISOString(), actor, id)
@@ -182,7 +186,7 @@ export async function restoreSeason(db: D1Database, id: string, actor: string, n
 	return readSeason(db, id);
 }
 
-/** Purges seasons deleted more than 30 days ago (idx_islamic_seasons_purge), at most `limit` a call. */
+/** Purges seasons whose purge_after (set at delete: the restore window then in force) has passed (idx_islamic_seasons_purge), at most `limit` a call. */
 export async function purgeSeasons(db: D1Database, now = new Date().toISOString(), limit = 50): Promise<string[]> {
 	const { results } = await db.prepare('SELECT id FROM islamic_seasons WHERE purge_after IS NOT NULL AND purge_after <= ? LIMIT ?').bind(now, limit).all<{ id: string }>();
 	const ids = (results ?? []).map((r) => r.id);

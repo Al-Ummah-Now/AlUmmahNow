@@ -28,7 +28,7 @@ import { logger } from './logger';
 import { hasAdminRole, hasPermission } from './roles';
 import { ThemeError, ThemeStore } from './themePackages';
 import { CLEANUP_ACTOR, writeTrashAudit } from './trash-audit';
-import { InviteStateError, getInvite, listRevokedInvites, pendingInvitesByTier, requestInvitePurge, restoreInvite, type InviteQueueEnv } from './invites';
+import { INVITE_RETENTION_DAYS, InviteStateError, getInvite, listRevokedInvites, pendingInvitesByTier, requestInvitePurge, restoreInvite, type InviteQueueEnv } from './invites';
 import { dueRevokedInvites, settleRevokedInvites, type InviteEraseDeps } from './invite-erase';
 
 export type TrashEnv = Pick<AdminBindings, 'REPORTS_DB' | 'theme_packages'> & VideosClientEnv & Partial<Pick<AdminBindings, 'ENVIRONMENT' | 'Issuer' | 'AUTH_MODERATION_CLIENT_ID' | 'AUTH_MODERATION_CLIENT_SECRET' | 'AUTH_REQUESTS_QUEUE'>>;
@@ -108,7 +108,8 @@ export async function listTrash(env: TrashEnv, kind: TrashKind): Promise<TrashIt
       reason: r.deleted_reason,
       purgeRequestedAt: r.purge_requested_at,
       purgeRequestedBy: r.purge_requested_at ? r.deleted_by : null,
-      purgeAfter: purgeAfter(r.deleted_at as string),
+      // Fixed: Auth deletes a revoked invite and its account after 30 days, whatever Retention says
+      purgeAfter: purgeAfter(r.deleted_at as string, INVITE_RETENTION_DAYS),
     }));
   }
   const { items } = await callVideos<{ items: DeletedTierView[] }>(env, '/creator-tiers/deleted');
@@ -240,7 +241,9 @@ export async function runTrashCleanup(env: TrashEnv, now = new Date(), limit = C
 
   try {
     // Never-accepted invites first erase what they left on the videos side (#716, lib/invite-erase.ts)
-    const settled = await settleRevokedInvites(env as never, await dueRevokedInvites(env.REPORTS_DB, cutoff, limit), { now: now.getTime(), ...inviteDeps });
+    // Revoked invites keep Auth's fixed 30 days, not the Retention setting (Auth deletes them then)
+    const inviteCutoff = purgeCutoff(now, INVITE_RETENTION_DAYS);
+    const settled = await settleRevokedInvites(env as never, await dueRevokedInvites(env.REPORTS_DB, inviteCutoff, limit), { now: now.getTime(), ...inviteDeps });
     result.invite = { purged: settled.purged.length, failed: settled.failed.length };
     await audit('invite', settled.purged);
     if (settled.erased.length || settled.waiting.length) logger.info('[Trash] Revoked invites settled', { erased: settled.erased.length, waitingForAuth: settled.waiting.length });

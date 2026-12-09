@@ -1,11 +1,12 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { localizeDigits, type RetentionView } from '@al-ummah/shared-types';
+import { localizeDigits, parseDigits, type RetentionView } from '@al-ummah/shared-types';
 import type { ActionResult } from '@/lib/api/errors';
 import { useLanguage } from '@/i18n/I18nProvider';
-import { formatNumber } from '@/i18n/translate';
+import { formatDate, formatNumber } from '@/i18n/translate';
+import { ConfirmDialog } from '@/components/content/actions';
 import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { UserName } from '@/components/audit/UserName';
@@ -13,7 +14,7 @@ import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { SettingLabel } from '@/components/help/HelpTip';
-import { checkRetentionInput } from './retention-form';
+import { checkRetentionInput, parseHistoryValue, retentionFieldProblems, retentionShortenings, type Shortening } from './retention-form';
 
 interface HistoryEntry {
   id: string;
@@ -23,20 +24,12 @@ interface HistoryEntry {
   createdAt: string;
 }
 
-function parseHistoryValue(raw: string | null): { softDeleteDays: number; errorDays: number } | null {
-  if (!raw) return null;
-  try {
-    const v = JSON.parse(raw) as { softDeleteDays?: unknown; errorDays?: unknown };
-    return typeof v.softDeleteDays === 'number' && typeof v.errorDays === 'number' ? { softDeleteDays: v.softDeleteDays, errorDays: v.errorDays } : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Retention (#1432): how long soft-deleted items stay restorable (every admin delete, the admin
- * "Recently deleted" items, scholar sites, status incidents and webhooks, creators' deleted videos)
- * and how long the Errors page keeps its data. Every admin reads it; super admins change it.
+ * "Recently deleted" items, scholar sites, status incidents and webhooks, creators' deleted videos;
+ * not revoked invites, fixed at 30 days) and how long the Errors page keeps its data. Every admin
+ * reads it; super admins change it. Shortening asks first: the old window keeps applying until
+ * it has run out for what was deleted before (shared-types retention.ts).
  */
 export function RetentionSetting({
   view,
@@ -53,14 +46,29 @@ export function RetentionSetting({
   const canEdit = view.canEdit === true;
   const [restoreText, setRestoreText] = useState(localizeDigits(locale, view.softDeleteDays));
   const [errorText, setErrorText] = useState(localizeDigits(locale, view.errorDays));
+  const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<Shortening[] | null>(null);
+
+  // A saved value (router.refresh) or a language switch: the fields show it in the page's digits
+  useEffect(() => {
+    setRestoreText(localizeDigits(locale, view.softDeleteDays));
+    setErrorText(localizeDigits(locale, view.errorDays));
+  }, [view.softDeleteDays, view.errorDays]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setRestoreText((text) => localizeDigits(locale, parseDigits(text)));
+    setErrorText((text) => localizeDigits(locale, parseDigits(text)));
+  }, [locale]);
 
   const n = (value: number) => formatNumber(value, locale);
   const check = checkRetentionInput(restoreText, errorText, view.range);
+  const invalid = retentionFieldProblems(restoreText, errorText, view.range);
   const unchanged = check.ok && check.value.softDeleteDays === view.softDeleteDays && check.value.errorDays === view.errorDays;
-  const shorter = check.ok && check.value.softDeleteDays < view.softDeleteDays;
+  const shortening = check.ok ? retentionShortenings(check.value, view) : [];
+  const rangeError = t('platformSettings.retentionRangeError', { min: n(view.range.min), max: n(view.range.max) });
+  const showInvalid = (field: 'softDeleteDays' | 'errorDays') => attempted && invalid[field];
 
   const formatEntry = (raw: string | null) => {
     const v = parseHistoryValue(raw);
@@ -71,24 +79,39 @@ export function RetentionSetting({
     setNotice(null);
   };
 
-  async function save(event: React.FormEvent) {
+  function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!canEdit) return;
+    setAttempted(true);
     if (!check.ok) {
-      setError(t('platformSettings.retentionRangeError', { min: n(view.range.min), max: n(view.range.max) }));
+      setError(rangeError);
+      // The first wrong field gets the focus, its error read with it
+      document.getElementById(`${ids}-${check.field === 'softDeleteDays' ? 'restore' : 'errors'}`)?.focus();
       return;
     }
     if (unchanged) return;
+    if (shortening.length) {
+      setConfirming(shortening);
+      return;
+    }
+    void save(check.value);
+  }
+
+  async function save(value: { softDeleteDays: number; errorDays: number }) {
     setBusy(true);
     clear();
     try {
-      const result = await saveSettings(check.value);
+      const result = await saveSettings(value);
       if (!result.ok) {
         logger.warn('[platform-settings] Retention save failed', { status: result.status });
-        setError(result.status === 401 ? t('errors.notAuthenticated') : t('platformSettings.retentionSaveFailed'));
+        setError(
+          result.status === 401 ? t('errors.notAuthenticated') : result.status === 503 ? t('platformSettings.retentionUnavailable') : t('platformSettings.retentionSaveFailed'),
+        );
         return;
       }
-      setNotice(t('platformSettings.retentionSaved'));
+      setAttempted(false);
+      const statusMirrored = (result.data as { statusMirrored?: boolean } | undefined)?.statusMirrored;
+      setNotice(statusMirrored === false ? t('platformSettings.retentionStatusCopyFailed') : t('platformSettings.retentionSaved'));
       router.refresh();
     } catch (e) {
       logger.error('[platform-settings] Retention save request failed', { error: e instanceof Error ? e.message : String(e) });
@@ -98,6 +121,16 @@ export function RetentionSetting({
     }
   }
 
+  const transition = (key: 'platformSettings.retentionTransitionRestore' | 'platformSettings.retentionTransitionErrors', old: { days: number; until: string } | null, testId: string) =>
+    old ? (
+      <p className="text-sm text-fg" data-testid={testId}>
+        {fillNodes(t(key, { days: old.days }), { date: <LocalTime value={old.until} withTime /> })}
+      </p>
+    ) : null;
+
+  const describedBy = (field: 'restore' | 'errors', key: 'softDeleteDays' | 'errorDays') =>
+    [`${ids}-${field}-help`, showInvalid(key) ? `${ids}-${field}-error` : ''].filter(Boolean).join(' ');
+
   return (
     <section
       id={settingAnchorId('platform-retention')}
@@ -106,13 +139,15 @@ export function RetentionSetting({
       data-testid="retention-setting"
       data-restore-days={view.softDeleteDays}
       data-error-days={view.errorDays}
+      data-restore-days-in-force={view.effectiveSoftDeleteDays}
+      data-error-days-in-force={view.effectiveErrorDays}
     >
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1">
         {t('platformSettings.retentionTitle')}
       </h2>
       <p className="text-sm text-fg-muted mb-4">{t('platformSettings.retentionSubtitle')}</p>
 
-      <form onSubmit={save} className="space-y-4" noValidate>
+      <form onSubmit={submit} className="space-y-4" noValidate>
         <fieldset disabled={!canEdit || busy} className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1 text-sm text-fg-muted">
             <SettingLabel htmlFor={`${ids}-restore`} helpId="platform.retention.restoreDays">
@@ -129,8 +164,8 @@ export function RetentionSetting({
                 setRestoreText(e.target.value);
                 clear();
               }}
-              aria-describedby={`${ids}-restore-help`}
-              aria-invalid={!check.ok && check.field === 'softDeleteDays'}
+              aria-describedby={describedBy('restore', 'softDeleteDays')}
+              aria-invalid={showInvalid('softDeleteDays') || undefined}
               className={`${fieldClass} rtl:text-right`}
               dir="ltr"
               data-testid="retention-restore-days"
@@ -138,6 +173,11 @@ export function RetentionSetting({
             <span id={`${ids}-restore-help`} className="text-xs">
               {t('platformSettings.retentionRestoreHint', { min: n(view.range.min), max: n(view.range.max), defaultValue: n(view.defaults.softDeleteDays) })}
             </span>
+            {showInvalid('softDeleteDays') && (
+              <span id={`${ids}-restore-error`} className="text-xs text-danger-fg" data-testid="retention-restore-error">
+                {rangeError}
+              </span>
+            )}
           </div>
           <div className="flex flex-col gap-1 text-sm text-fg-muted">
             <SettingLabel htmlFor={`${ids}-errors`} helpId="platform.retention.errorDays">
@@ -154,8 +194,8 @@ export function RetentionSetting({
                 setErrorText(e.target.value);
                 clear();
               }}
-              aria-describedby={`${ids}-errors-help`}
-              aria-invalid={!check.ok && check.field === 'errorDays'}
+              aria-describedby={describedBy('errors', 'errorDays')}
+              aria-invalid={showInvalid('errorDays') || undefined}
               className={`${fieldClass} rtl:text-right`}
               dir="ltr"
               data-testid="retention-errors-days"
@@ -163,10 +203,17 @@ export function RetentionSetting({
             <span id={`${ids}-errors-help`} className="text-xs">
               {t('platformSettings.retentionErrorsHint', { min: n(view.range.min), max: n(view.range.max), defaultValue: n(view.defaults.errorDays) })}
             </span>
+            {showInvalid('errorDays') && (
+              <span id={`${ids}-errors-error`} className="text-xs text-danger-fg" data-testid="retention-errors-error">
+                {rangeError}
+              </span>
+            )}
           </div>
         </fieldset>
 
-        {canEdit && shorter && (
+        {transition('platformSettings.retentionTransitionRestore', view.softDeleteOldWindow, 'retention-transition-restore')}
+        {transition('platformSettings.retentionTransitionErrors', view.errorOldWindow, 'retention-transition-errors')}
+        {canEdit && shortening.length > 0 && (
           <p className="text-sm text-fg" data-testid="retention-shorter-note">
             {t('platformSettings.retentionShorterNote')}
           </p>
@@ -201,15 +248,40 @@ export function RetentionSetting({
         <p className="text-sm text-fg-muted">{t('platformSettings.historyEmpty')}</p>
       ) : (
         <ul className="space-y-1 text-sm text-fg-muted" data-testid="retention-history">
-          {history.map((h) => (
-            <li key={h.id}>
-              {fillNodes(t('platformSettings.historyEntry', { from: formatEntry(h.oldValue), to: formatEntry(h.newValue) }), {
-                date: <LocalTime value={h.createdAt} withTime />,
-                actor: <UserName id={h.actorId} showEmail={false} />,
-              })}
-            </li>
-          ))}
+          {history.map((h) => {
+            const failed = parseHistoryValue(h.newValue)?.failed === true;
+            return (
+              <li key={h.id} className={failed ? 'text-danger-fg' : undefined} data-failed={failed ? 'true' : undefined}>
+                {fillNodes(t(failed ? 'platformSettings.retentionHistoryFailed' : 'platformSettings.historyEntry', { from: formatEntry(h.oldValue), to: formatEntry(h.newValue) }), {
+                  date: <LocalTime value={h.createdAt} withTime />,
+                  actor: <UserName id={h.actorId} showEmail={false} />,
+                })}
+              </li>
+            );
+          })}
         </ul>
+      )}
+      {confirming && check.ok && (
+        <ConfirmDialog
+          open
+          title={t('platformSettings.retentionConfirmTitle')}
+          body={t('platformSettings.retentionConfirmBody', { date: formatDate(confirming.map((c) => c.until).sort().at(-1) as string, locale, true) })}
+          bullets={confirming.map((c) =>
+            t(c.field === 'softDeleteDays' ? 'platformSettings.retentionConfirmRestore' : 'platformSettings.retentionConfirmErrors', {
+              from: c.from,
+              to: c.to,
+              date: formatDate(c.until, locale, true),
+            }),
+          )}
+          confirmLabel={t('platformSettings.retentionConfirmAction')}
+          testId="retention-shorten"
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            const value = check.value;
+            setConfirming(null);
+            void save(value);
+          }}
+        />
       )}
       <RelatedSettings settingId="platform-retention" />
     </section>

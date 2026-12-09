@@ -16,7 +16,7 @@ import { brandHtml, envBadgeHtml, langButtonHtml, modeButtonHtml } from '../../.
 import { readFileSync } from 'node:fs';
 import { MOON_ICON_BODY, SUN_ICON_BODY } from '../../../packages/fanous-tokens/nav/mode-toggle.js';
 import { atomFeed, rssFeed } from '../src/feed';
-import { loadFeedIncidents, loadIncident, prune, publicIncident, publicIncidents } from '../src/store';
+import { loadFeedIncidents, loadIncident, prune, publicIncident, publicIncidents, restoreDaysNow } from '../src/store';
 import { sqliteD1 } from './d1-sqlite';
 
 const AT = (m: number) => new Date(Date.UTC(2026, 10, 13, 12, m)).toISOString();
@@ -463,6 +463,20 @@ describe('public model, page and feeds', () => {
     assert.equal((await db.prepare(`SELECT COUNT(*) AS n FROM subscribers WHERE id = 'kept'`).first<{ n: number }>())!.n, 1);
     await prune(db, now, 7);
     assert.equal((await db.prepare(`SELECT COUNT(*) AS n FROM subscribers WHERE id = 'kept'`).first<{ n: number }>())!.n, 0);
+  });
+
+  it('the restore window comes from status_settings (admin-api copies it); a shortening keeps the old window until it ends', async () => {
+    const { db, now } = await seeded();
+    assert.equal(await restoreDaysNow(db, now), 30, 'no row: 30 days');
+    const put = (value: unknown) => db.prepare(`INSERT INTO status_settings (key, value, updated_at) VALUES ('retention-soft-delete', ?, 'x') ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(value)).run();
+    await put({ days: 60, previousDays: null, changedAt: null });
+    assert.equal(await restoreDaysNow(db, now), 60);
+    // Shortened from 60 to 7 ten days ago: 60 still applies for another 50 days
+    await put({ days: 7, previousDays: 60, changedAt: new Date(now.getTime() - 10 * 86_400_000).toISOString() });
+    assert.equal(await restoreDaysNow(db, now), 60);
+    assert.equal(await restoreDaysNow(db, new Date(now.getTime() + 51 * 86_400_000)), 7);
+    await put('broken');
+    assert.equal(await restoreDaysNow(db, now), 30);
   });
 });
 

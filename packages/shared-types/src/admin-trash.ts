@@ -7,7 +7,7 @@
  * ("Delete permanently now", which only queues it for the next cleanup).
  */
 
-import { softDeleteDays } from './retention';
+import { effectiveSoftDeleteDays } from './retention';
 
 /** The kinds the admin "Recently deleted" views and the cleanup handle. */
 export const TRASH_KINDS = ['contact-message', 'theme', 'creator-tier', 'invite'] as const;
@@ -39,22 +39,22 @@ export interface TrashItem {
 const DAY_MS = 86_400_000;
 
 /** deletedAt + 30 days, as an ISO string. */
-export function purgeAfter(deletedAt: string, days = softDeleteDays()): string {
+export function purgeAfter(deletedAt: string, days = effectiveSoftDeleteDays()): string {
   return new Date(Date.parse(deletedAt) + days * DAY_MS).toISOString();
 }
 
 /** The latest deleted_at the cleanup purges at `now` (anything deleted at or before it is due). */
-export function purgeCutoff(now: Date, days = softDeleteDays()): string {
+export function purgeCutoff(now: Date, days = effectiveSoftDeleteDays(now.getTime())): string {
   return new Date(now.getTime() - days * DAY_MS).toISOString();
 }
 
 /** Whole days left before the 30-day purge (0 when due). */
-export function trashDaysLeft(deletedAt: string, now: Date, days = softDeleteDays()): number {
+export function trashDaysLeft(deletedAt: string, now: Date, days = effectiveSoftDeleteDays(now.getTime())): number {
   return Math.max(0, Math.ceil((Date.parse(deletedAt) + days * DAY_MS - now.getTime()) / DAY_MS));
 }
 
 /** True when the cleanup should purge the item now. */
-export function isTrashPurgeDue(item: { deletedAt: string | null; purgeRequestedAt: string | null }, now: Date, days = softDeleteDays()): boolean {
+export function isTrashPurgeDue(item: { deletedAt: string | null; purgeRequestedAt: string | null }, now: Date, days = effectiveSoftDeleteDays(now.getTime())): boolean {
   if (!item.deletedAt) return false;
   return item.purgeRequestedAt !== null || Date.parse(item.deletedAt) <= now.getTime() - days * DAY_MS;
 }
