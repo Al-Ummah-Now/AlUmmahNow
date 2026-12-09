@@ -64,8 +64,6 @@ export type VisitGuardVerdict =
 interface SourceState {
   /** Timestamps of candidate loads within the last VISIT_PACE_WINDOW_MS */
   timestamps: number[];
-  /** Whether this source already had its single daily human visit counted (or reserved) */
-  visitCounted: boolean;
   /** Whether this source tripped the pace check today */
   automated: boolean;
   /** Whether we already emitted the first automated report for this source */
@@ -187,11 +185,15 @@ async function dailyKeyFor(day: string, secret: string | null): Promise<CryptoKe
     rawDayKey = crypto.getRandomValues(new Uint8Array(32));
   }
   const key = await crypto.subtle.importKey('raw', rawDayKey, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const current = dailyKeys.get(day);
+  if (current && (current.secret === secret || (current.secret !== null && secret === null))) {
+    return current.key;
+  }
   dailyKeys.set(day, { secret, key });
   // Retain at most the 2 newest UTC days to handle midnight stragglers without unbounded growth
-  if (dailyKeys.size > 2) {
-    const oldestDay = [...dailyKeys.keys()].sort()[0];
-    if (oldestDay && oldestDay !== day) dailyKeys.delete(oldestDay);
+  while (dailyKeys.size > 2) {
+    const oldestDay = [...dailyKeys.keys()].sort()[0]!;
+    dailyKeys.delete(oldestDay);
   }
   return key;
 }
@@ -302,7 +304,6 @@ async function evaluateHash(
   if (!state) {
     state = {
       timestamps: [],
-      visitCounted: true,
       automated: false,
       automatedReported: false,
       pendingAutomated: 0,
@@ -320,8 +321,14 @@ async function evaluateHash(
     const cachedDaily = await readCacheJson<{ v?: number; automated?: boolean }>(cache, dailyUrl);
     state.lastDailyCheckMinute = minuteBucket;
     if (cachedDaily?.v !== 1) {
-      // Genuine first load of the UTC day: skip paceUrl I/O completely (cannot exceed pace on load #1)
-      await writeCacheJson(cache, dailyUrl, { v: 1, automated: false }, ttlToMidnight);
+      // Genuine first load of the UTC day: skip paceUrl I/O completely (cannot exceed pace on load #1).
+      // Do not clobber automated: true if a concurrent burst tripped while dailyUrl I/O was in flight.
+      if (!state.automated) {
+        await writeCacheJson(cache, dailyUrl, { v: 1, automated: false }, ttlToMidnight);
+        if (state.automated) {
+          await writeCacheJson(cache, dailyUrl, { v: 1, automated: true }, ttlToMidnight);
+        }
+      }
       return { kind: 'visit', count: 1 };
     }
     if (cachedDaily.automated) {
