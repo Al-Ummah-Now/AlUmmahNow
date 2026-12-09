@@ -432,6 +432,40 @@ describe('WebSocketManager subscriptions', () => {
       }
     });
 
+    it('a Retry-After only lengthens the backoff, never past 30 s; signing in cancels a pending try', async () => {
+      jest.clearAllMocks();
+      jest.useFakeTimers();
+      jest.spyOn(Math, 'random').mockReturnValue(0);
+      try {
+        const later = (retryAfterMs: number) => Object.assign(new Error('unavailable'), { retryAfterMs });
+        const getAuthToken = jest.fn()
+          .mockRejectedValueOnce(later(1_000)) // shorter than the 2 s backoff: 2 s
+          .mockRejectedValueOnce(later(5_000)) // the server's 5 s beats the 4 s backoff
+          .mockRejectedValueOnce(later(600_000)) // capped at 30 s
+          .mockResolvedValueOnce('wst_ok');
+        const manager = new WebSocketManager({ url: 'wss://example/ws', reconnectInterval: 1000, maxReconnectAttempts: 1, heartbeatInterval: 30000, getAuthToken });
+        const sent = attachSocket(manager);
+        await (manager as unknown as { authenticate(): Promise<void> }).authenticate();
+        for (const [wait, calls] of [[2_000, 2], [5_000, 3], [30_000, 4]] as const) {
+          await jest.advanceTimersByTimeAsync(wait - 1);
+          expect(getAuthToken).toHaveBeenCalledTimes(calls - 1);
+          await jest.advanceTimersByTimeAsync(1);
+          expect(getAuthToken).toHaveBeenCalledTimes(calls);
+        }
+        expect(sent).toEqual([{ type: 'authenticate', token: 'wst_ok' }]);
+
+        // A try still pending when the socket signs in is dropped
+        const pending = new WebSocketManager({ url: 'wss://example/ws', reconnectInterval: 1000, maxReconnectAttempts: 1, heartbeatInterval: 30000, getAuthToken: jest.fn().mockRejectedValue(new Error('offline')) });
+        attachSocket(pending);
+        await (pending as unknown as { authenticate(): Promise<void> }).authenticate();
+        deliver(pending, { type: 'authenticated', data: { userId: 'u1' } });
+        expect((pending as unknown as { credentialRetryTimer: unknown }).credentialRetryTimer).toBeNull();
+      } finally {
+        jest.useRealTimers();
+        jest.mocked(Math.random).mockRestore();
+      }
+    });
+
     it('stops asking after a few tries with one warning, and never retries a socket that is gone', async () => {
       jest.clearAllMocks();
       jest.useFakeTimers();

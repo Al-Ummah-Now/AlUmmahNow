@@ -31,7 +31,6 @@ interface Handler {
   fetch(request: Request, env: unknown, ctx: unknown): Promise<Response>;
 }
 
-/** Build assets, images and other files: no summary line. */
 /**
  * Token calls the browser makes in the background (never on a page's render
  * path). When the 15-minute access token has expired they include a refresh
@@ -43,6 +42,7 @@ const BACKGROUND_SLOW_MS: Record<string, number> = {
   '/api/auth/token': 4000,
 };
 
+/** Build assets, images and other files: no summary line. */
 const STATIC_PATH = /^\/(_next\/(static|image)|favicon|robots\.txt|sitemap|manifest|sw\.js|icons?\/|images?\/|fonts?\/)|\.(js|css|map|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|txt|xml|json)$/;
 
 const worker: Handler = {
@@ -69,12 +69,12 @@ const worker: Handler = {
       try {
         const response = await (openNext as Handler).fetch(markStaticFile(request), env, ctx);
         const durationMs = Date.now() - startedAt;
-        if (summarise) logger.request({ ...base, status: response.status, durationMs, ...(durationMs >= SLOW_MS ? stepSummary() : {}) }, slowMs);
+        if (summarise) logger.request({ ...base, status: response.status, durationMs, ...(durationMs >= slowMs ? stepSummary() : {}) }, slowMs);
         // Share images with a Content-Length (lib/http/whole-body.ts)
         return withWholeBody(request, withOneRobotsMeta(await asGoneIfPurged(request, asServiceUnavailable(request, response), env)));
       } catch (error) {
         const durationMs = Date.now() - startedAt;
-        logger.request({ ...base, status: 500, durationMs, error, ...(durationMs >= SLOW_MS ? stepSummary() : {}) });
+        logger.request({ ...base, status: 500, durationMs, error, ...(durationMs >= slowMs ? stepSummary() : {}) }, slowMs);
         throw error;
       }
     });
