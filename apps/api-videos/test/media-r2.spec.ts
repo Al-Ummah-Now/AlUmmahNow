@@ -1570,11 +1570,31 @@ describe('retrying a video refused as too long', () => {
 		const v = videos.read(ID);
 		assert.equal(v.r2.previous, undefined);
 		assert.equal(lengthLimitApplies(v, 'sweep'), true, 'a requeue of this job is held to it too');
+		// #2436 round 4 N1: the dropped rendition is retired (deleted after the grace period), and the provider no longer says ready
+		assert.deepEqual(v.r2.retired.map((r: any) => [r.rev, r.access]), [[r2.rev, 'pub']]);
+		assert.deepEqual(raw.PROCESSING_CHECK_QUEUE.messages.filter((m: any) => m.kind === 'media-retire').map((m: any) => m.rev), [r2.rev]);
+		assert.notEqual(v.media.providers.r2.status, 'ready');
 
 		// Not refused: the published rendition stays the fallback, as before
 		const kept = setup({ uploadStatus: 'processing', media, r2 });
 		Object.assign(kept.env, { SEARCH_DB: d1 });
 		await enqueueTranscode(kept.env, ID, 'retry', { force: true });
 		assert.equal(kept.videos.read(ID).r2.previous.rev, r2.rev);
+	});
+
+	// #2436 round 4 N2: Retry processing reopens the video in the job's own write, and puts it back if the send fails
+	it('Retry processing reopens the failed video with its queued job; a failed send leaves it failed as it was', async () => {
+		const { env, raw, videos } = await refusedSetup({ media: { providers: { bunny: { ref: 'bunny-guid', status: 'failed', error: 'too_long' } } } });
+		const before = videos.read(ID);
+		const refusing = { ...env, TRANSCODE_QUEUE: { send: async () => { throw new Error('queue down'); } } } as typeof env;
+		assert.equal((await retryVideo(refusing as never, ID)).outcome, 'error');
+		let v = videos.read(ID);
+		assert.deepEqual([v.uploadStatus, v.processingIssue, v.processingAnnounced, v.r2, v.media], [before.uploadStatus, before.processingIssue, 'failed', before.r2, before.media]);
+		let seen: any;
+		const watching = { ...env, TRANSCODE_QUEUE: { send: async (job: unknown) => { seen = videos.read(ID); return raw.TRANSCODE_QUEUE.send(job as never); } } } as typeof env;
+		assert.equal((await retryVideo(watching as never, ID)).outcome, 'transcode_queued');
+		assert.deepEqual([seen.uploadStatus, seen.processingIssue, seen.processingAnnounced, seen.r2.status], ['processing', undefined, undefined, 'queued'], 'reopened before the job is sent');
+		v = videos.read(ID);
+		assert.deepEqual([v.uploadStatus, v.processingIssue, v.r2.status], ['processing', undefined, 'queued']);
 	});
 });

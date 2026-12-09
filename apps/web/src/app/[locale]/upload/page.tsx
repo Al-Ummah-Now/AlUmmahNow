@@ -265,6 +265,11 @@ const UploadPage: React.FC = () => {
   // Each batch pick and each channel change: a length probe that finishes after a newer one never adds its
   // files (they were checked against the old channel's limits)
   const batchPickRef = useRef(0);
+  // Any channel change (picker, header switch) or mode switch also drops a probe in flight. Declared before the
+  // requeue effect, so files requeued on the new channel are checked after this bump.
+  useEffect(() => {
+    batchPickRef.current++;
+  }, [uploadChannelId, uploadMode]);
 
   const applyChannel = useCallback((channelId: string) => {
     batchPickRef.current++;

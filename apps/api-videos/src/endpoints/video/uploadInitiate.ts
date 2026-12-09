@@ -400,6 +400,13 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 			return videoId;
 		};
 
+		const claimDeps = {
+			store: c.env.global_settings as never,
+			userId,
+			channelId,
+			check: (id: string) => checkReusable(c.env as never, id, { ownerId, uploadedBy, channelId, adminImport: who.adminImport }),
+			create,
+		};
 		let videoId: string;
 		let reused = false;
 		// An import item whose video already finished uploading is not uploaded twice
@@ -419,26 +426,12 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 			videoId = who.continueVideoId;
 			reused = true;
 		} else if (claimKey) {
-			const outcome = await initiateOnce(claimKey, {
-				store: c.env.global_settings as never,
-				userId,
-				channelId,
-				check: (id) => checkReusable(c.env as never, id, { ownerId, uploadedBy, channelId, adminImport: who.adminImport }),
-				create,
-			});
+			const outcome = await initiateOnce(claimKey, claimDeps);
 			videoId = outcome.videoId;
 			reused = outcome.reused;
 			if (outcome.replaced) logger.debug('[UploadInitiate] Earlier video of this file not reusable; created a new one', { videoId, why: outcome.replaced });
 		} else {
 			videoId = await create();
-		}
-
-		if (imported) {
-			if (!(await recordImportUpload(c.env as unknown as YtEnv, imported, videoId))) {
-				return c.json({ success: false, code: 'youtube_item_taken', error: 'This video is already here' }, 409);
-			}
-			// A valid item: the upload limits may give this session back (middleware/upload-limits.ts)
-			confirmYoutubeImportItem(c);
 		}
 
 		let stored: PlaceholderRecord | null = null;
@@ -448,28 +441,52 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 		let reuse: { video: unknown; previous: unknown } | null = null;
 		if (reused) {
 			// Same video again: latest metadata (and thumbnail, when one was sent)
-			const thumb = thumbnail?.data ? await processThumbnail(c, userId, videoId, thumbnail) : null;
-			const nowIso = new Date().toISOString();
-			const result = await patchVideo(repository, videoId, (fresh) => {
-				const fields = reuseFields(fresh as unknown as PlaceholderRecord, metadata, nowIso, { adminImport: who.adminImport });
-				if (!fields) return false;
-				// The import's new session: its hash, and who sends the file now (the session restored from the record is theirs, tusProxy.ts)
-				if (who.adminImport) Object.assign(fields, { sourceSha256: who.sourceSha256, uploadedBy, adminImport: true });
-				if (thumb?.custom) Object.assign(fields, { thumbnailUrl: thumb.thumbnailUrl, thumbnailType: thumb.thumbnailType, thumbnailSizes: thumb.thumbnailSizes, thumbnailSource: 'selected' });
-				return fields as Partial<VideoType>;
-			}, { ownerId });
-			if (result.status !== 'ok') {
-				logger.warn('[UploadInitiate] Reused video vanished while updating it', { videoId, status: result.status });
-				return c.json({ success: false, error: 'Upload could not be started, retry' }, 503);
+			for (let attempt = 0; reused; attempt++) {
+				const thumb = thumbnail?.data ? await processThumbnail(c, userId, videoId, thumbnail) : null;
+				const nowIso = new Date().toISOString();
+				const result = await patchVideo(repository, videoId, (fresh) => {
+					const fields = reuseFields(fresh as unknown as PlaceholderRecord, metadata, nowIso, { adminImport: who.adminImport });
+					if (!fields) return false;
+					// The import's new session: its hash, and who sends the file now (the session restored from the record is theirs, tusProxy.ts)
+					if (who.adminImport) Object.assign(fields, { sourceSha256: who.sourceSha256, uploadedBy, adminImport: true });
+					if (thumb?.custom) Object.assign(fields, { thumbnailUrl: thumb.thumbnailUrl, thumbnailType: thumb.thumbnailType, thumbnailSizes: thumb.thumbnailSizes, thumbnailSource: 'selected' });
+					return fields as Partial<VideoType>;
+				}, { ownerId });
+				if (result.status !== 'ok') {
+					logger.warn('[UploadInitiate] Reused video vanished while updating it', { videoId, status: result.status });
+					return c.json({ success: false, error: 'Upload could not be started, retry' }, 503);
+				}
+				if (result.changed) {
+					reuse = result;
+					break;
+				}
+				// It finished, or was refused as too long, between the check and this write: not reused.
+				// Finished: an import item or an admin's continued import is not uploaded twice (the 409s above)
+				const status = (result.video as { uploadStatus?: string }).uploadStatus;
+				const finished = status === 'processing' || status === 'ready';
+				if (imported && finished) return apiError(c, 409, 'youtube_item_taken', { error: 'This video is already here' });
+				if (who.adminImport && who.continueVideoId === videoId && finished) return apiError(c, 409, 'already_imported', { error: 'This file is already in this channel' });
+				logger.debug('[UploadInitiate] Earlier video stopped being reusable; a new one', { videoId });
+				if (claimKey && attempt === 0) {
+					// Through the claim again: it is replaced (and bound to the new video) atomically, so a retry of this
+					// initiate finds the new video, and a concurrent initiate of the same file shares it
+					const again = await initiateOnce(claimKey, claimDeps);
+					videoId = again.videoId;
+					reused = again.reused;
+				} else {
+					// A new video, counted like any other upload (the answer's `reused` is what gives a session back)
+					videoId = await create();
+					reused = false;
+				}
 			}
-			if (result.changed) reuse = result;
-			else {
-				// It finished, or was refused as too long, between the check and this write: not reused, a new video
-				// (counted like any other upload: the answer's `reused` is what gives a session back)
-				logger.debug('[UploadInitiate] Earlier video stopped being reusable; created a new one', { videoId });
-				videoId = await create();
-				reused = false;
+		}
+		// The import item is bound to the video this initiate ends with
+		if (imported) {
+			if (!(await recordImportUpload(c.env as unknown as YtEnv, imported, videoId))) {
+				return c.json({ success: false, code: 'youtube_item_taken', error: 'This video is already here' }, 409);
 			}
+			// A valid item: the upload limits may give this session back (middleware/upload-limits.ts)
+			confirmYoutubeImportItem(c);
 		}
 		if (reuse) {
 			stored = reuse.video as unknown as PlaceholderRecord;

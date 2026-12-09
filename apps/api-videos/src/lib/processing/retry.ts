@@ -82,23 +82,13 @@ async function retryOnR2(env: RetryEnv, id: string, video: RetryVideo, plan: Ext
 		}
 	}
 	const { enqueueTranscode } = await import('../media/r2-delivery');
-	const queued = await enqueueTranscode(env as never, id, 'retry', { force: true });
+	// The video goes back to processing in the same write as the queued job (enqueueTranscode reopenFailed),
+	// so a fast final event of the job can't be overwritten afterwards
+	const queued = await enqueueTranscode(env as never, id, 'retry', { force: true, reopenFailed: true });
 	if (!queued.queued) {
 		if (queued.why === 'video not found' || queued.why === 'video is deleted') return result(id, 'not_found', { why: queued.why });
 		return result(id, 'error', { why: queued.why ?? 'not queued' });
 	}
-	await new R2Repository<RetryVideo>(env.videos).updateObject(id, (fresh) => {
-		// Only the attempt just queued: a later one decides for itself
-		if (fresh.r2?.jobId !== queued.jobId) return false;
-		if (fresh.uploadStatus !== 'failed' && !fresh.processingIssue) return false;
-		if (fresh.uploadStatus === 'ready') return false;
-		delete fresh.processingIssue;
-		if (fresh.uploadStatus === 'failed') {
-			fresh.uploadStatus = 'processing';
-			delete fresh.processingAnnounced;
-		}
-		return true;
-	});
 	return result(id, 'transcode_queued', { ...(queued.jobId ? { jobId: queued.jobId } : {}), why: plan.reason });
 }
 
