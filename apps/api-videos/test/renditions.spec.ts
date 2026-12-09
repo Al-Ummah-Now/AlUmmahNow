@@ -135,6 +135,14 @@ describe('staging pre-encoded renditions', () => {
 		assert.equal((e.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage)?.prebuilt, undefined);
 	});
 
+	it('a Studio replacement (an edited or restored source) never carries staged renditions', async () => {
+		const e = env({ prebuilt: { stagingId: '0123456789abcdef', status: 'ready', rungs: ['360p'], files: 3, bytes: 12, createdAt: new Date().toISOString() } });
+		await enqueueTranscode(e as never, ID, 'upload', { studioPublish: 'original' });
+		const msg = e.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage;
+		assert.equal(msg?.studioSource, 'original');
+		assert.equal(msg?.prebuilt, undefined);
+	});
+
 	it('an unfinished or stale staging is not handed over', async () => {
 		for (const prebuilt of [
 			{ stagingId: '0123456789abcdef', status: 'uploading', rungs: ['360p'], files: 3, bytes: 12, createdAt: new Date().toISOString() },
