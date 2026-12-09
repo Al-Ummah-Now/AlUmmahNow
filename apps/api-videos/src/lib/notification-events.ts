@@ -10,6 +10,7 @@
 import { isShort, MessageType, newVideoFanout, type VideoFormatInput, type VideoObject } from '@al-ummah/shared-types';
 import R2Repository from './r2Repo';
 import { logger } from './logger';
+import { bumpVideoListGenerationNow } from './videoListCache';
 import { enqueueFanout, NotificationsEnv } from './notifications';
 import { isVideoPubliclyVisible } from './visibility';
 import { channelNameParams, type NamedChannel } from './channelName';
@@ -159,6 +160,12 @@ export async function announceAndRecordProcessingResult(
 	video: AnnounceableRecord,
 	status: ProcessingResult,
 ): Promise<void> {
+	// A newly ready video is now publicly listable: drop cached first pages of
+	// GET /api/videos, /api/trending, and /api/recommendations at once so visitors
+	// do not see a stale pre-ready snapshot for up to FIRST_PAGE_TTL_SECONDS (30s).
+	if (status === 'ready') {
+		await bumpVideoListGenerationNow();
+	}
 	await announceProcessingResult(env, video, status);
 	await new R2Repository<AnnounceableRecord>(env.videos).updateObject(video.id, (fresh) => {
 		if (fresh.uploadStatus !== status || fresh.processingAnnounced === status) return false;

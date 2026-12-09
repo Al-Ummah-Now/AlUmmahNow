@@ -17,6 +17,7 @@ import { logger } from '../logger';
 import { announceLiveStarted } from '../notification-events';
 import { enqueueNotification } from '../notifications';
 import { markPublished } from '../published';
+import { bumpVideoListGenerationNow } from '../videoListCache';
 import { ownerOfRecord } from '../channelAccess';
 import R2Repository, { NonVideoRepository } from '../r2Repo';
 import { scheduleDateProblem } from '../videoSchedule';
@@ -320,6 +321,7 @@ async function finishStart(env: PremiereEnv, stream: PremiereStream, now: number
 		markPublished(before as never, fresh as never, fresh.dateModified);
 		return true;
 	});
+	if (video) await bumpVideoListGenerationNow();
 	// One notification per premiere: this one, and not "new video" too (the processor de-duplicates repeats)
 	const owner = await ownerNow(env, stream);
 	const announced = !stream.channelId || (!!owner && await announceLiveStarted(env as never, { id: stream.id, channelId: stream.channelId, userId: owner, title: stream.title, madeForKids: isMadeForKids(video as ContentFlagFields | null) || stream.madeForKids === true }).catch(() => false));
