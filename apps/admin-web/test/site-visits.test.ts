@@ -210,5 +210,15 @@ describe('site visits panel', () => {
     assert.match(html, /الزيارات في هذه المدة/);
     assert.match(html, /صفحة المرئي/);
     assert.match(html, /data-testid="site-visits-total">١٠</);
+    assert.doesNotMatch(html, /site-visits-automated/);
+  });
+
+  it('shows excluded automated traffic only when present, in English and Arabic', () => {
+    const html = render({ ...report, automated: 3760 });
+    assert.match(html, /data-testid="site-visits-automated">3\.7K</);
+    assert.match(html, /Excluded automated traffic/);
+    const arHtml = render({ ...report, automated: 42 }, 'ar');
+    assert.match(arHtml, /data-testid="site-visits-automated">٤٢</);
+    assert.match(arHtml, /حركة آلية مستبعدة/);
   });
 });

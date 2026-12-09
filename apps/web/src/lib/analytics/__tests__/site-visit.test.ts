@@ -2,6 +2,16 @@
  * @jest-environment node
  */
 import { classifyVisit, recordServerVisit, visitFromRequest } from '../site-visit';
+import {
+  AUTOMATED_FLUSH_BATCH,
+  VISIT_PACE_LIMIT_PER_MINUTE,
+  clientAddressFromRequest,
+  dailySourceHash,
+  evaluateVisitGuard,
+  resetVisitGuardForTests,
+  secondsUntilUtcMidnight,
+  type VisitGuardCache,
+} from '../visit-guard';
 import { landingKindOf, visitSourceOf } from '@al-ummah/shared-types';
 
 describe('landingKindOf', () => {
@@ -73,6 +83,7 @@ describe('visitFromRequest (server-side, cookieless)', () => {
 
 describe('recordServerVisit', () => {
   const realFetch = global.fetch;
+  beforeEach(() => resetVisitGuardForTests());
   afterEach(() => { global.fetch = realFetch; delete process.env.API_URL; });
   it('sends the visit to api-videos in the background, and nothing for non-visits', async () => {
     process.env.API_URL = 'https://videos.api.example/';
@@ -90,5 +101,130 @@ describe('recordServerVisit', () => {
     expect(body.events).toHaveLength(1);
     // The visit plus its request origin (surface and device class; no User-Agent kept)
     expect(body.events[0]).toEqual({ landing: 'home', source: 'social:x', referrerHost: 't.co', surface: 'web', device: 'desktop' });
+  });
+
+  it('counts at most one visit per source per UTC day and never sends raw IP or hash', async () => {
+    process.env.API_URL = 'https://videos.api.example';
+    const fetchMock = jest.fn(async () => new Response(null, { status: 202 }));
+    global.fetch = fetchMock as never;
+    const now = Date.parse('2026-12-09T10:00:00.000Z');
+    const opts = { now, cache: null, getSecret: async () => 'test-secret' };
+
+    const pending: Promise<unknown>[] = [];
+    // Same IP + UA loading 5 different pages with no Referer -> only 1 visit sent
+    for (const path of ['/en', '/en/video/a', '/ar/video/a', '/en/video/b', '/ar/channels/c1']) {
+      recordServerVisit(nav(path, { 'cf-connecting-ip': '203.0.113.42' }), (p) => pending.push(p), opts);
+    }
+    await Promise.all(pending);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const sent = String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body);
+    expect(sent).not.toContain('203.0.113.42');
+    expect(sent).not.toContain('Safari');
+
+    // Different IP on the same day counts as a separate visit
+    const p2: Promise<unknown>[] = [];
+    recordServerVisit(nav('/en', { 'cf-connecting-ip': '198.51.100.7' }), (p) => p2.push(p), opts);
+    await Promise.all(p2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Next UTC day rotates the salt and allows the original source to count once again
+    const p3: Promise<unknown>[] = [];
+    recordServerVisit(
+      nav('/en', { 'cf-connecting-ip': '203.0.113.42' }),
+      (p) => p3.push(p),
+      { ...opts, now: Date.parse('2026-12-10T00:05:00.000Z') },
+    );
+    await Promise.all(p3);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('flags a high-pace source as automated, excludes it from visits, and coalesces reports', async () => {
+    process.env.API_URL = 'https://videos.api.example';
+    const fetchMock = jest.fn(async () => new Response(null, { status: 202 }));
+    global.fetch = fetchMock as never;
+    const baseTime = Date.parse('2026-12-09T12:00:00.000Z');
+    const totalLoads = VISIT_PACE_LIMIT_PER_MINUTE + 1 + AUTOMATED_FLUSH_BATCH;
+
+    for (let i = 0; i < totalLoads; i++) {
+      const pending: Promise<unknown>[] = [];
+      recordServerVisit(
+        nav(`/en/video/v${i}`, { 'cf-connecting-ip': '192.0.2.99' }),
+        (p) => pending.push(p),
+        { now: baseTime + i * 1000, cache: null, getSecret: async () => 'test-secret' },
+      );
+      await Promise.all(pending);
+    }
+
+    const payloads = fetchMock.mock.calls.map((c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)).events[0]);
+    const human = payloads.filter((e) => !e.automated);
+    const automated = payloads.filter((e) => e.automated);
+    expect(human).toHaveLength(1);
+    expect(automated).toHaveLength(2);
+    expect(automated[0]).toMatchObject({ landing: 'watch', source: 'direct', automated: true });
+    expect(automated[1]).toMatchObject({ landing: 'watch', source: 'direct', automated: true, count: AUTOMATED_FLUSH_BATCH });
+  });
+});
+
+class MemoryEdgeCache implements VisitGuardCache {
+  entries = new Map<string, { body: string; cacheControl: string }>();
+  async match(url: string): Promise<Response | undefined> {
+    const entry = this.entries.get(url);
+    return entry ? new Response(entry.body, { headers: { 'Cache-Control': entry.cacheControl } }) : undefined;
+  }
+  async put(url: string, res: Response): Promise<void> {
+    this.entries.set(url, { body: await res.text(), cacheControl: res.headers.get('Cache-Control') ?? '' });
+  }
+}
+
+describe('visit-guard internals (#2434)', () => {
+  beforeEach(() => resetVisitGuardForTests());
+
+  it('rotates the salted hash across UTC days and distinguishes IP and User-Agent', async () => {
+    const hDay1 = await dailySourceHash('203.0.113.1', 'Chrome/120', '2026-12-08', 'secret-a');
+    const hDay1Same = await dailySourceHash('203.0.113.1', 'Chrome/120', '2026-12-08', 'secret-a');
+    const hDay2 = await dailySourceHash('203.0.113.1', 'Chrome/120', '2026-12-09', 'secret-a');
+    const hDiffUa = await dailySourceHash('203.0.113.1', 'Firefox/121', '2026-12-08', 'secret-a');
+    const hDiffIp = await dailySourceHash('203.0.113.2', 'Chrome/120', '2026-12-08', 'secret-a');
+    expect(hDay1).toMatch(/^[0-9a-f]{32}$/);
+    expect(hDay1).toBe(hDay1Same);
+    expect(hDay1).not.toBe(hDay2);
+    expect(hDay1).not.toBe(hDiffUa);
+    expect(hDay1).not.toBe(hDiffIp);
+  });
+
+  it('uses an ephemeral per-day random key when no secret is configured', async () => {
+    const h1 = await dailySourceHash('203.0.113.1', 'Chrome/120', '2026-12-08', null);
+    const h1Again = await dailySourceHash('203.0.113.1', 'Chrome/120', '2026-12-08', null);
+    const hDay2 = await dailySourceHash('203.0.113.1', 'Chrome/120', '2026-12-09', null);
+    expect(h1).toBe(h1Again);
+    expect(h1).not.toBe(hDay2);
+  });
+
+  it('shares daily dedup and pace counts across isolates via Cache API with TTL strictly under 24h', async () => {
+    const cache = new MemoryEdgeCache();
+    const now = Date.parse('2026-12-09T06:00:00.000Z');
+    const req = nav('/en', { 'cf-connecting-ip': '203.0.113.88' });
+    const opts = { now, cache, getSecret: async () => 'shared-secret' };
+
+    expect(await evaluateVisitGuard(req, opts)).toEqual({ kind: 'visit', count: 1 });
+    // Simulate a fresh cold isolate in the same colo: isolate map cleared, Cache API still warm
+    resetVisitGuardForTests();
+    expect(await evaluateVisitGuard(req, opts)).toEqual({ kind: 'skip', count: 0 });
+
+    // Every daily cache entry expires strictly before 24h (at UTC midnight)
+    const dailyEntries = [...cache.entries.entries()].filter(([u]) => u.includes('/day/'));
+    expect(dailyEntries).toHaveLength(1);
+    const maxAge = Number(/max-age=(\d+)/.exec(dailyEntries[0]![1].cacheControl)?.[1]);
+    expect(maxAge).toBe(18 * 3600);
+    expect(maxAge).toBeLessThan(86_400);
+    expect(secondsUntilUtcMidnight(Date.parse('2026-12-09T00:00:00.000Z'))).toBe(86_399);
+    expect(secondsUntilUtcMidnight(Date.parse('2026-12-09T23:59:59.500Z'))).toBe(1);
+  });
+
+  it('extracts client IP from cf-connecting-ip, x-forwarded-for, or x-real-ip', () => {
+    expect(clientAddressFromRequest(nav('/en', { 'cf-connecting-ip': ' 203.0.113.5 ', 'x-forwarded-for': '198.51.100.1' }))).toBe('203.0.113.5');
+    expect(clientAddressFromRequest(nav('/en', { 'x-forwarded-for': '198.51.100.1, 10.0.0.1' }))).toBe('198.51.100.1');
+    expect(clientAddressFromRequest(nav('/en', { 'x-real-ip': '192.0.2.1' }))).toBe('192.0.2.1');
+    expect(clientAddressFromRequest(nav('/en'))).toBeNull();
   });
 });

@@ -28,6 +28,19 @@ describe('site visit counters (D-SEO-9)', () => {
     const many = Array.from({ length: 50 }, () => ({ landing: 'home', source: 'direct' }));
     expect(visitIncrements(many, '2026-11-13').filter((r) => r.metric === 'visits')).toHaveLength(5);
   });
+
+  it('counts pace-flagged automated events separately without incrementing visits or breakdowns (#2434)', () => {
+    expect(visitIncrements([{ landing: 'watch', source: 'direct', automated: true }], '2026-12-09T10:00:00.000Z')).toEqual([
+      { entityType: 'site', entityId: SITE_ENTITY_ID, day: '2026-12-09', metric: 'automated', value: 1 },
+    ]);
+    expect(visitIncrements([{ landing: 'watch', source: 'direct', automated: true, count: 10 }], '2026-12-09T10:00:00.000Z')).toEqual([
+      { entityType: 'site', entityId: SITE_ENTITY_ID, day: '2026-12-09', metric: 'automated', value: 10 },
+    ]);
+    // Human visits ignore count so a forged beacon cannot inflate visits
+    expect(visitIncrements([{ landing: 'home', source: 'direct', count: 50 }], '2026-12-09T10:00:00.000Z')[0]?.value).toBe(1);
+    // Out-of-range count is rejected by isSiteVisitEvent
+    expect(visitIncrements([{ landing: 'watch', source: 'direct', automated: true, count: 999 }], '2026-12-09T10:00:00.000Z')).toEqual([]);
+  });
 });
 
 describe('short link click counters (alummahnow.link)', () => {
@@ -63,6 +76,7 @@ describe('site counters reach D1 through the processor', () => {
     for (const m of [
       message('v1', 'visit', [{ landing: 'watch', source: 'search:google', referrerHost: 'www.google.com' }]),
       message('v2', 'visit', [{ landing: 'home', source: 'direct' }]),
+      message('v3', 'visit', [{ landing: 'watch', source: 'direct', automated: true, count: 10 }]),
       message('s1', 'short_link', [{ type: 'video', source: 'social:whatsapp' }]),
     ]) {
       expect((await processor.processMessage(m, env)).success).toBe(true);
@@ -75,6 +89,7 @@ describe('site counters reach D1 through the processor', () => {
       { entity_id: SHORT_LINKS_ENTITY_ID, metric: 'clicks', dim: '', value: 1 },
       { entity_id: SHORT_LINKS_ENTITY_ID, metric: 'source', dim: 'social:whatsapp', value: 1 },
       { entity_id: SHORT_LINKS_ENTITY_ID, metric: 'type', dim: 'video', value: 1 },
+      { entity_id: SITE_ENTITY_ID, metric: 'automated', dim: '', value: 10 },
       { entity_id: SITE_ENTITY_ID, metric: 'landing', dim: 'home', value: 1 },
       { entity_id: SITE_ENTITY_ID, metric: 'landing', dim: 'watch', value: 1 },
       { entity_id: SITE_ENTITY_ID, metric: 'referrer_host', dim: 'www.google.com', value: 1 },

@@ -4,7 +4,7 @@
  * Aggregates only: no ids, no IP, no user agent. Dimensions are bounded (allow-listed landing kinds
  * and sources, maxDims on referrer hosts) so a forged beacon cannot grow the table.
  */
-import { isShortLinkClickEvent, isSiteVisitEvent, normalizeReferrerHost } from '@al-ummah/shared-types';
+import { isShortLinkClickEvent, isSiteVisitEvent, MAX_AUTOMATED_EVENT_COUNT, normalizeReferrerHost } from '@al-ummah/shared-types';
 import type { CounterIncrement } from './analytics-counters';
 
 export const SITE_ENTITY_ID = 'videos';
@@ -35,6 +35,12 @@ export function visitIncrements(events: unknown[], receivedAt: string): CounterI
 	// One visit per beacon page load; more than a handful in one batch is not a person
 	for (const event of events.slice(0, 5)) {
 		if (!isSiteVisitEvent(event)) continue;
+		// Automated traffic caught by the edge pace check (#2434): left out of visits and breakdowns
+		if (event.automated) {
+			const count = typeof event.count === 'number' && Number.isInteger(event.count) && event.count >= 1 && event.count <= MAX_AUTOMATED_EVENT_COUNT ? event.count : 1;
+			out.push({ ...base, metric: 'automated', value: count });
+			continue;
+		}
 		out.push({ ...base, metric: 'visits', value: 1 });
 		out.push({ ...base, metric: 'landing', dim: event.landing, value: 1 });
 		out.push({ ...base, metric: 'source', dim: event.source, value: 1, maxDims: MAX_SOURCE_DIMS });
