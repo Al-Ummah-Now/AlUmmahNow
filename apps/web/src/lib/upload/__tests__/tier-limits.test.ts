@@ -4,7 +4,7 @@
  * without limits behaves as before.
  */
 import { EN_TRANSLATIONS } from '@/lib/i18n/translations/en';
-import { checkFilesAgainstLimits, formatLengthLimit, formatSizeLimit, measuredSeconds, NO_UPLOAD_LIMITS, uploadLimitsOf } from '../tier-limits';
+import { channelUploadLimitsOf, checkFilesAgainstLimits, formatLengthLimit, formatSizeLimit, measuredSeconds, NO_UPLOAD_LIMITS, uploadLimitsOf } from '../tier-limits';
 
 const MB = 1024 * 1024;
 const file = (name: string, size: number) => {
@@ -24,6 +24,26 @@ describe('uploadLimitsOf', () => {
       maxDurationSeconds: 3600,
       maxBatchFiles: 15,
     });
+  });
+});
+
+describe('channelUploadLimitsOf', () => {
+  const access = {
+    channelUploadLimits: {
+      ch_small: { maxFileBytes: 200 * MB, maxDurationSeconds: 1800, maxBatchFiles: 3 },
+      ch_odd: { maxFileBytes: -1, maxDurationSeconds: 0, maxBatchFiles: 40 },
+    },
+  };
+  it("a channel the user helps run takes its owner's tier limits", () => {
+    expect(channelUploadLimitsOf(access, 'ch_small')).toEqual({ maxFileBytes: 200 * MB, maxDurationSeconds: 1800, maxBatchFiles: 3 });
+  });
+  it('bad values fall back to no limit and the batch ceiling', () => {
+    expect(channelUploadLimitsOf(access, 'ch_odd')).toEqual({ maxFileBytes: null, maxDurationSeconds: null, maxBatchFiles: 15 });
+  });
+  it('a channel not listed, no answer or an older server: no limits (the server decides)', () => {
+    expect(channelUploadLimitsOf(access, 'ch_other')).toEqual(NO_UPLOAD_LIMITS);
+    expect(channelUploadLimitsOf(null, 'ch_small')).toEqual(NO_UPLOAD_LIMITS);
+    expect(channelUploadLimitsOf({}, 'ch_small')).toEqual(NO_UPLOAD_LIMITS);
   });
 });
 

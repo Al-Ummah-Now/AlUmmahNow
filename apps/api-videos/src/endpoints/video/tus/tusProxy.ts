@@ -558,13 +558,8 @@ export class TusProxy {
       // Parse TUS headers
       const uploadLength = c.req.header('Upload-Length');
       const uploadMetadata = c.req.header('Upload-Metadata');
-      const uploadDeferLength = c.req.header('Upload-Defer-Length');
 
-      logger.debug('[TUS Proxy] POST - Create upload', {
-        userId,
-        uploadLength,
-        uploadDeferLength,
-      });
+      logger.debug('[TUS Proxy] POST - Create upload', { userId, uploadLength });
 
       // Parse metadata (base64 encoded key-value pairs)
       const metadata = this.parseUploadMetadata(uploadMetadata || '');
@@ -623,15 +618,15 @@ export class TusProxy {
       if (uploadLength !== undefined && (!/^\d+$/.test(uploadLength) || !Number.isSafeInteger(fileSize) || fileSize <= 0)) {
         return c.json({ error: 'Invalid Upload-Length' }, 400);
       }
+      // Every target needs the total size up front (#1429): it is what the plan's size limit checks, and a
+      // deferred length would let the bytes run past it. Upload-Defer-Length is refused.
+      if (fileSize === 0) {
+        return c.json({ error: 'Upload-Length is required' }, 400);
+      }
+      // The file announced at initiate (the claim, the plan checks): the same size or nothing
+      if (declaredSize && fileSize !== declaredSize) return c.json({ error: 'Upload-Length does not match the file started at initiate' }, 400);
       let bunnyUploadUrl = '';
-      if (!toBunny) {
-        // Our own target stores parts by offset and needs the total size up front
-        if (fileSize === 0) {
-          return c.json({ error: 'Upload-Length is required' }, 400);
-        }
-        // The file announced at initiate (the claim, the plan checks): the same size or nothing
-        if (declaredSize && fileSize !== declaredSize) return c.json({ error: 'Upload-Length does not match the file started at initiate' }, 400);
-      } else {
+      if (toBunny) {
         // Fresh Bunny signature: the one stored at initiate expires after an
         // hour, and a queued file in a bulk batch can start later than that.
         const requestHeaders: Record<string, string> = {
@@ -640,12 +635,7 @@ export class TusProxy {
           'Upload-Metadata': bunnyUploadMetadata(metadata),
         };
 
-        // Only include Upload-Length OR Upload-Defer-Length, never both
-        if (uploadLength) {
-          requestHeaders['Upload-Length'] = uploadLength;
-        } else if (uploadDeferLength) {
-          requestHeaders['Upload-Defer-Length'] = uploadDeferLength;
-        }
+        requestHeaders['Upload-Length'] = String(fileSize);
 
         let bunnyResponse: Response;
         try {
@@ -920,14 +910,26 @@ export class TusProxy {
         return c.json({ error: 'No request body' }, 400);
       }
 
+      // Never more bytes than the file announced at create (#1429: the plan's size limit checked that
+      // length): refused before anything is forwarded, and a body without a length is cut at the end
+      const lengthHeader = c.req.header('Content-Length');
+      const offsetAt = uploadOffset === undefined ? 0 : Number(uploadOffset);
+      if (!/^\d+$/.test(uploadOffset ?? '0') || !Number.isSafeInteger(offsetAt)) return apiError(c, 400, 'invalid_request', { error: 'Invalid Upload-Offset' });
+      const declaredLength = lengthHeader !== undefined && /^\d+$/.test(lengthHeader) ? Number(lengthHeader) : null;
+      const room = session.fileSize - offsetAt;
+      if (!(session.fileSize > 0) || room < 0 || (declaredLength !== null && declaredLength > room)) {
+        logger.warn('[TUS Proxy] PATCH past the announced length refused', { uploadId, fileSize: session.fileSize, offset: offsetAt, length: declaredLength });
+        return apiError(c, 413, 'payload_too_large', { error: 'This chunk goes past the length announced when the upload was created' });
+      }
+      const boundedBody = declaredLength === null ? capStream(requestBody, room) : requestBody;
+
       // Our own copy of the upload (docs/media-delivery/ORIGINALS.md): stream one branch to
       // Bunny exactly as before, one to R2 keyed by this PATCH's offset. Bunny's answer is the response.
-      const lengthHeader = c.req.header('Content-Length');
-      const copy = teePatch(this.env, requestBody, {
+      const copy = teePatch(this.env, boundedBody, {
         videoId: session.videoId,
         uploadId: parseTusUploadId(uploadId)?.sessionId ?? uploadId,
-        offset: parseInt(uploadOffset || '0', 10),
-        length: lengthHeader !== undefined && /^\d+$/.test(lengthHeader) ? parseInt(lengthHeader, 10) : null,
+        offset: offsetAt,
+        length: declaredLength,
       });
 
       let bunnyResponse: Response | undefined;
@@ -1319,4 +1321,18 @@ export function createTusRouter(): Hono {
   });
 
   return router;
+}
+
+/** The body, failing once it carries more than `max` bytes (a PATCH without Content-Length). */
+export function capStream(body: ReadableStream<Uint8Array>, max: number): ReadableStream<Uint8Array> {
+  let seen = 0;
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        seen += chunk.byteLength;
+        if (seen > max) controller.error(new Error('Upload chunk is longer than the announced upload length'));
+        else controller.enqueue(chunk);
+      },
+    }),
+  );
 }

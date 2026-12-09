@@ -378,12 +378,18 @@ function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, cre
                   type="text"
                   inputMode="numeric"
                   autoComplete="off"
-                  value={form[field] == null ? '' : localizeDigits(locale, form[field])}
+                  value={form[field] == null || !Number.isFinite(form[field]) ? '' : localizeDigits(locale, form[field])}
                   placeholder={t('creators.tierChannelsHint')}
                   disabled={!canManage}
                   aria-invalid={shown[field] ? true : undefined}
                   aria-describedby={described(field)}
-                  onChange={(e) => set(field, e.target.value.trim() === '' ? null : Number(parseDigits(e.target.value.trim())))}
+                  onChange={(e) => {
+                    const text = e.target.value.trim();
+                    const value = Number(parseDigits(text));
+                    // Not a number (a letter typed): the field keeps what it had
+                    if (text === '') set(field, null);
+                    else if (Number.isFinite(value)) set(field, value);
+                  }}
                   className={fieldClass}
                   dir="ltr"
                   data-testid={`tier-${key}-${field}`}

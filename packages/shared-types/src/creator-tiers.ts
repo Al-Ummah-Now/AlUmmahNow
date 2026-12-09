@@ -355,6 +355,18 @@ export function tierUploadLimits(tier: Pick<CreatorTier, 'unlimited' | 'maxFileM
 export type UploadShapeProblem = 'file_too_large' | 'video_too_long' | 'too_many_files';
 
 /**
+ * A length measured from the file itself (Bunny's `length`, the transcoder's probe) over the plan's
+ * limit (#1429). One second of slack: containers round their duration.
+ */
+export function overDurationLimit(seconds: number | null | undefined, limits: Pick<TierUploadLimits, 'maxDurationSeconds'> | null | undefined): boolean {
+  const max = limits?.maxDurationSeconds;
+  return typeof max === 'number' && max > 0 && typeof seconds === 'number' && Number.isFinite(seconds) && seconds > max + 1;
+}
+
+/** The stored reason (English, for logs and the admin's details) when a video is refused for its length. */
+export const TOO_LONG_REASON = 'Longer than the uploader’s plan allows';
+
+/**
  * Why an upload (or a batch) is over the tier's limits; null when it fits. `durationSeconds` is what
  * the client measured (unknown = not checked here).
  */
@@ -512,10 +524,15 @@ export interface CreatorAccess {
   limits: { perHour: number; perDay: number; maxConcurrent: number } | null;
   /**
    * What one upload may be under the user's own tier (#1429): file size, length and files per batch.
-   * Uploads to a channel the user helps run follow its owner's tier, which the server checks.
+   * Uploads to a channel the user helps run follow its owner's tier (`channelUploadLimits`).
    * Absent from older servers: no limits, a batch of UPLOAD_BATCH_FILES_CEILING.
    */
   uploadLimits?: TierUploadLimits;
+  /**
+   * The upload limits of each channel in `uploadChannelIds`: its owner's tier (#1429), so the upload page
+   * checks a delegated upload the way the server will. The server checks every upload again.
+   */
+  channelUploadLimits?: Record<string, TierUploadLimits>;
   usage: { hour: number; day: number };
   /** Live streaming on the user's own channels */
   live: LiveAccess;

@@ -424,7 +424,7 @@ const FIELD_LABELS: Record<string, WorkflowLocalized> = {
   shortsSuggestHoursPerMonth: { en: 'Hours analysed for Short suggestions each month', ar: 'ساعات التحليل لاقتراح المقاطع القصيرة شهريًا' },
   shortsSuggestAutoHoursPerMonth: { en: 'Hours analysed automatically for Short suggestions each month', ar: 'ساعات التحليل التلقائي لاقتراح المقاطع القصيرة شهريًا' },
   // Upload limits (#1429)
-  maxFileMb: { en: 'Largest file (MB)', ar: 'أكبر ملف (ميجابايت)' },
+  maxFileMb: { en: 'Largest file (MB)', ar: 'أكبر ملف (ميغابايت)' },
   maxDurationMinutes: { en: 'Longest video (minutes)', ar: 'أطول مرئي (بالدقائق)' },
   maxBatchFiles: { en: 'Files per batch upload', ar: 'الملفات في الرفع الجماعي' },
   recitationMetadata: { en: 'Recitation details', ar: 'تفاصيل التلاوة' },

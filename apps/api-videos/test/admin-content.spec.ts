@@ -3456,6 +3456,7 @@ describe('pending "Delete videos data" (#701): sign in and read, no writes', () 
 		assert.equal((await json(me)).code, VIDEOS_ACCOUNT_PENDING_DELETION_CODE, 'the profile answers the state, not "create one"');
 		const creator = (await json(await user('GET', '/api/me/creator'))).result;
 		assert.deepEqual([creator.canUpload, creator.canCreateChannel, creator.pendingDeletion], [false, false, true]);
+		assert.deepEqual([creator.uploadChannelIds, creator.channelUploadLimits], [[], {}], 'no channel to upload to, so no channel limits (#1429)');
 
 		assert.equal((await user('GET', '/api/videos/legacy')).status, 200, 'reads still work');
 		assert.equal((await user('GET', '/api/channels')).status, 200);

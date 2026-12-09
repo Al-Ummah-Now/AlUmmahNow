@@ -75,9 +75,11 @@ function History({
         <ul className="space-y-1 text-sm text-fg-muted" data-testid={testId}>
           {entries.map((h) => {
             const { from, to } = format(h);
+            // A change whose save failed after its audit row (admin-api marks it): shown, never as if it applied
+            const failed = parseJson(h.newValue)?.failed === true;
             return (
-              <li key={h.id}>
-                {fillNodes(t('platformSettings.historyEntry', { from, to }), {
+              <li key={h.id} className={failed ? 'text-danger-fg' : undefined} data-failed={failed ? 'true' : undefined}>
+                {fillNodes(t(failed ? 'platformSettings.historyEntryFailed' : 'platformSettings.historyEntry', { from, to }), {
                   date: <LocalTime value={h.createdAt} withTime />,
                   actor: <UserName id={h.actorId} showEmail={false} />,
                 })}
@@ -289,6 +291,11 @@ export function CommunityUploadsSetting({
   const n = (value: number) => formatNumber(value, locale);
   const check = checkCommunityUploadInput(imageText, gifText, view.range);
   const unchanged = check.ok && check.value.imageMb === view.imageMb && check.value.gifMb === view.gifMb;
+  // Marked invalid only once a save was tried, the error read with the field
+  const [attempted, setAttempted] = useState(false);
+  const rangeError = t('platformSettings.communityUploadsRangeError', { min: n(view.range.min), max: n(view.range.max) });
+  const showInvalid = (field: 'imageMb' | 'gifMb') => attempted && !check.ok && check.field === field;
+  const describedBy = (field: 'image' | 'gif', key: 'imageMb' | 'gifMb') => [`${ids}-${field}-help`, showInvalid(key) ? `${ids}-${field}-error` : ''].filter(Boolean).join(' ');
 
   const format = (entry: PlatformLimitsHistoryEntry) => {
     const side = (raw: string | null) => {
@@ -302,8 +309,10 @@ export function CommunityUploadsSetting({
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!canEdit) return;
+    setAttempted(true);
     if (!check.ok) {
-      setError(t('platformSettings.communityUploadsRangeError', { min: n(view.range.min), max: n(view.range.max) }));
+      setError(rangeError);
+      document.getElementById(`${ids}-${check.field === 'imageMb' ? 'image' : 'gif'}`)?.focus();
       return;
     }
     if (unchanged) return;
@@ -317,6 +326,7 @@ export function CommunityUploadsSetting({
         setError(result.status === 401 ? t('errors.notAuthenticated') : t('platformSettings.communityUploadsSaveFailed'));
         return;
       }
+      setAttempted(false);
       setNotice(t('platformSettings.communityUploadsSaved'));
       router.refresh();
     } catch (e) {
@@ -346,6 +356,7 @@ export function CommunityUploadsSetting({
 
       <form onSubmit={submit} className="space-y-4" noValidate>
         <fieldset disabled={!canEdit || busy} className="grid gap-4 sm:grid-cols-2">
+          <legend className="sr-only">{t('platformSettings.communityUploadsTitle')}</legend>
           <div className="flex flex-col gap-1 text-sm text-fg-muted">
             <SettingLabel htmlFor={`${ids}-image`} helpId="platform.communityUploads.imageMb">
               {t('platformSettings.communityUploadsImage')}
@@ -362,8 +373,8 @@ export function CommunityUploadsSetting({
                 setError(null);
                 setNotice(null);
               }}
-              aria-describedby={`${ids}-image-help`}
-              aria-invalid={!check.ok && check.field === 'imageMb'}
+              aria-describedby={describedBy('image', 'imageMb')}
+              aria-invalid={showInvalid('imageMb') || undefined}
               className={`${fieldClass} rtl:text-right`}
               dir="ltr"
               data-testid="community-uploads-image-mb"
@@ -371,6 +382,11 @@ export function CommunityUploadsSetting({
             <span id={`${ids}-image-help`} className="text-xs">
               {hint(view.defaults.imageMb)}
             </span>
+            {showInvalid('imageMb') && (
+              <span id={`${ids}-image-error`} className="text-xs text-danger-fg" data-testid="community-uploads-image-error">
+                {rangeError}
+              </span>
+            )}
           </div>
           <div className="flex flex-col gap-1 text-sm text-fg-muted">
             <SettingLabel htmlFor={`${ids}-gif`} helpId="platform.communityUploads.gifMb">
@@ -388,8 +404,8 @@ export function CommunityUploadsSetting({
                 setError(null);
                 setNotice(null);
               }}
-              aria-describedby={`${ids}-gif-help`}
-              aria-invalid={!check.ok && check.field === 'gifMb'}
+              aria-describedby={describedBy('gif', 'gifMb')}
+              aria-invalid={showInvalid('gifMb') || undefined}
               className={`${fieldClass} rtl:text-right`}
               dir="ltr"
               data-testid="community-uploads-gif-mb"
@@ -397,6 +413,11 @@ export function CommunityUploadsSetting({
             <span id={`${ids}-gif-help`} className="text-xs">
               {hint(view.defaults.gifMb)}
             </span>
+            {showInvalid('gifMb') && (
+              <span id={`${ids}-gif-error`} className="text-xs text-danger-fg" data-testid="community-uploads-gif-error">
+                {rangeError}
+              </span>
+            )}
           </div>
         </fieldset>
 

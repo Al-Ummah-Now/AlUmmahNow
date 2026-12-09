@@ -762,6 +762,11 @@ export const ADMIN_JOB_KINDS = [
    */
   'live.purge-streams',
   /**
+   * Kept upload originals past their retention (admin › Video providers › Cloudflare R2 settings; api-videos
+   * lib/media/originals-sweep-job.ts): queued daily, a page per step. Target 'video' / 'media-originals'.
+   */
+  'media.sweep-originals',
+  /**
    * Creator support (wiki AUN-MEMBERS §9.4; api-videos lib/support/jobs.ts). Target kind 'support':
    * a vendor event id, a payee id or the day. Every job is idempotent; the ledger posts once per key.
    */
@@ -900,6 +905,7 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'search.repair-objects': ['videos:manage'],
   'search.reconcile': ['videos:manage'],
   'live.purge-streams': ['videos:manage'],
+  'media.sweep-originals': ['videos:manage'],
   // Support jobs book money that has already moved; retrying them moves none (wiki AUN-MEMBERS §9.6 Jobs)
   'support.webhook': ['support:manage'],
   'support.release': ['support:manage'],

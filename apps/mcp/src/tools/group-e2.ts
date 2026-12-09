@@ -7,8 +7,8 @@
  * - Webhook signing secrets come back masked; `reveal_secret: true` shows one and is logged (AGT-D11).
  * - Site settings and pages change only at the version read (`etag`, sent as If-Match).
  */
-import { agentCopy, COMMUNITY_UPLOAD_LIMITS, SOCIAL_NETWORKS, SOCIAL_WEBHOOK_EVENTS, type SocialAccountView, type SocialWebhookView } from '@al-ummah/shared-types';
-import { isApiClientError } from '@al-ummah/api-client';
+import { agentCopy, COMMUNITY_UPLOAD_MB_RANGE, communityUploadLimitsOf, communityUploadSizesProblem, SOCIAL_NETWORKS, SOCIAL_WEBHOOK_EVENTS, type SocialAccountView, type SocialWebhookView } from '@al-ummah/shared-types';
+import { isApiClientError, type ApiClient } from '@al-ummah/api-client';
 import { z } from 'zod';
 import { copy } from '../copy';
 import { logger } from '../logger';
@@ -26,6 +26,29 @@ const object = z.record(z.string(), z.unknown());
 const POST_TYPES = ['text', 'image', 'poll', 'quiz', 'video', 'gif', 'article', 'cards', 'link'] as const;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const GIF_TYPES = new Set(['image/gif']);
+
+/**
+ * The community image and GIF size limits the admin set (#1430), read from the public
+ * GET /api/community/upload-limits each time, so a fetch is cut off where the upload would be refused.
+ * When that read fails the fetch takes up to the highest limit an admin can set: the upload
+ * endpoint still refuses a file over the live limit, so nothing is wrongly turned away here.
+ */
+export async function liveCommunityUploadLimits(api: ApiClient) {
+	const doFetch = api.options.fetch ?? ((request: Request) => fetch(request));
+	try {
+		const res = await doFetch(new Request(new URL('/api/community/upload-limits', api.options.baseUrl), { headers: { Accept: 'application/json' } }));
+		if (res.ok) {
+			const body = (await res.json()) as { result?: unknown };
+			if (!communityUploadSizesProblem(body.result)) return communityUploadLimitsOf(body.result as { imageMb: number; gifMb: number });
+		}
+		logger.warn('community upload limits unreadable', { status: res.status });
+	} catch (error) {
+		logger.warn('community upload limits unreadable', { error: error instanceof Error ? error.message : String(error) });
+	}
+	return communityUploadLimitsOf({ imageMb: COMMUNITY_UPLOAD_MB_RANGE.max, gifMb: COMMUNITY_UPLOAD_MB_RANGE.max });
+}
+
+const limitsMb = (l: { imageBytes: number; gifBytes: number }) => ({ imageMb: l.imageBytes / (1024 * 1024), gifMb: l.gifBytes / (1024 * 1024) });
 
 function done(ctx: ToolContext, field: string): never {
 	throw new ToolError('invalid_arguments', copy('invalid_arguments', ctx.lang, { issues: field }));
@@ -66,8 +89,8 @@ export const manageCommunity = defineTool({
 		article: object.optional().describe('{ title, excerpt?, body, cover? }'),
 		slides: z.array(object).max(10).optional().describe('cards post: [{ image: { url, alt? }, heading?, body?, position? }]'),
 		link: object.optional().describe('link post: what link_preview returned, or { url, title? }'),
-		image_urls: z.array(z.url().max(2048)).min(1).max(10).optional().describe('upload_images: public HTTPS links (JPEG, PNG, WebP or GIF, 5 MB each)'),
-		gif_url: z.url().max(2048).optional().describe('upload_gif: a public HTTPS link to a GIF (10 MB at most)'),
+		image_urls: z.array(z.url().max(2048)).min(1).max(10).optional().describe('upload_images: public HTTPS links (JPEG, PNG, WebP or GIF; each within the admin-set image limit, GET /api/community/upload-limits)'),
+		gif_url: z.url().max(2048).optional().describe('upload_gif: a public HTTPS link to a GIF (within the admin-set GIF limit, GET /api/community/upload-limits)'),
 		url: z.url().max(2048).optional().describe('link_preview'),
 		card: z
 			.object({
@@ -155,16 +178,19 @@ export const manageCommunity = defineTool({
 			}
 			case 'upload_images': {
 				const urls = need(ctx, args.image_urls, 'image_urls', 'upload_images');
-				const images = await Promise.all(urls.map((u) => fetchImage(u, undefined, { types: IMAGE_TYPES, maxBytes: COMMUNITY_UPLOAD_LIMITS.imageBytes })));
+				const limits = await liveCommunityUploadLimits(api);
+				const images = await Promise.all(urls.map((u) => fetchImage(u, undefined, { types: IMAGE_TYPES, maxBytes: limits.imageBytes })));
 				const bad = urls.filter((_, i) => !images[i]);
-				if (bad.length) throw new ToolError('image_fetch_failed', copy('community_image_failed', ctx.lang, { urls: bad.join(', ') }));
+				if (bad.length) throw new ToolError('image_fetch_failed', copy('community_image_failed', ctx.lang, { urls: bad.join(', '), ...limitsMb(limits) }));
 				const form = new FormData();
 				images.forEach((img, i) => form.append('images', new Blob([img!.bytes], { type: img!.type }), `image-${i + 1}.${img!.type.split('/')[1]}`));
 				return { structured: { uploaded: await api.call('post_UploadCommunityPostImages', { channelId, headers: { channelId }, body: form }) } };
 			}
 			case 'upload_gif': {
-				const gif = await fetchImage(need(ctx, args.gif_url, 'gif_url', 'upload_gif'), undefined, { types: GIF_TYPES, maxBytes: COMMUNITY_UPLOAD_LIMITS.gifBytes });
-				if (!gif) throw new ToolError('image_fetch_failed', copy('community_image_failed', ctx.lang, { urls: args.gif_url! }));
+				const gifUrl = need(ctx, args.gif_url, 'gif_url', 'upload_gif');
+				const limits = await liveCommunityUploadLimits(api);
+				const gif = await fetchImage(gifUrl, undefined, { types: GIF_TYPES, maxBytes: limits.gifBytes });
+				if (!gif) throw new ToolError('image_fetch_failed', copy('community_image_failed', ctx.lang, { urls: gifUrl, ...limitsMb(limits) }));
 				const form = new FormData();
 				form.set('gif', new Blob([gif.bytes], { type: 'image/gif' }), 'post.gif');
 				return { structured: { uploaded: (await api.call('post_UploadCommunityPostGif', { channelId, headers: { channelId }, body: form })) as unknown as Record<string, unknown> } };

@@ -534,7 +534,7 @@
       },
       "cautions": [
         {
-          "en": "The upper end stays under the API's request size limit.",
+          "en": "The upper end stays under the API’s request size limit.",
           "ar": "يبقى الحدّ الأعلى دون حدّ حجم الطلب في الواجهة البرمجية."
         }
       ],
@@ -577,7 +577,7 @@
       },
       "cautions": [
         {
-          "en": "The upper end stays under the API's request size limit.",
+          "en": "The upper end stays under the API’s request size limit.",
           "ar": "يبقى الحدّ الأعلى دون حدّ حجم الطلب في الواجهة البرمجية."
         }
       ],

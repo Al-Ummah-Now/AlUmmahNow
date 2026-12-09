@@ -110,7 +110,7 @@ export function tierEffect(tier: TierLimits | null, t: Translator, locale: Local
   if (tier.shortsSuggestAutoHoursPerMonth) parts.push(t('creators.effectShortsSuggestAuto', { hours: n(tier.shortsSuggestAutoHoursPerMonth) }));
   // Upload limits (#1429), only where it can upload and only when set
   if (uploads && tier.maxFileMb) parts.push(t('creators.effectMaxFile', { mb: n(tier.maxFileMb) }));
-  if (uploads && tier.maxDurationMinutes) parts.push(t('creators.effectMaxDuration', { minutes: n(tier.maxDurationMinutes) }));
+  if (uploads && tier.maxDurationMinutes) parts.push(t('creators.effectMaxDuration', { minutes: tier.maxDurationMinutes }));
   if (uploads && tier.maxBatchFiles && tier.maxBatchFiles < UPLOAD_BATCH_FILES_CEILING) parts.push(t('creators.effectMaxBatch', { count: n(tier.maxBatchFiles) }));
   // Imports from YouTube skip the upload limits on this tier (only said where it can upload)
   if (uploads && tier.importCountsAgainstLimits === false) parts.push(t('creators.effectImportsFree'));

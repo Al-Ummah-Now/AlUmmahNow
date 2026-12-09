@@ -2291,7 +2291,7 @@ export interface Operations {
 						kind: "encode_failed" | "needs_reupload" | "stalled";
 						reason?: string;
 						at?: string;
-						code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+						code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported" | "too_long";
 					};
 					format?: "short" | "video";
 					isShort?: boolean;
@@ -2566,7 +2566,7 @@ export interface Operations {
 					kind: "encode_failed" | "needs_reupload" | "stalled";
 					reason?: string;
 					at?: string;
-					code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+					code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported" | "too_long";
 				};
 				format?: "short" | "video";
 				isShort?: boolean;
@@ -2968,7 +2968,7 @@ export interface Operations {
 					kind: "encode_failed" | "needs_reupload" | "stalled";
 					reason?: string;
 					at?: string;
-					code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+					code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported" | "too_long";
 				};
 				format?: "short" | "video";
 				isShort?: boolean;
@@ -3169,7 +3169,7 @@ export interface Operations {
 					kind: "encode_failed" | "needs_reupload" | "stalled";
 					reason?: string;
 					at?: string;
-					code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+					code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported" | "too_long";
 				};
 				format?: "short" | "video";
 				isShort?: boolean;
@@ -6358,7 +6358,7 @@ export interface Operations {
 				kind: "encode_failed" | "needs_reupload" | "stalled";
 				reason?: string;
 				at?: string;
-				code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+				code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported" | "too_long";
 			};
 			format?: "short" | "video";
 			isShort?: boolean;
@@ -6408,7 +6408,7 @@ export interface Operations {
 			studioStatus?: "published" | "scheduled" | "drafts" | "processing" | "in_review" | "not_approved" | "failed";
 			studioTranscode?: "queued" | "transcoding";
 			processingFailure?: {
-				reason: "audio_only" | "half_written" | "unreadable" | "colour_unsupported" | "source_changed" | "source_missing" | "upload_missing" | "container_start_failed" | "capacity_full" | "container_refused" | "source_not_ready" | "launch_lost" | "container_stopped" | "container_restarted" | "attempt_timeout" | "container_silent" | "upload_failed" | "start_failed" | "stalled" | "no_video_stream" | "encode_failed" | "bunny_failed" | "unknown";
+				reason: "audio_only" | "half_written" | "unreadable" | "colour_unsupported" | "too_long" | "source_changed" | "source_missing" | "upload_missing" | "container_start_failed" | "capacity_full" | "container_refused" | "source_not_ready" | "launch_lost" | "container_stopped" | "container_restarted" | "attempt_timeout" | "container_silent" | "upload_failed" | "start_failed" | "stalled" | "no_video_stream" | "encode_failed" | "bunny_failed" | "unknown";
 				recovery: "process_again" | "upload_again" | "contact_team";
 			};
 		};
@@ -6641,7 +6641,7 @@ export interface Operations {
 					kind: "encode_failed" | "needs_reupload" | "stalled";
 					reason?: string;
 					at?: string;
-					code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+					code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported" | "too_long";
 				};
 				format?: "short" | "video";
 				isShort?: boolean;
@@ -6843,7 +6843,7 @@ export interface Operations {
 					kind: "encode_failed" | "needs_reupload" | "stalled";
 					reason?: string;
 					at?: string;
-					code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+					code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported" | "too_long";
 				};
 				format?: "short" | "video";
 				isShort?: boolean;
@@ -10324,7 +10324,7 @@ export interface Operations {
 						kind: "encode_failed" | "needs_reupload" | "stalled";
 						reason?: string;
 						at?: string;
-						code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+						code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported" | "too_long";
 					};
 					format?: "short" | "video";
 					isShort?: boolean;
@@ -12059,7 +12059,7 @@ export interface Operations {
 						kind: "encode_failed" | "needs_reupload" | "stalled";
 						reason?: string;
 						at?: string;
-						code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported";
+						code?: "source_changed" | "audio_only" | "half_written" | "unreadable" | "colour_unsupported" | "too_long";
 					};
 					format?: "short" | "video";
 					isShort?: boolean;

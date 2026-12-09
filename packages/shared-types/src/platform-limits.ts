@@ -69,13 +69,17 @@ export interface EdgeRateLimitsDoc {
   updatedBy: string | null;
 }
 
-/** Only known names with an offered value; anything else is dropped (reads as the ceiling). */
+/**
+ * Only known names with an offered value below the ceiling; anything else is dropped (reads as the ceiling,
+ * so a value equal to it is not stored: the binding's own limit applies, also once a deploy raises it).
+ */
 export function normaliseEdgeRateLimits(raw: unknown): EdgeRateLimits {
   const r = (raw ?? {}) as Record<string, unknown>;
   const out: EdgeRateLimits = {};
   for (const name of EDGE_RATE_LIMIT_NAMES) {
     const v = r[name];
-    if (typeof v === 'number' && rateLimitChoices(EDGE_RATE_LIMIT_CEILINGS[name]).includes(v)) out[name] = v;
+    const ceiling = EDGE_RATE_LIMIT_CEILINGS[name];
+    if (typeof v === 'number' && v < ceiling && rateLimitChoices(ceiling).includes(v)) out[name] = v;
   }
   return out;
 }

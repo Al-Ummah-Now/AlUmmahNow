@@ -7,7 +7,8 @@
  */
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { COMMUNITY_FILE_TOO_LARGE, COMMUNITY_UPLOAD_LIMITS } from '@al-ummah/shared-types';
+import { COMMUNITY_FILE_TOO_LARGE, COMMUNITY_REQUEST_MAX_BYTES, COMMUNITY_UPLOAD_LIMITS, COMMUNITY_UPLOAD_LIMITS_KEY } from '@al-ummah/shared-types';
+import { clearPlatformLimitsCache } from '../src/lib/platform/limits';
 import { UploadCommunityPostImages } from '../src/endpoints/community/upload-images';
 import { UploadCommunityPostGif } from '../src/endpoints/community/upload-gif';
 import { MemoryBucket, buildApp } from './helpers';
@@ -17,6 +18,7 @@ let stored: string[];
 
 beforeEach(() => {
 	stored = [];
+	clearPlatformLimitsCache();
 	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		if ((init?.method ?? 'GET') === 'PUT') stored.push(new URL(String(input)).pathname);
 		return new Response('{}', { status: 201 });
@@ -36,22 +38,24 @@ function fileOf(head: number[], bytes: number, name: string, type: string): File
 	return new File([data], name, { type });
 }
 
-function harness() {
+function harness(settings?: { imageMb: number; gifMb: number }) {
+	const global_settings = new MemoryBucket(settings ? { [COMMUNITY_UPLOAD_LIMITS_KEY]: { ...settings, updatedAt: null, updatedBy: null } } : {});
 	const env = {
 		channels: new MemoryBucket({ ch1: { id: 'ch1', userId: 'alice', name: 'Channel' } }),
 		image_storage_key: 'key',
 		ZONE: 'zone',
+		global_settings,
 	};
 	const app = buildApp((router) => {
 		router.post('/api/community/media/upload/images', UploadCommunityPostImages);
 		router.post('/api/community/media/upload/gif', UploadCommunityPostGif);
 	}, { userId: 'alice' });
-	const send = (path: string, field: string, files: File[]) => {
+	const send = (path: string, field: string, files: File[], headers: Record<string, string> = {}) => {
 		const form = new FormData();
 		for (const f of files) form.append(field, f);
-		return app.request(path, { method: 'POST', headers: { channelId: 'ch1' }, body: form }, env);
+		return app.request(path, { method: 'POST', headers: { channelId: 'ch1', ...headers }, body: form }, env);
 	};
-	return { send };
+	return { send, global_settings };
 }
 
 describe('community upload size limits', () => {
@@ -89,5 +93,55 @@ describe('community upload size limits', () => {
 		assert.equal(body.code, COMMUNITY_FILE_TOO_LARGE);
 		assert.equal(body.fileName, 'big.gif');
 		assert.equal(body.maxBytes, COMMUNITY_UPLOAD_LIMITS.gifBytes);
+	});
+
+	it('a refusal is the error envelope (apiError): success false, the catalogue code, and the file details', async () => {
+		const res = await harness().send('/api/community/media/upload/gif', 'gif', [fileOf(GIF_HEAD, COMMUNITY_UPLOAD_LIMITS.gifBytes + 1, 'big.gif', 'image/gif')]);
+		const body = (await res.json()) as Record<string, unknown>;
+		assert.deepEqual([body.success, body.code, typeof body.error], [false, 'file_too_large', 'string']);
+	});
+
+	it('enforces the admin setting (#1430), read once per request', async () => {
+		const h = harness({ imageMb: 1, gifMb: 2 });
+		let reads = 0;
+		const get = h.global_settings.get.bind(h.global_settings);
+		h.global_settings.get = (async (key: string) => {
+			if (key === COMMUNITY_UPLOAD_LIMITS_KEY) reads++;
+			return get(key);
+		}) as never;
+		const MB = 1024 * 1024;
+		const res = await h.send('/api/community/media/upload/images', 'images', [
+			fileOf(JPEG_HEAD, MB, 'a.jpg', 'image/jpeg'),
+			fileOf(JPEG_HEAD, MB, 'b.jpg', 'image/jpeg'),
+			fileOf(JPEG_HEAD, MB + 1, 'c.jpg', 'image/jpeg'),
+		]);
+		assert.equal(res.status, 413);
+		const body = (await res.json()) as Record<string, unknown>;
+		assert.deepEqual([body.code, body.fileName, body.maxBytes], ['file_too_large', 'c.jpg', MB]);
+		assert.equal(reads, 1);
+		assert.deepEqual(stored, []);
+		const gif = await h.send('/api/community/media/upload/gif', 'gif', [fileOf(GIF_HEAD, 2 * MB + 1, 'big.gif', 'image/gif')]);
+		assert.equal(((await gif.json()) as Record<string, unknown>).maxBytes, 2 * MB);
+	});
+
+	it('refuses a request declared over the whole-request cap before reading it (payload_too_large)', async () => {
+		assert.ok(COMMUNITY_REQUEST_MAX_BYTES < 100 * 1024 * 1024, 'below the 100 MB a Worker accepts');
+		const res = await harness().send('/api/community/media/upload/images', 'images', [fileOf(JPEG_HEAD, 1000, 'a.jpg', 'image/jpeg')], { 'Content-Length': String(COMMUNITY_REQUEST_MAX_BYTES + 1) });
+		assert.equal(res.status, 413);
+		const body = (await res.json()) as Record<string, unknown>;
+		assert.deepEqual([body.success, body.code, body.maxBytes], [false, 'payload_too_large', COMMUNITY_REQUEST_MAX_BYTES]);
+		assert.deepEqual(stored, []);
+	});
+
+	it('refuses images that fit one by one but not together (payload_too_large), storing none', async () => {
+		const MB = 1024 * 1024;
+		const each = 24 * MB;
+		const count = Math.floor(COMMUNITY_REQUEST_MAX_BYTES / each) + 1;
+		const files = Array.from({ length: count }, (_, i) => fileOf(JPEG_HEAD, each, `p${i}.jpg`, 'image/jpeg'));
+		const res = await harness({ imageMb: 25, gifMb: 25 }).send('/api/community/media/upload/images', 'images', files);
+		assert.equal(res.status, 413);
+		const body = (await res.json()) as Record<string, unknown>;
+		assert.deepEqual([body.code, body.maxBytes], ['payload_too_large', COMMUNITY_REQUEST_MAX_BYTES]);
+		assert.deepEqual(stored, []);
 	});
 });

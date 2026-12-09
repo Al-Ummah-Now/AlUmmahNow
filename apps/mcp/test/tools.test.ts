@@ -554,6 +554,18 @@ describe('group E part 2: community, analytics, import, social, sites', () => {
 		assert.equal(refused.status, 403);
 	});
 
+	test('community uploads read the live admin limits (#1430) and name them when a link is refused', async () => {
+		const limited = api(ONE_CHANNEL, (_req, url) => (url.pathname === '/api/community/upload-limits' ? Response.json({ success: true, result: { imageMb: 7, gifMb: 12 } }) : null));
+		const b = fakeBackends(limited);
+		const res = await call({ action: 'upload_gif', gif_url: 'http://cdn.example.com/a.gif' }, 'aun_manage_community', makeEnv(), b);
+		assert.ok(b.apiCalls.some((c) => c.method === 'GET' && new URL(c.url).pathname === '/api/community/upload-limits'));
+		assert.match(JSON.stringify(res.body), /7 MB at most; a GIF post 12 MB/);
+		assert.equal(b.apiCalls.filter((c) => c.method === 'POST').length, 0);
+		const down = fakeBackends(api(ONE_CHANNEL, (_req, url) => (url.pathname === '/api/community/upload-limits' ? new Response('', { status: 503 }) : null)));
+		const fallback = await call({ action: 'upload_images', image_urls: ['http://cdn.example.com/a.png'] }, 'aun_manage_community', makeEnv(), down);
+		assert.match(JSON.stringify(fallback.body), /25 MB at most; a GIF post 25 MB/);
+	});
+
 	test('deleting a community post is confirmed; a new post acts as the channel', async () => {
 		const b = fakeBackends(e2Api);
 		const del = await route(legacyRequest('tools/call', { name: 'aun_manage_community', arguments: { action: 'delete', post_id: 'p1' } }, { token: E2 }), makeEnv(), b);

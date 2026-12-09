@@ -470,6 +470,7 @@ CREATE INDEX idx_media_erase_targets_job ON media_erase_targets (job_id);
 CREATE INDEX idx_media_jobs_queued ON media_jobs (queued_at);
 CREATE INDEX idx_media_jobs_status ON media_jobs (status, updated_at);
 CREATE INDEX idx_media_originals_due ON media_originals (deleted_at, completed_at);
+CREATE INDEX idx_media_originals_sweep ON media_originals (completed_at, video_id) WHERE deleted_at IS NULL AND keep IS NULL;
 CREATE INDEX idx_media_provider_refs_video ON media_provider_refs (video_id);
 CREATE INDEX idx_media_r2_verified_library ON media_r2_verified (library_id, video_id);
 CREATE INDEX idx_prayer_fetch_leases_expires ON prayer_fetch_leases (expires_at_ms);

@@ -4,7 +4,7 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
-import { MessageType, MEDIA_MAX_EDGE_TTL_SECONDS, publicMp4Path, VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache, transcodeCeilingOf, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult } from '@al-ummah/shared-types';
+import { MessageType, TOO_LONG_REASON, MEDIA_MAX_EDGE_TTL_SECONDS, publicMp4Path, VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache, transcodeCeilingOf, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult } from '@al-ummah/shared-types';
 import {
 	accessDrift,
 	applyJobEvent,
@@ -28,6 +28,7 @@ import {
 	sweepMediaJobs,
 	sweepPublicRenditionRevocations,
 	sweepVerdict,
+	tooLongRefusal,
 	writeDeliverySettings,
 	type MediaMoveMessage,
 } from '../src/lib/media/r2-delivery';
@@ -1089,6 +1090,54 @@ describe('failure details', () => {
 			await applyJobEvent(other.env, ctx, ev(other.raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage, { ...failed, sourceFacts: { ...WEBM, streams: [{ kind: 'video', codec: 'vp9' }, { kind: 'audio', codec: 'opus' }] } } as never));
 			await Promise.all(waits);
 			assert.equal(bodies.flatMap((b) => b.events ?? []).filter((e: any) => e.kind === 'action').length, 1);
+		} finally {
+			globalThis.fetch = real;
+		}
+	});
+
+	it('the transcoder\'s too_long is read from its error line, only for a final failure', () => {
+		assert.deepEqual(tooLongRefusal({ type: 'failed', final: true, error: 'too_long: 5400 s, the plan allows 3600 s' }), { seconds: 5400, maxSeconds: 3600 });
+		assert.deepEqual(tooLongRefusal({ type: 'failed', final: true, error: 'too_long' }), { seconds: null, maxSeconds: null });
+		assert.equal(tooLongRefusal({ type: 'failed', final: false, error: 'too_long: 5400 s, the plan allows 3600 s' }), null);
+		assert.equal(tooLongRefusal({ type: 'failed', final: true, error: 'encoder failed' }), null);
+		assert.equal(tooLongRefusal({ type: 'ready', final: true, error: 'too_long' } as never), null);
+	});
+
+	it('a video longer than the plan allows (#1429) fails with its reason, Bunny\'s copy goes, the uploader is told, no Errors item', async () => {
+		const bodies: any[] = [];
+		const real = globalThis.fetch;
+		globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+			if (init?.body) bodies.push(JSON.parse(String(init.body)));
+			return new Response('{}');
+		}) as typeof fetch;
+		try {
+			const { env, raw, videos } = setup({ uploadStatus: 'processing', media: { providers: { r2: { ref: ID, status: 'pending' }, bunny: { ref: 'bunny-guid', status: 'processing' } } } });
+			const queue = new MemoryQueue();
+			Object.assign(env, { ERRORS_INGEST_URL: 'https://errors.example.com/ingest', INTERNAL_API_KEY: 'k', queue });
+			await enqueueTranscode(env, ID, 'upload');
+			const job = raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage;
+			const waits: Promise<unknown>[] = [];
+			const ctx = { waitUntil: (p: Promise<unknown>) => void waits.push(p) } as never;
+			const failed = { type: 'failed', final: true, error: 'too_long: 5400 s, the plan allows 3600 s' } as const;
+			assert.deepEqual(await applyJobEvent(env, ctx, ev(job, failed)), { applied: true });
+			await Promise.all(waits);
+			const v = videos.read(ID);
+			assert.equal(v.uploadStatus, 'failed');
+			assert.deepEqual([v.processingIssue.kind, v.processingIssue.code, v.processingIssue.reason], ['encode_failed', 'too_long', TOO_LONG_REASON]);
+			assert.deepEqual([v.media.providers.bunny.status, v.media.providers.bunny.error], ['failed', 'too_long']);
+			assert.deepEqual(
+				raw.PROCESSING_CHECK_QUEUE.messages.filter((m: any) => m.kind === 'bunny-delete').map((m: any) => [m.videoId, m.reason]),
+				[['bunny-guid', 'too-long']],
+			);
+			assert.equal(queue.messages.filter((m: any) => m.type === MessageType.VideoUploadFailed).length, 1);
+			// A plan matter, not ours: no Errors page item, and one from an earlier attempt is closed
+			assert.equal(bodies.flatMap((b) => b.events ?? []).length, 0, JSON.stringify(bodies));
+			assert.deepEqual(bodies.flatMap((b) => b.resolved ?? []), [{ key: `media-transcode:${ID}` }]);
+			// The same event again: refused once
+			await applyJobEvent(env, ctx, ev(job, failed));
+			await Promise.all(waits);
+			assert.equal(raw.PROCESSING_CHECK_QUEUE.messages.filter((m: any) => m.kind === 'bunny-delete').length, 1);
+			assert.equal(queue.messages.filter((m: any) => m.type === MessageType.VideoUploadFailed).length, 1);
 		} finally {
 			globalThis.fetch = real;
 		}

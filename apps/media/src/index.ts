@@ -17,7 +17,7 @@ import { handleAudioProfileJob } from './audio-profile';
 import { isThumbnailChoicesJob, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
 import { activeThumbnailChoicesJob, reportThumbnailChoices } from './videos-api';
 import type { AudioPackageJobMessage, AudioProbeJobMessage, AudioProfileJobMessage, AudioTrackJobMessage, CaptionAudioJobMessage, LiveReviewJobMessage, Mp4JobMessage, TranscodeJobMessage } from '@al-ummah/shared-types';
-import { isAudioPackageJobMessage, isAudioProbeJobMessage, isAudioProfileJobMessage, isAudioTrackJobMessage, isCaptionAudioJobMessage, isLiveReviewJobMessage, isMediaRev, isMediaVideoId, SOURCE_SHA256, isMp4JobMessage, isPrebuiltRef } from '@al-ummah/shared-types';
+import { isAudioPackageJobMessage, isAudioProbeJobMessage, isAudioProfileJobMessage, isAudioTrackJobMessage, isCaptionAudioJobMessage, isLiveReviewJobMessage, isMediaRev, isMediaVideoId, SOURCE_SHA256, isMp4JobMessage, isPrebuiltRef, isJobMaxDuration } from '@al-ummah/shared-types';
 import { liveReviewQueueAction, mp4QueueAction, startFailureReason, startRetry } from './jobs';
 import { reportAudioPackage, reportAudioProbe, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
 import { audioQueueAction } from './audio';
@@ -45,7 +45,8 @@ function isJob(body: unknown): body is TranscodeJobMessage {
 		(b.access === 'pub' || b.access === 'priv') &&
 		(b.prebuilt === undefined || isPrebuiltRef(b.prebuilt)) &&
 		(b.studioSource === undefined || studioSourceChoice.safeParse(b.studioSource).success) &&
-		(b.sha256 === undefined || (typeof b.sha256 === 'string' && SOURCE_SHA256.test(b.sha256)))
+		(b.sha256 === undefined || (typeof b.sha256 === 'string' && SOURCE_SHA256.test(b.sha256))) &&
+		(b.maxDurationSeconds === undefined || isJobMaxDuration(b.maxDurationSeconds))
 	);
 }
 

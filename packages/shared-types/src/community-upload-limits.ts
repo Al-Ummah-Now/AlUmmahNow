@@ -23,6 +23,12 @@ export function communityUploadLimit(kind: CommunityUploadKind, limits: Communit
   return kind === 'gif' ? limits.gifBytes : limits.imageBytes;
 }
 
+/**
+ * All the files of one community upload request together, in bytes: below the 100 MB request body a Worker
+ * accepts, so a request of many large images is refused with our answer, not cut off by the platform.
+ */
+export const COMMUNITY_REQUEST_MAX_BYTES = 95 * 1024 * 1024;
+
 /** The `code` of the API's 413 answer for a community upload over the limit. */
 export const COMMUNITY_FILE_TOO_LARGE = 'file_too_large' as const;
 

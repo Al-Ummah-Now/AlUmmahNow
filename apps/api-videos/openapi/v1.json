@@ -10278,7 +10278,8 @@
                                       "audio_only",
                                       "half_written",
                                       "unreadable",
-                                      "colour_unsupported"
+                                      "colour_unsupported",
+                                      "too_long"
                                     ]
                                   }
                                 },
@@ -12672,7 +12673,8 @@
                                   "audio_only",
                                   "half_written",
                                   "unreadable",
-                                  "colour_unsupported"
+                                  "colour_unsupported",
+                                  "too_long"
                                 ]
                               }
                             },
@@ -15017,7 +15019,8 @@
                                   "audio_only",
                                   "half_written",
                                   "unreadable",
-                                  "colour_unsupported"
+                                  "colour_unsupported",
+                                  "too_long"
                                 ]
                               }
                             },
@@ -16663,7 +16666,8 @@
                                   "audio_only",
                                   "half_written",
                                   "unreadable",
-                                  "colour_unsupported"
+                                  "colour_unsupported",
+                                  "too_long"
                                 ]
                               }
                             },
@@ -22910,7 +22914,7 @@
             }
           },
           "413": {
-            "description": "An image is over the size limit",
+            "description": "An image is over its size limit (file_too_large, with fileName and size), or all of them together are over COMMUNITY_REQUEST_MAX_BYTES (payload_too_large)",
             "content": {
               "application/json": {
                 "schema": {
@@ -22922,7 +22926,8 @@
                     "code": {
                       "type": "string",
                       "enum": [
-                        "file_too_large"
+                        "file_too_large",
+                        "payload_too_large"
                       ]
                     },
                     "fileName": {
@@ -22938,8 +22943,6 @@
                   "required": [
                     "error",
                     "code",
-                    "fileName",
-                    "size",
                     "maxBytes"
                   ]
                 }
@@ -52974,7 +52977,8 @@
                                   "audio_only",
                                   "half_written",
                                   "unreadable",
-                                  "colour_unsupported"
+                                  "colour_unsupported",
+                                  "too_long"
                                 ]
                               }
                             },
@@ -53731,7 +53735,8 @@
                                     "audio_only",
                                     "half_written",
                                     "unreadable",
-                                    "colour_unsupported"
+                                    "colour_unsupported",
+                                    "too_long"
                                   ]
                                 }
                               },
@@ -57075,7 +57080,8 @@
                                   "audio_only",
                                   "half_written",
                                   "unreadable",
-                                  "colour_unsupported"
+                                  "colour_unsupported",
+                                  "too_long"
                                 ]
                               }
                             },
@@ -61380,7 +61386,8 @@
                             "audio_only",
                             "half_written",
                             "unreadable",
-                            "colour_unsupported"
+                            "colour_unsupported",
+                            "too_long"
                           ]
                         }
                       },
@@ -61611,6 +61618,7 @@
                             "half_written",
                             "unreadable",
                             "colour_unsupported",
+                            "too_long",
                             "source_changed",
                             "source_missing",
                             "upload_missing",
@@ -62231,7 +62239,8 @@
                                     "audio_only",
                                     "half_written",
                                     "unreadable",
-                                    "colour_unsupported"
+                                    "colour_unsupported",
+                                    "too_long"
                                   ]
                                 }
                               },

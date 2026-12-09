@@ -21,7 +21,7 @@ import { CategorySelector } from "@/components/videoUpload/CategorySelector";
 import { waitsForSuggestion } from "@/lib/category-suggestion/batch";
 import type { UploadQueueItem, VideoCategory } from "@al-ummah/shared-types";
 import { isFinishedRow } from "@/lib/upload/batch-selection";
-import { checkFilesAgainstLimits, formatLengthLimit, formatSizeLimit, NO_UPLOAD_LIMITS, uploadLimitsOf } from "@/lib/upload/tier-limits";
+import { channelUploadLimitsOf, checkFilesAgainstLimits, formatLengthLimit, formatSizeLimit, uploadLimitsOf } from "@/lib/upload/tier-limits";
 import { UploadedThumbnailChoices } from '@/components/videoUpload/UploadedThumbnailChoices';
 import { UploadProcessingCard } from "@/components/videoUpload/UploadProcessingCard";
 import { useProcessingStatus } from "@/hooks/useProcessingStatus";
@@ -109,9 +109,9 @@ const UploadPage: React.FC = () => {
   const pickedStillEligible = !!pickedChannelId && uploadChannels.some((c) => c.id === pickedChannelId);
   const uploadChannelId = (rememberedReady ? (pickedStillEligible ? pickedChannelId : defaultChannel.id) : null) ?? '';
   // The tier's upload limits (#1429): the user's own on their channels; a channel they help run uploads
-  // under its owner's tier, which only the server knows, so the page leaves that to the server
+  // under its owner's tier (/api/me/creator channelUploadLimits; an older server: the server decides)
   const uploadLimits = useMemo(
-    () => (tierAccess?.uploadChannelIds?.includes(uploadChannelId) ? NO_UPLOAD_LIMITS : uploadLimitsOf(tierAccess)),
+    () => (tierAccess?.uploadChannelIds?.includes(uploadChannelId) ? channelUploadLimitsOf(tierAccess, uploadChannelId) : uploadLimitsOf(tierAccess)),
     [tierAccess, uploadChannelId],
   );
   const uploadChannel = uploadChannels.find((c) => c.id === uploadChannelId) ?? null;

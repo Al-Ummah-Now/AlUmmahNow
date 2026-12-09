@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { can, channelRoleOf, communityFileTooLarge, COMMUNITY_UPLOAD_LIMITS, type Channel } from '@al-ummah/shared-types';
+import { can, channelRoleOf, communityFileTooLarge, COMMUNITY_REQUEST_MAX_BYTES, COMMUNITY_UPLOAD_LIMITS, type Channel } from '@al-ummah/shared-types';
+import { apiError } from '../../lib/api-error';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import BunnyStorageClient from '../../lib/bunny/storage';
 import { requireSecret, requireEnvVar } from '../../lib/env-helpers';
@@ -54,14 +55,14 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
         },
       },
       413: {
-        description: 'An image is over the size limit',
+        description: 'An image is over its size limit (file_too_large, with fileName and size), or all of them together are over COMMUNITY_REQUEST_MAX_BYTES (payload_too_large)',
         content: {
           'application/json': {
             schema: z.object({
               error: z.string(),
-              code: z.literal('file_too_large'),
-              fileName: z.string(),
-              size: z.number(),
+              code: z.enum(['file_too_large', 'payload_too_large']),
+              fileName: z.string().optional(),
+              size: z.number().optional(),
               maxBytes: z.number(),
             }),
           },
@@ -100,6 +101,12 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
         return c.json({ error: 'You may not upload images for this channel' }, 403);
       }
 
+      // The whole request first: never more than one request may carry (Content-Length, before reading the body)
+      const declared = Number(c.req.header('Content-Length'));
+      if (Number.isFinite(declared) && declared > COMMUNITY_REQUEST_MAX_BYTES) {
+        return apiError(c, 413, 'payload_too_large', { error: `Images of one post can be up to ${COMMUNITY_REQUEST_MAX_BYTES} bytes together`, maxBytes: COMMUNITY_REQUEST_MAX_BYTES });
+      }
+
       // Parse multipart form data
       const formData = await c.req.formData();
       const files: File[] = [];
@@ -121,10 +128,15 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
         return c.json({ error: `Maximum ${MAX_IMAGES} images allowed` }, 400);
       }
 
-      // Size limit shared with the web composer: the admin setting (#1430), 30 s cache, checked before anything is stored
+      // Size limit shared with the web composer: the admin setting (#1430, read once), checked before anything is stored
+      const limits = await communityUploadLimitsNow(c.env);
       for (const file of files) {
-        const tooLarge = communityFileTooLarge('image', file.name, file.size, await communityUploadLimitsNow(c.env));
-        if (tooLarge) return c.json(tooLarge, 413);
+        const tooLarge = communityFileTooLarge('image', file.name, file.size, limits);
+        if (tooLarge) return apiError(c, 413, tooLarge.code, { ...tooLarge });
+      }
+      const total = files.reduce((sum, file) => sum + file.size, 0);
+      if (total > COMMUNITY_REQUEST_MAX_BYTES) {
+        return apiError(c, 413, 'payload_too_large', { error: `Images of one post can be up to ${COMMUNITY_REQUEST_MAX_BYTES} bytes together`, maxBytes: COMMUNITY_REQUEST_MAX_BYTES });
       }
 
       // Get Bunny.net credentials

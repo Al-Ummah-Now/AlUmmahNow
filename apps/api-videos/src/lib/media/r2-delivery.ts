@@ -39,6 +39,7 @@ import {
 	isUploadIssueCode,
 	type UploadIssueCode,
 	SOURCE_SHA256,
+	isJobMaxDuration,
 	underHold,
 	sourceVerdict,
 	sanitizeRungs,
@@ -80,6 +81,7 @@ import { fetchBunnyVideo } from '../processing/loop';
 import { closeOriginal, deleteOriginal } from './originals';
 import { clearMediaSettingsCache, readLegacyDeliverySettings, readMediaSettings, writeLegacyDeliverySettings } from './settings';
 import { bunnyLibraryForVideo, type BunnyLibrariesEnv, type LibraryHints } from '../bunny/libraries';
+import { lengthLimitApplies, ownerUploadLimits } from '../uploads/owner-limits';
 import { logger } from '../logger';
 import { resolvePlatformCredential, transcodeCeilingOf, type CredentialEnv } from '@al-ummah/shared-types';
 import { effectiveTranscodes } from './transcode-limit';
@@ -319,6 +321,8 @@ export async function enqueueTranscode(
 		const now = opts.now ?? new Date();
 		// Pre-publication review (docs/specs/VIDEO-REVIEW.md §5): the same pass extracts frames and audio
 		const review = reason === 'upload' ? await reviewExtractionFor(env as never) : undefined;
+		// The owner's plan limit on length (#1429): the transcoder refuses a longer file after its probe
+		const maxDurationSeconds = lengthLimitApplies(current as never, reason) ? (await ownerUploadLimits(env as never, current as never))?.maxDurationSeconds ?? null : null;
 		let message: TranscodeJobMessage | null = null;
 		let replacing = false;
 		let failedState: VideoR2State | undefined;
@@ -408,6 +412,7 @@ export async function enqueueTranscode(
 				...(review ? { review } : {}),
 				...(!studioSource && SOURCE_SHA256.test((video as { sourceSha256?: string }).sourceSha256 ?? '') ? { sha256: (video as { sourceSha256?: string }).sourceSha256 } : {}),
 				...(studioSource ? { studioSource } : {}),
+				...(maxDurationSeconds && isJobMaxDuration(maxDurationSeconds) ? { maxDurationSeconds } : {}),
 			};
 			// D11: renditions the creator pre-encoded in desktop Studio go with the first transcode, to verify
 			const pre = (video as MediaVideo & { prebuilt?: PrebuiltUploadState }).prebuilt;
@@ -541,6 +546,7 @@ async function recordSourceFacts(env: Pick<MediaEnv, 'SEARCH_DB'>, ev: Transcode
 function issueCodeOf(ev: TranscodeJobEvent): { code?: UploadIssueCode } {
 	const reason = transcodeErrorReason(ev.error);
 	if (reason === 'colour_unsupported') return { code: 'colour_unsupported' };
+	if (reason === 'too_long') return { code: 'too_long' };
 	if (reason !== 'no_video_stream') return {};
 	const facts = sanitizeSourceFacts(ev.sourceFacts);
 	const verdict = facts && sourceVerdict(facts);
@@ -554,6 +560,16 @@ function issueCodeOf(ev: TranscodeJobEvent): { code?: UploadIssueCode } {
 function creatorsFileFailure(saved: SoleCopyVideo, ev: TranscodeJobEvent): boolean {
 	if (saved.r2?.previous || isSourceChangedError(saved.r2?.error)) return false;
 	return issueCodeOf(ev).code === 'audio_only' && saved.uploadStatus === 'failed' && saved.processingIssue?.code === 'audio_only';
+}
+
+/**
+ * The transcoder refused the file after its probe: longer than the owner's plan allows (#1429, container/limits.mjs).
+ * Only a first encode is refused this way (enqueueTranscode sends the limit only then); "too_long: 5400 s, the plan allows 3600 s".
+ */
+export function tooLongRefusal(ev: Pick<TranscodeJobEvent, 'type' | 'final' | 'error'>): { seconds: number | null; maxSeconds: number | null } | null {
+	if (ev.type !== 'failed' || !ev.final || transcodeErrorReason(ev.error) !== 'too_long') return null;
+	const m = /too_long:\s*(\d+)\s*s, the plan allows\s*(\d+)\s*s/i.exec(ev.error ?? '');
+	return { seconds: m ? Number(m[1]) : null, maxSeconds: m ? Number(m[2]) : null };
 }
 
 /** "audio_only; mov,mp4: audio aac, cover mjpeg; 812 s; zeros 0% at the start, 0% at the end" */
@@ -835,6 +851,9 @@ export async function applyJobEvent(
 						const bunny = v.media?.providers.bunny;
 						if (bunny) Object.assign(bunny, { status: 'failed', error: SOURCE_CHANGED });
 					}
+				} else if (tooLongRefusal(ev) && !r2.previous) {
+					// Longer than the plan allows: refuseTooLong (lib/uploads/too-long.ts) fails the video after this save,
+					// with its own reason, the Bunny delete and the session refund
 				} else if (r2DecidesState(v) && !r2.previous && v.uploadStatus !== 'ready' && (v.uploadStatus !== 'failed' || !isSourceChangedError(v.processingIssue?.code))) {
 					// A retry that failed again (without a prior source_changed guard): update why it failed now so Studio and admin agree
 					if (v.uploadStatus !== 'failed') transition = 'failed';
@@ -904,6 +923,15 @@ export async function applyJobEvent(
 	if (ev.type === 'failed' && ev.final) {
 		const gated = (saved as { review?: { status?: string; scanQueuedAt?: string } }).review;
 		if (gated?.status === 'checking' && !gated.scanQueuedAt) await queueReviewScan(env as never, ev.videoId, { trigger: 'upload' });
+	}
+	const tooLong = !saved.r2?.previous ? tooLongRefusal(ev) : null;
+	if (tooLong) {
+		// Longer than the owner's plan allows (#1429): the video fails with "longer than your plan allows" (Studio and the
+		// troubleshooting view), Bunny's copy is deleted and the upload session refunded. A plan matter, not ours: no Errors item
+		const { refuseTooLong } = await import('../uploads/too-long');
+		await refuseTooLong(env as never, ev.videoId, { where: 'r2', ...tooLong });
+		resolveNeedsAction(env, ctx, needsActionKey(ev.videoId));
+		return { applied: true };
 	}
 	if (ev.type === 'failed' && ev.final && creatorsFileFailure(saved as SoleCopyVideo, ev)) {
 		// The file has sound and no picture (video-failure.ts: audio_only, a file cause, step send_with_picture). The uploader's Studio says so

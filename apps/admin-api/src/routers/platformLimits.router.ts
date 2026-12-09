@@ -15,6 +15,7 @@ import {
   communityUploadSizesProblem,
   EDGE_RATE_LIMITS_AUDIT_KEY,
   edgeRateLimitsProblem,
+  normaliseEdgeRateLimits,
   type CommunityUploadLimitsView,
   type EdgeRateLimitsView,
 } from '@al-ummah/shared-types';
@@ -45,8 +46,13 @@ app.onError((error, c) => {
   return apiError(c, 500, 'internal_error', { error: 'Internal error' });
 });
 
-/** Writes the audit row, runs the change, and removes the row when api-videos refused it (4xx). */
-async function audited<T>(c: C, key: string, oldValue: unknown, newValue: unknown, run: () => Promise<T>): Promise<T> {
+const rateValues = (view: EdgeRateLimitsView) => Object.fromEntries(view.rows.map((r) => [r.name, r.perMinute]));
+
+/**
+ * Writes the audit row, runs the change, and settles the row when it didn't land: removed when api-videos
+ * refused it (4xx: nothing changed), marked `failed` otherwise (5xx or no answer: it may or may not have landed).
+ */
+async function audited<T>(c: C, key: string, oldValue: unknown, newValue: Record<string, unknown>, run: () => Promise<T>): Promise<T> {
   const db = c.env.REPORTS_DB;
   const id = crypto.randomUUID();
   await db
@@ -58,12 +64,20 @@ async function audited<T>(c: C, key: string, oldValue: unknown, newValue: unknow
   } catch (error) {
     if (error instanceof ProcessingApiError && error.status >= 400 && error.status < 500) {
       await db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(id).run().catch((e) => logger.error('[PlatformLimits] Could not drop a refused audit row', { error: String(e) }));
+    } else {
+      await db
+        .prepare('UPDATE site_settings_log SET new_value = ? WHERE id = ?')
+        .bind(JSON.stringify({ ...newValue, failed: true }), id)
+        .run()
+        .catch((e) => logger.error('[PlatformLimits] Could not mark a failed audit row', { error: String(e) }));
     }
     throw error;
   }
 }
 
-const rateValues = (view: EdgeRateLimitsView) => Object.fromEntries(view.rows.map((r) => [r.name, r.perMinute]));
+/** The stored values: a row at its ceiling is not stored (normaliseEdgeRateLimits). */
+const storedRates = (view: EdgeRateLimitsView) => normaliseEdgeRateLimits(rateValues(view));
+
 
 app.get('/rate-limits', async (c) => {
   const view = await callVideosInternal<EdgeRateLimitsView>(c.env, RATE_PATH);
@@ -80,12 +94,15 @@ app.put('/rate-limits', async (c) => {
   if (problem) return apiError(c, 400, 'invalid_request', { reason: problem.problem, field: problem.name, error: `${problem.name || 'limits'}: ${problem.problem}` });
   if (body?.undo !== undefined && typeof body.undo !== 'boolean') return apiError(c, 400, 'bad_request', { error: 'undo must be true or false' });
   const current = await callVideosInternal<EdgeRateLimitsView>(c.env, RATE_PATH);
-  const limits = body!.limits as Record<string, number>;
+  // A partial change keeps the other bindings as they are (api-videos stores the whole set)
+  const before = storedRates(current);
+  const limits = normaliseEdgeRateLimits({ ...rateValues(current), ...(body!.limits as Record<string, number>) });
+  if (JSON.stringify(limits) === JSON.stringify(before)) return c.json({ success: true, changed: false, result: { ...current, canEdit: true } });
   const result = await audited(c, EDGE_RATE_LIMITS_AUDIT_KEY, rateValues(current), { ...limits, ...(body?.undo ? { undo: true } : {}) }, () =>
     callVideosInternal<EdgeRateLimitsView>(c.env, RATE_PATH, { method: 'PUT', json: { limits, actorId: actorOf(c) } }),
   );
   logger.info('[PlatformLimits] Rate limits changed', { actorId: actorOf(c), limits, undo: body?.undo === true });
-  return c.json({ success: true, result: { ...result, canEdit: true } });
+  return c.json({ success: true, changed: true, result: { ...result, canEdit: true } });
 });
 
 app.get('/community-uploads', async (c) => {
@@ -104,6 +121,8 @@ app.put('/community-uploads', async (c) => {
   if (body?.undo !== undefined && typeof body.undo !== 'boolean') return apiError(c, 400, 'bad_request', { error: 'undo must be true or false' });
   const value = { imageMb: body!.imageMb as number, gifMb: body!.gifMb as number };
   const current = await callVideosInternal<CommunityUploadLimitsView>(c.env, COMMUNITY_PATH);
+  // The same sizes again: nothing to store or audit
+  if (!current.isDefault && current.imageMb === value.imageMb && current.gifMb === value.gifMb) return c.json({ success: true, changed: false, result: { ...current, canEdit: true } });
   const result = await audited(
     c,
     COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY,
@@ -112,7 +131,7 @@ app.put('/community-uploads', async (c) => {
     () => callVideosInternal<CommunityUploadLimitsView>(c.env, COMMUNITY_PATH, { method: 'PUT', json: { ...value, actorId: actorOf(c) } }),
   );
   logger.info('[PlatformLimits] Community upload limits changed', { actorId: actorOf(c), ...value, undo: body?.undo === true });
-  return c.json({ success: true, result: { ...result, canEdit: true } });
+  return c.json({ success: true, changed: true, result: { ...result, canEdit: true } });
 });
 
 app.get('/history', async (c) => {

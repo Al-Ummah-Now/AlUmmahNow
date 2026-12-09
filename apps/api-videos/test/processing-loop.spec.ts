@@ -24,7 +24,8 @@ import {
 	PROCESSING_INDEX_SCAN_CAP,
 	PROCESSING_MAX_LIVE_BUNNY,
 } from '../src/endpoints/video/processingInternal';
-import { MessageType } from '@al-ummah/shared-types';
+import { MessageType, TOO_LONG_REASON } from '@al-ummah/shared-types';
+import { assignTier, saveTier } from '../src/lib/creatorTiers';
 import { MemoryBucket, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 import { ownershipCompleteKey, ownershipDirtyKey, ownershipUpsertStatement, projectOwnership } from '@al-ummah/shared-types';
@@ -658,6 +659,56 @@ describe('ready at the first encoded resolution', () => {
 		assert.match(thumbnailChecks[0].slice(prefix.length), /^token=[\w-]+&expires=\d+$/);
 		const view = JSON.parse(await (await env.videos.get(ID)).text());
 		assert.equal(view.thumbnailPending, true);
+	});
+});
+
+describe('Bunny measured a video longer than its owner\'s plan allows (#1429)', () => {
+	const read = async (env: any) => JSON.parse(await (await env.videos.get(ID)).text());
+	const failedMessages = (env: any) => env.queue.sent.filter((m: any) => m.body.type === MessageType.VideoUploadFailed);
+	const bunnyDeletes = (env: any) => env.PROCESSING_CHECK_QUEUE.sent.filter((m: any) => m.body.kind === 'bunny-delete');
+
+	/** alice's tier with a length limit (minutes), or none */
+	async function planEnv(maxDurationMinutes: number | null, video: Record<string, unknown> = {}) {
+		const env = makeEnv();
+		const d1 = new SqliteD1() as unknown as D1Database;
+		await saveTier(d1, 'short', { name: 'Short', perHour: 20, perDay: 50, maxConcurrent: 5, maxChannels: 1, ...(maxDurationMinutes ? { maxDurationMinutes } : {}) }, 'test', { create: true });
+		await assignTier(d1, 'alice', 'short', 'test');
+		env.SEARCH_DB = d1;
+		await env.videos.put(ID, JSON.stringify(stuck({ userId: 'alice', channelId: 'alice', ...video })));
+		return env;
+	}
+
+	it('fails the video with its reason, queues the Bunny delete and tells the uploader; a later sync leaves it', async () => {
+		const env = await planEnv(1);
+		const result = await syncVideoFromBunny(env, ID, { now: NOW, bunny: { ...FINISHED, length: 125 } as never });
+		assert.equal(result.changed, true);
+		const v = await read(env);
+		assert.equal(v.uploadStatus, 'failed');
+		assert.deepEqual([v.processingIssue.code, v.processingIssue.reason], ['too_long', TOO_LONG_REASON]);
+		assert.deepEqual(bunnyDeletes(env).map((m: any) => [m.body.videoId, m.body.reason]), [[ID, 'too-long']]);
+		assert.equal(failedMessages(env).length, 1);
+		// What Bunny makes of the file later does not bring it back
+		const again = await syncVideoFromBunny(env, ID, { now: NOW, bunny: { ...FINISHED, length: 125 } as never });
+		assert.equal(again.changed, false);
+		assert.equal((await read(env)).uploadStatus, 'failed');
+		assert.equal(bunnyDeletes(env).length, 1);
+		assert.equal(failedMessages(env).length, 1);
+	});
+
+	it('within the limit (one second of slack), no limit, a dry run or a published video: not refused', async () => {
+		const cases: Array<[number | null, number, Record<string, unknown>, { dryRun?: boolean }]> = [
+			[1, 61, {}, {}],
+			[null, 7200, {}, {}],
+			[1, 125, {}, { dryRun: true }],
+			[1, 125, { uploadStatus: 'ready' }, {}],
+		];
+		for (const [limit, length, video, opts] of cases) {
+			const env = await planEnv(limit, video);
+			await syncVideoFromBunny(env, ID, { now: NOW, bunny: { ...FINISHED, length } as never, ...opts });
+			const v = await read(env);
+			assert.notEqual(v.processingIssue?.code, 'too_long', JSON.stringify({ limit, length, video, opts }));
+			assert.equal(bunnyDeletes(env).length, 0);
+		}
 	});
 });
 

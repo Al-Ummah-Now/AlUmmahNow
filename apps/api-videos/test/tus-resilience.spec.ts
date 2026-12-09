@@ -22,7 +22,7 @@ import { Hono } from 'hono';
 import { originalManifestKey, originalPartKey, withErrorReporting } from '@al-ummah/shared-types';
 import { loggingMiddleware } from '../src/middleware/logging';
 import { logger } from '../src/lib/logger';
-import { createTusRouter, clearTusSessionCache } from '../src/endpoints/video/tus/tusProxy';
+import { capStream, createTusRouter, clearTusSessionCache } from '../src/endpoints/video/tus/tusProxy';
 import { UploadCompleteEndpoint } from '../src/endpoints/video/uploadComplete';
 import { UploadFailedEndpoint } from '../src/endpoints/video/uploadFailed';
 import { UploadResumeEndpoint } from '../src/endpoints/video/uploadResume';
@@ -676,6 +676,87 @@ describe('TUS proxy resilience', () => {
 		mallory.kv.data.set(`tus:upload:${key}`, h.kv.data.get(`tus:upload:${key}`)!);
 		assert.equal((await mallory.head(id)).status, 403);
 		assert.equal((await mallory.patch(id, 0)).status, 403);
+	});
+});
+
+describe('TUS proxy holds every upload to its announced length (#1429)', () => {
+	let bunny: ReturnType<typeof bunnyStub>;
+	beforeEach(() => {
+		clearTusSessionCache();
+		bunny = bunnyStub();
+	});
+	afterEach(() => {
+		globalThis.fetch = realFetch;
+	});
+
+	const create = (h: ReturnType<typeof harness>, headers: Record<string, string>) =>
+		h.request('/api/videos/tus', { method: 'POST', headers: { 'Tus-Resumable': '1.0.0', 'Upload-Metadata': `tusSessionId ${btoa('s1')}`, ...headers } });
+
+	it('Upload-Defer-Length is refused and Upload-Length is required, before Bunny is asked', async () => {
+		const h = harness();
+		const deferred = await create(h, { 'Upload-Defer-Length': '1' });
+		assert.equal(deferred.status, 400);
+		assert.match(await deferred.text(), /Upload-Length is required/);
+		assert.equal((await create(h, {})).status, 400);
+		assert.equal(bunny.uploads, 0);
+		assert.equal([...h.kv.data.keys()].some((key) => key.startsWith('tus:upload:')), false);
+	});
+
+	it('Bunny gets the announced length only, never a deferred one', async () => {
+		const h = harness();
+		const res = await create(h, { 'Upload-Length': String(SIZE), 'Upload-Defer-Length': '1' });
+		assert.equal(res.status, 201, await res.clone().text());
+		assert.equal(bunny.postHeaders[0]['Upload-Length'], String(SIZE));
+		assert.equal('Upload-Defer-Length' in bunny.postHeaders[0], false);
+	});
+
+	it('a length other than the file the plan checked at initiate is refused on Bunny too', async () => {
+		const h = harness();
+		for (const length of [SIZE + 1, SIZE * 1000, SIZE - 1]) {
+			const res = await create(h, { 'Upload-Length': String(length) });
+			assert.equal(res.status, 400, String(length));
+			assert.match(await res.text(), /does not match the file started at initiate/);
+		}
+		assert.equal(bunny.uploads, 0, 'Bunny never asked to take a bigger file');
+	});
+
+	it('a length other than the file the plan checked at initiate is refused on R2', async (t) => {
+		const h = harness();
+		t.mock.method(globalThis, 'fetch', async () => { throw new Error('Bunny should not handle this upload'); });
+		await h.videos.put('vid', JSON.stringify({ ...h.videos.read('vid'), media: { providers: { r2: { status: 'pending' } } } }));
+		const res = await create(h, { 'Upload-Length': String(SIZE * 2) });
+		assert.equal(res.status, 400);
+		assert.equal((await create(h, { 'Upload-Defer-Length': '1' })).status, 400);
+	});
+
+	it('a PATCH that would run past the announced length is refused before anything reaches Bunny', async () => {
+		const h = harness();
+		const id = await created(h);
+		const patch = (offset: number, length: number) => h.request(`/api/videos/tus/${id}`, {
+			method: 'PATCH',
+			body: new Uint8Array(length),
+			headers: { 'Content-Type': 'application/offset+octet-stream', 'Upload-Offset': String(offset), 'Content-Length': String(length), 'Tus-Resumable': '1.0.0' },
+		});
+		const over = await patch(SIZE - CHUNK / 2, CHUNK);
+		assert.equal(over.status, 413);
+		const body = await over.json() as { code: string; success: boolean };
+		assert.equal(body.code, 'payload_too_large');
+		assert.equal(body.success, false);
+		assert.equal((await patch(SIZE + CHUNK, CHUNK)).status, 413, 'an offset past the end');
+		assert.equal((await patch(0, SIZE + 1)).status, 413, 'one chunk bigger than the file');
+		assert.equal(bunny.offset, 0, 'Bunny took nothing');
+		assert.equal((await patch(0, CHUNK)).status, 204, 'a chunk inside the length still goes through');
+	});
+
+	it('capStream passes a body up to the limit and fails one past it (a PATCH without Content-Length)', async () => {
+		const body = (sizes: number[]) => new ReadableStream<Uint8Array>({
+			start(controller) {
+				for (const n of sizes) controller.enqueue(new Uint8Array(n));
+				controller.close();
+			},
+		});
+		assert.equal((await new Response(capStream(body([3, 3]), 6)).arrayBuffer()).byteLength, 6);
+		await assert.rejects(new Response(capStream(body([3, 4]), 6)).arrayBuffer(), /longer than the announced upload length/);
 	});
 });
 
