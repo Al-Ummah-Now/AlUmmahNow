@@ -325,11 +325,16 @@ describe('caption translate consumer', () => {
     });
     expect(draft.cues[2]!.translationNeedsReview).toBeUndefined();
     expect(calls.at(-1)!.body).toEqual({ outcome: 'ready', minutesUsed: 0, linesNeedingReview: 1 });
-    expect(log.warn).toHaveBeenCalledWith('[Captions] Translated batch failed its check', expect.objectContaining({
-      reason, cueIndex: 1, model: expect.any(String), srcLen: expect.any(Number),
+    // One line for the batch (not one per cue and call), naming what happened to its cues
+    const kept = log.warn.mock.calls.filter(([msg]) => msg === '[Captions] Translated cues kept for review after failing their check');
+    expect(kept).toEqual([['[Captions] Translated cues kept for review after failing their check', expect.objectContaining({
+      reasons: expect.objectContaining({ [reason]: expect.any(Number) }), keptForReview: 1, fixedByRetry: 0, calls: 3, firstCueIndex: 1,
+      model: payload().model, fallbackModel: payload().fallbackModel, srcLen: expect.any(Number),
       outLen: reason === 'length_mismatch' || reason === 'not_json' ? null : expect.any(Number),
       ratio: reason === 'length_mismatch' || reason === 'not_json' ? null : expect.any(Number),
-    }));
+    })]]);
+    expect(kept[0]![1].passedFirstTime + kept[0]![1].keptForReview).toBe(kept[0]![1].cues);
+    expect(log.debug).toHaveBeenCalledWith('[Captions] Translated cue failed its check', expect.objectContaining({ reason, cueIndex: 1 }));
     expect(JSON.stringify(log.warn.mock.calls)).not.toMatch(/historical background|قال الله|The sheikh/);
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
@@ -447,6 +452,52 @@ describe('caption translate consumer', () => {
     const report = JSON.parse(String((globalThis.fetch as jest.Mock).mock.calls.at(-1)[1].body));
     expect(report.events[0].action).toMatchObject({ key: `caption-job:${JOB}`, title: 'Caption translation failed' });
     expect(report.events[0].extra).toMatchObject({ rateLimitWaits: RATE_LIMIT_MAX_WAITS });
+  });
+
+  it('a cue a retry fixes is one info line, not a warning', async () => {
+    const { env, sent, subtitles } = setup();
+    const t = scripted([
+      (items) => good(items).map((entry) => (entry.id === 'c2' ? { ...entry, text: longReply } : entry)),
+      good,
+    ]);
+    log.warn.mockClear();
+    log.info.mockClear();
+    await drain(env, sent, t);
+    expect(t.models).toEqual([payload().model, payload().model]);
+    expect(subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!.cues.every((cue) => !cue.translationNeedsReview)).toBe(true);
+    expect(log.warn).not.toHaveBeenCalledWith('[Captions] Translated cues kept for review after failing their check', expect.anything());
+    expect(log.info).toHaveBeenCalledWith('[Captions] Translated cues passed their check on retry', expect.objectContaining({
+      cues: 2, passedFirstTime: 1, fixedByRetry: 1, keptForReview: 0, reasons: { length_ratio: 1 }, calls: 2,
+    }));
+  });
+
+  it('keeps the cues that passed when a later call fails, so the retry pays only for the rest', async () => {
+    const { env, sent, subtitles, media } = setup();
+    const asked: string[][] = [];
+    let call = 0;
+    const flaky: Translator = {
+      provider: 'workers-ai',
+      async translate(batch, _from, _to, _ctx, model, usage) {
+        asked.push(batch.items.map((i) => i.id));
+        usage.push({ model, inputUnits: 100, outputUnits: 100 });
+        call++;
+        // Pass 1 answers c1 well and c2 too long; the retry of c2 hits the model's rate limit
+        if (call === 1) return good(batch.items).map((entry) => (entry.id === 'c2' ? { ...entry, text: longReply } : entry));
+        if (call === 2) throw new reviewProvider.ProviderError(`${model}: 3021: rate limiting: inference request per min rate reached`, true, true);
+        return good(batch.items);
+      },
+    };
+    const m = message();
+    await processCaptionTranslateMessages([m], env, undefined, logger, { translator: flaky });
+    expect(m.ack).toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.message.payload).toMatchObject({ nextBatch: 0, rateLimitWaits: 1 });
+    expect(Object.keys(media.read<{ texts: Record<string, string> }>(captionTranslateWorkKey(JOB))!.texts)).toEqual(['c1']);
+
+    await drain(env, sent, flaky);
+    expect(asked).toEqual([['c1', 'c2'], ['c2'], ['c2']]);
+    const draft = subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!;
+    expect(draft.cues.every((cue) => !cue.translationNeedsReview)).toBe(true);
   });
 
   it('rate-limit backoff doubles from a minute to 30 min, jittered over its upper half', () => {
@@ -753,6 +804,7 @@ describe('caption translate consumer', () => {
     };
     subtitles.set(captionDraftKey('v1', 'ar'), JSON.stringify(shortSource));
     log.warn.mockClear();
+    log.info.mockClear();
     const t = scripted([
       () => [
         { id: 'c1', text: 'Glory and praise be to Allah above every imperfection!!' }, // 55 chars for 10-char source (ratio 5.5)
@@ -761,7 +813,8 @@ describe('caption translate consumer', () => {
     ]);
     await drain(env, sent, t);
     expect(t.models).toEqual([payload().model]);
-    expect(log.warn).not.toHaveBeenCalledWith('[Captions] Translated batch failed its check', expect.anything());
+    expect(log.warn).not.toHaveBeenCalledWith('[Captions] Translated cues kept for review after failing their check', expect.anything());
+    expect(log.info).not.toHaveBeenCalledWith('[Captions] Translated cues passed their check on retry', expect.anything());
     const draft = subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!;
     expect(draft.cues.every((c) => !c.translationNeedsReview)).toBe(true);
   });
