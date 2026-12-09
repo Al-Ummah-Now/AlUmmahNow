@@ -19,8 +19,8 @@ function client(roles: string[] = ['admin']) {
       calls.push(`exchange:${code}${verifier ? `:${verifier}` : ''}`);
       return { err: false, tokens: { access: ACCESS, refresh: 'user:r1' } };
     },
-    async verify() {
-      calls.push('verify');
+    async verify(_subjects, _token, options) {
+      calls.push(options?.refresh ? 'verify:with-refresh' : 'verify');
       return { subject: { properties: { id: 'u1', email: 'admin@example.com', roles } } };
     },
   };

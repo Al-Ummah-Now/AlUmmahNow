@@ -13,6 +13,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { getBrowserTimezone, COMMON_TIMEZONES, localizedTimezoneRegion, timezoneOptionLabel, getTimezoneDisplayName, isListedTimezone } from '@/utils/timezoneUtils';
 import SaveButton, { SaveButtonState } from '@/components/SaveButton';
 import { hasAnyLanguage, primaryText, tabForMissing, trimPair } from '@/lib/localized-input';
+import { postProfileCreateDestination } from '@/lib/auth/silent-sign-in';
 
 const ProfileCreatePage = () => {
   const { t, lang } = useLanguage();
@@ -101,9 +102,11 @@ const ProfileCreatePage = () => {
       // The header and ProfileGuard read the shared copy: the new profile, not the "none yet" of before
       rememberSavedProfile(profile.id, result);
       setSaveState('success');
-      // Redirect to home page after successful profile creation with a slight delay
+      const returnParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('return') : null;
+      const destination = postProfileCreateDestination(returnParam, locale);
+      // Redirect back to the page sign-in started from (or home) after successful profile creation
       setTimeout(() => {
-        router.push(`/${locale}/`);
+        router.push(destination);
       }, 1000);
     } catch (error) {
       logger.error('Profile creation failed:', error);

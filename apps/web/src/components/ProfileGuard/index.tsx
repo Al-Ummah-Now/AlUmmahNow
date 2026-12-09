@@ -7,6 +7,7 @@ import { checkProfileExists } from '@/lib/api/profiles-client';
 import { getVideosAccountStatus } from '@/lib/api/profiles';
 import { VideosBannedNotice, VideosPendingDeletionNotice } from '@/components/VideosNotices';
 import { useLanguage } from '@/hooks/useLanguage';
+import { postProfileCreateDestination, profileCreateDestination } from '@/lib/auth/silent-sign-in';
 
 // Whether a user has a profile almost never changes once it exists, so it is
 // remembered per user. Pages then render immediately and the check re-runs in
@@ -146,9 +147,11 @@ const ProfileGuard: React.FC<ProfileGuardProps> = ({ children }) => {
           // On profile create page with a profile: the effect below sends the user home
           logger.debug('[ProfileGuard] Profile on create page?', exists);
         } else {
-          // On regular pages - redirect to create if profile DOESN'T exist
+          // On regular pages - redirect to create if profile DOESN'T exist, carrying the deep link (#721)
           if (exists === false) {
-            const profileCreatePath = `/${locale}/profile/create`;
+            const search = typeof window !== 'undefined' ? window.location.search : '';
+            const currentPath = pathname ? `${pathname}${search}` : null;
+            const profileCreatePath = profileCreateDestination(locale, currentPath);
             logger.debug('[ProfileGuard] 🚨 No profile on regular page - REDIRECTING to:', profileCreatePath);
             router.push(profileCreatePath);
           } else {
@@ -167,9 +170,9 @@ const ProfileGuard: React.FC<ProfileGuardProps> = ({ children }) => {
     };
 
     checkProfile();
-  }, [user, locale, shouldSkipCheck, isProfileCreatePage, hasChecked, lastCheckedUserId, profileExists, router]);
+  }, [user, locale, pathname, shouldSkipCheck, isProfileCreatePage, hasChecked, lastCheckedUserId, profileExists, router]);
 
-  // On the create page with a profile: home. Whenever that is the state, not only
+  // On the create page with a profile: return target (if any), else home. Whenever that is the state, not only
   // right after the check: the URL can come back to /profile/create after the
   // check sent the user home (a server action from the page being left, e.g.
   // around an account switch, lets Next write the old URL back), and the page
@@ -178,9 +181,10 @@ const ProfileGuard: React.FC<ProfileGuardProps> = ({ children }) => {
   const sendHome = !shouldSkipCheck && hasChecked && user?.id === lastCheckedUserId && !ban && !pendingDeletion && isProfileCreatePage && profileExists === true;
   useEffect(() => {
     if (!sendHome) return;
-    const homePath = `/${locale}/`;
-    logger.debug('[ProfileGuard] Profile exists on create page - redirecting to:', homePath);
-    router.push(homePath);
+    const returnParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('return') : null;
+    const destination = postProfileCreateDestination(returnParam, locale);
+    logger.debug('[ProfileGuard] Profile exists on create page - redirecting to:', destination);
+    router.push(destination);
   }, [sendHome, pathname, locale, router]);
 
   const content = (() => {

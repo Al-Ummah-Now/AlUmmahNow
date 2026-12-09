@@ -14,6 +14,7 @@ import { logger } from '@/lib/logger-client';
 import { formatVideoCount } from '@/lib/format/videoMeta';
 import { LibraryVideoTile, type LibraryTileVideo } from './LibraryVideoTile';
 import { SavedPostCard } from './SavedPostCard';
+import { LibrarySignInLink } from './LibrarySignInLink';
 
 const PREVIEW = 6;
 
@@ -157,9 +158,10 @@ export function LibraryHubView({ dir }: { dir: 'ltr' | 'rtl' }) {
   if (!user) {
     return (
       <main dir={dir} className="mx-auto max-w-3xl px-4 py-12 text-center" data-testid="library-signed-out">
-        <LibraryIcon className="mx-auto mb-3 h-10 w-10 text-gray-400" aria-hidden="true" />
-        <h1 className="mb-2 text-2xl font-bold text-gray-900 dark:text-white">{texts.title}</h1>
-        <p className="text-gray-700 dark:text-gray-300">{texts.signInPrompt}</p>
+        <LibraryIcon className="mx-auto mb-3 h-10 w-10 text-[var(--fanous-color-text-secondary)]" aria-hidden="true" />
+        <h1 className="mb-2 text-2xl font-bold text-[var(--fanous-color-text-primary)]">{texts.title}</h1>
+        <p className="text-[var(--fanous-color-text-secondary)]">{texts.signInPrompt}</p>
+        <LibrarySignInLink fallbackPath={`/${lang}/library`} />
       </main>
     );
   }

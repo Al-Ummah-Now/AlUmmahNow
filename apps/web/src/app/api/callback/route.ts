@@ -1,7 +1,6 @@
 import { setTokens } from "@/lib/auth"
 import { type NextRequest, NextResponse } from "next/server"
 import { getClient } from "@/lib/actions";
-import { getProfileCreationPath } from "@/lib/profile-helpers";
 import { User } from "@/interfaces";
 import { logger } from '@/lib/logger-server';
 import { isLocaleSupported } from '@/lib/i18n/utils';
@@ -9,6 +8,7 @@ import { DEFAULT_LOCALE } from '@/lib/i18n/locales';
 import { cookies as getCookies } from "next/headers";
 import {
   callbackErrorDestination,
+  profileCreateDestination,
   sameOriginUrl,
   successDestination,
 } from '@/lib/auth/silent-sign-in';
@@ -192,9 +192,9 @@ export async function GET(req: NextRequest) {
       try {
         const profileExists = await checkProfileExists(result.user);
         if (!profileExists) {
-          const profilePath = getProfileCreationPath(locale as 'en' | 'ar');
+          const profilePath = profileCreateDestination(locale, returnPath);
           logger.debug("Redirecting new user to profile creation", profilePath);
-          return NextResponse.redirect(`${url.origin}${profilePath}`);
+          return NextResponse.redirect(sameOriginUrl(profilePath, url.origin));
         }
       } catch (error) {
         logger.error('Error checking profile status:', error);

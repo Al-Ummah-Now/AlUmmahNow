@@ -21,6 +21,7 @@ import { LibraryService, type LibraryVideo, type SavedPost } from '@/services/ap
 import { fillTemplate } from '@/lib/i18n/translations/library-notifications';
 import { logger } from '@/lib/logger-client';
 import { SavedPostCard } from './SavedPostCard';
+import { LibrarySignInLink } from './LibrarySignInLink';
 
 const PAGE_SIZE = 24;
 
@@ -140,8 +141,11 @@ export function LibraryListPage({ kind, dir }: Props) {
 
   if (!user) {
     return (
-      <main dir={dir} className="mx-auto max-w-3xl px-4 py-12 text-center">
+      <main dir={dir} className="mx-auto max-w-3xl px-4 py-12 text-center" data-testid="library-signed-out">
+        <meta.Icon className="mx-auto mb-3 h-10 w-10 text-[var(--fanous-color-text-secondary)]" aria-hidden="true" />
+        <h1 className="mb-2 text-2xl font-bold text-[var(--fanous-color-text-primary)]">{meta.title}</h1>
         <p className="text-[var(--fanous-color-text-secondary)]">{texts.signInPrompt}</p>
+        <LibrarySignInLink fallbackPath={`/${lang}/library/${kind}`} />
       </main>
     );
   }

@@ -169,3 +169,36 @@ export function callbackErrorDestination(input: {
 export function successDestination(returnPath: string | null, locale: string): string {
   return safeReturnPath(returnPath) ?? `/${locale}`;
 }
+
+/** True when `pathname` is the profile-creation page (`/<locale>/profile/create`). */
+export function isProfileCreatePath(pathname: string): boolean {
+  return /^\/[a-z]{2}\/profile\/create(\/|$)/.test(pathname);
+}
+
+/**
+ * Profile-creation destination for a new user: carries a validated same-origin
+ * return path (`/<locale>/profile/create?return=...`) so a deep link survives
+ * first-time profile setup (#721). Drops home, hostile, or profile-create paths
+ * so the URL stays clean and cannot loop.
+ */
+export function profileCreateDestination(locale: string, returnPath?: string | null): string {
+  const base = `/${locale}/profile/create`;
+  const safe = safeReturnPath(returnPath);
+  if (!safe) return base;
+  const path = safe.split('?')[0];
+  if (isProfileCreatePath(path) || safe === '/' || safe === `/${locale}` || safe === `/${locale}/`) {
+    return base;
+  }
+  return `${base}?return=${encodeURIComponent(safe)}`;
+}
+
+/**
+ * Destination after profile creation (or when a user who already has a profile
+ * visits `/<locale>/profile/create`): the validated same-origin `return` path,
+ * or the locale's home page.
+ */
+export function postProfileCreateDestination(returnPath: string | null | undefined, locale: string): string {
+  const safe = safeReturnPath(returnPath);
+  if (!safe || isProfileCreatePath(safe.split('?')[0])) return `/${locale}/`;
+  return safe;
+}

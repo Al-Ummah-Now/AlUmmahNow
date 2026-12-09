@@ -22,6 +22,8 @@ jest.mock('@/lib/auth', () => ({ setTokens: jest.fn() }));
 jest.mock('@/lib/profile-helpers', () => ({ getProfileCreationPath: (l: string) => `/${l}/profile/create` }));
 const addAccount = jest.fn();
 jest.mock('@/lib/auth/session-manager', () => ({ SessionManager: { addAccount: (...a: unknown[]) => addAccount(...a) } }));
+const checkProfileExists = jest.fn();
+jest.mock('@/lib/api/profiles-client', () => ({ checkProfileExists: (...a: unknown[]) => checkProfileExists(...a) }));
 jest.mock('@/lib/logger-server', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 
 import { GET } from '../route';
@@ -47,6 +49,7 @@ describe('GET /api/callback', () => {
     exchange.mockReset();
     deleteCookie.mockReset();
     addAccount.mockReset();
+    checkProfileExists.mockReset();
   });
 
   it('sends an auth server error to the localized error page without exchanging', async () => {
@@ -157,6 +160,58 @@ describe('GET /api/callback', () => {
       exchange.mockResolvedValue({ err: new Error('invalid_grant') });
       await GET(request(`https://videos.example/api/callback?code=abc&state=${NONCE}`, BOUND));
       expect(exchange).toHaveBeenCalledWith('abc', 'https://videos.example/api/callback', undefined);
+    });
+  });
+
+  describe('new-user profile creation preserves deep links (#721)', () => {
+    const tokenFor = (id: string, email: string) => {
+      const payload = Buffer.from(JSON.stringify({ type: 'user', properties: { id, email } })).toString('base64');
+      return `hdr.${payload}.sig`;
+    };
+
+    it('carries a validated same-origin returnPath to /<locale>/profile/create?return=...', async () => {
+      exchange.mockResolvedValue({ err: false, tokens: { access: tokenFor('u1', 'u1@example.com'), refresh: 'r1', expiresIn: 900 } });
+      checkProfileExists.mockResolvedValue(false);
+
+      const res = await GET(
+        request(`https://videos.example/api/callback?code=abc&state=${NONCE}`, attempt({ locale: 'en', returnPath: '/en/video/v1?t=30' })),
+      );
+      expect(res).toEqual({ kind: 'redirect', url: 'https://videos.example/en/profile/create?return=%2Fen%2Fvideo%2Fv1%3Ft%3D30' });
+    });
+
+    it('carries an Arabic deep link to /ar/profile/create?return=...', async () => {
+      exchange.mockResolvedValue({ err: false, tokens: { access: tokenFor('u2', 'u2@example.com'), refresh: 'r2', expiresIn: 900 } });
+      checkProfileExists.mockResolvedValue(false);
+
+      const res = await GET(
+        request(`https://videos.example/api/callback?code=abc&state=${NONCE}`, attempt({ locale: 'ar', returnPath: '/ar/library/watch-later' })),
+      );
+      expect(res).toEqual({ kind: 'redirect', url: 'https://videos.example/ar/profile/create?return=%2Far%2Flibrary%2Fwatch-later' });
+    });
+
+    it('drops hostile or home returnPath when redirecting to profile creation', async () => {
+      exchange.mockResolvedValue({ err: false, tokens: { access: tokenFor('u3', 'u3@example.com'), refresh: 'r3', expiresIn: 900 } });
+      checkProfileExists.mockResolvedValue(false);
+
+      const hostile = await GET(
+        request(`https://videos.example/api/callback?code=abc&state=${NONCE}`, attempt({ locale: 'en', returnPath: '//evil.example/pwn' })),
+      );
+      expect(hostile).toEqual({ kind: 'redirect', url: 'https://videos.example/en/profile/create' });
+
+      const home = await GET(
+        request(`https://videos.example/api/callback?code=abc&state=${NONCE}`, attempt({ locale: 'en', returnPath: '/en' })),
+      );
+      expect(home).toEqual({ kind: 'redirect', url: 'https://videos.example/en/profile/create' });
+    });
+
+    it('sends a user who already has a profile (e.g. invited creator) directly to the deep link', async () => {
+      exchange.mockResolvedValue({ err: false, tokens: { access: tokenFor('u4', 'u4@example.com'), refresh: 'r4', expiresIn: 900 } });
+      checkProfileExists.mockResolvedValue(true);
+
+      const res = await GET(
+        request(`https://videos.example/api/callback?code=abc&state=${NONCE}`, attempt({ locale: 'en', returnPath: '/en/studio' })),
+      );
+      expect(res).toEqual({ kind: 'redirect', url: 'https://videos.example/en/studio' });
     });
   });
 });

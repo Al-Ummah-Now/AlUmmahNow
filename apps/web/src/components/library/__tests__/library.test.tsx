@@ -22,6 +22,18 @@ jest.mock('@/components/AuthProvider/authContext', () => ({
   useAuth: () => ({ user: mockUser }),
 }));
 
+jest.mock('@/hooks/useMultiAccount', () => ({
+  useMultiAccount: () => ({ user: mockUser ? { id: mockUser.id, channel: null } : null }),
+}));
+
+jest.mock('@/services/api/watch-history', () => ({
+  WatchHistoryService: { list: jest.fn() },
+}));
+
+jest.mock('@/lib/api/playlists', () => ({
+  listPlaylists: jest.fn(),
+}));
+
 jest.mock('@/components/VideoThumbnail', () => ({
   __esModule: true,
   default: ({ alt }: { alt: string }) => <span data-testid="thumb">{alt}</span>,
@@ -46,6 +58,7 @@ jest.mock('@/components/SaveToPlaylist', () => ({
 }));
 
 import { LibraryService } from '@/services/api/library';
+import { LibraryHubView } from '../LibraryHub';
 import { LibraryListPage } from '../LibraryListPage';
 import { WatchLaterButton } from '../WatchLaterButton';
 import { VideoCardMenu } from '../VideoCardMenu';
@@ -120,11 +133,34 @@ describe('Watch later page', () => {
     expect(screen.getByTestId('library-list-empty')).toHaveClass('street-plate');
   });
 
-  it('asks anonymous visitors to sign in', () => {
+  it('asks anonymous visitors to sign in with a button returning to the same page (en + ar, #721)', () => {
     mockUser = null;
-    render(<LibraryListPage kind="watch-later" dir="ltr" />);
+    const { rerender } = render(<LibraryListPage kind="watch-later" dir="ltr" />);
     expect(screen.getByText('Sign in to see your history, playlists and saved videos')).toBeInTheDocument();
+    const enLink = screen.getByTestId('library-sign-in');
+    expect(enLink).toHaveTextContent('Sign in');
+    expect(enLink).toHaveAttribute('href', '/api/auth/login?locale=en&return=%2Fen%2Flibrary%2Fwatch-later');
     expect(service.watchLater).not.toHaveBeenCalled();
+
+    mockLang = 'ar';
+    rerender(<LibraryListPage kind="liked" dir="rtl" />);
+    const arLink = screen.getByTestId('library-sign-in');
+    expect(arLink).toHaveTextContent('تسجيل الدخول');
+    expect(arLink).toHaveAttribute('href', '/api/auth/login?locale=ar&return=%2Far%2Flibrary%2Fliked');
+  });
+
+  it('shows a sign-in button on the signed-out Library hub (en + ar, #721)', () => {
+    mockUser = null;
+    mockLang = 'en';
+    const { rerender } = render(<LibraryHubView dir="ltr" />);
+    expect(screen.getByTestId('library-signed-out')).toBeInTheDocument();
+    expect(screen.getByTestId('library-sign-in')).toHaveTextContent('Sign in');
+    expect(screen.getByTestId('library-sign-in')).toHaveAttribute('href', '/api/auth/login?locale=en&return=%2Fen%2Flibrary');
+
+    mockLang = 'ar';
+    rerender(<LibraryHubView dir="rtl" />);
+    expect(screen.getByTestId('library-sign-in')).toHaveTextContent('تسجيل الدخول');
+    expect(screen.getByTestId('library-sign-in')).toHaveAttribute('href', '/api/auth/login?locale=ar&return=%2Far%2Flibrary');
   });
 });
 

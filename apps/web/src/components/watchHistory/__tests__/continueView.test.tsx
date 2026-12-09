@@ -15,8 +15,9 @@ jest.mock('@/hooks/useLanguage', () => ({
   },
 }));
 
+let mockUser: { id: string } | null = { id: 'u1' };
 jest.mock('@/components/AuthProvider/authContext', () => ({
-  useAuth: () => ({ user: { id: 'u1' } }),
+  useAuth: () => ({ user: mockUser }),
 }));
 
 jest.mock('@/components/VideoThumbnail/FitImage', () => ({
@@ -43,6 +44,7 @@ describe('History page: Continue watching view (?view=continue)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockLang = 'en';
+    mockUser = { id: 'u1' };
     service.getPaused.mockResolvedValue(false);
     service.list.mockResolvedValue({ entries: [entry('a'), entry('b')], total: 2, hasMore: false });
   });
@@ -85,6 +87,7 @@ describe('History page: Continue watching view (?view=continue)', () => {
 describe('History rows: meta separator', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUser = { id: 'u1' };
     service.getPaused.mockResolvedValue(false);
     service.list.mockResolvedValue({ entries: [entry('a')], total: 1, hasMore: false });
   });
@@ -163,6 +166,7 @@ describe('The whole history: grouped by day, searchable', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockLang = 'en';
+    mockUser = { id: 'u1' };
     service.getPaused.mockResolvedValue(false);
   });
 
@@ -190,5 +194,28 @@ describe('The whole history: grouped by day, searchable', () => {
     await waitFor(() => expect(service.list).toHaveBeenLastCalledWith({ limit: 20, completed: undefined, q: 'madinah' }));
     expect(await screen.findByText('No videos in your history match “madinah”.')).toBeInTheDocument();
     expect(screen.getByRole('complementary', { name: 'Manage history' })).toContainElement(search);
+  });
+});
+
+describe('History signed-out state (#721)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUser = null;
+    mockLang = 'en';
+  });
+
+  it('shows a sign-in button returning to /history (en + ar) and preserves ?view=continue', () => {
+    const { rerender } = render(<WatchHistoryPage />);
+    const enLink = screen.getByTestId('library-sign-in');
+    expect(enLink).toHaveTextContent('Sign in');
+    expect(enLink).toHaveAttribute('href', '/api/auth/login?locale=en&return=%2Fen%2Fhistory');
+
+    rerender(<WatchHistoryPage view="continue" />);
+    expect(screen.getByTestId('library-sign-in')).toHaveAttribute('href', '/api/auth/login?locale=en&return=%2Fen%2Fhistory%3Fview%3Dcontinue');
+
+    mockLang = 'ar';
+    rerender(<WatchHistoryPage />);
+    expect(screen.getByTestId('library-sign-in')).toHaveTextContent('تسجيل الدخول');
+    expect(screen.getByTestId('library-sign-in')).toHaveAttribute('href', '/api/auth/login?locale=ar&return=%2Far%2Fhistory');
   });
 });

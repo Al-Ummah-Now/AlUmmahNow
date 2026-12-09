@@ -359,9 +359,22 @@ test.describe('Library (signed in, empty library)', () => {
 test.describe('Library (anonymous)', () => {
   test.use({ storageState: ANONYMOUS_STATE });
 
-  test('asks visitors to sign in; card menus offer them Copy link only', async ({ page }) => {
-    await page.goto('/en/library');
-    await expect(page.getByTestId('library-signed-out')).toBeVisible();
+  test('asks visitors to sign in with a working sign-in CTA (en + ar); card menus offer Copy link only', async ({ page }) => {
+    for (const [path, locale, label] of [
+      ['/en/library', 'en', 'Sign in'],
+      ['/ar/library', 'ar', 'تسجيل الدخول'],
+      ['/en/history', 'en', 'Sign in'],
+      ['/ar/history', 'ar', 'تسجيل الدخول'],
+      ['/en/library/watch-later', 'en', 'Sign in'],
+      ['/ar/library/liked', 'ar', 'تسجيل الدخول'],
+    ] as const) {
+      await page.goto(path);
+      await expect(page.getByTestId('library-signed-out')).toBeVisible();
+      const signIn = page.getByTestId('library-sign-in');
+      await expect(signIn).toBeVisible();
+      await expect(signIn).toHaveText(label);
+      await expect(signIn).toHaveAttribute('href', `/api/auth/login?locale=${locale}&return=${encodeURIComponent(path)}`);
+    }
     await page.goto('/en');
     const card = await own.showCard(page);
     // Short links (wiki AUN-SHORT-LINKS): everyone can copy a video's link; Watch later needs an account
