@@ -91,7 +91,7 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
     return detail ? (
       <>
         {text}
-        {' · '}
+        {t('common.sep')}
         <bdi dir="ltr" className="font-mono">{detail}</bdi>
       </>
     ) : (
@@ -250,7 +250,7 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
         </button>
         <span className="text-sm text-fg-muted" data-testid="app-releases-checked">
           {view?.health?.runAt ? fillNodes(t('appConfig.releases.checked'), { date: <LocalTime value={view.health.runAt} withTime /> }) : null}
-          {view?.health?.runAt && changedAt ? ' · ' : null}
+          {view?.health?.runAt && changedAt ? t('common.sep') : null}
           {changedAt ? fillNodes(t('appConfig.releases.updated'), { date: <LocalTime value={changedAt} withTime /> }) : view?.health?.runAt ? null : t('appConfig.releases.never')}
         </span>
         <span role="status" aria-live="polite" className="text-sm">

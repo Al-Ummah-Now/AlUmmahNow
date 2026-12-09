@@ -4,6 +4,8 @@
  * editor's en/ar strings and the settings:manage gate.
  */
 import { describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { sameAppConfigDocument, type AppConfigRule } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
@@ -259,5 +261,14 @@ describe('app config strings and access', () => {
     assert.ok(canManagePlatformSettings('super_admin'));
     assert.ok(!canManagePlatformSettings('moderator'));
     assert.ok(!canManagePlatformSettings(undefined));
+  });
+});
+
+describe('releases tab', () => {
+  it('separates the dates and a stale reason from its tag with common.sep (the Arabic comma in Arabic), not a hard-coded dot', () => {
+    const src = readFileSync(join(__dirname, '../src/components/app-config/ReleasesPanel.tsx'), 'utf8');
+    assert.doesNotMatch(src, /' · '/);
+    assert.equal((src.match(/t\('common\.sep'\)/g) ?? []).length >= 2, true);
+    assert.equal(ar.common.sep, '، ');
   });
 });

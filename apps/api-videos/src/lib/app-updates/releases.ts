@@ -183,6 +183,11 @@ export interface ReleasesDocument {
 	appStoreAskedAt?: string;
 	/** Tags already looked at, newest first, per source (`github:<repo>`, `admin:<repo>`) */
 	seen: Record<string, string[]>;
+	/**
+	 * The tags in `seen` whose verified manifest names the beta channel, per source: a tag's channel once it has left
+	 * the entries' history or was yanked (a numeric beta tag such as `v2026.12.06.1` reads as stable otherwise)
+	 */
+	seenBeta?: Record<string, string[]>;
 	/** Repos a root key was ever configured for: they never go back to the unsigned notice */
 	rooted: AppReleaseRepo[];
 	rev?: number;
@@ -572,7 +577,8 @@ export async function loadManifest(source: Source, tag: string, keys: RepoKeys |
 export async function loadKeyList(source: Source, roots: readonly string[], current: RepoKeys | undefined, now: Date): Promise<{ accepted?: RepoKeys; problem?: string }> {
 	if (!roots.length) return {};
 	const list = await source.keyFile('update-keys.json', KEY_LIST_MAX_BYTES);
-	if (list === null) return {};
+	// Gone after one was accepted: the repo's trust can't be confirmed any more (fail closed)
+	if (list === null) return current ? { problem: 'missing' } : {};
 	if (list === 'too_large') return { problem: 'too_large' };
 	const sig = await source.keyFile('update-keys.json.sig', SIG_MAX_BYTES);
 	if (sig === null || sig === 'too_large') return { problem: 'bad_signature_file' };
@@ -682,6 +688,7 @@ export async function readReleases(kv: KVNamespace | undefined): Promise<Release
 		appStore: raw.appStore ?? {},
 		...(raw.appStoreAskedAt ? { appStoreAskedAt: raw.appStoreAskedAt } : {}),
 		seen: raw.seen ?? {},
+		...(raw.seenBeta && typeof raw.seenBeta === 'object' && !Array.isArray(raw.seenBeta) ? { seenBeta: raw.seenBeta } : {}),
 		keys: raw.keys ?? {},
 		rooted: raw.rooted ?? [],
 		rev: raw.rev,
@@ -716,8 +723,9 @@ function foldChannel(before: ChannelHealth, at: string, reason?: string, detail?
 /** A repo's record after a run. Exported for tests. */
 export function foldHealth(before: SourceHealth, o: Outcome, at: string): SourceHealth {
 	if (o.reason) {
-		// The whole repo: every channel waits with it (the beta record is the same failure, so not kept apart)
-		return { ...foldChannel(before, at, o.reason, o.detail), ...(before.via ? { via: before.via } : {}) };
+		// The whole repo: every channel waits with it. Beta's own record keeps its last full read (a rate limit between
+		// two `releases/latest` runs must not hand it stable's)
+		return { ...foldChannel(before, at, o.reason, o.detail), ...(before.via ? { via: before.via } : {}), ...(before.beta ? { beta: foldChannel(before.beta, at, o.reason, o.detail) } : {}) };
 	}
 	// Read through `releases/latest` only: the stable channel is read; the feed's failure stays on the record
 	const top: SourceHealth = o.feedReason
@@ -787,7 +795,8 @@ export function indexStaleness(health: ReleasesHealth | null, now: Date, only?: 
 		if (!s) continue;
 		if (channelStale(s, now)) {
 			// No failure since the last full read: the index simply hasn't run
-			const idle = !s.failedAt || (s.okAt !== undefined && s.failedAt < s.okAt);
+			// (a run that read `releases/latest` only did run: its feed reason is no reason for this)
+			const idle = !s.failedAt || (s.okAt !== undefined && (s.failedAt < s.okAt || (s.via === 'latest' && s.failedAt === s.okAt)));
 			repos.push({ repo, channel: null, since: s.okAt ?? null, reason: idle ? 'not_run' : (s.reason ?? null), detail: idle ? null : (s.detail ?? null) });
 		} else if (channel !== 'stable' && s.beta && channelStale(s.beta, now)) {
 			repos.push({ repo, channel: 'beta', since: s.beta.okAt ?? null, reason: s.beta.reason ?? 'not_run', detail: s.beta.detail ?? null });
@@ -806,7 +815,7 @@ type Behind = { reason: 'quarantined' | 'waiting'; detail: string };
  * (`0.1.0-preview.3`), stable otherwise. `feedTags`: the feed this run read (a quarantined tag no longer in it, a
  * deleted mistag, doesn't count); none when the run read only `releases/latest`.
  */
-function sourceView(doc: Pick<ReleasesDocument, 'seen' | 'quarantined' | 'entries'>, sourceId: string, feedTags?: readonly string[]) {
+function sourceView(doc: Pick<ReleasesDocument, 'seen' | 'seenBeta' | 'quarantined' | 'entries'>, sourceId: string, feedTags?: readonly string[]) {
 	const isPublic = sourceId.startsWith('github:');
 	const repo = sourceId.slice(sourceId.indexOf(':') + 1);
 	const usable = (tag: string): string | null => {
@@ -818,8 +827,10 @@ function sourceView(doc: Pick<ReleasesDocument, 'seen' | 'quarantined' | 'entrie
 		if (e.repo !== repo || e.private === isPublic) continue;
 		for (const h of [{ tag: e.tag }, ...e.history]) known.set(h.tag, e.channel === 'beta' ? 'beta' : 'stable');
 	}
+	for (const tag of doc.seenBeta?.[sourceId] ?? []) if (!known.has(tag)) known.set(tag, 'beta');
 	const quarantinedAll = doc.quarantined.filter((q) => q.source === sourceId);
-	const track = (tag: string, hint?: AppUpdateChannel): Track => known.get(tag) ?? hint ?? ((usable(tag) ?? '').includes('-') ? 'beta' : 'stable');
+	// A guess only when nothing verified is known: a prerelease part (not build metadata) means beta
+	const track = (tag: string, hint?: AppUpdateChannel): Track => known.get(tag) ?? hint ?? ((usable(tag) ?? '').split('+')[0].includes('-') ? 'beta' : 'stable');
 	const clean: Record<Track, string | null> = { stable: null, beta: null };
 	for (const tag of doc.seen[sourceId] ?? []) {
 		const v = usable(tag);
@@ -834,12 +845,15 @@ function sourceView(doc: Pick<ReleasesDocument, 'seen' | 'quarantined' | 'entrie
 		const bases = (t === 'beta' ? [clean.beta, clean.stable] : [clean.stable]).filter((x): x is string => x !== null);
 		return bases.every((b) => compareAppVersions(v, b) > 0);
 	};
-	const quarantined = quarantinedAll.filter((q) => usable(q.tag) && (!feedTags || feedTags.includes(q.tag)));
+	// Highest version first: the newest quarantined release names the reason, not the last one quarantined
+	const quarantined = quarantinedAll
+		.filter((q) => usable(q.tag) && (!feedTags || feedTags.includes(q.tag)))
+		.sort((a, b) => compareAppVersions(usable(b.tag) as string, usable(a.tag) as string));
 	return { usable, track, newer, quarantined };
 }
 
 /** Whether a tag waiting for its release files is newer than anything its channel read cleanly (looked at hourly) */
-export function waitingIsNew(doc: Pick<ReleasesDocument, 'seen' | 'quarantined' | 'entries'>, sourceId: string, tag: string): boolean {
+export function waitingIsNew(doc: Pick<ReleasesDocument, 'seen' | 'seenBeta' | 'quarantined' | 'entries'>, sourceId: string, tag: string): boolean {
 	const v = sourceView(doc, sourceId);
 	return v.newer(tag, v.track(tag));
 }
@@ -851,11 +865,10 @@ export function waitingIsNew(doc: Pick<ReleasesDocument, 'seen' | 'quarantined' 
  * replaced is no longer missing; nor do `admin-` tags in a public feed. Either keeps that channel's last full read
  * where it was, so it is stale STALE_AFTER_MS after the last run that had nothing missing.
  */
-export function behindReason(doc: Pick<ReleasesDocument, 'seen' | 'quarantined' | 'unpublished' | 'entries'>, sourceId: string, feedTags?: readonly string[]): Partial<Record<Track, Behind>> {
+export function behindReason(doc: Pick<ReleasesDocument, 'seen' | 'seenBeta' | 'quarantined' | 'unpublished' | 'entries'>, sourceId: string, feedTags?: readonly string[]): Partial<Record<Track, Behind>> {
 	const v = sourceView(doc, sourceId, feedTags);
 	const out: Partial<Record<Track, Behind>> = {};
 	for (const t of ['stable', 'beta'] as const) {
-		// Newest first: the newest quarantined tag names the reason
 		const q = v.quarantined.find((x) => v.track(x.tag, x.channel) === t && v.newer(x.tag, t));
 		if (q) {
 			out[t] = { reason: 'quarantined', detail: `${q.tag}: ${q.reason}` };
@@ -915,6 +928,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 		let changed = false;
 		if (doc.rev !== INDEX_REV) {
 			doc.seen = {};
+			delete doc.seenBeta;
 			doc.rev = INDEX_REV;
 			changed = true;
 		}
@@ -956,12 +970,13 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 		 * Tags quarantined for a key the repo's trust didn't have are read again: after a newer key list is accepted (a
 		 * rotation: signed by the new key before the list arrived) and on Refresh now. Still bad: kept, not reported again.
 		 */
-		const requeue = (source: Source) => {
-			const again = new Set(doc.quarantined.filter((q) => q.source === source.id && KEY_REASONS.has(q.reason)).map((q) => q.tag));
-			const seen = doc.seen[source.id] ?? [];
-			if (!again.size || !seen.some((t) => again.has(t))) return;
-			doc.seen[source.id] = seen.filter((t) => !again.has(t));
-			changed = true;
+		// Every source of the repo (`github:` and `admin:` share its key list: the second one sees `not_newer`)
+		const requeue = (repo: AppReleaseRepo) => {
+			for (const q of doc.quarantined) {
+				if (q.repo !== repo || !KEY_REASONS.has(q.reason) || !doc.seen[q.source]?.includes(q.tag)) continue;
+				doc.seen[q.source] = doc.seen[q.source].filter((t) => t !== q.tag);
+				changed = true;
+			}
 		};
 		for (const source of sources) {
 			const repo = source.repo;
@@ -971,6 +986,13 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				failed(source, 'rate_limited');
 				continue;
 			}
+			// A root key was configured for the repo, yet none is usable now (the variable emptied or mistyped): the key
+			// list can't be checked, so nothing of the repo is read under the keys accepted before (fail closed)
+			if (!keyless.has(repo) && !roots[repo]?.length) {
+				problem({ source: source.id, repo, tag: 'update-keys', reason: 'key_list_not_accepted', detail: 'no root key configured' });
+				failed(source, 'key_list_not_accepted');
+				continue;
+			}
 			// Key list first: a rotation or revocation applies to this run's manifests
 			try {
 				const k = await loadKeyList(source, roots[repo] ?? [], doc.keys[repo], now());
@@ -978,7 +1000,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					doc.keys[repo] = k.accepted;
 					result.keyLists.push({ repo, serial: k.accepted.serial });
 					changed = true;
-					requeue(source);
+					requeue(repo);
 				} else if (k.problem) {
 					problem({ source: source.id, repo, tag: 'update-keys', reason: `key_list_${k.problem}` });
 					// The repo's trust isn't known to be current (a rotation or revocation may be in the refused list):
@@ -996,7 +1018,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				failed(source, 'key_list_unreadable');
 				continue;
 			}
-			if (opts.recheckUnpublished && doc.keys[repo]) requeue(source);
+			if (opts.recheckUnpublished && doc.keys[repo]) requeue(repo);
 			// Fail closed: once a root key is configured for a repo, nothing of it is indexed (and no tag is marked
 			// seen) until a key list signed by that root key has been accepted. Unsigned indexing is only for repos
 			// with no root key at all.
@@ -1039,6 +1061,15 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				feedReason = feedError instanceof GithubRateLimitedError ? 'rate_limited' : `feed_${typeof feedStatus === 'number' ? `http_${feedStatus}` : 'unreadable'}`;
 			}
 			if (!source.private) githubRead = true;
+			// A quarantined tag gone from a feed read in full (a deleted mistag) is no longer kept: a later
+			// `releases/latest` run, which can't tell, must not count it again
+			if (via === 'feed') {
+				const kept = doc.quarantined.filter((q) => q.source !== source.id || tags.includes(q.tag));
+				if (kept.length !== doc.quarantined.length) {
+					doc.quarantined = kept;
+					changed = true;
+				}
+			}
 			// Kept on the document as it grows: what this run reads cleanly counts at once (waitingIsNew)
 			const seen = (doc.seen[source.id] ??= []);
 			const waiting = unpublished[source.id] ?? {};
@@ -1049,9 +1080,9 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					changed = true;
 				}
 			}
-			// Newest first (the feed's order): when a run can't read them all, the latest release and the versions its
-			// manifest yanks are in before older ones
-			for (const tag of tags.filter((t) => !seen.includes(t))) {
+			// Newest version first (the feed is ordered by update time): when a run can't read them all, the latest
+			// release and the versions its manifest yanks are in before older ones
+			for (const tag of newestFirst(tags.filter((t) => !seen.includes(t)))) {
 				const wait = waiting[tag];
 				if (wait && !opts.recheckUnpublished && Date.parse(wait.next) > now().getTime()) continue;
 				// Enough for one run: the rest stay unseen for the 10-minute catch-up
@@ -1096,7 +1127,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					const reason = outcome.reason;
 					// Already quarantined for the same reason (a rebuild reads it again): kept, not reported again
 					const known = doc.quarantined.some((q) => q.source === source.id && q.tag === tag && q.reason === reason);
-					doc.quarantined = [{ source: source.id, repo, tag, reason, at: now().toISOString(), ...(outcome.channel ? { channel: outcome.channel } : {}) }, ...doc.quarantined.filter((q) => q.source !== source.id || q.tag !== tag || q.reason !== reason)].slice(0, QUARANTINE_KEPT);
+					doc.quarantined = [{ source: source.id, repo, tag, reason, at: now().toISOString(), ...(outcome.channel ? { channel: outcome.channel } : {}) }, ...doc.quarantined.filter((q) => q.source !== source.id || q.tag !== tag)].slice(0, QUARANTINE_KEPT);
 					if (!known) problem({ source: source.id, repo, tag, reason: outcome.reason, detail: outcome.detail });
 					continue;
 				}
@@ -1108,10 +1139,16 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				}
 				const githubPrerelease = source.isPrerelease ? await source.isPrerelease(tag) : undefined;
 				applyManifest(doc, outcome.manifest, outcome.signed, source.private, githubPrerelease);
+				if (outcome.manifest.channel === 'beta') ((doc.seenBeta ??= {})[source.id] ??= []).push(tag);
 				result.added.push({ source: source.id, repo, tag, signed: outcome.signed });
 			}
 			// Newest first, whatever order they were read in
 			doc.seen[source.id] = newestFirst(seen).slice(0, SEEN_PER_SOURCE);
+			if (doc.seenBeta?.[source.id]) {
+				const beta = doc.seenBeta[source.id].filter((t, i, all) => doc.seen[source.id].includes(t) && all.indexOf(t) === i);
+				if (beta.length) doc.seenBeta[source.id] = beta;
+				else delete doc.seenBeta[source.id];
+			}
 			if (Object.keys(waiting).length) unpublished[source.id] = waiting;
 			else delete unpublished[source.id];
 			if (!source.private && !outcomes.has(repo)) {
