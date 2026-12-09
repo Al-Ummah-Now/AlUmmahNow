@@ -237,6 +237,8 @@ export class Transcoder extends Container<Env> {
 			log.warn('[Transcoder] Newer job supersedes a running one', { videoId: msg.videoId, old: current.jobId, new: msg.jobId });
 			await this.destroy().catch(() => undefined);
 			await deletePrefix(bucketFor(this.env, current.prefix), `${current.prefix}/`).catch(() => undefined);
+			// The old job's staged renditions, unless the new job is handed the same ones
+			if (current.prebuilt && current.prebuilt.stagingId !== msg.prebuilt?.stagingId) await this.dropStaging(current);
 		}
 		const job = newJob(msg, Date.now());
 		await this.save(job);
@@ -939,6 +941,7 @@ export class Transcoder extends Container<Env> {
 			await this.destroy().catch(() => undefined);
 			await deletePrefix(bucketFor(this.env, current.prefix), `${current.prefix}/`).catch((e) => log.warn('[Transcoder] Cancel cleanup failed', { videoId: current.videoId, error: errorText(e) }));
 			if (current.reviewPrefix) await deletePrefix(this.env.MEDIA_PRIVATE, current.reviewPrefix).catch(() => undefined);
+			await this.dropStaging(current);
 			await this.freeSlot(current);
 		} else {
 			// Never started here (or an older job is stored): a stand-in makes later deliveries duplicates

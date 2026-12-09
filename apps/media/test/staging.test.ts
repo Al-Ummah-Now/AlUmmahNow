@@ -4,7 +4,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { joinedBodies, stagedParts, stagedResponse } from '../src/staging';
+import { exactly, joinedBodies, stagedParts, stagedResponse } from '../src/staging';
 
 class Bucket {
 	store = new Map<string, Uint8Array>();
@@ -61,6 +61,25 @@ describe('staged files', () => {
 		b.store.set(`${PREFIX}_parts/720p/stream.mp4/00003`, bytes(3, 3));
 		assert.equal(await stagedParts(b as never, PREFIX, '720p/stream.mp4'), null);
 		assert.equal((await stagedResponse(b as never, PREFIX, `${PREFIX}720p/stream.mp4`)).status, 404);
+	});
+
+	it('a part replaced after the listing (another length) fails the body, never a file of another size', async () => {
+		const b = new Bucket();
+		b.store.set(`${PREFIX}_parts/720p/stream.mp4/00001`, bytes(8, 1));
+		b.store.set(`${PREFIX}_parts/720p/stream.mp4/00002`, bytes(3, 2));
+		const listed = b.list.bind(b);
+		// The listing says 8 + 3; by the time the parts are read the second one is longer
+		b.list = async (o) => {
+			const page = await listed(o);
+			b.store.set(`${PREFIX}_parts/720p/stream.mp4/00002`, bytes(5, 2));
+			return page;
+		};
+		const res = await stagedResponse(b as never, PREFIX, `${PREFIX}720p/stream.mp4`);
+		assert.equal(res.headers.get('content-length'), '11');
+		await assert.rejects(res.arrayBuffer(), /longer/);
+		const chunk = (n: number) => new ReadableStream<Uint8Array>({ start: (c) => (c.enqueue(bytes(n, 0)), c.close()) });
+		await assert.rejects(new Response(exactly(chunk(3), 4)).arrayBuffer(), /shorter/);
+		assert.equal((await new Response(exactly(chunk(4), 4)).arrayBuffer()).byteLength, 4);
 	});
 
 	it('reads one part at a time, as the stream is read', async () => {

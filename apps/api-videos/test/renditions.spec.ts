@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { PREBUILT_LIMITS, prebuiltPartKey, prebuiltParts, prebuiltStagingPrefix, type TranscodeJobMessage, type TranscodeResult } from '@al-ummah/shared-types';
 import { RenditionFilePut, RenditionsCancel, RenditionsComplete, RenditionsCreate } from '../src/endpoints/video/renditions';
 import { checkPlan, manifestKey, stagedSizes, sweepStaging } from '../src/lib/media/prebuilt';
-import { readAtMost } from '../src/lib/media/prebuiltUploads';
+import { readAtMost, storeExactly } from '../src/lib/media/prebuiltUploads';
 import { applyJobEvent, clearDeliverySettingsCache, enqueueTranscode, withPrebuiltOutcome } from '../src/lib/media/r2-delivery';
 import { Hono } from 'hono';
 import { DEFAULT_MEDIA_SETTINGS } from '@al-ummah/shared-types';
@@ -315,6 +315,67 @@ describe('rendition file bodies', () => {
 		assert.equal(await readAtMost(stream(4, 4, 4), 5), null);
 		assert.equal((await readAtMost(null, 5))?.byteLength, 0);
 	});
+	describe('streamed into R2 (FixedLengthStream, as in a Worker)', () => {
+		/** workerd's FixedLengthStream: a write past the length or a close short of it fails the stream. */
+		class FakeFixedLength extends TransformStream<Uint8Array, Uint8Array> {
+			constructor(length: number) {
+				let seen = 0;
+				super({
+					transform(chunk, controller) {
+						seen += chunk.byteLength;
+						if (seen > length) throw new TypeError('too long');
+						controller.enqueue(chunk);
+					},
+					flush() {
+						if (seen !== length) throw new TypeError('too short');
+					},
+				});
+			}
+		}
+		/** Reads the stream it is given, like R2's put, and keeps the bytes. */
+		class StreamBucket {
+			store = new Map<string, number>();
+			fail: Error | null = null;
+			async put(key: string, value: ReadableStream<Uint8Array>) {
+				if (this.fail) throw this.fail;
+				let n = 0;
+				for await (const chunk of value as unknown as AsyncIterable<Uint8Array>) n += chunk.byteLength;
+				this.store.set(key, n);
+				return { key };
+			}
+			async delete(key: string) {
+				this.store.delete(key);
+			}
+		}
+		const g = globalThis as { FixedLengthStream?: unknown };
+		const withFixed = async (run: () => Promise<void>) => {
+			g.FixedLengthStream = FakeFixedLength;
+			try {
+				await run();
+			} finally {
+				delete g.FixedLengthStream;
+			}
+		};
+		it('stores a body of exactly the declared size without buffering it', () =>
+			withFixed(async () => {
+				const b = new StreamBucket();
+				assert.equal(await storeExactly(b as never, 'k', stream(2, 3), 5), true);
+				assert.equal(b.store.get('k'), 5);
+			}));
+		it('a longer or shorter body is size_mismatch and nothing is stored', () =>
+			withFixed(async () => {
+				const b = new StreamBucket();
+				assert.equal(await storeExactly(b as never, 'k', stream(4, 4), 5), false);
+				assert.equal(await storeExactly(b as never, 'k', stream(2), 5), false);
+				assert.equal(b.store.has('k'), false);
+			}));
+		it('an R2 failure is thrown, not blamed on the body', () =>
+			withFixed(async () => {
+				const b = new StreamBucket();
+				b.fail = new Error('R2 10001');
+				await assert.rejects(storeExactly(b as never, 'k', stream(5), 5), /R2 10001/);
+			}));
+	});
 	it('a body longer than declared is refused without a length header', async () => {
 		const e = env();
 		const id = (await stage(e)).body.data.stagingId;
@@ -377,13 +438,17 @@ describe('staging sweep', () => {
 			for (const k of e.MEDIA_PRIVATE.store.keys()) if (k.includes(id)) e.MEDIA_PRIVATE.store.get(k)!.uploaded = old;
 		};
 		await add('aaaaaaaaaaaaaaaa'); // orphan: the video points elsewhere
+		// with a single-file rendition uploaded in parts: the parts go with it
+		await e.MEDIA_PRIVATE.put(prebuiltPartKey(ID, 'aaaaaaaaaaaaaaaa', '360p/stream.mp4', 1), 'abcd');
+		for (const k of e.MEDIA_PRIVATE.store.keys()) if (k.includes('aaaa')) e.MEDIA_PRIVATE.store.get(k)!.uploaded = old;
 		await add('bbbbbbbbbbbbbbbb'); // queued to a job 2 days ago: kept
 		const v = e.videos.read(ID);
 		v.prebuilt = { stagingId: 'bbbbbbbbbbbbbbbb', status: 'queued', rungs: ['360p'], files: 1, bytes: 3, createdAt: old.toISOString() };
 		await e.videos.put(ID, JSON.stringify(v));
 		const r = await sweepStaging(e as never);
-		assert.equal(r.deleted, 2);
+		assert.equal(r.deleted, 3);
 		assert.equal([...e.MEDIA_PRIVATE.store.keys()].some((k) => k.includes('aaaa')), false);
+		assert.equal([...e.MEDIA_PRIVATE.store.keys()].some((k) => k.includes('/_parts/')), false);
 		assert.equal([...e.MEDIA_PRIVATE.store.keys()].some((k) => k.includes('bbbb')), true);
 		// Past a week the queued one goes too, and the video forgets it
 		const r2 = await sweepStaging(e as never, Date.now() + 8 * 24 * 3600 * 1000);

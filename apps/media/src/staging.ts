@@ -19,7 +19,7 @@ export async function stagedParts(bucket: StagingBucket, prefix: string, rel: st
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);
 	if (!found.length) return null;
-	found.sort((a, b) => (a.key < b.key ? -1 : 1));
+	found.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 	for (let i = 0; i < found.length; i++) if (found[i]!.key !== `${base}${String(i + 1).padStart(5, '0')}`) return null;
 	return { keys: found.map((o) => o.key), size: found.reduce((n, o) => n + o.size, 0) };
 }
@@ -64,5 +64,30 @@ export async function stagedResponse(bucket: StagingBucket, prefix: string, key:
 	if (obj) return new Response(obj.body, { headers: { 'content-length': String(obj.size) } });
 	const parts = await stagedParts(bucket, prefix, key.slice(prefix.length));
 	if (!parts) return new Response('missing', { status: 404 });
-	return new Response(joinedBodies(bucket, parts.keys), { headers: { 'content-length': String(parts.size) } });
+	return new Response(exactly(joinedBodies(bucket, parts.keys), parts.size), { headers: { 'content-length': String(parts.size) } });
+}
+
+/**
+ * `body` checked to be exactly `size` bytes: a part replaced between the listing and the read
+ * fails the stream rather than handing the container a file of another length.
+ */
+export function exactly(body: ReadableStream<Uint8Array>, size: number): ReadableStream<Uint8Array> {
+	if (typeof FixedLengthStream === 'function') {
+		const { readable, writable } = new FixedLengthStream(size);
+		body.pipeTo(writable).catch(() => undefined);
+		return readable;
+	}
+	let seen = 0;
+	return body.pipeThrough(
+		new TransformStream<Uint8Array, Uint8Array>({
+			transform(chunk, controller) {
+				seen += chunk.byteLength;
+				if (seen > size) throw new Error('staged file longer than listed');
+				controller.enqueue(chunk);
+			},
+			flush() {
+				if (seen !== size) throw new Error('staged file shorter than listed');
+			},
+		}),
+	);
 }

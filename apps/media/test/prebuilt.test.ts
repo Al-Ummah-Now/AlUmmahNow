@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { hasSharedAudio, ladderFor, masterVariants, SINGLE_FILE_MAX_BYTES } from '../container/ladder.mjs';
-import { audioMatches, avcCodec, bestCorrelation, byteRangeProblem, contentMatches, correlation, envelope, frameDistance, masterPlaylist, matchTimes, mediaPlaylist, offeredRungs, parseMediaPlaylist, renditionBitrates, renditionFiles, segmentBytes, sharedAudioMaster, stagedPathAllowed, verifyRenditions } from '../container/prebuilt.mjs';
+import { audioMatches, avcCodec, bestCorrelation, byteRangeProblem, contentMatches, fileNamesProblem, correlation, envelope, frameDistance, masterPlaylist, matchTimes, mediaPlaylist, offeredRungs, parseMediaPlaylist, renditionBitrates, renditionFiles, segmentBytes, sharedAudioMaster, stagedPathAllowed, verifyRenditions } from '../container/prebuilt.mjs';
 
 function playlist(segs: number[], extra = '') {
 	return ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-TARGETDURATION:6', '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-MAP:URI="init.mp4"', ...segs.flatMap((s, i) => [`#EXTINF:${s},`, `seg_${String(i + 1).padStart(5, '0')}.m4s`]), extra, '#EXT-X-ENDLIST'].filter(Boolean).join('\n');
@@ -267,6 +267,26 @@ describe('byteRangeProblem (single-file renditions tile their file exactly)', ()
 	});
 });
 
+describe('fileNamesProblem (only the names our encoders write)', () => {
+	const files = (init: string, segs: string[]) => ({ init, segments: segs.map((file) => ({ file, seconds: 6 })) });
+	it('takes init(_n).mp4 + seg_nnnnn.m4s, or stream.mp4 throughout when ranged', () => {
+		assert.equal(fileNamesProblem(files('init.mp4', ['seg_00001.m4s', 'seg_00002.m4s']) as any), null);
+		assert.equal(fileNamesProblem(files('init_0.mp4', ['seg_00000.m4s']) as any), null);
+		assert.equal(fileNamesProblem({ ...files('stream.mp4', ['stream.mp4', 'stream.mp4']), initRange: { offset: 0, length: 800 } } as any), null);
+	});
+	it('refuses any other name', () => {
+		for (const [init, seg] of [['init.mp4', 'a.m4s'], ['init.mp4', '.seg_00001.m4s'], ['init.mp4', 'seg_1.m4s'], ['init.mp4', 'seg_00001.mp4'], ['header.mp4', 'seg_00001.m4s'], ['init_1234.mp4', 'seg_00001.m4s'], ['stream.mp4', 'seg_00001.m4s']]) {
+			assert.equal(fileNamesProblem(files(init!, [seg!]) as any), 'playlist', `${init} ${seg}`);
+		}
+		assert.equal(fileNamesProblem({ ...files('other.mp4', ['other.mp4']), initRange: { offset: 0, length: 800 } } as any), 'playlist');
+	});
+	it('verifyRenditions refuses a rung with another segment name', () => {
+		const rungs = good();
+		rungs[0] = rung(LADDER[0], { playlist: parseMediaPlaylist(playlist([6, 6, 6, 6, 6]).replace('seg_00003.m4s', 'part3.m4s')), sizes: { ...rungs[0]!.sizes, 'part3.m4s': 200_000 } });
+		assert.deepEqual(verifyRenditions({ ladder: LADDER, source: SOURCE, rungs }), { ok: false, reason: 'playlist', rung: LADDER[0].name });
+	});
+});
+
 describe('verifyRenditions (single-file, shared audio)', () => {
 	const shared = () => ({ ladder: LADDER, source: SOURCE, rungs: LADDER.map((r: any) => videoOnly(r)), audio: sharedAudio() });
 	it('accepts video-only single-file rungs with one shared audio rendition', () => {
@@ -310,6 +330,16 @@ describe('verifyRenditions (single-file, shared audio)', () => {
 			assert.deepEqual(verifyRenditions(o), { ok: false, reason, rung: 'audio' });
 		});
 	}
+	it('a tiny last audio segment is judged over at least a second, and the average is held to the budget too', () => {
+		// FFmpeg's last audio segment can be a few frames: a few KB over 0.1 s looks like a huge peak
+		const tail = shared();
+		Object.assign(tail.audio, withPlaylist(singlePlaylist([6, 6, 6, 6, 5.9, 0.1], [96_000, 96_000, 96_000, 96_000, 94_000, 3_000])));
+		assert.deepEqual(verifyRenditions(tail), { ok: true });
+		// Short segments that are each under the peak once floored to a second, but far over it on average
+		const dense = shared();
+		Object.assign(dense.audio, withPlaylist(singlePlaylist(Array(60).fill(0.5), Array(60).fill(15_000))));
+		assert.deepEqual(verifyRenditions(dense), { ok: false, reason: 'bitrate', rung: 'audio' });
+	});
 	it('a silent source takes no audio rendition', () => {
 		const o = { ...shared(), source: { durationSeconds: 30, hasAudio: false } };
 		assert.deepEqual(verifyRenditions(o), { ok: false, reason: 'audio', rung: 'audio' });
