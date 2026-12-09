@@ -6,7 +6,6 @@ import { AdminApiError } from '@/lib/api/errors';
 import type { ErrorActivity, ErrorEvent, ErrorGroupDetail } from '@/lib/api/error-groups-types';
 import { getAdminSession } from '@/lib/auth';
 import { canManageErrors, canManageMedia, canReadErrors } from '@/lib/roles';
-import { getI18n } from '@/i18n/server';
 import { formatNumber, hourDate, translateDynamic, type MessageKey, type Translator } from '@/i18n/translate';
 import { pageStart, type Locale } from '@/i18n/config';
 import { ErrorAlert, cardClass, linkClass } from '@/components/ui';
@@ -28,6 +27,7 @@ import { UserName } from '@/components/audit/UserName';
 import { Sep } from '@/components/Sep';
 import { fillNodes } from '@/components/audit/fill';
 import { normalizeRoute, pluralCategory, scrubContext, type ErrorContext, type RequestOrigin } from '@al-ummah/shared-types';
+import { getI18nWithRetention } from '@/lib/retention-params';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,7 +49,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
   const highlight = query.ref;
   // The items: one cause's (?cause=) or all, a page at a time (#2198)
   const view = parseGroupItemsView(query);
-  const { t, locale } = await getI18n();
+  const { t, locale } = await getI18nWithRetention();
   const session = await getAdminSession();
 
   if (!canReadErrors(session?.user.role)) {

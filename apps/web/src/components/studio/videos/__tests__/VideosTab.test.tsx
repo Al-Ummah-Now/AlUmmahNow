@@ -20,6 +20,7 @@ jest.mock('next/dynamic', () => function mockDynamic() {
   };
 });
 jest.mock('next/image', () => ({ __esModule: true, default: () => <span /> }));
+jest.mock('@/lib/studio/retention-client', () => ({ useRestoreDays: () => 30 }));
 jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: { studio: mockStudio, bulkEdit: mockBulkEdit, common: { cancel: 'Cancel' } }, lang: 'en', isRTL: false }) }));
 jest.mock('@/lib/studio/content-client', () => ({
   ...jest.requireActual('@/lib/studio/content-client'),

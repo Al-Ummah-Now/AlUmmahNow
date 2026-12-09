@@ -20,7 +20,7 @@
  * new document) before api-videos is called, and the row is dropped again if that call fails.
  */
 import { Hono, type Context } from 'hono';
-import { APP_CONFIG_DOCUMENT_KEYS, DownloadsVisibilitySchema, sameAppConfigDocument, type AppConfigDocumentKey } from '@al-ummah/shared-types';
+import { APP_CONFIG_DOCUMENT_KEYS, DownloadsVisibilitySchema, isAppConfigTypedKey, sameAppConfigDocument, type AppConfigDocumentKey } from '@al-ummah/shared-types';
 import { hasPermission } from '../lib/roles';
 import { callVideosInternal, ProcessingApiError, type ProcessingClientEnv } from '../lib/processing/videosProcessing';
 import { lookupMany } from '../lib/moderation/reportMeta';
@@ -41,6 +41,11 @@ const isKey = (key: string): key is AppConfigDocumentKey => (APP_CONFIG_DOCUMENT
 
 /** Key order ignored, so a document read back from KV equals the one the editor started from. */
 export const sameDocument = sameAppConfigDocument;
+
+/** The `config` rules of the operational keys (telemetry sampling, sync interval; #1434), in order. */
+export function typedConfigRules(doc: unknown): unknown[] {
+  return Array.isArray(doc) ? doc.filter((r) => r && typeof r === 'object' && isAppConfigTypedKey((r as { key?: unknown }).key)) : [];
+}
 
 /**
  * api-videos' zod issues as the admin's problem shape: `problem` is where (the path, `0.key` for
@@ -198,6 +203,11 @@ app.put('/:key', async (c) => {
     return c.json({ success: false, code: 'conflict', error: 'The document changed since it was opened', result: { key, value: current } }, 409);
   }
   if (sameDocument(current, body.value)) return c.json({ success: true, changed: false, result: { key, value: current } });
+  // Telemetry sampling and the sync interval drive ingest and D1 write volume: super admins only (#1434).
+  // Admins keep editing every other rule of the document.
+  if (key === 'config' && !sameDocument(typedConfigRules(current), typedConfigRules(body.value)) && !hasPermission(c.get('auth')?.roles, 'ops:manage')) {
+    return apiError(c, 403, 'forbidden', { error: 'Only super admins change telemetry sampling and the sync interval' });
+  }
 
   const db = c.env.REPORTS_DB;
   const id = crypto.randomUUID();

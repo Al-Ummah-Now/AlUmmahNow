@@ -455,6 +455,15 @@ describe('public model, page and feeds', () => {
     const delivered = ((await db.prepare(`SELECT subscriber_id FROM deliveries ORDER BY subscriber_id`).all<{ subscriber_id: string }>()).results ?? []).map((r) => r.subscriber_id);
     assert.deepEqual(delivered, ['live', 'mail', 'recent']);
   });
+
+  it('prune follows the admin restore window (Platform settings → Retention): 60 days keeps a 31-day-old deleted webhook', async () => {
+    const { db, now } = await seeded();
+    await db.prepare(`INSERT INTO subscribers (id, kind, address, name, status, secret, created_at, deleted_at, deleted_by) VALUES ('kept', 'webhook', 'https://hooks.example.com/kept', 'Hook', 'active', 's', '2026-09-01T00:00:00Z', '2026-10-12T00:00:00Z', 'admin-1')`).run();
+    await prune(db, now, 60);
+    assert.equal((await db.prepare(`SELECT COUNT(*) AS n FROM subscribers WHERE id = 'kept'`).first<{ n: number }>())!.n, 1);
+    await prune(db, now, 7);
+    assert.equal((await db.prepare(`SELECT COUNT(*) AS n FROM subscribers WHERE id = 'kept'`).first<{ n: number }>())!.n, 0);
+  });
 });
 
 describe('header: the shared builders, the way back and the Light / Dark control', () => {

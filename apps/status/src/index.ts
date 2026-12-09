@@ -15,7 +15,7 @@
  * come from public/ (Workers Static Assets).
  */
 import { withLogging } from '@al-ummah/logger';
-import { STATUS_PAGE_URLS } from '@al-ummah/shared-types';
+import { loadRetention, STATUS_PAGE_URLS, type RetentionBucket } from '@al-ummah/shared-types';
 import { atomFeed, rssFeed } from './feed';
 import type { Locale } from './i18n';
 import { logger } from './logger';
@@ -41,6 +41,8 @@ const CACHE_SECONDS = 30;
 
 interface Env extends StatusEnv, SubscribeEnv {
   ASSETS?: Fetcher;
+  /** Read only: Platform settings → Retention (ops/retention.json); missing means the defaults */
+  global_settings?: RetentionBucket;
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -125,7 +127,12 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
   const now = new Date(controller.scheduledTime);
   const started = Date.now();
   if (controller.cron === PRUNE_CRON) {
-    ctx.waitUntil(prune(env.STATUS_DB, now).catch((error) => logger.error('[status] Prune failed', { error })));
+    // The admin's restore window (falls back to 30 days when the setting can't be read)
+    ctx.waitUntil(
+      loadRetention(env.global_settings)
+        .then((r) => prune(env.STATUS_DB, now, r.softDeleteDays))
+        .catch((error) => logger.error('[status] Prune failed', { error })),
+    );
     return;
   }
   ctx.waitUntil(

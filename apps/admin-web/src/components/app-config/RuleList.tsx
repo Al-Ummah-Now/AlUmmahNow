@@ -8,7 +8,7 @@
  */
 import { formatNumber } from '@/i18n/translate';
 import { useId, useState } from 'react';
-import { APP_CONFIG_APPS, APP_CONFIG_PLATFORMS } from '@al-ummah/shared-types';
+import { APP_CONFIG_APPS, APP_CONFIG_PLATFORMS, APP_CONFIG_TYPED_KEYS, isAppConfigTypedKey, type AppConfigTypedKey } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
 import { fieldClass } from '@/components/ui';
@@ -31,6 +31,12 @@ const MINIMUM_PROBLEMS: Record<string, MessageKey> = {
   minimum_store: 'appConfig.problems.minimumStore',
   minimum_not_marked: 'appConfig.problems.minimumNotMarked',
   minimum_unknown: 'appConfig.problems.minimumUnknown',
+};
+
+/** The help line under the value of a rule for an operational key (#1434). */
+const TYPED_KEY_HINTS: Record<AppConfigTypedKey, MessageKey> = {
+  'telemetry.sample_rate': 'appConfig.typedKeys.telemetrySampleRate',
+  'sync.position_push_seconds': 'appConfig.typedKeys.syncPositionPushSeconds',
 };
 
 export function FieldProblems({ problems, id }: { problems: Problem[]; id: string }) {
@@ -198,6 +204,8 @@ function RuleCard({
   );
 
   const valueField = field('value');
+  const typedKey = d.key.trim();
+  const typed = kind === 'config' && isAppConfigTypedKey(typedKey) ? typedKey : null;
   return (
     <li className="rounded-lg border border-border bg-surface" data-testid="app-config-rule" data-key={d.key}>
       <div className="flex flex-wrap items-center gap-2 p-3">
@@ -274,6 +282,15 @@ function RuleCard({
           />
           <span id={`${ids}-value-hint`} className="text-xs text-fg-subtle">
             {t(`appConfig.valueHint.${kind}`)}
+            {typed && (
+              <span className="mt-1 block text-fg-muted" data-testid="app-config-rule-typed-hint">
+                {t(TYPED_KEY_HINTS[typed], {
+                  min: formatNumber(APP_CONFIG_TYPED_KEYS[typed].min, locale),
+                  max: formatNumber(APP_CONFIG_TYPED_KEYS[typed].max, locale),
+                  defaultValue: formatNumber(APP_CONFIG_TYPED_KEYS[typed].default, locale),
+                })}
+              </span>
+            )}
           </span>
           <FieldProblems problems={valueField.problems} id={`${ids}-value-problem`} />
         </label>

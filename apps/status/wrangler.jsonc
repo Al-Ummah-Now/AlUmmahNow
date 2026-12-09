@@ -18,6 +18,8 @@
 	"d1_databases": [
 		{ "binding": "STATUS_DB", "database_name": "al-ummah-now-status", "database_id": "ea0d171e-ebed-4598-baf9-48f5cc8bb0a5", "migrations_dir": "migrations" }
 	],
+	// Read only: the restore window for deleted incidents and webhooks (Platform settings → Retention, ops/retention.json)
+	"r2_buckets": [{ "binding": "global_settings", "bucket_name": "global-settings" }],
 	"secrets_store_secrets": [
 		{ "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key" },
 		// Direct alert mail when the admin itself is down (src/run.ts)
@@ -47,6 +49,7 @@
 			"d1_databases": [
 				{ "binding": "STATUS_DB", "database_name": "al-ummah-now-status-stage", "database_id": "56dd808d-1815-4fd9-b16c-13fcae87b05a", "migrations_dir": "migrations" }
 			],
+			"r2_buckets": [{ "binding": "global_settings", "bucket_name": "global-settings-stage" }],
 			"secrets_store_secrets": [
 				{ "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key-stage" },
 				{ "binding": "RESEND_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "RESEND_API_KEY" }

@@ -2,7 +2,7 @@
 
 import { createContext, createElement, useContext, useMemo, type ReactNode } from 'react';
 import { getDirection, type Locale, type Theme } from './config';
-import { createTranslator, type Translator } from './translate';
+import { createTranslator, type Translator, type TranslatorDefaults } from './translate';
 
 interface I18nContextValue {
   locale: Locale;
@@ -32,6 +32,19 @@ export function I18nProvider({
   // createElement rather than JSX: with the hoisted node_modules layout the
   // global JSX namespace comes from the root @types/react@18 (via Next), which
   // rejects a Provider typed by admin-web's own @types/react@19.
+  return createElement(I18nContext.Provider, { value }, children as ReactNode) as unknown as React.ReactElement;
+}
+
+/**
+ * The admin's retention values for every string below it (`{restoreDays}`, `{errorDays}`; #1432).
+ * Set by the protected layout from admin-api; outside it the code defaults apply.
+ */
+export function I18nDefaults({ defaults, children }: { defaults: TranslatorDefaults; children: React.ReactNode }): React.ReactElement {
+  const parent = useLanguage();
+  const value = useMemo<I18nContextValue>(
+    () => ({ ...parent, t: createTranslator(parent.locale, defaults) }),
+    [parent, defaults],
+  );
   return createElement(I18nContext.Provider, { value }, children as ReactNode) as unknown as React.ReactElement;
 }
 

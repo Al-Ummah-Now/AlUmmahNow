@@ -32,6 +32,8 @@ import {
   STATUS_TEXT_LIMITS,
   isClosedStatus,
   isStatusComponentId,
+  restorableUntil,
+  softDeleteDays,
   statusesFor,
   type IncidentKind,
   type StatusComponentId,
@@ -49,8 +51,6 @@ type C = Context<Env>;
 const app = new Hono<Env>();
 const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
-/** Deleted incidents and webhooks are purged by the status Worker after this many days. */
-export const STATUS_RESTORE_DAYS = 30;
 
 app.use('*', async (c, next) => {
   if (!hasPermission(normalizeRoles(c.get('auth')?.roles), 'status:manage')) {
@@ -172,7 +172,7 @@ function toIncident(r: Row) {
     updatedAt: r.updated_at,
     updatedBy: r.updated_by,
     deletedAt: r.deleted_at,
-    purgeAfter: r.deleted_at ? new Date(Date.parse(r.deleted_at) + STATUS_RESTORE_DAYS * 86_400_000).toISOString() : null,
+    purgeAfter: r.deleted_at ? restorableUntil(r.deleted_at) : null,
   };
 }
 
@@ -361,7 +361,8 @@ interface WebhookRow {
   deleted_by: string | null;
 }
 
-const purgeAfterOf = (deletedAt: string) => new Date(Date.parse(deletedAt) + STATUS_RESTORE_DAYS * 86_400_000).toISOString();
+// Deleted incidents and webhooks are purged by the status Worker once the restore window is over (Platform settings → Retention)
+const purgeAfterOf = (deletedAt: string) => restorableUntil(deletedAt);
 const webhookNotFound = (c: C) => c.json({ success: false, code: 'not_found', error: 'No such webhook' }, 404);
 const loadWebhook = (db: D1Database, id: string) =>
   db.prepare("SELECT id, name, address, created_at, created_by, deleted_at, deleted_by FROM subscribers WHERE id = ? AND kind = 'webhook'").bind(id).first<WebhookRow>();
@@ -377,7 +378,7 @@ function hostOf(url: string): string {
 
 app.get('/subscriptions', async (c) => {
   const db = c.env.STATUS_DB!;
-  const purgeBefore = new Date(Date.now() - STATUS_RESTORE_DAYS * 86_400_000).toISOString();
+  const purgeBefore = new Date(Date.now() - softDeleteDays() * 86_400_000).toISOString();
   const [counts, webhooks, deleted, notes] = await Promise.all([
     db.prepare("SELECT status, COUNT(*) AS n FROM subscribers WHERE kind = 'email' GROUP BY status").all<{ status: string; n: number }>(),
     db.prepare("SELECT id, name, address, created_at, created_by, deleted_at, deleted_by FROM subscribers WHERE kind = 'webhook' AND deleted_at IS NULL ORDER BY created_at").all<WebhookRow>(),

@@ -76,6 +76,7 @@ export const SETTING_IDS = [
   // Platform settings (/platform-settings)
   'platform-notification-menu',
   'platform-download-rate-limit',
+  'platform-retention',
   'platform-qaf',
   'platform-youtube-import',
   'platform-credentials',
@@ -183,6 +184,14 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     route: '/platform-settings',
     anchor: 'download-rate-limit',
     labelKey: 'relatedSettings.items.platformDownloadRateLimit',
+    pageLabelKey: 'nav.platformSettings',
+    access: 'any_admin',
+  },
+  'platform-retention': {
+    id: 'platform-retention',
+    route: '/platform-settings',
+    anchor: 'retention',
+    labelKey: 'relatedSettings.items.platformRetention',
     pageLabelKey: 'nav.platformSettings',
     access: 'any_admin',
   },
@@ -816,6 +825,11 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
   { from: 'platform-download-rate-limit', to: 'features-offline-downloads', kind: 'depends_on' },
   { from: 'platform-download-rate-limit', to: 'operations-abuse', kind: 'shared_limit' },
   { from: 'platform-download-rate-limit', to: 'media-providers', kind: 'affects' },
+
+  { from: 'platform-retention', to: 'users-invites', kind: 'affects' },
+  { from: 'platform-retention', to: 'scholar-sites', kind: 'affects' },
+  { from: 'platform-retention', to: 'site-theme-library', kind: 'affects' },
+  { from: 'platform-retention', to: 'tiers-limits', kind: 'affects' },
 
   { from: 'platform-qaf', to: 'caption-translation', kind: 'affects' },
   { from: 'platform-qaf', to: 'features-quran-editions', kind: 'affects' },

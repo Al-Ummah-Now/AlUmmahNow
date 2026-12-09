@@ -13,6 +13,9 @@ import {
   replacePlatformCredential,
   testPlatformCredential,
   createPlatformCredential,
+  getRetentionSettings,
+  getRetentionHistory,
+  saveRetentionSettings,
 } from '@/lib/api/admin';
 import { getAdminSession } from '@/lib/auth';
 import { canManageMedia, canManagePlatformSettings, isSuperAdmin } from '@/lib/roles';
@@ -21,6 +24,7 @@ import { ErrorAlert } from '@/components/ui';
 import { logger } from '@/lib/logger';
 import { NotificationMenuSetting } from './NotificationMenuSetting';
 import { DownloadRateLimitSetting } from './DownloadRateLimitSetting';
+import { RetentionSetting } from './RetentionSetting';
 import { QafSetting } from './QafSetting';
 import { YoutubeImportSetting } from './YoutubeImportSetting';
 import { featureStates, type FeatureStates } from '@/lib/features/states';
@@ -42,7 +46,7 @@ export default async function PlatformSettingsPage() {
   const canEditPlatform = canManagePlatformSettings(session?.user.role);
   const showQaf = isSuperAdmin(session?.user.role);
   const showCredentials = showQaf;
-  const [[settingsResult, historyResult, downloadRateLimitResult, downloadRateLimitHistoryResult, youtubeResult, qafResult, credentialsResult], features] = await Promise.all([
+  const [[settingsResult, historyResult, downloadRateLimitResult, downloadRateLimitHistoryResult, youtubeResult, qafResult, credentialsResult], features, [retentionResult, retentionHistoryResult]] = await Promise.all([
     Promise.allSettled([
       getNotificationPlatformSettings(),
       getNotificationSettingsHistory(),
@@ -53,7 +57,13 @@ export default async function PlatformSettingsPage() {
       showCredentials ? getPlatformCredentials() : Promise.resolve(null),
     ]),
     showYoutube ? featureStates() : Promise.resolve({} as FeatureStates),
+    Promise.allSettled([getRetentionSettings(), getRetentionHistory()]),
   ]);
+  if (retentionResult.status === 'rejected') {
+    logger.error('[platform-settings] Could not load the retention settings', { error: String(retentionResult.reason) });
+  }
+  const retention = retentionResult.status === 'fulfilled' ? retentionResult.value : null;
+  const retentionHistory = retentionHistoryResult.status === 'fulfilled' ? retentionHistoryResult.value.entries : [];
   if (credentialsResult.status === 'rejected') {
     logger.error('[platform-settings] Could not load the credentials', { error: String(credentialsResult.reason) });
   }
@@ -97,6 +107,11 @@ export default async function PlatformSettingsPage() {
         />
       ) : (
         <ErrorAlert testId="download-rate-limit-error">{t('platformSettings.downloadRateLimitLoadFailed')}</ErrorAlert>
+      )}
+      {retention ? (
+        <RetentionSetting view={retention} history={retentionHistory} save={saveRetentionSettings} />
+      ) : (
+        <ErrorAlert testId="retention-load-error">{t('platformSettings.retentionLoadFailed')}</ErrorAlert>
       )}
       {showQaf && (qafResult.status === 'fulfilled' && qafResult.value ? (
         <QafSetting initial={qafResult.value} save={saveQafSettings} />

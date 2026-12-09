@@ -5,7 +5,7 @@
  * before saving), the order of rules (the first match decides a key), and api-videos' own
  * problems placed on the rule and field they name.
  */
-import { APP_CONFIG_APPS, APP_CONFIG_MAX_RULES, APP_CONFIG_PLATFORMS, APP_CONFIG_RULE_KEY, APP_CONFIG_SEMVER, compareAppVersionCores, compareAppVersions, isAppConfigApp, parseDigits, type AppConfigRule, type AppConfigVersionPolicy, type AppConfigVersionsDocument } from '@al-ummah/shared-types';
+import { APP_CONFIG_APPS, APP_CONFIG_MAX_RULES, APP_CONFIG_PLATFORMS, APP_CONFIG_RULE_KEY, APP_CONFIG_SEMVER, compareAppVersionCores, compareAppVersions, isAppConfigApp, isAppConfigTypedKey, appConfigTypedValueProblem, parseDigits, type AppConfigRule, type AppConfigVersionPolicy, type AppConfigVersionsDocument } from '@al-ummah/shared-types';
 
 export type RulesKind = 'flags' | 'config';
 
@@ -62,6 +62,8 @@ export type ProblemCode =
   | 'rolloutRange'
   | 'valueJson'
   | 'valueRequired'
+  /** telemetry.sample_rate or sync.position_push_seconds outside its range (#1434) */
+  | 'typedRange'
   | 'localeFormat'
   | 'urlFormat'
   | 'duplicateTarget'
@@ -152,6 +154,7 @@ export function draftToRule(d: RuleDraft, kind: RulesKind): { rule: AppConfigRul
       add('value', 'valueJson');
     }
   } else if (kind === 'config') add('value', 'valueRequired');
+  if (kind === 'config' && valueText && !problems.some((p) => p.field === 'value') && isAppConfigTypedKey(key) && appConfigTypedValueProblem(key, value)) add('value', 'typedRange');
   if (problems.length) return { rule: null, problems };
 
   const rule: AppConfigRule = { key, enabled: d.enabled };

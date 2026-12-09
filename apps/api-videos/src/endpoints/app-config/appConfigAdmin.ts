@@ -22,7 +22,7 @@ import { APPS, PLATFORMS, SEMVER, VersionsDocumentSchema, buildAppConfig } from 
 import type { VersionsDocument } from '../../lib/app-config';
 import { APP_CONFIG_KEYS, forgetAppConfigDocument } from '../../lib/app-config-store';
 import type { AppConfigKey } from '../../lib/app-config-store';
-import { ConfigRulesDocumentSchema, RulesDocumentSchema, evaluateConfig, evaluateFlags, parseStoredRules } from '../../lib/feature-flags';
+import { ConfigSaveDocumentSchema, RulesDocumentSchema, evaluateConfig, evaluateFlags, parseStoredRules } from '../../lib/feature-flags';
 import type { FlagContext, FlagRule } from '../../lib/feature-flags';
 import { logger } from '../../lib/logger';
 import { apiError } from '../../lib/api-error';
@@ -32,7 +32,7 @@ import { noKeyRepos, readReleases } from '../../lib/app-updates/releases';
 
 export const APP_CONFIG_SCHEMAS: Record<AppConfigKey, z.ZodTypeAny> = {
 	flags: RulesDocumentSchema,
-	config: ConfigRulesDocumentSchema,
+	config: ConfigSaveDocumentSchema,
 	versions: VersionsDocumentSchema,
 };
 

@@ -4,7 +4,6 @@ import { ADMIN_DELETION_KINDS, TRASH_KINDS, deletionDaysLeft } from '@al-ummah/s
 import { trashHref } from '@/lib/trash';
 import { getContentPermissions, listDeletions } from '@/lib/api/content';
 import type { AdminContentPermission, AdminDeletion, AdminDeletionKind, AdminDeletionPage } from '@/lib/api/content-types';
-import { getI18n } from '@/i18n/server';
 import { type MessageKey } from '@/i18n/translate';
 import { ErrorAlert, linkClass } from '@/components/ui';
 import { Chip, CursorPager, EmptyState, PageHeader, tableWrapClass, tdClass, thClass, wideOnly } from '@/components/content/parts';
@@ -15,6 +14,7 @@ import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 
 import { LocalTime } from '@/components/LocalTime';
+import { getI18nWithRetention } from '@/lib/retention-params';
 export const dynamic = 'force-dynamic';
 
 const KIND_LABEL: Record<AdminDeletionKind, MessageKey> = {
@@ -42,7 +42,7 @@ function itemHref(d: AdminDeletion): string | null {
 export default async function DeletedPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = pickParams(await searchParams, { kind: 'text', cursor: 'text' });
   const kind = (ADMIN_DELETION_KINDS as readonly string[]).includes(params.kind ?? '') ? (params.kind as AdminDeletionKind) : undefined;
-  const { t, locale } = await getI18n();
+  const { t, locale } = await getI18nWithRetention();
 
   let data: AdminDeletionPage | null = null;
   let permissions: AdminContentPermission[] = [];

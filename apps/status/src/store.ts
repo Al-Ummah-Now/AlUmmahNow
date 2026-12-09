@@ -2,7 +2,7 @@
  * STATUS_DB access (migrations/0001_status.sql). The cron writes
  * component_state and daily; admin-api writes incidents and incident_updates.
  */
-import { isClosedStatus, isPublicStatusComponent, type IncidentImpact, type IncidentKind, type IncidentStatus, type StatusComponentId } from '@al-ummah/shared-types';
+import { isClosedStatus, isPublicStatusComponent, softDeleteDays, type IncidentImpact, type IncidentKind, type IncidentStatus, type StatusComponentId } from '@al-ummah/shared-types';
 import type { ComponentResult, RawState } from './checks';
 import type { CheckedState, DayCounts, StoredState } from './state';
 import { pruneSubscriptionStatements } from './subscribe';
@@ -168,17 +168,18 @@ export function isUpcoming(i: Incident, now: Date): boolean {
 }
 
 /**
- * Keep 100 days of daily rows; purge incidents soft-deleted 30+ days ago; drop unconfirmed email
- * subscriptions, old rate-limit rows and 30-day-old notification records (subscribe.ts).
+ * Keep 100 days of daily rows; purge incidents soft-deleted longer ago than the restore window
+ * (Platform settings → Retention, 30 days by default); drop unconfirmed email subscriptions, old
+ * rate-limit rows and 30-day-old notification records (subscribe.ts).
  */
-export async function prune(db: D1Database, now: Date): Promise<void> {
+export async function prune(db: D1Database, now: Date, restoreDays = softDeleteDays()): Promise<void> {
   const keepFrom = new Date(now.getTime() - 100 * 86_400_000).toISOString().slice(0, 10);
-  const purgeBefore = new Date(now.getTime() - 30 * 86_400_000).toISOString();
+  const purgeBefore = new Date(now.getTime() - restoreDays * 86_400_000).toISOString();
   await db.batch([
     db.prepare('DELETE FROM daily WHERE day < ?').bind(keepFrom),
     db.prepare('DELETE FROM incident_updates WHERE incident_id IN (SELECT id FROM incidents WHERE deleted_at IS NOT NULL AND deleted_at < ?)').bind(purgeBefore),
     db.prepare('DELETE FROM incidents WHERE deleted_at IS NOT NULL AND deleted_at < ?').bind(purgeBefore),
-    ...pruneSubscriptionStatements(db, now),
+    ...pruneSubscriptionStatements(db, now, restoreDays),
   ]);
 }
 

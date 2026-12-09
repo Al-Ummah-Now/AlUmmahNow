@@ -7,7 +7,7 @@ import { onSourceSyncFailed, queueDueSources, SOURCE_SYNC_JOB_KIND } from './lib
 import { onTakeoutFailed, TAKEOUT_JOB_KIND } from './lib/importSources/takeout';
 import { edgeRateLimit, humanCheckStatus, requireHuman, scriptedClientBlock } from './middleware/bot-protection';
 import attestationRouter from './routers/attestation.router';
-import { batchJob, constantTimeEqual, envelopeResponse, reportServerError, withErrorReporting, type ErrorReporterEnv } from '@al-ummah/shared-types';
+import { batchJob, constantTimeEqual, envelopeResponse, loadRetention, reportServerError, withErrorReporting, type ErrorReporterEnv, type RetentionBucket } from '@al-ummah/shared-types';
 // Request/job trail for error context (ids, failed upstream calls, breadcrumbs); registers itself with the reporter
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { withReleaseCheck } from '@al-ummah/shared-types/release-check';
@@ -177,6 +177,12 @@ app.use('*', async (c, next) => {
   return await writeFreezeResponse(c.req.raw, env.APP_CONFIG) ?? await next();
 });
 app.use('*', errorEnvelope);
+// Platform settings → Retention (#1432): the restore window read synchronously by trash, deletions
+// and sites; one R2 read per isolate every 30 s, the 30-day default when it can't be read
+app.use('*', async (c, next) => {
+	await loadRetention((c.env as { global_settings?: RetentionBucket }).global_settings);
+	await next();
+});
 
 // ==========================================
 // GLOBAL MIDDLEWARE
@@ -367,6 +373,13 @@ app.use('/api/channels', channelCreateGate);
 app.use('/api/channels/', channelCreateGate);
 // Video categories (admin-managed; edge-cached for a minute) and the admin-api invalidation hook
 app.get('/api/categories', handleListCategories);
+// How long deleted items stay restorable (#1432, Platform settings → Retention): public, for the
+// Studio's "Recently deleted" copy; the same value the trash and the cleanup use
+app.get('/api/retention', async (c) => {
+	const view = await loadRetention((c.env as { global_settings?: RetentionBucket }).global_settings);
+	c.header('Cache-Control', 'public, max-age=60');
+	return c.json({ success: true, result: { softDeleteDays: view.softDeleteDays } });
+});
 app.post('/internal/categories/invalidate', handleInvalidateCategories);
 app.post('/internal/community/cards/retry', retryCardPublish);
 // What the signed-in user may do (Upload, Create channel) for the web UI
@@ -731,6 +744,7 @@ app.get("/", async (c) => {
  * See src/lib/privacy/retention.ts and docs/compliance/GDPR.md.
  */
 async function scheduled(controller: ScheduledController, rawEnv: AppBindings, ctx: ExecutionContext): Promise<void> {
+	await loadRetention((rawEnv as { global_settings?: RetentionBucket }).global_settings);
 	if (LIVE_SWEEP_CRONS.has(controller?.cron ?? '')) {
 		// Every minute (production) or 5 (QA, stage): scheduled community posts whose time has come go live (lib/scheduled-posts.ts, #1218)
 		ctx.waitUntil(
@@ -1209,6 +1223,7 @@ function queue(batch: MessageBatch<unknown>, env: AppBindings, ctx: ExecutionCon
 }
 
 async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, ctx: ExecutionContext): Promise<void> {
+	await loadRetention((env as { global_settings?: RetentionBucket }).global_settings);
 	try {
 		// Run-account erasures (#887) are admin jobs on their own capped queue
 		if (batch.queue.startsWith('al-ummah-now-admin-jobs') || batch.queue.startsWith('al-ummah-now-run-erase')) {

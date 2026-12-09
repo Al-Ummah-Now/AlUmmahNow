@@ -15,6 +15,8 @@ import { UndoToastProvider } from '@/components/undo/UndoToast';
 import { PasskeyGraceBanner } from '@/components/PasskeyGraceBanner';
 import { adminSetupUrl } from '@/lib/passkeys';
 import { PATH_HEADER } from '@/lib/login-flow';
+import { I18nDefaults } from '@/i18n/I18nProvider';
+import { retentionParams } from '@/lib/retention-params';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +36,9 @@ export default async function ProtectedLayout({
         logger.warn('[layout] Tier request count unavailable', { error: e instanceof Error ? e.message : String(e) });
         return null;
       });
+
+  // Platform settings → Retention: `{restoreDays}` / `{errorDays}` in the copy below (defaults on failure)
+  const retention = retentionParams();
 
   // Approvals nav badge: change requests waiting for this admin (wiki AUN-WORKFLOWS); a failure only hides it
   const approvalsWaiting = isReviewOnly(session.user.role)
@@ -90,6 +95,7 @@ export default async function ProtectedLayout({
   }
 
   return (
+    <I18nDefaults defaults={await retention}>
     <UndoToastProvider>
       <ErrorReportingIdentity userId={session.user.id} />
       <AdminShell
@@ -107,5 +113,6 @@ export default async function ProtectedLayout({
         {children}
       </AdminShell>
     </UndoToastProvider>
+    </I18nDefaults>
   );
 }

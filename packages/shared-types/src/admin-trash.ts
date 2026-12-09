@@ -1,13 +1,13 @@
 /**
  * Soft delete for admin-managed configuration items (contact messages, custom
  * themes, creator tiers): an admin delete only marks the item deleted and
- * hides it everywhere. It can be restored for 30 days; the admin-api cleanup
+ * hides it everywhere. It can be restored for the retention window (retention.ts, 30 days by default); the admin-api cleanup
  * (hourly, on its existing 5-minute cron) is the only code that deletes it for
- * good, once the 30 days are over or an admin asked for it to go now
+ * good, once the window is over or an admin asked for it to go now
  * ("Delete permanently now", which only queues it for the next cleanup).
  */
 
-import { SOFT_DELETE_RETENTION_DAYS } from './admin-content';
+import { softDeleteDays } from './retention';
 
 /** The kinds the admin "Recently deleted" views and the cleanup handle. */
 export const TRASH_KINDS = ['contact-message', 'theme', 'creator-tier', 'invite'] as const;
@@ -39,22 +39,22 @@ export interface TrashItem {
 const DAY_MS = 86_400_000;
 
 /** deletedAt + 30 days, as an ISO string. */
-export function purgeAfter(deletedAt: string, days = SOFT_DELETE_RETENTION_DAYS): string {
+export function purgeAfter(deletedAt: string, days = softDeleteDays()): string {
   return new Date(Date.parse(deletedAt) + days * DAY_MS).toISOString();
 }
 
 /** The latest deleted_at the cleanup purges at `now` (anything deleted at or before it is due). */
-export function purgeCutoff(now: Date, days = SOFT_DELETE_RETENTION_DAYS): string {
+export function purgeCutoff(now: Date, days = softDeleteDays()): string {
   return new Date(now.getTime() - days * DAY_MS).toISOString();
 }
 
 /** Whole days left before the 30-day purge (0 when due). */
-export function trashDaysLeft(deletedAt: string, now: Date, days = SOFT_DELETE_RETENTION_DAYS): number {
+export function trashDaysLeft(deletedAt: string, now: Date, days = softDeleteDays()): number {
   return Math.max(0, Math.ceil((Date.parse(deletedAt) + days * DAY_MS - now.getTime()) / DAY_MS));
 }
 
 /** True when the cleanup should purge the item now. */
-export function isTrashPurgeDue(item: { deletedAt: string | null; purgeRequestedAt: string | null }, now: Date, days = SOFT_DELETE_RETENTION_DAYS): boolean {
+export function isTrashPurgeDue(item: { deletedAt: string | null; purgeRequestedAt: string | null }, now: Date, days = softDeleteDays()): boolean {
   if (!item.deletedAt) return false;
   return item.purgeRequestedAt !== null || Date.parse(item.deletedAt) <= now.getTime() - days * DAY_MS;
 }

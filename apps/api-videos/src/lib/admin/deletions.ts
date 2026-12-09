@@ -3,7 +3,7 @@
  * search/0015) and the scheduled cleanup that purges what is due.
  *
  * Owner rule (2026-11-10): every delete made from the videos admin hides the
- * item at once and keeps it restorable for 30 days; then the cleanup purges it.
+ * item at once and keeps it restorable for the restore window (Platform settings → Retention, 30 days by default); then the cleanup purges it.
  * "Delete permanently now" only sets purge_requested_at, so the next run
  * purges it the same way. The cleanup is the one path that hard-deletes admin
  * content (lib/admin/service.ts purgeDeletion).
@@ -19,7 +19,7 @@ import {
 	ADMIN_DELETION_KINDS,
 	deletionStatusOf,
 	purgeAfterOf,
-	SOFT_DELETE_RETENTION_DAYS,
+	softDeleteDays,
 	type AdminDeletion,
 	type AdminDeletionCleanupRun,
 	type AdminDeletionKind,
@@ -160,9 +160,9 @@ export async function requestPurge(db: SearchDb, kind: AdminDeletionKind, id: st
 		.run();
 }
 
-/** Rows the cleanup must act on: purging (a job to check), queued by an admin, or past their 30 days. */
-export async function dueDeletions(db: SearchDb, now: number, limit = CLEANUP_BATCH): Promise<AdminDeletion[]> {
-	const cutoff = new Date(now - SOFT_DELETE_RETENTION_DAYS * DAY_MS).toISOString();
+/** Rows the cleanup must act on: purging (a job to check), queued by an admin, or past the restore window (Platform settings → Retention). */
+export async function dueDeletions(db: SearchDb, now: number, limit = CLEANUP_BATCH, days = softDeleteDays()): Promise<AdminDeletion[]> {
+	const cutoff = new Date(now - days * DAY_MS).toISOString();
 	const { results } = await db
 		.prepare(
 			`SELECT ${COLUMNS} FROM admin_deletions

@@ -4,11 +4,11 @@ import type { TrashItem } from '@al-ummah/shared-types';
 import { listTrash } from '@/lib/api/trash';
 import { getAdminSession } from '@/lib/auth';
 import { canManageTrash, parseTrashKind, TRASH_HOME } from '@/lib/trash';
-import { getI18n } from '@/i18n/server';
 import { translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, linkClass } from '@/components/ui';
 import { RecentlyDeleted } from '@/components/trash/RecentlyDeleted';
 import { logger } from '@/lib/logger';
+import { getI18nWithRetention } from '@/lib/retention-params';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +20,7 @@ interface PageProps {
 export default async function RecentlyDeletedPage({ params }: PageProps) {
   const kind = parseTrashKind((await params).kind);
   if (!kind) notFound();
-  const { t } = await getI18n();
+  const { t } = await getI18nWithRetention();
   const session = await getAdminSession();
   if (!canManageTrash(session?.user.role)) return <ErrorAlert testId="trash-no-access">{t('trash.forbidden')}</ErrorAlert>;
 
