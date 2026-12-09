@@ -200,7 +200,7 @@ export async function lakeEventsOf(message: LakeMessage, receivedAt: string, has
 			const events = Array.isArray(payload.events) ? payload.events.slice(0, 5) : [];
 			const out: LakeEvent[] = [];
 			events.forEach((event, index) => {
-				if (kind === 'visit' && isSiteVisitEvent(event)) {
+				if (kind === 'visit' && isSiteVisitEvent(event) && !event.automated) {
 					const host = normalizeReferrerHost(event.referrerHost);
 					out.push({
 						...base,
