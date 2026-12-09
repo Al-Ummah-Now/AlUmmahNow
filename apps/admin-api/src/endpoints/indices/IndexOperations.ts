@@ -15,6 +15,7 @@ const IndexOperationResponseSchema = z.object({
       stale: z.boolean(),
     })),
     totalVideos: z.number(),
+    totalVideosCounted: z.boolean(),
   }).optional(),
 });
 
@@ -66,12 +67,13 @@ export class IndexOperations extends AdminRoute {
         },
       },
       "500": {
-        description: "Internal server error",
+        description: "Internal server error (with the error class, for admins)",
         content: {
           "application/json": {
             schema: z.object({
               success: z.boolean(),
               error: z.string(),
+              errorClass: z.string(),
             }),
           },
         },
@@ -153,11 +155,19 @@ export class IndexOperations extends AdminRoute {
           }, 400);
       }
     } catch (error) {
-      logger.error("[IndexOperations] Error in admin index operations", { error });
+      // The class and stack make the next failure diagnosable (#191); the body is for admins only
+      const errorClass = error instanceof Error ? error.name || error.constructor?.name || "Error" : typeof error;
+      logger.error("[IndexOperations] Error in admin index operations", {
+        operation: c.req.query("operation"),
+        errorClass,
+        error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
+      });
       return c.json(
         {
           success: false,
           error: error instanceof Error ? error.message : "Internal server error",
+          errorClass,
         },
         500
       );

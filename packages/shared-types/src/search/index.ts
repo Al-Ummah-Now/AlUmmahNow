@@ -10,3 +10,4 @@ export * from './subscribers';
 export * from './repairs';
 export * from './live-metadata';
 export * from './views';
+export * from './admin-posts';

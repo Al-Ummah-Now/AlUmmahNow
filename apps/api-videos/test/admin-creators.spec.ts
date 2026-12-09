@@ -34,6 +34,9 @@ async function seed() {
   hit('usr_creator', 3600);
   hit('usr_creator', 3 * 86400);
   hit('usr_viewer', 10 * 86400);
+  // The previous query, as on a database with users before the admin lists job has run (the
+  // index path is covered by admin-list-indexes.spec.ts)
+  db.db.exec("DELETE FROM search_meta WHERE key LIKE 'admin-index:%'");
   return { db, d1 };
 }
 

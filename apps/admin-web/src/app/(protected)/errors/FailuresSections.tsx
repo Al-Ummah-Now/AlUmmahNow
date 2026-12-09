@@ -115,6 +115,7 @@ export function hasFailures(f: Failures): boolean {
     f.data?.thumbnailFlagged?.items.length ||
     f.data?.indexDrift?.length ||
     f.data?.searchDrift?.length ||
+    f.data?.adminLists ||
     f.data?.indexRepairs?.failedTotal ||
     f.formatFlagged?.items.length ||
     f.contactFailed?.messages.length ||
@@ -202,6 +203,30 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
                 ))}
               </tbody>
             </table>
+          </div>
+        </section>
+      )}
+
+      {!!data?.adminLists && (
+        <section aria-labelledby="errors-admin-lists" data-testid="errors-admin-lists-section">
+          <div className="mb-3">
+            <h2 id="errors-admin-lists" className="text-xl font-semibold text-fg">{t('errorsPage.adminListsTitle')}</h2>
+            <p className="mt-1 text-sm text-fg-muted">{t('errorsPage.adminListsHint')}</p>
+          </div>
+          <div className="bg-surface border border-border rounded-lg p-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <ul className="space-y-1 text-sm text-fg" data-testid="errors-admin-lists">
+              {!data.adminLists.videosCounted && <li data-admin-list="videos">{t('errorsPage.adminListsVideos')}</li>}
+              {!data.adminLists.creators && <li data-admin-list="creators">{t('errorsPage.adminListsCreators')}</li>}
+              {!data.adminLists.posts && <li data-admin-list="posts">{t('errorsPage.adminListsPosts')}</li>}
+            </ul>
+            <div>
+              <IndexRebuildButton kind="admin-lists" active={!!data.adminLists.rebuild && isJobActive(data.adminLists.rebuild.status)} />
+              {data.adminLists.rebuild && (
+                <div className="mt-1 text-fg-muted text-xs" data-testid="index-rebuild-status-admin-lists">
+                  {t('errorsPage.rebuildStatus', { status: t(JOB_STATUS_LABEL[data.adminLists.rebuild.status]) })}
+                </div>
+              )}
+            </div>
           </div>
         </section>
       )}

@@ -21,6 +21,8 @@ import { checkHandleAvailability, claimHandle, resolveHandle } from '../src/lib/
 import { PUBLIC_PROFILE_DEFAULTS, claimUserHandle, resolvePublicProfilePrivacy, resolveUserHandle } from '../src/lib/userHandles';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 import { createSqliteD1 } from './sqlite-d1';
+import { SqliteD1 } from './search-sqlite-d1';
+import { runOwnershipPass } from '../src/lib/search/ownership';
 
 const T = '2026-01-01T00:00:00.000Z';
 const profile = (id: string, over: Record<string, unknown> = {}) => ({
@@ -229,7 +231,9 @@ describe('public profile reads', () => {
 	});
 
 	it('playlists: public personal playlists only; 404 when turned off', async () => {
-		const e = env();
+		// Read from the ownership index (#1441), never by scanning the playlists bucket
+		const e = env({ SEARCH_DB: new SqliteD1() });
+		await runOwnershipPass(e as never, 'playlist', { maxPages: 10 });
 		await put(e, { handle: 'Sara' });
 		const res = await call(e, '/api/users/by-handle/sara/playlists');
 		assert.equal(res.status, 200);

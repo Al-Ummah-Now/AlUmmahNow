@@ -163,6 +163,11 @@ export interface OwnershipRow {
   /** Channel suspended by an admin. */
   isSuspended?: boolean;
   subscribers?: number;
+  /**
+   * Playlists: every name (title, name, translations), NFKC and lower-cased, one per line, so a
+   * channel's or a user's playlists are searched by title in the index (migration 0154).
+   */
+  searchText?: string | null;
 }
 
 export type OwnershipSyncResult = 'upserted' | 'removed' | 'skipped';
@@ -194,6 +199,18 @@ export function ownershipKindFor(type: SearchEntityType | string): OwnershipKind
 function count(value: unknown): number {
   if (Array.isArray(value)) return value.length;
   return Math.max(0, Math.floor(finite(value) ?? 0));
+}
+
+/** Normal form of a title search (both the stored text and the query): NFKC, trimmed, lower-cased. */
+export function normalizeTitleSearch(value: string): string {
+  return value.normalize('NFKC').trim().toLocaleLowerCase();
+}
+
+/** A playlist's names for the title search: title, name and each translation (see OwnershipRow.searchText). */
+export function playlistSearchText(obj: Raw): string | null {
+  const localized = obj.titleLocalized && typeof obj.titleLocalized === 'object' && !Array.isArray(obj.titleLocalized) ? Object.values(obj.titleLocalized as Raw) : [];
+  const names = [obj.title, obj.name, ...localized].filter((v): v is string => typeof v === 'string' && !!v.trim()).map(normalizeTitleSearch);
+  return names.length ? [...new Set(names)].join('\n') : null;
 }
 
 /**
@@ -261,6 +278,7 @@ export function projectOwnership(kind: OwnershipKind, id: string, raw: unknown):
       // Watch later and other system playlists are listed in the Library only
       status: typeof obj.systemType === 'string' || id.startsWith('watch-later-') ? 'system' : null,
       title: text(obj.name) ?? text(obj.title),
+      searchText: playlistSearchText(obj),
       handle: null,
       email: null,
       isVerified: false,
@@ -361,7 +379,7 @@ export function ownershipTombstone(kind: OwnershipKind): string {
 const OWNERSHIP_CHANGED = `(${[
   'owner_id', 'channel_id', 'is_public', 'is_hidden', 'is_deleted', 'is_live', 'duration', 'schedule_status', 'upload_status',
   'views', 'created_at', 'updated_at', 'admin_title', 'handle', 'email', 'is_verified', 'is_suspended', 'subscribers',
-  'admin_cols', 'is_short', 'needs_format', 'studio_status', 'category', 'language', 'status',
+  'admin_cols', 'is_short', 'needs_format', 'studio_status', 'category', 'language', 'status', 'search_text',
 ].map((c) => `${OWNERSHIP_TABLE}.${c} IS NOT excluded.${c}`).join(' OR ')})`;
 
 export function ownershipUpsertStatement(db: SearchDb, row: OwnershipRow, now: number, version = now): SearchStatement {
@@ -370,8 +388,8 @@ export function ownershipUpsertStatement(db: SearchDb, row: OwnershipRow, now: n
   return db.prepare(
     `INSERT INTO ${OWNERSHIP_TABLE} (kind, id, owner_id, channel_id, is_public, is_hidden, is_deleted, is_live, duration, schedule_status, upload_status, views, created_at, updated_at, indexed_at, source_version,
        admin_title, handle, email, is_verified, is_suspended, subscribers, admin_cols, is_short, needs_format,
-       studio_status, category, language, status)
-     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       studio_status, category, language, status, search_text)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
      WHERE ${NOT_TOMBSTONED}
      ON CONFLICT(kind, id) DO UPDATE SET
        owner_id = excluded.owner_id, channel_id = excluded.channel_id, is_public = excluded.is_public,
@@ -382,6 +400,7 @@ export function ownershipUpsertStatement(db: SearchDb, row: OwnershipRow, now: n
        admin_title = excluded.admin_title, handle = excluded.handle, email = excluded.email, is_verified = excluded.is_verified,
        is_suspended = excluded.is_suspended, subscribers = excluded.subscribers, admin_cols = excluded.admin_cols, is_short = excluded.is_short, needs_format = excluded.needs_format,
        studio_status = excluded.studio_status, category = excluded.category, language = excluded.language, status = excluded.status,
+       search_text = excluded.search_text,
        views = max(excluded.views, ${OWNERSHIP_TABLE}.views)
      WHERE excluded.source_version >= ${OWNERSHIP_TABLE}.source_version
        AND (excluded.source_version > ${OWNERSHIP_TABLE}.source_version OR ${OWNERSHIP_CHANGED})`,
@@ -390,7 +409,7 @@ export function ownershipUpsertStatement(db: SearchDb, row: OwnershipRow, now: n
     int(row.isLive), row.duration, row.scheduleStatus, row.uploadStatus, row.views, row.createdAt, row.updatedAt, now, version,
     row.title ?? null, row.handle ?? null, row.email ?? null, int(row.isVerified === true), int(row.isSuspended === true),
     row.subscribers ?? 0, OWNERSHIP_ADMIN_COLS_VERSION, int(row.isShort), int(row.needsFormat),
-    row.studioStatus, row.category, row.language, row.status ?? null,
+    row.studioStatus, row.category, row.language, row.status ?? null, row.searchText ?? null,
     ownershipTombstone(row.kind), row.id, version,
   );
 }

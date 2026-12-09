@@ -506,9 +506,12 @@ export interface AdminCreatorRow {
 
 export interface AdminCreatorsPage {
   items: AdminCreatorRow[];
+  /** -1: not known (a filter and a tier together, from the index) */
   total: number;
   page: number;
   pageSize: number;
+  /** Keyset cursor of the next page ('' after the last; absent before the index is filled) */
+  cursor?: string;
   /** Users who hit an upload limit in the last 24 hours */
   limitHits24h: number;
   /** Users who hit an upload limit in the last 7 days (the page's notice) */

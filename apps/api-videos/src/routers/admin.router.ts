@@ -812,6 +812,7 @@ const CreatorQuery = z.object({
 	q: z.string().max(200).optional(),
 	filter: z.enum(ADMIN_CREATOR_FILTERS).optional(),
 	tierId: z.string().max(40).optional(),
+	cursor: z.string().max(400).optional(),
 	...page,
 });
 const TierAssign = z

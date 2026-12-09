@@ -69,6 +69,8 @@ export interface IndexStatusEntry {
 export interface IndexStats {
   indices: IndexStatusEntry[];
   totalVideos: number;
+  /** False until the admin job has counted the videos stored before the count existed (admin-api #191) */
+  totalVideosCounted?: boolean;
 }
 
 export interface ActionResponse {
@@ -285,6 +287,8 @@ export interface ProcessingErrorsResponse {
   indexDrift?: IndexDrift[];
   /** Search tables short of the indexable objects in R2, per entity (absent from older builds) */
   searchDrift?: SearchIndexDrift[];
+  /** Admin list counts and indexes the admin job has not filled yet (null: filled; absent from older builds) */
+  adminLists?: { creators: boolean; posts: boolean; videosCounted: boolean; rebuild: AdminJob | null } | null;
   /** Per-object index repairs: pending count, failed ones (Retry) and the latest repair job (absent from older builds) */
   indexRepairs?: IndexRepairs | null;
   /** Latest reconcile/rebuild job of each index, with its progress (absent from older builds) */
@@ -297,7 +301,7 @@ export type IndexDrift = OwnershipDrift & { rebuild: AdminJob | null };
 export type SearchIndexDrift = SearchDrift & { rebuild: AdminJob | null };
 export interface IndexRepairs { pending: number; failedTotal: number; failed: IndexRepair[]; job: AdminJob | null }
 /** Index the Rebuild button targets: an ownership kind or a search table. */
-export type IndexRebuildKind = 'video' | 'channel' | 'profile' | 'playlist' | 'stream' | `search:${'video' | 'channel' | 'playlist' | 'post'}`;
+export type IndexRebuildKind = 'video' | 'channel' | 'profile' | 'playlist' | 'stream' | 'admin-lists' | `search:${'video' | 'channel' | 'playlist' | 'post'}`;
 /** Wrong-shape thumbnails an admin replaces by hand (imported or custom: never auto-replaced). */
 export interface ThumbnailFlagged {
   runId: string;

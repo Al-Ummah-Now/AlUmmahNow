@@ -2,6 +2,7 @@ import { runRetryFailedStep } from './retryFailed';
 import { runChannelDesignPublish, type DesignEnv } from '../channel-design/service';
 import { CAPTION_TITLE_JOB, runBulkCaptionTitles, type BulkCaptionTitleEnv } from '../translate/bulk-caption-titles';
 import { hasOnlyPlaceholderTitles, placeholderTitleSnapshot } from '@al-ummah/shared-types';
+import { isAdminIndexComplete } from './adminListIndexes';
 /**
  * Admin actions on platform content, called by admin-api through
  * /internal/admin/* (admin-api checks the admin's permissions and writes the
@@ -2236,6 +2237,11 @@ export async function restorePlaylist(env: AdminServiceEnv, id: string): Promise
 const POST_KEY = /^posts\/([^/]+)\/([^/]+)\.json$/;
 
 export async function listPosts(env: AdminServiceEnv, query: { q?: string; channelId?: string; ownerId?: string; cursor?: string | null; pageSize?: number }) {
+	// The admin posts index (lib/admin/postIndex.ts) once the admin job has filled it; the R2 scan below until then
+	if (await isAdminIndexComplete(env.SEARCH_DB as never, 'posts')) {
+		const { adminPostsPage } = await import('./postIndex');
+		return adminPostsPage(env.SEARCH_DB as never, query);
+	}
 	const { values, nextCursor } = await scanMatching(env.community_posts, {
 		prefix: query.channelId ? `posts/${query.channelId}/` : 'posts/',
 		cursor: query.cursor,
@@ -2838,6 +2844,8 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'videos.repair-thumbnails': (env, job) => runThumbnailRepairStep(env as ThumbnailRepairEnv, job) as unknown as Promise<JobOutcome>,
 	// Ownership index rebuild (lib/search/ownershipRebuild.ts), started from the Errors page's drift flag
 	'search.rebuild-ownership': (env, job) => runOwnershipRebuildStep(env as OwnershipRebuildEnv, job),
+	// Admin list counts and indexes of migration 0154 (lib/admin/adminListIndexes.ts), started by an admin
+	'search.rebuild-admin-lists': async (env, job) => (await import('./adminListIndexes')).runAdminListsStep(env as never, job),
 	// Bulk adds to a channel playlist above the inline cap, or after an inline write failed (lib/playlistBulk.ts)
 	'playlist.add-videos': (env, job) => runPlaylistAddStep(env as PlaylistEnv, job),
 	// Admin Tools import: a file's sidecars onto its video (lib/admin/importAttach.ts, wiki TOOLS-ADMIN TA-6)

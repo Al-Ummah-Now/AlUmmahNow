@@ -141,6 +141,8 @@ describe('personal playlists: a user without a channel', () => {
 		const unl = await createPersonal(e, { title: 'Unlisted one', visibility: 'unlisted' });
 		await call(e, 'member', 'POST', '/api/playlists', { title: 'Channel one' }, 'member-ch');
 		await call(e, 'other', 'POST', '/api/playlists', { title: 'Someone else' });
+		// The list reads the ownership index (#1441); this harness has no write sync, so a pass builds it
+		await runOwnershipPass(e as never, 'playlist', { maxPages: 10 });
 
 		const mine = await call(e, ME, 'GET', '/api/playlists?mine=true&limit=50');
 		assert.equal(mine.status, 200);

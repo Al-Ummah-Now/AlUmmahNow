@@ -37,13 +37,14 @@ import { normalizeHandleInput } from "../../lib/channelHandles";
 import { isChannelVisibleTo } from "../../lib/channelAbout";
 import { toPublicChannels } from "../../lib/public-views";
 import { subscribedChannelIds } from "../../lib/subscription-store";
-import { collectPersonalPlaylists } from "../../lib/personalPlaylists";
+import { pageFromIndex } from "../../lib/search/indexPage";
+import { scanFill } from "../../lib/listFill";
 import { canViewPlaylist, isPersonalPlaylist, toPlaylistResponse } from "../../lib/playlists";
 import { isSystemPlaylist } from "../../lib/library";
 import { withPlaylistCovers } from "../../lib/playlistCovers";
 import { cachedBan } from "../../lib/admin/bans";
 import { edgeCacheUrl, readEdgeCache, writeEdgeCache } from "../../lib/edge-cache";
-import { ownedChannelIds, waitUntilOf } from "../../lib/search/ownership";
+import { ownedChannelIds, playlistListIds, scheduleOwnershipHeal, waitUntilOf } from "../../lib/search/ownership";
 import type { SearchDb } from "@al-ummah/shared-types";
 
 type ProfileType = z.infer<typeof BusinessProfile>;
@@ -304,9 +305,23 @@ export class UserPlaylistsPublicList extends OptionalAuthRoute {
 		const listed = (playlist: PlaylistType | null): playlist is PlaylistType =>
 			!!playlist && playlist.userId === userId && isPersonalPlaylist(playlist)
 			&& canViewPlaylist(playlist, null) && !isSystemPlaylist(playlist);
-		const { playlists } = await collectPersonalPlaylists(c.env as never, userId, listed as never);
-		playlists.sort((a, b) => (b.dateModified || '').localeCompare(a.dateModified || ''));
-		const items = await withPlaylistCovers(c.env, playlists.slice(0, PLAYLISTS_MAX).map(toPlaylistResponse), null);
+		// The newest PLAYLISTS_MAX by last change: one keyset page of the ownership index (owner, no
+		// channel, public), each one checked on load (#1441: never a scan of the playlists bucket)
+		const repository = new R2Repository<PlaylistType>(c.env.playlists);
+		const page = await pageFromIndex<PlaylistType>({
+			cursor: null,
+			sort: 'updated',
+			limit: PLAYLISTS_MAX,
+			fetch: (after, pageLimit, offset) => playlistListIds(c.env as never, { channelId: null, ownerId: userId, sort: 'updated', limit: pageLimit, after, offset, privateFor: null }),
+			load: (id) => repository.getObject(id),
+			isListed: listed,
+		});
+		// Without an index (a local run, no SEARCH_DB): one bounded fill of the bucket (lib/listFill.ts).
+		// A database error is a 503 (IndexUnavailableError from the read), never a scan.
+		const scanned = page ? null : await scanFill<PlaylistType>({ bucket: c.env.playlists, cursor: null, limit: PLAYLISTS_MAX, load: (key) => repository.getObject(key), isListed: listed, label: 'UserPlaylistsPublicList' });
+		if (page?.incomplete) scheduleOwnershipHeal(c.env as never, waitUntilOf(c as never), 'playlist');
+		const sorted = page ? page.items : scanned!.items.sort((a, b) => (b.dateModified || '').localeCompare(a.dateModified || ''));
+		const items = await withPlaylistCovers(c.env, sorted.map(toPlaylistResponse), null);
 		const response = { success: true, result: { items } };
 		if (key) writeEdgeCache(key, response, PUBLIC_CACHE_SECONDS, waitUntilOf(c as never));
 		return response;
