@@ -1,11 +1,11 @@
 /**
  * Platform settings → Retention (#1432): the admin copy (`{restoreDays}`, `{errorDays}`) promises a deletion
- * made now the configured restore window (an earlier one keeps its own), and the Errors page's window in force. Its own file because
- * lib/retention-params.ts loads the auth client (the full install has it).
+ * made now the configured restore window (an earlier one keeps its own), and the Errors page's window in force.
+ * It imports lib/retention-defaults.ts, not lib/retention-params.ts, which loads the auth client.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { toTranslatorDefaults } from '../src/lib/retention-params';
+import { toTranslatorDefaults } from '../src/lib/retention-defaults';
 
 describe('retention copy defaults', () => {
   it('a deletion now is promised the configured window, not a longer one an earlier deletion keeps', () => {
