@@ -5447,7 +5447,7 @@ const ar: Messages = {
     logsTitle: 'سطور السجل',
     logsIntro: 'تحذيرات وأخطاء عامل الوسائط، وكل سطور حاوية المحوِّل. تُحمَّل عند الطلب.',
     logsFilter: 'المرئي',
-    logsFilterHint: 'اختياري. اختر مرئيًا بالعنوان، أو الصق معرّف مرئي أو مهمة.',
+    logsFilterHint: 'اختياري. ابحث عن مرئي بعنوانه.',
     logsFilterInvalid: 'أدخل معرّف مرئي أو مهمة (من {#8} إلى {#64} حرفًا أو رقمًا أو شرطة).',
     logsHours: 'المدة',
     logsHoursOption: 'آخر {n, plural, one {ساعة واحدة} two {ساعتين} few {# ساعات} many {# ساعة} other {# ساعة}}',
