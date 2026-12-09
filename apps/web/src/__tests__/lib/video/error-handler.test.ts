@@ -17,6 +17,10 @@ describe('VideoErrorHandler', () => {
     errorHandler = createVideoErrorHandler();
   });
 
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   describe('categorizeError', () => {
     it('should categorize Video.js network errors', () => {
       const videoJsError = { code: 2, message: 'Network error' };

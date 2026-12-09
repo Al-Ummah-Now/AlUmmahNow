@@ -157,6 +157,7 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
     jest.clearAllMocks();
     jest.useFakeTimers();
     mockFeatures = {};
+    (mockPlayer.error as jest.Mock).mockReturnValue(null);
 
     // Configure the mocked module exports here (kept out of the hoisted jest.mock
     // factories to avoid a TDZ error referencing module-scope consts).

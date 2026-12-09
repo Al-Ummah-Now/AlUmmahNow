@@ -160,10 +160,12 @@ export async function announceAndRecordProcessingResult(
 	video: AnnounceableRecord,
 	status: ProcessingResult,
 ): Promise<void> {
-	// A newly ready video is now publicly listable: drop cached first pages of
-	// GET /api/videos, /api/trending, and /api/recommendations at once so visitors
-	// do not see a stale pre-ready snapshot for up to FIRST_PAGE_TTL_SECONDS (30s).
-	if (status === 'ready') {
+	// A newly ready video that is publicly visible is now listable: drop cached first
+	// pages of GET /api/videos, /api/trending, and /api/recommendations at once so
+	// visitors do not see a stale pre-ready snapshot for up to FIRST_PAGE_TTL_SECONDS (30s).
+	// Non-public uploads (private, unlisted, draft, scheduled, review-held) stay out of
+	// public lists and must not evict the shared caches.
+	if (status === 'ready' && isVideoPubliclyVisible({ ...video, uploadStatus: 'ready' })) {
 		await bumpVideoListGenerationNow();
 	}
 	await announceProcessingResult(env, video, status);

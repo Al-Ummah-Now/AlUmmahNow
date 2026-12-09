@@ -10,7 +10,7 @@
  * media and index the video and the stream). The scheduler Worker takes no part.
  */
 import { isMadeForKids, type ContentFlagFields } from '@al-ummah/shared-types';
-import { LIVE_METADATA_TABLE, isShort, isVideoOpenToAnyone, isVideoReady, isVideoRemoved, isOpenByLink, featureGate, tierAllowsLiveCapability, type PremiereHold, type VideoObject } from '@al-ummah/shared-types';
+import { LIVE_METADATA_TABLE, isShort, isVideoOpenToAnyone, isVideoPubliclyVisible, isVideoReady, isVideoRemoved, isOpenByLink, featureGate, tierAllowsLiveCapability, type PremiereHold, type VideoObject } from '@al-ummah/shared-types';
 import { channelOwnerTier } from '../creatorTiers';
 import { hasSuspensionHolds } from '../admin/frozen';
 import { logger } from '../logger';
@@ -321,7 +321,7 @@ async function finishStart(env: PremiereEnv, stream: PremiereStream, now: number
 		markPublished(before as never, fresh as never, fresh.dateModified);
 		return true;
 	});
-	if (video) await bumpVideoListGenerationNow();
+	if (video && isVideoPubliclyVisible(video)) await bumpVideoListGenerationNow();
 	// One notification per premiere: this one, and not "new video" too (the processor de-duplicates repeats)
 	const owner = await ownerNow(env, stream);
 	const announced = !stream.channelId || (!!owner && await announceLiveStarted(env as never, { id: stream.id, channelId: stream.channelId, userId: owner, title: stream.title, madeForKids: isMadeForKids(video as ContentFlagFields | null) || stream.madeForKids === true }).catch(() => false));

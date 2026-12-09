@@ -390,7 +390,7 @@ async function retrySqliteBusy<T>(read: () => Promise<T>): Promise<T> {
  * auth user whose email starts with e2e+<marker>): every D1 table, every R2 object (bodies up to
  * 256 KB), every KV key and value, the fake Bunny and image store. The seed never matches.
  */
-async function scanLeftovers(mf: MiniflareInstance, prepared: Prepared[], marker: string, recordedIds: string[] = [], limit = 300): Promise<{ marker: string; runUserIds: string[]; hits: Hit[]; truncated: boolean }> {
+export async function scanLeftovers(mf: MiniflareInstance, prepared: Prepared[], marker: string, recordedIds: string[] = [], limit = 300): Promise<{ marker: string; runUserIds: string[]; hits: Hit[]; truncated: boolean }> {
   const hits: Hit[] = [];
   const MAX = Math.min(Math.max(limit, 1), 20_000);
   // A full dump (limit > 300) keeps more of each hit, to tell what the row holds
@@ -437,16 +437,20 @@ async function scanLeftovers(mf: MiniflareInstance, prepared: Prepared[], marker
       const bucket = await mf.getR2Bucket(String(b.binding), p.name);
       let cursor: string | undefined;
       do {
-        const page = await bucket.list({ cursor, limit: 1000 });
+        const page = await retrySqliteBusy(() => bucket.list({ cursor, limit: 1000 }));
         for (const object of page.objects) {
           if (holds(object.key)) add({ store: id, location: object.key, sample: object.key });
           else if (object.size <= 256 * 1024) {
             let text = '';
             try {
-              text = (await (await bucket.get(object.key))?.text()) ?? '';
+              const obj = await retrySqliteBusy(() => bucket.get(object.key));
+              if (obj === null) continue;
+              text = await obj.text();
             } catch (error) {
-              // Concurrent purge/erasure can unlink an R2 blob between list() and get() (#1520)
-              if ((await bucket.head(object.key).catch(() => null)) === null) continue;
+              // Concurrent purge/erasure can unlink an R2 blob between list() and get()/text() (#1520).
+              // Only skip when head() resolves to null (key actually gone); propagate real errors.
+              const head = await retrySqliteBusy(() => bucket.head(object.key));
+              if (head === null) continue;
               throw error;
             }
             if (holds(text)) add({ store: id, location: object.key, sample: text });
@@ -462,18 +466,21 @@ async function scanLeftovers(mf: MiniflareInstance, prepared: Prepared[], marker
       const kv = await mf.getKVNamespace(String(k.binding), p.name);
       let cursor: string | undefined;
       do {
-        const page = await kv.list({ cursor });
+        const page = await retrySqliteBusy(() => kv.list({ cursor }));
         for (const { name } of page.keys) {
           if (holds(name)) add({ store: `kv:${String(k.binding)}`, location: name, sample: name });
           else {
-            let value = '';
+            let value: string | null;
             try {
-              value = (await kv.get(name)) ?? '';
+              value = await retrySqliteBusy(() => kv.get(name));
             } catch (error) {
-              // Concurrent delete between list() and get() (#1520)
-              if ((await kv.get(name).catch(() => null)) === null) continue;
+              // Concurrent delete between list() and get() can drop the blob before read (#1520).
+              // Only skip when a follow-up get() resolves to null; propagate real errors.
+              const check = await retrySqliteBusy(() => kv.get(name));
+              if (check === null) continue;
               throw error;
             }
+            if (value === null) continue;
             if (holds(value)) add({ store: `kv:${String(k.binding)}`, location: name, sample: value });
           }
         }

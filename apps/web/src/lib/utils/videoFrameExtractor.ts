@@ -104,6 +104,7 @@ export async function extractVideoFrames(
 
     // Handle video metadata loaded
     video.addEventListener('loadedmetadata', () => {
+      if (settled) return;
       const duration = video.duration;
       // The frame keeps the video's own aspect ratio (vertical, square, 4:3…)
       sizeCanvasToVideo(canvas, video);
