@@ -45,6 +45,7 @@ jest.mock('@/lib/api/audio-tracks', () => {
 import { uploadAudioFile, type AudioTracksView, type StudioAudioTrack } from '@/lib/api/audio-tracks';
 import { addLimitMessage, fileProblem, stateTone, streamText, trackStatusText, uploadPercent } from '../audio-track-model';
 import AudioTracksPanel from '../AudioTracksPanel';
+import AudioTrackDialog from '../AudioTrackDialog';
 
 const ORIG: StudioAudioTrack = { id: 'orig', language: 'ar', label: 'العربية', kind: 'original', isDefault: true, state: 'ready', source: 'original', createdAt: 'x' };
 const EN: StudioAudioTrack = { id: 'ten1234567890', language: 'en', label: 'English', kind: 'dub', isDefault: false, state: 'ready', source: 'upload', bytes: 100, createdAt: 'x' };
@@ -242,5 +243,29 @@ describe('AudioTracksPanel', () => {
     const rows = await screen.findAllByTestId('audio-track');
     fireEvent.click(within(rows[1]!).getByTestId('audio-track-default'));
     await waitFor(() => expect(updateAudioTrack).toHaveBeenCalledWith('v1', EN.id, { isDefault: true }));
+  });
+
+  it('uses a localized file picker button and filename label instead of the native browser picker (#1497)', () => {
+    const { unmount } = render(
+      <AudioTrackDialog videoId="v1" track={null} view={view()} t={AUDIO_TRACKS_AR} lang="ar" onDone={jest.fn()} onClose={jest.fn()} onDetect={jest.fn()} />,
+    );
+    const input = screen.getByTestId('audio-track-file');
+    expect(input).toHaveClass('sr-only');
+    expect(screen.getByTestId('audio-track-file-button')).toHaveTextContent(AUDIO_TRACKS_AR.form.chooseFile);
+    expect(screen.getByTestId('audio-track-file-name')).toHaveTextContent(AUDIO_TRACKS_AR.form.noFileChosen);
+    const clickSpy = jest.spyOn(input, 'click').mockImplementation(() => undefined);
+    fireEvent.click(screen.getByTestId('audio-track-file-button'));
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    clickSpy.mockRestore();
+
+    fireEvent.change(input, { target: { files: [new File(['x'], 'tafsir-dub.mp3', { type: 'audio/mpeg' })] } });
+    expect(screen.getByTestId('audio-track-file-name')).toHaveTextContent('tafsir-dub.mp3');
+    unmount();
+
+    render(
+      <AudioTrackDialog videoId="v1" track={null} view={view()} t={AUDIO_TRACKS_EN} lang="en" onDone={jest.fn()} onClose={jest.fn()} onDetect={jest.fn()} />,
+    );
+    expect(screen.getByTestId('audio-track-file-button')).toHaveTextContent(AUDIO_TRACKS_EN.form.chooseFile);
+    expect(screen.getByTestId('audio-track-file-name')).toHaveTextContent(AUDIO_TRACKS_EN.form.noFileChosen);
   });
 });

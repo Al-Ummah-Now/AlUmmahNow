@@ -64,6 +64,23 @@ describe('ConfirmDialog', () => {
     assert.ok(html.includes(`اكتب ${ar.confirmDialog.deleteWord} للتأكيد`));
     assert.ok(html.includes(ar.content.cancel));
   });
+
+  it('keeps hyphenated emails and @handles as non-breaking units in en and ar (#774)', () => {
+    for (const locale of ['en', 'ar'] as const) {
+      const html = render(
+        {
+          title: locale === 'ar' ? 'نقل هذه القناة إلى \u2068qa-creator@delivered.resend.dev\u2069 \u2068(usr_1)\u2069؟' : 'Move this channel to \u2068qa-creator@delivered.resend.dev\u2069 \u2068(usr_1)\u2069?',
+          body: 'Transfer @qa-channel to qa-creator@delivered.resend.dev.',
+          typeToConfirm: ['@qa-channel', 'usr_1'],
+          typeToConfirmLabel: locale === 'ar' ? 'اكتب \u2068@qa-channel\u2069 أو \u2068qa-creator@delivered.resend.dev\u2069 للتأكيد' : 'Type \u2068@qa-channel\u2069 or \u2068qa-creator@delivered.resend.dev\u2069 to confirm',
+        },
+        locale,
+      );
+      assert.match(html, /<bdi class="inline-block max-w-full \[overflow-wrap:anywhere\]">\u2068qa-creator@delivered\.resend\.dev\u2069<\/bdi>/);
+      assert.match(html, /<bdi class="inline-block max-w-full \[overflow-wrap:anywhere\]">\u2068@qa-channel\u2069<\/bdi>/);
+      assert.match(html, /<bdi class="inline-block max-w-full \[overflow-wrap:anywhere\]">qa-creator@delivered\.resend\.dev<\/bdi>/);
+    }
+  });
 });
 
 describe('no browser prompts', () => {

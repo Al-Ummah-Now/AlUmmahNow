@@ -21,7 +21,7 @@ import { Chip, smallButtonClass, tableWrapClass, tdClass, thClass, wideOnly } fr
 import { ErrorAlert, cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { deliveryFormats } from '../format';
-import { ITEM_STATES, ITEM_STATE_LABEL, ITEM_TONE, RUN_STATUS_LABEL, RUN_TONE, SKIP_LABEL, STEP_LABEL, isLive, scopeChannelRefs, scopeText, dangerLargeButtonClass } from './labels';
+import { ITEM_STATES, ITEM_STATE_LABEL, ITEM_TONE, RUN_STATUS_LABEL, RUN_TONE, SKIP_LABEL, STEP_LABEL, backfillErrorText, isLive, scopeChannelRefs, scopeText, dangerLargeButtonClass } from './labels';
 import { useFormats } from './useFormats';
 import { useNames } from '@/components/audit/useNames';
 import { NumberField } from '@/components/forms/NumberField';
@@ -342,7 +342,16 @@ function ItemRow({ item, f, selected, onSelect, onRetry }: { item: BackfillItem;
         <div className="mt-1 text-sm">
         {item.error && (
           <div className="text-danger-fg break-words" data-testid="backfill-item-error">
-            {item.errorStep ? `${t(STEP_LABEL[item.errorStep as keyof typeof STEP_LABEL] ?? 'mediaBackfill.stepOther')}: ` : ''}{item.error}
+            <span>
+              {item.errorStep ? `${t(STEP_LABEL[item.errorStep as keyof typeof STEP_LABEL] ?? 'mediaBackfill.stepOther')}: ` : ''}
+              {backfillErrorText(t, item.error, item.errorCode, item.errorStep)}
+            </span>
+            <details className="mt-1">
+              <summary className="cursor-pointer text-xs text-fg-muted py-0.5 w-fit">{t('mediaBackfill.errorDetails')}</summary>
+              <code className="mt-1 block whitespace-pre-wrap break-all rounded bg-surface-2 p-2 text-xs text-fg-muted" dir="ltr">
+                {item.error}
+              </code>
+            </details>
           </div>
         )}
         {checks && item.state === 'verified' && (

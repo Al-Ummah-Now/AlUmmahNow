@@ -176,6 +176,38 @@ export interface BackfillRun {
 	stopReason: string | null;
 }
 
+/** Machine-readable category of a backfill item or Bunny removal error, for localised UI copy (#1491). */
+export type BackfillErrorCode =
+	| 'bunny_not_found'
+	| 'bunny_http'
+	| 'checksum_mismatch'
+	| 'copy_incomplete'
+	| 'storage_unbound'
+	| 'video_deleted'
+	| 'video_held'
+	| 'not_verified'
+	| 'rendition_missing'
+	| 'verification_failed'
+	| 'transcode_failed'
+	| 'unknown';
+
+/** Classify a stored backfill or removal error string into a translatable error code. */
+export function backfillErrorCode(error: string | null | undefined, step?: string | null): BackfillErrorCode | null {
+	if (!error || !error.trim()) return null;
+	if (/Bunny answered HTTP 404\b|thumbnail from Bunny \(HTTP 404\)/i.test(error)) return 'bunny_not_found';
+	if (/Bunny answered HTTP \d+|Bunny sent no body|Could not read the thumbnail from Bunny/i.test(error)) return 'bunny_http';
+	if (/checksum mismatch/i.test(error)) return 'checksum_mismatch';
+	if (/^Range .*: got |copy has a gap/i.test(error)) return 'copy_incomplete';
+	if (/not bound|not configured/i.test(error)) return 'storage_unbound';
+	if (/video was deleted/i.test(error)) return 'video_deleted';
+	if (/under a hold/i.test(error)) return 'video_held';
+	if (/not verified at its current rendition/i.test(error)) return 'not_verified';
+	if (/R2 rendition is /i.test(error)) return 'rendition_missing';
+	if (/^Verification failed:/i.test(error)) return 'verification_failed';
+	if (step === 'transcode' || /transcod/i.test(error)) return 'transcode_failed';
+	return 'unknown';
+}
+
 export interface BackfillItem {
 	runId: string;
 	videoId: string;
@@ -194,6 +226,7 @@ export interface BackfillItem {
 	spentUsd: number;
 	skipReason: BackfillSkipReason | null;
 	error: string | null;
+	errorCode?: BackfillErrorCode | null;
 	errorStep: string | null;
 	attempts: number;
 	checks: BackfillChecks | null;
@@ -380,6 +413,8 @@ export type BunnyRemovalStatus = 'scheduled' | 'removing' | 'removed' | 'cancell
 
 export interface BunnyRemoval {
 	videoId: string;
+	/** Video title for display in admin UI (null/undefined if the video record has no title or is gone). */
+	title?: string | null;
 	libraryId: number;
 	status: BunnyRemovalStatus;
 	scheduledBy: string;
@@ -387,6 +422,7 @@ export interface BunnyRemoval {
 	deleteAfter: string;
 	removedAt: string | null;
 	error: string | null;
+	errorCode?: BackfillErrorCode | null;
 }
 
 export interface BunnyLibrarySummary {

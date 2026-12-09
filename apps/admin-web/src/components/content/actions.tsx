@@ -5,7 +5,7 @@
  * error (from the admin-api error code), refresh the page on success, and a
  * confirm dialog for destructive or user-visible changes.
  */
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ActionResult } from '@/lib/api/errors';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -127,6 +127,28 @@ interface ConfirmDialogProps extends ConfirmDialogContent {
   onConfirm: (reason: string) => void;
 }
 
+/** Matches emails and @handles (with optional surrounding bidi isolates) so they stay together instead of breaking at a hyphen (#774). */
+const NON_BREAKING_TOKEN = /(\u2068?(?:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|(?<![A-Za-z0-9._%+-])@[A-Za-z0-9][A-Za-z0-9._-]*)\u2069?)/g;
+
+/**
+ * Renders dialog copy with emails and @handles as atomic inline-blocks: they move to the next line
+ * whole instead of splitting at a hyphen (qa- / creator@...), while max-w-full + overflow-wrap:anywhere
+ * still breaks an extraordinarily long address as a last resort so it never overflows the dialog.
+ */
+export function renderConfirmText(text: string): ReactNode {
+  const parts = text.split(NON_BREAKING_TOKEN);
+  if (parts.length === 1) return text;
+  return parts.map((part, i) =>
+    i % 2 === 1 ? (
+      <bdi key={i} className="inline-block max-w-full [overflow-wrap:anywhere]">
+        {part}
+      </bdi>
+    ) : (
+      part
+    ),
+  );
+}
+
 /** True when the typed text matches the required value (surrounding spaces ignored). */
 export function typedMatches(typed: string, required: string | readonly string[] | undefined): boolean {
   const values = confirmValuesOf(required);
@@ -206,15 +228,15 @@ export function ConfirmDialog({ open, onCancel, onConfirm, title, body, bullets,
         }}
       >
         <h2 id={`${ids}-title`} className="text-lg font-semibold [overflow-wrap:anywhere]">
-          {title}
+          {renderConfirmText(title)}
         </h2>
         <p id={`${ids}-body`} className="text-fg-muted text-sm [text-wrap:balance]">
-          {body}
+          {renderConfirmText(body)}
         </p>
         {bullets && bullets.length > 0 && (
           <ul className="list-disc ps-5 space-y-1 text-sm text-fg-muted" data-testid={`${testId}-bullets`}>
             {bullets.map((line) => (
-              <li key={line}>{line}</li>
+              <li key={line}>{renderConfirmText(line)}</li>
             ))}
           </ul>
         )}
@@ -230,7 +252,7 @@ export function ConfirmDialog({ open, onCancel, onConfirm, title, body, bullets,
         {confirmValues.length > 0 && (
           <div className="flex flex-col gap-1">
             <label htmlFor={`${ids}-typed`} className="text-sm text-fg-muted">
-              {typeToConfirmLabel ?? t('content.typeToConfirm', { value: confirmValues[0] })}
+              {renderConfirmText(typeToConfirmLabel ?? t('content.typeToConfirm', { value: confirmValues[0] }))}
             </label>
             <input id={`${ids}-typed`} value={typed} onChange={(e) => setTyped(e.target.value)} dir="auto" autoComplete="off" className={`${fieldClass} w-full`} data-testid={`${testId}-typed`} data-confirm={confirmValues[0]} />
           </div>

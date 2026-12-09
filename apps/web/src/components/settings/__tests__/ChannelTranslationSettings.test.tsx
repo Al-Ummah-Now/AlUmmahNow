@@ -2,8 +2,13 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CAPTIONS_EN } from '@al-ummah/shared-types';
 
+let mockLang: 'en' | 'ar' = 'en';
 jest.mock('@/hooks/useLanguage', () => ({
-  useLanguage: () => ({ t: jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS, lang: 'en', isRTL: false }),
+  useLanguage: () => ({
+    t: mockLang === 'ar' ? jest.requireActual('@/lib/i18n/translations/ar').AR_TRANSLATIONS : jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS,
+    lang: mockLang,
+    isRTL: mockLang === 'ar',
+  }),
 }));
 let mockFeatures: Record<string, boolean> = {};
 const mockRefreshFeatures = jest.fn(async () => undefined);
@@ -33,6 +38,7 @@ const saheeh = { language: 'en', id: 20, name: 'Saheeh International', source: '
 
 describe('ChannelTranslationSettings', () => {
   beforeEach(() => {
+    mockLang = 'en';
     mockFeatures = { viewerTranslatedTitles: true, quranEditions: true };
     Object.values(api).forEach((f) => f.mockReset());
     api.getChannelTranslationSettings.mockResolvedValue({ ok: true, data: { viewerTitles: true, platformEnabled: false } });
@@ -103,5 +109,28 @@ describe('ChannelTranslationSettings', () => {
     });
     expect(api.setChannelTranslationSettings).toHaveBeenCalledWith('c1', false);
     expect(box).not.toBeChecked();
+  });
+
+  it('sets LTR direction on Latin edition names in Arabic RTL UI and renders the full name underneath (#1497)', async () => {
+    mockLang = 'ar';
+    const longUrdu = { id: 97, name: 'Tafheem e Quran - Syed Abu Ali Maududi', language: 'ur' };
+    const arabicScriptUrdu = { id: 234, name: 'تفہیم القرآن', language: 'ur' };
+    api.getChannelQuranEditions.mockResolvedValue({
+      ok: true,
+      data: { editions: [{ language: 'ur', id: 97, name: longUrdu.name, source: 'default' }] },
+    });
+    api.listQuranEditions.mockResolvedValue({ ok: true, data: { editions: [longUrdu, arabicScriptUrdu] } });
+
+    render(<ChannelTranslationSettings channelId="c1" />);
+    const select = await screen.findByTestId('channel-quran-ur-select');
+    await waitFor(() => expect(select).not.toBeDisabled());
+    // Latin edition name keeps dir="ltr" so ellipsis sits at the end instead of cutting the leading "T"
+    expect(select).toHaveAttribute('dir', 'ltr');
+    expect(screen.getByTestId('channel-quran-ur-selected-name')).toHaveTextContent(longUrdu.name);
+
+    // Switching to an RTL-script edition switches the select to dir="rtl"
+    fireEvent.change(select, { target: { value: '234' } });
+    expect(select).toHaveAttribute('dir', 'rtl');
+    expect(screen.getByTestId('channel-quran-ur-selected-name')).toHaveTextContent(arabicScriptUrdu.name);
   });
 });

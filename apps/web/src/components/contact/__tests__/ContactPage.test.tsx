@@ -1,21 +1,22 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CONTACT_AR, CONTACT_EN } from '@al-ummah/shared-types';
+import ContactRoute from '@/app/[locale]/contact/page';
 import { ContactPage } from '..';
 
 let mockLang: 'en' | 'ar' = 'en';
 let mockUser: { id?: string; email: string; name?: string } | null = null;
 let mockProfile: Record<string, unknown> | null = null;
-let mockParams = new URLSearchParams();
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({
     t: mockLang === 'ar' ? jest.requireActual('@/lib/i18n/translations/ar').AR_TRANSLATIONS : jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS,
     lang: mockLang,
+    dir: mockLang === 'ar' ? 'rtl' : 'ltr',
     isRTL: mockLang === 'ar',
   }),
 }));
 jest.mock('@/components/AuthProvider/authContext', () => ({ useAuth: () => ({ user: mockUser }) }));
-jest.mock('next/navigation', () => ({ useSearchParams: () => mockParams, usePathname: () => `/${mockLang}/contact` }));
+jest.mock('next/navigation', () => ({ usePathname: () => `/${mockLang}/contact` }));
 jest.mock('@/lib/logger-client', () => ({ logger: { debug: jest.fn(), warn: jest.fn(), info: jest.fn(), error: jest.fn() } }));
 jest.mock('@/lib/api/profiles-client', () => ({
   fetchProfile: jest.fn(async (_user: unknown, setProfile: (p: unknown) => void) => {
@@ -36,17 +37,26 @@ describe('Contact us page', () => {
     mockLang = 'en';
     mockUser = null;
     mockProfile = null;
-    mockParams = new URLSearchParams();
     fetchMock.mockReset();
     global.fetch = fetchMock as unknown as typeof fetch;
+  });
+
+  it('renders exactly one contact-page landmark directly from ContactRoute without Suspense (#803)', async () => {
+    mockUser = { id: 'u1', email: 'signedin@example.org', name: 'Signed In' };
+    const tree = await ContactRoute({ searchParams: Promise.resolve({ from: '/en/explore', topic: 'problem' }) });
+    // No <Suspense> wrapper: ContactRoute renders ContactPage directly
+    expect(tree.type).toBe(ContactPage);
+    render(tree);
+    expect(screen.getAllByTestId('contact-page')).toHaveLength(1);
+    expect(screen.getByTestId('contact-email')).toHaveValue('signedin@example.org');
+    expect(screen.getByTestId('contact-topic-problem')).toBeChecked();
   });
 
   it('shows the Settings breadcrumb with a way back only when opened from Settings', () => {
     const { unmount } = render(<ContactPage />);
     expect(screen.queryByTestId('settings-breadcrumb')).toBeNull();
     unmount();
-    mockParams = new URLSearchParams('from=/en/settings');
-    render(<ContactPage />);
+    render(<ContactPage initialParams={{ from: '/en/settings' }} />);
     expect(screen.getByTestId('settings-breadcrumb')).toBeInTheDocument();
     expect(screen.getByTestId('settings-back')).toHaveAttribute('href', '/en/settings');
   });
@@ -62,8 +72,7 @@ describe('Contact us page', () => {
 
   it('locks the email to the signed-in account and preselects ?topic=', () => {
     mockUser = { email: 'me@account.org', name: 'Me' };
-    mockParams = new URLSearchParams('topic=problem');
-    render(<ContactPage />);
+    render(<ContactPage initialParams={{ topic: 'problem' }} />);
     expect(screen.getByTestId('contact-email')).toHaveValue('me@account.org');
     expect(screen.getByTestId('contact-email')).toHaveAttribute('readonly');
     expect(screen.getByText(CONTACT_EN.fields.emailLocked)).toBeInTheDocument();

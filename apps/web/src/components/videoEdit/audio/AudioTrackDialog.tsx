@@ -5,7 +5,7 @@
  * a track found in the video's own file), language, name in the player, type and "play first".
  * Editing: language, name and type. Not a <form>: the panel sits inside the video editor's form.
  */
-import React, { useId, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { AUDIO_TRACK_LANGUAGES, apiErrorMessage, defaultAudioTrackLabel, detectedStreamLanguage, AUDIO_LABEL_MAX, type AudioTrackKind, type AudioTrackLanguage, type AudioTracksTranslations, fillTemplate } from '@al-ummah/shared-types';
 import { Loader2, Search } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -38,6 +38,7 @@ const isLanguage = (v: string | undefined): v is AudioTrackLanguage => !!v && AU
 
 export default function AudioTrackDialog({ videoId, track, view, t, lang, spokenLanguage, onDone, onClose, onDetect }: AudioTrackDialogProps) {
   const ids = useId();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const editing = !!track;
   const isOriginal = track?.source === 'original';
   const hasOriginalRow = view.tracks.some((x) => x.source === 'original');
@@ -172,19 +173,42 @@ export default function AudioTrackDialog({ videoId, track, view, t, lang, spoken
 
           {!editing && source === 'upload' && (
             <div className="space-y-1">
-              <label htmlFor={`${ids}-file`} className="text-sm font-medium text-foreground">
+              <label htmlFor={`${ids}-file`} className="block text-sm font-medium text-foreground">
                 {t.form.file}
               </label>
               <input
+                ref={fileInputRef}
                 id={`${ids}-file`}
                 type="file"
                 accept=".mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.mp4,.webm,audio/*"
                 data-testid="audio-track-file"
                 aria-describedby={`${ids}-file-hint`}
                 aria-invalid={!!fileError}
+                tabIndex={-1}
                 onChange={(e) => pickFile(e.target.files?.[0])}
-                className="block w-full text-sm text-foreground file:me-3 file:h-10 file:cursor-pointer file:rounded-md file:border file:border-border file:bg-background file:px-3 file:text-sm file:text-foreground hover:file:bg-muted"
+                className="sr-only"
               />
+              {/* Localised button + filename label: never shows the browser's own English "Choose File / No file chosen" in Arabic (#1497) */}
+              <div className="flex min-h-11 items-center gap-3 rounded-md border border-border bg-background px-2 py-1.5">
+                <button
+                  type="button"
+                  data-testid="audio-track-file-button"
+                  aria-describedby={`${ids}-file-hint`}
+                  disabled={busy}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-md border border-border bg-muted px-3 text-sm font-medium text-foreground hover:bg-muted/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {t.form.chooseFile}
+                </button>
+                <span
+                  data-testid="audio-track-file-name"
+                  dir={file ? 'auto' : undefined}
+                  title={file?.name}
+                  className={`min-w-0 flex-1 truncate text-sm ${file ? 'text-foreground' : 'text-muted-foreground'}`}
+                >
+                  {file ? file.name : t.form.noFileChosen}
+                </span>
+              </div>
               <p id={`${ids}-file-hint`} className={`text-xs ${fileError ? 'text-[var(--fanous-color-error-text)]' : 'text-muted-foreground'}`}>
                 {fileError ?? fillTemplate(lang, t.form.fileHint, { size: maxFileSize(lang) })}
               </p>

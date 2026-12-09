@@ -24,6 +24,7 @@
 --   apps/processor/migrations-notifications/0023_analytics_dedupe.sql
 --   apps/processor/migrations-notifications/0024_discovery_viewer_days.sql
 --   apps/processor/migrations-notifications/0025_analytics_lake.sql
+--   apps/processor/migrations-notifications/0026_analytics_entity_views.sql
 
 CREATE TABLE analytics_daily (entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, day TEXT NOT NULL, metric TEXT NOT NULL, dim TEXT NOT NULL DEFAULT '', value REAL NOT NULL DEFAULT 0, PRIMARY KEY (entity_type, entity_id, day, metric, dim)) WITHOUT ROWID;
 CREATE TABLE analytics_dedupe (day_bucket TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (day_bucket, message_id)) WITHOUT ROWID;
@@ -56,6 +57,7 @@ CREATE TABLE push_devices (install_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, p
 CREATE TABLE review_alerts (review_id TEXT PRIMARY KEY, video_id TEXT, reason TEXT NOT NULL, senior_only INTEGER NOT NULL DEFAULT 0, deadline_at INTEGER, held_at INTEGER NOT NULL, alerted_at INTEGER, escalated_at INTEGER, seniors_at INTEGER, opened_at INTEGER, opened_by TEXT, claimed_at INTEGER, claimed_by TEXT, decided_at INTEGER, alerted_users TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE saved_posts (user_id TEXT NOT NULL, post_id TEXT NOT NULL, channel_id TEXT, saved_at INTEGER NOT NULL, PRIMARY KEY (user_id, post_id));
 CREATE INDEX idx_analytics_daily_day_totals ON analytics_daily (day, entity_type, entity_id, metric) WHERE dim = '' AND metric IN ('views', 'watch_time', 'visits', 'clicks');
+CREATE INDEX idx_analytics_daily_entity_views ON analytics_daily (entity_type, entity_id, day, value) WHERE dim = '' AND metric = 'views';
 CREATE INDEX idx_archive_title_refs_created ON archive_title_refs (created_at);
 CREATE INDEX idx_channel_subscribers_user ON channel_subscribers(user_id);
 CREATE INDEX idx_channel_subscriptions_user ON channel_subscriptions(user_id, created_at);

@@ -85,7 +85,7 @@ test.describe('transcode troubleshooting', () => {
     await expect(row.getByTestId('troubleshoot-cancel')).toBeVisible();
 
     await expect(panel.getByTestId('troubleshoot-logs-need-token')).toBeVisible();
-    await expect(panel.getByTestId('troubleshoot-logs-filter'), '?video= fills the logs filter').toHaveValue(VIDEO);
+    await expect(panel.getByTestId('troubleshoot-logs-filter-chip'), '?video= fills the logs filter').toHaveAttribute('data-id', VIDEO);
     await expect(panel.getByTestId('troubleshoot-logs-load')).toBeDisabled();
     await expect(panel.getByTestId('troubleshoot-token-state')).toHaveText('Not set.');
   });
@@ -118,9 +118,10 @@ test.describe('transcode troubleshooting', () => {
     await expect(lines.locator('li[data-source="worker"]')).toContainText('transcode start failed');
     await expectAxeClean(page, 'token set, logs open, en/dark');
 
-    // Only an id reaches the server
-    await panel.getByTestId('troubleshoot-logs-filter').fill('$workers.scriptName');
-    await expect(panel.getByTestId('troubleshoot-logs-load')).toBeDisabled();
+    // Only a picked video or pasted id reaches the server (raw filter text is never offered as an id)
+    await panel.getByTestId('troubleshoot-logs-filter-clear').click();
+    await panel.getByTestId('troubleshoot-logs-filter-input').fill('$workers.scriptName');
+    await expect(panel.locator('[data-testid="troubleshoot-logs-filter-option"][data-option="useId"]')).toHaveCount(0);
     const refused = await adminApi(`/api/media/troubleshoot/logs?q=${encodeURIComponent('$workers.scriptName')}`, { token: superToken() });
     expect(refused.status, 'a raw filter is refused server-side').toBe(400);
 

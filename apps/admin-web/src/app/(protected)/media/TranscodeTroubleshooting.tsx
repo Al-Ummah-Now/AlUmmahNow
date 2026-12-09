@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from '@/components/AppLink';
-import { explainTranscodeFailure, TROUBLESHOOT_LOG_HOURS, TROUBLESHOOT_TOKEN_CHECKS, type TroubleshootJob, type TroubleshootLogs, type TroubleshootStatus, type TroubleshootTokenView, type VideoFailure } from '@al-ummah/shared-types';
+import { explainTranscodeFailure, TROUBLESHOOT_LOG_HOURS, TROUBLESHOOT_TOKEN_CHECKS, type AdminSuggestion, type TroubleshootJob, type TroubleshootLogs, type TroubleshootStatus, type TroubleshootTokenView, type VideoFailure } from '@al-ummah/shared-types';
 import { FailureWhy } from '@/components/content/failure';
 import { causedByFile, failureIds, failureStepLabel } from '@/lib/video-failure';
 import {
@@ -26,6 +26,7 @@ import { logger } from '@/lib/logger-client';
 import { deliveryFormats } from './format';
 import { API_ERROR_LABEL, REASON_LABEL, STATE_CHIP, STATE_LABEL, TROUBLESHOOT_REFRESH_MS, filterProblem, jobActions, orderJobs, sourceLines, statusNote } from './troubleshoot-view';
 import { Select } from '@/components/select/Select';
+import { Autocomplete } from '@/components/search/Autocomplete';
 
 import { LocalTime } from '@/components/LocalTime';
 import { formatDate } from '@/i18n/translate';
@@ -56,6 +57,13 @@ export function TranscodeTroubleshooting({ initial, canSetToken, focusVideo, fai
   const [stale, setStale] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [logsFilter, setLogsFilter] = useState(focusVideo ?? '');
+  const [logsItem, setLogsItem] = useState<AdminSuggestion | null>(() => {
+    if (!focusVideo) return null;
+    const match = initial?.jobs?.items.find((j) => j.videoId === focusVideo);
+    const title = match?.title ?? loadedFailures?.[focusVideo]?.title;
+    return title ? { kind: 'video', id: focusVideo, label: title, secondary: null, imageUrl: null } : null;
+  });
+  const [logsPickerKey, setLogsPickerKey] = useState(0);
   const logsRef = useRef<HTMLFormElement>(null) as React.RefObject<HTMLFormElement>;
   const inFlight = useRef(false);
 
@@ -124,14 +132,28 @@ export function TranscodeTroubleshooting({ initial, canSetToken, focusVideo, fai
             t={t}
             locale={locale}
             onChanged={refresh}
-            onShowLogs={(videoId) => {
+            onShowLogs={(videoId, title) => {
               setLogsFilter(videoId);
+              setLogsItem(title ? { kind: 'video', id: videoId, label: title, secondary: null, imageUrl: null } : null);
+              setLogsPickerKey((k) => k + 1);
               logsRef.current?.scrollIntoView({ block: 'start' }); // scroll-mt keeps it clear of the sticky header
               // The form reads the filter from state on its next submit
               window.setTimeout(() => logsRef.current?.requestSubmit(), 0);
             }}
           />
-          <LogsViewer formRef={logsRef} filter={logsFilter} setFilter={setLogsFilter} tokenState={data.status.token} t={t} locale={locale} />
+          <LogsViewer
+            formRef={logsRef}
+            filter={logsFilter}
+            filterItem={logsItem}
+            pickerKey={logsPickerKey}
+            setFilter={(id, item) => {
+              setLogsFilter(id);
+              setLogsItem(item);
+            }}
+            tokenState={data.status.token}
+            t={t}
+            locale={locale}
+          />
           <TokenCard token={data.token} canSetToken={canSetToken} t={t} locale={locale} onChanged={refresh} />
         </>
       ) : (
@@ -198,7 +220,7 @@ function when(iso: string | null, locale: string): string | null {
   return Number.isNaN(d.getTime()) ? null : formatDate(d, locale as Locale, true);
 }
 
-function JobsList({ data, focusVideo, failures, failuresKnown, t, locale, onChanged, onShowLogs }: { data: TranscodeTroubleshoot; focusVideo: string | null; failures: Readonly<Record<string, VideoFailure>>; failuresKnown: boolean; t: Translator; locale: string; onChanged: () => Promise<void>; onShowLogs: (videoId: string) => void }) {
+function JobsList({ data, focusVideo, failures, failuresKnown, t, locale, onChanged, onShowLogs }: { data: TranscodeTroubleshoot; focusVideo: string | null; failures: Readonly<Record<string, VideoFailure>>; failuresKnown: boolean; t: Translator; locale: string; onChanged: () => Promise<void>; onShowLogs: (videoId: string, title?: string | null) => void }) {
   // A linked video that failed without a transcode job to list (its upload, or Bunny)
   const focused = focusVideo && !data.jobs?.items.some((j) => j.videoId === focusVideo) ? failures[focusVideo] : undefined;
   const [busy, setBusy] = useState<string | null>(null);
@@ -287,7 +309,7 @@ function JobsList({ data, focusVideo, failures, failuresKnown, t, locale, onChan
                     {!job.title && <div className="font-mono text-xs text-fg-muted break-all" dir="ltr">{job.videoId}</div>}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" className={smallButtonClass} onClick={() => onShowLogs(job.videoId)} data-testid="troubleshoot-job-logs">
+                    <button type="button" className={smallButtonClass} onClick={() => onShowLogs(job.videoId, job.title)} data-testid="troubleshoot-job-logs">
                       {t('transcodeTroubleshoot.showLogs')}
                       <span className="sr-only"> {t('transcodeTroubleshoot.showLogsFor', { video: name })}</span>
                     </button>
@@ -380,7 +402,24 @@ function JobsList({ data, focusVideo, failures, failuresKnown, t, locale, onChan
 
 type Source = 'all' | 'worker' | 'container';
 
-function LogsViewer({ formRef, filter, setFilter, tokenState, t }: { formRef: React.RefObject<HTMLFormElement>; filter: string; setFilter: (v: string) => void; tokenState: TroubleshootStatus['token']; t: Translator; locale: string }) {
+function LogsViewer({
+  formRef,
+  filter,
+  filterItem,
+  pickerKey,
+  setFilter,
+  tokenState,
+  t,
+}: {
+  formRef: React.RefObject<HTMLFormElement>;
+  filter: string;
+  filterItem: AdminSuggestion | null;
+  pickerKey: number;
+  setFilter: (v: string, item: AdminSuggestion | null) => void;
+  tokenState: TroubleshootStatus['token'];
+  t: Translator;
+  locale: string;
+}) {
   const [hours, setHours] = useState<number>(6);
   const [source, setSource] = useState<Source>('all');
   const [logs, setLogs] = useState<TroubleshootLogs | null>(null);
@@ -425,31 +464,29 @@ function LogsViewer({ formRef, filter, setFilter, tokenState, t }: { formRef: Re
       <h3 className={subTitle} id="troubleshoot-logs-title">{t('transcodeTroubleshoot.logsTitle')}</h3>
       <p className="text-sm text-fg-muted">{t('transcodeTroubleshoot.logsIntro')}</p>
       {noToken && <p className="text-sm text-fg" data-testid="troubleshoot-logs-need-token">{t('transcodeTroubleshoot.logsNeedToken')}</p>}
-      <form ref={formRef} onSubmit={load} className="flex flex-wrap items-end gap-3 scroll-mt-28" aria-labelledby="troubleshoot-logs-title" noValidate>
-        <label className="flex w-full flex-col gap-1 text-sm text-fg-muted sm:w-auto">
-          {t('transcodeTroubleshoot.logsFilter')}
-          <input
-            type="text"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            className={`${fieldClass} w-full font-mono sm:w-80`}
-            dir="ltr"
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={invalid || undefined}
-            aria-describedby="troubleshoot-logs-filter-hint"
-            data-testid="troubleshoot-logs-filter"
+      <form ref={formRef} onSubmit={load} className="flex flex-wrap items-start gap-3 scroll-mt-28" aria-labelledby="troubleshoot-logs-title" noValidate>
+        <div className="w-full min-w-0 sm:w-80">
+          <Autocomplete
+            key={pickerKey}
+            kind="video"
+            mode="pick"
+            name="q"
+            label={t('transcodeTroubleshoot.logsFilter')}
+            placeholder={t('autocomplete.videoPlaceholder')}
+            hint={invalid ? t('transcodeTroubleshoot.logsFilterInvalid') : t('transcodeTroubleshoot.logsFilterHint')}
+            defaultValue={filter}
+            defaultItem={filterItem}
+            allowIds
+            onChange={(id, item) => setFilter(id, item)}
+            testId="troubleshoot-logs-filter"
           />
-          <span id="troubleshoot-logs-filter-hint" className={`text-xs ${invalid ? 'text-danger-fg' : ''}`}>
-            {invalid ? t('transcodeTroubleshoot.logsFilterInvalid') : t('transcodeTroubleshoot.logsFilterHint')}
-          </span>
-        </label>
+          {invalid && <p role="alert" className="mt-1 text-xs text-danger-fg">{t('transcodeTroubleshoot.logsFilterInvalid')}</p>}
+        </div>
         <label className="flex flex-col gap-1 text-sm text-fg-muted">
           {t('transcodeTroubleshoot.logsHours')}
           <Select value={hours} onChange={(e) => setHours(Number(e.target.value))} className={fieldClass} data-testid="troubleshoot-logs-hours">
             {TROUBLESHOOT_LOG_HOURS.map((h) => <option key={h} value={h}>{t('transcodeTroubleshoot.logsHoursOption', { n: h })}</option>)}
           </Select>
-          <span className="text-xs">&nbsp;</span>
         </label>
         <label className="flex flex-col gap-1 text-sm text-fg-muted">
           {t('transcodeTroubleshoot.logsSource')}
@@ -458,13 +495,11 @@ function LogsViewer({ formRef, filter, setFilter, tokenState, t }: { formRef: Re
             <option value="worker">{t('transcodeTroubleshoot.logsSourceWorker')}</option>
             <option value="container">{t('transcodeTroubleshoot.logsSourceContainer')}</option>
           </Select>
-          <span className="text-xs">&nbsp;</span>
         </label>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 sm:pt-6">
           <button type="submit" className={smallButtonClass} disabled={loading || invalid || noToken} data-testid="troubleshoot-logs-load">
             {loading ? t('transcodeTroubleshoot.logsLoading') : t('transcodeTroubleshoot.logsLoad')}
           </button>
-          <span className="text-xs">&nbsp;</span>
         </div>
       </form>
       {error && <ErrorAlert testId="troubleshoot-logs-error">{error}</ErrorAlert>}
