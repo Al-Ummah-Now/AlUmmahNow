@@ -144,6 +144,25 @@ describe('channel design images', () => {
 		assert.equal((await body(again)).error, 'channel_design_image_not_found');
 	});
 
+	it('takes a WebP by its bytes (RIFF…WEBP), stored as .webp; a WAVE or a cut-off RIFF called image/webp is refused', async () => {
+		const { env } = await setup();
+		const owner = as('owner');
+		const res = await owner.request('/api/channels/ch1/design/images', upload({ type: 'image/webp' }), env);
+		assert.equal(res.status, 201, await res.clone().text());
+		const { image } = (await body(res)).result;
+		assert.equal(image.contentType, 'image/webp');
+		assert.match(image.url, /\/channel-design\/ch1\/img_[a-z0-9]+\.webp$/);
+		const wave = imageBytes('image/webp', 64, [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45]);
+		const cutOff = imageBytes('image/webp', 10, [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45]);
+		for (const bytes of [wave, cutOff]) {
+			const bad = await owner.request('/api/channels/ch1/design/images', upload({ type: 'image/webp', bytes }), env);
+			assert.equal(bad.status, 400);
+			const b = await body(bad);
+			assert.equal(b.error, 'invalid_channel_design_image');
+			assert.equal(b.detail, 'type');
+		}
+	});
+
 	it('refuses other types, files over 5 MB, a missing file and a 25th image', async () => {
 		const { env } = await setup();
 		const owner = as('owner');
