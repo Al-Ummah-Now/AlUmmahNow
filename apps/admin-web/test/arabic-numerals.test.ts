@@ -84,7 +84,8 @@ describe('messages write numbers as formatter placeholders', () => {
   it('English keeps Arabic numerals 0–9', () => {
     const tEn = createTranslator('en');
     assert.equal(tEn('mediaDelivery.period7' as never), 'Last 7 days');
-    assert.equal(fillTemplate('en', en.contact.deleteConfirm).includes('30 days'), true);
+    // The restore window is an admin setting (Platform settings → Retention); 30 is its default
+    assert.equal(fillTemplate('en', en.contact.deleteConfirm, { restoreDays: 30 }).includes('30 days'), true);
     assert.equal(createTranslator('ar')('mediaDelivery.period7' as never), 'آخر ٧ أيام');
   });
 });
