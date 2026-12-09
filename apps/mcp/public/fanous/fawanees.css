@@ -168,6 +168,7 @@
   --fanous-color-verified-icon: #4ade80;
   --fanous-color-outline: #8ba3ae;
   --fanous-color-divider: #184456;
+  --fanous-hero-text-muted: #e5e5e0;
   --fanous-c-nav-bg: #0b1d2a;
   --fanous-c-nav-border: #184456;
   --fanous-c-nav-text: #f7f1e8;
@@ -357,6 +358,7 @@ html:not(.dark), html[data-theme='fawanees']:not(.dark) {
   --fanous-color-verified-icon: #0f5a2c;
   --fanous-color-outline: #7a7468;
   --fanous-color-divider: #e4ded3;
+  --fanous-hero-text-muted: #4b5860;
   --fanous-c-nav-bg: #0e2b3d;
   --fanous-c-nav-border: #184456;
   --fanous-c-nav-text: #fbefd0;
