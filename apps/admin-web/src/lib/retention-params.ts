@@ -10,19 +10,12 @@ import { fetchAdmin } from '@/lib/api/request';
 import { createTranslator, TRANSLATOR_DEFAULTS, type TranslatorDefaults } from '@/i18n/translate';
 import { getI18n, type ServerI18n } from '@/i18n/server';
 import { logger } from '@/lib/logger';
+import { toTranslatorDefaults, type WindowsInForce } from '@/lib/retention-defaults';
+
+export { toTranslatorDefaults };
 
 const TTL_MS = 30_000;
 let cached: { at: number; value: TranslatorDefaults } | null = null;
-
-type WindowsInForce = Pick<RetentionView, 'softDeleteDays' | 'effectiveErrorDays'>;
-
-/**
- * The copy's windows: what an item deleted now is promised (the configured restore window; one deleted
- * before a shortening keeps its own, shown per item), and the Errors page's window in force.
- */
-export function toTranslatorDefaults(view: WindowsInForce): TranslatorDefaults {
-  return { restoreDays: view.softDeleteDays, errorDays: view.effectiveErrorDays };
-}
 
 /** After a save in this isolate: the next page shows the new values at once. */
 export function rememberRetention(view: WindowsInForce, now = Date.now()): void {
