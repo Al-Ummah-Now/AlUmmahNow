@@ -27,6 +27,8 @@
  *                           enforced, the ceiling and the cost of a slot (media:read: moderators too)
  *   PUT  /transcode-limit { min, max, undo? }  change it, 1 ≤ min ≤ max ≤ ceiling (audited, key media:transcode-limit);
  *                           the admin's field is Video providers → Cloudflare R2 settings
+ *   GET  /originals-retention  how long R2 keeps upload originals (media:read); PUT { retentionDays, maxDays, undo? }
+ *                           changes it, super admins only (ops:manage; audited, key media:originals-retention)
  *   GET  /summary?only=live is media:read too (the live figures)
  *   /troubleshoot/*         transcode troubleshooting: per-job view, containers, queues, logs, Retry now,
  *                           Cancel, the read-only Cloudflare token (mediaTroubleshoot.router.ts)
@@ -35,7 +37,8 @@
  * api-videos and removes it again if the call fails, so no change goes unaudited.
  */
 import { Hono, type Context } from 'hono';
-import { baseName, normaliseMediaSettings, settingsProblems, TRANSCODE_LIMIT_AUDIT_KEY, transcodeRangeProblem, VIDEO_FAILURES_MAX, type VideoFailure } from '@al-ummah/shared-types';
+import { baseName, normaliseMediaSettings, ORIGINALS_RETENTION_AUDIT_KEY, originalsRetentionProblem, settingsProblems, TRANSCODE_LIMIT_AUDIT_KEY, transcodeRangeProblem, VIDEO_FAILURES_MAX, type VideoFailure } from '@al-ummah/shared-types';
+import { apiError } from '../lib/api-error';
 import { hasPermission, normalizeRoles } from '../lib/roles';
 import { callVideosInternal, ProcessingApiError, type ProcessingClientEnv } from '../lib/processing/videosProcessing';
 import { logger } from '../lib/logger';
@@ -66,6 +69,7 @@ const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
 export function mediaPermissionFor(method: string, path: string, query: (name: string) => string | undefined): 'media:read' | 'media:manage' {
   if (method !== 'GET') return 'media:manage';
   if (path.endsWith('/transcode-limit')) return 'media:read';
+  if (path.endsWith('/originals-retention')) return 'media:read';
   if (path.endsWith('/summary') && query('only') === 'live') return 'media:read';
   return 'media:manage';
 }
@@ -273,6 +277,50 @@ app.put('/transcode-limit', async (c) => {
   );
   logger.info('[Media] Concurrent transcodes range changed', { actorId: actorOf(c), from: `${current.min}-${current.max}`, to: `${parsed.min}-${parsed.max}`, undo: parsed.undo });
   return c.json({ success: true, result });
+});
+
+// ---------------------------------------------------------------------------
+// How long R2 keeps upload originals (api-videos' daily sweep; shared-types originals-retention.ts).
+// Everyone with media:read sees it; only super admins (ops:manage) change it.
+// ---------------------------------------------------------------------------
+
+const canEditRetention = (c: C) => hasPermission(normalizeRoles(c.get('auth')?.roles), 'ops:manage');
+
+app.get('/originals-retention', async (c) => {
+  const result = await callVideosInternal<Record<string, unknown>>(c.env, '/internal/media/originals-retention');
+  return c.json({ success: true, result: { ...result, canEdit: canEditRetention(c) } });
+});
+
+/** { retentionDays, maxDays } whole days, 7..90, max ≥ retention; `undo` marks an Undo of the last change. */
+export function parseOriginalsRetentionInput(body: unknown):
+  | { ok: true; retentionDays: number; maxDays: number; undo: boolean }
+  | { ok: false; error: string; code: string; field?: 'retentionDays' | 'maxDays' } {
+  const b = (body ?? {}) as { retentionDays?: unknown; maxDays?: unknown; undo?: unknown };
+  const problem = originalsRetentionProblem(b.retentionDays, b.maxDays);
+  if (problem) return { ok: false, code: problem.problem, error: `${problem.field}: ${problem.problem}`, field: problem.field };
+  if (b.undo !== undefined && typeof b.undo !== 'boolean') return { ok: false, code: 'bad_request', error: 'undo must be true or false' };
+  return { ok: true, retentionDays: b.retentionDays as number, maxDays: b.maxDays as number, undo: b.undo === true };
+}
+
+app.put('/originals-retention', async (c) => {
+  if (!canEditRetention(c)) {
+    logger.warn('[Media] Permission denied', { userId: actorOf(c), path: c.req.path });
+    return apiError(c, 403, 'forbidden', { error: 'The ops:manage permission is required' });
+  }
+  const parsed = parseOriginalsRetentionInput(await c.req.json().catch(() => null));
+  if ('error' in parsed) return apiError(c, 400, 'invalid_request', { reason: parsed.code, error: parsed.error, ...(parsed.field ? { field: parsed.field } : {}) });
+  const current = await callVideosInternal<{ retentionDays: number; maxDays: number; isDefault: boolean }>(c.env, '/internal/media/originals-retention');
+  const result = await audited(
+    c,
+    [{
+      key: ORIGINALS_RETENTION_AUDIT_KEY,
+      oldValue: { retentionDays: current.retentionDays, maxDays: current.maxDays, isDefault: current.isDefault },
+      newValue: { retentionDays: parsed.retentionDays, maxDays: parsed.maxDays, ...(parsed.undo ? { undo: true } : {}) },
+    }],
+    () => callVideosInternal<Record<string, unknown>>(c.env, '/internal/media/originals-retention', { method: 'PUT', json: { retentionDays: parsed.retentionDays, maxDays: parsed.maxDays, actorId: actorOf(c) } }),
+  );
+  logger.info('[Media] Originals retention changed', { actorId: actorOf(c), retentionDays: parsed.retentionDays, maxDays: parsed.maxDays, undo: parsed.undo });
+  return c.json({ success: true, result: { ...result, canEdit: true } });
 });
 
 app.get('/settings', async (c) => {

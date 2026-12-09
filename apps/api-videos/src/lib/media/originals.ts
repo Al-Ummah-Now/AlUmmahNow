@@ -12,14 +12,13 @@
 import { originalManifestKey, originalPartKey, originalPrefix, partsCover, partsFromKeys, type OriginalManifest } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import { usableBunnyRef } from './source-changed';
+import { effectiveOriginalsRetention } from './originals-retention';
 
 export interface OriginalsEnv {
 	MEDIA_ORIGINALS?: R2Bucket;
 	SEARCH_DB?: D1Database;
-	/** Keep at least this many days after upload, and until R2 is ready (default 30) */
-	ORIGINALS_RETENTION_DAYS?: string;
-	/** Hard ceiling for originals whose transcode never succeeds (default 90) */
-	ORIGINALS_MAX_DAYS?: string;
+	/** The retention days (admin setting, originals-retention.ts) */
+	global_settings?: R2Bucket;
 	/** Video records: retention keeps the original of a video R2 alone holds */
 	videos?: R2Bucket;
 }
@@ -177,20 +176,16 @@ async function isSoleCopyMaster(env: OriginalsEnv, videoId: string): Promise<boo
 	return !usableBunnyRef(await object.json());
 }
 
-const days = (v: string | undefined, d: number) => {
-	const n = Number(v);
-	return Number.isFinite(n) && n > 0 ? n : d;
-};
-
 /**
- * Daily: delete originals kept at least ORIGINALS_RETENTION_DAYS whose R2 rendition is ready, and
- * any older than ORIGINALS_MAX_DAYS. Bounded per run. Never the original of a video Bunny holds no
+ * Daily: delete originals kept at least the retention days whose R2 rendition is ready, and any
+ * older than the maximum days (admin setting, Video providers → Cloudflare R2 settings; 30 / 90 by default). Bounded per run. Never the original of a video Bunny holds no
  * copy of: R2 is its only copy and the original its master (marked `keep`, skipped from then on).
  */
 export async function sweepOriginals(env: OriginalsEnv, now = Date.now()): Promise<{ deleted: number }> {
 	if (!env.SEARCH_DB || !env.MEDIA_ORIGINALS) return { deleted: 0 };
-	const keepUntil = new Date(now - days(env.ORIGINALS_RETENTION_DAYS, 30) * 86400_000).toISOString();
-	const maxUntil = new Date(now - days(env.ORIGINALS_MAX_DAYS, 90) * 86400_000).toISOString();
+	const { retentionDays, maxDays } = await effectiveOriginalsRetention(env, now);
+	const keepUntil = new Date(now - retentionDays * 86400_000).toISOString();
+	const maxUntil = new Date(now - maxDays * 86400_000).toISOString();
 	const { results } = await env.SEARCH_DB.prepare(
 		`SELECT o.video_id FROM media_originals o LEFT JOIN media_jobs j ON j.video_id = o.video_id
 		 WHERE o.deleted_at IS NULL AND o.keep IS NULL AND ((o.completed_at < ?1 AND j.status = 'ready') OR o.completed_at < ?2)

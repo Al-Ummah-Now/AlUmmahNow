@@ -14,6 +14,7 @@ import {
   NO_CREATOR_TIER,
   NO_DEFAULT_TIER,
   TIER_LIVE_CAPABILITIES,
+  UPLOAD_BATCH_FILES_CEILING,
   type AdminUserTierFilter,
   type CreatorTier,
   type CreatorTierOrigin,
@@ -31,6 +32,9 @@ export type TierLimits = Pick<CreatorTier, 'unlimited' | 'perHour' | 'perDay' | 
       | 'shortsExtractPerMonth'
       | 'shortsSuggestHoursPerMonth'
       | 'shortsSuggestAutoHoursPerMonth'
+      | 'maxFileMb'
+      | 'maxDurationMinutes'
+      | 'maxBatchFiles'
       | 'live'
       | 'liveHoursMonth'
       | 'liveMaxConcurrent'
@@ -104,6 +108,10 @@ export function tierEffect(tier: TierLimits | null, t: Translator, locale: Local
   if (uploads && tier.shortsExtractPerMonth) parts.push(t('creators.effectShortsExtract', { count: n(tier.shortsExtractPerMonth) }));
   if (tier.shortsSuggestHoursPerMonth) parts.push(t('creators.effectShortsSuggest', { hours: n(tier.shortsSuggestHoursPerMonth) }));
   if (tier.shortsSuggestAutoHoursPerMonth) parts.push(t('creators.effectShortsSuggestAuto', { hours: n(tier.shortsSuggestAutoHoursPerMonth) }));
+  // Upload limits (#1429), only where it can upload and only when set
+  if (uploads && tier.maxFileMb) parts.push(t('creators.effectMaxFile', { mb: n(tier.maxFileMb) }));
+  if (uploads && tier.maxDurationMinutes) parts.push(t('creators.effectMaxDuration', { minutes: n(tier.maxDurationMinutes) }));
+  if (uploads && tier.maxBatchFiles && tier.maxBatchFiles < UPLOAD_BATCH_FILES_CEILING) parts.push(t('creators.effectMaxBatch', { count: n(tier.maxBatchFiles) }));
   // Imports from YouTube skip the upload limits on this tier (only said where it can upload)
   if (uploads && tier.importCountsAgainstLimits === false) parts.push(t('creators.effectImportsFree'));
   if (channels) parts.push(designEffect(tier, t));
@@ -170,6 +178,10 @@ export interface TierFormValues {
   /** Hours analysed for Short suggestions per month, on demand and automatically (AUN-SHORTS-SUGGEST §10); 0 hides each */
   shortsSuggestHoursPerMonth: number;
   shortsSuggestAutoHoursPerMonth: number;
+  /** Upload limits (#1429): largest file in MB and longest video in minutes (null = no limit), files per batch */
+  maxFileMb: number | null;
+  maxDurationMinutes: number | null;
+  maxBatchFiles: number;
   live: boolean;
   liveHoursMonth: number;
   liveMaxConcurrent: number;
@@ -189,7 +201,7 @@ export interface TierFormValues {
   agentWritesPerDay: number | null;
 }
 
-export type TierField = 'name' | 'nameAr' | 'description' | 'descriptionAr' | 'sortOrder' | 'perHour' | 'perDay' | 'maxConcurrent' | 'maxChannels' | 'captionMinutesMonth' | 'liveHoursMonth' | 'liveMaxConcurrent' | 'liveMaxStreamMinutes' | 'audioTracksPerVideo' | 'shortsExtractPerMonth' | 'shortsSuggestHoursPerMonth' | 'shortsSuggestAutoHoursPerMonth' | 'notesMax' | 'agentRequestsPerMinute' | 'agentWritesPerDay';
+export type TierField = 'name' | 'nameAr' | 'description' | 'descriptionAr' | 'sortOrder' | 'perHour' | 'perDay' | 'maxConcurrent' | 'maxChannels' | 'captionMinutesMonth' | 'liveHoursMonth' | 'liveMaxConcurrent' | 'liveMaxStreamMinutes' | 'audioTracksPerVideo' | 'shortsExtractPerMonth' | 'shortsSuggestHoursPerMonth' | 'shortsSuggestAutoHoursPerMonth' | 'maxFileMb' | 'maxDurationMinutes' | 'maxBatchFiles' | 'notesMax' | 'agentRequestsPerMinute' | 'agentWritesPerDay';
 export type TierFormErrors = Partial<Record<TierField, { key: MessageKey; params?: Record<string, string | number> }>>;
 
 /** Field errors for a tier form (empty: valid). Mirrors validateTier in api-videos. No id: api-videos makes it from the name. */
@@ -228,6 +240,9 @@ export function validateTierForm(form: TierFormValues, _opts: { create?: boolean
   inRange('shortsExtractPerMonth', form.shortsExtractPerMonth);
   inRange('shortsSuggestHoursPerMonth', form.shortsSuggestHoursPerMonth);
   inRange('shortsSuggestAutoHoursPerMonth', form.shortsSuggestAutoHoursPerMonth);
+  if (form.maxFileMb !== null) inRange('maxFileMb', form.maxFileMb);
+  if (form.maxDurationMinutes !== null) inRange('maxDurationMinutes', form.maxDurationMinutes);
+  inRange('maxBatchFiles', form.maxBatchFiles);
   if (form.live) {
     inRange('liveHoursMonth', form.liveHoursMonth);
     inRange('liveMaxConcurrent', form.liveMaxConcurrent);
@@ -262,6 +277,10 @@ export function tierToForm(tier?: CreatorTier): TierFormValues {
     shortsExtractPerMonth: tier?.shortsExtractPerMonth ?? 0,
     shortsSuggestHoursPerMonth: tier?.shortsSuggestHoursPerMonth ?? 0,
     shortsSuggestAutoHoursPerMonth: tier?.shortsSuggestAutoHoursPerMonth ?? 0,
+    // Upload limits start empty (no limit) with a full batch, what every tier had before #1429
+    maxFileMb: tier?.maxFileMb ?? null,
+    maxDurationMinutes: tier?.maxDurationMinutes ?? null,
+    maxBatchFiles: tier?.maxBatchFiles ?? UPLOAD_BATCH_FILES_CEILING,
     // A new tier starts without live; its limits start from the Creator tier's
     live: tier?.live ?? false,
     liveHoursMonth: tier?.liveHoursMonth || DEFAULT_CREATOR_TIER.liveHoursMonth,

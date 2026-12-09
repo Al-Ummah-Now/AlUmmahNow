@@ -9828,6 +9828,7 @@ export interface Operations {
 				title: string;
 				description?: string;
 				fileSize: number;
+				durationSeconds?: number;
 				mimeType: string;
 				isPublic?: boolean;
 				visibility?: "public" | "unlisted" | "private";
@@ -9966,6 +9967,7 @@ export interface Operations {
 			title: string;
 			description?: string;
 			fileSize: number;
+			durationSeconds?: number;
 			mimeType: string;
 			isPublic?: boolean;
 			visibility?: "public" | "unlisted" | "private";

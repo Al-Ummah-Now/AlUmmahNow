@@ -1,7 +1,7 @@
 'use client';
 
 import { CaptionTitleSuggestion } from '@/components/videoEdit/CaptionTitleSuggestion';
-import { fillTemplate, formatNumber, isolateText } from '@al-ummah/shared-types';
+import { fillTemplate, formatNumber, isolateText, UPLOAD_BATCH_FILES_CEILING as MAX_BATCH_FILES_CEILING } from '@al-ummah/shared-types';
 import { HelpLink } from '@/components/help/HelpLink';
 import { logger } from '@/lib/logger-client';
 import React, { useState, useCallback, useRef, useMemo, useEffect } from "react";
@@ -12,7 +12,6 @@ import { useParams, useSearchParams } from "next/navigation";
 import NotFoundPage from "@/components/NotFoundPage";
 import { AlertCircle, Upload, FileStack, ShieldAlert } from "lucide-react";
 import { UploadModeTabs, UPLOAD_MODE_PANEL_ID, UPLOAD_MODE_TAB_ID, type UploadMode } from "@/components/videoUpload/UploadModeTabs";
-import { VIDEO_UPLOAD_CONFIG } from "@/lib/constants/uploadConfig";
 import { VIDEO_PICKER_ACCEPT, isAcceptedVideoFile, videoFormatsText } from "@/lib/upload/video-formats";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useLeaveGuard } from "@/hooks/useLeaveGuard";
@@ -21,7 +20,8 @@ import { useBatchCategories } from "@/hooks/useBatchCategories";
 import { CategorySelector } from "@/components/videoUpload/CategorySelector";
 import { waitsForSuggestion } from "@/lib/category-suggestion/batch";
 import type { UploadQueueItem, VideoCategory } from "@al-ummah/shared-types";
-import { MAX_BATCH_FILES, isFinishedRow } from "@/lib/upload/batch-selection";
+import { isFinishedRow } from "@/lib/upload/batch-selection";
+import { checkFilesAgainstLimits, formatLengthLimit, formatSizeLimit, NO_UPLOAD_LIMITS, uploadLimitsOf } from "@/lib/upload/tier-limits";
 import { UploadedThumbnailChoices } from '@/components/videoUpload/UploadedThumbnailChoices';
 import { UploadProcessingCard } from "@/components/videoUpload/UploadProcessingCard";
 import { useProcessingStatus } from "@/hooks/useProcessingStatus";
@@ -108,6 +108,12 @@ const UploadPage: React.FC = () => {
   }), [uploadChannels, deepLinkChannelId, rememberedReady, remembered, navChannelId, sessionChannelId]);
   const pickedStillEligible = !!pickedChannelId && uploadChannels.some((c) => c.id === pickedChannelId);
   const uploadChannelId = (rememberedReady ? (pickedStillEligible ? pickedChannelId : defaultChannel.id) : null) ?? '';
+  // The tier's upload limits (#1429): the user's own on their channels; a channel they help run uploads
+  // under its owner's tier, which only the server knows, so the page leaves that to the server
+  const uploadLimits = useMemo(
+    () => (tierAccess?.uploadChannelIds?.includes(uploadChannelId) ? NO_UPLOAD_LIMITS : uploadLimitsOf(tierAccess)),
+    [tierAccess, uploadChannelId],
+  );
   const uploadChannel = uploadChannels.find((c) => c.id === uploadChannelId) ?? null;
   const uploadDestination = useMemo(
     () => (uploadChannel ? { id: uploadChannel.id, name: channelDisplayName(uploadChannel, lang), ...(uploadChannel.avatarUrl ? { avatarUrl: uploadChannel.avatarUrl } : {}) } : null),
@@ -186,6 +192,7 @@ const UploadPage: React.FC = () => {
       logger.debug('Video uploaded:', videoId);
     },
     onError: (error) => showUploadError(error),
+    maxBatchFiles: uploadLimits.maxBatchFiles,
   });
 
   // Playlists: the channel's list (both modes), the adds this page asked for,
@@ -410,7 +417,7 @@ const UploadPage: React.FC = () => {
     // Validate file count (one selection; the hook also keeps the unfinished
     // queue within the limit, finished rows never count)
     const MIN_FILES = 1;
-    const MAX_FILES = MAX_BATCH_FILES;
+    const MAX_FILES = uploadLimits.maxBatchFiles;
 
     if (selectedFiles.length < MIN_FILES) {
       setUploadError(t.batch.errors.tooFewFiles);
@@ -419,7 +426,9 @@ const UploadPage: React.FC = () => {
 
     if (selectedFiles.length > MAX_FILES) {
       setUploadError(
-        fillTemplate(lang, t.batch.errors.tooManyFiles, { count: selectedFiles.length })
+        MAX_FILES < MAX_BATCH_FILES_CEILING
+          ? fillTemplate(lang, t.creator.tooManyFiles, { max: MAX_FILES })
+          : fillTemplate(lang, t.batch.errors.tooManyFiles, { count: selectedFiles.length })
       );
       return;
     }
@@ -433,9 +442,16 @@ const UploadPage: React.FC = () => {
       return;
     }
 
+    // The tier's largest file and longest video (#1429); lengths are read only while the tier limits them
+    const overLimit = await checkFilesAgainstLimits(selectedFiles, uploadLimits, t, lang, isolateText);
+    if (overLimit.message) {
+      setUploadError(overLimit.message);
+      return;
+    }
+
     // Add files to queue
     await addFiles(selectedFiles);
-  }, [addFiles, t, lang]);
+  }, [addFiles, t, lang, uploadLimits]);
 
   const handleBatchFileSelect = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFiles = Array.from(e.target.files || []);
@@ -749,6 +765,7 @@ const UploadPage: React.FC = () => {
                 onProgress={handleUploadProgress}
                 onError={handleUploadError}
                 className="w-full"
+                uploadLimits={uploadLimits}
                 resumeVideoId={resumeVideoId}
                 resumeTitle={resumeTitle}
                 playlists={singlePlaylists}
@@ -960,8 +977,18 @@ const UploadPage: React.FC = () => {
               </li>
               <li className="flex items-start">
                 <span className="inline-block w-2 h-2 bg-blue-500 rounded-full mt-2 me-3 flex-shrink-0"></span>
-                <span>{t.upload.guidelineMaxSize || `Maximum file size: ${VIDEO_UPLOAD_CONFIG.MAX_FILE_SIZE_DISPLAY}`}</span>
+                <span data-testid="upload-guideline-size">
+                  {uploadLimits.maxFileBytes !== null
+                    ? fillTemplate(lang, t.upload.guidelineFileLimit, { size: formatSizeLimit(t, uploadLimits.maxFileBytes, lang) })
+                    : t.upload.guidelineMaxSize}
+                </span>
               </li>
+              {uploadLimits.maxDurationSeconds !== null && (
+                <li className="flex items-start">
+                  <span className="inline-block w-2 h-2 bg-blue-500 rounded-full mt-2 me-3 flex-shrink-0"></span>
+                  <span data-testid="upload-guideline-length">{fillTemplate(lang, t.upload.guidelineLengthLimit, { duration: formatLengthLimit(t, uploadLimits.maxDurationSeconds, lang) })}</span>
+                </li>
+              )}
               <li className="flex items-start">
                 <span className="inline-block w-2 h-2 bg-blue-500 rounded-full mt-2 me-3 flex-shrink-0"></span>
                 <span>{t.upload.guidelineProcessing || 'Processing may take several minutes after upload'}</span>

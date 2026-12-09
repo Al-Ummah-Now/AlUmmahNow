@@ -10,6 +10,7 @@ import { logger } from '../../lib/logger';
 import { getChannelObject } from './post-comment-helpers';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
 import { gifInfo } from '../../lib/media/gif-info';
+import { communityUploadLimitsNow } from '../../lib/platform/limits';
 
 const Str = (opts: { description: string }) => z.string().openapi(opts);
 
@@ -26,7 +27,7 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
         content: {
           'multipart/form-data': {
             schema: z.object({
-              gif: z.any().describe(`GIF file (max ${COMMUNITY_UPLOAD_LIMITS.gifBytes / (1024 * 1024)} MB)`),
+              gif: z.any().describe(`GIF file (admin-set size limit, by default ${COMMUNITY_UPLOAD_LIMITS.gifBytes / (1024 * 1024)} MB; GET /api/community/upload-limits)`),
             }),
           },
         },
@@ -104,8 +105,8 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
         return c.json({ error: 'No GIF file provided' }, 400);
       }
 
-      // Size limit shared with the web composer (@al-ummah/shared-types)
-      const tooLarge = communityFileTooLarge('gif', file.name, file.size);
+      // Size limit shared with the web composer: the admin setting (#1430), 30 s cache
+      const tooLarge = communityFileTooLarge('gif', file.name, file.size, await communityUploadLimitsNow(c.env));
       if (tooLarge) return c.json(tooLarge, 413);
 
       // SECURITY: Validate file type using magic bytes (not just Content-Type header)

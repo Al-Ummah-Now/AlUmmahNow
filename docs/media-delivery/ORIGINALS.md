@@ -97,15 +97,19 @@ failure and offers Retry.
 
 ### Retention and cost
 
-- **Keep rule:** keep an original at least `ORIGINALS_RETENTION_DAYS` (default 30) after upload, and
+- **Keep rule:** keep an original at least the retention days (default 30) after upload, and
   until the video's R2 rendition is `ready`, whichever is later. It is deleted when both hold.
-- **Ceiling:** `ORIGINALS_MAX_DAYS` (default 90) is a hard limit for originals whose transcode never
+- **Maximum:** the maximum days (default 90) is a hard limit for originals whose transcode never
   succeeds.
-- **Configurable:** both are api-videos vars, per env.
+- **Configurable:** both are an admin setting (videos admin → Video providers → Cloudflare R2 settings →
+  Keep upload originals), 7–90 days each, maximum ≥ retention. Super admins change it (audited as
+  `media:originals-retention`); it is stored at `global_settings/ops/media-originals-retention.json`
+  (shared-types `originals-retention.ts`) and the sweep reads it with a 30 s cache. Unset = 30 / 90.
 - **Who deletes:** the daily cron deletes due originals (`src/<videoId>/`) and marks the D1 row. The
   30-day purge, promote-to-permanent and erase also delete them, along with the renditions.
-- **Leftovers:** a bucket lifecycle rule deletes anything under `src/` older than `ORIGINALS_MAX_DAYS`
-  + 30 days, for parts of uploads that never completed.
+- **Leftovers:** a bucket lifecycle rule deletes anything under `src/` older than 120 days (the
+  default maximum + 30), for parts of uploads that never completed. It is why the setting stops at 90
+  days: raise the rule first before allowing more.
 - **Cost:** the daily cost job adds `originals_stored_gb` and the matching storage cost to the R2
   side. Uploads are one Class A op per 5 MiB chunk, which is negligible.
 

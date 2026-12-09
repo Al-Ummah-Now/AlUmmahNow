@@ -22656,7 +22656,7 @@
                 "type": "object",
                 "properties": {
                   "gif": {
-                    "description": "GIF file (max 10 MB)"
+                    "description": "GIF file (admin-set size limit, by default 10 MB; GET /api/community/upload-limits)"
                   }
                 }
               }
@@ -22814,7 +22814,7 @@
                 "type": "object",
                 "properties": {
                   "images": {
-                    "description": "Image files (up to 10, max 5 MB each)"
+                    "description": "Image files (up to 10, admin-set size limit each, by default 5 MB; GET /api/community/upload-limits)"
                   }
                 }
               }
@@ -59350,6 +59350,11 @@
                           "type": "number",
                           "description": "File size in bytes"
                         },
+                        "durationSeconds": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "description": "Length the client measured, in seconds; checked against the tier's upload limits when sent"
+                        },
                         "mimeType": {
                           "type": "string",
                           "description": "MIME type of the video file"
@@ -60107,6 +60112,11 @@
                   "fileSize": {
                     "type": "number",
                     "description": "File size in bytes"
+                  },
+                  "durationSeconds": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Length the client measured, in seconds; checked against the tier's upload limits when sent"
                   },
                   "mimeType": {
                     "type": "string",

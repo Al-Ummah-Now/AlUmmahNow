@@ -16,6 +16,11 @@ import {
   getRetentionSettings,
   getRetentionHistory,
   saveRetentionSettings,
+  getEdgeRateLimits,
+  saveEdgeRateLimits,
+  getCommunityUploadLimits,
+  saveCommunityUploadLimits,
+  getPlatformLimitsHistory,
 } from '@/lib/api/admin';
 import { getAdminSession } from '@/lib/auth';
 import { canManageMedia, canManagePlatformSettings, isSuperAdmin } from '@/lib/roles';
@@ -25,6 +30,7 @@ import { logger } from '@/lib/logger';
 import { NotificationMenuSetting } from './NotificationMenuSetting';
 import { DownloadRateLimitSetting } from './DownloadRateLimitSetting';
 import { RetentionSetting } from './RetentionSetting';
+import { CommunityUploadsSetting, RateLimitsSetting } from './PlatformLimitsSetting';
 import { QafSetting } from './QafSetting';
 import { YoutubeImportSetting } from './YoutubeImportSetting';
 import { featureStates, type FeatureStates } from '@/lib/features/states';
@@ -46,7 +52,7 @@ export default async function PlatformSettingsPage() {
   const canEditPlatform = canManagePlatformSettings(session?.user.role);
   const showQaf = isSuperAdmin(session?.user.role);
   const showCredentials = showQaf;
-  const [[settingsResult, historyResult, downloadRateLimitResult, downloadRateLimitHistoryResult, youtubeResult, qafResult, credentialsResult], features, [retentionResult, retentionHistoryResult]] = await Promise.all([
+  const [[settingsResult, historyResult, downloadRateLimitResult, downloadRateLimitHistoryResult, youtubeResult, qafResult, credentialsResult], [rateLimitsResult, rateLimitsHistoryResult, communityResult, communityHistoryResult], features, [retentionResult, retentionHistoryResult]] = await Promise.all([
     Promise.allSettled([
       getNotificationPlatformSettings(),
       getNotificationSettingsHistory(),
@@ -55,6 +61,12 @@ export default async function PlatformSettingsPage() {
       showYoutube ? getYoutubeImportSettings() : Promise.resolve(null),
       showQaf ? getQafSettings() : Promise.resolve(null),
       showCredentials ? getPlatformCredentials() : Promise.resolve(null),
+    ]),
+    Promise.allSettled([
+      getEdgeRateLimits(),
+      getPlatformLimitsHistory('rate-limits'),
+      getCommunityUploadLimits(),
+      getPlatformLimitsHistory('community-uploads'),
     ]),
     showYoutube ? featureStates() : Promise.resolve({} as FeatureStates),
     Promise.allSettled([getRetentionSettings(), getRetentionHistory()]),
@@ -85,6 +97,16 @@ export default async function PlatformSettingsPage() {
   const downloadRateLimit = downloadRateLimitResult.status === 'fulfilled' ? downloadRateLimitResult.value : null;
   const downloadRateLimitHistory =
     downloadRateLimitHistoryResult.status === 'fulfilled' ? downloadRateLimitHistoryResult.value.entries : [];
+  if (rateLimitsResult.status === 'rejected') {
+    logger.error('[platform-settings] Could not load the rate limits', { error: String(rateLimitsResult.reason) });
+  }
+  if (communityResult.status === 'rejected') {
+    logger.error('[platform-settings] Could not load the community upload sizes', { error: String(communityResult.reason) });
+  }
+  const rateLimits = rateLimitsResult.status === 'fulfilled' ? rateLimitsResult.value : null;
+  const community = communityResult.status === 'fulfilled' ? communityResult.value : null;
+  const rateLimitsHistory = rateLimitsHistoryResult.status === 'fulfilled' ? rateLimitsHistoryResult.value.entries : [];
+  const communityHistory = communityHistoryResult.status === 'fulfilled' ? communityHistoryResult.value.entries : [];
 
   return (
     <HelpTips tips={tipsFor(locale, 'platform-settings')}>
@@ -112,6 +134,16 @@ export default async function PlatformSettingsPage() {
         <RetentionSetting view={retention} history={retentionHistory} save={saveRetentionSettings} />
       ) : (
         <ErrorAlert testId="retention-load-error">{t('platformSettings.retentionLoadFailed')}</ErrorAlert>
+      )}
+      {rateLimits ? (
+        <RateLimitsSetting view={rateLimits} history={rateLimitsHistory} save={saveEdgeRateLimits} />
+      ) : (
+        <ErrorAlert testId="rate-limits-error">{t('platformSettings.rateLimitsLoadFailed')}</ErrorAlert>
+      )}
+      {community ? (
+        <CommunityUploadsSetting view={community} history={communityHistory} save={saveCommunityUploadLimits} />
+      ) : (
+        <ErrorAlert testId="community-uploads-error">{t('platformSettings.communityUploadsLoadFailed')}</ErrorAlert>
       )}
       {showQaf && (qafResult.status === 'fulfilled' && qafResult.value ? (
         <QafSetting initial={qafResult.value} save={saveQafSettings} />

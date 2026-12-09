@@ -175,6 +175,19 @@ export interface CreatorTier {
    * AUN-SHORTS-SUGGEST Phase 2). 0 = none (hidden); ignored when `unlimited`.
    */
   shortsSuggestAutoHoursPerMonth?: number;
+  /**
+   * Largest video file one upload may be, in MB (issue #1429). null or absent = no limit (what every
+   * tier had before); ignored when `unlimited`. Checked by api-videos at initiate and shown on the
+   * upload pages (web and native read it from /api/me/creator-access).
+   */
+  maxFileMb?: number | null;
+  /** Longest video one upload may be, in minutes. null or absent = no limit; ignored when `unlimited`. */
+  maxDurationMinutes?: number | null;
+  /**
+   * Files one batch upload may start (1..UPLOAD_BATCH_FILES_CEILING). Absent = the ceiling, what every
+   * tier had before; an unlimited tier always gets the ceiling.
+   */
+  maxBatchFiles?: number;
   /** Agent requests per minute for one holder (all their agents); null = AGENT_DEFAULT_LIMITS */
   agentRequestsPerMinute?: number | null;
   /** Agent writes per day (UTC) for one holder, across every channel; null = AGENT_DEFAULT_LIMITS */
@@ -300,6 +313,10 @@ export const CREATOR_TIER_BOUNDS = {
   shortsExtractPerMonth: { min: 0, max: 10_000 },
   shortsSuggestHoursPerMonth: { min: 0, max: 10_000 },
   shortsSuggestAutoHoursPerMonth: { min: 0, max: 10_000 },
+  // Upload shape (#1429): 100 MB to 200 GB, 1 minute to 24 hours, 1 to the batch ceiling
+  maxFileMb: { min: 100, max: 204_800 },
+  maxDurationMinutes: { min: 1, max: 1440 },
+  maxBatchFiles: { min: 1, max: 15 },
   liveHoursMonth: { min: 1, max: 10_000 },
   liveMaxConcurrent: { min: 1, max: 100 },
   liveMaxStreamMinutes: { min: 10, max: 1440 },
@@ -308,6 +325,51 @@ export const CREATOR_TIER_BOUNDS = {
   agentWritesPerDay: { min: 1, max: 100_000 },
   sortOrder: { min: 0, max: 10_000 },
 } as const;
+
+/**
+ * Most files one batch upload may start: the api-videos batch-initiate schema's limit and the
+ * per-tier `maxBatchFiles` ceiling. Raising it is a code change (the batch body and its D1 writes).
+ */
+export const UPLOAD_BATCH_FILES_CEILING = 15;
+
+/** What one upload may be under a tier; null = no limit. */
+export interface TierUploadLimits {
+  maxFileBytes: number | null;
+  maxDurationSeconds: number | null;
+  maxBatchFiles: number;
+}
+
+const MB = 1024 * 1024;
+
+/** A tier's upload shape limits (the ceiling and no limits for an unlimited tier or none). */
+export function tierUploadLimits(tier: Pick<CreatorTier, 'unlimited' | 'maxFileMb' | 'maxDurationMinutes' | 'maxBatchFiles'> | null | undefined): TierUploadLimits {
+  if (!tier || tier.unlimited) return { maxFileBytes: null, maxDurationSeconds: null, maxBatchFiles: UPLOAD_BATCH_FILES_CEILING };
+  const batch = tier.maxBatchFiles;
+  return {
+    maxFileBytes: typeof tier.maxFileMb === 'number' && tier.maxFileMb > 0 ? tier.maxFileMb * MB : null,
+    maxDurationSeconds: typeof tier.maxDurationMinutes === 'number' && tier.maxDurationMinutes > 0 ? tier.maxDurationMinutes * 60 : null,
+    maxBatchFiles: typeof batch === 'number' && Number.isInteger(batch) && batch >= 1 ? Math.min(batch, UPLOAD_BATCH_FILES_CEILING) : UPLOAD_BATCH_FILES_CEILING,
+  };
+}
+
+export type UploadShapeProblem = 'file_too_large' | 'video_too_long' | 'too_many_files';
+
+/**
+ * Why an upload (or a batch) is over the tier's limits; null when it fits. `durationSeconds` is what
+ * the client measured (unknown = not checked here).
+ */
+export function uploadShapeProblem(
+  files: readonly { fileSize?: number | null; durationSeconds?: number | null }[],
+  limits: TierUploadLimits,
+): { problem: UploadShapeProblem; index: number | null } | null {
+  if (files.length > limits.maxBatchFiles) return { problem: 'too_many_files', index: null };
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    if (limits.maxFileBytes !== null && typeof f.fileSize === 'number' && f.fileSize > limits.maxFileBytes) return { problem: 'file_too_large', index: i };
+    if (limits.maxDurationSeconds !== null && typeof f.durationSeconds === 'number' && f.durationSeconds > limits.maxDurationSeconds) return { problem: 'video_too_long', index: i };
+  }
+  return null;
+}
 
 /**
  * Agent limits of a tier that leaves them empty (null), and of a super admin without a tier
@@ -448,6 +510,12 @@ export interface CreatorAccess {
   channelsOwned: number;
   maxChannels: number | null;
   limits: { perHour: number; perDay: number; maxConcurrent: number } | null;
+  /**
+   * What one upload may be under the user's own tier (#1429): file size, length and files per batch.
+   * Uploads to a channel the user helps run follow its owner's tier, which the server checks.
+   * Absent from older servers: no limits, a batch of UPLOAD_BATCH_FILES_CEILING.
+   */
+  uploadLimits?: TierUploadLimits;
   usage: { hour: number; day: number };
   /** Live streaming on the user's own channels */
   live: LiveAccess;
@@ -479,6 +547,8 @@ export const CREATOR_ERROR_CODES = {
   channelLimit: 'channel_limit',
   /** 429: an upload limit was reached; `retryAfter` (s) says when uploading works again */
   uploadLimit: 'upload_limit',
+  /** 413: a file, its length or the batch is over the tier's upload limits (`problem`, `limits`) */
+  uploadTooLarge: 'upload_too_large',
 } as const;
 
 /** A row of the admin's Creators page. */

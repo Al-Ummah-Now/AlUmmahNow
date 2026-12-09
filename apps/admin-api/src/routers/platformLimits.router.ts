@@ -1,0 +1,131 @@
+/**
+ * /api/platform-limits — rate limits and community upload sizes (#1430; videos admin → Platform settings).
+ * api-videos stores them (R2 global_settings, 30 s cache); this router checks who may change them and
+ * writes the audit row first (site_settings_log), removing it again if api-videos refuses.
+ *
+ *   GET  /rate-limits                 every binding: ceiling, value, choices; canEdit (ops:manage)
+ *   PUT  /rate-limits { limits, undo? }        super admins (ops:manage); audited as platform:rate-limits
+ *   GET  /community-uploads           { imageMb, gifMb, defaults, range }; canEdit (settings:manage)
+ *   PUT  /community-uploads { imageMb, gifMb, undo? }  admins (settings:manage); audited as platform:community-uploads
+ *   GET  /history?key=rate-limits|community-uploads    the latest changes, newest first
+ */
+import { Hono, type Context } from 'hono';
+import {
+  COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY,
+  communityUploadSizesProblem,
+  EDGE_RATE_LIMITS_AUDIT_KEY,
+  edgeRateLimitsProblem,
+  type CommunityUploadLimitsView,
+  type EdgeRateLimitsView,
+} from '@al-ummah/shared-types';
+import { hasPermission, normalizeRoles } from '../lib/roles';
+import { callVideosInternal, ProcessingApiError, type ProcessingClientEnv } from '../lib/processing/videosProcessing';
+import { logger } from '../lib/logger';
+import { apiError } from '../lib/api-error';
+import type { AdminBindings, AuthContext } from '../base/types';
+import { auditOriginJson } from '../lib/request-origin';
+
+type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
+type C = Context<Env>;
+
+const RATE_PATH = '/internal/platform-limits/rate-limits';
+const COMMUNITY_PATH = '/internal/platform-limits/community-uploads';
+const HISTORY_KEYS = { 'rate-limits': EDGE_RATE_LIMITS_AUDIT_KEY, 'community-uploads': COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY } as const;
+
+const app = new Hono<Env>();
+const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
+const may = (c: C, permission: 'ops:manage' | 'settings:manage') => hasPermission(normalizeRoles(c.get('auth')?.roles), permission);
+
+app.onError((error, c) => {
+  if (error instanceof ProcessingApiError) {
+    const status = (error.status >= 400 && error.status < 600 ? error.status : 502) as 400;
+    return apiError(c, status, 'videos_error', { error: error.message });
+  }
+  logger.error('[PlatformLimits] Request failed', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
+  return apiError(c, 500, 'internal_error', { error: 'Internal error' });
+});
+
+/** Writes the audit row, runs the change, and removes the row when api-videos refused it (4xx). */
+async function audited<T>(c: C, key: string, oldValue: unknown, newValue: unknown, run: () => Promise<T>): Promise<T> {
+  const db = c.env.REPORTS_DB;
+  const id = crypto.randomUUID();
+  await db
+    .prepare('INSERT INTO site_settings_log (id, key, old_value, new_value, actor_id, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, key, JSON.stringify(oldValue), JSON.stringify(newValue), actorOf(c), new Date().toISOString(), auditOriginJson())
+    .run();
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof ProcessingApiError && error.status >= 400 && error.status < 500) {
+      await db.prepare('DELETE FROM site_settings_log WHERE id = ?').bind(id).run().catch((e) => logger.error('[PlatformLimits] Could not drop a refused audit row', { error: String(e) }));
+    }
+    throw error;
+  }
+}
+
+const rateValues = (view: EdgeRateLimitsView) => Object.fromEntries(view.rows.map((r) => [r.name, r.perMinute]));
+
+app.get('/rate-limits', async (c) => {
+  const view = await callVideosInternal<EdgeRateLimitsView>(c.env, RATE_PATH);
+  return c.json({ success: true, result: { ...view, canEdit: may(c, 'ops:manage') } });
+});
+
+app.put('/rate-limits', async (c) => {
+  if (!may(c, 'ops:manage')) {
+    logger.warn('[PlatformLimits] Permission denied', { userId: actorOf(c), path: c.req.path });
+    return apiError(c, 403, 'forbidden', { error: 'The ops:manage permission is required' });
+  }
+  const body = (await c.req.json().catch(() => null)) as { limits?: unknown; undo?: unknown } | null;
+  const problem = edgeRateLimitsProblem(body?.limits);
+  if (problem) return apiError(c, 400, 'invalid_request', { reason: problem.problem, field: problem.name, error: `${problem.name || 'limits'}: ${problem.problem}` });
+  if (body?.undo !== undefined && typeof body.undo !== 'boolean') return apiError(c, 400, 'bad_request', { error: 'undo must be true or false' });
+  const current = await callVideosInternal<EdgeRateLimitsView>(c.env, RATE_PATH);
+  const limits = body!.limits as Record<string, number>;
+  const result = await audited(c, EDGE_RATE_LIMITS_AUDIT_KEY, rateValues(current), { ...limits, ...(body?.undo ? { undo: true } : {}) }, () =>
+    callVideosInternal<EdgeRateLimitsView>(c.env, RATE_PATH, { method: 'PUT', json: { limits, actorId: actorOf(c) } }),
+  );
+  logger.info('[PlatformLimits] Rate limits changed', { actorId: actorOf(c), limits, undo: body?.undo === true });
+  return c.json({ success: true, result: { ...result, canEdit: true } });
+});
+
+app.get('/community-uploads', async (c) => {
+  const view = await callVideosInternal<CommunityUploadLimitsView>(c.env, COMMUNITY_PATH);
+  return c.json({ success: true, result: { ...view, canEdit: may(c, 'settings:manage') } });
+});
+
+app.put('/community-uploads', async (c) => {
+  if (!may(c, 'settings:manage')) {
+    logger.warn('[PlatformLimits] Permission denied', { userId: actorOf(c), path: c.req.path });
+    return apiError(c, 403, 'forbidden', { error: 'The settings:manage permission is required' });
+  }
+  const body = (await c.req.json().catch(() => null)) as { imageMb?: unknown; gifMb?: unknown; undo?: unknown } | null;
+  const problem = communityUploadSizesProblem(body);
+  if (problem) return apiError(c, 400, 'invalid_request', { reason: 'out_of_range', field: problem.field, error: `${problem.field}: out_of_range` });
+  if (body?.undo !== undefined && typeof body.undo !== 'boolean') return apiError(c, 400, 'bad_request', { error: 'undo must be true or false' });
+  const value = { imageMb: body!.imageMb as number, gifMb: body!.gifMb as number };
+  const current = await callVideosInternal<CommunityUploadLimitsView>(c.env, COMMUNITY_PATH);
+  const result = await audited(
+    c,
+    COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY,
+    { imageMb: current.imageMb, gifMb: current.gifMb, isDefault: current.isDefault },
+    { ...value, ...(body?.undo ? { undo: true } : {}) },
+    () => callVideosInternal<CommunityUploadLimitsView>(c.env, COMMUNITY_PATH, { method: 'PUT', json: { ...value, actorId: actorOf(c) } }),
+  );
+  logger.info('[PlatformLimits] Community upload limits changed', { actorId: actorOf(c), ...value, undo: body?.undo === true });
+  return c.json({ success: true, result: { ...result, canEdit: true } });
+});
+
+app.get('/history', async (c) => {
+  const which = c.req.query('key') as keyof typeof HISTORY_KEYS;
+  const key = HISTORY_KEYS[which];
+  if (!key) return apiError(c, 400, 'bad_request', { error: 'key must be rate-limits or community-uploads' });
+  const limit = Math.min(Math.max(parseInt(c.req.query('limit') || '10', 10) || 10, 1), 50);
+  const { results } = await c.env.REPORTS_DB
+    .prepare('SELECT id, old_value, new_value, actor_id, created_at FROM site_settings_log WHERE key = ? ORDER BY created_at DESC, rowid DESC LIMIT ?')
+    .bind(key, limit)
+    .all<{ id: string; old_value: string | null; new_value: string; actor_id: string; created_at: string }>();
+  const entries = (results ?? []).map((r) => ({ id: r.id, oldValue: r.old_value, newValue: r.new_value, actorId: r.actor_id, createdAt: r.created_at }));
+  return c.json({ success: true, result: { entries } });
+});
+
+export default app;

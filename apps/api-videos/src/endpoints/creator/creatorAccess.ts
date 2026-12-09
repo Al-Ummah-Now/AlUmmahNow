@@ -20,6 +20,7 @@ import {
 	isChannelRole,
 	tierAllowsChannels,
 	tierAllowsUploads,
+	tierUploadLimits,
 	type CreatorAccess,
 	type SwitchesEnv,
 } from '@al-ummah/shared-types';
@@ -139,6 +140,7 @@ export async function creatorAccess(
 		channelsOwned,
 		maxChannels: channels ? maxChannels : 0,
 		limits: tier && !tier.unlimited ? { perHour: tier.perHour, perDay: tier.perDay, maxConcurrent: tier.maxConcurrent } : null,
+		uploadLimits: tierUploadLimits(tier),
 		usage,
 		live,
 		...termsFields,

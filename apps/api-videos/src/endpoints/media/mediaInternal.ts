@@ -55,6 +55,7 @@ import { readHdrCheck, startHdrCheck } from '../../lib/media/hdr-check';
 import { readStartTimes, type StartTimeStats } from '../../lib/media/start-times';
 import { transcodeCeilingOf } from '@al-ummah/shared-types';
 import { effectiveTranscodes, readTranscodeLimitView, saveTranscodeLimit, TranscodeLimitError } from '../../lib/media/transcode-limit';
+import { OriginalsRetentionError, readOriginalsRetentionView, saveOriginalsRetention } from '../../lib/media/originals-retention';
 import { applyJobEvent, applyMp4Event, enqueueTranscode, readDeliverySettings, sourceCandidates, writeDeliverySettings, type MediaEnv } from '../../lib/media/r2-delivery';
 import { isInternalVideoKey, VIDEO_FAILURES_MAX } from '@al-ummah/shared-types';
 
@@ -417,6 +418,20 @@ export function createMediaInternalRouter() {
 			return c.json({ success: true, result: await saveTranscodeLimit(c.env, { min: body?.min, max: body?.max }, actorId) });
 		} catch (error) {
 			if (error instanceof TranscodeLimitError) return c.json({ success: false, code: error.problem, field: error.field, ceiling: error.ceiling, error: error.message }, 400);
+			throw error;
+		}
+	});
+
+	// How long R2 keeps upload originals (admin-api: admins read, super admins change it, audited)
+	app.get('/originals-retention', async (c) => c.json({ success: true, result: await readOriginalsRetentionView(c.env, true) }));
+	app.put('/originals-retention', async (c) => {
+		const parsed = z.object({ retentionDays: z.unknown(), maxDays: z.unknown(), actorId: RecordId.default('unknown') })
+			.safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'bad_request');
+		try {
+			return c.json({ success: true, result: await saveOriginalsRetention(c.env, parsed.data, parsed.data.actorId) });
+		} catch (error) {
+			if (error instanceof OriginalsRetentionError) return apiError(c, 400, 'invalid_request', { reason: error.problem, field: error.field, error: error.message });
 			throw error;
 		}
 	});

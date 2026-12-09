@@ -362,6 +362,40 @@ describe('creator tiers: who may upload', () => {
     assert.equal(res.headers.get('X-RateLimit-Remaining-Hour'), String(SMALL.perHour - MAX_BATCH_SIZE));
   });
 
+  it("the tier's upload limits (#1429): too big, too long or too many files is a 413 upload_too_large, nothing counted", async () => {
+    const h = await harness();
+    await saveTier(h.d1, 'small', { ...SMALL, maxFileMb: 100, maxDurationMinutes: 10, maxBatchFiles: 3 }, 'test');
+    const post = (path: string, body: unknown) =>
+      h.request('alice', path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+    const big = await post('/api/videos/upload/initiate', { fileSize: 101 * MB });
+    assert.equal(big.status, 413);
+    const bigBody = (await big.json()) as { code: string; problem: string; index: number; limits: { maxFileBytes: number } };
+    assert.deepEqual([bigBody.code, bigBody.problem, bigBody.index, bigBody.limits.maxFileBytes], [CREATOR_ERROR_CODES.uploadTooLarge, 'file_too_large', 0, 100 * MB]);
+    const long = await post('/api/videos/upload/batch/initiate', { videos: [{ fileSize: MB, durationSeconds: 60 }, { fileSize: MB, durationSeconds: 601 }] });
+    assert.equal(long.status, 413);
+    assert.deepEqual(((await long.json()) as { problem: string; index: number }).index, 1);
+    const many = await h.batch('alice', 4);
+    assert.equal(many.status, 413);
+    assert.equal(((await many.json()) as { problem: string }).problem, 'too_many_files');
+    const tus = await h.tusCreate('alice', { 'upload-length': String(101 * MB) });
+    assert.equal(tus.status, 413);
+    assert.equal(h.hour('alice'), 0);
+    assert.equal(h.created.length, 0);
+    // Within the limits (or no length reported) it starts as before
+    assert.equal((await post('/api/videos/upload/initiate', { fileSize: 100 * MB, durationSeconds: 600 })).status, 200);
+    assert.equal((await h.batch('alice', 3)).status, 200);
+  });
+
+  it('a tier without upload limits keeps the old behaviour: any size and length, 15 files a batch', async () => {
+    const h = await harness();
+    const post = (body: unknown) =>
+      h.request('alice', '/api/videos/upload/initiate', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+    assert.equal((await post({ fileSize: 200_000 * MB, durationSeconds: 86_400 })).status, 200);
+    assert.equal((await h.batch('alice', MAX_BATCH_SIZE)).status, 200);
+    const tier = await readTier(h.d1, 'small');
+    assert.deepEqual([tier?.maxFileMb, tier?.maxDurationMinutes, tier?.maxBatchFiles], [null, null, 15]);
+  });
+
   it('the shipped Creator tier allows 300 an hour, 2,000 a day, 20 at once', async () => {
     const h = await harness({ tiers: { dana: 'creator' } });
     const res = await h.batch('dana', 15);

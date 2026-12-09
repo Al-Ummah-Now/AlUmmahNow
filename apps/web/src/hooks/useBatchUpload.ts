@@ -20,6 +20,7 @@ import { holdReload, recoverFromVersionSkew } from '@/lib/version-skew/recovery'
 import { withoutErrorForwarding } from '@/lib/errors/reporter';
 import { reportUploadError, uploadErrorMessage, type UploadErrorContext, type UploadStep } from '@/lib/upload/report-upload-error';
 import { creatorRefusalMessage, formatWait } from '@/lib/upload/friendly-error';
+import { measuredSeconds } from '@/lib/upload/tier-limits';
 import { markCreatorTermsRequired, refreshCreatorAccess } from '@/hooks/useCreatorAccess';
 import { MAX_BATCH_FILES, planBatchSelection, remainingSlots } from '@/lib/upload/batch-selection';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -40,6 +41,8 @@ interface UseBatchUploadOptions {
   initiateValuesFor?: (files: File[]) => Array<Record<string, unknown> & { title: string }>;
   onUploadComplete?: (videoId: string) => void;
   onError?: (error: string) => void;
+  /** The account tier's files per batch (#1429); the ceiling when not given */
+  maxBatchFiles?: number;
 }
 
 export function useBatchUpload({
@@ -49,7 +52,10 @@ export function useBatchUpload({
   initiateValuesFor,
   onUploadComplete,
   onError,
+  maxBatchFiles = MAX_BATCH_FILES,
 }: UseBatchUploadOptions) {
+  const maxBatchRef = useRef(maxBatchFiles);
+  maxBatchRef.current = maxBatchFiles;
   const initiateValuesRef = useRef(initiateValuesFor);
   useEffect(() => {
     initiateValuesRef.current = initiateValuesFor;
@@ -194,16 +200,16 @@ export function useBatchUpload({
     // Finished rows (completed, cancelled) stay visible but never block a new
     // selection: files already uploaded here are marked "already uploaded",
     // files already queued are skipped, and only unfinished rows count
-    // towards the 15-file limit.
+    // towards the files-per-batch limit (the tier's, at most 15).
     const queue = Array.from(manager.getQueueState().values());
     const plan = planBatchSelection(selectedFiles, queue);
     for (const rowId of plan.alreadyUploadedRowIds) manager.markAlreadyUploaded(rowId);
-    const slots = remainingSlots(queue);
+    const slots = remainingSlots(queue, maxBatchRef.current);
     if (plan.toAdd.length > slots) {
       syncFiles();
       onError?.(
         t.batch.errors.queueFull
-          .replace('{max}', formatNumber(lang, MAX_BATCH_FILES))
+          .replace('{max}', formatNumber(lang, Math.min(maxBatchRef.current, MAX_BATCH_FILES)))
           .replace('{left}', formatNumber(lang, slots))
       );
       return;
@@ -299,6 +305,8 @@ export function useBatchUpload({
         const initiateResult = await initiateBatchUpload(
           freshFiles.map((file, index) => ({
             fileSize: file.size,
+            // The length read on the page when the tier limits it, so the server checks it too
+            ...(measuredSeconds(file) ? { durationSeconds: measuredSeconds(file) } : {}),
             mimeType: videoMimeTypeOf(file),
             isPublic: sharedMetadata.isPublic ?? true,
             description: sharedMetadata.description,

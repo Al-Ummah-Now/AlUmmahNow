@@ -50,6 +50,7 @@ import platformCredentialsRouter from './routers/platformCredentials.router';
 import notificationSettingsRouter from './routers/notificationSettings.router';
 import downloadRateLimitRouter from './routers/downloadRateLimit.router';
 import retentionRouter from './routers/retention.router';
+import platformLimitsRouter from './routers/platformLimits.router';
 import socialRouter from './routers/social.router';
 import videoCategoriesRouter from './routers/videoCategories.router';
 import qafRouter from './routers/qaf.router';
@@ -335,6 +336,8 @@ app.route('/api/notification-settings', notificationSettingsRouter);
 app.route('/api/download-rate-limit', downloadRateLimitRouter);
 // Retention (#1432): restore window + error retention in R2 global_settings; every admin reads, super admins change (audited)
 app.route('/api/retention', retentionRouter);
+// Rate limits under the deployed bindings and community upload sizes (#1430)
+app.route('/api/platform-limits', platformLimitsRouter);
 // Social auto-post (wiki AUN-SOCIAL): kill switches, the X spend cap, network credentials; settings:manage, audited proxy to api-videos
 app.route('/api/social', socialRouter);
 // Video categories (admin-managed list in the search D1): videos:categories to change, audited

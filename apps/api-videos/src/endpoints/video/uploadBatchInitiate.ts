@@ -23,15 +23,17 @@ import { addAuthToSchema } from "../../lib/openapi-auth";
 import { requestVideoSuggestion } from '../../lib/categorySuggestions';
 import { logger } from '../../lib/logger';
 import { scanInBackground, videoScanText } from '../../lib/moderation-scan';
-import { baseName, VIDEO_VISIBILITIES } from '@al-ummah/shared-types';
+import { baseName, UPLOAD_BATCH_FILES_CEILING, VIDEO_VISIBILITIES } from '@al-ummah/shared-types';
 import { uploadVisibility } from '../../lib/visibility';
 
-const MAX_BATCH_SIZE = 15;
+// The ceiling; a tier may allow fewer per batch (maxBatchFiles, checked in middleware/upload-limits.ts)
+const MAX_BATCH_SIZE = UPLOAD_BATCH_FILES_CEILING;
 
 const BatchVideoSchema = z.object({
 	title: Str({ description: "Video title" }),
 	description: Str({ description: "Video description" }).optional(),
 	fileSize: Num({ description: "File size in bytes", required: true }),
+	durationSeconds: z.number().positive().optional().describe("Length the client measured, in seconds; checked against the tier's upload limits when sent"),
 	mimeType: Str({ description: "MIME type of the video file", required: true }),
 	isPublic: z.boolean().optional(),
 	visibility: z.enum(VIDEO_VISIBILITIES).optional().describe("public | unlisted | private (wins over isPublic; a draft is always private)"),

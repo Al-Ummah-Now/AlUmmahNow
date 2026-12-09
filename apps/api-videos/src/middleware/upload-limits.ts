@@ -39,7 +39,20 @@
  * the limits; the tier gate itself applies everywhere.
  */
 import type { Context } from 'hono';
-import { channelRoleOf, CREATOR_ERROR_CODES, CURRENT_CREATOR_TERMS_VERSION, featureGate, tierAllowsUploads, type CreatorTier, type SwitchesEnv } from '@al-ummah/shared-types';
+import {
+  channelRoleOf,
+  CREATOR_ERROR_CODES,
+  CURRENT_CREATOR_TERMS_VERSION,
+  featureGate,
+  tierAllowsUploads,
+  tierUploadLimits,
+  UPLOAD_BATCH_FILES_CEILING,
+  uploadShapeProblem,
+  type CreatorTier,
+  type SwitchesEnv,
+  type TierUploadLimits,
+  type UploadShapeProblem,
+} from '@al-ummah/shared-types';
 import { logger } from '../lib/logger';
 import { featureOff } from '../lib/features/off';
 import { recordLimitHit, resolveCreator, type ResolvedCreator } from '../lib/creatorTiers';
@@ -86,7 +99,7 @@ export const UPLOAD_SESSION_PATHS = [
  */
 export const UPLOAD_CONTINUE_PATHS = ['/api/videos/tus', '/api/videos/upload/complete'] as const;
 
-export const MAX_BATCH_SIZE = 15;
+export const MAX_BATCH_SIZE = UPLOAD_BATCH_FILES_CEILING;
 
 export const UPLOADS_BY_INVITATION_MESSAGE = 'Uploads are off for this account';
 
@@ -118,6 +131,45 @@ export async function uploadSessionWeight(c: Context): Promise<number> {
   } catch {
     return 1;
   }
+}
+
+type UploadShape = { fileSize?: number | null; durationSeconds?: number | null };
+
+/**
+ * The files an initiate asks to start (single or batch) or a TUS create's Upload-Length, for the
+ * tier's upload limits (#1429); null for every other route or an unreadable body (the endpoint's own
+ * validation answers).
+ */
+export async function uploadShapeOf(c: Context): Promise<UploadShape[] | null> {
+  // TUS create: the Upload-Length header is the real byte count the file will send
+  if (/\/api\/videos\/tus\/?$/.test(c.req.path)) {
+    const length = Number(c.req.header('upload-length'));
+    return Number.isFinite(length) && length > 0 ? [{ fileSize: length, durationSeconds: null }] : null;
+  }
+  const single = c.req.path.endsWith('/upload/initiate');
+  const batch = c.req.path.endsWith('/upload/batch/initiate');
+  if (!single && !batch) return null;
+  try {
+    const body = (await c.req.raw.clone().json()) as { videos?: unknown; fileSize?: unknown; durationSeconds?: unknown };
+    const shape = (v: unknown): UploadShape => {
+      const r = (v ?? {}) as { fileSize?: unknown; durationSeconds?: unknown };
+      return { fileSize: typeof r.fileSize === 'number' ? r.fileSize : null, durationSeconds: typeof r.durationSeconds === 'number' ? r.durationSeconds : null };
+    };
+    if (batch) return Array.isArray(body?.videos) ? body.videos.map(shape) : null;
+    return [shape(body)];
+  } catch {
+    return null;
+  }
+}
+
+function overUploadLimits(c: Context, problem: { problem: UploadShapeProblem; index: number | null }, limits: TierUploadLimits) {
+  const error =
+    problem.problem === 'too_many_files'
+      ? 'Too many files in one batch for this account'
+      : problem.problem === 'video_too_long'
+        ? 'This video is longer than this account may upload'
+        : 'This file is larger than this account may upload';
+  return apiError(c, 413, CREATOR_ERROR_CODES.uploadTooLarge, { error, problem: problem.problem, index: problem.index, limits });
 }
 
 /** Context key the initiate sets once a Move from YouTube item is confirmed valid and recorded. */
@@ -323,6 +375,16 @@ function creatorUploadMiddleware(options: GateOptions) {
       if (termsRefused) return termsRefused;
     }
     c.set('creatorTier', creator);
+    // The tier's upload limits (#1429): file size, length and files per batch, before anything is counted
+    if (c.req.method === 'POST') {
+      const shape = await uploadShapeOf(c);
+      const uploadLimits = tierUploadLimits(creator.tier);
+      const problem = shape ? uploadShapeProblem(shape, uploadLimits) : null;
+      if (problem) {
+        logger.info('[Uploads] Upload refused: over the tier upload limits', { userId, subjectId: creator.subjectId, tierId: creator.tier.id, problem: problem.problem, index: problem.index });
+        return overUploadLimits(c, problem, uploadLimits);
+      }
+    }
     if (creator.tier.unlimited || !uploadLimitsEnforced(c.env ?? {})) return next();
 
     const limits = options.limitsOf(creator.tier);

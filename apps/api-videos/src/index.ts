@@ -35,6 +35,8 @@ import { handleYtImportBatch } from './lib/youtube-import/jobs';
 import { sweepYoutubeImports } from './lib/youtube-import/sweep';
 import { createNotificationsInternalRouter } from './endpoints/notifications/notificationsInternal';
 import { createDownloadsInternalRouter } from './endpoints/downloads/downloadsInternal';
+import { createPlatformLimitsInternalRouter } from './endpoints/platform/platformLimitsInternal';
+import { readCommunityUploadLimitsView } from './lib/platform/limits';
 import { sweepRunUsers } from './lib/e2e/runUserSweep';
 import { handlePlaylistAddBatch, isPlaylistAddMessage } from './lib/playlistUploadAdds';
 import { handleChannelCommentsBatch, isChannelCommentsMessage, startCommentPurge } from './lib/channelComments/jobs';
@@ -381,6 +383,14 @@ app.get('/api/retention', async (c) => {
 	// What an item deleted now is promised: the configured window (one deleted before a shortening keeps its own, shown per item)
 	return c.json({ success: true, result: { softDeleteDays: view.softDeleteDays } });
 });
+
+// The community composer's image and GIF size limits (#1430, admin setting): public, the same values
+// the upload endpoints enforce
+app.get('/api/community/upload-limits', async (c) => {
+	const view = await readCommunityUploadLimitsView(c.env);
+	c.header('Cache-Control', 'public, max-age=60');
+	return c.json({ success: true, result: { imageMb: view.imageMb, gifMb: view.gifMb } });
+});
 app.post('/internal/categories/invalidate', handleInvalidateCategories);
 app.post('/internal/community/cards/retry', retryCardPublish);
 // What the signed-in user may do (Upload, Create channel) for the web UI
@@ -510,6 +520,8 @@ app.route('/internal/help', createHelpInternalRouter() as never);
 // Platform notification settings (admin-api proxies with the admin role + audit)
 app.route('/internal/notifications', createNotificationsInternalRouter() as never);
 app.route('/internal/downloads', createDownloadsInternalRouter() as never);
+// Rate limits under the deployed bindings and community upload sizes (#1430; admin-api proxies with audit)
+app.route('/internal/platform-limits', createPlatformLimitsInternalRouter() as never);
 // Pre-publication review: the processor's outcomes and admin-api's decisions (docs/specs/VIDEO-REVIEW.md)
 app.route('/internal/review', createReviewInternalRouter() as never);
 // Move from YouTube (wiki AUN-YT-IMPORT): admin settings (admin-api proxies with media:manage + audit), Errors page retry

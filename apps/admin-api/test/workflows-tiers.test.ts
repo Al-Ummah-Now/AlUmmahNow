@@ -61,6 +61,7 @@ const TIER_BODY = [
   'uploads', 'channels', 'pages', 'requestable', 'hidden', 'sortOrder', 'nameAr', 'description', 'descriptionAr',
   'agentAccess', 'agentRequestsPerMinute', 'agentWritesPerDay', 'channelDesign',
   'shortsExtractPerMonth', 'shortsSuggestHoursPerMonth', 'shortsSuggestAutoHoursPerMonth',
+  'maxFileMb', 'maxDurationMinutes', 'maxBatchFiles',
 ];
 
 type Assignment = { tierId: string; source: string; assignedBy?: string; assignedAt?: string };
