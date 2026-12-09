@@ -6,7 +6,8 @@
 //
 // The header, drawer and menus are platform chrome (CD-D7): they are never repainted.
 import { BASE } from './base.generated.ts';
-import { compilePackage, resolveColor, resolvedColors } from './compile.ts';
+import { compilePackage, heroInput, resolveColor, resolvedColors } from './compile.ts';
+import { HERO_TEXT_MUTED_VAR, heroTextMuted } from './hero.ts';
 import { contrastRatio } from './contrast.ts';
 import { MODES, type ByMode, type Mode, type ThemePackage } from './types.ts';
 import { contrastIssues } from './validate.ts';
@@ -401,6 +402,23 @@ const compileVars = (pkg: ThemePackage) => {
 };
 
 /**
+ * With high contrast, secondary text on the hero reads at 7:1 (a compiled theme's is 4.5:1, hero.ts):
+ * the channel's value wherever that differs from the theme's own.
+ */
+function heroMore(applied: ThemePackage, before: ByMode<Map<string, string>>, enabled: readonly Mode[], vars: ChannelAccent['vars'], opts: AccentOptions) {
+  if (!opts.highContrast) return;
+  const colors = resolvedColors(applied);
+  for (const mode of enabled) {
+    const value = heroTextMuted(heroInput(applied, mode, colors[mode].roles), 7);
+    const own = { ...(vars[mode] ?? {}) };
+    // The theme's own value already reads at 7:1: no channel value (not even the 4.5:1 one compiled for the design)
+    if (value === before[mode]?.get(HERO_TEXT_MUTED_VAR)) delete own[HERO_TEXT_MUTED_VAR];
+    else own[HERO_TEXT_MUTED_VAR] = value;
+    vars[mode] = own;
+  }
+}
+
+/**
  * The channel's theme colour on `pkg`, for the enabled modes: the custom properties to set on the
  * channel's content, the summary tokens and their checks. Every colour passes the same contrast
  * rules as a built-in theme. Null accent: the theme's own colours (empty vars).
@@ -426,6 +444,7 @@ export function deriveChannelAccent(pkg: ThemePackage, accent: string | null, mo
       vars[name] = value;
     }
     result.vars[mode] = vars;
+    heroMore(applied, before, [mode], result.vars, opts);
     const r = colors[mode].roles;
     const parts = colors[mode].parts;
     const surfaces = surfacesOf(colors[mode]);
@@ -825,6 +844,7 @@ export function deriveChannelDesign(pkg: ThemePackage, input: ChannelDesignDeriv
       const vars: Record<string, string> = {};
       for (const [name, value] of after[mode]) if (!CHROME_VAR.test(name) && before[mode].get(name) !== value) vars[name] = value;
       result.vars[mode] = vars;
+      heroMore(applied, before, [mode], result.vars, opts);
       result.checks[mode] = checksFor(colors[mode], opts);
       const r = colors[mode].roles;
       const p = palettes[mode];

@@ -37,6 +37,13 @@ import { InlineEditField } from '@/components/inlineEdit/InlineEditField';
 import { EditableImage } from '@/components/inlineEdit/EditableImage';
 import { normalizeImageUrl } from '@/components/media/ProfileImages';
 
+/**
+ * Secondary text on the header's hero gradient (the handle, the description): the theme's colour for
+ * it, worked out to read at 4.5:1 on every colour the hero shows, the channel's own where its design
+ * changes them (packages/theme-packages/src/hero.ts)
+ */
+const HERO_MUTED = 'text-[color:var(--fanous-hero-text-muted,var(--fanous-color-text-muted))]';
+
 export type ChannelHeaderField = 'name' | 'description' | 'handle';
 
 /** In-place editing controls for Studio's Customisation → Profile */
@@ -352,7 +359,7 @@ export function ChannelHeader({
                   status={editing.handleStatus}
                   invalid={editing.handleInvalid}
                   // A 30-character handle has no break points (underscores, dots): it wraps anywhere instead of running under the pencil
-                  className="text-sm font-medium text-muted-foreground [overflow-wrap:anywhere]"
+                  className={cn('text-sm font-medium [overflow-wrap:anywhere]', HERO_MUTED)}
                   dirty={editing.dirty?.handle}
                   testId="channel-handle"
                   inputTestId="channel-handle-input"
@@ -360,7 +367,7 @@ export function ChannelHeader({
               </div>
             ) : (
               handle && !titleIsHandle && (
-                <p className="text-sm font-medium text-muted-foreground mb-1 [overflow-wrap:anywhere]" dir="ltr" data-testid="channel-handle">
+                <p className={cn('text-sm font-medium mb-1 [overflow-wrap:anywhere]', HERO_MUTED)} dir="ltr" data-testid="channel-handle">
                   {formatHandle(handle)}
                 </p>
               )
@@ -425,7 +432,7 @@ export function ChannelHeader({
                 maxLength={500}
                 dir={editing.textDir}
                 emptyText={t.inlineEdit.addDescription}
-                className={cn('text-sm text-muted-foreground whitespace-pre-line max-w-prose', !editMode && 'line-clamp-2')}
+                className={cn('text-sm whitespace-pre-line max-w-prose', HERO_MUTED, !editMode && 'line-clamp-2')}
                 wrapperClassName="mb-4"
                 dirty={editing.dirty?.description}
                 testId="channel-description"
@@ -433,7 +440,7 @@ export function ChannelHeader({
               />
             ) : (
               displayDescription && (
-                <p className="text-sm text-muted-foreground mb-4 [text-wrap:pretty]" dir="auto" title={displayDescription}>
+                <p className={cn('text-sm mb-4 [text-wrap:pretty]', HERO_MUTED)} dir="auto" title={displayDescription} data-testid="channel-description">
                   {clip(displayDescription, 160)}
                 </p>
               )

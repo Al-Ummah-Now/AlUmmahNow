@@ -132,7 +132,7 @@ describe('channelDesignRender: design v2 (palette, page look, background image)'
   });
 
   it('isContentVar names the look and card vars only', () => {
-    expect(['--r-sm', '--fanous-radius-xl', '--aun-radius-button', '--aun-glass-surface', '--aun-channel-backdrop-opacity'].every(isContentVar)).toBe(true);
+    expect(['--r-sm', '--fanous-radius-xl', '--aun-radius-button', '--aun-glass-surface', '--aun-channel-backdrop-opacity', '--fanous-hero-text-muted'].every(isContentVar)).toBe(true);
     expect(['--fanous-color-primary', '--fanous-c-tabs-indicator', '--aun-btn-filled-bg'].some(isContentVar)).toBe(false);
   });
 

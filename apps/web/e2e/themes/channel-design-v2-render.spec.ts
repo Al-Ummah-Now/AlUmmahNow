@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
 import { join } from 'node:path';
-import { LANGS, THEMES, mockApi, signIn, waitForApp } from './harness';
+import { LANGS, THEMES, applyTheme, mockApi, signIn, waitForApp } from './harness';
 import { MOCK_API } from '../../playwright.themes.config';
 
 /**
@@ -102,6 +102,68 @@ async function setMode(page: Page, mode: Mode) {
   await page.waitForTimeout(50);
 }
 
+/**
+ * The channel header's secondary text (handle, description) as drawn: one screenshot as is, one with the
+ * text transparent; the strongest glyph pixels' ratio against the same pixels without the text. Sees the
+ * hero gradient under the text (computed styles can't), so it checks what visitors get, not our maths.
+ */
+async function heroTextContrast(page: Page): Promise<{ id: string; ratio: number | null }[]> {
+  const ids = ['channel-handle', 'channel-description'];
+  await page.getByTestId('channel-header').scrollIntoViewIfNeeded();
+  const boxes = await page.evaluate((testIds) => testIds.flatMap((id) => {
+    const el = document.querySelector(`[data-testid="${id}"]`);
+    if (!el || !el.textContent?.trim()) return [];
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const r = range.getBoundingClientRect();
+    return [{ id, x: r.left, y: r.top, w: r.width, h: r.height }];
+  }), ids);
+  const quiet = '*,*::before,*::after{animation:none!important;transition:none!important}';
+  await page.addStyleTag({ content: quiet });
+  const shown = await page.screenshot({ animations: 'disabled', caret: 'hide', scale: 'css' });
+  const hide = await page.addStyleTag({ content: '[data-testid="channel-header"] *{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important}' });
+  const hidden = await page.screenshot({ animations: 'disabled', caret: 'hide', scale: 'css' });
+  await hide.evaluate((el) => (el as Element).remove());
+  return page.evaluate(async ({ a, b, boxes }) => {
+    const load = async (b64: string) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const x = c.getContext('2d', { willReadFrequently: true })!;
+      x.drawImage(img, 0, 0);
+      return x.getImageData(0, 0, c.width, c.height);
+    };
+    const [A, B] = await Promise.all([load(a), load(b)]);
+    const lin = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+    const lum = (d: Uint8ClampedArray, i: number) => 0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2]);
+    return boxes.map((bx) => {
+      const ratios: number[] = [];
+      for (let y = Math.max(0, Math.floor(bx.y)); y < Math.min(A.height, Math.ceil(bx.y + bx.h)); y++) {
+        for (let x = Math.max(0, Math.floor(bx.x)); x < Math.min(A.width, Math.ceil(bx.x + bx.w)); x++) {
+          const i = (y * A.width + x) * 4;
+          if (Math.abs(A.data[i] - B.data[i]) + Math.abs(A.data[i + 1] - B.data[i + 1]) + Math.abs(A.data[i + 2] - B.data[i + 2]) < 6) continue;
+          const la = lum(A.data, i);
+          const lb = lum(B.data, i);
+          ratios.push((Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05));
+        }
+      }
+      if (!ratios.length) return { id: bx.id, ratio: null };
+      ratios.sort((p, q) => q - p);
+      // The glyphs' solid pixels (the strongest 5%), not their anti-aliased edges
+      return { id: bx.id, ratio: Math.round(ratios[Math.min(ratios.length - 1, Math.floor(ratios.length * 0.05))] * 100) / 100 };
+    });
+  }, { a: shown.toString('base64'), b: hidden.toString('base64'), boxes });
+}
+
+async function expectHeroTextReadable(page: Page, label: string) {
+  const measured = await heroTextContrast(page);
+  expect(measured.map((m) => m.id), `${label}: handle and description shown`).toEqual(['channel-handle', 'channel-description']);
+  for (const m of measured) expect(m.ratio ?? 0, `${label}: ${m.id} ${m.ratio}:1 on the header`).toBeGreaterThanOrEqual(4.5);
+}
+
 const varOf = (page: Page, selector: string, name: string) =>
   page.locator(selector).first().evaluate((el, n) => getComputedStyle(el).getPropertyValue(n).trim(), name);
 
@@ -174,6 +236,9 @@ test.describe.serial('channel design v2', () => {
             else expect(street.every((c) => c !== 'none'), `${mode}: street kept`).toBe(true);
           }
 
+          // The header's secondary text (handle, description) reads on the hero gradient the design paints
+          await expectHeroTextReadable(page, `${theme} ${mode} ${lang}`);
+
           // No sideways scroll; Arabic words and digits in the channel's header
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'sideways scroll').toBe(true);
           if (lang === 'ar') {
@@ -189,6 +254,28 @@ test.describe.serial('channel design v2', () => {
       expect(requested.every((url) => url.startsWith(`${IMAGE_HOST}/channel-design/c4/`))).toBe(true);
     });
   }
+
+  test('without a design, the header’s secondary text reads on every theme’s hero too', async ({ context, page, baseURL }, info) => {
+    test.setTimeout(180_000);
+    if (info.project.name === 'phone') await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(context, baseURL!, { channel: true });
+    await mockApi(page);
+    await page.route('**/api/session/cookie-size', (route) => route.fulfill({ status: 204 }));
+    await publish(page, null);
+    for (const lang of LANGS) {
+      await page.goto(`/${lang}/@lectures-designed`, { timeout: 90_000 });
+      await waitForApp(page);
+      await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+      await page.evaluate(() => document.fonts.ready);
+      for (const theme of THEMES) {
+        for (const mode of ['dark', 'light'] as const) {
+          // The site's theme (no channel design): the page's own data-theme and mode
+          await applyTheme(page, theme, mode);
+          await expectHeroTextReadable(page, `no design ${theme} ${mode} ${lang}`);
+        }
+      }
+    }
+  });
 
   test('leaving the channel: the site’s design again, no image layer', async ({ context, page, baseURL }) => {
     await signIn(context, baseURL!, { channel: true });

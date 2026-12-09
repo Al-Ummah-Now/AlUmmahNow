@@ -41,7 +41,8 @@ const plain = (m: Map<string, Map<string, string>>) => Object.fromEntries([...m]
 const compiled = BUILT_IN.ids.map((id) => { const files = loadPackageDir(`${THEMES_DIR}/${id}`); return { id, out: compilePackage(files.theme, { isDefault: id === BUILT_IN.default, rootFallback: true, inlineAsset: inlineSvg(files) }) }; });
 
 test('design tokens match the baseline stylesheet (comments aside)', () => {
-  const now = compiled.map((c) => c.out.tokens).join('\n');
+  // Added after the conversion: secondary text on the hero, worked out per theme (hero.ts, hero.test.ts)
+  const now = compiled.map((c) => c.out.tokens).join('\n').replace(/^ {2}--fanous-hero-text-muted: #[0-9a-f]{6};\n/gm, '');
   assert.equal(stripComments(now).trim(), stripComments(baseline('site-themes.css')).trim());
 });
 
