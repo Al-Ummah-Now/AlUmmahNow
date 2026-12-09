@@ -2602,7 +2602,7 @@ const en = {
     tierMaxFileMb: 'Largest file (MB)',
     helpMaxFileMb: 'The biggest video file one upload may be, in MB ({#1024} MB = {#1} GB). Leave empty for no limit; otherwise {min} to {max}. The upload page shows it and the server refuses bigger files.',
     tierMaxDuration: 'Longest video (minutes)',
-    helpMaxDuration: 'The longest video one upload may be. Leave empty for no limit; otherwise {min} to {max} minutes. Checked on the upload page and again by the server from the length the page measured.',
+    helpMaxDuration: 'The longest video one upload may be. Leave empty for no limit; otherwise {min} to {max} minutes. Checked on the upload page, when the upload starts, and again on the uploaded file itself: a longer video fails as longer than the plan allows.',
     tierMaxBatchFiles: 'Files per batch upload',
     helpMaxBatchFiles: 'Videos one batch upload may start at once. {min} to {max} ({max} is the most a batch can take).',
     effectMaxFile: 'Largest file: {mb} MB.',

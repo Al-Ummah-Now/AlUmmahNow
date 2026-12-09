@@ -23,10 +23,27 @@ export function isSourceChanged(video: unknown): boolean {
 	return issue?.kind === 'needs_reupload' && issue.code === SOURCE_CHANGED;
 }
 
-/** Bunny's copy was made of bytes that are not the file: it is never read, played or uploaded to. */
+/**
+ * Refused as longer than the owner's plan allows (#1429, uploads/too-long.ts): closed like a changed
+ * source. Neither provider publishes it, no upload step reopens it, and only a Processing retry (which
+ * clears the issue and reads the plan again) gives it another go.
+ */
+export const TOO_LONG = 'too_long';
+export function isTooLongRefused(video: unknown): boolean {
+	const issue = (video as { processingIssue?: unknown } | null | undefined)?.processingIssue as { code?: string } | null | undefined;
+	return issue?.code === TOO_LONG;
+}
+
+/** No upload step may go on with it: its bytes were not the file, or it was refused as too long. */
+export const isUploadClosed = (video: unknown): boolean => isSourceChanged(video) || isTooLongRefused(video);
+
+/**
+ * Bunny's copy is never read, played or uploaded to: its bytes were not the file (source_changed), or
+ * the video was refused as too long (its copy is being deleted).
+ */
 export function bunnyCopyRefused(video: unknown): boolean {
 	const bunny = (video as { media?: VideoMediaProviders } | null | undefined)?.media?.providers.bunny;
-	return bunny?.status === 'failed' && bunny.error === SOURCE_CHANGED;
+	return bunny?.status === 'failed' && (bunny.error === SOURCE_CHANGED || bunny.error === TOO_LONG);
 }
 
 /** Bunny's GUID of a copy that counts; null when Bunny holds none, or one that is refused. */

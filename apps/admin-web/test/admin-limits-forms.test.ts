@@ -7,8 +7,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { checkRetentionInput } from '../src/app/(protected)/media/providers/limit-form';
-import { checkCommunityUploadInput } from '../src/app/(protected)/platform-settings/platform-limits-form';
-import { DEFAULT_CREATOR_TIER, type CreatorTier } from '@al-ummah/shared-types';
+import { checkCommunityUploadInput, rateLimitHistoryDiff } from '../src/app/(protected)/platform-settings/platform-limits-form';
+import { DEFAULT_CREATOR_TIER, EDGE_RATE_LIMIT_CEILINGS, type CreatorTier } from '@al-ummah/shared-types';
 import { tierEffect, tierToForm, validateTierForm } from '../src/lib/creator-tiers';
 import { auditSummary } from '../src/components/creators/CreatorTiersView';
 import { JOB_KIND_LABEL } from '../src/lib/admin-jobs';
@@ -105,5 +105,24 @@ describe('upload limits copy (#2436 review)', () => {
   it('one Arabic spelling: ميغابايت, غيغابايت, المشرفون العامّون', () => {
     const text = JSON.stringify(ar);
     assert.doesNotMatch(text, /ميجابايت|جيجابايت|المشرفون العامون/);
+  });
+});
+
+describe('rate limit history rows (#2436 S2)', () => {
+  const ceilings = EDGE_RATE_LIMIT_CEILINGS as Record<string, number>;
+  it('a row written with every binding: only what changed, ceiling included', () => {
+    const before = { ...ceilings, COMMENT_LIMITER: 5 };
+    const after = { ...ceilings };
+    assert.deepEqual(rateLimitHistoryDiff(before, after), { names: ['COMMENT_LIMITER'], before: { COMMENT_LIMITER: 5 }, after: { COMMENT_LIMITER: ceilings.COMMENT_LIMITER } });
+  });
+  it('an older row that kept only the overrides: a missing binding is at its ceiling (never "— → —")', () => {
+    const before = { ...ceilings, COMMENT_LIMITER: 5, SEARCH_LIMITER: 60 };
+    const diff = rateLimitHistoryDiff(before, { SEARCH_LIMITER: 60, failed: true });
+    assert.deepEqual(diff.names, ['COMMENT_LIMITER']);
+    assert.equal(diff.after.COMMENT_LIMITER, ceilings.COMMENT_LIMITER);
+    assert.deepEqual(rateLimitHistoryDiff({ ...ceilings }, { COMMENT_LIMITER: 5 }).names, ['COMMENT_LIMITER']);
+  });
+  it('ignores keys that are not bindings (undo, failed)', () => {
+    assert.deepEqual(rateLimitHistoryDiff({ ...ceilings }, { ...ceilings, COMMENT_LIMITER: 5, undo: true }).names, ['COMMENT_LIMITER']);
   });
 });

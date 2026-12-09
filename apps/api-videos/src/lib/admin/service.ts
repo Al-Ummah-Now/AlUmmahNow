@@ -69,6 +69,7 @@ import { deleteOriginal } from '../media/originals';
 import { moveOutcomeOfRow } from '../channelMoveOutcome';
 import { releaseClaimFor } from '../uploads/initiateOnce';
 import { refundUploadSession } from '../../middleware/upload-limits';
+import { claimSessionRefund } from '../uploads/lifecycle';
 import { channelPlaylistIds, countChannelPlaylists } from '../channelPlaylists';
 import { dropVideoReferences, eraseCaptionJobs, eraseChannelPostImages, erasePostImages, eraseVideoImages } from './purgeCopies';
 import { deleteVideoSideRecords, scheduleKey } from '../videoSideRecords';
@@ -1325,13 +1326,19 @@ async function discardUploads(env: AdminServiceEnv, ids: string[], uploaderId: s
 			}
 			if (video.uploadFingerprint && env.global_settings) await releaseClaimFor(env.global_settings as never, video.uploadFingerprint, id);
 			let marked = false;
+			let refund = false;
 			await repo(env.videos).updateObject(id, (fresh) => {
 				marked = !!fresh.abandoned && fresh.abandoned.bunnyDeleted !== true;
-				if (marked) fresh.abandoned.bunnyDeleted = true;
+				refund = false;
+				if (marked) {
+					fresh.abandoned.bunnyDeleted = true;
+					// Once only, and never a session that was not counted (lib/uploads/lifecycle.ts)
+					refund = claimSessionRefund(fresh, new Date().toISOString());
+				}
 				return marked;
 			});
 			// The stopped upload gives its session back to the account it was counted against
-			if (marked && uploaderId) await refundUploadSession(env.SEARCH_DB as D1Database | undefined, uploaderId, video.dateCreated, { source: 'sweep' }).catch(() => false);
+			if (marked && refund && uploaderId) await refundUploadSession(env.SEARCH_DB as D1Database | undefined, uploaderId, video.dateCreated, { source: 'sweep' }).catch(() => false);
 			done++;
 		} catch (error) {
 			failed++;

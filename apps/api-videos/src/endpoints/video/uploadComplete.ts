@@ -13,7 +13,7 @@ import { BunnyStreamClient as stream } from "../../lib/bunny/stream";
 import Queue, { MessageType } from "../../lib/queue";
 import { logger } from '../../lib/logger';
 import { startProcessingLoop } from '../../lib/processing/loop';
-import { isSourceChanged } from '../../lib/media/source-changed';
+import { isSourceChanged, isTooLongRefused, isUploadClosed } from '../../lib/media/source-changed';
 
 export class UploadCompleteEndpoint extends AuthenticatedRoute {
 	schema = {
@@ -76,6 +76,14 @@ export class UploadCompleteEndpoint extends AuthenticatedRoute {
 					},
 				},
 			},
+			"413": {
+				description: "The video was refused as longer than this account's plan allows (code upload_too_large, problem video_too_long): upload a shorter version as a new video",
+				content: {
+					"application/json": {
+						schema: ResponseError,
+					},
+				},
+			},
 			"500": {
 				description: "Internal server error",
 				content: {
@@ -130,13 +138,18 @@ export class UploadCompleteEndpoint extends AuthenticatedRoute {
 				}, 403);
 			}
 			authorizedOwner = video.userId;
+			// Refused as longer than the plan allows (lib/uploads/too-long.ts): finishing it again never reopens it
+			if (isTooLongRefused(video)) {
+				return apiError(c, 413, 'upload_too_large', { error: 'This video is longer than this account may upload', problem: 'video_too_long' });
+			}
 
 			// Update video status to processing with a conditional write on the
 			// fresh video (SCALABILITY-AUDIT AV-3). A video that processing already
 			// marked ready keeps that status (it never goes back to processing).
 			const saved = await patchVideo(repository, videoId, (fresh) => ({
 				// A re-upload reopens a video whose bytes were not the file; finishing the old one does not
-				...(fresh.uploadStatus === 'ready' || isSourceChanged(fresh as never) ? {} : { uploadStatus: 'processing' as const }),
+				// (nor one refused as too long: lib/uploads/too-long.ts)
+				...(fresh.uploadStatus === 'ready' || isUploadClosed(fresh as never) ? {} : { uploadStatus: 'processing' as const }),
 				dateModified: new Date().toISOString(),
 				...(fileSize && { fileSize }),
 				...(duration && { duration }),

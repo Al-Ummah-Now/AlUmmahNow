@@ -20,7 +20,7 @@
 import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
 import { videoProviderRecords } from '../media/providers';
-import { bunnyCopyRefused, usableBunnyRef } from '../media/source-changed';
+import { bunnyCopyRefused, isTooLongRefused, usableBunnyRef } from '../media/source-changed';
 import type { VideoMediaProviders } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
@@ -193,6 +193,11 @@ export interface SyncResult {
 	error?: string;
 }
 
+/** The sync's answer for a video refused as too long: failed, nothing to change, the loop stops. */
+function tooLongPlan(): SyncPlan {
+	return { outcome: 'failed', phase: 'failed', patch: {}, unset: [], reason: 'too_long', terminalTransition: null };
+}
+
 function summary(video: LoopVideo) {
 	return {
 		uploadStatus: video.uploadStatus,
@@ -241,6 +246,9 @@ export async function syncVideoFromBunny(
 	const repo = new R2Repository<LoopVideo>(env.videos);
 	const video = await repo.getObject(videoId);
 	if (!video) return { videoId, found: false, dryRun: !!opts.dryRun, changed: false, error: 'Video not found' };
+	// Refused for its length (uploads/too-long.ts): done, failed. What Bunny makes of the file does not bring it
+	// back, and the check loop stops here (a retry clears the refusal first)
+	if (isTooLongRefused(video)) return { videoId, found: true, dryRun: !!opts.dryRun, plan: tooLongPlan(), changed: false, ours: summary(video) };
 	// The video's own library: a legacy-library video keeps its host
 	const library = await bunnyLibraryForVideo(env as BunnyLibrariesEnv, video);
 	const host = library.host;
@@ -252,15 +260,16 @@ export async function syncVideoFromBunny(
 	const bunny = opts.bunny !== undefined ? opts.bunny : await fetchBunnyVideo(env, bunnyId, video);
 	const now = opts.now ?? new Date();
 	// Bunny measured the file: longer than the owner's plan allows (#1429) fails the video, a published one never
-	const refusedTooLong = video.uploadStatus === 'failed' && (video.processingIssue as { code?: string } | undefined)?.code === 'too_long';
-	// Refused for its length: what Bunny makes of the file does not bring it back (a retry clears the refusal first)
-	if (refusedTooLong) return { videoId, found: true, dryRun: !!opts.dryRun, changed: false, ours: summary(video) };
 	if (!opts.dryRun && bunny && (bunny.length ?? 0) > 0 && lengthLimitApplies(video, 'upload')) {
 		const limits = await ownerUploadLimits(env as never, video);
 		if (overDurationLimit(bunny.length, limits)) {
 			const { refuseTooLong } = await import('../uploads/too-long');
 			const refused = await refuseTooLong(env as never, videoId, { where: 'bunny', seconds: Math.round(bunny.length), maxSeconds: limits?.maxDurationSeconds ?? null, now });
-			return { videoId, found: true, dryRun: false, changed: refused, bunny: { status: bunny.status, encodeProgress: bunny.encodeProgress, availableResolutions: bunny.availableResolutions, length: bunny.length }, ours: summary(video) };
+			// The record as refused (or as another writer left it): a refused video ends the loop, failed
+			const after = (await repo.getObject(videoId)) ?? video;
+			if (isTooLongRefused(after)) {
+				return { videoId, found: true, dryRun: false, plan: tooLongPlan(), changed: refused, bunny: { status: bunny.status, encodeProgress: bunny.encodeProgress, availableResolutions: bunny.availableResolutions, length: bunny.length }, ours: summary(after) };
+			}
 		}
 	}
 	// The thumbnail is checked once the video plays (Bunny makes it from
@@ -288,7 +297,7 @@ export async function syncVideoFromBunny(
 	const saved = await repo.updateObject(videoId, (fresh) => {
 		// Refused meanwhile (source-changed.ts): what Bunny made of those bytes is not the video
 		transition = null;
-		if (bunnyCopyRefused(fresh)) return false;
+		if (bunnyCopyRefused(fresh) || isTooLongRefused(fresh)) return false;
 		const freshPlan = planSync(fresh, bunny, syncOpts);
 		transition = freshPlan.terminalTransition;
 		const statusChanged = syncBunnyRefStatus(fresh as never, freshPlan, now, bunny);

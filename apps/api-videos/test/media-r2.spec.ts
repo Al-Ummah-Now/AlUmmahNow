@@ -1143,6 +1143,32 @@ describe('failure details', () => {
 		}
 	});
 
+	it('Bunny refused it as too long (#1429): R2\'s ready rendition never publishes it, and a later R2 failure keeps the reason', async () => {
+		const { env, raw, videos } = setup({ uploadStatus: 'processing', media: { providers: { r2: { ref: ID, status: 'pending' }, bunny: { ref: 'bunny-guid', status: 'processing' } } } });
+		const queue = new MemoryQueue();
+		Object.assign(env, { queue });
+		await enqueueTranscode(env, ID, 'upload');
+		const job = raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage;
+		// Bunny's length refused it while the transcode ran (lib/processing/loop.ts → refuseTooLong)
+		const { refuseTooLong } = await import('../src/lib/uploads/too-long');
+		assert.equal(await refuseTooLong(env as never, ID, { where: 'bunny', seconds: 5400, maxSeconds: 3600 }), true);
+		const told = () => queue.messages.filter((m: any) => m.type === MessageType.VideoUploadFailed || m.type === MessageType.VideoProcessingCompleted).length;
+		const toldBefore = told();
+		await applyJobEvent(env, undefined, ev(job, { type: 'ready', result: RESULT }));
+		let v = videos.read(ID);
+		assert.equal(v.uploadStatus, 'failed', 'R2 decides the state now that Bunny\'s copy failed, but never publishes a refused video');
+		assert.equal(v.processingIssue.code, 'too_long');
+		assert.equal(v.publishedAt, undefined);
+		assert.equal(told(), toldBefore, 'no ready announcement');
+		// The refused Bunny copy is deleted once (by the refusal), not again as a "replaced" changed source
+		assert.deepEqual(raw.PROCESSING_CHECK_QUEUE.messages.filter((m: any) => m.kind === 'bunny-delete').map((m: any) => m.reason), ['too-long']);
+		// A final R2 failure of another kind keeps "longer than your plan allows"
+		await enqueueTranscode(env, ID, 'retry', { force: true });
+		await applyJobEvent(env, undefined, ev(raw.TRANSCODE_QUEUE.messages.at(-1) as TranscodeJobMessage, { type: 'failed', final: true, error: 'encoder failed' }));
+		v = videos.read(ID);
+		assert.deepEqual([v.uploadStatus, v.processingIssue.code], ['failed', 'too_long']);
+	});
+
 	it('a retry of the only copy that fails again says why it failed now', async () => {
 		const { env, raw, videos } = setup({ uploadStatus: 'processing', media: { providers: { r2: { ref: ID, status: 'pending' } } } });
 		const fail = (sourceFacts: unknown, at: string) => applyJobEvent(env, undefined, ev(raw.TRANSCODE_QUEUE.messages.at(-1) as TranscodeJobMessage, { type: 'failed', error: 'no_video_stream', final: true, sourceFacts, at } as never));
@@ -1379,6 +1405,16 @@ describe('pre-publication review media (docs/specs/VIDEO-REVIEW.md §5)', () => 
 		const scans = raw.MODERATION_QUEUE.messages.filter((m: any) => m.type === MessageType.VideoReviewScan);
 		assert.equal(scans.length, 1);
 		assert.equal(scans[0].payload.manifestKey, `review/${ID}/${job.rev}/manifest.json`);
+	});
+
+	it('a video refused as too long (#1429) is never scanned: no paid AI review of a video that will not be published', async () => {
+		const { env, raw } = setup({ review: { status: 'checking', reviewId: 'r1', timing: 'pre', since: 'x' } });
+		reviewOn(raw);
+		Object.assign(env, { queue: new MemoryQueue() });
+		await enqueueTranscode(env, ID, 'upload');
+		const job = raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage;
+		await applyJobEvent(env, undefined, ev(job, { type: 'failed', final: true, error: 'too_long: 5400 s, the plan allows 3600 s' }));
+		assert.equal(raw.MODERATION_QUEUE.messages.filter((m: any) => m.type === MessageType.VideoReviewScan).length, 0);
 	});
 
 	it('a final transcode failure still checks a gated video (partial: held for a person)', async () => {

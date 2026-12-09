@@ -11,7 +11,7 @@ import { bunnyLibraries, pickLibrary, type BunnyLibrariesEnv, type LibraryHints 
 import { bunnyPhase } from '../processing/sync';
 import { generateTUSConfig, createTusProxySession, TUS_PROXY_SESSION_TTL_SECONDS } from '../bunny/tus';
 import { buildTusUploadId, type VideoTusUpload } from '../../endpoints/video/tus/tusProxy';
-import { isSourceChanged, usableBunnyRef } from '../media/source-changed';
+import { isSourceChanged, isTooLongRefused, usableBunnyRef } from '../media/source-changed';
 import type { ReuseVerdict } from './initiateOnce';
 
 export interface PlaceholderRecord {
@@ -52,6 +52,8 @@ export async function checkReusable(
 	if (video.isDeleted || video.abandoned) return { kind: 'replace', why: 'abandoned' };
 	if (video.uploadStatus === 'ready' || video.uploadStatus === 'processing') return { kind: 'replace', why: 'finished' };
 	if (isSourceChanged(video) && !who.adminImport) return { kind: 'replace', why: 'needs its import' };
+	// Refused as too long (lib/uploads/too-long.ts): the same file again would be refused again; a new video
+	if (isTooLongRefused(video)) return { kind: 'replace', why: 'refused as too long' };
 	// Bunny's id of the video (new videos: the stored GUID). None: the upload goes to our own
 	// target (lib/media/r2-tus.ts), which keeps its bytes until the video is removed
 	const bunnyId = usableBunnyRef(video);

@@ -150,6 +150,8 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
   const uploadAgainRef = useRef(false);
   // The file the pick-time check belongs to (a later pick makes its answer stale)
   const pickedFileRef = useRef<File | null>(null);
+  // The latest file pick (handleFileSelection): an older pick still being measured never replaces it
+  const selectionRef = useRef(0);
   const [activeTab, setActiveTab] = useState<'en' | 'ar'>('en');
   const [selectedThumbnail, setSelectedThumbnail] = useState<ThumbnailData | null>(null);
   const [scheduleData, setScheduleData] = useState<ScheduleData | null>(null);
@@ -229,6 +231,8 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
   }, []);
 
   const handleFileSelection = useCallback(async (file: File) => {
+    // Each pick gets a number: the length probe below takes up to 8 s, and only the latest pick may act on its answer
+    const selection = ++selectionRef.current;
     const validationError = validateFile(file);
     if (validationError) {
       onError(validationError);
@@ -236,6 +240,10 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
     }
     // The tier's largest file and longest video (#1429); the length is read only while the tier limits it
     const overLimit = await checkFilesAgainstLimits([file], uploadLimits, t, lang, isolateText);
+    if (selection !== selectionRef.current) {
+      logger.debug('[VideoUpload] A newer file was picked while this one was measured; dropped', { name: file.name });
+      return;
+    }
     if (overLimit.message) {
       onError(overLimit.message);
       return;

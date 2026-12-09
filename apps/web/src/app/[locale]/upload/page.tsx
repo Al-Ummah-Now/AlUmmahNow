@@ -262,12 +262,6 @@ const UploadPage: React.FC = () => {
   const resetBatchPlaylists = batchPlaylists.reset;
   // Queued batch files waiting to be added again on the newly picked channel
   const [requeue, setRequeue] = useState<{ channelId: string; files: File[] } | null>(null);
-  useEffect(() => {
-    if (!requeue || requeue.channelId !== uploadChannelId) return;
-    setRequeue(null);
-    logger.debug('[UploadPage] Re-adding queued files on the picked channel', { channelId: uploadChannelId, count: requeue.files.length });
-    void addFiles(requeue.files);
-  }, [requeue, uploadChannelId, addFiles]);
 
   const applyChannel = useCallback((channelId: string) => {
     logger.info('[UploadPage] Upload channel picked', { channelId, from: uploadChannelId });
@@ -452,6 +446,15 @@ const UploadPage: React.FC = () => {
     // Add files to queue
     await addFiles(selectedFiles);
   }, [addFiles, t, lang, uploadLimits]);
+
+  // Queued files re-added on the newly picked channel go through the same checks as a new pick: that
+  // channel's file count, size and length limits, and its length probe (a stricter channel refuses them)
+  useEffect(() => {
+    if (!requeue || requeue.channelId !== uploadChannelId) return;
+    setRequeue(null);
+    logger.debug('[UploadPage] Re-adding queued files on the picked channel', { channelId: uploadChannelId, count: requeue.files.length });
+    void addBatchFiles(requeue.files);
+  }, [requeue, uploadChannelId, addBatchFiles]);
 
   const handleBatchFileSelect = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFiles = Array.from(e.target.files || []);

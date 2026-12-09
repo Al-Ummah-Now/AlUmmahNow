@@ -74,6 +74,16 @@ describe('POST /api/videos/upload/complete ownership', () => {
 		assert.equal(res.status, 200);
 		assert.equal(stored(videos).uploadStatus, 'processing');
 	});
+
+	it('a video refused as longer than the plan allows (#1429) is not completed: 413 video_too_long, still failed', async () => {
+		const issue = { kind: 'encode_failed', reason: 'too long', at: '2026-12-08T10:00:00.000Z', code: 'too_long' };
+		const videos = new MemoryBucket({ v1: videoFixture({ id: 'v1', userId: 'owner', uploadStatus: 'failed', processingIssue: issue }) });
+		const res = await complete(OWNER, videos);
+		assert.equal(res.status, 413);
+		const body = (await res.json()) as any;
+		assert.deepEqual([body.code, body.problem], ['upload_too_large', 'video_too_long']);
+		assert.deepEqual([stored(videos).uploadStatus, stored(videos).processingIssue], ['failed', issue]);
+	});
 });
 
 describe('PUT /api/videos/:id/chapters ownership', () => {

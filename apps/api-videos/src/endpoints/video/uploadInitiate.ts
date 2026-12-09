@@ -242,9 +242,13 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 			// The item is the claim: retrying it reuses its video (below), not a file fingerprint
 			fingerprint = undefined;
 		}
-		// Record fields only an import sets
+		// Record fields only an import sets. On a tier where imports are free the upload limits give this
+		// session back at once (middleware/upload-limits.ts): the record says so, so no later failure gives it back
+		// again (lib/uploads/lifecycle.ts claimSessionRefund)
+		const tierNow = (c.get('creatorTier' as never) as { tier?: { importCountsAgainstLimits?: boolean } } | undefined)?.tier;
 		const importFields = imported
 			? {
+				...(tierNow?.importCountsAgainstLimits === false ? { uploadUncharged: true as const } : {}),
 				importedFrom: imported.metadata.importedFrom,
 				...(imported.metadata.language ? { language: imported.metadata.language } : {}),
 				...(imported.metadata.publishedAt ? { publishedAt: imported.metadata.publishedAt } : {}),
@@ -356,6 +360,9 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 				...(claimKey ? { uploadFingerprint: claimKey, lastInitiateAt: now } : {}),
 				...(who.sourceSha256 ? { sourceSha256: who.sourceSha256 } : {}),
 				...(isDraft ? { isDraft: true } : {}),
+				// An admin's import (wiki TOOLS-ADMIN TA-5): no plan limit applies to it, now or after the upload
+				// (lib/uploads/owner-limits.ts lengthLimitApplies), and no session of the owner's was counted
+				...(who.adminImport ? { adminImport: true } : {}),
 				...importFields,
 			};
 			try {
@@ -446,7 +453,7 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 				const fields = reuseFields(fresh as unknown as PlaceholderRecord, metadata, nowIso, { adminImport: who.adminImport });
 				if (!fields) return false;
 				// The import's new session: its hash, and who sends the file now (the session restored from the record is theirs, tusProxy.ts)
-				if (who.adminImport) Object.assign(fields, { sourceSha256: who.sourceSha256, uploadedBy });
+				if (who.adminImport) Object.assign(fields, { sourceSha256: who.sourceSha256, uploadedBy, adminImport: true });
 				if (thumb?.custom) Object.assign(fields, { thumbnailUrl: thumb.thumbnailUrl, thumbnailType: thumb.thumbnailType, thumbnailSizes: thumb.thumbnailSizes, thumbnailSource: 'selected' });
 				return fields as Partial<VideoType>;
 			}, { ownerId });

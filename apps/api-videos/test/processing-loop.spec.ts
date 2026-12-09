@@ -25,6 +25,7 @@ import {
 	PROCESSING_MAX_LIVE_BUNNY,
 } from '../src/endpoints/video/processingInternal';
 import { MessageType, TOO_LONG_REASON } from '@al-ummah/shared-types';
+import { refuseTooLong } from '../src/lib/uploads/too-long';
 import { assignTier, saveTier } from '../src/lib/creatorTiers';
 import { MemoryBucket, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -693,6 +694,42 @@ describe('Bunny measured a video longer than its owner\'s plan allows (#1429)', 
 		assert.equal((await read(env)).uploadStatus, 'failed');
 		assert.equal(bunnyDeletes(env).length, 1);
 		assert.equal(failedMessages(env).length, 1);
+	});
+
+	it('the loop gets a terminal plan (failed, too_long) at the refusal and on every later sync', async () => {
+		const env = await planEnv(1);
+		const first = await syncVideoFromBunny(env, ID, { now: NOW, bunny: { ...FINISHED, length: 125 } as never });
+		assert.deepEqual([first.plan?.outcome, first.plan?.phase, first.plan?.reason], ['failed', 'failed', 'too_long']);
+		assert.deepEqual([first.ours?.uploadStatus, first.ours?.processingIssue?.code], ['failed', 'too_long']);
+		const again = await syncVideoFromBunny(env, ID, { now: NOW, bunny: { ...FINISHED, length: 125 } as never });
+		assert.deepEqual([again.plan?.outcome, again.plan?.reason, again.ours?.uploadStatus], ['failed', 'too_long', 'failed']);
+	});
+
+	it('R2 refused it first: Bunny finishing in time never publishes it, and the loop ends', async () => {
+		const env = await planEnv(1, { media: { providers: { bunny: { ref: ID, status: 'processing' } } } });
+		await startProcessingLoop(env, ID, { reason: 'upload-complete', now: NOW });
+		const msg = env.PROCESSING_CHECK_QUEUE.sent.shift().body;
+		assert.equal(await refuseTooLong(env, ID, { where: 'r2', seconds: 125, maxSeconds: 60, now: NOW }), true);
+		bunnyResponses[ID] = { status: 200, body: FINISHED };
+		const synced = await syncVideoFromBunny(env, ID, { now: NOW, bunny: FINISHED as never });
+		assert.deepEqual([synced.plan?.outcome, synced.plan?.reason, synced.changed], ['failed', 'too_long', false]);
+		let v = await read(env);
+		assert.equal(v.uploadStatus, 'failed');
+		assert.equal(v.playUrl, `https://${WRONG}/${ID}/playlist.m3u8`, 'nothing of Bunny\'s copy written');
+		assert.deepEqual(await runProcessingCheck(env, msg, NOW), { kind: 'done', outcome: 'failed' });
+		v = await read(env);
+		assert.equal(v.uploadStatus, 'failed');
+		assert.ok(v.processingCheck.finishedAt, 'the loop finished');
+	});
+
+	it('an admin\'s import is never refused for its length', async () => {
+		const env = await planEnv(1, { adminImport: true });
+		const result = await syncVideoFromBunny(env, ID, { now: NOW, bunny: { ...FINISHED, length: 125 } as never });
+		assert.notEqual(result.plan?.reason, 'too_long');
+		const v = await read(env);
+		assert.notEqual(v.processingIssue?.code, 'too_long');
+		assert.equal(v.uploadStatus, 'ready');
+		assert.equal(bunnyDeletes(env).length, 0);
 	});
 
 	it('within the limit (one second of slack), no limit, a dry run or a published video: not refused', async () => {

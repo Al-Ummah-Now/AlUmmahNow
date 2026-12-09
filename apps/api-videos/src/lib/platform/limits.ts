@@ -3,6 +3,11 @@
  * deployed Workers Rate Limiting bindings, and the community image/GIF size limits. Both live in R2
  * global_settings and are read with a 30 s per-isolate cache (no storage read per request).
  * Written only through admin-api (audited), via /internal/platform-limits.
+ *
+ * A failed storage read is never cached: the request in hand uses the defaults (the bindings' own limits,
+ * the default sizes) and the next one reads again. A fresh read (admin-api's GETs and the merge before a
+ * save) throws PlatformLimitsReadError instead, so admin-api fails closed rather than saving a change on
+ * top of the defaults and wiping the stored values.
  */
 import {
 	COMMUNITY_UPLOAD_LIMITS_KEY,
@@ -41,19 +46,32 @@ export class PlatformLimitsError extends Error {
 	}
 }
 
-async function readJson(env: PlatformLimitsEnv, key: string): Promise<unknown | null> {
+/** Storage could not be read (a fresh read only; cached reads use the defaults for that request). */
+export class PlatformLimitsReadError extends Error {
+	constructor(readonly key: string, cause: unknown) {
+		super(`Platform limits could not be read (${key}): ${cause instanceof Error ? cause.message : String(cause)}`);
+		this.name = 'PlatformLimitsReadError';
+	}
+}
+
+const READ_FAILED = Symbol('read failed');
+
+async function readJson(env: PlatformLimitsEnv, key: string, fresh: boolean): Promise<unknown | null | typeof READ_FAILED> {
 	try {
 		const obj = await env.global_settings?.get(key);
 		return obj ? await obj.json() : null;
 	} catch (error) {
-		logger.warn('[PlatformLimits] Could not read a setting; using the default', { key, error: error instanceof Error ? error.message : String(error) });
-		return null;
+		if (fresh) throw new PlatformLimitsReadError(key, error);
+		logger.warn('[PlatformLimits] Could not read a setting; using the default for this request', { key, error: error instanceof Error ? error.message : String(error) });
+		return READ_FAILED;
 	}
 }
 
 async function rateDoc(env: PlatformLimitsEnv, fresh: boolean, now: number): Promise<EdgeRateLimitsDoc | null> {
 	if (!fresh && rateCache && now - rateCache.at < PLATFORM_LIMITS_CACHE_MS) return rateCache.value;
-	const raw = (await readJson(env, EDGE_RATE_LIMITS_KEY)) as Partial<EdgeRateLimitsDoc> | null;
+	const read = await readJson(env, EDGE_RATE_LIMITS_KEY, fresh);
+	if (read === READ_FAILED) return null;
+	const raw = read as Partial<EdgeRateLimitsDoc> | null;
 	const value: EdgeRateLimitsDoc | null = raw && typeof raw === 'object'
 		? { limits: normaliseEdgeRateLimits(raw.limits), updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null, updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : null }
 		: null;
@@ -63,7 +81,9 @@ async function rateDoc(env: PlatformLimitsEnv, fresh: boolean, now: number): Pro
 
 async function communityDoc(env: PlatformLimitsEnv, fresh: boolean, now: number): Promise<CommunityUploadLimitsDoc | null> {
 	if (!fresh && communityCache && now - communityCache.at < PLATFORM_LIMITS_CACHE_MS) return communityCache.value;
-	const value = parseCommunityUploadLimitsDoc(await readJson(env, COMMUNITY_UPLOAD_LIMITS_KEY));
+	const read = await readJson(env, COMMUNITY_UPLOAD_LIMITS_KEY, fresh);
+	if (read === READ_FAILED) return null;
+	const value = parseCommunityUploadLimitsDoc(read);
 	communityCache = { at: now, value };
 	return value;
 }
