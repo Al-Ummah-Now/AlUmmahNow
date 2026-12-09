@@ -181,6 +181,19 @@ describe('channelDesignRender: design v2 (palette, page look, background image)'
     const backdrop = { light: { imageId: IMAGE, fit: 'cover' as const, opacity: 0.2 } };
     const css = backdropCss({ modes: 'both', backdrop, media: MEDIA, varsMore: { light: { '--aun-channel-backdrop-opacity': '0' } } });
     expect(css.startsWith('@media not (prefers-contrast: more){')).toBe(true);
+    // The more variant with no strength for the mode: the layer's CSS falls back to 0, so the same
+    const missing = backdropCss({ modes: 'both', backdrop, media: MEDIA, varsMore: { light: { '--fanous-color-primary': '#000000' } } });
+    expect(missing.startsWith('@media not (prefers-contrast: more){')).toBe(true);
+    // No more variant at all: the normal strength applies with more contrast too
+    expect(backdropCss({ modes: 'both', backdrop, media: MEDIA }).startsWith('html')).toBe(true);
+  });
+
+  it('a mode whose strength is 0 (or stored as 0) draws nothing and hides nothing', () => {
+    const image = { imageId: IMAGE, fit: 'cover' as const, opacity: 0.2 };
+    expect(backdropCss({ modes: 'both', backdrop: { light: { ...image, opacity: 0 } }, media: MEDIA })).toBe('');
+    expect(backdropCss({ modes: 'both', backdrop: { light: image }, media: MEDIA, vars: { light: { '--aun-channel-backdrop-opacity': '0' } } })).toBe('');
+    expect(backdropCss({ modes: 'both', backdrop: { light: image }, media: MEDIA, vars: { light: {} } })).toBe('');
+    expect(backdropCss({ modes: 'both', backdrop: { light: image }, media: MEDIA, vars: { light: { '--aun-channel-backdrop-opacity': '0.2' } } })).toContain('display:block');
   });
 
   it('never writes a value that could load a resource or break out of its rule', () => {

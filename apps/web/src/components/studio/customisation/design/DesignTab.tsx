@@ -18,7 +18,7 @@ import { Undo2 } from 'lucide-react';
 import {
   CHANNEL_DESIGN_CORNERS, CHANNEL_DESIGN_FONT_IDS, CHANNEL_DESIGN_HEX_EXAMPLE, CHANNEL_DESIGN_PICKER_START, CHANNEL_DESIGN_SURFACES, DEFAULT_CHANNEL_DESIGN, collectChannelDesignImageIds, dateTimeFormat, formatInteger,
   type ChannelDesignCorners, type ChannelDesignFont, type ChannelDesignInput, type ChannelDesignModes, type ChannelDesignStudioView, type ChannelDesignStyle, type ChannelDesignSurfaces,
-  type ChannelDesignThemeOption, type ChannelLayoutEntry,
+  type ChannelDesignThemeOption, type ChannelLayoutEntry, type PublishedChannelDesign,
 } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
 import { OptionCard } from '@/components/ui/OptionCard';
@@ -73,26 +73,36 @@ export function effectiveBackdrop(backdrop: Backdrop, opacity: Partial<Record<Mo
   return out.light || out.dark ? out : null;
 }
 
+/** What publish stored about the background: the image per mode, each mode's checked strength, the modes it moved. */
+export type PublishedBackdrop = Pick<PublishedChannelDesign, 'backdrop' | 'vars' | 'clamped'>;
+
 /**
  * Whether the published background is what publishing the draft would store: the draft's strength as
- * publish lowers or drops it, so a lowered strength never reads as "Unpublished changes". Before the
- * derivation is ready, a published mode at or under the draft's strength (or one publish dropped) matches.
+ * publish lowers or drops it, so a lowered strength never reads as "Unpublished changes".
+ *
+ * Without the derivation (still loading, or the theme couldn't be loaded), what publish stored decides:
+ * a mode it dropped matches only where its strength was stored as 0, and a lower stored strength only
+ * where publish marked the mode as moved. Anything else (a new image, a stronger one) is a change.
  */
-export function sameBackdrop(published: Backdrop, draft: Backdrop, opacity: Partial<Record<Mode, number>> | null): boolean {
-  const a = cleanBackdrop(published);
+export function sameBackdrop(published: PublishedBackdrop, draft: Backdrop, opacity: Partial<Record<Mode, number>> | null): boolean {
+  const a = cleanBackdrop(published.backdrop);
   const b = effectiveBackdrop(draft, opacity);
   return (['light', 'dark'] as const).every((mode) => {
     const p = a?.[mode];
     const d = b?.[mode];
-    if (!p || !d) return !p && (!d || !opacity);
+    if (!p && !d) return true;
+    if (!p) return !opacity && published.vars?.[mode]?.['--aun-channel-backdrop-opacity'] === '0';
+    if (!d) return false;
     const sameImage = p.imageId === d.imageId && p.fit === d.fit && (p.position ?? 'center') === (d.position ?? 'center');
-    return sameImage && (opacity ? Math.abs(p.opacity - d.opacity) < 0.005 : p.opacity <= d.opacity + 0.005);
+    if (!sameImage) return false;
+    if (Math.abs(p.opacity - d.opacity) < 0.005) return true;
+    return !opacity && p.opacity < d.opacity && (published.clamped ?? []).includes(mode);
   });
 }
 
 /** Whether the draft, once published, would be the published design (the background as publish stores it). */
-export const publishedMatches = (published: ChannelDesignInput, draft: ChannelDesignInput, opacity: Partial<Record<Mode, number>> | null) =>
-  sameDesign({ ...published, backdrop: null }, { ...draft, backdrop: null }) && sameBackdrop(published.backdrop, draft.backdrop, opacity);
+export const publishedMatches = (published: PublishedChannelDesign, draft: ChannelDesignInput, opacity: Partial<Record<Mode, number>> | null) =>
+  sameDesign({ ...published, backdrop: null }, { ...draft, backdrop: null }) && sameBackdrop(published, draft.backdrop, opacity);
 const IMAGES_FILE_INPUT = 'design-images-file-input';
 
 /** The look without unset parts; null when it is all the theme's. */

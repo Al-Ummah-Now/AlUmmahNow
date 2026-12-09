@@ -200,31 +200,51 @@ describe('Studio Design tab', () => {
     expect(await screen.findByTestId('design-image-in-use')).toHaveTextContent('In use');
   });
 
+  // As publish stored it: light lowered to 15%, dark dropped (no strength kept its text readable)
+  const BACKDROP = { light: { imageId: 'img_courtyard01', fit: 'cover' as const, opacity: 0.3, position: 'center' as const }, dark: { imageId: 'img_courtyard01', fit: 'cover' as const, opacity: 0.3, position: 'center' as const } };
+  const storedVars = { light: { '--aun-channel-backdrop-opacity': '0.15' }, dark: { '--aun-channel-backdrop-opacity': '0' } };
+  const publishedAs = (draft: object, over: object = {}) => ({
+    ...draft, backdrop: { light: { ...BACKDROP.light, opacity: 0.15 } }, version: 1, publishedAt: '2026-12-09T00:00:00.000Z', publishedBy: 'u',
+    derivedFor: 'fawanees@1.3.0', vars: storedVars, tokens: {}, checks: {}, clamped: ['light', 'dark'], ...over,
+  });
+
   it('a background image publish lowered (or dropped in a mode) is not an unpublished change', async () => {
-    const backdrop = { light: { imageId: 'img_courtyard01', fit: 'cover' as const, opacity: 0.3, position: 'center' as const }, dark: { imageId: 'img_courtyard01', fit: 'cover' as const, opacity: 0.3, position: 'center' as const } };
-    const draft = { ...DEFAULT_CHANNEL_DESIGN, backdrop };
-    // As publish stored it: light lowered to 15%, dark dropped (no strength kept its text readable)
-    const published = { ...draft, backdrop: { light: { ...backdrop.light, opacity: 0.15 } }, version: 1, publishedAt: '2026-12-09T00:00:00.000Z', publishedBy: 'u', derivedFor: 'fawanees@1.3.0', vars: {}, tokens: {}, checks: {}, clamped: ['light', 'dark'] };
-    getStudio.mockResolvedValue(view({ draft, draftEtag: 'e1', published } as unknown as Partial<ChannelDesignStudioView>));
+    const draft = { ...DEFAULT_CHANNEL_DESIGN, backdrop: BACKDROP };
+    getStudio.mockResolvedValue(view({ draft, draftEtag: 'e1', published: publishedAs(draft) } as unknown as Partial<ChannelDesignStudioView>));
     render(<DesignTab channelId="ch1" />);
     expect(await screen.findByTestId('design-status')).toHaveTextContent('Published');
+  });
+
+  it.each([
+    ['an image added to a mode publish showed none in', { light: BACKDROP.light, dark: BACKDROP.dark }, { backdrop: { light: { ...BACKDROP.light, opacity: 0.15 } }, vars: { light: storedVars.light } }],
+    ['a stronger image than publish kept, where publish did not lower it', { light: { ...BACKDROP.light, opacity: 0.4 } }, { backdrop: { light: { ...BACKDROP.light, opacity: 0.3 } }, vars: { light: { '--aun-channel-backdrop-opacity': '0.3' } }, clamped: [] }],
+  ])('without the derivation, %s is an unpublished change', async (_name, backdrop, over) => {
+    const draft = { ...DEFAULT_CHANNEL_DESIGN, backdrop };
+    getStudio.mockResolvedValue(view({ draft, draftEtag: 'e1', published: publishedAs(draft, over) } as unknown as Partial<ChannelDesignStudioView>));
+    render(<DesignTab channelId="ch1" />);
+    expect(await screen.findByTestId('design-status')).toHaveTextContent('Unpublished changes');
   });
 
   it('compares the background as publish stores it', () => {
     const light = { imageId: 'img_a', fit: 'cover' as const, opacity: 0.3, position: 'center' as const };
     const draft = { light, dark: { ...light, imageId: 'img_b' } };
+    const stored = (backdrop: object | null, vars: object = storedVars, clamped: string[] = ['light', 'dark']) => ({ backdrop, vars, clamped }) as unknown as Parameters<typeof sameBackdrop>[0];
     // The derivation: light lowered to 15%, dark dropped
     expect(effectiveBackdrop(draft, { light: 0.15, dark: 0 })).toEqual({ light: { ...light, opacity: 0.15 } });
-    expect(sameBackdrop({ light: { ...light, opacity: 0.15 } }, draft, { light: 0.15, dark: 0 })).toBe(true);
+    expect(sameBackdrop(stored({ light: { ...light, opacity: 0.15 } }), draft, { light: 0.15, dark: 0 })).toBe(true);
     // A real change still shows: another image, or a strength publish would store differently
-    expect(sameBackdrop({ light: { ...light, opacity: 0.15 } }, { light: { ...light, imageId: 'img_c' } }, { light: 0.15 })).toBe(false);
-    expect(sameBackdrop({ light: { ...light, opacity: 0.15 } }, draft, { light: 0.1, dark: 0 })).toBe(false);
+    expect(sameBackdrop(stored({ light: { ...light, opacity: 0.15 } }), { light: { ...light, imageId: 'img_c' } }, { light: 0.15 })).toBe(false);
+    expect(sameBackdrop(stored({ light: { ...light, opacity: 0.15 } }), draft, { light: 0.1, dark: 0 })).toBe(false);
     // A mode added to the draft that publish would keep
-    expect(sameBackdrop({ light: { ...light, opacity: 0.15 } }, draft, { light: 0.15, dark: 0.2 })).toBe(false);
-    // Before the derivation is ready: lenient (lowered or dropped by publish matches)
-    expect(sameBackdrop({ light: { ...light, opacity: 0.15 } }, draft, null)).toBe(true);
-    expect(sameBackdrop({ light: { ...light, opacity: 0.35 } }, draft, null)).toBe(false);
-    expect(sameBackdrop(null, null, null)).toBe(true);
+    expect(sameBackdrop(stored({ light: { ...light, opacity: 0.15 } }), draft, { light: 0.15, dark: 0.2 })).toBe(false);
+    // Without the derivation, what publish stored decides
+    expect(sameBackdrop(stored({ light: { ...light, opacity: 0.15 } }), draft, null)).toBe(true);
+    // ... a dropped mode only where its strength was stored as 0
+    expect(sameBackdrop(stored({ light: { ...light, opacity: 0.15 } }, { light: storedVars.light }), draft, null)).toBe(false);
+    // ... a lower stored strength only where publish moved that mode
+    expect(sameBackdrop(stored({ light: { ...light, opacity: 0.15 } }, storedVars, ['dark']), { light }, null)).toBe(false);
+    expect(sameBackdrop(stored({ light: { ...light, opacity: 0.35 } }), draft, null)).toBe(false);
+    expect(sameBackdrop(stored(null), null, null)).toBe(true);
   });
 
   it('speaks Arabic, with Arabic digits in History', async () => {

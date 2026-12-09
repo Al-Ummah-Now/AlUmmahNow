@@ -133,13 +133,21 @@ const FIT: Record<ChannelDesignBackdropImage['fit'], string> = {
  * in --aun-channel-backdrop-opacity, and the theme's street is hidden under it (the strength was checked
  * over the page colour alone). An image no longer in the design's media (rejected later) is not drawn.
  */
-export function backdropCss(design: Pick<PublishedChannelDesign, 'modes' | 'backdrop' | 'media'> & { varsMore?: PublishedChannelDesign['varsMore'] }): string {
+const OPACITY_VAR = '--aun-channel-backdrop-opacity';
+/** A stored strength that shows something (a missing one is 0: the layer's CSS falls back to 0) */
+const visible = (value: string | undefined) => value !== undefined && Number(value) > 0;
+
+export function backdropCss(design: Pick<PublishedChannelDesign, 'modes' | 'backdrop' | 'media'> & { vars?: PublishedChannelDesign['vars']; varsMore?: PublishedChannelDesign['varsMore'] }): string {
+  // With more contrast, the more variant's vars replace the normal ones wherever it has any (accentCss)
+  const moreApplies = !!design.varsMore && modeBlocks(design.modes, design.varsMore) !== '';
   return shownModes(design.modes)
     .map((mode) => {
       const image = design.backdrop?.[mode];
       const entry = image && design.media && Object.prototype.hasOwnProperty.call(design.media, image.imageId) ? design.media[image.imageId] : undefined;
       const url = safeImageUrl(entry?.url);
-      if (!image || !url || !FIT[image.fit]) return '';
+      if (!image || !url || !FIT[image.fit] || !(image.opacity > 0)) return '';
+      // A strength stored as 0 (or none) for this mode: nothing would show, so nothing is hidden either
+      if (design.vars && !visible(design.vars[mode]?.[OPACITY_VAR])) return '';
       const html = htmlFor(design.modes, mode);
       const position = image.position === 'top' ? 'center top' : 'center';
       const has = `${html}:has(.${CHANNEL_IMAGE_BACKDROP_CLASS})`;
@@ -150,7 +158,7 @@ export function backdropCss(design: Pick<PublishedChannelDesign, 'modes' | 'back
         `${has} .theme-bg:not(.${CHANNEL_IMAGE_BACKDROP_CLASS}){display:none}` +
         `${has}.fanous-street .demo-layer::before,${has}.fanous-street .demo-layer::after{content:none}`;
       // With more contrast, a strength of 0 means no image at all: the theme's backdrop stays
-      return design.varsMore?.[mode]?.['--aun-channel-backdrop-opacity'] === '0' ? `@media not (prefers-contrast: more){${rules}}` : rules;
+      return moreApplies && !visible(design.varsMore?.[mode]?.[OPACITY_VAR]) ? `@media not (prefers-contrast: more){${rules}}` : rules;
     })
     .join('');
 }

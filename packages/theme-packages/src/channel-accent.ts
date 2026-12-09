@@ -892,7 +892,7 @@ export function deriveChannelDesign(pkg: ThemePackage, input: ChannelDesignDeriv
       const page = pageUnder(roles.background, opacity);
       result.checks[mode] = [
         ...(result.checks[mode] ?? []),
-        ...ALL_TEXT_ROLES.map((fg): ContrastCheck => ({ fg, bg: 'backdrop', ratio: minRatio(roles[fg], page), min: AA })),
+        ...ALL_TEXT_ROLES.map((fg): ContrastCheck => ({ fg, bg: 'backdrop', ratio: minRatio(roles[fg], page), min: opts.highContrast ? 7 : AA })),
       ];
     }
     result.vars[mode] = vars;
