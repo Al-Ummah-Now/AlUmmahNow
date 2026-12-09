@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from './zod.ts';
 import { studioTitleSchema } from './studio-edl.ts';
 
 const recordId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
