@@ -794,6 +794,45 @@
         "apps/admin-web/src/app/(protected)/platform-settings/PlatformLimitsSetting.tsx",
         "packages/shared-types/src/platform-limits.ts"
       ]
+    },
+    {
+      "id": "platform.alertRecipients.lists",
+      "anchor": "alert-recipients",
+      "label": {
+        "en": "Alert recipients",
+        "ar": "مستلمو التنبيهات"
+      },
+      "summary": {
+        "en": "Who gets error, status outage, cost and contact emails. One address per line.",
+        "ar": "من يتلقى رسائل الأخطاء وانقطاع الخدمة والتكاليف والتواصل. عنوان واحد في كل سطر."
+      },
+      "what": {
+        "en": "Four lists, one per kind of email. Errors and cost: an admin account on the list gets that email under Notifications by default (each admin can still turn it off there); addresses that are not admin accounts are flagged and get nothing. Status: the outage email the status page sends when a check fails. Contact: the inbox for Contact us messages, and the first address is the Reply-To.",
+        "ar": "أربع قوائم، واحدة لكل نوع من الرسائل. الأخطاء والتكاليف: يتلقى حساب المشرف المدرج في القائمة تلك الرسالة في الإشعارات افتراضيًا (ويمكن لكل مشرف إيقافها من هناك)، وتُعلَّم العناوين التي ليست حسابات مشرفين ولا يصلها شيء. الحالة: رسالة الانقطاع التي ترسلها صفحة الحالة عند فشل فحص. التواصل: صندوق رسائل «تواصل معنا»، والعنوان الأول هو عنوان الرد."
+      },
+      "changes": {
+        "en": "Applies within a minute (the lists are cached for {#60} seconds); the status page reads its copy on its next outage email. Every change is in the history below the card.",
+        "ar": "يسري خلال دقيقة (تُحفظ القوائم مؤقتًا {#60} ثانية)، وتقرأ صفحة الحالة نسختها عند رسالة الانقطاع التالية. كل تغيير مسجَّل في السجل أسفل البطاقة."
+      },
+      "default": {
+        "en": "The support inbox for errors, status and contact; nobody for cost",
+        "ar": "صندوق الدعم للأخطاء والحالة والتواصل؛ ولا أحد للتكاليف"
+      },
+      "range": {
+        "en": "Errors, status and contact: {#1} to {#10} addresses. Cost: {#0} to {#10}.",
+        "ar": "الأخطاء والحالة والتواصل: من {#1} إلى {#10} عناوين. التكاليف: من {#0} إلى {#10}."
+      },
+      "cautions": [
+        {
+          "en": "Only super admins can change the lists; other admins see them read-only.",
+          "ar": "لا يغيّر القوائم إلا المشرفون العامون، ويراها بقية المشرفين للقراءة فقط."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/AlertRecipientsSetting.tsx",
+        "packages/shared-types/src/alert-recipients.ts"
+      ]
     }
   ]
 }

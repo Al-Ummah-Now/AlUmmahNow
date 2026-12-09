@@ -108,7 +108,7 @@ export function storedNeuronCap(value: unknown): number | null {
 /** Validates a cap an admin sends; an error message, or null when it is a whole number in range. */
 export function neuronCapProblem(value: unknown): string | null {
   const { min, max } = AI_DAILY_NEURON_CAP_RANGE;
-  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? null : `dailyNeuronCap must be a whole number from ${min} to ${max.toLocaleString('en-US')}`;
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? null : `dailyNeuronCap must be a whole number from ${min} to ${max}`;
 }
 
 /** Most of the daily cap live chat may use until an admin says otherwise (wiki E17-D4) */
