@@ -106,6 +106,8 @@ export interface JobState {
 	prebuilt?: { stagingId: string; rungs: string[]; prefix: string };
 	/** What the kept original must hash to (an import) */
 	sha256?: string;
+	/** The uploader's plan limit on length (#1429): the container refuses a longer source */
+	maxDurationSeconds?: number;
 }
 
 const iso = (ms: number | undefined) => (ms && Number.isFinite(ms) ? new Date(ms).toISOString() : null);
@@ -164,6 +166,7 @@ export function newJob(msg: TranscodeJobMessage, now: number): JobState {
 		progress: 0,
 		priorSeconds: 0,
 		...(msg.sha256 ? { sha256: msg.sha256 } : {}),
+		...(msg.maxDurationSeconds ? { maxDurationSeconds: msg.maxDurationSeconds } : {}),
 		...(msg.studioSource ? { studioSource: msg.studioSource } : {}),
 		...(msg.review ? { review: msg.review, reviewPrefix: reviewMediaPrefix(msg.videoId, msg.rev) } : {}),
 		...(msg.prebuilt ? { prebuilt: { ...msg.prebuilt, prefix: prebuiltStagingPrefix(msg.videoId, msg.prebuilt.stagingId) } } : {}),

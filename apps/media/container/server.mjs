@@ -17,6 +17,7 @@ import { renderStudioTitles } from './studio-export.mjs';
 // API (from the Worker): POST /jobs { jobId, prefix, attempt }, GET /status, GET /health.
 import { createServer } from 'node:http';
 import { readJobJson } from './request.mjs';
+import { tooLong } from './limits.mjs';
 import { errorReason } from './errors.mjs';
 import { spawn } from 'node:child_process';
 import { randomInt } from 'node:crypto';
@@ -777,6 +778,8 @@ async function runTranscode(job, openRemote) {
 	const tDownload = Date.now();
 	setStage('probe');
 	const info = await probe(src, { remoteReadFailed: remote?.hadReadError });
+	// Longer than the uploader's plan allows (#1429): refused before anything is encoded
+	if (tooLong(info.durationSeconds, job.maxDurationSeconds)) throw Object.assign(new Error(`too_long: ${Math.round(info.durationSeconds)} s, the plan allows ${job.maxDurationSeconds} s`), { fatal: true });
 	const rungs = ladderFor(info);
 	log('probed', { info, rungs: rungs.map((r) => r.name) });
 	// Everything published is SDR BT.709 (colour.mjs); a source we cannot show right is refused, not published wrong

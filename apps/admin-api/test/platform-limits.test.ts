@@ -92,6 +92,48 @@ describe('rate limits', () => {
   });
 });
 
+describe('rate limits: saves change only what changed (#2436 S5)', () => {
+  it('a partial change keeps the other stored limits', async () => {
+    const { req, calls } = setup(['super_admin']);
+    assert.equal((await req('/api/platform-limits/rate-limits', put({ limits: { COMMENT_LIMITER: 5 } }))).status, 200);
+    const res = await req('/api/platform-limits/rate-limits', put({ limits: { SEARCH_LIMITER: 60 } }));
+    assert.equal(((await res.json()) as { changed: boolean }).changed, true);
+    const puts = calls.filter((c) => c.method === 'PUT');
+    assert.deepEqual(puts[1].body.limits, { COMMENT_LIMITER: 5, SEARCH_LIMITER: 60 });
+  });
+
+  it('a value at its ceiling clears that limit back to the default', async () => {
+    const { req, calls } = setup(['super_admin']);
+    await req('/api/platform-limits/rate-limits', put({ limits: { COMMENT_LIMITER: 5, SEARCH_LIMITER: 60 } }));
+    await req('/api/platform-limits/rate-limits', put({ limits: { COMMENT_LIMITER: 10 } }));
+    assert.deepEqual(calls.filter((c) => c.method === 'PUT')[1].body.limits, { SEARCH_LIMITER: 60 });
+  });
+
+  it('the same values again are a no-op: nothing forwarded, nothing audited', async () => {
+    const { req, calls, audit } = setup(['super_admin']);
+    await req('/api/platform-limits/rate-limits', put({ limits: { COMMENT_LIMITER: 5 } }));
+    for (const limits of [{ COMMENT_LIMITER: 5 }, {}, { SEARCH_LIMITER: 120 }]) {
+      const res = await req('/api/platform-limits/rate-limits', put({ limits }));
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { changed: boolean; result: { canEdit: boolean } };
+      assert.equal(body.changed, false, JSON.stringify(limits));
+      assert.equal(body.result.canEdit, true);
+    }
+    assert.equal(calls.filter((c) => c.method === 'PUT').length, 1);
+    assert.equal((await audit()).length, 1);
+  });
+
+  it('a failure on the videos side (5xx) keeps the audit row, marked failed', async () => {
+    const { req, audit } = setup(['super_admin'], 503);
+    assert.equal((await req('/api/platform-limits/rate-limits', put({ limits: { COMMENT_LIMITER: 5 } }))).status, 503);
+    const rows = await audit();
+    assert.equal(rows.length, 1);
+    assert.deepEqual(JSON.parse(rows[0].new_value), { COMMENT_LIMITER: 5, failed: true });
+    const history = (await (await req('/api/platform-limits/history?key=rate-limits')).json()) as { result: { entries: { newValue: string }[] } };
+    assert.equal(JSON.parse(history.result.entries[0].newValue).failed, true);
+  });
+});
+
 describe('community upload sizes', () => {
   it('moderators read them, admins change them (audited), out of range is refused', async () => {
     const mod = setup(['moderator']);
@@ -116,5 +158,26 @@ describe('community upload sizes', () => {
     const { req } = setup(['moderator']);
     assert.equal((await req('/api/platform-limits/history?key=other')).status, 400);
     assert.equal((await req('/api/platform-limits/history?key=community-uploads')).status, 200);
+  });
+
+  it('the same sizes again are a no-op once stored; the defaults can still be pinned', async () => {
+    const { req, calls, audit } = setup(['Admin']);
+    const pin = await req('/api/platform-limits/community-uploads', put({ imageMb: 5, gifMb: 10 }));
+    assert.equal(((await pin.json()) as { changed: boolean }).changed, true, 'nothing stored yet: saving the defaults stores them');
+    const again = await req('/api/platform-limits/community-uploads', put({ imageMb: 5, gifMb: 10 }));
+    assert.equal(again.status, 200);
+    assert.equal(((await again.json()) as { changed: boolean }).changed, false);
+    assert.equal(calls.filter((c) => c.method === 'PUT').length, 1);
+    assert.equal((await audit()).length, 1);
+  });
+
+  it('a failure on the videos side (5xx) keeps the audit row, marked failed; a refusal drops it', async () => {
+    const failed = setup(['Admin'], 500);
+    assert.equal((await failed.req('/api/platform-limits/community-uploads', put({ imageMb: 6, gifMb: 12 }))).status, 500);
+    const rows = await failed.audit();
+    assert.deepEqual(JSON.parse(rows[0].new_value), { imageMb: 6, gifMb: 12, failed: true });
+    const refused = setup(['Admin'], 400);
+    assert.equal((await refused.req('/api/platform-limits/community-uploads', put({ imageMb: 6, gifMb: 12 }))).status, 400);
+    assert.equal((await refused.audit()).length, 0);
   });
 });

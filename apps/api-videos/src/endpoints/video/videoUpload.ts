@@ -17,6 +17,12 @@ import Queue, { MessageType } from "../../lib/queue";
 import { requireSecret } from "../../lib/env-helpers";
 import { validateVideoMagicBytes, readFileHeader } from "../../lib/security/magic-bytes";
 import { logger } from '../../lib/logger';
+import { apiError } from '../../lib/api-error';
+import { CREATOR_ERROR_CODES, tierUploadLimits } from '@al-ummah/shared-types';
+import type { ResolvedCreator } from '../../lib/creatorTiers';
+
+/** This route takes the whole file in one request body: 100 MB at most, whatever the plan allows. */
+export const DIRECT_UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
 
 const DirectUploadForm = z.object({
 	file: z.custom<File>((value) => value instanceof File),
@@ -166,13 +172,16 @@ export class VideoUpload extends AuthenticatedRoute {
                 }, 500);
             }
 
-            // Validate file size (100MB limit)
-            const maxSize = 100 * 1024 * 1024; // 100MB
+            // File size: 100 MB for this route (one request body), and never more than the plan allows (#1429)
+            const limits = tierUploadLimits((c.get('creatorTier' as never) as ResolvedCreator | undefined)?.tier);
+            const maxSize = Math.min(DIRECT_UPLOAD_MAX_BYTES, limits.maxFileBytes ?? DIRECT_UPLOAD_MAX_BYTES);
             if (file.size > maxSize) {
-                return c.json({
-                    success: false,
-                    error: `File too large: ${file.size} bytes. Maximum size: ${maxSize} bytes`
-                }, 413);
+                return apiError(c, 413, CREATOR_ERROR_CODES.uploadTooLarge, {
+                    error: `File too large: ${file.size} bytes. Maximum size: ${maxSize} bytes`,
+                    problem: 'file_too_large',
+                    index: null,
+                    limits: { ...limits, maxFileBytes: maxSize },
+                });
             }
 
             const channelId = c.req.header('channelId') || userId;

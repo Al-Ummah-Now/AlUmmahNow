@@ -9,7 +9,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Hono } from 'hono';
-import { CREATOR_ERROR_CODES, CURRENT_CREATOR_TERMS_VERSION, DEFAULT_CREATOR_TIER, forgetFeatureSwitches, syncOwnership, type SearchDb } from '@al-ummah/shared-types';
+import { CREATOR_ERROR_CODES, CURRENT_CREATOR_TERMS_VERSION, DEFAULT_CREATOR_TIER, forgetFeatureSwitches, syncOwnership, tierUploadLimits, type SearchDb } from '@al-ummah/shared-types';
 import {
   continueLimitsOf,
   countReused,
@@ -744,6 +744,32 @@ describe('creator tiers: channels, access and admin', () => {
     assert.deepEqual([later.canUpload, later.uploadChannelIds], [false, []]);
     // The owner's own answer lists no member channels
     assert.deepEqual((await creatorAccess(h.d1, 'alice', [])).uploadChannelIds, []);
+  });
+
+  it("each member channel carries its owner's upload limits, for the upload page's checks (#1429)", async () => {
+    const h = await harness({ tiers: { alice: 'small', bob: 'creator' } });
+    await saveTier(h.d1, 'small', { ...SMALL, maxFileMb: 100, maxDurationMinutes: 10, maxBatchFiles: 3 }, 'test');
+    const role = (channel: string, user: string, r: string) =>
+      h.db.db.prepare('INSERT INTO channel_access (channel_id, user_id, role) VALUES (?, ?, ?)').run(channel, user, r);
+    h.indexChannel('ch-alice', 'alice');
+    h.indexChannel('ch-bob', 'bob');
+    h.indexChannel('ch-carol', 'carol');
+    role('ch-alice', 'ed', 'editor');
+    role('ch-bob', 'ed', 'editor');
+    role('ch-carol', 'ed', 'editor');
+    const ed = await creatorAccess(h.d1, 'ed', []);
+    const bobLimits = tierUploadLimits((await readTier(h.d1, 'creator'))!);
+    assert.deepEqual(ed.uploadChannelIds, ['ch-alice', 'ch-bob']);
+    assert.deepEqual(ed.channelUploadLimits, {
+      'ch-alice': { maxFileBytes: 100 * MB, maxDurationSeconds: 600, maxBatchFiles: 3 },
+      'ch-bob': bobLimits,
+    });
+    // ed's own (Free) limits are separate from the channels'; a channel with no uploading tier lists none
+    assert.deepEqual(ed.uploadLimits, tierUploadLimits((await readTier(h.d1, 'member'))!));
+    assert.equal('ch-carol' in (ed.channelUploadLimits ?? {}), false);
+    // The owner's plan changes: the next answer follows it
+    await saveTier(h.d1, 'small', { ...SMALL, maxFileMb: 150 }, 'test');
+    assert.equal((await creatorAccess(h.d1, 'ed', [])).channelUploadLimits?.['ch-alice']?.maxFileBytes, 150 * MB);
   });
 
   it('roles unknown (null or undefined) never drop or overwrite the automatic super admin row; known roles still reconcile', async () => {

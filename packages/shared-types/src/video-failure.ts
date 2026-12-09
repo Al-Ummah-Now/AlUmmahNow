@@ -11,6 +11,8 @@ export const VIDEO_FAILURE_REASONS = [
   'half_written',
   'unreadable',
   'colour_unsupported',
+  /** Longer than the uploader's plan allows (#1429) */
+  'too_long',
   'source_changed',
   'source_missing',
   'upload_missing',
@@ -41,10 +43,11 @@ export type VideoFailureCause = 'file' | 'ours' | 'unknown';
 /**
  * send_with_picture: the original has no picture. send_original: the file arrived changed or damaged.
  * send_again: it never arrived whole. send_sdr: its colours are an HDR format we cannot convert: exported as
- * standard video (SDR), it plays. retry: our side. retry_to_learn: an older failure that did not record
+ * standard video (SDR), it plays. send_shorter: longer than the uploader's plan allows: a shorter cut, or a plan that
+ * allows the length (then Retry), makes it. retry: our side. retry_to_learn: an older failure that did not record
  * what the file is; a retry does. retry_then_send: retry once, then replace the file.
  */
-export const VIDEO_FAILURE_STEPS = ['send_with_picture', 'send_original', 'send_again', 'send_sdr', 'retry', 'retry_to_learn', 'retry_then_send'] as const;
+export const VIDEO_FAILURE_STEPS = ['send_with_picture', 'send_original', 'send_again', 'send_sdr', 'send_shorter', 'retry', 'retry_to_learn', 'retry_then_send'] as const;
 export type VideoFailureStep = (typeof VIDEO_FAILURE_STEPS)[number];
 
 /** Where it failed */
@@ -63,6 +66,7 @@ const FILE_STEP: Partial<Record<VideoFailureReason, VideoFailureStep>> = {
   half_written: 'send_again',
   unreadable: 'send_original',
   colour_unsupported: 'send_sdr',
+  too_long: 'send_shorter',
   source_changed: 'send_original',
   source_missing: 'send_again',
   upload_missing: 'send_again',
@@ -78,6 +82,7 @@ const explained = (where: VideoFailurePlace, reason: VideoFailureReason, step?: 
 /** A failed R2 transcode: what the container saw in the file decides, then the job's own error. */
 export function explainTranscodeFailure(job: { reason: TranscodeReason | null; source: TroubleshootSource | null }, code?: UploadIssueCode | null): VideoFailureExplained {
   if (job.reason === 'source_changed' || code === 'source_changed') return explained('r2', 'source_changed');
+  if (job.reason === 'too_long' || code === 'too_long') return explained('r2', 'too_long');
   // Our side failed before or after the file mattered, whatever it is
   if (job.reason && job.reason !== 'cancelled' && OURS.has(job.reason)) return explained('r2', job.reason);
   const verdict = job.source ? sourceVerdict(job.source) : (code ?? null);

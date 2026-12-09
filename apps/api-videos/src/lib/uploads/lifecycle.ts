@@ -238,7 +238,8 @@ export async function flagNeedsReupload(
 }
 
 /** Whose creator-tier counters an upload moved: the channel owner, else the uploader. */
-async function uploadSubjectOf(env: UploadLifecycleEnv, video: UploadVideo): Promise<string> {
+/** The tier holder an upload counts against: the channel owner, else the uploader. */
+export async function uploadSubjectOf(env: Pick<UploadLifecycleEnv, 'channels'>, video: Pick<UploadVideo, 'channelId' | 'userId'>): Promise<string> {
   const channelId = video.channelId;
   if (!channelId || channelId === video.userId || !env.channels) return video.userId;
   try {

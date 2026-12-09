@@ -63,8 +63,8 @@ export const SERVER_COPY = Object.freeze({
 		ar: 'لا يستطيع الوكلاء جعل أي شخص مالكًا للقناة. تنتقل الملكية فقط عبر عرض نقل.',
 	},
 	community_image_failed: {
-		en: 'These links couldn’t be used: {urls}. Each must be a public HTTPS link to a JPEG, PNG, WebP or GIF image (5 MB at most; a GIF post 10 MB).',
-		ar: 'تعذّر استخدام هذه الروابط: {urls}. يجب أن يكون كل منها رابط HTTPS عامًا لصورة JPEG أو PNG أو WebP أو GIF (لا يتجاوز ٥ ميجابايت، و١٠ ميجابايت لمنشور الصورة المتحركة).',
+		en: 'These links couldn’t be used: {urls}. Each must be a public HTTPS link to a JPEG, PNG, WebP or GIF image ({imageMb} MB at most; a GIF post {gifMb} MB).',
+		ar: 'تعذّر استخدام هذه الروابط: {urls}. يجب أن يكون كل منها رابط HTTPS عامًا لصورة JPEG أو PNG أو WebP أو GIF (لا يتجاوز {imageMb} ميغابايت، و{gifMb} ميغابايت لمنشور الصورة المتحركة).',
 	},
 	connect_unavailable: {
 		en: 'Connecting another account isn’t possible from this server right now. Try again in a few minutes, or connect it in Studio.',

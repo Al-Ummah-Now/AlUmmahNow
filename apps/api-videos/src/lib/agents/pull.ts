@@ -18,7 +18,8 @@ import { r2UploadOffset } from '../media/r2-tus';
 import { flagNeedsReupload, type UploadLifecycleEnv } from '../uploads/lifecycle';
 import R2Repository from '../r2Repo';
 import { logger } from '../logger';
-import { pullHopGuard, resolveOverHttps, type PullProblem } from './pull-preflight';
+import { PULL_MAX_BYTES, pullHopGuard, resolveOverHttps, type PullProblem } from './pull-preflight';
+import { ownerUploadLimits } from '../uploads/owner-limits';
 import { AGENT_PULL_MAX_RETRIES, type VideoObject } from '@al-ummah/shared-types';
 
 export const VIDEO_PULL_KIND = 'video_pull';
@@ -157,6 +158,7 @@ export interface PullDeps {
 	copy?: typeof copyStepToOriginals;
 	finish?: typeof finishOriginalUpload;
 	storedBytes?: (videoId: string, uploadKey: string) => Promise<number>;
+	ownerLimits?: typeof ownerUploadLimits;
 }
 
 /** One step of a pull: the next stretch of the file, or the finish. Throws on a retryable failure. */
@@ -175,8 +177,14 @@ export async function runPullStep(env: PullEnv, videoId: string, deps: PullDeps 
 		return { status: 'done' };
 	}
 	if (!job.sourceUrl) throw new Error('The pull has no source link');
-	await updatePull(env, videoId, { status: 'pulling' });
 	const offset = await (deps.storedBytes ?? ((id, key) => r2UploadOffset(env as never, id, key)))(videoId, job.uploadKey);
+	if (offset === 0) {
+		// Checked again before the first byte (#1429): the owner's plan may have changed since the link was taken
+		const limits = await (deps.ownerLimits ?? ownerUploadLimits)(env, record as never);
+		const max = Math.min(PULL_MAX_BYTES, limits?.maxFileBytes ?? PULL_MAX_BYTES);
+		if (job.bytes > max) return failPull(env, videoId, 'pull_source_too_large', `The file is ${job.bytes} bytes; the plan allows ${max}`);
+	}
+	await updatePull(env, videoId, { status: 'pulling' });
 	if (offset < job.bytes) {
 		const guard = pullHopGuard(deps.resolve ?? ((host) => resolveOverHttps(host, f)));
 		const step = await (deps.copy ?? copyStepToOriginals)(env, { videoId, uploadKey: job.uploadKey, url: job.sourceUrl, bytes: job.bytes, offset }, f, guard);

@@ -38,6 +38,10 @@ const FIELD_LABEL: Record<string, MessageKey> = {
   liveChat: 'creators.tierLiveChat',
   livePremieres: 'creators.tierPremieres',
   liveEvents: 'creators.tierEventTags',
+  // Upload limits (#1429)
+  maxFileMb: 'creators.tierMaxFileMb',
+  maxDurationMinutes: 'creators.tierMaxDuration',
+  maxBatchFiles: 'creators.tierMaxBatchFiles',
 };
 
 /** A live capability that was never set follows live, so turning it on explicitly changes nothing. */

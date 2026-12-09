@@ -167,44 +167,103 @@ export async function deleteOriginal(env: OriginalsEnv, videoId: string): Promis
 /**
  * Is this original the master of the video's only copy? The record decides: no Bunny copy
  * that counts (usableBunnyRef null) means R2 plays it alone. A missing record keeps today's rule (the purge removes
- * originals of removed videos). Throws when the bucket fails (the sweep skips the row this run).
+ * originals of removed videos); no videos binding keeps it (nothing can be checked). Throws when the bucket fails
+ * (the sweep skips the row this run).
  */
 async function isSoleCopyMaster(env: OriginalsEnv, videoId: string): Promise<boolean> {
-	if (!env.videos) return false;
+	if (!env.videos) return true;
 	const object = await env.videos.get(videoId);
 	if (!object) return false;
 	return !usableBunnyRef(await object.json());
 }
 
-/**
- * Daily: delete originals kept at least the retention days whose R2 rendition is ready, and any
- * older than the maximum days (admin setting, Video providers → Cloudflare R2 settings; 30 / 90 by default). Bounded per run. Never the original of a video Bunny holds no
- * copy of: R2 is its only copy and the original its master (marked `keep`, skipped from then on).
- */
-export async function sweepOriginals(env: OriginalsEnv, now = Date.now()): Promise<{ deleted: number }> {
-	if (!env.SEARCH_DB || !env.MEDIA_ORIGINALS) return { deleted: 0 };
+/** The cut-offs of one sweep: kept at least the retention days with a ready R2 rendition, or older than the maximum. */
+export interface OriginalsSweepWindow {
+	keepUntil: string;
+	maxUntil: string;
+}
+
+/** Where the next page starts: after this row (completed_at, video_id). */
+export interface OriginalsSweepCursor {
+	at: string;
+	id: string;
+}
+
+export const ORIGINALS_SWEEP_PAGE = 200;
+
+/** The window from the retention setting; throws when the setting can't be read (never the defaults then). */
+export async function originalsSweepWindow(env: OriginalsEnv, now = Date.now()): Promise<OriginalsSweepWindow> {
 	const { retentionDays, maxDays } = await effectiveOriginalsRetention(env, now);
-	const keepUntil = new Date(now - retentionDays * 86400_000).toISOString();
-	const maxUntil = new Date(now - maxDays * 86400_000).toISOString();
-	const { results } = await env.SEARCH_DB.prepare(
-		`SELECT o.video_id FROM media_originals o LEFT JOIN media_jobs j ON j.video_id = o.video_id
-		 WHERE o.deleted_at IS NULL AND o.keep IS NULL AND ((o.completed_at < ?1 AND j.status = 'ready') OR o.completed_at < ?2)
-		 ORDER BY o.completed_at LIMIT 200`,
-	)
-		.bind(keepUntil, maxUntil)
-		.all<{ video_id: string }>();
+	return {
+		keepUntil: new Date(now - retentionDays * 86400_000).toISOString(),
+		maxUntil: new Date(now - maxDays * 86400_000).toISOString(),
+	};
+}
+
+/**
+ * One page of the sweep, in completed_at order after `after`. Reads idx_media_originals_sweep (a partial index of the rows
+ * still kept and not marked): `maxUntil` is before `keepUntil` (the maximum is at least the retention), so every row due
+ * was completed before `keepUntil`, and the range bounds the walk. A row the page could not delete stays for the next run.
+ */
+export async function sweepOriginalsPage(
+	env: OriginalsEnv,
+	window: OriginalsSweepWindow,
+	after: OriginalsSweepCursor | null,
+	limit = ORIGINALS_SWEEP_PAGE,
+): Promise<{ deleted: number; kept: number; failed: number; next: OriginalsSweepCursor | null }> {
+	if (!env.SEARCH_DB || !env.MEDIA_ORIGINALS) return { deleted: 0, kept: 0, failed: 0, next: null };
+	if (!env.videos) throw new Error('videos is not bound: the sweep cannot tell which originals are a video’s only copy');
+	const { results } = await env.SEARCH_DB.prepare(ORIGINALS_SWEEP_SQL)
+		.bind(window.keepUntil, window.maxUntil, after?.at ?? '', after?.id ?? '', limit)
+		.all<{ video_id: string; completed_at: string }>();
+	const rows = results ?? [];
 	let deleted = 0;
-	for (const r of results ?? []) {
+	let kept = 0;
+	let failed = 0;
+	for (const r of rows) {
 		try {
 			if (await isSoleCopyMaster(env, r.video_id)) {
 				await env.SEARCH_DB.prepare("UPDATE media_originals SET keep = 'sole_copy' WHERE video_id = ?1").bind(r.video_id).run();
+				kept++;
 				continue;
 			}
 			await deleteOriginal(env, r.video_id);
 			deleted++;
 		} catch (error) {
+			failed++;
 			logger.warn('[Originals] Retention delete failed', { videoId: r.video_id, error: msg(error) });
 		}
+	}
+	const last = rows.at(-1);
+	return { deleted, kept, failed, next: rows.length === limit && last ? { at: last.completed_at, id: last.video_id } : null };
+}
+
+/**
+ * The sweep's page query. EXPLAIN QUERY PLAN: SEARCH o USING INDEX idx_media_originals_sweep (completed_at>? AND completed_at<?),
+ * media_jobs by its key, no sort. Named, since the planner otherwise takes idx_media_originals_due and sorts the whole range.
+ */
+export const ORIGINALS_SWEEP_SQL = `SELECT o.video_id, o.completed_at FROM media_originals o INDEXED BY idx_media_originals_sweep LEFT JOIN media_jobs j ON j.video_id = o.video_id
+ WHERE o.deleted_at IS NULL AND o.keep IS NULL AND o.completed_at < ?1 AND (j.status = 'ready' OR o.completed_at < ?2)
+   AND (o.completed_at > ?3 OR (o.completed_at = ?3 AND o.video_id > ?4))
+ ORDER BY o.completed_at, o.video_id LIMIT ?5`;
+
+/**
+ * Delete originals kept at least the retention days whose R2 rendition is ready, and any older than the maximum days
+ * (admin setting, Video providers → Cloudflare R2 settings; 30 / 90 by default). Never the original of a video Bunny holds
+ * no copy of: R2 is its only copy and the original its master (marked `keep`, skipped from then on). The daily cron runs it
+ * as the admin job 'media.sweep-originals' (originals-sweep-job.ts), a page per step; this runs it inline (tests, tools).
+ * Throws when the retention setting can't be read.
+ */
+export async function sweepOriginals(env: OriginalsEnv, now = Date.now(), maxPages = 50): Promise<{ deleted: number }> {
+	if (!env.SEARCH_DB || !env.MEDIA_ORIGINALS) return { deleted: 0 };
+	const window = await originalsSweepWindow(env, now);
+	let deleted = 0;
+	let after: OriginalsSweepCursor | null = null;
+	for (let page = 0; page < maxPages; page++) {
+		const step = await sweepOriginalsPage(env, window, after);
+		deleted += step.deleted;
+		if (!step.next) break;
+		after = step.next;
 	}
 	return { deleted };
 }

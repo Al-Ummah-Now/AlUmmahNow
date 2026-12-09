@@ -27,6 +27,8 @@ export const TRANSCODE_REASONS = [
   'no_video_stream',
   'source_changed',
   'colour_unsupported',
+  /** Longer than the uploader's plan allows (#1429): the transcoder refused it after the probe */
+  'too_long',
   'encode_failed',
   'upload_failed',
   'cancelled',
@@ -73,6 +75,7 @@ export function transcodeErrorReason(raw: string | null | undefined): TranscodeR
     source_changed: 'source_changed',
     dolby_vision_5: 'colour_unsupported',
     colour_unsupported: 'colour_unsupported',
+    too_long: 'too_long',
     cancelled: 'cancelled',
     stalled: 'stalled',
   };

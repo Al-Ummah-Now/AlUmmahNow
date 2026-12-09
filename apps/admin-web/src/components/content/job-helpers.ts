@@ -76,7 +76,7 @@ export function jobTargetHref(job: Pick<AdminJob, 'targetKind' | 'targetId'> & P
   if (job.kind === 'help.sync') return '/help';
   // The lake rebuild and the live purge cover the whole site: they stay on the jobs list
   // So does "Retry all failed": it covers the failed jobs listed there
-  if (job.kind === 'analytics.lake-rebuild' || job.kind === 'live.purge-streams' || job.kind === 'jobs.retry-failed') return '/operations/jobs';
+  if (job.kind === 'analytics.lake-rebuild' || job.kind === 'live.purge-streams' || job.kind === 'media.sweep-originals' || job.kind === 'jobs.retry-failed') return '/operations/jobs';
   const base = job.targetKind === 'channel' ? '/channels' : job.targetKind === 'video' ? '/videos' : '/users';
   return `${base}/${encodeURIComponent(job.targetId)}`;
 }

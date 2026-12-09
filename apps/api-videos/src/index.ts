@@ -24,7 +24,7 @@ import { handleMediaRenditionBatch, isMediaRenditionMessage, sweepMediaJobs, swe
 import { flagStalledTranscodes } from './lib/media/troubleshoot';
 import { flushIndexNow } from './lib/indexnow';
 import { collectDeliveryCosts } from './lib/media/costs';
-import { sweepOriginals } from './lib/media/originals';
+import { startOriginalsSweep } from './lib/media/originals-sweep-job';
 import { createMediaInternalRouter } from './endpoints/media/mediaInternal';
 import { createReviewInternalRouter } from './endpoints/review/reviewInternal';
 import { createYoutubeImportInternalRouter } from './endpoints/youtube-import/youtubeImportInternal';
@@ -1063,11 +1063,11 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 				reportJobFailure(rawEnv, ctx, 'index-reconcile', error);
 			}
 			try {
-				// Kept originals past their retention (lib/media/originals.ts)
-				const swept = await sweepOriginals(rawEnv as never);
-				if (swept.deleted) logger.info('[Originals] Retention run', swept);
+				// Kept originals past their retention: a queued admin job, a page per step (lib/media/originals-sweep-job.ts)
+				await startOriginalsSweep(rawEnv as never);
 			} catch (error) {
-				logger.error('[Originals] Retention run failed', { error: error instanceof Error ? error.message : String(error) });
+				logger.error('[Originals] Could not queue the retention sweep', { error: error instanceof Error ? error.message : String(error) });
+				reportJobFailure(rawEnv, ctx, 'originals-sweep', error);
 			}
 			try {
 				// R2 vs Bunny cost inputs for yesterday (lib/media/costs.ts; never throws)

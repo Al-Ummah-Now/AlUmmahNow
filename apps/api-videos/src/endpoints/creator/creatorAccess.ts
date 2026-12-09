@@ -23,6 +23,7 @@ import {
 	tierUploadLimits,
 	type CreatorAccess,
 	type SwitchesEnv,
+	type TierUploadLimits,
 } from '@al-ummah/shared-types';
 import { countChannelSlots, reserveChannelSlot, resolveCreator, settleChannelSlot } from '../../lib/creatorTiers';
 import { readCreatorTermsAcceptance, recordCreatorTermsAcceptance } from '../../lib/creatorTerms';
@@ -69,6 +70,15 @@ export async function uploadUsage(db: D1Database, userId: string, nowMs = Date.n
  * hint for the picker only, as every upload is checked again.
  */
 export async function memberUploadChannelIds(db: D1Database, userId: string, roles: readonly string[] | undefined): Promise<string[]> {
+	return (await memberUploadChannels(db, userId, roles)).ids;
+}
+
+/** memberUploadChannelIds, with each channel's upload limits: its owner's tier (#1429). */
+export async function memberUploadChannels(
+	db: D1Database,
+	userId: string,
+	roles: readonly string[] | undefined,
+): Promise<{ ids: string[]; limits: Record<string, TierUploadLimits> }> {
 	const { results } = await db
 		.prepare(
 			`SELECT a.channel_id AS channel_id, a.role AS role, o.owner_id AS owner_id
@@ -86,9 +96,13 @@ export async function memberUploadChannelIds(db: D1Database, userId: string, rol
 		byOwner.set(row.owner_id, [...(byOwner.get(row.owner_id) ?? []), row.channel_id]);
 	}
 	const eligible = await Promise.all(
-		[...byOwner].map(async ([ownerId, channelIds]) => (tierAllowsUploads((await resolveCreator(db, { userId, roles, channelOwnerId: ownerId })).tier) ? channelIds : [])),
+		[...byOwner].map(async ([ownerId, channelIds]) => {
+			const { tier } = await resolveCreator(db, { userId, roles, channelOwnerId: ownerId });
+			return tierAllowsUploads(tier) ? channelIds.map((id) => [id, tierUploadLimits(tier)] as const) : [];
+		}),
 	);
-	return eligible.flat();
+	const flat = eligible.flat();
+	return { ids: flat.map(([id]) => id), limits: Object.fromEntries(flat) };
 }
 
 export async function creatorAccess(
@@ -104,10 +118,10 @@ export async function creatorAccess(
 			return { on: false as const };
 		})).on
 		: false;
-	const [channelsOwned, usage, uploadChannelIds, live, termsResult] = await Promise.all([
+	const [channelsOwned, usage, { ids: uploadChannelIds, limits: channelUploadLimits }, live, termsResult] = await Promise.all([
 		countChannelSlots(db, userId),
 		uploadUsage(db, userId),
-		memberUploadChannelIds(db, userId, roles),
+		memberUploadChannels(db, userId, roles),
 		liveAccess(db, userId, roles),
 		termsSwitchOn
 			? readCreatorTermsAcceptance(db, userId)
@@ -141,6 +155,7 @@ export async function creatorAccess(
 		maxChannels: channels ? maxChannels : 0,
 		limits: tier && !tier.unlimited ? { perHour: tier.perHour, perDay: tier.perDay, maxConcurrent: tier.maxConcurrent } : null,
 		uploadLimits: tierUploadLimits(tier),
+		channelUploadLimits,
 		usage,
 		live,
 		...termsFields,
@@ -202,7 +217,7 @@ export async function handleCreatorAccess(c: Context) {
 		]);
 		// A pending admin deletion of their videos data refuses every upload and create (#701)
 		const result: CreatorAccess = deletion
-			? { ...access, canUpload: false, canCreateChannel: false, uploadChannelIds: [], live: { ...access.live, allowed: false, reason: 'pending_deletion' }, pendingDeletion: true, ...(mode ? { upgradeMode: mode } : {}) }
+			? { ...access, canUpload: false, canCreateChannel: false, uploadChannelIds: [], channelUploadLimits: {}, live: { ...access.live, allowed: false, reason: 'pending_deletion' }, pendingDeletion: true, ...(mode ? { upgradeMode: mode } : {}) }
 			: { ...access, ...(mode ? { upgradeMode: mode } : {}) };
 		return c.json({ success: true, result });
 	} catch (error) {

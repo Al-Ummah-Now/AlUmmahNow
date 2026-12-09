@@ -1,7 +1,7 @@
 /**
  * How long R2 keeps upload originals (shared-types originals-retention.ts), stored at
- * global_settings/ops/media-originals-retention.json. Read by the daily sweep (originals.ts) with a
- * 30 s per-isolate cache; written only through admin-api (super admins, audited).
+ * global_settings/ops/media-originals-retention.json. Read fresh by the daily sweep (originals.ts), which stops when
+ * the read fails; the admin view has a 30 s per-isolate cache. Written only through admin-api (super admins, audited).
  */
 import {
 	ORIGINALS_RETENTION_CACHE_MS,
@@ -32,14 +32,20 @@ export class OriginalsRetentionError extends Error {
 	}
 }
 
-async function readDoc(env: OriginalsRetentionEnv, fresh: boolean, now: number): Promise<OriginalsRetentionDoc | null> {
+/**
+ * The stored days. A read that fails is never cached; `strict` (the sweep) throws it, since deleting
+ * by the defaults could delete originals an admin chose to keep longer. Otherwise (the admin view) it reads as the defaults.
+ */
+async function readDoc(env: OriginalsRetentionEnv, fresh: boolean, now: number, strict = false): Promise<OriginalsRetentionDoc | null> {
 	if (!fresh && cache && now - cache.at < ORIGINALS_RETENTION_CACHE_MS) return cache.doc;
 	let doc: OriginalsRetentionDoc | null = null;
 	try {
 		const obj = await env.global_settings?.get(ORIGINALS_RETENTION_KEY);
 		if (obj) doc = parseOriginalsRetentionDoc(await obj.json());
 	} catch (error) {
-		logger.warn('[Originals] Could not read the retention setting; using the default', { error: error instanceof Error ? error.message : String(error) });
+		if (strict) throw new Error(`Could not read the originals retention setting: ${error instanceof Error ? error.message : String(error)}`);
+		logger.warn('[Originals] Could not read the retention setting; showing the default', { error: error instanceof Error ? error.message : String(error) });
+		return null;
 	}
 	cache = { at: now, doc };
 	return doc;
@@ -49,9 +55,12 @@ export async function readOriginalsRetentionView(env: OriginalsRetentionEnv, fre
 	return originalsRetentionView(await readDoc(env, fresh, now));
 }
 
-/** The days the sweep uses now (the setting, or the defaults). */
+/**
+ * The days the sweep uses now: the setting (read fresh), or the defaults when none is stored.
+ * Throws when the setting can't be read: the sweep then stops instead of deleting by the defaults.
+ */
 export async function effectiveOriginalsRetention(env: OriginalsRetentionEnv, now = Date.now()): Promise<OriginalsRetention> {
-	const view = await readOriginalsRetentionView(env, false, now);
+	const view = originalsRetentionView(await readDoc(env, true, now, true));
 	return { retentionDays: view.retentionDays, maxDays: view.maxDays };
 }
 

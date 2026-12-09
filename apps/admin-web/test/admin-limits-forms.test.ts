@@ -2,12 +2,19 @@
  * Form checks for the settings moved out of code (#1428 originals retention, #1429 tier upload
  * limits, #1430 community upload sizes): the same ranges api-videos enforces, Arabic digits read.
  */
+import './support/next-navigation-stub';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { checkRetentionInput } from '../src/app/(protected)/media/providers/limit-form';
 import { checkCommunityUploadInput } from '../src/app/(protected)/platform-settings/platform-limits-form';
-import { tierToForm, validateTierForm } from '../src/lib/creator-tiers';
+import { DEFAULT_CREATOR_TIER, type CreatorTier } from '@al-ummah/shared-types';
+import { tierEffect, tierToForm, validateTierForm } from '../src/lib/creator-tiers';
+import { auditSummary } from '../src/components/creators/CreatorTiersView';
+import { JOB_KIND_LABEL } from '../src/lib/admin-jobs';
+import { createTranslator } from '../src/i18n/translate';
+import en from '../src/i18n/messages/en';
+import ar from '../src/i18n/messages/ar';
 
 describe('originals retention input', () => {
   const current = { retentionDays: 30, maxDays: 90 };
@@ -52,5 +59,51 @@ describe('tier upload limits in the tier editor', () => {
   it('the editor shows all three fields with help', () => {
     const editor = readFileSync(new URL('../src/components/creators/TierEditor.tsx', import.meta.url), 'utf8');
     for (const field of ['maxFileMb', 'maxDurationMinutes', 'maxBatchFiles']) assert.match(editor, new RegExp(field));
+  });
+});
+
+describe('upload limits copy (#2436 review)', () => {
+  const tEn = createTranslator('en');
+  const tAr = createTranslator('ar');
+  const tier = (minutes: number): CreatorTier => ({ ...DEFAULT_CREATOR_TIER, maxDurationMinutes: minutes, updatedAt: null, updatedBy: null } as CreatorTier);
+
+  it('the longest video reads as a plural in both languages, Arabic digits in Arabic', () => {
+    assert.match(tierEffect(tier(1), tEn, 'en'), /Longest video: 1 minute\./);
+    assert.match(tierEffect(tier(90), tEn, 'en'), /Longest video: 90 minutes\./);
+    assert.match(tierEffect(tier(1), tAr, 'ar'), /أطول مرئي: دقيقة واحدة\./);
+    assert.match(tierEffect(tier(2), tAr, 'ar'), /أطول مرئي: دقيقتان\./);
+    assert.match(tierEffect(tier(3), tAr, 'ar'), /أطول مرئي: ٣ دقائق\./);
+    assert.match(tierEffect(tier(11), tAr, 'ar'), /أطول مرئي: ١١ دقيقة\./);
+    assert.match(tierEffect(tier(100), tAr, 'ar'), /أطول مرئي: ١٠٠ دقيقة\./);
+  });
+
+  it('a tier edit names the upload limit fields it changed', () => {
+    const entry = { id: 'a1', action: 'update', details: { id: 'small', maxFileMb: 500, maxDurationMinutes: 60, maxBatchFiles: 5 }, previous: { maxFileMb: null, maxDurationMinutes: null, maxBatchFiles: 15 } };
+    assert.equal(auditSummary(entry as never, tEn, null, 'en'), `edited: ${tEn('creators.tierMaxFileMb')}, ${tEn('creators.tierMaxDuration')}, ${tEn('creators.tierMaxBatchFiles')}`);
+    const arText = auditSummary(entry as never, tAr, null, 'ar');
+    assert.doesNotMatch(arText, /maxFileMb|maxDurationMinutes|maxBatchFiles|—/);
+    assert.match(arText, /ميغابايت/);
+  });
+
+  it('a failed change in the limits history has its own en and ar line with the same placeholders', () => {
+    const holes = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
+    const failedEn = en.platformSettings.historyEntryFailed;
+    const failedAr = ar.platformSettings.historyEntryFailed;
+    assert.notEqual(failedEn, en.platformSettings.historyEntry);
+    assert.deepEqual(holes(failedEn), holes(en.platformSettings.historyEntry));
+    assert.deepEqual(holes(failedAr), holes(failedEn));
+    assert.match(failedAr, /[\u0600-\u06FF]/);
+  });
+
+  it('the originals sweep job has a label in both languages', () => {
+    const key = JOB_KIND_LABEL['media.sweep-originals'];
+    assert.ok(key);
+    assert.notEqual(tEn(key), key);
+    assert.match(tAr(key), /[\u0600-\u06FF]/);
+  });
+
+  it('one Arabic spelling: ميغابايت, غيغابايت, المشرفون العامّون', () => {
+    const text = JSON.stringify(ar);
+    assert.doesNotMatch(text, /ميجابايت|جيجابايت|المشرفون العامون/);
   });
 });

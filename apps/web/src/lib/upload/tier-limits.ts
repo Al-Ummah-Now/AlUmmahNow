@@ -18,6 +18,12 @@ export function uploadLimitsOf(access: Pick<CreatorAccess, 'uploadLimits'> | nul
   };
 }
 
+/** The limits of a channel the user helps run: its owner's tier, from /api/me/creator (none listed: the server decides). */
+export function channelUploadLimitsOf(access: Pick<CreatorAccess, 'channelUploadLimits'> | null | undefined, channelId: string): TierUploadLimits {
+  const limits = access?.channelUploadLimits?.[channelId];
+  return limits ? uploadLimitsOf({ uploadLimits: limits }) : NO_UPLOAD_LIMITS;
+}
+
 const MB = 1024 * 1024;
 
 /** "500 MB", "5 GB", "1.5 GB" in the page's language. */

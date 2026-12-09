@@ -234,7 +234,8 @@ export function sanitizeSourceFacts(value: unknown): TranscodeSourceFacts | null
 export type SourceVerdict = 'has_video' | 'audio_only' | 'half_written' | 'unreadable';
 
 /** Why a video could not be made, as the creator reads it (en + ar in the apps; the stored reason is English) */
-export const UPLOAD_ISSUE_CODES = ['source_changed', 'audio_only', 'half_written', 'unreadable', 'colour_unsupported'] as const;
+/** too_long: longer than the uploader's plan allows (#1429), measured from the file itself (Bunny's length or the transcoder's probe) */
+export const UPLOAD_ISSUE_CODES = ['source_changed', 'audio_only', 'half_written', 'unreadable', 'colour_unsupported', 'too_long'] as const;
 export type UploadIssueCode = (typeof UPLOAD_ISSUE_CODES)[number];
 export const isUploadIssueCode = (code: unknown): code is UploadIssueCode => (UPLOAD_ISSUE_CODES as readonly unknown[]).includes(code);
 
@@ -432,7 +433,12 @@ export interface TranscodeJobMessage {
 	sha256?: string;
 	/** A server-rendered edit or its retained original. Resolved only in private R2. */
 	studioSource?: import('./studio-export').StudioSourceChoice;
+	/** The uploader's plan limit on length (#1429): a longer source fails after the probe (`too_long`) */
+	maxDurationSeconds?: number;
 }
+
+/** A plan length limit a job may carry: whole seconds, 1 s to 100 h. */
+export const isJobMaxDuration = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 360_000;
 
 export const SOURCE_SHA256 = /^[0-9a-f]{64}$/;
 

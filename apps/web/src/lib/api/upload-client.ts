@@ -104,6 +104,8 @@ export interface InitiateMetadata {
   /** draftKey of the form's AI category suggestion: the video adopts it and records whether it was kept */
   categorySuggestionKey?: string;
   fileSize: number;
+  /** Length the page measured (seconds), sent while the tier limits it (#1429); the server checks it too */
+  durationSeconds?: number;
   mimeType: string;
   /** `video`: the video's size, so the API drops an image of another shape for Bunny's frame */
   thumbnail?: { type: 'auto' | 'custom'; data?: string; position?: number; filename?: string; video?: { width: number; height: number } };

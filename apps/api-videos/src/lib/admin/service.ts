@@ -94,6 +94,7 @@ import { runHelpSyncJob } from '../help/sync';
 import { runLakeRebuildJob, type LakeRebuildEnv } from '../analytics/lake-rebuild';
 import { runIndexRepairStep, type RepairJobEnv } from '../search/repairs';
 import { runLivePurgeStep, type LivePurgeEnv } from '../live/metadata';
+import { runOriginalsSweepStep, type OriginalsSweepJobEnv } from '../media/originals-sweep-job';
 import { accessChangedFor } from '../websocket-notify';
 import { runSearchReconcileStep, type SearchReconcileEnv } from '../search/backfill';
 import { runPlaylistAddStep, type PlaylistEnv } from '../playlistBulk';
@@ -2903,6 +2904,8 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'search.repair-objects': (env, job) => runIndexRepairStep(env as RepairJobEnv, job),
 	// A full search-table reconcile pass in queued steps (lib/search/backfill.ts), daily and from the Errors page
 	'search.reconcile': (env, job) => runSearchReconcileStep(env as SearchReconcileEnv, job),
+	// Kept upload originals past their retention, a page per step (lib/media/originals-sweep-job.ts), queued daily
+	'media.sweep-originals': (env, job) => runOriginalsSweepStep(env as OriginalsSweepJobEnv, job),
 	// Chat and reminders of deleted live streams (lib/live/metadata.ts, wiki E17)
 	'live.purge-streams': (env, job) => runLivePurgeStep(env as LivePurgeEnv, job),
 };

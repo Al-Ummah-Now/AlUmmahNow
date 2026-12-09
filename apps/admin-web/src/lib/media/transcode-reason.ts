@@ -21,6 +21,7 @@ export const REASON_LABEL: Record<TranscodeReason, MessageKey> = {
   no_video_stream: 'transcodeTroubleshoot.reasons.no_video_stream',
   source_changed: 'transcodeTroubleshoot.reasons.source_changed',
   colour_unsupported: 'transcodeTroubleshoot.reasons.colour_unsupported',
+  too_long: 'transcodeTroubleshoot.reasons.too_long',
   encode_failed: 'transcodeTroubleshoot.reasons.encode_failed',
   upload_failed: 'transcodeTroubleshoot.reasons.upload_failed',
   cancelled: 'transcodeTroubleshoot.reasons.cancelled',

@@ -8,6 +8,7 @@ import { validateImageMagicBytes, readFileHeader } from '../../lib/security/magi
 import { generateUniqueFilename } from '../../lib/security/filename-sanitize';
 import { logger } from '../../lib/logger';
 import { getChannelObject } from './post-comment-helpers';
+import { apiError } from '../../lib/api-error';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
 import { gifInfo } from '../../lib/media/gif-info';
 import { communityUploadLimitsNow } from '../../lib/platform/limits';
@@ -107,7 +108,7 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
 
       // Size limit shared with the web composer: the admin setting (#1430), 30 s cache
       const tooLarge = communityFileTooLarge('gif', file.name, file.size, await communityUploadLimitsNow(c.env));
-      if (tooLarge) return c.json(tooLarge, 413);
+      if (tooLarge) return apiError(c, 413, tooLarge.code, { ...tooLarge });
 
       // SECURITY: Validate file type using magic bytes (not just Content-Type header)
       try {

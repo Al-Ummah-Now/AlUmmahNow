@@ -24,12 +24,13 @@ import { bunnyCopyRefused, usableBunnyRef } from '../media/source-changed';
 import type { VideoMediaProviders } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
+import { lengthLimitApplies, ownerUploadLimits } from '../uploads/owner-limits';
 import { bunnyApi, bunnyLibraries, bunnyLibraryForVideo, type BunnyLibrariesEnv, type BunnyLibrary, type LibraryHints } from '../bunny/libraries';
 import { isOwnershipComplete } from '../search/ownership';
 import { bunnyFileToken, tokenExpiry } from '../bunny-signing';
 import { placeVideoInCollection } from '../channelCollection';
 import { announceAndRecordProcessingResult, pendingProcessingResult, ProcessingResult } from '../notification-events';
-import { classifyVideoFormat, publishAdminLiveFor, type AdminLiveEnv, type VideoFormatInput } from '@al-ummah/shared-types';
+import { classifyVideoFormat, overDurationLimit, publishAdminLiveFor, type AdminLiveEnv, type VideoFormatInput } from '@al-ummah/shared-types';
 import {
 	applyPlan,
 	bunnyPhase,
@@ -250,6 +251,18 @@ export async function syncVideoFromBunny(
 
 	const bunny = opts.bunny !== undefined ? opts.bunny : await fetchBunnyVideo(env, bunnyId, video);
 	const now = opts.now ?? new Date();
+	// Bunny measured the file: longer than the owner's plan allows (#1429) fails the video, a published one never
+	const refusedTooLong = video.uploadStatus === 'failed' && (video.processingIssue as { code?: string } | undefined)?.code === 'too_long';
+	// Refused for its length: what Bunny makes of the file does not bring it back (a retry clears the refusal first)
+	if (refusedTooLong) return { videoId, found: true, dryRun: !!opts.dryRun, changed: false, ours: summary(video) };
+	if (!opts.dryRun && bunny && (bunny.length ?? 0) > 0 && lengthLimitApplies(video, 'upload')) {
+		const limits = await ownerUploadLimits(env as never, video);
+		if (overDurationLimit(bunny.length, limits)) {
+			const { refuseTooLong } = await import('../uploads/too-long');
+			const refused = await refuseTooLong(env as never, videoId, { where: 'bunny', seconds: Math.round(bunny.length), maxSeconds: limits?.maxDurationSeconds ?? null, now });
+			return { videoId, found: true, dryRun: false, changed: refused, bunny: { status: bunny.status, encodeProgress: bunny.encodeProgress, availableResolutions: bunny.availableResolutions, length: bunny.length }, ours: summary(video) };
+		}
+	}
 	// The thumbnail is checked once the video plays (Bunny makes it from
 	// thumbnailTime after the first resolution); custom thumbnails are ours
 	const phase = bunnyPhase(bunny);

@@ -62,6 +62,8 @@ interface CatalogueEntry {
   action: ApiErrorAction;
   en: string;
   ar: string;
+  /** A more exact message when the body names its `problem` (e.g. upload_too_large: file_too_large) */
+  byProblem?: Readonly<Record<string, { en: string; ar: string }>>;
 }
 
 /** Messages by code. Codes may be added, never renamed. */
@@ -246,11 +248,24 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   agent_access_denied: { action: 'none', en: 'Your plan doesn’t include agent access. Use Studio instead.', ar: 'لا تشمل خطتك وصول الوكلاء. استخدم الاستوديو بدلًا من ذلك.' },
   agent_client_blocked: { action: 'none', en: 'This app has been blocked by Al Ummah Now.', ar: 'حظرت الأمة الآن هذا التطبيق.' },
   insufficient_scope: { action: 'sign_in', en: 'This app wasn’t given permission for that. Connect it again and allow it.', ar: 'لم يُمنح هذا التطبيق صلاحية لذلك. اربطه مرة أخرى واسمح له بها.' },
-  captions_too_large: { action: 'none', en: 'Subtitle files must be 1 MB or smaller.', ar: 'يجب ألا يتجاوز حجم ملف الترجمة ١ ميجابايت.' },
+  captions_too_large: { action: 'none', en: 'Subtitle files must be 1 MB or smaller.', ar: 'يجب ألا يتجاوز حجم ملف الترجمة ١ ميغابايت.' },
   pull_source_404: { action: 'none', en: 'The source URL returned Not Found (404). Check the link and try again.', ar: 'أرجع الرابط المصدر خطأ عدم العثور (٤٠٤). تحقّق من الرابط ثم حاول مرة أخرى.' },
   pull_timeout: { action: 'retry', en: 'Downloading from that URL timed out. Check the host speed or upload through Studio or the command line.', ar: 'انتهت مهلة التنزيل من هذا الرابط. تحقّق من استجابة الخادم أو ارفع عبر الاستوديو أو سطر الأوامر.' },
   pull_source_unreachable: { action: 'none', en: 'We couldn’t download this video URL. Check that it’s a direct HTTPS link and try again.', ar: 'تعذّر تنزيل هذا المرئي من الرابط المحدد. تأكد أنه رابط مباشر وآمن ثم حاول مرة أخرى.' },
   pull_source_too_large: { action: 'none', en: 'This file exceeds your tier’s upload size limit.', ar: 'يتجاوز حجم هذا المرئي الحد المسموح به في باقتك.' },
+  // Over the plan's upload limits (#1429, admin › Creators › Tiers); `problem` says which
+  upload_too_large: {
+    action: 'none',
+    en: 'This upload is more than your plan allows.',
+    ar: 'هذا الرفع يتجاوز ما تسمح به باقتك.',
+    byProblem: {
+      file_too_large: { en: 'This file is larger than your plan allows. Upload a smaller file.', ar: 'هذا الملف أكبر مما تسمح به باقتك. ارفع ملفًا أصغر.' },
+      video_too_long: { en: 'This video is longer than your plan allows. Upload a shorter version.', ar: 'هذا المرئي أطول مما تسمح به باقتك. ارفع نسخة أقصر منه.' },
+      too_many_files: { en: 'That’s more files than your plan allows at once. Upload fewer at a time.', ar: 'هذه ملفات أكثر مما تسمح به باقتك دفعة واحدة. ارفع عددًا أقل في كل مرة.' },
+    },
+  },
+  // One file over its size limit (community post images and GIFs, admin images, audio tracks)
+  file_too_large: { action: 'none', en: 'This file is too large. Choose a smaller one.', ar: 'هذا الملف كبير جدًا. اختر ملفًا أصغر.' },
   pull_source_bad_format: { action: 'none', en: 'This URL did not point to a supported video file.', ar: 'لا يشير هذا الرابط إلى ملف مرئي مدعوم.' },
   notes_limit: { action: 'none', en: 'You’ve reached the number of notes your plan allows. Delete some notes to add new ones.', ar: 'بلغتَ عدد الملاحظات الذي تسمح به خطتك. احذف بعض الملاحظات لتضيف ملاحظات جديدة.' },
   prayer_provider_unavailable: { action: 'retry', en: 'Prayer times aren’t available right now. Please try again shortly.', ar: 'أوقات الصلاة غير متاحة الآن. يُرجى المحاولة بعد قليل.' },
@@ -322,9 +337,11 @@ export function errorLangOf(req: Request): ApiErrorLang {
 }
 
 /** The message for a code in a language (`feature` names the switched-off feature). */
-export function apiErrorMessage(code: string, status: number, lang: ApiErrorLang, feature?: string | null): string {
+export function apiErrorMessage(code: string, status: number, lang: ApiErrorLang, feature?: string | null, problem?: unknown): string {
   if (code === 'feature_off') return featureOffMessage(isFeatureKey(feature) ? feature : null, lang);
-  return catalogueFor(code, status)[lang];
+  const entry = catalogueFor(code, status);
+  const exact = typeof problem === 'string' ? entry.byProblem?.[problem] : undefined;
+  return (exact ?? entry)[lang];
 }
 
 export interface EnvelopeContext {
@@ -377,7 +394,7 @@ export function buildErrorEnvelope(body: Record<string, unknown>, ctx: EnvelopeC
   const alreadyLocalized = body.lang === 'en' || body.lang === 'ar';
   let message: string;
   if (alreadyLocalized && endpointMessage) message = endpointMessage;
-  else if (known) message = fillMessage(apiErrorMessage(code, status, lang, feature), body, lang);
+  else if (known) message = fillMessage(apiErrorMessage(code, status, lang, feature, body.problem), body, lang);
   else if (lang === 'en' && endpointMessage && status < 500) message = endpointMessage;
   else message = apiErrorMessage(code, status, lang);
 

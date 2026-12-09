@@ -12,7 +12,8 @@
  * Retrying the same link to the same channel reuses its unfinished video (the file claim).
  */
 import { z } from 'zod';
-import { VIDEO_VISIBILITIES, CATEGORY_SLUG_PATTERN } from '@al-ummah/shared-types';
+import { VIDEO_VISIBILITIES, CATEGORY_SLUG_PATTERN, tierUploadLimits } from '@al-ummah/shared-types';
+import type { ResolvedCreator } from '../../lib/creatorTiers';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { apiError } from '../../lib/api-error';
 import { uploadIdentity } from '../../lib/channelAccess';
@@ -21,7 +22,7 @@ import { logger } from '../../lib/logger';
 import { ResponseError } from '../../lib/types';
 import { agentOf } from '../../lib/agents/gate';
 import { resolveAgentCallerAccess } from '../../lib/agents/access';
-import { preflightPull, PULL_MAX_URL_LENGTH, type PreflightDeps } from '../../lib/agents/pull-preflight';
+import { preflightPull, PULL_MAX_BYTES, PULL_MAX_URL_LENGTH, type PreflightDeps } from '../../lib/agents/pull-preflight';
 import { createPullJob, enqueuePull, type PullEnv } from '../../lib/agents/pull';
 import { readFeatureSwitches, type SwitchesEnv } from '@al-ummah/shared-types';
 import { initiateUpload, type InitiateBody } from './uploadInitiate';
@@ -110,7 +111,9 @@ export class UploadPullEndpoint extends AuthenticatedRoute {
 		if (allowed === 'denied') return apiError(c, 403, 'agent_access_denied');
 		if (allowed === 'unavailable') return apiError(c, 503, 'service_unavailable', undefined, { 'Retry-After': '5' });
 
-		const checked = await preflightPull(body.url, preflightDeps);
+		// The file may be no bigger than the plan allows (#1429), nor than a pull takes
+		const tierMax = tierUploadLimits((c.get('creatorTier' as never) as ResolvedCreator | undefined)?.tier).maxFileBytes;
+		const checked = await preflightPull(body.url, { ...preflightDeps, maxBytes: Math.min(preflightDeps?.maxBytes ?? PULL_MAX_BYTES, tierMax ?? PULL_MAX_BYTES) });
 		if ('problem' in checked) {
 			if (checked.problem === 'invalid_url') return apiError(c, 400, 'invalid_request', { error: 'url must be a direct HTTPS link' });
 			return apiError(c, checked.problem === 'pull_timeout' ? 504 : 422, checked.problem, undefined, { 'Cache-Control': 'no-store' });
