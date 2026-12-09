@@ -206,7 +206,14 @@ export function mergeSessionTokens(latest: SessionData | null | undefined, mine:
 const rotations = new Map<string, { userId: string; tokens: RotatedTokens; at: number }>();
 const inflight = new Map<string, { until: number; outcome?: RefreshOutcome }>();
 const ROTATION_LEASE_MS = 10_000;
-const ROTATION_WAIT_MS = 1_000;
+/**
+ * How long a concurrent caller waits for the refresh another request of this
+ * isolate started. The issuer answers in 1.2-1.6 s when either side is cold, so
+ * a 1 s wait gave up on healthy refreshes: sockets of several tabs re-authenticate
+ * at the same moment (their shared token expires) and all but one answered 503.
+ * The wait is polled, so it stays scoped to the waiting request (#2308).
+ */
+export const ROTATION_WAIT_MS = 5_000;
 
 function rotationKey(userId: string, refreshToken: string): string {
   return `${userId}\u0000${refreshToken}`;
@@ -367,6 +374,8 @@ export type AccountRefreshResult =
   | 'missing';
 
 export interface AccountRefreshOptions extends RefreshOptions {
+  /** Called with the reason when the refresh failed temporarily (result 'failed'). */
+  onTemporaryFailure?: (reason: string) => void;
   /**
    * Reads the session as currently stored (it may have been rotated by another
    * code path since `data` was read). Used to recover from `invalid_grant`.
@@ -396,7 +405,10 @@ export async function refreshAccountInSession(
     applyTokens(account, outcome.tokens);
     return 'refreshed';
   }
-  if (!outcome.definitive) return 'failed';
+  if (!outcome.definitive) {
+    options.onTemporaryFailure?.(outcome.reason);
+    return 'failed';
+  }
 
   const rotated = latestRotation(userId, spent, now());
   if (rotated) {

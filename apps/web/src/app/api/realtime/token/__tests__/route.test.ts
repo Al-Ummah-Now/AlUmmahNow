@@ -6,6 +6,7 @@ import type { SessionData } from '@/lib/auth/session-manager';
 import { __resetTokenRefreshStateForTests } from '@/lib/auth/token-refresh';
 import { MINUTE, fakeIssuer, jwt } from '@/lib/auth/__tests__/token-fixtures';
 import { mintRealtimeTicket, realtimeHttpOrigin } from '@/lib/auth/realtime-ticket';
+import { logger } from '@/lib/logger-server';
 
 jest.mock('@/lib/logger-server', () => ({
   logger: { debug: jest.fn(), error: jest.fn(), trace: jest.fn(), warn: jest.fn() },
@@ -160,13 +161,40 @@ it.each(['account-a', 'account-b'])('uses the current cookie after switching to 
 
 it('does not send an expired access token when Auth is temporarily unavailable', async () => {
   jest.mocked(Date.now).mockReturnValue(now + 15 * MINUTE);
-  const { fetchMock } = mockUpstreams({ 'refresh-a': { status: 503 } });
+  const { fetchMock } = mockUpstreams({ 'refresh-a': { status: 503, error: 'temporarily_unavailable' } });
 
   const response = await GET(request());
   expect(response.status).toBe(503);
   expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(response.headers.get('retry-after')).toBe('5');
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(fetchMock).toHaveBeenCalledWith(authUrl, expect.anything());
+  expect(logger.warn).toHaveBeenCalledWith(
+    expect.stringContaining('Token refresh failed temporarily'),
+    expect.objectContaining({ userId: 'account-a', reason: 'temporarily_unavailable' }),
+  );
+});
+
+it('gives every tab a ticket when their sockets re-authenticate together and Auth answers slowly', async () => {
+  // The shared token expired: each tab's socket got AUTH_EXPIRED at the same moment.
+  // Time moves for real here, so a waiter that gives up before Auth answers fails the test.
+  const startedPerf = performance.now();
+  jest.mocked(Date.now).mockImplementation(() => now + 15 * MINUTE + Math.round(performance.now() - startedPerf));
+  const rotatedToken = jwt('account-a', now + 15 * MINUTE, 15 * MINUTE);
+  const issuer = fakeIssuer({ 'refresh-a': { access: rotatedToken, refresh: 'rotated-a' } });
+  global.fetch = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    if (url === authUrl) {
+      await new Promise((resolve) => setTimeout(resolve, 1_300));
+      return issuer.fetchImpl(url, init);
+    }
+    if (url === ticketUrl) return Response.json({ ticket: opaque });
+    throw new Error('Unexpected upstream');
+  }) as typeof fetch;
+
+  const responses = await Promise.all([GET(request()), GET(request()), GET(request())]);
+  expect(responses.map((r) => r.status)).toEqual([200, 200, 200]);
+  expect(issuer.mock).toHaveBeenCalledTimes(1);
+  expect(logger.warn).not.toHaveBeenCalled();
 });
 
 it('returns a no-store failure when minting redirects, fails or returns a raw JWT', async () => {

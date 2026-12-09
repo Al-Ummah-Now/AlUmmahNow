@@ -14,6 +14,10 @@ export const REALTIME_JOINED = 'realtime_joined';
 export const REALTIME_LEFT = 'realtime_left';
 
 const AUTH_RETRY_CLOSE_CODE = 4001;
+/** A credential that could not be had for now is asked for again this many times per socket. */
+export const MAX_CREDENTIAL_RETRIES = 3;
+/** First wait before asking again when the server gave no Retry-After (doubles each time). */
+const CREDENTIAL_RETRY_BASE_MS = 2000;
 
 export class WebSocketManager {
   private ws: WebSocket | null = null;
@@ -22,6 +26,9 @@ export class WebSocketManager {
   private subscriptions: Map<string, WebSocketSubscription[]> = new Map();
   private reconnectTimer: NodeJS.Timeout | null = null;
   private heartbeatTimer: NodeJS.Timeout | null = null;
+  /** Asks for the credential again after a temporary failure (one per socket at a time). */
+  private credentialRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private credentialRetries = 0;
   private messageQueue: WebSocketMessage[] = [];
   /** True once the server has accepted our authenticate message on this socket. */
   private authenticated = false;
@@ -82,6 +89,8 @@ export class WebSocketManager {
           this.state.status = 'connected';
           this.authenticated = false;
           this.anonymousReady = false;
+          this.clearCredentialRetry();
+          this.credentialRetries = 0;
           this.state.lastConnected = new Date();
           // A signed-in connection has recovered once its credential is accepted.
           if (!this.config.getAuthToken && !this.config.authToken) this.state.reconnectAttempts = 0;
@@ -120,6 +129,7 @@ export class WebSocketManager {
         };
 
         this.ws.onclose = (event) => {
+          this.clearCredentialRetry();
           this.authenticated = false;
           this.anonymousReady = false;
           [...this.joined].forEach((channel) => this.setJoined(channel, false));
@@ -163,6 +173,7 @@ export class WebSocketManager {
     }
 
     this.stopHeartbeat();
+    this.clearCredentialRetry();
 
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.close(1000, 'Client disconnect');
@@ -357,6 +368,7 @@ export class WebSocketManager {
       logger.debug('🔐 Authentication successful', { userId: (message.data as { userId?: string })?.userId });
       this.authenticated = true;
       this.state.reconnectAttempts = 0;
+      this.credentialRetries = 0;
       this.resubscribeAll();
       return;
     }
@@ -537,6 +549,9 @@ export class WebSocketManager {
 
   /**
    * Fetch a fresh WebSocket credential for each authentication when a getter is configured.
+   * A getter that throws could not get one for now (Auth or the realtime server
+   * did not answer): this socket asks again, a few times with growing waits, and
+   * stays connected for public feeds meanwhile. Only running out of tries is worth a warning.
    */
   private async authenticate(): Promise<void> {
     const socket = this.ws;
@@ -548,8 +563,35 @@ export class WebSocketManager {
         this.sendAuthMessage(token);
       }
     } catch (error) {
+      if (this.ws !== socket || socket?.readyState !== WebSocket.OPEN) return;
+      if (this.credentialRetries < MAX_CREDENTIAL_RETRIES) {
+        const hinted = (error as { retryAfterMs?: unknown } | null)?.retryAfterMs;
+        const base = typeof hinted === 'number' && hinted > 0
+          ? hinted
+          : CREDENTIAL_RETRY_BASE_MS * 2 ** this.credentialRetries;
+        // Tabs whose sockets expired together should not ask again together
+        const delay = Math.round(base * (1 + Math.random() * 0.25));
+        this.credentialRetries++;
+        logger.debug('[WebSocket] No realtime credential for now; asking again', { attempt: this.credentialRetries, delay });
+        this.clearCredentialRetry();
+        this.credentialRetryTimer = setTimeout(() => {
+          this.credentialRetryTimer = null;
+          if (this.ws === socket && !this.authenticated) void this.authenticate();
+        }, delay);
+        return;
+      }
       // Realtime stays signed out until the next reconnect asks again: not an error of the page
-      logger.warn('[WebSocket] No realtime credential for now', error);
+      logger.warn('[WebSocket] No realtime credential after retrying; signed-in updates wait for the next reconnect', {
+        attempts: this.credentialRetries,
+        error: error instanceof Error ? error.name : String(error),
+      });
+    }
+  }
+
+  private clearCredentialRetry(): void {
+    if (this.credentialRetryTimer) {
+      clearTimeout(this.credentialRetryTimer);
+      this.credentialRetryTimer = null;
     }
   }
 
