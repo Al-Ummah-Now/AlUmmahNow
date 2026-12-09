@@ -56,8 +56,15 @@ class MemoryKV {
 }
 
 class MemoryBucket {
-	constructor(private files: Record<string, Uint8Array | string>) {}
+	/** Every key read, in order */
+	gets: string[] = [];
+	constructor(
+		private files: Record<string, Uint8Array | string>,
+		private fail?: (key: string) => boolean,
+	) {}
 	async get(key: string) {
+		this.gets.push(key);
+		if (this.fail?.(key)) throw new Error('R2 unavailable');
 		const v = this.files[key];
 		if (v === undefined) return null;
 		const bytes = typeof v === 'string' ? new TextEncoder().encode(v) : v;
@@ -1504,20 +1511,119 @@ describe('release index', () => {
 		const list = keyList(1, [release], [], [], APPLE);
 		const routes: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, []) }, [dl('update-keys', 'update-keys.json', APPLE)]: { status: 200, body: list }, [dl('update-keys', 'update-keys.json.sig', APPLE)]: { status: 200, body: await signText(list, root) } };
 		const roots = JSON.stringify({ [APPLE]: [root.pub] });
-		const cases: [string, Record<string, string>, string[]][] = [
+		const bytes = enc.encode(JSON.stringify(manifest(APPLE, 'admin-v1.0.0', '1.0.0', { artifacts: [{ app: 'admin', platform: 'macos', arch: 'arm64', kind: 'dmg', url: `r2://app-releases/${APPLE}/admin-v1.0.0/a.dmg`, sha256: 'd'.repeat(64), size: 10 }] })));
+		const release1 = { [`app-releases/${APPLE}/admin-v1.0.0/app-release.json`]: bytes, [`app-releases/${APPLE}/admin-v1.0.0/app-release.json.sig`]: await signText(bytes, release) };
+		const cases: [string, Record<string, string | Uint8Array>, string[]][] = [
 			['no index', {}, []],
 			// The GitHub copy of the list is accepted first in the run: the bucket's is then missing, each run
-			['an index, no key list', { [`app-releases/${APPLE}/index.json`]: JSON.stringify({ tags: ['admin-v1.0.0'] }) }, [`admin:${APPLE}:key_list_missing`, `admin:${APPLE}:key_list_missing`]],
+			['an index, no key list', { [`app-releases/${APPLE}/index.json`]: JSON.stringify({ tags: ['admin-v1.0.0'] }), ...release1 }, [`admin:${APPLE}:key_list_missing`, `admin:${APPLE}:key_list_missing`]],
 		];
 		for (const [name, files, expected] of cases) {
 			const kv = new MemoryKV();
 			const problems: string[] = [];
-			const calls: string[] = [];
+			const gets: string[] = [];
 			for (let i = 0; i < 2; i++) {
-				await indexReleases(env(kv, { ADMIN_RELEASES: new MemoryBucket({ ...files }), UPDATE_ROOT_KEYS: roots }), { fetchImpl: fakeFetch(routes, calls), now: () => new Date(Date.parse('2026-12-09T10:50:00Z') + i * 3600_000), onProblem: (p) => problems.push(`${p.source}:${p.reason}`) });
+				const bucket = new MemoryBucket({ ...files });
+				const r = await indexReleases(env(kv, { ADMIN_RELEASES: bucket, UPDATE_ROOT_KEYS: roots }), { fetchImpl: fakeFetch(routes), now: () => new Date(Date.parse('2026-12-09T10:50:00Z') + i * 3600_000), onProblem: (p) => problems.push(`${p.source}:${p.reason}`) });
+				assert.deepEqual(r.added, [], name);
+				gets.push(...bucket.gets);
 			}
 			assert.deepEqual(problems, expected, name);
-			assert.ok(!calls.some((u) => u.includes('admin-v1.0.0')), `${name}: nothing of the bucket read under no list`);
+			const apple = gets.filter((k) => k.startsWith(`app-releases/${APPLE}/`));
+			assert.ok(!apple.some((k) => k.includes('admin-v1.0.0')), `${name}: no release of the bucket read under no list`);
+			if (name === 'no index') assert.deepEqual(apple, [`app-releases/${APPLE}/index.json`, `app-releases/${APPLE}/index.json`], 'only the index: no key list asked for');
+			else assert.ok(apple.includes(`app-releases/${APPLE}/update-keys.json`));
 		}
+	});
+
+	it('an R2 error on the admin bucket skips that source only: GitHub is indexed and the health record written', async () => {
+		const kv = new MemoryKV();
+		const keys = await keyRoutes(1, [release]);
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09']) }, ...keys, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
+		const bucket = new MemoryBucket({}, (key) => key.endsWith('/index.json'));
+		const r = await indexReleases(env(kv, { ADMIN_RELEASES: bucket }), { fetchImpl: fakeFetch(ok), now: () => new Date('2026-12-09T10:50:00Z') });
+		assert.deepEqual(r.added.map((a) => a.tag), ['v2026.12.09']);
+		assert.ok(bucket.gets.some((k) => k.endsWith('/index.json')), 'the bucket was asked');
+		assert.equal((await readReleases(kv as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'stable')]?.version, '2026.12.09');
+		const health = await readReleasesHealth(kv as unknown as KVNamespace);
+		assert.equal(health?.runAt, '2026-12-09T10:50:00.000Z');
+		assert.deepEqual(health?.sources[TOOLS], { okAt: '2026-12-09T10:50:00.000Z', via: 'feed' });
+	});
+
+	it('a staff build in the admin bucket without its signature is quarantined and reported (no upload race there); Refresh now reads it once fixed', async () => {
+		const kv = new MemoryKV();
+		const DESK = 'AlUmmahNowDesktop';
+		const tag = 'admin-windows-v1.6.0';
+		const bytes = enc.encode(JSON.stringify(manifest(DESK, tag, '1.6.0', { artifacts: [{ app: 'admin', platform: 'windows', arch: 'x64', kind: 'msix', url: `r2://app-releases/${DESK}/${tag}/a.msix`, sha256: 'c'.repeat(64), size: 10 }] })));
+		const list = keyList(1, [release], [], [], DESK);
+		const files: Record<string, Uint8Array | string> = {
+			[`app-releases/${DESK}/index.json`]: JSON.stringify({ tags: [tag] }),
+			[`app-releases/${DESK}/update-keys.json`]: list,
+			[`app-releases/${DESK}/update-keys.json.sig`]: await signText(list, root),
+			[`app-releases/${DESK}/${tag}/app-release.json`]: bytes,
+		};
+		const e = (b: MemoryBucket) => env(kv, { ADMIN_RELEASES: b, UPDATE_ROOT_KEYS: JSON.stringify({ [DESK]: [root.pub] }) });
+		const problems: string[] = [];
+		await indexReleases(e(new MemoryBucket(files)), { fetchImpl: fakeFetch({}), now: () => new Date('2026-12-09T10:50:00Z'), onProblem: (p) => problems.push(`${p.source}:${p.tag}:${p.reason}`) });
+		assert.ok(problems.includes(`admin:${DESK}:${tag}:missing_signature`));
+		const doc = await readReleases(kv as unknown as KVNamespace);
+		assert.deepEqual(doc.quarantined.map((q) => `${q.source}:${q.reason}`), [`admin:${DESK}:missing_signature`]);
+		assert.equal(doc.unpublished?.[`admin:${DESK}`], undefined, 'not waiting out of sight');
+		const fixed = new MemoryBucket({ ...files, [`app-releases/${DESK}/${tag}/app-release.json.sig`]: await signText(bytes, release) });
+		const r = await indexReleases(e(fixed), { fetchImpl: fakeFetch({}), now: () => new Date('2026-12-09T11:00:00Z'), recheckUnpublished: true });
+		assert.deepEqual(r.added.map((a) => a.tag), [tag]);
+	});
+
+	it('a numeric beta tag waiting for its signature holds up the beta channel only, and is looked at hourly', async () => {
+		const kv = new MemoryKV();
+		const T0 = Date.parse('2026-12-09T10:50:00Z');
+		const at = (h: number) => () => new Date(T0 + h * 3600_000);
+		const keys = await keyRoutes(1, [release]);
+		const beta = await signedWith('v2026.12.10.1', '2026.12.10.1', { channel: 'beta' }, release);
+		const routes: Routes = {
+			...others,
+			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.10.1', 'v2026.11.30.4']) },
+			...keys,
+			...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)),
+			[dl('v2026.12.10.1', 'app-release.json')]: beta[dl('v2026.12.10.1', 'app-release.json')],
+		};
+		for (let h = 0; h <= 6; h++) await indexReleases(env(kv), { fetchImpl: fakeFetch(routes), now: at(h) });
+		const doc = await readReleases(kv as unknown as KVNamespace);
+		const w = doc.unpublished?.[`github:${TOOLS}`]?.['v2026.12.10.1'];
+		assert.deepEqual([w?.channel, w?.missing, w?.checks], ['beta', 'app-release.json.sig', 7], 'hourly: looked at every run');
+		const behind = behindReason(doc, `github:${TOOLS}`);
+		assert.equal(behind.stable, undefined);
+		assert.equal(behind.beta?.reason, 'waiting');
+		const health = await readReleasesHealth(kv as unknown as KVNamespace);
+		assert.equal(indexStaleness(health, at(6)(), [TOOLS], 'stable').stale, false, 'stable clients still told the truth');
+		assert.equal(indexStaleness(health, at(6)(), [TOOLS], 'beta').stale, true);
+	});
+
+	it('Refresh now before a waiting tag’s time updates what it waits for (a draft whose manifest is now up), keeping its schedule', async () => {
+		const kv = new MemoryKV();
+		const T0 = Date.parse('2026-12-09T10:50:00Z');
+		const keys = await keyRoutes(1, [release]);
+		const base: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.10.1', 'v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		await indexReleases(env(kv), { fetchImpl: fakeFetch(base), now: () => new Date(T0) });
+		const before = (await readReleases(kv as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.['v2026.12.10.1'];
+		assert.ok(before && !before.missing && !before.channel, 'a draft: nothing up yet');
+		const beta = await signedWith('v2026.12.10.1', '2026.12.10.1', { channel: 'beta' }, release);
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [dl('v2026.12.10.1', 'app-release.json')]: beta[dl('v2026.12.10.1', 'app-release.json')] }), now: () => new Date(T0 + 600_000), recheckUnpublished: true });
+		const after = (await readReleases(kv as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.['v2026.12.10.1'];
+		assert.deepEqual(after, { since: before.since, next: before.next, checks: before.checks, missing: 'app-release.json.sig', channel: 'beta' });
+	});
+
+	it('Refresh now on a repo failing closed (no key list accepted) touches nothing: no requeue, no index write', async () => {
+		const kv = new MemoryKV();
+		const doc = emptyReleases();
+		doc.rev = INDEX_REV;
+		doc.rooted = [TOOLS];
+		doc.seen[`github:${TOOLS}`] = ['v2026.12.09'];
+		doc.quarantined = [{ source: `github:${TOOLS}`, repo: TOOLS, tag: 'v2026.12.09', reason: 'bad_signature', at: '2026-12-09T09:00:00.000Z' }];
+		kv.values.set(RELEASES_KEY, JSON.stringify(doc));
+		kv.ops.length = 0;
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09']) } }), now: () => new Date('2026-12-09T10:50:00Z'), recheckUnpublished: true });
+		assert.ok(!kv.ops.includes(`put:${RELEASES_KEY}`));
+		assert.deepEqual((await readReleases(kv as unknown as KVNamespace)).seen[`github:${TOOLS}`], ['v2026.12.09']);
 	});
 });
