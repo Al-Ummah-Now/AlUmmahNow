@@ -61,11 +61,16 @@ function design(theme: string, lang: string) {
   const normal = tp.deriveChannelDesign(pkg, input);
   const more = tp.deriveChannelDesign(pkg, input, { highContrast: true });
   const ref = `${theme}@${VERSIONS[theme]}`;
+  const stored: Partial<Record<Mode, (typeof backdrop)[Mode]>> = {};
+  for (const m of ['light', 'dark'] as const) {
+    const opacity = normal.backdropOpacity[m];
+    if (opacity) stored[m] = { ...backdrop[m], opacity };
+  }
   return {
     v: 1, themeRef: ref, modes: 'both', accent: null, font: 'theme', layout: layout(lang), palette: PALETTE, style: { corners: 'pill', surfaces: 'glass' },
     // As the publish job stores it: the strength lowered where text needed it
     // (a mode whose text can't be readable over its image at any strength drops it, as publish does)
-    backdrop: Object.fromEntries((['light', 'dark'] as const).flatMap((m) => (normal.backdropOpacity[m] ? [[m, { ...backdrop[m], opacity: normal.backdropOpacity[m] }]] : []))) as Record<Mode, { opacity: number } | undefined>,
+    backdrop: stored,
     media: MEDIA, version: 5, publishedAt: '2026-12-09T09:30:00.000Z', publishedBy: 'theme-sweep-user',
     derivedFor: ref, vars: normal.vars, varsMore: more.vars, tokens: normal.tokens, checks: normal.checks, clamped: normal.clamped,
   };
