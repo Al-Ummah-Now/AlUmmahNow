@@ -4,6 +4,7 @@
 import { classifyVisit, recordServerVisit, visitFromRequest } from '../site-visit';
 import {
   AUTOMATED_FLUSH_BATCH,
+  SECRET_CACHE_TTL_MS,
   VISIT_PACE_LIMIT_PER_MINUTE,
   clientAddressFromRequest,
   dailySourceHash,
@@ -167,11 +168,15 @@ describe('recordServerVisit', () => {
 
 class MemoryEdgeCache implements VisitGuardCache {
   entries = new Map<string, { body: string; cacheControl: string }>();
+  matchCalls: string[] = [];
+  putCalls: string[] = [];
   async match(url: string): Promise<Response | undefined> {
+    this.matchCalls.push(url);
     const entry = this.entries.get(url);
     return entry ? new Response(entry.body, { headers: { 'Cache-Control': entry.cacheControl } }) : undefined;
   }
   async put(url: string, res: Response): Promise<void> {
+    this.putCalls.push(url);
     this.entries.set(url, { body: await res.text(), cacheControl: res.headers.get('Cache-Control') ?? '' });
   }
 }
@@ -211,14 +216,137 @@ describe('visit-guard internals (#2434)', () => {
     resetVisitGuardForTests();
     expect(await evaluateVisitGuard(req, opts)).toEqual({ kind: 'skip', count: 0 });
 
-    // Every daily cache entry expires strictly before 24h (at UTC midnight)
+    // Every daily cache entry uses the synthetic host and expires strictly before 24h (at UTC midnight)
     const dailyEntries = [...cache.entries.entries()].filter(([u]) => u.includes('/day/'));
     expect(dailyEntries).toHaveLength(1);
+    expect(dailyEntries[0]![0]).toMatch(/^https:\/\/site-visit\.cache\.internal\/v1\/videos\.alummahnow\.net\/day\/2026-12-09\//);
     const maxAge = Number(/max-age=(\d+)/.exec(dailyEntries[0]![1].cacheControl)?.[1]);
     expect(maxAge).toBe(18 * 3600);
     expect(maxAge).toBeLessThan(86_400);
     expect(secondsUntilUtcMidnight(Date.parse('2026-12-09T00:00:00.000Z'))).toBe(86_399);
     expect(secondsUntilUtcMidnight(Date.parse('2026-12-09T23:59:59.500Z'))).toBe(1);
+  });
+
+  it('skips paceUrl reads/writes on the first visit of the day (S1) and clamps pace TTL to UTC midnight (S3)', async () => {
+    const cache = new MemoryEdgeCache();
+    const now = Date.parse('2026-12-09T23:59:30.000Z');
+    const req = nav('/en', { 'cf-connecting-ip': '203.0.113.50' });
+    const opts = { now, cache, getSecret: async () => 'shared-secret' };
+
+    expect(await evaluateVisitGuard(req, opts)).toEqual({ kind: 'visit', count: 1 });
+    expect(cache.matchCalls.filter((u) => u.includes('/pace/'))).toHaveLength(0);
+    expect(cache.putCalls.filter((u) => u.includes('/pace/'))).toHaveLength(0);
+
+    // Second load touches paceUrl, clamped to the 30s left before 00:00 UTC
+    expect(await evaluateVisitGuard(req, opts)).toEqual({ kind: 'skip', count: 0 });
+    const paceEntries = [...cache.entries.entries()].filter(([u]) => u.includes('/pace/'));
+    expect(paceEntries).toHaveLength(1);
+    expect(paceEntries[0]![0]).toMatch(/^https:\/\/site-visit\.cache\.internal\/v1\/videos\.alummahnow\.net\/pace\/2026-12-09\//);
+    expect(Number(/max-age=(\d+)/.exec(paceEntries[0]![1].cacheControl)?.[1])).toBe(30);
+  });
+
+  it('prevents concurrent first-visit double-counting via synchronous reservation without cross-request promises (B2)', async () => {
+    let releaseFirstMatch!: () => void;
+    const firstMatchBlocked = new Promise<void>((r) => { releaseFirstMatch = r; });
+    const cache = new MemoryEdgeCache();
+    const origMatch = cache.match.bind(cache);
+    let calls = 0;
+    cache.match = async (url: string) => {
+      if (++calls === 1) await firstMatchBlocked;
+      return origMatch(url);
+    };
+    const now = Date.parse('2026-12-09T09:00:00.000Z');
+    const req = nav('/en', { 'cf-connecting-ip': '203.0.113.77' });
+    const opts = { now, cache, getSecret: async () => 'shared-secret' };
+
+    const p1 = evaluateVisitGuard(req, opts);
+    const p2 = evaluateVisitGuard(req, opts);
+    const p3 = evaluateVisitGuard(req, opts);
+    releaseFirstMatch();
+
+    const verdicts = await Promise.all([p1, p2, p3]);
+    expect(verdicts.filter((v) => v.kind === 'visit')).toHaveLength(1);
+    expect(verdicts.filter((v) => v.kind === 'skip')).toHaveLength(2);
+  });
+
+  it('keeps the pace window at 60s across minute boundaries without stretching to ~119s (S2)', async () => {
+    const cache = new MemoryEdgeCache();
+    const req = nav('/en', { 'cf-connecting-ip': '203.0.113.60' });
+    const secret = async () => 'shared-secret';
+
+    // 8 loads at 12:00:50..12:00:57 (minute M)
+    const m0 = Date.parse('2026-12-09T12:00:50.000Z');
+    for (let i = 0; i < 8; i++) {
+      const v = await evaluateVisitGuard(req, { now: m0 + i * 1000, cache, getSecret: secret });
+      expect(v.kind).toBe(i === 0 ? 'visit' : 'skip');
+    }
+    // 1 load at 12:01:01 (minute M+1: rolling is 9, but minute M+1 count must store 1, not 9)
+    expect(await evaluateVisitGuard(req, { now: Date.parse('2026-12-09T12:01:01.000Z'), cache, getSecret: secret })).toEqual({ kind: 'skip', count: 0 });
+    // 7 loads at 12:01:52..12:01:58 (minute M loads have expired from rolling 60s; max in any 60s is 8 <= 15)
+    const m1Late = Date.parse('2026-12-09T12:01:52.000Z');
+    for (let i = 0; i < 7; i++) {
+      expect(await evaluateVisitGuard(req, { now: m1Late + i * 1000, cache, getSecret: secret })).toEqual({ kind: 'skip', count: 0 });
+    }
+  });
+
+  it('caches the resolved secret for 5 minutes and keeps the secret-derived key on transient errors (S4)', async () => {
+    const cache = new MemoryEdgeCache();
+    const req = nav('/en', { 'cf-connecting-ip': '203.0.113.61' });
+    let shouldFail = false;
+    const getSecret = jest.fn(async () => {
+      if (shouldFail) throw new Error('Secrets Store unavailable');
+      return 'root-secret';
+    });
+    const t0 = Date.parse('2026-12-09T10:00:00.000Z');
+
+    expect(await evaluateVisitGuard(req, { now: t0, cache, getSecret })).toEqual({ kind: 'visit', count: 1 });
+    expect(await evaluateVisitGuard(req, { now: t0 + 60_000, cache, getSecret })).toEqual({ kind: 'skip', count: 0 });
+    expect(getSecret).toHaveBeenCalledTimes(1);
+
+    // After 5-minute TTL, a transient Secrets Store failure must NOT switch to an ephemeral key or double-count
+    shouldFail = true;
+    expect(await evaluateVisitGuard(req, { now: t0 + SECRET_CACHE_TTL_MS + 1000, cache, getSecret })).toEqual({ kind: 'skip', count: 0 });
+    expect(getSecret).toHaveBeenCalledTimes(2);
+  });
+
+  it('promotes a warm isolate to automated when a sibling isolate sets dailyUrl automated:true (S5)', async () => {
+    const cache = new MemoryEdgeCache();
+    const req = nav('/en', { 'cf-connecting-ip': '203.0.113.62' });
+    const secret = async () => 'shared-secret';
+    const t0 = Date.parse('2026-12-09T11:00:00.000Z');
+
+    // Isolate A handles load #1 (warm entry: automated = false)
+    expect(await evaluateVisitGuard(req, { now: t0, cache, getSecret: secret })).toEqual({ kind: 'visit', count: 1 });
+
+    // Simulate sibling Isolate B flagging automated: true in Cache API's dailyUrl
+    const [dailyKey] = [...cache.entries.keys()].filter((u) => u.includes('/day/'));
+    await cache.put(dailyKey!, new Response(JSON.stringify({ v: 1, automated: true }), { headers: { 'Cache-Control': 'public, max-age=3600' } }));
+
+    // Next minute bucket: warm Isolate A re-checks dailyUrl, promotes automated = true, and skips paceUrl
+    cache.putCalls = [];
+    for (let i = 0; i < AUTOMATED_FLUSH_BATCH; i++) {
+      const verdict = await evaluateVisitGuard(req, { now: t0 + 65_000 + i * 100, cache, getSecret: secret });
+      if (i < AUTOMATED_FLUSH_BATCH - 1) expect(verdict).toEqual({ kind: 'skip', count: 0 });
+      else expect(verdict).toEqual({ kind: 'automated', count: AUTOMATED_FLUSH_BATCH });
+    }
+    expect(cache.putCalls.filter((u) => u.includes('/pace/'))).toHaveLength(0);
+  });
+
+  it('keeps trackedDay and day keys monotonic across midnight UTC stragglers (S6)', async () => {
+    const cache = new MemoryEdgeCache();
+    const req = nav('/en', { 'cf-connecting-ip': '203.0.113.63' });
+    const secret = async () => null; // ephemeral keys
+
+    // Day D+1 request arrives first
+    const d1 = Date.parse('2026-12-10T00:00:01.000Z');
+    expect(await evaluateVisitGuard(req, { now: d1, cache, getSecret: secret })).toEqual({ kind: 'visit', count: 1 });
+
+    // Late straggler from day D arrives after day D+1 already populated sources
+    const d0 = Date.parse('2026-12-09T23:59:59.000Z');
+    await evaluateVisitGuard(req, { now: d0, cache, getSecret: secret });
+
+    // Next request on day D+1 must STILL hit the warm day D+1 entry and NOT double-count
+    expect(await evaluateVisitGuard(req, { now: d1 + 1000, cache, getSecret: secret })).toEqual({ kind: 'skip', count: 0 });
   });
 
   it('extracts client IP from cf-connecting-ip, x-forwarded-for, or x-real-ip', () => {

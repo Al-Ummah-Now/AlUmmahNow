@@ -162,6 +162,47 @@ describe('lake events', () => {
 		expect(clicks).toEqual([expect.objectContaining({ type: 'short_link', site: 'short-links', link_type: 'video', source: 'direct', event_id: 'c2:0' })]);
 		expect(await lakeEventsOf({ id: 'c3', type: MessageType.ClientAnalyticsEvent, timestamp: NOW, payload: { kind: 'performance', events: [{}] } }, RX, noViewer)).toEqual([]);
 	});
+
+	it('excludes pace-flagged automated visit events from the analytics lake (#2434)', async () => {
+		const automatedOnly = await lakeEventsOf(
+			{
+				id: 'c4',
+				type: MessageType.ClientAnalyticsEvent,
+				timestamp: NOW,
+				payload: {
+					kind: 'visit',
+					receivedAt: RX,
+					events: [
+						{ landing: 'watch', source: 'direct', automated: true },
+						{ landing: 'home', source: 'direct', automated: true, count: 10 },
+					],
+				},
+			},
+			RX,
+			noViewer,
+		);
+		expect(automatedOnly).toEqual([]);
+
+		const mixed = await lakeEventsOf(
+			{
+				id: 'c5',
+				type: MessageType.ClientAnalyticsEvent,
+				timestamp: NOW,
+				payload: {
+					kind: 'visit',
+					receivedAt: RX,
+					events: [
+						{ landing: 'watch', source: 'direct', automated: true, count: 10 },
+						{ landing: 'home', source: 'search:google', referrerHost: 'www.google.com' },
+					],
+				},
+			},
+			RX,
+			noViewer,
+		);
+		expect(mixed).toHaveLength(1);
+		expect(mixed[0]).toMatchObject({ event_id: 'c5:1', type: 'visit', site: 'videos', landing: 'home', source: 'search:google' });
+	});
 });
 
 describe('daily viewer keys', () => {

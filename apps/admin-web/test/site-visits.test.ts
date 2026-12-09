@@ -214,11 +214,17 @@ describe('site visits panel', () => {
   });
 
   it('shows excluded automated traffic only when present, in English and Arabic', () => {
+    const zeroHtml = render({ ...report, automated: 0 });
+    assert.match(zeroHtml, /sm:grid-cols-3/);
+    assert.doesNotMatch(zeroHtml, /site-visits-automated/);
     const html = render({ ...report, automated: 3760 });
+    assert.match(html, /lg:grid-cols-4/);
     assert.match(html, /data-testid="site-visits-automated">3\.7K</);
     assert.match(html, /Excluded automated traffic/);
     const arHtml = render({ ...report, automated: 42 }, 'ar');
     assert.match(arHtml, /data-testid="site-visits-automated">٤٢</);
     assert.match(arHtml, /حركة آلية مستبعدة/);
+    const arCompactHtml = render({ ...report, automated: 3760 }, 'ar');
+    assert.match(arCompactHtml, /data-testid="site-visits-automated">٣٫٧[\s\u00a0]ألف</);
   });
 });
