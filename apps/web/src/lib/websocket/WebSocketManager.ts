@@ -16,8 +16,10 @@ export const REALTIME_LEFT = 'realtime_left';
 const AUTH_RETRY_CLOSE_CODE = 4001;
 /** A credential that could not be had for now is asked for again this many times per socket. */
 export const MAX_CREDENTIAL_RETRIES = 3;
-/** First wait before asking again when the server gave no Retry-After (doubles each time). */
+/** First wait before asking again (doubles each time); a server's Retry-After can lengthen a wait. */
 const CREDENTIAL_RETRY_BASE_MS = 2000;
+/** No wait between credential tries is longer than this, whatever Retry-After says. */
+const CREDENTIAL_RETRY_MAX_MS = 30_000;
 
 export class WebSocketManager {
   private ws: WebSocket | null = null;
@@ -369,6 +371,7 @@ export class WebSocketManager {
       this.authenticated = true;
       this.state.reconnectAttempts = 0;
       this.credentialRetries = 0;
+      this.clearCredentialRetry();
       this.resubscribeAll();
       return;
     }
@@ -566,9 +569,8 @@ export class WebSocketManager {
       if (this.ws !== socket || socket?.readyState !== WebSocket.OPEN) return;
       if (this.credentialRetries < MAX_CREDENTIAL_RETRIES) {
         const hinted = (error as { retryAfterMs?: unknown } | null)?.retryAfterMs;
-        const base = typeof hinted === 'number' && hinted > 0
-          ? hinted
-          : CREDENTIAL_RETRY_BASE_MS * 2 ** this.credentialRetries;
+        const backoff = CREDENTIAL_RETRY_BASE_MS * 2 ** this.credentialRetries;
+        const base = Math.min(Math.max(typeof hinted === 'number' && hinted > 0 ? hinted : 0, backoff), CREDENTIAL_RETRY_MAX_MS);
         // Tabs whose sockets expired together should not ask again together
         const delay = Math.round(base * (1 + Math.random() * 0.25));
         this.credentialRetries++;
@@ -576,7 +578,7 @@ export class WebSocketManager {
         this.clearCredentialRetry();
         this.credentialRetryTimer = setTimeout(() => {
           this.credentialRetryTimer = null;
-          if (this.ws === socket && !this.authenticated) void this.authenticate();
+          if (this.ws === socket && socket?.readyState === WebSocket.OPEN && !this.authenticated) void this.authenticate();
         }, delay);
         return;
       }
