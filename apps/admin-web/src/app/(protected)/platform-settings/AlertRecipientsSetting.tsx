@@ -14,6 +14,7 @@ import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { HelpTip } from '@/components/help/HelpTip';
 
 interface HistoryEntry {
   id: string;
@@ -105,7 +106,10 @@ export function AlertRecipientsSetting({
 
   return (
     <section id={settingAnchorId('platform-alert-recipients')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={`${ids}-title`} data-testid="alert-recipients-setting">
-      <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1">{t('alertRecipients.title')}</h2>
+      <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1 inline-flex items-center">
+        {t('alertRecipients.title')}
+        <HelpTip id="platform.alertRecipients.lists" />
+      </h2>
       <p className="text-sm text-fg-muted mb-4">{t('alertRecipients.subtitle')}</p>
 
       <form onSubmit={submit} className="space-y-4" noValidate>
@@ -121,6 +125,7 @@ export function AlertRecipientsSetting({
                 <span id={`${ids}-${kind}-what`} className="text-xs">{t(`alertRecipients.kinds.${kind}.help` as MessageKey)}</span>
                 <textarea
                   id={`${ids}-${kind}`}
+                  data-help="platform.alertRecipients.lists"
                   rows={3}
                   value={text[kind]}
                   onChange={(e) => {
