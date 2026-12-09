@@ -30,7 +30,7 @@ import {
   type ThemePackage,
   type Validation,
 } from '@al-ummah/theme-packages';
-import { SITE_THEME_SETTING_KEY, parseSiteThemeValue } from '@al-ummah/shared-types';
+import { SITE_THEME_SETTING_KEY, dueClause, parseSiteThemeValue, type PurgeDue } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { auditOriginJson } from './request-origin';
 import { logger } from './logger';
@@ -463,15 +463,16 @@ export class ThemeStore {
 
   /**
    * The cleanup's purge, the only code that removes a custom theme: for up to `limit` soft-deleted
-   * themes deleted at or before `cutoff` or queued for permanent deletion (or whose purge started),
+   * themes that are due (`due`: each past the window it was deleted under) or queued for permanent deletion (or whose purge started),
    * claims the row (purge_started_at: no restore from here on), deletes the R2 files
    * (themes/<id>/...) and then the rows. Idempotent: an interrupted purge keeps its claimed row and
    * the next run finishes it. A theme that is somehow the site theme is skipped.
    */
-  async purge(cutoff: string, actor: string, now: string, limit: number): Promise<{ purged: string[]; failed: { id: string; error: string }[] }> {
+  async purge(due: PurgeDue, actor: string, now: string, limit: number): Promise<{ purged: string[]; failed: { id: string; error: string }[] }> {
+    const at = dueClause('deleted_at', due);
     const { results } = await this.db
-      .prepare('SELECT id FROM theme_packages WHERE deleted_at IS NOT NULL AND (deleted_at <= ? OR purge_requested_at IS NOT NULL OR purge_started_at IS NOT NULL) ORDER BY deleted_at LIMIT ?')
-      .bind(cutoff, limit)
+      .prepare(`SELECT id FROM theme_packages WHERE deleted_at IS NOT NULL AND (${at.sql} OR purge_requested_at IS NOT NULL OR purge_started_at IS NOT NULL) ORDER BY deleted_at LIMIT ?`)
+      .bind(...at.binds, limit)
       .all<{ id: string }>();
     const purged: string[] = [];
     const failed: { id: string; error: string }[] = [];

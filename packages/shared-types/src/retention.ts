@@ -32,16 +32,23 @@ export const RETENTION_DEFAULTS: Readonly<RetentionSettings> = Object.freeze({
 });
 
 /**
- * One window. Shortening never takes a promise back: until `changedAt` + `previousDays` the longer
- * old window still applies (to everything, so nothing deleted before the change is purged or loses
- * its restore early). Lengthening applies at once and ends any transition.
+ * Items deleted before `before` keep `days` (the window in force when they were deleted). Shortening
+ * never takes a promise back: each item keeps the window it was deleted under; lengthening applies to
+ * every item at once.
+ */
+export interface RetentionPromise {
+  before: string;
+  days: number;
+}
+
+/**
+ * One window: `days` for everything deleted (or, for the Errors page, recorded) from now on, and the
+ * promises made before the last shortenings, oldest first. Each promise is longer than the ones after it
+ * and than `days`; a promise every item of which is past its window is dropped.
  */
 export interface RetentionWindow {
   days: number;
-  /** The window before the last shortening, while it still applies; null otherwise. */
-  previousDays: number | null;
-  /** When that shortening was saved (ISO); null when there is no transition. */
-  changedAt: string | null;
+  promises: RetentionPromise[];
 }
 
 export interface RetentionDoc {
@@ -51,12 +58,19 @@ export interface RetentionDoc {
   updatedBy: string | null;
 }
 
+/** Items deleted before `deletedBefore` stay restorable for `days`, the last of them until `until`. */
+export interface RetentionKept {
+  deletedBefore: string;
+  days: number;
+  until: string;
+}
+
 export interface RetentionView extends RetentionSettings {
-  /** The windows in force now (the longer old one during a transition): every restore check and purge uses these. */
-  effectiveSoftDeleteDays: number;
+  /** The Errors page's window in force now: its longest promise while one lasts (events are pruned by age, all alike). */
   effectiveErrorDays: number;
-  /** During a transition after a shortening: the old window and when it stops applying. */
-  softDeleteOldWindow: { days: number; until: string } | null;
+  /** Deleted items that keep a longer window than `softDeleteDays` (deleted before a shortening), oldest first. */
+  softDeleteKept: RetentionKept[];
+  /** During a transition after the Errors window was shortened: the old window and when it stops applying. */
   errorOldWindow: { days: number; until: string } | null;
   isDefault: boolean;
   updatedAt: string | null;
@@ -72,6 +86,8 @@ const DAY_MS = 86_400_000;
 const wholeDays = (v: unknown): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= RETENTION_RANGE.min && v <= RETENTION_RANGE.max;
 
+const isTime = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v));
+
 /** The first field out of range, or null. */
 export function retentionProblem(raw: unknown): { field: keyof RetentionSettings } | null {
   const r = (raw ?? {}) as Record<string, unknown>;
@@ -80,44 +96,134 @@ export function retentionProblem(raw: unknown): { field: keyof RetentionSettings
   return null;
 }
 
-const plainWindow = (days: number): RetentionWindow => ({ days, previousDays: null, changedAt: null });
+const plainWindow = (days: number): RetentionWindow => ({ days, promises: [] });
+
+/** Promises in order, each longer than the ones after it and than `days` (what nextRetentionWindow keeps). */
+function orderedPromises(days: number, raw: RetentionPromise[]): RetentionPromise[] {
+  const sorted = [...raw].sort((a, b) => Date.parse(a.before) - Date.parse(b.before));
+  const out: RetentionPromise[] = [];
+  // From the newest back: an older promise counts only when it is longer than every later one
+  let floor = days;
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    if (sorted[i].days > floor) {
+      out.unshift(sorted[i]);
+      floor = sorted[i].days;
+    }
+  }
+  return out;
+}
 
 /** A stored window, or null when it is not one. */
 export function parseRetentionWindow(raw: unknown): RetentionWindow | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   if (!wholeDays(r.days)) return null;
-  const transition = wholeDays(r.previousDays) && typeof r.changedAt === 'string' && Number.isFinite(Date.parse(r.changedAt));
-  return transition ? { days: r.days, previousDays: r.previousDays as number, changedAt: r.changedAt as string } : plainWindow(r.days);
+  const listed = Array.isArray(r.promises)
+    ? r.promises.filter((p): p is RetentionPromise => !!p && typeof p === 'object' && isTime((p as RetentionPromise).before) && wholeDays((p as RetentionPromise).days))
+    : [];
+  // The shape of an earlier draft: one transition (previousDays from changedAt)
+  if (wholeDays(r.previousDays) && isTime(r.changedAt)) listed.push({ before: r.changedAt, days: r.previousDays });
+  return { days: r.days, promises: orderedPromises(r.days, listed.map((p) => ({ before: new Date(Date.parse(p.before)).toISOString(), days: p.days }))) };
 }
 
-/** When the old window stops applying (ms), or null without a transition. */
-function transitionEnd(w: RetentionWindow): number | null {
-  if (w.previousDays === null || w.changedAt === null || w.previousDays <= w.days) return null;
-  return Date.parse(w.changedAt) + w.previousDays * DAY_MS;
+/** Promises some item of which may still be inside its window at `now`. */
+function livePromises(w: RetentionWindow, now: number): RetentionPromise[] {
+  return w.promises.filter((p) => Date.parse(p.before) + p.days * DAY_MS > now);
 }
 
-/** The days in force at `now`: the longer old window until its transition ends, then `days`. */
+/** The days an item deleted (or recorded) at `at` keeps: the window in force then, or `days` when that is longer. */
+export function windowDaysFor(w: RetentionWindow, at: string | number): number {
+  const t = typeof at === 'number' ? at : Date.parse(at);
+  if (!Number.isFinite(t)) return w.days;
+  const kept = w.promises.find((p) => t < Date.parse(p.before));
+  return kept ? Math.max(kept.days, w.days) : w.days;
+}
+
+/** The longest window any item may still have at `now` (the Errors page prunes all events by this). */
 export function effectiveDays(w: RetentionWindow, now: number = Date.now()): number {
-  const end = transitionEnd(w);
-  return end !== null && now < end ? Math.max(w.days, w.previousDays as number) : w.days;
+  return Math.max(w.days, ...livePromises(w, now).map((p) => p.days));
 }
 
-/** The old window still in force at `now`, if any. */
-function oldWindow(w: RetentionWindow, now: number): { days: number; until: string } | null {
-  const end = transitionEnd(w);
-  return end !== null && now < end ? { days: w.previousDays as number, until: new Date(end).toISOString() } : null;
+/** A range of deleted_at values due for the purge: from `from` (inclusive; null: from the start) to before `before`. */
+export interface DueRange {
+  from: string | null;
+  before: string;
 }
 
 /**
- * The window after an admin sets `days`. The same days: unchanged. At least the window in force:
- * at once, no transition. Shorter: the window in force keeps applying for as long as it promised.
+ * The deleted_at ranges due at `now`: each item past its own window (windowDaysFor). One range when no promise
+ * lasts; with promises, one per promise at most, so a purge query stays a few indexed ranges (dueRangesSql).
+ */
+export function dueRanges(w: RetentionWindow, now: number = Date.now()): DueRange[] {
+  const segments: Array<{ from: number; to: number; days: number }> = [];
+  let from = -Infinity;
+  for (const p of livePromises(w, now)) {
+    const to = Date.parse(p.before);
+    segments.push({ from, to, days: Math.max(p.days, w.days) });
+    from = to;
+  }
+  segments.push({ from, to: Infinity, days: w.days });
+  const ranges: Array<{ from: number; to: number }> = [];
+  for (const seg of segments) {
+    // Due at its deadline (deletedAt + days <= now): the range ends 1 ms after the latest deletedAt due
+    const to = Math.min(seg.to, now - seg.days * DAY_MS + 1);
+    if (!(to > seg.from)) continue;
+    const last = ranges.at(-1);
+    if (last && last.to === seg.from) last.to = to;
+    else ranges.push({ from: seg.from, to });
+  }
+  return ranges.map((r) => ({ from: Number.isFinite(r.from) ? new Date(r.from).toISOString() : null, before: new Date(r.to).toISOString() }));
+}
+
+/** `(col < ?) OR (col >= ? AND col < ?) …` for dueRanges; never true when nothing is due. Each range is an index range on `column`. */
+export function dueRangesSql(column: string, ranges: readonly DueRange[]): { sql: string; binds: string[] } {
+  if (!ranges.length) return { sql: '0', binds: [] };
+  const parts: string[] = [];
+  const binds: string[] = [];
+  for (const r of ranges) {
+    if (r.from === null) {
+      parts.push(`${column} < ?`);
+      binds.push(r.before);
+    } else {
+      parts.push(`(${column} >= ? AND ${column} < ?)`);
+      binds.push(r.from, r.before);
+    }
+  }
+  return { sql: `(${parts.join(' OR ')})`, binds };
+}
+
+/**
+ * What a purge takes: a cutoff (deleted at or before it: a fixed window, e.g. revoked invites) or the due ranges
+ * of the soft-delete window (dueRanges). `dueClause` makes the SQL for either.
+ */
+export type PurgeDue = string | readonly DueRange[];
+
+export function dueClause(column: string, due: PurgeDue): { sql: string; binds: string[] } {
+  return typeof due === 'string' ? { sql: `${column} <= ?`, binds: [due] } : dueRangesSql(column, due);
+}
+
+/** The latest deleted_at every item of which is due under `due` (a cutoff an older server understands); null when none. */
+export function safeCutoff(due: PurgeDue): string | null {
+  if (typeof due === 'string') return due;
+  const first = due[0];
+  return first && first.from === null ? new Date(Date.parse(first.before) - 1).toISOString() : null;
+}
+
+/** Whether an item deleted at `deletedAt` is due at `now`: its window (the one it was deleted under) has ended. */
+export function isPastWindow(w: RetentionWindow, deletedAt: string, now: number = Date.now()): boolean {
+  const t = Date.parse(deletedAt);
+  return Number.isFinite(t) && t + windowDaysFor(w, t) * DAY_MS <= now;
+}
+
+/**
+ * The window after an admin sets `days` at `now`. The same days: unchanged. Longer: at once, for everything deleted
+ * before too (promises it covers are dropped). Shorter: what was deleted until now keeps the days it was promised.
  */
 export function nextRetentionWindow(current: RetentionWindow, days: number, now: number = Date.now()): RetentionWindow {
-  if (days === current.days) return current;
-  const inForce = effectiveDays(current, now);
-  if (days >= inForce) return plainWindow(days);
-  return { days, previousDays: inForce, changedAt: new Date(now).toISOString() };
+  if (days === current.days) return { days, promises: livePromises(current, now) };
+  const promises = livePromises(current, now);
+  if (days < current.days) promises.push({ before: new Date(now).toISOString(), days: current.days });
+  return { days, promises: orderedPromises(days, promises) };
 }
 
 /** A stored document, or null when it is missing or broken (the defaults apply). */
@@ -140,13 +246,18 @@ const defaultWindows = () => ({ softDelete: plainWindow(RETENTION_DEFAULTS.softD
 
 export function retentionView(doc: RetentionDoc | null, now: number = Date.now()): RetentionView {
   const { softDelete, errors } = doc ?? defaultWindows();
+  const errorDaysNow = effectiveDays(errors, now);
+  const errorEnd = Math.max(0, ...livePromises(errors, now).map((p) => Date.parse(p.before) + p.days * DAY_MS));
   return {
     softDeleteDays: softDelete.days,
     errorDays: errors.days,
-    effectiveSoftDeleteDays: effectiveDays(softDelete, now),
-    effectiveErrorDays: effectiveDays(errors, now),
-    softDeleteOldWindow: oldWindow(softDelete, now),
-    errorOldWindow: oldWindow(errors, now),
+    effectiveErrorDays: errorDaysNow,
+    softDeleteKept: livePromises(softDelete, now).map((p) => ({
+      deletedBefore: p.before,
+      days: Math.max(p.days, softDelete.days),
+      until: new Date(Date.parse(p.before) + Math.max(p.days, softDelete.days) * DAY_MS).toISOString(),
+    })),
+    errorOldWindow: errorDaysNow > errors.days ? { days: errorDaysNow, until: new Date(errorEnd).toISOString() } : null,
     isDefault: !doc,
     updatedAt: doc?.updatedAt ?? null,
     updatedBy: doc?.updatedBy ?? null,
@@ -164,6 +275,8 @@ export interface RetentionBucket {
 }
 
 let cached: { at: number; doc: RetentionDoc | null } | null = null;
+/** Bumped by every save here: a read that started before a save never caches over what the save wrote. */
+let cacheVersion = 0;
 
 export class RetentionError extends Error {
   constructor(readonly field: keyof RetentionSettings) {
@@ -175,24 +288,22 @@ export class RetentionError extends Error {
 /** The stored document; throws when there is no bucket or it cannot be read (the settings page answers 503). */
 export async function readRetentionStrict(bucket: RetentionBucket | undefined, now = Date.now()): Promise<RetentionDoc | null> {
   if (!bucket) throw new Error('The settings bucket is not bound here');
+  const version = cacheVersion;
   const obj = await bucket.get(RETENTION_SETTINGS_KEY);
   const doc = obj ? parseRetentionDoc(await obj.json()) : null;
-  cached = { at: now, doc };
+  if (version === cacheVersion) cached = { at: now, doc };
   return doc;
 }
 
 /**
  * The current settings, read at most every 30 s per isolate (`fresh` reads now: scheduled cleanups
- * pass it). A missing bucket or a bad document gives the defaults; a read error keeps the last
- * value read here (else the defaults) without caching it, so the next call reads again. Retention
- * never blocks a request or a cleanup.
+ * pass it). A missing bucket or a bad document gives the defaults (a missing bucket is not cached); a read
+ * error keeps the last value read here (else the defaults) without caching it, so the next call reads again.
+ * Retention never blocks a request or a cleanup.
  */
 export async function loadRetention(bucket: RetentionBucket | undefined, now = Date.now(), fresh = false): Promise<RetentionView> {
   if (!fresh && cached && now - cached.at < RETENTION_CACHE_MS) return retentionView(cached.doc, now);
-  if (!bucket) {
-    cached = { at: now, doc: null };
-    return retentionView(null, now);
-  }
+  if (!bucket) return retentionView(cached?.doc ?? null, now);
   try {
     return retentionView(await readRetentionStrict(bucket, now), now);
   } catch {
@@ -200,9 +311,29 @@ export async function loadRetention(bucket: RetentionBucket | undefined, now = D
   }
 }
 
-/** Days a soft-deleted item stays restorable now (the longer old window during a transition), from the last value read here. */
-export function effectiveSoftDeleteDays(now: number = Date.now()): number {
-  return effectiveDays(cached?.doc?.softDelete ?? plainWindow(RETENTION_DEFAULTS.softDeleteDays), now);
+/** The soft-delete window from the last value read here (the default 30 days before any read). */
+export function softDeleteWindow(): RetentionWindow {
+  return cached?.doc?.softDelete ?? plainWindow(RETENTION_DEFAULTS.softDeleteDays);
+}
+
+/** Days an item deleted now stays restorable: the configured window (from the last value read here). */
+export function newDeletionDays(): number {
+  return softDeleteWindow().days;
+}
+
+/** Days an item deleted at `deletedAt` stays restorable: the window in force then (from the last value read here). */
+export function softDeleteDaysFor(deletedAt: string | number): number {
+  return windowDaysFor(softDeleteWindow(), deletedAt);
+}
+
+/** The deleted_at ranges the soft-delete purges take at `now` (dueRangesSql), from the last value read here. */
+export function softDeleteDueRanges(now: number = Date.now()): DueRange[] {
+  return dueRanges(softDeleteWindow(), now);
+}
+
+/** Whether an item deleted at `deletedAt` is past its restore window at `now`. */
+export function isSoftDeleteDue(deletedAt: string, now: number = Date.now()): boolean {
+  return isPastWindow(softDeleteWindow(), deletedAt, now);
 }
 
 /** Days the Errors page keeps its data now (the longer old window during a transition), from the last value read here. */
@@ -232,6 +363,7 @@ export async function saveRetention(
     updatedBy: actorId,
   };
   await bucket.put(RETENTION_SETTINGS_KEY, JSON.stringify(doc), { httpMetadata: { contentType: 'application/json' } });
+  cacheVersion++;
   cached = { at: now, doc };
   return { doc, view: retentionView(doc, now) };
 }
@@ -242,10 +374,11 @@ export const STATUS_RETENTION_KEY = 'retention-soft-delete';
 /** Tests only. */
 export function clearRetentionCache(): void {
   cached = null;
+  cacheVersion++;
 }
 
-/** deletedAt + the restore window, as an ISO string. */
-export function restorableUntil(deletedAt: string, days = effectiveSoftDeleteDays()): string {
+/** deletedAt + its restore window (the one in force when it was deleted), as an ISO string. */
+export function restorableUntil(deletedAt: string, days = softDeleteDaysFor(deletedAt)): string {
   const at = Date.parse(deletedAt);
   return new Date((Number.isFinite(at) ? at : 0) + days * 86_400_000).toISOString();
 }

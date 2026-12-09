@@ -4,9 +4,8 @@
  * (`ops/retention.json`, shared with api-videos). The status Worker has no R2 binding: every save
  * copies the soft-delete window into STATUS_DB status_settings (`retention-soft-delete`).
  *
- * Shortening a window is a transition: the old, longer window keeps applying until the change is
- * as old as that window (`previousDays`, `changedAt`), so nothing deleted before it loses its
- * restore or is purged early. Lengthening applies at once.
+ * Shortening a window never takes a promise back: what was deleted before the change keeps the window it
+ * was deleted under (the window's `promises`), new deletions get the new one. Lengthening applies at once.
  *
  *   GET  /          RetentionView + canEdit (every admin role); 503 when the settings cannot be read
  *   PUT  /          { softDeleteDays, errorDays }  (ops:manage, super admins, step-up; audited in
@@ -74,6 +73,7 @@ app.get('/', async (c) => {
   } catch (error) {
     return unavailable(c, error);
   }
+  c.header('Cache-Control', 'private, no-store');
   return c.json({ success: true, result: { ...retentionView(doc, now), canEdit: canEdit(c) } });
 });
 
@@ -113,7 +113,7 @@ app.put('/', async (c) => {
   const currentView = retentionView(current, now);
   if (currentView.softDeleteDays === value.softDeleteDays && currentView.errorDays === value.errorDays) {
     // Unchanged: still repair the status copy if an earlier save could not write it
-    const statusMirrored = await mirrorStatusRetention(c.env.STATUS_DB, current?.softDelete ?? { days: currentView.softDeleteDays, previousDays: null, changedAt: null }, at);
+    const statusMirrored = await mirrorStatusRetention(c.env.STATUS_DB, current?.softDelete ?? { days: currentView.softDeleteDays, promises: [] }, at);
     return c.json({ success: true, changed: false, statusMirrored, result: { ...currentView, canEdit: true, statusMirrored } });
   }
 

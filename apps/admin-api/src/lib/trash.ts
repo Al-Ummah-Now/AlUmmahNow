@@ -13,6 +13,8 @@ import {
   hasContentPermission,
   purgeAfter,
   purgeCutoff,
+  safeCutoff,
+  trashDueRanges,
   type TrashItem,
   type TrashKind,
 } from '@al-ummah/shared-types';
@@ -188,7 +190,9 @@ export type CleanupResult = Record<TrashKind, CleanupCounts>;
  * purge re-checks its row is still deleted, so a restore that lands first wins.
  */
 export async function runTrashCleanup(env: TrashEnv, now = new Date(), limit = CLEANUP_LIMIT, inviteDeps: InviteEraseDeps = {}): Promise<CleanupResult> {
-  const cutoff = purgeCutoff(now);
+  // Each item past the window it was deleted under (Platform settings → Retention)
+  const due = trashDueRanges(now);
+  const cutoff = safeCutoff(due);
   const result: CleanupResult = {
     'contact-message': { purged: 0, failed: 0 },
     theme: { purged: 0, failed: 0 },
@@ -204,7 +208,7 @@ export async function runTrashCleanup(env: TrashEnv, now = new Date(), limit = C
   };
 
   try {
-    const ids = await purgeContactMessages(env.REPORTS_DB, cutoff, limit);
+    const ids = await purgeContactMessages(env.REPORTS_DB, due, limit);
     result['contact-message'].purged = ids.length;
     await audit('contact-message', ids);
   } catch (error) {
@@ -213,7 +217,7 @@ export async function runTrashCleanup(env: TrashEnv, now = new Date(), limit = C
   }
 
   try {
-    const { purged, failed } = await themes(env).purge(cutoff, CLEANUP_ACTOR, now.toISOString(), limit);
+    const { purged, failed } = await themes(env).purge(due, CLEANUP_ACTOR, now.toISOString(), limit);
     result.theme = { purged: purged.length, failed: failed.length };
     await audit('theme', purged);
     for (const f of failed) logger.error('[Trash] Theme purge failed', { id: f.id, error: f.error });
@@ -228,7 +232,7 @@ export async function runTrashCleanup(env: TrashEnv, now = new Date(), limit = C
     const keep = Object.keys(await pendingInvitesByTier(env.REPORTS_DB));
     const { purged, failed } = await callVideos<{ purged: string[]; failed: { id: string; error: string }[] }>(env, '/creator-tiers/purge', {
       method: 'POST',
-      json: { cutoff, limit, keep },
+      json: { cutoff, ranges: due, limit, keep },
       actorId: CLEANUP_ACTOR,
     });
     result['creator-tier'] = { purged: purged.length, failed: failed.length };
@@ -253,8 +257,8 @@ export async function runTrashCleanup(env: TrashEnv, now = new Date(), limit = C
   }
 
   const total = Object.values(result).reduce((n, r) => n + r.purged + r.failed, 0);
-  if (total > 0) logger.info('[Trash] Cleanup done', { cutoff, ...flatten(result) });
-  else logger.debug('[Trash] Cleanup: nothing to purge', { cutoff });
+  if (total > 0) logger.info('[Trash] Cleanup done', { due, ...flatten(result) });
+  else logger.debug('[Trash] Cleanup: nothing to purge', { due });
   return result;
 }
 

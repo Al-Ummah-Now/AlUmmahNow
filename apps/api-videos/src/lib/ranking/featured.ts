@@ -22,7 +22,7 @@
  * (videos admin › Discovery › Featured video) and cached in the isolate for 60 s (§5.3).
  */
 import {
-	effectiveSoftDeleteDays,
+	softDeleteDueRanges,
 	FEATURED_FALLBACK_AGE_DAYS,
 	FEATURED_FINISHED_PERCENT,
 	FEATURED_KEEP_DAYS,
@@ -402,9 +402,14 @@ export async function checkFeaturedPins(env: FeaturedEnv & ErrorReporterEnv, now
 	let purged = 0;
 	try {
 		// Deleted pins stay restorable for the Retention window; ended pins are kept FEATURED_KEEP_DAYS
-		const deletedCutoff = now - effectiveSoftDeleteDays(now) * DAY_MS;
+		// Each pin past the window it was deleted under (deleted_at is epoch ms here)
+		const ranges = softDeleteDueRanges(now).map((r) => ({ from: r.from === null ? null : Date.parse(r.from), before: Date.parse(r.before) }));
+		const deleted = ranges.map((r) => (r.from === null ? 'deleted_at < ?' : '(deleted_at >= ? AND deleted_at < ?)'));
 		const endedCutoff = now - FEATURED_KEEP_DAYS * DAY_MS;
-		const result = (await db.prepare('DELETE FROM featured_pins WHERE deleted_at < ? OR ends_at < ?').bind(deletedCutoff, endedCutoff).run()) as { meta?: { changes?: number } };
+		const result = (await db
+			.prepare(`DELETE FROM featured_pins WHERE ${[...deleted, 'ends_at < ?'].join(' OR ')}`)
+			.bind(...ranges.flatMap((r) => (r.from === null ? [r.before] : [r.from, r.before])), endedCutoff)
+			.run()) as { meta?: { changes?: number } };
 		purged = result?.meta?.changes ?? 0;
 	} catch {
 		return { checked: 0, unavailable: 0, purged: 0 }; // before migration 0145

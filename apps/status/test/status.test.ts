@@ -16,7 +16,7 @@ import { brandHtml, envBadgeHtml, langButtonHtml, modeButtonHtml } from '../../.
 import { readFileSync } from 'node:fs';
 import { MOON_ICON_BODY, SUN_ICON_BODY } from '../../../packages/fanous-tokens/nav/mode-toggle.js';
 import { atomFeed, rssFeed } from '../src/feed';
-import { loadFeedIncidents, loadIncident, prune, publicIncident, publicIncidents, restoreDaysNow } from '../src/store';
+import { loadFeedIncidents, loadIncident, prune, publicIncident, publicIncidents, restoreWindowNow } from '../src/store';
 import { sqliteD1 } from './d1-sqlite';
 
 const AT = (m: number) => new Date(Date.UTC(2026, 10, 13, 12, m)).toISOString();
@@ -465,18 +465,29 @@ describe('public model, page and feeds', () => {
     assert.equal((await db.prepare(`SELECT COUNT(*) AS n FROM subscribers WHERE id = 'kept'`).first<{ n: number }>())!.n, 0);
   });
 
-  it('the restore window comes from status_settings (admin-api copies it); a shortening keeps the old window until it ends', async () => {
+  it('the restore window comes from status_settings (admin-api copies it); a shortening keeps what was deleted before it on the old window', async () => {
     const { db, now } = await seeded();
-    assert.equal(await restoreDaysNow(db, now), 30, 'no row: 30 days');
+    assert.deepEqual(await restoreWindowNow(db), { days: 30, promises: [] }, 'no row: 30 days');
     const put = (value: unknown) => db.prepare(`INSERT INTO status_settings (key, value, updated_at) VALUES ('retention-soft-delete', ?, 'x') ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(value)).run();
-    await put({ days: 60, previousDays: null, changedAt: null });
-    assert.equal(await restoreDaysNow(db, now), 60);
-    // Shortened from 60 to 7 ten days ago: 60 still applies for another 50 days
-    await put({ days: 7, previousDays: 60, changedAt: new Date(now.getTime() - 10 * 86_400_000).toISOString() });
-    assert.equal(await restoreDaysNow(db, now), 60);
-    assert.equal(await restoreDaysNow(db, new Date(now.getTime() + 51 * 86_400_000)), 7);
+    await put({ days: 60, promises: [] });
+    assert.deepEqual(await restoreWindowNow(db), { days: 60, promises: [] });
+    // Shortened from 60 to 7 ten days ago: a webhook deleted before that keeps 60 days, one deleted after it 7
+    const changedAt = new Date(now.getTime() - 10 * 86_400_000).toISOString();
+    await put({ days: 7, promises: [{ before: changedAt, days: 60 }] });
+    const window = await restoreWindowNow(db);
+    const hook = (id: string, daysAgo: number) =>
+      db.prepare(`INSERT INTO subscribers (id, kind, address, name, status, secret, created_at, deleted_at, deleted_by) VALUES (?, 'webhook', ?, 'Hook', 'active', 's', '2026-09-01T00:00:00Z', ?, 'admin-1')`)
+        .bind(id, `https://hooks.example.com/${id}`, new Date(now.getTime() - daysAgo * 86_400_000).toISOString()).run();
+    await hook('before-change', 20);
+    await hook('after-change', 8);
+    await prune(db, now, window);
+    const left = async () => ((await db.prepare(`SELECT id FROM subscribers WHERE kind = 'webhook' AND deleted_at IS NOT NULL ORDER BY id`).all<{ id: string }>()).results ?? []).map((r) => r.id);
+    assert.deepEqual(await left(), ['before-change'], 'deleted before the change: 60 days; after it: 7');
+    // 41 days on, the one deleted 20 days before now is 61 days old: past its 60
+    await prune(db, new Date(now.getTime() + 41 * 86_400_000), window);
+    assert.deepEqual(await left(), []);
     await put('broken');
-    assert.equal(await restoreDaysNow(db, now), 30);
+    assert.deepEqual(await restoreWindowNow(db), { days: 30, promises: [] });
   });
 });
 

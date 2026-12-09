@@ -7,7 +7,7 @@ import type { ActionResult } from '@/lib/api/errors';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatDate, formatNumber } from '@/i18n/translate';
 import { ConfirmDialog } from '@/components/content/actions';
-import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/components/ui';
+import { ErrorAlert, cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
@@ -28,8 +28,8 @@ interface HistoryEntry {
  * Retention (#1432): how long soft-deleted items stay restorable (every admin delete, the admin
  * "Recently deleted" items, scholar sites, status incidents and webhooks, creators' deleted videos;
  * not revoked invites, fixed at 30 days) and how long the Errors page keeps its data. Every admin
- * reads it; super admins change it. Shortening asks first: the old window keeps applying until
- * it has run out for what was deleted before (shared-types retention.ts).
+ * reads it; super admins change it. Shortening asks first: what was deleted before keeps the window
+ * it was deleted under, new deletions get the new one (shared-types retention.ts).
  */
 export function RetentionSetting({
   view,
@@ -51,6 +51,8 @@ export function RetentionSetting({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<Shortening[] | null>(null);
+  // The save landed but the status page's copy did not: saving the same values again retries the copy
+  const [statusCopyFailed, setStatusCopyFailed] = useState(false);
 
   // A saved value (router.refresh) or a language switch: the fields show it in the page's digits
   useEffect(() => {
@@ -66,6 +68,7 @@ export function RetentionSetting({
   const check = checkRetentionInput(restoreText, errorText, view.range);
   const invalid = retentionFieldProblems(restoreText, errorText, view.range);
   const unchanged = check.ok && check.value.softDeleteDays === view.softDeleteDays && check.value.errorDays === view.errorDays;
+  // Only fields changed below their configured value ask first
   const shortening = check.ok ? retentionShortenings(check.value, view) : [];
   const rangeError = t('platformSettings.retentionRangeError', { min: n(view.range.min), max: n(view.range.max) });
   const showInvalid = (field: 'softDeleteDays' | 'errorDays') => attempted && invalid[field];
@@ -111,6 +114,7 @@ export function RetentionSetting({
       }
       setAttempted(false);
       const statusMirrored = (result.data as { statusMirrored?: boolean } | undefined)?.statusMirrored;
+      setStatusCopyFailed(statusMirrored === false);
       setNotice(statusMirrored === false ? t('platformSettings.retentionStatusCopyFailed') : t('platformSettings.retentionSaved'));
       router.refresh();
     } catch (e) {
@@ -121,12 +125,20 @@ export function RetentionSetting({
     }
   }
 
-  const transition = (key: 'platformSettings.retentionTransitionRestore' | 'platformSettings.retentionTransitionErrors', old: { days: number; until: string } | null, testId: string) =>
-    old ? (
-      <p className="text-sm text-fg" data-testid={testId}>
-        {fillNodes(t(key, { days: old.days }), { date: <LocalTime value={old.until} withTime /> })}
-      </p>
-    ) : null;
+  // Items deleted before a shortening keep the window they were deleted under (shared-types retention.ts)
+  const keptLines = view.softDeleteKept.map((kept) => (
+    <p key={kept.deletedBefore} className="text-sm text-fg" data-testid="retention-transition-restore">
+      {fillNodes(t('platformSettings.retentionTransitionRestore', { days: kept.days }), {
+        changed: <LocalTime value={kept.deletedBefore} withTime />,
+        date: <LocalTime value={kept.until} withTime />,
+      })}
+    </p>
+  ));
+  const errorTransition = view.errorOldWindow ? (
+    <p className="text-sm text-fg" data-testid="retention-transition-errors">
+      {fillNodes(t('platformSettings.retentionTransitionErrors', { days: view.errorOldWindow.days }), { date: <LocalTime value={view.errorOldWindow.until} withTime /> })}
+    </p>
+  ) : null;
 
   const describedBy = (field: 'restore' | 'errors', key: 'softDeleteDays' | 'errorDays') =>
     [`${ids}-${field}-help`, showInvalid(key) ? `${ids}-${field}-error` : ''].filter(Boolean).join(' ');
@@ -139,7 +151,6 @@ export function RetentionSetting({
       data-testid="retention-setting"
       data-restore-days={view.softDeleteDays}
       data-error-days={view.errorDays}
-      data-restore-days-in-force={view.effectiveSoftDeleteDays}
       data-error-days-in-force={view.effectiveErrorDays}
     >
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1">
@@ -211,8 +222,8 @@ export function RetentionSetting({
           </div>
         </fieldset>
 
-        {transition('platformSettings.retentionTransitionRestore', view.softDeleteOldWindow, 'retention-transition-restore')}
-        {transition('platformSettings.retentionTransitionErrors', view.errorOldWindow, 'retention-transition-errors')}
+        {keptLines}
+        {errorTransition}
         {canEdit && shortening.length > 0 && (
           <p className="text-sm text-fg" data-testid="retention-shorter-note">
             {t('platformSettings.retentionShorterNote')}
@@ -241,6 +252,17 @@ export function RetentionSetting({
         <p role="status" className="text-sm text-fg" data-testid="retention-saved">
           {notice}
         </p>
+        {canEdit && statusCopyFailed && (
+          <button
+            type="button"
+            className={secondaryButtonClass}
+            disabled={busy}
+            onClick={() => void save({ softDeleteDays: view.softDeleteDays, errorDays: view.errorDays })}
+            data-testid="retention-status-copy-retry"
+          >
+            {t('platformSettings.retentionStatusCopyRetry')}
+          </button>
+        )}
       </form>
 
       <h3 className="text-sm font-semibold text-fg mt-6 mb-2">{t('platformSettings.historyTitle')}</h3>

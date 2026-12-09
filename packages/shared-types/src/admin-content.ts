@@ -10,7 +10,7 @@
  * them (Auth and Videos are separate apps).
  */
 
-import { daysUntil, restorableUntil, effectiveSoftDeleteDays } from './retention';
+import { daysUntil, isSoftDeleteDue, restorableUntil, softDeleteDaysFor } from './retention';
 import type { CreatorTierAssignment, CreatorTierOrigin } from './creator-tiers';
 import { normalizeRole } from './roles';
 import type { MediaRung, TranscodeResult, VideoR2State } from './media-delivery';
@@ -1082,8 +1082,8 @@ export interface AdminDeletionPage {
   lastRun: AdminDeletionCleanupRun | null;
 }
 
-/** deletedAt + the restore window (Platform settings → Retention), as an ISO string. */
-export function purgeAfterOf(deletedAt: string, days = effectiveSoftDeleteDays()): string {
+/** deletedAt + its restore window (Platform settings → Retention; the one in force when it was deleted), as an ISO string. */
+export function purgeAfterOf(deletedAt: string, days = softDeleteDaysFor(deletedAt)): string {
   return restorableUntil(deletedAt, days);
 }
 
@@ -1097,7 +1097,7 @@ export function deletionDaysLeft(deletion: Pick<AdminDeletion, 'deletedAt'> & { 
 export function isPurgeDue(deletion: Pick<AdminDeletion, 'deletedAt' | 'purgeRequestedAt' | 'purgedAt'>, now: number = Date.now()): boolean {
   if (deletion.purgedAt) return false;
   if (deletion.purgeRequestedAt) return true;
-  return Date.parse(purgeAfterOf(deletion.deletedAt)) <= now;
+  return isSoftDeleteDue(deletion.deletedAt, now);
 }
 
 export function deletionStatusOf(deletion: Pick<AdminDeletion, 'purgeRequestedAt' | 'purgeStartedAt' | 'purgedAt'>): AdminDeletionStatus {

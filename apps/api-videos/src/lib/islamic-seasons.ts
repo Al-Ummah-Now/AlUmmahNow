@@ -6,7 +6,7 @@
  * Deletes are soft and purged after the restore window (Platform settings → Retention, 30 days by
  * default), fixed at delete time. Every query reads an index; nothing scans the table.
  */
-import { effectiveSoftDeleteDays } from '@al-ummah/shared-types';
+import { newDeletionDays } from '@al-ummah/shared-types';
 
 export const SEASON_KINDS = ['ramadan', 'dhul_hijjah', 'other'] as const;
 export type SeasonKind = (typeof SEASON_KINDS)[number];
@@ -14,7 +14,7 @@ export const SEASON_ITEM_TYPES = ['video', 'playlist', 'live_channel'] as const;
 export type SeasonItemType = (typeof SEASON_ITEM_TYPES)[number];
 export const SEASON_ITEMS_MAX = 100;
 export const SEASON_DAYS_MAX = 60;
-/** The default restore window; the one in force comes from Retention (effectiveSoftDeleteDays). */
+/** The default restore window; a deletion takes the configured one from Retention (newDeletionDays). */
 export const PURGE_DAYS = 30;
 
 export interface SeasonItem {
@@ -168,7 +168,8 @@ export async function updateSeason(db: D1Database, id: string, version: number, 
 }
 
 export async function deleteSeason(db: D1Database, id: string, actor: string, now = new Date()) {
-	const purge = new Date(now.getTime() + effectiveSoftDeleteDays(now.getTime()) * 86_400_000).toISOString();
+	// Deleted now: the configured window (Platform settings → Retention), kept on the row
+	const purge = new Date(now.getTime() + newDeletionDays() * 86_400_000).toISOString();
 	const r = await db
 		.prepare('UPDATE islamic_seasons SET deleted_at = ?, purge_after = ?, updated_at = ?, updated_by = ?, version = version + 1 WHERE id = ? AND deleted_at IS NULL')
 		.bind(now.toISOString(), purge, now.toISOString(), actor, id)

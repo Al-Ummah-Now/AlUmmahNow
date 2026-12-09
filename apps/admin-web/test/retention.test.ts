@@ -29,16 +29,17 @@ describe('retention card input', () => {
     assert.deepEqual(retentionFieldProblems('٤٥', 'x', RANGE), { softDeleteDays: false, errorDays: true });
   });
 
-  it('asks before shortening either window below the one in force, with the date the old one stops', () => {
+  it('asks before shortening either window below its configured value, with the date the last item kept on the old one runs out', () => {
     const now = Date.parse('2026-12-20T00:00:00Z');
-    const inForce = { effectiveSoftDeleteDays: 60, effectiveErrorDays: 30 };
-    assert.deepEqual(retentionShortenings({ softDeleteDays: 90, errorDays: 30 }, inForce, now), [], 'lengthening applies at once');
-    assert.deepEqual(retentionShortenings({ softDeleteDays: 7, errorDays: 14 }, inForce, now), [
+    const configured = { softDeleteDays: 60, errorDays: 30 };
+    assert.deepEqual(retentionShortenings({ softDeleteDays: 90, errorDays: 30 }, configured, now), [], 'lengthening applies at once');
+    assert.deepEqual(retentionShortenings({ softDeleteDays: 7, errorDays: 14 }, configured, now), [
       { field: 'softDeleteDays', from: 60, to: 7, until: '2027-02-18T00:00:00.000Z' },
       { field: 'errorDays', from: 30, to: 14, until: '2027-01-19T00:00:00.000Z' },
     ]);
-    // Mid-transition (30 set, 60 in force): 45 is still a shortening
-    assert.equal(retentionShortenings({ softDeleteDays: 45, errorDays: 30 }, inForce, now).length, 1);
+    // A field left at its configured value never asks, whatever an earlier shortening still keeps
+    assert.deepEqual(retentionShortenings({ softDeleteDays: 7, errorDays: 30 }, { softDeleteDays: 7, errorDays: 30 }, now), []);
+    assert.deepEqual(retentionShortenings({ softDeleteDays: 60, errorDays: 14 }, configured, now).map((s) => s.field), ['errorDays']);
   });
 
   it('reads failed history rows', () => {
@@ -50,10 +51,14 @@ describe('retention card input', () => {
   it('has the dialog, transition and failure copy in both languages', () => {
     for (const msgs of [en, ar]) {
       const p = msgs.platformSettings as Record<string, string>;
-      for (const key of ['retentionConfirmTitle', 'retentionConfirmAction', 'retentionUnavailable', 'retentionStatusCopyFailed']) assert.ok(p[key], key);
+      for (const key of ['retentionConfirmTitle', 'retentionConfirmAction', 'retentionUnavailable', 'retentionStatusCopyFailed', 'retentionStatusCopyRetry']) assert.ok(p[key], key);
       assert.match(p.retentionConfirmBody, /\{date\}/);
       for (const key of ['retentionConfirmRestore', 'retentionConfirmErrors']) assert.match(p[key], /\{from, plural,.*\{to, plural,/s, key);
-      for (const key of ['retentionTransitionRestore', 'retentionTransitionErrors']) assert.match(p[key], /\{date\}.*\{days, plural,/s, key);
+      for (const key of ['retentionTransitionRestore', 'retentionTransitionErrors']) {
+        assert.match(p[key], /\{date\}/, key);
+        assert.match(p[key], /\{days, plural,/, key);
+      }
+      assert.match(p.retentionTransitionRestore, /\{changed\}/, 'names when the change was made');
       assert.match(p.retentionHistoryFailed, /\{date\}.*\{from\}.*\{to\}.*\{actor\}/s);
       assert.ok((msgs.auditLog.settings as Record<string, string>).platform_retention);
     }

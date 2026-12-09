@@ -30,27 +30,28 @@ const DAY_MS = 86_400_000;
 
 export interface Shortening {
   field: keyof RetentionSettings;
-  /** The window in force now: it keeps applying until `until` */
+  /** The configured window: what was deleted (recorded) until now keeps it, the last of it until `until` */
   from: number;
   to: number;
   until: string;
 }
 
 /**
- * The windows a save would shorten (below the window in force now), with the date the old one
- * stops applying: the same rule as shared-types `nextRetentionWindow`. Empty when nothing shortens.
+ * The windows a save would shorten (below the configured window), with the date the last item kept
+ * on the old one runs out: the same rule as shared-types `nextRetentionWindow`. A field left at its
+ * configured value is not a shortening. Empty when nothing shortens.
  */
 export function retentionShortenings(
   value: RetentionSettings,
-  inForce: { effectiveSoftDeleteDays: number; effectiveErrorDays: number },
+  configured: RetentionSettings,
   now: number = Date.now(),
 ): Shortening[] {
   const out: Shortening[] = [];
   const add = (field: keyof RetentionSettings, from: number, to: number) => {
     if (to < from) out.push({ field, from, to, until: new Date(now + from * DAY_MS).toISOString() });
   };
-  add('softDeleteDays', inForce.effectiveSoftDeleteDays, value.softDeleteDays);
-  add('errorDays', inForce.effectiveErrorDays, value.errorDays);
+  add('softDeleteDays', configured.softDeleteDays, value.softDeleteDays);
+  add('errorDays', configured.errorDays, value.errorDays);
   return out;
 }
 

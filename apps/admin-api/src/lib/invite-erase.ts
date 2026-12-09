@@ -76,7 +76,7 @@ export const isAcceptedInvite = (row: Pick<InviteRow, 'accepted_at' | 'status'>)
 /** Whether the cleanup is due to purge this revoked invite (the rule dueRevokedInvites reads in SQL). */
 export function isDueRevokedInvite(row: InviteRow, now: Date): boolean {
   if (!row.deleted_at) return false;
-  return row.deleted_at <= purgeCutoff(now) || (!!row.purge_requested_at && (row.pending_op == null || row.delivery_status !== 'sent'));
+  return row.deleted_at <= purgeCutoff(now, INVITE_RETENTION_DAYS) || (!!row.purge_requested_at && (row.pending_op == null || row.delivery_status !== 'sent'));
 }
 
 /** The revoked invites the cleanup is due to purge (the same rule as before #716). */

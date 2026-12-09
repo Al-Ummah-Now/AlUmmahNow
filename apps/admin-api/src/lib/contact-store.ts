@@ -4,7 +4,7 @@
  */
 import type { D1Database, D1PreparedStatement } from './types';
 import type { ContactBotVerdict, ContactInput, ContactRateLimits, ContactSpamReason, ContactStatus, ContactTopic } from './contact';
-import { containsPattern } from '@al-ummah/shared-types';
+import { containsPattern, dueClause, type PurgeDue } from '@al-ummah/shared-types';
 
 export interface ContactMessageRow {
   id: string;
@@ -416,25 +416,26 @@ export async function listDeletedContactMessages(db: D1Database, limit = 100): P
 
 /**
  * The cleanup's purge, the only code that removes contact messages: deletes
- * up to `limit` soft-deleted messages (with their thread) that were deleted
- * at or before `cutoff` or were queued for permanent deletion. Each DELETE
+ * up to `limit` soft-deleted messages (with their thread) that are due
+ * (`due`: each past the window it was deleted under) or were queued for permanent deletion. Each DELETE
  * re-checks that the row is still deleted, so a restore that lands first wins.
  * Returns the purged ids.
  */
-export async function purgeContactMessages(db: D1Database, cutoff: string, limit: number): Promise<string[]> {
+export async function purgeContactMessages(db: D1Database, due: PurgeDue, limit: number): Promise<string[]> {
+  const at = dueClause('deleted_at', due);
   const { results } = await db
     .prepare(
-      `SELECT id FROM contact_messages WHERE deleted_at IS NOT NULL AND (deleted_at <= ? OR purge_requested_at IS NOT NULL)
+      `SELECT id FROM contact_messages WHERE deleted_at IS NOT NULL AND (${at.sql} OR purge_requested_at IS NOT NULL)
        ORDER BY deleted_at LIMIT ?`,
     )
-    .bind(cutoff, limit)
+    .bind(...at.binds, limit)
     .all<{ id: string }>();
   const purged: string[] = [];
   for (const { id } of results ?? []) {
-    const guard = 'SELECT 1 FROM contact_messages WHERE id = ? AND deleted_at IS NOT NULL AND (deleted_at <= ? OR purge_requested_at IS NOT NULL)';
+    const guard = `SELECT 1 FROM contact_messages WHERE id = ? AND deleted_at IS NOT NULL AND (${at.sql} OR purge_requested_at IS NOT NULL)`;
     const [, removed] = await db.batch([
-      db.prepare(`DELETE FROM contact_notes WHERE message_id = ? AND EXISTS (${guard})`).bind(id, id, cutoff),
-      db.prepare('DELETE FROM contact_messages WHERE id = ? AND deleted_at IS NOT NULL AND (deleted_at <= ? OR purge_requested_at IS NOT NULL)').bind(id, cutoff),
+      db.prepare(`DELETE FROM contact_notes WHERE message_id = ? AND EXISTS (${guard})`).bind(id, id, ...at.binds),
+      db.prepare(`DELETE FROM contact_messages WHERE id = ? AND deleted_at IS NOT NULL AND (${at.sql} OR purge_requested_at IS NOT NULL)`).bind(id, ...at.binds),
     ]);
     if (changes(removed.meta) > 0) purged.push(id);
   }

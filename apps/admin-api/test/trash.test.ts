@@ -7,7 +7,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { cleanTrashReason, isTrashPurgeDue, purgeAfter, purgeCutoff, trashDaysLeft, type TrashItem } from '@al-ummah/shared-types';
+import { cleanTrashReason, isTrashPurgeDue, purgeAfter, purgeCutoff, trashDaysLeft, trashDueRanges, type TrashItem } from '@al-ummah/shared-types';
 import trashRouter from '../src/routers/trash.router';
 import { canManageTrash, isHourlyTick, runTrashCleanup } from '../src/lib/trash';
 import { insertContactMessage, softDeleteContactMessage } from '../src/lib/contact-store';
@@ -73,7 +73,8 @@ async function setup() {
 describe('shared 30-day helpers', () => {
   it('computes the purge date, the days left and when an item is due', () => {
     assert.equal(purgeAfter('2026-11-10T00:00:00.000Z'), '2026-12-10T00:00:00.000Z');
-    assert.equal(purgeCutoff(NOW), '2026-11-20T12:00:00.000Z');
+    assert.equal(purgeCutoff(NOW, 30), '2026-11-20T12:00:00.000Z');
+    assert.deepEqual(trashDueRanges(NOW), [{ from: null, before: '2026-11-20T12:00:00.001Z' }], 'deleted at or before now − 30 days');
     assert.equal(trashDaysLeft(ago(1).toISOString(), NOW), 29);
     assert.equal(trashDaysLeft(ago(31).toISOString(), NOW), 0);
     assert.equal(isTrashPurgeDue({ deletedAt: ago(29).toISOString(), purgeRequestedAt: null }, NOW), false);
@@ -181,7 +182,7 @@ describe('cleanup (the only hard delete)', () => {
     assert.deepEqual([...bucket.objects.keys()].map((k) => k.split('/')[1]).filter((v, i, a) => a.indexOf(v) === i).sort(), ['kept', 'live']);
     assert.equal(await count("SELECT COUNT(*) AS n FROM theme_package_versions WHERE theme_id IN ('gone', 'soon')"), 0);
     const tierCall = videos.calls.find((c) => c.path === '/creator-tiers/purge');
-    assert.deepEqual(tierCall?.body, { cutoff: purgeCutoff(NOW), limit: 50, keep: [] }, 'no pending invite carries a tier here');
+    assert.deepEqual(tierCall?.body, { cutoff: purgeCutoff(NOW, 30), ranges: trashDueRanges(NOW), limit: 50, keep: [] }, 'no pending invite carries a tier here');
     const purges = await db.prepare("SELECT key FROM site_settings_log WHERE new_value = '{\"action\":\"purge\"}' ORDER BY key").all<{ key: string }>();
     assert.deepEqual(purges.results.map((r) => r.key), ['trash:contact-message:old', 'trash:contact-message:queued', 'trash:creator-tier:old-tier', 'trash:theme:gone', 'trash:theme:soon']);
 

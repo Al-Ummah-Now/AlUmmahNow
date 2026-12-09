@@ -165,8 +165,8 @@
         "ar": "مدة واحدة لكل حذف قابل للاستعادة: ما يحذفه المشرفون من قنوات ومرئيات وتعليقات وقوائم تشغيل ومنشورات ومستخدمين؛ ورسائل التواصل والمظاهر وفئات صنّاع المحتوى؛ ومواقع العلماء الملغاة؛ والمواسم الإسلامية؛ وحوادث صفحة الحالة وخطافات الويب؛ والمرئيات التي يحذفها صنّاع المحتوى في الاستوديو. قبل انتهائها يمكن للمشرف (أو لصانع المحتوى لمرئياته) استعادة العنصر. وتُمحى العناصر المثبّتة المحذوفة بعد المدة نفسها. لا تشمل الدعوات الملغاة: تحذفها خدمة الدخول بعد {#30} يومًا ثابتة."
       },
       "changes": {
-        "en": "Lengthening applies at once, everywhere, within a minute. Shortening asks first and never cuts short what is already deleted: the old, longer window keeps applying to everything until it has run out for items deleted before the change (the card shows until when), then the new window applies.",
-        "ar": "تسري الإطالة فورًا في كل مكان خلال دقيقة. أما التقصير فيُطلب تأكيده أولًا ولا يختصر مهلة ما حُذف من قبل: تبقى المدة السابقة الأطول سارية على كل شيء حتى تنتهي مهلة ما حُذف قبل التغيير (تعرض البطاقة حتى متى)، ثم تسري المدة الجديدة."
+        "en": "Lengthening applies at once, to everything, within a minute. Shortening asks first and never cuts short what is already deleted: each item keeps the window it was deleted under (the card shows until when), and items deleted after the change use the new one.",
+        "ar": "تسري الإطالة فورًا على كل شيء خلال دقيقة. أما التقصير فيُطلب تأكيده أولًا ولا يختصر مهلة ما حُذف من قبل: يحتفظ كل عنصر بالمدة التي حُذف في ظلها (تعرض البطاقة حتى متى)، وتسري المدة الجديدة على ما يُحذف بعد التغيير."
       },
       "default": {
         "en": "{#30} days",

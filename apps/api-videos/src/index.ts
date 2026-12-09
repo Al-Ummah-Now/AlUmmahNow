@@ -378,8 +378,8 @@ app.get('/api/categories', handleListCategories);
 app.get('/api/retention', async (c) => {
 	const view = await loadRetention((c.env as { global_settings?: RetentionBucket }).global_settings);
 	c.header('Cache-Control', 'public, max-age=60');
-	// The window in force (the longer old one while a shortening is in transition)
-	return c.json({ success: true, result: { softDeleteDays: view.effectiveSoftDeleteDays } });
+	// What an item deleted now is promised: the configured window (one deleted before a shortening keeps its own, shown per item)
+	return c.json({ success: true, result: { softDeleteDays: view.softDeleteDays } });
 });
 app.post('/internal/categories/invalidate', handleInvalidateCategories);
 app.post('/internal/community/cards/retry', retryCardPublish);

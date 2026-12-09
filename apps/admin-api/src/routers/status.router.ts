@@ -33,7 +33,8 @@ import {
   isClosedStatus,
   isStatusComponentId,
   restorableUntil,
-  effectiveSoftDeleteDays,
+  dueClause,
+  softDeleteDueRanges,
   statusesFor,
   type IncidentKind,
   type StatusComponentId,
@@ -378,12 +379,13 @@ function hostOf(url: string): string {
 
 app.get('/subscriptions', async (c) => {
   const db = c.env.STATUS_DB!;
-  const purgeBefore = new Date(Date.now() - effectiveSoftDeleteDays() * 86_400_000).toISOString();
+  // Still restorable: not past the window each was deleted under
+  const due = dueClause('deleted_at', softDeleteDueRanges(Date.now()));
   const [counts, webhooks, deleted, notes] = await Promise.all([
     db.prepare("SELECT status, COUNT(*) AS n FROM subscribers WHERE kind = 'email' GROUP BY status").all<{ status: string; n: number }>(),
     db.prepare("SELECT id, name, address, created_at, created_by, deleted_at, deleted_by FROM subscribers WHERE kind = 'webhook' AND deleted_at IS NULL ORDER BY created_at").all<WebhookRow>(),
     // Deleted webhooks still in their restore window (the daily prune deletes older ones)
-    db.prepare("SELECT id, name, address, created_at, created_by, deleted_at, deleted_by FROM subscribers WHERE kind = 'webhook' AND deleted_at IS NOT NULL AND deleted_at >= ? ORDER BY deleted_at DESC LIMIT 50").bind(purgeBefore).all<WebhookRow>(),
+    db.prepare(`SELECT id, name, address, created_at, created_by, deleted_at, deleted_by FROM subscribers WHERE kind = 'webhook' AND deleted_at IS NOT NULL AND NOT ${due.sql} ORDER BY deleted_at DESC LIMIT 50`).bind(...due.binds).all<WebhookRow>(),
     db
       .prepare(
         `SELECT n.id, n.incident_id, n.event, n.created_at, n.fanned_out_at, n.recipients, i.title_en, i.title_ar, i.kind,
