@@ -22,6 +22,7 @@ import {
   refreshAccountInSession,
   refreshTokensOnce,
   requestTokenRefresh,
+  ROTATION_WAIT_MS,
   shouldRefresh,
 } from '../token-refresh';
 import type { SessionData, UserSession } from '../session-manager';
@@ -207,7 +208,7 @@ describe('talking to the issuer', () => {
       const options = { issuer: ISSUER, fetchImpl: stalledFetch as typeof fetch, now: () => NOW };
       void refreshTokensOnce('u1', 'r1', options);
       const concurrent = refreshTokensOnce('u1', 'r1', options);
-      await jest.advanceTimersByTimeAsync(1_000);
+      await jest.advanceTimersByTimeAsync(ROTATION_WAIT_MS);
       expect(await concurrent).toMatchObject({ ok: false, definitive: false, reason: 'refresh_in_progress' });
       expect(stalledFetch).toHaveBeenCalledTimes(1);
 
@@ -217,6 +218,45 @@ describe('talking to the issuer', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('a concurrent caller waits out a cold issuer (1.6 s) and gets the same rotation', async () => {
+    jest.useFakeTimers();
+    try {
+      const issuer = fakeIssuer({ r1: { access: jwt('u1', NOW, 15 * MINUTE), refresh: 'r2' } });
+      const slowFetch = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        await new Promise((resolve) => setTimeout(resolve, 1_600));
+        return issuer.fetchImpl(url, init);
+      });
+      const options = { issuer: ISSUER, fetchImpl: slowFetch as typeof fetch, now: () => NOW };
+      const owner = refreshTokensOnce('u1', 'r1', options);
+      const concurrent = refreshTokensOnce('u1', 'r1', options);
+      await jest.advanceTimersByTimeAsync(1_700);
+      expect(await owner).toMatchObject({ ok: true, tokens: { refreshToken: 'r2' } });
+      expect(await concurrent).toEqual(await owner);
+      expect(slowFetch).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reports why a refresh failed temporarily', async () => {
+    const issuer = fakeIssuer({ r1: { status: 503, error: 'temporarily_unavailable' } });
+    const data: SessionData = {
+      activeUserId: 'u1',
+      activeChannelId: null,
+      accounts: { u1: { userId: 'u1', accessToken: jwt('u1', NOW - 20 * MINUTE, 15 * MINUTE), refreshToken: 'r1' } as UserSession },
+    };
+    const reasons: string[] = [];
+    const result = await refreshAccountInSession(data, 'u1', {
+      issuer: ISSUER,
+      fetchImpl: issuer.fetchImpl,
+      now: () => NOW,
+      onTemporaryFailure: (reason) => reasons.push(reason),
+    });
+    expect(result).toBe('failed');
+    expect(reasons).toEqual(['temporarily_unavailable']);
+    expect(data.accounts.u1.refreshToken).toBe('r1');
   });
 
   it('lets a stale cookie pick up a rotation this isolate already made', async () => {

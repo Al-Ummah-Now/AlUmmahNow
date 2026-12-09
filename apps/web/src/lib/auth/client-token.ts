@@ -58,12 +58,39 @@ export async function fetchClientAuthToken(force = false): Promise<string | null
   return (await fetchClientAuthInfo(force)).accessToken;
 }
 
-/** Fetch a fresh single-use ticket for each socket authentication, including concurrent connections. */
+/**
+ * The realtime ticket could not be minted for now (Auth or the realtime server
+ * did not answer). Thrown, not returned as null, so the socket asks again
+ * later instead of staying signed out until it reconnects.
+ */
+export class RealtimeTicketUnavailableError extends Error {
+  constructor(readonly retryAfterMs: number | null) {
+    super('Realtime ticket unavailable for now');
+    this.name = 'RealtimeTicketUnavailableError';
+  }
+}
+
+function retryAfterMs(res: Response): number | null {
+  const seconds = Number(res.headers?.get?.('retry-after'));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null;
+}
+
+/**
+ * Fetch a fresh single-use ticket for each socket authentication, including
+ * concurrent connections. null: signed out (or refused); throws
+ * RealtimeTicketUnavailableError when it may work a little later.
+ */
 export async function fetchRealtimeToken(): Promise<string | null> {
   if (typeof window === 'undefined') return null;
+  let res: Response;
   try {
-    const res = await fetch('/api/realtime/token', { credentials: 'same-origin', cache: 'no-store' });
-    if (!res.ok) return null;
+    res = await fetch('/api/realtime/token', { credentials: 'same-origin', cache: 'no-store' });
+  } catch {
+    throw new RealtimeTicketUnavailableError(null);
+  }
+  if (res.status >= 500) throw new RealtimeTicketUnavailableError(retryAfterMs(res));
+  if (!res.ok) return null;
+  try {
     const { ticket } = (await res.json()) as { ticket?: unknown };
     return typeof ticket === 'string' && ticket.startsWith('wst_') ? ticket : null;
   } catch {

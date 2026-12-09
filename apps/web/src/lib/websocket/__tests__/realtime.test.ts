@@ -1,7 +1,7 @@
 import { logger } from '@/lib/logger-client';
 import { resolveNotificationText } from '../notification-text';
 import { EN_TRANSLATIONS, AR_TRANSLATIONS } from '@/lib/i18n/translations';
-import { WebSocketManager } from '../WebSocketManager';
+import { MAX_CREDENTIAL_RETRIES, WebSocketManager } from '../WebSocketManager';
 import type { NotificationEvent } from '@/interfaces/websocket';
 
 jest.mock('@/lib/logger-client', () => ({
@@ -399,6 +399,63 @@ describe('WebSocketManager subscriptions', () => {
       deliver(manager, { type: 'error', code: 'AUTH_REQUIRED' });
       await (manager as unknown as { authenticate(): Promise<void> }).authenticate();
       expect(sent).toEqual([{ type: 'authenticate', token: 'valid' }]);
+    });
+
+    it('asks again for a credential it could not get for now, then signs in quietly', async () => {
+      jest.clearAllMocks();
+      jest.useFakeTimers();
+      jest.spyOn(Math, 'random').mockReturnValue(0);
+      try {
+        const unavailable = Object.assign(new Error('Realtime ticket unavailable for now'), { retryAfterMs: 5000 });
+        const getAuthToken = jest.fn()
+          .mockRejectedValueOnce(unavailable)
+          .mockRejectedValueOnce(new Error('offline'))
+          .mockResolvedValueOnce('wst_ok');
+        const manager = new WebSocketManager({ url: 'wss://example/ws', reconnectInterval: 1000, maxReconnectAttempts: 1, heartbeatInterval: 30000, getAuthToken });
+        const sent = attachSocket(manager);
+        await (manager as unknown as { authenticate(): Promise<void> }).authenticate();
+        expect(getAuthToken).toHaveBeenCalledTimes(1);
+
+        // The server's Retry-After first, then the doubling backoff (2 s base, second try 4 s)
+        await jest.advanceTimersByTimeAsync(4_999);
+        expect(getAuthToken).toHaveBeenCalledTimes(1);
+        await jest.advanceTimersByTimeAsync(1);
+        expect(getAuthToken).toHaveBeenCalledTimes(2);
+        await jest.advanceTimersByTimeAsync(4_000);
+        expect(getAuthToken).toHaveBeenCalledTimes(3);
+        expect(sent).toEqual([{ type: 'authenticate', token: 'wst_ok' }]);
+        expect(logger.warn).not.toHaveBeenCalled();
+        expect(logger.error).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+        jest.mocked(Math.random).mockRestore();
+      }
+    });
+
+    it('stops asking after a few tries with one warning, and never retries a socket that is gone', async () => {
+      jest.clearAllMocks();
+      jest.useFakeTimers();
+      try {
+        const getAuthToken = jest.fn().mockRejectedValue(new Error('offline'));
+        const manager = new WebSocketManager({ url: 'wss://example/ws', reconnectInterval: 1000, maxReconnectAttempts: 1, heartbeatInterval: 30000, getAuthToken });
+        attachSocket(manager);
+        await (manager as unknown as { authenticate(): Promise<void> }).authenticate();
+        await jest.advanceTimersByTimeAsync(60_000);
+        expect(getAuthToken).toHaveBeenCalledTimes(1 + MAX_CREDENTIAL_RETRIES);
+        expect(logger.warn).toHaveBeenCalledTimes(1);
+        expect(logger.error).not.toHaveBeenCalled();
+
+        const second = new WebSocketManager({ url: 'wss://example/ws', reconnectInterval: 1000, maxReconnectAttempts: 1, heartbeatInterval: 30000, getAuthToken });
+        attachSocket(second);
+        Object.assign((second as unknown as { ws: object }).ws, { close: jest.fn() });
+        getAuthToken.mockClear();
+        await (second as unknown as { authenticate(): Promise<void> }).authenticate();
+        second.disconnect();
+        await jest.advanceTimersByTimeAsync(60_000);
+        expect(getAuthToken).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it('re-authenticates with a fresh token on AUTH_EXPIRED and resubscribes', async () => {

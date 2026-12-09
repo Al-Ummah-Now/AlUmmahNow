@@ -9,6 +9,7 @@ import {
   getClientAuthHeaders,
   clearClientAuthToken,
   fetchRealtimeToken,
+  RealtimeTicketUnavailableError,
 } from '../client-token';
 
 const mockFetch = (status: number, body: unknown) =>
@@ -43,13 +44,27 @@ describe('client-token', () => {
     expect(f.mock.calls).toEqual(Array(2).fill(['/api/realtime/token', { credentials: 'same-origin', cache: 'no-store' }]));
   });
 
-  it('refuses a raw access token and returns null on network failure', async () => {
+  it('refuses a raw access token; null when signed out or refused', async () => {
     global.fetch = jest.fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ ticket: 'header.payload.signature' }) })
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ticket: 'header.payload.signature' }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ticket: null }) })
+      .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: 'forbidden' }) });
 
     expect(await fetchRealtimeToken()).toBeNull();
     expect(await fetchRealtimeToken()).toBeNull();
+    expect(await fetchRealtimeToken()).toBeNull();
+  });
+
+  it('says when a ticket may work a little later (network failure, 503 with Retry-After)', async () => {
+    const retryAfter = { get: (name: string) => (name === 'retry-after' ? '5' : null) };
+    global.fetch = jest.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ ok: false, status: 503, headers: retryAfter, json: async () => ({}) });
+
+    const offline = await fetchRealtimeToken().catch((error: unknown) => error);
+    expect(offline).toBeInstanceOf(RealtimeTicketUnavailableError);
+    expect(offline).toMatchObject({ retryAfterMs: null });
+    await expect(fetchRealtimeToken()).rejects.toMatchObject({ name: 'RealtimeTicketUnavailableError', retryAfterMs: 5000 });
   });
 
   it('does not reuse a cached token that is about to expire', async () => {

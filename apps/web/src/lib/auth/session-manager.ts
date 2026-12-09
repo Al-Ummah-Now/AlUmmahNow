@@ -1077,8 +1077,12 @@ export class SessionManager {
       return { result: 'read-only', account };
     }
 
+    let failureReason: string | undefined;
     const result = await refreshAccountInSession(sessionData, userId, {
       reread: () => this.readStoredSession(),
+      onTemporaryFailure: (reason) => {
+        failureReason = reason;
+      },
     });
 
     if (result === 'refreshed') {
@@ -1089,7 +1093,7 @@ export class SessionManager {
       await this.setSessionData(sessionData);
       logger.warn('[SessionManager.refreshAccount] Refresh token rejected; account needs to sign in again', { userId });
     } else if (result === 'failed') {
-      logger.warn('[SessionManager.refreshAccount] Token refresh failed temporarily; keeping current token', { userId });
+      logger.warn('[SessionManager.refreshAccount] Token refresh failed temporarily; keeping current token', { userId, reason: failureReason });
     }
 
     // A refresh or concurrent rotation can replace the token checked above, and

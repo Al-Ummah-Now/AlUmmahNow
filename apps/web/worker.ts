@@ -32,6 +32,17 @@ interface Handler {
 }
 
 /** Build assets, images and other files: no summary line. */
+/**
+ * Token calls the browser makes in the background (never on a page's render
+ * path). When the 15-minute access token has expired they include a refresh
+ * at Auth, about 1.2-1.6 s on a cold start, so the page-level 1.5 s budget
+ * flagged nearly every one. They warn only when slower than this.
+ */
+const BACKGROUND_SLOW_MS: Record<string, number> = {
+  '/api/realtime/token': 4000,
+  '/api/auth/token': 4000,
+};
+
 const STATIC_PATH = /^\/(_next\/(static|image)|favicon|robots\.txt|sitemap|manifest|sw\.js|icons?\/|images?\/|fonts?\/)|\.(js|css|map|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|txt|xml|json)$/;
 
 const worker: Handler = {
@@ -53,11 +64,12 @@ const worker: Handler = {
     const route = new URL(request.url).pathname;
     const summarise = !STATIC_PATH.test(route);
     const base = { method: request.method, route, ray: request.headers.get('cf-ray') || undefined };
+    const slowMs = BACKGROUND_SLOW_MS[route] ?? SLOW_MS;
     return runWithSteps(async () => {
       try {
         const response = await (openNext as Handler).fetch(markStaticFile(request), env, ctx);
         const durationMs = Date.now() - startedAt;
-        if (summarise) logger.request({ ...base, status: response.status, durationMs, ...(durationMs >= SLOW_MS ? stepSummary() : {}) });
+        if (summarise) logger.request({ ...base, status: response.status, durationMs, ...(durationMs >= SLOW_MS ? stepSummary() : {}) }, slowMs);
         // Share images with a Content-Length (lib/http/whole-body.ts)
         return withWholeBody(request, withOneRobotsMeta(await asGoneIfPurged(request, asServiceUnavailable(request, response), env)));
       } catch (error) {
