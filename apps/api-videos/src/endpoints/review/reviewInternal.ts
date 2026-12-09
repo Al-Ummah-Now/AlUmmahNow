@@ -19,6 +19,7 @@ import { RecordId } from '../../validation/identifiers';
 import { ObjectKey } from '../../validation/legacy-request';
 import { applyLiveReviewDecision, applyLiveReviewMedia, applyLiveReviewOutcome, liveReviewSubject, type LiveReviewEnv } from '../../lib/review/live';
 import { applyImageResult } from '../../lib/review/images';
+import { applyDesignImageResult } from '../../lib/channel-design/images';
 import { logger } from '../../lib/logger';
 import { applyReviewDecision, applyReviewOutcome, type ReviewApplyEnv } from '../../lib/review/apply';
 import { queueReviewScan } from '../../lib/review/scan';
@@ -57,7 +58,10 @@ export function createReviewInternalRouter() {
 				return c.json({ success: false, error: 'Invalid image review result' }, 400);
 			}
 			const body = parsed.data;
-			const result = await applyImageResult(c.env as never, body);
+			// A channel design image (lib/channel-design/images.ts): subjectId is the channel, the image is found by its review
+			const result = body.subject === 'channel_design'
+				? await applyDesignImageResult(c.env as never, body.subjectId, body.reviewId, body.result)
+				: await applyImageResult(c.env as never, body);
 			if ('why' in result) return c.json({ success: false, error: result.why }, result.status);
 			return c.json({ success: true, result: { applied: true } });
 		});

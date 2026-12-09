@@ -29,7 +29,6 @@ import R2Repository from '../r2Repo';
 import Queue from '../queue';
 import { logger } from '../logger';
 import { enqueueNotification, type NotificationsEnv } from '../notifications';
-import { applyDesignImageResult } from '../channel-design/images';
 
 export interface ImageReviewEnv extends NotificationsEnv {
 	global_settings?: unknown;
@@ -38,7 +37,6 @@ export interface ImageReviewEnv extends NotificationsEnv {
 	channels?: R2Bucket;
 	profiles?: R2Bucket;
 	community_posts?: R2Bucket;
-	channel_sections?: R2Bucket;
 }
 
 export interface ImageGate {
@@ -171,11 +169,9 @@ async function applyToPost(env: ImageReviewEnv, req: ImageReviewResultRequest): 
 }
 
 export async function applyImageResult(env: ImageReviewEnv, req: ImageReviewResultRequest): Promise<ImageApply> {
-	const res =
-		req.subject === 'post' ? await applyToPost(env, req)
-		// A channel design image (lib/channel-design/images.ts): subjectId is the channel, the image is found by its review
-		: req.subject === 'channel_design' ? await applyDesignImageResult(env as never, req.subjectId, req.reviewId, req.result)
-		: await applyToPendingImage(env, req);
+	// A channel design image is applied by lib/channel-design/images.ts (routed in endpoints/review/reviewInternal.ts)
+	if (req.subject === 'channel_design') return { applied: false, status: 400, why: 'channel design images are applied by the channel design library' };
+	const res = req.subject === 'post' ? await applyToPost(env, req) : await applyToPendingImage(env, req);
 	if (res.applied) logger.info('[Review] Image result applied', { subject: req.subject, subjectId: req.subjectId, result: req.result, by: req.reviewerId ? 'reviewer' : 'automated' });
 	return res;
 }

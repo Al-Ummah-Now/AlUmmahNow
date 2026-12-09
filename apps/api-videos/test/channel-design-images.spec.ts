@@ -16,6 +16,10 @@ import {
 } from '../src/endpoints/channel/channelDesign';
 import { contrastRatio } from '@al-ummah/theme-packages';
 import { applyImageResult } from '../src/lib/review/images';
+import { applyDesignImageResult, rejectDesignImageByPath } from '../src/lib/channel-design/images';
+import { createReviewInternalRouter } from '../src/endpoints/review/reviewInternal';
+import { runChannelDesignPublish, setChannelDesign } from '../src/lib/channel-design/service';
+import { hideNow } from '../src/lib/csam/contain';
 import { memberMayActAs } from '../src/lib/channelAccess';
 import { channelIdMiddleware } from '../src/middleware/auth';
 import { MemoryBucket, JobsQueue, buildApp, drainJobs } from './helpers';
@@ -189,25 +193,32 @@ describe('channel design images', () => {
 		await owner.request('/api/channels/ch1/design/publish', post({ etag, idempotencyKey: 'publish-pending-1' }), env);
 		await drainJobs(env as never);
 		let design = (env.channels.read('ch1') as { design: PublishedChannelDesign }).design;
-		assert.deepEqual(design.backdrop?.light, { imageId: image.id, fit: 'tile', opacity: 0.3 });
+		// Published as asked, at no more than the strength every text colour can read over
+		assert.deepEqual({ ...design.backdrop?.light, opacity: undefined }, { imageId: image.id, fit: 'tile', opacity: undefined });
+		assert.ok(design.backdrop!.light!.opacity > 0 && design.backdrop!.light!.opacity <= 0.3);
 		assert.deepEqual(design.media, {});
 
-		// Clean: shown, and added to the published design
-		assert.deepEqual(await applyImageResult(env as never, { subject: 'channel_design', subjectId: 'ch1', reviewId: scan.reviewId, result: 'approve' }), { applied: true });
+		// Clean (the processor's outcome, through the internal route): shown, and added to the published design
+		const internal = createReviewInternalRouter();
+		const outcome = await internal.request('/images/outcome', post({ subject: 'channel_design', subjectId: 'ch1', reviewId: scan.reviewId, result: 'approve' }), env as never);
+		assert.equal(outcome.status, 200, await outcome.clone().text());
+		// The generic image path doesn't apply design images (no import cycle; review/images.ts stays generic)
+		assert.equal((await applyImageResult(env as never, { subject: 'channel_design', subjectId: 'ch1', reviewId: scan.reviewId, result: 'approve' })).applied, false);
 		design = (env.channels.read('ch1') as { design: PublishedChannelDesign }).design;
 		assert.equal(design.media?.[image.id]?.url, image.url);
 		const listed = (await body(await owner.request('/api/channels/ch1/design/images', {}, env))).result.images;
 		assert.equal(listed[0].status, 'approved');
 
 		// A reviewer rejects it later: hidden everywhere, and a new draft can't name it
-		assert.deepEqual(await applyImageResult(env as never, { subject: 'channel_design', subjectId: 'ch1', reviewId: scan.reviewId, result: 'reject', reviewerId: 'rev-1' }), { applied: true });
+		const decision = await internal.request('/images/decision', post({ subject: 'channel_design', subjectId: 'ch1', reviewId: scan.reviewId, result: 'reject', reviewerId: 'rev-1' }), env as never);
+		assert.equal(decision.status, 200, await decision.clone().text());
 		design = (env.channels.read('ch1') as { design: PublishedChannelDesign }).design;
 		assert.equal(design.media?.[image.id], undefined);
 		const bad = await owner.request('/api/channels/ch1/design/draft', json({ draft, etag }), env);
 		assert.equal(bad.status, 400);
 		assert.equal((await body(bad)).field, 'backdrop');
-		// An unknown review is refused
-		assert.equal((await applyImageResult(env as never, { subject: 'channel_design', subjectId: 'ch1', reviewId: 'nope', result: 'approve' })).applied, false);
+		// A review whose image was deleted meanwhile is closed (applied), changing nothing
+		assert.deepEqual(await applyDesignImageResult(env as never, 'ch1', 'gone-review', 'approve'), { applied: true });
 	});
 
 	it('a draft may name only images of the channel\'s own library', async () => {
@@ -290,5 +301,68 @@ describe('publishing a v2 design', () => {
 		assert.equal(design.style, null);
 		assert.equal(Object.keys(design.vars.dark ?? {}).some((k) => k.startsWith('--aun-') || k.startsWith('--r-')), false);
 		assert.deepEqual(Object.keys(design.tokens), ['dark']);
+	});
+
+	it('S5: a replayed publish rebuilds media from the library, so a rejected image never comes back', async () => {
+		const { env } = await setup();
+		const owner = as('owner');
+		const image = (await body(await owner.request('/api/channels/ch1/design/images', upload(), env))).result.image;
+		const draft = { backdrop: { light: { imageId: image.id } } };
+		const etag = (await body(await owner.request('/api/channels/ch1/design/draft', json({ draft, etag: null }), env))).result.etag;
+		await owner.request('/api/channels/ch1/design/publish', post({ etag, idempotencyKey: 'publish-replay-1' }), env);
+		await drainJobs(env as never);
+		const published = (env.channels.read('ch1') as { design: PublishedChannelDesign }).design;
+		assert.ok(published.media?.[image.id]);
+
+		// Rejected after the publish; then the job (or a stale write) replays the old snapshot
+		await rejectDesignImageByPath(env as never, 'ch1', new URL(image.url).pathname);
+		assert.equal((env.channels.read('ch1') as { design: PublishedChannelDesign }).design.media?.[image.id], undefined);
+		await setChannelDesign(env as never, 'ch1', published);
+		assert.equal((env.channels.read('ch1') as { design: PublishedChannelDesign }).design.media?.[image.id], undefined, 'the stale snapshot is rebuilt');
+		const job = { id: 'job-replay', kind: 'channel.design-publish', targetKind: 'channel', targetId: 'ch1', actorId: 'owner', params: { input: draft }, result: { version: published.version }, createdAt: new Date().toISOString(), updatedAt: '', status: 'running', attempts: 2, lastError: null };
+		await runChannelDesignPublish(env as never, job as never);
+		assert.equal((env.channels.read('ch1') as { design: PublishedChannelDesign }).design.media?.[image.id], undefined, 'a replayed job neither');
+	});
+
+	it('N10: deleting a named image drops it from the live design at once', async () => {
+		const { env } = await setup();
+		const owner = as('owner');
+		const image = (await body(await owner.request('/api/channels/ch1/design/images', upload(), env))).result.image;
+		const etag = (await body(await owner.request('/api/channels/ch1/design/draft', json({ draft: { layout: [{ kind: 'block', block: { id: 'i', type: 'image', media_id: image.id } }] }, etag: null }), env))).result.etag;
+		await owner.request('/api/channels/ch1/design/publish', post({ etag, idempotencyKey: 'publish-delete-1' }), env);
+		await drainJobs(env as never);
+		assert.ok((env.channels.read('ch1') as { design: PublishedChannelDesign }).design.media?.[image.id]);
+		assert.equal((await owner.request(`/api/channels/ch1/design/images/${image.id}`, { method: 'DELETE' }, env)).status, 200);
+		assert.deepEqual((env.channels.read('ch1') as { design: PublishedChannelDesign }).design.media, {});
+	});
+
+	it('S4: CSAM containment of a design image rejects it and drops it from the live design', async () => {
+		const { env } = await setup();
+		const owner = as('owner');
+		const image = (await body(await owner.request('/api/channels/ch1/design/images', upload(), env))).result.image;
+		const etag = (await body(await owner.request('/api/channels/ch1/design/draft', json({ draft: { backdrop: { dark: { imageId: image.id } } }, etag: null }), env))).result.etag;
+		await owner.request('/api/channels/ch1/design/publish', post({ etag, idempotencyKey: 'publish-csam-1' }), env);
+		await drainJobs(env as never);
+		const path = new URL(image.url).pathname;
+		const result = await hideNow({ ...env, queue: { send: async () => undefined } } as never, 'case-1', image.url, { kind: 'channel_image', channelId: 'ch1', imagePath: path, imageField: 'coverUrl', uploaderId: 'owner' } as never);
+		assert.equal(result.hidden, true);
+		const listed = (await body(await owner.request('/api/channels/ch1/design/images', {}, env))).result.images;
+		assert.equal(listed[0].status, 'rejected');
+		assert.equal((env.channels.read('ch1') as { design: PublishedChannelDesign }).design.media?.[image.id], undefined);
+	});
+
+	it('S3: a background image is published only as strong as its text allows', async () => {
+		const { env } = await setup();
+		const owner = as('owner');
+		const image = (await body(await owner.request('/api/channels/ch1/design/images', upload(), env))).result.image;
+		const draft = { modes: 'light', palette: { light: { background: '#f4efe6', surface: '#ffffff', text: '#1d2a33' } }, backdrop: { light: { imageId: image.id, opacity: 0.6 } } };
+		const etag = (await body(await owner.request('/api/channels/ch1/design/draft', json({ draft, etag: null }), env))).result.etag;
+		await owner.request('/api/channels/ch1/design/publish', post({ etag, idempotencyKey: 'publish-opacity-1' }), env);
+		await drainJobs(env as never);
+		const design = (env.channels.read('ch1') as { design: PublishedChannelDesign }).design;
+		const o = design.backdrop?.light?.opacity ?? 0;
+		assert.ok(o < 0.6, `clamped: ${o}`);
+		assert.equal(design.vars.light?.['--aun-channel-backdrop-opacity'], String(o));
+		assert.ok(design.clamped.includes('light'));
 	});
 });

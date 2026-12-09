@@ -340,8 +340,9 @@ function slotOfPath(path: string): Slot | null {
  * Fixes every contrast issue the repainting introduced (one the theme itself doesn't have) by
  * clamping the repainted colour against its background. Returns false when issues remain.
  */
-function clampIssues(base: ThemePackage, pkg: ThemePackage, modes: Mode[]): boolean {
+function clampIssues(base: ThemePackage, pkg: ThemePackage, modes: Mode[], textFloor = 0): boolean {
   const known = new Set(contrastIssues(base, true).map(issueKey));
+  const surfaceNames = BASE.roles.filter((r) => r.role === 'surface').map((r) => r.name);
   for (let round = 0; round < 8; round++) {
     const fresh = contrastIssues(pkg, true).filter((i) => !known.has(issueKey(i)) && modes.some((m) => i.path.includes(`.${m}.`)));
     if (!fresh.length) return true;
@@ -354,6 +355,14 @@ function clampIssues(base: ThemePackage, pkg: ThemePackage, modes: Mode[]): bool
       const fg = slot.kind === 'role' ? colors[mode].roles[slot.name] : colors[mode].parts[p.color];
       const bg = colors[mode].roles[p.background] ?? colors[mode].parts[p.background];
       if (!fg || !bg) continue;
+      // A text role keeps the floor it was derived to (7:1 with high contrast) on every surface, not
+      // just the gate's 4.5:1 against the one background of this issue
+      if (textFloor && slot.kind === 'role' && roleKind[slot.name] === 'text') {
+        const against = [bg, ...surfaceNames.map((n) => colors[mode].roles[n])];
+        const floored = clampContrast(fg, against, Math.max(p.min, textFloor));
+        setSlot(pkg, slot, minRatio(floored, [bg]) >= p.min ? floored : clampContrast(fg, [bg], p.min));
+        continue;
+      }
       setSlot(pkg, slot, clampContrast(fg, [bg], p.min));
     }
   }
@@ -503,6 +512,8 @@ export interface ChannelDesignDeriveInput {
   accent: string | null;
   palette?: { light?: ChannelPalette | null; dark?: ChannelPalette | null } | null;
   style?: { corners?: ChannelCorners | null; surfaces?: ChannelSurfaces | null } | null;
+  /** The page background image's strength per mode (0–1): clamped so text stays readable over it */
+  backdrop?: { light?: { opacity: number } | null; dark?: { opacity: number } | null } | null;
 }
 
 export interface DesignTokens extends AccentTokens {
@@ -514,6 +525,12 @@ export interface DesignTokens extends AccentTokens {
 
 export interface ChannelDesignDerived extends Omit<ChannelAccent, 'tokens'> {
   tokens: Partial<ByMode<DesignTokens>>;
+  /**
+   * The background image's strength per mode with a backdrop, lowered where needed so every text
+   * colour stays 4.5:1 over the image's darkest and lightest areas; 0 = it can't be shown readably.
+   * Also in vars as --aun-channel-backdrop-opacity.
+   */
+  backdropOpacity: Partial<ByMode<number>>;
 }
 
 /**
@@ -650,7 +667,8 @@ function paintMode(pkg: ThemePackage, work: ThemePackage, mode: Mode, p: ReturnT
       for (const r of BASE.roles) {
         if ((TEXT_ROLES as readonly string[]).includes(r.name) || (ACCENT_ROLES as readonly string[]).includes(r.name)) continue;
         const current = resolveColor(work, mode, roles[r.name]);
-        if (r.role === 'text') roles[r.name] = clampContrast(current, on, 4.5);
+        // successText, errorText…: the same floor as body text (7:1 with high contrast)
+        if (r.role === 'text') roles[r.name] = clampContrast(current, on, textMin);
         else if (r.role === 'nontext') roles[r.name] = clampContrast(current, on, 3);
       }
     }
@@ -681,20 +699,88 @@ function paintMode(pkg: ThemePackage, work: ThemePackage, mode: Mode, p: ReturnT
   return surfacesChanged || !!p.text || !!primaryFrom || !!p.secondary;
 }
 
-/** Tinted surfaces: the cards with a hint of the primary colour, as strong as text allows. */
-function tintedVars(colors: { roles: Record<string, string> }, opts: AccentOptions): Record<string, string> {
-  const r = colors.roles;
-  const textMin = opts.highContrast ? 7 : 4.5;
-  const texts = [r.textPrimary, r.textSecondary, r.textMuted];
-  const tint = (base: string, max: number) => {
-    for (let pct = max; pct > 0; pct -= 2) {
-      const hex = mixHex(r.primary, base, pct / 100);
-      if (texts.every((t) => contrastRatio(t, hex) >= textMin)) return hex;
-    }
-    return base;
+/** Every text role (body, secondary, muted, link, accent, success, error): what must read on a card. */
+const ALL_TEXT_ROLES = BASE.roles.filter((r) => r.role === 'text').map((r) => r.name);
+const AA = 4.5;
+
+/** `top` at `alpha` over `under` (sRGB), as a browser composites a translucent colour. */
+const over = (top: string, under: string, alpha: number) => mixHex(top, under, alpha);
+
+/**
+ * The page under the cards: its background, and with a background image at `opacity` the image's
+ * worst cases (its darkest and lightest areas over the page colour).
+ */
+const pageUnder = (background: string, opacity: number) =>
+  opacity > 0 ? [background, over('#000000', background, opacity), over('#ffffff', background, opacity)] : [background];
+
+/** The strongest backdrop (≤ wanted, 2 decimals) that keeps every text colour 4.5:1 on the page; 0 when none does. */
+function readableOpacity(background: string, texts: readonly string[], wanted: number): number {
+  const ok = (o: number) => texts.every((t) => minRatio(t, pageUnder(background, o)) >= AA);
+  if (ok(wanted)) return Math.round(wanted * 100) / 100;
+  let lo = 0;
+  let hi = wanted;
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2;
+    if (ok(mid)) lo = mid;
+    else hi = mid;
+  }
+  const o = Math.floor(lo * 100) / 100;
+  return o >= 0.05 ? o : 0;
+}
+
+export interface CardColors {
+  /** The custom properties the apps' cards, chips and panels paint (aun-surfaces.css) */
+  vars: Record<string, string>;
+  /** Every colour a card or panel can really show (translucent ones over every page colour) */
+  shown: string[];
+}
+
+/**
+ * The cards (--aun-glass-surface, -lite, -panel, which web cards paint: system.css --m-card) for one
+ * mode, from the page's own surfaces so they are the colours text was checked against:
+ * - solid: the surface and raised colours, opaque;
+ * - tinted: those with a hint of the primary colour, as much as every text colour allows;
+ * - glass: translucent over the page (and its background image), as clear as every text colour allows.
+ */
+export function cardColors(roles: Record<string, string>, kind: ChannelSurfaces, under: readonly string[], opts: AccentOptions = {}): CardColors {
+  const textMin = opts.highContrast ? 7 : AA;
+  const texts = ALL_TEXT_ROLES.map((n) => roles[n]).filter(Boolean);
+  // What a text colour must reach on a card: the floor, or what it already has on the opaque surface
+  const need = (base: string) => texts.map((t) => Math.min(textMin, contrastRatio(t, base)));
+  const reads = (base: string, colours: readonly string[]) => {
+    const n = need(base);
+    return texts.every((t, i) => colours.every((c) => contrastRatio(t, c) >= n[i] - 1e-9));
   };
-  const card = tint(r.surface, 10);
-  return { '--aun-glass-surface': card, '--aun-glass-lite-surface': card, '--aun-glass-panel-surface': tint(r.surfaceRaised, 6) };
+  if (kind === 'tinted') {
+    const tint = (base: string, max: number) => {
+      for (let pct = max; pct > 0; pct -= 2) {
+        const hex = mixHex(roles.primary, base, pct / 100);
+        if (reads(base, [hex])) return hex;
+      }
+      return base;
+    };
+    const card = tint(roles.surface, 10);
+    const panel = tint(roles.surfaceRaised, 6);
+    return { vars: { '--aun-glass-surface': card, '--aun-glass-lite-surface': card, '--aun-glass-panel-surface': panel }, shown: [card, panel] };
+  }
+  if (kind === 'glass') {
+    const clear = (base: string, start: number) => {
+      for (let a = start; a < 1; a += 0.04) {
+        const alpha = Math.round(a * 100) / 100;
+        const shown = under.map((u) => over(base, u, alpha));
+        if (reads(base, shown)) return { value: `color-mix(in srgb, ${base} ${Math.round(alpha * 100)}%, transparent)`, shown };
+      }
+      return { value: base, shown: [base] };
+    };
+    const card = clear(roles.surface, 0.72);
+    const lite = clear(roles.surface, 0.85);
+    const panel = clear(roles.surfaceRaised, 0.92);
+    return {
+      vars: { '--aun-glass-surface': card.value, '--aun-glass-lite-surface': lite.value, '--aun-glass-panel-surface': panel.value },
+      shown: [...card.shown, ...lite.shown, ...panel.shown],
+    };
+  }
+  return { vars: { '--aun-glass-surface': roles.surface, '--aun-glass-lite-surface': roles.surface, '--aun-glass-panel-surface': roles.surfaceRaised }, shown: [roles.surface, roles.surfaceRaised] };
 }
 
 /**
@@ -720,7 +806,7 @@ export function deriveChannelDesign(pkg: ThemePackage, input: ChannelDesignDeriv
     for (const mode of enabled) {
       const snapshot = { color: structuredClone(work.tokens.color[mode]), parts: Object.fromEntries(Object.entries(work.components).map(([k, v]) => [k, structuredClone(v.colors?.[mode])])) };
       const changed = paintMode(pkg, work, mode, palettes[mode], accentHex, opts);
-      if (changed && !clampIssues(pkg, work, [mode])) {
+      if (changed && !clampIssues(pkg, work, [mode], opts.highContrast ? 7 : 4.5)) {
         // This mode can't be made readable: the theme's own colours
         work.tokens.color[mode] = snapshot.color;
         for (const [k, v] of Object.entries(snapshot.parts)) if (v && work.components[k]?.colors) work.components[k].colors![mode] = v;
@@ -757,16 +843,58 @@ export function deriveChannelDesign(pkg: ThemePackage, input: ChannelDesignDeriv
     tokens[mode] = { ...(result.tokens[mode] ?? baseTokens(colors[mode])), background: r.background, surface: r.surface, textPrimary: r.textPrimary, secondary: r.secondary };
   }
 
-  // Page look: the same in both modes; tinted surfaces are checked per mode
+  // Page look and cards. Web cards paint the shared glass (--aun-glass-surface…), not the theme's
+  // surface role: once the page has colours, a look or an image of its own, the cards are given
+  // colours from the page's surfaces, checked with every text colour over everything under them
   const corners = input.style?.corners && CORNER_VARS[input.style.corners] ? input.style.corners : null;
   const surfaceStyle = input.style?.surfaces && SURFACE_VARS[input.style.surfaces] ? input.style.surfaces : null;
+  const backdropOpacity: ChannelDesignDerived['backdropOpacity'] = {};
   for (const mode of enabled) {
     const vars = { ...(result.vars[mode] ?? {}) };
     if (corners) Object.assign(vars, CORNER_VARS[corners]);
-    if (surfaceStyle) Object.assign(vars, SURFACE_VARS[surfaceStyle], surfaceStyle === 'tinted' ? tintedVars(colors[mode], opts) : {});
+    // The colours the page really shows in this mode (the theme colour moves link, accent and primary)
+    const t = tokens[mode]!;
+    const roles: Record<string, string> = { ...colors[mode].roles, primary: t.primary, link: t.link, accent: t.accent };
+    const texts = ALL_TEXT_ROLES.map((n) => roles[n]);
+    const wanted = input.backdrop?.[mode]?.opacity;
+    let opacity = 0;
+    if (typeof wanted === 'number' && wanted > 0) {
+      opacity = readableOpacity(roles.background, texts, Math.min(1, wanted));
+      backdropOpacity[mode] = opacity;
+      vars['--aun-channel-backdrop-opacity'] = String(opacity);
+      if (Math.abs(opacity - wanted) > 0.005 && !result.clamped.includes(mode)) result.clamped.push(mode);
+    }
+    const p = palettes[mode];
+    // Any page colour of its own (text and link colours are checked against these cards too), an image
+    // or a look: a theme colour alone (v1) keeps the theme's cards
+    const ownCards = Object.values(p).some(Boolean) || typeof wanted === 'number' || !!surfaceStyle;
+    if (ownCards) {
+      const kind = surfaceStyle ?? 'solid';
+      const cards = cardColors(roles, kind, pageUnder(roles.background, opacity), opts);
+      Object.assign(vars, SURFACE_VARS[kind], cards.vars);
+      const textMin = opts.highContrast ? 7 : AA;
+      const worst = (fg: string): ContrastCheck => {
+        // The floor, or what the text already has on the opaque surfaces the cards are made from
+        const floor = Math.min(textMin, contrastRatio(roles[fg], roles.surface), contrastRatio(roles[fg], roles.surfaceRaised));
+        let pick: ContrastCheck = { fg, bg: 'card', ratio: Infinity, min: floor };
+        for (const c of cards.shown) {
+          const ratio = contrastRatio(roles[fg], c);
+          if (ratio < pick.ratio) pick = { ...pick, ratio };
+        }
+        return pick;
+      };
+      result.checks[mode] = [...(result.checks[mode] ?? []), ...ALL_TEXT_ROLES.map(worst)];
+    }
+    if (opacity > 0) {
+      const page = pageUnder(roles.background, opacity);
+      result.checks[mode] = [
+        ...(result.checks[mode] ?? []),
+        ...ALL_TEXT_ROLES.map((fg): ContrastCheck => ({ fg, bg: 'backdrop', ratio: minRatio(roles[fg], page), min: AA })),
+      ];
+    }
     result.vars[mode] = vars;
   }
-  return { ...result, tokens };
+  return { ...result, tokens, backdropOpacity };
 }
 
 function baseTokens(c: { roles: Record<string, string>; parts: Record<string, string> }): AccentTokens {

@@ -8,7 +8,8 @@
  *   exactly like a channel banner (channelCoverUpdate.ts);
  * - moderation (VR16): the same image check as a banner (imageGate, queueImageScan, subject
  *   'channel_design'). While the check holds, an image is 'pending' and only the channel's designers
- *   see it; a published design shows it once it is approved (applyDesignImageResult).
+ *   see it; a published design shows it once it is approved (applyDesignImageResult, called by
+ *   endpoints/review/reviewInternal.ts). A CSAM match takes it down at once (rejectDesignImageByPath).
  */
 import {
 	CHANNEL_DESIGN_IMAGE_ALT_MAX, CHANNEL_DESIGN_IMAGE_MAX_BYTES, CHANNEL_DESIGN_IMAGE_TYPES, CHANNEL_DESIGN_MAX_IMAGES, channelDesignKeys, channelDesignMediaEntry,
@@ -17,10 +18,15 @@ import {
 import BunnyStorageClient from '../bunny/storage';
 import { recordImageOwner } from '../csam/imageOwners';
 import { requireEnvVar, requireSecret } from '../env-helpers';
-import { imageGate, queueImageScan, type ImageApply, type ImageGate, type ImageReviewEnv } from '../review/images';
+import { imageGate, queueImageScan, type ImageGate, type ImageReviewEnv } from '../review/images';
 import { logger } from '../logger';
 
 export const DESIGN_IMAGE_HOST = 'https://images.alummahnow.net';
+/** The image CDN path prefix of design images (what a CSAM match resolves to). */
+export const DESIGN_IMAGE_PATH_PREFIX = '/channel-design/';
+
+/** The result of applying a check's result (same shape as review/images.ts ImageApply). */
+export type DesignImageApply = { applied: true } | { applied: false; status: 400 | 404 | 409; why: string };
 
 export interface DesignImagesEnv extends ImageReviewEnv {
 	channel_sections: R2Bucket;
@@ -173,7 +179,10 @@ export async function uploadDesignImage(
 	return image;
 }
 
-/** Removes an image from the library (404 when it isn't there) and, best effort, its file. */
+/**
+ * Removes an image from the library (404 when it isn't there), drops it from the live design's media
+ * at once, and, best effort, deletes its file.
+ */
 export async function deleteDesignImage(env: DesignImagesEnv, channelId: string, imageId: string, opts: { storage?: DesignImageStorage } = {}): Promise<ChannelDesignImage> {
 	let removed: ChannelDesignImage | null = null;
 	await updateImages(env, channelId, (images) => {
@@ -182,6 +191,7 @@ export async function deleteDesignImage(env: DesignImagesEnv, channelId: string,
 	});
 	if (!removed) throw new DesignImageError(404, 'channel_design_image_not_found');
 	const image = removed as ChannelDesignImage;
+	await syncPublishedMedia(env, channelId, { ...image, status: 'rejected' });
 	try {
 		const storage = opts.storage ?? (await bunnyStorage(env));
 		await storage.remove(new URL(image.url).pathname);
@@ -196,7 +206,7 @@ export async function deleteDesignImage(env: DesignImagesEnv, channelId: string,
  * (and adds it to the published design if that names it), hold keeps it pending, reject hides it
  * everywhere (and removes it from the published design).
  */
-export async function applyDesignImageResult(env: DesignImagesEnv, channelId: string, reviewId: string, result: 'approve' | 'hold' | 'reject'): Promise<ImageApply> {
+export async function applyDesignImageResult(env: DesignImagesEnv, channelId: string, reviewId: string, result: 'approve' | 'hold' | 'reject'): Promise<DesignImageApply> {
 	if (!env.channel_sections) return { applied: false, status: 404, why: 'store not bound' };
 	let found: ChannelDesignImage | null = null;
 	const status: ChannelDesignImage['status'] | null = result === 'approve' ? 'approved' : result === 'reject' ? 'rejected' : null;
@@ -208,12 +218,41 @@ export async function applyDesignImageResult(env: DesignImagesEnv, channelId: st
 		image.status = status;
 		return images;
 	});
-	if (!found) return { applied: false, status: 409, why: 'not the current review' };
+	// The image was deleted meanwhile: nothing left to show or hide, so the review can be closed
+	if (!found) {
+		logger.info('[ChannelDesign] Check result for an image no longer in the library', { channelId, reviewId, result });
+		return { applied: true };
+	}
 	if (status) await syncPublishedMedia(env, channelId, found);
 	return { applied: true };
 }
 
-/** Keeps the published design's media snapshot in step with an image's check. */
+/**
+ * CSAM containment (lib/csam/contain.ts): the design image at `path` is marked rejected at once and
+ * dropped from the live design. Returns whether a library image matched.
+ */
+export async function rejectDesignImageByPath(env: DesignImagesEnv, channelId: string, path: string): Promise<boolean> {
+	let found: ChannelDesignImage | null = null;
+	await updateImages(env, channelId, (images) => {
+		const image = images.find((i) => {
+			try {
+				return new URL(i.url).pathname === path;
+			} catch {
+				return false;
+			}
+		});
+		if (!image) return null;
+		found = { ...image, status: 'rejected' };
+		if (image.status === 'rejected') return null;
+		image.status = 'rejected';
+		return images;
+	});
+	if (!found) return false;
+	await syncPublishedMedia(env, channelId, found);
+	return true;
+}
+
+/** Keeps the published design's media snapshot in step with an image's check (or its deletion). */
 async function syncPublishedMedia(env: DesignImagesEnv, channelId: string, image: ChannelDesignImage): Promise<void> {
 	if (!env.channels) return;
 	for (let attempt = 1; attempt <= 5; attempt++) {

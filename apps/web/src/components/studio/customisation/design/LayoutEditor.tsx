@@ -369,7 +369,13 @@ function BlockFields({ block, onUpdate, text }: { block: PageBlock; onUpdate: (b
           <Text label={text.fieldEyebrow} value={b.eyebrow} onChange={(v) => set(b, { eyebrow: v }, 'eyebrow')} maxLength={80} />
           <Text label={text.fieldTitle} value={b.title} onChange={(v) => set(b, { title: v }, 'title')} maxLength={300} testId="design-field-title" />
           <Text label={text.fieldSubtitle} value={b.subtitle} onChange={(v) => set(b, { subtitle: v }, 'subtitle')} multiline maxLength={600} />
-          <Choice label={text.fieldBackground} value={b.background === 'plain' ? 'plain' : 'gradient'} options={[{ value: 'gradient', label: text.fieldBackgroundGradient }, { value: 'plain', label: text.fieldBackgroundPlain }]} onChange={(v) => set(b, { background: v })} />
+          <Choice
+            label={text.fieldBackground}
+            value={b.background}
+            // An image hero (set through the API or the coming image picker) is named as one, never as a gradient
+            options={[{ value: 'gradient', label: text.fieldBackgroundGradient }, { value: 'plain', label: text.fieldBackgroundPlain }, ...(b.background === 'image' ? [{ value: 'image' as const, label: text.fieldBackgroundImage }] : [])]}
+            onChange={(v) => set(b, { background: v })}
+          />
           <Items label={text.fieldButtons} items={b.buttons} max={MAX_HERO_BUTTONS} text={text} empty={(): HeroButton => ({ label: '', url: '', variant: b.buttons.length ? 'secondary' : 'primary' })} onChange={(items, f) => set(b, { buttons: items }, f && `buttons:${f}`)}
             render={(item, setItem) => (
               <>

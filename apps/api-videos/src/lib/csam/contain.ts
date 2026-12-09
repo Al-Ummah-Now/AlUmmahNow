@@ -55,6 +55,7 @@ import { moderateLive } from '../admin/liveModeration';
 import { streamKey } from '../live/streams';
 import { coveredBy, deleteBunny, deleteSessionMedia, forgetRemovedRecordings, lateRendition, recordingFiles, recordingInstruction, storedRecordings, type CopiedList, type RecordingEnv, type StoredRecording } from './recordings';
 import { appendDownloadRevocation } from '../downloads/revocations';
+import { DESIGN_IMAGE_PATH_PREFIX, rejectDesignImageByPath } from '../channel-design/images';
 
 export type ContainEnv = AdminServiceEnv & EvidenceEnv & Partial<MediaEnv> & ErrorReporterEnv & Record<string, unknown>;
 
@@ -164,6 +165,11 @@ export async function hideNow(env: ContainEnv, caseId: string, matchedUrl: strin
 		hidden = !!saved || hidden;
 		await removeFromPostIndex(env, r.channelId, r.postId);
 		if (saved) await queue.send(MessageType.CommunityPostDeleted, { postId: r.postId, channelId: r.channelId, actor: { userId: CSAM_ACTOR }, reason: 'admin' }).catch(() => undefined);
+	}
+	// A channel design image (lib/channel-design/images.ts): its owner row says channel_cover, but no channel
+	// field shows it; the library marks it rejected and the live design drops it
+	if (r.kind === 'channel_image' && r.channelId && r.imagePath?.startsWith(DESIGN_IMAGE_PATH_PREFIX) && env.channel_sections) {
+		hidden = (await rejectDesignImageByPath(env as never, r.channelId, r.imagePath)) || hidden;
 	}
 	if ((r.kind === 'channel_image' || r.kind === 'profile_image') && r.imageField) {
 		const bucket = r.kind === 'channel_image' ? env.channels : env.profiles;

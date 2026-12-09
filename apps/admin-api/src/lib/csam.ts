@@ -464,7 +464,7 @@ export const noCaseAboutSignalSql = (a: string): string =>
  */
 export const noCaseAboutReviewSql = (a: string): string =>
   `NOT EXISTS (SELECT 1 FROM csam_cases tc INDEXED BY idx_csam_cases_item WHERE tc.item_id IS NOT NULL
-     AND tc.item_type = CASE ${a}.subject_type WHEN 'audio_track' THEN 'video' WHEN 'avatar' THEN 'channel' WHEN 'banner' THEN 'channel' ELSE ${a}.subject_type END
+     AND tc.item_type = CASE ${a}.subject_type WHEN 'audio_track' THEN 'video' WHEN 'avatar' THEN 'channel' WHEN 'banner' THEN 'channel' WHEN 'channel_design' THEN 'channel' ELSE ${a}.subject_type END
      AND tc.item_id = CASE ${a}.subject_type WHEN 'audio_track' THEN substr(${a}.subject_id, 1, instr(${a}.subject_id, ':') - 1) WHEN 'post' THEN substr(${a}.subject_id, instr(${a}.subject_id, '/') + 1) ELSE ${a}.subject_id END
      AND ${hides('tc')})
    AND NOT (${a}.subject_type IN ('profile_picture', 'profile_banner') AND EXISTS (SELECT 1 FROM csam_cases tc INDEXED BY idx_csam_cases_profile_image
