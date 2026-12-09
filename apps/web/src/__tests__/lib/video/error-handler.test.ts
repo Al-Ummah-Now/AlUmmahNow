@@ -152,8 +152,7 @@ describe('VideoErrorHandler', () => {
       expect(retryCallback).not.toHaveBeenCalled();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should respect max retry limit', async () => {
+    it('should respect max retry limit', async () => {
       jest.useFakeTimers();
       const networkError = new Error('Network request failed');
       networkError.name = 'NetworkError';
@@ -168,12 +167,13 @@ describe('VideoErrorHandler', () => {
       };
 
       const retryPromise = errorHandler.handleWithRetry(error, retryCallback);
+      const rejection = expect(retryPromise).rejects.toBeDefined();
 
       // Run all timers to completion
       await jest.runAllTimersAsync();
 
       jest.useRealTimers();
-      await expect(retryPromise).rejects.toBeDefined();
+      await rejection;
       expect(retryCallback).toHaveBeenCalledTimes(3);
     });
 

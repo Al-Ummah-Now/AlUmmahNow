@@ -39,12 +39,13 @@ export function createMockLiveStream(
     ...overrides,
   };
 
-  // Add status-specific fields
+  // Add status-specific defaults, allowing caller overrides to take precedence
   if (status === 'live') {
     return {
       ...baseStream,
       viewerCount: 1234,
       startedAt: new Date(now.getTime() - 1800000), // 30 min ago
+      ...overrides,
     };
   }
 
@@ -52,6 +53,7 @@ export function createMockLiveStream(
     return {
       ...baseStream,
       scheduledStartTime: new Date(now.getTime() + 3600000), // 1 hour from now
+      ...overrides,
     };
   }
 
@@ -62,6 +64,7 @@ export function createMockLiveStream(
       startedAt: new Date(now.getTime() - 7200000), // 2 hours ago
       endedAt: new Date(now.getTime() - 3600000), // 1 hour ago
       duration: 3600, // 1 hour
+      ...overrides,
     };
   }
 

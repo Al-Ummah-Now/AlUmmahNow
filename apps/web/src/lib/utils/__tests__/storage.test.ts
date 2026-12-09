@@ -61,19 +61,19 @@ const localStorageMock = (() => {
   return mock;
 })();
 
-// Replace global localStorage with mock
+// Replace localStorage with mock on global and window (jsdom window is non-configurable)
 if (typeof global !== 'undefined') {
   Object.defineProperty(global, 'localStorage', {
     value: localStorageMock,
     writable: true,
+    configurable: true,
   });
-  
-  // Also add window object for browser environment simulation
-  Object.defineProperty(global, 'window', {
-    value: {
-      localStorage: localStorageMock,
-    },
+}
+if (typeof window !== 'undefined') {
+  Object.defineProperty(window, 'localStorage', {
+    value: localStorageMock,
     writable: true,
+    configurable: true,
   });
 }
 
@@ -387,10 +387,7 @@ describe('Storage Monitoring', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Test requires modifying process.env
     (process.env as any).NODE_ENV = 'development';
 
-    // Mock console.group methods
-    const consoleGroupSpy = jest.spyOn(console, 'group').mockImplementation();
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation();
-    const consoleGroupEndSpy = jest.spyOn(console, 'groupEnd').mockImplementation();
+    const consoleDebugSpy = jest.spyOn(console, 'debug').mockImplementation();
 
     // Add some test data
     localStorage.setItem('test1', 'x'.repeat(100));
@@ -399,15 +396,11 @@ describe('Storage Monitoring', () => {
     // Call monitorStorage (already imported at top)
     monitorStorage();
 
-    // Should have called console methods
-    expect(consoleGroupSpy).toHaveBeenCalled();
-    expect(consoleLogSpy).toHaveBeenCalled();
-    expect(consoleGroupEndSpy).toHaveBeenCalled();
+    // Should have logged storage stats via logger.debug
+    expect(consoleDebugSpy).toHaveBeenCalled();
 
     // Restore
-    consoleGroupSpy.mockRestore();
-    consoleLogSpy.mockRestore();
-    consoleGroupEndSpy.mockRestore();
+    consoleDebugSpy.mockRestore();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Test requires modifying process.env
     (process.env as any).NODE_ENV = originalEnv;
   });

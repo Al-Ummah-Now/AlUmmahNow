@@ -12,7 +12,7 @@
  */
 
 import React from 'react';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { renderWithProviders } from '@/__tests__/utils/test-utils';
 import {
   createMockLiveStream,
@@ -87,15 +87,12 @@ describe('LiveStreamCard Component', () => {
       expect(screen.getByText(/Starts in/)).toBeInTheDocument();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('does not show viewer count for scheduled streams', () => {
-      const stream = createMockLiveStream({ status: 'scheduled' });
-      const { container } = renderWithProviders(
-        <LiveStreamCard stream={stream} />
-      );
+    it('does not show viewer count for scheduled streams', () => {
+      const stream = createMockLiveStream({ status: 'scheduled', viewerCount: 500 });
+      renderWithProviders(<LiveStreamCard stream={stream} />);
 
-      // Viewer count should not be present
-      expect(container.querySelector('[role="status"]')).not.toBeInTheDocument();
+      // Viewer count should not be present (StreamStatusBadge still has role="status")
+      expect(screen.queryByLabelText(/viewers? watching now/i)).not.toBeInTheDocument();
     });
   });
 
@@ -114,8 +111,7 @@ describe('LiveStreamCard Component', () => {
       expect(screen.getByText('ENDED')).toBeInTheDocument();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('shows relative time for ended streams', () => {
+    it('shows relative time for ended streams', () => {
       const endedAt = new Date(Date.now() - 60 * 60 * 1000); // 1 hour ago
       const stream = createMockLiveStream({
         status: 'ended',
@@ -123,7 +119,7 @@ describe('LiveStreamCard Component', () => {
       });
       renderWithProviders(<LiveStreamCard stream={stream} />);
 
-      expect(screen.getByText(/Ended/)).toBeInTheDocument();
+      expect(screen.getByText(/Ended 1h ago/)).toBeInTheDocument();
     });
   });
 
@@ -138,32 +134,17 @@ describe('LiveStreamCard Component', () => {
       expect(placeholder).toBeInTheDocument();
     });
 
-    // Quarantined: fails on main, tracked in #206. Its assertion runs in a
-    // setTimeout after the test ends and fails whichever test is running then.
-    it.skip('handles image load error gracefully', () => {
+    it('handles image load error gracefully', async () => {
       const stream = createMockLiveStream({
         thumbnailUrl: 'https://invalid-image-url.com/image.jpg',
       });
 
       renderWithProviders(<LiveStreamCard stream={stream} />);
 
-      // Simulate image error by finding and triggering onError
-      const images = document.querySelectorAll('img');
-      const thumbnailImage = Array.from(images).find(
-        (img) => img.alt === stream.title
-      );
+      const thumbnailImage = screen.getByAltText(stream.title);
+      fireEvent.error(thumbnailImage);
 
-      if (thumbnailImage) {
-        const errorEvent = new Event('error');
-        thumbnailImage.dispatchEvent(errorEvent);
-      }
-
-      // After error, should show error message
-      setTimeout(() => {
-        expect(
-          screen.queryByText('Failed to load thumbnail')
-        ).toBeInTheDocument();
-      }, 100);
+      expect(await screen.findByText('Failed to load thumbnail')).toBeInTheDocument();
     });
 
     it('sets priority loading for first few cards', () => {
@@ -314,8 +295,7 @@ describe('LiveStreamCard Component', () => {
       expect(card).toHaveAttribute('tabindex', '0');
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('has descriptive aria-label', () => {
+    it('has descriptive aria-label', () => {
       const stream = createMockLiveStream({
         title: 'Test Stream',
         channel: createMockChannel({ name: 'Test Channel' }),
@@ -408,22 +388,20 @@ describe('LiveStreamCard Component', () => {
   });
 
   describe('Viewer Count Display', () => {
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('hides viewer count when showViewers is false', () => {
+    it('hides viewer count when showViewers is false', () => {
       const stream = createMockLiveStream({
         status: 'live',
         viewerCount: 1000,
       });
 
-      const { container } = renderWithProviders(
+      renderWithProviders(
         <LiveStreamCard stream={stream} showViewers={false} />
       );
 
-      expect(container.querySelector('[role="status"]')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/viewers? watching now/i)).not.toBeInTheDocument();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('shows viewer count by default for live streams', () => {
+    it('shows viewer count by default for live streams', () => {
       const stream = createMockLiveStream({
         status: 'live',
         viewerCount: 1000,
@@ -431,7 +409,7 @@ describe('LiveStreamCard Component', () => {
 
       renderWithProviders(<LiveStreamCard stream={stream} />);
 
-      expect(screen.getByText('1K')).toBeInTheDocument();
+      expect(screen.getByLabelText(/1,000 viewers watching now/i)).toBeInTheDocument();
     });
   });
 
@@ -464,8 +442,7 @@ describe('LiveStreamCard Component', () => {
   });
 
   describe('Component Memoization', () => {
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('does not re-render with same props', () => {
+    it('does not re-render with same props', () => {
       const stream = createMockLiveStream();
       const { rerender } = renderWithProviders(
         <LiveStreamCard stream={stream} />

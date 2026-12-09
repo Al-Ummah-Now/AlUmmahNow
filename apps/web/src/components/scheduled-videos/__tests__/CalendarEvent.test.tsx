@@ -38,32 +38,29 @@ describe('CalendarEvent', () => {
       expect(screen.getByText('Test Video Title')).toBeInTheDocument();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should display video thumbnail', () => {
+    it('should display video thumbnail on hover', () => {
       render(<CalendarEvent {...defaultProps} />);
 
+      fireEvent.mouseEnter(screen.getByRole('button'));
       const img = screen.getByAltText('Test Video Title');
       expect(img).toBeInTheDocument();
       expect(img).toHaveAttribute('src', 'https://example.com/thumb.jpg');
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should display scheduled time', () => {
+    it('should display scheduled countdown', () => {
       render(<CalendarEvent {...defaultProps} />);
 
-      // Should contain "in" and "hour" for future date
-      const scheduledTime = screen.getByText(/in.*hour/i);
-      expect(scheduledTime).toBeInTheDocument();
+      // Bar shows compact countdown (e.g. "1h 59m" or "2h")
+      expect(screen.getByText(/\d+h/)).toBeInTheDocument();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should truncate long titles', () => {
+    it('should truncate long titles with CSS truncate', () => {
       const longTitle = 'A'.repeat(100);
       render(<CalendarEvent {...defaultProps} title={longTitle} />);
 
-      const titleElement = screen.getByText(/A+\.\.\./);
+      const titleElement = screen.getByText(longTitle);
       expect(titleElement).toBeInTheDocument();
-      expect(titleElement.textContent).toHaveLength(50); // 47 chars + "..."
+      expect(titleElement).toHaveClass('truncate');
     });
 
     it('should not truncate short titles', () => {
@@ -163,34 +160,33 @@ describe('CalendarEvent', () => {
   });
 
   describe('Image Error Handling', () => {
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should show placeholder when image fails to load', () => {
+    it('should show placeholder when image fails to load', () => {
       render(<CalendarEvent {...defaultProps} />);
 
+      fireEvent.mouseEnter(screen.getByRole('button'));
       const img = screen.getByAltText('Test Video Title');
       fireEvent.error(img);
 
-      // Should show placeholder icon after error
+      // Should remove the failed image and show placeholder icon
+      expect(screen.queryByAltText('Test Video Title')).not.toBeInTheDocument();
       const placeholder = screen.getByRole('button').querySelector('svg');
       expect(placeholder).toBeInTheDocument();
     });
   });
 
   describe('Localization', () => {
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should format scheduled time in English', () => {
+    it('should format scheduled countdown in English', () => {
       render(<CalendarEvent {...defaultProps} locale="en" />);
 
-      const scheduledTime = screen.getByText(/in.*hour/i);
-      expect(scheduledTime).toBeInTheDocument();
+      fireEvent.mouseEnter(screen.getByRole('button'));
+      expect(screen.getByText(/Publishes in/)).toBeInTheDocument();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should format scheduled time in Arabic', () => {
+    it('should format scheduled countdown in Arabic', () => {
       render(<CalendarEvent {...defaultProps} locale="ar" />);
 
-      const scheduledTime = screen.getByText(/خلال/);
-      expect(scheduledTime).toBeInTheDocument();
+      fireEvent.mouseEnter(screen.getByRole('button'));
+      expect(screen.getByText(/ينشر خلال/)).toBeInTheDocument();
     });
   });
 
@@ -223,13 +219,13 @@ describe('CalendarEvent', () => {
       expect(event).toHaveAttribute('tabIndex', '0');
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should show full title in title attribute', () => {
+    it('should show full title in hover tooltip', () => {
       const longTitle = 'A'.repeat(100);
       render(<CalendarEvent {...defaultProps} title={longTitle} />);
 
-      const titleElement = screen.getByTitle(longTitle);
-      expect(titleElement).toBeInTheDocument();
+      fireEvent.mouseEnter(screen.getByRole('button'));
+      const titles = screen.getAllByText(longTitle);
+      expect(titles.length).toBeGreaterThanOrEqual(2);
     });
   });
 
@@ -242,18 +238,16 @@ describe('CalendarEvent', () => {
       expect(container.firstChild).toHaveClass('custom-class');
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should apply dark mode classes', () => {
+    it('should apply dark mode classes', () => {
       const { container } = render(<CalendarEvent {...defaultProps} />);
 
-      expect(container.firstChild).toHaveClass('dark:bg-gray-800');
+      expect(container.firstChild).toHaveClass('dark:bg-blue-900/30');
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should have hover effects', () => {
+    it('should have hover effects', () => {
       const { container } = render(<CalendarEvent {...defaultProps} />);
 
-      expect(container.firstChild).toHaveClass('hover:shadow-md');
+      expect(container.firstChild).toHaveClass('hover:bg-blue-100');
     });
   });
 });
