@@ -65,7 +65,7 @@ describe('creator tier purge (the cleanup)', () => {
 		await deleteTier(d1, 'medium', { actorId: 'admin-1' }, new Date(now.getTime() - 2 * DAY).toISOString());
 
 		// Not yet: medium is 2 days old and not queued
-		assert.deepEqual(await purgeTiers(d1, purgeCutoff(now)), { purged: ['small'], failed: [] });
+		assert.deepEqual(await purgeTiers(d1, purgeCutoff(now, 30)), { purged: ['small'], failed: [] });
 		assert.equal(rowCount(db, 'small'), 0);
 		assert.equal(rowCount(db, 'medium'), 1);
 
@@ -75,10 +75,10 @@ describe('creator tier purge (the cleanup)', () => {
 		assert.equal(rowCount(db, 'medium'), 1);
 		assert.equal((await readDeletedTiers(d1))[0].purgeRequestedBy, 'admin-2');
 
-		assert.deepEqual(await purgeTiers(d1, purgeCutoff(now)), { purged: ['medium'], failed: [] });
+		assert.deepEqual(await purgeTiers(d1, purgeCutoff(now, 30)), { purged: ['medium'], failed: [] });
 		assert.equal(rowCount(db, 'medium'), 0);
 		// Idempotent: nothing left to do
-		assert.deepEqual(await purgeTiers(d1, purgeCutoff(now)), { purged: [], failed: [] });
+		assert.deepEqual(await purgeTiers(d1, purgeCutoff(now, 30)), { purged: [], failed: [] });
 	});
 
 	it('never purges a live tier, and reports a deleted tier that someone holds instead of deleting it', async () => {
@@ -87,7 +87,7 @@ describe('creator tier purge (the cleanup)', () => {
 		await deleteTier(d1, 'small', { actorId: 'admin-1' }, new Date(now.getTime() - 40 * DAY).toISOString());
 		// An assignment that reached the row behind the delete's back (e.g. written by hand)
 		db.db.prepare("INSERT INTO creator_tier_assignments (user_id, tier_id, source, assigned_by, assigned_at) VALUES ('bob', 'small', 'admin', 'x', 'now')").run();
-		const result = await purgeTiers(d1, purgeCutoff(now));
+		const result = await purgeTiers(d1, purgeCutoff(now, 30));
 		assert.deepEqual(result.purged, []);
 		assert.equal(result.failed[0].id, 'small');
 		assert.equal(rowCount(db, 'small'), 1);

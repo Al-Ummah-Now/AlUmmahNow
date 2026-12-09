@@ -2,7 +2,7 @@
  * STATUS_DB access (migrations/0001_status.sql). The cron writes
  * component_state and daily; admin-api writes incidents and incident_updates.
  */
-import { effectiveDays, isClosedStatus, isPublicStatusComponent, parseRetentionWindow, SOFT_DELETE_RETENTION_DAYS, STATUS_RETENTION_KEY, type IncidentImpact, type IncidentKind, type IncidentStatus, type StatusComponentId } from '@al-ummah/shared-types';
+import { dueRanges, dueRangesSql, isClosedStatus, isPublicStatusComponent, parseRetentionWindow, SOFT_DELETE_RETENTION_DAYS, STATUS_RETENTION_KEY, type RetentionWindow, type IncidentImpact, type IncidentKind, type IncidentStatus, type StatusComponentId } from '@al-ummah/shared-types';
 import type { ComponentResult, RawState } from './checks';
 import type { CheckedState, DayCounts, StoredState } from './state';
 import { pruneSubscriptionStatements } from './subscribe';
@@ -173,27 +173,30 @@ export function isUpcoming(i: Incident, now: Date): boolean {
  * rate-limit rows and 30-day-old notification records (subscribe.ts).
  */
 /**
- * The restore window in force (Platform settings → Retention): admin-api copies the soft-delete
- * window into status_settings (migration 0005); missing, unreadable or broken means 30 days.
+ * The restore window (Platform settings → Retention): admin-api copies the soft-delete window, with the
+ * promises made before its shortenings, into status_settings (migration 0005); missing, unreadable or broken means 30 days.
  */
-export async function restoreDaysNow(db: D1Database, now: Date): Promise<number> {
+export async function restoreWindowNow(db: D1Database): Promise<RetentionWindow> {
   try {
     const row = await db.prepare('SELECT value FROM status_settings WHERE key = ?').bind(STATUS_RETENTION_KEY).first<{ value: string }>();
-    const window = row ? parseRetentionWindow(JSON.parse(row.value)) : null;
-    return window ? effectiveDays(window, now.getTime()) : SOFT_DELETE_RETENTION_DAYS;
+    return (row ? parseRetentionWindow(JSON.parse(row.value)) : null) ?? { days: SOFT_DELETE_RETENTION_DAYS, promises: [] };
   } catch {
-    return SOFT_DELETE_RETENTION_DAYS;
+    return { days: SOFT_DELETE_RETENTION_DAYS, promises: [] };
   }
 }
 
-export async function prune(db: D1Database, now: Date, restoreDays = SOFT_DELETE_RETENTION_DAYS): Promise<void> {
+/** A window, from days or as stored. */
+export const asRestoreWindow = (restore: number | RetentionWindow): RetentionWindow => (typeof restore === 'number' ? { days: restore, promises: [] } : restore);
+
+/** Incidents and webhooks deleted longer ago than the window each was deleted under are purged. */
+export async function prune(db: D1Database, now: Date, restore: number | RetentionWindow = SOFT_DELETE_RETENTION_DAYS): Promise<void> {
   const keepFrom = new Date(now.getTime() - 100 * 86_400_000).toISOString().slice(0, 10);
-  const purgeBefore = new Date(now.getTime() - restoreDays * 86_400_000).toISOString();
+  const due = dueRangesSql('deleted_at', dueRanges(asRestoreWindow(restore), now.getTime()));
   await db.batch([
     db.prepare('DELETE FROM daily WHERE day < ?').bind(keepFrom),
-    db.prepare('DELETE FROM incident_updates WHERE incident_id IN (SELECT id FROM incidents WHERE deleted_at IS NOT NULL AND deleted_at < ?)').bind(purgeBefore),
-    db.prepare('DELETE FROM incidents WHERE deleted_at IS NOT NULL AND deleted_at < ?').bind(purgeBefore),
-    ...pruneSubscriptionStatements(db, now, restoreDays),
+    db.prepare(`DELETE FROM incident_updates WHERE incident_id IN (SELECT id FROM incidents WHERE deleted_at IS NOT NULL AND ${due.sql})`).bind(...due.binds),
+    db.prepare(`DELETE FROM incidents WHERE deleted_at IS NOT NULL AND ${due.sql}`).bind(...due.binds),
+    ...pruneSubscriptionStatements(db, now, restore),
   ]);
 }
 

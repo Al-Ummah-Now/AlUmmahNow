@@ -33,7 +33,7 @@ import {
 } from './render';
 import { confirm, subscribe, tokenState, unsubscribe, type SubscribeEnv } from './subscribe';
 import { runOnce, statusEnvName, type StatusEnv } from './run';
-import { loadFeedIncidents, loadIncident, prune, publicIncident, publicIncidents, restoreDaysNow } from './store';
+import { loadFeedIncidents, loadIncident, prune, publicIncident, publicIncidents, restoreWindowNow } from './store';
 
 const PRUNE_CRON = '40 3 * * *';
 /** Edge cache for pages and JSON: short, so a posted incident shows within a minute. */
@@ -127,8 +127,8 @@ async function scheduled(controller: ScheduledController, env: Env, ctx: Executi
   if (controller.cron === PRUNE_CRON) {
     // The admin's restore window, copied into STATUS_DB by admin-api (30 days when it isn't there)
     ctx.waitUntil(
-      restoreDaysNow(env.STATUS_DB, now)
-        .then((days) => prune(env.STATUS_DB, now, days))
+      restoreWindowNow(env.STATUS_DB)
+        .then((window) => prune(env.STATUS_DB, now, window))
         .catch((error) => logger.error('[status] Prune failed', { error })),
     );
     return;

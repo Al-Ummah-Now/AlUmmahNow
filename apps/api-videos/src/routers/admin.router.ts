@@ -921,12 +921,20 @@ app.delete('/creator-tiers/:id', async (c) => {
 app.get('/creator-tiers/deleted', async (c) => ok(c, { items: await readDeletedTiers(searchDb(c)) }));
 app.post('/creator-tiers/:id/restore', async (c) => ok(c, await restoreTier(searchDb(c), c.req.param('id'))));
 app.post('/creator-tiers/:id/purge-request', async (c) => ok(c, await requestTierPurge(searchDb(c), c.req.param('id'), actor(c))));
+// `ranges`: the deleted_at ranges due (each tier past the window it was deleted under, shared-types dueRanges);
+// `cutoff`: what every server understands (at or before it), used when no ranges are sent
 const TierPurge = z
-	.object({ cutoff: z.string().datetime(), limit: z.number().int().min(1).max(500).optional(), keep: z.array(z.string().min(1).max(40)).max(500).optional() })
+	.object({
+		cutoff: z.string().datetime().nullable(),
+		ranges: z.array(z.object({ from: z.string().datetime().nullable(), before: z.string().datetime() }).strict()).max(20).optional(),
+		limit: z.number().int().min(1).max(500).optional(),
+		keep: z.array(z.string().min(1).max(40)).max(500).optional(),
+	})
 	.strict();
 app.post('/creator-tiers/purge', async (c) => {
 	const input = parse(TierPurge, await body(c));
-	return ok(c, await purgeTiers(searchDb(c), input.cutoff, input.limit, input.keep ?? []));
+	const due = input.ranges ? input.ranges.map((r) => ({ from: r.from ?? null, before: r.before })) : input.cutoff ? input.cutoff : [];
+	return ok(c, await purgeTiers(searchDb(c), due, input.limit, input.keep ?? []));
 });
 app.get('/users/:id/creator-tier', async (c) => ok(c, { assignment: await readAssignment(searchDb(c), c.req.param('id')) }));
 // Agent access per user (AUN-AGENTS §6.4): an admin's allow or deny that beats the tier.

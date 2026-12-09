@@ -19,7 +19,9 @@ import {
 	ADMIN_DELETION_KINDS,
 	deletionStatusOf,
 	purgeAfterOf,
-	effectiveSoftDeleteDays,
+	dueClause,
+	softDeleteDueRanges,
+	type PurgeDue,
 	type AdminDeletion,
 	type AdminDeletionCleanupRun,
 	type AdminDeletionKind,
@@ -50,7 +52,6 @@ interface DeletionRow {
 
 const COLUMNS =
 	'kind, target_id, parent_id, title, owner_id, channel_id, deleted_at, deleted_by, reason, purge_requested_at, purge_requested_by, purge_started_at, purge_job_id, purged_at, attempts, last_error';
-const DAY_MS = 86_400_000;
 /** Rows the cleanup handles per run (each is one purge or one job check). */
 export const CLEANUP_BATCH = 50;
 const LAST_RUN_KEY = 'admin_deletions:last_run';
@@ -161,15 +162,16 @@ export async function requestPurge(db: SearchDb, kind: AdminDeletionKind, id: st
 }
 
 /** Rows the cleanup must act on: purging (a job to check), queued by an admin, or past the restore window (Platform settings → Retention). */
-export async function dueDeletions(db: SearchDb, now: number, limit = CLEANUP_BATCH, days = effectiveSoftDeleteDays(now)): Promise<AdminDeletion[]> {
-	const cutoff = new Date(now - days * DAY_MS).toISOString();
+export async function dueDeletions(db: SearchDb, now: number, limit = CLEANUP_BATCH, due: PurgeDue = softDeleteDueRanges(now)): Promise<AdminDeletion[]> {
+	// Each item past the window it was deleted under (an item deleted before a shortening keeps the longer one)
+	const at = dueClause('deleted_at', due);
 	const { results } = await db
 		.prepare(
 			`SELECT ${COLUMNS} FROM admin_deletions
-			 WHERE purged_at IS NULL AND (purge_started_at IS NOT NULL OR purge_requested_at IS NOT NULL OR deleted_at <= ?)
+			 WHERE purged_at IS NULL AND (purge_started_at IS NOT NULL OR purge_requested_at IS NOT NULL OR ${at.sql})
 			 ORDER BY COALESCE(purge_requested_at, deleted_at) ASC LIMIT ?`,
 		)
-		.bind(cutoff, limit)
+		.bind(...at.binds, limit)
 		.all<DeletionRow>();
 	return (results ?? []).map(toDeletion);
 }

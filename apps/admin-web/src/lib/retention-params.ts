@@ -14,11 +14,14 @@ import { logger } from '@/lib/logger';
 const TTL_MS = 30_000;
 let cached: { at: number; value: TranslatorDefaults } | null = null;
 
-type WindowsInForce = Pick<RetentionView, 'effectiveSoftDeleteDays' | 'effectiveErrorDays'>;
+type WindowsInForce = Pick<RetentionView, 'softDeleteDays' | 'effectiveErrorDays'>;
 
-/** The windows in force (the longer old one while a shortening is in transition). */
+/**
+ * The copy's windows: what an item deleted now is promised (the configured restore window; one deleted
+ * before a shortening keeps its own, shown per item), and the Errors page's window in force.
+ */
 export function toTranslatorDefaults(view: WindowsInForce): TranslatorDefaults {
-  return { restoreDays: view.effectiveSoftDeleteDays, errorDays: view.effectiveErrorDays };
+  return { restoreDays: view.softDeleteDays, errorDays: view.effectiveErrorDays };
 }
 
 /** After a save in this isolate: the next page shows the new values at once. */

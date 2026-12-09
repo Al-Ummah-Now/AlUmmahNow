@@ -29,7 +29,8 @@ import {
 	applySuspensionHold,
 	liftSuspensionHold,
 	purgeAfterOf,
-	effectiveSoftDeleteDays,
+	dueClause,
+	softDeleteDueRanges,
 	type AdminDeletion,
 	type SearchDb,
 	type SuspendableRecord,
@@ -49,7 +50,6 @@ export { OWNER_DELETE_REASON, OWNER_DELETED_HOLD };
 type Row = Record<string, any>;
 export type TrashEnv = AdminServiceEnv;
 
-const DAY_MS = 86_400_000;
 /** The hold an admin delete puts on the video (lib/admin/service.ts). */
 const ADMIN_DELETED_HOLD = 'admin:deleted';
 
@@ -307,8 +307,10 @@ export async function channelTrashRows(
 	now = Date.now(),
 ): Promise<{ rows: TrashRow[]; cursor: string | null }> {
 	const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
-	const where = ["kind = 'video'", 'channel_id = ?', 'purged_at IS NULL', 'purge_started_at IS NULL', 'deleted_at > ?'];
-	const args: unknown[] = [channelId, new Date(now - effectiveSoftDeleteDays(now) * DAY_MS).toISOString()];
+	// Still restorable: not past the window it was deleted under
+	const due = dueClause('deleted_at', softDeleteDueRanges(now));
+	const where = ["kind = 'video'", 'channel_id = ?', 'purged_at IS NULL', 'purge_started_at IS NULL', `NOT ${due.sql}`];
+	const args: unknown[] = [channelId, ...due.binds];
 	if (query.cursor) {
 		const split = query.cursor.lastIndexOf('|');
 		if (split > 0) {

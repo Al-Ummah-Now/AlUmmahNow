@@ -6,7 +6,7 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { clearRetentionCache, effectiveErrorDays, effectiveSoftDeleteDays, RETENTION_AUDIT_KEY, RETENTION_SETTINGS_KEY, STATUS_RETENTION_KEY } from '@al-ummah/shared-types';
+import { clearRetentionCache, effectiveErrorDays, newDeletionDays, RETENTION_AUDIT_KEY, RETENTION_SETTINGS_KEY, STATUS_RETENTION_KEY } from '@al-ummah/shared-types';
 import router from '../src/routers/retention.router';
 import { isStaleActionVersion } from '../src/lib/errors-store';
 import { INVITE_RETENTION_DAYS, toView } from '../src/lib/invites';
@@ -104,12 +104,12 @@ describe('/api/retention (#1432)', () => {
     assert.equal(res.result.softDeleteDays, 60);
     assert.equal(res.result.isDefault, false);
     assert.equal(JSON.parse(settings.store.get(RETENTION_SETTINGS_KEY)!).updatedBy, 'admin-1');
-    assert.equal(effectiveSoftDeleteDays(), 60);
+    assert.equal(newDeletionDays(), 60);
     // 14 < 30: a transition, the 30 days apply until the old window has run out
     assert.equal(effectiveErrorDays(), 30);
     assert.equal(res.result.effectiveErrorDays, 30);
     assert.equal(res.result.errorOldWindow.days, 30);
-    assert.deepEqual(await statusCopy(), { days: 60, previousDays: null, changedAt: null });
+    assert.deepEqual(await statusCopy(), { days: 60, promises: [] });
     assert.deepEqual(await audit(), [
       { key: RETENTION_AUDIT_KEY, old_value: '{"softDeleteDays":30,"errorDays":30}', new_value: '{"softDeleteDays":60,"errorDays":14}', actor_id: 'admin-1' },
     ]);
@@ -136,27 +136,45 @@ describe('/api/retention (#1432)', () => {
     assert.equal(isStaleActionVersion('2026-12-09T00:00:00Z', now), false, 'the 30-day default again');
   });
 
-  it('shortening is confirmed as a transition: the old window and its end come back, and reach the status copy', async () => {
+  it('a revoked invite is due after Auth\'s fixed 30 days, whatever the restore window (7 or 60)', async () => {
+    const { req, settings } = setup(['super_admin']);
+    const { isDueRevokedInvite } = await import('../src/lib/invite-erase');
+    const now = new Date('2026-12-20T00:00:00Z');
+    const revoked = (daysAgo: number) =>
+      ({ deleted_at: new Date(now.getTime() - daysAgo * 86_400_000).toISOString(), purge_requested_at: null, pending_op: null, delivery_status: null }) as never;
+    for (const days of [7, 60]) {
+      settings.store.set(RETENTION_SETTINGS_KEY, JSON.stringify({ softDelete: { days }, errors: { days: 30 } }));
+      clearRetentionCache();
+      assert.equal((await req('/api/retention')).status, 200);
+      assert.equal(isDueRevokedInvite(revoked(29), now), false, `29 days, restore window ${days}`);
+      assert.equal(isDueRevokedInvite(revoked(30), now), true, `30 days, restore window ${days}`);
+    }
+  });
+
+  it('shortening keeps a promise for what was deleted before: it comes back, reaches the status copy, and GET is never cached', async () => {
     const { req, statusCopy, ready } = setup(['super_admin']);
     await ready;
     await req('/api/retention', put({ softDeleteDays: 60, errorDays: 30 }));
     const res = (await (await req('/api/retention', put({ softDeleteDays: 7, errorDays: 30 }))).json()) as any;
     assert.equal(res.result.softDeleteDays, 7);
-    assert.equal(res.result.effectiveSoftDeleteDays, 60);
-    assert.equal(res.result.softDeleteOldWindow.days, 60);
-    const until = Date.parse(res.result.softDeleteOldWindow.until);
+    assert.equal(res.result.softDeleteKept.length, 1);
+    assert.equal(res.result.softDeleteKept[0].days, 60);
+    const until = Date.parse(res.result.softDeleteKept[0].until);
     assert.ok(Math.abs(until - (Date.now() + 60 * 86_400_000)) < 60_000);
+    assert.equal(newDeletionDays(), 7, 'a deletion from now on is promised 7 days');
     const copy = await statusCopy();
     assert.equal(copy.days, 7);
-    assert.equal(copy.previousDays, 60);
-    // GET shows the same
-    const got = (await (await req('/api/retention')).json()) as any;
-    assert.equal(got.result.effectiveSoftDeleteDays, 60);
-    // Lengthening applies at once and ends the transition
+    assert.deepEqual(copy.promises.map((p: { days: number }) => p.days), [60]);
+    // GET shows the same, never cached (it reflects a save at once)
+    const gotRes = await req('/api/retention');
+    assert.equal(gotRes.headers.get('cache-control'), 'private, no-store');
+    const got = (await gotRes.json()) as any;
+    assert.equal(got.result.softDeleteKept[0].days, 60);
+    // Lengthening applies at once, to everything
     const longer = (await (await req('/api/retention', put({ softDeleteDays: 90, errorDays: 30 }))).json()) as any;
-    assert.equal(longer.result.effectiveSoftDeleteDays, 90);
-    assert.equal(longer.result.softDeleteOldWindow, null);
-    assert.deepEqual(await statusCopy(), { days: 90, previousDays: null, changedAt: null });
+    assert.equal(longer.result.softDeleteDays, 90);
+    assert.deepEqual(longer.result.softDeleteKept, []);
+    assert.deepEqual(await statusCopy(), { days: 90, promises: [] });
   });
 
   it('settings that cannot be read: 503 service_unavailable for GET and PUT, nothing written or audited', async () => {

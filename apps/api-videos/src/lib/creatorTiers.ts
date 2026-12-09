@@ -41,6 +41,8 @@ import {
 	type CreatorTierSource,
 	isSuperAdmin as isSuperAdminRole,
 	ownershipTombstone,
+	dueClause,
+	type PurgeDue,
 } from '@al-ummah/shared-types';
 
 import { logger } from './logger';
@@ -858,13 +860,14 @@ export async function countTierUsers(db: D1Database, id: string): Promise<number
  * again at purge time: never a shipped tier, the default, a tier users are on,
  * or one in `keep` (admin-api: tiers that pending invites carry).
  */
-export async function purgeTiers(db: D1Database, cutoff: string, limit = 100, keep: readonly string[] = []): Promise<{ purged: string[]; failed: { id: string; error: string }[] }> {
+export async function purgeTiers(db: D1Database, due: PurgeDue, limit = 100, keep: readonly string[] = []): Promise<{ purged: string[]; failed: { id: string; error: string }[] }> {
+	const at = dueClause('deleted_at', due);
 	const { results } = await db
 		.prepare(
-			`SELECT id FROM creator_tiers WHERE deleted_at IS NOT NULL AND (deleted_at <= ? OR purge_requested_at IS NOT NULL)
+			`SELECT id FROM creator_tiers WHERE deleted_at IS NOT NULL AND (${at.sql} OR purge_requested_at IS NOT NULL)
 			 ORDER BY deleted_at LIMIT ?`,
 		)
-		.bind(cutoff, limit)
+		.bind(...at.binds, limit)
 		.all<{ id: string }>();
 	const purged: string[] = [];
 	const failed: { id: string; error: string }[] = [];
@@ -883,10 +886,10 @@ export async function purgeTiers(db: D1Database, cutoff: string, limit = 100, ke
 		}
 		const result = await db
 			.prepare(
-				`DELETE FROM creator_tiers WHERE id = ? AND deleted_at IS NOT NULL AND (deleted_at <= ? OR purge_requested_at IS NOT NULL)
+				`DELETE FROM creator_tiers WHERE id = ? AND deleted_at IS NOT NULL AND (${at.sql} OR purge_requested_at IS NOT NULL)
 				 AND NOT EXISTS (SELECT 1 FROM creator_tier_assignments WHERE tier_id = ?)`,
 			)
-			.bind(id, cutoff, id)
+			.bind(id, ...at.binds, id)
 			.run();
 		if ((result.meta?.changes ?? 0) > 0) purged.push(id);
 		else failed.push({ id, error: 'held by users or restored' });
