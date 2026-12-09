@@ -22,6 +22,19 @@ describe('admin-api Queue failure logging (#239)', () => {
     });
   });
 
+  it('Queue.send warns with messageType and messageTypeName when the binding is absent', async (t) => {
+    const calls: unknown[][] = [];
+    t.mock.method(logger, 'warn', (...args: unknown[]) => { calls.push(args); });
+
+    await new Queue(undefined).send(MessageType.SearchIndexSync, { videoId: 'v1' });
+
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0][1], {
+      messageType: MessageType.SearchIndexSync,
+      messageTypeName: 'SearchIndexSync',
+    });
+  });
+
   it('Queue.sendMessage logs at error level with messageType and messageTypeName on failure', async (t) => {
     const calls: unknown[][] = [];
     t.mock.method(logger, 'error', (...args: unknown[]) => { calls.push(args); });

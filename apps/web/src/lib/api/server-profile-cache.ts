@@ -3,17 +3,23 @@ import type { Profile } from '@/interfaces';
 /**
  * Short-lived per-isolate server cache for the signed-in user's own profile (#277).
  *
- * Security & isolation invariants:
+ * Security & runtime invariants:
+ * - Stores ONLY plain cloned data in `entries` — never a fetch-backed Promise (sharing a
+ *   Promise across requests on Cloudflare Workers / workerd throws "Cannot perform I/O on
+ *   behalf of a different request"; see #2308 / lib/auth/token-refresh.ts). Within a single
+ *   request, React's `cache()` in `profiles.ts` already deduplicates callers.
  * - Keyed by `userId` and bound to a SHA-256 fingerprint of the current `accessToken`.
  *   One user can never receive another user's profile, and a rotated/refreshed session
  *   token never reuses a stale entry.
  * - Only caches `GET /api/profile` (own profile) when `profile.id === userId`.
  * - Never caches `null` (404 / no profile yet) or errors, so a newly created profile
  *   or recovery from an API glitch is visible immediately.
- * - Returns a shallow copy so callers cannot mutate cached state.
- * - Invalidated immediately on any profile edit, create, delete, photo upload, or
- *   public-profile change in the same app; a per-user generation counter ensures an
- *   in-flight read cannot overwrite a newer invalidation.
+ * - Uses `structuredClone` on write and read so callers cannot mutate cached state
+ *   (including nested localized fields).
+ * - Invalidated immediately on any profile edit, create, delete, photo upload, reload, or
+ *   public-profile change in the same app; a per-user generation counter (never evicted
+ *   while reads for that user are active) ensures an in-flight read cannot repopulate
+ *   stale data after an invalidation.
  */
 
 export const SERVER_PROFILE_TTL_MS = 30_000;
@@ -26,8 +32,8 @@ interface CacheEntry {
 }
 
 const entries = new Map<string, CacheEntry>();
-const inFlight = new Map<string, Promise<Profile | null>>();
 const generations = new Map<string, number>();
+const activeReads = new Map<string, number>();
 
 async function tokenFingerprint(accessToken: string): Promise<string> {
   if (typeof globalThis.crypto?.subtle?.digest === 'function') {
@@ -48,11 +54,15 @@ function generationOf(userId: string): number {
 }
 
 function bumpGeneration(userId: string): void {
-  generations.set(userId, generationOf(userId) + 1);
+  const next = generationOf(userId) + 1;
+  // Refresh recency so recently invalidated users stay at the back of the map
+  generations.delete(userId);
+  generations.set(userId, next);
   if (generations.size > SERVER_PROFILE_MAX_ENTRIES * 2) {
-    // Keep generation table bounded; evict oldest entries that have no cached or active state
+    // Keep generation table bounded; never evict keys with a cached entry or active read
     for (const key of generations.keys()) {
-      if (!entries.has(key)) generations.delete(key);
+      if (key === userId || entries.has(key) || (activeReads.get(key) ?? 0) > 0) continue;
+      generations.delete(key);
       if (generations.size <= SERVER_PROFILE_MAX_ENTRIES) break;
     }
   }
@@ -82,68 +92,51 @@ export async function readServerProfile(
     return load();
   }
 
-  // Capture generation synchronously before any await so an invalidation occurring
-  // while the token is hashed or while `load()` is in flight wins over this read.
+  // Capture generation and mark read active synchronously before any await so an
+  // invalidation occurring during hashing or `load()` is never evicted and wins.
   const startGen = generationOf(userId);
-  const tokenHash = await tokenFingerprint(accessToken);
-  const existing = entries.get(userId);
-  if (
-    existing &&
-    existing.tokenHash === tokenHash &&
-    existing.profile.id === userId &&
-    now() - existing.loadedAt < SERVER_PROFILE_TTL_MS
-  ) {
-    return { ...existing.profile };
-  }
+  activeReads.set(userId, (activeReads.get(userId) ?? 0) + 1);
+  try {
+    const tokenHash = await tokenFingerprint(accessToken);
+    const existing = entries.get(userId);
+    if (
+      existing &&
+      existing.tokenHash === tokenHash &&
+      existing.profile.id === userId &&
+      now() - existing.loadedAt < SERVER_PROFILE_TTL_MS
+    ) {
+      return structuredClone(existing.profile);
+    }
 
-  const flightKey = `${userId}\0${tokenHash}`;
-  const pending = inFlight.get(flightKey);
-  if (pending) {
-    const shared = await pending;
-    return shared ? { ...shared } : null;
+    const profile = await load();
+    if (
+      profile &&
+      profile.id === userId &&
+      generationOf(userId) === startGen
+    ) {
+      storeEntry(userId, { tokenHash, profile: structuredClone(profile), loadedAt: now() });
+    }
+    return profile ? structuredClone(profile) : null;
+  } finally {
+    const remaining = (activeReads.get(userId) ?? 1) - 1;
+    if (remaining <= 0) activeReads.delete(userId);
+    else activeReads.set(userId, remaining);
   }
-
-  const promise = load()
-    .then((profile) => {
-      if (
-        profile &&
-        profile.id === userId &&
-        generationOf(userId) === startGen
-      ) {
-        storeEntry(userId, { tokenHash, profile: { ...profile }, loadedAt: now() });
-      }
-      return profile;
-    })
-    .finally(() => {
-      if (inFlight.get(flightKey) === promise) {
-        inFlight.delete(flightKey);
-      }
-    });
-
-  if (generationOf(userId) === startGen) {
-    inFlight.set(flightKey, promise);
-  }
-  const result = await promise;
-  return result ? { ...result } : null;
 }
 
 /**
- * Invalidates one user's cached own profile (e.g. after edit, create, delete, or photo upload).
+ * Invalidates one user's cached own profile (e.g. after edit, create, delete, reload, or photo upload).
  * Any read already in flight for that user will not populate the cache when it finishes.
  */
 export function invalidateServerProfile(userId?: string): void {
   if (!userId) return;
   bumpGeneration(userId);
   entries.delete(userId);
-  const prefix = `${userId}\0`;
-  for (const key of inFlight.keys()) {
-    if (key.startsWith(prefix)) inFlight.delete(key);
-  }
 }
 
-/** Test helper: clears all cached entries, in-flight reads, and generations. */
+/** Test helper: clears all cached entries, active read counts, and generations. */
 export function clearServerProfileCache(): void {
   entries.clear();
-  inFlight.clear();
   generations.clear();
+  activeReads.clear();
 }
