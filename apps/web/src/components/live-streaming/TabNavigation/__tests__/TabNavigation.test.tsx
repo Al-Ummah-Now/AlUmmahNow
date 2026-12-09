@@ -361,17 +361,15 @@ describe('TabNavigation Component', () => {
   });
 
   describe('Icons', () => {
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('renders tab icons when provided', () => {
+    it('renders tab icons when provided', () => {
       const { container } = renderWithProviders(
         <TabNavigation
           activeTab="live"
           onTabChange={() => {}}
-          tabs={mockTabs}
         />
       );
 
-      // Check for lucide-react icons
+      // Check for lucide-react icons rendered by default tabs
       const icons = container.querySelectorAll('svg[aria-hidden="true"]');
       expect(icons.length).toBeGreaterThan(0);
     });

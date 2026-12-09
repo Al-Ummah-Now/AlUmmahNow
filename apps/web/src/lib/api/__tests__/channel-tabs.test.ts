@@ -257,8 +257,7 @@ describe('verifyChannelOwnership', () => {
     jest.clearAllMocks();
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should return true when user owns the channel', async () => {
+  it('should return true when user owns the channel', async () => {
     const mockChannel = createMockChannel({ userId: 'user-123' });
     mockGetServerAuthContext.mockResolvedValue({ userId: 'user-123', channelId: 'channel-456' });
     mockGetChannelById.mockResolvedValue(mockChannel);
@@ -270,14 +269,12 @@ describe('verifyChannelOwnership', () => {
       'verifyChannelOwnership: Ownership verified',
       {
         channelId: 'test-channel-id',
-        userId: 'user-123',
         isOwner: true,
       }
     );
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should return false when user does not own the channel', async () => {
+  it('should return false when user does not own the channel', async () => {
     const mockChannel = createMockChannel({ userId: 'other-user' });
     mockGetServerAuthContext.mockResolvedValue({ userId: 'user-123', channelId: 'channel-456' });
     mockGetChannelById.mockResolvedValue(mockChannel);
@@ -289,7 +286,6 @@ describe('verifyChannelOwnership', () => {
       'verifyChannelOwnership: Ownership verified',
       {
         channelId: 'test-channel-id',
-        userId: 'user-123',
         isOwner: false,
       }
     );

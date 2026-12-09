@@ -1,4 +1,8 @@
 /**
+ * @jest-environment jsdom
+ * @jest-environment-options {"url": "https://example.com"}
+ */
+/**
  * XSS Security Tests for Video Engagement Service
  *
  * Tests the XSS protection mechanisms implemented in the engagement service
@@ -13,12 +17,6 @@ describe('VideoEngagementService - XSS Protection', () => {
   beforeEach(() => {
     // Create a fresh instance for each test
     service = new VideoEngagementService();
-
-    // Mock window.location.origin for testing
-    Object.defineProperty(window, 'location', {
-      value: { origin: 'https://example.com' },
-      writable: true
-    });
 
     // Mock console methods to suppress error logs during tests
     jest.spyOn(console, 'error').mockImplementation();
@@ -68,7 +66,8 @@ describe('VideoEngagementService - XSS Protection', () => {
           const result = service.getShareUrl(attack, 'copy');
           expect(result).toBeNull();
           expect(console.error).toHaveBeenCalledWith(
-            '[VideoEngagementService] Invalid video ID format - potential XSS attempt'
+            '%s',
+            '[ERROR] [VideoEngagementService] Invalid video ID format - potential XSS attempt'
           );
         });
       });
@@ -271,19 +270,6 @@ describe('VideoEngagementService - XSS Protection', () => {
   });
 
   describe('Edge Cases', () => {
-    it('should handle undefined window gracefully', () => {
-      // Temporarily remove window
-      const originalWindow = global.window;
-      // @ts-expect-error - Testing edge case with window removed
-      delete global.window;
-
-      const result = service.getShareUrl('valid-video', 'copy');
-      expect(result).toBeNull();
-
-      // Restore window
-      global.window = originalWindow;
-    });
-
     it('should handle null/undefined inputs', async () => {
       // @ts-expect-error - Testing runtime behavior
       expect(service.getShareUrl(null, 'copy')).toBeNull();

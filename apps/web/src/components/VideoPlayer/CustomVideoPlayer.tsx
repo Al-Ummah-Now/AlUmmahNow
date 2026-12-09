@@ -208,6 +208,9 @@ export default function CustomVideoPlayer({
   const { t, dir } = useVideoPlayerI18n(lang);
   const playerRef = useRef<Player | null>(null);
   const videoElementRef = useRef<HTMLVideoElement | null>(null);
+  // Kept across ref detach (null) so the unmount effect can tell Strict Mode's
+  // simulated unmount (element still connected in DOM) from a true unmount.
+  const mountedVideoElementRef = useRef<HTMLVideoElement | null>(null);
   const analyticsRef = useRef<VideoAnalytics | null>(null);
   const errorHandlerRef = useRef<VideoErrorHandler | null>(null);
   const fallbackStrategyRef = useRef<VideoFallbackStrategy | null>(null);
@@ -621,6 +624,7 @@ export default function CustomVideoPlayer({
   const videoRefCallback = useCallback((videoElement: HTMLVideoElement | null) => {
     // Store the element reference
     videoElementRef.current = videoElement;
+    if (videoElement) mountedVideoElementRef.current = videoElement;
 
     // If element is being removed (null), just store the ref
     // DON'T dispose the player here - let the cleanup useEffect handle it
@@ -1091,12 +1095,12 @@ export default function CustomVideoPlayer({
   useEffect(() => {
     return () => {
       // React Strict Mode Guard:
-      // During Strict Mode's simulated unmount, the ref callback is called with null,
-      // which sets videoElementRef.current to null. In this case, we should NOT dispose
-      // the player because the element will be re-attached during the second mount.
-      // Only dispose when this is a TRUE unmount (component being removed from tree).
-      if (!videoElementRef.current) {
-        logger.debug('[CustomVideoPlayer] Cleanup skipped - video element ref is null (likely Strict Mode simulated unmount)');
+      // During Strict Mode's simulated unmount, React detaches refs without removing
+      // the <video> node from the document (isConnected stays true). On a true
+      // unmount, React removes the DOM subtree before passive effect cleanups run
+      // (isConnected is false), so we dispose the player and analytics cleanly.
+      if (mountedVideoElementRef.current?.isConnected) {
+        logger.debug('[CustomVideoPlayer] Cleanup skipped - video element still connected (Strict Mode simulated unmount)');
         return;
       }
 

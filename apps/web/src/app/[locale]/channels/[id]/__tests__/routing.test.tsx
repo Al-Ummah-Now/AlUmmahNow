@@ -1,85 +1,62 @@
 /**
- * Integration tests for channel routing system
- * Tests access control, navigation, tab configuration, bilingual support, and SSR
+ * Tests for /[locale]/channels/[id] server route (ChannelPage)
+ * Tests ID validation, 404 handling, canonical @handle redirects,
+ * tab preloading, channel design homeLayout loading, and concurrency.
  */
-import { render, screen, waitFor } from '@testing-library/react';
-import { notFound } from 'next/navigation';
+import React from 'react';
+import { render, screen } from '@testing-library/react';
+import { notFound, permanentRedirect } from 'next/navigation';
 import ChannelHomePage from '../page';
-import { getChannelById } from '@/lib/api/channels';
-import { verifyChannelOwnership } from '@/lib/api/channel-tabs';
+import { loadChannelById } from '@/lib/channel-loaders';
+import { loadChannelFirstTab } from '@/lib/channels/first-tab';
+import { homeLayoutFor } from '@/lib/channel-design/home-layout';
 import type { Channel } from '@al-ummah/shared-types';
 
-// Mock dependencies
+const mockChannelTabContent = jest.fn(
+  ({ channelId, defaultTab }: { channelId: string; defaultTab: string }) => (
+    <div data-testid="channel-tab-content" data-channel-id={channelId} data-default-tab={defaultTab} />
+  ),
+);
+
 jest.mock('next/navigation', () => ({
-  useRouter: jest.fn(() => ({
-    push: jest.fn(),
-    replace: jest.fn(),
-    prefetch: jest.fn(),
-    back: jest.fn(),
-  })),
-  usePathname: jest.fn(() => '/en/channels/test-channel-id'),
-  notFound: jest.fn(),
+  notFound: jest.fn(() => {
+    throw new Error('NEXT_NOT_FOUND');
+  }),
+  permanentRedirect: jest.fn((url: string) => {
+    throw new Error(`NEXT_REDIRECT:${url}`);
+  }),
 }));
 
-jest.mock('@/lib/api/channels', () => ({
-  getChannelById: jest.fn(),
+jest.mock('@/lib/channel-loaders', () => ({
+  loadChannelById: jest.fn(),
 }));
 
-jest.mock('@/lib/api/channel-tabs', () => ({
-  verifyChannelOwnership: jest.fn(),
-  getChannelTabConfig: jest.fn(),
+jest.mock('@/lib/channels/first-tab', () => ({
+  loadChannelFirstTab: jest.fn(),
 }));
 
-jest.mock('@/lib/i18n', () => ({
-  getTranslations: jest.fn((locale: string) => ({
-    channel: {
-      channelTrailer: locale === 'ar' ? 'مقطع تعريفي' : 'Channel Trailer',
-      noChannelTrailer: locale === 'ar' ? 'لا يوجد مقطع تعريفي' : 'No channel trailer',
-      about: locale === 'ar' ? 'حول' : 'About',
-      content: locale === 'ar' ? 'المحتوى' : 'Content',
-      channelSectionsPlaceholder: locale === 'ar' ? 'سيتم إضافة الأقسام قريبًا' : 'Sections coming soon',
-      home: locale === 'ar' ? 'الرئيسية' : 'Home',
-      videos: locale === 'ar' ? 'المرئيات' : 'Videos',
-      shorts: locale === 'ar' ? 'مقاطع قصيرة' : 'Shorts',
-      live: locale === 'ar' ? 'بث مباشر' : 'Live',
-      playlists: locale === 'ar' ? 'قوائم التشغيل' : 'Playlists',
-      community: locale === 'ar' ? 'المجتمع' : 'Community',
-    },
-    video: {
-      videos: locale === 'ar' ? 'المرئيات' : 'Videos',
-    },
-    community: {
-      community: locale === 'ar' ? 'المجتمع' : 'Community',
-    },
-  })),
+jest.mock('@/lib/channel-design/home-layout', () => ({
+  homeLayoutFor: jest.fn(),
 }));
 
-jest.mock('@/lib/logger-client', () => ({
-  logger: { debug: jest.fn(),
-    info: jest.fn(),
-    error: jest.fn(),
-    warn: jest.fn(),
-  },
+jest.mock('@/components/ChannelTabs/ChannelTabContent', () => ({
+  ChannelTabContent: (props: { channelId: string; defaultTab: string; initial?: unknown; homeLayout?: unknown }) =>
+    mockChannelTabContent(props),
 }));
 
-const mockGetChannelById = getChannelById as jest.MockedFunction<typeof getChannelById>;
-const mockVerifyChannelOwnership = verifyChannelOwnership as jest.MockedFunction<typeof verifyChannelOwnership>;
+const mockLoadChannelById = loadChannelById as jest.MockedFunction<typeof loadChannelById>;
+const mockLoadChannelFirstTab = loadChannelFirstTab as jest.MockedFunction<typeof loadChannelFirstTab>;
+const mockHomeLayoutFor = homeLayoutFor as jest.MockedFunction<typeof homeLayoutFor>;
 const mockNotFound = notFound as jest.MockedFunction<typeof notFound>;
+const mockPermanentRedirect = permanentRedirect as jest.MockedFunction<typeof permanentRedirect>;
 
-// Mock channel data
 const createMockChannel = (overrides?: Partial<Channel>): Channel => ({
   id: 'test-channel-id',
   userId: 'test-user-id',
   name: 'Test Channel',
-  nameLocalized: {
-    en: 'Test Channel',
-    ar: 'قناة اختبار',
-  },
+  nameLocalized: { en: 'Test Channel', ar: 'قناة اختبار' },
   description: 'Test channel description',
-  descriptionLocalized: {
-    en: 'Test channel description',
-    ar: 'وصف قناة الاختبار',
-  },
+  descriptionLocalized: { en: 'Test channel description', ar: 'وصف قناة الاختبار' },
   avatarUrl: 'https://example.com/avatar.jpg',
   coverUrl: 'https://example.com/cover.jpg',
   isMain: true,
@@ -91,282 +68,114 @@ const createMockChannel = (overrides?: Partial<Channel>): Channel => ({
   ...overrides,
 });
 
-describe('Channel Routing - Access Control', () => {
+describe('Channel Routing - /[locale]/channels/[id]', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockLoadChannelFirstTab.mockResolvedValue({ defaultTab: 'home', initial: {} } as never);
+    mockHomeLayoutFor.mockResolvedValue(null as never);
   });
 
-  describe('Public Channel Access', () => {
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should allow non-owner to access public channel page', async () => {
-      const mockChannel = createMockChannel();
-      mockGetChannelById.mockResolvedValue(mockChannel);
-      mockVerifyChannelOwnership.mockResolvedValue(false);
-
-      const params = Promise.resolve({ locale: 'en', id: 'test-channel-id' });
-      render(await ChannelHomePage({ params }));
-
-      await waitFor(() => {
-        expect(screen.getByText('Channel Trailer')).toBeInTheDocument();
-        expect(screen.getByText('Test channel description')).toBeInTheDocument();
-      });
-
-      expect(mockGetChannelById).toHaveBeenCalledWith('test-channel-id');
-    });
-
-    it('should show 404 when channel does not exist', async () => {
-      mockGetChannelById.mockResolvedValue(null);
-
-      const params = Promise.resolve({ locale: 'en', id: 'non-existent-id' });
-      await ChannelHomePage({ params });
-
-      expect(mockNotFound).toHaveBeenCalled();
-    });
-
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should not show edit features to non-owner', async () => {
-      const mockChannel = createMockChannel();
-      mockGetChannelById.mockResolvedValue(mockChannel);
-      mockVerifyChannelOwnership.mockResolvedValue(false);
-
-      const params = Promise.resolve({ locale: 'en', id: 'test-channel-id' });
-      render(await ChannelHomePage({ params }));
-
-      await waitFor(() => {
-        expect(screen.queryByText('Edit Channel')).not.toBeInTheDocument();
-        expect(screen.queryByText('Manage Tabs')).not.toBeInTheDocument();
-      });
-    });
-  });
-
-  describe('Owner Access', () => {
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should allow owner to access channel page', async () => {
-      const mockChannel = createMockChannel({ userId: 'current-user-id' });
-      mockGetChannelById.mockResolvedValue(mockChannel);
-      mockVerifyChannelOwnership.mockResolvedValue(true);
-
-      const params = Promise.resolve({ locale: 'en', id: 'test-channel-id' });
-      render(await ChannelHomePage({ params }));
-
-      await waitFor(() => {
-        expect(screen.getByText('Channel Trailer')).toBeInTheDocument();
-      });
-
-      expect(mockVerifyChannelOwnership).toHaveBeenCalledWith('test-channel-id');
-    });
-  });
-});
-
-describe('Channel Routing - Navigation', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should handle deep links to specific tabs', async () => {
-    const mockChannel = createMockChannel();
-    mockGetChannelById.mockResolvedValue(mockChannel);
+  it('renders ChannelTabContent for a valid public channel', async () => {
+    const channel = createMockChannel();
+    mockLoadChannelById.mockResolvedValue(channel);
 
     const params = Promise.resolve({ locale: 'en', id: 'test-channel-id' });
     render(await ChannelHomePage({ params }));
 
-    await waitFor(() => {
-      expect(screen.getByText('Channel Trailer')).toBeInTheDocument();
-    });
-  });
-});
-
-describe('Channel Routing - Bilingual Support', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
+    const content = screen.getByTestId('channel-tab-content');
+    expect(content).toHaveAttribute('data-channel-id', 'test-channel-id');
+    expect(content).toHaveAttribute('data-default-tab', 'home');
+    expect(mockLoadChannelById).toHaveBeenCalledWith('test-channel-id');
+    expect(mockLoadChannelFirstTab).toHaveBeenCalledWith('test-channel-id', undefined);
+    expect(mockHomeLayoutFor).toHaveBeenCalledWith(channel, 'en');
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should render English content for EN locale', async () => {
-    const mockChannel = createMockChannel();
-    mockGetChannelById.mockResolvedValue(mockChannel);
+  it('calls notFound when channel does not exist', async () => {
+    mockLoadChannelById.mockResolvedValue(null);
 
-    const params = Promise.resolve({ locale: 'en', id: 'test-channel-id' });
-    render(await ChannelHomePage({ params }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Channel Trailer')).toBeInTheDocument();
-      expect(screen.getByText('Test channel description')).toBeInTheDocument();
-    });
-  });
-
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should render Arabic content for AR locale', async () => {
-    const mockChannel = createMockChannel();
-    mockGetChannelById.mockResolvedValue(mockChannel);
-
-    const params = Promise.resolve({ locale: 'ar', id: 'test-channel-id' });
-    render(await ChannelHomePage({ params }));
-
-    await waitFor(() => {
-      expect(screen.getByText('مقطع تعريفي')).toBeInTheDocument();
-      expect(screen.getByText('وصف قناة الاختبار')).toBeInTheDocument();
-    });
-  });
-
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should apply RTL layout for Arabic locale', async () => {
-    const mockChannel = createMockChannel();
-    mockGetChannelById.mockResolvedValue(mockChannel);
-
-    const params = Promise.resolve({ locale: 'ar', id: 'test-channel-id' });
-    const { container } = render(await ChannelHomePage({ params }));
-
-    await waitFor(() => {
-      const rtlElements = container.querySelectorAll('.text-right');
-      expect(rtlElements.length).toBeGreaterThan(0);
-    });
-  });
-
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should fallback to default language when localized content missing', async () => {
-    const mockChannel = createMockChannel({
-      descriptionLocalized: undefined,
-      description: 'Fallback description',
-    });
-    mockGetChannelById.mockResolvedValue(mockChannel);
-
-    const params = Promise.resolve({ locale: 'ar', id: 'test-channel-id' });
-    render(await ChannelHomePage({ params }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Fallback description')).toBeInTheDocument();
-    });
-  });
-});
-
-describe('Channel Routing - Server-Side Rendering', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should render page on server without errors', async () => {
-    const mockChannel = createMockChannel();
-    mockGetChannelById.mockResolvedValue(mockChannel);
-
-    const params = Promise.resolve({ locale: 'en', id: 'test-channel-id' });
-    const { container } = render(await ChannelHomePage({ params }));
-
-    expect(container).toBeTruthy();
-    expect(mockGetChannelById).toHaveBeenCalled();
-  });
-
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should include semantic HTML structure', async () => {
-    const mockChannel = createMockChannel();
-    mockGetChannelById.mockResolvedValue(mockChannel);
-
-    const params = Promise.resolve({ locale: 'en', id: 'test-channel-id' });
-    const { container } = render(await ChannelHomePage({ params }));
-
-    await waitFor(() => {
-      expect(container.querySelector('section')).toBeInTheDocument();
-      expect(container.querySelector('h2')).toBeInTheDocument();
-    });
-  });
-});
-
-describe('Channel Routing - Edge Cases', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should handle missing description gracefully', async () => {
-    const mockChannel = createMockChannel({
-      description: undefined,
-      descriptionLocalized: undefined,
-    });
-    mockGetChannelById.mockResolvedValue(mockChannel);
-
-    const params = Promise.resolve({ locale: 'en', id: 'test-channel-id' });
-    render(await ChannelHomePage({ params }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Channel Trailer')).toBeInTheDocument();
-    });
-
-    expect(screen.queryByText('About')).not.toBeInTheDocument();
-  });
-
-  it('should handle API errors gracefully', async () => {
-    mockGetChannelById.mockRejectedValue(new Error('Network error'));
-
-    const params = Promise.resolve({ locale: 'en', id: 'test-channel-id' });
-
-    await expect(async () => {
-      await ChannelHomePage({ params });
-    }).rejects.toThrow();
-  });
-
-  it('should handle invalid channel ID format', async () => {
-    mockGetChannelById.mockResolvedValue(null);
-
-    const params = Promise.resolve({ locale: 'en', id: 'invalid@id!' });
-    await ChannelHomePage({ params });
-
+    const params = Promise.resolve({ locale: 'en', id: 'non-existent-id' });
+    await expect(ChannelHomePage({ params })).rejects.toThrow('NEXT_NOT_FOUND');
     expect(mockNotFound).toHaveBeenCalled();
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should handle missing avatarUrl and coverUrl', async () => {
-    const mockChannel = createMockChannel({
-      avatarUrl: undefined,
-      coverUrl: undefined,
-    });
-    mockGetChannelById.mockResolvedValue(mockChannel);
+  it('calls notFound for an invalid channel ID format without loading data', async () => {
+    const params = Promise.resolve({ locale: 'en', id: 'invalid@id!' });
+    await expect(ChannelHomePage({ params })).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(mockNotFound).toHaveBeenCalled();
+    expect(mockLoadChannelById).not.toHaveBeenCalled();
+  });
+
+  it('redirects permanently to /{locale}/@{handle} when the channel has a handle', async () => {
+    mockLoadChannelById.mockResolvedValue(createMockChannel({ handle: 'mychannel' } as Partial<Channel>));
+
+    const params = Promise.resolve({ locale: 'en', id: 'test-channel-id' });
+    const searchParams = Promise.resolve({ tab: 'videos' });
+    await expect(ChannelHomePage({ params, searchParams })).rejects.toThrow('NEXT_REDIRECT:/en/@mychannel?tab=videos');
+    expect(mockPermanentRedirect).toHaveBeenCalledWith('/en/@mychannel?tab=videos');
+  });
+
+  it('passes deep-linked tab searchParam to loadChannelFirstTab', async () => {
+    mockLoadChannelById.mockResolvedValue(createMockChannel());
+    mockLoadChannelFirstTab.mockResolvedValue({ defaultTab: 'videos', initial: { tab: 'videos' } } as never);
+
+    const params = Promise.resolve({ locale: 'en', id: 'test-channel-id' });
+    const searchParams = Promise.resolve({ tab: 'videos' });
+    render(await ChannelHomePage({ params, searchParams }));
+
+    expect(mockLoadChannelFirstTab).toHaveBeenCalledWith('test-channel-id', 'videos');
+    expect(screen.getByTestId('channel-tab-content')).toHaveAttribute('data-default-tab', 'videos');
+  });
+
+  it('passes Arabic locale to homeLayoutFor', async () => {
+    const channel = createMockChannel();
+    const layout = { sections: [] };
+    mockLoadChannelById.mockResolvedValue(channel);
+    mockHomeLayoutFor.mockResolvedValue(layout as never);
+
+    const params = Promise.resolve({ locale: 'ar', id: 'test-channel-id' });
+    render(await ChannelHomePage({ params }));
+
+    expect(mockHomeLayoutFor).toHaveBeenCalledWith(channel, 'ar');
+    expect(mockChannelTabContent).toHaveBeenCalledWith(
+      expect.objectContaining({ channelId: 'test-channel-id', homeLayout: layout }),
+    );
+  });
+
+  it('handles missing description, avatarUrl, and coverUrl gracefully', async () => {
+    mockLoadChannelById.mockResolvedValue(
+      createMockChannel({
+        description: undefined,
+        descriptionLocalized: undefined,
+        avatarUrl: undefined,
+        coverUrl: undefined,
+      }),
+    );
 
     const params = Promise.resolve({ locale: 'en', id: 'test-channel-id' });
     render(await ChannelHomePage({ params }));
 
-    await waitFor(() => {
-      expect(screen.getByText('Channel Trailer')).toBeInTheDocument();
-    });
-  });
-});
-
-describe('Channel Routing - Performance', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
+    expect(screen.getByTestId('channel-tab-content')).toBeInTheDocument();
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should not make unnecessary API calls', async () => {
-    const mockChannel = createMockChannel();
-    mockGetChannelById.mockResolvedValue(mockChannel);
+  it('propagates API errors cleanly', async () => {
+    mockLoadChannelById.mockRejectedValue(new Error('Network error'));
 
     const params = Promise.resolve({ locale: 'en', id: 'test-channel-id' });
-    render(await ChannelHomePage({ params }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Channel Trailer')).toBeInTheDocument();
-    });
-
-    expect(mockGetChannelById).toHaveBeenCalledTimes(1);
+    await expect(ChannelHomePage({ params })).rejects.toThrow('Network error');
   });
 
-  it('should handle concurrent renders', async () => {
-    const mockChannel = createMockChannel();
-    mockGetChannelById.mockResolvedValue(mockChannel);
-
-    const params1 = Promise.resolve({ locale: 'en', id: 'channel-1' });
-    const params2 = Promise.resolve({ locale: 'en', id: 'channel-2' });
+  it('fetches channel data once per render and supports concurrent renders', async () => {
+    mockLoadChannelById.mockResolvedValue(createMockChannel());
 
     const [result1, result2] = await Promise.all([
-      ChannelHomePage({ params: params1 }),
-      ChannelHomePage({ params: params2 }),
+      ChannelHomePage({ params: Promise.resolve({ locale: 'en', id: 'channel-1' }) }),
+      ChannelHomePage({ params: Promise.resolve({ locale: 'en', id: 'channel-2' }) }),
     ]);
 
     expect(result1).toBeTruthy();
     expect(result2).toBeTruthy();
-    expect(mockGetChannelById).toHaveBeenCalledWith('channel-1');
-    expect(mockGetChannelById).toHaveBeenCalledWith('channel-2');
+    expect(mockLoadChannelById).toHaveBeenCalledTimes(2);
+    expect(mockLoadChannelById).toHaveBeenCalledWith('channel-1');
+    expect(mockLoadChannelById).toHaveBeenCalledWith('channel-2');
   });
 });

@@ -42,13 +42,14 @@ describe('API Client - apiRequestServer', () => {
     jest.clearAllMocks();
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should make successful GET request without auth', async () => {
+  it('should make successful GET request without auth', async () => {
     const mockResponse = { data: { id: '1', title: 'Test Video' } };
 
     (global.fetch as jest.Mock).mockResolvedValueOnce({
       ok: true,
       status: 200,
+      statusText: 'OK',
+      headers: new Headers(),
       json: async () => mockResponse,
     });
 
@@ -72,14 +73,15 @@ describe('API Client - apiRequestServer', () => {
     );
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should make successful POST request with body', async () => {
+  it('should make successful POST request with body', async () => {
     const mockResponse = { success: true, id: '123' };
     const requestBody = { title: 'New Video', description: 'Test' };
 
     (global.fetch as jest.Mock).mockResolvedValueOnce({
       ok: true,
       status: 201,
+      statusText: 'Created',
+      headers: new Headers(),
       json: async () => mockResponse,
     });
 
@@ -107,18 +109,18 @@ describe('API Client - apiRequestServer', () => {
     );
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should include auth headers when authContext provided', async () => {
+  it('should include auth headers when authContext provided', async () => {
     const mockResponse = { data: {} };
     const authContext = {
       accessToken: 'test-access-token',
-      
       channelId: 'channel-456',
     };
 
     (global.fetch as jest.Mock).mockResolvedValueOnce({
       ok: true,
       status: 200,
+      statusText: 'OK',
+      headers: new Headers(),
       json: async () => mockResponse,
     });
 
@@ -137,7 +139,6 @@ describe('API Client - apiRequestServer', () => {
       expect.objectContaining({
         headers: expect.objectContaining({
           'Authorization': 'Bearer test-access-token',
-          'userId': 'user-123',
           'channelId': 'channel-456',
         }),
       })
@@ -293,13 +294,14 @@ describe('API Client - apiRequestServer', () => {
     );
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should handle DELETE requests', async () => {
+  it('should handle DELETE requests', async () => {
     const mockResponse = { success: true };
 
     (global.fetch as jest.Mock).mockResolvedValueOnce({
       ok: true,
       status: 200,
+      statusText: 'OK',
+      headers: new Headers(),
       json: async () => mockResponse,
     });
 
@@ -322,14 +324,15 @@ describe('API Client - apiRequestServer', () => {
     );
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should handle PUT requests with body', async () => {
+  it('should handle PUT requests with body', async () => {
     const mockResponse = { success: true };
     const updateData = { title: 'Updated Title' };
 
     (global.fetch as jest.Mock).mockResolvedValueOnce({
       ok: true,
       status: 200,
+      statusText: 'OK',
+      headers: new Headers(),
       json: async () => mockResponse,
     });
 

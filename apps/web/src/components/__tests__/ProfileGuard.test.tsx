@@ -77,6 +77,7 @@ jest.mock('@/hooks/useLanguage', () => ({
 
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { usePathname } from 'next/navigation';
+import { logger } from '@/lib/logger-client';
 
 const mockUseMultiAccount = useMultiAccount as jest.MockedFunction<typeof useMultiAccount>;
 const mockUsePathname = usePathname as jest.MockedFunction<typeof usePathname>;
@@ -107,8 +108,15 @@ describe('ProfileGuard', () => {
     jest.clearAllMocks();
     mockUsePathname.mockReturnValue('/en/videos');
     // Default to English locale
+    localStorage.clear();
     mockUseLanguage.mockReturnValue({
-      t: { profile: { checking: 'Checking profile...' } },
+      t: {
+        profile: {
+          checkingProfile: 'Checking profile...',
+          redirectingToProfileCreation: 'Redirecting to profile creation...',
+          redirecting: 'Redirecting...',
+        },
+      },
       lang: 'en',
       locale: 'en',
       dir: 'ltr',
@@ -134,8 +142,7 @@ describe('ProfileGuard', () => {
     expect(screen.getByText('Protected Content')).toBeInTheDocument();
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should render children when on profile creation page', () => {
+  it('should render children when on profile creation page without a profile', async () => {
     mockUseMultiAccount.mockReturnValue(createMockContext({
       user: {
         id: 'user-123',
@@ -147,6 +154,7 @@ describe('ProfileGuard', () => {
       loading: false
     }));
     mockUsePathname.mockReturnValue('/en/profile/create');
+    mockCheckProfileExists.mockResolvedValue(false);
 
     render(
       <ProfileGuard>
@@ -154,12 +162,13 @@ describe('ProfileGuard', () => {
       </ProfileGuard>
     );
 
-    expect(screen.getByText('Profile Creation')).toBeInTheDocument();
-    expect(mockCheckProfileExists).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(screen.getByText('Profile Creation')).toBeInTheDocument();
+    });
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should show loading state while checking profile', async () => {
+  it('should show loading state while checking profile', async () => {
     mockUseMultiAccount.mockReturnValue(createMockContext({
       user: {
         id: 'user-123',
@@ -266,8 +275,7 @@ describe('ProfileGuard', () => {
     });
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should handle profile check errors gracefully', async () => {
+  it('should handle profile check errors gracefully', async () => {
     mockUseMultiAccount.mockReturnValue(createMockContext({
       user: {
         id: 'user-123',
@@ -280,7 +288,7 @@ describe('ProfileGuard', () => {
     }));
     mockCheckProfileExists.mockRejectedValue(new Error('Network error'));
 
-    const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
+    const loggerSpy = jest.spyOn(logger, 'error').mockImplementation();
 
     render(
       <ProfileGuard>
@@ -292,19 +300,18 @@ describe('ProfileGuard', () => {
       expect(screen.getByText('Protected Content')).toBeInTheDocument();
     });
 
-    expect(consoleSpy).toHaveBeenCalledWith(
-      'Error checking profile:',
+    expect(loggerSpy).toHaveBeenCalledWith(
+      '[ProfileGuard] ❌ Exception in checkProfile:',
       expect.any(Error)
     );
 
-    consoleSpy.mockRestore();
+    loggerSpy.mockRestore();
   });
 
-  // Quarantined: fails on main, tracked in #206.
-  it.skip('should show Arabic loading message when locale is ar', async () => {
+  it('should show Arabic loading message when locale is ar', async () => {
     // Set Arabic locale
     mockUseLanguage.mockReturnValue({
-      t: { profile: { checking: 'جاري التحقق من الملف الشخصي...' } },
+      t: { profile: { checkingProfile: 'جاري التحقق من الملف الشخصي...' } },
       lang: 'ar',
       locale: 'ar',
       dir: 'rtl',

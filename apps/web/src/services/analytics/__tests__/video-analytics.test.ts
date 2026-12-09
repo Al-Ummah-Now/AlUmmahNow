@@ -15,6 +15,7 @@
 
 import { VideoAnalytics, getVideoAnalytics, destroyVideoAnalytics, clearAllAnalytics } from '../video-analytics';
 import { VideoEventType, type AnalyticsEvent } from '../types';
+import { logger } from '@/lib/logger-client';
 
 // Consent: granted by default in this suite; the consent-gating tests flip it.
 const mockHasConsent = jest.fn(() => true);
@@ -151,14 +152,13 @@ describe('VideoAnalytics', () => {
       analytics.destroy();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should include userId in events when provided', () => {
+    it('should omit userId from events for privacy even when provided', () => {
       const analytics = new VideoAnalytics('video-1', 'user-123');
       analytics.trackPlay();
 
       // Access private queue to verify event structure
       const queue = (analytics as any).eventQueue;
-      expect(queue[0].userId).toBe('user-123');
+      expect(queue[0].userId).toBeUndefined();
 
       analytics.destroy();
     });
@@ -491,22 +491,20 @@ describe('VideoAnalytics', () => {
       analytics.destroy();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should enable debug logging when explicitly configured', () => {
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
+    it('should enable debug logging when explicitly configured', () => {
+      const debugSpy = jest.spyOn(logger, 'debug').mockImplementation();
 
       const analytics = new VideoAnalytics('video-1', undefined, {
         enableDebugLogging: true
       });
       analytics.trackPlay();
 
-      expect(consoleSpy).toHaveBeenCalledWith(
-        '[VideoAnalytics]',
-        VideoEventType.PLAY,
-        expect.any(Object)
+      expect(debugSpy).toHaveBeenCalledWith(
+        `[VideoAnalytics] ${VideoEventType.PLAY}`,
+        expect.objectContaining({ eventType: VideoEventType.PLAY })
       );
 
-      consoleSpy.mockRestore();
+      debugSpy.mockRestore();
       analytics.destroy();
     });
   });
@@ -598,8 +596,7 @@ describe('VideoAnalytics', () => {
       analytics.destroy();
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should include correct event metadata', () => {
+    it('should include correct event metadata', () => {
       const analytics = new VideoAnalytics('video-1', 'user-1');
 
       analytics.trackSeek(5, 15);
@@ -608,7 +605,7 @@ describe('VideoAnalytics', () => {
       const event = queue[0];
 
       expect(event.videoId).toBe('video-1');
-      expect(event.userId).toBe('user-1');
+      expect(event.userId).toBeUndefined();
       expect(event.sessionId).toBeTruthy();
       expect(event.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
       expect(typeof event.relativeTime).toBe('number');
@@ -977,9 +974,8 @@ describe('VideoAnalytics', () => {
       expect(quartilesFired.size).toBe(0);
     });
 
-    // Quarantined: fails on main, tracked in #206.
-    it.skip('should log debug message when quartile already tracked', () => {
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
+    it('should log debug message when quartile already tracked', () => {
+      const debugSpy = jest.spyOn(logger, 'debug').mockImplementation();
 
       const analytics = new VideoAnalytics('video-1', undefined, {
         enableDebugLogging: true
@@ -988,11 +984,11 @@ describe('VideoAnalytics', () => {
       analytics.trackQuartile(25);
       analytics.trackQuartile(25);
 
-      expect(consoleSpy).toHaveBeenCalledWith(
+      expect(debugSpy).toHaveBeenCalledWith(
         '[VideoAnalytics] Quartile 25% already tracked, skipping'
       );
 
-      consoleSpy.mockRestore();
+      debugSpy.mockRestore();
       analytics.destroy();
     });
   });
