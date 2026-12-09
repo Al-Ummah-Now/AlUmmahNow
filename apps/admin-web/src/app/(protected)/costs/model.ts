@@ -166,6 +166,7 @@ export interface SettingsForm {
   budgetLevels: string;
   projectedAlert: boolean;
   spikeFactor: string;
+  spikeBaselineDays: string;
   spikeMinUsd: string;
   spikeTotalMinUsd: string;
   digestEnabled: boolean;
@@ -174,13 +175,14 @@ export interface SettingsForm {
   resendPlan: ResendPlan;
 }
 
-export type SettingsField = 'billingCycleStartDay' | 'budgetUsd' | 'budgetLevels' | 'spikeFactor' | 'spikeMinUsd' | 'spikeTotalMinUsd';
+export type SettingsField = 'billingCycleStartDay' | 'budgetUsd' | 'budgetLevels' | 'spikeFactor' | 'spikeBaselineDays' | 'spikeMinUsd' | 'spikeTotalMinUsd';
 
 /** The limits mergeCostAlertSettings applies (budget levels in percent here). */
 export const SETTINGS_LIMITS = {
   billingCycleStartDay: COST_ALERT_RANGES.billingCycleStartDay,
   budgetUsd: COST_ALERT_RANGES.budgetUsd,
   spikeFactor: COST_ALERT_RANGES.spikeFactor,
+  spikeBaselineDays: COST_ALERT_RANGES.spikeBaselineDays,
   spikeMinUsd: COST_ALERT_RANGES.spikeMinUsd,
   spikeTotalMinUsd: COST_ALERT_RANGES.spikeTotalMinUsd,
   levelPercent: { min: COST_ALERT_RANGES.budgetLevel.min * 100, max: COST_ALERT_RANGES.budgetLevel.max * 100 },
@@ -196,6 +198,7 @@ export function settingsToForm(s: CostAlertSettings): SettingsForm {
     budgetLevels: s.budgetLevels.map((l) => trimNumber(l * 100)).join(', '),
     projectedAlert: s.projectedAlert,
     spikeFactor: trimNumber(s.spikeFactor),
+    spikeBaselineDays: trimNumber(s.spikeBaselineDays ?? COST_ALERT_DEFAULTS.spikeBaselineDays),
     spikeMinUsd: trimNumber(s.spikeMinUsd),
     spikeTotalMinUsd: trimNumber(s.spikeTotalMinUsd),
     digestEnabled: s.digestEnabled,
@@ -243,6 +246,8 @@ export function validateSettingsForm(form: SettingsForm): { errors: Partial<Reco
   if (!Number.isInteger(billingCycleStartDay)) errors.billingCycleStartDay = { key: 'costs.thresholds.billingCycleWholeDay' };
   const budgetUsd = form.budgetUsd.trim() === '' ? null : num('budgetUsd');
   const spikeFactor = num('spikeFactor');
+  const spikeBaselineDays = num('spikeBaselineDays');
+  if (!errors.spikeBaselineDays && !Number.isInteger(spikeBaselineDays)) errors.spikeBaselineDays = { key: 'costs.thresholds.errors.range', params: { min: SETTINGS_LIMITS.spikeBaselineDays.min, max: SETTINGS_LIMITS.spikeBaselineDays.max } };
   const spikeMinUsd = num('spikeMinUsd');
   const spikeTotalMinUsd = num('spikeTotalMinUsd');
   const levels = readLevels(form.budgetLevels);
@@ -260,6 +265,7 @@ export function validateSettingsForm(form: SettingsForm): { errors: Partial<Reco
       budgetLevels: shares,
       projectedAlert: form.projectedAlert,
       spikeFactor,
+      spikeBaselineDays,
       spikeMinUsd,
       spikeTotalMinUsd,
       digestEnabled: form.digestEnabled,

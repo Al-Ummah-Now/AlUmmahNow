@@ -18,7 +18,7 @@ import {
   type ModerationCategoryPolicy,
   type ModerationSignal,
 } from '@al-ummah/shared-types';
-import { isInternalVideoKey } from '@al-ummah/shared-types';
+import { DEFAULT_MODERATION_DAILY_NEURON_CAP, isInternalVideoKey, neuronCapProblem, storedNeuronCap } from '@al-ummah/shared-types';
 
 export interface D1StatementLike {
   bind(...values: unknown[]): D1StatementLike;
@@ -304,9 +304,7 @@ export async function setCommentHidden(
 
 // ---------- config ----------
 
-const DEFAULT_CAP = 10_000;
-
-export async function readConfig(db: D1Like, envCap?: string): Promise<AiModerationConfig & { updatedAt: string | null; updatedBy: string | null }> {
+export async function readConfig(db: D1Like): Promise<AiModerationConfig & { updatedAt: string | null; updatedBy: string | null }> {
   const rows = await db.prepare('SELECT key, value, updated_by, updated_at FROM moderation_config').all<{ key: string; value: string; updated_by: string | null; updated_at: string }>();
   const map = new Map((rows.results ?? []).map((r) => [r.key, r]));
   const parse = <T>(key: string): T | undefined => {
@@ -320,11 +318,11 @@ export async function readConfig(db: D1Like, envCap?: string): Promise<AiModerat
   };
   const latest = [...map.values()].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))[0];
   const cap = parse<number>('daily_neuron_cap');
-  const envCapNum = Number(envCap);
   const share = parse<number>('live_chat_share');
   return {
     enabled: parse<boolean>('enabled') === true,
-    dailyNeuronCap: typeof cap === 'number' ? cap : Number.isFinite(envCapNum) && envCap ? envCapNum : DEFAULT_CAP,
+    // One source (#1427): the admin's value, else the code default (no deploy-time copy)
+    dailyNeuronCap: storedNeuronCap(cap) ?? DEFAULT_MODERATION_DAILY_NEURON_CAP,
     liveChatShare: typeof share === 'number' && share >= 0 && share <= 1 ? share : DEFAULT_LIVE_CHAT_SHARE,
     extensionsEnabled: parse<boolean>('extensions_enabled') === true,
     policies: parse<AiModerationConfig['policies']>('policies') ?? {},
@@ -344,8 +342,9 @@ export interface ConfigPatch {
 
 /** Validates a config patch. Refuses `hide` outside spam/charity_scam (spec M2). */
 export function validateConfigPatch(patch: ConfigPatch): string | null {
-  if (patch.dailyNeuronCap !== undefined && (!Number.isFinite(patch.dailyNeuronCap) || patch.dailyNeuronCap < 0 || patch.dailyNeuronCap > 10_000_000)) {
-    return 'dailyNeuronCap must be between 0 and 10,000,000';
+  if (patch.dailyNeuronCap !== undefined) {
+    const problem = neuronCapProblem(patch.dailyNeuronCap);
+    if (problem) return problem;
   }
   if (patch.liveChatShare !== undefined && (!Number.isFinite(patch.liveChatShare) || patch.liveChatShare < 0 || patch.liveChatShare > 1)) return 'liveChatShare must be between 0 and 1';
   for (const [category, policy] of Object.entries(patch.policies ?? {})) {

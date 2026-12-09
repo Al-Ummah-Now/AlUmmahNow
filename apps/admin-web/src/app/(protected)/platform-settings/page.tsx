@@ -23,6 +23,9 @@ import {
   getPlatformLimitsHistory,
   readRetentionPurges,
   startRetentionPurge,
+  getAlertRecipients,
+  getAlertRecipientsHistory,
+  saveAlertRecipients,
 } from '@/lib/api/admin';
 import { getAdminSession } from '@/lib/auth';
 import { canManageMedia, canManagePlatformSettings, isSuperAdmin } from '@/lib/roles';
@@ -33,6 +36,7 @@ import { NotificationMenuSetting } from './NotificationMenuSetting';
 import { DownloadRateLimitSetting } from './DownloadRateLimitSetting';
 import { RetentionSetting } from './RetentionSetting';
 import { CommunityUploadsSetting, RateLimitsSetting } from './PlatformLimitsSetting';
+import { AlertRecipientsSetting } from './AlertRecipientsSetting';
 import { QafSetting } from './QafSetting';
 import { YoutubeImportSetting } from './YoutubeImportSetting';
 import { featureStates, type FeatureStates } from '@/lib/features/states';
@@ -54,7 +58,7 @@ export default async function PlatformSettingsPage() {
   const canEditPlatform = canManagePlatformSettings(session?.user.role);
   const showQaf = isSuperAdmin(session?.user.role);
   const showCredentials = showQaf;
-  const [[settingsResult, historyResult, downloadRateLimitResult, downloadRateLimitHistoryResult, youtubeResult, qafResult, credentialsResult], [rateLimitsResult, rateLimitsHistoryResult, communityResult, communityHistoryResult], features, [retentionResult, retentionHistoryResult, purgesResult]] = await Promise.all([
+  const [[settingsResult, historyResult, downloadRateLimitResult, downloadRateLimitHistoryResult, youtubeResult, qafResult, credentialsResult, alertRecipientsResult, alertRecipientsHistoryResult], [rateLimitsResult, rateLimitsHistoryResult, communityResult, communityHistoryResult], features, [retentionResult, retentionHistoryResult, purgesResult]] = await Promise.all([
     Promise.allSettled([
       getNotificationPlatformSettings(),
       getNotificationSettingsHistory(),
@@ -63,6 +67,8 @@ export default async function PlatformSettingsPage() {
       showYoutube ? getYoutubeImportSettings() : Promise.resolve(null),
       showQaf ? getQafSettings() : Promise.resolve(null),
       showCredentials ? getPlatformCredentials() : Promise.resolve(null),
+      getAlertRecipients(),
+      getAlertRecipientsHistory(),
     ]),
     Promise.allSettled([
       getEdgeRateLimits(),
@@ -117,6 +123,12 @@ export default async function PlatformSettingsPage() {
   const rateLimitsHistory = rateLimitsHistoryResult.status === 'fulfilled' ? rateLimitsHistoryResult.value.entries : [];
   const communityHistory = communityHistoryResult.status === 'fulfilled' ? communityHistoryResult.value.entries : [];
 
+  if (alertRecipientsResult.status === 'rejected') {
+    logger.error('[platform-settings] Could not load the alert recipients', { error: String(alertRecipientsResult.reason) });
+  }
+  const alertRecipients = alertRecipientsResult.status === 'fulfilled' ? alertRecipientsResult.value : null;
+  const alertRecipientsHistory = alertRecipientsHistoryResult.status === 'fulfilled' ? alertRecipientsHistoryResult.value.entries : [];
+
   return (
     <HelpTips tips={tipsFor(locale, 'platform-settings')}>
     <div>
@@ -158,6 +170,11 @@ export default async function PlatformSettingsPage() {
         <CommunityUploadsSetting view={community} history={communityHistory} save={saveCommunityUploadLimits} />
       ) : (
         <ErrorAlert testId="community-uploads-error">{t('platformSettings.communityUploadsLoadFailed')}</ErrorAlert>
+      )}
+      {alertRecipients ? (
+        <AlertRecipientsSetting view={alertRecipients} history={alertRecipientsHistory} save={saveAlertRecipients} />
+      ) : (
+        <ErrorAlert testId="alert-recipients-load-error">{t('alertRecipients.loadFailed')}</ErrorAlert>
       )}
       {showQaf && (qafResult.status === 'fulfilled' && qafResult.value ? (
         <QafSetting initial={qafResult.value} save={saveQafSettings} />

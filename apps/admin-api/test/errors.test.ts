@@ -54,7 +54,8 @@ import {
   setErrorAssignee,
   setErrorStatus,
 } from '../src/lib/errors-store';
-import { alertRecipient, isAlertWorthy, renderErrorAlert, sendErrorAlerts, ERROR_ALERT_LIMITS } from '../src/lib/errors-alerts';
+import { isAlertWorthy, renderErrorAlert, sendErrorAlerts, ERROR_ALERT_LIMITS } from '../src/lib/errors-alerts';
+import { alertRecipientsFor, clearAlertRecipientsCache } from '../src/lib/alert-recipients';
 import { consumeErrorQueue, enqueueIngest, retryDelaySeconds, type ErrorIngestMessage } from '../src/endpoints/errors/ErrorsIngest';
 import { mayRetry, retrySitePermissions, runRetry, SERVICE_RETRIES } from '../src/lib/errors-actions';
 import { contactMailItemKey, reportContactMailFailure } from '../src/lib/contact-mail-queue';
@@ -708,11 +709,18 @@ describe('alerts', () => {
     const out = await ingestErrorEvents(db, [ev({ kind: 'boundary' }), ev({ kind: 'boundary', message: 'Other error', test: true })], ctx());
     const mails: string[] = [];
     const fetchImpl = (async (_u: string, init?: RequestInit) => (mails.push(JSON.parse(String(init?.body)).subject), new Response('{"id":"e1"}'))) as typeof fetch;
-    const env = { ENVIRONMENT: 'production', RESEND_API_KEY: 'k', CONTACT_INBOX: 'support@alummahnow.net', ADMIN_WEB_URL: 'https://admin.alummahnow.net' };
+    const env = { ENVIRONMENT: 'production', RESEND_API_KEY: 'k', ADMIN_WEB_URL: 'https://admin.alummahnow.net' };
     assert.equal(await sendErrorAlerts(db, { ...env, ENVIRONMENT: 'stage' }, out, NOW, fetchImpl), 0);
     assert.equal(await sendErrorAlerts(db, env, out, NOW, fetchImpl), 1);
     assert.match(mails[0], /^New error in web: Cannot read properties/);
-    assert.equal(alertRecipient({ ERRORS_ALERT_TO: 'ops@alummahnow.net', CONTACT_INBOX: 'support@alummahnow.net' }), 'ops@alummahnow.net');
+    // The recipients are an admin setting (Platform settings → Alert recipients, #1433), the support inbox by default
+    clearAlertRecipientsCache();
+    assert.deepEqual(await alertRecipientsFor(db, 'errors'), ['support@alummahnow.net']);
+    await db.prepare("INSERT INTO site_settings (key, value, updated_by, updated_at) VALUES ('alert-recipients', ?, 'owner', '')").bind(JSON.stringify({ errors: ['ops@alummahnow.net'], status: ['support@alummahnow.net'], cost: [], contact: ['support@alummahnow.net'] })).run();
+    clearAlertRecipientsCache();
+    assert.deepEqual(await alertRecipientsFor(db, 'errors'), ['ops@alummahnow.net']);
+    clearAlertRecipientsCache();
+    await db.prepare("DELETE FROM site_settings WHERE key = 'alert-recipients'").run();
 
     // Over the hourly limit: recorded, not mailed
     const many = await ingestErrorEvents(db, Array.from({ length: ERROR_ALERT_LIMITS.perHour + 2 }, (_, i) => ev({ kind: 'boundary', message: `Distinct failure kind ${'abcdefghijklmnopqrstuvwxyz'[i]}` })), ctx());
@@ -732,7 +740,7 @@ describe('alerts', () => {
     ], ctx());
     const mails: string[] = [];
     const fetchImpl = (async (_u: string, init?: RequestInit) => (mails.push(JSON.parse(String(init?.body)).subject), new Response('{"id":"e1"}'))) as typeof fetch;
-    const env = { ENVIRONMENT: 'production', RESEND_API_KEY: 'k', CONTACT_INBOX: 'support@alummahnow.net' };
+    const env = { ENVIRONMENT: 'production', RESEND_API_KEY: 'k' };
     assert.equal(await sendErrorAlerts(db, env, out, NOW, fetchImpl), 1);
     assert.match(mails[0], /api-videos/);
     assert.equal(isAlertWorthy({ app: 'processor', kind: 'unhandled' }), true);

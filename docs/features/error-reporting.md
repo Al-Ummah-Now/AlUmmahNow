@@ -83,7 +83,8 @@ updated, reopened nor resolved, and no watermark is written. Unversioned
 updates, versions that are not ISO dates (any other fixed-width text) and
 future versions are applied as before.
 
-**Alerts**: production only, to `ERRORS_ALERT_TO` (else `CONTACT_INBOX`), for
+**Alerts**: production only, to the admin accounts on the **Errors** list of videos admin → Platform settings →
+Alert recipients (#1433; the support inbox by default, each admin can turn it off under Notifications), for
 new groups and spikes (this hour ≥ 50 and ≥ 10× the previous 24 h average),
 at most one per group per 6 hours and 10 mails an hour in all. Never for
 test errors. Each alert is recorded in the group's timeline. Items of child safety

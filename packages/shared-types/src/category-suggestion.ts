@@ -17,6 +17,7 @@ import { VideoCategory } from './upload-defaults';
 import { activeCategoryFingerprint, findVideoCategory, getActiveVideoCategories } from './video-categories';
 import { normalizeArabic } from './search/normalize';
 import type { SearchDb } from './search/store';
+import { neuronCapProblem, storedNeuronCap } from './ai-moderation';
 
 export const CATEGORY_PROMPT_VERSION = 'cat-v1';
 export const CATEGORY_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
@@ -534,23 +535,23 @@ export interface CategorizeConfig {
 }
 
 /**
- * Stored overrides over env defaults. Unlike moderation, suggestions are on by
+ * Stored overrides over the code defaults. Unlike moderation, suggestions are on by
  * default (no row = on): they only ever fill an empty field and never act on content.
  * The env var AI_CATEGORIZE_ENABLED="false" is the hard kill switch.
  */
-export function resolveCategorizeConfig(stored: unknown, env: { enabled?: string | undefined; cap?: string | undefined } = {}): CategorizeConfig & { envEnabled: boolean } {
+export function resolveCategorizeConfig(stored: unknown, env: { enabled?: string | undefined } = {}): CategorizeConfig & { envEnabled: boolean } {
   const s = (stored && typeof stored === 'object' ? stored : {}) as Partial<CategorizeConfig>;
-  const envCap = Number(env.cap);
-  const dailyNeuronCap =
-    typeof s.dailyNeuronCap === 'number' && s.dailyNeuronCap >= 0 ? s.dailyNeuronCap : env.cap && Number.isFinite(envCap) && envCap >= 0 ? envCap : DEFAULT_CATEGORIZE_DAILY_NEURON_CAP;
+  // One source (#1427): the admin's value, else the code default (no deploy-time copy)
+  const dailyNeuronCap = storedNeuronCap(s.dailyNeuronCap) ?? DEFAULT_CATEGORIZE_DAILY_NEURON_CAP;
   const threshold = typeof s.threshold === 'number' && s.threshold >= 0 && s.threshold <= 1 ? s.threshold : CATEGORY_PRESELECT_THRESHOLD;
   return { enabled: s.enabled !== false, dailyNeuronCap, threshold, envEnabled: env.enabled !== 'false' };
 }
 
 export function validateCategorizeConfigPatch(patch: Partial<CategorizeConfig>): string | null {
   if (patch.enabled !== undefined && typeof patch.enabled !== 'boolean') return 'enabled must be a boolean';
-  if (patch.dailyNeuronCap !== undefined && (!Number.isFinite(patch.dailyNeuronCap) || patch.dailyNeuronCap < 0 || patch.dailyNeuronCap > 10_000_000)) {
-    return 'dailyNeuronCap must be between 0 and 10,000,000';
+  if (patch.dailyNeuronCap !== undefined) {
+    const problem = neuronCapProblem(patch.dailyNeuronCap);
+    if (problem) return problem;
   }
   if (patch.threshold !== undefined && (!Number.isFinite(patch.threshold) || patch.threshold < 0.3 || patch.threshold > 0.95)) {
     return 'threshold must be between 0.3 and 0.95';

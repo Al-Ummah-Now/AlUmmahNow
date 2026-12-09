@@ -63,7 +63,6 @@ export interface CategorizeEnv {
   AI?: AiBinding | undefined;
   AI_GATEWAY_ID?: string | undefined;
   AI_CATEGORIZE_ENABLED?: string | undefined;
-  AI_CATEGORIZE_DAILY_NEURON_CAP?: string | undefined;
   /** "true" on QA and stage only: `[e2e-category:<value>]` in the text answers without a model call. */
   CATEGORY_AI_TEST_HOOK?: string | undefined;
 }
@@ -98,7 +97,7 @@ async function loadConfig(env: CategorizeEnv) {
   } catch {
     stored = undefined;
   }
-  return resolveCategorizeConfig(stored, { enabled: env.AI_CATEGORIZE_ENABLED, cap: env.AI_CATEGORIZE_DAILY_NEURON_CAP });
+  return resolveCategorizeConfig(stored, { enabled: env.AI_CATEGORIZE_ENABLED });
 }
 
 interface StoredVideo {

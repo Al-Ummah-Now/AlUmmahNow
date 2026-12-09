@@ -14,6 +14,7 @@
  * - Idempotent: a delivery already sent (or sunk/skipped) is not sent again,
  *   and Resend gets an Idempotency-Key per email.
  */
+import { contactInboxes, contactReplyTo } from './contact-inboxes';
 import type { AdminBindings } from '../base/types';
 import { newErrorRef, scrubEvent, type ChannelMoveMailJob } from '@al-ummah/shared-types';
 import { logger } from './logger';
@@ -169,13 +170,14 @@ export async function processContactMailJob(env: AdminBindings, msg: QueueMessag
     if (current === undefined) return 'done';
     if (current && DONE.has(current)) return 'done';
 
-    const inbox = env.CONTACT_INBOX?.trim() || undefined;
+    const inbox = await contactReplyTo(db);
     let result: Awaited<ReturnType<typeof sendContactEmail>>;
     if (job.kind === 'notify') {
-      if (!inbox) result = { status: 'skipped' };
+      const [to, ...alsoTo] = await contactInboxes(db);
+      if (!to) result = { status: 'skipped' };
       // A test message (E2E address outside production) never reaches the real inbox
       else if (isSinkAddress(message.email, env.ENVIRONMENT)) result = { status: 'sunk' };
-      else result = await sendContactEmail(env, renderInboxNotification(message, { to: inbox, adminUrl: env.ADMIN_WEB_URL, environment: env.ENVIRONMENT }), { idempotencyKey: `contact-notify-${message.id}` });
+      else result = await sendContactEmail(env, { ...renderInboxNotification(message, { to, adminUrl: env.ADMIN_WEB_URL, environment: env.ENVIRONMENT }), alsoTo }, { idempotencyKey: `contact-notify-${message.id}` });
     } else if (job.kind === 'ack') {
       result = await sendContactEmail(env, renderAcknowledgement(message, { replyTo: inbox, environment: env.ENVIRONMENT }), { idempotencyKey: `contact-ack-${message.id}` });
     } else {

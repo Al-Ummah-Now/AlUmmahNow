@@ -85,7 +85,8 @@ needs-action item on the admin **Errors** page (`reportNeedsAction`, key `status
 source `status`), which admin-api emails in production like every other critical item. It is
 resolved automatically when the component is back. Nothing is sent during a maintenance window for
 that component. When the **admin API** itself is out (it is the Errors ingest), the production run also mails the
-alert directly through Resend to `ALERT_EMAIL_TO`. Internal components alert like public ones.
+alert directly through Resend to the **Status outages** list of videos admin → Platform settings → Alert
+recipients (#1433; admin-api copies it into `status_settings` in STATUS_DB; the support inbox by default). Internal components alert like public ones.
 
 ## Public endpoints
 

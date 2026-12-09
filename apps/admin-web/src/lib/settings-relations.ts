@@ -82,6 +82,7 @@ export const SETTING_IDS = [
   'platform-qaf',
   'platform-youtube-import',
   'platform-credentials',
+  'platform-alert-recipients',
 
   // Captions & translation (/captions-settings — CAPTION-SETTINGS agent)
   'caption-budget',
@@ -210,6 +211,14 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     route: '/platform-settings',
     anchor: 'community-uploads',
     labelKey: 'relatedSettings.items.platformCommunityUploads',
+    pageLabelKey: 'nav.platformSettings',
+    access: 'any_admin',
+  },
+  'platform-alert-recipients': {
+    id: 'platform-alert-recipients',
+    route: '/platform-settings',
+    anchor: 'alert-recipients',
+    labelKey: 'relatedSettings.items.platformAlertRecipients',
     pageLabelKey: 'nav.platformSettings',
     access: 'any_admin',
   },
@@ -861,6 +870,7 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
   { from: 'platform-youtube-import', to: 'media-r2-transcode', kind: 'affects' },
 
   { from: 'platform-credentials', to: 'costs-connections', kind: 'shared_credential' },
+  { from: 'platform-alert-recipients', to: 'costs-thresholds', kind: 'affects' },
   { from: 'platform-credentials', to: 'media-providers', kind: 'affects' },
   { from: 'platform-credentials', to: 'media-r2-transcode', kind: 'affects' },
   { from: 'platform-credentials', to: 'costs-r2', kind: 'shared_credential' },

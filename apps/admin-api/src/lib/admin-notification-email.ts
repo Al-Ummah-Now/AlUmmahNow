@@ -3,22 +3,27 @@ import type { AdminBindings } from '../base/types';
 import { allowedNotificationCategories, type NotificationCategory } from './admin-notifications';
 import { sendContactEmail } from './contact-email';
 import { renderEmail } from './email/layout';
-import { alertRecipient } from './errors-alerts';
+import { readAlertRecipientsState } from './alert-recipients';
 import { logger } from './logger';
 
 interface Preference { category: NotificationCategory; enabled: number; locale: string }
 
 export async function notificationEmailPreferences(env: AdminBindings, userId: string, email?: string) {
-  const [saved, costs] = await Promise.all([
+  const [saved, costs, recipients] = await Promise.all([
     env.REPORTS_DB.prepare('SELECT category, enabled, locale FROM admin_notification_email WHERE user_id = ? ORDER BY rowid DESC')
       .bind(userId).all<Preference>(),
     env.COSTS_DB?.prepare("SELECT kind, locale FROM cost_alert_subscriptions WHERE user_id = ? AND kind IN ('budget', 'spike')")
       .bind(userId).all<{ kind: string; locale: string }>().catch(() => undefined),
+    readAlertRecipientsState(env.REPORTS_DB).then((s) => s.recipients),
   ]);
+  // Platform settings → Alert recipients (#1433): a staff address listed for a kind gets that category's email
+  // until the admin chooses otherwise here (the old ERRORS_ALERT_TO / CONTACT_INBOX routing, still staff only)
+  const listed = (list: string[]) => !!email && list.includes(email.trim().toLowerCase());
   const byCategory = new Map(saved.results?.map((row) => [row.category, row]));
   const legacyCosts = new Set(costs?.results?.map((row) => row.kind));
-  const legacyErrors = env.ENVIRONMENT === 'production' && !!email && alertRecipient(env)?.toLowerCase() === email.toLowerCase();
-  const legacyContact = !!email && env.CONTACT_INBOX?.trim().toLowerCase() === email.toLowerCase();
+  const legacyErrors = env.ENVIRONMENT === 'production' && listed(recipients.errors);
+  const legacyContact = listed(recipients.contact);
+  const listedCosts = listed(recipients.cost);
   const [latest] = saved.results ?? [];
   return {
     locale: (latest?.locale ?? costs?.results?.[0]?.locale) === 'ar' ? 'ar' as const : 'en' as const,
@@ -26,7 +31,7 @@ export async function notificationEmailPreferences(env: AdminBindings, userId: s
       const preference = byCategory.get(category);
       if (category === 'approvals' && !legacyApproval) return false;
       if (preference) return Boolean(preference.enabled);
-      if (category === 'costs') return costKind ? legacyCosts.has(costKind) : legacyCosts.size > 0;
+      if (category === 'costs') return listedCosts || (costKind ? legacyCosts.has(costKind) : legacyCosts.size > 0);
       return (category === 'errors' && legacyErrors) || (category === 'contact' && legacyContact) || category === 'approvals';
     },
   };

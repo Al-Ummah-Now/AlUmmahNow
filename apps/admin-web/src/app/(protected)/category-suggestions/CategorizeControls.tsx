@@ -9,7 +9,7 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber } from '@/i18n/translate';
 import { ErrorAlert, cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
-import { parseDigits } from '@al-ummah/shared-types';
+import { AI_DAILY_NEURON_CAP_RANGE, DEFAULT_CATEGORIZE_DAILY_NEURON_CAP, parseDigits } from '@al-ummah/shared-types';
 import { NumberField } from '@/components/forms/NumberField';
 import { FeatureStatusLine } from '@/components/features/FeatureStatusLine';
 import type { FeatureItem } from '@/lib/api/features';
@@ -60,8 +60,9 @@ export function CategorizeSettings({ initial, feature }: { initial: CategorizeCo
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-fg">{t('categorySuggestions.cap')}</span>
-          <NumberField min={0} step={1000} value={cap} onChange={(e) => { setCap(e.target.value); setSaved(false); }} className={fieldClass} data-testid="categorize-cap" />
+          <NumberField min={AI_DAILY_NEURON_CAP_RANGE.min} max={AI_DAILY_NEURON_CAP_RANGE.max} step={1000} value={cap} onChange={(e) => { setCap(e.target.value); setSaved(false); }} className={fieldClass} data-testid="categorize-cap" />
           <span className="text-fg-muted">{t('categorySuggestions.capHint')}</span>
+          <span className="text-fg-muted" data-testid="categorize-cap-range">{t('ai.dailyCapRange', { min: AI_DAILY_NEURON_CAP_RANGE.min, max: AI_DAILY_NEURON_CAP_RANGE.max, default: DEFAULT_CATEGORIZE_DAILY_NEURON_CAP })}</span>
         </label>
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-fg">{t('categorySuggestions.threshold')}</span>

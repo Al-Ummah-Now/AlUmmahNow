@@ -14,7 +14,6 @@ function setup(environment = 'qa', extra: Record<string, unknown> = {}) {
     INTERNAL_API_KEY: 'internal-key',
     REPORTS_DB: db,
     ENVIRONMENT: environment,
-    CONTACT_INBOX: 'support@alummahnow.net',
     CONTACT_MAIL_QUEUE: { sendBatch: async (batch: { body: unknown }[]) => { if (queue.failing) throw new Error('queue down'); queued.push(...batch.map((b) => b.body)); } },
     ERRORS_DLQ: { send: async (body: unknown) => { reports.push(body); } },
     ...extra,

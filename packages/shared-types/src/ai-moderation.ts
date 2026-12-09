@@ -90,6 +90,27 @@ export interface ModerationCategoryPolicy {
   enabled: boolean;
 }
 
+/**
+ * Daily Workers AI neuron caps (#1427): one admin value each (videos admin → AI moderation settings, and
+ * Category suggestions), stored in REPORTS_DB moderation_config. No deploy-time copy: the code default
+ * below applies until an admin saves one (the production value before the env vars were removed).
+ */
+export const AI_DAILY_NEURON_CAP_RANGE = { min: 0, max: 1_000_000 } as const;
+/** AI moderation's daily cap until an admin sets one (moderation is production-only; QA and stage keep it off). */
+export const DEFAULT_MODERATION_DAILY_NEURON_CAP = 100_000;
+
+/** A stored cap within AI_DAILY_NEURON_CAP_RANGE (a value saved before the range existed is held to it), else null. */
+export function storedNeuronCap(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < AI_DAILY_NEURON_CAP_RANGE.min) return null;
+  return Math.min(Math.round(value), AI_DAILY_NEURON_CAP_RANGE.max);
+}
+
+/** Validates a cap an admin sends; an error message, or null when it is a whole number in range. */
+export function neuronCapProblem(value: unknown): string | null {
+  const { min, max } = AI_DAILY_NEURON_CAP_RANGE;
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? null : `dailyNeuronCap must be a whole number from ${min} to ${max.toLocaleString('en-US')}`;
+}
+
 /** Most of the daily cap live chat may use until an admin says otherwise (wiki E17-D4) */
 export const DEFAULT_LIVE_CHAT_SHARE = 0.25;
 

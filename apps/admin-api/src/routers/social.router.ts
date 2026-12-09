@@ -20,6 +20,8 @@ import type { ProcessingClientEnv } from '../lib/processing/videosProcessing';
 import { lookupMany } from '../lib/moderation/reportMeta';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
+import { loadCostSettings } from '../lib/opsCost';
+import { xMonthlyCapCeiling } from '@al-ummah/shared-types';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -88,7 +90,15 @@ async function audited<T>(c: C, key: string, oldValue: unknown, newValue: unknow
   }
 }
 
-app.get('/', async (c) => c.json({ success: true, result: await callSocial(c.env, 'GET', '/admin', actorOf(c)) }));
+/** The X cap's ceiling: the monthly budget once set (COSTS_DB cost_settings, one source; #1427). */
+async function xCapCeiling(c: C) {
+  return xMonthlyCapCeiling((await loadCostSettings(c.env.COSTS_DB)).budgetUsd);
+}
+
+app.get('/', async (c) => {
+  const [view, ceiling] = await Promise.all([callSocial<Record<string, unknown>>(c.env, 'GET', '/admin', actorOf(c)), xCapCeiling(c)]);
+  return c.json({ success: true, result: { ...view, xCapCeiling: ceiling } });
+});
 
 app.get('/history', async (c) => {
   const limit = Math.min(Math.max(parseInt(c.req.query('limit') || '20', 10) || 20, 1), 100);
@@ -111,6 +121,13 @@ app.put('/settings', async (c) => {
   needManage(c);
   const body = await c.req.json().catch(() => null);
   if (!body || typeof body !== 'object') throw new HttpError(400, 'bad_request', 'A settings object is required');
+  const cap = (body as { xMonthlyCapUsd?: unknown }).xMonthlyCapUsd;
+  if (cap !== undefined) {
+    const ceiling = await xCapCeiling(c);
+    if (typeof cap !== 'number' || !Number.isFinite(cap) || cap < 0 || cap > ceiling.maxUsd) {
+      throw new HttpError(400, ceiling.fromBudget ? 'x_cap_over_budget' : 'invalid_x_cap', `xMonthlyCapUsd must be from 0 to ${ceiling.maxUsd}${ceiling.fromBudget ? ' (the monthly budget)' : ''}`);
+    }
+  }
   const current = await callSocial<{ settings: unknown }>(c.env, 'GET', '/admin', actorOf(c));
   const out = await audited(c, SOCIAL_SETTINGS_AUDIT_KEY, current.settings, body, () => callSocial<{ before: unknown; settings: unknown }>(c.env, 'PUT', '/admin/settings', actorOf(c), body));
   logger.info('[Social] Platform settings changed', { actorId: actorOf(c), settings: out.settings });

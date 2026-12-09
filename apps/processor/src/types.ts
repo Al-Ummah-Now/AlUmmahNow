@@ -123,8 +123,6 @@ export interface QueueEnvironment extends PushSenderEnv {
   AI?: { run(model: string, input: Record<string, unknown>, options?: Record<string, unknown>): Promise<unknown> };
   /** Env-level kill switch for AI moderation ("false" = off). */
   AI_MODERATION_ENABLED?: string;
-  /** Default daily Workers AI neuron cap for moderation (D1 moderation_config overrides). */
-  AI_MODERATION_DAILY_NEURON_CAP?: string;
   /** AI Gateway id; when set every Workers AI call goes through it. */
   AI_GATEWAY_ID?: string;
   /** Video JSON (api-videos' bucket): AI category suggestions read the text and write `category` (src/categorize). */
@@ -133,8 +131,6 @@ export interface QueueEnvironment extends PushSenderEnv {
   subtitles?: unknown;
   /** Env kill switch for AI category suggestions ("false" = off). */
   AI_CATEGORIZE_ENABLED?: string;
-  /** Default daily neuron cap for category suggestions (D1 moderation_config 'categorize' overrides). */
-  AI_CATEGORIZE_DAILY_NEURON_CAP?: string;
   /** Suggested Shorts (shorts/suggest.ts): neurons per UTC day; automatic runs use at most 60% of it */
   SHORTS_SUGGEST_DAILY_NEURON_CAP?: string;
   /** "true" on QA/stage only: E2E texts with [e2e-category:<value>] are answered without a model call. */

@@ -1,3 +1,4 @@
+import { contactInboxes } from '../../lib/contact-inboxes';
 import { addAdminNotifications } from '../../lib/admin-notifications';
 /**
  * POST /internal/contact: a Contact us message from the videos site.
@@ -91,10 +92,10 @@ export async function contactSubmit(c: Context<{ Bindings: AdminBindings }>): Pr
   }
   await addAdminNotifications(env, [{ key: `contact:${id}`, category: 'contact', href: `/contact/${encodeURIComponent(id)}` }]);
   // Mail is sent by the queue consumer (lib/contact-mail-queue.ts), never on this request
-  const inbox = env.CONTACT_INBOX?.trim();
-  const staffInbox = inbox && await env.REPORTS_DB.prepare('SELECT 1 FROM admin_staff WHERE active = 1 AND lower(email) = lower(?) AND role IN (?, ?) LIMIT 1')
-    .bind(inbox, 'admin', 'super_admin').first().catch(() => null);
-  const kinds = staffInbox ? ['ack'] as const : ['notify', 'ack'] as const;
+  // Contact recipients (Platform settings → Alert recipients, #1433): admins on the list get the admin
+  // notification instead, so the inbox email goes only when some address on it is not an admin's
+  const inboxes = await contactInboxes(env.REPORTS_DB);
+  const kinds = inboxes.length ? ['notify', 'ack'] as const : ['ack'] as const;
   const jobs = kinds.map((kind) => ({ v: 1 as const, kind, messageId: id }));
   if (!(await enqueueContactMail(env, jobs))) {
     // Stored, but the mail could not be queued: flag it for an admin to retry

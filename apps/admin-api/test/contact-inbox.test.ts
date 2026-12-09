@@ -136,8 +136,7 @@ describe('POST /internal/contact: verdict and automatic spam', () => {
       INTERNAL_API_KEY: 'internal-key',
       REPORTS_DB: db,
       ENVIRONMENT: 'qa',
-      CONTACT_INBOX: 'support@alummahnow.net',
-      CONTACT_MAIL_QUEUE: { sendBatch: async (batch: { body: unknown }[]) => void queued.push(...batch.map((b) => b.body)) },
+        CONTACT_MAIL_QUEUE: { sendBatch: async (batch: { body: unknown }[]) => void queued.push(...batch.map((b) => b.body)) },
       ERRORS_DLQ: { send: async () => undefined },
       ...extra,
     };

@@ -48,8 +48,6 @@ export interface AdminBindings {
   TOKEN_REVOCATIONS?: KVNamespace;
 
   // Environment variables
-  /** Default daily neuron cap shown when D1 has none (mirrors the processor's var) */
-  AI_MODERATION_DAILY_NEURON_CAP?: string;
   /** "1" where the creator-support test collector and test rail exist (QA, local; never production; wiki AUN-MEMBERS) */
   SUPPORT_TEST_PROVIDERS?: string;
   ENVIRONMENT: string;
@@ -88,8 +86,6 @@ export interface AdminBindings {
   // Contact us (lib/contact*.ts)
   /** Resend API key: Secrets Store RESEND_API_KEY (the auth server's sender), plain string in local dev */
   RESEND_API_KEY?: string | { get(): Promise<string> };
-  /** Support inbox notified of every new message, and the Reply-To of mail to senders */
-  CONTACT_INBOX?: string;
   /** From address of contact mail; default "Al Ummah Now <support@alummahnow.net>" */
   CONTACT_FROM?: string;
   /** admin-web origin, for the inbox link in notifications */
@@ -108,8 +104,6 @@ export interface AdminBindings {
   STATUS_PAGE_URL?: string;
 
   // Errors page (lib/errors-*.ts)
-  /** Admin notification address for new-error and spike alerts (production only); falls back to CONTACT_INBOX */
-  ERRORS_ALERT_TO?: string;
   /** Private source maps uploaded by the release, for symbolicating browser stacks */
   SOURCEMAPS?: R2Bucket;
   /** Opt-in scrubbed diagnostic log bundles linked by ERR-XXXX-XXXX (30-day R2 expiry) */

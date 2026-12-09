@@ -205,10 +205,6 @@
 		"LOG_LEVEL": "warn",
 		"WEBSOCKET_URL": "https://realtime.alummahnow.net",
 		"Issuer": "https://auth.alummahnow.net",
-		// Shown in admin when D1 has no cap; keep equal to the processor's value
-		"AI_MODERATION_DAILY_NEURON_CAP": "100000",
-		// Contact us: support inbox notified of new messages (Reply-To of mail to senders) and the inbox link
-		"CONTACT_INBOX": "support@alummahnow.net",
 		// Moderation requests to auth: this app's auth client (secret: worker secret
 		// AUTH_MODERATION_CLIENT_SECRET) and the admin web for evidence links
 		"AUTH_MODERATION_CLIENT_ID": "d7464de8-363d-4fc1-b1af-7c71653f0afc",
@@ -409,9 +405,6 @@
 				"LOG_LEVEL": "warn",
 				"WEBSOCKET_URL": "https://realtime.stage.alummahnow.net",
 				"Issuer": "https://auth.stage.alummahnow.net",
-				// Shown in admin when D1 has no cap; keep equal to the processor's value
-				"AI_MODERATION_DAILY_NEURON_CAP": "10000",
-				"CONTACT_INBOX": "support@alummahnow.net",
 				"AUTH_MODERATION_CLIENT_ID": "d7464de8-363d-4fc1-b1af-7c71653f0afc",
 				"ADMIN_WEB_URL": "https://admin.stage.alummahnow.net",
 				"NEWSLETTER_SITE_URL": "https://www.stage.alummahnow.net"

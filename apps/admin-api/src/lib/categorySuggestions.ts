@@ -393,7 +393,7 @@ export async function backfillPage(
 
 // ---------- config + usage ----------
 
-export async function readCategorizeConfig(reports: D1Like, env: { AI_CATEGORIZE_DAILY_NEURON_CAP?: string | undefined } = {}) {
+export async function readCategorizeConfig(reports: D1Like) {
   const row = await reports.prepare('SELECT value, updated_by, updated_at FROM moderation_config WHERE key = ?').bind(CATEGORIZE_CONFIG_KEY).first<{ value: string; updated_by: string | null; updated_at: string }>();
   let stored: unknown;
   try {
@@ -401,7 +401,7 @@ export async function readCategorizeConfig(reports: D1Like, env: { AI_CATEGORIZE
   } catch {
     stored = undefined;
   }
-  const { enabled, dailyNeuronCap, threshold } = resolveCategorizeConfig(stored, { cap: env.AI_CATEGORIZE_DAILY_NEURON_CAP });
+  const { enabled, dailyNeuronCap, threshold } = resolveCategorizeConfig(stored);
   return { enabled, dailyNeuronCap, threshold, updatedAt: row?.updated_at ?? null, updatedBy: row?.updated_by ?? null };
 }
 

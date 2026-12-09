@@ -35,7 +35,7 @@ function setup(over: Json = {}) {
       return c && typeof c === 'object' ? json(200, { success: true, result: c }) : json(c === undefined ? 404 : (c as number), { success: false, code: 'x', error: 'x' });
     },
   };
-  const env: Json = { REPORTS_DB: db, ENVIRONMENT: 'production', INTERNAL_API_KEY: 'k', RESEND_API_KEY: 'k', VIDEOS, ADMIN_WEB_URL: 'https://admin.example.org', CONTACT_INBOX: 'inbox@example.org', ERRORS_ALERT_TO: 'errors@example.org', CONTACT_MAIL_QUEUE: { send: async (b: SafetyMailJob) => void queue.push(b) }, ...over };
+  const env: Json = { REPORTS_DB: db, ENVIRONMENT: 'production', INTERNAL_API_KEY: 'k', RESEND_API_KEY: 'k', VIDEOS, ADMIN_WEB_URL: 'https://admin.example.org', CONTACT_MAIL_QUEUE: { send: async (b: SafetyMailJob) => void queue.push(b) }, ...over };
   const fetchImpl = (async (_u: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     if (over.refuse?.(body.to[0])) return new Response('no', { status: over.refuse(body.to[0]) });

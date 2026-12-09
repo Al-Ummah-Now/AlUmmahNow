@@ -577,3 +577,15 @@ describe('header: the shared builders, the way back and the Light / Dark control
     assert.match(ar, /data-label-dark="التبديل إلى الوضع الداكن" data-label-light="التبديل إلى الوضع الفاتح" hidden aria-label="التبديل إلى الوضع الداكن"/);
   });
 });
+
+describe('alert recipients (#1433)', () => {
+  it('reads the admin-set list from status_settings, else the support inbox', async () => {
+    const { statusAlertRecipients } = await import('../src/run');
+    const db = sqliteD1();
+    assert.deepEqual(await statusAlertRecipients(db), ['support@alummahnow.net']);
+    await db.prepare('INSERT INTO status_settings (key, value, updated_at) VALUES (?, ?, ?)').bind('alert-recipients', JSON.stringify(['ops@example.org', 'not an address', 'oncall@example.org']), '2026-12-08T00:00:00Z').run();
+    assert.deepEqual(await statusAlertRecipients(db), ['ops@example.org', 'oncall@example.org']);
+    await db.prepare('UPDATE status_settings SET value = ? WHERE key = ?').bind('{broken', 'alert-recipients').run();
+    assert.deepEqual(await statusAlertRecipients(db), ['support@alummahnow.net']);
+  });
+});
