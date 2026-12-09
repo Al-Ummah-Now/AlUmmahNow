@@ -61,7 +61,7 @@ test.describe('R2 backfill page', () => {
     await expect(page.getByTestId('backfill-overview-ceiling').getByRole('rowheader')).toHaveText('Worst case');
     await expect(page.getByTestId('backfill-overview')).not.toContainText('Ceiling');
     await page.getByTestId('backfill-scope-channel').check();
-    await expect(page.getByRole('combobox', { name: 'Channel' })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Channel', exact: true })).toBeVisible();
     await expect(page.getByTestId('backfill-start')).toHaveCount(0);
   });
 
