@@ -4,6 +4,7 @@ import { cache } from 'react';
 import { Profile } from "@/interfaces";
 import { ApiResponse, ProfileUpdateRequest } from "./types";
 import { unwrapProfile } from "./profiles-utils";
+import { invalidateServerProfile, readServerProfile } from "./server-profile-cache";
 import { apiRequestServer, apiRequestServerResult, buildApiUrl } from "./api-client";
 import { reportWebServerError } from '@/lib/errors/server-report';
 import { apiSegment } from "@/lib/security/safe-input";
@@ -18,24 +19,48 @@ import { logger } from '@/lib/logger-server';
 import { VIDEOS_ACCOUNT_PENDING_DELETION_CODE, VIDEOS_BANNED_CODE } from '@al-ummah/shared-types';
 
 /**
- * GET /api/profile once per server request and signed-in session (#277): layouts, pages and the
- * components under them that ask for the signed-in user's profile in one render share one read.
- * React's `cache` lives for one request only, so nothing is shared between requests or users;
- * the key is the user and their access token, so a session change mid-request reads again.
+ * GET /api/profile for the signed-in user (#277):
+ * - React's `cache` deduplicates multiple calls within one server render.
+ * - `readServerProfile` caches the signed-in user's own profile in isolate memory for a
+ *   short TTL (30 s), keyed by userId + access-token SHA-256 fingerprint, never shared
+ *   across users, never caching null/404/errors, and invalidated on any profile edit.
  */
-const readOwnProfile = cache((_userId: string, _accessToken: string) =>
-  apiRequestServer<unknown>(
-    {
-      method: 'GET',
-      url: buildApiUrl('/api/profile'),
-      functionName: 'getProfileCurrent',
-      // No profile yet: a first sign-in
-      expectedStatuses: [404]
-    },
-    getServerAuthContext,
-    true // require auth
-  )
+const readOwnProfile = cache((userId: string, accessToken: string): Promise<Profile | null> =>
+  readServerProfile(userId, accessToken, async () => {
+    const result = await apiRequestServer<unknown>(
+      {
+        method: 'GET',
+        url: buildApiUrl('/api/profile'),
+        functionName: 'getProfileCurrent',
+        // No profile yet: a first sign-in
+        expectedStatuses: [404]
+      },
+      getServerAuthContext,
+      true // require auth
+    );
+
+    if (!result) {
+      return null;
+    }
+
+    const profile = unwrapProfile(result);
+    if (!profile && result && typeof result === 'object') {
+      logApiError('getProfileCurrent', 'Response format not recognized', { responseKeys: Object.keys(result) });
+    }
+    return profile;
+  })
 );
+
+/**
+ * Invalidates the signed-in user's server-side own-profile cache (called after direct
+ * browser-to-API avatar/cover uploads that bypass the web worker's profile mutations).
+ */
+export async function invalidateOwnProfileCache(): Promise<void> {
+  const authContext = await getServerAuthContext();
+  if (authContext?.userId) {
+    invalidateServerProfile(authContext.userId);
+  }
+}
 
 /**
  * Get the current authenticated user's profile
@@ -59,16 +84,7 @@ export async function getProfileCurrent(): Promise<Profile | null> {
     tokenLength: authContext.accessToken?.length
   });
 
-  const result = await readOwnProfile(authContext.userId ?? '', authContext.accessToken ?? '');
-
-  if (!result) {
-    return null;
-  }
-
-  const profile = unwrapProfile(result);
-  if (!profile && result && typeof result === 'object') {
-    logApiError(fnName, 'Response format not recognized', { responseKeys: Object.keys(result) });
-  }
+  const profile = await readOwnProfile(authContext.userId ?? '', authContext.accessToken ?? '');
 
   if (profile) {
     logApiSuccess(fnName, 'Profile retrieved successfully', {
@@ -106,26 +122,27 @@ export async function getProfileById(userId: string): Promise<Profile | null> {
   logger.debug(`[${fnName}]   Has Token: true`);
   logger.debug(`[${fnName}]   Token Length: ${authContext.accessToken?.length} chars`);
 
-  const result = userId === authContext.userId
+  let profile: Profile | null;
+  if (userId === authContext.userId) {
     // Account details come only from the authenticated self route
-    ? await readOwnProfile(authContext.userId, authContext.accessToken ?? '')
-    : await apiRequestServer<unknown>(
-        {
-          method: 'GET',
-          url: buildApiUrl(`/api/profiles/${apiSegment(userId)}`),
-          functionName: fnName,
-        },
-        getServerAuthContext,
-        true // require auth
-      );
-
-  if (!result) {
-    return null;
-  }
-
-  const profile = unwrapProfile(result);
-  if (!profile && result && typeof result === 'object') {
-    logApiError(fnName, 'Response format not recognized', { responseKeys: Object.keys(result) });
+    profile = await readOwnProfile(authContext.userId, authContext.accessToken ?? '');
+  } else {
+    const result = await apiRequestServer<unknown>(
+      {
+        method: 'GET',
+        url: buildApiUrl(`/api/profiles/${apiSegment(userId)}`),
+        functionName: fnName,
+      },
+      getServerAuthContext,
+      true // require auth
+    );
+    if (!result) {
+      return null;
+    }
+    profile = unwrapProfile(result);
+    if (!profile && result && typeof result === 'object') {
+      logApiError(fnName, 'Response format not recognized', { responseKeys: Object.keys(result) });
+    }
   }
 
   if (profile) {
@@ -205,6 +222,7 @@ export async function createProfileAPI(
   const result = answer.data;
 
   if (result) {
+    invalidateServerProfile(authContext.userId);
     logApiSuccess(fnName, 'Profile created successfully', result);
   } else {
     logger.error(`[${fnName}] Profile creation returned null`, { status: answer.status });
@@ -254,6 +272,7 @@ export async function updateProfileAPI(
   );
 
   if (result) {
+    invalidateServerProfile(authContext.userId);
     logApiSuccess(fnName, 'Profile updated successfully', result);
   }
 
@@ -288,6 +307,7 @@ export async function deleteProfileAPI(): Promise<{ success: boolean } | null> {
   );
 
   if (result) {
+    invalidateServerProfile(authContext.userId);
     logApiSuccess(fnName, 'Profile deleted successfully');
   }
 
@@ -351,6 +371,7 @@ export async function uploadProfileAvatar(formData: FormData): Promise<Profile |
     }
 
     const result = await response.json();
+    invalidateServerProfile(authContext.userId);
     logApiSuccess(fnName, 'Avatar uploaded successfully');
     return result as Profile;
   } catch (error) {
@@ -393,6 +414,7 @@ export async function uploadProfileCover(formData: FormData): Promise<Profile | 
     }
 
     const result = await response.json();
+    invalidateServerProfile(authContext.userId);
     logApiSuccess(fnName, 'Cover uploaded successfully');
     return result as Profile;
   } catch (error) {

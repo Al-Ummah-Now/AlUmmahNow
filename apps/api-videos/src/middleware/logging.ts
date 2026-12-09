@@ -84,7 +84,7 @@ export async function loggingMiddleware(c: Context, next: Next) {
 			...(durationMs >= slowMs ? stepSummary() : {}),
 		};
 		if (status >= 500 || thrown) {
-			if (!thrown && status === 503 && raw[EXPECTED_RETRY]) {
+			if (!thrown && status === 503 && (raw[EXPECTED_RETRY] || c.res.headers.has('X-Error-Expected'))) {
 				logger.debug('request deferred for retry', summary);
 			} else if (!raw[ERROR_LOGGED]) {
 				logger.request({ ...summary, error: thrown ?? (await errorMessage(c.res)) ?? `HTTP ${status}` }, slowMs);
