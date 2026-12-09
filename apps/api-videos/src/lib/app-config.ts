@@ -80,6 +80,8 @@ export interface UpdateDocuments {
 	availability?: AvailabilityDocument;
 	adminAppsUrl?: string;
 	noKeys?: ReadonlySet<AppReleaseRepo>;
+	/** The release index hasn't read this build's repo in full for hours (releases.ts indexStaleness) */
+	stale?: boolean;
 }
 
 export function buildAppConfig(
@@ -102,6 +104,7 @@ export function buildAppConfig(
 				checkHours: remote.config?.['updates.checkHours'],
 				adminAppsUrl: updates.adminAppsUrl,
 				noKeys: updates.noKeys,
+				stale: updates.stale,
 			},
 		),
 		// Remote config (Epic 9.5, lib/feature-flags.ts)

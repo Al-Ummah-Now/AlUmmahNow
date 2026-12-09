@@ -18,6 +18,16 @@
  *
  * GitHub rate limits (HTTP 429) end the run's GitHub reads at once; the next run tries again, and only a
  * limit that lasts for hours is a warning.
+ *
+ * Every read is anonymous and tokenless: the Atom feed, then (when the feed can't be read) the
+ * `releases/latest` redirect, which names the newest published release; manifests and key lists are release
+ * downloads. The REST API (api.github.com, 60 requests an hour per shared egress IP) is only asked for the
+ * optional prerelease flag, and a refusal there never stops a run.
+ *
+ * Each run writes a small health record (`releases:health`): when each GitHub repo was last read in full and
+ * why it wasn't. The index is stale when a repo hasn't been read in full for STALE_AFTER_MS; the admin
+ * Releases tab and Errors page say so, and update checks that would otherwise hear "nothing newer" are told
+ * the server can't confirm it (appConfigGet.ts).
  */
 import {
 	APP_RELEASE_MANIFEST_MAX_BYTES,
@@ -40,6 +50,10 @@ import { logger } from '../logger';
 
 export const RELEASES_KEY = 'releases';
 const RUNNING_KEY = 'releases:running';
+/** The index's health record (ReleasesHealth): written once a run, apart from the index so it stays small */
+export const HEALTH_KEY = 'releases:health';
+/** A GitHub repo not read in full for this long makes the index stale (six hourly runs in a row) */
+export const STALE_AFTER_MS = 6 * 3600_000;
 /** Tags remembered per source, so a tag is fetched once */
 const SEEN_PER_SOURCE = 40;
 /** Newest feed entries looked at per run */
@@ -161,6 +175,35 @@ export interface ReleasesDocument {
 	githubLimitedSince?: string;
 }
 
+/** One GitHub repo's last reads (ReleasesHealth.sources, keyed by repo) */
+export interface SourceHealth {
+	/** The last run that read its tags and every tag due, with nothing left for later */
+	okAt?: string;
+	/** The last run that couldn't, and why (`rate_limited`, `feed_http_503`, `manifest_unreadable`, ...) */
+	failedAt?: string;
+	reason?: string;
+	/** The first failed run since the last good one (cleared by a good run) */
+	failingSince?: string;
+	/** Where the last good run found its tags: the Atom feed, or the `releases/latest` redirect */
+	via?: 'feed' | 'latest';
+}
+
+export interface ReleasesHealth {
+	/** The last run that finished */
+	runAt: string;
+	sources: Partial<Record<AppReleaseRepo, SourceHealth>>;
+	/** Set while the stale item is open on the admin Errors page, so it is resolved once */
+	staleReportedAt?: string;
+}
+
+export interface Staleness {
+	stale: boolean;
+	/** Repos not read in full for STALE_AFTER_MS, oldest first */
+	repos: { repo: AppReleaseRepo; since: string | null; reason: string | null }[];
+	/** The oldest full read among the stale repos (null: never read in full) */
+	lastOkAt: string | null;
+}
+
 export interface ReleasesEnv {
 	APP_CONFIG?: KVNamespace;
 	/** JSON `{ "<repo>": ["<base64 raw ed25519 root public key>"] }` (wiki §9 K-R); not secret */
@@ -185,6 +228,8 @@ export interface IndexResult {
 	appStoreChecked: number;
 	/** GitHub sources this run left for the next one after GitHub answered with a rate limit */
 	rateLimited: string[];
+	/** The health record this run wrote */
+	health?: ReleasesHealth;
 	skipped?: 'running' | 'no_kv';
 }
 
@@ -250,11 +295,11 @@ export function tagsFromAtom(xml: string, repo: AppReleaseRepo): string[] {
 	return out;
 }
 
-async function fetchWithTimeout(fetchImpl: typeof fetch, url: string): Promise<Response> {
+async function fetchWithTimeout(fetchImpl: typeof fetch, url: string, redirect: 'follow' | 'manual' = 'follow'): Promise<Response> {
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 	try {
-		return await fetchImpl(url, { signal: controller.signal, headers: { 'User-Agent': 'AlUmmahNow-release-index', Accept: '*/*' }, redirect: 'follow' });
+		return await fetchImpl(url, { signal: controller.signal, headers: { 'User-Agent': 'AlUmmahNow-release-index', Accept: '*/*' }, redirect });
 	} finally {
 		clearTimeout(timer);
 	}
@@ -266,9 +311,33 @@ interface Source {
 	repo: AppReleaseRepo;
 	private: boolean;
 	tags(): Promise<string[]>;
+	/** The newest published release's tag, without the feed (null: none, or not a tag of an app) */
+	latestTag?(): Promise<string | null>;
 	file(tag: string, name: string, max: number): Promise<Uint8Array | null | 'too_large'>;
 	keyFile(name: string, max: number): Promise<Uint8Array | null | 'too_large'>;
 	isPrerelease?(tag: string): Promise<boolean | undefined>;
+}
+
+/** The tag a `releases/latest` redirect names (`Location: …/releases/tag/<tag>`), or null. */
+export function tagFromLatestRedirect(location: string | null, repo: AppReleaseRepo): string | null {
+	if (!location) return null;
+	let path: string;
+	try {
+		const url = new URL(location, 'https://github.com/');
+		if (url.hostname !== 'github.com') return null;
+		path = url.pathname;
+	} catch {
+		return null;
+	}
+	const prefix = `/Al-Ummah-Now/${repo}/releases/tag/`;
+	if (!path.startsWith(prefix)) return null;
+	let tag: string;
+	try {
+		tag = decodeURIComponent(path.slice(prefix.length));
+	} catch {
+		return null;
+	}
+	return parseAppReleaseTag(tag) ? tag : null;
 }
 
 /** Reads at most `max` bytes: a bigger file is never held in memory. */
@@ -312,7 +381,12 @@ function rateLimited(res: Response): boolean {
 	return res.status === 429 || (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0');
 }
 
-function githubSource(fetchImpl: typeof fetch, repo: AppReleaseRepo): Source {
+/** The REST API's state within one run: once it refuses (403/429), it isn't asked again until the next run. */
+interface ApiState {
+	refused: boolean;
+}
+
+function githubSource(fetchImpl: typeof fetch, repo: AppReleaseRepo, api: ApiState = { refused: false }): Source {
 	const get = async (url: string, max: number) => {
 		const res = await fetchWithTimeout(fetchImpl, url);
 		if (res.status === 404) return null;
@@ -332,11 +406,22 @@ function githubSource(fetchImpl: typeof fetch, repo: AppReleaseRepo): Source {
 			if (xml === 'too_large') throw Object.assign(new Error('feed too large'), { status: 'too_large' });
 			return tagsFromAtom(decode(xml), repo);
 		},
+		async latestTag() {
+			// The redirect alone: its Location names the tag, and no page body is read
+			const res = await fetchWithTimeout(fetchImpl, `https://github.com/Al-Ummah-Now/${repo}/releases/latest`, 'manual');
+			if (rateLimited(res)) throw new GithubRateLimitedError(res.status);
+			if (res.status === 404) return null;
+			if (res.status < 300 || res.status >= 400) throw Object.assign(new Error(`latest HTTP ${res.status}`), { status: res.status });
+			return tagFromLatestRedirect(res.headers.get('location'), repo);
+		},
 		file: (tag, name, max) => get(`https://github.com/Al-Ummah-Now/${repo}/releases/download/${encodeURIComponent(tag)}/${name}`, max),
 		keyFile: (name, max) => get(`https://github.com/Al-Ummah-Now/${repo}/releases/download/update-keys/${name}`, max),
 		async isPrerelease(tag) {
+			// Optional metadata: the anonymous REST quota is shared by every Worker on the egress IP
+			if (api.refused) return undefined;
 			try {
 				const res = await fetchWithTimeout(fetchImpl, `https://api.github.com/repos/Al-Ummah-Now/${repo}/releases/tags/${encodeURIComponent(tag)}`);
+				if (res.status === 403 || res.status === 429) api.refused = true;
 				if (!res.ok) return undefined;
 				const data = (await res.json().catch(() => null)) as { prerelease?: unknown } | null;
 				return typeof data?.prerelease === 'boolean' ? data.prerelease : undefined;
@@ -526,6 +611,78 @@ export async function readReleases(kv: KVNamespace | undefined): Promise<Release
 	};
 }
 
+/** The health record, or null before the first run that wrote one. Never throws. */
+export async function readReleasesHealth(kv: KVNamespace | undefined, cacheTtl?: number): Promise<ReleasesHealth | null> {
+	if (!kv) return null;
+	try {
+		const raw = (await kv.get(HEALTH_KEY, cacheTtl ? { type: 'json', cacheTtl } : { type: 'json' })) as Partial<ReleasesHealth> | null;
+		if (!raw || typeof raw !== 'object' || typeof raw.runAt !== 'string') return null;
+		const sources = raw.sources && typeof raw.sources === 'object' && !Array.isArray(raw.sources) ? raw.sources : {};
+		return { runAt: raw.runAt, sources, ...(typeof raw.staleReportedAt === 'string' ? { staleReportedAt: raw.staleReportedAt } : {}) };
+	} catch {
+		return null;
+	}
+}
+
+/** Folds one run's outcomes into the health record and saves it. Never throws (the index is already saved). */
+async function writeHealth(kv: KVNamespace, outcomes: Map<AppReleaseRepo, { reason?: string; via?: SourceHealth['via'] }>, now: Date): Promise<ReleasesHealth | undefined> {
+	try {
+		const health = (await readReleasesHealth(kv)) ?? { runAt: now.toISOString(), sources: {} };
+		const at = now.toISOString();
+		health.runAt = at;
+		for (const [repo, o] of outcomes) {
+			const before = health.sources[repo] ?? {};
+			health.sources[repo] = o.reason
+				? { ...before, failedAt: at, reason: o.reason, failingSince: before.failingSince ?? at }
+				: { okAt: at, ...(o.via ? { via: o.via } : {}) };
+		}
+		await kv.put(HEALTH_KEY, JSON.stringify(health));
+		return health;
+	} catch (error) {
+		logger.warn('[AppUpdates] Release index health not saved', { error: error instanceof Error ? error.message : String(error) });
+		return undefined;
+	}
+}
+
+/** Remembers (or forgets) that the stale item is open on the Errors page, so it is resolved once. */
+export async function markStaleReported(kv: KVNamespace, health: ReleasesHealth, at: string | null): Promise<void> {
+	const next: ReleasesHealth = { ...health };
+	if (at) next.staleReportedAt = at;
+	else delete next.staleReportedAt;
+	await kv.put(HEALTH_KEY, JSON.stringify(next));
+}
+
+/**
+ * Which GitHub repos the index hasn't read in full for STALE_AFTER_MS. No health record yet (a new
+ * environment, or the first run after this shipped) is not stale: nothing is known to be missing.
+ * `only`: just these repos (the repo an update check is about).
+ */
+export function indexStaleness(health: ReleasesHealth | null, now: Date, only?: readonly AppReleaseRepo[]): Staleness {
+	if (!health) return { stale: false, repos: [], lastOkAt: null };
+	const repos: Staleness['repos'] = [];
+	for (const repo of only ?? APP_RELEASE_REPOS) {
+		const s = health.sources[repo];
+		// A repo the runs never looked at (no record) isn't one they failed to read
+		if (!s) continue;
+		// The last good read, or (never read in full) the first failure: stale once it is that old. An hourly
+		// cron that stops running makes the index stale too, with no failure recorded.
+		const from = Date.parse(s.okAt ?? s.failingSince ?? '');
+		if (!Number.isFinite(from) || now.getTime() - from < STALE_AFTER_MS) continue;
+		repos.push({ repo, since: s.okAt ?? null, reason: s.okAt && !s.failedAt ? 'not_run' : (s.reason ?? null) });
+	}
+	repos.sort((a, b) => (a.since ?? '').localeCompare(b.since ?? ''));
+	return { stale: repos.length > 0, repos, lastOkAt: repos.length ? repos[0].since : null };
+}
+
+/** The repo whose releases an app build on a platform installs. */
+export function releaseRepoFor(app: AppConfigApp, platform: AppConfigPlatform): AppReleaseRepo | null {
+	if (app === 'tools') return 'AlUmmahNowTools';
+	if (platform === 'android' || platform === 'androidtv' || platform === 'firetv') return 'AlUmmahNowAndroid';
+	if (platform === 'ios' || platform === 'ipados' || platform === 'tvos' || platform === 'macos') return 'AlUmmahNowApple';
+	if (platform === 'windows' || platform === 'linux') return 'AlUmmahNowDesktop';
+	return null;
+}
+
 export interface IndexOptions {
 	fetchImpl?: typeof fetch;
 	now?: () => Date;
@@ -575,8 +732,9 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			result.problems.push(p);
 			opts.onProblem?.(p);
 		};
+		const api: ApiState = { refused: false };
 		const sources: Source[] = [
-			...APP_RELEASE_REPOS.map((repo) => githubSource(fetchImpl, repo)),
+			...APP_RELEASE_REPOS.map((repo) => githubSource(fetchImpl, repo, api)),
 			...(env.ADMIN_RELEASES ? ADMIN_RELEASE_REPOS.map((repo) => bucketSource(env.ADMIN_RELEASES as R2Bucket, repo)) : []),
 		];
 		let limitedStatus = null as number | null;
@@ -588,11 +746,17 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			return true;
 		};
 		const unpublished = (doc.unpublished ??= {});
+		// Each GitHub repo's outcome this run, for the health record: read in full, or why not
+		const outcomes = new Map<AppReleaseRepo, { reason?: string; via?: SourceHealth['via'] }>();
+		const failed = (source: Source, reason: string) => {
+			if (!source.private && !outcomes.get(source.repo)?.reason) outcomes.set(source.repo, { reason });
+		};
 		for (const source of sources) {
 			const repo = source.repo;
 			// GitHub said "too many": every other GitHub source waits for the next run too
 			if (!source.private && limitedStatus !== null) {
 				result.rateLimited.push(source.id);
+				failed(source, 'rate_limited');
 				continue;
 			}
 			// Key list first: a rotation or revocation applies to this run's manifests
@@ -606,7 +770,10 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					problem({ source: source.id, repo, tag: 'update-keys', reason: `key_list_${k.problem}` });
 				}
 			} catch (error) {
-				if (limited(source, error)) continue;
+				if (limited(source, error)) {
+					failed(source, 'rate_limited');
+					continue;
+				}
 				logger.warn('[AppUpdates] Key list unreadable; retried next run', { source: source.id, error: error instanceof Error ? error.message : String(error) });
 			}
 			// Fail closed: once a root key is configured for a repo, nothing of it is indexed (and no tag is marked
@@ -614,23 +781,45 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			// with no root key at all.
 			if (!keyless.has(repo) && !doc.keys[repo]) {
 				problem({ source: source.id, repo, tag: 'update-keys', reason: 'key_list_not_accepted' });
+				failed(source, 'key_list_not_accepted');
 				continue;
 			}
 			let tags: string[];
+			let via: SourceHealth['via'] = 'feed';
 			try {
 				tags = await source.tags();
-			} catch (error) {
-				if (limited(source, error)) continue;
-				const status = (error as { status?: number | string }).status;
-				result.feedErrors.push({ source: source.id, status: status ?? (error instanceof Error ? error.message : String(error)) });
-				continue;
+			} catch (feedError) {
+				// The feed can't be read: the `releases/latest` redirect still names the newest release (tokenless too)
+				const status = (feedError as { status?: number | string }).status;
+				const feedStatus = feedError instanceof GithubRateLimitedError ? feedError.status : (status ?? (feedError instanceof Error ? feedError.message : String(feedError)));
+				let latest: string | null = null;
+				try {
+					latest = source.latestTag ? await source.latestTag() : null;
+				} catch (error) {
+					if (limited(source, error)) {
+						failed(source, 'rate_limited');
+						continue;
+					}
+				}
+				if (latest === null) {
+					if (limited(source, feedError)) {
+						failed(source, 'rate_limited');
+						continue;
+					}
+					result.feedErrors.push({ source: source.id, status: feedStatus });
+					failed(source, `feed_${typeof feedStatus === 'number' ? `http_${feedStatus}` : 'unreadable'}`);
+					continue;
+				}
+				logger.warn('[AppUpdates] Release feed unreadable; the newest release was found through releases/latest', { source: source.id, status: feedStatus, tag: latest });
+				tags = [latest];
+				via = 'latest';
 			}
 			if (!source.private) githubRead = true;
 			const seen = doc.seen[source.id] ?? [];
 			const waiting = unpublished[source.id] ?? {};
-			// A tag gone from the feed is not waited for any more
+			// A tag gone from the feed is not waited for any more (the latest redirect names one tag only: no verdict)
 			for (const tag of Object.keys(waiting)) {
-				if (!tags.includes(tag) || seen.includes(tag)) {
+				if ((via === 'feed' && !tags.includes(tag)) || seen.includes(tag)) {
 					delete waiting[tag];
 					changed = true;
 				}
@@ -645,8 +834,12 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					outcome = await loadManifest(source, tag, doc.keys[repo]);
 					if (outcome.kind === 'missing' && !source.private) published = (await source.file(tag, 'SHA256SUMS.txt', SUMS_MAX_BYTES)) !== null;
 				} catch (error) {
-					if (limited(source, error)) break;
+					if (limited(source, error)) {
+						failed(source, 'rate_limited');
+						break;
+					}
 					logger.warn('[AppUpdates] Manifest unreadable; retried next run', { source: source.id, tag, error: error instanceof Error ? error.message : String(error) });
+					failed(source, 'manifest_unreadable');
 					continue;
 				}
 				// Neither a manifest nor checksums: a draft, still being published, or a tag that never got a
@@ -681,6 +874,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			doc.seen[source.id] = seen.slice(0, SEEN_PER_SOURCE);
 			if (Object.keys(waiting).length) unpublished[source.id] = waiting;
 			else delete unpublished[source.id];
+			if (!source.private && !outcomes.has(repo)) outcomes.set(repo, { via });
 		}
 		if (!Object.keys(unpublished).length) delete doc.unpublished;
 		if (limitedStatus !== null) {
@@ -723,6 +917,8 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			doc.updatedAt = now().toISOString();
 			await kv.put(RELEASES_KEY, JSON.stringify(doc));
 		}
+		// One small write a run, apart from the index: when each GitHub repo was last read in full, and why not
+		result.health = await writeHealth(kv, outcomes, now());
 		return result;
 	} finally {
 		await kv.delete(RUNNING_KEY);

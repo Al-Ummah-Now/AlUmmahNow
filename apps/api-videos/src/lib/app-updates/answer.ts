@@ -47,6 +47,12 @@ export interface UpdateAnswer {
 	available: boolean | null;
 	checkHours: number | null;
 	keys: { list: string; sig: string } | null;
+	/**
+	 * The release index hasn't read this build's repo in full for hours (releases.ts indexStaleness): a newer
+	 * release may be out that this answer doesn't know of. The endpoint answers 503 instead when it would say
+	 * "nothing newer" to a downloaded build.
+	 */
+	stale: boolean;
 }
 
 export interface UpdateInput {
@@ -69,6 +75,8 @@ export interface UpdateContext {
 	adminAppsUrl?: string;
 	/** Repos with no root key (releases.ts noKeyRepos); left out: none, so nothing unsigned is announced */
 	noKeys?: ReadonlySet<AppReleaseRepo>;
+	/** The index hasn't read this build's repo in full for hours */
+	stale?: boolean;
 }
 
 export const DEFAULT_CHECK_HOURS = 6;
@@ -162,6 +170,7 @@ export function updateAnswer(input: UpdateInput, ctx: UpdateContext): UpdateAnsw
 			available: null,
 			checkHours: null,
 			keys: null,
+			stale: false,
 		};
 	}
 	const o = offer(input, ctx);
@@ -196,5 +205,16 @@ export function updateAnswer(input: UpdateInput, ctx: UpdateContext): UpdateAnsw
 		available: o.available,
 		checkHours: checkHoursFrom(ctx.checkHours),
 		keys: repoKeys && !o.notice ? { list: repoKeys.list, sig: repoKeys.sig } : null,
+		stale: ctx.stale === true,
 	};
+}
+
+/**
+ * A downloaded build (direct, managed) learns of new versions from the release index only. When that index is
+ * stale and the answer would be "nothing newer", the honest answer is "couldn't confirm": the endpoint answers
+ * 503, which current apps already show as a failed check (Tools: "The update server returned an error"), not
+ * as "You're up to date". An answer that offers an update or holds a minimum is still given.
+ */
+export function cannotConfirm(input: Pick<UpdateInput, 'source'>, answer: UpdateAnswer): boolean {
+	return answer.enabled && answer.stale && (input.source === 'direct' || input.source === 'managed') && answer.status === 'ok';
 }

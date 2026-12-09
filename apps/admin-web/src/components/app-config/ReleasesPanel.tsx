@@ -80,6 +80,12 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
   const reason = (code: string): React.ReactNode =>
     (REASONS as readonly string[]).includes(code) ? t(`appConfig.releases.reasons.${code}` as MessageKey) : <bdi dir="ltr" className="font-mono">{code}</bdi>;
 
+  /** Why the index couldn't read a repo (api-videos releases.ts SourceHealth.reason); `feed_http_503` → the feed */
+  const staleReason = (code: string | null): string => {
+    const key = !code ? 'unknown' : code.startsWith('feed_') ? 'feed' : (['rate_limited', 'manifest_unreadable', 'key_list_not_accepted', 'not_run'] as const).find((k) => k === code) ?? 'unknown';
+    return t(`appConfig.releases.staleReasons.${key}` as MessageKey);
+  };
+
   const cell = 'flex items-baseline gap-3 px-3 py-1 md:table-cell md:py-2';
   /** The column's name beside its value, on phones only (the table's header names it from md up) */
   const label = (column: 'colPlatform' | 'colChannel' | 'colLatest' | 'colReleased' | 'colSignature' | 'colStores' | 'colMinimum') => (
@@ -219,13 +225,31 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
         <button type="button" className={secondaryButtonClass} onClick={refresh} disabled={busy !== null} data-testid="app-releases-refresh">
           {busy === 'refresh' ? t('appConfig.releases.refreshing') : t('appConfig.releases.refresh')}
         </button>
-        <span className="text-sm text-fg-muted">
+        <span className="text-sm text-fg-muted" data-testid="app-releases-checked">
+          {view?.health?.runAt ? fillNodes(t('appConfig.releases.checked'), { date: <LocalTime value={view.health.runAt} withTime /> }) : null}
+          {view?.health?.runAt ? ' · ' : null}
           {view?.updatedAt && !view.updatedAt.startsWith('1970') ? fillNodes(t('appConfig.releases.updated'), { date: <LocalTime value={view.updatedAt} withTime /> }) : t('appConfig.releases.never')}
         </span>
         <span role="status" aria-live="polite" className="text-sm">
           {notice && <span className={notice.tone === 'ok' ? 'text-success-fg' : 'text-danger-fg'} data-testid="app-releases-notice">{notice.text}</span>}
         </span>
       </div>
+
+      {view?.staleness?.stale && (
+        <section role="alert" aria-labelledby="releases-stale" className="space-y-1 rounded-lg border border-warning-fg/60 bg-chip-pending-bg p-3" data-testid="app-releases-stale">
+          <h2 id="releases-stale" className="text-sm font-semibold text-warning-fg">{t('appConfig.releases.staleTitle')}</h2>
+          <p className="text-sm text-fg-muted">{t('appConfig.releases.stale', { hours: view.staleness.afterHours })}</p>
+          <ul className="space-y-0.5 text-sm text-fg">
+            {view.staleness.repos.map((r) => (
+              <li key={r.repo}>
+                {r.since
+                  ? fillNodes(t('appConfig.releases.staleRow'), { repo: <bdi dir="ltr">{r.repo}</bdi>, date: <LocalTime value={r.since} withTime />, reason: staleReason(r.reason) })
+                  : fillNodes(t('appConfig.releases.staleRowNever'), { repo: <bdi dir="ltr">{r.repo}</bdi>, reason: staleReason(r.reason) })}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {byApp.length === 0 ? (
         <p className="rounded border border-dashed border-border p-4 text-sm text-fg-muted" data-testid="app-releases-empty">

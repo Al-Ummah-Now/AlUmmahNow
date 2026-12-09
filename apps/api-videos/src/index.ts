@@ -14,7 +14,7 @@ import { withReleaseCheck } from '@al-ummah/shared-types/release-check';
 import { runWithSteps, timedBindings } from '@al-ummah/shared-types/request-steps';
 import { SUBSCRIPTION_IMPORT_CRON, importPendingSubscriptions } from './lib/subscription-import';
 import { forgetFeatureCaches } from './lib/features';
-import { runReleaseIndex } from './lib/app-updates/run';
+import { runReleaseIndex, runReleaseIndexIfBehind } from './lib/app-updates/run';
 import { handleProcessingCheckBatch, sweepProcessingVideos } from './lib/processing/loop';
 import { handleReaperBatch, isReaperMessage, sweepStaleUploads } from './lib/uploads/reaper';
 import { handleBunnyDeleteBatch, isBunnyDeleteMessage } from './lib/uploads/bunnyDelete';
@@ -766,6 +766,20 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		return;
 	}
 	if (controller?.cron === PROCESSING_SWEEP_CRON) {
+		// Every 10 minutes: the app release index runs again when the last run left a GitHub repo unread for a reason
+		// that passes (a rate limit, a failed feed or download), not an hour later (lib/app-updates/run.ts). One KV read otherwise.
+		ctx.waitUntil(
+			runReleaseIndexIfBehind(rawEnv as never, ctx)
+				.then((r) => {
+					if (!r) return;
+					forgetFeatureCaches();
+					if (r.added.length) logger.info('[AppUpdates] Release index caught up', { added: r.added });
+				})
+				.catch((error) => {
+					logger.error('[AppUpdates] Release index catch-up failed', { error: error instanceof Error ? error.message : String(error) });
+					reportJobFailure(rawEnv, ctx, 'app-release-index', error);
+				}),
+		);
 		// Payments: tiers of canceled subscriptions whose paid period ended, and ended comps (lib/billing/store.ts)
 		ctx.waitUntil(
 			sweepEntitlements(rawEnv as never).then(
@@ -911,9 +925,9 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 			runReleaseIndex(rawEnv as never, ctx)
 				.then((r) => {
 					forgetFeatureCaches();
-					if (r.added.length || r.problems.length || r.feedErrors.length) {
-						logger.info('[AppUpdates] Release index', { added: r.added, problems: r.problems.length, feedErrors: r.feedErrors });
-					}
+					// A feed that can't be read (and no releases/latest either) means no new release gets through: kept at warn
+					if (r.feedErrors.length) logger.warn('[AppUpdates] Release feed unreadable; retried in 10 minutes', { feedErrors: r.feedErrors });
+					if (r.added.length || r.problems.length) logger.info('[AppUpdates] Release index', { added: r.added, problems: r.problems.length });
 				})
 				.catch((error) => {
 					logger.error('[AppUpdates] Release index failed', { error: error instanceof Error ? error.message : String(error) });

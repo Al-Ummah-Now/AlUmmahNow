@@ -2236,6 +2236,10 @@
                             "sig"
                           ],
                           "description": "The repo’s root-signed key list (update-keys.json and its .sig), verbatim"
+                        },
+                        "stale": {
+                          "type": "boolean",
+                          "description": "The server’s release index hasn’t read this app’s releases for hours: a newer version may be out that this answer doesn’t name"
                         }
                       },
                       "required": [
@@ -2255,7 +2259,8 @@
                         "signed",
                         "available",
                         "checkHours",
-                        "keys"
+                        "keys",
+                        "stale"
                       ]
                     },
                     "flags": {
@@ -2281,6 +2286,9 @@
           },
           "400": {
             "description": "Invalid platform, app or version"
+          },
+          "503": {
+            "description": "release_index_stale: a downloaded build (direct, managed) would be told \"nothing newer\", but the release index is stale, so the server can’t confirm it. Ask again later (Retry-After)."
           }
         }
       }

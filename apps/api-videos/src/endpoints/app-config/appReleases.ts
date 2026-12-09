@@ -2,7 +2,8 @@
  * Internal release index routes (wiki AUN-APP-UPDATES §4.2), behind the INTERNAL_API_KEY middleware
  * on /internal/*; admin-api calls them for the App config page's Releases tab.
  *
- * - GET  /internal/app-config/releases          the `releases` document (empty when none yet)
+ * - GET  /internal/app-config/releases          the `releases` document (empty when none yet), with the index's
+ *                                                health (`health`, `staleness`: when each GitHub repo was last read in full)
  * - POST /internal/app-config/releases/refresh  run the index now; 429 while a run is going
  * - PUT  /internal/app-config/releases/available  mark a TestFlight or Amazon upload available (null clears)
  */
@@ -15,8 +16,13 @@ import type { AppContext } from '../../base';
 import { apiError } from '../../lib/api-error';
 import { readDownloadsVisibility, writeDownloadsVisibility } from '../../lib/app-updates/downloads';
 import { forgetFeatureCaches } from '../../lib/features';
-import { readReleases } from '../../lib/app-updates/releases';
+import { STALE_AFTER_MS, indexStaleness, readReleases, readReleasesHealth } from '../../lib/app-updates/releases';
 import { runReleaseIndex } from '../../lib/app-updates/run';
+
+/** The Releases tab's health line: when each GitHub repo was last read in full, and whether the index is stale. */
+function healthView(health: Awaited<ReturnType<typeof readReleasesHealth>>) {
+	return { health, staleness: { ...indexStaleness(health, new Date()), afterHours: STALE_AFTER_MS / 3600_000 } };
+}
 
 export class AppReleasesGet extends PublicRoute {
 	schema = {
@@ -26,13 +32,14 @@ export class AppReleasesGet extends PublicRoute {
 	};
 
 	async handle(c: AppContext) {
-		const [doc, downloadsVisibility] = await Promise.all([
+		const [doc, downloadsVisibility, health] = await Promise.all([
 			readReleases(c.env.APP_CONFIG),
 			readDownloadsVisibility(c.env.APP_CONFIG),
+			readReleasesHealth(c.env.APP_CONFIG),
 		]);
 		// The admin's TestFlight and Amazon Available marks, for the Releases tab
 		const availability = ((await c.env.APP_CONFIG?.get(AVAILABILITY_KEY, { type: 'json' })) ?? {}) as AvailabilityDocument;
-		return c.json({ success: true, result: { ...doc, availability, downloadsVisibility } });
+		return c.json({ success: true, result: { ...doc, availability, downloadsVisibility, ...healthView(health) } });
 	}
 }
 
@@ -54,8 +61,8 @@ export class AppReleasesRefresh extends PublicRoute {
 		const run = await runReleaseIndex(c.env as never, c.executionCtx as ExecutionContext, { recheckUnpublished: true });
 		if (run.skipped === 'running') return apiError(c, 429, 'rate_limited', { error: 'release_index_running' });
 		forgetFeatureCaches();
-		const doc = await readReleases(c.env.APP_CONFIG);
-		return c.json({ success: true, result: { run, releases: doc } });
+		const [doc, health] = await Promise.all([readReleases(c.env.APP_CONFIG), readReleasesHealth(c.env.APP_CONFIG)]);
+		return c.json({ success: true, result: { run, releases: { ...doc, ...healthView(run.health ?? health) } } });
 	}
 }
 

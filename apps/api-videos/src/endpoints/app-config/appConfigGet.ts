@@ -7,8 +7,8 @@ import { APP_RELEASE_REPOS, APP_RELEASE_TAG, APP_UPDATE_ARCHES, APP_UPDATE_CHANN
 import { PublicRoute } from '../../base';
 import type { AppContext } from '../../base';
 import { APPS, PLATFORMS, SEMVER, buildAppConfig, loadVersionsDocument } from '../../lib/app-config';
-import { AVAILABILITY_KEY, type AvailabilityDocument } from '../../lib/app-updates/answer';
-import { emptyReleases, noKeyRepos, readReleases } from '../../lib/app-updates/releases';
+import { AVAILABILITY_KEY, cannotConfirm, type AvailabilityDocument } from '../../lib/app-updates/answer';
+import { emptyReleases, indexStaleness, noKeyRepos, readReleases, readReleasesHealth, releaseRepoFor } from '../../lib/app-updates/releases';
 import { appUpdatesOn } from '../../lib/app-updates/switch';
 import { evaluateConfig, evaluateFlags, loadRules } from '../../lib/feature-flags';
 import { logger } from '../../lib/logger';
@@ -39,6 +39,7 @@ const AppConfigResponse = z.object({
 		available: z.boolean().nullable().describe('null: ask the device store (Play, Microsoft Store)'),
 		checkHours: z.number().nullable(),
 		keys: z.object({ list: z.string(), sig: z.string() }).nullable().describe('The repo’s root-signed key list (update-keys.json and its .sig), verbatim'),
+		stale: z.boolean().describe('The server’s release index hasn’t read this app’s releases for hours: a newer version may be out that this answer doesn’t name'),
 	}),
 	flags: z.record(z.string(), z.unknown()).describe('Feature flags for this app build (Epic 9.5)'),
 	config: z.record(z.string(), z.unknown()).describe('Remote configuration values (Epic 9.5)'),
@@ -71,6 +72,7 @@ export class AppConfigGet extends PublicRoute {
 		responses: {
 			'200': { description: 'App configuration', content: { 'application/json': { schema: AppConfigResponse } } },
 			'400': { description: 'Invalid platform, app or version' },
+			'503': { description: 'release_index_stale: a downloaded build (direct, managed) would be told "nothing newer", but the release index is stale, so the server can’t confirm it. Ask again later (Retry-After).' },
 		},
 	};
 
@@ -87,17 +89,22 @@ export class AppConfigGet extends PublicRoute {
 			if (error) logger.warn(`[AppConfig] Invalid ${name} document, using defaults`, { error });
 		}
 		// The release index is read only while updates are on
-		const [releases, availability] = enabled ? await Promise.all([readReleases(kv), kv ? kv.get(AVAILABILITY_KEY, { type: 'json', cacheTtl: 60 }) : Promise.resolve(null)]) : [emptyReleases(), null];
+		const [releases, availability, health] = enabled
+			? await Promise.all([readReleases(kv), kv ? kv.get(AVAILABILITY_KEY, { type: 'json', cacheTtl: 60 }) : Promise.resolve(null), readReleasesHealth(kv, 60)])
+			: [emptyReleases(), null, null];
+		const repo = releaseRepoFor(query.app, query.platform);
+		const stale = enabled && indexStaleness(health, new Date(), repo ? [repo] : undefined).stale;
 		const ctx = { app: query.app, platform: query.platform, version: query.version, locale: query.locale, installId: query.installId };
-		c.header('Cache-Control', 'public, max-age=300');
-		return c.json(
-			buildAppConfig(
-				{ ...ctx, channel: query.channel, source: query.source, arch: query.arch },
-				versions.doc,
-				{ flags: evaluateFlags(flagRules.rules, ctx), config: evaluateConfig(configRules.rules, ctx) },
-				{ enabled, releases, availability: (availability ?? {}) as AvailabilityDocument, adminAppsUrl: c.env.ADMIN_APPS_URL, noKeys: noKeyRepos(releases, c.env.UPDATE_ROOT_KEYS) },
-			),
+		const body = buildAppConfig(
+			{ ...ctx, channel: query.channel, source: query.source, arch: query.arch },
+			versions.doc,
+			{ flags: evaluateFlags(flagRules.rules, ctx), config: evaluateConfig(configRules.rules, ctx) },
+			{ enabled, releases, availability: (availability ?? {}) as AvailabilityDocument, adminAppsUrl: c.env.ADMIN_APPS_URL, noKeys: noKeyRepos(releases, c.env.UPDATE_ROOT_KEYS), stale },
 		);
+		// "Up to date" would be a guess: say the check couldn't be confirmed (wiki AUN-APP-UPDATES §3.2)
+		if (cannotConfirm(query, body.update)) return apiError(c, 503, 'service_unavailable', { error: 'release_index_stale' }, { 'Retry-After': '600', 'Cache-Control': 'no-store' });
+		c.header('Cache-Control', 'public, max-age=300');
+		return c.json(body);
 	}
 }
 
