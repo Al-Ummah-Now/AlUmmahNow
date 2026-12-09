@@ -57,6 +57,11 @@ const RATE_LIMIT_WARN_AFTER_MS = 6 * 3600_000;
 /** A tag with no release files yet is looked at again after 1 h, doubling to at most a day */
 const UNPUBLISHED_FIRST_WAIT_MS = 3600_000;
 const UNPUBLISHED_MAX_WAIT_MS = 24 * 3600_000;
+/**
+ * The hourly cron does not fire on the exact millisecond: waits and thresholds are shortened by this
+ * so "after an hour" is the next run, not the one after (as APP_STORE_EVERY_MS does).
+ */
+const CRON_SLACK_MS = 5 * 60_000;
 /** Bump to look at every tag again (3: re-index tags so existing entries capture GitHub prerelease metadata) */
 const INDEX_REV = 3;
 /** Repos whose staff-only admin builds are published to the private bucket */
@@ -516,8 +521,8 @@ export async function readReleases(kv: KVNamespace | undefined): Promise<Release
 		rooted: raw.rooted ?? [],
 		rev: raw.rev,
 		quarantined: raw.quarantined ?? [],
-		...(raw.unpublished && typeof raw.unpublished === 'object' ? { unpublished: raw.unpublished } : {}),
-		...(raw.githubLimitedSince ? { githubLimitedSince: raw.githubLimitedSince } : {}),
+		...(raw.unpublished && typeof raw.unpublished === 'object' && !Array.isArray(raw.unpublished) ? { unpublished: raw.unpublished } : {}),
+		...(typeof raw.githubLimitedSince === 'string' && raw.githubLimitedSince ? { githubLimitedSince: raw.githubLimitedSince } : {}),
 	};
 }
 
@@ -647,8 +652,10 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				// Neither a manifest nor checksums: a draft, still being published, or a tag that never got a
 				// release. Looked at again after an hour, then less and less often (at least daily).
 				if (!published) {
+					// A Refresh now before the tag's own time leaves its schedule as it was
+					if (wait && Date.parse(wait.next) > now().getTime()) continue;
 					const checks = (wait?.checks ?? 0) + 1;
-					const delay = Math.min(UNPUBLISHED_MAX_WAIT_MS, UNPUBLISHED_FIRST_WAIT_MS * 2 ** (checks - 1));
+					const delay = Math.min(UNPUBLISHED_MAX_WAIT_MS, UNPUBLISHED_FIRST_WAIT_MS * 2 ** (checks - 1)) - CRON_SLACK_MS;
 					waiting[tag] = { since: wait?.since ?? now().toISOString(), next: new Date(now().getTime() + delay).toISOString(), checks };
 					changed = true;
 					continue;
@@ -677,12 +684,15 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 		}
 		if (!Object.keys(unpublished).length) delete doc.unpublished;
 		if (limitedStatus !== null) {
-			doc.githubLimitedSince ??= now().toISOString();
-			changed = true;
+			// Written once when the limit starts, not on every limited run
+			if (!doc.githubLimitedSince) {
+				doc.githubLimitedSince = now().toISOString();
+				changed = true;
+			}
 			const forMs = now().getTime() - Date.parse(doc.githubLimitedSince);
 			const details = { status: limitedStatus, sources: result.rateLimited, limitedSince: doc.githubLimitedSince };
 			// One line a run. A rate limit that keeps on means no new release or key list gets through.
-			if (forMs >= RATE_LIMIT_WARN_AFTER_MS) logger.warn('[AppUpdates] GitHub keeps rate-limiting the release index; releases and key lists are not being read', details);
+			if (forMs >= RATE_LIMIT_WARN_AFTER_MS - CRON_SLACK_MS) logger.warn('[AppUpdates] GitHub keeps rate-limiting the release index; releases and key lists are not being read', details);
 			else logger.info('[AppUpdates] GitHub rate-limited the release index; the rest waits for the next run', details);
 		} else if (githubRead && doc.githubLimitedSince) {
 			delete doc.githubLimitedSince;
