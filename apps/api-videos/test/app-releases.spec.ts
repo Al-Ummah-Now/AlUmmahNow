@@ -6,7 +6,25 @@ import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { appReleaseKeyId } from '@al-ummah/shared-types';
 import { logger } from '../src/lib/logger';
-import { applyManifest, emptyReleases, entryKey, indexReleases, noKeyRepos, readReleases, rootKeys, tagsFromAtom, RELEASES_KEY } from '../src/lib/app-updates/releases';
+import { compareAppVersions } from '@al-ummah/shared-types';
+import {
+	applyManifest,
+	emptyReleases,
+	entryKey,
+	indexReleases,
+	indexStaleness,
+	noKeyRepos,
+	readReleases,
+	readReleasesHealth,
+	releaseRepoFor,
+	rootKeys,
+	tagFromLatestRedirect,
+	tagsFromAtom,
+	HEALTH_KEY,
+	RELEASES_KEY,
+	STALE_AFTER_MS,
+} from '../src/lib/app-updates/releases';
+import { runReleaseIndex, runReleaseIndexIfBehind, STALE_ITEM_KEY } from '../src/lib/app-updates/run';
 
 class MemoryKV {
 	values = new Map<string, string>();
@@ -88,6 +106,7 @@ function fakeFetch(routes: Routes, calls: string[] = []): typeof fetch {
 
 const dl = (tag: string, file: string, repo = TOOLS) => `https://github.com/Al-Ummah-Now/${repo}/releases/download/${tag}/${file}`;
 const feed = (repo = TOOLS) => `https://github.com/Al-Ummah-Now/${repo}/releases.atom`;
+const latest = (repo = TOOLS) => `https://github.com/Al-Ummah-Now/${repo}/releases/latest`;
 const lookup = (bundle: string, mac = false) => `https://itunes.apple.com/lookup?bundleId=${bundle}${mac ? '&entity=macSoftware' : ''}`;
 
 describe('release index', () => {
@@ -273,7 +292,7 @@ describe('release index', () => {
 			const first = await indexReleases(env(kv), { fetchImpl: fakeFetch(limitedRoutes, calls), now: at(0) });
 			// Tools' key list hit the limit (Desktop, before it, has no root key and only a missing feed);
 			// every later GitHub source waited, and nothing was reported to the admin
-			assert.deepEqual(calls.filter((u) => u.startsWith('https://github.com/')), [feed('AlUmmahNowDesktop'), dl('update-keys', 'update-keys.json')]);
+			assert.deepEqual(calls.filter((u) => u.startsWith('https://github.com/')), [feed('AlUmmahNowDesktop'), latest('AlUmmahNowDesktop'), dl('update-keys', 'update-keys.json')]);
 			assert.deepEqual(first.rateLimited, ['github:AlUmmahNowTools', 'github:AlUmmahNowApple', 'github:AlUmmahNowAndroid']);
 			assert.deepEqual(first.problems, []);
 			assert.equal((await readReleases(kv as unknown as KVNamespace)).githubLimitedSince, new Date(T0).toISOString());
@@ -577,5 +596,190 @@ describe('release index', () => {
 		await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes) });
 		const doc = await readReleases(kv as unknown as KVNamespace);
 		assert.equal(doc.entries[entryKey('tools', 'windows', 'stable')]?.prerelease, true);
+	});
+	// --- Production 2026-12-09: Tools 2026.12.09 published; a client on 2026.11.30.4 heard "up to date" ---
+
+	/** The other repos answer with empty feeds, so only Tools has anything to read */
+	const others: Routes = Object.fromEntries(['AlUmmahNowDesktop', 'AlUmmahNowApple', 'AlUmmahNowAndroid'].map((r) => [feed(r), { status: 200, body: atom(r, []) }]));
+
+	/** GitHub as seen from Cloudflare's shared egress: api.github.com refuses every anonymous call. */
+	function apiRefused(routes: Routes, calls: string[] = []): typeof fetch {
+		const inner = fakeFetch(routes, calls);
+		return (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			if (url.startsWith('https://api.github.com/')) {
+				calls.push(url);
+				return new Response('{"message":"API rate limit exceeded"}', { status: 403, headers: { 'x-ratelimit-remaining': '0' } });
+			}
+			return inner(input, init);
+		}) as typeof fetch;
+	}
+
+	it('2026.12.09 is newer than 2026.11.30.4 (three parts against four, a leading zero)', () => {
+		assert.equal(compareAppVersions('2026.12.09', '2026.11.30.4'), 1);
+		assert.equal(compareAppVersions('2026.11.30.4', '2026.12.09'), -1);
+		assert.equal(compareAppVersions('2026.12.09', '2026.12.9'), 0);
+		const doc = emptyReleases();
+		applyManifest(doc, manifest(TOOLS, 'v2026.11.30.4', '2026.11.30.4') as never, true);
+		applyManifest(doc, manifest(TOOLS, 'v2026.12.09', '2026.12.09') as never, true);
+		assert.equal(doc.entries[entryKey('tools', 'windows', 'stable')].version, '2026.12.09');
+		assert.deepEqual(doc.entries[entryKey('tools', 'windows', 'stable')].history.map((h) => h.version), ['2026.12.09', '2026.11.30.4']);
+	});
+
+	it('api.github.com refusing every call (429/403) never keeps a new release out: the feed and release downloads index it', async () => {
+		const kv = new MemoryKV();
+		const keys = await keyRoutes(1, [release]);
+		const before: Routes = { [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		await indexReleases(env(kv), { fetchImpl: apiRefused(before), now: () => new Date('2026-11-30T16:47:00Z') });
+		assert.equal((await readReleases(kv as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'stable')].version, '2026.11.30.4');
+
+		const calls: string[] = [];
+		const after: Routes = {
+			...before,
+			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09', 'v2026.11.30.7', 'v2026.11.30.4']) },
+			...(await signedRoutes('v2026.11.30.7', '2026.11.30.7', release)),
+			...(await signedRoutes('v2026.12.09', '2026.12.09', release)),
+		};
+		const r = await indexReleases(env(kv), { fetchImpl: apiRefused(after, calls), now: () => new Date('2026-12-09T16:47:00Z') });
+		assert.deepEqual(r.added.map((a) => a.tag), ['v2026.11.30.7', 'v2026.12.09']);
+		assert.deepEqual(r.rateLimited, []);
+		const entry = (await readReleases(kv as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'stable')];
+		assert.equal(entry.version, '2026.12.09');
+		assert.equal(entry.signed, true);
+		// The API's refusal is remembered for the run: asked once, not once per tag
+		assert.equal(calls.filter((u) => u.startsWith('https://api.github.com/')).length, 1);
+		const health = await readReleasesHealth(kv as unknown as KVNamespace);
+		assert.deepEqual(health?.sources[TOOLS], { okAt: '2026-12-09T16:47:00.000Z', via: 'feed' });
+	});
+
+	it('the feed rate-limited (429): the tokenless releases/latest redirect finds the new tag, still verified', async () => {
+		const kv = new MemoryKV();
+		const keys = await keyRoutes(1, [release]);
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) }) });
+		const redirect = { status: 302, headers: { location: 'https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/tag/v2026.12.09' } };
+		const routes: Routes = { [feed()]: { status: 429 }, [latest()]: redirect, ...keys, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
+		const calls: string[] = [];
+		const r = await indexReleases(env(kv), { fetchImpl: apiRefused(routes, calls), now: () => new Date('2026-12-09T16:47:00Z') });
+		assert.deepEqual(r.added.map((a) => [a.tag, a.signed]), [['v2026.12.09', true]]);
+		assert.deepEqual(r.rateLimited, []);
+		assert.equal((await readReleases(kv as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'stable')].version, '2026.12.09');
+		assert.equal((await readReleasesHealth(kv as unknown as KVNamespace))?.sources[TOOLS]?.via, 'latest');
+		assert.ok(calls.includes(latest()));
+
+		// Never unverified: a redirect to a tag whose manifest is signed by an unknown key is quarantined, not indexed
+		const kv2 = new MemoryKV();
+		await indexReleases(env(kv2), { fetchImpl: fakeFetch({ [feed()]: { status: 200, body: atom(TOOLS, []) }, ...keys }) });
+		const rogue = await keyPair();
+		const bad: Routes = { [feed()]: { status: 429 }, [latest()]: redirect, ...keys, ...(await signedRoutes('v2026.12.09', '2026.12.09', rogue)) };
+		const r2 = await indexReleases(env(kv2), { fetchImpl: fakeFetch(bad) });
+		assert.deepEqual(r2.added, []);
+		assert.equal(r2.problems[0]?.reason, 'unknown_key');
+		assert.equal((await readReleases(kv2 as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'stable')], undefined);
+	});
+
+	it('reads a releases/latest redirect strictly: only github.com, only this repo, only a tag of an app', () => {
+		assert.equal(tagFromLatestRedirect('https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/tag/v2026.12.09', TOOLS), 'v2026.12.09');
+		assert.equal(tagFromLatestRedirect('/Al-Ummah-Now/AlUmmahNowTools/releases/tag/v2026.12.09', TOOLS), 'v2026.12.09');
+		for (const bad of [null, '', 'https://evil.example/Al-Ummah-Now/AlUmmahNowTools/releases/tag/v2026.12.09', 'https://github.com/Al-Ummah-Now/AlUmmahNowDesktop/releases/tag/v0.1.9', 'https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/tag/update-keys', 'https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases', 'https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/tag/%E0%A4%A']) {
+			assert.equal(tagFromLatestRedirect(bad, TOOLS), null, String(bad));
+		}
+	});
+
+	it('health: a repo not read in full for 6 h makes the index stale, with the reason; one good read clears it', async () => {
+		const kv = new MemoryKV();
+		const T0 = Date.parse('2026-12-09T10:47:00Z');
+		const at = (h: number) => () => new Date(T0 + h * 3600_000);
+		const keys = await keyRoutes(1, [release]);
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		await indexReleases(env(kv), { fetchImpl: fakeFetch(ok), now: at(0) });
+		const limited: Routes = { ...ok, [feed()]: { status: 429 }, [latest()]: { status: 429 } };
+		for (let h = 1; h <= 6; h++) await indexReleases(env(kv), { fetchImpl: fakeFetch(limited), now: at(h) });
+		const health = await readReleasesHealth(kv as unknown as KVNamespace);
+		assert.deepEqual(health?.sources[TOOLS], { okAt: new Date(T0).toISOString(), via: 'feed', failedAt: at(6)().toISOString(), reason: 'rate_limited', failingSince: at(1)().toISOString() });
+		// 5 h 59 min after the last good read: not yet; 6 h: stale
+		assert.equal(indexStaleness(health, new Date(T0 + STALE_AFTER_MS - 60_000)).stale, false);
+		const s = indexStaleness(health, at(6)());
+		assert.equal(s.stale, true);
+		// Tools' limit also stopped the repos after it (Apple, Android): they are stale for the same reason
+		assert.deepEqual(s.repos.find((r) => r.repo === TOOLS), { repo: TOOLS, since: new Date(T0).toISOString(), reason: 'rate_limited' });
+		assert.deepEqual(s.repos.map((r) => r.repo).sort(), ['AlUmmahNowAndroid', 'AlUmmahNowApple', TOOLS]);
+		assert.deepEqual(indexStaleness(health, at(6)(), [TOOLS]).repos, [{ repo: TOOLS, since: new Date(T0).toISOString(), reason: 'rate_limited' }]);
+		assert.equal(indexStaleness(health, at(6)(), ['AlUmmahNowDesktop']).stale, false);
+		// The index document itself was not rewritten by the limited runs
+		await indexReleases(env(kv), { fetchImpl: fakeFetch(ok), now: at(7) });
+		const fresh = await readReleasesHealth(kv as unknown as KVNamespace);
+		assert.deepEqual(fresh?.sources[TOOLS], { okAt: at(7)().toISOString(), via: 'feed' });
+		assert.equal(indexStaleness(fresh, at(7)()).stale, false);
+	});
+
+	it('health: no record yet is not stale; a repo never read in full is stale 6 h after its first failure; a cron that stops is stale', () => {
+		const now = new Date('2026-12-09T17:00:00Z');
+		const iso = (h: number) => new Date(now.getTime() - h * 3600_000).toISOString();
+		assert.equal(indexStaleness(null, now).stale, false);
+		assert.equal(indexStaleness({ runAt: iso(0), sources: { [TOOLS]: { failedAt: iso(0), reason: 'feed_http_503', failingSince: iso(5) } } }, now).stale, false);
+		assert.deepEqual(indexStaleness({ runAt: iso(0), sources: { [TOOLS]: { failedAt: iso(0), reason: 'feed_http_503', failingSince: iso(6) } } }, now).repos, [{ repo: TOOLS, since: null, reason: 'feed_http_503' }]);
+		assert.deepEqual(indexStaleness({ runAt: iso(8), sources: { [TOOLS]: { okAt: iso(8), via: 'feed' } } }, now).repos, [{ repo: TOOLS, since: iso(8), reason: 'not_run' }]);
+		assert.equal(releaseRepoFor('tools', 'windows'), TOOLS);
+		assert.equal(releaseRepoFor('viewer', 'windows'), 'AlUmmahNowDesktop');
+		assert.equal(releaseRepoFor('studio', 'android'), 'AlUmmahNowAndroid');
+		assert.equal(releaseRepoFor('viewer', 'macos'), 'AlUmmahNowApple');
+		assert.equal(releaseRepoFor('viewer', 'web'), null);
+	});
+
+	it('the 10-minute catch-up runs again only after a passing failure, and not right after a run', async () => {
+		const kv = new MemoryKV();
+		const T0 = Date.parse('2026-12-09T16:47:00Z');
+		const keys = await keyRoutes(1, [release]);
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09']) }, ...keys, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
+		const runEnv = env(kv) as never;
+		// No health yet: nothing to catch up
+		assert.equal(await runReleaseIndexIfBehind(runEnv, undefined, { fetchImpl: fakeFetch(ok), now: () => new Date(T0) }), null);
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...ok, [feed()]: { status: 429 }, [latest()]: { status: 429 } }), now: () => new Date(T0) });
+		// 5 minutes on: too soon after the hourly run
+		assert.equal(await runReleaseIndexIfBehind(runEnv, undefined, { fetchImpl: fakeFetch(ok), now: () => new Date(T0 + 5 * 60_000) }), null);
+		const r = await runReleaseIndexIfBehind(runEnv, undefined, { fetchImpl: fakeFetch(ok), now: () => new Date(T0 + 10 * 60_000) });
+		assert.deepEqual(r?.added.map((a) => a.tag), ['v2026.12.09']);
+		// Caught up: the next tick does nothing
+		assert.equal(await runReleaseIndexIfBehind(runEnv, undefined, { fetchImpl: fakeFetch(ok), now: () => new Date(T0 + 20 * 60_000) }), null);
+		// A refused key list doesn't pass by itself: no catch-up for it
+		const kv2 = new MemoryKV();
+		kv2.values.set(HEALTH_KEY, JSON.stringify({ runAt: new Date(T0).toISOString(), sources: { [TOOLS]: { failedAt: new Date(T0).toISOString(), reason: 'key_list_not_accepted', failingSince: new Date(T0).toISOString() } } }));
+		assert.equal(await runReleaseIndexIfBehind(env(kv2) as never, undefined, { fetchImpl: fakeFetch(ok), now: () => new Date(T0 + 30 * 60_000) }), null);
+	});
+	it('a stale index opens one Errors item with the reason, and the first full read resolves it once', async () => {
+		const kv = new MemoryKV();
+		const T0 = Date.parse('2026-12-09T10:47:00Z');
+		const at = (h: number) => () => new Date(T0 + h * 3600_000);
+		const keys = await keyRoutes(1, [release]);
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		const limited: Routes = { ...ok, [feed()]: { status: 429 }, [latest()]: { status: 429 } };
+		const posted: Array<{ events?: Array<{ action?: { key?: string; title?: string }; message?: string }>; resolved?: Array<{ key: string }> }> = [];
+		const original = globalThis.fetch;
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input) === 'https://errors.test/ingest') posted.push(JSON.parse(String(init?.body)));
+			return new Response('{}', { status: 200 });
+		}) as typeof fetch;
+		const runEnv = { ...env(kv), ERRORS_INGEST_URL: 'https://errors.test/ingest', INTERNAL_API_KEY: 'k' } as never;
+		const items = () => posted.flatMap((b) => b.events ?? []).filter((e) => e.action?.key === STALE_ITEM_KEY);
+		const resolved = () => posted.flatMap((b) => b.resolved ?? []).filter((r) => r.key === STALE_ITEM_KEY);
+		try {
+			await runReleaseIndex(runEnv, undefined, { fetchImpl: fakeFetch(ok), now: at(0) });
+			for (let h = 1; h <= 5; h++) await runReleaseIndex(runEnv, undefined, { fetchImpl: fakeFetch(limited), now: at(h) });
+			await new Promise((r) => setTimeout(r, 0));
+			assert.equal(items().length, 0, 'five hours: not stale yet');
+			await runReleaseIndex(runEnv, undefined, { fetchImpl: fakeFetch(limited), now: at(6) });
+			await new Promise((r) => setTimeout(r, 0));
+			assert.equal(items().length, 1);
+			assert.equal(items()[0].action?.title, 'App release index is stale');
+			assert.match(items()[0].message ?? '', /AlUmmahNowTools \(last read 2026-12-09T10:47:00.000Z; rate_limited\)/);
+			assert.ok((await readReleasesHealth(kv as unknown as KVNamespace))?.staleReportedAt);
+			await runReleaseIndex(runEnv, undefined, { fetchImpl: fakeFetch(ok), now: at(7) });
+			await runReleaseIndex(runEnv, undefined, { fetchImpl: fakeFetch(ok), now: at(8) });
+			await new Promise((r) => setTimeout(r, 0));
+			assert.equal(resolved().length, 1, 'resolved once, not every run');
+			assert.equal((await readReleasesHealth(kv as unknown as KVNamespace))?.staleReportedAt, undefined);
+		} finally {
+			globalThis.fetch = original;
+		}
 	});
 });

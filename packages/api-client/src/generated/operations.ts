@@ -1459,6 +1459,7 @@ export interface Operations {
 					list: string;
 					sig: string;
 				}) | null;
+				stale: boolean;
 			};
 			flags: Record<string, unknown>;
 			config: Record<string, unknown>;

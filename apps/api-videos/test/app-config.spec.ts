@@ -72,6 +72,51 @@ describe('GET /api/app-config', () => {
 		}
 	});
 
+	it('stale index: a downloaded build that would hear "up to date" gets 503 release_index_stale; an offer still goes out', async () => {
+		const now = Date.now();
+		const iso = (hoursAgo: number) => new Date(now - hoursAgo * 3600_000).toISOString();
+		const tag = 'v2026.11.30.4';
+		const url = `https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/tag/${tag}`;
+		const entry = {
+			app: 'tools', platform: 'windows', channel: 'stable', repo: 'AlUmmahNowTools', version: '2026.11.30.4', tag, publishedAt: '2026-11-30T15:29:30Z',
+			notes: { en: 'Notes.', ar: 'ملاحظات.' }, signed: true, private: false, url, manifestUrl: `${url}/app-release.json`,
+			artifacts: [{ app: 'tools', platform: 'windows', arch: 'x64', kind: 'velopack-full', url: `${url}/x.nupkg`, sha256: 'a'.repeat(64), size: 1 }], stores: [], history: [],
+		};
+		const releases = { entries: { 'tools/windows/stable': entry }, keys: { AlUmmahNowTools: { serial: 1, list: '{}', sig: '{}', revoked: [], yanked: [], acceptedAt: iso(300) } }, seen: {}, rooted: ['AlUmmahNowTools'] };
+		const staleHealth = { runAt: iso(0), sources: { AlUmmahNowTools: { okAt: iso(7), failedAt: iso(0), reason: 'rate_limited', failingSince: iso(6.5) } } };
+		const SEARCH_DB = await switchedOn();
+		const UPDATE_ROOT_KEYS = JSON.stringify({ AlUmmahNowTools: ['WDF0ms+fkqEYaNE9+4ouJJUzdja9NV+sZkoitP8P2kg='] });
+		const ask = (query: string, health: unknown) => call(query, { APP_CONFIG: new MemoryKV({ releases, 'releases:health': health }), SEARCH_DB, UPDATE_ROOT_KEYS });
+		const q = (version: string, source = 'direct') => `app=tools&platform=windows&version=${version}&source=${source}&arch=x64&channel=stable`;
+
+		// The production report: Tools 2026.11.30.4, asking while the index is stale
+		const refused = await ask(q('2026.11.30.4'), staleHealth);
+		assert.equal(refused.status, 503);
+		assert.equal(refused.headers.get('Retry-After'), '600');
+		assert.equal(refused.headers.get('Cache-Control'), 'no-store');
+		const body: any = await refused.json();
+		assert.deepEqual([body.code, body.error], ['service_unavailable', 'release_index_stale']);
+		assert.equal((await ask(q('2026.11.30.4', 'managed'), staleHealth)).status, 503);
+
+		// An offer is still made, marked stale
+		const offered: any = await (await ask(q('2026.11.30.3'), staleHealth)).json();
+		assert.deepEqual([offered.update.status, offered.update.action, offered.update.latestVersion, offered.update.stale], ['recommended', 'install', '2026.11.30.4', true]);
+		// Not a downloaded build: answered as before, marked stale
+		const store: any = await (await ask(q('2026.11.30.4', 'msstore'), staleHealth)).json();
+		assert.deepEqual([store.update.status, store.update.stale], ['ok', true]);
+		// Fresh, or no health record yet: "up to date" is the truth
+		for (const health of [{ runAt: iso(0), sources: { AlUmmahNowTools: { okAt: iso(1), via: 'feed' } } }, null]) {
+			const res = await ask(q('2026.11.30.4'), health);
+			assert.equal(res.status, 200);
+			const u: any = (await res.json()).update;
+			assert.deepEqual([u.status, u.stale], ['ok', false]);
+		}
+		// Another repo's trouble doesn't touch Tools
+		const desktopStale = { runAt: iso(0), sources: { AlUmmahNowTools: { okAt: iso(0) }, AlUmmahNowDesktop: { okAt: iso(9), failedAt: iso(0), reason: 'feed_http_503' } } };
+		assert.equal((await ask(q('2026.11.30.4'), desktopStale)).status, 200);
+		forgetFeatureSwitches();
+	});
+
 	it('never blocks without configuration, and shows nothing while the switch is off', async () => {
 		const res = await call('platform=android&app=viewer&version=0.1.0');
 		assert.equal(res.status, 200);

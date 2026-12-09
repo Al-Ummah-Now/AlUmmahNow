@@ -84,6 +84,21 @@ export interface AppReleasesView {
   quarantined: { source: string; repo: string; tag: string; reason: string; at: string }[];
   availability?: Record<string, string>;
   downloadsVisibility?: Record<string, boolean>;
+  /** When each GitHub repo was last read in full (api-videos releases.ts ReleasesHealth); null before the first run */
+  health?: AppReleasesHealth | null;
+  staleness?: AppReleasesStaleness;
+}
+
+export interface AppReleasesHealth {
+  runAt: string;
+  sources: Record<string, { okAt?: string; failedAt?: string; reason?: string; failingSince?: string; via?: 'feed' | 'latest' }>;
+}
+
+export interface AppReleasesStaleness {
+  stale: boolean;
+  repos: { repo: string; since: string | null; reason: string | null }[];
+  lastOkAt: string | null;
+  afterHours: number;
 }
 
 /** The release index (admins read it; null when api-videos has none yet). */
