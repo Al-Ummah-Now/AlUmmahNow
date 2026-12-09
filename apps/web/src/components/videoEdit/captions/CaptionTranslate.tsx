@@ -210,7 +210,7 @@ export default function CaptionTranslate({ videoId, sourceLanguage, jobs, minute
             return (
               <label
                 key={l.code}
-                className={`inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-3 text-sm ${on ? 'border-brand bg-brand-soft text-brand-ink' : 'border-border bg-background text-foreground'} has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring`}
+                className={`inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-3 text-sm ${on ? 'border-brand bg-brand-soft text-brand-ink' : 'border-border bg-background text-foreground'} has-[:disabled]:cursor-not-allowed has-[:disabled]:border-[var(--fanous-c-divider-line)] has-[:disabled]:bg-[var(--fanous-c-button-secondary-disabled-bg)] has-[:disabled]:text-[var(--fanous-c-button-secondary-disabled-text)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring`}
               >
                 <input type="checkbox" className="sr-only" checked={on} disabled={disabled} onChange={(e) => toggle(l.code, e.target.checked)} data-testid={`caption-translate-lang-${l.code}`} />
                 <span lang={l.code} dir="auto">

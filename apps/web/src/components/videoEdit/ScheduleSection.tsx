@@ -247,8 +247,8 @@ export default function ScheduleSection({
       {confirmDialog}
       <div className="space-y-4">
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <Calendar className="w-5 h-5 text-gray-600 dark:text-gray-400" />
             <h3 className="text-lg font-medium dark:text-white">
               {s.schedulePublication}

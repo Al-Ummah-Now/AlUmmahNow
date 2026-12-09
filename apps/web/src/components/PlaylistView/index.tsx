@@ -312,7 +312,7 @@ export default function PlaylistView({ playlistId, initialPlaylist, initialParti
                           type="button"
                           onClick={() => handleMove(index, index - 1)}
                           disabled={busy || index === 0}
-                          className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 aun-disabled-primary"
+                          className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 aun-disabled-icon"
                           aria-label={t.playlist.moveUp}
                           title={t.playlist.moveUp}
                         >
@@ -322,7 +322,7 @@ export default function PlaylistView({ playlistId, initialPlaylist, initialParti
                           type="button"
                           onClick={() => handleMove(index, index + 1)}
                           disabled={busy || index === videos.length - 1}
-                          className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 aun-disabled-primary"
+                          className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 aun-disabled-icon"
                           aria-label={t.playlist.moveDown}
                           title={t.playlist.moveDown}
                         >
@@ -332,7 +332,7 @@ export default function PlaylistView({ playlistId, initialPlaylist, initialParti
                           type="button"
                           onClick={() => handleRemove(video.id)}
                           disabled={busy}
-                          className="p-2 rounded text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 aun-disabled-destructive"
+                          className="p-2 rounded text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 aun-disabled-icon"
                           aria-label={t.playlist.removeFromPlaylist}
                           title={t.playlist.removeFromPlaylist}
                         >

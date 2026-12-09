@@ -268,4 +268,9 @@ describe('site theme package CSS', () => {
     assert.match(block, /background:\s*var\(--fanous-c-drawer-active-bg\)/);
     assert.doesNotMatch(block, /var\(--m-sel[,)]/);
   });
+
+  it('keeps ThemeEditor primary/secondary buttons on their own disabled variants (B3)', () => {
+    const editor = readFileSync(join(__dirname, '../src/app/(protected)/site-theme/builder/ThemeEditor.tsx'), 'utf8');
+    assert.doesNotMatch(editor, /aun-disabled-ghost/);
+  });
 });

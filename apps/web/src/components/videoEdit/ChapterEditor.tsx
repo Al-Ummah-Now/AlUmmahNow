@@ -296,8 +296,8 @@ export default function ChapterEditor({
     <div className={`${className}`} dir={isRTL ? 'rtl' : 'ltr'}>
       <div className="space-y-4">
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
             <h3 className="text-lg font-semibold dark:text-white">
               {t.video.manualChapters}
             </h3>
@@ -389,30 +389,30 @@ export default function ChapterEditor({
                     data-testid="chapter-move-up"
                     onClick={() => moveChapter(index, 'up')}
                     disabled={index === 0}
-                    className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded aun-disabled-primary disabled:cursor-not-allowed transition-colors"
+                    className="p-2 text-foreground hover:bg-gray-100 dark:hover:bg-gray-700 rounded aun-disabled-icon disabled:cursor-not-allowed transition-colors"
                     aria-label={t.video.moveChapterUp}
                   >
-                    <MoveUp size={16} className="dark:text-white" />
+                    <MoveUp size={16} />
                   </button>
                   <button
                     type="button"
                     data-testid="chapter-move-down"
                     onClick={() => moveChapter(index, 'down')}
                     disabled={index === chapters.length - 1}
-                    className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded aun-disabled-primary disabled:cursor-not-allowed transition-colors"
+                    className="p-2 text-foreground hover:bg-gray-100 dark:hover:bg-gray-700 rounded aun-disabled-icon disabled:cursor-not-allowed transition-colors"
                     aria-label={t.video.moveChapterDown}
                   >
-                    <MoveDown size={16} className="dark:text-white" />
+                    <MoveDown size={16} />
                   </button>
                   <button
                     type="button"
                     data-testid="chapter-remove"
                     onClick={() => removeChapter(chapter.id)}
                     disabled={chapters.length === 1}
-                    className="p-2 hover:bg-red-100 dark:hover:bg-red-900/20 rounded aun-disabled-destructive disabled:cursor-not-allowed transition-colors"
+                    className="p-2 text-[var(--fanous-color-error-text)] hover:bg-red-100 dark:hover:bg-red-900/20 rounded aun-disabled-icon disabled:cursor-not-allowed transition-colors"
                     aria-label={t.video.deleteChapter}
                   >
-                    <X size={16} className="text-red-600 dark:text-red-400" />
+                    <X size={16} />
                   </button>
                 </div>
               </div>

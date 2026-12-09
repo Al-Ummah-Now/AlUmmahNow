@@ -344,7 +344,7 @@ function Choice({ name, legend, value, onChange, options, disabled }: {
         {options.map(([optionValue, optionLabel]) => (
           <label
             key={optionValue}
-            className="flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm text-foreground has-[:checked]:border-brand-edge has-[:checked]:bg-brand-soft has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
+            className="flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm text-foreground has-[:checked]:border-brand-edge has-[:checked]:bg-brand-soft has-[:disabled]:cursor-not-allowed has-[:disabled]:border-[var(--fanous-c-divider-line)] has-[:disabled]:bg-[var(--fanous-c-button-secondary-disabled-bg)] has-[:disabled]:text-[var(--fanous-c-button-secondary-disabled-text)]"
           >
             <input
               type="radio"

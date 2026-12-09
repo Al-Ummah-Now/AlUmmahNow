@@ -209,7 +209,7 @@ export default function ReplyForm({
               'px-3 py-1.5 rounded-full text-sm font-medium transition-colors',
               'text-gray-700 dark:text-gray-300',
               'hover:bg-gray-200 dark:hover:bg-gray-700',
-              'aun-disabled-primary disabled:cursor-not-allowed'
+              'aun-disabled-ghost disabled:cursor-not-allowed'
             )}
           >
             {isRTL ? 'إلغاء' : 'Cancel'}

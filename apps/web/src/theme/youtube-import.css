@@ -31,7 +31,7 @@
 label.yt-row{cursor:pointer}
 label.yt-row:not([data-disabled]):hover{background:var(--m-hover)}
 .yt-row[data-checked]{background:color-mix(in srgb,var(--fanous-color-primary) 12%,var(--fanous-color-surface));border-color:var(--fanous-color-primary);box-shadow:inset 0 0 0 1px var(--fanous-color-primary)}
-.yt-row[data-disabled]{cursor:not-allowed;opacity:.62}
+.yt-row[data-disabled]{cursor:not-allowed;background:var(--fanous-c-button-secondary-disabled-bg);color:var(--fanous-c-button-secondary-disabled-text);border-color:var(--fanous-c-divider-line);box-shadow:none}
 .yt-row:has(.yt-check:focus-visible){outline:2px solid var(--fanous-color-focus-ring);outline-offset:2px}
 .yt-check{flex:none;width:20px;height:20px;accent-color:var(--fanous-color-primary);cursor:inherit}
 .yt-thumb{background:color-mix(in srgb,var(--fanous-color-outline) 40%,var(--fanous-color-surface));box-shadow:var(--m-thumb-edge)}

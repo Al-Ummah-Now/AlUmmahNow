@@ -120,7 +120,8 @@ export function UploadButton({
     // Focus
     'focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] focus-visible:ring-offset-2',
     // Disabled state
-    disabled && 'opacity-50 cursor-not-allowed',
+    'aun-disabled-primary',
+    disabled && 'bg-[var(--fanous-c-button-primary-disabled-bg)] text-[var(--fanous-c-button-primary-disabled-text)] border border-[var(--fanous-c-divider-line)] cursor-not-allowed',
     // Custom classes
     className
   );

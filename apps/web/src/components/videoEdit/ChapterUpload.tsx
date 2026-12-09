@@ -249,11 +249,11 @@ export default function ChapterUpload({
 
         {/* Selected File Info */}
         {selectedFile && (
-          <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-800 rounded-lg">
-            <div className="flex items-center gap-3">
-              <FileText size={24} className="text-blue-500" />
-              <div>
-                <p className="font-medium dark:text-white">{selectedFile.name}</p>
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-gray-50 dark:bg-gray-800 rounded-lg">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <FileText size={24} className="shrink-0 text-blue-500" />
+              <div className="min-w-0">
+                <p className="font-medium break-all dark:text-white">{selectedFile.name}</p>
                 <p className="text-sm text-gray-500 dark:text-gray-400">
                   {formatBytes(lang, selectedFile.size)}
                 </p>

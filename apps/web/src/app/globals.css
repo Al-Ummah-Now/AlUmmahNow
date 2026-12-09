@@ -498,7 +498,7 @@
 @media (hover: hover) { .upload-action:not([aria-disabled='true']):hover { background: var(--fanous-c-nav-hover); } }
 .upload-action:not([aria-disabled='true']):active { background: var(--fanous-c-nav-hover); }
 .upload-action:focus-visible { outline: 2px solid var(--fanous-c-nav-active-text); outline-offset: 2px; }
-.upload-action[aria-disabled='true'] { opacity: 0.6; cursor: not-allowed; }
+.upload-action[aria-disabled='true'] { background: var(--fanous-c-upload-disabled-bg); color: var(--fanous-c-upload-disabled-text); border-color: var(--fanous-c-divider-line); cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) { .upload-action { transition: none; } }
 
 /*

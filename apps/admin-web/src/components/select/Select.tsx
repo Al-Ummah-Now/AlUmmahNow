@@ -335,7 +335,7 @@ export function Select(props: SelectProps & { ref?: React.Ref<HTMLButtonElement>
             aria-selected={i === selected}
             aria-disabled={o.disabled || undefined}
             data-value={o.value}
-            className={`flex items-center gap-2 whitespace-nowrap px-3 py-2 text-sm ${o.disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-surface-2'} ${i === active ? 'bg-surface-2 outline outline-2 -outline-offset-2 outline-focus' : ''} ${groups && o.group ? 'ps-5' : ''}`}
+            className={`flex items-center gap-2 whitespace-nowrap px-3 py-2 text-sm ${o.disabled ? 'cursor-not-allowed bg-[var(--fanous-c-button-secondary-disabled-bg)] text-[var(--fanous-c-button-secondary-disabled-text)]' : 'cursor-pointer hover:bg-surface-2'} ${i === active ? 'bg-surface-2 outline outline-2 -outline-offset-2 outline-focus' : ''} ${groups && o.group ? 'ps-5' : ''}`}
             // Keep focus on the button (the combobox) while the list is pressed
             onMouseDown={(e) => e.preventDefault()}
             onMouseEnter={() => !o.disabled && setActive(i)}

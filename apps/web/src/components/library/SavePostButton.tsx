@@ -57,7 +57,7 @@ export function SavePostButton({ postId, postChannelId, userId }: SavePostButton
         aria-label={label}
         title={label}
         data-testid="save-post-button"
-        className="flex items-center gap-2 rounded-full px-3 py-2 text-sm text-[var(--fanous-color-text-secondary)] transition-colors hover:bg-gray-100 hover:text-[var(--fanous-color-text-primary)] aun-disabled-primary dark:hover:bg-gray-700"
+        className="flex items-center gap-2 rounded-full px-3 py-2 text-sm text-[var(--fanous-color-text-secondary)] transition-colors hover:bg-gray-100 hover:text-[var(--fanous-color-text-primary)] aun-disabled-icon dark:hover:bg-gray-700"
       >
         <Icon className={`h-5 w-5 ${saved ? 'text-[var(--fanous-color-link)]' : ''}`} aria-hidden="true" />
       </button>
