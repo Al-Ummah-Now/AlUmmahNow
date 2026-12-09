@@ -137,11 +137,14 @@ export function sqliteLower(value: string): string {
 /** One page of creator_totals rows (user_id, channels, videos, tier_id, last_hit_at), with the total and the next cursor. */
 export async function creatorIndexPage(db: Db, query: CreatorIndexQuery): Promise<CreatorIndexPage> {
 	const empty = { rows: [], total: 0, cursor: '' };
-	const filter = query.filter === 'all' ? undefined : query.filter;
-	const tierId = query.tierId;
+	const rawFilter = query.filter === 'all' ? undefined : query.filter;
 	// Pairs nothing can match: no read
-	if (filter === 'needs_tier' && (!query.needsTierApplies || (tierId && tierId !== 'none'))) return empty;
-	if (filter === 'assigned' && tierId === 'none') return empty;
+	if (rawFilter === 'needs_tier' && (!query.needsTierApplies || (query.tierId && query.tierId !== 'none'))) return empty;
+	if (rawFilter === 'assigned' && query.tierId === 'none') return empty;
+	// Redundant pairs read as the one list they are (its own index and maintained total): needing a
+	// tier is the untiered list already, and a tier's users are all assigned
+	const tierId = rawFilter === 'needs_tier' && query.tierId === 'none' ? undefined : query.tierId;
+	const filter = rawFilter === 'assigned' && tierId ? undefined : rawFilter;
 
 	const raw = query.q?.trim().replace(/^@/, '') ?? '';
 	const term = sqliteLower(raw);
@@ -156,9 +159,11 @@ export async function creatorIndexPage(db: Db, query: CreatorIndexQuery): Promis
 	// The tier, assigned and limit-hit lists read their own index (tier_id, the assigned or the hits
 	// index): `+is_creator` keeps the planner off the is_creator indexes, which would need a sort
 	where.push(searched || tierId || filter === 'assigned' || filter === 'limited' ? '+is_creator = 1' : 'is_creator = 1');
-	if (tierId === 'none') where.push(`${col('tier_id', true)} IS NULL`);
+	// The limit-hit list reads the recent-hits range, and the tier only filters it (no tier walk)
+	const tierCol = searched || filter === 'limited' ? unindexed('tier_id', true) : 'tier_id';
+	if (tierId === 'none') where.push(`${tierCol} IS NULL`);
 	else if (tierId) {
-		where.push(`${col('tier_id', true)} = ?`);
+		where.push(`${tierCol} = ?`);
 		params.push(tierId);
 	}
 	if (tierId) order = 'content';
@@ -206,7 +211,7 @@ export async function creatorIndexPage(db: Db, query: CreatorIndexQuery): Promis
 	const page = rows.slice(0, limit);
 	const last = page[page.length - 1];
 	const cursor = rows.length > limit && last ? encodeCreatorCursor(order, columns.map((c) => (c.text ? String(last[c.expr]) : Number(last[c.expr])))) : '';
-	return { rows: page, total: await creatorTotal(db, { ...query, filter }, where, params, searched), cursor };
+	return { rows: page, total: await creatorTotal(db, { ...query, filter, tierId }, where, params, searched), cursor };
 }
 
 /**

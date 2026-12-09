@@ -52,6 +52,8 @@ function seed() {
     search.raw.prepare(`INSERT INTO upload_rate_windows (user_id, operation, period, window_start, count) VALUES (?, 'upload', 'day', 1, 3)`).run(userId);
     search.raw.prepare(`INSERT INTO upload_rate_leases (user_id, operation, lease_id, expires_at) VALUES (?, 'upload', 'lease_1', 9999999999999)`).run(userId);
     search.raw.prepare(`INSERT INTO upload_limit_hits (id, user_id, period, tier_id, hit_at) VALUES (?, ?, 'hour', 'creator', 1)`).run(`hit_${userId}`, userId);
+    // A video still owned (its own erasure runs elsewhere): the Creators row outlives the hit and the tier
+    search.raw.prepare(`INSERT INTO content_ownership (kind, id, owner_id) VALUES ('video', ?, ?)`).run(`own_${userId}`, userId);
     search.raw.prepare(`INSERT INTO creator_tier_assignments (user_id, tier_id, source, assigned_by, assigned_at) VALUES (?, 'creator', 'admin', 'usr_admin', '2026-11-13')`).run(userId);
     search.raw.prepare(`INSERT INTO creator_terms_acceptances (user_id, terms_version, accepted_at) VALUES (?, ?, ?)`).run(userId, CURRENT_CREATOR_TERMS_VERSION, now);
     search.raw.prepare(`INSERT INTO caption_minute_usage (user_id, period, minutes, updated_at) VALUES (?, '2026-11', 12, ?)`).run(userId, now);
