@@ -5811,7 +5811,7 @@ const ar: Messages = {
     connections: {
       title: 'الاتصالات',
       note: 'المفاتيح التي يقرأ بها جامع البيانات التكاليف. تُشفَّر عند الحفظ ولا تُعرض مرة أخرى: يظهر فقط آخر أربعة أحرف منها، ومن أضافها ومتى.',
-      providers: { cloudflare: 'Cloudflare', cloudflare_old: 'Cloudflare، الحساب قبل النقل', bunny: 'Bunny', resend: 'Resend' },
+      providers: { cloudflare: 'Cloudflare', cloudflare_old: 'Cloudflare (الحساب القديم)', bunny: 'Bunny', resend: 'Resend' },
       account: 'الحساب \u2066{id}\u2069',
       required: 'مطلوب',
       optional: 'اختياري',
@@ -5854,7 +5854,7 @@ const ar: Messages = {
       },
       missing: 'تتعذّر قراءة: {list}',
       listings: { workers: 'Workers Scripts', d1: 'D1', kv: 'Workers KV Storage', r2: 'Workers R2 Storage', queues: 'Queues', containers: 'Containers', billing: 'Billing، لمجاميع الحساب فقط' },
-      keyLabel: 'مفتاح {provider} جديد',
+      keyLabel: 'مفتاح جديد',
       keyHelp: 'الصق المفتاح؛ سيُختبر عند الحفظ ولن يُعرض مرة أخرى.',
       save: 'احفظ واختبر',
       test: 'أعد الاختبار',
