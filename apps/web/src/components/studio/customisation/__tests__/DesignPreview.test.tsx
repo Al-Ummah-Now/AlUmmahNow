@@ -9,7 +9,7 @@ import { DEFAULT_CHANNEL_DESIGN, DESIGN_STUDIO_EN, type ChannelDesignThemeOption
 import { DesignPreview, useDesignDerivation } from '../design/DesignPreview';
 
 // jsdom has no structuredClone (the theme packages copy with it)
-globalThis.structuredClone ??= (<T,>(value: T): T => JSON.parse(JSON.stringify(value))) as typeof structuredClone;
+globalThis.structuredClone ??= (<T,>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)))) as typeof structuredClone;
 
 function Preview({ draft = DEFAULT_CHANNEL_DESIGN, theme, images = [] }: { draft?: React.ComponentProps<typeof DesignPreview>['draft']; theme: ChannelDesignThemeOption; images?: React.ComponentProps<typeof DesignPreview>['images'] }) {
   const derived = useDesignDerivation(draft, theme);

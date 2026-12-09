@@ -31,9 +31,9 @@ test.beforeAll(async () => {
 // The channel's images: https (the page draws only https), answered here, never from the network
 const IMAGE_HOST = 'https://img.example.test';
 const MEDIA = {
-  img_courtyard01: { url: `${IMAGE_HOST}/channel-design/c3/img_courtyard01.svg`, alt: 'The mosque courtyard at dusk', width: 1600, height: 900 },
-  img_lantern0001: { url: `${IMAGE_HOST}/channel-design/c3/img_lantern0001.svg`, alt: 'A brass lantern', width: 800, height: 800 },
-  img_pattern0001: { url: `${IMAGE_HOST}/channel-design/c3/img_pattern0001.svg`, alt: '', width: 400, height: 400 },
+  img_courtyard01: { url: `${IMAGE_HOST}/channel-design/c4/img_courtyard01.svg`, alt: 'The mosque courtyard at dusk', width: 1600, height: 900 },
+  img_lantern0001: { url: `${IMAGE_HOST}/channel-design/c4/img_lantern0001.svg`, alt: 'A brass lantern', width: 800, height: 800 },
+  img_pattern0001: { url: `${IMAGE_HOST}/channel-design/c4/img_pattern0001.svg`, alt: '', width: 400, height: 400 },
 };
 const svg = (hue: number) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="hsl(${hue} 60% 15%)"/><stop offset="1" stop-color="hsl(${hue + 40} 70% 85%)"/></linearGradient></defs><rect width="400" height="300" fill="url(#g)"/><circle cx="200" cy="150" r="80" fill="hsl(${hue} 80% 50%)"/></svg>`;
@@ -64,14 +64,15 @@ function design(theme: string, lang: string) {
   return {
     v: 1, themeRef: ref, modes: 'both', accent: null, font: 'theme', layout: layout(lang), palette: PALETTE, style: { corners: 'pill', surfaces: 'glass' },
     // As the publish job stores it: the strength lowered where text needed it
-    backdrop: { light: { ...backdrop.light, opacity: normal.backdropOpacity.light }, dark: { ...backdrop.dark, opacity: normal.backdropOpacity.dark } },
+    // (a mode whose text can't be readable over its image at any strength drops it, as publish does)
+    backdrop: Object.fromEntries((['light', 'dark'] as const).flatMap((m) => (normal.backdropOpacity[m] ? [[m, { ...backdrop[m], opacity: normal.backdropOpacity[m] }]] : []))) as Record<Mode, { opacity: number } | undefined>,
     media: MEDIA, version: 5, publishedAt: '2026-12-09T09:30:00.000Z', publishedBy: 'theme-sweep-user',
     derivedFor: ref, vars: normal.vars, varsMore: more.vars, tokens: normal.tokens, checks: normal.checks, clamped: normal.clamped,
   };
 }
 
 async function publish(page: Page, value: unknown) {
-  const res = await page.request.post(`${MOCK_API}/__fixtures/design`, { data: value ?? '', headers: { connection: 'close' } });
+  const res = await page.request.post(`${MOCK_API}/__fixtures/design-v2`, { data: value ?? '', headers: { connection: 'close' } });
   expect(res.status()).toBe(204);
 }
 
@@ -100,7 +101,7 @@ const varOf = (page: Page, selector: string, name: string) =>
 
 test.describe.serial('channel design v2', () => {
   test.afterAll(async ({ request }) => {
-    await request.post(`${MOCK_API}/__fixtures/design`, { data: '', headers: { connection: 'close' } });
+    await request.post(`${MOCK_API}/__fixtures/design-v2`, { data: '', headers: { connection: 'close' } });
   });
 
   for (const lang of LANGS) {
@@ -120,7 +121,7 @@ test.describe.serial('channel design v2', () => {
         const d = design(theme, lang);
         await publish(page, d);
         await page.addInitScript(() => { try { localStorage.setItem('theme', 'dark'); } catch { /* blocked */ } });
-        await page.goto(`/${lang}/@lectures-design`, { timeout: 90_000 });
+        await page.goto(`/${lang}/@lectures-design-v2`, { timeout: 90_000 });
         await waitForApp(page);
         await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
         await page.evaluate(() => document.fonts.ready);
@@ -147,12 +148,18 @@ test.describe.serial('channel design v2', () => {
           expect(await varOf(page, '[data-testid="theme-toggle"]', '--aun-glass-surface')).not.toBe(vars['--aun-glass-surface']);
           // The background image: drawn at the published strength, the theme's street hidden under it
           const layer = page.getByTestId('channel-image-backdrop');
+          const shown = d.backdrop[mode];
+          if (!shown) {
+            // Not readable over this image in this mode: no image, the theme's own backdrop stays
+            await expect(layer).toBeHidden();
+          } else {
           await expect(layer).toBeVisible();
           const drawn = await layer.evaluate((el) => ({ opacity: Number(getComputedStyle(el).opacity), image: getComputedStyle(el).backgroundImage, size: getComputedStyle(el).backgroundSize }));
-          expect(drawn.opacity).toBeCloseTo(d.backdrop[mode].opacity!, 3);
+          expect(drawn.opacity).toBeCloseTo(shown.opacity, 3);
           expect(drawn.image).toContain(mode === 'light' ? 'img_courtyard01' : 'img_pattern0001');
           expect(drawn.size).toBe(mode === 'light' ? 'cover' : 'auto');
           expect(await page.locator('.theme-bg:not(.channel-image-backdrop)').evaluateAll((els) => els.every((e) => getComputedStyle(e).display === 'none'))).toBe(true);
+          }
 
           // No sideways scroll; Arabic words and digits in the channel's header
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'sideways scroll').toBe(true);
@@ -166,7 +173,7 @@ test.describe.serial('channel design v2', () => {
         }
       }
       // Never fetched from anywhere but the published snapshot's URLs
-      expect(requested.every((url) => url.startsWith(`${IMAGE_HOST}/channel-design/c3/`))).toBe(true);
+      expect(requested.every((url) => url.startsWith(`${IMAGE_HOST}/channel-design/c4/`))).toBe(true);
     });
   }
 
@@ -176,7 +183,9 @@ test.describe.serial('channel design v2', () => {
     await page.route('**/api/session/cookie-size', (route) => route.fulfill({ status: 204 }));
     await page.route(`${IMAGE_HOST}/**`, (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: svg(200) }));
     await publish(page, design('nahas', 'en'));
-    await page.goto('/en/@lectures-design', { timeout: 90_000 });
+    // Dark: the mode this design's image is readable in
+    await page.addInitScript(() => { try { localStorage.setItem('theme', 'dark'); } catch { /* blocked */ } });
+    await page.goto('/en/@lectures-design-v2', { timeout: 90_000 });
     await waitForApp(page);
     await expect(page.getByTestId('channel-image-backdrop')).toBeVisible();
     await page.locator('a[href$="/en"], a[href="/en/"]').first().click();

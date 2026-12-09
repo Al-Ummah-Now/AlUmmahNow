@@ -171,7 +171,8 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
     setUndoStack((stack) => {
       const previous = stack[stack.length - 1];
       if (!previous) return stack;
-      change(previous, { undo: false });
+      // The whole previous draft: a v2 field it didn't have yet (palette, look, background) goes too
+      change({ palette: null, style: null, backdrop: null, ...previous }, { undo: false });
       setHexInput(previous.accent ?? '');
       return stack.slice(0, -1);
     });

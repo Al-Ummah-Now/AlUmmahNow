@@ -34,7 +34,11 @@ jest.mock('@/hooks/useLanguage', () => ({
 }));
 jest.mock('@/components/ui/confirm-dialog', () => ({ useConfirm: () => ({ confirm: jest.fn(async () => true), dialog: null }) }));
 jest.mock('@/components/common/AppLink', () => ({ __esModule: true, default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
-jest.mock('../design/DesignPreview', () => ({ DesignPreview: ({ home }: { home: string[] }) => <ol data-testid="design-preview">{home.map((h, i) => <li key={i}>{h}</li>)}</ol> }));
+jest.mock('../design/DesignPreview', () => ({
+  DesignPreview: ({ home }: { home: string[] }) => <ol data-testid="design-preview">{home.map((h, i) => <li key={i}>{h}</li>)}</ol>,
+  useDesignDerivation: () => null,
+  shownColours: () => ({}),
+}));
 const SECTIONS = [
   { id: 'sec_videos', type: 'recent_uploads', title: 'Latest lessons', position: 0 },
   { id: 'sec_posts', type: 'community_posts', title: '', position: 1 },

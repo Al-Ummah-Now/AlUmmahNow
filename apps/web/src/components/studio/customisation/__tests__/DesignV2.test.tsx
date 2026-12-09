@@ -215,7 +215,7 @@ describe('PaletteEditor', () => {
 
 describe('PaletteEditor readout (live derivation)', () => {
   // jsdom has no structuredClone (the theme packages copy with it)
-  globalThis.structuredClone ??= (<T,>(v: T): T => JSON.parse(JSON.stringify(v))) as typeof structuredClone;
+  globalThis.structuredClone ??= (<T,>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)))) as typeof structuredClone;
 
   it('shows the readability visitors get, each at least AA, and names a colour that was moved', async () => {
     const lib = await import('@al-ummah/theme-packages');

@@ -52,6 +52,10 @@ const DESIGN_CHANNEL = { ...CHANNEL, id: 'c3', handle: 'lectures-design' };
 let DESIGN = null;
 const designSummary = (d) => d && { version: d.version, themeId: d.themeRef ? d.themeRef.split('@')[0] : null, modes: d.modes, accent: d.accent, font: d.font, layout: d.layout ?? null, derivedFor: d.derivedFor, tokens: d.tokens };
 const withDesign = (channel) => ({ ...channel, design: designSummary(DESIGN) });
+// channel-design-v2-render.spec.ts's own channel and design: its own state, so the v1 spec running in a parallel
+// worker (which sets and clears DESIGN) never changes it mid-test. Another owner: the page as a visitor sees it.
+const DESIGN_V2_CHANNEL = { ...CHANNEL, id: 'c4', userId: 'u-design-v2', handle: 'lectures-design-v2' };
+let DESIGN_V2 = null;
 const STUDIO_ROWS = VIDEOS.slice(0, 6).map((v, i) => ({
   ...v, channelId: 'c1', userId: USER, isDraft: i === 4, isPublic: i !== 2,
   studioStatus: ['published', 'published', 'published', 'scheduled', 'drafts', 'processing'][i], failureKind: null,
@@ -140,6 +144,9 @@ function answer(path) {
     ...VIDEOS.slice(0, 4).map((v) => ({ text: v.title, type: 'video', id: v.id, subtitle: v.channelName, thumbnailUrl: v.thumbnailUrl })),
     { text: 'Tafsir', type: 'category', count: 12 },
   ] };
+  if (path === '/api/channels/c4/design') return { success: true, result: { design: DESIGN_V2, themeCss: null, summary: designSummary(DESIGN_V2) } };
+  if (/^\/api\/channels\/c4\/sections(\/populated)?$/.test(path)) return { success: true, result: { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } } };
+  if (path === '/api/channels/c4' || path === `/api/channels/by-handle/${DESIGN_V2_CHANNEL.handle}`) return { ...DESIGN_V2_CHANNEL, design: designSummary(DESIGN_V2) };
   if (path === '/api/channels/c2/design' || path === '/api/channels/c3/design') return { success: true, result: { design: DESIGN, themeCss: null, summary: designSummary(DESIGN) } };
   // The channel page's Home sections: none yet (its empty state, not an error)
   if (/^\/api\/channels\/c[23]\/sections(\/populated)?$/.test(path)) return { success: true, result: { sections: [], pagination: { cursor: '', hasMore: false, total: 0 } } };
@@ -166,6 +173,12 @@ createServer((req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
   if (path.startsWith('/thumb/')) { res.writeHead(200, { ...cors, 'content-type': 'image/svg+xml' }); return res.end(thumb(parseInt(path.slice(7), 10) || 1)); }
   if (path === '/__fixtures/reset') { resetFixtures(); res.writeHead(204, cors); return res.end(); }
+  if (path === '/__fixtures/design-v2' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => { DESIGN_V2 = body ? JSON.parse(body) : null; res.writeHead(204, cors); res.end(); });
+    return;
+  }
   if (path === '/__fixtures/design' && req.method === 'POST') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
