@@ -7,7 +7,15 @@ import { addAuthToSchema } from "../../lib/openapi-auth";
 import { rethrowBusy } from "../../lib/r2Repo";
 import { flagNeedsReupload, isStoppedUpload } from "../../lib/uploads/lifecycle";
 import { logger } from '../../lib/logger';
+import { isTooLongRefused } from '../../lib/media/source-changed';
+import { apiError } from '../../lib/api-error';
 import { roleOnRecord, type AccessVideo } from '../../lib/channelAccess';
+
+/** The record as stored now (null when it is gone). */
+async function readVideo(bucket: R2Bucket, videoId: string): Promise<unknown> {
+	const object = await bucket.get(videoId);
+	return object ? object.json() : null;
+}
 
 /**
  * The uploader's browser gave up on an upload it cannot finish (after every
@@ -41,7 +49,11 @@ export class UploadFailedEndpoint extends AuthenticatedRoute {
 			},
 			"403": { description: "Not the caller's video", content: { "application/json": { schema: ResponseError } } },
 			"404": { description: "Video not found", content: { "application/json": { schema: ResponseError } } },
-			"409": { description: "The upload already finished", content: { "application/json": { schema: ResponseError } } },
+			"409": { description: "The upload already finished, or it was refused for good (its source changed)", content: { "application/json": { schema: ResponseError } } },
+			"413": {
+				description: "The video was refused as longer than this account's plan allows (code upload_too_large, problem video_too_long): upload a shorter version as a new video",
+				content: { "application/json": { schema: ResponseError } },
+			},
 		},
 	}, 'required');
 
@@ -63,7 +75,14 @@ export class UploadFailedEndpoint extends AuthenticatedRoute {
 			if (role !== 'owner' && !(isUploader && can(role, 'video.upload'))) {
 				return c.json({ success: false, error: 'Forbidden - not your video' }, 403);
 			}
+			// Refused as too long: the refusal stands (a re-upload flag would reopen it uncounted)
+			if (isTooLongRefused(video)) return apiError(c, 413, 'upload_too_large', { error: 'This video is longer than this account may upload', problem: 'video_too_long' });
 			const result = await flagNeedsReupload(c.env as never, videoId, { reason, source: 'client', ownerId: video.userId ?? userId });
+			if (result === 'closed') {
+				return isTooLongRefused(await readVideo(c.env.videos, videoId))
+					? apiError(c, 413, 'upload_too_large', { error: 'This video is longer than this account may upload', problem: 'video_too_long' })
+					: apiError(c, 409, 'import_reupload');
+			}
 			if (result === 'missing') return c.json({ success: false, error: 'Video not found' }, 404);
 			if (result === 'forbidden') return c.json({ success: false, error: 'Forbidden - not your video' }, 403);
 			if (result === 'finished') return c.json({ success: false, error: 'The upload already finished' }, 409);

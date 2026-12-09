@@ -11,14 +11,16 @@ import { CREATOR_ERROR_CODES, MessageType, TOO_LONG_REASON, type CreatorTier } f
 import { errorHandler } from '../src/middleware/error-handler';
 import { DIRECT_UPLOAD_MAX_BYTES, VideoUpload } from '../src/endpoints/video/videoUpload';
 import { setPullPreflightDeps, UploadPullEndpoint } from '../src/endpoints/video/uploadPull';
-import { createPullJob, readPullJob, runPullStep } from '../src/lib/agents/pull';
+import { createPullJob, failPull, readPullJob, runPullStep } from '../src/lib/agents/pull';
+import { UploadFailedEndpoint } from '../src/endpoints/video/uploadFailed';
+import { UploadResumeEndpoint } from '../src/endpoints/video/uploadResume';
 import { PULL_MAX_BYTES } from '../src/lib/agents/pull-preflight';
 import { refuseTooLong } from '../src/lib/uploads/too-long';
 import { claimSessionRefund, flagNeedsReupload } from '../src/lib/uploads/lifecycle';
 import { lengthLimitApplies } from '../src/lib/uploads/owner-limits';
 import { UPLOAD_SESSION_OPERATION } from '../src/middleware/upload-limits';
 import { PERIODS, windowStart } from '../src/middleware/rate-limit';
-import { MemoryBucket, MemoryQueue, videoFixture } from './helpers';
+import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const MB = 1024 * 1024;
@@ -294,6 +296,52 @@ describe('refuseTooLong: longer than the plan allows', () => {
 		await env.videos.put('v1', JSON.stringify({ ...env.videos.read('v1'), uploadStatus: 'processing', processingIssue: undefined }));
 		assert.equal(await refuseTooLong(env as never, 'v1', { where: 'r2', now: NOW }), true);
 		assert.equal(counted(), PERIODS.length, 'nor a third');
+	});
+
+	it('the refusal stands: a re-upload flag, the browser\'s give-up, a failed pull and a resume never reopen it or refund again', async () => {
+		const { env, counted } = setup({ uploadStatus: 'uploading' });
+		// A second session this window, so a double refund would show
+		await env.SEARCH_DB.prepare('UPDATE upload_rate_windows SET count = 2 WHERE user_id = ?').bind('owner').run();
+		assert.equal(await refuseTooLong(env as never, 'v1', { where: 'r2', seconds: 5400, maxSeconds: 3600, now: NOW }), true);
+		const refused = env.videos.read('v1');
+		assert.equal(counted(), PERIODS.length, 'one session back');
+		const told = () => env.queue.messages.filter((m: any) => m.type === MessageType.VideoUploadFailed).length;
+		assert.equal(told(), 1);
+
+		// Flagging it for a re-upload is refused, with no write
+		assert.equal(await flagNeedsReupload(env as never, 'v1', { reason: 'gone', source: 'sweep', now: NOW }), 'closed');
+		// A pull that fails afterwards keeps the reason too
+		await failPull(env as never, 'v1', 'media_unavailable');
+		// The uploader's browser gives up late: told the video is too long, not flagged
+		const app = buildApp((r) => {
+			r.post('/api/videos/upload/failed/:videoId', UploadFailedEndpoint);
+			r.get('/api/videos/upload/resume/:videoId', UploadResumeEndpoint);
+		}, { userId: 'owner' });
+		const failed = await app.request('/api/videos/upload/failed/v1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, env);
+		assert.equal(failed.status, 413);
+		const body = (await failed.json()) as any;
+		assert.deepEqual([body.code, body.problem], ['upload_too_large', 'video_too_long']);
+		// Resuming it is refused the same way
+		const resumed = await app.request('/api/videos/upload/resume/v1', {}, env);
+		assert.equal(resumed.status, 413);
+		assert.equal(((await resumed.json()) as any).problem, 'video_too_long');
+
+		const v = env.videos.read('v1');
+		assert.deepEqual([v.uploadStatus, v.processingIssue, v.processingAnnounced, v.uploadRefundedAt], ['failed', refused.processingIssue, refused.processingAnnounced, NOW.toISOString()]);
+		assert.equal(counted(), PERIODS.length, 'no second refund');
+		assert.equal(told(), 1, 'told once');
+	});
+
+	it('a closed upload whose source changed is left as it is: flagNeedsReupload answers closed, the endpoint 409 import_reupload', async () => {
+		const issue = { kind: 'needs_reupload', at: STARTED, code: 'source_changed' };
+		const { env, counted } = setup({ uploadStatus: 'uploading', processingIssue: issue });
+		assert.equal(await flagNeedsReupload(env as never, 'v1', { reason: 'gone', source: 'client', now: NOW }), 'closed');
+		const app = buildApp((r) => r.post('/api/videos/upload/failed/:videoId', UploadFailedEndpoint), { userId: 'owner' });
+		const res = await app.request('/api/videos/upload/failed/v1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, env);
+		assert.equal(res.status, 409);
+		assert.equal(((await res.json()) as any).code, 'import_reupload');
+		assert.deepEqual(env.videos.read('v1').processingIssue, issue);
+		assert.equal(counted(), PERIODS.length, 'nothing refunded');
 	});
 
 	it('a published, removed or stopped video is never refused', async () => {

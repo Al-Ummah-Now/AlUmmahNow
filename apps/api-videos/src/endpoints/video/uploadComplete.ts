@@ -146,24 +146,33 @@ export class UploadCompleteEndpoint extends AuthenticatedRoute {
 			// Update video status to processing with a conditional write on the
 			// fresh video (SCALABILITY-AUDIT AV-3). A video that processing already
 			// marked ready keeps that status (it never goes back to processing).
-			const saved = await patchVideo(repository, videoId, (fresh) => ({
-				// A re-upload reopens a video whose bytes were not the file; finishing the old one does not
-				// (nor one refused as too long: lib/uploads/too-long.ts)
-				...(fresh.uploadStatus === 'ready' || isUploadClosed(fresh as never) ? {} : { uploadStatus: 'processing' as const }),
-				dateModified: new Date().toISOString(),
-				...(fileSize && { fileSize }),
-				...(duration && { duration }),
-				// The proxy's durable session copy and the upload-side flags are
-				// not needed once uploaded (lib/uploads/lifecycle.ts)
-				tusUpload: undefined,
-				uploadWatch: undefined,
-				...(fresh.processingIssue?.kind === 'needs_reupload' && !isSourceChanged(fresh as never) ? { processingIssue: undefined } : {}),
-			} as Partial<VideoType>), { ownerId: video.userId, gone: isStoppedUpload });
+			let refusedMeanwhile = false;
+			const saved = await patchVideo(repository, videoId, (fresh) => {
+				// Refused as too long between the read above and this write: left as it is, answered like the read
+				refusedMeanwhile = isTooLongRefused(fresh);
+				if (refusedMeanwhile) return false;
+				return {
+					// A re-upload reopens a video whose bytes were not the file; finishing the old one does not
+					// (nor one refused as too long: lib/uploads/too-long.ts)
+					...(fresh.uploadStatus === 'ready' || isUploadClosed(fresh as never) ? {} : { uploadStatus: 'processing' as const }),
+					dateModified: new Date().toISOString(),
+					...(fileSize && { fileSize }),
+					...(duration && { duration }),
+					// The proxy's durable session copy and the upload-side flags are
+					// not needed once uploaded (lib/uploads/lifecycle.ts)
+					tusUpload: undefined,
+					uploadWatch: undefined,
+					...(fresh.processingIssue?.kind === 'needs_reupload' && !isSourceChanged(fresh as never) ? { processingIssue: undefined } : {}),
+				} as Partial<VideoType>;
+			}, { ownerId: video.userId, gone: isStoppedUpload });
 			if (saved.status === 'missing') {
 				return c.json({ success: false, error: "Video not found" }, 404);
 			}
 			if (saved.status === 'forbidden') {
 				return c.json({ success: false, error: "Forbidden - you can only complete uploads for your own videos" }, 403);
+			}
+			if (refusedMeanwhile) {
+				return apiError(c, 413, 'upload_too_large', { error: 'This video is longer than this account may upload', problem: 'video_too_long' });
 			}
 
 			// Send analytics event for completed upload

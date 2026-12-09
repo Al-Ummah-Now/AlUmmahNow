@@ -11,7 +11,7 @@
  */
 import { originalManifestKey, originalPartKey, originalPrefix, partsCover, partsFromKeys, type OriginalManifest } from '@al-ummah/shared-types';
 import { logger } from '../logger';
-import { usableBunnyRef } from './source-changed';
+import { isTooLongRefused, usableBunnyRef } from './source-changed';
 import { effectiveOriginalsRetention } from './originals-retention';
 
 export interface OriginalsEnv {
@@ -168,13 +168,17 @@ export async function deleteOriginal(env: OriginalsEnv, videoId: string): Promis
  * Is this original the master of the video's only copy? The record decides: no Bunny copy
  * that counts (usableBunnyRef null) means R2 plays it alone. A missing record keeps today's rule (the purge removes
  * originals of removed videos); no videos binding keeps it (nothing can be checked). Throws when the bucket fails
- * (the sweep skips the row this run).
+ * (the sweep skips the row this run). A video refused as too long is no copy's master (it expires at the maximum).
  */
 async function isSoleCopyMaster(env: OriginalsEnv, videoId: string): Promise<boolean> {
 	if (!env.videos) return true;
 	const object = await env.videos.get(videoId);
 	if (!object) return false;
-	return !usableBunnyRef(await object.json());
+	const video = await object.json();
+	// Refused as longer than the plan allows: nothing plays it, so its original is kept for a retry after a
+	// plan upgrade until the maximum, then swept like any other (never kept for good as a sole copy)
+	if (isTooLongRefused(video)) return false;
+	return !usableBunnyRef(video);
 }
 
 /** The cut-offs of one sweep: kept at least the retention days with a ready R2 rendition, or older than the maximum. */

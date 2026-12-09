@@ -83,6 +83,8 @@ export function reuseFields(
 	opts: { adminImport?: boolean } = {},
 ): Record<string, unknown> | false {
 	if (fresh.uploadStatus === 'ready' || fresh.uploadStatus === 'processing' || fresh.isDeleted || fresh.abandoned) return false;
+	// Refused as too long after the check (lib/uploads/too-long.ts): never reopened; the caller makes a new video
+	if (isTooLongRefused(fresh)) return false;
 	const fields: Record<string, unknown> = { ...metadata, uploadStatus: 'uploading', dateModified: nowIso, lastInitiateAt: nowIso };
 	if (isSourceChanged(fresh)) {
 		if (!opts.adminImport) return false;

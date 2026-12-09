@@ -26,7 +26,8 @@ import { countSubscribers } from './subscriptions';
 /** Stored fields no video view returns (server-only state). */
 type PrivateVideoField =
     | 'processingCheck' | 'processingIssue' | 'thumbnailPending' | 'thumbnailSource' | 'importThumbnail' | 'reviewShadow'
-    | 'r2' | 'media' | 'mediaOverride' | 'bunnyLibraryId' | 'tusUpload' | 'uploadFingerprint' | 'lastInitiateAt' | 'abandoned' | 'processingAnnounced' | 'thumbnailCheck' | 'audioPackage' | 'audioDetected' | 'sourceSha256' | 'uploadRound' | 'extractedFrom';
+    | 'r2' | 'media' | 'mediaOverride' | 'bunnyLibraryId' | 'tusUpload' | 'uploadFingerprint' | 'lastInitiateAt' | 'abandoned' | 'processingAnnounced' | 'thumbnailCheck' | 'audioPackage' | 'audioDetected' | 'sourceSha256' | 'uploadRound' | 'extractedFrom'
+    | 'uploadRefundedAt' | 'tooLongRefusedAt' | 'adminImport' | 'uploadUncharged';
 
 export function publicVideoFields<T extends Record<string, any>>(video: T): Omit<T, PrivateVideoField> & { processingIssueKind?: 'encode_failed' | 'needs_reupload' | 'stalled' } {
     // Review internals (hold cause, ids, the shadow marker) never leave the server; the creator-safe
@@ -44,6 +45,8 @@ export function publicVideoFields<T extends Record<string, any>>(video: T): Omit
         audioTracks: _audioTracks, audioPackage: _audioPackage, audioDetected: _audioDetected,
         // Raw provenance stays server-side so private/deleted source IDs never leak; VideoFetch resolves public `sourceVideo`
         extractedFrom: _extractedFrom,
+        // Upload bookkeeping (#1429 plan limits): the refund mark, the too-long refusal, an admin's or free import
+        uploadRefundedAt: _refunded, tooLongRefusedAt: _refused, adminImport: _adminImport, uploadUncharged: _uncharged,
         ...rest
     } = video as Record<string, any>;
     const review = creatorReviewView(storedReview);

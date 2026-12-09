@@ -705,6 +705,28 @@ describe('Bunny measured a video longer than its owner\'s plan allows (#1429)', 
 		assert.deepEqual([again.plan?.outcome, again.plan?.reason, again.ours?.uploadStatus], ['failed', 'too_long', 'failed']);
 	});
 
+	it('refused while the sync ran (#2436 N2): the loop gets the terminal too_long plan, not Bunny\'s stale ready one', async () => {
+		const env = await planEnv(null);
+		const issue = { kind: 'encode_failed', reason: TOO_LONG_REASON, at: NOW.toISOString(), code: 'too_long' };
+		const get = env.videos.get.bind(env.videos);
+		let armed = true;
+		env.videos.get = async (key: string) => {
+			const object = await get(key);
+			if (armed && key === ID && object) {
+				armed = false;
+				// R2 refuses it after this sync read the record, before its write
+				const record = JSON.parse(env.videos.store.get(ID));
+				env.videos.store.set(ID, JSON.stringify({ ...record, uploadStatus: 'failed', processingIssue: issue }));
+			}
+			return object;
+		};
+		const synced = await syncVideoFromBunny(env, ID, { now: NOW, bunny: FINISHED as never });
+		assert.deepEqual([synced.plan?.outcome, synced.plan?.phase, synced.plan?.reason, synced.changed], ['failed', 'failed', 'too_long', false]);
+		assert.deepEqual([synced.ours?.uploadStatus, synced.ours?.processingIssue?.code], ['failed', 'too_long']);
+		const v = await read(env);
+		assert.deepEqual([v.uploadStatus, v.processingIssue], ['failed', issue]);
+	});
+
 	it('R2 refused it first: Bunny finishing in time never publishes it, and the loop ends', async () => {
 		const env = await planEnv(1, { media: { providers: { bunny: { ref: ID, status: 'processing' } } } });
 		await startProcessingLoop(env, ID, { reason: 'upload-complete', now: NOW });

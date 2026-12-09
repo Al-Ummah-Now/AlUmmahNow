@@ -42,6 +42,8 @@ export const isUploadClosed = (video: unknown): boolean => isSourceChanged(video
  * the video was refused as too long (its copy is being deleted).
  */
 export function bunnyCopyRefused(video: unknown): boolean {
+	// A record without media (Bunny's GUID is the video id) still refused as too long: its copy is gone too
+	if (isTooLongRefused(video)) return true;
 	const bunny = (video as { media?: VideoMediaProviders } | null | undefined)?.media?.providers.bunny;
 	return bunny?.status === 'failed' && (bunny.error === SOURCE_CHANGED || bunny.error === TOO_LONG);
 }

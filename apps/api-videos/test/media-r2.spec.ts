@@ -4,7 +4,7 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
-import { MessageType, TOO_LONG_REASON, MEDIA_MAX_EDGE_TTL_SECONDS, publicMp4Path, VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache, transcodeCeilingOf, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult } from '@al-ummah/shared-types';
+import { MessageType, TOO_LONG_REASON, originalManifestKey, MEDIA_MAX_EDGE_TTL_SECONDS, publicMp4Path, VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache, transcodeCeilingOf, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult } from '@al-ummah/shared-types';
 import {
 	accessDrift,
 	applyJobEvent,
@@ -38,6 +38,9 @@ import { createMediaInternalRouter, readMediaLive } from '../src/endpoints/media
 import { adminR2Badge, adminR2Detail } from '../src/lib/admin/directory';
 import { toVideoFailure } from '../src/lib/media/failures';
 import { studioVideoStatus } from '@al-ummah/shared-types';
+import { hasBunnyCopy, planFor, retryVideo } from '../src/lib/processing/retry';
+import { bunnyCopyRefused, usableBunnyRef } from '../src/lib/media/source-changed';
+import { lengthLimitApplies } from '../src/lib/uploads/owner-limits';
 import { SqliteD1 } from './search-sqlite-d1';
 import { MemoryBucket, MemoryQueue, videoFixture } from './helpers';
 
@@ -1512,5 +1515,66 @@ describe('media prices from the admin-managed rates', () => {
 		// The built-in schedule: R2 storage $0.0185 from 2027-03-15
 		assert.equal(mediaPricesOn('2027-03-14').r2GbMonth, 0.015);
 		assert.equal(mediaPricesOn('2027-03-15').r2GbMonth, 0.0185);
+	});
+});
+
+// #2436 round 3 S2: a video refused as too long, retried after a plan upgrade, is carried by R2 alone
+describe('retrying a video refused as too long', () => {
+	const ISSUE = { kind: 'encode_failed', reason: TOO_LONG_REASON, at: '2026-12-08T10:00:00.000Z', code: 'too_long' };
+	async function refusedSetup(video: Record<string, unknown>) {
+		const s = setup({ uploadStatus: 'failed', processingIssue: ISSUE, processingAnnounced: 'failed', ...video });
+		const originals = new MemoryBucket({ [originalManifestKey(ID)]: { size: 10 } });
+		Object.assign(s.env, { MEDIA_ORIGINALS: originals, queue: new MemoryQueue(), channels: new MemoryBucket() });
+		return s;
+	}
+
+	it('a Bunny-only record gets an R2 provider, so the retried rendition makes it ready', async () => {
+		const { env, raw, videos } = await refusedSetup({ media: { providers: { bunny: { ref: 'bunny-guid', status: 'failed', error: 'too_long' } } } });
+		assert.equal((await retryVideo(env as never, ID)).outcome, 'transcode_queued');
+		let v = videos.read(ID);
+		assert.equal(v.media.providers.r2.ref, ID, 'R2 carries it now');
+		assert.deepEqual([v.media.providers.bunny.ref, v.media.providers.bunny.status, v.media.providers.bunny.error], ['bunny-guid', 'failed', 'too_long']);
+		assert.deepEqual([v.uploadStatus, v.processingIssue, v.r2.status], ['processing', undefined, 'queued']);
+		const job = raw.TRANSCODE_QUEUE.messages.at(-1) as TranscodeJobMessage;
+		await applyJobEvent(env, undefined, ev(job, { type: 'ready', result: RESULT }));
+		v = videos.read(ID);
+		assert.deepEqual([v.uploadStatus, v.r2.status], ['ready', 'ready']);
+	});
+
+	it('a legacy record (no media; Bunny\'s GUID is the video id) retries on R2, not on Bunny\'s deleted copy', async () => {
+		const { env, raw, videos } = await refusedSetup({});
+		const before = videos.read(ID);
+		assert.equal(before.media, undefined);
+		assert.deepEqual([bunnyCopyRefused(before), usableBunnyRef(before), hasBunnyCopy(before)], [true, null, false]);
+		assert.equal(planFor(before, Date.now()).path, 'r2');
+		assert.equal((await retryVideo(env as never, ID)).outcome, 'transcode_queued');
+		assert.equal(raw.PROCESSING_CHECK_QUEUE.messages.filter((m: any) => m.kind !== 'bunny-delete').length, 0, 'Bunny\'s check loop is not asked');
+		let v = videos.read(ID);
+		assert.equal(v.media.providers.r2.ref, ID);
+		assert.deepEqual([v.media.providers.bunny.status, v.media.providers.bunny.error], ['failed', 'too_long']);
+		await applyJobEvent(env, undefined, ev(raw.TRANSCODE_QUEUE.messages.at(-1) as TranscodeJobMessage, { type: 'ready', result: RESULT }));
+		v = videos.read(ID);
+		assert.equal(v.uploadStatus, 'ready');
+	});
+
+	it('a rendition R2 made before the refusal is no `previous`: the retry is held to the plan\'s length again', async () => {
+		const d1 = new SqliteD1();
+		d1.db.prepare('UPDATE creator_tiers SET max_duration_minutes = 60').run();
+		const r2 = { status: 'ready', jobId: 'j0', rev: 'r0rev0r0rev0r0re', access: 'pub', attempts: 1, queuedAt: '2026-12-08T09:00:00.000Z', readyAt: '2026-12-08T09:30:00.000Z', result: RESULT };
+		const media = { providers: { r2: { ref: ID, status: 'ready' }, bunny: { ref: 'bunny-guid', status: 'failed', error: 'too_long' } } };
+		const { env, raw, videos } = await refusedSetup({ media, r2 });
+		Object.assign(env, { SEARCH_DB: d1 });
+		assert.equal((await enqueueTranscode(env, ID, 'retry', { force: true })).queued, true);
+		const job = raw.TRANSCODE_QUEUE.messages.at(-1) as TranscodeJobMessage;
+		assert.equal(job.maxDurationSeconds, 3600);
+		const v = videos.read(ID);
+		assert.equal(v.r2.previous, undefined);
+		assert.equal(lengthLimitApplies(v, 'sweep'), true, 'a requeue of this job is held to it too');
+
+		// Not refused: the published rendition stays the fallback, as before
+		const kept = setup({ uploadStatus: 'processing', media, r2 });
+		Object.assign(kept.env, { SEARCH_DB: d1 });
+		await enqueueTranscode(kept.env, ID, 'retry', { force: true });
+		assert.equal(kept.videos.read(ID).r2.previous.rev, r2.rev);
 	});
 });

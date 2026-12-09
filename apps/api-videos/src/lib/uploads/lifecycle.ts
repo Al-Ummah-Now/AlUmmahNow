@@ -195,7 +195,8 @@ export async function markUploadComplete(
   }
 }
 
-export type FlagResult = 'flagged' | 'already-flagged' | 'finished' | 'missing' | 'forbidden';
+/** `closed`: refused for good (source changed, longer than the plan allows): left as it is, its reason kept */
+export type FlagResult = 'flagged' | 'already-flagged' | 'finished' | 'missing' | 'forbidden' | 'closed';
 
 /**
  * The upload cannot finish: `failed` + needs_reupload, and the uploader and
@@ -222,6 +223,12 @@ export async function flagNeedsReupload(
     }
     if (opts.ownerId !== undefined && video.userId !== opts.ownerId) {
       result = 'forbidden';
+      return false;
+    }
+    // A refused upload stays refused: flagging it for a re-upload would erase the reason (Studio's
+    // "longer than your plan allows") and reopen it to resume without a new upload counted
+    if (isUploadClosed(video)) {
+      result = 'closed';
       return false;
     }
     if (!UNFINISHED.has(video.uploadStatus)) {

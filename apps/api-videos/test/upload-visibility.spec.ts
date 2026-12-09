@@ -182,6 +182,12 @@ describe('one listing rule', () => {
 		assert.equal(publicVideoFields({ ...ready, thumbnailUrl: 'https://x/t.jpg', thumbnailPending: true }).thumbnailUrl, undefined);
 	});
 
+	it('views never carry the upload\'s accounting: refund, refusal, admin import, uncharged (#2436 N1)', () => {
+		const view = publicVideoFields({ ...processing, uploadRefundedAt: 'x', tooLongRefusedAt: 'y', adminImport: true, uploadUncharged: true } as never) as Record<string, unknown>;
+		for (const field of ['uploadRefundedAt', 'tooLongRefusedAt', 'adminImport', 'uploadUncharged']) assert.equal(field in view, false, field);
+		assert.equal(view.id, processing.id);
+	});
+
 	async function ids(app: any, path: string, e: any) {
 		const body = (await (await app.request(path, {}, e)).json()) as any;
 		return (body.data ?? []).map((v: any) => v.id).sort();
