@@ -15,7 +15,7 @@
  * listed; a file with nothing in it is not served at all (404), and attestation stays off until it
  * is switched on here with the values it needs.
  */
-import { z } from 'zod';
+import { z } from './zod.ts';
 
 export const MOBILE_APPS_SETTING_KEY = 'mobile_apps';
 

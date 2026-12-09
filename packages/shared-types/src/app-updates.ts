@@ -4,7 +4,7 @@
  * GitHub release. api-videos indexes verified manifests; desktop apps verify them again themselves
  * before installing anything. Runs on Workers and Node (WebCrypto Ed25519).
  */
-import { z } from 'zod';
+import { z } from './zod.ts';
 import { APP_CONFIG_APPS, APP_CONFIG_PLATFORMS, APP_CONFIG_SEMVER, compareAppVersions } from './app-config.ts';
 
 export const APP_UPDATE_CHANNELS = ['stable', 'beta'] as const;

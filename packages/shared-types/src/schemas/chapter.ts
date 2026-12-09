@@ -3,7 +3,7 @@
  * Zod schemas for validating chapter data
  */
 
-import { z } from 'zod';
+import { z } from '../zod.ts';
 
 export const VideoChapterSchema = z.object({
   id: z.guid(),
