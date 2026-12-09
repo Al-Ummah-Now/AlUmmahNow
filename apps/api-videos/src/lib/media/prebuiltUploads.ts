@@ -113,11 +113,76 @@ export async function putRenditionFile(
 	}
 	const bytes = parts.size(n);
 	if (file.contentLength != null && file.contentLength !== '' && Number(file.contentLength) !== bytes) return fail(400, 'size_mismatch');
-	const data = await readAtMost(file.body, bytes);
-	if (!data || data.byteLength !== bytes) return fail(400, 'size_mismatch');
 	const key = parts.count > 1 ? prebuiltPartKey(video.id, file.stagingId, path, n) : `${prebuiltStagingPrefix(video.id, file.stagingId)}${path}`;
-	await found.bucket.put(key, data);
+	if (!(await storeExactly(found.bucket, key, file.body, bytes))) return fail(400, 'size_mismatch');
 	return { status: 204 };
+}
+
+type FixedLength = new (length: number) => TransformStream<Uint8Array, Uint8Array>;
+
+/**
+ * Stores `body` at `key` when it is exactly `bytes` long; false (nothing stored) when it is not.
+ * In a Worker the body streams through a FixedLengthStream into R2, so a 32 MiB part is never held
+ * in memory; a body of another length fails the copy and R2 drops the write. An R2 failure throws.
+ * Without FixedLengthStream (Node tests) the body is read whole, up to `bytes`.
+ */
+export async function storeExactly(bucket: Pick<R2Bucket, 'put' | 'delete'>, key: string, body: ReadableStream<Uint8Array> | null, bytes: number): Promise<boolean> {
+	const Fixed = (globalThis as { FixedLengthStream?: FixedLength }).FixedLengthStream;
+	if (!Fixed || !body || bytes === 0) {
+		const data = await readAtMost(body, bytes);
+		if (!data || data.byteLength !== bytes) return false;
+		await bucket.put(key, data);
+		return true;
+	}
+	// Count what the client sends: a body of another length (or one that breaks off) is its fault;
+	// a failed write with the body still exact is R2's.
+	const reader = body.getReader();
+	let seen = 0;
+	let wrong = false;
+	const counted = new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			let read: ReadableStreamReadResult<Uint8Array>;
+			try {
+				read = await reader.read();
+			} catch (error) {
+				wrong = true;
+				throw error;
+			}
+			if (read.done) {
+				if (seen !== bytes) wrong = true;
+				controller.close();
+				return;
+			}
+			seen += read.value.byteLength;
+			if (seen > bytes) wrong = true;
+			controller.enqueue(read.value);
+		},
+		cancel(reason) {
+			return reader.cancel(reason);
+		},
+	});
+	const { readable, writable } = new Fixed(bytes);
+	const stop = new AbortController();
+	const piping = counted.pipeTo(writable, { signal: stop.signal }).then(
+		() => null,
+		(error: unknown) => ({ error }),
+	);
+	const stored = await bucket.put(key, readable).then(
+		() => null,
+		(error: unknown) => ({ error }),
+	);
+	if (stored) {
+		stop.abort(stored.error);
+		if (!readable.locked) void readable.cancel(stored.error).catch(() => undefined);
+		await piping;
+		if (wrong) return false;
+		throw stored.error;
+	}
+	if ((await piping) || wrong) {
+		await bucket.delete(key).catch(() => undefined);
+		return false;
+	}
+	return true;
 }
 
 /**

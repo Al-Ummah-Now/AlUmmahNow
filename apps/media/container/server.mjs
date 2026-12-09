@@ -492,8 +492,8 @@ async function probeRendition(dir, pl) {
 			.map((l) => Number(l.trim().replace(/,$/, '')))
 			.filter((n) => Number.isFinite(n));
 		// HDR metadata sits in the container or in the first frame's SEI
-		const first = JSON.parse(await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', '%+#1', '-show_frames', '-print_format', 'json', file]));
-		const hdrData = [v, ...(first.frames || [])].some((x) => hasHdrData(x));
+		const firstFrame = JSON.parse(await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', '%+#1', '-show_frames', '-print_format', 'json', file]));
+		const hdrData = [v, ...(firstFrame.frames || [])].some((x) => hasHdrData(x));
 		return {
 			...(v ? { video: { codec: v.codec_name, width: v.width, height: v.height, pixFmt: v.pix_fmt, profile: v.profile, level: v.level, keyframeSeconds: keys, colour: { ...colourOf(v), hdrData } } } : {}),
 			...(a ? { audio: { codec: a.codec_name, channels: a.channels } } : {}),

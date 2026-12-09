@@ -12,7 +12,7 @@
 // Pure (unit-tested in apps/media/test/prebuilt.test.ts); server.mjs does the I/O and ffprobe.
 
 import { isHdrColour, WIDE } from './colour.mjs';
-import { AUDIO_RENDITION, GOP_SECONDS, LEGACY_RUNGS, SEGMENT_SECONDS, SHARED_AUDIO_BITRATE, SINGLE_FILE_MAX_BYTES, playlistFiles, publishedMaster } from './ladder.mjs';
+import { AUDIO_RENDITION, GOP_SECONDS, LEGACY_RUNGS, SEGMENT_SECONDS, SHARED_AUDIO_BITRATE, SINGLE_FILE_MAX_BYTES, STREAM_FILE, playlistFiles, publishedMaster } from './ladder.mjs';
 
 /** A segment may run this much past SEGMENT_SECONDS (keyframes land on GOP boundaries). */
 export const SEGMENT_SLACK_SECONDS = 1;
@@ -140,6 +140,21 @@ export function byteRangeProblem(pl, sizes) {
 		at += s.range.length;
 	}
 	return at === size ? null : 'byte_ranges';
+}
+
+const INIT_FILE = /^init(_[0-9]{1,3})?\.mp4$/;
+const SEGMENT_FILE = /^seg_[0-9]{5}\.m4s$/;
+
+/**
+ * Whether a rendition's files are named as the server's own encode names them, so every later step
+ * (adding an audio track copies `audio/*` as it is, apps/media/src/audio.ts packageKeyAllowed) takes
+ * them: a byte-range rendition is all `stream.mp4`; otherwise `init(_n).mp4` and `seg_nnnnn.m4s`.
+ * @returns {'playlist' | null}
+ */
+export function fileNamesProblem(pl) {
+	if (pl.initRange) return pl.init === STREAM_FILE && pl.segments.every((s) => s.file === STREAM_FILE) ? null : 'playlist';
+	if (!INIT_FILE.test(pl.init ?? '')) return 'playlist';
+	return pl.segments.every((s) => SEGMENT_FILE.test(s.file)) ? null : 'playlist';
 }
 
 /** Bytes of each segment: its byte range, or its whole file. */
@@ -351,16 +366,16 @@ export function verifyRenditions(o) {
 		if (!r.playlist.ok) return r.playlist.reason;
 		const pl = r.playlist;
 		for (const f of renditionFiles(pl)) if (!(r.sizes[f] > 0)) return 'file_missing';
-		const ranges = byteRangeProblem(pl, r.sizes);
+		const ranges = byteRangeProblem(pl, r.sizes) ?? fileNamesProblem(pl);
 		if (ranges) return ranges;
 		const longest = Math.max(...pl.segments.map((s) => s.seconds));
 		if (longest > SEGMENT_SECONDS + SEGMENT_SLACK_SECONDS) return 'segment_length';
 		const total = pl.segments.reduce((n, s) => n + s.seconds, 0);
 		if (Math.abs(total - o.source.durationSeconds) > slack) return 'duration';
-		// Peak bitrate: the largest segment over its duration
-		const bytes = segmentBytes(pl, r.sizes);
-		const peak = Math.max(...pl.segments.map((s, i) => (bytes[i] * 8) / s.seconds));
-		if (peak > peakBudget * PEAK_FACTOR) return 'bitrate';
+		// Peak bitrate: the largest segment over its duration (a last segment of a few audio frames is
+		// mostly box headers, so under a second counts as one), and the whole rendition's average
+		const { peak, average } = renditionBitrates(pl, r.sizes);
+		if (peak > peakBudget * PEAK_FACTOR || average > peakBudget * PEAK_FACTOR) return 'bitrate';
 		return null;
 	};
 	for (const rung of o.rungs) {
@@ -441,7 +456,7 @@ export function sharedAudioMaster(rungs, audio) {
 export function renditionBitrates(pl, sizes) {
 	const bytes = segmentBytes(pl, sizes);
 	const seconds = pl.segments.reduce((n, s) => n + s.seconds, 0);
-	const peak = Math.max(...pl.segments.map((s, i) => (bytes[i] * 8) / s.seconds));
+	const peak = Math.max(...pl.segments.map((s, i) => (bytes[i] * 8) / Math.max(s.seconds, 1)));
 	const average = seconds > 0 ? (bytes.reduce((n, b) => n + b, 0) * 8) / seconds : peak;
 	return { peak, average };
 }

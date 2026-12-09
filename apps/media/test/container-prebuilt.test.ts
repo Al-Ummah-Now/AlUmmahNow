@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { colourPlan } from '../container/colour.mjs';
 import { ffmpegArgs, hasSharedAudio, ladderFor } from '../container/ladder.mjs';
 
 interface Completion {
@@ -75,12 +76,16 @@ it('publishes pre-encoded renditions in either layout, and refuses bad byte rang
 	const rungs = ladderFor({ width: 320, height: 240 });
 	assert.deepEqual(rungs.map((r) => r.name), ['360p']);
 
-	// The new layout, written as the server writes it (what Core and Tools now send)
-	const single = join(dir, 'single');
-	mkdirSync(join(single, '360p'), { recursive: true });
-	mkdirSync(join(single, 'audio'), { recursive: true });
-	ffmpeg(ffmpegArgs({ input: source, out: single, rungs, hasAudio: true, singleFile: true }).filter((a, i, all) => a !== '-progress' && all[i - 1] !== '-progress' && a !== '-stats_period' && all[i - 1] !== '-stats_period').slice(3));
-	rmSync(join(single, 'master.m3u8'));
+	/** Renditions of `input` in the new layout, written as the server writes them (what Core and Tools now send). */
+	const renditionsOf = (input: string, name: string, plan?: Parameters<typeof ffmpegArgs>[0]['plan']) => {
+		const out = join(dir, name);
+		mkdirSync(join(out, '360p'), { recursive: true });
+		mkdirSync(join(out, 'audio'), { recursive: true });
+		ffmpeg(ffmpegArgs({ input, out, rungs, hasAudio: true, singleFile: true, plan }).filter((a, i, all) => a !== '-progress' && all[i - 1] !== '-progress' && a !== '-stats_period' && all[i - 1] !== '-stats_period').slice(3));
+		rmSync(join(out, 'master.m3u8'));
+		return out;
+	};
+	const single = renditionsOf(source, 'single');
 
 	await t.test('single-file rungs with one shared audio rendition', async () => {
 		const done = await runJob(dir, 'single', source, single, ['360p', 'audio']);
@@ -114,6 +119,32 @@ it('publishes pre-encoded renditions in either layout, and refuses bad byte rang
 		assert.equal(done.event.type, 'ready', done.event.error);
 		assert.deepEqual(done.event.result?.prebuilt, { used: false, reason: 'byte_ranges', rung: '360p' });
 		assert.ok(done.uploadedKeys.includes('priv/v1/abcd/360p/stream.mp4'), 'the server encoded it instead');
+	});
+
+	await t.test('renditions of another picture are refused (content_mismatch)', async () => {
+		const other = join(dir, 'negated.mp4');
+		ffmpeg(['-i', source, '-vf', 'negate', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'copy', other]);
+		const done = await runJob(dir, 'picture', source, renditionsOf(other, 'picture'), ['360p', 'audio']);
+		assert.equal(done.event.type, 'ready', done.event.error);
+		assert.deepEqual(done.event.result?.prebuilt, { used: false, reason: 'content_mismatch', rung: '360p' });
+	});
+
+	await t.test('a shared audio rendition of other sound is refused (audio_mismatch)', async () => {
+		const other = join(dir, 'dubbed.mp4');
+		ffmpeg(['-i', source, '-f', 'lavfi', '-i', "sine=f=440:r=48000,volume='if(lt(mod(t,3),0.3),1,0.02)':eval=frame", '-map', '0:v', '-map', '1:a', '-t', '8', '-c:v', 'copy', '-c:a', 'aac', '-ac', '2', other]);
+		const done = await runJob(dir, 'sound', source, renditionsOf(other, 'sound'), ['360p', 'audio']);
+		assert.equal(done.event.type, 'ready', done.event.error);
+		assert.deepEqual(done.event.result?.prebuilt, { used: false, reason: 'audio_mismatch', rung: 'audio' });
+	});
+
+	await t.test('a BT.601 source: renditions converted to BT.709 (as the server converts) are used', async () => {
+		const sd = join(dir, 'bt601.mp4');
+		ffmpeg(['-i', source, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-colorspace', 'smpte170m', '-color_primaries', 'smpte170m', '-color_trc', 'smpte170m', '-c:a', 'copy', sd]);
+		const plan = colourPlan({ matrix: 'smpte170m', primaries: 'smpte170m', transfer: 'smpte170m', full: false, rgb: false, codec: 'h264', width: 320, height: 240 });
+		assert.equal(plan.kind, 'convert');
+		const done = await runJob(dir, 'bt601', sd, renditionsOf(sd, 'bt601-renditions', plan as Parameters<typeof ffmpegArgs>[0]['plan']), ['360p', 'audio']);
+		assert.equal(done.event.type, 'ready', done.event.error);
+		assert.deepEqual(done.event.result?.prebuilt, { used: true });
 	});
 
 	await t.test('the older layout (init + segments, audio in every rung) still works', async () => {

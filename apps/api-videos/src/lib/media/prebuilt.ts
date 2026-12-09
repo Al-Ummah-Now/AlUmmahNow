@@ -70,7 +70,7 @@ export function checkPlan(input: { rungs: unknown; files: unknown; encoder?: unk
 	for (const f of input.files as Array<{ path?: unknown; bytes?: unknown }>) {
 		const path = typeof f?.path === 'string' ? f.path : '';
 		const m = FILE.exec(path);
-		if (!m || m[2] === '.' || m[2] === '..' || !rungs.includes(m[1]!) || seen.has(path)) return { ok: false, error: 'invalid_files', detail: path.slice(0, 80) };
+		if (!m || m[2]!.startsWith('.') || !rungs.includes(m[1]!) || seen.has(path)) return { ok: false, error: 'invalid_files', detail: path.slice(0, 80) };
 		const size = typeof f.bytes === 'number' && Number.isInteger(f.bytes) ? f.bytes : -1;
 		const max = m[2] === PREBUILT_SINGLE_FILE ? PREBUILT_LIMITS.maxSingleFileBytes : PREBUILT_LIMITS.maxFileBytes;
 		if (size <= 0 || size > max) return { ok: false, error: 'invalid_files', detail: path };
