@@ -96,7 +96,8 @@ export interface AppReleasesHealth {
 
 export interface AppReleasesStaleness {
   stale: boolean;
-  repos: { repo: string; since: string | null; reason: string | null }[];
+  /** `detail`: which tag and why, for a quarantined or waiting newer release */
+  repos: { repo: string; since: string | null; reason: string | null; detail?: string | null }[];
   lastOkAt: string | null;
   afterHours: number;
 }

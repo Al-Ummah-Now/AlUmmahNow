@@ -80,10 +80,23 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
   const reason = (code: string): React.ReactNode =>
     (REASONS as readonly string[]).includes(code) ? t(`appConfig.releases.reasons.${code}` as MessageKey) : <bdi dir="ltr" className="font-mono">{code}</bdi>;
 
-  /** Why the index couldn't read a repo (api-videos releases.ts SourceHealth.reason); `feed_http_503` → the feed */
-  const staleReason = (code: string | null): string => {
-    const key = !code ? 'unknown' : code.startsWith('feed_') ? 'feed' : (['rate_limited', 'manifest_unreadable', 'key_list_not_accepted', 'not_run'] as const).find((k) => k === code) ?? 'unknown';
-    return t(`appConfig.releases.staleReasons.${key}` as MessageKey);
+  /**
+   * Why a repo's newest release isn't in the index (api-videos releases.ts SourceHealth.reason): `feed_http_503` →
+   * the feed, `key_list_bad_signature` → a newer key list refused. `detail` names the tag (quarantined, waiting).
+   */
+  const STALE_REASONS = ['rate_limited', 'manifest_unreadable', 'key_list_not_accepted', 'key_list_unreadable', 'quarantined', 'waiting', 'not_run'] as const;
+  const staleReason = (code: string | null, detail?: string | null): React.ReactNode => {
+    const key = !code ? 'unknown' : code.startsWith('feed_') ? 'feed' : (STALE_REASONS.find((k) => k === code) ?? (code.startsWith('key_list_') ? 'key_list' : 'unknown'));
+    const text = t(`appConfig.releases.staleReasons.${key}` as MessageKey);
+    return detail ? (
+      <>
+        {text}
+        {' · '}
+        <bdi dir="ltr" className="font-mono">{detail}</bdi>
+      </>
+    ) : (
+      text
+    );
   };
 
   const cell = 'flex items-baseline gap-3 px-3 py-1 md:table-cell md:py-2';
@@ -243,8 +256,8 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
             {view.staleness.repos.map((r) => (
               <li key={r.repo}>
                 {r.since
-                  ? fillNodes(t('appConfig.releases.staleRow'), { repo: <bdi dir="ltr">{r.repo}</bdi>, date: <LocalTime value={r.since} withTime />, reason: staleReason(r.reason) })
-                  : fillNodes(t('appConfig.releases.staleRowNever'), { repo: <bdi dir="ltr">{r.repo}</bdi>, reason: staleReason(r.reason) })}
+                  ? fillNodes(t('appConfig.releases.staleRow'), { repo: <bdi dir="ltr">{r.repo}</bdi>, date: <LocalTime value={r.since} withTime />, reason: staleReason(r.reason, r.detail) })
+                  : fillNodes(t('appConfig.releases.staleRowNever'), { repo: <bdi dir="ltr">{r.repo}</bdi>, reason: staleReason(r.reason, r.detail) })}
               </li>
             ))}
           </ul>
