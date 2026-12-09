@@ -89,7 +89,9 @@ const passing = (s: ChannelHealth | undefined): boolean => Boolean(s?.reason && 
 export async function runReleaseIndexIfDue(env: RunEnv, ctx: ExecutionContext | undefined, opts: { fetchImpl?: typeof fetch; now?: () => Date } = {}): Promise<IndexResult | null> {
 	const now = (opts.now ?? (() => new Date()))();
 	const health = await readReleasesHealth(env.APP_CONFIG);
-	const since = health ? now.getTime() - Date.parse(health.runAt) : Infinity;
+	// A record whose run time doesn't parse counts as never run (NaN would stop every run)
+	const runAt = health ? Date.parse(health.runAt) : NaN;
+	const since = Number.isFinite(runAt) ? now.getTime() - runAt : Infinity;
 	const behind = Boolean(health && Object.values(health.sources).some((s) => passing(s) || passing(s?.beta)));
 	if (!(since >= HOURLY_AFTER_MS || (behind && since >= CATCH_UP_AFTER_MS))) return null;
 	return runReleaseIndex(env, ctx, opts);

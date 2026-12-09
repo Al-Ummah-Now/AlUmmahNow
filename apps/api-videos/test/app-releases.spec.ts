@@ -1229,4 +1229,161 @@ describe('release index', () => {
 			globalThis.fetch = original;
 		}
 	});
+
+	it('a rate limit between two releases/latest-only runs keeps beta’s own last full read: beta still goes stale 6 h after it', async () => {
+		const kv = new MemoryKV();
+		const T0 = Date.parse('2026-12-09T10:50:00Z');
+		const at = (h: number) => () => new Date(T0 + h * 3600_000);
+		const keys = await keyRoutes(1, [release]);
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		const latestOnly: Routes = { ...ok, [feed()]: { status: 503 }, [latest()]: { status: 302, headers: { location: 'https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/tag/v2026.11.30.4' } } };
+		const limited: Routes = { ...ok, [feed()]: { status: 429 }, [latest()]: { status: 429 } };
+		await indexReleases(env(kv), { fetchImpl: fakeFetch(ok), now: at(0) });
+		await indexReleases(env(kv), { fetchImpl: fakeFetch(latestOnly), now: at(1) });
+		await indexReleases(env(kv), { fetchImpl: fakeFetch(limited), now: at(2) });
+		const mid = (await readReleasesHealth(kv as unknown as KVNamespace))?.sources[TOOLS];
+		assert.deepEqual([mid?.reason, mid?.beta?.okAt, mid?.beta?.reason], ['rate_limited', at(0)().toISOString(), 'rate_limited'], 'beta kept through the whole-repo failure');
+		for (let h = 3; h <= 6; h++) await indexReleases(env(kv), { fetchImpl: fakeFetch(latestOnly), now: at(h) });
+		const health = await readReleasesHealth(kv as unknown as KVNamespace);
+		assert.equal(health?.sources[TOOLS]?.beta?.okAt, at(0)().toISOString(), 'not stable’s okAt');
+		assert.deepEqual(indexStaleness(health, at(6)(), [TOOLS], 'beta').repos.map((r) => [r.channel, r.since]), [['beta', at(0)().toISOString()]]);
+		assert.equal(indexStaleness(health, at(6)(), [TOOLS], 'stable').stale, false);
+		// The cron then stops: stable reads as "not run", not as the feed's old reason
+		assert.deepEqual(indexStaleness(health, at(13)(), [TOOLS], 'stable').repos.map((r) => [r.channel, r.reason]), [[null, 'not_run']]);
+	});
+
+	it('an accepted newer key list requeues key quarantines of every source of the repo (github: and admin: share it)', async () => {
+		const kv = new MemoryKV();
+		const DESK = 'AlUmmahNowDesktop';
+		const T0 = Date.parse('2026-12-09T10:50:00Z');
+		const tag = 'admin-windows-v1.5.0';
+		const bytes = enc.encode(JSON.stringify(manifest(DESK, tag, '1.5.0', { artifacts: [{ app: 'admin', platform: 'windows', arch: 'x64', kind: 'msix', url: `r2://app-releases/${DESK}/${tag}/a.msix`, sha256: 'c'.repeat(64), size: 10 }] })));
+		const files = async (list: Uint8Array): Promise<Record<string, Uint8Array | string>> => ({
+			[`app-releases/${DESK}/index.json`]: JSON.stringify({ tags: [tag] }),
+			[`app-releases/${DESK}/update-keys.json`]: list,
+			[`app-releases/${DESK}/update-keys.json.sig`]: await signText(list, root),
+			[`app-releases/${DESK}/${tag}/app-release.json`]: bytes,
+			[`app-releases/${DESK}/${tag}/app-release.json.sig`]: await signText(bytes, next),
+		});
+		const github = async (list: Uint8Array): Promise<Routes> => ({
+			...others,
+			[feed()]: { status: 200, body: atom(TOOLS, []) },
+			[dl('update-keys', 'update-keys.json', DESK)]: { status: 200, body: list },
+			[dl('update-keys', 'update-keys.json.sig', DESK)]: { status: 200, body: await signText(list, root) },
+		});
+		const roots = JSON.stringify({ [DESK]: [root.pub] });
+		const v1 = keyList(1, [release], [], [], DESK);
+		await indexReleases(env(kv, { ADMIN_RELEASES: new MemoryBucket(await files(v1)), UPDATE_ROOT_KEYS: roots }), { fetchImpl: fakeFetch(await github(v1)), now: () => new Date(T0) });
+		assert.deepEqual((await readReleases(kv as unknown as KVNamespace)).quarantined.map((q) => `${q.source}:${q.reason}`), [`admin:${DESK}:unknown_key`]);
+		// The GitHub copy of the list is read first and accepted; the bucket's same list is `not_newer`
+		const v2 = keyList(2, [release, next], [], [], DESK);
+		const r = await indexReleases(env(kv, { ADMIN_RELEASES: new MemoryBucket(await files(v2)), UPDATE_ROOT_KEYS: roots }), { fetchImpl: fakeFetch(await github(v2)), now: () => new Date(T0 + 3600_000) });
+		assert.deepEqual(r.keyLists, [{ repo: DESK, serial: 2 }]);
+		assert.deepEqual(r.added, [{ source: `admin:${DESK}`, repo: DESK, tag, signed: true }]);
+		assert.deepEqual((await readReleases(kv as unknown as KVNamespace)).quarantined, []);
+	});
+
+	it('a tag quarantined again for another reason keeps one record, with the new reason', async () => {
+		const kv = new MemoryKV();
+		const T0 = Date.parse('2026-12-09T10:50:00Z');
+		const routes: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09', 'v2026.11.30.4']) }, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)), ...(await signedRoutes('v2026.12.09', '2026.12.09', next)) };
+		const problems: string[] = [];
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...routes, ...(await keyRoutes(1, [release])) }), now: () => new Date(T0), onProblem: (p) => problems.push(`${p.tag}:${p.reason}`) });
+		// Serial 2 adds the key the tag was signed with, and yanks its version: requeued, quarantined again as yanked
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...routes, ...(await keyRoutes(2, [release, next], [], ['2026.12.09'])) }), now: () => new Date(T0 + 3600_000), onProblem: (p) => problems.push(`${p.tag}:${p.reason}`) });
+		const q = (await readReleases(kv as unknown as KVNamespace)).quarantined.filter((x) => x.tag === 'v2026.12.09');
+		assert.equal(q.length, 1, 'one record per source and tag (React keys on the Releases tab)');
+		assert.equal(q[0].reason, 'yanked');
+		assert.deepEqual(problems, ['v2026.12.09:unknown_key', 'v2026.12.09:yanked'], 'the new reason is reported');
+	});
+
+	it('a quarantined tag deleted from the feed is pruned on a full read, so a later releases/latest run does not count it', async () => {
+		const kv = new MemoryKV();
+		const T0 = Date.parse('2026-12-09T10:50:00Z');
+		const at = (h: number) => () => new Date(T0 + h * 3600_000);
+		const rogue = await keyPair();
+		const keys = await keyRoutes(1, [release]);
+		const base: Routes = { ...others, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)), ...(await signedRoutes('v2026.12.10', '2026.12.10', rogue)) };
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.10', 'v2026.11.30.4']) } }), now: at(0) });
+		assert.equal((await readReleases(kv as unknown as KVNamespace)).quarantined.length, 1);
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) } }), now: at(1) });
+		assert.deepEqual((await readReleases(kv as unknown as KVNamespace)).quarantined, [], 'the mistag was deleted');
+		await indexReleases(env(kv), { fetchImpl: fakeFetch({ ...base, [feed()]: { status: 503 }, [latest()]: { status: 302, headers: { location: 'https://github.com/Al-Ummah-Now/AlUmmahNowTools/releases/tag/v2026.11.30.4' } } }), now: at(2) });
+		const tools = (await readReleasesHealth(kv as unknown as KVNamespace))?.sources[TOOLS];
+		assert.deepEqual([tools?.okAt, tools?.via, tools?.reason], [at(2)().toISOString(), 'latest', 'feed_http_503'], 'read through latest (and caught up by the 10-minute tick), not quarantined');
+	});
+
+	it('a numeric beta tag keeps its verified channel after it leaves the index (yanked, or out of the history); the newest quarantined version names the reason', async () => {
+		const kv = new MemoryKV();
+		const keys = await keyRoutes(1, [release]);
+		const routes: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.06.1', 'v2026.12.01']) }, ...keys, ...(await signedRoutes('v2026.12.01', '2026.12.01', release)), ...(await signedWith('v2026.12.06.1', '2026.12.06.1', { channel: 'beta' }, release)) };
+		await indexReleases(env(kv), { fetchImpl: fakeFetch(routes), now: () => new Date('2026-12-09T10:50:00Z') });
+		const doc = await readReleases(kv as unknown as KVNamespace);
+		assert.deepEqual(doc.seenBeta, { [`github:${TOOLS}`]: ['v2026.12.06.1'] });
+		const src = `github:${TOOLS}`;
+		// The beta entry gone (yanked): a stable release stuck in quarantine below the beta's version still shows
+		const stuck = {
+			seen: { [src]: ['v2026.12.07', 'v2026.12.06.1', 'v2026.12.05', 'v2026.12.01'] },
+			entries: {},
+			quarantined: [
+				{ source: src, repo: TOOLS, tag: 'v2026.12.05', reason: 'bad_signature', at: '2026-12-09T10:00:00Z' },
+				{ source: src, repo: TOOLS, tag: 'v2026.12.07', reason: 'unknown_key', at: '2026-12-08T10:00:00Z' },
+			],
+		};
+		assert.deepEqual(behindReason({ ...stuck, seenBeta: { [src]: ['v2026.12.06.1'] } }, src).stable, { reason: 'quarantined', detail: 'v2026.12.07: unknown_key' }, 'highest version, not the last quarantined');
+		assert.deepEqual(behindReason({ ...stuck, seen: { [src]: ['v2026.12.06.1', 'v2026.12.05', 'v2026.12.01'] }, quarantined: [stuck.quarantined[0]], seenBeta: { [src]: ['v2026.12.06.1'] } }, src).stable?.detail, 'v2026.12.05: bad_signature');
+		assert.equal(behindReason({ ...stuck, seen: { [src]: ['v2026.12.06.1', 'v2026.12.05', 'v2026.12.01'] }, quarantined: [stuck.quarantined[0]] }, src).stable, undefined, 'without the verified channel it would hide');
+		// Build metadata is no prerelease part: v2026.12.08+build-7 is a stable guess, so newer than the clean stable
+		assert.equal(behindReason({ seen: { [src]: ['v2026.12.08+build-7', 'v2026.12.01'] }, entries: {}, quarantined: [{ source: src, repo: TOOLS, tag: 'v2026.12.08+build-7', reason: 'unknown_key', at: '' }] }, src).stable?.reason, 'quarantined');
+	});
+
+	it('unseen tags are read in version order, whatever the feed’s (update-time) order', async () => {
+		const kv = new MemoryKV();
+		const keys = await keyRoutes(1, [release]);
+		const routes: Routes = {
+			...others,
+			[feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4', 'v2026.12.09', 'v2026.12.01']) },
+			...keys,
+			...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)),
+			...(await signedRoutes('v2026.12.09', '2026.12.09', release)),
+			...(await signedRoutes('v2026.12.01', '2026.12.01', release)),
+		};
+		const r = await indexReleases(env(kv), { fetchImpl: fakeFetch(routes), now: () => new Date('2026-12-09T10:50:00Z') });
+		assert.deepEqual(r.added.map((a) => a.tag), ['v2026.12.09', 'v2026.12.01', 'v2026.11.30.4']);
+	});
+
+	it('fail closed after a key list was accepted: its file gone (404) or the root key unset stops the repo', async () => {
+		const T0 = Date.parse('2026-12-09T10:50:00Z');
+		const keys = await keyRoutes(1, [release]);
+		const before: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.4']) }, ...keys, ...(await signedRoutes('v2026.11.30.4', '2026.11.30.4', release)) };
+		const withNew: Routes = { ...before, [feed()]: { status: 200, body: atom(TOOLS, ['v2026.12.09', 'v2026.11.30.4']) }, ...(await signedRoutes('v2026.12.09', '2026.12.09', release)) };
+		const gone: Routes = { ...withNew };
+		delete gone[dl('update-keys', 'update-keys.json')];
+		const cases: [string, Routes, Record<string, unknown>, string][] = [
+			['404', gone, {}, 'key_list_missing'],
+			['variable removed', withNew, { UPDATE_ROOT_KEYS: undefined }, 'key_list_not_accepted'],
+			['emptied', withNew, { UPDATE_ROOT_KEYS: JSON.stringify({ [TOOLS]: [] }) }, 'key_list_not_accepted'],
+			['malformed key', withNew, { UPDATE_ROOT_KEYS: JSON.stringify({ [TOOLS]: ['short'] }) }, 'key_list_not_accepted'],
+		];
+		for (const [name, routes, extra, reason] of cases) {
+			const kv = new MemoryKV();
+			await indexReleases(env(kv), { fetchImpl: fakeFetch(before), now: () => new Date(T0) });
+			const problems: string[] = [];
+			const calls: string[] = [];
+			const r = await indexReleases(env(kv, extra), { fetchImpl: fakeFetch(routes, calls), now: () => new Date(T0 + 3600_000), onProblem: (p) => problems.push(p.reason) });
+			assert.deepEqual(r.added, [], name);
+			assert.ok(!calls.some((u) => u.includes('/v2026.12.09/')), `${name}: nothing read under the old keys`);
+			assert.deepEqual(problems, [reason], name);
+			assert.equal((await readReleasesHealth(kv as unknown as KVNamespace))?.sources[TOOLS]?.reason, reason, name);
+		}
+	});
+
+	it('the 10-minute tick runs when the health record’s run time does not parse', async () => {
+		const kv = new MemoryKV();
+		kv.values.set(HEALTH_KEY, JSON.stringify({ runAt: 'not a date', sources: {} }));
+		const keys = await keyRoutes(1, [release]);
+		const ok: Routes = { ...others, [feed()]: { status: 200, body: atom(TOOLS, []) }, ...keys };
+		assert.ok(await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: fakeFetch(ok), now: () => new Date('2026-12-09T10:50:00Z') }));
+		assert.equal((await readReleasesHealth(kv as unknown as KVNamespace))?.runAt, '2026-12-09T10:50:00.000Z');
+	});
 });
