@@ -10,12 +10,15 @@ import { applyManifest, emptyReleases, entryKey, indexReleases, noKeyRepos, read
 
 class MemoryKV {
 	values = new Map<string, string>();
+	/** Writes of the release index document */
+	indexWrites = 0;
 	async get(key: string, opts?: { type?: string }) {
 		const v = this.values.get(key);
 		if (v === undefined) return null;
 		return opts?.type === 'json' ? JSON.parse(v) : v;
 	}
 	async put(key: string, value: string) {
+		if (key === RELEASES_KEY) this.indexWrites++;
 		this.values.set(key, value);
 	}
 	async delete(key: string) {
@@ -72,14 +75,14 @@ function manifest(repo: string, tag: string, version: string, over: Record<strin
 	};
 }
 
-type Routes = Record<string, { status: number; body?: string | Uint8Array }>;
+type Routes = Record<string, { status: number; body?: string | Uint8Array; headers?: Record<string, string> }>;
 function fakeFetch(routes: Routes, calls: string[] = []): typeof fetch {
 	return (async (input: RequestInfo | URL) => {
 		const url = String(input);
 		calls.push(url);
 		const r = routes[url];
 		if (!r) return new Response('not found', { status: 404 });
-		return new Response(r.body ?? '', { status: r.status });
+		return new Response(r.body ?? '', { status: r.status, headers: r.headers });
 	}) as typeof fetch;
 }
 
@@ -229,14 +232,25 @@ describe('release index', () => {
 		assert.equal(await run(2), 0); // next after 2 h more
 		assert.equal(await run(3), 2);
 		assert.deepEqual((await readReleases(kv as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.['v2026.11.29'], {
-			since: new Date(T0).toISOString(), next: new Date(T0 + 7 * 3600_000).toISOString(), checks: 3,
+			since: new Date(T0).toISOString(), next: new Date(T0 + 7 * 3600_000 - 5 * 60_000).toISOString(), checks: 3,
 		});
 		// The wait never grows past a day
 		await kv.put(RELEASES_KEY, JSON.stringify({ ...(await readReleases(kv as unknown as KVNamespace)), unpublished: { [`github:${TOOLS}`]: { 'v2026.11.29': { since: new Date(T0).toISOString(), next: new Date(T0 + 3 * 3600_000).toISOString(), checks: 9 } } } }));
 		assert.equal(await run(3), 2);
-		assert.equal((await readReleases(kv as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.['v2026.11.29']?.next, new Date(T0 + 27 * 3600_000).toISOString());
-		// The admin's Refresh now does not wait
+		const scheduled = (await readReleases(kv as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.['v2026.11.29'];
+		assert.equal(scheduled?.next, new Date(T0 + 27 * 3600_000 - 5 * 60_000).toISOString());
+		// The admin's Refresh now does not wait, and a tag still without files keeps its schedule (no write)
+		const writes = kv.indexWrites;
 		assert.equal(await run(4, { recheckUnpublished: true }), 2);
+		assert.equal(await run(4.1, { recheckUnpublished: true }), 2);
+		assert.deepEqual((await readReleases(kv as unknown as KVNamespace)).unpublished?.[`github:${TOOLS}`]?.['v2026.11.29'], scheduled);
+		assert.equal(kv.indexWrites, writes);
+		// The hourly cron firing a little early still counts as the next run
+		const cronKv = new MemoryKV();
+		const cronCalls: string[] = [];
+		await indexReleases(env(cronKv), { fetchImpl: fakeFetch(routes, []), now: at(0) });
+		await indexReleases(env(cronKv), { fetchImpl: fakeFetch(routes, cronCalls), now: () => new Date(T0 + 3600_000 - 60_000) });
+		assert.equal(asked(cronCalls), 2);
 		// Gone from the feed: forgotten
 		routes[feed()] = { status: 200, body: atom(TOOLS, []) };
 		await run(5);
@@ -266,9 +280,14 @@ describe('release index', () => {
 			assert.equal(logged.filter(([, e]) => e.includes('AppUpdates')).length, 1);
 			assert.equal(logged.filter(([level, e]) => level === 'warn' && e.includes('AppUpdates')).length, 0);
 
-			// Still limited six hours on: now it is a warning
+			// Still limited an hour on: nothing to write
+			const writes = kv.indexWrites;
+			await indexReleases(env(kv), { fetchImpl: fakeFetch(limitedRoutes), now: at(1) });
+			assert.equal(kv.indexWrites, writes);
+
+			// Still limited six hours on (the cron a minute early): now it is a warning
 			logged.length = 0;
-			await indexReleases(env(kv), { fetchImpl: fakeFetch(limitedRoutes), now: at(6) });
+			await indexReleases(env(kv), { fetchImpl: fakeFetch(limitedRoutes), now: () => new Date(T0 + 6 * 3600_000 - 60_000) });
 			assert.equal(logged.filter(([level, e]) => level === 'warn' && e.includes('GitHub keeps rate-limiting')).length, 1);
 
 			// A manifest download limited mid-run: the tag is not marked seen, and is read next run
@@ -463,6 +482,67 @@ describe('release index', () => {
 		const r = await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes) });
 		assert.deepEqual(r.feedErrors.find((e) => e.source === 'github:AlUmmahNowDesktop'), { source: 'github:AlUmmahNowDesktop', status: 500 });
 		assert.equal((await readReleases(kv as unknown as KVNamespace)).seen[`github:${TOOLS}`]?.includes('v2026.11.26') ?? false, false);
+	});
+
+	it('a feed answered 429, or 403 with no requests left, is a rate limit; a plain 403 is a feed error', async () => {
+		for (const [answer, limitedRun] of [
+			[{ status: 429 }, true],
+			[{ status: 403, headers: { 'x-ratelimit-remaining': '0' } }, true],
+			[{ status: 403 }, false],
+		] as const) {
+			const kv = new MemoryKV();
+			const r = await indexReleases(keyless(kv), { fetchImpl: fakeFetch({ [feed('AlUmmahNowDesktop')]: answer }) });
+			if (limitedRun) {
+				assert.deepEqual(r.rateLimited, ['github:AlUmmahNowDesktop', 'github:AlUmmahNowTools', 'github:AlUmmahNowApple', 'github:AlUmmahNowAndroid']);
+				assert.deepEqual(r.feedErrors, []);
+			} else {
+				assert.deepEqual(r.rateLimited, []);
+				assert.deepEqual(r.feedErrors.find((e) => e.source === 'github:AlUmmahNowDesktop'), { source: 'github:AlUmmahNowDesktop', status: 403 });
+			}
+		}
+	});
+
+	it('a GitHub rate limit keeps what was indexed and still reads the private admin bucket', async () => {
+		const kv = new MemoryKV();
+		const keys = await keyRoutes(1, [release]);
+		const ok: Routes = { [feed()]: { status: 200, body: atom(TOOLS, ['v2026.11.30.7']) }, ...keys, ...(await signedRoutes('v2026.11.30.7', '2026.11.30.7', release)) };
+		await indexReleases(env(kv), { fetchImpl: fakeFetch(ok) });
+		const before = await readReleases(kv as unknown as KVNamespace);
+		assert.equal(Object.keys(before.entries).length > 0, true);
+		assert.ok(before.keys[TOOLS]);
+
+		const DESK = 'AlUmmahNowDesktop';
+		const tag = 'admin-windows-v1.4.0';
+		const bytes = enc.encode(JSON.stringify(manifest(DESK, tag, '1.4.0', {
+			artifacts: [{ app: 'admin', platform: 'windows', arch: 'x64', kind: 'msix', url: `r2://app-releases/${DESK}/${tag}/AlUmmahNow-Admin.msix`, sha256: 'c'.repeat(64), size: 10 }],
+		})));
+		const list = keyList(1, [release], [], [], DESK);
+		const bucket = new MemoryBucket({
+			[`app-releases/${DESK}/index.json`]: JSON.stringify({ tags: [tag] }),
+			[`app-releases/${DESK}/update-keys.json`]: list,
+			[`app-releases/${DESK}/update-keys.json.sig`]: await signText(list, root),
+			[`app-releases/${DESK}/${tag}/app-release.json`]: bytes,
+			[`app-releases/${DESK}/${tag}/app-release.json.sig`]: await signText(bytes, release),
+		});
+		const r = await indexReleases(
+			env(kv, { ADMIN_RELEASES: bucket, UPDATE_ROOT_KEYS: JSON.stringify({ [TOOLS]: [root.pub], [DESK]: [root.pub] }) }),
+			{ fetchImpl: fakeFetch({ ...ok, [dl('update-keys', 'update-keys.json', DESK)]: { status: 429 } }) },
+		);
+		assert.ok(r.rateLimited.includes(`github:${DESK}`));
+		assert.ok(r.rateLimited.includes(`github:${TOOLS}`));
+		assert.deepEqual(r.added, [{ source: `admin:${DESK}`, repo: DESK, tag, signed: true }]);
+		const after = await readReleases(kv as unknown as KVNamespace);
+		for (const [key, entry] of Object.entries(before.entries)) assert.deepEqual(after.entries[key], entry);
+		assert.deepEqual(after.keys[TOOLS], before.keys[TOOLS]);
+		assert.deepEqual(after.seen[`github:${TOOLS}`], before.seen[`github:${TOOLS}`]);
+	});
+
+	it('reads a stored document defensively', async () => {
+		const kv = new MemoryKV();
+		await kv.put(RELEASES_KEY, JSON.stringify({ entries: {}, unpublished: ['x'], githubLimitedSince: 5 }));
+		const doc = await readReleases(kv as unknown as KVNamespace);
+		assert.equal(doc.unpublished, undefined);
+		assert.equal(doc.githubLimitedSince, undefined);
 	});
 
 	it('skips while another run is going', async () => {
