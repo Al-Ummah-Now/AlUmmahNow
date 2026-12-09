@@ -61,8 +61,12 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
       const result = await saveSocialSettings({ ...settings, xMonthlyCapUsd: Math.round(capNumber * 100) / 100 });
       if (!result.ok) {
         logger.warn('[social] Settings save failed', { status: result.status });
-        // The budget changed since the page loaded (Costs › Alert settings): say so, with the budget
-        if (result.code === 'x_cap_over_budget') setError(t('socialPosting.xCapOverBudget', { max: usd(capMax, locale) }));
+        // The budget changed since the page loaded (Costs › Alert settings): say so with the ceiling the server holds
+        // now (not the page's), and reload the page so the field's limit follows it
+        if (result.code === 'x_cap_over_budget') {
+          setError(t('socialPosting.xCapOverBudget', { max: usd(result.maxUsd ?? capMax, locale) }));
+          router.refresh();
+        }
         else setError(result.status === 401 ? t('errors.notAuthenticated') : t('socialPosting.saveFailed'));
         return;
       }

@@ -1027,8 +1027,21 @@ export async function getSocialHistory(): Promise<{ entries: SocialHistoryEntry[
   return fetchAdmin('/api/social/history?limit=10');
 }
 
-export async function saveSocialSettings(settings: import('@al-ummah/shared-types').SocialPlatformSettings): Promise<ActionResult<{ settings: import('@al-ummah/shared-types').SocialPlatformSettings }>> {
-  return mutate('/api/social/settings', 'PUT', settings);
+/** A refused cap (x_cap_over_budget / invalid_x_cap) carries the ceiling as it is now (`maxUsd`). */
+export async function saveSocialSettings(
+  settings: import('@al-ummah/shared-types').SocialPlatformSettings,
+): Promise<ActionResult<{ settings: import('@al-ummah/shared-types').SocialPlatformSettings }> & { maxUsd?: number }> {
+  try {
+    const data = await fetchAdmin<{ settings: import('@al-ummah/shared-types').SocialPlatformSettings }>('/api/social/settings', { method: 'PUT', body: JSON.stringify(settings) });
+    return { ok: true, data };
+  } catch (error) {
+    await navigateForPasskey(error);
+    if (error instanceof AdminApiError) {
+      const maxUsd = error.body?.maxUsd;
+      return { ok: false, status: error.status, error: error.message, ...(error.code ? { code: error.code } : {}), ...(typeof maxUsd === 'number' && Number.isFinite(maxUsd) && maxUsd >= 0 ? { maxUsd } : {}) };
+    }
+    return { ok: false, status: 500, error: error instanceof Error ? error.message : 'Unknown error' };
+  }
 }
 
 export async function saveSocialCredentials(network: 'x' | 'telegram', values: Record<string, string>): Promise<ActionResult<{ readiness: unknown }>> {
