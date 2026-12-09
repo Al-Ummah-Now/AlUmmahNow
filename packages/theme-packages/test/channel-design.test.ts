@@ -264,6 +264,26 @@ test('S3: a background image is only as strong as text allows over its darkest a
   }
 });
 
+test('S3: with high contrast, the background image is only as strong as keeps text at 7:1', () => {
+  const calm = PALETTES[0];
+  for (const theme of themes) {
+    const input = { modes: 'both' as const, accent: null, palette: { light: calm.light, dark: calm.dark }, backdrop: { light: { opacity: 0.6 }, dark: { opacity: 0.6 } } };
+    const normal = deriveChannelDesign(theme, input);
+    const more = deriveChannelDesign(theme, input, { highContrast: true });
+    for (const mode of ['light', 'dark'] as const) {
+      const o = more.backdropOpacity[mode]!;
+      assert.ok(o <= normal.backdropOpacity[mode]!, `${theme.id} ${mode}: ${o} no stronger than without high contrast`);
+      assert.equal(more.vars[mode]!['--aun-channel-backdrop-opacity'], String(o));
+      if (o === 0) continue;
+      const roles = shownRoles(theme, more.vars[mode]!, mode);
+      roles.link = more.tokens[mode]!.link;
+      roles.accent = more.tokens[mode]!.accent;
+      // Text over the image itself (its darkest and lightest areas over the page colour)
+      for (const role of TEXT_ROLES) for (const bg of unders(roles.background, o).slice(1)) assert.ok(contrastRatio(roles[role], bg) >= 7 - 1e-9, `${theme.id} ${mode}: ${role} on ${bg}`);
+    }
+  }
+});
+
 test('N7: with high contrast, body, success and error text keep 7:1 on every surface where the surfaces allow it', () => {
   const surfaceRoles = ['background', 'surface', 'surfaceRaised', 'heroStart', 'heroEnd'];
   for (const theme of themes) {

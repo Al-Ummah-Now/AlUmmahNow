@@ -30,7 +30,7 @@ import { DesignRequestError, getDesignJob, getDesignStudio, publishDesign, resto
 import { showUndoToast } from '@/lib/undo-toast';
 import { DesignPreview, useDesignDerivation } from './DesignPreview';
 import { PaletteEditor } from './PaletteEditor';
-import { BackdropEditor } from './BackdropEditor';
+import { BackdropEditor, cleanBackdrop } from './BackdropEditor';
 import { ImageLibrary } from './ImageLibrary';
 import { DesignImagesProvider } from './ImagePicker';
 import { LayoutEditor, shownLayout, useEntryNames } from './LayoutEditor';
@@ -50,6 +50,49 @@ const json = (v: unknown) => JSON.stringify(v ?? null);
 const sameDesign = (a: ChannelDesignInput | null | undefined, b: ChannelDesignInput | null | undefined) =>
   !!a && !!b && a.themeRef === b.themeRef && a.modes === b.modes && a.accent === b.accent && a.font === b.font && json(a.layout) === json(b.layout)
   && json(a.palette) === json(b.palette) && json(a.style) === json(b.style) && json(a.backdrop) === json(b.backdrop);
+
+type Backdrop = ChannelDesignInput['backdrop'];
+type Mode = 'light' | 'dark';
+
+/**
+ * The background image as publish stores it: each mode at the strength its text stays readable at, and a
+ * mode where no strength is readable left out (the publish job's clampedBackdrop). Without the derivation
+ * yet (the theme library still loading): null, so the comparison below is lenient instead.
+ */
+export function effectiveBackdrop(backdrop: Backdrop, opacity: Partial<Record<Mode, number>> | null): Backdrop {
+  const clean = cleanBackdrop(backdrop);
+  if (!clean || !opacity) return clean;
+  const out: NonNullable<Backdrop> = {};
+  for (const mode of ['light', 'dark'] as const) {
+    const image = clean[mode];
+    if (!image) continue;
+    const o = opacity[mode];
+    if (o === undefined) out[mode] = image;
+    else if (o > 0) out[mode] = { ...image, opacity: o };
+  }
+  return out.light || out.dark ? out : null;
+}
+
+/**
+ * Whether the published background is what publishing the draft would store: the draft's strength as
+ * publish lowers or drops it, so a lowered strength never reads as "Unpublished changes". Before the
+ * derivation is ready, a published mode at or under the draft's strength (or one publish dropped) matches.
+ */
+export function sameBackdrop(published: Backdrop, draft: Backdrop, opacity: Partial<Record<Mode, number>> | null): boolean {
+  const a = cleanBackdrop(published);
+  const b = effectiveBackdrop(draft, opacity);
+  return (['light', 'dark'] as const).every((mode) => {
+    const p = a?.[mode];
+    const d = b?.[mode];
+    if (!p || !d) return !p && (!d || !opacity);
+    const sameImage = p.imageId === d.imageId && p.fit === d.fit && (p.position ?? 'center') === (d.position ?? 'center');
+    return sameImage && (opacity ? Math.abs(p.opacity - d.opacity) < 0.005 : p.opacity <= d.opacity + 0.005);
+  });
+}
+
+/** Whether the draft, once published, would be the published design (the background as publish stores it). */
+export const publishedMatches = (published: ChannelDesignInput, draft: ChannelDesignInput, opacity: Partial<Record<Mode, number>> | null) =>
+  sameDesign({ ...published, backdrop: null }, { ...draft, backdrop: null }) && sameBackdrop(published.backdrop, draft.backdrop, opacity);
 const IMAGES_FILE_INPUT = 'design-images-file-input';
 
 /** The look without unset parts; null when it is all the theme's. */
@@ -64,8 +107,9 @@ function withoutImage(draft: ChannelDesignInput, id: string): ChannelDesignInput
     const b = drop(e.block as typeof e.block & { media_id?: unknown; items?: { media_id?: unknown }[] });
     return { kind: 'block', block: (Array.isArray(b.items) ? { ...b, items: b.items.map(drop) } : b) as typeof e.block };
   }) ?? null;
-  const backdrop = draft.backdrop ? { light: draft.backdrop.light?.imageId === id ? null : draft.backdrop.light ?? null, dark: draft.backdrop.dark?.imageId === id ? null : draft.backdrop.dark ?? null } : draft.backdrop;
-  return { ...draft, layout, ...(draft.backdrop !== undefined ? { backdrop: backdrop && (backdrop.light || backdrop.dark) ? backdrop : null } : {}) };
+  const keep = (image: NonNullable<Backdrop>['light']) => (image && image.imageId !== id ? image : undefined);
+  const backdrop = draft.backdrop ? cleanBackdrop({ light: keep(draft.backdrop.light), dark: keep(draft.backdrop.dark) }) : draft.backdrop;
+  return { ...draft, layout, ...(draft.backdrop !== undefined ? { backdrop } : {}) };
 }
 
 export function DesignTab({ channelId, channelName = '' }: { channelId: string; channelName?: string }) {
@@ -83,11 +127,17 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
   const [publishError, setPublishError] = useState<string | null>(null);
   const [brand, setBrand] = useState<{ primary: string; secondary: string } | null>(null);
   const [hexInput, setHexInput] = useState('');
-  const [undoStack, setUndoStack] = useState<ChannelDesignInput[]>([]);
+  const [undoStack, setUndoStackState] = useState<ChannelDesignInput[]>([]);
   const [sections, setSections] = useState<PopulatedChannelSection[] | null>(null);
   const [images, setImages] = useState<DesignImage[]>([]);
   const lastEdit = useRef<{ key: string; at: number } | null>(null);
   const entryName = useEntryNames(sections, text, locale);
+
+  // The latest draft and undo steps, read outside the render (state updaters stay free of side effects)
+  const draftRef = useRef<ChannelDesignInput | null>(null);
+  const undoRef = useRef<ChannelDesignInput[]>([]);
+  const putDraft = useCallback((next: ChannelDesignInput | null) => { draftRef.current = next; setDraft(next); }, []);
+  const setUndoStack = useCallback((next: ChannelDesignInput[]) => { undoRef.current = next; setUndoStackState(next); }, []);
 
   const etag = useRef<string | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -99,7 +149,7 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
     try {
       const next = await getDesignStudio(channelId);
       setView(next);
-      setDraft(next.draft);
+      putDraft(next.draft);
       setImages((next.images ?? []) as DesignImage[]);
       setHexInput(next.draft.accent ?? '');
       etag.current = next.draftEtag;
@@ -109,7 +159,7 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
     } catch {
       setLoadState('error');
     }
-  }, [channelId]);
+  }, [channelId, putDraft, setUndoStack]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -156,27 +206,25 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
     const now = Date.now();
     const same = !!opts.coalesce && lastEdit.current?.key === opts.coalesce && now - lastEdit.current.at < COALESCE_MS;
     lastEdit.current = opts.coalesce ? { key: opts.coalesce, at: now } : null;
-    setDraft((current) => {
-      if (!current) return current;
-      const next = { ...current, ...patch };
-      if (sameDesign(current, next)) return current;
-      if (opts.undo !== false && !same) setUndoStack((stack) => [...stack.slice(-49), current]);
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-      saveTimer.current = setTimeout(() => save(next), SAVE_DELAY_MS);
-      return next;
-    });
-  }, [save]);
+    const current = draftRef.current;
+    if (!current) return;
+    const next = { ...current, ...patch };
+    if (sameDesign(current, next)) return;
+    if (opts.undo !== false && !same) setUndoStack([...undoRef.current.slice(-49), current]);
+    putDraft(next);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => save(next), SAVE_DELAY_MS);
+  }, [putDraft, save, setUndoStack]);
 
   const undo = useCallback(() => {
-    setUndoStack((stack) => {
-      const previous = stack[stack.length - 1];
-      if (!previous) return stack;
-      // The whole previous draft: a v2 field it didn't have yet (palette, look, background) goes too
-      change({ palette: null, style: null, backdrop: null, ...previous }, { undo: false });
-      setHexInput(previous.accent ?? '');
-      return stack.slice(0, -1);
-    });
-  }, [change]);
+    const stack = undoRef.current;
+    const previous = stack[stack.length - 1];
+    if (!previous) return;
+    setUndoStack(stack.slice(0, -1));
+    // The whole previous draft: a v2 field it didn't have yet (palette, look, background) goes too
+    change({ palette: null, style: null, backdrop: null, ...previous }, { undo: false });
+    setHexInput(previous.accent ?? '');
+  }, [change, setUndoStack]);
 
   // Ctrl+Z / ⌘Z outside text fields (a text field keeps its own undo)
   useEffect(() => {
@@ -273,7 +321,11 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
   }, [draft, themes]);
   // What the publish job will derive (the preview, the palette's readability and the image's strength)
   const derived = useDesignDerivation(draft ?? DEFAULT_CHANNEL_DESIGN, derivedTheme);
-  const inUse = useMemo(() => new Set(draft ? collectChannelDesignImageIds(draft) : []), [draft]);
+  // In use: by the draft, or by the design visitors see now (deleting it would take it off the page)
+  const inUse = useMemo(
+    () => new Set([...(draft ? collectChannelDesignImageIds(draft) : []), ...(view?.published ? collectChannelDesignImageIds(view.published) : [])]),
+    [draft, view?.published],
+  );
 
   // A deleted image: the draft (and the undo steps) stop naming it, so the next save stays valid
   const imagesRef = useRef(images);
@@ -286,17 +338,17 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
     const gone = list.filter((i) => !next.some((n) => n.id === i.id)).map((i) => i.id);
     if (!gone.length) return;
     const strip = (d: ChannelDesignInput) => gone.reduce(withoutImage, d);
-    setUndoStack((stack) => stack.map(strip));
-    setDraft((current) => {
-      if (!current) return current;
-      const stripped = strip(current);
-      if (!sameDesign(current, stripped)) {
-        if (saveTimer.current) clearTimeout(saveTimer.current);
-        saveTimer.current = setTimeout(() => save(stripped), SAVE_DELAY_MS);
-      }
-      return stripped;
-    });
-  }, [save]);
+    setUndoStack(undoRef.current.map(strip));
+    const current = draftRef.current;
+    if (!current) return;
+    const stripped = strip(current);
+    if (sameDesign(current, stripped)) return;
+    putDraft(stripped);
+    // Saved straight away (not debounced): leaving now must not leave the draft naming a deleted image
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    save(stripped);
+  }, [putDraft, save, setUndoStack]);
 
   const goToUpload = useCallback(() => {
     const input = document.getElementById(IMAGES_FILE_INPUT);
@@ -331,7 +383,7 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
   }
 
   const published = view.published;
-  const dirty = !published ? true : !sameDesign(published, draft);
+  const dirty = !published ? true : !publishedMatches(published, draft, derived?.design.backdropOpacity ?? null);
   const status = saveState === 'saving' ? text.saving : saveState === 'failed' ? (invalid ? fill(text.invalid, { field: invalid }) : text.saveFailed) : !published ? text.neverPublished : dirty ? text.unpublished : text.upToDate;
   const hexValid = HEX.test(hexInput);
   const brandColours = brand ? [{ label: text.colourBrandPrimary, value: brand.primary }, { label: text.colourBrandSecondary, value: brand.secondary }].filter((b) => HEX.test(b.value)) : [];

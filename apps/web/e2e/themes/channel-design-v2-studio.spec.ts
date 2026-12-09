@@ -18,7 +18,7 @@ const THEME_LIST = [
   { ref: 'nahas@1.0.0', id: 'nahas', version: '1.0.0', name: { en: 'Nahas', ar: 'نحاس' }, kind: 'look', builtIn: true, css: null },
   { ref: 'fawanees@1.3.0', id: 'fawanees', version: '1.3.0', name: { en: 'Fawanees', ar: 'فوانيس' }, kind: 'event', builtIn: true, css: null },
 ];
-const IMAGE_HOST = 'https://img.example.test';
+const IMAGE_HOST = 'https://images.alummahnow.net';
 const image = (id: string, alt: string, status: 'approved' | 'pending' | 'rejected') => ({
   id, url: `${IMAGE_HOST}/channel-design/c1/${id}.svg`, alt, contentType: 'image/svg+xml', bytes: 2048, width: 400, height: 300, status, createdAt: '2026-12-09T09:00:00.000Z',
 });

@@ -20,6 +20,7 @@ import { BUILT_IN_THEMES } from '@al-ummah/theme-packages';
 import { CHANNEL_DESIGN_FONTS, themeIdOf, type ChannelDesignBackdropImage, type PublishedChannelDesign } from '@al-ummah/shared-types';
 
 import { CHANNEL_ACCENT_ATTR, CHANNEL_DESIGN_SCOPE, CHANNEL_IMAGE_BACKDROP_CLASS } from './attrs';
+import { safeImageUrl } from './media';
 
 const ACCENT_ROOT = `html[${CHANNEL_ACCENT_ATTR}][${CHANNEL_ACCENT_ATTR}]`;
 /** The channel's content, above the theme's own root-level picks (aun-surfaces.css, fawanees.css) */
@@ -70,11 +71,29 @@ function fontCss(font: PublishedChannelDesign['font']): string {
 
 type Vars = PublishedChannelDesign['vars'];
 
-const decls = (vars: Record<string, string> | undefined, content: boolean) =>
-  Object.entries(vars ?? {})
-    .filter(([k, v]) => /^--[a-z0-9-]+$/.test(k) && typeof v === 'string' && !/[;{}<>\\]/.test(v) && isContentVar(k) === content)
-    .map(([k, v]) => `${k}:${v}`)
-    .join(';');
+/**
+ * A value safe in the stylesheet: the theme packages' rule for one CSS value (no ; { } < > \\ @, quotes,
+ * comments, url(), image()/src() or expression(), no javascript:). The values are derived on the server
+ * today; this keeps a stored design that is wrong from ever loading a resource or breaking out of a rule.
+ */
+const UNSAFE_VALUE = /[;{}<>\\@'"]|\/\*|\*\/|\b(?:url|expression|image|image-set|src)\s*\(|javascript:/i;
+export const isSafeValue = (v: unknown): v is string => typeof v === 'string' && v.length <= 4000 && !UNSAFE_VALUE.test(v);
+
+/**
+ * Where the channel has its own cards, the site's card materials (system.css: --m-card, --m-raised,
+ * --m-blur, built from --aun-glass-* on :root) are built again inside the content, so they read the
+ * channel's cards and not the site's.
+ */
+const CARD_MATERIALS =
+  '--m-card:linear-gradient(var(--aun-glass-surface),var(--aun-glass-surface));' +
+  '--m-raised:linear-gradient(var(--aun-glass-panel-surface),var(--aun-glass-panel-surface));' +
+  '--m-blur:var(--aun-glass-blur)';
+
+const decls = (vars: Record<string, string> | undefined, content: boolean) => {
+  const entries = Object.entries(vars ?? {}).filter(([k, v]) => /^--[a-z0-9-]+$/.test(k) && isSafeValue(v) && isContentVar(k) === content);
+  const own = entries.map(([k, v]) => `${k}:${v}`).join(';');
+  return content && entries.some(([k]) => k.startsWith('--aun-glass-')) ? `${own};${CARD_MATERIALS}` : own;
+};
 
 type Modes = PublishedChannelDesign['modes'];
 const shownModes = (modes: Modes) => (['light', 'dark'] as const).filter((mode) => modes === 'both' || modes === mode);
@@ -103,8 +122,6 @@ export function accentCss(modes: Modes, vars: Vars, varsMore?: Vars): string {
   return `@media not (forced-colors: active){${both}}`;
 }
 
-/** An image URL safe inside url("…"): https, no quotes, spaces, parentheses or escapes */
-const SAFE_URL = /^https:\/\/[a-z0-9.-]+(?::\d+)?\/[a-z0-9._~!$&*+,=:@%/-]*$/i;
 const FIT: Record<ChannelDesignBackdropImage['fit'], string> = {
   cover: 'background-size:cover;background-repeat:no-repeat',
   contain: 'background-size:contain;background-repeat:no-repeat',
@@ -116,18 +133,24 @@ const FIT: Record<ChannelDesignBackdropImage['fit'], string> = {
  * in --aun-channel-backdrop-opacity, and the theme's street is hidden under it (the strength was checked
  * over the page colour alone). An image no longer in the design's media (rejected later) is not drawn.
  */
-export function backdropCss(design: Pick<PublishedChannelDesign, 'modes' | 'backdrop' | 'media'>): string {
+export function backdropCss(design: Pick<PublishedChannelDesign, 'modes' | 'backdrop' | 'media'> & { varsMore?: PublishedChannelDesign['varsMore'] }): string {
   return shownModes(design.modes)
     .map((mode) => {
       const image = design.backdrop?.[mode];
-      const url = image ? design.media?.[image.imageId]?.url : undefined;
-      if (!image || !url || !SAFE_URL.test(url) || !FIT[image.fit]) return '';
+      const entry = image && design.media && Object.prototype.hasOwnProperty.call(design.media, image.imageId) ? design.media[image.imageId] : undefined;
+      const url = safeImageUrl(entry?.url);
+      if (!image || !url || !FIT[image.fit]) return '';
       const html = htmlFor(design.modes, mode);
       const position = image.position === 'top' ? 'center top' : 'center';
-      return (
+      const has = `${html}:has(.${CHANNEL_IMAGE_BACKDROP_CLASS})`;
+      const rules =
         `${html} .${CHANNEL_IMAGE_BACKDROP_CLASS}{display:block;background-image:url("${url}");${FIT[image.fit]};background-position:${position}}` +
-        `${html}:has(.${CHANNEL_IMAGE_BACKDROP_CLASS}) .theme-bg:not(.${CHANNEL_IMAGE_BACKDROP_CLASS}){display:none}`
-      );
+        // The theme's own backdrop under it is hidden: the .theme-bg layer, and Fawanees' lantern street
+        // (globals.css paints it on .demo-layer::before/::after), since the strength was checked over the page colour alone
+        `${has} .theme-bg:not(.${CHANNEL_IMAGE_BACKDROP_CLASS}){display:none}` +
+        `${has}.fanous-street .demo-layer::before,${has}.fanous-street .demo-layer::after{content:none}`;
+      // With more contrast, a strength of 0 means no image at all: the theme's backdrop stays
+      return design.varsMore?.[mode]?.['--aun-channel-backdrop-opacity'] === '0' ? `@media not (prefers-contrast: more){${rules}}` : rules;
     })
     .join('');
 }

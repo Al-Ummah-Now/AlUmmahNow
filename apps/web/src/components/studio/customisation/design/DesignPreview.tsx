@@ -13,6 +13,7 @@ import { Check } from 'lucide-react';
 import { CHANNEL_DESIGN_FONTS, formatInteger, formatNumber, type ChannelDesignInput, type ChannelDesignThemeOption, type DesignStudioTranslations } from '@al-ummah/shared-types';
 import type { ChannelDesignDerived, ThemePackage } from '@al-ummah/theme-packages';
 import { cn } from '@/lib/utils';
+import { safeImageUrl } from '@/lib/channel-design/media';
 import type { DesignImage } from '@/lib/studio/design-client';
 
 type Mode = 'light' | 'dark';
@@ -150,6 +151,8 @@ function ModePreview({ mode, draft, derived, channelName, text, lang, home, imag
   const backdrop = draft.backdrop?.[mode];
   const image = backdrop ? images.find((i) => i.id === backdrop.imageId && i.status !== 'rejected') : undefined;
   const strength = derived.design.backdropOpacity[mode] ?? 0;
+  // Our own image hosts only, plain characters only (the same rule as the channel page)
+  const imageUrl = image ? safeImageUrl(image.url) : null;
   const swatchBg = (bg: string) => (bg === 'card' ? c.card : bg === 'backdrop' ? c.background : c.role(bg) ?? c.surface);
   const swatchFg = (fg: string) => (fg in (derived.design.tokens[mode] ?? {}) ? (derived.design.tokens[mode] as unknown as Record<string, string>)[fg] : c.role(fg)) ?? c.text;
 
@@ -161,12 +164,12 @@ function ModePreview({ mode, draft, derived, channelName, text, lang, home, imag
         style={{ background: c.background, color: c.text, borderColor: c.role('outline'), colorScheme: mode, fontFamily: family }}
         aria-hidden="true"
       >
-        {image && strength > 0 && (
+        {imageUrl && strength > 0 && (
           <div
             className="absolute inset-0 -z-10"
             data-testid={`design-preview-image-${mode}`}
             style={{
-              backgroundImage: `url("${image.url.replace(/["\\]/g, '')}")`,
+              backgroundImage: `url("${imageUrl}")`,
               backgroundSize: backdrop!.fit === 'tile' ? 'auto' : backdrop!.fit,
               backgroundRepeat: backdrop!.fit === 'tile' ? 'repeat' : 'no-repeat',
               backgroundPosition: backdrop!.position === 'top' ? 'center top' : 'center',
@@ -199,7 +202,7 @@ function ModePreview({ mode, draft, derived, channelName, text, lang, home, imag
           )}
         </div>
       </div>
-      {image && strength > 0 && (
+      {imageUrl && strength > 0 && (
         <p className="text-xs text-muted-foreground" data-testid={`design-preview-image-note-${mode}`}>{fill(text.previewImageNote, { percent: formatInteger(lang, Math.round(strength * 100)) })}</p>
       )}
       {fellBack ? (
@@ -218,7 +221,7 @@ function ModePreview({ mode, draft, derived, channelName, text, lang, home, imag
               <li key={`${check.fg}-${check.bg}-${i}`} className="flex items-center gap-2">
                 <span className="inline-flex h-6 w-10 shrink-0 items-center justify-center rounded border text-[11px] font-semibold" style={{ background: swatchBg(check.bg), color: swatchFg(check.fg), borderColor: c.role('outline') }}>Aa</span>
                 <bdi className="min-w-0 flex-1 truncate font-mono" dir="ltr">{check.fg} / {check.bg}</bdi>
-                <span className="shrink-0 text-muted-foreground">{fill(text.contrastRatio, { ratio: ratio(check.ratio), min: ratio(check.min) })}</span>
+                <span className="shrink-0 text-muted-foreground">{fill(text.readoutRatio, { ratio: ratio(check.ratio), min: ratio(check.min), one: formatInteger(lang, 1) })}</span>
                 <Check aria-label={text.contrastPass} className="h-4 w-4 shrink-0 text-[var(--fanous-color-success-text,currentColor)]" />
               </li>
             ))}

@@ -8,7 +8,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { DEFAULT_CHANNEL_DESIGN, type ChannelDesignStudioView } from '@al-ummah/shared-types';
 import { EN_TRANSLATIONS } from '@/lib/i18n/translations/en';
 import { AR_TRANSLATIONS } from '@/lib/i18n/translations/ar';
-import { DesignTab } from '../design/DesignTab';
+import { DesignTab, effectiveBackdrop, sameBackdrop } from '../design/DesignTab';
 
 const getStudio = jest.fn();
 const saveDraft = jest.fn();
@@ -18,7 +18,7 @@ const getJob = jest.fn();
 const deleteImage = jest.fn();
 jest.mock('@/lib/studio/design-client', () => {
   class DesignRequestError extends Error {
-    constructor(readonly status: number, readonly code: string, readonly field: string | null = null) { super(code); }
+    constructor(readonly status: number, readonly code: string, readonly field: string | null = null, readonly detail: string | null = null) { super(code); }
   }
   return {
     DesignRequestError,
@@ -151,7 +151,7 @@ describe('Studio Design tab', () => {
 
   it('design v2: the page look, palette and background image are saved with the draft and undone like the rest', async () => {
     jest.useFakeTimers();
-    const images = [{ id: 'img_courtyard01', url: 'https://images.test/a.webp', alt: 'The courtyard', contentType: 'image/webp', bytes: 10, status: 'approved' as const, createdAt: '2026-12-09T00:00:00.000Z' }];
+    const images = [{ id: 'img_courtyard01', url: 'https://images.alummahnow.net/a.webp', alt: 'The courtyard', contentType: 'image/webp', bytes: 10, status: 'approved' as const, createdAt: '2026-12-09T00:00:00.000Z' }];
     getStudio.mockResolvedValue(view({ images }));
     render(<DesignTab channelId="ch1" />);
     fireEvent.click(await screen.findByTestId('design-corners-pill'));
@@ -176,7 +176,7 @@ describe('Studio Design tab', () => {
 
   it('deleting an image asks first, and the draft stops naming it', async () => {
     jest.useFakeTimers();
-    const images = [{ id: 'img_courtyard01', url: 'https://images.test/a.webp', alt: 'The courtyard', contentType: 'image/webp', bytes: 10, status: 'approved' as const, createdAt: '2026-12-09T00:00:00.000Z' }];
+    const images = [{ id: 'img_courtyard01', url: 'https://images.alummahnow.net/a.webp', alt: 'The courtyard', contentType: 'image/webp', bytes: 10, status: 'approved' as const, createdAt: '2026-12-09T00:00:00.000Z' }];
     const draft = { ...DEFAULT_CHANNEL_DESIGN, backdrop: { light: { imageId: 'img_courtyard01', fit: 'cover' as const, opacity: 0.2 } } };
     getStudio.mockResolvedValue(view({ images, draft, draftEtag: 'e5' }));
     deleteImage.mockResolvedValue({ deleted: 'img_courtyard01' });
@@ -186,10 +186,45 @@ describe('Studio Design tab', () => {
     await waitFor(() => expect(deleteImage).toHaveBeenCalledWith('ch1', 'img_courtyard01'));
     await waitFor(() => expect(screen.queryByTestId('design-image')).toBeNull());
     expect(screen.getByTestId('design-images-status')).toHaveTextContent('Image deleted.');
-    await act(async () => { jest.advanceTimersByTime(800); });
+    // Saved straight away, not after the usual pause: leaving now can't leave the draft naming it
     await waitFor(() => expect(saveDraft).toHaveBeenCalled());
     expect(saveDraft.mock.calls.at(-1)![1].backdrop).toBeNull();
     jest.useRealTimers();
+  });
+
+  it('an image the published design uses is shown In use, even when the draft no longer does', async () => {
+    const images = [{ id: 'img_courtyard01', url: 'https://images.alummahnow.net/a.webp', alt: 'The courtyard', contentType: 'image/webp', bytes: 10, status: 'approved' as const, createdAt: '2026-12-09T00:00:00.000Z' }];
+    const published = { ...DEFAULT_CHANNEL_DESIGN, backdrop: { light: { imageId: 'img_courtyard01', fit: 'cover' as const, opacity: 0.2 } }, version: 1, publishedAt: '2026-12-09T00:00:00.000Z', publishedBy: 'u', derivedFor: 'fawanees@1.3.0', vars: {}, tokens: {}, checks: {}, clamped: [] };
+    getStudio.mockResolvedValue(view({ images, draft: DEFAULT_CHANNEL_DESIGN, published } as unknown as Partial<ChannelDesignStudioView>));
+    render(<DesignTab channelId="ch1" />);
+    expect(await screen.findByTestId('design-image-in-use')).toHaveTextContent('In use');
+  });
+
+  it('a background image publish lowered (or dropped in a mode) is not an unpublished change', async () => {
+    const backdrop = { light: { imageId: 'img_courtyard01', fit: 'cover' as const, opacity: 0.3, position: 'center' as const }, dark: { imageId: 'img_courtyard01', fit: 'cover' as const, opacity: 0.3, position: 'center' as const } };
+    const draft = { ...DEFAULT_CHANNEL_DESIGN, backdrop };
+    // As publish stored it: light lowered to 15%, dark dropped (no strength kept its text readable)
+    const published = { ...draft, backdrop: { light: { ...backdrop.light, opacity: 0.15 } }, version: 1, publishedAt: '2026-12-09T00:00:00.000Z', publishedBy: 'u', derivedFor: 'fawanees@1.3.0', vars: {}, tokens: {}, checks: {}, clamped: ['light', 'dark'] };
+    getStudio.mockResolvedValue(view({ draft, draftEtag: 'e1', published } as unknown as Partial<ChannelDesignStudioView>));
+    render(<DesignTab channelId="ch1" />);
+    expect(await screen.findByTestId('design-status')).toHaveTextContent('Published');
+  });
+
+  it('compares the background as publish stores it', () => {
+    const light = { imageId: 'img_a', fit: 'cover' as const, opacity: 0.3, position: 'center' as const };
+    const draft = { light, dark: { ...light, imageId: 'img_b' } };
+    // The derivation: light lowered to 15%, dark dropped
+    expect(effectiveBackdrop(draft, { light: 0.15, dark: 0 })).toEqual({ light: { ...light, opacity: 0.15 } });
+    expect(sameBackdrop({ light: { ...light, opacity: 0.15 } }, draft, { light: 0.15, dark: 0 })).toBe(true);
+    // A real change still shows: another image, or a strength publish would store differently
+    expect(sameBackdrop({ light: { ...light, opacity: 0.15 } }, { light: { ...light, imageId: 'img_c' } }, { light: 0.15 })).toBe(false);
+    expect(sameBackdrop({ light: { ...light, opacity: 0.15 } }, draft, { light: 0.1, dark: 0 })).toBe(false);
+    // A mode added to the draft that publish would keep
+    expect(sameBackdrop({ light: { ...light, opacity: 0.15 } }, draft, { light: 0.15, dark: 0.2 })).toBe(false);
+    // Before the derivation is ready: lenient (lowered or dropped by publish matches)
+    expect(sameBackdrop({ light: { ...light, opacity: 0.15 } }, draft, null)).toBe(true);
+    expect(sameBackdrop({ light: { ...light, opacity: 0.35 } }, draft, null)).toBe(false);
+    expect(sameBackdrop(null, null, null)).toBe(true);
   });
 
   it('speaks Arabic, with Arabic digits in History', async () => {
