@@ -9,6 +9,7 @@
 
 import { SEARCH_TABLES, SearchEntityType, SearchRow, projectSearchDocument, searchRowHash } from './documents';
 import { removeVideoTranscriptStatements } from './transcripts';
+import { syncAdminPost } from './admin-posts';
 
 /** Minimal D1 surface used by the search index (structurally compatible with Cloudflare's D1Database). */
 export interface SearchDb {
@@ -231,6 +232,9 @@ export async function syncSearchDocument(
   const source = type === 'channel' && options.subscribers !== undefined && object && typeof object === 'object'
     ? { ...(object as Record<string, unknown>), subscribers: undefined, subscriptions: undefined, subscribersCount: options.subscribers }
     : object;
+  // The admin's Posts list (drafts and scheduled posts too): written first, so a failure sends the
+  // write to the repair job like any other index write
+  if (type === 'post') await syncAdminPost(db, id, object, options.version ?? options.now ?? Date.now());
   const row = source == null ? null : projectSearchDocument(type, source);
   if (!row) {
     const now = options.now ?? Date.now();

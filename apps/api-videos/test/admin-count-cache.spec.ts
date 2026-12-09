@@ -23,7 +23,7 @@ describe('admin list totals are cached (#891)', () => {
 		const db = new SqliteD1();
 		const email = 'someone+tag@mail.test';
 		assert.equal(await cachedCount(db as never, `users::${email}`, async () => 1, 1_800_000_000_000), 1);
-		const rows = db.db.prepare('SELECT key, value FROM search_meta').all() as Array<{ key: string; value: string }>;
+		const rows = db.db.prepare("SELECT key, value FROM search_meta WHERE key LIKE 'admin-count:%'").all() as Array<{ key: string; value: string }>;
 		assert.equal(rows.length, 1);
 		assert.match(rows[0].key, /^admin-count:[0-9a-f]{24}$/);
 		assert.ok(!JSON.stringify(rows).includes('someone+tag'), JSON.stringify(rows));

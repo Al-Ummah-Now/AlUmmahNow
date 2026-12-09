@@ -650,6 +650,13 @@ export const ADMIN_JOB_KINDS = [
    */
   'search.rebuild-ownership',
   /**
+   * Fill the admin list indexes and counts of migration 0154 (api-videos
+   * lib/admin/adminListIndexes.ts): the visible-video count, the Creators totals and the admin
+   * posts table, in resumable, idempotent steps. Started by an admin (Errors page / index-rebuild
+   * kind 'admin-lists'); never on its own. Target id 'admin-list-indexes'.
+   */
+  'search.rebuild-admin-lists',
+  /**
    * Add many videos to one channel playlist, in resumable steps (api-videos
    * lib/playlistBulk.ts): adds above the synchronous cap, and adds whose
    * request write failed (the playlist stays, the add finishes here). Target
@@ -856,6 +863,7 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'profiles.repair-emails': ['users:manage'],
   'videos.repair-thumbnails': ['videos:manage'],
   'search.rebuild-ownership': ['videos:manage'],
+  'search.rebuild-admin-lists': ['videos:manage'],
   'playlist.add-videos': ['videos:manage'],
   'video.replace-caption-titles': ['videos:manage'],
   'import.attach': ['videos:manage'],

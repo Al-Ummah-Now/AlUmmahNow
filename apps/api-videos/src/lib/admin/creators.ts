@@ -35,6 +35,8 @@ import { CreatorTierError, readAssignments, readDefaultTier, readTier, readTiers
 import { windowStart } from '../../middleware/rate-limit';
 import { UPLOAD_SESSION_OPERATION } from '../../middleware/upload-limits';
 import { cachedCount, likeTerm, pageOf, readMany, toUserRow } from './directory';
+import { isAdminIndexComplete } from './adminListIndexes';
+import { creatorIndexPage, creatorNoticesFromIndex, hitsOf, limitHittersSince, tierCountsFromIndex } from './creatorIndex';
 
 export interface CreatorsEnv {
 	SEARCH_DB?: D1Database;
@@ -49,6 +51,8 @@ export interface CreatorsQuery {
 	tierId?: string;
 	page?: number;
 	pageSize?: number;
+	/** Keyset cursor of the next page (the previous page's `cursor`; index-backed list only) */
+	cursor?: string;
 }
 
 type Row = Record<string, unknown>;
@@ -91,7 +95,9 @@ export async function listCreators(env: CreatorsEnv, query: CreatorsQuery, nowMs
 	const now = Math.floor(nowMs / 1000);
 	const weekAgo = now - 7 * 86400;
 	// Users without a row yet (before the Free backfill) are treated as Free: when Free allows uploads, nobody needs a tier
-	const [defaultTier, unassignedTier] = await Promise.all([readDefaultTier(db), readTier(db, DEFAULT_TIER_ID)]);
+	const [defaultTier, unassignedTier, indexed] = await Promise.all([readDefaultTier(db), readTier(db, DEFAULT_TIER_ID), isAdminIndexComplete(db as never, 'creators')]);
+	if (indexed) return listCreatorsFromIndex(env, query, nowMs, defaultTier, unassignedTier);
+	// Until the admin job has filled creator_totals (migration 0154): the aggregate below
 	// ('1 = 0', not '0': a bare integer in ORDER BY is a column number)
 	const needsTierSql = tierAllowsUploads(unassignedTier) ? '1 = 0' : NEEDS_TIER;
 	const { page, pageSize, offset } = pageOf(query.page, query.pageSize);
@@ -137,6 +143,21 @@ export async function listCreators(env: CreatorsEnv, query: CreatorsQuery, nowMs
 	]);
 	const needsTier = notices.needsTier;
 	const list = rows.results ?? [];
+	const items = await creatorRows(env, db, list, now, unassignedTier);
+	return {
+		items,
+		total,
+		page,
+		pageSize,
+		limitHits24h: Number(notices?.hits24h) || 0,
+		limitHits7d: Number(notices?.hits7d) || 0,
+		needsTier,
+		defaultTier: defaultTier ? { id: defaultTier.id, name: defaultTier.name } : null,
+	};
+}
+
+/** The page's rows with their profiles, tier assignments, assigners and upload usage (the page's users only). */
+async function creatorRows(env: CreatorsEnv, db: D1Database, list: Row[], now: number, unassignedTier: CreatorTier | null): Promise<AdminCreatorRow[]> {
 	const ids = list.map((r) => String(r.user_id));
 	const [profiles, assignments, tiers, usage] = await Promise.all([
 		readMany(env.profiles, ids),
@@ -146,12 +167,12 @@ export async function listCreators(env: CreatorsEnv, query: CreatorsQuery, nowMs
 	]);
 	const assigners = await namesOf(db, [...new Set([...assignments.values()].map((a) => a.assignedBy))]);
 	const tierById = new Map<string, CreatorTier>(tiers.map((t) => [t.id, t]));
-	const items: AdminCreatorRow[] = list.map((r) => {
+	return list.map((r) => {
 		const id = String(r.user_id);
 		const user = toUserRow(id, profiles.get(id) ?? null, false, r);
 		const assignment = assignments.get(id) ?? null;
-		const channels = Number(r.channels) || 0;
-		const videos = Number(r.videos) || 0;
+		const channels = Math.max(0, Number(r.channels) || 0);
+		const videos = Math.max(0, Number(r.videos) || 0);
 		return {
 			userId: id,
 			displayName: user.displayName,
@@ -170,20 +191,62 @@ export async function listCreators(env: CreatorsEnv, query: CreatorsQuery, nowMs
 			lastLimitHitAt: r.last_hit ? new Date(Number(r.last_hit) * 1000).toISOString() : null,
 		};
 	});
+}
+
+/**
+ * The Creators list from creator_totals (lib/admin/creatorIndex.ts): one keyset seek per page,
+ * totals and notices from maintained counts. Names come from the profile row (indexed lookups).
+ */
+async function listCreatorsFromIndex(
+	env: CreatorsEnv,
+	query: CreatorsQuery,
+	nowMs: number,
+	defaultTier: CreatorTier | null,
+	unassignedTier: CreatorTier | null,
+): Promise<AdminCreatorsPage> {
+	const db = env.SEARCH_DB as D1Database;
+	const now = Math.floor(nowMs / 1000);
+	const { page, pageSize } = pageOf(query.page, query.pageSize);
+	const needsTierApplies = !tierAllowsUploads(unassignedTier);
+	const [result, notices] = await Promise.all([
+		creatorIndexPage(db, { q: query.q, filter: query.filter, tierId: query.tierId, page, pageSize, cursor: query.cursor, needsTierApplies, nowMs }),
+		creatorNoticesFromIndex(db, nowMs, needsTierApplies),
+	]);
+	const ids = result.rows.map((r) => String(r.user_id));
+	const [names, hits] = await Promise.all([
+		ids.length
+			? db
+					.prepare(`SELECT id, admin_title AS display_name, handle AS user_name, email FROM content_ownership WHERE kind = 'profile' AND id IN (SELECT value FROM json_each(?))`)
+					.bind(JSON.stringify(ids))
+					.all<Row>()
+					.then((r) => new Map((r.results ?? []).map((row) => [String(row.id), row])))
+			: Promise.resolve(new Map<string, Row>()),
+		hitsOf(db, ids, now - 7 * 86400),
+	]);
+	const list = result.rows.map((r) => {
+		const id = String(r.user_id);
+		const name = names.get(id);
+		return { ...r, display_name: name?.display_name ?? null, user_name: name?.user_name ?? null, email: name?.email ?? null, hits7d: hits.get(id) ?? 0, last_hit: r.last_hit_at ?? null };
+	});
 	return {
-		items,
-		total,
+		items: await creatorRows(env, db, list, now, unassignedTier),
+		total: result.total,
 		page,
 		pageSize,
-		limitHits24h: Number(notices?.hits24h) || 0,
-		limitHits7d: Number(notices?.hits7d) || 0,
-		needsTier,
+		cursor: result.cursor,
+		limitHits24h: notices.limitHits24h,
+		limitHits7d: notices.limitHits7d,
+		needsTier: notices.needsTier,
 		defaultTier: defaultTier ? { id: defaultTier.id, name: defaultTier.name } : null,
 	};
 }
 
 /** The creator notices: users who need a tier, and who hit an upload limit in 7 days (each cached a minute). */
 async function creatorNotices(db: D1Database, nowMs: number, unassignedTier: CreatorTier | null): Promise<{ needsTier: number; limitHits7d: number }> {
+	if (await isAdminIndexComplete(db as never, 'creators')) {
+		const n = await creatorNoticesFromIndex(db, nowMs, !tierAllowsUploads(unassignedTier));
+		return { needsTier: n.needsTier, limitHits7d: n.limitHits7d };
+	}
 	const weekAgo = Math.floor(nowMs / 1000) - 7 * 86400;
 	const [needsTier, limitHits7d] = await Promise.all([
 		// Free allowing uploads covers everyone without a row yet: no scan
@@ -282,6 +345,7 @@ async function usageOf(db: D1Database, ids: string[], now: number): Promise<Map<
 
 /** Users on each tier, and videos users (profiles) without a row yet (treated as Free until the backfill). */
 export async function tierCounts(db: D1Database): Promise<CreatorTierCounts> {
+	if (await isAdminIndexComplete(db as never, 'creators')) return tierCountsFromIndex(db);
 	const [byTier, none] = await Promise.all([
 		db.prepare('SELECT tier_id, COUNT(*) AS n FROM creator_tier_assignments GROUP BY tier_id').all<{ tier_id: string; n: number }>(),
 		db
@@ -301,6 +365,7 @@ export async function tierCounts(db: D1Database): Promise<CreatorTierCounts> {
 /** Users who hit an upload limit in the last 7 days. */
 export async function limitHitsSince(db: D1Database, nowMs = Date.now()): Promise<number> {
 	const since = Math.floor(nowMs / 1000) - 7 * 86400;
+	if (await isAdminIndexComplete(db as never, 'creators')) return limitHittersSince(db, since);
 	const row = await db.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM upload_limit_hits WHERE hit_at >= ?').bind(since).first<{ n: number }>();
 	return Number(row?.n) || 0;
 }

@@ -648,6 +648,13 @@ export interface PlaylistListQuery {
   offset?: number;
   /** Private playlists: `true` every one (the channel's managers), a user id theirs and those on their channels, null none. */
   privateFor: boolean | string | null;
+  /** A user's personal playlists (made without a channel; channelId must be null): idx_content_ownership_owner_updated. */
+  ownerId?: string | null;
+  /**
+   * Title search (normalizeTitleQuery form): rows whose names contain it, and rows written before
+   * search_text existed (NULL until the playlist ownership rebuild; the caller checks those on load).
+   */
+  search?: string | null;
 }
 
 /** One page of playlists from the index (never deleted, hidden or system playlists such as Watch later). */
@@ -658,6 +665,14 @@ export function playlistListIds(env: OwnershipEnv, query: PlaylistListQuery): Pr
     if (query.channelId) {
       where.unshift('channel_id = ?');
       params.push(query.channelId);
+    } else if (query.ownerId) {
+      // The literal kind lets SQLite use the partial index (kind = 'playlist') of migration 0154
+      where.unshift("kind = 'playlist'", 'owner_id = ?', 'channel_id IS NULL');
+      params.push(query.ownerId);
+    }
+    if (query.search) {
+      where.push('(search_text IS NULL OR instr(search_text, ?) > 0)');
+      params.push(query.search);
     }
     if (typeof query.privateFor === 'string') {
       // Theirs by the record, or on a channel of theirs (the reader checks the live channel)

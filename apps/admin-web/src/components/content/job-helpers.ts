@@ -69,7 +69,7 @@ export function jobTargetHref(job: Pick<AdminJob, 'targetKind' | 'targetId'> & P
   // Retry all in a Processing filter spans many videos: it opens Media pipeline › Processing
   if (job.kind === 'processing.retry-all') return '/media/processing';
   // The index rebuild covers a whole bucket: its flag lives on the Errors page
-  if (job.kind === 'search.rebuild-ownership' || job.kind === 'search.reconcile' || job.kind === 'search.repair-objects') return '/errors';
+  if (job.kind === 'search.rebuild-ownership' || job.kind === 'search.rebuild-admin-lists' || job.kind === 'search.reconcile' || job.kind === 'search.repair-objects') return '/errors';
   // The discovery ranking covers the whole site: its page is Discovery
   if (job.kind === 'discovery.rank') return '/discovery';
   // The lake rebuild and the live purge cover the whole site: they stay on the jobs list

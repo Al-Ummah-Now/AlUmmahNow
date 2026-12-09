@@ -217,61 +217,66 @@ export async function rebuildIndex(
   logger.info(`${indexType} index rebuilt successfully`);
 }
 
-/**
- * Get index statistics
- */
-export async function getIndexStats(videoBucket: R2Bucket, searchDb?: IndexSourceDb): Promise<{
+/** Counter of visible (searchable) videos, kept by triggers on search_videos (api-videos migration 0154). */
+export const VISIBLE_VIDEOS_COUNTER = 'search_videos:visible';
+/** `upto` of a counter that has counted every row (api-videos lib/admin/adminListIndexes.ts COUNTED_ALL). */
+const COUNTED_ALL = 9007199254740991;
+
+/** Entries of an index object, whatever its shape (a missing or odd `videos` counts 0). */
+function entryCount(index: { videos?: unknown } | null | undefined): number {
+  return Array.isArray(index?.videos) ? index.videos.length : 0;
+}
+
+/** Freshness of an index object's lastUpdated (a missing or bad date is stale). */
+function staleSince(indexManager: IndexManager, lastUpdated: unknown, minutes: number): boolean {
+  return typeof lastUpdated !== 'string' || !Number.isFinite(Date.parse(lastUpdated)) || indexManager.isIndexStale(lastUpdated, minutes);
+}
+
+export interface IndexStats {
   indices: Array<{
     name: string;
     lastUpdated: string;
     count: number;
     stale: boolean;
   }>;
+  /** Visible videos, from the maintained count (one row read, never a count of the videos) */
   totalVideos: number;
-}> {
+  /** False until the admin job 'search.rebuild-admin-lists' has counted the videos stored before the count existed */
+  totalVideosCounted: boolean;
+}
+
+/**
+ * Get index statistics: the section index objects (one R2 get each) and the visible-video count.
+ * Tolerates missing or odd index objects (#191).
+ */
+export async function getIndexStats(videoBucket: R2Bucket, searchDb?: IndexSourceDb): Promise<IndexStats> {
   const indexManager = new IndexManager(videoBucket);
-  const stats: any = { indices: [], totalVideos: 0 };
-
-  // Check recent index
-  const recentIndex = await indexManager.getRecentVideosIndex();
-  if (recentIndex) {
+  const stats: IndexStats = { indices: [], totalVideos: 0, totalVideosCounted: false };
+  const add = (name: string, index: { lastUpdated?: unknown; videos?: unknown } | null, minutes: number) => {
+    if (!index || typeof index !== 'object') return;
     stats.indices.push({
-      name: 'recent',
-      lastUpdated: recentIndex.lastUpdated,
-      count: recentIndex.videos.length,
-      stale: indexManager.isIndexStale(recentIndex.lastUpdated, 5),
+      name,
+      lastUpdated: typeof index.lastUpdated === 'string' ? index.lastUpdated : '',
+      count: entryCount(index),
+      stale: staleSince(indexManager, index.lastUpdated, minutes),
     });
-  }
+  };
 
-  // Check popular indices
   const periods: Array<'all' | 'monthly' | 'weekly' | 'daily'> = ['all', 'monthly', 'weekly', 'daily'];
-  for (const period of periods) {
-    const popularIndex = await indexManager.getPopularVideosIndex(period);
-    if (popularIndex) {
-      stats.indices.push({
-        name: `popular-${period}`,
-        lastUpdated: popularIndex.lastUpdated,
-        count: popularIndex.videos.length,
-        stale: indexManager.isIndexStale(popularIndex.lastUpdated, 30),
-      });
-    }
-  }
+  const [recent, trending, ...popular] = await Promise.all([
+    indexManager.getRecentVideosIndex(),
+    indexManager.getTrendingVideosIndex(),
+    ...periods.map((period) => indexManager.getPopularVideosIndex(period)),
+  ]);
+  add('recent', recent as never, 5);
+  periods.forEach((period, i) => add(`popular-${period}`, popular[i] as never, 30));
+  add('trending', trending as never, 15);
 
-  // Check trending index
-  const trendingIndex = await indexManager.getTrendingVideosIndex();
-  if (trendingIndex) {
-    stats.indices.push({
-      name: 'trending',
-      lastUpdated: trendingIndex.lastUpdated,
-      count: trendingIndex.videos.length,
-      stale: indexManager.isIndexStale(trendingIndex.lastUpdated, 15),
-    });
-  }
-
-  // Count of indexable videos: one D1 count instead of reading every video
+  // The maintained count: one row, however many videos there are
   if (searchDb) {
-    const count = (await searchDb.prepare('SELECT COUNT(*) AS n FROM search_videos WHERE visible = 1').bind().all<{ n: number }>()).results?.[0];
-    stats.totalVideos = Number(count?.n ?? 0);
+    const row = (await searchDb.prepare('SELECT value, upto FROM index_counters WHERE name = ?').bind(VISIBLE_VIDEOS_COUNTER).all<{ value: number; upto: number }>()).results?.[0];
+    stats.totalVideos = Math.max(0, Number(row?.value) || 0);
+    stats.totalVideosCounted = !!row && Number(row.upto) >= COUNTED_ALL;
   }
 
   return stats;

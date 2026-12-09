@@ -10,7 +10,8 @@
  *   GET  /internal/processing/thumbnails   recent thumbnail aspect repair runs (admin jobs)
  *   POST /internal/processing/thumbnails   { ids?: string[], dryRun?: boolean, actorId } → queued run (dry run by default)
  *   POST /internal/processing/thumbnails/:jobId/retry  resume a failed run
- *   POST /internal/processing/index-rebuild  { kind, actorId } → queued index rebuild (Errors page drift flag):
+ *   POST /internal/processing/index-rebuild  { kind, actorId } → queued index rebuild (Errors page drift flag; kind
+ *     'admin-lists' fills the admin list counts and indexes of migration 0154):
  *                                          kind video|channel|profile (ownership) or search:<entity> (search table)
  *   POST /internal/processing/index-repairs/retry  { entity?, id? } → failed per-object repairs back to pending (all when omitted)
  *   POST /internal/processing/sync         { ids: string[], dryRun?: boolean } (apply = queue the check now)
@@ -43,6 +44,7 @@ import { createJob, getJob, listJobs, retryJob, type JobEnv } from '../../lib/ad
 import { THUMBNAIL_REPAIR_JOB, THUMBNAIL_REPAIR_TARGET, isStillFlagged, latestFlagged, type FlaggedThumbnails } from '../../lib/thumbnail/repair';
 import { PROCESSING_RETRY_TARGET, planFor, retryVideo, type RetryEnv, type RetryVideo as RetryVideoRecord } from '../../lib/processing/retry';
 import { isOwnershipComplete, keysetArms, readOwnershipDrift } from '../../lib/search/ownership';
+import { adminListsJobs, isAdminIndexComplete, readCounter, startAdminListsRebuild, VISIBLE_VIDEOS_COUNTER, type AdminListsEnv } from '../../lib/admin/adminListIndexes';
 import { isOwnershipKind, ownershipRebuildJobs, startOwnershipRebuild, type OwnershipRebuildEnv } from '../../lib/search/ownershipRebuild';
 import { isSearchEntity, readSearchDrift, searchReconcileJobs, startSearchReconcile, type SearchReconcileEnv } from '../../lib/search/backfill';
 import { readIndexRepairs, repairJobs, retryIndexRepairs, type RepairJobEnv } from '../../lib/search/repairs';
@@ -482,6 +484,24 @@ async function indexDrift(env: OwnershipRebuildEnv): Promise<Array<OwnershipDrif
 	}
 }
 
+/**
+ * The admin list counts and indexes of migration 0154 while the admin job has not filled them
+ * (their lists keep the slower path until then), with the latest job. Null when filled or unreadable.
+ */
+async function adminListsPending(env: AdminListsEnv): Promise<{ creators: boolean; posts: boolean; videosCounted: boolean; rebuild: AdminJob | null } | null> {
+	const db = env.SEARCH_DB;
+	if (!db) return null;
+	try {
+		const [creators, posts, videos] = await Promise.all([isAdminIndexComplete(db, 'creators'), isAdminIndexComplete(db, 'posts'), readCounter(db, VISIBLE_VIDEOS_COUNTER)]);
+		const videosCounted = !!videos?.complete;
+		if (creators && posts && videosCounted) return null;
+		return { creators, posts, videosCounted, rebuild: (await adminListsJobs(env, 1))[0] ?? null };
+	} catch (error) {
+		logger.warn('[ProcessingAdmin] Admin list index state unavailable', { error: error instanceof Error ? error.message : String(error) });
+		return null;
+	}
+}
+
 async function failedThumbnailRuns(env: JobEnv) {
 	try {
 		const runs = await listJobs(env, { targetKind: 'video', targetId: THUMBNAIL_REPAIR_TARGET, limit: 20 });
@@ -681,6 +701,7 @@ export function createProcessingInternalRouter() {
 				thumbnailFlagged: await flaggedThumbnails(c.env as never),
 				indexDrift: await indexDrift(c.env as unknown as OwnershipRebuildEnv),
 				searchDrift: await searchDrift(c.env as unknown as SearchReconcileEnv),
+				adminLists: await adminListsPending(c.env as unknown as AdminListsEnv),
 				indexRepairs: await indexRepairs(c.env as unknown as RepairJobEnv),
 				indexMaintenance: await indexMaintenance(c.env as never),
 				reconciler: await readSweepStats(c.env),
@@ -728,9 +749,16 @@ export function createProcessingInternalRouter() {
 		const parsed = IndexRebuild.safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success) return apiError(c, 400, 'invalid_request', { error: 'Invalid rebuild options' });
 		const body = parsed.data;
+		// The admin list counts and indexes (migration 0154): filled only when an admin asks
+		if (body.kind === 'admin-lists') {
+			const env = c.env as unknown as AdminListsEnv;
+			if (!env.SEARCH_DB) return c.json({ success: false, error: 'SEARCH_DB is not bound' }, 503);
+			const { job, existing } = await startAdminListsRebuild(env, body.actorId ?? 'admin');
+			return c.json({ success: true, result: { job, existing } }, existing ? 200 : 202);
+		}
 		const searchEntity = typeof body.kind === 'string' && body.kind.startsWith('search:') ? body.kind.slice('search:'.length) : null;
 		if (!isOwnershipKind(body.kind) && !isSearchEntity(searchEntity)) {
-			return c.json({ success: false, error: 'kind must be video, channel, profile or search:<video|channel|playlist|post>' }, 400);
+			return c.json({ success: false, error: 'kind must be video, channel, profile, admin-lists or search:<video|channel|playlist|post>' }, 400);
 		}
 		const env = c.env as unknown as OwnershipRebuildEnv & SearchReconcileEnv;
 		if (!env.SEARCH_DB) return c.json({ success: false, error: 'SEARCH_DB is not bound' }, 503);
