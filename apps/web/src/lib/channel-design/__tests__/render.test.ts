@@ -3,9 +3,9 @@
  * prevail; colours show only on the theme they were checked against; forced colours drop them;
  * prefers-contrast: more gets its own set; fonts follow the page language.
  */
-import { BUILT_IN_PACKAGES, deriveChannelAccent } from '@al-ummah/theme-packages';
+import { BUILT_IN_PACKAGES, deriveChannelAccent, deriveChannelDesign } from '@al-ummah/theme-packages';
 import { DEFAULT_CHANNEL_DESIGN, type PublishedChannelDesign } from '@al-ummah/shared-types';
-import { channelDesignRender, forcedModeScript } from '../render';
+import { backdropCss, channelDesignRender, forcedModeScript, isContentVar } from '../render';
 import { channelRouteOf } from '@/lib/channel-url';
 import { channelCardColour } from '../card-colour';
 
@@ -17,11 +17,30 @@ function published(over: Partial<PublishedChannelDesign> = {}): PublishedChannel
   const pkg = BUILT_IN_PACKAGES[(base.themeRef ?? over.derivedFor ?? 'fawanees@1.3.0').split('@')[0]] ?? BUILT_IN_PACKAGES.fawanees;
   const normal = deriveChannelAccent(pkg, base.accent ?? '#1f8a70', base.modes);
   const more = deriveChannelAccent(pkg, base.accent ?? '#1f8a70', base.modes, { highContrast: true });
+  // No theme colour: the publish job derives no colours (only a palette or a look would add vars)
+  const colours = base.accent !== null;
   return {
     ...base, version: 1, publishedAt: '2026-12-01T00:00:00.000Z', publishedBy: 'u', derivedFor: base.themeRef ?? 'fawanees@1.3.0',
-    vars: normal.vars, varsMore: more.vars, tokens: normal.tokens, checks: normal.checks, clamped: normal.clamped, ...over,
+    vars: colours ? normal.vars : {}, varsMore: colours ? more.vars : {}, tokens: normal.tokens, checks: normal.checks, clamped: normal.clamped, ...over,
   } as PublishedChannelDesign;
 }
+
+/** A v2 design as the publish job makes it (deriveChannelDesign, normal and high contrast) */
+function publishedV2(over: Partial<PublishedChannelDesign> = {}): PublishedChannelDesign {
+  const base = { ...DEFAULT_CHANNEL_DESIGN, themeRef: 'lantern@1.0.0', accent: null, modes: 'both' as const, ...over };
+  const ref = base.themeRef ?? 'lantern@1.0.0';
+  const pkg = BUILT_IN_PACKAGES[ref.split('@')[0]];
+  const input = { modes: base.modes, accent: base.accent, palette: base.palette ?? null, style: base.style ?? null, backdrop: { light: base.backdrop?.light ?? null, dark: base.backdrop?.dark ?? null } };
+  const normal = deriveChannelDesign(pkg, input);
+  const more = deriveChannelDesign(pkg, input, { highContrast: true });
+  return {
+    ...base, version: 2, publishedAt: '2026-12-09T00:00:00.000Z', publishedBy: 'u', derivedFor: ref,
+    vars: normal.vars, varsMore: more.vars, tokens: normal.tokens, checks: normal.checks, clamped: normal.clamped,
+  } as PublishedChannelDesign;
+}
+
+const IMAGE = 'img_0123456789abcdef';
+const MEDIA = { [IMAGE]: { url: 'https://images.alummahnow.net/channel-design/c1/img_0123456789abcdef.webp', alt: 'The courtyard', width: 1600, height: 900 } };
 
 describe('channelDesignRender', () => {
   it('nothing published: the platform default', () => {
@@ -79,6 +98,75 @@ describe('channelDesignRender', () => {
 
   it('the theme fonts leave the fonts to the theme', () => {
     expect(channelDesignRender(published({ font: 'theme', accent: null }), { id: 'fawanees' })!.css).toBe('');
+  });
+});
+
+describe('channelDesignRender: design v2 (palette, page look, background image)', () => {
+  const site = { id: 'fawanees' };
+  const blocks = (css: string) => css.match(/[^{}]+\{[^{}]*\}/g) ?? [];
+  /** Every declaration of a var, with the selector it sits under */
+  const where = (css: string, name: string) => blocks(css).filter((b) => b.includes(`${name}:`)).map((b) => b.slice(0, b.indexOf('{')));
+
+  it('a palette without a theme colour still applies its colours (N8: whenever the design has any)', () => {
+    const out = channelDesignRender(publishedV2({ palette: { dark: { background: '#101a24', surface: '#1b2a3a', text: '#e9eef3' } } }), site)!;
+    expect(out.accent).toBe(true);
+    expect(where(out.css, '--fanous-color-background')[0]).toBe('html[data-channel-accent][data-channel-accent].dark');
+  });
+
+  it('the page look and the cards are scoped to the channel content, never html (CD-D7)', () => {
+    const out = channelDesignRender(publishedV2({ style: { corners: 'pill', surfaces: 'glass' }, palette: { light: { surface: '#ffffff' } } }), site)!;
+    for (const name of ['--r-lg', '--aun-radius-card', '--fanous-radius-md', '--aun-glass-surface', '--aun-glass-blur']) {
+      const sels = where(out.css, name);
+      expect(sels.length).toBeGreaterThan(0);
+      for (const sel of sels) expect(sel).toMatch(/^html(\.dark|:not\(\.dark\))? \[data-channel-design\]\[data-channel-design\]$/);
+    }
+    // Colours stay on html (the app's tokens are mapped there)
+    for (const sel of where(out.css, '--fanous-color-surface')) expect(sel.startsWith('html[data-channel-accent]')).toBe(true);
+  });
+
+  it('a look alone: no colours on html, its vars in the content', () => {
+    const out = channelDesignRender(publishedV2({ style: { corners: 'sharp' } }), site)!;
+    expect(out.accent).toBe(false);
+    expect(out.css).not.toContain('data-channel-accent');
+    expect(out.css).toMatch(/\[data-channel-design\]\[data-channel-design\]\{[^}]*--r-/);
+  });
+
+  it('isContentVar names the look and card vars only', () => {
+    expect(['--r-sm', '--fanous-radius-xl', '--aun-radius-button', '--aun-glass-surface', '--aun-channel-backdrop-opacity'].every(isContentVar)).toBe(true);
+    expect(['--fanous-color-primary', '--fanous-c-tabs-indicator', '--aun-btn-filled-bg'].some(isContentVar)).toBe(false);
+  });
+
+  it('the background image: drawn per mode at the checked strength, the street hidden under it, never under forced colours', () => {
+    const design = publishedV2({ backdrop: { dark: { imageId: IMAGE, fit: 'tile', opacity: 0.3, position: 'top' } }, media: MEDIA });
+    const out = channelDesignRender(design, site)!;
+    expect(out.backdropImage).toBe(true);
+    expect(out.css).toContain(`html.dark .channel-image-backdrop{display:block;background-image:url("${MEDIA[IMAGE].url}");background-size:auto;background-repeat:repeat;background-position:center top}`);
+    expect(out.css).toContain('html.dark:has(.channel-image-backdrop) .theme-bg:not(.channel-image-backdrop){display:none}');
+    expect(out.css).not.toContain('html:not(.dark) .channel-image-backdrop');
+    expect(out.css).toMatch(/@media not \(forced-colors: active\)\{html\.dark \.channel-image-backdrop/);
+    // Its strength is the one the publish job checked, in the content (lowered where text needed it)
+    const strength = where(out.css, '--aun-channel-backdrop-opacity');
+    expect(strength.every((sel) => sel.endsWith('[data-channel-design][data-channel-design]'))).toBe(true);
+    const value = Number(/--aun-channel-backdrop-opacity:([0-9.]+)/.exec(out.css)![1]);
+    expect(value).toBeGreaterThan(0);
+    expect(value).toBeLessThanOrEqual(0.3);
+  });
+
+  it('an image the design no longer has (rejected since), or an unsafe URL, is not drawn', () => {
+    const backdrop = { light: { imageId: IMAGE, fit: 'cover' as const, opacity: 0.2 } };
+    expect(channelDesignRender(publishedV2({ backdrop, media: {} }), site)!.backdropImage).toBe(false);
+    const bad = { [IMAGE]: { ...MEDIA[IMAGE], url: 'https://x.test/a.png");}body{display:none;}a{b:url("' } };
+    const out = channelDesignRender(publishedV2({ backdrop, media: bad }), site)!;
+    expect(out.backdropImage).toBe(false);
+    expect(out.css).not.toContain('display:none;}');
+    expect(backdropCss({ modes: 'both', backdrop, media: { [IMAGE]: { ...MEDIA[IMAGE], url: 'http://insecure.test/a.png' } } })).toBe('');
+  });
+
+  it('on another theme than the one it was checked against: no colours, no look, no image', () => {
+    const design = publishedV2({ themeRef: null, derivedFor: 'lantern@1.0.0', style: { corners: 'pill' }, backdrop: { light: { imageId: IMAGE, fit: 'cover', opacity: 0.2 } }, media: MEDIA } as Partial<PublishedChannelDesign>);
+    design.derivedFor = 'lantern@1.0.0';
+    const out = channelDesignRender(design, { id: 'zujaj' })!;
+    expect(out).toMatchObject({ accent: false, backdropImage: false, css: '' });
   });
 });
 

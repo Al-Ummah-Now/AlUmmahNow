@@ -4,7 +4,9 @@
  * Studio › Customization › Design (wiki AUN-CHANNEL-DESIGN §9).
  *
  * - Without the entitlement: what the Upgrade page offers (Upgrade, Request a tier, or nothing).
- * - Theme, light and dark, theme colour and fonts. Every change is saved as the draft (debounced,
+ * - Theme, light and dark, theme colour, the page's colour palette (with its readability worked out
+ *   live), the page look (corners, surfaces), a background image, the channel's image library, the
+ *   Home layout and fonts. Every change is saved as the draft (debounced,
  *   with the draft's etag; a stale write says so) and kept on an undo stack (Undo, Ctrl+Z / ⌘Z).
  * - The preview shows each enabled mode, painted by the same derivation the publish job runs.
  * - Publish queues the job and follows it; the toast offers Undo publish for 10 seconds.
@@ -14,8 +16,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Undo2 } from 'lucide-react';
 import {
-  CHANNEL_DESIGN_FONT_IDS, CHANNEL_DESIGN_HEX_EXAMPLE, CHANNEL_DESIGN_PICKER_START, dateTimeFormat, formatInteger, type ChannelDesignFont, type ChannelDesignInput, type ChannelDesignModes, type ChannelDesignStudioView,
-  type ChannelDesignThemeOption,
+  CHANNEL_DESIGN_CORNERS, CHANNEL_DESIGN_FONT_IDS, CHANNEL_DESIGN_HEX_EXAMPLE, CHANNEL_DESIGN_PICKER_START, CHANNEL_DESIGN_SURFACES, DEFAULT_CHANNEL_DESIGN, collectChannelDesignImageIds, dateTimeFormat, formatInteger,
+  type ChannelDesignCorners, type ChannelDesignFont, type ChannelDesignInput, type ChannelDesignModes, type ChannelDesignStudioView, type ChannelDesignStyle, type ChannelDesignSurfaces,
+  type ChannelDesignThemeOption, type ChannelLayoutEntry,
 } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
 import { OptionCard } from '@/components/ui/OptionCard';
@@ -23,9 +26,13 @@ import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useLanguage } from '@/hooks/useLanguage';
 import { getBrandKit } from '@/lib/studio/brand-client';
-import { DesignRequestError, getDesignJob, getDesignStudio, publishDesign, restoreDesign, saveDesignDraft } from '@/lib/studio/design-client';
+import { DesignRequestError, getDesignJob, getDesignStudio, publishDesign, restoreDesign, saveDesignDraft, type DesignImage } from '@/lib/studio/design-client';
 import { showUndoToast } from '@/lib/undo-toast';
-import { DesignPreview } from './DesignPreview';
+import { DesignPreview, useDesignDerivation } from './DesignPreview';
+import { PaletteEditor } from './PaletteEditor';
+import { BackdropEditor } from './BackdropEditor';
+import { ImageLibrary } from './ImageLibrary';
+import { DesignImagesProvider } from './ImagePicker';
 import { LayoutEditor, shownLayout, useEntryNames } from './LayoutEditor';
 import { listChannelSectionsPopulated } from '@/lib/api/channel-sections';
 import type { PopulatedChannelSection } from '@/components/ChannelSections/sectionData';
@@ -39,8 +46,27 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'failed' | 'conflict';
 const fill = (template: string, values: Record<string, string>) => template.replace(/\{(\w+)\}/g, (m, k: string) => values[k] ?? m);
+const json = (v: unknown) => JSON.stringify(v ?? null);
 const sameDesign = (a: ChannelDesignInput | null | undefined, b: ChannelDesignInput | null | undefined) =>
-  !!a && !!b && a.themeRef === b.themeRef && a.modes === b.modes && a.accent === b.accent && a.font === b.font && JSON.stringify(a.layout) === JSON.stringify(b.layout);
+  !!a && !!b && a.themeRef === b.themeRef && a.modes === b.modes && a.accent === b.accent && a.font === b.font && json(a.layout) === json(b.layout)
+  && json(a.palette) === json(b.palette) && json(a.style) === json(b.style) && json(a.backdrop) === json(b.backdrop);
+const IMAGES_FILE_INPUT = 'design-images-file-input';
+
+/** The look without unset parts; null when it is all the theme's. */
+const cleanStyle = (style: ChannelDesignStyle): ChannelDesignStyle | null =>
+  style.corners || style.surfaces ? { ...(style.corners ? { corners: style.corners } : {}), ...(style.surfaces ? { surfaces: style.surfaces } : {}) } : null;
+
+/** The draft without any use of a deleted image (its background modes and its blocks' ids are cleared). */
+function withoutImage(draft: ChannelDesignInput, id: string): ChannelDesignInput {
+  const drop = <T extends { media_id?: unknown }>(x: T): T => (x.media_id === id ? { ...x, media_id: null } : x);
+  const layout = draft.layout?.map((e): ChannelLayoutEntry => {
+    if (e.kind !== 'block') return e;
+    const b = drop(e.block as typeof e.block & { media_id?: unknown; items?: { media_id?: unknown }[] });
+    return { kind: 'block', block: (Array.isArray(b.items) ? { ...b, items: b.items.map(drop) } : b) as typeof e.block };
+  }) ?? null;
+  const backdrop = draft.backdrop ? { light: draft.backdrop.light?.imageId === id ? null : draft.backdrop.light ?? null, dark: draft.backdrop.dark?.imageId === id ? null : draft.backdrop.dark ?? null } : draft.backdrop;
+  return { ...draft, layout, ...(draft.backdrop !== undefined ? { backdrop: backdrop && (backdrop.light || backdrop.dark) ? backdrop : null } : {}) };
+}
 
 export function DesignTab({ channelId, channelName = '' }: { channelId: string; channelName?: string }) {
   const { t, lang } = useLanguage();
@@ -59,6 +85,7 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
   const [hexInput, setHexInput] = useState('');
   const [undoStack, setUndoStack] = useState<ChannelDesignInput[]>([]);
   const [sections, setSections] = useState<PopulatedChannelSection[] | null>(null);
+  const [images, setImages] = useState<DesignImage[]>([]);
   const lastEdit = useRef<{ key: string; at: number } | null>(null);
   const entryName = useEntryNames(sections, text, locale);
 
@@ -73,6 +100,7 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
       const next = await getDesignStudio(channelId);
       setView(next);
       setDraft(next.draft);
+      setImages((next.images ?? []) as DesignImage[]);
       setHexInput(next.draft.accent ?? '');
       etag.current = next.draftEtag;
       setSaveState('idle');
@@ -242,6 +270,38 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
     const siteId = typeof document === 'undefined' ? null : document.documentElement.dataset.siteTheme || document.documentElement.dataset.theme || null;
     return themes.find((o) => o.id === siteId) ?? themes.find((o) => o.builtIn) ?? null;
   }, [draft, themes]);
+  // What the publish job will derive (the preview, the palette's readability and the image's strength)
+  const derived = useDesignDerivation(draft ?? DEFAULT_CHANNEL_DESIGN, derivedTheme);
+  const inUse = useMemo(() => new Set(draft ? collectChannelDesignImageIds(draft) : []), [draft]);
+
+  // A deleted image: the draft (and the undo steps) stop naming it, so the next save stays valid
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
+  const onImagesChange = useCallback((update: (list: DesignImage[]) => DesignImage[]) => {
+    const list = imagesRef.current;
+    const next = update(list);
+    imagesRef.current = next;
+    setImages(next);
+    const gone = list.filter((i) => !next.some((n) => n.id === i.id)).map((i) => i.id);
+    if (!gone.length) return;
+    const strip = (d: ChannelDesignInput) => gone.reduce(withoutImage, d);
+    setUndoStack((stack) => stack.map(strip));
+    setDraft((current) => {
+      if (!current) return current;
+      const stripped = strip(current);
+      if (!sameDesign(current, stripped)) {
+        if (saveTimer.current) clearTimeout(saveTimer.current);
+        saveTimer.current = setTimeout(() => save(stripped), SAVE_DELAY_MS);
+      }
+      return stripped;
+    });
+  }, [save]);
+
+  const goToUpload = useCallback(() => {
+    const input = document.getElementById(IMAGES_FILE_INPUT);
+    input?.scrollIntoView({ block: 'center', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    input?.focus();
+  }, []);
 
   if (loadState === 'loading' && !view) return <div className="h-64 animate-pulse rounded-xl bg-muted" data-testid="design-loading" aria-busy="true" />;
   if (loadState === 'error' || !view || !draft) {
@@ -278,6 +338,14 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
     theme: { title: text.fontTheme },
     kufi: { title: text.fontKufi, help: text.fontKufiHelp },
     naskh: { title: text.fontNaskh, help: text.fontNaskhHelp },
+  };
+  const enabledModes: ('light' | 'dark')[] = draft.modes === 'both' ? ['light', 'dark'] : [draft.modes];
+  const style = draft.style ?? {};
+  const cornerLabel: Record<ChannelDesignCorners, string> = { sharp: text.lookCornersSharp, rounded: text.lookCornersRounded, pill: text.lookCornersPill };
+  const surfaceLabel: Record<ChannelDesignSurfaces, { title: string; help: string }> = {
+    solid: { title: text.lookSurfacesSolid, help: text.lookSurfacesSolidHelp },
+    tinted: { title: text.lookSurfacesTinted, help: text.lookSurfacesTintedHelp },
+    glass: { title: text.lookSurfacesGlass, help: text.lookSurfacesGlassHelp },
   };
   const modeOptions: { id: ChannelDesignModes; title: string; help?: string }[] = [
     { id: 'both', title: text.modesBoth, help: text.modesBothHelp },
@@ -382,7 +450,38 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
             {hexInput !== '' && !hexValid && <p id="design-hex-error" className="text-sm text-[var(--fanous-color-error-text)]">{text.colourHexInvalid}</p>}
           </fieldset>
 
-          <LayoutEditor layout={draft.layout} sections={sections} onChange={(layout, coalesce) => change({ layout }, { coalesce })} text={text} locale={locale} />
+          <PaletteEditor palette={draft.palette} modes={enabledModes} onChange={(palette, coalesce) => change({ palette }, { coalesce })} brand={brand} derived={derived} text={text} locale={locale} />
+
+          <fieldset className="space-y-3" data-testid="design-look">
+            <legend className="text-base font-semibold text-foreground">{text.lookHeading}</legend>
+            <p className="text-sm text-muted-foreground">{text.lookHelp}</p>
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium text-foreground">{text.lookCorners}</legend>
+              <div className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-4">
+                <OptionCard name="design-corners" value="" checked={!style.corners} onSelect={() => change({ style: cleanStyle({ ...style, corners: null }) })} title={text.lookCornersTheme} inputTestId="design-corners-theme" />
+                {CHANNEL_DESIGN_CORNERS.map((id) => (
+                  <OptionCard key={id} name="design-corners" value={id} checked={style.corners === id} onSelect={() => change({ style: cleanStyle({ ...style, corners: id }) })} title={cornerLabel[id]} inputTestId={`design-corners-${id}`} />
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium text-foreground">{text.lookSurfaces}</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <OptionCard name="design-surfaces" value="" checked={!style.surfaces} onSelect={() => change({ style: cleanStyle({ ...style, surfaces: null }) })} title={text.lookSurfacesTheme} inputTestId="design-surfaces-theme" />
+                {CHANNEL_DESIGN_SURFACES.map((id) => (
+                  <OptionCard key={id} name="design-surfaces" value={id} checked={style.surfaces === id} onSelect={() => change({ style: cleanStyle({ ...style, surfaces: id }) })} title={surfaceLabel[id].title} help={surfaceLabel[id].help} inputTestId={`design-surfaces-${id}`} />
+                ))}
+              </div>
+            </fieldset>
+          </fieldset>
+
+          <DesignImagesProvider value={{ images, text, locale }}>
+            <BackdropEditor backdrop={draft.backdrop} modes={enabledModes} onChange={(backdrop, coalesce) => change({ backdrop }, { coalesce })} images={images} derived={derived} text={text} locale={locale} onUpload={goToUpload} />
+
+            <ImageLibrary channelId={channelId} images={images} onImagesChange={onImagesChange} inUse={inUse} confirm={confirm} text={text} locale={locale} fileInputId={IMAGES_FILE_INPUT} />
+
+            <LayoutEditor layout={draft.layout} sections={sections} onChange={(layout, coalesce) => change({ layout }, { coalesce })} text={text} locale={locale} />
+          </DesignImagesProvider>
 
           <fieldset className="space-y-3" data-testid="design-font">
             <legend className="text-base font-semibold text-foreground">{text.fontHeading}</legend>
@@ -397,7 +496,7 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
         </div>
 
         <div className="min-w-0 space-y-8">
-          <DesignPreview draft={draft} theme={derivedTheme} channelName={channelName} text={text} lang={locale} home={shownLayout(draft.layout, sections ?? []).map(entryName)} />
+          <DesignPreview draft={draft} derived={derived} theme={derivedTheme} channelName={channelName} text={text} lang={locale} home={shownLayout(draft.layout, sections ?? []).map(entryName)} images={images} />
 
           <section aria-labelledby="design-history-heading" className="space-y-3" data-testid="design-history">
             <h2 id="design-history-heading" className="text-base font-semibold text-foreground">{text.historyHeading}</h2>

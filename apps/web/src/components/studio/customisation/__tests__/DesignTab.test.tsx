@@ -15,6 +15,7 @@ const saveDraft = jest.fn();
 const publish = jest.fn();
 const restore = jest.fn();
 const getJob = jest.fn();
+const deleteImage = jest.fn();
 jest.mock('@/lib/studio/design-client', () => {
   class DesignRequestError extends Error {
     constructor(readonly status: number, readonly code: string, readonly field: string | null = null) { super(code); }
@@ -26,6 +27,8 @@ jest.mock('@/lib/studio/design-client', () => {
     publishDesign: (...a: unknown[]) => publish(...a),
     restoreDesign: (...a: unknown[]) => restore(...a),
     getDesignJob: (...a: unknown[]) => getJob(...a),
+    uploadDesignImage: jest.fn(),
+    deleteDesignImage: (...a: unknown[]) => deleteImage(...a),
   };
 });
 jest.mock('@/lib/studio/brand-client', () => ({ getBrandKit: jest.fn(async () => ({ kit: { colors: { primary: '#1F8A70', secondary: '#C0392B', text: '#000000', background: '#ffffff' } }, canEdit: true })) }));
@@ -41,7 +44,11 @@ jest.mock('@/components/common/AppLink', () => ({
   default: ({ children, href, ...rest }: { children: React.ReactNode; href: string }) => <a href={href} {...rest}>{children}</a>,
 }));
 // The preview's derivation has its own tests (theme-packages); here it only has to render
-jest.mock('../design/DesignPreview', () => ({ DesignPreview: ({ draft }: { draft: { accent: string | null; modes: string } }) => <div data-testid="design-preview" data-accent={draft.accent ?? ''} data-modes={draft.modes} /> }));
+jest.mock('../design/DesignPreview', () => ({
+  DesignPreview: ({ draft }: { draft: { accent: string | null; modes: string } }) => <div data-testid="design-preview" data-accent={draft.accent ?? ''} data-modes={draft.modes} data-draft={JSON.stringify(draft)} />,
+  useDesignDerivation: () => null,
+  shownColours: () => ({}),
+}));
 
 const THEMES = [
   { ref: 'fawanees@1.3.0', id: 'fawanees', version: '1.3.0', name: { en: 'Fawanees', ar: 'فوانيس' }, kind: 'event', builtIn: true, css: null },
@@ -139,6 +146,49 @@ describe('Studio Design tab', () => {
     await act(async () => { jest.advanceTimersByTime(800); });
     expect(await screen.findByTestId('design-conflict')).toHaveTextContent('changed in another tab');
     expect(screen.getByTestId('design-publish')).toBeDisabled();
+    jest.useRealTimers();
+  });
+
+  it('design v2: the page look, palette and background image are saved with the draft and undone like the rest', async () => {
+    jest.useFakeTimers();
+    const images = [{ id: 'img_courtyard01', url: 'https://images.test/a.webp', alt: 'The courtyard', contentType: 'image/webp', bytes: 10, status: 'approved' as const, createdAt: '2026-12-09T00:00:00.000Z' }];
+    getStudio.mockResolvedValue(view({ images }));
+    render(<DesignTab channelId="ch1" />);
+    fireEvent.click(await screen.findByTestId('design-corners-pill'));
+    fireEvent.click(screen.getByTestId('design-surfaces-glass'));
+    fireEvent.change(screen.getByTestId('design-palette-background-hex'), { target: { value: '#101A24' } });
+    fireEvent.click(screen.getByTestId('design-backdrop-light-image-choose'));
+    fireEvent.click(await screen.findByRole('radio', { name: /The courtyard/ }));
+    fireEvent.click(screen.getByTestId('design-image-picker-choose'));
+    await act(async () => { jest.advanceTimersByTime(800); });
+    await waitFor(() => expect(saveDraft).toHaveBeenCalled());
+    expect(saveDraft).toHaveBeenLastCalledWith('ch1', expect.objectContaining({
+      style: { corners: 'pill', surfaces: 'glass' },
+      palette: { light: { background: '#101a24' } },
+      backdrop: { light: { imageId: 'img_courtyard01', fit: 'cover', opacity: 0.25, position: 'center' } },
+    }), null);
+    expect(screen.getByTestId('design-image-in-use')).toHaveTextContent('In use');
+    // Undo takes the background image away again
+    fireEvent.click(screen.getByTestId('design-undo'));
+    expect(JSON.parse(screen.getByTestId('design-preview').dataset.draft!).backdrop ?? null).toBeNull();
+    jest.useRealTimers();
+  });
+
+  it('deleting an image asks first, and the draft stops naming it', async () => {
+    jest.useFakeTimers();
+    const images = [{ id: 'img_courtyard01', url: 'https://images.test/a.webp', alt: 'The courtyard', contentType: 'image/webp', bytes: 10, status: 'approved' as const, createdAt: '2026-12-09T00:00:00.000Z' }];
+    const draft = { ...DEFAULT_CHANNEL_DESIGN, backdrop: { light: { imageId: 'img_courtyard01', fit: 'cover' as const, opacity: 0.2 } } };
+    getStudio.mockResolvedValue(view({ images, draft, draftEtag: 'e5' }));
+    deleteImage.mockResolvedValue({ deleted: 'img_courtyard01' });
+    render(<DesignTab channelId="ch1" />);
+    fireEvent.click(await screen.findByTestId('design-image-delete'));
+    await act(async () => { await Promise.resolve(); });
+    await waitFor(() => expect(deleteImage).toHaveBeenCalledWith('ch1', 'img_courtyard01'));
+    await waitFor(() => expect(screen.queryByTestId('design-image')).toBeNull());
+    expect(screen.getByTestId('design-images-status')).toHaveTextContent('Image deleted.');
+    await act(async () => { jest.advanceTimersByTime(800); });
+    await waitFor(() => expect(saveDraft).toHaveBeenCalled());
+    expect(saveDraft.mock.calls.at(-1)![1].backdrop).toBeNull();
     jest.useRealTimers();
   });
 
