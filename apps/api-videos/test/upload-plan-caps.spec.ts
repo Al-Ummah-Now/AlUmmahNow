@@ -14,6 +14,8 @@ import { setPullPreflightDeps, UploadPullEndpoint } from '../src/endpoints/video
 import { createPullJob, readPullJob, runPullStep } from '../src/lib/agents/pull';
 import { PULL_MAX_BYTES } from '../src/lib/agents/pull-preflight';
 import { refuseTooLong } from '../src/lib/uploads/too-long';
+import { claimSessionRefund, flagNeedsReupload } from '../src/lib/uploads/lifecycle';
+import { lengthLimitApplies } from '../src/lib/uploads/owner-limits';
 import { UPLOAD_SESSION_OPERATION } from '../src/middleware/upload-limits';
 import { PERIODS, windowStart } from '../src/middleware/rate-limit';
 import { MemoryBucket, MemoryQueue, videoFixture } from './helpers';
@@ -243,6 +245,57 @@ describe('refuseTooLong: longer than the plan allows', () => {
 		assert.equal(env.queue.messages.filter((m: any) => m.type === MessageType.VideoUploadFailed).length, 1);
 	});
 
+	it('a Processing retry refused again: failed again, but no second refund, announcement or Bunny delete', async () => {
+		const { env, counted } = setup();
+		// A second session this window, so a double refund would show
+		await env.SEARCH_DB.prepare('UPDATE upload_rate_windows SET count = 2 WHERE user_id = ?').bind('owner').run();
+		await refuseTooLong(env as never, 'v1', { where: 'r2', seconds: 5400, maxSeconds: 3600, now: NOW });
+		assert.equal(counted(), PERIODS.length, 'one session back per period');
+		// What retryOnR2 does (Processing → Retry): back to processing, issue and announcement cleared
+		const retried = env.videos.read('v1');
+		delete retried.processingIssue;
+		delete retried.processingAnnounced;
+		retried.uploadStatus = 'processing';
+		await env.videos.put('v1', JSON.stringify(retried));
+		const later = new Date(NOW.getTime() + 60_000);
+		assert.equal(await refuseTooLong(env as never, 'v1', { where: 'r2', seconds: 5400, maxSeconds: 3600, now: later }), true);
+		const v = env.videos.read('v1');
+		assert.deepEqual([v.uploadStatus, v.processingIssue.code, v.processingAnnounced], ['failed', 'too_long', 'failed']);
+		assert.equal(v.uploadRefundedAt, NOW.toISOString(), 'the first refusal\'s refund stands');
+		assert.equal(counted(), PERIODS.length, 'no second refund');
+		assert.equal(env.PROCESSING_CHECK_QUEUE.messages.length, 1, 'Bunny\'s copy was deleted once');
+		assert.equal(env.queue.messages.filter((m: any) => m.type === MessageType.VideoUploadFailed).length, 1, 'told once');
+	});
+
+	it('an upload that was never counted, or already refunded, gets nothing back', async () => {
+		for (const over of [{ adminImport: true }, { uploadUncharged: true }, { uploadRefundedAt: STARTED }]) {
+			const { env, counted } = setup(over);
+			assert.equal(await refuseTooLong(env as never, 'v1', { where: 'r2', now: NOW }), true, JSON.stringify(over));
+			assert.equal(env.videos.read('v1').processingIssue.code, 'too_long');
+			assert.equal(counted(), PERIODS.length, `no refund: ${JSON.stringify(over)}`);
+			assert.equal(env.queue.messages.filter((m: any) => m.type === MessageType.VideoUploadFailed).length, 1);
+		}
+	});
+
+	it('one refund per session across paths: flagged, re-uploaded, then refused as too long gives back one session', async () => {
+		const { env, counted } = setup({ uploadStatus: 'uploading' });
+		await env.SEARCH_DB.prepare('UPDATE upload_rate_windows SET count = 2 WHERE user_id = ?').bind('owner').run();
+		assert.equal(await flagNeedsReupload(env as never, 'v1', { reason: 'gone', source: 'sweep', now: NOW }), 'flagged');
+		assert.equal(counted(), PERIODS.length);
+		// Re-uploaded (uploadResume): uploading again, then flagged again
+		const reopened = env.videos.read('v1');
+		delete reopened.processingIssue;
+		reopened.uploadStatus = 'uploading';
+		await env.videos.put('v1', JSON.stringify(reopened));
+		assert.equal(await flagNeedsReupload(env as never, 'v1', { reason: 'gone again', source: 'sweep', now: NOW }), 'flagged');
+		assert.equal(counted(), PERIODS.length, 'no second refund');
+		reopened.uploadStatus = 'processing';
+		delete reopened.processingIssue;
+		await env.videos.put('v1', JSON.stringify({ ...env.videos.read('v1'), uploadStatus: 'processing', processingIssue: undefined }));
+		assert.equal(await refuseTooLong(env as never, 'v1', { where: 'r2', now: NOW }), true);
+		assert.equal(counted(), PERIODS.length, 'nor a third');
+	});
+
 	it('a published, removed or stopped video is never refused', async () => {
 		for (const over of [{ uploadStatus: 'ready' }, { isDeleted: true }, { abandoned: true }]) {
 			const { env, counted } = setup(over);
@@ -251,5 +304,31 @@ describe('refuseTooLong: longer than the plan allows', () => {
 			assert.equal(env.PROCESSING_CHECK_QUEUE.messages.length, 0);
 			assert.equal(counted(), PERIODS.length);
 		}
+	});
+});
+
+describe('one refund per upload session (claimSessionRefund)', () => {
+	it('claims once, stamping when', () => {
+		const video: Record<string, unknown> = {};
+		assert.equal(claimSessionRefund(video, '2026-12-08T10:00:00.000Z'), true);
+		assert.equal(video.uploadRefundedAt, '2026-12-08T10:00:00.000Z');
+		assert.equal(claimSessionRefund(video, '2026-12-08T11:00:00.000Z'), false);
+		assert.equal(video.uploadRefundedAt, '2026-12-08T10:00:00.000Z');
+	});
+
+	it('an admin import or a free import was never counted: nothing to claim', () => {
+		for (const video of [{ adminImport: true }, { tusUpload: { adminImport: true } }, { uploadUncharged: true }] as Record<string, unknown>[]) {
+			assert.equal(claimSessionRefund(video, '2026-12-08T10:00:00.000Z'), false);
+			assert.equal(video.uploadRefundedAt, undefined);
+		}
+	});
+});
+
+describe('lengthLimitApplies: an admin import is never refused as too long', () => {
+	it('admin imports skip the plan length; uploads and imports by creators do not', () => {
+		assert.equal(lengthLimitApplies({ uploadStatus: 'processing', adminImport: true }, 'upload'), false);
+		assert.equal(lengthLimitApplies({ uploadStatus: 'processing', tusUpload: { adminImport: true } }, 'upload'), false, 'a record from before the flag');
+		assert.equal(lengthLimitApplies({ uploadStatus: 'processing' }, 'upload'), true);
+		assert.equal(lengthLimitApplies({ uploadStatus: 'processing', uploadUncharged: true } as never, 'upload'), true);
 	});
 });

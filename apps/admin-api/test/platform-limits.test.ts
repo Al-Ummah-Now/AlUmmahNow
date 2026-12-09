@@ -7,11 +7,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY, EDGE_RATE_LIMITS_AUDIT_KEY, edgeRateLimitsView, communityUploadLimitsView } from '@al-ummah/shared-types';
+import { COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY, EDGE_RATE_LIMIT_CEILINGS, EDGE_RATE_LIMITS_AUDIT_KEY, edgeRateLimitsView, communityUploadLimitsView } from '@al-ummah/shared-types';
 import platformLimitsRouter from '../src/routers/platformLimits.router';
 import { sqliteD1 } from './d1-sqlite';
 
-function setup(roles: string[], putStatus = 200) {
+function setup(roles: string[], putStatus = 200, getStatus = 200) {
   const calls: { path: string; method: string; body: any }[] = [];
   let rate = edgeRateLimitsView(null);
   let community = communityUploadLimitsView(null);
@@ -24,6 +24,9 @@ function setup(roles: string[], putStatus = 200) {
         const method = init?.method ?? 'GET';
         const body = init?.body ? JSON.parse(String(init.body)) : null;
         calls.push({ path: url.pathname, method, body });
+        if (method === 'GET' && getStatus !== 200) {
+          return new Response(JSON.stringify({ success: false, code: 'storage_unavailable', error: 'unavailable' }), { status: getStatus });
+        }
         if (method === 'PUT' && putStatus !== 200) {
           return new Response(JSON.stringify({ success: false, code: 'not_a_choice', field: 'X', error: 'refused' }), { status: putStatus });
         }
@@ -80,7 +83,9 @@ describe('rate limits', () => {
     assert.equal(rows.length, 1);
     assert.equal(rows[0].key, EDGE_RATE_LIMITS_AUDIT_KEY);
     assert.equal(JSON.parse(rows[0].old_value).COMMENT_LIMITER, 10);
-    assert.deepEqual(JSON.parse(rows[0].new_value), { COMMENT_LIMITER: 5 });
+    // Both sides whole: every binding, the ceiling where nothing is stored
+    assert.deepEqual(JSON.parse(rows[0].new_value), { ...EDGE_RATE_LIMIT_CEILINGS, COMMENT_LIMITER: 5 });
+    assert.deepEqual(JSON.parse(rows[0].old_value), { ...EDGE_RATE_LIMIT_CEILINGS });
     const history = (await (await req('/api/platform-limits/history?key=rate-limits')).json()) as { result: { entries: { actorId: string }[] } };
     assert.equal(history.result.entries[0]?.actorId, 'user-1');
   });
@@ -123,12 +128,31 @@ describe('rate limits: saves change only what changed (#2436 S5)', () => {
     assert.equal((await audit()).length, 1);
   });
 
+  it('going back to the ceiling is audited with the ceiling on the new side (Comments 5 → 10)', async () => {
+    const { req, audit } = setup(['super_admin']);
+    await req('/api/platform-limits/rate-limits', put({ limits: { COMMENT_LIMITER: 5 } }));
+    await req('/api/platform-limits/rate-limits', put({ limits: { COMMENT_LIMITER: 10 } }));
+    const rows = await audit();
+    assert.equal(rows.length, 2);
+    assert.equal(JSON.parse(rows[1].old_value).COMMENT_LIMITER, 5);
+    assert.equal(JSON.parse(rows[1].new_value).COMMENT_LIMITER, 10);
+  });
+
+  it('when the stored values can’t be read, a change is refused: nothing merged onto the defaults, nothing audited', async () => {
+    const { req, calls, audit } = setup(['super_admin'], 200, 503);
+    assert.equal((await req('/api/platform-limits/rate-limits', put({ limits: { COMMENT_LIMITER: 5 } }))).status, 503);
+    assert.equal((await req('/api/platform-limits/community-uploads', put({ imageMb: 6, gifMb: 12 }))).status, 503);
+    assert.equal(calls.filter((c) => c.method === 'PUT').length, 0);
+    assert.equal((await audit()).length, 0);
+    assert.equal((await req('/api/platform-limits/rate-limits')).status, 503, 'the read fails closed too');
+  });
+
   it('a failure on the videos side (5xx) keeps the audit row, marked failed', async () => {
     const { req, audit } = setup(['super_admin'], 503);
     assert.equal((await req('/api/platform-limits/rate-limits', put({ limits: { COMMENT_LIMITER: 5 } }))).status, 503);
     const rows = await audit();
     assert.equal(rows.length, 1);
-    assert.deepEqual(JSON.parse(rows[0].new_value), { COMMENT_LIMITER: 5, failed: true });
+    assert.deepEqual(JSON.parse(rows[0].new_value), { ...EDGE_RATE_LIMIT_CEILINGS, COMMENT_LIMITER: 5, failed: true });
     const history = (await (await req('/api/platform-limits/history?key=rate-limits')).json()) as { result: { entries: { newValue: string }[] } };
     assert.equal(JSON.parse(history.result.entries[0].newValue).failed, true);
   });
@@ -160,12 +184,13 @@ describe('community upload sizes', () => {
     assert.equal((await req('/api/platform-limits/history?key=community-uploads')).status, 200);
   });
 
-  it('the same sizes again are a no-op once stored; the defaults can still be pinned', async () => {
+  it('the sizes in force again are a no-op, like rate limits: the defaults with nothing stored, or the stored sizes', async () => {
     const { req, calls, audit } = setup(['Admin']);
-    const pin = await req('/api/platform-limits/community-uploads', put({ imageMb: 5, gifMb: 10 }));
-    assert.equal(((await pin.json()) as { changed: boolean }).changed, true, 'nothing stored yet: saving the defaults stores them');
-    const again = await req('/api/platform-limits/community-uploads', put({ imageMb: 5, gifMb: 10 }));
-    assert.equal(again.status, 200);
+    const defaults = await req('/api/platform-limits/community-uploads', put({ imageMb: 5, gifMb: 10 }));
+    assert.equal(defaults.status, 200);
+    assert.equal(((await defaults.json()) as { changed: boolean }).changed, false, 'nothing stored: the defaults are already in force');
+    assert.equal(((await (await req('/api/platform-limits/community-uploads', put({ imageMb: 6, gifMb: 12 }))).json()) as { changed: boolean }).changed, true);
+    const again = await req('/api/platform-limits/community-uploads', put({ imageMb: 6, gifMb: 12 }));
     assert.equal(((await again.json()) as { changed: boolean }).changed, false);
     assert.equal(calls.filter((c) => c.method === 'PUT').length, 1);
     assert.equal((await audit()).length, 1);

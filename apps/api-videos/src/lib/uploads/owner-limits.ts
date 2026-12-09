@@ -27,9 +27,15 @@ export async function ownerUploadLimits(
 
 /**
  * The length limit a video's first processing is held to: none for a video already published
- * (a re-encode, a replacement), a backfill or an audio package, so nothing that plays today is refused.
+ * (a re-encode, a replacement), a backfill or an audio package, so nothing that plays today is refused,
+ * and none for an admin's import (it skips the plan's gate at initiate too; wiki TOOLS-ADMIN TA-5).
  */
-export function lengthLimitApplies(video: { uploadStatus?: string | null; r2?: { previous?: unknown } | null }, reason: string): boolean {
+export function lengthLimitApplies(
+	video: { uploadStatus?: string | null; r2?: { previous?: unknown } | null; adminImport?: unknown; tusUpload?: { adminImport?: unknown } | null },
+	reason: string,
+): boolean {
 	if (reason === 'backfill' || reason === 'audio') return false;
+	// The record's flag, or (a record from before it was kept) its TUS session's
+	if (video.adminImport === true || video.tusUpload?.adminImport === true) return false;
 	return video.uploadStatus !== 'ready' && !video.r2?.previous;
 }

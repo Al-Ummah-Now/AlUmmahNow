@@ -104,8 +104,12 @@ failure and offers Retry.
 - **Configurable:** both are an admin setting (videos admin → Video providers → Cloudflare R2 settings →
   Keep upload originals), 7–90 days each, maximum ≥ retention. Super admins change it (audited as
   `media:originals-retention`); it is stored at `global_settings/ops/media-originals-retention.json`
-  (shared-types `originals-retention.ts`) and the sweep reads it with a 30 s cache. Unset = 30 / 90.
-- **Who deletes:** the daily cron deletes due originals (`src/<videoId>/`) and marks the D1 row. The
+  (shared-types `originals-retention.ts`). Unset = 30 / 90. The sweep reads it fresh each run, strictly:
+  if it can't be read the sweep stops (reported on the admin Errors page) rather than falling back to
+  the defaults, and a failed read is never cached.
+- **Who deletes:** the daily cron starts the admin job `media.sweep-originals` (Operations → Jobs; one
+  at a time). It works in pages of 200 on the partial index `idx_media_originals_sweep`, deletes due
+  originals (`src/<videoId>/`) and marks the D1 rows, retrying through the jobs queue. The
   30-day purge, promote-to-permanent and erase also delete them, along with the renditions.
 - **Leftovers:** a bucket lifecycle rule deletes anything under `src/` older than 120 days (the
   default maximum + 30), for parts of uploads that never completed. It is why the setting stops at 90

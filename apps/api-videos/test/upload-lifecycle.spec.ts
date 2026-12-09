@@ -112,6 +112,20 @@ describe('re-uploading a flagged video', () => {
 		assert.deepEqual([v.uploadStatus, v.processingIssue.code, v.sourceSha256], ['failed', 'source_changed', 'a'.repeat(64)]);
 	});
 
+	it('a video refused as longer than the plan allows (#1429) is not reopened or completed', async () => {
+		const issue = { kind: 'encode_failed', reason: 'too long', at: NOW.toISOString(), code: 'too_long' };
+		const e = env({ vid: videoFixture({ id: 'vid', userId: 'alice', channelId: 'ch', uploadStatus: 'failed', processingIssue: issue, processingAnnounced: 'failed' }) });
+		const app = buildApp((r) => r.get('/api/videos/upload/resume/:videoId', UploadResumeEndpoint), { userId: 'alice' });
+		const res = await app.request('/api/videos/upload/resume/vid', {}, e);
+		assert.equal(res.status, 413);
+		const body = (await res.json()) as any;
+		assert.deepEqual([body.code, body.problem], ['upload_too_large', 'video_too_long']);
+		assert.equal(await markUploadComplete(e, { videoId: 'vid', userId: 'alice', fileSize: 10 }), false);
+		const v = e.videos.read('vid');
+		assert.deepEqual([v.uploadStatus, v.processingIssue, v.processingAnnounced], ['failed', issue, 'failed']);
+		assert.equal(completedMessages(e).length, 0);
+	});
+
 	it('uploadResume reopens it (uploading, flag cleared) and completing keeps it clear', async () => {
 		const e = env({ vid: videoFixture({ id: 'vid', userId: 'alice', channelId: 'ch', uploadStatus: 'failed', processingIssue: { kind: 'needs_reupload', at: NOW.toISOString() }, processingAnnounced: 'failed' }) });
 		const app = buildApp((r) => r.get('/api/videos/upload/resume/:videoId', UploadResumeEndpoint), { userId: 'alice' });

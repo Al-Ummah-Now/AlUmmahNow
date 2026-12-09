@@ -27,7 +27,7 @@ import { bunnyUploadMetadata, bunnyTusRequestHeaders, getTusSessionKey, parseTus
 import { markUploadComplete } from '../../../lib/uploads/lifecycle';
 import { teePatch } from '../../../lib/media/originals';
 import { uploadsToBunny } from '../../../lib/media/ingest';
-import { isSourceChanged } from '../../../lib/media/source-changed';
+import { isUploadClosed } from '../../../lib/media/source-changed';
 import { deleteR2Upload, MAX_R2_PATCH_BYTES, R2PartConflict, r2UploadOffset, writeR2Part } from '../../../lib/media/r2-tus';
 import type { VideoMediaProviders } from '@al-ummah/shared-types';
 import R2Repository, { rethrowBusy } from '../../../lib/r2Repo';
@@ -403,8 +403,9 @@ export class TusProxy {
       const record = (await object.json()) as UploadRecord;
       if (record.abandoned || record.isDeleted) return { kind: 'gone' };
       if (can(await roleOnRecord(this.env, record, session.userId), 'video.upload') || (await this.isAdminImport(session))) {
-        // Its bytes were not the file, or it was opened again since (uploads/placeholder.ts reuseFields)
-        const closed = isSourceChanged(record) || (session.uploadRound ?? 0) !== (record.uploadRound ?? 0);
+        // Its bytes were not the file, it was refused as too long (uploads/too-long.ts), or it was opened again
+        // since (uploads/placeholder.ts reuseFields)
+        const closed = isUploadClosed(record) || (session.uploadRound ?? 0) !== (record.uploadRound ?? 0);
         return closed ? { kind: 'closed' } : { kind: 'open', record };
       }
       logger.info('[TUS Proxy] The uploader may not upload to this channel (any more)', { videoId: session.videoId, channelId: record.channelId });
@@ -614,6 +615,10 @@ export class TusProxy {
         return c.json({ error: 'Upload already completed' }, 409);
       }
 
+      // Every target needs the total size up front (#1429): a deferred length, even beside Upload-Length, is refused
+      if (c.req.header('Upload-Defer-Length') !== undefined) {
+        return c.json({ error: 'Upload-Defer-Length is not supported: send Upload-Length' }, 400);
+      }
       const fileSize = uploadLength === undefined ? 0 : Number(uploadLength);
       if (uploadLength !== undefined && (!/^\d+$/.test(uploadLength) || !Number.isSafeInteger(fileSize) || fileSize <= 0)) {
         return c.json({ error: 'Invalid Upload-Length' }, 400);
@@ -921,7 +926,13 @@ export class TusProxy {
         logger.warn('[TUS Proxy] PATCH past the announced length refused', { uploadId, fileSize: session.fileSize, offset: offsetAt, length: declaredLength });
         return apiError(c, 413, 'payload_too_large', { error: 'This chunk goes past the length announced when the upload was created' });
       }
-      const boundedBody = declaredLength === null ? capStream(requestBody, room) : requestBody;
+      // A chunk without Content-Length that runs past the length is cut there and answered 413, not "retry"
+      let overflowed = false;
+      const boundedBody = declaredLength === null ? capStream(requestBody, room, () => { overflowed = true; }) : requestBody;
+      const pastLength = () => {
+        logger.warn('[TUS Proxy] PATCH body ran past the announced length', { uploadId, fileSize: session.fileSize, offset: offsetAt });
+        return apiError(c, 413, 'payload_too_large', { error: 'This chunk goes past the length announced when the upload was created' });
+      };
 
       // Our own copy of the upload (docs/media-delivery/ORIGINALS.md): stream one branch to
       // Bunny exactly as before, one to R2 keyed by this PATCH's offset. Bunny's answer is the response.
@@ -950,6 +961,8 @@ export class TusProxy {
         });
       } catch (error) {
         copy.stop?.(error);
+        // (the finally below waits for the R2 branch either way)
+        if (overflowed) return pastLength();
         return this.transientRetry(c, uploadId, 'Upload service unreachable, retry', 'bunny_network', {
           uploadId,
           videoId: session.videoId,
@@ -961,6 +974,7 @@ export class TusProxy {
         await copy.stored;
       }
 
+      if (overflowed) return pastLength();
       if (!bunnyResponse.ok) {
         // 409 (offset mismatch) is retried by the client after a HEAD; 404/410
         // mean the upload is gone. Everything transient becomes a 503.
@@ -1323,15 +1337,17 @@ export function createTusRouter(): Hono {
   return router;
 }
 
-/** The body, failing once it carries more than `max` bytes (a PATCH without Content-Length). */
-export function capStream(body: ReadableStream<Uint8Array>, max: number): ReadableStream<Uint8Array> {
+/** The body, failing once it carries more than `max` bytes (a PATCH without Content-Length); `onOverflow` says so. */
+export function capStream(body: ReadableStream<Uint8Array>, max: number, onOverflow?: () => void): ReadableStream<Uint8Array> {
   let seen = 0;
   return body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
         seen += chunk.byteLength;
-        if (seen > max) controller.error(new Error('Upload chunk is longer than the announced upload length'));
-        else controller.enqueue(chunk);
+        if (seen > max) {
+          onOverflow?.();
+          controller.error(new Error('Upload chunk is longer than the announced upload length'));
+        } else controller.enqueue(chunk);
       },
     }),
   );

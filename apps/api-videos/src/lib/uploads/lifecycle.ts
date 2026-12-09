@@ -14,7 +14,7 @@
  *
  * Re-uploading the same video (uploadResume) clears the flag; completing does too.
  */
-import { isSourceChanged, usableBunnyRef } from '../media/source-changed';
+import { isSourceChanged, isUploadClosed, usableBunnyRef } from '../media/source-changed';
 import { r2UploadOffset } from '../media/r2-tus';
 import { z } from 'zod';
 import R2Repository from '../r2Repo';
@@ -77,6 +77,30 @@ export const isStoppedUpload = (video: unknown): boolean => {
 
 const UNFINISHED = new Set(['initiated', 'uploading', 'failed', undefined]);
 
+/** What a refund reads and writes on the video record. */
+export interface RefundableUpload {
+  /** When its upload session was given back: once only, whichever path gives it back first */
+  uploadRefundedAt?: string;
+  /** An admin's import (wiki TOOLS-ADMIN TA-5): never counted against the owner's plan */
+  adminImport?: true;
+  /** Counted at initiate and given back there (a Move from YouTube item on a tier where imports are free) */
+  uploadUncharged?: true;
+  /** A record written before adminImport was kept on the video: its TUS session says so */
+  tusUpload?: { adminImport?: true } | null;
+}
+
+/**
+ * Whether this video's upload session may be given back now, marking it so (call inside the write that
+ * records the failure): never twice (a flagged upload resumed and refused again, a Processing retry refused
+ * again), and never one that was not counted (an admin's import, a free import).
+ */
+export function claimSessionRefund(video: object, nowIso: string): boolean {
+  const v = video as RefundableUpload;
+  if (v.uploadRefundedAt || v.adminImport || v.tusUpload?.adminImport || v.uploadUncharged) return false;
+  v.uploadRefundedAt = nowIso;
+  return true;
+}
+
 /** Drop the upload-side flags once the bytes are in (or a re-upload starts). */
 function clearUploadFlags(video: UploadVideo): void {
   if (video.processingIssue?.kind === 'needs_reupload') delete video.processingIssue;
@@ -109,8 +133,8 @@ export async function markUploadComplete(
       changed = false;
       // Late bytes do not bring it back
       if (isStoppedUpload(video)) return false;
-      // Its bytes were not the file: an admin's import reopens it first
-      if (isSourceChanged(video)) return false;
+      // Its bytes were not the file (an admin's import reopens it first), or it was refused as too long
+      if (isUploadClosed(video)) return false;
       if (video.uploadStatus === 'ready' || video.uploadStatus === 'processing') {
         if (!video.tusUpload && !video.uploadWatch) return false;
         delete video.tusUpload;
@@ -188,8 +212,10 @@ export async function flagNeedsReupload(
   const repository = new R2Repository<UploadVideo>(env.videos);
   let result = 'missing' as FlagResult;
   let flagged: UploadVideo | null = null;
+  let refund = false;
   const saved = await repository.updateObject(videoId, (video) => {
     flagged = null;
+    refund = false;
     if (isStoppedUpload(video)) {
       result = 'missing';
       return false;
@@ -210,6 +236,7 @@ export async function flagNeedsReupload(
     video.processingIssue = { kind: 'needs_reupload', reason: opts.reason.slice(0, 500), at: now.toISOString() };
     delete video.uploadWatch;
     video.dateModified = now.toISOString();
+    refund = claimSessionRefund(video, now.toISOString());
     result = 'flagged';
     flagged = video;
     return true;
@@ -219,10 +246,12 @@ export async function flagNeedsReupload(
 
   const video = flagged as UploadVideo;
   logger.warn('[Uploads] Upload needs a re-upload', { videoId, userId: video.userId, source: opts.source, reason: opts.reason });
-  // The failed upload gives its session back to the tier holder it was counted against
-  await refundUploadSession(env.SEARCH_DB, await uploadSubjectOf(env, video), video.dateCreated, { source: opts.source, nowMs: now.getTime() }).catch((error) =>
-    logger.error('[Uploads] Upload session refund failed', { videoId, error: error instanceof Error ? error.message : String(error) }),
-  );
+  // The failed upload gives its session back to the tier holder it was counted against (once)
+  if (refund) {
+    await refundUploadSession(env.SEARCH_DB, await uploadSubjectOf(env, video), video.dateCreated, { source: opts.source, nowMs: now.getTime() }).catch((error) =>
+      logger.error('[Uploads] Upload session refund failed', { videoId, error: error instanceof Error ? error.message : String(error) }),
+    );
+  }
   await new Queue(env.queue).send(MessageType.VideoUploadFailed, {
     videoId,
     userId: video.userId,
@@ -322,8 +351,10 @@ export async function sweepStalledUploads(
       if (!upload || (!ownTarget && !upload.bunnyUploadUrl)) {
         if (ageMs(video.dateModified || video.dateCreated, now) < NEVER_STARTED_AFTER_MS) { stats.skipped++; continue; }
         let expired = false;
+        let refund = false;
         const saved = await repository.updateObject(videoId, (fresh) => {
           expired = false;
+          refund = false;
           if (isStoppedUpload(fresh) || (fresh.uploadStatus !== 'initiated' && fresh.uploadStatus !== 'uploading')) return false;
           if (fresh.tusUpload?.target === 'r2' || fresh.tusUpload?.bunnyUploadUrl) return false;
           if (ageMs(fresh.dateModified || fresh.dateCreated, now) < NEVER_STARTED_AFTER_MS) return false;
@@ -331,12 +362,13 @@ export async function sweepStalledUploads(
           fresh.uploadStatus = 'failed';
           fresh.dateModified = now.toISOString();
           delete fresh.uploadWatch;
+          refund = claimSessionRefund(fresh, now.toISOString());
           expired = true;
           return true;
         });
         if (expired && saved) {
           stats.expired++;
-          await refundUploadSession(env.SEARCH_DB, await uploadSubjectOf(env, saved), saved.dateCreated, { source: 'sweep', nowMs: now.getTime() });
+          if (refund) await refundUploadSession(env.SEARCH_DB, await uploadSubjectOf(env, saved), saved.dateCreated, { source: 'sweep', nowMs: now.getTime() });
         } else {
           stats.skipped++;
         }

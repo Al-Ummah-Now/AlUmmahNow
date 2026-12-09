@@ -1,7 +1,7 @@
 import { bunnyLibraryForVideo, type LibraryHints } from '../../lib/bunny/libraries';
 import { can } from '@al-ummah/shared-types';
 import { apiError } from '../../lib/api-error';
-import { isSourceChanged } from '../../lib/media/source-changed';
+import { isSourceChanged, isTooLongRefused, isUploadClosed } from '../../lib/media/source-changed';
 import { roleOnRecord } from "../../lib/channelAccess";
 import { OpenAPIRoute } from "chanfana";
 import { Str } from "../../lib/chanfana-params";
@@ -89,6 +89,14 @@ export class UploadResumeEndpoint extends AuthenticatedRoute {
 					},
 				},
 			},
+			"413": {
+				description: "The video was refused as longer than this account's plan allows (code upload_too_large, problem video_too_long): upload a shorter version as a new video",
+				content: {
+					"application/json": {
+						schema: ResponseError,
+					},
+				},
+			},
 			"500": {
 				description: "Internal server error",
 				content: {
@@ -141,6 +149,9 @@ export class UploadResumeEndpoint extends AuthenticatedRoute {
 
 			// Its bytes were not the file: only the import sends it again
 			if (isSourceChanged(video)) return apiError(c, 409, 'import_reupload');
+			// Refused as longer than the plan allows (lib/uploads/too-long.ts): its session was given back, so the same
+			// video never takes another file; a shorter version is a new upload, counted like any other
+			if (isTooLongRefused(video)) return apiError(c, 413, 'upload_too_large', { error: 'This video is longer than this account may upload', problem: 'video_too_long' });
 
 			// Any upload that has not finished can be resumed; a finished one
 			// tells the client so (it treats the file as uploaded).
@@ -196,7 +207,7 @@ export class UploadResumeEndpoint extends AuthenticatedRoute {
 				// A re-upload of a flagged video reopens it (back to uploading,
 				// needs_reupload cleared); it is flagged again if this attempt fails.
 				const saved = await repository.updateObject(videoId, (fresh) => {
-					stopped = isStoppedUpload(fresh) || isSourceChanged(fresh);
+					stopped = isStoppedUpload(fresh) || isUploadClosed(fresh);
 					if (stopped || fresh.userId !== video.userId || fresh.uploadStatus === 'ready' || fresh.uploadStatus === 'processing') return false;
 					reopenForReupload(fresh as UploadVideo);
 					Object.assign(fresh, { dateModified: resumedAt, lastResumeAt: resumedAt });

@@ -1,5 +1,5 @@
 import { privateAnswer } from '../../lib/private-answer';
-import { usableBunnyRef } from '../../lib/media/source-changed';
+import { isTooLongRefused, usableBunnyRef } from '../../lib/media/source-changed';
 import { bunnyClientForVideo, type LibraryHints } from '../../lib/bunny/libraries';
 import { canOnVideo } from "../../lib/channelAccess";
 import { OpenAPIRoute } from "chanfana";
@@ -157,7 +157,8 @@ export class VideoUploadStatus extends OptionalAuthRoute {
 		// Get status from Bunny Stream if possible
 		let bunnyStreamStatus = null;
 		// Bunny's id of the video; none when Bunny holds no copy (R2 only: the record's own status)
-		const bunnyId = usableBunnyRef(video);
+		// Refused as longer than the plan allows (uploads/too-long.ts): failed, whatever Bunny's copy says
+		const bunnyId = isTooLongRefused(video) ? null : usableBunnyRef(video);
 		try {
 			if (bunnyId) {
 				// The video's own library (lib/bunny/libraries.ts)
@@ -190,7 +191,13 @@ export class VideoUploadStatus extends OptionalAuthRoute {
 		if (bunnyStreamStatus) {
 			({ status, progress, message } = uploadStatusView(bunnyPhase(bunnyStreamStatus), bunnyStreamStatus, video as never));
 			try {
-				await syncVideoFromBunny(c.env as never, id, { bunny: bunnyStreamStatus });
+				const synced = await syncVideoFromBunny(c.env as never, id, { bunny: bunnyStreamStatus });
+				// Bunny's length just refused it: failed, not the "ready" Bunny's own state says
+				if (synced.plan?.reason === 'too_long') {
+					status = "failed";
+					progress = 0;
+					message = "Upload or processing failed";
+				}
 			} catch (error) {
 				logger.error('[VideoUploadStatus] Failed to sync the video from Bunny', {
 					videoId: id,

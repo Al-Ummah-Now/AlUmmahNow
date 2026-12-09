@@ -19,6 +19,7 @@
 import { z } from 'zod';
 import { logger } from '../logger';
 import { deleteBunnyVideo, type ReaperEnv } from './reaper';
+import { isTooLongRefused } from '../media/source-changed';
 
 export const BUNNY_DELETE_KIND = 'bunny-delete';
 /** Queue deliveries of one message: 1 + max_retries (wrangler: 5). */
@@ -75,6 +76,12 @@ interface QueueMessageLike<T> {
 	retry(options?: { delaySeconds?: number }): void;
 }
 
+/** The record with this id is still refused as too long and never turned ready (a retry may have cleared it). */
+async function stillRefusedTooLong(env: BunnyDeleteEnv, videoId: string): Promise<boolean> {
+	const record = await (await env.videos.get(videoId))?.json<{ uploadStatus?: string }>().catch(() => null);
+	return !!record && record.uploadStatus !== 'ready' && isTooLongRefused(record);
+}
+
 export async function handleBunnyDeleteBatch(batch: { messages: readonly QueueMessageLike<unknown>[] }, env: BunnyDeleteEnv): Promise<void> {
 	for (const msg of batch.messages) {
 		const body = msg.body as BunnyDeleteMessage;
@@ -84,8 +91,9 @@ export async function handleBunnyDeleteBatch(batch: { messages: readonly QueueMe
 			continue;
 		}
 		try {
-			// The record is back (never expected): its Bunny video is in use
-			if (await env.videos.head(body.videoId)) {
+			// The record is back (never expected): its Bunny video is in use. A video refused as too long keeps its
+			// record (failed), and a legacy one's Bunny GUID is its id: its copy still goes while it stays refused
+			if ((await env.videos.head(body.videoId)) && !(body.reason === 'too-long' && (await stillRefusedTooLong(env, body.videoId)))) {
 				logger.warn('[BunnyDelete] Record exists again; Bunny video kept', { videoId: body.videoId });
 				msg.ack();
 				continue;

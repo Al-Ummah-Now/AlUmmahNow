@@ -21,7 +21,7 @@ import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpTip, SettingLabel } from '@/components/help/HelpTip';
-import { checkCommunityUploadInput } from './platform-limits-form';
+import { checkCommunityUploadInput, rateLimitHistoryDiff } from './platform-limits-form';
 import { Select } from '@/components/select/Select';
 
 export interface PlatformLimitsHistoryEntry {
@@ -165,16 +165,13 @@ export function RateLimitsSetting({
   const format = (entry: PlatformLimitsHistoryEntry) => {
     const before = parseJson(entry.oldValue) ?? {};
     const after = parseJson(entry.newValue) ?? {};
-    const names = Object.keys(after).filter((k) => k !== 'undo' && typeof after[k] === 'number');
-    const changed = names.filter((k) => before[k] !== after[k]);
-    const shown = changed.length > 0 ? changed : names;
-    const side = (doc: Record<string, unknown>) =>
-      shown.length === 0
+    // Over every binding either side names, a missing one at its ceiling (platform-limits-form.ts)
+    const diff = rateLimitHistoryDiff(before, after);
+    const side = (values: Record<string, number>) =>
+      diff.names.length === 0
         ? '—'
-        : shown
-            .map((k) => t('platformSettings.rateLimitEntry', { name: nameOf(k), value: typeof doc[k] === 'number' ? n(doc[k] as number) : '—' }))
-            .join(t('platformSettings.listJoin'));
-    return { from: side(before), to: side(after) };
+        : diff.names.map((k) => t('platformSettings.rateLimitEntry', { name: nameOf(k), value: n(values[k]) })).join(t('platformSettings.listJoin'));
+    return { from: side(diff.before), to: side(diff.after) };
   };
 
   async function submit(event: React.FormEvent) {

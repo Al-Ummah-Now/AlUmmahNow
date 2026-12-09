@@ -13,6 +13,8 @@ import { Hono, type Context } from 'hono';
 import {
   COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY,
   communityUploadSizesProblem,
+  EDGE_RATE_LIMIT_CEILINGS,
+  EDGE_RATE_LIMIT_NAMES,
   EDGE_RATE_LIMITS_AUDIT_KEY,
   edgeRateLimitsProblem,
   normaliseEdgeRateLimits,
@@ -75,6 +77,12 @@ async function audited<T>(c: C, key: string, oldValue: unknown, newValue: Record
   }
 }
 
+/**
+ * Every binding's per-minute value in force: the stored value, else its ceiling. The audit row keeps both
+ * sides whole, so going back to the ceiling reads "Comments 5 → Comments 10", not a missing key.
+ */
+const effectiveRates = (stored: Record<string, number>) => Object.fromEntries(EDGE_RATE_LIMIT_NAMES.map((n) => [n, stored[n] ?? EDGE_RATE_LIMIT_CEILINGS[n]]));
+
 /** The stored values: a row at its ceiling is not stored (normaliseEdgeRateLimits). */
 const storedRates = (view: EdgeRateLimitsView) => normaliseEdgeRateLimits(rateValues(view));
 
@@ -98,7 +106,7 @@ app.put('/rate-limits', async (c) => {
   const before = storedRates(current);
   const limits = normaliseEdgeRateLimits({ ...rateValues(current), ...(body!.limits as Record<string, number>) });
   if (JSON.stringify(limits) === JSON.stringify(before)) return c.json({ success: true, changed: false, result: { ...current, canEdit: true } });
-  const result = await audited(c, EDGE_RATE_LIMITS_AUDIT_KEY, rateValues(current), { ...limits, ...(body?.undo ? { undo: true } : {}) }, () =>
+  const result = await audited(c, EDGE_RATE_LIMITS_AUDIT_KEY, effectiveRates(before), { ...effectiveRates(limits), ...(body?.undo ? { undo: true } : {}) }, () =>
     callVideosInternal<EdgeRateLimitsView>(c.env, RATE_PATH, { method: 'PUT', json: { limits, actorId: actorOf(c) } }),
   );
   logger.info('[PlatformLimits] Rate limits changed', { actorId: actorOf(c), limits, undo: body?.undo === true });
@@ -121,8 +129,9 @@ app.put('/community-uploads', async (c) => {
   if (body?.undo !== undefined && typeof body.undo !== 'boolean') return apiError(c, 400, 'bad_request', { error: 'undo must be true or false' });
   const value = { imageMb: body!.imageMb as number, gifMb: body!.gifMb as number };
   const current = await callVideosInternal<CommunityUploadLimitsView>(c.env, COMMUNITY_PATH);
-  // The same sizes again: nothing to store or audit
-  if (!current.isDefault && current.imageMb === value.imageMb && current.gifMb === value.gifMb) return c.json({ success: true, changed: false, result: { ...current, canEdit: true } });
+  // The sizes in force again (stored, or the defaults when nothing is stored): nothing to store or audit,
+  // as for rate limits
+  if (current.imageMb === value.imageMb && current.gifMb === value.gifMb) return c.json({ success: true, changed: false, result: { ...current, canEdit: true } });
   const result = await audited(
     c,
     COMMUNITY_UPLOAD_LIMITS_AUDIT_KEY,

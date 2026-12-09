@@ -75,7 +75,7 @@ import {
 import { queueReviewScan, reviewExtractionFor } from '../review/scan';
 import { getSecret } from '../env-helpers';
 import { markPublished } from '../published';
-import { isSourceChangedError, bunnyCopyRefused, SOURCE_CHANGED, SOURCE_CHANGED_REASON, usableBunnyRef } from './source-changed';
+import { isSourceChangedError, bunnyCopyRefused, isTooLongRefused, SOURCE_CHANGED, SOURCE_CHANGED_REASON, usableBunnyRef } from './source-changed';
 import { enqueueBunnyDelete } from '../uploads/bunnyDelete';
 import { fetchBunnyVideo } from '../processing/loop';
 import { closeOriginal, deleteOriginal } from './originals';
@@ -712,6 +712,9 @@ function readyFromR2(v: SoleCopyVideo, at: string, host: string | undefined): bo
 	if (!r2DecidesState(v) || !result) return false;
 	refreshR2Frame(v, host);
 	if (v.uploadStatus === 'ready') return false;
+	// Refused as longer than the plan allows (uploads/too-long.ts, by Bunny's length or an earlier probe): never
+	// published by the other copy. Only a Processing retry, which clears the refusal, lets R2 make it ready
+	if (isTooLongRefused(v)) return false;
 	const before = { ...v };
 	v.uploadStatus = 'ready';
 	v.playableAt ??= at;
@@ -828,7 +831,7 @@ export async function applyJobEvent(
 			if (readyFromR2(video as SoleCopyVideo, ev.at, env.MEDIA_PUBLIC_HOST)) transition = 'ready';
 			// The file came again and plays: Bunny's copy of the other bytes goes (never under a hold)
 			const refused = (video as SoleCopyVideo).media?.providers.bunny;
-			if (refused && bunnyCopyRefused(video as SoleCopyVideo) && !underHold(video as never)) {
+			if (refused && refused.error === SOURCE_CHANGED && bunnyCopyRefused(video as SoleCopyVideo) && !underHold(video as never)) {
 				droppedGuid = refused.ref;
 				delete (video as SoleCopyVideo).media!.providers.bunny;
 				Object.assign(video, { bunnyRemoved: { at: ev.at, guid: refused.ref, libraryId: refused.libraryId } });
@@ -854,7 +857,8 @@ export async function applyJobEvent(
 				} else if (tooLongRefusal(ev) && !r2.previous) {
 					// Longer than the plan allows: refuseTooLong (lib/uploads/too-long.ts) fails the video after this save,
 					// with its own reason, the Bunny delete and the session refund
-				} else if (r2DecidesState(v) && !r2.previous && v.uploadStatus !== 'ready' && (v.uploadStatus !== 'failed' || !isSourceChangedError(v.processingIssue?.code))) {
+				} else if (r2DecidesState(v) && !r2.previous && v.uploadStatus !== 'ready' && !isTooLongRefused(v) && (v.uploadStatus !== 'failed' || !isSourceChangedError(v.processingIssue?.code))) {
+					// (a video already refused as too long keeps that reason: it says what to do)
 					// A retry that failed again (without a prior source_changed guard): update why it failed now so Studio and admin agree
 					if (v.uploadStatus !== 'failed') transition = 'failed';
 					v.uploadStatus = 'failed';
@@ -920,18 +924,19 @@ export async function applyJobEvent(
 			await queueReviewScan(env as never, ev.videoId, { trigger: 'upload', manifestKey: reviewMedia?.manifestKey });
 		}
 	}
-	if (ev.type === 'failed' && ev.final) {
-		const gated = (saved as { review?: { status?: string; scanQueuedAt?: string } }).review;
-		if (gated?.status === 'checking' && !gated.scanQueuedAt) await queueReviewScan(env as never, ev.videoId, { trigger: 'upload' });
-	}
 	const tooLong = !saved.r2?.previous ? tooLongRefusal(ev) : null;
 	if (tooLong) {
 		// Longer than the owner's plan allows (#1429): the video fails with "longer than your plan allows" (Studio and the
-		// troubleshooting view), Bunny's copy is deleted and the upload session refunded. A plan matter, not ours: no Errors item
+		// troubleshooting view), Bunny's copy is deleted and the upload session refunded. A plan matter, not ours: no Errors
+		// item, and no pre-publication review scan (paid AI) of a video that will not be published
 		const { refuseTooLong } = await import('../uploads/too-long');
 		await refuseTooLong(env as never, ev.videoId, { where: 'r2', ...tooLong });
 		resolveNeedsAction(env, ctx, needsActionKey(ev.videoId));
 		return { applied: true };
+	}
+	if (ev.type === 'failed' && ev.final) {
+		const gated = (saved as { review?: { status?: string; scanQueuedAt?: string } }).review;
+		if (gated?.status === 'checking' && !gated.scanQueuedAt) await queueReviewScan(env as never, ev.videoId, { trigger: 'upload' });
 	}
 	if (ev.type === 'failed' && ev.final && creatorsFileFailure(saved as SoleCopyVideo, ev)) {
 		// The file has sound and no picture (video-failure.ts: audio_only, a file cause, step send_with_picture). The uploader's Studio says so

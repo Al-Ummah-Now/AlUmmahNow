@@ -221,6 +221,26 @@ describe('bunny-delete consumer', () => {
 		assert.ok(m.acked);
 	});
 
+	it('a video refused as too long whose Bunny GUID is its id (legacy): its copy goes while the record stays refused', async () => {
+		const tooLong = { kind: 'encode_failed', reason: 'too long', at: ago(0), code: 'too_long' };
+		const cases: Array<[string, Record<string, unknown>, string, boolean]> = [
+			['refused', { uploadStatus: 'failed', processingIssue: tooLong }, 'too-long', true],
+			['retried since (refusal cleared)', { uploadStatus: 'processing' }, 'too-long', false],
+			['published', { uploadStatus: 'ready', processingIssue: tooLong }, 'too-long', false],
+			['another reason', { uploadStatus: 'failed', processingIssue: tooLong }, 'owner-delete', false],
+		];
+		for (const [name, record, reason, deleted] of cases) {
+			const bunny = bunnyStub();
+			const env = makeEnv();
+			await env.videos.put(uuid(1), JSON.stringify(videoFixture({ id: uuid(1), ...record })));
+			const m = msg({ kind: BUNNY_DELETE_KIND, videoId: uuid(1), reason, at: ago(0) });
+			await handleBunnyDeleteBatch({ messages: [m] }, env);
+			assert.deepEqual(bunny.deleted, deleted ? [uuid(1)] : [], name);
+			assert.ok(m.acked, name);
+			assert.ok(env.videos.read(uuid(1)), `${name}: the record stays`);
+		}
+	});
+
 	it('retries a failing delete with backoff (the queue dead-letters after the last delivery)', async () => {
 		const bunny = bunnyStub();
 		bunny.failDeletes = 1;

@@ -18,7 +18,9 @@ import {
 import {
 	clearPlatformLimitsCache,
 	communityUploadLimitsNow,
+	edgeRateLimitSetting,
 	PlatformLimitsError,
+	PlatformLimitsReadError,
 	readCommunityUploadLimitsView,
 	readEdgeRateLimitsView,
 	saveCommunityUploadLimits,
@@ -160,5 +162,49 @@ describe('internal routes', () => {
 		assert.equal(((await bad.json()) as { field: string }).field, 'gifMb');
 		const got = (await (await app.request('/community-uploads', {}, env)).json()) as { result: { imageMb: number; gifMb: number } };
 		assert.deepEqual([got.result.imageMb, got.result.gifMb], [3, 4]);
+	});
+});
+
+describe('a storage read that fails (#2436 S4)', () => {
+	beforeEach(() => clearPlatformLimitsCache());
+
+	/** A bucket whose reads fail while `down` is set. */
+	function flakyBucket(initial: Record<string, unknown>) {
+		const bucket = new MemoryBucket(initial);
+		const state = { down: true, gets: 0 };
+		const get = bucket.get.bind(bucket);
+		(bucket as unknown as { get: (key: string) => Promise<unknown> }).get = async (key: string) => {
+			state.gets++;
+			if (state.down) throw new Error('R2 unavailable');
+			return get(key);
+		};
+		return { bucket, state };
+	}
+
+	it('is never cached: that request uses the defaults, the next one reads again and gets the stored values', async () => {
+		const { bucket, state } = flakyBucket({
+			[EDGE_RATE_LIMITS_KEY]: { limits: { SEARCH_LIMITER: 60 }, updatedAt: null, updatedBy: null },
+			[COMMUNITY_UPLOAD_LIMITS_KEY]: { imageMb: 3, gifMb: 4, updatedAt: null, updatedBy: null },
+		});
+		const env = { global_settings: bucket } as never;
+		assert.equal(await edgeRateLimitSetting(env, 'SEARCH_LIMITER', T), undefined, 'the binding’s own limit for this request');
+		assert.deepEqual(await communityUploadLimitsNow(env, T), COMMUNITY_UPLOAD_LIMITS);
+		state.down = false;
+		// Within the 30 s cache window: read again, not the failed answer
+		assert.equal(await edgeRateLimitSetting(env, 'SEARCH_LIMITER', T + 1000), 60);
+		assert.deepEqual(await communityUploadLimitsNow(env, T + 1000), { imageBytes: 3 * MB, gifBytes: 4 * MB });
+	});
+
+	it('a fresh read throws, and the internal GETs answer 503 rather than the defaults', async () => {
+		const { bucket } = flakyBucket({ [EDGE_RATE_LIMITS_KEY]: { limits: { SEARCH_LIMITER: 60 }, updatedAt: null, updatedBy: null } });
+		const env = { global_settings: bucket } as never;
+		await assert.rejects(readEdgeRateLimitsView(env, true, T), PlatformLimitsReadError);
+		await assert.rejects(readCommunityUploadLimitsView(env, true, T), PlatformLimitsReadError);
+		const app = createPlatformLimitsInternalRouter();
+		for (const path of ['/rate-limits', '/community-uploads']) {
+			const res = await app.request(path, {}, env);
+			assert.equal(res.status, 503, path);
+			assert.equal(((await res.json()) as { code: string }).code, 'storage_unavailable');
+		}
 	});
 });
