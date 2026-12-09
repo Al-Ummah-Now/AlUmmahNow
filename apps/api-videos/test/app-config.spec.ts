@@ -97,6 +97,14 @@ describe('GET /api/app-config', () => {
 		const body: any = await refused.json();
 		assert.deepEqual([body.code, body.error], ['service_unavailable', 'release_index_stale']);
 		assert.equal((await ask(q('2026.11.30.4', 'managed'), staleHealth)).status, 503);
+		// Every reason a newer release isn't in the index, not only GitHub reads: a key list not accepted or refused,
+		// a newer release quarantined, a newer tag waiting for its files
+		for (const [reason, detail] of [['key_list_not_accepted'], ['key_list_bad_signature'], ['quarantined', 'v2026.12.09: unknown_key'], ['waiting', `v2026.12.09 since ${iso(6.5)}`]]) {
+			const health = { runAt: iso(0), sources: { AlUmmahNowTools: { okAt: iso(7), failedAt: iso(0), reason, ...(detail ? { detail } : {}), failingSince: iso(6.5) } } };
+			const res = await ask(q('2026.11.30.4'), health);
+			assert.equal(res.status, 503, reason);
+			assert.equal(((await res.json()) as { error: string }).error, 'release_index_stale');
+		}
 
 		// An offer is still made, marked stale
 		const offered: any = await (await ask(q('2026.11.30.3'), staleHealth)).json();

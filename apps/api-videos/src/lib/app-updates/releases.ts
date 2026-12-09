@@ -25,9 +25,11 @@
  * optional prerelease flag, and a refusal there never stops a run.
  *
  * Each run writes a small health record (`releases:health`): when each GitHub repo was last read in full and
- * why it wasn't. The index is stale when a repo hasn't been read in full for STALE_AFTER_MS; the admin
- * Releases tab and Errors page say so, and update checks that would otherwise hear "nothing newer" are told
- * the server can't confirm it (appConfigGet.ts).
+ * why it wasn't. "In full" also means nothing newer is missing: a refused key list, or a tag newer than every
+ * tag read cleanly that was quarantined or is still waiting for its files, counts as not read. The
+ * index is stale when a repo hasn't been read in full for STALE_AFTER_MS; the admin Releases tab and Errors
+ * page say so and why, and update checks that would otherwise hear "nothing newer" are told the server can't
+ * confirm it (appConfigGet.ts).
  */
 import {
 	APP_RELEASE_MANIFEST_MAX_BYTES,
@@ -177,11 +179,18 @@ export interface ReleasesDocument {
 
 /** One GitHub repo's last reads (ReleasesHealth.sources, keyed by repo) */
 export interface SourceHealth {
-	/** The last run that read its tags and every tag due, with nothing left for later */
+	/** The last run that read its tags and every tag due, with nothing left for later and no newer release missing */
 	okAt?: string;
-	/** The last run that couldn't, and why (`rate_limited`, `feed_http_503`, `manifest_unreadable`, ...) */
+	/**
+	 * The last run that couldn't, and why: `rate_limited`, `feed_http_<status>`, `feed_unreadable`,
+	 * `manifest_unreadable`, `key_list_unreadable`, `key_list_not_accepted`, `key_list_<problem>` (a newer key list
+	 * refused), `quarantined` (a tag newer than every tag read cleanly was quarantined) or `waiting` (a newer tag
+	 * has no release files yet)
+	 */
 	failedAt?: string;
 	reason?: string;
+	/** Which tag and why, for `quarantined` (`<tag>: <reason>`) and `waiting` (`<tag> since <time>`) */
+	detail?: string;
 	/** The first failed run since the last good one (cleared by a good run) */
 	failingSince?: string;
 	/** Where the last good run found its tags: the Atom feed, or the `releases/latest` redirect */
@@ -199,7 +208,7 @@ export interface ReleasesHealth {
 export interface Staleness {
 	stale: boolean;
 	/** Repos not read in full for STALE_AFTER_MS, oldest first */
-	repos: { repo: AppReleaseRepo; since: string | null; reason: string | null }[];
+	repos: { repo: AppReleaseRepo; since: string | null; reason: string | null; detail: string | null }[];
 	/** The oldest full read among the stale repos (null: never read in full) */
 	lastOkAt: string | null;
 }
@@ -625,16 +634,19 @@ export async function readReleasesHealth(kv: KVNamespace | undefined, cacheTtl?:
 }
 
 /** Folds one run's outcomes into the health record and saves it. Never throws (the index is already saved). */
-async function writeHealth(kv: KVNamespace, outcomes: Map<AppReleaseRepo, { reason?: string; via?: SourceHealth['via'] }>, now: Date): Promise<ReleasesHealth | undefined> {
+async function writeHealth(kv: KVNamespace, outcomes: Map<AppReleaseRepo, Outcome>, now: Date): Promise<ReleasesHealth | undefined> {
 	try {
 		const health = (await readReleasesHealth(kv)) ?? { runAt: now.toISOString(), sources: {} };
 		const at = now.toISOString();
 		health.runAt = at;
 		for (const [repo, o] of outcomes) {
 			const before = health.sources[repo] ?? {};
-			health.sources[repo] = o.reason
-				? { ...before, failedAt: at, reason: o.reason, failingSince: before.failingSince ?? at }
-				: { okAt: at, ...(o.via ? { via: o.via } : {}) };
+			if (o.reason) {
+				const { detail: _old, ...rest } = before;
+				health.sources[repo] = { ...rest, failedAt: at, reason: o.reason, ...(o.detail ? { detail: o.detail } : {}), failingSince: before.failingSince ?? at };
+			} else {
+				health.sources[repo] = { okAt: at, ...(o.via ? { via: o.via } : {}) };
+			}
 		}
 		await kv.put(HEALTH_KEY, JSON.stringify(health));
 		return health;
@@ -668,10 +680,43 @@ export function indexStaleness(health: ReleasesHealth | null, now: Date, only?: 
 		// cron that stops running makes the index stale too, with no failure recorded.
 		const from = Date.parse(s.okAt ?? s.failingSince ?? '');
 		if (!Number.isFinite(from) || now.getTime() - from < STALE_AFTER_MS) continue;
-		repos.push({ repo, since: s.okAt ?? null, reason: s.okAt && !s.failedAt ? 'not_run' : (s.reason ?? null) });
+		const notRun = Boolean(s.okAt && !s.failedAt);
+		repos.push({ repo, since: s.okAt ?? null, reason: notRun ? 'not_run' : (s.reason ?? null), detail: notRun ? null : (s.detail ?? null) });
 	}
 	repos.sort((a, b) => (a.since ?? '').localeCompare(b.since ?? ''));
 	return { stale: repos.length > 0, repos, lastOkAt: repos.length ? repos[0].since : null };
+}
+
+/** One GitHub repo's outcome in a run (health record): read in full, or why not */
+type Outcome = { reason?: string; detail?: string; via?: SourceHealth['via'] };
+
+/**
+ * Why a source's newest release isn't in the index although the run read it: a tag newer than every tag the
+ * source has read cleanly was quarantined, or is waiting for its release files. Older tags don't count: a git
+ * tag that never got a release stays in the feed for good, and a quarantined release that a newer good one
+ * replaced is no longer missing. Either keeps the repo's last full read where it was, so it is stale
+ * STALE_AFTER_MS after the last run that had nothing missing (a release still being published clears first).
+ */
+export function behindReason(doc: Pick<ReleasesDocument, 'seen' | 'quarantined' | 'unpublished'>, sourceId: string): { reason: 'quarantined' | 'waiting'; detail: string } | null {
+	const quarantined = doc.quarantined.filter((q) => q.source === sourceId);
+	let clean: string | null = null;
+	for (const tag of doc.seen[sourceId] ?? []) {
+		if (quarantined.some((q) => q.tag === tag)) continue;
+		const v = parseAppReleaseTag(tag)?.version;
+		if (v && (clean === null || compareAppVersions(v, clean) > 0)) clean = v;
+	}
+	const newer = (tag: string) => {
+		const v = parseAppReleaseTag(tag)?.version;
+		return Boolean(v) && (clean === null || compareAppVersions(v as string, clean) > 0);
+	};
+	// Newest first: the newest quarantined tag names the reason
+	const q = quarantined.find((x) => newer(x.tag));
+	if (q) return { reason: 'quarantined', detail: `${q.tag}: ${q.reason}` };
+	const waiting = Object.entries(doc.unpublished?.[sourceId] ?? {})
+		.filter(([tag]) => newer(tag))
+		.sort(([a], [b]) => compareAppVersions(parseAppReleaseTag(b)!.version, parseAppReleaseTag(a)!.version));
+	if (waiting.length) return { reason: 'waiting', detail: `${waiting[0][0]} since ${waiting[0][1].since}` };
+	return null;
 }
 
 /** The repo whose releases an app build on a platform installs. */
@@ -747,9 +792,9 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 		};
 		const unpublished = (doc.unpublished ??= {});
 		// Each GitHub repo's outcome this run, for the health record: read in full, or why not
-		const outcomes = new Map<AppReleaseRepo, { reason?: string; via?: SourceHealth['via'] }>();
-		const failed = (source: Source, reason: string) => {
-			if (!source.private && !outcomes.get(source.repo)?.reason) outcomes.set(source.repo, { reason });
+		const outcomes = new Map<AppReleaseRepo, Outcome>();
+		const failed = (source: Source, reason: string, detail?: string) => {
+			if (!source.private && !outcomes.get(source.repo)?.reason) outcomes.set(source.repo, { reason, ...(detail ? { detail } : {}) });
 		};
 		for (const source of sources) {
 			const repo = source.repo;
@@ -768,6 +813,8 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					changed = true;
 				} else if (k.problem) {
 					problem({ source: source.id, repo, tag: 'update-keys', reason: `key_list_${k.problem}` });
+					// The repo's trust isn't current: a rotation or revocation in the refused list doesn't apply
+					failed(source, `key_list_${k.problem}`);
 				}
 			} catch (error) {
 				if (limited(source, error)) {
@@ -775,6 +822,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 					continue;
 				}
 				logger.warn('[AppUpdates] Key list unreadable; retried next run', { source: source.id, error: error instanceof Error ? error.message : String(error) });
+				failed(source, 'key_list_unreadable');
 			}
 			// Fail closed: once a root key is configured for a repo, nothing of it is indexed (and no tag is marked
 			// seen) until a key list signed by that root key has been accepted. Unsigned indexing is only for repos
@@ -874,7 +922,11 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			doc.seen[source.id] = seen.slice(0, SEEN_PER_SOURCE);
 			if (Object.keys(waiting).length) unpublished[source.id] = waiting;
 			else delete unpublished[source.id];
-			if (!source.private && !outcomes.has(repo)) outcomes.set(repo, { via });
+			if (!source.private && !outcomes.has(repo)) {
+				// Read in full, yet a newer release may still be missing: quarantined, or waiting for its files
+				const behind = behindReason(doc, source.id);
+				outcomes.set(repo, behind ? behind : { via });
+			}
 		}
 		if (!Object.keys(unpublished).length) delete doc.unpublished;
 		if (limitedStatus !== null) {

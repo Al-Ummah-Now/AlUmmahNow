@@ -1,8 +1,9 @@
 /**
  * Runs the release index (releases.ts) with its admin Errors reporting: a quarantined manifest or a
- * refused key list becomes one needs-action item per source and tag (wiki AUN-APP-UPDATES §3.2), and an
- * index not read in full for STALE_AFTER_MS becomes one "release index is stale" item, resolved by the
- * first run that reads everything again.
+ * refused key list becomes one needs-action item per source and tag (wiki AUN-APP-UPDATES §3.2), and a repo
+ * whose newest release hasn't reached the index for STALE_AFTER_MS (not read, a refused key list, a newer
+ * release quarantined or waiting for its files) becomes one "release index is stale" item, resolved by the
+ * first run that has everything again.
  */
 import { reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv } from '@al-ummah/shared-types';
 import { loadMobileAppsSettings, type AttestationEnv } from '../attestation/service';
@@ -12,7 +13,7 @@ import { STALE_AFTER_MS, indexReleases, indexStaleness, markStaleReported, readR
 export const STALE_ITEM_KEY = 'app-release-index:stale';
 
 /** Failures the next run may clear on its own: worth a catch-up run before the hourly one */
-const TRANSIENT = /^(rate_limited|feed_|manifest_unreadable)/;
+const TRANSIENT = /^(rate_limited|feed_|manifest_unreadable|key_list_unreadable$)/;
 /** A catch-up run waits this long after the last run */
 const CATCH_UP_AFTER_MS = 9 * 60_000;
 
@@ -45,16 +46,16 @@ async function reportStaleness(env: RunEnv, ctx: ExecutionContext | undefined, h
 	try {
 		if (s.stale) {
 			const hours = Math.floor(STALE_AFTER_MS / 3600_000);
-			const list = s.repos.map((r) => `${r.repo} (${r.since ? `last read ${r.since}` : 'never read'}${r.reason ? `; ${r.reason}` : ''})`).join(', ');
+			const list = s.repos.map((r) => `${r.repo} (${r.since ? `last read in full ${r.since}` : 'never read in full'}${r.reason ? `; ${r.reason}` : ''}${r.detail ? `: ${r.detail}` : ''})`).join(', ');
 			logger.warn('[AppUpdates] Release index is stale', { repos: s.repos });
 			reportNeedsAction('api-videos', env, ctx, {
 				key: STALE_ITEM_KEY,
 				source: 'ops',
 				title: 'App release index is stale',
-				message: `The app release index hasn't read these GitHub repos in full for over ${hours} hours: ${list}. New app releases are not offered, and update checks that would hear "nothing newer" are told the server can't confirm the latest version. The index retries every 10 minutes; Refresh now on App config → Releases runs it at once.`,
+				message: `The newest releases of these GitHub repos haven't reached the app release index for over ${hours} hours: ${list}. They are not offered, and update checks that would hear "nothing newer" are told the server can't confirm the latest version. A rate limit or a failed download is retried every 10 minutes; a refused key list, a quarantined release or a tag with no release files needs someone to look (App config → Releases).`,
 				itemType: 'app-release-index',
 				itemId: 'stale',
-				extra: { repos: s.repos.map((r) => r.repo).join(','), reasons: s.repos.map((r) => r.reason ?? '').join(','), lastOkAt: s.lastOkAt ?? '' },
+				extra: { repos: s.repos.map((r) => r.repo).join(','), reasons: s.repos.map((r) => r.reason ?? '').join(','), details: s.repos.map((r) => r.detail ?? '').join(','), lastOkAt: s.lastOkAt ?? '' },
 			});
 			if (!health.staleReportedAt && env.APP_CONFIG) await markStaleReported(env.APP_CONFIG, health, now.toISOString());
 		} else if (health.staleReportedAt && env.APP_CONFIG) {
@@ -68,8 +69,9 @@ async function reportStaleness(env: RunEnv, ctx: ExecutionContext | undefined, h
 
 /**
  * The 10-minute cron: when the last run left a GitHub repo unread for a reason the next run may clear (a rate
- * limit, a feed or download that failed), run again now rather than at the next hour. One small KV read
- * otherwise.
+ * limit, a feed, release file or key list download that failed), run again now rather than at the next hour. A
+ * refused key list, a quarantined release or a waiting tag don't qualify: another run doesn't change them. One
+ * small KV read otherwise.
  */
 export async function runReleaseIndexIfBehind(env: RunEnv, ctx: ExecutionContext | undefined, opts: { fetchImpl?: typeof fetch; now?: () => Date } = {}): Promise<IndexResult | null> {
 	const now = (opts.now ?? (() => new Date()))();
