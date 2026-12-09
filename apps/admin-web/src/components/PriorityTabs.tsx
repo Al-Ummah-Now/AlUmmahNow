@@ -48,6 +48,8 @@ export interface PriorityTab {
   extra?: ReactNode;
   /** Changes when `extra` takes another width (a count that loaded): the row is measured again */
   extraKey?: string;
+  /** True while this tab's count or label is still loading (propagated to the strip and More when overflowed) */
+  busy?: boolean;
 }
 
 interface PriorityTabsProps {
@@ -69,6 +71,21 @@ interface PriorityTabsProps {
   onSelect?: (id: string) => void;
   /** Buttons that set a list's filters (a view in the URL): the current one says aria-current, as a link does */
   currentButtons?: boolean;
+}
+
+/**
+ * Look up each tab's last measured width by id. Returns null when any tab has never been measured
+ * yet (a newly added tab), so old widths never apply to unmeasured tabs while removing an empty
+ * tab keeps the surviving tabs' measured widths intact.
+ */
+export function widthsForTabs(byId: Readonly<Record<string, number>>, tabs: readonly { id: string }[]): number[] | null {
+  const out: number[] = [];
+  for (const tab of tabs) {
+    const w = byId[tab.id];
+    if (!Number.isFinite(w)) return null;
+    out.push(w);
+  }
+  return out;
 }
 
 /** How many leading tabs fit, and where the current one goes (the videos site's fitItems) */
@@ -96,34 +113,40 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
   const menuRef = useRef<HTMLUListElement>(null);
   const menuId = useId();
   const [open, setOpen] = useState(false);
-  const [widths, setWidths] = useState<{ items: number[]; more: number; gap: number } | null>(null);
+  const [widths, setWidths] = useState<{ byId: Record<string, number>; more: number; gap: number } | null>(null);
+  const [fontsLoaded, setFontsLoaded] = useState(false);
   /** The nav's inner width (the observer updates it; it does not depend on which tab is current) */
   const [available, setAvailable] = useState<number | null>(null);
   const signature = tabs.map((tab) => `${tab.id}\u0000${tab.label}\u0000${tab.extraKey ?? ''}`).join('\u0001');
+  const measureKey = `${signature}\u0002${fontsLoaded ? '1' : '0'}`;
   const current = tabs.findIndex((tab) => tab.current);
+  const tabWidths = useMemo(() => (widths ? widthsForTabs(widths.byId, tabs) : null), [widths, tabs]);
+  const allMeasured = tabWidths !== null;
 
-  // New labels or counts: measured again, but not under an open menu (its focus would be lost): once it closes.
-  // Other tabs (added, removed): the menu closes and the row is measured again at once (old widths never apply)
-  const ids = tabs.map((tab) => tab.id).join('\u0001');
-  const measured = useRef(signature);
-  const measuredIds = useRef(ids);
+  // New labels, counts, fonts, or removed empty tabs: measured again, but not under an open menu
+  // while every surviving tab already has a measured width (its menu and focus stay intact until
+  // it closes). Only a newly added unmeasured tab closes the menu and re-measures at once.
+  const measured = useRef(measureKey);
   useLayoutEffect(() => {
-    if (measured.current === signature) return;
-    if (open && measuredIds.current === ids) return;
+    if (measured.current === measureKey) return;
+    if (open && allMeasured) return;
     if (open) setOpen(false);
-    measured.current = signature;
-    measuredIds.current = ids;
+    measured.current = measureKey;
     setWidths(null);
-  }, [signature, ids, open]);
+  }, [measureKey, open, allMeasured]);
 
   useLayoutEffect(() => {
     if (widths || !rowRef.current || !moreRef.current) return;
     const items = Array.from(rowRef.current.children) as HTMLElement[];
     if (items.length !== tabs.length) return;
     const gap = parseFloat(getComputedStyle(rowRef.current).columnGap) || 0;
-    setWidths({ items: items.map((el) => el.getBoundingClientRect().width), more: moreRef.current.getBoundingClientRect().width, gap });
+    const byId: Record<string, number> = {};
+    tabs.forEach((tab, i) => {
+      byId[tab.id] = items[i].getBoundingClientRect().width;
+    });
+    setWidths({ byId, more: moreRef.current.getBoundingClientRect().width, gap });
     // Again whenever the widths are reset (new labels, fonts in)
-  }, [widths, signature]);
+  }, [widths, tabs]);
 
   const measureAvailable = useCallback(() => {
     const nav = navRef.current;
@@ -145,7 +168,7 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
   useEffect(() => {
     let live = true;
     document.fonts?.ready.then(() => {
-      if (live) setWidths(null);
+      if (live) setFontsLoaded(true);
     });
     return () => {
       live = false;
@@ -155,8 +178,8 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
   // The row is worked out on every render from the current tab, so a navigation (a transition)
   // always shows the new tab in the row; no state can hold an older choice
   const visible = useMemo(
-    () => (widths && widths.items.length === tabs.length && available !== null ? fitItems(widths.items, widths.gap, available, widths.more, current) : null),
-    [widths, available, current, tabs.length],
+    () => (widths && tabWidths && available !== null ? fitItems(tabWidths, widths.gap, available, widths.more, current) : null),
+    [widths, tabWidths, available, current],
   );
 
   const measuring = visible === null;
@@ -164,6 +187,8 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
   const rowTabs = measuring ? tabs : tabs.filter((_, i) => shown!.has(i));
   const menuTabs = measuring ? [] : tabs.filter((_, i) => !shown!.has(i));
   const hasMenu = measuring || menuTabs.length > 0;
+  const anyBusy = tabs.some((tab) => tab.busy);
+  const menuBusy = menuTabs.some((tab) => tab.busy);
 
   // Everything fits again (a wider screen, fewer tabs): the menu has nothing to show, so it is closed, not left open unseen
   useEffect(() => {
@@ -203,12 +228,15 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
     return () => document.removeEventListener('pointerdown', onDown);
   }, [open]);
 
+  const menuIds = menuTabs.map((tab) => tab.id).join('\u0001');
   useLayoutEffect(() => {
     if (!open || !menuRef.current) return;
     fitToViewport(menuRef.current);
-    const entries = Array.from(menuRef.current.querySelectorAll<HTMLElement>('[role="menuitem"]'));
-    (entries.find((e) => e.getAttribute('aria-current')) ?? entries[0])?.focus();
-  }, [open]);
+    if (!menuRef.current.contains(document.activeElement)) {
+      const entries = Array.from(menuRef.current.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+      (entries.find((e) => e.getAttribute('aria-current')) ?? entries[0])?.focus();
+    }
+  }, [open, menuIds]);
 
   const onMenuKey = (event: KeyboardEvent<HTMLUListElement>) => {
     const entries = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
@@ -231,7 +259,7 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
   };
 
   return (
-    <nav ref={navRef} aria-label={label} className={`relative flex min-w-0 items-center ${className}`} data-testid={testId} data-measuring={measuring || undefined}>
+    <nav ref={navRef} aria-label={label} aria-busy={anyBusy || undefined} className={`relative flex min-w-0 items-center ${className}`} data-testid={testId} data-measuring={measuring || undefined}>
       <ul ref={rowRef} className={`flex min-w-0 flex-nowrap [&>*]:shrink-0 ${measuring ? 'invisible overflow-hidden' : ''} ${rowClassName}`}>
         {rowTabs.map((tab) => (
           <li key={tab.id}>
@@ -257,6 +285,7 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
             aria-haspopup="menu"
             aria-expanded={open}
             aria-controls={open ? menuId : undefined}
+            aria-busy={menuBusy || undefined}
             tabIndex={measuring ? -1 : undefined}
             onClick={() => {
               // A pick that never became current is forgotten on the next open

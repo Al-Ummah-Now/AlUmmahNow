@@ -43,6 +43,7 @@ export function SavedViews({ views, active, onSelect, label, testId }: { views: 
         id: view.id,
         label: view.label,
         current: view.id === active,
+        busy: view.count === undefined,
         extraKey: String(view.count),
         extra: (
           <span
