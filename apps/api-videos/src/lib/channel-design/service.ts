@@ -280,9 +280,13 @@ export async function runChannelDesignPublish(env: DesignEnv, job: AdminJob, fet
 		const { input, images } = await validateDraftWithImages(env, channelId, job.params.input, fetchImpl);
 		const derivedFor = input.themeRef ?? (await siteThemeRef(env, fetchImpl));
 		const pkg = await themePackage(env, derivedFor, fetchImpl);
-		const derive = { modes: input.modes, accent: input.accent, palette: input.palette ?? null, style: input.style ?? null };
+		const derive = { modes: input.modes, accent: input.accent, palette: input.palette ?? null, style: input.style ?? null, backdrop: input.backdrop ?? null };
 		const normal = deriveChannelDesign(pkg, derive);
 		const more = deriveChannelDesign(pkg, derive, { highContrast: true });
+		// A background image is only as strong as text allows over it (normal contrast; prefers-contrast:
+		// more reads its own --aun-channel-backdrop-opacity from varsMore). One that can't be shown readably is dropped
+		const backdrop = clampedBackdrop(input.backdrop ?? null, normal.backdropOpacity);
+		if (input.backdrop) input.backdrop = backdrop;
 		const versions = await listVersions(env, channelId);
 		const version = (versions[0] ?? 0) + 1;
 		published = {
@@ -290,10 +294,9 @@ export async function runChannelDesignPublish(env: DesignEnv, job: AdminJob, fet
 			vars: normal.vars, varsMore: more.vars, tokens: normal.tokens, checks: normal.checks,
 			clamped: [...new Set([...normal.clamped, ...normal.fellBack])],
 		};
-		// The images it names, as they are now: a page draws them with no other read (approved ones
-		// only; one approved later is added by its check's result)
-		const media = channelDesignMedia(input, images);
-		if (collectChannelDesignImageIds(input).length) published.media = media;
+		// The images it names: a page draws them with no other read (approved ones only; one approved
+		// later is added by its check's result). Rebuilt from a fresh list when the channel is written.
+		if (collectChannelDesignImageIds(input).length) published.media = channelDesignMedia(input, images);
 		const written = await env.channel_sections.put(channelDesignKeys.version(channelId, version), JSON.stringify(published), {
 			httpMetadata: { contentType: 'application/json' },
 			onlyIf: { etagDoesNotMatch: '*' },
@@ -309,6 +312,19 @@ export async function runChannelDesignPublish(env: DesignEnv, job: AdminJob, fet
 	return { done: true, result: { version: published.version } };
 }
 
+function clampedBackdrop(backdrop: ChannelDesignInput['backdrop'], opacity: Partial<Record<'light' | 'dark', number>>): ChannelDesignInput['backdrop'] {
+	if (!backdrop) return null;
+	const out: NonNullable<ChannelDesignInput['backdrop']> = {};
+	for (const mode of ['light', 'dark'] as const) {
+		const image = backdrop[mode];
+		if (!image) continue;
+		const o = opacity[mode];
+		if (o === undefined) out[mode] = image; // a mode the design doesn't show
+		else if (o > 0) out[mode] = { ...image, opacity: o };
+	}
+	return out.light || out.dark ? out : null;
+}
+
 export const toInput = (d: PublishedChannelDesign): ChannelDesignInput => ({
 	v: d.v, themeRef: d.themeRef, modes: d.modes, accent: d.accent, font: d.font, layout: d.layout,
 	// v2 fields only when the version has them: a v1 version restores exactly as it was
@@ -318,21 +334,58 @@ export const toInput = (d: PublishedChannelDesign): ChannelDesignInput => ({
 });
 
 /** Writes (or clears) the channel record's `design` with an etag check; dateModified moves so cached views refresh. */
-export async function setChannelDesign(env: Pick<DesignEnv, 'channels'>, channelId: string, design: PublishedChannelDesign | null): Promise<void> {
-	for (let attempt = 1; attempt <= 5; attempt++) {
+/** The design's media as the library is now (approved named images), or undefined when it names none. */
+async function freshMedia(env: Pick<DesignEnv, 'channel_sections'>, channelId: string, design: PublishedChannelDesign): Promise<PublishedChannelDesign['media']> {
+	if (!collectChannelDesignImageIds(design).length) return undefined;
+	return channelDesignMedia(design, await listDesignImages(env, channelId));
+}
+
+const sameMedia = (a: PublishedChannelDesign['media'], b: PublishedChannelDesign['media']) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * Writes (or clears) the channel record's `design` with an etag check; dateModified moves so cached
+ * views refresh. With `channel_sections`, the design's image snapshot is rebuilt from the library as it
+ * is now, and checked again after the write: a check's result (or a deletion) that lands meanwhile, or
+ * a replayed job's old snapshot, never brings back a rejected image.
+ */
+export async function setChannelDesign(env: Pick<DesignEnv, 'channels'> & Partial<Pick<DesignEnv, 'channel_sections'>>, channelId: string, design: PublishedChannelDesign | null): Promise<void> {
+	const withMedia = async (d: PublishedChannelDesign): Promise<PublishedChannelDesign> => {
+		if (!env.channel_sections) return d;
+		const media = await freshMedia(env as Pick<DesignEnv, 'channel_sections'>, channelId, d);
+		const next = { ...d };
+		if (media) next.media = media;
+		else delete next.media;
+		return next;
+	};
+	let written = false;
+	for (let attempt = 1; attempt <= 6; attempt++) {
+		written = false;
 		const object = await env.channels.get(channelId);
 		if (!object) return;
 		const channel = await object.json<Channel & { design?: PublishedChannelDesign | null }>();
-		if ((channel.design?.version ?? null) === (design?.version ?? null) && (design !== null || !channel.design)) return;
+		if (design) design = await withMedia(design);
+		if ((channel.design?.version ?? null) === (design?.version ?? null) && (design !== null || !channel.design)) {
+			// Written already (a replay, or the loop below): only the snapshot may need refreshing
+			if (!design || !channel.design || sameMedia(channel.design.media, design.media)) return;
+			const next = { ...channel, design: { ...channel.design, media: design.media }, dateModified: new Date().toISOString() };
+			if (!design.media) delete (next.design as { media?: unknown }).media;
+			written = !!(await env.channels.put(channelId, JSON.stringify(next), { httpMetadata: { contentType: 'application/json' }, onlyIf: { etagMatches: object.etag } }));
+			if (written) continue;
+			await new Promise((r) => setTimeout(r, 50 * attempt));
+			continue;
+		}
 		// Never go back: a replayed older job must not replace a newer published version
 		if (design && channel.design && channel.design.version > design.version) return;
 		const next = { ...channel, dateModified: new Date().toISOString() } as Channel & { design?: PublishedChannelDesign };
 		if (design) next.design = design;
 		else delete next.design;
-		const written = await env.channels.put(channelId, JSON.stringify(next), { httpMetadata: { contentType: 'application/json' }, onlyIf: { etagMatches: object.etag } });
-		if (written) return;
+		written = !!(await env.channels.put(channelId, JSON.stringify(next), { httpMetadata: { contentType: 'application/json' }, onlyIf: { etagMatches: object.etag } }));
+		// Written: the next round checks the snapshot against the library once more, and returns
+		if (written) continue;
 		await new Promise((r) => setTimeout(r, 50 * attempt));
 	}
+	// The last round wrote the design: it stands (the next check's result keeps it in step)
+	if (written) return;
 	throw new Error('The channel kept changing; the design will be written on retry');
 }
 

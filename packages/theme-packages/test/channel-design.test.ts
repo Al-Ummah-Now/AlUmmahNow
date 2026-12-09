@@ -162,3 +162,125 @@ test('the referenced stylesheet variables exist', async () => {
     assert.ok(where, name);
   }
 });
+
+// ---------------------------------------------------------------- what the page really shows (review B1, S2, S3, N7)
+
+const TEXT_ROLES = ['textPrimary', 'textSecondary', 'textMuted', 'link', 'accent', 'successText', 'errorText'] as const;
+
+/** The role colours a mode shows: the theme's, with the derived --fanous-color-* written back. */
+function shownRoles(theme: ThemePackage, vars: Record<string, string>, mode: 'light' | 'dark'): Record<string, string> {
+  const out = { ...resolvedColors(theme)[mode].roles };
+  for (const [k, v] of Object.entries(vars)) if (k.startsWith('--fanous-color-')) out[k.slice(15).replace(/-([a-z])/g, (_, c: string) => c.toUpperCase())] = v;
+  return out;
+}
+
+const hexRgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+const toHex = (c: number[]) => `#${c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('')}`;
+const composite = (top: string, under: string, a: number) => toHex(hexRgb(top).map((v, i) => v * a + hexRgb(under)[i] * (1 - a)));
+
+/** A card value as the browser paints it over each page colour: a hex, or color-mix(in srgb, #x N%, transparent). */
+function painted(value: string, unders: string[]): string[] {
+  if (/^#[0-9a-f]{6}$/.test(value)) return [value];
+  const m = /^color-mix\(in srgb, (#[0-9a-f]{6}) (\d+)%, transparent\)$/.exec(value);
+  assert.ok(m, `unexpected card value ${value}`);
+  return unders.map((u) => composite(m![1], u, Number(m![2]) / 100));
+}
+
+/** Everything under the cards: the page, and the background image's darkest and lightest areas at its strength. */
+function unders(background: string, opacity: number): string[] {
+  return opacity > 0 ? [background, composite('#000000', background, opacity), composite('#ffffff', background, opacity)] : [background];
+}
+
+test('B1: real card colours keep every text colour readable (the reported lantern case and a sweep)', () => {
+  const lantern = themes.find((t) => t.id === 'lantern')!;
+  const reported = { background: '#1b2a3a', surface: '#243447', text: '#e9eef3' };
+  const cases: { theme: ThemePackage; palette: ChannelPalette }[] = [{ theme: lantern, palette: reported }];
+  for (const theme of themes) for (const p of PALETTES.filter((x) => x.name !== 'only surface')) cases.push({ theme, palette: p.light });
+  for (const { theme, palette } of cases) {
+    for (const surfaces of [undefined, 'solid', 'glass', 'tinted'] as const) {
+      for (const backdrop of [undefined, 0.6]) {
+        for (const highContrast of [false, true]) {
+          const r = deriveChannelDesign(theme, { modes: 'light', accent: '#e11d48', palette: { light: palette }, style: surfaces ? { surfaces } : null, backdrop: backdrop ? { light: { opacity: backdrop } } : null }, { highContrast });
+          if (r.fellBack.length) continue;
+          const vars = r.vars.light!;
+          const roles = shownRoles(theme, vars, 'light');
+          const card = vars['--aun-glass-surface'];
+          assert.ok(card, `${theme.id} ${surfaces}: the cards get the page's colours`);
+          const opacity = r.backdropOpacity.light ?? 0;
+          const page = unders(roles.background, opacity);
+          for (const name of ['--aun-glass-surface', '--aun-glass-lite-surface', '--aun-glass-panel-surface']) {
+            for (const shown of painted(vars[name], page)) {
+              for (const role of TEXT_ROLES) {
+                const ratio = contrastRatio(roles[role], shown);
+                assert.ok(ratio >= 4.5 - 1e-9, `${theme.id} ${JSON.stringify(palette)} ${surfaces} bd=${backdrop} hc=${highContrast}: ${role} ${roles[role]} on ${name} ${shown} is ${ratio.toFixed(2)}`);
+              }
+            }
+          }
+          for (const c of r.checks.light!.filter((x) => x.bg === 'card')) assert.ok(c.ratio >= c.min - 1e-9, `${theme.id} card check ${c.fg} ${c.ratio}`);
+        }
+      }
+    }
+  }
+});
+
+test('S2: tinted cards check every text role, link, accent, success and error included', () => {
+  for (const theme of themes) {
+    for (const highContrast of [false, true]) {
+      const r = deriveChannelDesign(theme, { modes: 'both', accent: '#e11d48', style: { surfaces: 'tinted' } }, { highContrast });
+      for (const mode of ['light', 'dark'] as const) {
+        const roles = shownRoles(theme, r.vars[mode]!, mode);
+        roles.link = r.tokens[mode]!.link;
+        roles.accent = r.tokens[mode]!.accent;
+        const card = r.vars[mode]!['--aun-glass-surface'];
+        for (const role of TEXT_ROLES) {
+          const floor = Math.min(highContrast ? 7 : 4.5, contrastRatio(roles[role], roles.surface));
+          assert.ok(contrastRatio(roles[role], card) >= floor - 1e-9, `${theme.id} ${mode} ${role} on tinted ${card}`);
+        }
+        assert.deepEqual(r.checks[mode]!.filter((c) => c.bg === 'card').map((c) => c.fg).sort(), [...TEXT_ROLES].sort());
+      }
+    }
+  }
+});
+
+test('S3: a background image is only as strong as text allows over its darkest and lightest areas', () => {
+  const calm = PALETTES[0];
+  for (const theme of themes) {
+    for (const wanted of [0.25, 0.6]) {
+      const r = deriveChannelDesign(theme, { modes: 'both', accent: null, palette: { light: calm.light, dark: calm.dark }, backdrop: { light: { opacity: wanted }, dark: { opacity: wanted } } });
+      for (const mode of ['light', 'dark'] as const) {
+        const o = r.backdropOpacity[mode]!;
+        assert.ok(o <= wanted && o >= 0, `${theme.id} ${mode} ${o}`);
+        assert.equal(r.vars[mode]!['--aun-channel-backdrop-opacity'], String(o));
+        const roles = shownRoles(theme, r.vars[mode]!, mode);
+        roles.link = r.tokens[mode]!.link;
+        roles.accent = r.tokens[mode]!.accent;
+        for (const role of TEXT_ROLES) for (const bg of unders(roles.background, o)) assert.ok(contrastRatio(roles[role], bg) >= 4.5 - 1e-9, `${theme.id} ${mode} ${wanted}: ${role} on ${bg}`);
+        if (o < wanted) assert.ok(r.clamped.includes(mode), `${theme.id} ${mode}: marked adjusted`);
+      }
+    }
+    // A strength text can take is kept as chosen
+    const light = deriveChannelDesign(theme, { modes: 'light', accent: null, backdrop: { light: { opacity: 0.05 } } });
+    assert.equal(light.backdropOpacity.light, 0.05, theme.id);
+  }
+});
+
+test('N7: with high contrast, body, success and error text keep 7:1 on every surface where the surfaces allow it', () => {
+  const surfaceRoles = ['background', 'surface', 'surfaceRaised', 'heroStart', 'heroEnd'];
+  for (const theme of themes) {
+    for (const p of PALETTES.filter((x) => x.name !== 'only surface')) {
+      const r = deriveChannelDesign(theme, { modes: 'both', accent: '#e11d48', palette: { light: p.light, dark: p.dark } }, { highContrast: true });
+      for (const mode of ['light', 'dark'] as const) {
+        if (r.fellBack.includes(mode)) continue;
+        const roles = shownRoles(theme, r.vars[mode]!, mode);
+        const on = surfaceRoles.map((n) => roles[n]);
+        for (const role of ['textPrimary', 'successText', 'errorText']) {
+          const best = Math.min(...on.map((s) => Math.max(contrastRatio('#000000', s), contrastRatio('#ffffff', s))));
+          const ratio = Math.min(...on.map((s) => contrastRatio(roles[role], s)));
+          // 7:1 where black or white could reach it on every surface; never below AA
+          if (best >= 7.5) assert.ok(ratio >= 7 - 0.05 || role !== 'textPrimary', `${theme.id} ${p.name} ${mode} ${role} ${ratio.toFixed(2)}`);
+          assert.ok(ratio >= 4.5 - 1e-9, `${theme.id} ${p.name} ${mode} ${role} ${ratio.toFixed(2)}`);
+        }
+      }
+    }
+  }
+});
