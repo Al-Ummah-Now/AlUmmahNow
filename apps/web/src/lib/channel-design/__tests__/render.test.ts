@@ -10,7 +10,7 @@ import { channelRouteOf } from '@/lib/channel-url';
 import { channelCardColour } from '../card-colour';
 
 // jsdom has no structuredClone (the theme packages copy with it)
-globalThis.structuredClone ??= (<T,>(value: T): T => JSON.parse(JSON.stringify(value))) as typeof structuredClone;
+globalThis.structuredClone ??= (<T,>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)))) as typeof structuredClone;
 
 function published(over: Partial<PublishedChannelDesign> = {}): PublishedChannelDesign {
   const base = { ...DEFAULT_CHANNEL_DESIGN, themeRef: 'nahas@1.0.0', accent: '#1f8a70', modes: 'both' as const, ...over };
