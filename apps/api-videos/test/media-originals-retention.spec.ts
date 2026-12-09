@@ -182,6 +182,22 @@ describe('the sweep pages through due originals (#2436 B4)', () => {
 		assert.equal(marked?.keep, 'sole_copy');
 	});
 
+	it('a video refused as too long is no sole copy: its original is not marked and goes at the maximum (#2436 S1)', async () => {
+		const env = await seedRows([{ id: 'refused-old', age: 100 }, { id: 'refused-young', age: 50 }, { id: 'r2-alone', age: 100 }]);
+		// R2 alone would hold them (no usable Bunny copy), but the refusal means nothing plays them
+		const issue = { kind: 'encode_failed', reason: 'too long', at: new Date(T).toISOString(), code: 'too_long' };
+		for (const id of ['refused-old', 'refused-young']) {
+			await env.videos.put(id, JSON.stringify({ id, uploadStatus: 'failed', processingIssue: issue, media: initialMedia(['r2'], { videoId: id }) }));
+		}
+		await env.videos.put('r2-alone', JSON.stringify({ id: 'r2-alone', media: initialMedia(['r2'], { videoId: 'r2-alone' }) }));
+		const page = await sweepOriginalsPage(env as never, await originalsSweepWindow(env as never, T), null);
+		assert.deepEqual([page.deleted, page.kept, page.failed], [1, 1, 0]);
+		assert.deepEqual(present(env, ['refused-old', 'refused-young', 'r2-alone']), ['refused-young', 'r2-alone'], 'kept until the maximum, then swept');
+		const keep = async (id: string) => (await env.SEARCH_DB.prepare('SELECT keep FROM media_originals WHERE video_id = ?1').bind(id).first<{ keep: string | null }>())?.keep ?? null;
+		assert.equal(await keep('refused-old'), null, 'never marked sole_copy');
+		assert.equal(await keep('r2-alone'), 'sole_copy');
+	});
+
 	it('reads idx_media_originals_sweep with no sort (EXPLAIN QUERY PLAN)', async () => {
 		const env = await seedRows([{ id: 'a', age: 100 }, { id: 'b', age: 40, ready: true }]);
 		env.SEARCH_DB.trace = [];

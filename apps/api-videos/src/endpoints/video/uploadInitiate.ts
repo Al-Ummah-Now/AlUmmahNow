@@ -445,6 +445,7 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 		let thumbnailUrl: string | undefined;
 		let thumbnailSizes: Record<string, string> | undefined;
 		let sameUploader = true;
+		let reuse: { video: unknown; previous: unknown } | null = null;
 		if (reused) {
 			// Same video again: latest metadata (and thumbnail, when one was sent)
 			const thumb = thumbnail?.data ? await processThumbnail(c, userId, videoId, thumbnail) : null;
@@ -461,8 +462,18 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 				logger.warn('[UploadInitiate] Reused video vanished while updating it', { videoId, status: result.status });
 				return c.json({ success: false, error: 'Upload could not be started, retry' }, 503);
 			}
-			stored = result.video as unknown as PlaceholderRecord;
-			const before = result.previous as unknown as PlaceholderRecord;
+			if (result.changed) reuse = result;
+			else {
+				// It finished, or was refused as too long, between the check and this write: not reused, a new video
+				// (counted like any other upload: the answer's `reused` is what gives a session back)
+				logger.debug('[UploadInitiate] Earlier video stopped being reusable; created a new one', { videoId });
+				videoId = await create();
+				reused = false;
+			}
+		}
+		if (reuse) {
+			stored = reuse.video as unknown as PlaceholderRecord;
+			const before = reuse.previous as unknown as PlaceholderRecord;
 			sameUploader = (before.uploadedBy ?? before.userId) === userId;
 			// The earlier initiate may have left its Bunny video outside its collection
 			const reusedGuid = bunnyRef(stored as never);

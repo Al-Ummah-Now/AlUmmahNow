@@ -306,7 +306,7 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 				} else {
 					outcome = { videoId: await create(), reused: false };
 				}
-				const { videoId, reused } = outcome;
+				let { videoId, reused } = outcome;
 
 				let stored: PlaceholderRecord | null = null;
 				if (reused) {
@@ -316,10 +316,16 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 						return fields ? (fields as Partial<VideoType>) : false;
 					}, { ownerId });
 					if (result.status !== 'ok') throw new UploadClaimBusyError(claimKey!);
-					stored = result.video as unknown as PlaceholderRecord;
-					// The earlier initiate may have left its Bunny video outside its collection (bulk uploads did until 2026-11-12)
-					const reusedGuid = bunnyRef(stored as never);
-					if (reusedGuid) await fileReusedVideo(c.env, bunnyStream, libraryId, reusedGuid, channelId, ownerId, (collection ??= uploadCollection(c.env, bunnyStream, libraryId, channelId, ownerId)));
+					if (!result.changed) {
+						// It finished, or was refused as too long, after the check: not reused, a new video (counted)
+						videoId = await create();
+						reused = false;
+					} else {
+						stored = result.video as unknown as PlaceholderRecord;
+						// The earlier initiate may have left its Bunny video outside its collection (bulk uploads did until 2026-11-12)
+						const reusedGuid = bunnyRef(stored as never);
+						if (reusedGuid) await fileReusedVideo(c.env, bunnyStream, libraryId, reusedGuid, channelId, ownerId, (collection ??= uploadCollection(c.env, bunnyStream, libraryId, channelId, ownerId)));
+					}
 				}
 
 				const session = await issueTusSession(c.env.TUS_SESSIONS, {

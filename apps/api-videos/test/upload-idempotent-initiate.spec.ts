@@ -8,6 +8,7 @@ import { claimObjectKey, fingerprintKey, initiateOnce, UploadClaimBusyError, CLA
 import { UploadInitiateEndpoint } from '../src/endpoints/video/uploadInitiate';
 import { UploadBatchInitiateEndpoint } from '../src/endpoints/video/uploadBatchInitiate';
 import { MessageType } from '@al-ummah/shared-types';
+import { reuseFields } from '../src/lib/uploads/placeholder';
 import { MemoryBucket, MemoryQueue, buildApp } from './helpers';
 
 const realFetch = globalThis.fetch;
@@ -362,6 +363,67 @@ describe('POST /api/videos/upload/batch/initiate with fingerprints', () => {
 		assert.equal(a.body.result[0].videoId, a.body.result[1].videoId);
 		assert.equal(b.body.result[0].videoId, a.body.result[0].videoId);
 		assert.equal(bunny.created.length, 1);
+	});
+});
+
+const TOO_LONG_ISSUE = { kind: 'encode_failed', reason: 'too long', at: '2026-12-08T10:00:00.000Z', code: 'too_long' };
+
+/** Refuse the video as too long right after the next read of it (the reuse check), before the reuse write. */
+function refuseAfterCheck(videos: MemoryBucket, id: string) {
+	const get = videos.get.bind(videos);
+	let armed = true;
+	videos.get = (async (key: string) => {
+		const object = await get(key);
+		if (armed && key === id && object) {
+			armed = false;
+			const record = JSON.parse(videos.store.get(id)!);
+			videos.store.set(id, JSON.stringify({ ...record, uploadStatus: 'failed', processingIssue: TOO_LONG_ISSUE }));
+		}
+		return object;
+	}) as never;
+}
+
+describe('a video refused as too long between the reuse check and its write (#2436 S3)', () => {
+	let bunny: ReturnType<typeof bunnyStub>;
+	beforeEach(() => {
+		bunny = bunnyStub();
+	});
+	afterEach(() => {
+		globalThis.fetch = realFetch;
+	});
+
+	it('reuseFields never reopens a refused video', () => {
+		assert.equal(reuseFields({ uploadStatus: 'failed', processingIssue: TOO_LONG_ISSUE } as never, { title: 'x' }, '2026-12-08T11:00:00.000Z'), false);
+		assert.equal(reuseFields({ uploadStatus: 'uploading', processingIssue: TOO_LONG_ISSUE } as never, { title: 'x' }, '2026-12-08T11:00:00.000Z'), false);
+		assert.notEqual(reuseFields({ uploadStatus: 'failed', processingIssue: { kind: 'needs_reupload', at: 'x' } } as never, { title: 'x' }, '2026-12-08T11:00:00.000Z'), false);
+	});
+
+	it('a single initiate makes a new video (not reused, so its session is counted) and leaves the refused one as it is', async () => {
+		const h = harness();
+		const first = await h.initiate({ fingerprint: FP });
+		const id = first.body.result.videoId;
+		refuseAfterCheck(h.env.videos, id);
+		const second = await h.initiate({ fingerprint: FP });
+		assert.equal(second.status, 200, JSON.stringify(second.body));
+		assert.notEqual(second.body.result.videoId, id);
+		assert.equal(second.body.result.reused, false);
+		assert.equal(bunny.created.length, 2);
+		const refused = h.env.videos.read(id);
+		assert.deepEqual([refused.uploadStatus, refused.processingIssue], ['failed', TOO_LONG_ISSUE]);
+		assert.equal(h.env.videos.read(second.body.result.videoId).uploadStatus, 'uploading');
+	});
+
+	it('a batch initiate does the same for that file', async () => {
+		const h = harness();
+		const first = await h.batch([{ fingerprint: FP }]);
+		const id = first.body.result[0].videoId;
+		refuseAfterCheck(h.env.videos, id);
+		const again = await h.batch([{ fingerprint: FP }]);
+		assert.equal(again.status, 200, JSON.stringify(again.body));
+		assert.notEqual(again.body.result[0].videoId, id);
+		assert.equal(again.body.result[0].reused, false);
+		assert.equal(bunny.created.length, 2);
+		assert.deepEqual(h.env.videos.read(id).processingIssue, TOO_LONG_ISSUE);
 	});
 });
 

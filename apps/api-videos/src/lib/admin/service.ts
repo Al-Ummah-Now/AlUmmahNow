@@ -1327,7 +1327,7 @@ async function discardUploads(env: AdminServiceEnv, ids: string[], uploaderId: s
 			if (video.uploadFingerprint && env.global_settings) await releaseClaimFor(env.global_settings as never, video.uploadFingerprint, id);
 			let marked = false;
 			let refund = false;
-			await repo(env.videos).updateObject(id, (fresh) => {
+			const saved = await repo(env.videos).updateObject(id, (fresh) => {
 				marked = !!fresh.abandoned && fresh.abandoned.bunnyDeleted !== true;
 				refund = false;
 				if (marked) {
@@ -1338,7 +1338,8 @@ async function discardUploads(env: AdminServiceEnv, ids: string[], uploaderId: s
 				return marked;
 			});
 			// The stopped upload gives its session back to the account it was counted against
-			if (marked && refund && uploaderId) await refundUploadSession(env.SEARCH_DB as D1Database | undefined, uploaderId, video.dateCreated, { source: 'sweep' }).catch(() => false);
+			// (only once the mark is stored: a record gone between attempts gives nothing back)
+			if (saved && marked && refund && uploaderId) await refundUploadSession(env.SEARCH_DB as D1Database | undefined, uploaderId, video.dateCreated, { source: 'sweep' }).catch(() => false);
 			done++;
 		} catch (error) {
 			failed++;

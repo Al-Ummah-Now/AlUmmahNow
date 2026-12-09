@@ -294,9 +294,11 @@ export async function syncVideoFromBunny(
 	// Conditional write on the fresh record: re-plan against it so a concurrent
 	// edit (title, visibility, views) is never overwritten.
 	let transition: 'ready' | 'failed' | null = null;
+	let refusedMeanwhile: unknown = null;
 	const saved = await repo.updateObject(videoId, (fresh) => {
 		// Refused meanwhile (source-changed.ts): what Bunny made of those bytes is not the video
 		transition = null;
+		refusedMeanwhile = isTooLongRefused(fresh) ? fresh : null;
 		if (bunnyCopyRefused(fresh) || isTooLongRefused(fresh)) return false;
 		const freshPlan = planSync(fresh, bunny, syncOpts);
 		transition = freshPlan.terminalTransition;
@@ -305,6 +307,10 @@ export async function syncVideoFromBunny(
 		fresh.dateModified = now.toISOString();
 		return true;
 	});
+	// Refused as too long while this sync ran: the loop ends on the refusal, not on Bunny's stale plan
+	if (refusedMeanwhile) {
+		return { videoId, found: true, dryRun: false, plan: tooLongPlan(), bunny: bunnyView, ours: summary(refusedMeanwhile as never), changed: false };
+	}
 	logger.debug('[ProcessingSync] Record synced from Bunny', {
 		videoId,
 		outcome: plan.outcome,

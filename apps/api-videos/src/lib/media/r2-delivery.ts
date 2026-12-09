@@ -75,7 +75,7 @@ import {
 import { queueReviewScan, reviewExtractionFor } from '../review/scan';
 import { getSecret } from '../env-helpers';
 import { markPublished } from '../published';
-import { isSourceChangedError, bunnyCopyRefused, isTooLongRefused, SOURCE_CHANGED, SOURCE_CHANGED_REASON, usableBunnyRef } from './source-changed';
+import { isSourceChangedError, bunnyCopyRefused, isTooLongRefused, SOURCE_CHANGED, SOURCE_CHANGED_REASON, TOO_LONG, usableBunnyRef } from './source-changed';
 import { enqueueBunnyDelete } from '../uploads/bunnyDelete';
 import { fetchBunnyVideo } from '../processing/loop';
 import { closeOriginal, deleteOriginal } from './originals';
@@ -322,7 +322,9 @@ export async function enqueueTranscode(
 		// Pre-publication review (docs/specs/VIDEO-REVIEW.md §5): the same pass extracts frames and audio
 		const review = reason === 'upload' ? await reviewExtractionFor(env as never) : undefined;
 		// The owner's plan limit on length (#1429): the transcoder refuses a longer file after its probe
-		const maxDurationSeconds = lengthLimitApplies(current as never, reason) ? (await ownerUploadLimits(env as never, current as never))?.maxDurationSeconds ?? null : null;
+		// A video refused as too long is held to it again, even if an earlier rendition left a `previous`
+		const limitFor = isTooLongRefused(current) ? { ...current, r2: undefined } : current;
+		const maxDurationSeconds = lengthLimitApplies(limitFor as never, reason) ? (await ownerUploadLimits(env as never, current as never))?.maxDurationSeconds ?? null : null;
 		let message: TranscodeJobMessage | null = null;
 		let replacing = false;
 		let failedState: VideoR2State | undefined;
@@ -398,9 +400,28 @@ export async function enqueueTranscode(
 			}
 			const studioSource = opts.studioPublish ?? video.studioMedia?.pending?.choice ?? video.studioMedia?.active;
 
-			const previous = r2?.status === 'ready'
-				? { rev: r2.rev, access: r2.access, result: r2.result, readyAt: r2.readyAt, moving: r2.moving }
-				: r2?.previous;
+			// Refused as longer than the plan allows (uploads/too-long.ts): what R2 made of it never plays, so a
+			// retry is a first encode, held to the plan again (no `previous` to fall back on and skip the refusal)
+			const refused = isTooLongRefused(video);
+			// A retry that R2 now carries alone (Bunny's copy refused or never there): R2 decides the video's state,
+			// as for an upload R2 took from the start (a Bunny-only or older record has no R2 provider yet)
+			let takesOver = false;
+			if (reason === 'retry' && !expected && !opts.studioPublish && !video.media?.providers.r2 && !usableBunnyRef(video)) {
+				const initial = initialMedia(['r2', 'bunny'], { videoId, bunnyGuid: bunnyRef(video), now });
+				const providers = { ...initial.providers, ...video.media?.providers, r2: initial.providers.r2 };
+				if (providers.bunny) {
+					const kept = video.media?.providers.bunny;
+					providers.bunny = { ...providers.bunny, status: 'failed', ...(refused ? { error: TOO_LONG } : kept?.error ? { error: kept.error } : {}) };
+				}
+				video.media = { ...video.media, providers };
+				takesOver = true;
+			}
+
+			const previous = refused
+				? undefined
+				: r2?.status === 'ready'
+					? { rev: r2.rev, access: r2.access, result: r2.result, readyAt: r2.readyAt, moving: r2.moving }
+					: r2?.previous;
 			const job: TranscodeJobMessage = {
 				kind: 'transcode',
 				videoId,
@@ -436,7 +457,7 @@ export async function enqueueTranscode(
 				const captionTimingReview = opts.studioPublish ? opts.captionTimingReview : video.studioMedia?.pending?.captionTimingReview;
 				video.studioMedia = { ...video.studioMedia, pending: { jobId: job.jobId, choice: studioSource, captionTimingReview } };
 			}
-			if (previous || expected || opts.studioPublish) refreshR2Provider(video);
+			if (previous || expected || opts.studioPublish || takesOver) refreshR2Provider(video);
 			message = job;
 			replacing = !!previous;
 			return true;

@@ -739,6 +739,28 @@ describe('channel actions', () => {
 		bunny.calls.length = 0;
 	});
 
+	it('a stopped upload whose record is purged before the discard is stored gives nothing back (#2436 N2)', async () => {
+		const now = new Date().toISOString();
+		const { raw, db, env, call } = await setup({ videos: { mine: videoFixture({ id: 'mine', title: 'mine', userId: OWNER, channelId: 'ch1', uploadStatus: 'uploading', dateCreated: now }) } });
+		const at = Math.floor(Date.parse(now) / 1000);
+		for (const period of ['hour', 'day'] as const) db.db.prepare('INSERT INTO upload_rate_windows (user_id, operation, period, window_start, count) VALUES (?, ?, ?, ?, 5)').run(OWNER, UPLOAD_SESSION_OPERATION, period, windowStart(period, at));
+		const res = await call('POST', '/channels/ch1/transfer', { newOwnerId: OTHER }, { hold: true });
+		// The record goes just before the "discarded" mark is written: that write finds nothing, and its retry neither
+		const put = raw.videos.put.bind(raw.videos);
+		raw.videos.put = (async (key: string, value: string, opts?: unknown) => {
+			if (key === 'mine' && JSON.parse(value).abandoned?.bunnyDeleted === true) raw.videos.store.delete('mine');
+			return put(key, value, opts as never);
+		}) as typeof put;
+		try {
+			await ADMIN_JOB_HANDLERS['channel.transfer']!(env as never, (await getJob(env as never, res.body.result.job.id)) as never);
+		} finally {
+			raw.videos.put = put;
+		}
+		assert.equal(raw.videos.store.has('mine'), false);
+		assert.equal((db.db.prepare("SELECT count FROM upload_rate_windows WHERE user_id = ? AND period = 'hour'").get(OWNER) as { count: number }).count, 5, 'nothing given back');
+		bunny.calls.length = 0;
+	});
+
 	it('stops the previous owner\'s own unfinished uploads, and nobody else\'s', async () => {
 		const upload = (id: string, over: Record<string, unknown> = {}) => videoFixture({ id, title: id, userId: OWNER, channelId: 'ch1', uploadStatus: 'uploading', tusUpload: { sessionId: 's', bunnyUploadUrl: 'https://b', fileSize: 10, createdAt: 'x' }, ...over });
 		const seedVideos = () => ({

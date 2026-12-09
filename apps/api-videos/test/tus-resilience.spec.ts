@@ -659,6 +659,28 @@ describe('TUS proxy resilience', () => {
 		assert.equal(res.status, 404);
 	});
 
+	it('refused as too long while it completes (#2436 N2): 413 video_too_long, the refusal kept, nothing announced', async () => {
+		const h = harness();
+		const issue = { kind: 'encode_failed', reason: 'too long', at: '2026-12-08T10:00:00.000Z', code: 'too_long' };
+		const channels = new MemoryBucket({ ch: { id: 'ch', userId: 'alice' } });
+		const get = channels.get.bind(channels);
+		(channels as any).get = async (key: string) => {
+			const channel = await get(key);
+			// The refusal lands after the endpoint read the video, before its write
+			h.videos.store.set('vid', JSON.stringify({ ...h.videos.read('vid'), uploadStatus: 'failed', processingIssue: issue, processingAnnounced: 'failed' }));
+			return channel;
+		};
+		const env = { ...h.env, channels } as any;
+		const app = buildApp((r: any) => r.post('/api/videos/upload/complete', UploadCompleteEndpoint), { userId: 'alice' });
+		const res = await app.request('/api/videos/upload/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ videoId: 'vid', fileSize: SIZE }) }, env);
+		assert.equal(res.status, 413, await res.clone().text());
+		const body = (await res.json()) as any;
+		assert.deepEqual([body.code, body.problem], ['upload_too_large', 'video_too_long']);
+		const v = h.videos.read('vid');
+		assert.deepEqual([v.uploadStatus, v.processingIssue, v.processingAnnounced], ['failed', issue, 'failed']);
+		assert.equal((env.queue?.messages ?? []).filter((m: any) => m.type === MessageType.VideoUploadCompleted).length, 0);
+	});
+
 	it('a stopped upload is not found, whoever reports it failed', async () => {
 		const h = harness();
 		h.videos.store.set('vid', JSON.stringify({ ...h.videos.read('vid'), abandoned: { at: 'x' } }));

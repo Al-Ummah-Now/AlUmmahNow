@@ -262,8 +262,12 @@ const UploadPage: React.FC = () => {
   const resetBatchPlaylists = batchPlaylists.reset;
   // Queued batch files waiting to be added again on the newly picked channel
   const [requeue, setRequeue] = useState<{ channelId: string; files: File[] } | null>(null);
+  // Each batch pick and each channel change: a length probe that finishes after a newer one never adds its
+  // files (they were checked against the old channel's limits)
+  const batchPickRef = useRef(0);
 
   const applyChannel = useCallback((channelId: string) => {
+    batchPickRef.current++;
     logger.info('[UploadPage] Upload channel picked', { channelId, from: uploadChannelId });
     setPickedChannelId(channelId);
     rememberUploadChannel(userId, { channelId, navChannelId: navChannelId ?? sessionChannelId });
@@ -405,6 +409,7 @@ const UploadPage: React.FC = () => {
 
   const addBatchFiles = useCallback(async (selectedFiles: File[]) => {
     if (selectedFiles.length === 0) return;
+    const pick = ++batchPickRef.current;
     // A new pick replaces the message of the previous one
     setUploadError(null);
 
@@ -438,6 +443,11 @@ const UploadPage: React.FC = () => {
 
     // The tier's largest file and longest video (#1429); lengths are read only while the tier limits them
     const overLimit = await checkFilesAgainstLimits(selectedFiles, uploadLimits, t, lang, isolateText);
+    // A newer pick or another channel meanwhile: this pick is stale (checked against limits no longer in effect)
+    if (pick !== batchPickRef.current) {
+      logger.debug('[UploadPage] Dropped a batch pick checked before a newer pick or channel change', { count: selectedFiles.length });
+      return;
+    }
     if (overLimit.message) {
       setUploadError(overLimit.message);
       return;
