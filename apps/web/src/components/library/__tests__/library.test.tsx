@@ -133,32 +133,52 @@ describe('Watch later page', () => {
     expect(screen.getByTestId('library-list-empty')).toHaveClass('street-plate');
   });
 
-  it('asks anonymous visitors to sign in with a button returning to the same page (en + ar, #721)', () => {
+  it('asks anonymous visitors to sign in with page-specific copy, matching Heart icon on Liked, and a button returning to the same page (en + ar, #721)', () => {
     mockUser = null;
     const { rerender } = render(<LibraryListPage kind="watch-later" dir="ltr" />);
-    expect(screen.getByText('Sign in to see your history, playlists and saved videos')).toBeInTheDocument();
+    expect(screen.getByText('Sign in to see the videos you saved for later.')).toBeInTheDocument();
+    expect(screen.getByTestId('library-signed-out').querySelector('svg')).toHaveClass('h-10', 'w-10');
     const enLink = screen.getByTestId('library-sign-in');
     expect(enLink).toHaveTextContent('Sign in');
     expect(enLink).toHaveAttribute('href', '/api/auth/login?locale=en&return=%2Fen%2Flibrary%2Fwatch-later');
     expect(service.watchLater).not.toHaveBeenCalled();
 
+    rerender(<LibraryListPage kind="liked" dir="ltr" />);
+    expect(screen.getByText('Sign in to see the videos you’ve liked.')).toBeInTheDocument();
+    const likedIcon = screen.getByTestId('library-signed-out').querySelector('svg');
+    expect(likedIcon).toHaveClass('lucide-heart', 'h-10', 'w-10');
+
+    rerender(<LibraryListPage kind="saved-posts" dir="ltr" />);
+    expect(screen.getByText('Sign in to see the posts you’ve saved.')).toBeInTheDocument();
+
     mockLang = 'ar';
+    rerender(<LibraryListPage kind="watch-later" dir="rtl" />);
+    expect(screen.getByText('سجّل الدخول لعرض المرئيات التي حفظتها لمشاهدتها لاحقًا.')).toBeInTheDocument();
+
     rerender(<LibraryListPage kind="liked" dir="rtl" />);
+    expect(screen.getByText('سجّل الدخول لعرض المرئيات التي أعجبتك.')).toBeInTheDocument();
     const arLink = screen.getByTestId('library-sign-in');
     expect(arLink).toHaveTextContent('تسجيل الدخول');
     expect(arLink).toHaveAttribute('href', '/api/auth/login?locale=ar&return=%2Far%2Flibrary%2Fliked');
+
+    rerender(<LibraryListPage kind="saved-posts" dir="rtl" />);
+    expect(screen.getByText('سجّل الدخول لعرض المنشورات التي حفظتها.')).toBeInTheDocument();
   });
 
-  it('shows a sign-in button on the signed-out Library hub (en + ar, #721)', () => {
+  it('shows a sign-in button and period-terminated copy on the signed-out Library hub (en + ar, #721)', () => {
     mockUser = null;
     mockLang = 'en';
     const { rerender } = render(<LibraryHubView dir="ltr" />);
-    expect(screen.getByTestId('library-signed-out')).toBeInTheDocument();
+    const signedOut = screen.getByTestId('library-signed-out');
+    expect(signedOut).toBeInTheDocument();
+    expect(signedOut.querySelector('svg')).toHaveClass('h-10', 'w-10');
+    expect(screen.getByText('Sign in to see your history, playlists and saved videos.')).toBeInTheDocument();
     expect(screen.getByTestId('library-sign-in')).toHaveTextContent('Sign in');
     expect(screen.getByTestId('library-sign-in')).toHaveAttribute('href', '/api/auth/login?locale=en&return=%2Fen%2Flibrary');
 
     mockLang = 'ar';
     rerender(<LibraryHubView dir="rtl" />);
+    expect(screen.getByText('سجّل الدخول لعرض سجلّك وقوائم التشغيل والمرئيات المحفوظة.')).toBeInTheDocument();
     expect(screen.getByTestId('library-sign-in')).toHaveTextContent('تسجيل الدخول');
     expect(screen.getByTestId('library-sign-in')).toHaveAttribute('href', '/api/auth/login?locale=ar&return=%2Far%2Flibrary');
   });

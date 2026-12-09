@@ -39,7 +39,7 @@ test.describe('watch history - anonymous', () => {
 
   for (const [locale, title, prompt] of [
     ['en', 'Watch History', 'Sign in to see your watch history.'],
-    ['ar', 'سجل المشاهدة', 'سجل الدخول لعرض سجل المشاهدة.'],
+    ['ar', 'سجل المشاهدة', 'سجّل الدخول لعرض سجل المشاهدة.'],
   ] as const) {
     test(`HIST-001 asks anonymous visitors to sign in (${locale})`, async ({ page }) => {
       await page.goto(`/${locale}/history`);

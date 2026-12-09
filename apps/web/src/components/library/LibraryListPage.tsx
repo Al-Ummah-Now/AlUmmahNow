@@ -3,7 +3,7 @@
 import { formatClock, formatDate, formatNumber, getLocalizedValue } from '@al-ummah/shared-types';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from '@/components/common/AppLink';
-import { ArrowDown, ArrowUp, Bookmark, Clock, Lock, Play, Shuffle, ThumbsUp, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bookmark, Clock, Heart, Lock, Play, Shuffle, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import VideoThumbnail, { THUMBNAIL_16_9 } from '@/components/VideoThumbnail';
 import { MetaParts } from '@/components/common/MetaParts';
@@ -21,7 +21,7 @@ import { LibraryService, type LibraryVideo, type SavedPost } from '@/services/ap
 import { fillTemplate } from '@/lib/i18n/translations/library-notifications';
 import { logger } from '@/lib/logger-client';
 import { SavedPostCard } from './SavedPostCard';
-import { LibrarySignInLink } from './LibrarySignInLink';
+import { LibrarySignedOutState } from './LibrarySignInLink';
 
 const PAGE_SIZE = 24;
 
@@ -134,19 +134,20 @@ export function LibraryListPage({ kind, dir }: Props) {
   };
 
   const meta = {
-    'watch-later': { title: texts.watchLater, empty: texts.emptyWatchLater, Icon: Clock },
-    liked: { title: texts.likedVideos, empty: texts.emptyLiked, Icon: ThumbsUp },
-    'saved-posts': { title: texts.savedPosts, empty: texts.emptySavedPosts, Icon: Bookmark },
+    'watch-later': { title: texts.watchLater, empty: texts.emptyWatchLater, signInPrompt: texts.signInPromptWatchLater, Icon: Clock },
+    liked: { title: texts.likedVideos, empty: texts.emptyLiked, signInPrompt: texts.signInPromptLiked, Icon: Heart },
+    'saved-posts': { title: texts.savedPosts, empty: texts.emptySavedPosts, signInPrompt: texts.signInPromptSavedPosts, Icon: Bookmark },
   }[kind];
 
   if (!user) {
     return (
-      <main dir={dir} className="mx-auto max-w-3xl px-4 py-12 text-center" data-testid="library-signed-out">
-        <meta.Icon className="mx-auto mb-3 h-10 w-10 text-[var(--fanous-color-text-secondary)]" aria-hidden="true" />
-        <h1 className="mb-2 text-2xl font-bold text-[var(--fanous-color-text-primary)]">{meta.title}</h1>
-        <p className="text-[var(--fanous-color-text-secondary)]">{texts.signInPrompt}</p>
-        <LibrarySignInLink fallbackPath={`/${lang}/library/${kind}`} />
-      </main>
+      <LibrarySignedOutState
+        dir={dir}
+        icon={meta.Icon}
+        title={meta.title}
+        message={meta.signInPrompt}
+        fallbackPath={`/${lang}/library/${kind}`}
+      />
     );
   }
 

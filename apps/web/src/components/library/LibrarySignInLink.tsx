@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import type { LucideIcon } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useLanguage } from '@/hooks/useLanguage';
 import { loginRoutePath } from '@/lib/auth/silent-sign-in';
@@ -30,5 +31,37 @@ export function LibrarySignInLink({ fallbackPath, search = '' }: LibrarySignInLi
     >
       {t.library.signIn}
     </a>
+  );
+}
+
+export interface LibrarySignedOutStateProps {
+  dir: 'ltr' | 'rtl';
+  icon: LucideIcon;
+  title: string;
+  message: string;
+  fallbackPath: string;
+  search?: string;
+}
+
+/**
+ * Shared signed-out state for the "You" section pages (Library, History,
+ * Continue watching, Watch later, Liked videos, Saved posts) so icon size,
+ * spacing, typography and sign-in action stay identical across all six (#721).
+ */
+export function LibrarySignedOutState({
+  dir,
+  icon: Icon,
+  title,
+  message,
+  fallbackPath,
+  search = '',
+}: LibrarySignedOutStateProps) {
+  return (
+    <main dir={dir} className="mx-auto max-w-3xl px-4 py-12 text-center" data-testid="library-signed-out">
+      <Icon className="mx-auto mb-3 h-10 w-10 text-[var(--fanous-color-text-secondary)]" aria-hidden="true" />
+      <h1 className="mb-2 text-2xl font-bold text-[var(--fanous-color-text-primary)]">{title}</h1>
+      <p className="text-[var(--fanous-color-text-secondary)]">{message}</p>
+      <LibrarySignInLink fallbackPath={fallbackPath} search={search} />
+    </main>
   );
 }

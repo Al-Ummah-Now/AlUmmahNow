@@ -32,7 +32,38 @@ const L = {
 
 /** `hub`: the "You" entry. In the collapsed rail it is an icon item; in the open rail and the drawer it reads as
  * the section's heading link ("You ›") over History, Watch later and Liked videos (owner, 2026-11-13). */
-interface Item { label: string; href: string; icon: LucideIcon; tab?: boolean; hub?: boolean; external?: boolean; testId?: string }
+interface Item {
+  label: string;
+  href: string;
+  icon: LucideIcon;
+  tab?: boolean;
+  hub?: boolean;
+  /** Extra section paths highlighted under this phone bottom-nav tab (e.g. History under You). */
+  tabPaths?: string[];
+  external?: boolean;
+  testId?: string;
+}
+
+export function matchNavPath(pathname: string, base: string, href: string): boolean {
+  const clean = href.replace(/\/$/, '');
+  return clean === base ? pathname === base || pathname === `${base}/` : pathname === clean || pathname.startsWith(`${clean}/`);
+}
+
+export function currentTabHref(
+  pathname: string,
+  base: string,
+  tabs: ReadonlyArray<{ href: string; tabPaths?: readonly string[] }>,
+): string | undefined {
+  let best: { href: string; len: number } | undefined;
+  for (const tab of tabs) {
+    for (const candidate of [tab.href, ...(tab.tabPaths ?? [])]) {
+      if (matchNavPath(pathname, base, candidate) && (!best || candidate.length > best.len)) {
+        best = { href: tab.href, len: candidate.length };
+      }
+    }
+  }
+  return best?.href;
+}
 
 export function AppShell() {
   const { t, lang, oppositeLanguage } = useLanguage();
@@ -76,7 +107,7 @@ export function AppShell() {
       ...(features.eventCalendar ? [{ label: c.events, href: `${base}/events`, icon: CalendarDays, testId: 'nav-events' }] : []),
     ] },
     { items: [
-      { label: t.navigation.library, href: `${base}/library`, icon: CircleUserRound, tab: true, hub: true },
+      { label: t.navigation.library, href: `${base}/library`, icon: CircleUserRound, tab: true, hub: true, tabPaths: [`${base}/history`] },
       { label: c.history, href: `${base}/history`, icon: History },
       { label: c.watchLater, href: `${base}/library/watch-later`, icon: Clock },
       { label: c.liked, href: `${base}/library/liked`, icon: Heart },
@@ -95,10 +126,7 @@ export function AppShell() {
     ] },
   ];
 
-  const matches = (href: string) => {
-    const clean = href.replace(/\/$/, '');
-    return clean === base ? pathname === base || pathname === `${base}/` : pathname === clean || pathname.startsWith(`${clean}/`);
-  };
+  const matches = (href: string) => matchNavPath(pathname, base, href);
   // One current item per list: when a parent and its sub-page are both listed ("You" and Watch later), only the
   // most specific match is the current page
   const currentOf = (hrefs: string[]) => hrefs.filter(matches).sort((a, b) => b.length - a.length)[0];
@@ -117,7 +145,7 @@ export function AppShell() {
   const environment = getEnvironment();
   const tabs = groups.flatMap((g) => g.items).filter((i) => i.tab);
   const currentRail = currentOf(groups.flatMap((g) => g.items).filter((i) => !i.external).map((i) => i.href));
-  const currentTab = currentOf(tabs.map((i) => i.href));
+  const currentTab = currentTabHref(pathname, base, tabs);
   const tab = (it: Item) => (
     <Link key={it.href} href={it.href} className="tb" aria-current={it.href === currentTab ? 'page' : undefined}><it.icon aria-hidden="true" /><span>{it.label}</span></Link>
   );

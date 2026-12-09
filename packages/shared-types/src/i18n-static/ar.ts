@@ -2454,7 +2454,7 @@ export const AR_TRANSLATIONS: AppTranslations = {
   watchHistory: {
     title: 'سجل المشاهدة',
     subtitle: 'المرئيات التي شاهدتها مؤخرًا',
-    signInRequired: 'سجل الدخول لعرض سجل المشاهدة.',
+    signInRequired: 'سجّل الدخول لعرض سجل المشاهدة.',
     empty: 'لا يوجد سجل مشاهدة بعد',
     emptyDescription: 'ستظهر هنا المرئيات التي تشاهدها.',
     browseVideos: 'تصفح المرئيات',
