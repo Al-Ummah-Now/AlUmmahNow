@@ -2,6 +2,9 @@
  * D11: renditions the creator encoded in desktop Studio (optional pre-encode).
  *
  * Studio declares the files, PUTs each one into a staging prefix of MEDIA_PRIVATE, then completes.
+ * A single-file rendition's `stream.mp4` (up to PREBUILT_LIMITS.maxSingleFileBytes) goes up in parts
+ * of PREBUILT_LIMITS.partBytes when it is larger than one PUT (prebuiltParts, prebuiltPartKey).
+ * Renditions are the ladder's rungs plus, optionally, the shared `audio` rendition.
  * The transcode job queued when the original upload completes carries the staging reference; the
  * media container verifies every rung against the ladder it would have encoded, decodes every
  * segment and checks the frames and audio match the source, then either uses them
@@ -9,8 +12,10 @@
  * writes its own master playlist and the staging prefix is deleted when the job ends.
  */
 import {
+	PREBUILT_AUDIO_RENDITION,
 	PREBUILT_LIMITS,
 	PREBUILT_RUNG_NAMES,
+	PREBUILT_SINGLE_FILE,
 	isPrebuiltStagingId,
 	newMediaRev,
 	prebuiltStagingPrefix,
@@ -44,11 +49,18 @@ export const manifestKey = (videoId: string, stagingId: string) => `${prebuiltSt
 
 export type PlanCheck = { ok: true; rungs: string[]; files: PrebuiltFile[]; bytes: number } | { ok: false; error: string; detail?: string };
 
-/** Checks what Studio declares: known rung names, every rung with a playlist, safe paths, sizes in bounds. */
+/** A rendition an upload may declare: a ladder rung, or the shared audio rendition. */
+const RENDITIONS: readonly string[] = [...PREBUILT_RUNG_NAMES, PREBUILT_AUDIO_RENDITION];
+
+/**
+ * Checks what Studio declares: known rendition names (at least one rung), every rendition with a
+ * playlist, safe paths, sizes in bounds (a single file up to maxSingleFileBytes, any other file up to maxFileBytes).
+ */
 export function checkPlan(input: { rungs: unknown; files: unknown; encoder?: unknown }): PlanCheck {
 	if (!Array.isArray(input.rungs) || input.rungs.length === 0) return { ok: false, error: 'invalid_rungs' };
 	const rungs = [...new Set(input.rungs as unknown[])];
-	if (rungs.length !== input.rungs.length || !rungs.every((r) => typeof r === 'string' && (PREBUILT_RUNG_NAMES as readonly string[]).includes(r))) return { ok: false, error: 'invalid_rungs' };
+	if (rungs.length !== input.rungs.length || !rungs.every((r) => typeof r === 'string' && RENDITIONS.includes(r))) return { ok: false, error: 'invalid_rungs' };
+	if (!rungs.some((r) => r !== PREBUILT_AUDIO_RENDITION)) return { ok: false, error: 'invalid_rungs' };
 	if (input.encoder !== undefined && (typeof input.encoder !== 'string' || !ENCODER.test(input.encoder))) return { ok: false, error: 'invalid_encoder' };
 	if (!Array.isArray(input.files) || input.files.length === 0) return { ok: false, error: 'invalid_files' };
 	if (input.files.length > PREBUILT_LIMITS.maxFiles) return { ok: false, error: 'too_many_files' };
@@ -60,7 +72,8 @@ export function checkPlan(input: { rungs: unknown; files: unknown; encoder?: unk
 		const m = FILE.exec(path);
 		if (!m || m[2] === '.' || m[2] === '..' || !rungs.includes(m[1]!) || seen.has(path)) return { ok: false, error: 'invalid_files', detail: path.slice(0, 80) };
 		const size = typeof f.bytes === 'number' && Number.isInteger(f.bytes) ? f.bytes : -1;
-		if (size <= 0 || size > PREBUILT_LIMITS.maxFileBytes) return { ok: false, error: 'invalid_files', detail: path };
+		const max = m[2] === PREBUILT_SINGLE_FILE ? PREBUILT_LIMITS.maxSingleFileBytes : PREBUILT_LIMITS.maxFileBytes;
+		if (size <= 0 || size > max) return { ok: false, error: 'invalid_files', detail: path };
 		seen.add(path);
 		bytes += size;
 		files.push({ path, bytes: size });
@@ -90,14 +103,25 @@ export async function readManifest(bucket: Bucket, videoId: string, stagingId: s
 	return obj ? ((await obj.json()) as PrebuiltManifest) : null;
 }
 
-/** Sizes of every staged file, from listings (no per-file HEAD). */
+const PART = /^_parts\/([A-Za-z0-9_-]{1,16}\/[A-Za-z0-9._-]{1,64})\/\d{5}$/;
+
+/**
+ * Sizes of every staged file, from listings (no per-file HEAD). A file staged in parts counts as the
+ * sum of its parts; each part was stored only at its exact size, so the sum is the declared size only
+ * when every part is there.
+ */
 export async function stagedSizes(bucket: Bucket, videoId: string, stagingId: string): Promise<Map<string, number>> {
 	const prefix = prebuiltStagingPrefix(videoId, stagingId);
 	const sizes = new Map<string, number>();
 	let cursor: string | undefined;
 	do {
 		const page = await bucket.list({ prefix, cursor, limit: 1000 });
-		for (const o of page.objects as Array<{ key: string; size: number }>) sizes.set(o.key.slice(prefix.length), o.size);
+		for (const o of page.objects as Array<{ key: string; size: number }>) {
+			const rel = o.key.slice(prefix.length);
+			const part = PART.exec(rel);
+			if (part) sizes.set(part[1]!, (sizes.get(part[1]!) ?? 0) + o.size);
+			else sizes.set(rel, o.size);
+		}
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);
 	return sizes;

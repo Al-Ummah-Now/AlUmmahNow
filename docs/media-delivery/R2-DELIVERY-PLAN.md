@@ -80,17 +80,41 @@ chips sorted by height.
 
 ```
 pub/<videoId>/<rev>/master.m3u8     (al-ummah-now-media[-env]; priv/… in al-ummah-now-media-private[-env])
-                    /<rung>/index.m3u8, init_<n>.mp4, seg_00000.m4s …   (fMP4 HLS, 6 s segments, 2 s GOP)
+                    /<rung>/index.m3u8, stream.mp4      (fMP4 HLS, video only, 6 s byte ranges, 2 s GOP)
+                    /audio/index.m3u8, stream.mp4       (the shared audio, AAC stereo 128k, when there is sound)
+                    /video.mp4                          (progressive MP4: 360p + the shared audio)
                     /thumb.jpg, thumb_640.jpg, preview.webp
 ```
+
+Each rendition is one byte-range file (`EXT-X-BYTERANGE`). A rung over 4 GiB (one R2 PUT) falls back to
+`init_<n>.mp4` + `seg_00000.m4s …`. Every rung points at the one audio rendition (`#EXT-X-MEDIA TYPE=AUDIO,
+GROUP-ID="aud"`), and each rung's `BANDWIDTH` includes the audio's. Renditions from before ENCODE_LADDER v3
+(init + segments, sound in every rung, 480p) keep playing as they are.
+
+Renditions encoded on a computer (D11, `apps/media/container/prebuilt.mjs`) are taken in this layout
+or in the older one. The single-file layout is checked as strictly as segments are:
+
+- the byte ranges start at 0, leave no gap or overlap, and end at the file's last byte;
+- no file is over 4 GiB;
+- the rungs are video only, and the audio rendition is AAC stereo within its bitrate;
+- the codecs, durations, keyframes, bitrates, colours and the ladder match;
+- the pictures and the sound match the original.
+
+A `stream.mp4` over one Worker request (32 MiB) is staged in parts (`?part=n`, at
+`staging/<video>/<staging>/_parts/<rung>/<file>/00001…`). `staging.internal` serves the parts to the container
+as one file.
+
+For a 1-hour pre-encoded video (3 rungs), that is about 9 objects (4 renditions × 2, plus the master) instead
+of about 1,810 (600 segments + init + playlist per rung, plus the master), and the sound is stored once
+instead of three times.
 
 Segments, stills and rendition playlists are written first and `master.m3u8` last, so a player
 never sees a playlist whose segments aren't in R2 yet. Sizes and timings go to the video record
 (`r2.result`).
 
-Ladder (H.264 high, AAC 128k): 360p, 480p, 720p, 1080p, never above the source. Shorts (portrait)
+Ladder (H.264 high, AAC 128k once): 360p, 720p, 1080p, never above the source. Shorts (portrait)
 use the same rungs by short side (360×640 … 1080×1920). CRF 23 with `maxrate` caps per rung:
-0.8 / 1.4 / 2.8 / 5 Mbps.
+0.8 / 2.8 / 5 Mbps.
 
 Colors: everything published (rungs, MP4, thumbnails, preview) is SDR BT.709, limited range, and tagged so,
 whatever the source (`apps/media/container/colour.mjs`). HLG and PQ (Dolby Vision over either included) are

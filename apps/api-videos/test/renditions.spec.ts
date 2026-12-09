@@ -4,9 +4,9 @@
  */
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { PREBUILT_LIMITS, prebuiltStagingPrefix, type TranscodeJobMessage, type TranscodeResult } from '@al-ummah/shared-types';
+import { PREBUILT_LIMITS, prebuiltPartKey, prebuiltParts, prebuiltStagingPrefix, type TranscodeJobMessage, type TranscodeResult } from '@al-ummah/shared-types';
 import { RenditionFilePut, RenditionsCancel, RenditionsComplete, RenditionsCreate } from '../src/endpoints/video/renditions';
-import { checkPlan, manifestKey, sweepStaging } from '../src/lib/media/prebuilt';
+import { checkPlan, manifestKey, stagedSizes, sweepStaging } from '../src/lib/media/prebuilt';
 import { readAtMost } from '../src/lib/media/prebuiltUploads';
 import { applyJobEvent, clearDeliverySettingsCache, enqueueTranscode, withPrebuiltOutcome } from '../src/lib/media/r2-delivery';
 import { Hono } from 'hono';
@@ -86,7 +86,7 @@ describe('staging pre-encoded renditions', () => {
 		assert.equal(res.status, 201);
 		const id = body.data.stagingId;
 		assert.match(id, /^[a-f0-9]{16}$/);
-		assert.deepEqual({ ...body.data, stagingId: 'x', createdAt: 'x' }, { stagingId: 'x', status: 'uploading', rungs: ['360p'], files: 3, bytes: 12, createdAt: 'x', encoder: 'Media Foundation (NVENC)', maxFileBytes: PREBUILT_LIMITS.maxFileBytes });
+		assert.deepEqual({ ...body.data, stagingId: 'x', createdAt: 'x' }, { stagingId: 'x', status: 'uploading', rungs: ['360p'], files: 3, bytes: 12, createdAt: 'x', encoder: 'Media Foundation (NVENC)', maxFileBytes: PREBUILT_LIMITS.maxFileBytes, partBytes: PREBUILT_LIMITS.partBytes });
 		assert.ok(e.MEDIA_PRIVATE.store.has(manifestKey(ID, id)));
 
 		// Not yet complete
@@ -242,6 +242,65 @@ describe('admin import renditions (TA-12)', () => {
 	});
 });
 
+describe('single-file renditions in parts (stream.mp4 above one PUT)', () => {
+	beforeEach(() => clearDeliverySettingsCache());
+	const P = PREBUILT_LIMITS.partBytes;
+	const BIG = P + 10;
+	const SINGLE = {
+		rungs: ['360p', 'audio'],
+		files: [
+			{ path: '360p/index.m3u8', bytes: 4 },
+			{ path: '360p/stream.mp4', bytes: BIG },
+			{ path: 'audio/index.m3u8', bytes: 4 },
+			{ path: 'audio/stream.mp4', bytes: 7 },
+		],
+	};
+	const putPart = (e: ReturnType<typeof env>, id: string, path: string, bytes: number, part?: string) =>
+		app().request(`/api/videos/${ID}/renditions/${id}/files/${path}${part ? `?part=${part}` : ''}`, { method: 'PUT', body: new Uint8Array(bytes) }, e as never);
+
+	it('takes each part at its exact size, counts the file complete only with every part, and hands the audio rendition on', async () => {
+		const e = env();
+		const res = await app().request(`/api/videos/${ID}/renditions`, json(SINGLE), e as never);
+		assert.equal(res.status, 201);
+		const data = ((await res.json()) as any).data;
+		assert.equal(data.partBytes, P);
+		const id = data.stagingId;
+
+		// A file above one PUT needs its part number, within 1…n, each at its size
+		const whole = await putPart(e, id, '360p/stream.mp4', 10);
+		assert.equal(whole.status, 400);
+		assert.match(JSON.stringify(await whole.json()), /part_required/);
+		assert.equal((await putPart(e, id, '360p/stream.mp4', 10, '3')).status, 400);
+		assert.equal((await putPart(e, id, '360p/stream.mp4', 10, '0')).status, 400);
+		assert.equal((await putPart(e, id, '360p/stream.mp4', 11, '2')).status, 400);
+		// A file of one PUT takes no part number
+		assert.equal((await putPart(e, id, 'audio/stream.mp4', 7, '1')).status, 400);
+
+		for (const [path, bytes] of [['360p/index.m3u8', 4], ['audio/index.m3u8', 4], ['audio/stream.mp4', 7]] as const) assert.equal((await putPart(e, id, path, bytes)).status, 204);
+		assert.equal((await putPart(e, id, '360p/stream.mp4', 10, '2')).status, 204);
+		const missing = await app().request(`/api/videos/${ID}/renditions/${id}/complete`, { method: 'POST' }, e as never);
+		assert.equal(missing.status, 409);
+		assert.deepEqual(((await missing.json()) as any).missing, ['360p/stream.mp4']);
+
+		assert.equal((await putPart(e, id, '360p/stream.mp4', P, '1')).status, 204);
+		assert.ok(e.MEDIA_PRIVATE.store.has(prebuiltPartKey(ID, id, '360p/stream.mp4', 1)));
+		assert.ok(!e.MEDIA_PRIVATE.store.has(`${prebuiltStagingPrefix(ID, id)}360p/stream.mp4`));
+		assert.equal((await stagedSizes(e.MEDIA_PRIVATE, ID, id)).get('360p/stream.mp4'), BIG);
+		const done = await app().request(`/api/videos/${ID}/renditions/${id}/complete`, { method: 'POST' }, e as never);
+		assert.equal(done.status, 200);
+
+		assert.equal((await enqueueTranscode(e as never, ID, 'upload')).queued, true);
+		assert.deepEqual((e.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage).prebuilt, { stagingId: id, rungs: ['360p', 'audio'] });
+
+		// Cancel drops the parts too
+		const e2 = env();
+		const id2 = ((await (await app().request(`/api/videos/${ID}/renditions`, json(SINGLE), e2 as never)).json()) as any).data.stagingId;
+		assert.equal((await putPart(e2, id2, '360p/stream.mp4', 10, '2')).status, 204);
+		assert.equal((await app().request(`/api/videos/${ID}/renditions/${id2}`, { method: 'DELETE' }, e2 as never)).status, 200);
+		assert.equal([...e2.MEDIA_PRIVATE.store.keys()].filter((k) => k.includes('/_parts/')).length, 0);
+	});
+});
+
 describe('rendition file bodies', () => {
 	const stream = (...chunks: number[]) =>
 		new ReadableStream<Uint8Array>({
@@ -277,10 +336,33 @@ describe('plan checks', () => {
 		assert.equal((checkPlan({ ...PLAN, encoder: '<script>' }) as any).error, 'invalid_encoder');
 	});
 
+	it('single-file renditions and the shared audio rendition', () => {
+		const single = { rungs: ['360p', '720p', 'audio'], files: ['360p', '720p', 'audio'].flatMap((r) => [{ path: `${r}/index.m3u8`, bytes: 400 }, { path: `${r}/stream.mp4`, bytes: PREBUILT_LIMITS.maxFileBytes * 20 }]) };
+		const ok = checkPlan(single);
+		assert.equal(ok.ok, true, JSON.stringify(ok));
+		// stream.mp4 may pass one PUT, up to what one R2 PUT of the server's own encode holds; nothing else may
+		assert.equal((checkPlan({ ...single, files: [...single.files.slice(0, 5), { path: 'audio/stream.mp4', bytes: PREBUILT_LIMITS.maxSingleFileBytes + 1 }] }) as any).error, 'invalid_files');
+		assert.equal((checkPlan({ ...PLAN, files: [...FILES, { path: '360p/seg_00002.m4s', bytes: PREBUILT_LIMITS.maxFileBytes * 2 }] }) as any).error, 'invalid_files');
+		// The audio rendition needs its playlist, and never comes alone
+		assert.equal((checkPlan({ ...single, files: single.files.filter((f) => f.path !== 'audio/index.m3u8') }) as any).detail, 'audio/index.m3u8');
+		assert.equal((checkPlan({ rungs: ['audio'], files: [{ path: 'audio/index.m3u8', bytes: 4 }] }) as any).error, 'invalid_rungs');
+		assert.equal((checkPlan({ ...single, rungs: ['360p', '720p', 'audio', 'video'] }) as any).error, 'invalid_rungs');
+	});
+
+	it('parts: one PUT up to maxFileBytes, then partBytes each and the rest last', () => {
+		const P = PREBUILT_LIMITS.partBytes;
+		assert.equal(prebuiltParts(PREBUILT_LIMITS.maxFileBytes).count, 1);
+		const p = prebuiltParts(P * 2 + 5);
+		assert.equal(p.count, 3);
+		assert.deepEqual([p.size(1), p.size(2), p.size(3)], [P, P, 5]);
+		assert.equal(prebuiltPartKey(ID, '0123456789abcdef', '720p/stream.mp4', 2), `staging/${ID}/0123456789abcdef/_parts/720p/stream.mp4/00002`);
+	});
+
 	it('the result keeps only a known rejection reason', () => {
 		const base = { rungs: [], objects: 0, bytes: 0, durationSeconds: 0, source: { width: 1, height: 1, durationSeconds: 0, bytes: 0, hasAudio: false }, timings: { downloadMs: 0, transcodeMs: 0, uploadMs: 0, totalMs: 0 }, thumbnail: 't' };
 		assert.deepEqual(withPrebuiltOutcome({ ...base, prebuilt: { used: false, reason: 'size', rung: '720p' } } as never).prebuilt, { used: false, reason: 'size', rung: '720p' });
 		assert.deepEqual(withPrebuiltOutcome({ ...base, prebuilt: { used: false, reason: 'rm -rf' } } as never).prebuilt, { used: false, reason: 'error' });
+		assert.deepEqual(withPrebuiltOutcome({ ...base, prebuilt: { used: false, reason: 'byte_ranges', rung: 'audio' } } as never).prebuilt, { used: false, reason: 'byte_ranges', rung: 'audio' });
 		assert.equal(withPrebuiltOutcome(base as never).prebuilt, undefined);
 	});
 });

@@ -19,6 +19,7 @@ import { bucketFor, errorText, log, type Env } from './env';
 import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject } from './jobs';
 import { reportAudioPackage, reportAudioProbe, reportAudioProfile, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
 import { answerUpload } from './uploads';
+import { stagedResponse } from './staging';
 import { packageKeyAllowed, serveAudioUpload } from './audio';
 import { LEASE_MS, slotsOf } from './slot-state';
 import { studioClipSource, studioRenderDecision } from './studio-render';
@@ -133,14 +134,13 @@ export class Transcoder extends Container<Env> {
 			if (!keyAllowed(ctx.params.prefix, key)) return new Response('key outside the job', { status: 403 });
 			return renditionObject(bucketFor(env, key), key, req.headers.get('range'));
 		},
-		/** GET http://staging.internal/<rung>/<file> → the creator's pre-encoded rendition files (D11; read only, this job's staging prefix) */
+		/** GET http://staging.internal/<rendition>/<file> → the creator's pre-encoded rendition files (D11; read only, this job's staging prefix) */
 		async staging(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string; rungs: string }>): Promise<Response> {
 			if (req.method !== 'GET') return new Response('method', { status: 405 });
 			const key = stagedKey({ prefix: ctx.params.prefix, rungs: ctx.params.rungs.split(',') }, decodeURIComponent(new URL(req.url).pathname.slice(1)));
 			if (!key) return new Response('key outside the job', { status: 403 });
-			const obj = await env.MEDIA_PRIVATE.get(key);
-			if (!obj) return new Response('missing', { status: 404 });
-			return new Response(obj.body, { headers: { 'content-length': String(obj.size) } });
+			// A single-file rendition's stream.mp4 above one PUT was staged in parts: served joined
+			return stagedResponse(env.MEDIA_PRIVATE, ctx.params.prefix, key);
 		},
 		/** The legacy job only writes its own private candidate JPEGs. */
 		async choices(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {

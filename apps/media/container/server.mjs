@@ -22,17 +22,17 @@ import { spawn } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { clearTimeout, setTimeout } from 'node:timers';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { openOriginalInput, originalBytes } from './original-input.mjs';
-import { colourOf, colourPlan, cubeText, hasHdrData, toSdrFilters } from './colour.mjs';
+import { colourOf, colourPlan, cubeText, hasHdrData, SDR_TAGS, toSdrFilters } from './colour.mjs';
 import { AUDIO_RENDITION, bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, publishedMaster, segmentCount, singleFileFits, stillsArgs, stillWithFallbacks } from './ladder.mjs';
 import { noVideoStreamError, SourceFacts, sourceChanged, streamFacts } from './source-facts.mjs';
 import { RungTracker, uploadByPlan, uploadPlan } from './rungs.mjs';
-import { ENVELOPE_RATE, MATCH_FRAME_SIZE, avcCodec, contentMatches, envelope, frameDistance, masterPlaylist, matchFilters, matchTimes, mediaPlaylist, offeredRungs, parseMediaPlaylist, stagedPathAllowed, verifyRenditions } from './prebuilt.mjs';
+import { ENVELOPE_RATE, MATCH_FRAME_SIZE, audioMatches, avcCodec, byteRangeProblem, contentMatches, envelope, frameDistance, masterPlaylist, matchFilters, matchTimes, mediaPlaylist, offeredRungs, parseMediaPlaylist, renditionBitrates, renditionFiles, sharedAudioMaster, stagedPathAllowed, verifyRenditions } from './prebuilt.mjs';
 import { audioFailure, audioStreams, folderUploadOrder, masterVariants, normaliseArgs, packageMaster, splitRungArgs, TRACK_FILE, trackHlsArgs } from './audio.mjs';
 import { writeThumbnailChoices } from './thumbnail-choices.mjs';
 import { audioProfileArgs, buildAudioProfile, concatList, createProfileCollector, profileDuration } from './audio-profile.mjs';
@@ -336,7 +336,7 @@ function audioProfileJobOk(job) {
  * cuts (near-duplicates dropped), and 16 kHz audio chunks, uploaded under the job's review prefix,
  * the manifest last. Never fails the transcode: returns { manifestKey } or { failed: true }.
  */
-async function extractReview(job, src, info) {
+async function extractReview(job, src, info, audioSrc = src) {
 	const dir = join(WORK, 'review');
 	try {
 		await rm(dir, { recursive: true, force: true });
@@ -348,7 +348,7 @@ async function extractReview(job, src, info) {
 		const frames = thinFrames(files.map((file, i) => ({ file, atMs: times[i] ?? Math.round(i * interval * 1000) })), job.review.maxFrames);
 		let audioCount = 0;
 		if (info.hasAudio) {
-			await run('ffmpeg', audioArgs({ input: src, out: join(dir, 'audio') }));
+			await run('ffmpeg', audioArgs({ input: audioSrc, out: join(dir, 'audio') }));
 			audioCount = (await readdir(join(dir, 'audio'))).filter((f) => f.endsWith('.mp3')).length;
 		}
 		for (let i = 0; i < frames.length; i += UPLOAD_CONCURRENCY) {
@@ -437,26 +437,52 @@ async function fetchRendition(rel, dest) {
 	});
 }
 
-/** GET one pre-encoded file (staging.internal, this job's staging prefix, read only). False when it is not there. */
+/**
+ * GET one pre-encoded file (staging.internal, this job's staging prefix, read only) into a file, streamed
+ * to disk: a single-file rendition of a long video is gigabytes. False when it is not there.
+ */
 async function fetchStaged(rel, dest) {
 	return retrying(`staged ${rel}`, async () => {
 		const res = await fetch(`http://staging.internal/${rel}`);
-		if (res.status === 404) return false;
+		if (res.status === 404) {
+			await res.arrayBuffer().catch(() => undefined);
+			return false;
+		}
 		if (!res.ok) throw new Error(`staged ${rel} HTTP ${res.status}`);
-		await writeFile(dest, Buffer.from(await res.arrayBuffer()));
+		if (!res.body) await writeFile(dest, Buffer.alloc(0));
+		else await pipeline(Readable.fromWeb(res.body), createWriteStream(dest));
 		return true;
 	});
 }
 
-/** init + one segment as a playable file, for ffprobe and the decode check. */
-async function joined(dir, init, seg) {
-	const file = join(dir, `.check-${seg}.mp4`);
-	await writeFile(file, Buffer.concat([await readFile(join(dir, init)), await readFile(join(dir, seg))]));
+/** A first segment larger than this is not read for probing (the bitrate check refuses it anyway). */
+const PROBE_SEGMENT_MAX_BYTES = 64 * 1024 * 1024;
+
+/** A whole file, or the byte range of it. */
+async function readPart(path, range) {
+	if (!range) return readFile(path);
+	const fh = await open(path, 'r');
+	try {
+		const buf = Buffer.alloc(range.length);
+		const { bytesRead } = await fh.read(buf, 0, range.length, range.offset);
+		return buf.subarray(0, bytesRead);
+	} finally {
+		await fh.close();
+	}
+}
+
+/** init + the first segment as a playable file (byte ranges of one file, or two files), for ffprobe. */
+async function joined(dir, pl) {
+	const seg = pl.segments[0];
+	const file = join(dir, `.check-first.mp4`);
+	await writeFile(file, Buffer.concat([await readPart(join(dir, pl.init), pl.initRange), await readPart(join(dir, seg.file), seg.range)]));
 	return file;
 }
 
 async function probeRendition(dir, pl) {
-	const file = await joined(dir, pl.init, pl.segments[0].file);
+	const first = pl.segments[0];
+	if ((first.range?.length ?? 0) > PROBE_SEGMENT_MAX_BYTES || (pl.initRange?.length ?? 0) > PROBE_SEGMENT_MAX_BYTES) return null;
+	const file = await joined(dir, pl);
 	try {
 		const json = JSON.parse(await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', file]));
 		const v = (json.streams || []).find((x) => x.codec_type === 'video');
@@ -508,12 +534,16 @@ async function loudness(input) {
 
 /**
  * Do the pre-encoded renditions show and sound like the source (prebuilt.mjs contentMatches)? Every
- * rung is compared at fresh random times; the source's frames are grabbed once per time.
+ * rung is compared at fresh random times; the source's frames are grabbed once per time. With
+ * `audioPlaylist` (the shared audio rendition) the rungs are video only: their pictures are compared,
+ * and the sound once, from the audio rendition.
  */
-async function compareRungs(src, playlists, info) {
+async function compareRungs(src, playlists, info, audioPlaylist) {
 	const times = matchTimes(info.durationSeconds, undefined, () => randomInt(0, 1_000_000) / 1_000_000);
-	// The source as viewers get it: an HDR one is tone mapped before it is compared
-	const sdr = toSdrFilters(info.plan, { cube: info.cube });
+	// The source as viewers get it: an HDR one is tone mapped before it is compared. Both sides are read
+	// as BT.709, which is what the encode tags every rung: FFmpeg reads an untagged picture's grey
+	// differently from a tagged one (~13 of 255), and older clients' rungs may carry no tags
+	const sdr = toSdrFilters(info.plan, { cube: info.cube }) || SDR_TAGS;
 	const sourceFrames = [];
 	for (const t of times) sourceFrames.push(await greyFrame(src, t, false, sdr));
 	let sourceEnvelope = null;
@@ -529,14 +559,14 @@ async function compareRungs(src, playlists, info) {
 		const frameDistances = [];
 		let exact = 0;
 		for (let i = 0; i < times.length; i++) {
-			let frame = await greyFrame(playlist, times[i]);
+			let frame = await greyFrame(playlist, times[i], false, SDR_TAGS);
 			let reference = sourceFrames[i];
 			// Some files do not seek everywhere (e.g. some muxers' last segment): decode up to the instant
 			// before calling it a mismatch, a couple of times per rung at most (a file that never seeks
 			// is refused rather than decoded over and over)
 			if (!frame && exact < EXACT_FRAMES_PER_RUNG) {
 				exact++;
-				frame = await greyFrame(playlist, times[i], true);
+				frame = await greyFrame(playlist, times[i], true, SDR_TAGS);
 			}
 			if (frame && !reference && sourceExact < EXACT_FRAMES_PER_RUNG) {
 				sourceExact++;
@@ -545,48 +575,59 @@ async function compareRungs(src, playlists, info) {
 			frameDistances.push(frameDistance(reference, frame));
 		}
 		let renditionEnvelope = null;
-		if (sourceEnvelope) {
+		if (sourceEnvelope && !audioPlaylist) {
 			try {
 				renditionEnvelope = await loudness(playlist);
 			} catch {
 				return { ok: false, reason: 'audio_mismatch', rung: name };
 			}
 		}
-		const verdict = contentMatches({ frameDistances, sourceEnvelope, renditionEnvelope });
+		const verdict = contentMatches({ frameDistances, sourceEnvelope: audioPlaylist ? null : sourceEnvelope, renditionEnvelope });
 		if (!verdict.ok) return { ...verdict, rung: name };
+	}
+	if (audioPlaylist) {
+		let heard = null;
+		try {
+			heard = sourceEnvelope ? await loudness(audioPlaylist) : null;
+		} catch {
+			heard = null;
+		}
+		if (!sourceEnvelope || !audioMatches(sourceEnvelope, heard)) return { ok: false, reason: 'audio_mismatch', rung: AUDIO_RENDITION };
 	}
 	return { ok: true };
 }
 
 /**
  * D11: use the renditions the creator encoded in desktop Studio when they match, exactly, what this
- * server would have encoded for this source (prebuilt.mjs). On a pass the rungs sit in `out` with
- * our own master playlist and the encode is skipped; anything else leaves `out` empty and says why,
- * and the normal encode runs. Never throws.
+ * server would have encoded for this source (prebuilt.mjs). On a pass the renditions sit in `out` with
+ * our own media and master playlists and the encode is skipped; anything else leaves `out` empty and
+ * says why, and the normal encode runs. Never throws.
+ * Either layout is taken: video-only rungs beside one shared `audio` rendition, each one byte-range
+ * stream.mp4 (the server's own; `sharedAudio` in the answer), or init + segments with the audio in
+ * every rung (older encoders).
  */
 async function usePrebuilt(job, src, info, rungs, out) {
 	const names = rungs.map((r) => r.name);
 	const cleanup = async () => {
-		for (const n of new Set([...names, ...job.prebuilt.rungs])) await rm(join(out, n), { recursive: true, force: true }).catch(() => undefined);
+		for (const n of new Set([...names, ...job.prebuilt.rungs, AUDIO_RENDITION])) await rm(join(out, n), { recursive: true, force: true }).catch(() => undefined);
 		await rm(join(out, 'master.m3u8'), { force: true }).catch(() => undefined);
 	};
 	try {
 		// An encoder on an older ladder also sends 480p: left in staging, the other rungs still count
 		const offered = offeredRungs(job.prebuilt.rungs, names);
 		if (!offered) return { used: false, reason: 'rungs_mismatch' };
-		const checks = [];
-		for (const name of offered) {
+		const sharedAudio = job.prebuilt.rungs.includes(AUDIO_RENDITION);
+		const allowed = [...names, ...(sharedAudio ? [AUDIO_RENDITION] : [])];
+		/** One rendition's playlist and files into out/<name>, then its probe. Null when its playlist is missing. */
+		const fetchOne = async (name) => {
 			const dir = join(out, name);
 			await mkdir(dir, { recursive: true });
-			if (!(await fetchStaged(`${name}/index.m3u8`, join(dir, 'index.m3u8')))) {
-				await cleanup();
-				return { used: false, reason: 'file_missing', rung: name };
-			}
-			const playlist = parseMediaPlaylist(await readFile(join(dir, 'index.m3u8'), 'utf8'));
+			if (!(await fetchStaged(`${name}/index.m3u8`, join(dir, 'index.m3u8')))) return null;
+			const playlist = parseMediaPlaylist(await readFile(join(dir, 'index.m3u8'), 'utf8'), { byteRange: true });
 			const sizes = {};
 			let probed = null;
 			if (playlist.ok) {
-				const files = [playlist.init, ...playlist.segments.map((x) => x.file)].filter((f) => stagedPathAllowed(`${name}/${f}`, names));
+				const files = renditionFiles(playlist).filter((f) => stagedPathAllowed(`${name}/${f}`, allowed));
 				for (let i = 0; i < files.length; i += UPLOAD_CONCURRENCY) {
 					await Promise.all(
 						files.slice(i, i + UPLOAD_CONCURRENCY).map(async (f) => {
@@ -594,19 +635,38 @@ async function usePrebuilt(job, src, info, rungs, out) {
 						}),
 					);
 				}
-				if (sizes[playlist.init] && sizes[playlist.segments[0].file]) probed = await probeRendition(dir, playlist);
+				// Probed only when its files are there and its byte ranges are sound (verifyRenditions says which)
+				if (sizes[playlist.init] && sizes[playlist.segments[0].file] && !byteRangeProblem(playlist, sizes)) probed = await probeRendition(dir, playlist);
 			}
-			checks.push({ name, playlist, sizes, probe: probed });
+			return { name, playlist, sizes, probe: probed };
+		};
+		const checks = [];
+		for (const name of offered) {
+			const c = await fetchOne(name);
+			if (!c) {
+				await cleanup();
+				return { used: false, reason: 'file_missing', rung: name };
+			}
+			checks.push(c);
 		}
-		const verdict = verifyRenditions({ ladder: rungs, source: info, rungs: checks });
+		let audio = null;
+		if (sharedAudio) {
+			audio = await fetchOne(AUDIO_RENDITION);
+			if (!audio) {
+				await cleanup();
+				return { used: false, reason: 'file_missing', rung: AUDIO_RENDITION };
+			}
+		}
+		const verdict = verifyRenditions({ ladder: rungs, source: info, rungs: checks, audio });
 		if (!verdict.ok) {
 			await cleanup();
 			return { used: false, reason: verdict.reason, ...(verdict.rung ? { rung: verdict.rung } : {}) };
 		}
+		const all = audio ? [...checks, audio] : checks;
 		// Our own media playlists replace the uploaded ones before anything reads them
-		for (const c of checks) await writeFile(join(out, c.name, 'index.m3u8'), mediaPlaylist(c.playlist));
-		// Every segment of every rung decodes end to end: any decoder error fails it
-		for (const c of checks) {
+		for (const c of all) await writeFile(join(out, c.name, 'index.m3u8'), mediaPlaylist(c.playlist));
+		// Every segment of every rendition decodes end to end: any decoder error fails it
+		for (const c of all) {
 			try {
 				await run('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-xerror', '-i', join(out, c.name, 'index.m3u8'), '-f', 'null', '-']);
 			} catch {
@@ -616,7 +676,7 @@ async function usePrebuilt(job, src, info, rungs, out) {
 		}
 		// Every rung shows and sounds like the source the server probed (review and stills then run
 		// on the top rung, the one viewers get at full size)
-		const match = await compareRungs(src, Object.fromEntries(checks.map((c) => [c.name, join(out, c.name, 'index.m3u8')])), info);
+		const match = await compareRungs(src, Object.fromEntries(checks.map((c) => [c.name, join(out, c.name, 'index.m3u8')])), info, audio ? join(out, AUDIO_RENDITION, 'index.m3u8') : undefined);
 		if (!match.ok) {
 			await cleanup();
 			return { used: false, reason: match.reason, rung: match.rung };
@@ -624,12 +684,17 @@ async function usePrebuilt(job, src, info, rungs, out) {
 		const top = rungs[rungs.length - 1].name;
 		const master = checks.map((c) => {
 			const r = rungs.find((x) => x.name === c.name);
-			const peak = Math.max(...c.playlist.segments.map((x) => (c.sizes[x.file] * 8) / x.seconds));
+			const rate = renditionBitrates(c.playlist, c.sizes);
 			const codecs = [avcCodec(c.probe.video.profile, c.probe.video.level), ...(c.probe.audio ? ['mp4a.40.2'] : [])].join(',');
-			return { name: c.name, width: r.width, height: r.height, bandwidth: peak, codecs };
+			return { name: c.name, width: r.width, height: r.height, bandwidth: rate.peak, average: rate.average, codecs };
 		});
-		await writeFile(join(out, 'master.m3u8'), masterPlaylist(master));
-		return { used: true, top: join(out, top, 'index.m3u8') };
+		if (audio) {
+			const rate = renditionBitrates(audio.playlist, audio.sizes);
+			await writeFile(join(out, 'master.m3u8'), sharedAudioMaster(master, { bandwidth: rate.peak, average: rate.average }));
+		} else {
+			await writeFile(join(out, 'master.m3u8'), masterPlaylist(master));
+		}
+		return { used: true, top: join(out, top, 'index.m3u8'), sharedAudio: !!audio };
 	} catch (error) {
 		await cleanup();
 		return { used: false, reason: 'error', detail: String(error?.message || error).slice(0, 120) };
@@ -755,9 +820,9 @@ async function runTranscode(job, openRemote) {
 		const master = join(out, 'master.m3u8');
 		await writeFile(master, publishedMaster(await readFile(master, 'utf8'), { hasAudio: info.hasAudio }));
 	}
-	// The server's own encode has video-only rungs and one shared audio rendition; a creator's
-	// pre-encoded rungs carry their audio inside
-	const sharedAudio = !prebuilt?.used && info.hasAudio;
+	// The server's own encode has video-only rungs and one shared audio rendition; so do a creator's
+	// pre-encoded renditions in that layout, while older ones carry their audio inside every rung
+	const sharedAudio = prebuilt?.used ? prebuilt.sharedAudio : info.hasAudio;
 	// Stills and review come from what viewers will get: the creator's top rung when it is used
 	const published = prebuilt?.used ? prebuilt.top : src;
 	// The creator's rung is SDR already; the source needs its plan
@@ -798,7 +863,8 @@ async function runTranscode(job, openRemote) {
 	}
 	// Review media from the published content (the source, or the creator's top rung), before the
 	// source is deleted (only when the job asks for it)
-	const review = job.review && job.reviewPrefix ? await extractReview(job, published, shown) : undefined;
+	// (a creator's video-only rungs have their sound in the shared audio rendition)
+	const review = job.review && job.reviewPrefix ? await extractReview(job, published, shown, prebuilt?.used && sharedAudio ? join(out, AUDIO_RENDITION, 'index.m3u8') : published) : undefined;
 	await rm(localSource, { force: true });
 	const tTranscode = Date.now();
 

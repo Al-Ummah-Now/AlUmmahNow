@@ -139,6 +139,11 @@ export const PREBUILT_REJECTIONS = [
 	'playlist_extinf',
 	'playlist_empty',
 	'playlist_duplicates',
+	// Single-file renditions: byte ranges that do not tile the file from byte 0 to its end, or a file
+	// above PREBUILT_LIMITS.maxSingleFileBytes (one R2 PUT)
+	'playlist_byterange',
+	'byte_ranges',
+	'file_too_large',
 	'no_video',
 	'video_codec',
 	'pixel_format',
@@ -561,7 +566,9 @@ export function mediaPrefix(access: MediaAccess, videoId: string, rev: string): 
 
 /**
  * D11: where desktop Studio's pre-encoded renditions wait (MEDIA_PRIVATE) until the transcode job
- * verifies them; deleted when the job ends. `<prefix><rung>/index.m3u8`, `init.mp4`, `seg_00001.m4s` …
+ * verifies them; deleted when the job ends. `<prefix><rung>/index.m3u8` with `stream.mp4` (one
+ * byte-range file) or `init.mp4`, `seg_00001.m4s` …; `<prefix>audio/…` for a shared audio rendition.
+ * A file above PREBUILT_LIMITS.maxFileBytes is staged in parts (prebuiltPartKey).
  */
 export function prebuiltStagingPrefix(videoId: string, stagingId: string): string {
 	return `staging/${videoId}/${stagingId}/`;
@@ -570,12 +577,43 @@ export function prebuiltStagingPrefix(videoId: string, stagingId: string): strin
 /** The ladder's rung names (apps/media/container/ladder.mjs RUNGS); pre-encoded rungs must be among them. */
 export const PREBUILT_RUNG_NAMES = ['360p', '480p', '720p', '1080p'] as const;
 
+/**
+ * The shared audio rendition a pre-encoded upload may carry beside video-only rungs, as the server's
+ * own encode does (apps/media/container/ladder.mjs AUDIO_RENDITION): `audio/index.m3u8` + its file.
+ */
+export const PREBUILT_AUDIO_RENDITION = 'audio';
+
+/** The one byte-range file of a single-file rendition (ladder.mjs STREAM_FILE). */
+export const PREBUILT_SINGLE_FILE = 'stream.mp4';
+
+/**
+ * Where part `n` (1-based) of a staged file above PREBUILT_LIMITS.maxFileBytes waits. Parts are never
+ * read on their own: the media Worker's staging.internal serves the file as the parts joined in order.
+ */
+export function prebuiltPartKey(videoId: string, stagingId: string, path: string, n: number): string {
+	return `${prebuiltStagingPrefix(videoId, stagingId)}_parts/${path}/${String(n).padStart(5, '0')}`;
+}
+
+/** How many parts a staged file of `bytes` goes up in (1 when it fits in one PUT), and the size of part `n`. */
+export function prebuiltParts(bytes: number): { count: number; size: (n: number) => number } {
+	const per = PREBUILT_LIMITS.partBytes;
+	const count = bytes > PREBUILT_LIMITS.maxFileBytes ? Math.ceil(bytes / per) : 1;
+	return { count, size: (n) => (count === 1 ? bytes : n < count ? per : bytes - per * (count - 1)) };
+}
+
 /** Limits of one pre-encoded upload (POST /api/videos/:id/renditions). */
 export const PREBUILT_LIMITS = {
 	/** Files across all rungs (a 6-hour 1080p video is about 14,500 segments) */
 	maxFiles: 16_000,
-	/** One file (segments are 6 s; 32 MiB is far above 1080p at its cap) */
+	/** One file in one PUT (segments are 6 s; 32 MiB is far above 1080p at its cap) */
 	maxFileBytes: 32 * 1024 * 1024,
+	/**
+	 * A single-file rendition's `stream.mp4` (every segment of the rung in one byte-range file) may be
+	 * this large: what the server's own encode allows in one R2 PUT (ladder.mjs SINGLE_FILE_MAX_BYTES).
+	 * Above maxFileBytes it is uploaded in parts of partBytes (`?part=1` …), the last one shorter.
+	 */
+	maxSingleFileBytes: 4 * 1024 * 1024 * 1024,
+	partBytes: 32 * 1024 * 1024,
 	/** All files together */
 	maxTotalBytes: 40 * 1024 * 1024 * 1024,
 	/** A staged upload not finished and used within this long is deleted */

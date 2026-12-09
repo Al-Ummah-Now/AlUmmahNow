@@ -4,8 +4,10 @@
  * `video.edit`) and admin-api's Admin Tools import (routers/admin.router.ts, `imports:manage`).
  *
  * stage → put each file → complete, or cancel; the first transcode then verifies them (prebuilt.ts).
+ * A file above PREBUILT_LIMITS.maxFileBytes (a single-file rendition's stream.mp4) is put in parts:
+ * `?part=1` … `?part=n`, each partBytes long but the last.
  */
-import { PREBUILT_LIMITS, isPrebuiltStagingId, prebuiltStagingPrefix, type PrebuiltUploadState, type VideoObject, type VideoR2State } from '@al-ummah/shared-types';
+import { PREBUILT_LIMITS, isPrebuiltStagingId, prebuiltPartKey, prebuiltParts, prebuiltStagingPrefix, type PrebuiltUploadState, type VideoObject, type VideoR2State } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { logger } from '../logger';
 import { checkPlan, deleteStaging, isStale, manifestKey, missingFiles, newStagingId, readManifest, stagedSizes, tooLate, type PrebuiltManifest } from './prebuilt';
@@ -74,7 +76,7 @@ export async function stageRenditions(env: PrebuiltEnv, video: WithPrebuilt, pla
 	}
 	if (replaced && replaced !== stagingId) await deleteStaging(bucket, videoId, replaced).catch(() => undefined);
 	logger.info('[Renditions] Pre-encoded upload staged', { videoId, stagingId, rungs: ok.rungs.join(','), files: ok.files.length, bytes: ok.bytes, actorId });
-	return { status: 201, data: { ...state, maxFileBytes: PREBUILT_LIMITS.maxFileBytes } };
+	return { status: 201, data: { ...state, maxFileBytes: PREBUILT_LIMITS.maxFileBytes, partBytes: PREBUILT_LIMITS.partBytes } };
 }
 
 /** The staging a request names, when it is still the video's current one. */
@@ -84,11 +86,15 @@ function currentStaging(env: PrebuiltEnv, video: WithPrebuilt, stagingId: string
 	return { state: video.prebuilt, bucket: env.MEDIA_PRIVATE };
 }
 
-/** One declared file, exactly its declared size; a second upload replaces it. */
+/**
+ * One declared file, exactly its declared size; a second upload replaces it. A file above one PUT goes up
+ * in parts: `part` (1-based) is required for it, refused for any other, and each part must be exactly
+ * its size (partBytes, the last one the rest).
+ */
 export async function putRenditionFile(
 	env: PrebuiltEnv,
 	video: WithPrebuilt,
-	file: { stagingId: string; rung: string; name: string; contentLength?: string | null; body: ReadableStream<Uint8Array> | null },
+	file: { stagingId: string; rung: string; name: string; part?: string | null; contentLength?: string | null; body: ReadableStream<Uint8Array> | null },
 ): Promise<PrebuiltOutcome> {
 	const found = currentStaging(env, video, file.stagingId);
 	if ('outcome' in found) return found.outcome;
@@ -97,10 +103,20 @@ export async function putRenditionFile(
 	const path = `${file.rung}/${file.name}`;
 	const declared = manifest?.files.find((f) => f.path === path);
 	if (!declared) return fail(400, 'file_not_declared');
-	if (file.contentLength != null && file.contentLength !== '' && Number(file.contentLength) !== declared.bytes) return fail(400, 'size_mismatch');
-	const data = await readAtMost(file.body, declared.bytes);
-	if (!data || data.byteLength !== declared.bytes) return fail(400, 'size_mismatch');
-	await found.bucket.put(`${prebuiltStagingPrefix(video.id, file.stagingId)}${path}`, data);
+	const parts = prebuiltParts(declared.bytes);
+	const givenPart = file.part != null && file.part !== '';
+	if (parts.count === 1 && givenPart) return fail(400, 'invalid_part', { parts: 1 });
+	let n = 1;
+	if (parts.count > 1) {
+		n = givenPart && /^[0-9]{1,5}$/.test(file.part!) ? Number(file.part) : 0;
+		if (n < 1 || n > parts.count) return fail(400, givenPart ? 'invalid_part' : 'part_required', { parts: parts.count, partBytes: PREBUILT_LIMITS.partBytes });
+	}
+	const bytes = parts.size(n);
+	if (file.contentLength != null && file.contentLength !== '' && Number(file.contentLength) !== bytes) return fail(400, 'size_mismatch');
+	const data = await readAtMost(file.body, bytes);
+	if (!data || data.byteLength !== bytes) return fail(400, 'size_mismatch');
+	const key = parts.count > 1 ? prebuiltPartKey(video.id, file.stagingId, path, n) : `${prebuiltStagingPrefix(video.id, file.stagingId)}${path}`;
+	await found.bucket.put(key, data);
 	return { status: 204 };
 }
 

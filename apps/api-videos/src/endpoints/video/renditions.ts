@@ -48,7 +48,7 @@ export class RenditionsCreate extends AuthenticatedRoute {
 			tags: ['Videos'],
 			summary: 'Start uploading renditions encoded on the creator\'s computer',
 			description:
-				'D11 (optional pre-encode in desktop Studio). Declares the HLS rungs (`360p`, `480p`, `720p`, `1080p`) and every file (`<rung>/index.m3u8`, `<rung>/init.mp4`, `<rung>/seg_00001.m4s` …) with its size. Returns a staging id for the uploads. Must happen before the original upload completes: 409 `too_late` once the server transcode has started. Replaces an earlier unfinished pre-encoded upload of the video. The server verifies the renditions before use and encodes itself if they fail.',
+				'D11 (optional pre-encode in desktop Studio). Declares the renditions and every file with its size. Renditions are the HLS rungs (`360p`, `720p`, `1080p`; `480p` from an older ladder is ignored) and, optionally, `audio`: the shared audio rendition. Preferred layout, as the server encodes: video-only rungs, each `<rung>/index.m3u8` + `<rung>/stream.mp4` (one byte-range file, up to `maxSingleFileBytes`), plus `audio/index.m3u8` + `audio/stream.mp4`. The older layout (`<rung>/index.m3u8`, `<rung>/init.mp4`, `<rung>/seg_00001.m4s` …, audio in every rung) still works. Returns a staging id for the uploads. Must happen before the original upload completes: 409 `too_late` once the server transcode has started. Replaces an earlier unfinished pre-encoded upload of the video. The server verifies the renditions before use and encodes itself if they fail.',
 			request: {
 				params: z.object({ videoId: Str({ description: 'Video ID' }) }),
 				body: {
@@ -64,7 +64,7 @@ export class RenditionsCreate extends AuthenticatedRoute {
 				},
 			},
 			responses: {
-				'201': { description: 'Staged; upload the files', content: { 'application/json': { schema: z.object({ success: z.literal(true), data: State.extend({ maxFileBytes: z.number() }) }) } } },
+				'201': { description: 'Staged; upload the files', content: { 'application/json': { schema: z.object({ success: z.literal(true), data: State.extend({ maxFileBytes: z.number(), partBytes: z.number().describe('A file above maxFileBytes goes up in parts of this size (?part=1 …), the last one shorter') }) }) } } },
 				'400': { description: 'Invalid rungs or files', content: Err },
 				'403': { description: 'Not allowed', content: Err },
 				'404': { description: 'Video not found', content: Err },
@@ -89,8 +89,12 @@ export class RenditionFilePut extends AuthenticatedRoute {
 		{
 			tags: ['Videos'],
 			summary: 'Upload one pre-encoded rendition file',
-			description: 'Raw body. The path must be one declared in POST /renditions, with exactly the declared size (400 `size_mismatch`). Uploading a file again replaces it.',
-			request: { params: stagingParams.extend({ rung: Str({ description: 'Rung, e.g. 720p' }), file: Str({ description: 'File name, e.g. seg_00001.m4s' }) }) },
+			description:
+				'Raw body. The path must be one declared in POST /renditions, with exactly the declared size (400 `size_mismatch`). Uploading a file again replaces it. A file larger than `maxFileBytes` (a single-file `stream.mp4`) goes up in parts: `?part=1` … `?part=n`, each `partBytes` long except the last (400 `part_required` / `invalid_part`).',
+			request: {
+				params: stagingParams.extend({ rung: Str({ description: 'Rendition: a rung, e.g. 720p, or audio' }), file: Str({ description: 'File name, e.g. stream.mp4 or seg_00001.m4s' }) }),
+				query: z.object({ part: z.string().regex(/^[0-9]{1,5}$/).optional().describe('1-based part of a file above maxFileBytes') }),
+			},
 			responses: {
 				'204': { description: 'Stored' },
 				'400': { description: 'Not a declared file, or the wrong size', content: Err },
@@ -106,7 +110,7 @@ export class RenditionFilePut extends AuthenticatedRoute {
 		const { params } = await this.getValidatedData<typeof this.schema>();
 		const access = await editable(c, params.videoId, this.getUserId(c));
 		if ('response' in access) return access.response;
-		return renditionsReply(c, await putRenditionFile(c.env, access.video, { stagingId: params.stagingId, rung: params.rung, name: params.file, contentLength: c.req.header('content-length'), body: c.req.raw.body }));
+		return renditionsReply(c, await putRenditionFile(c.env, access.video, { stagingId: params.stagingId, rung: params.rung, name: params.file, part: c.req.query('part'), contentLength: c.req.header('content-length'), body: c.req.raw.body }));
 	}
 }
 
