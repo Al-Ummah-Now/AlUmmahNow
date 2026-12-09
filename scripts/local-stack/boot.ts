@@ -372,6 +372,19 @@ export async function hashClientSecret(secret: string, salt = crypto.getRandomVa
 
 interface Hit { store: string; location: string; sample: string }
 
+/** Retries a read on Miniflare's SQLite when a concurrent erasure/cron write briefly holds the lock (#1520). */
+async function retrySqliteBusy<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (attempt >= 6 || !/SQLITE_BUSY|database is locked/i.test(msg)) throw error;
+      await new Promise((r) => setTimeout(r, 100 * attempt));
+    }
+  }
+}
+
 /**
  * Everything in the stack that still holds `marker` (the run id) or the id of a run user (an
  * auth user whose email starts with e2e+<marker>): every D1 table, every R2 object (bodies up to
@@ -389,7 +402,9 @@ async function scanLeftovers(mf: MiniflareInstance, prepared: Prepared[], marker
   const runUserIds: string[] = [...recordedIds];
   if (auth) {
     const db = await mf.getD1Database('AUTH_DB', auth.name);
-    const { results } = await db.prepare("SELECT id FROM users WHERE email LIKE 'e2e+' || ? || '%'").bind(marker).all<{ id: string }>();
+    const { results } = await retrySqliteBusy(() =>
+      db.prepare("SELECT id FROM users WHERE email LIKE 'e2e+' || ? || '%'").bind(marker).all<{ id: string }>(),
+    );
     for (const { id } of results) if (!runUserIds.includes(id)) runUserIds.push(id);
   }
   const needles = [marker, ...runUserIds];
@@ -402,9 +417,13 @@ async function scanLeftovers(mf: MiniflareInstance, prepared: Prepared[], marker
       if (seen.has(id)) continue;
       seen.add(id);
       const db = await mf.getD1Database(String(d.binding), p.name);
-      const tables = (await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'd1_%' AND name NOT LIKE '%_fts%'").all<{ name: string }>()).results;
+      const tables = (await retrySqliteBusy(() =>
+        db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'd1_%' AND name NOT LIKE '%_fts%'").all<{ name: string }>(),
+      )).results;
       for (const { name } of tables) {
-        const rows = (await db.prepare(`SELECT * FROM "${name.replace(/"/g, '')}"`).all<Record<string, unknown>>()).results;
+        const rows = (await retrySqliteBusy(() =>
+          db.prepare(`SELECT * FROM "${name.replace(/"/g, '')}"`).all<Record<string, unknown>>(),
+        )).results;
         for (const row of rows) {
           const text = JSON.stringify(row);
           if (holds(text)) add({ store: `d1:${String(d.database_name)}`, location: name, sample: text });
@@ -422,7 +441,14 @@ async function scanLeftovers(mf: MiniflareInstance, prepared: Prepared[], marker
         for (const object of page.objects) {
           if (holds(object.key)) add({ store: id, location: object.key, sample: object.key });
           else if (object.size <= 256 * 1024) {
-            const text = (await (await bucket.get(object.key))?.text()) ?? '';
+            let text = '';
+            try {
+              text = (await (await bucket.get(object.key))?.text()) ?? '';
+            } catch (error) {
+              // Concurrent purge/erasure can unlink an R2 blob between list() and get() (#1520)
+              if ((await bucket.head(object.key).catch(() => null)) === null) continue;
+              throw error;
+            }
             if (holds(text)) add({ store: id, location: object.key, sample: text });
           }
         }
@@ -440,7 +466,14 @@ async function scanLeftovers(mf: MiniflareInstance, prepared: Prepared[], marker
         for (const { name } of page.keys) {
           if (holds(name)) add({ store: `kv:${String(k.binding)}`, location: name, sample: name });
           else {
-            const value = (await kv.get(name)) ?? '';
+            let value = '';
+            try {
+              value = (await kv.get(name)) ?? '';
+            } catch (error) {
+              // Concurrent delete between list() and get() (#1520)
+              if ((await kv.get(name).catch(() => null)) === null) continue;
+              throw error;
+            }
             if (holds(value)) add({ store: `kv:${String(k.binding)}`, location: name, sample: value });
           }
         }

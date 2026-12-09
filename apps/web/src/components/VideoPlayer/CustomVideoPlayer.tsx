@@ -1453,6 +1453,7 @@ export default function CustomVideoPlayer({
 
         {ended && (
           <EndScreen
+            key={videoId}
             upNext={playerUi.upNext}
             onReplay={replay}
             onReplayList={playerUi.replayList ?? undefined}

@@ -740,7 +740,12 @@ async function control(req: IncomingMessage, url: URL): Promise<Response> {
     // ids= : run users' ids recorded during the run (their auth rows may already be deleted)
     const ids = (url.searchParams.get('ids') ?? '').split(',').map((id) => id.trim()).filter((id) => /^[A-Za-z0-9_:-]{6,128}$/.test(id));
     const limit = Number(url.searchParams.get('limit')) || undefined;
-    return json(await hooks.leftovers(marker, ids, limit));
+    try {
+      return json(await hooks.leftovers(marker, ids, limit));
+    } catch (error) {
+      console.error('[local-stack] Leftovers scan error:', error);
+      return json({ error: 'Leftovers scan failed' }, 500);
+    }
   }
   if (url.pathname.startsWith('/__stack/queue/')) {
     const [app, binding] = url.pathname.slice('/__stack/queue/'.length).split('/').map(decodeURIComponent);

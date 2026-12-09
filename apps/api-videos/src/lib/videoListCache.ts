@@ -62,6 +62,7 @@ const LIST_CHANGES: Array<{ methods: string[]; path: RegExp }> = [
   { methods: ['PATCH'], path: /^\/api\/videos\/bulk$/ },
   { methods: ['POST'], path: /^\/api\/videos\/(bulk\/undo|bulk-(delete|update|schedule|restore|purge))$/ },
   { methods: ['PUT', 'DELETE'], path: /^\/api\/channels\/[^/]+$/ },
+  { methods: ['DELETE'], path: /^\/api\/privacy\/data$/ },
   { methods: ['POST', 'PUT', 'PATCH', 'DELETE'], path: /^\/api\/moderation\// },
   { methods: ['POST', 'PUT', 'PATCH', 'DELETE'], path: /^\/internal\/admin\/(videos|deletions|channels|users)\// },
 ];

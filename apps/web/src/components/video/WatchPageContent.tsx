@@ -112,6 +112,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
   // "Up next" (the owner's "auto play like youtube"): the first related video of the same format
   // (long to long, Short to Short) not yet watched in this session, shown first in the list
   const current = state.status === 'ready' ? state.video : null;
+  const isCurrentVideo = current?.id === videoId;
   const currentShort = current?.isShort;
   const currentWidth = current?.width;
   const currentHeight = current?.height;
@@ -154,6 +155,12 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
   const suggestionKey = suggestions.map((v) => v.id).join(',');
   useEffect(() => clearAutoplayIntent(videoId), [videoId]);
   useEffect(() => {
+    // While navigating to a new video (loadVideo in flight), the player still holds the previous
+    // video: clear upNext until the new video loads so a previous EndScreen cannot skip it (#1623).
+    if (!isCurrentVideo) {
+      updatePlayerUi({ upNext: null, replayList: null, suggestions: [] });
+      return;
+    }
     if (playback.active) {
       updatePlayerUi({ upNext: playlistUpNext, replayList: playlistReplay, suggestions: [] });
       return;
@@ -176,7 +183,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
     });
     // suggestionKey stands for the suggestions (a new array each render)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playback.active, playlistUpNext, playlistReplay, nextId, nextTitle, nextChannel, nextThumbnail, lang, suggestionKey]);
+  }, [isCurrentVideo, playback.active, playlistUpNext, playlistReplay, nextId, nextTitle, nextChannel, nextThumbnail, lang, suggestionKey]);
   useEffect(() => {
     updatePlayerUi({
       reportProblem: () => setReportOpen(true),
@@ -250,8 +257,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
     };
   }, [videoId]);
 
-  const videoDetails = state.status === 'ready' ? state.video : null;
-  const isCurrentVideo = videoDetails?.id === videoId;
+  const videoDetails = current;
   // The tab title follows the video shown. /video/[id] sets it from the server's metadata too; the
   // legacy /video?vid= route has none, and either way it must not lag behind a seamless next.
   const shownTitle = videoDetails && isCurrentVideo ? getLocalizedValue(videoDetails.titleLocalized, videoDetails.title, lang) : null;

@@ -19,6 +19,7 @@ import { initialSuggestionsFromIndex, suggestFromIndex, type IndexSuggestion } f
 import { isWatchHistoryPaused } from "../../lib/watch-history";
 import { waitUntilOf } from "../../lib/search/ownership";
 import { edgeCacheUrl, readEdgeCache, writeEdgeCache } from "../../lib/edge-cache";
+import { videoListGeneration } from "../../lib/videoListCache";
 import { FeedVideoFields, RailInfoSchema, feedItem, railItems } from "../../lib/ranking/sectionResponse";
 import { railLabelFields, railPage, railScope } from "../../lib/ranking/serve";
 import { sectionFromIndex } from "../../lib/sections/sectionIndex";
@@ -239,8 +240,10 @@ export class TrendingGet extends OptionalAuthRoute {
     const window = period === "week" ? "week" : period === "month" ? "month" : "day";
 
     try {
-      // The web app calls this from the server, past the browser cache: keep the answer at the edge briefly
-      const cacheUrl = edgeCacheUrl(c.req.url, `trending/v2/${encodeURIComponent(window)}/${encodeURIComponent(query.category || "")}/${encodeURIComponent(query.language || "")}/${limit}/${encodeURIComponent(query.cursor || "")}`);
+      // The web app calls this from the server, past the browser cache: keep the answer at the edge briefly.
+      // Keyed by videoListGeneration so a deleted/hidden video drops from /api/trending at once (#1776).
+      const generation = await videoListGeneration();
+      const cacheUrl = edgeCacheUrl(c.req.url, `trending/v2/${generation}/${encodeURIComponent(window)}/${encodeURIComponent(query.category || "")}/${encodeURIComponent(query.language || "")}/${limit}/${encodeURIComponent(query.cursor || "")}`);
       const cached = await readEdgeCache<TrendingBody>(cacheUrl);
       if (cached) {
         c.header("Cache-Control", `public, max-age=${TRENDING_TTL}`);
@@ -355,9 +358,10 @@ export class RecommendationsGet extends OptionalAuthRoute {
       const historyPaused = userId
         ? await isWatchHistoryPaused(c.env.profiles, userId).catch(() => false)
         : false;
-      const cacheUrl = edgeCacheUrl(c.req.url, await recommendationsCachePath({
+      const generation = await videoListGeneration();
+      const cacheUrl = edgeCacheUrl(c.req.url, `${generation}/${await recommendationsCachePath({
         videoId: query.videoId, limit, userId, historyPaused, excludeWatched,
-      }));
+      })}`);
       const cached = await readEdgeCache<RecommendationsBody>(cacheUrl);
       if (cached) {
         c.header("X-Recommendations-Cache", "HIT");
