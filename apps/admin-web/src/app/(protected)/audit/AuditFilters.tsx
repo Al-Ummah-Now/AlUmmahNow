@@ -85,7 +85,7 @@ export function AuditFilters({ values, actions, actorItem, targetItem }: { value
               <label htmlFor="audit-item-none" className={labelClass}>
                 {t('auditLog.item')}
               </label>
-              <input id="audit-item-none" disabled placeholder={t('auditLog.itemAny')} className={`${fieldClass} w-full opacity-60`} />
+              <input id="audit-item-none" disabled placeholder={t('auditLog.itemAny')} className={`${fieldClass} w-full`} />
             </>
           )}
         </div>

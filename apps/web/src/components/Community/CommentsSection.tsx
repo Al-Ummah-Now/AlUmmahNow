@@ -289,7 +289,7 @@ export default function CommentsSection({
                   'px-6 py-2.5 rounded-full text-sm font-medium transition-colors',
                   'border-2 border-blue-600 text-blue-600',
                   'hover:bg-blue-50 dark:hover:bg-blue-900/20',
-                  'aun-disabled-primary disabled:cursor-not-allowed',
+                  'aun-disabled-secondary disabled:cursor-not-allowed',
                   'flex items-center gap-2'
                 )}
               >

@@ -29,7 +29,8 @@ test('new colours fail, and a file that improved must lower its count', () => {
 test('catches disabled opacity fading on controls (#1672)', () => {
   assert.equal(countDisabledOpacity('className="btn disabled:opacity-50"'), 1);
   assert.equal(countDisabledOpacity('className="peer-disabled:opacity-70 group-disabled:opacity-40"'), 2);
-  assert.equal(countDisabledOpacity('className="disabled:opacity-[0.5]"'), 1);
+  assert.equal(countDisabledOpacity('className="data-[disabled]:opacity-50 has-[:disabled]:opacity-60"'), 2);
+  assert.equal(countDisabledOpacity('className="disabled:[&>span]:opacity-40 disabled:opacity-[0.5]"'), 2);
   assert.equal(countDisabledOpacity('className="disabled:opacity-100 aun-disabled-primary"'), 0);
   assert.equal(countDisabledOpacity('// was disabled:opacity-50'), 0);
 });

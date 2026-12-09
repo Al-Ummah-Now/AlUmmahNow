@@ -79,7 +79,7 @@ export default function LikeButton({
       className={cn(
         'flex items-center gap-1.5 px-3 py-2 sm:gap-2 sm:px-4 rounded-full transition-all group',
         'hover:bg-gray-100 dark:hover:bg-gray-700',
-        'aun-disabled-primary disabled:cursor-not-allowed',
+        'aun-disabled-ghost disabled:cursor-not-allowed',
         'flex-row'
       )}
       aria-pressed={liked}

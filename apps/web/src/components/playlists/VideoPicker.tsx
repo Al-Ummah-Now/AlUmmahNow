@@ -315,7 +315,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
         </ul>
       )}
 
-      <nav className="flex items-center justify-between gap-2" aria-label={p.pagerLabel}>
+      <nav className="flex flex-wrap items-center justify-between gap-2" aria-label={p.pagerLabel}>
         <button type="button" className="b b-secondary b-sm" onClick={() => setPageIndex((i) => Math.max(0, i - 1))} disabled={pageIndex === 0 || loading} data-testid="picker-prev">
           <Prev aria-hidden="true" />
           {p.previousPage}
@@ -329,7 +329,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
 
       {selected.length > 0 && !hideTray && (
         <div className="pl-tray rounded-[var(--r-md)] p-3" data-testid="picker-tray">
-          <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h4 className={`text-sm font-semibold ${TEXT}`}>{p.selectedHeading}</h4>
             <button type="button" className="b b-ghost b-sm" onClick={() => onChange([])}>{p.clearSelection}</button>
           </div>

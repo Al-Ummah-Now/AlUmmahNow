@@ -127,8 +127,8 @@ export function ShortsNav() {
 
   if (!id || !host) return null;
   const button =
-    // Opaque face (the dialog colour, never see-through over the video); disabled fades only the arrow
-    'pointer-events-auto inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--fanous-color-border,currentColor)] bg-[var(--fanous-c-dialog-bg,var(--fanous-color-surface))] text-lg text-[var(--fanous-color-text-primary)] shadow disabled:cursor-default disabled:[&>span]:opacity-40 focus-visible:outline focus-visible:outline-2';
+    // Opaque face (the dialog colour, never see-through over the video); disabled uses AA disabled tokens
+    'pointer-events-auto inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--fanous-color-border,currentColor)] bg-[var(--fanous-c-dialog-bg,var(--fanous-color-surface))] text-lg text-[var(--fanous-color-text-primary)] shadow disabled:cursor-not-allowed disabled:border-[var(--fanous-c-divider-line)] disabled:bg-[var(--fanous-c-button-secondary-disabled-bg)] disabled:text-[var(--fanous-c-button-secondary-disabled-text)] disabled:shadow-none focus-visible:outline focus-visible:outline-2';
   return createPortal(
     <nav
       aria-label={t.video.nextShort && t.video.previousShort ? `${t.video.previousShort} / ${t.video.nextShort}` : 'Shorts'}

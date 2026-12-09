@@ -110,7 +110,7 @@ export function HomeHero({ video }: { video: VideoObject }) {
       <div className="home-hero-b">
         <span className="home-hero-tag">{copy.tag}</span>
         {/* A long title (creators' series titles run to ~100 characters) gets a smaller size and more lines, never an ellipsis */}
-        <h2 data-long={title.length > LONG_TITLE ? '' : undefined}>{glueDashes(title)}</h2>
+        <h2 dir="auto" data-long={title.length > LONG_TITLE ? '' : undefined}>{glueDashes(title)}</h2>
         <p>{channelLabel(video, lang)}</p>
         <Link href={href} className="b b-primary"><Play aria-hidden="true" />{copy.watch}</Link>
       </div>

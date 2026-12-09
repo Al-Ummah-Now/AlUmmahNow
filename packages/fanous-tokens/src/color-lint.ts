@@ -18,7 +18,7 @@ export function countViolations(source: string): number {
   return total;
 }
 
-const DISABLED_OPACITY = /(?<![\w-])(?:(?:peer|group|aria)-)?disabled:opacity-(?!100\b)(?:\d+|\[[^\]]+\])/g;
+const DISABLED_OPACITY = /(?<![\w-])(?:(?:peer|group|aria)-disabled|disabled|data-\[disabled\]|has-\[:disabled\]):(?:\[[^\]]+\]:)*opacity-(?!100\b)(?:\d+|\[[^\]]+\])/g;
 
 /** Finds disabled controls faded with opacity (drops text below WCAG AA 4.5:1; use Fanous disabled tokens instead, #1672). */
 export function countDisabledOpacity(source: string): number {

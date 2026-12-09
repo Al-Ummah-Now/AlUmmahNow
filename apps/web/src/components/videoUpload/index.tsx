@@ -1041,7 +1041,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
                 id="isPublic"
                 checked={scheduleData ? false : metadata.isPublic}
                 onChange={(e) => setMetadata(prev => ({ ...prev, isPublic: e.target.checked }))}
-                className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded aun-disabled-secondary"
+                className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded aun-disabled-field"
                 disabled={uploadProgress?.state === 'uploading' || !!scheduleData}
                 data-testid="upload-is-public"
               />

@@ -96,8 +96,8 @@ export default function CommentsFrame({ videoId, videoTitle, lang, origin, initi
       data-testid="embed-comments"
       className="bg-white p-4 text-gray-900 dark:bg-gray-900 dark:text-gray-100"
     >
-      <header className="mb-3 flex items-center justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-base font-semibold">
+      <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h1 className="flex min-w-0 items-center gap-2 text-base font-semibold">
           <MessageSquare className="h-5 w-5" aria-hidden="true" />
           <span>{s.comments}</span>
           <span className="text-sm font-normal text-gray-500">({initial.total})</span>
@@ -149,7 +149,7 @@ export default function CommentsFrame({ videoId, videoTitle, lang, origin, initi
           type="button"
           onClick={loadMore}
           disabled={loading}
-          className="mt-4 w-full rounded border border-gray-300 py-2 text-sm hover:bg-gray-50 aun-disabled-primary dark:border-gray-700 dark:hover:bg-gray-800"
+          className="mt-4 w-full rounded border border-gray-300 py-2 text-sm hover:bg-gray-50 aun-disabled-secondary dark:border-gray-700 dark:hover:bg-gray-800"
         >
           {s.loadMore}
         </button>

@@ -62,8 +62,7 @@ export interface EditorProps {
   canEdit: boolean;
 }
 
-const disabledLook = 'disabled:cursor-not-allowed aun-disabled-ghost';
-const secondaryAction = `${secondaryButtonClass} ${disabledLook}`;
+const secondaryAction = secondaryButtonClass;
 
 /** The theme package schema's limit for a name or description. */
 const THEME_TEXT_MAX = 80;
@@ -225,7 +224,7 @@ export function ThemeEditor({ initial, assets: initialAssets, latestVersion: ini
         <div className="flex flex-wrap gap-2">
           <a href={exportUrl(theme.id)} className={secondaryButtonClass} data-testid="theme-export">{t('themeBuilder.export')}</a>
           {canEdit && <button type="button" className={secondaryAction} disabled={pending || !dirty} onClick={save} data-testid="theme-save">{busy === 'save' ? t('themeBuilder.saving') : t('themeBuilder.save')}</button>}
-          {canEdit && <button type="button" className={`${primaryButtonClass} ${disabledLook}`} disabled={pending || issues.length > 0} onClick={doPublish} data-testid="theme-publish">{busy === 'publish' ? t('themeBuilder.publishing') : t('themeBuilder.publish')}</button>}
+          {canEdit && <button type="button" className={primaryButtonClass} disabled={pending || issues.length > 0} onClick={doPublish} data-testid="theme-publish">{busy === 'publish' ? t('themeBuilder.publishing') : t('themeBuilder.publish')}</button>}
           {canEdit && latest && active !== latest && <button type="button" className={secondaryAction} disabled={pending || dirty} onClick={activate} data-testid="theme-activate">{t('themeBuilder.useAsSite')} ({latest})</button>}
         </div>
       </div>

@@ -806,8 +806,8 @@ export default function VideoEdit({
           {/* Show current chapters if they exist */}
           {chapters.length > 0 && chapterMode === 'none' && (
             <div data-testid="chapter-summary" data-count={chapters.length} className="mt-4 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">
-              <div className="flex items-center justify-between">
-                <div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
                   <p className="text-sm font-medium text-green-700 dark:text-green-400">
                     {fillTemplate(isRTL ? 'ar' : 'en', t.video.chaptersDetected ?? '', { count: chapters.length })}
                   </p>

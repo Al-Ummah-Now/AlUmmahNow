@@ -522,7 +522,7 @@ export function Autocomplete(props: AutocompleteProps) {
                 data-testid={optionTestId?.(option) ?? 'autocomplete-option'}
                 data-option-id={option.id}
                 data-active={isActive || undefined}
-                className={`ac-option flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-3 py-2 text-sm ${isActive ? 'bg-[var(--m-hover)]' : ''} ${option.disabled ? 'cursor-not-allowed opacity-50' : ''}`}
+                className={`ac-option flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-sm ${isActive ? 'bg-[var(--m-hover)]' : ''} ${option.disabled ? 'cursor-not-allowed bg-[var(--fanous-c-button-secondary-disabled-bg)] text-[var(--fanous-c-button-secondary-disabled-text)]' : 'cursor-pointer'}`}
                 onPointerDown={(event) => event.preventDefault()}
                 onMouseMove={() => { if (!isActive) setActive(index); }}
                 onClick={() => choose(option)}
@@ -530,7 +530,7 @@ export function Autocomplete(props: AutocompleteProps) {
                 <Thumbnail option={option} />
                 {/* Names keep their own direction but line up with the page (Chromium and Safari know only the prefixed value) */}
                 <span className="min-w-0 flex-1">
-                  <span dir="auto" className="block line-clamp-2 text-[var(--fanous-color-text-primary)] [text-align:-webkit-match-parent] [text-align:match-parent]">
+                  <span dir="auto" className={`block line-clamp-2 [text-align:-webkit-match-parent] [text-align:match-parent] ${option.disabled ? 'text-[var(--fanous-c-button-secondary-disabled-text)]' : 'text-[var(--fanous-color-text-primary)]'}`}>
                     <Highlight text={option.label} query={query} />
                   </span>
                   {option.subtitle && (

@@ -148,7 +148,7 @@ export function NotificationsPageView({ dir }: NotificationsPageProps) {
             type="button"
             onClick={() => void markAll()}
             disabled={unreadCount === 0}
-            className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-gray-100 aun-disabled-primary dark:border-gray-600 dark:text-gray-100 dark:hover:bg-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-gray-100 aun-disabled-secondary dark:border-gray-600 dark:text-gray-100 dark:hover:bg-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             data-testid="notifications-mark-all-read"
           >
             {texts.markAllRead}
@@ -209,7 +209,7 @@ export function NotificationsPageView({ dir }: NotificationsPageProps) {
             type="button"
             onClick={() => void loadMore()}
             disabled={loadingMore}
-            className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-200 aun-disabled-primary dark:bg-gray-800 dark:text-white dark:hover:bg-gray-700"
+            className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-200 aun-disabled-secondary dark:bg-gray-800 dark:text-white dark:hover:bg-gray-700"
           >
             {loadingMore ? t.common.loading : texts.loadMore}
           </button>

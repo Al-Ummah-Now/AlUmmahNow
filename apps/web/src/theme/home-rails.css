@@ -116,6 +116,7 @@ html[lang=ar] .hr-title{line-height:1.6}
   .hlib-next-title{font-size:14px;font-weight:600;line-height:1.45;color:var(--fanous-color-text-primary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .hlib-next-detail{font-size:12px;line-height:1.45;color:var(--fanous-color-text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   html[lang=ar] .hlib-next-title,html[lang=ar] .hlib-next-detail{line-height:1.7}
+  .hlib-next-title:dir(rtl),.hlib-next-title:lang(ar){line-height:1.65}
 }
 /* Narrow cells (three across on a tablet): a compact action pill and count badge, so they stay clear
    of the cover's art; the pill is still a 24px target (WCAG 2.2 target size) in every theme's font */

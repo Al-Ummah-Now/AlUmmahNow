@@ -54,7 +54,7 @@ export function PlaylistCardFrame({ href, cover, countLabel, title, meta, extra,
           <div className="plc-cover" data-progress={pct !== null && pct > 0 ? '' : undefined}>{cover(overlay)}</div>
         </div>
         <div className="plc-body">
-          <h3 className="plc-title">{title}</h3>
+          <h3 dir="auto" className="plc-title">{title}</h3>
           {meta}
           {extra}
         </div>
