@@ -14,12 +14,15 @@ import { logger } from '@/lib/logger';
 const TTL_MS = 30_000;
 let cached: { at: number; value: TranslatorDefaults } | null = null;
 
-export function toTranslatorDefaults(view: Pick<RetentionView, 'softDeleteDays' | 'errorDays'>): TranslatorDefaults {
-  return { restoreDays: view.softDeleteDays, errorDays: view.errorDays };
+type WindowsInForce = Pick<RetentionView, 'effectiveSoftDeleteDays' | 'effectiveErrorDays'>;
+
+/** The windows in force (the longer old one while a shortening is in transition). */
+export function toTranslatorDefaults(view: WindowsInForce): TranslatorDefaults {
+  return { restoreDays: view.effectiveSoftDeleteDays, errorDays: view.effectiveErrorDays };
 }
 
 /** After a save in this isolate: the next page shows the new values at once. */
-export function rememberRetention(view: Pick<RetentionView, 'softDeleteDays' | 'errorDays'>, now = Date.now()): void {
+export function rememberRetention(view: WindowsInForce, now = Date.now()): void {
   cached = { at: now, value: toTranslatorDefaults(view) };
 }
 

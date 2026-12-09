@@ -15,8 +15,6 @@
   "d1_databases": [
     { "binding": "STATUS_DB", "database_name": "al-ummah-now-status-qa", "database_id": "bf38ded1-f547-4750-9939-01686111b9f7", "migrations_dir": "migrations" }
   ],
-  // Read only: the restore window for deleted incidents and webhooks (Platform settings → Retention)
-  "r2_buckets": [{ "binding": "global_settings", "bucket_name": "global-settings-qa" }],
   "secrets_store_secrets": [
     { "binding": "INTERNAL_API_KEY", "store_id": "985716794e4f441c9fea0474e9601aa1", "secret_name": "internal-api-key-qa" }
   ],

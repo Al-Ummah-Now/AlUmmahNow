@@ -29,7 +29,7 @@ import {
 	applySuspensionHold,
 	liftSuspensionHold,
 	purgeAfterOf,
-	softDeleteDays,
+	effectiveSoftDeleteDays,
 	type AdminDeletion,
 	type SearchDb,
 	type SuspendableRecord,
@@ -308,7 +308,7 @@ export async function channelTrashRows(
 ): Promise<{ rows: TrashRow[]; cursor: string | null }> {
 	const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
 	const where = ["kind = 'video'", 'channel_id = ?', 'purged_at IS NULL', 'purge_started_at IS NULL', 'deleted_at > ?'];
-	const args: unknown[] = [channelId, new Date(now - softDeleteDays() * DAY_MS).toISOString()];
+	const args: unknown[] = [channelId, new Date(now - effectiveSoftDeleteDays(now) * DAY_MS).toISOString()];
 	if (query.cursor) {
 		const split = query.cursor.lastIndexOf('|');
 		if (split > 0) {

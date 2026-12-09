@@ -2,7 +2,7 @@
  * STATUS_DB access (migrations/0001_status.sql). The cron writes
  * component_state and daily; admin-api writes incidents and incident_updates.
  */
-import { isClosedStatus, isPublicStatusComponent, softDeleteDays, type IncidentImpact, type IncidentKind, type IncidentStatus, type StatusComponentId } from '@al-ummah/shared-types';
+import { effectiveDays, isClosedStatus, isPublicStatusComponent, parseRetentionWindow, SOFT_DELETE_RETENTION_DAYS, STATUS_RETENTION_KEY, type IncidentImpact, type IncidentKind, type IncidentStatus, type StatusComponentId } from '@al-ummah/shared-types';
 import type { ComponentResult, RawState } from './checks';
 import type { CheckedState, DayCounts, StoredState } from './state';
 import { pruneSubscriptionStatements } from './subscribe';
@@ -172,7 +172,21 @@ export function isUpcoming(i: Incident, now: Date): boolean {
  * (Platform settings → Retention, 30 days by default); drop unconfirmed email subscriptions, old
  * rate-limit rows and 30-day-old notification records (subscribe.ts).
  */
-export async function prune(db: D1Database, now: Date, restoreDays = softDeleteDays()): Promise<void> {
+/**
+ * The restore window in force (Platform settings → Retention): admin-api copies the soft-delete
+ * window into status_settings (migration 0005); missing, unreadable or broken means 30 days.
+ */
+export async function restoreDaysNow(db: D1Database, now: Date): Promise<number> {
+  try {
+    const row = await db.prepare('SELECT value FROM status_settings WHERE key = ?').bind(STATUS_RETENTION_KEY).first<{ value: string }>();
+    const window = row ? parseRetentionWindow(JSON.parse(row.value)) : null;
+    return window ? effectiveDays(window, now.getTime()) : SOFT_DELETE_RETENTION_DAYS;
+  } catch {
+    return SOFT_DELETE_RETENTION_DAYS;
+  }
+}
+
+export async function prune(db: D1Database, now: Date, restoreDays = SOFT_DELETE_RETENTION_DAYS): Promise<void> {
   const keepFrom = new Date(now.getTime() - 100 * 86_400_000).toISOString().slice(0, 10);
   const purgeBefore = new Date(now.getTime() - restoreDays * 86_400_000).toISOString();
   await db.batch([

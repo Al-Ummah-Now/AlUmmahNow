@@ -3,9 +3,14 @@
  * and hourly counts older than the error retention (Platform settings → Retention, 30 days by
  * default; lib/errors-store.ts pruneErrorData),
  * and private source maps in R2 older than 90 days.
+ *
+ * Diagnostic bundles live in R2 (DIAGNOSTICS) with a fixed 30-day lifecycle rule: that is their
+ * ceiling whatever the setting says. With a shorter error retention this run deletes the bundles
+ * older than it first, so none outlives its D1 row.
  */
-import { loadRetention, type RetentionBucket } from '@al-ummah/shared-types';
+import { effectiveErrorDays, loadRetention, type RetentionBucket } from '@al-ummah/shared-types';
 import { pruneErrorData, retireCaptionReviewActions } from './errors-store';
+import { DIAGNOSTIC_RETENTION_DAYS } from './error-diagnostics';
 import { logger } from './logger';
 import type { D1Database } from './types';
 
@@ -35,13 +40,56 @@ export async function pruneSourceMaps(bucket: ListableBucket | undefined, now: D
   return deleted;
 }
 
-export async function runErrorRetention(env: { REPORTS_DB: D1Database; SOURCEMAPS?: ListableBucket; global_settings?: RetentionBucket }, now = new Date()): Promise<void> {
+export interface DeletableBucket {
+  delete(keys: string | string[]): Promise<void>;
+}
+
+/**
+ * Deletes the R2 bundles of diagnostics created before `cutoff` (ISO), then their rows, oldest
+ * first through idx_error_diagnostics_created; at most `maxRounds` × 500 per run. Only needed when
+ * the error retention is shorter than the bucket's 30-day lifecycle rule.
+ */
+export async function pruneDiagnosticBlobs(db: D1Database, bucket: DeletableBucket | undefined, cutoff: string, maxRounds = 10): Promise<number> {
+  if (!bucket) return 0;
+  let deleted = 0;
+  for (let round = 0; round < maxRounds; round++) {
+    const { results } = await db
+      .prepare('SELECT r2_key FROM error_diagnostics WHERE created_at < ? ORDER BY created_at LIMIT 500')
+      .bind(cutoff)
+      .all<{ r2_key: string }>();
+    const keys = [...new Set((results ?? []).map((r) => r.r2_key).filter(Boolean))];
+    if (!keys.length) break;
+    await bucket.delete(keys);
+    // The rows go only once their bundles have (bound parameters: at most 100 per statement)
+    for (let i = 0; i < keys.length; i += 90) {
+      const chunk = keys.slice(i, i + 90);
+      await db
+        .prepare(`DELETE FROM error_diagnostics WHERE created_at < ? AND r2_key IN (${chunk.map(() => '?').join(', ')})`)
+        .bind(cutoff, ...chunk)
+        .run();
+    }
+    deleted += keys.length;
+    if ((results ?? []).length < 500) break;
+  }
+  return deleted;
+}
+
+export async function runErrorRetention(
+  env: { REPORTS_DB: D1Database; SOURCEMAPS?: ListableBucket; DIAGNOSTICS?: DeletableBucket; global_settings?: RetentionBucket },
+  now = new Date(),
+): Promise<void> {
   try {
-    const { errorDays } = await loadRetention(env.global_settings);
+    await loadRetention(env.global_settings, now.getTime(), true);
+    // The window in force: the longer old one while a shortening is in transition
+    const errorDays = effectiveErrorDays(now.getTime());
     const retiredCaptionReviews = await retireCaptionReviewActions(env.REPORTS_DB, now);
+    const diagnostics =
+      errorDays < DIAGNOSTIC_RETENTION_DAYS
+        ? await pruneDiagnosticBlobs(env.REPORTS_DB, env.DIAGNOSTICS, new Date(now.getTime() - errorDays * 86400_000).toISOString())
+        : 0;
     const d1 = await pruneErrorData(env.REPORTS_DB, now, errorDays);
     const maps = await pruneSourceMaps(env.SOURCEMAPS, now);
-    logger.info('[Errors] Retention done', { ...d1, errorDays, sourceMaps: maps, retiredCaptionReviews });
+    logger.info('[Errors] Retention done', { ...d1, errorDays, diagnostics, sourceMaps: maps, retiredCaptionReviews });
   } catch (error) {
     logger.error('[Errors] Retention failed', { error: error instanceof Error ? error.message : String(error) });
   }

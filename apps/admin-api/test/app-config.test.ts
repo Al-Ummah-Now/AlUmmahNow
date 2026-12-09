@@ -164,6 +164,19 @@ describe('app versions and releases (wiki AUN-APP-UPDATES §4.2, #1434)', () => 
     assert.equal((await owner.audit()).length, 1);
   });
 
+  it('an admin saving the typed rules back in the editor\'s shape is not refused (#1434)', async () => {
+    const admin = setup(['admin']);
+    // Stored by hand: no `enabled`, lists out of order, an empty list
+    admin.store.config = [{ key: 'home.rows', value: 2 }, { key: 'sync.position_push_seconds', value: 30, platforms: ['ios', 'android'], apps: [] }];
+    const res = await admin.req('/api/app-config/config', send('PUT', { value: [{ key: 'home.rows', value: 3 }, { key: 'sync.position_push_seconds', enabled: true, platforms: ['android', 'ios'], value: 30 }] }));
+    assert.equal(res.status, 200);
+    const off = await admin.req('/api/app-config/config', send('PUT', { value: [{ key: 'home.rows', value: 3 }, { key: 'sync.position_push_seconds', enabled: false, platforms: ['android', 'ios'], value: 30 }] }));
+    assert.equal(off.status, 403, 'turning a typed rule off is a change');
+    const body = (await off.json()) as { code?: string; reason?: string };
+    assert.equal(body.code, 'forbidden');
+    assert.equal(body.reason, 'typed_keys_super_admin');
+  });
+
   it('admins read and refresh the release index through the internal key', async () => {
     const { req, calls } = setup(['admin']);
     assert.equal((await req('/api/app-config/releases')).status, 200);

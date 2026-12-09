@@ -378,7 +378,8 @@ app.get('/api/categories', handleListCategories);
 app.get('/api/retention', async (c) => {
 	const view = await loadRetention((c.env as { global_settings?: RetentionBucket }).global_settings);
 	c.header('Cache-Control', 'public, max-age=60');
-	return c.json({ success: true, result: { softDeleteDays: view.softDeleteDays } });
+	// The window in force (the longer old one while a shortening is in transition)
+	return c.json({ success: true, result: { softDeleteDays: view.effectiveSoftDeleteDays } });
 });
 app.post('/internal/categories/invalidate', handleInvalidateCategories);
 app.post('/internal/community/cards/retry', retryCardPublish);
@@ -744,7 +745,8 @@ app.get("/", async (c) => {
  * See src/lib/privacy/retention.ts and docs/compliance/GDPR.md.
  */
 async function scheduled(controller: ScheduledController, rawEnv: AppBindings, ctx: ExecutionContext): Promise<void> {
-	await loadRetention((rawEnv as { global_settings?: RetentionBucket }).global_settings);
+	// Fresh: every cleanup uses the window saved now, not one this isolate read earlier
+	await loadRetention((rawEnv as { global_settings?: RetentionBucket }).global_settings, Date.now(), true);
 	if (LIVE_SWEEP_CRONS.has(controller?.cron ?? '')) {
 		// Every minute (production) or 5 (QA, stage): scheduled community posts whose time has come go live (lib/scheduled-posts.ts, #1218)
 		ctx.waitUntil(

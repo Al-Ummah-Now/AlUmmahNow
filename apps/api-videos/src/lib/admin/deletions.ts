@@ -19,7 +19,7 @@ import {
 	ADMIN_DELETION_KINDS,
 	deletionStatusOf,
 	purgeAfterOf,
-	softDeleteDays,
+	effectiveSoftDeleteDays,
 	type AdminDeletion,
 	type AdminDeletionCleanupRun,
 	type AdminDeletionKind,
@@ -161,7 +161,7 @@ export async function requestPurge(db: SearchDb, kind: AdminDeletionKind, id: st
 }
 
 /** Rows the cleanup must act on: purging (a job to check), queued by an admin, or past the restore window (Platform settings → Retention). */
-export async function dueDeletions(db: SearchDb, now: number, limit = CLEANUP_BATCH, days = softDeleteDays()): Promise<AdminDeletion[]> {
+export async function dueDeletions(db: SearchDb, now: number, limit = CLEANUP_BATCH, days = effectiveSoftDeleteDays(now)): Promise<AdminDeletion[]> {
 	const cutoff = new Date(now - days * DAY_MS).toISOString();
 	const { results } = await db
 		.prepare(

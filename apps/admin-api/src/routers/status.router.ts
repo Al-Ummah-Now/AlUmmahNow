@@ -33,7 +33,7 @@ import {
   isClosedStatus,
   isStatusComponentId,
   restorableUntil,
-  softDeleteDays,
+  effectiveSoftDeleteDays,
   statusesFor,
   type IncidentKind,
   type StatusComponentId,
@@ -378,7 +378,7 @@ function hostOf(url: string): string {
 
 app.get('/subscriptions', async (c) => {
   const db = c.env.STATUS_DB!;
-  const purgeBefore = new Date(Date.now() - softDeleteDays() * 86_400_000).toISOString();
+  const purgeBefore = new Date(Date.now() - effectiveSoftDeleteDays() * 86_400_000).toISOString();
   const [counts, webhooks, deleted, notes] = await Promise.all([
     db.prepare("SELECT status, COUNT(*) AS n FROM subscribers WHERE kind = 'email' GROUP BY status").all<{ status: string; n: number }>(),
     db.prepare("SELECT id, name, address, created_at, created_by, deleted_at, deleted_by FROM subscribers WHERE kind = 'webhook' AND deleted_at IS NULL ORDER BY created_at").all<WebhookRow>(),
