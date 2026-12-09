@@ -54,7 +54,7 @@ const designSummary = (d) => d && { version: d.version, themeId: d.themeRef ? d.
 const withDesign = (channel) => ({ ...channel, design: designSummary(DESIGN) });
 // channel-design-v2-render.spec.ts's own channel and design: its own state, so the v1 spec running in a parallel
 // worker (which sets and clears DESIGN) never changes it mid-test. Another owner: the page as a visitor sees it.
-const DESIGN_V2_CHANNEL = { ...CHANNEL, id: 'c4', userId: 'u-design-v2', handle: 'lectures-design-v2' };
+const DESIGN_V2_CHANNEL = { ...CHANNEL, id: 'c4', userId: 'u-design-v2', handle: 'lectures-designed' };
 let DESIGN_V2 = null;
 const STUDIO_ROWS = VIDEOS.slice(0, 6).map((v, i) => ({
   ...v, channelId: 'c1', userId: USER, isDraft: i === 4, isPublic: i !== 2,
