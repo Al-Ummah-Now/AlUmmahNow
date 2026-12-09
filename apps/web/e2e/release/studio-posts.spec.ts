@@ -96,6 +96,12 @@ test.describe('Release: Studio channel pages', () => {
         // Undo toast can put it back. Undo once, then delete for good.
         const edited = page.getByTestId('managed-post').filter({ hasText: `${marker} edited` });
         await expectListed(page, edited);
+
+        // Navigating directly away from the loaded post manager must not crash WebKit (#996)
+        await page.goto(`${target().web}/${locale}/channels/${channelId}?tab=community`);
+        await expect(page.getByRole('article').filter({ hasText: `${marker} edited` })).toBeVisible({ timeout: 20000 });
+        await page.goto(posts);
+        await expectListed(page, edited);
         const remove = async () => {
           await edited.getByTestId('post-actions').click();
           await page.getByRole('menuitem', { name: ui.del }).click();

@@ -22,7 +22,7 @@
  * invitations are deployed there, the run skips (the audit endpoint answers 404).
  */
 import { test, expect, type Browser, type Page } from '@playwright/test';
-import { target, releaseEnv } from './targets';
+import { target } from './targets';
 import { apiFetch, createProfile, signUpOnWeb, type WebUser } from './web-session';
 import { grantCreatorTier } from './creator-tier';
 
@@ -84,7 +84,6 @@ const renameAs = (user: WebUser, channelId: string, videoId: string, title: stri
   apiFetch(user, `/api/videos/${videoId}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', channelId }, body: JSON.stringify({ title }) });
 
 test('invite, accept, act, change, remove: the role follows on the next request and the Activity tab records it', async ({ browser }) => {
-  test.fixme(releaseEnv() === 'local', 'quarantined: #1021 @meywd: the managed-channels menu is intermittent on the local stack');
   const owner = await newSignedInPage(browser, 'roles-owner');
   const member = await newSignedInPage(browser, 'roles-member');
   let videoId: string | null = null;

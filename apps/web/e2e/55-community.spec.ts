@@ -106,17 +106,10 @@ async function expectListed(page: Page, managed: Locator) {
   }).toPass({ timeout: 40000 });
 }
 
-/**
- * The channel's Community tab in a second tab of the same session. The manager
- * page stays open where it is: on Linux WebKit a document navigation away from
- * the loaded manager crashed the renderer every time ("page.goto: Page
- * crashed", run 43239837875), the same Playwright-WebKit crash on navigation
- * release/admin-content.spec.ts notes; no other browser shows it (#996).
- */
+/** Navigates directly to the channel's public Community tab from the post manager (#996). */
 async function openCommunityTab(page: Page): Promise<Page> {
-  const tab = await page.context().newPage();
-  await tab.goto(`/en/channels/${channelId()}?tab=community`);
-  return tab;
+  await page.goto(`/en/channels/${channelId()}?tab=community`);
+  return page;
 }
 
 async function openNewPost(page: Page, locale: 'en' | 'ar' = 'en') {
@@ -230,9 +223,10 @@ test.describe('Post manager', () => {
       await expect(postCard(community, marker)).toBeVisible();
       const channelName = ((await (await apiFetch(owner.user, `/api/channels/${channelId()}`)).json()) as { name: string }).name;
       await expect(postCard(community, marker).getByRole('heading', { level: 3 })).toHaveText(channelName);
-      await community.close();
 
       // Delete from the manager: at once, no confirm (a soft delete with an Undo toast)
+      await page.goto(`/en/studio/${channelId()}/content/posts`);
+      await expectListed(page, managed);
       await managed.getByTestId('post-actions').click();
       await page.getByRole('menuitem', { name: 'Delete' }).click();
       await expect(page.getByRole('alertdialog')).toHaveCount(0);
@@ -266,7 +260,6 @@ test.describe('Post manager', () => {
       for (const option of ['Friday', 'Monday', 'Thursday']) {
         await expect(card.getByRole('button', { name: option })).toBeVisible();
       }
-      await community.close();
     } finally {
       await deletePostsContaining(marker);
     }
@@ -289,7 +282,6 @@ test.describe('Post manager', () => {
 
       const community = await openCommunityTab(page);
       await expect(postCard(community, marker)).toContainText('Five');
-      await community.close();
     } finally {
       await deletePostsContaining(marker);
     }
@@ -324,7 +316,6 @@ test.describe('Post manager', () => {
       const picture = community.getByRole('img', { name: 'Animated GIF' }).first();
       await expect(picture).toBeVisible();
       await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(320);
-      await community.close();
     } finally {
       for (const id of created) await deletePost(id);
     }

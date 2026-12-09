@@ -121,7 +121,7 @@ export async function eraseRowsMentioning(database: string, table: string, marke
 export async function stackLeftovers(marker: string, userIds: string[]): Promise<{ store: string; location: string }[]> {
   const qs = new URLSearchParams({ marker, ids: userIds.join(',') });
   const res = await fetch(`${control()}/__stack/leftovers?${qs}`);
-  if (!res.ok) throw new Error(`leftovers -> ${res.status}`);
+  if (!res.ok) throw new Error(`leftovers -> ${res.status}: ${await res.text()}`);
   return ((await res.json()) as { hits: { store: string; location: string }[] }).hits;
 }
 

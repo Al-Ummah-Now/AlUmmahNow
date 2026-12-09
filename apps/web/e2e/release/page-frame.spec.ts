@@ -327,6 +327,8 @@ test.describe('Release: page frame', () => {
       .toBe(true);
 
     await expect(upload).toHaveAttribute('data-state', 'ready', { timeout: 30000 });
+    // Wait until the header's session refresh picks up the new active channel before clicking Upload (#1776)
+    await expect(upload).toHaveAttribute('href', /^\/en\/upload\?channel=[^&]+$/, { timeout: 30000 });
     await expect(upload).toHaveAccessibleName(UPLOAD_LABEL.en);
     // A creator's Upload is the first header tool after the search, labelled on desktop
     await expectUploadAfterSearch(page, 'en');

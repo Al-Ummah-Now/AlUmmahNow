@@ -68,10 +68,39 @@ export async function extractVideoFrames(
 
     const frames: string[] = [];
     let currentPositionIndex = 0;
+    let settled = false;
+    const objectUrl = URL.createObjectURL(videoFile);
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      URL.revokeObjectURL(objectUrl);
+      video.removeAttribute('src');
+      video.load();
+    };
+
+    const finish = (result: string[]) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+
+    // WebKit on an unattached <video> can stall seeking forever; resolve with whatever
+    // frames were captured (or empty) so the upload form's spinner never blocks clicks (#1623).
+    const timer = setTimeout(() => finish(frames), 8000);
 
     // Create object URL for video
-    video.src = URL.createObjectURL(videoFile);
-    video.preload = 'metadata';
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.src = objectUrl;
 
     // Handle video metadata loaded
     video.addEventListener('loadedmetadata', () => {
@@ -80,8 +109,7 @@ export async function extractVideoFrames(
       sizeCanvasToVideo(canvas, video);
 
       if (!duration || duration === 0) {
-        URL.revokeObjectURL(video.src);
-        reject(new Error('Invalid video duration'));
+        fail(new Error('Invalid video duration'));
         return;
       }
 
@@ -91,6 +119,7 @@ export async function extractVideoFrames(
 
     // Handle video seeking
     video.addEventListener('seeked', () => {
+      if (settled) return;
       try {
         // Draw current frame to canvas
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -103,23 +132,21 @@ export async function extractVideoFrames(
         currentPositionIndex++;
         captureNextFrame();
       } catch (error) {
-        URL.revokeObjectURL(video.src);
-        reject(error);
+        fail(error instanceof Error ? error : new Error(String(error)));
       }
     });
 
     // Handle errors
     video.addEventListener('error', () => {
-      URL.revokeObjectURL(video.src);
-      reject(new Error('Failed to load video'));
+      fail(new Error('Failed to load video'));
     });
 
     // Capture frame at current position
     function captureNextFrame() {
+      if (settled) return;
       if (currentPositionIndex >= positions.length) {
         // All frames captured
-        URL.revokeObjectURL(video.src);
-        resolve(frames);
+        finish(frames);
         return;
       }
 

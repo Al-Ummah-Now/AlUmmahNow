@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { syncSearchDocument } from '@al-ummah/shared-types';
+import { TrendingGet } from '../src/endpoints/discovery/discovery';
 import { VideosList } from '../src/endpoints/video/videoList';
 import { changesVideoList, videoListInvalidation } from '../src/lib/videoListCache';
 import { MemoryBucket, buildApp, videoFixture } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
 
 /**
  * The anonymous first page of GET /api/videos is cached on the edge; a delete
@@ -100,6 +103,57 @@ describe('GET /api/videos first page: dropped from the cache when the list chang
 	});
 });
 
+describe('GET /api/trending: dropped from the cache when the list changes (#1776)', () => {
+	let saved: typeof g.caches;
+	beforeEach(() => {
+		saved = g.caches;
+		g.caches = { default: new MemoryCache() };
+	});
+	afterEach(() => {
+		g.caches = saved;
+	});
+
+	it('drops a deleted video from the cached trending list immediately', async () => {
+		const db = new SqliteD1();
+		const now = new Date().toISOString();
+		const v1 = videoFixture({ id: 't1', title: 'Trending 1', dateCreated: now, views: 50 });
+		const v2 = videoFixture({ id: 't2', title: 'Trending 2', dateCreated: now, views: 40 });
+		const videos = new MemoryBucket({ t1: v1, t2: v2 });
+		await syncSearchDocument(db as never, 'video', 't1', v1);
+		await syncSearchDocument(db as never, 'video', 't2', v2);
+		const env = { videos, channels: new MemoryBucket(), SEARCH_DB: db };
+
+		const a = buildApp((r: any) => {
+			r.use('*', videoListInvalidation);
+			r.get('/api/trending', TrendingGet);
+			r.delete('/api/videos/:id', async (c: any) => {
+				const id = c.req.param('id');
+				const record = JSON.parse((await (await videos.get(id))!.text()) as string);
+				await videos.put(id, JSON.stringify({ ...record, isDeleted: true }));
+				return c.json({ success: true });
+			});
+		}, null);
+
+		const first = await a.request('/api/trending?period=week&limit=12', {}, env as never);
+		assert.equal(first.status, 200);
+		assert.equal(first.headers.get('X-Trending-Cache'), 'MISS');
+		const firstIds = ((await first.json()) as { data: Array<{ id: string }> }).data.map((v) => v.id).sort();
+		assert.deepEqual(firstIds, ['t1', 't2']);
+
+		// Repeat before any change: served from edge cache
+		const second = await a.request('/api/trending?period=week&limit=12', {}, env as never);
+		assert.equal(second.headers.get('X-Trending-Cache'), 'HIT');
+
+		// Delete t2 -> generation bumps -> next /api/trending misses and excludes t2
+		assert.equal((await a.request('/api/videos/t2', { method: 'DELETE' }, env as never)).status, 200);
+		const third = await a.request('/api/trending?period=week&limit=12', {}, env as never);
+		assert.equal(third.status, 200);
+		assert.equal(third.headers.get('X-Trending-Cache'), 'MISS');
+		const thirdIds = ((await third.json()) as { data: Array<{ id: string }> }).data.map((v) => v.id).sort();
+		assert.deepEqual(thirdIds, ['t1']);
+	});
+});
+
 describe('changesVideoList', () => {
 	it('matches the requests that change what the list shows', () => {
 		for (const [method, path] of [
@@ -115,6 +169,7 @@ describe('changesVideoList', () => {
 			['POST', '/api/videos/bulk/undo'],
 			['PUT', '/api/channels/c1'],
 			['DELETE', '/api/channels/c1'],
+			['DELETE', '/api/privacy/data'],
 			['POST', '/api/moderation/actions'],
 			['POST', '/internal/admin/videos/v1/unpublish'],
 			['DELETE', '/internal/admin/deletions/video/v1'],
