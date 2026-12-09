@@ -74,8 +74,8 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   validation_error: { action: 'none', en: 'Some details aren’t right. Check them and try again.', ar: 'بعض التفاصيل غير صحيحة. راجعها وحاول مرة أخرى.' },
   // Videos admin settings (#1427, #1433)
   invalid_recipients: { action: 'none', en: 'Some recipient addresses aren’t right, or a list has too many or too few. Check them and try again.', ar: 'بعض عناوين المستلمين غير صحيحة، أو في إحدى القوائم عدد أكثر أو أقل من المسموح. راجعها وحاول مرة أخرى.' },
-  x_cap_over_budget: { action: 'none', en: 'The X spending cap can’t be more than the monthly budget.', ar: 'لا يمكن أن يتجاوز حدّ الإنفاق على X الميزانيةَ الشهرية.' },
-  invalid_x_cap: { action: 'none', en: 'The X spending cap must be a number within its allowed range.', ar: 'يجب أن يكون حدّ الإنفاق على X رقمًا ضمن المدى المسموح.' },
+  x_cap_over_budget: { action: 'none', en: 'The X spending cap can’t be more than the monthly budget.', ar: 'لا يمكن أن يتجاوز حدّ الإنفاق على منصة إكس الميزانيةَ الشهرية.' },
+  invalid_x_cap: { action: 'none', en: 'The X spending cap must be a number within its allowed range.', ar: 'يجب أن يكون حدّ الإنفاق على منصة إكس رقمًا ضمن المدى المسموح.' },
   not_official_handle: { action: 'none', en: 'Only a handle on the official list can be taken back.', ar: 'لا يُستعاد إلا معرّف من القائمة الرسمية.' },
   official_handle_take_back: { action: 'none', en: 'Official handles are given with Take back handle.', ar: 'تُمنح المعرّفات الرسمية عبر «استعادة المعرّف».' },
   // Channel move offers (wiki AUN-CHANNEL-CLAIM §5). move_* where another route has its own use of the plain code
