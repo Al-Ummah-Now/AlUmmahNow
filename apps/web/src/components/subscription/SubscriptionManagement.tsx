@@ -82,7 +82,7 @@ export const SubscriptionManagement: React.FC = () => {
   return (
     <div className="max-w-4xl mx-auto p-6" dir={dir}>
       {confirmDialog}
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
         <h1 className="text-3xl font-bold">{s.mySubscriptions}</h1>
         <Button
           variant="outline"
@@ -121,9 +121,9 @@ export const SubscriptionManagement: React.FC = () => {
               key={channel.id}
               data-testid="subscription-item"
               data-channel-id={channel.id}
-              className="flex items-center justify-between p-4 bg-white dark:bg-gray-800 rounded-lg shadow-sm border"
+              className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-4 bg-white dark:bg-gray-800 rounded-lg shadow-sm border"
             >
-              <div className="flex items-center gap-4 min-w-0">
+              <div className="flex flex-1 items-center gap-4 min-w-0">
                 <div className="w-16 h-16 shrink-0 aspect-square relative rounded-full overflow-hidden bg-gray-200" data-testid="subscription-avatar">
                   {channel.avatarUrl && (
                     <Image

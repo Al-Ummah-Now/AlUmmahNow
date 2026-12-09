@@ -562,7 +562,7 @@ export default function SubtitleUploadModal({
                 bg-blue-500
                 hover:bg-blue-600
                 text-white
-                disabled:opacity-50
+                aun-disabled-primary
                 disabled:cursor-not-allowed
               "
             >

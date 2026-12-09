@@ -164,7 +164,7 @@ export function MobileAppsForm({
   const hint = 'block text-sm text-fg-muted mt-1';
   const errorText = 'block text-sm text-danger-fg mt-1';
   const check = 'mt-1 h-4 w-4 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
-  const smallButton = 'text-sm px-3 py-1.5 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50';
+  const smallButton = 'text-sm px-3 py-1.5 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary';
   const served = (on: boolean, testId: string) => (
     <span
       data-testid={testId}

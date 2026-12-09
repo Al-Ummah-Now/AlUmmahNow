@@ -26,7 +26,7 @@ interface Props {
 }
 
 const smallButton =
-  'px-3 py-2 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60';
+  'px-3 py-2 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary';
 const textareaClass = `${fieldClass} w-full resize-y`;
 
 /**

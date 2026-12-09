@@ -149,7 +149,7 @@ export default function CommentsFrame({ videoId, videoTitle, lang, origin, initi
           type="button"
           onClick={loadMore}
           disabled={loading}
-          className="mt-4 w-full rounded border border-gray-300 py-2 text-sm hover:bg-gray-50 disabled:opacity-60 dark:border-gray-700 dark:hover:bg-gray-800"
+          className="mt-4 w-full rounded border border-gray-300 py-2 text-sm hover:bg-gray-50 aun-disabled-primary dark:border-gray-700 dark:hover:bg-gray-800"
         >
           {s.loadMore}
         </button>

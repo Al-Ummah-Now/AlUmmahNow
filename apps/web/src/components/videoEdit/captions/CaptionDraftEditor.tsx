@@ -248,7 +248,7 @@ export default function CaptionDraftEditor({ videoId, language, languageLabel, v
     saveState === 'saving' ? tc.editor.saving : saveState === 'unsaved' ? tc.editor.unsaved : saveState === 'error' ? tc.editor.saveFailed : saveState === 'conflict' ? tc.conflict : tc.editor.saved;
 
   const iconBtn =
-    'inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded-md border border-border bg-background px-2 text-sm text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none';
+    'inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded-md border border-border bg-background px-2 text-sm text-foreground hover:bg-muted aun-disabled-secondary disabled:pointer-events-none';
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && void close()}>
@@ -302,7 +302,7 @@ export default function CaptionDraftEditor({ videoId, language, languageLabel, v
               data-testid="caption-publish"
               onClick={() => void publish()}
               disabled={publishing || !cues || saveState === 'conflict'}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground aun-disabled-primary"
             >
               {publishing && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
               {tc.editor.publishSaved}

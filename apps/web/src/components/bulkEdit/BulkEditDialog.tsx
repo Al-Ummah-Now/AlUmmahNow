@@ -139,7 +139,7 @@ export function BulkEditDialog({ open, count, onOpenChange, onApply, onEdit, sel
             <button type="button" onClick={() => onOpenChange(false)} className="min-h-11 rounded-md px-4 text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700">
               {b.cancel}
             </button>
-            <button type="submit" disabled={busy} data-testid="bulk-edit-apply" className="min-h-11 rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-60">
+            <button type="submit" disabled={busy} data-testid="bulk-edit-apply" className="min-h-11 rounded-md bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800 aun-disabled-primary">
               {busy ? b.applying : b.apply}
             </button>
           </DialogFooter>

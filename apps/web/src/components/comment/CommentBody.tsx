@@ -166,7 +166,7 @@ export function CommentBody({
                 type="button"
                 onClick={saveEdit}
                 disabled={saving || !draft.trim()}
-                className="px-3 py-1 text-sm rounded-md bg-blue-600 text-white disabled:opacity-50"
+                className="px-3 py-1 text-sm rounded-md bg-blue-600 text-white aun-disabled-primary"
                 data-testid="comment-edit-save"
               >
                 {saving ? t.comments.saving : t.comments.save}
@@ -199,7 +199,7 @@ export function CommentBody({
                 // The visible count must be part of the accessible name (WCAG 2.5.3)
                 aria-label={`${t.comments.like} ${likesCount ?? 0}`}
                 title={t.comments.like}
-                className={`flex items-center gap-1 disabled:opacity-50 ${isLiked ? 'text-brand-ink' : 'hover:text-gray-900 dark:hover:text-white'}`}
+                className={`flex items-center gap-1 aun-disabled-ghost ${isLiked ? 'text-brand-ink' : 'hover:text-gray-900 dark:hover:text-white'}`}
               >
                 <ThumbsUp className="w-4 h-4" aria-hidden="true" />
                 <span>{formatNumber(lang, likesCount ?? 0)}</span>

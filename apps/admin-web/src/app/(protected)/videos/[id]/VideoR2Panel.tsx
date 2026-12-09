@@ -77,7 +77,7 @@ export function VideoR2Panel({ videoId, r2, failure = null, canManage }: { video
         <div className="mt-3 flex flex-col items-start gap-2">
           <button
             type="button"
-            className={`${failed ? primaryButtonClass : secondaryButtonClass} !py-2 !px-3 text-sm disabled:opacity-60`}
+            className={`${failed ? primaryButtonClass : secondaryButtonClass} !py-2 !px-3 text-sm`}
             disabled={busy}
             aria-busy={busy}
             onClick={transcode}

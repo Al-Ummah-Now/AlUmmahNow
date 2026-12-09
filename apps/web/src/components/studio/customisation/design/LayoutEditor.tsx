@@ -315,7 +315,7 @@ function IconButton({ label, onClick, disabled, pressed, controls, testId, child
       aria-pressed={pressed}
       aria-controls={controls}
       aria-expanded={controls ? !!pressed : undefined}
-      className="flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+      className="flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aun-disabled-icon"
       data-testid={testId}
     >
       {children}

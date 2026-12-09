@@ -108,7 +108,7 @@ export function CategorySelector({
             focus:ring-2
             focus:ring-primary
             focus:border-transparent
-            disabled:opacity-50
+            aun-disabled-field
             disabled:cursor-not-allowed
             appearance-none
           "
@@ -137,7 +137,7 @@ export function CategorySelector({
             </span>
           )}
           {onConfirm && (
-            <button type="button" onClick={onConfirm} disabled={disabled} className="ms-2 underline underline-offset-2 hover:no-underline disabled:opacity-50" data-testid="category-ai-keep">
+            <button type="button" onClick={onConfirm} disabled={disabled} className="ms-2 underline underline-offset-2 hover:no-underline aun-disabled-ghost" data-testid="category-ai-keep">
               {isRTL ? 'اعتماده' : 'Keep it'}
             </button>
           )}
@@ -164,7 +164,7 @@ export function CategorySelector({
                 type="button"
                 disabled={disabled}
                 onClick={() => isKnownCategory(o.category) && onChange(o.category)}
-                className="px-3 py-1 rounded-full border border-border text-sm text-foreground hover:border-primary hover:text-primary disabled:opacity-50"
+                className="px-3 py-1 rounded-full border border-border text-sm text-foreground hover:border-primary hover:text-primary aun-disabled-secondary"
                 data-testid="category-ai-option"
                 data-category={o.category}
               >

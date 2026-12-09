@@ -18,6 +18,19 @@ export function countViolations(source: string): number {
   return total;
 }
 
+const DISABLED_OPACITY = /(?<![\w-])(?:(?:peer|group|aria)-)?disabled:opacity-(?!100\b)(?:\d+|\[[^\]]+\])/g;
+
+/** Finds disabled controls faded with opacity (drops text below WCAG AA 4.5:1; use Fanous disabled tokens instead, #1672). */
+export function countDisabledOpacity(source: string): number {
+  let total = 0;
+  for (const line of source.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) continue;
+    total += line.match(DISABLED_OPACITY)?.length ?? 0;
+  }
+  return total;
+}
+
 export type Allowlist = Record<string, number>;
 
 /** A file over its count is drift. A file under its count must lower the allowlist, so it only shrinks. */

@@ -10,7 +10,7 @@ export function FileButton({ id, children, ...input }: Omit<InputHTMLAttributes<
   return (
     <div className="relative">
       <input {...input} id={id} type="file" className="peer sr-only" />
-      <label htmlFor={id} className={`${smallButtonClass} min-h-11 cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-focus peer-disabled:cursor-not-allowed peer-disabled:opacity-60`}>
+      <label htmlFor={id} className={`${smallButtonClass} min-h-11 cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-focus peer-disabled:cursor-not-allowed peer-disabled:bg-[var(--fanous-c-button-secondary-disabled-bg)] peer-disabled:text-[var(--fanous-c-button-secondary-disabled-text)] peer-disabled:border-[var(--fanous-c-divider-line)]`}>
         {children}
       </label>
     </div>

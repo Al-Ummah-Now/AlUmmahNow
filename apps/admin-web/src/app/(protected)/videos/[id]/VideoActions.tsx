@@ -162,7 +162,7 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
                 </label>
               ))}
             </fieldset>
-            <button type="submit" className={`${primaryButtonClass} disabled:opacity-60`} disabled={!!busy || !hasChanges} data-testid="video-edit-save">
+            <button type="submit" className={`${primaryButtonClass}`} disabled={!!busy || !hasChanges} data-testid="video-edit-save">
               {busy === 'edit' ? t('content.working') : t('content.save')}
             </button>
           </form>

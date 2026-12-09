@@ -281,7 +281,7 @@ export function Select(props: SelectProps & { ref?: React.Ref<HTMLButtonElement>
         aria-required={required || undefined}
         disabled={disabled}
         data-value={current}
-        className={`${classes.button} inline-flex w-full min-w-0 items-center justify-between gap-2 text-start disabled:cursor-not-allowed disabled:opacity-60`}
+        className={`${classes.button} inline-flex w-full min-w-0 items-center justify-between gap-2 text-start disabled:cursor-not-allowed aun-disabled-field`}
         onClick={() => (open ? setOpen(false) : openAt(selected >= 0 ? selected : options.findIndex((o) => !o.disabled)))}
         onKeyDown={onKeyDown}
         onBlur={(e) => {

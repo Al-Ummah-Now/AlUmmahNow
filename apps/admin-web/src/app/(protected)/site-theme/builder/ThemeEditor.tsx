@@ -62,7 +62,7 @@ export interface EditorProps {
   canEdit: boolean;
 }
 
-const disabledLook = 'disabled:cursor-not-allowed disabled:opacity-60';
+const disabledLook = 'disabled:cursor-not-allowed aun-disabled-ghost';
 const secondaryAction = `${secondaryButtonClass} ${disabledLook}`;
 
 /** The theme package schema's limit for a name or description. */

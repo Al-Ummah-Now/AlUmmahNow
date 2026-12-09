@@ -33,7 +33,7 @@ export interface AudioTrackDialogProps {
 }
 
 const EXTRA_KINDS: AudioTrackKind[] = ['dub', 'commentary', 'description'];
-const field = 'h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground disabled:opacity-60';
+const field = 'h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground aun-disabled-field';
 const isLanguage = (v: string | undefined): v is AudioTrackLanguage => !!v && AUDIO_TRACK_LANGUAGES.some((l) => l.code === v);
 
 export default function AudioTrackDialog({ videoId, track, view, t, lang, spokenLanguage, onDone, onClose, onDetect }: AudioTrackDialogProps) {
@@ -307,7 +307,7 @@ export default function AudioTrackDialog({ videoId, track, view, t, lang, spoken
         {terms.dialog}
 
         <div className="flex shrink-0 flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onClose} disabled={busy} className="inline-flex h-10 items-center justify-center rounded-md border border-border bg-background px-4 text-sm text-foreground hover:bg-muted disabled:opacity-50">
+          <button type="button" onClick={onClose} disabled={busy} className="inline-flex h-10 items-center justify-center rounded-md border border-border bg-background px-4 text-sm text-foreground hover:bg-muted aun-disabled-secondary">
             {t.cancel}
           </button>
           <button
@@ -315,7 +315,7 @@ export default function AudioTrackDialog({ videoId, track, view, t, lang, spoken
             data-testid="audio-track-submit"
             onClick={() => void submit()}
             disabled={!ready}
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-md bg-brand px-4 text-sm font-medium text-on-brand hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-md bg-brand px-4 text-sm font-medium text-on-brand hover:bg-brand-hover disabled:cursor-not-allowed aun-disabled-primary"
           >
             {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
             {editing ? t.save : t.form.submit}

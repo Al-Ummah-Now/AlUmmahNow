@@ -242,7 +242,6 @@ function CatalogField({ type, channelId, postLocale, hintId, onChange }: {
       <Button
         type="button" size="sm" variant="outline" disabled={pending || !query.trim()}
         aria-describedby={query.trim() ? undefined : hintId}
-        className="disabled:opacity-100 disabled:bg-[var(--fanous-c-button-secondary-disabled-bg)] disabled:text-[var(--fanous-c-button-secondary-disabled-text)]"
         onClick={lookup}
       >{pending ? copy.searching : copy.lookup}</Button>
     </div>

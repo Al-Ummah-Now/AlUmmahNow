@@ -797,7 +797,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
         data-testid="upload-details"
       >
         {leaveDialog}
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
             {t.upload.videoDetails}
           </h3>
@@ -823,7 +823,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
 
         {uploadProgress && (
           <div className="mb-6" data-testid="upload-progress" data-state={uploadProgress.state}>
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <span className="text-sm font-medium text-gray-700 dark:text-gray-300" data-testid="upload-progress-status">
                 {uploadProgress.state === 'uploading' && (uploadProgress.reconnecting ? <span data-testid="upload-reconnecting" role="status">{t.upload.reconnecting}</span> : t.upload.uploading)}
                 {uploadProgress.state === 'paused' && t.upload.paused}
@@ -858,7 +858,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
 
             {/* Upload stats */}
             {uploadProgress.state === 'uploading' && uploadProgress.bytesUploaded && uploadProgress.bytesTotal && (
-              <div className="flex items-center justify-between text-xs text-gray-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
                 <span>
                   {t.upload.bytesUploaded}: {formatSize(uploadProgress.bytesUploaded)} / {formatSize(uploadProgress.bytesTotal)}
                 </span>
@@ -1041,7 +1041,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
                 id="isPublic"
                 checked={scheduleData ? false : metadata.isPublic}
                 onChange={(e) => setMetadata(prev => ({ ...prev, isPublic: e.target.checked }))}
-                className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded disabled:opacity-50"
+                className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded aun-disabled-secondary"
                 disabled={uploadProgress?.state === 'uploading' || !!scheduleData}
                 data-testid="upload-is-public"
               />
@@ -1056,7 +1056,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
                   id="isUnlisted"
                   checked={!!metadata.isUnlisted}
                   onChange={(e) => setMetadata(prev => ({ ...prev, isUnlisted: e.target.checked }))}
-                  className="h-4 w-4 rounded border-[var(--fanous-color-outline)] accent-[var(--fanous-color-primary)] focus:ring-[var(--fanous-color-focus-ring)] disabled:opacity-50"
+                  className="h-4 w-4 rounded border-[var(--fanous-color-outline)] accent-[var(--fanous-color-primary)] focus:ring-[var(--fanous-color-focus-ring)] aun-disabled-field"
                   disabled={uploadProgress?.state === 'uploading' || saveAsDraft}
                   data-testid="upload-is-unlisted"
                 />
@@ -1077,7 +1077,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
                   id="saveAsDraft"
                   checked={saveAsDraft}
                   onChange={(e) => setSaveAsDraft(e.target.checked)}
-                  className="h-4 w-4 rounded border-border accent-[var(--fanous-color-primary)] disabled:opacity-50"
+                  className="h-4 w-4 rounded border-border accent-[var(--fanous-color-primary)] aun-disabled-field"
                   disabled={uploadProgress?.state === 'uploading'}
                   data-testid="upload-save-draft"
                 />
@@ -1187,7 +1187,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
               onClick={resetForm}
               data-testid="upload-close-form"
               disabled={uploadProgress.state === 'processing'}
-              className="flex-1 bg-gray-600 text-white px-4 py-2 rounded-md hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-500 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex-1 bg-gray-600 text-white px-4 py-2 rounded-md hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-500 font-medium aun-disabled-primary disabled:cursor-not-allowed"
             >
               {t.common.close}
             </button>

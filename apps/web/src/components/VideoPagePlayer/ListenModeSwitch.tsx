@@ -159,7 +159,7 @@ export function ListenModeSwitch({
               disabled={loading}
               data-testid="watch-listen-toggle"
               onClick={() => void enterListenMode()}
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-brand-edge bg-brand-soft text-brand-ink text-sm font-medium hover:bg-brand-soft/70 transition-colors disabled:opacity-60"
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-brand-edge bg-brand-soft text-brand-ink text-sm font-medium hover:bg-brand-soft/70 transition-colors aun-disabled-secondary"
             >
               <Headphones className="w-4 h-4" />
               {loading ? labels.loadingAudio : labels.listenMode}

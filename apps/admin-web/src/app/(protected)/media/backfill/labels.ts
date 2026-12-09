@@ -82,7 +82,7 @@ export const isLive = (status: BackfillRunStatus) => status === 'estimating' || 
 
 /** A danger action the size of the primary/secondary buttons beside it. */
 export const dangerLargeButtonClass =
-  'inline-block bg-danger-bg text-danger-fg border border-danger-border font-medium py-3 px-6 rounded transition-opacity hover:opacity-90 text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-focus disabled:opacity-60 disabled:cursor-not-allowed';
+  'inline-block bg-danger-bg text-danger-fg border border-danger-border font-medium py-3 px-6 rounded transition-opacity hover:opacity-90 text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-focus aun-disabled-destructive disabled:cursor-not-allowed';
 
 /** A run's scope in one line (runs list and run header); a channel by its name when `names` has it. */
 export function scopeText(run: BackfillRun, t: Translator, names?: AdminNames | null): string {

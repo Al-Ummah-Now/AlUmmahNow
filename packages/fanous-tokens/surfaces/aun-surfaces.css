@@ -198,12 +198,73 @@
 .aun-btn svg { width: 18px; height: 18px; flex: none; }
 .aun-btn:focus-visible { outline: 2px solid var(--fanous-color-focus-ring, currentColor); outline-offset: 2px; }
 .aun-btn:disabled,
-.aun-btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+.aun-btn[aria-disabled="true"] {
+  cursor: not-allowed;
+  box-shadow: none;
+}
 .aun-btn-filled { background: var(--aun-btn-filled-bg); color: var(--aun-btn-filled-fg); }
 .aun-btn-tonal { background: var(--aun-btn-tonal-bg); color: var(--aun-btn-tonal-fg); }
 .aun-btn-outlined { border-color: var(--aun-btn-outline); color: var(--aun-btn-tonal-fg); }
 .aun-btn-text { color: var(--aun-btn-text-fg); padding-inline: 12px; }
 .aun-btn-danger { background: var(--aun-btn-danger-bg); color: var(--aun-btn-danger-fg); }
+/* Disabled buttons and controls stay readable (>= 4.5:1 via Fanous disabled pairs; never opacity, #1672). */
+.aun-btn-filled:disabled,
+.aun-btn-filled[aria-disabled="true"],
+.aun-disabled-primary:disabled,
+.aun-disabled-primary[aria-disabled="true"] {
+  background: var(--fanous-c-button-primary-disabled-bg, var(--fanous-color-surface-raised, #eee));
+  color: var(--fanous-c-button-primary-disabled-text, var(--fanous-color-text-muted, #555));
+  border-color: var(--fanous-c-divider-line, transparent);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.aun-btn-tonal:disabled,
+.aun-btn-tonal[aria-disabled="true"],
+.aun-btn-outlined:disabled,
+.aun-btn-outlined[aria-disabled="true"],
+.aun-disabled-secondary:disabled,
+.aun-disabled-secondary[aria-disabled="true"] {
+  background: var(--fanous-c-button-secondary-disabled-bg, var(--fanous-color-surface-raised, #eee));
+  color: var(--fanous-c-button-secondary-disabled-text, var(--fanous-color-text-muted, #555));
+  border-color: var(--fanous-c-divider-line, currentColor);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.aun-btn-text:disabled,
+.aun-btn-text[aria-disabled="true"],
+.aun-disabled-ghost:disabled,
+.aun-disabled-ghost[aria-disabled="true"] {
+  background: var(--fanous-c-button-ghost-disabled-bg, transparent);
+  color: var(--fanous-c-button-ghost-disabled-text, var(--fanous-color-text-muted, #555));
+  border-color: transparent;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.aun-btn-danger:disabled,
+.aun-btn-danger[aria-disabled="true"],
+.aun-disabled-destructive:disabled,
+.aun-disabled-destructive[aria-disabled="true"] {
+  background: var(--fanous-c-button-destructive-disabled-bg, var(--fanous-color-surface-raised, #eee));
+  color: var(--fanous-c-button-destructive-disabled-text, var(--fanous-color-text-muted, #555));
+  border-color: var(--fanous-c-divider-line, transparent);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.aun-disabled-icon:disabled,
+.aun-disabled-icon[aria-disabled="true"] {
+  background: var(--fanous-c-button-icon-disabled-bg, transparent);
+  color: var(--fanous-c-button-icon-disabled-text, var(--fanous-color-text-muted, #555));
+  border-color: var(--fanous-c-divider-line, transparent);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.aun-disabled-field:disabled,
+.aun-disabled-field[aria-disabled="true"] {
+  background: var(--fanous-c-button-secondary-disabled-bg, var(--fanous-color-surface-raised, #eee));
+  color: var(--fanous-c-button-secondary-disabled-text, var(--fanous-color-text-muted, #555));
+  border-color: var(--fanous-c-divider-line, currentColor);
+  cursor: not-allowed;
+}
 @media (hover: hover) {
   .aun-btn-filled:not(:disabled):hover { background: color-mix(in srgb, var(--aun-btn-filled-fg) var(--aun-state-hover), var(--aun-btn-filled-bg)); }
   .aun-btn-tonal:not(:disabled):hover { background: color-mix(in srgb, var(--aun-btn-tonal-fg) var(--aun-state-hover), var(--aun-btn-tonal-bg)); }

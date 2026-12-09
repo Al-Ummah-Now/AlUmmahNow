@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { compareToAllowlist, countViolations, type Allowlist } from './color-lint.ts';
+import { compareToAllowlist, countDisabledOpacity, countViolations, type Allowlist } from './color-lint.ts';
 
 const ROOT = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
 const ALLOWLIST = join(ROOT, 'theme-colors.allowlist.json');
@@ -11,10 +11,16 @@ const SKIP = /(^|\/)(__tests__|__mocks__|e2e|test)\/|\.(test|spec)\.|\.d\.ts$|(^
 
 const tracked = execFileSync('git', ['ls-files', '--', 'apps/web/src', 'apps/admin-web/src'], { cwd: ROOT, encoding: 'utf8' }).split('\n');
 const found: Allowlist = {};
+const disabledOpacityProblems: string[] = [];
 for (const file of tracked) {
   if (!/\.(tsx?|jsx?|css)$/.test(file) || SKIP.test(file)) continue;
-  const count = countViolations(readFileSync(join(ROOT, file), 'utf8'));
+  const content = readFileSync(join(ROOT, file), 'utf8');
+  const count = countViolations(content);
   if (count) found[file] = count;
+  const disabledOpacity = countDisabledOpacity(content);
+  if (disabledOpacity) {
+    disabledOpacityProblems.push(`${file}: ${disabledOpacity} disabled:opacity class(es) fade text below 4.5:1. Use Button or an aun-disabled-* utility class (Fanous disabled tokens).`);
+  }
 }
 const allowed: Allowlist = JSON.parse(readFileSync(ALLOWLIST, 'utf8'));
 
@@ -23,7 +29,7 @@ if (process.argv.includes('--update')) {
   writeFileSync(ALLOWLIST, `${JSON.stringify(next, null, 2)}\n`);
 }
 const current: Allowlist = JSON.parse(readFileSync(ALLOWLIST, 'utf8'));
-const problems = compareToAllowlist(found, current);
+const problems = [...compareToAllowlist(found, current), ...disabledOpacityProblems];
 problems.forEach((p) => console.error(p));
 if (problems.length) process.exit(1);
 const total = Object.values(current).reduce((a, b) => a + b, 0);

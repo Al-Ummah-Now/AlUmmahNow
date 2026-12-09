@@ -265,7 +265,7 @@ const VideosPage: React.FC<HomePageClientProps> = ({
               <button
                 onClick={handleNextPage}
                 disabled={!nextCursor || loading}
-                className="px-4 py-2 bg-[var(--fanous-color-primary)] text-[var(--fanous-color-on-primary)] rounded disabled:opacity-50"
+                className="px-4 py-2 bg-[var(--fanous-color-primary)] text-[var(--fanous-color-on-primary)] rounded aun-disabled-secondary"
               >
                 {loading ? t.common.loading : t.common.loadMore}
               </button>

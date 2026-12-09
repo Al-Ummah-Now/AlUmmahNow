@@ -269,7 +269,7 @@ export default function CaptionDraftsPanel({ videoId, videoUrl, posterUrl, onPub
                     type="button"
                     onClick={() => void claim(c.language, c.error === 'draft_exists')}
                     disabled={!!busy}
-                    className="inline-flex h-9 items-center rounded-md border border-border bg-background px-3 text-sm text-foreground hover:bg-muted disabled:opacity-50"
+                    className="inline-flex h-9 items-center rounded-md border border-border bg-background px-3 text-sm text-foreground hover:bg-muted aun-disabled-secondary"
                   >
                     {c.error === 'draft_exists' ? tc.replace : tc.claim.tryAgain}
                   </button>
@@ -301,7 +301,7 @@ export default function CaptionDraftsPanel({ videoId, videoUrl, posterUrl, onPub
                 data-testid="caption-claim-action"
                 onClick={() => void claim(claimLang)}
                 disabled={!!busy || claims.some((c) => c.language === claimLang && c.status === 'queued')}
-                className="inline-flex h-10 items-center gap-1.5 rounded-md bg-brand px-4 text-sm font-medium text-on-brand hover:bg-brand-hover disabled:opacity-50"
+                className="inline-flex h-10 items-center gap-1.5 rounded-md bg-brand px-4 text-sm font-medium text-on-brand hover:bg-brand-hover aun-disabled-primary"
               >
                 {busy?.startsWith('claim-') && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
                 {tc.claim.action}
@@ -401,7 +401,7 @@ export default function CaptionDraftsPanel({ videoId, videoUrl, posterUrl, onPub
                     data-testid="caption-draft-publish"
                     onClick={() => void publish(d)}
                     disabled={!!busy || (isPublished && !outdated)}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground aun-disabled-primary"
                   >
                     {busy === `publish-${d.language}` ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <UploadCloud className="h-4 w-4" aria-hidden />}
                     {tc.publish}
@@ -413,7 +413,7 @@ export default function CaptionDraftsPanel({ videoId, videoUrl, posterUrl, onPub
                     disabled={!!busy}
                     aria-label={tc.deleteDraft}
                     title={tc.deleteDraft}
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-[var(--fanous-color-error-text)] hover:bg-muted disabled:opacity-50"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-[var(--fanous-color-error-text)] hover:bg-muted aun-disabled-icon"
                   >
                     {busy === `delete-${d.language}` ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Trash2 className="h-4 w-4" aria-hidden />}
                   </button>

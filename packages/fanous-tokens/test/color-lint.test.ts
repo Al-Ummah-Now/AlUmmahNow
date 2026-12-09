@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareToAllowlist, countViolations } from '../src/color-lint.ts';
+import { compareToAllowlist, countDisabledOpacity, countViolations } from '../src/color-lint.ts';
 
 test('counts hex, colour functions and palette utilities', () => {
   assert.equal(countViolations('color: #ffa037;'), 1);
@@ -24,4 +24,12 @@ test('new colours fail, and a file that improved must lower its count', () => {
   assert.match(compareToAllowlist({ 'a.tsx': 1 }, { 'a.tsx': 2 })[0], /--update/);
   assert.match(compareToAllowlist({}, { 'a.tsx': 2 })[0], /--update/);
   assert.deepEqual(compareToAllowlist({ 'a.tsx': 2 }, { 'a.tsx': 2 }), []);
+});
+
+test('catches disabled opacity fading on controls (#1672)', () => {
+  assert.equal(countDisabledOpacity('className="btn disabled:opacity-50"'), 1);
+  assert.equal(countDisabledOpacity('className="peer-disabled:opacity-70 group-disabled:opacity-40"'), 2);
+  assert.equal(countDisabledOpacity('className="disabled:opacity-[0.5]"'), 1);
+  assert.equal(countDisabledOpacity('className="disabled:opacity-100 aun-disabled-primary"'), 0);
+  assert.equal(countDisabledOpacity('// was disabled:opacity-50'), 0);
 });

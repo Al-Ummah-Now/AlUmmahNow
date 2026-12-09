@@ -41,7 +41,7 @@ interface ChannelTeamProps {
 // `c` is the theme's card material (theme/system.css).
 const CARD = 'c p-4 sm:p-6';
 const FIELD = 'w-full rounded-lg border border-[var(--fanous-c-form-input-border)] bg-[var(--fanous-c-form-input-bg)] px-3 py-2 text-sm text-[var(--fanous-c-form-input-text)] focus:outline-none focus:ring-2 focus:ring-brand';
-const BUTTON = 'inline-flex min-h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60';
+const BUTTON = 'inline-flex min-h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed aun-disabled-ghost';
 
 export default function ChannelTeam({ channelId, role, locale }: ChannelTeamProps) {
   const { t } = useLanguage();

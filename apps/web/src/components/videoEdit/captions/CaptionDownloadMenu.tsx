@@ -152,7 +152,7 @@ export function CaptionDownloadFormats({ videoId, language, languageLabel, sourc
             data-testid={`caption-download-${format}`}
             disabled={busy !== null}
             onClick={() => void run(format)}
-            className="inline-flex h-10 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm text-foreground hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+            className="inline-flex h-10 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm text-foreground hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aun-disabled-secondary"
           >
             {/* No icon of its own (the choice sits under "Download captions"): both fit one phone row */}
             {busy === format && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}

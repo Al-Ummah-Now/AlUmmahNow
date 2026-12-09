@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { activeItem, badgeText, breadcrumbs, groupedItems, NAV_ITEMS, SUB_PAGES, visibleItems, type NavAccess } from '../src/components/shell/nav-model';
 import { legacyRoute } from '../src/lib/legacy-routes';
 import { fold, matchPages, move, paletteKinds, paletteOptions, START_PAGES } from '../src/components/shell/palette-model';
@@ -258,5 +260,12 @@ describe('site theme package CSS', () => {
     assert.equal(acceptPackageCss("html[data-theme='custom-1']{--x:1}", 'custom-1'), "html[data-theme='custom-1']{--x:1}");
     assert.equal(acceptPackageCss("html[data-theme='other']{--x:1}", 'custom-1'), null);
     assert.equal(acceptPackageCss("html[data-theme='custom-1']{}</style><script>", 'custom-1'), null);
+  });
+
+  it('paints the active sidebar item with drawer.activeBg so Zujaj dark stays AA (#886)', () => {
+    const css = readFileSync(join(__dirname, '../src/app/globals.css'), 'utf8');
+    const block = css.match(/\.shell-item-active\s*\{([^}]*)\}/)?.[1] ?? '';
+    assert.match(block, /background:\s*var\(--fanous-c-drawer-active-bg\)/);
+    assert.doesNotMatch(block, /var\(--m-sel[,)]/);
   });
 });

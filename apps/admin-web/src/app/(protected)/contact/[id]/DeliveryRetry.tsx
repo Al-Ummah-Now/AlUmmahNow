@@ -20,7 +20,7 @@ export function DeliveryRetry({ id, kind, noteId }: { id: string; kind: ContactM
         type="button"
         disabled={busy}
         data-testid={`contact-retry-${kind}${noteId ? `-${noteId}` : ''}`}
-        className="px-2 py-1 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60"
+        className="px-2 py-1 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary"
         onClick={async () => {
           setBusy(true);
           setFailed(false);

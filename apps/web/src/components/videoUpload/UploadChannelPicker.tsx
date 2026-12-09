@@ -153,7 +153,7 @@ export function UploadChannelPicker({ channels, value, onChange, userId, disable
               label={t.upload.channelPickerSearchLabel}
               testId="upload-channel-combobox"
               optionTestId={(option) => `upload-channel-option-${option.id}`}
-              inputClassName="w-full rounded-lg border border-[var(--fanous-color-outline)] bg-[var(--fanous-color-surface)] py-2 ps-10 pe-3 text-sm text-[var(--fanous-color-text-primary)] placeholder:text-[var(--fanous-color-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--fanous-color-primary)] disabled:cursor-not-allowed disabled:opacity-60"
+              inputClassName="w-full rounded-lg border border-[var(--fanous-color-outline)] bg-[var(--fanous-color-surface)] py-2 ps-10 pe-3 text-sm text-[var(--fanous-color-text-primary)] placeholder:text-[var(--fanous-color-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--fanous-color-primary)] disabled:cursor-not-allowed aun-disabled-field"
               inputProps={{
                 type: 'search',
                 placeholder: t.upload.channelPickerSearch,

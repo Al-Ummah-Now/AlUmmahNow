@@ -121,7 +121,7 @@ export function UnsavedChangesBar({
                 type="button"
                 onClick={onDiscard}
                 disabled={saving}
-                className="b b-ghost inline-flex items-center justify-center min-h-11 px-4 disabled:opacity-50"
+                className="b b-ghost inline-flex items-center justify-center min-h-11 px-4"
                 data-testid="unsaved-changes-discard"
               >
                 {t.inlineEdit.discard}
@@ -130,7 +130,7 @@ export function UnsavedChangesBar({
                 type="button"
                 onClick={onSave}
                 disabled={saving || !canSave}
-                className="b b-primary inline-flex items-center justify-center gap-2 min-h-11 px-5 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="b b-primary inline-flex items-center justify-center gap-2 min-h-11 px-5 disabled:cursor-not-allowed"
                 data-testid={saveTestId}
               >
                 {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}

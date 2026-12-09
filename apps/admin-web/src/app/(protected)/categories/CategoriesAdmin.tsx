@@ -27,7 +27,7 @@ import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/compo
 type Fields = Partial<Record<'value' | 'labelEn' | 'labelAr' | 'hint', string>>;
 type Result = { ok: true } | { ok: false; status: number; error: string; code?: string; fields?: Record<string, string> };
 
-const smallButton = 'inline-flex items-center justify-center min-h-11 min-w-11 px-3 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 disabled:cursor-not-allowed';
+const smallButton = 'inline-flex items-center justify-center min-h-11 min-w-11 px-3 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary disabled:cursor-not-allowed';
 
 export function CategoriesAdmin({ initial, history }: { initial: VideoCategoryAdminList; history: VideoCategoryHistoryEntry[] }) {
   const { t, locale } = useLanguage();

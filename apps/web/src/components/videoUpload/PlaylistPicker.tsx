@@ -44,9 +44,9 @@ export interface PlaylistPickerProps {
   testId?: string;
 }
 
-const field = 'w-full rounded-md border border-[var(--fanous-color-outline)] bg-[var(--fanous-color-surface)] px-3 py-2 text-sm text-[var(--fanous-color-text-primary)] placeholder:text-[var(--fanous-color-text-muted)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] disabled:opacity-50';
-const quietButton = 'inline-flex items-center gap-1.5 rounded-md border border-[var(--fanous-color-outline)] bg-[var(--fanous-color-surface)] px-3 py-1.5 text-sm text-[var(--fanous-color-text-primary)] hover:bg-[var(--fanous-color-surface-raised)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] disabled:opacity-50 disabled:cursor-not-allowed';
-const primaryButton = 'inline-flex items-center gap-1.5 rounded-md bg-[var(--fanous-color-primary)] px-3 py-1.5 text-sm font-medium text-[var(--fanous-color-on-primary)] hover:bg-[var(--fanous-color-primary-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] disabled:opacity-50 disabled:cursor-not-allowed';
+const field = 'w-full rounded-md border border-[var(--fanous-color-outline)] bg-[var(--fanous-color-surface)] px-3 py-2 text-sm text-[var(--fanous-color-text-primary)] placeholder:text-[var(--fanous-color-text-muted)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] aun-disabled-field';
+const quietButton = 'inline-flex items-center gap-1.5 rounded-md border border-[var(--fanous-color-outline)] bg-[var(--fanous-color-surface)] px-3 py-1.5 text-sm text-[var(--fanous-color-text-primary)] hover:bg-[var(--fanous-color-surface-raised)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] aun-disabled-secondary disabled:cursor-not-allowed';
+const primaryButton = 'inline-flex items-center gap-1.5 rounded-md bg-[var(--fanous-color-primary)] px-3 py-1.5 text-sm font-medium text-[var(--fanous-color-on-primary)] hover:bg-[var(--fanous-color-primary-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] aun-disabled-primary disabled:cursor-not-allowed';
 
 export function PlaylistPicker({
   id,

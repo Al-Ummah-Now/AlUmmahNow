@@ -218,7 +218,7 @@ export function TemplateSelector({
               focus:ring-2
               focus:ring-primary
               focus:border-transparent
-              disabled:opacity-50
+              aun-disabled-field
               disabled:cursor-not-allowed
               appearance-none
             "

@@ -36,7 +36,7 @@ html:not(.dark) .hx-progress{background:color-mix(in srgb,var(--fanous-color-bac
 .hx-link{display:flex;flex-direction:column;height:100%;color:var(--fanous-color-text-primary)}
 .hx-body{display:flex;flex-direction:column;gap:2px;padding:10px 4px 4px;min-width:0}
 .hx-title{margin:0;overflow-wrap:anywhere;font-size:15px;font-weight:600;line-height:1.4;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-html[lang=ar] .hx-title{line-height:1.6}
+html[lang=ar] .hx-title,.hx-title:dir(rtl){line-height:1.65}
 .hx-channel{font-size:13px;color:var(--fanous-color-text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hx-meta{margin:0;font-size:13px;color:var(--fanous-color-text-secondary)}
 .hx-link:focus-visible{outline:2px solid var(--fanous-color-focus-ring);outline-offset:2px}

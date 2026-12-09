@@ -8,7 +8,7 @@ import { logger } from '@/lib/logger-client';
 import type { ItemAction } from '../permissions';
 
 const smallButton =
-  'px-3 py-2 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60';
+  'px-3 py-2 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary';
 
 /** Retry (the item's registered retry in admin-api) and Dismiss for one needs-action item. */
 export function NeedsActionItemButtons({ id, actions, retryLabel }: { id: string; actions: ItemAction[]; retryLabel: string | null }) {

@@ -60,11 +60,11 @@ export default function CardsPost({ post }: { post: CommunityPost }) {
         </ol>
         {slides.length > 1 ? (
           <div className="flex items-center justify-between gap-2 pt-2">
-            <button type="button" onClick={() => go(current - 1)} disabled={current === 0} aria-label={t.community.previousCard} className="w-11 h-11 inline-flex items-center justify-center rounded-full border border-[var(--fanous-color-divider)] disabled:opacity-40">
+            <button type="button" onClick={() => go(current - 1)} disabled={current === 0} aria-label={t.community.previousCard} className="w-11 h-11 inline-flex items-center justify-center rounded-full border border-[var(--fanous-color-divider)] aun-disabled-icon">
               <ChevronLeft className="w-5 h-5 rtl:-scale-x-100" aria-hidden="true" />
             </button>
             <span className="text-sm text-[var(--fanous-color-text-secondary)]" aria-live="polite">{fill(t.community.cardOf, { n: current + 1, total: slides.length }, pageLang)}</span>
-            <button type="button" onClick={() => go(current + 1)} disabled={current === slides.length - 1} aria-label={t.community.nextCard} className="w-11 h-11 inline-flex items-center justify-center rounded-full border border-[var(--fanous-color-divider)] disabled:opacity-40">
+            <button type="button" onClick={() => go(current + 1)} disabled={current === slides.length - 1} aria-label={t.community.nextCard} className="w-11 h-11 inline-flex items-center justify-center rounded-full border border-[var(--fanous-color-divider)] aun-disabled-icon">
               <ChevronRight className="w-5 h-5 rtl:-scale-x-100" aria-hidden="true" />
             </button>
           </div>

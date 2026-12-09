@@ -291,7 +291,7 @@ export function EmailTemplateEditor({ initial, initialUpdatedByName, adminEmail 
             <button type="button" className={secondaryButtonClass} onClick={discard} disabled={!dirty || saving} data-testid="email-template-discard">
               {t('emailTemplates.discard')}
             </button>
-            <button type="button" className={`${primaryButtonClass} disabled:opacity-50 disabled:cursor-not-allowed`} onClick={() => void save()} disabled={!dirty || blocking > 0 || saving} data-testid="email-template-save">
+            <button type="button" className={`${primaryButtonClass} disabled:cursor-not-allowed`} onClick={() => void save()} disabled={!dirty || blocking > 0 || saving} data-testid="email-template-save">
               {saving ? t('emailTemplates.saving') : t('emailTemplates.save')}
             </button>
           </div>
@@ -512,7 +512,7 @@ function Preview({ templateKey, content, adminEmail, hasIssues }: { templateKey:
         <p className="text-sm text-fg-muted [overflow-wrap:anywhere]">{t('emailTemplates.testHelp', { lang: langName(lang), email: adminEmail })}</p>
         {/* The result has a line of its own: a long address wraps anywhere instead of running under the button */}
         <div className="flex justify-end">
-          <button type="button" className={`${secondaryButtonClass} disabled:opacity-50 disabled:cursor-not-allowed`} onClick={() => void sendTest()} disabled={test.busy || hasIssues(lang) || !adminEmail} data-testid="email-test-send">
+          <button type="button" className={`${secondaryButtonClass} disabled:cursor-not-allowed`} onClick={() => void sendTest()} disabled={test.busy || hasIssues(lang) || !adminEmail} data-testid="email-test-send">
             {test.busy ? t('emailTemplates.testSending') : t('emailTemplates.testSend')}
           </button>
         </div>
@@ -585,7 +585,7 @@ function History({ templateKey, current, refresh, dirty, onRestore }: { template
               <div className="flex justify-end">
                 <button
                   type="button"
-                  className={`${secondaryButtonClass} !py-2 disabled:opacity-50 disabled:cursor-not-allowed`}
+                  className={`${secondaryButtonClass} !py-2 disabled:cursor-not-allowed`}
                   onClick={() => onRestore(v)}
                   disabled={dirty}
                   aria-label={t('emailTemplates.restoreLabel', { version: formatNumber(locale, v.version) })}

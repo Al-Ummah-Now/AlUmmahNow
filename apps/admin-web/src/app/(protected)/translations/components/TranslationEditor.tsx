@@ -274,7 +274,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
                           onClick={() => handleSaveEdit(entry)}
                           disabled={isUpdating}
                           aria-label={t('translations.saveKey', { key: entry.key })}
-                          className="bg-accent hover:bg-accent-hover disabled:opacity-50 text-on-accent px-3 py-1 rounded text-sm"
+                          className="bg-accent hover:bg-accent-hover aun-disabled-primary text-on-accent px-3 py-1 rounded text-sm"
                         >
                           {t('common.save')}
                         </button>

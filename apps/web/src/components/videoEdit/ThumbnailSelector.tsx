@@ -276,7 +276,7 @@ export default function ThumbnailSelector({
             data-testid="thumbnail-upload-button"
             data-drag-over={isDragOver ? 'true' : 'false'}
             {...dropZoneProps}
-            className={`relative min-h-28 px-3 py-3 rounded-lg border-2 border-dashed transition-colors flex flex-col items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] ${
+            className={`relative min-h-28 px-3 py-3 rounded-lg border-2 border-dashed transition-colors flex flex-col items-center justify-center gap-2 aun-disabled-secondary disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] ${
               isDragOver
                 ? 'border-[var(--fanous-color-accent)] bg-[var(--fanous-color-surface-raised)] text-[var(--fanous-color-accent)]'
                 : 'border-[var(--fanous-color-outline)] hover:border-[var(--fanous-color-accent)] text-[var(--fanous-color-text-secondary)] hover:text-[var(--fanous-color-accent)]'

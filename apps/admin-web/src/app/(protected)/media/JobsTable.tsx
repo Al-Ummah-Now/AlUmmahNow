@@ -132,7 +132,7 @@ export function JobsTable({ jobs, failures }: { jobs: MediaJob[]; /** Why the fa
                     {(job.status === 'failed' || job.status === 'cancelled') && (
                       <button
                         type="button"
-                        className={`${secondaryButtonClass} !py-2 !px-3 text-sm disabled:opacity-60`}
+                        className={`${secondaryButtonClass} !py-2 !px-3 text-sm`}
                         disabled={busy !== null}
                         onClick={() => retry(job.video_id)}
                         data-testid="delivery-retry"

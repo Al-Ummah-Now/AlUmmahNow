@@ -47,7 +47,7 @@ export function ChapterNav({ chapters, currentChapterIndex, currentChapter, onPr
   const hasPrevious = currentChapterIndex >= 0;
   const buttonClass =
     'inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full px-3 text-sm font-medium ' +
-    'text-gray-800 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-100 dark:hover:bg-gray-800 ' +
+    'text-gray-800 hover:bg-gray-100 disabled:cursor-not-allowed aun-disabled-primary dark:text-gray-100 dark:hover:bg-gray-800 ' +
     'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
 
   return (

@@ -172,7 +172,7 @@ function ToastItem({ toast, undoneMessage, errorRef, onUndo, onDismiss }: { toas
           onClick={onUndo}
           disabled={toast.status === 'undoing'}
           aria-keyshortcuts="U"
-          className="shrink-0 rounded px-2 py-1 text-sm font-semibold text-link hover:text-link-hover hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60"
+          className="shrink-0 rounded px-2 py-1 text-sm font-semibold text-link hover:text-link-hover hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-ghost"
           data-testid="undo-toast-undo"
         >
           {toast.status === 'undoing' ? t('undo.undoing') : t('undo.undo')}

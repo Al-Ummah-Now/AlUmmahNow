@@ -687,7 +687,7 @@ export function TemplateEditorModal({
                 hover:bg-primary/90
                 rounded-lg
                 transition-colors
-                disabled:opacity-50
+                aun-disabled-primary
                 disabled:cursor-not-allowed
               "
             >

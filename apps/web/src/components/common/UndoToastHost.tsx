@@ -96,7 +96,7 @@ export default function UndoToastHost() {
           type="button"
           onClick={undo}
           disabled={busy}
-          className="shrink-0 rounded-md px-3 py-1.5 text-sm font-semibold text-[var(--fanous-color-link)] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--fanous-color-link)] disabled:opacity-70"
+          className="shrink-0 rounded-md px-3 py-1.5 text-sm font-semibold text-[var(--fanous-color-link)] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--fanous-color-link)] aun-disabled-ghost"
           data-testid={`${testId}-undo`}
         >
           {busy ? toast.undo.busyLabel : toast.undo.label}
