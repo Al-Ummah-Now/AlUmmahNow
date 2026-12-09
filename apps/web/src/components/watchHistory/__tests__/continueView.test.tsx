@@ -204,17 +204,21 @@ describe('History signed-out state (#721)', () => {
     mockLang = 'en';
   });
 
-  it('shows a sign-in button returning to /history (en + ar) and preserves ?view=continue', () => {
+  it('shows a sign-in button returning to /history (en + ar), matching icon size and shadda spelling, and preserves ?view=continue', () => {
     const { rerender } = render(<WatchHistoryPage />);
+    expect(screen.getByText('Sign in to see your watch history.')).toBeInTheDocument();
+    expect(screen.getByTestId('library-signed-out').querySelector('svg')).toHaveClass('h-10', 'w-10');
     const enLink = screen.getByTestId('library-sign-in');
     expect(enLink).toHaveTextContent('Sign in');
     expect(enLink).toHaveAttribute('href', '/api/auth/login?locale=en&return=%2Fen%2Fhistory');
 
     rerender(<WatchHistoryPage view="continue" />);
+    expect(screen.getByTestId('library-signed-out').querySelector('svg')).toHaveClass('h-10', 'w-10');
     expect(screen.getByTestId('library-sign-in')).toHaveAttribute('href', '/api/auth/login?locale=en&return=%2Fen%2Fhistory%3Fview%3Dcontinue');
 
     mockLang = 'ar';
     rerender(<WatchHistoryPage />);
+    expect(screen.getByText('سجّل الدخول لعرض سجل المشاهدة.')).toBeInTheDocument();
     expect(screen.getByTestId('library-sign-in')).toHaveTextContent('تسجيل الدخول');
     expect(screen.getByTestId('library-sign-in')).toHaveAttribute('href', '/api/auth/login?locale=ar&return=%2Far%2Fhistory');
   });

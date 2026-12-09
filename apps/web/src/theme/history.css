@@ -4,8 +4,6 @@
 
 .hx{padding:16px;min-width:0}
 @media(min-width:640px){.hx{padding:24px}}
-.hx-signed-out{max-width:40rem;margin-inline:auto;padding:24px;text-align:center;color:var(--fanous-color-text-secondary)}
-.hx-signed-out h1{color:var(--fanous-color-text-primary)}
 .hx-h1{margin:0;font-size:clamp(24px,2.6vw,32px);font-weight:700;line-height:1.25;color:var(--fanous-color-text-primary)}
 html[lang=ar] .hx-h1{line-height:1.5}
 .hx-count{margin:0;font-size:15px;color:var(--fanous-color-text-secondary)}

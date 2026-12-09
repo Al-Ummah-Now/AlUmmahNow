@@ -10,6 +10,9 @@ export interface LibraryTranslations {
   title: string;
   description: string;
   signInPrompt: string;
+  signInPromptWatchLater: string;
+  signInPromptLiked: string;
+  signInPromptSavedPosts: string;
   signIn: string;
   history: string;
   watchLater: string;
@@ -203,7 +206,10 @@ export interface NotificationCenterTranslations {
 export const LIBRARY_EN: LibraryTranslations = {
   title: 'You',
   description: 'Your history, saved videos, likes, playlists and saved posts',
-  signInPrompt: 'Sign in to see your history, playlists and saved videos',
+  signInPrompt: 'Sign in to see your history, playlists and saved videos.',
+  signInPromptWatchLater: 'Sign in to see the videos you saved for later.',
+  signInPromptLiked: 'Sign in to see the videos you’ve liked.',
+  signInPromptSavedPosts: 'Sign in to see the posts you’ve saved.',
   signIn: 'Sign in',
   history: 'History',
   watchLater: 'Watch later',
@@ -249,7 +255,10 @@ export const LIBRARY_EN: LibraryTranslations = {
 export const LIBRARY_AR: LibraryTranslations = {
   title: 'أنت',
   description: 'سجل المشاهدة والمرئيات المحفوظة والإعجابات وقوائم التشغيل والمنشورات المحفوظة',
-  signInPrompt: 'سجّل الدخول لعرض سجلّك وقوائم التشغيل والمرئيات المحفوظة',
+  signInPrompt: 'سجّل الدخول لعرض سجلّك وقوائم التشغيل والمرئيات المحفوظة.',
+  signInPromptWatchLater: 'سجّل الدخول لعرض المرئيات التي حفظتها لمشاهدتها لاحقًا.',
+  signInPromptLiked: 'سجّل الدخول لعرض المرئيات التي أعجبتك.',
+  signInPromptSavedPosts: 'سجّل الدخول لعرض المنشورات التي حفظتها.',
   signIn: 'تسجيل الدخول',
   history: 'سجل المشاهدة',
   watchLater: 'المشاهدة لاحقًا',

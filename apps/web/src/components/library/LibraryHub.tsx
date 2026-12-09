@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from '@/components/common/AppLink';
-import { Bookmark, Clock, History, ListVideo, ThumbsUp, Library as LibraryIcon } from 'lucide-react';
+import { Bookmark, Clock, Heart, History, ListVideo, Library as LibraryIcon } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -14,7 +14,7 @@ import { logger } from '@/lib/logger-client';
 import { formatVideoCount } from '@/lib/format/videoMeta';
 import { LibraryVideoTile, type LibraryTileVideo } from './LibraryVideoTile';
 import { SavedPostCard } from './SavedPostCard';
-import { LibrarySignInLink } from './LibrarySignInLink';
+import { LibrarySignedOutState } from './LibrarySignInLink';
 
 const PREVIEW = 6;
 
@@ -157,12 +157,13 @@ export function LibraryHubView({ dir }: { dir: 'ltr' | 'rtl' }) {
 
   if (!user) {
     return (
-      <main dir={dir} className="mx-auto max-w-3xl px-4 py-12 text-center" data-testid="library-signed-out">
-        <LibraryIcon className="mx-auto mb-3 h-10 w-10 text-[var(--fanous-color-text-secondary)]" aria-hidden="true" />
-        <h1 className="mb-2 text-2xl font-bold text-[var(--fanous-color-text-primary)]">{texts.title}</h1>
-        <p className="text-[var(--fanous-color-text-secondary)]">{texts.signInPrompt}</p>
-        <LibrarySignInLink fallbackPath={`/${lang}/library`} />
-      </main>
+      <LibrarySignedOutState
+        dir={dir}
+        icon={LibraryIcon}
+        title={texts.title}
+        message={texts.signInPrompt}
+        fallbackPath={`/${lang}/library`}
+      />
     );
   }
 
@@ -201,7 +202,7 @@ export function LibraryHubView({ dir }: { dir: 'ltr' | 'rtl' }) {
       <Section
         id="liked"
         title={texts.likedVideos}
-        icon={<ThumbsUp className="h-5 w-5" />}
+        icon={<Heart className="h-5 w-5" />}
         seeAllHref={`/${lang}/library/liked`}
         empty={texts.emptyLiked}
         state={liked.state}

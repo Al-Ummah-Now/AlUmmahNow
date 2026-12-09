@@ -31,7 +31,7 @@ import { formatAbsoluteDate, formatRelativeTime, formatVideoCount, keepNumbersWi
 import { MetaParts } from '@/components/common/MetaParts';
 import { channelLabel } from '@/lib/channel-name';
 import { removeUnwantedChars } from '@/lib/utility';
-import { LibrarySignInLink } from '@/components/library/LibrarySignInLink';
+import { LibrarySignedOutState } from '@/components/library/LibrarySignInLink';
 import '@/theme/history.css';
 
 export interface WatchHistoryPageProps {
@@ -406,12 +406,14 @@ export default function WatchHistoryPage({ view = 'all' }: WatchHistoryPageProps
 
   if (!user) {
     return (
-      <div className="hx-signed-out" dir={dir} data-testid="library-signed-out">
-        <History className="w-16 h-16 mx-auto mb-4" aria-hidden="true" />
-        <h1 className="text-2xl font-bold mb-2">{continueView ? t.library.continueWatching : t.watchHistory.title}</h1>
-        <p>{t.watchHistory.signInRequired}</p>
-        <LibrarySignInLink fallbackPath={`/${lang}/history`} search={continueView ? '?view=continue' : ''} />
-      </div>
+      <LibrarySignedOutState
+        dir={dir}
+        icon={History}
+        title={continueView ? t.library.continueWatching : t.watchHistory.title}
+        message={t.watchHistory.signInRequired}
+        fallbackPath={`/${lang}/history`}
+        search={continueView ? '?view=continue' : ''}
+      />
     );
   }
 
