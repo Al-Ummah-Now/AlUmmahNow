@@ -453,9 +453,6 @@
 		// viewer switch (admin Delivery page) defaults to Bunny; uploads are dual-written to R2.
 		"MEDIA_PUBLIC_HOST": "media.alummahnow.net",
 		"MEDIA_BUCKET_NAMES": "al-ummah-now-media,al-ummah-now-media-private,al-ummah-now-media-originals",
-		// Kept originals: at least this many days, and until the R2 rendition is ready; never past the ceiling
-		"ORIGINALS_RETENTION_DAYS": "30",
-		"ORIGINALS_MAX_DAYS": "90",
 		// Hard ceiling of the admin's max concurrent transcodes: max_instances of the transcoder container
 		// (apps/media/wrangler.jsonc). The setting itself is global_settings/ops/media-transcode-limit.json
 		"MEDIA_TRANSCODE_CEILING": "3371",
@@ -884,8 +881,6 @@
 				"ADMIN_API_URL": "https://admin.api.stage.alummahnow.net",
 				"MEDIA_PUBLIC_HOST": "media.stage.alummahnow.net",
 				"MEDIA_BUCKET_NAMES": "al-ummah-now-media-stage,al-ummah-now-media-private-stage,al-ummah-now-media-originals-stage",
-				"ORIGINALS_RETENTION_DAYS": "30",
-				"ORIGINALS_MAX_DAYS": "90",
 				// Ceiling of the admin's max concurrent transcodes: max_instances of the stage transcoder (apps/media env.stage)
 				"MEDIA_TRANSCODE_CEILING": "2",
 				// Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally

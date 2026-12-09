@@ -1,7 +1,8 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
-import { COMMUNITY_UPLOAD_LIMITS, type PostMedia } from '@al-ummah/shared-types';
+import { type PostMedia } from '@al-ummah/shared-types';
+import { loadCommunityUploadLimits } from '@/lib/community/upload-limits-client';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -30,11 +31,11 @@ export type PostImageUpload = { ok: true; media: PostMedia } | { ok: false; tooL
 
 /**
  * Uploads one image to the channel's community media and returns it as a PostMedia (alt kept). A file
- * over the API's limit (@al-ummah/shared-types) is refused here, before it is sent.
+ * over the admin-set limit the API enforces is refused here, before it is sent.
  */
 export async function uploadPostImage(channelId: string, file: File, alt: string | null): Promise<PostImageUpload> {
   if (!ALLOWED.includes(file.type)) return { ok: false, tooLarge: null };
-  const tooLarge = overLimit(file, 'image', COMMUNITY_UPLOAD_LIMITS);
+  const tooLarge = overLimit(file, 'image', await loadCommunityUploadLimits());
   if (tooLarge) return { ok: false, tooLarge };
   const form = new FormData();
   form.append('images', file);

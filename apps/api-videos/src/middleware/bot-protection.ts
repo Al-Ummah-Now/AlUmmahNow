@@ -37,7 +37,8 @@ import {
 	turnstileMode,
 	type TurnstileEnv,
 } from '../lib/bot-guard';
-import { NATIVE_PROOF_HEADER } from '@al-ummah/shared-types';
+import { EDGE_RATE_LIMIT_CEILINGS, NATIVE_PROOF_HEADER, rateLimitWeight, type EdgeRateLimitName } from '@al-ummah/shared-types';
+import { edgeRateLimitSetting } from '../lib/platform/limits';
 import { acceptProof, loadMobileAppsSettings, type AttestationEnv } from '../lib/attestation/service';
 import { apiError } from '../lib/api-error';
 
@@ -143,6 +144,17 @@ function isNativeClient(c: Context, env: BotEnv): boolean {
 }
 
 /** Counts one request against `binding`; 429 rate_limited when over. Fails open on a binding error. */
+/** Units one request spends on `binding`: 1 unless an admin set a lower per-minute value (#1430). */
+async function edgeWeight(env: BotEnv, binding: LimiterName): Promise<number> {
+	if (!(binding in EDGE_RATE_LIMIT_CEILINGS)) return 1;
+	try {
+		const setting = await edgeRateLimitSetting(env as { global_settings?: R2Bucket }, binding);
+		return rateLimitWeight(EDGE_RATE_LIMIT_CEILINGS[binding as EdgeRateLimitName], setting);
+	} catch {
+		return 1;
+	}
+}
+
 export function edgeRateLimit(binding: LimiterName, endpoint: string, methods: string[] = ['POST']) {
 	return async (c: Context, next: Next) => {
 		if (!methods.includes(c.req.method)) return next();
@@ -152,7 +164,10 @@ export function edgeRateLimit(binding: LimiterName, endpoint: string, methods: s
 		if (!limiter || !key) return next();
 		let allowed = true;
 		try {
-			allowed = (await limiter.limit({ key })).success;
+			// The admin's value under the binding's deployed limit (#1430): each request spends `weight` units
+			const weight = await edgeWeight(env, binding);
+			if (weight <= 1) allowed = (await limiter.limit({ key })).success;
+			else allowed = (await Promise.all(Array.from({ length: weight }, () => limiter.limit({ key })))).every((r) => r.success);
 		} catch (error) {
 			logger.error('Rate limiter failed', { binding, error: error instanceof Error ? error.message : String(error) });
 		}

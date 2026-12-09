@@ -453,6 +453,139 @@
       "sources": [
         "apps/admin-web/src/app/(protected)/platform-settings/PlatformCredentialsSetting.tsx"
       ]
+    },
+    {
+      "id": "platform.rateLimits.perMinute",
+      "anchor": "rate-limits-per-minute",
+      "label": {
+        "en": "Rate limits per minute",
+        "ar": "حدود المعدّل في الدقيقة"
+      },
+      "summary": {
+        "en": "How many times a minute one visitor or account may comment, post, react, report, start an upload, search and so on. Requests over the limit are refused for the rest of that minute.",
+        "ar": "عدد المرات في الدقيقة التي يستطيع فيها زائر أو حساب واحد التعليق والنشر والتفاعل والإبلاغ وبدء الرفع والبحث وغيرها. تُرفض الطلبات الزائدة حتى نهاية تلك الدقيقة."
+      },
+      "tipCaution": {
+        "en": "Too low blocks real people mid-conversation; the highest value is the default.",
+        "ar": "الحدّ المنخفض جدًا يوقف أشخاصًا حقيقيين أثناء تفاعلهم، وأعلى قيمة هي الافتراضية."
+      },
+      "what": {
+        "en": "Each action is guarded by an edge rate limit set in the API configuration. That limit is the most this page can allow. Picking a lower value makes each request count more than once against the edge limit, so only values the edge can enforce exactly are offered.",
+        "ar": "يحمي كل إجراء حدُّ معدّل على الحافة مضبوط في إعدادات الواجهة البرمجية، وهو أقصى ما تسمح به هذه الصفحة. اختيار قيمة أقل يجعل كل طلب يُحتسب أكثر من مرة من حدّ الحافة، لذا لا تُعرض إلا القيم التي تستطيع الحافة فرضها بدقة."
+      },
+      "changes": {
+        "en": "Applies to every visitor and account. API servers pick up the new values within {#30} seconds. A refused request gets a “try again in a minute” message.",
+        "ar": "يسري على كل زائر وحساب، وتلتقط خوادم الواجهة القيم الجديدة خلال {#30} ثانية. يتلقى الطلب المرفوض رسالة «حاول بعد دقيقة»."
+      },
+      "default": {
+        "en": "The edge limit of each action (the highest choice)",
+        "ar": "حدّ الحافة لكل إجراء (أعلى خيار)"
+      },
+      "range": {
+        "en": "From the edge limit down to a tenth of it",
+        "ar": "من حدّ الحافة نزولًا إلى عُشره"
+      },
+      "cautions": [
+        {
+          "en": "Raising an action above its edge limit needs a change to the API configuration and a release; this page cannot do it.",
+          "ar": "رفع إجراء فوق حدّ الحافة يحتاج إلى تغيير إعدادات الواجهة البرمجية وإصدار جديد، ولا تستطيعه هذه الصفحة."
+        },
+        {
+          "en": "Limits count per visitor or account within each edge location, so they are approximate across the world.",
+          "ar": "تُحتسب الحدود لكل زائر أو حساب داخل كل موقع حافة، فهي تقريبية على مستوى العالم."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/PlatformLimitsSetting.tsx",
+        "packages/shared-types/src/platform-limits.ts"
+      ]
+    },
+    {
+      "id": "platform.communityUploads.imageMb",
+      "anchor": "community-uploads-image",
+      "label": {
+        "en": "Largest image (MB)",
+        "ar": "أكبر حجم للصورة (ميغابايت)"
+      },
+      "summary": {
+        "en": "The largest image file a community post may carry. Bigger files are refused before upload, with the limit shown.",
+        "ar": "أكبر ملف صورة يمكن أن يحمله منشور في المجتمع. تُرفض الملفات الأكبر قبل الرفع مع عرض الحدّ."
+      },
+      "tipCaution": {
+        "en": "Bigger images cost more storage and delivery.",
+        "ar": "الصور الأكبر تكلّف تخزينًا وتسليمًا أكثر."
+      },
+      "what": {
+        "en": "Creators add images to community posts in Studio. The post form checks the size before uploading, and the API checks it again on upload.",
+        "ar": "يضيف صنّاع المحتوى صورًا إلى منشورات المجتمع من الاستوديو. يفحص نموذج المنشور الحجم قبل الرفع، وتفحصه الواجهة البرمجية مرة أخرى عند الرفع."
+      },
+      "changes": {
+        "en": "Applies to new uploads only. The API picks it up within {#30} seconds, open post forms within a minute. Images already posted are not affected.",
+        "ar": "يسري على عمليات الرفع الجديدة فقط. تلتقطه الواجهة البرمجية خلال {#30} ثانية، ونماذج المنشورات المفتوحة خلال دقيقة. لا تتأثر الصور المنشورة من قبل."
+      },
+      "default": {
+        "en": "{#5} MB",
+        "ar": "{#5} ميغابايت"
+      },
+      "range": {
+        "en": "{#1} to {#25} MB",
+        "ar": "من {#1} إلى {#25} ميغابايت"
+      },
+      "cautions": [
+        {
+          "en": "The upper end stays under the API's request size limit.",
+          "ar": "يبقى الحدّ الأعلى دون حدّ حجم الطلب في الواجهة البرمجية."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/PlatformLimitsSetting.tsx",
+        "packages/shared-types/src/platform-limits.ts"
+      ]
+    },
+    {
+      "id": "platform.communityUploads.gifMb",
+      "anchor": "community-uploads-gif",
+      "label": {
+        "en": "Largest GIF (MB)",
+        "ar": "أكبر حجم لصورة GIF (ميغابايت)"
+      },
+      "summary": {
+        "en": "The largest GIF a community post may carry. Bigger files are refused before upload, with the limit shown.",
+        "ar": "أكبر صورة GIF يمكن أن يحملها منشور في المجتمع. تُرفض الملفات الأكبر قبل الرفع مع عرض الحدّ."
+      },
+      "tipCaution": {
+        "en": "Large GIFs load slowly on phones.",
+        "ar": "صور GIF الكبيرة تتحمّل ببطء على الهواتف."
+      },
+      "what": {
+        "en": "Creators add animated GIFs to community posts in Studio. The post form checks the size before uploading, and the API checks it again on upload.",
+        "ar": "يضيف صنّاع المحتوى صور GIF المتحركة إلى منشورات المجتمع من الاستوديو. يفحص نموذج المنشور الحجم قبل الرفع، وتفحصه الواجهة البرمجية مرة أخرى عند الرفع."
+      },
+      "changes": {
+        "en": "Applies to new uploads only. The API picks it up within {#30} seconds, open post forms within a minute. GIFs already posted are not affected.",
+        "ar": "يسري على عمليات الرفع الجديدة فقط. تلتقطه الواجهة البرمجية خلال {#30} ثانية، ونماذج المنشورات المفتوحة خلال دقيقة. لا تتأثر صور GIF المنشورة من قبل."
+      },
+      "default": {
+        "en": "{#10} MB",
+        "ar": "{#10} ميغابايت"
+      },
+      "range": {
+        "en": "{#1} to {#25} MB",
+        "ar": "من {#1} إلى {#25} ميغابايت"
+      },
+      "cautions": [
+        {
+          "en": "The upper end stays under the API's request size limit.",
+          "ar": "يبقى الحدّ الأعلى دون حدّ حجم الطلب في الواجهة البرمجية."
+        }
+      ],
+      "rules": [],
+      "sources": [
+        "apps/admin-web/src/app/(protected)/platform-settings/PlatformLimitsSetting.tsx",
+        "packages/shared-types/src/platform-limits.ts"
+      ]
     }
   ]
 }

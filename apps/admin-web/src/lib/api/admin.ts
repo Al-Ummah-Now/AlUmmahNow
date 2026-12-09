@@ -1,6 +1,6 @@
 'use server';
 
-import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, MediaHealthSnapshot, MediaOverride, MediaSettings, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure } from '@al-ummah/shared-types';
+import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, MediaHealthSnapshot, MediaOverride, MediaSettings, OriginalsRetentionView, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure } from '@al-ummah/shared-types';
 import { VIDEO_FAILURES_MAX } from '@al-ummah/shared-types';
 import { AdminApiError, type ActionResult } from './errors';
 import { fetchAdmin, requestAdmin, navigateForPasskey } from './request';
@@ -466,6 +466,16 @@ export async function setTranscodeLimit(range: { min: number; max: number }, und
   return mutate('/api/media/transcode-limit', 'PUT', { min: range.min, max: range.max, ...(undo ? { undo: true } : {}) });
 }
 
+/** How long R2 keeps upload originals (every media reader sees it; canEdit for super admins). */
+export async function getOriginalsRetention(): Promise<ActionResult<OriginalsRetentionView>> {
+  return readResult<OriginalsRetentionView>('/api/media/originals-retention');
+}
+
+/** Change it (super admins; audited). `undo` marks the Undo of the previous change. */
+export async function setOriginalsRetention(value: { retentionDays: number; maxDays: number }, undo = false): Promise<ActionResult<OriginalsRetentionView>> {
+  return mutate('/api/media/originals-retention', 'PUT', { retentionDays: value.retentionDays, maxDays: value.maxDays, ...(undo ? { undo: true } : {}) });
+}
+
 /** Retry now / Cancel: queued admin jobs, audited per video. */
 export async function transcodeAction(videoId: string, action: 'retry-now' | 'cancel'): Promise<ActionResult<unknown>> {
   return mutate(`/api/media/troubleshoot/jobs/${encodeURIComponent(videoId)}/${action}`, 'POST', {});
@@ -834,6 +844,35 @@ export async function saveDownloadRateLimitSettings(input: {
   burstPerMinute: number;
 }): Promise<ActionResult<import('@al-ummah/shared-types').DownloadRateLimitSettings>> {
   return mutate('/api/download-rate-limit', 'PUT', input);
+}
+
+// Platform settings: rate limits and community upload sizes (admin-api /api/platform-limits, #1430;
+// every admin role reads; rate limits need ops:manage to change, upload sizes settings:manage; audited)
+
+export async function getEdgeRateLimits(): Promise<import('@al-ummah/shared-types').EdgeRateLimitsView> {
+  return fetchAdmin('/api/platform-limits/rate-limits');
+}
+
+export async function saveEdgeRateLimits(
+  limits: import('@al-ummah/shared-types').EdgeRateLimits,
+): Promise<ActionResult<import('@al-ummah/shared-types').EdgeRateLimitsView>> {
+  return mutate('/api/platform-limits/rate-limits', 'PUT', { limits });
+}
+
+export async function getCommunityUploadLimits(): Promise<import('@al-ummah/shared-types').CommunityUploadLimitsView> {
+  return fetchAdmin('/api/platform-limits/community-uploads');
+}
+
+export async function saveCommunityUploadLimits(
+  input: import('@al-ummah/shared-types').CommunityUploadSizes,
+): Promise<ActionResult<import('@al-ummah/shared-types').CommunityUploadLimitsView>> {
+  return mutate('/api/platform-limits/community-uploads', 'PUT', input);
+}
+
+export async function getPlatformLimitsHistory(key: 'rate-limits' | 'community-uploads'): Promise<{
+  entries: { id: string; oldValue: string | null; newValue: string; actorId: string; createdAt: string }[];
+}> {
+  return fetchAdmin(`/api/platform-limits/history?key=${key}&limit=10`);
 }
 
 // Review alerts for the native Admin app (admin-api /api/review-alerts): the on-call rota and

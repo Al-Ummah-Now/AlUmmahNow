@@ -844,6 +844,10 @@ const TierBody = z
 		shortsExtractPerMonth: z.coerce.number().optional(),
 		shortsSuggestHoursPerMonth: z.coerce.number().optional(),
 		shortsSuggestAutoHoursPerMonth: z.coerce.number().optional(),
+		// Upload shape (#1429): null = no limit for size and length
+		maxFileMb: z.coerce.number().nullable().optional(),
+		maxDurationMinutes: z.coerce.number().nullable().optional(),
+		maxBatchFiles: z.coerce.number().optional(),
 		agentRequestsPerMinute: z.coerce.number().nullable().optional(),
 		agentWritesPerDay: z.coerce.number().nullable().optional(),
 		live: z.boolean().optional(),

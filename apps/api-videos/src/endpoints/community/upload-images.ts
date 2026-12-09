@@ -9,6 +9,7 @@ import { generateUniqueFilename } from '../../lib/security/filename-sanitize';
 import { logger } from '../../lib/logger';
 import { getChannelObject } from './post-comment-helpers';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
+import { communityUploadLimitsNow } from '../../lib/platform/limits';
 
 const MAX_IMAGES = 10;
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
@@ -28,7 +29,7 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
         content: {
           'multipart/form-data': {
             schema: z.object({
-              images: z.any().describe(`Image files (up to 10, max ${COMMUNITY_UPLOAD_LIMITS.imageBytes / (1024 * 1024)} MB each)`),
+              images: z.any().describe(`Image files (up to 10, admin-set size limit each, by default ${COMMUNITY_UPLOAD_LIMITS.imageBytes / (1024 * 1024)} MB; GET /api/community/upload-limits)`),
             }),
           },
         },
@@ -120,9 +121,9 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
         return c.json({ error: `Maximum ${MAX_IMAGES} images allowed` }, 400);
       }
 
-      // Size limit shared with the web composer (@al-ummah/shared-types), checked before anything is stored
+      // Size limit shared with the web composer: the admin setting (#1430), 30 s cache, checked before anything is stored
       for (const file of files) {
-        const tooLarge = communityFileTooLarge('image', file.name, file.size);
+        const tooLarge = communityFileTooLarge('image', file.name, file.size, await communityUploadLimitsNow(c.env));
         if (tooLarge) return c.json(tooLarge, 413);
       }
 

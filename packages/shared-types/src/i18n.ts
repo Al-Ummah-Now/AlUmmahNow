@@ -184,6 +184,14 @@ export interface AppTranslations {
     batchPartial: string;
     batchDeferredRow: string;
     unavailable: string;
+    /** 413 `upload_too_large`: a file, its length or the batch is over the tier's upload limits (#1429) */
+    uploadTooLarge: string;
+    fileTooLarge: string;
+    videoTooLong: string;
+    tooManyFiles: string;
+    /** A file size limit in MB / GB ("500 MB", "5 GB") */
+    sizeMb: string;
+    sizeGb: string;
     minutes: string;
     minute: string;
     hours: string;
@@ -1146,7 +1154,11 @@ export interface AppTranslations {
     percentComplete: string;
     guidelines: string;
     guidelineIslamicValues: string;
+    /** Shown while the account has no file size limit */
     guidelineMaxSize: string;
+    /** The account's tier limits (#1429) */
+    guidelineFileLimit: string;
+    guidelineLengthLimit: string;
     guidelineFormats: string;
     guidelineCopyright: string;
     guidelineProcessing: string;

@@ -32,6 +32,7 @@ import {
 	SIGNUP_TIER_ASSIGNER,
 	TIER_LIVE_CAPABILITIES,
 	TIER_RANK_STEP,
+	UPLOAD_BATCH_FILES_CEILING,
 	type TierLiveCapability,
 	tierRank,
 	type CreatorTier,
@@ -81,6 +82,9 @@ interface TierRow {
 	shorts_extract_per_month?: number | null;
 	shorts_suggest_hours_per_month?: number | null;
 	shorts_suggest_auto_hours_per_month?: number | null;
+	max_file_mb?: number | null;
+	max_duration_minutes?: number | null;
+	max_batch_files?: number | null;
 	agent_requests_per_minute?: number | null;
 	agent_writes_per_day?: number | null;
 	live?: number | null;
@@ -166,6 +170,10 @@ function toTier(row: TierRow): CreatorTier {
 		shortsExtractPerMonth: Number(row.shorts_extract_per_month ?? 0) || 0,
 		shortsSuggestHoursPerMonth: Number(row.shorts_suggest_hours_per_month ?? 0) || 0,
 		shortsSuggestAutoHoursPerMonth: Number(row.shorts_suggest_auto_hours_per_month ?? 0) || 0,
+		// Migration 0155 (#1429): no size or length limit and a full batch unless the tier says otherwise
+		maxFileMb: row.max_file_mb === null || row.max_file_mb === undefined ? null : Number(row.max_file_mb),
+		maxDurationMinutes: row.max_duration_minutes === null || row.max_duration_minutes === undefined ? null : Number(row.max_duration_minutes),
+		maxBatchFiles: row.max_batch_files === null || row.max_batch_files === undefined ? UPLOAD_BATCH_FILES_CEILING : Number(row.max_batch_files),
 		agentRequestsPerMinute: row.agent_requests_per_minute === null || row.agent_requests_per_minute === undefined ? null : Number(row.agent_requests_per_minute),
 		agentWritesPerDay: row.agent_writes_per_day === null || row.agent_writes_per_day === undefined ? null : Number(row.agent_writes_per_day),
 		updatedAt: row.updated_at ?? null,
@@ -471,6 +479,9 @@ export interface TierInput {
 	shortsExtractPerMonth?: unknown;
 	shortsSuggestHoursPerMonth?: unknown;
 	shortsSuggestAutoHoursPerMonth?: unknown;
+	maxFileMb?: unknown;
+	maxDurationMinutes?: unknown;
+	maxBatchFiles?: unknown;
 	agentRequestsPerMinute?: unknown;
 	agentWritesPerDay?: unknown;
 	live?: unknown;
@@ -553,6 +564,8 @@ export function validateTier(id: string, input: TierInput, current?: CreatorTier
 			importCountsAgainstLimits, audioTracksPerVideo: 0, recitationMetadata: true, live: true, liveHoursMonth: 0, liveMaxConcurrent: 0, liveMaxStreamMinutes: 0,
 			// Shorts allowances are ignored on unlimited tiers (tierAllowsShorts*), like the other counts
 			shortsExtractPerMonth: 0, shortsSuggestHoursPerMonth: 0, shortsSuggestAutoHoursPerMonth: 0,
+			// Upload shape limits don't apply to unlimited tiers (tierUploadLimits)
+			maxFileMb: null, maxDurationMinutes: null, maxBatchFiles: UPLOAD_BATCH_FILES_CEILING,
 			notesMax: null, supportReceive, ...agent,
 		};
 	}
@@ -572,6 +585,16 @@ export function validateTier(id: string, input: TierInput, current?: CreatorTier
 		shortsExtractPerMonth: intIn(input.shortsExtractPerMonth ?? current?.shortsExtractPerMonth ?? 0, 'shortsExtractPerMonth'),
 		shortsSuggestHoursPerMonth: intIn(input.shortsSuggestHoursPerMonth ?? current?.shortsSuggestHoursPerMonth ?? 0, 'shortsSuggestHoursPerMonth'),
 		shortsSuggestAutoHoursPerMonth: intIn(input.shortsSuggestAutoHoursPerMonth ?? current?.shortsSuggestAutoHoursPerMonth ?? 0, 'shortsSuggestAutoHoursPerMonth'),
+	};
+	// Upload shape (#1429): empty = no limit for size and length; the batch defaults to the ceiling
+	const optionalLimit = (field: 'maxFileMb' | 'maxDurationMinutes') => {
+		const raw = input[field] === undefined ? current?.[field] ?? null : input[field];
+		return raw === null || raw === '' ? null : intIn(raw, field);
+	};
+	const upload = {
+		maxFileMb: optionalLimit('maxFileMb'),
+		maxDurationMinutes: optionalLimit('maxDurationMinutes'),
+		maxBatchFiles: intIn(input.maxBatchFiles ?? current?.maxBatchFiles ?? UPLOAD_BATCH_FILES_CEILING, 'maxBatchFiles'),
 	};
 	const recitationMetadata = bool(input.recitationMetadata, current?.recitationMetadata, true);
 	// Live: a boolean, and its limits are kept (validated) even while live is off, so turning it back on restores them
@@ -595,6 +618,7 @@ export function validateTier(id: string, input: TierInput, current?: CreatorTier
 		live, liveHoursMonth: liveLimit('liveHoursMonth'), liveMaxConcurrent: liveLimit('liveMaxConcurrent'), liveMaxStreamMinutes: liveLimit('liveMaxStreamMinutes'),
 		...liveCapabilities,
 		...shorts,
+		...upload,
 		notesMax, supportReceive, ...agent,
 	};
 }
@@ -681,8 +705,9 @@ export async function saveTier(
 			   per_hour, per_day, max_concurrent, max_channels, caption_minutes_month, import_counts_limits, audio_tracks_per_video, recitation_metadata,
 			   live, live_hours_month, live_max_concurrent, live_max_stream_minutes, live_chat, live_premieres, live_events,
 			   notes_max, support_receive, agent_access, agent_requests_per_minute, agent_writes_per_day, channel_design,
-			   shorts_extract_per_month, shorts_suggest_hours_per_month, shorts_suggest_auto_hours_per_month, updated_at, updated_by)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			   shorts_extract_per_month, shorts_suggest_hours_per_month, shorts_suggest_auto_hours_per_month,
+			   max_file_mb, max_duration_minutes, max_batch_files, updated_at, updated_by)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT (id) DO UPDATE SET name = excluded.name, name_ar = excluded.name_ar, description = excluded.description,
 			   description_ar = excluded.description_ar, unlimited = excluded.unlimited, uploads = excluded.uploads, channels = excluded.channels,
 			   requestable = excluded.requestable, hidden = excluded.hidden, sort_order = excluded.sort_order, per_hour = excluded.per_hour,
@@ -696,6 +721,7 @@ export async function saveTier(
 			   channel_design = excluded.channel_design,
 			   shorts_extract_per_month = excluded.shorts_extract_per_month, shorts_suggest_hours_per_month = excluded.shorts_suggest_hours_per_month,
 			   shorts_suggest_auto_hours_per_month = excluded.shorts_suggest_auto_hours_per_month,
+			   max_file_mb = excluded.max_file_mb, max_duration_minutes = excluded.max_duration_minutes, max_batch_files = excluded.max_batch_files,
 			   updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
 		)
 		.bind(
@@ -708,6 +734,7 @@ export async function saveTier(
 			tier.agentAccess ? 1 : 0, tier.agentRequestsPerMinute ?? null, tier.agentWritesPerDay ?? null,
 			tier.channelDesign ? 1 : 0,
 			tier.shortsExtractPerMonth ?? 0, tier.shortsSuggestHoursPerMonth ?? 0, tier.shortsSuggestAutoHoursPerMonth ?? 0,
+			tier.maxFileMb ?? null, tier.maxDurationMinutes ?? null, tier.maxBatchFiles ?? UPLOAD_BATCH_FILES_CEILING,
 			now, actorId,
 		)
 		.run();

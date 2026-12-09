@@ -423,6 +423,10 @@ const FIELD_LABELS: Record<string, WorkflowLocalized> = {
   shortsExtractPerMonth: { en: 'Shorts made from videos each month', ar: 'المقاطع القصيرة المصنوعة من المرئيات شهريًا' },
   shortsSuggestHoursPerMonth: { en: 'Hours analysed for Short suggestions each month', ar: 'ساعات التحليل لاقتراح المقاطع القصيرة شهريًا' },
   shortsSuggestAutoHoursPerMonth: { en: 'Hours analysed automatically for Short suggestions each month', ar: 'ساعات التحليل التلقائي لاقتراح المقاطع القصيرة شهريًا' },
+  // Upload limits (#1429)
+  maxFileMb: { en: 'Largest file (MB)', ar: 'أكبر ملف (ميجابايت)' },
+  maxDurationMinutes: { en: 'Longest video (minutes)', ar: 'أطول مرئي (بالدقائق)' },
+  maxBatchFiles: { en: 'Files per batch upload', ar: 'الملفات في الرفع الجماعي' },
   recitationMetadata: { en: 'Recitation details', ar: 'تفاصيل التلاوة' },
   notesMax: { en: 'Notes they may keep', ar: 'الملاحظات التي يمكنه حفظها' },
   supportReceive: { en: 'Can receive creator support', ar: 'يمكنه تلقّي دعم صنّاع المحتوى' },

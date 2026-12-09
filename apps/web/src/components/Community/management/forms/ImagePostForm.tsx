@@ -1,7 +1,8 @@
 'use client';
 
 import { useId, useState, useRef } from 'react';
-import { COMMUNITY_UPLOAD_LIMITS, formatCountNoun } from '@al-ummah/shared-types';
+import { formatCountNoun } from '@al-ummah/shared-types';
+import { useCommunityUploadLimits } from '@/lib/community/upload-limits-client';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -34,6 +35,7 @@ const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 export function ImagePostForm({ images, onChange, locale, error }: ImagePostFormProps) {
   const isRTL = locale === 'ar';
   const { t, lang } = useLanguage();
+  const uploadLimits = useCommunityUploadLimits();
   const errorId = `${useId()}-image-error`;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadError, setUploadError] = useState<string>('');
@@ -62,8 +64,8 @@ export function ImagePostForm({ images, onChange, locale, error }: ImagePostForm
         continue;
       }
 
-      // The API's limit (@al-ummah/shared-types): refused here, before anything is uploaded
-      const tooLarge = overLimit(file, 'image', COMMUNITY_UPLOAD_LIMITS);
+      // The admin-set limit the API enforces: refused here, before anything is uploaded
+      const tooLarge = overLimit(file, 'image', uploadLimits);
       if (tooLarge) {
         problems.push(tooLargeMessage(t, lang, 'image', tooLarge));
         continue;
@@ -217,7 +219,7 @@ export function ImagePostForm({ images, onChange, locale, error }: ImagePostForm
             {isRTL ? 'لم يتم رفع صور بعد' : 'No images uploaded yet'}
           </p>
           <p className="text-xs md:text-sm mt-2">
-            {t.community.imageUploadHint.replace('{limit}', formatUploadSize(COMMUNITY_UPLOAD_LIMITS.imageBytes, lang))}
+            {t.community.imageUploadHint.replace('{limit}', formatUploadSize(uploadLimits.imageBytes, lang))}
           </p>
         </div>
       )}

@@ -1,0 +1,418 @@
+'use client';
+
+import { useId, useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
+import {
+  EDGE_RATE_LIMIT_NAMES,
+  localizeDigits,
+  type CommunityUploadLimitsView,
+  type CommunityUploadSizes,
+  type EdgeRateLimitName,
+  type EdgeRateLimits,
+  type EdgeRateLimitsView,
+} from '@al-ummah/shared-types';
+import type { ActionResult } from '@/lib/api/errors';
+import { useLanguage } from '@/i18n/I18nProvider';
+import { formatNumber, type MessageKey } from '@/i18n/translate';
+import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/components/ui';
+import { logger } from '@/lib/logger-client';
+import { UserName } from '@/components/audit/UserName';
+import { fillNodes } from '@/components/audit/fill';
+import { LocalTime } from '@/components/LocalTime';
+import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { HelpTip, SettingLabel } from '@/components/help/HelpTip';
+import { checkCommunityUploadInput } from './platform-limits-form';
+
+export interface PlatformLimitsHistoryEntry {
+  id: string;
+  oldValue: string | null;
+  newValue: string;
+  actorId: string;
+  createdAt: string;
+}
+
+function parseJson(raw: string | null): Record<string, unknown> | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function LastChanged({ updatedAt, updatedBy, testId }: { updatedAt: string | null; updatedBy: string | null; testId: string }) {
+  const { t } = useLanguage();
+  return (
+    <p className="text-sm text-fg-muted" data-testid={testId}>
+      {updatedAt
+        ? fillNodes(t('platformSettings.lastChanged'), {
+            date: <LocalTime value={updatedAt} withTime />,
+            actor: updatedBy ? <UserName id={updatedBy} showEmail={false} /> : '—',
+          })
+        : t('platformSettings.neverChanged')}
+    </p>
+  );
+}
+
+function History({
+  entries,
+  format,
+  testId,
+}: {
+  entries: PlatformLimitsHistoryEntry[];
+  format: (entry: PlatformLimitsHistoryEntry) => { from: string; to: string };
+  testId: string;
+}) {
+  const { t } = useLanguage();
+  return (
+    <>
+      <h3 className="text-sm font-semibold text-fg mt-6 mb-2">{t('platformSettings.historyTitle')}</h3>
+      {entries.length === 0 ? (
+        <p className="text-sm text-fg-muted">{t('platformSettings.historyEmpty')}</p>
+      ) : (
+        <ul className="space-y-1 text-sm text-fg-muted" data-testid={testId}>
+          {entries.map((h) => {
+            const { from, to } = format(h);
+            return (
+              <li key={h.id}>
+                {fillNodes(t('platformSettings.historyEntry', { from, to }), {
+                  date: <LocalTime value={h.createdAt} withTime />,
+                  actor: <UserName id={h.actorId} showEmail={false} />,
+                })}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function useSaveState() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  return { busy, setBusy, error, setError, notice, setNotice };
+}
+
+function Footer({
+  canEdit,
+  readOnlyText,
+  busy,
+  unchanged,
+  error,
+  notice,
+  prefix,
+}: {
+  canEdit: boolean;
+  readOnlyText: string;
+  busy: boolean;
+  unchanged: boolean;
+  error: string | null;
+  notice: string | null;
+  prefix: string;
+}): ReactNode {
+  const { t } = useLanguage();
+  return (
+    <>
+      {canEdit ? (
+        <button type="submit" className={primaryButtonClass} disabled={busy || unchanged} data-testid={`${prefix}-save`}>
+          {busy ? t('platformSettings.saving') : t('platformSettings.save')}
+        </button>
+      ) : (
+        <p className="text-sm text-fg-muted" data-testid={`${prefix}-read-only`}>
+          {readOnlyText}
+        </p>
+      )}
+      {error && <ErrorAlert testId={`${prefix}-save-error`}>{error}</ErrorAlert>}
+      <p role="status" className="text-sm text-fg" data-testid={`${prefix}-saved`}>
+        {notice}
+      </p>
+    </>
+  );
+}
+
+/**
+ * Rate limits (#1430): per-minute limits on the edge rate-limit bindings. Each binding's configured
+ * limit is the ceiling; an admin picks a lower value the binding can enforce exactly (it spends
+ * more units per request). Every admin role reads; super admins (ops:manage) change them.
+ */
+export function RateLimitsSetting({
+  view,
+  history,
+  save: saveLimits,
+}: {
+  view: EdgeRateLimitsView;
+  history: PlatformLimitsHistoryEntry[];
+  save: (limits: EdgeRateLimits) => Promise<ActionResult<EdgeRateLimitsView>>;
+}) {
+  const { t, locale } = useLanguage();
+  const router = useRouter();
+  const ids = useId();
+  const canEdit = view.canEdit === true;
+  const saved = Object.fromEntries(view.rows.map((r) => [r.name, r.perMinute])) as Record<EdgeRateLimitName, number>;
+  const [values, setValues] = useState<Record<EdgeRateLimitName, number>>(saved);
+  const { busy, setBusy, error, setError, notice, setNotice } = useSaveState();
+  const n = (value: number) => formatNumber(value, locale);
+  const unchanged = view.rows.every((r) => values[r.name] === saved[r.name]);
+  const nameOf = (name: string) =>
+    (EDGE_RATE_LIMIT_NAMES as string[]).includes(name) ? t(`platformSettings.rateLimitNames.${name}` as MessageKey) : name;
+
+  const format = (entry: PlatformLimitsHistoryEntry) => {
+    const before = parseJson(entry.oldValue) ?? {};
+    const after = parseJson(entry.newValue) ?? {};
+    const names = Object.keys(after).filter((k) => k !== 'undo' && typeof after[k] === 'number');
+    const changed = names.filter((k) => before[k] !== after[k]);
+    const shown = changed.length > 0 ? changed : names;
+    const side = (doc: Record<string, unknown>) =>
+      shown.length === 0
+        ? '—'
+        : shown
+            .map((k) => t('platformSettings.rateLimitEntry', { name: nameOf(k), value: typeof doc[k] === 'number' ? n(doc[k] as number) : '—' }))
+            .join(t('platformSettings.listJoin'));
+    return { from: side(before), to: side(after) };
+  };
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!canEdit || unchanged) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await saveLimits(values);
+      if (!result.ok) {
+        logger.warn('[platform-settings] Rate limits save failed', { status: result.status });
+        setError(result.status === 401 ? t('errors.notAuthenticated') : t('platformSettings.rateLimitsSaveFailed'));
+        return;
+      }
+      setNotice(t('platformSettings.rateLimitsSaved'));
+      router.refresh();
+    } catch (e) {
+      logger.error('[platform-settings] Rate limits save request failed', { error: e instanceof Error ? e.message : String(e) });
+      setError(t('platformSettings.rateLimitsSaveFailed'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section
+      id={settingAnchorId('platform-rate-limits')}
+      className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`}
+      aria-labelledby={`${ids}-title`}
+      data-testid="rate-limits-setting"
+      data-default={view.isDefault ? 'true' : 'false'}
+    >
+      <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1 inline-flex items-center gap-1">
+        {t('platformSettings.rateLimitsTitle')}
+        <HelpTip id="platform.rateLimits.perMinute" />
+      </h2>
+      <p className="text-sm text-fg-muted mb-4">{t('platformSettings.rateLimitsSubtitle')}</p>
+
+      <form onSubmit={submit} className="space-y-4" noValidate>
+        <fieldset disabled={!canEdit || busy} className="grid gap-4 sm:grid-cols-2">
+          <legend className="sr-only">{t('platformSettings.rateLimitsTitle')}</legend>
+          {view.rows.map((row) => (
+            <div key={row.name} className="flex flex-col gap-1 text-sm text-fg-muted">
+              <label htmlFor={`${ids}-${row.name}`} className="text-fg">
+                {nameOf(row.name)}
+              </label>
+              <select
+                id={`${ids}-${row.name}`}
+                data-help="platform.rateLimits.perMinute"
+                value={String(values[row.name])}
+                onChange={(e) => {
+                  setValues((prev) => ({ ...prev, [row.name]: Number(e.target.value) }));
+                  setError(null);
+                  setNotice(null);
+                }}
+                aria-describedby={`${ids}-${row.name}-help`}
+                className={fieldClass}
+                data-testid={`rate-limit-${row.name}`}
+              >
+                {row.choices.map((choice) => (
+                  <option key={choice} value={String(choice)}>
+                    {choice === row.ceiling
+                      ? t('platformSettings.rateLimitCeilingOption', { value: n(choice) })
+                      : t('platformSettings.rateLimitOption', { value: n(choice) })}
+                  </option>
+                ))}
+              </select>
+              <span id={`${ids}-${row.name}-help`} className="text-xs">
+                {t('platformSettings.rateLimitHint', { ceiling: n(row.ceiling), lowest: n(row.choices[row.choices.length - 1] ?? 1) })}
+              </span>
+            </div>
+          ))}
+        </fieldset>
+
+        <LastChanged updatedAt={view.updatedAt} updatedBy={view.updatedBy} testId="rate-limits-last-changed" />
+        <Footer
+          canEdit={canEdit}
+          readOnlyText={t('platformSettings.rateLimitsReadOnly')}
+          busy={busy}
+          unchanged={unchanged}
+          error={error}
+          notice={notice}
+          prefix="rate-limits"
+        />
+      </form>
+
+      <History entries={history} format={format} testId="rate-limits-history" />
+      <RelatedSettings settingId="platform-rate-limits" />
+    </section>
+  );
+}
+
+/**
+ * Community uploads (#1430): the largest image and GIF a post may carry. Read by the API on every
+ * upload (30 s cache) and by the web post forms. Every admin role reads; admins (settings:manage) change them.
+ */
+export function CommunityUploadsSetting({
+  view,
+  history,
+  save: saveSizes,
+}: {
+  view: CommunityUploadLimitsView;
+  history: PlatformLimitsHistoryEntry[];
+  save: (input: CommunityUploadSizes) => Promise<ActionResult<CommunityUploadLimitsView>>;
+}) {
+  const { t, locale } = useLanguage();
+  const router = useRouter();
+  const ids = useId();
+  const canEdit = view.canEdit === true;
+  const [imageText, setImageText] = useState(localizeDigits(locale, view.imageMb));
+  const [gifText, setGifText] = useState(localizeDigits(locale, view.gifMb));
+  const { busy, setBusy, error, setError, notice, setNotice } = useSaveState();
+  const n = (value: number) => formatNumber(value, locale);
+  const check = checkCommunityUploadInput(imageText, gifText, view.range);
+  const unchanged = check.ok && check.value.imageMb === view.imageMb && check.value.gifMb === view.gifMb;
+
+  const format = (entry: PlatformLimitsHistoryEntry) => {
+    const side = (raw: string | null) => {
+      const doc = parseJson(raw);
+      if (!doc || typeof doc.imageMb !== 'number' || typeof doc.gifMb !== 'number') return '—';
+      return t('platformSettings.communityUploadsSummary', { image: n(doc.imageMb), gif: n(doc.gifMb) });
+    };
+    return { from: side(entry.oldValue), to: side(entry.newValue) };
+  };
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!canEdit) return;
+    if (!check.ok) {
+      setError(t('platformSettings.communityUploadsRangeError', { min: n(view.range.min), max: n(view.range.max) }));
+      return;
+    }
+    if (unchanged) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await saveSizes(check.value);
+      if (!result.ok) {
+        logger.warn('[platform-settings] Community upload sizes save failed', { status: result.status });
+        setError(result.status === 401 ? t('errors.notAuthenticated') : t('platformSettings.communityUploadsSaveFailed'));
+        return;
+      }
+      setNotice(t('platformSettings.communityUploadsSaved'));
+      router.refresh();
+    } catch (e) {
+      logger.error('[platform-settings] Community upload sizes save request failed', { error: e instanceof Error ? e.message : String(e) });
+      setError(t('platformSettings.communityUploadsSaveFailed'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const hint = (defaultValue: number) =>
+    t('platformSettings.communityUploadsHint', { min: n(view.range.min), max: n(view.range.max), defaultValue: n(defaultValue) });
+
+  return (
+    <section
+      id={settingAnchorId('platform-community-uploads')}
+      className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`}
+      aria-labelledby={`${ids}-title`}
+      data-testid="community-uploads-setting"
+      data-image-mb={view.imageMb}
+      data-gif-mb={view.gifMb}
+    >
+      <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1">
+        {t('platformSettings.communityUploadsTitle')}
+      </h2>
+      <p className="text-sm text-fg-muted mb-4">{t('platformSettings.communityUploadsSubtitle')}</p>
+
+      <form onSubmit={submit} className="space-y-4" noValidate>
+        <fieldset disabled={!canEdit || busy} className="grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-1 text-sm text-fg-muted">
+            <SettingLabel htmlFor={`${ids}-image`} helpId="platform.communityUploads.imageMb">
+              {t('platformSettings.communityUploadsImage')}
+            </SettingLabel>
+            <input
+              id={`${ids}-image`}
+              data-help="platform.communityUploads.imageMb"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              value={imageText}
+              onChange={(e) => {
+                setImageText(e.target.value);
+                setError(null);
+                setNotice(null);
+              }}
+              aria-describedby={`${ids}-image-help`}
+              aria-invalid={!check.ok && check.field === 'imageMb'}
+              className={`${fieldClass} rtl:text-right`}
+              dir="ltr"
+              data-testid="community-uploads-image-mb"
+            />
+            <span id={`${ids}-image-help`} className="text-xs">
+              {hint(view.defaults.imageMb)}
+            </span>
+          </div>
+          <div className="flex flex-col gap-1 text-sm text-fg-muted">
+            <SettingLabel htmlFor={`${ids}-gif`} helpId="platform.communityUploads.gifMb">
+              {t('platformSettings.communityUploadsGif')}
+            </SettingLabel>
+            <input
+              id={`${ids}-gif`}
+              data-help="platform.communityUploads.gifMb"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              value={gifText}
+              onChange={(e) => {
+                setGifText(e.target.value);
+                setError(null);
+                setNotice(null);
+              }}
+              aria-describedby={`${ids}-gif-help`}
+              aria-invalid={!check.ok && check.field === 'gifMb'}
+              className={`${fieldClass} rtl:text-right`}
+              dir="ltr"
+              data-testid="community-uploads-gif-mb"
+            />
+            <span id={`${ids}-gif-help`} className="text-xs">
+              {hint(view.defaults.gifMb)}
+            </span>
+          </div>
+        </fieldset>
+
+        <LastChanged updatedAt={view.updatedAt} updatedBy={view.updatedBy} testId="community-uploads-last-changed" />
+        <Footer
+          canEdit={canEdit}
+          readOnlyText={t('platformSettings.readOnly')}
+          busy={busy}
+          unchanged={unchanged}
+          error={error}
+          notice={notice}
+          prefix="community-uploads"
+        />
+      </form>
+
+      <History entries={history} format={format} testId="community-uploads-history" />
+      <RelatedSettings settingId="platform-community-uploads" />
+    </section>
+  );
+}

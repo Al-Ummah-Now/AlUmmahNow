@@ -1,4 +1,4 @@
-import { getMediaProviders, getTranscodeLimit } from '@/lib/api/admin';
+import { getMediaProviders, getOriginalsRetention, getTranscodeLimit } from '@/lib/api/admin';
 import { requireTab } from '@/lib/area-access';
 import { getI18n } from '@/i18n/server';
 import { ErrorAlert } from '@/components/ui';
@@ -13,21 +13,23 @@ const TITLE_ID = 'media-providers-title';
 /**
  * Media pipeline › Providers (docs/media-delivery/PROVIDERS.md): which providers take uploads (with per-channel
  * overrides) and serve playback, health thresholds and thumbnails. The measurements are the Delivery tab beside it.
- * Media:manage only. Cloudflare R2's settings (max concurrent transcodes, R2Settings.tsx) sit under the provider
+ * Media:manage only. Cloudflare R2's settings (max concurrent transcodes and how long upload originals are kept, R2Settings.tsx) sit under the provider
  * settings.
  */
 export default async function MediaProvidersPage() {
   if (!(await requireTab('/media', 'providers'))) return null;
   const { t } = await getI18n();
 
-  const [providers, limit] = await Promise.all([
+  const [providers, limit, retention] = await Promise.all([
     getMediaProviders().catch((error: unknown) => {
       logger.error('[media] Failed to load provider settings', { error: error instanceof Error ? error.message : String(error) });
       return null;
     }),
     getTranscodeLimit(),
+    getOriginalsRetention(),
   ]);
   if (!limit.ok) logger.warn('[media] Transcode limit unavailable', { status: limit.status });
+  if (!retention.ok) logger.warn('[media] Originals retention unavailable', { status: retention.status });
 
   return (
     <div>
@@ -43,7 +45,7 @@ export default async function MediaProvidersPage() {
       )}
 
       {/* Cloudflare R2's own settings (max concurrent transcodes); the Overview's live figure links here */}
-      <R2Settings initial={limit.ok ? limit.data : null} />
+      <R2Settings initial={limit.ok ? limit.data : null} retention={retention.ok ? retention.data : null} />
     </div>
   );
 }

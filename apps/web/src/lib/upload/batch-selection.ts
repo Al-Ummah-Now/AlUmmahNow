@@ -1,7 +1,10 @@
-import type { UploadQueueItem } from '@al-ummah/shared-types';
+import { UPLOAD_BATCH_FILES_CEILING, type UploadQueueItem } from '@al-ummah/shared-types';
 
-/** Most files one selection, and the unfinished queue, may hold (api-videos batch initiate takes 1-15). */
-export const MAX_BATCH_FILES = 15;
+/**
+ * Most files one selection, and the unfinished queue, may ever hold (api-videos batch initiate takes
+ * 1-15). An account's tier may allow fewer (maxBatchFiles, lib/upload/tier-limits.ts).
+ */
+export const MAX_BATCH_FILES = UPLOAD_BATCH_FILES_CEILING;
 
 type FileIdentity = Pick<File, 'name' | 'size' | 'lastModified'>;
 type QueueRow = Pick<UploadQueueItem, 'id' | 'file' | 'status'>;
@@ -53,7 +56,7 @@ export function unfinishedCount(queue: Pick<UploadQueueItem, 'status'>[]): numbe
   return queue.filter((row) => !isFinishedRow(row)).length;
 }
 
-/** How many more files fit, or 0. */
-export function remainingSlots(queue: Pick<UploadQueueItem, 'status'>[]): number {
-  return Math.max(0, MAX_BATCH_FILES - unfinishedCount(queue));
+/** How many more files fit under `max` (the tier's files per batch), or 0. */
+export function remainingSlots(queue: Pick<UploadQueueItem, 'status'>[], max: number = MAX_BATCH_FILES): number {
+  return Math.max(0, Math.min(max, MAX_BATCH_FILES) - unfinishedCount(queue));
 }

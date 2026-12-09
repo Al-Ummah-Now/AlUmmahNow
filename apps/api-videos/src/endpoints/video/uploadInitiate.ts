@@ -41,6 +41,7 @@ export const InitiateBodySchema = z.object({
 	title: Str({ description: "Video title" }),
 	description: Str({ description: "Video description" }).optional(),
 	fileSize: Num({ description: "File size in bytes", required: true }),
+	durationSeconds: z.number().positive().optional().describe("Length the client measured, in seconds; checked against the tier's upload limits when sent"),
 	mimeType: Str({ description: "MIME type of the video file", required: true }),
 	isPublic: z.boolean().optional().default(true),
 	visibility: z.enum(VIDEO_VISIBILITIES).optional().describe("public | unlisted | private (wins over isPublic; a draft is always private)"),

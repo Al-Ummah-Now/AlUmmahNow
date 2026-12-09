@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState, useRef } from 'react';
-import { COMMUNITY_UPLOAD_LIMITS } from '@al-ummah/shared-types';
+import { loadCommunityUploadLimits, useCommunityUploadLimits } from '@/lib/community/upload-limits-client';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Upload, X } from 'lucide-react';
@@ -21,7 +21,7 @@ export interface GifData {
 /** Uploads a GIF post's file before the post is created; the post keeps the returned URL. */
 export async function uploadPostGif(channelId: string, file: File): Promise<CommunityGifUploadResult> {
   if (file.type !== 'image/gif') return { ok: false, tooLarge: null };
-  const tooLarge = overLimit(file, 'gif', COMMUNITY_UPLOAD_LIMITS);
+  const tooLarge = overLimit(file, 'gif', await loadCommunityUploadLimits());
   if (tooLarge) return { ok: false, tooLarge };
   const form = new FormData();
   form.append('gif', file);
@@ -38,6 +38,7 @@ interface GifPostFormProps {
 export function GifPostForm({ gif, onChange, locale, error }: GifPostFormProps) {
   const isRTL = locale === 'ar';
   const { t, lang } = useLanguage();
+  const uploadLimits = useCommunityUploadLimits();
   const errorId = `${useId()}-gif-error`;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadError, setUploadError] = useState<string>('');
@@ -53,8 +54,8 @@ export function GifPostForm({ gif, onChange, locale, error }: GifPostFormProps) 
       return;
     }
 
-    // The API's limit (@al-ummah/shared-types): refused here, before anything is uploaded
-    const tooLarge = overLimit(file, 'gif', COMMUNITY_UPLOAD_LIMITS);
+    // The admin-set limit the API enforces: refused here, before anything is uploaded
+    const tooLarge = overLimit(file, 'gif', uploadLimits);
     if (tooLarge) {
       setUploadError(tooLargeMessage(t, lang, 'gif', tooLarge));
       if (fileInputRef.current) fileInputRef.current.value = '';

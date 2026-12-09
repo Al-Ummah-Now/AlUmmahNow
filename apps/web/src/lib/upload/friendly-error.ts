@@ -33,6 +33,8 @@ export function creatorRefusalMessage(t: Pick<AppTranslations, 'creator'>, call:
         : t.creator.limitReachedSoon;
     case CREATOR_ERROR_CODES.channelLimit:
       return t.creator.channelLimit.replace('{max}', call.maxChannels === undefined ? '' : formatNumber(lang, call.maxChannels));
+    case CREATOR_ERROR_CODES.uploadTooLarge:
+      return t.creator.uploadTooLarge;
     case VIDEOS_ACCOUNT_PENDING_DELETION_CODE:
       return t.creator.accountPendingDeletion;
     case 'upload_limits_unavailable':

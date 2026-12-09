@@ -38,7 +38,7 @@ const SHIPPED = new Set<string>(Object.values(CREATOR_TIER_IDS));
 
 
 type NumberField = 'perHour' | 'perDay' | 'maxConcurrent' | 'captionMinutesMonth' | 'liveHoursMonth' | 'liveMaxConcurrent' | 'liveMaxStreamMinutes' | 'audioTracksPerVideo'
-  | 'shortsExtractPerMonth' | 'shortsSuggestHoursPerMonth' | 'shortsSuggestAutoHoursPerMonth';
+  | 'shortsExtractPerMonth' | 'shortsSuggestHoursPerMonth' | 'shortsSuggestAutoHoursPerMonth' | 'maxBatchFiles';
 
 const HELP: Record<NumberField | 'maxChannels', MessageKey> = {
   perHour: 'creators.helpPerHour',
@@ -50,6 +50,7 @@ const HELP: Record<NumberField | 'maxChannels', MessageKey> = {
   shortsExtractPerMonth: 'creators.helpShortsExtract',
   shortsSuggestHoursPerMonth: 'creators.helpShortsSuggest',
   shortsSuggestAutoHoursPerMonth: 'creators.helpShortsSuggestAuto',
+  maxBatchFiles: 'creators.helpMaxBatchFiles',
   liveHoursMonth: 'creators.helpLiveHours',
   liveMaxConcurrent: 'creators.helpLiveConcurrent',
   liveMaxStreamMinutes: 'creators.helpLiveMaxMinutes',
@@ -361,6 +362,41 @@ function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, cre
           {number('shortsSuggestHoursPerMonth', t('creators.tierShortsSuggest'))}
           {number('shortsSuggestAutoHoursPerMonth', t('creators.tierShortsSuggestAuto'))}
         </div>
+      )}
+      {!form.unlimited && (
+        // Upload limits (#1429): what one upload may be. Empty size or length = no limit
+        <fieldset className="flex flex-col gap-3 border-t border-border pt-4" data-testid={`tier-${key}-upload-limits`}>
+          <legend className="pe-3 text-fg font-medium text-sm">{t('creators.tierUploadLimits')}</legend>
+          <div className="grid gap-4 sm:grid-cols-3">
+            {([
+              ['maxFileMb', 'creators.tierMaxFileMb', 'creators.helpMaxFileMb'],
+              ['maxDurationMinutes', 'creators.tierMaxDuration', 'creators.helpMaxDuration'],
+            ] as const).map(([field, label, helpKey]) => (
+              <label key={field} className="flex flex-col gap-1 text-sm text-fg-muted">
+                <span className="text-fg font-medium">{t(label)}</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={form[field] == null ? '' : localizeDigits(locale, form[field])}
+                  placeholder={t('creators.tierChannelsHint')}
+                  disabled={!canManage}
+                  aria-invalid={shown[field] ? true : undefined}
+                  aria-describedby={described(field)}
+                  onChange={(e) => set(field, e.target.value.trim() === '' ? null : Number(parseDigits(e.target.value.trim())))}
+                  className={fieldClass}
+                  dir="ltr"
+                  data-testid={`tier-${key}-${field}`}
+                />
+                <span id={help(field)} className="text-xs">
+                  {t(helpKey, { min: n(CREATOR_TIER_BOUNDS[field].min), max: n(CREATOR_TIER_BOUNDS[field].max) })}
+                </span>
+                {errorOf(field)}
+              </label>
+            ))}
+            {number('maxBatchFiles', t('creators.tierMaxBatchFiles'))}
+          </div>
+        </fieldset>
       )}
       <fieldset className="flex flex-col gap-3 border-t border-border pt-4" data-testid={`tier-${key}-live`}>
         <legend className="pe-3 text-fg font-medium text-sm">{t('creators.tierLive')}</legend>

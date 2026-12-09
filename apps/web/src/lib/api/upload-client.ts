@@ -177,6 +177,8 @@ export async function initiateBatchUpload(
     title: string;
     description?: string;
     fileSize: number;
+    /** Length the page measured (seconds), sent while the tier limits it */
+    durationSeconds?: number;
     mimeType: string;
     isPublic: boolean;
     tags?: string;

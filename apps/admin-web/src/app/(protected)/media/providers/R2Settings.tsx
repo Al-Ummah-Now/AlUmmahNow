@@ -2,7 +2,7 @@
 
 import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { numberFormat, TRANSCODE_LIMIT_FLOOR, type TranscodeLimitView, type TranscodeRange } from '@al-ummah/shared-types';
+import { numberFormat, TRANSCODE_LIMIT_FLOOR, type OriginalsRetentionView, type TranscodeLimitView, type TranscodeRange } from '@al-ummah/shared-types';
 import { setTranscodeLimit } from '@/lib/api/admin';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
@@ -11,6 +11,7 @@ import { useUndoableAction } from '@/components/undo/UndoToast';
 import { reportError } from '@/lib/errors/reporter';
 import { deliveryFormats } from '../format';
 import { checkRangeInput, R2_SETTINGS_ID, type RangeInputError } from './limit-form';
+import { OriginalsRetentionForm } from './OriginalsRetentionForm';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
@@ -26,7 +27,7 @@ const ERROR_KEY: Record<Exclude<RangeInputError, 'unchanged'>, MessageKey> = {
  * (admins; audited, Undo in the toast). apps/media's dispatcher applies a change within a minute.
  * Delivery shows "N running · M waiting · range min–max" and links here.
  */
-export function R2Settings({ initial }: { initial: TranscodeLimitView | null }) {
+export function R2Settings({ initial, retention = null }: { initial: TranscodeLimitView | null; retention?: OriginalsRetentionView | null }) {
   const { t, locale } = useLanguage();
   const router = useRouter();
   const { run } = useUndoableAction();
@@ -53,6 +54,7 @@ export function R2Settings({ initial }: { initial: TranscodeLimitView | null }) 
       <section id={R2_SETTINGS_ID} className={`${cardClass} mb-6 scroll-mt-24`} aria-labelledby={`${R2_SETTINGS_ID}-title`} data-testid="r2-settings">
         {heading}
         <ErrorAlert testId="delivery-limit-unavailable">{t('mediaDelivery.limitUnavailable')}</ErrorAlert>
+        <OriginalsRetentionForm initial={retention} />
         <RelatedSettings settingId="media-r2-transcode" />
       </section>
     );
@@ -159,6 +161,7 @@ export function R2Settings({ initial }: { initial: TranscodeLimitView | null }) 
         </p>
         <p id={ids.cost} className="mt-1 text-sm text-fg-muted" data-testid="delivery-limit-cost">{cost}</p>
       </div>
+      <OriginalsRetentionForm initial={retention} />
       <RelatedSettings settingId="media-r2-transcode" />
     </section>
   );

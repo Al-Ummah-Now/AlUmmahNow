@@ -399,8 +399,6 @@
     "MEDIA_PUBLIC_HOST": "media.qa.alummahnow.net",
     // Cloudflare analytics filters for the daily cost inputs (lib/media/costs.ts)
     "MEDIA_BUCKET_NAMES": "al-ummah-now-media-qa,al-ummah-now-media-private-qa,al-ummah-now-media-originals-qa",
-    "ORIGINALS_RETENTION_DAYS": "30",
-    "ORIGINALS_MAX_DAYS": "90",
     // Ceiling of the admin's max concurrent transcodes: max_instances of the QA transcoder (apps/media/wrangler.qa.jsonc)
     "MEDIA_TRANSCODE_CEILING": "2",
     // Logging policy (docs/operations/logging.md): warn on production, stage and QA (only warnings, errors, slow requests); debug locally

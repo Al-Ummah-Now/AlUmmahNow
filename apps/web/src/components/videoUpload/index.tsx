@@ -1,5 +1,5 @@
 'use client';
-import { fillTemplate, formatBytes, formatPercent } from '@al-ummah/shared-types';
+import { fillTemplate, formatBytes, formatPercent, isolateText, type TierUploadLimits } from '@al-ummah/shared-types';
 import { hasAnyLanguage, primaryText } from '@/lib/localized-input';
 import { logger } from '@/lib/logger-client';
 import { withoutErrorForwarding } from '@/lib/errors/reporter';
@@ -14,7 +14,8 @@ import { AlreadyUploadedPanel } from "./AlreadyUploadedPanel";
 import { fetchClientAuthToken, getClientAuthHeaders } from "@/lib/auth/client-token";
 import { VideoObject } from "@/interfaces";
 import { useAuth } from "@/components/AuthProvider/authContext";
-import { VIDEO_UPLOAD_CONFIG, VIDEO_UPLOAD_ERRORS } from "@/lib/constants/uploadConfig";
+import { VIDEO_UPLOAD_ERRORS } from "@/lib/constants/uploadConfig";
+import { checkFilesAgainstLimits, measuredSeconds, NO_UPLOAD_LIMITS } from "@/lib/upload/tier-limits";
 import { VIDEO_PICKER_ACCEPT, isAcceptedVideoFile, videoFormatsText, videoMimeTypeOf } from "@/lib/upload/video-formats";
 import { Upload, X, AlertCircle, Pause, Play, RotateCcw } from "lucide-react";
 import { initiateVideoUpload, completeVideoUpload, scheduleUploadedVideo } from "@/lib/api/upload-client";
@@ -72,6 +73,8 @@ interface VideoUploadProps {
   termsAccepted?: number;
   /** Said above the buttons: the creator Terms are not accepted. */
   termsNotice?: React.ReactNode;
+  /** The account tier's upload limits (#1429): largest file and longest video; none when not given */
+  uploadLimits?: TierUploadLimits;
 }
 
 export interface UploadDestination {
@@ -121,6 +124,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
   onWorkChange,
   termsAccepted = 0,
   termsNotice,
+  uploadLimits = NO_UPLOAD_LIMITS,
 }) => {
   const { t, lang } = useLanguage();
 
@@ -209,10 +213,6 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
       return fillTemplate(lang, t.upload.invalidType || VIDEO_UPLOAD_ERRORS.INVALID_TYPE, { formats: videoFormatsText(lang) });
     }
 
-    if (file.size > VIDEO_UPLOAD_CONFIG.MAX_FILE_SIZE) {
-      return VIDEO_UPLOAD_ERRORS.FILE_TOO_LARGE;
-    }
-
     return null;
   }, [lang, t.upload]);
 
@@ -228,10 +228,16 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
     setIsDragOver(false);
   }, []);
 
-  const handleFileSelection = useCallback((file: File) => {
+  const handleFileSelection = useCallback(async (file: File) => {
     const validationError = validateFile(file);
     if (validationError) {
       onError(validationError);
+      return;
+    }
+    // The tier's largest file and longest video (#1429); the length is read only while the tier limits it
+    const overLimit = await checkFilesAgainstLimits([file], uploadLimits, t, lang, isolateText);
+    if (overLimit.message) {
+      onError(overLimit.message);
       return;
     }
 
@@ -258,7 +264,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
       titleAr: ''
     }));
     setShowMetadataForm(true);
-  }, [onError, validateFile, resumeTitle, resumeVideoId, activeChannel]);
+  }, [onError, validateFile, resumeTitle, resumeVideoId, activeChannel, uploadLimits, t, lang]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -267,14 +273,14 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
 
     const files = Array.from(e.dataTransfer.files);
     if (files.length > 0) {
-      handleFileSelection(files[0]);
+      void handleFileSelection(files[0]);
     }
   }, [handleFileSelection]);
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files && files.length > 0) {
-      handleFileSelection(files[0]);
+      void handleFileSelection(files[0]);
     }
   };
 
@@ -418,6 +424,8 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
             categorySuggestionKey: categoryDraftKey,
             format: metadata.format,
             fileSize: selectedFile.size,
+            // The length read on the page when the tier limits it, so the server checks it too
+            ...(measuredSeconds(selectedFile) ? { durationSeconds: measuredSeconds(selectedFile) } : {}),
             mimeType: videoMimeTypeOf(selectedFile),
             thumbnail: selectedThumbnail ? {
               type: selectedThumbnail.type,
@@ -1236,8 +1244,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
           <p className="text-gray-600 dark:text-gray-400 mb-4">
             {t.upload.dragDropFiles}
           </p>
-          {/* Size and duration are unlimited (TUS), so only the formats are listed;
-              the old line read "Max No limit • Max No limit" in both languages */}
+          {/* Only the formats here; the tier's size and length limits (#1429) are in the page's guidelines */}
           <p className="text-sm text-gray-500 dark:text-gray-400" data-testid="upload-supported-formats">
             {/* Arabic copy takes the Arabic comma «،», never the Latin one */}
             {t.upload.supports} {videoFormatsText(lang)}

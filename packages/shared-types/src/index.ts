@@ -36,6 +36,8 @@ export * from './common';
 export * from './watch-history';
 export * from './community-post';
 export * from './community-upload-limits';
+// Rate limits under the deployed binding limits and community upload sizes as admin settings (#1430)
+export * from './platform-limits';
 // PostV2: the one post format shared with the CMS and www (vendored by both; keep it self-contained)
 export * from './post-schema';
 export * from './post-comment';
@@ -191,6 +193,7 @@ export * from './app-downloads';
 export * from './cost-credentials';
 // Concurrent R2 transcodes: the autoscaling min–max range up to Cloudflare's limit (Video providers → Cloudflare R2 settings)
 export * from './transcode-limit';
+export * from './originals-retention';
 export * from './page-blocks';
 export * from './page-blocks.sample';
 export * from './channel-design';
