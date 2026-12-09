@@ -212,7 +212,7 @@ export function CostSection({ summary, t, locale, budgetUsd, prices, pricesAsOf 
           <>
             {' '}
             {t('mediaDelivery.projectionBudgetUnset')}{' '}
-            <Link href="/costs/settings#thresholds" className={`${linkClass} underline`}>{t('mediaDelivery.projectionSetBudget')}</Link>
+            <Link href="/costs/alerts#thresholds" className={`${linkClass} underline`}>{t('mediaDelivery.projectionSetBudget')}</Link>
           </>
         )}
       </p>

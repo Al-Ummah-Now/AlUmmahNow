@@ -229,7 +229,9 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
     { id: 'cloudflare', href: '/costs/cloudflare', label: 'subPages.costs.cloudflare' },
     { id: 'trend', href: '/costs/trend', label: 'subPages.costs.trend' },
     { id: 'fixed', href: '/costs/fixed', label: 'subPages.costs.fixed' },
-    { id: 'settings', href: '/costs/settings', label: 'subPages.costs.settings' },
+    { id: 'alerts', href: '/costs/alerts', label: 'subPages.costs.alerts' },
+    // The collector's keys and the rates every estimate uses: super admins only (ops:manage), so nobody else sees the tab
+    { id: 'connections', href: '/costs/connections', label: 'subPages.costs.connections', requires: (a) => a.superAdmin === true },
   ],
   '/newsletter': [
     { id: 'issues', href: '/newsletter', label: 'newsletter.tabs.issues' },

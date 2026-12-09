@@ -253,7 +253,7 @@ Owner: "costs should have values total and daily, should say estimate when its e
   - Workers AI's allowance is per day, with today's usage against the day's limit. The rest are per month.
   - Storage shows the size now against the allowance.
 - **No access**: `cost_source_days` rows in state `no_access` carry the credential, the reason (`no_token`, `invalid`, `wrong_account`, `missing_permission`), the missing permission and the account.
-  - The page groups them into "No access: <credential>, <reason>". Each notice links to that credential's card under Connections (`/costs/settings?focus=connection-<p>#connection-<p>`), or shows plain text for an admin who may not open it.
+  - The page groups them into "No access: <credential>, <reason>". Each notice links to that credential's card under Connections (`/costs/connections?focus=connection-<p>#connection-<p>`), or shows plain text for an admin who may not open it.
   - A missing permission reads "No access: <permission> missing on the <credential>", for example "Billing Read missing on the Cloudflare token". The fix it links to reads "Add <permission> to the <credential> in Connections".
   - Account move (2026-12-05): a day whose usage the collector stored before the move stays **Measured** even when the old account now refuses. Only days with nothing collected say "No access". Reading them needs the old account's token (`cloudflare_old` under Connections: Account Analytics Read and Containers Read).
 - **Projection without bursts** (`apps/admin-api/src/lib/steady.ts`):
@@ -513,6 +513,8 @@ The daily cron prunes old rows in batches of 5k.
 ## 5. Dashboard UX (admin-web)
 
 A new top-level nav item **Costs** (`nav.costs`). Only Super Admins and Admins (`hasAdminRole`) see it. Moderators don't (§8).
+
+**Shipped tabs (2026-12-09).** Overview (`/costs`), Cloudflare (`/costs/cloudflare`), Trend and drivers (`/costs/trend`), Fixed costs (`/costs/fixed`), **Alerts** (`/costs/alerts`: every admin's own alert emails, then the budget and thresholds for super admins) and **Connections** (`/costs/connections`, super admins only, the tab is hidden from everyone else: the collector's keys, then the vendor and Cloudflare rates every estimate uses). The old "Alerts and connections" tab (`/costs/settings`) redirects in admin-web's middleware to `/costs/alerts`, or to `/costs/connections` for `?focus=connection…` and `?focus=rates`; on Alerts, `#connections` and `#rates` open Connections in the browser. Databases moved to Operations › D1. The table below is the original plan.
 
 | Route | Content |
 | --- | --- |

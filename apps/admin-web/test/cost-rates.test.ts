@@ -28,7 +28,7 @@ function stub(name: string, exports: unknown) {
 }
 stub('next/navigation', {
   useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
-  usePathname: () => '/costs/settings',
+  usePathname: () => '/costs/connections',
   useSearchParams: () => new URLSearchParams(),
 });
 // The server actions need a signed-in admin session; the form only calls saveCostRates on submit

@@ -170,7 +170,7 @@ export function AccessNotices({ lines, t, f, locale, access }: Common & { lines:
         const linkable = g.credential !== null && CONNECTION_CREDENTIALS.has(g.credential);
         // The exact credential card (?focus= survives the sign-in redirect), or the DeepL key on Caption settings
         const target: FixTarget | null = linkable
-          ? { href: settingHref({ route: '/costs/settings', anchor: `connection-${g.credential}` }), label: g.reason === 'missing_permission' && permission ? t('costs.ledger.access.fixPermission', { credential, permission }) : t('costs.ledger.access.fix', { credential }), allowed: access.manage, why: access.manage ? undefined : t('costs.ledger.access.superAdmin') }
+          ? { href: settingHref({ route: '/costs/connections', anchor: `connection-${g.credential}` }), label: g.reason === 'missing_permission' && permission ? t('costs.ledger.access.fixPermission', { credential, permission }) : t('costs.ledger.access.fix', { credential }), allowed: access.manage, why: access.manage ? undefined : t('costs.ledger.access.superAdmin') }
           : g.credential === 'deepl'
             ? { href: settingHref('caption-deepl'), label: t('costs.ledger.access.deeplKey'), allowed: access.content, why: access.content ? undefined : t('costs.ledger.access.adminOnly') }
             : null;

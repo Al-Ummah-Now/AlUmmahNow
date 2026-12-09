@@ -401,7 +401,7 @@ describe('costs sections render', () => {
     assert.ok(html.includes('Account\u00a0Analytics:\u00a0Read'), 'the permission name never breaks');
     assert.ok(html.includes('missing, not zero'));
     assert.ok(html.includes('costs-token-check'));
-    assert.ok(html.includes('#connections'));
+    assert.ok(html.includes('href="/costs/connections#connections"'));
     const ar = render(React.createElement(sections.TokenNotice as React.FC, { d: { ...d, canManage: false }, t: createTranslator('ar'), f: opsFormats('ar'), check } as never));
     assert.ok(ar.includes('Account\u00a0Analytics:\u00a0Read'));
     assert.ok(!ar.includes('costs-token-check'));

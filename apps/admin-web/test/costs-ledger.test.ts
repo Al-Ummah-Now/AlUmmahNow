@@ -122,7 +122,7 @@ describe('Costs ledger section', () => {
 
   it('a super admin gets the link to the exact credential, with ?focus= so it survives sign-in', () => {
     const html = page('en', { vendor: null, product: null }, true);
-    assert.ok(html.includes('href="/costs/settings?focus=connection-cloudflare_old#connection-cloudflare_old"'));
+    assert.ok(html.includes('href="/costs/connections?focus=connection-cloudflare_old#connection-cloudflare_old"'));
   });
 
   it('the filter keeps one product: totals, lines and quotas follow it; the related settings are its own', () => {

@@ -90,7 +90,7 @@ export const SETTING_IDS = [
   // Site languages (/translations)
   'translations-languages',
 
-  // Costs (/costs, /costs/settings, /costs/fixed — COSTS-ACCURACY agent)
+  // Costs (/costs, /costs/alerts, /costs/connections, /costs/fixed — COSTS-ACCURACY agent)
   'costs-workers-ai',
   'costs-containers',
   'costs-r2',
@@ -268,7 +268,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     access: 'any_admin',
   },
 
-  // --- Costs (/costs, /costs/settings, /costs/fixed) ------------------------
+  // --- Costs (/costs, /costs/alerts, /costs/connections, /costs/fixed) --------
   'costs-workers-ai': {
     id: 'costs-workers-ai',
     route: '/costs',
@@ -331,7 +331,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
   },
   'costs-thresholds': {
     id: 'costs-thresholds',
-    route: '/costs/settings',
+    route: '/costs/alerts',
     anchor: 'thresholds',
     labelKey: 'relatedSettings.items.costsThresholds',
     pageLabelKey: 'nav.costs',
@@ -340,7 +340,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
   },
   'costs-connections': {
     id: 'costs-connections',
-    route: '/costs/settings',
+    route: '/costs/connections',
     anchor: 'connections',
     labelKey: 'relatedSettings.items.costsConnections',
     pageLabelKey: 'nav.costs',
