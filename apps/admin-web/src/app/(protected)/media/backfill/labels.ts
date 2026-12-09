@@ -1,5 +1,5 @@
 /** Labels and tones of the Backfill page (statuses come from api-videos lib/media/backfill). */
-import { type AdminNames, type BackfillItemState, type BackfillRun, type BackfillRunStatus, type BackfillSkipReason, type BunnyRemovalStatus } from '@al-ummah/shared-types';
+import { backfillErrorCode, type AdminNames, type BackfillErrorCode, type BackfillItemState, type BackfillRun, type BackfillRunStatus, type BackfillSkipReason, type BunnyRemovalStatus } from '@al-ummah/shared-types';
 import { itemView } from '@/components/audit/audit-model';
 import type { ChipTone } from '@/components/content/parts';
 import type { MessageKey, Translator } from '@/i18n/translate';
@@ -66,6 +66,32 @@ export const STEP_LABEL = {
   transcode: 'mediaBackfill.stepTranscode',
   verify: 'mediaBackfill.stepVerify',
 } as const satisfies Record<string, MessageKey>;
+
+export const ERROR_LABEL: Record<BackfillErrorCode, MessageKey> = {
+  bunny_not_found: 'mediaBackfill.errors.bunny_not_found',
+  bunny_http: 'mediaBackfill.errors.bunny_http',
+  checksum_mismatch: 'mediaBackfill.errors.checksum_mismatch',
+  copy_incomplete: 'mediaBackfill.errors.copy_incomplete',
+  storage_unbound: 'mediaBackfill.errors.storage_unbound',
+  video_deleted: 'mediaBackfill.errors.video_deleted',
+  video_held: 'mediaBackfill.errors.video_held',
+  not_verified: 'mediaBackfill.errors.not_verified',
+  rendition_missing: 'mediaBackfill.errors.rendition_missing',
+  verification_failed: 'mediaBackfill.errors.verification_failed',
+  transcode_failed: 'mediaBackfill.errors.transcode_failed',
+  unknown: 'mediaBackfill.errors.unknown',
+};
+
+/** Localised error summary for a backfill item or Bunny removal; raw English API text stays behind a Details toggle. */
+export function backfillErrorText(
+  t: Translator,
+  error: string | null | undefined,
+  code?: BackfillErrorCode | null,
+  step?: string | null,
+): string | null {
+  const resolved = code ?? backfillErrorCode(error, step);
+  return resolved ? t(ERROR_LABEL[resolved]) : null;
+}
 
 export const REMOVAL_LABEL: Record<BunnyRemovalStatus, MessageKey> = {
   scheduled: 'mediaBackfill.removalScheduled',

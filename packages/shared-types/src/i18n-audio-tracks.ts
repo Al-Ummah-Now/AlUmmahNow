@@ -43,6 +43,8 @@ export interface AudioTracksTranslations {
     sourceUpload: string;
     sourceStream: string;
     file: string;
+    chooseFile: string;
+    noFileChosen: string;
     fileHint: string;
     fileTooBig: string;
     fileType: string;
@@ -117,6 +119,8 @@ export const AUDIO_TRACKS_EN: AudioTracksTranslations = {
     sourceUpload: 'Upload a file',
     sourceStream: 'From this video’s file',
     file: 'Audio file',
+    chooseFile: 'Choose file',
+    noFileChosen: 'No file chosen',
     fileHint: 'MP3, M4A, AAC, WAV, FLAC, OGG, Opus, MP4 or WebM, up to {size}.',
     fileTooBig: 'This file is larger than {size}.',
     fileType: 'Choose an MP3, M4A, AAC, WAV, FLAC, OGG, Opus, MP4 or WebM file.',
@@ -187,6 +191,8 @@ export const AUDIO_TRACKS_AR: AudioTracksTranslations = {
     sourceUpload: 'رفع ملف',
     sourceStream: 'من ملف هذا المرئي',
     file: 'الملف الصوتي',
+    chooseFile: 'اختيار ملف',
+    noFileChosen: 'لم يُختر ملف',
     fileHint: 'MP3 أو M4A أو AAC أو WAV أو FLAC أو OGG أو Opus أو MP4 أو WebM، حتى {size}.',
     fileTooBig: 'حجم هذا الملف أكبر من {size}.',
     fileType: 'اختر ملف MP3 أو M4A أو AAC أو WAV أو FLAC أو OGG أو Opus أو MP4 أو WebM.',

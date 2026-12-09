@@ -31,7 +31,12 @@ import {
 import { metaSeparator } from '@/lib/i18n/meta-separator';
 const CARD = 'rounded-lg border border-[var(--fanous-color-outline)] bg-[var(--fanous-color-surface)] p-4 sm:p-6 space-y-4';
 const MUTED = 'text-balance text-sm text-[var(--fanous-color-text-secondary)]';
-const SELECT = 'min-h-11 w-full rounded-md border border-[var(--fanous-color-outline)] bg-[var(--fanous-color-background)] px-3 text-sm text-[var(--fanous-color-text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-primary)]';
+const SELECT = 'min-h-11 min-w-0 w-full truncate rounded-md border border-[var(--fanous-color-outline)] bg-[var(--fanous-color-background)] px-3 text-sm text-[var(--fanous-color-text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-primary)]';
+const RTL_SCRIPT = /[\u0591-\u07FF\uFB1D-\uFDFD\uFE70-\uFEFC]/;
+
+function editionLabel(e: Pick<QuranEdition, 'name' | 'author'>): string {
+  return e.author && !e.name.includes(e.author) ? `${e.name} (${e.author})` : e.name;
+}
 
 function EditionRow({ channelId, row, onChange }: { channelId: string; row: ChannelQuranEdition; onChange: (rows: ChannelQuranEdition[]) => void }) {
   const { t, lang } = useLanguage();
@@ -80,6 +85,12 @@ function EditionRow({ channelId, row, onChange }: { channelId: string; row: Chan
   };
 
   const source = row.source === 'channel' ? cs.sourceChannel : row.source === 'platform' ? cs.sourcePlatform : cs.sourceDefault;
+  const selectedEdition = editions?.find((e) => e.id === picked);
+  const selectedLabel = selectedEdition ? editionLabel(selectedEdition) : row.name;
+  // A native <select> in an RTL page clips LTR edition names at their start ("afheem e Quran…"):
+  // match the select's direction to the selected edition's script so ellipsis always sits at the end
+  // in reading order, and show the full name on its own line below (#1497).
+  const selectDir = selectedLabel ? (RTL_SCRIPT.test(selectedLabel) ? 'rtl' : 'ltr') : 'auto';
   return (
     <li className="space-y-2 rounded-md border border-[var(--fanous-color-divider)] p-3" data-testid={`channel-quran-${row.language}`} data-source={row.source}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -96,26 +107,42 @@ function EditionRow({ channelId, row, onChange }: { channelId: string; row: Chan
           <span dir="auto">{row.name}</span>{metaSeparator(lang, '·')}{cs.unavailable}
         </p>
       ) : (
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <select id={`${ids}-edition`} className={SELECT} value={picked} disabled={!editions || busy} onChange={(e) => setPicked(Number(e.target.value))} aria-describedby={`${ids}-lang`} data-testid={`channel-quran-${row.language}-select`}>
-            {!editions && <option value={row.id}>{row.name}</option>}
-            {editions?.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.author && !e.name.includes(e.author) ? `${e.name} (${e.author})` : e.name}
-              </option>
-            ))}
-          </select>
-          <div className="flex gap-2">
-            <button type="button" className="b b-primary b-sm min-h-11" disabled={busy || !editions || picked === row.id} onClick={() => void run(() => setChannelQuranEdition(channelId, row.language, picked))} data-testid={`channel-quran-${row.language}-save`}>
-              {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
-              {cs.save}
-            </button>
-            {row.source === 'channel' && (
-              <button type="button" className="b b-ghost b-sm min-h-11 whitespace-nowrap" disabled={busy} onClick={() => void run(() => resetChannelQuranEdition(channelId, row.language))} data-testid={`channel-quran-${row.language}-reset`}>
-                {cs.reset}
+        <div className="space-y-1.5">
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <select
+              id={`${ids}-edition`}
+              dir={selectDir}
+              className={SELECT}
+              value={picked}
+              disabled={!editions || busy}
+              onChange={(e) => setPicked(Number(e.target.value))}
+              aria-describedby={`${ids}-lang`}
+              data-testid={`channel-quran-${row.language}-select`}
+            >
+              {!editions && <option value={row.id}>{row.name}</option>}
+              {editions?.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {editionLabel(e)}
+                </option>
+              ))}
+            </select>
+            <div className="flex shrink-0 gap-2">
+              <button type="button" className="b b-primary b-sm min-h-11" disabled={busy || !editions || picked === row.id} onClick={() => void run(() => setChannelQuranEdition(channelId, row.language, picked))} data-testid={`channel-quran-${row.language}-save`}>
+                {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
+                {cs.save}
               </button>
-            )}
+              {row.source === 'channel' && (
+                <button type="button" className="b b-ghost b-sm min-h-11 whitespace-nowrap" disabled={busy} onClick={() => void run(() => resetChannelQuranEdition(channelId, row.language))} data-testid={`channel-quran-${row.language}-reset`}>
+                  {cs.reset}
+                </button>
+              )}
+            </div>
           </div>
+          {selectedLabel && (
+            <p className="text-xs text-[var(--fanous-color-text-secondary)] [overflow-wrap:anywhere]" data-testid={`channel-quran-${row.language}-selected-name`}>
+              <bdi>{selectedLabel}</bdi>
+            </p>
+          )}
         </div>
       )}
       {note && (

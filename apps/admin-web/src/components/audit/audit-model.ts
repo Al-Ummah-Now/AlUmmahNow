@@ -111,6 +111,8 @@ export type DetailView =
 /** A detail's value as text: strings as they are, everything else as compact JSON. */
 export const detailText = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value));
 
+const DETAIL_VALUES = en.auditLog.values as Record<string, Record<string, string>>;
+
 interface AuditDetailContext {
   locale?: Locale;
   tiers?: AuditTierNames;
@@ -136,7 +138,13 @@ export function detailValue(key: string, value: unknown, t: Translator, context:
     if (Array.isArray(value)) return value.length ? value.map((role) => auditRoleLabel(role, t)).join(t('common.sep')) : t('content.none');
     return auditRoleLabel(value, t);
   }
-  if (typeof value === 'string' && (key === 'reason' || key === 'status') && Object.hasOwn(en[key], value)) return t(`${key}.${value}` as MessageKey);
+  if (typeof value === 'boolean') return t(`auditLog.values.boolean.${value ? 'true' : 'false'}` as MessageKey);
+  if (typeof value === 'string') {
+    if (Object.hasOwn(DETAIL_VALUES, key) && Object.hasOwn(DETAIL_VALUES[key]!, value)) {
+      return t(`auditLog.values.${key}.${value}` as MessageKey);
+    }
+    if ((key === 'reason' || key === 'status') && Object.hasOwn(en[key], value)) return t(`${key}.${value}` as MessageKey);
+  }
   return detailText(value);
 }
 

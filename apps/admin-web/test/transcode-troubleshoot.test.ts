@@ -136,3 +136,32 @@ describe('container states and log levels in words (approved-design check 2026-1
     assert.ok(lookup(en, 'transcodeTroubleshoot.logLevels.warn'));
   });
 });
+
+describe('backfill errors localized (#1491)', () => {
+  it('classifies raw English backfill errors and provides en + ar copy for every code', async () => {
+    const { backfillErrorCode } = await import('@al-ummah/shared-types');
+    const { ERROR_LABEL, backfillErrorText } = await import('../src/app/(protected)/media/backfill/labels');
+    const { createTranslator } = await import('../src/i18n/translate');
+    const tEn = createTranslator('en');
+    const tAr = createTranslator('ar');
+
+    assert.equal(backfillErrorCode('Bunny answered HTTP 404 for a range of play_720p.mp4', 'copy'), 'bunny_not_found');
+    assert.equal(backfillErrorCode('Bunny answered HTTP 502 for a range of original', 'copy'), 'bunny_http');
+    assert.equal(backfillErrorCode('Range 0-100: checksum mismatch (MD5 a, R2 b)', 'copy'), 'checksum_mismatch');
+    assert.equal(backfillErrorCode('The video was deleted; its own purge removes it from Bunny', 'remove'), 'video_deleted');
+    assert.equal(backfillErrorCode('The video is under a hold (containment or suspension); its Bunny copy is kept', 'remove'), 'video_held');
+    assert.equal(backfillErrorCode('Verification failed: duration', 'verify'), 'verification_failed');
+
+    for (const [code, key] of Object.entries(ERROR_LABEL)) {
+      const enText = lookup(en, key);
+      const arText = lookup(ar, key);
+      assert.equal(typeof enText, 'string', `en ${code}`);
+      assert.equal(typeof arText, 'string', `ar ${code}`);
+      assert.match(arText, /[؀-ۿ]/, `ar ${code}`);
+      assert.doesNotMatch(arText, /فيديو/, `ar ${code} uses مرئي`);
+    }
+
+    assert.equal(backfillErrorText(tEn, 'Bunny answered HTTP 404 for play_720p.mp4'), en.mediaBackfill.errors.bunny_not_found);
+    assert.equal(backfillErrorText(tAr, 'Bunny answered HTTP 404 for play_720p.mp4'), ar.mediaBackfill.errors.bunny_not_found);
+  });
+});

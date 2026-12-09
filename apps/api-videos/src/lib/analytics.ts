@@ -588,6 +588,95 @@ export async function loadRollups(
   return out;
 }
 
+export function reconcileLifetimeViews(counterTotal: number, rollupLifetime: number, rangeViews = 0): number {
+  const counter = Number.isFinite(counterTotal) && counterTotal > 0 ? Math.round(counterTotal) : 0;
+  const rollup = Number.isFinite(rollupLifetime) && rollupLifetime > 0 ? Math.round(rollupLifetime) : 0;
+  const inRange = Number.isFinite(rangeViews) && rangeViews > 0 ? Math.round(rangeViews) : 0;
+  return Math.max(counter, rollup, inRange);
+}
+
+/**
+ * Lifetime tracked views for one or more channels or videos from D1 (analytics_daily, plus
+ * lake_totals on days the lake has rebuilt when ANALYTICS_SOURCE=lake). Uses the covering partial
+ * index idx_analytics_daily_entity_views (and idx_lake_totals_entity) so dimension breakdown rows
+ * are never scanned (issue #788).
+ */
+export async function loadLifetimeRollupViews(
+  sources: RollupSources,
+  entityType: 'video' | 'channel',
+  entityIds: string[],
+): Promise<number> {
+  const db = sources.NOTIFICATIONS_DB;
+  if (!db || entityIds.length === 0) return 0;
+
+  let covered = new Set<string>();
+  let minCovered = '';
+  let maxCovered = '';
+  if (sources.ANALYTICS_SOURCE === 'lake') {
+    try {
+      const dayRows = await db.prepare('SELECT day FROM lake_days').all<{ day: string }>();
+      const days = (dayRows.results ?? []).map((r) => r.day).sort();
+      if (days.length > 0) {
+        covered = new Set(days);
+        minCovered = days[0];
+        maxCovered = days[days.length - 1];
+      }
+    } catch (error) {
+      logger.warn('[analytics] lake days unavailable for lifetime views, using counters', { entityType, error: String(error) });
+    }
+  }
+
+  let total = 0;
+  for (let i = 0; i < entityIds.length; i += 50) {
+    const ids = entityIds.slice(i, i + 50);
+    const placeholders = ids.map(() => '?').join(', ');
+    if (covered.size > 0) {
+      let lakeSum = 0;
+      let lakeOk = true;
+      try {
+        const lakeRows = await db
+          .prepare(
+            `SELECT t.day, t.value FROM lake_totals AS t
+             JOIN lake_days AS d ON d.day = t.day AND d.gen = t.gen
+             WHERE t.entity_type = ? AND t.entity_id IN (${placeholders}) AND t.day >= ? AND t.day <= ? AND t.metric = 'views'`,
+          )
+          .bind(entityType, ...ids, minCovered, maxCovered)
+          .all<{ day: string; value: number }>();
+        for (const row of lakeRows.results ?? []) {
+          if (covered.has(row.day)) lakeSum += row.value || 0;
+        }
+      } catch (error) {
+        lakeOk = false;
+        logger.warn('[analytics] lake lifetime views unavailable, using counters', { entityType, error: String(error) });
+      }
+      if (lakeOk) {
+        const rows = await db
+          .prepare(
+            `SELECT day, value FROM analytics_daily
+             WHERE entity_type = ? AND entity_id IN (${placeholders}) AND dim = '' AND metric = 'views'`,
+          )
+          .bind(entityType, ...ids)
+          .all<{ day: string; value: number }>();
+        let counterSum = 0;
+        for (const row of rows.results ?? []) {
+          if (!covered.has(row.day)) counterSum += row.value || 0;
+        }
+        total += counterSum + lakeSum;
+        continue;
+      }
+    }
+    const row = await db
+      .prepare(
+        `SELECT COALESCE(SUM(value), 0) AS total FROM analytics_daily
+         WHERE entity_type = ? AND entity_id IN (${placeholders}) AND dim = '' AND metric = 'views'`,
+      )
+      .bind(entityType, ...ids)
+      .first<{ total: number }>();
+    total += row?.total || 0;
+  }
+  return Math.round(total);
+}
+
 /** Below this many starts a curve would be noise, and could point at individual viewers. */
 export const MIN_RETENTION_STARTS = 10;
 /** External sites returned with the traffic sources. */

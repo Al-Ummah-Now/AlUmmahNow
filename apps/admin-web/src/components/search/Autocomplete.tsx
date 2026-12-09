@@ -93,7 +93,7 @@ export interface AutocompleteProps {
   disabled?: boolean;
   /** Open with the newest items before anything is typed (default: pick mode yes, search mode no: the list below already shows them) */
   initialResults?: boolean;
-  /** Show each item's id beside it (default yes). Off on pages where internal ids mean nothing to the admin; the email then wraps instead of being cut. */
+  /** Show each item's id beside it (default false; the id stays in the option's tooltip). Turn on only where the admin needs to read or copy the id (e.g. channel transfer confirm). */
   showIds?: boolean;
   /**
    * The box's own search instead of the suggest API: called with '' for the opening list
@@ -172,7 +172,7 @@ export function Autocomplete({
   className = '',
   disabled = false,
   initialResults,
-  showIds = true,
+  showIds = false,
   source,
   allowIds = true,
   chosen = 'chip',
@@ -517,6 +517,7 @@ export function Autocomplete({
                 data-option={option.type}
                 data-id={option.type === 'suggestion' ? option.suggestion.id : undefined}
                 data-user-id={option.type === 'suggestion' && option.suggestion.kind === 'user' ? option.suggestion.id : undefined}
+                title={option.type === 'suggestion' ? option.suggestion.id : undefined}
               >
                 <OptionContent option={option} kind={kind} current={picked?.id} showIds={showIds} />
               </li>
@@ -614,7 +615,7 @@ function Thumb({ suggestion }: { suggestion: Pick<AdminSuggestion, 'kind' | 'ima
   );
 }
 
-function OptionContent({ option, kind, current, showIds = true }: { option: AutocompleteOption; kind: AutocompleteKind; current?: string; showIds?: boolean }) {
+function OptionContent({ option, kind, current, showIds = false }: { option: AutocompleteOption; kind: AutocompleteKind; current?: string; showIds?: boolean }) {
   const { t } = useLanguage();
   if (option.type === 'searchAll') {
     return (
@@ -678,7 +679,7 @@ function PickedCard({
   disabled,
   onChange,
   testId,
-  showIds = true,
+  showIds = false,
 }: {
   picked: { id: string; item: AutocompleteItem | null; missing: boolean };
   kind: AutocompleteKind;
@@ -696,6 +697,7 @@ function PickedCard({
       className="flex flex-wrap items-center justify-between gap-3 rounded border border-border bg-surface-2 p-3"
       data-testid={testId ? `${testId}-selected` : undefined}
       data-id={id}
+      title={id}
     >
       <span className="flex min-w-0 items-center gap-3">
         {kind === 'feature' ? null : item ? <Thumb suggestion={item} /> : <span aria-hidden="true" className="h-9 w-1" />}
@@ -752,7 +754,7 @@ function PickedChip({
   onChange,
   onClear,
   testId,
-  showIds = true,
+  showIds = false,
 }: {
   picked: { id: string; item: AdminSuggestion | null; missing: boolean };
   kindLabel: string;
@@ -767,7 +769,7 @@ function PickedChip({
   const { id, item, missing } = picked;
   const name = item?.label ?? (missing ? t('autocomplete.notFound', { kind: kindLabel }) : t('autocomplete.lookingUp'));
   return (
-    <div className="flex min-h-10 items-center gap-2 rounded border border-border bg-surface-2 py-1 ps-1 pe-1" data-testid={testId ? `${testId}-chip` : undefined} data-id={id}>
+    <div className="flex min-h-10 items-center gap-2 rounded border border-border bg-surface-2 py-1 ps-1 pe-1" data-testid={testId ? `${testId}-chip` : undefined} data-id={id} title={id}>
       {item ? <Thumb suggestion={item} /> : <span aria-hidden="true" className="h-9 w-1" />}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-2">

@@ -19,7 +19,7 @@ import { readRun, listItems, getItem } from '../src/lib/media/backfill/store';
 import { PART_BYTES, scopePage } from '../src/lib/media/backfill/estimate';
 import { uploadIdFor } from '../src/lib/media/backfill/copy';
 import { flipChannel, flipGlobal, flipVideos } from '../src/lib/media/backfill/flip';
-import { cancelRemovals, librarySummaries, queueDueRemovals, removeFromBunny, scheduleRemovals } from '../src/lib/media/backfill/removal';
+import { cancelRemovals, librarySummaries, listRemovals, queueDueRemovals, removeFromBunny, scheduleRemovals } from '../src/lib/media/backfill/removal';
 import { bunnyRef } from '../src/lib/media/providers';
 import { clearMediaSettingsCache, readMediaSettings } from '../src/lib/media/settings';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -632,5 +632,9 @@ describe('retiring a Bunny library', () => {
 		const row = await env.SEARCH_DB.prepare('SELECT status, error FROM media_bunny_removals WHERE video_id = ?').bind(id(1)).first();
 		assert.equal(row.status, 'failed');
 		assert.match(row.error, /not verified at its current rendition/);
+		const listed = await listRemovals(env, LEGACY_LIB);
+		assert.equal(listed.removals.length, 1);
+		assert.equal(listed.removals[0]!.title, 'Legacy 1');
+		assert.equal(listed.removals[0]!.errorCode, 'not_verified');
 	});
 });

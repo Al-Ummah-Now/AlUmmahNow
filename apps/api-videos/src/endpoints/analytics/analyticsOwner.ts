@@ -19,10 +19,12 @@ import {
   loadOwnedChannels,
   loadOwnedVideos,
   OwnershipLookup,
+  loadLifetimeRollupViews,
   loadRetention,
   loadRollups,
   parseRange,
   rankTopVideos,
+  reconcileLifetimeViews,
   sumSeries,
   videoAnalytics,
   totalsUpdatedAt,
@@ -172,8 +174,16 @@ export class AnalyticsSummaryGet extends AuthenticatedRoute {
       const scope = await loadScope(c, userId, query.channelId);
       if (!scope.ok) return c.json({ success: false, error: scope.error }, scope.status);
       const summary = buildSummary(scope.videos, scope.channels);
+      const rollupLifetime = await loadLifetimeRollupViews(c.env, "channel", scope.channels.map(ch => ch.id));
+      const totalViews = reconcileLifetimeViews(summary.totalViews, rollupLifetime);
+      const reconciled = {
+        ...summary,
+        totalViews,
+        avgViewsPerVideo: summary.totalVideos ? Math.round(totalViews / summary.totalVideos) : 0,
+        engagementRate: engagementRate(totalViews, summary.totalLikes, summary.totalComments),
+      };
       logger.debug("[Analytics] Summary served", { userId, channelId: query.channelId, videos: scope.videos.length });
-      return c.json(summary);
+      return c.json(reconciled);
     } catch (error) {
       logger.error("[Analytics] Summary failed", { userId, error });
       return c.json({ success: false, error: "Failed to load analytics summary" }, 500);
@@ -227,20 +237,25 @@ export class AnalyticsChannelGet extends AuthenticatedRoute {
       const range = parseRange(query.dateFrom, query.dateTo, undefined, query.tz);
       const scope = await loadScope(c, userId, params.channelId, range);
       if (!scope.ok) return c.json({ success: false, error: scope.error }, scope.status);
-      const rollups = await loadRollups(c.env, "channel", [params.channelId], range);
+      const [rollups, rollupLifetime] = await Promise.all([
+        loadRollups(c.env, "channel", [params.channelId], range),
+        loadLifetimeRollupViews(c.env, "channel", [params.channelId]),
+      ]);
       const summary = buildSummary(scope.videos, scope.channels);
+      const recentMetrics = buildDailySeries(range, scope.videos, scope.channels, rollups);
+      const totalViews = reconcileLifetimeViews(summary.totalViews, rollupLifetime, sumSeries(recentMetrics).views);
       return c.json({
         channelId: params.channelId,
         channelName: scope.channels[0]?.name,
-        totalViews: summary.totalViews,
+        totalViews,
         totalVideos: summary.totalVideos,
         totalSubscribers: summary.totalSubscribers,
         totalLikes: summary.totalLikes,
         totalComments: summary.totalComments,
-        avgViewsPerVideo: summary.avgViewsPerVideo,
-        avgEngagementRate: summary.engagementRate,
+        avgViewsPerVideo: summary.totalVideos ? Math.round(totalViews / summary.totalVideos) : 0,
+        avgEngagementRate: engagementRate(totalViews, summary.totalLikes, summary.totalComments),
         topPerformingVideos: rankTopVideos(scope.videos, 10),
-        recentMetrics: buildDailySeries(range, scope.videos, scope.channels, rollups),
+        recentMetrics,
         traffic: buildTraffic(rollups, range),
         totalsUpdatedAt: totalsUpdatedAt(rollups),
       });
@@ -287,11 +302,18 @@ export class AnalyticsVideoGet extends AuthenticatedRoute {
         return c.json({ success: false, error: "You can only view analytics for your own videos" }, 403);
       }
       const range = parseRange(query.dateFrom, query.dateTo, undefined, query.tz);
-      const rollups = await loadRollups(c.env, "video", [video.id], range);
+      const [rollups, rollupLifetime] = await Promise.all([
+        loadRollups(c.env, "video", [video.id], range),
+        loadLifetimeRollupViews(c.env, "video", [video.id]),
+      ]);
       const daily = buildDailySeries(range, [video], [], rollups);
       const inRange = sumSeries(daily);
+      const stats = videoAnalytics(video, rollups, range);
+      const views = reconcileLifetimeViews(stats.views, rollupLifetime, inRange.views);
       return c.json({
-        ...videoAnalytics(video, rollups, range),
+        ...stats,
+        views,
+        engagementRate: engagementRate(views, stats.likes, stats.comments),
         rangeViews: inRange.views,
         rangeLikes: inRange.likes,
         rangeComments: inRange.comments,

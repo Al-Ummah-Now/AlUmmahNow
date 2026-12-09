@@ -312,7 +312,7 @@ describe('transfer confirmation', () => {
     );
     assert.match(html, /Move this channel to Amina Yusuf \(usr_amina\)\?/);
     assert.match(html, /its 4 videos and 1 playlists/);
-    assert.match(html, /Type @nasheeds or usr_amina to confirm/);
+    assert.match(html, /Type <bdi[^>]*>@nasheeds<\/bdi> or usr_amina to confirm/);
     assert.match(html, /<dialog[^>]*aria-labelledby=/);
     assert.match(html, /data-testid="channel-transfer-submit-confirm"[^>]*disabled=""|disabled=""[^>]*data-testid="channel-transfer-submit-confirm"/, 'confirm starts disabled');
     assert.match(html, /bg-danger-bg|danger/);
@@ -346,7 +346,7 @@ describe('the new owner field', () => {
   it('a chosen user shows as a card with avatar initial, name, email, facts and a way back', () => {
     const item = transferItem(user('usr_1', { displayName: 'أمينة', channelCount: 2 }), tAr);
     const html = render(
-      el(Autocomplete, { kind: 'user', mode: 'pick', label: 'المالك الجديد', defaultValue: 'usr_1', defaultItem: item, source: async () => ({ items: [] }), chosen: 'card', changeLabel: tAr('channels.pickerChange'), testId: 'p' }),
+      el(Autocomplete, { kind: 'user', mode: 'pick', label: 'المالك الجديد', defaultValue: 'usr_1', defaultItem: item, source: async () => ({ items: [] }), chosen: 'card', showIds: true, changeLabel: tAr('channels.pickerChange'), testId: 'p' }),
       'ar',
     );
     assert.match(html, /data-testid="p-selected" data-id="usr_1"/);

@@ -10,7 +10,7 @@
  * it any more (bunnyRef → null), then deletes the video from that Bunny library. Library settings are
  * never changed (notably "Block Direct Url File Access" is left as it is).
  */
-import { BACKFILL_LIMITS, underHold, reportNeedsAction, resolveNeedsAction, type BunnyLibrarySummary, type BunnyRemoval, type VideoMediaProviders, type VideoR2State } from '@al-ummah/shared-types';
+import { BACKFILL_LIMITS, backfillErrorCode, underHold, reportNeedsAction, resolveNeedsAction, type BunnyLibrarySummary, type BunnyRemoval, type VideoMediaProviders, type VideoR2State } from '@al-ummah/shared-types';
 import { logger } from '../../logger';
 import R2Repository from '../../r2Repo';
 import { bunnyHostOf, bunnyLibraries, type BunnyLibrary } from '../../bunny/libraries';
@@ -127,6 +127,40 @@ export async function cancelRemovals(env: BackfillEnv, libraryId: number, now = 
 	return { cancelled: res.meta?.changes ?? 0 };
 }
 
+async function removalTitles(env: BackfillEnv, videoIds: string[]): Promise<Map<string, string>> {
+	const titles = new Map<string, string>();
+	if (videoIds.length === 0) return titles;
+	try {
+		for (let i = 0; i < videoIds.length; i += 50) {
+			const chunk = videoIds.slice(i, i + 50);
+			const { results } = await db(env)
+				.prepare(`SELECT id, title FROM content_ownership WHERE kind = 'video' AND id IN (${chunk.map(() => '?').join(', ')})`)
+				.bind(...chunk)
+				.all<{ id: string; title: string | null }>();
+			for (const row of results ?? []) {
+				if (row.title?.trim()) titles.set(row.id, row.title.trim());
+			}
+		}
+	} catch {
+		// content_ownership may not exist in isolated unit tests; fall through to R2
+	}
+	const missing = videoIds.filter((id) => !titles.has(id));
+	if (missing.length > 0 && env.videos) {
+		const repo = new R2Repository<{ title?: string }>(env.videos);
+		await Promise.all(
+			missing.map(async (id) => {
+				try {
+					const video = await repo.getObject(id);
+					if (video?.title?.trim()) titles.set(id, video.title.trim());
+				} catch {
+					// Keep title null when the video object cannot be read
+				}
+			}),
+		);
+	}
+	return titles;
+}
+
 export async function listRemovals(env: BackfillEnv, libraryId: number, opts: { status?: string; cursor?: string | null; limit?: number } = {}): Promise<{ removals: BunnyRemoval[]; cursor: string | null }> {
 	const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
 	const binds: unknown[] = [libraryId, opts.cursor ?? ''];
@@ -138,8 +172,20 @@ export async function listRemovals(env: BackfillEnv, libraryId: number, opts: { 
 	binds.push(limit);
 	const { results } = await db(env).prepare(`SELECT * FROM media_bunny_removals WHERE ${where} ORDER BY video_id LIMIT ?${binds.length}`).bind(...binds).all<RemovalRow>();
 	const rows = results ?? [];
+	const titles = await removalTitles(env, rows.map((r) => r.video_id));
 	return {
-		removals: rows.map((r) => ({ videoId: r.video_id, libraryId: r.library_id, status: r.status, scheduledBy: r.scheduled_by, scheduledAt: r.scheduled_at, deleteAfter: r.delete_after, removedAt: r.removed_at, error: r.error })),
+		removals: rows.map((r) => ({
+			videoId: r.video_id,
+			title: titles.get(r.video_id) ?? null,
+			libraryId: r.library_id,
+			status: r.status,
+			scheduledBy: r.scheduled_by,
+			scheduledAt: r.scheduled_at,
+			deleteAfter: r.delete_after,
+			removedAt: r.removed_at,
+			error: r.error,
+			errorCode: backfillErrorCode(r.error, 'remove'),
+		})),
 		cursor: rows.length === limit ? rows[rows.length - 1]!.video_id : null,
 	};
 }

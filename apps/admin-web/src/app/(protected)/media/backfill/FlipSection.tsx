@@ -5,14 +5,14 @@
  * Delivery page). Bunny stays the fallback, and a video without a ready R2 copy keeps playing Bunny.
  * Per video is in the run's video list (verified videos only).
  */
-import { useId, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { MediaProviderId } from '@al-ummah/shared-types';
 import { flipBackfill, getChannelVerification } from '@/lib/api/admin';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { useConfirm } from '@/components/content/actions';
-import { smallButtonClass } from '@/components/content/parts';
-import { ErrorAlert, cardClass, fieldClass, secondaryButtonClass } from '@/components/ui';
+import { Autocomplete } from '@/components/search/Autocomplete';
+import { ErrorAlert, cardClass, secondaryButtonClass } from '@/components/ui';
 import { PROVIDER_LABEL } from '@/lib/media/providers-form';
 import { useFormats } from './useFormats';
 import { logger } from '@/lib/logger-client';
@@ -26,15 +26,22 @@ export function FlipSection({ globalOrder }: { globalOrder: MediaProviderId[] | 
   const { confirm, dialog } = useConfirm();
   const [channelId, setChannelId] = useState('');
   const [verification, setVerification] = useState<{ videos: number; verified: number } | null>(null);
+  const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const channelField = useId();
+  const checkSeq = useRef(0);
   const r2First = globalOrder?.[0] === 'r2';
 
-  const check = async () => {
+  const check = async (id = channelId) => {
+    const trimmed = id.trim();
+    if (!trimmed) return null;
+    const seq = ++checkSeq.current;
     setError(null);
-    const res = await getChannelVerification(channelId.trim());
+    setChecking(true);
+    const res = await getChannelVerification(trimmed);
+    if (seq !== checkSeq.current) return null;
+    setChecking(false);
     if (!res.ok) {
       logger.error('[backfill] channel verification failed', { status: res.status });
       setError(t('mediaBackfill.channelCheckFailed'));
@@ -96,19 +103,32 @@ export function FlipSection({ globalOrder }: { globalOrder: MediaProviderId[] | 
       <div className="grid gap-6 lg:grid-cols-2">
         <div>
           <h3 className="font-semibold text-fg mb-2">{t('mediaBackfill.flipChannelTitle')}</h3>
-          <label htmlFor={channelField} className="text-sm font-medium text-fg">{t('mediaBackfill.channelId')}</label>
-          <div className="mt-1 flex flex-wrap gap-2">
-            <input id={channelField} value={channelId} onChange={(e) => { setChannelId(e.target.value); setVerification(null); }} className={`${fieldClass} flex-1 min-w-0`} dir="ltr" autoComplete="off" data-testid="backfill-flip-channel" />
-            <button type="button" disabled={!channelId.trim() || busy} onClick={check} className={smallButtonClass}>{t('mediaBackfill.channelCheck')}</button>
-          </div>
+          <Autocomplete
+            kind="channel"
+            mode="pick"
+            label={t('mediaBackfill.channelId')}
+            defaultValue={channelId}
+            showIds={false}
+            disabled={busy}
+            onChange={(id) => {
+              checkSeq.current += 1;
+              setChannelId(id);
+              setVerification(null);
+              setError(null);
+              setNotice(null);
+              setChecking(false);
+              if (id) void check(id);
+            }}
+            testId="backfill-flip-channel"
+          />
           {verification && (
             <p className="mt-2 text-sm text-fg" role="status" data-testid="backfill-channel-verification">
               {t('mediaBackfill.channelVerified', { verified: f.integer(verification.verified), videos: f.integer(verification.videos) })}
             </p>
           )}
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" disabled={!channelId.trim() || busy} onClick={() => flipChannel(false)} className={secondaryButtonClass} data-testid="backfill-flip-channel-go">{t('mediaBackfill.flipChannel')}</button>
-            <button type="button" disabled={!channelId.trim() || busy} onClick={() => flipChannel(true)} className={secondaryButtonClass}>{t('mediaBackfill.flipUndo')}</button>
+            <button type="button" disabled={!channelId.trim() || busy || checking} onClick={() => flipChannel(false)} className={secondaryButtonClass} data-testid="backfill-flip-channel-go">{t('mediaBackfill.flipChannel')}</button>
+            <button type="button" disabled={!channelId.trim() || busy || checking} onClick={() => flipChannel(true)} className={secondaryButtonClass}>{t('mediaBackfill.flipUndo')}</button>
           </div>
         </div>
         <div>

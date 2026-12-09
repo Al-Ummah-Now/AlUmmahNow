@@ -100,11 +100,23 @@ describe('audit log', () => {
     assert.deepEqual(views.map((v) => (v.type === 'ref' ? `${v.key}=${v.item.label}` : `${v.key}:${v.value}`)), ['channelId=Daily reminders', 'newOwnerId=Aisha Rahman', 'reason:Spam', 'count:3']);
   });
 
-  it('says a report’s reason and status in words, and any other text as it was written', () => {
+  it('says a report’s reason and status and known enum detail values in words, and any other text as it was written (#1491)', () => {
     assert.deepEqual(['misinformation', 'Asked by the owner', 'constructor'].map((v) => detailValue('reason', v, t)), ['Misinformation', 'Asked by the owner', 'constructor']);
     assert.deepEqual(['reviewing', 'suspended'].map((v) => detailValue('status', v, t)), ['Reviewing', 'suspended']);
     assert.equal(detailValue('note', 'spam', t), 'spam');
     assert.deepEqual([detailValue('reason', 'misinformation', tAr), detailValue('status', 'reviewing', tAr), detailValue('reason', 'كتبه المالك', tAr)], [ar.reason.misinformation, ar.status.reviewing, 'كتبه المالك']);
+
+    // Per-key enum values in en and ar (#1491)
+    assert.equal(detailValue('action', 'revoke_sessions', t), 'Sign out everywhere');
+    assert.equal(detailValue('action', 'revoke_sessions', tAr), 'تسجيل الخروج من كل الأجهزة');
+    assert.equal(detailValue('value', 'keep_unread', t), 'Keep unread');
+    assert.equal(detailValue('value', 'keep_unread', tAr), 'الإبقاء غير مقروء');
+    assert.equal(detailValue('value', 'mark_read', t), 'Mark read');
+    assert.equal(detailValue('value', 'mark_read', tAr), 'تحديد كمقروء');
+    assert.equal(detailValue('mode', 'dry_run', t), 'Dry run');
+    assert.equal(detailValue('mode', 'dry_run', tAr), 'تشغيل تجريبي');
+    assert.equal(detailValue('soft', true, t), 'Yes');
+    assert.equal(detailValue('soft', false, tAr), 'لا');
   });
 
   it('asks for every person and item a page mentions, once, and never for the system', () => {
@@ -175,6 +187,15 @@ describe('an unknown user in a history line', () => {
       const said = tr('auditLog.previous', { value: [`${m.auditLog.detailKeys.status}: ${m.status.reviewing}`, 'x'].join(tr('common.sep')) });
       assert.ok(text.includes(said), `${said} in ${text}`);
       assert.ok(text.includes(m.auditLog.detailKeys.reportId) && text.includes(m.reason.misinformation) && !text.includes('misinformation'));
+    }
+
+    // Settings rows translate both details.value and previous.value (#1491)
+    const settingEntry = { id: 'settings:1', action: 'setting-change', actorId: 'usr_1', setting: 'notifications:menu-open', details: { value: 'keep_unread' }, previous: { value: 'mark_read' }, createdAt: '' };
+    for (const [locale, tr, m] of [['en', t, en], ['ar', tAr, ar]] as const) {
+      const visible = render(React.createElement(AuditWhat, { entry: settingEntry, names: null, t: tr, showTarget: false }), locale).replace(/<details[\s\S]*?<\/details>/, '').replace(/<[^>]+>/g, ' ');
+      assert.ok(visible.includes(m.auditLog.values.value.keep_unread), `${locale}: expected keep_unread label in ${visible}`);
+      assert.ok(visible.includes(m.auditLog.values.value.mark_read), `${locale}: expected mark_read label in ${visible}`);
+      assert.ok(!visible.includes('keep_unread') && !visible.includes('mark_read'), `${locale}: raw enum leaked into ${visible}`);
     }
   });
 

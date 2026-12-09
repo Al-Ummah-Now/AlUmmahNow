@@ -13,7 +13,7 @@ import { useHumanCheck } from '@/hooks/useHumanCheck';
 import '@/theme/contact.css';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from '@/components/common/AppLink';
-import { useSearchParams } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import {
   AlertCircle,
   BookOpen,
@@ -35,7 +35,7 @@ import { errorScreenStrings, parseErrorRef, formatNumber } from '@al-ummah/share
 import { useLanguage } from '@/hooks/useLanguage';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { MAIN_CONTENT_ID } from '@/components/SkipLinks';
-import { SettingsBreadcrumb } from '@/components/settings/SettingsBreadcrumb';
+import { BreadcrumbTrail, openedFromSettings, settingsTrail } from '@/components/settings/SettingsBreadcrumb';
 import { logger } from '@/lib/logger-client';
 import { fetchProfile } from '@/lib/api/profiles-client';
 import { userDisplayName } from '@/lib/display-name';
@@ -63,16 +63,28 @@ const FIELD_ORDER: ContactField[] = ['name', 'email', 'topic', 'message'];
 
 type Status = { kind: 'idle' } | { kind: 'sending' } | { kind: 'sent'; email: string } | { kind: 'error'; message: string };
 
-export function ContactPage() {
+export interface ContactInitialParams {
+  topic?: string;
+  from?: string;
+  ref?: string;
+  lang?: string;
+}
+
+export function ContactPage({ initialParams }: { initialParams?: ContactInitialParams } = {}) {
   const { t, lang, isRTL } = useLanguage();
   const { user } = useAuth();
   const c = t.contact;
-  const params = useSearchParams();
+  const pathname = usePathname() ?? `/${lang}/contact`;
   const ids = useId();
   const id = (name: string) => `${ids}-${name}`;
   const startedAt = useRef(Date.now());
   const summaryRef = useRef<HTMLDivElement>(null);
   const successRef = useRef<HTMLHeadingElement>(null);
+
+  const fromParam = initialParams?.from ?? null;
+  const topicParam = initialParams?.topic ?? null;
+  const refParam = initialParams?.ref ?? '';
+  const refLangParam = initialParams?.lang ?? lang;
 
   const accountEmail = user?.email || '';
   const userId = user?.id;
@@ -83,11 +95,11 @@ export function ContactPage() {
   const [values, setValues] = useState<ContactFormValues>({
     name: tokenName,
     email: accountEmail,
-    topic: topicFromParam(params?.get('topic')),
+    topic: topicFromParam(topicParam),
     // From an error screen: the reference, so support finds what happened
     message: (() => {
-      const ref = parseErrorRef(params?.get('ref') ?? '');
-      return ref ? `${errorScreenStrings(params?.get('lang') ?? (typeof document !== 'undefined' ? document.documentElement.lang : 'en')).reference}: ${ref}\n\n` : '';
+      const ref = parseErrorRef(refParam);
+      return ref ? `${errorScreenStrings(refLangParam).reference}: ${ref}\n\n` : '';
     })(),
   });
   const [errors, setErrors] = useState<ContactErrors>({});
@@ -119,8 +131,8 @@ export function ContactPage() {
   }, [userId, accountEmail, lang]);
 
   useEffect(() => {
-    setPageUrl(capturePageUrl(params?.get('from'), document.referrer, window.location.origin));
-  }, [params]);
+    setPageUrl(capturePageUrl(fromParam, document.referrer, window.location.origin));
+  }, [fromParam]);
 
   useEffect(() => {
     if (status.kind === 'sent') successRef.current?.focus();
@@ -245,10 +257,12 @@ export function ContactPage() {
     ) : null;
   const errorFields = FIELD_ORDER.filter((f) => errors[f]);
 
+  const breadcrumbTrail = settingsTrail(pathname, lang, t, openedFromSettings(fromParam, lang));
+
   return (
     <>
     {/* Opened from Settings: "Settings › Contact us" with a way back */}
-    <SettingsBreadcrumb />
+    {breadcrumbTrail && <BreadcrumbTrail trail={breadcrumbTrail} label={t.settings?.breadcrumb || 'Settings breadcrumb'} className="sb-page" />}
     <main id={MAIN_CONTENT_ID} className="ct" dir={isRTL ? 'rtl' : 'ltr'} data-testid="contact-page">
       <header className="ct-head aun-glass aun-card-pad">
         <span className="ct-badge" aria-hidden="true">

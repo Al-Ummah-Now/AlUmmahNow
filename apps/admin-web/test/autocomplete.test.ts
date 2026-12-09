@@ -282,22 +282,26 @@ describe('autocomplete: markup', () => {
     assert.match(html, /placeholder="Name, @handle or email"/);
   });
 
-  it('a chosen id shows as a chip with its name, the id left-to-right, Change and Remove', () => {
+  it('a chosen id shows as a chip with its name, id in tooltip by default (showIds=false), Change and Remove (#1491)', () => {
     const item = channel('ch_1', 'Mostafa');
     const html = box({ kind: 'channel', mode: 'pick', name: 'channelId', label: 'Channel', defaultValue: 'ch_1', defaultItem: item, testId: 'f' });
     assert.match(html, /<input type="hidden" name="channelId" value="ch_1"\/>/);
-    assert.match(html, /data-testid="f-chip" data-id="ch_1"/);
+    assert.match(html, /data-testid="f-chip" data-id="ch_1" title="ch_1"/);
     assert.match(html, />Mostafa</);
-    assert.match(html, /<bdi dir="ltr"[^>]*>ch_1<\/bdi>/);
+    assert.doesNotMatch(html, /<bdi dir="ltr"[^>]*>ch_1<\/bdi>/, 'raw id hidden by default');
     assert.match(html, /aria-label="Change the channel \(Mostafa\)"/);
     assert.match(html, /aria-label="Remove the chosen channel \(Mostafa\)"/);
     assert.doesNotMatch(html, /role="combobox"/, 'the box returns when Change is pressed');
+
+    const withId = box({ kind: 'channel', mode: 'pick', name: 'channelId', label: 'Channel', defaultValue: 'ch_1', defaultItem: item, showIds: true, testId: 'f' });
+    assert.match(withId, /<bdi dir="ltr"[^>]*>ch_1<\/bdi>/, 'showIds=true still displays the id');
   });
 
-  it('an id from the URL shows while its name is looked up', () => {
+  it('an id from the URL shows a looking-up state while its name is fetched (without printing the raw id by default)', () => {
     const html = box({ kind: 'user', mode: 'pick', name: 'ownerId', label: 'Owner', defaultValue: 'usr_1' });
     assert.match(html, /Looking up…/);
-    assert.match(html, />usr_1</);
+    assert.match(html, /data-id="usr_1" title="usr_1"/);
+    assert.doesNotMatch(html, />usr_1</);
   });
 
   it('speaks Arabic in Arabic', () => {
@@ -329,6 +333,14 @@ describe('filters ask for names, never raw ids', () => {
     }
     const field: FilterField = { kind: 'pick', name: 'channelId', label: 'Channel', suggest: 'channel' };
     assert.equal(field.kind, 'pick');
+
+    // Backfill FlipSection and TranscodeTroubleshooting log filter use Autocomplete (#1490)
+    const flip = page('media/backfill/FlipSection.tsx');
+    assert.match(flip, /<Autocomplete[\s\S]*kind="channel"[\s\S]*mode="pick"/);
+    assert.doesNotMatch(flip, /<input[^>]*data-testid="backfill-flip-channel"/);
+    const troubleshoot = page('media/TranscodeTroubleshooting.tsx');
+    assert.match(troubleshoot, /<Autocomplete[\s\S]*kind="video"[\s\S]*mode="pick"[\s\S]*allowIds/);
+    assert.doesNotMatch(troubleshoot, /<input[^>]*data-testid="troubleshoot-logs-filter"/);
   });
 
   it('labels no longer ask for an ID', () => {

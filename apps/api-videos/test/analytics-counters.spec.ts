@@ -4,7 +4,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDailySeries, buildTraffic, loadRollups, totalsUpdatedAt } from '../src/lib/analytics';
+import { buildDailySeries, buildSummary, buildTraffic, loadLifetimeRollupViews, loadRollups, reconcileLifetimeViews, sumSeries, totalsUpdatedAt } from '../src/lib/analytics';
 import { MemoryBucket } from './helpers';
 import { createSqliteD1 } from './sqlite-d1';
 
@@ -112,5 +112,69 @@ describe('loadRollups', () => {
 			assert.equal(buildDailySeries(range, [], [], fallback).find((d) => d.date === '2026-11-01')!.views, 5);
 			assert.equal(totalsUpdatedAt(fallback), null);
 		});
+	});
+});
+
+describe('lifetime views consistency (#788)', () => {
+	it('reads lifetime rollup views through the covering partial index, never a table scan', () => {
+		const db = createSqliteD1();
+		const plan = (
+			db.raw
+				.prepare(
+					`EXPLAIN QUERY PLAN SELECT COALESCE(SUM(value), 0) AS total FROM analytics_daily
+					 WHERE entity_type = ? AND entity_id IN (?, ?) AND dim = '' AND metric = 'views'`,
+				)
+				.all('channel', 'c1', 'c2') as Array<{ detail: string }>
+		).map((p) => p.detail);
+		assert.ok(plan.some((d) => /SEARCH analytics_daily USING COVERING INDEX idx_analytics_daily_entity_views/.test(d)), plan.join('\n'));
+		assert.ok(!plan.some((d) => /^SCAN /.test(d)), plan.join('\n'));
+	});
+
+	it('reconciles channel lifetime views with rollup totals so a 28-day period never exceeds lifetime', async () => {
+		const db = createSqliteD1();
+		const insert = db.raw.prepare('INSERT INTO analytics_daily (entity_type, entity_id, day, metric, dim, value) VALUES (?, ?, ?, ?, ?, ?)');
+		// Surviving videos sum to 986, while channel rollups hold 11,115 in the last 28 days + 2,500 earlier
+		insert.run('channel', 'ch-qa', '2026-09-01', 'views', '', 2500);
+		insert.run('channel', 'ch-qa', '2026-11-01', 'views', '', 6115);
+		insert.run('channel', 'ch-qa', '2026-11-02', 'views', '', 5000);
+		insert.run('channel', 'ch-qa', '2026-11-02', 'traffic', 'search', 5000); // breakdown must not double count
+
+		const videos = [{ id: 'v1', channelId: 'ch-qa', views: 500 }, { id: 'v2', channelId: 'ch-qa', views: 486 }];
+		const summary = buildSummary(videos, [{ id: 'ch-qa' }]);
+		assert.equal(summary.totalViews, 986);
+
+		const rollups = await loadRollups({ NOTIFICATIONS_DB: db as never }, 'channel', ['ch-qa'], range);
+		const periodViews = sumSeries(buildDailySeries(range, videos, [{ id: 'ch-qa' }], rollups)).views;
+		const rollupLifetime = await loadLifetimeRollupViews({ NOTIFICATIONS_DB: db as never }, 'channel', ['ch-qa']);
+		const lifetimeViews = reconcileLifetimeViews(summary.totalViews, rollupLifetime, periodViews);
+
+		assert.equal(periodViews, 11115);
+		assert.equal(rollupLifetime, 13615);
+		assert.equal(lifetimeViews, 13615);
+		assert.ok(periodViews <= lifetimeViews, `period (${periodViews}) must not exceed lifetime (${lifetimeViews})`);
+	});
+
+	it('preserves pre-rollup legacy video counter totals when they exceed rollups', async () => {
+		const db = createSqliteD1();
+		db.raw.prepare("INSERT INTO analytics_daily (entity_type, entity_id, day, metric, dim, value) VALUES ('channel', 'ch-legacy', '2026-11-01', 'views', '', 50)").run();
+		const rollupLifetime = await loadLifetimeRollupViews({ NOTIFICATIONS_DB: db as never }, 'channel', ['ch-legacy']);
+		const lifetimeViews = reconcileLifetimeViews(5000, rollupLifetime, 50);
+		assert.equal(lifetimeViews, 5000);
+		assert.ok(50 <= lifetimeViews);
+	});
+
+	it('applies active lake totals on rebuilt days when ANALYTICS_SOURCE=lake', async () => {
+		const db = createSqliteD1();
+		const insert = db.raw.prepare('INSERT INTO analytics_daily (entity_type, entity_id, day, metric, dim, value) VALUES (?, ?, ?, ?, ?, ?)');
+		insert.run('channel', 'c1', '2026-10-01', 'views', '', 400); // older day: counters
+		insert.run('channel', 'c1', '2026-11-01', 'views', '', 50);  // rebuilt day: replaced by lake (75)
+		db.raw
+			.prepare("INSERT INTO lake_days (day, final, events, duplicates, bad_lines, objects, gen, fingerprint, viewers_gen, viewers_fingerprint, checked_at) VALUES ('2026-11-01', 1, 75, 0, 0, 1, 'g1', 'fp', 'g1', 'vfp', '2026-11-02T00:00:00Z')")
+			.run();
+		db.raw.prepare("INSERT INTO lake_totals (day, gen, entity_type, entity_id, metric, value) VALUES ('2026-11-01', 'g1', 'channel', 'c1', 'views', 75)").run();
+		db.raw.prepare("INSERT INTO lake_totals (day, gen, entity_type, entity_id, metric, value) VALUES ('2026-11-01', 'g-stale', 'channel', 'c1', 'views', 999)").run();
+
+		const lifetime = await loadLifetimeRollupViews({ NOTIFICATIONS_DB: db as never, ANALYTICS_SOURCE: 'lake' }, 'channel', ['c1']);
+		assert.equal(lifetime, 475);
 	});
 });

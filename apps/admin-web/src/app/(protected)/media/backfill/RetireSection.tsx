@@ -16,7 +16,7 @@ import { useConfirm } from '@/components/content/actions';
 import { Chip, smallButtonClass, tableWrapClass, tdClass, thClass } from '@/components/content/parts';
 import { ErrorAlert, cardClass, fieldClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
-import { REMOVAL_LABEL, REMOVAL_TONE, dangerLargeButtonClass } from './labels';
+import { REMOVAL_LABEL, REMOVAL_TONE, backfillErrorText, dangerLargeButtonClass } from './labels';
 import { useFormats } from './useFormats';
 import { NumberField } from '@/components/forms/NumberField';
 
@@ -165,10 +165,29 @@ function Library({ lib }: { lib: BunnyLibraryView }) {
               <tbody {...stackTable.rowgroup}>
                 {removals.map((r) => (
                   <tr {...stackTable.row} key={r.videoId} className="border-b border-border last:border-0" data-testid="backfill-removal" data-state={r.status}>
-                    <td {...stackTable.cell(t('mediaBackfill.colVideo'))} className={`${tdClass} font-mono text-xs`}><Tip text={r.videoId} dir="ltr" className="inline-block max-w-full truncate align-bottom">{r.videoId}</Tip></td>
+                    <td {...stackTable.cell(t('mediaBackfill.colVideo'))} className={tdClass}>
+                      <Tip text={r.videoId} className="block font-medium text-fg break-words" dir="auto">
+                        {r.title || t('mediaBackfill.untitled')}
+                      </Tip>
+                      {!r.title && (
+                        <Tip text={r.videoId} className="block font-mono text-xs text-fg-muted truncate max-w-[10rem] md:max-w-none" dir="ltr">
+                          {r.videoId}
+                        </Tip>
+                      )}
+                    </td>
                     <td {...stackTable.cell(t('mediaBackfill.colState'))} className={tdClass}>
                       <Chip help="media.removal-status" tone={REMOVAL_TONE[r.status]}>{t(REMOVAL_LABEL[r.status])}</Chip>
-                      {r.error && <div className="text-danger-fg text-xs mt-1 break-words">{r.error}</div>}
+                      {r.error && (
+                        <div className="text-danger-fg text-xs mt-1 break-words" data-testid="backfill-removal-error">
+                          <span>{backfillErrorText(t, r.error, r.errorCode, 'remove')}</span>
+                          <details className="mt-1">
+                            <summary className="cursor-pointer text-fg-muted py-0.5 w-fit">{t('mediaBackfill.errorDetails')}</summary>
+                            <code className="mt-1 block whitespace-pre-wrap break-all rounded bg-surface-2 p-2 text-xs text-fg-muted" dir="ltr">
+                              {r.error}
+                            </code>
+                          </details>
+                        </div>
+                      )}
                       {r.status === 'failed' && <button type="button" onClick={() => retry(r.videoId)} className={`${smallButtonClass} mt-2`}>{t('mediaBackfill.retry')}</button>}
                     </td>
                     <td {...stackTable.cell(t('mediaBackfill.colWhen'))} className={`${tdClass} whitespace-nowrap`}><LocalTime value={r.removedAt ?? r.deleteAfter} withTime /></td>

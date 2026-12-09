@@ -157,6 +157,7 @@ export function ChannelTransfer({ channel, actions }: Props) {
             hint={t('channels.newOwnerHint')}
             placeholder={t('channels.newOwnerPlaceholder')}
             source={source}
+            showIds
             allowIds={false}
             chosen="card"
             changeLabel={t('channels.pickerChange')}

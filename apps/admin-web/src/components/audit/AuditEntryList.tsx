@@ -7,7 +7,7 @@ import { auditViaLabel, type AdminNames, type AuditViaOrigin } from '@al-ummah/s
 import type { Locale } from '@/i18n/config';
 import { type MessageKey, type Translator } from '@/i18n/translate';
 import { MonoId } from '@/components/content/parts';
-import { actionLabel, detailKeyLabel, detailText, detailValue, detailViews, itemView, paymentsLine, personView, settingLabel, splitTemplate, type AuditTierNames } from './audit-model';
+import { actionLabel, detailKeyLabel, detailValue, detailViews, itemView, paymentsLine, personView, settingLabel, splitTemplate, type AuditTierNames } from './audit-model';
 import { ItemName, PersonName } from './Named';
 
 import { LocalTime } from '@/components/LocalTime';
@@ -73,7 +73,7 @@ function Details({ entry, names, t, locale, tiers }: { entry: AuditEntryLike; na
       )}
       {entry.previous && Object.keys(entry.previous).length > 0 && (
         <p className="mt-1 text-xs text-fg-subtle break-words" dir="auto">
-          {t('auditLog.previous', { value: Object.entries(entry.previous).map(([k, v]) => (k === 'value' ? detailText(v) : `${detailKeyLabel(k, t)}: ${detailValue(k, v, t, context)}`)).join(t('common.sep')) })}
+          {t('auditLog.previous', { value: Object.entries(entry.previous).map(([k, v]) => (k === 'value' ? detailValue(k, v, t, context) : `${detailKeyLabel(k, t)}: ${detailValue(k, v, t, context)}`)).join(t('common.sep')) })}
         </p>
       )}
     </>
