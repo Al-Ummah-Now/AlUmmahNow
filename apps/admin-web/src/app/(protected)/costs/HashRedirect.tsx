@@ -35,12 +35,13 @@ export const ALERTS_HASH_TABS: Record<string, string> = {
 /**
  * Where a hash on a Costs tab goes (the tab's table, or one credential's card `connection-<provider>`), or null. Never
  * to a Costs tab this admin may not open (Connections is for super admins): that tab would send them back to their
- * first one, which holds the same hash, round and round. They stay where they are.
+ * first one, which holds the same hash, round and round. They stay where they are. Only the table's own keys count:
+ * `#toString` or `#constructor` must not reach Object.prototype (a function, not a path).
  */
 export function costsHashTarget(table: Record<string, string>, hash: string, access: NavAccess | null = null): string | null {
   const id = hash.replace(/^#/, '');
   if (!id) return null;
-  const target = /^connection-[a-z_]+$/.test(id) ? `/costs/connections#${id}` : (table[id] ?? null);
+  const target = /^connection-[a-z_]+$/.test(id) ? `/costs/connections#${id}` : Object.hasOwn(table, id) ? table[id]! : null;
   if (!target || !access) return target;
   const tab = SUB_PAGES['/costs']!.find((p) => p.href === target.split('#')[0]);
   return tab && !visibleSubPages('/costs', access).includes(tab) ? null : target;

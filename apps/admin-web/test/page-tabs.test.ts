@@ -171,6 +171,12 @@ describe('old links', () => {
     assert.equal(costsHashTarget(COSTS_HASH_TABS, '#my-alerts'), '/costs/alerts');
     assert.equal(costsHashTarget(COSTS_HASH_TABS, '#connection-bunny'), '/costs/connections#connection-bunny');
     assert.equal(costsHashTarget(COSTS_HASH_TABS, '#nope'), null);
+    // Only the tables' own keys: an Object.prototype name is no tab (it would be a function, and split() would throw)
+    for (const name of ['#toString', '#constructor', '#valueOf', '#hasOwnProperty', '#__proto__']) {
+      assert.equal(costsHashTarget(COSTS_HASH_TABS, name), null, name);
+      assert.equal(costsHashTarget(ALERTS_HASH_TABS, name), null, name);
+      assert.equal(costsHashTarget(COSTS_HASH_TABS, name, navAccessFor('admin')), null, name);
+    }
     // An admin who may not open Connections stays put (no loop through Connections' redirect to Overview)
     const plain = navAccessFor('admin');
     assert.equal(costsHashTarget(COSTS_HASH_TABS, '#connections', plain), null);

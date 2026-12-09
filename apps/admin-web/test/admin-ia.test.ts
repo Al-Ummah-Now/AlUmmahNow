@@ -200,7 +200,7 @@ describe('labels', () => {
 });
 
 describe('no link to an old path is left', () => {
-  const OLD = /(?:href=|itemUrl:|href:|push\(|replace\(|redirect\()\s*[{`'"(]*\s*[`'"]\/(?:processing|delivery|media-providers|backfill|stale-uploads|video-formats|site-visits|web-vitals|abuse|jobs|indices|costs\/databases)(?:[`'"?#/]|\$\{)/;
+  const OLD = /(?:href=|itemUrl:|href:|push\(|replace\(|redirect\()\s*[{`'"(]*\s*[`'"]\/(?:processing|delivery|media-providers|backfill|stale-uploads|video-formats|site-visits|web-vitals|abuse|jobs|indices|costs\/databases|costs\/settings)(?:[`'"?#/]|\$\{)/;
   const walk = (dir: string): string[] =>
     readdirSync(dir).flatMap((name) => {
       const full = join(dir, name);
