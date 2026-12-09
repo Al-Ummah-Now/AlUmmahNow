@@ -22,6 +22,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpTip, SettingLabel } from '@/components/help/HelpTip';
 import { checkCommunityUploadInput } from './platform-limits-form';
+import { Select } from '@/components/select/Select';
 
 export interface PlatformLimitsHistoryEntry {
   id: string;
@@ -219,7 +220,7 @@ export function RateLimitsSetting({
               <label htmlFor={`${ids}-${row.name}`} className="text-fg">
                 {nameOf(row.name)}
               </label>
-              <select
+              <Select
                 id={`${ids}-${row.name}`}
                 data-help="platform.rateLimits.perMinute"
                 value={String(values[row.name])}
@@ -239,7 +240,7 @@ export function RateLimitsSetting({
                       : t('platformSettings.rateLimitOption', { value: n(choice) })}
                   </option>
                 ))}
-              </select>
+              </Select>
               <span id={`${ids}-${row.name}-help`} className="text-xs">
                 {t('platformSettings.rateLimitHint', { ceiling: n(row.ceiling), lowest: n(row.choices[row.choices.length - 1] ?? 1) })}
               </span>

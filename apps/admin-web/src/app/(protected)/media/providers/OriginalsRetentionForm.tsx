@@ -7,6 +7,7 @@ import { setOriginalsRetention } from '@/lib/api/admin';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
 import { ErrorAlert, fieldClass, primaryButtonClass } from '@/components/ui';
+import { NumberField } from '@/components/forms/NumberField';
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { reportError } from '@/lib/errors/reporter';
 import { LocalTime } from '@/components/LocalTime';
@@ -91,11 +92,8 @@ export function OriginalsRetentionForm({ initial }: { initial: OriginalsRetentio
   const field = (which: Field, label: MessageKey, value: string, set: (v: string) => void) => (
     <div>
       <label htmlFor={ids[which]} className="block text-sm font-medium text-fg mb-1">{t(label)}</label>
-      <input
+      <NumberField
         id={ids[which]}
-        // Text, not type="number": a number field refuses ٠–٩ on an Arabic page
-        type="text"
-        inputMode="numeric"
         autoComplete="off"
         value={value}
         readOnly={!canEdit}
