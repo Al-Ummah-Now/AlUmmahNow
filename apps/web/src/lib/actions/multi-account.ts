@@ -13,7 +13,6 @@ import { revalidatePath } from 'next/cache';
 import { headers as getHeaders, cookies as getCookies } from "next/headers";
 import { getOpenAuthClient } from "../auth/openauth-client";
 import { SessionManager, type AccountInfo } from '../auth/session-manager';
-import { invalidateServerProfile } from '../api/server-profile-cache';
 import { createChannelResult } from '../api/channels';
 import type { Channel, ChannelCreateRequest } from '@al-ummah/shared-types';
 import { subjects } from '../auth';
@@ -255,7 +254,6 @@ export async function reloadActiveProfile(): Promise<void> {
   try {
     const session = await SessionManager.getActiveSession();
     if (!session) return;
-    invalidateServerProfile(session.userId);
     await SessionManager.loadUserProfile(session.userId);
   } catch (error) {
     logger.error('[reloadActiveProfile] Error:', error);

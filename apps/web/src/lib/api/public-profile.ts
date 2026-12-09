@@ -12,7 +12,6 @@
 import type { Channel, Playlist } from '@al-ummah/shared-types';
 import { apiRequestServer, buildApiUrl } from './api-client';
 import { getServerAuthContext } from './server-auth';
-import { invalidateServerProfile } from './server-profile-cache';
 import type { HandleProblem } from './channel-profile';
 import { logger } from '@/lib/logger-server';
 
@@ -115,10 +114,7 @@ export async function updatePublicProfileSettings(input: PublicProfileSettingsIn
       body: JSON.stringify(input),
     });
     const json = (await response.json().catch(() => ({}))) as { result?: { profile?: { handle?: string; publicProfile?: Partial<PublicProfileSettings> } }; reason?: HandleProblem; error?: string };
-    if (response.ok && json.result?.profile) {
-      invalidateServerProfile(auth.userId);
-      return { ok: true, settings: toSettings(json.result.profile) };
-    }
+    if (response.ok && json.result?.profile) return { ok: true, settings: toSettings(json.result.profile) };
     logger.warn('[updatePublicProfileSettings] Rejected', { status: response.status, reason: json.reason });
     return { ok: false, status: response.status, reason: json.reason };
   } catch (error) {
