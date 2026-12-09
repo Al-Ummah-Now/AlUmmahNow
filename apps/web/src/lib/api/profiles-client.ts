@@ -1,6 +1,6 @@
 import { Profile } from "@/interfaces";
 import { User } from "@/interfaces";
-import { getProfileCurrent, getProfileById, createProfileAPI, updateProfileAPI, invalidateOwnProfileCache } from "./profiles";
+import { getProfileCurrent, getProfileById, createProfileAPI, updateProfileAPI } from "./profiles";
 import { uploadFileDirect } from "./direct-upload";
 import { invalidateProfile, primeProfile, readProfileShared } from "./profile-cache";
 import { logger } from '@/lib/logger-client';
@@ -275,10 +275,6 @@ export const updateProfilePhoto = async (profile: Profile, file: File, setProfil
 
         if (updatedProfile) {
             savedProfile(profile.id, updatedProfile);
-            // Direct upload bypassed the web worker; drop its short-lived own-profile copy
-            if (typeof invalidateOwnProfileCache === 'function') {
-                await invalidateOwnProfileCache().catch(() => {});
-            }
             setProfile(updatedProfile);
             return true;
         }
@@ -303,10 +299,6 @@ export const updateCoverPhoto = async (profile: Profile, file: File, setProfile:
 
         if (updatedProfile) {
             savedProfile(profile.id, updatedProfile);
-            // Direct upload bypassed the web worker; drop its short-lived own-profile copy
-            if (typeof invalidateOwnProfileCache === 'function') {
-                await invalidateOwnProfileCache().catch(() => {});
-            }
             setProfile(updatedProfile);
             return true;
         }

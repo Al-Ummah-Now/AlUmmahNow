@@ -16,24 +16,16 @@ jest.mock('react', () => ({
   },
 }));
 
-const apiRequestServer = jest.fn(async (_options: { url: string; method?: string }) => ({ id: auth.userId, email: 'x@test.local', firstName: 'A', lastName: '' }));
-const apiRequestServerResult = jest.fn(async (_options: { url: string; method?: string }) => ({ data: { success: true, result: { profile: { id: auth.userId, email: 'x@test.local', firstName: 'A', lastName: '' } } }, status: 200 }));
-jest.mock('../api-client', () => ({
-  apiRequestServer: (options: never) => apiRequestServer(options),
-  apiRequestServerResult: (options: never) => apiRequestServerResult(options),
-  buildApiUrl: (path: string) => path,
-}));
+const apiRequestServer = jest.fn(async (_options: { url: string }) => ({ id: auth.userId, email: 'x@test.local', firstName: 'A', lastName: '' }));
+jest.mock('../api-client', () => ({ apiRequestServer: (options: never) => apiRequestServer(options), buildApiUrl: (path: string) => path }));
 let auth = { userId: 'u1', accessToken: 'token-u1' };
 jest.mock('../server-auth', () => ({ getServerAuthContext: async () => auth }));
 
-import { createProfileAPI, deleteProfileAPI, getProfileById, getProfileCurrent, invalidateOwnProfileCache, updateProfileAPI } from '../profiles';
-import { clearServerProfileCache, SERVER_PROFILE_TTL_MS } from '../server-profile-cache';
+import { getProfileById, getProfileCurrent } from '../profiles';
 
 beforeEach(() => {
   requestScope = new Map();
-  clearServerProfileCache();
   apiRequestServer.mockClear();
-  apiRequestServerResult.mockClear();
   auth = { userId: 'u1', accessToken: 'token-u1' };
 });
 
@@ -53,49 +45,11 @@ it('another user, or another session of the same user, reads again', async () =>
   expect(apiRequestServer).toHaveBeenCalledTimes(3);
 });
 
-it('a new request within the TTL reuses the signed-in user copy, then reads again after TTL expiry', async () => {
-  const realNow = Date.now;
-  let clock = 10_000;
-  Date.now = () => clock;
-  try {
-    await getProfileCurrent();
-    requestScope = new Map();
-    clock += SERVER_PROFILE_TTL_MS - 1;
-    expect((await getProfileCurrent())?.id).toBe('u1');
-    expect(apiRequestServer).toHaveBeenCalledTimes(1);
-
-    requestScope = new Map();
-    clock += 1;
-    await getProfileCurrent();
-    expect(apiRequestServer).toHaveBeenCalledTimes(2);
-  } finally {
-    Date.now = realNow;
-  }
-});
-
-it('profile edits, create, delete and direct-upload invalidation drop the cached copy immediately', async () => {
+it('a new request reads again (nothing is kept between requests)', async () => {
   await getProfileCurrent();
-  expect(apiRequestServer).toHaveBeenCalledTimes(1);
-
-  await updateProfileAPI({ firstName: 'Updated' });
   requestScope = new Map();
   await getProfileCurrent();
-  expect(apiRequestServer).toHaveBeenCalledTimes(3); // GET + PUT + GET
-
-  await invalidateOwnProfileCache();
-  requestScope = new Map();
-  await getProfileCurrent();
-  expect(apiRequestServer).toHaveBeenCalledTimes(4);
-
-  await createProfileAPI({ firstName: 'Created', lastName: 'User' });
-  requestScope = new Map();
-  await getProfileCurrent();
-  expect(apiRequestServer).toHaveBeenCalledTimes(5);
-
-  await deleteProfileAPI();
-  requestScope = new Map();
-  await getProfileCurrent();
-  expect(apiRequestServer).toHaveBeenCalledTimes(7); // + DELETE + GET
+  expect(apiRequestServer).toHaveBeenCalledTimes(2);
 });
 
 it("another user's public profile is not the own-profile read", async () => {
