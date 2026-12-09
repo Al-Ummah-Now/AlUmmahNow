@@ -246,27 +246,133 @@ describe('visit-guard internals (#2434)', () => {
   });
 
   it('prevents concurrent first-visit double-counting via synchronous reservation without cross-request promises (B2)', async () => {
+    let signalMatchStarted!: () => void;
     let releaseFirstMatch!: () => void;
+    const firstMatchStarted = new Promise<void>((r) => { signalMatchStarted = r; });
     const firstMatchBlocked = new Promise<void>((r) => { releaseFirstMatch = r; });
     const cache = new MemoryEdgeCache();
     const origMatch = cache.match.bind(cache);
-    let calls = 0;
     cache.match = async (url: string) => {
-      if (++calls === 1) await firstMatchBlocked;
-      return origMatch(url);
+      const result = await origMatch(url);
+      if (url.includes('/day/')) {
+        signalMatchStarted();
+        await firstMatchBlocked;
+      }
+      return result;
     };
     const now = Date.parse('2026-12-09T09:00:00.000Z');
     const req = nav('/en', { 'cf-connecting-ip': '203.0.113.77' });
     const opts = { now, cache, getSecret: async () => 'shared-secret' };
 
     const p1 = evaluateVisitGuard(req, opts);
+    await firstMatchStarted;
     const p2 = evaluateVisitGuard(req, opts);
     const p3 = evaluateVisitGuard(req, opts);
-    releaseFirstMatch();
+    // p2 and p3 must finish without blocking on p1 and must skip while p1's dailyUrl read is in flight
+    expect(await Promise.all([p2, p3])).toEqual([
+      { kind: 'skip', count: 0 },
+      { kind: 'skip', count: 0 },
+    ]);
 
-    const verdicts = await Promise.all([p1, p2, p3]);
+    releaseFirstMatch();
+    expect(await p1).toEqual({ kind: 'visit', count: 1 });
+  });
+
+  it('does not let load #1 clobber dailyUrl automated:true after a concurrent cold-isolate burst (S1)', async () => {
+    let signalMatchStarted!: () => void;
+    let releaseFirstMatch!: () => void;
+    const firstMatchStarted = new Promise<void>((r) => { signalMatchStarted = r; });
+    const firstMatchBlocked = new Promise<void>((r) => { releaseFirstMatch = r; });
+    const cache = new MemoryEdgeCache();
+    const origMatch = cache.match.bind(cache);
+    cache.match = async (url: string) => {
+      const result = await origMatch(url);
+      if (url.includes('/day/')) {
+        signalMatchStarted();
+        await firstMatchBlocked;
+      }
+      return result;
+    };
+    const now = Date.parse('2026-12-09T09:30:00.000Z');
+    const req = nav('/en', { 'cf-connecting-ip': '203.0.113.78' });
+    const opts = { now, cache, getSecret: async () => 'shared-secret' };
+
+    const p1 = evaluateVisitGuard(req, opts);
+    await firstMatchStarted;
+
+    // Loads #2..#16 push rollingCount to 16 (> 15) and write { v: 1, automated: true } to dailyUrl
+    for (let i = 0; i < VISIT_PACE_LIMIT_PER_MINUTE; i++) {
+      await evaluateVisitGuard(req, { ...opts, now: now + i * 100 });
+    }
+    const [dailyKey] = [...cache.entries.keys()].filter((u) => u.includes('/day/'));
+    expect(JSON.parse(cache.entries.get(dailyKey!)!.body)).toEqual({ v: 1, automated: true });
+
+    // Resuming load #1 must return the initial visit without overwriting dailyUrl back to automated: false
+    releaseFirstMatch();
+    expect(await p1).toEqual({ kind: 'visit', count: 1 });
+    expect(JSON.parse(cache.entries.get(dailyKey!)!.body)).toEqual({ v: 1, automated: true });
+  });
+
+  it('repairs dailyUrl to automated:true if a burst trips while load #1 writeCacheJson(automated:false) is in flight (S1)', async () => {
+    let signalFalsePut!: () => void;
+    let releaseFalsePut!: () => void;
+    const falsePutStarted = new Promise<void>((r) => { signalFalsePut = r; });
+    const falsePutBlocked = new Promise<void>((r) => { releaseFalsePut = r; });
+    const cache = new MemoryEdgeCache();
+    const origPut = cache.put.bind(cache);
+    cache.put = async (url: string, res: Response) => {
+      const body = await res.text();
+      if (url.includes('/day/') && body.includes('"automated":false')) {
+        signalFalsePut();
+        await falsePutBlocked;
+      }
+      return origPut(url, new Response(body, { headers: res.headers }));
+    };
+    const now = Date.parse('2026-12-09T09:40:00.000Z');
+    const req = nav('/en', { 'cf-connecting-ip': '203.0.113.79' });
+    const opts = { now, cache, getSecret: async () => 'shared-secret' };
+
+    const p1 = evaluateVisitGuard(req, opts);
+    await falsePutStarted;
+    for (let i = 0; i < VISIT_PACE_LIMIT_PER_MINUTE; i++) {
+      await evaluateVisitGuard(req, { ...opts, now: now + i * 100 });
+    }
+    releaseFalsePut();
+    expect(await p1).toEqual({ kind: 'visit', count: 1 });
+    const [dailyKey] = [...cache.entries.keys()].filter((u) => u.includes('/day/'));
+    expect(JSON.parse(cache.entries.get(dailyKey!)!.body)).toEqual({ v: 1, automated: true });
+  });
+
+  it('reuses one ephemeral key across concurrent cold-start requests when secret is null (S2)', async () => {
+    const cache = new MemoryEdgeCache();
+    const now = Date.parse('2026-12-09T10:15:00.000Z');
+    const req = nav('/en', { 'cf-connecting-ip': '203.0.113.80' });
+    const opts = { now, cache, getSecret: async () => null };
+
+    const [h1, h2] = await Promise.all([
+      dailySourceHash('203.0.113.80', 'Chrome/120', '2026-12-09', null),
+      dailySourceHash('203.0.113.80', 'Chrome/120', '2026-12-09', null),
+    ]);
+    expect(h1).toBe(h2);
+
+    resetVisitGuardForTests();
+    const verdicts = await Promise.all([evaluateVisitGuard(req, opts), evaluateVisitGuard(req, opts)]);
     expect(verdicts.filter((v) => v.kind === 'visit')).toHaveLength(1);
-    expect(verdicts.filter((v) => v.kind === 'skip')).toHaveLength(2);
+    expect(verdicts.filter((v) => v.kind === 'skip')).toHaveLength(1);
+    expect([...cache.entries.keys()].filter((u) => u.includes('/day/'))).toHaveLength(1);
+  });
+
+  it('fails open to counting the first visit when cache.match or cache.put throws', async () => {
+    const throwingCache: VisitGuardCache = {
+      match: async () => { throw new Error('Cache API unavailable'); },
+      put: async () => { throw new Error('Cache API unavailable'); },
+    };
+    const now = Date.parse('2026-12-09T10:20:00.000Z');
+    const req = nav('/en', { 'cf-connecting-ip': '203.0.113.81' });
+    const opts = { now, cache: throwingCache, getSecret: async () => 'shared-secret' };
+
+    expect(await evaluateVisitGuard(req, opts)).toEqual({ kind: 'visit', count: 1 });
+    expect(await evaluateVisitGuard(req, opts)).toEqual({ kind: 'skip', count: 0 });
   });
 
   it('keeps the pace window at 60s across minute boundaries without stretching to ~119s (S2)', async () => {
