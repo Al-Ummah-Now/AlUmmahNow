@@ -7236,6 +7236,7 @@ const en = {
         key_list_unreadable: 'the signing key list couldn’t be downloaded',
         quarantined: 'a newer release was quarantined: its signature or files didn’t pass the checks',
         waiting: 'a newer tag still has no release files',
+        deferred: 'more releases than one run reads; the rest follow within minutes',
         not_run: 'the index hasn’t run',
         unknown: 'reason unknown',
       },

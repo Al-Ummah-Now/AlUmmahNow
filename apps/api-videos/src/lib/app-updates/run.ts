@@ -13,7 +13,7 @@ import { STALE_AFTER_MS, indexReleases, indexStaleness, markStaleReported, readR
 export const STALE_ITEM_KEY = 'app-release-index:stale';
 
 /** Failures the next run may clear on its own: worth a catch-up run before the hourly one */
-const TRANSIENT = /^(rate_limited|feed_|manifest_unreadable|key_list_unreadable$)/;
+const TRANSIENT = /^(rate_limited|deferred$|feed_|manifest_unreadable|key_list_unreadable$)/;
 /** A catch-up run waits this long after the last run */
 const CATCH_UP_AFTER_MS = 9 * 60_000;
 
@@ -69,7 +69,7 @@ async function reportStaleness(env: RunEnv, ctx: ExecutionContext | undefined, h
 
 /**
  * The 10-minute cron: when the last run left a GitHub repo unread for a reason the next run may clear (a rate
- * limit, a feed, release file or key list download that failed), run again now rather than at the next hour. A
+ * limit, a feed, release file or key list download that failed, more tags than one run reads), run again now rather than at the next hour. A
  * refused key list, a quarantined release or a waiting tag don't qualify: another run doesn't change them. One
  * small KV read otherwise.
  */

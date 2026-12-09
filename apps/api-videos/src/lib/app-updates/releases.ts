@@ -78,8 +78,20 @@ const UNPUBLISHED_MAX_WAIT_MS = 24 * 3600_000;
  * so "after an hour" is the next run, not the one after (as APP_STORE_EVERY_MS does).
  */
 const CRON_SLACK_MS = 5 * 60_000;
-/** Bump to look at every tag again (3: re-index tags so existing entries capture GitHub prerelease metadata) */
-const INDEX_REV = 3;
+/**
+ * Bump to look at every tag again: the next run clears `seen` and reads every tag in each feed again (accepted key
+ * lists, entries and quarantine records stay; a release already quarantined for the same reason isn't reported
+ * again). 3: re-index tags so existing entries capture GitHub prerelease metadata. 4: an index that marked newer
+ * releases seen without indexing them (an older build, or state carried over) catches up.
+ */
+export const INDEX_REV = 4;
+/**
+ * At most this many GitHub tags are read a run (a rebuild after INDEX_REV, or a long outage); the rest wait for
+ * the 10-minute catch-up. A tag is up to five subrequests (manifest and signature, each through GitHub's redirect
+ * to its file host, and the prerelease flag), so a run stays near 100 for tags plus 4 a repo for the feed and key
+ * list: well inside the hourly invocation's subrequest limit, which other hourly jobs share.
+ */
+export const TAG_READS_PER_RUN = 20;
 /** Repos whose staff-only admin builds are published to the private bucket */
 export const ADMIN_RELEASE_REPOS: readonly AppReleaseRepo[] = ['AlUmmahNowDesktop', 'AlUmmahNowApple'];
 
@@ -184,8 +196,8 @@ export interface SourceHealth {
 	/**
 	 * The last run that couldn't, and why: `rate_limited`, `feed_http_<status>`, `feed_unreadable`,
 	 * `manifest_unreadable`, `key_list_unreadable`, `key_list_not_accepted`, `key_list_<problem>` (a newer key list
-	 * refused), `quarantined` (a tag newer than every tag read cleanly was quarantined) or `waiting` (a newer tag
-	 * has no release files yet)
+	 * refused), `quarantined` (a tag newer than every tag read cleanly was quarantined), `waiting` (a newer tag
+	 * has no release files yet) or `deferred` (more tags than one run reads, TAG_READS_PER_RUN)
 	 */
 	failedAt?: string;
 	reason?: string;
@@ -791,6 +803,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			return true;
 		};
 		const unpublished = (doc.unpublished ??= {});
+		let tagReads = 0;
 		// Each GitHub repo's outcome this run, for the health record: read in full, or why not
 		const outcomes = new Map<AppReleaseRepo, Outcome>();
 		const failed = (source: Source, reason: string, detail?: string) => {
@@ -876,6 +889,12 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			for (const tag of tags.filter((t) => !seen.includes(t)).reverse()) {
 				const wait = waiting[tag];
 				if (wait && !opts.recheckUnpublished && Date.parse(wait.next) > now().getTime()) continue;
+				// Enough for one run: the rest stay unseen for the 10-minute catch-up
+				if (!source.private && tagReads >= TAG_READS_PER_RUN) {
+					failed(source, 'deferred');
+					break;
+				}
+				if (!source.private) tagReads++;
 				let outcome: ManifestOutcome;
 				let published = true;
 				try {
@@ -907,10 +926,14 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				if (outcome.kind === 'missing') continue;
 				if (outcome.kind === 'quarantined') {
 					const reason = outcome.reason;
+					// Already quarantined for the same reason (a rebuild reads it again): kept, not reported again
+					const known = doc.quarantined.some((q) => q.source === source.id && q.tag === tag && q.reason === reason);
 					doc.quarantined = [{ source: source.id, repo, tag, reason, at: now().toISOString() }, ...doc.quarantined.filter((q) => q.source !== source.id || q.tag !== tag || q.reason !== reason)].slice(0, QUARANTINE_KEPT);
-					problem({ source: source.id, repo, tag, reason: outcome.reason, detail: outcome.detail });
+					if (!known) problem({ source: source.id, repo, tag, reason: outcome.reason, detail: outcome.detail });
 					continue;
 				}
+				// Read cleanly now: an earlier quarantine of this tag no longer holds
+				doc.quarantined = doc.quarantined.filter((q) => q.source !== source.id || q.tag !== tag);
 				// A signed manifest's own yanked list counts like the key list's
 				if (outcome.signed && outcome.manifest.yanked.length && doc.keys[repo]) {
 					doc.keys[repo]!.yanked = [...new Set([...doc.keys[repo]!.yanked, ...outcome.manifest.yanked])];

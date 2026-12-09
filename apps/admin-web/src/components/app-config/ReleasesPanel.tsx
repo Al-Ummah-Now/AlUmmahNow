@@ -84,7 +84,7 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
    * Why a repo's newest release isn't in the index (api-videos releases.ts SourceHealth.reason): `feed_http_503` →
    * the feed, `key_list_bad_signature` → a newer key list refused. `detail` names the tag (quarantined, waiting).
    */
-  const STALE_REASONS = ['rate_limited', 'manifest_unreadable', 'key_list_not_accepted', 'key_list_unreadable', 'quarantined', 'waiting', 'not_run'] as const;
+  const STALE_REASONS = ['rate_limited', 'manifest_unreadable', 'key_list_not_accepted', 'key_list_unreadable', 'quarantined', 'waiting', 'deferred', 'not_run'] as const;
   const staleReason = (code: string | null, detail?: string | null): React.ReactNode => {
     const key = !code ? 'unknown' : code.startsWith('feed_') ? 'feed' : (STALE_REASONS.find((k) => k === code) ?? (code.startsWith('key_list_') ? 'key_list' : 'unknown'));
     const text = t(`appConfig.releases.staleReasons.${key}` as MessageKey);
