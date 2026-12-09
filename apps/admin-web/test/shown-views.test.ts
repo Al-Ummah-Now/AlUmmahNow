@@ -1,5 +1,5 @@
 /** A list's views: which get a tab (lib/list/shown-views.ts) and which of them fit the row (PriorityTabs). */
-import { after, before, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
 import { JSDOM } from 'jsdom';
@@ -49,6 +49,8 @@ describe('widthsForTabs', () => {
 describe('SavedViews / PriorityTabs mobile More menu', () => {
   let dom: JSDOM;
   let resolveFonts!: () => void;
+  let fontListeners: Set<() => void>;
+  let tabWidth = 110;
 
   before(() => {
     dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' });
@@ -56,37 +58,53 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
     for (const k of ['window', 'document', 'navigator', 'HTMLElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'getComputedStyle'])
       Object.defineProperty(g, k, { value: (dom.window as unknown as Record<string, unknown>)[k], configurable: true, writable: true });
     g.IS_REACT_ACT_ENVIRONMENT = true;
-    const ready = new Promise<void>((res) => {
-      resolveFonts = res;
-    });
-    Object.defineProperty(dom.window.document, 'fonts', { value: { ready }, configurable: true });
-    // Narrow phone strip: 340 px available, each tab 110 px, More button 70 px -> 2 tabs in row, rest in More
+    // Narrow phone strip: 340 px available, each tab starts at 110 px, More button 70 px -> 2 tabs in row, rest in More
     Object.defineProperty(dom.window.HTMLElement.prototype, 'clientWidth', {
       configurable: true,
       get() {
-        return this.tagName === 'NAV' ? 340 : 110;
+        return this.tagName === 'NAV' ? 340 : tabWidth;
       },
     });
     dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
       const testId = this.getAttribute?.('data-testid') ?? '';
-      const width = testId.endsWith('-more') ? 70 : this.tagName === 'LI' ? 110 : 180;
+      const width = testId.endsWith('-more') ? 70 : this.tagName === 'LI' ? tabWidth : 180;
       return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: 40, width, height: 40, toJSON: () => ({}) } as DOMRect;
     };
   });
 
+  beforeEach(() => {
+    tabWidth = 110;
+    fontListeners = new Set();
+    const ready = new Promise<void>((res) => {
+      resolveFonts = res;
+    });
+    Object.defineProperty(dom.window.document, 'fonts', {
+      configurable: true,
+      value: {
+        ready,
+        addEventListener(type: string, fn: () => void) {
+          if (type === 'loadingdone') fontListeners.add(fn);
+        },
+        removeEventListener(type: string, fn: () => void) {
+          if (type === 'loadingdone') fontListeners.delete(fn);
+        },
+      },
+    });
+  });
+
   after(() => dom.window.close());
 
-  async function mount(initialViews: SavedViewTab[]) {
+  async function mount(initialViews: SavedViewTab[], initialLocale: 'en' | 'ar' = 'ar') {
     const { createRoot } = await import('react-dom/client');
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
-    const show = (views: SavedViewTab[], active: string | null = 'all') =>
+    const show = (views: SavedViewTab[], active: string | null = 'all', locale: 'en' | 'ar' = initialLocale) =>
       React.act(async () =>
         root.render(
           React.createElement(
             I18nProvider as unknown as React.FC<Record<string, unknown>>,
-            { locale: 'ar', theme: 'light' },
+            { locale, theme: 'light' },
             React.createElement(SavedViews, {
               views,
               active,
@@ -99,11 +117,16 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
       );
     await show(initialViews);
     const q = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    const rowIds = () => Array.from(container.querySelectorAll<HTMLElement>('[data-testid^="saved-view-"]')).map((el) => el.getAttribute('data-testid'));
     const click = (id: string) => React.act(async () => void q(id)!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })));
+    const key = (el: HTMLElement, k: string) =>
+      React.act(async () => void el.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })));
     return {
       container,
       q,
+      rowIds,
       click,
+      key,
       show,
       unmount: async () => {
         await React.act(async () => root.unmount());
@@ -112,7 +135,7 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
     };
   }
 
-  it('marks More and the strip aria-busy while overflowed counts are loading, and keeps the open menu open when an empty view drops out or fonts settle', async () => {
+  it('marks More and the strip aria-busy while overflowed counts are loading, keeps the open menu open with arrow navigation when an empty view drops out or fonts settle, and runs deferred re-measurement on Escape', async () => {
     const base: SavedViewTab[] = [
       { id: 'all', label: 'All', count: 14 },
       { id: 'processing', label: 'Processing', count: 2 },
@@ -121,6 +144,7 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
       { id: 'private', label: 'Private', count: undefined },
     ];
     const r = await mount(base);
+    assert.deepEqual(r.rowIds(), ['saved-view-all', 'saved-view-processing']);
     // Visible row tabs (all, processing) are loaded, yet overflowed views are still loading:
     // both the nav and the More button report aria-busy="true".
     assert.equal(r.q('video-status-summary')!.getAttribute('aria-busy'), 'true');
@@ -135,7 +159,9 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
     r.q('video-status-summary-menu-reported')!.focus();
     assert.equal(document.activeElement, r.q('video-status-summary-menu-reported'));
 
-    // reported resolves to 0 (dropped by shownViews) and fonts finish loading while the menu is open
+    // Simulate a wider font / loaded-count width (150px: 150 + 150 + 70 > 340 so only 1 tab fits)
+    // while the menu is open, as reported resolves to 0 and fonts finish loading.
+    tabWidth = 150;
     await React.act(async () => {
       resolveFonts();
       await Promise.resolve();
@@ -148,27 +174,37 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
       { id: 'private', label: 'Private', count: 1 },
     ]);
 
-    // Menu stayed open, dropped reported, kept failed + private, kept focus inside menu, and cleared aria-busy
+    // Menu stayed open, row stayed unchanged (re-measurement deferred), dropped reported, kept failed + private
     assert.equal(r.q('video-status-summary-more')!.getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(r.rowIds(), ['saved-view-all', 'saved-view-processing'], 'row stays unchanged while menu is open');
     const menu = r.q('video-status-summary-menu');
     assert.ok(menu, 'menu stayed open after empty view disappeared');
     const items = Array.from(menu!.querySelectorAll('[role="menuitem"]')).map((el) => el.getAttribute('data-testid'));
     assert.deepEqual(items, ['video-status-summary-menu-failed', 'video-status-summary-menu-private']);
-    assert.ok(menu!.contains(document.activeElement), 'focus remained inside the open menu');
+    assert.equal(document.activeElement, r.q('video-status-summary-menu-failed'), 'focus moved to first surviving item');
+    // Arrow keys cycle the remaining items cleanly
+    await r.key(menu!, 'ArrowDown');
+    assert.equal(document.activeElement, r.q('video-status-summary-menu-private'));
+    await r.key(menu!, 'ArrowDown');
+    assert.equal(document.activeElement, r.q('video-status-summary-menu-failed'));
+    await r.key(menu!, 'ArrowUp');
+    assert.equal(document.activeElement, r.q('video-status-summary-menu-private'));
+
     assert.equal(r.q('video-status-summary')!.getAttribute('aria-busy'), null);
     assert.equal(r.q('video-status-summary-more')!.getAttribute('aria-busy'), null);
     assert.equal(r.container.querySelectorAll('[data-testid="video-status-summary"] [aria-busy="true"]').length, 0);
 
-    // Closing the menu runs the deferred re-measurement cleanly
-    await React.act(async () => {
-      menu!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    });
+    // Closing with Escape restores focus to More and actually runs the deferred re-measurement
+    // (at 150px per tab, saved-view-processing no longer fits in 340px and moves out of the row).
+    await r.key(menu!, 'Escape');
     assert.equal(r.q('video-status-summary-menu'), null);
     assert.equal(r.q('video-status-summary')!.hasAttribute('data-measuring'), false);
+    assert.deepEqual(r.rowIds(), ['saved-view-all'], 'deferred re-measure moved processing out of the row');
+    assert.equal(document.activeElement, r.q('video-status-summary-more'), 'Escape returned focus to More');
     await r.unmount();
   });
 
-  it('closes More when every overflowed view drops out and the remaining tabs all fit the row', async () => {
+  it('closes More and restores focus to the current tab when every overflowed view drops out and the rest fit', async () => {
     const r = await mount([
       { id: 'all', label: 'All', count: 5 },
       { id: 'processing', label: 'Processing', count: 1 },
@@ -177,6 +213,7 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
     ]);
     await r.click('video-status-summary-more');
     assert.ok(r.q('video-status-summary-menu'));
+    assert.ok(r.q('video-status-summary-menu')!.contains(document.activeElement));
 
     await r.show([
       { id: 'all', label: 'All', count: 5 },
@@ -186,10 +223,11 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
     ]);
     assert.equal(r.q('video-status-summary-menu'), null);
     assert.equal(r.q('video-status-summary-more'), null);
+    assert.equal(document.activeElement, r.q('saved-view-all'), 'focus restored to current tab instead of document.body');
     await r.unmount();
   });
 
-  it('closes and re-measures when a brand-new unmeasured tab appears while open', async () => {
+  it('closes, re-measures, and restores focus to More when a brand-new unmeasured tab appears while open', async () => {
     const r = await mount([
       { id: 'all', label: 'All', count: 5 },
       { id: 'processing', label: 'Processing', count: 1 },
@@ -198,6 +236,7 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
     ]);
     await r.click('video-status-summary-more');
     assert.ok(r.q('video-status-summary-menu'));
+    assert.ok(r.q('video-status-summary-menu')!.contains(document.activeElement));
 
     // A previously absent view ("reported") becomes non-zero and enters tabs for the first time
     await r.show([
@@ -209,9 +248,38 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
     ]);
     assert.equal(r.q('video-status-summary-menu'), null);
     assert.equal(r.q('video-status-summary')!.hasAttribute('data-measuring'), false);
+    assert.equal(document.activeElement, r.q('video-status-summary-more'), 'focus restored to More instead of document.body');
     // Re-opening More now includes the newly measured tab
     await r.click('video-status-summary-more');
     assert.ok(r.q('video-status-summary-menu-reported'));
     await r.unmount();
+  });
+
+  it('re-measures after an en to ar locale switch and lazy webfont loadingdone event, cleaning up listeners on unmount', async () => {
+    const views: SavedViewTab[] = [
+      { id: 'all', label: 'All', count: 5 },
+      { id: 'processing', label: 'Processing', count: 1 },
+      { id: 'failed', label: 'Failed', count: 2 },
+      { id: 'private', label: 'Private', count: 1 },
+    ];
+    const r = await mount(views, 'en');
+    assert.equal(fontListeners.size, 1);
+    await React.act(async () => {
+      resolveFonts();
+      await Promise.resolve();
+    });
+    assert.deepEqual(r.rowIds(), ['saved-view-all', 'saved-view-processing']);
+
+    // Switch locale en -> ar while keeping the same tab labels; Arabic webfont loads lazily via loadingdone
+    await r.show(views, 'all', 'ar');
+    assert.equal(fontListeners.size, 1);
+    tabWidth = 150;
+    await React.act(async () => {
+      for (const fn of [...fontListeners]) fn();
+    });
+    assert.deepEqual(r.rowIds(), ['saved-view-all'], 'lazy Arabic webfont loadingdone triggered re-measurement');
+
+    await r.unmount();
+    assert.equal(fontListeners.size, 0, 'loadingdone listener removed on unmount');
   });
 });

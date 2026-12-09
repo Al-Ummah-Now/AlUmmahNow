@@ -106,7 +106,7 @@ export function fitItems(widths: number[], gap: number, available: number, moreW
 }
 
 export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idleClassName, className = '', rowClassName = '', testId, tabTestIdPrefix, onSelect, currentButtons = false }: PriorityTabsProps) {
-  const { t } = useLanguage();
+  const { t, locale, dir } = useLanguage();
   const navRef = useRef<HTMLElement>(null);
   const rowRef = useRef<HTMLUListElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -114,24 +114,30 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const [widths, setWidths] = useState<{ byId: Record<string, number>; more: number; gap: number } | null>(null);
-  const [fontsLoaded, setFontsLoaded] = useState(false);
+  const [fontVersion, setFontVersion] = useState(0);
   /** The nav's inner width (the observer updates it; it does not depend on which tab is current) */
   const [available, setAvailable] = useState<number | null>(null);
   const signature = tabs.map((tab) => `${tab.id}\u0000${tab.label}\u0000${tab.extraKey ?? ''}`).join('\u0001');
-  const measureKey = `${signature}\u0002${fontsLoaded ? '1' : '0'}`;
+  const measureKey = `${locale}\u0002${signature}\u0002${fontVersion}`;
   const current = tabs.findIndex((tab) => tab.current);
   const tabWidths = useMemo(() => (widths ? widthsForTabs(widths.byId, tabs) : null), [widths, tabs]);
   const allMeasured = tabWidths !== null;
+  const restoreFocus = useRef(false);
+  const remeasureQueued = useRef(false);
 
-  // New labels, counts, fonts, or removed empty tabs: measured again, but not under an open menu
-  // while every surviving tab already has a measured width (its menu and focus stay intact until
-  // it closes). Only a newly added unmeasured tab closes the menu and re-measures at once.
+  // New labels, counts, locale, fonts, or removed empty tabs: measured again, but not under an open
+  // menu while every surviving tab already has a measured width (its menu and focus stay intact
+  // until it closes). Only a newly added unmeasured tab closes the menu and re-measures at once.
   const measured = useRef(measureKey);
   useLayoutEffect(() => {
     if (measured.current === measureKey) return;
     if (open && allMeasured) return;
-    if (open) setOpen(false);
+    if (open) {
+      restoreFocus.current = true;
+      setOpen(false);
+    }
     measured.current = measureKey;
+    remeasureQueued.current = true;
     setWidths(null);
   }, [measureKey, open, allMeasured]);
 
@@ -144,8 +150,9 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
     tabs.forEach((tab, i) => {
       byId[tab.id] = items[i].getBoundingClientRect().width;
     });
+    remeasureQueued.current = false;
     setWidths({ byId, more: moreRef.current.getBoundingClientRect().width, gap });
-    // Again whenever the widths are reset (new labels, fonts in)
+    // Again whenever the widths are reset (new labels, locale, fonts in)
   }, [widths, tabs]);
 
   const measureAvailable = useCallback(() => {
@@ -166,14 +173,19 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
   }, [measureAvailable]);
 
   useEffect(() => {
+    const fonts = document.fonts;
+    if (!fonts) return;
     let live = true;
-    document.fonts?.ready.then(() => {
-      if (live) setFontsLoaded(true);
-    });
+    const bump = () => {
+      if (live) setFontVersion((v) => v + 1);
+    };
+    fonts.ready?.then(bump);
+    fonts.addEventListener?.('loadingdone', bump);
     return () => {
       live = false;
+      fonts.removeEventListener?.('loadingdone', bump);
     };
-  }, []);
+  }, [locale]);
 
   // The row is worked out on every render from the current tab, so a navigation (a transition)
   // always shows the new tab in the row; no state can hold an older choice
@@ -190,15 +202,35 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
   const anyBusy = tabs.some((tab) => tab.busy);
   const menuBusy = menuTabs.some((tab) => tab.busy);
 
-  // Everything fits again (a wider screen, fewer tabs): the menu has nothing to show, so it is closed, not left open unseen
-  useEffect(() => {
-    if (open && !measuring && menuTabs.length === 0) setOpen(false);
+  // Everything fits again (a wider screen, fewer tabs): the menu has nothing to show, so close it before paint
+  useLayoutEffect(() => {
+    if (open && !measuring && menuTabs.length === 0) {
+      restoreFocus.current = true;
+      setOpen(false);
+    }
   }, [open, measuring, menuTabs.length]);
 
   const close = useCallback((focusButton: boolean) => {
+    if (focusButton) restoreFocus.current = true;
     setOpen(false);
-    if (focusButton) moreRef.current?.focus();
   }, []);
+
+  // After Escape or an auto-close (empty menu, newly added unmeasured tab), restore focus once any
+  // deferred re-measurement finishes: to More if it is still rendered, else to the current/first tab.
+  useLayoutEffect(() => {
+    if (!restoreFocus.current || open || measuring || remeasureQueued.current) return;
+    restoreFocus.current = false;
+    const active = document.activeElement;
+    if (active && active !== document.body && !navRef.current?.contains(active)) return;
+    if (hasMenu && moreRef.current) {
+      moreRef.current.focus({ preventScroll: true });
+      return;
+    }
+    const currentIndex = rowTabs.findIndex((tab) => tab.current);
+    const targetIndex = currentIndex >= 0 ? currentIndex : 0;
+    const el = rowRef.current?.children[targetIndex]?.firstElementChild as HTMLElement | null | undefined;
+    el?.focus({ preventScroll: true });
+  }, [open, measuring, hasMenu, rowTabs]);
 
   // A tab picked from the menu gets the focus once it is current and in the row (after the state
   // change or the navigation), not More beside it
@@ -236,7 +268,7 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
       const entries = Array.from(menuRef.current.querySelectorAll<HTMLElement>('[role="menuitem"]'));
       (entries.find((e) => e.getAttribute('aria-current')) ?? entries[0])?.focus();
     }
-  }, [open, menuIds]);
+  }, [open, menuIds, dir]);
 
   const onMenuKey = (event: KeyboardEvent<HTMLUListElement>) => {
     const entries = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
