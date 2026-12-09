@@ -25,6 +25,7 @@
 import { onVideoWritten } from '../media/r2-delivery';
 import {
   COMMUNITY_POST_KEY,
+  postChannelIdFromKey,
   SearchDb,
   SearchEntityType,
   MessageType,
@@ -177,7 +178,7 @@ export class SearchSyncQueue {
         }
         // A channel carries its live subscriber count (D1), never the frozen one on the R2 object (#1633)
         const subscribers = type === 'channel' && object ? await channelSubscriberCount(this.counts, id).catch(() => undefined) : undefined;
-        const result = await syncSearchDocument(this.db, type, id, object ?? null, { version, ...(subscribers !== undefined ? { subscribers } : {}) });
+        const result = await syncSearchDocument(this.db, type, id, object ?? null, { version, ...(subscribers !== undefined ? { subscribers } : {}), ...(type === 'post' ? { channelIdFromKey: postChannelIdFromKey(key) } : {}) });
         logger.debug('[SearchSync] Index updated', { type, id, result });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);

@@ -79,16 +79,26 @@ export function decodeCreatorCursor(cursor: string | null | undefined, order: Or
 }
 
 /**
+ * A column as an expression no index can serve: `+expr` (numbers) or `expr || ''` (text). A search
+ * reads its matches by key and orders them by value, so no order or filter index takes over the read.
+ */
+export function unindexed(expr: string, text?: boolean): string {
+	return text ? `${expr} || ''` : `+${expr}`;
+}
+
+/**
  * "After `values` in `columns` order" as disjoint arms, deepest first: arm i fixes the first i
  * columns and takes column i past its value (per-column direction). Each arm is one seek of the
  * order's index (equalities, then one range); concatenated in arm order they continue the list.
+ * `byValue`: the columns as unindexed expressions (a search's matches, see `unindexed`).
  */
-export function mixedKeysetArms(columns: OrderColumn[], values: unknown[]): Array<{ where: string; params: unknown[]; orderBy: string }> {
+export function mixedKeysetArms(columns: OrderColumn[], values: unknown[], byValue = false): Array<{ where: string; params: unknown[]; orderBy: string }> {
+	const col = (c: OrderColumn) => (byValue ? unindexed(c.expr, c.text) : c.expr);
 	const arms: Array<{ where: string; params: unknown[]; orderBy: string }> = [];
 	for (let i = columns.length - 1; i >= 0; i--) {
-		const parts = columns.slice(0, i).map((c) => `${c.expr} = ?`);
-		parts.push(`${columns[i].expr} ${columns[i].dir === 'DESC' ? '<' : '>'} ?`);
-		arms.push({ where: parts.join(' AND '), params: values.slice(0, i + 1), orderBy: columns.slice(i).map((c) => `${c.expr} ${c.dir}`).join(', ') });
+		const parts = columns.slice(0, i).map((c) => `${col(c)} = ?`);
+		parts.push(`${col(columns[i])} ${columns[i].dir === 'DESC' ? '<' : '>'} ?`);
+		arms.push({ where: parts.join(' AND '), params: values.slice(0, i + 1), orderBy: columns.slice(i).map((c) => `${col(c)} ${c.dir}`).join(', ') });
 	}
 	return arms;
 }
@@ -111,57 +121,75 @@ export interface CreatorIndexPage {
 	cursor: string;
 }
 
-/** Prefix range of a search term: [term, term + U+FFFF). */
+/**
+ * Prefix range of a search term: [term, term + U+10FFFF). Keys compare as UTF-8 bytes (BINARY), and
+ * U+10FFFF sorts after every other character, so the range holds every key starting with the term.
+ */
 function prefixRange(term: string): [string, string] {
-	return [term, `${term}￿`];
+	return [term, `${term}\u{10FFFF}`];
+}
+
+/** SQLite's lower(): ASCII letters only, so a term folds exactly as the stored keys were. */
+export function sqliteLower(value: string): string {
+	return value.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
 }
 
 /** One page of creator_totals rows (user_id, channels, videos, tier_id, last_hit_at), with the total and the next cursor. */
 export async function creatorIndexPage(db: Db, query: CreatorIndexQuery): Promise<CreatorIndexPage> {
-	const where: string[] = ['is_creator = 1'];
-	const params: unknown[] = [];
-	const weekAgo = Math.floor(query.nowMs / 1000) - 7 * 86400;
+	const empty = { rows: [], total: 0, cursor: '' };
 	const filter = query.filter === 'all' ? undefined : query.filter;
-	if (filter === 'needs_tier' && !query.needsTierApplies) return { rows: [], total: 0, cursor: '' };
+	const tierId = query.tierId;
+	// Pairs nothing can match: no read
+	if (filter === 'needs_tier' && (!query.needsTierApplies || (tierId && tierId !== 'none'))) return empty;
+	if (filter === 'assigned' && tierId === 'none') return empty;
+
+	const raw = query.q?.trim().replace(/^@/, '') ?? '';
+	const term = sqliteLower(raw);
+	// A search reads its matches by key (the prefix seeks and the id below), then filters and orders
+	// them by value: every filter and order column is unindexed, so no index walk takes over
+	const searched = !!term;
+	const col = (expr: string, text?: boolean) => (searched ? unindexed(expr, text) : expr);
+	const weekAgo = Math.floor(query.nowMs / 1000) - 7 * 86400;
+	const where: string[] = [];
+	const params: unknown[] = [];
 	let order: OrderName = query.needsTierApplies ? 'needs' : 'content';
-	if (query.tierId === 'none') where.push('tier_id IS NULL');
-	else if (query.tierId) {
-		where.push('tier_id = ?');
-		params.push(query.tierId);
+	// The tier, assigned and limit-hit lists read their own index (tier_id, the assigned or the hits
+	// index): `+is_creator` keeps the planner off the is_creator indexes, which would need a sort
+	where.push(searched || tierId || filter === 'assigned' || filter === 'limited' ? '+is_creator = 1' : 'is_creator = 1');
+	if (tierId === 'none') where.push(`${col('tier_id', true)} IS NULL`);
+	else if (tierId) {
+		where.push(`${col('tier_id', true)} = ?`);
+		params.push(tierId);
 	}
-	if (query.tierId) order = 'content';
-	if (filter === 'needs_tier') where.push('needs_tier = 1');
+	if (tierId) order = 'content';
+	if (filter === 'needs_tier') where.push(`${col('needs_tier')} = 1`);
 	if (filter === 'assigned') {
-		where.push('tier_id IS NOT NULL');
+		where.push(`${col('tier_id', true)} IS NOT NULL`);
 		order = 'content';
 	}
 	if (filter === 'limited') {
-		where.push('last_hit_at >= ?');
+		where.push(`${col('last_hit_at')} >= ?`);
 		params.push(weekAgo);
 		order = 'hits';
 	}
 	// Search: prefix seeks of the name, user name and email, and the exact id (the cost follows the matches)
-	const term = query.q?.trim().replace(/^@/, '').toLowerCase();
-	if (term) {
+	if (searched) {
 		const [lo, hi] = prefixRange(term);
 		where.push(`user_id IN (
 			SELECT user_id FROM (SELECT user_id FROM creator_totals WHERE name_key >= ? AND name_key < ? LIMIT ${SEARCH_ARM_LIMIT})
 			UNION SELECT user_id FROM (SELECT user_id FROM creator_totals WHERE handle_key >= ? AND handle_key < ? LIMIT ${SEARCH_ARM_LIMIT})
 			UNION SELECT user_id FROM (SELECT user_id FROM creator_totals WHERE email_key >= ? AND email_key < ? LIMIT ${SEARCH_ARM_LIMIT})
 			UNION SELECT ?)`);
-		params.push(lo, hi, lo, hi, lo, hi, query.q!.trim().replace(/^@/, ''));
+		params.push(lo, hi, lo, hi, lo, hi, raw);
 	}
 
-	// The tier, assigned and limit-hit lists read their own index (tier_id, the assigned or the hits
-	// index): `+is_creator` keeps the planner off the is_creator indexes, which would need a sort
-	if (query.tierId || filter === 'assigned' || filter === 'limited') where[0] = '+is_creator = 1';
 	const columns = ORDERS[order];
 	const select = `SELECT user_id, channels, videos, tier_id, last_hit_at, needs_tier, sort_name FROM creator_totals`;
 	const limit = query.pageSize;
 	const after = decodeCreatorCursor(query.cursor, order);
 	let rows: Row[];
 	if (after) {
-		const arms = mixedKeysetArms(columns, after);
+		const arms = mixedKeysetArms(columns, after, searched);
 		const sql = arms.map((arm, i) => `SELECT * FROM (SELECT ${i} AS arm, * FROM (${select} WHERE ${[...where, arm.where].join(' AND ')} ORDER BY ${arm.orderBy} LIMIT ?))`).join(' UNION ALL ');
 		const { results } = await db.prepare(sql).bind(...arms.flatMap((arm) => [...params, ...arm.params, limit + 1])).all<Row>();
 		// Arm order, then each arm's own order (a stable sort keeps it)
@@ -170,7 +198,7 @@ export async function creatorIndexPage(db: Db, query: CreatorIndexQuery): Promis
 		// No cursor (or one of another order: the filter changed): from the top, or an old ?page= link's offset
 		const offset = query.cursor ? 0 : Math.min(Math.max(0, ((query.page ?? 1) - 1) * limit), MAX_PAGE_OFFSET);
 		const { results } = await db
-			.prepare(`${select} WHERE ${where.join(' AND ')} ORDER BY ${columns.map((c) => `${c.expr} ${c.dir}`).join(', ')} LIMIT ?${offset ? ' OFFSET ?' : ''}`)
+			.prepare(`${select} WHERE ${where.join(' AND ')} ORDER BY ${columns.map((c) => `${col(c.expr, c.text)} ${c.dir}`).join(', ')} LIMIT ?${offset ? ' OFFSET ?' : ''}`)
 			.bind(...params, limit + 1, ...(offset ? [offset] : []))
 			.all<Row>();
 		rows = results ?? [];
@@ -178,7 +206,7 @@ export async function creatorIndexPage(db: Db, query: CreatorIndexQuery): Promis
 	const page = rows.slice(0, limit);
 	const last = page[page.length - 1];
 	const cursor = rows.length > limit && last ? encodeCreatorCursor(order, columns.map((c) => (c.text ? String(last[c.expr]) : Number(last[c.expr])))) : '';
-	return { rows: page, total: await creatorTotal(db, { ...query, filter }, where, params, !!term), cursor };
+	return { rows: page, total: await creatorTotal(db, { ...query, filter }, where, params, searched), cursor };
 }
 
 /**
@@ -222,13 +250,13 @@ export async function tierCountsFromIndex(db: Db): Promise<{ byTier: Record<stri
 	};
 }
 
-/** The Creators notices from the maintained counts. */
-export async function creatorNoticesFromIndex(db: Db, nowMs: number, needsTierApplies: boolean): Promise<{ needsTier: number; limitHits7d: number; limitHits24h: number }> {
+/** The Creators notices from the maintained counts (`with24h: false` skips the 24-hour count: 0). */
+export async function creatorNoticesFromIndex(db: Db, nowMs: number, needsTierApplies: boolean, with24h = true): Promise<{ needsTier: number; limitHits7d: number; limitHits24h: number }> {
 	const now = Math.floor(nowMs / 1000);
 	const [counts, limitHits7d, limitHits24h] = await Promise.all([
 		readCounters(db as never, ['creators:needs_tier']),
 		limitHittersSince(db, now - 7 * 86400),
-		limitHittersSince(db, now - 86400),
+		with24h ? limitHittersSince(db, now - 86400) : Promise.resolve(0),
 	]);
 	return { needsTier: needsTierApplies ? counts.get('creators:needs_tier') ?? 0 : 0, limitHits7d, limitHits24h };
 }

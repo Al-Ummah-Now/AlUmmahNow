@@ -17,6 +17,7 @@
 
 import {
   COMMUNITY_POST_KEY,
+  postChannelIdFromKey,
   SEARCH_ENTITY_TYPES,
   SearchDb,
   SearchEntityType,
@@ -112,6 +113,7 @@ export async function backfillSearchPage(
       const subscribers = entity === 'channel' && value ? await channelSubscriberCount(env.NOTIFICATIONS_DB, id) : undefined;
       const result = await syncSearchDocument(db, entity, id, value, {
         ...(subscribers !== undefined ? { subscribers } : {}),
+        ...(entity === 'post' ? { channelIdFromKey: postChannelIdFromKey(key) } : {}),
         // When this copy was written (PR-8): a newer write indexed meanwhile is kept
         ...(version !== undefined ? { version } : {}),
         force: options.mode !== 'touch',

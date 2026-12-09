@@ -40,6 +40,8 @@ export interface SearchSyncOptions {
    * Defaults to `now`.
    */
   version?: number;
+  /** Posts: the channel id from the object's R2 key (posts/<channelId>/<id>.json), for records without one. */
+  channelIdFromKey?: string | null;
   /**
    * Channels: the live subscriber count (NOTIFICATIONS_DB channel_subscriber_counts, read with
    * channelSubscriberCount). It replaces the count in the R2 object, which subscriptions no longer
@@ -234,7 +236,7 @@ export async function syncSearchDocument(
     : object;
   // The admin's Posts list (drafts and scheduled posts too): written first, so a failure sends the
   // write to the repair job like any other index write
-  if (type === 'post') await syncAdminPost(db, id, object, options.version ?? options.now ?? Date.now());
+  if (type === 'post') await syncAdminPost(db, id, object, options.version ?? options.now ?? Date.now(), options.channelIdFromKey);
   const row = source == null ? null : projectSearchDocument(type, source);
   if (!row) {
     const now = options.now ?? Date.now();
@@ -250,6 +252,7 @@ export async function pruneSearchIndex(db: SearchDb, type: SearchEntityType, bef
   await db.batch([
     db.prepare(`DELETE FROM ${fts} WHERE rowid IN (SELECT rowid FROM ${base} WHERE indexed_at < ?)`).bind(before),
     db.prepare(`DELETE FROM ${base} WHERE indexed_at < ?`).bind(before),
-    db.prepare(`DELETE FROM ${TOMBSTONE_TABLE} WHERE entity IN (?, ?) AND version < ?`).bind(type, `own:${type}`, before - TOMBSTONE_RETENTION_MS),
+    // The post pass also prunes the admin posts list's tombstones (admin-posts.ts)
+    db.prepare(`DELETE FROM ${TOMBSTONE_TABLE} WHERE entity IN (?, ?, ?) AND version < ?`).bind(type, `own:${type}`, type === 'post' ? 'admin:post' : type, before - TOMBSTONE_RETENTION_MS),
   ]);
 }

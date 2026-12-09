@@ -65,6 +65,22 @@ it('typing narrows the playlists, in either language', async () => {
   expect(screen.getAllByTestId('add-to-playlist-option').map((o) => o.getAttribute('data-option-id'))).toEqual(['p1']);
 });
 
+it('a search follows empty pages with a cursor before saying nothing matches (#1441)', async () => {
+  const tafsir = { id: 'p9', title: 'Tafsir 9', name: 'Tafsir 9', videos: [], isPublic: true };
+  // Before the playlist titles are indexed the server checks a bounded slice per page: the match is on page 3
+  (listPlaylists as jest.Mock).mockImplementation(async (params?: { q?: string; cursor?: string }) => {
+    if (!params?.q) return { data: [{ id: 'p1', title: 'Fiqh', name: 'Fiqh', videos: [], isPublic: true }], cursor: '' };
+    if (!params.cursor) return { data: [], cursor: 'c1' };
+    if (params.cursor === 'c1') return { data: [], cursor: 'c2' };
+    return { data: [tafsir], cursor: '' };
+  });
+  render(<AddToPlaylistDialog open onOpenChange={jest.fn()} channelId="ch" videos={videos} />);
+  const search = await screen.findByRole('combobox', { name: 'Search your playlists' });
+  fireEvent.change(search, { target: { value: 'Tafsir' } });
+  await waitFor(() => expect(screen.getAllByTestId('add-to-playlist-option').map((o) => o.getAttribute('data-option-id'))).toEqual(['p9']));
+  expect(listPlaylists).toHaveBeenCalledWith(expect.objectContaining({ q: 'Tafsir', cursor: 'c2' }));
+});
+
 it('asks to choose a playlist first', async () => {
   render(<AddToPlaylistDialog open onOpenChange={jest.fn()} channelId="ch" videos={videos} />);
   await screen.findAllByTestId('add-to-playlist-option');

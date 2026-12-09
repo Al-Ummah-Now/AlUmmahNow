@@ -26,6 +26,7 @@ import {
 	SEARCH_TABLES,
 	ownershipKindFor,
 	ownershipTombstone,
+	postChannelIdFromKey,
 	projectOwnership,
 	projectSearchDocument,
 	r2Version,
@@ -171,15 +172,16 @@ async function repairOwnership(db: SearchDb, kind: OwnershipKind, id: string, va
 	if (!after) throw new Error(`ownership row of ${kind} ${id} is still refused`);
 }
 
-async function repairSearch(db: SearchDb, entity: SearchEntityType, id: string, value: Record<string, unknown> | null, version: number, now: number): Promise<void> {
-	const result = await syncSearchDocument(db, entity, id, value, { version, force: true, now });
+async function repairSearch(db: SearchDb, entity: SearchEntityType, id: string, value: Record<string, unknown> | null, version: number, now: number, key?: string): Promise<void> {
+	const channelIdFromKey = entity === 'post' ? postChannelIdFromKey(key) : undefined;
+	const result = await syncSearchDocument(db, entity, id, value, { version, force: true, now, channelIdFromKey });
 	if (result !== 'stale' || !value || !projectSearchDocument(entity, value)) return;
 	// Stale: a newer row is indexed (fine), or a tombstone newer than the object blocks it
 	const row = await db.prepare(`SELECT 1 AS x FROM ${SEARCH_TABLES[entity].base} WHERE id = ?`).bind(id).first<{ x: number }>();
 	if (row) return;
 	const tomb = await tombstoneVersion(db, entity, id);
 	if (tomb === null) throw new Error(`search row of ${entity} ${id} was not written`);
-	await syncSearchDocument(db, entity, id, value, { version: tomb + 1, force: true, now });
+	await syncSearchDocument(db, entity, id, value, { version: tomb + 1, force: true, now, channelIdFromKey });
 }
 
 /** Re-read one object and rewrite both of its index rows. Throws when that fails. */
@@ -197,7 +199,7 @@ export async function repairObject(env: RepairJobEnv, repair: { entity: IndexRep
 	if (kind) await repairOwnership(db, kind, repair.id, value, version, now);
 	// The write that failed may have closed the stream, or its purge was refused (lib/live/access.ts). Throws: tried again
 	if (kind === 'stream' && streamAccess(value) !== 'public') await purgeStreamSessions(env as never, repair.id);
-	if (repair.entity !== 'profile' && repair.entity !== 'stream') await repairSearch(db, repair.entity, repair.id, value, version, now);
+	if (repair.entity !== 'profile' && repair.entity !== 'stream') await repairSearch(db, repair.entity, repair.id, value, version, now, repair.key);
 }
 
 /** One step of the job (admin-jobs queue consumer). */

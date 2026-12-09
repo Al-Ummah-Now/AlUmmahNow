@@ -12,6 +12,9 @@
  *   counters and in-flight slots (api-videos middleware/rate-limit.ts, lib/creatorTiers.ts), keyed by
  *   the user id. Deleted: the account is gone, so nothing is left to limit.
  * - SEARCH_DB creator_tier_assignments: the user's creator tier (who assigned it, when). Deleted.
+ * - SEARCH_DB upload_limit_hits / creator_totals (api-videos search 0154): the user's upload-limit
+ *   hits and their row of the admin Creators index (counts, name, handle and email keys). Deleted;
+ *   the index's counters follow by trigger.
  * - SEARCH_DB caption_minute_* (api-videos search 0032/0035, lib/captions/minutes.ts): the user's
  *   caption-minute usage per month, overdraft, holds, ledger and the admin's grants to them. Deleted:
  *   the account is gone, so nothing is left to meter. Who granted what stays in the admin audit log.
@@ -49,6 +52,8 @@ export interface UserTracesResult {
   categorySuggestions: number;
   rateLimits: number;
   creatorTier: number;
+  /** The user's admin Creators index row (creator_totals). */
+  creatorTotals: number;
   creatorTerms: number;
   captionMinutes: number;
   tierRequests: number;
@@ -84,12 +89,15 @@ export async function eraseUserTraces(
     reports.prepare('UPDATE error_refs SET user_id = ? WHERE user_id = ? RETURNING ref').bind(erasedMarker, userId),
     reports.prepare('UPDATE error_diagnostics SET user_id = ? WHERE user_id = ? RETURNING ref').bind(erasedMarker, userId),
   ]);
-  const [suggestions, windows, leases, tier, terms, requests, decided, ...captions] = search
+  const [suggestions, windows, leases, hits, tier, totals, terms, requests, decided, ...captions] = search
     ? await search.batch([
         search.prepare('DELETE FROM category_suggestions WHERE user_id = ? RETURNING subject_id').bind(userId),
         search.prepare('DELETE FROM upload_rate_windows WHERE user_id = ? RETURNING operation').bind(userId),
         search.prepare('DELETE FROM upload_rate_leases WHERE user_id = ? RETURNING operation').bind(userId),
+        search.prepare('DELETE FROM upload_limit_hits WHERE user_id = ? RETURNING id').bind(userId),
         search.prepare('DELETE FROM creator_tier_assignments WHERE user_id = ? RETURNING tier_id').bind(userId),
+        // After the tier: its trigger updates this row (and drops it when nothing else is left)
+        search.prepare('DELETE FROM creator_totals WHERE user_id = ? RETURNING user_id').bind(userId),
         search.prepare('DELETE FROM creator_terms_acceptances WHERE user_id = ? RETURNING user_id').bind(userId),
         search.prepare('DELETE FROM tier_requests WHERE user_id = ? RETURNING id').bind(userId),
         search.prepare('UPDATE tier_requests SET decided_by = ? WHERE decided_by = ? RETURNING id').bind(erasedMarker, userId),
@@ -129,8 +137,9 @@ export async function eraseUserTraces(
     errorRefs: count(errorRefs),
     errorDiagnostics: count(errorDiagnostics),
     categorySuggestions: count(suggestions),
-    rateLimits: count(windows) + count(leases),
+    rateLimits: count(windows) + count(leases) + count(hits),
     creatorTier: count(tier),
+    creatorTotals: count(totals),
     creatorTerms: count(terms),
     captionMinutes: captions.reduce((n: number, r) => n + count(r), 0),
     tierRequests: count(requests) + count(decided),

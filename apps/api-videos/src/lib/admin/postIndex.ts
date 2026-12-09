@@ -6,7 +6,7 @@
  * the table (lib/admin/adminListIndexes.ts); the R2 scan in service.ts listPosts serves until then.
  */
 import { buildFtsQuery } from '@al-ummah/shared-types';
-import { mixedKeysetArms } from './creatorIndex';
+import { mixedKeysetArms, unindexed } from './creatorIndex';
 
 type Row = Record<string, unknown>;
 
@@ -64,42 +64,41 @@ export async function adminPostsPage(
 	query: { q?: string; channelId?: string; ownerId?: string; cursor?: string | null; pageSize?: number },
 ): Promise<{ items: AdminPostItem[]; nextCursor: string | null }> {
 	const limit = Math.min(Math.max(Math.floor(query.pageSize ?? 20) || 20, 1), 100);
+	const q = query.q?.trim();
+	const searched = !!q;
+	// A search reads its matches by rowid, then filters and orders them by value: the channel, owner
+	// and order columns are unindexed (`unindexed`), so no index walk takes over the read
+	const col = (expr: string, text?: boolean) => (searched ? unindexed(expr, text) : expr);
 	const where: string[] = [];
 	const params: unknown[] = [];
 	if (query.channelId) {
-		where.push('channel_id = ?');
+		where.push(`${col('channel_id', true)} = ?`);
 		params.push(query.channelId);
 	}
 	if (query.ownerId) {
-		where.push('owner_id = ?');
+		where.push(`${col('owner_id', true)} = ?`);
 		params.push(query.ownerId);
 	}
-	const q = query.q?.trim();
 	if (q) {
 		const match = postMatchQuery(q);
-		// The matches drive the read (rowid lookups), then they are ordered: never a walk of the order index
-		where.push(`rowid IN (${match ? `SELECT r FROM (SELECT rowid AS r FROM admin_posts_fts WHERE admin_posts_fts MATCH ? LIMIT ${POST_SEARCH_LIMIT}) UNION ` : ''}SELECT rowid FROM admin_posts WHERE id = ?)`);
+		// The newest POST_SEARCH_LIMIT matches (rowids grow with each new post), and the exact id
+		where.push(`rowid IN (${match ? `SELECT r FROM (SELECT rowid AS r FROM admin_posts_fts WHERE admin_posts_fts MATCH ? ORDER BY rowid DESC LIMIT ${POST_SEARCH_LIMIT}) UNION ` : ''}SELECT rowid FROM admin_posts WHERE id = ?)`);
 		if (match) params.push(match);
 		params.push(q);
 	}
-	// A search orders its matches by value (+created_ms): SQLite then reads them by rowid instead of the order index
-	const orderExpr = (expr: string) => (q ? (expr === 'id' ? `id || ''` : `+${expr}`) : expr);
 	const select = 'SELECT id, channel_id, owner_id, type, text, likes, comments, created_at, created_ms FROM admin_posts';
 	const after = decodePostCursor(query.cursor);
 	let rows: Row[];
 	if (after) {
-		const arms = mixedKeysetArms(ORDER, after);
+		const arms = mixedKeysetArms(ORDER, after, searched);
 		const sql = arms
-			.map((arm, i) => {
-				const orderBy = arm.orderBy.split(', ').map((part) => { const [expr, dir] = part.split(' '); return `${orderExpr(expr)} ${dir}`; }).join(', ');
-				return `SELECT * FROM (SELECT ${i} AS arm, * FROM (${select} WHERE ${[...where, arm.where].join(' AND ')} ORDER BY ${orderBy} LIMIT ?))`;
-			})
+			.map((arm, i) => `SELECT * FROM (SELECT ${i} AS arm, * FROM (${select} WHERE ${[...where, arm.where].join(' AND ')} ORDER BY ${arm.orderBy} LIMIT ?))`)
 			.join(' UNION ALL ');
 		const { results } = await db.prepare(sql).bind(...arms.flatMap((arm) => [...params, ...arm.params, limit + 1])).all<Row>();
 		rows = (results ?? []).map((r, n) => ({ r, n })).sort((a, b) => Number(a.r.arm) - Number(b.r.arm) || a.n - b.n).map((x) => x.r).slice(0, limit + 1);
 	} else {
 		const { results } = await db
-			.prepare(`${select}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY ${orderExpr('created_ms')} DESC, ${orderExpr('id')} ASC LIMIT ?`)
+			.prepare(`${select}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY ${col('created_ms')} DESC, ${col('id', true)} ASC LIMIT ?`)
 			.bind(...params, limit + 1)
 			.all<Row>();
 		rows = results ?? [];
