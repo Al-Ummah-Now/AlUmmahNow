@@ -163,6 +163,25 @@ describe('/internal/admin/import/initiate', () => {
 			assert.equal(h.env.videos.store.size, 1);
 		});
 
+		it('a video that started processing between the reuse check and its write answers already imported (#2436 S1)', async () => {
+			const { h, id, read } = await started();
+			const get = h.env.videos.get.bind(h.env.videos);
+			let armed = true;
+			h.env.videos.get = (async (key: string) => {
+				const object = await get(key);
+				if (armed && key === id && object) {
+					armed = false;
+					h.env.videos.store.set(id, JSON.stringify({ ...read(), uploadStatus: 'processing' }));
+				}
+				return object;
+			}) as never;
+			const again = await h.initiate({ fingerprint: FP, sha256, videoId: id });
+			assert.equal(again.status, 409, JSON.stringify(again.body));
+			assert.equal(again.body.code, 'already_imported');
+			assert.equal(h.env.videos.store.size, 1, 'no second video');
+			assert.equal(read().uploadStatus, 'processing');
+		});
+
 		it('nothing but the import reopens it or changes its hash', async () => {
 			const { checkReusable, reuseFields } = await import('../src/lib/uploads/placeholder');
 			const { markUploadComplete, reopenForReupload } = await import('../src/lib/uploads/lifecycle');

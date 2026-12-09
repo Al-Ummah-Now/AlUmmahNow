@@ -204,6 +204,8 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 			// Duplicate files in one request share one video
 			const keys = await Promise.all(videos.map((v) => (v.fingerprint ? fingerprintKey(channelId, userId, v.fingerprint) : Promise.resolve(undefined))));
 			const byKey = new Map<string, Promise<{ videoId: string; reused: boolean }>>();
+			// The same file's claim taken again after its video stopped being reusable: once per key, shared
+			const reclaimed = new Map<string, Promise<{ videoId: string; reused: boolean }>>();
 			let collection: Promise<string | undefined> | undefined;
 
 			const results = await Promise.all(videos.map(async (videoData, index) => {
@@ -289,17 +291,18 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 					return videoId;
 				};
 
+				const claimDeps = {
+					store: c.env.global_settings as never,
+					userId,
+					channelId,
+					check: (id: string) => checkReusable(c.env as never, id, { ownerId, uploadedBy, channelId }),
+					create,
+				};
 				let outcome: { videoId: string; reused: boolean };
 				if (claimKey) {
 					let pending = byKey.get(claimKey);
 					if (!pending) {
-						pending = initiateOnce(claimKey, {
-							store: c.env.global_settings as never,
-							userId,
-							channelId,
-							check: (id) => checkReusable(c.env as never, id, { ownerId, uploadedBy, channelId }),
-							create,
-						});
+						pending = initiateOnce(claimKey, claimDeps);
 						byKey.set(claimKey, pending);
 					}
 					outcome = await pending;
@@ -309,22 +312,33 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 				let { videoId, reused } = outcome;
 
 				let stored: PlaceholderRecord | null = null;
-				if (reused) {
+				for (let attempt = 0; reused; attempt++) {
 					const nowIso = new Date().toISOString();
 					const result = await patchVideo(repository, videoId, (fresh) => {
 						const fields = reuseFields(fresh as unknown as PlaceholderRecord, metadata, nowIso);
 						return fields ? (fields as Partial<VideoType>) : false;
 					}, { ownerId });
 					if (result.status !== 'ok') throw new UploadClaimBusyError(claimKey!);
-					if (!result.changed) {
-						// It finished, or was refused as too long, after the check: not reused, a new video (counted)
-						videoId = await create();
-						reused = false;
-					} else {
+					if (result.changed) {
 						stored = result.video as unknown as PlaceholderRecord;
 						// The earlier initiate may have left its Bunny video outside its collection (bulk uploads did until 2026-11-12)
 						const reusedGuid = bunnyRef(stored as never);
 						if (reusedGuid) await fileReusedVideo(c.env, bunnyStream, libraryId, reusedGuid, channelId, ownerId, (collection ??= uploadCollection(c.env, bunnyStream, libraryId, channelId, ownerId)));
+						break;
+					}
+					// It finished, or was refused as too long, after the check: not reused. The claim is taken again (once
+					// per file in this request, shared), so it is bound to the new video and a retry finds it
+					if (claimKey && attempt === 0) {
+						let again = reclaimed.get(claimKey);
+						if (!again) {
+							again = initiateOnce(claimKey, claimDeps);
+							reclaimed.set(claimKey, again);
+						}
+						({ videoId, reused } = await again);
+					} else {
+						// A new video, counted like any other upload
+						videoId = await create();
+						reused = false;
 					}
 				}
 

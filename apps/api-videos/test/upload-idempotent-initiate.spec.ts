@@ -368,8 +368,8 @@ describe('POST /api/videos/upload/batch/initiate with fingerprints', () => {
 
 const TOO_LONG_ISSUE = { kind: 'encode_failed', reason: 'too long', at: '2026-12-08T10:00:00.000Z', code: 'too_long' };
 
-/** Refuse the video as too long right after the next read of it (the reuse check), before the reuse write. */
-function refuseAfterCheck(videos: MemoryBucket, id: string) {
+/** Refuse the video as too long (or apply `change`) right after the next read of it (the reuse check), before the reuse write. */
+function refuseAfterCheck(videos: MemoryBucket, id: string, change: Record<string, unknown> = { uploadStatus: 'failed', processingIssue: TOO_LONG_ISSUE }) {
 	const get = videos.get.bind(videos);
 	let armed = true;
 	videos.get = (async (key: string) => {
@@ -377,7 +377,7 @@ function refuseAfterCheck(videos: MemoryBucket, id: string) {
 		if (armed && key === id && object) {
 			armed = false;
 			const record = JSON.parse(videos.store.get(id)!);
-			videos.store.set(id, JSON.stringify({ ...record, uploadStatus: 'failed', processingIssue: TOO_LONG_ISSUE }));
+			videos.store.set(id, JSON.stringify({ ...record, ...change }));
 		}
 		return object;
 	}) as never;
@@ -424,6 +424,48 @@ describe('a video refused as too long between the reuse check and its write (#24
 		assert.equal(again.body.result[0].reused, false);
 		assert.equal(bunny.created.length, 2);
 		assert.deepEqual(h.env.videos.read(id).processingIssue, TOO_LONG_ISSUE);
+	});
+
+	it('the claim moves to the new video: a retry of that initiate gets it again, no third video (#2436 S2)', async () => {
+		const h = harness();
+		const first = await h.initiate({ fingerprint: FP });
+		const id = first.body.result.videoId;
+		refuseAfterCheck(h.env.videos, id);
+		const second = await h.initiate({ fingerprint: FP });
+		const v2 = second.body.result.videoId;
+		assert.notEqual(v2, id);
+		const retry = await h.initiate({ fingerprint: FP });
+		assert.equal(retry.status, 200, JSON.stringify(retry.body));
+		assert.equal(retry.body.result.videoId, v2);
+		assert.equal(retry.body.result.reused, true);
+		assert.equal(bunny.created.length, 2, 'no third video');
+	});
+
+	it('the same file twice in one batch, refused in between, ends on one new video (#2436 S2)', async () => {
+		const h = harness();
+		const first = await h.batch([{ fingerprint: FP }]);
+		const id = first.body.result[0].videoId;
+		refuseAfterCheck(h.env.videos, id);
+		const again = await h.batch([{ fingerprint: FP }, { fingerprint: FP }]);
+		assert.equal(again.status, 200, JSON.stringify(again.body));
+		const [a, b] = again.body.result.map((r: any) => r.videoId);
+		assert.notEqual(a, id);
+		assert.equal(b, a);
+		assert.equal(bunny.created.length, 2, 'one new video for both items');
+		const retry = await h.batch([{ fingerprint: FP }]);
+		assert.equal(retry.body.result[0].videoId, a, 'the claim points at it');
+	});
+
+	it('a video that started processing in between is not reused: a new one, the claim moves to it (#2436 S1)', async () => {
+		const h = harness();
+		const first = await h.initiate({ fingerprint: FP });
+		const id = first.body.result.videoId;
+		refuseAfterCheck(h.env.videos, id, { uploadStatus: 'processing' });
+		const second = await h.initiate({ fingerprint: FP });
+		assert.equal(second.status, 200, JSON.stringify(second.body));
+		assert.notEqual(second.body.result.videoId, id);
+		assert.equal(h.env.videos.read(id).uploadStatus, 'processing', 'left as it is');
+		assert.equal(bunny.created.length, 2);
 	});
 });
 

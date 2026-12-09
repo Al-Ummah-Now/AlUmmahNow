@@ -666,6 +666,80 @@ describe('YouTube import: uploads, captions, thumbnails, playlists and the close
 		assert.equal(res.status, 404);
 	});
 
+	describe('the item\'s video changed between the reuse check and its write (#2436 S1)', () => {
+		const setup = async () => {
+			const { env, q } = makeEnv({
+				TUS_SESSIONS: { data: new Map(), get: async () => null, put: async () => undefined, delete: async () => undefined },
+				'bunny-stream-key': 'key',
+				bunny_stream_library_id: '123',
+				bunny_hostname: 'vz-test.b-cdn.net',
+			});
+			const { importId, byYt } = await importing(env, q);
+			const google = globalThis.fetch;
+			let bunnyCreates = 0;
+			globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+				const url = String(input);
+				if (URL.canParse(url) && new URL(url).hostname === 'video.bunnycdn.com') {
+					const method = init?.method ?? 'GET';
+					if (/\/library\/\d+\/videos\/?(\?.*)?$/.test(url) && method === 'POST') {
+						bunnyCreates++;
+						return new Response(JSON.stringify({ guid: crypto.randomUUID(), status: 0 }), { status: 200 });
+					}
+					if (method === 'GET') return new Response(JSON.stringify({ status: 0 }), { status: 200 });
+					return new Response(JSON.stringify({}), { status: 200 });
+				}
+				return google(input, init);
+			}) as typeof fetch;
+			const app = buildApp((router) => router.post('/api/videos/upload/initiate', UploadInitiateEndpoint), { userId: OWNER, roles: ['Super Admin'] });
+			const initiate = async () => {
+				const res = await app.request(
+					'/api/videos/upload/initiate',
+					{ method: 'POST', headers: { 'Content-Type': 'application/json', channelId: CHANNEL }, body: JSON.stringify({ title: 't', fileSize: 4096, mimeType: 'video/mp4', youtubeImport: { importId, itemId: byYt.ytPUB.id } }) },
+					env,
+				);
+				return { status: res.status, body: (await res.json()) as any };
+			};
+			const first = await initiate();
+			assert.equal(first.status, 200, JSON.stringify(first.body));
+			const v1 = first.body.result.videoId as string;
+			// Change V1 right after its reads by the item check and the claim's check: before the reuse write
+			const change = (over: Record<string, unknown>) => {
+				const videos = env.videos as MemoryBucket;
+				const get = videos.get.bind(videos);
+				let reads = 0;
+				videos.get = (async (key: string) => {
+					const object = await get(key);
+					if (key === v1 && ++reads === 2) videos.store.set(v1, JSON.stringify({ ...JSON.parse(videos.store.get(v1)!), ...over }));
+					return object;
+				}) as never;
+			};
+			const item = async () => (await readItemRows(env.SEARCH_DB, importId)).find((i) => i.id === byYt.ytPUB.id)!;
+			return { env, v1, initiate, change, item, creates: () => bunnyCreates };
+		};
+
+		it('it started processing: the item is taken, no second video', async () => {
+			const t = await setup();
+			t.change({ uploadStatus: 'processing' });
+			const again = await t.initiate();
+			assert.equal(again.status, 409, JSON.stringify(again.body));
+			assert.equal(again.body.code, 'youtube_item_taken');
+			assert.equal(t.creates(), 1);
+			assert.equal((t.env.videos as MemoryBucket).store.size, 1);
+			assert.equal((await t.item()).video_id, t.v1);
+		});
+
+		it('it was refused as too long: a new video, and the item points at it', async () => {
+			const t = await setup();
+			t.change({ uploadStatus: 'failed', processingIssue: { kind: 'encode_failed', reason: 'too long', at: NOW.toISOString(), code: 'too_long' } });
+			const again = await t.initiate();
+			assert.equal(again.status, 200, JSON.stringify(again.body));
+			const v2 = again.body.result.videoId;
+			assert.notEqual(v2, t.v1);
+			assert.equal(t.creates(), 2);
+			assert.equal((await t.item()).video_id, v2);
+		});
+	});
+
 	it('keeps everything private when the creator asked for it', async () => {
 		const { env, q } = makeEnv();
 		const { importId, byYt } = await importing(env, q, 'private');

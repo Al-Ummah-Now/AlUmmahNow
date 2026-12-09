@@ -304,7 +304,7 @@ export async function enqueueTranscode(
 	env: MediaEnv,
 	videoId: string,
 	reason: TranscodeJobMessage['reason'],
-	opts: { force?: boolean; onlyFailed?: boolean; now?: Date; uploaderId?: string; studioPublish?: StudioSourceChoice; captionTimingReview?: boolean; studioRetry?: { channelId: string; jobId?: string; dateModified?: string } } = {},
+	opts: { force?: boolean; onlyFailed?: boolean; now?: Date; uploaderId?: string; studioPublish?: StudioSourceChoice; captionTimingReview?: boolean; studioRetry?: { channelId: string; jobId?: string; dateModified?: string }; reopenFailed?: boolean } = {},
 ): Promise<{ queued: boolean; why?: string; jobId?: string }> {
 	try {
 		if (!env.TRANSCODE_QUEUE) return { queued: false, why: 'transcode queue not bound' };
@@ -329,6 +329,9 @@ export async function enqueueTranscode(
 		let replacing = false;
 		let failedState: VideoR2State | undefined;
 		let studioState: RetryState | undefined;
+		// reopenFailed (Retry processing): the video as it was, put back if the job can't be queued
+		let reopenState: (RetryState & { processingAnnounced?: unknown }) | undefined;
+		let dropped: RetiredR2Rendition[] = [];
 		let publicationState: Pick<MediaVideo, 'r2' | 'media' | 'studioMedia'> | undefined;
 		let hadJob = false;
 		let why: string | undefined;
@@ -337,6 +340,8 @@ export async function enqueueTranscode(
 			replacing = false;
 			failedState = undefined;
 			studioState = undefined;
+			reopenState = undefined;
+			dropped = [];
 			publicationState = undefined;
 			why = undefined;
 			const r2 = video.r2;
@@ -385,6 +390,9 @@ export async function enqueueTranscode(
 				delete studio.processingIssue;
 				studio.dateModified = now.toISOString();
 			}
+			// Retry processing: as it was, put back if the job can't be queued (reopened below, with the job)
+			const reopening = opts.reopenFailed && !expected && studio.uploadStatus !== 'ready' && (studio.uploadStatus === 'failed' || !!studio.processingIssue);
+			if (reopening) reopenState = structuredClone(studio);
 			if (opts.studioPublish) {
 				if (r2?.status === 'queued' || r2?.status === 'transcoding' || video.studioMedia?.active === opts.studioPublish) {
 					why = 'already processing Studio media';
@@ -422,6 +430,14 @@ export async function enqueueTranscode(
 				: r2?.status === 'ready'
 					? { rev: r2.rev, access: r2.access, result: r2.result, readyAt: r2.readyAt, moving: r2.moving }
 					: r2?.previous;
+			// A refused video's renditions are dropped, not kept as `previous`: retired like any replaced rendition
+			const retired = [...(r2?.retired ?? [])];
+			if (refused) {
+				const deleteAfter = now.getTime() + (MEDIA_MAX_EDGE_TTL_SECONDS + 3600) * 1000;
+				if (r2?.status === 'ready' && r2.rev) dropped.push({ rev: r2.rev, access: r2.access, deleteAfter });
+				if (r2?.previous?.rev && r2.previous.rev !== r2.rev) dropped.push({ rev: r2.previous.rev, access: r2.previous.access, deleteAfter });
+				retired.push(...dropped);
+			}
 			const job: TranscodeJobMessage = {
 				kind: 'transcode',
 				videoId,
@@ -449,7 +465,7 @@ export async function enqueueTranscode(
 				attempts: 0,
 				queuedAt: job.queuedAt,
 				...(previous ? { previous } : {}),
-				...(r2?.retired?.length ? { retired: r2.retired } : {}),
+				...(retired.length ? { retired } : {}),
 				// The sweep's own re-queue counts: a job that keeps dying is failed (sweepMedia), not re-queued forever
 				...(reason === 'sweep' ? { sweeps: (r2?.sweeps ?? 0) + 1 } : {}),
 			};
@@ -457,7 +473,18 @@ export async function enqueueTranscode(
 				const captionTimingReview = opts.studioPublish ? opts.captionTimingReview : video.studioMedia?.pending?.captionTimingReview;
 				video.studioMedia = { ...video.studioMedia, pending: { jobId: job.jobId, choice: studioSource, captionTimingReview } };
 			}
-			if (previous || expected || opts.studioPublish || takesOver) refreshR2Provider(video);
+			// (refused: an earlier `ready` provider must not outlive the dropped rendition)
+			if (previous || expected || opts.studioPublish || takesOver || refused) refreshR2Provider(video);
+			// Retry processing: the failed video goes back to processing in the same write as the job, before it is
+			// sent, so a fast final event of this job lands on the reopened video (processing/retry.ts)
+			if (reopening) {
+				delete studio.processingIssue;
+				if (studio.uploadStatus === 'failed') {
+					studio.uploadStatus = 'processing';
+					// The retried attempt gets its own "ready" / "failed" announcement
+					delete (studio as { processingAnnounced?: unknown }).processingAnnounced;
+				}
+			}
 			message = job;
 			replacing = !!previous;
 			return true;
@@ -484,6 +511,18 @@ export async function enqueueTranscode(
 					studio.uploadStatus = prior.uploadStatus;
 					studio.processingStatus = prior.processingStatus;
 					studio.processingIssue = prior.processingIssue;
+					return true;
+				});
+			} else if (reopenState) {
+				const prior = reopenState;
+				await repo(env).updateObject(videoId, (video) => {
+					if (video.r2?.jobId !== sent.jobId || video.r2.status !== 'queued') return false;
+					const reopened = video as RetryState & { processingAnnounced?: unknown };
+					reopened.r2 = prior.r2;
+					reopened.media = prior.media;
+					reopened.uploadStatus = prior.uploadStatus;
+					reopened.processingIssue = prior.processingIssue;
+					if (prior.processingAnnounced !== undefined) reopened.processingAnnounced = prior.processingAnnounced;
 					return true;
 				});
 			} else if (failedState) {
@@ -513,7 +552,11 @@ export async function enqueueTranscode(
 			}
 			throw error;
 		}
-		await repo(env).getObject(videoId).then((video) => recordJob(env, video)).catch((error) =>
+		await repo(env).getObject(videoId).then(async (video) => {
+			await recordJob(env, video);
+			// A refused video's dropped renditions are deleted after the grace period, like any retired one
+			if (video) for (const r of dropped) await queueRetiredRendition(env, video, r);
+		}).catch((error) =>
 			logger.warn('[Media] Could not mirror the queued transcode', { videoId, error: String(error) }),
 		);
 		return { queued: true, jobId: sent.jobId };
