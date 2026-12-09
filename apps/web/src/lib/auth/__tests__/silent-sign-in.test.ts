@@ -7,9 +7,12 @@
 import {
   callbackErrorDestination,
   isProbeExcludedPath,
+  isProfileCreatePath,
   loginRoutePath,
   parsePrompt,
+  postProfileCreateDestination,
   probeOutcome,
+  profileCreateDestination,
   safeReturnPath,
   shouldProbe,
   sameOriginUrl,
@@ -162,5 +165,62 @@ describe('returnPathFromReferer (the header "Sign in" comes back to the page it 
     expect(returnPathFromReferer(`${ORIGIN}/%2F%2Fevil.example`, ORIGIN)).toBeNull();
     expect(returnPathFromReferer(null, ORIGIN)).toBeNull();
     expect(returnPathFromReferer('not a url', ORIGIN)).toBeNull();
+  });
+});
+
+describe('profile creation return path (#721)', () => {
+  it('identifies profile creation paths', () => {
+    expect(isProfileCreatePath('/en/profile/create')).toBe(true);
+    expect(isProfileCreatePath('/ar/profile/create')).toBe(true);
+    expect(isProfileCreatePath('/en/profile/create/')).toBe(true);
+    expect(isProfileCreatePath('/en/profile')).toBe(false);
+    expect(isProfileCreatePath('/en/library')).toBe(false);
+  });
+
+  it('carries a validated same-origin deep link into profile creation', () => {
+    expect(profileCreateDestination('en', '/en/video/abc?t=12')).toBe('/en/profile/create?return=%2Fen%2Fvideo%2Fabc%3Ft%3D12');
+    expect(profileCreateDestination('ar', '/ar/library/watch-later')).toBe('/ar/profile/create?return=%2Far%2Flibrary%2Fwatch-later');
+    expect(profileCreateDestination('en', '/en/studio')).toBe('/en/profile/create?return=%2Fen%2Fstudio');
+  });
+
+  it('omits ?return= for home, empty, profile-create, API or off-origin paths', () => {
+    for (const ignored of [
+      null,
+      undefined,
+      '',
+      '/',
+      '/en',
+      '/en/',
+      '/en/profile/create',
+      '/en/profile/create?return=%2Fen%2Fstudio',
+      '/api/callback',
+      'https://evil.example/en/studio',
+      '//evil.example/en/studio',
+      '/.//evil.example',
+      '/%2f%2fevil.example',
+      '/\\evil.example',
+    ]) {
+      expect(profileCreateDestination('en', ignored)).toBe('/en/profile/create');
+    }
+  });
+
+  it('returns to the validated deep link after profile creation and falls back to home for unsafe or loop values', () => {
+    expect(postProfileCreateDestination('/en/video/abc?t=12', 'en')).toBe('/en/video/abc?t=12');
+    expect(postProfileCreateDestination('/ar/channels/ch1', 'ar')).toBe('/ar/channels/ch1');
+    for (const fallback of [
+      null,
+      undefined,
+      '',
+      '/en/profile/create',
+      '/ar/profile/create?return=%2Far%2Fstudio',
+      '/api/auth/logout',
+      'https://evil.example',
+      '//evil.example',
+      '/\\evil.example',
+      '/%2e%2e//evil.example',
+    ]) {
+      expect(postProfileCreateDestination(fallback, 'en')).toBe('/en/');
+      expect(postProfileCreateDestination(fallback, 'ar')).toBe('/ar/');
+    }
   });
 });

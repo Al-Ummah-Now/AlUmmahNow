@@ -34,7 +34,7 @@ export interface CallbackClient {
   verify(
     subjects: unknown,
     token: string,
-    options: { refresh: string },
+    options?: { refresh?: string },
   ): Promise<{ err?: { name?: string; message?: string } | unknown; subject?: { properties: { id: string; email: string; roles?: string[] } } }>;
 }
 
@@ -92,7 +92,9 @@ export async function handleCallback(request: NextRequest, deps: CallbackDeps): 
       return redirect('/login?error=exchange_failed');
     }
 
-    const verified = await client.verify(deps.subjects, exchanged.tokens.access, { refresh: exchanged.tokens.refresh });
+    // Verify the freshly exchanged access token without passing the refresh token:
+    // a verification hiccup must not trigger a second POST /token round trip (#1655).
+    const verified = await client.verify(deps.subjects, exchanged.tokens.access);
     if (verified.err || !verified.subject) {
       const err = verified.err as { name?: string; message?: string } | undefined;
       log.error('[auth] Token verification failed', { name: err?.name, message: err?.message });

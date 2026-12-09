@@ -41,6 +41,7 @@ describe('ProfileGuard on the create page with a profile', () => {
     checkProfileExists.mockReset();
     mockPathname = '/en/profile/create';
     mockUser = { id: 'u1', email: 'u1@example.test' };
+    window.history.replaceState({}, '', '/en/profile/create');
     try {
       localStorage.clear();
     } catch {
@@ -86,5 +87,19 @@ describe('ProfileGuard on the create page with a profile', () => {
     answer(false);
     await new Promise((r) => setTimeout(r, 50));
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it('honours a safe ?return= deep link when a user with a profile hits /profile/create (#721)', async () => {
+    window.history.replaceState({}, '', '/en/profile/create?return=%2Fen%2Flibrary');
+    checkProfileExists.mockResolvedValue(true);
+    render(<ProfileGuard><p>form</p></ProfileGuard>);
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/en/library'));
+  });
+
+  it('ignores an unsafe ?return= value and sends the user home (#721)', async () => {
+    window.history.replaceState({}, '', '/en/profile/create?return=%2F%2Fevil.example');
+    checkProfileExists.mockResolvedValue(true);
+    render(<ProfileGuard><p>form</p></ProfileGuard>);
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/en/'));
   });
 });

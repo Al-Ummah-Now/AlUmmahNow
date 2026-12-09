@@ -6,6 +6,7 @@ import { appendFileSync } from 'node:fs';
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { fillSecret } from './secret-fill';
 import { fetchRetry } from './net';
+import { formatNavHop, withNavChain } from './nav-hops';
 import { noteProviderNoAnswer, noteProviderResponse } from './provider-retry';
 import { readSinkCode } from './sink';
 import { sinkEmail, target, TEST_PASSWORD } from './targets';
@@ -152,26 +153,49 @@ export async function expectSignedIn(page: Page, locale: Locale): Promise<void> 
   ).toBe(true);
 }
 
+/** Records sanitized main-frame navigation hops for sign-in timeout diagnostics (#1655). */
+function trackNavHops(page: Page): { hops: string[]; stop: () => void } {
+  const hops: string[] = [];
+  const t0 = Date.now();
+  const onRequest = (r: { isNavigationRequest(): boolean; frame(): unknown; method(): string; url(): string }) => {
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) {
+      hops.push(formatNavHop(Date.now() - t0, r.method(), r.url()));
+    }
+  };
+  page.on('request', onRequest);
+  return { hops, stop: () => page.off('request', onRequest) };
+}
+
 /**
  * Submits the auth server's email-code form and waits until the browser has left
  * it. The forms are plain HTML (openauth ui/password.tsx): Enter in the field
- * submits, with none of a button click's actionability waits. A code page that
- * comes back (the POST was lost) is filled and submitted again, at most twice.
+ * submits with `noWaitAfter: true` so the 15 s actionTimeout never owns the
+ * cross-site callback/redirect chain (#1655); the explicit poll waits up to 30 s.
+ * A code page that comes back (the POST was lost) is filled and submitted again,
+ * at most twice.
  */
 export async function submitEmailCode(page: Page, email: string, sentAfter: number): Promise<void> {
   const code = page.locator('input[name="code"]');
   await expect(code).toBeVisible({ timeout: 30000 });
   const value = await readSinkCode(email, 30000, sentAfter);
   const auth = new URL(target().auth).origin;
-  for (let attempt = 1; ; attempt++) {
-    await fillSecret(code, value);
-    await code.press('Enter');
-    try {
-      await expect.poll(() => new URL(page.url()).origin, { timeout: 20000 }).not.toBe(auth);
-      return;
-    } catch (e) {
-      if (attempt >= 3 || !(await code.isVisible().catch(() => false))) throw e;
+  const nav = trackNavHops(page);
+  try {
+    for (let attempt = 1; ; attempt++) {
+      await fillSecret(code, value);
+      // Do not let Playwright's 15 s actionTimeout own the cross-site redirect chain (#1655)
+      await code.press('Enter', { noWaitAfter: true });
+      try {
+        await expect.poll(() => new URL(page.url()).origin, { timeout: 30000 }).not.toBe(auth);
+        return;
+      } catch (e) {
+        if (attempt >= 3 || !(await code.isVisible().catch(() => false))) {
+          throw withNavChain('email code submit did not leave auth', page.url(), nav.hops, e);
+        }
+      }
     }
+  } finally {
+    nav.stop();
   }
 }
 
@@ -186,18 +210,26 @@ export async function submitPasswordSignIn(page: Page, email: string, password: 
   const auth = new URL(target().auth).origin;
   const emailField = page.locator('input[name="email"]');
   const passwordField = page.locator('input[name="password"]');
-  for (let attempt = 1; ; attempt++) {
-    await expect(emailField).toBeEditable({ timeout: 30000 });
-    await emailField.fill(email);
-    await fillSecret(passwordField, password);
-    await passwordField.press('Enter');
-    try {
-      await expect.poll(() => new URL(page.url()).origin, { timeout: 20000 }).not.toBe(auth);
-      return;
-    } catch (e) {
-      const error = await page.locator('[data-component="form-alert"]').filter({ hasText: /\S/ }).first().isVisible().catch(() => false);
-      if (attempt >= 3 || error || !(await passwordField.isVisible().catch(() => false))) throw e;
+  const nav = trackNavHops(page);
+  try {
+    for (let attempt = 1; ; attempt++) {
+      await expect(emailField).toBeEditable({ timeout: 30000 });
+      await emailField.fill(email);
+      await fillSecret(passwordField, password);
+      // Do not let Playwright's 15 s actionTimeout own the cross-site redirect chain (#1655)
+      await passwordField.press('Enter', { noWaitAfter: true });
+      try {
+        await expect.poll(() => new URL(page.url()).origin, { timeout: 30000 }).not.toBe(auth);
+        return;
+      } catch (e) {
+        const error = await page.locator('[data-component="form-alert"]').filter({ hasText: /\S/ }).first().isVisible().catch(() => false);
+        if (attempt >= 3 || error || !(await passwordField.isVisible().catch(() => false))) {
+          throw withNavChain('password sign-in did not leave auth', page.url(), nav.hops, e);
+        }
+      }
     }
+  } finally {
+    nav.stop();
   }
 }
 
@@ -206,18 +238,19 @@ export async function completeRegistration(page: Page, email: string): Promise<v
   // By href: the link text is Arabic when the auth pages follow the site language (#293).
   // Clicked until the register form is there: a click while the sign-in form is still
   // arriving (the /authorize redirects) is lost, and the old wait then filled the
-  // sign-in form's own email/password fields (#753, #798)
+  // sign-in form's own email/password fields (#753, #798). `noWaitAfter: true` keeps a
+  // slow /password/register response from timing out inside click's action timeout (#1655).
   const register = page.locator('a[href*="register"]').first();
   const repeat = page.locator('input[name="repeat"]');
   await expect(async () => {
-    if (!(await repeat.isVisible())) await register.click({ timeout: 10000 });
-    await expect(repeat).toBeVisible({ timeout: 5000 });
+    if (!(await repeat.isVisible())) await register.click({ timeout: 10000, noWaitAfter: true });
+    await expect(repeat).toBeVisible({ timeout: 15000 });
   }).toPass({ timeout: 45000 });
   await page.locator('input[name="email"]').fill(email);
   await fillSecret(page.locator('input[name="password"]'), TEST_PASSWORD);
   await fillSecret(repeat, TEST_PASSWORD);
   const sentAfter = Date.now();
-  await repeat.press('Enter');
+  await repeat.press('Enter', { noWaitAfter: true });
   await submitEmailCode(page, email, sentAfter);
 }
 

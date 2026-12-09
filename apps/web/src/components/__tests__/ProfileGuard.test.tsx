@@ -207,7 +207,32 @@ describe('ProfileGuard', () => {
     });
   });
 
-  it('should redirect to profile creation when profile does not exist', async () => {
+  it('should redirect to profile creation carrying the deep link when profile does not exist', async () => {
+    mockUseMultiAccount.mockReturnValue(createMockContext({
+      user: {
+        id: 'user-123',
+        email: 'test@example.com',
+        displayName: 'Test User',
+        channel: null,
+        channels: []
+      },
+      loading: false
+    }));
+    mockCheckProfileExists.mockResolvedValue(false);
+
+    render(
+      <ProfileGuard>
+        <div>Protected Content</div>
+      </ProfileGuard>
+    );
+
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith('/en/profile/create?return=%2Fen%2Fvideos');
+    });
+  });
+
+  it('should redirect to bare profile creation from home when profile does not exist', async () => {
+    mockUsePathname.mockReturnValue('/en');
     mockUseMultiAccount.mockReturnValue(createMockContext({
       user: {
         id: 'user-123',
@@ -232,6 +257,7 @@ describe('ProfileGuard', () => {
   });
 
   it('should redirect to Arabic profile creation when locale is ar', async () => {
+    mockUsePathname.mockReturnValue('/ar');
     // Set Arabic locale
     mockUseLanguage.mockReturnValue({
       t: { profile: { checking: 'جاري التحقق من الملف الشخصي...' } },
