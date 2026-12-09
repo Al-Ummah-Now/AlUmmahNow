@@ -197,7 +197,7 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   invalid_channel_design: { action: 'none', en: 'Something in this design isn’t right. Check it and try again.', ar: 'في هذا التصميم ما لا يصح. راجعه وحاول مرة أخرى.' },
   channel_design_version_not_found: { action: 'none', en: 'This version of the design isn’t available.', ar: 'هذا الإصدار من التصميم غير متاح.' },
   channel_design_image_limit: { action: 'none', en: 'This channel has the most images it can keep. Delete one to add another.', ar: 'لدى هذه القناة أقصى عدد من الصور يمكنها الاحتفاظ به. احذف صورة لتضيف أخرى.' },
-  invalid_channel_design_image: { action: 'none', en: 'Use a JPEG, PNG or WebP image of up to 5 MB.', ar: 'استخدم صورة بصيغة JPEG أو PNG أو WebP لا يتجاوز حجمها ٥ ميغابايت.' },
+  invalid_channel_design_image: { action: 'none', en: 'Use a JPEG, PNG or WebP image of up to 5 MB.', ar: 'استخدم صورة بصيغة جيه بي إي جي أو بي إن جي أو ويب بي لا يتجاوز حجمها خمسة ميغابايت.' },
   channel_design_image_not_found: { action: 'none', en: 'This image isn’t in the channel’s images.', ar: 'هذه الصورة ليست ضمن صور القناة.' },
   invalid_reason: { action: 'none', en: 'Write a reason for this change.', ar: 'اكتب سببًا لهذا التغيير.' },
   // Social import sources (wiki TOOLS-ADMIN TA-9, super admins)

@@ -15,6 +15,7 @@ export const OPERATIONS = {
 	delete_CaptionTitleDismiss: { method: "DELETE", path: "/api/v1/videos/{videoId}/captions/title-suggestion" },
 	delete_ChannelBlockRemove: { method: "DELETE", path: "/api/v1/channels/{id}/blocks/{userId}" },
 	delete_ChannelDelete: { method: "DELETE", path: "/api/v1/channels/{id}" },
+	delete_ChannelDesignImageDelete: { method: "DELETE", path: "/api/v1/channels/{id}/design/images/{imageId}" },
 	delete_ChannelInviteCancel: { method: "DELETE", path: "/api/v1/channels/{id}/invites/{inviteId}" },
 	delete_ChannelMemberRemove: { method: "DELETE", path: "/api/v1/channels/{id}/members/{userId}" },
 	delete_ChannelQuranTranslationReset: { method: "DELETE", path: "/api/v1/channels/{channelId}/quran-translations/{language}" },
@@ -89,6 +90,7 @@ export const OPERATIONS = {
 	get_ChannelDeletedVideos: { method: "GET", path: "/api/v1/channels/{id}/content/deleted" },
 	get_ChannelDeletedVideosList: { method: "GET", path: "/api/v1/channels/{id}/deleted-videos" },
 	get_ChannelDesignFetch: { method: "GET", path: "/api/v1/channels/{id}/design" },
+	get_ChannelDesignImagesFetch: { method: "GET", path: "/api/v1/channels/{id}/design/images" },
 	get_ChannelDesignJobFetch: { method: "GET", path: "/api/v1/channels/{id}/design/jobs/{jobId}" },
 	get_ChannelDesignStudioFetch: { method: "GET", path: "/api/v1/channels/{id}/design/draft" },
 	get_ChannelEventsCalendarIcs: { method: "GET", path: "/api/v1/channels/{channelId}/events.ics" },
@@ -257,6 +259,7 @@ export const OPERATIONS = {
 	post_ChannelBlockAdd: { method: "POST", path: "/api/v1/channels/{id}/blocks" },
 	post_ChannelCommentsBulk: { method: "POST", path: "/api/v1/channels/{id}/comments/bulk" },
 	post_ChannelCreate: { method: "POST", path: "/api/v1/channels" },
+	post_ChannelDesignImageUpload: { method: "POST", path: "/api/v1/channels/{id}/design/images" },
 	post_ChannelDesignPublish: { method: "POST", path: "/api/v1/channels/{id}/design/publish" },
 	post_ChannelDesignRestore: { method: "POST", path: "/api/v1/channels/{id}/design/restore" },
 	post_ChannelInviteAccept: { method: "POST", path: "/api/v1/channel-invites/{id}/accept" },
@@ -482,6 +485,22 @@ export interface Operations {
 			result?: {
 				deletedChannelId: string;
 				newMainChannelId: string | null;
+			};
+		};
+	};
+	/** DELETE /api/v1/channels/{id}/design/images/{imageId} — Remove an image from a channel’s design images */
+	delete_ChannelDesignImageDelete: {
+		path: {
+			id: string;
+			imageId: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			result: {
+				deleted: string;
 			};
 		};
 	};
@@ -2339,6 +2358,21 @@ export interface Operations {
 				design: Record<string, unknown> | null;
 				themeCss: string | null;
 				summary: Record<string, unknown> | null;
+			};
+		};
+	};
+	/** GET /api/v1/channels/{id}/design/images — List a channel’s design images */
+	get_ChannelDesignImagesFetch: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			result: {
+				images: Record<string, unknown>[];
 			};
 		};
 	};
@@ -7856,6 +7890,21 @@ export interface Operations {
 					hiddenByUserId?: string;
 					hiddenReason?: string;
 				};
+			};
+		};
+	};
+	/** POST /api/v1/channels/{id}/design/images — Add an image to a channel’s design images */
+	post_ChannelDesignImageUpload: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			result: {
+				image: Record<string, unknown>;
 			};
 		};
 	};
