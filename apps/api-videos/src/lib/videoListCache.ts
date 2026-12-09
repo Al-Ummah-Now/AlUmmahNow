@@ -21,7 +21,7 @@
  * colo, an extra miss at worst, never a stale list.
  */
 import type { MiddlewareHandler } from 'hono';
-import { edgeCacheUrl, readEdgeCache, writeEdgeCache } from './edge-cache';
+import { edgeCacheUrl, putEdgeCache, readEdgeCache, writeEdgeCache } from './edge-cache';
 
 type WaitUntil = ((promise: Promise<unknown>) => void) | null;
 
@@ -39,10 +39,22 @@ export async function videoListGeneration(): Promise<string> {
   return stamp?.generation || '0';
 }
 
+function nextGeneration(): string {
+  return `${Date.now().toString(36)}${crypto.randomUUID().slice(0, 8)}`;
+}
+
 /** Drops every cached first page, whichever host the change came in on (in this colo). Fails open. */
 export function bumpVideoListGeneration(waitUntil: WaitUntil): void {
-  const generation = `${Date.now().toString(36)}${crypto.randomUUID().slice(0, 8)}`;
-  writeEdgeCache(GENERATION_URL, { generation }, GENERATION_TTL_SECONDS, waitUntil);
+  writeEdgeCache(GENERATION_URL, { generation: nextGeneration() }, GENERATION_TTL_SECONDS, waitUntil);
+}
+
+/**
+ * Awaitable generation bump for background/internal transitions that make a video
+ * publicly visible outside the HTTP middleware (e.g. encoding finished -> ready,
+ * R2 transcode promotion, premiere release). Settles when stored in the Cache API.
+ */
+export async function bumpVideoListGenerationNow(): Promise<void> {
+  await putEdgeCache(GENERATION_URL, { generation: nextGeneration() }, GENERATION_TTL_SECONDS);
 }
 
 const VIDEO_ID = '[^/]+';
@@ -55,6 +67,7 @@ const VIDEO_ID = '[^/]+';
  * likes, comments, chapters and subtitles do not, so they keep the cache.
  */
 const LIST_CHANGES: Array<{ methods: string[]; path: RegExp }> = [
+  { methods: ['POST'], path: /^\/api\/videos$/ },
   { methods: ['PUT', 'DELETE'], path: new RegExp(`^/api/videos/${VIDEO_ID}$`) },
   { methods: ['DELETE'], path: new RegExp(`^/api/videos/${VIDEO_ID}/permanent$`) },
   { methods: ['POST'], path: new RegExp(`^/api/videos/${VIDEO_ID}/(restore|thumbnail|publish-now)$`) },

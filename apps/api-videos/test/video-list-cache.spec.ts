@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { syncSearchDocument } from '@al-ummah/shared-types';
 import { TrendingGet } from '../src/endpoints/discovery/discovery';
 import { VideosList } from '../src/endpoints/video/videoList';
+import { announceAndRecordProcessingResult } from '../src/lib/notification-events';
 import { changesVideoList, videoListInvalidation } from '../src/lib/videoListCache';
 import { MemoryBucket, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -101,6 +102,38 @@ describe('GET /api/videos first page: dropped from the cache when the list chang
 		assert.equal((await a.request('/api/videos/a2', { method: 'DELETE' }, env as never)).status, 200);
 		assert.deepEqual(await listedIds(a, env), ['a1']);
 	});
+
+	it('a newly encoded video that turns ready drops the cached first page at once (76-channel-name-locale flake)', async () => {
+		const seed = videoFixture({ id: 'seed1', dateCreated: '2026-11-01T00:00:00.000Z', uploadStatus: 'ready' });
+		const pending = videoFixture({
+			id: 'new1',
+			channelId: 'ch-ar',
+			dateCreated: '2026-11-02T00:00:00.000Z',
+			uploadStatus: 'processing',
+			titleLocalized: { en: 'Channel name lecture', ar: 'محاضرة اختبار الاسم' },
+		});
+		const videos = new MemoryBucket({ seed1: seed, new1: pending });
+		const channels = new MemoryBucket({
+			'ch-ar': { id: 'ch-ar', name: 'English Channel', nameLocalized: { en: 'English Channel', ar: 'قناة اختبار الاسم' } },
+		});
+		const env = { videos, channels };
+		const a = app(videos);
+
+		// First anonymous request while new1 is still processing caches only seed1
+		assert.deepEqual(await listedIds(a, env), ['seed1']);
+
+		// Encoding finishes -> video turns ready in R2 and announces processing result
+		const ready = { ...pending, uploadStatus: 'ready' as const };
+		await videos.put('new1', JSON.stringify(ready));
+		await announceAndRecordProcessingResult(env as never, ready as never, 'ready');
+
+		// Next anonymous request must miss the stale cache and include new1 with its localized channel name
+		const res = await a.request('/api/videos?limit=10', {}, env as never);
+		assert.equal(res.status, 200);
+		const body = (await res.json()) as { data: Array<{ id: string; channelNameLocalized?: Record<string, string> }> };
+		assert.deepEqual(body.data.map((v) => v.id).sort(), ['new1', 'seed1']);
+		assert.equal(body.data.find((v) => v.id === 'new1')?.channelNameLocalized?.ar, 'قناة اختبار الاسم');
+	});
 });
 
 describe('GET /api/trending: dropped from the cache when the list changes (#1776)', () => {
@@ -157,6 +190,7 @@ describe('GET /api/trending: dropped from the cache when the list changes (#1776
 describe('changesVideoList', () => {
 	it('matches the requests that change what the list shows', () => {
 		for (const [method, path] of [
+			['POST', '/api/videos'],
 			['DELETE', '/api/videos/v1'],
 			['PUT', '/api/videos/v1'],
 			['DELETE', '/api/videos/v1/permanent'],
