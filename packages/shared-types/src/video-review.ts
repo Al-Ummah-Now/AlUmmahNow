@@ -595,8 +595,10 @@ export async function writeReviewQueueMinutes(bucket: ReviewSettingsBucket, queu
  * - avatar / banner (channel) and profile_picture / profile_banner (profile): there is no post to
  *   hold; the new image is kept pending and everyone else sees the previous (or default) image
  *   until it is clean
+ * - channel_design: an image of a channel's design library (subjectId: the channel id; the image is
+ *   found by its reviewId). It is shown on the channel's pages only once it is clean.
  */
-export type ImageReviewSubject = 'post' | 'avatar' | 'banner' | 'profile_picture' | 'profile_banner';
+export type ImageReviewSubject = 'post' | 'avatar' | 'banner' | 'profile_picture' | 'profile_banner' | 'channel_design';
 
 /** A pending image on a channel or profile (`pendingImages[field]`), swapped in once approved. */
 export interface PendingImage {
@@ -607,7 +609,7 @@ export interface PendingImage {
 }
 
 /** Which stored field an image subject writes. */
-export const IMAGE_SUBJECT_FIELD: Record<Exclude<ImageReviewSubject, 'post'>, 'avatarUrl' | 'coverUrl'> = {
+export const IMAGE_SUBJECT_FIELD: Record<Exclude<ImageReviewSubject, 'post' | 'channel_design'>, 'avatarUrl' | 'coverUrl'> = {
   avatar: 'avatarUrl',
   banner: 'coverUrl',
   profile_picture: 'avatarUrl',

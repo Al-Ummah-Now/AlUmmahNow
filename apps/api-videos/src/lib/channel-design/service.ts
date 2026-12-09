@@ -4,14 +4,16 @@
  *
  * Storage (no new bucket or database):
  * - draft and published versions: R2 channel_sections, under design/{channelId}/ (channelDesignKeys);
+ * - the design image library: design/{channelId}/images.json, files on the image CDN (./images.ts);
  * - the published design: the channel record's `design` field (R2 channels), which the page already reads;
  * - publishes: admin jobs of kind 'channel.design-publish' (retry, DLQ, the Errors page's Retry).
  */
 import {
-	BUILT_IN_PACKAGES, BUILT_IN_THEMES, DEFAULT_THEME, deriveChannelAccent, type ThemePackage,
+	BUILT_IN_PACKAGES, BUILT_IN_THEMES, DEFAULT_THEME, deriveChannelDesign, type ThemePackage,
 } from '@al-ummah/theme-packages';
 import {
-	CHANNEL_DESIGN_HISTORY_KEEP, DEFAULT_CHANNEL_DESIGN, THEME_REF, can, channelDesignKeys, channelDesignSummary, channelRoleOf, normalizeChannelDesign,
+	CHANNEL_DESIGN_HISTORY_KEEP, ChannelDesignError, DEFAULT_CHANNEL_DESIGN, THEME_REF, can, channelDesignKeys, channelDesignMedia, channelDesignSummary, channelRoleOf,
+	collectChannelDesignImageIds, normalizeChannelDesign, type ChannelDesignImage,
 	tierAllowsChannelDesign, type AdminJob, type Channel, type ChannelDesignInput, type ChannelDesignJobView, type ChannelDesignStudioView,
 	type ChannelDesignThemeOption, type ChannelDesignUpgrade, type PublishedChannelDesign,
 	type ChannelDesignAdminView, type ChannelDesignReset, type ChannelDesignSummary,
@@ -20,6 +22,7 @@ import { createJob, getJob, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { channelOwnerTier } from '../creatorTiers';
 import { upgradeMode } from '../upgradeMode';
 import { logger } from '../logger';
+import { listDesignImages } from './images';
 
 export const CHANNEL_DESIGN_JOB = 'channel.design-publish' as const;
 const ADMIN_API_TIMEOUT_MS = 5_000;
@@ -196,10 +199,26 @@ async function sectionIds(env: Pick<DesignEnv, 'channel_sections'>, channelId: s
 	return ids;
 }
 
-/** Validates a draft against the themes a channel may choose and its own sections. */
+/**
+ * Validates a draft against the themes a channel may choose, its own sections and its own image
+ * library: every image the backdrop or a block names must be in the library and not rejected.
+ */
 export async function validateDraft(env: DesignEnv, channelId: string, raw: unknown, fetchImpl: Fetch = fetch): Promise<ChannelDesignInput> {
+	return (await validateDraftWithImages(env, channelId, raw, fetchImpl)).input;
+}
+
+async function validateDraftWithImages(env: DesignEnv, channelId: string, raw: unknown, fetchImpl: Fetch = fetch): Promise<{ input: ChannelDesignInput; images: ChannelDesignImage[] }> {
 	const [themes, sections] = await Promise.all([themeOptions(env, fetchImpl), sectionIds(env, channelId)]);
-	return normalizeChannelDesign(raw, { themeRefs: themes.map((t) => t.ref), sectionIds: sections });
+	const input = normalizeChannelDesign(raw, { themeRefs: themes.map((t) => t.ref), sectionIds: sections });
+	const named = collectChannelDesignImageIds(input);
+	if (!named.length) return { input, images: [] };
+	const images = await listDesignImages(env, channelId);
+	const usable = new Set(images.filter((i) => i.status !== 'rejected').map((i) => i.id));
+	const backdrop = new Set([input.backdrop?.light?.imageId, input.backdrop?.dark?.imageId].filter(Boolean));
+	for (const id of named) {
+		if (!usable.has(id)) throw new ChannelDesignError(backdrop.has(id) ? 'backdrop' : 'layout', `image ${id} unknown_image`);
+	}
+	return { input, images };
 }
 
 // ── Jobs ──────────────────────────────────────────────────────────────────
@@ -258,11 +277,12 @@ export async function runChannelDesignPublish(env: DesignEnv, job: AdminJob, fet
 	let published = already;
 	if (!published) {
 		// Checked again: a theme may have been removed, or a section deleted, since Publish was pressed
-		const input = await validateDraft(env, channelId, job.params.input, fetchImpl);
+		const { input, images } = await validateDraftWithImages(env, channelId, job.params.input, fetchImpl);
 		const derivedFor = input.themeRef ?? (await siteThemeRef(env, fetchImpl));
 		const pkg = await themePackage(env, derivedFor, fetchImpl);
-		const normal = deriveChannelAccent(pkg, input.accent, input.modes);
-		const more = deriveChannelAccent(pkg, input.accent, input.modes, { highContrast: true });
+		const derive = { modes: input.modes, accent: input.accent, palette: input.palette ?? null, style: input.style ?? null };
+		const normal = deriveChannelDesign(pkg, derive);
+		const more = deriveChannelDesign(pkg, derive, { highContrast: true });
 		const versions = await listVersions(env, channelId);
 		const version = (versions[0] ?? 0) + 1;
 		published = {
@@ -270,6 +290,10 @@ export async function runChannelDesignPublish(env: DesignEnv, job: AdminJob, fet
 			vars: normal.vars, varsMore: more.vars, tokens: normal.tokens, checks: normal.checks,
 			clamped: [...new Set([...normal.clamped, ...normal.fellBack])],
 		};
+		// The images it names, as they are now: a page draws them with no other read (approved ones
+		// only; one approved later is added by its check's result)
+		const media = channelDesignMedia(input, images);
+		if (collectChannelDesignImageIds(input).length) published.media = media;
 		const written = await env.channel_sections.put(channelDesignKeys.version(channelId, version), JSON.stringify(published), {
 			httpMetadata: { contentType: 'application/json' },
 			onlyIf: { etagDoesNotMatch: '*' },
@@ -285,7 +309,13 @@ export async function runChannelDesignPublish(env: DesignEnv, job: AdminJob, fet
 	return { done: true, result: { version: published.version } };
 }
 
-export const toInput = (d: PublishedChannelDesign): ChannelDesignInput => ({ v: d.v, themeRef: d.themeRef, modes: d.modes, accent: d.accent, font: d.font, layout: d.layout });
+export const toInput = (d: PublishedChannelDesign): ChannelDesignInput => ({
+	v: d.v, themeRef: d.themeRef, modes: d.modes, accent: d.accent, font: d.font, layout: d.layout,
+	// v2 fields only when the version has them: a v1 version restores exactly as it was
+	...(d.palette !== undefined ? { palette: d.palette } : {}),
+	...(d.style !== undefined ? { style: d.style } : {}),
+	...(d.backdrop !== undefined ? { backdrop: d.backdrop } : {}),
+});
 
 /** Writes (or clears) the channel record's `design` with an etag check; dateModified moves so cached views refresh. */
 export async function setChannelDesign(env: Pick<DesignEnv, 'channels'>, channelId: string, design: PublishedChannelDesign | null): Promise<void> {
@@ -317,12 +347,13 @@ export async function upgradeState(env: DesignEnv): Promise<ChannelDesignUpgrade
 }
 
 export async function studioView(env: DesignEnv, channel: Channel & { design?: PublishedChannelDesign | null }, fetchImpl: Fetch = fetch): Promise<ChannelDesignStudioView> {
-	const [entitled, draft, job, versions, themes] = await Promise.all([
+	const [entitled, draft, job, versions, themes, images] = await Promise.all([
 		channelEntitled(env, channel),
 		readDraft(env, channel.id),
 		latestJob(env, channel.id).catch(() => null),
 		listVersions(env, channel.id),
 		themeOptions(env, fetchImpl),
+		listDesignImages(env, channel.id),
 	]);
 	const published = channel.design ?? null;
 	const history = (await Promise.all(versions.slice(0, CHANNEL_DESIGN_HISTORY_KEEP).map((v) => readVersion(env, channel.id, v))))
@@ -337,6 +368,8 @@ export async function studioView(env: DesignEnv, channel: Channel & { design?: P
 		job: job ? jobView(job) : null,
 		history,
 		themes,
+		// The library is part of the entitlement (the stored list is kept for when it comes back)
+		images: entitled ? images.map(({ reviewId: _reviewId, ...image }) => image) : [],
 	};
 }
 

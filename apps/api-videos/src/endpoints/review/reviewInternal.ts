@@ -39,7 +39,7 @@ const Decision = z.object({
 	reasonCode: ReasonCode.optional(), note: z.string().max(1000).optional(), decidedAt: z.iso.datetime({ offset: true }).default(() => new Date().toISOString()),
 });
 const ImageResult = z.object({
-	subject: z.enum(['post', 'avatar', 'banner', 'profile_picture', 'profile_banner']),
+	subject: z.enum(['post', 'avatar', 'banner', 'profile_picture', 'profile_banner', 'channel_design']),
 	subjectId: RecordId, reviewId: RecordId, result: z.enum(['approve', 'hold', 'reject']),
 	reviewerId: RecordId.optional(), reasonCode: ReasonCode.optional(),
 });

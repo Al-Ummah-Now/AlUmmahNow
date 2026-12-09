@@ -14,7 +14,8 @@ const fieldOf = (fn: () => unknown) => {
 
 describe('normalizeChannelDesign', () => {
   it('fills the defaults', () => {
-    assert.deepEqual(normalizeChannelDesign({}), DEFAULT_CHANNEL_DESIGN);
+    // v2's palette, style and backdrop are optional: absent, they read as null (the theme's own)
+    assert.deepEqual(normalizeChannelDesign({}), { ...DEFAULT_CHANNEL_DESIGN, palette: null, style: null, backdrop: null });
   });
 
   it('keeps a full design, lower-casing the colour', () => {
@@ -39,7 +40,8 @@ describe('normalizeChannelDesign', () => {
   });
 
   it('allows only channel block types, without CMS media', () => {
-    assert.equal(fieldOf(() => normalizeChannelDesign({ layout: [{ kind: 'block', block: { id: 'g', type: 'gallery', columns: 2, items: [] } }] })), 'layout');
+    assert.equal(fieldOf(() => normalizeChannelDesign({ layout: [{ kind: 'block', block: { id: 'l', type: 'layout', columns: 2, items: [] } }] })), 'layout');
+    assert.equal(fieldOf(() => normalizeChannelDesign({ layout: [{ kind: 'block', block: { id: 'p', type: 'posts' } }] })), 'layout');
     assert.equal(fieldOf(() => normalizeChannelDesign({ layout: [hero('h', { background: 'image', media_id: 4 })] })), 'layout');
     assert.equal(fieldOf(() => normalizeChannelDesign({ layout: [{ kind: 'block', block: { id: 'x', type: 'markdown', text: '<script>' } }, { kind: 'raw', html: '<b>' }] })), 'layout');
   });
