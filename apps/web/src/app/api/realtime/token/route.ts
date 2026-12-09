@@ -10,7 +10,7 @@ const NO_STORE = { 'Cache-Control': 'no-store' };
 // 5-second timeout and a short window to redeem before the access token expires.
 const TICKET_REFRESH_AHEAD_MS = 10_000;
 /** A failed mint is temporary (Auth or realtime unreachable): the socket asks again after this. */
-export const TICKET_RETRY_AFTER_SECONDS = 5;
+const TICKET_RETRY_AFTER_SECONDS = 5;
 
 /** Mint a single-use WebSocket ticket through a stable endpoint for open tabs across releases. */
 export async function GET(request: NextRequest) {
